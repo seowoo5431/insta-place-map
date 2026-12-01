@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  PARTY_THEME_OPTIONS,
   matchLabel,
   normalizePartyCode,
   normalizeReferralCode,
@@ -9,6 +10,8 @@ import {
   partyDeepLink,
   partyShareText,
   partySummaryText,
+  partyThemeBadge,
+  partyThemeEmoji,
   partyTitleError,
   rankBadge,
   rankMedal,
@@ -110,4 +113,20 @@ test('voteMessage·partyTitleError', () => {
   assert.equal(partyTitleError('  '), '파티 이름을 넣어 주세요');
   assert.equal(partyTitleError('a'.repeat(61)), '파티 이름은 60자까지예요');
   assert.equal(partyTitleError('성수 모임'), null);
+});
+
+test('파티 테마 6종: 순서·이모지·자동 이름', () => {
+  assert.deepEqual(
+    PARTY_THEME_OPTIONS.map((option) => option.value),
+    ['데이트', '친구', '가족', '회사', '여행', '기타'],
+  );
+  assert.deepEqual(
+    PARTY_THEME_OPTIONS.map((option) => option.emoji),
+    ['💛', '✌️', '🏠', '💼', '✈️', '🥜'],
+  );
+  assert.equal(PARTY_THEME_OPTIONS.find((option) => option.value === '여행')?.autoName, '여행 파티');
+  assert.equal(partyThemeBadge('데이트'), '💛 데이트');
+  assert.equal(partyThemeBadge(null), null);
+  assert.equal(partyThemeBadge('  '), null);
+  assert.equal(partyThemeEmoji('없는테마'), '🥜');
 });

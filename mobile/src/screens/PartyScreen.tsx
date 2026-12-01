@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
+  Modal,
   Pressable,
   ScrollView,
   Share,
@@ -19,26 +21,33 @@ import type {
   PartyItem,
   PartySummary,
   Place,
+  PlacePhoto,
   ReferralSummary,
   RoutePlan,
 } from '../api/types';
 import { PeanutCharacter } from '../components/PeanutCharacter';
 import { PressableScale } from '../components/PressableScale';
 import { FadeView } from '../components/FadeView';
+import { DateRangeCalendar } from '../components/DateRangeCalendar';
 import { useAndroidBack } from '../hooks/useAndroidBack';
 import { useMotionPreference } from '../hooks/useMotionPreference';
 import { loadClipboardWriter } from '../services/clipboardNative';
 import { hapticLight } from '../services/haptics';
 import { writeClipboard } from '../utils/clipboard';
 import {
+  PARTY_THEME_OPTIONS,
   matchLabel,
   overlapLabel,
   partySummaryText,
-  partyTitleError,
+  partyThemeBadge,
   rankBadge,
   rankMedal,
   referralShareText,
+  type PartyTheme,
 } from '../utils/party';
+import { formatPartyDateRange, todayKey } from '../utils/calendar';
+import { photoUri } from '../utils/photos';
+import { API_BASE_URL } from '../config';
 import { colors, radius, shadow, spacing, touchSize, typography } from '../theme';
 
 export interface PartyScreenProps {
@@ -75,10 +84,13 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, onClose
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // 만들기 폼
-  const [title, setTitle] = useState('');
-  const [meetDate, setMeetDate] = useState('');
-  const [memo, setMemo] = useState('');
+  // 만들기: 테마 칩 하나면 바로 만들어 진다(입력 없음).
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const [nameEditing, setNameEditing] = useState(false);
+  const [nameDraft, setNameDraft] = useState('');
+  const [photoViewer, setPhotoViewer] = useState<PlacePhoto | null>(null);
+  // 내 파티 목록 테마 필터(전체 = null). 목록이 작아 클라이언트에서 바로 거른다.
+  const [themeFilter, setThemeFilter] = useState<string | null>(null);
   // 후보 올리기: 내 땅콩 목록
   const [pickerOpen, setPickerOpen] = useState(false);
   const [myPlaces, setMyPlaces] = useState<Place[] | null>(null);
@@ -134,6 +146,26 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, onClose
   const top = useMemo(() => items.slice(0, 3), [items]);
   const match = party?.match ?? null;
   const overlap = overlapLabel(match?.overlap_count ?? 0);
+  const isOwner = Boolean(party?.members.some((member) => member.is_me && member.is_owner));
+  const themeBadge = partyThemeBadge(party?.theme);
+
+  // 내 파티 목록 = 추억 보관함. 테마 필터를 먼저 적용하고, 아직 만나는 날이 지나지 않았거나
+  // 날짜가 없는 파티는 '예정', 만나는 날(기간이면 끝나는 날)이 지난 파티는 '지난 파티'로 나눈다.
+  const filteredParties = useMemo(
+    () => (themeFilter ? parties.filter((row) => row.theme === themeFilter) : parties),
+    [parties, themeFilter],
+  );
+  const { upcoming, past } = useMemo(() => {
+    const today = todayKey();
+    const upcomingList: PartySummary[] = [];
+    const pastList: PartySummary[] = [];
+    for (const row of filteredParties) {
+      const lastDay = (row.end_date ?? row.meet_date ?? '').slice(0, 10);
+      if (lastDay && lastDay < today) pastList.push(row);
+      else upcomingList.push(row);
+    }
+    return { upcoming: upcomingList, past: pastList };
+  }, [filteredParties]);
 
   const openParty = useCallback((code: string) => {
     setParty(null);
@@ -163,35 +195,79 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, onClose
     }
   }, []);
 
-  const create = useCallback(async () => {
-    const problem = partyTitleError(title);
-    if (problem) {
-      setNotice(problem);
+  const create = useCallback(
+    async (theme: PartyTheme) => {
+      setBusy(`create:${theme}`);
+      setNotice(null);
+      try {
+        // 테마 하나면 충분하다. 이름은 서버가 `데이트 파티`처럼 자동으로 붙인다.
+        const created = await api.createParty({ theme });
+        setParty(created);
+        setPlan(null);
+        setView({ kind: 'detail', code: created.invite_code });
+        setNotice(`'${created.title}'가 열렸어요! 초대 코드를 친구에게 보내 보세요.`);
+        // 여행은 기간이 중요하니 달력을 바로 띄워 시작일·끝나는 날을 고르게 한다.
+        if (theme === '여행') setCalendarOpen(true);
+        hapticLight('success');
+        onChanged?.();
+        void loadList();
+      } catch (err) {
+        setNotice(toUserMessage(err));
+      } finally {
+        setBusy(null);
+      }
+    },
+    [api, loadList, onChanged],
+  );
+
+  const saveName = useCallback(async () => {
+    if (!party) return;
+    const next = nameDraft.trim();
+    if (!next) {
+      setNotice('파티 이름을 비울 수는 없어요.');
       return;
     }
-    setBusy('create');
-    setNotice(null);
+    setBusy('rename');
     try {
-      const created = await api.createParty({
-        title: title.trim(),
-        memo: memo.trim() || null,
-        meet_date: meetDate.trim() || null,
-      });
-      setTitle('');
-      setMemo('');
-      setMeetDate('');
-      setParty(created);
-      setPlan(null);
-      setView({ kind: 'detail', code: created.invite_code });
-      setNotice('파티를 만들었어요! 초대 코드를 친구에게 보내 보세요.');
-      onChanged?.();
+      const updated = await api.updateParty(party.invite_code, { title: next });
+      setParty(updated);
+      setNameEditing(false);
+      setNotice('파티 이름을 바꿨어요.');
+      hapticLight('success');
       void loadList();
     } catch (err) {
       setNotice(toUserMessage(err));
     } finally {
       setBusy(null);
     }
-  }, [api, loadList, meetDate, memo, onChanged, title]);
+  }, [api, loadList, nameDraft, party]);
+
+  const saveDates = useCallback(
+    async (range: { start: string | null; end: string | null }) => {
+      if (!party) return;
+      setCalendarOpen(false);
+      setBusy('dates');
+      try {
+        const updated = await api.updateParty(party.invite_code, {
+          meet_date: range.start,
+          end_date: range.end,
+        });
+        setParty(updated);
+        setNotice(
+          range.start
+            ? `만나는 날을 ${formatPartyDateRange(range.start, range.end)}로 정했어요.`
+            : '만나는 날을 비웠어요.',
+        );
+        hapticLight('success');
+        void loadList();
+      } catch (err) {
+        setNotice(toUserMessage(err));
+      } finally {
+        setBusy(null);
+      }
+    },
+    [api, loadList, party],
+  );
 
   const join = useCallback(async () => {
     if (!party) return;
@@ -322,7 +398,9 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, onClose
         </Pressable>
         <View style={styles.headerText}>
           <Text style={styles.title}>{view.kind === 'detail' ? party?.title ?? '파티' : '파티·모임'}</Text>
-          <Text style={styles.subtitle}>같이 갈 땅에 콩 찍고, 투표로 정해요</Text>
+          <Text style={styles.subtitle}>
+            {view.kind === 'detail' ? '같이 갈 땅에 콩 찍고, 투표로 정해요' : '테마를 고르면 바로 파티가 열려요'}
+          </Text>
         </View>
         <View style={styles.headerPeanut}>
           <PeanutCharacter state="idle" size={36} animated={motion.animated} />
@@ -354,87 +432,104 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, onClose
         {view.kind === 'list' ? (
           <>
             <View style={styles.card}>
-              <Text style={styles.cardTitle}>새 파티 만들기</Text>
-              <Text style={styles.cardHint}>이름과 날짜만 넣으면 초대 코드가 바로 나와요.</Text>
-              <TextInput
-                value={title}
-                onChangeText={setTitle}
-                placeholder="예) 이번 주 토요일 성수 모임"
-                placeholderTextColor={colors.inkFaint}
-                maxLength={60}
-                style={[styles.input, styles.inputGap]}
-                accessibilityLabel="파티 이름"
-              />
-              <TextInput
-                value={meetDate}
-                onChangeText={setMeetDate}
-                placeholder="만나는 날 (예: 12/5 오후 3시)"
-                placeholderTextColor={colors.inkFaint}
-                maxLength={40}
-                style={[styles.input, styles.inputGap]}
-                accessibilityLabel="만나는 날"
-              />
-              <TextInput
-                value={memo}
-                onChangeText={setMemo}
-                placeholder="한줄 메모 (선택)"
-                placeholderTextColor={colors.inkFaint}
-                maxLength={200}
-                style={[styles.input, styles.inputGap]}
-                accessibilityLabel="파티 메모"
-              />
-              <PressableScale
-                accessibilityRole="button"
-                accessibilityLabel="파티 만들기"
-                accessibilityState={{ busy: busy === 'create', disabled: busy !== null }}
-                disabled={busy !== null}
-                onPress={() => void create()}
-                style={[styles.primaryButton, busy ? styles.inactive : null]}
-              >
-                {busy === 'create' ? (
-                  <ActivityIndicator size="small" color={colors.onPrimary} />
-                ) : (
-                  <Text style={styles.primaryText}>파티 만들고 초대 코드 받기</Text>
-                )}
-              </PressableScale>
+              <Text style={styles.cardTitle}>파티 만들기</Text>
+              <Text style={styles.cardHint}>테마 하나만 고르면 돼요. 이름·만나는 날은 나중에 바꿔요.</Text>
+              <View style={styles.themeRow}>
+                {PARTY_THEME_OPTIONS.map((option) => {
+                  const creating = busy === `create:${option.value}`;
+                  return (
+                    <PressableScale
+                      key={option.value}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${option.value} 테마로 파티 만들기`}
+                      accessibilityState={{ busy: creating, disabled: busy !== null }}
+                      disabled={busy !== null}
+                      onPress={() => void create(option.value)}
+                      style={[styles.themeChip, busy !== null ? styles.inactive : null]}
+                    >
+                      {creating ? (
+                        <ActivityIndicator size="small" color={colors.ink} />
+                      ) : (
+                        <>
+                          <Text style={styles.themeEmoji}>{option.emoji}</Text>
+                          <Text style={styles.themeLabel}>{option.value}</Text>
+                        </>
+                      )}
+                    </PressableScale>
+                  );
+                })}
+              </View>
             </View>
 
             {referral ? <ReferralCard referral={referral} onCopy={copy} onShare={share} /> : null}
 
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.filterRow}
+              accessibilityLabel="파티 테마 필터"
+            >
+              {[{ value: null, emoji: '🥜', label: '전체' }, ...PARTY_THEME_OPTIONS.map((option) => ({ value: option.value as string | null, emoji: option.emoji, label: option.value }))].map(
+                (chip) => {
+                  const active = themeFilter === chip.value;
+                  return (
+                    <Pressable
+                      key={chip.value ?? 'all'}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${chip.label} 파티만 보기`}
+                      accessibilityState={{ selected: active }}
+                      onPress={() => setThemeFilter(chip.value)}
+                      style={[styles.filterChip, active ? styles.filterChipOn : null]}
+                    >
+                      <Text style={[styles.filterText, active ? styles.filterTextOn : null]}>
+                        {chip.emoji} {chip.label}
+                      </Text>
+                    </Pressable>
+                  );
+                },
+              )}
+            </ScrollView>
+
             <View style={styles.sectionHead}>
-              <Text style={styles.sectionTitle}>내 파티</Text>
+              <Text style={styles.sectionTitle}>예정 파티</Text>
               {loading ? <ActivityIndicator color={colors.accent} /> : null}
             </View>
-            {parties.length === 0 && !loading ? (
+            {filteredParties.length === 0 && !loading ? (
               <View style={styles.emptyBox}>
                 <PeanutCharacter state="idle" size={56} animated={motion.animated} />
-                <Text style={styles.emptyTitle}>아직 만든 파티가 없어요</Text>
-                <Text style={styles.emptyBody}>친구와 갈 곳, 파티로 모아 투표해 보세요.</Text>
+                <Text style={styles.emptyTitle}>
+                  {themeFilter ? `${themeFilter} 파티가 아직 없어요` : '아직 만든 파티가 없어요'}
+                </Text>
+                <Text style={styles.emptyBody}>위에서 테마를 하나 골라 바로 만들어 보세요.</Text>
               </View>
             ) : null}
-            {parties.map((row) => (
-              <PressableScale
+            {filteredParties.length > 0 && upcoming.length === 0 ? (
+              <Text style={styles.sectionEmpty}>예정된 파티가 없어요.</Text>
+            ) : null}
+            {upcoming.map((row) => (
+              <PartyListRow
                 key={row.id}
-                accessibilityRole="button"
-                accessibilityLabel={`${row.title} 파티 열기`}
-                onPress={() => openParty(row.invite_code)}
-                style={styles.partyRow}
-              >
-                <View style={styles.partyMark}>
-                  <Ionicons name="people" size={16} color={colors.accentDark} />
-                </View>
-                <View style={styles.partyBody}>
-                  <Text style={styles.partyTitle} numberOfLines={1}>
-                    {row.title}
-                  </Text>
-                  <Text style={styles.partyMeta} numberOfLines={1}>
-                    {[row.meet_date, `${row.member_count}명`, `${row.place_count}곳`].filter(Boolean).join(' · ')}
-                  </Text>
-                </View>
-                <Text style={styles.codePill}>{row.invite_code}</Text>
-                <Ionicons name="chevron-forward" size={16} color={colors.inkFaint} />
-              </PressableScale>
+                row={row}
+                baseUrl={API_BASE_URL}
+                onOpen={() => openParty(row.invite_code)}
+              />
             ))}
+
+            <View style={styles.sectionHead}>
+              <Text style={styles.sectionTitle}>지난 파티</Text>
+            </View>
+            {past.length === 0 ? (
+              <Text style={styles.sectionEmpty}>만나는 날이 지나면 여기에 추억이 쌓여요.</Text>
+            ) : (
+              past.map((row) => (
+                <PartyListRow
+                  key={row.id}
+                  row={row}
+                  baseUrl={API_BASE_URL}
+                  onOpen={() => openParty(row.invite_code)}
+                />
+              ))
+            )}
 
             <View style={styles.friendCard}>
               <Text style={styles.cardTitle}>친구 코드 넣기</Text>
@@ -476,17 +571,83 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, onClose
             <View style={styles.heroCard}>
               <View style={styles.heroTop}>
                 <View style={styles.heroText}>
-                  <Text style={styles.heroTitle} numberOfLines={1}>
-                    {party.title}
-                  </Text>
+                  {themeBadge ? <Text style={styles.heroBadge}>{themeBadge}</Text> : null}
+                  {nameEditing ? (
+                    <View style={styles.nameEditRow}>
+                      <TextInput
+                        value={nameDraft}
+                        onChangeText={setNameDraft}
+                        maxLength={60}
+                        autoFocus
+                        style={styles.nameInput}
+                        accessibilityLabel="파티 이름 입력"
+                        returnKeyType="done"
+                        onSubmitEditing={() => void saveName()}
+                      />
+                      <PressableScale
+                        accessibilityRole="button"
+                        accessibilityLabel="파티 이름 저장"
+                        accessibilityState={{ busy: busy === 'rename' }}
+                        onPress={() => void saveName()}
+                        style={styles.saveChip}
+                      >
+                        {busy === 'rename' ? (
+                          <ActivityIndicator size="small" color={colors.onPrimary} />
+                        ) : (
+                          <Text style={styles.saveChipText}>저장</Text>
+                        )}
+                      </PressableScale>
+                    </View>
+                  ) : (
+                    <Pressable
+                      accessibilityRole={isOwner ? 'button' : undefined}
+                      accessibilityLabel={isOwner ? '파티 이름 바꾸기' : undefined}
+                      disabled={!isOwner}
+                      onPress={() => {
+                        setNameDraft(party.title);
+                        setNameEditing(true);
+                      }}
+                      style={styles.titleTap}
+                    >
+                      <Text style={styles.heroTitle} numberOfLines={1}>
+                        {party.title}
+                      </Text>
+                      {isOwner ? <Ionicons name="pencil" size={13} color={colors.inkFaint} /> : null}
+                    </Pressable>
+                  )}
                   <Text style={styles.heroMeta}>
-                    {[party.meet_date, `${party.member_count}명`, `${party.place_count}곳`]
-                      .filter(Boolean)
-                      .join(' · ')}
+                    {[`${party.member_count}명`, `${party.place_count}곳`].join(' · ')}
                   </Text>
                 </View>
                 <PeanutCharacter state="idle" size={44} animated={motion.animated} />
               </View>
+
+              <Pressable
+                accessibilityRole={isOwner ? 'button' : undefined}
+                accessibilityLabel={isOwner ? '만나는 날 고르기' : '만나는 날'}
+                disabled={!isOwner || busy === 'dates'}
+                onPress={() => setCalendarOpen(true)}
+                style={styles.dateRow}
+              >
+                <Ionicons name="calendar-outline" size={16} color={colors.accentDark} />
+                <Text style={styles.dateLabel}>만나는 날</Text>
+                <Text
+                  style={[styles.dateValue, party.meet_date ? null : styles.datePlaceholder]}
+                  numberOfLines={1}
+                >
+                  {party.meet_date
+                    ? formatPartyDateRange(party.meet_date, party.end_date)
+                    : isOwner
+                      ? '정하기'
+                      : '아직 없어요'}
+                </Text>
+                {isOwner ? (
+                  <Text style={styles.dateEdit}>{party.meet_date ? '바꾸기' : '고르기'}</Text>
+                ) : null}
+              </Pressable>
+              {party.theme === '여행' ? (
+                <Text style={styles.tripHint}>여행은 시작일과 끝나는 날을 함께 정할 수 있어요.</Text>
+              ) : null}
               <View style={styles.codeRow}>
                 <Text selectable style={styles.codeLarge}>
                   {party.invite_code}
@@ -527,6 +688,37 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, onClose
                   )}
                 </PressableScale>
               ) : null}
+            </View>
+
+            <View style={styles.memoryCard}>
+              <View style={styles.memoryHead}>
+                <Text style={styles.cardTitle}>우리 추억</Text>
+                <Text style={styles.memoryMeta}>
+                  {party.member_count}명 · 사진 {party.photo_count}장
+                </Text>
+              </View>
+              {party.top_place ? (
+                <Text style={styles.memoryTop} numberOfLines={1}>
+                  득표 1등 · {party.top_place.name}
+                </Text>
+              ) : null}
+              {party.photos.length > 0 ? (
+                <View style={styles.photoGrid}>
+                  {party.photos.slice(0, 6).map((photo) => (
+                    <Pressable
+                      key={photo.id}
+                      accessibilityRole="button"
+                      accessibilityLabel="파티 사진 크게 보기"
+                      onPress={() => setPhotoViewer(photo)}
+                      style={styles.photoCell}
+                    >
+                      <Image source={{ uri: photoUri(API_BASE_URL, photo) }} style={styles.photoImage} />
+                    </Pressable>
+                  ))}
+                </View>
+              ) : (
+                <Text style={styles.cardHint}>핀에 사진을 붙이면 여기 모여요</Text>
+              )}
             </View>
 
             <View style={styles.membersRow}>
@@ -707,7 +899,87 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, onClose
           </>
         )}
       </ScrollView>
+
+      <DateRangeCalendar
+        visible={calendarOpen}
+        initialStart={party?.meet_date ?? null}
+        initialEnd={party?.end_date ?? null}
+        theme={party?.theme ?? null}
+        onClose={() => setCalendarOpen(false)}
+        onConfirm={(range) => void saveDates(range)}
+      />
+
+      <Modal visible={photoViewer !== null} transparent animationType="fade" onRequestClose={() => setPhotoViewer(null)}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="사진 닫기"
+          style={styles.photoBackdrop}
+          onPress={() => setPhotoViewer(null)}
+        >
+          {photoViewer ? (
+            <Image
+              source={{ uri: photoUri(API_BASE_URL, photoViewer) }}
+              style={styles.photoFull}
+              resizeMode="contain"
+            />
+          ) : null}
+        </Pressable>
+      </Modal>
     </View>
+  );
+}
+
+/** 파티 목록 한 줄(추억 보관함): 대표 사진·테마·이름·기간·인원·장소·투표 1등. */
+function PartyListRow({
+  row,
+  baseUrl,
+  onOpen,
+}: {
+  row: PartySummary;
+  baseUrl: string;
+  onOpen: () => void;
+}) {
+  const dateText = formatPartyDateRange(row.meet_date, row.end_date);
+  const badge = partyThemeBadge(row.theme);
+  const meta = [dateText, `${row.member_count}명`, `${row.place_count}곳`].filter(Boolean).join(' · ');
+  return (
+    <PressableScale
+      accessibilityRole="button"
+      accessibilityLabel={`${row.title} 파티 열기`}
+      onPress={onOpen}
+      style={styles.partyRow}
+    >
+      {row.cover_photo ? (
+        <Image
+          source={{ uri: photoUri(baseUrl, row.cover_photo) }}
+          style={styles.partyThumb}
+          accessibilityIgnoresInvertColors
+        />
+      ) : (
+        <View style={styles.partyMark}>
+          <Ionicons name="people" size={16} color={colors.accentDark} />
+        </View>
+      )}
+      <View style={styles.partyBody}>
+        {badge ? <Text style={styles.partyBadge}>{badge}</Text> : null}
+        <Text style={styles.partyTitle} numberOfLines={1}>
+          {row.title}
+        </Text>
+        <Text style={styles.partyMeta} numberOfLines={1}>
+          {meta}
+        </Text>
+        {row.top_place ? (
+          <Text style={styles.partyTop} numberOfLines={1}>
+            투표 1등 · {row.top_place.name}
+          </Text>
+        ) : null}
+      </View>
+      <View style={styles.partyEnd}>
+        <Text style={styles.codePill}>{row.invite_code}</Text>
+        {row.photo_count > 0 ? <Text style={styles.photoCount}>사진 {row.photo_count}</Text> : null}
+      </View>
+      <Ionicons name="chevron-forward" size={16} color={colors.inkFaint} />
+    </PressableScale>
   );
 }
 
@@ -798,6 +1070,19 @@ const styles = StyleSheet.create({
   card: { backgroundColor: colors.card, borderRadius: radius.lg, padding: spacing.lg, gap: 2 },
   cardTitle: { ...typography.subtitle, color: colors.ink },
   cardHint: { ...typography.micro, color: colors.inkSoft, fontWeight: '400', lineHeight: 17 },
+  themeRow: { flexDirection: 'row', gap: 4, marginTop: spacing.sm },
+  themeChip: {
+    flex: 1,
+    minHeight: 54,
+    borderRadius: radius.md,
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 1,
+  },
+  themeEmoji: { fontSize: 16 },
+  themeLabel: { fontSize: 11, fontWeight: '600', color: colors.ink },
+  themeValue: { ...typography.micro, color: colors.accentDark, fontWeight: '700' },
   input: {
     borderRadius: radius.md,
     paddingHorizontal: spacing.md,
@@ -871,6 +1156,19 @@ const styles = StyleSheet.create({
     marginTop: spacing.xs,
   },
   sectionTitle: { ...typography.subtitle, color: colors.ink },
+  sectionEmpty: { ...typography.small, color: colors.inkFaint, paddingVertical: spacing.sm },
+  filterRow: { flexDirection: 'row', gap: 6, paddingVertical: 2 },
+  filterChip: {
+    minHeight: 34,
+    paddingHorizontal: 11,
+    borderRadius: radius.pill,
+    backgroundColor: colors.card,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  filterChipOn: { backgroundColor: colors.primary },
+  filterText: { ...typography.micro, color: colors.inkSoft, fontWeight: '600' },
+  filterTextOn: { color: colors.onPrimary },
   emptyBox: { alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.xl },
   emptyTitle: { ...typography.subtitle, color: colors.ink },
   emptyBody: { ...typography.small, color: colors.inkSoft, textAlign: 'center', lineHeight: 19 },
@@ -892,6 +1190,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   partyBody: { flex: 1, minWidth: 0, gap: 2 },
+  partyThumb: { width: 52, height: 52, borderRadius: 14, backgroundColor: colors.surfaceWarm },
+  partyBadge: { ...typography.micro, color: colors.accentDark, fontWeight: '700' },
+  partyTop: { ...typography.micro, color: colors.inkSoft, fontWeight: '400' },
+  partyEnd: { alignItems: 'flex-end', gap: 3 },
+  photoCount: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
   partyTitle: { ...typography.small, color: colors.ink, fontWeight: '700' },
   partyMeta: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
   codePill: {
@@ -919,7 +1222,52 @@ const styles = StyleSheet.create({
   heroCard: { backgroundColor: colors.card, borderRadius: radius.lg, padding: spacing.lg, gap: spacing.sm },
   heroTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   heroText: { flex: 1, gap: 2 },
-  heroTitle: { ...typography.title, color: colors.ink },
+  heroTitle: { ...typography.title, color: colors.ink, flexShrink: 1 },
+  heroBadge: { ...typography.micro, color: colors.accentDark, fontWeight: '700' },
+  titleTap: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 30 },
+  nameEditRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  nameInput: {
+    flex: 1,
+    minHeight: 40,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.sm,
+    fontSize: 16,
+    color: colors.ink,
+    backgroundColor: colors.surface,
+  },
+  saveChip: {
+    minHeight: 40,
+    minWidth: 52,
+    paddingHorizontal: spacing.sm,
+    borderRadius: radius.md,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  saveChipText: { ...typography.small, color: colors.onPrimary, fontWeight: '700' },
+  dateRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: touchSize,
+    paddingHorizontal: spacing.sm,
+    borderRadius: radius.md,
+    backgroundColor: colors.surface,
+  },
+  dateLabel: { ...typography.micro, color: colors.inkSoft, fontWeight: '600' },
+  dateValue: { ...typography.small, color: colors.ink, fontWeight: '600', flex: 1 },
+  datePlaceholder: { color: colors.inkFaint, fontWeight: '400' },
+  dateEdit: { ...typography.micro, color: colors.accentDark, fontWeight: '700' },
+  tripHint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
+  memoryCard: { backgroundColor: colors.card, borderRadius: radius.lg, padding: spacing.lg, gap: spacing.sm },
+  memoryHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  memoryMeta: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
+  memoryTop: { ...typography.small, color: colors.accentDark, fontWeight: '600' },
+  photoGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  photoCell: { width: '31%', aspectRatio: 1, borderRadius: radius.md, overflow: 'hidden', backgroundColor: colors.surfaceWarm },
+  photoImage: { width: '100%', height: '100%' },
+  photoBackdrop: { flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.88)', alignItems: 'center', justifyContent: 'center', padding: spacing.lg },
+  photoFull: { width: '100%', height: '80%' },
   heroMeta: { ...typography.micro, color: colors.inkSoft, fontWeight: '400' },
   codeRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   codeLarge: { ...typography.title, color: colors.peanutDeep, letterSpacing: 2, flex: 1 },

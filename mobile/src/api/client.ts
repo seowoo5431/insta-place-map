@@ -29,6 +29,7 @@ import type {
   PartyJoinResponse,
   PartyListResponse,
   PartyPlaceResponse,
+  PartyUpdateResponse,
   PartyVoteResponse,
   PinCommentResponse,
   PinLikeResponse,
@@ -49,6 +50,7 @@ import type {
   RoutePlanInput,
   SharedCollection,
   SocialLoginInput,
+  UpdatePartyPayload,
 } from './types';
 
 /** fetch 를 그대로 쓰지 않고 최소한의 모양만 의존한다(테스트에서 가짜 구현 주입). */
@@ -248,8 +250,11 @@ export interface ApiClient {
   getMe(options?: RequestOptions): Promise<MeResponse>;
   deleteAccount(options?: RequestOptions): Promise<DeleteAccountResponse>;
   /** 파티(모임) 공동 지도: 내 파티 목록·만들기·초대 코드로 열기·합류. */
-  listParties(options?: RequestOptions): Promise<PartyListResponse>;
+  /** 내 파티 목록. `theme`을 주면 서버에서 그 테마만 거른다(클라이언트 필터도 함께 쓴다). */
+  listParties(options?: RequestOptions & { theme?: string | null }): Promise<PartyListResponse>;
   createParty(payload: CreatePartyPayload, options?: RequestOptions): Promise<PartyDetail>;
+  /** 파티 이름·만나는 날·메모·테마를 고친다(만든 사람만). */
+  updateParty(code: string, payload: UpdatePartyPayload, options?: RequestOptions): Promise<PartyUpdateResponse>;
   /** 초대 코드로 파티를 연다(로그인 전 미리보기 가능). */
   getParty(code: string, options?: RequestOptions & { viewerKey?: string | null }): Promise<PartyDetail>;
   joinParty(code: string, input?: { displayName?: string | null }, options?: RequestOptions): Promise<PartyJoinResponse>;
@@ -649,11 +654,30 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         body: { type },
         signal: opts?.signal,
       }),
-    listParties: (opts) => request<PartyListResponse>('/api/parties', { signal: opts?.signal }),
+    listParties: (opts) =>
+      request<PartyListResponse>(`/api/parties${buildQuery({ theme: opts?.theme })}`, { signal: opts?.signal }),
     createParty: (payload, opts) =>
       request<PartyDetail>('/api/parties', {
         method: 'POST',
-        body: { title: payload.title, memo: payload.memo ?? null, meet_date: payload.meet_date ?? null },
+        body: {
+          title: payload.title ?? null,
+          theme: payload.theme ?? null,
+          memo: payload.memo ?? null,
+          meet_date: payload.meet_date ?? null,
+          end_date: payload.end_date ?? null,
+        },
+        signal: opts?.signal,
+      }),
+    updateParty: (code, payload, opts) =>
+      request<PartyUpdateResponse>(`/api/parties/${encodeURIComponent(code)}`, {
+        method: 'PATCH',
+        body: {
+          title: payload.title,
+          theme: payload.theme,
+          memo: payload.memo,
+          meet_date: payload.meet_date,
+          end_date: payload.end_date,
+        },
         signal: opts?.signal,
       }),
     getParty: (code, opts) =>

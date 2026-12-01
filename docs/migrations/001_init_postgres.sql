@@ -141,8 +141,10 @@ CREATE TABLE IF NOT EXISTS parties (
     invite_code TEXT NOT NULL,
     owner_id    TEXT REFERENCES users(id) ON DELETE SET NULL,
     title       TEXT NOT NULL,
+    theme       TEXT,
     memo        TEXT,
     meet_date   TEXT,
+    end_date    TEXT,
     created_at  TEXT NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_parties_invite ON parties(invite_code);

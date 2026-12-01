@@ -21,7 +21,7 @@ import time
 import unicodedata
 import uuid
 from collections.abc import Iterable
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -139,8 +139,10 @@ CREATE TABLE IF NOT EXISTS parties (
     invite_code TEXT NOT NULL,
     owner_id    TEXT,
     title       TEXT NOT NULL,
+    theme       TEXT,
     memo        TEXT,
     meet_date   TEXT,
+    end_date    TEXT,
     created_at  TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS party_members (
@@ -212,6 +214,12 @@ COLUMN_MIGRATIONS: dict[str, str] = {
     "canonical_place_key": "TEXT",
     # AI 핵심 요약(Central Save): `{"headline": …, "bullets": […]}` JSON 한 덩이를 그대로 둔다.
     "ai_summary": "TEXT",
+}
+
+# 파티 표에 나중에 추가된 컬럼(테마: 데이트·친구·가족·회사·여행·기타).
+PARTY_COLUMN_MIGRATIONS: dict[str, dict[str, str]] = {
+    "theme": {"sqlite": "TEXT", "postgres": "TEXT"},
+    "end_date": {"sqlite": "TEXT", "postgres": "TEXT"},
 }
 
 # 사용자 표에 나중에 추가된 컬럼(issue #13: 광고 제거 1회 결제).
@@ -343,8 +351,10 @@ CREATE TABLE IF NOT EXISTS parties (
     invite_code TEXT NOT NULL,
     owner_id    TEXT REFERENCES users(id) ON DELETE SET NULL,
     title       TEXT NOT NULL,
+    theme       TEXT,
     memo        TEXT,
     meet_date   TEXT,
+    end_date    TEXT,
     created_at  TEXT NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_parties_invite ON parties(invite_code);
@@ -656,6 +666,12 @@ def _migrate(conn: Connection) -> None:
         for column, ddl in USER_COLUMN_MIGRATIONS.items():
             if column not in existing_users:
                 conn.execute(f"ALTER TABLE users ADD COLUMN {column} {ddl[conn.dialect]}")
+
+    existing_parties = _existing_columns(conn, "parties")
+    if existing_parties is not None:
+        for column, ddl in PARTY_COLUMN_MIGRATIONS.items():
+            if column not in existing_parties:
+                conn.execute(f"ALTER TABLE parties ADD COLUMN {column} {ddl[conn.dialect]}")
 
 
 def _migrate_categories(conn: Connection) -> None:
@@ -2014,12 +2030,27 @@ def _row_to_party(row: Any) -> dict[str, Any]:
     return item
 
 
+def default_party_title(theme: str | None, today: date | None = None) -> str:
+    """테마만 고른 파티의 자동 이름.
+
+    테마가 있으면 `데이트 파티`, 없거나 기타면 만든 날 기준 `12월 2일 파티`.
+    (화면에 보이는 '만나는 날'과는 무관한, 파티를 만든 날이다.)
+    """
+    text = (theme or "").strip()
+    if text and text != "기타":
+        return f"{text} 파티"[:PARTY_TITLE_MAX]
+    day = today or datetime.now(KST).date()
+    return f"{day.month}월 {day.day}일 파티"
+
+
 def create_party(
     *,
     owner_id: str,
     title: str,
+    theme: str | None = None,
     memo: str | None = None,
     meet_date: str | None = None,
+    end_date: str | None = None,
     display_name: str | None = None,
 ) -> dict[str, Any]:
     """파티를 만들고 만든 사람을 첫 멤버로 넣는다(초대 코드는 겹치지 않게 다시 뽑는다)."""
@@ -2036,16 +2067,18 @@ def create_party(
     with get_conn() as conn:
         conn.execute(
             """
-            INSERT INTO parties (id, invite_code, owner_id, title, memo, meet_date, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO parties (id, invite_code, owner_id, title, theme, memo, meet_date, end_date, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 party_id,
                 code,
                 owner_id,
                 title.strip()[:PARTY_TITLE_MAX],
+                (theme or "").strip()[:20] or None,
                 (memo or "").strip()[:PARTY_MEMO_MAX] or None,
                 (meet_date or "").strip()[:PARTY_MEET_MAX] or None,
+                (end_date or "").strip()[:PARTY_MEET_MAX] or None,
                 now,
             ),
         )
@@ -2056,6 +2089,20 @@ def create_party(
     created = get_party(party_id)
     assert created is not None
     return created
+
+
+def update_party(party_id: str, fields: dict[str, Any]) -> dict[str, Any] | None:
+    """파티 이름·테마·메모·만나는 날을 보낸 값만 바꾼다. 없으면 None."""
+    allowed = {"title", "theme", "memo", "meet_date", "end_date"}
+    changes = {key: value for key, value in fields.items() if key in allowed}
+    if changes:
+        assignments = ", ".join(f"{key} = ?" for key in changes)
+        with get_conn() as conn:
+            conn.execute(
+                f"UPDATE parties SET {assignments} WHERE id = ?",
+                (*changes.values(), party_id),
+            )
+    return get_party(party_id)
 
 
 def get_party(party_id: str) -> dict[str, Any] | None:
@@ -2082,19 +2129,23 @@ def get_party_by_code(code: str | None) -> dict[str, Any] | None:
     return party
 
 
-def list_parties(user_id: str, limit: int = PARTY_LIST_LIMIT) -> list[dict[str, Any]]:
-    """내가 만들었거나 참여한 파티(최신 순)."""
+def list_parties(
+    user_id: str, limit: int = PARTY_LIST_LIMIT, theme: str | None = None
+) -> list[dict[str, Any]]:
+    """내가 만들었거나 참여한 파티(최신 순). `theme`을 주면 그 테마만 돌려준다."""
+    query = """
+        SELECT p.* FROM parties p
+        WHERE (p.owner_id = ?
+           OR EXISTS (SELECT 1 FROM party_members m WHERE m.party_id = p.id AND m.user_id = ?))
+    """
+    params: list[Any] = [user_id, user_id]
+    if theme:
+        query += " AND p.theme = ?"
+        params.append(theme)
+    query += " ORDER BY p.created_at DESC LIMIT ?"
+    params.append(int(limit))
     with get_conn() as conn:
-        rows = conn.execute(
-            """
-            SELECT p.* FROM parties p
-            WHERE p.owner_id = ?
-               OR EXISTS (SELECT 1 FROM party_members m WHERE m.party_id = p.id AND m.user_id = ?)
-            ORDER BY p.created_at DESC
-            LIMIT ?
-            """,
-            (user_id, user_id, int(limit)),
-        ).fetchall()
+        rows = conn.execute(query, params).fetchall()
         parties = []
         for row in rows:
             party = _row_to_party(row)
@@ -2156,6 +2207,83 @@ def party_members(party_id: str, owner_id: str | None = None) -> list[dict[str, 
             }
         )
     return members
+
+
+PARTY_PHOTO_LIMIT = 12
+
+
+def party_photos(party_ids: Iterable[str], limit_per_party: int = PARTY_PHOTO_LIMIT) -> dict[str, list[dict[str, Any]]]:
+    """파티 후보로 올라온 원본 장소들의 사진을 파티별로 묶는다.
+
+    새 업로드 없이 `party_places.place_id` → `place_photos` 조인만 한다. 정렬은
+    "최근에 올린 후보의 최신 사진" 먼저라 목록 카드의 대표 사진이 자연스럽다.
+    """
+    ids = [str(party_id) for party_id in dict.fromkeys(party_ids)]
+    if not ids:
+        return {}
+    placeholders = ", ".join("?" for _ in ids)
+    with get_conn() as conn:
+        rows = conn.execute(
+            f"""
+            SELECT pp.party_id AS party_id,
+                   ph.id, ph.place_id, ph.mime, ph.caption, ph.width, ph.height, ph.byte_size, ph.created_at
+            FROM party_places pp
+            JOIN place_photos ph ON ph.place_id = pp.place_id
+            WHERE pp.party_id IN ({placeholders}) AND pp.place_id IS NOT NULL
+            ORDER BY pp.party_id, pp.created_at DESC, ph.created_at DESC, ph.id DESC
+            """,
+            ids,
+        ).fetchall()
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        bucket = grouped.setdefault(row["party_id"], [])
+        if len(bucket) < limit_per_party:
+            bucket.append(photo_view(dict(row)))
+    return grouped
+
+
+def party_photo_count(party_id: str) -> int:
+    """파티에 모인 사진 수(후보로 올라온 원본 장소 기준)."""
+    with get_conn() as conn:
+        row = conn.execute(
+            """
+            SELECT COUNT(*) AS n
+            FROM party_places pp
+            JOIN place_photos ph ON ph.place_id = pp.place_id
+            WHERE pp.party_id = ? AND pp.place_id IS NOT NULL
+            """,
+            (party_id,),
+        ).fetchone()
+    return int(row["n"] or 0)
+
+
+def party_top_places(party_ids: Iterable[str]) -> dict[str, dict[str, Any]]:
+    """파티별 득표 1등 후보(지난 파티 '추억' 한 줄). 후보가 없으면 키가 없다."""
+    ids = [str(party_id) for party_id in dict.fromkeys(party_ids)]
+    if not ids:
+        return {}
+    placeholders = ", ".join("?" for _ in ids)
+    with get_conn() as conn:
+        rows = conn.execute(
+            f"""
+            SELECT pp.party_id AS party_id, pp.name AS name, pp.category AS category,
+                   (SELECT COUNT(*) FROM party_votes v WHERE v.item_id = pp.id) AS vote_count
+            FROM party_places pp
+            WHERE pp.party_id IN ({placeholders})
+            ORDER BY pp.party_id, vote_count DESC, pp.created_at ASC, pp.id ASC
+            """,
+            ids,
+        ).fetchall()
+    top: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        if row["party_id"] in top:
+            continue
+        top[row["party_id"]] = {
+            "name": row["name"],
+            "category": row["category"] or "기타",
+            "vote_count": int(row["vote_count"] or 0),
+        }
+    return top
 
 
 def party_item_view(item: dict[str, Any], *, rank: int = 0, voter_key: str | None = None, mine: bool = False) -> dict[str, Any]:

@@ -14,6 +14,11 @@ from .services.tags import normalize_tag, normalize_tags
 # 세분화된 6종 카테고리(핀맵 보완). 예전 값(식당·디저트·바)은 검증 단계에서 새 값으로 옮긴다.
 Category = Literal["맛집", "카페", "술집", "쇼핑", "숙소", "기타"]
 
+# 파티(모임) 테마 6종. 사용자가 말한 '커플'은 데이트에, '우정'은 친구에 합쳐 겹치지 않게 한다.
+# '회사'는 회사·동아리·모임을 포괄한다.
+PARTY_THEMES: tuple[str, ...] = ("데이트", "친구", "가족", "회사", "여행", "기타")
+PartyTheme = Literal["데이트", "친구", "가족", "회사", "여행", "기타"]
+
 
 def _normalize_category(value: str) -> str:
     """예전 앱이 보낸 값도 받아 준다(식당→맛집, 디저트→카페, 바→술집)."""
@@ -468,23 +473,50 @@ def runnable_input(url: str | None, text: str | None) -> bool:
 # 파티(모임) 공동 지도 · 투표
 # --------------------------------------------------------------------------- #
 class PartyCreate(BaseModel):
-    """파티 만들기. 초대 코드는 서버가 발급한다."""
+    """파티 만들기. 테마 하나면 충분하고 이름·날짜·메모는 모두 선택이다.
+
+    이름을 비우면 서버가 `데이트 파티`(테마) 또는 `12월 2일 파티`(기타·테마 없음)로 채운다.
+    """
 
     model_config = ConfigDict(extra="ignore")
 
-    title: str = Field(min_length=1, max_length=60)
+    title: str | None = Field(default=None, max_length=60)
+    theme: PartyTheme | None = None
     memo: str | None = Field(default=None, max_length=200)
     meet_date: str | None = Field(default=None, max_length=40)
+    end_date: str | None = Field(default=None, max_length=40)
 
     @field_validator("title")
     @classmethod
-    def _strip_title(cls, value: str) -> str:
-        text = value.strip()
-        if not text:
-            raise ValueError("파티 이름을 입력해 주세요.")
-        return text
+    def _strip_title(cls, value: str | None) -> str | None:
+        text = (value or "").strip()
+        return text or None
 
-    @field_validator("meet_date")
+    @field_validator("meet_date", "end_date")
+    @classmethod
+    def _strip_date(cls, value: str | None) -> str | None:
+        text = (value or "").strip()
+        return text or None
+
+
+class PartyUpdate(BaseModel):
+    """파티 이름·날짜·메모·테마 고치기. 보낸 값만 바꾸고, `null`은 비우기다."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    title: str | None = Field(default=None, max_length=60)
+    theme: PartyTheme | None = None
+    memo: str | None = Field(default=None, max_length=200)
+    meet_date: str | None = Field(default=None, max_length=40)
+    end_date: str | None = Field(default=None, max_length=40)
+
+    @field_validator("title")
+    @classmethod
+    def _strip_title(cls, value: str | None) -> str | None:
+        text = (value or "").strip()
+        return text or None
+
+    @field_validator("meet_date", "end_date")
     @classmethod
     def _strip_date(cls, value: str | None) -> str | None:
         text = (value or "").strip()
