@@ -94,6 +94,35 @@ class ExtractRequest(BaseModel):
     save: bool = False
 
 
+# --------------------------------------------------------------------------- #
+# 인증
+# --------------------------------------------------------------------------- #
+class AppleLoginRequest(BaseModel):
+    """Sign in with Apple이 앱에 준 identity token(JWT). 이름·이메일은 최초 로그인에만 온다."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    identity_token: str = Field(min_length=10, max_length=8192)
+    display_name: str | None = Field(default=None, max_length=60)
+    email: str | None = Field(default=None, max_length=200)
+
+
+class GoogleLoginRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    id_token: str = Field(min_length=10, max_length=8192)
+    display_name: str | None = Field(default=None, max_length=60)
+    email: str | None = Field(default=None, max_length=200)
+
+
+class GuestLoginRequest(BaseModel):
+    """로그인 없이 둘러보는 체험 계정. display_name은 선택."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    display_name: str | None = Field(default=None, max_length=60)
+
+
 def runnable_input(url: str | None, text: str | None) -> bool:
     """빈 요청은 라우트에서 400 empty_input으로 돌려준다."""
     return bool((url or "").strip() or (text or "").strip())

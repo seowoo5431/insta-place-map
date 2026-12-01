@@ -4,6 +4,10 @@ Base URL: `http://127.0.0.1:8000` (로컬) · 배포 시 HTTPS 도메인
 Content-Type: `application/json; charset=utf-8`
 대화형 문서: 서버 실행 후 **`/docs`** (Swagger UI), **`/openapi.json`**
 
+인증은 `Authorization: Bearer <access_token>` 하나다(14장). 토큰 없이도 동작하는 기본 설정
+(`PINMAP_AUTH_REQUIRED=false`)에서는 **로그인 전에는 "로컬 체험" 범위**(소유자가 없는 장소)만 보인다.
+토큰을 보내면 그 사용자의 장소만 보이고, 남의 장소 id로 접근하면 `404`다.
+
 오류는 모든 엔드포인트에서 같은 모양이다.
 
 ```json
@@ -15,7 +19,12 @@ Content-Type: `application/json; charset=utf-8`
 | 400 | `empty_input` | 추출 요청에 URL·텍스트가 모두 없음 |
 | 400 | `empty_body` | PATCH에 수정할 필드가 없음 |
 | 400 | `empty_query` | 장소 검색 요청에 검색어가 없음 |
-| 404 | `not_found` | 해당 id의 장소 없음 |
+| 400 | `invalid_category` | 랭킹 `category` 값이 사전에 없음 |
+| 401 | `unauthorized` | 토큰이 없는데 `PINMAP_AUTH_REQUIRED=true` 이거나, 계정이 삭제됨 |
+| 401 | `token_expired` | 액세스 토큰 유효 기간 만료 → 다시 로그인 |
+| 401 | `invalid_token` | 위조·형식 오류·다른 서비스 토큰. `WWW-Authenticate: Bearer` 포함 |
+| 403 | `guest_login_disabled` | 운영에서 게스트 로그인을 꺼 둠 |
+| 404 | `not_found` | 해당 id의 장소가 없거나 **내 장소가 아님** |
 | 422 | `invalid_request` | 스키마 검증 실패(필드명·이유 포함) |
 | 429 | `rate_limited` | 장소 검색 한도(기본 분당 5회) 초과. `Retry-After` 헤더(초) 포함 |
 | 405/500 | `http_error` / `ui_missing` | 그 외 |
@@ -27,6 +36,7 @@ Content-Type: `application/json; charset=utf-8`
 ```json
 {
   "id": "pl_9f3a1c2e",
+  "canonical_place_key": "kakao:1234567",
   "name": "어니언 성수",
   "region": "성수동",
   "address": "서울 성동구 아차산로9길 8",
@@ -56,6 +66,9 @@ Content-Type: `application/json; charset=utf-8`
 - `coord_accuracy` ∈ `exact`(프로바이더가 찾은 상호 단위 좌표) | `approx`(동네 중심) | `manual`(사용자 보정)
 - `station`은 캡션에서 찾은 가까운 역(선택). 예: `2호선 성수역 3번 출구`
 - `has_coords`, `coord_label`은 서버가 붙여 주는 파생 필드
+- `canonical_place_key`는 같은 가게를 여러 사용자가 저장해도 한 줄로 집계하기 위한 키다.
+  `kakao:{id}` / `naver:{id}` / `norm:{이름}:{지역}` (이름·지역을 NFKC·소문자·공백 제거로 정규화)
+- `owner_id`는 **응답에 포함되지 않는다**(다른 사용자 식별자를 노출하지 않기 위해)
 
 ---
 
@@ -84,9 +97,12 @@ UI가 필터·태그·기분 칩을 그릴 때 쓰는 메타데이터.
     "cache_ttl": 604800
   },
   "stats": { "total": 4, "before": 2, "visited": 2, "samples": 4 },
+  "auth": { "required": false, "authenticated": false },
   "version": "0.1.0"
 }
 ```
+
+`stats`와 목록은 **요청한 사용자의 범위**로 계산된다(토큰이 없으면 로컬 체험 범위).
 
 ## 3. `GET /api/places`
 
@@ -318,3 +334,128 @@ curl "http://127.0.0.1:8000/api/recommendations?mood=sweet&limit=2"
 | `NOMINATIM_MIN_INTERVAL` | `1.0` | Nominatim 최소 호출 간격(초) |
 
 키를 설정하지 않으면 어떤 요청도 카카오·네이버로 나가지 않고 기존 근사 좌표로 동작한다.
+
+## 14. 인증 (로그인·계정 삭제)
+
+모바일 앱은 Apple/Google이 준 identity token을 서버에 보내고, 서버가 검증한 뒤 **자체 액세스 토큰**을
+발급한다. 이후 모든 요청은 `Authorization: Bearer <access_token>`을 쓴다.
+
+웹 UI(`app/static/`)에는 아직 로그인 화면이 없어서 토큰 없이 **로컬 체험 범위**로만 동작한다. 따라서
+`PINMAP_AUTH_REQUIRED=true`인 배포에서는 웹 UI 대신 모바일 앱을 쓴다(웹 로그인은 후속 작업).
+
+| 환경변수 | 기본 | 설명 |
+|---|---|---|
+| `PINMAP_AUTH_SECRET` | – | 액세스 토큰 HMAC 키. `PINMAP_AUTH_REQUIRED=true`면 **필수**(없으면 서버가 뜨지 않는다) |
+| `PINMAP_AUTH_REQUIRED` | `false` | `true`면 토큰 없는 요청을 `401 unauthorized`로 거절 |
+| `PINMAP_TOKEN_TTL` | `604800` | 액세스 토큰 유효 기간(초, 기본 7일) |
+| `PINMAP_APPLE_CLIENT_ID` | – | Apple 토큰 `aud`(앱 번들 id). 설정 시 검사 |
+| `PINMAP_GOOGLE_CLIENT_ID` | – | Google 토큰 `aud`. 설정 시 검사 |
+| `PINMAP_ALLOW_GUEST_LOGIN` | `true` | 게스트(체험) 로그인 허용 |
+| `PINMAP_ALLOW_DEV_TOKENS` | `false` | 개발용 identity token(HS256) 허용. **운영에서는 끈다** |
+
+### 14.1 `POST /api/auth/apple`
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/auth/apple -H 'Content-Type: application/json' \
+  -d '{"identity_token": "<Apple identityToken JWT>", "display_name": "서우", "email": "me@privaterelay.appleid.com"}'
+```
+
+- Apple 공개 키(`https://appleid.apple.com/auth/keys`)로 RS256 서명·`iss`·`exp`·(설정 시)`aud`를 검증한다.
+- `sub`가 사용자 식별자다. 처음 로그인이면 `users`에 행을 만들고, 다시 로그인하면 같은 사용자를 돌려준다.
+- Apple은 이름·이메일을 **최초 로그인에서만** 주므로, 이후 요청에서 비어 있으면 기존 값을 유지한다.
+
+### 14.2 `POST /api/auth/google`
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/auth/google -H 'Content-Type: application/json' \
+  -d '{"id_token": "<Google ID token>"}'
+```
+
+Google JWKS(`https://www.googleapis.com/oauth2/v3/certs`)로 검증한다. 안드로이드/갤럭시용.
+
+### 14.3 `POST /api/auth/guest`
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/auth/guest -H 'Content-Type: application/json' -d '{"display_name": "체험"}'
+```
+
+로그인 없이 둘러보는 계정. 호출할 때마다 새 사용자를 만드므로, 앱은 받은 토큰을 저장해 계속 쓴다.
+
+### 14.4 응답 (14.1~14.3 공통)
+
+```json
+{
+  "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "token_type": "Bearer",
+  "expires_in": 604800,
+  "user": { "id": "us_1a2b3c4d5e", "provider": "apple", "email": "me@example.com", "display_name": "서우", "created_at": "2026-12-01T12:00:00+09:00" }
+}
+```
+
+### 14.5 `GET /api/auth/me`
+
+```json
+{ "user": { /* 위 user */ }, "stats": { "total": 12, "before": 5, "visited": 7, "samples": 0 } }
+```
+
+토큰 필수. 없거나 만료면 `401`.
+
+### 14.6 `DELETE /api/auth/me`
+
+App Store 심사 필수 항목. 계정과 그 계정이 저장한 장소를 **한 트랜잭션으로** 지운다.
+
+```json
+{ "deleted": true, "user_id": "us_1a2b3c4d5e", "places_deleted": 12, "users_deleted": 1 }
+```
+
+삭제 뒤 같은 토큰으로 오는 모든 요청은 `401 unauthorized`다(계정 행이 없어서).
+
+## 15. `GET /api/rankings`
+
+여러 사용자가 저장한 장소를 `canonical_place_key`로 묶어 센 인기 순위. **집계 수치와 장소 정보만**
+돌려주고 저장자 식별자는 넣지 않는다. 샘플 시드(`is_sample=1`)는 제외한다.
+
+| 쿼리 | 기본 | 설명 |
+|---|---|---|
+| `limit` | 20 | 1~50 |
+| `period` | `all` | `all` \| `week`(최근 7일 저장) \| `month`(최근 30일) |
+| `region` | – | 지역(동네) 이름 정확 일치 |
+| `category` | – | `식당 \| 카페 \| 디저트 \| 바 \| 기타` |
+
+```bash
+curl "http://127.0.0.1:8000/api/rankings?period=week&region=성수동&limit=10"
+```
+
+```json
+{
+  "items": [
+    {
+      "rank": 1, "key": "kakao:1234567", "save_count": 12, "user_count": 9,
+      "last_saved_at": "2026-12-01T11:30:00+09:00", "place_id": "pl_9f3a1c2e",
+      "name": "어니언 성수", "region": "성수동", "address": "서울 성동구 아차산로9길 8",
+      "category": "카페", "tags": ["데이트", "분위기"], "lat": 37.5445, "lng": 127.0557,
+      "has_coords": true, "coord_label": "37.5445, 127.0557"
+    }
+  ],
+  "total": 1, "limit": 10, "period": "week",
+  "filters": { "region": "성수동", "category": null },
+  "generated_at": "2026-12-01T12:00:00+09:00"
+}
+```
+
+- 정렬: `save_count` → `user_count` → 최근 저장 순. 한 사람이 여러 번 저장한 곳은 `user_count`가 1이라 밀린다.
+- 익명(토큰 없이) 저장은 `save_count`에는 들어가고 `user_count`에는 들어가지 않는다(COUNT DISTINCT).
+- 데이터가 없으면 `items: []`, `total: 0`을 정상 응답으로 돌려준다.
+
+## 16. 저장소 전환 (SQLite ↔ PostgreSQL)
+
+| 환경변수 | 기본 | 설명 |
+|---|---|---|
+| `INSTA_PLACE_DB` | `app/data/places.db` | SQLite 파일 경로 |
+| `DATABASE_URL` | – | `postgresql://…`가 있으면 SQLite 대신 PostgreSQL. Supabase·Fly Postgres 모두 이 형식 |
+
+- 스키마: SQLite는 `app/db.py`가 기존 파일에 `owner_id`·`canonical_place_key`를 `ALTER TABLE`로 채우고,
+  비어 있는 정규화 키를 자동으로 계산해 넣는다. PostgreSQL은 `docs/migrations/001_init_postgres.sql`과
+  같은 DDL을 시작 시 적용한다.
+- 기존 SQLite 데이터 이전: `docs/migrations/README.md`, `scripts/copy_sqlite_to_postgres.py`.
+- `GET /api/health`의 `db` 값은 `places.db` 또는 `postgres:호스트/DB명`(비밀번호 없음).

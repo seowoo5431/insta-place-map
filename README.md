@@ -27,7 +27,9 @@ App Store 출시를 목표로, 웹에서 먼저 완성하고 iOS 앱(Expo) + Sha
 | 개인화 | 별점(0~5), 방문 전/완료, 한줄 메모, 태그 편집, 장소 수정·삭제 |
 | 기분 추천 | 7가지 기분 × 내 취향 태그·평점·방문 상태 가중 점수 + 추천 이유 문장 |
 | 공유 연동 | `/share?url=&text=` 딥링크로 자동 추출 (iOS Share Extension이 그대로 호출) |
-| 데이터 | SQLite 영속 저장, 첫 실행 시 **샘플 4곳**(화면에 `샘플` 배지로 명시) 시드 |
+| 데이터 | SQLite 영속 저장(운영은 `DATABASE_URL`로 PostgreSQL), 첫 실행 시 **샘플 4곳**(화면에 `샘플` 배지로 명시) 시드 |
+| 계정 | Sign in with Apple/Google, 게스트 체험 로그인, 사용자별 장소 격리, 계정 삭제(저장 장소 연쇄 삭제) |
+| 랭킹 | `GET /api/rankings`로 여러 사용자의 저장 수를 `canonical_place_key` 기준 집계(지역·카테고리·기간 필터) |
 
 ## 3. 실행 방법
 
@@ -60,6 +62,13 @@ make run
 | `GEOCODE_CACHE_TTL` | `604800` | 지오코딩 캐시 TTL(초, SQLite `geocode_cache`) |
 | `PLACE_SEARCH_RATE_LIMIT` | `5` | `/api/places/search` 분당 한도(초과 시 `429` + `Retry-After`) |
 | `NOMINATIM_MIN_INTERVAL` | `1.0` | Nominatim 최소 호출 간격(초) |
+| `DATABASE_URL` | – | `postgresql://…`가 있으면 SQLite 대신 PostgreSQL(Supabase·Fly Postgres) |
+| `PINMAP_AUTH_SECRET` | – | 액세스 토큰 HMAC 키. `PINMAP_AUTH_REQUIRED=true`면 필수 |
+| `PINMAP_AUTH_REQUIRED` | `false` | `true`면 토큰 없는 요청을 `401`로 거절(기본은 로컬 체험 범위 허용) |
+| `PINMAP_TOKEN_TTL` | `604800` | 액세스 토큰 유효 기간(초) |
+| `PINMAP_APPLE_CLIENT_ID` / `PINMAP_GOOGLE_CLIENT_ID` | – | identity token `aud` 검사용(설정 시) |
+| `PINMAP_ALLOW_DEV_TOKENS` | `false` | 개발용 identity token 허용. **운영에서는 끈다** |
+| `PINMAP_ALLOW_GUEST_LOGIN` | `true` | 게스트(체험) 로그인 허용 |
 
 ### 카카오·네이버 장소 검색 키 설정
 
@@ -112,6 +121,9 @@ npx expo run:android                      # 갤럭시 등 Android 공유 인텐�
 | POST | `/api/places/extract` | 인스타 URL/캡션 → 장소 초안 (`save=true`면 저장까지) |
 | GET | `/api/places/search` | `q`로 장소 후보 검색(카카오·네이버·Nominatim·내장 사전) |
 | GET | `/api/recommendations` | `mood`별 추천 3곳 + 이유 |
+| POST | `/api/auth/apple` \| `/api/auth/google` \| `/api/auth/guest` | identity token 검증 → 액세스 토큰 발급 |
+| GET · DELETE | `/api/auth/me` | 내 정보·통계 / 계정 삭제(장소 연쇄 삭제) |
+| GET | `/api/rankings` | `period`, `region`, `category`, `limit` 인기 순위 |
 
 ```bash
 curl -s -X POST http://127.0.0.1:8000/api/places/extract \
@@ -124,7 +136,7 @@ curl -s -X POST http://127.0.0.1:8000/api/places/extract \
 
 - 인스타그램은 **비로그인 요청에 로그인 벽**을 자주 내려보냅니다. 서버는 `og:description`을 시도하고, 실패하면 `warnings`에 이유를 적고 `seek_text: true`로 **캡션 붙여넣기**를 요청합니다. 추출 실패는 오류가 아니라 "한 번 더 손보면 되는 초안"으로 다뤄집니다.
 - 캡션 기반 추출은 정규식·사전 휴리스틱이라 100%가 아닙니다. 그래서 모든 필드를 **편집 가능한 폼**으로 보여 주고, 확신이 낮은 필드는 노란 테두리(`needs_review`)로 표시합니다.
-- 이미지에서 메뉴판을 읽는 OCR, 다중 게시물(캐러셀) 합치기, 카카오/네이버 지도 **공유 링크**(`map.kakao.com/link/…`) 파싱은 다음 단계입니다. 장소 **검색 API** 연동(이슈 #2)은 완료되어 상호명·도로명주소·좌표를 정확히 잡습니다.
+- 이미지에서 메뉴판을 읽는 OCR, 다중 게시물(캐러셀) 합치기, 인스타 밖 출처(유튜브 쇼츠·네이버 블로그·카카오/네이버 지도 **공유 링크**) 파싱은 다음 단계입니다(이슈 #7). 장소 **검색 API** 연동(이슈 #2)은 완료되어 상호명·도로명주소·좌표를 정확히 잡습니다.
 
 ## 6. 추천 로직
 
@@ -200,3 +212,27 @@ make lint     # ruff check app tests
 - 추출 정확도: 한국어 캡션 휴리스틱 기반. LLM 보조 파싱이나 OCR은 백로그
 - 지도 핀이 가까우면 이름표가 접힙니다(클러스터링은 백로그)
 - 샘플 데이터는 실제 영업시간·가격과 다를 수 있습니다(데모용)
+
+## 7. 계정과 데이터 경계
+
+- 로그인은 **Apple/Google identity token → 서버 검증 → 자체 액세스 토큰(JWT, HS256, 기본 7일)** 흐름입니다.
+  서버는 Apple/Google 공개 키(JWKS)로 서명·발급자·만료를 확인하고, `provider_sub`로 사용자를 찾거나 만듭니다.
+- 모든 장소에는 `owner_id`가 붙고, 목록·상세·수정·삭제·추천·추출 저장이 **요청한 사용자 범위**로 제한됩니다.
+  남의 장소 id로 접근하면 `403`이 아니라 `404 not_found`입니다(존재 여부 자체를 흘리지 않기 위해).
+- `DELETE /api/auth/me`는 계정과 저장 장소를 한 트랜잭션으로 지웁니다(App Store 심사 필수).
+- 토큰이 없는 요청은 기본 설정(`PINMAP_AUTH_REQUIRED=false`)에서 **로컬 체험 범위**(소유자 없는 장소)만 봅니다.
+  기존 SQLite 파일의 장소는 이 범위에 그대로 남고, `canonical_place_key`가 자동으로 채워집니다.
+- `canonical_place_key`는 같은 가게를 여러 사용자가 저장해도 한 줄로 집계하기 위한 키입니다:
+  `kakao:{id}`, `naver:{id}`, 또는 `norm:{이름}:{지역}`(NFKC·소문자·공백/기호 제거).
+
+### PostgreSQL로 옮기기
+
+```bash
+pip install -r requirements-postgres.txt
+export DATABASE_URL='postgresql://user:password@host:5432/pinmap'
+psql "$DATABASE_URL" -f docs/migrations/001_init_postgres.sql     # 스키마
+python scripts/copy_sqlite_to_postgres.py --sqlite app/data/places.db --owner us_me --dry-run
+python scripts/copy_sqlite_to_postgres.py --sqlite app/data/places.db --owner us_me
+```
+
+자세한 절차와 되돌리기는 **[docs/migrations/README.md](docs/migrations/README.md)**.

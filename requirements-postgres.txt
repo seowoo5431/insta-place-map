@@ -1,0 +1,3 @@
+# PostgreSQL 배포용 (DATABASE_URL=postgresql://...)
+-r requirements.txt
+psycopg[binary]>=3.2,<4.0
