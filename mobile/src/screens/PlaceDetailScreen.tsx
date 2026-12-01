@@ -21,6 +21,7 @@ import { CATEGORY_EMOJI } from '../components/PlaceCard';
 import { colors, radius, shadow, spacing, typography } from '../styles/theme';
 import { sourcePlatformIcon, sourcePlatformLabel } from '../components/SourceBadge';
 import { formatPrice } from '../utils/shareInput';
+import { openRouteLink, routeLinksFor } from '../utils/mapLinks';
 
 export interface PlaceDetailScreenProps {
   api: ApiClient;
@@ -41,6 +42,34 @@ export function PlaceDetailScreen({ api, place, onBack, onUpdated, onDeleted }: 
   const [saved, setSaved] = useState(false);
 
   const dirty = rating !== place.rating || status !== place.status || note !== (place.note ?? '');
+  // 서버가 준 길찾기 링크를 우선 쓰고, 없으면 좌표·이름으로 만든다(랭킹 카드 등).
+  const routeLinks = place.route_links ?? routeLinksFor(place);
+
+  /** 길찾기: 앱이 있으면 앱, 없으면 웹 지도로 연다. 클릭은 익명 카운터로만 기록한다. */
+  const openRoute = useCallback(
+    async (provider: 'kakao' | 'naver') => {
+      const link = routeLinks?.[provider];
+      if (!link) return;
+      try {
+        await openRouteLink(link, {
+          canOpenURL: (url) => Linking.canOpenURL(url),
+          openURL: (url) => Linking.openURL(url),
+        });
+        void api.trackOutbound(place.id, provider === 'kakao' ? 'kakao_route' : 'naver_route').catch(() => undefined);
+      } catch {
+        setMessage('지도 앱을 열지 못했어요. 잠시 뒤 다시 시도해 주세요.');
+      }
+    },
+    [api, place.id, routeLinks],
+  );
+
+  /** 제휴 예약 링크. 열기 전에 익명 클릭 카운터만 남긴다(개인 식별자 없음). */
+  const openAffiliate = useCallback(() => {
+    const url = place.affiliate?.url;
+    if (!url) return;
+    void api.trackOutbound(place.id, 'affiliate_booking').catch(() => undefined);
+    void Linking.openURL(url).catch(() => setMessage('링크를 열지 못했어요.'));
+  }, [api, place.affiliate, place.id]);
 
   const save = useCallback(async () => {
     if (saving) return;
@@ -188,6 +217,44 @@ export function PlaceDetailScreen({ api, place, onBack, onUpdated, onDeleted }: 
           </Text>
         </View>
 
+        {routeLinks ? (
+          <View style={[styles.card, shadow.card]}>
+            <Text style={styles.sectionTitle}>길찾기</Text>
+            <View style={styles.routeRow}>
+              <Pressable
+                accessibilityRole="link"
+                accessibilityLabel="카카오맵 길찾기"
+                onPress={() => void openRoute('kakao')}
+                style={({ pressed }) => [styles.routeButton, pressed ? styles.routePressed : null]}
+              >
+                <Text style={styles.routeText}>🗺️ 카카오맵 길찾기</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="link"
+                accessibilityLabel="네이버지도 길찾기"
+                onPress={() => void openRoute('naver')}
+                style={({ pressed }) => [styles.routeButton, pressed ? styles.routePressed : null]}
+              >
+                <Text style={styles.routeText}>🧭 네이버지도 길찾기</Text>
+              </Pressable>
+            </View>
+            <Text style={styles.routeHint}>앱이 없으면 웹 지도로 열려요</Text>
+          </View>
+        ) : null}
+
+        {place.affiliate ? (
+          <Pressable
+            accessibilityRole="link"
+            accessibilityLabel={`${place.affiliate.provider_label} 제휴 링크 열기`}
+            onPress={openAffiliate}
+            style={({ pressed }) => [styles.affiliateRow, pressed ? styles.routePressed : null]}
+          >
+            <Text style={styles.affiliateText}>{place.affiliate.label}</Text>
+            <Text style={styles.affiliateBadge}>{place.affiliate.disclosure}</Text>
+            <Ionicons name="open-outline" size={14} color={colors.inkFaint} />
+          </Pressable>
+        ) : null}
+
         {place.source_url ? (
           <Pressable
             accessibilityRole="link"
@@ -284,6 +351,42 @@ const styles = StyleSheet.create({
   menuPrice: { ...typography.small, color: colors.inkSoft },
   address: { ...typography.body, color: colors.ink },
   coord: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
+  routeRow: { flexDirection: 'row', gap: spacing.sm },
+  routeButton: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 11,
+    paddingHorizontal: spacing.sm,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.surfaceMuted,
+  },
+  routePressed: { opacity: 0.8 },
+  routeText: { ...typography.small, color: colors.ink, fontWeight: '600' },
+  routeHint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', textAlign: 'center' },
+  affiliateRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.surface,
+  },
+  affiliateText: { ...typography.small, color: colors.ink, fontWeight: '600', flex: 1 },
+  affiliateBadge: {
+    ...typography.micro,
+    color: colors.warn,
+    backgroundColor: colors.warnSoft,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: radius.sm,
+    overflow: 'hidden',
+  },
   sourceRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: spacing.sm },
   sourceText: { ...typography.small, color: colors.inkSoft, flex: 1 },
 });

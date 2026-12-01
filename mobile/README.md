@@ -106,22 +106,26 @@ mobile/
     hooks/useMeta.ts          태그·기분 메타
     screens/ShareConfirmScreen.tsx  초안 확인·수정·저장(캡션 대체 흐름 포함)
     screens/HomeScreen.tsx    지도/목록, 필터, 검색
-    screens/PlaceDetailScreen.tsx   별점·방문 상태·메모·삭제
+    screens/PlaceDetailScreen.tsx   별점·방문 상태·메모·삭제 + 카카오·네이버 길찾기·제휴 링크
     screens/RankingScreen.tsx  인기 랭킹(기간·카테고리 필터, 1탭 내 지도 담기)
-    screens/RecommendationScreen.tsx 기분 추천
+    screens/RecommendationScreen.tsx 기분 추천 + 광고 제거 구매 카드
     screens/ReminderSettingsScreen.tsx 근처 알림 설정(반경·조용한 시간·하루 한도·내 주변 확인)
     services/nearbyReminder.ts     근처 알림 판정 로직(순수 함수) + 서비스(어댑터 주입)
     services/nearbyReminderNative.ts expo-location·expo-notifications·expo-task-manager 연결
+    services/monetization.ts   광고 제거 구매 흐름(상품 ID·가격·영수증 훅)
+    components/AdBannerSlot.tsx 하단 광고 슬롯/클린 모드 안내(ad_free면 숨김)
+    components/AdFreeSheet.tsx  '✨ 평생 광고 제거(4,900원)' 구매 시트
     components/               PlaceCard · Field · TagPicker · PlaceMap(도식 지도 폴백) …
     utils/shareInput.ts       공유 URL/텍스트 정규화, 메뉴 파싱, 저장 본문 생성
     utils/saveGuard.ts        중복 저장 방지
+    utils/mapLinks.ts         카카오·네이버 길찾기 앱 스킴 + 웹 폴백
 ```
 
 ## 5. 검사
 
 ```bash
 npm run typecheck   # tsc --noEmit (strict)
-npm test            # node:test — API 클라이언트·공유 입력·중복 저장 가드·근처 알림 로직 (80개)
+npm test            # node:test — API 클라이언트·공유 입력·중복 저장 가드·근처 알림·길찾기/결제 로직 (95개)
 ```
 
 앱은 네이티브 확장과 시뮬레이터가 필요해 CI(GitHub Actions)에서는 아직 타입·단위 테스트만 돌릴 수 있다.
@@ -130,6 +134,8 @@ npm test            # node:test — API 클라이언트·공유 입력·중복 �
 ## 6. 알려진 한계
 
 - 인증이 아직 없어 1인 로컬 사용 전제다(공개 배포 전 필수, [로드맵 §7](../docs/ios-app-store-roadmap.md)).
+- 광고 제거 결제는 계정(`users.ad_free`)에 귀속되므로 **로그인이 필요하다**. 로그인 화면이 붙기 전에는 구매 시트가 서버의 `401` 안내를 그대로 보여 준다(결제·검증 엔드포인트와 테스트는 완료).
+- AdMob SDK는 아직 붙이지 않았다. `PINMAP_ADMOB_ENABLED=false`(기본)면 광고 대신 '광고 없는 클린 모드' 안내만 보이고, 켜면 배너 자리(광고 배지)만 유지한다.
 - 서버 멱등 키가 없어 중복 저장은 앱 안의 가드로만 막는다.
 - Android 네이티브 지도는 Google Maps 키가 있을 때만 켜지고, 없으면 좌표 기반 도식 지도로 보여 준다(iOS 는 Apple Maps, 키 불필요).
 - 실기기 공유 시트 검증(위 2장)은 서명된 개발 빌드가 있어야 해서 이 저장소의 자동 검사로는 확인할 수 없다.

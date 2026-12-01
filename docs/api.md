@@ -57,7 +57,29 @@ Content-Type: `application/json; charset=utf-8`
   "created_at": "2026-12-01T11:50:03+09:00",
   "updated_at": "2026-12-01T11:52:10+09:00",
   "has_coords": true,
-  "coord_label": "37.5445, 127.0557"
+  "coord_label": "37.5445, 127.0557",
+  "route_links": {
+    "kakao": {
+      "provider": "kakao",
+      "label": "카카오맵",
+      "app": "kakaomap://route?ep=37.5445,127.0557&by=car",
+      "web": "https://map.kakao.com/link/to/%EC%96%B4%EB%8B%88%EC%96%B8%20%EC%84%B1%EC%88%98,37.5445,127.0557"
+    },
+    "naver": {
+      "provider": "naver",
+      "label": "네이버지도",
+      "app": "nmap://route/public?dlat=37.5445&dlng=127.0557&dname=%EC%96%B4%EB%8B%88%EC%96%B8%20%EC%84%B1%EC%88%98&appname=com.seowoo.pinmap",
+      "web": "https://map.naver.com/p/directions/-/127.0557,37.5445,%EC%96%B4%EB%8B%88%EC%96%B8%20%EC%84%B1%EC%88%98,,/-/transit"
+    }
+  },
+  "affiliate": {
+    "enabled": true,
+    "provider": "catchtable",
+    "provider_label": "캐치테이블",
+    "label": "🍽️ 예약·주변 정보 보기",
+    "url": "https://partner.example.com/ct/search?keyword=%EC%96%B4%EB%8B%88%EC%96%B8+%EC%84%B1%EC%88%98",
+    "disclosure": "제휴"
+  }
 }
 ```
 
@@ -68,6 +90,10 @@ Content-Type: `application/json; charset=utf-8`
 - `coord_accuracy` ∈ `exact`(프로바이더가 찾은 상호 단위 좌표) | `approx`(동네 중심) | `manual`(사용자 보정)
 - `station`은 캡션에서 찾은 가까운 역(선택). 예: `2호선 성수역 3번 출구`
 - `has_coords`, `coord_label`은 서버가 붙여 주는 파생 필드
+- `route_links`는 카카오맵·네이버지도 길찾기 링크(issue #13)다. 좌표가 없으면 `null`이다.
+  `app`은 지도 앱 스킴, `web`은 앱이 없을 때 열 웹 주소다.
+- `affiliate`는 예약 제휴 링크(issue #13)다. 서버에 제휴 설정이 없으면 `null`이고, 있을 때는
+  항상 `disclosure: "제휴"`를 붙인다(클라이언트는 `rel="sponsored noopener"`로 연다).
 - `canonical_place_key`는 같은 가게를 여러 사용자가 저장해도 한 줄로 집계하기 위한 키다.
   `kakao:{id}` / `naver:{id}` / `norm:{이름}:{지역}` (이름·지역을 NFKC·소문자·공백 제거로 정규화)
 - `owner_id`는 **응답에 포함되지 않는다**(다른 사용자 식별자를 노출하지 않기 위해)
@@ -100,11 +126,22 @@ UI가 필터·태그·기분 칩을 그릴 때 쓰는 메타데이터.
   },
   "stats": { "total": 4, "before": 2, "visited": 2, "samples": 4 },
   "auth": { "required": false, "authenticated": false },
+  "monetization": {
+    "affiliate": {
+      "enabled": false,
+      "disclosure": "제휴",
+      "providers": [
+        { "provider": "catchtable", "provider_label": "캐치테이블", "env": "PINMAP_CATCHTABLE_PARTNER_URL", "configured": false, "sample": "https://app.catchtable.co.kr/ct/shop/search?keyword={query}" }
+      ]
+    },
+    "ad_free": { "product_id": "com.seowoo.pinmap.ad_free", "price_krw": 4900, "price_label": "4,900원", "test_mode": true, "admob_enabled": false }
+  },
   "version": "0.1.0"
 }
 ```
 
 `stats`와 목록은 **요청한 사용자의 범위**로 계산된다(토큰이 없으면 로컬 체험 범위).
+`monetization`은 수익화 설정(issue #13)이다. 제휴 주소 원문은 내보내지 않고 설정 여부만 알린다.
 
 ## 3. `GET /api/places`
 
@@ -649,6 +686,65 @@ curl "http://127.0.0.1:8000/api/places/nearby?lat=37.5445&lng=127.0557&radius_m=
   이 경로의 쿼리를 `?<redacted>`로 지운다(`app/privacy.py`, 테스트로 고정). 경로·상태 코드는 그대로 남는다.
   뒤에 리버스 프록시나 APM을 둔다면 그쪽에서도 쿼리 로깅을 끄거나 마스킹한다.
 
+## 15-4. 수익화 (issue #13)
+
+### `POST /api/places/{id}/outbound`
+
+길찾기·제휴 링크 클릭을 익명으로 센다. **누가 눌렀는지는 저장하지 않고** 장소·유형별 누적 수만 둔다.
+
+```json
+{ "type": "kakao_route" }
+```
+
+| `type` | 언제 |
+|---|---|
+| `kakao_route` | 카카오맵 길찾기 버튼 |
+| `naver_route` | 네이버지도 길찾기 버튼 |
+| `affiliate_booking` | 예약 제휴 링크 |
+
+```json
+{ "recorded": true, "type": "kakao_route", "count": 3 }
+```
+
+- 내 범위(토큰의 소유자)의 장소만 셀 수 있다. 다른 사람 장소 id면 `404 not_found`.
+- 모르는 유형은 `422 invalid_request`.
+- 저장 테이블은 `(place_id, event_type, count, updated_at)`뿐이다(`outbound_clicks`).
+- 장소·계정을 지우면 그 장소의 카운터도 함께 지운다.
+
+### `POST /api/billing/ad-free/verify`
+
+광고 제거 1회 결제(4,900원) 영수증을 검증하고 계정의 `ad_free`를 켠다. **토큰 필수**.
+
+```json
+{ "provider": "apple", "receipt": "<App Store 영수증>", "product_id": "com.seowoo.pinmap.ad_free" }
+```
+
+```json
+{
+  "ad_free": true,
+  "verified": true,
+  "mode": "store",
+  "provider": "apple",
+  "product_id": "com.seowoo.pinmap.ad_free",
+  "user": { "id": "us_1a2b3c4d5e", "ad_free": true, "…": "…" },
+  "message": "광고 제거를 적용했어요. 이제 광고 없이 써요."
+}
+```
+
+| 상황 | 응답 |
+|---|---|
+| 검증 성공(스토어) | `200`, `mode: "store"` |
+| 개발용 테스트 결제(`PINMAP_BILLING_TEST_MODE=true` 또는 로컬 인스턴스) | `200`, `mode: "test"` |
+| 테스트 결제가 꺼져 있는데 `provider: test` | `403 test_mode_disabled` |
+| 스토어 검증기 미연결 | `503 receipt_verifier_unavailable` |
+| 위조·다른 상품 영수증 | `400 invalid_receipt` / `400 wrong_product` |
+| 빈 영수증 | `422 invalid_request` |
+
+- 검증 실패 시 `ad_free`는 **바뀌지 않는다**. 성공한 뒤 같은 요청을 다시 보내도 결과가 같다(멱등).
+- `GET /api/auth/me`의 `user.ad_free`로 상태를 확인하고, 앱은 이 값이 `true`이면 광고 슬롯을 그리지 않는다.
+- 실제 스토어 검증은 `app/services/billing.py`의 `set_receipt_verifier(provider, fn)`에 연결한다.
+  운영 배포에서는 `PINMAP_BILLING_TEST_MODE=false`를 명시한다.
+
 ## 16. 저장소 전환 (SQLite ↔ PostgreSQL)
 
 | 환경변수 | 기본 | 설명 |
@@ -656,8 +752,9 @@ curl "http://127.0.0.1:8000/api/places/nearby?lat=37.5445&lng=127.0557&radius_m=
 | `INSTA_PLACE_DB` | `app/data/places.db` | SQLite 파일 경로 |
 | `DATABASE_URL` | – | `postgresql://…`가 있으면 SQLite 대신 PostgreSQL. Supabase·Fly Postgres 모두 이 형식 |
 
-- 스키마: SQLite는 `app/db.py`가 기존 파일에 `owner_id`·`canonical_place_key`를 `ALTER TABLE`로 채우고,
+- 스키마: SQLite는 `app/db.py`가 기존 파일에 `owner_id`·`canonical_place_key`·`users.ad_free`를 `ALTER TABLE`로 채우고,
   비어 있는 정규화 키를 자동으로 계산해 넣는다. PostgreSQL은 `docs/migrations/001_init_postgres.sql`과
-  같은 DDL을 시작 시 적용한다. 공유 링크는 `shared_collections`(slug·장소 id 배열·열람/담김 수)에 저장한다.
+  같은 DDL을 시작 시 적용한다(이미 만든 DB는 `002_outbound_and_ad_free.sql`).
+  공유 링크는 `shared_collections`(slug·장소 id 배열·열람/담김 수), 익명 클릭 수는 `outbound_clicks`에 저장한다.
 - 기존 SQLite 데이터 이전: `docs/migrations/README.md`, `scripts/copy_sqlite_to_postgres.py`.
 - `GET /api/health`의 `db` 값은 `places.db` 또는 `postgres:호스트/DB명`(비밀번호 없음).

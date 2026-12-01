@@ -18,17 +18,19 @@ from fastapi.staticfiles import StaticFiles
 
 from . import __version__, auth, db, privacy, share_page
 from .models import (
+    AdFreeVerifyRequest,
     AppleLoginRequest,
     ExtractRequest,
     GoogleLoginRequest,
     GuestLoginRequest,
+    OutboundEventRequest,
     PlaceCreate,
     PlaceUpdate,
     RankingSaveRequest,
     SharedCollectionCreate,
     runnable_input,
 )
-from .services import extractor, geo, geocode, recommender
+from .services import affiliate, billing, extractor, geo, geocode, map_links, recommender
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 INDEX_FILE = STATIC_DIR / "index.html"
@@ -129,6 +131,14 @@ async def _auth_error_handler(request: Request, exc: auth.AuthError) -> JSONResp
     )
 
 
+@app.exception_handler(billing.BillingError)
+async def _billing_error_handler(request: Request, exc: billing.BillingError) -> JSONResponse:
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"error": {"code": exc.code, "message": exc.message}},
+    )
+
+
 @app.exception_handler(RequestValidationError)
 async def _validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
     errors = exc.errors()
@@ -151,6 +161,10 @@ def place_view(place: dict[str, Any]) -> dict[str, Any]:
     view = {key: value for key, value in place.items() if key != "owner_id"}
     view["has_coords"] = place.get("lat") is not None and place.get("lng") is not None
     view["coord_label"] = geocode.format_coord(place.get("lat"), place.get("lng"))
+    # 길찾기 딥링크(카카오·네이버). 좌표가 없으면 None → 버튼을 숨긴다.
+    view["route_links"] = map_links.route_links(place.get("name"), place.get("lat"), place.get("lng"))
+    # 제휴 예약 링크. 설정이 없으면 None → 기존 source_url만 보여 준다.
+    view["affiliate"] = affiliate.place_affiliate(place)
     return view
 
 
@@ -176,6 +190,10 @@ def meta(ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, A
         "geocode": geocode.provider_status(),
         "stats": db.stats(owner_id=ctx.owner_id),
         "auth": {"required": auth.auth_required(), "authenticated": ctx.authenticated},
+        "monetization": {
+            "affiliate": affiliate.status(),
+            "ad_free": billing.status(),
+        },
         "version": __version__,
     }
 
@@ -555,6 +573,49 @@ def _save_ranking_item(canonical_key: str, ctx: auth.AuthContext) -> JSONRespons
         status_code=201 if result["created"] else 200,
         content={"created": result["created"], "place": place, "place_id": place["id"], "key": key},
     )
+
+
+# --------------------------------------------------------------------------- #
+# 수익화 (issue #13): 익명 클릭 카운터 · 광고 제거 1회 결제
+# --------------------------------------------------------------------------- #
+@app.post("/api/places/{place_id}/outbound", tags=["monetization"])
+def record_place_outbound(
+    place_id: str, payload: OutboundEventRequest, ctx: Annotated[auth.AuthContext, Depends(auth_context)]
+) -> dict[str, Any]:
+    """길찾기·제휴 링크 클릭을 익명으로 센다.
+
+    - 저장하는 것은 `(장소, 유형, 누적 수)`뿐이다. 누가 눌렀는지는 남기지 않는다.
+    - 내 범위(소유자)의 장소만 셀 수 있어 다른 사람 장소의 존재 여부가 드러나지 않는다.
+    """
+    if not db.get_place(place_id, owner_id=ctx.owner_id):
+        raise api_error(404, "not_found", "저장된 장소를 찾을 수 없습니다.")
+    count = db.record_outbound(place_id, payload.type)
+    return {"recorded": True, "type": payload.type, "count": count}
+
+
+@app.post("/api/billing/ad-free/verify", tags=["monetization"])
+def verify_ad_free_purchase(
+    payload: AdFreeVerifyRequest, ctx: Annotated[auth.AuthContext, Depends(auth_context)]
+) -> dict[str, Any]:
+    """광고 제거(1회 결제) 영수증을 검증하고 계정에 적용한다.
+
+    - 검증 전에는 `ad_free`가 바뀌지 않는다. 실패는 400/503으로 돌려준다.
+    - 검증 성공 뒤 같은 요청을 다시 보내도 결과는 같다(멱등).
+    """
+    user = require_user(ctx)
+    verified = billing.verify_receipt(payload.provider, payload.receipt, payload.product_id)
+    updated = db.set_ad_free(user["id"], True)
+    if updated is None:
+        raise api_error(401, "unauthorized", "계정을 찾을 수 없어요. 다시 로그인해 주세요.")
+    return {
+        "ad_free": updated["ad_free"],
+        "verified": True,
+        "mode": verified["mode"],
+        "provider": verified["provider"],
+        "product_id": verified["product_id"],
+        "user": updated,
+        "message": "광고 제거를 적용했어요. 이제 광고 없이 써요.",
+    }
 
 
 # --------------------------------------------------------------------------- #

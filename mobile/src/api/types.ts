@@ -27,6 +27,30 @@ export interface PriceRange {
   label: string | null;
 }
 
+/** 길찾기 링크: 지도 앱 스킴(`app`)과 앱이 없을 때 열 웹 주소(`web`). */
+export interface RouteLink {
+  provider: string;
+  label: string;
+  app: string;
+  web: string;
+}
+
+export interface PlaceRouteLinks {
+  kakao: RouteLink;
+  naver: RouteLink;
+}
+
+/** 예약 제휴 링크. 서버에서 제휴 설정이 켜져 있을 때만 온다. */
+export interface PlaceAffiliate {
+  enabled: boolean;
+  provider: string;
+  provider_label: string;
+  label: string;
+  url: string;
+  /** 항상 `제휴` 라벨을 붙인다(issue #13). */
+  disclosure: string;
+}
+
 export interface Place {
   id: string;
   /** 같은 가게를 여러 사용자가 저장해도 한 줄로 집계하기 위한 정규화 키(`kakao:{id}` 등). */
@@ -53,6 +77,19 @@ export interface Place {
   updated_at: string;
   has_coords: boolean;
   coord_label: string;
+  /** 길찾기 딥링크(카카오·네이버). 좌표가 없으면 null. */
+  route_links?: PlaceRouteLinks | null;
+  /** 예약 제휴 링크(서버 설정이 없으면 null). */
+  affiliate?: PlaceAffiliate | null;
+}
+
+/** 클릭 카운터가 세는 아웃바운드 링크 유형. */
+export type OutboundEventType = 'kakao_route' | 'naver_route' | 'affiliate_booking';
+
+export interface OutboundEventResponse {
+  recorded: boolean;
+  type: OutboundEventType;
+  count: number;
 }
 
 /** 추출 초안. 저장 전 폼의 초기값으로 쓰인다. */
@@ -235,7 +272,24 @@ export interface MetaResponse {
   moods: MoodOption[];
   stats: PlaceStats;
   auth?: { required: boolean; authenticated: boolean };
+  /** 수익화 설정(issue #13). 서버가 주지 않는 예전 버전이면 없을 수 있다. */
+  monetization?: MonetizationInfo;
   version: string;
+}
+
+export interface MonetizationInfo {
+  affiliate: {
+    enabled: boolean;
+    disclosure: string;
+    providers: { provider: string; provider_label: string; env: string; configured: boolean; sample: string }[];
+  };
+  ad_free: {
+    product_id: string;
+    price_krw: number;
+    price_label: string;
+    test_mode: boolean;
+    admob_enabled: boolean;
+  };
 }
 
 export interface RecommendationItem {
@@ -276,6 +330,8 @@ export interface AuthUser {
   provider: AuthProvider | string;
   email: string | null;
   display_name: string | null;
+  /** 광고 제거 1회 결제를 적용한 계정인지(issue #13). */
+  ad_free: boolean;
   created_at: string;
 }
 
@@ -299,6 +355,18 @@ export interface DeleteAccountResponse {
   /** 계정과 함께 폐기된 공유 링크 수. */
   collections_deleted: number;
   users_deleted: number;
+}
+
+/** 광고 제거 1회 결제 영수증 검증 결과. */
+export interface AdFreeVerifyResponse {
+  ad_free: boolean;
+  verified: boolean;
+  /** `test`는 개발용 테스트 결제, `store`는 App Store/Google Play 영수증 검증. */
+  mode: 'test' | 'store';
+  provider: string;
+  product_id: string;
+  user: AuthUser;
+  message: string;
 }
 
 export type RankingPeriod = 'all' | 'week' | 'month';

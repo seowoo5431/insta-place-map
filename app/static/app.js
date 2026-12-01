@@ -96,6 +96,24 @@
     return `${html}</span>`;
   }
 
+  // 길찾기 링크(issue #13). 서버가 `route_links`를 주면 그대로 쓰고, 없으면 한국 지도 서비스의
+  // 공개 형식으로 만든다. 웹은 앱 스킴 대신 웹 지도 주소를 연다.
+  function routeLinksFor(place) {
+    if (place.route_links) return place.route_links;
+    if (place.lat == null || place.lng == null) return null;
+    const name = encodeURIComponent(String(place.name || '').trim());
+    return {
+      kakao: { web: `https://map.kakao.com/link/to/${name},${place.lat},${place.lng}` },
+      naver: { web: `https://map.naver.com/p/directions/-/${place.lng},${place.lat},${name},,/-/transit` },
+    };
+  }
+
+  // 클릭 수는 익명 카운터로만 보낸다(실패해도 링크 이동은 막지 않는다).
+  function trackOutbound(placeId, type) {
+    if (!placeId || !type) return;
+    api(`/api/places/${placeId}/outbound`, { method: 'POST', body: { type }, keepalive: true }).catch(() => undefined);
+  }
+
   let toastTimer = null;
   function toast(message) {
     els.toast.textContent = message;
@@ -856,7 +874,7 @@
           : `<button type="button" class="btn btn-primary btn-sm" data-save-key="${escapeHtml(item.key)}">내 지도에 담기</button>`;
         const placeAttr = item.my_place_id ? ` data-place-id="${escapeHtml(item.my_place_id)}"` : '';
         return `<article class="rank-card${top}"${placeAttr}>
-          <div class="rank-badge rank-${item.rank}">${item.rank}</div>
+          <div class="rank-badge rank-${item.rank}${item.sponsored ? ' rank-ad' : ''}">${item.sponsored ? '광고' : item.rank}</div>
           <div class="rank-body">
             <div class="rank-top">
               <h3 class="rank-name">${escapeHtml(item.name)}</h3>
@@ -1549,6 +1567,8 @@
 
   function renderDetail(place) {
     const tags = (place.tags || []).map((tag) => `<span class="tag">${escapeHtml(tag)}</span>`).join('');
+    const routeLinks = routeLinksFor(place);
+    const affiliate = place.affiliate || null;
     const menus = (place.menus || []).length
       ? `<div class="menu-list">${place.menus
           .map(
@@ -1621,6 +1641,20 @@
         ${place.source_url ? `<a class="sheet-link" href="${escapeHtml(place.source_url)}" target="_blank" rel="noopener noreferrer">${place.source_platform ? `${escapeHtml(PLATFORM_LABELS[place.source_platform] || '원본')}에서 보기` : '원본 보기'} ↗</a>` : ''}
       </div>
 
+      ${routeLinks ? `<div class="sheet-section">
+        <span class="sheet-label">길찾기</span>
+        <div class="route-actions">
+          <a class="btn btn-ghost route-btn" href="${escapeHtml(routeLinks.kakao.web)}" target="_blank" rel="noopener noreferrer" data-outbound="kakao_route">🗺️ 카카오맵 길찾기</a>
+          <a class="btn btn-ghost route-btn" href="${escapeHtml(routeLinks.naver.web)}" target="_blank" rel="noopener noreferrer" data-outbound="naver_route">🧭 네이버지도 길찾기</a>
+        </div>
+      </div>` : ''}
+
+      ${affiliate ? `<a class="affiliate-row" href="${escapeHtml(affiliate.url)}" target="_blank" rel="sponsored noopener noreferrer" data-outbound="affiliate_booking">
+        <span class="affiliate-text">${escapeHtml(affiliate.label)}</span>
+        <span class="badge badge-sponsored">${escapeHtml(affiliate.disclosure || '제휴')}</span>
+        <span class="affiliate-arrow" aria-hidden="true">↗</span>
+      </a>` : ''}
+
       <div class="sheet-actions">
         <button type="button" class="btn btn-ghost" id="btnEditPlace">수정</button>
         <button type="button" class="btn btn-danger" id="btnDeletePlace">삭제</button>
@@ -1658,6 +1692,11 @@
 
     $('#btnEditPlace', els.sheet).addEventListener('click', () => renderEditForm(place));
     $('#btnDeletePlace', els.sheet).addEventListener('click', () => confirmDelete(place));
+
+    // 길찾기·제휴 링크 클릭은 익명 카운터로만 기록한다(이동은 막지 않는다).
+    $$('[data-outbound]', els.sheet).forEach((link) =>
+      link.addEventListener('click', () => trackOutbound(place.id, link.dataset.outbound))
+    );
   }
 
   async function patchPlace(id, changes, options = {}) {

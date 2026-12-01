@@ -8,7 +8,7 @@
     "ios": "expo run:ios",
     "prebuild": "expo prebuild --clean",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test src/api/client.test.ts src/services/nearbyReminder.test.ts src/utils/shareInput.test.ts src/utils/saveGuard.test.ts src/utils/deepLink.test.ts",
+    "test": "tsx --test src/api/client.test.ts src/services/monetization.test.ts src/services/nearbyReminder.test.ts src/utils/mapLinks.test.ts src/utils/shareInput.test.ts src/utils/saveGuard.test.ts src/utils/deepLink.test.ts",
     "check": "npm run typecheck && npm test"
   },
   "dependencies": {

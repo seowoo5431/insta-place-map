@@ -32,6 +32,7 @@ App Store 출시를 목표로, 웹에서 먼저 완성하고 iOS 앱(Expo) + Sha
 | 랭킹 | `GET /api/rankings`로 여러 사용자의 저장 수를 `canonical_place_key` 기준 집계(기간·지역·카테고리 필터, 표본 가드, 지난 구간 대비 증감). 카드에서 **내 지도에 담기** 1탭 → 중복 없이 복사(`POST /api/rankings/{key}/save`, 멱등) |
 | 공유 | 내 지도·코스를 `slug` 링크로 보낸다. `/m/{slug}`가 카카오톡·문자 미리보기(OG 제목·설명·대표 이미지)를 채우고, 받은 사람은 **통째로 내 지도에 담기**(`POST /api/collections/{slug}/clone`, `canonical_place_key` 중복은 건너뜀). 메모·별점은 공유자가 허용할 때만 나가고, 계정 정보는 링크 어디에도 없다 |
 | 근처 알림 | 저장한 곳 근처에 가면 알려준다(issue #12). 지오펜스는 **기기에만** 등록하고(위치 이력 서버 전송 없음), 반경 300m/500m/1km · 조용한 시간(기본 22:00~09:00) · 하루 최대 3회 · 같은 장소 24시간 쿨다운, 알림을 누르면 장소 상세 딥링크(`pinmap://p/{id}`). 웹에는 브라우저 위치로 보는 **📍 내 주변 가볼 곳**(`GET /api/places/nearby`)이 있다 |
+| 길찾기·수익화 | 장소 상세에서 **카카오맵·네이버지도 길찾기**(앱 스킴 → 앱이 없으면 웹 지도). 제휴 예약 링크는 서버 설정 시에만 노출하며 항상 `제휴` 라벨·`rel="sponsored"`. 클릭은 익명 카운터(`POST /api/places/{id}/outbound`)로만 집계. **광고 제거 1회 결제(4,900원)** 영수증 검증(`POST /api/billing/ad-free/verify`) → `ad_free` 계정은 광고 슬롯을 그리지 않는다 |
 
 ## 3. 실행 방법
 
@@ -73,6 +74,12 @@ make run
 | `PINMAP_RANKING_MIN_USERS` | `3` | 인기 랭킹 노출 최소 표본(서로 다른 저장자 수). `0`이면 가드를 끈다 |
 | `PINMAP_RANKING_CACHE_TTL` | `60` | 랭킹 집계 캐시 TTL(초). 저장·수정·삭제 시 즉시 무효화 |
 | `PINMAP_ALLOW_GUEST_LOGIN` | `true` | 게스트(체험) 로그인 허용 |
+| `PINMAP_AFFILIATE_ENABLED` | `false` | 예약 제휴 링크 노출. 켜면 아래 파트너 주소가 설정된 카테고리에만 붙는다 |
+| `PINMAP_CATCHTABLE_PARTNER_URL` | – | 캐치테이블 제휴 검색 주소. `{query}` 자리에 가게명이 들어간다(예: `https://app.catchtable.co.kr/ct/shop/search?keyword={query}`) |
+| `PINMAP_NAVER_BOOKING_PARTNER_URL` | – | 네이버 예약 검색 주소(식당·카페용 두 번째 파트너, 선택) |
+| `PINMAP_YEOGI_PARTNER_URL` / `PINMAP_YANOLJA_PARTNER_URL` | – | 숙소·여행(호텔·펜션 등) 제휴 검색 주소(선택) |
+| `PINMAP_ADMOB_ENABLED` | `false` | 모바일 빌드의 AdMob 배너 슬롯 사용. false면 '광고 없는 클린 모드' 안내만 보인다 |
+| `PINMAP_BILLING_TEST_MODE` | 로컬 `true` | 광고 제거 결제의 개발용 테스트 모드. `PINMAP_AUTH_REQUIRED=true`인 운영에서는 값을 명시한다 |
 
 ### 카카오·네이버 장소 검색 키 설정
 
@@ -108,6 +115,7 @@ npx expo run:android                      # 갤럭시 등 Android 공유 인텐�
 - Android: `applicationId com.seowoo.pinmap`, `text/*` 공유 인텐트 — 갤럭시 공유 시트에 핀맵이 뜬다
 - 실기기 API 주소는 `PINMAP_API_URL=http://<PC LAN IP>:8000` 로 빌드, EAS 프로필은 `eas.json`(development/preview/production)
 - 자세한 실행·검증 절차: **[mobile/README.md](mobile/README.md)**
+- 길찾기·제휴·광고(광고 제거 결제) 설정과 정책: **[docs/monetization.md](docs/monetization.md)**
 
 ## 4. API 요약
 
@@ -134,6 +142,8 @@ npx expo run:android                      # 갤럭시 등 Android 공유 인텐�
 | GET · DELETE | `/api/collections/{slug}` | 공유 지도 공개 열람(비로그인 가능, `view_count` 증가) / 소유자만 폐기 |
 | POST | `/api/collections/{slug}/clone` | 공유 코스를 내 지도에 통째로 담기(`created_count`·`skipped_count`, 멱등) |
 | GET | `/m/{slug}` | SNS 미리보기용 웹 페이지(OG 태그 + "통째로 내 지도에 담기" 버튼) |
+| POST | `/api/places/{id}/outbound` | 길찾기·제휴 클릭 익명 카운터(`kakao_route`·`naver_route`·`affiliate_booking`) |
+| POST | `/api/billing/ad-free/verify` | 광고 제거 1회 결제 영수증 검증 → `users.ad_free` |
 
 ```bash
 curl -s -X POST http://127.0.0.1:8000/api/places/extract \
@@ -172,11 +182,14 @@ app/
     extractor.py       출처 판별·정규화, JSON-LD, 한국어 캡션 파싱
     geocode.py         카카오·네이버·Nominatim·동네 사전 체인 + TTL 캐시
     recommender.py     기분·취향 점수와 이유
+    map_links.py       카카오·네이버 길찾기 앱 스킴 + 웹 폴백
+    affiliate.py       예약 제휴 링크(환경변수 설정, `제휴` 라벨)
+    billing.py         광고 제거 영수증 검증 훅(스토어/테스트 모드)
   static/              index.html · app.css · app.js (빌드 없음)
 mobile/                Expo + TypeScript 앱 (iOS Share Extension · Android 공유 인텐트)
   app.config.ts        번들 ID·스킴·App Group·expo-share-intent 플러그인
-tests/                 67 tests (API·추출기·지오코딩·추천)
-docs/                  api.md · product-spec.md · ios-app-store-roadmap.md · preview.png
+tests/                 API·추출기·지오코딩·추천·수익화 테스트
+docs/                  api.md · monetization.md · product-spec.md · ios-app-store-roadmap.md · preview.png
 .github/               CI, 이슈/PR 템플릿
 ```
 

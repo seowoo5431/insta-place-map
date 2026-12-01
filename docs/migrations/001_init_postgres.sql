@@ -11,6 +11,9 @@
 --   `kakao:{id}` / `naver:{id}` / `norm:{이름}:{지역}` (앱이 채운다).
 -- - `shared_collections`는 공유 지도·코스(issue #11)다. `slug`가 링크의 열쇠(`/m/{slug}`)이고,
 --   장소는 `place_ids_json`(JSON 배열)에 id로만 담는다. 메모·별점은 `include_notes=1`일 때만 나간다.
+-- - `users.ad_free`는 1회 결제로 광고를 없앤 계정이다(issue #13).
+-- - `outbound_clicks`는 길찾기·제휴 링크 클릭의 **익명 누적 수**다(issue #13).
+--   장소·유형별 숫자만 두고 누가 눌렀는지는 남기지 않는다.
 -- - 이 파일은 `app/db.py`의 POSTGRES_SCHEMA와 같은 내용이어야 한다.
 --   `pytest tests/test_db.py`가 두 벌이 어긋나지 않는지 검사한다.
 -- - 기존 SQLite 데이터를 옮길 때는 `scripts/copy_sqlite_to_postgres.py`를 쓴다(같은 폴더 README 참고).
@@ -21,6 +24,7 @@ CREATE TABLE IF NOT EXISTS users (
     provider_sub  TEXT NOT NULL,
     email         TEXT,
     display_name  TEXT,
+    ad_free       BOOLEAN NOT NULL DEFAULT FALSE,
     created_at    TEXT NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_provider_sub ON users(provider, provider_sub);
@@ -78,3 +82,12 @@ CREATE TABLE IF NOT EXISTS geocode_cache (
     payload    TEXT NOT NULL,
     fetched_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS outbound_clicks (
+    place_id   TEXT NOT NULL,
+    event_type TEXT NOT NULL,
+    count      INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (place_id, event_type)
+);
+CREATE INDEX IF NOT EXISTS idx_outbound_type ON outbound_clicks(event_type, updated_at DESC);

@@ -232,13 +232,15 @@ function RankingCard({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${item.rank}위 ${item.name}`}
+      accessibilityLabel={`${item.sponsored ? '광고' : `${item.rank}위`} ${item.name}`}
       onPress={onOpen}
       disabled={!item.my_place_id}
       style={[styles.card, top ? styles.cardTop : null]}
     >
-      <View style={[styles.rankBadge, badgeStyle]}>
-        <Text style={[styles.rankText, top ? styles.rankTextTop : null]}>{item.rank}</Text>
+      <View style={[styles.rankBadge, item.sponsored ? styles.rankAd : badgeStyle]}>
+        <Text style={[styles.rankText, top ? styles.rankTextTop : null, item.sponsored ? styles.rankAdText : null]}>
+          {item.sponsored ? '광고' : item.rank}
+        </Text>
       </View>
       <View style={styles.cardBody}>
         <View style={styles.cardTopRow}>
@@ -360,6 +362,9 @@ const styles = StyleSheet.create({
   rankBadge3: { backgroundColor: '#DBA876' },
   rankText: { ...typography.subtitle, color: colors.inkSoft },
   rankTextTop: { color: '#3A2A0C', fontWeight: '800' },
+  // 광고 카드(입찰 자리)는 순위 번호 대신 '광고' 라벨을 단다(순위 조작 금지).
+  rankAd: { width: 44, backgroundColor: colors.warnSoft },
+  rankAdText: { ...typography.micro, color: colors.warn },
   cardBody: { flex: 1, gap: 4 },
   cardTopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   cardName: { ...typography.subtitle, color: colors.ink, flex: 1 },

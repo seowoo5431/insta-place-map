@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 
 type ExtraConfig = {
   apiBaseUrl?: string;
+  admobEnabled?: boolean;
 };
 
 /**
@@ -23,6 +24,9 @@ function fromExpoConfig(): string | null {
 }
 
 export const API_BASE_URL: string = (fromExpoConfig() ?? defaultBaseUrl()).replace(/\/+$/, '');
+
+/** AdMob 광고 슬롯 사용 여부(`PINMAP_ADMOB_ENABLED=true`, 기본 false). false면 '광고 없는 클린 모드' 안내만 보인다. */
+export const ADMOB_ENABLED: boolean = (Constants.expoConfig?.extra as ExtraConfig | undefined)?.admobEnabled === true;
 
 export const APP_GROUP_IDENTIFIER = 'group.com.seowoo.pinmap';
 export const APP_SCHEME = 'pinmap';
