@@ -868,7 +868,9 @@ def extract_captures(
 ) -> dict[str, Any]:
     """캡처 1~10장에서 장소 후보를 만든다.
 
-    - OCR 엔진이 없는 환경(CI·오프라인)에서는 `text_hint`·`name_hint`만으로 후보를 만들고,
+    - `text_hint`가 없고 `OPENAI_API_KEY`가 있으면 캡처 이미지를 비전으로 읽고,
+      읽은 이름+지역을 카카오 로컬 검색으로 맞춘다(`provider: openai_vision`).
+    - 키가 없으면 OCR 엔진, 그것도 없으면 `text_hint`·`name_hint`만 쓴다(오프라인 폴백).
       그것도 없으면 "상호명을 넣어 주세요" 후보를 준다(앱의 일괄 확인 카드가 채운다).
     - 이미지는 검증(형식·2MB)만 하고 응답에 되돌려주지 않는다. 앱이 들고 있다가 저장할 때 사진으로 붙인다.
     """
@@ -882,16 +884,18 @@ def extract_captures(
             text_hint=image.text_hint,
             name_hint=image.name_hint,
             engine=engine,
+            mime=mime,
         )
         item["photo"] = {"mime": mime, "width": image.width, "height": image.height}
         items.append(item)
 
     warnings: list[str] = []
-    if engine is None:
+    vision_used = any(item["text_source"] == "vision" for item in items)
+    if engine is None and not vision_used:
         warnings.append(capture.OCR_UNAVAILABLE_HINT)
     found = sum(1 for item in items if item["has_name"])
     return {
-        "provider": engine or "offline_rules",
+        "provider": "openai_vision" if vision_used else (engine or "offline_rules"),
         "ocr_available": engine is not None,
         "count": len(items),
         "named_count": found,

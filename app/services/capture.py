@@ -6,6 +6,9 @@ Central Save + 피드맵에서 가져온 흐름: 사진첩의 스크린샷을 �
 이 컨테이너(CI 포함)에는 OCR 엔진(tesseract)이 없어 **이미지에서 글자를 읽는 단계는 건너뛴다**.
 그래도 흐름이 끊기지 않도록:
 
+0. `text_hint`가 없고 `OPENAI_API_KEY`가 있으면 캡처 이미지를 `gpt-4o-mini` 비전 입력으로 보내
+   화면 속 상호명·동네·카테고리·메뉴를 JSON으로 읽고, 읽은 이름+지역으로 카카오 로컬 검색을
+   한 번 더 돌려 실제 좌표(`exact`)까지 맞춘다(키가 없으면 이 단계는 건너뛰다).
 1. 사용자가 카드에서 넣은 텍스트(`text_hint`)나 상호명(`name_hint`)이 있으면 그것으로 후보를 만든다.
 2. OCR 엔진이 있는 환경(`CAPTURE_OCR=auto|on`, pytesseract + tesseract 실행 파일)에서는 이미지 글자를 읽어 1과 같은 경로로 보낸다.
 3. 아무것도 없으면 "글자를 읽지 못했어요" 후보를 주고, 앱의 일괄 확인 카드에서 상호명을 직접 채우게 한다.
@@ -18,7 +21,7 @@ import os
 import shutil
 from typing import Any
 
-from . import ai_summary, extractor
+from . import ai_extractor, ai_summary, extractor
 
 CAPTURE_MIN = 1
 CAPTURE_MAX = 10
@@ -64,13 +67,19 @@ def read_text(raw: bytes, engine: str | None = None) -> str | None:
         return None
 
 
-def _draft_from_text(text: str | None, name_hint: str | None) -> dict[str, Any]:
+def _draft_from_text(
+    text: str | None,
+    name_hint: str | None,
+    *,
+    allow_network: bool | None = None,
+    allow_ai: bool | None = None,
+) -> dict[str, Any]:
     """텍스트·상호명으로 장소 초안을 만든다(링크 추출기와 같은 규칙)."""
     text = (text or "").strip()
     hint = (name_hint or "").strip()
     body = "\n".join(part for part in (hint, text) if part)
     if body:
-        result = extractor.extract_place(text=body)
+        result = extractor.extract_place(text=body, allow_network=allow_network, allow_ai=allow_ai)
         draft = result["draft"]
         # 캡처에는 링크가 없다. 출처는 '캡처'로만 표시한다.
         draft["source_url"] = None
@@ -116,6 +125,8 @@ def extract_capture(
     text_hint: str | None = None,
     name_hint: str | None = None,
     engine: str | None = None,
+    mime: str | None = None,
+    allow_network: bool | None = None,
 ) -> dict[str, Any]:
     """캡처 한 장 → 후보 카드. `index`는 고른 순서(0부터)."""
     # 줄바꿈은 남긴다(📍 마커 줄과 주소 줄이 한 줄로 붙으면 이름·주소를 함께 잡는다).
@@ -123,15 +134,33 @@ def extract_capture(
     hint_text = hint_text[:TEXT_HINT_MAX] or None
     read = None
     source = "none"
+    vision_fields: dict[str, Any] | None = None
     if hint_text:
         source = "text_hint"
     else:
-        read = read_text(raw, engine)
-        if read:
-            hint_text, source = read, "ocr"
+        # `text_hint`가 없으면 비전으로 화면 글자를 읽는다(키·네트워크가 있을 때만).
+        if ai_extractor.available(allow_network):
+            vision_fields = ai_extractor.extract_fields_from_image(
+                raw, mime or "image/jpeg", tag_vocab=extractor.TAG_VOCAB
+            )
+            if vision_fields:
+                hint_text, source = ai_extractor.fields_to_text(vision_fields) or None, "vision"
+        if not vision_fields:
+            read = read_text(raw, engine)
+            if read:
+                hint_text, source = read, "ocr"
 
-    built = _draft_from_text(hint_text, name_hint)
+    # 비전이 이미 읽었으면 extractor가 AI를 또 부르지 않게 한다(비용 0).
+    built = _draft_from_text(
+        hint_text, name_hint, allow_network=allow_network, allow_ai=vision_fields is None
+    )
     draft = built["draft"]
+    if vision_fields:
+        matched = ai_extractor.match_place(vision_fields.get("name"), vision_fields.get("region"))
+        ai_extractor.merge_into_draft(draft, vision_fields, matched=matched, tag_vocab=extractor.TAG_VOCAB)
+        if not vision_fields.get("name"):
+            # 동네·메뉴만 읽었으면 상호명은 앱에서 채우게 비워 둔다.
+            draft["name"] = None
     name = draft.get("name")
     needs_review = list(built.get("needs_review") or [])
     warnings = list(built.get("warnings") or [])
@@ -145,6 +174,15 @@ def extract_capture(
             menus=draft.get("menus"),
             summary=draft.get("summary"),
         )
+        # 비전·검색이 이미 채운 필드는 검토 목록에서 뺀다.
+        filled = {
+            "name": bool(name),
+            "region": bool(draft.get("region")),
+            "address": bool(draft.get("address")),
+            "menus": bool(draft.get("menus")),
+            "coords": draft.get("coord_accuracy") == "exact",
+        }
+        needs_review = [key for key in needs_review if not filled.get(key)]
     else:
         # 이름을 못 읽었으면 초안을 비우고 앱에서 채우게 한다.
         draft["name"] = None

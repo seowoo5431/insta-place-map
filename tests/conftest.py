@@ -32,6 +32,9 @@ def _prepare_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, filename: str 
     monkeypatch.delenv("PINMAP_AUTH_REQUIRED", raising=False)
     monkeypatch.delenv("PINMAP_APPLE_CLIENT_ID", raising=False)
     monkeypatch.delenv("PINMAP_GOOGLE_CLIENT_ID", raising=False)
+    # AI 하이브리드 추출은 테스트마다 명시적으로 켠다(환경에 키가 있어도 네트워크로 나가지 않게).
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_MODEL", raising=False)
     # 소셜 로그인(카카오·네이버) 키는 테스트마다 명시적으로 켠다.
     for name in ("KAKAO_REST_API_KEY", "KAKAO_CLIENT_SECRET", "NAVER_CLIENT_ID", "NAVER_CLIENT_SECRET"):
         monkeypatch.delenv(name, raising=False)

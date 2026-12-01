@@ -22,7 +22,7 @@ from collections.abc import Callable
 from typing import Any
 from urllib.parse import parse_qsl, unquote, urlencode, urlsplit, urlunsplit
 
-from . import geocode
+from . import ai_extractor, geocode
 from .ai_summary import build_ai_summary
 from .geocode import normalize_region
 
@@ -162,6 +162,14 @@ PRICE_PATTERN = re.compile(
 
 SENTENCE_END = ("요", "다", "까", "죠", "네요", "어요", "아요", "습니다")
 GENERIC_NAME_WORDS = ("맛집", "카페", "식당", "디저트", "핫플", "신상", "추천", "리뷰", "후기")
+
+# 가게명 근거별 신뢰도. `ai`는 하이브리드 보완(ai_extractor)이 읽은 이름이다.
+NAME_CONFIDENCE: dict[str, float] = {
+    "json_ld": 0.92, "map_search": 0.95, "map_page": 0.85, "map_link": 0.6,
+    "blog_title": 0.78, "video_title": 0.72, "ai": 0.88,
+    "marker": 0.95, "label": 0.9, "bracket": 0.85, "quote": 0.8,
+    "region_first": 0.72, "first_line": 0.55, "hashtag": 0.45, "fallback": 0.2,
+}
 
 
 def _clean_emoji(text: str) -> str:
@@ -1704,6 +1712,30 @@ def _station_label(info: dict[str, str | None]) -> str | None:
     return " ".join(parts) or None
 
 
+def _confidence_score(
+    *,
+    name_source: str,
+    region: str | None,
+    category_conf: float,
+    menus: list[dict[str, Any]],
+    tags: list[str],
+    lat: float | None,
+    seek_text: bool,
+) -> tuple[float, float]:
+    """(가게명 신뢰도, 전체 confidence). AI 보완 전후에 같은 식으로 다시 계산한다."""
+    name_conf = NAME_CONFIDENCE.get(name_source, 0.2)
+    score = 0.0
+    score += 0.35 * name_conf
+    score += 0.15 * (1.0 if region else 0.0)
+    score += 0.2 * category_conf
+    score += 0.15 * (1.0 if menus else 0.0)
+    score += 0.1 * (min(len(tags), 3) / 3)
+    score += 0.05 * (1.0 if lat is not None else 0.0)
+    if seek_text:
+        score *= 0.75
+    return name_conf, round(min(0.99, score), 2)
+
+
 def _price_range_from(menus: list[dict[str, Any]]) -> dict[str, Any] | None:
     prices = [item["price"] for item in menus if isinstance(item.get("price"), int)]
     if not prices:
@@ -1729,6 +1761,7 @@ def extract_place(
     allow_network: bool | None = None,
     searcher: PlaceSearcher | None = None,
     oembed_fetcher: OEmbedFetcher | None = None,
+    allow_ai: bool | None = None,
 ) -> dict[str, Any]:
     """링크/본문 -> 장소 초안.
 
@@ -1736,6 +1769,9 @@ def extract_place(
     메타·본문·구조화 데이터(JSON-LD)에서 가게 정보를 모은다. 지도 공유 링크는
     장소 id로 장소 검색 API를 한 번 거쳐 이름·주소·좌표를 확정한다.
     유튜브는 HTML 메타가 비면 공식 oEmbed로 제목·설명을 보충한다.
+    애매한 결과(이름 미확인·confidence < 0.75·exact 좌표 없음)만 `OPENAI_API_KEY`가
+    있을 때 `ai_extractor`로 한 번 보완한다(확실하면 AI 미호출로 비용 0).
+    `allow_ai=False`면 보완하지 않는다(이미 비전으로 읽은 캡처 등).
     """
     fetcher = fetcher or fetch_page_meta
     searcher = searcher or geocode.search_places
@@ -2001,23 +2037,69 @@ def extract_place(
         if not (seek_hint and already):
             warnings.append(seek_hint or "캡션을 붙여넣으면 가게명·메뉴를 훨씬 정확하게 뽑아낼 수 있어요.")
 
+    # --- AI 하이브리드 보완: 규칙 결과가 확실하면 부르지 않는다(0원) ---
+    name_conf, rule_confidence = _confidence_score(
+        name_source=name_source,
+        region=region,
+        category_conf=category_conf,
+        menus=menus,
+        tags=tags,
+        lat=lat,
+        seek_text=seek_text,
+    )
+    ai_attempted = False
+    ai_used = False
+    ai_matched: dict[str, Any] | None = None
+    ai_model: str | None = None
+    if allow_ai is not False and ai_extractor.available(allow_network) and ai_extractor.needs_refinement(
+        name=name, confidence=rule_confidence, accuracy=accuracy, text=raw_text
+    ):
+        ai_attempted = True
+        fields = ai_extractor.extract_fields(
+            raw_text, name=name, region=region, category=category, tag_vocab=TAG_VOCAB
+        )
+        if fields:
+            ai_used, ai_model = True, ai_extractor.model_name()
+            if fields.get("name"):
+                name, name_source = fields["name"], "ai"
+            if fields.get("region"):
+                region = fields["region"]
+            if fields.get("category") and (fields["category"] != "기타" or category == "기타"):
+                category, category_conf = fields["category"], max(category_conf, 0.85)
+                if category_detail and _category_for_detail(category_detail) not in (None, category):
+                    category_detail = None  # AI가 고친 표준 카테고리와 어긋나는 세부 업종은 버린다
+            if fields.get("menus"):
+                menus = [dict(item) for item in fields["menus"]]
+            if fields.get("summary"):
+                summary = fields["summary"]
+            tags = fields.get("tags") or tags
+            # 읽은 이름+지역으로 로컬 검색을 한 번 더 → 실제 좌표(exact).
+            ai_matched = ai_extractor.match_place(name, region, searcher=searcher)
+            if ai_matched:
+                lat, lng, accuracy = float(ai_matched["lat"]), float(ai_matched["lng"]), "exact"
+                address = ai_matched.get("road_address") or ai_matched.get("address") or address
+                provider_place_id = ai_extractor.place_key(ai_matched.get("place_url")) or provider_place_id
+                if not region and address:
+                    found = geocode.find_districts(str(address))
+                    region = normalize_region(found[0][0]) if found else region
+            ai_summary = build_ai_summary(
+                raw_text, name=name, region=region, category=category, menus=menus, summary=summary
+            )
+            price_range = _price_range_from(menus)
+            if seek_text:
+                # AI가 읽어 준 정보가 있으면 "캡션을 붙여넣어라" 안내는 소음이다.
+                warnings = [warning for warning in warnings if "붙여넣" not in warning]
+
     # --- 신뢰도 ---
-    name_conf = {
-        "json_ld": 0.92, "map_search": 0.95, "map_page": 0.85, "map_link": 0.6,
-        "blog_title": 0.78, "video_title": 0.72,
-        "marker": 0.95, "label": 0.9, "bracket": 0.85, "quote": 0.8,
-        "region_first": 0.72, "first_line": 0.55, "hashtag": 0.45, "fallback": 0.2,
-    }.get(name_source, 0.2)
-    score = 0.0
-    score += 0.35 * name_conf
-    score += 0.15 * (1.0 if region else 0.0)
-    score += 0.2 * category_conf
-    score += 0.15 * (1.0 if menus else 0.0)
-    score += 0.1 * (min(len(tags), 3) / 3)
-    score += 0.05 * (1.0 if lat is not None else 0.0)
-    if seek_text:
-        score *= 0.75
-    confidence = round(min(0.99, score), 2)
+    name_conf, confidence = _confidence_score(
+        name_source=name_source,
+        region=region,
+        category_conf=category_conf,
+        menus=menus,
+        tags=tags,
+        lat=lat,
+        seek_text=seek_text,
+    )
 
     needs_review: list[str] = []
     if name_conf < 0.6:
@@ -2112,6 +2194,10 @@ def extract_place(
             "hashtags": hashtags[:10],
             "ai_summary_bullets": len(ai_summary["bullets"]),
             "ai_summary_tip": ai_summary["signals"].get("tip_kind"),
+            "ai_attempted": ai_attempted,
+            "ai_used": ai_used,
+            "ai_model": ai_model,
+            "ai_matched_place": bool(ai_matched),
             "hashtag_regions": hashtag_hints.get("regions") or [],
             "category_detail": category_detail,
             "candidate_count": len(candidates),
