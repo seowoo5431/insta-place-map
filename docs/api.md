@@ -85,7 +85,7 @@ Content-Type: `application/json; charset=utf-8`
 }
 ```
 
-- `category` ∈ `식당 | 카페 | 디저트 | 바 | 기타`
+- `category` ∈ `맛집 | 카페 | 술집 | 쇼핑 | 숙소 | 기타` (예전 값 `식당·디저트·바`는 서버가 `맛집·카페·술집`으로 바꿔 받는다)
 - `status` ∈ `before`(방문 전) | `visited`(방문 완료)
 - `rating` 0~5 (0 = 미평가)
 - `tags`는 사전 값만 저장된다: `혼밥, 데이트, 디저트, 가성비, 분위기, 조용한, 야경, 웨이팅, 사진맛집, 커피, 브런치, 술집, 노포, 루프탑, 야식, 건강식`
@@ -265,7 +265,7 @@ curl -X POST http://127.0.0.1:8000/api/places/extract -H 'Content-Type: applicat
 | `fetched_source` | `instagram_og` \| `youtube_og` \| `youtube_oembed` \| `naver_blog_og` \| `map_page` \| `web_jsonld` \| `web_og` \| `*_blocked`/`*_partial`/`*_failed` \| `none` |
 | `name_source` | `marker` \| `json_ld` \| `map_search` \| `map_page` \| `blog_title` \| `video_title` \| `label` \| `bracket` \| `quote` \| `region_first` \| `first_line` \| `hashtag` \| `fallback` |
 | `candidates` | 이름이 모호할 때 함께 내려주는 다른 후보 최대 3개(`{name, region, source, confidence}`). `signals.candidate_count`와 같은 수 |
-| `category_detail` | 표준 카테고리 아래 세부 업종(`술집`\|`베이커리`\|`브런치`\|`디저트`\|`전시·팝업`). `category` 값은 그대로 5종을 유지한다 |
+| `category_detail` | 표준 카테고리 아래 세부 업종(`술집`\|`베이커리`\|`브런치`\|`디저트`\|`전시·팝업`). `category`는 6종(`맛집·카페·술집·쇼핑·숙소·기타`) 그대로 둔다 |
 | `provider_place_id` / `canonical_place_key` | 지도 공유 링크에서 읽은 장소 id(`kakao:{id}` / `naver:{id}`). 저장하면 같은 가게가 한 줄로 집계된다 |
 | `confidence` | 0~1. 필드 충족도 가중 합(본문을 못 읽으면 0.75배) |
 | `confidence_breakdown` | `signals` 안에 필드별 기여도(`name`·`region`·`category`·`menus`·`tags`·`coords`·`text_penalty`)를 남긴다 |
@@ -385,7 +385,7 @@ curl "http://127.0.0.1:8000/api/recommendations?mood=sweet&limit=2"
 | 가게명 | `📍/📌/🏠/🗺️/▪️/•/▶` 마커 줄(주소가 같이 있으면 분리) → 출처 제목·JSON-LD → `상호명:`·`업체명:` 라벨 → `[지역] 이름` → 따옴표 이름 → 지역명으로 시작하는 줄 → 첫 줄 → 해시태그 상호(`#대전성심당` → `성심당`) → 실패 시 `이름 미확인` |
 | 지역 | 130여 개 상권 사전(서울·수도권·전국) + `성수`→`성수동` 별칭. 본문에 없으면 `위치:` 라벨과 해시태그(`#성수카페`→`성수동`)에서 보충 |
 | 카테고리 | 키워드 점수(바 → 디저트 → 카페 → 식당 순 우선). 해시태그의 업종 단어는 본문이 비었을 때만 보조로 쓴다 |
-| 세부 업종 | 술집·베이커리·브런치·디저트·전시·팝업. `category` 5종은 늘리지 않고 `category_detail`로만 내린다 |
+| 세부 업종 | 술집·베이커리·브런치·디저트·전시·팝업. `category` 6종은 늘리지 않고 `category_detail`로만 내린다 |
 | 메뉴 | `이름 12,000원` 패턴(1,000~300,000원), `메뉴:`/`대표메뉴:`/`시그니처:` 라벨 아래 나열(라벨이 있으면 `7,000`처럼 `원`을 뺀 가격도 허용), 최대 5개 |
 | 태그 | 해시태그 + 본문 키워드 → 표준 태그 사전(최대 5개) |
 | 한줄 소개 | 10~80자 문장 중 가장 정보량 많은 것(주소·가격 문장 제외) |
@@ -570,7 +570,7 @@ App Store 심사 필수 항목. 계정과 그 계정이 저장한 장소를 **�
 | `limit` | 20 | 1~50 |
 | `period` | `all` | `all` \| `week`(최근 7일 저장) \| `month`(최근 30일) |
 | `region` | – | 지역(동네) 이름 정확 일치 |
-| `category` | – | `식당 \| 카페 \| 디저트 \| 바 \| 기타` |
+| `category` | – | `맛집 \| 카페 \| 술집 \| 쇼핑 \| 숙소 \| 기타` |
 
 인증 토큰이 있으면 각 항목에 **내 지도 저장 여부**(`already_saved`, `my_place_id`)가 함께 온다.
 토큰이 없어도(로컬 체험 범위) 조회는 된다.
@@ -832,6 +832,62 @@ curl "http://127.0.0.1:8000/api/places/nearby?lat=37.5445&lng=127.0557&radius_m=
 - `GET /api/auth/me`의 `user.ad_free`로 상태를 확인하고, 앱은 이 값이 `true`이면 광고 슬롯을 그리지 않는다.
 - 실제 스토어 검증은 `app/services/billing.py`의 `set_receipt_verifier(provider, fn)`에 연결한다.
   운영 배포에서는 `PINMAP_BILLING_TEST_MODE=false`를 명시한다.
+
+
+## 15-5. 동선 짜기 — `POST /api/route`
+
+저장한 장소 2~12곳과 출발지(현재 위치 또는 검색 지점)를 주면 **최근접 이웃 + 2-opt**로
+방문 순서를 정리해 구간별/총 이동 거리·시간과 지도 선 좌표를 돌려준다(핀맵 보완).
+
+```json
+{
+  "place_ids": ["pl_a", "pl_b", "pl_c"],
+  "start": { "lat": 37.55, "lng": 127.0, "label": "현재 위치" },
+  "mode": "walk",
+  "return_to_start": false
+}
+```
+
+| 필드 | 설명 |
+| --- | --- |
+| `place_ids` | 내 지도(소유자 범위)의 장소 id 2~12개. 중복은 접는다 |
+| `start` | 없으면 고른 첫 장소에서 출발한다 |
+| `mode` | `walk`(도보 1.25m/s) \| `car`(차 5.5m/s) |
+| `return_to_start` | true면 마지막 장소에서 출발지로 돌아오는 구간을 더한다 |
+
+응답에는 `stops[]`(각 `order`, `segment_from_prev`, `cumulative_distance_m`, `route_links`),
+`legs[]`, `total{distance_m, distance_label, duration_min, stop_count, return_leg}`,
+`polyline[[lat,lng], …]`, `optimized`, `warning`이 담긴다. 좌표가 없는 장소가 있으면
+`400 no_coords`, 남의 장소가 섞이면 `404 place_not_found`.
+거리·시간은 **직선 거리와 평균 속도**로 계산한 어림값이다(실제 길찾기는 지도 앱 링크로 넘긴다).
+
+## 15-6. 장소 사진 — `POST /api/places/{id}/photos`
+
+음식·분위기 사진을 붙인다(base64, 장소당 5장, 한 장 2MB 이하). 응답에는 픽셀 대신
+추측하기 어려운 사진 id로 만든 `<img>` 주소만 담는다.
+
+```json
+{ "data_base64": "iVBORw0KGgo…", "mime": "image/jpeg", "caption": "웨이팅 20분", "width": 1024, "height": 1024 }
+```
+
+- `POST /api/places/{id}/photos` → 201 `{photo, photos[], photo_count}`. 5장을 넘으면 `400 photo_limit`,
+  이미지 시그니처가 아니면 `400 unsupported_photo`, 2MB 초과는 `413 photo_too_large`.
+- `GET /api/photos/{photo_id}` → 이미지 원본(bytes). 사진 id를 아는 사람만 열 수 있다(공유 링크와 같은 방식).
+- `DELETE /api/places/{id}/photos/{photo_id}` → `{deleted, photos[], photo_count}`.
+- `Place.photos[]`·`photo_count`는 목록·상세·공유 지도 어디에서나 함께 온다.
+
+## 15-7. 공유 핀 좋아요·한줄 코멘트 — `/api/collections/{slug}/places/{place_id}/…`
+
+링크를 받은 사람이 핀마다 하트와 한 줄을 남긴다. 로그인 없이도 되고, 서버는 **누가 눌렀는지를
+계정과 연결해 남기지 않는다**(로그인 사용자 `u:{user_id}`, 비로그인 기기 `a:{viewer_key}`).
+
+- `POST …/like` `{ "liked": true | false | null, "viewer_key": "…" }` → `{place_id, like_count, liked_by_me}`.
+  본문의 `liked`를 비우면 토글이다. 비로그인데 `viewer_key`가 없으면 `400 viewer_key_required`.
+- `POST …/comments` `{ "body": "웨이팅 20분", "author_name": "민지" }` → 201 `{comment, comments[], comment_count}`.
+  `body`는 1~120자, `author_name`은 20자(비우면 `익명`). 계정 이름은 자동으로 쓰지 않는다.
+- `DELETE /api/collections/{slug}/comments/{comment_id}` → 쓴 사람 또는 공유 지도 주인만 지운다.
+- `GET /api/collections/{slug}?viewer_key=…` 응답의 각 아이템에 `photos[]`, `like_count`,
+  `liked_by_me`, `comments[]`가 붙는다. 링크를 폐기하면 좋아요·코멘트도 함께 지운다.
 
 ## 16. 저장소 전환 (SQLite ↔ PostgreSQL)
 

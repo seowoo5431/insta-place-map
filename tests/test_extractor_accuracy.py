@@ -70,7 +70,7 @@ def test_instagram_house_marker_name_and_region():
     assert result["signals"]["name_source"] == "marker"
     assert draft["name"] == "카페 노티드"
     assert draft["region"] == "연남동"
-    assert draft["category"] == "디저트"
+    assert draft["category"] == "카페"
     assert {"name": "우유 생크림 도넛", "price": 4500} in draft["menus"]
 
 
@@ -91,7 +91,7 @@ def test_instagram_marker_line_with_short_address():
     assert draft["name"] == "장수맥주"
     assert draft["address"] == "을지로14길 21"
     assert draft["region"] == "을지로"
-    assert draft["category"] == "바"
+    assert draft["category"] == "술집"
 
 
 @pytest.mark.parametrize("marker", ["📍", "📌", "🗺️", "▪️", "•", "▶", "🏡"])
@@ -347,8 +347,8 @@ def test_menu_price_without_won_only_inside_menu_label():
 @pytest.mark.parametrize(
     "caption,category,detail",
     [
-        ("📍을지로 장수맥주\n이자카야 분위기의 술집\n수제 맥주 9,000원", "바", "술집"),
-        ("📍연남동 카페 노티드\n소금빵과 크루아상이 유명한 베이커리", "디저트", "베이커리"),
+        ("📍을지로 장수맥주\n이자카야 분위기의 술집\n수제 맥주 9,000원", "술집", "술집"),
+        ("📍연남동 카페 노티드\n소금빵과 크루아상이 유명한 베이커리", "카페", "베이커리"),
         ("📍성수동 어니언 성수\n주말 브런치 카페\n에그베네딕트 15,000원", "카페", "브런치"),
         ("📍성수동 팝업스토어\n이번 주말 전시 다녀왔어요", "기타", "전시·팝업"),
     ],
@@ -358,7 +358,7 @@ def test_category_detail_is_subdivided_with_existing_category(caption, category,
     assert result["draft"]["category"] == category
     assert result["draft"]["category_detail"] == detail
     # 기존 표준 카테고리 값은 늘리지 않는다(저장·필터 호환).
-    assert result["draft"]["category"] in ("식당", "카페", "디저트", "바", "기타")
+    assert result["draft"]["category"] in ("맛집", "카페", "술집", "쇼핑", "숙소", "기타")
 
 
 # --------------------------------------------------------------------------- #

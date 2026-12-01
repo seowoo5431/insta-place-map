@@ -21,7 +21,7 @@ ICON_PATH = "/static/icon.png"
 APPLE_TOUCH_ICON_PATH = "/static/apple-touch-icon.png"
 THEME_COLOR = "#FFFFFF"
 
-CATEGORY_EMOJI = {"식당": "🍽️", "카페": "☕", "디저트": "🍰", "바": "🍷", "기타": "📍"}
+CATEGORY_EMOJI = {"맛집": "🍽️", "카페": "☕", "술집": "🍷", "쇼핑": "🛍️", "숙소": "🛏️", "기타": "📍"}
 
 FAVICON = ICON_PATH
 

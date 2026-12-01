@@ -88,7 +88,7 @@ def test_period_region_category_filters_and_trend(client, login, bearer):
     user = login()
     headers = bearer(user["access_token"])
     current = _save(client, headers, name="성수 카페", source_url=KAKAO_URL)
-    _save(client, headers, name="연남 식당", region="연남동", category="식당", source_url="http://place.map.kakao.com/555")
+    _save(client, headers, name="연남 식당", region="연남동", category="맛집", source_url="http://place.map.kakao.com/555")
 
     previous_start = (datetime.now(db.KST) - timedelta(days=10)).isoformat(timespec="seconds")
     with db.get_conn() as conn:
@@ -105,7 +105,7 @@ def test_period_region_category_filters_and_trend(client, login, bearer):
     assert {item["name"] for item in by_region["items"]} == {"성수 카페"}
     assert by_region["items"][0]["trend"] is None  # period=all에는 비교 구간이 없다.
 
-    by_category = client.get("/api/rankings", params={"category": "식당"}).json()
+    by_category = client.get("/api/rankings", params={"category": "맛집"}).json()
     assert {item["name"] for item in by_category["items"]} == {"연남 식당"}
 
     everything = client.get("/api/rankings", params={"period": "all"}).json()

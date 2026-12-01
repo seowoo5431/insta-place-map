@@ -312,7 +312,7 @@ def test_rankings_period_region_category_filters(client, login, bearer):
     user = login()
     headers = bearer(user["access_token"])
     old = _save(client, headers, name="성수 카페", source_url=KAKAO_URL)
-    _save(client, headers, name="연남 식당", region="연남동", category="식당", source_url="http://place.map.kakao.com/555")
+    _save(client, headers, name="연남 식당", region="연남동", category="맛집", source_url="http://place.map.kakao.com/555")
 
     with db.get_conn() as conn:
         conn.execute("UPDATE places SET created_at = ? WHERE id = ?", ("2026-01-01T10:00:00+09:00", old["id"]))
@@ -323,7 +323,7 @@ def test_rankings_period_region_category_filters(client, login, bearer):
     by_region = client.get("/api/rankings", params={"region": "성수동"}).json()
     assert {item["name"] for item in by_region["items"]} == {"성수 카페"}
 
-    by_category = client.get("/api/rankings", params={"category": "식당"}).json()
+    by_category = client.get("/api/rankings", params={"category": "맛집"}).json()
     assert {item["name"] for item in by_category["items"]} == {"연남 식당"}
 
     everything = client.get("/api/rankings", params={"period": "all"}).json()

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
 import os
 import time
 import uuid
@@ -9,7 +11,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
@@ -26,13 +28,17 @@ from .models import (
     KakaoLoginRequest,
     NaverLoginRequest,
     OutboundEventRequest,
+    PinCommentCreate,
+    PinLikeRequest,
     PlaceCreate,
+    PlacePhotoCreate,
     PlaceUpdate,
     RankingSaveRequest,
+    RoutePlanRequest,
     SharedCollectionCreate,
     runnable_input,
 )
-from .services import affiliate, billing, extractor, geo, geocode, map_links, recommender
+from .services import affiliate, billing, extractor, geo, geocode, map_links, recommender, route_planner
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 INDEX_FILE = STATIC_DIR / "index.html"
@@ -158,8 +164,11 @@ async def _validation_error_handler(request: Request, exc: RequestValidationErro
     )
 
 
-def place_view(place: dict[str, Any]) -> dict[str, Any]:
-    """응답에 UI가 바로 쓰는 파생 필드를 붙인다. `owner_id`는 절대 내보내지 않는다."""
+def place_view(place: dict[str, Any], photos: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """응답에 UI가 바로 쓰는 파생 필드를 붙인다. `owner_id`는 절대 내보내지 않는다.
+
+    `photos`를 넘기지 않으면 이 장소의 사진을 그때 읽어 붙인다(목록은 한 번에 묶어 넘긴다).
+    """
     view = {key: value for key, value in place.items() if key != "owner_id"}
     view["has_coords"] = place.get("lat") is not None and place.get("lng") is not None
     view["coord_label"] = geocode.format_coord(place.get("lat"), place.get("lng"))
@@ -167,6 +176,10 @@ def place_view(place: dict[str, Any]) -> dict[str, Any]:
     view["route_links"] = map_links.route_links(place.get("name"), place.get("lat"), place.get("lng"))
     # 제휴 예약 링크. 설정이 없으면 None → 기존 source_url만 보여 준다.
     view["affiliate"] = affiliate.place_affiliate(place)
+    # 음식·분위기 사진(핀맵 보완). 카드·상세에서 썸네일로 바로 보여 준다.
+    attached = photos if photos is not None else db.photos_for_places([place["id"]]).get(place["id"], [])
+    view["photos"] = attached
+    view["photo_count"] = len(attached)
     return view
 
 
@@ -308,8 +321,9 @@ def list_places(
     items = db.list_places(
         tag=tag, status=status, category=category, q=q, sort=sort, limit=limit, owner_id=ctx.owner_id
     )
+    photos = db.photos_for_places([item["id"] for item in items])
     return {
-        "items": [place_view(item) for item in items],
+        "items": [place_view(item, photos.get(item["id"], [])) for item in items],
         "total": len(items),
         "filters": {"tag": tag, "status": status, "category": category, "q": q, "sort": sort},
     }
@@ -407,10 +421,11 @@ def nearby_places(
 
     # 가까운 순. `all`이면 방문 전(before)을 방문 완료(visited)보다 앞에 둔다.
     matched.sort(key=lambda item: (status == "all" and item[1].get("status") == "visited", item[0]))
+    photo_map = db.photos_for_places([place["id"] for _distance, place in matched[:limit]])
 
     items = [
         {
-            **place_view(place),
+            **place_view(place, photo_map.get(place["id"], [])),
             "distance_m": int(round(distance)),
             "distance_label": geo.distance_label(distance),
         }
@@ -461,6 +476,141 @@ def patch_place(
     if not updated:
         raise api_error(404, "not_found", "저장된 장소를 찾을 수 없습니다.")
     return place_view(updated)
+
+
+# --------------------------------------------------------------------------- #
+# 동선 짜기 (핀맵 보완): 저장한 2곳 이상으로 최적 방문 순서·거리·시간
+# --------------------------------------------------------------------------- #
+@app.post("/api/route", tags=["route"])
+def plan_route(payload: RoutePlanRequest, ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, Any]:
+    """고른 장소들의 방문 순서를 최근접 이웃 + 2-opt로 정리해 준다.
+
+    - 내 지도(소유자 범위)의 장소만 쓸 수 있다.
+    - 좌표가 없는 장소가 있으면 `no_coords`로 알린다(지도에 그릴 수 없다).
+    - 거리·시간은 직선 거리와 평균 속도로 계산한 어림값이다.
+    """
+    places: list[dict[str, Any]] = []
+    missing: list[str] = []
+    no_coords: list[str] = []
+    for place_id in payload.place_ids:
+        place = db.get_place(place_id, owner_id=ctx.owner_id)
+        if place is None:
+            missing.append(place_id)
+            continue
+        if place.get("lat") is None or place.get("lng") is None:
+            no_coords.append(place.get("name") or place_id)
+            continue
+        places.append(place)
+    if missing:
+        raise api_error(404, "place_not_found", "고른 장소 중 내 지도에서 찾을 수 없는 곳이 있어요.")
+    if no_coords:
+        raise api_error(
+            400,
+            "no_coords",
+            f"좌표가 없는 장소는 동선에 넣을 수 없어요: {', '.join(no_coords[:3])}. 위치를 먼저 고쳐 주세요.",
+        )
+    if len(places) < 2:
+        raise api_error(400, "not_enough_places", "동선을 짜려면 장소를 2곳 이상 골라 주세요.")
+
+    start = payload.start.model_dump() if payload.start else None
+    plan = route_planner.plan_route(
+        places, start=start, mode=payload.mode, return_to_start=payload.return_to_start
+    )
+    for stop in plan["stops"]:
+        stop["route_links"] = map_links.route_links(stop["name"], stop["lat"], stop["lng"])
+    plan["generated_at"] = db.timestamp()
+    return plan
+
+
+# --------------------------------------------------------------------------- #
+# 장소 사진 (핀맵 보완): 음식·분위기 사진 + 한줄 메모
+# --------------------------------------------------------------------------- #
+def _sniff_image_mime(raw: bytes) -> str | None:
+    """파일 앞부분으로 실제 이미지 형식을 확인한다(선언한 mime을 그대로 믿지 않는다)."""
+    if raw.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if raw.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if raw[:4] == b"RIFF" and raw[8:12] == b"WEBP":
+        return "image/webp"
+    if raw[4:8] == b"ftyp" and raw[8:12] in (b"heic", b"heix", b"hevc", b"hevx", b"mif1", b"msf1"):
+        return "image/heic"
+    return None
+
+
+def _decode_photo(payload: PlacePhotoCreate) -> tuple[bytes, str]:
+    try:
+        raw = base64.b64decode(payload.data_base64, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise api_error(400, "invalid_photo", "사진 데이터를 읽지 못했어요. 다시 골라 주세요.") from exc
+    if not raw:
+        raise api_error(400, "invalid_photo", "사진 데이터가 비었어요.")
+    if len(raw) > db.PHOTO_MAX_BYTES:
+        raise api_error(
+            413,
+            "photo_too_large",
+            f"사진은 한 장에 {db.PHOTO_MAX_BYTES // (1024 * 1024)}MB까지 올릴 수 있어요. 더 작은 사진을 골라 주세요.",
+        )
+    mime = _sniff_image_mime(raw)
+    if mime is None:
+        raise api_error(400, "unsupported_photo", "JPEG·PNG·WEBP·HEIC 사진만 올릴 수 있어요.")
+    return raw, mime
+
+
+@app.post("/api/places/{place_id}/photos", status_code=201, tags=["photos"])
+def add_place_photo(
+    place_id: str, payload: PlacePhotoCreate, ctx: Annotated[auth.AuthContext, Depends(auth_context)]
+) -> dict[str, Any]:
+    """장소에 사진 한 장을 붙인다. 장소당 5장까지."""
+    if not db.get_place(place_id, owner_id=ctx.owner_id):
+        raise api_error(404, "not_found", "저장된 장소를 찾을 수 없습니다.")
+    raw, mime = _decode_photo(payload)
+    try:
+        photo = db.add_place_photo(
+            place_id,
+            owner_id=ctx.owner_id,
+            mime=mime,
+            data_base64=payload.data_base64,
+            caption=(payload.caption or "").strip()[: db.PHOTO_CAPTION_MAX] or None,
+            width=payload.width,
+            height=payload.height,
+            byte_size=len(raw),
+        )
+    except ValueError as exc:
+        raise api_error(
+            400, "photo_limit", f"사진은 장소당 {db.PHOTO_MAX_PER_PLACE}장까지 붙일 수 있어요."
+        ) from exc
+    if photo is None:
+        raise api_error(404, "not_found", "저장된 장소를 찾을 수 없습니다.")
+    photos = db.photos_for_places([place_id]).get(place_id, [])
+    return {"photo": photo, "photos": photos, "photo_count": len(photos)}
+
+
+@app.get("/api/photos/{photo_id}", tags=["photos"])
+def get_place_photo(photo_id: str) -> Response:
+    """사진 원본. 사진 id(24자 hex)를 아는 사람만 열 수 있다(공유 지도와 같은 방식)."""
+    photo = db.get_place_photo(photo_id)
+    if photo is None:
+        raise api_error(404, "not_found", "사진을 찾을 수 없습니다.")
+    try:
+        raw = base64.b64decode(photo["data_base64"])
+    except (binascii.Error, ValueError) as exc:
+        raise api_error(500, "invalid_photo", "저장된 사진을 읽지 못했어요.") from exc
+    return Response(
+        content=raw,
+        media_type=photo["mime"],
+        headers={"Cache-Control": "private, max-age=31536000, immutable"},
+    )
+
+
+@app.delete("/api/places/{place_id}/photos/{photo_id}", tags=["photos"])
+def delete_place_photo(
+    place_id: str, photo_id: str, ctx: Annotated[auth.AuthContext, Depends(auth_context)]
+) -> dict[str, Any]:
+    if not db.delete_place_photo(photo_id, place_id, owner_id=ctx.owner_id):
+        raise api_error(404, "not_found", "사진을 찾을 수 없습니다.")
+    photos = db.photos_for_places([place_id]).get(place_id, [])
+    return {"deleted": True, "id": photo_id, "photos": photos, "photo_count": len(photos)}
 
 
 @app.delete("/api/places/{place_id}")
@@ -697,8 +847,14 @@ def shared_place_view(
     *,
     my_place_id: str | None = None,
     include_notes: bool = False,
+    photos: list[dict[str, Any]] | None = None,
+    like: dict[str, Any] | None = None,
+    comments: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """공유 페이지에 나가는 장소 정보. 메모·별점은 공유자가 허용했을 때만 담는다."""
+    """공유 페이지에 나가는 장소 정보. 메모·별점은 공유자가 허용했을 때만 담는다.
+
+    사진과 핀별 좋아요·코멘트(핀맵 보완)는 링크를 받은 사람이 같이 보는 내용이라 항상 담는다.
+    """
     view = {
         "id": place["id"],
         "name": place["name"],
@@ -720,6 +876,11 @@ def shared_place_view(
         "my_place_id": my_place_id or None,
         "note": place["note"] if include_notes else None,
         "rating": place["rating"] if include_notes else None,
+        "photos": photos or [],
+        "photo_count": len(photos or []),
+        "like_count": int((like or {}).get("like_count") or 0),
+        "liked_by_me": bool((like or {}).get("liked_by_me")),
+        "comments": comments or [],
     }
     return view
 
@@ -750,15 +911,27 @@ def _collection_summary(collection: dict[str, Any], base_url: str) -> dict[str, 
 
 
 def _collection_items(
-    collection: dict[str, Any], places: list[dict[str, Any]], owner_id: str | None
+    collection: dict[str, Any],
+    places: list[dict[str, Any]],
+    owner_id: str | None,
+    viewer_key: str | None = None,
 ) -> list[dict[str, Any]]:
     keys = [place["canonical_place_key"] for place in places if place.get("canonical_place_key")]
     saved = db.saved_place_ids(keys, owner_id=owner_id)
+    place_ids = [place["id"] for place in places]
+    photos = db.photos_for_places(place_ids)
+    likes = db.pin_like_summary(
+        collection["slug"], liker=db.liker_key(owner_id, viewer_key), place_ids=place_ids
+    )
+    comments = db.pin_comments_for(collection["slug"], place_ids, owner_id=owner_id)
     return [
         shared_place_view(
             place,
             my_place_id=saved.get(place["canonical_place_key"]) if place.get("canonical_place_key") else None,
             include_notes=collection["include_notes"],
+            photos=photos.get(place["id"], []),
+            like=likes.get(place["id"]),
+            comments=comments.get(place["id"], []),
         )
         for place in places
     ]
@@ -809,6 +982,7 @@ def get_collection(
     slug: str,
     request: Request,
     ctx: Annotated[auth.AuthContext, Depends(optional_auth_context)],
+    viewer_key: str | None = Query(default=None, max_length=80, description="비로그인 열람자의 기기 키"),
 ) -> dict[str, Any]:
     """공유된 지도 열람(비로그인 가능). 공유자가 허용한 장소 정보만 나간다."""
     collection = db.get_shared_collection(slug)
@@ -821,7 +995,7 @@ def get_collection(
         collection["view_count"] += 1
     return {
         **_collection_summary(collection, str(request.base_url)),
-        "items": _collection_items(collection, places, ctx.owner_id),
+        "items": _collection_items(collection, places, ctx.owner_id, viewer_key),
     }
 
 
@@ -858,6 +1032,66 @@ def clone_collection(
         "message": message,
         "places": [place_view(place) for place in result["places"]],
     }
+
+
+# --------------------------------------------------------------------------- #
+# 공유 핀별 좋아요·한줄 코멘트 (핀맵 보완)
+# --------------------------------------------------------------------------- #
+def _shared_collection_for_pin(slug: str, place_id: str) -> dict[str, Any]:
+    """링크와 핀이 실제로 그 지도에 있는지 확인한다(없으면 404)."""
+    collection = db.get_shared_collection(slug)
+    if collection is None:
+        raise api_error(404, "share_not_found", SHARE_NOT_FOUND_MESSAGE)
+    if place_id not in (collection.get("place_ids") or []):
+        raise api_error(404, "place_not_in_share", "이 공유 지도에 없는 장소예요.")
+    return collection
+
+
+@app.post("/api/collections/{slug}/places/{place_id}/like", tags=["share"])
+def like_shared_place(
+    slug: str,
+    place_id: str,
+    payload: PinLikeRequest,
+    ctx: Annotated[auth.AuthContext, Depends(optional_auth_context)],
+) -> dict[str, Any]:
+    """핀에 하트를 누른다(본문이 없으면 토글). 같은 사람이 여러 번 눌러도 하나로 센다."""
+    _shared_collection_for_pin(slug, place_id)
+    liker = db.liker_key(ctx.owner_id, payload.viewer_key)
+    if liker is None:
+        raise api_error(400, "viewer_key_required", "좋아요를 남기려면 앱에서 공유 지도를 다시 열어 주세요.")
+    return db.toggle_pin_like(slug, place_id, liker=liker, liked=payload.liked)
+
+
+@app.post("/api/collections/{slug}/places/{place_id}/comments", status_code=201, tags=["share"])
+def comment_shared_place(
+    slug: str,
+    place_id: str,
+    payload: PinCommentCreate,
+    ctx: Annotated[auth.AuthContext, Depends(optional_auth_context)],
+) -> dict[str, Any]:
+    """핀에 한줄 코멘트를 남긴다(로그인 없이도 가능). 작성자의 계정 이름은 쓰지 않는다."""
+    _shared_collection_for_pin(slug, place_id)
+    comment = db.add_pin_comment(
+        slug, place_id, payload.body, owner_id=ctx.owner_id, author_name=payload.author_name
+    )
+    comments = db.pin_comments_for(slug, [place_id], owner_id=ctx.owner_id).get(place_id, [])
+    return {"comment": comment, "comments": comments, "comment_count": len(comments)}
+
+
+@app.delete("/api/collections/{slug}/comments/{comment_id}", tags=["share"])
+def delete_shared_place_comment(
+    slug: str,
+    comment_id: str,
+    ctx: Annotated[auth.AuthContext, Depends(auth_context)],
+) -> dict[str, Any]:
+    """코멘트를 지운다. 쓴 사람 또는 공유 지도 주인만 지울 수 있다."""
+    collection = db.get_shared_collection(slug)
+    if collection is None:
+        raise api_error(404, "share_not_found", SHARE_NOT_FOUND_MESSAGE)
+    user = require_user(ctx)
+    if not db.delete_pin_comment(comment_id, owner_id=user["id"], collection_owner_id=collection.get("owner_id")):
+        raise api_error(404, "not_found", "지울 수 있는 코멘트가 아니에요.")
+    return {"deleted": True, "id": comment_id}
 
 
 # --------------------------------------------------------------------------- #

@@ -5,14 +5,14 @@
 (() => {
   'use strict';
 
-  const CATEGORY_EMOJI = { 식당: '🍽️', 카페: '☕', 디저트: '🍰', 바: '🍷', 기타: '📍' };
+  const CATEGORY_EMOJI = { 맛집: '🍽️', 카페: '☕', 술집: '🍷', 쇼핑: '🛍️', 숙소: '🛏️', 기타: '📍' };
   const FILTERS = [
     { key: 'all', label: '전체' },
     { key: 'status:before', label: '가고 싶은 곳' },
     { key: 'status:visited', label: '다녀온 곳' },
     { key: 'category:카페', label: '카페' },
-    { key: 'category:식당', label: '맛집' },
-    { key: 'category:디저트', label: '디저트' },
+    { key: 'category:맛집', label: '맛집' },
+    { key: 'category:술집', label: '술집' },
     { key: 'tag:데이트', label: '데이트' },
     { key: 'tag:혼밥', label: '혼밥' },
   ];
@@ -1005,7 +1005,7 @@
   function renderRankingFilters() {
     if (!els.rankingCategoryChips) return;
     renderRankingPeriod();
-    const categories = state.meta ? state.meta.categories : ['식당', '카페', '디저트', '바', '기타'];
+    const categories = state.meta ? state.meta.categories : ['맛집', '카페', '술집', '쇼핑', '숙소', '기타'];
     els.rankingCategoryChips.innerHTML = ['', ...categories]
       .map((category) => {
         const on = (state.ranking.category || '') === category;
@@ -1181,7 +1181,7 @@
     const draft = data.draft;
     const review = new Set(data.needs_review || []);
     state.draftCoordSource = null;
-    const categoryOptions = (state.meta ? state.meta.categories : ['식당', '카페', '디저트', '바', '기타'])
+    const categoryOptions = (state.meta ? state.meta.categories : ['맛집', '카페', '술집', '쇼핑', '숙소', '기타'])
       .map((category) => `<option value="${category}"${category === draft.category ? ' selected' : ''}>${category}</option>`)
       .join('');
     const tagVocab = state.meta ? state.meta.tags : [];
@@ -1978,7 +1978,7 @@
         <label class="draft-field"><span>지역</span><input type="text" id="editRegion" value="${escapeHtml(place.region || '')}" /></label>
         <label class="draft-field"><span>카테고리</span>
           <select id="editCategory">
-            ${['식당', '카페', '디저트', '바', '기타'].map((category) => `<option value="${category}"${category === place.category ? ' selected' : ''}>${category}</option>`).join('')}
+            ${['맛집', '카페', '술집', '쇼핑', '숙소', '기타'].map((category) => `<option value="${category}"${category === place.category ? ' selected' : ''}>${category}</option>`).join('')}
           </select>
         </label>
         <label class="draft-field wide"><span>대표 메뉴</span><textarea id="editMenus" rows="3">${escapeHtml(menuText)}</textarea></label>

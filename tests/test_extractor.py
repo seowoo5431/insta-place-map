@@ -51,7 +51,7 @@ def test_bracket_region_and_dessert_category():
     draft = _extract(text=BRACKET_CAPTION)["draft"]
     assert draft["name"] == "카페 노티드"
     assert draft["region"] == "연남동"
-    assert draft["category"] == "디저트"
+    assert draft["category"] == "카페"
     assert "디저트" in draft["tags"]
     assert "혼밥" in draft["tags"]  # "혼자 가도 좋아요"
 
@@ -68,7 +68,7 @@ def test_quoted_name_and_address():
 def test_label_name_and_bar_category():
     draft = _extract(text=LABEL_CAPTION)["draft"]
     assert draft["name"] == "을지로 장수맥주"
-    assert draft["category"] == "바"
+    assert draft["category"] == "술집"
     assert "술집" in draft["tags"]
 
 

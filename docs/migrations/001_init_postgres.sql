@@ -91,3 +91,37 @@ CREATE TABLE IF NOT EXISTS outbound_clicks (
     PRIMARY KEY (place_id, event_type)
 );
 CREATE INDEX IF NOT EXISTS idx_outbound_type ON outbound_clicks(event_type, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS place_photos (
+    id          TEXT PRIMARY KEY,
+    place_id    TEXT NOT NULL,
+    owner_id    TEXT,
+    mime        TEXT NOT NULL,
+    caption     TEXT,
+    width       INTEGER,
+    height      INTEGER,
+    byte_size   INTEGER NOT NULL DEFAULT 0,
+    data_base64 TEXT NOT NULL,
+    created_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_photos_place ON place_photos(place_id, created_at);
+
+CREATE TABLE IF NOT EXISTS pin_likes (
+    collection_slug TEXT NOT NULL,
+    place_id        TEXT NOT NULL,
+    liker_key       TEXT NOT NULL,
+    created_at      TEXT NOT NULL,
+    PRIMARY KEY (collection_slug, place_id, liker_key)
+);
+CREATE INDEX IF NOT EXISTS idx_pin_likes_place ON pin_likes(collection_slug, place_id);
+
+CREATE TABLE IF NOT EXISTS pin_comments (
+    id              TEXT PRIMARY KEY,
+    collection_slug TEXT NOT NULL,
+    place_id        TEXT NOT NULL,
+    owner_id        TEXT,
+    author_name     TEXT,
+    body            TEXT NOT NULL,
+    created_at      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_pin_comments ON pin_comments(collection_slug, place_id, created_at);
