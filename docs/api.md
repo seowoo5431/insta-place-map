@@ -358,6 +358,12 @@ curl "http://127.0.0.1:8000/api/recommendations?mood=sweet&limit=2"
 | `GET /` | 웹 앱(index.html) |
 | `GET /share?url=&text=` | iOS Share Extension·딥링크용. 같은 앱을 열고 쿼리를 읽어 자동 추출 |
 | `GET /static/*` | CSS/JS |
+| `GET /privacy` | 개인정보 처리방침(스토어 심사 필수 공개 URL). 수집 항목·위치 처리·계정 삭제 방법(`DELETE /api/auth/me`)·문의처 |
+| `GET /terms` | 서비스 이용약관. 무료 기본 기능, 광고 제거 1회 결제, 제휴 링크 고지 |
+| `GET /support` | 고객 지원(App Store 필수 Support URL). 이용 방법·FAQ·계정 삭제·문의처 |
+
+정책 페이지는 로그인 없이 열리고(`Cache-Control: public, max-age=600`), 심사용 URL 은 배포 도메인 그대로 쓴다:
+`https://<도메인>/privacy` · `/terms` · `/support`([`app/legal.py`](../app/legal.py), 절차는 [`release-checklist.md`](release-checklist.md) 2장).
 
 ## 12. 추출 휴리스틱 요약 (유지보수용)
 

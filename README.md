@@ -175,7 +175,8 @@ score = 0.30 (저장했다는 신호)
 
 ```
 app/
-  main.py              FastAPI 라우트(API + /, /share, /static)
+  main.py              FastAPI 라우트(API + /, /share, /static, /privacy·/terms·/support)
+  legal.py             개인정보 처리방침·이용약관·고객 지원 페이지(App Store 심사용 공개 URL)
   db.py                sqlite3 스키마·시드·CRUD
   models.py            pydantic v2 요청 모델(태그/카테고리 검증)
   services/
@@ -188,8 +189,11 @@ app/
   static/              index.html · app.css · app.js (빌드 없음)
 mobile/                Expo + TypeScript 앱 (iOS Share Extension · Android 공유 인텐트)
   app.config.ts        번들 ID·스킴·App Group·expo-share-intent 플러그인
-tests/                 API·추출기·지오코딩·추천·수익화 테스트
-docs/                  api.md · monetization.md · product-spec.md · ios-app-store-roadmap.md · preview.png
+  src/components/LegalLinks.tsx  앱에서 여는 개인정보·약관·지원 링크
+tests/                 API·추출기·지오코딩·추천·수익화·정책 페이지 테스트
+docs/                  api.md · monetization.md · product-spec.md · ios-app-store-roadmap.md · release-checklist.md · preview.png
+Dockerfile             무료 티어 배포용 이미지(Python 3.12-slim, /api/health 헬스체크)
+render.yaml            Render Blueprint(운영 기본 환경변수·healthCheckPath)
 .github/               CI, 이슈/PR 템플릿
 ```
 
@@ -217,7 +221,7 @@ make lint     # ruff check app tests
 | CI | `docs/ci-workflow-sample.yml` → `.github/workflows/ci.yml` | **샘플만 저장소에 있다.** GitHub App(`pickle`) 권한에 `workflows`가 없어 워크플로 파일이 포함된 푸시가 거절되므로, GitHub 웹(Add file → Create new file, 경로 `.github/workflows/ci.yml`)에 샘플 내용을 붙여넣어 활성화한다. push/PR 시 Python 3.11·3.12 매트릭스, `ruff` → `compileall` → `pytest --cov`, JUnit/커버리지 아티팩트 업로드, 별도 `smoke` 잡에서 실제 서버 기동 + API 3종 curl 검증 |
 | 이슈 템플릿 | `.github/ISSUE_TEMPLATE/bug_report.md`, `feature_request.md` | 재현 방법·기대 동작·환경/체크리스트, 기능 제안은 스키마·API 영향까지 |
 | PR 템플릿 | `.github/PULL_REQUEST_TEMPLATE.md` | 요약·스크린샷·체크리스트(린트/테스트/문서/개인정보) |
-| 배포 자동화(예정) | – | iOS는 EAS Build/Submit, 백엔드는 Fly.io 또는 Railway + 볼륨. [로드맵](docs/ios-app-store-roadmap.md) 6장 |
+| 배포 자동화(예정) | `Dockerfile` · `render.yaml` · `docs/release-checklist.md` | iOS는 EAS Build/Submit, 백엔드는 Render + Supabase PostgreSQL(무료 플랜). 단계별 절차는 [출시 체크리스트](docs/release-checklist.md) |
 | 모바일 앱 | `mobile/` | Expo SDK 58 + `expo-share-intent` v9. iOS Share Extension·App Group, Android 공유 인텐트(`text/*`)를 `app.config.ts` 하나로 생성한다. 실행·EAS·실기기 검증 절차는 [mobile/README.md](mobile/README.md) |
 
 ## 10. iOS 출시 로드맵
@@ -226,13 +230,16 @@ make lint     # ruff check app tests
 
 ## 11. 개인정보
 
-- 저장 내역은 **내 기기/서버의 SQLite 파일**에만 있습니다. 계정·광고·분석 SDK 없음.
-- 외부로 나가는 요청은 세 가지뿐입니다: (1) 붙여넣은 링크의 공개 메타 조회, (2) 장소 검색(카카오·네이버 — 키를 넣은 경우에만), (3) Nominatim 질의(가게명·지역). `GEOCODE_PROVIDER=offline`이면 (2)(3)을 하지 않습니다. API 키는 서버 환경변수에만 있고 화면·응답에 나오지 않습니다.
+- 공개 문서는 서버가 직접 그립니다: **`/privacy`**(개인정보 처리방침) · **`/terms`**(이용약관) · **`/support`**(고객 지원). App Store Connect·Play Console에 넣는 URL이 바로 이 주소이고, 앱도 같은 문서를 연다([`app/legal.py`](app/legal.py)).
+- 저장 내역은 **내 기기/서버의 SQLite 또는 PostgreSQL(`DATABASE_URL`)** 에만 있습니다. 광고·분석 SDK로 개인 식별자를 모으지 않습니다.
+- 외부로 나가는 요청: (1) 붙여넣은 링크의 공개 메타 조회, (2) 장소 검색(카카오·네이버 — 키를 넣은 경우에만), (3) Nominatim 질의(가게명·지역). `GEOCODE_PROVIDER=offline`이면 (2)(3)을 하지 않습니다. API 키는 서버 환경변수에만 있고 화면·응답에 나오지 않습니다.
+- **현재 위치는 서버에 저장하지 않습니다.** 근처 조회·알림 판정의 계산에만 쓰고 응답에 좌표를 돌려주지 않으며, 액세스 로그의 좌표도 `?<redacted>`로 지웁니다([`app/privacy.py`](app/privacy.py)).
+- 계정 삭제는 `DELETE /api/auth/me` 하나로 계정·장소·공유 링크·클릭 카운터를 지웁니다.
 - 화면의 첫 데이터는 **샘플**이며 `샘플` 배지로 구분됩니다. 실제 저장 내역과 섞이지 않게 `is_sample` 컬럼으로 관리합니다.
 
 ## 12. 알려진 한계 / 다음 할 일
 
-- 인증·다중 사용자 없음(1인 로컬 전제) → 공개 배포 전 필수 ([로드맵](docs/ios-app-store-roadmap.md) 0·6장)
+- 모바일 앱에 로그인 화면·계정 삭제 진입점이 아직 없다(API는 `/api/auth/*`·`DELETE /api/auth/me`로 준비됨). 운영 설정(`PINMAP_AUTH_REQUIRED=true`)에서는 제출 전 필수 → [출시 체크리스트](docs/release-checklist.md) 7장
 - 추출 정확도: 한국어 캡션 휴리스틱 기반. LLM 보조 파싱이나 OCR은 백로그
 - 지도 핀이 가까우면 이름표가 접힙니다(클러스터링은 백로그)
 - 샘플 데이터는 실제 영업시간·가격과 다를 수 있습니다(데모용)

@@ -1,0 +1,36 @@
+# Docker 빌드 컨텍스트에서 빼는 것들 (이미지 크기·캐시·시크릿 보호)
+.git
+.github
+.gitignore
+.env
+.env.*
+.DS_Store
+
+# 파이썬 가상환경·캐시
+.venv
+venv
+**/__pycache__
+**/*.py[cod]
+.pytest_cache
+.ruff_cache
+
+# 테스트·커버리지 결과
+tests
+.coverage
+coverage.xml
+junit.xml
+htmlcov
+.ci
+
+# 런타임에 필요 없는 문서·스크립트·모바일 앱
+mobile
+scripts
+docs
+*.md
+
+# 로컬 개인 데이터(SQLite). 운영은 DATABASE_URL(PostgreSQL) 또는 볼륨을 쓴다.
+app/data
+
+# 로컬 도구 설정
+.expo
+node_modules

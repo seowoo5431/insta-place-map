@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 
 import { AD_FREE_PRICE_LABEL } from '../services/monetization';
 import { colors, radius, shadow, spacing, typography } from '../styles/theme';
+import { LegalLinks } from './LegalLinks';
 
 export interface AdFreeSheetProps {
   visible: boolean;
@@ -94,6 +95,8 @@ export function AdFreeSheet({
 
         {message ? <Text style={styles.error}>{message}</Text> : null}
         {testMode && !adFree ? <Text style={styles.testNote}>개발 빌드: 테스트 결제로 적용돼요</Text> : null}
+
+        <LegalLinks pages={['terms', 'privacy']} note="결제·환불은 App Store·Google Play 정책을 따릅니다." />
 
         <Pressable accessibilityRole="button" onPress={close} style={styles.cancel}>
           <Text style={styles.cancelText}>닫기</Text>
