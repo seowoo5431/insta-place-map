@@ -1,0 +1,155 @@
+# 핀맵 (Pinmap) — 인스타 장소 저장 & 개인화 지도
+
+인스타그램에서 본 맛집·카페를 **링크나 캡션 그대로 붙여넣으면** 가게명·지역·카테고리·대표 메뉴·태그·좌표로 정리해 **내 지도**에 쌓아 주고, **"오늘 뭐 먹지?"** 기분 칩으로 다시 꺼내 주는 1인용 앱의 MVP입니다.
+App Store 출시를 목표로, 웹에서 먼저 완성하고 iOS 앱(Expo) + Share Extension으로 확장하는 구조입니다.
+
+![핀맵 지도 화면](docs/preview.png)
+
+> `docs/preview.png`는 실제 서버를 띄우고 Chromium(390×844, DPR 2)으로 캡처한 화면입니다. 지도는 OpenStreetMap 타일, 핀은 저장한 장소입니다.
+
+---
+
+## 1. 3단계 사용 흐름
+
+1. **저장** — 인스타 게시물 URL 또는 캡션을 붙여넣고 `장소 추출`. (iOS에서는 공유 시트에서 바로)
+2. **확인** — 서버가 만든 초안(가게명·지역·카테고리·메뉴·소개·태그·좌표)을 화면에서 고치고 저장.
+3. **재발견** — 지도 핀/리스트에서 보고, 별점·방문 상태·한줄 메모를 남기고, 기분 칩(비 오는 날·달달한 게 땡길 때·혼자 가기 좋은 곳…)으로 추천받기.
+
+## 2. 주요 기능
+
+| 영역 | 내용 |
+|---|---|
+| 인스타 추출 | 공개 메타(og:description) 시도 → 로그인 벽이면 캡션 휴리스틱으로 폴백. 마커(`📍`), `상호명:`, `[지역] 이름`, 따옴표 이름, 지역명 선두 등 7단계 가게명 추정 |
+| 정규화 | 카테고리 5종 · 태그 16종 사전 · 메뉴+가격 파싱(`팡도르 7,000원`) · 한줄 소개 · 신뢰도(0~1)와 `needs_review` |
+| 지도 | Leaflet + OSM 타일, 방문 전/완료 핀 구분, 이름표 자동 겹침 접기, 타일이 막히면 자체 도식 지도로 폴백 |
+| 리스트 | 태그·방문 상태 필터, 검색(이름·동네·메모), 최근/평점/이름 정렬 |
+| 개인화 | 별점(0~5), 방문 전/완료, 한줄 메모, 태그 편집, 장소 수정·삭제 |
+| 기분 추천 | 7가지 기분 × 내 취향 태그·평점·방문 상태 가중 점수 + 추천 이유 문장 |
+| 공유 연동 | `/share?url=&text=` 딥링크로 자동 추출 (iOS Share Extension이 그대로 호출) |
+| 데이터 | SQLite 영속 저장, 첫 실행 시 **샘플 4곳**(화면에 `샘플` 배지로 명시) 시드 |
+
+## 3. 실행 방법
+
+요구사항: **Python 3.11+** (Node.js 불필요 — 프론트는 빌드 없는 정적 파일)
+
+```bash
+cd projects/insta-place-map
+python3 -m venv .venv && source .venv/bin/activate   # 선택
+pip install -r requirements-dev.txt
+
+# 실행 (http://127.0.0.1:8000)
+uvicorn app.main:app --reload --port 8000
+# 또는
+make run
+```
+
+- 웹 UI: <http://127.0.0.1:8000/>
+- API 문서: <http://127.0.0.1:8000/docs> · <http://127.0.0.1:8000/openapi.json>
+- 딥링크 예시: `http://127.0.0.1:8000/share?text=<URL 인코딩한 캡션>`
+
+환경변수
+
+| 변수 | 기본 | 설명 |
+|---|---|---|
+| `INSTA_PLACE_DB` | `app/data/places.db` | SQLite 파일 경로 |
+| `GEOCODE_PROVIDER` | `online` | `offline`이면 Nominatim 호출 없이 내장 좌표만 사용(테스트 기본) |
+
+## 4. API 요약
+
+전체 명세와 예시 응답은 **[docs/api.md](docs/api.md)**.
+
+| 메서드 | 경로 | 설명 |
+|---|---|---|
+| GET | `/api/health` | 상태·버전·저장 수 |
+| GET | `/api/meta` | 태그·카테고리·기분·통계 |
+| GET | `/api/places` | `tag`, `status`, `category`, `q`, `sort`, `limit` |
+| POST | `/api/places` | 장소 추가(좌표 없으면 지오코딩 시도) |
+| GET | `/api/places/{id}` | 단건 조회 |
+| PATCH | `/api/places/{id}` | 별점·메모·상태·좌표 등 부분 수정 |
+| DELETE | `/api/places/{id}` | 삭제 |
+| POST | `/api/places/extract` | 인스타 URL/캡션 → 장소 초안 (`save=true`면 저장까지) |
+| GET | `/api/recommendations` | `mood`별 추천 3곳 + 이유 |
+
+```bash
+curl -s -X POST http://127.0.0.1:8000/api/places/extract \
+  -H 'Content-Type: application/json' -d '{
+    "text": "📍성수동 어니언 성수\n오래된 공장을 고친 카페예요. 팡도르가 시그니처!\n메뉴: 팡도르 7,000원 / 아메리카노 6,000원\n#성수카페 #데이트"
+  }' | python3 -m json.tool
+```
+
+## 5. 인스타 추출, 어디까지 되나 (정직한 한계)
+
+- 인스타그램은 **비로그인 요청에 로그인 벽**을 자주 내려보냅니다. 서버는 `og:description`을 시도하고, 실패하면 `warnings`에 이유를 적고 `seek_text: true`로 **캡션 붙여넣기**를 요청합니다. 추출 실패는 오류가 아니라 "한 번 더 손보면 되는 초안"으로 다뤄집니다.
+- 캡션 기반 추출은 정규식·사전 휴리스틱이라 100%가 아닙니다. 그래서 모든 필드를 **편집 가능한 폼**으로 보여 주고, 확신이 낮은 필드는 노란 테두리(`needs_review`)로 표시합니다.
+- 이미지에서 메뉴판을 읽는 OCR, 다중 게시물(캐러셀) 합치기, 카카오/네이버 지도 링크 해석은 다음 단계입니다.
+
+## 6. 추천 로직
+
+```
+score = 0.30 (저장했다는 신호)
+      + 0.34 × (기분 태그 일치도)
+      + 0.16 × (평점/5)
+      + 0.12 (방문 전)  - 0.10 (방문 완료)
+      + 0.03 (메모 있음) + 0.02 (정확 좌표)
+```
+
+기분: `rainy 비 오는 날`, `sweet 달달한 게 땡길 때`, `solo 혼자 가기 좋은 곳`, `date 데이트 코스`, `budget 가성비로 한 끼`, `quiet 조용히 있고 싶을 때`, `late_night 늦은 밤 한 잔`.
+
+## 7. 구조
+
+```
+app/
+  main.py              FastAPI 라우트(API + /, /share, /static)
+  db.py                sqlite3 스키마·시드·CRUD
+  models.py            pydantic v2 요청 모델(태그/카테고리 검증)
+  services/
+    extractor.py       인스타 메타 + 한국어 캡션 파싱
+    geocode.py         상권 사전 130여 곳 + Nominatim(선택)
+    recommender.py     기분·취향 점수와 이유
+  static/              index.html · app.css · app.js (빌드 없음)
+tests/                 35 tests (API·추출기·추천)
+docs/                  api.md · product-spec.md · ios-app-store-roadmap.md · preview.png
+.github/               CI, 이슈/PR 템플릿
+```
+
+## 8. 테스트·린트
+
+```bash
+make test     # GEOCODE_PROVIDER=offline python3 -m pytest -q
+make lint     # ruff check app tests
+```
+
+현재 결과(로컬, 네트워크 없이):
+
+```
+35 passed in 3.29s
+커버리지 89%  (app/db 89 · main 90 · models 93 · extractor 92 · recommender 97 · geocode 62)
+```
+
+테스트는 임시 SQLite(`tmp_path`)와 오프라인 지오코딩을 써서 **네트워크 없이** 돌아갑니다.
+
+## 9. GitHub 활용
+
+| 기능 | 파일 | 내용 |
+|---|---|---|
+| CI | `.github/workflows/ci.yml` | push/PR 시 Python 3.11·3.12 매트릭스, `ruff` → `compileall` → `pytest --cov`, JUnit/커버리지 아티팩트 업로드, 별도 `smoke` 잡에서 실제 서버 기동 + API 3종 curl 검증 |
+| 이슈 템플릿 | `.github/ISSUE_TEMPLATE/bug_report.md`, `feature_request.md` | 재현 방법·기대 동작·환경/체크리스트, 기능 제안은 스키마·API 영향까지 |
+| PR 템플릿 | `.github/PULL_REQUEST_TEMPLATE.md` | 요약·스크린샷·체크리스트(린트/테스트/문서/개인정보) |
+| 배포 자동화(예정) | – | iOS는 EAS Build/Submit, 백엔드는 Fly.io 또는 Railway + 볼륨. [로드맵](docs/ios-app-store-roadmap.md) 6장 |
+
+## 10. iOS 출시 로드맵
+
+**[docs/ios-app-store-roadmap.md](docs/ios-app-store-roadmap.md)** — Expo/React Native + EAS 추천(대안: SwiftUI + Xcode Cloud, Capacitor 비교표), `expo-share-intent` + App Group 설계, `/share`·`/api/places/extract` 계약, 4주 마일스톤, App Store 심사 체크리스트(개인정보 처리방침·App Privacy·계정 삭제·스크린샷), 백엔드 운영(볼륨·백업·레이트리밋·Nominatim 정책), 다음 스프린트 백로그.
+
+## 11. 개인정보
+
+- 저장 내역은 **내 기기/서버의 SQLite 파일**에만 있습니다. 계정·광고·분석 SDK 없음.
+- 외부로 나가는 요청은 두 가지뿐입니다: (1) 붙여넣은 링크의 공개 메타 조회, (2) 좌표를 찾기 위한 Nominatim 질의(가게명·지역). `GEOCODE_PROVIDER=offline`이면 (2)도 하지 않습니다.
+- 화면의 첫 데이터는 **샘플**이며 `샘플` 배지로 구분됩니다. 실제 저장 내역과 섞이지 않게 `is_sample` 컬럼으로 관리합니다.
+
+## 12. 알려진 한계 / 다음 할 일
+
+- 인증·다중 사용자 없음(1인 로컬 전제) → 공개 배포 전 필수 ([로드맵](docs/ios-app-store-roadmap.md) 0·6장)
+- 추출 정확도: 한국어 캡션 휴리스틱 기반. LLM 보조 파싱이나 OCR은 백로그
+- 지도 핀이 가까우면 이름표가 접힙니다(클러스터링은 백로그)
+- 샘플 데이터는 실제 영업시간·가격과 다를 수 있습니다(데모용)
