@@ -288,11 +288,17 @@ class GoogleLoginRequest(BaseModel):
 
 
 class GuestLoginRequest(BaseModel):
-    """로그인 없이 둘러보는 체험 계정. display_name은 선택."""
+    """로그인 없이 둘러보는 체험 계정. display_name은 선택.
+
+    초대 링크로 들어왔으면 `invite_code`(추천코드)·`party_code`(파티 초대 코드)를 함께 보내
+    가입과 동시에 1초 만에 혜택·파티까지 이어진다(실패해도 로그인은 그대로 성공).
+    """
 
     model_config = ConfigDict(extra="ignore")
 
     display_name: str | None = Field(default=None, max_length=60)
+    invite_code: str | None = Field(default=None, max_length=20)
+    party_code: str | None = Field(default=None, max_length=20)
 
 
 class KakaoLoginRequest(BaseModel):
@@ -456,3 +462,124 @@ class PinCommentCreate(BaseModel):
 def runnable_input(url: str | None, text: str | None) -> bool:
     """빈 요청은 라우트에서 400 empty_input으로 돌려준다."""
     return bool((url or "").strip() or (text or "").strip())
+
+
+# --------------------------------------------------------------------------- #
+# 파티(모임) 공동 지도 · 투표
+# --------------------------------------------------------------------------- #
+class PartyCreate(BaseModel):
+    """파티 만들기. 초대 코드는 서버가 발급한다."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    title: str = Field(min_length=1, max_length=60)
+    memo: str | None = Field(default=None, max_length=200)
+    meet_date: str | None = Field(default=None, max_length=40)
+
+    @field_validator("title")
+    @classmethod
+    def _strip_title(cls, value: str) -> str:
+        text = value.strip()
+        if not text:
+            raise ValueError("파티 이름을 입력해 주세요.")
+        return text
+
+    @field_validator("meet_date")
+    @classmethod
+    def _strip_date(cls, value: str | None) -> str | None:
+        text = (value or "").strip()
+        return text or None
+
+
+class PartyJoinRequest(BaseModel):
+    """초대 코드로 합류. 이름을 비우면 계정 이름을 쓴다."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    display_name: str | None = Field(default=None, max_length=40)
+    viewer_key: str | None = Field(default=None, max_length=80)
+
+
+class PartyPlaceCreate(BaseModel):
+    """파티 후보 올리기.
+
+    `place_id`(내 저장 장소)를 주면 그 장소를 복사해 올리고, 없으면 `name`부터 직접 적는다.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    place_id: str | None = Field(default=None, max_length=40)
+    name: str | None = Field(default=None, max_length=60)
+    region: str | None = Field(default=None, max_length=40)
+    address: str | None = Field(default=None, max_length=120)
+    category: Category = "기타"
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lng: float | None = Field(default=None, ge=-180, le=180)
+    note: str | None = Field(default=None, max_length=200)
+
+    @field_validator("category", mode="before")
+    @classmethod
+    def _check_category(cls, value: str | None) -> str:
+        return _normalize_category(value or "기타")
+
+    @field_validator("name")
+    @classmethod
+    def _strip_name(cls, value: str | None) -> str | None:
+        text = (value or "").strip()
+        return text or None
+
+
+class PartyVoteRequest(BaseModel):
+    """`여기 가고 싶어 ❤️` 토글. `liked`가 없으면 토글한다.
+
+    로그인 전(미리보기)에는 기기 키(`viewer_key`)로 구분한다.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    liked: bool | None = None
+    viewer_key: str | None = Field(default=None, max_length=80)
+
+
+# --------------------------------------------------------------------------- #
+# 추천코드(레퍼럴)
+# --------------------------------------------------------------------------- #
+class ReferralApplyRequest(BaseModel):
+    """친구의 추천코드 적용(1회). `PN-AB3K`·`ab3k` 모두 받는다."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    code: str = Field(min_length=1, max_length=20)
+
+    @field_validator("code")
+    @classmethod
+    def _strip_code(cls, value: str) -> str:
+        text = value.strip()
+        if not text:
+            raise ValueError("추천코드를 입력해 주세요.")
+        return text
+
+
+# --------------------------------------------------------------------------- #
+# 1초 진입(가입 + 혜택·파티까지 한 번에)
+# --------------------------------------------------------------------------- #
+class QuickLoginRequest(BaseModel):
+    """한 번의 인증으로 계정·토큰·초대 혜택·파티 참여까지 끝내는 요청.
+
+    - 닉네임·약관 화면 없이 `provider` 하나와 그 방식의 자격 증명만 보낸다.
+    - `invite_code`(추천코드)·`party_code`(파티 초대 코드)는 선택. 실패해도 로그인은 성공한다.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    provider: Literal["guest", "apple", "google", "kakao", "naver"]
+    identity_token: str | None = Field(default=None, max_length=8192)
+    id_token: str | None = Field(default=None, max_length=8192)
+    code: str | None = Field(default=None, max_length=4096)
+    state: str | None = Field(default=None, max_length=512)
+    redirect_uri: str | None = Field(default=None, max_length=2000)
+    access_token: str | None = Field(default=None, max_length=8192)
+    display_name: str | None = Field(default=None, max_length=60)
+    email: str | None = Field(default=None, max_length=200)
+    invite_code: str | None = Field(default=None, max_length=20)
+    party_code: str | None = Field(default=None, max_length=20)

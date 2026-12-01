@@ -58,7 +58,8 @@ function ProviderMark({ provider }: { provider: 'kakao' | 'naver' | 'apple' | 'g
  * - **네이버**: `pinmap://auth/naver` 딥링크로 인가 코드를 받아 서버가 네이버 API 로 검증.
  * - **Apple**: iOS 에서만 노출(App Store 4.8 — 다른 로그인을 제공하면 Apple 로그인이 필수).
  * - **Google**: 딥링크로 받은 idToken 을 서버가 JWKS 로 검증.
- * - **둘러보기**: `POST /api/auth/guest`. 심사자·첫 사용자가 바로 둘러본다.
+ * - **둘러보기(1초 시작)**: `POST /api/auth/guest`. 닉네임·약관 화면 없이 바로 지도로 들어간다.
+ *   초대 링크로 왔으면 가입과 동시에 추천 혜택·파티 참여까지 뒤에서 처리한다.
  * - 하단에 개인정보 처리방침·이용약관(서버의 `/privacy`·`/terms`).
  *
  * 어댑터가 없거나 서버에 키가 없으면 버튼은 그대로 두되 눌렀을 때 안내 문장을 보여 준다
@@ -166,9 +167,10 @@ export function LoginScreen({
         <View style={styles.hero}>
           {/* 로그인 첫 화면: 0.9초 서 있다가 엉덩이춤을 한 번 추고 숨쉬기로 돌아간다.
               기기 '동작 줄이기'가 켜져 있으면(motion.animated=false) 움직이지 않는다. */}
-          <PeanutCharacter state="idle" size={84} animated={motion.animated} dance />
+          <PeanutCharacter state="idle" size={96} animated={motion.animated} dance />
           <Text style={styles.title}>땅콩</Text>
-          <Text style={styles.subtitle}>인스타에서 본 그곳,{'\n'}링크만 붙이면 내 지도에 담겨요</Text>
+          <Text style={styles.slogan}>내가 원하는 땅에 콩!</Text>
+          <Text style={styles.subtitle}>땅콩으로 나의 지도를{'\n'}완성해 봐요</Text>
         </View>
 
         {notice ? (
@@ -177,6 +179,11 @@ export function LoginScreen({
             <Text style={styles.noticeText}>{notice}</Text>
           </View>
         ) : null}
+
+        <View style={styles.quickHead}>
+          <Text style={styles.quickTitle}>1초 만에 시작하기</Text>
+          <Text style={styles.quickHint}>닉네임·약관 화면 없이 바로 지도로 들어가요</Text>
+        </View>
 
         <View style={styles.actions}>
           <PressableScale
@@ -260,28 +267,25 @@ export function LoginScreen({
           </View>
         ) : null}
 
-        <View style={styles.divider}>
-          <View style={styles.dividerLine} />
-        </View>
-
         <PressableScale
           accessibilityRole="button"
-          accessibilityLabel="둘러보기로 먼저 써보기"
+          accessibilityLabel="로그인 없이 1초 만에 시작하기"
           accessibilityState={{ busy: busy === 'guest', disabled: busy !== null }}
           disabled={busy !== null}
           onPress={() => void run('guest', onGuest)}
           style={[styles.guestButton, busy ? styles.inactive : null]}
         >
           {busy === 'guest' ? (
-            <ActivityIndicator size="small" color={colors.inkSoft} />
+            <ActivityIndicator size="small" color={colors.onPrimary} />
           ) : (
             <>
-              <Text style={styles.guestText}>둘러보기로 먼저 써보기</Text>
-              <Ionicons name="chevron-forward" size={15} color={colors.inkFaint} />
+              <PeanutCharacter state="idle" size={26} animated={motion.animated} />
+              <Text style={styles.guestText}>로그인 없이 1초 만에 시작</Text>
+              <Ionicons name="arrow-forward" size={16} color={colors.onPrimary} />
             </>
           )}
         </PressableScale>
-        <Text style={styles.guestHint}>둘러보기로도 장소 저장·공유가 모두 돼요.</Text>
+        <Text style={styles.guestHint}>게스트로도 저장·공유·파티가 모두 돼요. 나중에 로그인하면 그대로 이어져요.</Text>
 
         <View style={styles.footer}>
           <Text style={styles.footerText}>계속하면 이용약관과 개인정보 처리방침에 동의하는 것으로 봐요.</Text>
@@ -307,7 +311,11 @@ const styles = StyleSheet.create({
     marginBottom: spacing.sm,
   },
   title: { ...typography.display, fontSize: 30, color: colors.ink, letterSpacing: -1 },
+  slogan: { ...typography.subtitle, color: colors.peanutDeep, fontWeight: '800', textAlign: 'center' },
   subtitle: { ...typography.body, color: colors.inkSoft, textAlign: 'center', lineHeight: 22 },
+  quickHead: { alignItems: 'center', gap: 2 },
+  quickTitle: { ...typography.subtitle, color: colors.ink },
+  quickHint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
   notice: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -377,17 +385,16 @@ const styles = StyleSheet.create({
     backgroundColor: colors.dangerSoft,
   },
   errorText: { ...typography.small, color: colors.danger, lineHeight: 18 },
-  divider: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginVertical: spacing.xs },
-  dividerLine: { flex: 1, height: 1, backgroundColor: colors.line },
   guestButton: {
-    minHeight: 44,
+    minHeight: 54,
     borderRadius: radius.pill,
+    backgroundColor: colors.primary,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 2,
+    gap: spacing.sm,
   },
-  guestText: { ...typography.small, color: colors.inkSoft },
+  guestText: { ...typography.subtitle, color: colors.onPrimary, fontWeight: '700' },
   guestHint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', textAlign: 'center', lineHeight: 17 },
   footer: { marginTop: 'auto', alignItems: 'center', gap: 2 },
   footerText: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', textAlign: 'center', lineHeight: 16 },

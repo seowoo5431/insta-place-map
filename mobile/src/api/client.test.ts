@@ -226,7 +226,18 @@ test('loginGuest·loginApple·loginGoogle: 경로와 본문', async () => {
   await guest.api.loginGuest('체험');
   assert.equal(guest.calls[0]?.url, 'http://127.0.0.1:8000/api/auth/guest');
   assert.equal(guest.calls[0]?.init.method, 'POST');
-  assert.equal(guest.calls[0]?.init.body, JSON.stringify({ display_name: '체험' }));
+  assert.equal(
+    guest.calls[0]?.init.body,
+    JSON.stringify({ display_name: '체험', invite_code: null, party_code: null }),
+  );
+
+  // 초대 링크로 들어왔으면 코드를 함께 보내 가입과 동시에 처리한다.
+  const invited = clientWith(jsonResponse(auth));
+  await invited.api.loginGuest(null, { inviteCode: 'PN-AB3K', partyCode: 'k7m2q9' });
+  assert.equal(
+    invited.calls[0]?.init.body,
+    JSON.stringify({ display_name: null, invite_code: 'PN-AB3K', party_code: 'k7m2q9' }),
+  );
 
   const apple = clientWith(jsonResponse(auth));
   await apple.api.loginApple('identity-token', { displayName: '서우' });
@@ -485,4 +496,51 @@ test('401 이 아니면 훅을 부르지 않고, 훅에서 난 오류가 응답 
     () => unauthorized.api.getMe(),
     (error: unknown) => error instanceof ApiError && error.status === 401,
   );
+});
+
+test('파티: 목록·만들기·초대 코드로 열기·합류·후보·투표·동선 경로', async () => {
+  const { api, calls } = clientWith(jsonResponse({ items: [], total: 0 }));
+
+  await api.listParties();
+  assert.equal(calls[0]?.url, 'http://127.0.0.1:8000/api/parties');
+
+  await api.createParty({ title: '성수 모임', memo: null, meet_date: '12/5' });
+  assert.equal(calls[1]?.url, 'http://127.0.0.1:8000/api/parties');
+  assert.equal(calls[1]?.init.method, 'POST');
+  assert.equal(
+    calls[1]?.init.body,
+    JSON.stringify({ title: '성수 모임', memo: null, meet_date: '12/5' }),
+  );
+
+  await api.getParty('k7m2q9', { viewerKey: 'dev-1' });
+  assert.equal(calls[2]?.url, 'http://127.0.0.1:8000/api/parties/k7m2q9?viewer_key=dev-1');
+
+  await api.joinParty('k7m2q9', { displayName: '민지' });
+  assert.equal(calls[3]?.url, 'http://127.0.0.1:8000/api/parties/k7m2q9/join');
+  assert.equal(calls[3]?.init.body, JSON.stringify({ display_name: '민지' }));
+
+  await api.addPartyPlace('k7m2q9', { place_id: 'pl_1', category: '카페' });
+  assert.equal(calls[4]?.url, 'http://127.0.0.1:8000/api/parties/k7m2q9/places');
+  const added = JSON.parse(String(calls[4]?.init.body));
+  assert.equal(added.place_id, 'pl_1');
+  assert.equal(added.category, '카페');
+  assert.equal(added.name, null);
+
+  await api.votePartyPlace('k7m2q9', 'pi_1', { liked: true });
+  assert.equal(calls[5]?.url, 'http://127.0.0.1:8000/api/parties/k7m2q9/places/pi_1/vote');
+  assert.equal(calls[5]?.init.body, JSON.stringify({ liked: true }));
+
+  await api.planPartyRoute('k7m2q9', { limit: 3, mode: 'walk' });
+  assert.equal(calls[6]?.url, 'http://127.0.0.1:8000/api/parties/k7m2q9/route?limit=3&mode=walk');
+  assert.equal(calls[6]?.init.method, 'POST');
+});
+
+test('추천코드: 내 요약 조회와 적용 본문', async () => {
+  const { api, calls } = clientWith(jsonResponse({ code: 'PN-AB3K' }));
+  await api.referralMe();
+  assert.equal(calls[0]?.url, 'http://127.0.0.1:8000/api/referrals/me');
+
+  await api.applyReferral(' PN-AB3K ');
+  assert.equal(calls[1]?.url, 'http://127.0.0.1:8000/api/referrals/apply');
+  assert.equal(calls[1]?.init.body, JSON.stringify({ code: 'PN-AB3K' }));
 });

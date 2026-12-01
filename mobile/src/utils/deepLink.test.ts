@@ -1,7 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { buildCollectionDeepLink, buildPlaceDeepLink, buildSharePageUrl, parseCollectionDeepLink, parsePlaceDeepLink } from './deepLink';
+import {
+  buildCollectionDeepLink,
+  buildPlaceDeepLink,
+  buildSharePageUrl,
+  parseCollectionDeepLink,
+  parseInviteDeepLink,
+  parsePartyDeepLink,
+  parsePlaceDeepLink,
+  parseReferralDeepLink,
+} from './deepLink';
 
 test('parseCollectionDeepLink: pinmap://m/{slug}', () => {
   assert.deepEqual(parseCollectionDeepLink('pinmap://m/abcd2345'), { slug: 'abcd2345' });
@@ -46,4 +55,38 @@ test('장소 딥링크(issue #12): 알림을 누르면 그 장소 상세로', ()
   assert.equal(parsePlaceDeepLink(null), null);
   assert.equal(parsePlaceDeepLink('pinmap://p/'), null);
   assert.equal(parsePlaceDeepLink('pinmap://p/pl/extra'), null);
+});
+
+
+// --------------------------------------------------------------------------- //
+// 파티·추천코드 초대 링크
+// --------------------------------------------------------------------------- //
+test('parsePartyDeepLink: 앱 스킴·웹 주소 모두 파티 코드로', () => {
+  assert.deepEqual(parsePartyDeepLink('pinmap://party/K7M2Q9'), { code: 'k7m2q9' });
+  assert.deepEqual(parsePartyDeepLink('pinmap:///party/k7m2q9?from=kakao'), { code: 'k7m2q9' });
+  assert.deepEqual(parsePartyDeepLink('https://pinmap-api.onrender.com/party/k7m2q9'), { code: 'k7m2q9' });
+  assert.equal(parsePartyDeepLink('pinmap://party/k7m2q'), null);
+  assert.equal(parsePartyDeepLink('pinmap://m/abcd2345'), null);
+  assert.equal(parsePartyDeepLink(null), null);
+});
+
+test('parseReferralDeepLink: ref 쿼리를 PN-XXXX 로 맞춘다', () => {
+  assert.deepEqual(parseReferralDeepLink('pinmap://join?ref=pn-ab3k'), { code: 'PN-AB3K' });
+  assert.deepEqual(parseReferralDeepLink('https://pinmap-api.onrender.com/join?from=kakao&ref=ab3k'), {
+    code: 'PN-AB3K',
+  });
+  assert.equal(parseReferralDeepLink('pinmap://join?ref=zz'), null);
+  assert.equal(parseReferralDeepLink('pinmap://party/k7m2q9'), null);
+});
+
+test('parseInviteDeepLink: 한 링크에서 파티+추천코드를 함께', () => {
+  assert.deepEqual(parseInviteDeepLink('pinmap://party/k7m2q9?ref=PN-AB3K'), {
+    party: { code: 'k7m2q9' },
+    referral: { code: 'PN-AB3K' },
+  });
+  assert.deepEqual(parseInviteDeepLink('pinmap://join?ref=PN-AB3K'), {
+    party: null,
+    referral: { code: 'PN-AB3K' },
+  });
+  assert.equal(parseInviteDeepLink('pinmap://m/abcd2345?ref=bad'), null);
 });

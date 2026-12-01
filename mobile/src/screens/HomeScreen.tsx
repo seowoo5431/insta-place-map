@@ -4,6 +4,7 @@ import {
   Image,
   LayoutAnimation,
   Linking,
+  PanResponder,
   Platform,
   ScrollView,
   StyleSheet,
@@ -29,6 +30,17 @@ import { characterSize, colors, radius, shadow, spacing, touchSize, typography }
 import { openRouteLink, routeLinksFor } from '../utils/mapLinks';
 import { cardMemo, photoUri, primaryPhoto } from '../utils/photos';
 import { SORT_LABELS, distanceBadge, mapCenter, sortByDistance, type LatLng, type PlaceSort } from '../utils/nearSort';
+import {
+  SHEET_SWIPE_THRESHOLD,
+  mapControlsBottom,
+  nextSheetForSwipe,
+  nextSheetForTap,
+  sheetIsMinimal,
+  sheetShowsList,
+  sheetShowsPreview,
+  sheetToggleLabel,
+  type SheetMode,
+} from '../utils/homeSheet';
 import { getCurrentLocation } from '../services/currentLocation';
 import { hapticLight } from '../services/haptics';
 
@@ -53,6 +65,8 @@ export interface HomeScreenProps {
   onOpenCapture: () => void;
   /** 근처 알림이 켜져 있으면 종 아이콘에 점을 표시한다. */
   remindersEnabled?: boolean;
+  /** 파티·모임(초대 코드로 같이 고르기). */
+  onOpenParty?: () => void;
 }
 
 // 땅콩이 건네는 짧은 팁. 누를 때마다 다음 말로 바뀐다(장소가 있을 때 늘 곁에 있다).
@@ -61,8 +75,6 @@ const PEANUT_TIPS = [
   '동선 짜기로 코스도 한 번에!',
   '방문한 곳은 체크해 보세요 🥜',
 ];
-
-type SheetMode = 'peek' | 'open';
 
 /** 지도 화면의 필터 칩: 전체 · 가고 싶은 곳 · 다녀온 곳 · 6종 카테고리. */
 const CATEGORY_FILTERS: { key: Category; label: string }[] = [
@@ -85,6 +97,7 @@ export function HomeScreen({
   onOpenAccount,
   onOpenGuide,
   onOpenCapture,
+  onOpenParty,
   remindersEnabled = false,
 }: HomeScreenProps) {
   const insets = useSafeAreaInsets();
@@ -109,6 +122,8 @@ export function HomeScreen({
   const [query, setQuery] = useState('');
   const [mode, setMode] = useState<'map' | 'list'>('map');
   const [sheet, setSheet] = useState<SheetMode>('peek');
+  // 드래그 콜백은 오래 살아 있으므로 최신 단계를 ref로도 들고 있는다.
+  const sheetRef = useRef<SheetMode>('peek');
   const [moreOpen, setMoreOpen] = useState(false);
   // 지도에서 고른 핀의 미리보기 카드(핀맵 스타일).
   const [preview, setPreview] = useState<Place | null>(null);
@@ -191,7 +206,8 @@ export function HomeScreen({
   const pinned = places.filter((place) => place.has_coords);
   const unpinned = places.filter((place) => !place.has_coords);
   const total = meta?.stats.total ?? places.length;
-  const expanded = mode === 'list' || sheet === 'open';
+  const expanded = mode === 'list' || sheetShowsList(sheet);
+  const minimal = mode === 'map' && sheetIsMinimal(sheet);
 
   const statusChips: { key: PlaceStatus | null; label: string }[] = [
     { key: null, label: '전체' },
@@ -222,15 +238,45 @@ export function HomeScreen({
     })),
   ];
 
-  const toggleSheet = () => {
-    if (motion.animated) LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-    setSheet((value) => (value === 'open' ? 'peek' : 'open'));
-  };
-
   /** 목록 펼치기·접기처럼 영역 높이가 바뀔 때 부드럽게 잇는다(동작 줄이기면 즉시). */
   const animateLayout = useCallback(() => {
     if (motion.animated) LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
   }, [motion.animated]);
+
+  /** 시트 단계를 바꾼다(같은 단계면 아무 일도 없다). */
+  const changeSheet = useCallback(
+    (next: SheetMode) => {
+      if (next === sheetRef.current) return;
+      hapticLight('select');
+      animateLayout();
+      sheetRef.current = next;
+      setSheet(next);
+    },
+    [animateLayout],
+  );
+
+  /** 손잡이·헤더 탭: open → peek → min → peek … 로 접고 편다. */
+  const toggleSheet = useCallback(() => {
+    changeSheet(nextSheetForTap(sheetRef.current));
+  }, [changeSheet]);
+
+  /**
+   * 손가락 드래그: 아래로 밀면 open → peek → min, 위로 밀면 min → peek → open.
+   * 28px보다 작은 움직임은 탭으로 보고 상태를 바꾸지 않는다(드래그와 탭이 싸우지 않게).
+   */
+  const panResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_event, gesture) =>
+          Math.abs(gesture.dy) > 6 && Math.abs(gesture.dy) > Math.abs(gesture.dx),
+        onPanResponderRelease: (_event, gesture) => {
+          const next = nextSheetForSwipe(sheetRef.current, gesture.dy, SHEET_SWIPE_THRESHOLD);
+          if (next !== sheetRef.current) changeSheet(next);
+        },
+        onPanResponderTerminate: () => undefined,
+      }),
+    [changeSheet],
+  );
 
   /** 부차 기능은 접어 둔다 — 홈에는 주 행동 하나만 보이게. */
   const secondaryActions = [
@@ -260,11 +306,13 @@ export function HomeScreen({
         photoBaseUrl={api.baseUrl}
         autoFitKey={`${status ?? 'all'}:${category ?? 'all'}:${tag ?? ''}`}
         onSelect={(place) => {
-          hapticLight('tap');
           setPreview(place);
-          setSheet('peek');
+          changeSheet('peek');
         }}
-        controlsBottom={insets.bottom + 190}
+        controlsBottom={mapControlsBottom(sheet, insets.bottom)}
+        onPressBackground={() => {
+          if (mode === 'map') changeSheet('min');
+        }}
       />
 
       {/* 지도 위: 검색 알약 + 조용한 필터 한 줄. 그 밖의 버튼은 접었다. */}
@@ -384,24 +432,71 @@ export function HomeScreen({
         </FadeView>
       ) : null}
 
-      {/* 하단 시트: 목록을 펼쳐도 지도는 그대로 남는다. */}
-      <View style={[styles.sheet, { paddingBottom: insets.bottom + spacing.sm }, expanded ? styles.sheetOpen : null]}>
-        <PressableScale
-          accessibilityRole="button"
-          accessibilityLabel={expanded ? '저장한 곳 목록 접기' : '저장한 곳 목록 펼치기'}
-          onPress={toggleSheet}
-          hitSlop={{ top: 8, bottom: 8 }}
-          style={styles.handleArea}
-        >
-          <View style={styles.handle} />
-        </PressableScale>
+      {/* 하단 시트: 3단계(min·peek·open). 드래그·탭·지도 빈 곳 탭으로 접고 편다. */}
+      <View
+        style={[
+          styles.sheet,
+          { paddingBottom: insets.bottom + spacing.sm },
+          expanded ? styles.sheetOpen : null,
+          minimal ? styles.sheetMin : null,
+        ]}
+      >
+        <View {...panResponder.panHandlers}>
+          <PressableScale
+            accessibilityRole="button"
+            accessibilityLabel={sheetToggleLabel(sheet)}
+            onPress={toggleSheet}
+            hitSlop={{ top: 8, bottom: 8 }}
+            style={styles.handleArea}
+          >
+            <View style={styles.handle} />
+          </PressableScale>
+        </View>
 
-        <View style={styles.sheetHead}>
-          <PressableScale accessibilityRole="button" onPress={toggleSheet} style={styles.sheetTitleWrap}>
+        {minimal ? (
+          <View style={styles.minRow}>
+            <PressableScale
+              accessibilityRole="button"
+              accessibilityLabel={`저장 ${places.length}곳 미리보기 펼치기`}
+              onPress={toggleSheet}
+              style={styles.minCount}
+            >
+              <Text style={styles.sheetTitle}>저장 {places.length}</Text>
+              <Ionicons name="chevron-up" size={16} color={colors.inkFaint} />
+            </PressableScale>
+            <PressableScale
+              accessibilityRole="button"
+              accessibilityLabel="링크로 땅콩 담기"
+              onPress={onOpenShare}
+              style={styles.minAdd}
+            >
+              <Ionicons name="add" size={16} color={colors.onPrimary} />
+              <Text style={styles.minAddText}>담기</Text>
+            </PressableScale>
+          </View>
+        ) : (
+        <View style={styles.sheetHead} {...panResponder.panHandlers}>
+          <PressableScale
+            accessibilityRole="button"
+            accessibilityLabel={sheetToggleLabel(sheet)}
+            onPress={toggleSheet}
+            style={styles.sheetTitleWrap}
+          >
             <Text style={styles.sheetTitle}>저장 {places.length}</Text>
             <Ionicons name={expanded ? 'chevron-down' : 'chevron-up'} size={16} color={colors.inkFaint} />
           </PressableScale>
           <View style={styles.headActions}>
+            {onOpenParty ? (
+              <PressableScale
+                accessibilityRole="button"
+                accessibilityLabel="파티·모임 열기"
+                onPress={onOpenParty}
+                style={styles.routePill}
+              >
+                <Ionicons name="people-outline" size={14} color={colors.ink} />
+                <Text style={styles.routePillText}>파티</Text>
+              </PressableScale>
+            ) : null}
             <PressableScale
               accessibilityRole="button"
               accessibilityLabel={`정렬: ${SORT_LABELS[sort]} (누르면 ${sort === 'near' ? '최신순' : '가까운 순'}으로)`}
@@ -454,6 +549,7 @@ export function HomeScreen({
             </PressableScale>
           </View>
         </View>
+        )}
 
         {sort === 'near' && locationNote ? (
           <Text style={styles.locationNote}>{locationNote}</Text>
@@ -491,7 +587,7 @@ export function HomeScreen({
           </FadeView>
         ) : null}
 
-        {loading && places.length === 0 ? (
+        {minimal ? null : loading && places.length === 0 ? (
           <View style={styles.loadingBox}>
             <ActivityIndicator color={colors.accent} />
             <Text style={styles.loadingText}>불러오는 중</Text>
@@ -499,10 +595,11 @@ export function HomeScreen({
         ) : places.length === 0 ? (
           <View style={styles.emptyBox}>
             <PeanutCharacter state="idle" size={characterSize.inline} animated={motion.animated} />
-            <Text style={styles.emptyTitle}>아직 담은 곳이 없어요</Text>
+            <Text style={styles.emptyTitle}>아직 담은 땅이 없어요</Text>
+            <Text style={styles.emptyBody}>원하는 땅에 첫 콩을 찍어 보세요!</Text>
             <PressableScale accessibilityRole="button" onPress={onOpenShare} style={styles.emptyCta}>
               <Ionicons name="add" size={18} color={colors.onPrimary} />
-              <Text style={styles.emptyCtaText}>링크로 담기</Text>
+              <Text style={styles.emptyCtaText}>링크로 콩 찍기</Text>
             </PressableScale>
             <PressableScale accessibilityRole="button" onPress={onOpenCapture} style={styles.emptyCtaSecond}>
               <Ionicons name="images-outline" size={16} color={colors.ink} />
@@ -520,7 +617,7 @@ export function HomeScreen({
               <Text style={styles.footerNote}>좌표가 없는 {unpinned.length}곳은 목록에만 보여요.</Text>
             ) : null}
           </ScrollView>
-        ) : preview ? (
+        ) : preview && sheetShowsPreview(sheet) ? (
           <PinPreviewCard
             place={preview}
             baseUrl={api.baseUrl}
@@ -563,10 +660,7 @@ export function HomeScreen({
             {places.length > 2 ? (
               <PressableScale
                 accessibilityRole="button"
-                onPress={() => {
-                  animateLayout();
-                  setSheet('open');
-                }}
+                onPress={() => changeSheet('open')}
                 style={styles.peekMore}
               >
                 <Text style={styles.peekMoreText}>+{places.length - 2}</Text>
@@ -791,6 +885,27 @@ const styles = StyleSheet.create({
     ...shadow.floating,
   },
   sheetOpen: { height: '62%' },
+  // 지도만 크게: 본문을 접고 손잡이 + `저장 N` + `+ 담기` 한 줄만 남긴다.
+  sheetMin: { paddingTop: 0 },
+  minRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.screen,
+    paddingBottom: spacing.xs,
+  },
+  minCount: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: touchSize },
+  minAdd: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    minHeight: 36,
+    paddingHorizontal: 14,
+    borderRadius: radius.pill,
+    backgroundColor: colors.primary,
+  },
+  minAddText: { ...typography.micro, color: colors.onPrimary, fontWeight: '700' },
   handleArea: { alignItems: 'center', justifyContent: 'center', minHeight: 24, paddingVertical: 8 },
   handle: { width: 40, height: 4, borderRadius: 2, backgroundColor: colors.lineStrong },
   sheetHead: {
@@ -845,6 +960,7 @@ const styles = StyleSheet.create({
   loadingText: { ...typography.small, color: colors.inkFaint },
   emptyBox: { alignItems: 'center', gap: spacing.md, paddingVertical: spacing.xl, minHeight: 120 },
   emptyTitle: { ...typography.subtitle, color: colors.ink },
+  emptyBody: { ...typography.small, color: colors.inkSoft, textAlign: 'center' },
   emptyCta: {
     flexDirection: 'row',
     alignItems: 'center',

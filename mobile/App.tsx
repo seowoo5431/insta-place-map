@@ -26,6 +26,7 @@ import { LoginScreen } from './src/screens/LoginScreen';
 import { PlaceDetailScreen } from './src/screens/PlaceDetailScreen';
 import { RankingScreen } from './src/screens/RankingScreen';
 import { RecommendationScreen } from './src/screens/RecommendationScreen';
+import { PartyScreen } from './src/screens/PartyScreen';
 import { RoutePlannerScreen } from './src/screens/RoutePlannerScreen';
 import { ReminderSettingsScreen } from './src/screens/ReminderSettingsScreen';
 import { ShareConfirmScreen } from './src/screens/ShareConfirmScreen';
@@ -35,7 +36,8 @@ import { characterSize, colors, shadow, spacing, typography } from './src/theme'
 import { MotionSettingsProvider, useMotionSettings } from './src/hooks/useMotionSettings';
 import { ADMOB_ENABLED, AUTH_REDIRECT_URIS, GOOGLE_CLIENT_ID, KAKAO_CLIENT_ID, NAVER_CLIENT_ID } from './src/config';
 import { AD_FREE_PRICE_LABEL, purchaseProviderForPlatform, requestAdFreePurchase } from './src/services/monetization';
-import { parseCollectionDeepLink, parsePlaceDeepLink } from './src/utils/deepLink';
+import { parseCollectionDeepLink, parseInviteDeepLink, parsePlaceDeepLink } from './src/utils/deepLink';
+import { clearPendingInvite, loadPendingInvite, savePendingInvite } from './src/services/pendingInvite';
 import { parseSharedIntent } from './src/utils/shareInput';
 import { getNearbyReminderService } from './src/services/nearbyReminderNative';
 import { createAuthStorage, type AuthStorage, type StoredSession } from './src/services/authStorage';
@@ -67,6 +69,13 @@ function Root() {
   const [shareMapOpen, setShareMapOpen] = useState(false);
   // 동선 짜기(핀맵 보완): 저장한 곳 2곳 이상으로 코스를 만든다.
   const [routeOpen, setRouteOpen] = useState(false);
+  // 파티(모임): 초대 코드로 같이 고르고 투표한다.
+  const [partyOpen, setPartyOpen] = useState(false);
+  const [partyCode, setPartyCode] = useState<string | null>(null);
+  // 초대 링크로 들어왔을 때 로그인 화면에 보여 줄 한 줄.
+  const [inviteNotice, setInviteNotice] = useState<string | null>(null);
+  // 초대(추천코드·파티)는 로그인 뒤 한 번만 뒤에서 처리한다.
+  const inviteSettled = useRef(false);
   // 캡처로 담기(Central Save + 피드맵): 스크린샷 최대 10장을 한 번에.
   const [captureOpen, setCaptureOpen] = useState(false);
   // 공유 지도에서 비로그인 열람자를 구분하는 기기 키.
@@ -266,6 +275,9 @@ function Root() {
     setRemindersOpen(false);
     setRouteOpen(false);
     setCaptureOpen(false);
+    setPartyOpen(false);
+    setPartyCode(null);
+    inviteSettled.current = false;
     setSharedSlug(null);
     setTab('home');
     setAuthNotice(notice);
@@ -350,6 +362,54 @@ function Root() {
     setShareMapOpen(false);
   }, [incomingUrl]);
 
+  // 초대 링크(pinmap://party/{code}?ref=PN-AB3K, https://…/join?ref=…)는 로그인 전에 잡아 둔다.
+  useEffect(() => {
+    const invite = parseInviteDeepLink(incomingUrl);
+    if (!invite) return;
+    void savePendingInvite(AsyncStorage, {
+      partyCode: invite.party?.code,
+      referralCode: invite.referral?.code,
+    });
+    setInviteNotice(
+      invite.party
+        ? '초대받은 파티가 있어요. 1초 만에 들어가 함께 골라요!'
+        : '친구 추천코드가 도착했어요. 시작하면 둘 다 7일 패스!',
+    );
+    if (signedIn) {
+      inviteSettled.current = false;
+      setPartyCode(invite.party?.code ?? null);
+      setPartyOpen(true);
+    }
+  }, [incomingUrl, signedIn]);
+
+  // 로그인 직후(1초 진입): 초대 링크가 있으면 추천 적용·파티 참여를 뒤에서 조용히 끝낸다.
+  useEffect(() => {
+    if (!signedIn || inviteSettled.current) return;
+    inviteSettled.current = true;
+    void (async () => {
+      const pending = await loadPendingInvite(AsyncStorage);
+      if (!pending) return;
+      if (pending.referralCode) {
+        try {
+          await api.applyReferral(pending.referralCode);
+        } catch {
+          /* 이미 적용했거나 없는 코드 — 로그인은 그대로 둔다. */
+        }
+      }
+      if (pending.partyCode) {
+        try {
+          await api.joinParty(pending.partyCode);
+        } catch {
+          /* 파티가 사라졌어도 지도는 열린다. */
+        }
+        setPartyCode(pending.partyCode);
+        setPartyOpen(true);
+      }
+      await clearPendingInvite(AsyncStorage);
+      setInviteNotice(null);
+    })();
+  }, [api, signedIn]);
+
   const closeShare = useCallback(() => {
     share.dismiss();
   }, [share]);
@@ -413,7 +473,7 @@ function Root() {
         apple={apple}
         google={google}
         providers={meta?.auth_providers ?? null}
-        notice={authNotice}
+        notice={inviteNotice ?? authNotice}
         onKakao={handleKakao}
         onNaver={handleNaver}
         onApple={handleApple}
@@ -424,7 +484,14 @@ function Root() {
   }
 
   const showTabs =
-    !selected && !share.isActive && !shareMapOpen && !sharedSlug && !remindersOpen && !routeOpen && !captureOpen;
+    !selected &&
+    !share.isActive &&
+    !shareMapOpen &&
+    !sharedSlug &&
+    !remindersOpen &&
+    !routeOpen &&
+    !captureOpen &&
+    !partyOpen;
 
   return (
     <View style={styles.root}>
@@ -458,6 +525,20 @@ function Root() {
               setRouteOpen(false);
               setSelected(place);
             }}
+          />
+        </ScreenEnter>
+      ) : partyOpen ? (
+        <ScreenEnter variant="push">
+          <PartyScreen
+            api={api}
+            initialCode={partyCode}
+            viewerKey={viewerKey}
+            onClose={() => {
+              setPartyOpen(false);
+              setPartyCode(null);
+              setRevision((value) => value + 1);
+            }}
+            onChanged={() => setRevision((value) => value + 1)}
           />
         </ScreenEnter>
       ) : shareMapOpen ? (
@@ -533,6 +614,10 @@ function Root() {
                 onOpenReminders={() => setRemindersOpen(true)}
                 onOpenRoute={() => setRouteOpen(true)}
                 onOpenCapture={() => setCaptureOpen(true)}
+                onOpenParty={() => {
+                  setPartyCode(null);
+                  setPartyOpen(true);
+                }}
                 onOpenAccount={() => setAccountOpen(true)}
                 onOpenGuide={() => setGuideOpen(true)}
                 remindersEnabled={remindersEnabled}

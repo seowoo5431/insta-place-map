@@ -14,6 +14,10 @@
 -- - `places.ai_summary`는 AI 핵심 요약(한 줄 + 불릿 JSON)이다(Central Save). 없으면 NULL.
 -- - `places.tags`는 자유 태그(사전 밖의 말도 허용, 최대 8개·태그당 12자) JSON 배열이다.
 -- - `users.ad_free`는 1회 결제로 광고를 없앤 계정이다(issue #13).
+-- - `users.referral_code`는 친구에게 보여 주는 내 추천코드(`PN-AB3K`)이고, `referred_by`는
+--   나를 초대한 코드다(1회). `referral_reward_until`은 초대 보상 7일 패스 만료 시각이다.
+-- - `parties`/`party_members`/`party_places`/`party_votes`는 파티(모임) 공동 지도·투표다.
+--   `invite_code`가 초대 링크의 열쇠이고, 후보는 `party_places`, 투표는 `(파티, 후보, 투표자)` 한 줄이다.
 -- - `outbound_clicks`는 길찾기·제휴 링크 클릭의 **익명 누적 수**다(issue #13).
 --   장소·유형별 숫자만 두고 누가 눌렀는지는 남기지 않는다.
 -- - 이 파일은 `app/db.py`의 POSTGRES_SCHEMA와 같은 내용이어야 한다.
@@ -27,6 +31,9 @@ CREATE TABLE IF NOT EXISTS users (
     email         TEXT,
     display_name  TEXT,
     ad_free       BOOLEAN NOT NULL DEFAULT FALSE,
+    referral_code TEXT,
+    referred_by   TEXT,
+    referral_reward_until TEXT,
     created_at    TEXT NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_provider_sub ON users(provider, provider_sub);
@@ -128,3 +135,51 @@ CREATE TABLE IF NOT EXISTS pin_comments (
     created_at      TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_pin_comments ON pin_comments(collection_slug, place_id, created_at);
+
+CREATE TABLE IF NOT EXISTS parties (
+    id          TEXT PRIMARY KEY,
+    invite_code TEXT NOT NULL,
+    owner_id    TEXT REFERENCES users(id) ON DELETE SET NULL,
+    title       TEXT NOT NULL,
+    memo        TEXT,
+    meet_date   TEXT,
+    created_at  TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_parties_invite ON parties(invite_code);
+CREATE INDEX IF NOT EXISTS idx_parties_owner ON parties(owner_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS party_members (
+    party_id     TEXT NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
+    user_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    display_name TEXT,
+    joined_at    TEXT NOT NULL,
+    PRIMARY KEY (party_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_party_members_user ON party_members(user_id, joined_at DESC);
+
+CREATE TABLE IF NOT EXISTS party_places (
+    id                  TEXT PRIMARY KEY,
+    party_id            TEXT NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
+    place_id            TEXT,
+    canonical_place_key TEXT,
+    name                TEXT NOT NULL,
+    region              TEXT,
+    address             TEXT,
+    category            TEXT NOT NULL DEFAULT '기타',
+    lat                 DOUBLE PRECISION,
+    lng                 DOUBLE PRECISION,
+    note                TEXT,
+    added_by            TEXT,
+    added_by_name       TEXT,
+    created_at          TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_party_places_party ON party_places(party_id, created_at);
+
+CREATE TABLE IF NOT EXISTS party_votes (
+    party_id   TEXT NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
+    item_id    TEXT NOT NULL REFERENCES party_places(id) ON DELETE CASCADE,
+    voter_key  TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (party_id, item_id, voter_key)
+);
+CREATE INDEX IF NOT EXISTS idx_party_votes_item ON party_votes(party_id, item_id);

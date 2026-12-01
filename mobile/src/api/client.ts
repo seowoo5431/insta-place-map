@@ -1,4 +1,5 @@
 import type {
+  AddPartyPlacePayload,
   AdFreeVerifyResponse,
   AuthResponse,
   BatchCreateResponse,
@@ -10,6 +11,7 @@ import type {
   CourseRecommendInput,
   CourseRecommendResponse,
   CreateCollectionPayload,
+  CreatePartyPayload,
   DeleteAccountResponse,
   DeleteCollectionResponse,
   DeletePinCommentResponse,
@@ -23,6 +25,11 @@ import type {
   NearbyPlacesResponse,
   OutboundEventResponse,
   OutboundEventType,
+  PartyDetail,
+  PartyJoinResponse,
+  PartyListResponse,
+  PartyPlaceResponse,
+  PartyVoteResponse,
   PinCommentResponse,
   PinLikeResponse,
   Place,
@@ -32,6 +39,8 @@ import type {
   PlacePhotoUpload,
   PlaceSearchResponse,
   RankingsQuery,
+  ReferralApplyResponse,
+  ReferralSummary,
   RankingsResponse,
   ListCollectionsResponse,
   RankingSaveResponse,
@@ -226,7 +235,10 @@ export interface ApiClient {
   deleteCollection(slug: string, options?: RequestOptions): Promise<DeleteCollectionResponse>;
   /** 공유된 코스를 내 지도에 통째로 담는다(중복은 건너뛴다). */
   cloneCollection(slug: string, options?: RequestOptions): Promise<CloneCollectionResponse>;
-  loginGuest(displayName?: string | null, options?: RequestOptions): Promise<AuthResponse>;
+  loginGuest(
+    displayName?: string | null,
+    options?: RequestOptions & { inviteCode?: string | null; partyCode?: string | null },
+  ): Promise<AuthResponse>;
   loginApple(identityToken: string, options?: AuthOptions): Promise<AuthResponse>;
   loginGoogle(idToken: string, options?: AuthOptions): Promise<AuthResponse>;
   /** 카카오 로그인: 인가 코드(+redirect_uri)를 서버가 카카오 API 로 교환·검증한다. */
@@ -235,6 +247,34 @@ export interface ApiClient {
   loginNaver(input: SocialLoginInput, options?: RequestOptions): Promise<AuthResponse>;
   getMe(options?: RequestOptions): Promise<MeResponse>;
   deleteAccount(options?: RequestOptions): Promise<DeleteAccountResponse>;
+  /** 파티(모임) 공동 지도: 내 파티 목록·만들기·초대 코드로 열기·합류. */
+  listParties(options?: RequestOptions): Promise<PartyListResponse>;
+  createParty(payload: CreatePartyPayload, options?: RequestOptions): Promise<PartyDetail>;
+  /** 초대 코드로 파티를 연다(로그인 전 미리보기 가능). */
+  getParty(code: string, options?: RequestOptions & { viewerKey?: string | null }): Promise<PartyDetail>;
+  joinParty(code: string, input?: { displayName?: string | null }, options?: RequestOptions): Promise<PartyJoinResponse>;
+  /** 내 저장 장소(또는 새 장소)를 파티 후보로 올린다. */
+  addPartyPlace(
+    code: string,
+    payload: AddPartyPlacePayload,
+    options?: RequestOptions,
+  ): Promise<PartyPlaceResponse>;
+  /** `여기 가고 싶어 ❤️` 투표 토글. `liked`가 없으면 토글. */
+  votePartyPlace(
+    code: string,
+    itemId: string,
+    input?: { liked?: boolean | null },
+    options?: RequestOptions,
+  ): Promise<PartyVoteResponse>;
+  /** 득표 상위 장소로 동선을 짠다(파티원만). */
+  planPartyRoute(
+    code: string,
+    options?: RequestOptions & { limit?: number; mode?: 'walk' | 'car' },
+  ): Promise<RoutePlan>;
+  /** 내 추천코드·초대한 친구 수·7일 패스 상태. */
+  referralMe(options?: RequestOptions): Promise<ReferralSummary>;
+  /** 친구의 추천코드를 적용한다(1회). */
+  applyReferral(code: string, options?: RequestOptions): Promise<ReferralApplyResponse>;
   /**
    * 길찾기·제휴 링크 클릭을 익명으로 센다(issue #13).
    * 누가 눌렀는지는 서버에 저장되지 않고, 실패해도 링크 이동은 그대로 둔다.
@@ -549,7 +589,11 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     loginGuest: (displayName = null, opts) =>
       request<AuthResponse>('/api/auth/guest', {
         method: 'POST',
-        body: { display_name: displayName ?? null },
+        body: {
+          display_name: displayName ?? null,
+          invite_code: opts?.inviteCode ?? null,
+          party_code: opts?.partyCode ?? null,
+        },
         signal: opts?.signal,
       }),
     loginApple: (identityToken, opts) =>
@@ -603,6 +647,59 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       request<OutboundEventResponse>(`/api/places/${encodeURIComponent(placeId)}/outbound`, {
         method: 'POST',
         body: { type },
+        signal: opts?.signal,
+      }),
+    listParties: (opts) => request<PartyListResponse>('/api/parties', { signal: opts?.signal }),
+    createParty: (payload, opts) =>
+      request<PartyDetail>('/api/parties', {
+        method: 'POST',
+        body: { title: payload.title, memo: payload.memo ?? null, meet_date: payload.meet_date ?? null },
+        signal: opts?.signal,
+      }),
+    getParty: (code, opts) =>
+      request<PartyDetail>(
+        `/api/parties/${encodeURIComponent(code)}${buildQuery({ viewer_key: opts?.viewerKey })}`,
+        { signal: opts?.signal },
+      ),
+    joinParty: (code, input = {}, opts) =>
+      request<PartyJoinResponse>(`/api/parties/${encodeURIComponent(code)}/join`, {
+        method: 'POST',
+        body: { display_name: input.displayName ?? null },
+        signal: opts?.signal,
+      }),
+    addPartyPlace: (code, payload, opts) =>
+      request<PartyPlaceResponse>(`/api/parties/${encodeURIComponent(code)}/places`, {
+        method: 'POST',
+        body: {
+          place_id: payload.place_id ?? null,
+          name: payload.name ?? null,
+          region: payload.region ?? null,
+          address: payload.address ?? null,
+          category: payload.category ?? '기타',
+          lat: payload.lat ?? null,
+          lng: payload.lng ?? null,
+          note: payload.note ?? null,
+        },
+        signal: opts?.signal,
+      }),
+    votePartyPlace: (code, itemId, input = {}, opts) =>
+      request<PartyVoteResponse>(
+        `/api/parties/${encodeURIComponent(code)}/places/${encodeURIComponent(itemId)}/vote`,
+        { method: 'POST', body: { liked: input.liked ?? null }, signal: opts?.signal },
+      ),
+    planPartyRoute: (code, opts) =>
+      request<RoutePlan>(
+        `/api/parties/${encodeURIComponent(code)}/route${buildQuery({
+          limit: opts?.limit,
+          mode: opts?.mode,
+        })}`,
+        { method: 'POST', signal: opts?.signal },
+      ),
+    referralMe: (opts) => request<ReferralSummary>('/api/referrals/me', { signal: opts?.signal }),
+    applyReferral: (code, opts) =>
+      request<ReferralApplyResponse>('/api/referrals/apply', {
+        method: 'POST',
+        body: { code: code.trim() },
         signal: opts?.signal,
       }),
     verifyAdFreePurchase: (input, opts) =>

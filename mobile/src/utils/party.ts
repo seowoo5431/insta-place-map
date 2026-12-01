@@ -1,0 +1,129 @@
+/**
+ * 파티(모임)·추천코드 화면의 문구와 규칙 (순수 함수).
+ *
+ * 서버(`app/db.py`)와 같은 문자 집합을 쓴다: 초대 코드 6자·추천코드 `PN-` + 4자,
+ * 둘 다 0·o·1·l·i 처럼 헷갈리는 글자를 뺀다. 손으로 옮겨 적어도 대문자·공백·접두사를
+ * 받아 주고, 화면에는 항상 소문자 초대 코드 / 대문자 추천코드로 보여 준다.
+ */
+
+/** 서버 `PARTY_CODE_ALPHABET`(31자)와 같다. */
+export const PARTY_CODE_ALPHABET = '23456789abcdefghjkmnpqrstuvwxyz';
+export const PARTY_CODE_LENGTH = 6;
+/** 서버 `REFERRAL_ALPHABET`(31자, 대문자). */
+export const REFERRAL_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+export const REFERRAL_LENGTH = 4;
+export const REFERRAL_PREFIX = 'PN-';
+
+/** 초대 코드를 소문자 6자로 맞춘다. `PN-`, `#`, 공백, 대문자도 받는다. */
+export function normalizePartyCode(raw: string | null | undefined): string | null {
+  const text = (raw ?? '').trim().toLowerCase().replace(/^pn-/, '').replace(/^#/, '').replace(/\s+/g, '');
+  if (text.length !== PARTY_CODE_LENGTH) return null;
+  for (const ch of text) {
+    if (!PARTY_CODE_ALPHABET.includes(ch)) return null;
+  }
+  return text;
+}
+
+/** 추천코드를 `PN-AB3K` 로 맞춘다. `pn-ab3k`, `ab3k` 도 받는다. */
+export function normalizeReferralCode(raw: string | null | undefined): string | null {
+  let text = (raw ?? '').trim().toUpperCase().replace(/\s+/g, '');
+  if (text.startsWith(REFERRAL_PREFIX)) text = text.slice(REFERRAL_PREFIX.length);
+  if (text.length !== REFERRAL_LENGTH) return null;
+  for (const ch of text) {
+    if (!REFERRAL_ALPHABET.includes(ch)) return null;
+  }
+  return `${REFERRAL_PREFIX}${text}`;
+}
+
+/** 앱 안에서 파티를 열 때 쓰는 딥링크. */
+export function partyDeepLink(code: string): string {
+  return `pinmap://party/${code.trim().toLowerCase()}`;
+}
+
+/** 추천코드 딥링크(초대 링크). */
+export function referralDeepLink(code: string): string {
+  return `pinmap://join?ref=${encodeURIComponent(code.trim().toUpperCase())}`;
+}
+
+export interface PartyShareInput {
+  title: string;
+  invite_code: string;
+  meet_date?: string | null;
+  member_count?: number | null;
+}
+
+/** 카톡·문자로 붙일 파티 초대 문구. "땅에 콩 찍기" 감성을 한 줄 넣는다. */
+export function partyShareText(party: PartyShareInput): string {
+  const head = party.meet_date ? `${party.title} · ${party.meet_date}` : party.title;
+  const people = party.member_count ? ` (${party.member_count}명)` : '';
+  return [
+    head,
+    `초대 코드: ${party.invite_code}${people}`,
+    '같이 갈 땅에 콩 찍자! 🥜 땅콩 앱에 코드를 넣으면 같이 핀 올리고 투표할 수 있어요.',
+  ].join('\n');
+}
+
+/** 추천코드 공유 문구. 서버 `REFERRAL_SHARE_TEXT`와 같은 톤. */
+export function referralShareText(code: string): string {
+  return `내 코드 넣고 땅콩 시작하면 둘 다 혜택!\n추천코드: ${code}\n원하는 땅에 콩 찍고 나만의 지도를 완성해 봐요 🥜`;
+}
+
+/** 1·2·3등 배지. 4등부터는 null(숫자만). */
+export function rankBadge(rank: number): string | null {
+  if (rank === 1) return '1';
+  if (rank === 2) return '2';
+  if (rank === 3) return '3';
+  return null;
+}
+
+/** 1·2·3등 이모지 배지(공유 카드용). */
+export function rankMedal(rank: number): string | null {
+  if (rank === 1) return '🥇';
+  if (rank === 2) return '🥈';
+  if (rank === 3) return '🥉';
+  return null;
+}
+
+/** `우리 취향 73% 일치 🥜` — 매칭률 문구. 0~100으로 자른다. */
+export function matchLabel(percent: number | null | undefined): string {
+  const raw = Number(percent);
+  const value = Number.isFinite(raw) ? Math.min(100, Math.max(0, Math.round(raw))) : 0;
+  return `우리 취향 ${value}% 일치 🥜`;
+}
+
+/** 겹치는 곳 배지 문구. 0곳이면 null. */
+export function overlapLabel(count: number | null | undefined): string | null {
+  const value = Number(count);
+  if (!Number.isFinite(value) || value <= 0) return null;
+  return `겹치는 찐맛집 ${Math.round(value)}곳`;
+}
+
+/** 공유용 요약 카드 한 덩이(카톡에 붙일 글). 상위 3곳 + 매칭률. */
+export function partySummaryText(input: {
+  title: string;
+  invite_code: string;
+  top: { name: string; vote_count: number; rank: number }[];
+  matchPercent?: number | null;
+}): string {
+  const lines = [`${input.title} — 우리가 고른 곳`];
+  input.top.slice(0, 3).forEach((item) => {
+    const medal = rankMedal(item.rank) ?? `${item.rank}.`;
+    lines.push(`${medal} ${item.name} · ${item.vote_count}표`);
+  });
+  if (typeof input.matchPercent === 'number') lines.push(matchLabel(input.matchPercent));
+  lines.push(`초대 코드: ${input.invite_code} · 땅콩에서 같이 골라요`);
+  return lines.join('\n');
+}
+
+/** 투표 토글 뒤 보여 줄 한 줄. */
+export function voteMessage(voted: boolean): string {
+  return voted ? '여기 가고 싶어! ❤️' : '투표를 취소했어요.';
+}
+
+/** 파티 만들기 입력 검증. 문제가 있으면 화면에 보여 줄 문장, 없으면 null. */
+export function partyTitleError(title: string): string | null {
+  const value = title.trim();
+  if (!value) return '파티 이름을 넣어 주세요';
+  if (value.length > 60) return '파티 이름은 60자까지예요';
+  return null;
+}

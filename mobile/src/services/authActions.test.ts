@@ -60,7 +60,10 @@ test('게스트 로그인: POST /api/auth/guest → 토큰을 클라이언트·�
 
   assert.equal(calls[0]?.url, 'http://127.0.0.1:8000/api/auth/guest');
   assert.equal(calls[0]?.init.method, 'POST');
-  assert.equal(calls[0]?.init.body, JSON.stringify({ display_name: null }));
+  assert.equal(
+    calls[0]?.init.body,
+    JSON.stringify({ display_name: null, invite_code: null, party_code: null }),
+  );
   assert.equal(session.user.id, 'u_1');
   assert.equal(api.getAccessToken(), 'jwt.token.value');
   assert.ok(store.dump()[AUTH_SESSION_KEY]);

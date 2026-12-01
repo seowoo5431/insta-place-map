@@ -55,6 +55,9 @@ CREATE TABLE IF NOT EXISTS users (
     email         TEXT,
     display_name  TEXT,
     ad_free       INTEGER NOT NULL DEFAULT 0,
+    referral_code TEXT,
+    referred_by   TEXT,
+    referral_reward_until TEXT,
     created_at    TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS places (
@@ -131,6 +134,45 @@ CREATE TABLE IF NOT EXISTS pin_comments (
     body            TEXT NOT NULL,
     created_at      TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS parties (
+    id          TEXT PRIMARY KEY,
+    invite_code TEXT NOT NULL,
+    owner_id    TEXT,
+    title       TEXT NOT NULL,
+    memo        TEXT,
+    meet_date   TEXT,
+    created_at  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS party_members (
+    party_id     TEXT NOT NULL,
+    user_id      TEXT NOT NULL,
+    display_name TEXT,
+    joined_at    TEXT NOT NULL,
+    PRIMARY KEY (party_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS party_places (
+    id                  TEXT PRIMARY KEY,
+    party_id            TEXT NOT NULL,
+    place_id            TEXT,
+    canonical_place_key TEXT,
+    name                TEXT NOT NULL,
+    region              TEXT,
+    address             TEXT,
+    category            TEXT NOT NULL DEFAULT '기타',
+    lat                 REAL,
+    lng                 REAL,
+    note                TEXT,
+    added_by            TEXT,
+    added_by_name       TEXT,
+    created_at          TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS party_votes (
+    party_id   TEXT NOT NULL,
+    item_id    TEXT NOT NULL,
+    voter_key  TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (party_id, item_id, voter_key)
+);
 """
 
 SCHEMA_INDEXES = """
@@ -144,6 +186,12 @@ CREATE INDEX IF NOT EXISTS idx_shared_owner ON shared_collections(owner_id, crea
 CREATE INDEX IF NOT EXISTS idx_photos_place ON place_photos(place_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_pin_likes_place ON pin_likes(collection_slug, place_id);
 CREATE INDEX IF NOT EXISTS idx_pin_comments ON pin_comments(collection_slug, place_id, created_at);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_referral ON users(referral_code);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_parties_invite ON parties(invite_code);
+CREATE INDEX IF NOT EXISTS idx_parties_owner ON parties(owner_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_party_members_user ON party_members(user_id, joined_at DESC);
+CREATE INDEX IF NOT EXISTS idx_party_places_party ON party_places(party_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_party_votes_item ON party_votes(party_id, item_id);
 """
 
 CACHE_SCHEMA = """
@@ -169,6 +217,10 @@ COLUMN_MIGRATIONS: dict[str, str] = {
 # 사용자 표에 나중에 추가된 컬럼(issue #13: 광고 제거 1회 결제).
 USER_COLUMN_MIGRATIONS: dict[str, dict[str, str]] = {
     "ad_free": {"sqlite": "INTEGER NOT NULL DEFAULT 0", "postgres": "BOOLEAN NOT NULL DEFAULT FALSE"},
+    # 추천코드(레퍼럴): 내 코드, 나를 초대한 사람의 코드, 7일 패스 만료 시각.
+    "referral_code": {"sqlite": "TEXT", "postgres": "TEXT"},
+    "referred_by": {"sqlite": "TEXT", "postgres": "TEXT"},
+    "referral_reward_until": {"sqlite": "TEXT", "postgres": "TEXT"},
 }
 
 # PostgreSQL 배포용 DDL. `docs/migrations/001_init_postgres.sql`과 같은 내용이며
@@ -181,6 +233,9 @@ CREATE TABLE IF NOT EXISTS users (
     email         TEXT,
     display_name  TEXT,
     ad_free       BOOLEAN NOT NULL DEFAULT FALSE,
+    referral_code TEXT,
+    referred_by   TEXT,
+    referral_reward_until TEXT,
     created_at    TEXT NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_provider_sub ON users(provider, provider_sub);
@@ -282,6 +337,54 @@ CREATE TABLE IF NOT EXISTS pin_comments (
     created_at      TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_pin_comments ON pin_comments(collection_slug, place_id, created_at);
+
+CREATE TABLE IF NOT EXISTS parties (
+    id          TEXT PRIMARY KEY,
+    invite_code TEXT NOT NULL,
+    owner_id    TEXT REFERENCES users(id) ON DELETE SET NULL,
+    title       TEXT NOT NULL,
+    memo        TEXT,
+    meet_date   TEXT,
+    created_at  TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_parties_invite ON parties(invite_code);
+CREATE INDEX IF NOT EXISTS idx_parties_owner ON parties(owner_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS party_members (
+    party_id     TEXT NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
+    user_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    display_name TEXT,
+    joined_at    TEXT NOT NULL,
+    PRIMARY KEY (party_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_party_members_user ON party_members(user_id, joined_at DESC);
+
+CREATE TABLE IF NOT EXISTS party_places (
+    id                  TEXT PRIMARY KEY,
+    party_id            TEXT NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
+    place_id            TEXT,
+    canonical_place_key TEXT,
+    name                TEXT NOT NULL,
+    region              TEXT,
+    address             TEXT,
+    category            TEXT NOT NULL DEFAULT '기타',
+    lat                 DOUBLE PRECISION,
+    lng                 DOUBLE PRECISION,
+    note                TEXT,
+    added_by            TEXT,
+    added_by_name       TEXT,
+    created_at          TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_party_places_party ON party_places(party_id, created_at);
+
+CREATE TABLE IF NOT EXISTS party_votes (
+    party_id   TEXT NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
+    item_id    TEXT NOT NULL REFERENCES party_places(id) ON DELETE CASCADE,
+    voter_key  TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (party_id, item_id, voter_key)
+);
+CREATE INDEX IF NOT EXISTS idx_party_votes_item ON party_votes(party_id, item_id);
 """
 
 SAMPLE_PLACES: list[dict[str, Any]] = [
@@ -579,7 +682,9 @@ def init_db(seed: bool = True) -> None:
     with get_conn() as conn:
         conn.executescript(POSTGRES_SCHEMA if conn.dialect == "postgres" else SCHEMA_TABLES)
         if conn.dialect == "postgres":
+            # 기존 users 에 없던 추천코드 컬럼을 먼저 채운 뒤에야 그 컬럼의 인덱스를 만들 수 있다.
             _migrate(conn)
+            conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_referral ON users(referral_code)")
         else:
             conn.executescript(CACHE_SCHEMA)
             _migrate(conn)
@@ -655,6 +760,10 @@ def reset_db() -> None:
                 "place_photos",
                 "pin_likes",
                 "pin_comments",
+                "party_votes",
+                "party_places",
+                "party_members",
+                "parties",
             ):
                 conn.execute(f"DROP TABLE IF EXISTS {table}")
         init_db()
@@ -729,6 +838,8 @@ def _user_view(row: Any) -> dict[str, Any]:
         "display_name": item.get("display_name"),
         # 광고 제거 1회 결제 여부(issue #13). SQLite는 0/1, PostgreSQL은 boolean.
         "ad_free": bool(item.get("ad_free") or False),
+        # 추천코드는 비밀이 아니다(내 코드를 친구에게 보여 주는 값).
+        "referral_code": item.get("referral_code"),
         "created_at": item["created_at"],
     }
 
@@ -819,6 +930,19 @@ def delete_user(user_id: str) -> dict[str, int]:
         # 공유 핀에 남긴 좋아요·코멘트도 계정과 함께 지운다.
         conn.execute("DELETE FROM pin_likes WHERE liker_key = ?", (f"u:{user_id}",))
         conn.execute("DELETE FROM pin_comments WHERE owner_id = ?", (user_id,))
+        # 파티: 내가 만든 파티는 후보·투표·멤버까지 함께 지우고, 참여만 한 파티에서는 나간다.
+        owned_parties = [
+            row["id"] for row in conn.execute("SELECT id FROM parties WHERE owner_id = ?", (user_id,)).fetchall()
+        ]
+        for party_id in owned_parties:
+            conn.execute("DELETE FROM party_votes WHERE party_id = ?", (party_id,))
+            conn.execute("DELETE FROM party_places WHERE party_id = ?", (party_id,))
+            conn.execute("DELETE FROM party_members WHERE party_id = ?", (party_id,))
+        conn.execute("DELETE FROM parties WHERE owner_id = ?", (user_id,))
+        conn.execute("DELETE FROM party_members WHERE user_id = ?", (user_id,))
+        conn.execute("DELETE FROM party_votes WHERE voter_key = ?", (f"u:{user_id}",))
+        conn.execute("DELETE FROM party_places WHERE added_by = ?", (user_id,))
+        conn.execute("DELETE FROM party_votes WHERE item_id NOT IN (SELECT id FROM party_places)")
         places_deleted = conn.execute("DELETE FROM places WHERE owner_id = ?", (user_id,)).rowcount or 0
         collections_deleted = (
             conn.execute("DELETE FROM shared_collections WHERE owner_id = ?", (user_id,)).rowcount or 0
@@ -829,6 +953,7 @@ def delete_user(user_id: str) -> dict[str, int]:
     return {
         "places_deleted": places_deleted,
         "collections_deleted": collections_deleted,
+        "parties_deleted": len(owned_parties),
         "users_deleted": users_deleted,
     }
 
@@ -1837,3 +1962,549 @@ def delete_pin_comment(comment_id: str, *, owner_id: str | None = None, collecti
         conn.execute("DELETE FROM pin_comments WHERE id = ?", (comment_id,))
         conn.commit()
         return True
+
+
+# --------------------------------------------------------------------------- #
+# 파티(모임) 공동 지도 · 투표
+# --------------------------------------------------------------------------- #
+# 초대 코드는 공유 지도 코드와 같은 문자 집합을 쓴다(0·o·1·l·i 제외 31자 × 6자리).
+# 손으로 옮겨 적어도 헷갈리지 않고, 대문자로 와도 소문자로 맞춘다.
+PARTY_CODE_ALPHABET = SHARE_SLUG_ALPHABET
+PARTY_CODE_LENGTH = 6
+PARTY_TITLE_MAX = 60
+PARTY_MEMO_MAX = 200
+PARTY_MEET_MAX = 40
+PARTY_ITEM_NOTE_MAX = 200
+PARTY_MAX_ITEMS = 60
+PARTY_LIST_LIMIT = 30
+
+
+def make_party_code(length: int = PARTY_CODE_LENGTH) -> str:
+    """추측하기 어려운 파티 초대 코드(`k7m2q9`)."""
+    return "".join(secrets.choice(PARTY_CODE_ALPHABET) for _ in range(length))
+
+
+def normalize_party_code(raw: str | None) -> str | None:
+    """초대 코드 문자열을 맞춘다. `PN-` 같은 접두사·공백·대문자도 받는다."""
+    text = (raw or "").strip().lower()
+    if text.startswith("pn-"):
+        text = text[3:]
+    text = text.strip().lstrip("#")
+    if len(text) != PARTY_CODE_LENGTH:
+        return None
+    return text if all(ch in PARTY_CODE_ALPHABET for ch in text) else None
+
+
+def _party_counts(conn: Connection, party_id: str) -> tuple[int, int]:
+    members = conn.execute(
+        "SELECT COUNT(*) AS n FROM party_members WHERE party_id = ?", (party_id,)
+    ).fetchone()
+    places = conn.execute(
+        "SELECT COUNT(*) AS n FROM party_places WHERE party_id = ?", (party_id,)
+    ).fetchone()
+    return int(members["n"] or 0), int(places["n"] or 0)
+
+
+def _row_to_party(row: Any) -> dict[str, Any]:
+    item = dict(row)
+    item["member_count"] = int(item.get("member_count") or 0)
+    item["place_count"] = int(item.get("place_count") or 0)
+    if "is_member" in item:
+        item["is_member"] = bool(item["is_member"])
+    return item
+
+
+def create_party(
+    *,
+    owner_id: str,
+    title: str,
+    memo: str | None = None,
+    meet_date: str | None = None,
+    display_name: str | None = None,
+) -> dict[str, Any]:
+    """파티를 만들고 만든 사람을 첫 멤버로 넣는다(초대 코드는 겹치지 않게 다시 뽑는다)."""
+    party_id = f"pt_{uuid.uuid4().hex[:10]}"
+    code = ""
+    for _ in range(6):
+        candidate = make_party_code()
+        if get_party_by_code(candidate) is None:
+            code = candidate
+            break
+    if not code:
+        raise RuntimeError("초대 코드를 만들지 못했어요. 잠시 뒤 다시 시도해 주세요.")
+    now = _now()
+    with get_conn() as conn:
+        conn.execute(
+            """
+            INSERT INTO parties (id, invite_code, owner_id, title, memo, meet_date, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                party_id,
+                code,
+                owner_id,
+                title.strip()[:PARTY_TITLE_MAX],
+                (memo or "").strip()[:PARTY_MEMO_MAX] or None,
+                (meet_date or "").strip()[:PARTY_MEET_MAX] or None,
+                now,
+            ),
+        )
+        conn.execute(
+            "INSERT INTO party_members (party_id, user_id, display_name, joined_at) VALUES (?, ?, ?, ?)",
+            (party_id, owner_id, (display_name or "").strip()[:40] or None, now),
+        )
+    created = get_party(party_id)
+    assert created is not None
+    return created
+
+
+def get_party(party_id: str) -> dict[str, Any] | None:
+    with get_conn() as conn:
+        row = conn.execute("SELECT * FROM parties WHERE id = ?", (party_id,)).fetchone()
+        if row is None:
+            return None
+        party = _row_to_party(row)
+        party["member_count"], party["place_count"] = _party_counts(conn, party_id)
+    return party
+
+
+def get_party_by_code(code: str | None) -> dict[str, Any] | None:
+    """초대 코드로 파티를 찾는다(로그인 없이도 미리보기 가능)."""
+    normalized = normalize_party_code(code)
+    if not normalized:
+        return None
+    with get_conn() as conn:
+        row = conn.execute("SELECT * FROM parties WHERE invite_code = ?", (normalized,)).fetchone()
+        if row is None:
+            return None
+        party = _row_to_party(row)
+        party["member_count"], party["place_count"] = _party_counts(conn, row["id"])
+    return party
+
+
+def list_parties(user_id: str, limit: int = PARTY_LIST_LIMIT) -> list[dict[str, Any]]:
+    """내가 만들었거나 참여한 파티(최신 순)."""
+    with get_conn() as conn:
+        rows = conn.execute(
+            """
+            SELECT p.* FROM parties p
+            WHERE p.owner_id = ?
+               OR EXISTS (SELECT 1 FROM party_members m WHERE m.party_id = p.id AND m.user_id = ?)
+            ORDER BY p.created_at DESC
+            LIMIT ?
+            """,
+            (user_id, user_id, int(limit)),
+        ).fetchall()
+        parties = []
+        for row in rows:
+            party = _row_to_party(row)
+            party["member_count"], party["place_count"] = _party_counts(conn, row["id"])
+            party["is_member"] = True
+            parties.append(party)
+    return parties
+
+
+def party_member(party_id: str, user_id: str) -> dict[str, Any] | None:
+    """내 멤버십(없으면 None)."""
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT party_id, user_id, display_name, joined_at FROM party_members "
+            "WHERE party_id = ? AND user_id = ?",
+            (party_id, user_id),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def join_party(party_id: str, user_id: str, display_name: str | None = None) -> dict[str, Any]:
+    """초대 코드로 합류한다(이미 멤버면 그대로). 이름은 비어 있을 때만 채운다."""
+    existing = party_member(party_id, user_id)
+    name = (display_name or "").strip()[:40] or None
+    if existing:
+        if name and not existing.get("display_name"):
+            with get_conn() as conn:
+                conn.execute(
+                    "UPDATE party_members SET display_name = ? WHERE party_id = ? AND user_id = ?",
+                    (name, party_id, user_id),
+                )
+        return party_member(party_id, user_id) or existing
+    with get_conn() as conn:
+        conn.execute(
+            "INSERT INTO party_members (party_id, user_id, display_name, joined_at) VALUES (?, ?, ?, ?)",
+            (party_id, user_id, name, _now()),
+        )
+    joined = party_member(party_id, user_id)
+    assert joined is not None
+    return joined
+
+
+def party_members(party_id: str, owner_id: str | None = None) -> list[dict[str, Any]]:
+    """파티 멤버(참여 순). 계정 id 는 내보내지 않고 이름·참여 시각만 준다."""
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT user_id, display_name, joined_at FROM party_members "
+            "WHERE party_id = ? ORDER BY joined_at ASC, user_id ASC",
+            (party_id,),
+        ).fetchall()
+    members = []
+    for row in rows:
+        members.append(
+            {
+                "user_id": row["user_id"],
+                "name": row["display_name"] or "친구",
+                "joined_at": row["joined_at"],
+                "is_owner": bool(owner_id) and row["user_id"] == owner_id,
+            }
+        )
+    return members
+
+
+def party_item_view(item: dict[str, Any], *, rank: int = 0, voter_key: str | None = None, mine: bool = False) -> dict[str, Any]:
+    """파티 후보 한 곳. 다른 사람의 저장 장소 id·계정 정보는 내보내지 않는다."""
+    return {
+        "id": item["id"],
+        "place_id": item["place_id"] if mine else None,
+        "name": item["name"],
+        "region": item.get("region"),
+        "address": item.get("address"),
+        "category": item.get("category") or "기타",
+        "lat": item.get("lat"),
+        "lng": item.get("lng"),
+        "note": item.get("note"),
+        "added_by_name": item.get("added_by_name") or "친구",
+        "mine": mine,
+        "has_coords": item.get("lat") is not None and item.get("lng") is not None,
+        "vote_count": int(item.get("vote_count") or 0),
+        "voted_by_me": bool(voter_key) and bool(item.get("voted_by_me")),
+        "rank": int(rank),
+        "created_at": item["created_at"],
+    }
+
+
+def add_party_place(
+    party_id: str,
+    *,
+    user_id: str,
+    display_name: str | None,
+    data: dict[str, Any],
+) -> dict[str, Any]:
+    """파티에 후보 장소를 올린다. 같은 가게(정규화 키)가 이미 있으면 새로 만들지 않는다.
+
+    반환: `{"item": ..., "created": bool}`. `data`는 검증된 장소 정보(name 필수).
+    """
+    key = data.get("canonical_place_key") or canonical_place_key(
+        data.get("name"), data.get("region"), data.get("address"), data.get("source_url")
+    )
+    with get_conn() as conn:
+        count = conn.execute(
+            "SELECT COUNT(*) AS n FROM party_places WHERE party_id = ?", (party_id,)
+        ).fetchone()
+        if int(count["n"] or 0) >= PARTY_MAX_ITEMS:
+            raise ValueError("party_full")
+        if key:
+            existing = conn.execute(
+                "SELECT * FROM party_places WHERE party_id = ? AND canonical_place_key = ? LIMIT 1",
+                (party_id, key),
+            ).fetchone()
+            if existing is not None:
+                return {"item": dict(existing), "created": False}
+        item_id = f"pi_{uuid.uuid4().hex[:10]}"
+        conn.execute(
+            """
+            INSERT INTO party_places (id, party_id, place_id, canonical_place_key, name, region, address,
+                                      category, lat, lng, note, added_by, added_by_name, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                item_id,
+                party_id,
+                data.get("place_id"),
+                key,
+                str(data["name"]).strip()[:60],
+                (data.get("region") or None),
+                (data.get("address") or None),
+                normalize_category(data.get("category")),
+                data.get("lat"),
+                data.get("lng"),
+                (data.get("note") or "").strip()[:PARTY_ITEM_NOTE_MAX] or None,
+                user_id,
+                (display_name or "").strip()[:40] or None,
+                _now(),
+            ),
+        )
+        row = conn.execute("SELECT * FROM party_places WHERE id = ?", (item_id,)).fetchone()
+    return {"item": dict(row), "created": True}
+
+
+def party_items(party_id: str, voter_key: str | None = None, *, owner_id: str | None = None) -> list[dict[str, Any]]:
+    """득표수 내림차순(동점이면 먼저 올린 순) 후보 목록 + 1·2·3등 순위."""
+    with get_conn() as conn:
+        rows = conn.execute(
+            """
+            SELECT pp.*, (SELECT COUNT(*) FROM party_votes v
+                          WHERE v.party_id = pp.party_id AND v.item_id = pp.id) AS vote_count
+            FROM party_places pp
+            WHERE pp.party_id = ?
+            ORDER BY vote_count DESC, pp.created_at ASC, pp.id ASC
+            """,
+            (party_id,),
+        ).fetchall()
+        mine: set[str] = set()
+        if voter_key:
+            mine = {
+                row["item_id"]
+                for row in conn.execute(
+                    "SELECT item_id FROM party_votes WHERE party_id = ? AND voter_key = ?",
+                    (party_id, voter_key),
+                ).fetchall()
+            }
+    items = []
+    for index, row in enumerate(rows):
+        item = dict(row)
+        item["voted_by_me"] = item["id"] in mine
+        mine_place = bool(owner_id) and item.get("added_by") == owner_id
+        items.append(party_item_view(item, rank=index + 1, voter_key=voter_key, mine=mine_place))
+    return items
+
+
+def toggle_party_vote(
+    party_id: str, item_id: str, *, voter_key: str, liked: bool | None = None
+) -> dict[str, Any] | None:
+    """`여기 가고 싶어 ❤️` 토글. 같은 사람이 여러 번 눌러도 하나로 센다. 후보가 없으면 None."""
+    with get_conn() as conn:
+        exists_item = conn.execute(
+            "SELECT 1 FROM party_places WHERE party_id = ? AND id = ?", (party_id, item_id)
+        ).fetchone()
+        if exists_item is None:
+            return None
+        exists = (
+            conn.execute(
+                "SELECT 1 FROM party_votes WHERE party_id = ? AND item_id = ? AND voter_key = ?",
+                (party_id, item_id, voter_key),
+            ).fetchone()
+            is not None
+        )
+        next_liked = (not exists) if liked is None else bool(liked)
+        if next_liked and not exists:
+            conn.execute(
+                "INSERT INTO party_votes (party_id, item_id, voter_key, created_at) VALUES (?, ?, ?, ?)",
+                (party_id, item_id, voter_key, _now()),
+            )
+        elif not next_liked and exists:
+            conn.execute(
+                "DELETE FROM party_votes WHERE party_id = ? AND item_id = ? AND voter_key = ?",
+                (party_id, item_id, voter_key),
+            )
+        conn.commit()
+        row = conn.execute(
+            "SELECT COUNT(*) AS n FROM party_votes WHERE party_id = ? AND item_id = ?",
+            (party_id, item_id),
+        ).fetchone()
+    return {"item_id": item_id, "vote_count": int(row["n"] or 0), "voted_by_me": next_liked}
+
+
+def party_member_places(party_id: str) -> dict[str, list[dict[str, Any]]]:
+    """멤버별 저장 장소(취향 매칭 계산용). 샘플 시드는 뺀다."""
+    with get_conn() as conn:
+        rows = conn.execute(
+            """
+            SELECT p.* FROM places p
+            JOIN party_members m ON m.user_id = p.owner_id
+            WHERE m.party_id = ? AND p.is_sample = 0 AND p.owner_id IS NOT NULL
+            ORDER BY p.created_at DESC
+            """,
+            (party_id,),
+        ).fetchall()
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        place = _row_to_place(row)
+        grouped.setdefault(row["owner_id"], []).append(place)
+    return grouped
+
+
+def party_places_for_route(party_id: str, limit: int = 4) -> list[dict[str, Any]]:
+    """득표 상위 후보 중 표를 받았고 좌표가 있는 곳(동선 짜기용). `route_planner` 모양으로 준다."""
+    items = party_items(party_id)
+    picked = []
+    for item in items:
+        if not item["has_coords"] or int(item["vote_count"]) <= 0:
+            continue
+        picked.append(
+            {
+                "id": item["id"],
+                "name": item["name"],
+                "region": item.get("region"),
+                "category": item.get("category"),
+                "lat": item["lat"],
+                "lng": item["lng"],
+            }
+        )
+        if len(picked) >= limit:
+            break
+    return picked
+
+
+# --------------------------------------------------------------------------- #
+# 추천코드(레퍼럴)
+# --------------------------------------------------------------------------- #
+# `PN-XXXX` — O·0·I·1 처럼 헷갈리는 글자를 뺀 31자. 대문자로만 발급하고 입력은 소문자도 받는다.
+REFERRAL_PREFIX = "PN-"
+REFERRAL_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+REFERRAL_LENGTH = 4
+REFERRAL_REWARD_DAYS = 7
+REFERRAL_REWARD_LABEL = "초대 보상 땅콩 패스 7일"
+REFERRAL_SHARE_TEXT = "내 코드 넣고 땅콩 시작하면 둘 다 혜택!"
+
+
+class ReferralError(Exception):
+    """추천코드 적용 실패. `code`는 API 오류 코드로 그대로 쓴다."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+def make_referral_code() -> str:
+    return REFERRAL_PREFIX + "".join(secrets.choice(REFERRAL_ALPHABET) for _ in range(REFERRAL_LENGTH))
+
+
+def normalize_referral_code(raw: str | None) -> str | None:
+    """`pn-ab3k`, `AB3K`, `PN-AB3K` 를 모두 `PN-AB3K` 로 맞춘다."""
+    text = (raw or "").strip().upper().replace(" ", "")
+    if text.startswith(REFERRAL_PREFIX):
+        text = text[len(REFERRAL_PREFIX) :]
+    if len(text) != REFERRAL_LENGTH:
+        return None
+    return REFERRAL_PREFIX + text if all(ch in REFERRAL_ALPHABET for ch in text) else None
+
+
+def _reward_until(existing: str | None, *, now: datetime | None = None) -> str:
+    """7일 패스 만료 시각. 이미 더 길게 남아 있으면 그대로 둔다."""
+    current = now or datetime.now(KST)
+    fresh = current + timedelta(days=REFERRAL_REWARD_DAYS)
+    if existing:
+        try:
+            previous = datetime.fromisoformat(existing)
+            if previous.tzinfo is None:
+                previous = previous.replace(tzinfo=KST)
+            if previous > fresh:
+                return previous.isoformat(timespec="seconds")
+        except ValueError:
+            pass
+    return fresh.isoformat(timespec="seconds")
+
+
+def _reward_view(until: str | None, *, now: datetime | None = None) -> dict[str, Any]:
+    current = now or datetime.now(KST)
+    active = False
+    if until:
+        try:
+            parsed = datetime.fromisoformat(until)
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=KST)
+            active = parsed > current
+        except ValueError:
+            active = False
+    return {
+        "label": REFERRAL_REWARD_LABEL,
+        "days": REFERRAL_REWARD_DAYS,
+        "status": "active" if active else "none",
+        "active_until": until if active else None,
+    }
+
+
+def ensure_referral_code(user_id: str) -> str | None:
+    """내 추천코드(없으면 만들어 저장). 계정이 없으면 None."""
+    with get_conn() as conn:
+        row = conn.execute("SELECT referral_code FROM users WHERE id = ?", (user_id,)).fetchone()
+        if row is None:
+            return None
+        if row["referral_code"]:
+            return row["referral_code"]
+        for _ in range(8):
+            candidate = make_referral_code()
+            taken = conn.execute(
+                "SELECT 1 FROM users WHERE referral_code = ?", (candidate,)
+            ).fetchone()
+            if taken is None:
+                conn.execute(
+                    "UPDATE users SET referral_code = ? WHERE id = ?", (candidate, user_id)
+                )
+                conn.commit()
+                return candidate
+    return None
+
+
+def get_user_by_referral_code(code: str | None) -> dict[str, Any] | None:
+    normalized = normalize_referral_code(code)
+    if not normalized:
+        return None
+    with get_conn() as conn:
+        row = conn.execute("SELECT * FROM users WHERE referral_code = ?", (normalized,)).fetchone()
+    return _user_view(row) if row else None
+
+
+def referral_summary(user_id: str, base_url: str | None = None) -> dict[str, Any] | None:
+    """내 추천코드·초대한 친구 수·혜택 상태. 계정이 없으면 None."""
+    code = ensure_referral_code(user_id)
+    if code is None:
+        return None
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT referral_reward_until, referred_by FROM users WHERE id = ?", (user_id,)
+        ).fetchone()
+        invited = conn.execute(
+            "SELECT COUNT(*) AS n FROM users WHERE referred_by = ?", (code,)
+        ).fetchone()
+    base = (base_url or "").rstrip("/")
+    reward = _reward_view(row["referral_reward_until"] if row else None)
+    return {
+        "code": code,
+        "invited_count": int(invited["n"] or 0),
+        "applied_code": (row["referred_by"] if row else None),
+        "reward": reward,
+        "share_text": REFERRAL_SHARE_TEXT,
+        "deep_link": f"pinmap://join?ref={code}",
+        "invite_url": f"{base}/join?ref={code}" if base else f"/join?ref={code}",
+    }
+
+
+def apply_referral(user_id: str, code: str | None) -> dict[str, Any]:
+    """추천코드를 적용한다(1회 제한·자기 자신 금지). 성공하면 내 요약을 돌려준다."""
+    normalized = normalize_referral_code(code)
+    if not normalized:
+        raise ReferralError("invalid_code", "추천코드 형식이 맞지 않아요. PN-으로 시작하는 4자리 코드예요.")
+    my_code = ensure_referral_code(user_id)
+    if my_code is None:
+        raise ReferralError("unauthorized", "계정을 찾을 수 없어요. 다시 로그인해 주세요.")
+    if normalized == my_code:
+        raise ReferralError("own_code", "내 추천코드는 적용할 수 없어요.")
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT referred_by FROM users WHERE id = ?", (user_id,)
+        ).fetchone()
+        if row is None:
+            raise ReferralError("unauthorized", "계정을 찾을 수 없어요. 다시 로그인해 주세요.")
+        if row["referred_by"]:
+            raise ReferralError("already_applied", "이미 추천코드를 적용했어요. 한 번만 적용할 수 있어요.")
+        inviter = conn.execute(
+            "SELECT id, referral_reward_until FROM users WHERE referral_code = ?", (normalized,)
+        ).fetchone()
+        if inviter is None:
+            raise ReferralError("code_not_found", "그 추천코드를 찾을 수 없어요. 코드를 다시 확인해 주세요.")
+        mine = conn.execute(
+            "SELECT referral_reward_until FROM users WHERE id = ?", (user_id,)
+        ).fetchone()
+        conn.execute(
+            "UPDATE users SET referred_by = ?, referral_reward_until = ? WHERE id = ?",
+            (normalized, _reward_until(mine["referral_reward_until"] if mine else None), user_id),
+        )
+        # 코드를 알려 준 친구도 같은 7일 패스를 받는다("둘 다 혜택").
+        conn.execute(
+            "UPDATE users SET referral_reward_until = ? WHERE id = ?",
+            (_reward_until(inviter["referral_reward_until"]), inviter["id"]),
+        )
+        conn.commit()
+    summary = referral_summary(user_id)
+    assert summary is not None
+    return {**summary, "applied": True, "message": f"추천코드 {normalized}를 적용했어요. 둘 다 7일 패스를 받았어요!"}

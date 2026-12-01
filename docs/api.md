@@ -538,6 +538,9 @@ curl -X POST http://127.0.0.1:8000/api/auth/guest -H 'Content-Type: application/
 
 로그인 없이 둘러보는 계정. 호출할 때마다 새 사용자를 만드므로, 앱은 받은 토큰을 저장해 계속 쓴다.
 
+초대 링크로 들어왔으면 `invite_code`(추천코드)·`party_code`(파티 초대 코드)를 함께 보낸다.
+가입과 동시에 혜택·파티 참여까지 끝나고, 실패해도 로그인은 그대로 성공한다(응답에 `referral`·`party`가 붙는다).
+
 ### 14.6 응답 (14.1~14.5 공통)
 
 ```json
@@ -545,11 +548,14 @@ curl -X POST http://127.0.0.1:8000/api/auth/guest -H 'Content-Type: application/
   "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
   "token_type": "Bearer",
   "expires_in": 604800,
-  "user": { "id": "us_1a2b3c4d5e", "provider": "kakao", "email": "me@example.com", "display_name": "서우", "ad_free": false, "created_at": "2026-12-01T12:00:00+09:00" }
+  "user": { "id": "us_1a2b3c4d5e", "provider": "kakao", "email": "me@example.com", "display_name": "서우", "ad_free": false, "referral_code": "PN-AB3K", "created_at": "2026-12-01T12:00:00+09:00" },
+  "referral": { "applied": true, "reward": { "label": "초대 보상 땅콩 패스 7일", "status": "active", "active_until": "2026-12-09T12:00:00+09:00" } },
+  "party": { "joined": true, "invite_code": "k7m2q9", "title": "이번 주 토요일 성수 모임", "id": "pt_1a2b3c4d5e" }
 }
 ```
 
-`user.provider`는 `apple` \| `google` \| `kakao` \| `naver` \| `guest`.
+`user.provider`는 `apple` \| `google` \| `kakao` \| `naver` \| `guest`. `referral`·`party`는 초대 코드를 함께
+보냈을 때만 붙는다(둘 다 실패해도 로그인은 성공하고 `applied:false`/`joined:false`와 이유를 준다).
 
 ### 14.7 `GET /api/auth/me`
 
@@ -564,7 +570,7 @@ curl -X POST http://127.0.0.1:8000/api/auth/guest -H 'Content-Type: application/
 App Store 심사 필수 항목. 계정과 그 계정이 저장한 장소를 **한 트랜잭션으로** 지운다.
 
 ```json
-{ "deleted": true, "user_id": "us_1a2b3c4d5e", "places_deleted": 12, "collections_deleted": 0, "users_deleted": 1 }
+{ "deleted": true, "user_id": "us_1a2b3c4d5e", "places_deleted": 12, "collections_deleted": 0, "parties_deleted": 1, "users_deleted": 1 }
 ```
 
 삭제 뒤 같은 토큰으로 오는 모든 요청은 `401 unauthorized`다(계정 행이 없어서). 같은 소셜 계정으로
@@ -1073,6 +1079,134 @@ curl "http://127.0.0.1:8000/api/places/nearby?lat=37.5445&lng=127.0557&radius_m=
 - `photo`를 주면 **그 캡처 원본이 장소의 첫 사진**이 된다(`place_photos`, 장소당 5장 규칙 그대로).
   나중에 "왜 저장했는지"가 사진 한 장으로 남는다.
 
+## 15-9. 파티(모임) 공동 지도 · 투표 · 취향 매칭 (모임 기능)
+
+파티 하나에 **초대 코드**(6자, 헷갈리는 0·o·1·l·i 제외)를 발급한다. 코드를 아는 사람은 로그인 전에도
+후보·득표를 **미리 구경**할 수 있고, 참여·투표는 게스트/소셜 토큰(1초 진입)으로 한다.
+응답 어디에도 계정 id·다른 사람의 저장 장소 id는 나가지 않는다.
+
+### `POST /api/parties` → 201
+
+```json
+{ "title": "이번 주 토요일 성수 모임", "memo": "성수 골목 카페 위주로", "meet_date": "2026-12-05 15:00" }
+```
+
+```json
+{
+  "id": "pt_1a2b3c4d5e", "invite_code": "k7m2q9", "title": "이번 주 토요일 성수 모임",
+  "memo": "성수 골목 카페 위주로", "meet_date": "2026-12-05 15:00",
+  "member_count": 1, "place_count": 0, "is_member": true,
+  "deep_link": "pinmap://party/k7m2q9",
+  "share_text": "이번 주 토요일 성수 모임 · 2026-12-05 15:00\n초대 코드: k7m2q9 (1명)\n같이 갈 곳, 투표로 정해요 🥜 …",
+  "viewer": { "authenticated": true, "is_member": true, "can_vote": true },
+  "members": [ { "name": "서우", "joined_at": "…", "is_owner": true, "is_me": true, "match": null } ],
+  "items": [],
+  "match": { "overlap_count": 0, "match_percent": 0, "overlap_places": [] }
+}
+```
+
+### `GET /api/parties` · `GET /api/parties/{code}`
+
+- `GET /api/parties`: 내가 만들었거나 참여한 파티 요약 목록(`items`, `total`).
+- `GET /api/parties/{code}`: 초대 코드로 상세. **토큰 없이도** 열린다(공개 미리보기).
+  `viewer.authenticated=false`면 `match`는 `null`이다. `PN-` 접두사·대문자·공백은 무시한다.
+
+### `POST /api/parties/{code}/join`
+
+```json
+{ "display_name": "민지" }
+```
+
+초대 코드로 합류(멱등). 응답은 `joined:true`와 파티 상세 전체다.
+
+### `POST /api/parties/{code}/places` → 201 (이미 있는 곳이면 200)
+
+```json
+{ "place_id": "pl_1a2b3c4d" }
+```
+```json
+{ "name": "새 후보", "region": "성수동", "category": "카페", "note": "여기 가자" }
+```
+
+- `place_id`는 **내 저장 장소**만 올릴 수 있고, 이름·동네·좌표를 복사한다(샘플 시드는 거절).
+- 이름으로 올리면 좌표가 없을 때 오프라인/카카오 지오코딩으로 한 번 채운다.
+- 같은 가게(`canonical_place_key`)는 파티에 한 번만 올라간다(`created:false`).
+
+### `POST /api/parties/{code}/places/{item_id}/vote`
+
+```json
+{ "liked": true }
+```
+
+`여기 가고 싶어! ❤️` 투표. `liked`가 없으면 토글, `true/false`면 그 상태로 맞춘다(같은 사람 여러 번 → 한 표).
+**파티원만** 누를 수 있다(미리보기만 한 사람은 `403 not_member`). 응답:
+
+```json
+{ "item_id": "pi_…", "vote_count": 2, "voted_by_me": true,
+  "items": [ { "rank": 1, "name": "어니언 성수", "vote_count": 2, "voted_by_me": true, "place_id": null, "mine": false, … } ],
+  "message": "여기 가고 싶어! ❤️" }
+```
+
+`items`는 득표 내림차순(동점이면 먼저 올린 순)이고 `rank`로 1·2·3등 배지를 그린다.
+
+### `POST /api/parties/{code}/route?limit=4&mode=walk`
+
+표를 받은 상위 후보(최대 8곳)로 동선을 짠다. 파티원만. 투표한 곳이 2곳 미만이면 `400 not_enough_places`.
+응답은 `POST /api/route`와 같은 모양(`stops`·`legs`·`total`·`polyline`)에 `party_invite_code`가 붙는다.
+
+### 취향 매칭률 · 겹치는 찐맛집 (`match`)
+
+`GET /api/parties/{code}`의 `match`(나 vs 다른 멤버 전원)와 `members[].match`(나 vs 그 멤버):
+
+```json
+{ "overlap_count": 2, "match_percent": 33,
+  "overlap_places": [ { "name": "어니언 성수", "region": "성수동", "category": "카페",
+                        "match_type": "same_place", "distance_m": 0,
+                        "my_place_id": "pl_…", "their_place_id": "pl_…" } ] }
+```
+
+- 같은 가게: `canonical_place_key`가 같거나, 좌표가 **정확한**(`exact`·`manual`) 두 곳이 100m 안.
+  동네 대표 좌표(`approx`)만 있는 곳은 거리로 묶지 않는다(같은 동네 가게가 전부 겹치게 되므로).
+- `match_percent = 겹침 ÷ 합집합 × 100`(자카드). 내가 10곳·친구가 1곳이고 그 1곳이 겹칠 때 100%라고
+  말하지 않기 위해서다.
+
+## 15-10. 추천코드(레퍼럴) — `/api/referrals`
+
+### `GET /api/referrals/me`
+
+```json
+{
+  "code": "PN-AB3K", "invited_count": 2, "applied_code": null,
+  "reward": { "label": "초대 보상 땅콩 패스 7일", "days": 7, "status": "none", "active_until": null },
+  "share_text": "내 코드 넣고 땅콩 시작하면 둘 다 혜택!",
+  "deep_link": "pinmap://join?ref=PN-AB3K",
+  "invite_url": "https://pinmap-api.onrender.com/join?ref=PN-AB3K"
+}
+```
+
+토큰 필수. 코드가 없으면 처음 요청할 때 만들어 계정에 붙는다(`user.referral_code`).
+
+### `POST /api/referrals/apply`
+
+```json
+{ "code": "PN-AB3K" }
+```
+
+- 자기 자신 금지(`400 own_code`), 1회 제한(`409 already_applied`), 없는 코드(`400 code_not_found`),
+  형식 오류(`400 invalid_code`).
+- 성공하면 **나와 코드 주인 둘 다** 7일 패스를 받는다(이미 남은 기간이 더 길면 늘리지 않는다).
+- 응답은 `applied:true` + 내 추천 요약(`code`는 내 코드, `applied_code`가 내가 넣은 코드) + 최신 `user`.
+
+### `POST /api/auth/quick` — 1초 진입
+
+```json
+{ "provider": "guest", "display_name": "서우", "invite_code": "PN-AB3K", "party_code": "k7m2q9" }
+```
+
+`provider`는 `guest`\|`apple`\|`google`\|`kakao`\|`naver`. 그 방식의 자격 증명(`identity_token`·`id_token`·
+`code`+`redirect_uri`·`access_token`)을 함께 보내면 **한 호출로** user 생성·토큰 발급·혜택·파티 참여가 끝난다.
+닉네임·약관 화면을 따로 두지 않기 위한 문이다(응답은 14.6과 같고 `referral`·`party`가 붙는다).
+
 ## 16. 저장소 전환 (SQLite ↔ PostgreSQL)
 
 | 환경변수 | 기본 | 설명 |
@@ -1082,7 +1216,8 @@ curl "http://127.0.0.1:8000/api/places/nearby?lat=37.5445&lng=127.0557&radius_m=
 
 - 스키마: SQLite는 `app/db.py`가 기존 파일에 `owner_id`·`canonical_place_key`·`users.ad_free`를 `ALTER TABLE`로 채우고,
   비어 있는 정규화 키를 자동으로 계산해 넣는다. PostgreSQL은 `docs/migrations/001_init_postgres.sql`과
-  같은 DDL을 시작 시 적용한다(이미 만든 DB는 `002_outbound_and_ad_free.sql`·`003_pindmap_parity.sql`·`004_tags_and_capture.sql`).
-  공유 링크는 `shared_collections`(slug·장소 id 배열·열람/담김 수), 익명 클릭 수는 `outbound_clicks`에 저장한다.
+  같은 DDL을 시작 시 적용한다(이미 만든 DB는 `002_outbound_and_ad_free.sql`·`003_pindmap_parity.sql`·`004_tags_and_capture.sql`·`005_parties_referrals.sql`).
+  공유 링크는 `shared_collections`(slug·장소 id 배열·열람/담김 수), 익명 클릭 수는 `outbound_clicks`,
+  파티는 `parties`·`party_members`·`party_places`·`party_votes`, 추천코드는 `users.referral_code`에 저장한다.
 - 기존 SQLite 데이터 이전: `docs/migrations/README.md`, `scripts/copy_sqlite_to_postgres.py`.
 - `GET /api/health`의 `db` 값은 `places.db` 또는 `postgres:호스트/DB명`(비밀번호 없음).

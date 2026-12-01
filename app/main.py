@@ -31,12 +31,18 @@ from .models import (
     KakaoLoginRequest,
     NaverLoginRequest,
     OutboundEventRequest,
+    PartyCreate,
+    PartyJoinRequest,
+    PartyPlaceCreate,
+    PartyVoteRequest,
     PinCommentCreate,
     PinLikeRequest,
     PlaceCreate,
     PlacePhotoCreate,
     PlaceUpdate,
+    QuickLoginRequest,
     RankingSaveRequest,
+    ReferralApplyRequest,
     RoutePlanRequest,
     SharedCollectionCreate,
     runnable_input,
@@ -50,6 +56,7 @@ from .services import (
     geo,
     geocode,
     map_links,
+    party_match,
     recommender,
     route_planner,
 )
@@ -233,8 +240,39 @@ def meta(ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, A
 # --------------------------------------------------------------------------- #
 # 인증
 # --------------------------------------------------------------------------- #
-def _login_result(user: dict[str, Any]) -> dict[str, Any]:
-    return {**auth.create_access_token(user["id"], provider=user["provider"]), "user": user}
+def _login_result(user: dict[str, Any], **extra: Any) -> dict[str, Any]:
+    """토큰 + 사용자. 초대 혜택·파티 참여 결과는 있을 때만 덧붙인다."""
+    return {**auth.create_access_token(user["id"], provider=user["provider"]), "user": user, **extra}
+
+
+def _welcome_extras(user: dict[str, Any], invite_code: str | None, party_code: str | None) -> dict[str, Any]:
+    """1초 진입: 가입 직후 추천코드 적용·파티 참여를 조용히 해 본다.
+
+    둘 다 실패해도 로그인은 그대로 성공한다(초대 링크가 상했어도 지도부터 열리게).
+    """
+    extras: dict[str, Any] = {}
+    if invite_code:
+        try:
+            extras["referral"] = db.apply_referral(user["id"], invite_code)
+        except db.ReferralError as exc:
+            extras["referral"] = {"applied": False, "reason": exc.code, "message": exc.message}
+    if party_code:
+        party = db.get_party_by_code(party_code)
+        if party is None:
+            extras["party"] = {
+                "joined": False,
+                "reason": "party_not_found",
+                "message": "초대 코드에 맞는 파티가 없어요.",
+            }
+        else:
+            db.join_party(party["id"], user["id"], user.get("display_name"))
+            extras["party"] = {
+                "joined": True,
+                "invite_code": party["invite_code"],
+                "title": party["title"],
+                "id": party["id"],
+            }
+    return extras
 
 
 @app.post("/api/auth/apple", tags=["auth"])
@@ -298,12 +336,76 @@ def login_naver(payload: NaverLoginRequest) -> dict[str, Any]:
 
 @app.post("/api/auth/guest", tags=["auth"])
 def login_guest(payload: GuestLoginRequest | None = None) -> dict[str, Any]:
-    """로그인 없이 앱을 둘러보는 게스트 계정. 기기당 한 번만 만들면 토큰을 보관해 쓴다."""
+    """로그인 없이 앱을 둘러보는 게스트 계정. 기기당 한 번만 만들면 토큰을 보관해 쓴다.
+
+    초대 링크에서 왔다면 `invite_code`·`party_code`를 함께 보내
+    1초 만에 추천 혜택과 파티까지 이어진다.
+    """
     if not auth.guest_login_allowed():
         raise api_error(403, "guest_login_disabled", "게스트 로그인이 꺼져 있어요. 로그인해 주세요.")
     display_name = (payload.display_name if payload else None) or "게스트"
     user = db.upsert_user("guest", f"g_{uuid.uuid4().hex}", display_name=display_name)
-    return _login_result(user)
+    db.ensure_referral_code(user["id"])
+    extras = _welcome_extras(
+        user, payload.invite_code if payload else None, payload.party_code if payload else None
+    )
+    return _login_result(user, **extras)
+
+
+@app.post("/api/auth/quick", tags=["auth"])
+def quick_login(payload: QuickLoginRequest) -> dict[str, Any]:
+    """1초 진입: 한 번의 인증으로 계정·토큰·초대 혜택·파티 참여를 한 번에 끝낸다.
+
+    닉네임·약관 화면을 따로 두지 않는다. 인증이 끝나면 바로 `user`와 토큰을 주고,
+    `invite_code`·`party_code`가 있으면 추천 혜택과 파티 참여를 뒤이어 처리한다.
+    """
+    if payload.provider in ("apple", "google") and len((payload.identity_token or payload.id_token or "").strip()) < 10:
+        raise api_error(422, "invalid_request", "로그인 토큰이 필요해요. 다시 시도해 주세요.")
+    if payload.provider in ("kakao", "naver") and not (
+        (payload.code or "").strip() or (payload.access_token or "").strip()
+    ):
+        raise api_error(422, "invalid_request", "로그인 인가 코드가 필요해요. 다시 시도해 주세요.")
+    if payload.provider == "guest":
+        result = login_guest(GuestLoginRequest(display_name=payload.display_name))
+    elif payload.provider == "apple":
+        result = login_apple(
+            AppleLoginRequest(
+                identity_token=payload.identity_token or "",
+                display_name=payload.display_name,
+                email=payload.email,
+            )
+        )
+    elif payload.provider == "google":
+        result = login_google(
+            GoogleLoginRequest(
+                id_token=payload.id_token or "",
+                display_name=payload.display_name,
+                email=payload.email,
+            )
+        )
+    elif payload.provider == "kakao":
+        result = login_kakao(
+            KakaoLoginRequest(
+                code=payload.code,
+                redirect_uri=payload.redirect_uri,
+                access_token=payload.access_token,
+                display_name=payload.display_name,
+                email=payload.email,
+            )
+        )
+    else:
+        result = login_naver(
+            NaverLoginRequest(
+                code=payload.code,
+                state=payload.state,
+                redirect_uri=payload.redirect_uri,
+                access_token=payload.access_token,
+                display_name=payload.display_name,
+                email=payload.email,
+            )
+        )
+    user = result["user"]
+    return {**result, **_welcome_extras(user, payload.invite_code, payload.party_code)}
 
 
 @app.get("/api/auth/me", tags=["auth"])
@@ -1308,6 +1410,287 @@ def delete_shared_place_comment(
     if not db.delete_pin_comment(comment_id, owner_id=user["id"], collection_owner_id=collection.get("owner_id")):
         raise api_error(404, "not_found", "지울 수 있는 코멘트가 아니에요.")
     return {"deleted": True, "id": comment_id}
+
+
+# --------------------------------------------------------------------------- #
+# 파티(모임) 공동 지도 · 투표 · 취향 매칭
+# --------------------------------------------------------------------------- #
+PARTY_NOT_FOUND_MESSAGE = "초대 코드에 맞는 파티가 없어요. 코드를 다시 확인해 주세요."
+PARTY_SHARE_HEADLINE = "같이 갈 곳, 투표로 정해요"
+
+
+def _party_code_or_404(code: str) -> dict[str, Any]:
+    party = db.get_party_by_code(code)
+    if party is None:
+        raise api_error(404, "party_not_found", PARTY_NOT_FOUND_MESSAGE)
+    return party
+
+
+def _party_share_text(party: dict[str, Any], member_count: int) -> str:
+    """카톡·문자로 붙일 한 덩이. 초대 코드만 있으면 앱에서 바로 들어온다."""
+    head = f"{party['title']}"
+    if party.get("meet_date"):
+        head += f" · {party['meet_date']}"
+    return (
+        f"{head}\n"
+        f"초대 코드: {party['invite_code']} ({member_count}명)\n"
+        f"{PARTY_SHARE_HEADLINE} 🥜 땅콩 앱에서 코드를 넣으면 같이 핀 올리고 투표할 수 있어요."
+    )
+
+
+def _party_summary(party: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": party["id"],
+        "invite_code": party["invite_code"],
+        "title": party["title"],
+        "memo": party.get("memo"),
+        "meet_date": party.get("meet_date"),
+        "created_at": party["created_at"],
+        "member_count": party["member_count"],
+        "place_count": party["place_count"],
+        "is_member": bool(party.get("is_member")),
+        "deep_link": f"pinmap://party/{party['invite_code']}",
+        "share_text": _party_share_text(party, party["member_count"]),
+    }
+
+
+def _party_detail(
+    party: dict[str, Any],
+    ctx: auth.AuthContext,
+    viewer_key: str | None = None,
+) -> dict[str, Any]:
+    """파티 상세: 멤버·후보·득표·취향 매칭. 계정 id·다른 사람 장소 id 는 내보내지 않는다."""
+    is_member = bool(ctx.owner_id) and db.party_member(party["id"], ctx.owner_id) is not None
+    voter = db.liker_key(ctx.owner_id, viewer_key)
+    items = db.party_items(party["id"], voter, owner_id=ctx.owner_id)
+    raw_members = db.party_members(party["id"], owner_id=party.get("owner_id"))
+
+    my_places = (
+        db.list_places(limit=1000, owner_id=ctx.owner_id, include_samples=False) if ctx.owner_id else []
+    )
+    member_places = db.party_member_places(party["id"]) if ctx.owner_id else {}
+    members: list[dict[str, Any]] = []
+    for member in raw_members:
+        mine = bool(ctx.owner_id) and member["user_id"] == ctx.owner_id
+        member_match = None
+        if ctx.owner_id and not mine and member["user_id"] in member_places:
+            member_match = party_match.match_places(my_places, member_places[member["user_id"]])
+        members.append(
+            {
+                "name": member["name"],
+                "joined_at": member["joined_at"],
+                "is_owner": member["is_owner"],
+                "is_me": mine,
+                "match": member_match,
+            }
+        )
+
+    others: list[dict[str, Any]] = []
+    for user_id, places in member_places.items():
+        if ctx.owner_id and user_id == ctx.owner_id:
+            continue
+        others.extend(places)
+    match = party_match.match_places(my_places, others) if ctx.owner_id else None
+
+    summary = _party_summary({**party, "is_member": is_member})
+    return {
+        **summary,
+        "viewer": {
+            "authenticated": bool(ctx.owner_id),
+            "is_member": is_member,
+            "can_vote": bool(voter) and is_member,
+        },
+        "members": members,
+        "items": items,
+        "match": match,
+    }
+
+
+def _require_party_member(party: dict[str, Any], ctx: auth.AuthContext) -> dict[str, Any]:
+    user = require_user(ctx)
+    if db.party_member(party["id"], user["id"]) is None:
+        raise api_error(403, "not_member", "파티에 참여한 뒤에 할 수 있어요. 초대 코드로 1초 만에 참여해 보세요.")
+    return user
+
+
+@app.post("/api/parties", status_code=201, tags=["party"])
+def create_party(
+    payload: PartyCreate,
+    ctx: Annotated[auth.AuthContext, Depends(auth_context)],
+) -> dict[str, Any]:
+    """파티(모임)를 만들고 초대 코드를 발급한다. 만든 사람은 바로 첫 멤버가 된다."""
+    user = require_user(ctx)
+    party = db.create_party(
+        owner_id=user["id"],
+        title=payload.title,
+        memo=payload.memo,
+        meet_date=payload.meet_date,
+        display_name=user.get("display_name"),
+    )
+    return _party_detail(party, ctx)
+
+
+@app.get("/api/parties", tags=["party"])
+def list_parties(ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, Any]:
+    """내가 만들었거나 참여한 파티 목록(최신 순)."""
+    user = require_user(ctx)
+    items = [_party_summary({**party, "is_member": True}) for party in db.list_parties(user["id"])]
+    return {"items": items, "total": len(items)}
+
+
+@app.get("/api/parties/{code}", tags=["party"])
+def get_party(
+    code: str,
+    ctx: Annotated[auth.AuthContext, Depends(optional_auth_context)],
+    viewer_key: str | None = Query(default=None, max_length=80, description="초대 없이 미리 보는 기기 키"),
+) -> dict[str, Any]:
+    """초대 코드로 파티를 연다. 로그인 전에도 후보와 득표를 **미리 구경**할 수 있다."""
+    party = _party_code_or_404(code)
+    return _party_detail(party, ctx, viewer_key)
+
+
+@app.post("/api/parties/{code}/join", tags=["party"])
+def join_party(
+    code: str,
+    ctx: Annotated[auth.AuthContext, Depends(auth_context)],
+    payload: PartyJoinRequest | None = None,
+) -> dict[str, Any]:
+    """초대 코드로 파티에 합류한다(게스트 계정도 1초 만에 참여)."""
+    user = require_user(ctx)
+    party = _party_code_or_404(code)
+    db.join_party(party["id"], user["id"], (payload.display_name if payload else None) or user.get("display_name"))
+    refreshed = db.get_party(party["id"]) or party
+    return {"joined": True, "message": f"'{refreshed['title']}' 파티에 참여했어요!", **_party_detail(refreshed, ctx)}
+
+
+@app.post("/api/parties/{code}/places", status_code=201, tags=["party"])
+def add_party_place(
+    code: str,
+    payload: PartyPlaceCreate,
+    ctx: Annotated[auth.AuthContext, Depends(auth_context)],
+) -> JSONResponse:
+    """파티원이 내 저장 장소(또는 새 장소)를 후보로 올린다. 같은 가게는 한 번만 올라간다."""
+    party = _party_code_or_404(code)
+    user = _require_party_member(party, ctx)
+    if payload.place_id:
+        place = db.get_place(payload.place_id, owner_id=user["id"])
+        if place is None:
+            raise api_error(404, "place_not_found", "내 땅콩에서 그 장소를 찾을 수 없어요.")
+        if place.get("is_sample"):
+            raise api_error(400, "sample_place", "예시 장소는 파티에 올릴 수 없어요. 내가 담은 곳을 골라 주세요.")
+        data = {
+            "place_id": place["id"],
+            "canonical_place_key": place.get("canonical_place_key"),
+            "name": place["name"],
+            "region": place.get("region"),
+            "address": place.get("address"),
+            "category": place.get("category"),
+            "lat": place.get("lat"),
+            "lng": place.get("lng"),
+            "note": place.get("note") or place.get("summary"),
+            "source_url": place.get("source_url"),
+        }
+    else:
+        if not payload.name:
+            raise api_error(400, "empty_place", "파티에 올릴 장소 이름을 입력해 주세요.")
+        lat, lng = payload.lat, payload.lng
+        if lat is None or lng is None:
+            found_lat, found_lng, _accuracy = geocode.geocode(payload.name, payload.region, payload.address)
+            if found_lat is not None and found_lng is not None:
+                lat, lng = found_lat, found_lng
+        data = {
+            "place_id": None,
+            "name": payload.name,
+            "region": payload.region,
+            "address": payload.address,
+            "category": payload.category,
+            "lat": lat,
+            "lng": lng,
+            "note": payload.note,
+        }
+    result = db.add_party_place(
+        party["id"],
+        user_id=user["id"],
+        display_name=user.get("display_name"),
+        data=data,
+    )
+    refreshed = db.get_party(party["id"]) or party
+    message = "파티에 올렸어요!" if result["created"] else "이미 파티에 있는 곳이에요."
+    return JSONResponse(
+        status_code=201 if result["created"] else 200,
+        content={** _party_detail(refreshed, ctx), "created": result["created"], "message": message},
+    )
+
+
+@app.post("/api/parties/{code}/places/{item_id}/vote", tags=["party"])
+def vote_party_place(
+    code: str,
+    item_id: str,
+    payload: PartyVoteRequest,
+    ctx: Annotated[auth.AuthContext, Depends(auth_context)],
+) -> dict[str, Any]:
+    """`여기 가고 싶어! ❤️` 투표 토글. 파티원만 누를 수 있고, 득표순 목록을 함께 돌려준다."""
+    party = _party_code_or_404(code)
+    user = _require_party_member(party, ctx)
+    voter = db.liker_key(user["id"], payload.viewer_key)
+    assert voter is not None
+    result = db.toggle_party_vote(party["id"], item_id, voter_key=voter, liked=payload.liked)
+    if result is None:
+        raise api_error(404, "item_not_found", "이 파티에 없는 후보예요.")
+    items = db.party_items(party["id"], voter, owner_id=user["id"])
+    message = "여기 가고 싶어! ❤️" if result["voted_by_me"] else "투표를 취소했어요."
+    return {**result, "items": items, "message": message}
+
+
+@app.post("/api/parties/{code}/route", tags=["party"])
+def party_route(
+    code: str,
+    ctx: Annotated[auth.AuthContext, Depends(auth_context)],
+    limit: int = Query(default=4, ge=2, le=8, description="동선에 넣을 득표 상위 후보 수"),
+    mode: str = Query(default="walk", pattern="^(walk|car)$"),
+) -> dict[str, Any]:
+    """득표 상위 장소로 바로 동선을 짠다(직선 거리·평균 속도 어림값)."""
+    party = _party_code_or_404(code)
+    _require_party_member(party, ctx)
+    places = db.party_places_for_route(party["id"], limit)
+    if len(places) < 2:
+        raise api_error(400, "not_enough_places", "투표한 곳이 2곳 이상이어야 동선을 짤 수 있어요.")
+    plan = route_planner.plan_route(places, start=None, mode=mode, return_to_start=False)
+    for stop in plan["stops"]:
+        stop["route_links"] = map_links.route_links(stop["name"], stop["lat"], stop["lng"])
+    plan["generated_at"] = db.timestamp()
+    plan["party_invite_code"] = party["invite_code"]
+    return plan
+
+
+# --------------------------------------------------------------------------- #
+# 추천코드(레퍼럴): 내 코드·초대한 친구 수·7일 패스
+# --------------------------------------------------------------------------- #
+@app.get("/api/referrals/me", tags=["referrals"])
+def my_referral(request: Request, ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, Any]:
+    """내 추천코드와 초대 현황. 코드는 처음 요청할 때 만들어 계정에 붙는다."""
+    user = require_user(ctx)
+    summary = db.referral_summary(user["id"], str(request.base_url))
+    if summary is None:
+        raise api_error(401, "unauthorized", "계정을 찾을 수 없어요. 다시 로그인해 주세요.")
+    return summary
+
+
+@app.post("/api/referrals/apply", tags=["referrals"])
+def apply_referral(
+    payload: ReferralApplyRequest,
+    request: Request,
+    ctx: Annotated[auth.AuthContext, Depends(auth_context)],
+) -> dict[str, Any]:
+    """친구의 추천코드를 적용한다. 자기 자신 금지·1회 제한, 둘 다 7일 패스를 받는다."""
+    user = require_user(ctx)
+    try:
+        result = db.apply_referral(user["id"], payload.code)
+    except db.ReferralError as exc:
+        status = 409 if exc.code == "already_applied" else 400
+        raise api_error(status, exc.code, exc.message) from exc
+    refreshed = db.get_user(user["id"])
+    return {"user": refreshed or user, **result}
 
 
 # --------------------------------------------------------------------------- #
