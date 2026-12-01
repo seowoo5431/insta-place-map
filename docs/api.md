@@ -1097,7 +1097,8 @@ curl "http://127.0.0.1:8000/api/places/nearby?lat=37.5445&lng=127.0557&radius_m=
   "memo": "성수 골목 카페 위주로", "meet_date": "2026-12-05 15:00",
   "member_count": 1, "place_count": 0, "is_member": true,
   "deep_link": "pinmap://party/k7m2q9",
-  "share_text": "이번 주 토요일 성수 모임 · 2026-12-05 15:00\n초대 코드: k7m2q9 (1명)\n같이 갈 곳, 투표로 정해요 🥜 …",
+  "share_url": "https://pinmap-api.onrender.com/party/k7m2q9",
+  "share_text": "이번 주 토요일 성수 모임 · 2026-12-05 15:00\n초대 코드: k7m2q9 (1명)\n같이 갈 곳, …\nhttps://pinmap-api.onrender.com/party/k7m2q9",
   "viewer": { "authenticated": true, "is_member": true, "can_vote": true },
   "members": [ { "name": "서우", "joined_at": "…", "is_owner": true, "is_me": true, "match": null } ],
   "items": [],
@@ -1169,6 +1170,14 @@ curl "http://127.0.0.1:8000/api/places/nearby?lat=37.5445&lng=127.0557&radius_m=
   동네 대표 좌표(`approx`)만 있는 곳은 거리로 묶지 않는다(같은 동네 가게가 전부 겹치게 되므로).
 - `match_percent = 겹침 ÷ 합집합 × 100`(자카드). 내가 10곳·친구가 1곳이고 그 1곳이 겹칠 때 100%라고
   말하지 않기 위해서다.
+
+### 초대 웹 페이지 — `GET /party/{code}` · `GET /join?ref=`
+
+카카오톡·문자에 링크를 붙였을 때 앱이 없어도 보이는 페이지다(OG 메타 포함, 로그인 불필요).
+
+- `/party/{code}`: 파티 이름·초대 코드·후보 상위 5곳 + `pinmap://party/{code}` 버튼. 없는 코드면 404.
+- `/join?ref=PN-AB3K`: 추천코드와 "둘 다 7일 패스" 안내 + `pinmap://join?ref=…` 버튼. 형식이 틀리면 404.
+- `share_text`(파티)에는 `/party/{code}` 주소가 함께 들어가고, `share_url` 필드로도 준다(절대 주소는 요청 host 기준).
 
 ## 15-10. 추천코드(레퍼럴) — `/api/referrals`
 

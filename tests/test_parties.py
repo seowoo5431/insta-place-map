@@ -416,3 +416,54 @@ def test_delete_account_removes_owned_parties(client, login, bearer):
     deleted = client.delete("/api/auth/me", headers=headers).json()
     assert deleted["parties_deleted"] == 1
     assert db.get_party_by_code(party["invite_code"]) is None
+
+
+# --------------------------------------------------------------------------- #
+# 초대 웹 페이지 (앱이 없어도 카톡 미리보기로 보인다)
+# --------------------------------------------------------------------------- #
+def test_party_share_text_has_web_invite_page(client, login, bearer):
+    headers = bearer(login("apple", "share-page")["access_token"])
+    party = _create(client, headers)
+    assert party["share_url"] == f"http://testserver/party/{party['invite_code']}"
+    assert party["share_text"].endswith(f"http://testserver/party/{party['invite_code']}")
+    assert party["invite_code"] in party["share_text"]
+
+    listing = client.get("/api/parties", headers=headers).json()["items"][0]
+    assert listing["share_url"] == party["share_url"]
+
+
+def test_party_invite_page_shows_code_and_deep_link(client, login, bearer):
+    headers = bearer(login("apple", "share-page-html")["access_token"])
+    party = _create(client, headers, title="금요일 성수 모임")
+    client.post(
+        f"/api/parties/{party['invite_code']}/places", json={"name": "어니언 성수", "region": "성수동"}, headers=headers
+    )
+
+    page = client.get(f"/party/{party['invite_code']}")
+    assert page.status_code == 200
+    assert page.headers["content-type"].startswith("text/html")
+    body = page.text
+    assert party["invite_code"] in body
+    assert "금요일 성수 모임" in body
+    assert "어니언 성수" in body
+    assert f"pinmap://party/{party['invite_code']}" in body
+    assert 'property="og:title"' in body
+
+    missing = client.get("/party/zzzzzz")
+    assert missing.status_code == 404
+    assert "초대를 찾을 수 없어요" in missing.text
+
+
+def test_referral_invite_page(client, login, bearer):
+    headers = bearer(login("apple", "ref-page")["access_token"])
+    code = client.get("/api/referrals/me", headers=headers).json()["code"]
+
+    page = client.get(f"/join?ref={code}")
+    assert page.status_code == 200
+    assert code in page.text
+    assert f"pinmap://join?ref={code}" in page.text
+    # 소문자·PN- 없는 코드도 같은 페이지로.
+    assert client.get(f"/join?ref={code[3:].lower()}").status_code == 200
+
+    assert client.get("/join").status_code == 404
+    assert client.get("/join?ref=NOPE").status_code == 404

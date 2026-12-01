@@ -18,7 +18,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, auth, db, legal, privacy, share_page
+from . import __version__, auth, db, invite_page, legal, privacy, share_page
 from .models import (
     AdFreeVerifyRequest,
     AppleLoginRequest,
@@ -1426,20 +1426,25 @@ def _party_code_or_404(code: str) -> dict[str, Any]:
     return party
 
 
-def _party_share_text(party: dict[str, Any], member_count: int) -> str:
-    """카톡·문자로 붙일 한 덩이. 초대 코드만 있으면 앱에서 바로 들어온다."""
+def _party_share_text(party: dict[str, Any], member_count: int, base_url: str | None = None) -> str:
+    """카톡·문자로 붙일 한 덩이. 웹 초대 페이지 주소가 있으면 함께 넣는다(미리보기 카드)."""
     head = f"{party['title']}"
     if party.get("meet_date"):
         head += f" · {party['meet_date']}"
-    return (
-        f"{head}\n"
-        f"초대 코드: {party['invite_code']} ({member_count}명)\n"
-        f"{PARTY_SHARE_HEADLINE} 🥜 땅콩 앱에서 코드를 넣으면 같이 핀 올리고 투표할 수 있어요."
-    )
+    base = (base_url or "").rstrip("/")
+    lines = [
+        head,
+        f"초대 코드: {party['invite_code']} ({member_count}명)",
+        f"{PARTY_SHARE_HEADLINE} 🥜 땅콩 앱에서 코드를 넣으면 같이 핀 올리고 투표할 수 있어요.",
+    ]
+    if base:
+        lines.append(f"{base}/party/{party['invite_code']}")
+    return "\n".join(lines)
 
 
-def _party_summary(party: dict[str, Any]) -> dict[str, Any]:
-    return {
+def _party_summary(party: dict[str, Any], base_url: str | None = None) -> dict[str, Any]:
+    base = (base_url or "").rstrip("/")
+    summary = {
         "id": party["id"],
         "invite_code": party["invite_code"],
         "title": party["title"],
@@ -1450,14 +1455,18 @@ def _party_summary(party: dict[str, Any]) -> dict[str, Any]:
         "place_count": party["place_count"],
         "is_member": bool(party.get("is_member")),
         "deep_link": f"pinmap://party/{party['invite_code']}",
-        "share_text": _party_share_text(party, party["member_count"]),
+        "share_text": _party_share_text(party, party["member_count"], base_url),
     }
+    if base:
+        summary["share_url"] = f"{base}/party/{party['invite_code']}"
+    return summary
 
 
 def _party_detail(
     party: dict[str, Any],
     ctx: auth.AuthContext,
     viewer_key: str | None = None,
+    base_url: str | None = None,
 ) -> dict[str, Any]:
     """파티 상세: 멤버·후보·득표·취향 매칭. 계정 id·다른 사람 장소 id 는 내보내지 않는다."""
     is_member = bool(ctx.owner_id) and db.party_member(party["id"], ctx.owner_id) is not None
@@ -1492,7 +1501,7 @@ def _party_detail(
         others.extend(places)
     match = party_match.match_places(my_places, others) if ctx.owner_id else None
 
-    summary = _party_summary({**party, "is_member": is_member})
+    summary = _party_summary({**party, "is_member": is_member}, base_url)
     return {
         **summary,
         "viewer": {
@@ -1516,6 +1525,7 @@ def _require_party_member(party: dict[str, Any], ctx: auth.AuthContext) -> dict[
 @app.post("/api/parties", status_code=201, tags=["party"])
 def create_party(
     payload: PartyCreate,
+    request: Request,
     ctx: Annotated[auth.AuthContext, Depends(auth_context)],
 ) -> dict[str, Any]:
     """파티(모임)를 만들고 초대 코드를 발급한다. 만든 사람은 바로 첫 멤버가 된다."""
@@ -1527,31 +1537,38 @@ def create_party(
         meet_date=payload.meet_date,
         display_name=user.get("display_name"),
     )
-    return _party_detail(party, ctx)
+    return _party_detail(party, ctx, base_url=str(request.base_url))
 
 
 @app.get("/api/parties", tags=["party"])
-def list_parties(ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, Any]:
+def list_parties(
+    request: Request, ctx: Annotated[auth.AuthContext, Depends(auth_context)]
+) -> dict[str, Any]:
     """내가 만들었거나 참여한 파티 목록(최신 순)."""
     user = require_user(ctx)
-    items = [_party_summary({**party, "is_member": True}) for party in db.list_parties(user["id"])]
+    base_url = str(request.base_url)
+    items = [
+        _party_summary({**party, "is_member": True}, base_url) for party in db.list_parties(user["id"])
+    ]
     return {"items": items, "total": len(items)}
 
 
 @app.get("/api/parties/{code}", tags=["party"])
 def get_party(
     code: str,
+    request: Request,
     ctx: Annotated[auth.AuthContext, Depends(optional_auth_context)],
     viewer_key: str | None = Query(default=None, max_length=80, description="초대 없이 미리 보는 기기 키"),
 ) -> dict[str, Any]:
     """초대 코드로 파티를 연다. 로그인 전에도 후보와 득표를 **미리 구경**할 수 있다."""
     party = _party_code_or_404(code)
-    return _party_detail(party, ctx, viewer_key)
+    return _party_detail(party, ctx, viewer_key, base_url=str(request.base_url))
 
 
 @app.post("/api/parties/{code}/join", tags=["party"])
 def join_party(
     code: str,
+    request: Request,
     ctx: Annotated[auth.AuthContext, Depends(auth_context)],
     payload: PartyJoinRequest | None = None,
 ) -> dict[str, Any]:
@@ -1560,13 +1577,18 @@ def join_party(
     party = _party_code_or_404(code)
     db.join_party(party["id"], user["id"], (payload.display_name if payload else None) or user.get("display_name"))
     refreshed = db.get_party(party["id"]) or party
-    return {"joined": True, "message": f"'{refreshed['title']}' 파티에 참여했어요!", **_party_detail(refreshed, ctx)}
+    return {
+        "joined": True,
+        "message": f"'{refreshed['title']}' 파티에 참여했어요!",
+        **_party_detail(refreshed, ctx, base_url=str(request.base_url)),
+    }
 
 
 @app.post("/api/parties/{code}/places", status_code=201, tags=["party"])
 def add_party_place(
     code: str,
     payload: PartyPlaceCreate,
+    request: Request,
     ctx: Annotated[auth.AuthContext, Depends(auth_context)],
 ) -> JSONResponse:
     """파티원이 내 저장 장소(또는 새 장소)를 후보로 올린다. 같은 가게는 한 번만 올라간다."""
@@ -1618,7 +1640,11 @@ def add_party_place(
     message = "파티에 올렸어요!" if result["created"] else "이미 파티에 있는 곳이에요."
     return JSONResponse(
         status_code=201 if result["created"] else 200,
-        content={** _party_detail(refreshed, ctx), "created": result["created"], "message": message},
+        content={
+            **_party_detail(refreshed, ctx, base_url=str(request.base_url)),
+            "created": result["created"],
+            "message": message,
+        },
     )
 
 
@@ -1730,6 +1756,44 @@ def shared_map_page(slug: str, request: Request):
         include_notes=collection["include_notes"],
     )
     return HTMLResponse(html_body)
+
+
+@app.get("/party/{code}", include_in_schema=False, response_class=HTMLResponse)
+def party_invite_page(code: str, request: Request):
+    """파티 초대 웹 페이지. 카톡 미리보기에 파티 이름·초대 코드가 뜨고, 앱 딥링크로 이어진다."""
+    party = db.get_party_by_code(code)
+    if party is None:
+        return HTMLResponse(
+            invite_page.render_invite_missing_page(
+                str(request.base_url), "초대 코드가 만료됐거나 주소가 잘못됐어요."
+            ),
+            status_code=404,
+        )
+    items = db.party_items(party["id"])
+    return HTMLResponse(invite_page.render_party_page(party, items, str(request.base_url)))
+
+
+@app.get("/join", include_in_schema=False, response_class=HTMLResponse)
+def referral_invite_page(request: Request, ref: str | None = None):
+    """추천코드 초대 웹 페이지. 앱이 없어도 코드가 보이고, 앱이 있으면 바로 연다."""
+    code = db.normalize_referral_code(ref)
+    if code is None:
+        return HTMLResponse(
+            invite_page.render_invite_missing_page(
+                str(request.base_url), "추천코드가 비었거나 형식이 맞지 않아요."
+            ),
+            status_code=404,
+        )
+    return HTMLResponse(invite_page.render_referral_page(code, str(request.base_url)))
+
+
+@app.get("/party", include_in_schema=False)
+def party_invite_redirect() -> JSONResponse:
+    """`/party`만 열면 코드가 없다는 걸 JSON이 아니라 안내로 알린다."""
+    return JSONResponse(
+        status_code=400,
+        content={"error": {"code": "party_code_required", "message": "초대 코드가 필요해요. 예: /party/k7m2q9"}},
+    )
 
 
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
