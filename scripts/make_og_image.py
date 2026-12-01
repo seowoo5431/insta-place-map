@@ -8,7 +8,7 @@
     python scripts/make_og_image.py --out /tmp/x.png
 
 - 글자는 넣지 않는다(한글 폰트가 없는 환경에서도 같은 결과가 나오게).
-- 색은 브랜드 팔레트(화이트→소프트 민트 바탕, 민트, 피치 코랄)를 따르고,
+- 색은 브랜드 팔레트(화이트→소프트 블러시 바탕, 로즈, 피치 코랄)를 따르고,
   가운데에는 앱 아이콘(`app/static/icon.png`)을 그대로 얹어 어떤 화면에서 봐도 앱과 같은 얼굴이 뜨게 한다.
 - Pillow 는 개발 도구 전용이라 requirements 에는 넣지 않는다(생성된 PNG 만 저장소에 둔다).
 """
@@ -24,8 +24,8 @@ SIZE = (1200, 630)  # 카카오톡·트위터 카드 권장 비율(1.91:1)
 SCALE = 2  # 계단 현상을 줄이려고 2배로 그린 뒤 줄인다.
 
 TOP_COLOR = (255, 255, 255)  # 순백
-BOTTOM_COLOR = (216, 242, 229)  # 소프트 민트
-MINT = (47, 158, 117)  # 민트
+BOTTOM_COLOR = (252, 226, 231)  # 소프트 블러시
+ROSE = (206, 122, 148)  # 로즈(산책 경로 점선·카드 그림자)
 PIN = (255, 123, 107)  # 피치 코랄
 PIN_DEEP = (242, 75, 67)  # 지도 핀 레드
 
@@ -57,7 +57,7 @@ def _dots(layer: ImageDraw.ImageDraw, route: list[tuple[float, float]], width: i
             y0 = start[1] + (end[1] - start[1]) * t0
             x1 = start[0] + (end[0] - start[0]) * t1
             y1 = start[1] + (end[1] - start[1]) * t1
-            layer.line([(x0, y0), (x1, y1)], fill=(*MINT, 80), width=width)
+            layer.line([(x0, y0), (x1, y1)], fill=(*ROSE, 80), width=width)
 
 
 def build(out_path: Path, icon_path: Path) -> Path:
@@ -94,7 +94,7 @@ def build(out_path: Path, icon_path: Path) -> Path:
     ImageDraw.Draw(shadow).rounded_rectangle(
         [card_x, card_y + int(card * 0.04), card_x + card, card_y + card + int(card * 0.04)],
         radius=int(card * 0.24),
-        fill=(*MINT, 70),
+        fill=(*ROSE, 70),
     )
     overlay = Image.alpha_composite(overlay, shadow.filter(ImageFilter.GaussianBlur(int(14 * SCALE))))
     layer = ImageDraw.Draw(overlay)

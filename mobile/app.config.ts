@@ -98,7 +98,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     versionCode: 1,
     adaptiveIcon: {
       foregroundImage: './assets/adaptive-icon.png',
-      backgroundColor: '#DFF5E9',
+      backgroundColor: '#FDE9EC',
     },
     permissions: [
       'INTERNET',
