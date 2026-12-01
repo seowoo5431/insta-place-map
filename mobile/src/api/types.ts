@@ -98,6 +98,8 @@ export interface DraftPlace {
   region?: string | null;
   address?: string | null;
   category?: Category;
+  /** 표준 카테고리 아래 세부 업종(예: 베이커리·브런치·술집·전시·팝업). 목록 필터에는 쓰지 않는다. */
+  category_detail?: string | null;
   menus?: MenuItem[];
   summary?: string | null;
   tags?: string[];
@@ -121,6 +123,7 @@ export type FetchedSource =
   | 'generic_og'
   | 'instagram_blocked'
   | 'youtube_og'
+  | 'youtube_oembed'
   | 'youtube_partial'
   | 'youtube_failed'
   | 'naver_blog_og'
@@ -151,10 +154,22 @@ export interface ExtractSignals {
   name_source: string;
   matched_district?: string | null;
   hashtags?: string[];
+  hashtag_regions?: string[];
+  category_detail?: string | null;
+  candidate_count?: number;
+  oembed_used?: boolean;
+  youtube_channel?: string | null;
   og_title?: string | null;
   station_line?: string | null;
   station_exit?: string | null;
   confidence_breakdown?: Record<string, number>;
+}
+
+export interface ExtractCandidate {
+  name: string;
+  region?: string | null;
+  source?: string;
+  confidence?: number;
 }
 
 export interface ExtractResponse {
@@ -163,6 +178,8 @@ export interface ExtractResponse {
   source_platform?: SourcePlatform | string;
   source_label?: string;
   confidence: number;
+  /** 이름이 모호할 때 서버가 함께 내려주는 다른 후보(최대 3개). */
+  candidates?: ExtractCandidate[];
   warnings: string[];
   signals: ExtractSignals;
   needs_review: string[];

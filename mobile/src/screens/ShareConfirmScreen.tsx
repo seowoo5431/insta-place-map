@@ -26,6 +26,7 @@ import {
   CATEGORIES,
   describeShareSource,
   formValuesFromDraft,
+  needsCaptionForExtract,
   type DraftFormValues,
   type FieldErrors,
 } from '../utils/shareInput';
@@ -176,6 +177,9 @@ export function ShareConfirmScreen({
   // 서버가 판별한 출처가 우선, 없으면 공유 시트에서 읽은 링크로 판별한다.
   const platform = state.extract?.source_platform ?? state.payload?.platform ?? null;
   const platformLabel = sourcePlatformLabel(platform);
+  // 로그인 벽으로 부분 성공해도 캡션을 더하면 정확해진다 → 같은 카드로 다시 추출한다.
+  const captionNudge = needsCaptionForExtract(state.extract) && !state.needsCaption;
+  const candidates = state.extract?.candidates ?? [];
 
   return (
     <KeyboardAvoidingView
@@ -231,10 +235,12 @@ export function ShareConfirmScreen({
           </View>
         ) : null}
 
-        {state.needsCaption ? (
+        {state.needsCaption || captionNudge ? (
           <View style={[styles.card, shadow.card]}>
             <View style={styles.sectionHead}>
-              <Text style={styles.sectionTitle}>캡션을 붙여넣어 주세요</Text>
+              <Text style={styles.sectionTitle}>
+                {captionNudge ? '캡션(본문)도 같이 붙여넣으면 더 정확해요' : '캡션을 붙여넣어 주세요'}
+              </Text>
               <Text style={styles.sectionHint}>
                 {platformLabel ? `${platformLabel} 본문을 못 읽으면 캡션을 붙여넣어 주세요` : '링크에서 본문을 못 읽으면 캡션을 붙여넣어 주세요'}
               </Text>
@@ -248,11 +254,11 @@ export function ShareConfirmScreen({
               style={styles.captionInput}
             />
             <Button
-              label="후보 위치 다시 찾기"
+              label={captionNudge ? '캡션 넣고 다시 추출' : '후보 위치 다시 찾기'}
               onPress={() => onRetryWithCaption(caption)}
               variant="secondary"
               size="sm"
-              icon="search"
+              icon={captionNudge ? 'sparkles' : 'search'}
               disabled={caption.trim().length === 0}
             />
           </View>
@@ -292,6 +298,26 @@ export function ShareConfirmScreen({
                 error={fieldErrors.name ?? null}
                 maxLength={60}
               />
+              {candidates.length > 0 ? (
+                <View style={styles.candidateRow}>
+                  <Text style={styles.candidateHint}>다른 후보</Text>
+                  {candidates.map((candidate) => (
+                    <Pressable
+                      key={candidate.name}
+                      accessibilityRole="button"
+                      accessibilityLabel={`후보 ${candidate.name} 선택`}
+                      onPress={() => {
+                        update('name', candidate.name);
+                        if (candidate.region) update('region', candidate.region);
+                        setNotice('후보 이름으로 채웠어요.');
+                      }}
+                      style={styles.candidateChip}
+                    >
+                      <Text style={styles.candidateChipText}>{candidate.name}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              ) : null}
               <View style={styles.row2}>
                 <View style={styles.flex1}>
                   <Field
@@ -332,6 +358,9 @@ export function ShareConfirmScreen({
                   );
                 })}
               </View>
+              {state.extract?.draft.category_detail ? (
+                <Text style={styles.sectionHint}>세부 업종: {state.extract.draft.category_detail}</Text>
+              ) : null}
 
               <Field
                 label="주소"
@@ -548,6 +577,17 @@ const styles = StyleSheet.create({
   warning: { ...typography.micro, color: colors.warn, fontWeight: '400', lineHeight: 16 },
   row2: { flexDirection: 'row', gap: spacing.sm },
   flex1: { flex: 1 },
+  candidateRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
+  candidateHint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
+  candidateChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.surfaceMuted,
+  },
+  candidateChipText: { ...typography.small, color: colors.inkSoft, fontWeight: '600' },
   label: { ...typography.small, color: colors.inkSoft, fontWeight: '600' },
   categoryRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   categoryChip: {

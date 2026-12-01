@@ -59,11 +59,45 @@ CATEGORY_RULES: list[tuple[str, list[str]]] = [
             "갈비", "삼겹", "찌개", "덮밥", "정식", "스키야키", "쌀국수", "포차", "분식"]),
 ]
 
+# 다섯 가지 표준 카테고리(식당·카페·디저트·바·기타)는 그대로 두고, 그 아래 세부 업종만 덧붙인다.
+# 기존 저장·필터 API와 호환되도록 `category` 값은 절대 늘리지 않는다.
+CATEGORY_DETAIL_RULES: list[tuple[str, str, list[str]]] = [
+    ("술집", "바", ["술집", "이자카야", "포차", "호프", "주점", "칵테일바", "와인바", "하이볼", "사케", "오뎅"]),
+    ("베이커리", "디저트", ["베이커리", "빵집", "제과", "소금빵", "크루아상", "스콘", "베이글", "식빵", "케이크"]),
+    ("브런치", "카페", ["브런치", "에그베네딕트", "팬케이크", "프렌치토스트", "샌드위치", "토스트"]),
+    ("전시·팝업", "기타", ["전시", "팝업", "팝업스토어", "갤러리", "미술관", "아트", "굿즈"]),
+    ("디저트", "디저트", ["디저트", "도넛", "마카롱", "빙수", "젤라또", "타르트", "쿠키"]),
+]
+CATEGORY_DETAIL_ORDER = [detail for detail, _category, _words in CATEGORY_DETAIL_RULES]
+
+# 해시태그 안의 업종 토큰 -> (표준 카테고리, 세부 업종). 긴 토큰을 먼저 본다.
+HASHTAG_CATEGORY_TOKENS: dict[str, tuple[str, str | None]] = {
+    "카페투어": ("카페", None), "카페스타그램": ("카페", None), "카페": ("카페", None),
+    "커피": ("카페", None), "로스터리": ("카페", None),
+    "맛집추천": ("식당", None), "맛집": ("식당", None), "식당": ("식당", None),
+    "디저트": ("디저트", "디저트"), "베이커리": ("디저트", "베이커리"), "빵집": ("디저트", "베이커리"),
+    "도넛": ("디저트", "디저트"), "케이크": ("디저트", "디저트"),
+    "술집": ("바", "술집"), "포차": ("바", "술집"), "이자카야": ("바", "술집"), "호프": ("바", "술집"),
+    "와인바": ("바", "술집"), "칵테일": ("바", "술집"),
+    "브런치": ("카페", "브런치"),
+    "팝업스토어": ("기타", "전시·팝업"), "팝업": ("기타", "전시·팝업"), "전시": ("기타", "전시·팝업"),
+}
+# 해시태그에서 지역·업종을 빼고 남은 글자가 가게명일 수도, 아닐 수도 있다. 이 말은 버린다.
+HASHTAG_NOISE_WORDS = (
+    "투어", "추천", "리스트", "코스", "데이트", "후기", "리뷰", "정리", "모음", "브이로그", "vlog",
+    "신상", "핫플", "인스타", "감성", "일상", "오늘", "주말", "여행", "스타그램", "존맛", "웨이팅",
+    "가성비", "분위기", "야경", "사진", "데일리", "기록", "거리", "골목", "근처", "주변", "맛집", "카페",
+    "셀카", "소통", "좋아요", "반려", "동네", "로컬", "맛스타", "먹스타", "샷", "스팟", "지도",
+    "shorts", "쇼츠", "reels", "릴스", "tiktok", "틱톡", "youtube", "유튜브", "instagram", "인스타그램",
+)
+
 EMOJI_PATTERN = re.compile(
     "[" "\U0001F300-\U0001FAFF" "\U00002600-\U000027BF" "\U0001F1E6-\U0001F1FF"
     "\U00002B00-\U00002BFF" "\U0000FE0F" "\U0000200D" "]+"
 )
-MARKER_PATTERN = re.compile(r"^\s*(?:[📍📌⭐🌟✔✅🔹🔸▫▪•※▶]|-\s)\s*")
+# 캡션에서 가게 소개 줄을 여는 표식. 📍·🏠·📌·🗺️·▪️·•·▶ 모두 같은 역할이라 한 표로 본다.
+MARKER_SYMBOLS = "📍📌🏠🏡🗺⭐🌟✨🔹🔸▫▪•◦※▶▸►→➡✔✅☑"
+MARKER_PATTERN = re.compile(rf"^\s*(?:[{MARKER_SYMBOLS}]|[-–—]\s|>\s)\s*")
 HASHTAG_PATTERN = re.compile(r"#([0-9A-Za-z가-힣_]+)")
 MENTION_PATTERN = re.compile(r"@[A-Za-z0-9._]+")
 URL_PATTERN = re.compile(r"https?://\S+")
@@ -88,10 +122,18 @@ STATION_BLACKLIST = {
     "지하철역", "기차역", "버스역", "환승역", "정류장",
 }
 
+LABEL_AFTER = (
+    r"(?:주소|위치|지역|오시는\s*길|영업|영업시간|전화|연락처|문의|메뉴|가격|주차|예약|휴무|인스타|사이트|지도|홈페이지)"
+)
 NAME_LABEL_PATTERNS = [
-    re.compile(r"(?:상호명|상호|가게\s*이름|가게명|매장명|업체명|이름)\s*[:：\-]\s*(.+)$", re.M),
+    re.compile(
+        rf"(?:상호명|상호|가게\s*이름|가게명|매장명|업체명|장소명|이름)\s*[:：\-]\s*(.+?)"
+        rf"(?=\s*(?:{LABEL_AFTER})\s*[:：]|\s*[/|·]\s*|$)",
+        re.M,
+    ),
     re.compile(r"(?:상호명|상호|가게\s*이름|가게명|매장명|업체명)\s+(.{2,25})$", re.M),
 ]
+LABEL_REGION_PATTERN = re.compile(r"(?:위치|지역|동네|장소)\s*[:：]\s*([^\n|]{2,30})", re.M)
 QUOTED_PATTERN = re.compile(r"['\"“”‘’]([^'\"“”‘’\n]{2,24})['\"“”‘’]")
 _SIDO = "서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주"
 _DISTRICT_PART = r"(?:\s+[가-힣]{1,10}(?:시|군|구)){0,3}"
@@ -708,14 +750,74 @@ def fetch_page_meta(url: str) -> dict[str, Any]:
     return {"ok": True, "status": resp.status_code, "meta": meta, "html": page, "final_url": final_url}
 
 
+YOUTUBE_OEMBED_URL = "https://www.youtube.com/oembed"
+OEmbedFetcher = Callable[[str], dict[str, Any]]
+
+
+def fetch_youtube_oembed(video_url: str) -> dict[str, Any]:
+    """유튜브 공식 oEmbed(무료·키 불필요)로 제목·채널명을 받는다.
+
+    HTML 메타가 로그인벽·빈값으로 막힐 때의 보조 경로다. 4xx는 재시도하지 않고
+    (`get_with_retry` 규칙) 바로 실패로 돌려, 새 경고 문구가 기존 흐름을 막지 않는다.
+    """
+    query = urlencode({"url": video_url, "format": "json"})
+    try:
+        from ..http_retry import get_with_retry
+
+        resp = get_with_retry(
+            f"{YOUTUBE_OEMBED_URL}?{query}",
+            headers={"Accept": "application/json", "Accept-Language": "ko-KR,ko;q=0.9"},
+            timeout=5.0,
+            follow_redirects=True,
+        )
+    except Exception as exc:  # noqa: BLE001 - 네트워크 실패는 정상 흐름의 일부
+        return {"ok": False, "reason": "network", "detail": str(exc)[:120]}
+    if resp.status_code >= 400:
+        return {"ok": False, "reason": "http", "status": resp.status_code}
+    try:
+        data = resp.json()
+    except ValueError:
+        return {"ok": False, "reason": "bad_json"}
+    if not isinstance(data, dict):
+        return {"ok": False, "reason": "bad_json"}
+    title = _squash(html.unescape(str(data.get("title") or "")))
+    author = _squash(html.unescape(str(data.get("author_name") or "")))
+    if not title:
+        return {"ok": False, "reason": "empty"}
+    return {
+        "ok": True,
+        "title": title,
+        "author_name": author or None,
+        "thumbnail_url": data.get("thumbnail_url"),
+    }
+
+
 def _caption_from_description(description: str) -> str:
-    """"1,234 likes, 56 comments - user (@id) on Instagram: "캡션"" 형태를 벗겨낸다."""
-    text = description.strip()
-    marker = re.search(r"on Instagram[^:]*:\s*", text, re.I)
+    """인스타 `og:description` 에서 `on Instagram: "캡션"` 껍데기를 벗긴다.
+
+    - `1,234 likes, 56 comments - 어니언 (@onion) on Instagram: "…"`
+    - `… on Instagram` 까지만 있고 따옴표가 없는 경우
+    - og 설명은 한 줄로 눌려 오면서 줄바꿈이 `\\n` 리터럴로 남는다 → 진짜 줄바꿈으로 되돌린다.
+    """
+    text = html.unescape(description or "").strip()
+    if not text:
+        return ""
+    marker = re.search(r"on\s+Instagram\b[^\n]{0,80}?[:：]\s*", text, re.I)
     if marker:
         text = text[marker.end():]
-    text = text.strip().strip('"').strip("“”")
-    return text
+    else:
+        loose = re.search(r"on\s+Instagram\b\s*[-–—|]?\s*", text, re.I)
+        if loose:
+            text = text[loose.end():]
+    text = text.strip()
+    # 앞뒤에 겹쳐 온 따옴표(\"\"…)를 두 번까지 벗긴다.
+    for mark in ('"', "“", "”", "`"):
+        text = text.strip().strip(mark).strip()
+    # 눌린 개행·탭·이스케이프 복원. 실제 개행은 그대로 둔다.
+    text = text.replace('\\"', '"').replace("\\\\", "\\")
+    text = text.replace("\\r\\n", "\n").replace("\\n", "\n").replace("\\t", " ")
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    return text.strip().strip('"“”`').strip()
 
 
 # --------------------------------------------------------------------------- #
@@ -771,16 +873,18 @@ def _name_from_title_segments(text: str) -> tuple[str | None, str | None]:
         region: str | None = None
         bracket = re.match(r"^\[([^\]]{1,12})\]\s*(.+)$", segment)
         if bracket:
-            region = normalize_region(bracket.group(1))
+            region = _known_region(bracket.group(1))
             segment = bracket.group(2)
         # 메뉴 가격·해시태그 이후는 이름이 아니다.
         segment = re.split(r"\d[\d,]*\s*원", segment)[0].strip()
         if region is None:
             for district, position in geocode.find_districts(segment):
                 if position == 0:
-                    region = district
+                    region = normalize_region(district)
                     segment = segment[len(district):].strip(" -,:·")
                     break
+        # "성수동 맛집 어니언"처럼 지역 뒤 업종 표시는 이름이 아니다("카페 노티드" 같은 상호는 남긴다).
+        segment = re.sub(r"^(?:맛집|맛집추천|술집|맛집탐방|핫플|핫플레이스)\s+", "", segment).strip()
         segment = TITLE_TAIL_NOISE.sub("", segment).strip(" -,:·")
         segment = BIZ_SUFFIX.sub("", segment).strip()
         candidate = _valid_name(segment)
@@ -975,6 +1079,73 @@ def _hashtags(text: str) -> list[str]:
     return [match.group(1) for match in HASHTAG_PATTERN.finditer(text)]
 
 
+HASHTAG_TOKENS_BY_LENGTH = sorted(HASHTAG_CATEGORY_TOKENS, key=len, reverse=True)
+
+
+def _region_from_hashtag(tag: str) -> tuple[str | None, str]:
+    """`성수카페` → (`성수동`, `카페`). 상권 사전의 긴 이름부터 본다."""
+    for name in geocode.DISTRICT_NAMES:
+        if tag.startswith(name):
+            return name, tag[len(name):]
+    for alias in sorted(geocode.ALIASES, key=len, reverse=True):
+        if tag.startswith(alias):
+            return geocode.ALIASES[alias], tag[len(alias):]
+    return None, tag
+
+
+def _hashtag_hints(hashtags: list[str]) -> dict[str, Any]:
+    """한국어 해시태그에서 지역·카테고리·세부 업종·상호 힌트를 캔다.
+
+    `#성수카페` → 지역 성수동·카페 / `#연남동맛집` → 지역 연남동·식당 /
+    `#대전성심당` → 지역 대전·상호 후보 성심당. 상호는 확신이 낮아 후보로만 쓴다.
+    """
+    regions: list[str] = []
+    categories: list[tuple[str, str]] = []
+    details: list[str] = []
+    names: list[str] = []
+    for raw in hashtags:
+        tag = re.sub(r"[^0-9A-Za-z가-힣]", "", raw or "")
+        if len(tag) < 2:
+            continue
+        region, rest = _region_from_hashtag(tag)
+        if region and region not in regions:
+            regions.append(region)
+        for token in HASHTAG_TOKENS_BY_LENGTH:
+            if token in rest:
+                category, detail = HASHTAG_CATEGORY_TOKENS[token]
+                rest = rest.replace(token, "", 1)
+                categories.append((category, token))
+                if detail and detail not in details:
+                    details.append(detail)
+                break
+        rest = rest.strip()
+        if len(rest) < 2 or rest.isdigit():
+            continue
+        if any(word in rest for word in HASHTAG_NOISE_WORDS):
+            continue
+        if any(word in rest for word in GENERIC_NAME_WORDS):
+            continue
+        name = _valid_name(rest)
+        if not name or " " in name or _looks_like_sentence(name):
+            continue
+        if name not in names:
+            names.append(name)
+    region_category = None
+    if categories:
+        order = [category for category, _words in CATEGORY_RULES] + ["기타"]
+        counts: dict[str, int] = {}
+        for category, _token in categories:
+            counts[category] = counts.get(category, 0) + 1
+        region_category = sorted(counts.items(), key=lambda item: (-item[1], order.index(item[0])))[0][0]
+    return {
+        "regions": regions,
+        "category": region_category,
+        "details": details,
+        "names": names[:3],
+        "tags": [token for _category, token in categories],
+    }
+
+
 def _looks_like_sentence(line: str) -> bool:
     stripped = line.strip()
     if len(stripped) > 26:
@@ -991,41 +1162,112 @@ def _valid_name(candidate: str | None) -> str | None:
         return None
     name = _squash(_clean_emoji(candidate).strip(" -:/[]()<>\"'·•"))
     name = re.sub(r"^(?:가게|매장|상호)\s*", "", name)
-    # "카페 어니언" 처럼 업종 단어가 이름의 일부인 경우가 많아, 너무 길 때만 떼어낸다.
+    # "카페 어니언" 처럼 업종 단어가 이름의 일부인 경우가 많아, 너무 길 때만 떼어 낸다.
     if len(name) > 12:
         name = re.sub(r"\s*(?:카페|식당|맛집)$", "", name).strip()
     if not 2 <= len(name) <= 30:
         return None
     if name.count(" ") > 5:
         return None
+    # "아메리카노 5,500원"·"주소: …"처럼 이름이 아닌 줄
+    if re.search(r"\d[\d,]*\s*원", name):
+        return None
+    if ":" in name or "：" in name:
+        return None
     if name.lower() in {"instagram", "인스타그램", "오늘의 맛집"}:
         return None
     return name
 
 
-def _name_from_marker(text: str) -> tuple[str | None, str | None]:
-    """📍 같은 마커로 시작하는 줄은 대부분 가게 소개 첫 줄이라 신뢰도가 높다."""
-    for raw_line in text.splitlines():
-        line = HASHTAG_PATTERN.sub(" ", raw_line).strip()
+INTRO_WORDS = (
+    "오늘", "요즘", "이번", "어제", "주말", "다녀", "방문", "소개", "추천", "새로", "신상",
+    "여기", "이곳", "저기", "근처", "주변", "갔다", "왔어", "가봤", "먹고", "꿀팁",
+)
+
+
+def _looks_like_intro(line: str) -> bool:
+    """가게명이 아니라 소개하는 말뭉치: "오늘 다녀온 곳", "성수 팝업 다녀왔어요"."""
+    text = (line or "").strip()
+    return any(word in text for word in INTRO_WORDS)
+
+
+# 마커 줄이 가게명이 아니라 라벨인 경우(예: `📍 위치`).
+MARKER_BODY_STOPWORDS = {
+    "위치", "주소", "장소", "가게", "매장", "상호", "상호명", "업체명", "오시는길", "오시는 길",
+    "영업시간", "영업", "메뉴", "지도", "링크", "정보", "소개", "참고", "여기", "이곳",
+    "카페", "식당", "맛집", "디저트", "술집", "브런치", "베이커리",
+}
+
+
+def _marker_bodies(text: str) -> list[str]:
+    """📍·🏠·▪️ 같은 마커로 시작하는 줄의 본문만 모은다."""
+    bodies: list[str] = []
+    for raw_line in (text or "").splitlines():
+        line = _squash(HASHTAG_PATTERN.sub(" ", raw_line))
         if not line or not MARKER_PATTERN.match(line):
             continue
-        body = MARKER_PATTERN.sub("", line)
-        body = _squash(_clean_emoji(body))
+        body = _squash(_clean_emoji(MARKER_PATTERN.sub("", line)))
+        if body:
+            bodies.append(body)
+    return bodies
+
+
+def _known_region(value: str | None) -> str | None:
+    """상권 사전에 있는 지역만 정식명으로 돌려준다(`(2인)` 같은 괄호를 지역으로 오인하지 않게)."""
+    if not value:
+        return None
+    normalized = normalize_region(value)
+    if normalized and normalized in geocode.DISTRICTS:
+        return normalized
+    return None
+
+
+def _name_from_marker(text: str) -> tuple[str | None, str | None, str | None]:
+    """📍 같은 마커로 시작하는 줄에서 (가게명, 지역, 주소).
+
+    주소가 줄에 함께 있으면 주소를 떼어 내고 남은 글자를 가게명으로 본다.
+    `📍성수동 어니언 성수 | 서울 성동구 성수이로 78 2층` 같은 표기를 받는다.
+    """
+    address_hint: str | None = None
+    for raw in _marker_bodies(text):
+        body = raw
+        # 따옴표로 감싼 이름: `📍'카페 할아버지공장' 성수`
+        quoted = re.match(r"^[\"'“”‘’]([^\"'“”‘’]{2,24})[\"'“”‘’]\s*(.*)$", body)
+        quoted_name = _valid_name(quoted.group(1)) if quoted else None
+        if quoted:
+            body = _squash(quoted.group(2))
+        # 줄 끝의 괄호 지역: `어니언 성수 (성수동)`
+        paren_region = None
+        paren = re.search(r"[\[\(]([^\)\]]{1,12})[\]\)]\s*$", body)
+        if paren:
+            paren_region = _known_region(paren.group(1))
+            body = _squash(body[: paren.start()])
+
+        rest, found_address = _address_split(body)
+        if found_address:
+            address_hint = address_hint or found_address
+        body = _squash(rest)
+
         bracket = re.match(r"^\[([^\]]{1,12})\]\s*(.+)$", body)
-        region_hint = None
+        region_hint = paren_region
         if bracket:
-            region_hint = normalize_region(bracket.group(1))
+            region_hint = region_hint or _known_region(bracket.group(1))
             body = bracket.group(2)
         # "성수동 어니언" 처럼 지역이 앞에 붙은 경우 분리
         for district, _pos in geocode.find_districts(body):
             if body.startswith(district):
-                region_hint = region_hint or district
+                region_hint = region_hint or normalize_region(district)
                 body = body[len(district):].strip(" -·/|,")
                 break
+        body = _squash(body).strip(" -·/|,")
+        if quoted_name and not body:
+            return quoted_name, region_hint, address_hint
+        if body in MARKER_BODY_STOPWORDS:
+            continue
         name = _valid_name(body)
         if name and not _looks_like_sentence(name):
-            return name, region_hint
-    return None, None
+            return name, region_hint, address_hint
+    return None, None, address_hint
 
 
 def _name_from_label(text: str) -> str | None:
@@ -1035,6 +1277,21 @@ def _name_from_label(text: str) -> str | None:
             name = _valid_name(match.group(1))
             if name:
                 return name
+    return None
+
+
+def _region_from_label(text: str) -> str | None:
+    """`위치: 성수동` · `지역: 연남동` 같은 라벨에서 동네를 집는다."""
+    for match in LABEL_REGION_PATTERN.finditer(text or ""):
+        value = _squash(LABEL_STOP_WORDS.split(match.group(1))[0]).strip(" ,-")
+        if not value:
+            continue
+        known = _known_region(value)
+        if known:
+            return known
+        found = geocode.find_districts(value)
+        if found:
+            return normalize_region(found[0][0])
     return None
 
 
@@ -1078,10 +1335,18 @@ def _name_after_region(text: str) -> tuple[str | None, str | None]:
             idx = remainder.find(stop)
             if idx > 1:
                 remainder = remainder[:idx]
+        remainder = re.sub(r"^(?:맛집|맛집추천|술집|핫플)\s+", "", remainder).strip()
+        remainder = TITLE_TAIL_NOISE.sub("", remainder).strip(" -,:·")
         name = _valid_name(remainder)
         if name and not _looks_like_sentence(name):
             return name, region
     return None, None
+
+
+def _ends_with_generic_word(line: str) -> bool:
+    """`성수 맛집`·`카페`처럼 업종·수식어로 끝나는 줄은 가게명이 아니다(`카페 노티드`는 통과)."""
+    words = (line or "").split()
+    return bool(words) and words[-1] in GENERIC_NAME_WORDS
 
 
 def _name_from_first_line(text: str) -> str | None:
@@ -1091,14 +1356,64 @@ def _name_from_first_line(text: str) -> str | None:
             continue
         if line.startswith(("http", "#")):
             continue
-        if _looks_like_sentence(line):
+        if _looks_like_sentence(line) or _looks_like_intro(line):
             continue
-        if any(word in line for word in GENERIC_NAME_WORDS):
+        if _ends_with_generic_word(line):
+            continue
+        # 주소만 있는 줄(예: 마커에 주소만 적힌 경우)은 가게명이 아니다.
+        if _address_from(line) or _loose_address(line):
             continue
         name = _valid_name(line)
         if name:
             return name
     return None
+
+
+def _same_place_name(candidate: str, name: str | None, region: str | None) -> bool:
+    """지역만 붙은 같은 이름(`성수동 어니언 성수` vs `어니언 성수`)을 후보에서 걸러 낸다."""
+    if not name:
+        return False
+    left = _squash(candidate).replace(" ", "")
+    right = _squash(name).replace(" ", "")
+    if left == right:
+        return True
+    if region and left == _squash(f"{region} {name}").replace(" ", ""):
+        return True
+    return False
+
+
+def _collect_name_candidates(
+    body: str,
+    raw_text: str,
+    hashtag_hints: dict[str, Any],
+    platform_hint: tuple[str | None, str | None, str | None],
+) -> list[dict[str, Any]]:
+    """추출 체인이 찾은 가게명 후보들. 모호할 때 사용자에게 함께 보여 준다."""
+    found: list[dict[str, Any]] = []
+
+    def add(name: str | None, region: str | None, source: str, confidence: float) -> None:
+        valid = _valid_name(name)
+        if not valid or _looks_like_sentence(valid):
+            return
+        if any(item["name"] == valid for item in found):
+            return
+        found.append({"name": valid, "region": region, "source": source, "confidence": confidence})
+
+    hint_name, hint_region, _hint_source = platform_hint
+    add(hint_name, hint_region, "platform_hint", 0.7)
+    marker_name, marker_region, _marker_address = _name_from_marker(raw_text)
+    add(marker_name, marker_region, "marker", 0.95)
+    add(_name_from_label(body), None, "label", 0.9)
+    bracket_name, bracket_region = _name_from_bracket(body)
+    add(bracket_name, bracket_region, "bracket", 0.85)
+    add(_name_from_quote(body), None, "quote", 0.8)
+    region_name, region_first = _name_after_region(body)
+    add(region_name, region_first, "region_first", 0.72)
+    add(_name_from_first_line(body), None, "first_line", 0.55)
+    hashtag_region = (hashtag_hints.get("regions") or [None])[0]
+    for candidate in hashtag_hints.get("names") or []:
+        add(candidate, hashtag_region, "hashtag", 0.45)
+    return found[:5]
 
 
 def _region_from_text(text: str, name: str | None = None) -> str | None:
@@ -1126,27 +1441,66 @@ def _category_from(text: str) -> tuple[str, float]:
     return best, confidence
 
 
+def _category_detail_from(text: str, hashtag_details: list[str] | None = None) -> str | None:
+    """표준 카테고리 아래의 세부 업종(술집·베이커리·브런치·전시·팝업 등).
+
+    `category` 값은 그대로 두고 보조 힌트로만 쓴다.
+    """
+    counts: dict[str, int] = {}
+    for detail, _category, words in CATEGORY_DETAIL_RULES:
+        score = sum(text.count(word) for word in words)
+        if score:
+            counts[detail] = counts.get(detail, 0) + score
+    for detail in hashtag_details or []:
+        counts[detail] = counts.get(detail, 0) + 2
+    if not counts:
+        return None
+    return sorted(counts.items(), key=lambda item: (-item[1], CATEGORY_DETAIL_ORDER.index(item[0])))[0][0]
+
+
+def _category_for_detail(detail: str | None) -> str | None:
+    for name, category, _words in CATEGORY_DETAIL_RULES:
+        if name == detail:
+            return category
+    return None
+
+
+MENU_NAME_PREFIX = re.compile(r"^(?:가격|금액|판매가|메뉴|대표\s*메뉴|추천\s*메뉴|시그니처)\s*[:：\-]?\s*")
+MENU_PRICE_NO_WON = re.compile(
+    r"([가-힣A-Za-z][가-힣A-Za-z0-9·&+() ]{1,18}?)\s+(\d{1,3}(?:,\d{3})+)"
+    r"(?!\s*(?:원|명|개|번|년|월|일|시|분|km|g|ml))"
+)
+
+
 def _menus_from(text: str) -> list[dict[str, Any]]:
     menus: list[dict[str, Any]] = []
     seen: set[str] = set()
 
+    def add(raw_name: str, price: int | None) -> None:
+        name = MENU_NAME_PREFIX.sub("", _squash(raw_name)).strip(" ·-/|:,")
+        if not name or len(name) < 2:
+            return
+        if re.search(r"(년|월|일|시|분|명|개|likes|comments|좋아요|댓글|팔로우)", name, re.I):
+            return
+        if re.fullmatch(r"[\d\-\s.,]+", name):  # 전화번호/날짜/좋아요 수
+            return
+        if name in ("가격", "메뉴", "금액", "판매가", "대표", "추천", "시그니처", "영업시간", "영업", "주소", "위치"):
+            return
+        key = name.lower()
+        if key in seen:
+            return
+        seen.add(key)
+        menus.append({"name": name, "price": price})
+
     # (a) "이름 12,000원" 패턴
     for match in PRICE_PATTERN.finditer(text):
-        raw_name = _squash(match.group(1)).strip(" ·-/|:,")
         raw_price = int(match.group(2).replace(",", ""))
-        if not raw_name or len(raw_name) < 2:
-            continue
-        if re.search(r"(년|월|일|시|분|명|개|likes|comments|좋아요|댓글|팔로우)", raw_name, re.I):
-            continue
-        if re.fullmatch(r"[\d\-\s.,]+", raw_name):  # 전화번호/날짜/좋아요 수
-            continue
         if not 1_000 <= raw_price <= 300_000:
             continue
-        key = raw_name.lower()
-        if key in seen:
+        # "영업 3,000일째"·"3,000명 한정"처럼 가격이 아닌 숫자
+        if text[match.end(): match.end() + 1] in ("일", "월", "년", "시", "분", "명", "개", "번", "째"):
             continue
-        seen.add(key)
-        menus.append({"name": raw_name, "price": raw_price})
+        add(match.group(1), raw_price)
 
     # (b) 메뉴 라벨 아래 목록 ("아메리카노 · 크림라떼" 처럼 가격 없는 나열도 허용)
     label = re.search(r"^[\s>·\-]*(?:추천\s*메뉴|대표\s*메뉴|오늘의\s*메뉴|메뉴|시그니처|MENU)\s*[:：]\s*(.+)$", text, re.I | re.M)
@@ -1154,6 +1508,12 @@ def _menus_from(text: str) -> list[dict[str, Any]]:
         chunk = label.group(1)
         for part in re.split(r"[·,/|\n]", chunk):
             candidate = _squash(part)
+            priced = PRICE_PATTERN.search(candidate)
+            if priced:
+                price = int(priced.group(2).replace(",", ""))
+                if 1_000 <= price <= 300_000:
+                    add(candidate[: priced.start(2)], price)
+                    continue
             candidate = re.sub(r"\s*\d[\d,]*\s*원?$", "", candidate).strip()
             if not 2 <= len(candidate) <= 18:
                 continue
@@ -1161,11 +1521,14 @@ def _menus_from(text: str) -> list[dict[str, Any]]:
                 continue
             if candidate.endswith(("요", "다", "까", "죠")):
                 continue
-            key = candidate.lower()
-            if key in seen:
-                continue
-            seen.add(key)
-            menus.append({"name": candidate, "price": None})
+            add(candidate, None)
+
+    # (c) 메뉴 라벨이 있을 때만 `아메리카노 5,500`처럼 "원"을 뺀 가격을 받는다.
+    if label:
+        for match in MENU_PRICE_NO_WON.finditer(text):
+            price = int(match.group(2).replace(",", ""))
+            if 1_000 <= price <= 300_000:
+                add(match.group(1), price)
 
     return menus[:5]
 
@@ -1217,15 +1580,76 @@ def _summary_from(
     return f"{source_label}에서 저장한 장소" if source_label else "인스타에서 저장한 장소"
 
 
-def _address_from(text: str) -> str | None:
+LABEL_ADDRESS_PATTERN = re.compile(r"(?:주소|위치|오시는\s*길|주소지)\s*[:：]?\s*([^\n|]{6,60})", re.M)
+LABEL_STOP_WORDS = re.compile(r"(?:영업|전화|연락|문의|휴무|주차|예약|메뉴|가격|시간|☎|T\.)")
+
+
+def _loose_address(text: str) -> str | None:
+    """시·도가 빠진 도로명/지번 주소도 받는다. `성수이로 78 2층`, `성수동2가 272-1`.
+
+    "을지로2가"·"성수동 3번 출구"처럼 주소가 아닌 숫자를 붙잡지 않도록 뒤를 막는다.
+    """
+    tail = r"(?!\s*(?:가|번|층|개|명|분|시|일|월|년|호선))"
+    road = re.search(
+        rf"((?:[가-힣]{{2,10}}(?:구|시|군)\s+)?[가-힣]{{1,10}}[가-힣0-9]{{0,6}}(?:로|길)\s*\d{{1,5}}(?:-\d{{1,5}})?{tail}(?:\s*\d{{1,3}}층)?)",
+        text or "",
+    )
+    if road:
+        value = _squash(road.group(1)).strip(" ,")
+        if len(value) >= 5:
+            return value
+    lot = re.search(
+        rf"([가-힣]{{2,10}}(?:동|읍|면|리)\s*(?:\d{{1,4}}가\s*)?\d{{1,5}}(?:-\d{{1,5}})?{tail})",
+        text or "",
+    )
+    if lot:
+        value = _squash(lot.group(1)).strip(" ,")
+        if len(value) >= 6:
+            return value
+    return None
+
+
+def _full_address(text: str) -> str | None:
+    """시·도로 시작하는 정식 도로명·지번 주소만."""
     for pattern in ADDRESS_PATTERNS:
-        match = pattern.search(text)
+        match = pattern.search(text or "")
         if not match:
             continue
         address = _squash(match.group(1)).strip(" ,")
         if len(address) >= 8:
             return address
     return None
+
+
+def _labeled_address(text: str) -> str | None:
+    """`주소: 성동구 성수이로 78` 처럼 라벨 뒤에 온 주소."""
+    match = LABEL_ADDRESS_PATTERN.search(text or "")
+    if not match:
+        return None
+    value = _squash(LABEL_STOP_WORDS.split(match.group(1))[0]).strip(" ,-·/")
+    if len(value) < 6:
+        return None
+    return _full_address(value) or _loose_address(value)
+
+
+def _address_split(text: str) -> tuple[str, str | None]:
+    """한 줄에서 주소를 떼어 낸다. (주소 뺀 나머지, 주소)"""
+    address = _full_address(text)
+    if address:
+        return _squash(text.replace(address, " ")), address
+    for match in re.finditer(r"[\(\[]([^\)\]]{6,40})[\)\]]", text or ""):
+        inner = _full_address(match.group(1)) or _loose_address(match.group(1))
+        if inner:
+            rest = _squash(f"{text[: match.start()]} {text[match.end():]}")
+            return rest, inner
+    loose = _loose_address(text)
+    if loose:
+        return _squash(text.replace(loose, " ")), loose
+    return text, None
+
+
+def _address_from(text: str) -> str | None:
+    return _full_address(text) or _labeled_address(text)
 
 
 def _station_from(text: str) -> dict[str, str | None]:
@@ -1280,15 +1704,23 @@ def extract_place(
     fetcher: MetaFetcher | None = None,
     allow_network: bool | None = None,
     searcher: PlaceSearcher | None = None,
+    oembed_fetcher: OEmbedFetcher | None = None,
 ) -> dict[str, Any]:
     """링크/본문 -> 장소 초안.
 
     출처(인스타·유튜브·블로그·지도·일반 웹)를 먼저 판별하고, 그 출처에 맞는
     메타·본문·구조화 데이터(JSON-LD)에서 가게 정보를 모은다. 지도 공유 링크는
     장소 id로 장소 검색 API를 한 번 거쳐 이름·주소·좌표를 확정한다.
+    유튜브는 HTML 메타가 비면 공식 oEmbed로 제목·설명을 보충한다.
     """
     fetcher = fetcher or fetch_page_meta
     searcher = searcher or geocode.search_places
+    # oEmbed는 직접 주입한 함수가 있거나, 네트워크가 허용된 설정에서만 부른다.
+    # `GEOCODE_PROVIDER=offline`(테스트·CI)이면 메타 요청조차도 하지 않는 규칙을 지킨다.
+    oembed_allowed = oembed_fetcher is not None or (
+        allow_network is not False and geocode.provider_setting() != "offline"
+    )
+    oembed_fetcher = oembed_fetcher or fetch_youtube_oembed
     warnings: list[str] = []
 
     raw_url = (url or "").strip() or None
@@ -1303,6 +1735,7 @@ def extract_place(
     meta: dict[str, str] = {}
     json_ld: dict[str, Any] | None = None
     resolved: dict[str, Any] | None = None
+    oembed: dict[str, Any] | None = None
 
     if source_url:
         fetch_result = fetcher(source_url) or {}
@@ -1335,9 +1768,22 @@ def extract_place(
                 )
         elif platform == "youtube":
             video_text = _youtube_text(title, page, description)
+            # HTML 메타가 비었거나 제한(로그인·봇 차단)이면 공식 oEmbed로 제목을 보충한다.
+            meta_missing = not ok or not _squash(title) or not _squash(description) or not video_text
+            if meta_missing and oembed_allowed:
+                video_id = youtube_video_id(source_url or raw_url)
+                if video_id:
+                    oembed = oembed_fetcher(f"https://www.youtube.com/watch?v={video_id}") or {}
+                    if oembed.get("ok") and oembed.get("title"):
+                        title = str(oembed["title"])
+                        meta = {**meta, "og:title": title}
+                        video_text = _youtube_text(title, page, description)
             if video_text:
                 raw_text = (raw_text + "\n" + video_text).strip()
-                fetched_source = "youtube_og" if ok else "youtube_partial"
+                if oembed and oembed.get("ok"):
+                    fetched_source = "youtube_oembed"
+                else:
+                    fetched_source = "youtube_og" if ok else "youtube_partial"
             else:
                 fetched_source = "youtube_failed"
                 warnings.append("유튜브 영상 설명을 읽지 못했어요. 영상 제목이나 설명을 붙여넣으면 더 정확해져요.")
@@ -1373,15 +1819,18 @@ def extract_place(
 
     body = _strip_noise(raw_text)
     hashtags = _hashtags(raw_text)
+    hashtag_hints = _hashtag_hints(hashtags)
 
     # --- 가게명 ---
     hint_name, hint_region, hint_source = _platform_name_hint(platform, meta, json_ld, None)
     name: str | None = None
     region_hint: str | None = None
+    address_hint: str | None = None
     name_source = "fallback"
 
-    # 본문에 📍 같은 명시적 마커가 있으면 제목보다 그 줄을 믿는다(캡션·영상 설명·블로그 공통).
-    marker_name, marker_region = _name_from_marker(raw_text)
+    # 본문에 📍·🏠·▪️ 같은 명시적 마커가 있으면 제목보다 그 줄을 믿는다(캡션·영상 설명·블로그 공통).
+    marker_name, marker_region, marker_address = _name_from_marker(raw_text)
+    address_hint = marker_address
     if marker_name:
         name, name_source = marker_name, "marker"
         region_hint = marker_region
@@ -1423,12 +1872,30 @@ def extract_place(
         if name:
             name_source = "first_line"
     if not name:
+        # 본문이 해시태그뿐일 때: `#대전성심당` → 지역 대전 · 이름 성심당
+        hashtag_name = (hashtag_hints.get("names") or [None])[0]
+        if hashtag_name:
+            name, name_source = hashtag_name, "hashtag"
+            region_hint = region_hint or (hashtag_hints.get("regions") or [None])[0]
+    if not name:
         first_line = next((line for line in body.splitlines() if line.strip()), "")
-        name = _valid_name(first_line[:22]) or "이름 미확인"
+        fallback = _valid_name(first_line[:22])
+        if fallback and (
+            _looks_like_intro(fallback)
+            or _ends_with_generic_word(fallback)
+            or _address_from(first_line)
+            or _loose_address(first_line)
+        ):
+            fallback = None
+        name = fallback or "이름 미확인"
         name_source = "fallback"
 
     # --- 지역 ---
     region = region_hint or _region_from_text(body, name)
+    if not region:
+        region = _region_from_label(raw_text)
+    if not region:
+        region = (hashtag_hints.get("regions") or [None])[0]
     if not region and json_ld and json_ld.get("region"):
         region = json_ld["region"]
     if not region and resolved and resolved.get("address"):
@@ -1437,7 +1904,7 @@ def extract_place(
     region = normalize_region(region) if region else None
 
     # --- 주소 ---
-    address = _address_from(body)
+    address = address_hint or _address_from(body)
     if not address and platform in ("kakao_map", "naver_map") and resolved:
         address = resolved.get("road_address") or resolved.get("address")
     if not address and json_ld and json_ld.get("address"):
@@ -1445,9 +1912,20 @@ def extract_place(
     if not address and resolved:
         address = resolved.get("road_address") or resolved.get("address")
     address = _squash(address).strip(" ,") if address else None
+    if not region and address:
+        found = geocode.find_districts(address)
+        region = normalize_region(found[0][0]) if found else None
 
-    # --- 카테고리 ---
-    category, category_conf = _category_from(raw_text)
+    # --- 카테고리(표준 5종) + 세부 업종(술집·베이커리·브런치·전시·팝업) ---
+    # 해시태그의 "맛집/카페"는 뭉뚱그린 말이라 본문·제목만으로 먼저 판단한다.
+    category, category_conf = _category_from(HASHTAG_PATTERN.sub(" ", raw_text))
+    if category == "기타" and hashtag_hints.get("category"):
+        category, category_conf = hashtag_hints["category"], max(category_conf, 0.6)
+    category_detail = _category_detail_from(body, hashtag_hints.get("details"))
+    if category == "기타" and category_detail:
+        mapped = _category_for_detail(category_detail)
+        if mapped and mapped != "기타":
+            category, category_conf = mapped, max(category_conf, 0.55)
     if json_ld and json_ld.get("category") and json_ld["category"] != "기타":
         category, category_conf = json_ld["category"], 0.8
     elif resolved and resolved.get("category"):
@@ -1500,7 +1978,7 @@ def extract_place(
         "json_ld": 0.92, "map_search": 0.95, "map_page": 0.85, "map_link": 0.6,
         "blog_title": 0.78, "video_title": 0.72,
         "marker": 0.95, "label": 0.9, "bracket": 0.85, "quote": 0.8,
-        "region_first": 0.72, "first_line": 0.55, "fallback": 0.2,
+        "region_first": 0.72, "first_line": 0.55, "hashtag": 0.45, "fallback": 0.2,
     }.get(name_source, 0.2)
     score = 0.0
     score += 0.35 * name_conf
@@ -1539,12 +2017,33 @@ def extract_place(
         warnings.append("가게명을 확신하기 어려워요. 초안을 확인하고 고쳐 주세요.")
     if not region:
         warnings.append("지역을 찾지 못했어요. 동네를 직접 골라 주세요.")
+    # 부분 성공(로그인 벽·본문 차단)이면 캡션 붙여넣기를 한 번 더 권한다.
+    if not seek_text and platform in ("instagram", "youtube", "naver_blog") and fetched_source.endswith(
+        ("blocked", "partial", "failed")
+    ):
+        warnings.append("캡션(본문)도 같이 붙여넣으면 더 정확해요.")
+
+    # --- 다른 후보: 모호할 때만 상위 후보를 함께 내린다 ---
+    all_candidates = _collect_name_candidates(
+        body, raw_text, hashtag_hints, (hint_name, hint_region, hint_source)
+    )
+    candidates = [
+        {
+            "name": item["name"],
+            "region": item.get("region"),
+            "source": item["source"],
+            "confidence": item["confidence"],
+        }
+        for item in all_candidates
+        if not _same_place_name(item["name"], name, region)
+    ][:3]
 
     draft = {
         "name": name,
         "region": region,
         "address": address,
         "category": category,
+        "category_detail": category_detail,
         "menus": menus,
         "summary": summary,
         "tags": tags,
@@ -1564,6 +2063,7 @@ def extract_place(
     return {
         "draft": draft,
         "confidence": confidence,
+        "candidates": candidates,
         "warnings": list(dict.fromkeys(warnings)),
         "source_platform": platform,
         "source_label": source_label,
@@ -1581,6 +2081,11 @@ def extract_place(
             "name_source": name_source,
             "matched_district": region,
             "hashtags": hashtags[:10],
+            "hashtag_regions": hashtag_hints.get("regions") or [],
+            "category_detail": category_detail,
+            "candidate_count": len(candidates),
+            "oembed_used": bool(oembed and oembed.get("ok")),
+            "youtube_channel": (oembed or {}).get("author_name"),
             "og_title": meta.get("og:title"),
             "station_line": station_info.get("line"),
             "station_exit": station_info.get("exit"),

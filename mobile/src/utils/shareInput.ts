@@ -299,6 +299,23 @@ export function parseSharedIntent(input: SharedIntentInput): SharedPayload {
   return { url, caption, sharedText, isInstagram, platform, source, hasCaption: caption.length > 0 };
 }
 
+/** 캡션·본문을 붙여넣도록 다시 권할 만한 서버 경고(로그인 벽·본문 차단). */
+const CAPTION_HINT_WORDS = ['캡션', '본문'];
+
+/**
+ * 추출이 부분 성공했을 때도 캡션 붙여넣기 카드를 띄울지.
+ * 서버는 로그인 벽·본문 차단이면 `warnings`에 캡션 안내를 남긴다.
+ */
+export function needsCaptionForExtract(
+  extract: { seek_text?: boolean; warnings?: string[] } | null | undefined,
+): boolean {
+  if (!extract) return false;
+  if (extract.seek_text) return true;
+  return (extract.warnings ?? []).some((warning) =>
+    CAPTION_HINT_WORDS.some((word) => warning.includes(word)),
+  );
+}
+
 export function describeShareSource(payload: SharedPayload | null): string {
   if (!payload) return '';
   switch (payload.source) {

@@ -921,6 +921,33 @@ input::placeholder, textarea::placeholder { color: var(--muted-2); }
 }
 .draft-field.wide { grid-column: 1 / -1; }
 
+/* 부분 성공(로그인 벽·본문 차단) → 캡션 붙여넣기 유도 */
+.draft-caption-nudge {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--amber-soft);
+}
+.draft-caption-nudge p { margin: 0; font-size: 12px; color: var(--amber); line-height: 1.45; }
+
+/* 가게명이 모호할 때 함께 내려주는 후보 */
+.candidate-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 2px; }
+.candidate-chips > span { font-size: 11px; font-weight: 400; color: var(--muted); }
+.candidate-chip {
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.candidate-chip:active { background: var(--surface); }
+
 .tag-picker { display: flex; flex-wrap: wrap; gap: 6px; }
 .tag-option {
   padding: 6px 10px;

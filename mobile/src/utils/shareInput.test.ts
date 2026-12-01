@@ -11,6 +11,7 @@ import {
   formatPrice,
   formValuesFromDraft,
   isInstagramUrl,
+  needsCaptionForExtract,
   normalizeShareUrl,
   parseMenuLines,
   parseShareDeepLink,
@@ -302,4 +303,18 @@ test('parseShareDeepLink: pinmap://share 딥링크를 읽는다', () => {
   assert.equal(link?.text, '성수동');
   assert.equal(parseShareDeepLink('https://example.com/?url=x'), null);
   assert.equal(parseShareDeepLink('pinmap://share'), null);
+});
+
+test('needsCaptionForExtract: 부분 성공·캡션 요청·경고 없음을 구분한다', () => {
+  // 로그인 벽 경고가 있으면 초안이 나와도 캡션 카드를 띄운다.
+  assert.equal(
+    needsCaptionForExtract({
+      seek_text: false,
+      warnings: ['인스타그램이 로그인 벽으로 응답해 캡션을 읽지 못했어요. 캡션을 붙여넣으면 정확도가 크게 올라가요.'],
+    }),
+    true,
+  );
+  assert.equal(needsCaptionForExtract({ seek_text: true, warnings: [] }), true);
+  assert.equal(needsCaptionForExtract({ seek_text: false, warnings: ['지역을 찾지 못했어요.'] }), false);
+  assert.equal(needsCaptionForExtract(null), false);
 });

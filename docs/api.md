@@ -222,6 +222,7 @@ curl -X POST http://127.0.0.1:8000/api/places/extract -H 'Content-Type: applicat
     "region": "성수동",
     "address": null,
     "category": "카페",
+    "category_detail": null,
     "menus": [{ "name": "팡도르", "price": 7000 }, { "name": "아메리카노", "price": 6000 }],
     "summary": "오래된 공장을 고친 카페예요",
     "tags": ["데이트", "분위기", "커피"],
@@ -236,12 +237,15 @@ curl -X POST http://127.0.0.1:8000/api/places/extract -H 'Content-Type: applicat
   "source_platform": "instagram",
   "source_label": "인스타그램",
   "confidence": 0.96,
+  "candidates": [],
   "warnings": [],
   "signals": {
     "has_url": true, "source_platform": "instagram", "is_instagram": true,
     "fetched_source": "instagram_blocked",
     "text_length": 92, "name_source": "marker", "matched_district": "성수동",
-    "hashtags": ["성수카페", "데이트", "분위기좋은카페"], "og_title": null,
+    "hashtags": ["성수카페", "데이트", "분위기좋은카페"],
+    "hashtag_regions": ["성수동"], "category_detail": null, "candidate_count": 0,
+    "oembed_used": false, "youtube_channel": null, "og_title": null,
     "provider_place_id": null, "canonical_place_key": null, "has_json_ld": false
   },
   "needs_review": ["address", "coords"],
@@ -253,8 +257,10 @@ curl -X POST http://127.0.0.1:8000/api/places/extract -H 'Content-Type: applicat
 | 필드 | 의미 |
 |---|---|
 | `source_platform` / `source_label` | 출처 키와 사람이 읽는 이름(응답 최상위·`draft`·`signals`에 모두 있다) |
-| `fetched_source` | `instagram_og` \| `youtube_og` \| `naver_blog_og` \| `map_page` \| `web_jsonld` \| `web_og` \| `*_blocked`/`*_partial` \| `none` |
-| `name_source` | `marker` \| `json_ld` \| `map_search` \| `map_page` \| `blog_title` \| `video_title` \| `label` \| `bracket` \| `quote` \| `region_first` \| `first_line` \| `fallback` |
+| `fetched_source` | `instagram_og` \| `youtube_og` \| `youtube_oembed` \| `naver_blog_og` \| `map_page` \| `web_jsonld` \| `web_og` \| `*_blocked`/`*_partial`/`*_failed` \| `none` |
+| `name_source` | `marker` \| `json_ld` \| `map_search` \| `map_page` \| `blog_title` \| `video_title` \| `label` \| `bracket` \| `quote` \| `region_first` \| `first_line` \| `hashtag` \| `fallback` |
+| `candidates` | 이름이 모호할 때 함께 내려주는 다른 후보 최대 3개(`{name, region, source, confidence}`). `signals.candidate_count`와 같은 수 |
+| `category_detail` | 표준 카테고리 아래 세부 업종(`술집`\|`베이커리`\|`브런치`\|`디저트`\|`전시·팝업`). `category` 값은 그대로 5종을 유지한다 |
 | `provider_place_id` / `canonical_place_key` | 지도 공유 링크에서 읽은 장소 id(`kakao:{id}` / `naver:{id}`). 저장하면 같은 가게가 한 줄로 집계된다 |
 | `confidence` | 0~1. 필드 충족도 가중 합(본문을 못 읽으면 0.75배) |
 | `confidence_breakdown` | `signals` 안에 필드별 기여도(`name`·`region`·`category`·`menus`·`tags`·`coords`·`text_penalty`)를 남긴다 |
@@ -269,7 +275,7 @@ curl -X POST http://127.0.0.1:8000/api/places/extract -H 'Content-Type: applicat
 | 출처 | 정규화 | 읽는 곳 | 비고 |
 |---|---|---|---|
 | 인스타그램 | `https://www.instagram.com/{p\|reel\|tv}/{code}/`, 추적 쿼리 제거 | `og:description`(캡션) | 로그인 벽이면 캡션 붙여넣기 안내 |
-| 유튜브·쇼츠 | `https://www.youtube.com/watch?v={id}` (`youtu.be`·`/shorts/`·`/live/` 포함) | 제목 + `shortDescription` | `#쇼츠`·`구독`·`좋아요`·타임스탬프 줄 제거 |
+| 유튜브·쇼츠 | `https://www.youtube.com/watch?v={id}` (`youtu.be`·`/shorts/`·`/live/` 포함) | 제목 + `shortDescription`, 메타가 비면 공식 [oEmbed](https://www.youtube.com/oembed) (`title`·`author_name`) | `#쇼츠`·`구독`·`좋아요`·타임스탬프 줄 제거. oEmbed는 4xx를 재시도하지 않고(`get_with_retry`), `GEOCODE_PROVIDER=offline`에서는 호출하지 않는다 |
 | 네이버 블로그 | `https://blog.naver.com/{id}/{logNo}` (`m.`·`PostView.naver` 정규화) | `og:title`·`og:description` + 본문·해시태그 | 본문을 못 읽으면 글 붙여넣기 안내 |
 | 카카오맵·네이버 지도 | `place.map.kakao.com/{id}`, `map.naver.com/p/entry/place/{id}` | 장소 페이지 메타 + 링크의 `kakao:{id}`/`naver:{id}` | 장소 검색 API로 이름·주소·좌표를 `exact`로 확정. `naver.me` 단축 링크는 리다이렉트된 URL로 다시 판별 |
 | 일반 웹 | 추적 쿼리 제거 | `application/ld+json`(`Restaurant`·`LocalBusiness`·`CafeOrCoffeeShop`·`Place`) → og → 본문의 주소·메뉴 줄 | 구조화 데이터가 없으면 신뢰도가 낮게 남고 `needs_review`로 표시 |
@@ -277,6 +283,8 @@ curl -X POST http://127.0.0.1:8000/api/places/extract -H 'Content-Type: applicat
 링크에 좌표가 찍힌 공유(`map.kakao.com/link/map/이름,37.5,127.0`)는 그 좌표를 `exact`로 쓴다.
 
 **동작 원리**: 인스타그램은 로그인 벽을 자주 내려 `og:description`이 비어 있다. 서버는 (1) 모바일 UA로 공개 메타를 먼저 시도하고, (2) 실패하면 받은 캡션을 한국어 휴리스틱(마커 `📍`, 라벨 `상호명:`, `[지역]`, 따옴표 가게명, 지역명 선두)으로 정리한다. 실패는 오류가 아니라 `warnings` + `needs_review`로 돌려주고, 사용자가 한 화면에서 고쳐 저장한다.
+
+**정확도 보강(2026-12)**: (1) 인스타 `og:description`의 `on Instagram: "…"` 껍데기와 눌린 개행(`\n`)을 풀고, `📍·🏠·📌·🗺️·▪️·•·▶` 마커 줄에서 가게명과 도로명/지번 주소를 나눠 읽는다. (2) 한국어 해시태그를 지역·카테고리·상호 힌트로 쓴다(`#성수카페` → 성수동·카페, `#대전성심당` → 대전·성심당). (3) 유튜브는 HTML 메타가 비거나 막히면 공식 oEmbed(무료·키 불필요)로 제목·채널명을 보충한다. (4) 네이버 블로그의 `상호/업체명/위치/주소/영업시간` 라벨 블록과 시·도가 빠진 주소를 읽는다. (5) 이름이 모호하면 `candidates`에 상위 후보 3개를 함께 내려 앱에서 한 번에 고를 수 있다. 부분 성공(로그인 벽)에는 "캡션(본문)도 같이 붙여넣으면 더 정확해요" 안내를 붙인다.
 
 ## 9. `GET /api/places/search`
 
@@ -369,10 +377,11 @@ curl "http://127.0.0.1:8000/api/recommendations?mood=sweet&limit=2"
 
 | 필드 | 근거 |
 |---|---|
-| 가게명 | `📍/📌/⭐` 마커 줄 → `상호명:` 라벨 → `[지역] 이름` → 따옴표 이름 → 지역명으로 시작하는 줄 → 첫 줄 → 실패 시 `이름 미확인` |
-| 지역 | 130여 개 상권 사전(서울·수도권·전국) + `성수`→`성수동` 별칭 |
-| 카테고리 | 키워드 점수(바 → 디저트 → 카페 → 식당 순 우선) |
-| 메뉴 | `이름 12,000원` 패턴(1,000~300,000원), `메뉴:`/`시그니처:` 라벨 아래 나열, 최대 5개 |
+| 가게명 | `📍/📌/🏠/🗺️/▪️/•/▶` 마커 줄(주소가 같이 있으면 분리) → 출처 제목·JSON-LD → `상호명:`·`업체명:` 라벨 → `[지역] 이름` → 따옴표 이름 → 지역명으로 시작하는 줄 → 첫 줄 → 해시태그 상호(`#대전성심당` → `성심당`) → 실패 시 `이름 미확인` |
+| 지역 | 130여 개 상권 사전(서울·수도권·전국) + `성수`→`성수동` 별칭. 본문에 없으면 `위치:` 라벨과 해시태그(`#성수카페`→`성수동`)에서 보충 |
+| 카테고리 | 키워드 점수(바 → 디저트 → 카페 → 식당 순 우선). 해시태그의 업종 단어는 본문이 비었을 때만 보조로 쓴다 |
+| 세부 업종 | 술집·베이커리·브런치·디저트·전시·팝업. `category` 5종은 늘리지 않고 `category_detail`로만 내린다 |
+| 메뉴 | `이름 12,000원` 패턴(1,000~300,000원), `메뉴:`/`대표메뉴:`/`시그니처:` 라벨 아래 나열(라벨이 있으면 `7,000`처럼 `원`을 뺀 가격도 허용), 최대 5개 |
 | 태그 | 해시태그 + 본문 키워드 → 표준 태그 사전(최대 5개) |
 | 한줄 소개 | 10~80자 문장 중 가장 정보량 많은 것(주소·가격 문장 제외) |
 | 좌표 | 카카오 → 네이버 → Nominatim(3초 타임아웃, 초당 1회) → 내장 상권 좌표(`approx`) |
