@@ -1,4 +1,4 @@
-import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Image, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import type { PlaceStatus } from '../api/types';
@@ -59,13 +59,24 @@ export interface MapPinProps {
   active?: boolean;
   /** 이름표를 붙일지. 핀이 많은 지도에서는 끄고 선택된 핀만 이름을 보여 준다. */
   showLabel?: boolean;
+  /** 장소 사진(첫 장)의 절대 주소. 있으면 아이콘 대신 사진 썸네일을 넣는다. */
+  photoUri?: string | null;
   style?: StyleProp<ViewStyle>;
 }
 
-export function MapPin({ label, status, category = null, active = false, showLabel = true, style }: MapPinProps) {
+export function MapPin({
+  label,
+  status,
+  category = null,
+  active = false,
+  showLabel = true,
+  photoUri = null,
+  style,
+}: MapPinProps) {
   const fill = active ? PIN_SELECTED : pinColorFor(category);
   const name = (label ?? '').trim();
   const withLabel = showLabel && name.length > 0;
+  const hasPhoto = Boolean(photoUri);
 
   return (
     <View style={[styles.wrap, style]} pointerEvents="none">
@@ -81,8 +92,23 @@ export function MapPin({ label, status, category = null, active = false, showLab
         </View>
       ) : null}
       <View style={styles.headWrap}>
-        <View style={[styles.head, active ? styles.headActive : null, { backgroundColor: fill }]}>
-          <Ionicons name={pinIconFor(category)} size={active ? 12 : 10} color={colors.white} />
+        <View
+          style={[
+            styles.head,
+            active ? styles.headActive : null,
+            hasPhoto ? { borderColor: fill } : { backgroundColor: fill },
+            hasPhoto ? styles.headPhoto : null,
+          ]}
+        >
+          {hasPhoto ? (
+            <Image
+              source={{ uri: photoUri as string }}
+              style={styles.photo}
+              accessibilityLabel={`${name || '장소'} 사진`}
+            />
+          ) : (
+            <Ionicons name={pinIconFor(category)} size={active ? 12 : 10} color={colors.white} />
+          )}
         </View>
         {status === 'visited' ? (
           <View style={styles.visitedBadge} accessibilityLabel="다녀온 곳">
@@ -123,6 +149,9 @@ const styles = StyleSheet.create({
     ...shadow.card,
   },
   headActive: { width: 27, height: 27, borderRadius: 14 },
+  // 사진 핀： 카테고리 색 테두리 안에 사진을 꽉 채운다(테두리 색만으로 업종을 구분).
+  headPhoto: { padding: 0, overflow: 'hidden', borderWidth: 2.5, backgroundColor: colors.white },
+  photo: { width: '100%', height: '100%', borderRadius: 9, backgroundColor: colors.surfaceMuted },
   visitedBadge: {
     position: 'absolute',
     top: -3,

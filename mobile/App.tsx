@@ -453,6 +453,7 @@ function Root() {
             api={api}
             revision={revision}
             onClose={() => setRouteOpen(false)}
+            onSaved={() => setRevision((value) => value + 1)}
             onOpenPlace={(place) => {
               setRouteOpen(false);
               setSelected(place);

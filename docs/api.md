@@ -890,6 +890,89 @@ curl "http://127.0.0.1:8000/api/places/nearby?lat=37.5445&lng=127.0557&radius_m=
 `400 no_coords`, 남의 장소가 섞이면 `404 place_not_found`.
 거리·시간은 **직선 거리와 평균 속도**로 계산한 어림값이다(실제 길찾기는 지도 앱 링크로 넘긴다).
 
+## 15-5-b. AI 자연어 코스 추천 — `POST /api/courses/recommend`
+
+"오늘 대전 둔산동 데이트 코스 짜줘"처럼 **한 줄로 물으면** 지역·테마·분위기를 읽고
+서로 다른 테마의 코스 **2~3개**를 돌려준다(트리플·마이로·데이트립식 흐름).
+
+```json
+{
+  "prompt": "오늘 대전 둔산동 데이트 코스 짜줘",
+  "theme": "데이트",
+  "lat": 36.3504,
+  "lng": 127.3845,
+  "mode": "walk",
+  "limit": 3
+}
+```
+
+| 필드 | 설명 |
+| --- | --- |
+| `prompt` | 자연어 요청(1~200자). 동네(예: `성수동`, `대전 둔산동`)와 테마를 함께 읽는다 |
+| `theme` | 선택. 빠른 칩: `데이트` \| `카페투어` \| `맛집탐방` \| `저녁술집` \| `혼자산책` |
+| `lat`·`lng` | 선택. 현재 위치를 출발지로 삼는다(둘 다 보내야 한다) |
+| `mode` | `walk`(기본) \| `car` |
+| `limit` | 만들 코스 수 2~3(기본 3) |
+
+동작
+- 입력 문장에서 동네·테마(데이트·카페·맛집·술집·산책)와 분위기 태그(조용한·야경·가성비·사진맛집·데이트·웨이팅)를 읽는다.
+- 후보는 ① 내가 저장한 곳 중 그 동네/키워드에 맞는 곳 + ② 카카오·네이버 장소 검색(`precision=exact`만)을 합친다.
+  검색 키가 없거나 실패하면 저장한 곳만으로 코스를 만든다(오프라인·CI에서도 동작).
+- 코스마다 방문 순서는 `POST /api/route`와 같은 **최근접 이웃 + 2-opt**다.
+
+응답
+
+```json
+{
+  "prompt": "오늘 대전 둔산동 데이트 코스 짜줘",
+  "region": "대전 둔산동",
+  "region_short": "둔산동",
+  "parsed": { "themes": ["date"], "moods": [], "region_names": ["둔산동", "대전 둔산동"] },
+  "courses": [
+    {
+      "id": "date-1",
+      "theme": "date",
+      "theme_label": "데이트",
+      "title": "둔산동 데이트 코스",
+      "description": "맛집에서 한 끼 하고 카페에서 쉬고, 마지막은 가볍게 걷는 순서예요.",
+      "summary": "둔산동 국밥집 → 둔산동 로스터리 → … 3곳",
+      "stops": [
+        {
+          "order": 1,
+          "place_id": "pl_9f3a1c2e",
+          "name": "둔산동 국밥집",
+          "category": "맛집",
+          "address": "대전 서구 둔산동",
+          "region": "둔산동",
+          "lat": 36.3512,
+          "lng": 127.3782,
+          "is_saved": true,
+          "source": "saved",
+          "source_url": null,
+          "segment_from_prev": { "distance_m": 0, "distance_label": null, "duration_min": 0 },
+          "links": { "kakao": { "app": "kakaomap://route?ep=36.3512,127.3782&by=car", "web": "https://map.kakao.com/…" }, "naver": { "app": "nmap://route/public?…", "web": "https://map.naver.com/…" } }
+        }
+      ],
+      "total": { "distance_m": 820, "distance_label": "820m", "duration_min": 11, "stop_count": 3, "saved_count": 3, "new_count": 0 },
+      "polyline": [[36.3512, 127.3782], [36.3501, 127.3766], [36.3493, 127.3794]],
+      "mode": "walk",
+      "mode_label": "도보"
+    }
+  ],
+  "count": 3,
+  "saved_used": 4,
+  "external_found": 0,
+  "warnings": ["대전 둔산동 장소 검색 결과가 없어 내가 저장한 곳으로만 짰어요."],
+  "warning": "직선 거리와 평균 속도로 계산한 어림값이에요. 실제 길찾기는 지도 앱에서 확인해 주세요.",
+  "generated_at": "2026-12-02T00:10:00+09:00"
+}
+```
+
+- `stops[].is_saved=false`인 곳은 앱의 **"이 코스 내 지도에 한꺼번에 담기"** 버튼으로
+  `POST /api/places/batch`에 그대로 넣어 저장한다(이름·주소·좌표·카테고리·`source_url`).
+- `lat`·`lng` 중 하나만 보내면 `400 no_location`. 코스를 만들 수 없으면 `courses=[]`와 `warnings`로 이유를 알린다.
+- 거리·시간은 직선 거리와 평균 속도(도보 1.25m/s·차 5.5m/s)로 계산한 어림값이다.
+
 ## 15-6. 장소 사진 — `POST /api/places/{id}/photos`
 
 음식·분위기 사진을 붙인다(base64, 장소당 5장, 한 장 2MB 이하). 응답에는 픽셀 대신

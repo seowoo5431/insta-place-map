@@ -701,6 +701,82 @@ export interface RoutePlanInput {
 }
 
 // --------------------------------------------------------------------------- //
+// AI 자연어 코스 추천 (POST /api/courses/recommend)
+// ---------------------------------------------------------------------------
+
+/** 서버가 돌려주는 테마 키. */
+export type CourseTheme = 'date' | 'cafe' | 'food' | 'drinks' | 'walk';
+/** 화면의 빠른 칩 라벨(요청의 `theme`). */
+export type CourseThemeLabel = '데이트' | '카페투어' | '맛집탐방' | '저녁술집' | '혼자산책';
+
+export interface CourseStop {
+  order: number;
+  /** 내가 저장한 곳이면 그 장소 id, 검색 결과면 null. */
+  place_id: string | null;
+  name: string;
+  category: Category;
+  address: string | null;
+  region: string | null;
+  lat: number;
+  lng: number;
+  /** 이미 내 지도에 있는 곳인지. false면 '한꺼번에 담기' 대상이다. */
+  is_saved: boolean;
+  /** `saved` | `kakao` | `naver` | `nominatim` … */
+  source: string;
+  source_url: string | null;
+  segment_from_prev: RouteSegment;
+  links: PlaceRouteLinks | null;
+}
+
+export interface Course {
+  id: string;
+  theme: CourseTheme;
+  theme_label: string;
+  title: string;
+  description: string;
+  /** `A → B → … 3곳` 한 줄 요약. */
+  summary: string;
+  stops: CourseStop[];
+  total: {
+    distance_m: number;
+    distance_label: string;
+    duration_min: number;
+    stop_count: number;
+    saved_count: number;
+    new_count: number;
+  };
+  /** 지도에 그릴 순서 좌표 `[[lat, lng], …]`. */
+  polyline: number[][];
+  mode: RouteMode;
+  mode_label: string;
+}
+
+export interface CourseRecommendInput {
+  prompt: string;
+  theme?: CourseThemeLabel | null;
+  lat?: number | null;
+  lng?: number | null;
+  mode?: RouteMode;
+  /** 만들 코스 수 2~3(기본 3). */
+  limit?: number;
+}
+
+export interface CourseRecommendResponse {
+  prompt: string;
+  region: string | null;
+  region_short: string | null;
+  center: { lat: number; lng: number } | null;
+  parsed: { themes: CourseTheme[]; moods: string[]; region_names: string[] };
+  courses: Course[];
+  count: number;
+  saved_used: number;
+  external_found: number;
+  warnings: string[];
+  warning: string;
+  generated_at: string;
+}
+
+// --------------------------------------------------------------------------- //
 // 장소 사진 (핀맵 보완: 음식·분위기 사진)
 // --------------------------------------------------------------------------- //
 export interface PlacePhotoUpload {
