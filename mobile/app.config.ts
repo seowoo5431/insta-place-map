@@ -1,7 +1,7 @@
 import type { ConfigContext, ExpoConfig } from 'expo/config';
 
 /**
- * 비트(Beet) iOS/Android 앱 설정.
+ * 땅콩 iOS/Android 앱 설정.
  *
  * - iOS: Share Extension(expo-share-intent) + App Group 으로 인스타 공유를 받는다.
  * - Android: 같은 플러그인의 ACTION_SEND 인텐트로 갤럭시 등에서도 동일하게 동작한다.
@@ -66,7 +66,7 @@ function resolveUpdatesUrl(config: Partial<ExpoConfig>): string | undefined {
 
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
-  name: '비트',
+  name: '땅콩',
   slug: 'pinmap',
   version: '0.1.0',
   scheme: 'pinmap',
@@ -82,7 +82,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     infoPlist: {
       // 앱 이름·권한 문구는 한국어로 고정한다.
       CFBundleAllowMixedLocalizations: true,
-      CFBundleDisplayName: '비트',
+      CFBundleDisplayName: '땅콩',
       ITSAppUsesNonExemptEncryption: false,
       LSApplicationQueriesSchemes: ['instagram', 'instagram-stories', 'kakaomap', 'nmap'],
       // 근처 알림(issue #12): 저장한 장소 반경에 들어오면 알려 주기 위한 위치 권한 문구.

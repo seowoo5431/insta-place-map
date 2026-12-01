@@ -55,7 +55,7 @@ export function OnboardingGuide({ visible, onClose }: OnboardingGuideProps) {
       <View style={styles.backdrop}>
         <View style={styles.card} accessibilityViewIsModal accessibilityRole="alert">
           <View style={styles.top}>
-            <Text style={styles.brand}>비트</Text>
+            <Text style={styles.brand}>땅콩</Text>
             <Pressable accessibilityRole="button" accessibilityLabel="건너뛰기" onPress={close} style={styles.skip}>
               <Text style={styles.skipText}>건너뛰기</Text>
             </Pressable>

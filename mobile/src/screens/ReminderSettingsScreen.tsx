@@ -40,7 +40,7 @@ const DECISION_LABELS: Partial<Record<ReminderDecision, string>> = {
 const PERMISSION_HINTS: Record<PermissionState, string | null> = {
   granted: null,
   foreground_only: '앱을 켰을 때만 주변을 확인할 수 있어요. 설정에서 위치를 "항상"으로 바꾸면 백그라운드 알림도 와요.',
-  denied: '위치 권한이 없어 근처 알림을 켤 수 없어요. 기기 설정에서 비트 위치를 허용해 주세요.',
+  denied: '위치 권한이 없어 근처 알림을 켤 수 없어요. 기기 설정에서 땅콩 위치를 허용해 주세요.',
   unavailable: '이 기기에서는 위치 알림을 쓸 수 없어요. 지도·리스트·저장은 그대로 동작해요.',
 };
 

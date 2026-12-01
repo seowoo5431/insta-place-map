@@ -1,4 +1,4 @@
-# API 명세 — 핀맵 (v0.1.0)
+# API 명세 — 땅콩 (v0.1.0)
 
 Base URL: `http://127.0.0.1:8000` (로컬) · 배포 시 HTTPS 도메인
 Content-Type: `application/json; charset=utf-8`

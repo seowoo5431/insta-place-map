@@ -16,7 +16,7 @@ import type { ApiClient } from '../api/client';
 import type { Category, MetaResponse, Place, PlaceStatus } from '../api/types';
 import { categoryIcon, PlaceCard } from '../components/PlaceCard';
 import { PlaceMap } from '../components/PlaceMap';
-import { BeetCharacter } from '../components/BeetCharacter';
+import { PeanutCharacter } from '../components/PeanutCharacter';
 import { PressableScale } from '../components/PressableScale';
 import { FadeView } from '../components/FadeView';
 import { usePlaces } from '../hooks/usePlaces';
@@ -46,8 +46,8 @@ export interface HomeScreenProps {
   remindersEnabled?: boolean;
 }
 
-// 비트 캐릭터(투명 PNG)를 검색 알약의 브랜드 마크로도 쓴다.
-const BRAND_ICON = require('../../assets/beet-idle.png');
+// 땅콩 캐릭터(투명 PNG)를 검색 알약의 브랜드 마크로도 쓴다.
+const BRAND_ICON = require('../../assets/peanut-idle.png');
 
 type SheetMode = 'peek' | 'open';
 
@@ -179,7 +179,7 @@ export function HomeScreen({
           ) : (
             <PressableScale
               accessibilityRole="button"
-              accessibilityLabel="내 비트 지도 공유하기"
+              accessibilityLabel="내 땅콩 지도 공유하기"
               onPress={onShareMap}
               style={styles.pillIcon}
             >
@@ -295,7 +295,7 @@ export function HomeScreen({
           </View>
         ) : places.length === 0 ? (
           <View style={styles.emptyBox}>
-            <BeetCharacter state="idle" size={characterSize.inline} animated={motion.animated} />
+            <PeanutCharacter state="idle" size={characterSize.inline} animated={motion.animated} />
             <Text style={styles.emptyTitle}>아직 담은 곳이 없어요</Text>
             <PressableScale accessibilityRole="button" onPress={onOpenShare} style={styles.emptyCta}>
               <Ionicons name="add" size={18} color={colors.onPrimary} />

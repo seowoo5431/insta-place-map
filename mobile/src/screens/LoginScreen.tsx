@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { AuthProviders } from '../api/types';
-import { BeetCharacter } from '../components/BeetCharacter';
+import { PeanutCharacter } from '../components/PeanutCharacter';
 import { LegalLinks } from '../components/LegalLinks';
 import { PressableScale } from '../components/PressableScale';
 import type { AppleSignInAdapter, GoogleSignInAdapter, OAuthSignInAdapter } from '../services/authProviders';
@@ -165,8 +165,8 @@ export function LoginScreen({
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.hero}>
           {/* 로그인 첫 화면에서도 캐릭터가 눈을 깜빡이고 숨을 쉰다(정지 이미지 아님). */}
-          <BeetCharacter state="idle" size={84} animated={motion.animated} />
-          <Text style={styles.title}>비트</Text>
+          <PeanutCharacter state="idle" size={84} animated={motion.animated} />
+          <Text style={styles.title}>땅콩</Text>
           <Text style={styles.subtitle}>인스타에서 본 그곳,{'\n'}링크만 붙이면 내 지도에 담겨요</Text>
         </View>
 

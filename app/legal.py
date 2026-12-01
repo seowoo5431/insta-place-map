@@ -20,7 +20,7 @@ import html
 
 from .services import billing
 
-SITE_NAME = "비트"
+SITE_NAME = "땅콩"
 SITE_TAGLINE = "링크로 찾은 곳을 내 지도에"
 CONTACT_EMAIL = "seowoo5431@gmail.com"
 LAST_UPDATED = "2026-12-01"
@@ -158,7 +158,7 @@ def _layout(base_url: str, *, title: str, description: str, active: str, body: s
         f"  <title>{html.escape(full_title)}</title>\n"
         '  <link rel="icon" href="/static/icon.png" />\n'
         '  <link rel="apple-touch-icon" href="/static/apple-touch-icon.png" />\n'
-        '  <meta name="apple-mobile-web-app-title" content="비트" />\n'
+        '  <meta name="apple-mobile-web-app-title" content="땅콩" />\n'
         f"  <style>{_STYLE}</style>\n"
         "</head>\n<body>\n"
         '<div class="wrap">\n'
