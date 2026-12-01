@@ -29,7 +29,7 @@ export interface ReminderSettingsScreenProps {
 const DECISION_LABELS: Partial<Record<ReminderDecision, string>> = {
   ok: '알림 대상',
   disabled: '알림 꺼짐',
-  visited: '방문 완료',
+  visited: '다녀온 곳',
   quiet_hours: '조용한 시간',
   daily_limit: '오늘 한도 초과',
   cooldown: '오늘 이미 알림',
@@ -40,7 +40,7 @@ const DECISION_LABELS: Partial<Record<ReminderDecision, string>> = {
 const PERMISSION_HINTS: Record<PermissionState, string | null> = {
   granted: null,
   foreground_only: '앱을 켰을 때만 주변을 확인할 수 있어요. 설정에서 위치를 "항상"으로 바꾸면 백그라운드 알림도 와요.',
-  denied: '위치 권한이 없어 근처 알림을 켤 수 없어요. 기기 설정에서 핀맵 위치를 허용해 주세요.',
+  denied: '위치 권한이 없어 근처 알림을 켤 수 없어요. 기기 설정에서 땅콩 위치를 허용해 주세요.',
   unavailable: '이 기기에서는 위치 알림을 쓸 수 없어요. 지도·리스트·저장은 그대로 동작해요.',
 };
 
@@ -112,7 +112,7 @@ export function ReminderSettingsScreen({ api, reminders, onClose, onSelectPlace 
         setPermission(result.permission);
         const hint = PERMISSION_HINTS[result.permission];
         if (enabled && hint) setNotice(hint);
-        else if (enabled && result.settings.enabled) setNotice('근처 알림을 켰어요. 저장한 곳 20곳까지 감시해요.');
+        else if (enabled && result.settings.enabled) setNotice('근처 알림을 켰어요. 담아 둔 곳 20곳까지 살펴봐요.');
       } catch (err) {
         setError(toUserMessage(err));
       } finally {
@@ -151,7 +151,7 @@ export function ReminderSettingsScreen({ api, reminders, onClose, onSelectPlace 
       if (permissionBefore === 'unavailable') setPermission('granted');
       setNearby(result.nearby);
       if (!result.nearby.length) {
-        setNotice(`반경 ${settings.radiusM}m 안에 저장한 곳이 없어요.`);
+        setNotice(`반경 ${settings.radiusM}m 안에 담아 둔 곳이 없어요.`);
       }
     } finally {
       setChecking(false);
@@ -179,7 +179,7 @@ export function ReminderSettingsScreen({ api, reminders, onClose, onSelectPlace 
         </Pressable>
         <View style={styles.headerText}>
           <Text style={styles.title}>근처 알림</Text>
-          <Text style={styles.subtitle}>저장한 곳 근처에 가면 알려드려요</Text>
+          <Text style={styles.subtitle}>담아 둔 곳 근처에 가면 알려드려요</Text>
         </View>
         {busy ? <ActivityIndicator color={colors.accent} /> : null}
       </View>
@@ -202,7 +202,7 @@ export function ReminderSettingsScreen({ api, reminders, onClose, onSelectPlace 
             <View style={styles.rowText}>
               <Text style={styles.cardTitle}>저장 장소 근처 알림</Text>
               <Text style={styles.cardHint}>
-                지나가다 저장한 곳이 가까워지면 한 번 알려드려요. 위치는 기기에만 두고 서버로 보내지 않아요.
+                지나가다 담아 둔 곳이 가까워지면 한 번 알려드려요. 위치는 기기에만 두고 서버로 보내지 않아요.
               </Text>
             </View>
             <Switch

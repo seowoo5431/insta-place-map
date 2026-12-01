@@ -3,37 +3,59 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#FF5A5F" />
-  <meta name="description" content="인스타·유튜브·블로그·지도에서 본 맛집과 카페를 저장하고, 기분에 맞춰 꺼내 보는 개인 지도" />
-  <title>핀맵 · 링크로 장소 저장</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23FF5A5F'/%3E%3Cpath d='M16 8c-3.1 0-5.5 2.4-5.5 5.4 0 4 5.5 9.6 5.5 9.6s5.5-5.6 5.5-9.6C21.5 10.4 19.1 8 16 8z' fill='white'/%3E%3Ccircle cx='16' cy='13.3' r='2' fill='%23FF5A5F'/%3E%3C/svg%3E" />
+  <meta name="theme-color" content="#FFFDF8" />
+  <meta name="description" content="인스타·유튜브·블로그·지도에서 본 맛집과 카페를 🥜 땅콩에 담아 두고, 기분에 맞춰 꺼내 보는 개인 지도" />
+  <title>🥜 땅콩 · 링크로 장소 저장</title>
+  <link rel="icon" href="/static/icon.png" sizes="any" />
+  <link rel="icon" href="/static/favicon.png" sizes="64x64" />
+  <link rel="apple-touch-icon" href="/static/apple-touch-icon.png" />
+  <link rel="manifest" href="/static/manifest.webmanifest" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="땅콩" />
+  <meta name="application-name" content="땅콩" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="땅콩" />
+  <meta property="og:title" content="🥜 땅콩 · 링크로 장소 저장" />
+  <meta property="og:description" content="인스타에서 본 그곳, 링크만 붙이면 내 지도에 콕. 친구 지도는 통째로 담아 와요." />
+  <meta property="og:image" content="/static/og-share.png" />
   <link rel="stylesheet" href="/static/app.css" />
 </head>
 <body>
   <div class="app-shell">
     <header class="app-header">
-      <div class="brand">
-        <div class="brand-mark" aria-hidden="true">핀</div>
-        <div class="brand-text">
-          <h1>핀맵</h1>
-          <p>링크로 찾은 곳을 내 지도에</p>
+      <div class="header-top">
+        <div class="brand">
+          <img class="brand-mark" src="/static/icon.png" alt="" width="40" height="40" />
+          <div class="brand-text">
+            <h1>땅콩</h1>
+            <p>링크로 찾은 곳을 콕 🥜</p>
+          </div>
+        </div>
+        <div class="header-right">
+          <button type="button" class="icon-btn" id="btnSearchFocus" aria-label="검색">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M16.5 16.5 21 21"></path></svg>
+          </button>
+          <span class="count-chip" id="placeCount">–</span>
         </div>
       </div>
-      <div class="header-right">
-        <button type="button" class="icon-btn" id="btnShareOpen" aria-label="내 지도 공유하기" title="내 지도 공유하기">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4"></path><path d="m8 8 4-4 4 4"></path><path d="M5 13v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"></path></svg>
-        </button>
-        <button type="button" class="icon-btn" id="btnSearchFocus" aria-label="검색">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M16.5 16.5 21 21"></path></svg>
-        </button>
-        <span class="count-chip" id="placeCount">–</span>
-      </div>
+      <button type="button" class="share-cta" id="btnShareOpen" aria-label="내 땅콩지도 공유하기">
+        <span class="share-cta-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M12 15V4"></path><path d="m8 8 4-4 4 4"></path><path d="M5 13v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"></path></svg>
+        </span>
+        <span class="share-cta-text">
+          <strong>내 땅콩지도 공유하기</strong>
+          <em>링크 한 줄이면 친구가 통째로 담아요</em>
+        </span>
+        <svg class="share-cta-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"></path></svg>
+      </button>
     </header>
 
     <section class="mood-section" aria-label="기분별 추천">
       <div class="mood-head">
-        <span class="mood-title">오늘 뭐 먹지?</span>
-        <span class="mood-hint">내 저장한 곳에서 골라드려요</span>
+        <span class="mood-title">오늘은 어디 콕 찍을까? 🥜</span>
+        <span class="mood-hint">담아 둔 곳에서 골라 드려요</span>
       </div>
       <div class="mood-strip" id="moodChips"></div>
     </section>
@@ -45,8 +67,8 @@
           <div id="map" class="map-canvas" role="application" aria-label="저장한 장소 지도"></div>
           <div class="map-topbar">
             <div class="map-legend">
-              <span class="dot dot-before"></span> 방문 전
-              <span class="dot dot-visited"></span> 방문 완료
+              <span class="dot dot-before"></span> 가고 싶은 곳
+              <span class="dot dot-visited"></span> 다녀온 곳
             </div>
             <div class="map-topbar-actions">
               <button type="button" class="map-nearby" id="btnNearbyMap" aria-label="내 주변 가볼 곳">📍 내 주변</button>
@@ -67,7 +89,7 @@
         </div>
         <div class="filter-strip" id="filterChips" role="tablist" aria-label="필터"></div>
         <div class="list-meta">
-          <span class="list-meta-text"><span id="listCount">0곳</span><span id="listSortLabel">최근 저장 순</span></span>
+          <span class="list-meta-text"><span id="listCount">0곳</span><span id="listSortLabel">최근 담은 순</span></span>
           <span class="list-meta-actions">
             <button type="button" class="btn btn-ghost btn-sm share-inline" id="btnNearby">📍 내 주변 가볼 곳</button>
             <button type="button" class="btn btn-ghost btn-sm share-inline" id="btnShareFromList">🔗 이 목록 공유</button>
@@ -75,10 +97,10 @@
         </div>
         <div class="card-list" id="cardList"></div>
         <div class="empty-state" id="listEmpty" hidden>
-          <div class="empty-emoji">🗺️</div>
-          <p class="empty-title">조건에 맞는 장소가 없어요</p>
-          <p class="empty-desc">필터를 바꾸거나 인스타·유튜브·블로그·지도 링크로 새 장소를 추가해 보세요.</p>
-          <button type="button" class="btn btn-primary" data-goto-add>장소 추가하기</button>
+          <div class="empty-emoji">🥜</div>
+          <p class="empty-title">조건에 맞는 곳이 없어요</p>
+          <p class="empty-desc">필터를 바꾸거나, 인스타·유튜브·블로그·지도 링크를 붙여 새 장소를 심어 보세요.</p>
+          <button type="button" class="btn btn-primary" data-goto-add>땅콩 심으러 가기</button>
         </div>
       </section>
 
@@ -86,8 +108,8 @@
       <section class="view view-ranking" id="view-ranking" aria-label="인기 랭킹" hidden>
         <div class="ranking-head">
           <div class="ranking-head-text">
-            <h2>🏆 인기 랭킹</h2>
-            <p>요즘 사람들이 많이 담은 곳, 마음에 들면 1탭으로 내 지도에</p>
+            <h2>요즘 다들 담는 핫플 🔥</h2>
+            <p>이번 주에 많이 담긴 곳이에요. 마음에 들면 1탭으로 내 땅콩지도에 콕.</p>
           </div>
           <div class="segmented ranking-period" id="rankingPeriod" role="tablist" aria-label="기간">
             <button type="button" data-period="week" role="tab" aria-selected="false">이번 주</button>
@@ -103,16 +125,16 @@
         </div>
         <div class="rank-list" id="rankList"></div>
         <div class="rank-empty" id="rankingEmpty" hidden>
-          <div class="empty-emoji">🏆</div>
-          <p class="empty-title" id="rankingEmptyTitle">아직 순위를 만들 만큼 데이터가 없어요</p>
-          <p class="empty-desc" id="rankingEmptyDesc">사람들이 장소를 많이 저장하면 이곳에 인기 순위가 채워져요.</p>
+          <div class="empty-emoji">🌱</div>
+          <p class="empty-title" id="rankingEmptyTitle">아직 핫플 순위가 비어 있어요</p>
+          <p class="empty-desc" id="rankingEmptyDesc">사람들이 장소를 많이 담으면 이곳에 인기 순위가 채워져요.</p>
         </div>
       </section>
 
       <!-- 추가 뷰 -->
       <section class="view view-add" id="view-add" aria-label="장소 추가" hidden>
         <div class="add-head">
-          <h2>링크로 저장하기</h2>
+          <h2>링크 붙여넣고 땅콩 심기 🥜</h2>
           <p>인스타·유튜브(쇼츠)·네이버 블로그·카카오맵·네이버 지도 링크를 넣어 보세요. 캡션이나 본문을 함께 넣으면 가장 정확해요.</p>
         </div>
 
@@ -129,7 +151,7 @@
             <textarea id="textInput" rows="4" placeholder="예) 📍성수동 어니언 성수&#10;팡도르 7,000원 / 아메리카노 6,000원&#10;#성수카페 #데이트"></textarea>
           </label>
           <button type="submit" class="btn btn-primary btn-block" id="btnExtract">
-            <span class="btn-label">장소 추출</span>
+            <span class="btn-label">🥜 땅콩 심기</span>
           </button>
         </form>
 
@@ -169,11 +191,11 @@
       </button>
       <button type="button" class="tab" data-view="ranking">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v4a5 5 0 0 1-10 0V4Z"></path><path d="M7 5H4v2a3 3 0 0 0 3 3M17 5h3v2a3 3 0 0 1-3 3"></path><path d="M12 13v4M8 21h8M10 17h4"></path></svg>
-        <span>인기 랭킹</span>
+        <span>핫플</span>
       </button>
       <button type="button" class="tab" data-view="add">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
-        <span>추가</span>
+        <span>심기</span>
       </button>
     </nav>
   </div>
@@ -185,8 +207,8 @@
 
   <div class="dialog-backdrop" id="dialogBackdrop" hidden>
     <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="dialogTitle">
-      <h3 id="dialogTitle">삭제할까요?</h3>
-      <p id="dialogBody">이 장소를 지도에서 지웁니다.</p>
+      <h3 id="dialogTitle">지울까요?</h3>
+      <p id="dialogBody">이 장소를 땅콩지도에서 뺍니다.</p>
       <div class="dialog-actions">
         <button type="button" class="btn btn-ghost" id="dialogCancel">취소</button>
         <button type="button" class="btn btn-danger" id="dialogConfirm">삭제</button>

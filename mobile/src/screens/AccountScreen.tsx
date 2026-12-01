@@ -158,8 +158,8 @@ export function AccountScreen({
             {stats ? (
               <View style={styles.statsRow}>
                 <Stat label="저장" value={stats.total} />
-                <Stat label="방문 전" value={stats.before} />
-                <Stat label="방문 완료" value={stats.visited} />
+                <Stat label="가고 싶은 곳" value={stats.before} />
+                <Stat label="다녀온 곳" value={stats.visited} />
               </View>
             ) : (
               <View style={styles.statsLoading}>

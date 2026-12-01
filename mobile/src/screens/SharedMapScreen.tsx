@@ -78,7 +78,7 @@ export function SharedMapScreen({ api, slug, onClose, onImported }: SharedMapScr
         <Pressable accessibilityRole="button" accessibilityLabel="닫기" onPress={onClose} style={styles.back}>
           <Ionicons name="chevron-back" size={24} color={colors.ink} />
         </Pressable>
-        <Text style={styles.headerTitle}>공유된 지도</Text>
+        <Text style={styles.headerTitle}>공유된 땅콩 지도</Text>
       </View>
 
       {loading ? (
@@ -111,7 +111,7 @@ export function SharedMapScreen({ api, slug, onClose, onImported }: SharedMapScr
             ItemSeparatorComponent={() => <View style={styles.separator} />}
             ListHeaderComponent={
               <View style={styles.hero}>
-                <Text style={styles.eyebrow}>공유된 지도</Text>
+                <Text style={styles.eyebrow}>친구가 보낸 땅콩 지도 🥜</Text>
                 <Text style={styles.title}>{collection.title}</Text>
                 <Text style={styles.meta}>
                   {[collection.region, `${collection.place_count}곳`].filter(Boolean).join(' · ')}
@@ -152,13 +152,13 @@ export function SharedMapScreen({ api, slug, onClose, onImported }: SharedMapScr
             >
               <Text style={[styles.ctaText, cloning || Boolean(imported) || alreadyAll ? styles.ctaTextDone : null]}>
                 {cloning
-                  ? '담는 중…'
+                  ? '땅콩에 담는 중…'
                   : imported || alreadyAll
-                    ? '담김 ✓'
-                    : `통째로 내 지도에 담기 (${collection.place_count}곳)`}
+                    ? '담았어요 ✓'
+                    : `🥜 땅콩에 통째로 내 지도에 담기 (${collection.place_count}곳)`}
               </Text>
             </Pressable>
-            <Text style={styles.footerHint}>이미 내 지도에 있는 곳은 건너뛰고 담아요.</Text>
+            <Text style={styles.footerHint}>이미 내 지도에 있는 곳은 건너뛰고, 앱을 설치하지 않아도 바로 담겨요.</Text>
           </View>
         </>
       ) : null}
@@ -215,7 +215,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.xl,
     paddingVertical: 11,
     borderRadius: radius.md,
-    backgroundColor: colors.accent,
+    backgroundColor: colors.coralDark,
   },
   emptyButtonText: { ...typography.small, color: colors.white, fontWeight: '700' },
   list: { padding: spacing.lg, paddingTop: spacing.sm },
@@ -239,9 +239,9 @@ const styles = StyleSheet.create({
   separator: { height: 1, backgroundColor: colors.line },
   row: { flexDirection: 'row', gap: spacing.md, paddingVertical: spacing.md },
   rowEmoji: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
+    width: 42,
+    height: 42,
+    borderRadius: 14,
     backgroundColor: colors.accentSoft,
     alignItems: 'center',
     justifyContent: 'center',
@@ -275,10 +275,15 @@ const styles = StyleSheet.create({
     borderTopColor: colors.line,
   },
   cta: {
-    paddingVertical: 15,
-    borderRadius: radius.md,
-    backgroundColor: colors.accent,
+    paddingVertical: 16,
+    borderRadius: radius.lg,
+    backgroundColor: colors.coralDark,
     alignItems: 'center',
+    shadowColor: '#EF5F4B',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.28,
+    shadowRadius: 16,
+    elevation: 5,
   },
   ctaDone: { backgroundColor: colors.surfaceMuted },
   ctaText: { ...typography.subtitle, color: colors.white, fontWeight: '800' },

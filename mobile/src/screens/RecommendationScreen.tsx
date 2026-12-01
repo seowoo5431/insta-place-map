@@ -53,7 +53,7 @@ export function RecommendationScreen({ api, meta, revision, onSelectPlace, adFre
     <View style={[styles.screen, { paddingTop: insets.top }]}>
       <View style={styles.header}>
         <Text style={styles.title}>오늘 뭐 하지?</Text>
-        <Text style={styles.subtitle}>기분을 고르면 저장한 곳에서 골라 드려요</Text>
+        <Text style={styles.subtitle}>기분을 고르면 담아 둔 곳에서 골라 드려요</Text>
       </View>
 
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>

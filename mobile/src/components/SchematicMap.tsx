@@ -64,13 +64,13 @@ const styles = StyleSheet.create({
   canvas: {
     flex: 1,
     borderRadius: radius.lg,
-    backgroundColor: '#EDE9E1',
+    backgroundColor: '#FBF1E3',
     overflow: 'hidden',
     borderWidth: 1,
     borderColor: colors.line,
   },
-  gridLineH: { position: 'absolute', top: '50%', left: 0, right: 0, height: 1, backgroundColor: '#DFD9CD' },
-  gridLineV: { position: 'absolute', left: '50%', top: 0, bottom: 0, width: 1, backgroundColor: '#DFD9CD' },
+  gridLineH: { position: 'absolute', top: '50%', left: 0, right: 0, height: 1, backgroundColor: '#EEDFCB' },
+  gridLineV: { position: 'absolute', left: '50%', top: 0, bottom: 0, width: 1, backgroundColor: '#EEDFCB' },
   pin: {
     position: 'absolute',
     maxWidth: 120,
@@ -84,6 +84,6 @@ const styles = StyleSheet.create({
   pinActive: { backgroundColor: colors.accent },
   pinLabel: { ...typography.micro, color: colors.ink, fontWeight: '700' },
   note: { position: 'absolute', bottom: spacing.sm, right: spacing.md, ...typography.micro, color: colors.inkFaint },
-  empty: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#EDE9E1', borderRadius: radius.lg },
+  empty: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FBF1E3', borderRadius: radius.lg },
   emptyText: { ...typography.small, color: colors.inkSoft },
 });

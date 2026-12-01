@@ -68,7 +68,7 @@ export function PlaceCard({ place, onPress }: PlaceCardProps) {
         </View>
         <View style={[styles.status, place.status === 'visited' ? styles.statusVisited : null]}>
           <Text style={[styles.statusText, place.status === 'visited' ? styles.statusTextVisited : null]}>
-            {place.status === 'visited' ? '방문 완료' : '방문 전'}
+            {place.status === 'visited' ? '다녀온 곳' : '가고 싶은 곳'}
           </Text>
         </View>
       </View>

@@ -172,7 +172,7 @@ export function PlaceDetailScreen({ api, place, onBack, onUpdated, onDeleted }: 
                   style={[styles.statusChip, on ? styles.statusChipOn : null]}
                 >
                   <Text style={[styles.statusText, on ? styles.statusTextOn : null]}>
-                    {value === 'before' ? '방문 전' : '방문 완료'}
+                    {value === 'before' ? '가고 싶은 곳' : '다녀온 곳'}
                   </Text>
                 </Pressable>
               );

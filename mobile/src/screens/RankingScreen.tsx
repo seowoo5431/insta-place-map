@@ -97,8 +97,8 @@ export function RankingScreen({ api, meta, revision, onSelectPlace, onSaved }: R
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
       <View style={styles.header}>
-        <Text style={styles.title}>🏆 인기 랭킹</Text>
-        <Text style={styles.subtitle}>요즘 사람들이 많이 담은 곳, 1탭으로 내 지도에</Text>
+        <Text style={styles.title}>요즘 다들 담는 핫플 🔥</Text>
+        <Text style={styles.subtitle}>많이 담긴 곳일수록 위에 올라와요. 마음에 들면 1탭으로 내 땅콩지도에 콕.</Text>
       </View>
 
       <View style={styles.segment}>
@@ -280,14 +280,14 @@ function RankingCard({
           </View>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={item.already_saved ? '내 지도에 담김' : '내 지도에 담기'}
+            accessibilityLabel={item.already_saved ? '내 땅콩지도에 담김' : '내 땅콩지도에 담기'}
             accessibilityState={{ disabled: item.already_saved || saving }}
             disabled={item.already_saved || saving}
             onPress={onSave}
             style={[styles.saveButton, item.already_saved ? styles.saveButtonDone : null]}
           >
             <Text style={[styles.saveText, item.already_saved ? styles.saveTextDone : null]}>
-              {item.already_saved ? '담김 ✓' : saving ? '담는 중…' : '내 지도에 담기'}
+              {item.already_saved ? '담김 ✓' : saving ? '담는 중…' : '🥜 담기'}
             </Text>
           </Pressable>
         </View>
