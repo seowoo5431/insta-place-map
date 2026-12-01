@@ -14,7 +14,7 @@ import { AdBannerSlot } from './src/components/AdBannerSlot';
 import { AdFreeSheet } from './src/components/AdFreeSheet';
 import { OnboardingGuide } from './src/components/OnboardingGuide';
 import { PasteLinkSheet } from './src/components/PasteLinkSheet';
-import { PinchCharacter } from './src/components/PinchCharacter';
+import { BeetCharacter } from './src/components/BeetCharacter';
 import { PressableScale } from './src/components/PressableScale';
 import { ScreenEnter } from './src/components/ScreenEnter';
 import { useMeta } from './src/hooks/useMeta';
@@ -362,7 +362,7 @@ function Root() {
     // 스플래시: 앱이 준비되는 동안만 땅콩이 잠깐 움직인다(홈에서는 움직이지 않는다).
     return (
       <View style={styles.boot}>
-        <PinchCharacter state="idle" size={characterSize.splash} animated={motion.animated} />
+        <BeetCharacter state="idle" size={characterSize.splash} animated={motion.animated} />
         <Text style={styles.bootText}>잠깐만요</Text>
       </View>
     );

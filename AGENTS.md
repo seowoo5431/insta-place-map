@@ -1,4 +1,4 @@
-# 핀치(Pinch) — Codex 작업 규칙
+# 비트(Beet) — Codex 작업 규칙
 
 인스타·유튜브·블로그 링크를 장소로 저장하는 1인용 앱. 웹(FastAPI 정적 UI) → iOS(Expo) 순서로 확장 중.
 

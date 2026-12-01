@@ -1,0 +1,325 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AccessibilityInfo,
+  Animated,
+  Easing,
+  Image,
+  Pressable,
+  StyleSheet,
+  View,
+  type ImageSourcePropType,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native';
+
+import {
+  BLINK_MIN_INTERVAL,
+  BREATHE_DURATION,
+  BREATHE_RISE,
+  BREATHE_SCALE,
+  ENTER_FROM_SCALE,
+  ENTER_SPRING,
+  PRESS_SCALE,
+  PRESS_SPRING,
+  RELEASE_SPRING,
+  blinkTimeline,
+  nextBlinkDelay,
+  shouldBlink,
+} from '../services/characterAnimation';
+
+/**
+ * 비트(Beet) 캐릭터 — 루비 레드비트.
+ *
+ * - 상태: `idle`(숨쉬기 + 눈 깜빡임) · `searching`(돋보기 들고 기웃) ·
+ *   `planting`(반짝이와 함께 환호) · `calm_error`(걱정스러운 표정으로 차분히 알림).
+ * - 그림은 `assets/beet-*.png` 3D 클레이 렌더(512×512 투명 PNG)를 그대로 쓴다.
+ * - 눈 깜빡임: `idle` 에서만 3.5~4.5초 간격으로 140ms 동안 `blink` 컷으로 바뀐다.
+ *   두 그림을 항상 같이 띄워 두고 투명도만 바꾸므로, 바뀌는 순간 그림이 깜박이지 않는다.
+ * - 움직임은 `scale`·`rotate`·`translateY`·`opacity` 만 쓴다(네이티브 드라이버).
+ * - 상태가 바뀔 때와 손가락으로 눌렀다 뗄 때 스프링으로 튄다. 다만 상시 움직임은
+ *   숨쉬기(2.6초에 1.03배) 정도로만 두어 화면을 어지럽히지 않는다.
+ * - 기기 '동작 줄이기'(`AccessibilityInfo.isReduceMotionEnabled`)가 켜져 있으면
+ *   `animated` 와 무관하게 아무것도 움직이지 않는다(그림만 그린다).
+ * - `animated=false` 면 같은 그림을 정지 상태로 그린다.
+ * - 애니메이션은 장식이라, 재생이 끝나기를 기다리게 만들지 않는다(호출부가 기다리지 않음).
+ */
+export type BeetState = 'idle' | 'searching' | 'planting' | 'calm_error';
+
+export interface BeetRenderContext {
+  state: BeetState;
+  size: number;
+  animated: boolean;
+  /** 지금 눈을 감은 컷을 보여 주는 중인지(커스텀 렌더러용). */
+  blinking: boolean;
+}
+
+export interface BeetCharacterProps {
+  state: BeetState;
+  /** 그림 한 변의 크기(px). 기본 96. */
+  size?: number;
+  /** 실제로 움직일지. 기기 동작 줄이기 + 사용자 토글을 합친 값. */
+  animated?: boolean;
+  style?: StyleProp<ViewStyle>;
+  /** 다른 그림·Lottie 로 바꿀 때 쓰는 상태별 렌더러. */
+  renderState?: Partial<Record<BeetState, (context: BeetRenderContext) => React.ReactNode>>;
+  /** 화면 낭독기 설명. 없으면 상태별 기본 문구. */
+  accessibilityLabel?: string;
+}
+
+export const BEET_STATE_LABELS: Record<BeetState, string> = {
+  idle: '비트 캐릭터가 쉬고 있어요.',
+  searching: '비트 캐릭터가 돋보기로 장소를 찾고 있어요.',
+  planting: '비트 캐릭터가 반짝이며 기뻐해요.',
+  calm_error: '비트 캐릭터가 걱정스러운 표정으로 알려 주고 있어요. 실패 원인은 옆 안내 글을 참고하세요.',
+};
+
+/** 상태별 그림. 같은 캐릭터를 같은 크기·같은 여백으로 잘라 두었다. */
+export const BEET_STATE_IMAGES: Record<BeetState, ImageSourcePropType> = {
+  idle: require('../../assets/beet-idle.png'),
+  searching: require('../../assets/beet-searching.png'),
+  planting: require('../../assets/beet-planting.png'),
+  calm_error: require('../../assets/beet-error.png'),
+};
+
+/**
+ * 눈을 감은 컷. `idle` 과 같은 구도·같은 몸통이고 두 눈만 감고 웃는다.
+ * 같은 `<View>` 안에 늘 올려 두고 투명도만 바꾸므로, 깜빡일 때 이미지가 새로 뜨지 않는다.
+ */
+export const BEET_BLINK_IMAGE: ImageSourcePropType = require('../../assets/beet-blink.png');
+
+/** 기기 '동작 줄이기' 설정. 캐릭터가 스스로도 확인해, 호출부가 놓쳐도 움직이지 않게 한다. */
+function useSystemReduceMotion(): boolean {
+  const [reduceMotion, setReduceMotion] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then((value) => {
+        if (!cancelled) setReduceMotion(Boolean(value));
+      })
+      .catch(() => {
+        /* 읽지 못하면 움직임을 허용한 기본값을 쓴다. */
+      });
+    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', (value) => {
+      setReduceMotion(Boolean(value));
+    });
+    return () => {
+      cancelled = true;
+      subscription.remove();
+    };
+  }, []);
+
+  return reduceMotion;
+}
+
+export function BeetCharacter({
+  state,
+  size = 96,
+  animated = true,
+  style,
+  renderState,
+  accessibilityLabel,
+}: BeetCharacterProps) {
+  const systemReduceMotion = useSystemReduceMotion();
+  const live = animated && !systemReduceMotion;
+
+  const enter = useRef(new Animated.Value(0)).current;
+  const clock = useRef(new Animated.Value(0)).current;
+  const blink = useRef(new Animated.Value(0)).current;
+  const press = useRef(new Animated.Value(0)).current;
+  const [blinking, setBlinking] = useState(false);
+
+  // 상태 진입: 작게 시작해 스프링으로 제자리까지 튄다.
+  useEffect(() => {
+    if (!live) {
+      enter.setValue(1);
+      return;
+    }
+    enter.setValue(0);
+    Animated.spring(enter, { toValue: 1, ...ENTER_SPRING, useNativeDriver: true }).start();
+  }, [enter, live, state]);
+
+  // 상시 루프(숨쉬기·기웃거림·환호). `calm_error` 는 움직이지 않는다.
+  useEffect(() => {
+    clock.setValue(0);
+    if (!live) return;
+
+    let loop: Animated.CompositeAnimation | null = null;
+    if (state === 'idle') {
+      loop = Animated.loop(
+        Animated.sequence([
+          Animated.timing(clock, {
+            toValue: 1,
+            duration: BREATHE_DURATION,
+            easing: Easing.inOut(Easing.ease),
+            useNativeDriver: true,
+          }),
+          Animated.timing(clock, {
+            toValue: 0,
+            duration: BREATHE_DURATION,
+            easing: Easing.inOut(Easing.ease),
+            useNativeDriver: true,
+          }),
+        ]),
+      );
+    } else if (state === 'searching') {
+      loop = Animated.loop(
+        Animated.sequence([
+          Animated.timing(clock, { toValue: 1, duration: 900, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
+          Animated.timing(clock, { toValue: 0, duration: 900, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
+        ]),
+      );
+    } else if (state === 'planting') {
+      // 한 번 크게 들썩이고, 그 뒤에는 잔잔하게 오르내린다.
+      loop = Animated.loop(
+        Animated.sequence([
+          Animated.timing(clock, { toValue: 1, duration: 420, easing: Easing.out(Easing.quad), useNativeDriver: true }),
+          Animated.timing(clock, { toValue: 0, duration: 620, easing: Easing.in(Easing.quad), useNativeDriver: true }),
+          Animated.delay(900),
+        ]),
+      );
+    }
+
+    loop?.start();
+    return () => {
+      loop?.stop();
+      clock.stopAnimation();
+    };
+  }, [clock, live, state]);
+
+  // 눈 깜빡임: idle 에서만 3.5~4.5초 사이 간격으로 한 번씩.
+  useEffect(() => {
+    blink.setValue(0);
+    setBlinking(false);
+    if (!shouldBlink(state, live)) return;
+
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let animation: Animated.CompositeAnimation | null = null;
+
+    const schedule = () => {
+      timer = setTimeout(() => {
+        if (cancelled) return;
+        setBlinking(true);
+        animation = Animated.sequence(
+          blinkTimeline().map((step) =>
+            step.kind === 'hold'
+              ? Animated.delay(step.duration)
+              : Animated.timing(blink, {
+                  toValue: step.toValue,
+                  duration: step.duration,
+                  easing: Easing.linear,
+                  useNativeDriver: true,
+                }),
+          ),
+        );
+        animation.start(({ finished }) => {
+          if (cancelled) return;
+          setBlinking(false);
+          if (finished) schedule();
+        });
+      }, nextBlinkDelay());
+    };
+
+    schedule();
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+      animation?.stop();
+      blink.setValue(0);
+    };
+  }, [blink, live, state]);
+
+  const handlePressIn = useCallback(() => {
+    if (!live) return;
+    Animated.spring(press, { toValue: 1, ...PRESS_SPRING, useNativeDriver: true }).start();
+  }, [live, press]);
+
+  const handlePressOut = useCallback(() => {
+    if (!live) return;
+    Animated.spring(press, { toValue: 0, ...RELEASE_SPRING, useNativeDriver: true }).start();
+  }, [live, press]);
+
+  const bodyStyle = useMemo<Animated.WithAnimatedValue<ViewStyle>>(() => {
+    if (!live) {
+      return { opacity: 1, transform: state === 'calm_error' ? [{ rotate: '-2deg' }] : [{ scale: 1 }] };
+    }
+
+    const scaleIn = enter.interpolate({ inputRange: [0, 1], outputRange: [ENTER_FROM_SCALE, 1] });
+    const pressScale = press.interpolate({ inputRange: [0, 1], outputRange: [1, 1 - PRESS_SCALE] });
+    const breathe = clock.interpolate({ inputRange: [0, 1], outputRange: [1, BREATHE_SCALE] });
+    const rise = clock.interpolate({ inputRange: [0, 1], outputRange: [0, -BREATHE_RISE] });
+    const sway = clock.interpolate({ inputRange: [0, 1], outputRange: ['-3.5deg', '3.5deg'] });
+    const swing = clock.interpolate({ inputRange: [0, 1], outputRange: [1, -5] });
+
+    switch (state) {
+      case 'searching':
+        return { opacity: enter, transform: [{ scale: scaleIn }, { scale: pressScale }, { rotate: sway }, { translateY: swing }] };
+      case 'planting':
+        return {
+          opacity: enter,
+          transform: [
+            { scale: scaleIn },
+            { scale: pressScale },
+            { scale: clock.interpolate({ inputRange: [0, 1], outputRange: [1, 1.06] }) },
+            { translateY: clock.interpolate({ inputRange: [0, 1], outputRange: [0, -8] }) },
+          ],
+        };
+      case 'calm_error':
+        return {
+          opacity: enter,
+          transform: [
+            { scale: scaleIn },
+            { scale: pressScale },
+            { rotate: '-2.5deg' },
+            { translateY: enter.interpolate({ inputRange: [0, 1], outputRange: [4, 0] }) },
+          ],
+        };
+      default:
+        return { opacity: enter, transform: [{ scale: scaleIn }, { scale: breathe }, { scale: pressScale }, { translateY: rise }] };
+    }
+  }, [clock, enter, live, press, state]);
+
+  const custom = renderState?.[state];
+
+  return (
+    <View
+      accessible
+      accessibilityRole="image"
+      accessibilityLabel={accessibilityLabel ?? BEET_STATE_LABELS[state]}
+      style={[{ width: size, height: size }, style]}
+    >
+      {custom ? (
+        custom({ state, size, animated: live, blinking })
+      ) : (
+        <Animated.View style={[StyleSheet.absoluteFill, styles.body, bodyStyle]}>
+          <Pressable
+            onPressIn={handlePressIn}
+            onPressOut={handlePressOut}
+            // 캐릭터는 장식이다. 누르면 반응만 하고, 화면 이동·저장은 하지 않는다.
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            style={styles.fill}
+          >
+            <Image source={BEET_STATE_IMAGES[state]} style={styles.image} resizeMode="contain" accessibilityIgnoresInvertColors />
+            <Animated.Image
+              source={BEET_BLINK_IMAGE}
+              style={[StyleSheet.absoluteFill, styles.image, { opacity: blink }]}
+              resizeMode="contain"
+              accessibilityIgnoresInvertColors
+            />
+          </Pressable>
+        </Animated.View>
+      )}
+    </View>
+  );
+}
+
+/** 첫 깜빡임까지의 기본 간격(테스트·문서용). */
+export const BEET_FIRST_BLINK_MIN_MS = BLINK_MIN_INTERVAL;
+
+const styles = StyleSheet.create({
+  body: { alignItems: 'center', justifyContent: 'center' },
+  fill: { width: '100%', height: '100%' },
+  image: { width: '100%', height: '100%' },
+});

@@ -1,4 +1,4 @@
-/* 핀치(Pinch) — 정적 프론트엔드 (프레임워크 없음)
+/* 비트(Beet) — 정적 프론트엔드 (프레임워크 없음)
    API: /api/places, /api/places/extract, /api/recommendations, /api/rankings, /api/meta
    화면: 지도 / 리스트 / 핫플 / 심기 + 장소 상세 바텀시트 */
 
@@ -1081,7 +1081,7 @@
           .join('');
         const savedButton = item.already_saved
           ? `<button type="button" class="btn btn-sm btn-saved" data-save-key="${escapeHtml(item.key)}" data-saved="1" disabled>담김 ✓</button>`
-          : `<button type="button" class="btn btn-primary btn-sm" data-save-key="${escapeHtml(item.key)}">💧 담기</button>`;
+          : `<button type="button" class="btn btn-primary btn-sm" data-save-key="${escapeHtml(item.key)}">❤️ 담기</button>`;
         const placeAttr = item.my_place_id ? ` data-place-id="${escapeHtml(item.my_place_id)}"` : '';
         return `<article class="rank-card${top}"${placeAttr}>
           <div class="rank-badge rank-${item.rank}${item.sponsored ? ' rank-ad' : ''}">${item.sponsored ? '광고' : item.rank}</div>
@@ -1118,7 +1118,7 @@
         item.already_saved = true;
         item.my_place_id = result.place_id;
       }
-      toast(result.created ? `"${result.place.name}" 핀치에 담았어요 💧` : `"${result.place.name}"은 이미 내 핀치지도에 있어요`);
+      toast(result.created ? `"${result.place.name}" 비트에 담았어요 ❤️` : `"${result.place.name}"은 이미 내 비트 지도에 있어요`);
       await refresh();
       renderRankingFilters();
       renderRankings();
@@ -1154,7 +1154,7 @@
     const url = els.urlInput.value.trim();
     const text = els.textInput.value.trim();
     if (!url && !text) {
-      toast('링크나 캡션을 먼저 넣어 주세요 💧');
+      toast('링크나 캡션을 먼저 넣어 주세요 ❤️');
       els.urlInput.focus();
       return;
     }
@@ -1292,7 +1292,7 @@
       </div>
       <div class="draft-actions">
         <button type="button" class="btn btn-ghost" id="draftCancel">취소</button>
-        <button type="button" class="btn btn-primary" id="draftSave">핀치 담기 💧</button>
+        <button type="button" class="btn btn-primary" id="draftSave">비트 담기 ❤️</button>
       </div>`;
 
     $$('.tag-option', els.draftForm).forEach((button) =>
@@ -1320,7 +1320,7 @@
         }
         els.textInput.scrollIntoView({ block: 'center', behavior: 'smooth' });
         els.textInput.focus();
-        toast('캡션을 붙여넣고 다시 핀치 담기를 눌러 주세요');
+        toast('캡션을 붙여넣고 다시 비트 담기를 눌러 주세요');
       });
     }
     $$('.candidate-chip', els.draftForm).forEach((chip) =>
@@ -1478,7 +1478,7 @@
     button.disabled = true;
     try {
       const saved = await api('/api/places', { method: 'POST', body: payload });
-      toast(`"${saved.name}" 핀치에 담았어요 💧`);
+      toast(`"${saved.name}" 비트에 담았어요 ❤️`);
       els.draftResult.hidden = true;
       els.draftForm.innerHTML = '';
       els.urlInput.value = '';
@@ -1516,7 +1516,7 @@
     if (scope === 'filter' && kind === 'status' && value === 'before') return '가고 싶은 곳 모음';
     const regions = [...new Set(sharePlaces(scope).map((place) => place.region).filter(Boolean))];
     if (regions.length === 1) return `${regions[0]} 코스`;
-    return '내 핀치지도';
+    return '내 비트 지도';
   }
 
   async function copyText(value) {
@@ -1576,7 +1576,7 @@
       <div class="sheet-top">
         <div>
           <p class="draft-eyebrow">공유</p>
-          <h2 class="sheet-title">내 핀치지도 공유하기</h2>
+          <h2 class="sheet-title">내 비트 지도 공유하기</h2>
         </div>
         <button type="button" class="sheet-close" aria-label="닫기">✕</button>
       </div>
@@ -1592,7 +1592,7 @@
         <div class="draft-field wide">
           <span>공유 범위</span>
           <div class="segmented" id="shareScope">
-            <button type="button" data-scope="all" class="${state.share.scope === 'all' ? 'is-on' : ''}">내 핀치지도 전체 ${allCount}곳</button>
+            <button type="button" data-scope="all" class="${state.share.scope === 'all' ? 'is-on' : ''}">내 비트 지도 전체 ${allCount}곳</button>
             <button type="button" data-scope="filter" class="${state.share.scope === 'filter' ? 'is-on' : ''}">${escapeHtml(scopeLabel)}</button>
           </div>
         </div>
@@ -1602,7 +1602,7 @@
         </label>
         <div class="sheet-actions">
           <button type="button" class="btn btn-ghost" id="shareCancel">취소</button>
-          <button type="button" class="btn btn-primary" id="shareCreate">핀치지도 링크 만들기 💧</button>
+          <button type="button" class="btn btn-primary" id="shareCreate">비트 지도 링크 만들기 ❤️</button>
         </div>
       </div>
       <div id="shareResult" ${result ? '' : 'hidden'}></div>
@@ -1689,10 +1689,10 @@
       state.share.result = data;
       state.share.title = title;
       renderShareSheet({ title, description: form.description, includeNotes: form.includeNotes });
-      toast('핀치지도 공유 링크를 만들었어요 💧');
+      toast('비트 지도 공유 링크를 만들었어요 ❤️');
     } catch (err) {
       button.disabled = false;
-      button.textContent = '핀치지도 링크 만들기 💧';
+      button.textContent = '비트 지도 링크 만들기 ❤️';
       toast(err.message);
     }
   }
@@ -1749,7 +1749,7 @@
 
   function confirmShareDelete(slug, title) {
     els.dialogTitle.textContent = `"${title}" 공유를 폐기할까요?`;
-    els.dialogBody.textContent = '링크가 바로 열리지 않게 됩니다. 내 핀치지도에 담긴 장소는 그대로 남아요.';
+    els.dialogBody.textContent = '링크가 바로 열리지 않게 됩니다. 내 비트 지도에 담긴 장소는 그대로 남아요.';
     els.dialogBackdrop.hidden = false;
     $('#dialogCancel').onclick = closeDialog;
     $('#dialogConfirm').onclick = async () => {

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#FFFFFF" />
   <meta name="description" content="인스타·유튜브·블로그 링크로 본 맛집과 카페를 지도에 담아 두는 개인 지도" />
-  <title>💧 핀치 · 링크로 장소 저장</title>
+  <title>❤️ 비트 · 링크로 장소 저장</title>
   <link rel="icon" href="/static/icon.png" sizes="any" />
   <link rel="icon" href="/static/favicon.png" sizes="64x64" />
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png" />
@@ -13,11 +13,11 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-  <meta name="apple-mobile-web-app-title" content="핀치" />
-  <meta name="application-name" content="핀치" />
+  <meta name="apple-mobile-web-app-title" content="비트" />
+  <meta name="application-name" content="비트" />
   <meta property="og:type" content="website" />
-  <meta property="og:site_name" content="핀치" />
-  <meta property="og:title" content="💧 핀치 · 링크로 장소 저장" />
+  <meta property="og:site_name" content="비트" />
+  <meta property="og:title" content="❤️ 비트 · 링크로 장소 저장" />
   <meta property="og:description" content="인스타에서 본 그곳, 링크만 붙이면 내 지도에 콕. 친구 지도는 통째로 담아 와요." />
   <meta property="og:image" content="/static/og-share.png" />
   <link rel="stylesheet" href="/static/app.css" />
@@ -34,7 +34,7 @@
             <div class="search-pill">
               <img class="search-mark" src="/static/icon.png" alt="" width="26" height="26" />
               <input type="search" id="mapSearchInput" placeholder="장소, 동네, 메모 검색" autocomplete="off" aria-label="장소 검색" />
-              <button type="button" class="pill-icon" id="btnShareOpen" aria-label="내 핀치지도 공유하기" title="내 지도 공유">
+              <button type="button" class="pill-icon" id="btnShareOpen" aria-label="내 비트 지도 공유하기" title="내 지도 공유">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4"></path><path d="m8 8 4-4 4 4"></path><path d="M5 13v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"></path></svg>
               </button>
               <button type="button" class="pill-icon" id="btnClearSearch" aria-label="검색어 지우기" hidden>
@@ -109,9 +109,9 @@
         </div>
         <div class="card-list" id="cardList"></div>
         <div class="empty-state" id="listEmpty" hidden>
-          <div class="empty-emoji">💧</div>
+          <div class="empty-emoji">❤️</div>
           <p class="empty-title">조건에 맞는 곳이 없어요</p>
-          <button type="button" class="btn btn-primary" data-goto-add>핀치에 담으러 가기</button>
+          <button type="button" class="btn btn-primary" data-goto-add>비트에 담으러 가기</button>
         </div>
       </section>
 
@@ -143,12 +143,12 @@
           <div class="empty-emoji">🌱</div>
           <p class="empty-title" id="rankingEmptyTitle">아직 핫플 순위가 비어 있어요</p>
           <p class="empty-desc" id="rankingEmptyDesc">사람들이 장소를 많이 담으면 이곳에 인기 순위가 채워져요.</p>
-          <button type="button" class="btn btn-primary btn-sm" data-goto-add>핀치 담기</button>
+          <button type="button" class="btn btn-primary btn-sm" data-goto-add>비트 담기</button>
         </div>
       </section>
 
       <!-- 심기(추가) 뷰 -->
-      <section class="view view-add" id="view-add" aria-label="핀치 담기" hidden>
+      <section class="view view-add" id="view-add" aria-label="비트 담기" hidden>
         <div class="panel-head">
           <button type="button" class="panel-back" data-back-map aria-label="지도로 돌아가기">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"></path></svg>
@@ -169,7 +169,7 @@
             <textarea id="textInput" rows="4" placeholder="예) 📍성수동 어니언 성수&#10;팡도르 7,000원 / 아메리카노 6,000원&#10;#성수카페 #데이트"></textarea>
           </label>
           <button type="submit" class="btn btn-primary btn-block" id="btnExtract">
-            <span class="btn-label">💧 핀치 담기</span>
+            <span class="btn-label">❤️ 비트 담기</span>
           </button>
         </form>
 
@@ -226,7 +226,7 @@
   <div class="dialog-backdrop" id="dialogBackdrop" hidden>
     <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="dialogTitle">
       <h3 id="dialogTitle">지울까요?</h3>
-      <p id="dialogBody">이 장소를 핀치지도에서 뺍니다.</p>
+      <p id="dialogBody">이 장소를 비트 지도에서 뺍니다.</p>
       <div class="dialog-actions">
         <button type="button" class="btn btn-ghost" id="dialogCancel">취소</button>
         <button type="button" class="btn btn-danger" id="dialogConfirm">삭제</button>
@@ -239,7 +239,7 @@
     <div class="onboarding-card" role="dialog" aria-modal="true" aria-labelledby="onboardingTitle">
       <div class="onboarding-top">
         <img class="onboarding-mark" src="/static/icon.png" alt="" width="26" height="26" />
-        <span class="onboarding-brand">핀치</span>
+        <span class="onboarding-brand">비트</span>
         <button type="button" class="onboarding-skip" id="onboardingSkip">건너뛰기</button>
       </div>
       <div class="onboarding-track" id="onboardingTrack">

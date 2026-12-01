@@ -31,7 +31,7 @@ def test_legal_pages_have_titles_and_cross_links(client):
     }
     for path, title in expected_titles.items():
         body = client.get(path).text
-        assert f"<title>{title} · 핀치</title>" in body, path
+        assert f"<title>{title} · 비트</title>" in body, path
         for other in LEGAL_PAGES:
             if other == path:
                 continue
@@ -137,21 +137,21 @@ def test_rendered_pages_escape_values():
     assert "&lt;script&gt;" in body
 
 
-def test_web_app_shell_shows_pinch_icon_and_name(client):
-    """홈 화면 웹 앱: 아이폰 '홈 화면에 추가'에서 핀치 아이콘·이름으로 뜨는 메타가 있다."""
+def test_web_app_shell_shows_beet_icon_and_name(client):
+    """홈 화면 웹 앱: 아이폰 '홈 화면에 추가'에서 비트 아이콘·이름으로 뜨는 메타가 있다."""
     body = client.get("/").text
-    assert "<title>💧 핀치 · 링크로 장소 저장</title>" in body
+    assert "<title>❤️ 비트 · 링크로 장소 저장</title>" in body
     assert 'rel="icon" href="/static/icon.png"' in body
     assert 'rel="apple-touch-icon" href="/static/apple-touch-icon.png"' in body
-    assert 'name="apple-mobile-web-app-title" content="핀치"' in body
+    assert 'name="apple-mobile-web-app-title" content="비트"' in body
     assert 'rel="manifest" href="/static/manifest.webmanifest"' in body
     # 아이콘·매니페스트 파일이 실제로 내려간다(깨진 경로면 홈 화면 아이콘이 비어 보인다).
     for path in ("/static/icon.png", "/static/apple-touch-icon.png", "/static/manifest.webmanifest"):
         assert client.get(path).status_code == 200, path
 
 
-def test_share_page_has_pinch_cta(client, login, bearer):
-    """공유 랜닝: 받은 사람이 바로 누를 수 있는 '핀치에 담기' CTA 와 앱 안내가 있다."""
+def test_share_page_has_beet_cta(client, login, bearer):
+    """공유 랜닝: 받은 사람이 바로 누를 수 있는 '비트에 담기' CTA 와 앱 안내가 있다."""
     headers = bearer(login("apple", "rebrand-cta")["access_token"])
     client.post(
         "/api/places",
@@ -160,6 +160,6 @@ def test_share_page_has_pinch_cta(client, login, bearer):
     )
     slug = client.post("/api/collections", headers=headers, json={"title": "성수동 카페"}).json()["slug"]
     body = client.get(f"/m/{slug}").text
-    assert "핀치에 통째로 내 지도에 담기" in body
+    assert "비트에 통째로 내 지도에 담기" in body
     assert "앱을 설치하지 않아도 웹에서 바로 담겨요" in body
-    assert '<meta name="apple-mobile-web-app-title" content="핀치" />' in body
+    assert '<meta name="apple-mobile-web-app-title" content="비트" />' in body

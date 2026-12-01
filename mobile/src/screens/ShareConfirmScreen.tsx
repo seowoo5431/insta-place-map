@@ -24,7 +24,7 @@ import { FadeView, Pop } from '../components/FadeView';
 import { PressableScale } from '../components/PressableScale';
 import { EvidenceBadge } from '../components/EvidenceBadge';
 import { Field } from '../components/Field';
-import { PinchCharacter } from '../components/PinchCharacter';
+import { BeetCharacter } from '../components/BeetCharacter';
 import { SourceBadge, sourcePlatformIcon, sourcePlatformLabel } from '../components/SourceBadge';
 import { SourcePostCard } from '../components/SourcePostCard';
 import { TagPicker } from '../components/TagPicker';
@@ -542,12 +542,12 @@ export function ShareConfirmScreen({
           <Text style={styles.motionHint}>기기 설정의 동작 줄이기가 켜져 있어 애니메이션을 멈췄어요.</Text>
         ) : null}
 
-        {/* 저장 완료: 눈에 띄는 카드 + 핀치(planting). 버튼은 애니메이션과 무관하게 바로 누를 수 있다. */}
+        {/* 저장 완료: 눈에 띄는 카드 + 비트(planting). 버튼은 애니메이션과 무관하게 바로 누를 수 있다. */}
         {savedPlace ? (
           <View style={[styles.card, styles.savedCard]} accessibilityLiveRegion="polite">
             <Confetti burstKey={savedPlace.id} plan={saveFeedback.confetti} />
             <View style={styles.savedTop}>
-              <PinchCharacter state="planting" size={84} animated={motion.animated} />
+              <BeetCharacter state="planting" size={84} animated={motion.animated} />
               <View style={styles.savedText}>
                 <Text style={styles.savedTitle}>저장했어요</Text>
                 <Text style={styles.savedName}>{savedPlace.name}</Text>
@@ -607,7 +607,7 @@ export function ShareConfirmScreen({
           <FadeView replayKey="extracting">
            <View style={styles.card}>
             <View style={styles.searchingRow}>
-              <PinchCharacter state="searching" size={88} animated={motion.animated} />
+              <BeetCharacter state="searching" size={88} animated={motion.animated} />
               <View style={styles.searchingText}>
                 <Text style={styles.searchingTitle}>{extractPhaseTitle(phase)}</Text>
                 <Text style={styles.searchingDetail}>{extractPhaseDetail(phase)}</Text>
@@ -647,7 +647,7 @@ export function ShareConfirmScreen({
           <FadeView replayKey="canceled">
            <View style={styles.card}>
             <View style={styles.inlineHead}>
-              <PinchCharacter state="idle" size={60} animated={motion.animated} />
+              <BeetCharacter state="idle" size={60} animated={motion.animated} />
               <View style={styles.flex1}>
                 <Text style={styles.sectionTitle}>추출을 멈췄어요</Text>
                 <Text style={styles.sectionHint}>
@@ -667,7 +667,7 @@ export function ShareConfirmScreen({
           <FadeView replayKey="error">
            <View style={[styles.card, styles.errorCard]}>
             <View style={styles.inlineHead}>
-              <PinchCharacter state="calm_error" size={68} animated={motion.animated} />
+              <BeetCharacter state="calm_error" size={68} animated={motion.animated} />
               <View style={styles.flex1}>
                 <Text style={styles.errorTitle}>초안을 만들지 못했어요</Text>
                 <Text style={styles.errorBody} numberOfLines={2}>

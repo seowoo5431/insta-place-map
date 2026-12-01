@@ -5,7 +5,7 @@
 - 페이지에는 공유한 장소 정보만 담는다. 계정 식별자·이메일·전체 저장 목록은 절대 넣지 않는다.
 - "통째로 내 지도에 담기" 버튼은 `POST /api/collections/{slug}/clone`을 부른다.
 - 링크를 받은 친구가 **앱을 설치하지 않아도** 첫 화면에서 장소 카드를 훑고 한 번에 담도록
-  (핀치(Pinch) 리브랜딩·바이럴 최적화) 히어로 → 카드 리스트 → 하단 고정 CTA 순서로 구성한다.
+  (비트(Beet) 리브랜딩·바이럴 최적화) 히어로 → 카드 리스트 → 하단 고정 CTA 순서로 구성한다.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ import html
 import json
 from typing import Any
 
-SITE_NAME = "핀치"
+SITE_NAME = "비트"
 SITE_TAGLINE = "링크 한 번으로 통째로 내 지도에"
 OG_IMAGE_PATH = "/static/og-share.png"
 ICON_PATH = "/static/icon.png"
@@ -121,9 +121,9 @@ def render_share_page(
     empty = '<p class="empty">공유된 장소가 아직 없어요.</p>'
     clone_count = int(collection.get("clone_count") or 0)
     proof = (
-        f'<p class="proof">🔥 이미 <strong>{clone_count}명</strong>이 이 코스를 핀치에 담았어요</p>'
+        f'<p class="proof">🔥 이미 <strong>{clone_count}명</strong>이 이 코스를 비트에 담았어요</p>'
         if clone_count > 0
-        else '<p class="proof">💧 마음에 드는 곳은 통째로 내 지도에 담아 두세요</p>'
+        else '<p class="proof">❤️ 마음에 드는 곳은 통째로 내 지도에 담아 두세요</p>'
     )
 
     return f"""<!doctype html>
@@ -281,11 +281,11 @@ def render_share_page(
   <main class="page">
     <div class="topbar">
       <span class="brand"><img src="{html.escape(icon_url)}" alt="" />{SITE_NAME}</span>
-      <span class="top-chip">친구가 보낸 지도 💧</span>
+      <span class="top-chip">친구가 보낸 지도 ❤️</span>
     </div>
 
     <section class="hero">
-      <p class="eyebrow">공유된 핀치 지도</p>
+      <p class="eyebrow">공유된 비트 지도</p>
       <h1>{html.escape(str(collection.get("title") or "공유된 지도"))}</h1>
       <p class="sub">{html.escape(subtitle)}</p>
       {f'<p class="intro">{intro}</p>' if intro else ''}
@@ -300,7 +300,7 @@ def render_share_page(
 
   <div class="cta">
     <div class="cta-inner">
-      <button type="button" class="btn" id="btnClone">💧 핀치에 통째로 내 지도에 담기 ({len(items)}곳)</button>
+      <button type="button" class="btn" id="btnClone">❤️ 비트에 통째로 내 지도에 담기 ({len(items)}곳)</button>
       <div class="cta-row">
         <button type="button" class="btn-secondary" id="btnCopy">링크 복사</button>
         <a class="app-link" href="pinmap://m/{html.escape(slug)}">앱에서 열기</a>
@@ -314,7 +314,7 @@ def render_share_page(
     (function () {{
       var slug = {_js_string(slug)};
       var pageUrl = {_js_string(page_url)};
-      var defaultLabel = {_js_string(f"💧 핀치에 통째로 내 지도에 담기 ({len(items)}곳)")};
+      var defaultLabel = {_js_string(f"❤️ 비트에 통째로 내 지도에 담기 ({len(items)}곳)")};
       var button = document.getElementById('btnClone');
       var status = document.getElementById('cloneStatus');
       var copy = document.getElementById('btnCopy');
@@ -327,7 +327,7 @@ def render_share_page(
       button.addEventListener('click', async function () {{
         if (button.disabled) return;
         button.disabled = true;
-        button.textContent = '핀치에 담는 중…';
+        button.textContent = '비트에 담는 중…';
         try {{
           var response = await fetch('/api/collections/' + encodeURIComponent(slug) + '/clone', {{
             method: 'POST',
@@ -340,7 +340,7 @@ def render_share_page(
               ? data.error.message
               : '담지 못했어요. 잠시 뒤 다시 시도해 주세요.';
             if (response.status === 401) {{
-              message = '핀치 앱에서 로그인하면 이 코스를 한 번에 담을 수 있어요.';
+              message = '비트 앱에서 로그인하면 이 코스를 한 번에 담을 수 있어요.';
             }}
             setStatus(message, false);
             button.disabled = false;
@@ -410,8 +410,8 @@ def render_missing_page(base_url: str) -> str:
   <div>
     <img src="{html.escape(icon_url)}" alt="" />
     <h1>공유 링크를 찾을 수 없어요</h1>
-    <p>주소가 잘못됐거나, 공유한 사람이 링크를 폐기했어요.<br />핀치에서는 이런 링크를 확인할 수 없어요.</p>
-    <a href="{html.escape(base_url.rstrip("/") + "/")}">핀치 열기</a>
+    <p>주소가 잘못됐거나, 공유한 사람이 링크를 폐기했어요.<br />비트에서는 이런 링크를 확인할 수 없어요.</p>
+    <a href="{html.escape(base_url.rstrip("/") + "/")}">비트 열기</a>
   </div>
 </body>
 </html>

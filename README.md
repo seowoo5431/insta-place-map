@@ -1,9 +1,9 @@
-# 💧 핀치 (Pinch) — 링크로 저장하는 장소 지도
+# ❤️ 비트 (Beet) — 링크로 저장하는 장소 지도
 
 인스타·유튜브(쇼츠)·네이버 블로그·카카오맵·네이버 지도에서 본 맛집·카페를 **링크나 캡션 그대로 붙여넣으면** 가게명·지역·카테고리·대표 메뉴·태그·좌표로 정리해 **내 지도**에 쌓아 주고, **"오늘 뭐 먹지?"** 기분 칩으로 다시 꺼내 주는 1인용 앱의 MVP입니다.
 App Store 출시를 목표로, 웹에서 먼저 완성하고 iOS 앱(Expo) + Share Extension으로 확장하는 구조입니다.
 
-![핀치 지도 화면](docs/preview.png)
+![비트 지도 화면](docs/preview.png)
 
 > `docs/preview.png`는 실제 서버를 띄우고 Chromium(420×860, DPR 2)으로 캡처한 화면입니다. 지도는 OpenStreetMap 타일, 핀은 저장한 장소입니다.
 
@@ -103,7 +103,7 @@ export GEOCODE_PROVIDER=auto
 
 ### 모바일 앱(Expo) — 공유 시트로 1초 저장
 
-`mobile/` 은 같은 API를 쓰는 iOS·Android 앱이다. 인스타그램에서 **공유하기 → 핀치**를 누르면 초안 화면이 바로 뜬다.
+`mobile/` 은 같은 API를 쓰는 iOS·Android 앱이다. 인스타그램에서 **공유하기 → 비트**를 누르면 초안 화면이 바로 뜬다.
 
 ```bash
 cd mobile
@@ -113,7 +113,7 @@ npx expo run:android                      # 갤럭시 등 Android 공유 인텐�
 ```
 
 - iOS: Share Extension + App Group(`group.com.seowoo.pinmap`), 번들 ID `com.seowoo.pinmap`, 스킴 `pinmap`
-- Android: `applicationId com.seowoo.pinmap`, `text/*` 공유 인텐트 — 갤럭시 공유 시트에 핀치가 뜬다
+- Android: `applicationId com.seowoo.pinmap`, `text/*` 공유 인텐트 — 갤럭시 공유 시트에 비트가 뜬다
 - 실기기 API 주소는 `PINMAP_API_URL=http://<PC LAN IP>:8000` 로 빌드, EAS 프로필은 `eas.json`(development/preview/production)
 - 자세한 실행·검증 절차: **[mobile/README.md](mobile/README.md)**
 - 길찾기·제휴·광고(광고 제거 결제) 설정과 정책: **[docs/monetization.md](docs/monetization.md)**

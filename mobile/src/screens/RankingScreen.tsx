@@ -282,7 +282,7 @@ function RankingCard({
           </View>
           <PressableScale
             accessibilityRole="button"
-            accessibilityLabel={item.already_saved ? '내 핀치지도에 담김' : '내 핀치지도에 담기'}
+            accessibilityLabel={item.already_saved ? '내 비트 지도에 담김' : '내 비트 지도에 담기'}
             accessibilityState={{ disabled: item.already_saved || saving }}
             disabled={item.already_saved || saving}
             onPress={onSave}
