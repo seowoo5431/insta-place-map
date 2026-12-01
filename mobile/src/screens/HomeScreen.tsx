@@ -770,7 +770,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    height: 52,
+    height: 54,
     paddingLeft: 6,
     paddingRight: 4,
     borderRadius: radius.pill,
@@ -778,7 +778,8 @@ const styles = StyleSheet.create({
     ...shadow.floating,
   },
   pillMark: { width: 26, height: 26 },
-  pillPeanut: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  // 땅콩이가 숨쉴 때(1.07배·5px) 잘리지 않게 38px 캐릭터에 44px 여백을 준다.
+  pillPeanut: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   tipBubble: {
     alignSelf: 'flex-start',
     maxWidth: '86%',

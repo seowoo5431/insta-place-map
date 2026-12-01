@@ -324,7 +324,9 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, onClose
           <Text style={styles.title}>{view.kind === 'detail' ? party?.title ?? '파티' : '파티·모임'}</Text>
           <Text style={styles.subtitle}>같이 갈 땅에 콩 찍고, 투표로 정해요</Text>
         </View>
-        <PeanutCharacter state="idle" size={36} animated={motion.animated} />
+        <View style={styles.headerPeanut}>
+          <PeanutCharacter state="idle" size={36} animated={motion.animated} />
+        </View>
       </View>
 
       {notice ? (
@@ -762,6 +764,8 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   header: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingHorizontal: spacing.md },
   back: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
+  // 헤더 땅콩이: 숨쉬기·갸우뚱이 제목 줄과 붙지 않게 40px 상자에 가운데 정렬.
+  headerPeanut: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
   headerText: { flex: 1, gap: 2 },
   title: { ...typography.title, color: colors.ink },
   subtitle: { ...typography.small, color: colors.inkSoft },
