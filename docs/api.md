@@ -14,8 +14,10 @@ Content-Type: `application/json; charset=utf-8`
 |---|---|---|
 | 400 | `empty_input` | 추출 요청에 URL·텍스트가 모두 없음 |
 | 400 | `empty_body` | PATCH에 수정할 필드가 없음 |
+| 400 | `empty_query` | 장소 검색 요청에 검색어가 없음 |
 | 404 | `not_found` | 해당 id의 장소 없음 |
 | 422 | `invalid_request` | 스키마 검증 실패(필드명·이유 포함) |
+| 429 | `rate_limited` | 장소 검색 한도(기본 분당 5회) 초과. `Retry-After` 헤더(초) 포함 |
 | 405/500 | `http_error` / `ui_missing` | 그 외 |
 
 ---
@@ -38,6 +40,7 @@ Content-Type: `application/json; charset=utf-8`
   "lat": 37.5445, "lng": 127.0557, "coord_accuracy": "approx",
   "source_url": "https://www.instagram.com/p/XXXX/",
   "source_text": "📍성수동 어니언 성수 …",
+  "station": "2호선 성수역 3번 출구",
   "is_sample": false,
   "created_at": "2026-12-01T11:50:03+09:00",
   "updated_at": "2026-12-01T11:52:10+09:00",
@@ -50,7 +53,8 @@ Content-Type: `application/json; charset=utf-8`
 - `status` ∈ `before`(방문 전) | `visited`(방문 완료)
 - `rating` 0~5 (0 = 미평가)
 - `tags`는 사전 값만 저장된다: `혼밥, 데이트, 디저트, 가성비, 분위기, 조용한, 야경, 웨이팅, 사진맛집, 커피, 브런치, 술집, 노포, 루프탑, 야식, 건강식`
-- `coord_accuracy` ∈ `exact`(Nominatim) | `approx`(동네 중심) | `manual`(사용자 보정)
+- `coord_accuracy` ∈ `exact`(프로바이더가 찾은 상호 단위 좌표) | `approx`(동네 중심) | `manual`(사용자 보정)
+- `station`은 캡션에서 찾은 가까운 역(선택). 예: `2호선 성수역 3번 출구`
 - `has_coords`, `coord_label`은 서버가 붙여 주는 파생 필드
 
 ---
@@ -71,6 +75,14 @@ UI가 필터·태그·기분 칩을 그릴 때 쓰는 메타데이터.
   "categories": ["식당", "카페", "디저트", "바", "기타"],
   "statuses": [{ "key": "before", "label": "방문 전" }, { "key": "visited", "label": "방문 완료" }],
   "moods": [{ "key": "any", "label": "지금 저장한 곳 전체" }, { "key": "rainy", "label": "비 오는 날" }, "…"],
+  "geocode": {
+    "setting": "auto",
+    "chain": ["kakao", "naver", "nominatim", "offline"],
+    "online": true,
+    "configured": { "kakao": true, "naver": false },
+    "nominatim": true,
+    "cache_ttl": 604800
+  },
   "stats": { "total": 4, "before": 2, "visited": 2, "samples": 4 },
   "version": "0.1.0"
 }
@@ -177,13 +189,68 @@ curl -X POST http://127.0.0.1:8000/api/places/extract -H 'Content-Type: applicat
 | `fetched_source` | `instagram_og` \| `generic_og` \| `instagram_blocked` \| `none` |
 | `name_source` | `marker` \| `label` \| `bracket` \| `quote` \| `region_first` \| `first_line` \| `fallback` |
 | `confidence` | 0~1. 필드 충족도 가중 합(본문을 못 읽으면 0.75배) |
+| `confidence_breakdown` | `signals` 안에 필드별 기여도(`name`·`region`·`category`·`menus`·`tags`·`coords`·`text_penalty`)를 남긴다 |
+| `station` / `station_line` / `station_exit` | 캡션에서 찾은 지하철역과 호선·출구(`draft.station`, `signals.station_line`, `signals.station_exit`) |
+| `price_range` | `draft.price_range` = `{min, max, avg, count, label}`. 메뉴 가격에서 계산한 가격대 |
 | `needs_review` | 사용자가 확인하면 좋은 필드 목록 |
 | `seek_text` | `true`면 캡션 붙여넣기 UI를 띄운다 |
 | `saved` | `save=true`일 때 저장된 Place, 아니면 `null` |
 
+**링크 정규화**: 추출 전에 인스타 URL을 `https://www.instagram.com/{p|reel|tv}/{code}/` 형태로 정리한다. `?igsh=…`, `utm_*` 같은 공유·추적 쿼리를 지우고, `m.instagram.com`·`/reels/` 표기를 정규 표기로 바꾼다. 인스타가 아닌 링크는 추적 파라미터만 제거한다.
+
 **동작 원리**: 인스타그램은 로그인 벽을 자주 내려 `og:description`이 비어 있다. 서버는 (1) 모바일 UA로 공개 메타를 먼저 시도하고, (2) 실패하면 받은 캡션을 한국어 휴리스틱(마커 `📍`, 라벨 `상호명:`, `[지역]`, 따옴표 가게명, 지역명 선두)으로 정리한다. 실패는 오류가 아니라 `warnings` + `needs_review`로 돌려주고, 사용자가 한 화면에서 고쳐 저장한다.
 
-## 9. `GET /api/recommendations`
+## 9. `GET /api/places/search`
+
+가게명·주소로 장소 후보를 찾는다. 카카오 → 네이버 → Nominatim → 내장 동네 사전 순으로 시도하고,
+모든 프로바이더가 실패하면 동네 중심 좌표(`approx`)를 돌려준다.
+
+| 쿼리 | 기본 | 설명 |
+|---|---|---|
+| `q` | – (필수) | 가게명 또는 주소. 최대 80자 |
+| `limit` | 5 | 1~10 |
+
+```bash
+curl "http://127.0.0.1:8000/api/places/search?q=성수동%20어니언%20성수&limit=5"
+```
+
+```json
+{
+  "query": "성수동 어니언 성수",
+  "provider": "kakao",
+  "cached": false,
+  "items": [
+    {
+      "name": "어니언 성수",
+      "lat": 37.5444712312,
+      "lng": 127.0569966676,
+      "address": "서울 성동구 성수동2가 272-1",
+      "road_address": "서울 성동구 아차산로9길 8",
+      "phone": "02-1234-5678",
+      "place_url": "http://place.map.kakao.com/1234567",
+      "category": "음식점 > 카페 > 커피전문점",
+      "source": "kakao",
+      "precision": "exact",
+      "distance": 120
+    }
+  ],
+  "warnings": [],
+  "providers": { "setting": "auto", "chain": ["kakao", "naver", "nominatim", "offline"], "online": true }
+}
+```
+
+| 필드 | 의미 |
+|---|---|
+| `provider` | 실제로 결과를 준 프로바이더(`kakao` \| `naver` \| `nominatim` \| `offline`) |
+| `precision` | `exact`(상호 단위 좌표) \| `approx`(동네 중심) |
+| `cached` | 캐시(`geocode_cache`, TTL 기본 7일)에서 나온 결과인지 |
+| `warnings` | 프로바이더 실패·키 없음 사유. 실패는 오류가 아니고 다음 프로바이더로 넘어간다 |
+
+- 사용자 요청 한도는 분당 5회(`PLACE_SEARCH_RATE_LIMIT`). 넘으면 `429 rate_limited`와 `Retry-After`.
+- 같은 질의(공백·대소문자 정규화)는 SQLite 캐시를 먼저 본다.
+- API 키는 응답·로그·오류 메시지에 남기지 않는다.
+
+## 10. `GET /api/recommendations`
 
 | 쿼리 | 기본 | 설명 |
 |---|---|---|
@@ -206,7 +273,7 @@ curl "http://127.0.0.1:8000/api/recommendations?mood=sweet&limit=2"
 
 점수 구성: 기본 0.30 + 기분 태그 일치(최대 0.34) + 평점(최대 0.16) + 방문 전 가점 0.12 − 방문 완료 감점 0.10 + 메모/정확 좌표 소소한 가점. `score`는 0~1로 자른다.
 
-## 10. 페이지 라우트
+## 11. 페이지 라우트
 
 | 경로 | 설명 |
 |---|---|
@@ -214,7 +281,7 @@ curl "http://127.0.0.1:8000/api/recommendations?mood=sweet&limit=2"
 | `GET /share?url=&text=` | iOS Share Extension·딥링크용. 같은 앱을 열고 쿼리를 읽어 자동 추출 |
 | `GET /static/*` | CSS/JS |
 
-## 11. 추출 휴리스틱 요약 (유지보수용)
+## 12. 추출 휴리스틱 요약 (유지보수용)
 
 | 필드 | 근거 |
 |---|---|
@@ -224,4 +291,30 @@ curl "http://127.0.0.1:8000/api/recommendations?mood=sweet&limit=2"
 | 메뉴 | `이름 12,000원` 패턴(1,000~300,000원), `메뉴:`/`시그니처:` 라벨 아래 나열, 최대 5개 |
 | 태그 | 해시태그 + 본문 키워드 → 표준 태그 사전(최대 5개) |
 | 한줄 소개 | 10~80자 문장 중 가장 정보량 많은 것(주소·가격 문장 제외) |
-| 좌표 | 내장 상권 좌표(`approx`) → Nominatim(`exact`, 3초 타임아웃) |
+| 좌표 | 카카오 → 네이버 → Nominatim(3초 타임아웃, 초당 1회) → 내장 상권 좌표(`approx`) |
+| 가까운 역 | `성수역`·`2호선 성수역 3번 출구` 패턴. `지역`·`번역`·`판교역로` 같은 오탐은 제외 |
+| 가격대 | 메뉴 가격에서 `min`·`max`·`avg`·`label`(예: `7,000~9,000원`) 계산 |
+
+## 13. 지오코딩 프로바이더 설정
+
+`GEOCODE_PROVIDER`로 체인을 고른다(기본 `auto`).
+
+| 값 | 동작 |
+|---|---|
+| `auto` | 키가 있는 순서대로 카카오 → 네이버 → Nominatim → 오프라인 사전 |
+| `kakao` | 카카오를 먼저 시도하고 실패하면 나머지 체인으로 폴백 |
+| `naver` | 네이버를 먼저 시도하고 실패하면 나머지 체인으로 폴백 |
+| `nominatim` | OSM Nominatim을 먼저 시도 |
+| `offline` | 외부 요청 없이 내장 상권 사전만 사용(테스트·CI 기본) |
+
+| 환경변수 | 기본 | 설명 |
+|---|---|---|
+| `KAKAO_REST_API_KEY` | – | 카카오 developers REST API 키. `Authorization: KakaoAK …`로만 서버가 사용 |
+| `NAVER_CLIENT_ID` / `NAVER_CLIENT_SECRET` | – | 네이버 developers 지역 검색 키 |
+| `GEOCODE_CACHE_TTL` | `604800` | 지오코딩 캐시 TTL(초). `0`이면 캐시 비활성 |
+| `PLACE_SEARCH_RATE_LIMIT` | `5` | `/api/places/search` 분당 한도 |
+| `PLACE_SEARCH_RATE_WINDOW` | `60` | 한도 창(초) |
+| `GEOCODE_NOMINATIM` | `1` | `0`이면 Nominatim을 체인에서 제외 |
+| `NOMINATIM_MIN_INTERVAL` | `1.0` | Nominatim 최소 호출 간격(초) |
+
+키를 설정하지 않으면 어떤 요청도 카카오·네이버로 나가지 않고 기존 근사 좌표로 동작한다.

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -102,6 +104,7 @@ def meta() -> dict[str, Any]:
             {"key": "visited", "label": "방문 완료"},
         ],
         "moods": recommender.mood_list(),
+        "geocode": geocode.provider_status(),
         "stats": db.stats(),
         "version": __version__,
     }
@@ -125,6 +128,57 @@ def list_places(
         "total": len(items),
         "filters": {"tag": tag, "status": status, "category": category, "q": q, "sort": sort},
     }
+
+
+# --------------------------------------------------------------------------- #
+# 장소 후보 검색 (카카오·네이버·Nominatim·오프라인 사전)
+# --------------------------------------------------------------------------- #
+RATE_LIMIT_DEFAULT = 5
+_rate_events: dict[str, list[float]] = {}
+
+
+def _rate_limit(bucket: str = "place_search") -> None:
+    """사용자 요청 한도(기본 분당 5회). 외부 API 쿼터를 지키기 위한 장치."""
+    try:
+        limit = int(os.environ.get("PLACE_SEARCH_RATE_LIMIT", RATE_LIMIT_DEFAULT))
+        window = float(os.environ.get("PLACE_SEARCH_RATE_WINDOW", 60))
+    except ValueError:
+        limit, window = RATE_LIMIT_DEFAULT, 60.0
+    if limit <= 0:
+        return
+    now = time.monotonic()
+    events = [stamp for stamp in _rate_events.get(bucket, []) if now - stamp < window]
+    if len(events) >= limit:
+        retry_after = max(1, int(round(window - (now - events[0]))))
+        raise HTTPException(
+            status_code=429,
+            detail={
+                "error": {
+                    "code": "rate_limited",
+                    "message": f"장소 검색은 분당 {limit}회까지 가능해요. {retry_after}초 뒤에 다시 시도해 주세요.",
+                }
+            },
+            headers={"Retry-After": str(retry_after)},
+        )
+    events.append(now)
+    _rate_events[bucket] = events
+
+
+def reset_rate_limits() -> None:
+    """테스트·재기동 시 한도 카운터를 비운다."""
+    _rate_events.clear()
+
+
+@app.get("/api/places/search")
+def search_places(
+    q: str = Query(default="", max_length=80),
+    limit: int = Query(default=5, ge=1, le=10),
+) -> dict[str, Any]:
+    query = q.strip()
+    if not query:
+        raise api_error(400, "empty_query", "찾을 가게명이나 주소를 입력해 주세요.")
+    _rate_limit()
+    return {**geocode.search_places(query, limit=limit), "providers": geocode.provider_status()}
 
 
 @app.post("/api/places", status_code=201)

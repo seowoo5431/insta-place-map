@@ -1,0 +1,294 @@
+"""지오코딩 프로바이더·캐시 테스트.
+
+외부 API 응답은 픽스처로 고정하고 `_http_get_json`만 바꿔치기해 네트워크 없이 돌린다.
+"""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from app.services import geocode
+
+KAKAO_KEYWORD_FIXTURE = {
+    "meta": {"total_count": 2, "pageable_count": 2, "is_end": True},
+    "documents": [
+        {
+            "id": "1",
+            "place_name": "어니언 성수",
+            "category_name": "음식점 > 카페 > 커피전문점",
+            "category_group_name": "카페",
+            "phone": "02-1234-5678",
+            "address_name": "서울 성동구 성수동2가 272-1",
+            "road_address_name": "서울 성동구 아차산로9길 8",
+            "x": "127.0569966676",
+            "y": "37.5444712312",
+            "place_url": "http://place.map.kakao.com/1234567",
+            "distance": "120",
+        },
+        {
+            "id": "2",
+            "place_name": "어니언 을지로",
+            "category_name": "음식점 > 카페",
+            "phone": "",
+            "address_name": "서울 중구 을지로 5",
+            "road_address_name": "서울 중구 을지로 5",
+            "x": "126.9910",
+            "y": "37.5660",
+            "place_url": "http://place.map.kakao.com/7654321",
+            "distance": "5200",
+        },
+    ],
+}
+
+NAVER_LOCAL_FIXTURE = {
+    "lastBuildDate": "Tue, 01 Dec 2026 12:00:00 +0900",
+    "total": 1,
+    "start": 1,
+    "display": 1,
+    "items": [
+        {
+            "title": "<b>어니언</b> 성수",
+            "link": "https://map.naver.com/v5/entry/place/12345",
+            "category": "카페,디저트>카페",
+            "description": "성수동 카페",
+            "telephone": "02-1234-5678",
+            "address": "서울 성동구 성수동2가 272-1",
+            "roadAddress": "서울 성동구 아차산로9길 8",
+            "mapx": "1270569967",
+            "mapy": "375444712",
+        }
+    ],
+}
+
+NOMINATIM_FIXTURE = [
+    {
+        "place_id": 1,
+        "lat": "37.5444712",
+        "lon": "127.0569967",
+        "name": "어니언 성수",
+        "display_name": "어니언 성수, 성동구, 서울특별시",
+        "osm_type": "node",
+        "osm_id": 123,
+        "type": "cafe",
+    }
+]
+
+
+class Recorder:
+    """`_http_get_json` 대역. 호출 기록과 URL별 응답(또는 예외)을 관리한다."""
+
+    def __init__(self) -> None:
+        self.calls: list[dict[str, object]] = []
+        self.routes: dict[str, object] = {}
+
+    def __call__(self, url: str, *, params, headers, timeout: float = 3.0):
+        self.calls.append({"url": url, "params": dict(params), "headers": dict(headers)})
+        route = self.routes.get(url)
+        if route is None:
+            raise geocode.ProviderError("bad_request")
+        if isinstance(route, Exception):
+            raise route
+        return route
+
+    def urls(self) -> list[str]:
+        return [str(call["url"]) for call in self.calls]
+
+
+@pytest.fixture(autouse=True)
+def isolated(tmp_path, monkeypatch):
+    monkeypatch.setenv("INSTA_PLACE_DB", str(tmp_path / "geocode.db"))
+    monkeypatch.setenv("GEOCODE_PROVIDER", "offline")
+    monkeypatch.setenv("GEOCODE_CACHE_TTL", "3600")
+    monkeypatch.setenv("NOMINATIM_MIN_INTERVAL", "0")
+    monkeypatch.delenv("KAKAO_REST_API_KEY", raising=False)
+    monkeypatch.delenv("NAVER_CLIENT_ID", raising=False)
+    monkeypatch.delenv("NAVER_CLIENT_SECRET", raising=False)
+    monkeypatch.delenv("GEOCODE_NOMINATIM", raising=False)
+    geocode.clear_cache()
+    yield
+    geocode.clear_cache()
+
+
+@pytest.fixture()
+def http(monkeypatch) -> Recorder:
+    recorder = Recorder()
+    monkeypatch.setattr(geocode, "_http_get_json", recorder)
+    return recorder
+
+
+def test_kakao_search_returns_exact_candidate(http, monkeypatch):
+    monkeypatch.setenv("GEOCODE_PROVIDER", "kakao")
+    monkeypatch.setenv("KAKAO_REST_API_KEY", "test-kakao-key")
+    http.routes[geocode.KAKAO_KEYWORD_URL] = KAKAO_KEYWORD_FIXTURE
+
+    result = geocode.search_places("성수동 어니언 성수", limit=5)
+
+    assert result["provider"] == "kakao"
+    assert result["cached"] is False
+    assert result["warnings"] == []
+    top = result["items"][0]
+    assert top["name"] == "어니언 성수"
+    assert top["road_address"] == "서울 성동구 아차산로9길 8"
+    assert top["address"] == "서울 성동구 성수동2가 272-1"
+    assert top["phone"] == "02-1234-5678"
+    assert top["place_url"].startswith("http://place.map.kakao.com/")
+    assert top["category"].startswith("음식점")
+    assert top["precision"] == "exact"
+    assert top["lat"] == pytest.approx(37.5444712312)
+    assert top["lng"] == pytest.approx(127.0569966676)
+
+    assert http.urls()[0] == geocode.KAKAO_KEYWORD_URL
+    assert http.calls[0]["params"]["query"] == "성수동 어니언 성수"  # type: ignore[index]
+    assert http.calls[0]["headers"]["Authorization"] == "KakaoAK test-kakao-key"  # type: ignore[index]
+
+
+def test_kakao_missing_key_falls_back_to_offline(http, monkeypatch):
+    monkeypatch.setenv("GEOCODE_PROVIDER", "kakao")
+    http.routes[geocode.NOMINATIM_URL] = []
+
+    result = geocode.search_places("성수동")
+
+    assert result["provider"] == "offline"
+    assert result["items"][0]["precision"] == "approx"
+    assert any("카카오" in warning and "API 키" in warning for warning in result["warnings"])
+    # 키가 없으니 카카오 호출은 나가지 않는다.
+    assert geocode.KAKAO_KEYWORD_URL not in http.urls()
+
+
+def test_auto_without_keys_skips_kakao_and_naver(http, monkeypatch):
+    monkeypatch.setenv("GEOCODE_PROVIDER", "auto")
+    http.routes[geocode.NOMINATIM_URL] = NOMINATIM_FIXTURE
+
+    result = geocode.search_places("어니언 성수")
+
+    assert result["provider"] == "nominatim"
+    assert result["items"][0]["name"] == "어니언 성수"
+    assert result["items"][0]["lat"] == pytest.approx(37.5444712)
+    assert geocode.KAKAO_KEYWORD_URL not in http.urls()
+    assert geocode.NAVER_LOCAL_URL not in http.urls()
+
+
+def test_naver_provider_parses_scaled_coordinates(http, monkeypatch):
+    monkeypatch.setenv("GEOCODE_PROVIDER", "naver")
+    monkeypatch.setenv("NAVER_CLIENT_ID", "test-id")
+    monkeypatch.setenv("NAVER_CLIENT_SECRET", "test-secret")
+    http.routes[geocode.NAVER_LOCAL_URL] = NAVER_LOCAL_FIXTURE
+
+    result = geocode.search_places("어니언 성수")
+
+    assert result["provider"] == "naver"
+    top = result["items"][0]
+    assert top["name"] == "어니언 성수"  # <b> 태그 제거
+    assert top["road_address"] == "서울 성동구 아차산로9길 8"
+    assert top["address"] == "서울 성동구 성수동2가 272-1"
+    assert top["phone"] == "02-1234-5678"
+    assert top["lat"] == pytest.approx(37.5444712)
+    assert top["lng"] == pytest.approx(127.0569967)
+    assert http.calls[0]["headers"]["X-Naver-Client-Id"] == "test-id"  # type: ignore[index]
+
+
+def test_kakao_failure_falls_back_to_naver(http, monkeypatch):
+    monkeypatch.setenv("GEOCODE_PROVIDER", "auto")
+    monkeypatch.setenv("KAKAO_REST_API_KEY", "test-kakao-key")
+    monkeypatch.setenv("NAVER_CLIENT_ID", "test-id")
+    monkeypatch.setenv("NAVER_CLIENT_SECRET", "test-secret")
+    http.routes[geocode.KAKAO_KEYWORD_URL] = geocode.ProviderError("server")
+    http.routes[geocode.NAVER_LOCAL_URL] = NAVER_LOCAL_FIXTURE
+
+    result = geocode.search_places("어니언 성수")
+
+    assert result["provider"] == "naver"
+    assert any("카카오" in warning and "서버 오류" in warning for warning in result["warnings"])
+
+
+def test_all_providers_failing_falls_back_to_district_dict(http, monkeypatch):
+    monkeypatch.setenv("GEOCODE_PROVIDER", "auto")
+    monkeypatch.setenv("KAKAO_REST_API_KEY", "test-kakao-key")
+    http.routes[geocode.KAKAO_KEYWORD_URL] = geocode.ProviderError("quota")
+    http.routes[geocode.NOMINATIM_URL] = geocode.ProviderError("network")
+
+    result = geocode.search_places("성수동 어니언 성수")
+
+    assert result["provider"] == "offline"
+    assert result["items"][0]["name"] == "성수동"
+    assert any("한도" in warning for warning in result["warnings"])
+
+
+def test_cache_hit_avoids_second_http_call(http, monkeypatch):
+    monkeypatch.setenv("GEOCODE_PROVIDER", "kakao")
+    monkeypatch.setenv("KAKAO_REST_API_KEY", "test-kakao-key")
+    http.routes[geocode.KAKAO_KEYWORD_URL] = KAKAO_KEYWORD_FIXTURE
+
+    first = geocode.search_places("성수동 어니언 성수")
+    second = geocode.search_places("  성수동   어니언 성수 ")  # 공백만 다르면 같은 질의
+
+    assert first["cached"] is False
+    assert second["cached"] is True
+    assert len(http.calls) == 1
+    assert [item["name"] for item in second["items"]] == [item["name"] for item in first["items"]]
+
+    geocode._MEMORY.clear()  # 메모리 캐시를 비워도 SQLite 캐시가 남아 있어야 한다
+    third = geocode.search_places("성수동 어니언 성수")
+    assert third["cached"] is True
+    assert len(http.calls) == 1
+
+
+def test_expired_cache_refetches(http, monkeypatch):
+    monkeypatch.setenv("GEOCODE_PROVIDER", "kakao")
+    monkeypatch.setenv("KAKAO_REST_API_KEY", "test-kakao-key")
+    monkeypatch.setenv("GEOCODE_CACHE_TTL", "0")
+    http.routes[geocode.KAKAO_KEYWORD_URL] = KAKAO_KEYWORD_FIXTURE
+
+    geocode.search_places("성수동 어니언 성수")
+    geocode.search_places("성수동 어니언 성수")
+
+    assert len(http.calls) == 2
+
+
+def test_api_key_is_not_leaked_in_response(http, monkeypatch):
+    monkeypatch.setenv("GEOCODE_PROVIDER", "kakao")
+    monkeypatch.setenv("KAKAO_REST_API_KEY", "super-secret-kakao-key")
+    http.routes[geocode.KAKAO_KEYWORD_URL] = geocode.ProviderError("auth")
+    http.routes[geocode.NOMINATIM_URL] = []
+
+    result = geocode.search_places("어니언 성수")
+
+    assert "super-secret-kakao-key" not in json.dumps(result, ensure_ascii=False)
+    assert any("인증" in warning for warning in result["warnings"])
+
+
+def test_geocode_uses_provider_exact_coordinates(http, monkeypatch):
+    monkeypatch.setenv("GEOCODE_PROVIDER", "kakao")
+    monkeypatch.setenv("KAKAO_REST_API_KEY", "test-kakao-key")
+    http.routes[geocode.KAKAO_KEYWORD_URL] = KAKAO_KEYWORD_FIXTURE
+
+    lat, lng, accuracy = geocode.geocode("어니언 성수", "성수동", None)
+
+    assert accuracy == "exact"
+    assert lat == pytest.approx(37.5444712312)
+    assert lng == pytest.approx(127.0569966676)
+
+
+def test_offline_geocode_makes_no_http_calls(http):
+    lat, lng, accuracy = geocode.geocode("어니언 성수", "성수동", None)
+
+    assert accuracy == "approx"
+    assert (round(lat, 4), round(lng, 4)) == (37.5445, 127.0557)
+    assert http.calls == []
+
+
+def test_unknown_provider_setting_falls_back_to_auto(monkeypatch):
+    monkeypatch.setenv("GEOCODE_PROVIDER", "bogus")
+    assert geocode.provider_setting() == "auto"
+    monkeypatch.setenv("GEOCODE_PROVIDER", "online")
+    assert geocode.provider_setting() == "auto"
+
+
+def test_provider_status_hides_keys(monkeypatch):
+    monkeypatch.setenv("KAKAO_REST_API_KEY", "test-kakao-key")
+    status = geocode.provider_status()
+
+    assert status["configured"]["kakao"] is True
+    assert "test-kakao-key" not in json.dumps(status, ensure_ascii=False)

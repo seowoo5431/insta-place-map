@@ -35,6 +35,7 @@
     selectedId: null,
     draft: null,
     draftTags: new Set(),
+    draftCoordSource: null,
     sheetEditing: false,
     sheetOriginal: null,
   };
@@ -576,6 +577,7 @@
   function renderDraft(data) {
     const draft = data.draft;
     const review = new Set(data.needs_review || []);
+    state.draftCoordSource = null;
     const categoryOptions = (state.meta ? state.meta.categories : ['식당', '카페', '디저트', '바', '기타'])
       .map((category) => `<option value="${category}"${category === draft.category ? ' selected' : ''}>${category}</option>`)
       .join('');
@@ -583,6 +585,11 @@
     const menuText = (draft.menus || [])
       .map((item) => (item.price == null ? item.name : `${item.name} ${Number(item.price).toLocaleString('ko-KR')}원`))
       .join('\n');
+    const searchQuery = [draft.name, draft.region].filter(Boolean).join(' ');
+    const priceHint = draft.price_range && draft.price_range.label ? `가격대 ${draft.price_range.label}. ` : '';
+    const coordHintText = draft.coord_accuracy === 'exact'
+      ? '정확한 좌표를 찾았어요.'
+      : '동네 중심 좌표예요. 후보 위치 다시 찾기나 지도 핀으로 보정할 수 있어요.';
 
     els.draftResult.hidden = false;
     els.draftTitle.textContent = draft.name || '장소 초안';
@@ -616,6 +623,14 @@
           <span>주소</span>
           <input type="text" name="address" value="${escapeHtml(draft.address || '')}" placeholder="도로명 주소 (선택)" />
         </div>
+        <div class="draft-field wide place-search">
+          <span>후보 위치 다시 찾기</span>
+          <div class="place-search-row">
+            <input type="search" id="placeSearchInput" value="${escapeHtml(searchQuery)}" placeholder="가게명이나 주소로 검색" autocomplete="off" />
+            <button type="button" class="btn btn-ghost btn-sm" id="placeSearchBtn">검색</button>
+          </div>
+          <div class="place-search-results" id="placeSearchResults" hidden></div>
+        </div>
         <div class="draft-field wide${review.has('menus') ? ' needs-review' : ''}">
           <span>대표 메뉴 (한 줄에 하나, "이름 12,000원")</span>
           <textarea name="menus" rows="3" placeholder="팡도르 7,000원">${escapeHtml(menuText)}</textarea>
@@ -635,6 +650,10 @@
               .join('')}
           </div>
         </div>
+        <div class="draft-field wide">
+          <span>가까운 역 <span class="opt">선택</span></span>
+          <input type="text" name="station" value="${escapeHtml(draft.station || '')}" placeholder="예) 2호선 성수역 3번 출구" />
+        </div>
         <div class="draft-field${review.has('coords') ? ' needs-review' : ''}">
           <span>위도</span>
           <input type="number" name="lat" step="0.0001" value="${draft.lat ?? ''}" placeholder="37.5445" />
@@ -643,7 +662,7 @@
           <span>경도</span>
           <input type="number" name="lng" step="0.0001" value="${draft.lng ?? ''}" placeholder="127.0557" />
         </div>
-        <p class="coord-hint wide">${escapeHtml(draft.coord_accuracy === 'exact' ? '정확한 좌표를 찾았어요.' : '동네 중심 좌표예요. 지도에서 핀을 옮겨 보정할 수 있어요.')}</p>
+        <p class="coord-hint wide">${escapeHtml(`${priceHint}${coordHintText}`)}</p>
       </div>
       <div class="draft-actions">
         <button type="button" class="btn btn-ghost" id="draftCancel">취소</button>
@@ -665,7 +684,103 @@
       els.draftForm.innerHTML = '';
     });
     $('#draftSave').addEventListener('click', saveDraft);
+    bindPlaceSearch();
+    ['lat', 'lng'].forEach((name) => {
+      const field = els.draftForm.querySelector(`[name="${name}"]`);
+      if (field) field.addEventListener('input', () => { state.draftCoordSource = null; });
+    });
     els.draftResult.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+
+  // --- 장소 후보 다시 찾기 -------------------------------------------------
+  function bindPlaceSearch() {
+    const input = $('#placeSearchInput', els.draftForm);
+    const button = $('#placeSearchBtn', els.draftForm);
+    if (!input || !button) return;
+    button.addEventListener('click', runPlaceSearch);
+    input.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter') return;
+      event.preventDefault();
+      runPlaceSearch();
+    });
+  }
+
+  async function runPlaceSearch() {
+    const input = $('#placeSearchInput', els.draftForm);
+    const results = $('#placeSearchResults', els.draftForm);
+    const button = $('#placeSearchBtn', els.draftForm);
+    if (!input || !results || !button) return;
+    const query = input.value.trim();
+    if (!query) {
+      toast('가게명이나 주소를 넣어 주세요');
+      input.focus();
+      return;
+    }
+    button.disabled = true;
+    button.textContent = '찾는 중…';
+    try {
+      const data = await api(`/api/places/search?q=${encodeURIComponent(query)}&limit=5`);
+      renderPlaceCandidates(data);
+    } catch (err) {
+      results.hidden = false;
+      results.innerHTML = `<p class="place-search-empty">${escapeHtml(err.message)}</p>`;
+    } finally {
+      button.disabled = false;
+      button.textContent = '검색';
+    }
+  }
+
+  function renderPlaceCandidates(data) {
+    const results = $('#placeSearchResults', els.draftForm);
+    if (!results) return;
+    const items = data.items || [];
+    const providerLabel = { kakao: '카카오', naver: '네이버', nominatim: 'OpenStreetMap', offline: '동네 사전' }[data.provider] || '';
+    const warnings = (data.warnings || []).map((warning) => `<p class="place-search-warn">${escapeHtml(warning)}</p>`).join('');
+    results.hidden = false;
+    if (!items.length) {
+      results.innerHTML = `<p class="place-search-empty">후보를 찾지 못했어요. 동네 이름을 함께 넣어 보세요.</p>${warnings}`;
+      return;
+    }
+    const rows = items
+      .map((item, index) => {
+        const address = item.road_address || item.address || '';
+        const meta = [item.precision === 'approx' ? '동네 중심' : '정확 좌표', item.category, item.phone].filter(Boolean).join(' · ');
+        return `<button type="button" class="place-candidate" data-index="${index}">
+          <span class="place-candidate-name">${escapeHtml(item.name)}</span>
+          ${address ? `<span class="place-candidate-addr">${escapeHtml(address)}</span>` : ''}
+          <span class="place-candidate-meta">${escapeHtml(meta)}</span>
+        </button>`;
+      })
+      .join('');
+    const source = providerLabel ? `${providerLabel} 결과 ${items.length}곳${data.cached ? ' · 캐시' : ''}` : `${items.length}곳`;
+    results.innerHTML = `<p class="place-search-source">${escapeHtml(source)}</p><div class="place-candidate-list">${rows}</div>${warnings}`;
+    $$('.place-candidate', results).forEach((button) =>
+      button.addEventListener('click', () => applyCandidate(items[Number(button.dataset.index)]))
+    );
+  }
+
+  function applyCandidate(candidate) {
+    if (!candidate || candidate.lat == null || candidate.lng == null) return;
+    const form = els.draftForm;
+    const setValue = (name, value) => {
+      const field = form.querySelector(`[name="${name}"]`);
+      if (field) field.value = value;
+    };
+    setValue('lat', Number(candidate.lat).toFixed(6));
+    setValue('lng', Number(candidate.lng).toFixed(6));
+    const address = candidate.road_address || candidate.address;
+    if (address) setValue('address', address);
+    state.draftCoordSource = candidate.precision === 'approx' ? 'approx' : 'exact';
+    const hint = $('.coord-hint', form);
+    if (hint) {
+      const priceHint = state.draft && state.draft.price_range && state.draft.price_range.label
+        ? `가격대 ${state.draft.price_range.label}. `
+        : '';
+      hint.textContent = `${priceHint}${candidate.precision === 'approx'
+        ? '동네 중심 좌표로 채웠어요. 가게명을 조금 더 넣어 다시 찾아보세요.'
+        : `${candidate.name}의 정확한 좌표로 채웠어요.`}`;
+    }
+    toast(`"${candidate.name}" 위치를 채웠어요`);
   }
 
   function parseMenuText(text) {
@@ -703,12 +818,13 @@
       menus: parseMenuText(value('menus')),
       summary: value('summary') || null,
       tags: [...state.draftTags],
+      station: value('station') || null,
       lat: latRaw ? Number(latRaw) : null,
       lng: lngRaw ? Number(lngRaw) : null,
       source_url: state.draft ? state.draft.source_url : null,
       source_text: state.draft && state.draft.source_text ? state.draft.source_text.slice(0, 4000) : null,
     };
-    if (payload.lat != null && payload.lng != null) payload.coord_accuracy = 'manual';
+    if (payload.lat != null && payload.lng != null) payload.coord_accuracy = state.draftCoordSource || 'manual';
 
     const button = $('#draftSave');
     button.disabled = true;
@@ -852,6 +968,7 @@
         <p class="coord-hint">${escapeHtml(formatCoord(place.lat, place.lng))} · ${
           place.coord_accuracy === 'exact' ? '정확 좌표' : place.coord_accuracy === 'manual' ? '직접 보정' : place.lat != null ? '동네 중심' : '좌표 없음'
         }</p>
+        ${place.station ? `<p class="coord-hint">🚇 ${escapeHtml(place.station)}</p>` : ''}
         ${place.source_url ? `<a class="sheet-link" href="${escapeHtml(place.source_url)}" target="_blank" rel="noopener noreferrer">인스타 원본 보기 ↗</a>` : ''}
       </div>
 
@@ -932,6 +1049,7 @@
         </label>
         <label class="draft-field wide"><span>대표 메뉴</span><textarea id="editMenus" rows="3">${escapeHtml(menuText)}</textarea></label>
         <label class="draft-field wide"><span>한줄 소개</span><textarea id="editSummary" rows="2">${escapeHtml(place.summary || '')}</textarea></label>
+        <label class="draft-field wide"><span>가까운 역</span><input type="text" id="editStation" value="${escapeHtml(place.station || '')}" placeholder="예) 2호선 성수역 3번 출구" /></label>
       </div>
       <div class="sheet-actions">
         <button type="button" class="btn btn-ghost" id="btnEditCancel">취소</button>
@@ -953,6 +1071,7 @@
             category: $('#editCategory', els.sheet).value,
             menus: parseMenuText($('#editMenus', els.sheet).value),
             summary: $('#editSummary', els.sheet).value.trim() || null,
+            station: $('#editStation', els.sheet).value.trim() || null,
           },
         });
         mergePlace(updated);

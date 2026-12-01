@@ -175,3 +175,84 @@ def test_share_route_serves_app(client):
     resp = client.get("/share", params={"url": "https://www.instagram.com/p/Cabc123/"})
     assert resp.status_code == 200
     assert "text/html" in resp.headers["content-type"]
+
+
+# --------------------------------------------------------------------------- #
+# 장소 후보 검색 (/api/places/search)
+# --------------------------------------------------------------------------- #
+def test_places_search_offline_returns_candidates(client):
+    resp = client.get("/api/places/search", params={"q": "성수동 어니언 성수"})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["provider"] == "offline"
+    assert body["cached"] is False
+    assert body["items"]
+    top = body["items"][0]
+    assert top["name"] == "성수동"
+    assert top["precision"] == "approx"
+    assert top["lat"] is not None and top["lng"] is not None
+    assert body["providers"]["online"] is False
+    assert body["providers"]["setting"] == "offline"
+
+
+def test_places_search_empty_query_is_400(client):
+    resp = client.get("/api/places/search", params={"q": "   "})
+    assert resp.status_code == 400
+    assert resp.json()["error"]["code"] == "empty_query"
+
+
+def test_places_search_rate_limit(client, monkeypatch):
+    from app.main import reset_rate_limits
+
+    monkeypatch.setenv("PLACE_SEARCH_RATE_LIMIT", "2")
+    reset_rate_limits()
+
+    assert client.get("/api/places/search", params={"q": "성수동"}).status_code == 200
+    assert client.get("/api/places/search", params={"q": "성수동"}).status_code == 200
+    blocked = client.get("/api/places/search", params={"q": "성수동"})
+    assert blocked.status_code == 429
+    assert blocked.json()["error"]["code"] == "rate_limited"
+    assert int(blocked.headers["Retry-After"]) >= 1
+
+
+def test_places_search_uses_kakao_when_configured(client, monkeypatch):
+    from app.services import geocode
+
+    monkeypatch.setenv("GEOCODE_PROVIDER", "kakao")
+    monkeypatch.setenv("KAKAO_REST_API_KEY", "test-kakao-key")
+
+    def fake_http(url, *, params, headers, timeout=3.0):
+        return {
+            "documents": [
+                {
+                    "place_name": "어니언 성수",
+                    "x": "127.0569967",
+                    "y": "37.5444712",
+                    "address_name": "서울 성동구 성수동2가 272-1",
+                    "road_address_name": "서울 성동구 아차산로9길 8",
+                    "phone": "02-1234-5678",
+                    "place_url": "http://place.map.kakao.com/1234567",
+                    "category_name": "음식점 > 카페",
+                }
+            ]
+        }
+
+    monkeypatch.setattr(geocode, "_http_get_json", fake_http)
+    body = client.get("/api/places/search", params={"q": "성수동 어니언 성수"}).json()
+    assert body["provider"] == "kakao"
+    assert body["items"][0]["road_address"] == "서울 성동구 아차산로9길 8"
+    assert body["items"][0]["precision"] == "exact"
+    assert body["providers"]["configured"]["kakao"] is True
+
+
+def test_station_is_saved_and_returned(client):
+    created = client.post("/api/places", json={"name": "역 테스트", "station": "2호선 성수역 3번 출구"})
+    assert created.status_code == 201
+    assert created.json()["station"] == "2호선 성수역 3번 출구"
+
+
+def test_meta_includes_geocode_status(client):
+    body = client.get("/api/meta").json()
+    assert body["geocode"]["setting"] == "offline"
+    assert body["geocode"]["online"] is False
+

@@ -18,11 +18,14 @@ from app import db  # noqa: E402
 def client(tmp_path, monkeypatch):
     monkeypatch.setenv("INSTA_PLACE_DB", str(tmp_path / "test.db"))
     monkeypatch.setenv("GEOCODE_PROVIDER", "offline")
+    monkeypatch.setenv("GEOCODE_CACHE_TTL", "0")
+    monkeypatch.setenv("PLACE_SEARCH_RATE_LIMIT", "600")
 
     from fastapi.testclient import TestClient
 
-    from app.main import app
+    from app.main import app, reset_rate_limits
 
+    reset_rate_limits()
     with TestClient(app) as test_client:
         yield test_client
 
@@ -32,11 +35,14 @@ def empty_client(tmp_path, monkeypatch):
     """시드 없이 빈 DB로 시작하는 클라이언트."""
     monkeypatch.setenv("INSTA_PLACE_DB", str(tmp_path / "empty.db"))
     monkeypatch.setenv("GEOCODE_PROVIDER", "offline")
+    monkeypatch.setenv("GEOCODE_CACHE_TTL", "0")
+    monkeypatch.setenv("PLACE_SEARCH_RATE_LIMIT", "600")
 
     from fastapi.testclient import TestClient
 
-    from app.main import app
+    from app.main import app, reset_rate_limits
 
+    reset_rate_limits()
     with TestClient(app) as test_client:
         for place in db.list_places(limit=1000):
             db.delete_place(place["id"])

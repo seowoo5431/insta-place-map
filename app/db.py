@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS places (
     coord_accuracy TEXT,
     source_url     TEXT,
     source_text    TEXT,
+    station        TEXT,
     is_sample      INTEGER NOT NULL DEFAULT 0,
     created_at     TEXT NOT NULL,
     updated_at     TEXT NOT NULL
@@ -45,6 +46,20 @@ CREATE TABLE IF NOT EXISTS places (
 CREATE INDEX IF NOT EXISTS idx_places_status ON places(status);
 CREATE INDEX IF NOT EXISTS idx_places_created ON places(created_at DESC);
 """
+
+# 지오코딩 결과 캐시(TTL). 같은 질의의 외부 API 호출을 줄인다.
+CACHE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS geocode_cache (
+    key        TEXT PRIMARY KEY,
+    provider   TEXT NOT NULL,
+    query      TEXT NOT NULL,
+    payload    TEXT NOT NULL,
+    fetched_at TEXT NOT NULL
+);
+"""
+
+# 나중에 추가된 컬럼은 기존 DB 파일에도 ALTER TABLE로 채워 넣는다.
+COLUMN_MIGRATIONS: dict[str, str] = {"station": "TEXT"}
 
 SAMPLE_PLACES: list[dict[str, Any]] = [
     {
@@ -139,14 +154,62 @@ def get_conn() -> sqlite3.Connection:
     return conn
 
 
+def _migrate(conn: sqlite3.Connection) -> None:
+    existing = {row["name"] for row in conn.execute("PRAGMA table_info(places)").fetchall()}
+    for column, ddl in COLUMN_MIGRATIONS.items():
+        if column not in existing:
+            conn.execute(f"ALTER TABLE places ADD COLUMN {column} {ddl}")
+
+
 def init_db(seed: bool = True) -> None:
     with get_conn() as conn:
         conn.executescript(SCHEMA)
+        conn.executescript(CACHE_SCHEMA)
+        _migrate(conn)
         if seed:
             count = conn.execute("SELECT COUNT(*) AS n FROM places").fetchone()["n"]
             if count == 0:
                 for sample in SAMPLE_PLACES:
                     _insert(conn, {**sample, "is_sample": 1}, commit=False)
+
+
+def ensure_cache_table() -> None:
+    """init_db 없이 지오코딩 캐시만 쓰는 경로(단위 테스트)를 위한 보장."""
+    with get_conn() as conn:
+        conn.executescript(CACHE_SCHEMA)
+
+
+def geocode_cache_get(key: str) -> dict[str, Any] | None:
+    ensure_cache_table()
+    with get_conn() as conn:
+        row = conn.execute("SELECT key, provider, query, payload, fetched_at FROM geocode_cache WHERE key = ?", (key,)).fetchone()
+    return dict(row) if row else None
+
+
+def geocode_cache_put(key: str, provider: str, query: str, payload: str) -> None:
+    ensure_cache_table()
+    with get_conn() as conn:
+        conn.execute(
+            """
+            INSERT INTO geocode_cache (key, provider, query, payload, fetched_at)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(key) DO UPDATE SET
+                provider = excluded.provider,
+                query = excluded.query,
+                payload = excluded.payload,
+                fetched_at = excluded.fetched_at
+            """,
+            (key, provider, query, payload, _now()),
+        )
+        conn.commit()
+
+
+def geocode_cache_clear() -> int:
+    ensure_cache_table()
+    with get_conn() as conn:
+        cur = conn.execute("DELETE FROM geocode_cache")
+        conn.commit()
+        return cur.rowcount
 
 
 def reset_db() -> None:
@@ -198,6 +261,7 @@ def _insert(conn: sqlite3.Connection, data: dict[str, Any], commit: bool = True)
         "coord_accuracy": data.get("coord_accuracy"),
         "source_url": data.get("source_url"),
         "source_text": data.get("source_text"),
+        "station": data.get("station"),
         "is_sample": int(bool(data.get("is_sample"))),
         "created_at": data.get("created_at") or now,
         "updated_at": now,
@@ -206,10 +270,10 @@ def _insert(conn: sqlite3.Connection, data: dict[str, Any], commit: bool = True)
         """
         INSERT INTO places (id, name, region, address, category, menus, summary, tags,
                             note, rating, status, lat, lng, coord_accuracy, source_url,
-                            source_text, is_sample, created_at, updated_at)
+                            source_text, station, is_sample, created_at, updated_at)
         VALUES (:id, :name, :region, :address, :category, :menus, :summary, :tags,
                 :note, :rating, :status, :lat, :lng, :coord_accuracy, :source_url,
-                :source_text, :is_sample, :created_at, :updated_at)
+                :source_text, :station, :is_sample, :created_at, :updated_at)
         """,
         payload,
     )
@@ -280,7 +344,7 @@ def create_place(data: dict[str, Any]) -> dict[str, Any]:
 def update_place(place_id: str, changes: dict[str, Any]) -> dict[str, Any] | None:
     allowed = {
         "name", "region", "address", "category", "menus", "summary", "tags",
-        "note", "rating", "status", "lat", "lng", "coord_accuracy", "source_url",
+        "note", "rating", "status", "lat", "lng", "coord_accuracy", "source_url", "station",
     }
     fields = {k: v for k, v in changes.items() if k in allowed}
     if not fields:
