@@ -4,61 +4,61 @@ import { Animated, Easing, Image, StyleSheet, View, type ImageSourcePropType, ty
 import { motion } from '../theme';
 
 /**
- * 땅콩 캐릭터.
+ * 핀치(Pinch) 캐릭터 — 민트 물방울.
  *
  * - 상태 4가지: `idle`(가만히 숨쉬기) · `searching`(좌우로 기웃거리며 찾기) ·
  *   `planting`(핀을 꽂고 통통 튀며 기뻐함) · `calm_error`(차분히 기울어 알려 줌).
- * - 그림은 `assets/peanut-*.png` 3D 클레이 렌더 이미지를 그대로 쓴다(도형 조립 없음). 투명 PNG 라
+ * - 그림은 `assets/pinch-*.png` 3D 클레이 렌더 이미지를 그대로 쓴다(도형 조립 없음). 투명 PNG 라
  *   흰 바탕·라이트그레이 카드 어디에 놓아도 배경이 남지 않는다.
  * - 움직임은 `scale`·`rotate`·`opacity` 만 쓴다(네이티브 드라이버). 도형이 아니라 그림 한 장이라
  *   프레임마다 다시 그리지 않아도 된다.
  * - `animated=false`면 같은 그림을 정지 상태로 그린다(동작 줄이기·사용자 설정).
  * - 애니메이션은 장식이라, 재생이 끝나기를 기다리게 만들지 않는다(호출부가 기다리지 않음).
  */
-export type PeanutState = 'idle' | 'searching' | 'planting' | 'calm_error';
+export type PinchState = 'idle' | 'searching' | 'planting' | 'calm_error';
 
-export interface PeanutRenderContext {
-  state: PeanutState;
+export interface PinchRenderContext {
+  state: PinchState;
   size: number;
   animated: boolean;
 }
 
-export interface PeanutCharacterProps {
-  state: PeanutState;
+export interface PinchCharacterProps {
+  state: PinchState;
   /** 그림 한 변의 크기(px). 기본 96. */
   size?: number;
   /** 실제로 움직일지. 기기 동작 줄이기 + 사용자 토글을 합친 값. */
   animated?: boolean;
   style?: StyleProp<ViewStyle>;
   /** 다른 그림·Lottie 로 바꿀 때 쓰는 상태별 렌더러. */
-  renderState?: Partial<Record<PeanutState, (context: PeanutRenderContext) => React.ReactNode>>;
+  renderState?: Partial<Record<PinchState, (context: PinchRenderContext) => React.ReactNode>>;
   /** 화면 낭독기 설명. 없으면 상태별 기본 문구. */
   accessibilityLabel?: string;
 }
 
-export const PEANUT_STATE_LABELS: Record<PeanutState, string> = {
-  idle: '땅콩 캐릭터가 쉬고 있어요.',
-  searching: '땅콩 캐릭터가 장소를 찾고 있어요.',
-  planting: '땅콩 캐릭터가 핀을 심고 기뻐해요.',
-  calm_error: '땅콩 캐릭터가 차분히 알려 주고 있어요. 실패 원인은 옆 안내 글을 참고하세요.',
+export const PINCH_STATE_LABELS: Record<PinchState, string> = {
+  idle: '핀치 캐릭터가 쉬고 있어요.',
+  searching: '핀치 캐릭터가 장소를 찾고 있어요.',
+  planting: '핀치 캐릭터가 핀을 심고 기뻐해요.',
+  calm_error: '핀치 캐릭터가 차분히 알려 주고 있어요. 실패 원인은 옆 안내 글을 참고하세요.',
 };
 
 /** 상태별 그림. 같은 캐릭터를 같은 크기·같은 여백으로 잘라 두었다. */
-export const PEANUT_STATE_IMAGES: Record<PeanutState, ImageSourcePropType> = {
-  idle: require('../../assets/peanut-idle.png'),
-  searching: require('../../assets/peanut-searching.png'),
-  planting: require('../../assets/peanut-planting.png'),
-  calm_error: require('../../assets/peanut-error.png'),
+export const PINCH_STATE_IMAGES: Record<PinchState, ImageSourcePropType> = {
+  idle: require('../../assets/pinch-idle.png'),
+  searching: require('../../assets/pinch-searching.png'),
+  planting: require('../../assets/pinch-planting.png'),
+  calm_error: require('../../assets/pinch-error.png'),
 };
 
-export function PeanutCharacter({
+export function PinchCharacter({
   state,
   size = 96,
   animated = true,
   style,
   renderState,
   accessibilityLabel,
-}: PeanutCharacterProps) {
+}: PinchCharacterProps) {
   const enter = useRef(new Animated.Value(0)).current;
   const clock = useRef(new Animated.Value(0)).current;
 
@@ -181,7 +181,7 @@ export function PeanutCharacter({
     <View
       accessible
       accessibilityRole="image"
-      accessibilityLabel={accessibilityLabel ?? PEANUT_STATE_LABELS[state]}
+      accessibilityLabel={accessibilityLabel ?? PINCH_STATE_LABELS[state]}
       style={[{ width: size, height: size }, style]}
     >
       {custom ? (
@@ -189,7 +189,7 @@ export function PeanutCharacter({
       ) : (
         <Animated.View style={[StyleSheet.absoluteFill, styles.body, bodyStyle]}>
           <Image
-            source={PEANUT_STATE_IMAGES[state]}
+            source={PINCH_STATE_IMAGES[state]}
             style={styles.image}
             resizeMode="contain"
             accessibilityIgnoresInvertColors

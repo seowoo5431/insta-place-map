@@ -77,7 +77,7 @@ export function SharedMapScreen({ api, slug, onClose, onImported }: SharedMapScr
         <Pressable accessibilityRole="button" accessibilityLabel="닫기" onPress={onClose} style={styles.back}>
           <Ionicons name="chevron-back" size={24} color={colors.ink} />
         </Pressable>
-        <Text style={styles.headerTitle}>공유된 땅콩 지도</Text>
+        <Text style={styles.headerTitle}>공유된 핀치 지도</Text>
       </View>
 
       {loading ? (
@@ -112,7 +112,7 @@ export function SharedMapScreen({ api, slug, onClose, onImported }: SharedMapScr
             ItemSeparatorComponent={() => <View style={styles.separator} />}
             ListHeaderComponent={
               <View style={styles.hero}>
-                <Text style={styles.eyebrow}>친구가 보낸 땅콩 지도</Text>
+                <Text style={styles.eyebrow}>친구가 보낸 핀치 지도</Text>
                 <Text style={styles.title}>{collection.title}</Text>
                 <Text style={styles.meta}>
                   {[collection.region, `${collection.place_count}곳`].filter(Boolean).join(' · ')}
@@ -153,10 +153,10 @@ export function SharedMapScreen({ api, slug, onClose, onImported }: SharedMapScr
             >
               <Text style={[styles.ctaText, cloning || Boolean(imported) || alreadyAll ? styles.ctaTextDone : null]}>
                 {cloning
-                  ? '땅콩에 담는 중…'
+                  ? '핀치에 담는 중…'
                   : imported || alreadyAll
                     ? '담았어요'
-                    : `땅콩에 통째로 내 지도에 담기 (${collection.place_count}곳)`}
+                    : `핀치에 통째로 내 지도에 담기 (${collection.place_count}곳)`}
               </Text>
             </Pressable>
             <Text style={styles.footerHint}>이미 내 지도에 있는 곳은 건너뛰고, 앱을 설치하지 않아도 바로 담겨요.</Text>

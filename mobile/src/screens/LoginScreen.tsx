@@ -10,8 +10,8 @@ import type { AppleSignInAdapter, GoogleSignInAdapter, OAuthSignInAdapter } from
 import { GOOGLE_UNAVAILABLE_MESSAGE } from '../services/authProviders';
 import { colors, radius, spacing, typography } from '../theme';
 
-// 땅콩 캐릭터 — 로그인 첫 화면의 얼굴. 앱 아이콘과 같은 캐릭터를 투명 PNG 로 쓴다.
-const BRAND_ICON = require('../../assets/peanut-idle.png');
+// 핀치 캐릭터 — 로그인 첫 화면의 얼굴. 앱 아이콘과 같은 캐릭터를 투명 PNG 로 쓴다.
+const BRAND_ICON = require('../../assets/pinch-idle.png');
 
 /** 브랜드 색. 버튼 배경과 그 위 글자만 이 값을 쓴다(나머지는 화이트 미니멀 토큰). */
 const brand = {
@@ -165,7 +165,7 @@ export function LoginScreen({
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.hero}>
           <Image source={BRAND_ICON} style={styles.brandIcon} accessibilityIgnoresInvertColors />
-          <Text style={styles.title}>땅콩</Text>
+          <Text style={styles.title}>핀치</Text>
           <Text style={styles.subtitle}>인스타에서 본 그곳,{'\n'}링크만 붙이면 내 지도에 담겨요</Text>
         </View>
 

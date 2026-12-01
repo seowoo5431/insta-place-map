@@ -1,5 +1,5 @@
 /**
- * 땅콩 캐릭터의 "장식 애니메이션" 설정.
+ * 핀치 캐릭터의 "장식 애니메이션" 설정.
  *
  * - 기기 설정(동작 줄이기, `AccessibilityInfo.isReduceMotionEnabled()`)이 켜져 있으면 항상 멈춘다.
  * - 그 위에 사용자가 앱에서 직접 끌 수 있는 토글을 둔다(AsyncStorage 저장).

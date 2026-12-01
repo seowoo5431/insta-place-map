@@ -78,7 +78,7 @@ export function ShareMapScreen({ api, meta, onClose, onOpenCollection, onChanged
   const suggestedTitle = useMemo(() => {
     if (tag) return `${tag} 코스`;
     const regions = [...new Set(places.map((place) => place.region).filter(Boolean))] as string[];
-    return regions.length === 1 ? `${regions[0]} 코스` : '내 땅콩지도 전체';
+    return regions.length === 1 ? `${regions[0]} 코스` : '내 핀치지도 전체';
   }, [places, tag]);
 
   const effectiveTitle = titleTouched ? title : suggestedTitle;
@@ -115,7 +115,7 @@ export function ShareMapScreen({ api, meta, onClose, onOpenCollection, onChanged
   const shareLink = useCallback(async (collection: SharedCollectionSummary) => {
     try {
       await Share.share({
-        message: `${collection.title} · ${collection.place_count}곳\n${collection.share_url}\n\n땅콩에서 통째로 내 지도에 담을 수 있어요 🥜`,
+        message: `${collection.title} · ${collection.place_count}곳\n${collection.share_url}\n\n핀치에서 통째로 내 지도에 담을 수 있어요 💧`,
         url: collection.share_url,
         title: collection.title,
       });
@@ -148,7 +148,7 @@ export function ShareMapScreen({ api, meta, onClose, onOpenCollection, onChanged
           <Ionicons name="chevron-back" size={24} color={colors.ink} />
         </Pressable>
         <View style={styles.headerText}>
-          <Text style={styles.title}>내 땅콩지도 공유</Text>
+          <Text style={styles.title}>내 핀치지도 공유</Text>
           <Text style={styles.subtitle}>링크 한 줄이면 친구가 통째로 담아요</Text>
         </View>
       </View>

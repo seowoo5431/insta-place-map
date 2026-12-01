@@ -19,7 +19,7 @@ export interface ConfettiProps {
   style?: StyleProp<ViewStyle>;
 }
 
-// 축하는 색을 줄이고 톤만 남긴다 — 땅콩 골드 · 크림 · 세이지 · 라일락.
+// 축하는 색을 줄이고 톤만 남긴다 — 핀치 민트 · 크림 · 세이지 · 라일락.
 const PARTICLE_COLORS = ['#F3C36B', '#FFD9A0', '#A7DCC5', '#C9C2F0'] as const;
 
 export function Confetti({ burstKey, plan, style }: ConfettiProps) {

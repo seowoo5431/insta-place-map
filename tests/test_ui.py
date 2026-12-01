@@ -120,6 +120,6 @@ def test_share_landing_has_no_onboarding(client, login, bearer):
     assert "ttangkong.onboarding" not in html
     # 공유 랜딩은 앱 셸 스크립트를 싣지 않는다(온보딩이 끼어들 경로 자체가 없다).
     assert "/static/app.js" not in html
-    assert "땅콩에 통째로 내 지도에 담기" in html
+    assert "핀치에 통째로 내 지도에 담기" in html
     # 랜딩도 같은 화이트 베이스를 쓴다.
     assert '<meta name="theme-color" content="#FFFFFF" />' in html

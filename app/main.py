@@ -53,9 +53,9 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     lifespan=lifespan,
-    title="땅콩 API",
+    title="핀치(Pinch) API",
     version=__version__,
-    description="인스타그램에서 본 맛집·카페를 땅콩에 담아 두고, 기분에 맞춰 다시 꺼내 보는 개인 지도 API",
+    description="인스타그램에서 본 맛집·카페를 핀치에 담아 두고, 기분에 맞춰 다시 꺼내 보는 개인 지도 API",
 )
 
 app.add_middleware(
