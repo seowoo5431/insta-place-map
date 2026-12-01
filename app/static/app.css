@@ -162,7 +162,18 @@ h1, h2, h3, p { margin: 0; }
 }
 
 /* ---------- 기분 추천 ---------- */
-.mood-section { padding: 4px 0 10px; }
+.mood-section { position: relative; padding: 4px 0 10px; }
+/* 가로 스크롤이 있다는 걸 잘라내지 않고 알려 준다. */
+.mood-section::after {
+  content: "";
+  position: absolute;
+  top: 30px;
+  right: 0;
+  bottom: 10px;
+  width: 30px;
+  background: linear-gradient(90deg, transparent, var(--surface));
+  pointer-events: none;
+}
 
 .mood-head {
   display: flex;
@@ -497,6 +508,11 @@ h1, h2, h3, p { margin: 0; }
   white-space: nowrap;
 }
 .chip.is-active { background: var(--ink); border-color: var(--ink); color: var(--surface); }
+
+.filter-strip {
+  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 26px), transparent);
+  mask-image: linear-gradient(90deg, #000 calc(100% - 26px), transparent);
+}
 
 .list-meta {
   display: flex;

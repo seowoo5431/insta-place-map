@@ -46,6 +46,7 @@ make run
 - 웹 UI: <http://127.0.0.1:8000/>
 - API 문서: <http://127.0.0.1:8000/docs> · <http://127.0.0.1:8000/openapi.json>
 - 딥링크 예시: `http://127.0.0.1:8000/share?text=<URL 인코딩한 캡션>`
+- 붙여넣어 볼 캡션 예시: **[docs/sample-captions.md](docs/sample-captions.md)**
 
 환경변수
 
