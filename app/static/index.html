@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#FF5A5F" />
+  <meta name="description" content="인스타그램에서 본 맛집과 카페를 저장하고, 기분에 맞춰 꺼내 보는 개인 지도" />
+  <title>핀맵 · 인스타 장소 저장</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23FF5A5F'/%3E%3Cpath d='M16 8c-3.1 0-5.5 2.4-5.5 5.4 0 4 5.5 9.6 5.5 9.6s5.5-5.6 5.5-9.6C21.5 10.4 19.1 8 16 8z' fill='white'/%3E%3Ccircle cx='16' cy='13.3' r='2' fill='%23FF5A5F'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/static/app.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="app-header">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">핀</div>
+        <div class="brand-text">
+          <h1>핀맵</h1>
+          <p>인스타에서 찾은 곳을 내 지도에</p>
+        </div>
+      </div>
+      <div class="header-right">
+        <button type="button" class="icon-btn" id="btnSearchFocus" aria-label="검색">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M16.5 16.5 21 21"></path></svg>
+        </button>
+        <span class="count-chip" id="placeCount">–</span>
+      </div>
+    </header>
+
+    <section class="mood-section" aria-label="기분별 추천">
+      <div class="mood-head">
+        <span class="mood-title">오늘 뭐 먹지?</span>
+        <span class="mood-hint">내 저장한 곳에서 골라드려요</span>
+      </div>
+      <div class="mood-strip" id="moodChips"></div>
+    </section>
+
+    <main class="views" id="views">
+      <!-- 지도 뷰 -->
+      <section class="view view-map" id="view-map" aria-label="지도">
+        <div class="map-wrap">
+          <div id="map" class="map-canvas" role="application" aria-label="저장한 장소 지도"></div>
+          <div class="map-topbar">
+            <div class="map-legend">
+              <span class="dot dot-before"></span> 방문 전
+              <span class="dot dot-visited"></span> 방문 완료
+            </div>
+            <button type="button" class="map-recenter" id="btnRecenter" aria-label="지도 처음 위치로">⤾</button>
+          </div>
+          <div class="no-coord" id="noCoordStrip" hidden></div>
+        </div>
+      </section>
+
+      <!-- 리스트 뷰 -->
+      <section class="view view-list" id="view-list" aria-label="리스트" hidden>
+        <div class="search-row">
+          <label class="search-box">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M16.5 16.5 21 21"></path></svg>
+            <input type="search" id="searchInput" placeholder="가게 이름, 동네, 메모로 찾기" autocomplete="off" />
+          </label>
+        </div>
+        <div class="filter-strip" id="filterChips" role="tablist" aria-label="필터"></div>
+        <div class="list-meta"><span id="listCount">0곳</span><span id="listSortLabel">최근 저장 순</span></div>
+        <div class="card-list" id="cardList"></div>
+        <div class="empty-state" id="listEmpty" hidden>
+          <div class="empty-emoji">🗺️</div>
+          <p class="empty-title">조건에 맞는 장소가 없어요</p>
+          <p class="empty-desc">필터를 바꾸거나 인스타 링크로 새 장소를 추가해 보세요.</p>
+          <button type="button" class="btn btn-primary" data-goto-add>장소 추가하기</button>
+        </div>
+      </section>
+
+      <!-- 추가 뷰 -->
+      <section class="view view-add" id="view-add" aria-label="장소 추가" hidden>
+        <div class="add-head">
+          <h2>인스타에서 저장하기</h2>
+          <p>게시물 링크를 넣거나, 캡션을 붙여넣어 주세요. 둘 다 넣으면 가장 정확해요.</p>
+        </div>
+
+        <form class="add-form" id="extractForm" novalidate>
+          <label class="field">
+            <span class="field-label">인스타 링크 <span class="opt">선택</span></span>
+            <div class="input-with-icon">
+              <span class="input-icon" aria-hidden="true">🔗</span>
+              <input type="url" id="urlInput" inputmode="url" placeholder="https://www.instagram.com/p/..." autocomplete="off" />
+            </div>
+          </label>
+          <label class="field">
+            <span class="field-label">캡션 붙여넣기 <span class="opt">권장</span></span>
+            <textarea id="textInput" rows="4" placeholder="예) 📍성수동 어니언 성수&#10;팡도르 7,000원 / 아메리카노 6,000원&#10;#성수카페 #데이트"></textarea>
+          </label>
+          <button type="submit" class="btn btn-primary btn-block" id="btnExtract">
+            <span class="btn-label">장소 추출</span>
+          </button>
+        </form>
+
+        <div class="draft-loading" id="draftLoading" hidden>
+          <div class="skeleton skeleton-line w70"></div>
+          <div class="skeleton skeleton-line w90"></div>
+          <div class="skeleton skeleton-line w50"></div>
+          <p class="loading-text">캡션에서 가게명·메뉴·태그를 찾는 중…</p>
+        </div>
+
+        <div class="draft-result" id="draftResult" hidden>
+          <div class="draft-head">
+            <div>
+              <p class="draft-eyebrow">추출 결과</p>
+              <h3 id="draftTitle">장소 초안</h3>
+            </div>
+            <div class="confidence" id="confidenceMeter">
+              <div class="confidence-bar"><span id="confidenceFill"></span></div>
+              <span class="confidence-label" id="confidenceLabel">–</span>
+            </div>
+          </div>
+          <div class="warnings" id="draftWarnings" hidden></div>
+          <form id="draftForm" class="draft-form"></form>
+        </div>
+      </section>
+    </main>
+
+    <nav class="tabbar" aria-label="메인 메뉴">
+      <button type="button" class="tab is-active" data-view="map">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2Z"></path><path d="M9 4v14M15 6v14"></path></svg>
+        <span>지도</span>
+      </button>
+      <button type="button" class="tab" data-view="list">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"></path></svg>
+        <span>리스트</span>
+      </button>
+      <button type="button" class="tab" data-view="add">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+        <span>추가</span>
+      </button>
+    </nav>
+  </div>
+
+  <div class="sheet-backdrop" id="sheetBackdrop" hidden></div>
+  <aside class="sheet" id="sheet" aria-modal="true" role="dialog" aria-label="장소 상세" hidden></aside>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+  <div class="dialog-backdrop" id="dialogBackdrop" hidden>
+    <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="dialogTitle">
+      <h3 id="dialogTitle">삭제할까요?</h3>
+      <p id="dialogBody">이 장소를 지도에서 지웁니다.</p>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-ghost" id="dialogCancel">취소</button>
+        <button type="button" class="btn btn-danger" id="dialogConfirm">삭제</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>

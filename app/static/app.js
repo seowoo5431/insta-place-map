@@ -1,0 +1,1005 @@
+/* 핀맵 — 정적 프론트엔드 (프레임워크 없음)
+   API: /api/places, /api/places/extract, /api/recommendations, /api/meta
+   화면: 지도 / 리스트 / 추가 + 장소 상세 바텀시트 */
+
+(() => {
+  'use strict';
+
+  const CATEGORY_EMOJI = { 식당: '🍽️', 카페: '☕', 디저트: '🍰', 바: '🍷', 기타: '📍' };
+  const FILTERS = [
+    { key: 'all', label: '전체' },
+    { key: 'tag:혼밥', label: '혼밥' },
+    { key: 'tag:데이트', label: '데이트' },
+    { key: 'tag:디저트', label: '디저트' },
+    { key: 'tag:가성비', label: '가성비' },
+    { key: 'tag:분위기', label: '분위기' },
+    { key: 'status:before', label: '방문 전' },
+    { key: 'status:visited', label: '방문 완료' },
+  ];
+  const LEAFLET_CSS = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+  const LEAFLET_JS = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+  const TILE_URL = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
+  const SEOUL = [37.5563, 126.97];
+
+  const state = {
+    meta: null,
+    places: [],
+    allPlaces: [],
+    view: 'map',
+    filterKey: 'all',
+    query: '',
+    map: null,
+    markerLayer: null,
+    mapMode: 'pending',
+    mapFitted: false,
+    selectedId: null,
+    draft: null,
+    draftTags: new Set(),
+    sheetEditing: false,
+    sheetOriginal: null,
+  };
+
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+
+  const els = {};
+
+  // ------------------------------------------------------------------ utils
+  const escapeHtml = (value) =>
+    String(value ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+
+  const formatPrice = (price) => (price == null ? '' : `${Number(price).toLocaleString('ko-KR')}원`);
+  const formatCoord = (lat, lng) =>
+    lat == null || lng == null ? '좌표 없음' : `${Number(lat).toFixed(4)}, ${Number(lng).toFixed(4)}`;
+
+  function starsMarkup(rating) {
+    if (!rating) return '<span class="stars"><span class="rating-none">평가 전</span></span>';
+    let html = '<span class="stars">';
+    for (let i = 1; i <= 5; i += 1) html += i <= rating ? '★' : '<span class="off">★</span>';
+    return `${html}</span>`;
+  }
+
+  let toastTimer = null;
+  function toast(message) {
+    els.toast.textContent = message;
+    els.toast.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { els.toast.hidden = true; }, 2400);
+  }
+
+  async function api(path, options = {}) {
+    const config = { ...options, headers: { 'Content-Type': 'application/json', ...(options.headers || {}) } };
+    if (config.body && typeof config.body !== 'string') config.body = JSON.stringify(config.body);
+    let res;
+    try {
+      res = await fetch(path, config);
+    } catch (err) {
+      throw new Error('네트워크에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.');
+    }
+    let data = null;
+    try { data = await res.json(); } catch (err) { data = null; }
+    if (!res.ok) {
+      const message = (data && data.error && data.error.message) || `요청을 처리하지 못했어요 (${res.status})`;
+      const error = new Error(message);
+      error.code = data && data.error && data.error.code;
+      throw error;
+    }
+    return data;
+  }
+
+  // ------------------------------------------------------------------ init
+  document.addEventListener('DOMContentLoaded', init);
+
+  async function init() {
+    Object.assign(els, {
+      views: $('#views'),
+      moodChips: $('#moodChips'),
+      filterChips: $('#filterChips'),
+      cardList: $('#cardList'),
+      listEmpty: $('#listEmpty'),
+      listCount: $('#listCount'),
+      listSortLabel: $('#listSortLabel'),
+      searchInput: $('#searchInput'),
+      placeCount: $('#placeCount'),
+      mapCanvas: $('#map'),
+      noCoordStrip: $('#noCoordStrip'),
+      sheet: $('#sheet'),
+      sheetBackdrop: $('#sheetBackdrop'),
+      toast: $('#toast'),
+      dialogBackdrop: $('#dialogBackdrop'),
+      dialogTitle: $('#dialogTitle'),
+      dialogBody: $('#dialogBody'),
+      extractForm: $('#extractForm'),
+      urlInput: $('#urlInput'),
+      textInput: $('#textInput'),
+      btnExtract: $('#btnExtract'),
+      draftLoading: $('#draftLoading'),
+      draftResult: $('#draftResult'),
+      draftForm: $('#draftForm'),
+      draftWarnings: $('#draftWarnings'),
+      confidenceFill: $('#confidenceFill'),
+      confidenceLabel: $('#confidenceLabel'),
+      draftTitle: $('#draftTitle'),
+    });
+
+    bindEvents();
+    renderFilterChips();
+
+    try {
+      await refresh();
+    } catch (err) {
+      toast(err.message);
+    }
+
+    initMap();
+    handleDeepLink();
+  }
+
+  function bindEvents() {
+    $$('.tab').forEach((tab) => tab.addEventListener('click', () => switchView(tab.dataset.view)));
+
+    els.moodChips.addEventListener('click', (event) => {
+      const chip = event.target.closest('.mood-chip');
+      if (chip) showMoodRecommendations(chip.dataset.mood);
+    });
+
+    els.filterChips.addEventListener('click', (event) => {
+      const chip = event.target.closest('.chip');
+      if (!chip) return;
+      state.filterKey = chip.dataset.key;
+      renderFilterChips();
+      loadPlaces().catch((err) => toast(err.message));
+    });
+
+    let searchTimer = null;
+    els.searchInput.addEventListener('input', () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => {
+        state.query = els.searchInput.value.trim();
+        loadPlaces().catch((err) => toast(err.message));
+      }, 250);
+    });
+
+    $('#btnSearchFocus').addEventListener('click', () => {
+      switchView('list');
+      els.searchInput.focus();
+    });
+
+    document.addEventListener('click', (event) => {
+      if (event.target.closest('[data-goto-add]')) switchView('add');
+      // 상세 시트는 내용이 다시 그려지므로 닫기 버튼은 문서 레벨에서 위임한다.
+      if (event.target.closest('.sheet-close')) closeSheet();
+    });
+
+    els.extractForm.addEventListener('submit', (event) => {
+      event.preventDefault();
+      runExtract();
+    });
+
+    els.sheetBackdrop.addEventListener('click', closeSheet);
+    els.dialogBackdrop.addEventListener('click', (event) => {
+      if (event.target === els.dialogBackdrop) closeDialog();
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      if (!els.dialogBackdrop.hidden) closeDialog();
+      else if (!els.sheet.hidden) closeSheet();
+    });
+
+    const recenter = $('#btnRecenter');
+    if (recenter) {
+      recenter.addEventListener('click', () => {
+        if (state.mapMode === 'leaflet' && state.map) {
+          fitMapToPlaces();
+        } else {
+          renderFallbackMap();
+        }
+      });
+    }
+  }
+
+  // ------------------------------------------------------------------ data
+  async function refresh() {
+    await Promise.all([loadMeta(), loadPlaces()]);
+  }
+
+  async function loadMeta() {
+    state.meta = await api('/api/meta');
+    renderMoodChips();
+    els.placeCount.textContent = `${state.meta.stats.total}곳`;
+  }
+
+  async function loadPlaces() {
+    const params = new URLSearchParams();
+    const [kind, value] = state.filterKey.split(':');
+    if (kind === 'tag') params.set('tag', value);
+    if (kind === 'status') params.set('status', value);
+    if (state.query) params.set('q', state.query);
+    params.set('sort', 'recent');
+
+    const data = await api(`/api/places?${params.toString()}`);
+    state.places = data.items;
+    if (!state.query && state.filterKey === 'all') {
+      state.allPlaces = data.items;
+      els.placeCount.textContent = `${state.meta ? state.meta.stats.total : data.total}곳`;
+    }
+    renderList();
+    renderMapPlaces();
+  }
+
+  // ------------------------------------------------------------------ mood
+  function renderMoodChips() {
+    if (!state.meta) return;
+    const moods = state.meta.moods.filter((mood) => mood.key !== 'any');
+    els.moodChips.innerHTML = moods
+      .map((mood) => `<button type="button" class="mood-chip" data-mood="${escapeHtml(mood.key)}">${escapeHtml(mood.label)}</button>`)
+      .join('');
+  }
+
+  async function showMoodRecommendations(moodKey) {
+    $$('.mood-chip').forEach((chip) => chip.classList.toggle('is-focus', chip.dataset.mood === moodKey));
+    try {
+      const data = await api(`/api/recommendations?mood=${encodeURIComponent(moodKey)}&limit=3`);
+      if (!data.items.length) {
+        openRecSheet(data.mood_label, '<p class="empty-desc">저장한 곳이 아직 없어요. 인스타 링크로 첫 장소를 추가해 보세요.</p>');
+        return;
+      }
+      const rows = data.items
+        .map((item, index) => {
+          const place = item.place;
+          return `<button type="button" class="rec-card" data-place-id="${escapeHtml(place.id)}">
+            <span class="rec-rank">${index + 1}</span>
+            <span class="rec-body">
+              <span class="rec-name">${escapeHtml(place.name)}</span>
+              <span class="rec-reason">${escapeHtml(item.reason)}</span>
+            </span>
+            <span class="rec-score">${Math.round(item.score * 100)}%</span>
+          </button>`;
+        })
+        .join('');
+      openRecSheet(data.mood_label, `<div class="rec-list">${rows}</div>`);
+    } catch (err) {
+      toast(err.message);
+    }
+  }
+
+  function openRecSheet(title, bodyHtml) {
+    els.sheet.innerHTML = `
+      <div class="sheet-handle"></div>
+      <div class="sheet-top">
+        <div>
+          <p class="draft-eyebrow">기분 추천</p>
+          <h2 class="sheet-title">${escapeHtml(title)}</h2>
+        </div>
+        <button type="button" class="sheet-close" aria-label="닫기">✕</button>
+      </div>
+      ${bodyHtml}`;
+    openSheet();
+    $$('.rec-card', els.sheet).forEach((card) =>
+      card.addEventListener('click', () => {
+        const id = card.dataset.placeId;
+        closeSheet();
+        switchView('map');
+        const place = state.allPlaces.find((item) => item.id === id) || state.places.find((item) => item.id === id);
+        if (place) focusPlace(place);
+        setTimeout(() => openDetail(id), 260);
+      })
+    );
+  }
+
+  // ------------------------------------------------------------------ list
+  function renderFilterChips() {
+    els.filterChips.innerHTML = FILTERS.map(
+      (filter) =>
+        `<button type="button" class="chip${filter.key === state.filterKey ? ' is-active' : ''}" data-key="${filter.key}" role="tab" aria-selected="${filter.key === state.filterKey}">${filter.label}</button>`
+    ).join('');
+  }
+
+  function renderList() {
+    const items = state.places;
+    els.listCount.textContent = `${items.length}곳`;
+    els.listSortLabel.textContent = state.query ? `"${state.query}" 검색` : '최근 저장 순';
+    els.listEmpty.hidden = items.length > 0;
+    els.cardList.hidden = items.length === 0;
+
+    els.cardList.innerHTML = items
+      .map((place) => {
+        const tags = (place.tags || []).slice(0, 3);
+        const more = (place.tags || []).length - tags.length;
+        const tagHtml = tags.map((tag) => `<span class="tag">${escapeHtml(tag)}</span>`).join('') +
+          (more > 0 ? `<span class="tag tag-more">+${more}</span>` : '');
+        return `<button type="button" class="card" data-place-id="${escapeHtml(place.id)}" aria-label="${escapeHtml(place.name)} 상세 보기">
+          <span class="card-thumb thumb-${place.category}">${CATEGORY_EMOJI[place.category] || '📍'}</span>
+          <span class="card-body">
+            <span class="card-top">
+              <span class="card-name">${escapeHtml(place.name)}</span>
+              ${place.is_sample ? '<span class="badge badge-sample">샘플</span>' : ''}
+            </span>
+            <span class="card-sub">${escapeHtml(place.region || '지역 미지정')} · ${escapeHtml(place.category)}${
+              place.status === 'visited' ? ' <span class="badge badge-visited">방문</span>' : ''
+            }</span>
+            ${starsMarkup(place.rating)}
+            <span class="tag-row">${tagHtml}</span>
+            ${place.note ? `<span class="card-note">📝 ${escapeHtml(place.note)}</span>` : ''}
+          </span>
+        </button>`;
+      })
+      .join('');
+
+    $$('.card', els.cardList).forEach((card) =>
+      card.addEventListener('click', () => openDetail(card.dataset.placeId))
+    );
+  }
+
+  // ------------------------------------------------------------------ map
+  function initMap() {
+    loadLeaflet()
+      .then(setupLeaflet)
+      .catch(() => {
+        state.mapMode = 'fallback';
+        renderFallbackMap();
+      });
+  }
+
+  function loadLeaflet() {
+    return new Promise((resolve, reject) => {
+      if (window.L) { resolve(); return; }
+      if (!document.querySelector('link[data-leaflet]')) {
+        const css = document.createElement('link');
+        css.rel = 'stylesheet';
+        css.href = LEAFLET_CSS;
+        css.dataset.leaflet = '1';
+        document.head.appendChild(css);
+      }
+      const script = document.createElement('script');
+      script.src = LEAFLET_JS;
+      script.async = true;
+      const timer = setTimeout(() => reject(new Error('leaflet timeout')), 5000);
+      script.onload = () => { clearTimeout(timer); resolve(); };
+      script.onerror = () => { clearTimeout(timer); reject(new Error('leaflet error')); };
+      document.head.appendChild(script);
+    });
+  }
+
+  function setupLeaflet() {
+    const map = window.L.map(els.mapCanvas, { zoomControl: false, attributionControl: true, minZoom: 6 }).setView(SEOUL, 11);
+    window.L.tileLayer(TILE_URL, {
+      maxZoom: 19,
+      attribution: '&copy; OpenStreetMap',
+    }).addTo(map);
+    state.map = map;
+    state.mapMode = 'leaflet';
+    state.markerLayer = window.L.layerGroup().addTo(map);
+
+    let tileLoads = 0;
+    map.eachLayer((layer) => {
+      if (layer.on) layer.on('tileload', () => { tileLoads += 1; });
+    });
+    setTimeout(() => {
+      if (tileLoads === 0 && state.mapMode === 'leaflet') {
+        // 타일 서버가 막혀 있으면 자체 도식 지도로 전환한다.
+        map.remove();
+        state.map = null;
+        state.mapMode = 'fallback';
+        renderFallbackMap();
+      }
+    }, 4500);
+
+    map.on('zoomend moveend', () => scheduleLabelLayout());
+    renderMapPlaces();
+    fitMapToPlaces();
+  }
+
+  function fitMapToPlaces() {
+    if (state.mapMode !== 'leaflet' || !state.map || !window.L) return;
+    const pinned = state.places.filter((place) => place.lat != null && place.lng != null);
+    if (!pinned.length) {
+      state.map.setView(SEOUL, 11);
+      return;
+    }
+    const bounds = window.L.latLngBounds(pinned.map((place) => [place.lat, place.lng]));
+    state.map.fitBounds(bounds, { padding: [56, 56], maxZoom: 14 });
+  }
+
+  let labelTimer = null;
+  function scheduleLabelLayout() {
+    clearTimeout(labelTimer);
+    labelTimer = setTimeout(layoutPinLabels, 90);
+  }
+
+  // 가까운 핀이 겹치면 뒤쪽 핀의 이름표를 접어 지도를 깔끔하게 유지한다.
+  function layoutPinLabels() {
+    if (state.mapMode !== 'leaflet' || !state.map) return;
+    const placed = [];
+    state.markerLayer.eachLayer((layer) => {
+      const el = layer.getElement && layer.getElement();
+      if (!el) return;
+      const body = el.querySelector('.pin-body');
+      if (!body) return;
+      const title = (layer.options.title || '');
+      const width = 26 + [...title].length * 7.2;
+      const point = state.map.latLngToContainerPoint(layer.getLatLng());
+      const rect = { left: point.x - width / 2, right: point.x + width / 2, top: point.y - 30, bottom: point.y - 6 };
+      const overlaps = placed.some(
+        (other) =>
+          rect.left < other.right && rect.right > other.left && rect.top < other.bottom && rect.bottom > other.top
+      );
+      el.classList.toggle('is-collapsed', overlaps);
+      if (!overlaps) placed.push(rect);
+    });
+  }
+
+  function renderMapPlaces() {
+    if (state.mapMode === 'leaflet' && state.map) {
+      state.markerLayer.clearLayers();
+      state.places.forEach((place) => {
+        if (place.lat == null || place.lng == null || !window.L) return;
+        const icon = window.L.divIcon({
+          className: `map-pin${place.status === 'visited' ? ' is-visited' : ''}`,
+          html: `<div class="pin-body"><span class="pin-emoji">${CATEGORY_EMOJI[place.category] || '📍'}</span><span class="pin-label">${escapeHtml(place.name)}</span></div>`,
+          iconSize: null,
+          iconAnchor: [12, 30],
+        });
+        window.L.marker([place.lat, place.lng], { icon, title: place.name })
+          .addTo(state.markerLayer)
+          .on('click', () => openDetail(place.id));
+      });
+      scheduleLabelLayout();
+      if (!state.mapFitted) {
+        state.mapFitted = true;
+        fitMapToPlaces();
+      }
+    } else if (state.mapMode === 'fallback') {
+      renderFallbackMap();
+    }
+    renderNoCoordStrip();
+  }
+
+  function renderNoCoordStrip() {
+    const missing = state.places.filter((place) => place.lat == null || place.lng == null);
+    if (!missing.length) {
+      els.noCoordStrip.hidden = true;
+      els.noCoordStrip.innerHTML = '';
+      return;
+    }
+    els.noCoordStrip.hidden = false;
+    els.noCoordStrip.innerHTML = `<span class="no-coord-label">위치 미지정</span>` +
+      missing
+        .map(
+          (place) =>
+            `<button type="button" class="no-coord-chip" data-place-id="${escapeHtml(place.id)}">${escapeHtml(place.name)}<span>${escapeHtml(place.region || '지역 미지정')}</span></button>`
+        )
+        .join('');
+    $$('.no-coord-chip', els.noCoordStrip).forEach((chip) =>
+      chip.addEventListener('click', () => openDetail(chip.dataset.placeId))
+    );
+  }
+
+  function renderFallbackMap() {
+    const wrap = els.mapCanvas.parentElement;
+    let fallback = $('.map-fallback', wrap);
+    if (!fallback) {
+      fallback = document.createElement('div');
+      fallback.className = 'map-fallback';
+      wrap.appendChild(fallback);
+    }
+    if (state.mapMode === 'leaflet') return;
+
+    const pinned = state.places.filter((place) => place.lat != null && place.lng != null);
+    if (!pinned.length) {
+      fallback.innerHTML = `<div class="fallback-note">좌표가 있는 장소가 아직 없어요</div>`;
+      return;
+    }
+    const lats = pinned.map((place) => place.lat);
+    const lngs = pinned.map((place) => place.lng);
+    const minLat = Math.min(...lats), maxLat = Math.max(...lats);
+    const minLng = Math.min(...lngs), maxLng = Math.max(...lngs);
+    const latSpan = Math.max(maxLat - minLat, 0.02);
+    const lngSpan = Math.max(maxLng - minLng, 0.02);
+    const pad = 16;
+
+    const project = (lat, lng) => ({
+      x: pad + ((lng - minLng) / lngSpan) * (100 - pad * 2),
+      y: pad + ((maxLat - lat) / latSpan) * (100 - pad * 2),
+    });
+
+    const regions = [...new Set(pinned.map((place) => place.region).filter(Boolean))];
+    const labels = regions
+      .map((region) => {
+        const sample = pinned.find((place) => place.region === region);
+        const { x, y } = project(sample.lat, sample.lng);
+        return `<span class="fallback-label" style="left:${x}%;top:${Math.max(2, y - 12)}%">${escapeHtml(region)}</span>`;
+      })
+      .join('');
+
+    const pins = pinned
+      .map((place) => {
+        const { x, y } = project(place.lat, place.lng);
+        return `<button type="button" class="fallback-pin${place.status === 'visited' ? ' is-visited' : ''}" style="left:${x}%;top:${y}%" data-place-id="${escapeHtml(place.id)}">${CATEGORY_EMOJI[place.category] || '📍'} ${escapeHtml(place.name)}</button>`;
+      })
+      .join('');
+
+    fallback.innerHTML = `${labels}${pins}<div class="fallback-note">오프라인 지도 · ${pinned.length}곳</div>`;
+    $$('.fallback-pin', fallback).forEach((pin) => pin.addEventListener('click', () => openDetail(pin.dataset.placeId)));
+  }
+
+  function focusPlace(place) {
+    if (place.lat == null || place.lng == null) return;
+    if (state.mapMode === 'leaflet' && state.map) {
+      state.map.setView([place.lat, place.lng], 15, { animate: true });
+    }
+  }
+
+  // ------------------------------------------------------------------ views
+  function switchView(view) {
+    state.view = view;
+    ['map', 'list', 'add'].forEach((name) => {
+      const section = $(`#view-${name}`);
+      if (section) section.hidden = name !== view;
+    });
+    $$('.tab').forEach((tab) => tab.classList.toggle('is-active', tab.dataset.view === view));
+    if (view === 'map') {
+      if (state.mapMode === 'leaflet' && state.map) setTimeout(() => state.map.invalidateSize(), 60);
+      else if (state.mapMode === 'fallback') renderFallbackMap();
+    }
+    if (view === 'list') renderList();
+  }
+
+  // ------------------------------------------------------------------ extract
+  async function runExtract() {
+    const url = els.urlInput.value.trim();
+    const text = els.textInput.value.trim();
+    if (!url && !text) {
+      toast('인스타 링크나 캡션을 먼저 넣어 주세요');
+      els.urlInput.focus();
+      return;
+    }
+    els.btnExtract.disabled = true;
+    els.btnExtract.classList.add('is-loading');
+    els.draftResult.hidden = true;
+    els.draftLoading.hidden = false;
+    els.draftLoading.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    try {
+      const data = await api('/api/places/extract', { method: 'POST', body: { url, text } });
+      state.draft = data.draft;
+      state.draftTags = new Set(data.draft.tags || []);
+      renderDraft(data);
+    } catch (err) {
+      toast(err.message);
+    } finally {
+      els.btnExtract.disabled = false;
+      els.btnExtract.classList.remove('is-loading');
+      els.draftLoading.hidden = true;
+    }
+  }
+
+  function renderDraft(data) {
+    const draft = data.draft;
+    const review = new Set(data.needs_review || []);
+    const categoryOptions = (state.meta ? state.meta.categories : ['식당', '카페', '디저트', '바', '기타'])
+      .map((category) => `<option value="${category}"${category === draft.category ? ' selected' : ''}>${category}</option>`)
+      .join('');
+    const tagVocab = state.meta ? state.meta.tags : [];
+    const menuText = (draft.menus || [])
+      .map((item) => (item.price == null ? item.name : `${item.name} ${Number(item.price).toLocaleString('ko-KR')}원`))
+      .join('\n');
+
+    els.draftResult.hidden = false;
+    els.draftTitle.textContent = draft.name || '장소 초안';
+    const percent = Math.round((data.confidence || 0) * 100);
+    els.confidenceFill.style.width = `${percent}%`;
+    els.confidenceLabel.textContent = `정확도 ${percent}%`;
+
+    if (data.warnings && data.warnings.length) {
+      els.draftWarnings.hidden = false;
+      els.draftWarnings.innerHTML = data.warnings.map((warning) => `<span>• ${escapeHtml(warning)}</span>`).join('');
+    } else {
+      els.draftWarnings.hidden = true;
+      els.draftWarnings.innerHTML = '';
+    }
+
+    els.draftForm.innerHTML = `
+      <div class="draft-grid">
+        <div class="draft-field wide${review.has('name') ? ' needs-review' : ''}">
+          <span>가게명 *</span>
+          <input type="text" name="name" value="${escapeHtml(draft.name)}" placeholder="예) 어니언 성수" />
+        </div>
+        <div class="draft-field${review.has('region') ? ' needs-review' : ''}">
+          <span>지역</span>
+          <input type="text" name="region" value="${escapeHtml(draft.region || '')}" placeholder="예) 성수동" />
+        </div>
+        <div class="draft-field">
+          <span>카테고리</span>
+          <select name="category">${categoryOptions}</select>
+        </div>
+        <div class="draft-field wide${review.has('address') ? ' needs-review' : ''}">
+          <span>주소</span>
+          <input type="text" name="address" value="${escapeHtml(draft.address || '')}" placeholder="도로명 주소 (선택)" />
+        </div>
+        <div class="draft-field wide${review.has('menus') ? ' needs-review' : ''}">
+          <span>대표 메뉴 (한 줄에 하나, "이름 12,000원")</span>
+          <textarea name="menus" rows="3" placeholder="팡도르 7,000원">${escapeHtml(menuText)}</textarea>
+        </div>
+        <div class="draft-field wide">
+          <span>한줄 소개</span>
+          <textarea name="summary" rows="2">${escapeHtml(draft.summary || '')}</textarea>
+        </div>
+        <div class="draft-field wide">
+          <span>태그</span>
+          <div class="tag-picker" id="draftTagPicker">
+            ${tagVocab
+              .map(
+                (tag) =>
+                  `<button type="button" class="tag-option${state.draftTags.has(tag) ? ' is-on' : ''}" data-tag="${escapeHtml(tag)}">${escapeHtml(tag)}</button>`
+              )
+              .join('')}
+          </div>
+        </div>
+        <div class="draft-field${review.has('coords') ? ' needs-review' : ''}">
+          <span>위도</span>
+          <input type="number" name="lat" step="0.0001" value="${draft.lat ?? ''}" placeholder="37.5445" />
+        </div>
+        <div class="draft-field${review.has('coords') ? ' needs-review' : ''}">
+          <span>경도</span>
+          <input type="number" name="lng" step="0.0001" value="${draft.lng ?? ''}" placeholder="127.0557" />
+        </div>
+        <p class="coord-hint wide">${escapeHtml(draft.coord_accuracy === 'exact' ? '정확한 좌표를 찾았어요.' : '동네 중심 좌표예요. 지도에서 핀을 옮겨 보정할 수 있어요.')}</p>
+      </div>
+      <div class="draft-actions">
+        <button type="button" class="btn btn-ghost" id="draftCancel">취소</button>
+        <button type="button" class="btn btn-primary" id="draftSave">내 지도에 저장</button>
+      </div>`;
+
+    $$('.tag-option', els.draftForm).forEach((button) =>
+      button.addEventListener('click', () => {
+        const tag = button.dataset.tag;
+        if (state.draftTags.has(tag)) state.draftTags.delete(tag);
+        else if (state.draftTags.size < 5) state.draftTags.add(tag);
+        else { toast('태그는 5개까지 고를 수 있어요'); return; }
+        button.classList.toggle('is-on', state.draftTags.has(tag));
+      })
+    );
+    $('#draftCancel').addEventListener('click', () => {
+      els.draftResult.hidden = true;
+      state.draft = null;
+      els.draftForm.innerHTML = '';
+    });
+    $('#draftSave').addEventListener('click', saveDraft);
+    els.draftResult.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+
+  function parseMenuText(text) {
+    return text
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((line) => {
+        const match = line.match(/^(.*?)[\s:·-]*([\d,]{3,})\s*원?$/);
+        if (!match) return { name: line.slice(0, 40), price: null };
+        return { name: match[1].trim() || line, price: Number(match[2].replace(/,/g, '')) };
+      })
+      .slice(0, 8);
+  }
+
+  async function saveDraft() {
+    const form = els.draftForm;
+    const value = (name) => {
+      const field = form.querySelector(`[name="${name}"]`);
+      return field ? field.value.trim() : '';
+    };
+    const name = value('name');
+    if (!name) {
+      toast('가게명을 입력해 주세요');
+      form.querySelector('[name="name"]').focus();
+      return;
+    }
+    const latRaw = value('lat');
+    const lngRaw = value('lng');
+    const payload = {
+      name,
+      region: value('region') || null,
+      address: value('address') || null,
+      category: value('category') || '기타',
+      menus: parseMenuText(value('menus')),
+      summary: value('summary') || null,
+      tags: [...state.draftTags],
+      lat: latRaw ? Number(latRaw) : null,
+      lng: lngRaw ? Number(lngRaw) : null,
+      source_url: state.draft ? state.draft.source_url : null,
+      source_text: state.draft && state.draft.source_text ? state.draft.source_text.slice(0, 4000) : null,
+    };
+    if (payload.lat != null && payload.lng != null) payload.coord_accuracy = 'manual';
+
+    const button = $('#draftSave');
+    button.disabled = true;
+    try {
+      const saved = await api('/api/places', { method: 'POST', body: payload });
+      toast(`"${saved.name}" 저장했어요`);
+      els.draftResult.hidden = true;
+      els.draftForm.innerHTML = '';
+      els.urlInput.value = '';
+      els.textInput.value = '';
+      state.draft = null;
+      await refresh();
+      switchView('list');
+    } catch (err) {
+      toast(err.message);
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  function handleDeepLink() {
+    const params = new URLSearchParams(window.location.search);
+    const url = params.get('url') || '';
+    const text = params.get('text') || '';
+    if (!url && !text) return;
+    switchView('add');
+    els.urlInput.value = url;
+    els.textInput.value = text;
+    setTimeout(() => runExtract(), 250);
+  }
+
+  // ------------------------------------------------------------------ sheet
+  function openSheet() {
+    els.sheetBackdrop.hidden = false;
+    els.sheet.hidden = false;
+    const close = $('.sheet-close', els.sheet);
+    if (close) close.addEventListener('click', closeSheet);
+    document.body.style.overflow = 'hidden';
+  }
+
+  function closeSheet() {
+    els.sheet.hidden = true;
+    els.sheetBackdrop.hidden = true;
+    els.sheet.innerHTML = '';
+    state.selectedId = null;
+    state.sheetEditing = false;
+    highlightPin(null);
+    document.body.style.overflow = '';
+  }
+
+  function findPlace(id) {
+    return state.allPlaces.find((place) => place.id === id) || state.places.find((place) => place.id === id) || null;
+  }
+
+  function openDetail(placeId) {
+    const place = findPlace(placeId);
+    if (!place) return;
+    state.selectedId = placeId;
+    state.sheetEditing = false;
+    highlightPin(placeId);
+    renderDetail(place);
+    openSheet();
+  }
+
+  function highlightPin(placeId) {
+    if (state.mapMode !== 'leaflet' || !state.markerLayer) return;
+    state.markerLayer.eachLayer((layer) => {
+      const el = layer.getElement && layer.getElement();
+      if (!el) return;
+      el.classList.toggle('is-selected', layer.options.title === (findPlace(placeId) || {}).name);
+    });
+  }
+
+  function renderDetail(place) {
+    const tags = (place.tags || []).map((tag) => `<span class="tag">${escapeHtml(tag)}</span>`).join('');
+    const menus = (place.menus || []).length
+      ? `<div class="menu-list">${place.menus
+          .map(
+            (item) =>
+              `<div class="menu-item"><span>${escapeHtml(item.name)}</span><span class="price">${item.price == null ? '가격 미정' : formatPrice(item.price)}</span></div>`
+          )
+          .join('')}</div>`
+      : '<p class="coord-hint">등록된 메뉴가 없어요. 수정에서 추가할 수 있어요.</p>';
+
+    const ratingButtons = [1, 2, 3, 4, 5]
+      .map(
+        (score) =>
+          `<button type="button" class="star-btn${score <= (place.rating || 0) ? ' is-on' : ''}" data-rating="${score}" aria-label="${score}점">★</button>`
+      )
+      .join('');
+
+    els.sheet.innerHTML = `
+      <div class="sheet-handle"></div>
+      <div class="sheet-top">
+        <div>
+          <h2 class="sheet-title">${escapeHtml(place.name)}</h2>
+          <p class="sheet-sub">
+            <span>${escapeHtml(place.region || '지역 미지정')} · ${escapeHtml(place.category)}</span>
+            ${place.is_sample ? '<span class="badge badge-sample">샘플</span>' : ''}
+            ${place.status === 'visited' ? '<span class="badge badge-visited">방문 완료</span>' : ''}
+          </p>
+        </div>
+        <button type="button" class="sheet-close" aria-label="닫기">✕</button>
+      </div>
+
+      <div class="sheet-section">
+        <span class="sheet-label">내 별점</span>
+        <div class="rating-control" id="ratingControl">
+          ${ratingButtons}
+          <span class="rating-value" id="ratingValue">${place.rating ? `${place.rating}.0` : '평가 전'}</span>
+        </div>
+      </div>
+
+      <div class="sheet-section">
+        <span class="sheet-label">방문 상태</span>
+        <div class="segmented" id="statusControl">
+          <button type="button" data-status="before" class="${place.status === 'before' ? 'is-on' : ''}">방문 전</button>
+          <button type="button" data-status="visited" class="${place.status === 'visited' ? 'is-on' : ''}">방문 완료</button>
+        </div>
+      </div>
+
+      <div class="sheet-section">
+        <span class="sheet-label">한줄 메모</span>
+        <textarea class="sheet-note" id="noteInput" rows="2" placeholder="예) 웨이팅 30분, 오픈런 추천">${escapeHtml(place.note || '')}</textarea>
+      </div>
+
+      <div class="sheet-section">
+        <span class="sheet-label">대표 메뉴</span>
+        ${menus}
+      </div>
+
+      ${place.summary ? `<div class="sheet-section"><span class="sheet-label">소개</span><p>${escapeHtml(place.summary)}</p></div>` : ''}
+
+      <div class="sheet-section">
+        <span class="sheet-label">태그</span>
+        <div class="sheet-tags">${tags || '<span class="coord-hint">태그 없음</span>'}</div>
+      </div>
+
+      <div class="sheet-section">
+        <span class="sheet-label">위치</span>
+        <p class="coord-hint">${escapeHtml(formatCoord(place.lat, place.lng))} · ${
+          place.coord_accuracy === 'exact' ? '정확 좌표' : place.coord_accuracy === 'manual' ? '직접 보정' : place.lat != null ? '동네 중심' : '좌표 없음'
+        }</p>
+        ${place.source_url ? `<a class="sheet-link" href="${escapeHtml(place.source_url)}" target="_blank" rel="noopener noreferrer">인스타 원본 보기 ↗</a>` : ''}
+      </div>
+
+      <div class="sheet-actions">
+        <button type="button" class="btn btn-ghost" id="btnEditPlace">수정</button>
+        <button type="button" class="btn btn-danger" id="btnDeletePlace">삭제</button>
+      </div>`;
+
+    bindDetail(place);
+  }
+
+  function bindDetail(place) {
+    $$('#ratingControl .star-btn', els.sheet).forEach((button) =>
+      button.addEventListener('click', () => {
+        const score = Number(button.dataset.rating);
+        const next = place.rating === score ? 0 : score;
+        patchPlace(place.id, { rating: next }).catch((err) => toast(err.message));
+      })
+    );
+
+    $$('#statusControl button', els.sheet).forEach((button) =>
+      button.addEventListener('click', () => {
+        if (button.dataset.status === place.status) return;
+        patchPlace(place.id, { status: button.dataset.status }).catch((err) => toast(err.message));
+      })
+    );
+
+    const noteInput = $('#noteInput', els.sheet);
+    if (noteInput) {
+      noteInput.addEventListener('blur', () => {
+        const value = noteInput.value.trim();
+        if (value === (place.note || '')) return;
+        patchPlace(place.id, { note: value || null }, { quiet: true })
+          .then(() => toast('메모를 저장했어요'))
+          .catch((err) => toast(err.message));
+      });
+    }
+
+    $('#btnEditPlace', els.sheet).addEventListener('click', () => renderEditForm(place));
+    $('#btnDeletePlace', els.sheet).addEventListener('click', () => confirmDelete(place));
+  }
+
+  async function patchPlace(id, changes, options = {}) {
+    const updated = await api(`/api/places/${id}`, { method: 'PATCH', body: changes });
+    mergePlace(updated);
+    if (!options.quiet) toast('저장했어요');
+    if (state.selectedId === id && !state.sheetEditing) renderDetail(updated);
+    return updated;
+  }
+
+  function mergePlace(updated) {
+    ['allPlaces', 'places'].forEach((key) => {
+      const index = state[key].findIndex((place) => place.id === updated.id);
+      if (index >= 0) state[key][index] = updated;
+    });
+    renderList();
+    renderMapPlaces();
+  }
+
+  function renderEditForm(place) {
+    state.sheetEditing = true;
+    const menuText = (place.menus || [])
+      .map((item) => (item.price == null ? item.name : `${item.name} ${Number(item.price).toLocaleString('ko-KR')}원`))
+      .join('\n');
+    els.sheet.innerHTML = `
+      <div class="sheet-handle"></div>
+      <div class="sheet-top">
+        <div><h2 class="sheet-title">정보 수정</h2><p class="sheet-sub">저장한 내용을 직접 고칠 수 있어요.</p></div>
+        <button type="button" class="sheet-close" aria-label="닫기">✕</button>
+      </div>
+      <div class="sheet-edit-grid">
+        <label class="draft-field wide"><span>가게명</span><input type="text" id="editName" value="${escapeHtml(place.name)}" /></label>
+        <label class="draft-field"><span>지역</span><input type="text" id="editRegion" value="${escapeHtml(place.region || '')}" /></label>
+        <label class="draft-field"><span>카테고리</span>
+          <select id="editCategory">
+            ${['식당', '카페', '디저트', '바', '기타'].map((category) => `<option value="${category}"${category === place.category ? ' selected' : ''}>${category}</option>`).join('')}
+          </select>
+        </label>
+        <label class="draft-field wide"><span>대표 메뉴</span><textarea id="editMenus" rows="3">${escapeHtml(menuText)}</textarea></label>
+        <label class="draft-field wide"><span>한줄 소개</span><textarea id="editSummary" rows="2">${escapeHtml(place.summary || '')}</textarea></label>
+      </div>
+      <div class="sheet-actions">
+        <button type="button" class="btn btn-ghost" id="btnEditCancel">취소</button>
+        <button type="button" class="btn btn-primary" id="btnEditSave">저장</button>
+      </div>`;
+    $('.sheet-close', els.sheet).addEventListener('click', closeSheet);
+    $('#btnEditCancel', els.sheet).addEventListener('click', () => { state.sheetEditing = false; renderDetail(place); });
+    $('#btnEditSave', els.sheet).addEventListener('click', async () => {
+      const name = $('#editName', els.sheet).value.trim();
+      if (!name) { toast('가게명을 입력해 주세요'); return; }
+      const button = $('#btnEditSave', els.sheet);
+      button.disabled = true;
+      try {
+        const updated = await api(`/api/places/${place.id}`, {
+          method: 'PATCH',
+          body: {
+            name,
+            region: $('#editRegion', els.sheet).value.trim() || null,
+            category: $('#editCategory', els.sheet).value,
+            menus: parseMenuText($('#editMenus', els.sheet).value),
+            summary: $('#editSummary', els.sheet).value.trim() || null,
+          },
+        });
+        mergePlace(updated);
+        state.sheetEditing = false;
+        toast('수정했어요');
+        renderDetail(updated);
+      } catch (err) {
+        toast(err.message);
+      } finally {
+        button.disabled = false;
+      }
+    });
+  }
+
+  function confirmDelete(place) {
+    els.dialogTitle.textContent = `"${place.name}" 삭제할까요?`;
+    els.dialogBody.textContent = '저장한 메모와 별점도 함께 사라져요.';
+    els.dialogBackdrop.hidden = false;
+    const close = () => closeDialog();
+    const cancel = $('#dialogCancel');
+    const confirm = $('#dialogConfirm');
+    cancel.onclick = close;
+    confirm.onclick = async () => {
+      confirm.disabled = true;
+      try {
+        await api(`/api/places/${place.id}`, { method: 'DELETE' });
+        state.allPlaces = state.allPlaces.filter((item) => item.id !== place.id);
+        state.places = state.places.filter((item) => item.id !== place.id);
+        closeDialog();
+        closeSheet();
+        renderList();
+        renderMapPlaces();
+        if (state.meta) {
+          state.meta.stats.total = Math.max(0, state.meta.stats.total - 1);
+          els.placeCount.textContent = `${state.meta.stats.total}곳`;
+        }
+        toast('삭제했어요');
+      } catch (err) {
+        toast(err.message);
+      } finally {
+        confirm.disabled = false;
+      }
+    };
+  }
+
+  function closeDialog() {
+    els.dialogBackdrop.hidden = true;
+    $('#dialogConfirm').disabled = false;
+  }
+})();
