@@ -43,6 +43,7 @@ CREATE TABLE IF NOT EXISTS users (
     provider_sub  TEXT NOT NULL,
     email         TEXT,
     display_name  TEXT,
+    ad_free       INTEGER NOT NULL DEFAULT 0,
     created_at    TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS places (
@@ -83,6 +84,13 @@ CREATE TABLE IF NOT EXISTS shared_collections (
     clone_count    INTEGER NOT NULL DEFAULT 0,
     created_at     TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS outbound_clicks (
+    place_id   TEXT NOT NULL,
+    event_type TEXT NOT NULL,
+    count      INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (place_id, event_type)
+);
 """
 
 SCHEMA_INDEXES = """
@@ -113,6 +121,11 @@ COLUMN_MIGRATIONS: dict[str, str] = {
     "canonical_place_key": "TEXT",
 }
 
+# 사용자 표에 나중에 추가된 컬럼(issue #13: 광고 제거 1회 결제).
+USER_COLUMN_MIGRATIONS: dict[str, dict[str, str]] = {
+    "ad_free": {"sqlite": "INTEGER NOT NULL DEFAULT 0", "postgres": "BOOLEAN NOT NULL DEFAULT FALSE"},
+}
+
 # PostgreSQL 배포용 DDL. `docs/migrations/001_init_postgres.sql`과 같은 내용이며
 # `tests/test_db.py::test_postgres_schema_matches_migration_file`이 두 벌이 어긋나지 않게 지킨다.
 POSTGRES_SCHEMA = """
@@ -122,6 +135,7 @@ CREATE TABLE IF NOT EXISTS users (
     provider_sub  TEXT NOT NULL,
     email         TEXT,
     display_name  TEXT,
+    ad_free       BOOLEAN NOT NULL DEFAULT FALSE,
     created_at    TEXT NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_provider_sub ON users(provider, provider_sub);
@@ -179,6 +193,15 @@ CREATE TABLE IF NOT EXISTS geocode_cache (
     payload    TEXT NOT NULL,
     fetched_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS outbound_clicks (
+    place_id   TEXT NOT NULL,
+    event_type TEXT NOT NULL,
+    count      INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (place_id, event_type)
+);
+CREATE INDEX IF NOT EXISTS idx_outbound_type ON outbound_clicks(event_type, updated_at DESC);
 """
 
 SAMPLE_PLACES: list[dict[str, Any]] = [
@@ -424,22 +447,32 @@ def get_conn() -> Connection:
     return Connection(raw, "sqlite")
 
 
-def _migrate(conn: Connection) -> None:
+def _existing_columns(conn: Connection, table: str) -> set[str] | None:
+    """테이블의 현재 컬럼. 정보 스키마를 읽을 수 없는 환경(테스트 shim)은 `None`."""
     if conn.dialect == "postgres":
-        existing = {
-            row["column_name"]
-            for row in conn.execute(
-                """
-                SELECT column_name FROM information_schema.columns
-                WHERE table_name = 'places'
-                """
+        try:
+            rows = conn.execute(
+                "SELECT column_name FROM information_schema.columns WHERE table_name = ?", (table,)
             ).fetchall()
-        }
-    else:
-        existing = {row["name"] for row in conn.execute("PRAGMA table_info(places)").fetchall()}
-    for column, ddl in COLUMN_MIGRATIONS.items():
-        if column not in existing:
-            conn.execute(f"ALTER TABLE places ADD COLUMN {column} {ddl}")
+        except Exception:  # 정보 스키마가 없는 드라이버 대역 — 새 스키마로 이미 만들어진 상태다.
+            return None
+        return {row["column_name"] for row in rows}
+    return {row["name"] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+
+
+def _migrate(conn: Connection) -> None:
+    """기존 테이블에 나중에 추가된 컬럼을 채운다(SQLite·PostgreSQL 공통)."""
+    existing_places = _existing_columns(conn, "places")
+    if existing_places is not None:
+        for column, ddl in COLUMN_MIGRATIONS.items():
+            if column not in existing_places:
+                conn.execute(f"ALTER TABLE places ADD COLUMN {column} {ddl}")
+
+    existing_users = _existing_columns(conn, "users")
+    if existing_users is not None:
+        for column, ddl in USER_COLUMN_MIGRATIONS.items():
+            if column not in existing_users:
+                conn.execute(f"ALTER TABLE users ADD COLUMN {column} {ddl[conn.dialect]}")
 
 
 def _backfill_canonical_keys(conn: Connection) -> None:
@@ -455,10 +488,10 @@ def _backfill_canonical_keys(conn: Connection) -> None:
 
 def init_db(seed: bool = True) -> None:
     with get_conn() as conn:
+        conn.executescript(POSTGRES_SCHEMA if conn.dialect == "postgres" else SCHEMA_TABLES)
         if conn.dialect == "postgres":
-            conn.executescript(POSTGRES_SCHEMA)
+            _migrate(conn)
         else:
-            conn.executescript(SCHEMA_TABLES)
             conn.executescript(CACHE_SCHEMA)
             _migrate(conn)
             conn.executescript(SCHEMA_INDEXES)
@@ -523,7 +556,7 @@ def reset_db() -> None:
     """테스트용: 파일(또는 테이블)을 지우고 다시 만든다."""
     if database_url():
         with get_conn() as conn:
-            for table in ("places", "shared_collections", "users", "geocode_cache"):
+            for table in ("places", "shared_collections", "users", "geocode_cache", "outbound_clicks"):
                 conn.execute(f"DROP TABLE IF EXISTS {table}")
         init_db()
         return
@@ -574,6 +607,8 @@ def _user_view(row: Any) -> dict[str, Any]:
         "provider": item["provider"],
         "email": item.get("email"),
         "display_name": item.get("display_name"),
+        # 광고 제거 1회 결제 여부(issue #13). SQLite는 0/1, PostgreSQL은 boolean.
+        "ad_free": bool(item.get("ad_free") or False),
         "created_at": item["created_at"],
     }
 
@@ -632,6 +667,19 @@ def upsert_user(
     return created
 
 
+def set_ad_free(user_id: str, value: bool = True) -> dict[str, Any] | None:
+    """광고 제거 구매를 계정에 적용한다(issue #13). 저장 뒤 갱신된 사용자를 돌려준다.
+
+    SQLite는 정수(0/1), PostgreSQL은 BOOLEAN 컬럼이라 파이썬 `bool`로 넘긴다(둘 다 그대로 저장된다).
+    """
+    with get_conn() as conn:
+        cur = conn.execute("UPDATE users SET ad_free = ? WHERE id = ?", (bool(value), user_id))
+        conn.commit()
+        if cur.rowcount == 0:
+            return None
+    return get_user(user_id)
+
+
 def delete_user(user_id: str) -> dict[str, int]:
     """계정과 그 계정이 저장한 장소·공유 링크를 한 트랜잭션으로 지운다(App Store 계정 삭제 요구).
 
@@ -639,6 +687,11 @@ def delete_user(user_id: str) -> dict[str, int]:
     남은 장소 정보가 계속 노출되기 때문).
     """
     with get_conn() as conn:
+        # 클릭 카운터는 익명 집계지만, 주인이 사라진 행이 남지 않게 함께 지운다.
+        conn.execute(
+            "DELETE FROM outbound_clicks WHERE place_id IN (SELECT id FROM places WHERE owner_id = ?)",
+            (user_id,),
+        )
         places_deleted = conn.execute("DELETE FROM places WHERE owner_id = ?", (user_id,)).rowcount or 0
         collections_deleted = (
             conn.execute("DELETE FROM shared_collections WHERE owner_id = ?", (user_id,)).rowcount or 0
@@ -816,8 +869,10 @@ def delete_place(place_id: str, owner_id: str | None = None) -> bool:
     owner_clause, owner_params = _owner_where(owner_id)
     with get_conn() as conn:
         cur = conn.execute(f"DELETE FROM places WHERE id = ? AND {owner_clause}", [place_id, *owner_params])
-        conn.commit()
         deleted = cur.rowcount > 0
+        if deleted:
+            conn.execute("DELETE FROM outbound_clicks WHERE place_id = ?", (place_id,))
+        conn.commit()
     if deleted:
         _bump_ranking_generation()
     return deleted
@@ -844,6 +899,62 @@ def total_places() -> int:
     with get_conn() as conn:
         row = conn.execute("SELECT COUNT(*) AS n FROM places").fetchone()
     return int(row["n"] or 0)
+
+
+# --------------------------------------------------------------------------- #
+# 익명 아웃바운드 클릭 카운터 (issue #13)
+# 길찾기·제휴 링크 클릭 수만 센다. 누가 눌렀는지는 저장하지 않는다(개인 식별자 없음).
+# --------------------------------------------------------------------------- #
+OUTBOUND_EVENT_TYPES = ("kakao_route", "naver_route", "affiliate_booking")
+
+
+def record_outbound(place_id: str, event_type: str) -> int:
+    """장소·유형별 클릭을 1 늘리고 누적 수를 돌려준다. 장소가 없으면 `0`(호출부가 404)."""
+    if event_type not in OUTBOUND_EVENT_TYPES:
+        raise ValueError(f"지원하지 않는 이벤트: {event_type}")
+    with get_conn() as conn:
+        if conn.execute("SELECT 1 FROM places WHERE id = ?", (place_id,)).fetchone() is None:
+            return 0
+        conn.execute(
+            """
+            INSERT INTO outbound_clicks (place_id, event_type, count, updated_at)
+            VALUES (?, ?, 1, ?)
+            ON CONFLICT(place_id, event_type) DO UPDATE SET
+                count = count + 1,
+                updated_at = excluded.updated_at
+            """,
+            (place_id, event_type, _now()),
+        )
+        row = conn.execute(
+            "SELECT count FROM outbound_clicks WHERE place_id = ? AND event_type = ?",
+            (place_id, event_type),
+        ).fetchone()
+        conn.commit()
+    return int(row["count"] or 0)
+
+
+def outbound_count(place_id: str, event_type: str) -> int:
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT count FROM outbound_clicks WHERE place_id = ? AND event_type = ?",
+            (place_id, event_type),
+        ).fetchone()
+    return int(row["count"] or 0) if row else 0
+
+
+def outbound_totals() -> dict[str, int]:
+    """유형별 누적 합(운영 지표). 개인 단위 값은 만들지 않는다."""
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT event_type, SUM(count) AS total FROM outbound_clicks GROUP BY event_type"
+        ).fetchall()
+    return {row["event_type"]: int(row["total"] or 0) for row in rows}
+
+
+def clear_outbound_clicks() -> None:
+    """테스트용: 카운터를 비운다."""
+    with get_conn() as conn:
+        conn.execute("DELETE FROM outbound_clicks")
 
 
 # --------------------------------------------------------------------------- #

@@ -160,6 +160,32 @@ class RankingSaveRequest(BaseModel):
         return value
 
 
+class OutboundEventRequest(BaseModel):
+    """길찾기·제휴 링크 클릭 익명 카운터(issue #13). 개인 식별자는 보내지 않는다."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    type: Literal["kakao_route", "naver_route", "affiliate_booking"]
+
+
+class AdFreeVerifyRequest(BaseModel):
+    """광고 제거 1회 결제 영수증(issue #13). `test`는 개발용 테스트 결제다."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    provider: Literal["apple", "google", "test"]
+    receipt: str = Field(min_length=1, max_length=8192)
+    product_id: str | None = Field(default=None, max_length=120)
+
+    @field_validator("receipt")
+    @classmethod
+    def _strip_receipt(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("영수증 정보를 넣어 주세요.")
+        return value
+
+
 # --------------------------------------------------------------------------- #
 # 인증
 # --------------------------------------------------------------------------- #

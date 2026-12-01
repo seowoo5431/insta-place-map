@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import * as Linking from 'expo-linking';
 import { StatusBar } from 'expo-status-bar';
 import { ShareIntentProvider } from 'expo-share-intent';
@@ -7,7 +7,10 @@ import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-cont
 import { Ionicons } from '@expo/vector-icons';
 
 import { api } from './src/api';
+import { toUserMessage } from './src/api/client';
 import type { Place } from './src/api/types';
+import { AdBannerSlot } from './src/components/AdBannerSlot';
+import { AdFreeSheet } from './src/components/AdFreeSheet';
 import { PasteLinkSheet } from './src/components/PasteLinkSheet';
 import { useMeta } from './src/hooks/useMeta';
 import { useShareReceiver } from './src/hooks/useShareReceiver';
@@ -20,6 +23,8 @@ import { ShareConfirmScreen } from './src/screens/ShareConfirmScreen';
 import { ShareMapScreen } from './src/screens/ShareMapScreen';
 import { SharedMapScreen } from './src/screens/SharedMapScreen';
 import { colors, spacing, typography } from './src/styles/theme';
+import { ADMOB_ENABLED } from './src/config';
+import { AD_FREE_PRICE_LABEL, purchaseProviderForPlatform, requestAdFreePurchase } from './src/services/monetization';
 import { parseCollectionDeepLink, parsePlaceDeepLink } from './src/utils/deepLink';
 import { parseSharedIntent } from './src/utils/shareInput';
 import { getNearbyReminderService } from './src/services/nearbyReminderNative';
@@ -38,7 +43,34 @@ function Root() {
   const [remindersOpen, setRemindersOpen] = useState(false);
   const [sharedSlug, setSharedSlug] = useState<string | null>(null);
   const [remindersEnabled, setRemindersEnabled] = useState(false);
+  // 광고 제거(issue #13): 로그인 계정의 `ad_free`를 읽고, 구매가 끝나면 슬롯이 즉시 사라진다.
+  const [adFree, setAdFree] = useState(false);
+  const [adFreeOpen, setAdFreeOpen] = useState(false);
   const reminders = useMemo(() => getNearbyReminderService(), []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void api
+      .getMe()
+      .then((me) => {
+        if (!cancelled) setAdFree(Boolean(me.user.ad_free));
+      })
+      .catch(() => undefined); // 로그인 전(401)이면 광고 제거 전 상태로 둔다.
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const purchaseAdFree = useCallback(async (): Promise<string | null> => {
+    try {
+      const provider = purchaseProviderForPlatform(Platform.OS);
+      const result = await requestAdFreePurchase(api, provider);
+      setAdFree(Boolean(result.ad_free));
+      return null;
+    } catch (error) {
+      return toUserMessage(error);
+    }
+  }, []);
 
   // 근처 알림(issue #12): 설정을 읽고, 알림을 누르면 그 장소 상세를 연다.
   useEffect(() => {
@@ -195,10 +227,21 @@ function Root() {
               onSaved={() => setRevision((value) => value + 1)}
             />
           ) : (
-            <RecommendationScreen api={api} meta={meta} revision={revision} onSelectPlace={setSelected} />
+            <RecommendationScreen
+              api={api}
+              meta={meta}
+              revision={revision}
+              onSelectPlace={setSelected}
+              adFree={adFree}
+              onOpenAdFree={() => setAdFreeOpen(true)}
+            />
           )}
         </View>
       )}
+
+      {showTabs ? (
+        <AdBannerSlot enabled={ADMOB_ENABLED} adFree={adFree} onUpgrade={() => setAdFreeOpen(true)} />
+      ) : null}
 
       {showTabs ? (
         <View style={[styles.tabBar, { paddingBottom: insets.bottom + spacing.sm }]}>
@@ -227,6 +270,14 @@ function Root() {
       ) : null}
 
       <PasteLinkSheet visible={pasteOpen} onClose={() => setPasteOpen(false)} onSubmit={handlePasted} />
+      <AdFreeSheet
+        visible={adFreeOpen}
+        adFree={adFree}
+        priceLabel={meta?.monetization?.ad_free.price_label ?? AD_FREE_PRICE_LABEL}
+        testMode={meta?.monetization?.ad_free.test_mode ?? false}
+        onClose={() => setAdFreeOpen(false)}
+        onPurchase={purchaseAdFree}
+      />
     </View>
   );
 }

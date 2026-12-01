@@ -13,6 +13,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from app import auth, db  # noqa: E402
+from app.services import billing  # noqa: E402
 
 
 def _prepare_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, filename: str = "test.db") -> None:
@@ -38,9 +39,11 @@ def _reset_auth_hooks():
     """검증 훅·JWKS 캐시는 테스트 사이에 새지 않게 매번 비운다."""
     auth.reset_identity_verifiers()
     auth.clear_jwks_cache()
+    billing.reset_receipt_verifiers()
     yield
     auth.reset_identity_verifiers()
     auth.clear_jwks_cache()
+    billing.reset_receipt_verifiers()
 
 
 @pytest.fixture()

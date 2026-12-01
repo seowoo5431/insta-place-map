@@ -35,7 +35,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       CFBundleAllowMixedLocalizations: true,
       CFBundleDisplayName: '핀맵',
       ITSAppUsesNonExemptEncryption: false,
-      LSApplicationQueriesSchemes: ['instagram', 'instagram-stories'],
+      LSApplicationQueriesSchemes: ['instagram', 'instagram-stories', 'kakaomap', 'nmap'],
       // 근처 알림(issue #12): 저장한 장소 반경에 들어오면 알려 주기 위한 위치 권한 문구.
       // 위치는 기기에만 저장되고 서버로 보내지 않는다(App Store 심사용 설명과 같은 내용).
       NSLocationWhenInUseUsageDescription:
@@ -107,6 +107,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   extra: {
     apiBaseUrl,
     appGroupIdentifier: APP_GROUP_IDENTIFIER,
+    // 광고 슬롯(issue #13): 기본 false. 켜려면 PINMAP_ADMOB_ENABLED=true 로 빌드한다.
+    admobEnabled: process.env.PINMAP_ADMOB_ENABLED === 'true',
     eas: {
       // `eas init` 을 실행하면 이 값이 채워진다.
       projectId: process.env.EAS_PROJECT_ID ?? undefined,

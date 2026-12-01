@@ -1,4 +1,5 @@
 import type {
+  AdFreeVerifyResponse,
   AuthResponse,
   Category,
   CloneCollectionResponse,
@@ -13,6 +14,8 @@ import type {
   MetaResponse,
   NearbyPlacesQuery,
   NearbyPlacesResponse,
+  OutboundEventResponse,
+  OutboundEventType,
   Place,
   PlacePatch,
   PlacePayload,
@@ -170,6 +173,16 @@ export interface ApiClient {
   loginGoogle(idToken: string, options?: AuthOptions): Promise<AuthResponse>;
   getMe(options?: RequestOptions): Promise<MeResponse>;
   deleteAccount(options?: RequestOptions): Promise<DeleteAccountResponse>;
+  /**
+   * 길찾기·제휴 링크 클릭을 익명으로 센다(issue #13).
+   * 누가 눌렀는지는 서버에 저장되지 않고, 실패해도 링크 이동은 그대로 둔다.
+   */
+  trackOutbound(placeId: string, type: OutboundEventType, options?: RequestOptions): Promise<OutboundEventResponse>;
+  /** 광고 제거 1회 결제 영수증을 서버에 검증받고 계정에 적용한다(issue #13). */
+  verifyAdFreePurchase(
+    input: { provider: 'apple' | 'google' | 'test'; receipt: string; productId?: string | null },
+    options?: RequestOptions,
+  ): Promise<AdFreeVerifyResponse>;
 }
 
 export function createApiClient(options: ApiClientOptions): ApiClient {
@@ -376,6 +389,22 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     getMe: (opts) => request<MeResponse>('/api/auth/me', { signal: opts?.signal }),
     deleteAccount: (opts) =>
       request<DeleteAccountResponse>('/api/auth/me', { method: 'DELETE', signal: opts?.signal }),
+    trackOutbound: (placeId, type, opts) =>
+      request<OutboundEventResponse>(`/api/places/${encodeURIComponent(placeId)}/outbound`, {
+        method: 'POST',
+        body: { type },
+        signal: opts?.signal,
+      }),
+    verifyAdFreePurchase: (input, opts) =>
+      request<AdFreeVerifyResponse>('/api/billing/ad-free/verify', {
+        method: 'POST',
+        body: {
+          provider: input.provider,
+          receipt: input.receipt,
+          product_id: input.productId ?? null,
+        },
+        signal: opts?.signal,
+      }),
   };
 }
 

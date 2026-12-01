@@ -15,9 +15,13 @@ export interface RecommendationScreenProps {
   meta: MetaResponse | null;
   revision: number;
   onSelectPlace: (place: Place) => void;
+  /** 광고 제거를 구매한 계정인지(issue #13). true면 구매 카드를 숨긴다. */
+  adFree?: boolean;
+  /** '✨ 평생 광고 제거' 구매 시트를 연다. */
+  onOpenAdFree?: () => void;
 }
 
-export function RecommendationScreen({ api, meta, revision, onSelectPlace }: RecommendationScreenProps) {
+export function RecommendationScreen({ api, meta, revision, onSelectPlace, adFree = false, onOpenAdFree }: RecommendationScreenProps) {
   const insets = useSafeAreaInsets();
   const [mood, setMood] = useState<string>('any');
   const [items, setItems] = useState<RecommendationItem[]>([]);
@@ -98,6 +102,24 @@ export function RecommendationScreen({ api, meta, revision, onSelectPlace }: Rec
               <PlaceCard place={item.place} onPress={() => onSelectPlace(item.place)} />
             </View>
           )}
+          ListFooterComponent={
+            adFree || !onOpenAdFree ? undefined : (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="평생 광고 제거 구매"
+                onPress={onOpenAdFree}
+                style={({ pressed }) => [styles.adFreeCard, pressed ? styles.adFreePressed : null]}
+              >
+                <View style={styles.adFreeTextWrap}>
+                  <Text style={styles.adFreeTitle}>✨ 평생 광고 제거</Text>
+                  <Text style={styles.adFreeBody}>
+                    한 번 결제로 광고 없이 써요 · {meta?.monetization?.ad_free.price_label ?? '4,900원'}
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={16} color={colors.inkFaint} />
+              </Pressable>
+            )
+          }
           ListEmptyComponent={
             <EmptyState
               icon="sparkles-outline"
@@ -147,4 +169,17 @@ const styles = StyleSheet.create({
   },
   errorText: { ...typography.micro, color: colors.danger, flex: 1, fontWeight: '400' },
   retry: { ...typography.micro, color: colors.danger, textDecorationLine: 'underline' },
+  adFreeCard: {
+    marginTop: spacing.lg,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    padding: spacing.md,
+    borderRadius: radius.md,
+    backgroundColor: colors.accentSoft,
+  },
+  adFreePressed: { opacity: 0.85 },
+  adFreeTextWrap: { flex: 1, gap: 2 },
+  adFreeTitle: { ...typography.subtitle, color: colors.accentDark },
+  adFreeBody: { ...typography.micro, color: colors.inkSoft, fontWeight: '400' },
 });

@@ -1,0 +1,105 @@
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+
+import { AD_FREE_PRICE_LABEL } from '../services/monetization';
+import { colors, radius, spacing, typography } from '../styles/theme';
+
+export interface AdBannerSlotProps {
+  /** AdMob 사용 설정(`PINMAP_ADMOB_ENABLED`). false면 광고 대신 '광고 없는 클린 모드' 안내. */
+  enabled: boolean;
+  /** 광고 제거를 구매한 계정이면 슬롯 자체를 그리지 않는다. */
+  adFree: boolean;
+  /** '✨ 평생 광고 제거' 구매 시트를 연다. */
+  onUpgrade: () => void;
+}
+
+/**
+ * 하단 가벼운 광고 슬롯 (issue #13).
+ *
+ * - `adFree`면 아무 것도 그리지 않는다(결제 직후 바로 사라진다).
+ * - `enabled`면 AdMob 배너가 들어갈 자리를 `광고` 배지와 함께 둔다.
+ *   (SDK를 붙이기 전에는 안내 문구만 있는 자리로 두어 화면이 흔들리지 않게 한다.)
+ * - 기본값(`enabled=false`)에서는 광고 대신 조용한 클린 모드 안내와 구매 버튼만 보여 준다.
+ */
+export function AdBannerSlot({ enabled, adFree, onUpgrade }: AdBannerSlotProps) {
+  if (adFree) return null;
+
+  if (enabled) {
+    return (
+      <View style={styles.adSlot} accessibilityLabel="광고">
+        <Text style={styles.adBadge}>광고</Text>
+        <Text style={styles.adText}>광고 영역</Text>
+        <Pressable accessibilityRole="button" onPress={onUpgrade} style={styles.adUpgrade}>
+          <Text style={styles.adUpgradeText}>광고 제거</Text>
+        </Pressable>
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.cleanBar}>
+      <Ionicons name="sparkles" size={14} color={colors.mint} />
+      <View style={styles.cleanTextWrap}>
+        <Text style={styles.cleanTitle}>광고 없는 클린 모드</Text>
+        <Text style={styles.cleanBody}>지금은 광고를 보여 주지 않아요</Text>
+      </View>
+      <Pressable accessibilityRole="button" onPress={onUpgrade} style={styles.cleanButton}>
+        <Text style={styles.cleanButtonText}>평생 광고 제거 {AD_FREE_PRICE_LABEL}</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  adSlot: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    marginHorizontal: spacing.lg,
+    marginBottom: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderStyle: 'dashed',
+    backgroundColor: colors.surfaceMuted,
+  },
+  adBadge: {
+    ...typography.micro,
+    color: colors.inkSoft,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.line,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: radius.sm,
+    overflow: 'hidden',
+  },
+  adText: { ...typography.small, color: colors.inkFaint, flex: 1 },
+  adUpgrade: { paddingVertical: 4, paddingHorizontal: 6 },
+  adUpgradeText: { ...typography.micro, color: colors.accent },
+  cleanBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    marginHorizontal: spacing.lg,
+    marginBottom: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.md,
+    backgroundColor: colors.mintSoft,
+  },
+  cleanTextWrap: { flex: 1, gap: 1 },
+  cleanTitle: { ...typography.micro, color: colors.mint },
+  cleanBody: { ...typography.small, color: colors.inkSoft, fontSize: 11.5 },
+  cleanButton: {
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 6,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.mint,
+  },
+  cleanButtonText: { ...typography.micro, color: colors.mint },
+});
