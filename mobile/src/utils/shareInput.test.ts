@@ -5,6 +5,7 @@ import {
   buildPlacePayload,
   clampTags,
   describeShareSource,
+  detectSourcePlatform,
   extractFirstUrl,
   formatMenuLines,
   formatPrice,
@@ -30,12 +31,43 @@ test('normalizeShareUrl: 인스타 추적 파라미터와 호스트를 정규화
   assert.equal(normalizeShareUrl('  '), '');
 });
 
-test('normalizeShareUrl: 인스타가 아닌 링크는 추적 파라미터만 지운다', () => {
+test('normalizeShareUrl: 인스타가 아닌 링크도 추적 파라미터를 지운다', () => {
   assert.equal(
-    normalizeShareUrl('https://blog.naver.com/onyou/2233?utm_source=kakao&id=9'),
-    'https://blog.naver.com/onyou/2233?id=9',
+    normalizeShareUrl('https://example.com/article?utm_source=kakao&id=9'),
+    'https://example.com/article?id=9',
   );
   assert.equal(normalizeShareUrl('https://map.kakao.com/link/map/123'), 'https://map.kakao.com/link/map/123');
+});
+
+test('normalizeShareUrl: 유튜브·블로그·지도 링크를 출처별 표기로 모은다', () => {
+  assert.equal(
+    normalizeShareUrl('https://youtu.be/dQw4w9WgXcQ?si=trace'),
+    'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+  );
+  assert.equal(
+    normalizeShareUrl('https://www.youtube.com/shorts/dQw4w9WgXcQ?feature=share'),
+    'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+  );
+  assert.equal(
+    normalizeShareUrl('https://m.blog.naver.com/onyou/2233445?Redirect=Log&logNo=2233445&utm_source=kakao'),
+    'https://blog.naver.com/onyou/2233445',
+  );
+  assert.equal(normalizeShareUrl('https://place.map.kakao.com/12345678?utm_source=share'), 'https://place.map.kakao.com/12345678');
+  assert.equal(
+    normalizeShareUrl('https://map.naver.com/p/entry/place/5555?lng=127.0&lat=37.5'),
+    'https://map.naver.com/p/entry/place/5555',
+  );
+});
+
+test('detectSourcePlatform: 인스타·유튜브·블로그·지도·틱톡·웹을 구분한다', () => {
+  assert.equal(detectSourcePlatform('https://www.instagram.com/reel/ABC/'), 'instagram');
+  assert.equal(detectSourcePlatform('https://youtube.com/shorts/abc123XYZ'), 'youtube');
+  assert.equal(detectSourcePlatform('https://m.blog.naver.com/onyou/2233445'), 'naver_blog');
+  assert.equal(detectSourcePlatform('https://place.map.kakao.com/123'), 'kakao_map');
+  assert.equal(detectSourcePlatform('https://map.naver.com/p/entry/place/5555'), 'naver_map');
+  assert.equal(detectSourcePlatform('https://vm.tiktok.com/ZMabc/'), 'tiktok');
+  assert.equal(detectSourcePlatform('https://example.com/a'), 'web');
+  assert.equal(detectSourcePlatform(null), 'none');
 });
 
 test('isInstagramUrl: 인스타 호스트만 true', () => {
@@ -55,7 +87,24 @@ test('parseSharedIntent: iOS 처럼 캡션과 링크가 함께 와도 나눠 담
   assert.equal(payload.source, 'instagram');
   assert.equal(payload.isInstagram, true);
   assert.equal(payload.hasCaption, true);
+  assert.equal(payload.platform, 'instagram');
   assert.equal(describeShareSource(payload), '인스타그램 링크');
+});
+
+test('parseSharedIntent: 유튜브·블로그·지도 공유도 출처를 함께 담는다', () => {
+  const youtube = parseSharedIntent({ webUrl: 'https://youtu.be/dQw4w9WgXcQ' });
+  assert.equal(youtube.platform, 'youtube');
+  assert.equal(youtube.url, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+  assert.equal(describeShareSource(youtube), '유튜브 링크');
+
+  const blog = parseSharedIntent({ text: '연남동 카페 노티드\nhttps://m.blog.naver.com/onyou/2233445?logNo=2233445' });
+  assert.equal(blog.platform, 'naver_blog');
+  assert.equal(blog.url, 'https://blog.naver.com/onyou/2233445');
+  assert.equal(blog.caption, '연남동 카페 노티드');
+
+  const map = parseSharedIntent({ webUrl: 'https://map.naver.com/p/entry/place/5555' });
+  assert.equal(map.platform, 'naver_map');
+  assert.equal(describeShareSource(map), '네이버 지도 링크');
 });
 
 test('parseSharedIntent: 안드로이드처럼 텍스트 한 덩어리에 URL 만 있어도 찾는다', () => {
@@ -139,6 +188,33 @@ test('buildPlacePayload: 폼 값 → 저장 본문', () => {
   assert.equal(result.payload.coord_accuracy, 'manual');
   assert.equal(result.payload.lat, 37.5445);
   assert.equal(result.payload.source_url, 'https://www.instagram.com/p/ABC/');
+  assert.equal(result.payload.source_platform, null);
+});
+
+test('buildPlacePayload: 출처 플랫폼을 저장 본문에 담는다', () => {
+  const values: DraftFormValues = {
+    name: '어니언 성수',
+    region: '성수동',
+    address: '',
+    category: '카페',
+    summary: '',
+    note: '',
+    station: '',
+    menusText: '',
+    tags: [],
+    latText: '',
+    lngText: '',
+    coordAccuracy: null,
+  };
+  const youtube = buildPlacePayload(values, { sourceUrl: 'https://youtu.be/x', sourcePlatform: 'youtube' });
+  assert.equal(youtube.ok, true);
+  if (!youtube.ok) return;
+  assert.equal(youtube.payload.source_platform, 'youtube');
+
+  const textOnly = buildPlacePayload(values, { sourcePlatform: 'none' });
+  assert.equal(textOnly.ok, true);
+  if (!textOnly.ok) return;
+  assert.equal(textOnly.payload.source_platform, null);
 });
 
 test('buildPlacePayload: 좌표가 없으면 null 로 저장한다', () => {

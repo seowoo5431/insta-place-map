@@ -59,7 +59,7 @@ export function HomeScreen({ api, meta, revision, onSelectPlace, onOpenShare }: 
           <View>
             <Text style={styles.brand}>핀맵</Text>
             <Text style={styles.brandSub}>
-              {stats ? `저장 ${stats.total}곳 · 방문 전 ${stats.before}곳` : '인스타에서 본 곳을 내 지도에'}
+              {stats ? `저장 ${stats.total}곳 · 방문 전 ${stats.before}곳` : '링크로 찾은 곳을 내 지도에'}
             </Text>
           </View>
           <Pressable accessibilityRole="button" accessibilityLabel="공유해서 저장" onPress={onOpenShare} style={styles.shareButton}>
@@ -155,7 +155,7 @@ export function HomeScreen({ api, meta, revision, onSelectPlace, onOpenShare }: 
               <EmptyState
                 icon="map-outline"
                 title="아직 저장한 곳이 없어요"
-                body="인스타그램에서 공유하기 → 핀맵을 누르면 1초 만에 지도에 핀이 꽂혀요."
+                body="인스타·유튜브·블로그·지도에서 공유하기 → 핀맵을 누르면 1초 만에 지도에 핀이 꽂혀요."
                 actionLabel="공유해서 저장해 보기"
                 onAction={onOpenShare}
               />
@@ -181,7 +181,7 @@ export function HomeScreen({ api, meta, revision, onSelectPlace, onOpenShare }: 
               <EmptyState
                 icon="list-outline"
                 title="조건에 맞는 장소가 없어요"
-                body="필터를 풀거나 인스타에서 새 장소를 공유해 보세요."
+                body="필터를 풀거나 인스타·유튜브·블로그·지도 링크를 새로 공유해 보세요."
                 actionLabel="공유해서 저장해 보기"
                 onAction={onOpenShare}
               />

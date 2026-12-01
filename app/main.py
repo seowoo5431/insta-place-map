@@ -154,6 +154,7 @@ def meta(ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, A
             {"key": "visited", "label": "방문 완료"},
         ],
         "moods": recommender.mood_list(),
+        "source_platforms": extractor.source_platform_list(),
         "geocode": geocode.provider_status(),
         "stats": db.stats(owner_id=ctx.owner_id),
         "auth": {"required": auth.auth_required(), "authenticated": ctx.authenticated},
@@ -345,7 +346,7 @@ def extract_place(payload: ExtractRequest, ctx: Annotated[auth.AuthContext, Depe
     url = (payload.url or "").strip() or None
     text = (payload.text or "").strip() or None
     if not runnable_input(url, text):
-        raise api_error(400, "empty_input", "인스타 링크나 캡션을 붙여넣어 주세요.")
+        raise api_error(400, "empty_input", "링크나 캡션을 붙여넣어 주세요.")
 
     result = extractor.extract_place(url=url, text=text)
     draft = result["draft"]
@@ -361,6 +362,8 @@ def extract_place(payload: ExtractRequest, ctx: Annotated[auth.AuthContext, Depe
 
     if payload.save:
         data = {**draft}
+        if data.get("source_platform") not in extractor.SOURCE_LABELS or data.get("source_platform") == "none":
+            data["source_platform"] = None
         data["tags"] = [tag for tag in data.get("tags", []) if tag in extractor.TAG_VOCAB]
         data["menus"] = [{"name": item["name"], "price": item.get("price")} for item in data.get("menus", [])]
         saved = db.create_place(data, owner_id=ctx.owner_id)

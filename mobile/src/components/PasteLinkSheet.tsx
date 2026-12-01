@@ -37,7 +37,7 @@ export function PasteLinkSheet({ visible, onClose, onSubmit }: PasteLinkSheetPro
         <TextInput
           value={url}
           onChangeText={setUrl}
-          placeholder="https://www.instagram.com/reel/…"
+          placeholder="인스타·유튜브·블로그·지도 링크"
           placeholderTextColor={colors.inkFaint}
           autoCapitalize="none"
           autoCorrect={false}

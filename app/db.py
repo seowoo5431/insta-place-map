@@ -63,6 +63,7 @@ CREATE TABLE IF NOT EXISTS places (
     source_url          TEXT,
     source_text         TEXT,
     station             TEXT,
+    source_platform     TEXT,
     is_sample           INTEGER NOT NULL DEFAULT 0,
     created_at          TEXT NOT NULL,
     updated_at          TEXT NOT NULL
@@ -90,6 +91,7 @@ CREATE TABLE IF NOT EXISTS geocode_cache (
 # 나중에 추가된 컬럼은 기존 DB 파일에도 ALTER TABLE로 채워 넣는다.
 COLUMN_MIGRATIONS: dict[str, str] = {
     "station": "TEXT",
+    "source_platform": "TEXT",
     "owner_id": "TEXT",
     "canonical_place_key": "TEXT",
 }
@@ -127,6 +129,7 @@ CREATE TABLE IF NOT EXISTS places (
     source_url          TEXT,
     source_text         TEXT,
     station             TEXT,
+    source_platform     TEXT,
     is_sample           INTEGER NOT NULL DEFAULT 0,
     created_at          TEXT NOT NULL,
     updated_at          TEXT NOT NULL
@@ -630,6 +633,7 @@ def _insert(conn: Connection, data: dict[str, Any], commit: bool = True) -> dict
         "source_url": data.get("source_url"),
         "source_text": data.get("source_text"),
         "station": data.get("station"),
+        "source_platform": data.get("source_platform") or None,
         "is_sample": int(bool(data.get("is_sample"))),
         "created_at": data.get("created_at") or now,
         "updated_at": now,
@@ -638,10 +642,10 @@ def _insert(conn: Connection, data: dict[str, Any], commit: bool = True) -> dict
         """
         INSERT INTO places (id, owner_id, canonical_place_key, name, region, address, category, menus,
                             summary, tags, note, rating, status, lat, lng, coord_accuracy, source_url,
-                            source_text, station, is_sample, created_at, updated_at)
+                            source_text, station, source_platform, is_sample, created_at, updated_at)
         VALUES (:id, :owner_id, :canonical_place_key, :name, :region, :address, :category, :menus,
                 :summary, :tags, :note, :rating, :status, :lat, :lng, :coord_accuracy, :source_url,
-                :source_text, :station, :is_sample, :created_at, :updated_at)
+                :source_text, :station, :source_platform, :is_sample, :created_at, :updated_at)
         """,
         payload,
     )
@@ -720,6 +724,7 @@ def update_place(place_id: str, changes: dict[str, Any], owner_id: str | None = 
     allowed = {
         "name", "region", "address", "category", "menus", "summary", "tags",
         "note", "rating", "status", "lat", "lng", "coord_accuracy", "source_url", "station",
+        "source_platform",
     }
     fields = {k: v for k, v in changes.items() if k in allowed}
     if not fields:

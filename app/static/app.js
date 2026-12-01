@@ -21,6 +21,16 @@
   const TILE_URL = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
   const SEOUL = [37.5563, 126.97];
 
+  const PLATFORM_LABELS = {
+    instagram: '인스타그램',
+    youtube: '유튜브',
+    naver_blog: '네이버 블로그',
+    kakao_map: '카카오맵',
+    naver_map: '네이버 지도',
+    tiktok: '틱톡',
+    web: '웹',
+  };
+
   const state = {
     meta: null,
     places: [],
@@ -121,6 +131,8 @@
       confidenceFill: $('#confidenceFill'),
       confidenceLabel: $('#confidenceLabel'),
       draftTitle: $('#draftTitle'),
+      draftEyebrow: $('#draftEyebrow'),
+      draftSourceBadge: $('#draftSourceBadge'),
     });
 
     bindEvents();
@@ -551,7 +563,7 @@
     const url = els.urlInput.value.trim();
     const text = els.textInput.value.trim();
     if (!url && !text) {
-      toast('인스타 링크나 캡션을 먼저 넣어 주세요');
+      toast('링크나 캡션을 먼저 넣어 주세요');
       els.urlInput.focus();
       return;
     }
@@ -593,6 +605,14 @@
 
     els.draftResult.hidden = false;
     els.draftTitle.textContent = draft.name || '장소 초안';
+    if (els.draftEyebrow) {
+      els.draftEyebrow.textContent = draft.source_label ? `${draft.source_label}에서 추출` : '추출 결과';
+    }
+    if (els.draftSourceBadge) {
+      const platformLabel = draft.source_platform && draft.source_platform !== 'none' ? PLATFORM_LABELS[draft.source_platform] : null;
+      els.draftSourceBadge.hidden = !platformLabel;
+      els.draftSourceBadge.textContent = platformLabel || '';
+    }
     const percent = Math.round((data.confidence || 0) * 100);
     els.confidenceFill.style.width = `${percent}%`;
     els.confidenceLabel.textContent = `정확도 ${percent}%`;
@@ -822,6 +842,7 @@
       lat: latRaw ? Number(latRaw) : null,
       lng: lngRaw ? Number(lngRaw) : null,
       source_url: state.draft ? state.draft.source_url : null,
+      source_platform: state.draft && state.draft.source_platform !== 'none' ? state.draft.source_platform : null,
       source_text: state.draft && state.draft.source_text ? state.draft.source_text.slice(0, 4000) : null,
     };
     if (payload.lat != null && payload.lng != null) payload.coord_accuracy = state.draftCoordSource || 'manual';
@@ -969,7 +990,7 @@
           place.coord_accuracy === 'exact' ? '정확 좌표' : place.coord_accuracy === 'manual' ? '직접 보정' : place.lat != null ? '동네 중심' : '좌표 없음'
         }</p>
         ${place.station ? `<p class="coord-hint">🚇 ${escapeHtml(place.station)}</p>` : ''}
-        ${place.source_url ? `<a class="sheet-link" href="${escapeHtml(place.source_url)}" target="_blank" rel="noopener noreferrer">인스타 원본 보기 ↗</a>` : ''}
+        ${place.source_url ? `<a class="sheet-link" href="${escapeHtml(place.source_url)}" target="_blank" rel="noopener noreferrer">${place.source_platform ? `${escapeHtml(PLATFORM_LABELS[place.source_platform] || '원본')}에서 보기` : '원본 보기'} ↗</a>` : ''}
       </div>
 
       <div class="sheet-actions">
