@@ -269,6 +269,20 @@ test('rankings: 필터를 쿼리로 보낸다', async () => {
   );
 });
 
+test('saveFromRanking: 인코딩된 키로 1탭 담기를 POST 한다', async () => {
+  const { api, calls } = clientWith(
+    jsonResponse({ created: true, place: { id: 'pl_1', name: '어니언 성수' }, place_id: 'pl_1', key: 'norm:어니언성수:성수동' }, 201),
+  );
+  const result = await api.saveFromRanking('norm:어니언성수:성수동');
+  assert.equal(
+    calls[0]?.url,
+    `http://127.0.0.1:8000/api/rankings/${encodeURIComponent('norm:어니언성수:성수동')}/save`,
+  );
+  assert.equal(calls[0]?.init.method, 'POST');
+  assert.equal(result.created, true);
+  assert.equal(result.place_id, 'pl_1');
+});
+
 test('401: 토큰 만료를 isUnauthorized 로 알 수 있다', async () => {
   const { api } = clientWith(jsonResponse({ error: { code: 'token_expired', message: '로그인 유효 시간이 지났어요.' } }, 401));
   api.setAccessToken('expired');

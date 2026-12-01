@@ -445,6 +445,9 @@ App Store 심사 필수 항목. 계정과 그 계정이 저장한 장소를 **�
 | `region` | – | 지역(동네) 이름 정확 일치 |
 | `category` | – | `식당 \| 카페 \| 디저트 \| 바 \| 기타` |
 
+인증 토큰이 있으면 각 항목에 **내 지도 저장 여부**(`already_saved`, `my_place_id`)가 함께 온다.
+토큰이 없어도(로컬 체험 범위) 조회는 된다.
+
 ```bash
 curl "http://127.0.0.1:8000/api/rankings?period=week&region=성수동&limit=10"
 ```
@@ -454,21 +457,53 @@ curl "http://127.0.0.1:8000/api/rankings?period=week&region=성수동&limit=10"
   "items": [
     {
       "rank": 1, "key": "kakao:1234567", "save_count": 12, "user_count": 9,
+      "trend": { "previous_save_count": 8, "change": 4 },
       "last_saved_at": "2026-12-01T11:30:00+09:00", "place_id": "pl_9f3a1c2e",
       "name": "어니언 성수", "region": "성수동", "address": "서울 성동구 아차산로9길 8",
-      "category": "카페", "tags": ["데이트", "분위기"], "lat": 37.5445, "lng": 127.0557,
-      "has_coords": true, "coord_label": "37.5445, 127.0557"
+      "category": "카페", "menus": [{ "name": "팡도르", "price": 7000 }],
+      "summary": "성수동 붐비는 골목 안, 오래된 공장을 고친 카페.",
+      "tags": ["데이트", "분위기"], "lat": 37.5445, "lng": 127.0557,
+      "coord_accuracy": "approx", "station": "2호선 뚝섬역 2번 출구",
+      "source_url": "https://place.map.kakao.com/1234567", "source_platform": "kakao_map",
+      "has_coords": true, "coord_label": "37.5445, 127.0557",
+      "already_saved": false, "my_place_id": null, "sponsored": false
     }
   ],
   "total": 1, "limit": 10, "period": "week",
   "filters": { "region": "성수동", "category": null },
+  "min_users": 3, "empty": false, "message": null,
   "generated_at": "2026-12-01T12:00:00+09:00"
 }
 ```
 
 - 정렬: `save_count` → `user_count` → 최근 저장 순. 한 사람이 여러 번 저장한 곳은 `user_count`가 1이라 밀린다.
 - 익명(토큰 없이) 저장은 `save_count`에는 들어가고 `user_count`에는 들어가지 않는다(COUNT DISTINCT).
-- 데이터가 없으면 `items: []`, `total: 0`을 정상 응답으로 돌려준다.
+- `trend`: 지난 같은 길이 구간(지난주/지난달)의 저장 수와 증감. `period=all`이면 `null`.
+- **표본 가드**: 서로 다른 저장자가 `min_users`(`PINMAP_RANKING_MIN_USERS`, 기본 3)명 미만인 곳은 순위에서 뺀다.
+  한 명만 저장한 장소를 "인기"로 노출하면 개인 취향이 드러나기 때문이다.
+- 순위를 만들 만큼 데이터가 없으면 `items: []`, `empty: true`와 안내 `message`를 **정상 응답**으로 돌려준다.
+- `sponsored`는 수익화 자리다. 지금은 항상 `false`이고, 광고 항목은 화면에서 항상 "광고" 라벨을 붙인다.
+- 집계 결과는 60초 캐시(`PINMAP_RANKING_CACHE_TTL`)를 쓰고, 장소 저장·수정·삭제가 생기면 즉시 무효화된다.
+- 응답에는 저장자 식별자(`owner_id`·`user_id`·이메일·닉네임)가 없다(`tests/test_rankings.py`로 고정).
+
+## 15-1. `POST /api/rankings/{key}/save` · `POST /api/rankings/save`
+
+랭킹 카드의 **1탭 담기**. 랭킹 항목을 내 지도에 그대로 복사한다
+(이름·주소·좌표·카테고리·메뉴·태그·`source_url`, `status=before`, 별점·메모는 비움).
+
+- 경로형: `POST /api/rankings/kakao:1234567/save`
+- 본문형: `POST /api/rankings/save` `{ "key": "kakao:1234567" }`
+
+| 상황 | 응답 |
+|---|---|
+| 처음 담음 | `201 { "created": true, "place": {…}, "place_id": "pl_…", "key": "kakao:…" }` |
+| 이미 내 지도에 같은 `canonical_place_key` | `200 { "created": false, "place": {기존 장소…} }` (중복 없음, 멱등) |
+| 랭킹에도 없고 내 지도에도 없음 | `404 not_found` |
+
+```bash
+curl -X POST "http://127.0.0.1:8000/api/rankings/kakao:1234567/save" \
+  -H "Authorization: Bearer $TOKEN"
+```
 
 ## 16. 저장소 전환 (SQLite ↔ PostgreSQL)
 

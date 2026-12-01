@@ -14,6 +14,7 @@ import type {
   PlaceSearchResponse,
   RankingsQuery,
   RankingsResponse,
+  RankingSaveResponse,
   RecommendationsResponse,
 } from './types';
 
@@ -135,6 +136,8 @@ export interface ApiClient {
   searchPlaces(q: string, limit?: number, options?: RequestOptions): Promise<PlaceSearchResponse>;
   recommendations(mood?: string | null, limit?: number, options?: RequestOptions): Promise<RecommendationsResponse>;
   rankings(query?: RankingsQuery, options?: RequestOptions): Promise<RankingsResponse>;
+  /** 랭킹 항목을 내 지도에 1탭으로 담는다(멱등: 이미 있으면 `created=false`). */
+  saveFromRanking(key: string, options?: RequestOptions): Promise<RankingSaveResponse>;
   loginGuest(displayName?: string | null, options?: RequestOptions): Promise<AuthResponse>;
   loginApple(identityToken: string, options?: AuthOptions): Promise<AuthResponse>;
   loginGoogle(idToken: string, options?: AuthOptions): Promise<AuthResponse>;
@@ -275,6 +278,11 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         })}`,
         { signal: opts?.signal },
       ),
+    saveFromRanking: (key, opts) =>
+      request<RankingSaveResponse>(`/api/rankings/${encodeURIComponent(key)}/save`, {
+        method: 'POST',
+        signal: opts?.signal,
+      }),
     loginGuest: (displayName = null, opts) =>
       request<AuthResponse>('/api/auth/guest', {
         method: 'POST',

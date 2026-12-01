@@ -24,6 +24,7 @@ from .models import (
     GuestLoginRequest,
     PlaceCreate,
     PlaceUpdate,
+    RankingSaveRequest,
     runnable_input,
 )
 from .services import extractor, geocode, recommender
@@ -392,8 +393,37 @@ def recommendations(
 # --------------------------------------------------------------------------- #
 # 랭킹 (여러 사용자의 저장 수 집계)
 # --------------------------------------------------------------------------- #
+RANKING_MIN_USERS_DEFAULT = 3
+EMPTY_RANKING_MESSAGE = "아직 순위를 만들 만큼 데이터가 없어요. 장소를 더 저장하면 인기 순위가 채워져요."
+
+
+def ranking_min_users() -> int:
+    """노출 최소 표본(`PINMAP_RANKING_MIN_USERS`, 기본 3명). 0이면 가드를 끈다."""
+    try:
+        return max(0, int(os.environ.get("PINMAP_RANKING_MIN_USERS", RANKING_MIN_USERS_DEFAULT)))
+    except ValueError:
+        return RANKING_MIN_USERS_DEFAULT
+
+
+def ranking_item_view(item: dict[str, Any], saved_ids: dict[str, str]) -> dict[str, Any]:
+    """랭킹 카드 한 건: 집계 수치 + 대표 장소 정보 + 현재 사용자의 저장 여부.
+
+    `sponsored`는 수익화 자리(이번 이슈에서는 항상 False). 개인 식별자는 절대 넣지 않는다.
+    """
+    my_place_id = saved_ids.get(item["key"])
+    return {
+        **item,
+        "has_coords": item.get("lat") is not None and item.get("lng") is not None,
+        "coord_label": geocode.format_coord(item.get("lat"), item.get("lng")),
+        "already_saved": my_place_id is not None,
+        "my_place_id": my_place_id,
+        "sponsored": False,
+    }
+
+
 @app.get("/api/rankings")
 def rankings(
+    ctx: Annotated[auth.AuthContext, Depends(auth_context)],
     limit: int = Query(default=20, ge=1, le=50),
     period: str = Query(default="all", pattern="^(all|week|month)$"),
     region: str | None = Query(default=None, max_length=40),
@@ -402,22 +432,53 @@ def rankings(
     """사람들이 많이 저장한 장소 TOP. 여러 사용자 데이터의 집계만 노출한다(개인 식별자 없음)."""
     if category and category not in db.CATEGORIES:
         raise api_error(400, "invalid_category", f"카테고리는 {', '.join(db.CATEGORIES)} 중 하나여야 합니다.")
-    items = db.rankings(limit=limit, period=period, region=region, category=category)
+    min_users = ranking_min_users()
+    items = db.rankings(limit=limit, period=period, region=region, category=category, min_users=min_users)
+    saved_ids = db.saved_place_ids([item["key"] for item in items], owner_id=ctx.owner_id)
+    views = [ranking_item_view(item, saved_ids) for item in items]
     return {
-        "items": [
-            {
-                **item,
-                "has_coords": item.get("lat") is not None and item.get("lng") is not None,
-                "coord_label": geocode.format_coord(item.get("lat"), item.get("lng")),
-            }
-            for item in items
-        ],
-        "total": len(items),
+        "items": views,
+        "total": len(views),
         "limit": limit,
         "period": period,
         "filters": {"region": region, "category": category},
+        "min_users": min_users,
+        "empty": len(views) == 0,
+        "message": None if views else EMPTY_RANKING_MESSAGE,
         "generated_at": db.timestamp(),
     }
+
+
+@app.post("/api/rankings/save")
+def save_ranking_item_body(
+    payload: RankingSaveRequest, ctx: Annotated[auth.AuthContext, Depends(auth_context)]
+) -> JSONResponse:
+    """1탭 담기(본문형). `{"key": "kakao:1234567"}`"""
+    return _save_ranking_item(payload.key, ctx)
+
+
+@app.post("/api/rankings/{key}/save")
+def save_ranking_item(key: str, ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> JSONResponse:
+    """랭킹 항목을 내 지도에 1탭으로 담는다(멱등).
+
+    - 처음 담으면 `201 {"created": true, "place": …}`
+    - 이미 내 지도에 같은 `canonical_place_key`가 있으면 `200 {"created": false, "place": …}`
+    """
+    return _save_ranking_item(key, ctx)
+
+
+def _save_ranking_item(canonical_key: str, ctx: auth.AuthContext) -> JSONResponse:
+    key = (canonical_key or "").strip()
+    if not key or len(key) > 200:
+        raise api_error(400, "invalid_key", "랭킹 항목 키가 올바르지 않아요.")
+    result = db.save_from_ranking(key, owner_id=ctx.owner_id)
+    if result is None:
+        raise api_error(404, "not_found", "랭킹에서 찾을 수 없는 장소예요.")
+    place = place_view(result["place"])
+    return JSONResponse(
+        status_code=201 if result["created"] else 200,
+        content={"created": result["created"], "place": place, "place_id": place["id"], "key": key},
+    )
 
 
 # --------------------------------------------------------------------------- #

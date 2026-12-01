@@ -16,6 +16,7 @@ import json
 import os
 import re
 import sqlite3
+import time
 import unicodedata
 import uuid
 from collections.abc import Iterable
@@ -604,6 +605,8 @@ def delete_user(user_id: str) -> dict[str, int]:
     with get_conn() as conn:
         places_deleted = conn.execute("DELETE FROM places WHERE owner_id = ?", (user_id,)).rowcount or 0
         users_deleted = conn.execute("DELETE FROM users WHERE id = ?", (user_id,)).rowcount or 0
+    if places_deleted:
+        _bump_ranking_generation()
     return {"places_deleted": places_deleted, "users_deleted": users_deleted}
 
 
@@ -611,6 +614,7 @@ def delete_user(user_id: str) -> dict[str, int]:
 # CRUD
 # --------------------------------------------------------------------------- #
 def _insert(conn: Connection, data: dict[str, Any], commit: bool = True) -> dict[str, Any]:
+    _bump_ranking_generation()
     now = _now()
     payload = {
         "id": data.get("id") or f"pl_{uuid.uuid4().hex[:8]}",
@@ -754,6 +758,7 @@ def update_place(place_id: str, changes: dict[str, Any], owner_id: str | None = 
         if cur.rowcount == 0:
             return None
         row = conn.execute("SELECT * FROM places WHERE id = ?", (place_id,)).fetchone()
+    _bump_ranking_generation()
     return _row_to_place(row)
 
 
@@ -762,7 +767,10 @@ def delete_place(place_id: str, owner_id: str | None = None) -> bool:
     with get_conn() as conn:
         cur = conn.execute(f"DELETE FROM places WHERE id = ? AND {owner_clause}", [place_id, *owner_params])
         conn.commit()
-        return cur.rowcount > 0
+        deleted = cur.rowcount > 0
+    if deleted:
+        _bump_ranking_generation()
+    return deleted
 
 
 def stats(owner_id: str | None = None) -> dict[str, int]:
@@ -791,47 +799,123 @@ def total_places() -> int:
 # --------------------------------------------------------------------------- #
 # 랭킹 (canonical_place_key 기준 집계)
 # --------------------------------------------------------------------------- #
+RANKING_PERIOD_DAYS = {"week": 7, "month": 30}
+
+# 집계 결과 60초 캐시. 쓰기가 생기면 `_ranking_generation`이 올라가 즉시 무효가 된다.
+_ranking_cache: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+_ranking_generation = 0
+
+
+def _bump_ranking_generation() -> None:
+    """장소 쓰기(저장·수정·삭제) 뒤 랭킹 캐시를 통째로 무효화한다."""
+    global _ranking_generation
+    _ranking_generation += 1
+
+
+def clear_ranking_cache() -> None:
+    """테스트·재기동 시 캐시를 비운다."""
+    _bump_ranking_generation()
+    _ranking_cache.clear()
+
+
+def _ranking_cache_ttl() -> float:
+    """`PINMAP_RANKING_CACHE_TTL`(초). 0이면 캐시를 쓰지 않는다."""
+    try:
+        return float(os.environ.get("PINMAP_RANKING_CACHE_TTL", "60"))
+    except ValueError:
+        return 60.0
+
+
+def _ranking_place_view(place: dict[str, Any]) -> dict[str, Any]:
+    """랭킹 카드에 쓰는 대표 장소 정보(저장자 식별자는 넣지 않는다)."""
+    return {
+        "place_id": place["id"],
+        "name": place["name"],
+        "region": place["region"],
+        "address": place["address"],
+        "category": place["category"],
+        "menus": place["menus"],
+        "summary": place["summary"],
+        "tags": place["tags"],
+        "lat": place["lat"],
+        "lng": place["lng"],
+        "coord_accuracy": place["coord_accuracy"],
+        "station": place["station"],
+        "source_url": place["source_url"],
+        "source_platform": place["source_platform"],
+    }
+
+
 def rankings(
     limit: int = 20,
     period: str = "all",
     region: str | None = None,
     category: str | None = None,
+    min_users: int = 0,
 ) -> list[dict[str, Any]]:
     """사람들이 많이 저장한 장소를 `canonical_place_key`로 묶어 센다.
 
     - 샘플 시드는 제외한다(가짜 데이터로 순위가 오염되지 않게).
     - 로그인 사용자 수(`user_count`)를 2차 정렬 기준으로 두어, 한 사람이 여러 번 저장한
       장소가 1위로 올라오지 않게 한다.
+    - 익명(토큰 없이) 저장은 `save_count`에만 들어가고 `user_count`에는 들어가지 않는다.
+    - `min_users`(기본 0)는 표본 가드다. 서로 다른 저장자가 그 수보다 적으면 순위에서 뺀다.
+      (한 명뿐인 장소를 "인기"로 노출하면 개인 취향이 드러나기 때문.)
     - 응답에는 장소 정보와 집계 수치만 담고, 저장자 식별자는 넣지 않는다.
     """
+    ttl = _ranking_cache_ttl()
+    # 백엔드(파일) 단위로도 키를 나눈다(테스트·멀티 프로세스에서 다른 DB를 섞지 않게).
+    cache_key = (
+        f"{backend_label()}:{_ranking_generation}:{int(limit)}:{period}:"
+        f"{region or ''}:{category or ''}:{int(min_users)}"
+    )
+    if ttl > 0:
+        cached = _ranking_cache.get(cache_key)
+        if cached and time.monotonic() - cached[0] < ttl:
+            return [dict(item) for item in cached[1]]
+
+    window_days = RANKING_PERIOD_DAYS.get(period)
     where = ["canonical_place_key IS NOT NULL", "is_sample = 0"]
-    params: list[Any] = []
-    if period == "week":
-        where.append("created_at >= ?")
-        params.append((datetime.now(KST) - timedelta(days=7)).isoformat(timespec="seconds"))
-    elif period == "month":
-        where.append("created_at >= ?")
-        params.append((datetime.now(KST) - timedelta(days=30)).isoformat(timespec="seconds"))
+    # 기간 필터가 있으면 지난 구간까지 함께 읽어 증감(trend)을 계산한다.
+    # sqlite3는 이름·위치 플레이스홀더를 섞을 수 없어 전부 이름으로 넘긴다.
+    params: dict[str, Any] = {"fetch_limit": int(max(limit, min(limit * 5, 250)))}
+    having = ""
+    if window_days:
+        now = datetime.now(KST)
+        params["current_start"] = (now - timedelta(days=window_days)).isoformat(timespec="seconds")
+        params["previous_start"] = (now - timedelta(days=window_days * 2)).isoformat(timespec="seconds")
+        where.append("created_at >= :previous_start")
+        having = "HAVING SUM(CASE WHEN created_at >= :current_start THEN 1 ELSE 0 END) > 0"
+        aggregates = """
+               SUM(CASE WHEN created_at >= :current_start THEN 1 ELSE 0 END) AS save_count,
+               COUNT(DISTINCT CASE WHEN created_at >= :current_start THEN owner_id END) AS user_count,
+               SUM(CASE WHEN created_at < :current_start THEN 1 ELSE 0 END) AS previous_save_count,
+               MAX(CASE WHEN created_at >= :current_start THEN created_at END) AS last_saved_at"""
+    else:
+        aggregates = """
+               COUNT(*) AS save_count,
+               COUNT(DISTINCT owner_id) AS user_count,
+               NULL AS previous_save_count,
+               MAX(created_at) AS last_saved_at"""
     if region:
-        where.append("region = ?")
-        params.append(region)
+        where.append("region = :region")
+        params["region"] = region
     if category:
-        where.append("category = ?")
-        params.append(category)
+        where.append("category = :category")
+        params["category"] = category
 
     sql = f"""
         SELECT canonical_place_key AS key,
-               COUNT(*) AS save_count,
-               COUNT(DISTINCT owner_id) AS user_count,
-               MAX(created_at) AS last_saved_at
+               {aggregates}
         FROM places
         WHERE {" AND ".join(where)}
         GROUP BY canonical_place_key
+        {having}
         ORDER BY save_count DESC, user_count DESC, last_saved_at DESC
-        LIMIT ?
+        LIMIT :fetch_limit
     """
     with get_conn() as conn:
-        rows = conn.execute(sql, [*params, int(limit)]).fetchall()
+        rows = conn.execute(sql, params).fetchall()
 
     keys = [row["key"] for row in rows]
     representatives: dict[str, dict[str, Any]] = {}
@@ -847,25 +931,109 @@ def rankings(
             representatives.setdefault(place["canonical_place_key"], place)
 
     items: list[dict[str, Any]] = []
-    for index, row in enumerate(rows, start=1):
+    for row in rows:
         place = representatives.get(row["key"])
         if not place:
             continue
+        save_count = int(row["save_count"] or 0)
+        user_count = int(row["user_count"] or 0)
+        if min_users > 0 and user_count < min_users:
+            continue
+        previous = row["previous_save_count"]
+        trend = None if previous is None else {"previous_save_count": int(previous), "change": save_count - int(previous)}
         items.append(
             {
-                "rank": index,
+                "rank": len(items) + 1,
                 "key": row["key"],
-                "save_count": int(row["save_count"] or 0),
-                "user_count": int(row["user_count"] or 0),
+                "save_count": save_count,
+                "user_count": user_count,
+                "trend": trend,
                 "last_saved_at": row["last_saved_at"],
-                "place_id": place["id"],
-                "name": place["name"],
-                "region": place["region"],
-                "address": place["address"],
-                "category": place["category"],
-                "tags": place["tags"],
-                "lat": place["lat"],
-                "lng": place["lng"],
+                **_ranking_place_view(place),
             }
         )
+        if len(items) >= limit:
+            break
+
+    if ttl > 0:
+        if len(_ranking_cache) > 512:  # 필터 조합이 많은 서버에서도 무한히 자라지 않게
+            _ranking_cache.clear()
+        _ranking_cache[cache_key] = (time.monotonic(), [dict(item) for item in items])
     return items
+
+
+def representative_place(canonical_key: str) -> dict[str, Any] | None:
+    """랭킹 항목의 대표 장소(가장 최근에 저장된 실제 장소). 1탭 담기의 복사 원본."""
+    with get_conn() as conn:
+        row = conn.execute(
+            """
+            SELECT * FROM places
+            WHERE canonical_place_key = ? AND is_sample = 0
+            ORDER BY created_at DESC LIMIT 1
+            """,
+            (canonical_key,),
+        ).fetchone()
+    return _row_to_place(row) if row else None
+
+
+def saved_place_ids(keys: list[str], owner_id: str | None = None) -> dict[str, str]:
+    """내 지도에 이미 있는 랭킹 항목: `{canonical_place_key: place_id}`."""
+    if not keys:
+        return {}
+    owner_clause, owner_params = _owner_where(owner_id)
+    placeholders = ", ".join("?" for _ in keys)
+    with get_conn() as conn:
+        rows = conn.execute(
+            f"SELECT id, canonical_place_key FROM places WHERE canonical_place_key IN ({placeholders}) AND {owner_clause}",
+            [*keys, *owner_params],
+        ).fetchall()
+    return {row["canonical_place_key"]: row["id"] for row in rows}
+
+
+def save_from_ranking(canonical_key: str, owner_id: str | None = None) -> dict[str, Any] | None:
+    """랭킹 항목을 내 지도에 1탭으로 복사 저장한다(멱등).
+
+    이미 같은 `canonical_place_key`가 내 지도에 있으면 새로 만들지 않고 그 장소를 돌려준다.
+    반환: `{"place": ..., "created": True|False}`, 랭킹에도 내 지도에도 없으면 `None`.
+    """
+    source = representative_place(canonical_key)
+    if source is None:
+        return None
+    owner_clause, owner_params = _owner_where(owner_id)
+    with get_conn() as conn:
+        row = conn.execute(
+            f"""
+            SELECT * FROM places
+            WHERE canonical_place_key = ? AND {owner_clause}
+            ORDER BY created_at ASC LIMIT 1
+            """,
+            [canonical_key, *owner_params],
+        ).fetchone()
+        if row is not None:
+            return {"place": _row_to_place(row), "created": False}
+        place = _insert(
+            conn,
+            {
+                "owner_id": owner_id,
+                "canonical_place_key": canonical_key,
+                "name": source["name"],
+                "region": source["region"],
+                "address": source["address"],
+                "category": source["category"],
+                "menus": source["menus"],
+                "summary": source["summary"],
+                "tags": source["tags"],
+                "note": None,
+                "rating": 0,
+                "status": "before",
+                "lat": source["lat"],
+                "lng": source["lng"],
+                "coord_accuracy": source["coord_accuracy"],
+                "source_url": source["source_url"],
+                "source_platform": source["source_platform"],
+                "station": source["station"],
+            },
+            commit=False,
+        )
+        conn.commit()
+    return {"place": place, "created": True}

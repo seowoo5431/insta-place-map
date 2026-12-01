@@ -1,6 +1,6 @@
 /* 핀맵 — 정적 프론트엔드 (프레임워크 없음)
-   API: /api/places, /api/places/extract, /api/recommendations, /api/meta
-   화면: 지도 / 리스트 / 추가 + 장소 상세 바텀시트 */
+   API: /api/places, /api/places/extract, /api/recommendations, /api/rankings, /api/meta
+   화면: 지도 / 리스트 / 추가 / 인기 랭킹 + 장소 상세 바텀시트 */
 
 (() => {
   'use strict';
@@ -20,6 +20,9 @@
   const LEAFLET_JS = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
   const TILE_URL = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
   const SEOUL = [37.5563, 126.97];
+  // 랭킹 화면의 지역 칩: 내가 저장한 동네 + 주요 상권
+  const HOT_REGIONS = ['성수동', '을지로', '연남동', '익선동', '한남동', '홍대', '합정', '강남'];
+  const PERIOD_LABELS = { week: '이번 주', month: '이번 달', all: '전체 기간' };
 
   const PLATFORM_LABELS = {
     instagram: '인스타그램',
@@ -48,6 +51,14 @@
     draftCoordSource: null,
     sheetEditing: false,
     sheetOriginal: null,
+    ranking: {
+      period: 'all',
+      region: null,
+      category: null,
+      items: [],
+      loading: false,
+      message: null,
+    },
   };
 
   const $ = (sel, root = document) => root.querySelector(sel);
@@ -133,10 +144,18 @@
       draftTitle: $('#draftTitle'),
       draftEyebrow: $('#draftEyebrow'),
       draftSourceBadge: $('#draftSourceBadge'),
+      rankingPeriod: $('#rankingPeriod'),
+      rankingCategoryChips: $('#rankingCategoryChips'),
+      rankingRegionChips: $('#rankingRegionChips'),
+      rankList: $('#rankList'),
+      rankingEmpty: $('#rankingEmpty'),
+      rankingCount: $('#rankingCount'),
+      rankingPeriodLabel: $('#rankingPeriodLabel'),
     });
 
     bindEvents();
     renderFilterChips();
+    renderRankingFilters();
 
     try {
       await refresh();
@@ -162,6 +181,40 @@
       state.filterKey = chip.dataset.key;
       renderFilterChips();
       loadPlaces().catch((err) => toast(err.message));
+    });
+
+    els.rankingPeriod.addEventListener('click', (event) => {
+      const button = event.target.closest('button[data-period]');
+      if (!button || button.dataset.period === state.ranking.period) return;
+      state.ranking.period = button.dataset.period;
+      renderRankingPeriod();
+      loadRankings().catch((err) => toast(err.message));
+    });
+
+    els.rankingCategoryChips.addEventListener('click', (event) => {
+      const chip = event.target.closest('.chip');
+      if (!chip) return;
+      state.ranking.category = chip.dataset.category || null;
+      renderRankingFilters();
+      loadRankings().catch((err) => toast(err.message));
+    });
+
+    els.rankingRegionChips.addEventListener('click', (event) => {
+      const chip = event.target.closest('.chip');
+      if (!chip) return;
+      state.ranking.region = chip.dataset.region || null;
+      renderRankingFilters();
+      loadRankings().catch((err) => toast(err.message));
+    });
+
+    els.rankList.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-save-key]');
+      if (button) {
+        saveRankingItem(button.dataset.saveKey, button);
+        return;
+      }
+      const card = event.target.closest('.rank-card[data-place-id]');
+      if (card) openDetail(card.dataset.placeId);
     });
 
     let searchTimer = null;
@@ -219,6 +272,7 @@
   async function loadMeta() {
     state.meta = await api('/api/meta');
     renderMoodChips();
+    renderRankingFilters();
     els.placeCount.textContent = `${state.meta.stats.total}곳`;
   }
 
@@ -543,10 +597,151 @@
     }
   }
 
+  // ------------------------------------------------------------------ ranking
+  function renderRankingPeriod() {
+    if (!els.rankingPeriod) return;
+    $$('button[data-period]', els.rankingPeriod).forEach((button) => {
+      const on = button.dataset.period === state.ranking.period;
+      button.classList.toggle('is-on', on);
+      button.setAttribute('aria-selected', String(on));
+    });
+    if (els.rankingPeriodLabel) els.rankingPeriodLabel.textContent = PERIOD_LABELS[state.ranking.period] || '전체 기간';
+  }
+
+  function rankingRegions() {
+    const mine = (state.allPlaces.length ? state.allPlaces : state.places)
+      .map((place) => place.region)
+      .filter(Boolean);
+    return [...new Set([...mine, ...HOT_REGIONS])].slice(0, 10);
+  }
+
+  function renderRankingFilters() {
+    if (!els.rankingCategoryChips) return;
+    renderRankingPeriod();
+    const categories = state.meta ? state.meta.categories : ['식당', '카페', '디저트', '바', '기타'];
+    els.rankingCategoryChips.innerHTML = ['', ...categories]
+      .map((category) => {
+        const on = (state.ranking.category || '') === category;
+        const label = category || '전체';
+        return `<button type="button" class="chip${on ? ' is-active' : ''}" data-category="${escapeHtml(category)}" role="tab" aria-selected="${on}">${escapeHtml(label)}</button>`;
+      })
+      .join('');
+    els.rankingRegionChips.innerHTML = ['', ...rankingRegions()]
+      .map((region) => {
+        const on = (state.ranking.region || '') === region;
+        const label = region || '모든 지역';
+        return `<button type="button" class="chip${on ? ' is-active' : ''}" data-region="${escapeHtml(region)}" role="tab" aria-selected="${on}">${escapeHtml(label)}</button>`;
+      })
+      .join('');
+  }
+
+  async function loadRankings() {
+    renderRankingPeriod();
+    els.rankingCount.textContent = '불러오는 중…';
+    const params = new URLSearchParams();
+    params.set('period', state.ranking.period);
+    params.set('limit', '20');
+    if (state.ranking.region) params.set('region', state.ranking.region);
+    if (state.ranking.category) params.set('category', state.ranking.category);
+    try {
+      const data = await api(`/api/rankings?${params.toString()}`);
+      state.ranking.items = data.items || [];
+      state.ranking.message = data.message || null;
+      renderRankings();
+    } catch (err) {
+      state.ranking.items = [];
+      renderRankings();
+      toast(err.message);
+    }
+  }
+
+  function trendMarkup(trend) {
+    if (!trend) return '';
+    const change = Number(trend.change) || 0;
+    const windowLabel = state.ranking.period === 'week' ? '지난주' : '지난달';
+    if (change > 0) return `<span class="rank-trend">↑${change} ${windowLabel} 대비</span>`;
+    if (change < 0) return `<span class="rank-trend is-down">↓${Math.abs(change)} ${windowLabel} 대비</span>`;
+    return `<span class="rank-trend is-flat">${windowLabel}와 같음</span>`;
+  }
+
+  function renderRankings() {
+    if (!els.rankList) return;
+    const items = state.ranking.items;
+    els.rankingCount.textContent = `${items.length}곳`;
+    els.rankingEmpty.hidden = items.length > 0;
+    els.rankList.hidden = items.length === 0;
+    if (!items.length) {
+      els.rankingEmpty.querySelector('#rankingEmptyDesc').textContent =
+        state.ranking.message || '사람들이 장소를 많이 저장하면 이곳에 인기 순위가 채워져요.';
+      els.rankList.innerHTML = '';
+      return;
+    }
+
+    els.rankList.innerHTML = items
+      .map((item) => {
+        const top = item.rank <= 3 ? ` is-top` : '';
+        const menus = (item.menus || [])
+          .slice(0, 2)
+          .map((menu) => (menu.price == null ? menu.name : `${menu.name} ${formatPrice(menu.price)}`))
+          .join(' · ');
+        const tags = (item.tags || [])
+          .slice(0, 3)
+          .map((tag) => `<span class="tag">${escapeHtml(tag)}</span>`)
+          .join('');
+        const savedButton = item.already_saved
+          ? `<button type="button" class="btn btn-sm btn-saved" data-save-key="${escapeHtml(item.key)}" data-saved="1" disabled>담김 ✓</button>`
+          : `<button type="button" class="btn btn-primary btn-sm" data-save-key="${escapeHtml(item.key)}">내 지도에 담기</button>`;
+        const placeAttr = item.my_place_id ? ` data-place-id="${escapeHtml(item.my_place_id)}"` : '';
+        return `<article class="rank-card${top}"${placeAttr}>
+          <div class="rank-badge rank-${item.rank}">${item.rank}</div>
+          <div class="rank-body">
+            <div class="rank-top">
+              <h3 class="rank-name">${escapeHtml(item.name)}</h3>
+              <span class="rank-cat">${CATEGORY_EMOJI[item.category] || '📍'} ${escapeHtml(item.category)}</span>
+            </div>
+            <p class="rank-sub">${escapeHtml(item.region || '지역 미지정')}${item.address ? ` · ${escapeHtml(item.address)}` : ''}${
+              item.sponsored ? '<span class="badge badge-sponsored">광고</span>' : ''
+            }</p>
+            <p class="rank-stats"><strong>${item.user_count}명</strong>이 저장 · 총 ${item.save_count}회</p>
+            ${menus ? `<p class="rank-menus">🍽️ ${escapeHtml(menus)}</p>` : ''}
+            ${tags ? `<div class="tag-row">${tags}</div>` : ''}
+            <div class="rank-actions">
+              <span>${trendMarkup(item.trend)}</span>
+              ${savedButton}
+            </div>
+          </div>
+        </article>`;
+      })
+      .join('');
+  }
+
+  async function saveRankingItem(key, button) {
+    if (!key || button.dataset.saved === '1') return;
+    const original = button.textContent;
+    button.disabled = true;
+    button.textContent = '담는 중…';
+    try {
+      const result = await api(`/api/rankings/${encodeURIComponent(key)}/save`, { method: 'POST' });
+      const item = state.ranking.items.find((entry) => entry.key === key);
+      if (item) {
+        item.already_saved = true;
+        item.my_place_id = result.place_id;
+      }
+      toast(result.created ? `"${result.place.name}" 내 지도에 담았어요` : `"${result.place.name}"은 이미 내 지도에 있어요`);
+      await refresh();
+      renderRankingFilters();
+      renderRankings();
+    } catch (err) {
+      button.disabled = false;
+      button.textContent = original;
+      toast(err.message);
+    }
+  }
+
   // ------------------------------------------------------------------ views
   function switchView(view) {
     state.view = view;
-    ['map', 'list', 'add'].forEach((name) => {
+    ['map', 'list', 'add', 'ranking'].forEach((name) => {
       const section = $(`#view-${name}`);
       if (section) section.hidden = name !== view;
     });
@@ -556,6 +751,10 @@
       else if (state.mapMode === 'fallback') renderFallbackMap();
     }
     if (view === 'list') renderList();
+    if (view === 'ranking') {
+      renderRankingFilters();
+      loadRankings();
+    }
   }
 
   // ------------------------------------------------------------------ extract

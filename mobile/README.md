@@ -94,7 +94,7 @@ PINMAP_API_URL=https://api.example.com eas build --profile production --platform
 
 ```
 mobile/
-  App.tsx                      탭(지도·추천) + 공유 초안 화면 라우팅
+  App.tsx                      탭(지도·인기 랭킹·추천) + 공유 초안 화면 라우팅
   app.config.ts               iOS/Android 설정, Share Extension 플러그인, App Group
   eas.json                    development / preview / production(TestFlight)
   index.ts                    registerRootComponent
@@ -107,6 +107,7 @@ mobile/
     screens/ShareConfirmScreen.tsx  초안 확인·수정·저장(캡션 대체 흐름 포함)
     screens/HomeScreen.tsx    지도/목록, 필터, 검색
     screens/PlaceDetailScreen.tsx   별점·방문 상태·메모·삭제
+    screens/RankingScreen.tsx  인기 랭킹(기간·카테고리 필터, 1탭 내 지도 담기)
     screens/RecommendationScreen.tsx 기분 추천
     components/               PlaceCard · Field · TagPicker · PlaceMap(도식 지도 폴백) …
     utils/shareInput.ts       공유 URL/텍스트 정규화, 메뉴 파싱, 저장 본문 생성

@@ -21,6 +21,10 @@ def _prepare_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, filename: str 
     monkeypatch.setenv("GEOCODE_PROVIDER", "offline")
     monkeypatch.setenv("GEOCODE_CACHE_TTL", "0")
     monkeypatch.setenv("PLACE_SEARCH_RATE_LIMIT", "600")
+    # 랭킹 표본 가드 기본값(3명)을 테스트 환경에서는 끈다(익명 저장만 있는 테스트 DB 포함).
+    # 가드 자체는 tests/test_rankings.py 에서 3명 기준으로 따로 검증한다.
+    monkeypatch.setenv("PINMAP_RANKING_MIN_USERS", "0")
+    monkeypatch.setenv("PINMAP_RANKING_CACHE_TTL", "60")
     # 인증: 테스트는 네트워크 없이 개발용 identity token을 쓴다.
     monkeypatch.setenv("PINMAP_AUTH_SECRET", "test-secret")
     monkeypatch.setenv("PINMAP_ALLOW_DEV_TOKENS", "true")
