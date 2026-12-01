@@ -98,7 +98,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     versionCode: 1,
     adaptiveIcon: {
       foregroundImage: './assets/adaptive-icon.png',
-      backgroundColor: '#FDE9EC',
+      // 빼꼼 땅콩 아이콘은 순백 배경 위에 얹는다(아이콘 자체도 흰 바탕).
+      backgroundColor: '#FFFFFF',
     },
     permissions: [
       'INTERNET',
