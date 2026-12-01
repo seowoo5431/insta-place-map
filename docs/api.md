@@ -1,4 +1,4 @@
-# API 명세 — 핀맵 (v0.1.0)
+# API 명세 — 땅콩 (v0.1.0)
 
 Base URL: `http://127.0.0.1:8000` (로컬) · 배포 시 HTTPS 도메인
 Content-Type: `application/json; charset=utf-8`
@@ -22,8 +22,10 @@ Content-Type: `application/json; charset=utf-8`
 | 400 | `invalid_category` | 랭킹 `category` 값이 사전에 없음 |
 | 401 | `unauthorized` | 토큰이 없는데 `PINMAP_AUTH_REQUIRED=true` 이거나, 계정이 삭제됨 |
 | 401 | `token_expired` | 액세스 토큰 유효 기간 만료 → 다시 로그인 |
+| 400 | `invalid_request` | 소셜 로그인(카카오·네이버)에 `code`·`access_token`이 모두 없거나 `redirect_uri`/`state`가 빠짐 |
 | 401 | `invalid_token` | 위조·형식 오류·다른 서비스 토큰. `WWW-Authenticate: Bearer` 포함 |
 | 403 | `guest_login_disabled` | 운영에서 게스트 로그인을 꺼 둠 |
+| 503 | `provider_not_configured` | 서버에 그 로그인 방식의 키가 없음(`/api/meta.auth_providers`로 미리 확인 가능) |
 | 404 | `not_found` | 해당 id의 장소가 없거나 **내 장소가 아님** |
 | 404 | `share_not_found` | 공유 링크(`slug`)가 없거나 폐기됨 · 남의 공유를 지우려 함 |
 | 400 | `empty_collection` | 공유할 장소가 없음(저장한 곳이 없거나 필터 결과가 빔) |
@@ -45,7 +47,15 @@ Content-Type: `application/json; charset=utf-8`
   "category": "카페",
   "menus": [{ "name": "팡도르", "price": 7000 }, { "name": "아메리카노", "price": 6000 }],
   "summary": "성수동 붐비는 골목 안, 오래된 공장을 고친 카페.",
-  "tags": ["데이트", "분위기", "사진맛집"],
+  "ai_summary": {
+    "headline": "성수동 카페 · 팡도르 · 웨이팅 주의",
+    "bullets": [
+      { "key": "menu", "label": "추천 메뉴", "text": "팡도르 7,000원 · 아메리카노 6,000원" },
+      { "key": "mood", "label": "분위기", "text": "오래된 공장을 고친 카페라 분위기가 좋아요" },
+      { "key": "tip", "label": "웨이팅", "text": "주말엔 웨이팅 30분이라 오픈런 추천" }
+    ]
+  },
+  "tags": ["데이트", "웨이팅주의", "사진맛집"],
   "note": "주말엔 웨이팅 길어요",
   "rating": 4,
   "status": "visited",
@@ -58,6 +68,8 @@ Content-Type: `application/json; charset=utf-8`
   "updated_at": "2026-12-01T11:52:10+09:00",
   "has_coords": true,
   "coord_label": "37.5445, 127.0557",
+  "distance_m": 320,
+  "distance_label": "320m",
   "route_links": {
     "kakao": {
       "provider": "kakao",
@@ -83,10 +95,15 @@ Content-Type: `application/json; charset=utf-8`
 }
 ```
 
-- `category` ∈ `식당 | 카페 | 디저트 | 바 | 기타`
+- `category` ∈ `맛집 | 카페 | 술집 | 쇼핑 | 숙소 | 기타` (예전 값 `식당·디저트·바`는 서버가 `맛집·카페·술집`으로 바꿔 받는다)
 - `status` ∈ `before`(방문 전) | `visited`(방문 완료)
 - `rating` 0~5 (0 = 미평가)
-- `tags`는 사전 값만 저장된다: `혼밥, 데이트, 디저트, 가성비, 분위기, 조용한, 야경, 웨이팅, 사진맛집, 커피, 브런치, 술집, 노포, 루프탑, 야식, 건강식`
+- `tags`는 **자유 태그**다(Central Save). 사전 16개(`혼밥, 데이트, 디저트, 가성비, 분위기, 조용한, 야경, 웨이팅, 사진맛집, 커피, 브런치, 술집, 노포, 루프탑, 야식, 건강식`)는 추천 목록이고,
+  `웨이팅주의`처럼 사용자가 만든 말도 저장한다. 태그당 1~12자, 장소당 최대 8개. 앞의 `#`은 지운다.
+- `ai_summary`는 AI 핵심 요약이다: 한 줄 `headline`(최대 80자) + 불릿 0~4개(`{key,label,text}`).
+  `key` ∈ `menu | mood | tip`, `tip`의 `label`은 `웨이팅 | 주차 | 예약 | 영업시간 | 포장 | 반려동물` 중 하나다.
+  없으면 `null`. 외부 LLM 키가 없는 오프라인 환경에서도 규칙·패턴으로 같은 모양을 만든다.
+- `distance_m`·`distance_label`은 `GET /api/places?sort=near` 응답에만 붙는다(그 외에는 없다).
 - `coord_accuracy` ∈ `exact`(프로바이더가 찾은 상호 단위 좌표) | `approx`(동네 중심) | `manual`(사용자 보정)
 - `station`은 캡션에서 찾은 가까운 역(선택). 예: `2호선 성수역 3번 출구`
 - `has_coords`, `coord_label`은 서버가 붙여 주는 파생 필드
@@ -126,6 +143,7 @@ UI가 필터·태그·기분 칩을 그릴 때 쓰는 메타데이터.
   },
   "stats": { "total": 4, "before": 2, "visited": 2, "samples": 4 },
   "auth": { "required": false, "authenticated": false },
+  "auth_providers": { "apple": false, "google": true, "kakao": true, "naver": false },
   "monetization": {
     "affiliate": {
       "enabled": false,
@@ -142,6 +160,8 @@ UI가 필터·태그·기분 칩을 그릴 때 쓰는 메타데이터.
 
 `stats`와 목록은 **요청한 사용자의 범위**로 계산된다(토큰이 없으면 로컬 체험 범위).
 `monetization`은 수익화 설정(issue #13)이다. 제휴 주소 원문은 내보내지 않고 설정 여부만 알린다.
+`auth_providers`는 **서버에 키가 설정된 로그인 방식**만 알려 준다(불리언). 앱은 이 값으로
+"아직 준비되지 않았어요"를 안내한다. 클라이언트 시크릿·REST 키 같은 비밀값은 **절대 내보내지 않는다**.
 
 ## 3. `GET /api/places`
 
@@ -150,13 +170,18 @@ UI가 필터·태그·기분 칩을 그릴 때 쓰는 메타데이터.
 | `tag` | – | 태그 하나. `전체`/생략이면 전체 |
 | `status` | – | `before` \| `visited` |
 | `category` | – | 카테고리 |
-| `q` | – | 이름·지역·주소·메모·소개·태그 부분일치 |
-| `sort` | `recent` | `recent` \| `rating` \| `name` |
+| `q` | – | 통합 검색: 이름·동네·주소·한줄 메모·소개·**AI 요약**·태그·**원본 링크** 부분일치 |
+| `sort` | `recent` | `recent` \| `rating` \| `name` \| `near`(가까운 순) |
+| `lat`·`lng` | – | `sort=near`일 때 필수. 현재 위치 또는 지도 중심 좌표(계산에만 쓰고 저장·응답에 넣지 않는다) |
 | `limit` | 200 | 1~500 |
 
 ```bash
 curl "http://127.0.0.1:8000/api/places?tag=데이트&sort=rating"
+curl "http://127.0.0.1:8000/api/places?sort=near&lat=37.5445&lng=127.0557"
 ```
+
+`sort=near`는 직선 거리(Haversine) 오름차순이고, 좌표가 없는 장소는 맨 뒤에 온다.
+`lat`·`lng`가 없으면 `400 no_location`.
 
 ```json
 { "items": [ /* Place */ ], "total": 3, "filters": { "tag": "데이트", "status": null, "category": null, "q": null, "sort": "rating" } }
@@ -175,7 +200,7 @@ curl -X POST http://127.0.0.1:8000/api/places -H 'Content-Type: application/json
 ```
 
 - `name`만 필수. 좌표를 주지 않으면 서버가 `region`으로 지오코딩을 시도한다(실패 허용).
-- `tags`에 사전에 없는 값이 오면 조용히 버린다(최대 5개).
+- `tags`는 자유 태그다. 12자를 넘거나 중복인 값만 조용히 버린다(최대 8개).
 - 카테고리 기본값은 `기타`, 상태 기본값은 `before`.
 
 ## 5. `GET /api/places/{id}`
@@ -184,7 +209,7 @@ curl -X POST http://127.0.0.1:8000/api/places -H 'Content-Type: application/json
 
 ## 6. `PATCH /api/places/{id}`
 
-수정 가능 필드: `name, region, address, category, menus, summary, tags, note, rating, status, lat, lng, coord_accuracy, source_url`.
+수정 가능 필드: `name, region, address, category, menus, summary, ai_summary, tags, note, rating, status, lat, lng, coord_accuracy, source_url`.
 `lat`·`lng`를 함께 보내면 `coord_accuracy`가 `manual`로 바뀐다.
 
 ```bash
@@ -225,6 +250,14 @@ curl -X POST http://127.0.0.1:8000/api/places/extract -H 'Content-Type: applicat
     "category_detail": null,
     "menus": [{ "name": "팡도르", "price": 7000 }, { "name": "아메리카노", "price": 6000 }],
     "summary": "오래된 공장을 고친 카페예요",
+    "ai_summary": {
+      "headline": "성수동 카페 · 팡도르 · 웨이팅 주의",
+      "bullets": [
+        { "key": "menu", "label": "추천 메뉴", "text": "팡도르 7,000원 · 아메리카노 6,000원" },
+        { "key": "mood", "label": "분위기", "text": "오래된 공장을 고친 카페예요" },
+        { "key": "tip", "label": "웨이팅", "text": "주말엔 웨이팅 30분" }
+      ]
+    },
     "tags": ["데이트", "분위기", "커피"],
     "lat": 37.5445, "lng": 127.0557, "coord_accuracy": "approx",
     "source_url": "https://www.instagram.com/p/XXXX/",
@@ -260,12 +293,13 @@ curl -X POST http://127.0.0.1:8000/api/places/extract -H 'Content-Type: applicat
 | `fetched_source` | `instagram_og` \| `youtube_og` \| `youtube_oembed` \| `naver_blog_og` \| `map_page` \| `web_jsonld` \| `web_og` \| `*_blocked`/`*_partial`/`*_failed` \| `none` |
 | `name_source` | `marker` \| `json_ld` \| `map_search` \| `map_page` \| `blog_title` \| `video_title` \| `label` \| `bracket` \| `quote` \| `region_first` \| `first_line` \| `hashtag` \| `fallback` |
 | `candidates` | 이름이 모호할 때 함께 내려주는 다른 후보 최대 3개(`{name, region, source, confidence}`). `signals.candidate_count`와 같은 수 |
-| `category_detail` | 표준 카테고리 아래 세부 업종(`술집`\|`베이커리`\|`브런치`\|`디저트`\|`전시·팝업`). `category` 값은 그대로 5종을 유지한다 |
+| `category_detail` | 표준 카테고리 아래 세부 업종(`술집`\|`베이커리`\|`브런치`\|`디저트`\|`전시·팝업`). `category`는 6종(`맛집·카페·술집·쇼핑·숙소·기타`) 그대로 둔다 |
 | `provider_place_id` / `canonical_place_key` | 지도 공유 링크에서 읽은 장소 id(`kakao:{id}` / `naver:{id}`). 저장하면 같은 가게가 한 줄로 집계된다 |
 | `confidence` | 0~1. 필드 충족도 가중 합(본문을 못 읽으면 0.75배) |
 | `confidence_breakdown` | `signals` 안에 필드별 기여도(`name`·`region`·`category`·`menus`·`tags`·`coords`·`text_penalty`)를 남긴다 |
 | `station` / `station_line` / `station_exit` | 캡션에서 찾은 지하철역과 호선·출구(`draft.station`, `signals.station_line`, `signals.station_exit`) |
 | `price_range` | `draft.price_range` = `{min, max, avg, count, label}`. 메뉴 가격에서 계산한 가격대 |
+| `ai_summary` | `draft.ai_summary` = `{headline, bullets[], signals{menu,mood,tip,tip_kind,bullet_count}}`. 추천 메뉴·분위기·방문 팁(웨이팅·주차·예약·영업시간·포장)을 규칙·패턴으로 정리한다. 외부 LLM 키 없이도 동작하고, 같은 입력이면 같은 결과다 |
 | `needs_review` | 사용자가 확인하면 좋은 필드 목록 |
 | `seek_text` | `true`면 캡션 붙여넣기 UI를 띄운다 |
 | `saved` | `save=true`일 때 저장된 Place, 아니면 `null` |
@@ -380,7 +414,7 @@ curl "http://127.0.0.1:8000/api/recommendations?mood=sweet&limit=2"
 | 가게명 | `📍/📌/🏠/🗺️/▪️/•/▶` 마커 줄(주소가 같이 있으면 분리) → 출처 제목·JSON-LD → `상호명:`·`업체명:` 라벨 → `[지역] 이름` → 따옴표 이름 → 지역명으로 시작하는 줄 → 첫 줄 → 해시태그 상호(`#대전성심당` → `성심당`) → 실패 시 `이름 미확인` |
 | 지역 | 130여 개 상권 사전(서울·수도권·전국) + `성수`→`성수동` 별칭. 본문에 없으면 `위치:` 라벨과 해시태그(`#성수카페`→`성수동`)에서 보충 |
 | 카테고리 | 키워드 점수(바 → 디저트 → 카페 → 식당 순 우선). 해시태그의 업종 단어는 본문이 비었을 때만 보조로 쓴다 |
-| 세부 업종 | 술집·베이커리·브런치·디저트·전시·팝업. `category` 5종은 늘리지 않고 `category_detail`로만 내린다 |
+| 세부 업종 | 술집·베이커리·브런치·디저트·전시·팝업. `category` 6종은 늘리지 않고 `category_detail`로만 내린다 |
 | 메뉴 | `이름 12,000원` 패턴(1,000~300,000원), `메뉴:`/`대표메뉴:`/`시그니처:` 라벨 아래 나열(라벨이 있으면 `7,000`처럼 `원`을 뺀 가격도 허용), 최대 5개 |
 | 태그 | 해시태그 + 본문 키워드 → 표준 태그 사전(최대 5개) |
 | 한줄 소개 | 10~80자 문장 중 가장 정보량 많은 것(주소·가격 문장 제외) |
@@ -414,8 +448,9 @@ curl "http://127.0.0.1:8000/api/recommendations?mood=sweet&limit=2"
 
 ## 14. 인증 (로그인·계정 삭제)
 
-모바일 앱은 Apple/Google이 준 identity token을 서버에 보내고, 서버가 검증한 뒤 **자체 액세스 토큰**을
-발급한다. 이후 모든 요청은 `Authorization: Bearer <access_token>`을 쓴다.
+모바일 앱은 Apple/Google이 준 identity token 또는 카카오·네이버의 **인가 코드**를 서버에 보내고,
+서버가 프로바이더 API로 검증한 뒤 **자체 액세스 토큰**을 발급한다. 이후 모든 요청은
+`Authorization: Bearer <access_token>`을 쓴다.
 
 웹 UI(`app/static/`)에는 아직 로그인 화면이 없어서 토큰 없이 **로컬 체험 범위**로만 동작한다. 따라서
 `PINMAP_AUTH_REQUIRED=true`인 배포에서는 웹 UI 대신 모바일 앱을 쓴다(웹 로그인은 후속 작업).
@@ -427,8 +462,15 @@ curl "http://127.0.0.1:8000/api/recommendations?mood=sweet&limit=2"
 | `PINMAP_TOKEN_TTL` | `604800` | 액세스 토큰 유효 기간(초, 기본 7일) |
 | `PINMAP_APPLE_CLIENT_ID` | – | Apple 토큰 `aud`(앱 번들 id). 설정 시 검사 |
 | `PINMAP_GOOGLE_CLIENT_ID` | – | Google 토큰 `aud`. 설정 시 검사 |
+| `KAKAO_REST_API_KEY` | – | 카카오 REST API 키(= 인가 URL의 `client_id`). 설정해야 `/api/auth/kakao`가 동작한다 |
+| `KAKAO_CLIENT_SECRET` | – | 카카오 Client Secret(콘솔에서 "사용함"으로 켰을 때만) |
+| `NAVER_CLIENT_ID` | – | 네이버 개발자센터 Client ID |
+| `NAVER_CLIENT_SECRET` | – | 네이버 Client Secret(`NAVER_CLIENT_ID`와 **둘 다** 있어야 동작) |
 | `PINMAP_ALLOW_GUEST_LOGIN` | `true` | 게스트(체험) 로그인 허용 |
 | `PINMAP_ALLOW_DEV_TOKENS` | `false` | 개발용 identity token(HS256) 허용. **운영에서는 끈다** |
+
+설정 여부는 `GET /api/meta.auth_providers`(`{apple, google, kakao, naver}`)로 앱에 알려 준다.
+**키 값 자체는 응답에 나가지 않는다.**
 
 ### 14.1 `POST /api/auth/apple`
 
@@ -448,9 +490,47 @@ curl -X POST http://127.0.0.1:8000/api/auth/google -H 'Content-Type: application
   -d '{"id_token": "<Google ID token>"}'
 ```
 
-Google JWKS(`https://www.googleapis.com/oauth2/v3/certs`)로 검증한다. 안드로이드/갤럭시용.
+Google JWKS(`https://www.googleapis.com/oauth2/v3/certs`)로 검증한다. 앱은 OAuth 인가 URL의
+`response_type=id_token`(암시적 흐름)으로 받은 토큰을 그대로 보낸다 — 앱에 시크릿이 필요 없다.
 
-### 14.3 `POST /api/auth/guest`
+### 14.3 `POST /api/auth/kakao`
+
+인가 코드를 받거나(`code`+`redirect_uri`), 이미 받은 액세스 토큰을 넘긴다(`access_token`).
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/auth/kakao -H 'Content-Type: application/json' \
+  -d '{"code": "<인가 코드>", "redirect_uri": "pinmap://auth/kakao"}'
+
+curl -X POST http://127.0.0.1:8000/api/auth/kakao -H 'Content-Type: application/json' \
+  -d '{"access_token": "<카카오 액세스 토큰>"}'
+```
+
+1. 코드 흐름이면 `POST https://kauth.kakao.com/oauth/token`(`grant_type=authorization_code`)으로
+   토큰을 교환한다. `KAKAO_CLIENT_SECRET`이 있으면 함께 보낸다.
+2. `GET https://kapi.kakao.com/v2/user/me`(Bearer)로 `id`·`kakao_account.email`·
+   `kakao_account.profile.nickname`을 읽는다.
+3. `users`에 `provider='kakao'`, `provider_sub=str(kakao_id)`로 upsert하고 앱 JWT를 준다.
+
+- 외부 호출은 `app/http_retry.py` 정책을 따른다(4xx는 재시도 안 함, 5xx·전송 오류만 3회까지).
+- 잘못된 코드·만료된 토큰은 `401 invalid_token`, 서버에 키가 없으면 `503 provider_not_configured`,
+  `code`와 `access_token`이 둘 다 없거나 `redirect_uri`가 빠지면 `400 invalid_request`.
+
+### 14.4 `POST /api/auth/naver`
+
+네이버는 `state`가 필수다.
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/auth/naver -H 'Content-Type: application/json' \
+  -d '{"code": "<인가 코드>", "state": "<state>", "redirect_uri": "pinmap://auth/naver"}'
+```
+
+1. 코드 흐름이면 `GET https://nid.naver.com/oauth2.0/token`(`grant_type=authorization_code`,
+   `client_id`·`client_secret`·`code`·`state`)으로 토큰을 교환한다. 네이버는 오류도 HTTP 200 +
+   `error` 필드로 돌려줄 수 있어 본문까지 확인한다.
+2. `GET https://openapi.naver.com/v1/nid/me`(Bearer)로 `response.id`·`email`·`name`(`nickname`)을 읽는다.
+3. `users`에 `provider='naver'`, `provider_sub=response.id`로 upsert하고 앱 JWT를 준다.
+
+### 14.5 `POST /api/auth/guest`
 
 ```bash
 curl -X POST http://127.0.0.1:8000/api/auth/guest -H 'Content-Type: application/json' -d '{"display_name": "체험"}'
@@ -458,18 +538,20 @@ curl -X POST http://127.0.0.1:8000/api/auth/guest -H 'Content-Type: application/
 
 로그인 없이 둘러보는 계정. 호출할 때마다 새 사용자를 만드므로, 앱은 받은 토큰을 저장해 계속 쓴다.
 
-### 14.4 응답 (14.1~14.3 공통)
+### 14.6 응답 (14.1~14.5 공통)
 
 ```json
 {
   "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
   "token_type": "Bearer",
   "expires_in": 604800,
-  "user": { "id": "us_1a2b3c4d5e", "provider": "apple", "email": "me@example.com", "display_name": "서우", "created_at": "2026-12-01T12:00:00+09:00" }
+  "user": { "id": "us_1a2b3c4d5e", "provider": "kakao", "email": "me@example.com", "display_name": "서우", "ad_free": false, "created_at": "2026-12-01T12:00:00+09:00" }
 }
 ```
 
-### 14.5 `GET /api/auth/me`
+`user.provider`는 `apple` \| `google` \| `kakao` \| `naver` \| `guest`.
+
+### 14.7 `GET /api/auth/me`
 
 ```json
 { "user": { /* 위 user */ }, "stats": { "total": 12, "before": 5, "visited": 7, "samples": 0 } }
@@ -477,15 +559,35 @@ curl -X POST http://127.0.0.1:8000/api/auth/guest -H 'Content-Type: application/
 
 토큰 필수. 없거나 만료면 `401`.
 
-### 14.6 `DELETE /api/auth/me`
+### 14.8 `DELETE /api/auth/me`
 
 App Store 심사 필수 항목. 계정과 그 계정이 저장한 장소를 **한 트랜잭션으로** 지운다.
 
 ```json
-{ "deleted": true, "user_id": "us_1a2b3c4d5e", "places_deleted": 12, "users_deleted": 1 }
+{ "deleted": true, "user_id": "us_1a2b3c4d5e", "places_deleted": 12, "collections_deleted": 0, "users_deleted": 1 }
 ```
 
-삭제 뒤 같은 토큰으로 오는 모든 요청은 `401 unauthorized`다(계정 행이 없어서).
+삭제 뒤 같은 토큰으로 오는 모든 요청은 `401 unauthorized`다(계정 행이 없어서). 같은 소셜 계정으로
+다시 로그인하면 **새 user_id**로 가입된다(옛 데이터는 돌아오지 않는다).
+
+### 14.9 실사용을 위한 콘솔 설정
+
+앱은 `expo-linking` 만으로 인가 URL → 시스템 브라우저 → 딥링크를 처리한다(새 네이티브 모듈 없음).
+따라서 아래 Redirect URI 를 각 콘솔에 그대로 등록해야 실제 로그인이 된다.
+
+| 프로바이더 | 콘솔 | 앱에 넣는 값(공개) | 서버에 넣는 값(비밀) | 등록할 Redirect URI |
+|---|---|---|---|---|
+| 카카오 | [카카오디벨로퍼스](https://developers.kakao.com) › 내 애플리케이션 | `EXPO_PUBLIC_KAKAO_CLIENT_ID`(= REST API 키) | `KAKAO_REST_API_KEY`, (켰다면) `KAKAO_CLIENT_SECRET` | `pinmap://auth/kakao` |
+| 네이버 | [네이버 개발자센터](https://developers.naver.com) › 내 애플리케이션 | `EXPO_PUBLIC_NAVER_CLIENT_ID` | `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET` | `pinmap://auth/naver` |
+| 구글 | [Google Cloud Console](https://console.cloud.google.com) › APIs & Services › Credentials | `EXPO_PUBLIC_GOOGLE_CLIENT_ID`(iOS/웹 클라이언트) | `PINMAP_GOOGLE_CLIENT_ID`(`aud` 검사용) | `pinmap://auth/google` |
+| 애플 | Apple Developer › Identifiers(Service ID/앱 id) | – (`expo-apple-authentication`) | `PINMAP_APPLE_CLIENT_ID` | – (네이티브) |
+
+- 카카오: 제품 설정 › 카카오 로그인 **활성화**, 동의항목에서 `account_email`·`profile_nickname`,
+  Redirect URI 에 `pinmap://auth/kakao` 추가, 보안에서 Client Secret 사용 여부 결정.
+- 네이버: 사용 API 에 **네이버 로그인** 추가, 제공 정보 `이메일`·`이름`·`별명`,
+  로그인 오픈 API 서비스 환경 → **iOS** 에 URL Scheme `pinmap`, Redirect URI `pinmap://auth/naver`.
+- 구글: OAuth 클라이언트(**iOS** 또는 **웹**)에 `pinmap://auth/google` 을 승인된 리디렉션 URI 로 추가.
+
 
 ## 15. `GET /api/rankings`
 
@@ -497,7 +599,7 @@ App Store 심사 필수 항목. 계정과 그 계정이 저장한 장소를 **�
 | `limit` | 20 | 1~50 |
 | `period` | `all` | `all` \| `week`(최근 7일 저장) \| `month`(최근 30일) |
 | `region` | – | 지역(동네) 이름 정확 일치 |
-| `category` | – | `식당 \| 카페 \| 디저트 \| 바 \| 기타` |
+| `category` | – | `맛집 \| 카페 \| 술집 \| 쇼핑 \| 숙소 \| 기타` |
 
 인증 토큰이 있으면 각 항목에 **내 지도 저장 여부**(`already_saved`, `my_place_id`)가 함께 온다.
 토큰이 없어도(로컬 체험 범위) 조회는 된다.
@@ -760,6 +862,134 @@ curl "http://127.0.0.1:8000/api/places/nearby?lat=37.5445&lng=127.0557&radius_m=
 - 실제 스토어 검증은 `app/services/billing.py`의 `set_receipt_verifier(provider, fn)`에 연결한다.
   운영 배포에서는 `PINMAP_BILLING_TEST_MODE=false`를 명시한다.
 
+
+## 15-5. 동선 짜기 — `POST /api/route`
+
+저장한 장소 2~12곳과 출발지(현재 위치 또는 검색 지점)를 주면 **최근접 이웃 + 2-opt**로
+방문 순서를 정리해 구간별/총 이동 거리·시간과 지도 선 좌표를 돌려준다(핀맵 보완).
+
+```json
+{
+  "place_ids": ["pl_a", "pl_b", "pl_c"],
+  "start": { "lat": 37.55, "lng": 127.0, "label": "현재 위치" },
+  "mode": "walk",
+  "return_to_start": false
+}
+```
+
+| 필드 | 설명 |
+| --- | --- |
+| `place_ids` | 내 지도(소유자 범위)의 장소 id 2~12개. 중복은 접는다 |
+| `start` | 없으면 고른 첫 장소에서 출발한다 |
+| `mode` | `walk`(도보 1.25m/s) \| `car`(차 5.5m/s) |
+| `return_to_start` | true면 마지막 장소에서 출발지로 돌아오는 구간을 더한다 |
+
+응답에는 `stops[]`(각 `order`, `segment_from_prev`, `cumulative_distance_m`, `route_links`),
+`legs[]`, `total{distance_m, distance_label, duration_min, stop_count, return_leg}`,
+`polyline[[lat,lng], …]`, `optimized`, `warning`이 담긴다. 좌표가 없는 장소가 있으면
+`400 no_coords`, 남의 장소가 섞이면 `404 place_not_found`.
+거리·시간은 **직선 거리와 평균 속도**로 계산한 어림값이다(실제 길찾기는 지도 앱 링크로 넘긴다).
+
+## 15-6. 장소 사진 — `POST /api/places/{id}/photos`
+
+음식·분위기 사진을 붙인다(base64, 장소당 5장, 한 장 2MB 이하). 응답에는 픽셀 대신
+추측하기 어려운 사진 id로 만든 `<img>` 주소만 담는다.
+
+```json
+{ "data_base64": "iVBORw0KGgo…", "mime": "image/jpeg", "caption": "웨이팅 20분", "width": 1024, "height": 1024 }
+```
+
+- `POST /api/places/{id}/photos` → 201 `{photo, photos[], photo_count}`. 5장을 넘으면 `400 photo_limit`,
+  이미지 시그니처가 아니면 `400 unsupported_photo`, 2MB 초과는 `413 photo_too_large`.
+- `GET /api/photos/{photo_id}` → 이미지 원본(bytes). 사진 id를 아는 사람만 열 수 있다(공유 링크와 같은 방식).
+- `DELETE /api/places/{id}/photos/{photo_id}` → `{deleted, photos[], photo_count}`.
+- `Place.photos[]`·`photo_count`는 목록·상세·공유 지도 어디에서나 함께 온다.
+
+## 15-7. 공유 핀 좋아요·한줄 코멘트 — `/api/collections/{slug}/places/{place_id}/…`
+
+링크를 받은 사람이 핀마다 하트와 한 줄을 남긴다. 로그인 없이도 되고, 서버는 **누가 눌렀는지를
+계정과 연결해 남기지 않는다**(로그인 사용자 `u:{user_id}`, 비로그인 기기 `a:{viewer_key}`).
+
+- `POST …/like` `{ "liked": true | false | null, "viewer_key": "…" }` → `{place_id, like_count, liked_by_me}`.
+  본문의 `liked`를 비우면 토글이다. 비로그인데 `viewer_key`가 없으면 `400 viewer_key_required`.
+- `POST …/comments` `{ "body": "웨이팅 20분", "author_name": "민지" }` → 201 `{comment, comments[], comment_count}`.
+  `body`는 1~120자, `author_name`은 20자(비우면 `익명`). 계정 이름은 자동으로 쓰지 않는다.
+- `DELETE /api/collections/{slug}/comments/{comment_id}` → 쓴 사람 또는 공유 지도 주인만 지운다.
+- `GET /api/collections/{slug}?viewer_key=…` 응답의 각 아이템에 `photos[]`, `like_count`,
+  `liked_by_me`, `comments[]`가 붙는다. 링크를 폐기하면 좋아요·코멘트도 함께 지운다.
+
+## 15-8. 캡처 일괄 담기 — `POST /api/places/extract-captures` · `POST /api/places/batch`
+
+사진첩의 스크린샷을 **최대 10장** 고르면 장소 후보를 만들고, 후보 카드를 한 번에 저장한다.
+(Central Save + 피드맵에서 가져온 흐름. 앱은 홈·담기 시트의 **캡처로 담기**에서 들어간다.)
+
+### `POST /api/places/extract-captures`
+
+```json
+{
+  "captures": [
+    { "data_base64": "iVBORw0KGgo…", "mime": "image/png",
+      "text_hint": "📍성수동 어니언 성수\n주말 웨이팅 30분", "name_hint": null }
+  ]
+}
+```
+
+- `captures`는 1~10장(`422`). 한 장 2MB 이하, JPEG·PNG·WEBP·HEIC만(`400 unsupported_photo`·`413 photo_too_large`).
+- OCR 엔진(`tesseract`)이 있는 환경에서는 이미지 글자를 읽고, 없으면 `text_hint`·`name_hint`만 쓴다.
+  둘 다 없으면 **상호명을 직접 넣는 카드**를 준다(`has_name: false`, `needs_review: ["name", …]`). 흐름은 끊기지 않는다.
+- 응답은 이미지를 되돌려주지 않는다(앱이 원본을 들고 있다가 저장할 때 사진으로 붙인다).
+
+```json
+{
+  "provider": "offline_rules",
+  "ocr_available": false,
+  "count": 1,
+  "named_count": 1,
+  "items": [
+    {
+      "index": 0,
+      "draft": { "name": "어니언 성수", "region": "성수동", "address": null, "category": "카페",
+                 "ai_summary": { "headline": "성수동 카페 · 팡도르", "bullets": [] },
+                 "tags": ["웨이팅"], "…": "Place와 같은 필드" },
+      "candidates": [],
+      "confidence": 0.82,
+      "needs_review": ["address", "coords"],
+      "warnings": ["이 환경에서는 캡처의 글자를 읽지 못했어요. 카드에서 상호명을 넣으면 사진과 함께 저장돼요."],
+      "text_read": "📍성수동 어니언 성수 주말 웨이팅 30분",
+      "text_source": "text_hint",
+      "has_name": true,
+      "photo": { "mime": "image/png", "width": null, "height": null }
+    }
+  ],
+  "warnings": ["…"]
+}
+```
+
+`text_source` ∈ `text_hint | ocr | none`.
+
+### `POST /api/places/batch` → 201
+
+```json
+{
+  "skip_existing": true,
+  "items": [
+    { "place": { "name": "어니언 성수", "region": "성수동", "category": "카페", "tags": ["브런치"] },
+      "photo": { "data_base64": "iVBORw0KGgo…", "mime": "image/png", "caption": "캡처로 저장" } }
+  ]
+}
+```
+
+```json
+{ "created": [ /* Place */ ], "skipped": [ { "index": 0, "place_id": "pl_…", "name": "어니언 성수" } ],
+  "failed": [ { "index": 1, "code": "unsupported_photo", "message": "…" } ],
+  "count": 1, "skipped_count": 1, "failed_count": 1, "total": 2 }
+```
+
+- 항목은 최대 10곳. 한 항목이 실패해도 나머지는 계속 저장한다(부분 성공).
+- `skip_existing`(기본 `true`)이면 내 지도에 같은 가게(`canonical_place_key`)가 있을 때 새로 만들지 않고 `skipped`로 알린다.
+- `photo`를 주면 **그 캡처 원본이 장소의 첫 사진**이 된다(`place_photos`, 장소당 5장 규칙 그대로).
+  나중에 "왜 저장했는지"가 사진 한 장으로 남는다.
+
 ## 16. 저장소 전환 (SQLite ↔ PostgreSQL)
 
 | 환경변수 | 기본 | 설명 |
@@ -769,7 +999,7 @@ curl "http://127.0.0.1:8000/api/places/nearby?lat=37.5445&lng=127.0557&radius_m=
 
 - 스키마: SQLite는 `app/db.py`가 기존 파일에 `owner_id`·`canonical_place_key`·`users.ad_free`를 `ALTER TABLE`로 채우고,
   비어 있는 정규화 키를 자동으로 계산해 넣는다. PostgreSQL은 `docs/migrations/001_init_postgres.sql`과
-  같은 DDL을 시작 시 적용한다(이미 만든 DB는 `002_outbound_and_ad_free.sql`).
+  같은 DDL을 시작 시 적용한다(이미 만든 DB는 `002_outbound_and_ad_free.sql`·`003_pindmap_parity.sql`·`004_tags_and_capture.sql`).
   공유 링크는 `shared_collections`(slug·장소 id 배열·열람/담김 수), 익명 클릭 수는 `outbound_clicks`에 저장한다.
 - 기존 SQLite 데이터 이전: `docs/migrations/README.md`, `scripts/copy_sqlite_to_postgres.py`.
 - `GET /api/health`의 `db` 값은 `places.db` 또는 `postgres:호스트/DB명`(비밀번호 없음).

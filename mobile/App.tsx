@@ -20,27 +20,30 @@ import { ScreenEnter } from './src/components/ScreenEnter';
 import { useMeta } from './src/hooks/useMeta';
 import { useShareReceiver } from './src/hooks/useShareReceiver';
 import { AccountScreen } from './src/screens/AccountScreen';
+import { CaptureBatchScreen } from './src/screens/CaptureBatchScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
 import { LoginScreen } from './src/screens/LoginScreen';
 import { PlaceDetailScreen } from './src/screens/PlaceDetailScreen';
 import { RankingScreen } from './src/screens/RankingScreen';
 import { RecommendationScreen } from './src/screens/RecommendationScreen';
+import { RoutePlannerScreen } from './src/screens/RoutePlannerScreen';
 import { ReminderSettingsScreen } from './src/screens/ReminderSettingsScreen';
 import { ShareConfirmScreen } from './src/screens/ShareConfirmScreen';
 import { ShareMapScreen } from './src/screens/ShareMapScreen';
 import { SharedMapScreen } from './src/screens/SharedMapScreen';
 import { characterSize, colors, shadow, spacing, typography } from './src/theme';
 import { MotionSettingsProvider, useMotionSettings } from './src/hooks/useMotionSettings';
-import { ADMOB_ENABLED } from './src/config';
+import { ADMOB_ENABLED, AUTH_REDIRECT_URIS, GOOGLE_CLIENT_ID, KAKAO_CLIENT_ID, NAVER_CLIENT_ID } from './src/config';
 import { AD_FREE_PRICE_LABEL, purchaseProviderForPlatform, requestAdFreePurchase } from './src/services/monetization';
 import { parseCollectionDeepLink, parsePlaceDeepLink } from './src/utils/deepLink';
 import { parseSharedIntent } from './src/utils/shareInput';
 import { getNearbyReminderService } from './src/services/nearbyReminderNative';
 import { createAuthStorage, type AuthStorage, type StoredSession } from './src/services/authStorage';
-import { deleteAccount, deletionMessage, signInWithApple, signInWithGoogle, signInWithGuest, signOut } from './src/services/authActions';
-import { createCallbackGoogleSignIn, createExpoAppleSignIn } from './src/services/authProviders';
+import { deleteAccount, deletionMessage, signInWithApple, signInWithGoogle, signInWithGuest, signInWithKakao, signInWithNaver, signOut } from './src/services/authActions';
+import { createExpoAppleSignIn, createGoogleOAuthSignIn, createOAuthSignIn } from './src/services/authProviders';
 import { restoreSession } from './src/services/session';
 import { hasSeenOnboarding, markOnboardingSeen } from './src/services/onboarding';
+import { getViewerKey } from './src/services/viewerKey';
 
 type Tab = 'home' | 'rankings' | 'recommend';
 
@@ -62,6 +65,12 @@ function Root() {
   // 직접 붙여넣기 입력 비우기 신호: 저장이 끝났을 때만 올린다(추출 실패·닫기로는 비우지 않는다).
   const [pasteClearSignal, setPasteClearSignal] = useState(0);
   const [shareMapOpen, setShareMapOpen] = useState(false);
+  // 동선 짜기(핀맵 보완): 저장한 곳 2곳 이상으로 코스를 만든다.
+  const [routeOpen, setRouteOpen] = useState(false);
+  // 캡처로 담기(Central Save + 피드맵): 스크린샷 최대 10장을 한 번에.
+  const [captureOpen, setCaptureOpen] = useState(false);
+  // 공유 지도에서 비로그인 열람자를 구분하는 기기 키.
+  const [viewerKey, setViewerKey] = useState<string | null>(null);
   const [remindersOpen, setRemindersOpen] = useState(false);
   const [sharedSlug, setSharedSlug] = useState<string | null>(null);
   const [remindersEnabled, setRemindersEnabled] = useState(false);
@@ -76,27 +85,66 @@ function Root() {
   const [guideOpen, setGuideOpen] = useState(false);
   const storage = useMemo<AuthStorage>(() => createAuthStorage(), []);
   const apple = useMemo(() => createExpoAppleSignIn(), []);
-  // Google 은 앱 밖 OAuth 가 돌려주는 idToken 을 주입한다. 아직 연결 전이면 버튼이 안내만 한다.
-  const google = useMemo(() => createCallbackGoogleSignIn(null), []);
+  // 카카오·네이버: 인가 URL → 시스템 브라우저 → `pinmap://auth/{provider}` 딥링크(새 네이티브 모듈 없음).
+  const kakao = useMemo(
+    () => createOAuthSignIn('kakao', { clientId: KAKAO_CLIENT_ID, redirectUri: AUTH_REDIRECT_URIS.kakao }),
+    [],
+  );
+  const naver = useMemo(
+    () => createOAuthSignIn('naver', { clientId: NAVER_CLIENT_ID, redirectUri: AUTH_REDIRECT_URIS.naver }),
+    [],
+  );
+  // Google 은 딥링크가 돌려준 idToken 을 그대로 서버(`/api/auth/google`)가 검증한다.
+  const google = useMemo(
+    () => createGoogleOAuthSignIn({ clientId: GOOGLE_CLIENT_ID, redirectUri: AUTH_REDIRECT_URIS.google }),
+    [],
+  );
   const reminders = useMemo(() => getNearbyReminderService(), []);
-  const signedIn = auth.status === 'signedIn';
 
-  // 앱 시작 시 키체인의 토큰을 복원하고 `GET /api/auth/me` 로 서버 기준 유효성을 확인한다.
+  // 공유 핀 좋아요는 계정 없이도 구분해야 해서, 기기 키를 한 번만 만들어 둔다.
   useEffect(() => {
     let cancelled = false;
-    void restoreSession(api, storage).then((result) => {
-      if (cancelled) return;
-      if (result.status === 'authenticated' && result.session) {
-        api.setAccessToken(result.session.access_token);
-        setAuth({ status: 'signedIn', session: result.session });
-        setAdFree(Boolean(result.session.user.ad_free));
-      } else {
-        setAuth({ status: 'anonymous' });
-      }
-      if (result.message) setAuthNotice(result.message);
+    void getViewerKey(AsyncStorage).then((key) => {
+      if (!cancelled) setViewerKey(key);
     });
     return () => {
       cancelled = true;
+    };
+  }, []);
+  const signedIn = auth.status === 'signedIn';
+
+  // 앱 시작 시 키체인의 토큰을 복원하고 `GET /api/auth/me` 로 서버 기준 유효성을 확인한다.
+  // Expo Go 등에서 키체인/네트워크가 지연되더라도 스플래시에 갇히지 않게 2.5초 제한을 둔다.
+  useEffect(() => {
+    let cancelled = false;
+    let settled = false;
+    const finish = (next: AuthState, notice?: string | null) => {
+      if (cancelled || settled) return;
+      settled = true;
+      setAuth(next);
+      if (notice) setAuthNotice(notice);
+    };
+    const fallbackTimer = setTimeout(() => {
+      finish({ status: 'anonymous' });
+    }, 2500);
+    void restoreSession(api, storage)
+      .then((result) => {
+        clearTimeout(fallbackTimer);
+        if (result.status === 'authenticated' && result.session) {
+          api.setAccessToken(result.session.access_token);
+          setAdFree(Boolean(result.session.user.ad_free));
+          finish({ status: 'signedIn', session: result.session }, result.message);
+        } else {
+          finish({ status: 'anonymous' }, result.message);
+        }
+      })
+      .catch(() => {
+        clearTimeout(fallbackTimer);
+        finish({ status: 'anonymous' });
+      });
+    return () => {
+      cancelled = true;
+      clearTimeout(fallbackTimer);
     };
   }, [storage]);
 
@@ -139,6 +187,34 @@ function Root() {
     }
   }, [api, apple, storage]);
 
+  const handleKakao = useCallback(async (): Promise<string | null> => {
+    try {
+      const session = await signInWithKakao(api, storage, kakao);
+      if (!session) return null; // 사용자가 로그인 창을 닫음
+      setAuth({ status: 'signedIn', session });
+      setAuthNotice(null);
+      setAdFree(Boolean(session.user.ad_free));
+      setRevision((value) => value + 1);
+      return null;
+    } catch (error) {
+      return toUserMessage(error);
+    }
+  }, [api, kakao, storage]);
+
+  const handleNaver = useCallback(async (): Promise<string | null> => {
+    try {
+      const session = await signInWithNaver(api, storage, naver);
+      if (!session) return null;
+      setAuth({ status: 'signedIn', session });
+      setAuthNotice(null);
+      setAdFree(Boolean(session.user.ad_free));
+      setRevision((value) => value + 1);
+      return null;
+    } catch (error) {
+      return toUserMessage(error);
+    }
+  }, [api, naver, storage]);
+
   const handleGoogle = useCallback(async (): Promise<string | null> => {
     try {
       const session = await signInWithGoogle(api, storage, google);
@@ -173,6 +249,8 @@ function Root() {
     setPasteOpen(false);
     setShareMapOpen(false);
     setRemindersOpen(false);
+    setRouteOpen(false);
+    setCaptureOpen(false);
     setSharedSlug(null);
     setTab('home');
     setAuthNotice(notice);
@@ -315,9 +393,14 @@ function Root() {
   if (auth.status === 'anonymous') {
     return (
       <LoginScreen
+        kakao={kakao}
+        naver={naver}
         apple={apple}
         google={google}
+        providers={meta?.auth_providers ?? null}
         notice={authNotice}
+        onKakao={handleKakao}
+        onNaver={handleNaver}
         onApple={handleApple}
         onGoogle={handleGoogle}
         onGuest={handleGuest}
@@ -325,7 +408,8 @@ function Root() {
     );
   }
 
-  const showTabs = !selected && !share.isActive && !shareMapOpen && !sharedSlug && !remindersOpen;
+  const showTabs =
+    !selected && !share.isActive && !shareMapOpen && !sharedSlug && !remindersOpen && !routeOpen && !captureOpen;
 
   return (
     <View style={styles.root}>
@@ -334,8 +418,30 @@ function Root() {
           <SharedMapScreen
             api={api}
             slug={sharedSlug}
+            viewerKey={viewerKey}
             onClose={() => setSharedSlug(null)}
             onImported={() => setRevision((value) => value + 1)}
+          />
+        </ScreenEnter>
+      ) : captureOpen ? (
+        <ScreenEnter variant="push">
+          <CaptureBatchScreen
+            api={api}
+            tagVocabulary={meta?.tags ?? []}
+            onClose={() => setCaptureOpen(false)}
+            onSaved={() => setRevision((value) => value + 1)}
+          />
+        </ScreenEnter>
+      ) : routeOpen ? (
+        <ScreenEnter variant="push">
+          <RoutePlannerScreen
+            api={api}
+            revision={revision}
+            onClose={() => setRouteOpen(false)}
+            onOpenPlace={(place) => {
+              setRouteOpen(false);
+              setSelected(place);
+            }}
           />
         </ScreenEnter>
       ) : shareMapOpen ? (
@@ -372,6 +478,7 @@ function Root() {
           <PlaceDetailScreen
             api={api}
             place={selected}
+            tagVocabulary={meta?.tags ?? []}
             onBack={() => setSelected(null)}
             onUpdated={(place) => {
               setSelected(place);
@@ -408,6 +515,8 @@ function Root() {
                 onOpenShare={() => setPasteOpen(true)}
                 onShareMap={() => setShareMapOpen(true)}
                 onOpenReminders={() => setRemindersOpen(true)}
+                onOpenRoute={() => setRouteOpen(true)}
+                onOpenCapture={() => setCaptureOpen(true)}
                 onOpenAccount={() => setAccountOpen(true)}
                 onOpenGuide={() => setGuideOpen(true)}
                 remindersEnabled={remindersEnabled}
@@ -471,7 +580,7 @@ function Root() {
             style={styles.addTab}
           >
             <View style={styles.addTabIcon}>
-              <Ionicons name="add" size={26} color={colors.onPeanut} />
+              <Ionicons name="add" size={26} color={colors.onPrimary} />
             </View>
             <Text style={styles.addTabLabel}>담기</Text>
           </PressableScale>
@@ -483,6 +592,7 @@ function Root() {
         onClose={() => setPasteOpen(false)}
         onSubmit={handlePasted}
         clearSignal={pasteClearSignal}
+        onOpenCapture={() => setCaptureOpen(true)}
       />
       <AccountScreen
         visible={accountOpen}
@@ -539,7 +649,7 @@ const styles = StyleSheet.create({
   tabBar: {
     flexDirection: 'row',
     backgroundColor: colors.surface,
-    borderTopWidth: 1,
+    borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.line,
     paddingTop: spacing.sm,
   },
@@ -552,11 +662,11 @@ const styles = StyleSheet.create({
     width: 46,
     height: 46,
     borderRadius: 23,
-    backgroundColor: colors.peanut,
+    backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: -14,
     ...shadow.cta,
   },
-  addTabLabel: { ...typography.micro, color: colors.onPeanut, fontWeight: '800' },
+  addTabLabel: { ...typography.micro, color: colors.ink, fontWeight: '700' },
 });

@@ -112,7 +112,7 @@ export function RecommendationScreen({ api, meta, revision, onSelectPlace, adFre
                 style={styles.adFreeCard}
               >
                 <View style={styles.adFreeTextWrap}>
-                  <Text style={styles.adFreeTitle}>✨ 평생 광고 제거</Text>
+                  <Text style={styles.adFreeTitle}>평생 광고 제거</Text>
                   <Text style={styles.adFreeBody}>
                     한 번 결제로 광고 없이 써요 · {meta?.monetization?.ad_free.price_label ?? '4,900원'}
                   </Text>
@@ -144,7 +144,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 9,
     borderRadius: radius.pill,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.card,
   },
   chipOn: { backgroundColor: colors.peanutSoft },
   chipText: { ...typography.small, color: colors.inkSoft },
@@ -173,9 +173,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    padding: spacing.md,
-    borderRadius: radius.md,
-    backgroundColor: colors.surfaceMuted,
+    padding: spacing.lg,
+    borderRadius: radius.lg,
+    backgroundColor: colors.card,
   },
   adFreeTextWrap: { flex: 1, gap: 2 },
   adFreeTitle: { ...typography.subtitle, color: colors.ink },

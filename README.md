@@ -1,4 +1,4 @@
-# 🥜 땅콩 (Pinmap) — 링크로 저장하는 장소 지도
+# 🥜 땅콩 — 링크로 저장하는 장소 지도
 
 인스타·유튜브(쇼츠)·네이버 블로그·카카오맵·네이버 지도에서 본 맛집·카페를 **링크나 캡션 그대로 붙여넣으면** 가게명·지역·카테고리·대표 메뉴·태그·좌표로 정리해 **내 지도**에 쌓아 주고, **"오늘 뭐 먹지?"** 기분 칩으로 다시 꺼내 주는 1인용 앱의 MVP입니다.
 App Store 출시를 목표로, 웹에서 먼저 완성하고 iOS 앱(Expo) + Share Extension으로 확장하는 구조입니다.
@@ -20,17 +20,23 @@ App Store 출시를 목표로, 웹에서 먼저 완성하고 iOS 앱(Expo) + Sha
 | 영역 | 내용 |
 |---|---|
 | 링크 추출 | 출처 판별(`source_platform`) → 인스타 `og:description`, 유튜브 제목·설명(쇼츠 포함), 네이버 블로그 제목·본문, 카카오/네이버 지도 공유 링크(장소 검색 API로 좌표 `exact` 확정), 일반 웹 JSON-LD. 캡션 휴리스틱(마커 `📍`·`상호명:`·`[지역] 이름`·따옴표·지역명 선두 등 7단계)은 공통으로 쓰고, 링크는 출처별로 정규화한다 |
-| 정규화 | 카테고리 5종 · 태그 16종 사전 · 메뉴+가격 파싱(`팡도르 7,000원`) · 가격대(`7,000~9,000원`) · 가까운 지하철역 · 한줄 소개 · 신뢰도(0~1)·필드별 근거(`confidence_breakdown`)와 `needs_review` |
+| 정규화 | 카테고리 6종(맛집·카페·술집·쇼핑·숙소·기타) · **자유 태그**(사전 16종은 추천, `웨이팅주의` 같은 말도 저장·태그당 12자·최대 8개) · 메뉴+가격 파싱(`팡도르 7,000원`) · 가격대(`7,000~9,000원`) · 가까운 지하철역 · 한줄 소개 · 신뢰도(0~1)·필드별 근거(`confidence_breakdown`)와 `needs_review` |
+| 로그인 인사 | 로그인·회원가입 첫 화면의 땅콩이가 0.9초 서 있다가 **엉덩이춤**(좌우 스웨이 + 바운스 + 스쿼시-스트레치, 1.2초)을 추고 숨쉬기로 돌아간다. 기기 '동작 줄이기'면 추지 않는다 |
+| AI 핵심 요약 | 링크 본문·캡션·메타에서 **추천 메뉴·분위기·방문 팁(웨이팅·주차·예약·영업시간·포장)** 을 골라 한 줄 제목 + 불릿으로 정리(`draft.ai_summary`, `places.ai_summary`). 외부 LLM 키가 없는 오프라인에서도 규칙·패턴으로 같은 모양·같은 결과. 저장 전 화면과 장소 상세에서 보여 주고 **한줄 메모로 바로 저장** |
 | 장소 검색 | `/api/places/search`로 카카오 → 네이버 → Nominatim → 내장 사전 순 후보 검색. 초안 화면의 **"후보 위치 다시 찾기"**로 상호 단위 좌표·도로명 주소를 바로 채움. 결과는 SQLite TTL 캐시 |
-| 지도 | Leaflet + OSM 타일, 방문 전/완료 핀 구분, 이름표 자동 겹침 접기, 타일이 막히면 자체 도식 지도로 폴백 |
-| 리스트 | 태그·방문 상태 필터, 검색(이름·동네·메모), 최근/평점/이름 정렬 |
-| 개인화 | 별점(0~5), 방문 전/완료, 한줄 메모, 태그 편집, 장소 수정·삭제 |
+| 지도 | Leaflet + OSM 타일, 방문 전/완료 핀 구분, 이름표 자동 겹침 접기, 타일이 막히면 자체 도식 지도로 폴백. 모바일은 핀맵 스타일(카테고리 색·아이콘 핀, 다녀온 곳 초록 체크, 내 위치·전체 핀 버튼, 핀 탭 미리보기 카드) |
+| 리스트 | 태그·방문 상태 필터, **통합 검색**(이름·동네·주소·메모·AI 요약·태그·원본 링크), 태그 칩 탭 필터, 최근/평점/이름 정렬 |
+| 캡처로 담기 | 사진첩의 스크린샷 **최대 10장**을 한 번에 → 후보 카드에서 상호명만 확인해 **한 번에 내 지도에 담기**(`POST /api/places/extract-captures` · `POST /api/places/batch`). OCR 엔진이 없는 환경은 빈 카드로 폴백하고, **담은 캡처 원본이 그 장소의 사진**으로 붙는다 |
+| 가까운 순 | 홈에서 **최신순 ↔ 가까운 순** 전환. 현재 위치(`expo-location`) 또는 지도 중심 좌표 기준 직선 거리로 정렬하고 카드에 `320m`·`1.4km` 배지(`GET /api/places?sort=near`). 위치는 계산에만 쓰고 저장하지 않는다 |
+| 개인화 | 별점(0~5), 방문 전/완료, 한줄 메모, 태그 편집, 장소 수정·삭제. **사진 첨부**(장소당 5장)와 **위치·주소 직접 수정**(검색 후보 + 지도 핀 드래그) |
+| 동선 짜기 | 저장한 2~12곳을 고르고 출발지·이동 수단을 정하면 **최근접 이웃 + 2-opt**로 방문 순서를 정리한다(`POST /api/route`). 지도에 순서 번호 핀·연결선, 구간별/총 거리·시간, 경유지마다 카카오·네이버 길찾기 |
 | 기분 추천 | 7가지 기분 × 내 취향 태그·평점·방문 상태 가중 점수 + 추천 이유 문장 |
 | 공유 연동 | `/share?url=&text=` 딥링크로 자동 추출 (iOS Share Extension이 그대로 호출) |
 | 데이터 | SQLite 영속 저장(운영은 `DATABASE_URL`로 PostgreSQL), 첫 실행 시 **샘플 4곳**(화면에 `샘플` 배지로 명시) 시드 |
 | 계정 | Sign in with Apple/Google, 게스트 체험 로그인, 사용자별 장소 격리, 계정 삭제(저장 장소 연쇄 삭제) |
 | 랭킹 | `GET /api/rankings`로 여러 사용자의 저장 수를 `canonical_place_key` 기준 집계(기간·지역·카테고리 필터, 표본 가드, 지난 구간 대비 증감). 카드에서 **내 지도에 담기** 1탭 → 중복 없이 복사(`POST /api/rankings/{key}/save`, 멱등) |
 | 공유 | 내 지도·코스를 `slug` 링크로 보낸다. `/m/{slug}`가 카카오톡·문자 미리보기(OG 제목·설명·대표 이미지)를 채우고, 받은 사람은 **통째로 내 지도에 담기**(`POST /api/collections/{slug}/clone`, `canonical_place_key` 중복은 건너뜀). 메모·별점은 공유자가 허용할 때만 나가고, 계정 정보는 링크 어디에도 없다 |
+| 공유 반응 | 공유 지도 핀마다 **하트(좋아요) + 한줄 코멘트**(로그인 없이 가능, 계정 정보는 남기지 않음). 핀 사진·메모도 함께 보인다 |
 | 근처 알림 | 저장한 곳 근처에 가면 알려준다(issue #12). 지오펜스는 **기기에만** 등록하고(위치 이력 서버 전송 없음), 반경 300m/500m/1km · 조용한 시간(기본 22:00~09:00) · 하루 최대 3회 · 같은 장소 24시간 쿨다운, 알림을 누르면 장소 상세 딥링크(`pinmap://p/{id}`). 웹에는 브라우저 위치로 보는 **📍 내 주변 가볼 곳**(`GET /api/places/nearby`)이 있다 |
 | 길찾기·수익화 | 장소 상세에서 **카카오맵·네이버지도 길찾기**(앱 스킴 → 앱이 없으면 웹 지도). 제휴 예약 링크는 서버 설정 시에만 노출하며 항상 `제휴` 라벨·`rel="sponsored"`. 클릭은 익명 카운터(`POST /api/places/{id}/outbound`)로만 집계. **광고 제거 1회 결제(4,900원)** 영수증 검증(`POST /api/billing/ad-free/verify`) → `ad_free` 계정은 광고 슬롯을 그리지 않는다 |
 
@@ -70,6 +76,7 @@ make run
 | `PINMAP_AUTH_REQUIRED` | `false` | `true`면 토큰 없는 요청을 `401`로 거절(기본은 로컬 체험 범위 허용) |
 | `PINMAP_TOKEN_TTL` | `604800` | 액세스 토큰 유효 기간(초) |
 | `PINMAP_APPLE_CLIENT_ID` / `PINMAP_GOOGLE_CLIENT_ID` | – | identity token `aud` 검사용(설정 시) |
+| `KAKAO_CLIENT_SECRET` | – | 카카오 로그인 토큰 교환용 시크릿(콘솔에서 Client Secret 을 켰을 때만). REST API 키는 `KAKAO_REST_API_KEY` 를 그대로 쓴다 |
 | `PINMAP_ALLOW_DEV_TOKENS` | `false` | 개발용 identity token 허용. **운영에서는 끈다** |
 | `PINMAP_RANKING_MIN_USERS` | `3` | 인기 랭킹 노출 최소 표본(서로 다른 저장자 수). `0`이면 가드를 끈다 |
 | `PINMAP_RANKING_CACHE_TTL` | `60` | 랭킹 집계 캐시 TTL(초). 저장·수정·삭제 시 즉시 무효화 |
@@ -102,7 +109,7 @@ export GEOCODE_PROVIDER=auto
 
 ### 모바일 앱(Expo) — 공유 시트로 1초 저장
 
-`mobile/` 은 같은 API를 쓰는 iOS·Android 앱이다. 인스타그램에서 **공유하기 → 땅콩**을 누르면 초안 화면이 바로 뜬다.
+`mobile/` 은 같은 API를 쓰는 iOS·Android 앱이다. 인스타그램에서 **공유하기 → 땅콩**를 누르면 초안 화면이 바로 뜬다.
 
 ```bash
 cd mobile
@@ -112,7 +119,7 @@ npx expo run:android                      # 갤럭시 등 Android 공유 인텐�
 ```
 
 - iOS: Share Extension + App Group(`group.com.seowoo.pinmap`), 번들 ID `com.seowoo.pinmap`, 스킴 `pinmap`
-- Android: `applicationId com.seowoo.pinmap`, `text/*` 공유 인텐트 — 갤럭시 공유 시트에 땅콩이 뜬다
+- Android: `applicationId com.seowoo.pinmap`, `text/*` 공유 인텐트 — 갤럭시 공유 시트에 땅콩가 뜬다
 - 실기기 API 주소는 `PINMAP_API_URL=http://<PC LAN IP>:8000` 로 빌드, EAS 프로필은 `eas.json`(development/preview/production)
 - 자세한 실행·검증 절차: **[mobile/README.md](mobile/README.md)**
 - 길찾기·제휴·광고(광고 제거 결제) 설정과 정책: **[docs/monetization.md](docs/monetization.md)**
@@ -125,7 +132,7 @@ npx expo run:android                      # 갤럭시 등 Android 공유 인텐�
 |---|---|---|
 | GET | `/api/health` | 상태·버전·저장 수 |
 | GET | `/api/meta` | 태그·카테고리·기분·통계 |
-| GET | `/api/places` | `tag`, `status`, `category`, `q`, `sort`, `limit` |
+| GET | `/api/places` | `tag`, `status`, `category`, `q`(통합 검색), `sort`(`recent`·`rating`·`name`·`near`), `lat`·`lng`(가까운 순), `limit` |
 | POST | `/api/places` | 장소 추가(좌표 없으면 지오코딩 시도) |
 | GET | `/api/places/{id}` | 단건 조회 |
 | PATCH | `/api/places/{id}` | 별점·메모·상태·좌표 등 부분 수정 |
@@ -133,6 +140,8 @@ npx expo run:android                      # 갤럭시 등 Android 공유 인텐�
 | POST | `/api/places/extract` | 링크/캡션 → 장소 초안 (`save=true`면 저장까지). `source_platform`으로 출처 표시 |
 | GET | `/api/places/search` | `q`로 장소 후보 검색(카카오·네이버·Nominatim·내장 사전) |
 | GET | `/api/places/nearby` | `lat`·`lng` 반경(`radius_m` 50~5000, 기본 500) 안의 내 저장 장소를 가까운 순으로. 좌표는 저장하지 않는다 |
+| POST | `/api/places/extract-captures` | 캡처(스크린샷) 1~10장 → 장소 후보. OCR 없는 환경은 `text_hint`/`name_hint` 또는 빈 카드로 폴백 |
+| POST | `/api/places/batch` | 후보 최대 10곳을 한 번에 저장(항목별 실패·중복 건너뛰기). `photo`를 주면 캡처 원본이 그 장소의 사진이 된다 |
 | GET | `/api/recommendations` | `mood`별 추천 3곳 + 이유 |
 | POST | `/api/auth/apple` \| `/api/auth/google` \| `/api/auth/guest` | identity token 검증 → 액세스 토큰 발급 |
 | GET · DELETE | `/api/auth/me` | 내 정보·통계 / 계정 삭제(장소 연쇄 삭제) |

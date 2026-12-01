@@ -27,6 +27,28 @@ const easProjectIdFromEnv = process.env.EAS_PROJECT_ID?.trim() || undefined;
 // OTA 는 기본 켜짐. 심사 대응용으로 잠시 끄려면 PINMAP_UPDATES_DISABLED=true 로 빌드한다.
 const updatesEnabled = process.env.PINMAP_UPDATES_DISABLED !== 'true';
 
+// --------------------------------------------------------------------------- #
+// 소셜 로그인(카카오·네이버·구글) — 앱에 들어가는 **공개** 클라이언트 id 만 쓴다.
+// 시크릿(카카오 Client Secret, 네이버 Client Secret)은 서버 env 에만 둔다.
+// --------------------------------------------------------------------------- #
+function envText(name: string): string | undefined {
+  const value = process.env[name]?.trim();
+  return value ? value : undefined;
+}
+
+const socialLoginExtra = {
+  // 카카오 REST API 키(앱 번들·인가 URL 의 client_id 로 쓰는 공개 값).
+  kakaoClientId: envText('EXPO_PUBLIC_KAKAO_CLIENT_ID'),
+  // 네이버 개발자센터의 Client ID.
+  naverClientId: envText('EXPO_PUBLIC_NAVER_CLIENT_ID'),
+  // Google Cloud 의 iOS/웹 OAuth 클라이언트 ID.
+  googleClientId: envText('EXPO_PUBLIC_GOOGLE_CLIENT_ID'),
+  // 딥링크 Redirect URI 를 따로 등록했을 때만 바꿔서 넘긴다.
+  kakaoRedirectUri: envText('EXPO_PUBLIC_KAKAO_REDIRECT_URI'),
+  naverRedirectUri: envText('EXPO_PUBLIC_NAVER_REDIRECT_URI'),
+  googleRedirectUri: envText('EXPO_PUBLIC_GOOGLE_REDIRECT_URI'),
+};
+
 /**
  * EAS 프로젝트 ID. `EAS_PROJECT_ID` 환경변수 또는 `extra.eas.projectId`(eas init 결과) 둘 중 하나로 결정한다.
  * 둘 다 없으면(첫 로컬 실행) OTA 주소가 비고 업데이트는 동작하지 않는다.
@@ -76,7 +98,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     versionCode: 1,
     adaptiveIcon: {
       foregroundImage: './assets/adaptive-icon.png',
-      backgroundColor: '#FCEBAE',
+      // 빼꼼 땅콩 아이콘은 순백 배경 위에 얹는다(아이콘 자체도 흰 바탕).
+      backgroundColor: '#FFFFFF',
     },
     permissions: [
       'INTERNET',
@@ -128,6 +151,15 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     ],
     'expo-notifications',
     [
+      // 장소 사진(핀맵 보완): 앨범에서 고른 사진을 장소에 붙인다. 카메라·마이크는 쓰지 않는다.
+      'expo-image-picker',
+      {
+        photosPermission: '저장한 장소에 음식·분위기 사진을 붙이기 위해 사진첩을 열어요. 사진은 내 지도에만 저장돼요.',
+        cameraPermission: false,
+        microphonePermission: false,
+      },
+    ],
+    [
       'expo-share-intent',
       {
         // 공유 시트에서 받는 유형: URL 1개 + 일반 텍스트(인스타 캡션)만.
@@ -149,6 +181,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   extra: {
     apiBaseUrl,
     appGroupIdentifier: APP_GROUP_IDENTIFIER,
+    ...socialLoginExtra,
     // 광고 슬롯(issue #13): 기본 false. 켜려면 PINMAP_ADMOB_ENABLED=true 로 빌드한다.
     admobEnabled: process.env.PINMAP_ADMOB_ENABLED === 'true',
     eas: {

@@ -1,30 +1,42 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  FlatList,
+  Image,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
 import type { ApiClient } from '../api/client';
 import { ApiError, toUserMessage } from '../api/client';
 import type { SharedCollection, SharedCollectionPlace } from '../api/types';
+import { categoryIcon } from '../components/PlaceCard';
 import { colors, radius, spacing, typography } from '../theme';
+import { photoUri, primaryPhoto } from '../utils/photos';
 
 export interface SharedMapScreenProps {
   api: ApiClient;
   slug: string;
+  /** 비로그인 열람자를 구분하는 기기 키(좋아요 중복 방지). */
+  viewerKey?: string | null;
   onClose: () => void;
   /** 통째로 담은 뒤 내 지도(홈) 목록·숫자를 새로 고친다. */
   onImported?: () => void;
 }
-
-const CATEGORY_EMOJI: Record<string, string> = { 식당: '🍽️', 카페: '☕', 디저트: '🍰', 바: '🍷', 기타: '📍' };
 
 /**
  * 공유된 지도·코스 열람 + 통째로 담기 (issue #11).
  *
  * 카카오톡에서 받은 링크(`https://…/m/{slug}`)를 앱으로 열면(`pinmap://m/{slug}`)
  * 이 화면이 뜬다. 장소를 훑어보고 한 번에 내 지도로 가져온다(중복은 건너뛴다).
+ * 핀마다 하트(좋아요)와 한줄 코멘트를 남길 수 있다(핀맵 보완).
  */
-export function SharedMapScreen({ api, slug, onClose, onImported }: SharedMapScreenProps) {
+export function SharedMapScreen({ api, slug, viewerKey = null, onClose, onImported }: SharedMapScreenProps) {
   const insets = useSafeAreaInsets();
   const [collection, setCollection] = useState<SharedCollection | null>(null);
   const [loading, setLoading] = useState(true);
@@ -32,13 +44,14 @@ export function SharedMapScreen({ api, slug, onClose, onImported }: SharedMapScr
   const [missing, setMissing] = useState(false);
   const [cloning, setCloning] = useState(false);
   const [imported, setImported] = useState<{ created: number; skipped: number } | null>(null);
+  const [busyPin, setBusyPin] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     setMissing(false);
     try {
-      const data = await api.getCollection(slug);
+      const data = await api.getCollection(slug, { viewerKey });
       setCollection(data);
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) setMissing(true);
@@ -46,11 +59,55 @@ export function SharedMapScreen({ api, slug, onClose, onImported }: SharedMapScr
     } finally {
       setLoading(false);
     }
-  }, [api, slug]);
+  }, [api, slug, viewerKey]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  const updateItem = useCallback((placeId: string, patch: Partial<SharedCollectionPlace>) => {
+    setCollection((current) =>
+      current
+        ? { ...current, items: current.items.map((item) => (item.id === placeId ? { ...item, ...patch } : item)) }
+        : current,
+    );
+  }, []);
+
+  /** 핀 하트: 서버가 돌려준 수와 내 상태로 바로 맞춘다. */
+  const like = useCallback(
+    async (item: SharedCollectionPlace) => {
+      if (busyPin) return;
+      setBusyPin(item.id);
+      try {
+        const result = await api.likeSharedPlace(slug, item.id, { viewerKey });
+        updateItem(item.id, { like_count: result.like_count, liked_by_me: result.liked_by_me });
+      } catch (err) {
+        setError(toUserMessage(err));
+      } finally {
+        setBusyPin(null);
+      }
+    },
+    [api, busyPin, slug, updateItem, viewerKey],
+  );
+
+  /** 핀 한줄 코멘트: 성공하면 최신 목록으로 바꾼다. */
+  const comment = useCallback(
+    async (item: SharedCollectionPlace, body: string): Promise<boolean> => {
+      if (busyPin) return false;
+      setBusyPin(item.id);
+      try {
+        const result = await api.commentSharedPlace(slug, item.id, { body, viewerKey });
+        updateItem(item.id, { comments: result.comments });
+        return true;
+      } catch (err) {
+        setError(toUserMessage(err));
+        return false;
+      } finally {
+        setBusyPin(null);
+      }
+    },
+    [api, busyPin, slug, updateItem, viewerKey],
+  );
 
   const clone = useCallback(async () => {
     if (cloning || !collection) return;
@@ -87,7 +144,9 @@ export function SharedMapScreen({ api, slug, onClose, onImported }: SharedMapScr
         </View>
       ) : missing ? (
         <View style={styles.center}>
-          <Text style={styles.emptyEmoji}>🔍</Text>
+          <View style={styles.emptyMark}>
+            <Ionicons name="search-outline" size={22} color={colors.inkSoft} />
+          </View>
           <Text style={styles.emptyTitle}>공유 링크를 찾을 수 없어요</Text>
           <Text style={styles.emptyBody}>주소가 잘못됐거나, 공유한 사람이 링크를 폐기했어요.</Text>
           <Pressable accessibilityRole="button" onPress={onClose} style={styles.emptyButton}>
@@ -109,9 +168,10 @@ export function SharedMapScreen({ api, slug, onClose, onImported }: SharedMapScr
             keyExtractor={(item) => item.id}
             contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + 150 }]}
             ItemSeparatorComponent={() => <View style={styles.separator} />}
+            keyboardShouldPersistTaps="handled"
             ListHeaderComponent={
               <View style={styles.hero}>
-                <Text style={styles.eyebrow}>친구가 보낸 땅콩 지도 🥜</Text>
+                <Text style={styles.eyebrow}>친구가 보낸 땅콩 지도</Text>
                 <Text style={styles.title}>{collection.title}</Text>
                 <Text style={styles.meta}>
                   {[collection.region, `${collection.place_count}곳`].filter(Boolean).join(' · ')}
@@ -132,10 +192,16 @@ export function SharedMapScreen({ api, slug, onClose, onImported }: SharedMapScr
                 {error ? <Text style={styles.errorText}>{error}</Text> : null}
               </View>
             }
-            renderItem={({ item }) => <SharedPlaceRow item={item} />}
-            ListEmptyComponent={
-              <Text style={styles.emptyBody}>공유된 장소가 아직 없어요.</Text>
-            }
+            renderItem={({ item }) => (
+              <SharedPlaceRow
+                item={item}
+                api={api}
+                busy={busyPin === item.id}
+                onLike={() => void like(item)}
+                onComment={(body) => comment(item, body)}
+              />
+            )}
+            ListEmptyComponent={<Text style={styles.emptyBody}>공유된 장소가 아직 없어요.</Text>}
           />
 
           <View style={[styles.footer, { paddingBottom: insets.bottom + spacing.md }]}>
@@ -145,17 +211,14 @@ export function SharedMapScreen({ api, slug, onClose, onImported }: SharedMapScr
               accessibilityState={{ disabled: cloning || Boolean(imported) || alreadyAll }}
               disabled={cloning || Boolean(imported) || alreadyAll || collection.items.length === 0}
               onPress={() => void clone()}
-              style={[
-                styles.cta,
-                cloning || Boolean(imported) || alreadyAll ? styles.ctaDone : null,
-              ]}
+              style={[styles.cta, cloning || Boolean(imported) || alreadyAll ? styles.ctaDone : null]}
             >
               <Text style={[styles.ctaText, cloning || Boolean(imported) || alreadyAll ? styles.ctaTextDone : null]}>
                 {cloning
                   ? '땅콩에 담는 중…'
                   : imported || alreadyAll
-                    ? '담았어요 ✓'
-                    : `🥜 땅콩에 통째로 내 지도에 담기 (${collection.place_count}곳)`}
+                    ? '담았어요'
+                    : `땅콩에 통째로 내 지도에 담기 (${collection.place_count}곳)`}
               </Text>
             </Pressable>
             <Text style={styles.footerHint}>이미 내 지도에 있는 곳은 건너뛰고, 앱을 설치하지 않아도 바로 담겨요.</Text>
@@ -166,15 +229,52 @@ export function SharedMapScreen({ api, slug, onClose, onImported }: SharedMapScr
   );
 }
 
-function SharedPlaceRow({ item }: { item: SharedCollectionPlace }) {
+interface SharedPlaceRowProps {
+  item: SharedCollectionPlace;
+  api: ApiClient;
+  busy: boolean;
+  onLike: () => void;
+  onComment: (body: string) => Promise<boolean>;
+}
+
+function SharedPlaceRow({ item, api, busy, onLike, onComment }: SharedPlaceRowProps) {
+  const [composing, setComposing] = useState(false);
+  const [draft, setDraft] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const photo = primaryPhoto(item.photos);
   const menus = item.menus
     .slice(0, 2)
     .map((menu) => (menu.price == null ? menu.name : `${menu.name} ${menu.price.toLocaleString('ko-KR')}원`))
     .join(' · ');
+
+  const submit = async () => {
+    const text = draft.trim();
+    if (!text) {
+      setError('한 줄만 적어 주세요.');
+      return;
+    }
+    setError(null);
+    const ok = await onComment(text);
+    if (ok) {
+      setDraft('');
+      setComposing(false);
+    }
+  };
+
   return (
     <View style={styles.row}>
-      <View style={styles.rowEmoji}>
-        <Text style={styles.rowEmojiText}>{CATEGORY_EMOJI[item.category] ?? '📍'}</Text>
+      <View style={styles.rowMedia}>
+        {photo ? (
+          <Image
+            source={{ uri: photoUri(api.baseUrl, photo) }}
+            style={styles.rowPhoto}
+            accessibilityLabel={photo.caption || `${item.name} 사진`}
+          />
+        ) : (
+          <View style={styles.rowEmoji}>
+            <Ionicons name={categoryIcon(item.category)} size={15} color={colors.inkSoft} />
+          </View>
+        )}
       </View>
       <View style={styles.rowBody}>
         <View style={styles.rowTop}>
@@ -188,14 +288,82 @@ function SharedPlaceRow({ item }: { item: SharedCollectionPlace }) {
         </Text>
         {menus ? (
           <Text style={styles.rowMenus} numberOfLines={1}>
-            🍽️ {menus}
+            {menus}
           </Text>
         ) : null}
         {item.note ? (
           <Text style={styles.rowNote} numberOfLines={2}>
-            📝 {item.note}
+            {item.note}
           </Text>
         ) : null}
+
+        {/* 핀별 하트 + 코멘트 */}
+        <View style={styles.reactionRow}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${item.name} 좋아요 ${item.like_count}개`}
+            accessibilityState={{ selected: item.liked_by_me, disabled: busy }}
+            onPress={onLike}
+            style={styles.reactionButton}
+          >
+            <Ionicons
+              name={item.liked_by_me ? 'heart' : 'heart-outline'}
+              size={16}
+              color={item.liked_by_me ? colors.coralDark : colors.inkFaint}
+            />
+            <Text style={[styles.reactionText, item.liked_by_me ? styles.reactionTextOn : null]}>
+              {item.like_count > 0 ? item.like_count : '좋아요'}
+            </Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={composing ? '코멘트 닫기' : '한줄 코멘트 쓰기'}
+            onPress={() => setComposing((open) => !open)}
+            style={styles.reactionButton}
+          >
+            <Ionicons name="chatbubble-outline" size={15} color={colors.inkFaint} />
+            <Text style={styles.reactionText}>
+              {item.comments.length > 0 ? `${item.comments.length}개 코멘트` : '코멘트'}
+            </Text>
+          </Pressable>
+        </View>
+
+        {item.comments.length > 0 ? (
+          <View style={styles.comments}>
+            {item.comments.map((comment) => (
+              <Text key={comment.id} style={styles.commentLine} numberOfLines={2}>
+                <Text style={styles.commentAuthor}>{comment.author_name}</Text>
+                {`  ${comment.body}`}
+              </Text>
+            ))}
+          </View>
+        ) : null}
+
+        {composing ? (
+          <View style={styles.composer}>
+            <TextInput
+              value={draft}
+              onChangeText={setDraft}
+              placeholder="한 줄 코멘트 (예: 웨이팅 20분)"
+              placeholderTextColor={colors.inkFaint}
+              style={styles.composerInput}
+              maxLength={120}
+              returnKeyType="send"
+              onSubmitEditing={() => void submit()}
+              accessibilityLabel={`${item.name} 한줄 코멘트`}
+            />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="코멘트 남기기"
+              onPress={() => void submit()}
+              disabled={busy}
+              style={styles.sendButton}
+            >
+              {busy ? <ActivityIndicator size="small" color={colors.onPrimary} /> : <Ionicons name="arrow-up" size={16} color={colors.onPrimary} />}
+            </Pressable>
+          </View>
+        ) : null}
+        {error ? <Text style={styles.commentError}>{error}</Text> : null}
       </View>
     </View>
   );
@@ -207,15 +375,22 @@ const styles = StyleSheet.create({
   back: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
   headerTitle: { ...typography.subtitle, color: colors.inkSoft },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing.xl, gap: spacing.sm },
-  emptyEmoji: { fontSize: 34 },
+  emptyMark: {
+    width: 48,
+    height: 48,
+    borderRadius: 16,
+    backgroundColor: colors.card,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   emptyTitle: { ...typography.title, color: colors.ink, textAlign: 'center' },
   emptyBody: { ...typography.small, color: colors.inkSoft, textAlign: 'center', lineHeight: 20 },
   emptyButton: {
     marginTop: spacing.md,
     paddingHorizontal: spacing.xl,
     paddingVertical: 11,
-    borderRadius: radius.md,
-    backgroundColor: colors.coralDark,
+    borderRadius: radius.pill,
+    backgroundColor: colors.primary,
   },
   emptyButtonText: { ...typography.small, color: colors.white, fontWeight: '700' },
   list: { padding: spacing.lg, paddingTop: spacing.sm },
@@ -238,15 +413,16 @@ const styles = StyleSheet.create({
   errorText: { ...typography.micro, color: colors.danger, fontWeight: '400', marginTop: spacing.sm },
   separator: { height: 1, backgroundColor: colors.line },
   row: { flexDirection: 'row', gap: spacing.md, paddingVertical: spacing.md },
+  rowMedia: { width: 52 },
+  rowPhoto: { width: 52, height: 52, borderRadius: 14, backgroundColor: colors.surfaceMuted },
   rowEmoji: {
     width: 42,
     height: 42,
     borderRadius: 14,
-    backgroundColor: colors.accentSoft,
+    backgroundColor: colors.card,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  rowEmojiText: { fontSize: 18 },
   rowBody: { flex: 1, gap: 2 },
   rowTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   rowName: { ...typography.subtitle, color: colors.ink, flex: 1 },
@@ -262,6 +438,41 @@ const styles = StyleSheet.create({
   rowMeta: { ...typography.small, color: colors.inkSoft },
   rowMenus: { ...typography.small, color: colors.inkSoft },
   rowNote: { ...typography.small, color: colors.inkFaint },
+  reactionRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: 4 },
+  reactionButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingVertical: 5,
+    paddingHorizontal: 8,
+    borderRadius: radius.pill,
+    backgroundColor: colors.card,
+    minHeight: 30,
+  },
+  reactionText: { ...typography.micro, color: colors.inkFaint, fontWeight: '600' },
+  reactionTextOn: { color: colors.coralDark },
+  comments: { marginTop: 4, gap: 2 },
+  commentLine: { ...typography.micro, color: colors.inkSoft, fontWeight: '400', lineHeight: 16 },
+  commentAuthor: { color: colors.ink, fontWeight: '700' },
+  composer: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 6 },
+  composerInput: {
+    flex: 1,
+    minHeight: 38,
+    paddingHorizontal: 10,
+    borderRadius: radius.pill,
+    backgroundColor: colors.card,
+    fontSize: 13,
+    color: colors.ink,
+  },
+  sendButton: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  commentError: { ...typography.micro, color: colors.danger, fontWeight: '400' },
   footer: {
     position: 'absolute',
     left: 0,

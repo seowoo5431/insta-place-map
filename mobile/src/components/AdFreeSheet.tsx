@@ -93,7 +93,7 @@ export function AdFreeSheet({
             style={[styles.buyButton, purchasing ? styles.disabled : null]}
           >
             {purchasing ? (
-              <ActivityIndicator size="small" color={colors.onPeanut} />
+              <ActivityIndicator size="small" color={colors.onPrimary} />
             ) : (
               <Text style={styles.buyText}>구매하고 광고 없애기</Text>
             )}
@@ -146,11 +146,11 @@ const styles = StyleSheet.create({
     marginTop: spacing.sm,
     minHeight: 50,
     borderRadius: radius.pill,
-    backgroundColor: colors.peanut,
+    backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  buyText: { ...typography.subtitle, color: colors.onPeanut, fontWeight: '800' },
+  buyText: { ...typography.subtitle, color: colors.onPrimary, fontWeight: '700' },
   pressed: { opacity: 0.85 },
   disabled: { opacity: 0.6 },
   applied: {

@@ -29,7 +29,18 @@ from urllib.parse import urlsplit
 KST = timezone(timedelta(hours=9))
 DEFAULT_DB_PATH = Path(__file__).resolve().parent / "data" / "places.db"
 
-CATEGORIES = ["식당", "카페", "디저트", "바", "기타"]
+# 세분화된 6종 카테고리(핀맵 보완). 예전 5종 값은 CATEGORY_ALIASES로 옮긴다.
+CATEGORIES = ["맛집", "카페", "술집", "쇼핑", "숙소", "기타"]
+
+# 예전 저장값 → 새 카테고리. `_migrate`가 기존 행을 한 번에 옮긴다(식당→맛집, 디저트→카페, 바→술집).
+CATEGORY_ALIASES: dict[str, str] = {"식당": "맛집", "디저트": "카페", "바": "술집"}
+
+
+def normalize_category(value: str | None) -> str:
+    """카테고리 값을 6종 중 하나로 맞춘다. 모르는 값(빈 값 포함)은 '기타'."""
+    text = (value or "").strip()
+    text = CATEGORY_ALIASES.get(text, text)
+    return text if text in CATEGORIES else "기타"
 
 # --------------------------------------------------------------------------- #
 # 스키마
@@ -56,6 +67,7 @@ CREATE TABLE IF NOT EXISTS places (
     category            TEXT NOT NULL DEFAULT '기타',
     menus               TEXT NOT NULL DEFAULT '[]',
     summary             TEXT,
+    ai_summary          TEXT,
     tags                TEXT NOT NULL DEFAULT '[]',
     note                TEXT,
     rating              INTEGER NOT NULL DEFAULT 0,
@@ -91,6 +103,34 @@ CREATE TABLE IF NOT EXISTS outbound_clicks (
     updated_at TEXT NOT NULL,
     PRIMARY KEY (place_id, event_type)
 );
+CREATE TABLE IF NOT EXISTS place_photos (
+    id          TEXT PRIMARY KEY,
+    place_id    TEXT NOT NULL,
+    owner_id    TEXT,
+    mime        TEXT NOT NULL,
+    caption     TEXT,
+    width       INTEGER,
+    height      INTEGER,
+    byte_size   INTEGER NOT NULL DEFAULT 0,
+    data_base64 TEXT NOT NULL,
+    created_at  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS pin_likes (
+    collection_slug TEXT NOT NULL,
+    place_id        TEXT NOT NULL,
+    liker_key       TEXT NOT NULL,
+    created_at      TEXT NOT NULL,
+    PRIMARY KEY (collection_slug, place_id, liker_key)
+);
+CREATE TABLE IF NOT EXISTS pin_comments (
+    id              TEXT PRIMARY KEY,
+    collection_slug TEXT NOT NULL,
+    place_id        TEXT NOT NULL,
+    owner_id        TEXT,
+    author_name     TEXT,
+    body            TEXT NOT NULL,
+    created_at      TEXT NOT NULL
+);
 """
 
 SCHEMA_INDEXES = """
@@ -101,6 +141,9 @@ CREATE INDEX IF NOT EXISTS idx_places_created ON places(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_places_canonical ON places(canonical_place_key);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_shared_slug ON shared_collections(slug);
 CREATE INDEX IF NOT EXISTS idx_shared_owner ON shared_collections(owner_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_photos_place ON place_photos(place_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_pin_likes_place ON pin_likes(collection_slug, place_id);
+CREATE INDEX IF NOT EXISTS idx_pin_comments ON pin_comments(collection_slug, place_id, created_at);
 """
 
 CACHE_SCHEMA = """
@@ -119,6 +162,8 @@ COLUMN_MIGRATIONS: dict[str, str] = {
     "source_platform": "TEXT",
     "owner_id": "TEXT",
     "canonical_place_key": "TEXT",
+    # AI 핵심 요약(Central Save): `{"headline": …, "bullets": […]}` JSON 한 덩이를 그대로 둔다.
+    "ai_summary": "TEXT",
 }
 
 # 사용자 표에 나중에 추가된 컬럼(issue #13: 광고 제거 1회 결제).
@@ -150,6 +195,7 @@ CREATE TABLE IF NOT EXISTS places (
     category            TEXT NOT NULL DEFAULT '기타',
     menus               TEXT NOT NULL DEFAULT '[]',
     summary             TEXT,
+    ai_summary          TEXT,
     tags                TEXT NOT NULL DEFAULT '[]',
     note                TEXT,
     rating              INTEGER NOT NULL DEFAULT 0,
@@ -202,6 +248,40 @@ CREATE TABLE IF NOT EXISTS outbound_clicks (
     PRIMARY KEY (place_id, event_type)
 );
 CREATE INDEX IF NOT EXISTS idx_outbound_type ON outbound_clicks(event_type, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS place_photos (
+    id          TEXT PRIMARY KEY,
+    place_id    TEXT NOT NULL,
+    owner_id    TEXT,
+    mime        TEXT NOT NULL,
+    caption     TEXT,
+    width       INTEGER,
+    height      INTEGER,
+    byte_size   INTEGER NOT NULL DEFAULT 0,
+    data_base64 TEXT NOT NULL,
+    created_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_photos_place ON place_photos(place_id, created_at);
+
+CREATE TABLE IF NOT EXISTS pin_likes (
+    collection_slug TEXT NOT NULL,
+    place_id        TEXT NOT NULL,
+    liker_key       TEXT NOT NULL,
+    created_at      TEXT NOT NULL,
+    PRIMARY KEY (collection_slug, place_id, liker_key)
+);
+CREATE INDEX IF NOT EXISTS idx_pin_likes_place ON pin_likes(collection_slug, place_id);
+
+CREATE TABLE IF NOT EXISTS pin_comments (
+    id              TEXT PRIMARY KEY,
+    collection_slug TEXT NOT NULL,
+    place_id        TEXT NOT NULL,
+    owner_id        TEXT,
+    author_name     TEXT,
+    body            TEXT NOT NULL,
+    created_at      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_pin_comments ON pin_comments(collection_slug, place_id, created_at);
 """
 
 SAMPLE_PLACES: list[dict[str, Any]] = [
@@ -227,7 +307,7 @@ SAMPLE_PLACES: list[dict[str, Any]] = [
         "name": "익선동 온천집",
         "region": "익선동",
         "address": "서울 종로구 수표로28길 21",
-        "category": "식당",
+        "category": "맛집",
         "menus": [
             {"name": "스키야키 정식", "price": 19000},
             {"name": "규동", "price": 12000},
@@ -245,7 +325,7 @@ SAMPLE_PLACES: list[dict[str, Any]] = [
         "name": "연남동 카페 노티드",
         "region": "연남동",
         "address": "서울 마포구 성미산로 161",
-        "category": "디저트",
+        "category": "카페",
         "menus": [
             {"name": "우유 생크림 도넛", "price": 4500},
             {"name": "딸기 우유", "price": 7000},
@@ -263,7 +343,7 @@ SAMPLE_PLACES: list[dict[str, Any]] = [
         "name": "을지로 장수맥주",
         "region": "을지로",
         "address": "서울 중구 을지로13길 21",
-        "category": "바",
+        "category": "술집",
         "menus": [
             {"name": "수제 맥주", "price": 9000},
             {"name": "감자튀김", "price": 8000},
@@ -475,6 +555,15 @@ def _migrate(conn: Connection) -> None:
                 conn.execute(f"ALTER TABLE users ADD COLUMN {column} {ddl[conn.dialect]}")
 
 
+def _migrate_categories(conn: Connection) -> None:
+    """예전 5종 카테고리(식당·디저트·바)를 새 6종(맛집·카페·술집)으로 옮긴다.
+
+    저장된 값은 그대로 두고 화면에서만 바꾸면 필터가 빗나간다. 그래서 DB 값을 직접 고친다.
+    """
+    for old, new in CATEGORY_ALIASES.items():
+        conn.execute("UPDATE places SET category = ? WHERE category = ?", (new, old))
+
+
 def _backfill_canonical_keys(conn: Connection) -> None:
     """기존 행(마이그레이션 전에 저장된 장소)에 정규화 키를 채운다."""
     rows = conn.execute(
@@ -495,6 +584,7 @@ def init_db(seed: bool = True) -> None:
             conn.executescript(CACHE_SCHEMA)
             _migrate(conn)
             conn.executescript(SCHEMA_INDEXES)
+        _migrate_categories(conn)
         _backfill_canonical_keys(conn)
         if seed:
             count = conn.execute("SELECT COUNT(*) AS n FROM places").fetchone()["n"]
@@ -556,7 +646,16 @@ def reset_db() -> None:
     """테스트용: 파일(또는 테이블)을 지우고 다시 만든다."""
     if database_url():
         with get_conn() as conn:
-            for table in ("places", "shared_collections", "users", "geocode_cache", "outbound_clicks"):
+            for table in (
+                "places",
+                "shared_collections",
+                "users",
+                "geocode_cache",
+                "outbound_clicks",
+                "place_photos",
+                "pin_likes",
+                "pin_comments",
+            ):
                 conn.execute(f"DROP TABLE IF EXISTS {table}")
         init_db()
         return
@@ -585,12 +684,33 @@ def _row_to_place(row: Any) -> dict[str, Any]:
             item[key] = json.loads(item[key] or "[]")
         except json.JSONDecodeError:
             item[key] = []
+    # AI 핵심 요약은 없으면 None(빈 목록이 아니라 "아직 없음").
+    raw_summary = item.get("ai_summary")
+    if raw_summary:
+        try:
+            item["ai_summary"] = json.loads(raw_summary)
+        except json.JSONDecodeError:
+            item["ai_summary"] = None
+    else:
+        item["ai_summary"] = None
     item["is_sample"] = bool(item["is_sample"])
     return item
 
 
 def _dump(value: Iterable | None) -> str:
     return json.dumps(list(value or []), ensure_ascii=False)
+
+
+def _dump_json(value: Any) -> str | None:
+    """딕트(JSON) 컬럼용 직렬화. 값이 없으면 NULL로 둔다."""
+    if value is None:
+        return None
+    if isinstance(value, str):
+        return value
+    try:
+        return json.dumps(value, ensure_ascii=False)
+    except (TypeError, ValueError):
+        return None
 
 
 def _owner_where(owner_id: str | None, column: str = "owner_id") -> tuple[str, list[Any]]:
@@ -692,6 +812,13 @@ def delete_user(user_id: str) -> dict[str, int]:
             "DELETE FROM outbound_clicks WHERE place_id IN (SELECT id FROM places WHERE owner_id = ?)",
             (user_id,),
         )
+        conn.execute(
+            "DELETE FROM place_photos WHERE owner_id = ? OR place_id IN (SELECT id FROM places WHERE owner_id = ?)",
+            (user_id, user_id),
+        )
+        # 공유 핀에 남긴 좋아요·코멘트도 계정과 함께 지운다.
+        conn.execute("DELETE FROM pin_likes WHERE liker_key = ?", (f"u:{user_id}",))
+        conn.execute("DELETE FROM pin_comments WHERE owner_id = ?", (user_id,))
         places_deleted = conn.execute("DELETE FROM places WHERE owner_id = ?", (user_id,)).rowcount or 0
         collections_deleted = (
             conn.execute("DELETE FROM shared_collections WHERE owner_id = ?", (user_id,)).rowcount or 0
@@ -720,9 +847,10 @@ def _insert(conn: Connection, data: dict[str, Any], commit: bool = True) -> dict
         "name": data["name"].strip(),
         "region": data.get("region"),
         "address": data.get("address"),
-        "category": data.get("category") or "기타",
+        "category": normalize_category(data.get("category")),
         "menus": _dump(data.get("menus")),
         "summary": data.get("summary"),
+        "ai_summary": _dump_json(data.get("ai_summary")),
         "tags": _dump(data.get("tags")),
         "note": data.get("note"),
         "rating": int(data.get("rating") or 0),
@@ -741,11 +869,11 @@ def _insert(conn: Connection, data: dict[str, Any], commit: bool = True) -> dict
     conn.execute(
         """
         INSERT INTO places (id, owner_id, canonical_place_key, name, region, address, category, menus,
-                            summary, tags, note, rating, status, lat, lng, coord_accuracy, source_url,
-                            source_text, station, source_platform, is_sample, created_at, updated_at)
+                            summary, ai_summary, tags, note, rating, status, lat, lng, coord_accuracy,
+                            source_url, source_text, station, source_platform, is_sample, created_at, updated_at)
         VALUES (:id, :owner_id, :canonical_place_key, :name, :region, :address, :category, :menus,
-                :summary, :tags, :note, :rating, :status, :lat, :lng, :coord_accuracy, :source_url,
-                :source_text, :station, :source_platform, :is_sample, :created_at, :updated_at)
+                :summary, :ai_summary, :tags, :note, :rating, :status, :lat, :lng, :coord_accuracy,
+                :source_url, :source_text, :station, :source_platform, :is_sample, :created_at, :updated_at)
         """,
         payload,
     )
@@ -786,9 +914,13 @@ def list_places(
         where.append("category = ?")
         params.append(category)
     if q:
-        where.append("(name LIKE ? OR region LIKE ? OR address LIKE ? OR note LIKE ? OR summary LIKE ? OR tags LIKE ?)")
+        # 통합 검색(Central Save): 장소명·동네·주소·한줄 메모·AI 요약·태그·원본 링크를 한 번에.
+        where.append(
+            "(name LIKE ? OR region LIKE ? OR address LIKE ? OR note LIKE ? OR summary LIKE ?"
+            " OR ai_summary LIKE ? OR tags LIKE ? OR source_url LIKE ?)"
+        )
         like = f"%{q}%"
-        params.extend([like] * 6)
+        params.extend([like] * 8)
 
     order = {
         "rating": "rating DESC, created_at DESC",
@@ -827,9 +959,23 @@ def create_place(data: dict[str, Any], owner_id: str | None = None) -> dict[str,
         return _insert(conn, payload)
 
 
+def find_place_by_key(key: str | None, owner_id: str | None = None) -> dict[str, Any] | None:
+    """정규화 키로 내 지도의 같은 가게를 찾는다(일괄 저장의 중복 건너뛰기)."""
+    if not key:
+        return None
+    owner_clause, owner_params = _owner_where(owner_id)
+    with get_conn() as conn:
+        row = conn.execute(
+            f"SELECT * FROM places WHERE canonical_place_key = ? AND {owner_clause}"
+            " ORDER BY created_at LIMIT 1",
+            [key, *owner_params],
+        ).fetchone()
+    return _row_to_place(row) if row else None
+
+
 def update_place(place_id: str, changes: dict[str, Any], owner_id: str | None = None) -> dict[str, Any] | None:
     allowed = {
-        "name", "region", "address", "category", "menus", "summary", "tags",
+        "name", "region", "address", "category", "menus", "summary", "ai_summary", "tags",
         "note", "rating", "status", "lat", "lng", "coord_accuracy", "source_url", "station",
         "source_platform",
     }
@@ -839,6 +985,10 @@ def update_place(place_id: str, changes: dict[str, Any], owner_id: str | None = 
     for key in ("menus", "tags"):
         if key in fields:
             fields[key] = _dump(fields[key])
+    if "ai_summary" in fields:
+        fields["ai_summary"] = _dump_json(fields["ai_summary"])
+    if "category" in fields:
+        fields["category"] = normalize_category(fields["category"])
     if "lat" in fields or "lng" in fields:
         fields.setdefault("coord_accuracy", "manual")
     if "name" in fields or "region" in fields or "address" in fields:
@@ -872,6 +1022,9 @@ def delete_place(place_id: str, owner_id: str | None = None) -> bool:
         deleted = cur.rowcount > 0
         if deleted:
             conn.execute("DELETE FROM outbound_clicks WHERE place_id = ?", (place_id,))
+            conn.execute("DELETE FROM place_photos WHERE place_id = ?", (place_id,))
+            conn.execute("DELETE FROM pin_likes WHERE place_id = ?", (place_id,))
+            conn.execute("DELETE FROM pin_comments WHERE place_id = ?", (place_id,))
         conn.commit()
     if deleted:
         _bump_ranking_generation()
@@ -1202,6 +1355,116 @@ def save_from_ranking(canonical_key: str, owner_id: str | None = None) -> dict[s
 
 
 # --------------------------------------------------------------------------- #
+# 장소 사진 (핀맵 보완: 음식·분위기 사진 + 한줄 메모)
+# --------------------------------------------------------------------------- #
+# 사진은 장소에 최대 5장. 본문은 base64 문자열로 두고(소형 이미지 1~2MB),
+# 응답에는 추측하기 어려운 사진 id로 만든 주소만 내보낸다(`/api/photos/{id}`).
+PHOTO_MAX_PER_PLACE = 5
+PHOTO_MAX_BYTES = 2_000_000
+PHOTO_MIME_TYPES = ("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif")
+PHOTO_CAPTION_MAX = 40
+
+PHOTO_COLUMNS = "id, place_id, mime, caption, width, height, byte_size, created_at"
+
+
+def make_photo_id() -> str:
+    """링크를 아는 사람만 볼 수 있게 추측하기 어려운 사진 id(24자 hex)."""
+    return f"ph_{secrets.token_hex(12)}"
+
+
+def photo_view(photo: dict[str, Any]) -> dict[str, Any]:
+    """사진 한 장의 응답 형태. 픽셀 데이터는 넣지 않는다."""
+    return {
+        "id": photo["id"],
+        "url": f"/api/photos/{photo['id']}",
+        "caption": photo.get("caption"),
+        "width": photo.get("width"),
+        "height": photo.get("height"),
+        "byte_size": int(photo.get("byte_size") or 0),
+        "created_at": photo["created_at"],
+    }
+
+
+def photos_for_places(place_ids: Iterable[str]) -> dict[str, list[dict[str, Any]]]:
+    """여러 장소의 사진을 한 번에 읽어 `{place_id: [photo, …]}`로 묶는다(목록 N+1 방지)."""
+    ids = [str(place_id) for place_id in dict.fromkeys(place_ids)]
+    if not ids:
+        return {}
+    placeholders = ", ".join("?" for _ in ids)
+    with get_conn() as conn:
+        rows = conn.execute(
+            f"SELECT {PHOTO_COLUMNS} FROM place_photos WHERE place_id IN ({placeholders}) "
+            f"ORDER BY created_at ASC, id ASC",
+            ids,
+        ).fetchall()
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        grouped.setdefault(row["place_id"], []).append(photo_view(dict(row)))
+    return grouped
+
+
+def count_place_photos(place_id: str) -> int:
+    with get_conn() as conn:
+        row = conn.execute("SELECT COUNT(*) AS n FROM place_photos WHERE place_id = ?", (place_id,)).fetchone()
+    return int(row["n"] or 0)
+
+
+def add_place_photo(
+    place_id: str,
+    *,
+    owner_id: str | None,
+    mime: str,
+    data_base64: str,
+    caption: str | None = None,
+    width: int | None = None,
+    height: int | None = None,
+    byte_size: int | None = None,
+) -> dict[str, Any] | None:
+    """장소 사진을 저장한다. 장소가 내 범위에 없으면 `None`(호출부가 404).
+
+    장수 제한은 여기서 다시 확인한다(라우트 검증과 별개로 동시 요청에도 5장을 넘기지 않게).
+    """
+    if get_place(place_id, owner_id=owner_id) is None:
+        return None
+    if count_place_photos(place_id) >= PHOTO_MAX_PER_PLACE:
+        raise ValueError("photo_limit")
+    photo_id = make_photo_id()
+    size = int(byte_size or max(0, len(data_base64) * 3 // 4))
+    with get_conn() as conn:
+        conn.execute(
+            """
+            INSERT INTO place_photos (id, place_id, owner_id, mime, caption, width, height, byte_size,
+                                      data_base64, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (photo_id, place_id, owner_id, mime, caption, width, height, size, data_base64, _now()),
+        )
+        conn.commit()
+        row = conn.execute(f"SELECT {PHOTO_COLUMNS} FROM place_photos WHERE id = ?", (photo_id,)).fetchone()
+    return photo_view(dict(row)) if row else None
+
+
+def get_place_photo(photo_id: str) -> dict[str, Any] | None:
+    """사진 원본(서빙용). id를 모르면 열 수 없다."""
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT id, place_id, owner_id, mime, caption, data_base64 FROM place_photos WHERE id = ?",
+            (photo_id,),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def delete_place_photo(photo_id: str, place_id: str, owner_id: str | None = None) -> bool:
+    """사진을 지운다. 장소 소유자만 지울 수 있다."""
+    if get_place(place_id, owner_id=owner_id) is None:
+        return False
+    with get_conn() as conn:
+        cur = conn.execute("DELETE FROM place_photos WHERE id = ? AND place_id = ?", (photo_id, place_id))
+        conn.commit()
+        return cur.rowcount > 0
+
+
+# --------------------------------------------------------------------------- #
 # 공유 지도·코스 (issue #11)
 # --------------------------------------------------------------------------- #
 # 짧은 공유 코드. 헷갈리는 글자(0/o/1/l/i)를 뺀 알파벳 31자 × 8자리 ≈ 40비트.
@@ -1303,8 +1566,13 @@ def delete_shared_collection(slug: str, owner_id: str | None = None) -> bool:
         cur = conn.execute(
             f"DELETE FROM shared_collections WHERE slug = ? AND {owner_clause}", [slug, *owner_params]
         )
+        deleted = cur.rowcount > 0
+        if deleted:
+            # 링크가 사라지면 핀별 좋아요·코멘트도 함께 지운다(주인 없는 반응을 남기지 않는다).
+            conn.execute("DELETE FROM pin_likes WHERE collection_slug = ?", (slug,))
+            conn.execute("DELETE FROM pin_comments WHERE collection_slug = ?", (slug,))
         conn.commit()
-        return cur.rowcount > 0
+        return deleted
 
 
 def increment_shared_collection(slug: str, field: str = "view_count") -> None:
@@ -1405,3 +1673,167 @@ def clone_shared_collection(slug: str, owner_id: str | None = None) -> dict[str,
         "skipped_count": skipped,
         "places": created,
     }
+
+
+# --------------------------------------------------------------------------- #
+# 공유 핀별 좋아요·한줄 코멘트 (핀맵 보완)
+# 좋아요는 "누가"가 아니라 "몇 개"만 다른 사람에게 보인다. 로그인 사용자는 `u:{user_id}`,
+# 비로그인 열람자는 기기가 만든 임의 키(`a:{viewer_key}`)로만 구분한다.
+# --------------------------------------------------------------------------- #
+LIKE_LIKER_MAX = 80
+PIN_COMMENT_MAX = 120
+PIN_COMMENT_AUTHOR_MAX = 20
+PIN_COMMENT_LIST_MAX = 20
+
+
+def liker_key(owner_id: str | None, viewer_key: str | None = None) -> str | None:
+    """좋아요를 누른 사람을 가리키는 키. 로그인 계정이 우선이다."""
+    if owner_id:
+        return f"u:{owner_id}"
+    key = (viewer_key or "").strip()
+    if not key:
+        return None
+    return f"a:{key[:LIKE_LIKER_MAX]}"
+
+
+def pin_like_summary(
+    slug: str, *, liker: str | None = None, place_ids: Iterable[str] | None = None
+) -> dict[str, dict[str, Any]]:
+    """공유 지도 한 장의 핀별 좋아요 수와 '내가 눌렀는지'."""
+    ids = [str(place_id) for place_id in dict.fromkeys(place_ids or [])]
+    where = "collection_slug = ?"
+    params: list[Any] = [slug]
+    if ids:
+        where += " AND place_id IN (" + ", ".join("?" for _ in ids) + ")"
+        params.extend(ids)
+    with get_conn() as conn:
+        rows = conn.execute(
+            f"SELECT place_id, COUNT(*) AS n FROM pin_likes WHERE {where} GROUP BY place_id", params
+        ).fetchall()
+        mine: set[str] = set()
+        if liker:
+            mine_rows = conn.execute(
+                f"SELECT place_id FROM pin_likes WHERE {where} AND liker_key = ?", [*params, liker]
+            ).fetchall()
+            mine = {row["place_id"] for row in mine_rows}
+    summary: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        summary[row["place_id"]] = {
+            "like_count": int(row["n"] or 0),
+            "liked_by_me": row["place_id"] in mine,
+        }
+    for place_id in ids:
+        summary.setdefault(place_id, {"like_count": 0, "liked_by_me": False})
+    return summary
+
+
+def toggle_pin_like(
+    slug: str, place_id: str, *, liker: str, liked: bool | None = None
+) -> dict[str, Any]:
+    """좋아요를 켜고/끄고/토글한다(멱등). 같은 키로 여러 번 눌러도 하나로 센다."""
+    with get_conn() as conn:
+        exists = (
+            conn.execute(
+                "SELECT 1 FROM pin_likes WHERE collection_slug = ? AND place_id = ? AND liker_key = ?",
+                (slug, place_id, liker),
+            ).fetchone()
+            is not None
+        )
+        next_liked = (not exists) if liked is None else bool(liked)
+        if next_liked and not exists:
+            conn.execute(
+                "INSERT INTO pin_likes (collection_slug, place_id, liker_key, created_at) VALUES (?, ?, ?, ?)",
+                (slug, place_id, liker, _now()),
+            )
+        elif not next_liked and exists:
+            conn.execute(
+                "DELETE FROM pin_likes WHERE collection_slug = ? AND place_id = ? AND liker_key = ?",
+                (slug, place_id, liker),
+            )
+        conn.commit()
+        row = conn.execute(
+            "SELECT COUNT(*) AS n FROM pin_likes WHERE collection_slug = ? AND place_id = ?", (slug, place_id)
+        ).fetchone()
+    return {
+        "place_id": place_id,
+        "like_count": int(row["n"] or 0),
+        "liked_by_me": next_liked,
+    }
+
+
+def pin_comment_view(comment: dict[str, Any], *, owner_id: str | None = None) -> dict[str, Any]:
+    """핀 코멘트 한 건. 작성자의 계정 정보는 내보내지 않는다(내 것일 때만 표시)."""
+    return {
+        "id": comment["id"],
+        "place_id": comment["place_id"],
+        "body": comment["body"],
+        "author_name": comment.get("author_name") or "익명",
+        "created_at": comment["created_at"],
+        "mine": bool(owner_id) and comment.get("owner_id") == owner_id,
+    }
+
+
+def add_pin_comment(
+    slug: str,
+    place_id: str,
+    body: str,
+    *,
+    owner_id: str | None = None,
+    author_name: str | None = None,
+) -> dict[str, Any]:
+    comment_id = f"pc_{uuid.uuid4().hex[:10]}"
+    name = (author_name or "").strip()[:PIN_COMMENT_AUTHOR_MAX] or None
+    with get_conn() as conn:
+        conn.execute(
+            """
+            INSERT INTO pin_comments (id, collection_slug, place_id, owner_id, author_name, body, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (comment_id, slug, place_id, owner_id, name, body, _now()),
+        )
+        conn.commit()
+    return {
+        "id": comment_id,
+        "place_id": place_id,
+        "body": body,
+        "author_name": name or "익명",
+        "created_at": _now(),
+        "mine": bool(owner_id),
+    }
+
+
+def pin_comments_for(
+    slug: str, place_ids: Iterable[str] | None = None, *, owner_id: str | None = None
+) -> dict[str, list[dict[str, Any]]]:
+    """공유 지도 핀별 코멘트 묶음(오래된 것부터 최대 20개)."""
+    ids = [str(place_id) for place_id in dict.fromkeys(place_ids or [])]
+    where = "collection_slug = ?"
+    params: list[Any] = [slug]
+    if ids:
+        where += " AND place_id IN (" + ", ".join("?" for _ in ids) + ")"
+        params.extend(ids)
+    with get_conn() as conn:
+        rows = conn.execute(
+            f"SELECT id, place_id, owner_id, author_name, body, created_at FROM pin_comments "
+            f"WHERE {where} ORDER BY created_at ASC, id ASC",
+            params,
+        ).fetchall()
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        item = dict(row)
+        grouped.setdefault(item["place_id"], []).append(pin_comment_view(item, owner_id=owner_id))
+    return {place_id: items[-PIN_COMMENT_LIST_MAX:] for place_id, items in grouped.items()}
+
+
+def delete_pin_comment(comment_id: str, *, owner_id: str | None = None, collection_owner_id: str | None = None) -> bool:
+    """코멘트를 지운다. 쓴 사람(로그인 계정) 또는 공유 지도 주인만 지울 수 있다."""
+    with get_conn() as conn:
+        row = conn.execute("SELECT id, owner_id FROM pin_comments WHERE id = ?", (comment_id,)).fetchone()
+        if row is None:
+            return False
+        mine = bool(owner_id) and row["owner_id"] == owner_id
+        if not mine and not (collection_owner_id and collection_owner_id == owner_id):
+            return False
+        conn.execute("DELETE FROM pin_comments WHERE id = ?", (comment_id,))
+        conn.commit()
+        return True

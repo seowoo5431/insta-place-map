@@ -24,15 +24,19 @@ import { FadeView, Pop } from '../components/FadeView';
 import { PressableScale } from '../components/PressableScale';
 import { EvidenceBadge } from '../components/EvidenceBadge';
 import { Field } from '../components/Field';
+import { PhotoMemoField } from '../components/PhotoMemoField';
 import { PeanutCharacter } from '../components/PeanutCharacter';
 import { SourceBadge, sourcePlatformIcon, sourcePlatformLabel } from '../components/SourceBadge';
-import { TagPicker } from '../components/TagPicker';
+import { SourcePostCard } from '../components/SourcePostCard';
+import { AISummaryCard } from '../components/AISummaryCard';
+import { TagEditor } from '../components/TagEditor';
 import { colors, radius, spacing, typography } from '../theme';
 import type { ShareReceiverState } from '../hooks/useShareReceiver';
 import { useMotionSettings } from '../hooks/useMotionSettings';
 import {
   buildPlacePayload,
   CATEGORIES,
+  MAX_TAGS,
   describeShareSource,
   formValuesFromDraft,
   needsCaptionForExtract,
@@ -51,6 +55,8 @@ import { attachNotice, decideSave, readCoordinate, undoNotice } from '../utils/s
 import { fieldEvidence, reviewSummary, type EvidenceState } from '../utils/evidence';
 import { planFeedback } from '../utils/feedback';
 import { SAVE_LABELS } from '../utils/savePath';
+import { summaryToNote } from '../utils/aiSummary';
+import { PhotoPickError, loadExpoImagePicker, pickPlacePhoto, type PickedPhoto } from '../services/photoPicker';
 import {
   elapsedLabel,
   extractPhase,
@@ -132,6 +138,10 @@ export function ShareConfirmScreen({
   const [attachedPlace, setAttachedPlace] = useState<Place | null>(null);
   const [selectedOptionKey, setSelectedOptionKey] = useState<string | null>(null);
   const [elapsedMs, setElapsedMs] = useState(0);
+  // 저장 전에 고른 사진(핀맵 보완): 저장이 끝난 뒤 장소에 붙인다.
+  const [pendingPhotos, setPendingPhotos] = useState<PickedPhoto[]>([]);
+  const [pickingPhoto, setPickingPhoto] = useState(false);
+  const [photoNotice, setPhotoNotice] = useState<string | null>(null);
   const guard = useRef(new SaveGuard()).current;
   const scrollRef = useRef<ScrollViewInstance>(null);
 
@@ -162,6 +172,8 @@ export function ShareConfirmScreen({
     setAttachedPlace(null);
     setSelectedOptionKey(null);
     setDetailsOpen(false);
+    setPendingPhotos([]);
+    setPhotoNotice(null);
   }, [state.extract]);
 
   // 받은 링크·캡션은 지우지 않고 캡션 칸에 그대로 둔다(다시 붙여넣게 하지 않는다).
@@ -225,13 +237,21 @@ export function ShareConfirmScreen({
     say(null);
   }, [say]);
 
-  const toggleTag = useCallback((tag: string) => {
-    setValues((prev) => {
-      const on = prev.tags.includes(tag);
-      if (!on && prev.tags.length >= 5) return prev;
-      return { ...prev, tags: on ? prev.tags.filter((item) => item !== tag) : [...prev.tags, tag] };
-    });
-  }, []);
+  const setTags = useCallback(
+    (tags: string[]) => {
+      setValues((prev) => ({ ...prev, tags: tags.slice(0, MAX_TAGS) }));
+      say(null);
+    },
+    [say],
+  );
+
+  // AI 요약을 한줄 메모로 옮긴다(옮긴 뒤에도 메모 칸에서 고칠 수 있다).
+  const saveSummaryAsNote = useCallback(() => {
+    const note = summaryToNote(state.extract?.draft.ai_summary);
+    if (!note) return;
+    update('note', note);
+    say('AI 요약을 한줄 메모에 넣었어요. 저장 뒤에도 고칠 수 있어요.', 'info');
+  }, [say, state.extract, update]);
 
   const applyCandidate = useCallback((item: PlaceSearchItem) => {
     if (item.lat === null || item.lng === null) return;
@@ -372,6 +392,47 @@ export function ShareConfirmScreen({
     [payloadUrl, state.payload?.caption, values.name],
   );
 
+  /** 저장 전에 사진 한 장을 고른다(아직 서버에 올리지 않고 미리보기만). */
+  const addPendingPhoto = useCallback(async () => {
+    if (pickingPhoto) return;
+    setPickingPhoto(true);
+    setPhotoNotice(null);
+    try {
+      const picked = await pickPlacePhoto(loadExpoImagePicker());
+      if (picked) setPendingPhotos((current) => [...current, picked].slice(0, 5));
+    } catch (error) {
+      setPhotoNotice(error instanceof PhotoPickError ? error.message : toUserMessage(error));
+    } finally {
+      setPickingPhoto(false);
+    }
+  }, [pickingPhoto]);
+
+  /** 저장된 장소에 고른 사진을 차례로 붙인다. 일부 실패는 알리고 저장 자체는 유지한다. */
+  const uploadPendingPhotos = useCallback(
+    async (place: Place): Promise<Place> => {
+      if (pendingPhotos.length === 0) return place;
+      let photos = place.photos ?? [];
+      let failed = 0;
+      for (const picked of pendingPhotos) {
+        try {
+          const result = await api.addPlacePhoto(place.id, {
+            data_base64: picked.base64,
+            mime: picked.mime,
+            width: picked.width,
+            height: picked.height,
+          });
+          photos = result.photos;
+        } catch {
+          failed += 1;
+        }
+      }
+      setPendingPhotos([]);
+      if (failed > 0) say(`${failed}장은 올리지 못했어요. 장소 상세에서 다시 붙여 주세요.`, 'warn');
+      return { ...place, photos, photo_count: photos.length };
+    },
+    [api, pendingPhotos, say],
+  );
+
   const save = useCallback(async () => {
     if (saving || savedPlace) return;
     // 아직 초안이 없으면 저장 대신 캡션 입력으로 안내한다.
@@ -416,6 +477,7 @@ export function ShareConfirmScreen({
       sourceUrl: payloadUrl,
       sourceText: state.payload?.sharedText ?? state.extract?.draft.source_text ?? null,
       sourcePlatform: state.extract?.source_platform ?? state.payload?.platform ?? null,
+      aiSummary: state.extract?.draft.ai_summary ?? null,
     });
     if (!built.ok) {
       guard.fail(draftKey);
@@ -428,7 +490,8 @@ export function ShareConfirmScreen({
     say(null);
     setFieldErrors({});
     try {
-      const place = await api.createPlace(built.payload);
+      const created = await api.createPlace(built.payload);
+      const place = await uploadPendingPhotos(created);
       guard.succeed(draftKey);
       setSavedPlace(place);
       onSavedCommitted?.();
@@ -452,6 +515,7 @@ export function ShareConfirmScreen({
     saving,
     state.extract,
     state.payload,
+    uploadPendingPhotos,
     values,
   ]);
 
@@ -487,7 +551,7 @@ export function ShareConfirmScreen({
     }
     setAttaching(true);
     try {
-      const updated = await api.updatePlace(duplicate.place.id, patch);
+      const updated = await uploadPendingPhotos(await api.updatePlace(duplicate.place.id, patch));
       setAttachedPlace(updated);
       say(attachNotice(patch), 'info');
       onChanged?.();
@@ -496,7 +560,7 @@ export function ShareConfirmScreen({
     } finally {
       setAttaching(false);
     }
-  }, [api, attaching, duplicate, onChanged, payloadUrl, say, state.extract, state.payload, values.note]);
+  }, [api, attaching, duplicate, onChanged, payloadUrl, say, state.extract, state.payload, uploadPendingPhotos, values.note]);
 
   const sourceText = payloadUrl ?? state.payload?.caption.slice(0, 120) ?? '공유한 내용';
 
@@ -546,7 +610,7 @@ export function ShareConfirmScreen({
           <View style={[styles.card, styles.savedCard]} accessibilityLiveRegion="polite">
             <Confetti burstKey={savedPlace.id} plan={saveFeedback.confetti} />
             <View style={styles.savedTop}>
-              <PeanutCharacter state="planting" size={76} animated={motion.animated} />
+              <PeanutCharacter state="planting" size={84} animated={motion.animated} />
               <View style={styles.savedText}>
                 <Text style={styles.savedTitle}>저장했어요</Text>
                 <Text style={styles.savedName}>{savedPlace.name}</Text>
@@ -562,6 +626,13 @@ export function ShareConfirmScreen({
               accuracy={savedPlace.coord_accuracy}
               height={116}
               highlight
+            />
+            <SourcePostCard
+              url={savedPlace.source_url ?? payloadUrl}
+              platform={savedPlace.source_platform ?? platform}
+              tone="white"
+              compact
+              style={styles.savedSource}
             />
             <View style={styles.savedActions}>
               <Button label="지도에서 보기" onPress={() => onSaved(savedPlace)} size="sm" icon="map-outline" />
@@ -599,7 +670,7 @@ export function ShareConfirmScreen({
           <FadeView replayKey="extracting">
            <View style={styles.card}>
             <View style={styles.searchingRow}>
-              <PeanutCharacter state="searching" size={78} animated={motion.animated} />
+              <PeanutCharacter state="searching" size={88} animated={motion.animated} />
               <View style={styles.searchingText}>
                 <Text style={styles.searchingTitle}>{extractPhaseTitle(phase)}</Text>
                 <Text style={styles.searchingDetail}>{extractPhaseDetail(phase)}</Text>
@@ -639,7 +710,7 @@ export function ShareConfirmScreen({
           <FadeView replayKey="canceled">
            <View style={styles.card}>
             <View style={styles.inlineHead}>
-              <PeanutCharacter state="idle" size={56} animated={motion.animated} />
+              <PeanutCharacter state="idle" size={60} animated={motion.animated} />
               <View style={styles.flex1}>
                 <Text style={styles.sectionTitle}>추출을 멈췄어요</Text>
                 <Text style={styles.sectionHint}>
@@ -659,7 +730,7 @@ export function ShareConfirmScreen({
           <FadeView replayKey="error">
            <View style={[styles.card, styles.errorCard]}>
             <View style={styles.inlineHead}>
-              <PeanutCharacter state="calm_error" size={60} animated={motion.animated} />
+              <PeanutCharacter state="calm_error" size={68} animated={motion.animated} />
               <View style={styles.flex1}>
                 <Text style={styles.errorTitle}>초안을 만들지 못했어요</Text>
                 <Text style={styles.errorBody} numberOfLines={2}>
@@ -812,13 +883,21 @@ export function ShareConfirmScreen({
                 </Text>
               ) : null}
 
-              <View style={styles.sourceFooter}>
-                <SourceBadge platform={platform} />
-                <Text style={styles.sourceFooterText} numberOfLines={1}>
-                  {payloadUrl ?? '출처 링크 없음'}
-                </Text>
-              </View>
+              {payloadUrl ? (
+                <SourcePostCard url={payloadUrl} platform={platform} tone="white" compact />
+              ) : (
+                <Text style={styles.sectionHint}>원본 링크 없이 캡션만으로 만든 초안이에요</Text>
+              )}
             </View>
+
+            {/* AI 핵심 요약(Central Save): 추천 메뉴·분위기·방문 팁 + 메모로 저장 */}
+            {state.extract.draft.ai_summary ? (
+              <AISummaryCard
+                summary={state.extract.draft.ai_summary}
+                onSaveAsNote={saveSummaryAsNote}
+                noteSaved={Boolean(values.note.trim()) && values.note.trim() === summaryToNote(state.extract.draft.ai_summary)}
+              />
+            ) : null}
 
             {/* 동명이점·여러 후보: 주소와 지도 미리보기로 고른다. */}
             {options.length > 0 ? (
@@ -980,6 +1059,19 @@ export function ShareConfirmScreen({
                     evidence={evidenceFor('menus', values.menusText.trim().length > 0)}
                     hint="이름과 가격을 띄어 쓰면 가격까지 저장돼요"
                   />
+                  <PhotoMemoField
+                    photos={[]}
+                    pending={pendingPhotos}
+                    baseUrl={api.baseUrl}
+                    note={values.note}
+                    onChangeNote={(text) => update('note', text)}
+                    showNote={false}
+                    onAdd={() => void addPendingPhoto()}
+                    onRemovePending={(index) => setPendingPhotos((current) => current.filter((_, i) => i !== index))}
+                    picking={pickingPhoto}
+                    addDisabled={Boolean(savedPlace)}
+                    hint={photoNotice ?? '사진은 저장한 뒤에도 상세 화면에서 더 붙일 수 있어요.'}
+                  />
                   <Field
                     label="메모"
                     value={values.note}
@@ -990,8 +1082,13 @@ export function ShareConfirmScreen({
                     error={fieldErrors.note ?? null}
                   />
 
-                  <Text style={styles.label}>태그 (최대 5개)</Text>
-                  <TagPicker vocabulary={vocab} selected={values.tags} onToggle={toggleTag} />
+                  <Text style={styles.label}>태그 (자유 태그, 최대 {MAX_TAGS}개)</Text>
+                  <TagEditor
+                    vocabulary={vocab}
+                    selected={values.tags}
+                    onChange={setTags}
+                    hint={`${values.tags.length}/${MAX_TAGS} · 사전에 없는 말도 그대로 저장돼요`}
+                  />
 
                   <View style={styles.row2}>
                     <View style={styles.flex1}>
@@ -1137,11 +1234,9 @@ const styles = StyleSheet.create({
   body: { padding: spacing.screen, paddingTop: spacing.sm, gap: spacing.md },
   motionHint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
   card: {
-    backgroundColor: colors.surface,
+    backgroundColor: colors.card,
     borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.line,
-    padding: spacing.lg,
+    padding: spacing.screen,
     gap: spacing.md,
   },
   sectionHead: { gap: 2 },
@@ -1151,8 +1246,6 @@ const styles = StyleSheet.create({
   sourceRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   sourceText: { ...typography.small, color: colors.inkSoft, flex: 1 },
   captionPreview: { ...typography.small, color: colors.inkFaint, lineHeight: 19 },
-  sourceFooter: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  sourceFooterText: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', flex: 1 },
   searchingRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   searchingText: { flex: 1, gap: 3 },
   searchingTitle: { ...typography.subtitle, color: colors.ink },
@@ -1163,7 +1256,7 @@ const styles = StyleSheet.create({
   progressRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   progressText: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
   inlineHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  errorCard: { backgroundColor: colors.dangerSoft, borderColor: colors.dangerSoft },
+  errorCard: { backgroundColor: colors.dangerSoft },
   errorTitle: { ...typography.subtitle, color: colors.danger },
   errorBody: { ...typography.small, color: colors.ink, lineHeight: 20 },
   errorActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
@@ -1173,11 +1266,9 @@ const styles = StyleSheet.create({
   textLinkText: { ...typography.small, color: colors.inkSoft, fontWeight: '700', textDecorationLine: 'underline' },
   captionInput: {
     minHeight: 96,
-    borderWidth: 1,
-    borderColor: colors.line,
     borderRadius: radius.md,
     padding: spacing.lg,
-    backgroundColor: colors.surfaceMuted,
+    backgroundColor: colors.surface,
     fontSize: 14,
     color: colors.ink,
     textAlignVertical: 'top',
@@ -1187,38 +1278,32 @@ const styles = StyleSheet.create({
   searchRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   searchInput: {
     flex: 1,
-    borderWidth: 1,
-    borderColor: colors.line,
     borderRadius: radius.md,
     paddingHorizontal: spacing.lg,
     paddingVertical: 12,
     fontSize: 15,
     color: colors.ink,
-    backgroundColor: colors.surfaceMuted,
+    backgroundColor: colors.surface,
   },
   locationWarn: { ...typography.micro, color: colors.warn, fontWeight: '600', lineHeight: 16 },
   option: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    borderWidth: 1,
-    borderColor: colors.line,
     borderRadius: radius.md,
     padding: spacing.md,
-    backgroundColor: colors.surfaceMuted,
+    backgroundColor: colors.surface,
   },
-  optionOn: { borderColor: colors.accent, backgroundColor: colors.accentSoft },
+  optionOn: { backgroundColor: colors.accentSoft },
   optionText: { flex: 1, gap: 2 },
   optionName: { ...typography.subtitle, fontSize: 14, color: colors.ink },
   optionMeta: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
-  duplicateCard: { backgroundColor: colors.warnSoft, borderColor: colors.warnSoft },
+  duplicateCard: { backgroundColor: colors.warnSoft },
   duplicateTitle: { ...typography.subtitle, color: colors.warn },
   duplicateBody: { ...typography.small, color: colors.ink, lineHeight: 19 },
   duplicateRecord: {
     backgroundColor: colors.surface,
     borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.line,
     padding: spacing.md,
     gap: 2,
   },
@@ -1234,30 +1319,29 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: colors.line,
     backgroundColor: colors.surface,
   },
-  categoryChipOn: { backgroundColor: colors.accentSoft, borderColor: colors.accent },
+  categoryChipOn: { backgroundColor: colors.primary },
   categoryText: { ...typography.small, color: colors.inkSoft, fontWeight: '600' },
-  categoryTextOn: { color: colors.accentDark },
+  categoryTextOn: { color: colors.onPrimary, fontWeight: '600' },
   warningsBox: { gap: 2 },
   warning: { ...typography.micro, color: colors.warn, fontWeight: '400', lineHeight: 16 },
   confidenceRow: { gap: 2, paddingHorizontal: spacing.xs },
   confidenceLabel: { ...typography.micro, color: colors.inkSoft },
-  savedCard: { backgroundColor: colors.mintSoft, borderColor: colors.mintSoft, overflow: 'hidden' },
+  savedCard: { backgroundColor: colors.mintSoft, overflow: 'hidden' },
   savedTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   savedText: { flex: 1, gap: 2 },
   savedTitle: { ...typography.title, color: colors.mintDeep },
   savedName: { ...typography.subtitle, color: colors.ink },
   savedMeta: { ...typography.small, color: colors.inkSoft },
   savedActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  savedSource: { marginTop: -4 },
   footer: {
     paddingHorizontal: spacing.screen,
     paddingTop: spacing.md,
     gap: spacing.sm,
     backgroundColor: colors.surface,
-    borderTopWidth: 1,
+    borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.line,
   },
   notice: { ...typography.micro, color: colors.inkSoft, lineHeight: 16 },

@@ -78,7 +78,7 @@ export function ShareMapScreen({ api, meta, onClose, onOpenCollection, onChanged
   const suggestedTitle = useMemo(() => {
     if (tag) return `${tag} 코스`;
     const regions = [...new Set(places.map((place) => place.region).filter(Boolean))] as string[];
-    return regions.length === 1 ? `${regions[0]} 코스` : '내 땅콩지도 전체';
+    return regions.length === 1 ? `${regions[0]} 코스` : '내 땅콩 지도 전체';
   }, [places, tag]);
 
   const effectiveTitle = titleTouched ? title : suggestedTitle;
@@ -148,8 +148,8 @@ export function ShareMapScreen({ api, meta, onClose, onOpenCollection, onChanged
           <Ionicons name="chevron-back" size={24} color={colors.ink} />
         </Pressable>
         <View style={styles.headerText}>
-          <Text style={styles.title}>내 땅콩지도 공유</Text>
-          <Text style={styles.subtitle}>링크 한 줄이면 친구가 통째로 담아요 🥜</Text>
+          <Text style={styles.title}>내 땅콩 지도 공유</Text>
+          <Text style={styles.subtitle}>링크 한 줄이면 친구가 통째로 담아요</Text>
         </View>
       </View>
 
@@ -373,37 +373,32 @@ const styles = StyleSheet.create({
   retry: { ...typography.micro, color: colors.danger, textDecorationLine: 'underline' },
   body: { padding: spacing.lg, gap: spacing.md },
   card: {
-    backgroundColor: colors.surface,
+    backgroundColor: colors.card,
     borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.line,
     padding: spacing.lg,
     gap: 6,
   },
   label: { ...typography.micro, color: colors.inkFaint },
   labelGap: { marginTop: spacing.md },
   input: {
-    borderWidth: 1,
-    borderColor: colors.line,
     borderRadius: radius.md,
     paddingHorizontal: spacing.md,
-    paddingVertical: 10,
+    paddingVertical: 12,
     fontSize: 15,
     color: colors.ink,
     backgroundColor: colors.white,
   },
   chipRow: { gap: 6, paddingVertical: 2, paddingRight: spacing.lg },
   chip: {
-    paddingHorizontal: 11,
-    paddingVertical: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
     borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: colors.line,
-    backgroundColor: colors.white,
+    backgroundColor: colors.card,
   },
-  chipOn: { backgroundColor: colors.accentSoft, borderColor: colors.accent },
+  chipOn: { backgroundColor: colors.primary },
+  chipTextOn: { color: colors.onPrimary },
   chipText: { ...typography.micro, color: colors.inkSoft, fontSize: 12 },
-  chipTextOn: { color: colors.accentDark },
+
   switchRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -419,12 +414,12 @@ const styles = StyleSheet.create({
   primaryButton: {
     marginTop: spacing.lg,
     paddingVertical: 14,
-    borderRadius: radius.md,
-    backgroundColor: colors.accent,
+    borderRadius: radius.pill,
+    backgroundColor: colors.primary,
     alignItems: 'center',
   },
   primaryButtonOff: { opacity: 0.55 },
-  primaryText: { ...typography.subtitle, color: colors.white, fontWeight: '800' },
+  primaryText: { ...typography.subtitle, color: colors.onPrimary, fontWeight: '700' },
   emptyHint: { ...typography.small, color: colors.inkFaint, marginTop: spacing.sm, textAlign: 'center' },
   resultCard: { borderColor: colors.mintSoft, backgroundColor: colors.mintSoft },
   resultHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
@@ -444,8 +439,6 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingVertical: 11,
     borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.line,
     backgroundColor: colors.white,
     alignItems: 'center',
   },
@@ -462,7 +455,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.xs,
     paddingVertical: spacing.md,
-    borderBottomWidth: 1,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.line,
   },
   shareBody: { flex: 1, gap: 2 },
@@ -472,8 +465,6 @@ const styles = StyleSheet.create({
     width: 34,
     height: 34,
     borderRadius: radius.sm,
-    borderWidth: 1,
-    borderColor: colors.line,
     backgroundColor: colors.white,
     alignItems: 'center',
     justifyContent: 'center',

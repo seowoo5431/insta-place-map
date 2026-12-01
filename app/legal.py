@@ -164,7 +164,7 @@ def _layout(base_url: str, *, title: str, description: str, active: str, body: s
         '<div class="wrap">\n'
         '  <div class="top">\n'
         f'    <a class="brand" href="{html.escape(urls["home"])}">'
-        '<span class="brand-mark" aria-hidden="true">🥜</span>'
+        '<span class="brand-mark" aria-hidden="true">❤️</span>'
         f"<span>{SITE_NAME}<small>{SITE_TAGLINE}</small></span></a>\n"
         f"    {_nav(base_url, active)}\n"
         "  </div>\n"

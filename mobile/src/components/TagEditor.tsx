@@ -1,0 +1,154 @@
+import { useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+
+import { colors, radius, spacing, touchSize, typography } from '../theme';
+import { MAX_TAGS, normalizeTag, suggestTags } from '../utils/tags';
+
+export interface TagEditorProps {
+  /** 원탭 추천 태그(서버 `GET /api/meta`의 `tags`). */
+  vocabulary: string[];
+  selected: string[];
+  onChange: (tags: string[]) => void;
+  /** 서버에 바로 저장하는 화면(상세)은 입력할 때마다가 아니라 저장 버튼을 쓴다. */
+  hint?: string;
+  max?: number;
+}
+
+/**
+ * 자유 태그 편집기(Central Save).
+ *
+ * 고른 태그는 ×로 바로 빼고, 입력창에 `웨이팅주의`처럼 사전에 없는 말을 넣어 추가한다.
+ * 추천 태그는 한 번에 눌러 넣는다(최대 8개).
+ */
+export function TagEditor({ vocabulary, selected, onChange, hint, max = MAX_TAGS }: TagEditorProps) {
+  const [draft, setDraft] = useState('');
+  const full = selected.length >= max;
+  const suggestions = suggestTags(vocabulary, selected, 12);
+
+  const add = () => {
+    const tag = normalizeTag(draft);
+    if (!tag || full || selected.includes(tag)) {
+      setDraft('');
+      return;
+    }
+    onChange([...selected, tag]);
+    setDraft('');
+  };
+
+  const toggle = (tag: string) => {
+    if (selected.includes(tag)) onChange(selected.filter((item) => item !== tag));
+    else if (!full) onChange([...selected, tag]);
+  };
+
+  return (
+    <View style={styles.wrap}>
+      <View style={styles.selectedRow}>
+        {selected.map((tag) => (
+          <Pressable
+            key={tag}
+            accessibilityRole="button"
+            accessibilityLabel={`${tag} 태그 빼기`}
+            onPress={() => toggle(tag)}
+            style={styles.chipOn}
+          >
+            <Text style={styles.chipOnText}>{tag}</Text>
+            <Ionicons name="close" size={12} color={colors.peanutDeep} />
+          </Pressable>
+        ))}
+        {selected.length === 0 ? <Text style={styles.emptyText}>아직 고른 태그가 없어요</Text> : null}
+      </View>
+
+      <View style={styles.inputRow}>
+        <TextInput
+          value={draft}
+          onChangeText={setDraft}
+          onSubmitEditing={add}
+          placeholder={full ? `태그는 ${max}개까지예요` : '태그 직접 넣기 (예: 웨이팅주의)'}
+          placeholderTextColor={colors.inkFaint}
+          style={styles.input}
+          maxLength={12}
+          autoCorrect={false}
+          returnKeyType="done"
+          accessibilityLabel="태그 직접 입력"
+          editable={!full}
+        />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="입력한 태그 넣기"
+          onPress={add}
+          disabled={full || normalizeTag(draft) === null}
+          style={[styles.addButton, full || normalizeTag(draft) === null ? styles.addButtonOff : null]}
+        >
+          <Ionicons name="add" size={18} color={colors.onPrimary} />
+        </Pressable>
+      </View>
+
+      {hint ? <Text style={styles.hint}>{hint}</Text> : null}
+
+      {suggestions.length > 0 ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.suggestRow}>
+          {suggestions.map((tag) => (
+            <Pressable
+              key={tag}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: full }}
+              onPress={() => toggle(tag)}
+              disabled={full}
+              style={[styles.chip, full ? styles.chipOff : null]}
+            >
+              <Text style={styles.chipText}>+ {tag}</Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+      ) : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  wrap: { gap: spacing.sm },
+  selectedRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  emptyText: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
+  chipOn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: radius.pill,
+    backgroundColor: colors.peanutSoft,
+  },
+  chipOnText: { ...typography.small, color: colors.peanutDeep, fontWeight: '700' },
+  inputRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  input: {
+    flex: 1,
+    minHeight: 40,
+    paddingHorizontal: 12,
+    borderRadius: radius.md,
+    backgroundColor: colors.surface,
+    color: colors.ink,
+    fontSize: 14,
+  },
+  addButton: {
+    width: 40,
+    height: 40,
+    borderRadius: radius.md,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  addButtonOff: { opacity: 0.4 },
+  hint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
+  suggestRow: { gap: 6, paddingRight: spacing.md },
+  chip: {
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface,
+    minHeight: touchSize - 8,
+    justifyContent: 'center',
+  },
+  chipOff: { opacity: 0.4 },
+  chipText: { ...typography.small, color: colors.inkSoft, fontWeight: '600' },
+});

@@ -137,7 +137,7 @@ def test_rendered_pages_escape_values():
     assert "&lt;script&gt;" in body
 
 
-def test_web_app_shell_shows_ttangkong_icon_and_name(client):
+def test_web_app_shell_shows_peanut_icon_and_name(client):
     """홈 화면 웹 앱: 아이폰 '홈 화면에 추가'에서 땅콩 아이콘·이름으로 뜨는 메타가 있다."""
     body = client.get("/").text
     assert "<title>🥜 땅콩 · 링크로 장소 저장</title>" in body
@@ -150,8 +150,8 @@ def test_web_app_shell_shows_ttangkong_icon_and_name(client):
         assert client.get(path).status_code == 200, path
 
 
-def test_share_page_has_ttangkong_cta(client, login, bearer):
-    """공유 랜닝: 받은 사람이 바로 누를 수 있는 '땅콩에 담기' CTA 와 앱 안내가 있다."""
+def test_share_page_has_peanut_cta(client, login, bearer):
+    """공유 랜닝: 받은 사람이 바로 누를 수 있는 '비트에 담기' CTA 와 앱 안내가 있다."""
     headers = bearer(login("apple", "rebrand-cta")["access_token"])
     client.post(
         "/api/places",

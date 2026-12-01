@@ -28,7 +28,7 @@ def test_create_collection_from_whole_map(client, login, bearer):
     user = login("apple", "sharer")
     headers = bearer(user["access_token"])
     _save(client, headers, name="어니언 성수", tags=["데이트"])
-    _save(client, headers, name="익선동 온천집", region="익선동", category="식당")
+    _save(client, headers, name="익선동 온천집", region="익선동", category="맛집")
 
     response = _share(client, headers)
     assert response.status_code == 201, response.text
@@ -56,7 +56,7 @@ def test_create_collection_from_whole_map(client, login, bearer):
 def test_create_collection_infers_region_and_accepts_description(client, login, bearer):
     headers = bearer(login("apple", "one-region")["access_token"])
     _save(client, headers, name="카페 A")
-    _save(client, headers, name="카페 B", category="디저트")
+    _save(client, headers, name="카페 B", category="카페")
 
     body = _share(client, headers, description="성수 골목 카페만 모았어요").json()
     assert body["region"] == "성수동"
@@ -77,7 +77,7 @@ def test_selected_place_ids_course(client, login, bearer):
 def test_region_and_tag_filters(client, login, bearer):
     headers = bearer(login("apple", "filter")["access_token"])
     _save(client, headers, name="성수 카페", tags=["데이트"])
-    _save(client, headers, name="성수 식당", category="식당", tags=["혼밥"])
+    _save(client, headers, name="성수 식당", category="맛집", tags=["혼밥"])
     _save(client, headers, name="연남 카페", region="연남동", tags=["데이트"])
 
     by_region = _share(client, headers, region="성수동").json()
@@ -86,7 +86,7 @@ def test_region_and_tag_filters(client, login, bearer):
     by_tag = _share(client, headers, tag="데이트").json()
     assert {item["name"] for item in by_tag["items"]} == {"성수 카페", "연남 카페"}
 
-    by_category = _share(client, headers, category="식당").json()
+    by_category = _share(client, headers, category="맛집").json()
     assert [item["name"] for item in by_category["items"]] == ["성수 식당"]
 
 
@@ -108,8 +108,9 @@ def test_validation_of_title_and_tag(client, login, bearer):
 
     assert client.post("/api/collections", json={"title": "   "}, headers=headers).status_code == 422
     assert client.post("/api/collections", json={"title": "x" * 61}, headers=headers).status_code == 422
-    bad_tag = client.post("/api/collections", json={"title": "코스", "tag": "없는태그"}, headers=headers)
-    assert bad_tag.status_code == 422
+    # 자유 태그: 사전 밖의 말도 공유 코스의 필터로 쓸 수 있다(빈 값·너무 긴 값만 422).
+    assert client.post("/api/collections", json={"title": "코스", "tag": "없는태그"}, headers=headers).status_code in (201, 400)
+    assert client.post("/api/collections", json={"title": "코스", "tag": "가" * 13}, headers=headers).status_code == 422
 
 
 # --------------------------------------------------------------------------- #
@@ -186,7 +187,7 @@ def test_include_notes_is_opt_in(client, login, bearer):
 def test_share_page_has_open_graph_meta(client, login, bearer):
     headers = bearer(login("apple", "og")["access_token"])
     _save(client, headers, name="어니언 성수", region="성수동")
-    _save(client, headers, name="익선동 온천집", region="성수동", category="식당")
+    _save(client, headers, name="익선동 온천집", region="성수동", category="맛집")
     body = _share(client, headers, title="성수동 데이트 코스").json()
 
     page = client.get(f"/m/{body['slug']}")
@@ -230,7 +231,7 @@ def test_clone_copies_all_places_once(client, login, bearer):
     owner = login("apple", "clone-owner")
     owner_headers = bearer(owner["access_token"])
     _save(client, owner_headers, name="어니언 성수", source_url="http://place.map.kakao.com/111", menus=[{"name": "팡도르", "price": 7000}])
-    _save(client, owner_headers, name="익선동 온천집", region="익선동", category="식당", note="웨이팅 30분")
+    _save(client, owner_headers, name="익선동 온천집", region="익선동", category="맛집", note="웨이팅 30분")
     slug = _share(client, owner_headers).json()["slug"]
 
     me = login("apple", "clone-me")
@@ -269,7 +270,7 @@ def test_clone_copies_all_places_once(client, login, bearer):
 def test_clone_skips_places_already_in_my_map(client, login, bearer):
     owner_headers = bearer(login("apple", "dedupe-owner")["access_token"])
     _save(client, owner_headers, name="어니언 성수", source_url="http://place.map.kakao.com/222")
-    _save(client, owner_headers, name="익선동 온천집", region="익선동", category="식당")
+    _save(client, owner_headers, name="익선동 온천집", region="익선동", category="맛집")
     slug = _share(client, owner_headers).json()["slug"]
 
     my_headers = bearer(login("apple", "dedupe-me")["access_token"])

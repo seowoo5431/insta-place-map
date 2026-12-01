@@ -1,6 +1,10 @@
 import type {
   AdFreeVerifyResponse,
   AuthResponse,
+  BatchCreateResponse,
+  BatchPlaceItem,
+  CaptureExtractResponse,
+  CaptureImageInput,
   Category,
   CloneCollectionResponse,
   CreateCollectionPayload,
@@ -16,16 +20,23 @@ import type {
   NearbyPlacesResponse,
   OutboundEventResponse,
   OutboundEventType,
+  PinCommentResponse,
+  PinLikeResponse,
   Place,
   PlacePatch,
   PlacePayload,
+  PlacePhotosResponse,
+  PlacePhotoUpload,
   PlaceSearchResponse,
   RankingsQuery,
   RankingsResponse,
   ListCollectionsResponse,
   RankingSaveResponse,
   RecommendationsResponse,
+  RoutePlan,
+  RoutePlanInput,
   SharedCollection,
+  SocialLoginInput,
 } from './types';
 
 /** fetch 를 그대로 쓰지 않고 최소한의 모양만 의존한다(테스트에서 가짜 구현 주입). */
@@ -74,6 +85,11 @@ export interface ExtractInput {
   url?: string | null;
   text?: string | null;
   save?: boolean;
+}
+
+/** 캡처 일괄 담기: 이미지 1~10장(서버가 형식·2MB를 다시 확인한다). */
+export interface CaptureExtractInput {
+  captures: CaptureImageInput[];
 }
 
 const DEFAULT_TIMEOUT_MS = 15_000;
@@ -160,6 +176,13 @@ export interface ApiClient {
   updatePlace(id: string, patch: PlacePatch, options?: RequestOptions): Promise<Place>;
   deletePlace(id: string, options?: RequestOptions): Promise<{ deleted: boolean; id: string }>;
   extractPlace(input: ExtractInput, options?: RequestOptions): Promise<ExtractResponse>;
+  /** 캡처(스크린샷) 1~10장에서 장소 후보를 뽑는다(OCR 없는 환경은 빈 카드 + 안내). */
+  extractCaptures(input: CaptureExtractInput, options?: RequestOptions): Promise<CaptureExtractResponse>;
+  /** 후보 여러 곳을 한 번에 저장한다(항목별 실패를 따로 알린다). */
+  createPlacesBatch(
+    items: BatchPlaceItem[],
+    options?: RequestOptions & { skipExisting?: boolean },
+  ): Promise<BatchCreateResponse>;
   searchPlaces(q: string, limit?: number, options?: RequestOptions): Promise<PlaceSearchResponse>;
   recommendations(mood?: string | null, limit?: number, options?: RequestOptions): Promise<RecommendationsResponse>;
   rankings(query?: RankingsQuery, options?: RequestOptions): Promise<RankingsResponse>;
@@ -169,8 +192,27 @@ export interface ApiClient {
   createCollection(payload: CreateCollectionPayload, options?: RequestOptions): Promise<SharedCollection>;
   /** 내가 만든 공유 링크 목록(최신 순). */
   listCollections(options?: RequestOptions): Promise<ListCollectionsResponse>;
-  /** 공유된 지도를 열람한다(로그인 없이도 가능). */
-  getCollection(slug: string, options?: RequestOptions): Promise<SharedCollection>;
+  /** 공유된 지도를 열람한다(로그인 없이도 가능). `viewerKey`는 비로그인 열람자의 기기 키다. */
+  getCollection(slug: string, options?: RequestOptions & { viewerKey?: string | null }): Promise<SharedCollection>;
+  /** 공유 핀에 하트를 누른다(본문이 없으면 토글). */
+  likeSharedPlace(
+    slug: string,
+    placeId: string,
+    input?: { liked?: boolean | null; viewerKey?: string | null },
+    options?: RequestOptions,
+  ): Promise<PinLikeResponse>;
+  /** 공유 핀에 한줄 코멘트를 남긴다. */
+  commentSharedPlace(
+    slug: string,
+    placeId: string,
+    input: { body: string; authorName?: string | null; viewerKey?: string | null },
+    options?: RequestOptions,
+  ): Promise<PinCommentResponse>;
+  /** 장소에 음식·분위기 사진을 붙인다(장소당 5장). */
+  addPlacePhoto(placeId: string, payload: PlacePhotoUpload, options?: RequestOptions): Promise<PlacePhotosResponse>;
+  deletePlacePhoto(placeId: string, photoId: string, options?: RequestOptions): Promise<PlacePhotosResponse>;
+  /** 저장한 장소 2곳 이상으로 최적 방문 순서·거리·시간을 계산한다. */
+  planRoute(input: RoutePlanInput, options?: RequestOptions): Promise<RoutePlan>;
   /** 공유 폐기(소유자만). */
   deleteCollection(slug: string, options?: RequestOptions): Promise<DeleteCollectionResponse>;
   /** 공유된 코스를 내 지도에 통째로 담는다(중복은 건너뛴다). */
@@ -178,6 +220,10 @@ export interface ApiClient {
   loginGuest(displayName?: string | null, options?: RequestOptions): Promise<AuthResponse>;
   loginApple(identityToken: string, options?: AuthOptions): Promise<AuthResponse>;
   loginGoogle(idToken: string, options?: AuthOptions): Promise<AuthResponse>;
+  /** 카카오 로그인: 인가 코드(+redirect_uri)를 서버가 카카오 API 로 교환·검증한다. */
+  loginKakao(input: SocialLoginInput, options?: RequestOptions): Promise<AuthResponse>;
+  /** 네이버 로그인: 인가 코드(+state·redirect_uri)를 서버가 네이버 API 로 교환·검증한다. */
+  loginNaver(input: SocialLoginInput, options?: RequestOptions): Promise<AuthResponse>;
   getMe(options?: RequestOptions): Promise<MeResponse>;
   deleteAccount(options?: RequestOptions): Promise<DeleteAccountResponse>;
   /**
@@ -304,6 +350,8 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
           category: query.category,
           q: query.q,
           sort: query.sort,
+          lat: query.sort === 'near' ? query.lat : null,
+          lng: query.sort === 'near' ? query.lng : null,
           limit: query.limit,
         })}`,
         { signal: opts?.signal },
@@ -332,6 +380,41 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       request<ExtractResponse>('/api/places/extract', {
         method: 'POST',
         body: { url: input.url ?? null, text: input.text ?? null, save: input.save ?? false },
+        signal: opts?.signal,
+      }),
+    extractCaptures: (input, opts) =>
+      request<CaptureExtractResponse>('/api/places/extract-captures', {
+        method: 'POST',
+        body: {
+          captures: input.captures.map((capture) => ({
+            data_base64: capture.data_base64,
+            mime: capture.mime,
+            width: capture.width ?? null,
+            height: capture.height ?? null,
+            text_hint: capture.text_hint ?? null,
+            name_hint: capture.name_hint ?? null,
+          })),
+        },
+        signal: opts?.signal,
+      }),
+    createPlacesBatch: (items, opts) =>
+      request<BatchCreateResponse>('/api/places/batch', {
+        method: 'POST',
+        body: {
+          skip_existing: opts?.skipExisting ?? true,
+          items: items.map((item) => ({
+            place: item.place,
+            photo: item.photo
+              ? {
+                  data_base64: item.photo.data_base64,
+                  mime: item.photo.mime,
+                  caption: item.photo.caption ?? null,
+                  width: item.photo.width ?? null,
+                  height: item.photo.height ?? null,
+                }
+              : null,
+          })),
+        },
         signal: opts?.signal,
       }),
     searchPlaces: (q, limit = 5, opts) =>
@@ -369,7 +452,63 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       }),
     listCollections: (opts) => request<ListCollectionsResponse>('/api/collections', { signal: opts?.signal }),
     getCollection: (slug, opts) =>
-      request<SharedCollection>(`/api/collections/${encodeURIComponent(slug)}`, { signal: opts?.signal }),
+      request<SharedCollection>(
+        `/api/collections/${encodeURIComponent(slug)}${buildQuery({ viewer_key: opts?.viewerKey })}`,
+        { signal: opts?.signal },
+      ),
+    likeSharedPlace: (slug, placeId, input = {}, opts) =>
+      request<PinLikeResponse>(
+        `/api/collections/${encodeURIComponent(slug)}/places/${encodeURIComponent(placeId)}/like`,
+        {
+          method: 'POST',
+          body: {
+            liked: input.liked ?? null,
+            viewer_key: input.viewerKey ?? null,
+          },
+          signal: opts?.signal,
+        },
+      ),
+    commentSharedPlace: (slug, placeId, input, opts) =>
+      request<PinCommentResponse>(
+        `/api/collections/${encodeURIComponent(slug)}/places/${encodeURIComponent(placeId)}/comments`,
+        {
+          method: 'POST',
+          body: {
+            body: input.body,
+            author_name: input.authorName ?? null,
+            viewer_key: input.viewerKey ?? null,
+          },
+          signal: opts?.signal,
+        },
+      ),
+    addPlacePhoto: (placeId, payload, opts) =>
+      request<PlacePhotosResponse>(`/api/places/${encodeURIComponent(placeId)}/photos`, {
+        method: 'POST',
+        body: {
+          data_base64: payload.data_base64,
+          mime: payload.mime,
+          caption: payload.caption ?? null,
+          width: payload.width ?? null,
+          height: payload.height ?? null,
+        },
+        signal: opts?.signal,
+      }),
+    deletePlacePhoto: (placeId, photoId, opts) =>
+      request<PlacePhotosResponse>(
+        `/api/places/${encodeURIComponent(placeId)}/photos/${encodeURIComponent(photoId)}`,
+        { method: 'DELETE', signal: opts?.signal },
+      ),
+    planRoute: (input, opts) =>
+      request<RoutePlan>('/api/route', {
+        method: 'POST',
+        body: {
+          place_ids: input.placeIds,
+          start: input.start ?? null,
+          mode: input.mode ?? 'walk',
+          return_to_start: input.returnToStart ?? false,
+        },
+        signal: opts?.signal,
+      }),
     deleteCollection: (slug, opts) =>
       request<DeleteCollectionResponse>(`/api/collections/${encodeURIComponent(slug)}`, {
         method: 'DELETE',
@@ -403,6 +542,30 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
           id_token: idToken,
           display_name: opts?.displayName ?? null,
           email: opts?.email ?? null,
+        },
+        signal: opts?.signal,
+      }),
+    loginKakao: (input, opts) =>
+      request<AuthResponse>('/api/auth/kakao', {
+        method: 'POST',
+        body: {
+          code: input.code,
+          redirect_uri: input.redirectUri,
+          state: input.state ?? null,
+          display_name: input.displayName ?? null,
+          email: input.email ?? null,
+        },
+        signal: opts?.signal,
+      }),
+    loginNaver: (input, opts) =>
+      request<AuthResponse>('/api/auth/naver', {
+        method: 'POST',
+        body: {
+          code: input.code,
+          redirect_uri: input.redirectUri,
+          state: input.state ?? null,
+          display_name: input.displayName ?? null,
+          email: input.email ?? null,
         },
         signal: opts?.signal,
       }),

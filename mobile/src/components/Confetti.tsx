@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 
-import { colors, motion } from '../theme';
+import { motion } from '../theme';
 import { confettiParticles, confettiTotalDuration, type FeedbackPlan } from '../utils/feedback';
 
 /**
@@ -19,7 +19,8 @@ export interface ConfettiProps {
   style?: StyleProp<ViewStyle>;
 }
 
-const PARTICLE_COLORS = [colors.peanut, colors.coral, colors.mint, colors.grape] as const;
+// 축하는 색을 줄이고 톤만 남긴다 — 민트 · 크림 · 세이지 · 라일락.
+const PARTICLE_COLORS = ['#F3C36B', '#FFD9A0', '#A7DCC5', '#C9C2F0'] as const;
 
 export function Confetti({ burstKey, plan, style }: ConfettiProps) {
   const enabled = plan?.enabled ?? true;

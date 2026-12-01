@@ -5,14 +5,14 @@
 (() => {
   'use strict';
 
-  const CATEGORY_EMOJI = { 식당: '🍽️', 카페: '☕', 디저트: '🍰', 바: '🍷', 기타: '📍' };
+  const CATEGORY_EMOJI = { 맛집: '🍽️', 카페: '☕', 술집: '🍷', 쇼핑: '🛍️', 숙소: '🛏️', 기타: '📍' };
   const FILTERS = [
     { key: 'all', label: '전체' },
     { key: 'status:before', label: '가고 싶은 곳' },
     { key: 'status:visited', label: '다녀온 곳' },
     { key: 'category:카페', label: '카페' },
-    { key: 'category:식당', label: '맛집' },
-    { key: 'category:디저트', label: '디저트' },
+    { key: 'category:맛집', label: '맛집' },
+    { key: 'category:술집', label: '술집' },
     { key: 'tag:데이트', label: '데이트' },
     { key: 'tag:혼밥', label: '혼밥' },
   ];
@@ -1005,7 +1005,7 @@
   function renderRankingFilters() {
     if (!els.rankingCategoryChips) return;
     renderRankingPeriod();
-    const categories = state.meta ? state.meta.categories : ['식당', '카페', '디저트', '바', '기타'];
+    const categories = state.meta ? state.meta.categories : ['맛집', '카페', '술집', '쇼핑', '숙소', '기타'];
     els.rankingCategoryChips.innerHTML = ['', ...categories]
       .map((category) => {
         const on = (state.ranking.category || '') === category;
@@ -1081,7 +1081,7 @@
           .join('');
         const savedButton = item.already_saved
           ? `<button type="button" class="btn btn-sm btn-saved" data-save-key="${escapeHtml(item.key)}" data-saved="1" disabled>담김 ✓</button>`
-          : `<button type="button" class="btn btn-primary btn-sm" data-save-key="${escapeHtml(item.key)}">🥜 담기</button>`;
+          : `<button type="button" class="btn btn-primary btn-sm" data-save-key="${escapeHtml(item.key)}">❤️ 담기</button>`;
         const placeAttr = item.my_place_id ? ` data-place-id="${escapeHtml(item.my_place_id)}"` : '';
         return `<article class="rank-card${top}"${placeAttr}>
           <div class="rank-badge rank-${item.rank}${item.sponsored ? ' rank-ad' : ''}">${item.sponsored ? '광고' : item.rank}</div>
@@ -1118,7 +1118,7 @@
         item.already_saved = true;
         item.my_place_id = result.place_id;
       }
-      toast(result.created ? `"${result.place.name}" 땅콩에 담았어요 🥜` : `"${result.place.name}"은 이미 내 땅콩지도에 있어요`);
+      toast(result.created ? `"${result.place.name}" 땅콩에 담았어요 🥜` : `"${result.place.name}"은 이미 내 땅콩 지도에 있어요`);
       await refresh();
       renderRankingFilters();
       renderRankings();
@@ -1154,7 +1154,7 @@
     const url = els.urlInput.value.trim();
     const text = els.textInput.value.trim();
     if (!url && !text) {
-      toast('링크나 캡션을 먼저 넣어 주세요 🥜');
+      toast('링크나 캡션을 먼저 넣어 주세요 ❤️');
       els.urlInput.focus();
       return;
     }
@@ -1181,7 +1181,7 @@
     const draft = data.draft;
     const review = new Set(data.needs_review || []);
     state.draftCoordSource = null;
-    const categoryOptions = (state.meta ? state.meta.categories : ['식당', '카페', '디저트', '바', '기타'])
+    const categoryOptions = (state.meta ? state.meta.categories : ['맛집', '카페', '술집', '쇼핑', '숙소', '기타'])
       .map((category) => `<option value="${category}"${category === draft.category ? ' selected' : ''}>${category}</option>`)
       .join('');
     const tagVocab = state.meta ? state.meta.tags : [];
@@ -1292,7 +1292,7 @@
       </div>
       <div class="draft-actions">
         <button type="button" class="btn btn-ghost" id="draftCancel">취소</button>
-        <button type="button" class="btn btn-primary" id="draftSave">땅콩 심기 🥜</button>
+        <button type="button" class="btn btn-primary" id="draftSave">땅콩 담기 🥜</button>
       </div>`;
 
     $$('.tag-option', els.draftForm).forEach((button) =>
@@ -1320,7 +1320,7 @@
         }
         els.textInput.scrollIntoView({ block: 'center', behavior: 'smooth' });
         els.textInput.focus();
-        toast('캡션을 붙여넣고 다시 땅콩 심기를 눌러 주세요');
+        toast('캡션을 붙여넣고 다시 땅콩 담기를 눌러 주세요');
       });
     }
     $$('.candidate-chip', els.draftForm).forEach((chip) =>
@@ -1478,7 +1478,7 @@
     button.disabled = true;
     try {
       const saved = await api('/api/places', { method: 'POST', body: payload });
-      toast(`"${saved.name}" 땅콩 심었어요 🥜`);
+      toast(`"${saved.name}" 땅콩에 담았어요 🥜`);
       els.draftResult.hidden = true;
       els.draftForm.innerHTML = '';
       els.urlInput.value = '';
@@ -1516,7 +1516,7 @@
     if (scope === 'filter' && kind === 'status' && value === 'before') return '가고 싶은 곳 모음';
     const regions = [...new Set(sharePlaces(scope).map((place) => place.region).filter(Boolean))];
     if (regions.length === 1) return `${regions[0]} 코스`;
-    return '내 땅콩지도';
+    return '내 땅콩 지도';
   }
 
   async function copyText(value) {
@@ -1576,7 +1576,7 @@
       <div class="sheet-top">
         <div>
           <p class="draft-eyebrow">공유</p>
-          <h2 class="sheet-title">내 땅콩지도 공유하기</h2>
+          <h2 class="sheet-title">내 땅콩 지도 공유하기</h2>
         </div>
         <button type="button" class="sheet-close" aria-label="닫기">✕</button>
       </div>
@@ -1592,7 +1592,7 @@
         <div class="draft-field wide">
           <span>공유 범위</span>
           <div class="segmented" id="shareScope">
-            <button type="button" data-scope="all" class="${state.share.scope === 'all' ? 'is-on' : ''}">내 땅콩지도 전체 ${allCount}곳</button>
+            <button type="button" data-scope="all" class="${state.share.scope === 'all' ? 'is-on' : ''}">내 땅콩 지도 전체 ${allCount}곳</button>
             <button type="button" data-scope="filter" class="${state.share.scope === 'filter' ? 'is-on' : ''}">${escapeHtml(scopeLabel)}</button>
           </div>
         </div>
@@ -1602,7 +1602,7 @@
         </label>
         <div class="sheet-actions">
           <button type="button" class="btn btn-ghost" id="shareCancel">취소</button>
-          <button type="button" class="btn btn-primary" id="shareCreate">땅콩지도 링크 만들기 🥜</button>
+          <button type="button" class="btn btn-primary" id="shareCreate">땅콩 지도 링크 만들기 🥜</button>
         </div>
       </div>
       <div id="shareResult" ${result ? '' : 'hidden'}></div>
@@ -1689,10 +1689,10 @@
       state.share.result = data;
       state.share.title = title;
       renderShareSheet({ title, description: form.description, includeNotes: form.includeNotes });
-      toast('땅콩지도 공유 링크를 만들었어요 🥜');
+      toast('땅콩 지도 공유 링크를 만들었어요 ❤️');
     } catch (err) {
       button.disabled = false;
-      button.textContent = '땅콩지도 링크 만들기 🥜';
+      button.textContent = '땅콩 지도 링크 만들기 🥜';
       toast(err.message);
     }
   }
@@ -1749,7 +1749,7 @@
 
   function confirmShareDelete(slug, title) {
     els.dialogTitle.textContent = `"${title}" 공유를 폐기할까요?`;
-    els.dialogBody.textContent = '링크가 바로 열리지 않게 됩니다. 내 땅콩지도에 담긴 장소는 그대로 남아요.';
+    els.dialogBody.textContent = '링크가 바로 열리지 않게 됩니다. 내 땅콩 지도에 담긴 장소는 그대로 남아요.';
     els.dialogBackdrop.hidden = false;
     $('#dialogCancel').onclick = closeDialog;
     $('#dialogConfirm').onclick = async () => {
@@ -1978,7 +1978,7 @@
         <label class="draft-field"><span>지역</span><input type="text" id="editRegion" value="${escapeHtml(place.region || '')}" /></label>
         <label class="draft-field"><span>카테고리</span>
           <select id="editCategory">
-            ${['식당', '카페', '디저트', '바', '기타'].map((category) => `<option value="${category}"${category === place.category ? ' selected' : ''}>${category}</option>`).join('')}
+            ${['맛집', '카페', '술집', '쇼핑', '숙소', '기타'].map((category) => `<option value="${category}"${category === place.category ? ' selected' : ''}>${category}</option>`).join('')}
           </select>
         </label>
         <label class="draft-field wide"><span>대표 메뉴</span><textarea id="editMenus" rows="3">${escapeHtml(menuText)}</textarea></label>

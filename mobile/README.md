@@ -1,6 +1,6 @@
 # 🥜 땅콩 모바일 앱 (Expo + TypeScript)
 
-인스타그램에서 **공유하기 → 땅콩**을 누르면 앱이 열리며 장소 초안이 뜨고, 확인 후 저장하면 내 지도에 핀이 꽂힌다.
+인스타그램에서 **공유하기 → 땅콩**를 누르면 앱이 열리며 장소 초안이 뜨고, 확인 후 저장하면 내 지도에 핀이 꽂힌다.
 이 폴더는 iOS Share Extension 과 Android 공유 인텐트를 모두 같은 코드로 처리한다.
 
 > 백엔드는 이 저장소의 FastAPI(`app/`)를 그대로 쓴다. API 계약은 [`docs/api.md`](../docs/api.md).
@@ -74,12 +74,17 @@ App Store 4.8(Apple 로그인)과 5.1.1(v)(앱 안에서 계정 삭제)을 채�
 |---|---|---|
 | 토큰 저장 | `src/services/authStorage.ts` | `expo-secure-store`(iOS 키체인 / Android 암호화 저장소)에 토큰+사용자를 JSON 한 덩어리로 저장. 깨졌거나 만료됐으면 조용히 지우고 `null`. 테스트는 메모리 어댑터 주입 |
 | 세션 복원 | `src/services/session.ts` | 앱 시작 시 `GET /api/auth/me` 로 확인. **401 이면 저장본 삭제 후 로그인 화면**, 네트워크 오류면 로그아웃시키지 않고 저장본으로 계속 |
-| 로그인 | `src/screens/LoginScreen.tsx` | Apple(iOS) · Google(idToken 콜백) · 로그인 없이 체험(`POST /api/auth/guest`) · 하단 `/privacy`·`/terms`·`/support` |
+| 로그인 | `src/screens/LoginScreen.tsx` | 카카오(노랑) · 네이버(그린) · Apple(iOS) · Google · 둘러보기(`POST /api/auth/guest`) · 하단 `/privacy`·`/terms`·`/support` |
 | 계정 | `src/screens/AccountScreen.tsx` | 로그인 방식·이름/이메일·저장 수·광고 제거 상태, 로그아웃, **계정 및 모든 데이터 삭제**(확인 후 `DELETE /api/auth/me` → 키체인 삭제 → 로그인 화면) |
 | 401 전역 처리 | `src/api/client.ts` `setUnauthorizedHandler` | 어느 요청이든 401 이면 앱이 세션을 지우고 로그인 화면으로 이동 |
+| 소셜 로그인 어댑터 | `src/services/authProviders.ts` · `oauthRedirect.ts` | 인가 URL → 시스템 브라우저 → `pinmap://auth/{provider}` 딥링크. **새 네이티브 모듈 없이** `expo-linking` 만 쓴다 |
 
 - **Apple**: `ios.usesAppleSignIn: true` + `expo-apple-authentication`. Xcode 에서 `com.seowoo.pinmap` App ID 에 *Sign in with Apple* capability 가 켜져 있어야 실기기에서 동작한다(EAS 가 entitlement 를 만든다).
-- **Google**: OAuth 클라이언트 ID 는 저장소에 넣지 않는다. host 가 `createCallbackGoogleSignIn(async () => ({ idToken, displayName, email }))` 로 어댑터를 넘기면 버튼이 활성화되고, 넘기지 않으면 "아직 연결되지 않았어요" 안내만 보여 준다(가짜 로그인 없음).
+- **카카오·네이버**: `expo-linking` 으로 인가 URL 을 열고 돌아온 **인가 코드**를 서버(`POST /api/auth/kakao|naver`)가 카카오·네이버 API 로 교환·검증한다. 시크릿은 앱에 넣지 않는다.
+  빌드에 클라이언트 id 를 넣는다: `EXPO_PUBLIC_KAKAO_CLIENT_ID`(REST 키) · `EXPO_PUBLIC_NAVER_CLIENT_ID`. 없으면 버튼은 "아직 준비되지 않았어요" 안내만 보여 준다(가짜 로그인 없음).
+  콘솔 Redirect URI 는 `pinmap://auth/kakao` · `pinmap://auth/naver`(다르면 `EXPO_PUBLIC_KAKAO_REDIRECT_URI` 로 바꾼다).
+- **Google**: `EXPO_PUBLIC_GOOGLE_CLIENT_ID` 로 `response_type=id_token` 인가 URL 을 열고, 돌아온 idToken 을 기존 `POST /api/auth/google` 이 JWKS 로 검증한다. `createCallbackGoogleSignIn(...)` 로 다른 흐름을 주입할 수도 있다.
+- 커스텀 스킴 딥링크를 받으려면 dev-client·배포 빌드가 필요하다(Expo Go 는 `exp://` 스킴이라 `pinmap://` 로 돌아오지 못한다).
 - 게스트 토큰도 같은 키체인에 저장되므로 앱을 다시 열면 그대로 이어진다.
 
 ## 4. EAS 빌드 · TestFlight · OTA
@@ -147,8 +152,19 @@ mobile/
     hooks/usePlaces.ts        지도·목록 데이터
     hooks/useMeta.ts          태그·기분 메타
     screens/ShareConfirmScreen.tsx  초안 확인·수정·저장(캡션 대체 흐름 포함)
-    screens/HomeScreen.tsx    지도/목록, 필터, 검색
-    screens/PlaceDetailScreen.tsx   별점·방문 상태·메모·삭제 + 카카오·네이버 길찾기·제휴 링크
+    screens/HomeScreen.tsx    핀맵 스타일 지도/목록, 카테고리·자유 태그 필터, 통합 검색, 최신순/가까운 순, 핀 미리보기 카드
+    screens/CaptureBatchScreen.tsx 캡처로 담기(스크린샷 최대 10장 → 후보 카드 → 한 번에 저장)
+    components/AISummaryCard.tsx  AI 핵심 요약(한 줄 + 추천 메뉴·분위기·방문 팁) + 메모로 저장
+    components/TagEditor.tsx      자유 태그 편집(직접 입력·원탭 추천·× 빼기, 최대 8개)
+    services/currentLocation.ts   가까운 순 정렬용 현재 위치 1회 조회(거부·실패는 폴백)
+    utils/tags.ts · utils/nearSort.ts · utils/captureBatch.ts · utils/aiSummary.ts  위 기능의 순수 규칙
+    screens/PlaceDetailScreen.tsx   별점·방문 상태·메모·사진·카테고리 원탭 변경·위치 수정 + 카카오·네이버 길찾기·제휴 링크
+    screens/RoutePlannerScreen.tsx  동선 짜기(장소 고르기·출발지·도보/차·순서 핀·연결선·구간 링크)
+    components/PhotoMemoField.tsx   사진 썸네일 + 한줄 메모(저장·상세 공용)
+    components/LocationFixSheet.tsx 위치·주소 재검색 + 지도 핀 드래그 수정
+    components/PlaceMap.tsx        Apple/Google 지도 + 카테고리 핀·내 위치·전체 보기·플로팅 컨트롤
+    services/photoPicker.ts        expo-image-picker 래퍼(권한·2MB·5장 제한)
+    services/viewerKey.ts          공유 지도 좋아요용 비로그인 기기 키
     screens/RankingScreen.tsx  인기 랭킹(기간·카테고리 필터, 1탭 내 지도 담기)
     screens/RecommendationScreen.tsx 기분 추천 + 광고 제거 구매 카드
     screens/ReminderSettingsScreen.tsx 근처 알림 설정(반경·조용한 시간·하루 한도·내 주변 확인)
@@ -180,7 +196,7 @@ mobile/
 
 ```bash
 npm run typecheck   # tsc --noEmit (strict)
-npm test            # node:test — API 클라이언트·세션 복원·로그인/계정 삭제·공유 입력·중복 저장 가드·근처 알림·길찾기/결제 로직 + 디자인 토큰 대비·모션·저장 탭 수 (197개)
+npm test            # node:test — API 클라이언트·세션 복원·로그인/계정 삭제·카카오·네이버 인가 URL/딥링크 해석·공유 입력·중복 저장 가드·근처 알림·길찾기/결제·동선·사진·좋아요 로직 + 자유 태그·가까운 순·캡처 일괄 담기·AI 요약 + 디자인 토큰 대비·모션·저장 탭 수 (304개)
 npx expo config --type public   # app.config.ts(eas 프로필 env·updates)가 깨지지 않는지
 ```
 
@@ -189,11 +205,16 @@ npx expo config --type public   # app.config.ts(eas 프로필 env·updates)가 �
 
 ## 7. 알려진 한계
 
-- 인증 UI·토큰 저장·계정 삭제는 붙었다(issue #4). 남은 것은 **실기기 빌드에서** Apple 로그인과 삭제 흐름을 눌러 보는 것 — 서명·capability 가 필요해 자동 검사로는 확인할 수 없다.
-- Google 로그인은 host 가 넘기는 idToken 콜백이 비어 있으면 비활성 안내만 보여 준다(expo-auth-session 등 OAuth 연결은 빌드 설정과 함께 붙인다).
+- 인증 UI·토큰 저장·계정 삭제는 붙었다(issue #4). 카카오·네이버는 인가 코드 교환을 서버가 하므로 시크릿 없이 동작한다 — 실기기 빌드에서 실제 로그인은 **콘솔 설정(Redirect URI·동의항목)** 이 있어야 끝난다.
+- 계정 삭제 흐름은 실기기 빌드에서 Apple 서명·capability 가 필요해 자동 검사로는 끝까지 확인할 수 없다.
 - 광고 제거 결제는 계정(`users.ad_free`)에 귀속되므로 로그인 후에만 적용된다. 로그인 전에는 구매 시트가 서버의 `401` 안내를 보여 준다.
+- 사진 선택은 Expo Go에 포함된 `expo-image-picker`로 동작하고, 앨범 권한·2MB·장소당 5장을 앱에서 먼저 확인한다.
 - AdMob SDK는 아직 붙이지 않았다. `PINMAP_ADMOB_ENABLED=false`(기본)면 광고 대신 '광고 없는 클린 모드' 안내만 보이고, 켜면 배너 자리(광고 배지)만 유지한다.
-- 서버 멱등 키가 없어 중복 저장은 앱 안의 가드로만 막는다.
+- 서버 멱등 키가 없어 중복 저장은 앱 안의 가드로만 막는다(캡처 일괄 담기는 서버가 `canonical_place_key`로 건너뛴다).
+- 캡처의 글자 읽기(OCR)는 이 컨테이너에 엔진이 없어 **서버에서 건너뛴다**. 앱은 `text_hint`/`name_hint` 또는 빈 카드로 폴백하고,
+  카드에서 상호명을 넣어 저장한다. `CAPTURE_OCR=auto` + tesseract가 있는 배포 환경에서는 같은 경로로 글자를 읽는다.
+- AI 핵심 요약은 외부 LLM 없이 규칙·패턴으로 만든다(같은 입력 → 같은 결과). LLM을 붙여도 응답 모양(`headline`+`bullets`)은 같다.
+- 가까운 순의 거리는 직선 거리다(도로 거리·이동 시간 아님). 위치를 거부하면 지도 중심 좌표로 정렬한다.
 - Android 네이티브 지도는 Google Maps 키가 있을 때만 켜지고, 없으면 좌표 기반 도식 지도로 보여 준다(iOS 는 Apple Maps, 키 불필요).
 - 실기기 공유 시트 검증(위 2장)은 서명된 개발 빌드가 있어야 해서 이 저장소의 자동 검사로는 확인할 수 없다.
 - 근처 알림(지오펜스)은 네이티브 모듈이라 **Expo Go에서는 동작하지 않는다**. `npx expo prebuild` + `expo run:ios|android`(개발 빌드)에서 위치를 "항상 허용"으로 두고 300m 안에 들어가 확인한다. iOS 지역 감시는 앱당 20개라 가까운 순으로 20곳만 등록한다.
@@ -201,12 +222,18 @@ npx expo config --type public   # app.config.ts(eas 프로필 env·updates)가 �
 ## 8. 디자인 시스템과 모션
 
 - **토큰 하나**: 색·글자·모서리·여백·모션은 `src/theme/tokens.ts` 에만 있다. 화면에서 색을 새로 만들지 않는다.
-  크림 바탕 + 땅콩 노랑 한 색, 액센트는 코랄·민트 두 색만. 노랑 위 흰 글자는 대비가 1.5:1 이라 쓰지 않는다(글자는 `#3B2A00`).
-  `npm test` 의 `theme.test.ts` 가 글자 대비를 WCAG AA(4.5:1)로 검사한다.
+  순백(`#FFFFFF`) 바탕에 카드·입력은 테두리 없는 라이트그레이(`#F6F7F9`) 면, 글자는 딥 차콜(`#191F28`)·슬레이트(`#4E5968`).
+  포인트는 앰버(`#F59E0B`) 한 색이고, 글자·아이콘으로 쓸 때는 흰 바탕에서도 읽히는 진한 허니(`#9E5F00`)를 쓴다.
+  채움 버튼은 딥 차콜 + 흰 글자. `npm test` 의 `theme.test.ts` 가 글자 대비를 WCAG AA(4.5:1)로 검사한다.
+- **캐릭터는 그림 한 장**: `src/components/PeanutCharacter.tsx` 는 도형 조립 대신 `assets/peanut-{idle,searching,planting,error}.png`
+  (투명 배경 2D 일러스트)를 그리고, 상태별로 scale·rotate·opacity 만 움직인다. 그림을 바꾸려면 `PEANUT_STATE_IMAGES` 만 고치면 된다.
 - **한 화면에 강조 하나**: 채움 버튼(`Button variant="primary"`, 하단 독의 `담기`)은 화면당 하나. 나머지는 `secondary`·`ghost`.
   홈의 부차 기능(근처 알림·사용법·계정·새로고침)은 시트의 `⋯` 안에 접어 둔다.
 - **저장까지 2~3탭**: 공유 시트에서 넘어오면 `내 지도에 저장` 1탭, 홈에서 직접은 `담기 → 붙여넣고 초안 만들기 → 내 지도에 저장` 3탭.
   탭 수는 `utils/savePath.ts` 가 정하고 `savePath.test.ts` 가 고정한다. 늘리려면 테스트를 먼저 고친다.
+- **로그인 첫 인사**: 로그인·회원가입 화면의 땅콩이는 0.9초 서 있다가 **엉덩이춤**(좌우 스웨이 `translateX`+`rotate`,
+  박자마다 `translateY` 바운스와 `scaleX`/`scaleY` 스쿼시-스트레치)을 1.2초 추고 숨쉬기로 돌아간다.
+  `PeanutCharacter dance` 한 prop 이고, 기기 '동작 줄이기'면 추지 않는다(`characterAnimation.test.ts`가 숫자로 고정).
 - **행동에 대한 반응만**: 상시 루프 애니메이션은 없다. 누르면 90ms 눌림, 화면·시트 진입 150~250ms, 저장 성공은 폭죽 1회(1.2초·최대 18알) + 저장 카드.
   기기 '동작 줄이기'나 앱 토글(`useMotionSettings`)이 켜지면 장식 모션만 멈추고 저장·되돌리기·후보 선택은 그대로 동작한다(공유 확인 화면의 토글이 앱 전체에 적용된다).
 - **햅틱 없음**: `expo-haptics` 가 설치되어 있지 않고 새 네이티브 모듈 추가 금지라 진동 피드백은 넣지 않았다(눌림·색·스케일로만 반응).

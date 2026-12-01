@@ -16,7 +16,7 @@ export function EmptyState({ icon = 'pin-outline', title, body, actionLabel, onA
   return (
     <View style={styles.wrapper}>
       <View style={styles.iconCircle}>
-        <Ionicons name={icon} size={22} color={colors.peanutDeep} />
+        <Ionicons name={icon} size={22} color={colors.inkSoft} />
       </View>
       <Text style={styles.title}>{title}</Text>
       {body ? <Text style={styles.body}>{body}</Text> : null}
@@ -35,7 +35,7 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: colors.peanutSoft,
+    backgroundColor: colors.card,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 4,

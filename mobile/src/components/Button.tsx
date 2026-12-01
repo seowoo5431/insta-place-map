@@ -18,8 +18,8 @@ export interface ButtonProps {
 }
 
 /**
- * 버튼. 화면마다 강조색은 하나만 — `primary`(땅콩 노랑)는 각 화면에 하나만 둔다.
- * 나머지는 `secondary`(조용한 테두리)와 `ghost`(글자만)로 둔다.
+ * 버튼. 화면마다 강조는 하나만 — `primary`(딥 차콜 채움)는 각 화면에 하나만 둔다.
+ * 나머지는 `secondary`(라이트그레이 면, 테두리 없음)와 `ghost`(글자만)로 둔다.
  */
 export function Button({
   label,
@@ -63,9 +63,9 @@ export function Button({
 }
 
 const PALETTE: Record<Variant, { bg: string; fg: string; border: string }> = {
-  // 땅콩 노랑 위에는 진한 갈색 글자(대비 9:1). 노랑 위 흰 글자는 쓰지 않는다.
-  primary: { bg: colors.peanut, fg: colors.onPeanut, border: colors.peanut },
-  secondary: { bg: colors.surface, fg: colors.ink, border: colors.line },
+  // 주 행동은 딥 차콜 채움 + 흰 글자(대비 15:1). 앰버는 배지·캐릭터에만 쓴다.
+  primary: { bg: colors.primary, fg: colors.onPrimary, border: colors.primary },
+  secondary: { bg: colors.card, fg: colors.ink, border: colors.card },
   ghost: { bg: 'transparent', fg: colors.inkSoft, border: 'transparent' },
   danger: { bg: colors.dangerSoft, fg: colors.danger, border: colors.dangerSoft },
 };
@@ -81,7 +81,7 @@ const styles = StyleSheet.create({
   small: { paddingVertical: 9, paddingHorizontal: spacing.lg },
   fullWidth: { alignSelf: 'stretch' },
   content: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  label: { ...typography.subtitle, fontWeight: '800' },
+  label: { ...typography.subtitle, fontWeight: '700' },
   labelSmall: { fontSize: 13, fontWeight: '700' },
   inactive: { opacity: 0.45 },
 });

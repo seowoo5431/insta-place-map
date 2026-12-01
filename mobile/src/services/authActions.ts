@@ -1,6 +1,6 @@
 import type { ApiClient } from '../api/client';
 import type { DeleteAccountResponse } from '../api/types';
-import type { GoogleSignInAdapter, AppleSignInAdapter } from './authProviders';
+import type { GoogleSignInAdapter, AppleSignInAdapter, OAuthSignInAdapter } from './authProviders';
 import type { AuthStorage, StoredSession } from './authStorage';
 
 /**
@@ -57,6 +57,41 @@ export async function signInWithGoogle(
   const response = await api.loginGoogle(credential.idToken, {
     displayName: credential.displayName,
     email: credential.email,
+  });
+  return finishLogin(api, storage, response);
+}
+
+/**
+ * 카카오 로그인: 인가 코드를 받아 서버에 넘긴다(토큰 교환·사용자 확인은 서버가 카카오 API 로).
+ * 사용자가 로그인 창을 닫으면 `null`.
+ */
+export async function signInWithKakao(
+  api: ApiClient,
+  storage: AuthStorage,
+  adapter: OAuthSignInAdapter,
+): Promise<StoredSession | null> {
+  const credential = await adapter.signIn();
+  if (!credential) return null;
+  const response = await api.loginKakao({
+    code: credential.code,
+    redirectUri: credential.redirectUri,
+    state: credential.state,
+  });
+  return finishLogin(api, storage, response);
+}
+
+/** 네이버 로그인: 인가 코드+state 를 서버에 넘긴다. 취소면 `null`. */
+export async function signInWithNaver(
+  api: ApiClient,
+  storage: AuthStorage,
+  adapter: OAuthSignInAdapter,
+): Promise<StoredSession | null> {
+  const credential = await adapter.signIn();
+  if (!credential) return null;
+  const response = await api.loginNaver({
+    code: credential.code,
+    redirectUri: credential.redirectUri,
+    state: credential.state,
   });
   return finishLogin(api, storage, response);
 }

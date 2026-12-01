@@ -23,6 +23,7 @@ from typing import Any
 from urllib.parse import parse_qsl, unquote, urlencode, urlsplit, urlunsplit
 
 from . import geocode
+from .ai_summary import build_ai_summary
 from .geocode import normalize_region
 
 TAG_VOCAB = [
@@ -52,21 +53,25 @@ TAG_KEYWORDS: dict[str, str] = {
 }
 
 CATEGORY_RULES: list[tuple[str, list[str]]] = [
-    ("바", ["바", "술집", "와인", "칵테일", "이자카야", "호프", "맥주", "위스키", "하이볼", "포차", "주점"]),
-    ("디저트", ["디저트", "케이크", "빙수", "베이커리", "도넛", "마카롱", "아이스크림", "쿠키", "타르트", "젤라또"]),
-    ("카페", ["카페", "커피", "라떼", "에스프레소", "아메리카노", "브런치", "로스터리", "coffee"]),
-    ("식당", ["식당", "맛집", "파스타", "국밥", "고기", "스시", "초밥", "라멘", "우동", "냉면",
+    ("술집", ["바", "술집", "와인", "칵테일", "이자카야", "호프", "맥주", "위스키", "하이볼", "포차", "주점"]),
+    ("카페", ["카페", "커피", "라떼", "에스프레소", "아메리카노", "브런치", "로스터리", "coffee",
+            "디저트", "케이크", "빙수", "베이커리", "도넛", "마카롱", "아이스크림", "쿠키", "타르트", "젤라또"]),
+    ("맛집", ["식당", "맛집", "파스타", "국밥", "고기", "스시", "초밥", "라멘", "우동", "냉면",
             "갈비", "삼겹", "찌개", "덮밥", "정식", "스키야키", "쌀국수", "포차", "분식"]),
+    ("쇼핑", ["쇼핑", "편집샵", "편집숍", "소품샵", "플리마켓", "마켓", "백화점", "아울렛", "빈티지", "문구"]),
+    ("숙소", ["숙소", "호텔", "게스트하우스", "펜션", "리조트", "에어비앤비", "모텔", "민박"]),
 ]
 
-# 다섯 가지 표준 카테고리(식당·카페·디저트·바·기타)는 그대로 두고, 그 아래 세부 업종만 덧붙인다.
-# 기존 저장·필터 API와 호환되도록 `category` 값은 절대 늘리지 않는다.
+# 6가지 표준 카테고리(맛집·카페·술집·쇼핑·숙소·기타) 아래에 세부 업종만 덧붙인다.
+# 예전 `category` 값(식당·디저트·바)은 더 이상 쓰지 않는다(디저트는 카페 아래 세부 업종).
 CATEGORY_DETAIL_RULES: list[tuple[str, str, list[str]]] = [
-    ("술집", "바", ["술집", "이자카야", "포차", "호프", "주점", "칵테일바", "와인바", "하이볼", "사케", "오뎅"]),
-    ("베이커리", "디저트", ["베이커리", "빵집", "제과", "소금빵", "크루아상", "스콘", "베이글", "식빵", "케이크"]),
+    ("술집", "술집", ["술집", "이자카야", "포차", "호프", "주점", "칵테일바", "와인바", "하이볼", "사케", "오뎅"]),
+    ("베이커리", "카페", ["베이커리", "빵집", "제과", "소금빵", "크루아상", "스콘", "베이글", "식빵", "케이크"]),
     ("브런치", "카페", ["브런치", "에그베네딕트", "팬케이크", "프렌치토스트", "샌드위치", "토스트"]),
     ("전시·팝업", "기타", ["전시", "팝업", "팝업스토어", "갤러리", "미술관", "아트", "굿즈"]),
-    ("디저트", "디저트", ["디저트", "도넛", "마카롱", "빙수", "젤라또", "타르트", "쿠키"]),
+    ("디저트", "카페", ["디저트", "도넛", "마카롱", "빙수", "젤라또", "타르트", "쿠키"]),
+    ("쇼핑", "쇼핑", ["쇼핑", "편집샵", "편집숍", "소품샵", "플리마켓", "마켓", "빈티지"]),
+    ("숙소", "숙소", ["숙소", "호텔", "게스트하우스", "펜션", "리조트", "에어비앤비", "모텔", "민박"]),
 ]
 CATEGORY_DETAIL_ORDER = [detail for detail, _category, _words in CATEGORY_DETAIL_RULES]
 
@@ -74,12 +79,14 @@ CATEGORY_DETAIL_ORDER = [detail for detail, _category, _words in CATEGORY_DETAIL
 HASHTAG_CATEGORY_TOKENS: dict[str, tuple[str, str | None]] = {
     "카페투어": ("카페", None), "카페스타그램": ("카페", None), "카페": ("카페", None),
     "커피": ("카페", None), "로스터리": ("카페", None),
-    "맛집추천": ("식당", None), "맛집": ("식당", None), "식당": ("식당", None),
-    "디저트": ("디저트", "디저트"), "베이커리": ("디저트", "베이커리"), "빵집": ("디저트", "베이커리"),
-    "도넛": ("디저트", "디저트"), "케이크": ("디저트", "디저트"),
-    "술집": ("바", "술집"), "포차": ("바", "술집"), "이자카야": ("바", "술집"), "호프": ("바", "술집"),
-    "와인바": ("바", "술집"), "칵테일": ("바", "술집"),
+    "맛집추천": ("맛집", None), "맛집": ("맛집", None), "식당": ("맛집", None),
+    "디저트": ("카페", "디저트"), "베이커리": ("카페", "베이커리"), "빵집": ("카페", "베이커리"),
+    "도넛": ("카페", "디저트"), "케이크": ("카페", "디저트"),
+    "술집": ("술집", "술집"), "포차": ("술집", "술집"), "이자카야": ("술집", "술집"), "호프": ("술집", "술집"),
+    "와인바": ("술집", "술집"), "칵테일": ("술집", "술집"),
     "브런치": ("카페", "브런치"),
+    "쇼핑": ("쇼핑", None), "편집샵": ("쇼핑", "쇼핑"), "소품샵": ("쇼핑", "쇼핑"),
+    "숙소": ("숙소", None), "호텔": ("숙소", "숙소"), "게스트하우스": ("숙소", "숙소"),
     "팝업스토어": ("기타", "전시·팝업"), "팝업": ("기타", "전시·팝업"), "전시": ("기타", "전시·팝업"),
 }
 # 해시태그에서 지역·업종을 빼고 남은 글자가 가게명일 수도, 아닐 수도 있다. 이 말은 버린다.
@@ -487,19 +494,25 @@ def normalize_source_url(url: str | None) -> str:
 # 0-C. JSON-LD / 본문 텍스트 (일반 웹·블로그)
 # --------------------------------------------------------------------------- #
 JSON_LD_CATEGORIES: dict[str, str] = {
-    "restaurant": "식당",
-    "foodestablishment": "식당",
+    "restaurant": "맛집",
+    "foodestablishment": "맛집",
     "cafeorcoffeeshop": "카페",
     "cafe": "카페",
     "coffeeshop": "카페",
-    "bakery": "디저트",
-    "dessert": "디저트",
-    "barorpub": "바",
-    "bar": "바",
-    "winery": "바",
+    "bakery": "카페",
+    "dessert": "카페",
+    "barorpub": "술집",
+    "bar": "술집",
+    "winery": "술집",
+    "lodging": "숙소",
+    "hotel": "숙소",
+    "hostel": "숙소",
+    "resort": "숙소",
+    "store": "쇼핑",
+    "shoppingcenter": "쇼핑",
+    "clothingstore": "쇼핑",
     "localbusiness": "기타",
     "place": "기타",
-    "store": "기타",
 }
 
 BLOCK_TAG_PATTERN = re.compile(r"</?(?:p|div|br|li|h[1-6]|tr|td|section|article|header|footer)[^>]*>", re.I)
@@ -1435,9 +1448,6 @@ def _category_from(text: str) -> tuple[str, float]:
     ranked = sorted(scores.items(), key=lambda item: item[1], reverse=True)
     best, best_score = ranked[0]
     confidence = min(1.0, 0.35 + 0.2 * best_score)
-    # 카페/디저트가 동시에 나오면 디저트를 우선(더 구체적인 신호)
-    if "디저트" in scores and "카페" in scores and best_score - scores["디저트"] <= 1:
-        return "디저트", confidence
     return best, confidence
 
 
@@ -1544,7 +1554,7 @@ def _tags_from(text: str, hashtags: list[str], category: str) -> list[str]:
                 tags.append(tag)
                 break
     if not tags:
-        default = {"카페": "커피", "디저트": "디저트", "바": "술집"}.get(category)
+        default = {"카페": "커피", "술집": "술집"}.get(category)
         if default:
             tags.append(default)
     # 해시태그에 정확히 표준 태그가 있는 경우 우선
@@ -1938,6 +1948,10 @@ def extract_place(
         menus = list(json_ld["menus"])[:5]
     tags = _tags_from(raw_text, hashtags, category)
     summary = _summary_from(raw_text, name, region, category, source_label=source_label)
+    # AI 핵심 요약: 추천 메뉴·분위기·방문 팁을 한 줄 + 불릿으로(오프라인 규칙 기반).
+    ai_summary = build_ai_summary(
+        raw_text, name=name, region=region, category=category, menus=menus, summary=summary
+    )
     station_info = _station_from(raw_text)
     station = _station_label(station_info)
     price_range = _price_range_from(menus)
@@ -2046,6 +2060,7 @@ def extract_place(
         "category_detail": category_detail,
         "menus": menus,
         "summary": summary,
+        "ai_summary": ai_summary,
         "tags": tags,
         "lat": lat,
         "lng": lng,
@@ -2081,6 +2096,8 @@ def extract_place(
             "name_source": name_source,
             "matched_district": region,
             "hashtags": hashtags[:10],
+            "ai_summary_bullets": len(ai_summary["bullets"]),
+            "ai_summary_tip": ai_summary["signals"].get("tip_kind"),
             "hashtag_regions": hashtag_hints.get("regions") or [],
             "category_detail": category_detail,
             "candidate_count": len(candidates),

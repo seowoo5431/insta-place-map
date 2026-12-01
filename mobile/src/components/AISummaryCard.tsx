@@ -1,0 +1,114 @@
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+
+import type { AISummary } from '../api/types';
+import { colors, radius, spacing, typography } from '../theme';
+import { AI_SUMMARY_LABEL, bulletIcon, hasSummary, summaryBullets, summaryToNote } from '../utils/aiSummary';
+
+export interface AISummaryCardProps {
+  summary: AISummary | null | undefined;
+  /** 있으면 "메모로 저장" 버튼을 보여 준다(한줄 메모로 옮긴다). */
+  onSaveAsNote?: () => void;
+  /** 이미 메모에 옮겼을 때의 표시. */
+  noteSaved?: boolean;
+  style?: object;
+}
+
+/**
+ * AI 핵심 요약 카드(Central Save).
+ *
+ * 한 줄 제목(왜 저장할 만한지)과 불릿(추천 메뉴·분위기·방문 팁)을 보여 주고,
+ * 원하면 그대로 한줄 메모로 옮긴다(메모는 저장 뒤에도 고칠 수 있다).
+ */
+export function AISummaryCard({ summary, onSaveAsNote, noteSaved = false, style }: AISummaryCardProps) {
+  if (!hasSummary(summary)) return null;
+  const bullets = summaryBullets(summary);
+
+  return (
+    <View style={[styles.card, style]}>
+      <View style={styles.head}>
+        <View style={styles.badge}>
+          <Ionicons name="sparkles" size={12} color={colors.peanutDeep} />
+          <Text style={styles.badgeText}>{AI_SUMMARY_LABEL}</Text>
+        </View>
+        {onSaveAsNote ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={noteSaved ? '메모에 저장됨' : 'AI 요약을 한줄 메모로 저장'}
+            onPress={onSaveAsNote}
+            style={[styles.noteButton, noteSaved ? styles.noteButtonOn : null]}
+          >
+            <Ionicons
+              name={noteSaved ? 'checkmark' : 'create-outline'}
+              size={13}
+              color={noteSaved ? colors.mintDeep : colors.inkSoft}
+            />
+            <Text style={[styles.noteButtonText, noteSaved ? styles.noteButtonTextOn : null]}>
+              {noteSaved ? '메모에 넣었어요' : '메모로 저장'}
+            </Text>
+          </Pressable>
+        ) : null}
+      </View>
+
+      <Text style={styles.headline} numberOfLines={3}>
+        {summary?.headline}
+      </Text>
+
+      {bullets.map((bullet, index) => (
+        <View key={`${bullet.key}-${index}`} style={styles.bulletRow}>
+          <Ionicons name={bulletIcon(bullet.key)} size={13} color={colors.inkSoft} style={styles.bulletIcon} />
+          <Text style={styles.bulletLabel}>{bullet.label}</Text>
+          <Text style={styles.bulletText} numberOfLines={2}>
+            {bullet.text}
+          </Text>
+        </View>
+      ))}
+
+      {onSaveAsNote && !noteSaved && bullets.length === 0 ? (
+        <Text style={styles.hint}>제목만으로도 메모가 될 수 있어요.</Text>
+      ) : null}
+    </View>
+  );
+}
+
+/** 메모로 옮길 문장(화면·테스트가 같은 함수를 쓴다). */
+export { summaryToNote };
+
+const styles = StyleSheet.create({
+  card: {
+    backgroundColor: colors.card,
+    borderRadius: radius.lg,
+    padding: spacing.screen,
+    gap: spacing.sm,
+  },
+  head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
+  badge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: radius.pill,
+    backgroundColor: colors.peanutSoft,
+  },
+  badgeText: { ...typography.micro, color: colors.peanutDeep, fontWeight: '700' },
+  noteButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface,
+    minHeight: 30,
+  },
+  noteButtonOn: { backgroundColor: colors.mintSoft },
+  noteButtonText: { ...typography.micro, color: colors.inkSoft, fontWeight: '700' },
+  noteButtonTextOn: { color: colors.mintDeep },
+  headline: { ...typography.subtitle, color: colors.ink, lineHeight: 22 },
+  bulletRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
+  bulletIcon: { marginTop: 3 },
+  bulletLabel: { ...typography.micro, color: colors.inkSoft, fontWeight: '700', marginTop: 2 },
+  bulletText: { ...typography.small, color: colors.ink, flex: 1, lineHeight: 19 },
+  hint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
+});

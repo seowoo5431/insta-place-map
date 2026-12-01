@@ -13,6 +13,14 @@ psql "$DATABASE_URL" -f docs/migrations/001_init_postgres.sql
 한 번 더 확인한다(운영에서 스키마를 손으로 만들지 않아도 되게). 이 파일과 `app/db.py`의
 `POSTGRES_SCHEMA`는 같은 내용이며, `tests/test_db.py`가 둘이 어긋나지 않는지 검사한다.
 
+이미 운영 중인 DB에는 필요한 것만 따로 적용한다.
+
+```bash
+psql "$DATABASE_URL" -f docs/migrations/002_outbound_and_ad_free.sql   # 광고 제거·클릭 카운터
+psql "$DATABASE_URL" -f docs/migrations/003_pindmap_parity.sql         # 사진·핀 좋아요/코멘트·6종 카테고리
+psql "$DATABASE_URL" -f docs/migrations/004_tags_and_capture.sql       # AI 핵심 요약 + 자유 태그 값 규칙
+```
+
 ## 2. 데이터 승계
 
 ```bash

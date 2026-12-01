@@ -21,7 +21,7 @@ ICON_PATH = "/static/icon.png"
 APPLE_TOUCH_ICON_PATH = "/static/apple-touch-icon.png"
 THEME_COLOR = "#FFFFFF"
 
-CATEGORY_EMOJI = {"식당": "🍽️", "카페": "☕", "디저트": "🍰", "바": "🍷", "기타": "📍"}
+CATEGORY_EMOJI = {"맛집": "🍽️", "카페": "☕", "술집": "🍷", "쇼핑": "🛍️", "숙소": "🛏️", "기타": "📍"}
 
 FAVICON = ICON_PATH
 
@@ -123,7 +123,7 @@ def render_share_page(
     proof = (
         f'<p class="proof">🔥 이미 <strong>{clone_count}명</strong>이 이 코스를 땅콩에 담았어요</p>'
         if clone_count > 0
-        else '<p class="proof">🥜 마음에 드는 곳은 통째로 내 지도에 담아 두세요</p>'
+        else '<p class="proof">❤️ 마음에 드는 곳은 통째로 내 지도에 담아 두세요</p>'
     )
 
     return f"""<!doctype html>
@@ -281,7 +281,7 @@ def render_share_page(
   <main class="page">
     <div class="topbar">
       <span class="brand"><img src="{html.escape(icon_url)}" alt="" />{SITE_NAME}</span>
-      <span class="top-chip">친구가 보낸 지도 🥜</span>
+      <span class="top-chip">친구가 보낸 지도 ❤️</span>
     </div>
 
     <section class="hero">

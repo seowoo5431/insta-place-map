@@ -1,13 +1,16 @@
-"""인증: HMAC-SHA256 액세스 토큰 + Apple/Google identity token 검증.
+"""인증: HMAC-SHA256 액세스 토큰 + Apple/Google identity token + 카카오/네이버 OAuth 검증.
 
 - 앱(모바일)은 Sign in with Apple / Google 로 identity token을 받아 서버에 보내고,
-  서버가 그것을 검증한 뒤 **자체 액세스 토큰**(JWT, HS256)을 발급한다.
+  카카오·네이버는 인가 코드(또는 액세스 토큰)를 보낸다. 서버가 그것을 검증한 뒤
+  **자체 액세스 토큰**(JWT, HS256)을 발급한다.
 - 이후 모든 API는 `Authorization: Bearer <access_token>` 하나로 인증한다.
 - 토큰 서명 키는 `PINMAP_AUTH_SECRET`. `PINMAP_AUTH_REQUIRED=true`인데 키가 없으면
   서버가 뜨지 않는다(개발 기본값으로 운영을 돌리는 사고를 막는다).
-- Apple/Google 토큰 검증은 공개 JWKS(RS256)로 한다. 테스트·로컬에서는
-  `PINMAP_ALLOW_DEV_TOKENS=true` + `make_dev_identity_token()` 또는
-  `set_identity_verifier()` 훅으로 네트워크 없이 검증할 수 있다.
+- Apple/Google 토큰 검증은 공개 JWKS(RS256)로 한다. 카카오·네이버는 각사 API
+  (`kauth.kakao.com`, `kapi.kakao.com`, `nid.naver.com`, `openapi.naver.com`)로 확인한다.
+  외부 호출은 `app/http_retry.py`의 정책을 그대로 쓴다(4xx 재시도 없음, 5xx·전송 오류만).
+- 테스트·로컬에서는 `PINMAP_ALLOW_DEV_TOKENS=true` + `make_dev_identity_token()` 또는
+  `set_identity_verifier()` / `set_oauth_transport()` 훅으로 네트워크 없이 검증할 수 있다.
 """
 
 from __future__ import annotations
@@ -35,19 +38,39 @@ APPLE_ISSUER = "https://appleid.apple.com"
 GOOGLE_JWKS_URL = "https://www.googleapis.com/oauth2/v3/certs"
 GOOGLE_ISSUERS = {"accounts.google.com", "https://accounts.google.com"}
 
+# 카카오: 인가 코드는 kauth, 액세스 토큰으로 사용자 조회는 kapi.
+KAKAO_TOKEN_URL = "https://kauth.kakao.com/oauth/token"
+KAKAO_USERINFO_URL = "https://kapi.kakao.com/v2/user/me"
+# 네이버: nid(토큰) → openapi(프로필).
+NAVER_TOKEN_URL = "https://nid.naver.com/oauth2.0/token"
+NAVER_USERINFO_URL = "https://openapi.naver.com/v1/nid/me"
+
+# 소셜 로그인 설정 키(비밀키는 절대 응답에 내보내지 않는다 — `auth_provider_status()`는 bool만 준다).
+APPLE_CLIENT_ID_ENV = "PINMAP_APPLE_CLIENT_ID"
+GOOGLE_CLIENT_ID_ENV = "PINMAP_GOOGLE_CLIENT_ID"
+KAKAO_CLIENT_ID_ENV = "KAKAO_REST_API_KEY"
+KAKAO_CLIENT_SECRET_ENV = "KAKAO_CLIENT_SECRET"
+NAVER_CLIENT_ID_ENV = "NAVER_CLIENT_ID"
+NAVER_CLIENT_SECRET_ENV = "NAVER_CLIENT_SECRET"
+
 _DEV_SECRET = b"pinmap-local-dev-secret-change-me"
 _TRUTHY = {"1", "true", "yes", "on"}
 
 
 class AuthError(Exception):
-    """401로 돌려줄 인증 오류. `code`는 API 오류 형식의 code로 그대로 쓰인다."""
+    """인증 오류. `code`는 API 오류 형식의 code로 그대로 쓰인다(기본 401).
 
-    status_code = 401
+    `status_code`를 주면 그 상태로 응답한다(설정 누락 503, 잘못된 요청 400).
+    """
 
-    def __init__(self, code: str, message: str) -> None:
+    def __init__(self, code: str, message: str, status_code: int | None = None) -> None:
         super().__init__(message)
         self.code = code
         self.message = message
+        if status_code is not None:
+            self.status_code = status_code
+
+    status_code = 401
 
 
 def _env_flag(name: str, default: bool = False) -> bool:
@@ -365,6 +388,211 @@ def verify_google_identity_token(token: str, *, now: datetime | None = None) -> 
     if not claims.get("sub"):
         raise AuthError("invalid_token", "Google 로그인 토큰에 사용자 정보가 없어요.")
     return claims
+
+
+# --------------------------------------------------------------------------- #
+# 소셜 로그인 설정 상태 (앱이 미설정 환경에서도 안내할 수 있게 bool만 공개)
+# --------------------------------------------------------------------------- #
+def _env_value(*names: str) -> str:
+    """여러 env 이름 중 처음으로 비어 있지 않은 값. (비밀값 자체를 돌려주므로 응답에 쓰지 않는다)"""
+    for name in names:
+        value = (os.environ.get(name) or "").strip()
+        if value:
+            return value
+    return ""
+
+
+def apple_configured() -> bool:
+    return bool(_env_value(APPLE_CLIENT_ID_ENV))
+
+
+def google_configured() -> bool:
+    return bool(_env_value(GOOGLE_CLIENT_ID_ENV))
+
+
+def kakao_configured() -> bool:
+    return bool(_env_value(KAKAO_CLIENT_ID_ENV))
+
+
+def naver_configured() -> bool:
+    return bool(_env_value(NAVER_CLIENT_ID_ENV) and _env_value(NAVER_CLIENT_SECRET_ENV))
+
+
+def auth_provider_status() -> dict[str, bool]:
+    """현재 서버에 키가 설정된 로그인 방식(`GET /api/meta.auth_providers`).
+
+    **비밀값은 절대 담지 않는다.** 앱은 이 bool로 "아직 설정되지 않았어요"를 안내한다.
+    Apple·Google은 클라이언트 id가 없어도 identity token 검증은 동작하지만(aud 미검사),
+    운영에서는 둘 다 설정해 두는 것이 맞다.
+    """
+    return {
+        "apple": apple_configured(),
+        "google": google_configured(),
+        "kakao": kakao_configured(),
+        "naver": naver_configured(),
+    }
+
+
+def _json_object(response: Any) -> dict[str, Any] | None:
+    try:
+        body = response.json()
+    except Exception:  # 잘못된 JSON·빈 본문은 "확인 실패"로 처리한다
+        return None
+    return body if isinstance(body, dict) else None
+
+
+def _call(provider_label: str, method: str, url: str, **kwargs: Any) -> Any:
+    """외부 인증 API 호출. 재시도 정책은 `app/http_retry.py`와 같다.
+
+    전송 오류·5xx가 끝까지 이어지면 401(invalid_token)로 감싼다(서버 설정 문제를
+    사용자에게 그대로 보여 주지 않는다). 4xx는 재시도 없이 그대로 응답이 온다.
+    """
+    from . import http_retry
+
+    try:
+        if method == "POST":
+            return http_retry.post_with_retry(url, timeout=5.0, **kwargs)
+        return http_retry.get_with_retry(url, timeout=5.0, **kwargs)
+    except Exception as exc:
+        raise AuthError(
+            "invalid_token", f"{provider_label} 로그인 서버와 통신하지 못했어요. 잠시 뒤 다시 시도해 주세요."
+        ) from exc
+
+
+def _require_config(provider: str, provider_label: str, configured: bool) -> None:
+    if not configured:
+        raise AuthError(
+            "provider_not_configured",
+            f"{provider_label} 로그인이 아직 준비되지 않았어요. 다른 방법으로 로그인해 주세요.",
+            status_code=503,
+        )
+
+
+def _oauth_input(code: str | None, redirect_uri: str | None, access_token: str | None, provider_label: str) -> str | None:
+    """`access_token`이 있으면 그대로, 아니면 `code`+`redirect_uri` 조합을 확인하고 None을 돌려준다."""
+    if (access_token or "").strip():
+        return access_token.strip()
+    if (code or "").strip():
+        if not (redirect_uri or "").strip():
+            raise AuthError(
+                "invalid_request",
+                f"{provider_label} 로그인에는 redirect_uri가 함께 필요해요.",
+                status_code=400,
+            )
+        return None
+    raise AuthError(
+        "invalid_request",
+        f"{provider_label} 로그인에는 인가 코드(code)나 액세스 토큰(access_token)이 필요해요.",
+        status_code=400,
+    )
+
+
+def exchange_kakao_code(code: str, redirect_uri: str) -> str:
+    """카카오 인가 코드 → 액세스 토큰(`https://kauth.kakao.com/oauth/token`)."""
+    data: dict[str, str] = {
+        "grant_type": "authorization_code",
+        "client_id": _env_value(KAKAO_CLIENT_ID_ENV),
+        "redirect_uri": redirect_uri.strip(),
+        "code": code.strip(),
+    }
+    secret = _env_value(KAKAO_CLIENT_SECRET_ENV)
+    if secret:
+        data["client_secret"] = secret
+    response = _call("카카오", "POST", KAKAO_TOKEN_URL, data=data)
+    body = _json_object(response)
+    token = (body or {}).get("access_token")
+    if response.status_code >= 400 or not isinstance(token, str) or not token.strip():
+        raise AuthError("invalid_token", "카카오 로그인 인가 코드를 확인할 수 없어요. 다시 로그인해 주세요.")
+    return token.strip()
+
+
+def fetch_kakao_user(access_token: str) -> dict[str, Any]:
+    """카카오 액세스 토큰 → `{sub, email, name}` (`https://kapi.kakao.com/v2/user/me`)."""
+    response = _call("카카오", "GET", KAKAO_USERINFO_URL, headers={"Authorization": f"Bearer {access_token}"})
+    body = _json_object(response)
+    if response.status_code >= 400 or body is None:
+        raise AuthError("invalid_token", "카카오 로그인이 만료됐어요. 다시 로그인해 주세요.")
+    kakao_id = body.get("id")
+    if kakao_id is None or str(kakao_id).strip() == "":
+        raise AuthError("invalid_token", "카카오 계정 정보를 읽지 못했어요. 다시 로그인해 주세요.")
+    account = body.get("kakao_account")
+    account = account if isinstance(account, dict) else {}
+    profile = account.get("profile")
+    profile = profile if isinstance(profile, dict) else {}
+    email = account.get("email")
+    nickname = profile.get("nickname") or account.get("name")
+    return {
+        "sub": str(kakao_id).strip(),
+        "email": email.strip() if isinstance(email, str) and email.strip() else None,
+        "name": nickname.strip() if isinstance(nickname, str) and nickname.strip() else None,
+    }
+
+
+def resolve_kakao_identity(
+    *, code: str | None = None, redirect_uri: str | None = None, access_token: str | None = None
+) -> dict[str, Any]:
+    """카카오 로그인 요청 하나를 사용자 신원으로 바꾼다(인가 코드 우선 또는 액세스 토큰)."""
+    _require_config("kakao", "카카오", kakao_configured())
+    token = _oauth_input(code, redirect_uri, access_token, "카카오")
+    if token is None:
+        token = exchange_kakao_code(code or "", redirect_uri or "")
+    return fetch_kakao_user(token)
+
+
+def exchange_naver_code(code: str, state: str, redirect_uri: str) -> str:
+    """네이버 인가 코드 → 액세스 토큰(`https://nid.naver.com/oauth2.0/token`).
+
+    네이버는 오류도 HTTP 200 + `error` 필드로 돌려주는 경우가 있어 본문까지 확인한다.
+    """
+    params = {
+        "grant_type": "authorization_code",
+        "client_id": _env_value(NAVER_CLIENT_ID_ENV),
+        "client_secret": _env_value(NAVER_CLIENT_SECRET_ENV),
+        "code": code.strip(),
+        "state": state.strip(),
+    }
+    response = _call("네이버", "GET", NAVER_TOKEN_URL, params=params)
+    body = _json_object(response)
+    error = (body or {}).get("error")
+    token = (body or {}).get("access_token")
+    if response.status_code >= 400 or error or not isinstance(token, str) or not token.strip():
+        raise AuthError("invalid_token", "네이버 로그인 인가 코드를 확인할 수 없어요. 다시 로그인해 주세요.")
+    return token.strip()
+
+
+def fetch_naver_user(access_token: str) -> dict[str, Any]:
+    """네이버 액세스 토큰 → `{sub, email, name}` (`https://openapi.naver.com/v1/nid/me`)."""
+    response = _call("네이버", "GET", NAVER_USERINFO_URL, headers={"Authorization": f"Bearer {access_token}"})
+    body = _json_object(response)
+    result = (body or {}).get("response")
+    if response.status_code >= 400 or body is None or body.get("resultcode") not in (None, "00") or not isinstance(result, dict):
+        raise AuthError("invalid_token", "네이버 로그인이 만료됐어요. 다시 로그인해 주세요.")
+    naver_id = result.get("id")
+    if naver_id is None or str(naver_id).strip() == "":
+        raise AuthError("invalid_token", "네이버 계정 정보를 읽지 못했어요. 다시 로그인해 주세요.")
+
+    def _text(key: str) -> str | None:
+        value = result.get(key)
+        return value.strip() if isinstance(value, str) and value.strip() else None
+
+    return {"sub": str(naver_id).strip(), "email": _text("email"), "name": _text("name") or _text("nickname")}
+
+
+def resolve_naver_identity(
+    *,
+    code: str | None = None,
+    state: str | None = None,
+    redirect_uri: str | None = None,
+    access_token: str | None = None,
+) -> dict[str, Any]:
+    """네이버 로그인 요청 하나를 사용자 신원으로 바꾼다(인가 코드+state 또는 액세스 토큰)."""
+    _require_config("naver", "네이버", naver_configured())
+    token = _oauth_input(code, redirect_uri, access_token, "네이버")
+    if token is None:
+        if not (state or "").strip():
+            raise AuthError("invalid_request", "네이버 로그인에는 state가 함께 필요해요.", status_code=400)
+        token = exchange_naver_code(code or "", state or "", redirect_uri or "")
+    return fetch_naver_user(token)
 
 
 # --------------------------------------------------------------------------- #

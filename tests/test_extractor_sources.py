@@ -239,7 +239,7 @@ def test_naver_blog_extracts_title_body_and_hashtags():
     assert draft["name"] == "카페 노티드"
     assert draft["region"] == "연남동"
     assert draft["address"] == "서울 마포구 성미산로 161"
-    assert draft["category"] == "디저트"
+    assert draft["category"] == "카페"
     assert {"name": "우유 생크림 도넛", "price": 4500} in draft["menus"]
     assert "디저트" in draft["tags"]
     assert result["signals"]["fetched_source"] == "naver_blog_og"
