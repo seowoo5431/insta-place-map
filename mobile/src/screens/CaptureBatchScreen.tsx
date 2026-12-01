@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -21,6 +21,9 @@ import { PeanutCharacter } from '../components/PeanutCharacter';
 import { PressableScale } from '../components/PressableScale';
 import { TagEditor } from '../components/TagEditor';
 import { colors, radius, spacing, typography } from '../theme';
+import { confirmAction } from '../utils/confirmAction';
+import { useAndroidBack } from '../hooks/useAndroidBack';
+import { milestoneForSave, type SaveMilestone } from '../utils/milestones';
 import {
   PhotoPickError,
   MAX_CAPTURES,
@@ -67,6 +70,48 @@ export function CaptureBatchScreen({ api, tagVocabulary = [], onClose, onSaved }
   const [pickNote, setPickNote] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [result, setResult] = useState<BatchCreateResponse | null>(null);
+  // 1·5·10·20번째 저장 축하(브랜딩). 한 번에 여러 곳을 담아도 건너뛰지 않는다.
+  const [milestone, setMilestone] = useState<SaveMilestone | null>(null);
+  // '읽는 중' 요청을 사용자가 끊을 수 있게 한다(닫기·다시 고르기에서도 끊는다).
+  const abortRef = useRef<AbortController | null>(null);
+  // 서버가 준 후보를 그대로 썼는지 비교하는 기준(카드를 고쳤는지 판단).
+  const baselineRef = useRef<string>('');
+
+  const read = useCallback(
+    async (photos: PickedPhoto[]) => {
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+      setStep('reading');
+      setMessage(null);
+      try {
+        const response = await api.extractCaptures(
+          {
+            captures: photos.map((photo) => ({
+              data_base64: photo.base64,
+              mime: photo.mime,
+              width: photo.width,
+              height: photo.height,
+            })),
+          },
+          { signal: controller.signal },
+        );
+        if (controller.signal.aborted) return;
+        const items = reviewItemsFromResponse(response, photos);
+        baselineRef.current = JSON.stringify(items);
+        setReviews(items);
+        setMessage(describeExtract(items.length, response.named_count, response.ocr_available));
+        setStep('review');
+      } catch (error) {
+        if (controller.signal.aborted) return; // 사용자가 취소함
+        setStep('pick');
+        setMessage(captureErrorMessage(error));
+      } finally {
+        if (abortRef.current === controller) abortRef.current = null;
+      }
+    },
+    [api],
+  );
 
   const pick = useCallback(async () => {
     setMessage(null);
@@ -79,24 +124,20 @@ export function CaptureBatchScreen({ api, tagVocabulary = [], onClose, onSaved }
       if (chosen.oversized > 0) notes.push(`${chosen.oversized}장은 2MB를 넘어 뺐어요`);
       if (chosen.overLimit > 0) notes.push(`한 번에 ${MAX_CAPTURES}장까지만 담을 수 있어요`);
       setPickNote(notes.length > 0 ? `${notes.join(' · ')}.` : null);
-      setStep('reading');
-      const response = await api.extractCaptures({
-        captures: chosen.photos.map((photo) => ({
-          data_base64: photo.base64,
-          mime: photo.mime,
-          width: photo.width,
-          height: photo.height,
-        })),
-      });
-      const items = reviewItemsFromResponse(response, chosen.photos);
-      setReviews(items);
-      setMessage(describeExtract(items.length, response.named_count, response.ocr_available));
-      setStep('review');
+      await read(chosen.photos);
     } catch (error) {
       setStep('pick');
       setMessage(error instanceof PhotoPickError ? error.message : captureErrorMessage(error));
     }
-  }, [api]);
+  }, [read]);
+
+  /** '읽고 있어요' 취소: 서버 요청을 실제로 끊고, 고른 캡처는 남겨 두어 바로 다시 읽을 수 있게 한다. */
+  const cancelReading = useCallback(() => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setStep('pick');
+    setMessage('읽기를 멈췄어요. 고른 캡처로 다시 읽거나 다른 캡처를 골라 주세요.');
+  }, []);
 
   const patchReview = useCallback((index: number, changes: Partial<CaptureReviewItem>) => {
     setReviews((current) =>
@@ -118,7 +159,14 @@ export function CaptureBatchScreen({ api, tagVocabulary = [], onClose, onSaved }
       setResult(response);
       setStep('done');
       setMessage(describeBatchResult(response));
-      if (response.count > 0) onSaved(response.count);
+      if (response.count > 0) {
+        onSaved(response.count);
+        setMilestone(null);
+        void api
+          .getMe()
+          .then((me) => setMilestone(milestoneForSave(me.stats.total, response.count)))
+          .catch(() => undefined);
+      }
     } catch (error) {
       setMessage(captureErrorMessage(error));
     } finally {
@@ -127,13 +175,42 @@ export function CaptureBatchScreen({ api, tagVocabulary = [], onClose, onSaved }
   }, [api, onSaved, reviews, saving]);
 
   const reset = useCallback(() => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    baselineRef.current = '';
     setStep('pick');
     setPicked([]);
     setReviews([]);
     setResult(null);
     setMessage(null);
     setPickNote(null);
+    setMilestone(null);
   }, []);
+
+  const hasEdits = useMemo(() => JSON.stringify(reviews) !== baselineRef.current, [reviews]);
+
+  /** '다이시 고르기': 고친 카드가 있으면 조용히 버리지 않고 한 번 묻는다. */
+  const requestReset = useCallback(() => {
+    if (step === 'review' && hasEdits) {
+      confirmAction({
+        title: '고친 내용을 버릴까요?',
+        message: '고른 캡처와 고친 상호명·태그가 사라져요.',
+        confirmLabel: '다시 고르기',
+        onConfirm: reset,
+      });
+      return;
+    }
+    reset();
+  }, [hasEdits, reset, step]);
+
+  /** 닫기/뒤로가기: 읽는 중이면 서버 요청부터 끊는다(닫아도 요청이 계속 돌던 버그). */
+  const requestClose = useCallback(() => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    onClose();
+  }, [onClose]);
+
+  useAndroidBack(requestClose);
 
   const count = savableCount(reviews);
 
@@ -144,7 +221,7 @@ export function CaptureBatchScreen({ api, tagVocabulary = [], onClose, onSaved }
           <Text style={styles.title}>캡처로 담기</Text>
           <Text style={styles.subtitle}>스크린샷 최대 {MAX_CAPTURES}장을 한 번에</Text>
         </View>
-        <Pressable accessibilityRole="button" accessibilityLabel="닫기" onPress={onClose} style={styles.close}>
+        <Pressable accessibilityRole="button" accessibilityLabel="닫기" onPress={requestClose} style={styles.close}>
           <Ionicons name="close" size={20} color={colors.inkSoft} />
         </Pressable>
       </View>
@@ -162,6 +239,14 @@ export function CaptureBatchScreen({ api, tagVocabulary = [], onClose, onSaved }
               담은 곳에는 그 캡처가 사진으로 함께 남아 “왜 저장했는지”가 바로 보여요.
             </Text>
             <Button label={`사진첩에서 캡처 고르기 (최대 ${MAX_CAPTURES}장)`} onPress={() => void pick()} icon="images-outline" />
+            {picked.length > 0 ? (
+              <Button
+                label={`고른 캡처 ${picked.length}장 다시 읽기`}
+                onPress={() => void read(picked)}
+                variant="secondary"
+                icon="refresh"
+              />
+            ) : null}
             {pickNote ? <Text style={styles.hint}>{pickNote}</Text> : null}
             {message ? <Text style={styles.error}>{message}</Text> : null}
           </View>
@@ -175,6 +260,7 @@ export function CaptureBatchScreen({ api, tagVocabulary = [], onClose, onSaved }
               캡처에서 장소 단서를 찾는 중이에요. 잠깐만 기다려 주세요.
             </Text>
             <ActivityIndicator color={colors.accent} />
+            <Button label="읽기 취소" onPress={cancelReading} variant="secondary" size="sm" icon="close" />
           </View>
         ) : null}
 
@@ -281,6 +367,12 @@ export function CaptureBatchScreen({ api, tagVocabulary = [], onClose, onSaved }
           <View style={styles.heroCard}>
             <PeanutCharacter state="planting" size={96} animated />
             <Text style={styles.heroTitle}>{message ?? describeBatchResult(result)}</Text>
+            {milestone ? (
+              <View style={styles.milestone} accessibilityLiveRegion="polite">
+                <Text style={styles.milestoneBadge}>{milestone.badge}번째 저장</Text>
+                <Text style={styles.milestoneText}>{milestone.message}</Text>
+              </View>
+            ) : null}
             <Text style={styles.heroBody}>
               {result.count > 0
                 ? '담은 곳에는 고른 캡처가 사진으로 붙어 있어요. 지도에서 바로 확인해 보세요.'
@@ -318,7 +410,7 @@ export function CaptureBatchScreen({ api, tagVocabulary = [], onClose, onSaved }
             fullWidth
             icon="pin"
           />
-          <PressableScale accessibilityRole="button" onPress={reset} style={styles.textLink}>
+          <PressableScale accessibilityRole="button" onPress={requestReset} style={styles.textLink}>
             <Text style={styles.textLinkText}>다시 고르기</Text>
           </PressableScale>
         </View>
@@ -357,6 +449,28 @@ const styles = StyleSheet.create({
   },
   heroTitle: { ...typography.subtitle, color: colors.ink, textAlign: 'center' },
   heroBody: { ...typography.small, color: colors.inkSoft, textAlign: 'center', lineHeight: 20 },
+  milestone: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    paddingHorizontal: spacing.md,
+    paddingVertical: 8,
+    borderRadius: radius.md,
+    backgroundColor: colors.peanutSoft,
+  },
+  milestoneBadge: {
+    ...typography.micro,
+    color: colors.peanutDeep,
+    fontWeight: '800',
+    backgroundColor: colors.white,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: radius.pill,
+    overflow: 'hidden',
+  },
+  milestoneText: { ...typography.small, color: colors.peanutDeep, fontWeight: '700' },
   createdList: { alignSelf: 'stretch', gap: 2 },
   createdItem: { ...typography.small, color: colors.ink },
   doneActions: { alignSelf: 'stretch', gap: spacing.sm },

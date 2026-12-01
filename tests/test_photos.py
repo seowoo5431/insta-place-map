@@ -80,6 +80,30 @@ def test_photo_too_large_is_rejected(client, monkeypatch):
     assert resp.json()["error"]["code"] == "photo_too_large"
 
 
+def test_photo_too_large_message_shows_real_limit(client):
+    """2,000,000B 한도를 "1MB"로 내림해 안내하던 문구를 실제 2MB로 고친다."""
+    place = _save(client)
+    over = b"\x89PNG\r\n\x1a\n" + b"0" * (db.PHOTO_MAX_BYTES + 1 - 8)
+    resp = client.post(
+        f"/api/places/{place['id']}/photos",
+        json={"data_base64": base64.b64encode(over).decode(), "mime": "image/png"},
+    )
+    assert resp.status_code == 413
+    message = resp.json()["error"]["message"]
+    assert message == "사진은 한 장에 2MB까지 올릴 수 있어요. 더 작은 사진을 골라 주세요."
+
+
+def test_capture_too_large_message_keeps_particle(client):
+    """캡처 일괄 담기도 같은 한도 문구를 쓰되 조사는 받침에 맞춘다."""
+    over = b"\x89PNG\r\n\x1a\n" + b"0" * (db.PHOTO_MAX_BYTES + 1 - 8)
+    resp = client.post(
+        "/api/places/extract-captures",
+        json={"captures": [{"data_base64": base64.b64encode(over).decode(), "mime": "image/png"}]},
+    )
+    assert resp.status_code == 413
+    assert resp.json()["error"]["message"].startswith("캡처는 한 장에 2MB까지")
+
+
 def test_photo_data_url_prefix_is_accepted(client):
     place = _save(client)
     resp = _upload(client, place["id"], data_base64=f"data:image/png;base64,{PNG_B64}")

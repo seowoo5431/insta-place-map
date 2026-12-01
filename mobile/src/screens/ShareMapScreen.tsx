@@ -16,6 +16,8 @@ import { Ionicons } from '@expo/vector-icons';
 import type { ApiClient } from '../api/client';
 import { toUserMessage } from '../api/client';
 import type { MetaResponse, Place, SharedCollection, SharedCollectionSummary } from '../api/types';
+import { confirmAction } from '../utils/confirmAction';
+import { useAndroidBack } from '../hooks/useAndroidBack';
 import { colors, radius, spacing, typography } from '../theme';
 
 export interface ShareMapScreenProps {
@@ -138,6 +140,21 @@ export function ShareMapScreen({ api, meta, onClose, onOpenCollection, onChanged
     },
     [api, onChanged],
   );
+
+  /** 휴지통: 받은 사람의 링크가 곧바로 404가 되므로 한 번 확인한 뒤에만 폐기한다. */
+  const requestRemove = useCallback(
+    (item: SharedCollectionSummary) => {
+      confirmAction({
+        title: '공유 링크를 폐기할까요?',
+        message: `'${item.title}' 링크가 바로 사라져요. 이미 보낸 사람은 더 이상 열 수 없고 되돌릴 수 없어요.`,
+        confirmLabel: '폐기',
+        onConfirm: () => void remove(item.slug),
+      });
+    },
+    [remove],
+  );
+
+  useAndroidBack(onClose);
 
   const tags = meta?.tags ?? [];
 
@@ -327,7 +344,7 @@ export function ShareMapScreen({ api, meta, onClose, onOpenCollection, onChanged
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`${item.title} 폐기`}
-              onPress={() => void remove(item.slug)}
+              onPress={() => requestRemove(item)}
               style={styles.iconButton}
             >
               <Ionicons name="trash-outline" size={16} color={colors.danger} />

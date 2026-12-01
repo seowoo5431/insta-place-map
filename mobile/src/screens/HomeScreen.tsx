@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -50,8 +50,12 @@ export interface HomeScreenProps {
   remindersEnabled?: boolean;
 }
 
-// 땅콩 캐릭터(투명 PNG)를 검색 알약의 브랜드 마크로도 쓴다.
-const BRAND_ICON = require('../../assets/peanut-idle.png');
+// 땅콩이 건네는 짧은 팁. 누를 때마다 다음 말로 바뀐다(장소가 있을 때 늘 곁에 있다).
+const PEANUT_TIPS = [
+  '오늘 1곳 더 담아볼까요?',
+  '동선 짜기로 코스도 한 번에!',
+  '방문한 곳은 체크해 보세요 🥜',
+];
 
 type SheetMode = 'peek' | 'open';
 
@@ -96,6 +100,26 @@ export function HomeScreen({
   const [moreOpen, setMoreOpen] = useState(false);
   // 지도에서 고른 핀의 미리보기 카드(핀맵 스타일).
   const [preview, setPreview] = useState<Place | null>(null);
+  // 시트 안의 미니 땅콩: 누르면 살짝 튀며 팁을 건넨다(2.4초 뒤 사라진다).
+  const [tipIndex, setTipIndex] = useState(0);
+  const [tipVisible, setTipVisible] = useState(false);
+  const tipTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showTip = useCallback(() => {
+    setTipIndex((value) => value + 1);
+    setTipVisible(true);
+    if (tipTimer.current) clearTimeout(tipTimer.current);
+    tipTimer.current = setTimeout(() => setTipVisible(false), 2400);
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (tipTimer.current) clearTimeout(tipTimer.current);
+    },
+    [],
+  );
+
+  const tip = PEANUT_TIPS[tipIndex % PEANUT_TIPS.length];
 
   const filter = useMemo(
     () => ({ tag, status, category, q: query, sort, origin }),
@@ -108,6 +132,16 @@ export function HomeScreen({
     () => (sort === 'near' ? sortByDistance(fetched, origin ?? mapCenter(fetched)) : fetched),
     [fetched, origin, sort],
   );
+
+  // 상세에서 장소를 지우면 목록에서 사라진다. 남아 있던 미리보기 카드도 함께 닫아
+  // 이미 없는 장소를 "상세"로 열지 않게 한다(수정한 별점·메모는 새 값으로 맞춘다).
+  useEffect(() => {
+    setPreview((current) => {
+      if (!current) return current;
+      const fresh = places.find((place) => place.id === current.id);
+      return fresh ?? null;
+    });
+  }, [places]);
 
   // 태그 칩: 지금 목록에서 많이 쓴 태그를 최대 10개 + 지금 고른 태그.
   const tagChips = useMemo(() => {
@@ -213,7 +247,16 @@ export function HomeScreen({
       {/* 지도 위: 검색 알약 + 조용한 필터 한 줄. 그 밖의 버튼은 접었다. */}
       <View style={[styles.topLayer, { paddingTop: insets.top + spacing.sm }]} pointerEvents="box-none">
         <View style={styles.searchPill}>
-          <Image source={BRAND_ICON} style={styles.pillMark} accessibilityIgnoresInvertColors />
+          <PressableScale
+            accessibilityRole="button"
+            accessibilityLabel="땅콩이 팁 보기"
+            onPress={showTip}
+            scaleTo={0.9}
+            animated={motion.animated}
+            style={styles.pillPeanut}
+          >
+            <PeanutCharacter state="idle" size={38} animated={motion.animated} />
+          </PressableScale>
           <TextInput
             value={query}
             onChangeText={setQuery}
@@ -244,6 +287,12 @@ export function HomeScreen({
             </PressableScale>
           )}
         </View>
+
+        {tipVisible ? (
+          <FadeView replayKey={tipIndex} rise={4} style={styles.tipBubble} animated={motion.animated}>
+            <Text style={styles.tipText}>{tip}</Text>
+          </FadeView>
+        ) : null}
 
         <ScrollView
           horizontal
@@ -584,13 +633,26 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.sm,
     height: 52,
-    paddingLeft: 12,
+    paddingLeft: 6,
     paddingRight: 4,
     borderRadius: radius.pill,
     backgroundColor: colors.surface,
     ...shadow.floating,
   },
   pillMark: { width: 26, height: 26 },
+  pillPeanut: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  tipBubble: {
+    alignSelf: 'flex-start',
+    maxWidth: '86%',
+    marginTop: -2,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: radius.lg,
+    borderTopLeftRadius: 4,
+    backgroundColor: colors.peanutSoft,
+    ...shadow.card,
+  },
+  tipText: { ...typography.small, color: colors.peanutDeep, fontWeight: '700' },
   searchInput: { flex: 1, minWidth: 0, fontSize: 15, color: colors.ink, padding: 0 },
   pillIcon: {
     width: touchSize,

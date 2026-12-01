@@ -838,6 +838,15 @@ def _caption_from_description(description: str) -> str:
 # --------------------------------------------------------------------------- #
 # 제목은 보통 "가게명 | 지역·메뉴", "가게명 - 카페 후기"처럼 구분자로 나뉜다.
 TITLE_SEPARATORS = re.compile(r"[|｜ㅣ/·•]+|\s[-–—]\s|:")
+# 차단·로그인 벽 페이지는 og:title 자리에 URL 을 그대로 넣는다. 그 조각은 가게명이 아니다.
+URL_IN_TEXT = re.compile(r"(?:https?|ftp)://\S+|www\.[\w\-]+\.[a-z]{2,6}\S*", re.I)
+URL_TOKEN = re.compile(
+    r"^(?:[a-z][a-z0-9+.\-]*://\S*"  # https://www.youtube.com/shorts/…
+    r"|(?:https?|ftp|www)$"  # 구분자로 잘려 프로토콜만 남은 조각("https")
+    r"|(?:[\w\-]+\.)+(?:com|net|org|co|kr|io|me|tv|gl|be|ly|app|dev|link|shop|store|cc|to|us|jp|cn|so)"
+    r"(?:/\S*)?)$",  # www.youtube.com, youtu.be/abcd
+    re.I,
+)
 TITLE_TAIL_NOISE = re.compile(
     r"(\s*(?:쇼츠|shorts|먹방|브이로그|vlog|리뷰|후기|추천|정리|총정리|모음|투어|ep\.?\s*\d+|full|ver\.?))+$",
     re.I,
@@ -855,6 +864,8 @@ TIMESTAMP_LINE = re.compile(r"^\d{1,2}:\d{2}(?::\d{2})?$")
 def _clean_video_title(title: str) -> str:
     text = html.unescape(title or "").strip()
     text = re.sub(r"\s*[-–—]\s*YouTube\s*$", "", text, flags=re.I)
+    # 영상이 없거나 봇을 막은 페이지는 제목 자리에 URL 을 준다(그래서 "https"가 이름이 됐다).
+    text = URL_IN_TEXT.sub(" ", text)
     text = HASHTAG_PATTERN.sub(" ", text)
     return _squash(_clean_emoji(text))
 
@@ -1188,6 +1199,9 @@ def _valid_name(candidate: str | None) -> str | None:
     if ":" in name or "：" in name:
         return None
     if name.lower() in {"instagram", "인스타그램", "오늘의 맛집"}:
+        return None
+    # "https"·"www.youtube.com"처럼 URL 조각이 이름으로 올라오는 경우를 막는다.
+    if URL_TOKEN.match(name):
         return None
     return name
 

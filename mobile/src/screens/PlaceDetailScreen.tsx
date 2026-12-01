@@ -1,8 +1,9 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   Linking,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -29,6 +30,8 @@ import { formatPrice } from '../utils/shareInput';
 import { summaryToNote } from '../utils/aiSummary';
 import { openRouteLink, routeLinksFor } from '../utils/mapLinks';
 import { PhotoPickError, loadExpoImagePicker, pickPlacePhoto } from '../services/photoPicker';
+import { confirmAction } from '../utils/confirmAction';
+import { useAndroidBack } from '../hooks/useAndroidBack';
 
 /** 원탭으로 바꿀 수 있는 6종 카테고리(핀맵 보완). */
 const CATEGORIES: Category[] = ['맛집', '카페', '술집', '쇼핑', '숙소', '기타'];
@@ -69,6 +72,10 @@ export function PlaceDetailScreen({
   const [tags, setTags] = useState<string[]>(place.tags);
   const [tagSaving, setTagSaving] = useState(false);
   const [tagMessage, setTagMessage] = useState<string | null>(null);
+  // 태그 연타: 저장 중에 누른 값도 버리지 않고 순서대로 서버에 보낸다.
+  const tagBusyRef = useRef(false);
+  const pendingTagsRef = useRef<string[] | null>(null);
+  const lastSavedTagsRef = useRef<string[]>(place.tags);
 
   const dirty = rating !== place.rating || status !== place.status || note !== (place.note ?? '');
   const summaryNote = summaryToNote(place.ai_summary);
@@ -101,8 +108,8 @@ export function PlaceDetailScreen({
     void Linking.openURL(url).catch(() => setMessage('링크를 열지 못했어요.'));
   }, [api, place.affiliate, place.id]);
 
-  const save = useCallback(async () => {
-    if (saving) return;
+  const save = useCallback(async (): Promise<boolean> => {
+    if (saving) return false;
     setSaving(true);
     setMessage(null);
     try {
@@ -110,12 +117,20 @@ export function PlaceDetailScreen({
       onUpdated(updated);
       setSaved(true);
       setTimeout(() => setSaved(false), 1800);
+      return true;
     } catch (error) {
       setMessage(toUserMessage(error));
+      return false;
     } finally {
       setSaving(false);
     }
   }, [api, note, onUpdated, place.id, rating, saving, status]);
+
+  /** 저장하고 바로 나가기(뒤로 가기 확인창의 '저장하고 나가기'). */
+  const saveAndLeave = useCallback(async () => {
+    const ok = await save();
+    if (ok) onBack();
+  }, [onBack, save]);
 
   /** 카테고리 칩을 누르면 6종 중 하나로 바로 바꾼다(저장 즉시 서버 반영). */
   const changeCategory = useCallback(
@@ -137,26 +152,48 @@ export function PlaceDetailScreen({
     [api, categorySaving, onUpdated, place.category, place.id],
   );
 
-  /** 태그를 바꾸면 바로 저장한다(실패하면 이전 값으로 되돌린다). */
-  const saveTags = useCallback(
-    async (next: string[]) => {
-      if (tagSaving) return;
-      const previous = tags;
-      setTags(next);
-      setTagSaving(true);
-      setTagMessage(null);
-      try {
-        const updated = await api.updatePlace(place.id, { tags: next });
-        setTags(updated.tags);
-        onUpdated(updated);
-      } catch (error) {
-        setTags(previous);
-        setTagMessage(toUserMessage(error));
-      } finally {
-        setTagSaving(false);
+  /**
+   * 태그를 바꾸면 바로 저장한다(실패하면 마지막으로 저장된 값으로 되돌린다).
+   *
+   * 저장이 끝나기 전에 또 누르면 예전에는 두 번째 탭을 버렸다. 지금은 마지막으로 고른
+   * 값을 `pendingTagsRef` 에 두고 저장이 끝난 뒤 이어서 보낸다(느린 네트워크에서도 탭이 사라지지 않는다).
+   */
+  const flushTags = useCallback(async () => {
+    if (tagBusyRef.current) return;
+    tagBusyRef.current = true;
+    setTagSaving(true);
+    setTagMessage(null);
+    try {
+      while (pendingTagsRef.current) {
+        const target = pendingTagsRef.current;
+        pendingTagsRef.current = null;
+        try {
+          const updated = await api.updatePlace(place.id, { tags: target });
+          lastSavedTagsRef.current = updated.tags;
+          // 그사이 또 고쳤으면 응답으로 덮어쓰지 않는다(뒤에 보낼 값이 이긴다).
+          if (!pendingTagsRef.current) setTags(updated.tags);
+          onUpdated(updated);
+        } catch (error) {
+          pendingTagsRef.current = null;
+          setTags(lastSavedTagsRef.current);
+          setTagMessage(toUserMessage(error));
+          return;
+        }
       }
+    } finally {
+      tagBusyRef.current = false;
+      setTagSaving(false);
+    }
+  }, [api, onUpdated, place.id]);
+
+  const saveTags = useCallback(
+    (next: string[]) => {
+      setTags(next);
+      setTagMessage(null);
+      pendingTagsRef.current = next;
+      void flushTags();
     },
-    [api, onUpdated, place.id, tagSaving, tags],
+    [flushTags],
   );
 
   /** AI 요약을 한줄 메모 칸으로 옮긴다(기록 저장을 누르면 서버에 반영). */
@@ -189,7 +226,7 @@ export function PlaceDetailScreen({
     }
   }, [api, onUpdated, photoBusy, place]);
 
-  const removePhoto = useCallback(
+  const deletePhoto = useCallback(
     async (photo: PlacePhoto) => {
       if (photoBusy) return;
       setPhotoBusy(true);
@@ -205,6 +242,20 @@ export function PlaceDetailScreen({
       }
     },
     [api, onUpdated, photoBusy, place],
+  );
+
+  /** 사진 ✕ 는 오터치가 잦은 22px 버튼이라, 서버에서 지우기 전에 항상 한 번 확인한다. */
+  const removePhoto = useCallback(
+    (photo: PlacePhoto) => {
+      if (photoBusy) return;
+      confirmAction({
+        title: '이 사진을 지울까요?',
+        message: '내 지도에서 바로 지워지고 되돌릴 수 없어요. 다시 보여 주려면 사진을 새로 올려야 해요.',
+        confirmLabel: '지우기',
+        onConfirm: () => void deletePhoto(photo),
+      });
+    },
+    [deletePhoto, photoBusy],
   );
 
   const confirmDelete = useCallback(() => {
@@ -225,10 +276,38 @@ export function PlaceDetailScreen({
     ]);
   }, [api, onDeleted, place.id, place.name]);
 
+  /**
+   * 뒤로 가기: 고친 값이 있으면 조용히 버리지 않는다(저장·버리기·계속 편집).
+   * 헤더 '뒤로'와 안드로이드 기기 뒤로가기가 같은 길을 쓴다.
+   */
+  const requestBack = useCallback(() => {
+    if (!dirty) {
+      onBack();
+      return;
+    }
+    if (Platform.OS === 'web') {
+      // 웹 미리보기에는 3버튼 Alert 이 없어 브라우저 확인창으로 같은 뜻을 전한다.
+      confirmAction({
+        title: '저장하지 않고 나갈까요?',
+        message: '고친 별점·상태·메모가 사라져요.',
+        confirmLabel: '나가기',
+        onConfirm: onBack,
+      });
+      return;
+    }
+    Alert.alert('저장하지 않고 나갈까요?', '고친 별점·상태·메모가 사라져요.', [
+      { text: '계속 편집', style: 'cancel' },
+      { text: '저장하고 나가기', onPress: () => void saveAndLeave() },
+      { text: '그냥 나가기', style: 'destructive', onPress: onBack },
+    ]);
+  }, [dirty, onBack, saveAndLeave]);
+
+  useAndroidBack(requestBack);
+
   return (
     <View style={styles.screen}>
       <View style={[styles.header, { paddingTop: insets.top + spacing.sm }]}>
-        <PressableScale accessibilityRole="button" accessibilityLabel="뒤로" onPress={onBack} style={styles.back}>
+        <PressableScale accessibilityRole="button" accessibilityLabel="뒤로" onPress={requestBack} style={styles.back}>
           <Ionicons name="chevron-back" size={22} color={colors.ink} />
         </PressableScale>
         <Text style={styles.headerTitle} numberOfLines={1}>
@@ -327,7 +406,7 @@ export function PlaceDetailScreen({
             onChangeNote={setNote}
             showNote={false}
             onAdd={() => void addPhoto()}
-            onRemoveSaved={(photo) => void removePhoto(photo)}
+            onRemoveSaved={removePhoto}
             picking={photoBusy}
             hint={photoMessage ?? '왜 저장했는지 사진과 한 줄로 남겨 두면 목록에서 바로 기억나요.'}
           />

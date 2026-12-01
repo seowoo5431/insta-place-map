@@ -591,6 +591,20 @@ def _sniff_image_mime(raw: bytes) -> str | None:
     return None
 
 
+def _with_particle(word: str, with_final: str, without_final: str) -> str:
+    """받침 여부에 맞는 조사를 붙인다("사진은"·"캡처는", "사진을"·"캡처를")."""
+    last = word[-1:] or ""
+    if "가" <= last <= "힣":
+        has_final = (ord(last) - ord("가")) % 28 != 0
+        return word + (with_final if has_final else without_final)
+    return word + without_final
+
+
+def _photo_max_mb() -> int:
+    """사진 한 장 한도를 사람이 읽는 MB 로. (2_000_000B → 2MB, 1MB 로 내림하지 않는다)"""
+    return max(1, round(db.PHOTO_MAX_BYTES / 1_000_000))
+
+
 def _decode_image(data_base64: str, *, label: str = "사진") -> tuple[bytes, str]:
     """base64 → (원본 바이트, 실제 mime). 선언한 mime은 믿지 않고 앞부분으로 확인한다."""
     try:
@@ -603,7 +617,8 @@ def _decode_image(data_base64: str, *, label: str = "사진") -> tuple[bytes, st
         raise api_error(
             413,
             "photo_too_large",
-            f"{label}는 한 장에 {db.PHOTO_MAX_BYTES // (1024 * 1024)}MB까지 올릴 수 있어요. 더 작은 {label}를 골라 주세요.",
+            f"{_with_particle(label, '은', '는')} 한 장에 {_photo_max_mb()}MB까지 올릴 수 있어요. "
+            f"더 작은 {_with_particle(label, '을', '를')} 골라 주세요.",
         )
     mime = _sniff_image_mime(raw)
     if mime is None:

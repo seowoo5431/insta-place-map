@@ -623,6 +623,12 @@ export interface DeleteCollectionResponse {
   slug: string;
 }
 
+/** 핀 한줄 코멘트 삭제(쓴 사람 또는 공유 지도 주인만). */
+export interface DeletePinCommentResponse {
+  deleted: boolean;
+  id: string;
+}
+
 // --------------------------------------------------------------------------- //
 // 동선 짜기 (핀맵 보완: 저장한 곳 2곳 이상으로 코스 추천)
 // --------------------------------------------------------------------------- //

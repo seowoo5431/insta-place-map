@@ -475,6 +475,34 @@ export function formValuesFromDraft(draft: DraftInput | null | undefined): Draft
 
 export type FieldErrors = Partial<Record<'name' | 'region' | 'address' | 'summary' | 'note' | 'station' | 'coords', string>>;
 
+/**
+ * 서버 초안에서 사람이 고친 값이 있는지(나가기 전에 확인창을 띄울지) 판단한다.
+ *
+ * 초안이 없으면(직접 입력 화면) 비교할 기준이 없으므로 `false`.
+ * 공백만 다른 경우는 고친 것으로 보지 않는다(가게명·지역·주소 등은 앞뒤 공백을 버린 뒤 비교).
+ */
+export function draftFormChanged(
+  baseline: DraftFormValues | null | undefined,
+  values: DraftFormValues,
+): boolean {
+  if (!baseline) return false;
+  const text = (pair: [string, string]) => pair[0].trim() === pair[1].trim();
+  const same =
+    text([baseline.name, values.name]) &&
+    text([baseline.region, values.region]) &&
+    text([baseline.address, values.address]) &&
+    text([baseline.summary, values.summary]) &&
+    text([baseline.note, values.note]) &&
+    text([baseline.station, values.station]) &&
+    text([baseline.menusText, values.menusText]) &&
+    baseline.category === values.category &&
+    baseline.latText.trim() === values.latText.trim() &&
+    baseline.lngText.trim() === values.lngText.trim() &&
+    baseline.coordAccuracy === values.coordAccuracy &&
+    baseline.tags.join('\u0000') === values.tags.join('\u0000');
+  return !same;
+}
+
 export type BuildResult =
   | { ok: true; payload: PlacePayload }
   | { ok: false; errors: FieldErrors; message: string };

@@ -21,6 +21,7 @@ import { LegalLinks } from '../components/LegalLinks';
 import { PressableScale } from '../components/PressableScale';
 import { useSheetAnimation } from '../hooks/useSheetAnimation';
 import { providerLabel } from '../services/authProviders';
+import { confirmAction } from '../utils/confirmAction';
 import { colors, radius, shadow, spacing, typography } from '../theme';
 
 export interface AccountScreenProps {
@@ -132,6 +133,21 @@ export function AccountScreen({
     ]);
   }, [deleting, performDelete, signingOut, stats]);
 
+  /** 로그아웃: 게스트 계정이면 열쇠가 사라져 다시는 저장한 장소에 못 들어간다는 것을 먼저 알린다. */
+  const confirmSignOut = useCallback(() => {
+    if (signingOut || deleting) return;
+    const isGuest = currentUser?.provider === 'guest';
+    confirmAction({
+      title: '로그아웃할까요?',
+      message: isGuest
+        ? '체험(게스트) 계정이에요. 로그아웃하면 열쇠가 사라져 저장한 장소에 다시 접근할 수 없어요.'
+        : '다시 로그인하면 저장한 장소를 그대로 볼 수 있어요.',
+      confirmLabel: '로그아웃',
+      destructive: isGuest,
+      onConfirm: () => void signOut(),
+    });
+  }, [currentUser?.provider, deleting, signOut, signingOut]);
+
   const initial = (currentUser?.display_name ?? currentUser?.email ?? '나').trim().slice(0, 1) || '나';
   const busy = signingOut || deleting;
 
@@ -213,7 +229,7 @@ export function AccountScreen({
               accessibilityLabel="로그아웃"
               accessibilityState={{ busy: signingOut, disabled: busy }}
               disabled={busy}
-              onPress={() => void signOut()}
+              onPress={confirmSignOut}
               style={[styles.signOutButton, busy ? styles.inactive : null]}
             >
               {signingOut ? (

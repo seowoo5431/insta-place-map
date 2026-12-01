@@ -38,6 +38,7 @@ import {
   CATEGORIES,
   MAX_TAGS,
   describeShareSource,
+  draftFormChanged,
   formValuesFromDraft,
   needsCaptionForExtract,
   type DraftFormValues,
@@ -56,6 +57,9 @@ import { fieldEvidence, reviewSummary, type EvidenceState } from '../utils/evide
 import { planFeedback } from '../utils/feedback';
 import { SAVE_LABELS } from '../utils/savePath';
 import { summaryToNote } from '../utils/aiSummary';
+import { confirmAction } from '../utils/confirmAction';
+import { useAndroidBack } from '../hooks/useAndroidBack';
+import { milestoneForSave, type SaveMilestone } from '../utils/milestones';
 import { PhotoPickError, loadExpoImagePicker, pickPlacePhoto, type PickedPhoto } from '../services/photoPicker';
 import {
   elapsedLabel,
@@ -142,8 +146,19 @@ export function ShareConfirmScreen({
   const [pendingPhotos, setPendingPhotos] = useState<PickedPhoto[]>([]);
   const [pickingPhoto, setPickingPhoto] = useState(false);
   const [photoNotice, setPhotoNotice] = useState<string | null>(null);
+  // 1·5·10·20번째 저장 축하(브랜딩). 저장 직후 서버의 누적 개수로 판단한다.
+  const [milestone, setMilestone] = useState<SaveMilestone | null>(null);
   const guard = useRef(new SaveGuard()).current;
   const scrollRef = useRef<ScrollViewInstance>(null);
+  // 나가기 전에 물어볼 기준: 서버가 준 초안 그대로인지, 사람이 고쳤는지.
+  const baselineValues = useMemo(
+    () => (state.extract ? formValuesFromDraft(state.extract.draft) : null),
+    [state.extract],
+  );
+  const draftEdited = useMemo(
+    () => draftFormChanged(baselineValues, values) || pendingPhotos.length > 0,
+    [baselineValues, pendingPhotos.length, values],
+  );
 
   const say = useCallback((text: string | null, tone: NoticeTone = 'info') => {
     setNotice(text ? { text, tone } : null);
@@ -174,6 +189,7 @@ export function ShareConfirmScreen({
     setDetailsOpen(false);
     setPendingPhotos([]);
     setPhotoNotice(null);
+    setMilestone(null);
   }, [state.extract]);
 
   // 받은 링크·캡션은 지우지 않고 캡션 칸에 그대로 둔다(다시 붙여넣게 하지 않는다).
@@ -231,6 +247,30 @@ export function ShareConfirmScreen({
   const captionNudge = needsCaptionForExtract(state.extract) && !state.needsCaption;
   const phase = extractPhase(elapsedMs);
   const slow = state.stage === 'extracting' && phase === 'slow';
+
+  /**
+   * X·취소·안드로이드 뒤로가기의 공통 길.
+   * 추출 중에는 바로 끊고 닫고(입력한 링크는 `useShareReceiver` 가 보존), 초안을 고쳤으면 버리기 전에 묻는다.
+   */
+  const requestClose = useCallback(() => {
+    if (state.stage === 'extracting') {
+      if (onCancelExtract) onCancelExtract();
+      onDismiss();
+      return;
+    }
+    if (savedPlace || !draftEdited) {
+      onDismiss();
+      return;
+    }
+    confirmAction({
+      title: '고친 내용을 버릴까요?',
+      message: '아직 저장하지 않았어요. 나가면 고친 가게명·주소·태그·메모가 사라져요.',
+      confirmLabel: '버리고 나가기',
+      onConfirm: onDismiss,
+    });
+  }, [draftEdited, onCancelExtract, onDismiss, savedPlace, state.stage]);
+
+  useAndroidBack(requestClose);
 
   const update = useCallback(<K extends keyof DraftFormValues>(key: K, value: DraftFormValues[K]) => {
     setValues((prev) => ({ ...prev, [key]: value }));
@@ -496,6 +536,12 @@ export function ShareConfirmScreen({
       setSavedPlace(place);
       onSavedCommitted?.();
       scrollRef.current?.scrollTo({ y: 0, animated: true });
+      // 누적 저장 개수는 서버(`/api/auth/me`)가 기준이다(목록 필터·페이지와 무관).
+      setMilestone(null);
+      void api
+        .getMe()
+        .then((me) => setMilestone(milestoneForSave(me.stats.total)))
+        .catch(() => undefined);
     } catch (error) {
       guard.fail(draftKey);
       say(toUserMessage(error), 'error');
@@ -529,6 +575,7 @@ export function ShareConfirmScreen({
       guard.forget(draftKey);
       setSavedPlace(null);
       setDuplicateDismissed(false);
+      setMilestone(null);
       say(undoNotice(target.name), 'info');
       onChanged?.();
     } catch (error) {
@@ -591,7 +638,7 @@ export function ShareConfirmScreen({
             {motion.systemReduceMotion ? '동작 줄이기' : motion.userEnabled ? '움직임 끄기' : '움직임 켜기'}
           </Text>
         </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel="닫기" onPress={onDismiss} style={styles.close}>
+        <Pressable accessibilityRole="button" accessibilityLabel="닫기" onPress={requestClose} style={styles.close}>
           <Ionicons name="close" size={20} color={colors.inkSoft} />
         </Pressable>
       </View>
@@ -619,6 +666,12 @@ export function ShareConfirmScreen({
                 </Text>
               </View>
             </View>
+            {milestone ? (
+              <View style={styles.milestone} accessibilityLiveRegion="polite">
+                <Text style={styles.milestoneBadge}>{milestone.badge}번째 저장</Text>
+                <Text style={styles.milestoneText}>{milestone.message}</Text>
+              </View>
+            ) : null}
             <CoordinatePreviewMap
               lat={savedPlace.lat}
               lng={savedPlace.lng}
@@ -1172,7 +1225,7 @@ export function ShareConfirmScreen({
           </FadeView>
         ) : null}
         <View style={styles.footerButtons}>
-          <Button label="취소" onPress={onDismiss} variant="ghost" />
+          <Button label="취소" onPress={requestClose} variant="ghost" />
           <View style={styles.footerPrimary}>
             <Button
               label={
@@ -1336,6 +1389,27 @@ const styles = StyleSheet.create({
   savedMeta: { ...typography.small, color: colors.inkSoft },
   savedActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   savedSource: { marginTop: -4 },
+  milestone: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexWrap: 'wrap',
+    paddingHorizontal: spacing.md,
+    paddingVertical: 8,
+    borderRadius: radius.md,
+    backgroundColor: colors.peanutSoft,
+  },
+  milestoneBadge: {
+    ...typography.micro,
+    color: colors.peanutDeep,
+    fontWeight: '800',
+    backgroundColor: colors.white,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: radius.pill,
+    overflow: 'hidden',
+  },
+  milestoneText: { ...typography.small, color: colors.peanutDeep, fontWeight: '700', flex: 1, minWidth: 160 },
   footer: {
     paddingHorizontal: spacing.screen,
     paddingTop: spacing.md,
