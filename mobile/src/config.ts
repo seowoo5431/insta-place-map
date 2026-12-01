@@ -1,0 +1,28 @@
+import Constants from 'expo-constants';
+import { Platform } from 'react-native';
+
+type ExtraConfig = {
+  apiBaseUrl?: string;
+};
+
+/**
+ * 개발 중 기본 API 주소.
+ * - iOS 시뮬레이터: localhost 그대로 사용 가능
+ * - Android 에뮬레이터: 10.0.2.2 가 호스트 머신
+ * - 실기기(아이폰·갤럭시): `PINMAP_API_URL=http://<PC의 LAN IP>:8000` 로 빌드해야 한다.
+ */
+function defaultBaseUrl(): string {
+  if (Platform.OS === 'android' && __DEV__) return 'http://10.0.2.2:8000';
+  return 'http://127.0.0.1:8000';
+}
+
+function fromExpoConfig(): string | null {
+  const extra = Constants.expoConfig?.extra as ExtraConfig | undefined;
+  const value = extra?.apiBaseUrl;
+  return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
+export const API_BASE_URL: string = (fromExpoConfig() ?? defaultBaseUrl()).replace(/\/+$/, '');
+
+export const APP_GROUP_IDENTIFIER = 'group.com.seowoo.pinmap';
+export const APP_SCHEME = 'pinmap';

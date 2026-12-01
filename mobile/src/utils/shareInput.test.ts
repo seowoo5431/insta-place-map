@@ -1,0 +1,229 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  buildPlacePayload,
+  clampTags,
+  describeShareSource,
+  extractFirstUrl,
+  formatMenuLines,
+  formatPrice,
+  formValuesFromDraft,
+  isInstagramUrl,
+  normalizeShareUrl,
+  parseMenuLines,
+  parseShareDeepLink,
+  parseSharedIntent,
+  stripUrls,
+  type DraftFormValues,
+} from './shareInput';
+import type { DraftPlace } from '../api/types';
+
+test('normalizeShareUrl: 인스타 추적 파라미터와 호스트를 정규화한다', () => {
+  assert.equal(
+    normalizeShareUrl('https://www.instagram.com/reel/ABC123/?igsh=xyz&utm_source=ig_web_copy_link'),
+    'https://www.instagram.com/reel/ABC123/',
+  );
+  assert.equal(normalizeShareUrl('https://m.instagram.com/reels/ABC123'), 'https://www.instagram.com/reel/ABC123/');
+  assert.equal(normalizeShareUrl('http://instagr.am/p/XYZ/'), 'https://www.instagram.com/p/XYZ/');
+  assert.equal(normalizeShareUrl('instagram.com/p/abc'), 'https://www.instagram.com/p/abc/');
+  assert.equal(normalizeShareUrl('  '), '');
+});
+
+test('normalizeShareUrl: 인스타가 아닌 링크는 추적 파라미터만 지운다', () => {
+  assert.equal(
+    normalizeShareUrl('https://blog.naver.com/onyou/2233?utm_source=kakao&id=9'),
+    'https://blog.naver.com/onyou/2233?id=9',
+  );
+  assert.equal(normalizeShareUrl('https://map.kakao.com/link/map/123'), 'https://map.kakao.com/link/map/123');
+});
+
+test('isInstagramUrl: 인스타 호스트만 true', () => {
+  assert.equal(isInstagramUrl('https://www.instagram.com/p/abc/'), true);
+  assert.equal(isInstagramUrl('https://m.instagram.com/p/abc/'), true);
+  assert.equal(isInstagramUrl('https://notinstagram.com/p/abc/'), false);
+  assert.equal(isInstagramUrl(null), false);
+});
+
+test('parseSharedIntent: iOS 처럼 캡션과 링크가 함께 와도 나눠 담는다', () => {
+  const payload = parseSharedIntent({
+    text: '성수동 카페 어니언\nhttps://www.instagram.com/reel/XYZ/?igsh=abc',
+    webUrl: 'https://www.instagram.com/reel/XYZ/?igsh=abc',
+  });
+  assert.equal(payload.url, 'https://www.instagram.com/reel/XYZ/');
+  assert.equal(payload.caption, '성수동 카페 어니언');
+  assert.equal(payload.source, 'instagram');
+  assert.equal(payload.isInstagram, true);
+  assert.equal(payload.hasCaption, true);
+  assert.equal(describeShareSource(payload), '인스타그램 링크');
+});
+
+test('parseSharedIntent: 안드로이드처럼 텍스트 한 덩어리에 URL 만 있어도 찾는다', () => {
+  const payload = parseSharedIntent({
+    text: 'https://www.instagram.com/p/AbC-123/?igsh=MTE',
+  });
+  assert.equal(payload.url, 'https://www.instagram.com/p/AbC-123/');
+  assert.equal(payload.caption, '');
+  assert.equal(payload.hasCaption, false);
+  assert.equal(payload.source, 'instagram');
+});
+
+test('parseSharedIntent: 링크 없는 텍스트·빈 공유', () => {
+  const textOnly = parseSharedIntent({ text: '성수동 어니언 성수 팡도르 7000원' });
+  assert.equal(textOnly.url, null);
+  assert.equal(textOnly.source, 'text');
+  assert.equal(describeShareSource(textOnly), '공유한 텍스트');
+
+  const empty = parseSharedIntent({ text: '   ', webUrl: null });
+  assert.equal(empty.source, 'empty');
+  assert.equal(empty.hasCaption, false);
+  assert.equal(describeShareSource(empty), '공유한 내용 없음');
+});
+
+test('extractFirstUrl·stripUrls: 문장 속 링크를 걷어낸다', () => {
+  const text = '핀맵 저장! https://www.instagram.com/reel/ABC/?igsh=x 확인해 주세요.';
+  assert.equal(extractFirstUrl(text), 'https://www.instagram.com/reel/ABC/?igsh=x');
+  assert.equal(stripUrls(text), '핀맵 저장! 확인해 주세요.');
+  assert.equal(stripUrls('링크만 https://a.com/b'), '링크만');
+});
+
+test('parseMenuLines: "이름 7,000원" 한 줄에 하나', () => {
+  const menus = parseMenuLines('팡도르 7,000원\n아메리카노 - 6,000원\n크림라떼\n- 시그니처 세트 12,000원');
+  assert.deepEqual(menus, [
+    { name: '팡도르', price: 7000 },
+    { name: '아메리카노', price: 6000 },
+    { name: '크림라떼', price: null },
+    { name: '시그니처 세트', price: 12000 },
+  ]);
+  assert.equal(formatMenuLines(menus), '팡도르 7,000원\n아메리카노 6,000원\n크림라떼\n시그니처 세트 12,000원');
+});
+
+test('parseMenuLines: 최대 5개까지만 저장한다', () => {
+  const menus = parseMenuLines('1 1,000원\n2 1,000원\n3 1,000원\n4 1,000원\n5 1,000원\n6 1,000원');
+  assert.equal(menus.length, 5);
+});
+
+test('formatPrice: 천 단위 구분', () => {
+  assert.equal(formatPrice(7000), '7,000원');
+  assert.equal(formatPrice(null), '');
+  assert.equal(formatPrice(0), '0원');
+});
+
+test('clampTags: 사전에 없는 태그·중복·5개 초과를 정리한다', () => {
+  assert.deepEqual(clampTags(['데이트', '데이트', '없는태그', '분위기'], ['데이트', '분위기', '커피']), ['데이트', '분위기']);
+  assert.deepEqual(clampTags(['a', 'b', 'c', 'd', 'e', 'f']), ['a', 'b', 'c', 'd', 'e']);
+});
+
+test('buildPlacePayload: 폼 값 → 저장 본문', () => {
+  const values: DraftFormValues = {
+    name: '  어니언 성수 ',
+    region: '성수동',
+    address: '',
+    category: '카페',
+    summary: '오래된 공장을 고친 카페',
+    note: '',
+    station: '2호선 성수역 3번 출구',
+    menusText: '팡도르 7,000원',
+    tags: ['데이트', '분위기'],
+    latText: '37.5445',
+    lngText: '127.0557',
+    coordAccuracy: null,
+  };
+  const result = buildPlacePayload(values, { sourceUrl: 'https://www.instagram.com/p/ABC/', sourceText: '📍성수동 어니언' });
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.equal(result.payload.name, '어니언 성수');
+  assert.equal(result.payload.address, null);
+  assert.equal(result.payload.category, '카페');
+  assert.deepEqual(result.payload.menus, [{ name: '팡도르', price: 7000 }]);
+  assert.equal(result.payload.coord_accuracy, 'manual');
+  assert.equal(result.payload.lat, 37.5445);
+  assert.equal(result.payload.source_url, 'https://www.instagram.com/p/ABC/');
+});
+
+test('buildPlacePayload: 좌표가 없으면 null 로 저장한다', () => {
+  const result = buildPlacePayload({
+    name: '이름만 있는 곳',
+    region: '',
+    address: '',
+    category: '기타',
+    summary: '',
+    note: '',
+    station: '',
+    menusText: '',
+    tags: [],
+    latText: '',
+    lngText: '',
+    coordAccuracy: null,
+  });
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.equal(result.payload.lat, null);
+  assert.equal(result.payload.lng, null);
+  assert.equal(result.payload.coord_accuracy, null);
+});
+
+test('buildPlacePayload: 이름·좌표 오류를 잡는다', () => {
+  const base: DraftFormValues = {
+    name: '   ',
+    region: '',
+    address: '',
+    category: '기타',
+    summary: '',
+    note: '',
+    station: '',
+    menusText: '',
+    tags: [],
+    latText: '',
+    lngText: '',
+    coordAccuracy: null,
+  };
+  const noName = buildPlacePayload(base);
+  assert.equal(noName.ok, false);
+  if (noName.ok) return;
+  assert.equal(noName.errors.name, '가게명을 입력해 주세요.');
+
+  const halfCoord = buildPlacePayload({ ...base, name: '어니언', latText: '37.5' });
+  assert.equal(halfCoord.ok, false);
+  if (halfCoord.ok) return;
+  assert.ok(halfCoord.errors.coords);
+
+  const badCoord = buildPlacePayload({ ...base, name: '어니언', latText: '200', lngText: '127' });
+  assert.equal(badCoord.ok, false);
+});
+
+test('formValuesFromDraft: 서버 초안을 폼 상태로', () => {
+  const draft: DraftPlace = {
+    name: '어니언 성수',
+    region: '성수동',
+    category: '카페',
+    menus: [{ name: '팡도르', price: 7000 }],
+    tags: ['데이트'],
+    lat: 37.5445,
+    lng: 127.0557,
+    coord_accuracy: 'approx',
+    summary: '공장을 고친 카페',
+  };
+  const values = formValuesFromDraft(draft);
+  assert.equal(values.name, '어니언 성수');
+  assert.equal(values.menusText, '팡도르 7,000원');
+  assert.equal(values.latText, '37.5445');
+  assert.equal(values.coordAccuracy, 'approx');
+  assert.deepEqual(values.tags, ['데이트']);
+
+  const empty = formValuesFromDraft(null);
+  assert.equal(empty.name, '');
+  assert.equal(empty.category, '기타');
+  assert.equal(empty.coordAccuracy, null);
+});
+
+test('parseShareDeepLink: pinmap://share 딥링크를 읽는다', () => {
+  const link = parseShareDeepLink(
+    'pinmap://share?url=https%3A%2F%2Fwww.instagram.com%2Fp%2FAbC%2F%3Figsh%3D1&text=%EC%84%B1%EC%88%98%EB%8F%99',
+  );
+  assert.ok(link);
+  assert.equal(link?.url, 'https://www.instagram.com/p/AbC/?igsh=1');
+  assert.equal(link?.text, '성수동');
+  assert.equal(parseShareDeepLink('https://example.com/?url=x'), null);
+  assert.equal(parseShareDeepLink('pinmap://share'), null);
+});

@@ -80,6 +80,22 @@ export GEOCODE_PROVIDER=auto
 - `GEOCODE_PROVIDER=offline`이면 키가 있어도 외부 요청을 하지 않는다(테스트·CI).
 - Nominatim은 공개 인스턴스 예절(초당 1회, 식별 가능한 User-Agent, 결과 캐시, 화면에 OpenStreetMap 출처 표시)을 지킨다.
 
+### 모바일 앱(Expo) — 공유 시트로 1초 저장
+
+`mobile/` 은 같은 API를 쓰는 iOS·Android 앱이다. 인스타그램에서 **공유하기 → 핀맵**을 누르면 초안 화면이 바로 뜬다.
+
+```bash
+cd mobile
+npm install
+npm run prebuild && npx expo run:ios      # iOS Share Extension (Expo Go 불가)
+npx expo run:android                      # 갤럭시 등 Android 공유 인텐트
+```
+
+- iOS: Share Extension + App Group(`group.com.seowoo.pinmap`), 번들 ID `com.seowoo.pinmap`, 스킴 `pinmap`
+- Android: `applicationId com.seowoo.pinmap`, `text/*` 공유 인텐트 — 갤럭시 공유 시트에 핀맵이 뜬다
+- 실기기 API 주소는 `PINMAP_API_URL=http://<PC LAN IP>:8000` 로 빌드, EAS 프로필은 `eas.json`(development/preview/production)
+- 자세한 실행·검증 절차: **[mobile/README.md](mobile/README.md)**
+
 ## 4. API 요약
 
 전체 명세와 예시 응답은 **[docs/api.md](docs/api.md)**.
@@ -134,6 +150,8 @@ app/
     geocode.py         카카오·네이버·Nominatim·동네 사전 체인 + TTL 캐시
     recommender.py     기분·취향 점수와 이유
   static/              index.html · app.css · app.js (빌드 없음)
+mobile/                Expo + TypeScript 앱 (iOS Share Extension · Android 공유 인텐트)
+  app.config.ts        번들 ID·스킴·App Group·expo-share-intent 플러그인
 tests/                 67 tests (API·추출기·지오코딩·추천)
 docs/                  api.md · product-spec.md · ios-app-store-roadmap.md · preview.png
 .github/               CI, 이슈/PR 템플릿
@@ -164,6 +182,7 @@ make lint     # ruff check app tests
 | 이슈 템플릿 | `.github/ISSUE_TEMPLATE/bug_report.md`, `feature_request.md` | 재현 방법·기대 동작·환경/체크리스트, 기능 제안은 스키마·API 영향까지 |
 | PR 템플릿 | `.github/PULL_REQUEST_TEMPLATE.md` | 요약·스크린샷·체크리스트(린트/테스트/문서/개인정보) |
 | 배포 자동화(예정) | – | iOS는 EAS Build/Submit, 백엔드는 Fly.io 또는 Railway + 볼륨. [로드맵](docs/ios-app-store-roadmap.md) 6장 |
+| 모바일 앱 | `mobile/` | Expo SDK 58 + `expo-share-intent` v9. iOS Share Extension·App Group, Android 공유 인텐트(`text/*`)를 `app.config.ts` 하나로 생성한다. 실행·EAS·실기기 검증 절차는 [mobile/README.md](mobile/README.md) |
 
 ## 10. iOS 출시 로드맵
 
