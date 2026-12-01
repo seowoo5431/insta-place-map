@@ -2,7 +2,6 @@ import { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -16,8 +15,11 @@ import type { ApiClient } from '../api/client';
 import type { Category, MetaResponse, Place, PlaceStatus } from '../api/types';
 import { CATEGORY_EMOJI, PlaceCard } from '../components/PlaceCard';
 import { PlaceMap } from '../components/PlaceMap';
+import { PeanutCharacter } from '../components/PeanutCharacter';
+import { PressableScale } from '../components/PressableScale';
+import { FadeView } from '../components/FadeView';
 import { usePlaces } from '../hooks/usePlaces';
-import { colors, radius, shadow, spacing, touchSize, typography } from '../styles/theme';
+import { characterSize, colors, radius, shadow, spacing, touchSize, typography } from '../theme';
 
 export interface HomeScreenProps {
   api: ApiClient;
@@ -68,6 +70,7 @@ export function HomeScreen({
   const [query, setQuery] = useState('');
   const [mode, setMode] = useState<'map' | 'list'>('map');
   const [sheet, setSheet] = useState<SheetMode>('peek');
+  const [moreOpen, setMoreOpen] = useState(false);
 
   const filter = useMemo(() => ({ tag: null, status, category, q: query }), [status, category, query]);
   const { places, loading, error, reload } = usePlaces(api, filter, revision);
@@ -75,11 +78,12 @@ export function HomeScreen({
   const pinned = places.filter((place) => place.has_coords);
   const unpinned = places.filter((place) => !place.has_coords);
   const total = meta?.stats.total ?? places.length;
+  const expanded = mode === 'list' || sheet === 'open';
 
   const statusChips: { key: PlaceStatus | null; label: string }[] = [
     { key: null, label: '전체' },
-    { key: 'before', label: '가고 싶은 곳' },
-    { key: 'visited', label: '다녀온 곳' },
+    { key: 'before', label: '가고 싶은' },
+    { key: 'visited', label: '다녀온' },
   ];
 
   const chips = [
@@ -103,13 +107,26 @@ export function HomeScreen({
     })),
   ];
 
-  const fabBottom = (mode === 'list' ? 0 : sheet === 'open' ? 330 : 92) + insets.bottom + 8;
+  const toggleSheet = () => setSheet((value) => (value === 'open' ? 'peek' : 'open'));
+
+  /** 부차 기능은 접어 둔다 — 홈에는 주 행동 하나만 보이게. */
+  const secondaryActions = [
+    {
+      key: 'reminders',
+      icon: 'notifications-outline' as const,
+      label: '알림',
+      onPress: onOpenReminders,
+    },
+    { key: 'guide', icon: 'help-circle-outline' as const, label: '사용법', onPress: onOpenGuide },
+    { key: 'account', icon: 'person-outline' as const, label: '계정', onPress: onOpenAccount },
+    { key: 'reload', icon: 'refresh-outline' as const, label: '새로고침', onPress: reload },
+  ];
 
   return (
     <View style={styles.screen}>
       <PlaceMap places={mode === 'map' ? pinned : places} onSelect={onSelectPlace} />
 
-      {/* 지도 위 플로팅: 검색 알약 + 필터 칩 한 줄 */}
+      {/* 지도 위: 검색 알약 + 조용한 필터 한 줄. 그 밖의 버튼은 접었다. */}
       <View style={[styles.topLayer, { paddingTop: insets.top + spacing.sm }]} pointerEvents="box-none">
         <View style={styles.searchPill}>
           <Image source={BRAND_ICON} style={styles.pillMark} accessibilityIgnoresInvertColors />
@@ -124,17 +141,24 @@ export function HomeScreen({
             accessibilityLabel="장소 검색"
           />
           {query ? (
-            <Pressable accessibilityRole="button" accessibilityLabel="검색어 지우기" onPress={() => setQuery('')} style={styles.pillIcon}>
+            <PressableScale
+              accessibilityRole="button"
+              accessibilityLabel="검색어 지우기"
+              onPress={() => setQuery('')}
+              style={styles.pillIcon}
+            >
               <Ionicons name="close" size={18} color={colors.inkSoft} />
-            </Pressable>
+            </PressableScale>
           ) : (
-            <Pressable accessibilityRole="button" accessibilityLabel="내 땅콩지도 공유하기" onPress={onShareMap} style={styles.pillIcon}>
+            <PressableScale
+              accessibilityRole="button"
+              accessibilityLabel="내 땅콩지도 공유하기"
+              onPress={onShareMap}
+              style={styles.pillIcon}
+            >
               <Ionicons name="share-outline" size={19} color={colors.inkSoft} />
-            </Pressable>
+            </PressableScale>
           )}
-          <View style={styles.countBadge}>
-            <Text style={styles.countText}>{total}곳</Text>
-          </View>
         </View>
 
         <ScrollView
@@ -144,100 +168,105 @@ export function HomeScreen({
           style={styles.chipScroll}
         >
           {chips.map((chip) => (
-            <Pressable
+            <PressableScale
               key={chip.key}
               accessibilityRole="button"
               accessibilityState={{ selected: chip.on }}
               onPress={chip.apply}
+              hitSlop={{ top: 4, bottom: 4 }}
               style={[styles.chip, chip.on ? styles.chipOn : null]}
             >
               <Text style={[styles.chipText, chip.on ? styles.chipTextOn : null]}>{chip.label}</Text>
-            </Pressable>
+            </PressableScale>
           ))}
         </ScrollView>
       </View>
 
-      {/* 지도 우측 원형 플로팅 버튼 */}
-      {mode === 'map' ? (
-        <View style={[styles.fabColumn, { bottom: fabBottom }]}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="내 주변 알림 설정"
-            onPress={onOpenReminders}
-            style={styles.fab}
-          >
-            <Ionicons name="navigate-outline" size={21} color={colors.inkSoft} />
-            {remindersEnabled ? <View style={styles.bellDot} /> : null}
-          </Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel="지도 새로고침" onPress={reload} style={styles.fab}>
-            <Ionicons name="refresh" size={21} color={colors.inkSoft} />
-          </Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel="사용법 다시 보기" onPress={onOpenGuide} style={styles.fab}>
-            <Text style={styles.fabHelp}>?</Text>
-          </Pressable>
-        </View>
-      ) : null}
-
       {error ? (
-        <View style={[styles.errorBanner, { top: insets.top + 118 }]}>
-          <Text style={styles.errorText}>{error}</Text>
-          <Pressable accessibilityRole="button" onPress={reload} style={styles.retry}>
-            <Text style={styles.retryText}>다시 시도</Text>
-          </Pressable>
-        </View>
+        <FadeView style={[styles.errorBanner, { top: insets.top + 124 }]}>
+          <Text style={styles.errorText} numberOfLines={2}>
+            {error}
+          </Text>
+          <PressableScale accessibilityRole="button" onPress={reload} style={styles.retry}>
+            <Text style={styles.retryText}>다시</Text>
+          </PressableScale>
+        </FadeView>
       ) : null}
 
-      {/* 하단 미니 시트: 지도는 그대로 두고 목록만 펼친다 */}
-      <View style={[styles.sheet, { paddingBottom: insets.bottom + spacing.sm }, mode === 'list' || sheet === 'open' ? styles.sheetOpen : null]}>
-        <Pressable
+      {/* 하단 시트: 목록을 펼쳐도 지도는 그대로 남는다. */}
+      <View style={[styles.sheet, { paddingBottom: insets.bottom + spacing.sm }, expanded ? styles.sheetOpen : null]}>
+        <PressableScale
           accessibilityRole="button"
-          accessibilityLabel={sheet === 'open' ? '저장한 곳 목록 접기' : '저장한 곳 목록 펼치기'}
-          onPress={() => setSheet((value) => (value === 'open' ? 'peek' : 'open'))}
+          accessibilityLabel={expanded ? '저장한 곳 목록 접기' : '저장한 곳 목록 펼치기'}
+          onPress={toggleSheet}
+          hitSlop={{ top: 8, bottom: 8 }}
           style={styles.handleArea}
         >
           <View style={styles.handle} />
-        </Pressable>
+        </PressableScale>
 
         <View style={styles.sheetHead}>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => setSheet((value) => (value === 'open' ? 'peek' : 'open'))}
-            style={styles.sheetTitleWrap}
-          >
+          <PressableScale accessibilityRole="button" onPress={toggleSheet} style={styles.sheetTitleWrap}>
             <Text style={styles.sheetTitle}>저장 {places.length}</Text>
-            <Ionicons name={sheet === 'open' ? 'chevron-down' : 'chevron-up'} size={16} color={colors.inkFaint} />
-          </Pressable>
-          <View style={styles.sheetActions}>
-            <Pressable accessibilityRole="button" accessibilityLabel="내 지도 공유" onPress={onShareMap} style={styles.sheetIcon}>
-              <Ionicons name="share-social-outline" size={18} color={colors.inkSoft} />
-            </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel="근처 알림" onPress={onOpenReminders} style={styles.sheetIcon}>
-              <Ionicons name="notifications-outline" size={18} color={colors.inkSoft} />
-              {remindersEnabled ? <View style={styles.bellDot} /> : null}
-            </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel="계정" onPress={onOpenAccount} style={styles.sheetIcon}>
-              <Ionicons name="person-outline" size={18} color={colors.inkSoft} />
-            </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel="목록 보기" onPress={() => setMode(mode === 'list' ? 'map' : 'list')} style={styles.sheetIcon}>
-              <Ionicons name={mode === 'list' ? 'map-outline' : 'list-outline'} size={18} color={colors.inkSoft} />
-            </Pressable>
+            <Ionicons name={expanded ? 'chevron-down' : 'chevron-up'} size={16} color={colors.inkFaint} />
+          </PressableScale>
+          <View style={styles.headActions}>
+            <PressableScale
+              accessibilityRole="button"
+              accessibilityLabel={mode === 'list' ? '지도로 보기' : '목록으로 보기'}
+              onPress={() => setMode(mode === 'list' ? 'map' : 'list')}
+              style={styles.iconButton}
+            >
+              <Ionicons name={mode === 'list' ? 'map-outline' : 'list-outline'} size={19} color={colors.inkSoft} />
+            </PressableScale>
+            <PressableScale
+              accessibilityRole="button"
+              accessibilityLabel={moreOpen ? '더보기 접기' : '더보기'}
+              accessibilityState={{ expanded: moreOpen }}
+              onPress={() => setMoreOpen((open) => !open)}
+              style={[styles.iconButton, moreOpen ? styles.iconButtonOn : null]}
+            >
+              <Ionicons name={moreOpen ? 'close' : 'ellipsis-horizontal'} size={19} color={colors.inkSoft} />
+            </PressableScale>
           </View>
         </View>
 
+        {moreOpen ? (
+          <FadeView style={styles.moreRow} rise={4}>
+            {secondaryActions.map((action) => (
+              <PressableScale
+                key={action.key}
+                accessibilityRole="button"
+                accessibilityLabel={action.label}
+                onPress={() => {
+                  setMoreOpen(false);
+                  action.onPress();
+                }}
+                style={styles.moreButton}
+              >
+                <Ionicons name={action.icon} size={16} color={colors.inkSoft} />
+                <Text style={styles.moreLabel}>{action.label}</Text>
+                {action.key === 'reminders' && remindersEnabled ? <View style={styles.dot} /> : null}
+              </PressableScale>
+            ))}
+          </FadeView>
+        ) : null}
+
         {loading && places.length === 0 ? (
           <View style={styles.loadingBox}>
-            <ActivityIndicator color={colors.coral} />
-            <Text style={styles.loadingText}>저장한 곳을 불러오는 중…</Text>
+            <ActivityIndicator color={colors.accent} />
+            <Text style={styles.loadingText}>불러오는 중</Text>
           </View>
         ) : places.length === 0 ? (
           <View style={styles.emptyBox}>
+            <PeanutCharacter state="idle" size={characterSize.inline} animated={false} />
             <Text style={styles.emptyTitle}>아직 담은 곳이 없어요</Text>
-            <Pressable accessibilityRole="button" onPress={onOpenShare} style={styles.emptyCta}>
-              <Ionicons name="add" size={18} color={colors.white} />
-              <Text style={styles.emptyCtaText}>첫 땅콩 심기</Text>
-            </Pressable>
+            <PressableScale accessibilityRole="button" onPress={onOpenShare} style={styles.emptyCta}>
+              <Ionicons name="add" size={18} color={colors.onPeanut} />
+              <Text style={styles.emptyCtaText}>링크로 담기</Text>
+            </PressableScale>
           </View>
-        ) : mode === 'list' || sheet === 'open' ? (
+        ) : expanded ? (
           <ScrollView style={styles.listScroll} contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false}>
             {places.map((place) => (
               <PlaceCard key={place.id} place={place} onPress={() => onSelectPlace(place)} />
@@ -249,11 +278,12 @@ export function HomeScreen({
         ) : (
           <View style={styles.peekRow}>
             {places.slice(0, 2).map((place) => (
-              <Pressable
+              <PressableScale
                 key={place.id}
                 accessibilityRole="button"
                 accessibilityLabel={`${place.name} 상세 보기`}
                 onPress={() => onSelectPlace(place)}
+                containerStyle={styles.peekSlot}
                 style={styles.peekItem}
               >
                 <Text style={styles.peekEmoji}>{CATEGORY_EMOJI[place.category] ?? '📍'}</Text>
@@ -265,13 +295,14 @@ export function HomeScreen({
                     {[place.region, place.category].filter(Boolean).join(' · ')}
                   </Text>
                 </View>
-              </Pressable>
+              </PressableScale>
             ))}
             {places.length > 2 ? (
-              <Pressable accessibilityRole="button" onPress={() => setSheet('open')} style={styles.peekMore}>
+              <PressableScale accessibilityRole="button" onPress={() => setSheet('open')} style={styles.peekMore}>
                 <Text style={styles.peekMoreText}>+{places.length - 2}</Text>
-              </Pressable>
+              </PressableScale>
             ) : null}
+            {total > places.length ? <Text style={styles.peekTotal}>전체 {total}곳</Text> : null}
           </View>
         )}
       </View>
@@ -284,24 +315,22 @@ const styles = StyleSheet.create({
   topLayer: {
     position: 'absolute',
     top: 0,
-    left: spacing.md,
-    right: spacing.md,
+    left: spacing.screen,
+    right: spacing.screen,
     gap: spacing.sm,
   },
   searchPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    height: 50,
-    paddingLeft: 10,
-    paddingRight: 6,
+    height: 52,
+    paddingLeft: 12,
+    paddingRight: 4,
     borderRadius: radius.pill,
     backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.line,
     ...shadow.floating,
   },
-  pillMark: { width: 26, height: 26, borderRadius: 9 },
+  pillMark: { width: 28, height: 28, borderRadius: 10 },
   searchInput: { flex: 1, minWidth: 0, fontSize: 15, color: colors.ink, padding: 0 },
   pillIcon: {
     width: touchSize,
@@ -310,58 +339,24 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  countBadge: {
-    minWidth: 42,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: radius.pill,
-    backgroundColor: colors.coralSoft,
-    alignItems: 'center',
-  },
-  countText: { ...typography.micro, fontSize: 12, fontWeight: '800', color: colors.coralDark },
   chipScroll: { flexGrow: 0 },
-  chipRow: { gap: 6, paddingRight: spacing.lg },
+  // 선택한 칩만 색을 갖는다. 나머지는 글자만 — 한 화면에 색이 넘치지 않게.
+  chipRow: { gap: 6, paddingRight: spacing.lg, paddingVertical: 2 },
   chip: {
-    minHeight: touchSize,
+    minHeight: 36,
     justifyContent: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
+    paddingHorizontal: 13,
     borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: colors.line,
     backgroundColor: colors.surface,
+    ...shadow.card,
   },
-  chipOn: { backgroundColor: colors.ink, borderColor: colors.ink },
-  chipText: { ...typography.small, fontSize: 13, fontWeight: '600', color: colors.inkSoft },
-  chipTextOn: { color: colors.white },
-  fabColumn: { position: 'absolute', right: spacing.md, gap: 10 },
-  fab: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.line,
-    alignItems: 'center',
-    justifyContent: 'center',
-    ...shadow.floating,
-  },
-  fabHelp: { fontSize: 19, fontWeight: '800', color: colors.coralDark },
-  bellDot: {
-    position: 'absolute',
-    top: 10,
-    right: 11,
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: colors.coral,
-    borderWidth: 1,
-    borderColor: colors.surface,
-  },
+  chipOn: { backgroundColor: colors.peanutSoft, shadowOpacity: 0 },
+  chipText: { ...typography.small, color: colors.inkSoft },
+  chipTextOn: { color: colors.peanutDeep, fontWeight: '700' },
   errorBanner: {
     position: 'absolute',
-    left: spacing.md,
-    right: spacing.md,
+    left: spacing.screen,
+    right: spacing.screen,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -374,7 +369,7 @@ const styles = StyleSheet.create({
   },
   errorText: { ...typography.small, color: colors.danger, flex: 1 },
   retry: { minHeight: touchSize, justifyContent: 'center', paddingHorizontal: spacing.sm },
-  retryText: { ...typography.small, color: colors.danger, fontWeight: '700', textDecorationLine: 'underline' },
+  retryText: { ...typography.small, color: colors.danger, fontWeight: '700' },
   sheet: {
     position: 'absolute',
     left: 0,
@@ -383,57 +378,75 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     borderTopLeftRadius: radius.xl,
     borderTopRightRadius: radius.xl,
-    borderTopWidth: 1,
-    borderColor: colors.line,
     paddingTop: 0,
     ...shadow.floating,
   },
   sheetOpen: { height: '62%' },
-  handleArea: { alignItems: 'center', justifyContent: 'center', minHeight: 22, paddingVertical: 6 },
-  handle: { width: 38, height: 4, borderRadius: 2, backgroundColor: colors.line },
+  handleArea: { alignItems: 'center', justifyContent: 'center', minHeight: 24, paddingVertical: 8 },
+  handle: { width: 40, height: 4, borderRadius: 2, backgroundColor: colors.lineStrong },
   sheetHead: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.sm,
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: spacing.screen,
     paddingBottom: spacing.sm,
   },
   sheetTitleWrap: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: touchSize },
-  sheetTitle: { ...typography.subtitle, fontSize: 14, color: colors.ink, fontWeight: '800' },
-  sheetActions: { flexDirection: 'row', alignItems: 'center', gap: 2 },
-  sheetIcon: {
+  sheetTitle: { ...typography.heading, color: colors.ink },
+  headActions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  iconButton: {
     width: touchSize,
     height: touchSize,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: touchSize / 2,
+    borderRadius: radius.pill,
   },
-  loadingBox: { alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.lg, minHeight: 84 },
+  iconButtonOn: { backgroundColor: colors.surfaceMuted },
+  moreRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.screen,
+    paddingBottom: spacing.md,
+  },
+  moreButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surfaceMuted,
+    minHeight: 36,
+  },
+  moreLabel: { ...typography.micro, color: colors.inkSoft, fontWeight: '700' },
+  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.coral },
+  loadingBox: { alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.xl, minHeight: 96 },
   loadingText: { ...typography.small, color: colors.inkFaint },
-  emptyBox: { alignItems: 'center', gap: spacing.md, paddingVertical: spacing.lg, minHeight: 100 },
-  emptyTitle: { ...typography.small, color: colors.inkSoft, fontWeight: '600' },
+  emptyBox: { alignItems: 'center', gap: spacing.md, paddingVertical: spacing.xl, minHeight: 120 },
+  emptyTitle: { ...typography.subtitle, color: colors.ink },
   emptyCta: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
     minHeight: touchSize,
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: spacing.xl,
     borderRadius: radius.pill,
-    backgroundColor: colors.coral,
+    backgroundColor: colors.peanut,
   },
-  emptyCtaText: { ...typography.small, color: colors.white, fontWeight: '800' },
+  emptyCtaText: { ...typography.subtitle, color: colors.onPeanut, fontWeight: '800' },
   listScroll: { flex: 1 },
-  listContent: { paddingHorizontal: spacing.lg, paddingBottom: spacing.lg, gap: spacing.md },
-  footerNote: { ...typography.micro, color: colors.inkFaint, textAlign: 'center', fontWeight: '400', marginTop: spacing.sm },
+  listContent: { paddingHorizontal: spacing.screen, paddingBottom: spacing.lg, gap: spacing.md },
+  footerNote: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', textAlign: 'center', marginTop: spacing.sm },
   peekRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, paddingBottom: spacing.sm },
+  peekSlot: { flex: 1 },
   peekItem: {
-    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
     paddingVertical: 8,
-    paddingHorizontal: 8,
+    paddingHorizontal: 10,
     borderRadius: radius.md,
     backgroundColor: colors.surfaceMuted,
     minHeight: touchSize,
@@ -441,7 +454,7 @@ const styles = StyleSheet.create({
   peekEmoji: { fontSize: 20 },
   peekBody: { flex: 1, minWidth: 0 },
   peekName: { ...typography.small, color: colors.ink, fontWeight: '700' },
-  peekMeta: { ...typography.micro, fontSize: 11, color: colors.inkFaint, fontWeight: '400' },
+  peekMeta: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
   peekMore: {
     width: touchSize,
     height: touchSize,
@@ -451,4 +464,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   peekMoreText: { ...typography.micro, color: colors.inkSoft, fontWeight: '700' },
+  peekTotal: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
 });

@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { colors, radius, spacing, typography } from '../styles/theme';
+import { colors, radius, spacing, typography } from '../theme';
 import { evidenceLabel, type EvidenceState } from '../utils/evidence';
 
 const TONE: Record<EvidenceState, { bg: string; fg: string; icon: keyof typeof Ionicons.glyphMap }> = {

@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
-import { colors, radius, shadow, spacing, touchSize, typography } from '../styles/theme';
+import { colors, radius, shadow, spacing, touchSize, typography } from '../theme';
+import { PressableScale } from './PressableScale';
 
 /**
  * 첫 사용 3컷 온보딩 (웹 `/`의 온보딩과 같은 내용·같은 저장 키).
@@ -61,7 +62,7 @@ export function OnboardingGuide({ visible, onClose }: OnboardingGuideProps) {
           </View>
 
           <View style={styles.art}>
-            <Ionicons name={current.icon} size={40} color={colors.coralDark} />
+            <Ionicons name={current.icon} size={40} color={colors.peanutDeep} />
           </View>
           <Text style={styles.title}>{current.title}</Text>
           <Text style={styles.body}>{current.body}</Text>
@@ -84,14 +85,15 @@ export function OnboardingGuide({ visible, onClose }: OnboardingGuideProps) {
                 <Text style={styles.prevText}>이전</Text>
               </Pressable>
             ) : null}
-            <Pressable
+            <PressableScale
               accessibilityRole="button"
               accessibilityLabel={last ? '시작하기' : '다음 단계'}
               onPress={() => (last ? close() : setStep((value) => value + 1))}
+              containerStyle={styles.nextSlot}
               style={styles.next}
             >
               <Text style={styles.nextText}>{last ? '시작하기' : '다음'}</Text>
-            </Pressable>
+            </PressableScale>
           </View>
         </View>
       </View>
@@ -122,8 +124,8 @@ const styles = StyleSheet.create({
   art: {
     width: 92,
     height: 92,
-    borderRadius: 28,
-    backgroundColor: colors.coralSoft,
+    borderRadius: 30,
+    backgroundColor: colors.peanutSoft,
     alignItems: 'center',
     justifyContent: 'center',
     alignSelf: 'center',
@@ -145,7 +147,7 @@ const styles = StyleSheet.create({
   },
   dots: { flexDirection: 'row', justifyContent: 'center', gap: 6, marginTop: spacing.xl },
   dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.line },
-  dotOn: { width: 18, backgroundColor: colors.coral },
+  dotOn: { width: 18, backgroundColor: colors.peanut },
   actions: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.lg },
   prev: {
     flexDirection: 'row',
@@ -159,13 +161,13 @@ const styles = StyleSheet.create({
     borderColor: colors.line,
   },
   prevText: { ...typography.small, color: colors.inkSoft, fontWeight: '700' },
+  nextSlot: { flex: 1 },
   next: {
-    flex: 1,
-    minHeight: 48,
-    borderRadius: radius.md,
-    backgroundColor: colors.coral,
+    minHeight: 50,
+    borderRadius: radius.pill,
+    backgroundColor: colors.peanut,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  nextText: { ...typography.subtitle, color: colors.white, fontWeight: '800' },
+  nextText: { ...typography.subtitle, color: colors.onPeanut, fontWeight: '800' },
 });

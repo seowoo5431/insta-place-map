@@ -17,8 +17,9 @@ import { toUserMessage } from '../api/client';
 import type { Place } from '../api/types';
 import { Button } from '../components/Button';
 import { Field } from '../components/Field';
+import { PressableScale } from '../components/PressableScale';
 import { CATEGORY_EMOJI } from '../components/PlaceCard';
-import { colors, radius, shadow, spacing, typography } from '../styles/theme';
+import { colors, radius, shadow, spacing, typography } from '../theme';
 import { sourcePlatformIcon, sourcePlatformLabel } from '../components/SourceBadge';
 import { formatPrice } from '../utils/shareInput';
 import { openRouteLink, routeLinksFor } from '../utils/mapLinks';
@@ -108,15 +109,15 @@ export function PlaceDetailScreen({ api, place, onBack, onUpdated, onDeleted }: 
   return (
     <View style={styles.screen}>
       <View style={[styles.header, { paddingTop: insets.top + spacing.sm }]}>
-        <Pressable accessibilityRole="button" accessibilityLabel="뒤로" onPress={onBack} style={styles.back}>
+        <PressableScale accessibilityRole="button" accessibilityLabel="뒤로" onPress={onBack} style={styles.back}>
           <Ionicons name="chevron-back" size={22} color={colors.ink} />
-        </Pressable>
+        </PressableScale>
         <Text style={styles.headerTitle} numberOfLines={1}>
           {place.name}
         </Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="삭제" onPress={confirmDelete} style={styles.back}>
+        <PressableScale accessibilityRole="button" accessibilityLabel="삭제" onPress={confirmDelete} style={styles.back}>
           {deleting ? <ActivityIndicator size="small" color={colors.danger} /> : <Ionicons name="trash-outline" size={19} color={colors.danger} />}
-        </Pressable>
+        </PressableScale>
       </View>
 
       <ScrollView contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + 110 }]}>
@@ -145,18 +146,19 @@ export function PlaceDetailScreen({ api, place, onBack, onUpdated, onDeleted }: 
           <Text style={styles.sectionTitle}>내 기록</Text>
           <View style={styles.stars}>
             {[1, 2, 3, 4, 5].map((value) => (
-              <Pressable
+              <PressableScale
                 key={value}
                 accessibilityRole="button"
                 accessibilityLabel={`별점 ${value}`}
                 onPress={() => setRating(rating === value ? 0 : value)}
+                hitSlop={{ top: 8, bottom: 8 }}
               >
                 <Ionicons
                   name={value <= rating ? 'star' : 'star-outline'}
                   size={26}
                   color={value <= rating ? colors.warn : colors.inkFaint}
                 />
-              </Pressable>
+              </PressableScale>
             ))}
             <Text style={styles.ratingHint}>{rating > 0 ? `${rating}점` : '아직 평가 전'}</Text>
           </View>
@@ -164,7 +166,7 @@ export function PlaceDetailScreen({ api, place, onBack, onUpdated, onDeleted }: 
             {(['before', 'visited'] as const).map((value) => {
               const on = status === value;
               return (
-                <Pressable
+                <PressableScale
                   key={value}
                   accessibilityRole="button"
                   accessibilityState={{ selected: on }}
@@ -174,7 +176,7 @@ export function PlaceDetailScreen({ api, place, onBack, onUpdated, onDeleted }: 
                   <Text style={[styles.statusText, on ? styles.statusTextOn : null]}>
                     {value === 'before' ? '가고 싶은 곳' : '다녀온 곳'}
                   </Text>
-                </Pressable>
+                </PressableScale>
               );
             })}
           </View>

@@ -1,8 +1,9 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import type { Place } from '../api/types';
-import { colors, radius, shadow, spacing, typography } from '../styles/theme';
+import { PressableScale } from './PressableScale';
+import { colors, radius, spacing, typography } from '../theme';
 import { formatPrice } from '../utils/shareInput';
 
 export const CATEGORY_EMOJI: Record<string, string> = {
@@ -23,11 +24,11 @@ export function PlaceCard({ place, onPress }: PlaceCardProps) {
   const priceLead = menus.find((menu) => menu.price !== null)?.price ?? null;
 
   return (
-    <Pressable
+    <PressableScale
       accessibilityRole="button"
       accessibilityLabel={`${place.name} ${place.region ?? ''}`}
       onPress={onPress}
-      style={({ pressed }) => [styles.card, shadow.card, pressed ? styles.pressed : null]}
+      style={styles.card}
     >
       <View style={styles.head}>
         <Text style={styles.emoji}>{CATEGORY_EMOJI[place.category] ?? '📍'}</Text>
@@ -72,7 +73,7 @@ export function PlaceCard({ place, onPress }: PlaceCardProps) {
           </Text>
         </View>
       </View>
-    </Pressable>
+    </PressableScale>
   );
 }
 
@@ -85,12 +86,11 @@ const styles = StyleSheet.create({
     padding: spacing.lg,
     gap: spacing.sm,
   },
-  pressed: { opacity: 0.9 },
   head: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md },
   emoji: { fontSize: 22, lineHeight: 26 },
   headText: { flex: 1, gap: 2 },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  name: { ...typography.subtitle, color: colors.ink, flexShrink: 1 },
+  name: { ...typography.heading, color: colors.ink, flexShrink: 1 },
   sampleBadge: {
     ...typography.micro,
     color: colors.inkSoft,
@@ -108,21 +108,21 @@ const styles = StyleSheet.create({
   tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, flex: 1 },
   tag: {
     ...typography.micro,
-    color: colors.accentDark,
-    backgroundColor: colors.accentSoft,
-    paddingHorizontal: 7,
+    color: colors.peanutDeep,
+    backgroundColor: colors.peanutSoft,
+    paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: radius.sm,
     overflow: 'hidden',
     fontWeight: '600',
   },
   status: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
     borderRadius: radius.pill,
     backgroundColor: colors.surfaceMuted,
   },
   statusVisited: { backgroundColor: colors.mintSoft },
   statusText: { ...typography.micro, color: colors.inkSoft },
-  statusTextVisited: { color: colors.mint },
+  statusTextVisited: { color: colors.mintDeep },
 });

@@ -2,7 +2,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import { Button } from './Button';
-import { colors, spacing, typography } from '../styles/theme';
+import { colors, spacing, typography } from '../theme';
 
 export interface EmptyStateProps {
   icon?: keyof typeof Ionicons.glyphMap;
@@ -16,7 +16,7 @@ export function EmptyState({ icon = 'pin-outline', title, body, actionLabel, onA
   return (
     <View style={styles.wrapper}>
       <View style={styles.iconCircle}>
-        <Ionicons name={icon} size={22} color={colors.accent} />
+        <Ionicons name={icon} size={22} color={colors.peanutDeep} />
       </View>
       <Text style={styles.title}>{title}</Text>
       {body ? <Text style={styles.body}>{body}</Text> : null}
@@ -30,12 +30,12 @@ export function EmptyState({ icon = 'pin-outline', title, body, actionLabel, onA
 }
 
 const styles = StyleSheet.create({
-  wrapper: { alignItems: 'center', paddingVertical: spacing.xxl, paddingHorizontal: spacing.lg, gap: 6 },
+  wrapper: { alignItems: 'center', paddingVertical: spacing.xxl, paddingHorizontal: spacing.lg, gap: spacing.sm },
   iconCircle: {
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: colors.accentSoft,
+    backgroundColor: colors.peanutSoft,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 4,

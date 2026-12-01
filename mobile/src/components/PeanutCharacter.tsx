@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { Animated, Easing, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
-import { colors } from '../styles/theme';
+import { colors } from '../theme';
 
 /**
  * 땅콩 캐릭터.

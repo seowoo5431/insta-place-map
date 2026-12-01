@@ -2,7 +2,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import * as Linking from 'expo-linking';
 
 import { API_BASE_URL } from '../config';
-import { colors, spacing, typography } from '../styles/theme';
+import { colors, spacing, typography } from '../theme';
 import { LEGAL_LABELS, legalUrl, type LegalPage } from '../utils/legal';
 
 export interface LegalLinksProps {

@@ -1,6 +1,6 @@
 import { StyleSheet, Text, TextInput, View, type KeyboardTypeOptions } from 'react-native';
 
-import { colors, radius, spacing, typography } from '../styles/theme';
+import { colors, radius, spacing, typography } from '../theme';
 import { EvidenceBadge } from './EvidenceBadge';
 import type { EvidenceState } from '../utils/evidence';
 
@@ -85,17 +85,17 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   input: {
-    backgroundColor: colors.surface,
+    backgroundColor: colors.surfaceMuted,
     borderWidth: 1,
     borderColor: colors.line,
     borderRadius: radius.md,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 11,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: 13,
     fontSize: 15,
     color: colors.ink,
   },
   inputMultiline: { minHeight: 76, textAlignVertical: 'top', paddingTop: 11 },
-  inputReview: { borderColor: colors.warn, backgroundColor: '#FFFDF7' },
+  inputReview: { borderColor: colors.peanut, backgroundColor: colors.peanutSoft },
   inputError: { borderColor: colors.danger },
   inputDisabled: { backgroundColor: colors.surfaceMuted, color: colors.inkSoft },
   error: { ...typography.micro, color: colors.danger },

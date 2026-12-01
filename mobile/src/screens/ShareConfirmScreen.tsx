@@ -18,15 +18,18 @@ import type { ApiClient } from '../api/client';
 import { toUserMessage } from '../api/client';
 import type { Category, Place, PlaceSearchItem } from '../api/types';
 import { Button } from '../components/Button';
+import { Confetti } from '../components/Confetti';
 import { CoordinatePreviewMap } from '../components/CoordinatePreviewMap';
+import { FadeView, Pop } from '../components/FadeView';
+import { PressableScale } from '../components/PressableScale';
 import { EvidenceBadge } from '../components/EvidenceBadge';
 import { Field } from '../components/Field';
 import { PeanutCharacter } from '../components/PeanutCharacter';
 import { SourceBadge, sourcePlatformIcon, sourcePlatformLabel } from '../components/SourceBadge';
 import { TagPicker } from '../components/TagPicker';
-import { colors, radius, shadow, spacing, typography } from '../styles/theme';
+import { colors, radius, spacing, typography } from '../theme';
 import type { ShareReceiverState } from '../hooks/useShareReceiver';
-import { useMotionPreference } from '../hooks/useMotionPreference';
+import { useMotionSettings } from '../hooks/useMotionSettings';
 import {
   buildPlacePayload,
   CATEGORIES,
@@ -46,6 +49,8 @@ import {
 } from '../utils/duplicatePlace';
 import { attachNotice, decideSave, readCoordinate, undoNotice } from '../utils/saveFlow';
 import { fieldEvidence, reviewSummary, type EvidenceState } from '../utils/evidence';
+import { planFeedback } from '../utils/feedback';
+import { SAVE_LABELS } from '../utils/savePath';
 import {
   elapsedLabel,
   extractPhase,
@@ -107,7 +112,7 @@ export function ShareConfirmScreen({
   onChanged,
 }: ShareConfirmScreenProps) {
   const insets = useSafeAreaInsets();
-  const motion = useMotionPreference();
+  const motion = useMotionSettings();
   const [values, setValues] = useState<DraftFormValues>(() => formValuesFromDraft(state.extract?.draft));
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -133,6 +138,16 @@ export function ShareConfirmScreen({
   const say = useCallback((text: string | null, tone: NoticeTone = 'info') => {
     setNotice(text ? { text, tone } : null);
   }, []);
+
+  // 저장 성공: 폭죽은 1회, 입력은 계속 받는다(어떤 버튼도 막지 않는다).
+  const saveFeedback = planFeedback('save', {
+    userEnabled: motion.userEnabled,
+    systemReduceMotion: motion.systemReduceMotion,
+  });
+  const candidateFeedback = planFeedback('candidate', {
+    userEnabled: motion.userEnabled,
+    systemReduceMotion: motion.systemReduceMotion,
+  });
 
   // 새 초안이 오면 폼을 그 초안으로 채운다. (오류일 때는 사용자가 고친 값을 그대로 둔다)
   useEffect(() => {
@@ -528,7 +543,8 @@ export function ShareConfirmScreen({
 
         {/* 저장 완료: 눈에 띄는 카드 + 땅콩(planting). 버튼은 애니메이션과 무관하게 바로 누를 수 있다. */}
         {savedPlace ? (
-          <View style={[styles.card, styles.savedCard, shadow.card]} accessibilityLiveRegion="polite">
+          <View style={[styles.card, styles.savedCard]} accessibilityLiveRegion="polite">
+            <Confetti burstKey={savedPlace.id} plan={saveFeedback.confetti} />
             <View style={styles.savedTop}>
               <PeanutCharacter state="planting" size={76} animated={motion.animated} />
               <View style={styles.savedText}>
@@ -564,7 +580,7 @@ export function ShareConfirmScreen({
           </View>
         ) : null}
 
-        <View style={[styles.card, shadow.card]}>
+        <View style={styles.card}>
           <View style={styles.sourceRow}>
             <Ionicons name={sourcePlatformIcon(platform)} size={16} color={colors.accent} />
             <Text style={styles.sourceText} numberOfLines={2}>
@@ -580,7 +596,8 @@ export function ShareConfirmScreen({
         </View>
 
         {state.stage === 'extracting' ? (
-          <View style={[styles.card, shadow.card]}>
+          <FadeView replayKey="extracting">
+           <View style={styles.card}>
             <View style={styles.searchingRow}>
               <PeanutCharacter state="searching" size={78} animated={motion.animated} />
               <View style={styles.searchingText}>
@@ -614,11 +631,13 @@ export function ShareConfirmScreen({
               <ActivityIndicator size="small" color={colors.accent} />
               <Text style={styles.progressText}>서버 응답을 기다리고 있어요</Text>
             </View>
-          </View>
+           </View>
+          </FadeView>
         ) : null}
 
         {state.stage === 'canceled' ? (
-          <View style={[styles.card, shadow.card]}>
+          <FadeView replayKey="canceled">
+           <View style={styles.card}>
             <View style={styles.inlineHead}>
               <PeanutCharacter state="idle" size={56} animated={motion.animated} />
               <View style={styles.flex1}>
@@ -632,28 +651,33 @@ export function ShareConfirmScreen({
               <Button label="다시 시도" onPress={onRetry} size="sm" icon="refresh" variant="secondary" />
               <Button label="캡션으로 직접 입력" onPress={() => setCaptionOpen(true)} size="sm" variant="ghost" />
             </View>
-          </View>
+           </View>
+          </FadeView>
         ) : null}
 
         {state.stage === 'error' ? (
-          <View style={[styles.card, styles.errorCard]}>
+          <FadeView replayKey="error">
+           <View style={[styles.card, styles.errorCard]}>
             <View style={styles.inlineHead}>
               <PeanutCharacter state="calm_error" size={60} animated={motion.animated} />
               <View style={styles.flex1}>
                 <Text style={styles.errorTitle}>초안을 만들지 못했어요</Text>
-                <Text style={styles.errorBody}>{state.message ?? '잠시 뒤 다시 시도해 주세요.'}</Text>
+                <Text style={styles.errorBody} numberOfLines={2}>
+                  {state.message ?? '잠시 뒤 다시 시도해 주세요.'}
+                </Text>
               </View>
             </View>
-            <View style={styles.errorActions}>
-              <Button label="다시 시도" onPress={onRetry} size="sm" variant="secondary" icon="refresh" />
-              <Button label="캡션으로 직접 입력" onPress={() => setCaptionOpen(true)} size="sm" variant="ghost" />
-            </View>
-            <Text style={styles.errorHint}>입력한 링크와 캡션은 지워지지 않아요.</Text>
-          </View>
+            <Button label="다시 시도" onPress={onRetry} size="sm" variant="secondary" icon="refresh" />
+            <PressableScale accessibilityRole="button" onPress={() => setCaptionOpen(true)} style={styles.textLink}>
+              <Text style={styles.textLinkText}>캡션으로 직접 입력</Text>
+            </PressableScale>
+            <Text style={styles.errorHint}>입력한 링크와 캡션은 그대로 남아 있어요.</Text>
+           </View>
+          </FadeView>
         ) : null}
 
         {state.needsCaption || captionNudge || captionOpen ? (
-          <View style={[styles.card, shadow.card]}>
+          <View style={styles.card}>
             <View style={styles.sectionHead}>
               <Text style={styles.sectionTitle}>
                 {captionNudge ? '캡션(본문)도 같이 넣으면 더 정확해요' : '캡션을 붙여넣어 주세요'}
@@ -690,7 +714,7 @@ export function ShareConfirmScreen({
         {state.extract && !savedPlace ? (
           <>
             {/* 핵심 카드: ① 상호명 ② 동네·주소 ③ 미니 지도 ④ 원본 출처 */}
-            <View style={[styles.card, shadow.card]}>
+            <View style={styles.card}>
               <View style={styles.sectionHead}>
                 <View style={styles.coreHeadRow}>
                   <Text style={styles.sectionTitle}>확인한 장소</Text>
@@ -798,7 +822,7 @@ export function ShareConfirmScreen({
 
             {/* 동명이점·여러 후보: 주소와 지도 미리보기로 고른다. */}
             {options.length > 0 ? (
-              <View style={[styles.card, shadow.card]}>
+              <View style={styles.card}>
                 <View style={styles.sectionHead}>
                   <Text style={styles.sectionTitle}>어느 곳인가요?</Text>
                   <Text style={styles.sectionHint}>
@@ -808,7 +832,7 @@ export function ShareConfirmScreen({
                 {options.map((option) => {
                   const on = option.key === selectedOptionKey;
                   return (
-                    <Pressable
+                    <PressableScale
                       key={option.key}
                       accessibilityRole="button"
                       accessibilityState={{ selected: on }}
@@ -827,8 +851,12 @@ export function ShareConfirmScreen({
                             .join(' · ')}
                         </Text>
                       </View>
-                      {on ? <Ionicons name="checkmark-circle" size={18} color={colors.accentDark} /> : null}
-                    </Pressable>
+                      {on ? (
+                        <Pop trigger={`${selectedOptionKey}`} animated={candidateFeedback.animated}>
+                          <Ionicons name="checkmark-circle" size={20} color={colors.peanutDeep} />
+                        </Pop>
+                      ) : null}
+                    </PressableScale>
                   );
                 })}
               </View>
@@ -836,6 +864,7 @@ export function ShareConfirmScreen({
 
             {/* 중복: 기존 저장 기록 카드 */}
             {duplicate ? (
+              <FadeView replayKey={duplicate.place.id}>
               <View style={[styles.card, styles.duplicateCard]}>
                 <Text style={styles.duplicateTitle}>이미 저장한 장소예요</Text>
                 <Text style={styles.duplicateBody}>{describeDuplicate(duplicate)}</Text>
@@ -881,11 +910,12 @@ export function ShareConfirmScreen({
                   </Text>
                 ) : null}
               </View>
+              </FadeView>
             ) : null}
 
             {/* 부가 정보 접기 */}
-            <View style={[styles.card, shadow.card]}>
-              <Pressable
+            <View style={styles.card}>
+              <PressableScale
                 accessibilityRole="button"
                 accessibilityState={{ expanded: detailsOpen }}
                 accessibilityLabel="세부 정보와 메모 편집 펼치기"
@@ -899,7 +929,7 @@ export function ShareConfirmScreen({
                   </Text>
                 </View>
                 <Ionicons name={detailsOpen ? 'chevron-up' : 'chevron-down'} size={18} color={colors.inkSoft} />
-              </Pressable>
+              </PressableScale>
 
               {detailsOpen ? (
                 <View style={styles.detailBody}>
@@ -908,7 +938,7 @@ export function ShareConfirmScreen({
                     {CATEGORIES.map((category: Category) => {
                       const on = values.category === category;
                       return (
-                        <Pressable
+                        <PressableScale
                           key={category}
                           accessibilityRole="button"
                           accessibilityState={{ selected: on }}
@@ -916,7 +946,7 @@ export function ShareConfirmScreen({
                           style={[styles.categoryChip, on ? styles.categoryChipOn : null]}
                         >
                           <Text style={[styles.categoryText, on ? styles.categoryTextOn : null]}>{category}</Text>
-                        </Pressable>
+                        </PressableScale>
                       );
                     })}
                   </View>
@@ -1035,12 +1065,14 @@ export function ShareConfirmScreen({
 
       <View style={[styles.footer, { paddingBottom: insets.bottom + spacing.sm }]}>
         {notice ? (
-          <Text
-            style={[styles.notice, notice.tone === 'error' ? styles.noticeError : notice.tone === 'warn' ? styles.noticeWarn : null]}
-            accessibilityLiveRegion="polite"
-          >
-            {notice.text}
-          </Text>
+          <FadeView replayKey={notice.text} rise={2}>
+            <Text
+              style={[styles.notice, notice.tone === 'error' ? styles.noticeError : notice.tone === 'warn' ? styles.noticeWarn : null]}
+              accessibilityLiveRegion="polite"
+            >
+              {notice.text}
+            </Text>
+          </FadeView>
         ) : null}
         <View style={styles.footerButtons}>
           <Button label="취소" onPress={onDismiss} variant="ghost" />
@@ -1055,7 +1087,7 @@ export function ShareConfirmScreen({
                       ? '위치를 먼저 확인'
                       : duplicate
                         ? '이미 저장한 장소'
-                        : '내 지도에 저장'
+                        : SAVE_LABELS.save
               }
               onPress={() => {
                 if (savedPlace) onSaved(savedPlace);
@@ -1081,13 +1113,11 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   header: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     gap: spacing.sm,
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: spacing.screen,
     paddingBottom: spacing.md,
     backgroundColor: colors.bg,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.line,
   },
   headerText: { flex: 1, gap: 2 },
   title: { ...typography.title, color: colors.ink },
@@ -1096,15 +1126,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: 8,
+    paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: radius.pill,
-    backgroundColor: colors.accentSoft,
+    backgroundColor: colors.surfaceMuted,
     minHeight: 32,
   },
-  motionLabel: { ...typography.micro, color: colors.accentDark, fontWeight: '700' },
-  close: { padding: 6, borderRadius: radius.pill, backgroundColor: colors.surface },
-  body: { padding: spacing.lg, gap: spacing.md },
+  motionLabel: { ...typography.micro, color: colors.inkSoft, fontWeight: '700' },
+  close: { padding: 8, borderRadius: radius.pill, backgroundColor: colors.surfaceMuted },
+  body: { padding: spacing.screen, paddingTop: spacing.sm, gap: spacing.md },
   motionHint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
   card: {
     backgroundColor: colors.surface,
@@ -1116,8 +1146,8 @@ const styles = StyleSheet.create({
   },
   sectionHead: { gap: 2 },
   coreHeadRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
-  sectionTitle: { ...typography.subtitle, color: colors.ink },
-  sectionHint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', lineHeight: 16 },
+  sectionTitle: { ...typography.heading, color: colors.ink },
+  sectionHint: { ...typography.small, color: colors.inkFaint, fontWeight: '400' },
   sourceRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   sourceText: { ...typography.small, color: colors.inkSoft, flex: 1 },
   captionPreview: { ...typography.small, color: colors.inkFaint, lineHeight: 19 },
@@ -1133,22 +1163,24 @@ const styles = StyleSheet.create({
   progressRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   progressText: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
   inlineHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  errorCard: { backgroundColor: colors.dangerSoft, borderColor: '#F0D3D3' },
+  errorCard: { backgroundColor: colors.dangerSoft, borderColor: colors.dangerSoft },
   errorTitle: { ...typography.subtitle, color: colors.danger },
   errorBody: { ...typography.small, color: colors.ink, lineHeight: 20 },
   errorActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   errorHint: { ...typography.micro, color: colors.inkSoft, fontWeight: '400' },
   errorInline: { ...typography.micro, color: colors.danger },
+  textLink: { alignSelf: 'flex-start', paddingVertical: 4 },
+  textLinkText: { ...typography.small, color: colors.inkSoft, fontWeight: '700', textDecorationLine: 'underline' },
   captionInput: {
     minHeight: 96,
     borderWidth: 1,
     borderColor: colors.line,
     borderRadius: radius.md,
-    padding: spacing.md,
+    padding: spacing.lg,
+    backgroundColor: colors.surfaceMuted,
     fontSize: 14,
     color: colors.ink,
     textAlignVertical: 'top',
-    backgroundColor: colors.surfaceMuted,
   },
   row2: { flexDirection: 'row', gap: spacing.sm },
   flex1: { flex: 1 },
@@ -1158,11 +1190,11 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.line,
     borderRadius: radius.md,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 10,
-    fontSize: 14,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: 12,
+    fontSize: 15,
     color: colors.ink,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.surfaceMuted,
   },
   locationWarn: { ...typography.micro, color: colors.warn, fontWeight: '600', lineHeight: 16 },
   option: {
@@ -1179,7 +1211,7 @@ const styles = StyleSheet.create({
   optionText: { flex: 1, gap: 2 },
   optionName: { ...typography.subtitle, fontSize: 14, color: colors.ink },
   optionMeta: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
-  duplicateCard: { backgroundColor: colors.warnSoft, borderColor: '#F1DFB8' },
+  duplicateCard: { backgroundColor: colors.warnSoft, borderColor: colors.warnSoft },
   duplicateTitle: { ...typography.subtitle, color: colors.warn },
   duplicateBody: { ...typography.small, color: colors.ink, lineHeight: 19 },
   duplicateRecord: {
@@ -1213,15 +1245,15 @@ const styles = StyleSheet.create({
   warning: { ...typography.micro, color: colors.warn, fontWeight: '400', lineHeight: 16 },
   confidenceRow: { gap: 2, paddingHorizontal: spacing.xs },
   confidenceLabel: { ...typography.micro, color: colors.inkSoft },
-  savedCard: { backgroundColor: colors.mintSoft, borderColor: '#CFEADF' },
+  savedCard: { backgroundColor: colors.mintSoft, borderColor: colors.mintSoft, overflow: 'hidden' },
   savedTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   savedText: { flex: 1, gap: 2 },
-  savedTitle: { ...typography.title, color: colors.mint },
+  savedTitle: { ...typography.title, color: colors.mintDeep },
   savedName: { ...typography.subtitle, color: colors.ink },
   savedMeta: { ...typography.small, color: colors.inkSoft },
   savedActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   footer: {
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: spacing.screen,
     paddingTop: spacing.md,
     gap: spacing.sm,
     backgroundColor: colors.surface,

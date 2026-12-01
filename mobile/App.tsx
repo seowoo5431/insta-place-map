@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, StyleSheet, Text, View } from 'react-native';
 import * as Linking from 'expo-linking';
 import { StatusBar } from 'expo-status-bar';
 import { ShareIntentProvider } from 'expo-share-intent';
@@ -14,6 +14,9 @@ import { AdBannerSlot } from './src/components/AdBannerSlot';
 import { AdFreeSheet } from './src/components/AdFreeSheet';
 import { OnboardingGuide } from './src/components/OnboardingGuide';
 import { PasteLinkSheet } from './src/components/PasteLinkSheet';
+import { PeanutCharacter } from './src/components/PeanutCharacter';
+import { PressableScale } from './src/components/PressableScale';
+import { ScreenEnter } from './src/components/ScreenEnter';
 import { useMeta } from './src/hooks/useMeta';
 import { useShareReceiver } from './src/hooks/useShareReceiver';
 import { AccountScreen } from './src/screens/AccountScreen';
@@ -26,7 +29,8 @@ import { ReminderSettingsScreen } from './src/screens/ReminderSettingsScreen';
 import { ShareConfirmScreen } from './src/screens/ShareConfirmScreen';
 import { ShareMapScreen } from './src/screens/ShareMapScreen';
 import { SharedMapScreen } from './src/screens/SharedMapScreen';
-import { colors, spacing, typography } from './src/styles/theme';
+import { characterSize, colors, shadow, spacing, typography } from './src/theme';
+import { MotionSettingsProvider, useMotionSettings } from './src/hooks/useMotionSettings';
 import { ADMOB_ENABLED } from './src/config';
 import { AD_FREE_PRICE_LABEL, purchaseProviderForPlatform, requestAdFreePurchase } from './src/services/monetization';
 import { parseCollectionDeepLink, parsePlaceDeepLink } from './src/utils/deepLink';
@@ -48,6 +52,7 @@ type AuthState =
 
 function Root() {
   const insets = useSafeAreaInsets();
+  const motion = useMotionSettings();
   const share = useShareReceiver(api);
   const { meta } = useMeta(api);
   const [tab, setTab] = useState<Tab>('home');
@@ -298,10 +303,11 @@ function Root() {
   }, []);
 
   if (auth.status === 'booting') {
+    // 스플래시: 앱이 준비되는 동안만 땅콩이 잠깐 움직인다(홈에서는 움직이지 않는다).
     return (
       <View style={styles.boot}>
-        <ActivityIndicator color={colors.accent} />
-        <Text style={styles.bootText}>로그인을 확인하고 있어요</Text>
+        <PeanutCharacter state="idle" size={characterSize.splash} animated={motion.animated} />
+        <Text style={styles.bootText}>잠깐만요</Text>
       </View>
     );
   }
@@ -324,95 +330,107 @@ function Root() {
   return (
     <View style={styles.root}>
       {sharedSlug ? (
-        <SharedMapScreen
-          api={api}
-          slug={sharedSlug}
-          onClose={() => setSharedSlug(null)}
-          onImported={() => setRevision((value) => value + 1)}
-        />
+        <ScreenEnter variant="push" replayKey={`shared:${sharedSlug}`}>
+          <SharedMapScreen
+            api={api}
+            slug={sharedSlug}
+            onClose={() => setSharedSlug(null)}
+            onImported={() => setRevision((value) => value + 1)}
+          />
+        </ScreenEnter>
       ) : shareMapOpen ? (
-        <ShareMapScreen
-          api={api}
-          meta={meta}
-          onClose={() => setShareMapOpen(false)}
-          onOpenCollection={(slug) => {
-            setShareMapOpen(false);
-            setSharedSlug(slug);
-          }}
-          onChanged={() => setRevision((value) => value + 1)}
-        />
+        <ScreenEnter variant="push">
+          <ShareMapScreen
+            api={api}
+            meta={meta}
+            onClose={() => setShareMapOpen(false)}
+            onOpenCollection={(slug) => {
+              setShareMapOpen(false);
+              setSharedSlug(slug);
+            }}
+            onChanged={() => setRevision((value) => value + 1)}
+          />
+        </ScreenEnter>
       ) : remindersOpen ? (
-        <ReminderSettingsScreen
-          api={api}
-          reminders={reminders}
-          onClose={() => {
-            setRemindersOpen(false);
-            setRemindersEnabled(reminders.getSettings().enabled);
-            setRevision((value) => value + 1);
-          }}
-          onSelectPlace={(place) => {
-            setRemindersOpen(false);
-            setSelected(place);
-          }}
-        />
+        <ScreenEnter variant="push">
+          <ReminderSettingsScreen
+            api={api}
+            reminders={reminders}
+            onClose={() => {
+              setRemindersOpen(false);
+              setRemindersEnabled(reminders.getSettings().enabled);
+              setRevision((value) => value + 1);
+            }}
+            onSelectPlace={(place) => {
+              setRemindersOpen(false);
+              setSelected(place);
+            }}
+          />
+        </ScreenEnter>
       ) : selected ? (
-        <PlaceDetailScreen
-          api={api}
-          place={selected}
-          onBack={() => setSelected(null)}
-          onUpdated={(place) => {
-            setSelected(place);
-            setRevision((value) => value + 1);
-          }}
-          onDeleted={handleDeleted}
-        />
+        <ScreenEnter variant="push" replayKey={selected.id}>
+          <PlaceDetailScreen
+            api={api}
+            place={selected}
+            onBack={() => setSelected(null)}
+            onUpdated={(place) => {
+              setSelected(place);
+              setRevision((value) => value + 1);
+            }}
+            onDeleted={handleDeleted}
+          />
+        </ScreenEnter>
       ) : share.isActive ? (
-        <ShareConfirmScreen
-          api={api}
-          state={share}
-          tagVocabulary={meta?.tags ?? []}
-          onRetryWithCaption={(caption) => void share.retryWithCaption(caption)}
-          onRetry={() => void share.retry()}
-          onCancelExtract={share.cancelExtract}
-          onDismiss={closeShare}
-          onSaved={handleSaved}
-          onSavedCommitted={handleSaveCommitted}
-          onContinue={handleContinue}
-          onChanged={() => setRevision((value) => value + 1)}
-        />
+        <ScreenEnter variant="push">
+          <ShareConfirmScreen
+            api={api}
+            state={share}
+            tagVocabulary={meta?.tags ?? []}
+            onRetryWithCaption={(caption) => void share.retryWithCaption(caption)}
+            onRetry={() => void share.retry()}
+            onCancelExtract={share.cancelExtract}
+            onDismiss={closeShare}
+            onSaved={handleSaved}
+            onSavedCommitted={handleSaveCommitted}
+            onContinue={handleContinue}
+            onChanged={() => setRevision((value) => value + 1)}
+          />
+        </ScreenEnter>
       ) : (
         <View style={styles.tabContent}>
-          {tab === 'home' ? (
-            <HomeScreen
-              api={api}
-              meta={meta}
-              revision={revision}
-              onSelectPlace={setSelected}
-              onOpenShare={() => setPasteOpen(true)}
-              onShareMap={() => setShareMapOpen(true)}
-              onOpenReminders={() => setRemindersOpen(true)}
-              onOpenAccount={() => setAccountOpen(true)}
-              onOpenGuide={() => setGuideOpen(true)}
-              remindersEnabled={remindersEnabled}
-            />
-          ) : tab === 'rankings' ? (
-            <RankingScreen
-              api={api}
-              meta={meta}
-              revision={revision}
-              onSelectPlace={setSelected}
-              onSaved={() => setRevision((value) => value + 1)}
-            />
-          ) : (
-            <RecommendationScreen
-              api={api}
-              meta={meta}
-              revision={revision}
-              onSelectPlace={setSelected}
-              adFree={adFree}
-              onOpenAdFree={() => setAdFreeOpen(true)}
-            />
-          )}
+          <ScreenEnter variant="rise" replayKey={tab}>
+            {tab === 'home' ? (
+              <HomeScreen
+                api={api}
+                meta={meta}
+                revision={revision}
+                onSelectPlace={setSelected}
+                onOpenShare={() => setPasteOpen(true)}
+                onShareMap={() => setShareMapOpen(true)}
+                onOpenReminders={() => setRemindersOpen(true)}
+                onOpenAccount={() => setAccountOpen(true)}
+                onOpenGuide={() => setGuideOpen(true)}
+                remindersEnabled={remindersEnabled}
+              />
+            ) : tab === 'rankings' ? (
+              <RankingScreen
+                api={api}
+                meta={meta}
+                revision={revision}
+                onSelectPlace={setSelected}
+                onSaved={() => setRevision((value) => value + 1)}
+              />
+            ) : (
+              <RecommendationScreen
+                api={api}
+                meta={meta}
+                revision={revision}
+                onSelectPlace={setSelected}
+                adFree={adFree}
+                onOpenAdFree={() => setAdFreeOpen(true)}
+              />
+            )}
+          </ScreenEnter>
         </View>
       )}
 
@@ -431,30 +449,32 @@ function Root() {
           ).map((item) => {
             const on = tab === item.key;
             return (
-              <Pressable
+              <PressableScale
                 key={item.key}
                 accessibilityRole="tab"
                 accessibilityState={{ selected: on }}
                 onPress={() => setTab(item.key)}
+                containerStyle={styles.tabSlot}
                 style={styles.tabItem}
               >
-                <Ionicons name={on ? item.activeIcon : item.icon} size={22} color={on ? colors.coralDark : colors.inkFaint} />
+                <Ionicons name={on ? item.activeIcon : item.icon} size={22} color={on ? colors.ink : colors.inkFaint} />
                 <Text style={[styles.tabLabel, on ? styles.tabLabelOn : null]}>{item.label}</Text>
-              </Pressable>
+              </PressableScale>
             );
           })}
-          {/* 심기: 링크를 붙여 새 장소를 담는 입구 (탭이 아닌 플로팅 액션). */}
-          <Pressable
+          {/* 담기: 앱의 주 행동 — 한 화면에 하나뿐인 강조 버튼 (탭이 아닌 플로팅 액션). */}
+          <PressableScale
             accessibilityRole="button"
-            accessibilityLabel="링크로 땅콩 심기"
+            accessibilityLabel="링크로 땅콩 담기"
             onPress={() => setPasteOpen(true)}
+            containerStyle={styles.tabSlot}
             style={styles.addTab}
           >
             <View style={styles.addTabIcon}>
-              <Ionicons name="add" size={22} color={colors.white} />
+              <Ionicons name="add" size={26} color={colors.onPeanut} />
             </View>
-            <Text style={styles.tabLabel}>심기</Text>
-          </Pressable>
+            <Text style={styles.addTabLabel}>담기</Text>
+          </PressableScale>
         </View>
       ) : null}
 
@@ -502,8 +522,10 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <ShareIntentProvider>
-        <StatusBar style="dark" />
-        <Root />
+        <MotionSettingsProvider>
+          <StatusBar style="dark" />
+          <Root />
+        </MotionSettingsProvider>
       </ShareIntentProvider>
     </SafeAreaProvider>
   );
@@ -521,18 +543,20 @@ const styles = StyleSheet.create({
     borderTopColor: colors.line,
     paddingTop: spacing.sm,
   },
-  tabItem: { flex: 1, alignItems: 'center', gap: 3, minHeight: 44, justifyContent: 'center' },
+  tabSlot: { flex: 1 },
+  tabItem: { alignItems: 'center', gap: 3, minHeight: 48, justifyContent: 'center' },
   tabLabel: { ...typography.micro, color: colors.inkFaint },
-  tabLabelOn: { color: colors.coralDark },
-  addTab: { flex: 1, alignItems: 'center', gap: 3, minHeight: 44, justifyContent: 'center' },
+  tabLabelOn: { color: colors.ink, fontWeight: '700' },
+  addTab: { alignItems: 'center', gap: 2, minHeight: 48, justifyContent: 'center' },
   addTabIcon: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: colors.coral,
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    backgroundColor: colors.peanut,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: -12,
-    marginBottom: -2,
+    marginTop: -14,
+    ...shadow.cta,
   },
+  addTabLabel: { ...typography.micro, color: colors.onPeanut, fontWeight: '800' },
 });

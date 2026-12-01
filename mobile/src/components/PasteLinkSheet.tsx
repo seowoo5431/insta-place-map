@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Animated,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -14,7 +15,10 @@ import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { Button } from './Button';
-import { colors, radius, spacing, typography } from '../styles/theme';
+import { PressableScale } from './PressableScale';
+import { FadeView } from './FadeView';
+import { useSheetAnimation } from '../hooks/useSheetAnimation';
+import { colors, radius, shadow, spacing, typography } from '../theme';
 import { loadClipboardReader } from '../services/clipboardNative';
 import {
   clearPasteDraft,
@@ -22,14 +26,9 @@ import {
   savePasteDraft,
   type PasteDraft,
 } from '../services/pasteDraft';
-import {
-  checkLinkInput,
-  classifyClipboardText,
-  clipboardPlacementMessage,
-  CAPTION_EXAMPLE,
-  SUPPORTED_SOURCES,
-} from '../utils/linkInput';
+import { checkLinkInput, classifyClipboardText, CAPTION_EXAMPLE, SUPPORTED_SOURCES } from '../utils/linkInput';
 import { clipboardErrorMessage, readClipboard, type ClipboardReader } from '../utils/clipboard';
+import { SAVE_LABELS } from '../utils/savePath';
 import type { KeyValueStore } from '../services/motionPreference';
 
 export interface PasteLinkSheetProps {
@@ -45,7 +44,13 @@ export interface PasteLinkSheetProps {
   clipboardLoader?: () => ClipboardReader | null;
 }
 
-/** 공유 시트를 거치지 않고 직접 링크·캡션을 붙여넣는 화면(웹의 "장소 추출"과 같은 역할). */
+/**
+ * 공유 시트를 거치지 않고 직접 링크를 붙여넣는 화면.
+ *
+ * 홈에서 "담기" → (링크가 비어 있으면) 이 화면의 주 버튼 한 번이 붙여넣기와 초안 만들기를
+ * 함께 한다. 즉 홈에서 저장까지 3탭이다(`utils/savePath.ts`).
+ * 캡션 입력은 필요할 때만 펼쳐서, 처음 보이는 화면에 글자를 최소로 둔다.
+ */
 export function PasteLinkSheet({
   visible,
   onClose,
@@ -58,8 +63,10 @@ export function PasteLinkSheet({
   const [text, setText] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
   const [pasteBusy, setPasteBusy] = useState(false);
+  const [captionOpen, setCaptionOpen] = useState(false);
   const draft = useRef<PasteDraft>({ url: '', text: '' });
   const clearSeen = useRef(clearSignal);
+  const { backdropStyle, sheetStyle } = useSheetAnimation(visible);
 
   // 마지막 입력을 되살린다(앱을 다시 열어도 유지). 읽지 못하면 빈 칸으로 시작한다.
   useEffect(() => {
@@ -69,6 +76,7 @@ export function PasteLinkSheet({
       draft.current = saved;
       setUrl((current) => current || saved.url);
       setText((current) => current || saved.text);
+      if (saved.text) setCaptionOpen(true);
     });
     return () => {
       cancelled = true;
@@ -91,45 +99,13 @@ export function PasteLinkSheet({
     setUrl('');
     setText('');
     setNotice(null);
+    setCaptionOpen(false);
     draft.current = { url: '', text: '' };
     void clearPasteDraft(storage);
   }, [clearSignal, storage]);
 
   const check = checkLinkInput(url);
-
-  const pasteInto = useCallback(
-    async (target: 'url' | 'text') => {
-      if (pasteBusy) return;
-      setPasteBusy(true);
-      try {
-        const read = await readClipboard(clipboardLoader);
-        if (read.status !== 'read') {
-          setNotice(clipboardErrorMessage(read.status));
-          return;
-        }
-        const placement = classifyClipboardText(read.text);
-        if (target === 'url') {
-          if (!placement.url) {
-            setNotice('클립보드에 링크가 없어요. 캡션 칸에 넣었으니 링크도 함께 넣어 주세요.');
-            if (placement.caption) setText(placement.caption);
-            return;
-          }
-          setUrl(placement.url);
-          if (placement.caption && !text.trim()) setText(placement.caption);
-          setNotice(clipboardPlacementMessage(placement));
-          return;
-        }
-        setText(placement.caption || read.text);
-        setNotice(
-          placement.target === 'url' ? '클립보드에는 링크만 있어요. 링크 칸에 넣었어요.' : '캡션 칸에 붙여넣었어요.',
-        );
-        if (placement.target === 'url') setUrl(placement.url);
-      } finally {
-        setPasteBusy(false);
-      }
-    },
-    [clipboardLoader, pasteBusy, text],
-  );
+  const hasInput = Boolean(url.trim() || text.trim());
 
   const submit = useCallback(() => {
     if (!url.trim() && !text.trim()) {
@@ -145,26 +121,96 @@ export function PasteLinkSheet({
     setNotice(null);
   }, [check, onSubmit, text, url]);
 
+  /** 클립보드에서 링크·캡션을 읽어 칸에 채운다. */
+  const fillFromClipboard = useCallback(async (): Promise<{ url: string; text: string } | null> => {
+    if (pasteBusy) return null;
+    setPasteBusy(true);
+    try {
+      const read = await readClipboard(clipboardLoader);
+      if (read.status !== 'read') {
+        setNotice(clipboardErrorMessage(read.status));
+        return null;
+      }
+      const placement = classifyClipboardText(read.text);
+      if (!placement.url) {
+        const caption = placement.caption || read.text;
+        setText(caption);
+        setCaptionOpen(true);
+        setNotice('링크가 없어 캡션 칸에 넣었어요. 링크도 함께 넣어 주세요.');
+        return null;
+      }
+      const nextCheck = checkLinkInput(placement.url);
+      const nextText = placement.caption || text;
+      setUrl(placement.url);
+      if (placement.caption) {
+        setText(placement.caption);
+        setCaptionOpen(true);
+      }
+      if (nextCheck.status === 'error') {
+        setNotice(nextCheck.message);
+        return null;
+      }
+      return { url: nextCheck.normalized ?? placement.url, text: nextText };
+    } finally {
+      setPasteBusy(false);
+    }
+  }, [clipboardLoader, pasteBusy, text]);
+
+  /** 캡션 칸의 "붙여넣기": 클립보드 글자를 그대로 넣는다. */
+  const pasteCaption = useCallback(async () => {
+    if (pasteBusy) return;
+    setPasteBusy(true);
+    try {
+      const read = await readClipboard(clipboardLoader);
+      if (read.status !== 'read') {
+        setNotice(clipboardErrorMessage(read.status));
+        return;
+      }
+      const placement = classifyClipboardText(read.text);
+      setText(placement.caption || read.text);
+      if (placement.url && !url.trim()) setUrl(placement.url);
+      setNotice('캡션 칸에 붙여넣었어요.');
+    } finally {
+      setPasteBusy(false);
+    }
+  }, [clipboardLoader, pasteBusy, url]);
+
+  /** 링크 칸의 "붙여넣기": 채우기만 한다. */
+  const pasteUrl = useCallback(async () => {
+    const filled = await fillFromClipboard();
+    if (filled) setNotice('클립보드의 링크를 넣었어요.');
+  }, [fillFromClipboard]);
+
+  /** 링크가 비어 있을 때 주 버튼: 붙여넣기와 초안 만들기를 한 번에 끝낸다. */
+  const pasteAndDraft = useCallback(async () => {
+    const filled = await fillFromClipboard();
+    if (!filled) return;
+    onSubmit(filled);
+    setNotice(null);
+  }, [fillFromClipboard, onSubmit]);
+
+  const primaryLabel = hasInput ? SAVE_LABELS.draft : SAVE_LABELS.pasteAndDraft;
+  const sources = SUPPORTED_SOURCES.map((source) => source.label).join(' · ');
+
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
+    <Modal visible={visible} animationType="none" transparent onRequestClose={onClose}>
       <View style={styles.root}>
-        <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="닫기" />
+        <Animated.View style={[styles.backdrop, backdropStyle]}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="닫기" />
+        </Animated.View>
         {/* 키보드가 입력창·버튼을 가리지 않게: KAV + ScrollView(keyboardShouldPersistTaps) */}
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
           keyboardVerticalOffset={0}
           style={styles.kav}
         >
-          <View style={styles.sheet}>
+          <Animated.View style={[styles.sheet, sheetStyle]}>
             <View style={styles.grabber} />
             <View style={styles.headRow}>
-              <View style={styles.headText}>
-                <Text style={styles.title}>링크 붙여넣기</Text>
-                <Text style={styles.subtitle}>공유 메뉴에서 “링크 복사”한 주소를 넣어 주세요.</Text>
-              </View>
-              <Pressable accessibilityRole="button" accessibilityLabel="닫기" onPress={onClose} style={styles.close}>
+              <Text style={styles.title}>링크 붙여넣기</Text>
+              <PressableScale accessibilityRole="button" accessibilityLabel="닫기" onPress={onClose} style={styles.close}>
                 <Ionicons name="close" size={20} color={colors.inkSoft} />
-              </Pressable>
+              </PressableScale>
             </View>
 
             <ScrollView
@@ -172,28 +218,17 @@ export function PasteLinkSheet({
               contentContainerStyle={styles.body}
               showsVerticalScrollIndicator={false}
             >
-              <View style={styles.sourceChips}>
-                {SUPPORTED_SOURCES.map((source) => (
-                  <View key={source.platform} style={styles.sourceChip} accessibilityLabel={`${source.label} 지원`}>
-                    <Text style={styles.sourceChipLabel}>{source.label}</Text>
-                    <Text style={styles.sourceChipExample} numberOfLines={1}>
-                      {source.example}
-                    </Text>
-                  </View>
-                ))}
-              </View>
-
               <View style={styles.labelRow}>
                 <Text style={styles.label}>링크</Text>
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="클립보드의 링크 붙여넣기"
-                  onPress={() => void pasteInto('url')}
+                  onPress={() => void pasteUrl()}
                   disabled={pasteBusy}
-                  style={({ pressed }) => [styles.pasteButton, pressed ? styles.pastePressed : null]}
+                  style={styles.pasteLink}
                 >
-                  <Ionicons name="clipboard-outline" size={14} color={colors.accentDark} />
-                  <Text style={styles.pasteLabel}>붙여넣기</Text>
+                  <Ionicons name="clipboard-outline" size={14} color={colors.accent} />
+                  <Text style={styles.pasteLinkText}>붙여넣기</Text>
                 </Pressable>
               </View>
               <TextInput
@@ -210,8 +245,12 @@ export function PasteLinkSheet({
                 style={[styles.input, check.status === 'error' ? styles.inputError : null]}
                 accessibilityLabel="링크 입력"
               />
+
               {check.status === 'error' || check.status === 'info' ? (
-                <View style={[styles.checkRow, check.status === 'error' ? styles.checkError : styles.checkInfo]}>
+                <FadeView
+                  style={[styles.checkRow, check.status === 'error' ? styles.checkError : styles.checkInfo]}
+                  replayKey={check.message ?? check.status}
+                >
                   <Ionicons
                     name={check.status === 'error' ? 'alert-circle' : 'information-circle'}
                     size={14}
@@ -223,37 +262,52 @@ export function PasteLinkSheet({
                     </Text>
                     {check.solution ? <Text style={styles.checkSolution}>{check.solution}</Text> : null}
                   </View>
-                </View>
+                </FadeView>
               ) : null}
 
-              <View style={styles.labelRow}>
-                <Text style={styles.label}>캡션(선택)</Text>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="클립보드의 캡션 붙여넣기"
-                  onPress={() => void pasteInto('text')}
-                  disabled={pasteBusy}
-                  style={({ pressed }) => [styles.pasteButton, pressed ? styles.pastePressed : null]}
-                >
-                  <Ionicons name="clipboard-outline" size={14} color={colors.accentDark} />
-                  <Text style={styles.pasteLabel}>붙여넣기</Text>
-                </Pressable>
-              </View>
-              <TextInput
-                value={text}
-                onChangeText={(value) => {
-                  setText(value);
-                  setNotice(null);
-                }}
-                placeholder={CAPTION_EXAMPLE}
-                placeholderTextColor={colors.inkFaint}
-                multiline
-                style={[styles.input, styles.inputMultiline]}
-                accessibilityLabel="캡션 입력"
-              />
-              <Text style={styles.hint}>
-                캡션에는 가게 이름·동네·메뉴를 함께 넣으면 정확도가 올라가요. 예) {CAPTION_EXAMPLE.replace(/\n/g, ' / ')}
-              </Text>
+              {captionOpen ? (
+                <FadeView style={styles.captionBlock} rise={4}>
+                  <View style={styles.labelRow}>
+                    <Text style={styles.label}>캡션 (선택)</Text>
+                    <View style={styles.labelActions}>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="클립보드의 캡션 붙여넣기"
+                        onPress={() => void pasteCaption()}
+                        style={styles.pasteLink}
+                      >
+                        <Text style={styles.pasteLinkText}>붙여넣기</Text>
+                      </Pressable>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="캡션 칸 접기"
+                        onPress={() => setCaptionOpen(false)}
+                        style={styles.pasteLink}
+                      >
+                        <Text style={styles.pasteLinkText}>접기</Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                  <TextInput
+                    value={text}
+                    onChangeText={(value) => {
+                      setText(value);
+                      setNotice(null);
+                    }}
+                    placeholder={CAPTION_EXAMPLE}
+                    placeholderTextColor={colors.inkFaint}
+                    multiline
+                    style={[styles.input, styles.inputMultiline]}
+                    accessibilityLabel="캡션 입력"
+                  />
+                  <Text style={styles.hint}>가게 이름·동네·메뉴가 있으면 정확도가 올라가요.</Text>
+                </FadeView>
+              ) : (
+                <PressableScale accessibilityRole="button" onPress={() => setCaptionOpen(true)} style={styles.captionToggle}>
+                  <Ionicons name="add" size={16} color={colors.accent} />
+                  <Text style={styles.captionToggleText}>캡션도 넣기</Text>
+                </PressableScale>
+              )}
 
               {notice ? (
                 <Text style={styles.notice} accessibilityLiveRegion="polite">
@@ -263,16 +317,17 @@ export function PasteLinkSheet({
             </ScrollView>
 
             <View style={styles.footer}>
+              <Text style={styles.sourceLine}>{sources} 링크를 지원해요</Text>
               <Button
-                label="초안 만들기"
-                onPress={submit}
-                disabled={(!url.trim() && !text.trim()) || check.status === 'error'}
-                icon="sparkles"
+                label={primaryLabel}
+                onPress={hasInput ? submit : () => void pasteAndDraft()}
+                disabled={check.status === 'error'}
+                loading={pasteBusy}
+                icon={hasInput ? 'sparkles' : 'clipboard-outline'}
                 fullWidth
               />
-              <Text style={styles.footerHint}>입력한 내용은 저장이 끝날 때까지 남아 있어요.</Text>
             </View>
-          </View>
+          </Animated.View>
         </KeyboardAvoidingView>
       </View>
     </Modal>
@@ -285,68 +340,62 @@ const styles = StyleSheet.create({
   kav: { justifyContent: 'flex-end', maxHeight: '92%' },
   sheet: {
     backgroundColor: colors.surface,
-    borderTopLeftRadius: radius.lg,
-    borderTopRightRadius: radius.lg,
-    paddingHorizontal: spacing.lg,
+    borderTopLeftRadius: radius.xl,
+    borderTopRightRadius: radius.xl,
+    paddingHorizontal: spacing.screen,
     paddingTop: spacing.md,
     paddingBottom: spacing.xxl,
     gap: spacing.md,
     maxHeight: '100%',
+    ...shadow.floating,
   },
-  grabber: { width: 36, height: 4, borderRadius: 2, backgroundColor: colors.line, alignSelf: 'center' },
-  headRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
-  headText: { flex: 1, gap: 2 },
+  grabber: { width: 40, height: 4, borderRadius: 2, backgroundColor: colors.lineStrong, alignSelf: 'center' },
+  headRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   title: { ...typography.title, color: colors.ink },
-  subtitle: { ...typography.small, color: colors.inkSoft },
-  close: { padding: 6, borderRadius: radius.pill, backgroundColor: colors.surfaceMuted },
-  body: { gap: spacing.md, paddingBottom: spacing.sm },
-  sourceChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  sourceChip: {
-    borderWidth: 1,
-    borderColor: colors.line,
-    borderRadius: radius.md,
-    backgroundColor: colors.surfaceMuted,
-    paddingHorizontal: 8,
-    paddingVertical: 5,
-    maxWidth: '48%',
-  },
-  sourceChipLabel: { ...typography.micro, color: colors.ink, fontWeight: '700' },
-  sourceChipExample: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', fontSize: 10 },
-  labelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  label: { ...typography.small, color: colors.inkSoft, fontWeight: '600' },
-  pasteButton: {
-    flexDirection: 'row',
+  close: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: radius.pill,
-    backgroundColor: colors.accentSoft,
-    minHeight: 32,
+    justifyContent: 'center',
+    backgroundColor: colors.surfaceMuted,
   },
-  pastePressed: { opacity: 0.7 },
-  pasteLabel: { ...typography.micro, color: colors.accentDark, fontWeight: '700' },
+  body: { gap: spacing.md, paddingBottom: spacing.sm },
+  labelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 24 },
+  labelActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  label: { ...typography.small, color: colors.inkSoft, fontWeight: '700' },
+  pasteLink: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 4, paddingHorizontal: 2 },
+  pasteLinkText: { ...typography.micro, color: colors.accent, fontWeight: '700' },
   input: {
     borderWidth: 1,
     borderColor: colors.line,
     borderRadius: radius.md,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 11,
-    fontSize: 14,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: 13,
+    fontSize: 15,
     color: colors.ink,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.surfaceMuted,
   },
-  inputError: { borderColor: colors.danger, backgroundColor: '#FFFBFB' },
-  inputMultiline: { minHeight: 92, textAlignVertical: 'top' },
+  inputError: { borderColor: colors.danger },
+  inputMultiline: { minHeight: 88, textAlignVertical: 'top' },
   checkRow: { flexDirection: 'row', gap: 6, padding: spacing.sm, borderRadius: radius.sm, alignItems: 'flex-start' },
   checkError: { backgroundColor: colors.dangerSoft },
   checkInfo: { backgroundColor: colors.surfaceMuted },
   checkText: { flex: 1, gap: 2 },
   checkMessage: { ...typography.micro, color: colors.inkSoft, fontWeight: '700' },
   checkMessageError: { color: colors.danger },
-  checkSolution: { ...typography.micro, color: colors.inkSoft, fontWeight: '400', lineHeight: 15 },
-  hint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', lineHeight: 16 },
-  notice: { ...typography.micro, color: colors.warn, lineHeight: 16 },
-  footer: { gap: 6 },
-  footerHint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', textAlign: 'center' },
+  checkSolution: { ...typography.micro, color: colors.inkSoft, fontWeight: '400' },
+  captionBlock: { gap: spacing.sm },
+  captionToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    alignSelf: 'flex-start',
+    paddingVertical: 8,
+  },
+  captionToggleText: { ...typography.small, color: colors.accent, fontWeight: '700' },
+  hint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
+  notice: { ...typography.small, color: colors.warn },
+  footer: { gap: spacing.sm },
+  sourceLine: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', textAlign: 'center' },
 });

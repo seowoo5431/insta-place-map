@@ -7,7 +7,8 @@ import type { ApiClient } from '../api/client';
 import { toUserMessage } from '../api/client';
 import type { Category, MetaResponse, Place, RankingItem, RankingPeriod } from '../api/types';
 import { EmptyState } from '../components/EmptyState';
-import { colors, radius, spacing, typography } from '../styles/theme';
+import { PressableScale } from '../components/PressableScale';
+import { colors, radius, spacing, typography } from '../theme';
 
 export interface RankingScreenProps {
   api: ApiClient;
@@ -97,23 +98,24 @@ export function RankingScreen({ api, meta, revision, onSelectPlace, onSaved }: R
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
       <View style={styles.header}>
-        <Text style={styles.title}>요즘 다들 담는 핫플 🔥</Text>
-        <Text style={styles.subtitle}>많이 담긴 곳일수록 위에 올라와요. 마음에 들면 1탭으로 내 땅콩지도에 콕.</Text>
+        <Text style={styles.title}>요즘 다들 담는 곳</Text>
+        <Text style={styles.subtitle}>많이 담긴 순서예요</Text>
       </View>
 
       <View style={styles.segment}>
         {PERIODS.map((option) => {
           const on = period === option.key;
           return (
-            <Pressable
+            <PressableScale
               key={option.key}
               accessibilityRole="tab"
               accessibilityState={{ selected: on }}
               onPress={() => setPeriod(option.key)}
+              containerStyle={styles.segmentSlot}
               style={[styles.segmentItem, on ? styles.segmentItemOn : null]}
             >
               <Text style={[styles.segmentText, on ? styles.segmentTextOn : null]}>{option.label}</Text>
-            </Pressable>
+            </PressableScale>
           );
         })}
       </View>
@@ -122,7 +124,7 @@ export function RankingScreen({ api, meta, revision, onSelectPlace, onSaved }: R
         {[null, ...categories].map((value) => {
           const on = category === value;
           return (
-            <Pressable
+            <PressableScale
               key={value ?? 'all'}
               accessibilityRole="button"
               accessibilityState={{ selected: on }}
@@ -130,7 +132,7 @@ export function RankingScreen({ api, meta, revision, onSelectPlace, onSaved }: R
               style={[styles.chip, on ? styles.chipOn : null]}
             >
               <Text style={[styles.chipText, on ? styles.chipTextOn : null]}>{value ?? '전체'}</Text>
-            </Pressable>
+            </PressableScale>
           );
         })}
       </ScrollView>
@@ -230,12 +232,12 @@ function RankingCard({
   const badgeStyle = item.rank === 1 ? styles.rankBadge1 : item.rank === 2 ? styles.rankBadge2 : item.rank === 3 ? styles.rankBadge3 : null;
 
   return (
-    <Pressable
+    <PressableScale
       accessibilityRole="button"
       accessibilityLabel={`${item.sponsored ? '광고' : `${item.rank}위`} ${item.name}`}
       onPress={onOpen}
       disabled={!item.my_place_id}
-      style={[styles.card, top ? styles.cardTop : null]}
+      style={styles.card}
     >
       <View style={[styles.rankBadge, item.sponsored ? styles.rankAd : badgeStyle]}>
         <Text style={[styles.rankText, top ? styles.rankTextTop : null, item.sponsored ? styles.rankAdText : null]}>
@@ -278,7 +280,7 @@ function RankingCard({
               </Text>
             ))}
           </View>
-          <Pressable
+          <PressableScale
             accessibilityRole="button"
             accessibilityLabel={item.already_saved ? '내 땅콩지도에 담김' : '내 땅콩지도에 담기'}
             accessibilityState={{ disabled: item.already_saved || saving }}
@@ -287,47 +289,46 @@ function RankingCard({
             style={[styles.saveButton, item.already_saved ? styles.saveButtonDone : null]}
           >
             <Text style={[styles.saveText, item.already_saved ? styles.saveTextDone : null]}>
-              {item.already_saved ? '담김 ✓' : saving ? '담는 중…' : '🥜 담기'}
+              {item.already_saved ? '담김' : saving ? '담는 중' : '담기'}
             </Text>
-          </Pressable>
+          </PressableScale>
         </View>
       </View>
-    </Pressable>
+    </PressableScale>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
-  header: { paddingHorizontal: spacing.lg, paddingBottom: spacing.md, gap: 2 },
+  header: { paddingHorizontal: spacing.screen, paddingTop: spacing.sm, paddingBottom: spacing.md, gap: 4 },
   title: { ...typography.display, color: colors.ink },
   subtitle: { ...typography.small, color: colors.inkSoft },
   segment: {
     flexDirection: 'row',
-    marginHorizontal: spacing.lg,
+    marginHorizontal: spacing.screen,
     marginBottom: spacing.md,
     backgroundColor: colors.surfaceMuted,
     borderRadius: radius.pill,
-    padding: 3,
-    gap: 2,
+    padding: 4,
+    gap: 4,
   },
-  segmentItem: { flex: 1, alignItems: 'center', paddingVertical: 7, borderRadius: radius.pill },
+  segmentSlot: { flex: 1 },
+  segmentItem: { alignItems: 'center', paddingVertical: 8, borderRadius: radius.pill },
   segmentItemOn: { backgroundColor: colors.surface },
   segmentText: { ...typography.small, color: colors.inkSoft, fontWeight: '600' },
-  segmentTextOn: { color: colors.ink },
-  chipRow: { gap: 6, paddingHorizontal: spacing.lg, paddingBottom: spacing.md },
+  segmentTextOn: { color: colors.ink, fontWeight: '700' },
+  chipRow: { gap: 6, paddingHorizontal: spacing.screen, paddingBottom: spacing.md },
   chip: {
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
     borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: colors.line,
     backgroundColor: colors.surface,
   },
-  chipOn: { backgroundColor: colors.accent, borderColor: colors.accent },
-  chipText: { ...typography.small, color: colors.inkSoft, fontWeight: '600' },
-  chipTextOn: { color: colors.white },
+  chipOn: { backgroundColor: colors.peanutSoft },
+  chipText: { ...typography.small, color: colors.inkSoft },
+  chipTextOn: { color: colors.peanutDeep, fontWeight: '700' },
   notice: {
-    marginHorizontal: spacing.lg,
+    marginHorizontal: spacing.screen,
     marginBottom: spacing.sm,
     paddingHorizontal: spacing.md,
     paddingVertical: 8,
@@ -337,31 +338,31 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
   },
-  noticeText: { ...typography.micro, color: colors.mint, fontWeight: '600', flex: 1 },
-  list: { padding: spacing.lg, paddingTop: spacing.sm },
+  noticeText: { ...typography.micro, color: colors.mintDeep, fontWeight: '700', flex: 1 },
+  list: { paddingHorizontal: spacing.screen, paddingTop: spacing.sm, paddingBottom: spacing.lg },
   card: {
     flexDirection: 'row',
     gap: spacing.md,
-    padding: spacing.md,
+    padding: spacing.lg,
     borderRadius: radius.lg,
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.line,
   },
-  cardTop: { borderColor: colors.accentSoft, backgroundColor: colors.surface },
   rankBadge: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
+    width: 40,
+    height: 40,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.surfaceMuted,
   },
-  rankBadge1: { backgroundColor: '#F5C24A' },
-  rankBadge2: { backgroundColor: '#C9CFD9' },
-  rankBadge3: { backgroundColor: '#DBA876' },
+  // 금·은·동은 파스텔로 (진한 원색 금지).
+  rankBadge1: { backgroundColor: colors.peanut },
+  rankBadge2: { backgroundColor: '#E4EAF2' },
+  rankBadge3: { backgroundColor: '#F5DFC8' },
   rankText: { ...typography.subtitle, color: colors.inkSoft },
-  rankTextTop: { color: '#3A2A0C', fontWeight: '800' },
+  rankTextTop: { color: colors.onPeanut, fontWeight: '800' },
   // 광고 카드(입찰 자리)는 순위 번호 대신 '광고' 라벨을 단다(순위 조작 금지).
   rankAd: { width: 44, backgroundColor: colors.warnSoft },
   rankAdText: { ...typography.micro, color: colors.warn },
@@ -387,20 +388,23 @@ const styles = StyleSheet.create({
     borderRadius: 6,
     fontWeight: '600',
   },
+  // 카드마다 반복되는 버튼은 조용하게. 화면의 강조색은 순위 배지 하나뿐.
   saveButton: {
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
     paddingVertical: 8,
-    borderRadius: 10,
-    backgroundColor: colors.accent,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.lineStrong,
+    backgroundColor: colors.surface,
     minHeight: 34,
     justifyContent: 'center',
   },
-  saveButtonDone: { backgroundColor: colors.surfaceMuted },
-  saveText: { ...typography.micro, color: colors.white, fontWeight: '700' },
-  saveTextDone: { color: colors.inkSoft },
+  saveButtonDone: { backgroundColor: colors.mintSoft, borderColor: colors.mintSoft },
+  saveText: { ...typography.micro, color: colors.ink, fontWeight: '700' },
+  saveTextDone: { color: colors.mintDeep },
   loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   errorBanner: {
-    marginHorizontal: spacing.lg,
+    marginHorizontal: spacing.screen,
     marginBottom: spacing.sm,
     padding: spacing.md,
     borderRadius: radius.md,

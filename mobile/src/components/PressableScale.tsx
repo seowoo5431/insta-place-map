@@ -1,0 +1,79 @@
+import { useRef } from 'react';
+import {
+  Animated,
+  Easing,
+  Pressable,
+  type PressableProps,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native';
+
+import { motion } from '../theme';
+import { useMotionSettings } from '../hooks/useMotionSettings';
+
+/**
+ * 누르는 순간 살짝 줄어드는 Pressable.
+ *
+ * - 반응은 `motion.tap`(90ms) 안에 끝난다. 손을 떼면 천천히 돌아온다.
+ * - 바깥 `Pressable` 이 터치 영역이라, 줄어드는 동안에도 누를 수 있는 범위는 그대로다.
+ * - `animated=false`(동작 줄이기·사용자 토글)면 크기 변화 없이 눌린 색만 남는다.
+ *   눌림 자체는 계속 동작한다(모션은 장식).
+ */
+export interface PressableScaleProps extends Omit<PressableProps, 'style'> {
+  /** 보이는 스타일. 안쪽 Animated.View 에 들어간다. */
+  style?: StyleProp<ViewStyle>;
+  /** 터치 영역 쪽 스타일(flex:1 등 배치용). */
+  containerStyle?: StyleProp<ViewStyle>;
+  /** 눌렀을 때 크기 비율. */
+  scaleTo?: number;
+  /** 넘기지 않으면 앱의 모션 설정을 따른다. */
+  animated?: boolean;
+  children?: React.ReactNode;
+}
+
+export function PressableScale({
+  style,
+  containerStyle,
+  scaleTo = 0.97,
+  animated,
+  onPressIn,
+  onPressOut,
+  children,
+  ...rest
+}: PressableScaleProps) {
+  const { animated: motionOn } = useMotionSettings();
+  // 모션은 장식: 설정이 꺼져 있으면 크기 변화 없이 눌림 상태만 남는다.
+  const enabled = animated ?? motionOn;
+  // 0 = 눌리지 않음, 1 = 눌림. 스케일과 살짝 어두워지는 정도를 함께 움직인다.
+  const press = useRef(new Animated.Value(0)).current;
+
+  const animateTo = (value: number, duration: number) => {
+    Animated.timing(press, {
+      toValue: value,
+      duration,
+      easing: Easing.out(Easing.quad),
+      useNativeDriver: true,
+    }).start();
+  };
+
+  const scale = press.interpolate({ inputRange: [0, 1], outputRange: [1, scaleTo] });
+  const opacity = press.interpolate({ inputRange: [0, 1], outputRange: [1, 0.9] });
+
+  return (
+    <Pressable
+      {...rest}
+      style={containerStyle}
+      onPressIn={(event) => {
+        if (enabled) animateTo(1, motion.tap);
+        onPressIn?.(event);
+      }}
+      onPressOut={(event) => {
+        if (enabled) animateTo(0, motion.fade);
+        onPressOut?.(event);
+      }}
+    >
+      // style 을 뒤에 두어 비활성(opacity 0.45) 같은 화면 지정 값을 덮지 않는다.
+      <Animated.View style={[enabled ? { opacity, transform: [{ scale }] } : null, style]}>{children}</Animated.View>
+    </Pressable>
+  );
+}

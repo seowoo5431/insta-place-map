@@ -168,13 +168,19 @@ mobile/
     utils/shareInput.ts       공유 URL/텍스트 정규화, 메뉴 파싱, 저장 본문 생성
     utils/saveGuard.ts        중복 저장 방지
     utils/mapLinks.ts         카카오·네이버 길찾기 앱 스킴 + 웹 폴백
+    theme/tokens.ts           색·글자·모서리·여백·모션 토큰 (화면은 이 파일만 본다)
+    utils/savePath.ts         "링크 저장까지 몇 탭인지"를 한 곳에서 고정
+    utils/feedback.ts         마이크로 인터랙션 계획(폭죽·눌림·상태 전환) + 동작 줄이기 처리
+    components/PressableScale.tsx  누르면 살짝 줄어드는 Pressable
+    components/ScreenEnter.tsx · FadeView.tsx  화면·카드 진입 모션(150~250ms)
+    components/Confetti.tsx   저장 성공 폭죽(도형 + Animated, 이미지 없음, 입력 막지 않음)
 ```
 
 ## 6. 검사
 
 ```bash
 npm run typecheck   # tsc --noEmit (strict)
-npm test            # node:test — API 클라이언트·세션 복원·로그인/계정 삭제·공유 입력·중복 저장 가드·근처 알림·길찾기/결제 로직 (124개)
+npm test            # node:test — API 클라이언트·세션 복원·로그인/계정 삭제·공유 입력·중복 저장 가드·근처 알림·길찾기/결제 로직 + 디자인 토큰 대비·모션·저장 탭 수 (197개)
 npx expo config --type public   # app.config.ts(eas 프로필 env·updates)가 깨지지 않는지
 ```
 
@@ -191,3 +197,16 @@ npx expo config --type public   # app.config.ts(eas 프로필 env·updates)가 �
 - Android 네이티브 지도는 Google Maps 키가 있을 때만 켜지고, 없으면 좌표 기반 도식 지도로 보여 준다(iOS 는 Apple Maps, 키 불필요).
 - 실기기 공유 시트 검증(위 2장)은 서명된 개발 빌드가 있어야 해서 이 저장소의 자동 검사로는 확인할 수 없다.
 - 근처 알림(지오펜스)은 네이티브 모듈이라 **Expo Go에서는 동작하지 않는다**. `npx expo prebuild` + `expo run:ios|android`(개발 빌드)에서 위치를 "항상 허용"으로 두고 300m 안에 들어가 확인한다. iOS 지역 감시는 앱당 20개라 가까운 순으로 20곳만 등록한다.
+
+## 8. 디자인 시스템과 모션
+
+- **토큰 하나**: 색·글자·모서리·여백·모션은 `src/theme/tokens.ts` 에만 있다. 화면에서 색을 새로 만들지 않는다.
+  크림 바탕 + 땅콩 노랑 한 색, 액센트는 코랄·민트 두 색만. 노랑 위 흰 글자는 대비가 1.5:1 이라 쓰지 않는다(글자는 `#3B2A00`).
+  `npm test` 의 `theme.test.ts` 가 글자 대비를 WCAG AA(4.5:1)로 검사한다.
+- **한 화면에 강조 하나**: 채움 버튼(`Button variant="primary"`, 하단 독의 `담기`)은 화면당 하나. 나머지는 `secondary`·`ghost`.
+  홈의 부차 기능(근처 알림·사용법·계정·새로고침)은 시트의 `⋯` 안에 접어 둔다.
+- **저장까지 2~3탭**: 공유 시트에서 넘어오면 `내 지도에 저장` 1탭, 홈에서 직접은 `담기 → 붙여넣고 초안 만들기 → 내 지도에 저장` 3탭.
+  탭 수는 `utils/savePath.ts` 가 정하고 `savePath.test.ts` 가 고정한다. 늘리려면 테스트를 먼저 고친다.
+- **행동에 대한 반응만**: 상시 루프 애니메이션은 없다. 누르면 90ms 눌림, 화면·시트 진입 150~250ms, 저장 성공은 폭죽 1회(1.2초·최대 18알) + 저장 카드.
+  기기 '동작 줄이기'나 앱 토글(`useMotionSettings`)이 켜지면 장식 모션만 멈추고 저장·되돌리기·후보 선택은 그대로 동작한다(공유 확인 화면의 토글이 앱 전체에 적용된다).
+- **햅틱 없음**: `expo-haptics` 가 설치되어 있지 않고 새 네이티브 모듈 추가 금지라 진동 피드백은 넣지 않았다(눌림·색·스케일로만 반응).
