@@ -5,12 +5,14 @@ import { StatusBar } from 'expo-status-bar';
 import { ShareIntentProvider } from 'expo-share-intent';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { api } from './src/api';
 import { toUserMessage } from './src/api/client';
 import type { MeResponse, Place } from './src/api/types';
 import { AdBannerSlot } from './src/components/AdBannerSlot';
 import { AdFreeSheet } from './src/components/AdFreeSheet';
+import { OnboardingGuide } from './src/components/OnboardingGuide';
 import { PasteLinkSheet } from './src/components/PasteLinkSheet';
 import { useMeta } from './src/hooks/useMeta';
 import { useShareReceiver } from './src/hooks/useShareReceiver';
@@ -34,6 +36,7 @@ import { createAuthStorage, type AuthStorage, type StoredSession } from './src/s
 import { deleteAccount, deletionMessage, signInWithApple, signInWithGoogle, signInWithGuest, signOut } from './src/services/authActions';
 import { createCallbackGoogleSignIn, createExpoAppleSignIn } from './src/services/authProviders';
 import { restoreSession } from './src/services/session';
+import { hasSeenOnboarding, markOnboardingSeen } from './src/services/onboarding';
 
 type Tab = 'home' | 'rankings' | 'recommend';
 
@@ -62,6 +65,8 @@ function Root() {
   const [auth, setAuth] = useState<AuthState>({ status: 'booting' });
   const [accountOpen, setAccountOpen] = useState(false);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
+  // 첫 사용 3컷 온보딩: 앱을 처음 열었을 때 홈 위에만 띄운다(공유 지도에는 띄우지 않는다).
+  const [guideOpen, setGuideOpen] = useState(false);
   const storage = useMemo<AuthStorage>(() => createAuthStorage(), []);
   const apple = useMemo(() => createExpoAppleSignIn(), []);
   // Google 은 앱 밖 OAuth 가 돌려주는 idToken 을 주입한다. 아직 연결 전이면 버튼이 안내만 한다.
@@ -87,6 +92,18 @@ function Root() {
       cancelled = true;
     };
   }, [storage]);
+
+  // 로그인 뒤 처음 한 번만 온보딩을 띄운다. 저장소를 읽지 못하면 띄우지 않는다.
+  useEffect(() => {
+    if (!signedIn) return;
+    let cancelled = false;
+    void hasSeenOnboarding(AsyncStorage).then((seen) => {
+      if (!cancelled && !seen) setGuideOpen(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [signedIn]);
 
   // 어느 요청이든 401(만료·삭제된 계정)이면 저장본을 지우고 로그인 화면으로 안전하게 넘긴다.
   useEffect(() => {
@@ -352,6 +369,7 @@ function Root() {
               onShareMap={() => setShareMapOpen(true)}
               onOpenReminders={() => setRemindersOpen(true)}
               onOpenAccount={() => setAccountOpen(true)}
+              onOpenGuide={() => setGuideOpen(true)}
               remindersEnabled={remindersEnabled}
             />
           ) : tab === 'rankings' ? (
@@ -384,7 +402,7 @@ function Root() {
           {(
             [
               { key: 'home', label: '지도', icon: 'map-outline', activeIcon: 'map' },
-              { key: 'rankings', label: '인기 랭킹', icon: 'trophy-outline', activeIcon: 'trophy' },
+              { key: 'rankings', label: '핫플', icon: 'trophy-outline', activeIcon: 'trophy' },
               { key: 'recommend', label: '추천', icon: 'sparkles-outline', activeIcon: 'sparkles' },
             ] as const
           ).map((item) => {
@@ -397,11 +415,23 @@ function Root() {
                 onPress={() => setTab(item.key)}
                 style={styles.tabItem}
               >
-                <Ionicons name={on ? item.activeIcon : item.icon} size={22} color={on ? colors.accent : colors.inkFaint} />
+                <Ionicons name={on ? item.activeIcon : item.icon} size={22} color={on ? colors.coralDark : colors.inkFaint} />
                 <Text style={[styles.tabLabel, on ? styles.tabLabelOn : null]}>{item.label}</Text>
               </Pressable>
             );
           })}
+          {/* 심기: 링크를 붙여 새 장소를 담는 입구 (탭이 아닌 플로팅 액션). */}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="링크로 땅콩 심기"
+            onPress={() => setPasteOpen(true)}
+            style={styles.addTab}
+          >
+            <View style={styles.addTabIcon}>
+              <Ionicons name="add" size={22} color={colors.white} />
+            </View>
+            <Text style={styles.tabLabel}>심기</Text>
+          </Pressable>
         </View>
       ) : null}
 
@@ -428,6 +458,13 @@ function Root() {
         testMode={meta?.monetization?.ad_free.test_mode ?? false}
         onClose={() => setAdFreeOpen(false)}
         onPurchase={purchaseAdFree}
+      />
+      <OnboardingGuide
+        visible={guideOpen && !sharedSlug && !selected && !share.isActive}
+        onClose={() => {
+          setGuideOpen(false);
+          void markOnboardingSeen(AsyncStorage);
+        }}
       />
     </View>
   );
@@ -456,7 +493,18 @@ const styles = StyleSheet.create({
     borderTopColor: colors.line,
     paddingTop: spacing.sm,
   },
-  tabItem: { flex: 1, alignItems: 'center', gap: 3 },
+  tabItem: { flex: 1, alignItems: 'center', gap: 3, minHeight: 44, justifyContent: 'center' },
   tabLabel: { ...typography.micro, color: colors.inkFaint },
-  tabLabelOn: { color: colors.accent },
+  tabLabelOn: { color: colors.coralDark },
+  addTab: { flex: 1, alignItems: 'center', gap: 3, minHeight: 44, justifyContent: 'center' },
+  addTabIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: colors.coral,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: -12,
+    marginBottom: -2,
+  },
 });

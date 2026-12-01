@@ -152,7 +152,7 @@ def _layout(base_url: str, *, title: str, description: str, active: str, body: s
         '<html lang="ko">\n<head>\n'
         '  <meta charset="utf-8" />\n'
         '  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />\n'
-        '  <meta name="theme-color" content="#FFFDF8" />\n'
+        '  <meta name="theme-color" content="#FFFFFF" />\n'
         f'  <meta name="description" content="{html.escape(description)}" />\n'
         '  <meta name="robots" content="index, follow" />\n'
         f"  <title>{html.escape(full_title)}</title>\n"

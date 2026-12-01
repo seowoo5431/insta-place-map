@@ -19,7 +19,7 @@ SITE_TAGLINE = "링크 한 번으로 통째로 내 지도에"
 OG_IMAGE_PATH = "/static/og-share.png"
 ICON_PATH = "/static/icon.png"
 APPLE_TOUCH_ICON_PATH = "/static/apple-touch-icon.png"
-THEME_COLOR = "#FFFDF8"
+THEME_COLOR = "#FFFFFF"
 
 CATEGORY_EMOJI = {"식당": "🍽️", "카페": "☕", "디저트": "🍰", "바": "🍷", "기타": "📍"}
 
@@ -156,27 +156,27 @@ def render_share_page(
   <link rel="apple-touch-icon" href="{html.escape(touch_icon_url)}" />
   <style>
     :root {{
-      --cream: #FFFDF8;
+      --cream: #FFFFFF;
       --surface: #FFFFFF;
-      --peanut: #C67D3B;
-      --peanut-deep: #9E5E26;
-      --peanut-soft: #F5E6D3;
-      --coral: #FF7B6B;
-      --coral-deep: #EF5F4B;
-      --ink: #2E2117;
-      --ink-2: #5B4A3C;
-      --muted: #8B7A6B;
-      --line: #F1E5D6;
-      --line-strong: #E8D8C2;
-      --shadow: 0 10px 26px rgba(198, 125, 59, 0.12);
+      --peanut: #E08E45;
+      --peanut-deep: #C4732C;
+      --peanut-soft: #FFF4E8;
+      --coral: #FF6B57;
+      --coral-deep: #F0553F;
+      --coral-soft: #FFEFEC;
+      --surface-2: #F5F6F8;
+      --ink: #17181C;
+      --ink-2: #4B5058;
+      --muted: #858B94;
+      --line: #EAECEF;
+      --line-strong: #DCE0E5;
+      --shadow: 0 10px 26px rgba(17, 20, 24, 0.08);
     }}
     * {{ box-sizing: border-box; }}
     html {{ -webkit-text-size-adjust: 100%; }}
     body {{
       margin: 0;
-      background:
-        radial-gradient(120% 60% at 50% 0%, #FFF6E6 0%, rgba(255, 246, 230, 0) 60%),
-        var(--cream);
+      background: var(--cream);
       color: var(--ink);
       font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard",
         "Malgun Gothic", "Segoe UI", Roboto, sans-serif;
@@ -195,17 +195,17 @@ def render_share_page(
       background: var(--peanut-soft); border-radius: 999px; padding: 5px 10px;
     }}
     .hero {{
-      background: linear-gradient(160deg, #FFF3DF 0%, #FFE9E4 100%);
-      border-radius: 26px; padding: 22px 20px 20px; box-shadow: var(--shadow);
-      border: 1px solid rgba(255, 255, 255, 0.7);
+      background: var(--surface);
+      border-radius: 24px; padding: 22px 20px 20px; box-shadow: var(--shadow);
+      border: 1px solid var(--line);
     }}
     .eyebrow {{ margin: 0 0 8px; font-size: 12px; font-weight: 800; color: var(--peanut-deep); letter-spacing: 0.01em; }}
     h1 {{ margin: 0; font-size: 25px; line-height: 1.3; letter-spacing: -0.03em; }}
     .sub {{ margin: 8px 0 0; font-size: 13px; color: var(--ink-2); font-weight: 600; }}
     .intro {{ margin: 10px 0 0; font-size: 14px; line-height: 1.6; color: var(--ink-2); }}
     .proof {{
-      margin: 14px 0 0; font-size: 12.5px; color: var(--peanut-deep); font-weight: 600;
-      background: rgba(255, 255, 255, 0.72); border-radius: 12px; padding: 9px 12px;
+      margin: 14px 0 0; font-size: 12.5px; color: var(--coral-deep); font-weight: 600;
+      background: var(--peanut-soft); border-radius: 12px; padding: 9px 12px;
     }}
     .proof strong {{ font-weight: 800; }}
     .section-head {{ display: flex; align-items: baseline; justify-content: space-between; margin: 22px 4px 10px; }}
@@ -214,16 +214,16 @@ def render_share_page(
     .places {{ list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }}
     .place {{
       display: grid; grid-template-columns: 26px 44px 1fr; gap: 10px; align-items: start;
-      background: var(--surface); border: 1px solid var(--line); border-radius: 20px;
-      padding: 14px 14px 15px; box-shadow: 0 6px 18px rgba(198, 125, 59, 0.07);
+      background: var(--surface); border: 1px solid var(--line); border-radius: 18px;
+      padding: 14px 14px 15px; box-shadow: 0 4px 14px rgba(17, 20, 24, 0.04);
     }}
     .place-index {{
-      width: 22px; height: 22px; border-radius: 8px; background: var(--peanut-soft); color: var(--peanut-deep);
+      width: 22px; height: 22px; border-radius: 8px; background: var(--coral); color: #fff;
       font-size: 11.5px; font-weight: 800; display: grid; place-items: center; margin-top: 2px;
     }}
     .place-emoji {{
       width: 44px; height: 44px; border-radius: 14px;
-      background: linear-gradient(150deg, #FFF4E4, #FFE7D6);
+      background: var(--surface-2);
       display: grid; place-items: center; font-size: 21px;
     }}
     .place-body {{ min-width: 0; }}
@@ -233,7 +233,7 @@ def render_share_page(
     .place-menus {{ margin: 5px 0 0; font-size: 12.5px; color: var(--ink-2); }}
     .tags {{ display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }}
     .tag {{
-      font-size: 11px; font-weight: 700; color: var(--peanut-deep); background: #FBF3E8;
+      font-size: 11px; font-weight: 700; color: var(--coral-deep); background: var(--coral-soft);
       border-radius: 8px; padding: 3px 8px;
     }}
     .card-note {{ margin: 7px 0 0; font-size: 12px; color: var(--muted); }}
@@ -243,19 +243,19 @@ def render_share_page(
     }}
     .cta {{
       position: fixed; left: 0; right: 0; bottom: 0; padding: 12px 18px calc(14px + env(safe-area-inset-bottom));
-      background: linear-gradient(180deg, rgba(255, 253, 248, 0) 0%, var(--cream) 34%);
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0) 0%, var(--cream) 34%);
     }}
     .cta-inner {{ max-width: 584px; margin: 0 auto; }}
     .btn {{
-      width: 100%; border: 0; border-radius: 18px; padding: 16px 18px; font-size: 16px; font-weight: 800;
-      color: #fff; background: linear-gradient(135deg, #FF8C74, var(--coral-deep));
-      box-shadow: 0 12px 26px rgba(239, 95, 75, 0.30); font-family: inherit; cursor: pointer;
+      width: 100%; border: 0; border-radius: 16px; padding: 16px 18px; font-size: 16px; font-weight: 800;
+      color: #fff; background: var(--coral);
+      box-shadow: 0 10px 24px rgba(255, 107, 87, 0.26); font-family: inherit; cursor: pointer;
       letter-spacing: -0.01em;
     }}
     .btn:active {{ transform: scale(0.99); }}
     .btn:disabled {{ opacity: 0.72; box-shadow: none; }}
     .btn.is-done {{
-      background: #F3E7D8; color: var(--peanut-deep); box-shadow: none; opacity: 1;
+      background: var(--coral-soft); color: var(--coral-deep); box-shadow: none; opacity: 1;
     }}
     .cta-row {{ display: flex; gap: 8px; margin-top: 8px; }}
     .btn-secondary {{
@@ -294,7 +294,6 @@ def render_share_page(
 
     <div class="section-head">
       <h2>담긴 장소 {len(items)}곳</h2>
-      <span>마음에 들면 통째로 담아요</span>
     </div>
     {f'<ul class="places">{cards}</ul>' if cards else empty}
   </main>
@@ -397,14 +396,14 @@ def render_missing_page(base_url: str) -> str:
   <link rel="icon" href="{html.escape(icon_url)}" />
   <style>
     body {{
-      margin: 0; min-height: 100vh; display: grid; place-items: center; background: #FFFDF8;
-      color: #2E2117; font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo",
+      margin: 0; min-height: 100vh; display: grid; place-items: center; background: #FFFFFF;
+      color: #17181C; font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo",
         "Pretendard", "Malgun Gothic", sans-serif; padding: 24px; text-align: center;
     }}
     img {{ width: 64px; height: 64px; border-radius: 18px; }}
     h1 {{ font-size: 20px; margin: 14px 0 8px; }}
-    p {{ margin: 0; color: #8B7A6B; font-size: 13.5px; line-height: 1.6; }}
-    a {{ display: inline-block; margin-top: 18px; color: #C67D3B; font-weight: 700; }}
+    p {{ margin: 0; color: #858B94; font-size: 13.5px; line-height: 1.6; }}
+    a {{ display: inline-block; margin-top: 18px; color: #F0553F; font-weight: 700; }}
   </style>
 </head>
 <body>

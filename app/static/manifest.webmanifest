@@ -1,14 +1,14 @@
 {
   "name": "땅콩",
   "short_name": "땅콩",
-  "description": "링크로 찾은 맛집·카페를 콕 담아 두는 개인 지도",
+  "description": "인스타·유튜브·블로그 링크로 본 맛집과 카페를 지도에 담아 두는 개인 지도",
   "lang": "ko",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#FFFDF8",
-  "theme_color": "#FFFDF8",
+  "background_color": "#FFFFFF",
+  "theme_color": "#FFFFFF",
   "icons": [
     { "src": "/static/favicon.png", "sizes": "64x64", "type": "image/png" },
     { "src": "/static/apple-touch-icon.png", "sizes": "180x180", "type": "image/png" },
