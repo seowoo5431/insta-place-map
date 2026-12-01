@@ -1,10 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import { ApiError } from '../api/client';
 import type { CaptureExtractResponse } from '../api/types';
 import type { PickedPhoto } from '../services/photoPicker';
 import {
   buildBatchItems,
+  captureErrorMessage,
   describeBatchResult,
   describeExtract,
   hasSavableItems,
@@ -102,4 +104,10 @@ test('describeExtract: OCR 없는 환경 안내', () => {
   assert.match(describeExtract(3, 0, false), /글자를 읽지 못해/);
   assert.match(describeExtract(3, 3, false), /3곳을 찾았어요/);
   assert.match(describeExtract(3, 1, true), /3장 중 1곳/);
+});
+
+test('captureErrorMessage: 서버에 기능이 없으면(404/405) 배포 안내로 바꾼다', () => {
+  assert.match(captureErrorMessage(new ApiError('Not Found', { status: 404 })), /배포되지 않았어요/);
+  assert.match(captureErrorMessage(new ApiError('Method Not Allowed', { status: 405 })), /배포되지 않았어요/);
+  assert.equal(captureErrorMessage(new ApiError('사진이 너무 커요', { status: 413 })), '사진이 너무 커요');
 });

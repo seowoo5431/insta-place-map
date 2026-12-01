@@ -5,6 +5,7 @@
  * 업로드한 원본은 그 장소의 사진으로 함께 붙여 "왜 저장했는지"를 남긴다.
  */
 
+import { ApiError, toUserMessage } from '../api/client';
 import type {
   AISummary,
   BatchCreateResponse,
@@ -142,4 +143,17 @@ export function hasSavableItems(reviews: CaptureReviewItem[]): boolean {
 /** 저장 가능한 카드 수(버튼 문구). */
 export function savableCount(reviews: CaptureReviewItem[]): number {
   return reviews.filter((review) => review.included && review.name.trim().length > 0).length;
+}
+
+/**
+ * 캡처 요청이 실패했을 때 보여 줄 문장.
+ *
+ * 프리뷰 앱이 아직 새 백엔드가 배포되지 않은 서버를 보고 있으면 404/405가 온다.
+ * 그때는 "고장"이 아니라 "서버 배포 대기"임을 알려 준다.
+ */
+export function captureErrorMessage(error: unknown): string {
+  if (error instanceof ApiError && (error.status === 404 || error.status === 405)) {
+    return '이 서버에는 아직 캡처 기능이 배포되지 않았어요. 백엔드가 배포되면 바로 동작해요.';
+  }
+  return toUserMessage(error);
 }

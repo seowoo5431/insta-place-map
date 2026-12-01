@@ -14,7 +14,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
 import type { ApiClient } from '../api/client';
-import { toUserMessage } from '../api/client';
 import type { BatchCreateResponse, Category } from '../api/types';
 import { Button } from '../components/Button';
 import { Field } from '../components/Field';
@@ -31,6 +30,7 @@ import {
 } from '../services/photoPicker';
 import {
   buildBatchItems,
+  captureErrorMessage,
   describeBatchResult,
   describeExtract,
   hasSavableItems,
@@ -94,7 +94,7 @@ export function CaptureBatchScreen({ api, tagVocabulary = [], onClose, onSaved }
       setStep('review');
     } catch (error) {
       setStep('pick');
-      setMessage(error instanceof PhotoPickError ? error.message : toUserMessage(error));
+      setMessage(error instanceof PhotoPickError ? error.message : captureErrorMessage(error));
     }
   }, [api]);
 
@@ -120,7 +120,7 @@ export function CaptureBatchScreen({ api, tagVocabulary = [], onClose, onSaved }
       setMessage(describeBatchResult(response));
       if (response.count > 0) onSaved(response.count);
     } catch (error) {
-      setMessage(toUserMessage(error));
+      setMessage(captureErrorMessage(error));
     } finally {
       setSaving(false);
     }
