@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { colors, radius, spacing, typography } from '../styles/theme';
+import { colors, radius, spacing, typography } from '../theme';
 import { SOURCE_PLATFORM_LABELS, type SourcePlatform } from '../utils/shareInput';
 
 /** 출처별 아이콘. 지도·블로그는 공통 아이콘으로 둔다. */
@@ -50,7 +50,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: radius.pill,
-    backgroundColor: colors.accentSoft,
+    backgroundColor: colors.peanutSoft,
   },
-  text: { ...typography.micro, color: colors.accentDark, fontWeight: '700' },
+  text: { ...typography.micro, color: colors.peanutDeep, fontWeight: '700' },
 });

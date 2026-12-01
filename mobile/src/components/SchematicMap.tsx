@@ -1,7 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { Place } from '../api/types';
-import { colors, radius, spacing, typography } from '../styles/theme';
+import { colors, radius, spacing, typography } from '../theme';
 
 export interface SchematicMapProps {
   places: Place[];

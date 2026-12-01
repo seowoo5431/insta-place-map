@@ -18,7 +18,7 @@ import type { Place } from '../api/types';
 import { Button } from '../components/Button';
 import { Field } from '../components/Field';
 import { CATEGORY_EMOJI } from '../components/PlaceCard';
-import { colors, radius, shadow, spacing, typography } from '../styles/theme';
+import { colors, radius, shadow, spacing, typography } from '../theme';
 import { sourcePlatformIcon, sourcePlatformLabel } from '../components/SourceBadge';
 import { formatPrice } from '../utils/shareInput';
 import { openRouteLink, routeLinksFor } from '../utils/mapLinks';

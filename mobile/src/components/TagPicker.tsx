@@ -1,6 +1,6 @@
 import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
 
-import { colors, radius, spacing, typography } from '../styles/theme';
+import { colors, radius, spacing, typography } from '../theme';
 import { MAX_TAGS } from '../utils/shareInput';
 
 export interface TagPickerProps {
@@ -35,15 +35,15 @@ export function TagPicker({ vocabulary, selected, onToggle, max = MAX_TAGS }: Ta
 const styles = StyleSheet.create({
   row: { gap: 6, paddingVertical: 2, paddingRight: spacing.lg },
   chip: {
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    paddingHorizontal: 13,
+    paddingVertical: 8,
     borderRadius: radius.pill,
     borderWidth: 1,
     borderColor: colors.line,
     backgroundColor: colors.surface,
   },
-  chipOn: { backgroundColor: colors.accentSoft, borderColor: colors.accent },
+  chipOn: { backgroundColor: colors.peanutSoft, borderColor: colors.peanut },
   chipBlocked: { opacity: 0.4 },
   chipText: { ...typography.small, color: colors.inkSoft, fontWeight: '600' },
-  chipTextOn: { color: colors.accentDark },
+  chipTextOn: { color: colors.peanutDeep, fontWeight: '700' },
 });

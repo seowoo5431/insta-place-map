@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LegalLinks } from '../components/LegalLinks';
 import type { AppleSignInAdapter, GoogleSignInAdapter } from '../services/authProviders';
 import { GOOGLE_UNAVAILABLE_MESSAGE } from '../services/authProviders';
-import { colors, radius, spacing, typography } from '../styles/theme';
+import { colors, radius, spacing, typography } from '../theme';
 
 // 땅콩 캐릭터 아이콘 — 로그인 첫 화면의 얼굴.
 const BRAND_ICON = require('../../assets/icon.png');

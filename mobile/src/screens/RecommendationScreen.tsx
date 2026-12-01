@@ -8,7 +8,8 @@ import { toUserMessage } from '../api/client';
 import type { MetaResponse, Place, RecommendationItem } from '../api/types';
 import { EmptyState } from '../components/EmptyState';
 import { PlaceCard } from '../components/PlaceCard';
-import { colors, radius, spacing, typography } from '../styles/theme';
+import { PressableScale } from '../components/PressableScale';
+import { colors, radius, spacing, typography } from '../theme';
 
 export interface RecommendationScreenProps {
   api: ApiClient;
@@ -53,14 +54,14 @@ export function RecommendationScreen({ api, meta, revision, onSelectPlace, adFre
     <View style={[styles.screen, { paddingTop: insets.top }]}>
       <View style={styles.header}>
         <Text style={styles.title}>오늘 뭐 하지?</Text>
-        <Text style={styles.subtitle}>기분을 고르면 담아 둔 곳에서 골라 드려요</Text>
+        <Text style={styles.subtitle}>기분만 고르면 돼요</Text>
       </View>
 
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
         {moods.map((option) => {
           const on = mood === option.key;
           return (
-            <Pressable
+            <PressableScale
               key={option.key}
               accessibilityRole="button"
               accessibilityState={{ selected: on }}
@@ -68,7 +69,7 @@ export function RecommendationScreen({ api, meta, revision, onSelectPlace, adFre
               style={[styles.chip, on ? styles.chipOn : null]}
             >
               <Text style={[styles.chipText, on ? styles.chipTextOn : null]}>{option.label}</Text>
-            </Pressable>
+            </PressableScale>
           );
         })}
       </ScrollView>
@@ -104,11 +105,11 @@ export function RecommendationScreen({ api, meta, revision, onSelectPlace, adFre
           )}
           ListFooterComponent={
             adFree || !onOpenAdFree ? undefined : (
-              <Pressable
+              <PressableScale
                 accessibilityRole="button"
                 accessibilityLabel="평생 광고 제거 구매"
                 onPress={onOpenAdFree}
-                style={({ pressed }) => [styles.adFreeCard, pressed ? styles.adFreePressed : null]}
+                style={styles.adFreeCard}
               >
                 <View style={styles.adFreeTextWrap}>
                   <Text style={styles.adFreeTitle}>✨ 평생 광고 제거</Text>
@@ -117,7 +118,7 @@ export function RecommendationScreen({ api, meta, revision, onSelectPlace, adFre
                   </Text>
                 </View>
                 <Ionicons name="chevron-forward" size={16} color={colors.inkFaint} />
-              </Pressable>
+              </PressableScale>
             )
           }
           ListEmptyComponent={
@@ -135,29 +136,27 @@ export function RecommendationScreen({ api, meta, revision, onSelectPlace, adFre
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
-  header: { paddingHorizontal: spacing.lg, paddingBottom: spacing.md, gap: 2 },
+  header: { paddingHorizontal: spacing.screen, paddingTop: spacing.sm, paddingBottom: spacing.md, gap: 4 },
   title: { ...typography.display, color: colors.ink },
   subtitle: { ...typography.small, color: colors.inkSoft },
-  chipRow: { gap: 6, paddingHorizontal: spacing.lg, paddingBottom: spacing.md },
+  chipRow: { gap: 6, paddingHorizontal: spacing.screen, paddingBottom: spacing.md },
   chip: {
-    paddingHorizontal: 13,
-    paddingVertical: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
     borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: colors.line,
     backgroundColor: colors.surface,
   },
-  chipOn: { backgroundColor: colors.accent, borderColor: colors.accent },
-  chipText: { ...typography.small, color: colors.inkSoft, fontWeight: '600' },
-  chipTextOn: { color: colors.white },
-  list: { padding: spacing.lg, paddingTop: 0 },
+  chipOn: { backgroundColor: colors.peanutSoft },
+  chipText: { ...typography.small, color: colors.inkSoft },
+  chipTextOn: { color: colors.peanutDeep, fontWeight: '700' },
+  list: { paddingHorizontal: spacing.screen, paddingTop: 0, paddingBottom: spacing.lg },
   listLabel: { ...typography.micro, color: colors.inkFaint, marginBottom: spacing.md, fontWeight: '400' },
   itemWrap: { gap: 6 },
   reasonRow: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 2 },
-  reason: { ...typography.micro, color: colors.accentDark, fontWeight: '600', flex: 1 },
+  reason: { ...typography.micro, color: colors.accent, fontWeight: '700', flex: 1 },
   loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   errorBanner: {
-    marginHorizontal: spacing.lg,
+    marginHorizontal: spacing.screen,
     marginBottom: spacing.sm,
     padding: spacing.md,
     borderRadius: radius.md,
@@ -176,10 +175,9 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     padding: spacing.md,
     borderRadius: radius.md,
-    backgroundColor: colors.accentSoft,
+    backgroundColor: colors.surfaceMuted,
   },
-  adFreePressed: { opacity: 0.85 },
   adFreeTextWrap: { flex: 1, gap: 2 },
-  adFreeTitle: { ...typography.subtitle, color: colors.accentDark },
-  adFreeBody: { ...typography.micro, color: colors.inkSoft, fontWeight: '400' },
+  adFreeTitle: { ...typography.subtitle, color: colors.ink },
+  adFreeBody: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
 });

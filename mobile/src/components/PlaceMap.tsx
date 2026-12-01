@@ -4,7 +4,7 @@ import MapView, { Marker, type Region } from 'react-native-maps';
 import Constants from 'expo-constants';
 
 import type { Place } from '../api/types';
-import { colors, radius } from '../styles/theme';
+import { colors, radius } from '../theme';
 import { SchematicMap } from './SchematicMap';
 
 const SEOUL: Region = {

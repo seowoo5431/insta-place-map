@@ -17,7 +17,7 @@ import {
   type PermissionState,
   type ReminderDecision,
 } from '../services/nearbyReminder';
-import { colors, radius, spacing, typography } from '../styles/theme';
+import { colors, radius, spacing, typography } from '../theme';
 
 export interface ReminderSettingsScreenProps {
   api: ApiClient;

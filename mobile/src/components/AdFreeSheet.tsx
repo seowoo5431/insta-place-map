@@ -1,10 +1,12 @@
 import { useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Animated, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import { AD_FREE_PRICE_LABEL } from '../services/monetization';
-import { colors, radius, shadow, spacing, typography } from '../styles/theme';
+import { colors, radius, shadow, spacing, typography } from '../theme';
 import { LegalLinks } from './LegalLinks';
+import { PressableScale } from './PressableScale';
+import { useSheetAnimation } from '../hooks/useSheetAnimation';
 
 export interface AdFreeSheetProps {
   visible: boolean;
@@ -35,6 +37,7 @@ export function AdFreeSheet({
 }: AdFreeSheetProps) {
   const [purchasing, setPurchasing] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const { backdropStyle, sheetStyle } = useSheetAnimation(visible);
 
   const close = () => {
     if (purchasing) return;
@@ -55,11 +58,15 @@ export function AdFreeSheet({
   };
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={close}>
-      <Pressable style={styles.backdrop} accessibilityLabel="닫기" onPress={close} />
-      <View style={[styles.sheet, shadow.floating]}>
+    <Modal visible={visible} transparent animationType="none" onRequestClose={close}>
+      <Animated.View style={[styles.backdrop, backdropStyle]}>
+        <Pressable style={StyleSheet.absoluteFill} accessibilityLabel="닫기" onPress={close} />
+      </Animated.View>
+      <Animated.View style={[styles.sheet, shadow.floating, sheetStyle]}>
         <View style={styles.handle} />
-        <Text style={styles.emoji}>✨</Text>
+        <View style={styles.badge}>
+          <Ionicons name="sparkles" size={22} color={colors.peanutDeep} />
+        </View>
         <Text style={styles.title}>평생 광고 제거</Text>
         <Text style={styles.price}>{priceLabel} · 한 번 결제</Text>
 
@@ -78,19 +85,19 @@ export function AdFreeSheet({
             <Text style={styles.appliedText}>이미 광고 제거를 구매했어요</Text>
           </View>
         ) : (
-          <Pressable
+          <PressableScale
             accessibilityRole="button"
             accessibilityState={{ busy: purchasing, disabled: purchasing }}
             onPress={() => void buy()}
             disabled={purchasing}
-            style={({ pressed }) => [styles.buyButton, pressed && !purchasing ? styles.pressed : null, purchasing ? styles.disabled : null]}
+            style={[styles.buyButton, purchasing ? styles.disabled : null]}
           >
             {purchasing ? (
-              <ActivityIndicator size="small" color={colors.white} />
+              <ActivityIndicator size="small" color={colors.onPeanut} />
             ) : (
               <Text style={styles.buyText}>구매하고 광고 없애기</Text>
             )}
-          </Pressable>
+          </PressableScale>
         )}
 
         {message ? <Text style={styles.error}>{message}</Text> : null}
@@ -101,7 +108,7 @@ export function AdFreeSheet({
         <Pressable accessibilityRole="button" onPress={close} style={styles.cancel}>
           <Text style={styles.cancelText}>닫기</Text>
         </Pressable>
-      </View>
+      </Animated.View>
     </Modal>
   );
 }
@@ -110,18 +117,26 @@ const styles = StyleSheet.create({
   backdrop: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: colors.overlay },
   sheet: {
     position: 'absolute',
-    left: spacing.lg,
-    right: spacing.lg,
+    left: spacing.screen,
+    right: spacing.screen,
     bottom: spacing.xl,
     backgroundColor: colors.surface,
-    borderRadius: radius.lg,
+    borderRadius: radius.xl,
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.sm,
     paddingBottom: spacing.lg,
     gap: spacing.sm,
   },
-  handle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: colors.line, marginBottom: spacing.xs },
-  emoji: { fontSize: 26, textAlign: 'center' },
+  handle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: colors.lineStrong, marginBottom: spacing.sm },
+  badge: {
+    alignSelf: 'center',
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: colors.peanutSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   title: { ...typography.title, color: colors.ink, textAlign: 'center' },
   price: { ...typography.small, color: colors.inkSoft, textAlign: 'center' },
   benefits: { gap: 6, marginTop: spacing.sm },
@@ -129,13 +144,13 @@ const styles = StyleSheet.create({
   benefitText: { ...typography.body, color: colors.inkSoft, fontSize: 14 },
   buyButton: {
     marginTop: spacing.sm,
-    minHeight: 48,
+    minHeight: 50,
     borderRadius: radius.pill,
-    backgroundColor: colors.accent,
+    backgroundColor: colors.peanut,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  buyText: { ...typography.subtitle, color: colors.white },
+  buyText: { ...typography.subtitle, color: colors.onPeanut, fontWeight: '800' },
   pressed: { opacity: 0.85 },
   disabled: { opacity: 0.6 },
   applied: {
@@ -148,7 +163,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     backgroundColor: colors.mintSoft,
   },
-  appliedText: { ...typography.subtitle, color: colors.mint },
+  appliedText: { ...typography.subtitle, color: colors.mintDeep },
   error: { ...typography.small, color: colors.danger, textAlign: 'center' },
   testNote: { ...typography.micro, color: colors.inkFaint, textAlign: 'center', fontWeight: '400' },
   cancel: { alignItems: 'center', paddingVertical: spacing.sm },

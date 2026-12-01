@@ -6,7 +6,7 @@ import { Ionicons } from '@expo/vector-icons';
 import type { ApiClient } from '../api/client';
 import { ApiError, toUserMessage } from '../api/client';
 import type { SharedCollection, SharedCollectionPlace } from '../api/types';
-import { colors, radius, spacing, typography } from '../styles/theme';
+import { colors, radius, spacing, typography } from '../theme';
 
 export interface SharedMapScreenProps {
   api: ApiClient;

@@ -2,7 +2,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import { AD_FREE_PRICE_LABEL } from '../services/monetization';
-import { colors, radius, spacing, typography } from '../styles/theme';
+import { colors, radius, spacing, typography } from '../theme';
 
 export interface AdBannerSlotProps {
   /** AdMob 사용 설정(`PINMAP_ADMOB_ENABLED`). false면 광고 대신 '광고 없는 클린 모드' 안내. */

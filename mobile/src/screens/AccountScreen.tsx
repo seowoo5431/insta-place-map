@@ -1,5 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Alert,
+  Animated,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -7,8 +18,10 @@ import { toUserMessage } from '../api/client';
 import type { ApiClient } from '../api/client';
 import type { AuthUser, MeResponse, PlaceStats } from '../api/types';
 import { LegalLinks } from '../components/LegalLinks';
+import { PressableScale } from '../components/PressableScale';
+import { useSheetAnimation } from '../hooks/useSheetAnimation';
 import { providerLabel } from '../services/authProviders';
-import { colors, radius, shadow, spacing, typography } from '../styles/theme';
+import { colors, radius, shadow, spacing, typography } from '../theme';
 
 export interface AccountScreenProps {
   visible: boolean;
@@ -52,6 +65,7 @@ export function AccountScreen({
   const [signingOut, setSigningOut] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { backdropStyle, sheetStyle } = useSheetAnimation(visible);
 
   useEffect(() => {
     if (!visible) return;
@@ -122,21 +136,23 @@ export function AccountScreen({
   const busy = signingOut || deleting;
 
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
+    <Modal visible={visible} animationType="none" transparent onRequestClose={onClose}>
       <View style={styles.backdrop}>
-        <Pressable style={styles.backdropFill} accessibilityLabel="닫기" onPress={onClose} />
-        <View style={[styles.sheet, shadow.floating, { paddingBottom: insets.bottom + spacing.lg }]}>
+        <Animated.View style={[styles.backdropFill, backdropStyle]}>
+          <Pressable style={StyleSheet.absoluteFill} accessibilityLabel="닫기" onPress={onClose} />
+        </Animated.View>
+        <Animated.View style={[styles.sheet, shadow.floating, sheetStyle, { paddingBottom: insets.bottom + spacing.lg }]}>
           <View style={styles.handle} />
           <View style={styles.header}>
             <Text style={styles.headerTitle}>계정</Text>
-            <Pressable
+            <PressableScale
               accessibilityRole="button"
               accessibilityLabel="계정 화면 닫기"
               onPress={onClose}
               style={styles.closeButton}
             >
               <Ionicons name="close" size={20} color={colors.inkSoft} />
-            </Pressable>
+            </PressableScale>
           </View>
 
           <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
@@ -167,11 +183,11 @@ export function AccountScreen({
               </View>
             )}
 
-            <Pressable
+            <PressableScale
               accessibilityRole="button"
               accessibilityLabel={isAdFree ? '광고 제거 적용됨' : `광고 제거 구매 ${priceLabel}`}
               onPress={onOpenAdFree}
-              style={({ pressed }) => [styles.row, pressed ? styles.pressed : null]}
+              style={styles.row}
             >
               <Ionicons name={isAdFree ? 'sparkles' : 'sparkles-outline'} size={18} color={colors.accent} />
               <View style={styles.rowText}>
@@ -179,7 +195,7 @@ export function AccountScreen({
                 <Text style={styles.rowSub}>{isAdFree ? '적용됨 · 평생' : `${priceLabel} · 한 번 결제`}</Text>
               </View>
               <Ionicons name="chevron-forward" size={16} color={colors.inkFaint} />
-            </Pressable>
+            </PressableScale>
 
             <View style={styles.legal}>
               <Text style={styles.legalTitle}>약관·정책</Text>
@@ -192,20 +208,20 @@ export function AccountScreen({
               </View>
             ) : null}
 
-            <Pressable
+            <PressableScale
               accessibilityRole="button"
               accessibilityLabel="로그아웃"
               accessibilityState={{ busy: signingOut, disabled: busy }}
               disabled={busy}
               onPress={() => void signOut()}
-              style={({ pressed }) => [styles.signOutButton, pressed && !busy ? styles.pressed : null, busy ? styles.inactive : null]}
+              style={[styles.signOutButton, busy ? styles.inactive : null]}
             >
               {signingOut ? (
                 <ActivityIndicator size="small" color={colors.inkSoft} />
               ) : (
                 <Text style={styles.signOutText}>로그아웃</Text>
               )}
-            </Pressable>
+            </PressableScale>
 
             <View style={styles.dangerZone}>
               <Text style={styles.dangerTitle}>계정 및 모든 데이터 삭제</Text>
@@ -213,13 +229,13 @@ export function AccountScreen({
                 계정, 저장한 장소, 만든 공유 링크가 모두 삭제되고 되돌릴 수 없어요. 삭제 후에는 같은 계정으로
                 로그인해도 내용이 복구되지 않아요.
               </Text>
-              <Pressable
+              <PressableScale
                 accessibilityRole="button"
                 accessibilityLabel="계정 및 모든 데이터 삭제"
                 accessibilityState={{ busy: deleting, disabled: busy }}
                 disabled={busy}
                 onPress={confirmDelete}
-                style={({ pressed }) => [styles.deleteButton, pressed && !busy ? styles.pressed : null, busy ? styles.inactive : null]}
+                style={[styles.deleteButton, busy ? styles.inactive : null]}
               >
                 {deleting ? (
                   <ActivityIndicator size="small" color={colors.danger} />
@@ -229,11 +245,11 @@ export function AccountScreen({
                     <Text style={styles.deleteText}>계정 및 모든 데이터 삭제</Text>
                   </>
                 )}
-              </Pressable>
+              </PressableScale>
               <Text style={styles.deleteHint}>앱을 지우는 것만으로는 서버의 계정이 남아 있어요.</Text>
             </View>
           </ScrollView>
-        </View>
+        </Animated.View>
       </View>
     </Modal>
   );
@@ -254,28 +270,28 @@ const styles = StyleSheet.create({
   sheet: {
     maxHeight: '88%',
     backgroundColor: colors.bg,
-    borderTopLeftRadius: radius.lg,
-    borderTopRightRadius: radius.lg,
+    borderTopLeftRadius: radius.xl,
+    borderTopRightRadius: radius.xl,
     paddingTop: spacing.sm,
   },
-  handle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: colors.line, marginBottom: spacing.xs },
+  handle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: colors.lineStrong, marginBottom: spacing.sm },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.sm,
+    paddingHorizontal: spacing.screen,
+    paddingBottom: spacing.md,
   },
   headerTitle: { ...typography.title, color: colors.ink },
   closeButton: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.surfaceMuted,
   },
-  content: { paddingHorizontal: spacing.lg, gap: spacing.md, paddingBottom: spacing.lg },
+  content: { paddingHorizontal: spacing.screen, gap: spacing.md, paddingBottom: spacing.lg },
   profile: {
     flexDirection: 'row',
     alignItems: 'center',
