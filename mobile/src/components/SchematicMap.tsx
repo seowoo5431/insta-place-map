@@ -2,6 +2,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { Place } from '../api/types';
 import { colors, radius, spacing, typography } from '../theme';
+import { MapPin, MAP_PIN_MAX_WIDTH, MAP_PIN_TIP_OFFSET_Y } from './MapPin';
 
 export interface SchematicMapProps {
   places: Place[];
@@ -13,6 +14,9 @@ export interface SchematicMapProps {
  * 좌표만으로 그리는 오프라인 지도.
  * Android 에 Google Maps 키를 넣지 않은 빌드에서도 핀 위치를 볼 수 있게 한다.
  * (웹 MVP 가 타일이 막혔을 때 쓰는 도식 지도와 같은 역할)
+ *
+ * 바탕·격자선은 화이트 미니멀 토큰(#F6F7F9 / #ECEEF2)을 쓰고,
+ * 핀은 네이티브 지도와 같은 `MapPin` 을 쓴다(꼬리 끝이 좌표를 가리킨다).
  */
 export function SchematicMap({ places, onSelect, selectedId = null }: SchematicMapProps) {
   const pinned = places.filter((place) => place.lat !== null && place.lng !== null);
@@ -46,12 +50,14 @@ export function SchematicMap({ places, onSelect, selectedId = null }: SchematicM
             key={place.id}
             accessibilityRole="button"
             accessibilityLabel={place.name}
+            accessibilityState={{ selected: active }}
             onPress={() => onSelect(place)}
-            style={[styles.pin, { left: `${16 + left * 68}%`, top: `${12 + top * 68}%` }, active ? styles.pinActive : null]}
+            style={[
+              styles.pin,
+              { left: `${12 + left * 74}%`, top: `${10 + top * 74}%` },
+            ]}
           >
-            <Text style={styles.pinLabel} numberOfLines={1}>
-              {place.name}
-            </Text>
+            <MapPin label={place.name} status={place.status} active={active} />
           </Pressable>
         );
       })}
@@ -64,26 +70,26 @@ const styles = StyleSheet.create({
   canvas: {
     flex: 1,
     borderRadius: radius.lg,
-    backgroundColor: '#FBF1E3',
+    backgroundColor: colors.card,
     overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: colors.line,
   },
-  gridLineH: { position: 'absolute', top: '50%', left: 0, right: 0, height: 1, backgroundColor: '#EEDFCB' },
-  gridLineV: { position: 'absolute', left: '50%', top: 0, bottom: 0, width: 1, backgroundColor: '#EEDFCB' },
+  gridLineH: { position: 'absolute', top: '50%', left: 0, right: 0, height: 1, backgroundColor: colors.line },
+  gridLineV: { position: 'absolute', left: '50%', top: 0, bottom: 0, width: 1, backgroundColor: colors.line },
   pin: {
     position: 'absolute',
-    maxWidth: 120,
-    paddingHorizontal: 8,
-    paddingVertical: 5,
-    borderRadius: radius.pill,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.accent,
+    width: MAP_PIN_MAX_WIDTH,
+    alignItems: 'center',
+    // 꼬리 끝(핀의 아래 끝)이 좌표에 오도록 왼쪽 절반·아래 높이만큼 당긴다.
+    transform: [{ translateX: -MAP_PIN_MAX_WIDTH / 2 }, { translateY: -MAP_PIN_TIP_OFFSET_Y }],
   },
-  pinActive: { backgroundColor: colors.accent },
-  pinLabel: { ...typography.micro, color: colors.ink, fontWeight: '700' },
-  note: { position: 'absolute', bottom: spacing.sm, right: spacing.md, ...typography.micro, color: colors.inkFaint },
-  empty: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FBF1E3', borderRadius: radius.lg },
+  note: {
+    position: 'absolute',
+    bottom: spacing.sm,
+    right: spacing.md,
+    ...typography.micro,
+    color: colors.inkFaint,
+    fontWeight: '400',
+  },
+  empty: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.card, borderRadius: radius.lg },
   emptyText: { ...typography.small, color: colors.inkSoft },
 });

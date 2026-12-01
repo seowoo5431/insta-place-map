@@ -26,6 +26,7 @@ import { EvidenceBadge } from '../components/EvidenceBadge';
 import { Field } from '../components/Field';
 import { PeanutCharacter } from '../components/PeanutCharacter';
 import { SourceBadge, sourcePlatformIcon, sourcePlatformLabel } from '../components/SourceBadge';
+import { SourcePostCard } from '../components/SourcePostCard';
 import { TagPicker } from '../components/TagPicker';
 import { colors, radius, spacing, typography } from '../theme';
 import type { ShareReceiverState } from '../hooks/useShareReceiver';
@@ -563,6 +564,13 @@ export function ShareConfirmScreen({
               height={116}
               highlight
             />
+            <SourcePostCard
+              url={savedPlace.source_url ?? payloadUrl}
+              platform={savedPlace.source_platform ?? platform}
+              tone="white"
+              compact
+              style={styles.savedSource}
+            />
             <View style={styles.savedActions}>
               <Button label="지도에서 보기" onPress={() => onSaved(savedPlace)} size="sm" icon="map-outline" />
               <Button
@@ -812,12 +820,11 @@ export function ShareConfirmScreen({
                 </Text>
               ) : null}
 
-              <View style={styles.sourceFooter}>
-                <SourceBadge platform={platform} />
-                <Text style={styles.sourceFooterText} numberOfLines={1}>
-                  {payloadUrl ?? '출처 링크 없음'}
-                </Text>
-              </View>
+              {payloadUrl ? (
+                <SourcePostCard url={payloadUrl} platform={platform} tone="white" compact />
+              ) : (
+                <Text style={styles.sectionHint}>원본 링크 없이 캡션만으로 만든 초안이에요</Text>
+              )}
             </View>
 
             {/* 동명이점·여러 후보: 주소와 지도 미리보기로 고른다. */}
@@ -1149,8 +1156,6 @@ const styles = StyleSheet.create({
   sourceRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   sourceText: { ...typography.small, color: colors.inkSoft, flex: 1 },
   captionPreview: { ...typography.small, color: colors.inkFaint, lineHeight: 19 },
-  sourceFooter: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  sourceFooterText: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', flex: 1 },
   searchingRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   searchingText: { flex: 1, gap: 3 },
   searchingTitle: { ...typography.subtitle, color: colors.ink },
@@ -1240,6 +1245,7 @@ const styles = StyleSheet.create({
   savedName: { ...typography.subtitle, color: colors.ink },
   savedMeta: { ...typography.small, color: colors.inkSoft },
   savedActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  savedSource: { marginTop: -4 },
   footer: {
     paddingHorizontal: spacing.screen,
     paddingTop: spacing.md,

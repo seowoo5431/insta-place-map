@@ -19,8 +19,8 @@ import { Button } from '../components/Button';
 import { Field } from '../components/Field';
 import { PressableScale } from '../components/PressableScale';
 import { categoryIcon } from '../components/PlaceCard';
+import { SourcePostCard } from '../components/SourcePostCard';
 import { colors, radius, spacing, typography } from '../theme';
-import { sourcePlatformIcon, sourcePlatformLabel } from '../components/SourceBadge';
 import { formatPrice } from '../utils/shareInput';
 import { openRouteLink, routeLinksFor } from '../utils/mapLinks';
 
@@ -144,6 +144,12 @@ export function PlaceDetailScreen({ api, place, onBack, onUpdated, onDeleted }: 
           ))}
         </View>
 
+        {/* 저장할 때 보던 원본 게시물로 바로 돌아가는 카드. 링크가 없으면 조용히 알린다. */}
+        <SourcePostCard url={place.source_url} platform={place.source_platform} />
+        {place.source_url ? null : (
+          <Text style={styles.noSource}>직접 추가한 장소라 원본 게시물 링크가 없어요</Text>
+        )}
+
         <View style={styles.card}>
           <Text style={styles.sectionTitle}>내 기록</Text>
           <View style={styles.stars}>
@@ -261,21 +267,6 @@ export function PlaceDetailScreen({ api, place, onBack, onUpdated, onDeleted }: 
           </Pressable>
         ) : null}
 
-        {place.source_url ? (
-          <Pressable
-            accessibilityRole="link"
-            onPress={() => void Linking.openURL(place.source_url as string).catch(() => undefined)}
-            style={styles.sourceRow}
-          >
-            <Ionicons name={sourcePlatformIcon(place.source_platform)} size={15} color={colors.accent} />
-            <Text style={styles.sourceText} numberOfLines={1}>
-              {sourcePlatformLabel(place.source_platform)
-                ? `${sourcePlatformLabel(place.source_platform)} 원본 열기`
-                : '원본 링크 열기'}
-            </Text>
-            <Ionicons name="open-outline" size={14} color={colors.inkFaint} />
-          </Pressable>
-        ) : null}
       </ScrollView>
     </View>
   );
@@ -392,6 +383,5 @@ const styles = StyleSheet.create({
     borderRadius: radius.sm,
     overflow: 'hidden',
   },
-  sourceRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: spacing.sm },
-  sourceText: { ...typography.small, color: colors.inkSoft, flex: 1 },
+  noSource: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', paddingHorizontal: 2 },
 });
