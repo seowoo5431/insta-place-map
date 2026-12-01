@@ -98,6 +98,27 @@ def test_legal_pages_are_not_part_of_the_api_schema(client):
     assert not {"/privacy", "/terms", "/support"} & set(schema["paths"])
 
 
+def test_legal_pages_open_even_when_auth_is_required(tmp_path, monkeypatch):
+    """운영 설정(PINMAP_AUTH_REQUIRED=true)에서도 심사용 URL은 로그인 없이 열린다.
+
+    같은 설정에서 `/api/*` 는 401 이므로, 스토어 심사자가 계정 없이도 정책 페이지를 볼 수 있다.
+    """
+    monkeypatch.setenv("INSTA_PLACE_DB", str(tmp_path / "auth-required.db"))
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.setenv("GEOCODE_PROVIDER", "offline")
+    monkeypatch.setenv("PINMAP_AUTH_REQUIRED", "true")
+    monkeypatch.setenv("PINMAP_AUTH_SECRET", "prod-like-secret")
+
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    with TestClient(app) as client:
+        for path in LEGAL_PAGES:
+            assert client.get(path).status_code == 200, path
+        assert client.get("/api/places").status_code == 401  # 앱은 토큰이 필요하다
+
+
 def test_page_urls_build_absolute_https_links():
     """배포 도메인 기준 절대 주소를 만든다(App Store Connect에는 HTTPS URL을 넣는다)."""
     urls = legal.page_urls("https://pinmap.onrender.com/")
