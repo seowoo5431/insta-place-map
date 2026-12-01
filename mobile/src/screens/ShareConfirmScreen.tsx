@@ -359,6 +359,17 @@ export function ShareConfirmScreen({
 
   const save = useCallback(async () => {
     if (saving || savedPlace) return;
+    // 아직 초안이 없으면 저장 대신 캡션 입력으로 안내한다.
+    if (!state.extract) {
+      say(
+        state.stage === 'extracting'
+          ? '링크를 읽는 중이에요. 조금만 기다리거나 캡션으로 직접 입력해 주세요.'
+          : '아직 저장할 초안이 없어요. 캡션을 넣고 다시 추출해 주세요.',
+        'warn',
+      );
+      setCaptionOpen(true);
+      return;
+    }
     const decision = decideSave({
       name: values.name,
       latText: values.latText,
@@ -1038,11 +1049,13 @@ export function ShareConfirmScreen({
               label={
                 savedPlace
                   ? '지도에서 보기'
-                  : coords.state !== 'ok'
-                    ? '위치를 먼저 확인'
-                    : duplicate
-                      ? '이미 저장한 장소'
-                      : '내 지도에 저장'
+                  : !state.extract
+                    ? '캡션으로 초안 만들기'
+                    : coords.state !== 'ok'
+                      ? '위치를 먼저 확인'
+                      : duplicate
+                        ? '이미 저장한 장소'
+                        : '내 지도에 저장'
               }
               onPress={() => {
                 if (savedPlace) onSaved(savedPlace);
@@ -1054,7 +1067,7 @@ export function ShareConfirmScreen({
             />
           </View>
         </View>
-        {!savedPlace && coords.state !== 'ok' ? (
+        {!savedPlace && state.extract && coords.state !== 'ok' ? (
           <Text style={styles.footerHint}>
             위치가 확인되면 저장 버튼이 “내 지도에 저장”으로 바뀌어요. 위 후보에서 고르거나 세부 정보에 좌표를 넣어 주세요.
           </Text>

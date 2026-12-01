@@ -74,7 +74,7 @@ export function Field({
 const styles = StyleSheet.create({
   wrapper: { gap: 6 },
   labelRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  label: { ...typography.small, color: colors.inkSoft, fontWeight: '600' },
+  label: { ...typography.small, color: colors.inkSoft, fontWeight: '600', flexShrink: 1 },
   reviewBadge: {
     ...typography.micro,
     color: colors.warn,
