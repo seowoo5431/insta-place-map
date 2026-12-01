@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
+  Image,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -40,6 +41,9 @@ export interface HomeScreenProps {
 
 type ViewMode = 'map' | 'list';
 
+// 앱 아이콘(땅콩 캐릭터)을 헤더 브랜드 마크로도 쓴다.
+const BRAND_ICON = require('../../assets/icon.png');
+
 export function HomeScreen({
   api,
   meta,
@@ -66,8 +70,8 @@ export function HomeScreen({
 
   const statusChips: { key: PlaceStatus | null; label: string }[] = [
     { key: null, label: '전체' },
-    { key: 'before', label: '방문 전' },
-    { key: 'visited', label: '방문 완료' },
+    { key: 'before', label: '가고 싶은 곳' },
+    { key: 'visited', label: '다녀온 곳' },
   ];
   const tagChips = meta?.tags ?? [];
 
@@ -76,9 +80,12 @@ export function HomeScreen({
       <View style={styles.header}>
         <View style={styles.headerRow}>
           <View>
-            <Text style={styles.brand}>핀맵</Text>
+            <View style={styles.brandRow}>
+              <Image source={BRAND_ICON} style={styles.brandIcon} accessibilityIgnoresInvertColors />
+              <Text style={styles.brand}>땅콩</Text>
+            </View>
             <Text style={styles.brandSub}>
-              {stats ? `저장 ${stats.total}곳 · 방문 전 ${stats.before}곳` : '링크로 찾은 곳을 내 지도에'}
+              {stats ? `담은 곳 ${stats.total} · 가고 싶은 곳 ${stats.before}` : '링크로 찾은 곳을 콕, 내 지도에 🥜'}
             </Text>
           </View>
           <View style={styles.headerButtons}>
@@ -101,17 +108,34 @@ export function HomeScreen({
             </Pressable>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="내 지도 공유하기"
+              accessibilityLabel="내 땅콩지도 공유하기"
               onPress={onShareMap}
               style={styles.shareMapButton}
             >
-              <Ionicons name="link-outline" size={18} color={colors.inkSoft} />
+              <Ionicons name="share-social-outline" size={18} color={colors.accentDark} />
             </Pressable>
             <Pressable accessibilityRole="button" accessibilityLabel="공유해서 저장" onPress={onOpenShare} style={styles.shareButton}>
               <Ionicons name="add" size={22} color={colors.white} />
             </Pressable>
           </View>
         </View>
+
+        {/* 바이럴 1탭 진입: 홈 상단에서 "내 땅콩지도 공유"를 바로 누를 수 있게 한다. */}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="내 땅콩지도 공유하기, 친구가 통째로 담아요"
+          onPress={onShareMap}
+          style={styles.shareBanner}
+        >
+          <View style={styles.shareBannerIcon}>
+            <Ionicons name="share-social" size={15} color={colors.white} />
+          </View>
+          <View style={styles.shareBannerBody}>
+            <Text style={styles.shareBannerTitle}>내 땅콩지도 공유하기</Text>
+            <Text style={styles.shareBannerSub}>링크 한 줄이면 친구가 통째로 담아요</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={16} color={colors.accentDark} />
+        </Pressable>
 
         <View style={styles.searchBar}>
           <Ionicons name="search" size={16} color={colors.inkFaint} />
@@ -141,8 +165,7 @@ export function HomeScreen({
               style={[styles.segmentItem, mode === value ? styles.segmentItemOn : null]}
             >
               <Text style={[styles.segmentText, mode === value ? styles.segmentTextOn : null]}>
-                {value === 'map' ? `지도 ${pinned.length}` : `목록 ${places.length}`}
-              </Text>
+                {value === 'map' ? `지도 ${pinned.length}` : `목록 ${places.length}`}              </Text>
             </Pressable>
           ))}
         </View>
@@ -200,9 +223,9 @@ export function HomeScreen({
             <View style={styles.emptyOverlay}>
               <EmptyState
                 icon="map-outline"
-                title="아직 저장한 곳이 없어요"
-                body="인스타·유튜브·블로그·지도에서 공유하기 → 핀맵을 누르면 1초 만에 지도에 핀이 꽂혀요."
-                actionLabel="공유해서 저장해 보기"
+                title="아직 담은 곳이 없어요"
+                body="인스타·유튜브·블로그·지도에서 공유하기 → 땅콩을 누르면 1초 만에 지도에 콕 심겨요 🥜"
+                actionLabel="첫 땅콩 심어 보기"
                 onAction={onOpenShare}
               />
             </View>
@@ -226,9 +249,9 @@ export function HomeScreen({
             loading ? undefined : (
               <EmptyState
                 icon="list-outline"
-                title="조건에 맞는 장소가 없어요"
+                title="조건에 맞는 곳이 없어요"
                 body="필터를 풀거나 인스타·유튜브·블로그·지도 링크를 새로 공유해 보세요."
-                actionLabel="공유해서 저장해 보기"
+                actionLabel="링크로 땅콩 심기"
                 onAction={onOpenShare}
               />
             )
@@ -250,9 +273,45 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   header: { paddingHorizontal: spacing.lg, paddingBottom: spacing.sm, gap: spacing.md },
   headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  brandRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  brandIcon: { width: 30, height: 30, borderRadius: 10 },
   brand: { ...typography.display, color: colors.ink },
   brandSub: { ...typography.small, color: colors.inkSoft },
   headerButtons: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  shareMapButtonWide: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    height: 40,
+    paddingHorizontal: 12,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: 'rgba(198, 125, 59, 0.22)',
+    backgroundColor: colors.accentSoft,
+  },
+  shareMapButtonText: { ...typography.micro, fontSize: 11.5, color: colors.accentDark, fontWeight: '800' },
+  shareBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    paddingVertical: 11,
+    paddingHorizontal: 12,
+    borderRadius: radius.lg,
+    backgroundColor: colors.accentSoft,
+    borderWidth: 1,
+    borderColor: 'rgba(198, 125, 59, 0.16)',
+  },
+  shareBannerIcon: {
+    width: 30,
+    height: 30,
+    borderRadius: 10,
+    backgroundColor: colors.coral,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  shareBannerBody: { flex: 1, gap: 1 },
+  shareBannerTitle: { ...typography.subtitle, fontSize: 14, color: colors.ink, fontWeight: '800' },
+  shareBannerSub: { ...typography.micro, fontSize: 11, color: colors.accentDark, fontWeight: '500' },
   shareMapButton: {
     width: 40,
     height: 40,

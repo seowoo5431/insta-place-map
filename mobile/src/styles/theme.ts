@@ -1,17 +1,26 @@
 import { StyleSheet } from 'react-native';
 
-/** 웹 MVP(`app/static/app.css`)와 같은 온도감: 따뜻한 종이 배경 + 핀 오렌지. */
+/**
+ * 땅콩 브랜드 팔레트 — 웹(`app/static/app.css`)과 같은 온도감.
+ *
+ * 따뜻한 크림 아이보리 바탕(#FFFDF8) + 피넛 브라운(#C67D3B / #F5E6D3) + 피치 코랄(#FF7B6B).
+ * 둥글둥글한 카드(18~24px radius), 부드러운 그림자로 10~30대 여성 사용자에게 친근하게.
+ */
 export const colors = {
-  bg: '#F7F5F2',
+  bg: '#FFFDF8',
   surface: '#FFFFFF',
-  surfaceMuted: '#F1EEE8',
-  ink: '#1D1B18',
-  inkSoft: '#6B655C',
-  inkFaint: '#9C958A',
-  line: '#E7E2D9',
-  accent: '#E8552D',
-  accentSoft: '#FDEDE6',
-  accentDark: '#C1401D',
+  surfaceMuted: '#FBF5EC',
+  surfaceWarm: '#F5E6D3',
+  ink: '#2E2117',
+  inkSoft: '#5B4A3C',
+  inkFaint: '#8B7A6B',
+  line: '#F1E5D6',
+  accent: '#C67D3B',
+  accentSoft: '#F5E6D3',
+  accentDark: '#A9631F',
+  coral: '#FF7B6B',
+  coralSoft: '#FFEDE9',
+  coralDark: '#EF5F4B',
   mint: '#2F9E7E',
   mintSoft: '#E8F5F0',
   warn: '#C8871A',
@@ -19,7 +28,7 @@ export const colors = {
   danger: '#C43D3D',
   dangerSoft: '#FBEDED',
   white: '#FFFFFF',
-  overlay: 'rgba(29, 27, 24, 0.45)',
+  overlay: 'rgba(46, 33, 23, 0.45)',
 } as const;
 
 export const spacing = {
@@ -32,9 +41,10 @@ export const spacing = {
 } as const;
 
 export const radius = {
-  sm: 8,
-  md: 12,
-  lg: 18,
+  sm: 10,
+  md: 14,
+  lg: 20,
+  xl: 24,
   pill: 999,
 } as const;
 
@@ -49,16 +59,16 @@ export const typography = {
 
 export const shadow = StyleSheet.create({
   card: {
-    shadowColor: '#1D1B18',
+    shadowColor: '#96643C',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.06,
+    shadowOpacity: 0.08,
     shadowRadius: 8,
     elevation: 2,
   },
   floating: {
-    shadowColor: '#1D1B18',
+    shadowColor: '#96643C',
     shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.12,
+    shadowOpacity: 0.14,
     shadowRadius: 16,
     elevation: 6,
   },

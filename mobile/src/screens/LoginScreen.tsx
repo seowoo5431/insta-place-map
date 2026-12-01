@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -7,6 +7,9 @@ import { LegalLinks } from '../components/LegalLinks';
 import type { AppleSignInAdapter, GoogleSignInAdapter } from '../services/authProviders';
 import { GOOGLE_UNAVAILABLE_MESSAGE } from '../services/authProviders';
 import { colors, radius, spacing, typography } from '../styles/theme';
+
+// 땅콩 캐릭터 아이콘 — 로그인 첫 화면의 얼굴.
+const BRAND_ICON = require('../../assets/icon.png');
 
 export interface LoginScreenProps {
   /** 각 로그인 시도. 성공하면 `null`, 실패하면 화면에 보여 줄 메시지. */
@@ -91,11 +94,9 @@ export function LoginScreen({ onApple, onGoogle, onGuest, apple = null, google =
     <View style={[styles.screen, { paddingTop: insets.top + spacing.xl }]}>
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.hero}>
-          <View style={styles.pin}>
-            <Ionicons name="location" size={30} color={colors.white} />
-          </View>
-          <Text style={styles.title}>핀맵</Text>
-          <Text style={styles.subtitle}>인스타에서 본 그곳,{'\n'}내 지도에 핀으로 남겨 두세요.</Text>
+          <Image source={BRAND_ICON} style={styles.brandIcon} accessibilityIgnoresInvertColors />
+          <Text style={styles.title}>땅콩</Text>
+          <Text style={styles.subtitle}>인스타에서 본 그곳,{'\n'}링크만 붙이면 내 지도에 콕 담겨요 🥜</Text>
         </View>
 
         {notice ? (
@@ -202,13 +203,10 @@ const styles = StyleSheet.create({
     gap: spacing.lg,
   },
   hero: { alignItems: 'center', gap: spacing.sm, paddingTop: spacing.xl, paddingBottom: spacing.sm },
-  pin: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    backgroundColor: colors.accent,
-    alignItems: 'center',
-    justifyContent: 'center',
+  brandIcon: {
+    width: 84,
+    height: 84,
+    borderRadius: 26,
     marginBottom: spacing.xs,
   },
   title: { ...typography.display, fontSize: 30, color: colors.ink },
