@@ -82,21 +82,37 @@ function Root() {
   const signedIn = auth.status === 'signedIn';
 
   // 앱 시작 시 키체인의 토큰을 복원하고 `GET /api/auth/me` 로 서버 기준 유효성을 확인한다.
+  // Expo Go 등에서 키체인/네트워크가 지연되더라도 스플래시에 갇히지 않게 2.5초 제한을 둔다.
   useEffect(() => {
     let cancelled = false;
-    void restoreSession(api, storage).then((result) => {
-      if (cancelled) return;
-      if (result.status === 'authenticated' && result.session) {
-        api.setAccessToken(result.session.access_token);
-        setAuth({ status: 'signedIn', session: result.session });
-        setAdFree(Boolean(result.session.user.ad_free));
-      } else {
-        setAuth({ status: 'anonymous' });
-      }
-      if (result.message) setAuthNotice(result.message);
-    });
+    let settled = false;
+    const finish = (next: AuthState, notice?: string | null) => {
+      if (cancelled || settled) return;
+      settled = true;
+      setAuth(next);
+      if (notice) setAuthNotice(notice);
+    };
+    const fallbackTimer = setTimeout(() => {
+      finish({ status: 'anonymous' });
+    }, 2500);
+    void restoreSession(api, storage)
+      .then((result) => {
+        clearTimeout(fallbackTimer);
+        if (result.status === 'authenticated' && result.session) {
+          api.setAccessToken(result.session.access_token);
+          setAdFree(Boolean(result.session.user.ad_free));
+          finish({ status: 'signedIn', session: result.session }, result.message);
+        } else {
+          finish({ status: 'anonymous' }, result.message);
+        }
+      })
+      .catch(() => {
+        clearTimeout(fallbackTimer);
+        finish({ status: 'anonymous' });
+      });
     return () => {
       cancelled = true;
+      clearTimeout(fallbackTimer);
     };
   }, [storage]);
 
