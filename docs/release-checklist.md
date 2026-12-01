@@ -5,7 +5,7 @@
 
 - 관련 이슈: #4 `[Release] TestFlight 베타 테스트 및 App Store 심사 준비`
 - 관련 문서: [`docs/ios-app-store-roadmap.md`](ios-app-store-roadmap.md)(4주 로드맵·심사 체크리스트), [`docs/api.md`](api.md), [`docs/monetization.md`](monetization.md)
-- 배포 설정 파일: [`Dockerfile`](../Dockerfile), [`render.yaml`](../render.yaml), [`.dockerignore`](../.dockerignore)
+- 배포 설정 파일: [`Dockerfile`](../Dockerfile), [`render.yaml`](../render.yaml), [`.dockerignore`](../.dockerignore), [`mobile/eas.json`](../mobile/eas.json)(빌드·submit·OTA 채널)
 
 ---
 
@@ -129,28 +129,60 @@ cd mobile
 npm install
 npm install -g eas-cli
 eas login
-eas init          # app.config.ts 의 extra.eas.projectId 생성
+eas init          # EAS 프로젝트 연결(projectId 발급)
 ```
 
-### 3-2. 운영 API 주소로 빌드
+### 3-2. 운영 API 주소로 TestFlight 베타 빌드
+
+API 주소는 `mobile/eas.json` 의 `preview`·`production` 프로필 `env.EXPO_PUBLIC_API_BASE_URL` 에 박혀 있다
+(기본값 `https://pinmap-api.onrender.com`). 1장에서 만든 도메인이 다르면 **eas.json 을 고치고 다시 빌드**한다.
 
 ```bash
 cd mobile
-export PINMAP_API_URL=https://pinmap-api.onrender.com   # 1장에서 만든 주소
-eas build --profile production --platform all
+eas build --platform ios --profile preview        # TestFlight 베타 빌드
+eas submit --platform ios --profile preview       # App Store Connect 로 제출(TestFlight)
 ```
 
-- 빌드 프로필: `development`(개발 클라이언트) / `preview`(지인 테스트) / `production`(TestFlight·스토어).
-- `PINMAP_API_URL`은 **빌드 시점에 박히는 값**이다. 주소를 바꾸면 다시 빌드해야 한다.
+- 빌드 프로필: `development`(개발 클라이언트) / `preview`(TestFlight·지인 테스트) / `production`(App Store).
+- API 주소는 **빌드 시점에 박히는 값**이다. 주소를 바꾸면 eas.json 을 고치고 다시 빌드해야 한다(OTA 로는 못 바꾼다).
 - 첫 iOS 빌드에서 Apple 로그인·서명 인증서·프로비저닝을 만들도록 안내가 나온다. 배포용 인증서는 EAS가 관리하게 두는 편이 편하다.
 - Android는 첫 빌드에서 keystore를 새로 만들지 묻는다. **만든 keystore는 반드시 백업**한다(잃으면 업데이트 불가).
+
+### 3-2b. OTA 업데이트 (Expo Updates) — 재심사 없이 JS 만 갱신
+
+`expo-updates` 가 붙어 있고 `app.config.ts` 의 `runtimeVersion.policy` 는 `appVersion`(현재 `0.1.0`)이다.
+채널은 빌드 프로필의 `channel` 을 따르므로 **프로필과 같은 이름의 branch** 로 올린다.
+
+```bash
+cd mobile
+# TestFlight 베타 테스터에게 바로 반영(앱을 다시 열면 적용)
+eas update --branch preview --message "베타 1차 수정"
+
+# 정식 배포용(production 채널 빌드를 쓰는 사용자)
+eas update --branch production --message "1.0.1 문구 수정"
+```
+
+| 상황 | 대응 |
+|---|---|
+| JS·문구·스타일만 수정 | `eas update --branch preview` (재심사 없음) |
+| 네이티브 변경(권한·SDK·새 모듈·아이콘) | eas.json/app.config.ts 의 `version` 을 올리고 새 빌드 → 새 런타임 |
+| 배포한 업데이트가 문제 | `eas update:rollback` 또는 이전 커밋으로 다시 `eas update` |
+| 심사 중 OTA 를 잠시 끄기 | `PINMAP_UPDATES_DISABLED=true` 로 빌드 |
+
+- OTA 는 **같은 `runtimeVersion`(앱 `version`) 을 가진 빌드에만** 내려간다. 버전을 올리면 예전 빌드는 업데이트를 받지 않는다.
+- `eas init` 으로 받은 프로젝트 ID 를 `mobile/app.config.ts` 의 `extra.eas.projectId`(또는 `EAS_PROJECT_ID` 환경변수)에 넣으면 `updates.url`(`https://u.expo.dev/<projectId>`) 이 그 값으로 자동 생성된다. 그 전에는 OTA 가 동작하지 않는다.
 
 ### 3-3. App Store Connect에 올리기
 
 1. App Store Connect → **My Apps → +** → 새 앱. 번들 ID `com.seowoo.pinmap`, 이름 `핀맵`, 기본 언어 한국어.
-2. `eas submit --profile production --platform ios` (또는 빌드 후 **Submit to App Store**).
-3. TestFlight → **Internal Testing** 그룹에 내 Apple ID 추가 → 빌드가 "Ready to Submit"이 되면 테스터에게 배포된다.
-4. TestFlight의 **정보**에 테스트할 내용과 연락처를 적고, **Test Information**에 심사용 데모 계정(또는 게스트 사용 안내)을 넣는다.
+2. `eas.json` 의 `submit.production.ios` 자리 표시자를 App Store Connect 값으로 바꾼다.
+   | 키 | 값 위치 |
+   |---|---|
+   | `appleId` | Apple Developer 계정 이메일 |
+   | `ascAppId` | App Store Connect → 앱 → **앱 정보** → **Apple ID**(9~10자리 숫자) |
+   | `appleTeamId` | Apple Developer → **Membership details** → **Team ID** |
+3. `eas submit --profile production --platform ios` (또는 베타는 `--profile preview`, 빌드 화면의 **Submit to App Store**).
+4. TestFlight → **Internal Testing** 그룹에 내 Apple ID 추가 → 빌드가 "Ready to Submit"이 되면 테스터에게 배포된다.
 
 ### 3-4. 실기기 검증 (TestFlight 빌드에서)
 

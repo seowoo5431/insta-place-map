@@ -8,14 +8,39 @@ import type { ConfigContext, ExpoConfig } from 'expo/config';
  *   (Android 는 App Group 대신 인텐트 extra 로 데이터를 넘기므로 별도 그룹 설정이 없다.)
  *
  * API 주소는 빌드 시 환경변수로 바꾼다.
- *   PINMAP_API_URL=https://api.example.com npx eas build --profile preview
+ *   - EAS Build: `eas.json` 의 프로필 `env.EXPO_PUBLIC_API_BASE_URL`(TestFlight·내부 배포 공통).
+ *   - 로컬: `PINMAP_API_URL=http://<PC의 LAN IP>:8000 npx expo run:ios --device`
  */
 const APP_GROUP_IDENTIFIER = 'group.com.seowoo.pinmap';
 const IOS_BUNDLE_ID = 'com.seowoo.pinmap';
 const ANDROID_PACKAGE = 'com.seowoo.pinmap';
 const SHARE_EXTENSION_NAME = 'PinmapShareExtension';
 
-const apiBaseUrl = process.env.PINMAP_API_URL?.trim().replace(/\/+$/, '') || undefined;
+// EAS 프로필의 EXPO_PUBLIC_API_BASE_URL 을 우선 쓰고, 없으면 예전 PINMAP_API_URL 을 쓴다.
+const apiBaseUrl =
+  (process.env.EXPO_PUBLIC_API_BASE_URL ?? process.env.PINMAP_API_URL)?.trim().replace(/\/+$/, '') ||
+  undefined;
+
+// `eas init` 이 만들어 주는 EAS 프로젝트 ID(없으면 로컬 빌드·개발용).
+const easProjectIdFromEnv = process.env.EAS_PROJECT_ID?.trim() || undefined;
+
+// OTA 는 기본 켜짐. 심사 대응용으로 잠시 끄려면 PINMAP_UPDATES_DISABLED=true 로 빌드한다.
+const updatesEnabled = process.env.PINMAP_UPDATES_DISABLED !== 'true';
+
+/**
+ * EAS 프로젝트 ID. `EAS_PROJECT_ID` 환경변수 또는 `extra.eas.projectId`(eas init 결과) 둘 중 하나로 결정한다.
+ * 둘 다 없으면(첫 로컬 실행) OTA 주소가 비고 업데이트는 동작하지 않는다.
+ */
+function resolveEasProjectId(config: Partial<ExpoConfig>): string | undefined {
+  const fromExtra = (config.extra as { eas?: { projectId?: string } } | undefined)?.eas?.projectId;
+  return easProjectIdFromEnv ?? (typeof fromExtra === 'string' ? fromExtra.trim() : undefined);
+}
+
+/** OTA 업데이트 주소(`https://u.expo.dev/<projectId>`). 프로젝트 ID 가 없으면 undefined(OTA 꺼짐과 같음). */
+function resolveUpdatesUrl(config: Partial<ExpoConfig>): string | undefined {
+  const projectId = resolveEasProjectId(config);
+  return projectId ? `https://u.expo.dev/${projectId}` : undefined;
+}
 
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
@@ -72,6 +97,18 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       },
     ],
   },
+  // OTA(Expo Updates): TestFlight·내부 배포 빌드를 다시 심사받지 않고 JS 번들만 갱신한다.
+  updates: {
+    enabled: updatesEnabled,
+    checkAutomatically: 'ON_LOAD',
+    // 0 = 시작할 때는 저장된 번들로 바로 뜨고, 새 번들은 백그라운드에서 받아 다음 실행에 쓴다.
+    fallbackToCacheTimeout: 0,
+    // `eas init`(또는 EAS_PROJECT_ID) 뒤에 채워진다. 비어 있으면 OTA 는 꺼진 것과 같다.
+    url: resolveUpdatesUrl(config),
+  },
+  // runtimeVersion 정책이 appVersion 이라 `version`(0.1.0)이 같으면 같은 채널의 업데이트를 받는다.
+  // 네이티브 코드·권한·SDK 가 바뀌는 변경은 version 을 올려 새 빌드를 내야 한다(그때부터 다른 runtime).
+  runtimeVersion: { policy: 'appVersion' },
   plugins: [
     // 로그인 세션은 키체인(iOS)·암호화 저장소(Android)에 둔다(issue #4).
     'expo-secure-store',
@@ -116,7 +153,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     admobEnabled: process.env.PINMAP_ADMOB_ENABLED === 'true',
     eas: {
       // `eas init` 을 실행하면 이 값이 채워진다.
-      projectId: process.env.EAS_PROJECT_ID ?? undefined,
+      projectId: resolveEasProjectId(config),
     },
   },
 });

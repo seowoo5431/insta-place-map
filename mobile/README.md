@@ -82,29 +82,55 @@ App Store 4.8(Apple 로그인)과 5.1.1(v)(앱 안에서 계정 삭제)을 채�
 - **Google**: OAuth 클라이언트 ID 는 저장소에 넣지 않는다. host 가 `createCallbackGoogleSignIn(async () => ({ idToken, displayName, email }))` 로 어댑터를 넘기면 버튼이 활성화되고, 넘기지 않으면 "아직 연결되지 않았어요" 안내만 보여 준다(가짜 로그인 없음).
 - 게스트 토큰도 같은 키체인에 저장되므로 앱을 다시 열면 그대로 이어진다.
 
-## 4. EAS 빌드 (TestFlight / 내부 배포)
+## 4. EAS 빌드 · TestFlight · OTA
 
 ```bash
 npm install -g eas-cli
 eas login
-eas init                    # app.config.ts 의 extra.eas.projectId 생성
-eas build --profile development --platform ios      # 개발 클라이언트
-eas build --profile preview --platform android      # 내부 배포용 APK
-eas build --profile production --platform ios       # TestFlight 제출용
-eas submit --profile production --platform ios
+eas init                    # EAS 프로젝트 연결(projectId 발급 → updates.url 자동 계산)
 ```
 
 | 프로필 | 용도 | 비고 |
 |---|---|---|
 | `development` | 실기기 디버그 (dev client) | `PINMAP_API_URL` 로 로컬 서버 연결 |
-| `preview` | 지인 테스트 | iOS 내부 배포 / Android APK |
-| `production` | TestFlight · App Store | `autoIncrement` 로 빌드 번호 자동 증가 |
+| `preview` | 지인 테스트 · **TestFlight 베타** | iOS 내부 배포 / Android APK |
+| `production` | App Store 정식 | `autoIncrement` 로 빌드 번호 자동 증가 |
 
-실기기 빌드의 API 주소는 빌드 시 환경변수로 넘긴다.
+### 4-1. 베타 빌드 → TestFlight
 
 ```bash
-PINMAP_API_URL=https://api.example.com eas build --profile production --platform ios
+cd mobile
+eas build --platform ios --profile preview        # TestFlight 베타 빌드
+# 또는 지인 배포용: eas build --platform android --profile preview
+eas submit --platform ios --profile preview      # App Store Connect → TestFlight 로 제출
 ```
+
+- `eas.json` 의 `preview`·`production` 프로필에는 운영 API 주소가 박혀 있다
+  (`env.EXPO_PUBLIC_API_BASE_URL: https://pinmap-api.onrender.com`). 주소를 바꾸면 **eas.json 을 고치고 다시 빌드**한다.
+- `eas submit` 에 필요한 App Store Connect 값은 `eas.json` 의 `submit.production.ios` 자리 표시자
+  (`REPLACE_WITH_APPLE_ID`, `REPLACE_WITH_ASC_APP_ID`, `REPLACE_WITH_APPLE_TEAM_ID`)를 본인 값으로 바꾼다.
+  값 위치는 [`docs/release-checklist.md`](../docs/release-checklist.md) 3-3 에 적어 두었다.
+- TestFlight 에 올린 빌드는 **Internal Testing** 그룹에 Apple ID 를 추가해야 테스터에게 보인다.
+
+### 4-2. OTA (Expo Updates) — 재심사 없이 JS 만 갱신
+
+`expo-updates` 를 붙였고 `app.config.ts` 의 `runtimeVersion.policy` 는 `appVersion`(현재 `0.1.0`)이다.
+채널은 빌드 프로필의 `channel` 을 따르므로 **빌드 프로필과 같은 이름의 branch 로 업데이트를 올린다**.
+
+```bash
+# JS/TS·문구만 바뀐 수정 → TestFlight 베타 테스터에게 바로 (앱을 다시 열면 적용)
+eas update --branch preview --message "베타 1차 수정"
+
+# 정식 배포용
+eas update --branch production --message "1.0.1 문구 수정"
+```
+
+- 네이티브(권한·SDK·새 모듈·앱 아이콘)가 바뀌면 OTA 로는 못 간다. `app.config.ts` 의 `version` 을 올리고
+  (`appVersion` 이 곧 `runtimeVersion`) 새 빌드를 내야 한다.
+- 긴급 롤백: `eas update:rollback`(또는 이전 커밋에서 `eas update --branch preview --message rollback`).
+- OTA 를 잠시 끄려면 `PINMAP_UPDATES_DISABLED=true` 로 빌드한다(심사 중 문제 대응용).
+- `updates.url` 은 `EAS_PROJECT_ID` 환경변수나 `app.config.ts` 의 `extra.eas.projectId`(eas init 결과)에서 자동으로 만들어진다.
+  둘 다 비어 있으면 OTA 는 동작하지 않는다.
 
 ## 5. 구조
 
@@ -112,7 +138,7 @@ PINMAP_API_URL=https://api.example.com eas build --profile production --platform
 mobile/
   App.tsx                      세션 복원 → 로그인 화면 | 탭(지도·인기 랭킹·추천) + 공유 초안 화면 라우팅
   app.config.ts               iOS/Android 설정, Share Extension 플러그인, App Group, Sign in with Apple
-  eas.json                    development / preview / production(TestFlight)
+  eas.json                    development / preview / production(TestFlight) 빌드·submit 프로필
   index.ts                    registerRootComponent
   src/
     api/client.ts             API 클라이언트(타임아웃·오류 정규화·주입 가능한 fetch)
@@ -149,6 +175,7 @@ mobile/
 ```bash
 npm run typecheck   # tsc --noEmit (strict)
 npm test            # node:test — API 클라이언트·세션 복원·로그인/계정 삭제·공유 입력·중복 저장 가드·근처 알림·길찾기/결제 로직 (124개)
+npx expo config --type public   # app.config.ts(eas 프로필 env·updates)가 깨지지 않는지
 ```
 
 앱은 네이티브 확장과 시뮬레이터가 필요해 CI(GitHub Actions)에서는 아직 타입·단위 테스트만 돌릴 수 있다.
