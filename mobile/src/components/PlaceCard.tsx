@@ -1,17 +1,19 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { Image, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import type { Place } from '../api/types';
 import { PressableScale } from './PressableScale';
 import { colors, radius, spacing, typography } from '../theme';
 import { formatPrice } from '../utils/shareInput';
+import { cardMemo, photoUri, primaryPhoto } from '../utils/photos';
 
 /** 카테고리는 이모지 대신 얇은 선 아이콘 한 개로 표시한다. */
 export const CATEGORY_ICON: Record<string, keyof typeof Ionicons.glyphMap> = {
-  식당: 'restaurant-outline',
+  맛집: 'restaurant-outline',
   카페: 'cafe-outline',
-  디저트: 'ice-cream-outline',
-  바: 'wine-outline',
+  술집: 'wine-outline',
+  쇼핑: 'bag-handle-outline',
+  숙소: 'bed-outline',
   기타: 'location-outline',
 };
 
@@ -22,11 +24,15 @@ export function categoryIcon(category: string | null | undefined): keyof typeof 
 export interface PlaceCardProps {
   place: Place;
   onPress: () => void;
+  /** 사진 상대 주소(`/api/photos/…`)를 절대 주소로 만들 때 쓰는 서버 주소. */
+  baseUrl?: string;
 }
 
-export function PlaceCard({ place, onPress }: PlaceCardProps) {
+export function PlaceCard({ place, onPress, baseUrl = '' }: PlaceCardProps) {
   const menus = place.menus.slice(0, 2);
   const priceLead = menus.find((menu) => menu.price !== null)?.price ?? null;
+  const photo = primaryPhoto(place.photos);
+  const memo = cardMemo(place.note, place.summary);
 
   return (
     <PressableScale
@@ -36,9 +42,17 @@ export function PlaceCard({ place, onPress }: PlaceCardProps) {
       style={styles.card}
     >
       <View style={styles.head}>
-        <View style={styles.categoryMark}>
-          <Ionicons name={categoryIcon(place.category)} size={16} color={colors.inkSoft} />
-        </View>
+        {photo && baseUrl ? (
+          <Image
+            source={{ uri: photoUri(baseUrl, photo) }}
+            style={styles.thumb}
+            accessibilityLabel={photo.caption || `${place.name} 사진`}
+          />
+        ) : (
+          <View style={styles.categoryMark}>
+            <Ionicons name={categoryIcon(place.category)} size={16} color={colors.inkSoft} />
+          </View>
+        )}
         <View style={styles.headText}>
           <View style={styles.nameRow}>
             <Text style={styles.name} numberOfLines={1}>
@@ -60,9 +74,9 @@ export function PlaceCard({ place, onPress }: PlaceCardProps) {
         ) : null}
       </View>
 
-      {place.summary ? (
-        <Text style={styles.summary} numberOfLines={2}>
-          {place.summary}
+      {memo ? (
+        <Text style={place.note ? styles.memo : styles.summary} numberOfLines={2}>
+          {memo}
         </Text>
       ) : null}
 
@@ -101,6 +115,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  thumb: { width: 44, height: 44, borderRadius: 12, backgroundColor: colors.surfaceMuted },
   headText: { flex: 1, gap: 2 },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   name: { ...typography.heading, color: colors.ink, flexShrink: 1 },
@@ -117,6 +132,7 @@ const styles = StyleSheet.create({
   rating: { flexDirection: 'row', alignItems: 'center', gap: 2 },
   ratingText: { ...typography.micro, color: colors.inkSoft },
   summary: { ...typography.small, color: colors.inkSoft, lineHeight: 20 },
+  memo: { ...typography.small, color: colors.ink, lineHeight: 20, fontWeight: '600' },
   footer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, flex: 1 },
   tag: {

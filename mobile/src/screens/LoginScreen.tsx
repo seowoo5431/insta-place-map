@@ -1,17 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Image, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { AuthProviders } from '../api/types';
+import { BeetCharacter } from '../components/BeetCharacter';
 import { LegalLinks } from '../components/LegalLinks';
 import { PressableScale } from '../components/PressableScale';
 import type { AppleSignInAdapter, GoogleSignInAdapter, OAuthSignInAdapter } from '../services/authProviders';
 import { GOOGLE_UNAVAILABLE_MESSAGE } from '../services/authProviders';
+import { useMotionPreference } from '../hooks/useMotionPreference';
 import { colors, radius, spacing, typography } from '../theme';
-
-// 비트 캐릭터 — 로그인 첫 화면의 얼굴. 앱 아이콘과 같은 캐릭터를 투명 PNG 로 쓴다.
-const BRAND_ICON = require('../../assets/beet-idle.png');
 
 /** 브랜드 색. 버튼 배경과 그 위 글자만 이 값을 쓴다(나머지는 화이트 미니멀 토큰). */
 const brand = {
@@ -79,6 +78,7 @@ export function LoginScreen({
   notice = null,
 }: LoginScreenProps) {
   const insets = useSafeAreaInsets();
+  const motion = useMotionPreference();
   const [busy, setBusy] = useState<Busy>(null);
   const [error, setError] = useState<string | null>(null);
   const [kakaoAvailable, setKakaoAvailable] = useState(false);
@@ -164,7 +164,8 @@ export function LoginScreen({
     <View style={[styles.screen, { paddingTop: insets.top + spacing.xl }]}>
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.hero}>
-          <Image source={BRAND_ICON} style={styles.brandIcon} accessibilityIgnoresInvertColors />
+          {/* 로그인 첫 화면에서도 캐릭터가 눈을 깜빡이고 숨을 쉰다(정지 이미지 아님). */}
+          <BeetCharacter state="idle" size={84} animated={motion.animated} />
           <Text style={styles.title}>비트</Text>
           <Text style={styles.subtitle}>인스타에서 본 그곳,{'\n'}링크만 붙이면 내 지도에 담겨요</Text>
         </View>

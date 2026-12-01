@@ -1,6 +1,6 @@
 /** 백엔드(`docs/api.md`)와 1:1로 맞춘 응답 타입. */
 
-export type Category = '식당' | '카페' | '디저트' | '바' | '기타';
+export type Category = '맛집' | '카페' | '술집' | '쇼핑' | '숙소' | '기타';
 export type PlaceStatus = 'before' | 'visited';
 export type CoordAccuracy = 'exact' | 'approx' | 'manual';
 /** 링크 출처(서버 `source_platform`). 링크 없이 캡션만 주면 `none`. */
@@ -51,6 +51,17 @@ export interface PlaceAffiliate {
   disclosure: string;
 }
 
+/** 장소 사진 한 장. `url`은 서버 기준 경로(`/api/photos/…`)라 `baseUrl`을 앞에 붙인다. */
+export interface PlacePhoto {
+  id: string;
+  url: string;
+  caption: string | null;
+  width: number | null;
+  height: number | null;
+  byte_size: number;
+  created_at: string;
+}
+
 export interface Place {
   id: string;
   /** 같은 가게를 여러 사용자가 저장해도 한 줄로 집계하기 위한 정규화 키(`kakao:{id}` 등). */
@@ -81,6 +92,9 @@ export interface Place {
   route_links?: PlaceRouteLinks | null;
   /** 예약 제휴 링크(서버 설정이 없으면 null). */
   affiliate?: PlaceAffiliate | null;
+  /** 음식·분위기 사진(핀맵 보완). 카드 썸네일·상세 갤러리에 쓴다. */
+  photos?: PlacePhoto[];
+  photo_count?: number;
 }
 
 /** 클릭 카운터가 세는 아웃바운드 링크 유형. */
@@ -500,6 +514,37 @@ export interface SharedCollectionPlace {
   my_place_id: string | null;
   note: string | null;
   rating: number | null;
+  /** 음식·분위기 사진(핀맵 보완). */
+  photos: PlacePhoto[];
+  photo_count: number;
+  /** 핀별 하트 수와 내가 눌렀는지. */
+  like_count: number;
+  liked_by_me: boolean;
+  /** 핀 한줄 코멘트(오래된 것부터 최대 20개). */
+  comments: PlacePinComment[];
+}
+
+/** 공유 핀에 남긴 한줄 코멘트. 작성자의 계정 정보는 오지 않는다. */
+export interface PlacePinComment {
+  id: string;
+  place_id: string;
+  body: string;
+  author_name: string;
+  created_at: string;
+  /** 내가 쓴 코멘트인지(로그인한 경우에만 판별된다). */
+  mine: boolean;
+}
+
+export interface PinLikeResponse {
+  place_id: string;
+  like_count: number;
+  liked_by_me: boolean;
+}
+
+export interface PinCommentResponse {
+  comment: PlacePinComment;
+  comments: PlacePinComment[];
+  comment_count: number;
 }
 
 /** 공유 지도·코스. `items`는 만들기/열람 응답에만 온다(목록 요약에는 없다). */
@@ -552,4 +597,94 @@ export interface CloneCollectionResponse {
 export interface DeleteCollectionResponse {
   deleted: boolean;
   slug: string;
+}
+
+// --------------------------------------------------------------------------- //
+// 동선 짜기 (핀맵 보완: 저장한 곳 2곳 이상으로 코스 추천)
+// --------------------------------------------------------------------------- //
+export type RouteMode = 'walk' | 'car';
+
+/** 출발지(현재 위치 또는 검색으로 고른 지점). 없으면 첫 번째 장소에서 출발한다. */
+export interface RouteStartPoint {
+  lat: number;
+  lng: number;
+  label?: string | null;
+}
+
+export interface RouteSegment {
+  distance_m: number;
+  distance_label: string | null;
+  duration_min: number;
+}
+
+export interface RouteLeg extends RouteSegment {
+  /** 출발지에서 첫 구간이면 null. */
+  from_order: number | null;
+  to_order: number;
+  to_place_id: string;
+}
+
+export interface RouteStop {
+  order: number;
+  place_id: string;
+  name: string;
+  region: string | null;
+  address: string | null;
+  category: Category;
+  lat: number;
+  lng: number;
+  segment_from_prev: RouteSegment;
+  cumulative_distance_m: number;
+  cumulative_duration_min: number;
+  /** 그 장소로 바로 이어지는 카카오·네이버 길찾기 링크. */
+  route_links: PlaceRouteLinks | null;
+}
+
+export interface RoutePlan {
+  mode: RouteMode;
+  mode_label: string;
+  mode_hint: string;
+  start: RouteStartPoint | null;
+  stops: RouteStop[];
+  legs: RouteLeg[];
+  total: {
+    distance_m: number;
+    distance_label: string;
+    duration_min: number;
+    stop_count: number;
+    return_to_start: boolean;
+    return_leg: RouteSegment | null;
+  };
+  /** 지도에 그릴 순서 좌표 `[[lat, lng], …]`. */
+  polyline: number[][];
+  /** 고른 순서와 계산된 방문 순서가 다른지. */
+  optimized: boolean;
+  warning: string;
+  generated_at: string;
+}
+
+export interface RoutePlanInput {
+  placeIds: string[];
+  start?: RouteStartPoint | null;
+  mode?: RouteMode;
+  returnToStart?: boolean;
+}
+
+// --------------------------------------------------------------------------- //
+// 장소 사진 (핀맵 보완: 음식·분위기 사진)
+// --------------------------------------------------------------------------- //
+export interface PlacePhotoUpload {
+  data_base64: string;
+  mime: 'image/jpeg' | 'image/png' | 'image/webp' | 'image/heic' | 'image/heif';
+  caption?: string | null;
+  width?: number | null;
+  height?: number | null;
+}
+
+export interface PlacePhotosResponse {
+  photos: PlacePhoto[];
+  photo_count: number;
+  photo?: PlacePhoto;
+  deleted?: boolean;
+  id?: string;
 }

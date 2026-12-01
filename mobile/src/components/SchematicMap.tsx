@@ -57,7 +57,7 @@ export function SchematicMap({ places, onSelect, selectedId = null }: SchematicM
               { left: `${12 + left * 74}%`, top: `${10 + top * 74}%` },
             ]}
           >
-            <MapPin label={place.name} status={place.status} active={active} />
+            <MapPin label={place.name} status={place.status} category={place.category} active={active} />
           </Pressable>
         );
       })}

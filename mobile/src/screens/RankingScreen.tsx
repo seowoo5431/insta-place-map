@@ -92,7 +92,7 @@ export function RankingScreen({ api, meta, revision, onSelectPlace, onSaved }: R
     [api, onSaved, savingKey, showNotice],
   );
 
-  const categories = meta?.categories ?? (['식당', '카페', '디저트', '바', '기타'] as Category[]);
+  const categories = meta?.categories ?? (['맛집', '카페', '술집', '쇼핑', '숙소', '기타'] as Category[]);
 
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>

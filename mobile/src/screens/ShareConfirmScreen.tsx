@@ -24,6 +24,7 @@ import { FadeView, Pop } from '../components/FadeView';
 import { PressableScale } from '../components/PressableScale';
 import { EvidenceBadge } from '../components/EvidenceBadge';
 import { Field } from '../components/Field';
+import { PhotoMemoField } from '../components/PhotoMemoField';
 import { BeetCharacter } from '../components/BeetCharacter';
 import { SourceBadge, sourcePlatformIcon, sourcePlatformLabel } from '../components/SourceBadge';
 import { SourcePostCard } from '../components/SourcePostCard';
@@ -52,6 +53,7 @@ import { attachNotice, decideSave, readCoordinate, undoNotice } from '../utils/s
 import { fieldEvidence, reviewSummary, type EvidenceState } from '../utils/evidence';
 import { planFeedback } from '../utils/feedback';
 import { SAVE_LABELS } from '../utils/savePath';
+import { PhotoPickError, loadExpoImagePicker, pickPlacePhoto, type PickedPhoto } from '../services/photoPicker';
 import {
   elapsedLabel,
   extractPhase,
@@ -133,6 +135,10 @@ export function ShareConfirmScreen({
   const [attachedPlace, setAttachedPlace] = useState<Place | null>(null);
   const [selectedOptionKey, setSelectedOptionKey] = useState<string | null>(null);
   const [elapsedMs, setElapsedMs] = useState(0);
+  // 저장 전에 고른 사진(핀맵 보완): 저장이 끝난 뒤 장소에 붙인다.
+  const [pendingPhotos, setPendingPhotos] = useState<PickedPhoto[]>([]);
+  const [pickingPhoto, setPickingPhoto] = useState(false);
+  const [photoNotice, setPhotoNotice] = useState<string | null>(null);
   const guard = useRef(new SaveGuard()).current;
   const scrollRef = useRef<ScrollViewInstance>(null);
 
@@ -163,6 +169,8 @@ export function ShareConfirmScreen({
     setAttachedPlace(null);
     setSelectedOptionKey(null);
     setDetailsOpen(false);
+    setPendingPhotos([]);
+    setPhotoNotice(null);
   }, [state.extract]);
 
   // 받은 링크·캡션은 지우지 않고 캡션 칸에 그대로 둔다(다시 붙여넣게 하지 않는다).
@@ -373,6 +381,47 @@ export function ShareConfirmScreen({
     [payloadUrl, state.payload?.caption, values.name],
   );
 
+  /** 저장 전에 사진 한 장을 고른다(아직 서버에 올리지 않고 미리보기만). */
+  const addPendingPhoto = useCallback(async () => {
+    if (pickingPhoto) return;
+    setPickingPhoto(true);
+    setPhotoNotice(null);
+    try {
+      const picked = await pickPlacePhoto(loadExpoImagePicker());
+      if (picked) setPendingPhotos((current) => [...current, picked].slice(0, 5));
+    } catch (error) {
+      setPhotoNotice(error instanceof PhotoPickError ? error.message : toUserMessage(error));
+    } finally {
+      setPickingPhoto(false);
+    }
+  }, [pickingPhoto]);
+
+  /** 저장된 장소에 고른 사진을 차례로 붙인다. 일부 실패는 알리고 저장 자체는 유지한다. */
+  const uploadPendingPhotos = useCallback(
+    async (place: Place): Promise<Place> => {
+      if (pendingPhotos.length === 0) return place;
+      let photos = place.photos ?? [];
+      let failed = 0;
+      for (const picked of pendingPhotos) {
+        try {
+          const result = await api.addPlacePhoto(place.id, {
+            data_base64: picked.base64,
+            mime: picked.mime,
+            width: picked.width,
+            height: picked.height,
+          });
+          photos = result.photos;
+        } catch {
+          failed += 1;
+        }
+      }
+      setPendingPhotos([]);
+      if (failed > 0) say(`${failed}장은 올리지 못했어요. 장소 상세에서 다시 붙여 주세요.`, 'warn');
+      return { ...place, photos, photo_count: photos.length };
+    },
+    [api, pendingPhotos, say],
+  );
+
   const save = useCallback(async () => {
     if (saving || savedPlace) return;
     // 아직 초안이 없으면 저장 대신 캡션 입력으로 안내한다.
@@ -429,7 +478,8 @@ export function ShareConfirmScreen({
     say(null);
     setFieldErrors({});
     try {
-      const place = await api.createPlace(built.payload);
+      const created = await api.createPlace(built.payload);
+      const place = await uploadPendingPhotos(created);
       guard.succeed(draftKey);
       setSavedPlace(place);
       onSavedCommitted?.();
@@ -453,6 +503,7 @@ export function ShareConfirmScreen({
     saving,
     state.extract,
     state.payload,
+    uploadPendingPhotos,
     values,
   ]);
 
@@ -488,7 +539,7 @@ export function ShareConfirmScreen({
     }
     setAttaching(true);
     try {
-      const updated = await api.updatePlace(duplicate.place.id, patch);
+      const updated = await uploadPendingPhotos(await api.updatePlace(duplicate.place.id, patch));
       setAttachedPlace(updated);
       say(attachNotice(patch), 'info');
       onChanged?.();
@@ -497,7 +548,7 @@ export function ShareConfirmScreen({
     } finally {
       setAttaching(false);
     }
-  }, [api, attaching, duplicate, onChanged, payloadUrl, say, state.extract, state.payload, values.note]);
+  }, [api, attaching, duplicate, onChanged, payloadUrl, say, state.extract, state.payload, uploadPendingPhotos, values.note]);
 
   const sourceText = payloadUrl ?? state.payload?.caption.slice(0, 120) ?? '공유한 내용';
 
@@ -986,6 +1037,19 @@ export function ShareConfirmScreen({
                     needsReview={isReview('menus')}
                     evidence={evidenceFor('menus', values.menusText.trim().length > 0)}
                     hint="이름과 가격을 띄어 쓰면 가격까지 저장돼요"
+                  />
+                  <PhotoMemoField
+                    photos={[]}
+                    pending={pendingPhotos}
+                    baseUrl={api.baseUrl}
+                    note={values.note}
+                    onChangeNote={(text) => update('note', text)}
+                    showNote={false}
+                    onAdd={() => void addPendingPhoto()}
+                    onRemovePending={(index) => setPendingPhotos((current) => current.filter((_, i) => i !== index))}
+                    picking={pickingPhoto}
+                    addDisabled={Boolean(savedPlace)}
+                    hint={photoNotice ?? '사진은 저장한 뒤에도 상세 화면에서 더 붙일 수 있어요.'}
                   />
                   <Field
                     label="메모"

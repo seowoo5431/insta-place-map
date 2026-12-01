@@ -1,0 +1,82 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  MAX_PHOTO_BYTES,
+  PhotoPickError,
+  base64ByteSize,
+  pickPlacePhoto,
+  toPickedPhoto,
+  type PhotoPickerModule,
+} from './photoPicker';
+
+// 1×1 PNG(이미지 데이터로 충분한 길이).
+const PNG_B64 =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
+function picker(options: {
+  granted?: boolean;
+  canceled?: boolean;
+  asset?: Record<string, unknown> | null;
+  throws?: boolean;
+}): PhotoPickerModule {
+  return {
+    requestMediaLibraryPermissionsAsync: async () => ({ granted: options.granted ?? true, status: 'granted' }),
+    launchImageLibraryAsync: async () => {
+      if (options.throws) throw new Error('boom');
+      return {
+        canceled: options.canceled ?? false,
+        assets: options.canceled ? null : [options.asset ?? { base64: PNG_B64, mimeType: 'image/png', width: 1, height: 1 }],
+      };
+    },
+  };
+}
+
+test('base64ByteSize: 패딩을 뺀 실제 바이트', () => {
+  assert.equal(base64ByteSize(''), 0);
+  assert.equal(base64ByteSize('AAAA'), 3);
+  assert.equal(base64ByteSize('AAA='), 2);
+  assert.equal(base64ByteSize('AA=='), 1);
+});
+
+test('toPickedPhoto: mime이 없으면 jpeg로 보고 image/jpg도 받아 준다', () => {
+  assert.equal(toPickedPhoto({ base64: 'AAAA' })?.mime, 'image/jpeg');
+  assert.equal(toPickedPhoto({ base64: 'AAAA', mimeType: 'image/jpg' })?.mime, 'image/jpeg');
+  assert.equal(toPickedPhoto({ base64: 'AAAA', mimeType: 'image/heic' })?.mime, 'image/heic');
+  assert.equal(toPickedPhoto({ base64: null }), null);
+  assert.equal(toPickedPhoto(null), null);
+});
+
+test('pickPlacePhoto: 고른 사진을 업로드 형태로 돌려준다', async () => {
+  const picked = await pickPlacePhoto(picker({}));
+  assert.ok(picked);
+  assert.equal(picked?.mime, 'image/png');
+  assert.equal(picked?.width, 1);
+  assert.ok((picked?.byteSize ?? 0) > 0);
+});
+
+test('pickPlacePhoto: 사용자가 취소하면 null', async () => {
+  assert.equal(await pickPlacePhoto(picker({ canceled: true })), null);
+});
+
+test('pickPlacePhoto: 권한이 없으면 안내 문장을 던진다', async () => {
+  await assert.rejects(
+    () => pickPlacePhoto(picker({ granted: false })),
+    (error: unknown) => error instanceof PhotoPickError && /사진첩/.test(error.message),
+  );
+});
+
+test('pickPlacePhoto: 2MB를 넘으면 보내기 전에 막는다', async () => {
+  const big = 'A'.repeat(Math.ceil((MAX_PHOTO_BYTES + 16) / 3) * 4);
+  await assert.rejects(
+    () => pickPlacePhoto(picker({ asset: { base64: big, mimeType: 'image/jpeg' } })),
+    (error: unknown) => error instanceof PhotoPickError && /2MB/.test(error.message),
+  );
+});
+
+test('pickPlacePhoto: base64가 없는 자산은 읽을 수 없다고 알린다', async () => {
+  await assert.rejects(
+    () => pickPlacePhoto(picker({ asset: { mimeType: 'image/jpeg', uri: 'file://x.jpg' } })),
+    (error: unknown) => error instanceof PhotoPickError,
+  );
+});

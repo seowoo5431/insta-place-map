@@ -25,6 +25,7 @@ import { LoginScreen } from './src/screens/LoginScreen';
 import { PlaceDetailScreen } from './src/screens/PlaceDetailScreen';
 import { RankingScreen } from './src/screens/RankingScreen';
 import { RecommendationScreen } from './src/screens/RecommendationScreen';
+import { RoutePlannerScreen } from './src/screens/RoutePlannerScreen';
 import { ReminderSettingsScreen } from './src/screens/ReminderSettingsScreen';
 import { ShareConfirmScreen } from './src/screens/ShareConfirmScreen';
 import { ShareMapScreen } from './src/screens/ShareMapScreen';
@@ -41,6 +42,7 @@ import { deleteAccount, deletionMessage, signInWithApple, signInWithGoogle, sign
 import { createExpoAppleSignIn, createGoogleOAuthSignIn, createOAuthSignIn } from './src/services/authProviders';
 import { restoreSession } from './src/services/session';
 import { hasSeenOnboarding, markOnboardingSeen } from './src/services/onboarding';
+import { getViewerKey } from './src/services/viewerKey';
 
 type Tab = 'home' | 'rankings' | 'recommend';
 
@@ -62,6 +64,10 @@ function Root() {
   // 직접 붙여넣기 입력 비우기 신호: 저장이 끝났을 때만 올린다(추출 실패·닫기로는 비우지 않는다).
   const [pasteClearSignal, setPasteClearSignal] = useState(0);
   const [shareMapOpen, setShareMapOpen] = useState(false);
+  // 동선 짜기(핀맵 보완): 저장한 곳 2곳 이상으로 코스를 만든다.
+  const [routeOpen, setRouteOpen] = useState(false);
+  // 공유 지도에서 비로그인 열람자를 구분하는 기기 키.
+  const [viewerKey, setViewerKey] = useState<string | null>(null);
   const [remindersOpen, setRemindersOpen] = useState(false);
   const [sharedSlug, setSharedSlug] = useState<string | null>(null);
   const [remindersEnabled, setRemindersEnabled] = useState(false);
@@ -91,6 +97,17 @@ function Root() {
     [],
   );
   const reminders = useMemo(() => getNearbyReminderService(), []);
+
+  // 공유 핀 좋아요는 계정 없이도 구분해야 해서, 기기 키를 한 번만 만들어 둔다.
+  useEffect(() => {
+    let cancelled = false;
+    void getViewerKey(AsyncStorage).then((key) => {
+      if (!cancelled) setViewerKey(key);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   const signedIn = auth.status === 'signedIn';
 
   // 앱 시작 시 키체인의 토큰을 복원하고 `GET /api/auth/me` 로 서버 기준 유효성을 확인한다.
@@ -229,6 +246,7 @@ function Root() {
     setPasteOpen(false);
     setShareMapOpen(false);
     setRemindersOpen(false);
+    setRouteOpen(false);
     setSharedSlug(null);
     setTab('home');
     setAuthNotice(notice);
@@ -386,7 +404,7 @@ function Root() {
     );
   }
 
-  const showTabs = !selected && !share.isActive && !shareMapOpen && !sharedSlug && !remindersOpen;
+  const showTabs = !selected && !share.isActive && !shareMapOpen && !sharedSlug && !remindersOpen && !routeOpen;
 
   return (
     <View style={styles.root}>
@@ -395,8 +413,21 @@ function Root() {
           <SharedMapScreen
             api={api}
             slug={sharedSlug}
+            viewerKey={viewerKey}
             onClose={() => setSharedSlug(null)}
             onImported={() => setRevision((value) => value + 1)}
+          />
+        </ScreenEnter>
+      ) : routeOpen ? (
+        <ScreenEnter variant="push">
+          <RoutePlannerScreen
+            api={api}
+            revision={revision}
+            onClose={() => setRouteOpen(false)}
+            onOpenPlace={(place) => {
+              setRouteOpen(false);
+              setSelected(place);
+            }}
           />
         </ScreenEnter>
       ) : shareMapOpen ? (
@@ -469,6 +500,7 @@ function Root() {
                 onOpenShare={() => setPasteOpen(true)}
                 onShareMap={() => setShareMapOpen(true)}
                 onOpenReminders={() => setRemindersOpen(true)}
+                onOpenRoute={() => setRouteOpen(true)}
                 onOpenAccount={() => setAccountOpen(true)}
                 onOpenGuide={() => setGuideOpen(true)}
                 remindersEnabled={remindersEnabled}

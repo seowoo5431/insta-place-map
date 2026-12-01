@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
+  Linking,
   ScrollView,
   StyleSheet,
   Text,
@@ -19,7 +20,10 @@ import { BeetCharacter } from '../components/BeetCharacter';
 import { PressableScale } from '../components/PressableScale';
 import { FadeView } from '../components/FadeView';
 import { usePlaces } from '../hooks/usePlaces';
+import { useMotionPreference } from '../hooks/useMotionPreference';
 import { characterSize, colors, radius, shadow, spacing, touchSize, typography } from '../theme';
+import { openRouteLink, routeLinksFor } from '../utils/mapLinks';
+import { cardMemo, photoUri, primaryPhoto } from '../utils/photos';
 
 export interface HomeScreenProps {
   api: ApiClient;
@@ -32,6 +36,8 @@ export interface HomeScreenProps {
   onShareMap: () => void;
   /** 근처 알림 설정(issue #12). */
   onOpenReminders: () => void;
+  /** 저장한 곳 2곳 이상으로 동선 짜기(핀맵 보완). */
+  onOpenRoute: () => void;
   /** 계정 관리·로그아웃·계정 삭제(issue #4). */
   onOpenAccount: () => void;
   /** 사용법(3컷 온보딩) 다시 보기. */
@@ -45,11 +51,13 @@ const BRAND_ICON = require('../../assets/beet-idle.png');
 
 type SheetMode = 'peek' | 'open';
 
-/** 지도 화면의 필터 칩: 전체 · 가고 싶은 곳 · 다녀온 곳 · 카테고리. */
+/** 지도 화면의 필터 칩: 전체 · 가고 싶은 곳 · 다녀온 곳 · 6종 카테고리. */
 const CATEGORY_FILTERS: { key: Category; label: string }[] = [
+  { key: '맛집', label: '맛집' },
   { key: '카페', label: '카페' },
-  { key: '식당', label: '맛집' },
-  { key: '디저트', label: '디저트' },
+  { key: '술집', label: '술집' },
+  { key: '쇼핑', label: '쇼핑' },
+  { key: '숙소', label: '숙소' },
 ];
 
 export function HomeScreen({
@@ -60,17 +68,22 @@ export function HomeScreen({
   onOpenShare,
   onShareMap,
   onOpenReminders,
+  onOpenRoute,
   onOpenAccount,
   onOpenGuide,
   remindersEnabled = false,
 }: HomeScreenProps) {
   const insets = useSafeAreaInsets();
+  // 빈 화면의 캐릭터도 기기 설정·앱 토글에 맞춰 살아 움직인다.
+  const motion = useMotionPreference();
   const [status, setStatus] = useState<PlaceStatus | null>(null);
   const [category, setCategory] = useState<Category | null>(null);
   const [query, setQuery] = useState('');
   const [mode, setMode] = useState<'map' | 'list'>('map');
   const [sheet, setSheet] = useState<SheetMode>('peek');
   const [moreOpen, setMoreOpen] = useState(false);
+  // 지도에서 고른 핀의 미리보기 카드(핀맵 스타일).
+  const [preview, setPreview] = useState<Place | null>(null);
 
   const filter = useMemo(() => ({ tag: null, status, category, q: query }), [status, category, query]);
   const { places, loading, error, reload } = usePlaces(api, filter, revision);
@@ -112,6 +125,12 @@ export function HomeScreen({
   /** 부차 기능은 접어 둔다 — 홈에는 주 행동 하나만 보이게. */
   const secondaryActions = [
     {
+      key: 'route',
+      icon: 'git-branch-outline' as const,
+      label: '동선 짜기',
+      onPress: onOpenRoute,
+    },
+    {
       key: 'reminders',
       icon: 'notifications-outline' as const,
       label: '알림',
@@ -124,7 +143,15 @@ export function HomeScreen({
 
   return (
     <View style={styles.screen}>
-      <PlaceMap places={mode === 'map' ? pinned : places} onSelect={onSelectPlace} />
+      <PlaceMap
+        places={mode === 'map' ? pinned : places}
+        selectedId={preview?.id ?? null}
+        onSelect={(place) => {
+          setPreview(place);
+          setSheet('peek');
+        }}
+        controlsBottom={insets.bottom + 190}
+      />
 
       {/* 지도 위: 검색 알약 + 조용한 필터 한 줄. 그 밖의 버튼은 접었다. */}
       <View style={[styles.topLayer, { paddingTop: insets.top + spacing.sm }]} pointerEvents="box-none">
@@ -213,6 +240,15 @@ export function HomeScreen({
           <View style={styles.headActions}>
             <PressableScale
               accessibilityRole="button"
+              accessibilityLabel="저장한 곳으로 동선 짜기"
+              onPress={onOpenRoute}
+              style={styles.routePill}
+            >
+              <Ionicons name="git-branch-outline" size={14} color={colors.ink} />
+              <Text style={styles.routePillText}>동선</Text>
+            </PressableScale>
+            <PressableScale
+              accessibilityRole="button"
               accessibilityLabel={mode === 'list' ? '지도로 보기' : '목록으로 보기'}
               onPress={() => setMode(mode === 'list' ? 'map' : 'list')}
               style={styles.iconButton}
@@ -259,7 +295,7 @@ export function HomeScreen({
           </View>
         ) : places.length === 0 ? (
           <View style={styles.emptyBox}>
-            <BeetCharacter state="idle" size={characterSize.inline} animated={false} />
+            <BeetCharacter state="idle" size={characterSize.inline} animated={motion.animated} />
             <Text style={styles.emptyTitle}>아직 담은 곳이 없어요</Text>
             <PressableScale accessibilityRole="button" onPress={onOpenShare} style={styles.emptyCta}>
               <Ionicons name="add" size={18} color={colors.onPrimary} />
@@ -269,12 +305,28 @@ export function HomeScreen({
         ) : expanded ? (
           <ScrollView style={styles.listScroll} contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false}>
             {places.map((place) => (
-              <PlaceCard key={place.id} place={place} onPress={() => onSelectPlace(place)} />
+              <PlaceCard key={place.id} place={place} baseUrl={api.baseUrl} onPress={() => onSelectPlace(place)} />
             ))}
             {unpinned.length > 0 ? (
               <Text style={styles.footerNote}>좌표가 없는 {unpinned.length}곳은 목록에만 보여요.</Text>
             ) : null}
           </ScrollView>
+        ) : preview ? (
+          <PinPreviewCard
+            place={preview}
+            baseUrl={api.baseUrl}
+            onClose={() => setPreview(null)}
+            onDetail={() => onSelectPlace(preview)}
+            onRoute={() => {
+              const links = preview.route_links ?? routeLinksFor(preview);
+              if (!links) return;
+              void openRouteLink(links.kakao, {
+                canOpenURL: (url) => Linking.canOpenURL(url),
+                openURL: (url) => Linking.openURL(url),
+              }).catch(() => undefined);
+              void api.trackOutbound(preview.id, 'kakao_route').catch(() => undefined);
+            }}
+          />
         ) : (
           <View style={styles.peekRow}>
             {places.slice(0, 2).map((place) => (
@@ -309,6 +361,89 @@ export function HomeScreen({
         )}
       </View>
     </View>
+  );
+}
+
+/**
+ * 지도에서 고른 핀의 미리보기 카드(핀맵 스타일).
+ *
+ * 사진 썸네일 + 이름 + 카테고리 + 한줄 메모를 한눈에 보여 주고, 바로 길찾기·상세로 이어진다.
+ */
+function PinPreviewCard({
+  place,
+  baseUrl,
+  onClose,
+  onDetail,
+  onRoute,
+}: {
+  place: Place;
+  baseUrl: string;
+  onClose: () => void;
+  onDetail: () => void;
+  onRoute: () => void;
+}) {
+  const photo = primaryPhoto(place.photos);
+  const memo = cardMemo(place.note, place.summary);
+  const canRoute = Boolean(place.route_links ?? routeLinksFor(place));
+
+  return (
+    <FadeView style={styles.preview} rise={6}>
+      <View style={styles.previewHead}>
+        {photo && baseUrl ? (
+          <Image
+            source={{ uri: photoUri(baseUrl, photo) }}
+            style={styles.previewPhoto}
+            accessibilityLabel={photo.caption || `${place.name} 사진`}
+          />
+        ) : (
+          <View style={styles.previewMark}>
+            <Ionicons name={categoryIcon(place.category)} size={20} color={colors.inkSoft} />
+          </View>
+        )}
+        <View style={styles.previewBody}>
+          <View style={styles.previewTop}>
+            <Text style={styles.previewName} numberOfLines={1}>
+              {place.name}
+            </Text>
+            {place.status === 'visited' ? <Text style={styles.previewVisited}>다녀온 곳</Text> : null}
+          </View>
+          <Text style={styles.previewMeta} numberOfLines={1}>
+            {[place.category, place.region].filter(Boolean).join(' · ')}
+          </Text>
+          {memo ? (
+            <Text style={styles.previewMemo} numberOfLines={2}>
+              {memo}
+            </Text>
+          ) : (
+            <Text style={styles.previewMemoEmpty}>한줄 메모를 남겨 두면 여기서 바로 보여요.</Text>
+          )}
+        </View>
+        <PressableScale accessibilityRole="button" accessibilityLabel="미리보기 닫기" onPress={onClose} style={styles.previewClose}>
+          <Ionicons name="close" size={18} color={colors.inkFaint} />
+        </PressableScale>
+      </View>
+      <View style={styles.previewActions}>
+        <PressableScale
+          accessibilityRole="button"
+          accessibilityLabel={`${place.name} 길찾기`}
+          disabled={!canRoute}
+          onPress={onRoute}
+          style={[styles.previewButton, !canRoute ? styles.previewButtonOff : null]}
+        >
+          <Ionicons name="navigate-outline" size={15} color={canRoute ? colors.ink : colors.inkFaint} />
+          <Text style={[styles.previewButtonText, !canRoute ? styles.previewButtonTextOff : null]}>길찾기</Text>
+        </PressableScale>
+        <PressableScale
+          accessibilityRole="button"
+          accessibilityLabel={`${place.name} 상세 보기`}
+          onPress={onDetail}
+          style={[styles.previewButton, styles.previewButtonPrimary]}
+        >
+          <Text style={[styles.previewButtonText, styles.previewButtonTextPrimary]}>상세</Text>
+          <Ionicons name="chevron-forward" size={15} color={colors.onPrimary} />
+        </PressableScale>
+      </View>
+    </FadeView>
   );
 }
 
@@ -405,6 +540,16 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
   },
   iconButtonOn: { backgroundColor: colors.surfaceMuted },
+  routePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    borderRadius: radius.pill,
+    backgroundColor: colors.card,
+    minHeight: 32,
+  },
+  routePillText: { ...typography.micro, color: colors.ink, fontWeight: '700' },
   moreRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -474,4 +619,54 @@ const styles = StyleSheet.create({
   },
   peekMoreText: { ...typography.micro, color: colors.inkSoft, fontWeight: '700' },
   peekTotal: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
+  preview: {
+    marginHorizontal: spacing.md,
+    marginBottom: spacing.sm,
+    padding: spacing.md,
+    borderRadius: radius.lg,
+    backgroundColor: colors.surfaceMuted,
+    gap: spacing.sm,
+  },
+  previewHead: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md },
+  previewPhoto: { width: 64, height: 64, borderRadius: radius.md, backgroundColor: colors.surface },
+  previewMark: {
+    width: 64,
+    height: 64,
+    borderRadius: radius.md,
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  previewBody: { flex: 1, minWidth: 0, gap: 2 },
+  previewTop: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  previewName: { ...typography.subtitle, color: colors.ink, flexShrink: 1 },
+  previewVisited: {
+    ...typography.micro,
+    color: colors.mintDeep,
+    backgroundColor: colors.mintSoft,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 6,
+    overflow: 'hidden',
+  },
+  previewMeta: { ...typography.micro, color: colors.inkSoft, fontWeight: '500' },
+  previewMemo: { ...typography.small, color: colors.ink, lineHeight: 18 },
+  previewMemoEmpty: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
+  previewClose: { width: 30, height: 30, alignItems: 'center', justifyContent: 'center' },
+  previewActions: { flexDirection: 'row', gap: spacing.sm },
+  previewButton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    minHeight: 42,
+    borderRadius: radius.md,
+    backgroundColor: colors.surface,
+  },
+  previewButtonPrimary: { backgroundColor: colors.primary },
+  previewButtonOff: { opacity: 0.55 },
+  previewButtonText: { ...typography.small, color: colors.ink, fontWeight: '700' },
+  previewButtonTextPrimary: { color: colors.onPrimary },
+  previewButtonTextOff: { color: colors.inkFaint },
 });

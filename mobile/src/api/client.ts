@@ -16,15 +16,21 @@ import type {
   NearbyPlacesResponse,
   OutboundEventResponse,
   OutboundEventType,
+  PinCommentResponse,
+  PinLikeResponse,
   Place,
   PlacePatch,
   PlacePayload,
+  PlacePhotosResponse,
+  PlacePhotoUpload,
   PlaceSearchResponse,
   RankingsQuery,
   RankingsResponse,
   ListCollectionsResponse,
   RankingSaveResponse,
   RecommendationsResponse,
+  RoutePlan,
+  RoutePlanInput,
   SharedCollection,
   SocialLoginInput,
 } from './types';
@@ -170,8 +176,27 @@ export interface ApiClient {
   createCollection(payload: CreateCollectionPayload, options?: RequestOptions): Promise<SharedCollection>;
   /** 내가 만든 공유 링크 목록(최신 순). */
   listCollections(options?: RequestOptions): Promise<ListCollectionsResponse>;
-  /** 공유된 지도를 열람한다(로그인 없이도 가능). */
-  getCollection(slug: string, options?: RequestOptions): Promise<SharedCollection>;
+  /** 공유된 지도를 열람한다(로그인 없이도 가능). `viewerKey`는 비로그인 열람자의 기기 키다. */
+  getCollection(slug: string, options?: RequestOptions & { viewerKey?: string | null }): Promise<SharedCollection>;
+  /** 공유 핀에 하트를 누른다(본문이 없으면 토글). */
+  likeSharedPlace(
+    slug: string,
+    placeId: string,
+    input?: { liked?: boolean | null; viewerKey?: string | null },
+    options?: RequestOptions,
+  ): Promise<PinLikeResponse>;
+  /** 공유 핀에 한줄 코멘트를 남긴다. */
+  commentSharedPlace(
+    slug: string,
+    placeId: string,
+    input: { body: string; authorName?: string | null; viewerKey?: string | null },
+    options?: RequestOptions,
+  ): Promise<PinCommentResponse>;
+  /** 장소에 음식·분위기 사진을 붙인다(장소당 5장). */
+  addPlacePhoto(placeId: string, payload: PlacePhotoUpload, options?: RequestOptions): Promise<PlacePhotosResponse>;
+  deletePlacePhoto(placeId: string, photoId: string, options?: RequestOptions): Promise<PlacePhotosResponse>;
+  /** 저장한 장소 2곳 이상으로 최적 방문 순서·거리·시간을 계산한다. */
+  planRoute(input: RoutePlanInput, options?: RequestOptions): Promise<RoutePlan>;
   /** 공유 폐기(소유자만). */
   deleteCollection(slug: string, options?: RequestOptions): Promise<DeleteCollectionResponse>;
   /** 공유된 코스를 내 지도에 통째로 담는다(중복은 건너뛴다). */
@@ -374,7 +399,63 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       }),
     listCollections: (opts) => request<ListCollectionsResponse>('/api/collections', { signal: opts?.signal }),
     getCollection: (slug, opts) =>
-      request<SharedCollection>(`/api/collections/${encodeURIComponent(slug)}`, { signal: opts?.signal }),
+      request<SharedCollection>(
+        `/api/collections/${encodeURIComponent(slug)}${buildQuery({ viewer_key: opts?.viewerKey })}`,
+        { signal: opts?.signal },
+      ),
+    likeSharedPlace: (slug, placeId, input = {}, opts) =>
+      request<PinLikeResponse>(
+        `/api/collections/${encodeURIComponent(slug)}/places/${encodeURIComponent(placeId)}/like`,
+        {
+          method: 'POST',
+          body: {
+            liked: input.liked ?? null,
+            viewer_key: input.viewerKey ?? null,
+          },
+          signal: opts?.signal,
+        },
+      ),
+    commentSharedPlace: (slug, placeId, input, opts) =>
+      request<PinCommentResponse>(
+        `/api/collections/${encodeURIComponent(slug)}/places/${encodeURIComponent(placeId)}/comments`,
+        {
+          method: 'POST',
+          body: {
+            body: input.body,
+            author_name: input.authorName ?? null,
+            viewer_key: input.viewerKey ?? null,
+          },
+          signal: opts?.signal,
+        },
+      ),
+    addPlacePhoto: (placeId, payload, opts) =>
+      request<PlacePhotosResponse>(`/api/places/${encodeURIComponent(placeId)}/photos`, {
+        method: 'POST',
+        body: {
+          data_base64: payload.data_base64,
+          mime: payload.mime,
+          caption: payload.caption ?? null,
+          width: payload.width ?? null,
+          height: payload.height ?? null,
+        },
+        signal: opts?.signal,
+      }),
+    deletePlacePhoto: (placeId, photoId, opts) =>
+      request<PlacePhotosResponse>(
+        `/api/places/${encodeURIComponent(placeId)}/photos/${encodeURIComponent(photoId)}`,
+        { method: 'DELETE', signal: opts?.signal },
+      ),
+    planRoute: (input, opts) =>
+      request<RoutePlan>('/api/route', {
+        method: 'POST',
+        body: {
+          place_ids: input.placeIds,
+          start: input.start ?? null,
+          mode: input.mode ?? 'walk',
+          return_to_start: input.returnToStart ?? false,
+        },
+        signal: opts?.signal,
+      }),
     deleteCollection: (slug, opts) =>
       request<DeleteCollectionResponse>(`/api/collections/${encodeURIComponent(slug)}`, {
         method: 'DELETE',

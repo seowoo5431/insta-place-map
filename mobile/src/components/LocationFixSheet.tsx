@@ -1,0 +1,349 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  Animated,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import MapView, { Marker } from 'react-native-maps';
+import { Ionicons } from '@expo/vector-icons';
+
+import type { ApiClient } from '../api/client';
+import { toUserMessage } from '../api/client';
+import type { Place, PlaceSearchItem } from '../api/types';
+import { Button } from './Button';
+import { Field } from './Field';
+import { PressableScale } from './PressableScale';
+import { useSheetAnimation } from '../hooks/useSheetAnimation';
+import { colors, radius, spacing, typography } from '../theme';
+
+export interface LocationFixSheetProps {
+  visible: boolean;
+  api: ApiClient;
+  place: Place;
+  onClose: () => void;
+  onSaved: (place: Place) => void;
+}
+
+interface PendingLocation {
+  lat: number;
+  lng: number;
+  address: string | null;
+  /** 검색으로 고른 가게 이름(없으면 기존 이름을 그대로 둔다). */
+  name: string | null;
+}
+
+const DEFAULT_DELTA = 0.012;
+
+/**
+ * 잘못된 위치·주소 직접 수정 (핀맵 리뷰 불만 1순위).
+ *
+ * 두 가지 방법을 함께 둔다.
+ * 1) 가게명·주소로 다시 검색해 후보를 고른다(`/api/places/search`).
+ * 2) 지도를 눌르거나 핀을 끌어 좌표를 직접 옮긴다.
+ * 저장하면 `PATCH /api/places/{id}`로 좌표(`coord_accuracy=manual`)·주소·이름이 영구 반영된다.
+ */
+export function LocationFixSheet({ visible, api, place, onClose, onSaved }: LocationFixSheetProps) {
+  const { backdropStyle, sheetStyle } = useSheetAnimation(visible);
+  const [query, setQuery] = useState('');
+  const [searching, setSearching] = useState(false);
+  const [results, setResults] = useState<PlaceSearchItem[]>([]);
+  const [searchMessage, setSearchMessage] = useState<string | null>(null);
+  const [pending, setPending] = useState<PendingLocation | null>(null);
+  const [name, setName] = useState(place.name);
+  const [address, setAddress] = useState(place.address ?? '');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // 시트를 열 때마다 지금 저장된 값에서 시작한다.
+  useEffect(() => {
+    if (!visible) return;
+    setQuery('');
+    setResults([]);
+    setSearchMessage(null);
+    setName(place.name);
+    setAddress(place.address ?? '');
+    setError(null);
+    setPending(
+      place.lat !== null && place.lng !== null
+        ? { lat: place.lat, lng: place.lng, address: place.address, name: null }
+        : null,
+    );
+  }, [place.address, place.id, place.lat, place.lng, place.name, visible]);
+
+  const search = useCallback(async () => {
+    const text = query.trim();
+    if (!text || searching) {
+      if (!text) setSearchMessage('가게명이나 주소를 입력해 주세요.');
+      return;
+    }
+    setSearching(true);
+    setSearchMessage(null);
+    setError(null);
+    try {
+      const response = await api.searchPlaces(text, 5);
+      setResults(response.items);
+      if (response.items.length === 0) setSearchMessage('맞는 곳을 찾지 못했어요. 주소를 더 자세히 넣어 보세요.');
+    } catch (err) {
+      setSearchMessage(toUserMessage(err));
+    } finally {
+      setSearching(false);
+    }
+  }, [api, query, searching]);
+
+  const chooseResult = useCallback((item: PlaceSearchItem) => {
+    if (item.lat === null || item.lng === null) {
+      setSearchMessage('이 후보는 좌표가 없어 위치로 쓸 수 없어요.');
+      return;
+    }
+    setPending({ lat: item.lat, lng: item.lng, address: item.road_address ?? item.address ?? null, name: item.name });
+    setName(item.name);
+    setAddress(item.road_address ?? item.address ?? '');
+    setResults([]);
+    setQuery('');
+    setSearchMessage('지도에서 위치를 한 번 더 확인해 주세요.');
+  }, []);
+
+  const save = useCallback(async () => {
+    if (saving) return;
+    if (!pending) {
+      setError('먼저 지도에서 위치를 골라 주세요.');
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      const updated = await api.updatePlace(place.id, {
+        name: name.trim() || place.name,
+        address: address.trim() || null,
+        lat: pending.lat,
+        lng: pending.lng,
+        coord_accuracy: 'manual',
+      });
+      onSaved(updated);
+      onClose();
+    } catch (err) {
+      setError(toUserMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  }, [address, name, onClose, onSaved, pending, place.id, place.name, saving]);
+
+  return (
+    <Modal visible={visible} transparent animationType="none" onRequestClose={onClose}>
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.root}>
+        <Animated.View style={[styles.backdrop, backdropStyle]}>
+          <Pressable style={styles.backdropPress} onPress={onClose} accessibilityLabel="위치 수정 닫기" />
+        </Animated.View>
+        <Animated.View style={[styles.sheet, sheetStyle]}>
+          <View style={styles.handle} />
+          <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+            <View style={styles.head}>
+              <View style={styles.headText}>
+                <Text style={styles.title}>위치 수정</Text>
+                <Text style={styles.subtitle}>주소가 틀렸다면 검색으로 다시 찾거나 지도에서 직접 옮겨 주세요.</Text>
+              </View>
+              <PressableScale accessibilityRole="button" accessibilityLabel="닫기" onPress={onClose} style={styles.close}>
+                <Ionicons name="close" size={20} color={colors.inkSoft} />
+              </PressableScale>
+            </View>
+
+            <View style={styles.searchRow}>
+              <TextInput
+                value={query}
+                onChangeText={setQuery}
+                placeholder="가게명 또는 주소 (예: 어니언 성수)"
+                placeholderTextColor={colors.inkFaint}
+                style={styles.searchInput}
+                returnKeyType="search"
+                onSubmitEditing={() => void search()}
+                accessibilityLabel="위치 검색어"
+              />
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="위치 검색"
+                onPress={() => void search()}
+                style={styles.searchButton}
+              >
+                {searching ? (
+                  <ActivityIndicator size="small" color={colors.onPrimary} />
+                ) : (
+                  <Ionicons name="search" size={18} color={colors.onPrimary} />
+                )}
+              </Pressable>
+            </View>
+            {searchMessage ? <Text style={styles.hint}>{searchMessage}</Text> : null}
+
+            {results.length > 0 ? (
+              <View style={styles.resultList}>
+                {results.map((item, index) => (
+                  <Pressable
+                    key={`${item.name}-${index}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${item.name} 위치로 고르기`}
+                    onPress={() => chooseResult(item)}
+                    style={({ pressed }) => [styles.resultRow, pressed ? styles.resultPressed : null]}
+                  >
+                    <Ionicons name="location-outline" size={16} color={colors.inkSoft} />
+                    <View style={styles.resultText}>
+                      <Text style={styles.resultName} numberOfLines={1}>
+                        {item.name}
+                      </Text>
+                      <Text style={styles.resultAddress} numberOfLines={1}>
+                        {item.road_address || item.address || '주소 없음'}
+                      </Text>
+                    </View>
+                    <Text style={styles.resultSource}>{item.source}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            ) : null}
+
+            {pending ? (
+              <View style={styles.mapWrap}>
+                <MapView
+                  style={styles.map}
+                  initialRegion={{
+                    latitude: pending.lat,
+                    longitude: pending.lng,
+                    latitudeDelta: DEFAULT_DELTA,
+                    longitudeDelta: DEFAULT_DELTA,
+                  }}
+                  toolbarEnabled={false}
+                  onPress={(event) =>
+                    setPending((current) =>
+                      current
+                        ? { ...current, lat: event.nativeEvent.coordinate.latitude, lng: event.nativeEvent.coordinate.longitude }
+                        : current,
+                    )
+                  }
+                >
+                  <Marker
+                    coordinate={{ latitude: pending.lat, longitude: pending.lng }}
+                    draggable
+                    onDragEnd={(event) =>
+                      setPending((current) =>
+                        current
+                          ? {
+                              ...current,
+                              lat: event.nativeEvent.coordinate.latitude,
+                              lng: event.nativeEvent.coordinate.longitude,
+                            }
+                          : current,
+                      )
+                    }
+                  />
+                </MapView>
+                <View style={styles.mapHint}>
+                  <Ionicons name="hand-left-outline" size={13} color={colors.inkSoft} />
+                  <Text style={styles.mapHintText}>지도를 누르거나 핀을 끌어 위치를 맞춰 주세요.</Text>
+                </View>
+                <Text style={styles.coord}>
+                  현재 고른 좌표 {pending.lat.toFixed(6)}, {pending.lng.toFixed(6)}
+                </Text>
+              </View>
+            ) : (
+              <View style={styles.emptyMap}>
+                <Ionicons name="map-outline" size={20} color={colors.inkFaint} />
+                <Text style={styles.emptyMapText}>위 후보를 고르거나 검색하면 지도가 열려요.</Text>
+              </View>
+            )}
+
+            <Field label="가게명" value={name} onChangeText={setName} maxLength={60} />
+            <Field label="주소" value={address} onChangeText={setAddress} maxLength={120} placeholder="서울 성동구 아차산로9길 8" />
+
+            {error ? <Text style={styles.error}>{error}</Text> : null}
+            <Button label="이 위치로 저장" onPress={() => void save()} loading={saving} disabled={!pending || saving} />
+            <Text style={styles.note}>저장한 위치는 내 지도에만 반영되고, 공유한 지도에도 함께 바뀌어요.</Text>
+          </ScrollView>
+        </Animated.View>
+      </KeyboardAvoidingView>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, justifyContent: 'flex-end' },
+  backdrop: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: colors.overlay },
+  backdropPress: { flex: 1 },
+  sheet: {
+    maxHeight: '92%',
+    backgroundColor: colors.bg,
+    borderTopLeftRadius: radius.xl,
+    borderTopRightRadius: radius.xl,
+    paddingTop: spacing.sm,
+  },
+  handle: {
+    alignSelf: 'center',
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: colors.lineStrong,
+    marginBottom: spacing.sm,
+  },
+  body: { padding: spacing.lg, paddingBottom: spacing.xxl, gap: spacing.md },
+  head: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
+  headText: { flex: 1, gap: 2 },
+  title: { ...typography.title, color: colors.ink },
+  subtitle: { ...typography.small, color: colors.inkSoft, lineHeight: 19 },
+  close: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
+  searchRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  searchInput: {
+    flex: 1,
+    minHeight: 48,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.md,
+    backgroundColor: colors.card,
+    fontSize: 15,
+    color: colors.ink,
+  },
+  searchButton: {
+    width: 48,
+    height: 48,
+    borderRadius: radius.md,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  hint: { ...typography.micro, color: colors.inkSoft, fontWeight: '400' },
+  resultList: { borderRadius: radius.md, backgroundColor: colors.card, overflow: 'hidden' },
+  resultRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    minHeight: 48,
+  },
+  resultPressed: { backgroundColor: colors.surfaceMuted },
+  resultText: { flex: 1, minWidth: 0 },
+  resultName: { ...typography.small, color: colors.ink, fontWeight: '700' },
+  resultAddress: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
+  resultSource: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
+  mapWrap: { borderRadius: radius.md, overflow: 'hidden', backgroundColor: colors.card },
+  map: { height: 220 },
+  mapHint: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: spacing.sm, paddingTop: 6 },
+  mapHintText: { ...typography.micro, color: colors.inkSoft, fontWeight: '400' },
+  coord: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', padding: spacing.sm },
+  emptyMap: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    height: 120,
+    borderRadius: radius.md,
+    backgroundColor: colors.surfaceMuted,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: colors.line,
+  },
+  emptyMapText: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
+  error: { ...typography.small, color: colors.danger },
+  note: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', textAlign: 'center' },
+});

@@ -14,15 +14,21 @@ import { Ionicons } from '@expo/vector-icons';
 
 import type { ApiClient } from '../api/client';
 import { toUserMessage } from '../api/client';
-import type { Place } from '../api/types';
+import type { Category, Place, PlacePhoto } from '../api/types';
 import { Button } from '../components/Button';
 import { Field } from '../components/Field';
+import { LocationFixSheet } from '../components/LocationFixSheet';
+import { PhotoMemoField } from '../components/PhotoMemoField';
 import { PressableScale } from '../components/PressableScale';
 import { categoryIcon } from '../components/PlaceCard';
 import { SourcePostCard } from '../components/SourcePostCard';
 import { colors, radius, spacing, typography } from '../theme';
 import { formatPrice } from '../utils/shareInput';
 import { openRouteLink, routeLinksFor } from '../utils/mapLinks';
+import { PhotoPickError, loadExpoImagePicker, pickPlacePhoto } from '../services/photoPicker';
+
+/** 원탭으로 바꿀 수 있는 6종 카테고리(핀맵 보완). */
+const CATEGORIES: Category[] = ['맛집', '카페', '술집', '쇼핑', '숙소', '기타'];
 
 export interface PlaceDetailScreenProps {
   api: ApiClient;
@@ -41,6 +47,12 @@ export function PlaceDetailScreen({ api, place, onBack, onUpdated, onDeleted }: 
   const [deleting, setDeleting] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [photos, setPhotos] = useState<PlacePhoto[]>(place.photos ?? []);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoMessage, setPhotoMessage] = useState<string | null>(null);
+  const [categoryOpen, setCategoryOpen] = useState(false);
+  const [categorySaving, setCategorySaving] = useState(false);
+  const [locationOpen, setLocationOpen] = useState(false);
 
   const dirty = rating !== place.rating || status !== place.status || note !== (place.note ?? '');
   // 서버가 준 길찾기 링크를 우선 쓰고, 없으면 좌표·이름으로 만든다(랭킹 카드 등).
@@ -88,6 +100,67 @@ export function PlaceDetailScreen({ api, place, onBack, onUpdated, onDeleted }: 
     }
   }, [api, note, onUpdated, place.id, rating, saving, status]);
 
+  /** 카테고리 칩을 누르면 6종 중 하나로 바로 바꾼다(저장 즉시 서버 반영). */
+  const changeCategory = useCallback(
+    async (next: Category) => {
+      if (categorySaving) return;
+      setCategoryOpen(false);
+      if (next === place.category) return;
+      setCategorySaving(true);
+      setMessage(null);
+      try {
+        const updated = await api.updatePlace(place.id, { category: next });
+        onUpdated(updated);
+      } catch (error) {
+        setMessage(toUserMessage(error));
+      } finally {
+        setCategorySaving(false);
+      }
+    },
+    [api, categorySaving, onUpdated, place.category, place.id],
+  );
+
+  /** 음식·분위기 사진 한 장을 골라 바로 올린다. */
+  const addPhoto = useCallback(async () => {
+    if (photoBusy) return;
+    setPhotoBusy(true);
+    setPhotoMessage(null);
+    try {
+      const picked = await pickPlacePhoto(loadExpoImagePicker());
+      if (!picked) return;
+      const result = await api.addPlacePhoto(place.id, {
+        data_base64: picked.base64,
+        mime: picked.mime,
+        width: picked.width,
+        height: picked.height,
+      });
+      setPhotos(result.photos);
+      onUpdated({ ...place, photos: result.photos, photo_count: result.photo_count });
+    } catch (error) {
+      setPhotoMessage(error instanceof PhotoPickError ? error.message : toUserMessage(error));
+    } finally {
+      setPhotoBusy(false);
+    }
+  }, [api, onUpdated, photoBusy, place]);
+
+  const removePhoto = useCallback(
+    async (photo: PlacePhoto) => {
+      if (photoBusy) return;
+      setPhotoBusy(true);
+      setPhotoMessage(null);
+      try {
+        const result = await api.deletePlacePhoto(place.id, photo.id);
+        setPhotos(result.photos);
+        onUpdated({ ...place, photos: result.photos, photo_count: result.photo_count });
+      } catch (error) {
+        setPhotoMessage(toUserMessage(error));
+      } finally {
+        setPhotoBusy(false);
+      }
+    },
+    [api, onUpdated, photoBusy, place],
+  );
+
   const confirmDelete = useCallback(() => {
     Alert.alert('장소를 지울까요?', `${place.name} 을(를) 내 지도에서 지웁니다.`, [
       { text: '취소', style: 'cancel' },
@@ -127,12 +200,50 @@ export function PlaceDetailScreen({ api, place, onBack, onUpdated, onDeleted }: 
           </View>
           <View style={styles.heroText}>
             <Text style={styles.name}>{place.name}</Text>
-            <Text style={styles.meta}>
-              {[place.category, place.region, place.station].filter(Boolean).join(' · ') || '분류 없음'}
-            </Text>
+            {/* 카테고리 칩: 누르면 6종 중 하나로 바로 바꾼다(핀맵 리뷰 보완). */}
+            <View style={styles.metaRow}>
+              <PressableScale
+                accessibilityRole="button"
+                accessibilityLabel={`카테고리 ${place.category}, 눌러서 바꾸기`}
+                accessibilityState={{ expanded: categoryOpen }}
+                onPress={() => setCategoryOpen((open) => !open)}
+                style={styles.categoryChip}
+              >
+                <Ionicons name={categoryIcon(place.category)} size={12} color={colors.inkSoft} />
+                <Text style={styles.categoryChipText}>{place.category}</Text>
+                {categorySaving ? (
+                  <ActivityIndicator size="small" color={colors.inkFaint} />
+                ) : (
+                  <Ionicons name={categoryOpen ? 'chevron-up' : 'chevron-down'} size={11} color={colors.inkFaint} />
+                )}
+              </PressableScale>
+              <Text style={styles.meta} numberOfLines={1}>
+                {[place.region, place.station].filter(Boolean).join(' · ') || '지역 정보 없음'}
+              </Text>
+            </View>
           </View>
           {place.is_sample ? <Text style={styles.sample}>샘플</Text> : null}
         </View>
+
+        {categoryOpen ? (
+          <View style={styles.categoryPicker} accessibilityLabel="카테고리 고르기">
+            {CATEGORIES.map((item) => {
+              const on = item === place.category;
+              return (
+                <PressableScale
+                  key={item}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: on }}
+                  onPress={() => void changeCategory(item)}
+                  style={[styles.categoryOption, on ? styles.categoryOptionOn : null]}
+                >
+                  <Ionicons name={categoryIcon(item)} size={13} color={on ? colors.onPrimary : colors.inkSoft} />
+                  <Text style={[styles.categoryOptionText, on ? styles.categoryOptionTextOn : null]}>{item}</Text>
+                </PressableScale>
+              );
+            })}
+          </View>
+        ) : null}
 
         {place.summary ? <Text style={styles.summary}>{place.summary}</Text> : null}
 
@@ -152,6 +263,17 @@ export function PlaceDetailScreen({ api, place, onBack, onUpdated, onDeleted }: 
 
         <View style={styles.card}>
           <Text style={styles.sectionTitle}>내 기록</Text>
+          <PhotoMemoField
+            photos={photos}
+            baseUrl={api.baseUrl}
+            note={note}
+            onChangeNote={setNote}
+            showNote={false}
+            onAdd={() => void addPhoto()}
+            onRemoveSaved={(photo) => void removePhoto(photo)}
+            picking={photoBusy}
+            hint={photoMessage ?? '왜 저장했는지 사진과 한 줄로 남겨 두면 목록에서 바로 기억나요.'}
+          />
           <View style={styles.stars}>
             {[1, 2, 3, 4, 5].map((value) => (
               <PressableScale
@@ -220,11 +342,25 @@ export function PlaceDetailScreen({ api, place, onBack, onUpdated, onDeleted }: 
         ) : null}
 
         <View style={styles.card}>
-          <Text style={styles.sectionTitle}>위치</Text>
+          <View style={styles.locationHead}>
+            <Text style={styles.sectionTitle}>위치</Text>
+            <PressableScale
+              accessibilityRole="button"
+              accessibilityLabel="위치 수정"
+              onPress={() => setLocationOpen(true)}
+              style={styles.fixButton}
+            >
+              <Ionicons name="create-outline" size={14} color={colors.ink} />
+              <Text style={styles.fixText}>위치 수정</Text>
+            </PressableScale>
+          </View>
           <Text style={styles.address}>{place.address ?? '주소 없음'}</Text>
           <Text style={styles.coord}>
             {place.has_coords ? `${place.coord_label} (${place.coord_accuracy ?? 'approx'})` : '좌표 없음 · 목록에서만 보여요'}
           </Text>
+          {!place.has_coords ? (
+            <Text style={styles.fixHint}>검색으로 다시 찾거나 지도에서 직접 찍으면 바로 지도에 보여요.</Text>
+          ) : null}
         </View>
 
         {routeLinks ? (
@@ -268,6 +404,17 @@ export function PlaceDetailScreen({ api, place, onBack, onUpdated, onDeleted }: 
         ) : null}
 
       </ScrollView>
+
+      <LocationFixSheet
+        visible={locationOpen}
+        api={api}
+        place={place}
+        onClose={() => setLocationOpen(false)}
+        onSaved={(updated) => {
+          setLocationOpen(false);
+          onUpdated(updated);
+        }}
+      />
     </View>
   );
 }
@@ -303,6 +450,52 @@ const styles = StyleSheet.create({
   heroText: { flex: 1, gap: 2 },
   name: { ...typography.title, color: colors.ink },
   meta: { ...typography.small, color: colors.inkSoft },
+  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
+  categoryChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface,
+    minHeight: 24,
+  },
+  categoryChipText: { ...typography.micro, color: colors.inkSoft, fontWeight: '700' },
+  categoryPicker: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    backgroundColor: colors.card,
+    borderRadius: radius.lg,
+    padding: spacing.md,
+  },
+  categoryOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface,
+    minHeight: 36,
+  },
+  categoryOptionOn: { backgroundColor: colors.primary },
+  categoryOptionText: { ...typography.small, color: colors.inkSoft, fontWeight: '600' },
+  categoryOptionTextOn: { color: colors.onPrimary, fontWeight: '700' },
+  locationHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
+  fixButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface,
+    minHeight: 32,
+  },
+  fixText: { ...typography.micro, color: colors.ink, fontWeight: '700' },
+  fixHint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
   sample: {
     ...typography.micro,
     color: colors.inkSoft,

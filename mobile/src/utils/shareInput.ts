@@ -58,7 +58,7 @@ const SOURCE_HOSTS: Record<Exclude<SourcePlatform, 'none'>, string[]> = {
   web: [],
 };
 
-export const CATEGORIES: Category[] = ['식당', '카페', '디저트', '바', '기타'];
+export const CATEGORIES: Category[] = ['맛집', '카페', '술집', '쇼핑', '숙소', '기타'];
 export const MAX_TAGS = 5;
 export const MAX_MENUS = 5;
 

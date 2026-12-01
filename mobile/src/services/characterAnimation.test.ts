@@ -33,7 +33,7 @@ test('blink: idle 이고 애니메이션이 켜져 있을 때만 깜빡인다', 
   assert.equal(shouldBlink('calm_error', true), false);
 });
 
-test('blink: 다음 깜빡임 간격은 3.5~4.5초 사이', () => {
+test('blink: 다음 깜빡임 간격은 2.5~3.5초 사이', () => {
   assert.equal(nextBlinkDelay(() => 0), BLINK_MIN_INTERVAL);
   assert.equal(nextBlinkDelay(() => 1), BLINK_MAX_INTERVAL);
   assert.equal(nextBlinkDelay(() => 0.5), Math.round((BLINK_MIN_INTERVAL + BLINK_MAX_INTERVAL) / 2));
@@ -65,6 +65,8 @@ test('blink: 한 번의 깜빡임은 감기·머무름·뜨기 합 140ms', () =>
 
 test('motion: 상시 움직임은 숨쉬기 정도로 작게 둔다', () => {
   assert.ok(BREATHE_SCALE > 1 && BREATHE_SCALE <= 1.05, `숨쉬기 배율이 큼: ${BREATHE_SCALE}`);
+  // 육안으로 보이려면 배율이 1.04 이상이어야 한다(1.03은 실기기에서 거의 정지로 보였다).
+  assert.ok(BREATHE_SCALE >= 1.04, `숨쉬기가 너무 작음: ${BREATHE_SCALE}`);
   assert.ok(BREATHE_DURATION >= 2000, `숨쉬기가 너무 빠름: ${BREATHE_DURATION}ms`);
   assert.ok(ENTER_FROM_SCALE > 0.8 && ENTER_FROM_SCALE < 1, `시작 크기 이상: ${ENTER_FROM_SCALE}`);
 });

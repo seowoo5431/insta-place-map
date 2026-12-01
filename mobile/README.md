@@ -152,8 +152,14 @@ mobile/
     hooks/usePlaces.ts        지도·목록 데이터
     hooks/useMeta.ts          태그·기분 메타
     screens/ShareConfirmScreen.tsx  초안 확인·수정·저장(캡션 대체 흐름 포함)
-    screens/HomeScreen.tsx    지도/목록, 필터, 검색
-    screens/PlaceDetailScreen.tsx   별점·방문 상태·메모·삭제 + 카카오·네이버 길찾기·제휴 링크
+    screens/HomeScreen.tsx    핀맵 스타일 지도/목록, 카테고리 필터, 핀 미리보기 카드, 검색
+    screens/PlaceDetailScreen.tsx   별점·방문 상태·메모·사진·카테고리 원탭 변경·위치 수정 + 카카오·네이버 길찾기·제휴 링크
+    screens/RoutePlannerScreen.tsx  동선 짜기(장소 고르기·출발지·도보/차·순서 핀·연결선·구간 링크)
+    components/PhotoMemoField.tsx   사진 썸네일 + 한줄 메모(저장·상세 공용)
+    components/LocationFixSheet.tsx 위치·주소 재검색 + 지도 핀 드래그 수정
+    components/PlaceMap.tsx        Apple/Google 지도 + 카테고리 핀·내 위치·전체 보기·플로팅 컨트롤
+    services/photoPicker.ts        expo-image-picker 래퍼(권한·2MB·5장 제한)
+    services/viewerKey.ts          공유 지도 좋아요용 비로그인 기기 키
     screens/RankingScreen.tsx  인기 랭킹(기간·카테고리 필터, 1탭 내 지도 담기)
     screens/RecommendationScreen.tsx 기분 추천 + 광고 제거 구매 카드
     screens/ReminderSettingsScreen.tsx 근처 알림 설정(반경·조용한 시간·하루 한도·내 주변 확인)
@@ -185,7 +191,7 @@ mobile/
 
 ```bash
 npm run typecheck   # tsc --noEmit (strict)
-npm test            # node:test — API 클라이언트·세션 복원·로그인/계정 삭제·카카오·네이버 인가 URL/딥링크 해석·공유 입력·중복 저장 가드·근처 알림·길찾기/결제 로직 + 디자인 토큰 대비·모션·저장 탭 수 (228개)
+npm test            # node:test — API 클라이언트·세션 복원·로그인/계정 삭제·카카오·네이버 인가 URL/딥링크 해석·공유 입력·중복 저장 가드·근처 알림·길찾기/결제·동선·사진·좋아요 로직 + 디자인 토큰 대비·모션·저장 탭 수 (262개)
 npx expo config --type public   # app.config.ts(eas 프로필 env·updates)가 깨지지 않는지
 ```
 
@@ -197,6 +203,7 @@ npx expo config --type public   # app.config.ts(eas 프로필 env·updates)가 �
 - 인증 UI·토큰 저장·계정 삭제는 붙었다(issue #4). 카카오·네이버는 인가 코드 교환을 서버가 하므로 시크릿 없이 동작한다 — 실기기 빌드에서 실제 로그인은 **콘솔 설정(Redirect URI·동의항목)** 이 있어야 끝난다.
 - 계정 삭제 흐름은 실기기 빌드에서 Apple 서명·capability 가 필요해 자동 검사로는 끝까지 확인할 수 없다.
 - 광고 제거 결제는 계정(`users.ad_free`)에 귀속되므로 로그인 후에만 적용된다. 로그인 전에는 구매 시트가 서버의 `401` 안내를 보여 준다.
+- 사진 선택은 Expo Go에 포함된 `expo-image-picker`로 동작하고, 앨범 권한·2MB·장소당 5장을 앱에서 먼저 확인한다.
 - AdMob SDK는 아직 붙이지 않았다. `PINMAP_ADMOB_ENABLED=false`(기본)면 광고 대신 '광고 없는 클린 모드' 안내만 보이고, 켜면 배너 자리(광고 배지)만 유지한다.
 - 서버 멱등 키가 없어 중복 저장은 앱 안의 가드로만 막는다.
 - Android 네이티브 지도는 Google Maps 키가 있을 때만 켜지고, 없으면 좌표 기반 도식 지도로 보여 준다(iOS 는 Apple Maps, 키 불필요).

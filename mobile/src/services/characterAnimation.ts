@@ -4,7 +4,7 @@
  * 여기에는 React Native 를 import 하지 않는다. 숫자와 순수 함수만 두어야
  * node 테스트(tsx --test)에서 그대로 검사할 수 있다.
  *
- * - 깜빡임은 `idle` 에서만, 3.5~4.5초 사이 무작위 간격으로 한 번(총 140ms).
+ * - 깜빡임은 `idle` 에서만, 2.5~3.5초 사이 무작위 간격으로 한 번(총 140ms).
  * - 감는 시간·뜨는 시간을 나눠야 "깜빡" 이 아니라 "감았다 뜬다"로 보인다.
  * - 기기 '동작 줄이기'나 앱 토글이 꺼져 있으면 `shouldBlink` 가 false 라 아예 예약하지 않는다.
  */
@@ -18,8 +18,8 @@ export const BLINK_HOLD = 50;
 /** 눈을 뜨는 시간(ms). */
 export const BLINK_OPEN = 45;
 /** 다음 깜빡임까지의 최소·최대 간격(ms). */
-export const BLINK_MIN_INTERVAL = 3500;
-export const BLINK_MAX_INTERVAL = 4500;
+export const BLINK_MIN_INTERVAL = 2500;
+export const BLINK_MAX_INTERVAL = 3500;
 /** 난수를 읽지 못했을 때 쓰는 간격(ms). 가장 보수적으로 가장 늦게 깜빡인다. */
 export const NEXT_BLINK_FALLBACK = BLINK_MIN_INTERVAL;
 
@@ -69,6 +69,6 @@ export const RELEASE_SPRING = { friction: 3.2, tension: 150 } as const;
 /** idle 숨쉬기 한 주기(ms). 상시 흔들림은 이 정도로만 둔다. */
 export const BREATHE_DURATION = 2600;
 /** 숨쉬기 최대 확대(1 = 없음). */
-export const BREATHE_SCALE = 1.03;
+export const BREATHE_SCALE = 1.045;
 /** 숨쉬기 최대 상승(px). */
-export const BREATHE_RISE = 3;
+export const BREATHE_RISE = 4;
