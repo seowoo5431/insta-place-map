@@ -8,7 +8,7 @@ import { motion } from '../theme';
  *
  * - 상태 4가지: `idle`(가만히 숨쉬기) · `searching`(좌우로 기웃거리며 찾기) ·
  *   `planting`(핀을 꽂고 통통 튀며 기뻐함) · `calm_error`(차분히 기울어 알려 줌).
- * - 그림은 `assets/peanut-*.png` 2D 일러스트를 그대로 쓴다(도형 조립 없음). 투명 PNG 라
+ * - 그림은 `assets/peanut-*.png` 3D 클레이 렌더 이미지를 그대로 쓴다(도형 조립 없음). 투명 PNG 라
  *   흰 바탕·라이트그레이 카드 어디에 놓아도 배경이 남지 않는다.
  * - 움직임은 `scale`·`rotate`·`opacity` 만 쓴다(네이티브 드라이버). 도형이 아니라 그림 한 장이라
  *   프레임마다 다시 그리지 않아도 된다.
