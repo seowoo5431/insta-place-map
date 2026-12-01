@@ -11,6 +11,8 @@ import type {
   ListPlacesResponse,
   MeResponse,
   MetaResponse,
+  NearbyPlacesQuery,
+  NearbyPlacesResponse,
   Place,
   PlacePatch,
   PlacePayload,
@@ -133,6 +135,16 @@ export interface ApiClient {
   health(options?: RequestOptions): Promise<HealthResponse>;
   meta(options?: RequestOptions): Promise<MetaResponse>;
   listPlaces(query?: ListPlacesQuery, options?: RequestOptions): Promise<ListPlacesResponse>;
+  /**
+   * 내 저장 장소 중 현재 위치 반경 안의 곳을 가까운 순으로(issue #12).
+   * 좌표는 조회에만 쓰고 서버에 저장되지 않는다.
+   */
+  getNearbyPlaces(
+    lat: number,
+    lng: number,
+    radiusM?: number,
+    options?: RequestOptions & { status?: NearbyPlacesQuery['status']; limit?: number },
+  ): Promise<NearbyPlacesResponse>;
   createPlace(payload: PlacePayload, options?: RequestOptions): Promise<Place>;
   getPlace(id: string, options?: RequestOptions): Promise<Place>;
   updatePlace(id: string, patch: PlacePatch, options?: RequestOptions): Promise<Place>;
@@ -263,9 +275,19 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         })}`,
         { signal: opts?.signal },
       ),
+    getNearbyPlaces: (lat, lng, radiusM = 500, opts) =>
+      request<NearbyPlacesResponse>(
+        `/api/places/nearby${buildQuery({
+          lat,
+          lng,
+          radius_m: radiusM,
+          status: opts?.status ?? 'before',
+          limit: opts?.limit ?? 10,
+        })}`,
+        { signal: opts?.signal },
+      ),
     createPlace: (payload, opts) =>
-      request<Place>('/api/places', { method: 'POST', body: payload, signal: opts?.signal }),
-    getPlace: (id, opts) => request<Place>(`/api/places/${encodeURIComponent(id)}`, { signal: opts?.signal }),
+      request<Place>('/api/places', { method: 'POST', body: payload, signal: opts?.signal }),    getPlace: (id, opts) => request<Place>(`/api/places/${encodeURIComponent(id)}`, { signal: opts?.signal }),
     updatePlace: (id, patch, opts) =>
       request<Place>(`/api/places/${encodeURIComponent(id)}`, { method: 'PATCH', body: patch, signal: opts?.signal }),
     deletePlace: (id, opts) =>

@@ -388,3 +388,63 @@ test('cloneCollection: 없는 링크(404)는 share_not_found 로 온다', async 
     },
   );
 });
+
+// --------------------------------------------------------------------------- //
+// 내 주변 가볼 곳 (issue #12)
+// --------------------------------------------------------------------------- //
+test('getNearbyPlaces: 좌표·반경·상태·한도를 쿼리로 보내고 거리순 목록을 받는다', async () => {
+  const response = {
+    items: [
+      {
+        id: 'pl_1',
+        name: '어니언 성수',
+        lat: 37.5445,
+        lng: 127.0557,
+        distance_m: 120,
+        distance_label: '120m',
+        tags: [],
+        menus: [],
+      },
+    ],
+    total: 1,
+    matched: 2,
+    radius_m: 500,
+    status: 'before',
+    limit: 10,
+  };
+  const { api, calls } = clientWith(jsonResponse(response));
+  const result = await api.getNearbyPlaces(37.5445, 127.0557, 500);
+
+  assert.equal(
+    calls[0]?.url,
+    'http://127.0.0.1:8000/api/places/nearby?lat=37.5445&lng=127.0557&radius_m=500&status=before&limit=10',
+  );
+  assert.equal(calls[0]?.init.method, 'GET');
+  assert.equal(result.items[0]?.distance_label, '120m');
+  assert.equal(result.matched, 2);
+});
+
+test('getNearbyPlaces: 반경·상태를 바꿀 수 있고, 기본 반경은 500m', async () => {
+  const { api, calls } = clientWith(
+    jsonResponse({ items: [], total: 0, matched: 0, radius_m: 1000, status: 'all', limit: 5 }),
+  );
+  await api.getNearbyPlaces(37.5, 127.0, 1000, { status: 'all', limit: 5 });
+  assert.match(calls[0]?.url ?? '', /radius_m=1000&status=all&limit=5$/);
+
+  await api.getNearbyPlaces(37.5, 127.0);
+  assert.match(calls[1]?.url ?? '', /radius_m=500&status=before&limit=10$/);
+});
+
+test('getNearbyPlaces: 위치 사용 거부·서버 오류를 ApiError 로 전달한다', async () => {
+  const { api } = clientWith(
+    jsonResponse({ error: { code: 'invalid_request', message: 'lat: 올바른 위도가 아니에요.' } }, 422),
+  );
+  await assert.rejects(
+    () => api.getNearbyPlaces(999, 0),
+    (error: unknown) => {
+      assert.ok(error instanceof ApiError);
+      assert.equal(error.code, 'invalid_request');
+      return true;
+    },
+  );
+});

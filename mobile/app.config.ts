@@ -36,6 +36,12 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       CFBundleDisplayName: '핀맵',
       ITSAppUsesNonExemptEncryption: false,
       LSApplicationQueriesSchemes: ['instagram', 'instagram-stories'],
+      // 근처 알림(issue #12): 저장한 장소 반경에 들어오면 알려 주기 위한 위치 권한 문구.
+      // 위치는 기기에만 저장되고 서버로 보내지 않는다(App Store 심사용 설명과 같은 내용).
+      NSLocationWhenInUseUsageDescription:
+        '저장한 장소 근처에 가면 알려드리기 위해 현재 위치를 사용해요. 위치는 기기에만 저장되고 서버로 전송되지 않아요.',
+      NSLocationAlwaysAndWhenInUseUsageDescription:
+        '앱을 쓰지 않을 때도 저장한 장소 근처에 도착하면 알려드리기 위해 위치를 사용해요. 위치는 기기에만 저장되고 서버로 전송되지 않아요.',
     },
   },
   android: {
@@ -45,7 +51,15 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       foregroundImage: './assets/adaptive-icon.png',
       backgroundColor: '#F7F5F2',
     },
-    permissions: ['INTERNET'],
+    permissions: [
+      'INTERNET',
+      // 근처 알림: 앱 사용 중 위치 + 앱이 꺼져 있을 때의 지역 감시(지오펜싱).
+      'ACCESS_COARSE_LOCATION',
+      'ACCESS_FINE_LOCATION',
+      'ACCESS_BACKGROUND_LOCATION',
+      // Android 13+ 알림 권한.
+      'POST_NOTIFICATIONS',
+    ],
     blockedPermissions: ['android.permission.RECORD_AUDIO'],
     intentFilters: [
       {
@@ -57,6 +71,20 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     ],
   },
   plugins: [
+    [
+      'expo-location',
+      {
+        // iOS 권한 문구(한국어)와 배경 위치 모드(UIBackgroundModes: location).
+        locationWhenInUsePermission:
+          '저장한 장소 근처에 가면 알려드리기 위해 현재 위치를 사용해요. 위치는 기기에만 저장돼요.',
+        locationAlwaysAndWhenInUsePermission:
+          '앱을 쓰지 않을 때도 저장한 장소 근처에서 알려드리기 위해 위치를 사용해요. 위치는 기기에만 저장돼요.',
+        isIosBackgroundLocationEnabled: true,
+        isAndroidBackgroundLocationEnabled: true,
+        isAndroidForegroundServiceEnabled: false,
+      },
+    ],
+    'expo-notifications',
     [
       'expo-share-intent',
       {

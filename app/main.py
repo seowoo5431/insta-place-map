@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, auth, db, share_page
+from . import __version__, auth, db, privacy, share_page
 from .models import (
     AppleLoginRequest,
     ExtractRequest,
@@ -28,7 +28,7 @@ from .models import (
     SharedCollectionCreate,
     runnable_input,
 )
-from .services import extractor, geocode, recommender
+from .services import extractor, geo, geocode, recommender
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 INDEX_FILE = STATIC_DIR / "index.html"
@@ -42,6 +42,7 @@ _bearer = HTTPBearer(
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     auth.validate_config()
+    privacy.install_access_log_filter()
     db.init_db()
     yield
 
@@ -309,6 +310,65 @@ def search_places(
         raise api_error(400, "empty_query", "찾을 가게명이나 주소를 입력해 주세요.")
     _rate_limit()
     return {**geocode.search_places(query, limit=limit), "providers": geocode.provider_status()}
+
+
+# --------------------------------------------------------------------------- #
+# 내 주변 가볼 곳 (issue #12: 저장 장소 근처 알림의 조회 API)
+# --------------------------------------------------------------------------- #
+@app.get("/api/places/nearby")
+def nearby_places(
+    ctx: Annotated[auth.AuthContext, Depends(auth_context)],
+    lat: float = Query(..., ge=-90, le=90, description="현재 위치 위도"),
+    lng: float = Query(..., ge=-180, le=180, description="현재 위치 경도"),
+    radius_m: int = Query(
+        default=geo.RADIUS_DEFAULT_M,
+        ge=geo.RADIUS_MIN_M,
+        le=geo.RADIUS_MAX_M,
+        description="검색 반경(미터). 기본 500m, 최대 5000m",
+    ),
+    status: str = Query(default="before", pattern="^(before|visited|all)$", description="before | visited | all"),
+    limit: int = Query(default=10, ge=1, le=50),
+) -> dict[str, Any]:
+    """내 저장 장소 중 현재 위치 반경 안의 곳을 가까운 순으로 준다.
+
+    - 좌표가 없는 장소(`has_coords=false`)는 지오펜스를 만들 수 없으므로 뺀다.
+    - `status=before`(기본)는 아직 안 가 본 곳만, `all`은 방문 완료보다 방문 전을 먼저 놓는다.
+    - 현재 위치는 계산에만 쓰고 **저장·기록하지 않는다**. 응답에도 요청 좌표를 되돌려주지 않고
+      각 장소까지의 거리(`distance_m`)만 준다.
+    """
+    places = db.list_places(
+        status=None if status == "all" else status,
+        limit=5_000,
+        owner_id=ctx.owner_id,
+    )
+    matched: list[tuple[float, dict[str, Any]]] = []
+    for place in places:
+        place_lat, place_lng = place.get("lat"), place.get("lng")
+        if place_lat is None or place_lng is None:
+            continue
+        distance = geo.distance_meters(lat, lng, place_lat, place_lng)
+        if distance <= radius_m:
+            matched.append((distance, place))
+
+    # 가까운 순. `all`이면 방문 전(before)을 방문 완료(visited)보다 앞에 둔다.
+    matched.sort(key=lambda item: (status == "all" and item[1].get("status") == "visited", item[0]))
+
+    items = [
+        {
+            **place_view(place),
+            "distance_m": int(round(distance)),
+            "distance_label": geo.distance_label(distance),
+        }
+        for distance, place in matched[:limit]
+    ]
+    return {
+        "items": items,
+        "total": len(items),
+        "matched": len(matched),
+        "radius_m": radius_m,
+        "status": status,
+        "limit": limit,
+    }
 
 
 @app.post("/api/places", status_code=201)

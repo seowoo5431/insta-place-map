@@ -48,7 +48,10 @@
               <span class="dot dot-before"></span> 방문 전
               <span class="dot dot-visited"></span> 방문 완료
             </div>
-            <button type="button" class="map-recenter" id="btnRecenter" aria-label="지도 처음 위치로">⤾</button>
+            <div class="map-topbar-actions">
+              <button type="button" class="map-nearby" id="btnNearbyMap" aria-label="내 주변 가볼 곳">📍 내 주변</button>
+              <button type="button" class="map-recenter" id="btnRecenter" aria-label="지도 처음 위치로">⤾</button>
+            </div>
           </div>
           <div class="no-coord" id="noCoordStrip" hidden></div>
         </div>
@@ -65,7 +68,10 @@
         <div class="filter-strip" id="filterChips" role="tablist" aria-label="필터"></div>
         <div class="list-meta">
           <span class="list-meta-text"><span id="listCount">0곳</span><span id="listSortLabel">최근 저장 순</span></span>
-          <button type="button" class="btn btn-ghost btn-sm share-inline" id="btnShareFromList">🔗 이 목록 공유</button>
+          <span class="list-meta-actions">
+            <button type="button" class="btn btn-ghost btn-sm share-inline" id="btnNearby">📍 내 주변 가볼 곳</button>
+            <button type="button" class="btn btn-ghost btn-sm share-inline" id="btnShareFromList">🔗 이 목록 공유</button>
+          </span>
         </div>
         <div class="card-list" id="cardList"></div>
         <div class="empty-state" id="listEmpty" hidden>

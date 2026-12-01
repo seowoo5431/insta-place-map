@@ -190,6 +190,32 @@ export interface ListPlacesResponse {
   };
 }
 
+// --------------------------------------------------------------------------- //
+// 내 주변 가볼 곳 (issue #12)
+// --------------------------------------------------------------------------- //
+/** 저장 장소 + 현재 위치에서의 거리. 서버는 요청 좌표를 저장·에코하지 않는다. */
+export interface NearbyPlace extends Place {
+  distance_m: number;
+  distance_label: string;
+}
+
+export interface NearbyPlacesResponse {
+  items: NearbyPlace[];
+  /** 실제로 내려준 개수(limit 적용 후). */
+  total: number;
+  /** 반경 안에서 찾은 전체 개수(limit 전). */
+  matched: number;
+  radius_m: number;
+  status: 'before' | 'visited' | 'all';
+  limit: number;
+}
+
+export interface NearbyPlacesQuery {
+  radiusM?: number;
+  status?: 'before' | 'visited' | 'all';
+  limit?: number;
+}
+
 export interface MoodOption {
   key: string;
   label: string;

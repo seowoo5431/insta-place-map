@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import * as Linking from 'expo-linking';
 import { StatusBar } from 'expo-status-bar';
@@ -15,12 +15,14 @@ import { HomeScreen } from './src/screens/HomeScreen';
 import { PlaceDetailScreen } from './src/screens/PlaceDetailScreen';
 import { RankingScreen } from './src/screens/RankingScreen';
 import { RecommendationScreen } from './src/screens/RecommendationScreen';
+import { ReminderSettingsScreen } from './src/screens/ReminderSettingsScreen';
 import { ShareConfirmScreen } from './src/screens/ShareConfirmScreen';
 import { ShareMapScreen } from './src/screens/ShareMapScreen';
 import { SharedMapScreen } from './src/screens/SharedMapScreen';
 import { colors, spacing, typography } from './src/styles/theme';
-import { parseCollectionDeepLink } from './src/utils/deepLink';
+import { parseCollectionDeepLink, parsePlaceDeepLink } from './src/utils/deepLink';
 import { parseSharedIntent } from './src/utils/shareInput';
+import { getNearbyReminderService } from './src/services/nearbyReminderNative';
 
 type Tab = 'home' | 'rankings' | 'recommend';
 
@@ -33,7 +35,48 @@ function Root() {
   const [selected, setSelected] = useState<Place | null>(null);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [shareMapOpen, setShareMapOpen] = useState(false);
+  const [remindersOpen, setRemindersOpen] = useState(false);
   const [sharedSlug, setSharedSlug] = useState<string | null>(null);
+  const [remindersEnabled, setRemindersEnabled] = useState(false);
+  const reminders = useMemo(() => getNearbyReminderService(), []);
+
+  // 근처 알림(issue #12): 설정을 읽고, 알림을 누르면 그 장소 상세를 연다.
+  useEffect(() => {
+    let cancelled = false;
+    void reminders.init().then(() => {
+      if (!cancelled) setRemindersEnabled(reminders.getSettings().enabled);
+    });
+    const unsubscribe = reminders.onNotificationResponse((url) => {
+      const parsed = parsePlaceDeepLink(url);
+      if (!parsed) return;
+      void api
+        .getPlace(parsed.placeId)
+        .then((place) => {
+          setRemindersOpen(false);
+          setSharedSlug(null);
+          setSelected(place);
+          setTab('home');
+        })
+        .catch(() => undefined);
+    });
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [reminders]);
+
+  // 저장 장소가 바뀌면 지오펜스를 다시 등록한다(꺼져 있으면 아무 것도 하지 않는다).
+  useEffect(() => {
+    if (!remindersEnabled) return;
+    let cancelled = false;
+    void api
+      .listPlaces({ limit: 500 })
+      .then((response) => (cancelled ? undefined : reminders.syncGeofences(response.items)))
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [api, reminders, remindersEnabled, revision]);
 
   // 공유 링크(pinmap://m/{slug}, https://…/m/{slug})로 들어오면 코스 미리보기를 연다.
   const incomingUrl = Linking.useURL();
@@ -73,7 +116,7 @@ function Root() {
     setRevision((value) => value + 1);
   }, []);
 
-  const showTabs = !selected && !share.isActive && !shareMapOpen && !sharedSlug;
+  const showTabs = !selected && !share.isActive && !shareMapOpen && !sharedSlug && !remindersOpen;
 
   return (
     <View style={styles.root}>
@@ -94,6 +137,20 @@ function Root() {
             setSharedSlug(slug);
           }}
           onChanged={() => setRevision((value) => value + 1)}
+        />
+      ) : remindersOpen ? (
+        <ReminderSettingsScreen
+          api={api}
+          reminders={reminders}
+          onClose={() => {
+            setRemindersOpen(false);
+            setRemindersEnabled(reminders.getSettings().enabled);
+            setRevision((value) => value + 1);
+          }}
+          onSelectPlace={(place) => {
+            setRemindersOpen(false);
+            setSelected(place);
+          }}
         />
       ) : selected ? (
         <PlaceDetailScreen
@@ -126,6 +183,8 @@ function Root() {
               onSelectPlace={setSelected}
               onOpenShare={() => setPasteOpen(true)}
               onShareMap={() => setShareMapOpen(true)}
+              onOpenReminders={() => setRemindersOpen(true)}
+              remindersEnabled={remindersEnabled}
             />
           ) : tab === 'rankings' ? (
             <RankingScreen

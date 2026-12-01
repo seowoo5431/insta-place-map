@@ -607,6 +607,48 @@ curl "http://127.0.0.1:8000/api/collections/k4m2nq8p"
 - `clone_count`는 **실제로 담아 간 횟수**만 센다(이미 다 있어서 아무것도 담기지 않은 호출은 제외).
 - 같은 링크를 다시 담아도 중복이 생기지 않는다(멱등).
 
+## 15-3. 근처 장소 조회 (issue #12)
+
+### `GET /api/places/nearby`
+
+| 쿼리 | 기본 | 설명 |
+|---|---|---|
+| `lat`, `lng` | (필수) | 현재 위치. 위도 -90~90, 경도 -180~180 |
+| `radius_m` | 500 | 50~5,000m |
+| `status` | `before` | `before` \| `visited` \| `all`(`all`은 방문 전을 먼저, 그 안에서 거리순) |
+| `limit` | 10 | 1~50 |
+
+```bash
+curl "http://127.0.0.1:8000/api/places/nearby?lat=37.5445&lng=127.0557&radius_m=500"
+```
+
+```json
+{
+  "items": [
+    { "id": "pl_9f3a1c2e", "name": "어니언 성수", "has_coords": true, "distance_m": 128, "distance_label": "130m", "…": "…" }
+  ],
+  "total": 1,
+  "matched": 1,
+  "radius_m": 500,
+  "status": "before",
+  "limit": 10
+}
+```
+
+- 각 항목은 Place + `distance_m`(Haversine, 미터) + `distance_label`(`130m`, `1.2km`).
+- 좌표가 없는 장소(`has_coords=false`)는 지오펜스를 만들 수 없으므로 목록에서 뺀다.
+- 요청한 사용자의 장소만 나간다(토큰의 소유자 범위).
+- `total`은 실제로 내려준 개수(limit 적용 후), `matched`는 반경 안에서 찾은 전체 개수.
+
+**개인정보**
+
+- 현재 위치는 **거리 계산에만 쓰고 저장하지 않는다.** 응답에도 요청 좌표를 되돌려주지 않고(`center`·`origin` 없음)
+  각 장소까지의 거리만 준다. 위치 이력 테이블도 없다(`tests/test_nearby.py`가 고정).
+- 앱(iOS·Android)의 지오펜스와 알림 설정·이력은 기기에만 저장한다(`AsyncStorage`). 서버에는 저장 장소만 있다.
+- 이 엔드포인트는 `GET` 쿼리로 좌표를 받으므로, 앱이 시작할 때 `uvicorn.access` 로거에 필터를 붙여
+  이 경로의 쿼리를 `?<redacted>`로 지운다(`app/privacy.py`, 테스트로 고정). 경로·상태 코드는 그대로 남는다.
+  뒤에 리버스 프록시나 APM을 둔다면 그쪽에서도 쿼리 로깅을 끄거나 마스킹한다.
+
 ## 16. 저장소 전환 (SQLite ↔ PostgreSQL)
 
 | 환경변수 | 기본 | 설명 |

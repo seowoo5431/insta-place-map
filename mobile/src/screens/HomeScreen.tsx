@@ -30,11 +30,24 @@ export interface HomeScreenProps {
   onOpenShare: () => void;
   /** 내 지도 공유하기(issue #11). */
   onShareMap: () => void;
+  /** 근처 알림 설정(issue #12). */
+  onOpenReminders: () => void;
+  /** 근처 알림이 켜져 있으면 종 아이콘에 점을 표시한다. */
+  remindersEnabled?: boolean;
 }
 
 type ViewMode = 'map' | 'list';
 
-export function HomeScreen({ api, meta, revision, onSelectPlace, onOpenShare, onShareMap }: HomeScreenProps) {
+export function HomeScreen({
+  api,
+  meta,
+  revision,
+  onSelectPlace,
+  onOpenShare,
+  onShareMap,
+  onOpenReminders,
+  remindersEnabled = false,
+}: HomeScreenProps) {
   const insets = useSafeAreaInsets();
   const [mode, setMode] = useState<ViewMode>('map');
   const [status, setStatus] = useState<PlaceStatus | null>(null);
@@ -66,6 +79,15 @@ export function HomeScreen({ api, meta, revision, onSelectPlace, onOpenShare, on
             </Text>
           </View>
           <View style={styles.headerButtons}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={remindersEnabled ? '근처 알림 켜짐, 설정 열기' : '근처 알림 설정'}
+              onPress={onOpenReminders}
+              style={styles.shareMapButton}
+            >
+              <Ionicons name="notifications-outline" size={18} color={colors.inkSoft} />
+              {remindersEnabled ? <View style={styles.bellDot} /> : null}
+            </Pressable>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="내 지도 공유하기"
@@ -237,6 +259,17 @@ const styles = StyleSheet.create({
     backgroundColor: colors.accent,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  bellDot: {
+    position: 'absolute',
+    top: 8,
+    right: 9,
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: colors.accent,
+    borderWidth: 1,
+    borderColor: colors.surface,
   },
   searchBar: {
     flexDirection: 'row',

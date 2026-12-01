@@ -65,6 +65,15 @@
       result: null,
       shares: [],
     },
+    nearby: {
+      radius: 500,
+      // 같은 위치에서 반경만 바꿔 다시 볼 수 있게 마지막 위치를 기억한다(서버로는 보내지 않는다).
+      position: null,
+      loading: false,
+      items: [],
+      matched: 0,
+      message: null,
+    },
   };
 
   const $ = (sel, root = document) => root.querySelector(sel);
@@ -241,6 +250,12 @@
     const shareFromList = $('#btnShareFromList');
     if (shareFromList) shareFromList.addEventListener('click', () => openShareSheet('filter'));
 
+    // 내 주변 가볼 곳 (issue #12): 브라우저 위치 권한을 쓰고, 거절되면 안내만 한다.
+    const nearbyList = $('#btnNearby');
+    if (nearbyList) nearbyList.addEventListener('click', () => openNearbySheet());
+    const nearbyMap = $('#btnNearbyMap');
+    if (nearbyMap) nearbyMap.addEventListener('click', () => openNearbySheet());
+
     document.addEventListener('click', (event) => {
       if (event.target.closest('[data-goto-add]')) switchView('add');
       // 상세 시트는 내용이 다시 그려지므로 닫기 버튼은 문서 레벨에서 위임한다.
@@ -360,6 +375,144 @@
         const place = state.allPlaces.find((item) => item.id === id) || state.places.find((item) => item.id === id);
         if (place) focusPlace(place);
         setTimeout(() => openDetail(id), 260);
+      })
+    );
+  }
+
+  // ------------------------------------------------------------------ nearby
+  const NEARBY_RADII = [
+    { value: 500, label: '500m' },
+    { value: 1000, label: '1km' },
+  ];
+
+  /** 브라우저 위치 1회 조회. 미지원·거절·시간 초과를 구분해 돌려준다. */
+  function locateOnce() {
+    return new Promise((resolve, reject) => {
+      if (!navigator.geolocation) {
+        reject({ code: 0 });
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        (position) => resolve({ lat: position.coords.latitude, lng: position.coords.longitude }),
+        (error) => reject(error),
+        { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 }
+      );
+    });
+  }
+
+  function nearbyMessage(error) {
+    if (!error || error.code === 0) {
+      return '이 브라우저에서는 위치를 쓸 수 없어요. 리스트에서 직접 골라 보세요.';
+    }
+    if (error.code === 1) {
+      return '위치 권한이 꺼져 있어요. 주소창 왼쪽의 자물쇠(사이트 설정)에서 위치를 허용하면 내 주변을 볼 수 있어요.';
+    }
+    if (error.code === 3) {
+      return '위치를 찾는 데 시간이 걸리고 있어요. 잠시 뒤 다시 눌러 주세요.';
+    }
+    return '현재 위치를 확인하지 못했어요. 잠시 뒤 다시 시도해 주세요.';
+  }
+
+  function openNearbySheet() {
+    state.nearby.items = [];
+    state.nearby.matched = 0;
+    state.nearby.message = null;
+    state.nearby.loading = true;
+    // 열 때마다 현재 위치를 새로 찾는다(그 사이 이동했을 수 있다).
+    state.nearby.position = null;
+    renderNearbySheet();
+    openSheet();
+    loadNearby().catch(() => undefined);
+  }
+
+  async function loadNearby(radius = state.nearby.radius) {
+    state.nearby.radius = radius;
+    state.nearby.loading = true;
+    state.nearby.message = null;
+    renderNearbySheet();
+    try {
+      if (!state.nearby.position) {
+        try {
+          state.nearby.position = await locateOnce();
+        } catch (error) {
+          state.nearby.loading = false;
+          state.nearby.message = nearbyMessage(error);
+          renderNearbySheet();
+          return;
+        }
+      }
+      const { lat, lng } = state.nearby.position;
+      const params = new URLSearchParams({ lat, lng, radius_m: String(radius), status: 'before', limit: '10' });
+      const data = await api(`/api/places/nearby?${params.toString()}`);
+      state.nearby.items = data.items || [];
+      state.nearby.loading = false;
+      state.nearby.matched = data.matched ?? data.items.length;
+      if (!state.nearby.items.length) {
+        state.nearby.message = `반경 ${radius === 1000 ? '1km' : `${radius}m`} 안에 저장한 가볼 곳이 없어요. 조금 걸어가며 다시 눌러 보세요.`;
+      }
+      renderNearbySheet();
+    } catch (err) {
+      state.nearby.loading = false;
+      state.nearby.message = err && err.message ? err.message : '내 주변을 불러오지 못했어요.';
+      renderNearbySheet();
+    }
+  }
+
+  function renderNearbySheet() {
+    const { radius, loading, items, message, matched } = state.nearby;
+    const radiusChips = NEARBY_RADII.map(
+      (option) =>
+        `<button type="button" class="chip${option.value === radius ? ' is-active' : ''}" data-nearby-radius="${option.value}">${option.label}</button>`
+    ).join('');
+
+    let body;
+    if (loading) {
+      body = `<p class="nearby-empty">내 위치를 찾고 주변 저장 장소를 확인하는 중…</p>`;
+    } else if (items.length) {
+      body = `<div class="nearby-list">${items
+        .map(
+          (place) => `<button type="button" class="nearby-row" data-nearby-place="${escapeHtml(place.id)}">
+            <span class="nearby-dist">${escapeHtml(place.distance_label || `${place.distance_m}m`)}</span>
+            <span class="nearby-body">
+              <span class="nearby-name">${CATEGORY_EMOJI[place.category] || '📍'} ${escapeHtml(place.name)}</span>
+              <span class="nearby-meta">${escapeHtml(place.region || '지역 미지정')} · ${escapeHtml(place.category)}${place.status === 'visited' ? ' · 방문 완료' : ''}</span>
+            </span>
+          </button>`
+        )
+        .join('')}</div>`;
+    } else {
+      body = `<p class="nearby-empty">${escapeHtml(message || '반경 안에 저장한 가볼 곳이 없어요.')}</p>`;
+    }
+
+    els.sheet.innerHTML = `
+      <div class="sheet-handle"></div>
+      <div class="sheet-top">
+        <div>
+          <p class="draft-eyebrow">📍 내 주변</p>
+          <h2 class="sheet-title">지금 가까운 가볼 곳</h2>
+          <p class="sheet-sub">${loading ? '내 위치를 확인하는 중' : `반경 ${radius === 1000 ? '1km' : `${radius}m`} · ${items.length}곳${matched && matched > items.length ? ` (총 ${matched}곳)` : ''}`}</p>
+        </div>
+        <button type="button" class="sheet-close" aria-label="닫기">✕</button>
+      </div>
+      <div class="nearby-toolbar">
+        <span class="nearby-hint">위치는 서버에 저장되지 않아요</span>
+        <div class="filter-strip" style="padding:0">${radiusChips}</div>
+      </div>
+      ${body}`;
+
+    $$('.sheet-close', els.sheet).forEach((button) => button.addEventListener('click', closeSheet));
+    $$('[data-nearby-radius]', els.sheet).forEach((chip) =>
+      chip.addEventListener('click', () => {
+        if (Number(chip.dataset.nearbyRadius) === state.nearby.radius) return;
+        loadNearby(Number(chip.dataset.nearbyRadius)).catch((err) => toast(err.message));
+      })
+    );
+    $$('[data-nearby-place]', els.sheet).forEach((row) =>
+      row.addEventListener('click', () => {
+        const place = items.find((item) => item.id === row.dataset.nearbyPlace);
+        if (!place) return;
+        closeSheet();
+        openDetail(place.id, place);
       })
     );
   }
@@ -1375,8 +1528,8 @@
     return state.allPlaces.find((place) => place.id === id) || state.places.find((place) => place.id === id) || null;
   }
 
-  function openDetail(placeId) {
-    const place = findPlace(placeId);
+  function openDetail(placeId, placeOverride = null) {
+    const place = placeOverride || findPlace(placeId);
     if (!place) return;
     state.selectedId = placeId;
     state.sheetEditing = false;

@@ -54,3 +54,27 @@ export function buildSharePageUrl(slug: string, baseUrl?: string): string {
   const base = (baseUrl ?? '').replace(/\/+$/, '');
   return base ? `${base}/m/${slug}` : `/m/${slug}`;
 }
+
+/**
+ * 근처 알림을 눌렀을 때의 딥링크(`pinmap://p/{placeId}`) (issue #12).
+ *
+ * 장소 id는 서버가 만드는 `pl_xxxxxxxx` 형태다. 다른 앱 스킴·경로와 섞이지 않게
+ * `p` 세그먼트만 받는다.
+ */
+export interface PlaceDeepLink {
+  placeId: string;
+}
+
+export function buildPlaceDeepLink(placeId: string): string {
+  return `pinmap://p/${placeId}`;
+}
+
+/** 장소 딥링크면 `{ placeId }`, 아니면 null. */
+export function parsePlaceDeepLink(raw: string | null | undefined): PlaceDeepLink | null {
+  const value = (raw ?? '').trim();
+  if (!value) return null;
+  const match = /^pinmap:\/{0,3}p\/([^/?#]+)/i.exec(value);
+  if (!match || !match[1]) return null;
+  const placeId = decodeURIComponent(match[1]).trim();
+  return /^[A-Za-z0-9_-]{3,64}$/.test(placeId) ? { placeId } : null;
+}
