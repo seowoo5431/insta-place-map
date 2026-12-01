@@ -279,7 +279,8 @@ curl -X POST http://127.0.0.1:8000/api/places/extract -H 'Content-Type: applicat
     "hashtags": ["성수카페", "데이트", "분위기좋은카페"],
     "hashtag_regions": ["성수동"], "category_detail": null, "candidate_count": 0,
     "oembed_used": false, "youtube_channel": null, "og_title": null,
-    "provider_place_id": null, "canonical_place_key": null, "has_json_ld": false
+    "provider_place_id": null, "canonical_place_key": null, "has_json_ld": false,
+    "ai_attempted": false, "ai_used": false, "ai_model": null, "ai_matched_place": false
   },
   "needs_review": ["address", "coords"],
   "seek_text": false,
@@ -291,7 +292,9 @@ curl -X POST http://127.0.0.1:8000/api/places/extract -H 'Content-Type: applicat
 |---|---|
 | `source_platform` / `source_label` | 출처 키와 사람이 읽는 이름(응답 최상위·`draft`·`signals`에 모두 있다) |
 | `fetched_source` | `instagram_og` \| `youtube_og` \| `youtube_oembed` \| `naver_blog_og` \| `map_page` \| `web_jsonld` \| `web_og` \| `*_blocked`/`*_partial`/`*_failed` \| `none` |
-| `name_source` | `marker` \| `json_ld` \| `map_search` \| `map_page` \| `blog_title` \| `video_title` \| `label` \| `bracket` \| `quote` \| `region_first` \| `first_line` \| `hashtag` \| `fallback` |
+| `name_source` | `marker` \| `json_ld` \| `map_search` \| `map_page` \| `blog_title` \| `video_title` \| `ai` \| `label` \| `bracket` \| `quote` \| `region_first` \| `first_line` \| `hashtag` \| `fallback` |
+| `ai_attempted` / `ai_used` | 애매해서 AI를 시도했는지 / 응답을 받아 초안을 보완했는지. 확실한 캡션은 둘 다 `false`(0원) |
+| `ai_model` / `ai_matched_place` | 보완에 쓴 모델 이름(기본 `gpt-4o-mini`) / 읽은 이름으로 로컬 검색에서 `exact` 좌표를 찾았는지 |
 | `candidates` | 이름이 모호할 때 함께 내려주는 다른 후보 최대 3개(`{name, region, source, confidence}`). `signals.candidate_count`와 같은 수 |
 | `category_detail` | 표준 카테고리 아래 세부 업종(`술집`\|`베이커리`\|`브런치`\|`디저트`\|`전시·팝업`). `category`는 6종(`맛집·카페·술집·쇼핑·숙소·기타`) 그대로 둔다 |
 | `provider_place_id` / `canonical_place_key` | 지도 공유 링크에서 읽은 장소 id(`kakao:{id}` / `naver:{id}`). 저장하면 같은 가게가 한 줄로 집계된다 |
@@ -412,6 +415,7 @@ curl "http://127.0.0.1:8000/api/recommendations?mood=sweet&limit=2"
 | 필드 | 근거 |
 |---|---|
 | 가게명 | `📍/📌/🏠/🗺️/▪️/•/▶` 마커 줄(주소가 같이 있으면 분리) → 출처 제목·JSON-LD → `상호명:`·`업체명:` 라벨 → `[지역] 이름` → 따옴표 이름 → 지역명으로 시작하는 줄 → 첫 줄 → 해시태그 상호(`#대전성심당` → `성심당`) → 실패 시 `이름 미확인` |
+| AI 보완 | 위 규칙 결과가 `이름 미확인`·`confidence < 0.75`·`exact` 좌표 없음 중 하나면, `OPENAI_API_KEY`가 있을 때만 `gpt-4o-mini`에 `{name, region, category, menus, summary, tags}`를 한 번 묻고(8초, `json_object`) 읽은 `name + region`으로 로컬 검색을 한 번 더 돌려 좌표를 맞춘다. 확실하면 호출하지 않는다(0원) |
 | 지역 | 130여 개 상권 사전(서울·수도권·전국) + `성수`→`성수동` 별칭. 본문에 없으면 `위치:` 라벨과 해시태그(`#성수카페`→`성수동`)에서 보충 |
 | 카테고리 | 키워드 점수(바 → 디저트 → 카페 → 식당 순 우선). 해시태그의 업종 단어는 본문이 비었을 때만 보조로 쓴다 |
 | 세부 업종 | 술집·베이커리·브런치·디저트·전시·팝업. `category` 6종은 늘리지 않고 `category_detail`로만 내린다 |
@@ -443,8 +447,13 @@ curl "http://127.0.0.1:8000/api/recommendations?mood=sweet&limit=2"
 | `PLACE_SEARCH_RATE_WINDOW` | `60` | 한도 창(초) |
 | `GEOCODE_NOMINATIM` | `1` | `0`이면 Nominatim을 체인에서 제외 |
 | `NOMINATIM_MIN_INTERVAL` | `1.0` | Nominatim 최소 호출 간격(초) |
+| `OPENAI_API_KEY` | – | 선택. 있으면 애매한 추출만 `gpt-4o-mini`로 보완하고 캡처를 비전으로 읽는다. 없으면 규칙 추출만(0원) |
+| `OPENAI_MODEL` | `gpt-4o-mini` | AI 보완·비전에 쓰는 모델 이름 |
 
 키를 설정하지 않으면 어떤 요청도 카카오·네이버로 나가지 않고 기존 근사 좌표로 동작한다.
+`OPENAI_API_KEY`가 없어도 AI 관련 요청은 나가지 않으며, 있어도 규칙 결과가 확실하면
+(`confidence >= 0.75`, `coord_accuracy == "exact"`) 호출하지 않는다 — 대부분의 링크·캡션은 0원이다.
+AI 호출은 실패·타임아웃(8초)해도 규칙 결과를 그대로 돌려줘 흐름이 끊기지 않는다.
 
 ## 14. 인증 (로그인·계정 삭제)
 
@@ -1024,7 +1033,10 @@ curl "http://127.0.0.1:8000/api/places/nearby?lat=37.5445&lng=127.0557&radius_m=
 ```
 
 - `captures`는 1~10장(`422`). 한 장 2MB 이하, JPEG·PNG·WEBP·HEIC만(`400 unsupported_photo`·`413 photo_too_large`).
-- OCR 엔진(`tesseract`)이 있는 환경에서는 이미지 글자를 읽고, 없으면 `text_hint`·`name_hint`만 쓴다.
+- `text_hint`가 없고 `OPENAI_API_KEY`가 있으면 캡처 이미지를 `gpt-4o-mini` **비전 입력**으로 보내
+  화면 속 상호명·동네·카테고리·핵심 메뉴를 JSON으로 읽고, 읽은 `name + region`으로 카카오 로컬 검색을
+  한 번 더 돌려 실제 좌표(`exact`)까지 맞춘다(`provider: openai_vision`, `text_source: vision`).
+- 키가 없으면 OCR 엔진(`tesseract`)이 이미지 글자를 읽고, 그것도 없으면 `text_hint`·`name_hint`만 쓴다.
   둘 다 없으면 **상호명을 직접 넣는 카드**를 준다(`has_name: false`, `needs_review: ["name", …]`). 흐름은 끊기지 않는다.
 - 응답은 이미지를 되돌려주지 않는다(앱이 원본을 들고 있다가 저장할 때 사진으로 붙인다).
 
@@ -1054,7 +1066,8 @@ curl "http://127.0.0.1:8000/api/places/nearby?lat=37.5445&lng=127.0557&radius_m=
 }
 ```
 
-`text_source` ∈ `text_hint | ocr | none`.
+`text_source` ∈ `text_hint | vision | ocr | none`, `provider` ∈ `openai_vision | tesseract | offline_rules`.
+비전이 동네·메뉴만 읽고 상호명을 못 읽으면 `name: null`로 두고 앱의 확인 카드가 채운다.
 
 ### `POST /api/places/batch` → 201
 

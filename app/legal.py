@@ -260,12 +260,13 @@ def render_privacy_page(base_url: str) -> str:
     <tr><td>공유한 링크의 공개 정보 확인</td><td>해당 사이트(인스타그램·유튜브·네이버 블로그·카카오맵·네이버지도 등)</td><td>링크 주소(서버가 직접 접속)</td></tr>
     <tr><td>장소 이름·지역 검색(키를 설정한 배포에서만)</td><td>카카오(로컬/지도 API), 네이버(지역 검색 API)</td><td>가게 이름·지역 같은 검색어</td></tr>
     <tr><td>주소·좌표 보조 조회</td><td>Nominatim(OpenStreetMap)</td><td>가게 이름·지역 같은 검색어</td></tr>
+    <tr><td>애매한 캡션·캡처의 장소 정보 보완(키를 설정한 배포에서, 규칙으로 확실히 읽히지 않을 때만)</td><td>OpenAI</td><td>붙여넣은 캡션·본문 텍스트 또는 캡처 이미지</td></tr>
     <tr><td>길찾기·예약 버튼을 눌렀을 때</td><td>카카오맵·네이버지도, 제휴 예약 파트너(설정한 경우)</td><td>가게 이름·좌표</td></tr>
     <tr><td>광고가 켜진 빌드에서 배너 표시</td><td>Google AdMob</td><td>광고 표시를 위한 기기 정보(서비스 서버로는 개인 식별자를 보내지 않음)</td></tr>
     <tr><td>광고 제거 결제</td><td>Apple App Store / Google Play</td><td>결제는 스토어가 처리, 서비스는 영수증만 검증</td></tr>
   </tbody>
 </table>
-<p>외부 서비스의 처리 방식은 각 회사의 정책을 따릅니다. 검색 키를 설정하지 않은 배포나 오프라인 설정(<code>GEOCODE_PROVIDER=offline</code>)에서는 검색·지오코딩 요청을 보내지 않습니다.</p>
+<p>외부 서비스의 처리 방식은 각 회사의 정책을 따릅니다. 검색 키를 설정하지 않은 배포나 오프라인 설정(<code>GEOCODE_PROVIDER=offline</code>)에서는 검색·지오코딩 요청을 보내지 않고, AI 키(<code>OPENAI_API_KEY</code>)를 설정하지 않으면 AI 보완 요청도 보내지 않습니다.</p>
 
 <h2>5. 보관 기간</h2>
 <ul>

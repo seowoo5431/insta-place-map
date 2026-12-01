@@ -57,6 +57,14 @@ services:
       - key: NOMINATIM_MIN_INTERVAL
         value: "1.2" # Nominatim 공용 서버 예절(초당 1회 이하)
 
+      # --- AI 하이브리드 정밀 추출 (선택) -------------------------------------
+      # OPENAI_API_KEY가 없으면 규칙 추출만 쓴다(오프라인·무키 100% 동작).
+      # 있어도 규칙 결과가 확실하면(confidence >= 0.75, exact 좌표) 호출하지 않는다(0원).
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: OPENAI_MODEL
+        value: gpt-4o-mini
+
       # --- 로그인 토큰 검증 대상 (앱 번들 ID / OAuth 클라이언트 ID) ---------------
       # Apple: identity token 의 aud = 번들 ID. Google: id token 의 aud = 웹/앱 클라이언트 ID.
       - key: PINMAP_APPLE_CLIENT_ID
