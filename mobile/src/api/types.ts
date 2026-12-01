@@ -923,7 +923,9 @@ export interface PartySummary {
   place_count: number;
   is_member: boolean;
   deep_link: string;
-  /** 카톡·문자에 그대로 붙이는 초대 문구. */
+  /** 카톡 미리보기가 뜨는 웹 초대 페이지(서버가 host 기준으로 만든다). */
+  share_url?: string | null;
+  /** 카톡·문자에 그대로 붙이는 초대 문구(웹 주소 포함). */
   share_text: string;
 }
 
