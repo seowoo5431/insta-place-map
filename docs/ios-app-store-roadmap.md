@@ -8,7 +8,7 @@
 |---|---|
 | 백엔드 API | 완료 — 추출·CRUD·추천·메타, FastAPI + SQLite, 테스트 35개 통과 |
 | 웹 UI | 완료 — 모바일 퍼스트 지도/리스트/추가, `/share` 딥링크 |
-| 인증/계정 | **없음** — 현재는 1인 로컬 사용 전제. 공개 배포 전 필수 |
+| 인증/계정 | **앱 UI 완료(issue #4)** — Apple/Google/게스트 로그인 화면, 키체인 토큰 저장·세션 복원, 앱 내 계정 삭제(App Store 5.1.1(v)). Apple 로그인·삭제 흐름의 실기기 검증은 서명 빌드에서 남음 |
 | iOS 앱 | **1차 스캐폴드 완료** — `mobile/` (Expo SDK 58, `expo-share-intent` v9). Share Extension 타깃·App Group·Android 공유 인텐트까지 `expo prebuild` 로 생성 확인. 실기기·TestFlight 검증은 서명 빌드가 필요해 대기 중 |
 | Android(갤럭시) | **같은 앱에서 지원** — `applicationId com.seowoo.pinmap`, `text/*` 공유 인텐트. 지도는 Google Maps 키가 없으면 도식 지도로 대체 |
 | 배포 | 미착수 — 로컬 `uvicorn`만 검증됨 |

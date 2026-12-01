@@ -30,6 +30,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     bundleIdentifier: IOS_BUNDLE_ID,
     supportsTablet: false,
     buildNumber: '1',
+    // Sign in with Apple (issue #4): App Store 4.8 — 다른 로그인을 두면 Apple 로그인이 필수다.
+    usesAppleSignIn: true,
     infoPlist: {
       // 앱 이름·권한 문구는 한국어로 고정한다.
       CFBundleAllowMixedLocalizations: true,
@@ -71,6 +73,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     ],
   },
   plugins: [
+    // 로그인 세션은 키체인(iOS)·암호화 저장소(Android)에 둔다(issue #4).
+    'expo-secure-store',
+    'expo-apple-authentication',
     [
       'expo-location',
       {

@@ -66,7 +66,23 @@ PINMAP_API_URL=http://192.168.0.12:8000 npx expo run:ios --device
 4. 비행기 모드 등 네트워크 오류에서도 입력값이 남아 있고, 저장 버튼이 비활성화되며, 두 번 눌러도 한 번만 저장된다.
 5. TestFlight/내부 배포 빌드에서 서명과 앱 그룹(확장이 값을 넘기는지)을 다시 확인한다.
 
-## 3. EAS 빌드 (TestFlight / 내부 배포)
+## 3. 로그인 · 계정 삭제 (issue #4)
+
+App Store 4.8(Apple 로그인)과 5.1.1(v)(앱 안에서 계정 삭제)을 채우는 부분이다.
+
+| 구성 | 파일 | 동작 |
+|---|---|---|
+| 토큰 저장 | `src/services/authStorage.ts` | `expo-secure-store`(iOS 키체인 / Android 암호화 저장소)에 토큰+사용자를 JSON 한 덩어리로 저장. 깨졌거나 만료됐으면 조용히 지우고 `null`. 테스트는 메모리 어댑터 주입 |
+| 세션 복원 | `src/services/session.ts` | 앱 시작 시 `GET /api/auth/me` 로 확인. **401 이면 저장본 삭제 후 로그인 화면**, 네트워크 오류면 로그아웃시키지 않고 저장본으로 계속 |
+| 로그인 | `src/screens/LoginScreen.tsx` | Apple(iOS) · Google(idToken 콜백) · 로그인 없이 체험(`POST /api/auth/guest`) · 하단 `/privacy`·`/terms`·`/support` |
+| 계정 | `src/screens/AccountScreen.tsx` | 로그인 방식·이름/이메일·저장 수·광고 제거 상태, 로그아웃, **계정 및 모든 데이터 삭제**(확인 후 `DELETE /api/auth/me` → 키체인 삭제 → 로그인 화면) |
+| 401 전역 처리 | `src/api/client.ts` `setUnauthorizedHandler` | 어느 요청이든 401 이면 앱이 세션을 지우고 로그인 화면으로 이동 |
+
+- **Apple**: `ios.usesAppleSignIn: true` + `expo-apple-authentication`. Xcode 에서 `com.seowoo.pinmap` App ID 에 *Sign in with Apple* capability 가 켜져 있어야 실기기에서 동작한다(EAS 가 entitlement 를 만든다).
+- **Google**: OAuth 클라이언트 ID 는 저장소에 넣지 않는다. host 가 `createCallbackGoogleSignIn(async () => ({ idToken, displayName, email }))` 로 어댑터를 넘기면 버튼이 활성화되고, 넘기지 않으면 "아직 연결되지 않았어요" 안내만 보여 준다(가짜 로그인 없음).
+- 게스트 토큰도 같은 키체인에 저장되므로 앱을 다시 열면 그대로 이어진다.
+
+## 4. EAS 빌드 (TestFlight / 내부 배포)
 
 ```bash
 npm install -g eas-cli
@@ -90,12 +106,12 @@ eas submit --profile production --platform ios
 PINMAP_API_URL=https://api.example.com eas build --profile production --platform ios
 ```
 
-## 4. 구조
+## 5. 구조
 
 ```
 mobile/
-  App.tsx                      탭(지도·인기 랭킹·추천) + 공유 초안 화면 라우팅
-  app.config.ts               iOS/Android 설정, Share Extension 플러그인, App Group
+  App.tsx                      세션 복원 → 로그인 화면 | 탭(지도·인기 랭킹·추천) + 공유 초안 화면 라우팅
+  app.config.ts               iOS/Android 설정, Share Extension 플러그인, App Group, Sign in with Apple
   eas.json                    development / preview / production(TestFlight)
   index.ts                    registerRootComponent
   src/
@@ -110,6 +126,12 @@ mobile/
     screens/RankingScreen.tsx  인기 랭킹(기간·카테고리 필터, 1탭 내 지도 담기)
     screens/RecommendationScreen.tsx 기분 추천 + 광고 제거 구매 카드
     screens/ReminderSettingsScreen.tsx 근처 알림 설정(반경·조용한 시간·하루 한도·내 주변 확인)
+    screens/LoginScreen.tsx   Apple·Google·체험 로그인, 정책 링크
+    screens/AccountScreen.tsx 로그인 방식·광고 제거·로그아웃·계정 및 모든 데이터 삭제
+    services/authStorage.ts   세션 영속 저장(주입 가능한 SecureStore, 만료·손상 처리)
+    services/session.ts       세션 복원(401 → 로그아웃, 네트워크 오류 → 유지)
+    services/authActions.ts   로그인·로그아웃·계정 삭제 흐름
+    services/authProviders.ts Apple(expo-apple-authentication)·Google(idToken 콜백) 어댑터
     services/nearbyReminder.ts     근처 알림 판정 로직(순수 함수) + 서비스(어댑터 주입)
     services/nearbyReminderNative.ts expo-location·expo-notifications·expo-task-manager 연결
     services/monetization.ts   광고 제거 구매 흐름(상품 ID·가격·영수증 훅)
@@ -122,20 +144,21 @@ mobile/
     utils/mapLinks.ts         카카오·네이버 길찾기 앱 스킴 + 웹 폴백
 ```
 
-## 5. 검사
+## 6. 검사
 
 ```bash
 npm run typecheck   # tsc --noEmit (strict)
-npm test            # node:test — API 클라이언트·공유 입력·중복 저장 가드·근처 알림·길찾기/결제 로직 (95개)
+npm test            # node:test — API 클라이언트·세션 복원·로그인/계정 삭제·공유 입력·중복 저장 가드·근처 알림·길찾기/결제 로직 (124개)
 ```
 
 앱은 네이티브 확장과 시뮬레이터가 필요해 CI(GitHub Actions)에서는 아직 타입·단위 테스트만 돌릴 수 있다.
 `.github/workflows/ci.yml` 은 백엔드 전용이며, 모바일 잡을 추가하려면 워크플로 파일 수정 권한이 필요하다.
 
-## 6. 알려진 한계
+## 7. 알려진 한계
 
-- 인증이 아직 없어 1인 로컬 사용 전제다(공개 배포 전 필수, [로드맵 §7](../docs/ios-app-store-roadmap.md)).
-- 광고 제거 결제는 계정(`users.ad_free`)에 귀속되므로 **로그인이 필요하다**. 로그인 화면이 붙기 전에는 구매 시트가 서버의 `401` 안내를 그대로 보여 준다(결제·검증 엔드포인트와 테스트는 완료).
+- 인증 UI·토큰 저장·계정 삭제는 붙었다(issue #4). 남은 것은 **실기기 빌드에서** Apple 로그인과 삭제 흐름을 눌러 보는 것 — 서명·capability 가 필요해 자동 검사로는 확인할 수 없다.
+- Google 로그인은 host 가 넘기는 idToken 콜백이 비어 있으면 비활성 안내만 보여 준다(expo-auth-session 등 OAuth 연결은 빌드 설정과 함께 붙인다).
+- 광고 제거 결제는 계정(`users.ad_free`)에 귀속되므로 로그인 후에만 적용된다. 로그인 전에는 구매 시트가 서버의 `401` 안내를 보여 준다.
 - AdMob SDK는 아직 붙이지 않았다. `PINMAP_ADMOB_ENABLED=false`(기본)면 광고 대신 '광고 없는 클린 모드' 안내만 보이고, 켜면 배너 자리(광고 배지)만 유지한다.
 - 서버 멱등 키가 없어 중복 저장은 앱 안의 가드로만 막는다.
 - Android 네이티브 지도는 Google Maps 키가 있을 때만 켜지고, 없으면 좌표 기반 도식 지도로 보여 준다(iOS 는 Apple Maps, 키 불필요).

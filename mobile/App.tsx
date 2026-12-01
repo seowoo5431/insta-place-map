@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import * as Linking from 'expo-linking';
 import { StatusBar } from 'expo-status-bar';
 import { ShareIntentProvider } from 'expo-share-intent';
@@ -8,13 +8,15 @@ import { Ionicons } from '@expo/vector-icons';
 
 import { api } from './src/api';
 import { toUserMessage } from './src/api/client';
-import type { Place } from './src/api/types';
+import type { MeResponse, Place } from './src/api/types';
 import { AdBannerSlot } from './src/components/AdBannerSlot';
 import { AdFreeSheet } from './src/components/AdFreeSheet';
 import { PasteLinkSheet } from './src/components/PasteLinkSheet';
 import { useMeta } from './src/hooks/useMeta';
 import { useShareReceiver } from './src/hooks/useShareReceiver';
+import { AccountScreen } from './src/screens/AccountScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
+import { LoginScreen } from './src/screens/LoginScreen';
 import { PlaceDetailScreen } from './src/screens/PlaceDetailScreen';
 import { RankingScreen } from './src/screens/RankingScreen';
 import { RecommendationScreen } from './src/screens/RecommendationScreen';
@@ -28,8 +30,18 @@ import { AD_FREE_PRICE_LABEL, purchaseProviderForPlatform, requestAdFreePurchase
 import { parseCollectionDeepLink, parsePlaceDeepLink } from './src/utils/deepLink';
 import { parseSharedIntent } from './src/utils/shareInput';
 import { getNearbyReminderService } from './src/services/nearbyReminderNative';
+import { createAuthStorage, type AuthStorage, type StoredSession } from './src/services/authStorage';
+import { deleteAccount, deletionMessage, signInWithApple, signInWithGoogle, signInWithGuest, signOut } from './src/services/authActions';
+import { createCallbackGoogleSignIn, createExpoAppleSignIn } from './src/services/authProviders';
+import { restoreSession } from './src/services/session';
 
 type Tab = 'home' | 'rankings' | 'recommend';
+
+/** 앱 시작 → 세션 복원 → (로그인 화면 | 탭 화면) (issue #4). */
+type AuthState =
+  | { status: 'booting' }
+  | { status: 'anonymous' }
+  | { status: 'signedIn'; session: StoredSession };
 
 function Root() {
   const insets = useSafeAreaInsets();
@@ -46,23 +58,124 @@ function Root() {
   // 광고 제거(issue #13): 로그인 계정의 `ad_free`를 읽고, 구매가 끝나면 슬롯이 즉시 사라진다.
   const [adFree, setAdFree] = useState(false);
   const [adFreeOpen, setAdFreeOpen] = useState(false);
+  // 계정(issue #4): 로그인 세션·계정 시트·로그인 화면 안내.
+  const [auth, setAuth] = useState<AuthState>({ status: 'booting' });
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
+  const storage = useMemo<AuthStorage>(() => createAuthStorage(), []);
+  const apple = useMemo(() => createExpoAppleSignIn(), []);
+  // Google 은 앱 밖 OAuth 가 돌려주는 idToken 을 주입한다. 아직 연결 전이면 버튼이 안내만 한다.
+  const google = useMemo(() => createCallbackGoogleSignIn(null), []);
   const reminders = useMemo(() => getNearbyReminderService(), []);
+  const signedIn = auth.status === 'signedIn';
 
+  // 앱 시작 시 키체인의 토큰을 복원하고 `GET /api/auth/me` 로 서버 기준 유효성을 확인한다.
   useEffect(() => {
     let cancelled = false;
-    void api
-      .getMe()
-      .then((me) => {
-        if (!cancelled) setAdFree(Boolean(me.user.ad_free));
-      })
-      .catch(() => undefined); // 로그인 전(401)이면 광고 제거 전 상태로 둔다.
+    void restoreSession(api, storage).then((result) => {
+      if (cancelled) return;
+      if (result.status === 'authenticated' && result.session) {
+        api.setAccessToken(result.session.access_token);
+        setAuth({ status: 'signedIn', session: result.session });
+        setAdFree(Boolean(result.session.user.ad_free));
+      } else {
+        setAuth({ status: 'anonymous' });
+      }
+      if (result.message) setAuthNotice(result.message);
+    });
     return () => {
       cancelled = true;
     };
+  }, [storage]);
+
+  // 어느 요청이든 401(만료·삭제된 계정)이면 저장본을 지우고 로그인 화면으로 안전하게 넘긴다.
+  useEffect(() => {
+    api.setUnauthorizedHandler(() => {
+      void storage.clear().finally(() => {
+        api.setAccessToken(null);
+        setAuth((current) => (current.status === 'signedIn' ? { status: 'anonymous' } : current));
+        setAccountOpen(false);
+        setAdFree(false);
+      });
+    });
+    return () => api.setUnauthorizedHandler(null);
+  }, [storage]);
+
+  const handleApple = useCallback(async (): Promise<string | null> => {
+    try {
+      const session = await signInWithApple(api, storage, apple);
+      if (!session) return null; // 사용자가 로그인 창을 닫음
+      setAuth({ status: 'signedIn', session });
+      setAuthNotice(null);
+      setAdFree(Boolean(session.user.ad_free));
+      setRevision((value) => value + 1);
+      return null;
+    } catch (error) {
+      return toUserMessage(error);
+    }
+  }, [api, apple, storage]);
+
+  const handleGoogle = useCallback(async (): Promise<string | null> => {
+    try {
+      const session = await signInWithGoogle(api, storage, google);
+      if (!session) return null;
+      setAuth({ status: 'signedIn', session });
+      setAuthNotice(null);
+      setAdFree(Boolean(session.user.ad_free));
+      setRevision((value) => value + 1);
+      return null;
+    } catch (error) {
+      return toUserMessage(error);
+    }
+  }, [api, google, storage]);
+
+  const handleGuest = useCallback(async (): Promise<string | null> => {
+    try {
+      const session = await signInWithGuest(api, storage);
+      setAuth({ status: 'signedIn', session });
+      setAuthNotice(null);
+      setAdFree(Boolean(session.user.ad_free));
+      setRevision((value) => value + 1);
+      return null;
+    } catch (error) {
+      return toUserMessage(error);
+    }
+  }, [api, storage]);
+
+  const resetToAnonymous = useCallback((notice: string | null) => {
+    setAccountOpen(false);
+    setAdFree(false);
+    setSelected(null);
+    setPasteOpen(false);
+    setShareMapOpen(false);
+    setRemindersOpen(false);
+    setSharedSlug(null);
+    setTab('home');
+    setAuthNotice(notice);
+    setAuth({ status: 'anonymous' });
   }, []);
 
-  const purchaseAdFree = useCallback(async (): Promise<string | null> => {
+  const handleSignOut = useCallback(async () => {
+    await signOut(api, storage);
+    resetToAnonymous(null);
+  }, [api, resetToAnonymous, storage]);
+
+  const handleDeleteAccount = useCallback(async (): Promise<string | null> => {
     try {
+      const result = await deleteAccount(api, storage);
+      resetToAnonymous(deletionMessage(result));
+      return null;
+    } catch (error) {
+      return toUserMessage(error);
+    }
+  }, [api, resetToAnonymous, storage]);
+
+  // 계정 화면이 서버에서 읽은 최신 계정 정보로 광고 제거 표시를 맞춘다.
+  const handleUserLoaded = useCallback((me: MeResponse) => {
+    setAdFree(Boolean(me.user.ad_free));
+  }, []);
+
+  const purchaseAdFree = useCallback(async (): Promise<string | null> => {    try {
       const provider = purchaseProviderForPlatform(Platform.OS);
       const result = await requestAdFreePurchase(api, provider);
       setAdFree(Boolean(result.ad_free));
@@ -97,9 +210,9 @@ function Root() {
     };
   }, [reminders]);
 
-  // 저장 장소가 바뀌면 지오펜스를 다시 등록한다(꺼져 있으면 아무 것도 하지 않는다).
+  // 저장 장소가 바뀌면 지오펜스를 다시 등록한다(꺼져 있거나 로그인 전이면 아무 것도 하지 않는다).
   useEffect(() => {
-    if (!remindersEnabled) return;
+    if (!remindersEnabled || !signedIn) return;
     let cancelled = false;
     void api
       .listPlaces({ limit: 500 })
@@ -108,7 +221,7 @@ function Root() {
     return () => {
       cancelled = true;
     };
-  }, [api, reminders, remindersEnabled, revision]);
+  }, [api, reminders, remindersEnabled, revision, signedIn]);
 
   // 공유 링크(pinmap://m/{slug}, https://…/m/{slug})로 들어오면 코스 미리보기를 연다.
   const incomingUrl = Linking.useURL();
@@ -147,6 +260,28 @@ function Root() {
     setSelected((current) => (current && current.id === id ? null : current));
     setRevision((value) => value + 1);
   }, []);
+
+  if (auth.status === 'booting') {
+    return (
+      <View style={styles.boot}>
+        <ActivityIndicator color={colors.accent} />
+        <Text style={styles.bootText}>로그인을 확인하고 있어요</Text>
+      </View>
+    );
+  }
+
+  if (auth.status === 'anonymous') {
+    return (
+      <LoginScreen
+        apple={apple}
+        google={google}
+        notice={authNotice}
+        onApple={handleApple}
+        onGoogle={handleGoogle}
+        onGuest={handleGuest}
+      />
+    );
+  }
 
   const showTabs = !selected && !share.isActive && !shareMapOpen && !sharedSlug && !remindersOpen;
 
@@ -216,6 +351,7 @@ function Root() {
               onOpenShare={() => setPasteOpen(true)}
               onShareMap={() => setShareMapOpen(true)}
               onOpenReminders={() => setRemindersOpen(true)}
+              onOpenAccount={() => setAccountOpen(true)}
               remindersEnabled={remindersEnabled}
             />
           ) : tab === 'rankings' ? (
@@ -270,6 +406,21 @@ function Root() {
       ) : null}
 
       <PasteLinkSheet visible={pasteOpen} onClose={() => setPasteOpen(false)} onSubmit={handlePasted} />
+      <AccountScreen
+        visible={accountOpen}
+        api={api}
+        user={auth.session.user}
+        adFree={adFree}
+        priceLabel={meta?.monetization?.ad_free.price_label ?? AD_FREE_PRICE_LABEL}
+        onClose={() => setAccountOpen(false)}
+        onOpenAdFree={() => {
+          setAccountOpen(false);
+          setAdFreeOpen(true);
+        }}
+        onSignOut={handleSignOut}
+        onDeleteAccount={handleDeleteAccount}
+        onUserLoaded={handleUserLoaded}
+      />
       <AdFreeSheet
         visible={adFreeOpen}
         adFree={adFree}
@@ -296,6 +447,8 @@ export default function App() {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   tabContent: { flex: 1 },
+  boot: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.sm, backgroundColor: colors.bg },
+  bootText: { ...typography.small, color: colors.inkFaint },
   tabBar: {
     flexDirection: 'row',
     backgroundColor: colors.surface,

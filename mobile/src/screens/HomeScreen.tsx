@@ -32,6 +32,8 @@ export interface HomeScreenProps {
   onShareMap: () => void;
   /** 근처 알림 설정(issue #12). */
   onOpenReminders: () => void;
+  /** 계정 관리·로그아웃·계정 삭제(issue #4). */
+  onOpenAccount: () => void;
   /** 근처 알림이 켜져 있으면 종 아이콘에 점을 표시한다. */
   remindersEnabled?: boolean;
 }
@@ -46,6 +48,7 @@ export function HomeScreen({
   onOpenShare,
   onShareMap,
   onOpenReminders,
+  onOpenAccount,
   remindersEnabled = false,
 }: HomeScreenProps) {
   const insets = useSafeAreaInsets();
@@ -79,6 +82,14 @@ export function HomeScreen({
             </Text>
           </View>
           <View style={styles.headerButtons}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="계정"
+              onPress={onOpenAccount}
+              style={styles.shareMapButton}
+            >
+              <Ionicons name="person-circle-outline" size={20} color={colors.inkSoft} />
+            </Pressable>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={remindersEnabled ? '근처 알림 켜짐, 설정 열기' : '근처 알림 설정'}
