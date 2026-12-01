@@ -227,9 +227,11 @@ def clear_jwks_cache() -> None:
 
 
 def _fetch_jwks(url: str) -> dict[str, Any]:
-    import httpx  # 지연 임포트: 오프라인 테스트에서 네트워크 의존을 만들지 않는다.
+    # 지연 임포트: 오프라인 테스트에서 네트워크 의존을 만들지 않는다.
+    # 타임아웃·전송 오류·5xx만 짧게 재시도하고, 4xx는 곧바로 실패로 돌린다.
+    from .http_retry import get_with_retry
 
-    response = httpx.get(url, timeout=5.0)
+    response = get_with_retry(url, timeout=5.0)
     response.raise_for_status()
     body = response.json()
     if not isinstance(body, dict):

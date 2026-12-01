@@ -1,0 +1,68 @@
+"""외부 HTTP GET 공통 재시도(tenacity): 일시 오류만 짧게 다시 시도한다.
+
+- 재시도 대상: 전송 오류(`httpx.TransportError` — 타임아웃·연결 실패·프로토콜 오류)와 5xx 응답
+- 재시도 안 함: 4xx(401·403·404·429 …). 키·요청·한도 문제라 다시 보내도 결과가 같다.
+- 최대 3회(첫 시도 + 2회), 대기 합계는 1초 안팎(지수 백오프 + 지터). 요청 스레드를 오래
+  붙잡지 않도록 짧게 잡는다. 각 시도의 타임아웃은 호출부가 준 값을 그대로 쓴다.
+- 5xx가 끝까지 이어지면 **마지막 응답을 그대로 돌려준다**. 호출부의 기존 4xx/5xx 분기
+  (`ProviderError("server")`, `reason: "http"`, `raise_for_status()` -> AuthError)를 바꾸지 않는다.
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable
+from typing import Any
+
+RETRY_ATTEMPTS = 3  # 첫 시도 + 재시도 2회
+RETRY_WAIT_MULTIPLIER = 0.1  # 1차 0.1초, 2차 0.2초 수준(지터 최대 0.1초)
+RETRY_WAIT_MAX = 0.5
+RETRY_WAIT_JITTER = 0.1
+RETRYABLE_STATUS_MIN = 500
+
+_SLEEP: Callable[[float], None] = time.sleep
+
+
+class TransientStatusError(Exception):
+    """5xx 응답을 재시도 신호로만 쓰는 내부 예외. 이 모듈 밖으로 새지 않는다."""
+
+    def __init__(self, response: Any) -> None:
+        super().__init__(f"HTTP {getattr(response, 'status_code', '?')}")
+        self.response = response
+
+
+def is_retryable_status(status_code: int) -> bool:
+    """5xx만 일시 오류로 본다(4xx는 재시도하지 않는다)."""
+    return status_code >= RETRYABLE_STATUS_MIN
+
+
+def get_with_retry(url: str, *, attempts: int | None = None, **kwargs: Any) -> Any:
+    """`httpx.get`에 일시 오류 재시도를 붙인 버전.
+
+    전송 오류가 재시도 후에도 남으면 그 예외를 그대로 올리고, 5xx만 남으면 마지막 응답을
+    돌려준다. 그 밖의 예외·응답은 재시도 없이 즉시 전달한다(4xx 포함).
+    """
+    import httpx
+    from tenacity import Retrying, retry_if_exception_type, stop_after_attempt, wait_exponential_jitter
+
+    def send() -> Any:
+        response = httpx.get(url, **kwargs)
+        if is_retryable_status(response.status_code):
+            raise TransientStatusError(response)
+        return response
+
+    retryer = Retrying(
+        stop=stop_after_attempt(attempts or RETRY_ATTEMPTS),
+        wait=wait_exponential_jitter(
+            multiplier=RETRY_WAIT_MULTIPLIER,
+            max=RETRY_WAIT_MAX,
+            jitter=RETRY_WAIT_JITTER,
+        ),
+        retry=retry_if_exception_type((httpx.TransportError, TransientStatusError)),
+        sleep=_SLEEP,
+        reraise=True,
+    )
+    try:
+        return retryer(send)
+    except TransientStatusError as exc:  # 재시도해도 5xx → 마지막 응답으로 기존 분기를 유지
+        return exc.response
