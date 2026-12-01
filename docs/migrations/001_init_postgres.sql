@@ -9,6 +9,8 @@
 -- - `places.owner_id`는 `users.id`를 가리키며, 계정 삭제 시 장소도 함께 지워진다.
 -- - `places.canonical_place_key`는 같은 가게를 여러 사용자가 저장해도 한 줄로 집계하기 위한 키다.
 --   `kakao:{id}` / `naver:{id}` / `norm:{이름}:{지역}` (앱이 채운다).
+-- - `shared_collections`는 공유 지도·코스(issue #11)다. `slug`가 링크의 열쇠(`/m/{slug}`)이고,
+--   장소는 `place_ids_json`(JSON 배열)에 id로만 담는다. 메모·별점은 `include_notes=1`일 때만 나간다.
 -- - 이 파일은 `app/db.py`의 POSTGRES_SCHEMA와 같은 내용이어야 한다.
 --   `pytest tests/test_db.py`가 두 벌이 어긋나지 않는지 검사한다.
 -- - 기존 SQLite 데이터를 옮길 때는 `scripts/copy_sqlite_to_postgres.py`를 쓴다(같은 폴더 README 참고).
@@ -52,6 +54,22 @@ CREATE INDEX IF NOT EXISTS idx_places_owner ON places(owner_id, created_at DESC)
 CREATE INDEX IF NOT EXISTS idx_places_status ON places(status);
 CREATE INDEX IF NOT EXISTS idx_places_created ON places(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_places_canonical ON places(canonical_place_key);
+
+CREATE TABLE IF NOT EXISTS shared_collections (
+    id             TEXT PRIMARY KEY,
+    slug           TEXT NOT NULL,
+    owner_id       TEXT REFERENCES users(id) ON DELETE CASCADE,
+    title          TEXT NOT NULL,
+    description    TEXT,
+    region         TEXT,
+    place_ids_json TEXT NOT NULL DEFAULT '[]',
+    include_notes  INTEGER NOT NULL DEFAULT 0,
+    view_count     INTEGER NOT NULL DEFAULT 0,
+    clone_count    INTEGER NOT NULL DEFAULT 0,
+    created_at     TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_shared_slug ON shared_collections(slug);
+CREATE INDEX IF NOT EXISTS idx_shared_owner ON shared_collections(owner_id, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS geocode_cache (
     key        TEXT PRIMARY KEY,

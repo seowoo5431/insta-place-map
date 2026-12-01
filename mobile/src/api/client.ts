@@ -1,7 +1,10 @@
 import type {
   AuthResponse,
   Category,
+  CloneCollectionResponse,
+  CreateCollectionPayload,
   DeleteAccountResponse,
+  DeleteCollectionResponse,
   ExtractResponse,
   HealthResponse,
   ListPlacesQuery,
@@ -14,8 +17,10 @@ import type {
   PlaceSearchResponse,
   RankingsQuery,
   RankingsResponse,
+  ListCollectionsResponse,
   RankingSaveResponse,
   RecommendationsResponse,
+  SharedCollection,
 } from './types';
 
 /** fetch 를 그대로 쓰지 않고 최소한의 모양만 의존한다(테스트에서 가짜 구현 주입). */
@@ -138,6 +143,16 @@ export interface ApiClient {
   rankings(query?: RankingsQuery, options?: RequestOptions): Promise<RankingsResponse>;
   /** 랭킹 항목을 내 지도에 1탭으로 담는다(멱등: 이미 있으면 `created=false`). */
   saveFromRanking(key: string, options?: RequestOptions): Promise<RankingSaveResponse>;
+  /** 내 지도·코스를 공유 링크로 만든다. */
+  createCollection(payload: CreateCollectionPayload, options?: RequestOptions): Promise<SharedCollection>;
+  /** 내가 만든 공유 링크 목록(최신 순). */
+  listCollections(options?: RequestOptions): Promise<ListCollectionsResponse>;
+  /** 공유된 지도를 열람한다(로그인 없이도 가능). */
+  getCollection(slug: string, options?: RequestOptions): Promise<SharedCollection>;
+  /** 공유 폐기(소유자만). */
+  deleteCollection(slug: string, options?: RequestOptions): Promise<DeleteCollectionResponse>;
+  /** 공유된 코스를 내 지도에 통째로 담는다(중복은 건너뛴다). */
+  cloneCollection(slug: string, options?: RequestOptions): Promise<CloneCollectionResponse>;
   loginGuest(displayName?: string | null, options?: RequestOptions): Promise<AuthResponse>;
   loginApple(identityToken: string, options?: AuthOptions): Promise<AuthResponse>;
   loginGoogle(idToken: string, options?: AuthOptions): Promise<AuthResponse>;
@@ -280,6 +295,33 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       ),
     saveFromRanking: (key, opts) =>
       request<RankingSaveResponse>(`/api/rankings/${encodeURIComponent(key)}/save`, {
+        method: 'POST',
+        signal: opts?.signal,
+      }),
+    createCollection: (payload, opts) =>
+      request<SharedCollection>('/api/collections', {
+        method: 'POST',
+        body: {
+          title: payload.title,
+          description: payload.description ?? null,
+          region: payload.region ?? null,
+          tag: payload.tag ?? null,
+          category: payload.category ?? null,
+          place_ids: payload.place_ids ?? [],
+          include_notes: payload.include_notes ?? false,
+        },
+        signal: opts?.signal,
+      }),
+    listCollections: (opts) => request<ListCollectionsResponse>('/api/collections', { signal: opts?.signal }),
+    getCollection: (slug, opts) =>
+      request<SharedCollection>(`/api/collections/${encodeURIComponent(slug)}`, { signal: opts?.signal }),
+    deleteCollection: (slug, opts) =>
+      request<DeleteCollectionResponse>(`/api/collections/${encodeURIComponent(slug)}`, {
+        method: 'DELETE',
+        signal: opts?.signal,
+      }),
+    cloneCollection: (slug, opts) =>
+      request<CloneCollectionResponse>(`/api/collections/${encodeURIComponent(slug)}/clone`, {
         method: 'POST',
         signal: opts?.signal,
       }),

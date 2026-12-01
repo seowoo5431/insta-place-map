@@ -12,11 +12,11 @@ from typing import Annotated, Any
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, auth, db
+from . import __version__, auth, db, share_page
 from .models import (
     AppleLoginRequest,
     ExtractRequest,
@@ -25,6 +25,7 @@ from .models import (
     PlaceCreate,
     PlaceUpdate,
     RankingSaveRequest,
+    SharedCollectionCreate,
     runnable_input,
 )
 from .services import extractor, geocode, recommender
@@ -78,6 +79,21 @@ def auth_context(
         # `Basic …` 처럼 다른 스킴이 오면 조용히 익명으로 처리하지 않고 형식을 알려 준다.
         raise api_error(401, "invalid_token", "Authorization 헤더는 `Bearer <token>` 형식이어야 해요.")
     return auth.authenticate(token)
+
+
+def optional_auth_context(
+    request: Request,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
+) -> auth.AuthContext:
+    """공개 엔드포인트용 인증 의존성.
+
+    공유 링크(`/api/collections/{slug}`)는 **로그인 전에도 열려야** 한다. 토큰이 없거나
+    만료·위조되어도 익명 범위로 계속 진행한다(개인화 정보만 빠진다).
+    """
+    try:
+        return auth_context(request, credentials)
+    except (auth.AuthError, HTTPException):
+        return auth.AuthContext()
 
 
 def require_user(ctx: auth.AuthContext) -> dict[str, Any]:
@@ -482,6 +498,211 @@ def _save_ranking_item(canonical_key: str, ctx: auth.AuthContext) -> JSONRespons
 
 
 # --------------------------------------------------------------------------- #
+# 공유 지도·코스 (issue #11): 링크 한 줄로 보내고, 받은 사람이 통째로 담는다
+# --------------------------------------------------------------------------- #
+SHARE_NOT_FOUND_MESSAGE = "공유 링크를 찾을 수 없어요. 폐기되었거나 주소가 잘못됐어요."
+
+
+def _collection_source_places(payload: SharedCollectionCreate, owner_id: str | None) -> list[dict[str, Any]]:
+    """공유할 장소를 고른다: 손으로 고른 `place_ids`가 있으면 그 목록, 없으면 필터 결과 전체.
+
+    어느 쪽이든 요청자(소유자) 범위 안의 장소만 고를 수 있다.
+    """
+    if payload.place_ids:
+        places = []
+        for place_id in payload.place_ids:
+            place = db.get_place(place_id, owner_id=owner_id)
+            if place and not place.get("is_sample"):
+                places.append(place)
+        return places
+    return db.list_places(
+        tag=payload.tag,
+        category=payload.category,
+        region=payload.region,
+        sort="recent",
+        limit=500,
+        owner_id=owner_id,
+        include_samples=False,
+    )
+
+
+def _collection_region(requested: str | None, places: list[dict[str, Any]]) -> str | None:
+    """지역을 안 줬는데 장소가 모두 한 동네면 그 동네를 대표 지역으로 삼는다."""
+    if requested:
+        return requested
+    regions = {place["region"] for place in places if place.get("region")}
+    return regions.pop() if len(regions) == 1 else None
+
+
+def shared_place_view(
+    place: dict[str, Any],
+    *,
+    my_place_id: str | None = None,
+    include_notes: bool = False,
+) -> dict[str, Any]:
+    """공유 페이지에 나가는 장소 정보. 메모·별점은 공유자가 허용했을 때만 담는다."""
+    view = {
+        "id": place["id"],
+        "name": place["name"],
+        "region": place["region"],
+        "address": place["address"],
+        "category": place["category"],
+        "menus": place["menus"],
+        "summary": place["summary"],
+        "tags": place["tags"],
+        "lat": place["lat"],
+        "lng": place["lng"],
+        "coord_accuracy": place["coord_accuracy"],
+        "station": place["station"],
+        "source_url": place["source_url"],
+        "source_platform": place["source_platform"],
+        "has_coords": place.get("lat") is not None and place.get("lng") is not None,
+        "coord_label": geocode.format_coord(place.get("lat"), place.get("lng")),
+        "already_saved": bool(my_place_id),
+        "my_place_id": my_place_id or None,
+        "note": place["note"] if include_notes else None,
+        "rating": place["rating"] if include_notes else None,
+    }
+    return view
+
+
+def _share_links(collection: dict[str, Any], base_url: str) -> dict[str, Any]:
+    """공유 코드 + 상대/절대 주소. 응답 어디에도 소유자 식별자는 넣지 않는다."""
+    slug = collection["slug"]
+    return {
+        "slug": slug,
+        "url": f"/m/{slug}",
+        "share_url": share_page.share_url(base_url, slug),
+        "deep_link": f"pinmap://m/{slug}",
+    }
+
+
+def _collection_summary(collection: dict[str, Any], base_url: str) -> dict[str, Any]:
+    return {
+        "title": collection["title"],
+        "description": collection["description"],
+        "region": collection["region"],
+        "place_count": collection["place_count"],
+        "include_notes": collection["include_notes"],
+        "view_count": collection["view_count"],
+        "clone_count": collection["clone_count"],
+        "created_at": collection["created_at"],
+        **_share_links(collection, base_url),
+    }
+
+
+def _collection_items(
+    collection: dict[str, Any], places: list[dict[str, Any]], owner_id: str | None
+) -> list[dict[str, Any]]:
+    keys = [place["canonical_place_key"] for place in places if place.get("canonical_place_key")]
+    saved = db.saved_place_ids(keys, owner_id=owner_id)
+    return [
+        shared_place_view(
+            place,
+            my_place_id=saved.get(place["canonical_place_key"]) if place.get("canonical_place_key") else None,
+            include_notes=collection["include_notes"],
+        )
+        for place in places
+    ]
+
+
+@app.post("/api/collections", status_code=201, tags=["share"])
+def create_collection(
+    payload: SharedCollectionCreate,
+    request: Request,
+    ctx: Annotated[auth.AuthContext, Depends(auth_context)],
+) -> dict[str, Any]:
+    """내 저장 장소(전체 또는 고른 코스)로 공유 지도/코스를 만들고 공유 코드를 준다."""
+    places = _collection_source_places(payload, ctx.owner_id)
+    if not places:
+        raise api_error(
+            400,
+            "empty_collection",
+            "공유할 장소가 없어요. 먼저 장소를 저장하거나 다른 지역·태그를 골라 주세요.",
+        )
+    collection = db.create_shared_collection(
+        owner_id=ctx.owner_id,
+        title=payload.title,
+        place_ids=[place["id"] for place in places],
+        description=payload.description,
+        region=_collection_region(payload.region, places),
+        include_notes=payload.include_notes,
+    )
+    base_url = str(request.base_url)
+    return {
+        **_collection_summary(collection, base_url),
+        "items": _collection_items(collection, db.collection_places(collection), ctx.owner_id),
+    }
+
+
+@app.get("/api/collections", tags=["share"])
+def list_collections(
+    request: Request,
+    ctx: Annotated[auth.AuthContext, Depends(auth_context)],
+) -> dict[str, Any]:
+    """내가 만든 공유 링크 목록(최신 순)."""
+    base_url = str(request.base_url)
+    items = [_collection_summary(item, base_url) for item in db.list_shared_collections(ctx.owner_id)]
+    return {"items": items, "total": len(items)}
+
+
+@app.get("/api/collections/{slug}", tags=["share"])
+def get_collection(
+    slug: str,
+    request: Request,
+    ctx: Annotated[auth.AuthContext, Depends(optional_auth_context)],
+) -> dict[str, Any]:
+    """공유된 지도 열람(비로그인 가능). 공유자가 허용한 장소 정보만 나간다."""
+    collection = db.get_shared_collection(slug)
+    if collection is None:
+        raise api_error(404, "share_not_found", SHARE_NOT_FOUND_MESSAGE)
+    places = db.collection_places(collection)
+    # 소유자가 자기 링크를 미리 볼 때는 열람 수를 올리지 않는다.
+    if ctx.owner_id != collection.get("owner_id"):
+        db.increment_shared_collection(slug, "view_count")
+        collection["view_count"] += 1
+    return {
+        **_collection_summary(collection, str(request.base_url)),
+        "items": _collection_items(collection, places, ctx.owner_id),
+    }
+
+
+@app.delete("/api/collections/{slug}", tags=["share"])
+def delete_collection(slug: str, ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, Any]:
+    """공유 폐기. 소유자만 지울 수 있고, 지운 링크는 곧바로 404가 된다."""
+    if not db.delete_shared_collection(slug, owner_id=ctx.owner_id):
+        raise api_error(404, "share_not_found", SHARE_NOT_FOUND_MESSAGE)
+    return {"deleted": True, "slug": slug}
+
+
+@app.post("/api/collections/{slug}/clone", tags=["share"])
+def clone_collection(
+    slug: str,
+    ctx: Annotated[auth.AuthContext, Depends(auth_context)],
+) -> dict[str, Any]:
+    """공유된 코스를 내 지도에 통째로 담는다(멱등: 이미 있는 장소는 건너뛴다)."""
+    result = db.clone_shared_collection(slug, owner_id=ctx.owner_id)
+    if result is None:
+        raise api_error(404, "share_not_found", SHARE_NOT_FOUND_MESSAGE)
+    created = result["created_count"]
+    skipped = result["skipped_count"]
+    if created:
+        message = f"{created}곳을 내 지도에 담았어요" + (f" ({skipped}곳은 이미 있어요)" if skipped else "")
+    elif skipped:
+        message = f"이미 내 지도에 모두 있어요 ({skipped}곳)"
+    else:
+        message = "공유된 장소가 없어 담을 내용이 없어요."
+    return {
+        "slug": slug,
+        "created_count": created,
+        "skipped_count": skipped,
+        "total": created + skipped,
+        "message": message,
+        "places": [place_view(place) for place in result["places"]],
+    }
+
+
+# --------------------------------------------------------------------------- #
 # 화면 (웹 UI + iOS Share Extension 딥링크)
 # --------------------------------------------------------------------------- #
 def _index_response() -> FileResponse:
@@ -499,6 +720,25 @@ def index() -> FileResponse:
 def share(url: str | None = None, text: str | None = None, title: str | None = None) -> FileResponse:
     """iOS Share Extension이 여는 딥링크. 쿼리는 프론트에서 읽어 자동 추출한다."""
     return _index_response()
+
+
+@app.get("/m/{slug}", include_in_schema=False, response_class=HTMLResponse)
+def shared_map_page(slug: str, request: Request):
+    """카카오톡·인스타 미리보기용 공유 페이지. 서버가 OG 메타 태그를 채워 내려준다."""
+    collection = db.get_shared_collection(slug)
+    if collection is None:
+        return HTMLResponse(
+            share_page.render_missing_page(str(request.base_url)), status_code=404
+        )
+    places = db.collection_places(collection)
+    db.increment_shared_collection(slug, "view_count")
+    html_body = share_page.render_share_page(
+        collection,
+        places,
+        base_url=str(request.base_url),
+        include_notes=collection["include_notes"],
+    )
+    return HTMLResponse(html_body)
 
 
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")

@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import secrets
 import sqlite3
 import time
 import unicodedata
@@ -69,6 +70,19 @@ CREATE TABLE IF NOT EXISTS places (
     created_at          TEXT NOT NULL,
     updated_at          TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS shared_collections (
+    id             TEXT PRIMARY KEY,
+    slug           TEXT NOT NULL,
+    owner_id       TEXT,
+    title          TEXT NOT NULL,
+    description    TEXT,
+    region         TEXT,
+    place_ids_json TEXT NOT NULL DEFAULT '[]',
+    include_notes  INTEGER NOT NULL DEFAULT 0,
+    view_count     INTEGER NOT NULL DEFAULT 0,
+    clone_count    INTEGER NOT NULL DEFAULT 0,
+    created_at     TEXT NOT NULL
+);
 """
 
 SCHEMA_INDEXES = """
@@ -77,6 +91,8 @@ CREATE INDEX IF NOT EXISTS idx_places_owner ON places(owner_id, created_at DESC)
 CREATE INDEX IF NOT EXISTS idx_places_status ON places(status);
 CREATE INDEX IF NOT EXISTS idx_places_created ON places(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_places_canonical ON places(canonical_place_key);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_shared_slug ON shared_collections(slug);
+CREATE INDEX IF NOT EXISTS idx_shared_owner ON shared_collections(owner_id, created_at DESC);
 """
 
 CACHE_SCHEMA = """
@@ -139,6 +155,22 @@ CREATE INDEX IF NOT EXISTS idx_places_owner ON places(owner_id, created_at DESC)
 CREATE INDEX IF NOT EXISTS idx_places_status ON places(status);
 CREATE INDEX IF NOT EXISTS idx_places_created ON places(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_places_canonical ON places(canonical_place_key);
+
+CREATE TABLE IF NOT EXISTS shared_collections (
+    id             TEXT PRIMARY KEY,
+    slug           TEXT NOT NULL,
+    owner_id       TEXT REFERENCES users(id) ON DELETE CASCADE,
+    title          TEXT NOT NULL,
+    description    TEXT,
+    region         TEXT,
+    place_ids_json TEXT NOT NULL DEFAULT '[]',
+    include_notes  INTEGER NOT NULL DEFAULT 0,
+    view_count     INTEGER NOT NULL DEFAULT 0,
+    clone_count    INTEGER NOT NULL DEFAULT 0,
+    created_at     TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_shared_slug ON shared_collections(slug);
+CREATE INDEX IF NOT EXISTS idx_shared_owner ON shared_collections(owner_id, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS geocode_cache (
     key        TEXT PRIMARY KEY,
@@ -491,7 +523,7 @@ def reset_db() -> None:
     """테스트용: 파일(또는 테이블)을 지우고 다시 만든다."""
     if database_url():
         with get_conn() as conn:
-            for table in ("places", "users", "geocode_cache"):
+            for table in ("places", "shared_collections", "users", "geocode_cache"):
                 conn.execute(f"DROP TABLE IF EXISTS {table}")
         init_db()
         return
@@ -601,13 +633,24 @@ def upsert_user(
 
 
 def delete_user(user_id: str) -> dict[str, int]:
-    """계정과 그 계정이 저장한 장소를 한 트랜잭션으로 지운다(App Store 계정 삭제 요구)."""
+    """계정과 그 계정이 저장한 장소·공유 링크를 한 트랜잭션으로 지운다(App Store 계정 삭제 요구).
+
+    계정을 지우면 그 사람이 만든 공유 링크(`/m/{slug}`)도 폐기된다(링크가 살아 있으면
+    남은 장소 정보가 계속 노출되기 때문).
+    """
     with get_conn() as conn:
         places_deleted = conn.execute("DELETE FROM places WHERE owner_id = ?", (user_id,)).rowcount or 0
+        collections_deleted = (
+            conn.execute("DELETE FROM shared_collections WHERE owner_id = ?", (user_id,)).rowcount or 0
+        )
         users_deleted = conn.execute("DELETE FROM users WHERE id = ?", (user_id,)).rowcount or 0
     if places_deleted:
         _bump_ranking_generation()
-    return {"places_deleted": places_deleted, "users_deleted": users_deleted}
+    return {
+        "places_deleted": places_deleted,
+        "collections_deleted": collections_deleted,
+        "users_deleted": users_deleted,
+    }
 
 
 # --------------------------------------------------------------------------- #
@@ -663,22 +706,29 @@ def list_places(
     tag: str | None = None,
     status: str | None = None,
     category: str | None = None,
+    region: str | None = None,
     q: str | None = None,
     sort: str = "recent",
     limit: int = 200,
     owner_id: str | None = None,
+    include_samples: bool = True,
 ) -> list[dict[str, Any]]:
     where: list[str] = []
     params: list[Any] = []
     owner_clause, owner_params = _owner_where(owner_id)
     where.append(owner_clause)
     params.extend(owner_params)
+    if not include_samples:
+        where.append("is_sample = 0")
     if tag and tag not in ("전체", "all"):
         where.append("tags LIKE ?")
         params.append(f'%"{tag}"%')
     if status in ("before", "visited"):
         where.append("status = ?")
         params.append(status)
+    if region:
+        where.append("region = ?")
+        params.append(region)
     if category:
         where.append("category = ?")
         params.append(category)
@@ -984,7 +1034,8 @@ def saved_place_ids(keys: list[str], owner_id: str | None = None) -> dict[str, s
     placeholders = ", ".join("?" for _ in keys)
     with get_conn() as conn:
         rows = conn.execute(
-            f"SELECT id, canonical_place_key FROM places WHERE canonical_place_key IN ({placeholders}) AND {owner_clause}",
+            f"SELECT id, canonical_place_key FROM places "
+            f"WHERE canonical_place_key IN ({placeholders}) AND {owner_clause} AND is_sample = 0",
             [*keys, *owner_params],
         ).fetchall()
     return {row["canonical_place_key"]: row["id"] for row in rows}
@@ -1037,3 +1088,209 @@ def save_from_ranking(canonical_key: str, owner_id: str | None = None) -> dict[s
         )
         conn.commit()
     return {"place": place, "created": True}
+
+
+# --------------------------------------------------------------------------- #
+# 공유 지도·코스 (issue #11)
+# --------------------------------------------------------------------------- #
+# 짧은 공유 코드. 헷갈리는 글자(0/o/1/l/i)를 뺀 알파벳 31자 × 8자리 ≈ 40비트.
+SHARE_SLUG_ALPHABET = "23456789abcdefghjkmnpqrstuvwxyz"
+SHARE_SLUG_LENGTH = 8
+SHARE_MAX_PLACES = 500
+SHARE_TITLE_MAX = 60
+
+
+def make_share_slug(length: int = SHARE_SLUG_LENGTH) -> str:
+    """추측하기 어려운 짧은 공유 코드. 링크를 아는 사람만 열람할 수 있는 유일한 열쇠다."""
+    return "".join(secrets.choice(SHARE_SLUG_ALPHABET) for _ in range(length))
+
+
+def _row_to_collection(row: Any) -> dict[str, Any]:
+    item = dict(row)
+    try:
+        item["place_ids"] = json.loads(item.pop("place_ids_json") or "[]")
+    except json.JSONDecodeError:
+        item["place_ids"] = []
+    item["include_notes"] = bool(item.get("include_notes"))
+    item["place_count"] = len(item["place_ids"])
+    item["view_count"] = int(item.get("view_count") or 0)
+    item["clone_count"] = int(item.get("clone_count") or 0)
+    return item
+
+
+def create_shared_collection(
+    *,
+    owner_id: str | None,
+    title: str,
+    place_ids: Iterable[str],
+    description: str | None = None,
+    region: str | None = None,
+    include_notes: bool = False,
+) -> dict[str, Any]:
+    """공유 지도/코스를 만든다. 장소는 id 목록으로 기억해 두고 열람할 때 최신 정보로 채운다."""
+    ids = [str(place_id) for place_id in place_ids][:SHARE_MAX_PLACES]
+    slug = ""
+    for _ in range(6):
+        candidate = make_share_slug()
+        if get_shared_collection(candidate) is None:
+            slug = candidate
+            break
+    if not slug:
+        raise RuntimeError("공유 코드를 만들지 못했어요. 잠시 뒤 다시 시도해 주세요.")
+
+    payload = {
+        "id": f"sc_{uuid.uuid4().hex[:10]}",
+        "slug": slug,
+        "owner_id": owner_id,
+        "title": title.strip()[:SHARE_TITLE_MAX],
+        "description": (description or "").strip()[:200] or None,
+        "region": (region or "").strip()[:40] or None,
+        "place_ids_json": _dump(ids),
+        "include_notes": int(bool(include_notes)),
+        "created_at": _now(),
+    }
+    with get_conn() as conn:
+        conn.execute(
+            """
+            INSERT INTO shared_collections (id, slug, owner_id, title, description, region,
+                                            place_ids_json, include_notes, view_count, clone_count, created_at)
+            VALUES (:id, :slug, :owner_id, :title, :description, :region,
+                    :place_ids_json, :include_notes, 0, 0, :created_at)
+            """,
+            payload,
+        )
+    created = get_shared_collection(slug)
+    assert created is not None
+    return created
+
+
+def get_shared_collection(slug: str) -> dict[str, Any] | None:
+    """공유 코드로 찾는다. 소유자 범위를 보지 않는다(링크를 아는 사람은 누구나 열람)."""
+    code = (slug or "").strip()
+    if not code:
+        return None
+    with get_conn() as conn:
+        row = conn.execute("SELECT * FROM shared_collections WHERE slug = ?", (code,)).fetchone()
+    return _row_to_collection(row) if row else None
+
+
+def list_shared_collections(owner_id: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
+    """내가 만든 공유 링크 목록(최신 순)."""
+    owner_clause, owner_params = _owner_where(owner_id)
+    with get_conn() as conn:
+        rows = conn.execute(
+            f"SELECT * FROM shared_collections WHERE {owner_clause} ORDER BY created_at DESC LIMIT ?",
+            [*owner_params, int(limit)],
+        ).fetchall()
+    return [_row_to_collection(row) for row in rows]
+
+
+def delete_shared_collection(slug: str, owner_id: str | None = None) -> bool:
+    """소유자만 폐기할 수 있다. 폐기한 링크는 곧바로 404가 된다."""
+    owner_clause, owner_params = _owner_where(owner_id)
+    with get_conn() as conn:
+        cur = conn.execute(
+            f"DELETE FROM shared_collections WHERE slug = ? AND {owner_clause}", [slug, *owner_params]
+        )
+        conn.commit()
+        return cur.rowcount > 0
+
+
+def increment_shared_collection(slug: str, field: str = "view_count") -> None:
+    """열람·담기 횟수. 집계용 숫자일 뿐 개인 식별자와는 무관하다."""
+    if field not in {"view_count", "clone_count"}:
+        raise ValueError(f"지원하지 않는 카운터: {field}")
+    with get_conn() as conn:
+        conn.execute(f"UPDATE shared_collections SET {field} = {field} + 1 WHERE slug = ?", (slug,))
+
+
+def collection_places(collection: dict[str, Any]) -> list[dict[str, Any]]:
+    """공유된 장소들의 최신 정보(저장한 순서 유지). 지워진 장소는 조용히 빠진다."""
+    ids = collection.get("place_ids") or []
+    if not ids:
+        return []
+    placeholders = ", ".join("?" for _ in ids)
+    owner_clause, owner_params = _owner_where(collection.get("owner_id"))
+    with get_conn() as conn:
+        rows = conn.execute(
+            f"SELECT * FROM places WHERE id IN ({placeholders}) AND {owner_clause}", [*ids, *owner_params]
+        ).fetchall()
+    by_id = {row["id"]: _row_to_place(row) for row in rows}
+    return [by_id[place_id] for place_id in ids if place_id in by_id]
+
+
+def clone_shared_collection(slug: str, owner_id: str | None = None) -> dict[str, Any] | None:
+    """공유된 코스의 장소를 내 지도에 통째로 담는다(중복 방지).
+
+    같은 `canonical_place_key`(또는 같은 장소 id)가 이미 내 지도에 있으면 건너뛴다.
+    반환: `{"collection", "created_count", "skipped_count", "places"}`. 없는 코드면 `None`.
+    """
+    collection = get_shared_collection(slug)
+    if collection is None:
+        return None
+
+    places = collection_places(collection)
+    include_notes = collection["include_notes"]
+    owner_clause, owner_params = _owner_where(owner_id)
+    created: list[dict[str, Any]] = []
+    skipped = 0
+
+    with get_conn() as conn:
+        # 샘플 시드는 "이미 내 지도에 있는 곳"으로 치지 않는다(첫 사용자가 빈 지도로 시작해도 담긴다).
+        existing_ids = {
+            row["id"]
+            for row in conn.execute(f"SELECT id FROM places WHERE {owner_clause} AND is_sample = 0", owner_params)
+        }
+        existing_keys = {
+            row["canonical_place_key"]
+            for row in conn.execute(
+                f"SELECT canonical_place_key FROM places WHERE {owner_clause} AND canonical_place_key IS NOT NULL "
+                f"AND is_sample = 0",
+                owner_params,
+            )
+        }
+        for place in places:
+            key = place.get("canonical_place_key") or canonical_place_key(
+                place["name"], place["region"], place["address"], place["source_url"]
+            )
+            if place["id"] in existing_ids or (key and key in existing_keys):
+                skipped += 1
+                continue
+            copy = _insert(
+                conn,
+                {
+                    "owner_id": owner_id,
+                    "canonical_place_key": key,
+                    "name": place["name"],
+                    "region": place["region"],
+                    "address": place["address"],
+                    "category": place["category"],
+                    "menus": place["menus"],
+                    "summary": place["summary"],
+                    "tags": place["tags"],
+                    "note": place["note"] if include_notes else None,
+                    "rating": int(place["rating"] or 0) if include_notes else 0,
+                    "status": "before",
+                    "lat": place["lat"],
+                    "lng": place["lng"],
+                    "coord_accuracy": place["coord_accuracy"],
+                    "source_url": place["source_url"],
+                    "source_platform": place["source_platform"],
+                    "station": place["station"],
+                },
+                commit=False,
+            )
+            created.append(copy)
+            existing_ids.add(copy["id"])
+            if copy["canonical_place_key"]:
+                existing_keys.add(copy["canonical_place_key"])
+        conn.commit()
+
+    if created:  # 실제로 담아 간 경우만 센다(같은 링크를 다시 눌러 아무것도 안 담긴 경우는 제외).
+        increment_shared_collection(slug, "clone_count")
+    return {
+        "collection": collection,
+        "created_count": len(created),
+        "skipped_count": skipped,
+        "places": created,
+    }

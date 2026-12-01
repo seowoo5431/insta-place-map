@@ -252,7 +252,13 @@ def test_delete_account_removes_places_and_invalidates_token(client, login, bear
 
     deleted = client.delete("/api/auth/me", headers=headers)
     assert deleted.status_code == 200
-    assert deleted.json() == {"deleted": True, "user_id": user["user"]["id"], "places_deleted": 1, "users_deleted": 1}
+    assert deleted.json() == {
+        "deleted": True,
+        "user_id": user["user"]["id"],
+        "places_deleted": 1,
+        "collections_deleted": 0,
+        "users_deleted": 1,
+    }
 
     # 같은 토큰으로는 더 이상 아무것도 할 수 없다.
     for method, path in [("get", "/api/places"), ("get", "/api/auth/me"), ("get", f"/api/places/{place['id']}")]:

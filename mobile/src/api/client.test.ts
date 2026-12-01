@@ -296,3 +296,95 @@ test('401: 토큰 만료를 isUnauthorized 로 알 수 있다', async () => {
     },
   );
 });
+
+// --------------------------------------------------------------------------- //
+// 공유 지도·코스 (issue #11)
+// --------------------------------------------------------------------------- //
+test('createCollection: 제목·범위·메모 공개 여부를 POST 한다', async () => {
+  const collection = {
+    slug: 'abcd2345',
+    title: '성수동 데이트 코스',
+    description: null,
+    region: '성수동',
+    place_count: 2,
+    include_notes: false,
+    view_count: 0,
+    clone_count: 0,
+    created_at: '2026-12-01T10:00:00+09:00',
+    url: '/m/abcd2345',
+    share_url: 'http://127.0.0.1:8000/m/abcd2345',
+    deep_link: 'pinmap://m/abcd2345',
+    items: [],
+  };
+  const { api, calls } = clientWith(jsonResponse(collection, 201));
+  const result = await api.createCollection({
+    title: '성수동 데이트 코스',
+    tag: '데이트',
+    place_ids: ['pl_1', 'pl_2'],
+    include_notes: true,
+  });
+
+  assert.equal(calls[0]?.url, 'http://127.0.0.1:8000/api/collections');
+  assert.equal(calls[0]?.init.method, 'POST');
+  assert.equal(
+    calls[0]?.init.body,
+    JSON.stringify({
+      title: '성수동 데이트 코스',
+      description: null,
+      region: null,
+      tag: '데이트',
+      category: null,
+      place_ids: ['pl_1', 'pl_2'],
+      include_notes: true,
+    }),
+  );
+  assert.equal(result.slug, 'abcd2345');
+  assert.equal(result.share_url, 'http://127.0.0.1:8000/m/abcd2345');
+});
+
+test('listCollections·getCollection·deleteCollection: 경로와 메서드', async () => {
+  const listing = clientWith(jsonResponse({ items: [], total: 0 }));
+  await listing.api.listCollections();
+  assert.equal(listing.calls[0]?.url, 'http://127.0.0.1:8000/api/collections');
+  assert.equal(listing.calls[0]?.init.method, 'GET');
+
+  const single = clientWith(jsonResponse({ slug: 'abcd2345', items: [] }));
+  await single.api.getCollection('abcd2345');
+  assert.equal(single.calls[0]?.url, 'http://127.0.0.1:8000/api/collections/abcd2345');
+  assert.equal(single.calls[0]?.init.method, 'GET');
+
+  const removed = clientWith(jsonResponse({ deleted: true, slug: 'abcd2345' }));
+  const result = await removed.api.deleteCollection('abcd2345');
+  assert.equal(removed.calls[0]?.url, 'http://127.0.0.1:8000/api/collections/abcd2345');
+  assert.equal(removed.calls[0]?.init.method, 'DELETE');
+  assert.equal(result.deleted, true);
+});
+
+test('cloneCollection: slug를 인코딩해 POST 하고 담긴 수를 돌려준다', async () => {
+  const { api, calls } = clientWith(
+    jsonResponse(
+      { slug: 'abcd2345', created_count: 2, skipped_count: 1, total: 3, message: '2곳을 내 지도에 담았어요', places: [] },
+      200,
+    ),
+  );
+  const result = await api.cloneCollection('abcd2345');
+  assert.equal(calls[0]?.url, 'http://127.0.0.1:8000/api/collections/abcd2345/clone');
+  assert.equal(calls[0]?.init.method, 'POST');
+  assert.equal(result.created_count, 2);
+  assert.equal(result.skipped_count, 1);
+});
+
+test('cloneCollection: 없는 링크(404)는 share_not_found 로 온다', async () => {
+  const { api } = clientWith(
+    jsonResponse({ error: { code: 'share_not_found', message: '공유 링크를 찾을 수 없어요.' } }, 404),
+  );
+  await assert.rejects(
+    () => api.cloneCollection('zzzzzzzz'),
+    (error: unknown) => {
+      assert.ok(error instanceof ApiError);
+      assert.equal(error.status, 404);
+      assert.equal(error.code, 'share_not_found');
+      return true;
+    },
+  );
+});

@@ -1,5 +1,6 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import * as Linking from 'expo-linking';
 import { StatusBar } from 'expo-status-bar';
 import { ShareIntentProvider } from 'expo-share-intent';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -15,7 +16,10 @@ import { PlaceDetailScreen } from './src/screens/PlaceDetailScreen';
 import { RankingScreen } from './src/screens/RankingScreen';
 import { RecommendationScreen } from './src/screens/RecommendationScreen';
 import { ShareConfirmScreen } from './src/screens/ShareConfirmScreen';
+import { ShareMapScreen } from './src/screens/ShareMapScreen';
+import { SharedMapScreen } from './src/screens/SharedMapScreen';
 import { colors, spacing, typography } from './src/styles/theme';
+import { parseCollectionDeepLink } from './src/utils/deepLink';
 import { parseSharedIntent } from './src/utils/shareInput';
 
 type Tab = 'home' | 'rankings' | 'recommend';
@@ -28,6 +32,18 @@ function Root() {
   const [revision, setRevision] = useState(0);
   const [selected, setSelected] = useState<Place | null>(null);
   const [pasteOpen, setPasteOpen] = useState(false);
+  const [shareMapOpen, setShareMapOpen] = useState(false);
+  const [sharedSlug, setSharedSlug] = useState<string | null>(null);
+
+  // 공유 링크(pinmap://m/{slug}, https://…/m/{slug})로 들어오면 코스 미리보기를 연다.
+  const incomingUrl = Linking.useURL();
+  useEffect(() => {
+    const parsed = parseCollectionDeepLink(incomingUrl);
+    if (!parsed) return;
+    setSharedSlug(parsed.slug);
+    setSelected(null);
+    setShareMapOpen(false);
+  }, [incomingUrl]);
 
   const closeShare = useCallback(() => {
     share.dismiss();
@@ -57,11 +73,29 @@ function Root() {
     setRevision((value) => value + 1);
   }, []);
 
-  const showTabs = !selected && !share.isActive;
+  const showTabs = !selected && !share.isActive && !shareMapOpen && !sharedSlug;
 
   return (
     <View style={styles.root}>
-      {selected ? (
+      {sharedSlug ? (
+        <SharedMapScreen
+          api={api}
+          slug={sharedSlug}
+          onClose={() => setSharedSlug(null)}
+          onImported={() => setRevision((value) => value + 1)}
+        />
+      ) : shareMapOpen ? (
+        <ShareMapScreen
+          api={api}
+          meta={meta}
+          onClose={() => setShareMapOpen(false)}
+          onOpenCollection={(slug) => {
+            setShareMapOpen(false);
+            setSharedSlug(slug);
+          }}
+          onChanged={() => setRevision((value) => value + 1)}
+        />
+      ) : selected ? (
         <PlaceDetailScreen
           api={api}
           place={selected}
@@ -91,6 +125,7 @@ function Root() {
               revision={revision}
               onSelectPlace={setSelected}
               onOpenShare={() => setPasteOpen(true)}
+              onShareMap={() => setShareMapOpen(true)}
             />
           ) : tab === 'rankings' ? (
             <RankingScreen
