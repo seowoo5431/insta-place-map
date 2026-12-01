@@ -1,0 +1,97 @@
+"""API 요청/응답 모델 (pydantic v2)."""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from .db import CATEGORIES
+from .services.extractor import TAG_VOCAB
+
+
+class MenuItem(BaseModel):
+    name: str = Field(min_length=1, max_length=40)
+    price: int | None = Field(default=None, ge=0, le=1_000_000)
+
+
+class PlaceBase(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    name: str = Field(min_length=1, max_length=60)
+    region: str | None = Field(default=None, max_length=40)
+    address: str | None = Field(default=None, max_length=120)
+    category: Literal["식당", "카페", "디저트", "바", "기타"] = "기타"
+    menus: list[MenuItem] = Field(default_factory=list)
+    summary: str | None = Field(default=None, max_length=200)
+    tags: list[str] = Field(default_factory=list)
+    note: str | None = Field(default=None, max_length=200)
+    rating: int = Field(default=0, ge=0, le=5)
+    status: Literal["before", "visited"] = "before"
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lng: float | None = Field(default=None, ge=-180, le=180)
+    coord_accuracy: Literal["exact", "approx", "manual"] | None = None
+    source_url: str | None = None
+    source_text: str | None = None
+
+    @field_validator("name")
+    @classmethod
+    def _strip_name(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("가게명을 입력해 주세요.")
+        return value
+
+    @field_validator("tags")
+    @classmethod
+    def _filter_tags(cls, value: list[str]) -> list[str]:
+        kept = [tag for tag in dict.fromkeys(value) if tag in TAG_VOCAB]
+        return kept[:5]
+
+    @field_validator("category")
+    @classmethod
+    def _check_category(cls, value: str) -> str:
+        if value not in CATEGORIES:
+            raise ValueError(f"카테고리는 {', '.join(CATEGORIES)} 중 하나여야 합니다.")
+        return value
+
+
+class PlaceCreate(PlaceBase):
+    model_config = ConfigDict(extra="ignore", json_schema_extra={"example": {"name": "어니언 성수", "region": "성수동", "category": "카페"}})
+
+
+class PlaceUpdate(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    name: str | None = Field(default=None, min_length=1, max_length=60)
+    region: str | None = Field(default=None, max_length=40)
+    address: str | None = Field(default=None, max_length=120)
+    category: Literal["식당", "카페", "디저트", "바", "기타"] | None = None
+    menus: list[MenuItem] | None = None
+    summary: str | None = Field(default=None, max_length=200)
+    tags: list[str] | None = None
+    note: str | None = Field(default=None, max_length=200)
+    rating: int | None = Field(default=None, ge=0, le=5)
+    status: Literal["before", "visited"] | None = None
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lng: float | None = Field(default=None, ge=-180, le=180)
+    coord_accuracy: Literal["exact", "approx", "manual"] | None = None
+    source_url: str | None = None
+
+    @field_validator("tags")
+    @classmethod
+    def _filter_tags(cls, value: list[str] | None) -> list[str] | None:
+        if value is None:
+            return None
+        return [tag for tag in dict.fromkeys(value) if tag in TAG_VOCAB][:5]
+
+
+class ExtractRequest(BaseModel):
+    url: str | None = Field(default=None, max_length=2000)
+    text: str | None = Field(default=None, max_length=8000)
+    save: bool = False
+
+
+def runnable_input(url: str | None, text: str | None) -> bool:
+    """빈 요청은 라우트에서 400 empty_input으로 돌려준다."""
+    return bool((url or "").strip() or (text or "").strip())
