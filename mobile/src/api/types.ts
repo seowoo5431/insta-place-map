@@ -3,6 +3,16 @@
 export type Category = '식당' | '카페' | '디저트' | '바' | '기타';
 export type PlaceStatus = 'before' | 'visited';
 export type CoordAccuracy = 'exact' | 'approx' | 'manual';
+/** 링크 출처(서버 `source_platform`). 링크 없이 캡션만 주면 `none`. */
+export type SourcePlatform =
+  | 'instagram'
+  | 'youtube'
+  | 'naver_blog'
+  | 'kakao_map'
+  | 'naver_map'
+  | 'tiktok'
+  | 'web'
+  | 'none';
 
 export interface MenuItem {
   name: string;
@@ -37,6 +47,7 @@ export interface Place {
   source_url: string | null;
   source_text: string | null;
   station: string | null;
+  source_platform: SourcePlatform | null;
   is_sample: boolean;
   created_at: string;
   updated_at: string;
@@ -60,14 +71,44 @@ export interface DraftPlace {
   source_url?: string | null;
   source_text?: string | null;
   station?: string | null;
+  source_platform?: SourcePlatform | null;
+  source_label?: string | null;
+  /** 지도 공유 링크에서 읽은 장소 id(`kakao:{id}` / `naver:{id}`). */
+  provider_place_id?: string | null;
+  canonical_place_key?: string | null;
   price_range?: PriceRange | null;
 }
 
-export type FetchedSource = 'instagram_og' | 'generic_og' | 'instagram_blocked' | 'none';
+export type FetchedSource =
+  | 'instagram_og'
+  | 'generic_og'
+  | 'instagram_blocked'
+  | 'youtube_og'
+  | 'youtube_partial'
+  | 'youtube_failed'
+  | 'naver_blog_og'
+  | 'naver_blog_partial'
+  | 'naver_blog_blocked'
+  | 'map_page'
+  | 'map_page_partial'
+  | 'web_jsonld'
+  | 'web_og'
+  | 'web_partial'
+  | 'web_blocked'
+  | 'none';
 
 export interface ExtractSignals {
   has_url: boolean;
+  source_platform?: SourcePlatform | string;
+  source_label?: string;
   is_instagram: boolean;
+  is_youtube?: boolean;
+  is_naver_blog?: boolean;
+  is_map?: boolean;
+  has_json_ld?: boolean;
+  provider_place_id?: string | null;
+  canonical_place_key?: string | null;
+  resolved_provider?: string | null;
   fetched_source: FetchedSource | string;
   text_length: number;
   name_source: string;
@@ -81,6 +122,9 @@ export interface ExtractSignals {
 
 export interface ExtractResponse {
   draft: DraftPlace;
+  /** 어디서 공유했는지(인스타·유튜브·블로그·지도·틱톡·웹). */
+  source_platform?: SourcePlatform | string;
+  source_label?: string;
   confidence: number;
   warnings: string[];
   signals: ExtractSignals;
@@ -107,6 +151,7 @@ export interface PlacePayload {
   source_url?: string | null;
   source_text?: string | null;
   station?: string | null;
+  source_platform?: SourcePlatform | null;
 }
 
 export type PlacePatch = Partial<PlacePayload>;

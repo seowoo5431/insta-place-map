@@ -7,7 +7,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .db import CATEGORIES
-from .services.extractor import TAG_VOCAB
+from .services.extractor import SOURCE_LABELS, TAG_VOCAB
 
 
 class MenuItem(BaseModel):
@@ -34,6 +34,8 @@ class PlaceBase(BaseModel):
     source_url: str | None = None
     source_text: str | None = None
     station: str | None = Field(default=None, max_length=60)
+    # 링크를 어디서 공유했는지(instagram·youtube·naver_blog·kakao_map·naver_map·tiktok·web)
+    source_platform: str | None = Field(default=None, max_length=20)
 
     @field_validator("name")
     @classmethod
@@ -48,6 +50,12 @@ class PlaceBase(BaseModel):
     def _filter_tags(cls, value: list[str]) -> list[str]:
         kept = [tag for tag in dict.fromkeys(value) if tag in TAG_VOCAB]
         return kept[:5]
+
+    @field_validator("source_platform")
+    @classmethod
+    def _check_source_platform(cls, value: str | None) -> str | None:
+        # 모르는 값(예: 링크 없는 캡션의 "none")은 저장하지 않는다.
+        return value if value in SOURCE_LABELS and value != "none" else None
 
     @field_validator("category")
     @classmethod
@@ -79,6 +87,7 @@ class PlaceUpdate(BaseModel):
     coord_accuracy: Literal["exact", "approx", "manual"] | None = None
     source_url: str | None = None
     station: str | None = Field(default=None, max_length=60)
+    source_platform: str | None = Field(default=None, max_length=20)
 
     @field_validator("tags")
     @classmethod

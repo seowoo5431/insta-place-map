@@ -163,7 +163,10 @@ curl -X PATCH http://127.0.0.1:8000/api/places/pl_9f3a1c2e -H 'Content-Type: app
 
 ## 8. `POST /api/places/extract`
 
-인스타 링크와/또는 캡션으로 장소 초안을 만든다. 저장은 하지 않는다(`save=true`면 저장까지).
+링크와/또는 캡션(본문)으로 장소 초안을 만든다. 저장은 하지 않는다(`save=true`면 저장까지).
+
+지원 출처(`source_platform`): `instagram` · `youtube`(쇼츠 포함) · `naver_blog` · `kakao_map` ·
+`naver_map` · `tiktok` · `web`. 링크 없이 캡션만 주면 `none`이다.
 
 ```bash
 curl -X POST http://127.0.0.1:8000/api/places/extract -H 'Content-Type: application/json' -d '{
@@ -185,14 +188,22 @@ curl -X POST http://127.0.0.1:8000/api/places/extract -H 'Content-Type: applicat
     "tags": ["데이트", "분위기", "커피"],
     "lat": 37.5445, "lng": 127.0557, "coord_accuracy": "approx",
     "source_url": "https://www.instagram.com/p/XXXX/",
-    "source_text": "…"
+    "source_text": "…",
+    "source_platform": "instagram",
+    "source_label": "인스타그램",
+    "provider_place_id": null,
+    "canonical_place_key": null
   },
+  "source_platform": "instagram",
+  "source_label": "인스타그램",
   "confidence": 0.96,
   "warnings": [],
   "signals": {
-    "has_url": true, "is_instagram": true, "fetched_source": "instagram_blocked",
+    "has_url": true, "source_platform": "instagram", "is_instagram": true,
+    "fetched_source": "instagram_blocked",
     "text_length": 92, "name_source": "marker", "matched_district": "성수동",
-    "hashtags": ["성수카페", "데이트", "분위기좋은카페"], "og_title": null
+    "hashtags": ["성수카페", "데이트", "분위기좋은카페"], "og_title": null,
+    "provider_place_id": null, "canonical_place_key": null, "has_json_ld": false
   },
   "needs_review": ["address", "coords"],
   "seek_text": false,
@@ -202,8 +213,10 @@ curl -X POST http://127.0.0.1:8000/api/places/extract -H 'Content-Type: applicat
 
 | 필드 | 의미 |
 |---|---|
-| `fetched_source` | `instagram_og` \| `generic_og` \| `instagram_blocked` \| `none` |
-| `name_source` | `marker` \| `label` \| `bracket` \| `quote` \| `region_first` \| `first_line` \| `fallback` |
+| `source_platform` / `source_label` | 출처 키와 사람이 읽는 이름(응답 최상위·`draft`·`signals`에 모두 있다) |
+| `fetched_source` | `instagram_og` \| `youtube_og` \| `naver_blog_og` \| `map_page` \| `web_jsonld` \| `web_og` \| `*_blocked`/`*_partial` \| `none` |
+| `name_source` | `marker` \| `json_ld` \| `map_search` \| `map_page` \| `blog_title` \| `video_title` \| `label` \| `bracket` \| `quote` \| `region_first` \| `first_line` \| `fallback` |
+| `provider_place_id` / `canonical_place_key` | 지도 공유 링크에서 읽은 장소 id(`kakao:{id}` / `naver:{id}`). 저장하면 같은 가게가 한 줄로 집계된다 |
 | `confidence` | 0~1. 필드 충족도 가중 합(본문을 못 읽으면 0.75배) |
 | `confidence_breakdown` | `signals` 안에 필드별 기여도(`name`·`region`·`category`·`menus`·`tags`·`coords`·`text_penalty`)를 남긴다 |
 | `station` / `station_line` / `station_exit` | 캡션에서 찾은 지하철역과 호선·출구(`draft.station`, `signals.station_line`, `signals.station_exit`) |
@@ -212,7 +225,17 @@ curl -X POST http://127.0.0.1:8000/api/places/extract -H 'Content-Type: applicat
 | `seek_text` | `true`면 캡션 붙여넣기 UI를 띄운다 |
 | `saved` | `save=true`일 때 저장된 Place, 아니면 `null` |
 
-**링크 정규화**: 추출 전에 인스타 URL을 `https://www.instagram.com/{p|reel|tv}/{code}/` 형태로 정리한다. `?igsh=…`, `utm_*` 같은 공유·추적 쿼리를 지우고, `m.instagram.com`·`/reels/` 표기를 정규 표기로 바꾼다. 인스타가 아닌 링크는 추적 파라미터만 제거한다.
+**출처별 수집**
+
+| 출처 | 정규화 | 읽는 곳 | 비고 |
+|---|---|---|---|
+| 인스타그램 | `https://www.instagram.com/{p\|reel\|tv}/{code}/`, 추적 쿼리 제거 | `og:description`(캡션) | 로그인 벽이면 캡션 붙여넣기 안내 |
+| 유튜브·쇼츠 | `https://www.youtube.com/watch?v={id}` (`youtu.be`·`/shorts/`·`/live/` 포함) | 제목 + `shortDescription` | `#쇼츠`·`구독`·`좋아요`·타임스탬프 줄 제거 |
+| 네이버 블로그 | `https://blog.naver.com/{id}/{logNo}` (`m.`·`PostView.naver` 정규화) | `og:title`·`og:description` + 본문·해시태그 | 본문을 못 읽으면 글 붙여넣기 안내 |
+| 카카오맵·네이버 지도 | `place.map.kakao.com/{id}`, `map.naver.com/p/entry/place/{id}` | 장소 페이지 메타 + 링크의 `kakao:{id}`/`naver:{id}` | 장소 검색 API로 이름·주소·좌표를 `exact`로 확정. `naver.me` 단축 링크는 리다이렉트된 URL로 다시 판별 |
+| 일반 웹 | 추적 쿼리 제거 | `application/ld+json`(`Restaurant`·`LocalBusiness`·`CafeOrCoffeeShop`·`Place`) → og → 본문의 주소·메뉴 줄 | 구조화 데이터가 없으면 신뢰도가 낮게 남고 `needs_review`로 표시 |
+
+링크에 좌표가 찍힌 공유(`map.kakao.com/link/map/이름,37.5,127.0`)는 그 좌표를 `exact`로 쓴다.
 
 **동작 원리**: 인스타그램은 로그인 벽을 자주 내려 `og:description`이 비어 있다. 서버는 (1) 모바일 UA로 공개 메타를 먼저 시도하고, (2) 실패하면 받은 캡션을 한국어 휴리스틱(마커 `📍`, 라벨 `상호명:`, `[지역]`, 따옴표 가게명, 지역명 선두)으로 정리한다. 실패는 오류가 아니라 `warnings` + `needs_review`로 돌려주고, 사용자가 한 화면에서 고쳐 저장한다.
 

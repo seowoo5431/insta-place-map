@@ -19,6 +19,7 @@ import { Button } from '../components/Button';
 import { Field } from '../components/Field';
 import { CATEGORY_EMOJI } from '../components/PlaceCard';
 import { colors, radius, shadow, spacing, typography } from '../styles/theme';
+import { sourcePlatformIcon, sourcePlatformLabel } from '../components/SourceBadge';
 import { formatPrice } from '../utils/shareInput';
 
 export interface PlaceDetailScreenProps {
@@ -193,9 +194,11 @@ export function PlaceDetailScreen({ api, place, onBack, onUpdated, onDeleted }: 
             onPress={() => void Linking.openURL(place.source_url as string).catch(() => undefined)}
             style={styles.sourceRow}
           >
-            <Ionicons name="logo-instagram" size={15} color={colors.accent} />
+            <Ionicons name={sourcePlatformIcon(place.source_platform)} size={15} color={colors.accent} />
             <Text style={styles.sourceText} numberOfLines={1}>
-              원본 게시물 열기
+              {sourcePlatformLabel(place.source_platform)
+                ? `${sourcePlatformLabel(place.source_platform)} 원본 열기`
+                : '원본 링크 열기'}
             </Text>
             <Ionicons name="open-outline" size={14} color={colors.inkFaint} />
           </Pressable>

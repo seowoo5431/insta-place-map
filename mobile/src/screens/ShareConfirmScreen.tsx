@@ -29,6 +29,7 @@ import {
   type DraftFormValues,
   type FieldErrors,
 } from '../utils/shareInput';
+import { SourceBadge, sourcePlatformIcon, sourcePlatformLabel } from '../components/SourceBadge';
 import { createDraftKey, SaveGuard } from '../utils/saveGuard';
 
 export interface ShareConfirmScreenProps {
@@ -146,6 +147,7 @@ export function ShareConfirmScreen({
     const built = buildPlacePayload(values, {
       sourceUrl: state.payload?.url ?? null,
       sourceText: state.payload?.sharedText ?? state.extract?.draft.source_text ?? null,
+      sourcePlatform: state.extract?.source_platform ?? state.payload?.platform ?? null,
     });
     if (!built.ok) {
       guard.fail(key);
@@ -171,6 +173,9 @@ export function ShareConfirmScreen({
 
   const payloadUrl = state.payload?.url ?? null;
   const confidencePercent = Math.round((state.extract?.confidence ?? 0) * 100);
+  // 서버가 판별한 출처가 우선, 없으면 공유 시트에서 읽은 링크로 판별한다.
+  const platform = state.extract?.source_platform ?? state.payload?.platform ?? null;
+  const platformLabel = sourcePlatformLabel(platform);
 
   return (
     <KeyboardAvoidingView
@@ -195,14 +200,11 @@ export function ShareConfirmScreen({
       >
         <View style={[styles.card, shadow.card]}>
           <View style={styles.sourceRow}>
-            <Ionicons
-              name={state.payload?.isInstagram ? 'logo-instagram' : 'link-outline'}
-              size={16}
-              color={colors.accent}
-            />
+            <Ionicons name={sourcePlatformIcon(platform)} size={16} color={colors.accent} />
             <Text style={styles.sourceText} numberOfLines={2}>
               {payloadUrl ?? state.payload?.caption.slice(0, 120) ?? '공유한 내용'}
             </Text>
+            <SourceBadge platform={platform} />
           </View>
           {state.payload?.caption ? (
             <Text style={styles.captionPreview} numberOfLines={3}>
@@ -233,7 +235,9 @@ export function ShareConfirmScreen({
           <View style={[styles.card, shadow.card]}>
             <View style={styles.sectionHead}>
               <Text style={styles.sectionTitle}>캡션을 붙여넣어 주세요</Text>
-              <Text style={styles.sectionHint}>인스타 로그인 벽에 막히면 본문을 못 읽어요</Text>
+              <Text style={styles.sectionHint}>
+                {platformLabel ? `${platformLabel} 본문을 못 읽으면 캡션을 붙여넣어 주세요` : '링크에서 본문을 못 읽으면 캡션을 붙여넣어 주세요'}
+              </Text>
             </View>
             <TextInput
               value={caption}

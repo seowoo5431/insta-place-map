@@ -1,0 +1,56 @@
+import { Ionicons } from '@expo/vector-icons';
+import { StyleSheet, Text, View } from 'react-native';
+
+import { colors, radius, spacing, typography } from '../styles/theme';
+import { SOURCE_PLATFORM_LABELS, type SourcePlatform } from '../utils/shareInput';
+
+/** 출처별 아이콘. 지도·블로그는 공통 아이콘으로 둔다. */
+export const SOURCE_ICONS: Record<SourcePlatform, keyof typeof Ionicons.glyphMap> = {
+  instagram: 'logo-instagram',
+  youtube: 'logo-youtube',
+  naver_blog: 'document-text-outline',
+  kakao_map: 'map-outline',
+  naver_map: 'map-outline',
+  tiktok: 'logo-tiktok',
+  web: 'globe-outline',
+  none: 'link-outline',
+};
+
+/** 알 수 없는 값은 `none`으로 본다(서버가 새 출처를 추가해도 앱이 깨지지 않게). */
+export function toSourcePlatform(value: string | null | undefined): SourcePlatform {
+  return value && value in SOURCE_PLATFORM_LABELS ? (value as SourcePlatform) : 'none';
+}
+
+export function sourcePlatformLabel(value: string | null | undefined): string | null {
+  const platform = toSourcePlatform(value);
+  return platform === 'none' ? null : SOURCE_PLATFORM_LABELS[platform];
+}
+
+export function sourcePlatformIcon(value: string | null | undefined): keyof typeof Ionicons.glyphMap {
+  return SOURCE_ICONS[toSourcePlatform(value)];
+}
+
+/** 초안·장소에 붙는 출처 배지(인스타그램·유튜브·네이버 지도 …). */
+export function SourceBadge({ platform }: { platform: string | null | undefined }) {
+  const label = sourcePlatformLabel(platform);
+  if (!label) return null;
+  return (
+    <View style={styles.badge}>
+      <Ionicons name={sourcePlatformIcon(platform)} size={11} color={colors.accentDark} />
+      <Text style={styles.text}>{label}</Text>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  badge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: radius.pill,
+    backgroundColor: colors.accentSoft,
+  },
+  text: { ...typography.micro, color: colors.accentDark, fontWeight: '700' },
+});

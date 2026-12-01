@@ -25,6 +25,39 @@ export const TRACKING_PARAMS = new Set([
   'feature',
 ]);
 
+/** 링크 출처. 서버(`app/services/extractor.py`의 SOURCE_LABELS)와 같은 키를 쓴다. */
+export type SourcePlatform =
+  | 'instagram'
+  | 'youtube'
+  | 'naver_blog'
+  | 'kakao_map'
+  | 'naver_map'
+  | 'tiktok'
+  | 'web'
+  | 'none';
+
+export const SOURCE_PLATFORM_LABELS: Record<SourcePlatform, string> = {
+  instagram: '인스타그램',
+  youtube: '유튜브',
+  naver_blog: '네이버 블로그',
+  kakao_map: '카카오맵',
+  naver_map: '네이버 지도',
+  tiktok: '틱톡',
+  web: '웹',
+  none: '직접 입력',
+};
+
+/** 호스트 표. 감지·정규화가 같은 표를 본다(서버와 같은 규칙). */
+const SOURCE_HOSTS: Record<Exclude<SourcePlatform, 'none'>, string[]> = {
+  instagram: ['instagram.com', 'instagr.am'],
+  youtube: ['youtube.com', 'youtu.be', 'youtube-nocookie.com'],
+  naver_blog: ['blog.naver.com', 'blog.me'],
+  kakao_map: ['place.map.kakao.com', 'map.kakao.com', 'kakaomap.com'],
+  naver_map: ['map.naver.com', 'place.naver.com', 'naver.me', 'map.naver.me'],
+  tiktok: ['tiktok.com'],
+  web: [],
+};
+
 export const CATEGORIES: Category[] = ['식당', '카페', '디저트', '바', '기타'];
 export const MAX_TAGS = 5;
 export const MAX_MENUS = 5;
@@ -50,6 +83,90 @@ function parseUrl(raw: string): UrlParts | null {
   };
 }
 
+function bareHost(host: string): string {
+  return ((host || '').toLowerCase().split(':')[0] ?? '').replace(/^www\./, '').replace(/^m\./, '');
+}
+
+function parseQuery(query: string): Map<string, string> {
+  const params = new Map<string, string>();
+  for (const pair of (query || '').split('&')) {
+    if (!pair) continue;
+    const eq = pair.indexOf('=');
+    const key = eq < 0 ? pair : pair.slice(0, eq);
+    const value = eq < 0 ? '' : pair.slice(eq + 1);
+    params.set(decodeParam(key), decodeParam(value));
+  }
+  return params;
+}
+
+/** 링크의 출처 플랫폼. 서버 `detect_source_platform`과 같은 결과를 낸다. */
+export function detectSourcePlatform(raw: string | null | undefined): SourcePlatform {
+  const value = (raw ?? '').trim();
+  if (!value) return 'none';
+  if (/^kakaomap:\/\//i.test(value)) return 'kakao_map';
+  const parts = parseUrl(value);
+  if (!parts) return 'web';
+  const host = bareHost(parts.host);
+  if (host === 'blog.me') return 'naver_blog';
+  for (const [platform, hosts] of Object.entries(SOURCE_HOSTS) as [SourcePlatform, string[]][]) {
+    if (hosts.some((candidate) => host === candidate || host.endsWith(`.${candidate}`))) return platform;
+  }
+  return 'web';
+}
+
+function buildUrl(parts: UrlParts, query: string): string {
+  return `${parts.scheme || 'https'}://${parts.host}${parts.path}${query ? `?${query}` : ''}`;
+}
+
+function trackingFreeUrl(parts: UrlParts): string {
+  return buildUrl(parts, filterQuery(parts.query));
+}
+
+/** `watch?v=`, `/shorts/`, `/live/`, `youtu.be/` 어느 표기에서든 영상 id. */
+function youtubeVideoId(parts: UrlParts): string | null {
+  const host = bareHost(parts.host);
+  const path = parts.path ?? '';
+  if (host.endsWith('youtu.be')) {
+    const short = /^\/([A-Za-z0-9_-]{6,})/.exec(path);
+    return short?.[1] ?? null;
+  }
+  if (host.endsWith('youtube.com') || host.endsWith('youtube-nocookie.com')) {
+    const pathMatch = /^\/(?:shorts|embed|live|v)\/([A-Za-z0-9_-]{6,})/.exec(path);
+    if (pathMatch) return pathMatch[1] ?? null;
+    const video = parseQuery(parts.query).get('v');
+    if (video && /^[A-Za-z0-9_-]{6,}$/.test(video)) return video;
+  }
+  return null;
+}
+
+function naverBlogRef(parts: UrlParts): { blogId: string | null; logNo: string | null } {
+  const query = parseQuery(parts.query);
+  let blogId = query.get('blogId') ?? null;
+  let logNo = query.get('logNo') ?? null;
+  const match = /^\/?([A-Za-z0-9_.-]+)\/(\d{3,})\/?$/.exec(parts.path ?? '');
+  if (match) {
+    blogId = match[1] ?? null;
+    logNo = match[2] ?? null;
+  }
+  return { blogId, logNo };
+}
+
+const KAKAO_PLACE_PATTERNS = [/place\.map\.kakao\.com\/(\d+)/i, /map\.kakao\.com\/(?:p\/)?(\d+)/i, /[?&]placeId=(\d+)/i];
+const NAVER_PLACE_PATTERNS = [
+  /map\.naver\.com\/(?:p\/)?(?:entry\/)?place\/(\d+)/i,
+  /(?:m\.)?place\.naver\.com\/(?:[a-z]+\/)?(\d+)/i,
+  /map\.naver\.com\/.*?\/place\/(\d+)/i,
+  /[?&](?:pid|placeId)=(\d+)/i,
+];
+
+function matchPlaceId(patterns: RegExp[], url: string): string | null {
+  for (const pattern of patterns) {
+    const found = pattern.exec(url);
+    if (found?.[1]) return found[1];
+  }
+  return null;
+}
+
 function filterQuery(query: string): string {
   if (!query) return '';
   return query
@@ -69,23 +186,47 @@ export function normalizeShareUrl(raw: string | null | undefined): string {
   const parts = parseUrl(value);
   if (!parts) return value;
 
-  let host = parts.host.toLowerCase();
-  if (host.startsWith('m.')) host = host.slice(2);
-  if (host === 'instagr.am') host = 'instagram.com';
+  const platform = detectSourcePlatform(value);
 
-  if (!host.endsWith('instagram.com')) {
-    const query = filterQuery(parts.query);
-    return `${parts.scheme || 'https'}://${parts.host}${parts.path}${query ? `?${query}` : ''}`;
+  if (platform === 'instagram') {
+    let host = parts.host.toLowerCase();
+    if (host.startsWith('m.')) host = host.slice(2);
+    if (host === 'instagr.am') host = 'instagram.com';
+
+    const shortcode = /^\/(p|reel|reels|tv)\/([A-Za-z0-9_-]+)/.exec(parts.path);
+    if (shortcode) {
+      const kind = (shortcode[1] ?? '').toLowerCase() === 'reels' ? 'reel' : (shortcode[1] ?? '').toLowerCase();
+      return `https://www.instagram.com/${kind}/${shortcode[2]}/`;
+    }
+
+    const cleanPath = `/${(parts.path ?? '').replace(/^\/+|\/+$/g, '')}`;
+    return cleanPath === '/' ? 'https://www.instagram.com/' : `https://www.instagram.com${cleanPath}/`;
   }
 
-  const shortcode = /^\/(p|reel|reels|tv)\/([A-Za-z0-9_-]+)/.exec(parts.path);
-  if (shortcode) {
-    const kind = (shortcode[1] ?? '').toLowerCase() === 'reels' ? 'reel' : (shortcode[1] ?? '').toLowerCase();
-    return `https://www.instagram.com/${kind}/${shortcode[2]}/`;
+  if (platform === 'youtube') {
+    const video = youtubeVideoId(parts);
+    return video ? `https://www.youtube.com/watch?v=${video}` : trackingFreeUrl(parts);
   }
 
-  const cleanPath = `/${(parts.path ?? '').replace(/^\/+|\/+$/g, '')}`;
-  return cleanPath === '/' ? 'https://www.instagram.com/' : `https://www.instagram.com${cleanPath}/`;
+  if (platform === 'naver_blog') {
+    const { blogId, logNo } = naverBlogRef(parts);
+    if (blogId && logNo) return `https://blog.naver.com/${blogId}/${logNo}`;
+    return trackingFreeUrl(parts).replace('://m.blog.naver.com', '://blog.naver.com');
+  }
+
+  if (platform === 'kakao_map' || platform === 'naver_map') {
+    const url = trackingFreeUrl(parts);
+    if (platform === 'kakao_map') {
+      const id = matchPlaceId(KAKAO_PLACE_PATTERNS, url);
+      if (id) return `https://place.map.kakao.com/${id}`;
+    } else {
+      const id = matchPlaceId(NAVER_PLACE_PATTERNS, url);
+      if (id) return `https://map.naver.com/p/entry/place/${id}`;
+    }
+    return url;
+  }
+
+  return trackingFreeUrl(parts);
 }
 
 export function isInstagramUrl(url: string | null | undefined): boolean {
@@ -135,6 +276,8 @@ export interface SharedPayload {
   /** 공유 시트가 넘긴 원문. */
   sharedText: string;
   isInstagram: boolean;
+  /** 인스타·유튜브·블로그·지도·틱톡·웹 중 어디서 왔는지. */
+  platform: SourcePlatform;
   source: ShareSource;
   hasCaption: boolean;
 }
@@ -151,8 +294,9 @@ export function parseSharedIntent(input: SharedIntentInput): SharedPayload {
   const url = candidate ? normalizeShareUrl(candidate) : null;
   const caption = stripUrls(sharedText);
   const isInstagram = isInstagramUrl(url);
+  const platform = detectSourcePlatform(url);
   const source: ShareSource = url ? (isInstagram ? 'instagram' : 'web') : caption ? 'text' : 'empty';
-  return { url, caption, sharedText, isInstagram, source, hasCaption: caption.length > 0 };
+  return { url, caption, sharedText, isInstagram, platform, source, hasCaption: caption.length > 0 };
 }
 
 export function describeShareSource(payload: SharedPayload | null): string {
@@ -160,8 +304,10 @@ export function describeShareSource(payload: SharedPayload | null): string {
   switch (payload.source) {
     case 'instagram':
       return '인스타그램 링크';
-    case 'web':
-      return '웹 링크';
+    case 'web': {
+      const label = SOURCE_PLATFORM_LABELS[payload.platform] ?? '웹';
+      return payload.platform === 'web' ? '웹 링크' : `${label} 링크`;
+    }
     case 'text':
       return '공유한 텍스트';
     default:
@@ -308,6 +454,10 @@ export type BuildResult =
   | { ok: true; payload: PlacePayload }
   | { ok: false; errors: FieldErrors; message: string };
 
+function platformForSave(value: string | null | undefined): SourcePlatform | null {
+  return value && value !== 'none' && value in SOURCE_PLATFORM_LABELS ? (value as SourcePlatform) : null;
+}
+
 function parseCoord(raw: string, min: number, max: number): number | null | 'invalid' {
   const value = raw.trim();
   if (!value) return null;
@@ -318,7 +468,7 @@ function parseCoord(raw: string, min: number, max: number): number | null | 'inv
 
 export function buildPlacePayload(
   values: DraftFormValues,
-  source: { sourceUrl?: string | null; sourceText?: string | null } = {},
+  source: { sourceUrl?: string | null; sourceText?: string | null; sourcePlatform?: string | null } = {},
 ): BuildResult {
   const errors: FieldErrors = {};
   const name = values.name.trim();
@@ -354,6 +504,7 @@ export function buildPlacePayload(
     lng: lng === 'invalid' ? null : lng,
     source_url: source.sourceUrl ?? null,
     source_text: source.sourceText ?? null,
+    source_platform: platformForSave(source.sourcePlatform),
     coord_accuracy: values.coordAccuracy ?? (lat !== null && lng !== null ? 'manual' : null),
   };
   return { ok: true, payload };
