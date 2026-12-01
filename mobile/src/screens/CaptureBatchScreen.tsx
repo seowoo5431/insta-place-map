@@ -205,14 +205,31 @@ export function CaptureBatchScreen({ api, tagVocabulary = [], onClose, onSaved }
   }, [hasEdits, reset, step]);
 
   /**
-   * 닫기/뒤로가기: 읽는 중이면 서버 요청을 끊고, **어떤 경우에도 화면을 닫는다**.
+   * 실제로 닫기: 읽는 중이면 서버 요청을 끊고, **어떤 경우에도 화면을 닫는다**.
    * (예전엔 abort가 먼저 실행돼 취소 쪽 예외가 나면 닫기가 통째로 건너뛰어졌다.)
    */
-  const requestClose = useCallback(() => {
+  const reallyClose = useCallback(() => {
     const controller = abortRef.current;
     abortRef.current = null;
     closeCapture(() => controller?.abort(), onClose);
   }, [onClose]);
+
+  /**
+   * X·기기 뒤로가기: 검토 중 고친 카드가 있으면 **조용히 버리지 않고** 한 번 묻는다.
+   * (예전엔 닫기만 확인 없이 지나가 상호명·태그를 고친 사람이 그대로 잃었다.)
+   */
+  const requestClose = useCallback(() => {
+    if (step === 'review' && hasEdits) {
+      confirmAction({
+        title: '고친 내용을 버릴까요?',
+        message: '고른 캡처와 고친 상호명·태그가 사라져요.',
+        confirmLabel: '나가기',
+        onConfirm: reallyClose,
+      });
+      return;
+    }
+    reallyClose();
+  }, [hasEdits, reallyClose, step]);
 
   useAndroidBack(requestClose);
 
@@ -390,7 +407,7 @@ export function CaptureBatchScreen({ api, tagVocabulary = [], onClose, onSaved }
               <Text style={styles.hint}>{result.failed[0]?.message ?? '일부 카드는 저장하지 못했어요.'}</Text>
             ) : null}
             <View style={styles.doneActions}>
-              <Button label="지도에서 보기" onPress={requestClose} icon="map-outline" />
+              <Button label="지도에서 보기" onPress={reallyClose} icon="map-outline" />
               <Button label="더 담기" onPress={reset} variant="secondary" icon="add" />
             </View>
           </View>

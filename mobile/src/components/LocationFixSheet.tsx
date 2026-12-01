@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Animated,
@@ -22,6 +22,7 @@ import { Button } from './Button';
 import { Field } from './Field';
 import { PressableScale } from './PressableScale';
 import { useSheetAnimation } from '../hooks/useSheetAnimation';
+import { confirmAction } from '../utils/confirmAction';
 import { colors, radius, spacing, typography } from '../theme';
 
 export interface LocationFixSheetProps {
@@ -77,6 +78,26 @@ export function LocationFixSheet({ visible, api, place, onClose, onSaved }: Loca
         : null,
     );
   }, [place.address, place.id, place.lat, place.lng, place.name, visible]);
+
+  // 핀을 옮겼거나 이름을 고쳤는지. 바뀐 게 있으면 닫을 때 한 번 묻는다.
+  const dirty = useMemo(() => {
+    const moved = pending ? pending.lat !== place.lat || pending.lng !== place.lng : false;
+    const renamed = name.trim() !== (place.name ?? '').trim();
+    return moved || renamed;
+  }, [name, pending, place.lat, place.lng, place.name]);
+
+  const requestClose = useCallback(() => {
+    if (!dirty) {
+      onClose();
+      return;
+    }
+    confirmAction({
+      title: '바꾼 위치를 버릴까요?',
+      message: '옮긴 핀과 고친 이름이 저장되지 않아요.',
+      confirmLabel: '나가기',
+      onConfirm: onClose,
+    });
+  }, [dirty, onClose]);
 
   const search = useCallback(async () => {
     const text = query.trim();
@@ -137,10 +158,10 @@ export function LocationFixSheet({ visible, api, place, onClose, onSaved }: Loca
   }, [address, name, onClose, onSaved, pending, place.id, place.name, saving]);
 
   return (
-    <Modal visible={visible} transparent animationType="none" onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType="none" onRequestClose={requestClose}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.root}>
         <Animated.View style={[styles.backdrop, backdropStyle]}>
-          <Pressable style={styles.backdropPress} onPress={onClose} accessibilityLabel="위치 수정 닫기" />
+          <Pressable style={styles.backdropPress} onPress={requestClose} accessibilityLabel="위치 수정 닫기" />
         </Animated.View>
         <Animated.View style={[styles.sheet, sheetStyle]}>
           <View style={styles.handle} />
@@ -150,7 +171,7 @@ export function LocationFixSheet({ visible, api, place, onClose, onSaved }: Loca
                 <Text style={styles.title}>위치 수정</Text>
                 <Text style={styles.subtitle}>주소가 틀렸다면 검색으로 다시 찾거나 지도에서 직접 옮겨 주세요.</Text>
               </View>
-              <PressableScale accessibilityRole="button" accessibilityLabel="닫기" onPress={onClose} style={styles.close}>
+              <PressableScale accessibilityRole="button" accessibilityLabel="위치 수정 닫기" onPress={requestClose} style={styles.close}>
                 <Ionicons name="close" size={20} color={colors.inkSoft} />
               </PressableScale>
             </View>

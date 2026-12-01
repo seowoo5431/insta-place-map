@@ -46,6 +46,7 @@ import {
   type PartyTheme,
 } from '../utils/party';
 import { formatPartyDateRange, todayKey } from '../utils/calendar';
+import { partyBackTarget } from '../utils/partyBack';
 import { photoUri } from '../utils/photos';
 import { API_BASE_URL } from '../config';
 import { colors, radius, shadow, spacing, touchSize, typography } from '../theme';
@@ -140,8 +141,6 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, onClose
     if (view.kind === 'detail') void loadParty(view.code);
   }, [view, loadParty]);
 
-  useAndroidBack(onClose);
-
   const items = party?.items ?? [];
   const top = useMemo(() => items.slice(0, 3), [items]);
   const match = party?.match ?? null;
@@ -180,6 +179,28 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, onClose
     setPlan(null);
     void loadList();
   }, [loadList]);
+
+  /**
+   * 기기 뒤로가기: 화면 안에서 열린 것을 **한 단계씩** 닫는다.
+   * (달력 → 이름 편집 → 후보 패널 → 동선 카드 → 파티 상세→목록 → 파티 화면 닫기)
+   * 예전엔 상세에서도 파티 화면을 통째로 닫아 한 단계를 건너뛰었다.
+   */
+  useAndroidBack(() => {
+    const target = partyBackTarget({
+      calendarOpen,
+      nameEditing,
+      pickerOpen,
+      hasPlan: Boolean(plan),
+      detail: view.kind === 'detail',
+    });
+    if (target === 'calendar') setCalendarOpen(false);
+    else if (target === 'name') setNameEditing(false);
+    else if (target === 'picker') setPickerOpen(false);
+    else if (target === 'plan') setPlan(null);
+    else if (target === 'list') backToList();
+    else onClose();
+    return true;
+  });
 
   const copy = useCallback(async (text: string, message: string) => {
     const ok = await writeClipboard(loadClipboardWriter, text);
@@ -879,9 +900,20 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, onClose
 
             {plan ? (
               <View style={styles.planCard}>
-                <Text style={styles.planTitle}>
-                  {plan.total.stop_count}곳 · {plan.total.distance_label} · {plan.total.duration_min}분
-                </Text>
+                <View style={styles.planHead}>
+                  <Text style={styles.planTitle}>
+                    {plan.total.stop_count}곳 · {plan.total.distance_label} · {plan.total.duration_min}분
+                  </Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="동선 결과 닫기"
+                    hitSlop={10}
+                    onPress={() => setPlan(null)}
+                    style={styles.planClose}
+                  >
+                    <Ionicons name="close" size={18} color={colors.inkSoft} />
+                  </Pressable>
+                </View>
                 {plan.stops.map((stop) => (
                   <View key={stop.place_id ?? stop.order} style={styles.planStop}>
                     <Text style={styles.planOrder}>{rankMedal(stop.order) ?? `${stop.order}.`}</Text>
@@ -1396,6 +1428,8 @@ const styles = StyleSheet.create({
     borderColor: colors.lineStrong,
   },
   routeText: { ...typography.subtitle, color: colors.ink, fontWeight: '700' },
+  planHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
+  planClose: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', marginRight: -8 },
   planCard: { backgroundColor: colors.card, borderRadius: radius.lg, padding: spacing.lg, gap: 4 },
   planTitle: { ...typography.subtitle, color: colors.ink, marginBottom: 2 },
   planStop: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 32 },

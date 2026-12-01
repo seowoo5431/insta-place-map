@@ -78,6 +78,9 @@ function Root() {
   const inviteSettled = useRef(false);
   // 캡처로 담기(Central Save + 피드맵): 스크린샷 최대 10장을 한 번에.
   const [captureOpen, setCaptureOpen] = useState(false);
+  // 계정 시트를 닫은 **뒤에** 광고 제거 시트를 연다(iOS 에서 Modal 을 같은 프레임에
+  // 갈아끼우면 빈 모달 창이 남아 터치를 삼키는 문제).
+  const [adFreeAfterAccount, setAdFreeAfterAccount] = useState(false);
   // 공유 지도에서 비로그인 열람자를 구분하는 기기 키.
   const [viewerKey, setViewerKey] = useState<string | null>(null);
   const [remindersOpen, setRemindersOpen] = useState(false);
@@ -702,9 +705,21 @@ function Root() {
         adFree={adFree}
         priceLabel={meta?.monetization?.ad_free.price_label ?? AD_FREE_PRICE_LABEL}
         onClose={() => setAccountOpen(false)}
+        onDismiss={() => {
+          if (!adFreeAfterAccount) return;
+          setAdFreeAfterAccount(false);
+          setAdFreeOpen(true);
+        }}
         onOpenAdFree={() => {
           setAccountOpen(false);
-          setAdFreeOpen(true);
+          setAdFreeAfterAccount(true);
+          if (Platform.OS !== 'ios') {
+            // 안드로이드 Modal 은 onDismiss 가 없어 짧은 지연으로 같은 순서를 만든다.
+            setTimeout(() => {
+              setAdFreeAfterAccount(false);
+              setAdFreeOpen(true);
+            }, 180);
+          }
         }}
         onSignOut={handleSignOut}
         onDeleteAccount={handleDeleteAccount}

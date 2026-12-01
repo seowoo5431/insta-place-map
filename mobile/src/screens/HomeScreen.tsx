@@ -26,6 +26,7 @@ import { FadeView } from '../components/FadeView';
 import { Stagger } from '../components/Stagger';
 import { usePlaces } from '../hooks/usePlaces';
 import { useMotionPreference } from '../hooks/useMotionPreference';
+import { useAndroidBack } from '../hooks/useAndroidBack';
 import { characterSize, colors, radius, shadow, spacing, touchSize, typography } from '../theme';
 import { openRouteLink, routeLinksFor } from '../utils/mapLinks';
 import { cardMemo, photoUri, primaryPhoto } from '../utils/photos';
@@ -208,6 +209,27 @@ export function HomeScreen({
   const total = meta?.stats.total ?? places.length;
   const expanded = mode === 'list' || sheetShowsList(sheet);
   const minimal = mode === 'map' && sheetIsMinimal(sheet);
+
+  /**
+   * 안드로이드 뒤로가기: 앱을 끄기 전에 홈 안에서 열린 것부터 닫는다.
+   * `false`를 돌려주면 App 의 핸들러가 이어받아 앱을 나간다.
+   */
+  useAndroidBack(() => {
+    if (moreOpen) {
+      setMoreOpen(false);
+      return true;
+    }
+    if (preview) {
+      setPreview(null);
+      return true;
+    }
+    if (mode === 'map' && sheet !== 'min') {
+      sheetRef.current = 'min';
+      setSheet('min');
+      return true;
+    }
+    return false;
+  });
 
   const statusChips: { key: PlaceStatus | null; label: string }[] = [
     { key: null, label: '전체' },
