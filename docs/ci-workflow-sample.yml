@@ -1,3 +1,11 @@
+# 핀맵 CI 워크플로 (샘플 원본)
+#
+# 이 파일은 GitHub 웹에서 `.github/workflows/ci.yml` 로 추가해 활성화하는 원본이다.
+# 이 저장소의 푸시는 GitHub App(Pickle) 권한에 `workflows` 스코프가 없어 워크플로
+# 파일이 포함되면 거절된다. 그래서 워크플로는 커밋하지 않고 아래처럼 추가한다.
+#   1) GitHub 웹: Add file → Create new file → 이름 `.github/workflows/ci.yml` → 이 내용 붙여넣기 → Commit
+#   2) 개인 계정 로컬: 이 파일을 `.github/workflows/ci.yml` 로 복사한 뒤 본인 계정으로 push
+#
 name: CI
 
 on:

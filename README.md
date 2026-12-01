@@ -133,7 +133,7 @@ make lint     # ruff check app tests
 
 | 기능 | 파일 | 내용 |
 |---|---|---|
-| CI | `.github/workflows/ci.yml` | push/PR 시 Python 3.11·3.12 매트릭스, `ruff` → `compileall` → `pytest --cov`, JUnit/커버리지 아티팩트 업로드, 별도 `smoke` 잡에서 실제 서버 기동 + API 3종 curl 검증 |
+| CI | `docs/ci-workflow-sample.yml` → `.github/workflows/ci.yml` | **샘플만 저장소에 있다.** GitHub App(`pickle`) 권한에 `workflows`가 없어 워크플로 파일이 포함된 푸시가 거절되므로, GitHub 웹(Add file → Create new file, 경로 `.github/workflows/ci.yml`)에 샘플 내용을 붙여넣어 활성화한다. push/PR 시 Python 3.11·3.12 매트릭스, `ruff` → `compileall` → `pytest --cov`, JUnit/커버리지 아티팩트 업로드, 별도 `smoke` 잡에서 실제 서버 기동 + API 3종 curl 검증 |
 | 이슈 템플릿 | `.github/ISSUE_TEMPLATE/bug_report.md`, `feature_request.md` | 재현 방법·기대 동작·환경/체크리스트, 기능 제안은 스키마·API 영향까지 |
 | PR 템플릿 | `.github/PULL_REQUEST_TEMPLATE.md` | 요약·스크린샷·체크리스트(린트/테스트/문서/개인정보) |
 | 배포 자동화(예정) | – | iOS는 EAS Build/Submit, 백엔드는 Fly.io 또는 Railway + 볼륨. [로드맵](docs/ios-app-store-roadmap.md) 6장 |

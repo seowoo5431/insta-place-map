@@ -160,7 +160,8 @@ docs/
 - 테스트는 임시 SQLite(`tmp_path`) + `GEOCODE_PROVIDER=offline`으로 네트워크 없이 통과해야 한다.
 - `ruff` 린트(설정은 pyproject), `python -m compileall` 검증.
 
-## 9. CI (`.github/workflows/ci.yml`)
+## 9. CI (`docs/ci-workflow-sample.yml`)
+워크플로는 저장소에 직접 커밋하지 않는다(GitHub App 권한에 `workflows` 없음). 아래 설정을 담은 `docs/ci-workflow-sample.yml`을 GitHub 웹에서 `.github/workflows/ci.yml`로 추가해 활성화한다.
 `python-version: ["3.11","3.12"]` 매트릭스, `pip install -r requirements.txt -r requirements-dev.txt`, `ruff check app tests`, `python -m compileall app`, `pytest -q --cov` (커버리지 요약만), 아티팩트로 테스트 리포트 업로드.
 
 ## 10. iOS 출시 로드맵
