@@ -1,0 +1,61 @@
+-- 핀맵 PostgreSQL 초기 스키마 (v0.1.0 / issue #3)
+--
+-- 적용:
+--   psql "$DATABASE_URL" -f docs/migrations/001_init_postgres.sql
+--
+-- 원칙
+-- - 애플리케이션은 시각을 ISO 8601 문자열(한국 시간 `+09:00`)로 저장한다. 그래서 created_at 등은
+--   TIMESTAMPTZ가 아니라 TEXT다(기간 필터는 같은 형식의 문자열 비교로 동작한다).
+-- - `places.owner_id`는 `users.id`를 가리키며, 계정 삭제 시 장소도 함께 지워진다.
+-- - `places.canonical_place_key`는 같은 가게를 여러 사용자가 저장해도 한 줄로 집계하기 위한 키다.
+--   `kakao:{id}` / `naver:{id}` / `norm:{이름}:{지역}` (앱이 채운다).
+-- - 이 파일은 `app/db.py`의 POSTGRES_SCHEMA와 같은 내용이어야 한다.
+--   `pytest tests/test_db.py`가 두 벌이 어긋나지 않는지 검사한다.
+-- - 기존 SQLite 데이터를 옮길 때는 `scripts/copy_sqlite_to_postgres.py`를 쓴다(같은 폴더 README 참고).
+
+CREATE TABLE IF NOT EXISTS users (
+    id            TEXT PRIMARY KEY,
+    provider      TEXT NOT NULL,
+    provider_sub  TEXT NOT NULL,
+    email         TEXT,
+    display_name  TEXT,
+    created_at    TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_provider_sub ON users(provider, provider_sub);
+
+CREATE TABLE IF NOT EXISTS places (
+    id                  TEXT PRIMARY KEY,
+    owner_id            TEXT REFERENCES users(id) ON DELETE CASCADE,
+    canonical_place_key TEXT,
+    name                TEXT NOT NULL,
+    region              TEXT,
+    address             TEXT,
+    category            TEXT NOT NULL DEFAULT '기타',
+    menus               TEXT NOT NULL DEFAULT '[]',
+    summary             TEXT,
+    tags                TEXT NOT NULL DEFAULT '[]',
+    note                TEXT,
+    rating              INTEGER NOT NULL DEFAULT 0,
+    status              TEXT NOT NULL DEFAULT 'before',
+    lat                 DOUBLE PRECISION,
+    lng                 DOUBLE PRECISION,
+    coord_accuracy      TEXT,
+    source_url          TEXT,
+    source_text         TEXT,
+    station             TEXT,
+    is_sample           INTEGER NOT NULL DEFAULT 0,
+    created_at          TEXT NOT NULL,
+    updated_at          TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_places_owner ON places(owner_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_places_status ON places(status);
+CREATE INDEX IF NOT EXISTS idx_places_created ON places(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_places_canonical ON places(canonical_place_key);
+
+CREATE TABLE IF NOT EXISTS geocode_cache (
+    key        TEXT PRIMARY KEY,
+    provider   TEXT NOT NULL,
+    query      TEXT NOT NULL,
+    payload    TEXT NOT NULL,
+    fetched_at TEXT NOT NULL
+);

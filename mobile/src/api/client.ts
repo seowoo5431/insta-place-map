@@ -1,14 +1,19 @@
 import type {
+  AuthResponse,
   Category,
+  DeleteAccountResponse,
   ExtractResponse,
   HealthResponse,
   ListPlacesQuery,
   ListPlacesResponse,
+  MeResponse,
   MetaResponse,
   Place,
   PlacePatch,
   PlacePayload,
   PlaceSearchResponse,
+  RankingsQuery,
+  RankingsResponse,
   RecommendationsResponse,
 } from './types';
 
@@ -34,6 +39,15 @@ export interface ApiClientOptions {
   /** 기본 15초. 추출은 인스타 메타 조회 때문에 조금 길게 잡는다. */
   timeoutMs?: number;
   fetchImpl?: FetchLike;
+  /** 기기에 저장해 둔 토큰을 돌려주는 함수(키체인·SecureStore). `setAccessToken`보다 우선순위가 낮다. */
+  tokenProvider?: () => string | null | undefined;
+}
+
+export interface AuthOptions {
+  /** Sign in with Apple/Google이 처음 로그인 때만 주는 이름(선택). */
+  displayName?: string | null;
+  email?: string | null;
+  signal?: AbortSignal;
 }
 
 export interface RequestOptions {
@@ -73,6 +87,11 @@ export class ApiError extends Error {
   get isRateLimited(): boolean {
     return this.status === 429 || this.code === 'rate_limited';
   }
+
+  /** 토큰이 없거나 만료·위조된 경우. 화면에서는 로그인 화면으로 돌리면 된다. */
+  get isUnauthorized(): boolean {
+    return this.status === 401 || this.code === 'unauthorized' || this.code === 'token_expired';
+  }
 }
 
 /** 화면에 그대로 보여 줄 수 있는 한 문장으로 바꾼다. */
@@ -102,6 +121,9 @@ interface ErrorBody {
 
 export interface ApiClient {
   readonly baseUrl: string;
+  /** 이후 모든 요청에 `Authorization: Bearer <token>`을 붙인다. `null`이면 제거. */
+  setAccessToken(token: string | null): void;
+  getAccessToken(): string | null;
   health(options?: RequestOptions): Promise<HealthResponse>;
   meta(options?: RequestOptions): Promise<MetaResponse>;
   listPlaces(query?: ListPlacesQuery, options?: RequestOptions): Promise<ListPlacesResponse>;
@@ -112,6 +134,12 @@ export interface ApiClient {
   extractPlace(input: ExtractInput, options?: RequestOptions): Promise<ExtractResponse>;
   searchPlaces(q: string, limit?: number, options?: RequestOptions): Promise<PlaceSearchResponse>;
   recommendations(mood?: string | null, limit?: number, options?: RequestOptions): Promise<RecommendationsResponse>;
+  rankings(query?: RankingsQuery, options?: RequestOptions): Promise<RankingsResponse>;
+  loginGuest(displayName?: string | null, options?: RequestOptions): Promise<AuthResponse>;
+  loginApple(identityToken: string, options?: AuthOptions): Promise<AuthResponse>;
+  loginGoogle(idToken: string, options?: AuthOptions): Promise<AuthResponse>;
+  getMe(options?: RequestOptions): Promise<MeResponse>;
+  deleteAccount(options?: RequestOptions): Promise<DeleteAccountResponse>;
 }
 
 export function createApiClient(options: ApiClientOptions): ApiClient {
@@ -119,6 +147,11 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const doFetch: FetchLike =
     options.fetchImpl ?? ((url, init) => (globalThis as unknown as { fetch: FetchLike }).fetch(url, init));
+  let accessToken: string | null = null;
+
+  function currentToken(): string | null {
+    return accessToken ?? options.tokenProvider?.() ?? null;
+  }
 
   async function request<T>(
     path: string,
@@ -139,6 +172,8 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     }
 
     const headers: Record<string, string> = { Accept: 'application/json', ...(init.headers ?? {}) };
+    const token = currentToken();
+    if (token && !headers.Authorization) headers.Authorization = `Bearer ${token}`;
     const body = init.body === undefined ? undefined : JSON.stringify(init.body);
     if (body !== undefined) headers['Content-Type'] = 'application/json';
 
@@ -192,6 +227,10 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
 
   return {
     baseUrl,
+    setAccessToken: (token) => {
+      accessToken = token && token.trim() ? token.trim() : null;
+    },
+    getAccessToken: () => currentToken(),
     health: (opts) => request<HealthResponse>('/api/health', { signal: opts?.signal }),
     meta: (opts) => request<MetaResponse>('/api/meta', { signal: opts?.signal }),
     listPlaces: (query = {}, opts) =>
@@ -226,6 +265,45 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       request<PlaceSearchResponse>(`/api/places/search${buildQuery({ q, limit })}`, { signal: opts?.signal }),
     recommendations: (mood = null, limit = 3, opts) =>
       request<RecommendationsResponse>(`/api/recommendations${buildQuery({ mood, limit })}`, { signal: opts?.signal }),
+    rankings: (query = {}, opts) =>
+      request<RankingsResponse>(
+        `/api/rankings${buildQuery({
+          limit: query.limit,
+          period: query.period,
+          region: query.region,
+          category: query.category,
+        })}`,
+        { signal: opts?.signal },
+      ),
+    loginGuest: (displayName = null, opts) =>
+      request<AuthResponse>('/api/auth/guest', {
+        method: 'POST',
+        body: { display_name: displayName ?? null },
+        signal: opts?.signal,
+      }),
+    loginApple: (identityToken, opts) =>
+      request<AuthResponse>('/api/auth/apple', {
+        method: 'POST',
+        body: {
+          identity_token: identityToken,
+          display_name: opts?.displayName ?? null,
+          email: opts?.email ?? null,
+        },
+        signal: opts?.signal,
+      }),
+    loginGoogle: (idToken, opts) =>
+      request<AuthResponse>('/api/auth/google', {
+        method: 'POST',
+        body: {
+          id_token: idToken,
+          display_name: opts?.displayName ?? null,
+          email: opts?.email ?? null,
+        },
+        signal: opts?.signal,
+      }),
+    getMe: (opts) => request<MeResponse>('/api/auth/me', { signal: opts?.signal }),
+    deleteAccount: (opts) =>
+      request<DeleteAccountResponse>('/api/auth/me', { method: 'DELETE', signal: opts?.signal }),
   };
 }
 

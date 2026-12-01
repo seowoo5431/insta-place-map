@@ -19,6 +19,8 @@ export interface PriceRange {
 
 export interface Place {
   id: string;
+  /** 같은 가게를 여러 사용자가 저장해도 한 줄로 집계하기 위한 정규화 키(`kakao:{id}` 등). */
+  canonical_place_key: string | null;
   name: string;
   region: string | null;
   address: string | null;
@@ -148,12 +150,20 @@ export interface MoodOption {
   label: string;
 }
 
+export interface PlaceStats {
+  total: number;
+  before: number;
+  visited: number;
+  samples: number;
+}
+
 export interface MetaResponse {
   tags: string[];
   categories: Category[];
   statuses: { key: PlaceStatus; label: string }[];
   moods: MoodOption[];
-  stats: { total: number; before: number; visited: number; samples: number };
+  stats: PlaceStats;
+  auth?: { required: boolean; authenticated: boolean };
   version: string;
 }
 
@@ -183,4 +193,73 @@ export interface ListPlacesQuery {
   q?: string | null;
   sort?: 'recent' | 'rating' | 'name';
   limit?: number;
+}
+
+// --------------------------------------------------------------------------- //
+// 인증 (issue #3)
+// --------------------------------------------------------------------------- //
+export type AuthProvider = 'apple' | 'google' | 'guest';
+
+export interface AuthUser {
+  id: string;
+  provider: AuthProvider | string;
+  email: string | null;
+  display_name: string | null;
+  created_at: string;
+}
+
+export interface AuthResponse {
+  access_token: string;
+  token_type: string;
+  /** 액세스 토큰 유효 기간(초). 만료 전에 다시 로그인하거나 게스트 토큰을 갱신한다. */
+  expires_in: number;
+  user: AuthUser;
+}
+
+export interface MeResponse {
+  user: AuthUser;
+  stats: PlaceStats;
+}
+
+export interface DeleteAccountResponse {
+  deleted: boolean;
+  user_id: string;
+  places_deleted: number;
+  users_deleted: number;
+}
+
+export type RankingPeriod = 'all' | 'week' | 'month';
+
+export interface RankingItem {
+  rank: number;
+  key: string;
+  save_count: number;
+  user_count: number;
+  last_saved_at: string;
+  place_id: string;
+  name: string;
+  region: string | null;
+  address: string | null;
+  category: Category;
+  tags: string[];
+  lat: number | null;
+  lng: number | null;
+  has_coords: boolean;
+  coord_label: string;
+}
+
+export interface RankingsResponse {
+  items: RankingItem[];
+  total: number;
+  limit: number;
+  period: RankingPeriod;
+  filters: { region: string | null; category: Category | null };
+  generated_at: string;
+}
+
+export interface RankingsQuery {
+  limit?: number;
+  period?: RankingPeriod;
+  region?: string | null;
+  category?: Category | null;
 }

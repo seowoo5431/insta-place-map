@@ -1,8 +1,9 @@
-"""테스트 공통 설정: 임시 SQLite + 오프라인 지오코딩 + TestClient."""
+"""테스트 공통 설정: 임시 SQLite + 오프라인 지오코딩 + TestClient + 인증 픽스처."""
 
 from __future__ import annotations
 
 import sys
+import uuid
 from pathlib import Path
 
 import pytest
@@ -11,15 +12,36 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from app import db  # noqa: E402
+from app import auth, db  # noqa: E402
+
+
+def _prepare_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, filename: str = "test.db") -> None:
+    monkeypatch.setenv("INSTA_PLACE_DB", str(tmp_path / filename))
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.setenv("GEOCODE_PROVIDER", "offline")
+    monkeypatch.setenv("GEOCODE_CACHE_TTL", "0")
+    monkeypatch.setenv("PLACE_SEARCH_RATE_LIMIT", "600")
+    # 인증: 테스트는 네트워크 없이 개발용 identity token을 쓴다.
+    monkeypatch.setenv("PINMAP_AUTH_SECRET", "test-secret")
+    monkeypatch.setenv("PINMAP_ALLOW_DEV_TOKENS", "true")
+    monkeypatch.delenv("PINMAP_AUTH_REQUIRED", raising=False)
+    monkeypatch.delenv("PINMAP_APPLE_CLIENT_ID", raising=False)
+    monkeypatch.delenv("PINMAP_GOOGLE_CLIENT_ID", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _reset_auth_hooks():
+    """검증 훅·JWKS 캐시는 테스트 사이에 새지 않게 매번 비운다."""
+    auth.reset_identity_verifiers()
+    auth.clear_jwks_cache()
+    yield
+    auth.reset_identity_verifiers()
+    auth.clear_jwks_cache()
 
 
 @pytest.fixture()
 def client(tmp_path, monkeypatch):
-    monkeypatch.setenv("INSTA_PLACE_DB", str(tmp_path / "test.db"))
-    monkeypatch.setenv("GEOCODE_PROVIDER", "offline")
-    monkeypatch.setenv("GEOCODE_CACHE_TTL", "0")
-    monkeypatch.setenv("PLACE_SEARCH_RATE_LIMIT", "600")
+    _prepare_env(tmp_path, monkeypatch)
 
     from fastapi.testclient import TestClient
 
@@ -33,10 +55,7 @@ def client(tmp_path, monkeypatch):
 @pytest.fixture()
 def empty_client(tmp_path, monkeypatch):
     """시드 없이 빈 DB로 시작하는 클라이언트."""
-    monkeypatch.setenv("INSTA_PLACE_DB", str(tmp_path / "empty.db"))
-    monkeypatch.setenv("GEOCODE_PROVIDER", "offline")
-    monkeypatch.setenv("GEOCODE_CACHE_TTL", "0")
-    monkeypatch.setenv("PLACE_SEARCH_RATE_LIMIT", "600")
+    _prepare_env(tmp_path, monkeypatch, filename="empty.db")
 
     from fastapi.testclient import TestClient
 
@@ -47,3 +66,28 @@ def empty_client(tmp_path, monkeypatch):
         for place in db.list_places(limit=1000):
             db.delete_place(place["id"])
         yield test_client
+
+
+@pytest.fixture()
+def bearer():
+    def _bearer(token: str) -> dict[str, str]:
+        return {"Authorization": f"Bearer {token}"}
+
+    return _bearer
+
+
+@pytest.fixture()
+def login(client):
+    """개발용 identity token으로 로그인하고 `{access_token, user}`를 돌려준다."""
+
+    def _login(provider: str = "apple", sub: str | None = None, *, email: str | None = None, name: str | None = None):
+        subject = sub or f"sub_{uuid.uuid4().hex[:8]}"
+        identity = auth.make_dev_identity_token(provider, subject, email=email, name=name)
+        if provider == "apple":
+            response = client.post("/api/auth/apple", json={"identity_token": identity})
+        else:
+            response = client.post("/api/auth/google", json={"id_token": identity})
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    return _login

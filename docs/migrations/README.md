@@ -1,0 +1,32 @@
+# 마이그레이션
+
+SQLite → PostgreSQL로 옮길 때 쓰는 파일 모음이다.
+
+## 1. 스키마 적용
+
+```bash
+export DATABASE_URL='postgresql://user:password@host:5432/pinmap'
+psql "$DATABASE_URL" -f docs/migrations/001_init_postgres.sql
+```
+
+`app/db.py`는 `DATABASE_URL`이 있으면 시작할 때 같은 DDL을 `CREATE TABLE IF NOT EXISTS`로
+한 번 더 확인한다(운영에서 스키마를 손으로 만들지 않아도 되게). 이 파일과 `app/db.py`의
+`POSTGRES_SCHEMA`는 같은 내용이며, `tests/test_db.py`가 둘이 어긋나지 않는지 검사한다.
+
+## 2. 데이터 승계
+
+```bash
+# 1) 먼저 세어 보기
+python scripts/copy_sqlite_to_postgres.py --sqlite app/data/places.db --owner us_me --dry-run
+# 2) 실제 복사 (같은 id는 건너뛰므로 여러 번 돌려도 안전)
+python scripts/copy_sqlite_to_postgres.py --sqlite app/data/places.db --owner us_me
+```
+
+- `--owner`는 기존 로컬 장소(소유자 없음)를 물려받을 사용자 id다. 없으면 `local` 프로바이더로 만든다.
+- 복사가 끝난 뒤 `GET /api/rankings`, `GET /api/auth/me`로 행 수를 확인한다.
+- psycopg가 필요하다: `pip install -r requirements-postgres.txt`
+
+## 3. 되돌리기
+
+복사 전 SQLite 파일을 그대로 보관하면 `INSTA_PLACE_DB`만 원래 파일로 돌려 되돌릴 수 있다.
+Postgres 쪽 데이터를 지우려면 `DROP TABLE places, users, geocode_cache;` 후 1번을 다시 적용한다.

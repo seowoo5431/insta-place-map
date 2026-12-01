@@ -178,3 +178,107 @@ test('toUserMessage: ApiError 가 아니어도 한 문장으로', () => {
   assert.equal(toUserMessage(new Error('boom')), 'boom');
   assert.match(toUserMessage('???'), /알 수 없는 오류/);
 });
+
+// --------------------------------------------------------------------------- //
+// 인증 (issue #3)
+// --------------------------------------------------------------------------- //
+test('토큰이 없으면 Authorization 헤더를 붙이지 않는다', async () => {
+  const { api, calls } = clientWith(jsonResponse({ items: [], total: 0, filters: {} }));
+  assert.equal(api.getAccessToken(), null);
+  await api.listPlaces();
+  assert.equal(calls[0]?.init.headers.Authorization, undefined);
+});
+
+test('setAccessToken: 이후 요청에 Bearer 토큰을 붙이고 null 이면 제거한다', async () => {
+  const { api, calls } = clientWith(jsonResponse({ items: [], total: 0, filters: {} }));
+  api.setAccessToken('  tok_123  ');
+  assert.equal(api.getAccessToken(), 'tok_123');
+  await api.listPlaces();
+  assert.equal(calls[0]?.init.headers.Authorization, 'Bearer tok_123');
+
+  api.setAccessToken(null);
+  await api.listPlaces();
+  assert.equal(calls[1]?.init.headers.Authorization, undefined);
+});
+
+test('tokenProvider: 기기 저장소의 토큰을 매 요청마다 읽는다', async () => {
+  const calls: Recorded[] = [];
+  let stored: string | null = null;
+  const api = createApiClient({
+    baseUrl: 'http://127.0.0.1:8000',
+    tokenProvider: () => stored,
+    fetchImpl: async (url, init) => {
+      calls.push({ url, init });
+      return jsonResponse({ items: [], total: 0, filters: {} });
+    },
+  });
+  await api.listPlaces();
+  assert.equal(calls[0]?.init.headers.Authorization, undefined);
+
+  stored = 'saved_token';
+  await api.listPlaces();
+  assert.equal(calls[1]?.init.headers.Authorization, 'Bearer saved_token');
+});
+
+test('loginGuest·loginApple·loginGoogle: 경로와 본문', async () => {
+  const auth = { access_token: 'tok', token_type: 'Bearer', expires_in: 604800, user: { id: 'us_1', provider: 'guest' } };
+  const guest = clientWith(jsonResponse(auth));
+  await guest.api.loginGuest('체험');
+  assert.equal(guest.calls[0]?.url, 'http://127.0.0.1:8000/api/auth/guest');
+  assert.equal(guest.calls[0]?.init.method, 'POST');
+  assert.equal(guest.calls[0]?.init.body, JSON.stringify({ display_name: '체험' }));
+
+  const apple = clientWith(jsonResponse(auth));
+  await apple.api.loginApple('identity-token', { displayName: '서우' });
+  assert.equal(apple.calls[0]?.url, 'http://127.0.0.1:8000/api/auth/apple');
+  assert.equal(
+    apple.calls[0]?.init.body,
+    JSON.stringify({ identity_token: 'identity-token', display_name: '서우', email: null }),
+  );
+
+  const google = clientWith(jsonResponse(auth));
+  await google.api.loginGoogle('google-id-token');
+  assert.equal(google.calls[0]?.url, 'http://127.0.0.1:8000/api/auth/google');
+  assert.equal(
+    google.calls[0]?.init.body,
+    JSON.stringify({ id_token: 'google-id-token', display_name: null, email: null }),
+  );
+});
+
+test('getMe·deleteAccount: 같은 경로에서 GET/DELETE', async () => {
+  const me = clientWith(jsonResponse({ user: { id: 'us_1' }, stats: { total: 2 } }));
+  me.api.setAccessToken('tok');
+  const body = await me.api.getMe();
+  assert.equal(me.calls[0]?.url, 'http://127.0.0.1:8000/api/auth/me');
+  assert.equal(me.calls[0]?.init.method, 'GET');
+  assert.equal(body.stats.total, 2);
+
+  const removed = clientWith(jsonResponse({ deleted: true, user_id: 'us_1', places_deleted: 2, users_deleted: 1 }));
+  removed.api.setAccessToken('tok');
+  const result = await removed.api.deleteAccount();
+  assert.equal(removed.calls[0]?.init.method, 'DELETE');
+  assert.equal(result.places_deleted, 2);
+});
+
+test('rankings: 필터를 쿼리로 보낸다', async () => {
+  const { api, calls } = clientWith(jsonResponse({ items: [], total: 0 }));
+  await api.rankings({ period: 'week', region: '성수동', category: '카페', limit: 10 });
+  assert.equal(
+    calls[0]?.url,
+    `http://127.0.0.1:8000/api/rankings?limit=10&period=week&region=${encodeURIComponent('성수동')}&category=${encodeURIComponent('카페')}`,
+  );
+});
+
+test('401: 토큰 만료를 isUnauthorized 로 알 수 있다', async () => {
+  const { api } = clientWith(jsonResponse({ error: { code: 'token_expired', message: '로그인 유효 시간이 지났어요.' } }, 401));
+  api.setAccessToken('expired');
+  await assert.rejects(
+    () => api.getMe(),
+    (error: unknown) => {
+      assert.ok(error instanceof ApiError);
+      assert.equal(error.isUnauthorized, true);
+      assert.equal(error.code, 'token_expired');
+      return true;
+    },
+  );
+});
