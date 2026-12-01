@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { LegalLinks } from '../components/LegalLinks';
+import { PressableScale } from '../components/PressableScale';
 import type { AppleSignInAdapter, GoogleSignInAdapter } from '../services/authProviders';
 import { GOOGLE_UNAVAILABLE_MESSAGE } from '../services/authProviders';
 import { colors, radius, spacing, typography } from '../theme';
@@ -108,13 +109,13 @@ export function LoginScreen({ onApple, onGoogle, onGuest, apple = null, google =
 
         <View style={styles.actions}>
           {appleAvailable ? (
-            <Pressable
+            <PressableScale
               accessibilityRole="button"
               accessibilityLabel="Apple로 로그인"
               accessibilityState={{ busy: busy === 'apple', disabled: busy !== null }}
               disabled={busy !== null}
               onPress={() => void run('apple', onApple)}
-              style={({ pressed }) => [styles.appleButton, pressed && busy === null ? styles.pressed : null, busy ? styles.inactive : null]}
+              style={[styles.appleButton, busy ? styles.inactive : null]}
             >
               {busy === 'apple' ? (
                 <ActivityIndicator size="small" color={colors.white} />
@@ -124,20 +125,16 @@ export function LoginScreen({ onApple, onGoogle, onGuest, apple = null, google =
                   <Text style={styles.appleText}>Apple로 로그인</Text>
                 </>
               )}
-            </Pressable>
+            </PressableScale>
           ) : null}
 
-          <Pressable
+          <PressableScale
             accessibilityRole="button"
             accessibilityLabel="Google로 로그인"
             accessibilityState={{ busy: busy === 'google', disabled: busy !== null }}
             disabled={busy !== null}
             onPress={pressGoogle}
-            style={({ pressed }) => [
-              styles.googleButton,
-              pressed && busy === null ? styles.pressed : null,
-              busy ? styles.inactive : null,
-            ]}
+            style={[styles.googleButton, busy ? styles.inactive : null]}
           >
             {busy === 'google' ? (
               <ActivityIndicator size="small" color={colors.ink} />
@@ -147,7 +144,7 @@ export function LoginScreen({ onApple, onGoogle, onGuest, apple = null, google =
                 <Text style={styles.googleText}>Google로 로그인</Text>
               </>
             )}
-          </Pressable>
+          </PressableScale>
         </View>
 
         {error ? (
@@ -162,13 +159,13 @@ export function LoginScreen({ onApple, onGoogle, onGuest, apple = null, google =
           <View style={styles.dividerLine} />
         </View>
 
-        <Pressable
+        <PressableScale
           accessibilityRole="button"
           accessibilityLabel="로그인 없이 체험하기"
           accessibilityState={{ busy: busy === 'guest', disabled: busy !== null }}
           disabled={busy !== null}
           onPress={() => void run('guest', onGuest)}
-          style={({ pressed }) => [styles.guestButton, pressed && busy === null ? styles.pressed : null, busy ? styles.inactive : null]}
+          style={[styles.guestButton, busy ? styles.inactive : null]}
         >
           {busy === 'guest' ? (
             <ActivityIndicator size="small" color={colors.accent} />
@@ -178,7 +175,7 @@ export function LoginScreen({ onApple, onGoogle, onGuest, apple = null, google =
               <Text style={styles.guestText}>로그인 없이 체험하기</Text>
             </>
           )}
-        </Pressable>
+        </PressableScale>
         <Text style={styles.guestHint}>
           체험 계정으로도 장소 저장·공유가 모두 돼요. 나중에 Apple·Google 계정으로 다시 로그인할 수 있어요.
         </Text>
