@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { buildCollectionDeepLink, buildSharePageUrl, parseCollectionDeepLink } from './deepLink';
+import { buildCollectionDeepLink, buildPlaceDeepLink, buildSharePageUrl, parseCollectionDeepLink, parsePlaceDeepLink } from './deepLink';
 
 test('parseCollectionDeepLink: pinmap://m/{slug}', () => {
   assert.deepEqual(parseCollectionDeepLink('pinmap://m/abcd2345'), { slug: 'abcd2345' });
@@ -32,4 +32,18 @@ test('buildCollectionDeepLink · buildSharePageUrl', () => {
   assert.equal(buildCollectionDeepLink('abcd2345'), 'pinmap://m/abcd2345');
   assert.equal(buildSharePageUrl('abcd2345', 'https://pinmap.app/'), 'https://pinmap.app/m/abcd2345');
   assert.equal(buildSharePageUrl('abcd2345'), '/m/abcd2345');
+});
+
+test('장소 딥링크(issue #12): 알림을 누르면 그 장소 상세로', () => {
+  assert.equal(buildPlaceDeepLink('pl_ab12cd34'), 'pinmap://p/pl_ab12cd34');
+  assert.deepEqual(parsePlaceDeepLink('pinmap://p/pl_ab12cd34'), { placeId: 'pl_ab12cd34' });
+  assert.deepEqual(parsePlaceDeepLink('PINMAP:///P/pl_ab12cd34?from=push'), { placeId: 'pl_ab12cd34' });
+
+  // 코스 링크·공유 링크와 섮이지 않는다.
+  assert.equal(parsePlaceDeepLink('pinmap://m/abcd2345'), null);
+  assert.equal(parsePlaceDeepLink('pinmap://share?url=x'), null);
+  assert.equal(parsePlaceDeepLink('https://pinmap.app/p/pl_ab12cd34'), null);
+  assert.equal(parsePlaceDeepLink(null), null);
+  assert.equal(parsePlaceDeepLink('pinmap://p/'), null);
+  assert.equal(parsePlaceDeepLink('pinmap://p/pl/extra'), null);
 });

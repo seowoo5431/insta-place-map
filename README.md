@@ -31,6 +31,7 @@ App Store 출시를 목표로, 웹에서 먼저 완성하고 iOS 앱(Expo) + Sha
 | 계정 | Sign in with Apple/Google, 게스트 체험 로그인, 사용자별 장소 격리, 계정 삭제(저장 장소 연쇄 삭제) |
 | 랭킹 | `GET /api/rankings`로 여러 사용자의 저장 수를 `canonical_place_key` 기준 집계(기간·지역·카테고리 필터, 표본 가드, 지난 구간 대비 증감). 카드에서 **내 지도에 담기** 1탭 → 중복 없이 복사(`POST /api/rankings/{key}/save`, 멱등) |
 | 공유 | 내 지도·코스를 `slug` 링크로 보낸다. `/m/{slug}`가 카카오톡·문자 미리보기(OG 제목·설명·대표 이미지)를 채우고, 받은 사람은 **통째로 내 지도에 담기**(`POST /api/collections/{slug}/clone`, `canonical_place_key` 중복은 건너뜀). 메모·별점은 공유자가 허용할 때만 나가고, 계정 정보는 링크 어디에도 없다 |
+| 근처 알림 | 저장한 곳 근처에 가면 알려준다(issue #12). 지오펜스는 **기기에만** 등록하고(위치 이력 서버 전송 없음), 반경 300m/500m/1km · 조용한 시간(기본 22:00~09:00) · 하루 최대 3회 · 같은 장소 24시간 쿨다운, 알림을 누르면 장소 상세 딥링크(`pinmap://p/{id}`). 웹에는 브라우저 위치로 보는 **📍 내 주변 가볼 곳**(`GET /api/places/nearby`)이 있다 |
 
 ## 3. 실행 방법
 
@@ -123,6 +124,7 @@ npx expo run:android                      # 갤럭시 등 Android 공유 인텐�
 | DELETE | `/api/places/{id}` | 삭제 |
 | POST | `/api/places/extract` | 링크/캡션 → 장소 초안 (`save=true`면 저장까지). `source_platform`으로 출처 표시 |
 | GET | `/api/places/search` | `q`로 장소 후보 검색(카카오·네이버·Nominatim·내장 사전) |
+| GET | `/api/places/nearby` | `lat`·`lng` 반경(`radius_m` 50~5000, 기본 500) 안의 내 저장 장소를 가까운 순으로. 좌표는 저장하지 않는다 |
 | GET | `/api/recommendations` | `mood`별 추천 3곳 + 이유 |
 | POST | `/api/auth/apple` \| `/api/auth/google` \| `/api/auth/guest` | identity token 검증 → 액세스 토큰 발급 |
 | GET · DELETE | `/api/auth/me` | 내 정보·통계 / 계정 삭제(장소 연쇄 삭제) |

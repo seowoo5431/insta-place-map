@@ -109,6 +109,9 @@ mobile/
     screens/PlaceDetailScreen.tsx   별점·방문 상태·메모·삭제
     screens/RankingScreen.tsx  인기 랭킹(기간·카테고리 필터, 1탭 내 지도 담기)
     screens/RecommendationScreen.tsx 기분 추천
+    screens/ReminderSettingsScreen.tsx 근처 알림 설정(반경·조용한 시간·하루 한도·내 주변 확인)
+    services/nearbyReminder.ts     근처 알림 판정 로직(순수 함수) + 서비스(어댑터 주입)
+    services/nearbyReminderNative.ts expo-location·expo-notifications·expo-task-manager 연결
     components/               PlaceCard · Field · TagPicker · PlaceMap(도식 지도 폴백) …
     utils/shareInput.ts       공유 URL/텍스트 정규화, 메뉴 파싱, 저장 본문 생성
     utils/saveGuard.ts        중복 저장 방지
@@ -118,7 +121,7 @@ mobile/
 
 ```bash
 npm run typecheck   # tsc --noEmit (strict)
-npm test            # node:test — 공유 입력 정규화·API 클라이언트·중복 저장 가드 (29개)
+npm test            # node:test — API 클라이언트·공유 입력·중복 저장 가드·근처 알림 로직 (80개)
 ```
 
 앱은 네이티브 확장과 시뮬레이터가 필요해 CI(GitHub Actions)에서는 아직 타입·단위 테스트만 돌릴 수 있다.
@@ -130,3 +133,4 @@ npm test            # node:test — 공유 입력 정규화·API 클라이언트
 - 서버 멱등 키가 없어 중복 저장은 앱 안의 가드로만 막는다.
 - Android 네이티브 지도는 Google Maps 키가 있을 때만 켜지고, 없으면 좌표 기반 도식 지도로 보여 준다(iOS 는 Apple Maps, 키 불필요).
 - 실기기 공유 시트 검증(위 2장)은 서명된 개발 빌드가 있어야 해서 이 저장소의 자동 검사로는 확인할 수 없다.
+- 근처 알림(지오펜스)은 네이티브 모듈이라 **Expo Go에서는 동작하지 않는다**. `npx expo prebuild` + `expo run:ios|android`(개발 빌드)에서 위치를 "항상 허용"으로 두고 300m 안에 들어가 확인한다. iOS 지역 감시는 앱당 20개라 가까운 순으로 20곳만 등록한다.

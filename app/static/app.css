@@ -285,8 +285,23 @@ h1, h2, h3, p { margin: 0; }
   line-height: 1;
   box-shadow: var(--shadow-sm);
 }
+.map-topbar-actions { display: flex; align-items: center; gap: 6px; pointer-events: auto; }
+.map-nearby {
+  pointer-events: auto;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: none;
+  background: rgba(255, 255, 255, 0.96);
+  color: #3d4047;
+  font-size: 12.5px;
+  font-weight: 700;
+  box-shadow: var(--shadow-sm);
+}
+.map-nearby.is-on { background: var(--accent); color: #fff; }
 @media (prefers-color-scheme: dark) {
   .map-recenter { background: rgba(26, 28, 33, 0.92); color: var(--ink-2); }
+  .map-nearby { background: rgba(26, 28, 33, 0.92); color: var(--ink-2); }
 }
 
 /* 지도 핀 (Leaflet divIcon) */
@@ -1103,7 +1118,36 @@ input::placeholder, textarea::placeholder { color: var(--muted-2); }
 
 /* ------------------------------------------------------------------ 공유 (issue #11) */
 .list-meta-text { display: flex; gap: 8px; align-items: center; }
+.list-meta-actions { display: flex; gap: 6px; align-items: center; }
 .share-inline { min-height: 0; padding: 4px 9px; font-size: 11px; border-radius: 8px; }
+
+/* 내 주변 가볼 곳 (issue #12) */
+.nearby-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 0 10px; }
+.nearby-hint { font-size: 11.5px; color: var(--muted); }
+.nearby-list { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.nearby-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  text-align: left;
+}
+.nearby-row:active { background: var(--surface-2); }
+.nearby-dist {
+  flex: none;
+  min-width: 54px;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--accent);
+}
+.nearby-body { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.nearby-name { font-size: 14px; font-weight: 700; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nearby-meta { font-size: 11.5px; color: var(--muted); }
+.nearby-empty { padding: 18px 4px; font-size: 12.5px; line-height: 1.6; color: var(--muted); }
 .share-form { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
 .share-form .draft-field > span { font-size: 11.5px; font-weight: 700; color: var(--muted); }
 .share-check {
