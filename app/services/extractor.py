@@ -23,6 +23,7 @@ from typing import Any
 from urllib.parse import parse_qsl, unquote, urlencode, urlsplit, urlunsplit
 
 from . import geocode
+from .ai_summary import build_ai_summary
 from .geocode import normalize_region
 
 TAG_VOCAB = [
@@ -1947,6 +1948,10 @@ def extract_place(
         menus = list(json_ld["menus"])[:5]
     tags = _tags_from(raw_text, hashtags, category)
     summary = _summary_from(raw_text, name, region, category, source_label=source_label)
+    # AI 핵심 요약: 추천 메뉴·분위기·방문 팁을 한 줄 + 불릿으로(오프라인 규칙 기반).
+    ai_summary = build_ai_summary(
+        raw_text, name=name, region=region, category=category, menus=menus, summary=summary
+    )
     station_info = _station_from(raw_text)
     station = _station_label(station_info)
     price_range = _price_range_from(menus)
@@ -2055,6 +2060,7 @@ def extract_place(
         "category_detail": category_detail,
         "menus": menus,
         "summary": summary,
+        "ai_summary": ai_summary,
         "tags": tags,
         "lat": lat,
         "lng": lng,
@@ -2090,6 +2096,8 @@ def extract_place(
             "name_source": name_source,
             "matched_district": region,
             "hashtags": hashtags[:10],
+            "ai_summary_bullets": len(ai_summary["bullets"]),
+            "ai_summary_tip": ai_summary["signals"].get("tip_kind"),
             "hashtag_regions": hashtag_hints.get("regions") or [],
             "category_detail": category_detail,
             "candidate_count": len(candidates),

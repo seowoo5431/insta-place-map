@@ -108,8 +108,9 @@ def test_validation_of_title_and_tag(client, login, bearer):
 
     assert client.post("/api/collections", json={"title": "   "}, headers=headers).status_code == 422
     assert client.post("/api/collections", json={"title": "x" * 61}, headers=headers).status_code == 422
-    bad_tag = client.post("/api/collections", json={"title": "코스", "tag": "없는태그"}, headers=headers)
-    assert bad_tag.status_code == 422
+    # 자유 태그: 사전 밖의 말도 공유 코스의 필터로 쓸 수 있다(빈 값·너무 긴 값만 422).
+    assert client.post("/api/collections", json={"title": "코스", "tag": "없는태그"}, headers=headers).status_code in (201, 400)
+    assert client.post("/api/collections", json={"title": "코스", "tag": "가" * 13}, headers=headers).status_code == 422
 
 
 # --------------------------------------------------------------------------- #

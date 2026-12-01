@@ -22,6 +22,8 @@ from . import __version__, auth, db, legal, privacy, share_page
 from .models import (
     AdFreeVerifyRequest,
     AppleLoginRequest,
+    BatchCreateRequest,
+    CaptureExtractRequest,
     ExtractRequest,
     GoogleLoginRequest,
     GuestLoginRequest,
@@ -38,7 +40,18 @@ from .models import (
     SharedCollectionCreate,
     runnable_input,
 )
-from .services import affiliate, billing, extractor, geo, geocode, map_links, recommender, route_planner
+from .services import (
+    affiliate,
+    billing,
+    capture,
+    extractor,
+    geo,
+    geocode,
+    map_links,
+    recommender,
+    route_planner,
+)
+from .services.tags import normalize_tags
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 INDEX_FILE = STATIC_DIR / "index.html"
@@ -315,9 +328,49 @@ def list_places(
     status: str | None = Query(default=None),
     category: str | None = Query(default=None),
     q: str | None = Query(default=None),
-    sort: str = Query(default="recent"),
+    sort: str = Query(default="recent", pattern="^(recent|rating|name|near)$"),
     limit: int = Query(default=200, ge=1, le=500),
+    lat: float | None = Query(default=None, ge=-90, le=90, description="가까운 순 정렬 기준 위도"),
+    lng: float | None = Query(default=None, ge=-180, le=180, description="가까운 순 정렬 기준 경도"),
 ) -> dict[str, Any]:
+    """내 장소 목록. `q`는 이름·동네·주소·메모·AI 요약·태그·원본 링크를 한 번에 찾는다.
+
+    `sort=near`이면 `lat`·`lng`(현재 위치 또는 지도 중심)에서 가까운 순으로 정렬하고
+    각 항목에 `distance_m`·`distance_label`을 붙인다. 좌표는 계산에만 쓰고 저장·에코하지 않는다.
+    """
+    if sort == "near":
+        if lat is None or lng is None:
+            raise api_error(
+                400, "no_location", "가까운 순으로 보려면 현재 위치나 지도 중심 좌표가 필요해요."
+            )
+        # 정렬은 파이썬에서 한다(좌표가 없는 곳은 맨 뒤).
+        items = db.list_places(
+            tag=tag, status=status, category=category, q=q, sort="recent", limit=500, owner_id=ctx.owner_id
+        )
+        measured = [
+            (geo.distance_meters(lat, lng, item["lat"], item["lng"]), item)
+            for item in items
+            if item.get("lat") is not None and item.get("lng") is not None
+        ]
+        measured.sort(key=lambda pair: pair[0])
+        without = [item for item in items if item.get("lat") is None or item.get("lng") is None]
+        ordered = [pair[1] for pair in measured[:limit]]
+        distances = {item["id"]: distance for distance, item in measured}
+        items = ordered + (without[: max(0, limit - len(ordered))] if len(ordered) < limit else [])
+        photos = db.photos_for_places([item["id"] for item in items])
+        views = []
+        for item in items:
+            view = place_view(item, photos.get(item["id"], []))
+            distance = distances.get(item["id"])
+            view["distance_m"] = int(round(distance)) if distance is not None else None
+            view["distance_label"] = geo.distance_label(distance) if distance is not None else None
+            views.append(view)
+        return {
+            "items": views,
+            "total": len(views),
+            "filters": {"tag": tag, "status": status, "category": category, "q": q, "sort": sort},
+        }
+
     items = db.list_places(
         tag=tag, status=status, category=category, q=q, sort=sort, limit=limit, owner_id=ctx.owner_id
     )
@@ -538,23 +591,28 @@ def _sniff_image_mime(raw: bytes) -> str | None:
     return None
 
 
-def _decode_photo(payload: PlacePhotoCreate) -> tuple[bytes, str]:
+def _decode_image(data_base64: str, *, label: str = "사진") -> tuple[bytes, str]:
+    """base64 → (원본 바이트, 실제 mime). 선언한 mime은 믿지 않고 앞부분으로 확인한다."""
     try:
-        raw = base64.b64decode(payload.data_base64, validate=True)
+        raw = base64.b64decode(data_base64, validate=True)
     except (binascii.Error, ValueError) as exc:
-        raise api_error(400, "invalid_photo", "사진 데이터를 읽지 못했어요. 다시 골라 주세요.") from exc
+        raise api_error(400, "invalid_photo", f"{label} 데이터를 읽지 못했어요. 다시 골라 주세요.") from exc
     if not raw:
-        raise api_error(400, "invalid_photo", "사진 데이터가 비었어요.")
+        raise api_error(400, "invalid_photo", f"{label} 데이터가 비었어요.")
     if len(raw) > db.PHOTO_MAX_BYTES:
         raise api_error(
             413,
             "photo_too_large",
-            f"사진은 한 장에 {db.PHOTO_MAX_BYTES // (1024 * 1024)}MB까지 올릴 수 있어요. 더 작은 사진을 골라 주세요.",
+            f"{label}는 한 장에 {db.PHOTO_MAX_BYTES // (1024 * 1024)}MB까지 올릴 수 있어요. 더 작은 {label}를 골라 주세요.",
         )
     mime = _sniff_image_mime(raw)
     if mime is None:
-        raise api_error(400, "unsupported_photo", "JPEG·PNG·WEBP·HEIC 사진만 올릴 수 있어요.")
+        raise api_error(400, "unsupported_photo", f"JPEG·PNG·WEBP·HEIC {label}만 올릴 수 있어요.")
     return raw, mime
+
+
+def _decode_photo(payload: PlacePhotoCreate) -> tuple[bytes, str]:
+    return _decode_image(payload.data_base64)
 
 
 @app.post("/api/places/{place_id}/photos", status_code=201, tags=["photos"])
@@ -646,12 +704,126 @@ def extract_place(payload: ExtractRequest, ctx: Annotated[auth.AuthContext, Depe
         data = {**draft}
         if data.get("source_platform") not in extractor.SOURCE_LABELS or data.get("source_platform") == "none":
             data["source_platform"] = None
-        data["tags"] = [tag for tag in data.get("tags", []) if tag in extractor.TAG_VOCAB]
+        # 자유 태그(Central Save): 사전 밖의 말도 살린다(길이·개수만 정리).
+        data["tags"] = normalize_tags(data.get("tags"))
         data["menus"] = [{"name": item["name"], "price": item.get("price")} for item in data.get("menus", [])]
         saved = db.create_place(data, owner_id=ctx.owner_id)
         result["saved"] = place_view(saved)
 
     return result
+
+
+# --------------------------------------------------------------------------- #
+# 캡처로 담기 (Central Save + 피드맵): 스크린샷 최대 10장 → 후보 → 한 번에 저장
+# --------------------------------------------------------------------------- #
+@app.post("/api/places/extract-captures", tags=["captures"])
+def extract_captures(
+    payload: CaptureExtractRequest, ctx: Annotated[auth.AuthContext, Depends(auth_context)]
+) -> dict[str, Any]:
+    """캡처 1~10장에서 장소 후보를 만든다.
+
+    - OCR 엔진이 없는 환경(CI·오프라인)에서는 `text_hint`·`name_hint`만으로 후보를 만들고,
+      그것도 없으면 "상호명을 넣어 주세요" 후보를 준다(앱의 일괄 확인 카드가 채운다).
+    - 이미지는 검증(형식·2MB)만 하고 응답에 되돌려주지 않는다. 앱이 들고 있다가 저장할 때 사진으로 붙인다.
+    """
+    engine = capture.ocr_engine()
+    items: list[dict[str, Any]] = []
+    for index, image in enumerate(payload.captures):
+        raw, mime = _decode_image(image.data_base64, label="캡처")
+        item = capture.extract_capture(
+            index,
+            raw,
+            text_hint=image.text_hint,
+            name_hint=image.name_hint,
+            engine=engine,
+        )
+        item["photo"] = {"mime": mime, "width": image.width, "height": image.height}
+        items.append(item)
+
+    warnings: list[str] = []
+    if engine is None:
+        warnings.append(capture.OCR_UNAVAILABLE_HINT)
+    found = sum(1 for item in items if item["has_name"])
+    return {
+        "provider": engine or "offline_rules",
+        "ocr_available": engine is not None,
+        "count": len(items),
+        "named_count": found,
+        "items": items,
+        "warnings": list(dict.fromkeys(warnings)),
+    }
+
+
+@app.post("/api/places/batch", status_code=201, tags=["captures"])
+def create_places_batch(
+    payload: BatchCreateRequest, ctx: Annotated[auth.AuthContext, Depends(auth_context)]
+) -> dict[str, Any]:
+    """후보 여러 곳을 한 번에 내 지도에 담는다(최대 10곳).
+
+    - 항목마다 실패를 따로 기록하고 나머지는 계속 저장한다(부분 성공).
+    - `skip_existing`이면 같은 가게(정규화 키)가 이미 있을 때 새로 만들지 않고 `skipped`로 알린다.
+    - `photo`가 있으면 그 장소의 사진(첫 장)으로 붙인다 — 캡처 원본이 "왜 저장했는지"를 남긴다.
+    """
+    created: list[dict[str, Any]] = []
+    skipped: list[dict[str, Any]] = []
+    failed: list[dict[str, Any]] = []
+
+    for index, item in enumerate(payload.items):
+        try:
+            data = item.place.model_dump()
+            if data.get("lat") is None or data.get("lng") is None:
+                lat, lng, accuracy = geocode.geocode(data["name"], data.get("region"), data.get("address"))
+                if lat is not None and lng is not None:
+                    data.update({"lat": lat, "lng": lng, "coord_accuracy": data.get("coord_accuracy") or accuracy})
+            if data.get("coord_accuracy") is None and data.get("lat") is not None:
+                data["coord_accuracy"] = "approx"
+
+            if payload.skip_existing:
+                key = db.canonical_place_key(
+                    data["name"], data.get("region"), data.get("address"), data.get("source_url")
+                )
+                existing = db.find_place_by_key(key, owner_id=ctx.owner_id)
+                if existing:
+                    skipped.append({"index": index, "place_id": existing["id"], "name": existing["name"]})
+                    continue
+
+            place = db.create_place(data, owner_id=ctx.owner_id)
+            if item.photo is not None:
+                raw, mime = _decode_image(item.photo.data_base64, label="캡처")
+                db.add_place_photo(
+                    place["id"],
+                    owner_id=ctx.owner_id,
+                    mime=mime,
+                    data_base64=item.photo.data_base64,
+                    caption=(item.photo.caption or "캡처로 저장")[: db.PHOTO_CAPTION_MAX],
+                    width=item.photo.width,
+                    height=item.photo.height,
+                    byte_size=len(raw),
+                )
+                place = db.get_place(place["id"], owner_id=ctx.owner_id) or place
+            created.append(place_view(place))
+        except HTTPException as exc:
+            detail = exc.detail if isinstance(exc.detail, dict) else {}
+            error = detail.get("error") if isinstance(detail, dict) else {}
+            failed.append(
+                {
+                    "index": index,
+                    "code": (error or {}).get("code", "invalid_item"),
+                    "message": (error or {}).get("message", "이 항목은 저장하지 못했어요."),
+                }
+            )
+        except ValueError as exc:
+            failed.append({"index": index, "code": "photo_limit", "message": str(exc)})
+
+    return {
+        "created": created,
+        "skipped": skipped,
+        "failed": failed,
+        "count": len(created),
+        "skipped_count": len(skipped),
+        "failed_count": len(failed),
+        "total": len(payload.items),
+    }
 
 
 # --------------------------------------------------------------------------- #

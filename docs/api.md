@@ -47,7 +47,15 @@ Content-Type: `application/json; charset=utf-8`
   "category": "카페",
   "menus": [{ "name": "팡도르", "price": 7000 }, { "name": "아메리카노", "price": 6000 }],
   "summary": "성수동 붐비는 골목 안, 오래된 공장을 고친 카페.",
-  "tags": ["데이트", "분위기", "사진맛집"],
+  "ai_summary": {
+    "headline": "성수동 카페 · 팡도르 · 웨이팅 주의",
+    "bullets": [
+      { "key": "menu", "label": "추천 메뉴", "text": "팡도르 7,000원 · 아메리카노 6,000원" },
+      { "key": "mood", "label": "분위기", "text": "오래된 공장을 고친 카페라 분위기가 좋아요" },
+      { "key": "tip", "label": "웨이팅", "text": "주말엔 웨이팅 30분이라 오픈런 추천" }
+    ]
+  },
+  "tags": ["데이트", "웨이팅주의", "사진맛집"],
   "note": "주말엔 웨이팅 길어요",
   "rating": 4,
   "status": "visited",
@@ -60,6 +68,8 @@ Content-Type: `application/json; charset=utf-8`
   "updated_at": "2026-12-01T11:52:10+09:00",
   "has_coords": true,
   "coord_label": "37.5445, 127.0557",
+  "distance_m": 320,
+  "distance_label": "320m",
   "route_links": {
     "kakao": {
       "provider": "kakao",
@@ -88,7 +98,12 @@ Content-Type: `application/json; charset=utf-8`
 - `category` ∈ `맛집 | 카페 | 술집 | 쇼핑 | 숙소 | 기타` (예전 값 `식당·디저트·바`는 서버가 `맛집·카페·술집`으로 바꿔 받는다)
 - `status` ∈ `before`(방문 전) | `visited`(방문 완료)
 - `rating` 0~5 (0 = 미평가)
-- `tags`는 사전 값만 저장된다: `혼밥, 데이트, 디저트, 가성비, 분위기, 조용한, 야경, 웨이팅, 사진맛집, 커피, 브런치, 술집, 노포, 루프탑, 야식, 건강식`
+- `tags`는 **자유 태그**다(Central Save). 사전 16개(`혼밥, 데이트, 디저트, 가성비, 분위기, 조용한, 야경, 웨이팅, 사진맛집, 커피, 브런치, 술집, 노포, 루프탑, 야식, 건강식`)는 추천 목록이고,
+  `웨이팅주의`처럼 사용자가 만든 말도 저장한다. 태그당 1~12자, 장소당 최대 8개. 앞의 `#`은 지운다.
+- `ai_summary`는 AI 핵심 요약이다: 한 줄 `headline`(최대 80자) + 불릿 0~4개(`{key,label,text}`).
+  `key` ∈ `menu | mood | tip`, `tip`의 `label`은 `웨이팅 | 주차 | 예약 | 영업시간 | 포장 | 반려동물` 중 하나다.
+  없으면 `null`. 외부 LLM 키가 없는 오프라인 환경에서도 규칙·패턴으로 같은 모양을 만든다.
+- `distance_m`·`distance_label`은 `GET /api/places?sort=near` 응답에만 붙는다(그 외에는 없다).
 - `coord_accuracy` ∈ `exact`(프로바이더가 찾은 상호 단위 좌표) | `approx`(동네 중심) | `manual`(사용자 보정)
 - `station`은 캡션에서 찾은 가까운 역(선택). 예: `2호선 성수역 3번 출구`
 - `has_coords`, `coord_label`은 서버가 붙여 주는 파생 필드
@@ -155,13 +170,18 @@ UI가 필터·태그·기분 칩을 그릴 때 쓰는 메타데이터.
 | `tag` | – | 태그 하나. `전체`/생략이면 전체 |
 | `status` | – | `before` \| `visited` |
 | `category` | – | 카테고리 |
-| `q` | – | 이름·지역·주소·메모·소개·태그 부분일치 |
-| `sort` | `recent` | `recent` \| `rating` \| `name` |
+| `q` | – | 통합 검색: 이름·동네·주소·한줄 메모·소개·**AI 요약**·태그·**원본 링크** 부분일치 |
+| `sort` | `recent` | `recent` \| `rating` \| `name` \| `near`(가까운 순) |
+| `lat`·`lng` | – | `sort=near`일 때 필수. 현재 위치 또는 지도 중심 좌표(계산에만 쓰고 저장·응답에 넣지 않는다) |
 | `limit` | 200 | 1~500 |
 
 ```bash
 curl "http://127.0.0.1:8000/api/places?tag=데이트&sort=rating"
+curl "http://127.0.0.1:8000/api/places?sort=near&lat=37.5445&lng=127.0557"
 ```
+
+`sort=near`는 직선 거리(Haversine) 오름차순이고, 좌표가 없는 장소는 맨 뒤에 온다.
+`lat`·`lng`가 없으면 `400 no_location`.
 
 ```json
 { "items": [ /* Place */ ], "total": 3, "filters": { "tag": "데이트", "status": null, "category": null, "q": null, "sort": "rating" } }
@@ -180,7 +200,7 @@ curl -X POST http://127.0.0.1:8000/api/places -H 'Content-Type: application/json
 ```
 
 - `name`만 필수. 좌표를 주지 않으면 서버가 `region`으로 지오코딩을 시도한다(실패 허용).
-- `tags`에 사전에 없는 값이 오면 조용히 버린다(최대 5개).
+- `tags`는 자유 태그다. 12자를 넘거나 중복인 값만 조용히 버린다(최대 8개).
 - 카테고리 기본값은 `기타`, 상태 기본값은 `before`.
 
 ## 5. `GET /api/places/{id}`
@@ -189,7 +209,7 @@ curl -X POST http://127.0.0.1:8000/api/places -H 'Content-Type: application/json
 
 ## 6. `PATCH /api/places/{id}`
 
-수정 가능 필드: `name, region, address, category, menus, summary, tags, note, rating, status, lat, lng, coord_accuracy, source_url`.
+수정 가능 필드: `name, region, address, category, menus, summary, ai_summary, tags, note, rating, status, lat, lng, coord_accuracy, source_url`.
 `lat`·`lng`를 함께 보내면 `coord_accuracy`가 `manual`로 바뀐다.
 
 ```bash
@@ -230,6 +250,14 @@ curl -X POST http://127.0.0.1:8000/api/places/extract -H 'Content-Type: applicat
     "category_detail": null,
     "menus": [{ "name": "팡도르", "price": 7000 }, { "name": "아메리카노", "price": 6000 }],
     "summary": "오래된 공장을 고친 카페예요",
+    "ai_summary": {
+      "headline": "성수동 카페 · 팡도르 · 웨이팅 주의",
+      "bullets": [
+        { "key": "menu", "label": "추천 메뉴", "text": "팡도르 7,000원 · 아메리카노 6,000원" },
+        { "key": "mood", "label": "분위기", "text": "오래된 공장을 고친 카페예요" },
+        { "key": "tip", "label": "웨이팅", "text": "주말엔 웨이팅 30분" }
+      ]
+    },
     "tags": ["데이트", "분위기", "커피"],
     "lat": 37.5445, "lng": 127.0557, "coord_accuracy": "approx",
     "source_url": "https://www.instagram.com/p/XXXX/",
@@ -271,6 +299,7 @@ curl -X POST http://127.0.0.1:8000/api/places/extract -H 'Content-Type: applicat
 | `confidence_breakdown` | `signals` 안에 필드별 기여도(`name`·`region`·`category`·`menus`·`tags`·`coords`·`text_penalty`)를 남긴다 |
 | `station` / `station_line` / `station_exit` | 캡션에서 찾은 지하철역과 호선·출구(`draft.station`, `signals.station_line`, `signals.station_exit`) |
 | `price_range` | `draft.price_range` = `{min, max, avg, count, label}`. 메뉴 가격에서 계산한 가격대 |
+| `ai_summary` | `draft.ai_summary` = `{headline, bullets[], signals{menu,mood,tip,tip_kind,bullet_count}}`. 추천 메뉴·분위기·방문 팁(웨이팅·주차·예약·영업시간·포장)을 규칙·패턴으로 정리한다. 외부 LLM 키 없이도 동작하고, 같은 입력이면 같은 결과다 |
 | `needs_review` | 사용자가 확인하면 좋은 필드 목록 |
 | `seek_text` | `true`면 캡션 붙여넣기 UI를 띄운다 |
 | `saved` | `save=true`일 때 저장된 Place, 아니면 `null` |
@@ -889,6 +918,78 @@ curl "http://127.0.0.1:8000/api/places/nearby?lat=37.5445&lng=127.0557&radius_m=
 - `GET /api/collections/{slug}?viewer_key=…` 응답의 각 아이템에 `photos[]`, `like_count`,
   `liked_by_me`, `comments[]`가 붙는다. 링크를 폐기하면 좋아요·코멘트도 함께 지운다.
 
+## 15-8. 캡처 일괄 담기 — `POST /api/places/extract-captures` · `POST /api/places/batch`
+
+사진첩의 스크린샷을 **최대 10장** 고르면 장소 후보를 만들고, 후보 카드를 한 번에 저장한다.
+(Central Save + 피드맵에서 가져온 흐름. 앱은 홈·담기 시트의 **캡처로 담기**에서 들어간다.)
+
+### `POST /api/places/extract-captures`
+
+```json
+{
+  "captures": [
+    { "data_base64": "iVBORw0KGgo…", "mime": "image/png",
+      "text_hint": "📍성수동 어니언 성수\n주말 웨이팅 30분", "name_hint": null }
+  ]
+}
+```
+
+- `captures`는 1~10장(`422`). 한 장 2MB 이하, JPEG·PNG·WEBP·HEIC만(`400 unsupported_photo`·`413 photo_too_large`).
+- OCR 엔진(`tesseract`)이 있는 환경에서는 이미지 글자를 읽고, 없으면 `text_hint`·`name_hint`만 쓴다.
+  둘 다 없으면 **상호명을 직접 넣는 카드**를 준다(`has_name: false`, `needs_review: ["name", …]`). 흐름은 끊기지 않는다.
+- 응답은 이미지를 되돌려주지 않는다(앱이 원본을 들고 있다가 저장할 때 사진으로 붙인다).
+
+```json
+{
+  "provider": "offline_rules",
+  "ocr_available": false,
+  "count": 1,
+  "named_count": 1,
+  "items": [
+    {
+      "index": 0,
+      "draft": { "name": "어니언 성수", "region": "성수동", "address": null, "category": "카페",
+                 "ai_summary": { "headline": "성수동 카페 · 팡도르", "bullets": [] },
+                 "tags": ["웨이팅"], "…": "Place와 같은 필드" },
+      "candidates": [],
+      "confidence": 0.82,
+      "needs_review": ["address", "coords"],
+      "warnings": ["이 환경에서는 캡처의 글자를 읽지 못했어요. 카드에서 상호명을 넣으면 사진과 함께 저장돼요."],
+      "text_read": "📍성수동 어니언 성수 주말 웨이팅 30분",
+      "text_source": "text_hint",
+      "has_name": true,
+      "photo": { "mime": "image/png", "width": null, "height": null }
+    }
+  ],
+  "warnings": ["…"]
+}
+```
+
+`text_source` ∈ `text_hint | ocr | none`.
+
+### `POST /api/places/batch` → 201
+
+```json
+{
+  "skip_existing": true,
+  "items": [
+    { "place": { "name": "어니언 성수", "region": "성수동", "category": "카페", "tags": ["브런치"] },
+      "photo": { "data_base64": "iVBORw0KGgo…", "mime": "image/png", "caption": "캡처로 저장" } }
+  ]
+}
+```
+
+```json
+{ "created": [ /* Place */ ], "skipped": [ { "index": 0, "place_id": "pl_…", "name": "어니언 성수" } ],
+  "failed": [ { "index": 1, "code": "unsupported_photo", "message": "…" } ],
+  "count": 1, "skipped_count": 1, "failed_count": 1, "total": 2 }
+```
+
+- 항목은 최대 10곳. 한 항목이 실패해도 나머지는 계속 저장한다(부분 성공).
+- `skip_existing`(기본 `true`)이면 내 지도에 같은 가게(`canonical_place_key`)가 있을 때 새로 만들지 않고 `skipped`로 알린다.
+- `photo`를 주면 **그 캡처 원본이 장소의 첫 사진**이 된다(`place_photos`, 장소당 5장 규칙 그대로).
+  나중에 "왜 저장했는지"가 사진 한 장으로 남는다.
+
 ## 16. 저장소 전환 (SQLite ↔ PostgreSQL)
 
 | 환경변수 | 기본 | 설명 |
@@ -898,7 +999,7 @@ curl "http://127.0.0.1:8000/api/places/nearby?lat=37.5445&lng=127.0557&radius_m=
 
 - 스키마: SQLite는 `app/db.py`가 기존 파일에 `owner_id`·`canonical_place_key`·`users.ad_free`를 `ALTER TABLE`로 채우고,
   비어 있는 정규화 키를 자동으로 계산해 넣는다. PostgreSQL은 `docs/migrations/001_init_postgres.sql`과
-  같은 DDL을 시작 시 적용한다(이미 만든 DB는 `002_outbound_and_ad_free.sql`).
+  같은 DDL을 시작 시 적용한다(이미 만든 DB는 `002_outbound_and_ad_free.sql`·`003_pindmap_parity.sql`·`004_tags_and_capture.sql`).
   공유 링크는 `shared_collections`(slug·장소 id 배열·열람/담김 수), 익명 클릭 수는 `outbound_clicks`에 저장한다.
 - 기존 SQLite 데이터 이전: `docs/migrations/README.md`, `scripts/copy_sqlite_to_postgres.py`.
 - `GET /api/health`의 `db` 값은 `places.db` 또는 `postgres:호스트/DB명`(비밀번호 없음).

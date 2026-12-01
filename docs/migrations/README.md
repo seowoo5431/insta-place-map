@@ -18,6 +18,7 @@ psql "$DATABASE_URL" -f docs/migrations/001_init_postgres.sql
 ```bash
 psql "$DATABASE_URL" -f docs/migrations/002_outbound_and_ad_free.sql   # 광고 제거·클릭 카운터
 psql "$DATABASE_URL" -f docs/migrations/003_pindmap_parity.sql         # 사진·핀 좋아요/코멘트·6종 카테고리
+psql "$DATABASE_URL" -f docs/migrations/004_tags_and_capture.sql       # AI 핵심 요약 + 자유 태그 값 규칙
 ```
 
 ## 2. 데이터 승계

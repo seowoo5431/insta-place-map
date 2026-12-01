@@ -11,6 +11,8 @@
 --   `kakao:{id}` / `naver:{id}` / `norm:{이름}:{지역}` (앱이 채운다).
 -- - `shared_collections`는 공유 지도·코스(issue #11)다. `slug`가 링크의 열쇠(`/m/{slug}`)이고,
 --   장소는 `place_ids_json`(JSON 배열)에 id로만 담는다. 메모·별점은 `include_notes=1`일 때만 나간다.
+-- - `places.ai_summary`는 AI 핵심 요약(한 줄 + 불릿 JSON)이다(Central Save). 없으면 NULL.
+-- - `places.tags`는 자유 태그(사전 밖의 말도 허용, 최대 8개·태그당 12자) JSON 배열이다.
 -- - `users.ad_free`는 1회 결제로 광고를 없앤 계정이다(issue #13).
 -- - `outbound_clicks`는 길찾기·제휴 링크 클릭의 **익명 누적 수**다(issue #13).
 --   장소·유형별 숫자만 두고 누가 눌렀는지는 남기지 않는다.
@@ -39,6 +41,7 @@ CREATE TABLE IF NOT EXISTS places (
     category            TEXT NOT NULL DEFAULT '기타',
     menus               TEXT NOT NULL DEFAULT '[]',
     summary             TEXT,
+    ai_summary          TEXT,
     tags                TEXT NOT NULL DEFAULT '[]',
     note                TEXT,
     rating              INTEGER NOT NULL DEFAULT 0,

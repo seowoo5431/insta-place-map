@@ -67,6 +67,7 @@ CREATE TABLE IF NOT EXISTS places (
     category            TEXT NOT NULL DEFAULT '기타',
     menus               TEXT NOT NULL DEFAULT '[]',
     summary             TEXT,
+    ai_summary          TEXT,
     tags                TEXT NOT NULL DEFAULT '[]',
     note                TEXT,
     rating              INTEGER NOT NULL DEFAULT 0,
@@ -161,6 +162,8 @@ COLUMN_MIGRATIONS: dict[str, str] = {
     "source_platform": "TEXT",
     "owner_id": "TEXT",
     "canonical_place_key": "TEXT",
+    # AI 핵심 요약(Central Save): `{"headline": …, "bullets": […]}` JSON 한 덩이를 그대로 둔다.
+    "ai_summary": "TEXT",
 }
 
 # 사용자 표에 나중에 추가된 컬럼(issue #13: 광고 제거 1회 결제).
@@ -192,6 +195,7 @@ CREATE TABLE IF NOT EXISTS places (
     category            TEXT NOT NULL DEFAULT '기타',
     menus               TEXT NOT NULL DEFAULT '[]',
     summary             TEXT,
+    ai_summary          TEXT,
     tags                TEXT NOT NULL DEFAULT '[]',
     note                TEXT,
     rating              INTEGER NOT NULL DEFAULT 0,
@@ -680,12 +684,33 @@ def _row_to_place(row: Any) -> dict[str, Any]:
             item[key] = json.loads(item[key] or "[]")
         except json.JSONDecodeError:
             item[key] = []
+    # AI 핵심 요약은 없으면 None(빈 목록이 아니라 "아직 없음").
+    raw_summary = item.get("ai_summary")
+    if raw_summary:
+        try:
+            item["ai_summary"] = json.loads(raw_summary)
+        except json.JSONDecodeError:
+            item["ai_summary"] = None
+    else:
+        item["ai_summary"] = None
     item["is_sample"] = bool(item["is_sample"])
     return item
 
 
 def _dump(value: Iterable | None) -> str:
     return json.dumps(list(value or []), ensure_ascii=False)
+
+
+def _dump_json(value: Any) -> str | None:
+    """딕트(JSON) 컬럼용 직렬화. 값이 없으면 NULL로 둔다."""
+    if value is None:
+        return None
+    if isinstance(value, str):
+        return value
+    try:
+        return json.dumps(value, ensure_ascii=False)
+    except (TypeError, ValueError):
+        return None
 
 
 def _owner_where(owner_id: str | None, column: str = "owner_id") -> tuple[str, list[Any]]:
@@ -825,6 +850,7 @@ def _insert(conn: Connection, data: dict[str, Any], commit: bool = True) -> dict
         "category": normalize_category(data.get("category")),
         "menus": _dump(data.get("menus")),
         "summary": data.get("summary"),
+        "ai_summary": _dump_json(data.get("ai_summary")),
         "tags": _dump(data.get("tags")),
         "note": data.get("note"),
         "rating": int(data.get("rating") or 0),
@@ -843,11 +869,11 @@ def _insert(conn: Connection, data: dict[str, Any], commit: bool = True) -> dict
     conn.execute(
         """
         INSERT INTO places (id, owner_id, canonical_place_key, name, region, address, category, menus,
-                            summary, tags, note, rating, status, lat, lng, coord_accuracy, source_url,
-                            source_text, station, source_platform, is_sample, created_at, updated_at)
+                            summary, ai_summary, tags, note, rating, status, lat, lng, coord_accuracy,
+                            source_url, source_text, station, source_platform, is_sample, created_at, updated_at)
         VALUES (:id, :owner_id, :canonical_place_key, :name, :region, :address, :category, :menus,
-                :summary, :tags, :note, :rating, :status, :lat, :lng, :coord_accuracy, :source_url,
-                :source_text, :station, :source_platform, :is_sample, :created_at, :updated_at)
+                :summary, :ai_summary, :tags, :note, :rating, :status, :lat, :lng, :coord_accuracy,
+                :source_url, :source_text, :station, :source_platform, :is_sample, :created_at, :updated_at)
         """,
         payload,
     )
@@ -888,9 +914,13 @@ def list_places(
         where.append("category = ?")
         params.append(category)
     if q:
-        where.append("(name LIKE ? OR region LIKE ? OR address LIKE ? OR note LIKE ? OR summary LIKE ? OR tags LIKE ?)")
+        # 통합 검색(Central Save): 장소명·동네·주소·한줄 메모·AI 요약·태그·원본 링크를 한 번에.
+        where.append(
+            "(name LIKE ? OR region LIKE ? OR address LIKE ? OR note LIKE ? OR summary LIKE ?"
+            " OR ai_summary LIKE ? OR tags LIKE ? OR source_url LIKE ?)"
+        )
         like = f"%{q}%"
-        params.extend([like] * 6)
+        params.extend([like] * 8)
 
     order = {
         "rating": "rating DESC, created_at DESC",
@@ -929,9 +959,23 @@ def create_place(data: dict[str, Any], owner_id: str | None = None) -> dict[str,
         return _insert(conn, payload)
 
 
+def find_place_by_key(key: str | None, owner_id: str | None = None) -> dict[str, Any] | None:
+    """정규화 키로 내 지도의 같은 가게를 찾는다(일괄 저장의 중복 건너뛰기)."""
+    if not key:
+        return None
+    owner_clause, owner_params = _owner_where(owner_id)
+    with get_conn() as conn:
+        row = conn.execute(
+            f"SELECT * FROM places WHERE canonical_place_key = ? AND {owner_clause}"
+            " ORDER BY created_at LIMIT 1",
+            [key, *owner_params],
+        ).fetchone()
+    return _row_to_place(row) if row else None
+
+
 def update_place(place_id: str, changes: dict[str, Any], owner_id: str | None = None) -> dict[str, Any] | None:
     allowed = {
-        "name", "region", "address", "category", "menus", "summary", "tags",
+        "name", "region", "address", "category", "menus", "summary", "ai_summary", "tags",
         "note", "rating", "status", "lat", "lng", "coord_accuracy", "source_url", "station",
         "source_platform",
     }
@@ -941,6 +985,8 @@ def update_place(place_id: str, changes: dict[str, Any], owner_id: str | None = 
     for key in ("menus", "tags"):
         if key in fields:
             fields[key] = _dump(fields[key])
+    if "ai_summary" in fields:
+        fields["ai_summary"] = _dump_json(fields["ai_summary"])
     if "category" in fields:
         fields["category"] = normalize_category(fields["category"])
     if "lat" in fields or "lng" in fields:

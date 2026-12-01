@@ -31,13 +31,14 @@ def test_create_get_patch_delete(client):
             "region": "성수동",
             "category": "카페",
             "menus": [{"name": "라떼", "price": 6000}],
-            "tags": ["데이트", "존재하지않는태그"],
+            # 자유 태그: 사전에 없는 말도 저장하고, 12자를 넘는 값만 버린다.
+            "tags": ["데이트", "웨이팅주의", "브런치", "#해시태그", "이 태그는 열두 자를 넘는 문장입니다"],
         },
     )
     assert created.status_code == 201
     place = created.json()
     assert place["id"].startswith("pl_")
-    assert place["tags"] == ["데이트"]  # 사전에 없는 태그는 버린다
+    assert place["tags"] == ["데이트", "웨이팅주의", "브런치", "해시태그"]  # 사전 밖 태그도 살린다
     assert place["lat"] is not None and place["coord_accuracy"] == "approx"  # 오프라인 사전 좌표
     assert place["has_coords"] is True
 
