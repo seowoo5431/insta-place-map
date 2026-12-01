@@ -20,7 +20,7 @@ import html
 
 from .services import billing
 
-SITE_NAME = "핀맵"
+SITE_NAME = "땅콩"
 SITE_TAGLINE = "링크로 찾은 곳을 내 지도에"
 CONTACT_EMAIL = "seowoo5431@gmail.com"
 LAST_UPDATED = "2026-12-01"
@@ -44,14 +44,17 @@ PAGE_TITLES: dict[str, str] = {
 _STYLE = """
 *, *::before, *::after { box-sizing: border-box; }
 :root {
-  --accent: #ff5a5f;
-  --ink: #17181c;
-  --ink-2: #3d4047;
-  --muted: #7b8089;
-  --line: #e8e9ec;
+  --accent: #c67d3b;
+  --accent-strong: #a9631f;
+  --accent-soft: #f5e6d3;
+  --coral: #ff7b6b;
+  --ink: #2e2117;
+  --ink-2: #5b4a3c;
+  --muted: #8b7a6b;
+  --line: #f1e5d6;
   --surface: #ffffff;
-  --surface-2: #f6f7f9;
-  --bg: #eceef2;
+  --surface-2: #fbf5ec;
+  --bg: #fffdf8;
 }
 html { -webkit-text-size-adjust: 100%; }
 body {
@@ -72,7 +75,7 @@ a:hover { text-decoration: underline; }
 }
 .brand { display: inline-flex; align-items: center; gap: 9px; color: var(--ink); font-weight: 700; font-size: 18px; }
 .brand-mark {
-  width: 30px; height: 30px; border-radius: 50%; background: var(--accent); color: #fff;
+  width: 30px; height: 30px; border-radius: 10px; background: var(--accent-soft); color: var(--accent-strong);
   display: inline-flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 700;
 }
 .brand small { display: block; font-size: 11px; font-weight: 500; color: var(--muted); letter-spacing: -0.1px; }
@@ -81,8 +84,7 @@ nav.pages a {
   padding: 6px 11px; border-radius: 999px; font-size: 13px; color: var(--ink-2);
   background: var(--surface); border: 1px solid var(--line);
 }
-nav.pages a[aria-current="page"] { color: #fff; background: var(--accent); border-color: var(--accent); }
-.card { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 26px 24px 30px; }
+nav.pages a[aria-current="page"] { color: #fff; background: var(--accent); border-color: var(--accent); }.card { background: var(--surface); border: 1px solid var(--line); border-radius: 24px; padding: 26px 24px 30px; box-shadow: 0 8px 22px rgba(198, 125, 59, 0.07); }
 h1 { font-size: 25px; line-height: 1.32; margin: 0 0 6px; letter-spacing: -0.4px; }
 .meta { color: var(--muted); font-size: 13px; margin: 0 0 22px; }
 h2 { font-size: 18px; margin: 34px 0 10px; letter-spacing: -0.3px; }
@@ -150,20 +152,19 @@ def _layout(base_url: str, *, title: str, description: str, active: str, body: s
         '<html lang="ko">\n<head>\n'
         '  <meta charset="utf-8" />\n'
         '  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />\n'
-        '  <meta name="theme-color" content="#FF5A5F" />\n'
+        '  <meta name="theme-color" content="#FFFDF8" />\n'
         f'  <meta name="description" content="{html.escape(description)}" />\n'
         '  <meta name="robots" content="index, follow" />\n'
         f"  <title>{html.escape(full_title)}</title>\n"
-        '  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 32 32\'%3E'
-        "%3Ccircle cx='16' cy='16' r='14' fill='%23FF5A5F'/%3E"
-        "%3Cpath d='M16 8c-3.1 0-5.5 2.4-5.5 5.4 0 4 5.5 9.6 5.5 9.6s5.5-5.6 5.5-9.6C21.5 10.4 19.1 8 16 8z' fill='white'/%3E"
-        "%3Ccircle cx='16' cy='13.3' r='2' fill='%23FF5A5F'/%3E%3C/svg%3E\" />\n"
+        '  <link rel="icon" href="/static/icon.png" />\n'
+        '  <link rel="apple-touch-icon" href="/static/apple-touch-icon.png" />\n'
+        '  <meta name="apple-mobile-web-app-title" content="땅콩" />\n'
         f"  <style>{_STYLE}</style>\n"
         "</head>\n<body>\n"
         '<div class="wrap">\n'
         '  <div class="top">\n'
         f'    <a class="brand" href="{html.escape(urls["home"])}">'
-        '<span class="brand-mark" aria-hidden="true">핀</span>'
+        '<span class="brand-mark" aria-hidden="true">🥜</span>'
         f"<span>{SITE_NAME}<small>{SITE_TAGLINE}</small></span></a>\n"
         f"    {_nav(base_url, active)}\n"
         "  </div>\n"
@@ -431,7 +432,7 @@ def render_support_page(base_url: str) -> str:
 <ol>
   <li><strong>공유로 저장</strong> — 인스타그램·유튜브·블로그·지도 앱에서 <em>공유 → {SITE_NAME}</em>을 누르면 초안 화면이 열립니다. 앱을 열고 링크를 붙여넣어도 됩니다.</li>
   <li><strong>확인하고 저장</strong> — 추출된 이름·지역·메뉴·태그를 확인하고 필요한 부분만 고친 뒤 저장합니다. 확신이 낮은 항목은 노란 테두리로 표시됩니다.</li>
-  <li><strong>지도에서 보기</strong> — 저장한 곳은 지도와 목록에 핀으로 나타납니다. 방문 전·방문 완료로 나눠 보고, 이름·동네·메모로 검색할 수 있습니다.</li>
+  <li><strong>지도에서 보기</strong> — 저장한 곳은 지도와 목록에 핀으로 콕 나타납니다. ‘가고 싶은 곳’·‘다녀온 곳’으로 나눠 보고, 이름·동네·메모로 검색할 수 있습니다.</li>
   <li><strong>기분으로 고르기</strong> — "비 오는 날", "데이트", "가성비" 같은 기분을 고르면 저장한 곳 중에서 골라 줍니다.</li>
   <li><strong>공유와 근처 알림</strong> — 내 지도·코스를 링크로 보내고, 저장한 곳 근처에 가면 알림을 받을 수 있습니다(기기 설정에서 위치·알림 권한 허용 필요).</li>
 </ol>

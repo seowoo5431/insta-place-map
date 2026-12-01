@@ -31,7 +31,7 @@ def test_legal_pages_have_titles_and_cross_links(client):
     }
     for path, title in expected_titles.items():
         body = client.get(path).text
-        assert f"<title>{title} · 핀맵</title>" in body, path
+        assert f"<title>{title} · 땅콩</title>" in body, path
         for other in LEGAL_PAGES:
             if other == path:
                 continue

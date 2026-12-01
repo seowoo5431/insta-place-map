@@ -1,6 +1,6 @@
-/* 핀맵 — 정적 프론트엔드 (프레임워크 없음)
+/* 땅콩 — 정적 프론트엔드 (프레임워크 없음)
    API: /api/places, /api/places/extract, /api/recommendations, /api/rankings, /api/meta
-   화면: 지도 / 리스트 / 추가 / 인기 랭킹 + 장소 상세 바텀시트 */
+   화면: 지도 / 리스트 / 핫플 / 심기 + 장소 상세 바텀시트 */
 
 (() => {
   'use strict';
@@ -13,8 +13,8 @@
     { key: 'tag:디저트', label: '디저트' },
     { key: 'tag:가성비', label: '가성비' },
     { key: 'tag:분위기', label: '분위기' },
-    { key: 'status:before', label: '방문 전' },
-    { key: 'status:visited', label: '방문 완료' },
+    { key: 'status:before', label: '가고 싶은 곳' },
+    { key: 'status:visited', label: '다녀온 곳' },
   ];
   const LEAFLET_CSS = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
   const LEAFLET_JS = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
@@ -351,7 +351,7 @@
     try {
       const data = await api(`/api/recommendations?mood=${encodeURIComponent(moodKey)}&limit=3`);
       if (!data.items.length) {
-        openRecSheet(data.mood_label, '<p class="empty-desc">저장한 곳이 아직 없어요. 인스타 링크로 첫 장소를 추가해 보세요.</p>');
+        openRecSheet(data.mood_label, '<p class="empty-desc">아직 담아 둔 곳이 없어요. 인스타 링크로 첫 땅콩을 심어 보세요 🥜</p>');
         return;
       }
       const rows = data.items
@@ -546,7 +546,7 @@
   function renderList() {
     const items = state.places;
     els.listCount.textContent = `${items.length}곳`;
-    els.listSortLabel.textContent = state.query ? `"${state.query}" 검색` : '최근 저장 순';
+    els.listSortLabel.textContent = state.query ? `"${state.query}" 검색` : '최근 담은 순';
     els.listEmpty.hidden = items.length > 0;
     els.cardList.hidden = items.length === 0;
 
@@ -564,7 +564,7 @@
               ${place.is_sample ? '<span class="badge badge-sample">샘플</span>' : ''}
             </span>
             <span class="card-sub">${escapeHtml(place.region || '지역 미지정')} · ${escapeHtml(place.category)}${
-              place.status === 'visited' ? ' <span class="badge badge-visited">방문</span>' : ''
+              place.status === 'visited' ? ' <span class="badge badge-visited">다녀옴</span>' : ''
             }</span>
             ${starsMarkup(place.rating)}
             <span class="tag-row">${tagHtml}</span>
@@ -735,7 +735,7 @@
 
     const pinned = state.places.filter((place) => place.lat != null && place.lng != null);
     if (!pinned.length) {
-      fallback.innerHTML = `<div class="fallback-note">좌표가 있는 장소가 아직 없어요</div>`;
+      fallback.innerHTML = `<div class="fallback-note">좌표가 있는 곳이 아직 없어요</div>`;
       return;
     }
     const lats = pinned.map((place) => place.lat);
@@ -871,7 +871,7 @@
           .join('');
         const savedButton = item.already_saved
           ? `<button type="button" class="btn btn-sm btn-saved" data-save-key="${escapeHtml(item.key)}" data-saved="1" disabled>담김 ✓</button>`
-          : `<button type="button" class="btn btn-primary btn-sm" data-save-key="${escapeHtml(item.key)}">내 지도에 담기</button>`;
+          : `<button type="button" class="btn btn-primary btn-sm" data-save-key="${escapeHtml(item.key)}">🥜 담기</button>`;
         const placeAttr = item.my_place_id ? ` data-place-id="${escapeHtml(item.my_place_id)}"` : '';
         return `<article class="rank-card${top}"${placeAttr}>
           <div class="rank-badge rank-${item.rank}${item.sponsored ? ' rank-ad' : ''}">${item.sponsored ? '광고' : item.rank}</div>
@@ -908,7 +908,7 @@
         item.already_saved = true;
         item.my_place_id = result.place_id;
       }
-      toast(result.created ? `"${result.place.name}" 내 지도에 담았어요` : `"${result.place.name}"은 이미 내 지도에 있어요`);
+      toast(result.created ? `"${result.place.name}" 땅콩에 담았어요 🥜` : `"${result.place.name}"은 이미 내 땅콩지도에 있어요`);
       await refresh();
       renderRankingFilters();
       renderRankings();
@@ -943,7 +943,7 @@
     const url = els.urlInput.value.trim();
     const text = els.textInput.value.trim();
     if (!url && !text) {
-      toast('링크나 캡션을 먼저 넣어 주세요');
+      toast('링크나 캡션을 먼저 넣어 주세요 🥜');
       els.urlInput.focus();
       return;
     }
@@ -1066,7 +1066,7 @@
       </div>
       <div class="draft-actions">
         <button type="button" class="btn btn-ghost" id="draftCancel">취소</button>
-        <button type="button" class="btn btn-primary" id="draftSave">내 지도에 저장</button>
+        <button type="button" class="btn btn-primary" id="draftSave">땅콩 심기 🥜</button>
       </div>`;
 
     $$('.tag-option', els.draftForm).forEach((button) =>
@@ -1231,7 +1231,7 @@
     button.disabled = true;
     try {
       const saved = await api('/api/places', { method: 'POST', body: payload });
-      toast(`"${saved.name}" 저장했어요`);
+      toast(`"${saved.name}" 땅콩 심었어요 🥜`);
       els.draftResult.hidden = true;
       els.draftForm.innerHTML = '';
       els.urlInput.value = '';
@@ -1266,10 +1266,10 @@
   function suggestShareTitle(scope) {
     const [kind, value] = state.filterKey.split(':');
     if (scope === 'filter' && kind === 'tag' && value) return `${value} 코스`;
-    if (scope === 'filter' && kind === 'status' && value === 'before') return '가볼 곳 모음';
+    if (scope === 'filter' && kind === 'status' && value === 'before') return '가고 싶은 곳 모음';
     const regions = [...new Set(sharePlaces(scope).map((place) => place.region).filter(Boolean))];
     if (regions.length === 1) return `${regions[0]} 코스`;
-    return '내 지도 공유';
+    return '내 땅콩지도';
   }
 
   async function copyText(value) {
@@ -1329,8 +1329,8 @@
       <div class="sheet-top">
         <div>
           <p class="draft-eyebrow">공유</p>
-          <h2 class="sheet-title">내 지도 공유하기</h2>
-          <p class="sheet-sub">링크 한 줄로 보내면 받은 사람이 통째로 자기 지도에 담아요.</p>
+          <h2 class="sheet-title">내 땅콩지도 공유하기</h2>
+          <p class="sheet-sub">링크 한 줄이면 끝! 받은 친구는 통째로 자기 땅콩지도에 담아요.</p>
         </div>
         <button type="button" class="sheet-close" aria-label="닫기">✕</button>
       </div>
@@ -1346,7 +1346,7 @@
         <div class="draft-field wide">
           <span>공유 범위</span>
           <div class="segmented" id="shareScope">
-            <button type="button" data-scope="all" class="${state.share.scope === 'all' ? 'is-on' : ''}">내 지도 전체 ${allCount}곳</button>
+            <button type="button" data-scope="all" class="${state.share.scope === 'all' ? 'is-on' : ''}">내 땅콩지도 전체 ${allCount}곳</button>
             <button type="button" data-scope="filter" class="${state.share.scope === 'filter' ? 'is-on' : ''}">${escapeHtml(scopeLabel)}</button>
           </div>
         </div>
@@ -1356,7 +1356,7 @@
         </label>
         <div class="sheet-actions">
           <button type="button" class="btn btn-ghost" id="shareCancel">취소</button>
-          <button type="button" class="btn btn-primary" id="shareCreate">공유 링크 만들기</button>
+          <button type="button" class="btn btn-primary" id="shareCreate">땅콩지도 링크 만들기 🥜</button>
         </div>
       </div>
       <div id="shareResult" ${result ? '' : 'hidden'}></div>
@@ -1393,7 +1393,7 @@
         <button type="button" class="btn btn-ghost" id="shareOpenPage">미리보기</button>
         <button type="button" class="btn btn-primary" id="shareSend">공유하기</button>
       </div>
-      <p class="share-result-note">${data.place_count}곳을 담았어요. 카카오톡·문자에 붙이면 제목과 장소 수가 미리보기로 뜨고, 받은 사람은 "통째로 내 지도에 담기"로 한 번에 가져갈 수 있어요.</p>`;
+      <p class="share-result-note">${data.place_count}곳을 담았어요. 카카오톡·문자에 붙이면 제목과 장소 수가 미리보기로 뜨고, 받은 친구는 "🥜 땅콩에 통째로 내 지도에 담기" 한 번으로 가져가요.</p>`;
     $('#shareCopy', els.sheet).addEventListener('click', async () => {
       const ok = await copyText(data.share_url);
       toast(ok ? '공유 링크를 복사했어요' : '주소창의 링크를 복사해 주세요');
@@ -1443,10 +1443,10 @@
       state.share.result = data;
       state.share.title = title;
       renderShareSheet({ title, description: form.description, includeNotes: form.includeNotes });
-      toast('공유 링크를 만들었어요');
+      toast('땅콩지도 공유 링크를 만들었어요 🥜');
     } catch (err) {
       button.disabled = false;
-      button.textContent = '공유 링크 만들기';
+      button.textContent = '땅콩지도 링크 만들기 🥜';
       toast(err.message);
     }
   }
@@ -1466,7 +1466,7 @@
     if (!list) return;
     const items = state.share.shares || [];
     if (!items.length) {
-      list.innerHTML = '<p class="share-empty">아직 만든 공유 링크가 없어요.</p>';
+      list.innerHTML = '<p class="share-empty">아직 만든 땅콩지도 링크가 없어요. 위에서 바로 만들어 보세요 🥜</p>';
       return;
     }
     list.innerHTML = items
@@ -1503,7 +1503,7 @@
 
   function confirmShareDelete(slug, title) {
     els.dialogTitle.textContent = `"${title}" 공유를 폐기할까요?`;
-    els.dialogBody.textContent = '링크가 바로 열리지 않게 됩니다. 내 지도에 저장된 장소는 그대로 남아요.';
+    els.dialogBody.textContent = '링크가 바로 열리지 않게 됩니다. 내 땅콩지도에 담긴 장소는 그대로 남아요.';
     els.dialogBackdrop.hidden = false;
     $('#dialogCancel').onclick = closeDialog;
     $('#dialogConfirm').onclick = async () => {
@@ -1593,7 +1593,7 @@
           <p class="sheet-sub">
             <span>${escapeHtml(place.region || '지역 미지정')} · ${escapeHtml(place.category)}</span>
             ${place.is_sample ? '<span class="badge badge-sample">샘플</span>' : ''}
-            ${place.status === 'visited' ? '<span class="badge badge-visited">방문 완료</span>' : ''}
+            ${place.status === 'visited' ? '<span class="badge badge-visited">다녀온 곳</span>' : ''}
           </p>
         </div>
         <button type="button" class="sheet-close" aria-label="닫기">✕</button>
@@ -1610,8 +1610,8 @@
       <div class="sheet-section">
         <span class="sheet-label">방문 상태</span>
         <div class="segmented" id="statusControl">
-          <button type="button" data-status="before" class="${place.status === 'before' ? 'is-on' : ''}">방문 전</button>
-          <button type="button" data-status="visited" class="${place.status === 'visited' ? 'is-on' : ''}">방문 완료</button>
+          <button type="button" data-status="before" class="${place.status === 'before' ? 'is-on' : ''}">가고 싶은 곳</button>
+          <button type="button" data-status="visited" class="${place.status === 'visited' ? 'is-on' : ''}">다녀온 곳</button>
         </div>
       </div>
 
@@ -1775,8 +1775,8 @@
   }
 
   function confirmDelete(place) {
-    els.dialogTitle.textContent = `"${place.name}" 삭제할까요?`;
-    els.dialogBody.textContent = '저장한 메모와 별점도 함께 사라져요.';
+    els.dialogTitle.textContent = `"${place.name}" 지울까요?`;
+    els.dialogBody.textContent = '담아 둔 메모와 별점도 함께 사라져요.';
     els.dialogBackdrop.hidden = false;
     const close = () => closeDialog();
     const cancel = $('#dialogCancel');
