@@ -164,8 +164,9 @@ export function LoginScreen({
     <View style={[styles.screen, { paddingTop: insets.top + spacing.xl }]}>
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.hero}>
-          {/* 로그인 첫 화면에서도 캐릭터가 눈을 깜빡이고 숨을 쉰다(정지 이미지 아님). */}
-          <PeanutCharacter state="idle" size={84} animated={motion.animated} />
+          {/* 로그인 첫 화면: 0.9초 서 있다가 엉덩이춤을 한 번 추고 숨쉬기로 돌아간다.
+              기기 '동작 줄이기'가 켜져 있으면(motion.animated=false) 움직이지 않는다. */}
+          <PeanutCharacter state="idle" size={84} animated={motion.animated} dance />
           <Text style={styles.title}>땅콩</Text>
           <Text style={styles.subtitle}>인스타에서 본 그곳,{'\n'}링크만 붙이면 내 지도에 담겨요</Text>
         </View>

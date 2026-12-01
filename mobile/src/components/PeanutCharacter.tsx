@@ -15,6 +15,14 @@ import {
 import {
   BLINK_MIN_INTERVAL,
   BREATHE_DURATION,
+  DANCE_BOUNCE_Y,
+  DANCE_SHIFT_X,
+  DANCE_SQUASH_X,
+  DANCE_START_DELAY,
+  DANCE_STRETCH_Y,
+  DANCE_SWAY_DEG,
+  danceTimeline,
+  shouldDance,
   BREATHE_RISE,
   BREATHE_SCALE,
   ENTER_FROM_SCALE,
@@ -38,6 +46,8 @@ import {
  * - 움직임은 `scale`·`rotate`·`translateY`·`opacity` 만 쓴다(네이티브 드라이버).
  * - 상태가 바뀔 때와 손가락으로 눌렀다 뗄 때 스프링으로 튄다. 다만 상시 움직임은
  *   숨쉬기(2.6초에 1.045배·4px) 정도로만 두어 화면을 어지럽히지 않는다.
+ * - `dance` 를 켜면 첫 화면에서 0.9초 서 있다가 1.2초 엉덩이춤(좌우 스웨이 + 바운스 +
+ *   스쿼시-스트레치)을 한 번 추고 숨쉬기로 돌아간다.
  * - 기기 '동작 줄이기'(`AccessibilityInfo.isReduceMotionEnabled`)가 켜져 있으면
  *   `animated` 와 무관하게 아무것도 움직이지 않는다(그림만 그린다).
  * - `animated=false` 면 같은 그림을 정지 상태로 그린다.
@@ -62,6 +72,11 @@ export interface PeanutCharacterProps {
   style?: StyleProp<ViewStyle>;
   /** 다른 그림·Lottie 로 바꿀 때 쓰는 상태별 렌더러. */
   renderState?: Partial<Record<PeanutState, (context: PeanutRenderContext) => React.ReactNode>>;
+  /**
+   * 첫 화면에서 한 번 **엉덩이춤**(로그인·회원가입 화면). 0.9초 서 있다가
+   * 좌우 스웨이 + 바운스 + 스쿼시-스트레치로 1.2초 춘다. 동작 줄이기면 추지 않는다.
+   */
+  dance?: boolean;
   /** 화면 낭독기 설명. 없으면 상태별 기본 문구. */
   accessibilityLabel?: string;
 }
@@ -118,6 +133,7 @@ export function PeanutCharacter({
   animated = true,
   style,
   renderState,
+  dance = false,
   accessibilityLabel,
 }: PeanutCharacterProps) {
   const systemReduceMotion = useSystemReduceMotion();
@@ -127,6 +143,8 @@ export function PeanutCharacter({
   const clock = useRef(new Animated.Value(0)).current;
   const blink = useRef(new Animated.Value(0)).current;
   const press = useRef(new Animated.Value(0)).current;
+  // 엉덩이춤: 0=제자리, 0→1/1→0 을 왕복하며 좌우 스웨이.
+  const danceClock = useRef(new Animated.Value(0)).current;
   const [blinking, setBlinking] = useState(false);
 
   // 상태 진입: 작게 시작해 스프링으로 제자리까지 튄다.
@@ -186,6 +204,40 @@ export function PeanutCharacter({
       clock.stopAnimation();
     };
   }, [clock, live, state]);
+
+  // 엉덩이춤: 로그인·가입 화면에서 0.9초 서 있다가 한 번(1.2초) 춘다.
+  useEffect(() => {
+    danceClock.setValue(0);
+    if (!shouldDance(dance, state, live)) return;
+
+    let cancelled = false;
+    let animation: Animated.CompositeAnimation | null = null;
+    const timer = setTimeout(() => {
+      if (cancelled) return;
+      animation = Animated.sequence(
+        danceTimeline().map((step) =>
+          Animated.timing(danceClock, {
+            toValue: step.toValue,
+            duration: step.duration,
+            // 박자마다 살짝 튕기듯 멈춘다(스웨이 끝에서 힙을 흔드는 느낌).
+            easing: Easing.inOut(Easing.cubic),
+            useNativeDriver: true,
+          }),
+        ),
+      );
+      animation.start(({ finished }) => {
+        // 다 췄으면 제자리(숨쉬기)로 돌아간다.
+        if (finished) danceClock.setValue(0);
+      });
+    }, DANCE_START_DELAY);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      animation?.stop();
+      danceClock.setValue(0);
+    };
+  }, [dance, danceClock, live, state]);
 
   // 눈 깜빡임: idle 에서만 3.5~4.5초 사이 간격으로 한 번씩.
   useEffect(() => {
@@ -252,6 +304,25 @@ export function PeanutCharacter({
     const sway = clock.interpolate({ inputRange: [0, 1], outputRange: ['-3.5deg', '3.5deg'] });
     const swing = clock.interpolate({ inputRange: [0, 1], outputRange: [1, -5] });
 
+    // 엉덩이춤 키프레임: 0.25 오른쪽 끝, 0.75 왼쪽 끝(박자마다 두 번 튄다).
+    const danceX = danceClock.interpolate({ inputRange: [0, 0.25, 0.5, 0.75, 1], outputRange: [0, DANCE_SHIFT_X, 0, -DANCE_SHIFT_X, 0] });
+    const danceRotate = danceClock.interpolate({
+      inputRange: [0, 0.25, 0.5, 0.75, 1],
+      outputRange: ['0deg', `${DANCE_SWAY_DEG}deg`, '0deg', `${-DANCE_SWAY_DEG}deg`, '0deg'],
+    });
+    const danceY = danceClock.interpolate({
+      inputRange: [0, 0.25, 0.5, 0.75, 1],
+      outputRange: [0, -DANCE_BOUNCE_Y, 0, -DANCE_BOUNCE_Y, 0],
+    });
+    const danceScaleX = danceClock.interpolate({
+      inputRange: [0, 0.25, 0.5, 0.75, 1],
+      outputRange: [1, 1 - DANCE_SQUASH_X, 1, 1 - DANCE_SQUASH_X, 1],
+    });
+    const danceScaleY = danceClock.interpolate({
+      inputRange: [0, 0.25, 0.5, 0.75, 1],
+      outputRange: [1, 1 + DANCE_STRETCH_Y, 1, 1 + DANCE_STRETCH_Y, 1],
+    });
+
     switch (state) {
       case 'searching':
         return { opacity: enter, transform: [{ scale: scaleIn }, { scale: pressScale }, { rotate: sway }, { translateY: swing }] };
@@ -276,9 +347,22 @@ export function PeanutCharacter({
           ],
         };
       default:
-        return { opacity: enter, transform: [{ scale: scaleIn }, { scale: breathe }, { scale: pressScale }, { translateY: rise }] };
+        return {
+          opacity: enter,
+          transform: [
+            { scale: scaleIn },
+            { scale: breathe },
+            { scale: pressScale },
+            { translateX: danceX },
+            { translateY: rise },
+            { translateY: danceY },
+            { rotate: danceRotate },
+            { scaleX: danceScaleX },
+            { scaleY: danceScaleY },
+          ],
+        };
     }
-  }, [clock, enter, live, press, state]);
+  }, [clock, danceClock, enter, live, press, state]);
 
   const custom = renderState?.[state];
 
