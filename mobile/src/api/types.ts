@@ -275,22 +275,41 @@ export interface DeleteAccountResponse {
 
 export type RankingPeriod = 'all' | 'week' | 'month';
 
+/** 기간 비교가 가능할 때만 온다(period=week|month). */
+export interface RankingTrend {
+  previous_save_count: number;
+  change: number;
+}
+
 export interface RankingItem {
   rank: number;
   key: string;
   save_count: number;
   user_count: number;
+  trend: RankingTrend | null;
   last_saved_at: string;
   place_id: string;
   name: string;
   region: string | null;
   address: string | null;
   category: Category;
+  menus: MenuItem[];
+  summary: string | null;
   tags: string[];
   lat: number | null;
   lng: number | null;
+  coord_accuracy: CoordAccuracy | null;
+  station: string | null;
+  source_url: string | null;
+  source_platform: SourcePlatform | null;
   has_coords: boolean;
   coord_label: string;
+  /** 내 지도에 이미 담겨 있는지(중복 담기 방지). */
+  already_saved: boolean;
+  /** 내 지도에 있는 같은 장소의 id(있을 때). */
+  my_place_id: string | null;
+  /** 수익화 자리. 지금은 항상 false이고 광고 표시는 별도 라벨을 붙인다. */
+  sponsored: boolean;
 }
 
 export interface RankingsResponse {
@@ -299,7 +318,20 @@ export interface RankingsResponse {
   limit: number;
   period: RankingPeriod;
   filters: { region: string | null; category: Category | null };
+  /** 노출 최소 표본(서로 다른 저장자 수). */
+  min_users: number;
+  /** 순위를 만들 만큼 데이터가 없는 상태(정상 응답). */
+  empty: boolean;
+  message: string | null;
   generated_at: string;
+}
+
+/** 1탭 담기 응답. 이미 담겨 있었으면 `created=false`로 기존 장소를 준다(멱등). */
+export interface RankingSaveResponse {
+  created: boolean;
+  place: Place;
+  place_id: string;
+  key: string;
 }
 
 export interface RankingsQuery {

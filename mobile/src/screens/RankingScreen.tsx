@@ -1,0 +1,410 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
+
+import type { ApiClient } from '../api/client';
+import { toUserMessage } from '../api/client';
+import type { Category, MetaResponse, Place, RankingItem, RankingPeriod } from '../api/types';
+import { EmptyState } from '../components/EmptyState';
+import { colors, radius, spacing, typography } from '../styles/theme';
+
+export interface RankingScreenProps {
+  api: ApiClient;
+  meta: MetaResponse | null;
+  revision: number;
+  /** 담은 장소를 상세로 열 때. */
+  onSelectPlace: (place: Place) => void;
+  /** 담기 성공 시 내 지도(홈) 탭 숫자를 갱신한다. */
+  onSaved: () => void;
+}
+
+const PERIODS: { key: RankingPeriod; label: string }[] = [
+  { key: 'week', label: '이번 주' },
+  { key: 'month', label: '이번 달' },
+  { key: 'all', label: '전체' },
+];
+
+const CATEGORY_EMOJI: Record<string, string> = { 식당: '🍽️', 카페: '☕', 디저트: '🍰', 바: '🍷', 기타: '📍' };
+
+export function RankingScreen({ api, meta, revision, onSelectPlace, onSaved }: RankingScreenProps) {
+  const insets = useSafeAreaInsets();
+  const [period, setPeriod] = useState<RankingPeriod>('all');
+  const [category, setCategory] = useState<Category | null>(null);
+  const [items, setItems] = useState<RankingItem[]>([]);
+  const [emptyMessage, setEmptyMessage] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [savingKey, setSavingKey] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const data = await api.rankings({ period, category });
+      setItems(data.items);
+      setEmptyMessage(data.message ?? null);
+      setError(null);
+    } catch (err) {
+      setError(toUserMessage(err));
+    } finally {
+      setLoading(false);
+    }
+  }, [api, period, category]);
+
+  useEffect(() => {
+    void load();
+  }, [load, revision]);
+
+  useEffect(
+    () => () => {
+      if (noticeTimer.current) clearTimeout(noticeTimer.current);
+    },
+    [],
+  );
+
+  const showNotice = useCallback((message: string) => {
+    setNotice(message);
+    if (noticeTimer.current) clearTimeout(noticeTimer.current);
+    noticeTimer.current = setTimeout(() => setNotice(null), 2600);
+  }, []);
+
+  const save = useCallback(
+    async (item: RankingItem) => {
+      if (item.already_saved || savingKey) return;
+      setSavingKey(item.key);
+      try {
+        const result = await api.saveFromRanking(item.key);
+        setItems((current) =>
+          current.map((entry) =>
+            entry.key === item.key ? { ...entry, already_saved: true, my_place_id: result.place_id } : entry,
+          ),
+        );
+        showNotice(result.created ? `"${result.place.name}" 내 지도에 담았어요` : `"${result.place.name}"은 이미 내 지도에 있어요`);
+        onSaved();
+      } catch (err) {
+        showNotice(toUserMessage(err));
+      } finally {
+        setSavingKey(null);
+      }
+    },
+    [api, onSaved, savingKey, showNotice],
+  );
+
+  const categories = meta?.categories ?? (['식당', '카페', '디저트', '바', '기타'] as Category[]);
+
+  return (
+    <View style={[styles.screen, { paddingTop: insets.top }]}>
+      <View style={styles.header}>
+        <Text style={styles.title}>🏆 인기 랭킹</Text>
+        <Text style={styles.subtitle}>요즘 사람들이 많이 담은 곳, 1탭으로 내 지도에</Text>
+      </View>
+
+      <View style={styles.segment}>
+        {PERIODS.map((option) => {
+          const on = period === option.key;
+          return (
+            <Pressable
+              key={option.key}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: on }}
+              onPress={() => setPeriod(option.key)}
+              style={[styles.segmentItem, on ? styles.segmentItemOn : null]}
+            >
+              <Text style={[styles.segmentText, on ? styles.segmentTextOn : null]}>{option.label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+        {[null, ...categories].map((value) => {
+          const on = category === value;
+          return (
+            <Pressable
+              key={value ?? 'all'}
+              accessibilityRole="button"
+              accessibilityState={{ selected: on }}
+              onPress={() => setCategory(value)}
+              style={[styles.chip, on ? styles.chipOn : null]}
+            >
+              <Text style={[styles.chipText, on ? styles.chipTextOn : null]}>{value ?? '전체'}</Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+
+      {notice ? (
+        <View style={styles.notice}>
+          <Ionicons name="checkmark-circle" size={14} color={colors.mint} />
+          <Text style={styles.noticeText}>{notice}</Text>
+        </View>
+      ) : null}
+
+      {error ? (
+        <View style={styles.errorBanner}>
+          <Text style={styles.errorText}>{error}</Text>
+          <Pressable accessibilityRole="button" onPress={() => void load()}>
+            <Text style={styles.retry}>다시 시도</Text>
+          </Pressable>
+        </View>
+      ) : null}
+
+      {loading && items.length === 0 ? (
+        <View style={styles.loading}>
+          <ActivityIndicator color={colors.accent} />
+        </View>
+      ) : (
+        <FlatList
+          data={items}
+          keyExtractor={(item) => item.key}
+          contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + 96 }]}
+          ItemSeparatorComponent={() => <View style={{ height: spacing.md }} />}
+          renderItem={({ item }) => (
+            <RankingCard
+              item={item}
+              saving={savingKey === item.key}
+              onSave={() => void save(item)}
+              onOpen={() => {
+                if (!item.my_place_id) return;
+                onSelectPlace({
+                  id: item.my_place_id,
+                  canonical_place_key: item.key,
+                  name: item.name,
+                  region: item.region,
+                  address: item.address,
+                  category: item.category,
+                  menus: item.menus,
+                  summary: item.summary,
+                  tags: item.tags,
+                  note: null,
+                  rating: 0,
+                  status: 'before',
+                  lat: item.lat,
+                  lng: item.lng,
+                  coord_accuracy: item.coord_accuracy,
+                  source_url: item.source_url,
+                  source_text: null,
+                  station: item.station,
+                  source_platform: item.source_platform,
+                  is_sample: false,
+                  created_at: item.last_saved_at,
+                  updated_at: item.last_saved_at,
+                  has_coords: item.has_coords,
+                  coord_label: item.coord_label,
+                });
+              }}
+            />
+          )}
+          ListEmptyComponent={
+            <EmptyState
+              icon="trophy-outline"
+              title="아직 순위를 만들 만큼 데이터가 없어요"
+              body={emptyMessage ?? '사람들이 장소를 많이 저장하면 이곳에 인기 순위가 채워져요.'}
+            />
+          }
+        />
+      )}
+    </View>
+  );
+}
+
+function RankingCard({
+  item,
+  saving,
+  onSave,
+  onOpen,
+}: {
+  item: RankingItem;
+  saving: boolean;
+  onSave: () => void;
+  onOpen: () => void;
+}) {
+  const top = item.rank <= 3;
+  const menus = item.menus
+    .slice(0, 2)
+    .map((menu) => (menu.price == null ? menu.name : `${menu.name} ${menu.price.toLocaleString('ko-KR')}원`))
+    .join(' · ');
+  const trend = item.trend;
+  const badgeStyle = item.rank === 1 ? styles.rankBadge1 : item.rank === 2 ? styles.rankBadge2 : item.rank === 3 ? styles.rankBadge3 : null;
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${item.rank}위 ${item.name}`}
+      onPress={onOpen}
+      disabled={!item.my_place_id}
+      style={[styles.card, top ? styles.cardTop : null]}
+    >
+      <View style={[styles.rankBadge, badgeStyle]}>
+        <Text style={[styles.rankText, top ? styles.rankTextTop : null]}>{item.rank}</Text>
+      </View>
+      <View style={styles.cardBody}>
+        <View style={styles.cardTopRow}>
+          <Text style={styles.cardName} numberOfLines={1}>
+            {item.name}
+          </Text>
+          <Text style={styles.cardCat}>
+            {CATEGORY_EMOJI[item.category] ?? '📍'} {item.category}
+          </Text>
+        </View>
+        <Text style={styles.cardSub} numberOfLines={1}>
+          {item.region ?? '지역 미지정'}
+          {item.address ? ` · ${item.address}` : ''}
+          {item.sponsored ? '  광고' : ''}
+        </Text>
+        <Text style={styles.cardStats}>
+          <Text style={styles.cardStatsStrong}>{item.user_count}명</Text>이 저장 · 총 {item.save_count}회
+          {trend ? (
+            <Text style={trend.change > 0 ? styles.trendUp : trend.change < 0 ? styles.trendDown : styles.trendFlat}>
+              {'  '}
+              {trend.change > 0 ? `↑${trend.change}` : trend.change < 0 ? `↓${Math.abs(trend.change)}` : '–'}
+            </Text>
+          ) : null}
+        </Text>
+        {menus ? (
+          <Text style={styles.cardMenus} numberOfLines={1}>
+            🍽️ {menus}
+          </Text>
+        ) : null}
+        <View style={styles.cardActions}>
+          <View style={styles.tagRow}>
+            {item.tags.slice(0, 2).map((tag) => (
+              <Text key={tag} style={styles.tag}>
+                {tag}
+              </Text>
+            ))}
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={item.already_saved ? '내 지도에 담김' : '내 지도에 담기'}
+            accessibilityState={{ disabled: item.already_saved || saving }}
+            disabled={item.already_saved || saving}
+            onPress={onSave}
+            style={[styles.saveButton, item.already_saved ? styles.saveButtonDone : null]}
+          >
+            <Text style={[styles.saveText, item.already_saved ? styles.saveTextDone : null]}>
+              {item.already_saved ? '담김 ✓' : saving ? '담는 중…' : '내 지도에 담기'}
+            </Text>
+          </Pressable>
+        </View>
+      </View>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.bg },
+  header: { paddingHorizontal: spacing.lg, paddingBottom: spacing.md, gap: 2 },
+  title: { ...typography.display, color: colors.ink },
+  subtitle: { ...typography.small, color: colors.inkSoft },
+  segment: {
+    flexDirection: 'row',
+    marginHorizontal: spacing.lg,
+    marginBottom: spacing.md,
+    backgroundColor: colors.surfaceMuted,
+    borderRadius: radius.pill,
+    padding: 3,
+    gap: 2,
+  },
+  segmentItem: { flex: 1, alignItems: 'center', paddingVertical: 7, borderRadius: radius.pill },
+  segmentItemOn: { backgroundColor: colors.surface },
+  segmentText: { ...typography.small, color: colors.inkSoft, fontWeight: '600' },
+  segmentTextOn: { color: colors.ink },
+  chipRow: { gap: 6, paddingHorizontal: spacing.lg, paddingBottom: spacing.md },
+  chip: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.surface,
+  },
+  chipOn: { backgroundColor: colors.accent, borderColor: colors.accent },
+  chipText: { ...typography.small, color: colors.inkSoft, fontWeight: '600' },
+  chipTextOn: { color: colors.white },
+  notice: {
+    marginHorizontal: spacing.lg,
+    marginBottom: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 8,
+    borderRadius: radius.md,
+    backgroundColor: colors.mintSoft,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  noticeText: { ...typography.micro, color: colors.mint, fontWeight: '600', flex: 1 },
+  list: { padding: spacing.lg, paddingTop: spacing.sm },
+  card: {
+    flexDirection: 'row',
+    gap: spacing.md,
+    padding: spacing.md,
+    borderRadius: radius.lg,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.line,
+  },
+  cardTop: { borderColor: colors.accentSoft, backgroundColor: colors.surface },
+  rankBadge: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surfaceMuted,
+  },
+  rankBadge1: { backgroundColor: '#F5C24A' },
+  rankBadge2: { backgroundColor: '#C9CFD9' },
+  rankBadge3: { backgroundColor: '#DBA876' },
+  rankText: { ...typography.subtitle, color: colors.inkSoft },
+  rankTextTop: { color: '#3A2A0C', fontWeight: '800' },
+  cardBody: { flex: 1, gap: 4 },
+  cardTopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
+  cardName: { ...typography.subtitle, color: colors.ink, flex: 1 },
+  cardCat: { ...typography.micro, color: colors.inkSoft, fontWeight: '600' },
+  cardSub: { ...typography.small, color: colors.inkSoft },
+  cardStats: { ...typography.small, color: colors.inkSoft },
+  cardStatsStrong: { color: colors.accentDark, fontWeight: '800' },
+  trendUp: { ...typography.micro, color: colors.mint, fontWeight: '700' },
+  trendDown: { ...typography.micro, color: colors.danger, fontWeight: '700' },
+  trendFlat: { ...typography.micro, color: colors.inkFaint, fontWeight: '700' },
+  cardMenus: { ...typography.small, color: colors.inkSoft },
+  cardActions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, marginTop: 2 },
+  tagRow: { flexDirection: 'row', gap: 5, flex: 1, flexWrap: 'wrap' },
+  tag: {
+    ...typography.micro,
+    color: colors.inkSoft,
+    backgroundColor: colors.surfaceMuted,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 6,
+    fontWeight: '600',
+  },
+  saveButton: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+    backgroundColor: colors.accent,
+    minHeight: 34,
+    justifyContent: 'center',
+  },
+  saveButtonDone: { backgroundColor: colors.surfaceMuted },
+  saveText: { ...typography.micro, color: colors.white, fontWeight: '700' },
+  saveTextDone: { color: colors.inkSoft },
+  loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  errorBanner: {
+    marginHorizontal: spacing.lg,
+    marginBottom: spacing.sm,
+    padding: spacing.md,
+    borderRadius: radius.md,
+    backgroundColor: colors.dangerSoft,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  errorText: { ...typography.micro, color: colors.danger, flex: 1, fontWeight: '400' },
+  retry: { ...typography.micro, color: colors.danger, textDecorationLine: 'underline' },
+});

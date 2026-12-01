@@ -797,7 +797,7 @@ input::placeholder, textarea::placeholder { color: var(--muted-2); }
 /* ---------- 하단 탭 ---------- */
 .tabbar {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   height: calc(var(--tab-h) + var(--safe-bottom));
   padding-bottom: var(--safe-bottom);
   border-top: 1px solid var(--line);
@@ -1006,6 +1006,93 @@ input::placeholder, textarea::placeholder { color: var(--muted-2); }
 .dialog p { font-size: 13px; color: var(--muted); margin-top: 6px; }
 .dialog-actions { display: flex; gap: 8px; margin-top: 18px; }
 .dialog-actions .btn { flex: 1; }
+
+/* ---------- 인기 랭킹 뷰 ---------- */
+.view-ranking { padding: 0 0 8px; overflow-y: auto; }
+.view-ranking > * { flex: none; }
+
+.ranking-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 18px 12px;
+}
+.ranking-head h2 { font-size: 19px; font-weight: 800; letter-spacing: -0.02em; }
+.ranking-head p { margin-top: 4px; font-size: 12px; color: var(--muted); line-height: 1.45; }
+.ranking-period { grid-template-columns: repeat(3, 1fr); flex: none; width: 200px; }
+.ranking-period button { font-size: 12px; padding: 8px 4px; min-height: 34px; white-space: nowrap; }
+
+.rank-list { display: flex; flex-direction: column; gap: 10px; padding: 0 14px 18px; }
+
+.rank-card {
+  display: grid;
+  grid-template-columns: 44px 1fr;
+  gap: 12px;
+  padding: 13px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  border: 1px solid var(--line);
+}
+.rank-card.is-top { border-color: rgba(255, 90, 95, 0.35); box-shadow: 0 6px 20px rgba(255, 90, 95, 0.14); }
+
+.rank-badge {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  font-size: 16px;
+  font-weight: 800;
+  background: var(--surface-2);
+  color: var(--muted);
+}
+.rank-badge.rank-1 { background: linear-gradient(145deg, #ffd76a, #f0a02a); color: #4a2c00; }
+.rank-badge.rank-2 { background: linear-gradient(145deg, #e6e9ef, #b9c0cc); color: #3a3f47; }
+.rank-badge.rank-3 { background: linear-gradient(145deg, #f3c99b, #cd9152); color: #4a2a10; }
+
+.rank-body { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.rank-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.rank-name { font-size: 15px; font-weight: 800; letter-spacing: -0.01em; margin: 0; }
+.rank-cat { flex: none; font-size: 11px; color: var(--muted); font-weight: 600; }
+.rank-sub { font-size: 12px; color: var(--muted); }
+.rank-sub .badge { margin-left: 4px; }
+.rank-stats { font-size: 12px; color: var(--ink-2); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.rank-stats strong { font-weight: 800; color: var(--accent-strong); }
+.rank-menus { font-size: 12px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rank-trend {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--green);
+  background: rgba(47, 158, 111, 0.12);
+  border-radius: 999px;
+  padding: 2px 7px;
+}
+.rank-trend.is-down { color: #c1413f; background: rgba(193, 65, 63, 0.12); }
+.rank-trend.is-flat { color: var(--muted); background: var(--surface-2); }
+.rank-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 2px; }
+.rank-actions .btn { flex: none; }
+.btn-saved { background: var(--surface-2); color: var(--muted); border: 1px solid var(--line); box-shadow: none; }
+.btn-saved:disabled { opacity: 1; }
+
+.rank-empty {
+  margin: 8px 18px 24px;
+  padding: 32px 22px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+  border-radius: var(--radius);
+  border: 1px dashed var(--line);
+  background: var(--surface);
+}
+.badge-sponsored { background: var(--amber-soft); color: var(--amber); }
+.rank-empty[hidden] { display: none; }
+.rank-empty .empty-emoji { font-size: 30px; }
+.rank-empty .empty-title { font-size: 14px; font-weight: 700; }
+.rank-empty .empty-desc { font-size: 12px; color: var(--muted); line-height: 1.5; max-width: 260px; }
 
 /* ---------- 유틸 ---------- */
 [hidden] { display: none !important; }

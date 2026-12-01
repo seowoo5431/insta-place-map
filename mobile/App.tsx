@@ -12,12 +12,13 @@ import { useMeta } from './src/hooks/useMeta';
 import { useShareReceiver } from './src/hooks/useShareReceiver';
 import { HomeScreen } from './src/screens/HomeScreen';
 import { PlaceDetailScreen } from './src/screens/PlaceDetailScreen';
+import { RankingScreen } from './src/screens/RankingScreen';
 import { RecommendationScreen } from './src/screens/RecommendationScreen';
 import { ShareConfirmScreen } from './src/screens/ShareConfirmScreen';
 import { colors, spacing, typography } from './src/styles/theme';
 import { parseSharedIntent } from './src/utils/shareInput';
 
-type Tab = 'home' | 'recommend';
+type Tab = 'home' | 'rankings' | 'recommend';
 
 function Root() {
   const insets = useSafeAreaInsets();
@@ -91,6 +92,14 @@ function Root() {
               onSelectPlace={setSelected}
               onOpenShare={() => setPasteOpen(true)}
             />
+          ) : tab === 'rankings' ? (
+            <RankingScreen
+              api={api}
+              meta={meta}
+              revision={revision}
+              onSelectPlace={setSelected}
+              onSaved={() => setRevision((value) => value + 1)}
+            />
           ) : (
             <RecommendationScreen api={api} meta={meta} revision={revision} onSelectPlace={setSelected} />
           )}
@@ -102,6 +111,7 @@ function Root() {
           {(
             [
               { key: 'home', label: '지도', icon: 'map-outline', activeIcon: 'map' },
+              { key: 'rankings', label: '인기 랭킹', icon: 'trophy-outline', activeIcon: 'trophy' },
               { key: 'recommend', label: '추천', icon: 'sparkles-outline', activeIcon: 'sparkles' },
             ] as const
           ).map((item) => {

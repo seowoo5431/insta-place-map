@@ -103,6 +103,22 @@ class ExtractRequest(BaseModel):
     save: bool = False
 
 
+class RankingSaveRequest(BaseModel):
+    """랭킹 카드의 1탭 담기. `key`는 `GET /api/rankings`가 준 항목의 `key`."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    key: str = Field(min_length=1, max_length=200)
+
+    @field_validator("key")
+    @classmethod
+    def _strip_key(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("랭킹 항목 키를 넣어 주세요.")
+        return value
+
+
 # --------------------------------------------------------------------------- #
 # 인증
 # --------------------------------------------------------------------------- #

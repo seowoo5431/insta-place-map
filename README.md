@@ -29,7 +29,7 @@ App Store 출시를 목표로, 웹에서 먼저 완성하고 iOS 앱(Expo) + Sha
 | 공유 연동 | `/share?url=&text=` 딥링크로 자동 추출 (iOS Share Extension이 그대로 호출) |
 | 데이터 | SQLite 영속 저장(운영은 `DATABASE_URL`로 PostgreSQL), 첫 실행 시 **샘플 4곳**(화면에 `샘플` 배지로 명시) 시드 |
 | 계정 | Sign in with Apple/Google, 게스트 체험 로그인, 사용자별 장소 격리, 계정 삭제(저장 장소 연쇄 삭제) |
-| 랭킹 | `GET /api/rankings`로 여러 사용자의 저장 수를 `canonical_place_key` 기준 집계(지역·카테고리·기간 필터) |
+| 랭킹 | `GET /api/rankings`로 여러 사용자의 저장 수를 `canonical_place_key` 기준 집계(기간·지역·카테고리 필터, 표본 가드, 지난 구간 대비 증감). 카드에서 **내 지도에 담기** 1탭 → 중복 없이 복사(`POST /api/rankings/{key}/save`, 멱등) |
 
 ## 3. 실행 방법
 
@@ -68,6 +68,8 @@ make run
 | `PINMAP_TOKEN_TTL` | `604800` | 액세스 토큰 유효 기간(초) |
 | `PINMAP_APPLE_CLIENT_ID` / `PINMAP_GOOGLE_CLIENT_ID` | – | identity token `aud` 검사용(설정 시) |
 | `PINMAP_ALLOW_DEV_TOKENS` | `false` | 개발용 identity token 허용. **운영에서는 끈다** |
+| `PINMAP_RANKING_MIN_USERS` | `3` | 인기 랭킹 노출 최소 표본(서로 다른 저장자 수). `0`이면 가드를 끈다 |
+| `PINMAP_RANKING_CACHE_TTL` | `60` | 랭킹 집계 캐시 TTL(초). 저장·수정·삭제 시 즉시 무효화 |
 | `PINMAP_ALLOW_GUEST_LOGIN` | `true` | 게스트(체험) 로그인 허용 |
 
 ### 카카오·네이버 장소 검색 키 설정
@@ -123,7 +125,8 @@ npx expo run:android                      # 갤럭시 등 Android 공유 인텐�
 | GET | `/api/recommendations` | `mood`별 추천 3곳 + 이유 |
 | POST | `/api/auth/apple` \| `/api/auth/google` \| `/api/auth/guest` | identity token 검증 → 액세스 토큰 발급 |
 | GET · DELETE | `/api/auth/me` | 내 정보·통계 / 계정 삭제(장소 연쇄 삭제) |
-| GET | `/api/rankings` | `period`, `region`, `category`, `limit` 인기 순위 |
+| GET | `/api/rankings` | `period`, `region`, `category`, `limit` 인기 순위 + `already_saved`·`sponsored` |
+| POST | `/api/rankings/{key}/save` \| `/api/rankings/save` | 랭킹 항목을 내 지도에 1탭 담기(멱등: 이미 있으면 `200 created:false`) |
 
 ```bash
 curl -s -X POST http://127.0.0.1:8000/api/places/extract \
