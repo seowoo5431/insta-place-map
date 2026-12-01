@@ -1193,6 +1193,16 @@
     const coordHintText = draft.coord_accuracy === 'exact'
       ? '정확한 좌표를 찾았어요.'
       : '동네 중심 좌표예요. 후보 위치 다시 찾기나 지도 핀으로 보정할 수 있어요.';
+    // 로그인 벽으로 부분 성공해도 캡션을 더하면 정확해진다: 같은 입력란으로 이어 준다.
+    const captionNudge = !data.seek_text
+      && (data.warnings || []).some((warning) => warning.includes('캡션') || warning.includes('본문'));
+    const candidates = data.candidates || [];
+    const candidateChips = candidates
+      .map(
+        (candidate) =>
+          `<button type="button" class="candidate-chip" data-candidate-name="${escapeHtml(candidate.name)}" data-candidate-region="${escapeHtml(candidate.region || '')}">${escapeHtml(candidate.name)}</button>`
+      )
+      .join('');
 
     els.draftResult.hidden = false;
     els.draftTitle.textContent = draft.name || '장소 초안';
@@ -1217,17 +1227,22 @@
     }
 
     els.draftForm.innerHTML = `
+      ${captionNudge ? `<div class="draft-caption-nudge">
+        <p>캡션(본문)도 같이 붙여넣으면 더 정확해요.</p>
+        <button type="button" class="btn btn-ghost btn-sm" id="draftCaptionBtn">캡션 넣고 다시 추출</button>
+      </div>` : ''}
       <div class="draft-grid">
         <div class="draft-field wide${review.has('name') ? ' needs-review' : ''}">
           <span>가게명 *</span>
           <input type="text" name="name" value="${escapeHtml(draft.name)}" placeholder="예) 어니언 성수" />
+          ${candidateChips ? `<div class="candidate-chips"><span>다른 후보</span>${candidateChips}</div>` : ''}
         </div>
         <div class="draft-field${review.has('region') ? ' needs-review' : ''}">
           <span>지역</span>
           <input type="text" name="region" value="${escapeHtml(draft.region || '')}" placeholder="예) 성수동" />
         </div>
         <div class="draft-field">
-          <span>카테고리</span>
+          <span>카테고리${draft.category_detail ? ` <span class="opt">${escapeHtml(draft.category_detail)}</span>` : ''}</span>
           <select name="category">${categoryOptions}</select>
         </div>
         <div class="draft-field wide${review.has('address') ? ' needs-review' : ''}">
@@ -1295,6 +1310,27 @@
       els.draftForm.innerHTML = '';
     });
     $('#draftSave').addEventListener('click', saveDraft);
+    const captionBtn = $('#draftCaptionBtn', els.draftForm);
+    if (captionBtn) {
+      captionBtn.addEventListener('click', () => {
+        // 입력란에 캡션이 이미 있으면 바로 다시 추출, 비었으면 입력란으로 안내한다.
+        if (els.textInput.value.trim()) {
+          runExtract();
+          return;
+        }
+        els.textInput.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        els.textInput.focus();
+        toast('캡션을 붙여넣고 다시 땅콩 심기를 눌러 주세요');
+      });
+    }
+    $$('.candidate-chip', els.draftForm).forEach((chip) =>
+      chip.addEventListener('click', () => {
+        const nameInput = els.draftForm.querySelector('[name="name"]');
+        if (nameInput) nameInput.value = chip.dataset.candidateName || nameInput.value;
+        const regionInput = els.draftForm.querySelector('[name="region"]');
+        if (regionInput && chip.dataset.candidateRegion) regionInput.value = chip.dataset.candidateRegion;
+      })
+    );
     bindPlaceSearch();
     ['lat', 'lng'].forEach((name) => {
       const field = els.draftForm.querySelector(`[name="${name}"]`);
