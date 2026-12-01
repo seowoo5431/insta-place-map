@@ -63,6 +63,10 @@ services:
         value: com.seowoo.pinmap
       - key: PINMAP_GOOGLE_CLIENT_ID
         sync: false
+      # 카카오·네이버 로그인(인가 코드 교환). REST 키·클라이언트 id 는 위 지오코딩 항목과 같다.
+      # 카카오 콘솔에서 Client Secret 을 "사용함"으로 켰을 때만 넣는다(선택).
+      - key: KAKAO_CLIENT_SECRET
+        sync: false
 
       # --- 랭킹·레이트리밋 ----------------------------------------------------
       - key: PINMAP_RANKING_MIN_USERS

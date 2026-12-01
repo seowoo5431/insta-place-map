@@ -70,6 +70,7 @@ make run
 | `PINMAP_AUTH_REQUIRED` | `false` | `true`면 토큰 없는 요청을 `401`로 거절(기본은 로컬 체험 범위 허용) |
 | `PINMAP_TOKEN_TTL` | `604800` | 액세스 토큰 유효 기간(초) |
 | `PINMAP_APPLE_CLIENT_ID` / `PINMAP_GOOGLE_CLIENT_ID` | – | identity token `aud` 검사용(설정 시) |
+| `KAKAO_CLIENT_SECRET` | – | 카카오 로그인 토큰 교환용 시크릿(콘솔에서 Client Secret 을 켰을 때만). REST API 키는 `KAKAO_REST_API_KEY` 를 그대로 쓴다 |
 | `PINMAP_ALLOW_DEV_TOKENS` | `false` | 개발용 identity token 허용. **운영에서는 끈다** |
 | `PINMAP_RANKING_MIN_USERS` | `3` | 인기 랭킹 노출 최소 표본(서로 다른 저장자 수). `0`이면 가드를 끈다 |
 | `PINMAP_RANKING_CACHE_TTL` | `60` | 랭킹 집계 캐시 TTL(초). 저장·수정·삭제 시 즉시 무효화 |

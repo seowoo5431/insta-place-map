@@ -22,8 +22,10 @@ Content-Type: `application/json; charset=utf-8`
 | 400 | `invalid_category` | 랭킹 `category` 값이 사전에 없음 |
 | 401 | `unauthorized` | 토큰이 없는데 `PINMAP_AUTH_REQUIRED=true` 이거나, 계정이 삭제됨 |
 | 401 | `token_expired` | 액세스 토큰 유효 기간 만료 → 다시 로그인 |
+| 400 | `invalid_request` | 소셜 로그인(카카오·네이버)에 `code`·`access_token`이 모두 없거나 `redirect_uri`/`state`가 빠짐 |
 | 401 | `invalid_token` | 위조·형식 오류·다른 서비스 토큰. `WWW-Authenticate: Bearer` 포함 |
 | 403 | `guest_login_disabled` | 운영에서 게스트 로그인을 꺼 둠 |
+| 503 | `provider_not_configured` | 서버에 그 로그인 방식의 키가 없음(`/api/meta.auth_providers`로 미리 확인 가능) |
 | 404 | `not_found` | 해당 id의 장소가 없거나 **내 장소가 아님** |
 | 404 | `share_not_found` | 공유 링크(`slug`)가 없거나 폐기됨 · 남의 공유를 지우려 함 |
 | 400 | `empty_collection` | 공유할 장소가 없음(저장한 곳이 없거나 필터 결과가 빔) |
@@ -126,6 +128,7 @@ UI가 필터·태그·기분 칩을 그릴 때 쓰는 메타데이터.
   },
   "stats": { "total": 4, "before": 2, "visited": 2, "samples": 4 },
   "auth": { "required": false, "authenticated": false },
+  "auth_providers": { "apple": false, "google": true, "kakao": true, "naver": false },
   "monetization": {
     "affiliate": {
       "enabled": false,
@@ -142,6 +145,8 @@ UI가 필터·태그·기분 칩을 그릴 때 쓰는 메타데이터.
 
 `stats`와 목록은 **요청한 사용자의 범위**로 계산된다(토큰이 없으면 로컬 체험 범위).
 `monetization`은 수익화 설정(issue #13)이다. 제휴 주소 원문은 내보내지 않고 설정 여부만 알린다.
+`auth_providers`는 **서버에 키가 설정된 로그인 방식**만 알려 준다(불리언). 앱은 이 값으로
+"아직 준비되지 않았어요"를 안내한다. 클라이언트 시크릿·REST 키 같은 비밀값은 **절대 내보내지 않는다**.
 
 ## 3. `GET /api/places`
 
@@ -414,8 +419,9 @@ curl "http://127.0.0.1:8000/api/recommendations?mood=sweet&limit=2"
 
 ## 14. 인증 (로그인·계정 삭제)
 
-모바일 앱은 Apple/Google이 준 identity token을 서버에 보내고, 서버가 검증한 뒤 **자체 액세스 토큰**을
-발급한다. 이후 모든 요청은 `Authorization: Bearer <access_token>`을 쓴다.
+모바일 앱은 Apple/Google이 준 identity token 또는 카카오·네이버의 **인가 코드**를 서버에 보내고,
+서버가 프로바이더 API로 검증한 뒤 **자체 액세스 토큰**을 발급한다. 이후 모든 요청은
+`Authorization: Bearer <access_token>`을 쓴다.
 
 웹 UI(`app/static/`)에는 아직 로그인 화면이 없어서 토큰 없이 **로컬 체험 범위**로만 동작한다. 따라서
 `PINMAP_AUTH_REQUIRED=true`인 배포에서는 웹 UI 대신 모바일 앱을 쓴다(웹 로그인은 후속 작업).
@@ -427,8 +433,15 @@ curl "http://127.0.0.1:8000/api/recommendations?mood=sweet&limit=2"
 | `PINMAP_TOKEN_TTL` | `604800` | 액세스 토큰 유효 기간(초, 기본 7일) |
 | `PINMAP_APPLE_CLIENT_ID` | – | Apple 토큰 `aud`(앱 번들 id). 설정 시 검사 |
 | `PINMAP_GOOGLE_CLIENT_ID` | – | Google 토큰 `aud`. 설정 시 검사 |
+| `KAKAO_REST_API_KEY` | – | 카카오 REST API 키(= 인가 URL의 `client_id`). 설정해야 `/api/auth/kakao`가 동작한다 |
+| `KAKAO_CLIENT_SECRET` | – | 카카오 Client Secret(콘솔에서 "사용함"으로 켰을 때만) |
+| `NAVER_CLIENT_ID` | – | 네이버 개발자센터 Client ID |
+| `NAVER_CLIENT_SECRET` | – | 네이버 Client Secret(`NAVER_CLIENT_ID`와 **둘 다** 있어야 동작) |
 | `PINMAP_ALLOW_GUEST_LOGIN` | `true` | 게스트(체험) 로그인 허용 |
 | `PINMAP_ALLOW_DEV_TOKENS` | `false` | 개발용 identity token(HS256) 허용. **운영에서는 끈다** |
+
+설정 여부는 `GET /api/meta.auth_providers`(`{apple, google, kakao, naver}`)로 앱에 알려 준다.
+**키 값 자체는 응답에 나가지 않는다.**
 
 ### 14.1 `POST /api/auth/apple`
 
@@ -448,9 +461,47 @@ curl -X POST http://127.0.0.1:8000/api/auth/google -H 'Content-Type: application
   -d '{"id_token": "<Google ID token>"}'
 ```
 
-Google JWKS(`https://www.googleapis.com/oauth2/v3/certs`)로 검증한다. 안드로이드/갤럭시용.
+Google JWKS(`https://www.googleapis.com/oauth2/v3/certs`)로 검증한다. 앱은 OAuth 인가 URL의
+`response_type=id_token`(암시적 흐름)으로 받은 토큰을 그대로 보낸다 — 앱에 시크릿이 필요 없다.
 
-### 14.3 `POST /api/auth/guest`
+### 14.3 `POST /api/auth/kakao`
+
+인가 코드를 받거나(`code`+`redirect_uri`), 이미 받은 액세스 토큰을 넘긴다(`access_token`).
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/auth/kakao -H 'Content-Type: application/json' \
+  -d '{"code": "<인가 코드>", "redirect_uri": "pinmap://auth/kakao"}'
+
+curl -X POST http://127.0.0.1:8000/api/auth/kakao -H 'Content-Type: application/json' \
+  -d '{"access_token": "<카카오 액세스 토큰>"}'
+```
+
+1. 코드 흐름이면 `POST https://kauth.kakao.com/oauth/token`(`grant_type=authorization_code`)으로
+   토큰을 교환한다. `KAKAO_CLIENT_SECRET`이 있으면 함께 보낸다.
+2. `GET https://kapi.kakao.com/v2/user/me`(Bearer)로 `id`·`kakao_account.email`·
+   `kakao_account.profile.nickname`을 읽는다.
+3. `users`에 `provider='kakao'`, `provider_sub=str(kakao_id)`로 upsert하고 앱 JWT를 준다.
+
+- 외부 호출은 `app/http_retry.py` 정책을 따른다(4xx는 재시도 안 함, 5xx·전송 오류만 3회까지).
+- 잘못된 코드·만료된 토큰은 `401 invalid_token`, 서버에 키가 없으면 `503 provider_not_configured`,
+  `code`와 `access_token`이 둘 다 없거나 `redirect_uri`가 빠지면 `400 invalid_request`.
+
+### 14.4 `POST /api/auth/naver`
+
+네이버는 `state`가 필수다.
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/auth/naver -H 'Content-Type: application/json' \
+  -d '{"code": "<인가 코드>", "state": "<state>", "redirect_uri": "pinmap://auth/naver"}'
+```
+
+1. 코드 흐름이면 `GET https://nid.naver.com/oauth2.0/token`(`grant_type=authorization_code`,
+   `client_id`·`client_secret`·`code`·`state`)으로 토큰을 교환한다. 네이버는 오류도 HTTP 200 +
+   `error` 필드로 돌려줄 수 있어 본문까지 확인한다.
+2. `GET https://openapi.naver.com/v1/nid/me`(Bearer)로 `response.id`·`email`·`name`(`nickname`)을 읽는다.
+3. `users`에 `provider='naver'`, `provider_sub=response.id`로 upsert하고 앱 JWT를 준다.
+
+### 14.5 `POST /api/auth/guest`
 
 ```bash
 curl -X POST http://127.0.0.1:8000/api/auth/guest -H 'Content-Type: application/json' -d '{"display_name": "체험"}'
@@ -458,18 +509,20 @@ curl -X POST http://127.0.0.1:8000/api/auth/guest -H 'Content-Type: application/
 
 로그인 없이 둘러보는 계정. 호출할 때마다 새 사용자를 만드므로, 앱은 받은 토큰을 저장해 계속 쓴다.
 
-### 14.4 응답 (14.1~14.3 공통)
+### 14.6 응답 (14.1~14.5 공통)
 
 ```json
 {
   "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
   "token_type": "Bearer",
   "expires_in": 604800,
-  "user": { "id": "us_1a2b3c4d5e", "provider": "apple", "email": "me@example.com", "display_name": "서우", "created_at": "2026-12-01T12:00:00+09:00" }
+  "user": { "id": "us_1a2b3c4d5e", "provider": "kakao", "email": "me@example.com", "display_name": "서우", "ad_free": false, "created_at": "2026-12-01T12:00:00+09:00" }
 }
 ```
 
-### 14.5 `GET /api/auth/me`
+`user.provider`는 `apple` \| `google` \| `kakao` \| `naver` \| `guest`.
+
+### 14.7 `GET /api/auth/me`
 
 ```json
 { "user": { /* 위 user */ }, "stats": { "total": 12, "before": 5, "visited": 7, "samples": 0 } }
@@ -477,15 +530,35 @@ curl -X POST http://127.0.0.1:8000/api/auth/guest -H 'Content-Type: application/
 
 토큰 필수. 없거나 만료면 `401`.
 
-### 14.6 `DELETE /api/auth/me`
+### 14.8 `DELETE /api/auth/me`
 
 App Store 심사 필수 항목. 계정과 그 계정이 저장한 장소를 **한 트랜잭션으로** 지운다.
 
 ```json
-{ "deleted": true, "user_id": "us_1a2b3c4d5e", "places_deleted": 12, "users_deleted": 1 }
+{ "deleted": true, "user_id": "us_1a2b3c4d5e", "places_deleted": 12, "collections_deleted": 0, "users_deleted": 1 }
 ```
 
-삭제 뒤 같은 토큰으로 오는 모든 요청은 `401 unauthorized`다(계정 행이 없어서).
+삭제 뒤 같은 토큰으로 오는 모든 요청은 `401 unauthorized`다(계정 행이 없어서). 같은 소셜 계정으로
+다시 로그인하면 **새 user_id**로 가입된다(옛 데이터는 돌아오지 않는다).
+
+### 14.9 실사용을 위한 콘솔 설정
+
+앱은 `expo-linking` 만으로 인가 URL → 시스템 브라우저 → 딥링크를 처리한다(새 네이티브 모듈 없음).
+따라서 아래 Redirect URI 를 각 콘솔에 그대로 등록해야 실제 로그인이 된다.
+
+| 프로바이더 | 콘솔 | 앱에 넣는 값(공개) | 서버에 넣는 값(비밀) | 등록할 Redirect URI |
+|---|---|---|---|---|
+| 카카오 | [카카오디벨로퍼스](https://developers.kakao.com) › 내 애플리케이션 | `EXPO_PUBLIC_KAKAO_CLIENT_ID`(= REST API 키) | `KAKAO_REST_API_KEY`, (켰다면) `KAKAO_CLIENT_SECRET` | `pinmap://auth/kakao` |
+| 네이버 | [네이버 개발자센터](https://developers.naver.com) › 내 애플리케이션 | `EXPO_PUBLIC_NAVER_CLIENT_ID` | `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET` | `pinmap://auth/naver` |
+| 구글 | [Google Cloud Console](https://console.cloud.google.com) › APIs & Services › Credentials | `EXPO_PUBLIC_GOOGLE_CLIENT_ID`(iOS/웹 클라이언트) | `PINMAP_GOOGLE_CLIENT_ID`(`aud` 검사용) | `pinmap://auth/google` |
+| 애플 | Apple Developer › Identifiers(Service ID/앱 id) | – (`expo-apple-authentication`) | `PINMAP_APPLE_CLIENT_ID` | – (네이티브) |
+
+- 카카오: 제품 설정 › 카카오 로그인 **활성화**, 동의항목에서 `account_email`·`profile_nickname`,
+  Redirect URI 에 `pinmap://auth/kakao` 추가, 보안에서 Client Secret 사용 여부 결정.
+- 네이버: 사용 API 에 **네이버 로그인** 추가, 제공 정보 `이메일`·`이름`·`별명`,
+  로그인 오픈 API 서비스 환경 → **iOS** 에 URL Scheme `pinmap`, Redirect URI `pinmap://auth/naver`.
+- 구글: OAuth 클라이언트(**iOS** 또는 **웹**)에 `pinmap://auth/google` 을 승인된 리디렉션 URI 로 추가.
+
 
 ## 15. `GET /api/rankings`
 

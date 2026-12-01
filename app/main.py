@@ -23,6 +23,8 @@ from .models import (
     ExtractRequest,
     GoogleLoginRequest,
     GuestLoginRequest,
+    KakaoLoginRequest,
+    NaverLoginRequest,
     OutboundEventRequest,
     PlaceCreate,
     PlaceUpdate,
@@ -37,7 +39,7 @@ INDEX_FILE = STATIC_DIR / "index.html"
 
 _bearer = HTTPBearer(
     auto_error=False,
-    description="`POST /api/auth/apple|google|guest` 에서 받은 access_token",
+    description="`POST /api/auth/apple|google|kakao|naver|guest` 에서 받은 access_token",
 )
 
 
@@ -190,6 +192,8 @@ def meta(ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, A
         "geocode": geocode.provider_status(),
         "stats": db.stats(owner_id=ctx.owner_id),
         "auth": {"required": auth.auth_required(), "authenticated": ctx.authenticated},
+        # 어떤 로그인 방식을 쓸 수 있는지(bool). 키 값 자체는 절대 내보내지 않는다.
+        "auth_providers": auth.auth_provider_status(),
         "monetization": {
             "affiliate": affiliate.status(),
             "ad_free": billing.status(),
@@ -225,6 +229,39 @@ def login_google(payload: GoogleLoginRequest) -> dict[str, Any]:
     user = db.upsert_user(
         "google",
         str(claims["sub"]),
+        email=payload.email or claims.get("email"),
+        display_name=payload.display_name or claims.get("name"),
+    )
+    return _login_result(user)
+
+
+@app.post("/api/auth/kakao", tags=["auth"])
+def login_kakao(payload: KakaoLoginRequest) -> dict[str, Any]:
+    """카카오 로그인. 인가 코드(또는 액세스 토큰)를 카카오 API로 확인하고 앱 토큰을 준다."""
+    claims = auth.resolve_kakao_identity(
+        code=payload.code, redirect_uri=payload.redirect_uri, access_token=payload.access_token
+    )
+    user = db.upsert_user(
+        "kakao",
+        claims["sub"],
+        email=payload.email or claims.get("email"),
+        display_name=payload.display_name or claims.get("name"),
+    )
+    return _login_result(user)
+
+
+@app.post("/api/auth/naver", tags=["auth"])
+def login_naver(payload: NaverLoginRequest) -> dict[str, Any]:
+    """네이버 로그인. 인가 코드(또는 액세스 토큰)를 네이버 API로 확인하고 앱 토큰을 준다."""
+    claims = auth.resolve_naver_identity(
+        code=payload.code,
+        state=payload.state,
+        redirect_uri=payload.redirect_uri,
+        access_token=payload.access_token,
+    )
+    user = db.upsert_user(
+        "naver",
+        claims["sub"],
         email=payload.email or claims.get("email"),
         display_name=payload.display_name or claims.get("name"),
     )

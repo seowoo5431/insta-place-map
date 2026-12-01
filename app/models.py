@@ -215,6 +215,35 @@ class GuestLoginRequest(BaseModel):
     display_name: str | None = Field(default=None, max_length=60)
 
 
+class KakaoLoginRequest(BaseModel):
+    """카카오 로그인. 앱은 인가 코드(`code`+`redirect_uri`) 또는 액세스 토큰을 보낸다.
+
+    둘 다 없으면 라우트가 `400 invalid_request`로 알린다(필드를 둘 중 하나로 쓰기 때문에
+    스키마 검증이 아니라 인증 단계에서 판단한다).
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    code: str | None = Field(default=None, max_length=4096)
+    redirect_uri: str | None = Field(default=None, max_length=2000)
+    access_token: str | None = Field(default=None, max_length=8192)
+    display_name: str | None = Field(default=None, max_length=60)
+    email: str | None = Field(default=None, max_length=200)
+
+
+class NaverLoginRequest(BaseModel):
+    """네이버 로그인. 인가 코드(`code`+`state`+`redirect_uri`) 또는 액세스 토큰."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    code: str | None = Field(default=None, max_length=4096)
+    state: str | None = Field(default=None, max_length=512)
+    redirect_uri: str | None = Field(default=None, max_length=2000)
+    access_token: str | None = Field(default=None, max_length=8192)
+    display_name: str | None = Field(default=None, max_length=60)
+    email: str | None = Field(default=None, max_length=200)
+
+
 def runnable_input(url: str | None, text: str | None) -> bool:
     """빈 요청은 라우트에서 400 empty_input으로 돌려준다."""
     return bool((url or "").strip() or (text or "").strip())
