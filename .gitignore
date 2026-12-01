@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# 로컬 데이터 (개인 저장 내역은 커밋하지 않는다)
+app/data/
+.ci/
+*.db
+*.db-journal
+*.sqlite3
+
+# 테스트/커버리지
+.pytest_cache/
+.coverage
+coverage.xml
+junit.xml
+htmlcov/
+
+# 도구
+.ruff_cache/
+.DS_Store
+.env
