@@ -1078,7 +1078,8 @@ const styles = StyleSheet.create({
   previewMeta: { ...typography.micro, color: colors.inkSoft, fontWeight: '500' },
   previewMemo: { ...typography.small, color: colors.ink, lineHeight: 18 },
   previewMemoEmpty: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
-  previewClose: { width: touchSize, height: touchSize, alignItems: 'center', justifyContent: 'center', marginTop: -8, marginRight: -8 },
+  // 44×44 터치: 음수 여백을 주면 Pressable 이 36px 로 줄어 44px 가 깨진다.
+  previewClose: { width: touchSize, height: touchSize, alignItems: 'center', justifyContent: 'center' },
   previewActions: { flexDirection: 'row', gap: spacing.sm },
   previewButton: {
     flex: 1,
