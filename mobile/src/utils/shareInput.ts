@@ -1,4 +1,4 @@
-import type { Category, CoordAccuracy, DraftPlace, MenuItem, PlacePayload } from '../api/types';
+import type { AISummary, Category, CoordAccuracy, DraftPlace, MenuItem, PlacePayload } from '../api/types';
 
 /**
  * 공유 시트로 들어온 값(URL·텍스트)을 정리한다.
@@ -59,7 +59,9 @@ const SOURCE_HOSTS: Record<Exclude<SourcePlatform, 'none'>, string[]> = {
 };
 
 export const CATEGORIES: Category[] = ['맛집', '카페', '술집', '쇼핑', '숙소', '기타'];
-export const MAX_TAGS = 5;
+/** 자유 태그: 서버(`app/services/tags.py`)와 같은 규칙(태그당 12자, 장소당 8개). */
+export const MAX_TAGS = 8;
+export const MAX_TAG_LENGTH = 12;
 export const MAX_MENUS = 5;
 
 interface UrlParts {
@@ -418,12 +420,15 @@ export function formatMenuLines(menus: MenuItem[] | null | undefined): string {
     .join('\n');
 }
 
-export function clampTags(tags: string[] | null | undefined, vocab?: string[]): string[] {
+/**
+ * 자유 태그 정리: 앞의 `#`·중복·너무 긴 값을 걷어내고 최대 8개.
+ * `vocab`은 예전 호출부 호환용이며, 더 이상 사전에 없는 태그를 버리지 않는다.
+ */
+export function clampTags(tags: string[] | null | undefined, _vocab?: string[]): string[] {
   const seen: string[] = [];
   for (const raw of tags ?? []) {
-    const tag = String(raw ?? '').trim();
-    if (!tag) continue;
-    if (vocab && vocab.length > 0 && !vocab.includes(tag)) continue;
+    const tag = String(raw ?? '').replace(/^[#＃\s]+/, '').replace(/\s+/g, ' ').trim();
+    if (!tag || tag.length > MAX_TAG_LENGTH) continue;
     if (!seen.includes(tag)) seen.push(tag);
     if (seen.length >= MAX_TAGS) break;
   }
@@ -448,7 +453,10 @@ export interface DraftFormValues {
   coordAccuracy: CoordAccuracy | null;
 }
 
-export function formValuesFromDraft(draft: DraftPlace | null | undefined): DraftFormValues {
+/** 저장 폼을 채울 수 있는 초안. 캡처처럼 이름이 비어 있을 수 있는 초안도 받는다. */
+export type DraftInput = Omit<Partial<DraftPlace>, 'name'> & { name?: string | null };
+
+export function formValuesFromDraft(draft: DraftInput | null | undefined): DraftFormValues {
   return {
     name: draft?.name ?? '',
     region: draft?.region ?? '',
@@ -485,7 +493,13 @@ function parseCoord(raw: string, min: number, max: number): number | null | 'inv
 
 export function buildPlacePayload(
   values: DraftFormValues,
-  source: { sourceUrl?: string | null; sourceText?: string | null; sourcePlatform?: string | null } = {},
+  source: {
+    sourceUrl?: string | null;
+    sourceText?: string | null;
+    sourcePlatform?: string | null;
+    /** AI 핵심 요약(있으면 장소와 함께 저장해 상세에서 다시 보여 준다). */
+    aiSummary?: AISummary | null;
+  } = {},
 ): BuildResult {
   const errors: FieldErrors = {};
   const name = values.name.trim();
@@ -514,6 +528,7 @@ export function buildPlacePayload(
     category,
     menus: parseMenuLines(values.menusText),
     summary: values.summary.trim() || null,
+    ai_summary: source.aiSummary ?? null,
     tags: clampTags(values.tags),
     note: values.note.trim() || null,
     station: values.station.trim() || null,

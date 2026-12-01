@@ -42,6 +42,8 @@ export interface PhotoPickerModule {
 
 export const MAX_PHOTO_BYTES = 2_000_000;
 export const MAX_PHOTOS_PER_PLACE = 5;
+/** 캡처로 담기: 한 번에 고를 수 있는 스크린샷 수(서버 `CAPTURE_MAX`와 같다). */
+export const MAX_CAPTURES = 10;
 const ALLOWED_MIMES: PhotoMime[] = ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'];
 
 export class PhotoPickError extends Error {
@@ -115,6 +117,69 @@ export async function pickPlacePhoto(picker: PhotoPickerModule): Promise<PickedP
     throw new PhotoPickError('사진이 너무 커요. 2MB 이하로 줄인 사진을 골라 주세요.');
   }
   return picked;
+}
+
+export interface PickedCaptures {
+  photos: PickedPhoto[];
+  /** 2MB를 넘어 뺀 장수(화면에서 알린다). */
+  oversized: number;
+  /** 10장을 넘어 뺀 장수. */
+  overLimit: number;
+}
+
+/**
+ * 앨범에서 스크린샷을 여러 장(기본 최대 10장) 고른다. 사용자가 취소하면 빈 배열.
+ * 사진 한 장과 같은 규칙(앨범만, base64, 2MB)을 쓰고, 큰 사진·초과분은 빼고 센다.
+ */
+export async function pickCaptureImages(
+  picker: PhotoPickerModule,
+  limit: number = MAX_CAPTURES,
+): Promise<PickedCaptures> {
+  let permission: { granted: boolean };
+  try {
+    permission = await picker.requestMediaLibraryPermissionsAsync();
+  } catch {
+    throw new PhotoPickError('사진을 열지 못했어요. 잠시 뒤 다시 시도해 주세요.');
+  }
+  if (!permission.granted) {
+    throw new PhotoPickError('사진첩 접근을 허용해 주셔야 캡처를 담을 수 있어요.');
+  }
+
+  let result: ImagePickerResult;
+  try {
+    result = await picker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      allowsMultipleSelection: true,
+      selectionLimit: limit,
+      allowsEditing: false,
+      base64: true,
+      quality: 0.4,
+      exif: false,
+    });
+  } catch {
+    throw new PhotoPickError('사진을 고르지 못했어요. 잠시 뒤 다시 시도해 주세요.');
+  }
+  if (result.canceled || !result.assets || result.assets.length === 0) {
+    return { photos: [], oversized: 0, overLimit: 0 };
+  }
+
+  const assets = result.assets;
+  const overLimit = Math.max(0, assets.length - limit);
+  const photos: PickedPhoto[] = [];
+  let oversized = 0;
+  for (const asset of assets.slice(0, limit)) {
+    const picked = toPickedPhoto(asset);
+    if (!picked) continue;
+    if (picked.byteSize > MAX_PHOTO_BYTES) {
+      oversized += 1;
+      continue;
+    }
+    photos.push(picked);
+  }
+  if (photos.length === 0 && oversized > 0) {
+    throw new PhotoPickError('고른 캡처가 모두 2MB를 넘어요. 더 작은 이미지를 골라 주세요.');
+  }
+  return { photos, oversized, overLimit };
 }
 
 /** 앱에서 실제 모듈을 늦게 불러온다(테스트·웹 번들에서 네이티브 모듈을 건드리지 않게). */

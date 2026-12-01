@@ -159,9 +159,15 @@ test('formatPrice: 천 단위 구분', () => {
   assert.equal(formatPrice(0), '0원');
 });
 
-test('clampTags: 사전에 없는 태그·중복·5개 초과를 정리한다', () => {
-  assert.deepEqual(clampTags(['데이트', '데이트', '없는태그', '분위기'], ['데이트', '분위기', '커피']), ['데이트', '분위기']);
-  assert.deepEqual(clampTags(['a', 'b', 'c', 'd', 'e', 'f']), ['a', 'b', 'c', 'd', 'e']);
+test('clampTags: 자유 태그 — 중복·긴 값만 걷어내고 8개까지 남긴다', () => {
+  // 사전(vocab)에 없는 말도 이제 저장한다(Central Save).
+  assert.deepEqual(clampTags(['데이트', '데이트', '#없는태그', '분위기'], ['데이트', '분위기', '커피']), [
+    '데이트',
+    '없는태그',
+    '분위기',
+  ]);
+  assert.deepEqual(clampTags(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i']), ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']);
+  assert.deepEqual(clampTags(['이 태그는 열두 자를 넘는 문장입니다']), []);
 });
 
 test('buildPlacePayload: 폼 값 → 저장 본문', () => {

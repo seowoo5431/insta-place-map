@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -24,6 +24,8 @@ import { useMotionPreference } from '../hooks/useMotionPreference';
 import { characterSize, colors, radius, shadow, spacing, touchSize, typography } from '../theme';
 import { openRouteLink, routeLinksFor } from '../utils/mapLinks';
 import { cardMemo, photoUri, primaryPhoto } from '../utils/photos';
+import { SORT_LABELS, distanceBadge, mapCenter, sortByDistance, type LatLng, type PlaceSort } from '../utils/nearSort';
+import { getCurrentLocation } from '../services/currentLocation';
 
 export interface HomeScreenProps {
   api: ApiClient;
@@ -42,6 +44,8 @@ export interface HomeScreenProps {
   onOpenAccount: () => void;
   /** 사용법(3컷 온보딩) 다시 보기. */
   onOpenGuide: () => void;
+  /** 캡처(스크린샷) 여러 장을 한 번에 담기(Central Save + 피드맵). */
+  onOpenCapture: () => void;
   /** 근처 알림이 켜져 있으면 종 아이콘에 점을 표시한다. */
   remindersEnabled?: boolean;
 }
@@ -71,6 +75,7 @@ export function HomeScreen({
   onOpenRoute,
   onOpenAccount,
   onOpenGuide,
+  onOpenCapture,
   remindersEnabled = false,
 }: HomeScreenProps) {
   const insets = useSafeAreaInsets();
@@ -78,6 +83,13 @@ export function HomeScreen({
   const motion = useMotionPreference();
   const [status, setStatus] = useState<PlaceStatus | null>(null);
   const [category, setCategory] = useState<Category | null>(null);
+  // 자유 태그 칩: 누르면 그 태그로 바로 필터(통합 검색과 같은 목록에서 찾는다).
+  const [tag, setTag] = useState<string | null>(null);
+  // 정렬: 최신순 | 가까운 순(피드맵). 가까운 순은 현재 위치, 없으면 지도 중심 좌표를 쓴다.
+  const [sort, setSort] = useState<PlaceSort>('recent');
+  const [origin, setOrigin] = useState<LatLng | null>(null);
+  const [locating, setLocating] = useState(false);
+  const [locationNote, setLocationNote] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [mode, setMode] = useState<'map' | 'list'>('map');
   const [sheet, setSheet] = useState<SheetMode>('peek');
@@ -85,8 +97,50 @@ export function HomeScreen({
   // 지도에서 고른 핀의 미리보기 카드(핀맵 스타일).
   const [preview, setPreview] = useState<Place | null>(null);
 
-  const filter = useMemo(() => ({ tag: null, status, category, q: query }), [status, category, query]);
-  const { places, loading, error, reload } = usePlaces(api, filter, revision);
+  const filter = useMemo(
+    () => ({ tag, status, category, q: query, sort, origin }),
+    [tag, status, category, query, sort, origin],
+  );
+  const { places: fetched, loading, error, reload } = usePlaces(api, filter, revision);
+
+  // 가까운 순: 서버가 거리를 줬으면 그대로, 못 받았으면(위치 거부) 지도 중심으로 앱이 계산한다.
+  const places = useMemo(
+    () => (sort === 'near' ? sortByDistance(fetched, origin ?? mapCenter(fetched)) : fetched),
+    [fetched, origin, sort],
+  );
+
+  // 태그 칩: 지금 목록에서 많이 쓴 태그를 최대 10개 + 지금 고른 태그.
+  const tagChips = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const place of fetched) {
+      for (const item of place.tags ?? []) counts.set(item, (counts.get(item) ?? 0) + 1);
+    }
+    const ranked = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([name]) => name);
+    if (tag && !ranked.includes(tag)) ranked.unshift(tag);
+    return ranked.slice(0, 10);
+  }, [fetched, tag]);
+
+  const toggleSort = useCallback(async () => {
+    if (sort === 'near') {
+      setSort('recent');
+      return;
+    }
+    setSort('near');
+    if (origin || locating) return;
+    setLocating(true);
+    const result = await getCurrentLocation();
+    setLocating(false);
+    if (result.location) {
+      setOrigin(result.location);
+      setLocationNote(null);
+    } else {
+      setLocationNote(
+        result.permission === 'denied'
+          ? '위치를 허용하지 않아 지도 중심으로 가까운 순을 보여 드려요.'
+          : '현재 위치를 받지 못해 지도 중심으로 가까운 순을 보여 드려요.',
+      );
+    }
+  }, [locating, origin, sort]);
 
   const pinned = places.filter((place) => place.has_coords);
   const unpinned = places.filter((place) => !place.has_coords);
@@ -106,6 +160,7 @@ export function HomeScreen({
       on: status === chip.key && !category,
       apply: () => {
         setCategory(null);
+        setTag(null);
         setStatus(chip.key);
       },
     })),
@@ -115,6 +170,7 @@ export function HomeScreen({
       on: category === item.key,
       apply: () => {
         setStatus(null);
+        setTag(null);
         setCategory(category === item.key ? null : item.key);
       },
     })),
@@ -136,6 +192,7 @@ export function HomeScreen({
       label: '알림',
       onPress: onOpenReminders,
     },
+    { key: 'capture', icon: 'images-outline' as const, label: '캡처로 담기', onPress: onOpenCapture },
     { key: 'guide', icon: 'help-circle-outline' as const, label: '사용법', onPress: onOpenGuide },
     { key: 'account', icon: 'person-outline' as const, label: '계정', onPress: onOpenAccount },
     { key: 'reload', icon: 'refresh-outline' as const, label: '새로고침', onPress: reload },
@@ -207,6 +264,37 @@ export function HomeScreen({
             </PressableScale>
           ))}
         </ScrollView>
+
+        {/* 자유 태그 칩: 탭하면 그 태그로 바로 필터(한 번 더 누르면 해제). */}
+        {tagChips.length > 0 ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.chipRow}
+            style={styles.chipScroll}
+          >
+            {tagChips.map((item) => {
+              const on = tag === item;
+              return (
+                <PressableScale
+                  key={`tag:${item}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${item} 태그로 찾기`}
+                  accessibilityState={{ selected: on }}
+                  onPress={() => {
+                    setTag(on ? null : item);
+                    setStatus(null);
+                    setCategory(null);
+                  }}
+                  hitSlop={{ top: 4, bottom: 4 }}
+                  style={[styles.tagChip, on ? styles.tagChipOn : null]}
+                >
+                  <Text style={[styles.tagChipText, on ? styles.tagChipTextOn : null]}>#{item}</Text>
+                </PressableScale>
+              );
+            })}
+          </ScrollView>
+        ) : null}
       </View>
 
       {error ? (
@@ -240,6 +328,22 @@ export function HomeScreen({
           <View style={styles.headActions}>
             <PressableScale
               accessibilityRole="button"
+              accessibilityLabel={`정렬: ${SORT_LABELS[sort]} (누르면 ${sort === 'near' ? '최신순' : '가까운 순'}으로)`}
+              accessibilityState={{ selected: sort === 'near' }}
+              onPress={() => void toggleSort()}
+              style={[styles.sortPill, sort === 'near' ? styles.sortPillOn : null]}
+            >
+              <Ionicons
+                name={sort === 'near' ? 'navigate' : 'time-outline'}
+                size={13}
+                color={sort === 'near' ? colors.peanutDeep : colors.inkSoft}
+              />
+              <Text style={[styles.sortPillText, sort === 'near' ? styles.sortPillTextOn : null]}>
+                {locating ? '위치 확인 중' : SORT_LABELS[sort]}
+              </Text>
+            </PressableScale>
+            <PressableScale
+              accessibilityRole="button"
               accessibilityLabel="저장한 곳으로 동선 짜기"
               onPress={onOpenRoute}
               style={styles.routePill}
@@ -266,6 +370,21 @@ export function HomeScreen({
             </PressableScale>
           </View>
         </View>
+
+        {sort === 'near' && locationNote ? (
+          <Text style={styles.locationNote}>{locationNote}</Text>
+        ) : null}
+        {tag ? (
+          <PressableScale
+            accessibilityRole="button"
+            accessibilityLabel={`${tag} 태그 필터 해제`}
+            onPress={() => setTag(null)}
+            style={styles.activeTagRow}
+          >
+            <Text style={styles.activeTagText}>#{tag} 태그로 찾는 중</Text>
+            <Ionicons name="close" size={12} color={colors.inkSoft} />
+          </PressableScale>
+        ) : null}
 
         {moreOpen ? (
           <FadeView style={styles.moreRow} rise={4}>
@@ -300,6 +419,10 @@ export function HomeScreen({
             <PressableScale accessibilityRole="button" onPress={onOpenShare} style={styles.emptyCta}>
               <Ionicons name="add" size={18} color={colors.onPrimary} />
               <Text style={styles.emptyCtaText}>링크로 담기</Text>
+            </PressableScale>
+            <PressableScale accessibilityRole="button" onPress={onOpenCapture} style={styles.emptyCtaSecond}>
+              <Ionicons name="images-outline" size={16} color={colors.ink} />
+              <Text style={styles.emptyCtaSecondText}>캡처로 담기</Text>
             </PressableScale>
           </View>
         ) : expanded ? (
@@ -346,7 +469,7 @@ export function HomeScreen({
                     {place.name}
                   </Text>
                   <Text style={styles.peekMeta} numberOfLines={1}>
-                    {[place.region, place.category].filter(Boolean).join(' · ')}
+                    {[distanceBadge(place), place.region, place.category].filter(Boolean).join(' · ')}
                   </Text>
                 </View>
               </PressableScale>
@@ -490,6 +613,49 @@ const styles = StyleSheet.create({
   chipOn: { backgroundColor: colors.peanutSoft, shadowOpacity: 0 },
   chipText: { ...typography.small, color: colors.inkSoft },
   chipTextOn: { color: colors.peanutDeep, fontWeight: '700' },
+  tagChip: {
+    minHeight: 34,
+    justifyContent: 'center',
+    paddingHorizontal: 11,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface,
+    ...shadow.card,
+  },
+  tagChipOn: { backgroundColor: colors.ink, shadowOpacity: 0 },
+  tagChipText: { ...typography.micro, color: colors.inkSoft, fontWeight: '600' },
+  tagChipTextOn: { color: colors.onPrimary },
+  sortPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    borderRadius: radius.pill,
+    backgroundColor: colors.card,
+    minHeight: 32,
+  },
+  sortPillOn: { backgroundColor: colors.peanutSoft },
+  sortPillText: { ...typography.micro, color: colors.inkSoft, fontWeight: '700' },
+  sortPillTextOn: { color: colors.peanutDeep },
+  locationNote: {
+    ...typography.micro,
+    color: colors.inkFaint,
+    fontWeight: '400',
+    paddingHorizontal: spacing.screen,
+    paddingBottom: spacing.sm,
+  },
+  activeTagRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    alignSelf: 'flex-start',
+    marginHorizontal: spacing.screen,
+    marginBottom: spacing.sm,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surfaceMuted,
+  },
+  activeTagText: { ...typography.micro, color: colors.inkSoft, fontWeight: '700' },
   errorBanner: {
     position: 'absolute',
     left: spacing.screen,
@@ -583,6 +749,16 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
   },
   emptyCtaText: { ...typography.subtitle, color: colors.onPrimary, fontWeight: '700' },
+  emptyCtaSecond: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: touchSize,
+    paddingHorizontal: spacing.lg,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface,
+  },
+  emptyCtaSecondText: { ...typography.small, color: colors.ink, fontWeight: '700' },
   listScroll: { flex: 1 },
   listContent: { paddingHorizontal: spacing.screen, paddingBottom: spacing.lg, gap: spacing.md },
   footerNote: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', textAlign: 'center', marginTop: spacing.sm },

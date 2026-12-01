@@ -1,6 +1,10 @@
 import type {
   AdFreeVerifyResponse,
   AuthResponse,
+  BatchCreateResponse,
+  BatchPlaceItem,
+  CaptureExtractResponse,
+  CaptureImageInput,
   Category,
   CloneCollectionResponse,
   CreateCollectionPayload,
@@ -81,6 +85,11 @@ export interface ExtractInput {
   url?: string | null;
   text?: string | null;
   save?: boolean;
+}
+
+/** 캡처 일괄 담기: 이미지 1~10장(서버가 형식·2MB를 다시 확인한다). */
+export interface CaptureExtractInput {
+  captures: CaptureImageInput[];
 }
 
 const DEFAULT_TIMEOUT_MS = 15_000;
@@ -167,6 +176,13 @@ export interface ApiClient {
   updatePlace(id: string, patch: PlacePatch, options?: RequestOptions): Promise<Place>;
   deletePlace(id: string, options?: RequestOptions): Promise<{ deleted: boolean; id: string }>;
   extractPlace(input: ExtractInput, options?: RequestOptions): Promise<ExtractResponse>;
+  /** 캡처(스크린샷) 1~10장에서 장소 후보를 뽑는다(OCR 없는 환경은 빈 카드 + 안내). */
+  extractCaptures(input: CaptureExtractInput, options?: RequestOptions): Promise<CaptureExtractResponse>;
+  /** 후보 여러 곳을 한 번에 저장한다(항목별 실패를 따로 알린다). */
+  createPlacesBatch(
+    items: BatchPlaceItem[],
+    options?: RequestOptions & { skipExisting?: boolean },
+  ): Promise<BatchCreateResponse>;
   searchPlaces(q: string, limit?: number, options?: RequestOptions): Promise<PlaceSearchResponse>;
   recommendations(mood?: string | null, limit?: number, options?: RequestOptions): Promise<RecommendationsResponse>;
   rankings(query?: RankingsQuery, options?: RequestOptions): Promise<RankingsResponse>;
@@ -334,6 +350,8 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
           category: query.category,
           q: query.q,
           sort: query.sort,
+          lat: query.sort === 'near' ? query.lat : null,
+          lng: query.sort === 'near' ? query.lng : null,
           limit: query.limit,
         })}`,
         { signal: opts?.signal },
@@ -362,6 +380,41 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       request<ExtractResponse>('/api/places/extract', {
         method: 'POST',
         body: { url: input.url ?? null, text: input.text ?? null, save: input.save ?? false },
+        signal: opts?.signal,
+      }),
+    extractCaptures: (input, opts) =>
+      request<CaptureExtractResponse>('/api/places/extract-captures', {
+        method: 'POST',
+        body: {
+          captures: input.captures.map((capture) => ({
+            data_base64: capture.data_base64,
+            mime: capture.mime,
+            width: capture.width ?? null,
+            height: capture.height ?? null,
+            text_hint: capture.text_hint ?? null,
+            name_hint: capture.name_hint ?? null,
+          })),
+        },
+        signal: opts?.signal,
+      }),
+    createPlacesBatch: (items, opts) =>
+      request<BatchCreateResponse>('/api/places/batch', {
+        method: 'POST',
+        body: {
+          skip_existing: opts?.skipExisting ?? true,
+          items: items.map((item) => ({
+            place: item.place,
+            photo: item.photo
+              ? {
+                  data_base64: item.photo.data_base64,
+                  mime: item.photo.mime,
+                  caption: item.photo.caption ?? null,
+                  width: item.photo.width ?? null,
+                  height: item.photo.height ?? null,
+                }
+              : null,
+          })),
+        },
         signal: opts?.signal,
       }),
     searchPlaces: (q, limit = 5, opts) =>

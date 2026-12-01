@@ -6,6 +6,7 @@ import { PressableScale } from './PressableScale';
 import { colors, radius, spacing, typography } from '../theme';
 import { formatPrice } from '../utils/shareInput';
 import { cardMemo, photoUri, primaryPhoto } from '../utils/photos';
+import { distanceBadge } from '../utils/nearSort';
 
 /** 카테고리는 이모지 대신 얇은 선 아이콘 한 개로 표시한다. */
 export const CATEGORY_ICON: Record<string, keyof typeof Ionicons.glyphMap> = {
@@ -32,7 +33,9 @@ export function PlaceCard({ place, onPress, baseUrl = '' }: PlaceCardProps) {
   const menus = place.menus.slice(0, 2);
   const priceLead = menus.find((menu) => menu.price !== null)?.price ?? null;
   const photo = primaryPhoto(place.photos);
-  const memo = cardMemo(place.note, place.summary);
+  // 메모 > AI 요약 한 줄 > 소개 순으로 카드에 보여 준다(왜 저장했는지가 먼저).
+  const memo = cardMemo(place.note, place.ai_summary?.headline ?? place.summary);
+  const distance = distanceBadge(place);
 
   return (
     <PressableScale
@@ -66,6 +69,12 @@ export function PlaceCard({ place, onPress, baseUrl = '' }: PlaceCardProps) {
               .join(' · ') || '위치 정보 없음'}
           </Text>
         </View>
+        {distance ? (
+          <View style={styles.distance} accessibilityLabel={`거리 ${distance}`}>
+            <Ionicons name="navigate" size={11} color={colors.peanutDeep} />
+            <Text style={styles.distanceText}>{distance}</Text>
+          </View>
+        ) : null}
         {place.rating > 0 ? (
           <View style={styles.rating}>
             <Ionicons name="star" size={12} color={colors.warn} />
@@ -129,6 +138,16 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   meta: { ...typography.small, color: colors.inkFaint },
+  distance: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: radius.pill,
+    backgroundColor: colors.peanutSoft,
+  },
+  distanceText: { ...typography.micro, color: colors.peanutDeep, fontWeight: '700' },
   rating: { flexDirection: 'row', alignItems: 'center', gap: 2 },
   ratingText: { ...typography.micro, color: colors.inkSoft },
   summary: { ...typography.small, color: colors.inkSoft, lineHeight: 20 },

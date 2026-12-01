@@ -28,13 +28,15 @@ import { PhotoMemoField } from '../components/PhotoMemoField';
 import { PeanutCharacter } from '../components/PeanutCharacter';
 import { SourceBadge, sourcePlatformIcon, sourcePlatformLabel } from '../components/SourceBadge';
 import { SourcePostCard } from '../components/SourcePostCard';
-import { TagPicker } from '../components/TagPicker';
+import { AISummaryCard } from '../components/AISummaryCard';
+import { TagEditor } from '../components/TagEditor';
 import { colors, radius, spacing, typography } from '../theme';
 import type { ShareReceiverState } from '../hooks/useShareReceiver';
 import { useMotionSettings } from '../hooks/useMotionSettings';
 import {
   buildPlacePayload,
   CATEGORIES,
+  MAX_TAGS,
   describeShareSource,
   formValuesFromDraft,
   needsCaptionForExtract,
@@ -53,6 +55,7 @@ import { attachNotice, decideSave, readCoordinate, undoNotice } from '../utils/s
 import { fieldEvidence, reviewSummary, type EvidenceState } from '../utils/evidence';
 import { planFeedback } from '../utils/feedback';
 import { SAVE_LABELS } from '../utils/savePath';
+import { summaryToNote } from '../utils/aiSummary';
 import { PhotoPickError, loadExpoImagePicker, pickPlacePhoto, type PickedPhoto } from '../services/photoPicker';
 import {
   elapsedLabel,
@@ -234,13 +237,21 @@ export function ShareConfirmScreen({
     say(null);
   }, [say]);
 
-  const toggleTag = useCallback((tag: string) => {
-    setValues((prev) => {
-      const on = prev.tags.includes(tag);
-      if (!on && prev.tags.length >= 5) return prev;
-      return { ...prev, tags: on ? prev.tags.filter((item) => item !== tag) : [...prev.tags, tag] };
-    });
-  }, []);
+  const setTags = useCallback(
+    (tags: string[]) => {
+      setValues((prev) => ({ ...prev, tags: tags.slice(0, MAX_TAGS) }));
+      say(null);
+    },
+    [say],
+  );
+
+  // AI 요약을 한줄 메모로 옮긴다(옮긴 뒤에도 메모 칸에서 고칠 수 있다).
+  const saveSummaryAsNote = useCallback(() => {
+    const note = summaryToNote(state.extract?.draft.ai_summary);
+    if (!note) return;
+    update('note', note);
+    say('AI 요약을 한줄 메모에 넣었어요. 저장 뒤에도 고칠 수 있어요.', 'info');
+  }, [say, state.extract, update]);
 
   const applyCandidate = useCallback((item: PlaceSearchItem) => {
     if (item.lat === null || item.lng === null) return;
@@ -466,6 +477,7 @@ export function ShareConfirmScreen({
       sourceUrl: payloadUrl,
       sourceText: state.payload?.sharedText ?? state.extract?.draft.source_text ?? null,
       sourcePlatform: state.extract?.source_platform ?? state.payload?.platform ?? null,
+      aiSummary: state.extract?.draft.ai_summary ?? null,
     });
     if (!built.ok) {
       guard.fail(draftKey);
@@ -878,6 +890,15 @@ export function ShareConfirmScreen({
               )}
             </View>
 
+            {/* AI 핵심 요약(Central Save): 추천 메뉴·분위기·방문 팁 + 메모로 저장 */}
+            {state.extract.draft.ai_summary ? (
+              <AISummaryCard
+                summary={state.extract.draft.ai_summary}
+                onSaveAsNote={saveSummaryAsNote}
+                noteSaved={Boolean(values.note.trim()) && values.note.trim() === summaryToNote(state.extract.draft.ai_summary)}
+              />
+            ) : null}
+
             {/* 동명이점·여러 후보: 주소와 지도 미리보기로 고른다. */}
             {options.length > 0 ? (
               <View style={styles.card}>
@@ -1061,8 +1082,13 @@ export function ShareConfirmScreen({
                     error={fieldErrors.note ?? null}
                   />
 
-                  <Text style={styles.label}>태그 (최대 5개)</Text>
-                  <TagPicker vocabulary={vocab} selected={values.tags} onToggle={toggleTag} />
+                  <Text style={styles.label}>태그 (자유 태그, 최대 {MAX_TAGS}개)</Text>
+                  <TagEditor
+                    vocabulary={vocab}
+                    selected={values.tags}
+                    onChange={setTags}
+                    hint={`${values.tags.length}/${MAX_TAGS} · 사전에 없는 말도 그대로 저장돼요`}
+                  />
 
                   <View style={styles.row2}>
                     <View style={styles.flex1}>

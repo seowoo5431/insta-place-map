@@ -40,6 +40,8 @@ export interface PasteLinkSheetProps {
    * (추출 실패·화면 닫기로는 비우지 않는다.)
    */
   clearSignal?: number;
+  /** 캡처(스크린샷) 여러 장을 한 번에 담는 화면으로 이동. 없으면 버튼을 숨긴다. */
+  onOpenCapture?: () => void;
   storage?: KeyValueStore;
   clipboardLoader?: () => ClipboardReader | null;
 }
@@ -56,6 +58,7 @@ export function PasteLinkSheet({
   onClose,
   onSubmit,
   clearSignal = 0,
+  onOpenCapture,
   storage = AsyncStorage,
   clipboardLoader = loadClipboardReader,
 }: PasteLinkSheetProps) {
@@ -326,6 +329,20 @@ export function PasteLinkSheet({
                 icon={hasInput ? 'sparkles' : 'clipboard-outline'}
                 fullWidth
               />
+              {onOpenCapture ? (
+                <PressableScale
+                  accessibilityRole="button"
+                  accessibilityLabel="캡처(스크린샷) 여러 장으로 담기"
+                  onPress={() => {
+                    onClose();
+                    onOpenCapture();
+                  }}
+                  style={styles.captureLink}
+                >
+                  <Ionicons name="images-outline" size={16} color={colors.inkSoft} />
+                  <Text style={styles.captureLinkText}>캡처(스크린샷) 여러 장으로 담기</Text>
+                </PressableScale>
+              ) : null}
             </View>
           </Animated.View>
         </KeyboardAvoidingView>
@@ -393,6 +410,16 @@ const styles = StyleSheet.create({
   },
   captionToggleText: { ...typography.small, color: colors.accent, fontWeight: '700' },
   hint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
+  captureLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    minHeight: 40,
+    borderRadius: radius.md,
+    backgroundColor: colors.surfaceMuted,
+  },
+  captureLinkText: { ...typography.small, color: colors.inkSoft, fontWeight: '700' },
   notice: { ...typography.small, color: colors.warn },
   footer: { gap: spacing.sm },
   sourceLine: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', textAlign: 'center' },

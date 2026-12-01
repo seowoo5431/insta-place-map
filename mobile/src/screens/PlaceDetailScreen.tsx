@@ -15,6 +15,7 @@ import { Ionicons } from '@expo/vector-icons';
 import type { ApiClient } from '../api/client';
 import { toUserMessage } from '../api/client';
 import type { Category, Place, PlacePhoto } from '../api/types';
+import { AISummaryCard } from '../components/AISummaryCard';
 import { Button } from '../components/Button';
 import { Field } from '../components/Field';
 import { LocationFixSheet } from '../components/LocationFixSheet';
@@ -22,8 +23,10 @@ import { PhotoMemoField } from '../components/PhotoMemoField';
 import { PressableScale } from '../components/PressableScale';
 import { categoryIcon } from '../components/PlaceCard';
 import { SourcePostCard } from '../components/SourcePostCard';
+import { TagEditor } from '../components/TagEditor';
 import { colors, radius, spacing, typography } from '../theme';
 import { formatPrice } from '../utils/shareInput';
+import { summaryToNote } from '../utils/aiSummary';
 import { openRouteLink, routeLinksFor } from '../utils/mapLinks';
 import { PhotoPickError, loadExpoImagePicker, pickPlacePhoto } from '../services/photoPicker';
 
@@ -33,12 +36,21 @@ const CATEGORIES: Category[] = ['맛집', '카페', '술집', '쇼핑', '숙소'
 export interface PlaceDetailScreenProps {
   api: ApiClient;
   place: Place;
+  /** 원탭 추천 태그(서버 `GET /api/meta`의 `tags`). 없으면 직접 입력만. */
+  tagVocabulary?: string[];
   onBack: () => void;
   onUpdated: (place: Place) => void;
   onDeleted: (id: string) => void;
 }
 
-export function PlaceDetailScreen({ api, place, onBack, onUpdated, onDeleted }: PlaceDetailScreenProps) {
+export function PlaceDetailScreen({
+  api,
+  place,
+  tagVocabulary = [],
+  onBack,
+  onUpdated,
+  onDeleted,
+}: PlaceDetailScreenProps) {
   const insets = useSafeAreaInsets();
   const [rating, setRating] = useState(place.rating);
   const [status, setStatus] = useState(place.status);
@@ -53,8 +65,13 @@ export function PlaceDetailScreen({ api, place, onBack, onUpdated, onDeleted }: 
   const [categoryOpen, setCategoryOpen] = useState(false);
   const [categorySaving, setCategorySaving] = useState(false);
   const [locationOpen, setLocationOpen] = useState(false);
+  // 자유 태그(Central Save): 상세에서 바로 추가·삭제하고 그때마다 저장한다.
+  const [tags, setTags] = useState<string[]>(place.tags);
+  const [tagSaving, setTagSaving] = useState(false);
+  const [tagMessage, setTagMessage] = useState<string | null>(null);
 
   const dirty = rating !== place.rating || status !== place.status || note !== (place.note ?? '');
+  const summaryNote = summaryToNote(place.ai_summary);
   // 서버가 준 길찾기 링크를 우선 쓰고, 없으면 좌표·이름으로 만든다(랭킹 카드 등).
   const routeLinks = place.route_links ?? routeLinksFor(place);
 
@@ -119,6 +136,35 @@ export function PlaceDetailScreen({ api, place, onBack, onUpdated, onDeleted }: 
     },
     [api, categorySaving, onUpdated, place.category, place.id],
   );
+
+  /** 태그를 바꾸면 바로 저장한다(실패하면 이전 값으로 되돌린다). */
+  const saveTags = useCallback(
+    async (next: string[]) => {
+      if (tagSaving) return;
+      const previous = tags;
+      setTags(next);
+      setTagSaving(true);
+      setTagMessage(null);
+      try {
+        const updated = await api.updatePlace(place.id, { tags: next });
+        setTags(updated.tags);
+        onUpdated(updated);
+      } catch (error) {
+        setTags(previous);
+        setTagMessage(toUserMessage(error));
+      } finally {
+        setTagSaving(false);
+      }
+    },
+    [api, onUpdated, place.id, tagSaving, tags],
+  );
+
+  /** AI 요약을 한줄 메모 칸으로 옮긴다(기록 저장을 누르면 서버에 반영). */
+  const putSummaryInNote = useCallback(() => {
+    if (!summaryNote) return;
+    setNote(summaryNote);
+    setMessage('AI 요약을 한줄 메모에 넣었어요. “기록 저장”을 누르면 저장돼요.');
+  }, [summaryNote]);
 
   /** 음식·분위기 사진 한 장을 골라 바로 올린다. */
   const addPhoto = useCallback(async () => {
@@ -247,12 +293,23 @@ export function PlaceDetailScreen({ api, place, onBack, onUpdated, onDeleted }: 
 
         {place.summary ? <Text style={styles.summary}>{place.summary}</Text> : null}
 
-        <View style={styles.tagRow}>
-          {place.tags.map((tag) => (
-            <Text key={tag} style={styles.tag}>
-              {tag}
-            </Text>
-          ))}
+        <AISummaryCard
+          summary={place.ai_summary}
+          onSaveAsNote={summaryNote ? putSummaryInNote : undefined}
+          noteSaved={Boolean(summaryNote) && note === summaryNote}
+        />
+
+        <View style={styles.card}>
+          <View style={styles.locationHead}>
+            <Text style={styles.sectionTitle}>태그</Text>
+            {tagSaving ? <ActivityIndicator size="small" color={colors.inkFaint} /> : null}
+          </View>
+          <TagEditor
+            vocabulary={tagVocabulary}
+            selected={tags}
+            onChange={(next) => void saveTags(next)}
+            hint={tagMessage ?? '탭하면 바로 저장돼요 · 사전에 없는 말도 그대로 담겨요'}
+          />
         </View>
 
         {/* 저장할 때 보던 원본 게시물로 바로 돌아가는 카드. 링크가 없으면 조용히 알린다. */}

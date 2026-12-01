@@ -152,7 +152,12 @@ mobile/
     hooks/usePlaces.ts        지도·목록 데이터
     hooks/useMeta.ts          태그·기분 메타
     screens/ShareConfirmScreen.tsx  초안 확인·수정·저장(캡션 대체 흐름 포함)
-    screens/HomeScreen.tsx    핀맵 스타일 지도/목록, 카테고리 필터, 핀 미리보기 카드, 검색
+    screens/HomeScreen.tsx    핀맵 스타일 지도/목록, 카테고리·자유 태그 필터, 통합 검색, 최신순/가까운 순, 핀 미리보기 카드
+    screens/CaptureBatchScreen.tsx 캡처로 담기(스크린샷 최대 10장 → 후보 카드 → 한 번에 저장)
+    components/AISummaryCard.tsx  AI 핵심 요약(한 줄 + 추천 메뉴·분위기·방문 팁) + 메모로 저장
+    components/TagEditor.tsx      자유 태그 편집(직접 입력·원탭 추천·× 빼기, 최대 8개)
+    services/currentLocation.ts   가까운 순 정렬용 현재 위치 1회 조회(거부·실패는 폴백)
+    utils/tags.ts · utils/nearSort.ts · utils/captureBatch.ts · utils/aiSummary.ts  위 기능의 순수 규칙
     screens/PlaceDetailScreen.tsx   별점·방문 상태·메모·사진·카테고리 원탭 변경·위치 수정 + 카카오·네이버 길찾기·제휴 링크
     screens/RoutePlannerScreen.tsx  동선 짜기(장소 고르기·출발지·도보/차·순서 핀·연결선·구간 링크)
     components/PhotoMemoField.tsx   사진 썸네일 + 한줄 메모(저장·상세 공용)
@@ -191,7 +196,7 @@ mobile/
 
 ```bash
 npm run typecheck   # tsc --noEmit (strict)
-npm test            # node:test — API 클라이언트·세션 복원·로그인/계정 삭제·카카오·네이버 인가 URL/딥링크 해석·공유 입력·중복 저장 가드·근처 알림·길찾기/결제·동선·사진·좋아요 로직 + 디자인 토큰 대비·모션·저장 탭 수 (262개)
+npm test            # node:test — API 클라이언트·세션 복원·로그인/계정 삭제·카카오·네이버 인가 URL/딥링크 해석·공유 입력·중복 저장 가드·근처 알림·길찾기/결제·동선·사진·좋아요 로직 + 자유 태그·가까운 순·캡처 일괄 담기·AI 요약 + 디자인 토큰 대비·모션·저장 탭 수 (297개)
 npx expo config --type public   # app.config.ts(eas 프로필 env·updates)가 깨지지 않는지
 ```
 
@@ -205,7 +210,11 @@ npx expo config --type public   # app.config.ts(eas 프로필 env·updates)가 �
 - 광고 제거 결제는 계정(`users.ad_free`)에 귀속되므로 로그인 후에만 적용된다. 로그인 전에는 구매 시트가 서버의 `401` 안내를 보여 준다.
 - 사진 선택은 Expo Go에 포함된 `expo-image-picker`로 동작하고, 앨범 권한·2MB·장소당 5장을 앱에서 먼저 확인한다.
 - AdMob SDK는 아직 붙이지 않았다. `PINMAP_ADMOB_ENABLED=false`(기본)면 광고 대신 '광고 없는 클린 모드' 안내만 보이고, 켜면 배너 자리(광고 배지)만 유지한다.
-- 서버 멱등 키가 없어 중복 저장은 앱 안의 가드로만 막는다.
+- 서버 멱등 키가 없어 중복 저장은 앱 안의 가드로만 막는다(캡처 일괄 담기는 서버가 `canonical_place_key`로 건너뛴다).
+- 캡처의 글자 읽기(OCR)는 이 컨테이너에 엔진이 없어 **서버에서 건너뛴다**. 앱은 `text_hint`/`name_hint` 또는 빈 카드로 폴백하고,
+  카드에서 상호명을 넣어 저장한다. `CAPTURE_OCR=auto` + tesseract가 있는 배포 환경에서는 같은 경로로 글자를 읽는다.
+- AI 핵심 요약은 외부 LLM 없이 규칙·패턴으로 만든다(같은 입력 → 같은 결과). LLM을 붙여도 응답 모양(`headline`+`bullets`)은 같다.
+- 가까운 순의 거리는 직선 거리다(도로 거리·이동 시간 아님). 위치를 거부하면 지도 중심 좌표로 정렬한다.
 - Android 네이티브 지도는 Google Maps 키가 있을 때만 켜지고, 없으면 좌표 기반 도식 지도로 보여 준다(iOS 는 Apple Maps, 키 불필요).
 - 실기기 공유 시트 검증(위 2장)은 서명된 개발 빌드가 있어야 해서 이 저장소의 자동 검사로는 확인할 수 없다.
 - 근처 알림(지오펜스)은 네이티브 모듈이라 **Expo Go에서는 동작하지 않는다**. `npx expo prebuild` + `expo run:ios|android`(개발 빌드)에서 위치를 "항상 허용"으로 두고 300m 안에 들어가 확인한다. iOS 지역 감시는 앱당 20개라 가까운 순으로 20곳만 등록한다.

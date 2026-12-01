@@ -2,9 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  MAX_CAPTURES,
   MAX_PHOTO_BYTES,
   PhotoPickError,
   base64ByteSize,
+  pickCaptureImages,
   pickPlacePhoto,
   toPickedPhoto,
   type PhotoPickerModule,
@@ -79,4 +81,57 @@ test('pickPlacePhoto: base64가 없는 자산은 읽을 수 없다고 알린다'
     () => pickPlacePhoto(picker({ asset: { mimeType: 'image/jpeg', uri: 'file://x.jpg' } })),
     (error: unknown) => error instanceof PhotoPickError,
   );
+});
+
+function multiPicker(options: {
+  granted?: boolean;
+  assets?: Record<string, unknown>[];
+  canceled?: boolean;
+  options?: { allowsMultipleSelection?: boolean; selectionLimit?: number }[];
+}): PhotoPickerModule {
+  return {
+    requestMediaLibraryPermissionsAsync: async () => ({ granted: options.granted ?? true, status: 'granted' }),
+    launchImageLibraryAsync: async (pickerOptions) => {
+      options.options?.push(pickerOptions as { allowsMultipleSelection?: boolean; selectionLimit?: number });
+      if (options.canceled) return { canceled: true, assets: null };
+      return { canceled: false, assets: options.assets ?? [] };
+    },
+  };
+}
+
+test('pickCaptureImages: 여러 장 선택 옵션과 10장 제한을 쓴다', async () => {
+  const seen: { allowsMultipleSelection?: boolean; selectionLimit?: number }[] = [];
+  const assets = Array.from({ length: 3 }, () => ({ base64: PNG_B64, mimeType: 'image/png', width: 1, height: 1 }));
+  const result = await pickCaptureImages(multiPicker({ assets, options: seen }));
+  assert.equal(result.photos.length, 3);
+  assert.deepEqual(seen[0], {
+    mediaTypes: ['images'],
+    allowsMultipleSelection: true,
+    selectionLimit: MAX_CAPTURES,
+    allowsEditing: false,
+    base64: true,
+    quality: 0.4,
+    exif: false,
+  });
+});
+
+test('pickCaptureImages: 10장을 넘는 선택은 세고 빼며, 큰 사진도 뺀다', async () => {
+  const big = 'A'.repeat(Math.ceil((MAX_PHOTO_BYTES + 10) * 4 / 3));
+  const assets = [
+    ...Array.from({ length: 11 }, () => ({ base64: PNG_B64, mimeType: 'image/png' })),
+  ];
+  const result = await pickCaptureImages(multiPicker({ assets }));
+  assert.equal(result.photos.length, MAX_CAPTURES);
+  assert.equal(result.overLimit, 1);
+
+  const withBig = await pickCaptureImages(
+    multiPicker({ assets: [{ base64: big, mimeType: 'image/png' }, { base64: PNG_B64, mimeType: 'image/png' }] }),
+  );
+  assert.equal(withBig.photos.length, 1);
+  assert.equal(withBig.oversized, 1);
+});
+
+test('pickCaptureImages: 취소하면 빈 결과, 권한 거부는 PhotoPickError', async () => {
+  assert.deepEqual(await pickCaptureImages(multiPicker({ canceled: true })), { photos: [], oversized: 0, overLimit: 0 });
+  await assert.rejects(() => pickCaptureImages(multiPicker({ granted: false, assets: [] })), PhotoPickError);
 });

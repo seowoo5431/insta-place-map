@@ -20,6 +20,7 @@ import { ScreenEnter } from './src/components/ScreenEnter';
 import { useMeta } from './src/hooks/useMeta';
 import { useShareReceiver } from './src/hooks/useShareReceiver';
 import { AccountScreen } from './src/screens/AccountScreen';
+import { CaptureBatchScreen } from './src/screens/CaptureBatchScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
 import { LoginScreen } from './src/screens/LoginScreen';
 import { PlaceDetailScreen } from './src/screens/PlaceDetailScreen';
@@ -66,6 +67,8 @@ function Root() {
   const [shareMapOpen, setShareMapOpen] = useState(false);
   // 동선 짜기(핀맵 보완): 저장한 곳 2곳 이상으로 코스를 만든다.
   const [routeOpen, setRouteOpen] = useState(false);
+  // 캡처로 담기(Central Save + 피드맵): 스크린샷 최대 10장을 한 번에.
+  const [captureOpen, setCaptureOpen] = useState(false);
   // 공유 지도에서 비로그인 열람자를 구분하는 기기 키.
   const [viewerKey, setViewerKey] = useState<string | null>(null);
   const [remindersOpen, setRemindersOpen] = useState(false);
@@ -247,6 +250,7 @@ function Root() {
     setShareMapOpen(false);
     setRemindersOpen(false);
     setRouteOpen(false);
+    setCaptureOpen(false);
     setSharedSlug(null);
     setTab('home');
     setAuthNotice(notice);
@@ -404,7 +408,8 @@ function Root() {
     );
   }
 
-  const showTabs = !selected && !share.isActive && !shareMapOpen && !sharedSlug && !remindersOpen && !routeOpen;
+  const showTabs =
+    !selected && !share.isActive && !shareMapOpen && !sharedSlug && !remindersOpen && !routeOpen && !captureOpen;
 
   return (
     <View style={styles.root}>
@@ -416,6 +421,15 @@ function Root() {
             viewerKey={viewerKey}
             onClose={() => setSharedSlug(null)}
             onImported={() => setRevision((value) => value + 1)}
+          />
+        </ScreenEnter>
+      ) : captureOpen ? (
+        <ScreenEnter variant="push">
+          <CaptureBatchScreen
+            api={api}
+            tagVocabulary={meta?.tags ?? []}
+            onClose={() => setCaptureOpen(false)}
+            onSaved={() => setRevision((value) => value + 1)}
           />
         </ScreenEnter>
       ) : routeOpen ? (
@@ -464,6 +478,7 @@ function Root() {
           <PlaceDetailScreen
             api={api}
             place={selected}
+            tagVocabulary={meta?.tags ?? []}
             onBack={() => setSelected(null)}
             onUpdated={(place) => {
               setSelected(place);
@@ -501,6 +516,7 @@ function Root() {
                 onShareMap={() => setShareMapOpen(true)}
                 onOpenReminders={() => setRemindersOpen(true)}
                 onOpenRoute={() => setRouteOpen(true)}
+                onOpenCapture={() => setCaptureOpen(true)}
                 onOpenAccount={() => setAccountOpen(true)}
                 onOpenGuide={() => setGuideOpen(true)}
                 remindersEnabled={remindersEnabled}
@@ -576,6 +592,7 @@ function Root() {
         onClose={() => setPasteOpen(false)}
         onSubmit={handlePasted}
         clearSignal={pasteClearSignal}
+        onOpenCapture={() => setCaptureOpen(true)}
       />
       <AccountScreen
         visible={accountOpen}

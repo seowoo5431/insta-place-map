@@ -62,6 +62,19 @@ export interface PlacePhoto {
   created_at: string;
 }
 
+/** AI 핵심 요약의 불릿 한 줄. `key`는 menu·mood·tip. */
+export interface AISummaryBullet {
+  key: string;
+  label: string;
+  text: string;
+}
+
+/** 한 줄 제목 + 불릿(최대 4개). 서버가 규칙·패턴으로 만들고, 앱은 메모로 옮길 수 있다. */
+export interface AISummary {
+  headline: string;
+  bullets: AISummaryBullet[];
+}
+
 export interface Place {
   id: string;
   /** 같은 가게를 여러 사용자가 저장해도 한 줄로 집계하기 위한 정규화 키(`kakao:{id}` 등). */
@@ -72,6 +85,9 @@ export interface Place {
   category: Category;
   menus: MenuItem[];
   summary: string | null;
+  /** AI 핵심 요약(추천 메뉴·분위기·방문 팁). 없으면 null. */
+  ai_summary?: AISummary | null;
+  /** 자유 태그(사전 밖의 말도 저장). */
   tags: string[];
   note: string | null;
   rating: number;
@@ -95,6 +111,9 @@ export interface Place {
   /** 음식·분위기 사진(핀맵 보완). 카드 썸네일·상세 갤러리에 쓴다. */
   photos?: PlacePhoto[];
   photo_count?: number;
+  /** `sort=near` 응답에만 붙는다(직선 거리). */
+  distance_m?: number | null;
+  distance_label?: string | null;
 }
 
 /** 클릭 카운터가 세는 아웃바운드 링크 유형. */
@@ -116,6 +135,7 @@ export interface DraftPlace {
   category_detail?: string | null;
   menus?: MenuItem[];
   summary?: string | null;
+  ai_summary?: AISummary | null;
   tags?: string[];
   note?: string | null;
   lat?: number | null;
@@ -209,6 +229,7 @@ export interface PlacePayload {
   category?: Category;
   menus?: MenuItem[];
   summary?: string | null;
+  ai_summary?: AISummary | null;
   tags?: string[];
   note?: string | null;
   rating?: number;
@@ -367,7 +388,10 @@ export interface ListPlacesQuery {
   status?: PlaceStatus | null;
   category?: Category | null;
   q?: string | null;
-  sort?: 'recent' | 'rating' | 'name';
+  sort?: 'recent' | 'rating' | 'name' | 'near';
+  /** `sort=near`일 때 필수. 현재 위치 또는 지도 중심 좌표. */
+  lat?: number | null;
+  lng?: number | null;
   limit?: number;
 }
 
@@ -687,4 +711,60 @@ export interface PlacePhotosResponse {
   photo?: PlacePhoto;
   deleted?: boolean;
   id?: string;
+}
+
+// --------------------------------------------------------------------------- //
+// 캡처로 담기 (Central Save + 피드맵: 스크린샷 최대 10장)
+// --------------------------------------------------------------------------- //
+export interface CaptureImageInput {
+  data_base64: string;
+  mime: 'image/jpeg' | 'image/png' | 'image/webp' | 'image/heic' | 'image/heif';
+  width?: number | null;
+  height?: number | null;
+  /** 캡처와 함께 붙여넣은 글(선택). 있으면 OCR 없이도 후보를 만든다. */
+  text_hint?: string | null;
+  name_hint?: string | null;
+}
+
+/** 캡처에서 상호명을 못 읽은 초안은 `name`이 null일 수 있다. */
+export type CaptureDraft = Omit<DraftPlace, 'name'> & { name: string | null };
+
+/** 캡처 한 장의 후보. `draft`는 저장 폼과 같은 모양이다. */
+export interface CaptureExtractItem {
+  index: number;
+  draft: CaptureDraft;
+  candidates: ExtractCandidate[];
+  confidence: number;
+  needs_review: string[];
+  warnings: string[];
+  text_read: string | null;
+  /** 후보를 만든 단서: 붙여넣은 글 | 이미지 글자(OCR) | 없음. */
+  text_source: 'text_hint' | 'ocr' | 'none';
+  has_name: boolean;
+  photo: { mime: string; width: number | null; height: number | null };
+}
+
+export interface CaptureExtractResponse {
+  provider: string;
+  ocr_available: boolean;
+  count: number;
+  named_count: number;
+  items: CaptureExtractItem[];
+  warnings: string[];
+}
+
+/** 일괄 저장 항목: 장소 하나 + (선택) 캡처 원본 사진. */
+export interface BatchPlaceItem {
+  place: PlacePayload;
+  photo?: PlacePhotoUpload | null;
+}
+
+export interface BatchCreateResponse {
+  created: Place[];
+  skipped: { index: number; place_id: string; name: string }[];
+  failed: { index: number; code: string; message: string }[];
+  count: number;
+  skipped_count: number;
+  failed_count: number;
+  total: number;
 }
