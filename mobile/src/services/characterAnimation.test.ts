@@ -5,6 +5,7 @@ import {
   BLINK_CLOSE,
   DANCE_BOUNCE_Y,
   DANCE_DURATION,
+  DANCE_REPEAT_INTERVAL,
   DANCE_SHIFT_X,
   DANCE_SQUASH_X,
   DANCE_START_DELAY,
@@ -20,20 +21,38 @@ import {
   BLINK_MIN_INTERVAL,
   BLINK_OPEN,
   BREATHE_DURATION,
+  BREATHE_RISE,
   BREATHE_SCALE,
   ENTER_FROM_SCALE,
+  IDLE_SWAY_DEG,
   NEXT_BLINK_FALLBACK,
+  PLANT_JUMP_Y,
+  PLANT_POP,
+  SEARCH_PEEK_Y,
+  SEARCH_SHIFT_X,
+  SEARCH_TILT_DEG,
+  TAP_DURATION,
+  TAP_POP_SCALE,
+  TAP_WIGGLE_DEG,
   blinkTimeline,
   blinkTimelineDuration,
+  idleSway,
   nextBlinkDelay,
+  plantFrame,
+  searchFrame,
   shouldBlink,
+  shouldReactToTap,
+  tapFrame,
+  tapTimeline,
+  tapTimelineDuration,
 } from './characterAnimation';
 
 /**
  * 캐릭터 모션 회귀 검사.
  *
- * 눈 깜빡임은 "너무 자주 깜빡이지 않는지", "깜빡임이 140ms 안에 끝나는지",
- * "idle 에서만 도는지"를 숫자로 확인한다. 스프링·숨쉬기 값은 과하지 않은 범위인지 본다.
+ * 땅콩이는 마이크로 인터랙션 톤을 지킨다: 눈에 보이되(작은 크기에서도) 과하지 않은 범위,
+ * 절제된 리듬(1.6초 숨쉬기, 4.5초마다 다시 추는 춤), 동작 줄이기면 완전 정지.
+ * 숫자가 바뀌면 여기서 "보이는가 / 과하지 않은가"를 함께 확인한다.
  */
 
 test('blink: idle 이고 애니메이션이 켜져 있을 때만 깜빡인다', () => {
@@ -74,12 +93,51 @@ test('blink: 한 번의 깜빡임은 감기·머무름·뜨기 합 140ms', () =>
   assert.ok(BLINK_HOLD > 0);
 });
 
-test('motion: 상시 움직임은 숨쉬기 정도로 작게 둔다', () => {
-  assert.ok(BREATHE_SCALE > 1 && BREATHE_SCALE <= 1.05, `숨쉬기 배율이 큼: ${BREATHE_SCALE}`);
-  // 육안으로 보이려면 배율이 1.04 이상이어야 한다(1.03은 실기기에서 거의 정지로 보였다).
-  assert.ok(BREATHE_SCALE >= 1.04, `숨쉬기가 너무 작음: ${BREATHE_SCALE}`);
-  assert.ok(BREATHE_DURATION >= 2000, `숨쉬기가 너무 빠름: ${BREATHE_DURATION}ms`);
+test('motion: 숨쉬기는 보이되 과하지 않다(1.07배·5px·1.6초)', () => {
+  // 38px 미니 땅콩에서 1.07배는 2.7px 차이라 눈으로 확인된다. 1.10배를 넘으면 커 보인다.
+  assert.ok(BREATHE_SCALE >= 1.06 && BREATHE_SCALE <= 1.09, `숨쉬기 배율: ${BREATHE_SCALE}`);
+  assert.ok(BREATHE_RISE >= 4 && BREATHE_RISE <= 6, `숨쉬기 상승: ${BREATHE_RISE}`);
+  assert.ok(BREATHE_DURATION >= 1400 && BREATHE_DURATION <= 1800, `숨쉬기 박자: ${BREATHE_DURATION}`);
+  assert.ok(IDLE_SWAY_DEG >= 1.5 && IDLE_SWAY_DEG <= 3, `갸우뚱 각도: ${IDLE_SWAY_DEG}`);
   assert.ok(ENTER_FROM_SCALE > 0.8 && ENTER_FROM_SCALE < 1, `시작 크기 이상: ${ENTER_FROM_SCALE}`);
+});
+
+test('idleSway: 오른쪽 끝 → 제자리 → 왼쪽 끝, ±2.2도 안', () => {
+  assert.equal(idleSway(0), 0);
+  assert.equal(idleSway(0.25), IDLE_SWAY_DEG);
+  assert.equal(idleSway(0.5), 0);
+  assert.equal(idleSway(0.75), -IDLE_SWAY_DEG);
+  for (let index = 0; index <= 40; index += 1) {
+    assert.ok(Math.abs(idleSway(index / 40)) <= IDLE_SWAY_DEG + 1e-9);
+  }
+  // 범위를 벗어난 입력도 안전하게 자른다.
+  assert.equal(idleSway(-1), idleSway(0));
+  assert.equal(idleSway(2), idleSway(0));
+  assert.equal(idleSway(Number.NaN), 0);
+});
+
+test('searching: 돋보기를 든 채 좌우로만 기웃(±3px·±4도·4px)', () => {
+  assert.deepEqual(searchFrame(0), { x: 0, rotate: 0, y: 0, scale: 1 });
+  const right = searchFrame(0.25);
+  assert.equal(right.x, SEARCH_SHIFT_X);
+  assert.equal(right.rotate, SEARCH_TILT_DEG);
+  assert.equal(right.y, -SEARCH_PEEK_Y);
+  assert.equal(searchFrame(0.75).x, -SEARCH_SHIFT_X);
+  for (let index = 0; index <= 40; index += 1) {
+    const frame = searchFrame(index / 40);
+    assert.ok(Math.abs(frame.x) <= SEARCH_SHIFT_X + 1e-9);
+    assert.ok(Math.abs(frame.rotate) <= SEARCH_TILT_DEG + 1e-9);
+    assert.ok(frame.y <= 0 && frame.y >= -SEARCH_PEEK_Y - 1e-9);
+  }
+});
+
+test('planting: 10px 점프 + 8% 부풀기, 제자리로 돌아온다', () => {
+  assert.deepEqual(plantFrame(0), { x: 0, rotate: 0, y: 0, scale: 1 });
+  const peak = plantFrame(0.5);
+  assert.equal(peak.y, -PLANT_JUMP_Y);
+  assert.equal(peak.scale, 1 + PLANT_POP);
+  assert.ok(peak.scale > 1 && peak.scale <= 1.1, '과하게 부풀지 않는다');
+  assert.deepEqual(plantFrame(1), { x: 0, rotate: 0, y: 0, scale: 1 });
 });
 
 // --------------------------------------------------------------------------- //
@@ -93,17 +151,21 @@ test('dance: 애니메이션이 켜진 idle 에서만, dance 를 켰을 때 춘�
   assert.equal(shouldDance(true, 'calm_error', true), false);
 });
 
-test('dance: 0.8~1초 서 있다가 추기 시작한다', () => {
-  assert.ok(DANCE_START_DELAY >= 800 && DANCE_START_DELAY <= 1000, String(DANCE_START_DELAY));
+test('dance: 0.5초 서 있다가 추기 시작한다', () => {
+  assert.ok(DANCE_START_DELAY >= 400 && DANCE_START_DELAY <= 700, String(DANCE_START_DELAY));
 });
 
-test('dance: 타임라인은 1↔0 왕복 2회, 총 1.2초', () => {
+test('dance: 타임라인은 1↔0 왕복 2회, 총 1.6초', () => {
   assert.deepEqual(
     danceTimeline().map((step) => step.toValue),
     [1, 0, 1, 0],
   );
   assert.equal(danceTimelineDuration(), DANCE_DURATION);
-  assert.equal(DANCE_DURATION, 1200);
+  assert.equal(DANCE_DURATION, 1600);
+});
+
+test('dance: 멈춘 뒤 4.5초마다 다시 춘다', () => {
+  assert.ok(DANCE_REPEAT_INTERVAL >= 4000 && DANCE_REPEAT_INTERVAL <= 5000, String(DANCE_REPEAT_INTERVAL));
 });
 
 test('dance: 한 박자 안에서 오른쪽 끝 → 제자리 → 왼쪽 끝', () => {
@@ -130,7 +192,10 @@ test('dance: 뜰 때는 살짝 길쭉(스트레치)하고 부피는 거의 그�
   assert.ok(Math.abs(peak.scaleX * peak.scaleY - 1) < 0.02, '부피는 거의 유지');
 });
 
-test('dance: 흔들림은 과하지 않다(±7px·±7deg·5px 이내)', () => {
+test('dance: 흔들림은 마이크로 범위(±8px·±9deg·5px 이내)', () => {
+  assert.ok(DANCE_SHIFT_X <= 8, String(DANCE_SHIFT_X));
+  assert.ok(DANCE_SWAY_DEG <= 9, String(DANCE_SWAY_DEG));
+  assert.ok(DANCE_BOUNCE_Y <= 5, String(DANCE_BOUNCE_Y));
   for (let index = 0; index <= 40; index += 1) {
     const frame = danceFrame(index / 40);
     assert.ok(Math.abs(frame.x) <= DANCE_SHIFT_X + 1e-9);
@@ -143,4 +208,26 @@ test('dance: 흔들림은 과하지 않다(±7px·±7deg·5px 이내)', () => {
   assert.deepEqual(danceFrame(-1), danceFrame(0));
   assert.deepEqual(danceFrame(2), danceFrame(0));
   assert.deepEqual(danceFrame(Number.NaN), danceFrame(0));
+});
+
+// --------------------------------------------------------------------------- //
+// 탭 반응
+// --------------------------------------------------------------------------- //
+test('tap: 520ms 안에 8% 부풀었다 제자리로 돌아온다', () => {
+  assert.equal(tapTimelineDuration(), TAP_DURATION);
+  assert.equal(TAP_DURATION, 520);
+  assert.deepEqual(
+    tapTimeline().map((step) => step.toValue),
+    [1, 0],
+  );
+  assert.deepEqual(tapFrame(0), { scale: 1, rotate: 0 });
+  assert.equal(tapFrame(0.5).scale, 1 + TAP_POP_SCALE);
+  assert.equal(tapFrame(0.25).rotate, TAP_WIGGLE_DEG);
+  assert.equal(tapFrame(1).scale, 1);
+  assert.ok(TAP_POP_SCALE <= 0.1 && TAP_WIGGLE_DEG <= 7, '탭 반응도 과하지 않다');
+});
+
+test('tap: 동작 줄이기면 반응하지 않는다', () => {
+  assert.equal(shouldReactToTap(true), true);
+  assert.equal(shouldReactToTap(false), false);
 });

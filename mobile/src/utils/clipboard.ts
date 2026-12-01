@@ -37,3 +37,34 @@ export function clipboardErrorMessage(status: Exclude<ClipboardRead['status'], '
     ? '클립보드가 비어 있어요. 링크를 복사한 뒤 다시 눌러 주세요.'
     : '클립보드를 읽지 못했어요. 길게 눌러 직접 붙여넣어 주세요.';
 }
+
+/**
+ * 클립보드에 쓰기(추천코드·초대 코드 복사).
+ *
+ * 읽기와 달리 사용자가 복사 버튼을 누른 동작이라 저절로 쓰지 않는다.
+ * 네이티브 모듈이 없으면 `false`를 돌려주고, 화면은 "길게 눌러 복사" 안내로 대신한다.
+ */
+export interface ClipboardWriter {
+  setStringAsync(text: string): Promise<boolean>;
+}
+
+export async function writeClipboard(loader: () => ClipboardWriter | null, text: string): Promise<boolean> {
+  const value = (text ?? '').trim();
+  if (!value) return false;
+  let writer: ClipboardWriter | null = null;
+  try {
+    writer = loader();
+  } catch {
+    return false;
+  }
+  if (!writer) return false;
+  try {
+    return Boolean(await writer.setStringAsync(value));
+  } catch {
+    return false;
+  }
+}
+
+export function copyFailureMessage(): string {
+  return '복사하지 못했어요. 코드를 길게 눌러 직접 복사해 주세요.';
+}

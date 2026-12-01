@@ -16,6 +16,7 @@ import {
   BLINK_MIN_INTERVAL,
   BREATHE_DURATION,
   DANCE_BOUNCE_Y,
+  DANCE_REPEAT_INTERVAL,
   DANCE_SHIFT_X,
   DANCE_SQUASH_X,
   DANCE_START_DELAY,
@@ -27,12 +28,22 @@ import {
   BREATHE_SCALE,
   ENTER_FROM_SCALE,
   ENTER_SPRING,
+  IDLE_SWAY_DEG,
+  PLANT_JUMP_Y,
+  PLANT_POP,
+  PLANT_TILT_DEG,
   PRESS_SCALE,
   PRESS_SPRING,
   RELEASE_SPRING,
+  SEARCH_PEEK_Y,
+  SEARCH_SHIFT_X,
+  SEARCH_TILT_DEG,
+  TAP_POP_SCALE,
+  TAP_WIGGLE_DEG,
   blinkTimeline,
   nextBlinkDelay,
   shouldBlink,
+  tapTimeline,
 } from '../services/characterAnimation';
 
 /**
@@ -43,11 +54,14 @@ import {
  * - 그림은 `assets/peanut-*.png` 3D 클레이 렌더(512×512 투명 PNG)를 그대로 쓴다.
  * - 눈 깜빡임: `idle` 에서만 2.5~3.5초 간격으로 140ms 동안 `blink` 컷으로 바뀐다.
  *   두 그림을 항상 같이 띄워 두고 투명도만 바꾸므로, 바뀌는 순간 그림이 깜박이지 않는다.
- * - 움직임은 `scale`·`rotate`·`translateY`·`opacity` 만 쓴다(네이티브 드라이버).
- * - 상태가 바뀔 때와 손가락으로 눌렀다 뗄 때 스프링으로 튄다. 다만 상시 움직임은
- *   숨쉬기(2.6초에 1.045배·4px) 정도로만 두어 화면을 어지럽히지 않는다.
- * - `dance` 를 켜면 첫 화면에서 0.9초 서 있다가 1.2초 엉덩이춤(좌우 스웨이 + 바운스 +
- *   스쿼시-스트레치)을 한 번 추고 숨쉬기로 돌아간다.
+ * - 움직임은 `scale`·`rotate`·`translate`·`opacity` 만 쓴다(네이티브 드라이버).
+ * - 상태가 바뀔 때와 손가락으로 눌렀다 뗄 때 스프링으로 튄다. 상시 움직임은
+ *   숨쉬기(1.6초에 1.07배·5px) + 좌우 갸우뚱(±2.2도)으로 **마이크로**하게 둔다.
+ * - `searching` 은 돋보기를 든 채 좌우로 기웃(±3px·±4도·4px 들썩), `planting` 은 10px 점프와
+ *   8% 부풀기로 환호한다. `calm_error` 는 움직이지 않는다(차분한 안내).
+ * - `dance` 를 켜면 첫 화면에서 0.5초 서 있다가 1.6초 엉덩이춤(좌우 스웨이 + 바운스 +
+ *   스쿼시-스트레치)을 추고, 멈춘 뒤 4.5초마다 다시 춘다.
+ * - 손가락으로 탭하면 즉시 8% 부풀며 ±6도 흔드는 반응(520ms)을 한 번 한다.
  * - 기기 '동작 줄이기'(`AccessibilityInfo.isReduceMotionEnabled`)가 켜져 있으면
  *   `animated` 와 무관하게 아무것도 움직이지 않는다(그림만 그린다).
  * - `animated=false` 면 같은 그림을 정지 상태로 그린다.
@@ -145,6 +159,8 @@ export function PeanutCharacter({
   const press = useRef(new Animated.Value(0)).current;
   // 엉덩이춤: 0=제자리, 0→1/1→0 을 왕복하며 좌우 스웨이.
   const danceClock = useRef(new Animated.Value(0)).current;
+  // 탭 반응: 0=제자리, 1=한 번 톡 튀어 오른 상태.
+  const tap = useRef(new Animated.Value(0)).current;
   const [blinking, setBlinking] = useState(false);
 
   // 상태 진입: 작게 시작해 스프링으로 제자리까지 튄다.
@@ -205,39 +221,66 @@ export function PeanutCharacter({
     };
   }, [clock, live, state]);
 
-  // 엉덩이춤: 로그인·가입 화면에서 0.9초 서 있다가 한 번(1.2초) 춘다.
+  // 엉덩이춤: 로그인·가입 화면에서 0.5초 서 있다가 1.6초 춘다. 그 뒤 4.5초마다 다시 춘다.
   useEffect(() => {
     danceClock.setValue(0);
     if (!shouldDance(dance, state, live)) return;
 
     let cancelled = false;
     let animation: Animated.CompositeAnimation | null = null;
-    const timer = setTimeout(() => {
-      if (cancelled) return;
-      animation = Animated.sequence(
-        danceTimeline().map((step) =>
-          Animated.timing(danceClock, {
-            toValue: step.toValue,
-            duration: step.duration,
-            // 박자마다 살짝 튕기듯 멈춘다(스웨이 끝에서 힙을 흔드는 느낌).
-            easing: Easing.inOut(Easing.cubic),
-            useNativeDriver: true,
-          }),
-        ),
-      );
-      animation.start(({ finished }) => {
-        // 다 췄으면 제자리(숨쉬기)로 돌아간다.
-        if (finished) danceClock.setValue(0);
-      });
-    }, DANCE_START_DELAY);
+    let timer: ReturnType<typeof setTimeout> | null = null;
 
+    const schedule = (delay: number) => {
+      timer = setTimeout(() => {
+        if (cancelled) return;
+        animation = Animated.sequence(
+          danceTimeline().map((step) =>
+            Animated.timing(danceClock, {
+              toValue: step.toValue,
+              duration: step.duration,
+              // 박자마다 살짝 튕기듯 멈춘다(스웨이 끝에서 힙을 흔드는 느낌).
+              easing: Easing.inOut(Easing.cubic),
+              useNativeDriver: true,
+            }),
+          ),
+        );
+        animation.start(({ finished }) => {
+          if (cancelled) return;
+          // 다 췄으면 제자리(숨쉬기)로 돌아갔다가, 잠시 뒤 다시 춘다.
+          danceClock.setValue(0);
+          if (finished) schedule(DANCE_REPEAT_INTERVAL);
+        });
+      }, delay);
+    };
+
+    schedule(DANCE_START_DELAY);
     return () => {
       cancelled = true;
-      clearTimeout(timer);
+      if (timer) clearTimeout(timer);
       animation?.stop();
       danceClock.setValue(0);
     };
   }, [dance, danceClock, live, state]);
+
+  // 탭 반응: 즉시 한 번 톡 튀며 반갑게 흔든다(동작 줄이기면 조용히 넘어간다).
+  const reactToTap = useCallback(() => {
+    if (!live) return;
+    tap.stopAnimation();
+    tap.setValue(0);
+    const animation = Animated.sequence(
+      tapTimeline().map((step) =>
+        Animated.timing(tap, {
+          toValue: step.toValue,
+          duration: step.duration,
+          easing: step.toValue === 1 ? Easing.out(Easing.cubic) : Easing.inOut(Easing.quad),
+          useNativeDriver: true,
+        }),
+      ),
+    );
+    animation.start(({ finished }) => {
+      if (finished) tap.setValue(0);
+    });
+  }, [live, tap]);
 
   // 눈 깜빡임: idle 에서만 3.5~4.5초 사이 간격으로 한 번씩.
   useEffect(() => {
@@ -301,8 +344,27 @@ export function PeanutCharacter({
     const pressScale = press.interpolate({ inputRange: [0, 1], outputRange: [1, 1 - PRESS_SCALE] });
     const breathe = clock.interpolate({ inputRange: [0, 1], outputRange: [1, BREATHE_SCALE] });
     const rise = clock.interpolate({ inputRange: [0, 1], outputRange: [0, -BREATHE_RISE] });
-    const sway = clock.interpolate({ inputRange: [0, 1], outputRange: ['-3.5deg', '3.5deg'] });
-    const swing = clock.interpolate({ inputRange: [0, 1], outputRange: [1, -5] });
+    // idle: 숨쉬기와 같은 박자로 아주 가볍게 갸우뚱(±2.2도).
+    const idleSway = clock.interpolate({
+      inputRange: [0, 1],
+      outputRange: [`-${IDLE_SWAY_DEG}deg`, `${IDLE_SWAY_DEG}deg`],
+    });
+    // searching: 돋보기를 든 채 좌우로 기웃(±3px·±4도)하며 4px 들썩.
+    const searchX = clock.interpolate({ inputRange: [0, 1], outputRange: [0, SEARCH_SHIFT_X] });
+    const searchRotate = clock.interpolate({
+      inputRange: [0, 1],
+      outputRange: ['0deg', `${SEARCH_TILT_DEG}deg`],
+    });
+    const searchY = clock.interpolate({
+      inputRange: [0, 0.5, 1],
+      outputRange: [0, -SEARCH_PEEK_Y, 0],
+    });
+    // 탭: 8% 부풀며 ±6도 흔든다.
+    const tapScale = tap.interpolate({ inputRange: [0, 1], outputRange: [1, 1 + TAP_POP_SCALE] });
+    const tapRotate = tap.interpolate({
+      inputRange: [0, 1],
+      outputRange: ['0deg', `${TAP_WIGGLE_DEG}deg`],
+    });
 
     // 엉덩이춤 키프레임: 0.25 오른쪽 끝, 0.75 왼쪽 끝(박자마다 두 번 튄다).
     const danceX = danceClock.interpolate({ inputRange: [0, 0.25, 0.5, 0.75, 1], outputRange: [0, DANCE_SHIFT_X, 0, -DANCE_SHIFT_X, 0] });
@@ -325,15 +387,34 @@ export function PeanutCharacter({
 
     switch (state) {
       case 'searching':
-        return { opacity: enter, transform: [{ scale: scaleIn }, { scale: pressScale }, { rotate: sway }, { translateY: swing }] };
+        return {
+          opacity: enter,
+          transform: [
+            { scale: scaleIn },
+            { scale: pressScale },
+            { scale: tapScale },
+            { translateX: searchX },
+            { translateY: searchY },
+            { rotate: searchRotate },
+            { rotate: tapRotate },
+          ],
+        };
       case 'planting':
         return {
           opacity: enter,
           transform: [
             { scale: scaleIn },
             { scale: pressScale },
-            { scale: clock.interpolate({ inputRange: [0, 1], outputRange: [1, 1.06] }) },
-            { translateY: clock.interpolate({ inputRange: [0, 1], outputRange: [0, -8] }) },
+            { scale: tapScale },
+            { scale: clock.interpolate({ inputRange: [0, 1], outputRange: [1, 1 + PLANT_POP] }) },
+            { translateY: clock.interpolate({ inputRange: [0, 1], outputRange: [0, -PLANT_JUMP_Y] }) },
+            {
+              rotate: clock.interpolate({
+                inputRange: [0, 1],
+                outputRange: ['0deg', `${PLANT_TILT_DEG}deg`],
+              }),
+            },
+            { rotate: tapRotate },
           ],
         };
       case 'calm_error':
@@ -342,6 +423,7 @@ export function PeanutCharacter({
           transform: [
             { scale: scaleIn },
             { scale: pressScale },
+            { scale: tapScale },
             { rotate: '-2.5deg' },
             { translateY: enter.interpolate({ inputRange: [0, 1], outputRange: [4, 0] }) },
           ],
@@ -353,16 +435,19 @@ export function PeanutCharacter({
             { scale: scaleIn },
             { scale: breathe },
             { scale: pressScale },
+            { scale: tapScale },
             { translateX: danceX },
             { translateY: rise },
             { translateY: danceY },
+            { rotate: idleSway },
             { rotate: danceRotate },
+            { rotate: tapRotate },
             { scaleX: danceScaleX },
             { scaleY: danceScaleY },
           ],
         };
     }
-  }, [clock, danceClock, enter, live, press, state]);
+  }, [clock, danceClock, enter, live, press, state, tap]);
 
   const custom = renderState?.[state];
 
@@ -380,6 +465,7 @@ export function PeanutCharacter({
           <Pressable
             onPressIn={handlePressIn}
             onPressOut={handlePressOut}
+            onPress={reactToTap}
             // 캐릭터는 장식이다. 누르면 반응만 하고, 화면 이동·저장은 하지 않는다.
             accessibilityElementsHidden
             importantForAccessibility="no-hide-descendants"

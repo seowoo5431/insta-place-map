@@ -39,6 +39,8 @@ export interface PlaceMapProps {
   selectedId?: string | null;
   /** 지도 위 컨트롤(내 위치·전체 보기)을 띄울 하단 여백. 홈은 시트 높이만큼 비운다. */
   controlsBottom?: number;
+  /** 지도 빈 곳(핀 밖)을 탭했을 때. 홈은 시트를 접어 지도만 크게 보여 준다. */
+  onPressBackground?: () => void;
   /** 사진 핀 썸네일을 만들 서버 주소(예: `https://pinmap-api.onrender.com`). */
   photoBaseUrl?: string;
   /**
@@ -136,6 +138,7 @@ export function PlaceMap({
   onSelect,
   selectedId = null,
   controlsBottom = 180,
+  onPressBackground,
   photoBaseUrl = '',
   autoFitKey,
 }: PlaceMapProps) {
@@ -251,6 +254,7 @@ export function PlaceMap({
         showsBuildings={false}
         showsTraffic={false}
         pitchEnabled={false}
+        onPress={() => onPressBackground?.()}
         onRegionChangeComplete={(next) => {
           setViewport((current) =>
             Math.abs(current.latitudeDelta - next.latitudeDelta) > 1e-6 ||

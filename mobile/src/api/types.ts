@@ -407,6 +407,8 @@ export interface AuthUser {
   display_name: string | null;
   /** 광고 제거 1회 결제를 적용한 계정인지(issue #13). */
   ad_free: boolean;
+  /** 내 추천코드(`PN-AB3K`). 처음 추천 화면을 열 때 서버가 만든다. */
+  referral_code?: string | null;
   created_at: string;
 }
 
@@ -416,6 +418,9 @@ export interface AuthResponse {
   /** 액세스 토큰 유효 기간(초). 만료 전에 다시 로그인하거나 게스트 토큰을 갱신한다. */
   expires_in: number;
   user: AuthUser;
+  /** 초대 링크로 가입했을 때만 붙는다(실패해도 로그인은 성공). */
+  referral?: LoginReferralResult | null;
+  party?: LoginPartyResult | null;
 }
 
 export interface MeResponse {
@@ -429,6 +434,8 @@ export interface DeleteAccountResponse {
   places_deleted: number;
   /** 계정과 함께 폐기된 공유 링크 수. */
   collections_deleted: number;
+  /** 계정과 함께 지운(내가 만든) 파티 수. */
+  parties_deleted?: number;
   users_deleted: number;
 }
 
@@ -849,4 +856,175 @@ export interface BatchCreateResponse {
   skipped_count: number;
   failed_count: number;
   total: number;
+}
+
+// --------------------------------------------------------------------------- //
+// 파티(모임) 공동 지도 · 투표 · 취향 매칭
+// --------------------------------------------------------------------------- //
+/** 겹친 한 곳(나와 상대가 같은 가게). 상대의 저장 id 는 서버가 채워 준다. */
+export interface PartyOverlapPlace {
+  name: string;
+  region: string | null;
+  category: Category | null;
+  lat: number | null;
+  lng: number | null;
+  /** `same_place`(같은 가게) | `nearby`(100m 안). */
+  match_type: 'same_place' | 'nearby';
+  distance_m: number | null;
+  my_place_id: string | null;
+  their_place_id: string | null;
+}
+
+/** 취향 매칭률: 겹침 ÷ 합집합(자카드). */
+export interface PartyMatch {
+  overlap_count: number;
+  match_percent: number;
+  overlap_places: PartyOverlapPlace[];
+}
+
+export interface PartyMember {
+  name: string;
+  joined_at: string;
+  is_owner: boolean;
+  is_me: boolean;
+  /** 나와 이 멤버의 매칭(로그인 전이면 null). */
+  match: PartyMatch | null;
+}
+
+/** 파티 후보 한 곳. 다른 사람이 올린 곳은 `place_id`가 null 이다. */
+export interface PartyItem {
+  id: string;
+  place_id: string | null;
+  name: string;
+  region: string | null;
+  address: string | null;
+  category: Category;
+  lat: number | null;
+  lng: number | null;
+  note: string | null;
+  added_by_name: string;
+  mine: boolean;
+  has_coords: boolean;
+  vote_count: number;
+  voted_by_me: boolean;
+  /** 1부터(득표순). 1·2·3등 배지에 쓴다. */
+  rank: number;
+  created_at: string;
+}
+
+export interface PartySummary {
+  id: string;
+  invite_code: string;
+  title: string;
+  memo: string | null;
+  meet_date: string | null;
+  created_at: string;
+  member_count: number;
+  place_count: number;
+  is_member: boolean;
+  deep_link: string;
+  /** 카톡·문자에 그대로 붙이는 초대 문구. */
+  share_text: string;
+}
+
+export interface PartyViewer {
+  authenticated: boolean;
+  is_member: boolean;
+  can_vote: boolean;
+}
+
+export interface PartyDetail extends PartySummary {
+  viewer: PartyViewer;
+  members: PartyMember[];
+  items: PartyItem[];
+  /** 나와 다른 멤버 전원의 매칭(로그인 전이면 null). */
+  match: PartyMatch | null;
+}
+
+export interface PartyListResponse {
+  items: PartySummary[];
+  total: number;
+}
+
+export interface CreatePartyPayload {
+  title: string;
+  memo?: string | null;
+  meet_date?: string | null;
+}
+
+export interface AddPartyPlacePayload {
+  place_id?: string | null;
+  name?: string | null;
+  region?: string | null;
+  address?: string | null;
+  category?: Category;
+  lat?: number | null;
+  lng?: number | null;
+  note?: string | null;
+}
+
+export interface PartyVoteResponse {
+  item_id: string;
+  vote_count: number;
+  voted_by_me: boolean;
+  items: PartyItem[];
+  message: string;
+}
+
+/** 파티 후보 올리기 응답(파티 상세 + created/message). */
+export interface PartyPlaceResponse extends PartyDetail {
+  created: boolean;
+  message: string;
+}
+
+/** 파티 합류 응답. */
+export interface PartyJoinResponse extends PartyDetail {
+  joined: boolean;
+  message: string;
+}
+
+// --------------------------------------------------------------------------- //
+// 추천코드(레퍼럴)
+// --------------------------------------------------------------------------- //
+export interface ReferralReward {
+  label: string;
+  days: number;
+  status: 'active' | 'none';
+  active_until: string | null;
+}
+
+export interface ReferralSummary {
+  /** 내 코드(`PN-AB3K`). */
+  code: string;
+  invited_count: number;
+  /** 내가 넣은 친구 코드(없으면 null). */
+  applied_code: string | null;
+  reward: ReferralReward;
+  share_text: string;
+  deep_link: string;
+  invite_url: string;
+}
+
+export interface ReferralApplyResponse extends ReferralSummary {
+  applied: true;
+  message: string;
+  user: AuthUser;
+}
+
+/** 로그인 응답에 함께 오는 초대 처리 결과(실패해도 로그인은 성공). */
+export interface LoginReferralResult {
+  applied: boolean;
+  reason?: string;
+  message?: string;
+  code?: string | null;
+  reward?: ReferralReward;
+}
+
+export interface LoginPartyResult {
+  joined: boolean;
+  reason?: string;
+  message?: string;
+  id?: string;
+  invite_code?: string;
+  title?: string;
 }

@@ -287,6 +287,6 @@ def test_postgres_code_path_crud_and_rankings(postgres_shim):
     assert items[0]["user_count"] == 1
 
     deleted = db.delete_user(user["id"])
-    assert deleted == {"places_deleted": 2, "collections_deleted": 0, "users_deleted": 1}
+    assert deleted == {"places_deleted": 2, "collections_deleted": 0, "parties_deleted": 0, "users_deleted": 1}
     assert db.get_user(user["id"]) is None
     assert db.rankings() == []

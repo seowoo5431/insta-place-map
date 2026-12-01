@@ -7,8 +7,10 @@ import {
   Platform,
   Pressable,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -16,11 +18,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { toUserMessage } from '../api/client';
 import type { ApiClient } from '../api/client';
-import type { AuthUser, MeResponse, PlaceStats } from '../api/types';
+import type { AuthUser, MeResponse, PlaceStats, ReferralSummary } from '../api/types';
 import { LegalLinks } from '../components/LegalLinks';
 import { PressableScale } from '../components/PressableScale';
 import { useSheetAnimation } from '../hooks/useSheetAnimation';
 import { providerLabel } from '../services/authProviders';
+import { loadClipboardWriter } from '../services/clipboardNative';
+import { writeClipboard } from '../utils/clipboard';
+import { referralShareText } from '../utils/party';
 import { confirmAction } from '../utils/confirmAction';
 import { colors, radius, shadow, spacing, typography } from '../theme';
 
@@ -66,6 +71,11 @@ export function AccountScreen({
   const [signingOut, setSigningOut] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // 내 추천코드(레퍼럴): 계정 화면에서 바로 복사·공유하고, 친구 코드를 넣을 수 있다(백업 입력).
+  const [referral, setReferral] = useState<ReferralSummary | null>(null);
+  const [friendCode, setFriendCode] = useState('');
+  const [referralBusy, setReferralBusy] = useState(false);
+  const [referralNotice, setReferralNotice] = useState<string | null>(null);
   const { backdropStyle, sheetStyle } = useSheetAnimation(visible);
 
   useEffect(() => {
@@ -80,6 +90,12 @@ export function AccountScreen({
         onUserLoaded?.(response);
       })
       .catch(() => undefined); // 401 은 클라이언트 훅이 로그인 화면으로 돌린다.
+    void api
+      .referralMe()
+      .then((response) => {
+        if (!cancelled) setReferral(response);
+      })
+      .catch(() => undefined);
     return () => {
       cancelled = true;
     };
@@ -148,6 +164,37 @@ export function AccountScreen({
     });
   }, [currentUser?.provider, deleting, signOut, signingOut]);
 
+  const copyReferral = useCallback(async () => {
+    if (!referral) return;
+    const ok = await writeClipboard(loadClipboardWriter, referral.code);
+    setReferralNotice(ok ? '추천코드를 복사했어요.' : '복사하지 못했어요. 코드를 길게 눌러 주세요.');
+  }, [referral]);
+
+  const shareReferral = useCallback(async () => {
+    if (!referral) return;
+    try {
+      await Share.share({ message: referralShareText(referral.code), title: '땅콩 추천코드' });
+    } catch (e) {
+      setReferralNotice(toUserMessage(e));
+    }
+  }, [referral]);
+
+  const applyFriendCode = useCallback(async () => {
+    if (referralBusy || !friendCode.trim()) return;
+    setReferralBusy(true);
+    setReferralNotice(null);
+    try {
+      const result = await api.applyReferral(friendCode.trim());
+      setReferral(result);
+      setFriendCode('');
+      setReferralNotice(result.message);
+    } catch (e) {
+      setReferralNotice(toUserMessage(e));
+    } finally {
+      setReferralBusy(false);
+    }
+  }, [api, friendCode, referralBusy]);
+
   const initial = (currentUser?.display_name ?? currentUser?.email ?? '나').trim().slice(0, 1) || '나';
   const busy = signingOut || deleting;
 
@@ -198,6 +245,74 @@ export function AccountScreen({
                 <ActivityIndicator size="small" color={colors.accent} />
               </View>
             )}
+
+            {referral ? (
+              <View style={styles.referral}>
+                <View style={styles.referralHead}>
+                  <Text style={styles.referralTitle}>내 추천코드</Text>
+                  <Text style={[styles.rewardPill, referral.reward.status === 'active' ? styles.rewardPillOn : null]}>
+                    {referral.reward.status === 'active' ? '7일 패스 사용 중' : '친구 1명 = 7일 패스'}
+                  </Text>
+                </View>
+                <Text selectable style={styles.referralCode}>
+                  {referral.code}
+                </Text>
+                <Text style={styles.referralHint}>
+                  내 코드 넣고 땅콩 시작하면 둘 다 혜택! 지금까지 {referral.invited_count}명이 함께해요.
+                </Text>
+                <View style={styles.referralActions}>
+                  <PressableScale
+                    accessibilityRole="button"
+                    accessibilityLabel="내 추천코드 복사"
+                    onPress={() => void copyReferral()}
+                    style={styles.referralGhost}
+                  >
+                    <Ionicons name="copy-outline" size={14} color={colors.ink} />
+                    <Text style={styles.referralGhostText}>코드 복사</Text>
+                  </PressableScale>
+                  <PressableScale
+                    accessibilityRole="button"
+                    accessibilityLabel="추천코드 공유"
+                    onPress={() => void shareReferral()}
+                    style={styles.referralPrimary}
+                  >
+                    <Ionicons name="share-social-outline" size={14} color={colors.onPrimary} />
+                    <Text style={styles.referralPrimaryText}>친구에게 보내기</Text>
+                  </PressableScale>
+                </View>
+                {!referral.applied_code ? (
+                  <View style={styles.friendRow}>
+                    <TextInput
+                      value={friendCode}
+                      onChangeText={setFriendCode}
+                      placeholder="친구 코드 (PN-AB3K)"
+                      placeholderTextColor={colors.inkFaint}
+                      autoCapitalize="characters"
+                      maxLength={20}
+                      style={styles.friendInput}
+                      accessibilityLabel="친구 추천코드"
+                    />
+                    <PressableScale
+                      accessibilityRole="button"
+                      accessibilityLabel="친구 추천코드 적용"
+                      accessibilityState={{ busy: referralBusy, disabled: referralBusy || !friendCode.trim() }}
+                      disabled={referralBusy || !friendCode.trim()}
+                      onPress={() => void applyFriendCode()}
+                      style={[styles.friendApply, referralBusy || !friendCode.trim() ? styles.inactive : null]}
+                    >
+                      {referralBusy ? (
+                        <ActivityIndicator size="small" color={colors.onPrimary} />
+                      ) : (
+                        <Text style={styles.friendApplyText}>적용</Text>
+                      )}
+                    </PressableScale>
+                  </View>
+                ) : (
+                  <Text style={styles.appliedText}>적용한 코드: {referral.applied_code}</Text>
+                )}
+                {referralNotice ? <Text style={styles.referralNotice}>{referralNotice}</Text> : null}
+              </View>
+            ) : null}
 
             <PressableScale
               accessibilityRole="button"
@@ -347,6 +462,70 @@ const styles = StyleSheet.create({
     padding: spacing.lg,
   },
   rowText: { flex: 1, gap: 2 },
+  referral: {
+    backgroundColor: colors.peanutSoft,
+    borderRadius: radius.lg,
+    padding: spacing.lg,
+    gap: 4,
+  },
+  referralHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
+  referralTitle: { ...typography.small, color: colors.inkSoft, fontWeight: '600' },
+  rewardPill: {
+    ...typography.micro,
+    color: colors.inkSoft,
+    backgroundColor: colors.surface,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: radius.pill,
+    overflow: 'hidden',
+  },
+  rewardPillOn: { color: colors.mintDeep, backgroundColor: colors.mintSoft },
+  referralCode: { ...typography.title, color: colors.peanutDeep, letterSpacing: 1, marginTop: 2 },
+  referralHint: { ...typography.micro, color: colors.inkSoft, fontWeight: '400', lineHeight: 17 },
+  referralActions: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.sm },
+  referralGhost: {
+    flex: 1,
+    minHeight: 40,
+    borderRadius: radius.md,
+    backgroundColor: colors.surface,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+  },
+  referralGhostText: { ...typography.small, color: colors.ink, fontWeight: '700' },
+  referralPrimary: {
+    flex: 1,
+    minHeight: 40,
+    borderRadius: radius.md,
+    backgroundColor: colors.primary,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+  },
+  referralPrimaryText: { ...typography.small, color: colors.onPrimary, fontWeight: '700' },
+  friendRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: spacing.sm },
+  friendInput: {
+    flex: 1,
+    minHeight: 42,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
+    fontSize: 14,
+    color: colors.ink,
+    backgroundColor: colors.surface,
+  },
+  friendApply: {
+    minHeight: 42,
+    paddingHorizontal: spacing.lg,
+    borderRadius: radius.md,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  friendApplyText: { ...typography.small, color: colors.onPrimary, fontWeight: '700' },
+  appliedText: { ...typography.micro, color: colors.mintDeep, marginTop: 6 },
+  referralNotice: { ...typography.micro, color: colors.inkSoft, fontWeight: '400', marginTop: 4 },
   rowTitle: { ...typography.subtitle, color: colors.ink },
   rowSub: { ...typography.micro, color: colors.inkSoft, fontWeight: '400' },
   legal: { backgroundColor: colors.card, borderRadius: radius.lg, padding: spacing.lg },

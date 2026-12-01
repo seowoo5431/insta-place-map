@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { clipboardErrorMessage, readClipboard, type ClipboardReader } from './clipboard';
+import { clipboardErrorMessage, readClipboard, writeClipboard, type ClipboardReader } from './clipboard';
 
 test('readClipboard: 사용자가 버튼을 눌렀을 때만 읽고 공백을 다듬는다', async () => {
   let reads = 0;
@@ -46,4 +46,19 @@ test('readClipboard: 읽다가 실패해도 앱이 멈추지 않는다', async (
 test('clipboardErrorMessage: 실패 이유를 글로 안내한다', () => {
   assert.match(clipboardErrorMessage('empty'), /비어 있어요/);
   assert.match(clipboardErrorMessage('unavailable'), /직접 붙여넣어/);
+});
+
+test('writeClipboard: 사용자가 누른 코드만 쓰고, 실패는 false', async () => {
+  let written: string | null = null;
+  const ok = await writeClipboard(() => ({ setStringAsync: async (text) => ((written = text), true) }), ' PN-AB3K ');
+  assert.equal(ok, true);
+  assert.equal(written, 'PN-AB3K');
+
+  assert.equal(await writeClipboard(() => null, 'PN-AB3K'), false);
+  assert.equal(await writeClipboard(() => ({ setStringAsync: async () => false }), 'PN-AB3K'), false);
+  assert.equal(
+    await writeClipboard(() => ({ setStringAsync: async () => { throw new Error('denied'); } }), 'PN-AB3K'),
+    false,
+  );
+  assert.equal(await writeClipboard(() => ({ setStringAsync: async () => true }), '   '), false);
 });
