@@ -1,0 +1,87 @@
+import type { ConfigContext, ExpoConfig } from 'expo/config';
+
+/**
+ * 핀맵 iOS/Android 앱 설정.
+ *
+ * - iOS: Share Extension(expo-share-intent) + App Group 으로 인스타 공유를 받는다.
+ * - Android: 같은 플러그인의 ACTION_SEND 인텐트로 갤럭시 등에서도 동일하게 동작한다.
+ *   (Android 는 App Group 대신 인텐트 extra 로 데이터를 넘기므로 별도 그룹 설정이 없다.)
+ *
+ * API 주소는 빌드 시 환경변수로 바꾼다.
+ *   PINMAP_API_URL=https://api.example.com npx eas build --profile preview
+ */
+const APP_GROUP_IDENTIFIER = 'group.com.seowoo.pinmap';
+const IOS_BUNDLE_ID = 'com.seowoo.pinmap';
+const ANDROID_PACKAGE = 'com.seowoo.pinmap';
+const SHARE_EXTENSION_NAME = 'PinmapShareExtension';
+
+const apiBaseUrl = process.env.PINMAP_API_URL?.trim().replace(/\/+$/, '') || undefined;
+
+export default ({ config }: ConfigContext): ExpoConfig => ({
+  ...config,
+  name: '핀맵',
+  slug: 'pinmap',
+  version: '0.1.0',
+  scheme: 'pinmap',
+  orientation: 'portrait',
+  userInterfaceStyle: 'light',
+  icon: './assets/icon.png',
+  ios: {
+    bundleIdentifier: IOS_BUNDLE_ID,
+    supportsTablet: false,
+    buildNumber: '1',
+    infoPlist: {
+      // 앱 이름·권한 문구는 한국어로 고정한다.
+      CFBundleAllowMixedLocalizations: true,
+      CFBundleDisplayName: '핀맵',
+      ITSAppUsesNonExemptEncryption: false,
+      LSApplicationQueriesSchemes: ['instagram', 'instagram-stories'],
+    },
+  },
+  android: {
+    package: ANDROID_PACKAGE,
+    versionCode: 1,
+    adaptiveIcon: {
+      foregroundImage: './assets/adaptive-icon.png',
+      backgroundColor: '#F7F5F2',
+    },
+    permissions: ['INTERNET'],
+    blockedPermissions: ['android.permission.RECORD_AUDIO'],
+    intentFilters: [
+      {
+        // 딥링크: pinmap://share?url=…&text=… 로도 초안 화면을 열 수 있게 한다.
+        action: 'VIEW',
+        data: [{ scheme: 'pinmap' }],
+        category: ['BROWSABLE', 'DEFAULT'],
+      },
+    ],
+  },
+  plugins: [
+    [
+      'expo-share-intent',
+      {
+        // 공유 시트에서 받는 유형: URL 1개 + 일반 텍스트(인스타 캡션)만.
+        iosActivationRules: {
+          NSExtensionActivationSupportsWebURLWithMaxCount: 1,
+          // Safari·인스타 인앱 브라우저의 "웹페이지 공유"는 링크 + og 메타를 함께 준다.
+          NSExtensionActivationSupportsWebPageWithMaxCount: 1,
+          NSExtensionActivationSupportsText: true,
+        },
+        iosShareExtensionName: SHARE_EXTENSION_NAME,
+        iosAppGroupIdentifier: APP_GROUP_IDENTIFIER,
+        iosHideView: true,
+        // Android(갤럭시): 인스타그램의 공유는 text/plain 으로 URL·캡션이 함께 온다.
+        androidIntentFilters: ['text/*'],
+        androidMainActivityAttributes: { 'android:launchMode': 'singleTask' },
+      },
+    ],
+  ],
+  extra: {
+    apiBaseUrl,
+    appGroupIdentifier: APP_GROUP_IDENTIFIER,
+    eas: {
+      // `eas init` 을 실행하면 이 값이 채워진다.
+      projectId: process.env.EAS_PROJECT_ID ?? undefined,
+    },
+  },
+});

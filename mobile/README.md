@@ -1,0 +1,131 @@
+# 핀맵 모바일 앱 (Expo + TypeScript)
+
+인스타그램에서 **공유하기 → 핀맵**을 누르면 앱이 열리며 장소 초안이 뜨고, 확인 후 저장하면 내 지도에 핀이 꽂힌다.
+이 폴더는 iOS Share Extension 과 Android 공유 인텐트를 모두 같은 코드로 처리한다.
+
+> 백엔드는 이 저장소의 FastAPI(`app/`)를 그대로 쓴다. API 계약은 [`docs/api.md`](../docs/api.md).
+
+## 1. 빠른 실행
+
+요구사항: **Node.js 22 LTS 이상**, Xcode(iOS) 또는 Android Studio(Android), 실기기 테스트는 EAS 개발 빌드 권장.
+
+```bash
+cd mobile
+npm install
+
+# iOS 개발 빌드 (Share Extension 은 Expo Go 에서 동작하지 않는다)
+npm run prebuild          # expo prebuild --clean
+npx expo run:ios          # 또는 npm run ios
+
+# Android(갤럭시) 개발 빌드
+npx expo run:android
+```
+
+처음 실행하면 `ios/`, `android/` 네이티브 폴더가 만들어진다. **커밋하지 않는다**(`.gitignore`).
+네이티브 설정은 항상 `app.config.ts` 에서 만들고, 필요할 때 `npm run prebuild` 로 다시 생성한다.
+
+### API 주소
+
+| 상황 | 주소 |
+|---|---|
+| iOS 시뮬레이터 기본 | `http://127.0.0.1:8000` |
+| Android 에뮬레이터 기본 | `http://10.0.2.2:8000` (앱이 자동 선택) |
+| 실제 아이폰·갤럭시 | `PINMAP_API_URL=http://<PC의 LAN IP>:8000` 로 빌드 |
+
+```bash
+# 백엔드 (저장소 루트)
+uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+
+# 실기기용 빌드
+PINMAP_API_URL=http://192.168.0.12:8000 npx expo run:ios --device
+```
+
+## 2. 공유 시트 설정
+
+`app.config.ts` 의 `expo-share-intent` 플러그인 설정이 iOS/Android 를 함께 담당한다.
+
+| 항목 | 값 | 의미 |
+|---|---|---|
+| `scheme` | `pinmap` | 앱 복귀·딥링크(`pinmap://share?url=&text=`) |
+| iOS `bundleIdentifier` | `com.seowoo.pinmap` | 앱과 확장이 같은 앱 그룹을 공유 |
+| iOS `iosAppGroupIdentifier` | `group.com.seowoo.pinmap` | Share Extension ↔ 앱 데이터 인계 |
+| iOS `iosActivationRules` | URL 1 + 웹페이지 1 + 텍스트 | 이미지·동영상은 받지 않는다 |
+| iOS `iosShareExtensionName` | `PinmapShareExtension` | 확장 타깃 이름 |
+| Android `androidIntentFilters` | `["text/*"]` | 갤럭시 공유 시트에서 URL·캡션을 받는다 |
+| Android `package` | `com.seowoo.pinmap` | `applicationId` |
+
+- Android 는 App Group 대신 인텐트 extra 로 값을 넘기므로 별도 그룹 설정이 없다.
+- 공유를 받은 뒤 확장은 **데이터 인계만** 하고, 추출 요청과 사용자 확인은 본 앱에서 실행한다.
+- 수신 상태는 초안 화면으로 옮긴 직후 초기화해, 앱을 다시 열어도 같은 항목이 또 뜨지 않게 한다.
+
+### 실제 기기에서 확인할 것
+
+1. 인스타그램 게시물 → 공유 → **핀맵** → 초안 화면이 바로 뜬다. (앱 종료 상태 / 실행 중 상태 각각)
+2. Safari URL 공유, 메모 앱 텍스트 공유도 같은 초안 화면으로 이어진다.
+3. 인스타 로그인 벽(`seek_text: true`)이면 **캡션 붙여넣기** 칸이 뜨고, 붙여넣고 "후보 위치 다시 찾기"로 저장까지 된다.
+4. 비행기 모드 등 네트워크 오류에서도 입력값이 남아 있고, 저장 버튼이 비활성화되며, 두 번 눌러도 한 번만 저장된다.
+5. TestFlight/내부 배포 빌드에서 서명과 앱 그룹(확장이 값을 넘기는지)을 다시 확인한다.
+
+## 3. EAS 빌드 (TestFlight / 내부 배포)
+
+```bash
+npm install -g eas-cli
+eas login
+eas init                    # app.config.ts 의 extra.eas.projectId 생성
+eas build --profile development --platform ios      # 개발 클라이언트
+eas build --profile preview --platform android      # 내부 배포용 APK
+eas build --profile production --platform ios       # TestFlight 제출용
+eas submit --profile production --platform ios
+```
+
+| 프로필 | 용도 | 비고 |
+|---|---|---|
+| `development` | 실기기 디버그 (dev client) | `PINMAP_API_URL` 로 로컬 서버 연결 |
+| `preview` | 지인 테스트 | iOS 내부 배포 / Android APK |
+| `production` | TestFlight · App Store | `autoIncrement` 로 빌드 번호 자동 증가 |
+
+실기기 빌드의 API 주소는 빌드 시 환경변수로 넘긴다.
+
+```bash
+PINMAP_API_URL=https://api.example.com eas build --profile production --platform ios
+```
+
+## 4. 구조
+
+```
+mobile/
+  App.tsx                      탭(지도·추천) + 공유 초안 화면 라우팅
+  app.config.ts               iOS/Android 설정, Share Extension 플러그인, App Group
+  eas.json                    development / preview / production(TestFlight)
+  index.ts                    registerRootComponent
+  src/
+    api/client.ts             API 클라이언트(타임아웃·오류 정규화·주입 가능한 fetch)
+    api/types.ts              docs/api.md 와 1:1 응답 타입
+    hooks/useShareReceiver.ts 공유 수신 → /api/places/extract → 초안 화면
+    hooks/usePlaces.ts        지도·목록 데이터
+    hooks/useMeta.ts          태그·기분 메타
+    screens/ShareConfirmScreen.tsx  초안 확인·수정·저장(캡션 대체 흐름 포함)
+    screens/HomeScreen.tsx    지도/목록, 필터, 검색
+    screens/PlaceDetailScreen.tsx   별점·방문 상태·메모·삭제
+    screens/RecommendationScreen.tsx 기분 추천
+    components/               PlaceCard · Field · TagPicker · PlaceMap(도식 지도 폴백) …
+    utils/shareInput.ts       공유 URL/텍스트 정규화, 메뉴 파싱, 저장 본문 생성
+    utils/saveGuard.ts        중복 저장 방지
+```
+
+## 5. 검사
+
+```bash
+npm run typecheck   # tsc --noEmit (strict)
+npm test            # node:test — 공유 입력 정규화·API 클라이언트·중복 저장 가드 (29개)
+```
+
+앱은 네이티브 확장과 시뮬레이터가 필요해 CI(GitHub Actions)에서는 아직 타입·단위 테스트만 돌릴 수 있다.
+`.github/workflows/ci.yml` 은 백엔드 전용이며, 모바일 잡을 추가하려면 워크플로 파일 수정 권한이 필요하다.
+
+## 6. 알려진 한계
+
+- 인증이 아직 없어 1인 로컬 사용 전제다(공개 배포 전 필수, [로드맵 §7](../docs/ios-app-store-roadmap.md)).
+- 서버 멱등 키가 없어 중복 저장은 앱 안의 가드로만 막는다.
+- Android 네이티브 지도는 Google Maps 키가 있을 때만 켜지고, 없으면 좌표 기반 도식 지도로 보여 준다(iOS 는 Apple Maps, 키 불필요).
+- 실기기 공유 시트 검증(위 2장)은 서명된 개발 빌드가 있어야 해서 이 저장소의 자동 검사로는 확인할 수 없다.

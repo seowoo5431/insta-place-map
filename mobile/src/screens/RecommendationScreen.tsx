@@ -1,0 +1,150 @@
+import { useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
+
+import type { ApiClient } from '../api/client';
+import { toUserMessage } from '../api/client';
+import type { MetaResponse, Place, RecommendationItem } from '../api/types';
+import { EmptyState } from '../components/EmptyState';
+import { PlaceCard } from '../components/PlaceCard';
+import { colors, radius, spacing, typography } from '../styles/theme';
+
+export interface RecommendationScreenProps {
+  api: ApiClient;
+  meta: MetaResponse | null;
+  revision: number;
+  onSelectPlace: (place: Place) => void;
+}
+
+export function RecommendationScreen({ api, meta, revision, onSelectPlace }: RecommendationScreenProps) {
+  const insets = useSafeAreaInsets();
+  const [mood, setMood] = useState<string>('any');
+  const [items, setItems] = useState<RecommendationItem[]>([]);
+  const [label, setLabel] = useState<string>('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const data = await api.recommendations(mood, 5);
+      setItems(data.items);
+      setLabel(data.mood_label);
+      setError(null);
+    } catch (err) {
+      setError(toUserMessage(err));
+    } finally {
+      setLoading(false);
+    }
+  }, [api, mood]);
+
+  useEffect(() => {
+    void load();
+  }, [load, revision]);
+
+  const moods = meta?.moods ?? [{ key: 'any', label: '전체' }];
+
+  return (
+    <View style={[styles.screen, { paddingTop: insets.top }]}>
+      <View style={styles.header}>
+        <Text style={styles.title}>오늘 뭐 하지?</Text>
+        <Text style={styles.subtitle}>기분을 고르면 저장한 곳에서 골라 드려요</Text>
+      </View>
+
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+        {moods.map((option) => {
+          const on = mood === option.key;
+          return (
+            <Pressable
+              key={option.key}
+              accessibilityRole="button"
+              accessibilityState={{ selected: on }}
+              onPress={() => setMood(option.key)}
+              style={[styles.chip, on ? styles.chipOn : null]}
+            >
+              <Text style={[styles.chipText, on ? styles.chipTextOn : null]}>{option.label}</Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+
+      {error ? (
+        <View style={styles.errorBanner}>
+          <Text style={styles.errorText}>{error}</Text>
+          <Pressable accessibilityRole="button" onPress={() => void load()}>
+            <Text style={styles.retry}>다시 시도</Text>
+          </Pressable>
+        </View>
+      ) : null}
+
+      {loading && items.length === 0 ? (
+        <View style={styles.loading}>
+          <ActivityIndicator color={colors.accent} />
+        </View>
+      ) : (
+        <FlatList
+          data={items}
+          keyExtractor={(item) => item.place.id}
+          contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + 96 }]}
+          ItemSeparatorComponent={() => <View style={{ height: spacing.md }} />}
+          ListHeaderComponent={label ? <Text style={styles.listLabel}>{label}</Text> : undefined}
+          renderItem={({ item }) => (
+            <View style={styles.itemWrap}>
+              <View style={styles.reasonRow}>
+                <Ionicons name="sparkles" size={13} color={colors.accent} />
+                <Text style={styles.reason}>{item.reason}</Text>
+              </View>
+              <PlaceCard place={item.place} onPress={() => onSelectPlace(item.place)} />
+            </View>
+          )}
+          ListEmptyComponent={
+            <EmptyState
+              icon="sparkles-outline"
+              title="추천할 곳이 아직 없어요"
+              body="장소를 몇 곳 저장하면 기분에 맞춰 골라 드려요."
+            />
+          }
+        />
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.bg },
+  header: { paddingHorizontal: spacing.lg, paddingBottom: spacing.md, gap: 2 },
+  title: { ...typography.display, color: colors.ink },
+  subtitle: { ...typography.small, color: colors.inkSoft },
+  chipRow: { gap: 6, paddingHorizontal: spacing.lg, paddingBottom: spacing.md },
+  chip: {
+    paddingHorizontal: 13,
+    paddingVertical: 8,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.surface,
+  },
+  chipOn: { backgroundColor: colors.accent, borderColor: colors.accent },
+  chipText: { ...typography.small, color: colors.inkSoft, fontWeight: '600' },
+  chipTextOn: { color: colors.white },
+  list: { padding: spacing.lg, paddingTop: 0 },
+  listLabel: { ...typography.micro, color: colors.inkFaint, marginBottom: spacing.md, fontWeight: '400' },
+  itemWrap: { gap: 6 },
+  reasonRow: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 2 },
+  reason: { ...typography.micro, color: colors.accentDark, fontWeight: '600', flex: 1 },
+  loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  errorBanner: {
+    marginHorizontal: spacing.lg,
+    marginBottom: spacing.sm,
+    padding: spacing.md,
+    borderRadius: radius.md,
+    backgroundColor: colors.dangerSoft,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  errorText: { ...typography.micro, color: colors.danger, flex: 1, fontWeight: '400' },
+  retry: { ...typography.micro, color: colors.danger, textDecorationLine: 'underline' },
+});

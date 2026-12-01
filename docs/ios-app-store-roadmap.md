@@ -9,7 +9,8 @@
 | 백엔드 API | 완료 — 추출·CRUD·추천·메타, FastAPI + SQLite, 테스트 35개 통과 |
 | 웹 UI | 완료 — 모바일 퍼스트 지도/리스트/추가, `/share` 딥링크 |
 | 인증/계정 | **없음** — 현재는 1인 로컬 사용 전제. 공개 배포 전 필수 |
-| iOS 앱 | 미착수 — 이 문서의 1주차부터 |
+| iOS 앱 | **1차 스캐폴드 완료** — `mobile/` (Expo SDK 58, `expo-share-intent` v9). Share Extension 타깃·App Group·Android 공유 인텐트까지 `expo prebuild` 로 생성 확인. 실기기·TestFlight 검증은 서명 빌드가 필요해 대기 중 |
+| Android(갤럭시) | **같은 앱에서 지원** — `applicationId com.seowoo.pinmap`, `text/*` 공유 인텐트. 지도는 Google Maps 키가 없으면 도식 지도로 대체 |
 | 배포 | 미착수 — 로컬 `uvicorn`만 검증됨 |
 
 ## 1. 목표와 전제
@@ -42,6 +43,23 @@ Instagram의 식당·카페 게시물을 iOS 공유 시트에서 핀맵으로 �
 4. Instagram 게시물 → iOS 시스템 공유 시트 경로를 실기기에서 확인한다. Safari의 URL 공유와 메모 앱의 일반 텍스트 공유도 함께 검증한다. 확장은 데이터 인계만 담당하고, 추출 요청과 사용자 확인은 본 앱에서 실행한다. TestFlight 빌드에서 서명과 App Group 동작을 다시 확인한다.
 
 참고: [expo-share-intent 설치 및 설정](https://github.com/achorein/expo-share-intent) · [Apple App Groups](https://developer.apple.com/documentation/xcode/configuring-app-groups)
+
+### 구현 메모 (`mobile/`, 2026-12)
+
+| 항목 | 실제 값 |
+|---|---|
+| Expo / 플러그인 | Expo SDK 58(`expo ~58.1.0`, React Native 0.88.1) + `expo-share-intent ~9.0.0` |
+| iOS 번들 ID | `com.seowoo.pinmap` |
+| Android 패키지 | `com.seowoo.pinmap` |
+| 앱 스킴 | `pinmap` (`pinmap://share?url=&text=` 로 웹 `/share` 와 같은 진입점) |
+| App Group | `group.com.seowoo.pinmap` (앱·확장 양쪽 entitlements 생성 확인) |
+| 확장 타깃 | `PinmapShareExtension` — `NSExtensionActivationSupportsWebURLWithMaxCount: 1`, `…WebPage…: 1`, `…SupportsText: true` (이미지·동영상 비활성) |
+| Android 인텐트 | `androidIntentFilters: ["text/*"]` → `ACTION_SEND` 로 URL·캡션 수신 |
+| CI | `.github/workflows/ci.yml` 은 백엔드 전용이라 모바일 잡은 아직 없다. `npm run typecheck`·`npm test` 는 로컬에서 통과 |
+
+- 수신 훅(`src/hooks/useShareReceiver.ts`)은 값을 받은 직후 `resetShareIntent()` 로 네이티브 상태를 비우고, React 상태에만 초안을 남긴다(재실행 시 중복 열림 방지).
+- 추출은 항상 본 앱에서 `POST /api/places/extract` 로 호출한다. 확장은 데이터 인계만 한다.
+- 저장은 `SaveGuard`(초안 키)로 중복을 막고, 네트워크 오류 시 입력값을 유지한다. 서버 멱등 키는 다음 스프린트.
 
 ### `/share`와 추출 API 계약
 
