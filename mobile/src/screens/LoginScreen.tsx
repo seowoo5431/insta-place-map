@@ -167,7 +167,9 @@ export function LoginScreen({
         <View style={styles.hero}>
           {/* 로그인 첫 화면: 0.9초 서 있다가 엉덩이춤을 한 번 추고 숨쉬기로 돌아간다.
               기기 '동작 줄이기'가 켜져 있으면(motion.animated=false) 움직이지 않는다. */}
-          <PeanutCharacter state="idle" size={96} animated={motion.animated} dance />
+          <View style={styles.heroPeanut}>
+            <PeanutCharacter state="idle" size={96} animated={motion.animated} dance />
+          </View>
           <Text style={styles.title}>땅콩</Text>
           <Text style={styles.slogan}>내가 원하는 땅에 콩!</Text>
           <Text style={styles.subtitle}>땅콩으로 나의 지도를{'\n'}완성해 봐요</Text>
@@ -305,6 +307,8 @@ const styles = StyleSheet.create({
     gap: spacing.lg,
   },
   hero: { alignItems: 'center', gap: spacing.sm, paddingTop: spacing.xl, paddingBottom: spacing.sm },
+  // 엉덩이춤(좌우 8px·바운스 5px)과 숨쉬기가 제목과 겹치지 않게 넉넉한 상자를 둔다.
+  heroPeanut: { width: 128, height: 116, alignItems: 'center', justifyContent: 'center' },
   brandIcon: {
     width: 116,
     height: 116,
