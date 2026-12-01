@@ -2,11 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { ApiClient } from '../api/client';
 import { toUserMessage } from '../api/client';
-import type { Place, PlaceStatus } from '../api/types';
+import type { Category, Place, PlaceStatus } from '../api/types';
 
 export interface PlaceFilter {
   tag: string | null;
   status: PlaceStatus | null;
+  category: Category | null;
   q: string;
 }
 
@@ -32,6 +33,7 @@ export function usePlaces(api: ApiClient, filter: PlaceFilter, revision: number)
       const data = await api.listPlaces({
         tag: filter.tag,
         status: filter.status,
+        category: filter.category,
         q: filter.q.trim() || null,
         sort: 'recent',
         limit: 200,
@@ -45,7 +47,7 @@ export function usePlaces(api: ApiClient, filter: PlaceFilter, revision: number)
     } finally {
       if (requestId.current === request) setLoading(false);
     }
-  }, [api, filter.tag, filter.status, filter.q]);
+  }, [api, filter.tag, filter.status, filter.category, filter.q]);
 
   useEffect(() => {
     const timer = setTimeout(() => {

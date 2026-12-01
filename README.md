@@ -5,7 +5,7 @@ App Store 출시를 목표로, 웹에서 먼저 완성하고 iOS 앱(Expo) + Sha
 
 ![땅콩 지도 화면](docs/preview.png)
 
-> `docs/preview.png`는 실제 서버를 띄우고 Chromium(390×844, DPR 2)으로 캡처한 화면입니다. 지도는 OpenStreetMap 타일, 핀은 저장한 장소입니다.
+> `docs/preview.png`는 실제 서버를 띄우고 Chromium(420×860, DPR 2)으로 캡처한 화면입니다. 지도는 OpenStreetMap 타일, 핀은 저장한 장소입니다.
 
 ---
 

@@ -8,14 +8,16 @@
   const CATEGORY_EMOJI = { 식당: '🍽️', 카페: '☕', 디저트: '🍰', 바: '🍷', 기타: '📍' };
   const FILTERS = [
     { key: 'all', label: '전체' },
-    { key: 'tag:혼밥', label: '혼밥' },
-    { key: 'tag:데이트', label: '데이트' },
-    { key: 'tag:디저트', label: '디저트' },
-    { key: 'tag:가성비', label: '가성비' },
-    { key: 'tag:분위기', label: '분위기' },
     { key: 'status:before', label: '가고 싶은 곳' },
     { key: 'status:visited', label: '다녀온 곳' },
+    { key: 'category:카페', label: '카페' },
+    { key: 'category:식당', label: '맛집' },
+    { key: 'category:디저트', label: '디저트' },
+    { key: 'tag:데이트', label: '데이트' },
+    { key: 'tag:혼밥', label: '혼밥' },
   ];
+  // 첫 사용 3컷 온보딩: 메인 홈(/)에서 한 번만 뜬다.
+  const ONBOARDING_KEY = 'ttangkong.onboarding.v1';
   const LEAFLET_CSS = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
   const LEAFLET_JS = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
   const TILE_URL = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
@@ -51,6 +53,10 @@
     draftCoordSource: null,
     sheetEditing: false,
     sheetOriginal: null,
+    miniOpen: false,
+    loading: false,
+    error: null,
+    onboarding: { step: 0 },
     ranking: {
       period: 'all',
       region: null,
@@ -58,6 +64,7 @@
       items: [],
       loading: false,
       message: null,
+      error: null,
     },
     share: {
       scope: 'all',
@@ -148,10 +155,27 @@
   async function init() {
     Object.assign(els, {
       views: $('#views'),
-      moodChips: $('#moodChips'),
+      mapWrap: $('.map-wrap'),
       filterChips: $('#filterChips'),
+      listFilterChips: $('#listFilterChips'),
+      mapSearchInput: $('#mapSearchInput'),
+      btnShareOpen: $('#btnShareOpen'),
+      btnClearSearch: $('#btnClearSearch'),
+      miniSheet: $('#miniSheet'),
+      miniList: $('#miniList'),
+      miniTitle: $('#miniTitle'),
+      miniToggle: $('#miniToggle'),
+      miniMore: $('#miniMore'),
+      onboarding: $('#onboarding'),
+      onboardingDots: $('#onboardingDots'),
+      onboardingPrev: $('#onboardingPrev'),
+      onboardingNext: $('#onboardingNext'),
+      onboardingSkip: $('#onboardingSkip'),
       cardList: $('#cardList'),
       listEmpty: $('#listEmpty'),
+      listSkeleton: $('#listSkeleton'),
+      listError: $('#listError'),
+      listErrorText: $('#listErrorText'),
       listCount: $('#listCount'),
       listSortLabel: $('#listSortLabel'),
       searchInput: $('#searchInput'),
@@ -181,6 +205,8 @@
       rankingCategoryChips: $('#rankingCategoryChips'),
       rankingRegionChips: $('#rankingRegionChips'),
       rankList: $('#rankList'),
+      rankingError: $('#rankingError'),
+      rankingErrorText: $('#rankingErrorText'),
       rankingEmpty: $('#rankingEmpty'),
       rankingCount: $('#rankingCount'),
       rankingPeriodLabel: $('#rankingPeriodLabel'),
@@ -198,23 +224,41 @@
 
     initMap();
     handleDeepLink();
+    if (onboardingRequested()) openOnboarding();
   }
 
   function bindEvents() {
     $$('.tab').forEach((tab) => tab.addEventListener('click', () => switchView(tab.dataset.view)));
 
-    els.moodChips.addEventListener('click', (event) => {
-      const chip = event.target.closest('.mood-chip');
-      if (chip) showMoodRecommendations(chip.dataset.mood);
-    });
-
-    els.filterChips.addEventListener('click', (event) => {
-      const chip = event.target.closest('.chip');
+    const onFilterClick = (event) => {
+      const chip = event.target.closest('.chip[data-key]');
       if (!chip) return;
       state.filterKey = chip.dataset.key;
       renderFilterChips();
       loadPlaces().catch((err) => toast(err.message));
+    };
+    els.filterChips.addEventListener('click', onFilterClick);
+    if (els.listFilterChips) els.listFilterChips.addEventListener('click', onFilterClick);
+
+    // 지도 위 미니 시트: 지도는 그대로 두고 목록만 펼친다.
+    els.miniToggle.addEventListener('click', () => setMiniOpen(!state.miniOpen));
+    els.miniMore.addEventListener('click', () => switchView('list'));
+    $('#btnMood').addEventListener('click', openMoodSheet);
+    $('#btnHelp').addEventListener('click', () => openOnboarding());
+    els.onboardingNext.addEventListener('click', () => {
+      if (state.onboarding.step >= 2) {
+        closeOnboarding();
+        return;
+      }
+      state.onboarding.step += 1;
+      renderOnboardingStep();
     });
+    els.onboardingPrev.addEventListener('click', () => {
+      if (state.onboarding.step === 0) return;
+      state.onboarding.step -= 1;
+      renderOnboardingStep();
+    });
+    els.onboardingSkip.addEventListener('click', closeOnboarding);
 
     els.rankingPeriod.addEventListener('click', (event) => {
       const button = event.target.closest('button[data-period]');
@@ -250,18 +294,35 @@
       if (card) openDetail(card.dataset.placeId);
     });
 
+    const rankingRetry = $('#rankingRetry');
+    if (rankingRetry) rankingRetry.addEventListener('click', () => loadRankings());
+
     let searchTimer = null;
-    els.searchInput.addEventListener('input', () => {
+    const onSearchInput = (event) => {
+      const value = event.target.value;
+      els.searchInput.value = value;
+      els.mapSearchInput.value = value;
+      els.btnShareOpen.hidden = Boolean(value.trim());
+      els.btnClearSearch.hidden = !value.trim();
       clearTimeout(searchTimer);
       searchTimer = setTimeout(() => {
-        state.query = els.searchInput.value.trim();
+        state.query = value.trim();
         loadPlaces().catch((err) => toast(err.message));
       }, 250);
+    };
+    els.searchInput.addEventListener('input', onSearchInput);
+    els.mapSearchInput.addEventListener('input', onSearchInput);
+    els.mapSearchInput.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') event.target.blur();
     });
-
-    $('#btnSearchFocus').addEventListener('click', () => {
-      switchView('list');
-      els.searchInput.focus();
+    els.btnClearSearch.addEventListener('click', () => {
+      els.mapSearchInput.value = '';
+      els.searchInput.value = '';
+      els.btnShareOpen.hidden = false;
+      els.btnClearSearch.hidden = true;
+      state.query = '';
+      loadPlaces().catch((err) => toast(err.message));
+      els.mapSearchInput.focus();
     });
 
     $('#btnShareOpen').addEventListener('click', () => openShareSheet('all'));
@@ -276,9 +337,13 @@
 
     document.addEventListener('click', (event) => {
       if (event.target.closest('[data-goto-add]')) switchView('add');
+      if (event.target.closest('[data-back-map]')) switchView('map');
       // 상세 시트는 내용이 다시 그려지므로 닫기 버튼은 문서 레벨에서 위임한다.
       if (event.target.closest('.sheet-close')) closeSheet();
     });
+
+    const listRetry = $('#listRetry');
+    if (listRetry) listRetry.addEventListener('click', () => loadPlaces());
 
     els.extractForm.addEventListener('submit', (event) => {
       event.preventDefault();
@@ -290,6 +355,12 @@
       if (event.target === els.dialogBackdrop) closeDialog();
     });
     document.addEventListener('keydown', (event) => {
+      if (!els.onboarding.hidden) {
+        if (event.key === 'Escape') closeOnboarding();
+        else if (event.key === 'ArrowRight') els.onboardingNext.click();
+        else if (event.key === 'ArrowLeft') els.onboardingPrev.click();
+        return;
+      }
       if (event.key !== 'Escape') return;
       if (!els.dialogBackdrop.hidden) closeDialog();
       else if (!els.sheet.hidden) closeSheet();
@@ -314,7 +385,6 @@
 
   async function loadMeta() {
     state.meta = await api('/api/meta');
-    renderMoodChips();
     renderRankingFilters();
     els.placeCount.textContent = `${state.meta.stats.total}곳`;
   }
@@ -324,34 +394,58 @@
     const [kind, value] = state.filterKey.split(':');
     if (kind === 'tag') params.set('tag', value);
     if (kind === 'status') params.set('status', value);
+    if (kind === 'category') params.set('category', value);
     if (state.query) params.set('q', state.query);
     params.set('sort', 'recent');
 
-    const data = await api(`/api/places?${params.toString()}`);
-    state.places = data.items;
-    if (!state.query && state.filterKey === 'all') {
-      state.allPlaces = data.items;
-      els.placeCount.textContent = `${state.meta ? state.meta.stats.total : data.total}곳`;
+    state.loading = true;
+    state.error = null;
+    renderList();
+    try {
+      const data = await api(`/api/places?${params.toString()}`);
+      state.places = data.items;
+      els.placeCount.textContent = `${data.total ?? data.items.length}곳`;
+      if (!state.query && state.filterKey === 'all') {
+        state.allPlaces = data.items;
+      }
+    } catch (err) {
+      state.places = [];
+      state.error = err && err.message ? err.message : '목록을 불러오지 못했어요.';
     }
+    state.loading = false;
     renderList();
     renderMapPlaces();
   }
 
   // ------------------------------------------------------------------ mood
-  function renderMoodChips() {
+  /** 기분 추천: 지도 위 ✨ 버튼 → 시트에서 기분을 고른다. */
+  function openMoodSheet() {
     if (!state.meta) return;
     const moods = state.meta.moods.filter((mood) => mood.key !== 'any');
-    els.moodChips.innerHTML = moods
-      .map((mood) => `<button type="button" class="mood-chip" data-mood="${escapeHtml(mood.key)}">${escapeHtml(mood.label)}</button>`)
-      .join('');
+    els.sheet.innerHTML = `
+      <div class="sheet-handle"></div>
+      <div class="sheet-top">
+        <div>
+          <p class="draft-eyebrow">기분 추천</p>
+          <h2 class="sheet-title">오늘 기분은?</h2>
+        </div>
+        <button type="button" class="sheet-close" aria-label="닫기">✕</button>
+      </div>
+      <div class="mood-picker">${moods
+        .map((mood) => `<button type="button" class="chip" data-mood="${escapeHtml(mood.key)}">${escapeHtml(mood.label)}</button>`)
+        .join('')}</div>`;
+    openSheet();
+    $$('.sheet-close', els.sheet).forEach((button) => button.addEventListener('click', closeSheet));
+    $$('[data-mood]', els.sheet).forEach((button) =>
+      button.addEventListener('click', () => showMoodRecommendations(button.dataset.mood))
+    );
   }
 
   async function showMoodRecommendations(moodKey) {
-    $$('.mood-chip').forEach((chip) => chip.classList.toggle('is-focus', chip.dataset.mood === moodKey));
     try {
       const data = await api(`/api/recommendations?mood=${encodeURIComponent(moodKey)}&limit=3`);
       if (!data.items.length) {
-        openRecSheet(data.mood_label, '<p class="empty-desc">아직 담아 둔 곳이 없어요. 인스타 링크로 첫 땅콩을 심어 보세요 🥜</p>');
+        openRecSheet(data.mood_label, '<p class="empty-desc">담아 둔 곳이 아직 없어요.</p>');
         return;
       }
       const rows = data.items
@@ -537,17 +631,24 @@
 
   // ------------------------------------------------------------------ list
   function renderFilterChips() {
-    els.filterChips.innerHTML = FILTERS.map(
+    const html = FILTERS.map(
       (filter) =>
         `<button type="button" class="chip${filter.key === state.filterKey ? ' is-active' : ''}" data-key="${filter.key}" role="tab" aria-selected="${filter.key === state.filterKey}">${filter.label}</button>`
     ).join('');
+    els.filterChips.innerHTML = html;
+    if (els.listFilterChips) els.listFilterChips.innerHTML = html;
   }
 
   function renderList() {
     const items = state.places;
+    renderMiniSheet();
     els.listCount.textContent = `${items.length}곳`;
     els.listSortLabel.textContent = state.query ? `"${state.query}" 검색` : '최근 담은 순';
-    els.listEmpty.hidden = items.length > 0;
+    const showSkeleton = Boolean(state.loading) && items.length === 0;
+    els.listSkeleton.hidden = !showSkeleton;
+    els.listError.hidden = !state.error;
+    if (state.error) els.listErrorText.textContent = state.error;
+    els.listEmpty.hidden = items.length > 0 || showSkeleton || Boolean(state.error);
     els.cardList.hidden = items.length === 0;
 
     els.cardList.innerHTML = items
@@ -665,9 +766,9 @@
       const body = el.querySelector('.pin-body');
       if (!body) return;
       const title = (layer.options.title || '');
-      const width = 26 + [...title].length * 7.2;
+      const width = Math.min(116, 16 + [...title].length * 7.4);
       const point = state.map.latLngToContainerPoint(layer.getLatLng());
-      const rect = { left: point.x - width / 2, right: point.x + width / 2, top: point.y - 30, bottom: point.y - 6 };
+      const rect = { left: point.x - width / 2, right: point.x + width / 2, top: point.y + 14, bottom: point.y + 34 };
       const overlaps = placed.some(
         (other) =>
           rect.left < other.right && rect.right > other.left && rect.top < other.bottom && rect.bottom > other.top
@@ -686,7 +787,7 @@
           className: `map-pin${place.status === 'visited' ? ' is-visited' : ''}`,
           html: `<div class="pin-body"><span class="pin-emoji">${CATEGORY_EMOJI[place.category] || '📍'}</span><span class="pin-label">${escapeHtml(place.name)}</span></div>`,
           iconSize: null,
-          iconAnchor: [12, 30],
+          iconAnchor: [16, 16],
         });
         window.L.marker([place.lat, place.lng], { icon, title: place.name })
           .addTo(state.markerLayer)
@@ -701,6 +802,111 @@
       renderFallbackMap();
     }
     renderNoCoordStrip();
+  }
+
+  // ------------------------------------------------------------------ mini sheet
+  /** 지도 위 미니 시트: 지금 필터의 장소를 짧은 행으로 보여 준다. */
+  function renderMiniSheet() {
+    if (!els.miniSheet) return;
+    const items = state.places;
+    els.miniTitle.textContent = state.query ? `검색 ${items.length}곳` : `저장한 곳 ${items.length}곳`;
+    if (!items.length) {
+      els.miniList.innerHTML = state.loading
+        ? '<p class="mini-empty">불러오는 중…</p>'
+        : state.error
+          ? `<button type="button" class="mini-empty mini-retry" id="miniRetry">목록을 불러오지 못했어요 · 다시 시도</button>`
+          : '<p class="mini-empty">아직 저장한 곳이 없어요.</p>';
+      const retry = $('#miniRetry', els.miniList);
+      if (retry) retry.addEventListener('click', () => loadPlaces());
+      return;
+    }
+    els.miniList.innerHTML = items
+      .slice(0, 40)
+      .map((place) => {
+        const meta = [place.region || '지역 미지정', place.category].filter(Boolean).join(' · ');
+        const mark = place.status === 'visited'
+          ? '<span class="mini-tag is-visited">다녀옴</span>'
+          : place.rating
+            ? `<span class="mini-tag">★ ${place.rating}</span>`
+            : '';
+        return `<button type="button" class="mini-row" data-place-id="${escapeHtml(place.id)}">
+          <span class="mini-emoji">${CATEGORY_EMOJI[place.category] || '📍'}</span>
+          <span class="mini-row-body">
+            <span class="mini-name">${escapeHtml(place.name)}</span>
+            <span class="mini-meta">${escapeHtml(meta)}</span>
+          </span>
+          ${mark}
+        </button>`;
+      })
+      .join('');
+    $$('.mini-row', els.miniList).forEach((row) =>
+      row.addEventListener('click', () => openDetail(row.dataset.placeId))
+    );
+  }
+
+  function setMiniOpen(open) {
+    state.miniOpen = open;
+    els.miniSheet.classList.toggle('is-open', open);
+    if (els.mapWrap) els.mapWrap.classList.toggle('is-mini-open', open);
+    els.miniToggle.setAttribute('aria-expanded', String(open));
+    els.miniToggle.setAttribute('aria-label', open ? '저장한 곳 목록 접기' : '저장한 곳 목록 펼치기');
+    els.miniMore.textContent = open ? '접기' : '전체 보기';
+    if (state.mapMode === 'leaflet' && state.map) setTimeout(() => state.map.invalidateSize(), 230);
+  }
+
+  // ------------------------------------------------------------------ onboarding
+  /** 온보딩을 틀 수 있는 화면인지: 메인 홈(/)만. 공유 랜딩(/m/{slug})은 서버가 다른 HTML을 준다. */
+  function onboardingAllowedHere() {
+    const path = window.location.pathname;
+    if (path !== '/' && path !== '/index.html') return false;
+    const params = new URLSearchParams(window.location.search);
+    // iOS 공유 확장·딥링크로 바로 추출 화면을 열 때는 가로막지 않는다.
+    if (params.get('url') || params.get('text')) return false;
+    // Playwright 같은 자동화가 새 브라우저로 첫 화면을 열 때도 가로막지 않는다.
+    if (navigator.webdriver) return false;
+    return true;
+  }
+
+  function onboardingRequested() {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('onboarding') === '1') return true;
+    if (!onboardingAllowedHere()) return false;
+    if (params.get('onboarding') === '0' || params.get('onboarding') === 'off') return false;
+    try {
+      return !window.localStorage.getItem(ONBOARDING_KEY);
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function openOnboarding() {
+    state.onboarding.step = 0;
+    renderOnboardingStep();
+    els.onboarding.hidden = false;
+    document.body.style.overflow = 'hidden';
+  }
+
+  function closeOnboarding() {
+    els.onboarding.hidden = true;
+    document.body.style.overflow = els.sheet.hidden ? '' : 'hidden';
+    try {
+      window.localStorage.setItem(ONBOARDING_KEY, new Date().toISOString());
+    } catch (err) {
+      /* 저장 못 해도 이번 화면은 닫는다. */
+    }
+  }
+
+  function renderOnboardingStep() {
+    const step = state.onboarding.step;
+    $$('.onboarding-step', els.onboarding).forEach((el) => {
+      el.hidden = Number(el.dataset.step) !== step;
+    });
+    els.onboardingDots.innerHTML = [0, 1, 2]
+      .map((index) => `<span class="${index === step ? 'is-on' : ''}"></span>`)
+      .join('');
+    els.onboardingPrev.disabled = step === 0;
+    els.onboardingPrev.style.visibility = step === 0 ? 'hidden' : 'visible';
+    els.onboardingNext.textContent = step === 2 ? '시작하기' : '다음';
   }
 
   function renderNoCoordStrip() {
@@ -819,6 +1025,8 @@
   async function loadRankings() {
     renderRankingPeriod();
     els.rankingCount.textContent = '불러오는 중…';
+    state.ranking.error = null;
+    els.rankingError.hidden = true;
     const params = new URLSearchParams();
     params.set('period', state.ranking.period);
     params.set('limit', '20');
@@ -831,8 +1039,10 @@
       renderRankings();
     } catch (err) {
       state.ranking.items = [];
+      state.ranking.error = err && err.message ? err.message : '순위를 불러오지 못했어요.';
+      els.rankingErrorText.textContent = state.ranking.error;
+      els.rankingError.hidden = false;
       renderRankings();
-      toast(err.message);
     }
   }
 
@@ -849,7 +1059,7 @@
     if (!els.rankList) return;
     const items = state.ranking.items;
     els.rankingCount.textContent = `${items.length}곳`;
-    els.rankingEmpty.hidden = items.length > 0;
+    els.rankingEmpty.hidden = items.length > 0 || Boolean(state.ranking.error);
     els.rankList.hidden = items.length === 0;
     if (!items.length) {
       els.rankingEmpty.querySelector('#rankingEmptyDesc').textContent =
@@ -928,6 +1138,7 @@
     });
     $$('.tab').forEach((tab) => tab.classList.toggle('is-active', tab.dataset.view === view));
     if (view === 'map') {
+      renderMiniSheet();
       if (state.mapMode === 'leaflet' && state.map) setTimeout(() => state.map.invalidateSize(), 60);
       else if (state.mapMode === 'fallback') renderFallbackMap();
     }
@@ -1330,7 +1541,6 @@
         <div>
           <p class="draft-eyebrow">공유</p>
           <h2 class="sheet-title">내 땅콩지도 공유하기</h2>
-          <p class="sheet-sub">링크 한 줄이면 끝! 받은 친구는 통째로 자기 땅콩지도에 담아요.</p>
         </div>
         <button type="button" class="sheet-close" aria-label="닫기">✕</button>
       </div>
@@ -1393,7 +1603,7 @@
         <button type="button" class="btn btn-ghost" id="shareOpenPage">미리보기</button>
         <button type="button" class="btn btn-primary" id="shareSend">공유하기</button>
       </div>
-      <p class="share-result-note">${data.place_count}곳을 담았어요. 카카오톡·문자에 붙이면 제목과 장소 수가 미리보기로 뜨고, 받은 친구는 "🥜 땅콩에 통째로 내 지도에 담기" 한 번으로 가져가요.</p>`;
+      <p class="share-result-note">${data.place_count}곳 · 링크를 붙이면 친구가 통째로 담아요.</p>`;
     $('#shareCopy', els.sheet).addEventListener('click', async () => {
       const ok = await copyText(data.share_url);
       toast(ok ? '공유 링크를 복사했어요' : '주소창의 링크를 복사해 주세요');
@@ -1466,7 +1676,7 @@
     if (!list) return;
     const items = state.share.shares || [];
     if (!items.length) {
-      list.innerHTML = '<p class="share-empty">아직 만든 땅콩지도 링크가 없어요. 위에서 바로 만들어 보세요 🥜</p>';
+      list.innerHTML = '<p class="share-empty">아직 만든 링크가 없어요.</p>';
       return;
     }
     list.innerHTML = items
