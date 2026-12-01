@@ -471,7 +471,7 @@ function Root() {
             style={styles.addTab}
           >
             <View style={styles.addTabIcon}>
-              <Ionicons name="add" size={26} color={colors.onPeanut} />
+              <Ionicons name="add" size={26} color={colors.onPrimary} />
             </View>
             <Text style={styles.addTabLabel}>담기</Text>
           </PressableScale>
@@ -539,7 +539,7 @@ const styles = StyleSheet.create({
   tabBar: {
     flexDirection: 'row',
     backgroundColor: colors.surface,
-    borderTopWidth: 1,
+    borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.line,
     paddingTop: spacing.sm,
   },
@@ -552,11 +552,11 @@ const styles = StyleSheet.create({
     width: 46,
     height: 46,
     borderRadius: 23,
-    backgroundColor: colors.peanut,
+    backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: -14,
     ...shadow.cta,
   },
-  addTabLabel: { ...typography.micro, color: colors.onPeanut, fontWeight: '800' },
+  addTabLabel: { ...typography.micro, color: colors.ink, fontWeight: '700' },
 });

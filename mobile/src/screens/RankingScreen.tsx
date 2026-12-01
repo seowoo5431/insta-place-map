@@ -7,6 +7,7 @@ import type { ApiClient } from '../api/client';
 import { toUserMessage } from '../api/client';
 import type { Category, MetaResponse, Place, RankingItem, RankingPeriod } from '../api/types';
 import { EmptyState } from '../components/EmptyState';
+import { categoryIcon } from '../components/PlaceCard';
 import { PressableScale } from '../components/PressableScale';
 import { colors, radius, spacing, typography } from '../theme';
 
@@ -25,8 +26,6 @@ const PERIODS: { key: RankingPeriod; label: string }[] = [
   { key: 'month', label: '이번 달' },
   { key: 'all', label: '전체' },
 ];
-
-const CATEGORY_EMOJI: Record<string, string> = { 식당: '🍽️', 카페: '☕', 디저트: '🍰', 바: '🍷', 기타: '📍' };
 
 export function RankingScreen({ api, meta, revision, onSelectPlace, onSaved }: RankingScreenProps) {
   const insets = useSafeAreaInsets();
@@ -249,9 +248,10 @@ function RankingCard({
           <Text style={styles.cardName} numberOfLines={1}>
             {item.name}
           </Text>
-          <Text style={styles.cardCat}>
-            {CATEGORY_EMOJI[item.category] ?? '📍'} {item.category}
-          </Text>
+          <View style={styles.cardCat}>
+            <Ionicons name={categoryIcon(item.category)} size={12} color={colors.inkFaint} />
+            <Text style={styles.cardCatText}>{item.category}</Text>
+          </View>
         </View>
         <Text style={styles.cardSub} numberOfLines={1}>
           {item.region ?? '지역 미지정'}
@@ -269,7 +269,7 @@ function RankingCard({
         </Text>
         {menus ? (
           <Text style={styles.cardMenus} numberOfLines={1}>
-            🍽️ {menus}
+            {menus}
           </Text>
         ) : null}
         <View style={styles.cardActions}>
@@ -343,11 +343,9 @@ const styles = StyleSheet.create({
   card: {
     flexDirection: 'row',
     gap: spacing.md,
-    padding: spacing.lg,
+    padding: spacing.screen,
     borderRadius: radius.lg,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.line,
+    backgroundColor: colors.card,
   },
   rankBadge: {
     width: 40,
@@ -359,17 +357,18 @@ const styles = StyleSheet.create({
   },
   // 금·은·동은 파스텔로 (진한 원색 금지).
   rankBadge1: { backgroundColor: colors.peanut },
-  rankBadge2: { backgroundColor: '#E4EAF2' },
-  rankBadge3: { backgroundColor: '#F5DFC8' },
+  rankBadge2: { backgroundColor: '#E9EEF5' },
+  rankBadge3: { backgroundColor: '#F4EBE1' },
   rankText: { ...typography.subtitle, color: colors.inkSoft },
-  rankTextTop: { color: colors.onPeanut, fontWeight: '800' },
+  rankTextTop: { color: colors.onPeanut, fontWeight: '700' },
   // 광고 카드(입찰 자리)는 순위 번호 대신 '광고' 라벨을 단다(순위 조작 금지).
   rankAd: { width: 44, backgroundColor: colors.warnSoft },
   rankAdText: { ...typography.micro, color: colors.warn },
   cardBody: { flex: 1, gap: 4 },
   cardTopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   cardName: { ...typography.subtitle, color: colors.ink, flex: 1 },
-  cardCat: { ...typography.micro, color: colors.inkSoft, fontWeight: '600' },
+  cardCat: { flexDirection: 'row', alignItems: 'center', gap: 3 },
+  cardCatText: { ...typography.micro, color: colors.inkSoft, fontWeight: '500' },
   cardSub: { ...typography.small, color: colors.inkSoft },
   cardStats: { ...typography.small, color: colors.inkSoft },
   cardStatsStrong: { color: colors.accentDark, fontWeight: '800' },
@@ -393,8 +392,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: colors.lineStrong,
     backgroundColor: colors.surface,
     minHeight: 34,
     justifyContent: 'center',

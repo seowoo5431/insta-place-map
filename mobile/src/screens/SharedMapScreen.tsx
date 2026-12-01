@@ -6,6 +6,7 @@ import { Ionicons } from '@expo/vector-icons';
 import type { ApiClient } from '../api/client';
 import { ApiError, toUserMessage } from '../api/client';
 import type { SharedCollection, SharedCollectionPlace } from '../api/types';
+import { categoryIcon } from '../components/PlaceCard';
 import { colors, radius, spacing, typography } from '../theme';
 
 export interface SharedMapScreenProps {
@@ -15,8 +16,6 @@ export interface SharedMapScreenProps {
   /** 통째로 담은 뒤 내 지도(홈) 목록·숫자를 새로 고친다. */
   onImported?: () => void;
 }
-
-const CATEGORY_EMOJI: Record<string, string> = { 식당: '🍽️', 카페: '☕', 디저트: '🍰', 바: '🍷', 기타: '📍' };
 
 /**
  * 공유된 지도·코스 열람 + 통째로 담기 (issue #11).
@@ -87,7 +86,9 @@ export function SharedMapScreen({ api, slug, onClose, onImported }: SharedMapScr
         </View>
       ) : missing ? (
         <View style={styles.center}>
-          <Text style={styles.emptyEmoji}>🔍</Text>
+          <View style={styles.emptyMark}>
+            <Ionicons name="search-outline" size={22} color={colors.inkSoft} />
+          </View>
           <Text style={styles.emptyTitle}>공유 링크를 찾을 수 없어요</Text>
           <Text style={styles.emptyBody}>주소가 잘못됐거나, 공유한 사람이 링크를 폐기했어요.</Text>
           <Pressable accessibilityRole="button" onPress={onClose} style={styles.emptyButton}>
@@ -111,7 +112,7 @@ export function SharedMapScreen({ api, slug, onClose, onImported }: SharedMapScr
             ItemSeparatorComponent={() => <View style={styles.separator} />}
             ListHeaderComponent={
               <View style={styles.hero}>
-                <Text style={styles.eyebrow}>친구가 보낸 땅콩 지도 🥜</Text>
+                <Text style={styles.eyebrow}>친구가 보낸 땅콩 지도</Text>
                 <Text style={styles.title}>{collection.title}</Text>
                 <Text style={styles.meta}>
                   {[collection.region, `${collection.place_count}곳`].filter(Boolean).join(' · ')}
@@ -154,8 +155,8 @@ export function SharedMapScreen({ api, slug, onClose, onImported }: SharedMapScr
                 {cloning
                   ? '땅콩에 담는 중…'
                   : imported || alreadyAll
-                    ? '담았어요 ✓'
-                    : `🥜 땅콩에 통째로 내 지도에 담기 (${collection.place_count}곳)`}
+                    ? '담았어요'
+                    : `땅콩에 통째로 내 지도에 담기 (${collection.place_count}곳)`}
               </Text>
             </Pressable>
             <Text style={styles.footerHint}>이미 내 지도에 있는 곳은 건너뛰고, 앱을 설치하지 않아도 바로 담겨요.</Text>
@@ -174,7 +175,7 @@ function SharedPlaceRow({ item }: { item: SharedCollectionPlace }) {
   return (
     <View style={styles.row}>
       <View style={styles.rowEmoji}>
-        <Text style={styles.rowEmojiText}>{CATEGORY_EMOJI[item.category] ?? '📍'}</Text>
+        <Ionicons name={categoryIcon(item.category)} size={15} color={colors.inkSoft} />
       </View>
       <View style={styles.rowBody}>
         <View style={styles.rowTop}>
@@ -188,12 +189,12 @@ function SharedPlaceRow({ item }: { item: SharedCollectionPlace }) {
         </Text>
         {menus ? (
           <Text style={styles.rowMenus} numberOfLines={1}>
-            🍽️ {menus}
+            {menus}
           </Text>
         ) : null}
         {item.note ? (
           <Text style={styles.rowNote} numberOfLines={2}>
-            📝 {item.note}
+            {item.note}
           </Text>
         ) : null}
       </View>
@@ -207,15 +208,22 @@ const styles = StyleSheet.create({
   back: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
   headerTitle: { ...typography.subtitle, color: colors.inkSoft },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing.xl, gap: spacing.sm },
-  emptyEmoji: { fontSize: 34 },
+  emptyMark: {
+    width: 48,
+    height: 48,
+    borderRadius: 16,
+    backgroundColor: colors.card,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   emptyTitle: { ...typography.title, color: colors.ink, textAlign: 'center' },
   emptyBody: { ...typography.small, color: colors.inkSoft, textAlign: 'center', lineHeight: 20 },
   emptyButton: {
     marginTop: spacing.md,
     paddingHorizontal: spacing.xl,
     paddingVertical: 11,
-    borderRadius: radius.md,
-    backgroundColor: colors.coralDark,
+    borderRadius: radius.pill,
+    backgroundColor: colors.primary,
   },
   emptyButtonText: { ...typography.small, color: colors.white, fontWeight: '700' },
   list: { padding: spacing.lg, paddingTop: spacing.sm },
@@ -242,11 +250,10 @@ const styles = StyleSheet.create({
     width: 42,
     height: 42,
     borderRadius: 14,
-    backgroundColor: colors.accentSoft,
+    backgroundColor: colors.card,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  rowEmojiText: { fontSize: 18 },
   rowBody: { flex: 1, gap: 2 },
   rowTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   rowName: { ...typography.subtitle, color: colors.ink, flex: 1 },

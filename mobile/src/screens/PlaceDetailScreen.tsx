@@ -18,8 +18,8 @@ import type { Place } from '../api/types';
 import { Button } from '../components/Button';
 import { Field } from '../components/Field';
 import { PressableScale } from '../components/PressableScale';
-import { CATEGORY_EMOJI } from '../components/PlaceCard';
-import { colors, radius, shadow, spacing, typography } from '../theme';
+import { categoryIcon } from '../components/PlaceCard';
+import { colors, radius, spacing, typography } from '../theme';
 import { sourcePlatformIcon, sourcePlatformLabel } from '../components/SourceBadge';
 import { formatPrice } from '../utils/shareInput';
 import { openRouteLink, routeLinksFor } from '../utils/mapLinks';
@@ -121,8 +121,10 @@ export function PlaceDetailScreen({ api, place, onBack, onUpdated, onDeleted }: 
       </View>
 
       <ScrollView contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + 110 }]}>
-        <View style={[styles.hero, shadow.card]}>
-          <Text style={styles.emoji}>{CATEGORY_EMOJI[place.category] ?? '📍'}</Text>
+        <View style={styles.hero}>
+          <View style={styles.categoryMark}>
+            <Ionicons name={categoryIcon(place.category)} size={20} color={colors.inkSoft} />
+          </View>
           <View style={styles.heroText}>
             <Text style={styles.name}>{place.name}</Text>
             <Text style={styles.meta}>
@@ -142,7 +144,7 @@ export function PlaceDetailScreen({ api, place, onBack, onUpdated, onDeleted }: 
           ))}
         </View>
 
-        <View style={[styles.card, shadow.card]}>
+        <View style={styles.card}>
           <Text style={styles.sectionTitle}>내 기록</Text>
           <View style={styles.stars}>
             {[1, 2, 3, 4, 5].map((value) => (
@@ -200,7 +202,7 @@ export function PlaceDetailScreen({ api, place, onBack, onUpdated, onDeleted }: 
         </View>
 
         {place.menus.length > 0 ? (
-          <View style={[styles.card, shadow.card]}>
+          <View style={styles.card}>
             <Text style={styles.sectionTitle}>대표 메뉴</Text>
             {place.menus.map((menu, index) => (
               <View key={`${menu.name}-${index}`} style={styles.menuRow}>
@@ -211,7 +213,7 @@ export function PlaceDetailScreen({ api, place, onBack, onUpdated, onDeleted }: 
           </View>
         ) : null}
 
-        <View style={[styles.card, shadow.card]}>
+        <View style={styles.card}>
           <Text style={styles.sectionTitle}>위치</Text>
           <Text style={styles.address}>{place.address ?? '주소 없음'}</Text>
           <Text style={styles.coord}>
@@ -220,7 +222,7 @@ export function PlaceDetailScreen({ api, place, onBack, onUpdated, onDeleted }: 
         </View>
 
         {routeLinks ? (
-          <View style={[styles.card, shadow.card]}>
+          <View style={styles.card}>
             <Text style={styles.sectionTitle}>길찾기</Text>
             <View style={styles.routeRow}>
               <Pressable
@@ -229,7 +231,8 @@ export function PlaceDetailScreen({ api, place, onBack, onUpdated, onDeleted }: 
                 onPress={() => void openRoute('kakao')}
                 style={({ pressed }) => [styles.routeButton, pressed ? styles.routePressed : null]}
               >
-                <Text style={styles.routeText}>🗺️ 카카오맵 길찾기</Text>
+                <Ionicons name="map-outline" size={15} color={colors.ink} />
+                <Text style={styles.routeText}>카카오맵 길찾기</Text>
               </Pressable>
               <Pressable
                 accessibilityRole="link"
@@ -237,7 +240,8 @@ export function PlaceDetailScreen({ api, place, onBack, onUpdated, onDeleted }: 
                 onPress={() => void openRoute('naver')}
                 style={({ pressed }) => [styles.routeButton, pressed ? styles.routePressed : null]}
               >
-                <Text style={styles.routeText}>🧭 네이버지도 길찾기</Text>
+                <Ionicons name="navigate-outline" size={15} color={colors.ink} />
+                <Text style={styles.routeText}>네이버지도 길찾기</Text>
               </Pressable>
             </View>
             <Text style={styles.routeHint}>앱이 없으면 웹 지도로 열려요</Text>
@@ -286,20 +290,25 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingBottom: spacing.sm,
   },
-  back: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface },
+  back: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.card },
   headerTitle: { ...typography.subtitle, color: colors.ink, flex: 1, textAlign: 'center' },
   body: { padding: spacing.lg, gap: spacing.md },
   hero: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.card,
     borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.line,
     padding: spacing.lg,
   },
-  emoji: { fontSize: 30 },
+  categoryMark: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   heroText: { flex: 1, gap: 2 },
   name: { ...typography.title, color: colors.ink },
   meta: { ...typography.small, color: colors.inkSoft },
@@ -325,11 +334,9 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   card: {
-    backgroundColor: colors.surface,
+    backgroundColor: colors.card,
     borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.line,
-    padding: spacing.lg,
+    padding: spacing.screen,
     gap: spacing.md,
   },
   sectionTitle: { ...typography.subtitle, color: colors.ink },
@@ -340,11 +347,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: colors.line,
     backgroundColor: colors.surface,
   },
-  statusChipOn: { backgroundColor: colors.mintSoft, borderColor: colors.mint },
+  statusChipOn: { backgroundColor: colors.mintSoft },
   statusText: { ...typography.small, color: colors.inkSoft, fontWeight: '600' },
   statusTextOn: { color: colors.mint },
   error: { ...typography.micro, color: colors.danger },
@@ -356,14 +361,14 @@ const styles = StyleSheet.create({
   routeRow: { flexDirection: 'row', gap: spacing.sm },
   routeButton: {
     flex: 1,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 11,
+    gap: 6,
+    paddingVertical: 12,
     paddingHorizontal: spacing.sm,
     borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.line,
-    backgroundColor: colors.surfaceMuted,
+    backgroundColor: colors.surface,
   },
   routePressed: { opacity: 0.8 },
   routeText: { ...typography.small, color: colors.ink, fontWeight: '600' },
@@ -375,9 +380,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.md,
     borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.line,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.card,
   },
   affiliateText: { ...typography.small, color: colors.ink, fontWeight: '600', flex: 1 },
   affiliateBadge: {

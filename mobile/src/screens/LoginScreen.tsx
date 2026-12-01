@@ -9,8 +9,8 @@ import type { AppleSignInAdapter, GoogleSignInAdapter } from '../services/authPr
 import { GOOGLE_UNAVAILABLE_MESSAGE } from '../services/authProviders';
 import { colors, radius, spacing, typography } from '../theme';
 
-// 땅콩 캐릭터 아이콘 — 로그인 첫 화면의 얼굴.
-const BRAND_ICON = require('../../assets/icon.png');
+// 땅콩 캐릭터 — 로그인 첫 화면의 얼굴. 앱 아이콘과 같은 캐릭터를 투명 PNG 로 쓴다.
+const BRAND_ICON = require('../../assets/peanut-idle.png');
 
 export interface LoginScreenProps {
   /** 각 로그인 시도. 성공하면 `null`, 실패하면 화면에 보여 줄 메시지. */
@@ -97,7 +97,7 @@ export function LoginScreen({ onApple, onGoogle, onGuest, apple = null, google =
         <View style={styles.hero}>
           <Image source={BRAND_ICON} style={styles.brandIcon} accessibilityIgnoresInvertColors />
           <Text style={styles.title}>땅콩</Text>
-          <Text style={styles.subtitle}>인스타에서 본 그곳,{'\n'}링크만 붙이면 내 지도에 콕 담겨요 🥜</Text>
+          <Text style={styles.subtitle}>인스타에서 본 그곳,{'\n'}링크만 붙이면 내 지도에 담겨요</Text>
         </View>
 
         {notice ? (
@@ -201,12 +201,11 @@ const styles = StyleSheet.create({
   },
   hero: { alignItems: 'center', gap: spacing.sm, paddingTop: spacing.xl, paddingBottom: spacing.sm },
   brandIcon: {
-    width: 84,
-    height: 84,
-    borderRadius: 26,
-    marginBottom: spacing.xs,
+    width: 116,
+    height: 116,
+    marginBottom: spacing.sm,
   },
-  title: { ...typography.display, fontSize: 30, color: colors.ink },
+  title: { ...typography.display, fontSize: 30, color: colors.ink, letterSpacing: -1 },
   subtitle: { ...typography.body, color: colors.inkSoft, textAlign: 'center', lineHeight: 22 },
   notice: {
     flexDirection: 'row',
@@ -231,9 +230,7 @@ const styles = StyleSheet.create({
   googleButton: {
     minHeight: 50,
     borderRadius: radius.pill,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.line,
+    backgroundColor: colors.card,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -261,7 +258,7 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   guestText: { ...typography.subtitle, color: colors.accentDark },
-  guestHint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', textAlign: 'center', lineHeight: 16 },
+  guestHint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', textAlign: 'center', lineHeight: 17 },
   footer: { marginTop: 'auto', alignItems: 'center', gap: 2 },
   footerText: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', textAlign: 'center', lineHeight: 16 },
 });

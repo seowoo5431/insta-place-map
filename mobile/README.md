@@ -180,7 +180,7 @@ mobile/
 
 ```bash
 npm run typecheck   # tsc --noEmit (strict)
-npm test            # node:test — API 클라이언트·세션 복원·로그인/계정 삭제·공유 입력·중복 저장 가드·근처 알림·길찾기/결제 로직 + 디자인 토큰 대비·모션·저장 탭 수 (197개)
+npm test            # node:test — API 클라이언트·세션 복원·로그인/계정 삭제·공유 입력·중복 저장 가드·근처 알림·길찾기/결제 로직 + 디자인 토큰 대비·모션·저장 탭 수 (198개)
 npx expo config --type public   # app.config.ts(eas 프로필 env·updates)가 깨지지 않는지
 ```
 
@@ -201,8 +201,11 @@ npx expo config --type public   # app.config.ts(eas 프로필 env·updates)가 �
 ## 8. 디자인 시스템과 모션
 
 - **토큰 하나**: 색·글자·모서리·여백·모션은 `src/theme/tokens.ts` 에만 있다. 화면에서 색을 새로 만들지 않는다.
-  크림 바탕 + 땅콩 노랑 한 색, 액센트는 코랄·민트 두 색만. 노랑 위 흰 글자는 대비가 1.5:1 이라 쓰지 않는다(글자는 `#3B2A00`).
-  `npm test` 의 `theme.test.ts` 가 글자 대비를 WCAG AA(4.5:1)로 검사한다.
+  순백(`#FFFFFF`) 바탕에 카드·입력은 테두리 없는 라이트그레이(`#F6F7F9`) 면, 글자는 딥 차콜(`#191F28`)·슬레이트(`#4E5968`).
+  포인트는 땅콩 앰버(`#F59E0B`) 한 색이고, 글자·아이콘으로 쓸 때는 흰 바탕에서도 읽히는 진한 허니(`#9E5F00`)를 쓴다.
+  채움 버튼은 딥 차콜 + 흰 글자. `npm test` 의 `theme.test.ts` 가 글자 대비를 WCAG AA(4.5:1)로 검사한다.
+- **캐릭터는 그림 한 장**: `src/components/PeanutCharacter.tsx` 는 도형 조립 대신 `assets/peanut-{idle,searching,planting,error}.png`
+  (투명 배경 2D 일러스트)를 그리고, 상태별로 scale·rotate·opacity 만 움직인다. 그림을 바꾸려면 `PEANUT_STATE_IMAGES` 만 고치면 된다.
 - **한 화면에 강조 하나**: 채움 버튼(`Button variant="primary"`, 하단 독의 `담기`)은 화면당 하나. 나머지는 `secondary`·`ghost`.
   홈의 부차 기능(근처 알림·사용법·계정·새로고침)은 시트의 `⋯` 안에 접어 둔다.
 - **저장까지 2~3탭**: 공유 시트에서 넘어오면 `내 지도에 저장` 1탭, 홈에서 직접은 `담기 → 붙여넣고 초안 만들기 → 내 지도에 저장` 3탭.

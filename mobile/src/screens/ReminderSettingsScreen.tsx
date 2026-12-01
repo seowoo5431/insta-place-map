@@ -322,7 +322,7 @@ export function ReminderSettingsScreen({ api, reminders, onClose, onSelectPlace 
             disabled={checking}
           >
             {checking ? <ActivityIndicator color={colors.white} /> : <Ionicons name="navigate" size={16} color={colors.white} />}
-            <Text style={styles.primaryText}>{checking ? '확인 중…' : '📍 내 주변 가볼 곳 보기'}</Text>
+            <Text style={styles.primaryText}>{checking ? '확인 중…' : '내 주변 가볼 곳 보기'}</Text>
           </Pressable>
 
           {nearby && nearby.length > 0 ? (
@@ -388,7 +388,7 @@ const styles = StyleSheet.create({
   errorNotice: { backgroundColor: colors.dangerSoft },
   errorText: { ...typography.micro, color: colors.danger, flex: 1, fontWeight: '400' },
   content: { padding: spacing.lg, gap: spacing.md },
-  card: { backgroundColor: colors.surface, borderRadius: radius.lg, padding: spacing.lg, gap: spacing.sm, borderWidth: 1, borderColor: colors.line },
+  card: { backgroundColor: colors.card, borderRadius: radius.lg, padding: spacing.lg, gap: spacing.sm },
   rowBetween: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: spacing.md },
   rowText: { flex: 1, gap: 3 },
   cardTitle: { ...typography.subtitle, color: colors.ink },
@@ -404,11 +404,10 @@ const styles = StyleSheet.create({
   stepperLabel: { ...typography.micro, color: colors.inkFaint },
   counter: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   stepButton: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    borderWidth: 1,
-    borderColor: colors.line,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -418,9 +417,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    backgroundColor: colors.accent,
+    backgroundColor: colors.primary,
     borderRadius: radius.pill,
-    paddingVertical: 12,
+    paddingVertical: 14,
     marginTop: spacing.xs,
   },
   primaryButtonBusy: { opacity: 0.7 },

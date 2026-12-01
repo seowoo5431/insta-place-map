@@ -6,13 +6,18 @@ import { PressableScale } from './PressableScale';
 import { colors, radius, spacing, typography } from '../theme';
 import { formatPrice } from '../utils/shareInput';
 
-export const CATEGORY_EMOJI: Record<string, string> = {
-  식당: '🍽️',
-  카페: '☕',
-  디저트: '🍰',
-  바: '🍷',
-  기타: '📍',
+/** 카테고리는 이모지 대신 얇은 선 아이콘 한 개로 표시한다. */
+export const CATEGORY_ICON: Record<string, keyof typeof Ionicons.glyphMap> = {
+  식당: 'restaurant-outline',
+  카페: 'cafe-outline',
+  디저트: 'ice-cream-outline',
+  바: 'wine-outline',
+  기타: 'location-outline',
 };
+
+export function categoryIcon(category: string | null | undefined): keyof typeof Ionicons.glyphMap {
+  return (category ? CATEGORY_ICON[category] : undefined) ?? 'location-outline';
+}
 
 export interface PlaceCardProps {
   place: Place;
@@ -31,7 +36,9 @@ export function PlaceCard({ place, onPress }: PlaceCardProps) {
       style={styles.card}
     >
       <View style={styles.head}>
-        <Text style={styles.emoji}>{CATEGORY_EMOJI[place.category] ?? '📍'}</Text>
+        <View style={styles.categoryMark}>
+          <Ionicons name={categoryIcon(place.category)} size={16} color={colors.inkSoft} />
+        </View>
         <View style={styles.headText}>
           <View style={styles.nameRow}>
             <Text style={styles.name} numberOfLines={1}>
@@ -78,26 +85,32 @@ export function PlaceCard({ place, onPress }: PlaceCardProps) {
 }
 
 const styles = StyleSheet.create({
+  // 테두리 없이 라이트그레이 면 하나. 그림자도 쓰지 않는다.
   card: {
-    backgroundColor: colors.surface,
+    backgroundColor: colors.card,
     borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.line,
-    padding: spacing.lg,
+    padding: spacing.screen,
     gap: spacing.sm,
   },
   head: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md },
-  emoji: { fontSize: 22, lineHeight: 26 },
+  categoryMark: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   headText: { flex: 1, gap: 2 },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   name: { ...typography.heading, color: colors.ink, flexShrink: 1 },
   sampleBadge: {
     ...typography.micro,
     color: colors.inkSoft,
-    backgroundColor: colors.surfaceMuted,
+    backgroundColor: colors.surface,
     paddingHorizontal: 5,
     paddingVertical: 1,
-    borderRadius: radius.sm,
+    borderRadius: 6,
     overflow: 'hidden',
   },
   meta: { ...typography.small, color: colors.inkFaint },
@@ -108,19 +121,19 @@ const styles = StyleSheet.create({
   tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, flex: 1 },
   tag: {
     ...typography.micro,
-    color: colors.peanutDeep,
-    backgroundColor: colors.peanutSoft,
+    color: colors.inkSoft,
+    backgroundColor: colors.surface,
     paddingHorizontal: 8,
     paddingVertical: 3,
-    borderRadius: radius.sm,
+    borderRadius: 8,
     overflow: 'hidden',
-    fontWeight: '600',
+    fontWeight: '500',
   },
   status: {
     paddingHorizontal: 9,
     paddingVertical: 4,
     borderRadius: radius.pill,
-    backgroundColor: colors.surfaceMuted,
+    backgroundColor: colors.surface,
   },
   statusVisited: { backgroundColor: colors.mintSoft },
   statusText: { ...typography.micro, color: colors.inkSoft },

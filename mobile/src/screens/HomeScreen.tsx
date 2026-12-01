@@ -13,7 +13,7 @@ import { Ionicons } from '@expo/vector-icons';
 
 import type { ApiClient } from '../api/client';
 import type { Category, MetaResponse, Place, PlaceStatus } from '../api/types';
-import { CATEGORY_EMOJI, PlaceCard } from '../components/PlaceCard';
+import { categoryIcon, PlaceCard } from '../components/PlaceCard';
 import { PlaceMap } from '../components/PlaceMap';
 import { PeanutCharacter } from '../components/PeanutCharacter';
 import { PressableScale } from '../components/PressableScale';
@@ -40,8 +40,8 @@ export interface HomeScreenProps {
   remindersEnabled?: boolean;
 }
 
-// 앱 아이콘(땅콩 캐릭터)을 검색 알약의 브랜드 마크로도 쓴다.
-const BRAND_ICON = require('../../assets/icon.png');
+// 땅콩 캐릭터(투명 PNG)를 검색 알약의 브랜드 마크로도 쓴다.
+const BRAND_ICON = require('../../assets/peanut-idle.png');
 
 type SheetMode = 'peek' | 'open';
 
@@ -262,7 +262,7 @@ export function HomeScreen({
             <PeanutCharacter state="idle" size={characterSize.inline} animated={false} />
             <Text style={styles.emptyTitle}>아직 담은 곳이 없어요</Text>
             <PressableScale accessibilityRole="button" onPress={onOpenShare} style={styles.emptyCta}>
-              <Ionicons name="add" size={18} color={colors.onPeanut} />
+              <Ionicons name="add" size={18} color={colors.onPrimary} />
               <Text style={styles.emptyCtaText}>링크로 담기</Text>
             </PressableScale>
           </View>
@@ -286,7 +286,9 @@ export function HomeScreen({
                 containerStyle={styles.peekSlot}
                 style={styles.peekItem}
               >
-                <Text style={styles.peekEmoji}>{CATEGORY_EMOJI[place.category] ?? '📍'}</Text>
+                <View style={styles.peekMark}>
+                  <Ionicons name={categoryIcon(place.category)} size={15} color={colors.inkSoft} />
+                </View>
                 <View style={styles.peekBody}>
                   <Text style={styles.peekName} numberOfLines={1}>
                     {place.name}
@@ -330,7 +332,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     ...shadow.floating,
   },
-  pillMark: { width: 28, height: 28, borderRadius: 10 },
+  pillMark: { width: 26, height: 26 },
   searchInput: { flex: 1, minWidth: 0, fontSize: 15, color: colors.ink, padding: 0 },
   pillIcon: {
     width: touchSize,
@@ -433,9 +435,9 @@ const styles = StyleSheet.create({
     minHeight: touchSize,
     paddingHorizontal: spacing.xl,
     borderRadius: radius.pill,
-    backgroundColor: colors.peanut,
+    backgroundColor: colors.primary,
   },
-  emptyCtaText: { ...typography.subtitle, color: colors.onPeanut, fontWeight: '800' },
+  emptyCtaText: { ...typography.subtitle, color: colors.onPrimary, fontWeight: '700' },
   listScroll: { flex: 1 },
   listContent: { paddingHorizontal: spacing.screen, paddingBottom: spacing.lg, gap: spacing.md },
   footerNote: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', textAlign: 'center', marginTop: spacing.sm },
@@ -451,7 +453,14 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceMuted,
     minHeight: touchSize,
   },
-  peekEmoji: { fontSize: 20 },
+  peekMark: {
+    width: 28,
+    height: 28,
+    borderRadius: 9,
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   peekBody: { flex: 1, minWidth: 0 },
   peekName: { ...typography.small, color: colors.ink, fontWeight: '700' },
   peekMeta: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },

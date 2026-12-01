@@ -546,7 +546,7 @@ export function ShareConfirmScreen({
           <View style={[styles.card, styles.savedCard]} accessibilityLiveRegion="polite">
             <Confetti burstKey={savedPlace.id} plan={saveFeedback.confetti} />
             <View style={styles.savedTop}>
-              <PeanutCharacter state="planting" size={76} animated={motion.animated} />
+              <PeanutCharacter state="planting" size={84} animated={motion.animated} />
               <View style={styles.savedText}>
                 <Text style={styles.savedTitle}>저장했어요</Text>
                 <Text style={styles.savedName}>{savedPlace.name}</Text>
@@ -599,7 +599,7 @@ export function ShareConfirmScreen({
           <FadeView replayKey="extracting">
            <View style={styles.card}>
             <View style={styles.searchingRow}>
-              <PeanutCharacter state="searching" size={78} animated={motion.animated} />
+              <PeanutCharacter state="searching" size={88} animated={motion.animated} />
               <View style={styles.searchingText}>
                 <Text style={styles.searchingTitle}>{extractPhaseTitle(phase)}</Text>
                 <Text style={styles.searchingDetail}>{extractPhaseDetail(phase)}</Text>
@@ -639,7 +639,7 @@ export function ShareConfirmScreen({
           <FadeView replayKey="canceled">
            <View style={styles.card}>
             <View style={styles.inlineHead}>
-              <PeanutCharacter state="idle" size={56} animated={motion.animated} />
+              <PeanutCharacter state="idle" size={60} animated={motion.animated} />
               <View style={styles.flex1}>
                 <Text style={styles.sectionTitle}>추출을 멈췄어요</Text>
                 <Text style={styles.sectionHint}>
@@ -659,7 +659,7 @@ export function ShareConfirmScreen({
           <FadeView replayKey="error">
            <View style={[styles.card, styles.errorCard]}>
             <View style={styles.inlineHead}>
-              <PeanutCharacter state="calm_error" size={60} animated={motion.animated} />
+              <PeanutCharacter state="calm_error" size={68} animated={motion.animated} />
               <View style={styles.flex1}>
                 <Text style={styles.errorTitle}>초안을 만들지 못했어요</Text>
                 <Text style={styles.errorBody} numberOfLines={2}>
@@ -1137,11 +1137,9 @@ const styles = StyleSheet.create({
   body: { padding: spacing.screen, paddingTop: spacing.sm, gap: spacing.md },
   motionHint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
   card: {
-    backgroundColor: colors.surface,
+    backgroundColor: colors.card,
     borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.line,
-    padding: spacing.lg,
+    padding: spacing.screen,
     gap: spacing.md,
   },
   sectionHead: { gap: 2 },
@@ -1163,7 +1161,7 @@ const styles = StyleSheet.create({
   progressRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   progressText: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
   inlineHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  errorCard: { backgroundColor: colors.dangerSoft, borderColor: colors.dangerSoft },
+  errorCard: { backgroundColor: colors.dangerSoft },
   errorTitle: { ...typography.subtitle, color: colors.danger },
   errorBody: { ...typography.small, color: colors.ink, lineHeight: 20 },
   errorActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
@@ -1173,11 +1171,9 @@ const styles = StyleSheet.create({
   textLinkText: { ...typography.small, color: colors.inkSoft, fontWeight: '700', textDecorationLine: 'underline' },
   captionInput: {
     minHeight: 96,
-    borderWidth: 1,
-    borderColor: colors.line,
     borderRadius: radius.md,
     padding: spacing.lg,
-    backgroundColor: colors.surfaceMuted,
+    backgroundColor: colors.surface,
     fontSize: 14,
     color: colors.ink,
     textAlignVertical: 'top',
@@ -1187,38 +1183,32 @@ const styles = StyleSheet.create({
   searchRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   searchInput: {
     flex: 1,
-    borderWidth: 1,
-    borderColor: colors.line,
     borderRadius: radius.md,
     paddingHorizontal: spacing.lg,
     paddingVertical: 12,
     fontSize: 15,
     color: colors.ink,
-    backgroundColor: colors.surfaceMuted,
+    backgroundColor: colors.surface,
   },
   locationWarn: { ...typography.micro, color: colors.warn, fontWeight: '600', lineHeight: 16 },
   option: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    borderWidth: 1,
-    borderColor: colors.line,
     borderRadius: radius.md,
     padding: spacing.md,
-    backgroundColor: colors.surfaceMuted,
+    backgroundColor: colors.surface,
   },
-  optionOn: { borderColor: colors.accent, backgroundColor: colors.accentSoft },
+  optionOn: { backgroundColor: colors.accentSoft },
   optionText: { flex: 1, gap: 2 },
   optionName: { ...typography.subtitle, fontSize: 14, color: colors.ink },
   optionMeta: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
-  duplicateCard: { backgroundColor: colors.warnSoft, borderColor: colors.warnSoft },
+  duplicateCard: { backgroundColor: colors.warnSoft },
   duplicateTitle: { ...typography.subtitle, color: colors.warn },
   duplicateBody: { ...typography.small, color: colors.ink, lineHeight: 19 },
   duplicateRecord: {
     backgroundColor: colors.surface,
     borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.line,
     padding: spacing.md,
     gap: 2,
   },
@@ -1234,18 +1224,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: colors.line,
     backgroundColor: colors.surface,
   },
-  categoryChipOn: { backgroundColor: colors.accentSoft, borderColor: colors.accent },
+  categoryChipOn: { backgroundColor: colors.primary },
   categoryText: { ...typography.small, color: colors.inkSoft, fontWeight: '600' },
-  categoryTextOn: { color: colors.accentDark },
+  categoryTextOn: { color: colors.onPrimary, fontWeight: '600' },
   warningsBox: { gap: 2 },
   warning: { ...typography.micro, color: colors.warn, fontWeight: '400', lineHeight: 16 },
   confidenceRow: { gap: 2, paddingHorizontal: spacing.xs },
   confidenceLabel: { ...typography.micro, color: colors.inkSoft },
-  savedCard: { backgroundColor: colors.mintSoft, borderColor: colors.mintSoft, overflow: 'hidden' },
+  savedCard: { backgroundColor: colors.mintSoft, overflow: 'hidden' },
   savedTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   savedText: { flex: 1, gap: 2 },
   savedTitle: { ...typography.title, color: colors.mintDeep },
@@ -1257,7 +1245,7 @@ const styles = StyleSheet.create({
     paddingTop: spacing.md,
     gap: spacing.sm,
     backgroundColor: colors.surface,
-    borderTopWidth: 1,
+    borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.line,
   },
   notice: { ...typography.micro, color: colors.inkSoft, lineHeight: 16 },

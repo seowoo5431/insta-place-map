@@ -33,13 +33,19 @@ test('theme: 글자 대비가 WCAG AA를 넘는다', () => {
   const pairs: [string, string, string][] = [
     ['본문 글자', colors.ink, colors.bg],
     ['본문 글자(카드)', colors.ink, colors.surface],
+    ['본문 글자(라이트그레이 면)', colors.ink, colors.card],
     ['보조 글자', colors.inkSoft, colors.surface],
-    ['보조 글자(크림 바탕)', colors.inkSoft, colors.bg],
+    ['보조 글자(흰 바탕)', colors.inkSoft, colors.bg],
+    ['보조 글자(라이트그레이 면)', colors.inkSoft, colors.card],
     ['작은 안내 글자', colors.inkFaint, colors.surface],
-    ['작은 안내 글자(크림 바탕)', colors.inkFaint, colors.bg],
+    ['작은 안내 글자(흰 바탕)', colors.inkFaint, colors.bg],
     ['작은 안내 글자(눌린 바탕)', colors.inkFaint, colors.surfaceMuted],
+    ['작은 안내 글자(라이트그레이 면)', colors.inkFaint, colors.card],
     ['강조 글자', colors.accent, colors.surface],
+    ['강조 글자(라이트그레이 면)', colors.accent, colors.card],
     ['강조 글자(연한 땅콩 바탕)', colors.peanutDeep, colors.peanutSoft],
+    ['주 행동 버튼 글자', colors.onPrimary, colors.primary],
+    ['주 행동 버튼 글자(흰 바탕 대비)', colors.primary, colors.surface],
     ['채움 버튼 글자', colors.onPeanut, colors.peanut],
     ['성공 글자', colors.mint, colors.surface],
     ['성공 글자(연한 바탕)', colors.mintDeep, colors.mintSoft],
@@ -60,9 +66,10 @@ test('theme: 큰 제목·구분선도 최소 대비를 지킨다', () => {
 });
 
 test('theme: 밝은 바탕에 어두운 글자를 쓴다', () => {
-  // 크림·흰 바탕은 밝고 잉크는 어두워야 "밝고 귀여운" 톤이 유지된다.
+  // 순백 바탕 + 라이트그레이 면은 밝고, 잉크는 어두워야 화이트 미니멀 톤이 유지된다.
   assert.ok(luminance(colors.bg) > 0.85);
   assert.ok(luminance(colors.surface) > 0.9);
+  assert.ok(luminance(colors.card) > 0.85);
   assert.ok(luminance(colors.ink) < 0.05);
 });
 
@@ -76,6 +83,16 @@ test('theme: 화면 전환 모션은 150~250ms 안에 끝난다', () => {
   // 저장 축하는 1.5초를 넘지 않는다.
   assert.ok(motion.confettiDuration <= 1500);
   assert.ok(motion.confettiParticles <= motion.confettiMaxParticles);
+});
+
+test('theme: 카드 면과 헤어라인이 바탕에서 조용히 구분된다', () => {
+  // 카드는 테두리 대신 면으로 나눈다. 면이 바탕에서 살짝만 가라앉아야 한다.
+  const bg = luminance(colors.bg);
+  const card = luminance(colors.card);
+  assert.ok(bg - card > 0.02, '카드 면이 바탕과 거의 같아 구분되지 않는다');
+  assert.ok(bg - card < 0.12, '카드 면이 바탕보다 지나치게 어둡다');
+  // 구분선은 1px 헤어라인. 대비가 아니라 형태로만 나눈다.
+  assert.ok(contrast(colors.line, colors.surface) < 2);
 });
 
 test('theme: 토큰 값이 서로 어긋나지 않는다', () => {

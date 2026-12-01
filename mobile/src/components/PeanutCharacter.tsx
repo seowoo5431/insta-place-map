@@ -1,16 +1,17 @@
 import { useEffect, useMemo, useRef } from 'react';
-import { Animated, Easing, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { Animated, Easing, Image, StyleSheet, View, type ImageSourcePropType, type StyleProp, type ViewStyle } from 'react-native';
 
-import { colors } from '../theme';
+import { motion } from '../theme';
 
 /**
  * 땅콩 캐릭터.
  *
- * - 상태 4가지: `idle`(작은 눈 깜빡임) · `searching`(장소 찾는 동작) ·
- *   `planting`(핀을 심고 기뻐함) · `calm_error`(차분한 표정).
- * - 지금은 이미지·Lottie 에셋이 없어 `View` 도형으로 그린다. 나중에 에셋이 오면
- *   `renderState`에 상태별 렌더러만 넘기면 되고, 화면 코드는 바뀌지 않는다.
+ * - 상태 4가지: `idle`(가만히 숨쉬기) · `searching`(좌우로 기웃거리며 찾기) ·
+ *   `planting`(핀을 꽂고 통통 튀며 기뻐함) · `calm_error`(차분히 기울어 알려 줌).
+ * - 그림은 `assets/peanut-*.png` 2D 일러스트를 그대로 쓴다(도형 조립 없음). 투명 PNG 라
+ *   흰 바탕·라이트그레이 카드 어디에 놓아도 배경이 남지 않는다.
+ * - 움직임은 `scale`·`rotate`·`opacity` 만 쓴다(네이티브 드라이버). 도형이 아니라 그림 한 장이라
+ *   프레임마다 다시 그리지 않아도 된다.
  * - `animated=false`면 같은 그림을 정지 상태로 그린다(동작 줄이기·사용자 설정).
  * - 애니메이션은 장식이라, 재생이 끝나기를 기다리게 만들지 않는다(호출부가 기다리지 않음).
  */
@@ -24,12 +25,12 @@ export interface PeanutRenderContext {
 
 export interface PeanutCharacterProps {
   state: PeanutState;
-  /** 높이 기준 크기(px). 기본 96. */
+  /** 그림 한 변의 크기(px). 기본 96. */
   size?: number;
   /** 실제로 움직일지. 기기 동작 줄이기 + 사용자 토글을 합친 값. */
   animated?: boolean;
   style?: StyleProp<ViewStyle>;
-  /** 나중에 Lottie/이미지 에셋으로 교체할 때 쓰는 상태별 렌더러. */
+  /** 다른 그림·Lottie 로 바꿀 때 쓰는 상태별 렌더러. */
   renderState?: Partial<Record<PeanutState, (context: PeanutRenderContext) => React.ReactNode>>;
   /** 화면 낭독기 설명. 없으면 상태별 기본 문구. */
   accessibilityLabel?: string;
@@ -42,9 +43,13 @@ export const PEANUT_STATE_LABELS: Record<PeanutState, string> = {
   calm_error: '땅콩 캐릭터가 차분히 알려 주고 있어요. 실패 원인은 옆 안내 글을 참고하세요.',
 };
 
-const TAN = '#EFD3A6';
-const TAN_EDGE = '#D8B57E';
-const TAN_DARK = '#C79A5B';
+/** 상태별 그림. 같은 캐릭터를 같은 크기·같은 여백으로 잘라 두었다. */
+export const PEANUT_STATE_IMAGES: Record<PeanutState, ImageSourcePropType> = {
+  idle: require('../../assets/peanut-idle.png'),
+  searching: require('../../assets/peanut-searching.png'),
+  planting: require('../../assets/peanut-planting.png'),
+  calm_error: require('../../assets/peanut-error.png'),
+};
 
 export function PeanutCharacter({
   state,
@@ -54,293 +59,148 @@ export function PeanutCharacter({
   renderState,
   accessibilityLabel,
 }: PeanutCharacterProps) {
-  const pulse = useRef(new Animated.Value(0)).current;
-  const blink = useRef(new Animated.Value(1)).current;
-  const pinDrop = useRef(new Animated.Value(1)).current;
+  const enter = useRef(new Animated.Value(0)).current;
+  const clock = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    pulse.setValue(0);
-    blink.setValue(1);
-    pinDrop.setValue(0);
+    enter.setValue(animated ? 0 : 1);
+    clock.setValue(0);
     if (!animated) return;
 
-    const loops: Animated.CompositeAnimation[] = [];
+    // 상태가 바뀔 때: 살짝 작게 시작해 제자리로(그림이 툭 바뀌지 않게).
+    Animated.timing(enter, {
+      toValue: 1,
+      duration: motion.success,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
 
+    let loop: Animated.CompositeAnimation | null = null;
     if (state === 'idle') {
-      loops.push(
-        Animated.loop(
-          Animated.timing(pulse, {
+      loop = Animated.loop(
+        Animated.sequence([
+          Animated.timing(clock, {
             toValue: 1,
-            duration: 2200,
+            duration: 2600,
             easing: Easing.inOut(Easing.ease),
             useNativeDriver: true,
           }),
-        ),
-        Animated.loop(
-          Animated.sequence([
-            Animated.delay(2400),
-            Animated.timing(blink, { toValue: 0.12, duration: 90, useNativeDriver: true }),
-            Animated.timing(blink, { toValue: 1, duration: 130, useNativeDriver: true }),
-            Animated.delay(1600),
-          ]),
-        ),
+          Animated.timing(clock, {
+            toValue: 0,
+            duration: 2600,
+            easing: Easing.inOut(Easing.ease),
+            useNativeDriver: true,
+          }),
+        ]),
       );
     } else if (state === 'searching') {
-      loops.push(
-        Animated.loop(
-          Animated.sequence([
-            Animated.timing(pulse, { toValue: 1, duration: 620, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
-            Animated.timing(pulse, { toValue: 0, duration: 620, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
-          ]),
-        ),
-        Animated.loop(
-          Animated.sequence([
-            Animated.delay(1500),
-            Animated.timing(blink, { toValue: 0.2, duration: 100, useNativeDriver: true }),
-            Animated.timing(blink, { toValue: 1, duration: 140, useNativeDriver: true }),
-          ]),
-        ),
+      loop = Animated.loop(
+        Animated.sequence([
+          Animated.timing(clock, {
+            toValue: 1,
+            duration: 900,
+            easing: Easing.inOut(Easing.ease),
+            useNativeDriver: true,
+          }),
+          Animated.timing(clock, {
+            toValue: 0,
+            duration: 900,
+            easing: Easing.inOut(Easing.ease),
+            useNativeDriver: true,
+          }),
+        ]),
       );
     } else if (state === 'planting') {
-      loops.push(
-        Animated.loop(
-          Animated.sequence([
-            Animated.timing(pulse, { toValue: 1, duration: 300, easing: Easing.out(Easing.quad), useNativeDriver: true }),
-            Animated.timing(pulse, { toValue: 0, duration: 420, easing: Easing.in(Easing.quad), useNativeDriver: true }),
-          ]),
-        ),
+      // 한 번은 크게 들썩이고, 그 뒤에는 잔잔하게 오르내린다.
+      loop = Animated.loop(
+        Animated.sequence([
+          Animated.timing(clock, {
+            toValue: 1,
+            duration: 420,
+            easing: Easing.out(Easing.quad),
+            useNativeDriver: true,
+          }),
+          Animated.timing(clock, {
+            toValue: 0,
+            duration: 620,
+            easing: Easing.in(Easing.quad),
+            useNativeDriver: true,
+          }),
+          Animated.delay(900),
+        ]),
       );
-      Animated.sequence([
-        Animated.timing(pinDrop, { toValue: 1, duration: 260, easing: Easing.out(Easing.back(2)), useNativeDriver: true }),
-      ]).start();
     }
+    // calm_error 는 움직이지 않는다(차분한 표정 + 살짝 기운 자세).
 
-    for (const loop of loops) loop.start();
-
+    loop?.start();
     return () => {
-      for (const loop of loops) loop.stop();
-      pulse.stopAnimation();
-      blink.stopAnimation();
-      pinDrop.stopAnimation();
+      loop?.stop();
+      clock.stopAnimation();
+      enter.stopAnimation();
     };
-  }, [animated, state, pulse, blink, pinDrop]);
+  }, [animated, enter, clock, state]);
 
-  const custom = renderState?.[state];
-  if (custom) {
-    return (
-      <View
-        accessible
-        accessibilityRole="image"
-        accessibilityLabel={accessibilityLabel ?? PEANUT_STATE_LABELS[state]}
-        style={style}
-      >
-        {custom({ state, size, animated })}
-      </View>
-    );
-  }
+  const bodyStyle = useMemo<Animated.WithAnimatedValue<ViewStyle>>(() => {
+    if (!animated) {
+      return { opacity: 1, transform: state === 'calm_error' ? [{ rotate: '-2deg' }] : [{ scale: 1 }] };
+    }
+    const breathe = clock.interpolate({ inputRange: [0, 1], outputRange: [1, 1.03] });
+    const rise = clock.interpolate({ inputRange: [0, 1], outputRange: [0, -3] });
+    const sway = clock.interpolate({ inputRange: [0, 1], outputRange: ['-3.5deg', '3.5deg'] });
+    const swing = clock.interpolate({ inputRange: [0, 1], outputRange: [1, -5] });
 
-  const geometry = useMemo(() => {
-    const height = size;
-    const width = size * 0.86;
-    return {
-      width,
-      height,
-      lobeBottom: { width: width * 0.92, height: height * 0.62, left: width * 0.04, top: height * 0.36 },
-      lobeTop: { width: width * 0.72, height: height * 0.5, left: width * 0.14, top: height * 0.02 },
-      eyeSize: Math.max(4, size * 0.075),
-      mouthWidth: size * 0.12,
-      cheekSize: Math.max(5, size * 0.1),
-      pinSize: Math.max(12, size * 0.3),
-    };
-  }, [size]);
-
-  const bodyMotion = useMemo<Animated.WithAnimatedValue<ViewStyle>>(() => {
-    if (!animated) return {};
     switch (state) {
       case 'searching':
-        return {
-          transform: [
-            { translateY: pulse.interpolate({ inputRange: [0, 1], outputRange: [2, -5] }) },
-            { rotate: pulse.interpolate({ inputRange: [0, 1], outputRange: ['-2deg', '2deg'] }) },
-          ],
-        };
+        return { opacity: enter, transform: [{ rotate: sway }, { translateY: swing }] };
       case 'planting':
         return {
+          opacity: enter,
           transform: [
-            { translateY: pulse.interpolate({ inputRange: [0, 1], outputRange: [0, -9] }) },
-            { scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.04] }) },
+            {
+              scale: clock.interpolate({ inputRange: [0, 1], outputRange: [1, 1.06] }),
+            },
+            { translateY: clock.interpolate({ inputRange: [0, 1], outputRange: [0, -8] }) },
           ],
         };
       case 'calm_error':
-        return { transform: [{ rotate: '-3deg' }] };
+        return {
+          opacity: enter,
+          transform: [
+            { rotate: '-2.5deg' },
+            { translateY: enter.interpolate({ inputRange: [0, 1], outputRange: [4, 0] }) },
+          ],
+        };
       default:
-        return { transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.025] }) }] };
+        return { opacity: enter, transform: [{ scale: breathe }, { translateY: rise }] };
     }
-  }, [animated, pulse, state]);
+  }, [animated, clock, enter, state]);
 
-  const eyeMotion = useMemo<Animated.WithAnimatedValue<ViewStyle>>(() => {
-    const scaleY = animated ? blink : 1;
-    if (!animated) return { transform: [{ scaleY: 1 }] };
-    if (state === 'searching') {
-      return {
-        transform: [
-          { scaleY },
-          { translateX: pulse.interpolate({ inputRange: [0, 1], outputRange: [-2.5, 2.5] }) },
-        ],
-      };
-    }
-    return { transform: [{ scaleY }] };
-  }, [animated, blink, pulse, state]);
-
-  const pinMotion = useMemo<Animated.WithAnimatedValue<ViewStyle>>(() => {
-    if (!animated) return { opacity: 1, transform: [{ translateY: 0 }] };
-    return {
-      opacity: pinDrop.interpolate({ inputRange: [0, 1], outputRange: [0, 1] }),
-      transform: [{ translateY: pinDrop.interpolate({ inputRange: [0, 1], outputRange: [-size * 0.55, 0] }) }],
-    };
-  }, [animated, pinDrop, size]);
+  const custom = renderState?.[state];
 
   return (
     <View
       accessible
       accessibilityRole="image"
       accessibilityLabel={accessibilityLabel ?? PEANUT_STATE_LABELS[state]}
-      style={[{ width: geometry.width, height: geometry.height }, style]}
+      style={[{ width: size, height: size }, style]}
     >
-      <Animated.View style={[StyleSheet.absoluteFill, bodyMotion]}>
-        <View
-          style={[
-            styles.lobe,
-            {
-              backgroundColor: TAN,
-              borderColor: TAN_EDGE,
-              width: geometry.lobeBottom.width,
-              height: geometry.lobeBottom.height,
-              left: geometry.lobeBottom.left,
-              top: geometry.lobeBottom.top,
-            },
-          ]}
-        />
-        <View
-          style={[
-            styles.lobe,
-            {
-              backgroundColor: TAN,
-              borderColor: TAN_EDGE,
-              width: geometry.lobeTop.width,
-              height: geometry.lobeTop.height,
-              left: geometry.lobeTop.left,
-              top: geometry.lobeTop.top,
-            },
-          ]}
-        />
-        {/* 땅콩 껍질의 가운데 홈 */}
-        <View
-          style={[
-            styles.seam,
-            {
-              width: geometry.width * 0.5,
-              left: geometry.width * 0.25,
-              top: geometry.height * 0.47,
-              backgroundColor: TAN_DARK,
-            },
-          ]}
-        />
-
-        {/* 눈 */}
-        <View style={[styles.eyeRow, { top: geometry.height * 0.2, left: 0, right: 0 }]}>
-          <Animated.View
-            style={[
-              styles.eye,
-              eyeMotion,
-              {
-                width: geometry.eyeSize,
-                height: geometry.eyeSize,
-                borderRadius: geometry.eyeSize / 2,
-                marginRight: geometry.width * 0.16,
-              },
-            ]}
+      {custom ? (
+        custom({ state, size, animated })
+      ) : (
+        <Animated.View style={[StyleSheet.absoluteFill, styles.body, bodyStyle]}>
+          <Image
+            source={PEANUT_STATE_IMAGES[state]}
+            style={styles.image}
+            resizeMode="contain"
+            accessibilityIgnoresInvertColors
           />
-          <Animated.View
-            style={[
-              styles.eye,
-              eyeMotion,
-              { width: geometry.eyeSize, height: geometry.eyeSize, borderRadius: geometry.eyeSize / 2 },
-            ]}
-          />
-        </View>
-
-        {/* 볼 */}
-        <View
-          style={[
-            styles.cheek,
-            {
-              width: geometry.cheekSize,
-              height: geometry.cheekSize * 0.6,
-              borderRadius: geometry.cheekSize,
-              top: geometry.height * 0.3,
-              left: geometry.width * 0.13,
-            },
-          ]}
-        />
-        <View
-          style={[
-            styles.cheek,
-            {
-              width: geometry.cheekSize,
-              height: geometry.cheekSize * 0.6,
-              borderRadius: geometry.cheekSize,
-              top: geometry.height * 0.3,
-              right: geometry.width * 0.13,
-            },
-          ]}
-        />
-
-        {/* 입: 기쁨은 곡선, 실패는 차분한 일자 */}
-        <View
-          style={[
-            state === 'calm_error' ? styles.mouthFlat : styles.mouthSmile,
-            {
-              width: geometry.mouthWidth,
-              left: (geometry.width - geometry.mouthWidth) / 2,
-              top: geometry.height * (state === 'calm_error' ? 0.33 : 0.32),
-              borderColor: colors.ink,
-            },
-          ]}
-        />
-
-        {state === 'planting' ? (
-          <View style={[styles.pin, { left: geometry.width * 0.78, top: geometry.height * 0.02 }]}>
-            <Animated.View style={pinMotion}>
-              <Ionicons name="location" size={geometry.pinSize} color={colors.coral} />
-            </Animated.View>
-          </View>
-        ) : null}
-
-        {state === 'searching' ? (
-          <View style={[styles.magnifier, { right: -geometry.width * 0.06, top: geometry.height * 0.02 }]}>
-            <Ionicons name="search" size={geometry.pinSize} color={colors.accentDark} />
-          </View>
-        ) : null}
-      </Animated.View>
+        </Animated.View>
+      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  lobe: { position: 'absolute', borderWidth: 1.5, borderRadius: 999 },
-  seam: { position: 'absolute', height: 2, borderRadius: 2, opacity: 0.5 },
-  eyeRow: { position: 'absolute', flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
-  eye: { backgroundColor: colors.ink },
-  cheek: { position: 'absolute', backgroundColor: colors.coralSoft, opacity: 0.9 },
-  mouthSmile: {
-    position: 'absolute',
-    height: 6,
-    borderBottomWidth: 2,
-    borderBottomLeftRadius: 8,
-    borderBottomRightRadius: 8,
-  },
-  mouthFlat: { position: 'absolute', height: 2, borderBottomWidth: 2, borderRadius: 2 },
-  pin: { position: 'absolute' },
-  magnifier: { position: 'absolute' },
+  body: { alignItems: 'center', justifyContent: 'center' },
+  image: { width: '100%', height: '100%' },
 });
