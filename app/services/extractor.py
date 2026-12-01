@@ -657,9 +657,9 @@ def _parse_meta_tags(page: str) -> dict[str, str]:
 def fetch_page_meta(url: str) -> dict[str, Any]:
     """공개 페이지 메타를 가져온다. 실패해도 예외를 던지지 않는다."""
     try:
-        import httpx
+        from ..http_retry import get_with_retry  # 일시 오류(전송·5xx)만 짧게 재시도한다.
 
-        resp = httpx.get(
+        resp = get_with_retry(
             url,
             headers={
                 "User-Agent": (

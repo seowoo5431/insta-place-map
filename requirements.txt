@@ -3,3 +3,4 @@ uvicorn[standard]>=0.27,<1.0
 pydantic>=2.6,<3.0
 httpx>=0.27,<1.0
 cryptography>=42,<47  # Apple/Google identity token(RS256/JWKS) 검증
+tenacity>=9.0,<10  # 외부 HTTP 일시 오류(타임아웃·5xx) 짧은 재시도 (Apache-2.0)

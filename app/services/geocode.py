@@ -311,9 +311,9 @@ def _http_get_json(
 ) -> Any:
     """외부 JSON GET. 실패는 `ProviderError`로만 알리고 예외 원문은 노출하지 않는다."""
     try:
-        import httpx
+        from ..http_retry import get_with_retry  # 타임아웃·전송 오류·5xx만 짧게 재시도한다.
 
-        resp = httpx.get(url, params=params, headers=headers, timeout=timeout, follow_redirects=True)
+        resp = get_with_retry(url, params=params, headers=headers, timeout=timeout, follow_redirects=True)
     except Exception:  # noqa: BLE001 - 네트워크 실패는 폴백 사유일 뿐
         raise ProviderError("network") from None
     if resp.status_code in (401, 403):
