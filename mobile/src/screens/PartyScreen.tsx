@@ -1010,6 +1010,8 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, onClose
                 );
               })}
             </View>
+            {/* 시트가 떠 있는 동안의 실패는 페이지 상단 토스트가 가려지므로 시트 안에도 보여 준다. */}
+            {notice ? <Text style={styles.sheetNotice}>{notice}</Text> : null}
             <Text style={styles.sheetHint}>이름과 만나는 날은 만든 뒤에 바꿀 수 있어요.</Text>
           </View>
         </View>
@@ -1054,6 +1056,7 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, onClose
               style={styles.codeInput}
               accessibilityLabel="초대 코드 또는 친구 추천코드"
             />
+            {notice ? <Text style={styles.sheetNotice}>{notice}</Text> : null}
             <PressableScale
               accessibilityRole="button"
               accessibilityLabel="코드 확인"
@@ -1484,6 +1487,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceMuted,
   },
   sheetHint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', textAlign: 'center', marginTop: spacing.md },
+  sheetNotice: { ...typography.micro, color: colors.danger, lineHeight: 16, marginTop: spacing.sm },
 
   // 2열 × 3행 큰 테마 카드.
   themeGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
