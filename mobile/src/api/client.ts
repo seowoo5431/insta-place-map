@@ -52,7 +52,12 @@ export interface ApiClientOptions {
   fetchImpl?: FetchLike;
   /** 기기에 저장해 둔 토큰을 돌려주는 함수(키체인·SecureStore). `setAccessToken`보다 우선순위가 낮다. */
   tokenProvider?: () => string | null | undefined;
+  /** 401 이 왔을 때(토큰 만료·계정 삭제) 로그인 화면으로 돌리기 위한 훅. */
+  onUnauthorized?: UnauthorizedHandler;
 }
+
+/** 401 응답을 받았을 때 부른다. 앱은 세션을 지우고 로그인 화면으로 전환한다. */
+export type UnauthorizedHandler = (error: ApiError) => void;
 
 export interface AuthOptions {
   /** Sign in with Apple/Google이 처음 로그인 때만 주는 이름(선택). */
@@ -135,6 +140,8 @@ export interface ApiClient {
   /** 이후 모든 요청에 `Authorization: Bearer <token>`을 붙인다. `null`이면 제거. */
   setAccessToken(token: string | null): void;
   getAccessToken(): string | null;
+  /** 401 처리 훅 등록(issue #4). `null` 이면 해제. */
+  setUnauthorizedHandler(handler: UnauthorizedHandler | null): void;
   health(options?: RequestOptions): Promise<HealthResponse>;
   meta(options?: RequestOptions): Promise<MetaResponse>;
   listPlaces(query?: ListPlacesQuery, options?: RequestOptions): Promise<ListPlacesResponse>;
@@ -191,6 +198,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
   const doFetch: FetchLike =
     options.fetchImpl ?? ((url, init) => (globalThis as unknown as { fetch: FetchLike }).fetch(url, init));
   let accessToken: string | null = null;
+  let onUnauthorized: UnauthorizedHandler | null = options.onUnauthorized ?? null;
 
   function currentToken(): string | null {
     return accessToken ?? options.tokenProvider?.() ?? null;
@@ -257,12 +265,21 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       const message = errorBody.error?.message ?? '요청을 처리하지 못했어요. 잠시 뒤 다시 시도해 주세요.';
       const retryAfterHeader = response.headers?.get('Retry-After') ?? null;
       const retryAfter = retryAfterHeader ? Number(retryAfterHeader) : null;
-      throw new ApiError(message, {
+      const error = new ApiError(message, {
         status: response.status,
         code,
         retryAfterSec: retryAfter !== null && Number.isFinite(retryAfter) ? retryAfter : null,
         fields: errorBody.error?.fields ?? null,
       });
+      if (error.isUnauthorized && onUnauthorized) {
+        // 훅에서 난 오류가 원래 응답 오류를 가리지 않게 한다.
+        try {
+          onUnauthorized(error);
+        } catch {
+          // 무시: 화면 전환 실패는 응답 오류와 별개다.
+        }
+      }
+      throw error;
     }
 
     return data as T;
@@ -274,6 +291,9 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       accessToken = token && token.trim() ? token.trim() : null;
     },
     getAccessToken: () => currentToken(),
+    setUnauthorizedHandler: (handler) => {
+      onUnauthorized = handler;
+    },
     health: (opts) => request<HealthResponse>('/api/health', { signal: opts?.signal }),
     meta: (opts) => request<MetaResponse>('/api/meta', { signal: opts?.signal }),
     listPlaces: (query = {}, opts) =>

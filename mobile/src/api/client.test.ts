@@ -448,3 +448,41 @@ test('getNearbyPlaces: 위치 사용 거부·서버 오류를 ApiError 로 전�
     },
   );
 });
+
+// --------------------------------------------------------------------------- //
+// 401 처리 (issue #4)
+// --------------------------------------------------------------------------- //
+test('401 이 오면 등록한 훅을 부르고, 해제하면 더 부르지 않는다', async () => {
+  const { api } = clientWith(
+    jsonResponse({ error: { code: 'token_expired', message: '로그인 유효 시간이 지났어요.' } }, 401),
+  );
+  const seen: ApiError[] = [];
+  api.setUnauthorizedHandler((error) => seen.push(error));
+
+  await assert.rejects(() => api.getMe(), (error: unknown) => error instanceof ApiError && error.isUnauthorized);
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0]?.code, 'token_expired');
+
+  api.setUnauthorizedHandler(null);
+  await assert.rejects(() => api.getMe());
+  assert.equal(seen.length, 1);
+});
+
+test('401 이 아니면 훅을 부르지 않고, 훅에서 난 오류가 응답 오류를 가리지 않는다', async () => {
+  const notFound = clientWith(jsonResponse({ error: { code: 'not_found', message: '없어요.' } }, 404));
+  let called = 0;
+  notFound.api.setUnauthorizedHandler(() => {
+    called += 1;
+  });
+  await assert.rejects(() => notFound.api.getPlace('pl_x'), /없어요/);
+  assert.equal(called, 0);
+
+  const unauthorized = clientWith(jsonResponse({ error: { code: 'unauthorized', message: '로그인이 필요해요.' } }, 401));
+  unauthorized.api.setUnauthorizedHandler(() => {
+    throw new Error('화면 전환 실패');
+  });
+  await assert.rejects(
+    () => unauthorized.api.getMe(),
+    (error: unknown) => error instanceof ApiError && error.status === 401,
+  );
+});
