@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, auth, db, privacy, share_page
+from . import __version__, auth, db, legal, privacy, share_page
 from .models import (
     AdFreeVerifyRequest,
     AppleLoginRequest,
@@ -863,3 +863,29 @@ def shared_map_page(slug: str, request: Request):
 
 
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+
+# --------------------------------------------------------------------------- #
+# 정책·지원 페이지 (App Store·Google Play 심사 필수 URL, issue #4)
+# --------------------------------------------------------------------------- #
+def _legal_response(body: str) -> HTMLResponse:
+    """정책 페이지: 로그인 없이 열리는 공개 문서라 짧게 캐시하고 심사 봇이 그대로 읽게 둔다."""
+    return HTMLResponse(body, headers={"Cache-Control": "public, max-age=600"})
+
+
+@app.get("/privacy", include_in_schema=False, response_class=HTMLResponse)
+def privacy_page(request: Request) -> HTMLResponse:
+    """개인정보 처리방침. App Store Connect·Play Console의 개인정보 처리방침 URL로 쓴다."""
+    return _legal_response(legal.render_privacy_page(str(request.base_url)))
+
+
+@app.get("/terms", include_in_schema=False, response_class=HTMLResponse)
+def terms_page(request: Request) -> HTMLResponse:
+    """서비스 이용약관. 앱과 스토어 심사 자료에서 링크한다."""
+    return _legal_response(legal.render_terms_page(str(request.base_url)))
+
+
+@app.get("/support", include_in_schema=False, response_class=HTMLResponse)
+def support_page(request: Request) -> HTMLResponse:
+    """고객 지원(App Store 필수 Support URL): 이용 방법·FAQ·계정 삭제·문의처."""
+    return _legal_response(legal.render_support_page(str(request.base_url)))

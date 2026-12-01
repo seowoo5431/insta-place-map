@@ -1,0 +1,77 @@
+# Render Blueprint — 핀맵 API 웹 서비스 (issue #4)
+#
+# 사용법: Render 대시보드 → New → Blueprint → 이 저장소 선택 → 아래 값 중
+#         `sync: false` 로 표시한 항목(Supabase 연결 문자열, 지오코딩 키)을 입력하고 배포한다.
+# 자세한 절차·검증 명령은 `docs/release-checklist.md` 1장에 있다.
+#
+# 주의
+# - 무료 플랜 웹 서비스는 **영구 디스크가 없다**. 그래서 SQLite(`INSTA_PLACE_DB`)가 아니라
+#   Supabase PostgreSQL(`DATABASE_URL`)을 쓴다. 둘 다 없으면 재배포 때마다 저장 장소가 사라진다.
+# - 무료 플랜은 15분 정도 요청이 없으면 잠들고, 다음 요청에서 깨어나는 데 시간이 걸린다.
+#   TestFlight 내부 테스트 전에 한 번 깨워 두면 첫 화면이 빨리 뜬다.
+# - `PINMAP_AUTH_SECRET` 은 Render 가 만들어 준다(generateValue). 직접 정하지 않는다.
+# - 도메인이 정해지면 스토어에 넣을 URL 은 `https://<서비스>.onrender.com/privacy` 형식이다.
+
+services:
+  - type: web
+    name: pinmap-api
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      # --- 인증·운영 기본값 -------------------------------------------------
+      - key: PINMAP_AUTH_REQUIRED
+        value: "true" # 운영은 토큰 없는 요청을 401로 거절한다
+      - key: PINMAP_AUTH_SECRET
+        generateValue: true # 액세스 토큰 서명 키(HS256). 서버가 직접 만들지 않는다
+      - key: PINMAP_BILLING_TEST_MODE
+        value: "false" # 개발용 테스트 결제 금지(운영)
+      - key: PINMAP_AFFILIATE_ENABLED
+        value: "false" # 제휴 계약 전에는 링크를 만들지 않는다
+      - key: PINMAP_ADMOB_ENABLED
+        value: "false" # 광고 SDK 를 붙인 빌드에서만 true
+
+      # --- 데이터베이스 ------------------------------------------------------
+      # Supabase → Project Settings → Database → Connection string (Session pooler, 포트 5432)
+      # IPv4 로 붙고 psycopg 와 호환된다. Transaction pooler(6543)는 준비된 구문(prepared
+      # statement) 때문에 실패할 수 있으므로 쓰지 않는다.
+      - key: DATABASE_URL
+        sync: false
+      # SQLite 로 돌릴 때만 쓰는 경로(볼륨이 있을 때). DATABASE_URL 이 있으면 무시된다.
+      - key: INSTA_PLACE_DB
+        value: /data/pinmap.db
+
+      # --- 장소 검색·지오코딩 (없으면 Nominatim/오프라인 사전으로 폴백) ----------
+      - key: GEOCODE_PROVIDER
+        value: auto # kakao·naver 키가 있으면 그쪽, 없으면 nominatim
+      - key: KAKAO_REST_API_KEY
+        sync: false
+      - key: NAVER_CLIENT_ID
+        sync: false
+      - key: NAVER_CLIENT_SECRET
+        sync: false
+      - key: NOMINATIM_MIN_INTERVAL
+        value: "1.2" # Nominatim 공용 서버 예절(초당 1회 이하)
+
+      # --- 로그인 토큰 검증 대상 (앱 번들 ID / OAuth 클라이언트 ID) ---------------
+      # Apple: identity token 의 aud = 번들 ID. Google: id token 의 aud = 웹/앱 클라이언트 ID.
+      - key: PINMAP_APPLE_CLIENT_ID
+        value: com.seowoo.pinmap
+      - key: PINMAP_GOOGLE_CLIENT_ID
+        sync: false
+
+      # --- 랭킹·레이트리밋 ----------------------------------------------------
+      - key: PINMAP_RANKING_MIN_USERS
+        value: "3" # 표본 3명 미만이면 랭킹을 비워 둔다
+      - key: PLACE_SEARCH_RATE_LIMIT
+        value: "30"
+      - key: PLACE_SEARCH_RATE_WINDOW
+        value: "60"
+
+      # --- 파이썬 ------------------------------------------------------------
+      - key: PYTHONUNBUFFERED
+        value: "1"

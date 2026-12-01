@@ -115,6 +115,7 @@ mobile/
     services/monetization.ts   광고 제거 구매 흐름(상품 ID·가격·영수증 훅)
     components/AdBannerSlot.tsx 하단 광고 슬롯/클린 모드 안내(ad_free면 숨김)
     components/AdFreeSheet.tsx  '✨ 평생 광고 제거(4,900원)' 구매 시트
+    components/LegalLinks.tsx   개인정보 처리방침·이용약관·고객 지원 링크(서버 /privacy·/terms·/support)
     components/               PlaceCard · Field · TagPicker · PlaceMap(도식 지도 폴백) …
     utils/shareInput.ts       공유 URL/텍스트 정규화, 메뉴 파싱, 저장 본문 생성
     utils/saveGuard.ts        중복 저장 방지

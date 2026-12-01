@@ -1,0 +1,137 @@
+"""정책·지원 페이지 테스트 (issue #4).
+
+App Store·Google Play 심사에 넣는 공개 URL(`/privacy`·`/terms`·`/support`)이
+로그인 없이 열리고, 심사에서 보는 핵심 문구가 실제 코드 동작과 같은 내용으로 들어 있는지 고정한다.
+"""
+
+from __future__ import annotations
+
+from app import legal
+from app.services import billing
+
+LEGAL_PAGES = ["/privacy", "/terms", "/support"]
+
+
+def test_legal_pages_open_without_login(client):
+    """세 페이지 모두 토큰 없이 200 + HTML 로 열린다(심사 봇·브라우저가 그대로 읽는다)."""
+    for path in LEGAL_PAGES:
+        response = client.get(path)
+        assert response.status_code == 200, path
+        assert response.headers["content-type"].startswith("text/html"), path
+        assert "public" in response.headers.get("cache-control", ""), path
+        assert '<html lang="ko">' in response.text, path
+
+
+def test_legal_pages_have_titles_and_cross_links(client):
+    """각 페이지는 자기 제목을 갖고, 다른 정책 페이지로 이동할 수 있다."""
+    expected_titles = {
+        "/privacy": "개인정보 처리방침",
+        "/terms": "서비스 이용약관",
+        "/support": "고객 지원",
+    }
+    for path, title in expected_titles.items():
+        body = client.get(path).text
+        assert f"<title>{title} · 핀맵</title>" in body, path
+        for other in LEGAL_PAGES:
+            if other == path:
+                continue
+            assert f'href="http://testserver{other}"' in body, (path, other)
+
+
+def test_privacy_policy_has_required_app_store_content(client):
+    """개인정보 처리방침: 수집 항목·위치 처리·계정 삭제·문의처가 실제 동작과 같은 문구로 있다."""
+    body = client.get("/privacy").text
+    assert "개인정보 처리방침" in body
+    # 계정: Apple/Google 로그인 식별자·이메일, 비밀번호는 받지 않는다.
+    assert "Apple" in body and "Google" in body
+    assert "계정 식별자" in body
+    assert "이메일" in body
+    assert "비밀번호를 받지 않습니다" in body
+    # 저장 항목: 장소·메모
+    assert "메모" in body
+    assert "저장한 장소" in body
+    # 위치: 계산에만 쓰고 서버에 저장하지 않는다.
+    assert "현재 위치는 서버에 저장하지 않습니다" in body
+    assert "계산에만" in body
+    # 계정·데이터 즉시 삭제 경로
+    assert "DELETE /api/auth/me" in body
+    assert "공유 링크" in body and "함께 삭제" in body
+    # 문의처
+    assert legal.CONTACT_EMAIL in body
+    # 시행일
+    assert legal.EFFECTIVE_DATE in body
+
+
+def test_privacy_policy_lists_external_services(client):
+    """외부로 나가는 요청(지오코딩·길찾기·결제)을 숨기지 않고 표로 알린다."""
+    body = client.get("/privacy").text
+    for service in ["카카오", "네이버", "Nominatim", "AdMob", "App Store"]:
+        assert service in body, service
+    assert "계정 정보(식별자·이메일)는 어느 경우에도 넘기지 않습니다" in body
+
+
+def test_terms_page_covers_free_tier_and_ad_free_purchase(client):
+    """이용약관: 무료 기본 제공, 광고 제거 1회 결제 금액(코드와 같은 값), 제휴 링크 고지."""
+    body = client.get("/terms").text
+    assert "기본 기능은 무료" in body
+    assert billing.AD_FREE_PRICE_LABEL in body  # 가격 표기가 코드와 갈라지지 않는다
+    assert "한 번 결제" in body or "1회 결제" in body
+    assert "App Store" in body and "Google Play" in body  # 결제·환불은 스토어 정책
+    assert "제휴" in body and "광고" in body
+    assert legal.CONTACT_EMAIL in body
+
+
+def test_support_page_has_how_to_faq_and_account_deletion(client):
+    """Support URL: 이용 방법·자주 묻는 질문·계정 삭제·문의처(App Store 1.5)."""
+    body = client.get("/support").text
+    assert "이렇게 써요" in body
+    assert "자주 묻는 질문" in body
+    assert "근처 알림이 오지 않아요" in body
+    assert "계정 삭제" in body and "DELETE /api/auth/me" in body
+    assert f'href="mailto:{legal.CONTACT_EMAIL}"' in body
+    assert 'href="http://testserver/privacy"' in body
+
+
+def test_legal_pages_are_not_part_of_the_api_schema(client):
+    """정책 페이지는 API 문서에 섞이지 않는다(모바일 클라이언트 계약은 /api/* 뿐)."""
+    schema = client.get("/openapi.json").json()
+    assert not {"/privacy", "/terms", "/support"} & set(schema["paths"])
+
+
+def test_legal_pages_open_even_when_auth_is_required(tmp_path, monkeypatch):
+    """운영 설정(PINMAP_AUTH_REQUIRED=true)에서도 심사용 URL은 로그인 없이 열린다.
+
+    같은 설정에서 `/api/*` 는 401 이므로, 스토어 심사자가 계정 없이도 정책 페이지를 볼 수 있다.
+    """
+    monkeypatch.setenv("INSTA_PLACE_DB", str(tmp_path / "auth-required.db"))
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.setenv("GEOCODE_PROVIDER", "offline")
+    monkeypatch.setenv("PINMAP_AUTH_REQUIRED", "true")
+    monkeypatch.setenv("PINMAP_AUTH_SECRET", "prod-like-secret")
+
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    with TestClient(app) as client:
+        for path in LEGAL_PAGES:
+            assert client.get(path).status_code == 200, path
+        assert client.get("/api/places").status_code == 401  # 앱은 토큰이 필요하다
+
+
+def test_page_urls_build_absolute_https_links():
+    """배포 도메인 기준 절대 주소를 만든다(App Store Connect에는 HTTPS URL을 넣는다)."""
+    urls = legal.page_urls("https://pinmap.onrender.com/")
+    assert urls == {
+        "home": "https://pinmap.onrender.com/",
+        "privacy": "https://pinmap.onrender.com/privacy",
+        "terms": "https://pinmap.onrender.com/terms",
+        "support": "https://pinmap.onrender.com/support",
+    }
+
+
+def test_rendered_pages_escape_values():
+    """도메인 같은 바깥 값이 HTML로 그대로 주입되지 않는다."""
+    body = legal.render_support_page('https://example.com/"><script>alert(1)</script>')
+    assert "<script>alert(1)</script>" not in body
+    assert "&lt;script&gt;" in body

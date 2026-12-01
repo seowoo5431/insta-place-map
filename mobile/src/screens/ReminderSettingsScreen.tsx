@@ -6,6 +6,7 @@ import { Ionicons } from '@expo/vector-icons';
 import type { ApiClient } from '../api/client';
 import { toUserMessage } from '../api/client';
 import type { Place } from '../api/types';
+import { LegalLinks } from '../components/LegalLinks';
 import {
   RADIUS_OPTIONS,
   formatDistance,
@@ -359,6 +360,7 @@ export function ReminderSettingsScreen({ api, reminders, onClose, onSelectPlace 
         <Text style={styles.privacyNote}>
           위치는 기기에만 저장돼요. 서버는 저장 장소 목록만 알고, 내가 어디 있는지는 모릅니다.
         </Text>
+        <LegalLinks note="위치 정보 처리와 계정 삭제 방법은 정책 문서에 있어요." />
       </ScrollView>
     </View>
   );
