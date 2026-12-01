@@ -20,6 +20,7 @@ psql "$DATABASE_URL" -f docs/migrations/002_outbound_and_ad_free.sql   # 광고 
 psql "$DATABASE_URL" -f docs/migrations/003_pindmap_parity.sql         # 사진·핀 좋아요/코멘트·6종 카테고리
 psql "$DATABASE_URL" -f docs/migrations/004_tags_and_capture.sql       # AI 핵심 요약 + 자유 태그 값 규칙
 psql "$DATABASE_URL" -f docs/migrations/005_parties_referrals.sql      # 파티(모임)·투표 + 추천코드
+psql "$DATABASE_URL" -f docs/migrations/006_party_theme.sql            # 파티 테마 + 여행 기간(끝나는 날)
 ```
 
 ## 2. 데이터 승계

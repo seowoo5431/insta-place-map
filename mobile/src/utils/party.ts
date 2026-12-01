@@ -127,3 +127,38 @@ export function partyTitleError(title: string): string | null {
   if (value.length > 60) return '파티 이름은 60자까지예요';
   return null;
 }
+
+// --------------------------------------------------------------------------- //
+// 파티 테마 6종 — 테마 칩 한 번이면 파티가 만들어진다(서버 `PARTY_THEMES`와 같은 순서·값).
+// 사용자가 말한 '커플'은 데이트에, '우정'은 친구에 합쳐 겹치지 않게 했고, '회사'는
+// 회사·동아리·모임을 포괄한다.
+// --------------------------------------------------------------------------- //
+export const PARTY_THEMES = ['데이트', '친구', '가족', '회사', '여행', '기타'] as const;
+export type PartyTheme = (typeof PARTY_THEMES)[number];
+
+export interface PartyThemeOption {
+  value: PartyTheme;
+  emoji: string;
+  /** 자동으로 붙는 이름(서버가 같은 규칙으로 채운다). */
+  autoName: string;
+}
+
+export const PARTY_THEME_OPTIONS: PartyThemeOption[] = [
+  { value: '데이트', emoji: '💛', autoName: '데이트 파티' },
+  { value: '친구', emoji: '✌️', autoName: '친구 파티' },
+  { value: '가족', emoji: '🏠', autoName: '가족 파티' },
+  { value: '회사', emoji: '💼', autoName: '회사 파티' },
+  { value: '여행', emoji: '✈️', autoName: '여행 파티' },
+  { value: '기타', emoji: '🥜', autoName: '' },
+];
+
+/** 테마 이모지(모르는 값이면 땅콩). */
+export function partyThemeEmoji(theme: string | null | undefined): string {
+  return PARTY_THEME_OPTIONS.find((option) => option.value === theme)?.emoji ?? '🥜';
+}
+
+/** 테마 배지 글자(없으면 null). */
+export function partyThemeBadge(theme: string | null | undefined): string | null {
+  const text = (theme ?? '').trim();
+  return text ? `${partyThemeEmoji(text)} ${text}` : null;
+}

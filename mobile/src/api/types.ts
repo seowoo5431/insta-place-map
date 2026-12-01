@@ -916,8 +916,12 @@ export interface PartySummary {
   id: string;
   invite_code: string;
   title: string;
+  /** 파티 테마(데이트·친구·가족·회사·여행·기타). 예전 파티는 null. */
+  theme: string | null;
   memo: string | null;
   meet_date: string | null;
+  /** 여행처럼 여러 날이면 끝나는 날(YYYY-MM-DD). 하루짜리는 null. */
+  end_date: string | null;
   created_at: string;
   member_count: number;
   place_count: number;
@@ -927,6 +931,11 @@ export interface PartySummary {
   share_url?: string | null;
   /** 카톡·문자에 그대로 붙이는 초대 문구(웹 주소 포함). */
   share_text: string;
+  /** 추억: 후보 장소에 붙은 사진(새 업로드 없이 기존 사진 재사용). */
+  cover_photo: PlacePhoto | null;
+  photo_count: number;
+  /** 득표 1등 후보(없으면 null). 지난 파티 한 줄에 쓴다. */
+  top_place: { name: string; category: string; vote_count: number } | null;
 }
 
 export interface PartyViewer {
@@ -939,6 +948,8 @@ export interface PartyDetail extends PartySummary {
   viewer: PartyViewer;
   members: PartyMember[];
   items: PartyItem[];
+  /** 파티 사진 그리드(최대 12장). */
+  photos: PlacePhoto[];
   /** 나와 다른 멤버 전원의 매칭(로그인 전이면 null). */
   match: PartyMatch | null;
 }
@@ -949,9 +960,26 @@ export interface PartyListResponse {
 }
 
 export interface CreatePartyPayload {
-  title: string;
+  /** 비우면 서버가 테마 기반 `데이트 파티` 또는 만든 날 기준 `12월 2일 파티`로 채운다. */
+  title?: string | null;
+  theme?: string | null;
   memo?: string | null;
   meet_date?: string | null;
+  end_date?: string | null;
+}
+
+/** 파티 이름·만나는 날·메모·테마 고치기(보낸 값만 바뀐다). */
+export interface UpdatePartyPayload {
+  title?: string | null;
+  theme?: string | null;
+  memo?: string | null;
+  meet_date?: string | null;
+  end_date?: string | null;
+}
+
+/** 파티 수정 응답(파티 상세 + updated). */
+export interface PartyUpdateResponse extends PartyDetail {
+  updated: boolean;
 }
 
 export interface AddPartyPlacePayload {

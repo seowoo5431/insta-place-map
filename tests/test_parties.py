@@ -467,3 +467,197 @@ def test_referral_invite_page(client, login, bearer):
 
     assert client.get("/join").status_code == 404
     assert client.get("/join?ref=NOPE").status_code == 404
+
+
+# --------------------------------------------------------------------------- #
+# 테마 칩 한 번으로 만들기 + 이름·만나는 날 나중에 고치기
+# --------------------------------------------------------------------------- #
+def test_theme_chip_creates_party_without_any_input(client, login, bearer):
+    headers = bearer(login("apple", "theme-owner")["access_token"])
+
+    # 이름 없이 만들면 만든 날 기준 자동 이름이 붙는다.
+    response = client.post("/api/parties", json={}, headers=headers)
+    assert response.status_code == 201, response.text
+    auto = response.json()
+    assert re.match(r"^\d{1,2}월 \d{1,2}일 파티$", auto["title"]), auto["title"]
+    assert auto["theme"] is None and auto["meet_date"] is None and auto["end_date"] is None
+
+    # 테마만 고르면 `여행 파티`가 바로 만들어진다.
+    travel = client.post("/api/parties", json={"theme": "여행"}, headers=headers)
+    assert travel.status_code == 201, travel.text
+    body = travel.json()
+    assert body["title"] == "여행 파티"
+    assert body["theme"] == "여행"
+
+    listing = client.get("/api/parties", headers=headers).json()["items"]
+    assert [item["theme"] for item in listing] == [None, "여행"]
+    assert listing[1]["title"] == "여행 파티"
+
+
+def test_party_theme_must_be_one_of_six(client, login, bearer):
+    headers = bearer(login("apple", "theme-invalid")["access_token"])
+    response = client.post("/api/parties", json={"theme": "커플"}, headers=headers)
+    assert response.status_code == 422
+
+
+def test_default_party_title_uses_theme_or_created_day():
+    from datetime import date
+
+    assert db.default_party_title("데이트") == "데이트 파티"
+    assert db.default_party_title("기타", date(2026, 12, 2)) == "12월 2일 파티"
+    assert db.default_party_title(None, date(2026, 1, 9)) == "1월 9일 파티"
+
+
+def test_patch_party_name_and_trip_dates(client, login, bearer):
+    owner = login("apple", "patch-owner")
+    headers = bearer(owner["access_token"])
+    party = _create(client, headers, title="여행 파티", theme="여행")
+
+    response = client.patch(
+        f"/api/parties/{party['invite_code']}",
+        json={"title": "부산 3일 여행", "meet_date": "2026-12-05", "end_date": "2026-12-07"},
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["updated"] is True
+    assert body["title"] == "부산 3일 여행"
+    assert body["meet_date"] == "2026-12-05" and body["end_date"] == "2026-12-07"
+
+    # 다시 열어도 남아 있고, 목록에도 기간이 함께 온다.
+    reopened = client.get(f"/api/parties/{party['invite_code']}").json()
+    assert reopened["title"] == "부산 3일 여행" and reopened["end_date"] == "2026-12-07"
+    listed = client.get("/api/parties", headers=headers).json()["items"][0]
+    assert listed["end_date"] == "2026-12-07"
+
+    # 날짜를 비우면 기간도 함께 지워진다.
+    cleared = client.patch(f"/api/parties/{party['invite_code']}", json={"end_date": None}, headers=headers)
+    assert cleared.status_code == 200
+    assert cleared.json()["end_date"] is None and cleared.json()["meet_date"] == "2026-12-05"
+
+
+def test_patch_party_rejects_bad_date_range(client, login, bearer):
+    headers = bearer(login("apple", "range-owner")["access_token"])
+    party = _create(client, headers)
+
+    end_only = client.patch(
+        f"/api/parties/{party['invite_code']}", json={"end_date": "2026-12-07"}, headers=headers
+    )
+    assert end_only.status_code == 400
+    assert end_only.json()["error"]["code"] == "invalid_date_range"
+
+    reversed_range = client.patch(
+        f"/api/parties/{party['invite_code']}",
+        json={"meet_date": "2026-12-07", "end_date": "2026-12-05"},
+        headers=headers,
+    )
+    assert reversed_range.status_code == 400
+
+    created = client.post(
+        "/api/parties",
+        json={"theme": "여행", "meet_date": "2026-12-07", "end_date": "2026-12-05"},
+        headers=headers,
+    )
+    assert created.status_code == 400
+
+
+def test_patch_party_only_owner_and_title_cannot_be_empty(client, login, bearer):
+    owner = login("apple", "patch-owner-2")
+    friend = login("google", "patch-friend-2")
+    owner_headers = bearer(owner["access_token"])
+    party = _create(client, owner_headers)
+
+    outsider = client.patch(
+        f"/api/parties/{party['invite_code']}", json={"title": "내가 바꿈"}, headers=bearer(friend["access_token"])
+    )
+    assert outsider.status_code == 403
+    assert outsider.json()["error"]["code"] == "not_owner"
+
+    blank = client.patch(f"/api/parties/{party['invite_code']}", json={"title": "   "}, headers=owner_headers)
+    assert blank.status_code == 400
+    assert blank.json()["error"]["code"] == "empty_title"
+
+    # 만나는 날 하루만 고르면 하루짜리(end_date 없이)로 남는다.
+    one_day = client.patch(
+        f"/api/parties/{party['invite_code']}", json={"meet_date": "2026-12-05"}, headers=owner_headers
+    )
+    assert one_day.status_code == 200
+    assert one_day.json()["meet_date"] == "2026-12-05" and one_day.json()["end_date"] is None
+
+
+# --------------------------------------------------------------------------- #
+# 추억: 파티에 올린 후보 장소의 사진을 모아 보여 주기(새 업로드 없음)
+# --------------------------------------------------------------------------- #
+PNG_B64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+
+
+def _photo(client, place_id, headers):
+    response = client.post(
+        f"/api/places/{place_id}/photos",
+        json={"data_base64": PNG_B64, "mime": "image/png", "caption": "우리 추억"},
+        headers=headers,
+    )
+    assert response.status_code == 201, response.text
+    return response.json()["photo"]
+
+
+def test_party_memories_collect_place_photos(client, login, bearer):
+    owner = login("apple", "memory-owner")
+    headers = bearer(owner["access_token"])
+    with_photo = _save(client, headers, name="어니언 성수")
+    photo = _photo(client, with_photo["id"], headers)
+    party = _create(client, headers, title="성수 추억", theme="친구")
+    client.post(f"/api/parties/{party['invite_code']}/places", json={"place_id": with_photo["id"]}, headers=headers)
+    # 사진 없는 후보도 한 곳 올린다(추억에는 사진만 모인다).
+    client.post(
+        f"/api/parties/{party['invite_code']}/places", json={"name": "사진 없는 집"}, headers=headers
+    )
+
+    detail = client.get(f"/api/parties/{party['invite_code']}", headers=headers).json()
+    assert [item["id"] for item in detail["photos"]] == [photo["id"]]
+    assert detail["cover_photo"]["url"] == photo["url"]
+    assert detail["photo_count"] == 1
+
+    # 사진이 있는 후보에 투표하면 추억 카드의 '득표 1등'이 그 곳이 된다.
+    item = next(row for row in detail["items"] if row["name"] == "어니언 성수")
+    voted = client.post(
+        f"/api/parties/{party['invite_code']}/places/{item['id']}/vote",
+        json={"liked": True},
+        headers=headers,
+    )
+    assert voted.status_code == 200, voted.text
+
+    detail = client.get(f"/api/parties/{party['invite_code']}", headers=headers).json()
+    assert detail["top_place"]["name"] == "어니언 성수"
+    assert detail["top_place"]["vote_count"] == 1
+
+    listed = client.get("/api/parties", headers=headers).json()["items"][0]
+    assert listed["cover_photo"]["id"] == photo["id"]
+    assert listed["photo_count"] == 1
+    assert listed["top_place"]["name"] == "어니언 성수"
+    assert listed["top_place"]["vote_count"] == 1
+
+
+def test_party_cover_photo_is_none_without_photos(client, login, bearer):
+    headers = bearer(login("apple", "no-photo")["access_token"])
+    party = _create(client, headers)
+    assert party["photos"] == [] and party["cover_photo"] is None and party["photo_count"] == 0
+    assert party["top_place"] is None
+
+
+def test_party_list_theme_filter(client, login, bearer):
+    headers = bearer(login("apple", "filter-owner")["access_token"])
+    for theme in ("데이트", "친구", "친구", "여행"):
+        assert client.post("/api/parties", json={"theme": theme}, headers=headers).status_code == 201
+
+    only_friends = client.get("/api/parties?theme=친구", headers=headers).json()
+    assert only_friends["total"] == 2
+    assert {item["theme"] for item in only_friends["items"]} == {"친구"}
+    assert all(item["title"] == "친구 파티" for item in only_friends["items"])
+
+    all_items = client.get("/api/parties", headers=headers).json()
+    assert all_items["total"] == 4
+
+    bad = client.get("/api/parties?theme=커플", headers=headers)
+    assert bad.status_code == 400
+    assert bad.json()["error"]["code"] == "invalid_theme"

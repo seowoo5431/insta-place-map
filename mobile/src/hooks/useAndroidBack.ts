@@ -9,15 +9,16 @@ import { BackHandler, Platform } from 'react-native';
  * 안드로이드에서는 가장 나중에 등록한 리스너가 먼저 불리고, `true`를 돌려주면 앱이
  * 종료되지 않는다. iOS·웹에서는 아무 것도 하지 않는다(스와이프 뒤로가기는 없다).
  */
-export function useAndroidBack(handler: () => void, enabled = true): void {
+export function useAndroidBack(handler: () => boolean | void, enabled = true): void {
   const handlerRef = useRef(handler);
   handlerRef.current = handler;
 
   useEffect(() => {
     if (!enabled || Platform.OS !== 'android') return undefined;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      handlerRef.current();
-      return true;
+      // 핸들러가 false 를 돌려주면 "여기서는 처리하지 않음" → 다음(상위) 핸들러가 받는다.
+      // (홈 화면 안 레벨을 먼저 닫고, 마지막에야 앱을 나가게 하려고 쓴다.)
+      return handlerRef.current() !== false;
     });
     return () => subscription.remove();
   }, [enabled]);

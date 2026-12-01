@@ -40,6 +40,8 @@ export interface AccountScreenProps {
   priceLabel: string;
   onClose: () => void;
   onOpenAdFree: () => void;
+  /** iOS Modal 이 완전히 닫힌 뒤(계정 → 광고 제거 시트로 한 박자 늦게 넘길 때). */
+  onDismiss?: () => void;
   onSignOut: () => Promise<void>;
   /** 확인 후 삭제. 성공하면 `null`, 실패하면 화면에 보여 줄 메시지. */
   onDeleteAccount: () => Promise<string | null>;
@@ -62,6 +64,7 @@ export function AccountScreen({
   priceLabel,
   onClose,
   onOpenAdFree,
+  onDismiss,
   onSignOut,
   onDeleteAccount,
   onUserLoaded,
@@ -199,7 +202,7 @@ export function AccountScreen({
   const busy = signingOut || deleting;
 
   return (
-    <Modal visible={visible} animationType="none" transparent onRequestClose={onClose}>
+    <Modal visible={visible} animationType="none" transparent onRequestClose={onClose} onDismiss={onDismiss}>
       <View style={styles.backdrop}>
         <Animated.View style={[styles.backdropFill, backdropStyle]}>
           <Pressable style={StyleSheet.absoluteFill} accessibilityLabel="닫기" onPress={onClose} />

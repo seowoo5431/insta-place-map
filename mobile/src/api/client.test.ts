@@ -509,7 +509,7 @@ test('파티: 목록·만들기·초대 코드로 열기·합류·후보·투표
   assert.equal(calls[1]?.init.method, 'POST');
   assert.equal(
     calls[1]?.init.body,
-    JSON.stringify({ title: '성수 모임', memo: null, meet_date: '12/5' }),
+    JSON.stringify({ title: '성수 모임', theme: null, memo: null, meet_date: '12/5', end_date: null }),
   );
 
   await api.getParty('k7m2q9', { viewerKey: 'dev-1' });
@@ -543,4 +543,32 @@ test('추천코드: 내 요약 조회와 적용 본문', async () => {
   await api.applyReferral(' PN-AB3K ');
   assert.equal(calls[1]?.url, 'http://127.0.0.1:8000/api/referrals/apply');
   assert.equal(calls[1]?.init.body, JSON.stringify({ code: 'PN-AB3K' }));
+});
+
+test('파티: 테마 칩 생성과 이름·만나는 날 수정(PATCH)', async () => {
+  const { api, calls } = clientWith(jsonResponse({ updated: true }));
+
+  await api.createParty({ theme: '여행' });
+  assert.equal(calls[0]?.init.method, 'POST');
+  assert.deepEqual(JSON.parse(String(calls[0]?.init.body)), {
+    title: null,
+    theme: '여행',
+    memo: null,
+    meet_date: null,
+    end_date: null,
+  });
+
+  await api.updateParty('k7m2q9', { title: '부산 3일 여행' });
+  assert.equal(calls[1]?.url, 'http://127.0.0.1:8000/api/parties/k7m2q9');
+  assert.equal(calls[1]?.init.method, 'PATCH');
+  assert.equal(calls[1]?.init.body, JSON.stringify({ title: '부산 3일 여행' }));
+
+  await api.updateParty('k7m2q9', { meet_date: '2026-12-05', end_date: '2026-12-07' });
+  assert.equal(
+    calls[2]?.init.body,
+    JSON.stringify({ meet_date: '2026-12-05', end_date: '2026-12-07' }),
+  );
+
+  await api.listParties({ theme: '여행' });
+  assert.equal(calls[3]?.url, 'http://127.0.0.1:8000/api/parties?theme=%EC%97%AC%ED%96%89');
 });

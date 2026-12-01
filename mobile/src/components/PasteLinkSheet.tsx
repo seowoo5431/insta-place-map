@@ -70,6 +70,27 @@ export function PasteLinkSheet({
   const draft = useRef<PasteDraft>({ url: '', text: '' });
   const clearSeen = useRef(clearSignal);
   const { backdropStyle, sheetStyle } = useSheetAnimation(visible);
+  /**
+   * 시트가 닫힌 **뒤에** 실행할 일(예: 캡처로 담기 열기).
+   *
+   * iOS 에서 Modal 을 닫는 같은 프레임에 다음 전체화면을 열면, 닫히던 빈 모달 창이
+   * 위에 남아 새 화면의 터치(캡처 화면 X 등)를 삼킨다. 그래서 iOS 는 Modal 의
+   * `onDismiss`, 안드로이드는 짧은 지연(180ms)으로 한 박자 뒤에 연다.
+   */
+  const pendingAfterClose = useRef<(() => void) | null>(null);
+  const runPendingAfterClose = useCallback(() => {
+    const action = pendingAfterClose.current;
+    pendingAfterClose.current = null;
+    action?.();
+  }, []);
+  const afterClose = useCallback(
+    (action: () => void) => {
+      pendingAfterClose.current = action;
+      onClose();
+      setTimeout(runPendingAfterClose, Platform.OS === 'ios' ? 500 : 180);
+    },
+    [onClose, runPendingAfterClose],
+  );
 
   // 마지막 입력을 되살린다(앱을 다시 열어도 유지). 읽지 못하면 빈 칸으로 시작한다.
   useEffect(() => {
@@ -196,7 +217,13 @@ export function PasteLinkSheet({
   const sources = SUPPORTED_SOURCES.map((source) => source.label).join(' · ');
 
   return (
-    <Modal visible={visible} animationType="none" transparent onRequestClose={onClose}>
+    <Modal
+      visible={visible}
+      animationType="none"
+      transparent
+      onRequestClose={onClose}
+      onDismiss={runPendingAfterClose}
+    >
       <View style={styles.root}>
         <Animated.View style={[styles.backdrop, backdropStyle]}>
           <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="닫기" />
@@ -333,10 +360,7 @@ export function PasteLinkSheet({
                 <PressableScale
                   accessibilityRole="button"
                   accessibilityLabel="캡처(스크린샷) 여러 장으로 담기"
-                  onPress={() => {
-                    onClose();
-                    onOpenCapture();
-                  }}
+                  onPress={() => afterClose(() => onOpenCapture())}
                   style={styles.captureLink}
                 >
                   <Ionicons name="images-outline" size={16} color={colors.inkSoft} />

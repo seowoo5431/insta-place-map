@@ -21,6 +21,7 @@ import { PeanutCharacter } from '../components/PeanutCharacter';
 import { PressableScale } from '../components/PressableScale';
 import { TagEditor } from '../components/TagEditor';
 import { colors, radius, spacing, typography } from '../theme';
+import { closeCapture } from '../utils/captureClose';
 import { confirmAction } from '../utils/confirmAction';
 import { useAndroidBack } from '../hooks/useAndroidBack';
 import { milestoneForSave, type SaveMilestone } from '../utils/milestones';
@@ -203,33 +204,47 @@ export function CaptureBatchScreen({ api, tagVocabulary = [], onClose, onSaved }
     reset();
   }, [hasEdits, reset, step]);
 
-  /** 닫기/뒤로가기: 읽는 중이면 서버 요청부터 끊는다(닫아도 요청이 계속 돌던 버그). */
-  const requestClose = useCallback(() => {
-    abortRef.current?.abort();
+  /**
+   * 실제로 닫기: 읽는 중이면 서버 요청을 끊고, **어떤 경우에도 화면을 닫는다**.
+   * (예전엔 abort가 먼저 실행돼 취소 쪽 예외가 나면 닫기가 통째로 건너뛰어졌다.)
+   */
+  const reallyClose = useCallback(() => {
+    const controller = abortRef.current;
     abortRef.current = null;
-    onClose();
+    closeCapture(() => controller?.abort(), onClose);
   }, [onClose]);
+
+  /**
+   * X·기기 뒤로가기: 검토 중 고친 카드가 있으면 **조용히 버리지 않고** 한 번 묻는다.
+   * (예전엔 닫기만 확인 없이 지나가 상호명·태그를 고친 사람이 그대로 잃었다.)
+   */
+  const requestClose = useCallback(() => {
+    if (step === 'review' && hasEdits) {
+      confirmAction({
+        title: '고친 내용을 버릴까요?',
+        message: '고른 캡처와 고친 상호명·태그가 사라져요.',
+        confirmLabel: '나가기',
+        onConfirm: reallyClose,
+      });
+      return;
+    }
+    reallyClose();
+  }, [hasEdits, reallyClose, step]);
 
   useAndroidBack(requestClose);
 
   const count = savableCount(reviews);
 
   return (
-    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.screen}>
-      <View style={[styles.header, { paddingTop: insets.top + spacing.sm }]}>
-        <View style={styles.headerText}>
-          <Text style={styles.title}>캡처로 담기</Text>
-          <Text style={styles.subtitle}>스크린샷 최대 {MAX_CAPTURES}장을 한 번에</Text>
-        </View>
-        <Pressable accessibilityRole="button" accessibilityLabel="닫기" onPress={requestClose} style={styles.close}>
-          <Ionicons name="close" size={20} color={colors.inkSoft} />
-        </Pressable>
-      </View>
-
-      <ScrollView
-        contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + 150 }]}
-        keyboardShouldPersistTaps="handled"
-      >
+    <View style={styles.screen}>
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.screen}>
+        <ScrollView
+          contentContainerStyle={[
+            styles.body,
+            { paddingTop: insets.top + 72, paddingBottom: insets.bottom + 150 },
+          ]}
+          keyboardShouldPersistTaps="handled"
+        >
         {step === 'pick' ? (
           <View style={styles.heroCard}>
             <PeanutCharacter state="idle" size={96} animated />
@@ -392,14 +407,14 @@ export function CaptureBatchScreen({ api, tagVocabulary = [], onClose, onSaved }
               <Text style={styles.hint}>{result.failed[0]?.message ?? '일부 카드는 저장하지 못했어요.'}</Text>
             ) : null}
             <View style={styles.doneActions}>
-              <Button label="지도에서 보기" onPress={onClose} icon="map-outline" />
+              <Button label="지도에서 보기" onPress={reallyClose} icon="map-outline" />
               <Button label="더 담기" onPress={reset} variant="secondary" icon="add" />
             </View>
           </View>
         ) : null}
-      </ScrollView>
+        </ScrollView>
 
-      {step === 'review' ? (
+        {step === 'review' ? (
         <View style={[styles.footer, { paddingBottom: insets.bottom + spacing.sm }]}>
           {message ? <Text style={styles.notice}>{message}</Text> : null}
           <Button
@@ -414,27 +429,59 @@ export function CaptureBatchScreen({ api, tagVocabulary = [], onClose, onSaved }
             <Text style={styles.textLinkText}>다시 고르기</Text>
           </PressableScale>
         </View>
-      ) : null}
-    </KeyboardAvoidingView>
+        ) : null}
+      </KeyboardAvoidingView>
+
+      {/*
+        닫기 X는 스크롤·키보드 레이어 **위**에 고정한다. 예전엔 스크롤과 같은 흐름의
+        36px 버튼이라 상단에서 터치가 스크롤/안전영역에 먹혀 화면이 안 닫혔다.
+        box-none 이라 빈 곳은 스크롤을 막지 않고, X만 44px + hitSlop 으로 받는다.
+      */}
+      <View
+        style={[styles.header, { paddingTop: insets.top + spacing.sm }]}
+        pointerEvents="box-none"
+      >
+        <View style={styles.headerText} pointerEvents="none">
+          <Text style={styles.title}>캡처로 담기</Text>
+          <Text style={styles.subtitle}>스크린샷 최대 {MAX_CAPTURES}장을 한 번에</Text>
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="캡처로 담기 닫기"
+          hitSlop={12}
+          onPress={requestClose}
+          style={styles.close}
+        >
+          <Ionicons name="close" size={22} color={colors.inkSoft} />
+        </Pressable>
+      </View>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   header: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 20,
+    elevation: 20,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
     paddingHorizontal: spacing.screen,
     paddingBottom: spacing.sm,
+    backgroundColor: colors.bg,
   },
   headerText: { flex: 1, gap: 2 },
   title: { ...typography.title, color: colors.ink },
   subtitle: { ...typography.small, color: colors.inkSoft },
   close: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.card,

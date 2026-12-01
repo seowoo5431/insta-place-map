@@ -8,6 +8,7 @@ import os
 import time
 import uuid
 from contextlib import asynccontextmanager
+from datetime import date
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -20,6 +21,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import __version__, auth, db, invite_page, legal, privacy, share_page
 from .models import (
+    PARTY_THEMES,
     AdFreeVerifyRequest,
     AppleLoginRequest,
     BatchCreateRequest,
@@ -34,6 +36,7 @@ from .models import (
     PartyCreate,
     PartyJoinRequest,
     PartyPlaceCreate,
+    PartyUpdate,
     PartyVoteRequest,
     PinCommentCreate,
     PinLikeRequest,
@@ -1446,19 +1449,52 @@ def _party_share_text(party: dict[str, Any], member_count: int, base_url: str | 
     return "\n".join(lines)
 
 
-def _party_summary(party: dict[str, Any], base_url: str | None = None) -> dict[str, Any]:
+def _party_range_error(meet_date: str | None, end_date: str | None) -> str | None:
+    """만나는 날·끝나는 날 규칙. 문제가 있으면 사용자 문구를 돌려준다.
+
+    - 끝나는 날이 있으면 시작일도 있어야 한다(시작 없이 끝만 있을 수 없다).
+    - 둘 다 `YYYY-MM-DD`면 끝 ≥ 시작. 예년 무료 입력(예: `12/5 오후 3시`)은 버린다.
+    """
+    if not end_date:
+        return None
+    if not meet_date:
+        return "끝나는 날은 만나는 날을 먼저 정해야 해요."
+    try:
+        start = date.fromisoformat(meet_date[:10])
+        end = date.fromisoformat(end_date[:10])
+    except ValueError:
+        return None
+    if end < start:
+        return "끝나는 날은 만나는 날과 같거나 그 뒤여야 해요."
+    return None
+
+
+def _party_summary(
+    party: dict[str, Any],
+    base_url: str | None = None,
+    photos: list[dict[str, Any]] | None = None,
+    photo_count: int | None = None,
+    top_place: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     base = (base_url or "").rstrip("/")
+    photo_list = photos or []
     summary = {
         "id": party["id"],
         "invite_code": party["invite_code"],
         "title": party["title"],
+        "theme": party.get("theme"),
         "memo": party.get("memo"),
         "meet_date": party.get("meet_date"),
+        "end_date": party.get("end_date"),
         "created_at": party["created_at"],
         "member_count": party["member_count"],
         "place_count": party["place_count"],
         "is_member": bool(party.get("is_member")),
         "deep_link": f"pinmap://party/{party['invite_code']}",
+        # 추억 목록: 후보 장소의 사진을 그대로 모은다(새 업로드 없음).
+        "cover_photo": photo_list[0] if photo_list else None,
+        "photo_count": int(photo_count if photo_count is not None else len(photo_list)),
+        "top_place": top_place,
         "share_text": _party_share_text(party, party["member_count"], base_url),
     }
     if base:
@@ -1505,9 +1541,17 @@ def _party_detail(
         others.extend(places)
     match = party_match.match_places(my_places, others) if ctx.owner_id else None
 
-    summary = _party_summary({**party, "is_member": is_member}, base_url)
+    photos = db.party_photos([party["id"]]).get(party["id"], [])
+    summary = _party_summary(
+        {**party, "is_member": is_member},
+        base_url,
+        photos=photos,
+        photo_count=db.party_photo_count(party["id"]),
+        top_place=db.party_top_places([party["id"]]).get(party["id"]),
+    )
     return {
         **summary,
+        "photos": photos,
         "viewer": {
             "authenticated": bool(ctx.owner_id),
             "is_member": is_member,
@@ -1532,27 +1576,86 @@ def create_party(
     request: Request,
     ctx: Annotated[auth.AuthContext, Depends(auth_context)],
 ) -> dict[str, Any]:
-    """파티(모임)를 만들고 초대 코드를 발급한다. 만든 사람은 바로 첫 멤버가 된다."""
+    """파티(모임)를 만들고 초대 코드를 발급한다. 만든 사람은 바로 첫 멤버가 된다.
+
+    테마 칩 하나로 바로 만들 수 있게 이름·날짜·메모는 모두 선택이다. 이름이 없으면
+    `데이트 파티` / `12월 2일 파티`처럼 서버가 채운다.
+    """
     user = require_user(ctx)
+    title = payload.title or db.default_party_title(payload.theme)
+    range_error = _party_range_error(payload.meet_date, payload.end_date)
+    if range_error:
+        raise api_error(400, "invalid_date_range", range_error)
     party = db.create_party(
         owner_id=user["id"],
-        title=payload.title,
+        title=title,
+        theme=payload.theme,
         memo=payload.memo,
         meet_date=payload.meet_date,
+        end_date=payload.end_date,
         display_name=user.get("display_name"),
     )
     return _party_detail(party, ctx, base_url=str(request.base_url))
 
 
+@app.patch("/api/parties/{code}", tags=["party"])
+def update_party(
+    code: str,
+    payload: PartyUpdate,
+    request: Request,
+    ctx: Annotated[auth.AuthContext, Depends(auth_context)],
+) -> dict[str, Any]:
+    """파티 이름·테마·메모·만나는 날을 고伽다. 만든 사람만 바꿀 수 있다."""
+    party = _party_code_or_404(code)
+    user = require_user(ctx)
+    if party.get("owner_id") != user["id"]:
+        raise api_error(403, "not_owner", "파티를 만든 사람만 이름·날짜를 바꿀 수 있어요.")
+    sent = payload.model_dump(exclude_unset=True)
+    if "title" in sent and not sent["title"]:
+        raise api_error(400, "empty_title", "파티 이름을 비울 수는 없어요.")
+    changes: dict[str, Any] = {}
+    if "title" in sent:
+        changes["title"] = sent["title"][:60]
+    if "theme" in sent:
+        changes["theme"] = sent["theme"]
+    if "memo" in sent:
+        changes["memo"] = sent["memo"]
+    if "meet_date" in sent:
+        changes["meet_date"] = sent["meet_date"]
+    if "end_date" in sent:
+        changes["end_date"] = sent["end_date"]
+    range_error = _party_range_error(
+        changes.get("meet_date", party.get("meet_date")),
+        changes.get("end_date", party.get("end_date")),
+    )
+    if range_error:
+        raise api_error(400, "invalid_date_range", range_error)
+    refreshed = db.update_party(party["id"], changes) or party
+    return {**_party_detail(refreshed, ctx, base_url=str(request.base_url)), "updated": True}
+
+
 @app.get("/api/parties", tags=["party"])
 def list_parties(
-    request: Request, ctx: Annotated[auth.AuthContext, Depends(auth_context)]
+    request: Request,
+    ctx: Annotated[auth.AuthContext, Depends(auth_context)],
+    theme: str | None = Query(default=None, max_length=20, description="테마 필터(데이트·친구·가족·회사·여행·기타)"),
 ) -> dict[str, Any]:
-    """내가 만들었거나 참여한 파티 목록(최신 순)."""
+    """내가 만들었거나 참여한 파티 목록(최신 순). `theme`으로 테마만 걸러 볼 수 있다."""
     user = require_user(ctx)
     base_url = str(request.base_url)
+    if theme and theme not in PARTY_THEMES:
+        raise api_error(400, "invalid_theme", "테마는 데이트·친구·가족·회사·여행·기타 중 하나여야 해요.")
+    rows = db.list_parties(user["id"], theme=theme)
+    photo_map = db.party_photos([party["id"] for party in rows])
+    top_map = db.party_top_places([party["id"] for party in rows])
     items = [
-        _party_summary({**party, "is_member": True}, base_url) for party in db.list_parties(user["id"])
+        _party_summary(
+            {**party, "is_member": True},
+            base_url,
+            photos=photo_map.get(party["id"], []),
+            top_place=top_map.get(party["id"]),
+        )
+        for party in rows
     ]
     return {"items": items, "total": len(items)}
 

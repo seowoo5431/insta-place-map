@@ -14,14 +14,25 @@ type ExtraConfig = {
   googleRedirectUri?: string;
 };
 
+/** 실서버 주소. 프리뷰·배포 번들에서 `extra.apiBaseUrl`이 비어도 여기로 간다. */
+export const PRODUCTION_API_BASE_URL = 'https://pinmap-api.onrender.com';
+
+// 실기기에서 열리면 안 되는 개발용 주소(시뮬레이터·에뮬레이터의 localhost).
+const LOCAL_BASE_URL = /^https?:\/\/(localhost|127\.0\.0\.1|10\.0\.2\.2)(:\d+)?(\/|$)/i;
+
 /**
  * 개발 중 기본 API 주소.
  * - iOS 시뮬레이터: localhost 그대로 사용 가능
  * - Android 에뮬레이터: 10.0.2.2 가 호스트 머신
  * - 실기기(아이폰·갤럭시): `PINMAP_API_URL=http://<PC의 LAN IP>:8000` 로 빌드해야 한다.
+ *
+ * **프리뷰·배포 번들(=`__DEV__` false)에서는 절대 localhost로 떨어지지 않는다.**
+ * 예전에 env 주입이 빠진 프리뷰가 `http://127.0.0.1:8000`을 조용히 써서 모든 API가
+ * "네트워크에 연결하지 못했어요"로 실패했다. 그래서 배포 번들의 기본값은 실서버다.
  */
 function defaultBaseUrl(): string {
-  if (Platform.OS === 'android' && __DEV__) return 'http://10.0.2.2:8000';
+  if (!__DEV__) return PRODUCTION_API_BASE_URL;
+  if (Platform.OS === 'android') return 'http://10.0.2.2:8000';
   return 'http://127.0.0.1:8000';
 }
 
@@ -31,7 +42,15 @@ function fromExpoConfig(): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null;
 }
 
-export const API_BASE_URL: string = (fromExpoConfig() ?? defaultBaseUrl()).replace(/\/+$/, '');
+function resolveBaseUrl(): string {
+  const configured = fromExpoConfig();
+  if (!configured) return defaultBaseUrl();
+  // 로컬 주소가 그대로 실려 나간 프리뷰도 실서버로 구제한다(개발 중에는 그대로).
+  if (!__DEV__ && LOCAL_BASE_URL.test(configured)) return PRODUCTION_API_BASE_URL;
+  return configured;
+}
+
+export const API_BASE_URL: string = resolveBaseUrl().replace(/\/+$/, '');
 
 /** AdMob 광고 슬롯 사용 여부(`PINMAP_ADMOB_ENABLED=true`, 기본 false). false면 '광고 없는 클린 모드' 안내만 보인다. */
 export const ADMOB_ENABLED: boolean = (Constants.expoConfig?.extra as ExtraConfig | undefined)?.admobEnabled === true;
