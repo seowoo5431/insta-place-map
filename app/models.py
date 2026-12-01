@@ -33,6 +33,7 @@ class PlaceBase(BaseModel):
     coord_accuracy: Literal["exact", "approx", "manual"] | None = None
     source_url: str | None = None
     source_text: str | None = None
+    station: str | None = Field(default=None, max_length=60)
 
     @field_validator("name")
     @classmethod
@@ -77,6 +78,7 @@ class PlaceUpdate(BaseModel):
     lng: float | None = Field(default=None, ge=-180, le=180)
     coord_accuracy: Literal["exact", "approx", "manual"] | None = None
     source_url: str | None = None
+    station: str | None = Field(default=None, max_length=60)
 
     @field_validator("tags")
     @classmethod

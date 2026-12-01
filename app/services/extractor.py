@@ -12,6 +12,7 @@ import html
 import re
 from collections.abc import Callable
 from typing import Any
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from . import geocode
 from .geocode import normalize_region
@@ -63,21 +64,42 @@ INSTAGRAM_URL_PATTERN = re.compile(
     r"https?://(?:www\.)?instagram\.com/(?:p|reel|reels|tv)/([A-Za-z0-9_-]+)", re.I
 )
 
+# 공유·추적용 쿼리. 인스타 링크에서는 통째로 버리고, 다른 링크에서는 이 키만 지운다.
+TRACKING_PARAMS = {
+    "igsh", "igshid", "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content",
+    "hl", "img_index", "fbclid", "gclid", "si", "ref", "ref_src", "feature",
+}
+
+# 지하철역 추출. "지역/무역/번역" 처럼 역으로 끝나는 일반 단어는 제외한다.
+LINE_PATTERN = re.compile(
+    r"([1-9]호선|경의중앙선|수인분당선|신분당선|경춘선|공항철도|서해선|신림선|우이신설선|김포골드라인)"
+)
+STATION_PATTERN = re.compile(r"([가-힣][가-힣0-9]{1,8}역)(?:\s*([1-9]\d?)\s*번\s*출구)?")
+STATION_BLACKLIST = {
+    "지역", "무역", "번역", "교육", "광역", "전역", "하역", "본역", "업역",
+    "지하철역", "기차역", "버스역", "환승역", "정류장",
+}
+
 NAME_LABEL_PATTERNS = [
     re.compile(r"(?:상호명|상호|가게\s*이름|가게명|매장명|업체명|이름)\s*[:：\-]\s*(.+)$", re.M),
     re.compile(r"(?:상호명|상호|가게\s*이름|가게명|매장명|업체명)\s+(.{2,25})$", re.M),
 ]
 QUOTED_PATTERN = re.compile(r"['\"“”‘’]([^'\"“”‘’\n]{2,24})['\"“”‘’]")
 _SIDO = "서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주"
+_DISTRICT_PART = r"(?:\s+[가-힣]{1,10}(?:시|군|구)){0,3}"
 ADDRESS_PATTERNS = [
-    # 도로명 주소: "서울 성동구 성수이로 78"
-    re.compile(rf"((?:{_SIDO})(?:\s+[가-힣]{{1,10}}(?:구|군|시))?\s+[가-힣0-9]{{2,15}}(?:로|길)\s*\d{{1,5}}(?:-\d{{1,5}})?)"),
+    # 도로명 + 층: "서울 성동구 성수이로 78 2층"
+    re.compile(
+        rf"((?:{_SIDO}){_DISTRICT_PART}\s+[가-힣0-9]{{2,15}}(?:로|길)\s*\d{{1,5}}(?:-\d{{1,5}})?\s*\d{{1,3}}층)"
+    ),
+    # 도로명 주소: "서울 성동구 성수이로 78", "경기 성남시 분당구 판교역로 235"
+    re.compile(rf"((?:{_SIDO}){_DISTRICT_PART}\s+[가-힣0-9]{{2,15}}(?:로|길)\s*\d{{1,5}}(?:-\d{{1,5}})?)"),
     # 지번 주소: "서울 마포구 연남동 123-4"
-    re.compile(rf"((?:{_SIDO})(?:\s+[가-힣]{{1,10}}(?:구|군|시))\s+[가-힣]{{1,10}}(?:동|읍|면)\s*\d{{1,5}}(?:-\d{{1,5}})?)"),
+    re.compile(rf"((?:{_SIDO}){_DISTRICT_PART}\s+[가-힣]{{1,10}}(?:동|읍|면)\s*\d{{1,5}}(?:-\d{{1,5}})?)"),
 ]
 PRICE_PATTERN = re.compile(
-    r"([가-힣A-Za-z0-9][가-힣A-Za-z0-9\s·&+()]{0,18}?)\s*[:·\-]?\s*"
-    r"(?:₩|￦)?\s*(\d{1,3}(?:,\d{3})+|\d{3,7})\s*(?:원|won|KRW)?",
+    r"([가-힣A-Za-z0-9][가-힣A-Za-z0-9 \t·&+()]{0,18}?)[ \t]*[:·\-]?[ \t]*"
+    r"(?:₩|￦)?[ \t]*(\d{1,3}(?:,\d{3})+|\d{3,7})[ \t]*(?:원|won|KRW)?",
     re.I,
 )
 
@@ -91,6 +113,47 @@ def _clean_emoji(text: str) -> str:
 
 def _squash(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
+
+
+# --------------------------------------------------------------------------- #
+# 0. 링크 정규화
+# --------------------------------------------------------------------------- #
+def normalize_instagram_url(url: str | None) -> str:
+    """인스타 링크를 `https://www.instagram.com/{p|reel|tv}/{code}/` 형태로 정리한다.
+
+    `?igsh=...`, `utm_*` 같은 공유·추적 쿼리를 지우고, `m.instagram.com`·`/reels/` 표기를
+    정규 표기로 바꾼다. 인스타가 아닌 링크는 추적 파라미터만 제거한다.
+    """
+    raw = (url or "").strip()
+    if not raw:
+        return ""
+    if not re.match(r"^https?://", raw, re.I):
+        raw = f"https://{raw.lstrip('/')}"
+    try:
+        parts = urlsplit(raw)
+    except ValueError:
+        return raw
+    host = (parts.netloc or "").lower()
+    if host.startswith("m."):
+        host = host[2:]
+    if host == "instagr.am":
+        host = "instagram.com"
+
+    if not host.endswith("instagram.com"):
+        query = urlencode(
+            [(key, value) for key, value in parse_qsl(parts.query, keep_blank_values=True) if key.lower() not in TRACKING_PARAMS]
+        )
+        return urlunsplit((parts.scheme or "https", parts.netloc, parts.path, query, ""))
+
+    match = re.match(r"^/(p|reel|reels|tv)/([A-Za-z0-9_-]+)", parts.path or "")
+    if match:
+        kind = "reel" if match.group(1).lower() == "reels" else match.group(1).lower()
+        return f"https://www.instagram.com/{kind}/{match.group(2)}/"
+
+    clean_path = "/" + (parts.path or "").strip("/")
+    if clean_path != "/" and not clean_path.endswith("/"):
+        clean_path += "/"
+    return f"https://www.instagram.com{clean_path}"
 
 
 # --------------------------------------------------------------------------- #
@@ -439,6 +502,49 @@ def _address_from(text: str) -> str | None:
     return None
 
 
+def _station_from(text: str) -> dict[str, str | None]:
+    """"2호선 성수역 3번 출구" 같은 지하철 정보를 찾는다."""
+    for match in STATION_PATTERN.finditer(text):
+        name = match.group(1)
+        if name in STATION_BLACKLIST or len(name) < 2:
+            continue
+        prefix = text[max(0, match.start(1) - 2): match.start(1)]
+        if prefix.endswith("지하철") or prefix.endswith("기차"):
+            continue
+        # "판교역로"처럼 도로명에 섞인 "역"은 역이 아니다.
+        if text[match.end(): match.end() + 1] in ("로", "길"):
+            continue
+        window = text[max(0, match.start() - 12): match.start()]
+        line_match = LINE_PATTERN.search(window) or LINE_PATTERN.search(text[max(0, match.start() - 2): match.end() + 12])
+        exit_number = match.group(2)
+        return {
+            "station": name,
+            "line": line_match.group(1) if line_match else None,
+            "exit": f"{exit_number}번 출구" if exit_number else None,
+        }
+    return {"station": None, "line": None, "exit": None}
+
+
+def _station_label(info: dict[str, str | None]) -> str | None:
+    parts = [part for part in (info.get("line"), info.get("station"), info.get("exit")) if part]
+    return " ".join(parts) or None
+
+
+def _price_range_from(menus: list[dict[str, Any]]) -> dict[str, Any] | None:
+    prices = [item["price"] for item in menus if isinstance(item.get("price"), int)]
+    if not prices:
+        return None
+    low, high = min(prices), max(prices)
+    label = f"{low:,}원" if low == high else f"{low:,}~{high:,}원"
+    return {
+        "min": low,
+        "max": high,
+        "avg": round(sum(prices) / len(prices)),
+        "count": len(prices),
+        "label": label,
+    }
+
+
 # --------------------------------------------------------------------------- #
 # 3. 공개 API
 # --------------------------------------------------------------------------- #
@@ -450,7 +556,7 @@ def extract_place(
 ) -> dict[str, Any]:
     fetcher = fetcher or fetch_page_meta
     warnings: list[str] = []
-    source_url = url.strip() if url else None
+    source_url = (normalize_instagram_url(url) or None) if url else None
     raw_text = (text or "").strip()
 
     fetched_source = "none"
@@ -522,6 +628,9 @@ def extract_place(
     tags = _tags_from(raw_text, hashtags, category)
     summary = _summary_from(raw_text, name, region, category)
     address = _address_from(body)
+    station_info = _station_from(raw_text)
+    station = _station_label(station_info)
+    price_range = _price_range_from(menus)
 
     lat, lng, accuracy = geocode.geocode(name, region, address, allow_network=allow_network)
 
@@ -553,6 +662,16 @@ def extract_place(
     if accuracy != "exact":
         needs_review.append("coords")
 
+    confidence_breakdown = {
+        "name": round(0.35 * name_conf, 2),
+        "region": 0.15 if region else 0.0,
+        "category": round(0.2 * category_conf, 2),
+        "menus": 0.15 if menus else 0.0,
+        "tags": round(0.1 * (min(len(tags), 3) / 3), 2),
+        "coords": 0.05 if lat is not None else 0.0,
+        "text_penalty": 0.75 if seek_text else 1.0,
+    }
+
     if name_conf < 0.6:
         warnings.append("가게명을 확신하기 어려워요. 초안을 확인하고 고쳐 주세요.")
     if not region:
@@ -569,6 +688,8 @@ def extract_place(
         "lat": lat,
         "lng": lng,
         "coord_accuracy": accuracy,
+        "station": station,
+        "price_range": price_range,
         "source_url": source_url,
         "source_text": raw_text or None,
     }
@@ -586,6 +707,9 @@ def extract_place(
             "matched_district": region,
             "hashtags": hashtags[:10],
             "og_title": meta.get("og:title"),
+            "station_line": station_info.get("line"),
+            "station_exit": station_info.get("exit"),
+            "confidence_breakdown": confidence_breakdown,
         },
         "needs_review": needs_review,
         "seek_text": seek_text,

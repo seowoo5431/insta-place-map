@@ -130,3 +130,90 @@ def test_phone_numbers_are_not_menus():
 )
 def test_region_normalization(region, expected):
     assert extractor.normalize_region(region) == expected
+
+
+# --------------------------------------------------------------------------- #
+# 인스타 링크 정규화
+# --------------------------------------------------------------------------- #
+@pytest.mark.parametrize(
+    "raw,expected",
+    [
+        (
+            "https://www.instagram.com/p/Cabc123/?igsh=MWpx&utm_source=ig_web_copy_link",
+            "https://www.instagram.com/p/Cabc123/",
+        ),
+        ("https://instagram.com/reel/Cxyz789?igsh=abc", "https://www.instagram.com/reel/Cxyz789/"),
+        ("https://www.instagram.com/reels/Cxyz789/", "https://www.instagram.com/reel/Cxyz789/"),
+        ("https://m.instagram.com/p/Cabc123/", "https://www.instagram.com/p/Cabc123/"),
+        ("instagram.com/p/Cabc123", "https://www.instagram.com/p/Cabc123/"),
+        ("https://www.instagram.com/p/Cabc123", "https://www.instagram.com/p/Cabc123/"),
+        ("https://www.instagram.com/tv/Ctv123/?utm_medium=copy_link", "https://www.instagram.com/tv/Ctv123/"),
+    ],
+)
+def test_normalize_instagram_url(raw, expected):
+    assert extractor.normalize_instagram_url(raw) == expected
+
+
+def test_normalize_url_strips_tracking_for_other_sites():
+    assert extractor.normalize_instagram_url("https://blog.naver.com/post/1?utm_source=x&id=2") == (
+        "https://blog.naver.com/post/1?id=2"
+    )
+    assert extractor.normalize_instagram_url("") == ""
+
+
+def test_extract_stores_normalized_source_url():
+    def fetcher(url: str):
+        return {
+            "ok": True,
+            "status": 200,
+            "meta": {"og:description": '1,234 likes - 어니언 (@onion) on Instagram: "성수동 어니언 성수 팡도르 7,000원 #데이트"'},
+            "html": "",
+        }
+
+    result = extractor.extract_place(
+        url="https://www.instagram.com/reels/Cabc123/?igsh=xyz", fetcher=fetcher, allow_network=False
+    )
+    assert result["draft"]["source_url"] == "https://www.instagram.com/reel/Cabc123/"
+    assert result["signals"]["is_instagram"] is True
+
+
+# --------------------------------------------------------------------------- #
+# 지하철역·가격대·주소 보강
+# --------------------------------------------------------------------------- #
+def test_station_and_price_range_are_extracted():
+    caption = """📍성수동 어니언 성수
+2호선 성수역 3번 출구에서 3분
+팡도르 7,000원 / 크림라떼 9,000원
+#성수카페 #데이트"""
+    result = _extract(text=caption)
+    draft = result["draft"]
+
+    assert draft["station"] == "2호선 성수역 3번 출구"
+    assert result["signals"]["station_line"] == "2호선"
+    assert result["signals"]["station_exit"] == "3번 출구"
+    assert draft["price_range"]["min"] == 7000
+    assert draft["price_range"]["max"] == 9000
+    assert draft["price_range"]["label"] == "7,000~9,000원"
+
+
+def test_station_ignores_non_station_words():
+    draft = _extract(text="📍성수동 어니언 성수\n지역 맛집 무역센터 근처 번역 서비스")["draft"]
+    assert draft["station"] is None
+    assert draft["price_range"] is None
+
+
+def test_road_address_with_city_and_district():
+    caption = """📍판교 카페 테스트
+경기 성남시 분당구 판교역로 235 2층
+아메리카노 5,000원"""
+    draft = _extract(text=caption)["draft"]
+    assert draft["address"] == "경기 성남시 분당구 판교역로 235 2층"
+    assert draft["station"] is None  # "판교역로"는 역이 아니다
+
+
+def test_confidence_breakdown_is_reported():
+    signals = _extract(text=MARKER_CAPTION)["signals"]
+    breakdown = signals["confidence_breakdown"]
+    assert set(breakdown) == {"name", "region", "category", "menus", "tags", "coords", "text_penalty"}
+    assert breakdown["name"] > 0
+    assert breakdown["text_penalty"] == 1.0

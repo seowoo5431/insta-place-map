@@ -19,8 +19,9 @@ App Store 출시를 목표로, 웹에서 먼저 완성하고 iOS 앱(Expo) + Sha
 
 | 영역 | 내용 |
 |---|---|
-| 인스타 추출 | 공개 메타(og:description) 시도 → 로그인 벽이면 캡션 휴리스틱으로 폴백. 마커(`📍`), `상호명:`, `[지역] 이름`, 따옴표 이름, 지역명 선두 등 7단계 가게명 추정 |
-| 정규화 | 카테고리 5종 · 태그 16종 사전 · 메뉴+가격 파싱(`팡도르 7,000원`) · 한줄 소개 · 신뢰도(0~1)와 `needs_review` |
+| 인스타 추출 | 공개 메타(og:description) 시도 → 로그인 벽이면 캡션 휴리스틱으로 폴백. 마커(`📍`), `상호명:`, `[지역] 이름`, 따옴표 이름, 지역명 선두 등 7단계 가게명 추정. 링크는 `?igsh=`·`utm_*`를 지워 정규화 |
+| 정규화 | 카테고리 5종 · 태그 16종 사전 · 메뉴+가격 파싱(`팡도르 7,000원`) · 가격대(`7,000~9,000원`) · 가까운 지하철역 · 한줄 소개 · 신뢰도(0~1)·필드별 근거(`confidence_breakdown`)와 `needs_review` |
+| 장소 검색 | `/api/places/search`로 카카오 → 네이버 → Nominatim → 내장 사전 순 후보 검색. 초안 화면의 **"후보 위치 다시 찾기"**로 상호 단위 좌표·도로명 주소를 바로 채움. 결과는 SQLite TTL 캐시 |
 | 지도 | Leaflet + OSM 타일, 방문 전/완료 핀 구분, 이름표 자동 겹침 접기, 타일이 막히면 자체 도식 지도로 폴백 |
 | 리스트 | 태그·방문 상태 필터, 검색(이름·동네·메모), 최근/평점/이름 정렬 |
 | 개인화 | 별점(0~5), 방문 전/완료, 한줄 메모, 태그 편집, 장소 수정·삭제 |
@@ -53,7 +54,31 @@ make run
 | 변수 | 기본 | 설명 |
 |---|---|---|
 | `INSTA_PLACE_DB` | `app/data/places.db` | SQLite 파일 경로 |
-| `GEOCODE_PROVIDER` | `online` | `offline`이면 Nominatim 호출 없이 내장 좌표만 사용(테스트 기본) |
+| `GEOCODE_PROVIDER` | `auto` | `auto` \| `kakao` \| `naver` \| `nominatim` \| `offline`. `offline`이면 외부 지오코딩 호출 없이 내장 좌표만 사용(테스트 기본) |
+| `KAKAO_REST_API_KEY` | – | 카카오 developers REST API 키(상호명·도로명주소·전화번호·카카오맵 URL) |
+| `NAVER_CLIENT_ID` / `NAVER_CLIENT_SECRET` | – | 네이버 developers 지역 검색 키(카카오 실패 시 폴백) |
+| `GEOCODE_CACHE_TTL` | `604800` | 지오코딩 캐시 TTL(초, SQLite `geocode_cache`) |
+| `PLACE_SEARCH_RATE_LIMIT` | `5` | `/api/places/search` 분당 한도(초과 시 `429` + `Retry-After`) |
+| `NOMINATIM_MIN_INTERVAL` | `1.0` | Nominatim 최소 호출 간격(초) |
+
+### 카카오·네이버 장소 검색 키 설정
+
+```bash
+# 카카오: https://developers.kakao.com → 내 애플리케이션 → 앱 키 → REST API 키
+export KAKAO_REST_API_KEY="발급받은_REST_API_키"
+
+# 네이버: https://developers.naver.com → 애플리케이션 등록 → 검색 API
+#   사용 API: "검색", 비로그인 오픈 API 서비스 환경: "WEB 설정"
+export NAVER_CLIENT_ID="발급받은_클라이언트_ID"
+export NAVER_CLIENT_SECRET="발급받은_클라이언트_시크릿"
+
+# 둘 다 없으면 Nominatim → 내장 동네 사전으로 자동 폴백한다.
+export GEOCODE_PROVIDER=auto
+```
+
+- 키는 서버 환경변수로만 읽고 응답·로그·오류 메시지에 남기지 않는다.
+- `GEOCODE_PROVIDER=offline`이면 키가 있어도 외부 요청을 하지 않는다(테스트·CI).
+- Nominatim은 공개 인스턴스 예절(초당 1회, 식별 가능한 User-Agent, 결과 캐시, 화면에 OpenStreetMap 출처 표시)을 지킨다.
 
 ## 4. API 요약
 
@@ -69,6 +94,7 @@ make run
 | PATCH | `/api/places/{id}` | 별점·메모·상태·좌표 등 부분 수정 |
 | DELETE | `/api/places/{id}` | 삭제 |
 | POST | `/api/places/extract` | 인스타 URL/캡션 → 장소 초안 (`save=true`면 저장까지) |
+| GET | `/api/places/search` | `q`로 장소 후보 검색(카카오·네이버·Nominatim·내장 사전) |
 | GET | `/api/recommendations` | `mood`별 추천 3곳 + 이유 |
 
 ```bash
@@ -82,7 +108,7 @@ curl -s -X POST http://127.0.0.1:8000/api/places/extract \
 
 - 인스타그램은 **비로그인 요청에 로그인 벽**을 자주 내려보냅니다. 서버는 `og:description`을 시도하고, 실패하면 `warnings`에 이유를 적고 `seek_text: true`로 **캡션 붙여넣기**를 요청합니다. 추출 실패는 오류가 아니라 "한 번 더 손보면 되는 초안"으로 다뤄집니다.
 - 캡션 기반 추출은 정규식·사전 휴리스틱이라 100%가 아닙니다. 그래서 모든 필드를 **편집 가능한 폼**으로 보여 주고, 확신이 낮은 필드는 노란 테두리(`needs_review`)로 표시합니다.
-- 이미지에서 메뉴판을 읽는 OCR, 다중 게시물(캐러셀) 합치기, 카카오/네이버 지도 링크 해석은 다음 단계입니다.
+- 이미지에서 메뉴판을 읽는 OCR, 다중 게시물(캐러셀) 합치기, 카카오/네이버 지도 **공유 링크**(`map.kakao.com/link/…`) 파싱은 다음 단계입니다. 장소 **검색 API** 연동(이슈 #2)은 완료되어 상호명·도로명주소·좌표를 정확히 잡습니다.
 
 ## 6. 추천 로직
 
@@ -104,11 +130,11 @@ app/
   db.py                sqlite3 스키마·시드·CRUD
   models.py            pydantic v2 요청 모델(태그/카테고리 검증)
   services/
-    extractor.py       인스타 메타 + 한국어 캡션 파싱
-    geocode.py         상권 사전 130여 곳 + Nominatim(선택)
+    extractor.py       인스타 메타·링크 정규화 + 한국어 캡션 파싱
+    geocode.py         카카오·네이버·Nominatim·동네 사전 체인 + TTL 캐시
     recommender.py     기분·취향 점수와 이유
   static/              index.html · app.css · app.js (빌드 없음)
-tests/                 35 tests (API·추출기·추천)
+tests/                 67 tests (API·추출기·지오코딩·추천)
 docs/                  api.md · product-spec.md · ios-app-store-roadmap.md · preview.png
 .github/               CI, 이슈/PR 템플릿
 ```
@@ -123,11 +149,12 @@ make lint     # ruff check app tests
 현재 결과(로컬, 네트워크 없이):
 
 ```
-35 passed in 3.29s
-커버리지 89%  (app/db 89 · main 90 · models 93 · extractor 92 · recommender 97 · geocode 62)
+67 passed in 3.36s
+커버리지 89%  (app/db 91 · main 90 · models 93 · extractor 91 · geocode 82 · recommender 97)
 ```
 
 테스트는 임시 SQLite(`tmp_path`)와 오프라인 지오코딩을 써서 **네트워크 없이** 돌아갑니다.
+카카오·네이버·Nominatim 응답은 픽스처로 고정하고 HTTP 함수만 대체합니다(`tests/test_geocode.py`).
 
 ## 9. GitHub 활용
 
@@ -145,7 +172,7 @@ make lint     # ruff check app tests
 ## 11. 개인정보
 
 - 저장 내역은 **내 기기/서버의 SQLite 파일**에만 있습니다. 계정·광고·분석 SDK 없음.
-- 외부로 나가는 요청은 두 가지뿐입니다: (1) 붙여넣은 링크의 공개 메타 조회, (2) 좌표를 찾기 위한 Nominatim 질의(가게명·지역). `GEOCODE_PROVIDER=offline`이면 (2)도 하지 않습니다.
+- 외부로 나가는 요청은 세 가지뿐입니다: (1) 붙여넣은 링크의 공개 메타 조회, (2) 장소 검색(카카오·네이버 — 키를 넣은 경우에만), (3) Nominatim 질의(가게명·지역). `GEOCODE_PROVIDER=offline`이면 (2)(3)을 하지 않습니다. API 키는 서버 환경변수에만 있고 화면·응답에 나오지 않습니다.
 - 화면의 첫 데이터는 **샘플**이며 `샘플` 배지로 구분됩니다. 실제 저장 내역과 섞이지 않게 `is_sample` 컬럼으로 관리합니다.
 
 ## 12. 알려진 한계 / 다음 할 일

@@ -1,20 +1,44 @@
-"""상권(동네) 사전과 좌표 매핑.
+"""장소 검색/지오코딩 프로바이더 체인.
 
-1) 내장 사전으로 즉시 근사 좌표를 잡는다(오프라인에서도 지도가 동작해야 하므로).
-2) 네트워크가 있으면 Nominatim으로 정확한 좌표를 한 번 더 시도한다.
-   - 실패/타임아웃은 조용히 무시하고 근사 좌표를 유지한다.
-   - `GEOCODE_PROVIDER=offline` 이면 외부 요청을 하지 않는다(테스트 기본값).
+`GEOCODE_PROVIDER` 환경변수로 체인을 고른다.
+
+- `auto`(기본): 키가 설정된 순서대로 카카오 → 네이버 → Nominatim → 오프라인 상권 사전
+- `kakao` / `naver` / `nominatim`: 지정한 프로바이더를 먼저 시도하고, 실패하면 나머지 체인으로 폴백
+- `offline`: 외부 요청을 전혀 하지 않고 내장 상권 사전만 사용(테스트·CI 기본)
+
+원칙
+1) 외부 API 키는 환경변수에서만 읽고, 응답·로그·오류 메시지에 남기지 않는다.
+2) 외부 호출은 3초 안에 끝내고, 실패(4xx/5xx/타임아웃)하면 다음 프로바이더로 넘어가며
+   사용자에게는 `warnings`로 이유를 알려 준다.
+3) 같은 질의는 SQLite `geocode_cache`(TTL) + 메모리 캐시로 재사용해 호출을 아낀다.
+4) 모든 프로바이더가 실패하면 내장 상권 사전의 근사 좌표(`approx`)로 지도가 계속 동작한다.
 """
 
 from __future__ import annotations
 
+import difflib
+import json
 import os
 import re
-from functools import lru_cache
+import time
+from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
 from typing import Any
+
+from .. import db
 
 USER_AGENT = "insta-place-map-mvp/0.1 (personal project; contact: dev@example.com)"
 NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
+KAKAO_KEYWORD_URL = "https://dapi.kakao.com/v2/local/search/keyword.json"
+KAKAO_ADDRESS_URL = "https://dapi.kakao.com/v2/local/search/address.json"
+NAVER_LOCAL_URL = "https://openapi.naver.com/v1/search/local.json"
+
+PROVIDER_ORDER = ("kakao", "naver", "nominatim", "offline")
+ONLINE_PROVIDERS = ("kakao", "naver", "nominatim")
+PROVIDER_SETTINGS = (*ONLINE_PROVIDERS, "auto", "offline", "online")
+HTTP_TIMEOUT = 3.0
+DEFAULT_CACHE_TTL = 7 * 24 * 3600
+DEFAULT_NOMINATIM_INTERVAL = 1.0
 
 # 동네/상권 -> (위도, 경도). 실제 좌표를 쓰되 MVP에서는 동네 중심점이면 충분하다.
 DISTRICTS: dict[str, tuple[float, float]] = {
@@ -173,6 +197,17 @@ STOPWORDS = {"시청", "강남", "마포", "종로", "용산"}
 
 DISTRICT_NAMES = sorted(DISTRICTS, key=len, reverse=True)
 
+REASON_LABELS = {
+    "missing_key": "API 키가 설정되지 않음",
+    "auth": "키 인증 실패",
+    "quota": "요청 한도 초과",
+    "server": "서버 오류",
+    "bad_request": "잘못된 요청",
+    "bad_json": "응답 형식 오류",
+    "network": "네트워크 오류",
+    "timeout": "시간 초과",
+}
+
 
 def district_coords(region: str | None) -> tuple[float, float] | None:
     if not region:
@@ -214,31 +249,513 @@ def find_districts(text: str) -> list[tuple[str, int]]:
 
 
 # --------------------------------------------------------------------------- #
-# 외부 지오코딩 (선택)
+# 공통 타입
 # --------------------------------------------------------------------------- #
-@lru_cache(maxsize=256)
-def _nominatim(query: str) -> tuple[float, float] | None:
-    if os.environ.get("GEOCODE_PROVIDER", "online").lower() == "offline":
+@dataclass(slots=True)
+class PlaceCandidate:
+    """프로바이더가 공통으로 돌려주는 장소 후보.
+
+    `precision`은 `exact`(상호 단위 좌표) 또는 `approx`(동네 중심 좌표)다.
+    """
+
+    name: str
+    lat: float
+    lng: float
+    address: str | None = None
+    road_address: str | None = None
+    phone: str | None = None
+    place_url: str | None = None
+    category: str | None = None
+    source: str = ""
+    precision: str = "exact"
+    distance: int | None = None
+
+    def as_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+class ProviderError(RuntimeError):
+    """프로바이더 실패. `reason`은 고정 토큰이라 비밀값이 섞이지 않는다."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+def _reason_label(reason: str) -> str:
+    return REASON_LABELS.get(reason, reason)
+
+
+def _to_float(value: Any) -> float | None:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
         return None
+
+
+def _clean(value: Any) -> str | None:
+    """"<b>어니언</b> 성수" 같은 마크업을 벗긴다."""
+    if value is None:
+        return None
+    text = re.sub(r"<[^>]+>", "", str(value))
+    text = re.sub(r"\s+", " ", text).strip()
+    return text or None
+
+
+def _http_get_json(
+    url: str,
+    *,
+    params: dict[str, Any],
+    headers: dict[str, str],
+    timeout: float = HTTP_TIMEOUT,
+) -> Any:
+    """외부 JSON GET. 실패는 `ProviderError`로만 알리고 예외 원문은 노출하지 않는다."""
     try:
         import httpx
 
-        resp = httpx.get(
-            NOMINATIM_URL,
-            params={"q": query, "format": "jsonv2", "limit": 1, "countrycodes": "kr"},
-            headers={"User-Agent": USER_AGENT, "Accept-Language": "ko"},
-            timeout=3.0,
-            follow_redirects=True,
+        resp = httpx.get(url, params=params, headers=headers, timeout=timeout, follow_redirects=True)
+    except Exception:  # noqa: BLE001 - 네트워크 실패는 폴백 사유일 뿐
+        raise ProviderError("network") from None
+    if resp.status_code in (401, 403):
+        raise ProviderError("auth")
+    if resp.status_code == 429:
+        raise ProviderError("quota")
+    if resp.status_code >= 500:
+        raise ProviderError("server")
+    if resp.status_code >= 400:
+        raise ProviderError("bad_request")
+    try:
+        return resp.json()
+    except Exception:  # noqa: BLE001
+        raise ProviderError("bad_json") from None
+
+
+# --------------------------------------------------------------------------- #
+# 프로바이더
+# --------------------------------------------------------------------------- #
+class KakaoLocalProvider:
+    """카카오 로컬 API: 키워드 장소 검색 + (보조) 주소 검색."""
+
+    name = "kakao"
+    label = "카카오 장소 검색"
+
+    def __init__(self, rest_api_key: str | None = None) -> None:
+        self.rest_api_key = rest_api_key or os.environ.get("KAKAO_REST_API_KEY")
+
+    @property
+    def configured(self) -> bool:
+        return bool(self.rest_api_key)
+
+    def _headers(self) -> dict[str, str]:
+        return {
+            "Authorization": f"KakaoAK {self.rest_api_key}",
+            "Accept": "application/json",
+        }
+
+    def search(self, query: str, *, address: str | None = None, limit: int = 5) -> list[PlaceCandidate]:
+        if not self.configured:
+            raise ProviderError("missing_key")
+        size = max(1, min(limit, 15))
+        data = _http_get_json(
+            KAKAO_KEYWORD_URL,
+            params={"query": query, "size": size},
+            headers=self._headers(),
         )
-        if resp.status_code != 200:
+        candidates = [item for item in (self._from_keyword(doc) for doc in data.get("documents") or []) if item]
+        if not candidates and address:
+            data = _http_get_json(
+                KAKAO_ADDRESS_URL,
+                params={"query": address, "size": size},
+                headers=self._headers(),
+            )
+            candidates = [item for item in (self._from_address(doc) for doc in data.get("documents") or []) if item]
+        return candidates[:limit]
+
+    @staticmethod
+    def _from_keyword(doc: dict[str, Any]) -> PlaceCandidate | None:
+        lat = _to_float(doc.get("y"))
+        lng = _to_float(doc.get("x"))
+        if lat is None or lng is None:
             return None
-        data: Any = resp.json()
-        if not data:
+        distance = doc.get("distance")
+        return PlaceCandidate(
+            name=_clean(doc.get("place_name")) or "이름 미확인",
+            lat=lat,
+            lng=lng,
+            address=_clean(doc.get("address_name")),
+            road_address=_clean(doc.get("road_address_name")),
+            phone=_clean(doc.get("phone")),
+            place_url=_clean(doc.get("place_url")),
+            category=_clean(doc.get("category_name")),
+            source="kakao",
+            precision="exact",
+            distance=int(distance) if str(distance or "").isdigit() else None,
+        )
+
+    @staticmethod
+    def _from_address(doc: dict[str, Any]) -> PlaceCandidate | None:
+        lat = _to_float(doc.get("y"))
+        lng = _to_float(doc.get("x"))
+        if lat is None or lng is None:
             return None
-        top = data[0]
-        return float(top["lat"]), float(top["lon"])
-    except Exception:  # 네트워크·파싱 실패는 치명적이지 않다.
+        road = doc.get("road_address") or {}
+        return PlaceCandidate(
+            name=_clean(doc.get("address_name")) or "주소",
+            lat=lat,
+            lng=lng,
+            address=_clean(doc.get("address_name")),
+            road_address=_clean(road.get("address_name")),
+            phone=None,
+            place_url=None,
+            category=_clean(doc.get("address_type")),
+            source="kakao",
+            precision="exact",
+        )
+
+
+class NaverLocalProvider:
+    """네이버 지역 검색 API (카카오 실패·한도 초과 시 폴백)."""
+
+    name = "naver"
+    label = "네이버 지역 검색"
+
+    def __init__(self, client_id: str | None = None, client_secret: str | None = None) -> None:
+        self.client_id = client_id or os.environ.get("NAVER_CLIENT_ID")
+        self.client_secret = client_secret or os.environ.get("NAVER_CLIENT_SECRET")
+
+    @property
+    def configured(self) -> bool:
+        return bool(self.client_id and self.client_secret)
+
+    def _headers(self) -> dict[str, str]:
+        return {
+            "X-Naver-Client-Id": self.client_id or "",
+            "X-Naver-Client-Secret": self.client_secret or "",
+            "Accept": "application/json",
+        }
+
+    def search(self, query: str, *, address: str | None = None, limit: int = 5) -> list[PlaceCandidate]:
+        if not self.configured:
+            raise ProviderError("missing_key")
+        data = _http_get_json(
+            NAVER_LOCAL_URL,
+            params={"query": query, "display": max(1, min(limit, 5)), "start": 1, "sort": "random"},
+            headers=self._headers(),
+        )
+        return [item for item in (self._from_item(doc) for doc in data.get("items") or []) if item][:limit]
+
+    @staticmethod
+    def _from_item(item: dict[str, Any]) -> PlaceCandidate | None:
+        lat = _to_float(item.get("mapy"))
+        lng = _to_float(item.get("mapx"))
+        if lat is None or lng is None:
+            return None
+        # 네이버는 WGS84를 1e7 배 스케일로 준다.
+        if abs(lat) > 180 or abs(lng) > 180:
+            lat, lng = lat / 10_000_000, lng / 10_000_000
+        if not (-90 <= lat <= 90 and -180 <= lng <= 180):
+            return None
+        return PlaceCandidate(
+            name=_clean(item.get("title")) or "이름 미확인",
+            lat=lat,
+            lng=lng,
+            address=_clean(item.get("address")),
+            road_address=_clean(item.get("roadAddress")),
+            phone=_clean(item.get("telephone")),
+            place_url=_clean(item.get("link")),
+            category=_clean(item.get("category")),
+            source="naver",
+            precision="exact",
+        )
+
+
+class NominatimProvider:
+    """OpenStreetMap Nominatim — 공개 인스턴스 예절(초당 1회, 식별 UA)을 지킨다."""
+
+    name = "nominatim"
+    label = "OpenStreetMap 검색"
+
+    def search(self, query: str, *, address: str | None = None, limit: int = 5) -> list[PlaceCandidate]:
+        _nominatim_wait()
+        data = _http_get_json(
+            NOMINATIM_URL,
+            params={
+                "q": query,
+                "format": "jsonv2",
+                "limit": max(1, min(limit, 10)),
+                "countrycodes": "kr",
+                "addressdetails": 1,
+            },
+            headers={"User-Agent": USER_AGENT, "Accept-Language": "ko"},
+        )
+        candidates: list[PlaceCandidate] = []
+        for doc in data if isinstance(data, list) else []:
+            lat = _to_float(doc.get("lat"))
+            lng = _to_float(doc.get("lon"))
+            if lat is None or lng is None:
+                continue
+            display = _clean(doc.get("display_name")) or "이름 미확인"
+            candidates.append(
+                PlaceCandidate(
+                    name=_clean(doc.get("name")) or display.split(",")[0].strip(),
+                    lat=lat,
+                    lng=lng,
+                    address=display,
+                    road_address=None,
+                    phone=None,
+                    place_url=f"https://www.openstreetmap.org/{doc.get('osm_type', 'node')}/{doc.get('osm_id', '')}",
+                    category=_clean(doc.get("type")),
+                    source="nominatim",
+                    precision="exact",
+                )
+            )
+        return candidates[:limit]
+
+
+class OfflineNeighborhoodProvider:
+    """내장 상권 사전. 네트워크·키가 없어도 항상 동네 중심 좌표를 준다."""
+
+    name = "offline"
+    label = "내장 동네 사전"
+
+    def search(self, query: str, *, address: str | None = None, limit: int = 5) -> list[PlaceCandidate]:
+        candidates: list[PlaceCandidate] = []
+        for district, _pos in find_districts(query)[:limit]:
+            coords = DISTRICTS.get(district)
+            if coords:
+                candidates.append(
+                    PlaceCandidate(
+                        name=district,
+                        lat=coords[0],
+                        lng=coords[1],
+                        address=None,
+                        source="offline",
+                        precision="approx",
+                    )
+                )
+        if not candidates:
+            coords = district_coords(query)
+            if coords:
+                candidates.append(
+                    PlaceCandidate(name=query.strip(), lat=coords[0], lng=coords[1], source="offline", precision="approx")
+                )
+        return candidates[:limit]
+
+
+_nominatim_last = 0.0
+
+
+def _nominatim_interval() -> float:
+    try:
+        return float(os.environ.get("NOMINATIM_MIN_INTERVAL", DEFAULT_NOMINATIM_INTERVAL))
+    except ValueError:
+        return DEFAULT_NOMINATIM_INTERVAL
+
+
+def _nominatim_wait() -> None:
+    """Nominatim 공개 인스턴스는 초당 1회 이하만 허용한다."""
+    global _nominatim_last
+    interval = _nominatim_interval()
+    if interval > 0:
+        wait = interval - (time.monotonic() - _nominatim_last)
+        if wait > 0:
+            time.sleep(min(wait, interval))
+    _nominatim_last = time.monotonic()
+
+
+_PROVIDER_TYPES = {
+    "kakao": KakaoLocalProvider,
+    "naver": NaverLocalProvider,
+    "nominatim": NominatimProvider,
+    "offline": OfflineNeighborhoodProvider,
+}
+
+
+def _make_provider(name: str) -> Any:
+    return _PROVIDER_TYPES[name]()
+
+
+def provider_setting() -> str:
+    raw = (os.environ.get("GEOCODE_PROVIDER") or "auto").strip().lower()
+    if raw == "online":  # v0.1 문서와의 호환
+        return "auto"
+    return raw if raw in PROVIDER_SETTINGS else "auto"
+
+
+def build_chain(setting: str | None = None) -> list[Any]:
+    """설정값 → 실제 시도 순서.
+
+    `offline`이면 네트워크 프로바이더를 아예 넣지 않는다(테스트·CI에서 호출 0회 보장).
+    `auto`에서는 키가 없는 프로바이더를 조용히 건너뛰고, 명시 설정(`kakao`/`naver`)에서는
+    키가 없어도 체인에 남겨 `warnings`로 이유를 알린다.
+    """
+    chosen = (setting or provider_setting()).lower()
+    if chosen == "online":
+        chosen = "auto"
+    if chosen == "offline":
+        return [OfflineNeighborhoodProvider()]
+
+    explicit = chosen in ONLINE_PROVIDERS
+    order = [chosen] + [name for name in PROVIDER_ORDER if name != chosen] if explicit else list(PROVIDER_ORDER)
+    chain: list[Any] = []
+    for name in order:
+        provider = _make_provider(name)
+        if name in ("kakao", "naver") and not provider.configured and not (explicit and name == chosen):
+            continue
+        if name == "nominatim" and os.environ.get("GEOCODE_NOMINATIM", "1") == "0":
+            continue
+        chain.append(provider)
+    return chain
+
+
+def provider_status() -> dict[str, Any]:
+    """`/api/meta`용 상태. 키 값 자체는 절대 내보내지 않는다."""
+    chain = [provider.name for provider in build_chain()]
+    return {
+        "setting": provider_setting(),
+        "chain": chain,
+        "online": any(name in ONLINE_PROVIDERS for name in chain),
+        "configured": {
+            "kakao": bool(os.environ.get("KAKAO_REST_API_KEY")),
+            "naver": bool(os.environ.get("NAVER_CLIENT_ID") and os.environ.get("NAVER_CLIENT_SECRET")),
+        },
+        "nominatim": "nominatim" in chain,
+        "cache_ttl": cache_ttl(),
+    }
+
+
+# --------------------------------------------------------------------------- #
+# 캐시 (메모리 + SQLite geocode_cache)
+# --------------------------------------------------------------------------- #
+_MEMORY: dict[str, tuple[float, dict[str, Any]]] = {}
+
+
+def cache_ttl() -> float:
+    try:
+        return float(os.environ.get("GEOCODE_CACHE_TTL", DEFAULT_CACHE_TTL))
+    except ValueError:
+        return DEFAULT_CACHE_TTL
+
+
+def normalize_query(query: str | None) -> str:
+    return re.sub(r"\s+", " ", (query or "").strip()).lower()
+
+
+def _cache_key(chain_names: str, query: str) -> str:
+    return f"{chain_names}:{normalize_query(query)}"
+
+
+def clear_cache() -> None:
+    """테스트·프로바이더 전환 시 캐시를 비운다."""
+    _MEMORY.clear()
+    try:
+        db.geocode_cache_clear()
+    except Exception:  # noqa: BLE001 - 캐시는 없어도 동작에 지장이 없다
+        pass
+
+
+def _cache_read(key: str) -> dict[str, Any] | None:
+    ttl = cache_ttl()
+    if ttl <= 0:
         return None
+    memory = _MEMORY.get(key)
+    if memory and (time.monotonic() - memory[0]) < ttl:
+        return {**memory[1], "cached": True}
+    if memory:
+        _MEMORY.pop(key, None)
+    try:
+        row = db.geocode_cache_get(key)
+    except Exception:  # noqa: BLE001
+        return None
+    if not row:
+        return None
+    try:
+        fetched_at = datetime.fromisoformat(row["fetched_at"])
+        if (datetime.now(UTC) - fetched_at).total_seconds() >= ttl:
+            return None
+        payload = json.loads(row["payload"])
+    except (ValueError, TypeError, json.JSONDecodeError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    _MEMORY[key] = (time.monotonic(), payload)
+    return {**payload, "cached": True}
+
+
+def _cache_write(key: str, provider: str, query: str, payload: dict[str, Any]) -> None:
+    _MEMORY[key] = (time.monotonic(), payload)
+    try:
+        db.geocode_cache_put(key, provider, query, json.dumps(payload, ensure_ascii=False))
+    except Exception:  # noqa: BLE001
+        pass
+
+
+# --------------------------------------------------------------------------- #
+# 공개 검색 API
+# --------------------------------------------------------------------------- #
+def _rank(candidates: list[PlaceCandidate], query: str) -> list[PlaceCandidate]:
+    """이름 유사도 우선, 같으면 거리 순."""
+    target = normalize_query(query)
+
+    def sort_key(item: PlaceCandidate) -> tuple[float, float]:
+        similarity = difflib.SequenceMatcher(None, normalize_query(item.name), target).ratio()
+        distance = float(item.distance) if item.distance is not None else 1e6
+        return (-similarity, distance)
+
+    return sorted(candidates, key=sort_key)
+
+
+def search_places(
+    query: str | None,
+    *,
+    limit: int = 5,
+    setting: str | None = None,
+    allow_network: bool | None = None,
+    address: str | None = None,
+) -> dict[str, Any]:
+    """장소 후보 목록. `{query, provider, items, warnings, cached}`."""
+    text = (query or "").strip()
+    if not text:
+        return {"query": "", "provider": None, "items": [], "warnings": ["검색어를 입력해 주세요."], "cached": False}
+    if allow_network is False:
+        setting = "offline"
+
+    chain = build_chain(setting)
+    chain_names = "|".join(provider.name for provider in chain)
+    cacheable = any(provider.name in ONLINE_PROVIDERS for provider in chain)
+    key = _cache_key(chain_names, text)
+    if cacheable:
+        cached = _cache_read(key)
+        if cached:
+            return {"query": text, **cached}
+
+    warnings: list[str] = []
+    for provider in chain:
+        try:
+            candidates = provider.search(text, address=address, limit=limit)
+        except ProviderError as exc:
+            warnings.append(f"{provider.label}을 쓰지 못했어요({_reason_label(exc.reason)}).")
+            continue
+        if not candidates:
+            continue
+        ranked = _rank(candidates, text) if provider.name != "offline" else candidates
+        payload = {
+            "provider": provider.name,
+            "items": [item.as_dict() for item in ranked[:limit]],
+            "warnings": list(dict.fromkeys(warnings)),
+        }
+        if cacheable:
+            _cache_write(key, provider.name, text, payload)
+        return {"query": text, "cached": False, **payload}
+
+    warnings.append("장소 후보를 찾지 못했어요. 가게명에 동네를 함께 넣어 다시 찾아보세요.")
+    return {
+        "query": text,
+        "provider": None,
+        "items": [],
+        "warnings": list(dict.fromkeys(warnings)),
+        "cached": False,
+    }
 
 
 def geocode(
@@ -248,25 +765,27 @@ def geocode(
     allow_network: bool | None = None,
 ) -> tuple[float | None, float | None, str | None]:
     """(lat, lng, accuracy) 반환. accuracy: exact | approx | None."""
-    if allow_network is None:
-        allow_network = os.environ.get("GEOCODE_PROVIDER", "online").lower() != "offline"
+    queries: list[tuple[str, str | None]] = []
+    if address:
+        queries.append((address, address))
+    if name and region:
+        queries.append((f"{name} {region}", None))
+    if name and not region:
+        queries.append((name, None))
 
-    # 1) 주소가 있으면 주소 우선
-    if allow_network and address:
-        hit = _nominatim(address)
-        if hit:
-            return hit[0], hit[1], "exact"
+    for query, address_hint in queries:
+        result = search_places(query, limit=5, allow_network=allow_network, address=address_hint)
+        exact = next((item for item in result["items"] if item.get("precision") == "exact"), None)
+        if exact:
+            return exact["lat"], exact["lng"], "exact"
 
-    # 2) 가게명 + 지역
-    if allow_network and name and region:
-        hit = _nominatim(f"{name} {region}")
-        if hit:
-            return hit[0], hit[1], "exact"
-
-    # 3) 내장 상권 좌표
     coords = district_coords(region)
     if coords:
         return coords[0], coords[1], "approx"
+    for district, _pos in find_districts(f"{name or ''} {address or ''}"):
+        coords = DISTRICTS.get(district)
+        if coords:
+            return coords[0], coords[1], "approx"
     return None, None, None
 
 
