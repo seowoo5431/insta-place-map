@@ -236,7 +236,12 @@ export function PlaceMap({
   if (!useNativeMap) {
     return (
       <View style={styles.wrapper}>
-        <SchematicMap places={places} onSelect={onSelect} selectedId={selectedId} />
+        <SchematicMap
+          places={places}
+          onSelect={onSelect}
+          selectedId={selectedId}
+          onPressBackground={onPressBackground}
+        />
       </View>
     );
   }

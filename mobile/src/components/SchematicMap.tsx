@@ -8,6 +8,8 @@ export interface SchematicMapProps {
   places: Place[];
   onSelect: (place: Place) => void;
   selectedId?: string | null;
+  /** 지도 빈 곳(핀 밖)을 탭했을 때 — 핀 미리보기 카드를 닫는 데 쓴다. */
+  onPressBackground?: () => void;
 }
 
 /**
@@ -18,7 +20,7 @@ export interface SchematicMapProps {
  * 바탕·격자선은 화이트 미니멀 토큰(#F6F7F9 / #ECEEF2)을 쓰고,
  * 핀은 네이티브 지도와 같은 `MapPin` 을 쓴다(꼬리 끝이 좌표를 가리킨다).
  */
-export function SchematicMap({ places, onSelect, selectedId = null }: SchematicMapProps) {
+export function SchematicMap({ places, onSelect, selectedId = null, onPressBackground }: SchematicMapProps) {
   const pinned = places.filter((place) => place.lat !== null && place.lng !== null);
   if (pinned.length === 0) {
     return (
@@ -41,6 +43,15 @@ export function SchematicMap({ places, onSelect, selectedId = null }: SchematicM
     <View style={styles.canvas}>
       <View style={styles.gridLineH} />
       <View style={styles.gridLineV} />
+      {/* 핀 아래 깔리는 빈 곳 터치판 — 핀을 누르면 핀의 Pressable 이 먼저 받는다. */}
+      {onPressBackground ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="지도 빈 곳"
+          onPress={onPressBackground}
+          style={StyleSheet.absoluteFill}
+        />
+      ) : null}
       {pinned.map((place) => {
         const left = ((place.lng as number) - minLng) / spanLng;
         const top = 1 - ((place.lat as number) - minLat) / spanLat;
