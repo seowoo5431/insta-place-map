@@ -289,9 +289,29 @@ export interface MetaResponse {
   moods: MoodOption[];
   stats: PlaceStats;
   auth?: { required: boolean; authenticated: boolean };
+  /** 어떤 로그인 방식에 서버 키가 설정되어 있는지(비밀값 없이 bool 만). */
+  auth_providers?: AuthProviders;
   /** 수익화 설정(issue #13). 서버가 주지 않는 예전 버전이면 없을 수 있다. */
   monetization?: MonetizationInfo;
   version: string;
+}
+
+/** `GET /api/meta.auth_providers` — 서버에 키가 설정된 로그인 방식. */
+export interface AuthProviders {
+  apple: boolean;
+  google: boolean;
+  kakao: boolean;
+  naver: boolean;
+}
+
+/** 카카오·네이버 로그인 요청(인가 코드 방식). 코드 교환은 서버가 한다. */
+export interface SocialLoginInput {
+  code: string;
+  redirectUri: string;
+  /** 네이버는 필수, 카카오는 선택. */
+  state?: string | null;
+  displayName?: string | null;
+  email?: string | null;
 }
 
 export interface MonetizationInfo {

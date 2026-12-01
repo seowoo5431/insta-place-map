@@ -26,6 +26,7 @@ import type {
   RankingSaveResponse,
   RecommendationsResponse,
   SharedCollection,
+  SocialLoginInput,
 } from './types';
 
 /** fetch 를 그대로 쓰지 않고 최소한의 모양만 의존한다(테스트에서 가짜 구현 주입). */
@@ -178,6 +179,10 @@ export interface ApiClient {
   loginGuest(displayName?: string | null, options?: RequestOptions): Promise<AuthResponse>;
   loginApple(identityToken: string, options?: AuthOptions): Promise<AuthResponse>;
   loginGoogle(idToken: string, options?: AuthOptions): Promise<AuthResponse>;
+  /** 카카오 로그인: 인가 코드(+redirect_uri)를 서버가 카카오 API 로 교환·검증한다. */
+  loginKakao(input: SocialLoginInput, options?: RequestOptions): Promise<AuthResponse>;
+  /** 네이버 로그인: 인가 코드(+state·redirect_uri)를 서버가 네이버 API 로 교환·검증한다. */
+  loginNaver(input: SocialLoginInput, options?: RequestOptions): Promise<AuthResponse>;
   getMe(options?: RequestOptions): Promise<MeResponse>;
   deleteAccount(options?: RequestOptions): Promise<DeleteAccountResponse>;
   /**
@@ -403,6 +408,30 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
           id_token: idToken,
           display_name: opts?.displayName ?? null,
           email: opts?.email ?? null,
+        },
+        signal: opts?.signal,
+      }),
+    loginKakao: (input, opts) =>
+      request<AuthResponse>('/api/auth/kakao', {
+        method: 'POST',
+        body: {
+          code: input.code,
+          redirect_uri: input.redirectUri,
+          state: input.state ?? null,
+          display_name: input.displayName ?? null,
+          email: input.email ?? null,
+        },
+        signal: opts?.signal,
+      }),
+    loginNaver: (input, opts) =>
+      request<AuthResponse>('/api/auth/naver', {
+        method: 'POST',
+        body: {
+          code: input.code,
+          redirect_uri: input.redirectUri,
+          state: input.state ?? null,
+          display_name: input.displayName ?? null,
+          email: input.email ?? null,
         },
         signal: opts?.signal,
       }),

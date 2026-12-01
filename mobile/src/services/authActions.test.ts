@@ -3,8 +3,17 @@ import assert from 'node:assert/strict';
 
 import { createApiClient, type FetchLike, type HttpResponseLike, type RequestInitLike } from '../api/client';
 import { AUTH_SESSION_KEY, createAuthStorage, createMemorySecureStore } from './authStorage';
-import { deleteAccount, deletionMessage, signInWithApple, signInWithGoogle, signInWithGuest, signOut } from './authActions';
-import { AuthProviderUnavailableError, createCallbackGoogleSignIn, createExpoAppleSignIn, providerLabel } from './authProviders';
+import { deleteAccount, deletionMessage, signInWithApple, signInWithGoogle, signInWithGuest, signInWithKakao, signInWithNaver, signOut } from './authActions';
+import {
+  AuthFlowError,
+  AuthProviderUnavailableError,
+  createCallbackGoogleSignIn,
+  createExpoAppleSignIn,
+  createGoogleOAuthSignIn,
+  createOAuthSignIn,
+  providerLabel,
+  type LinkingLike,
+} from './authProviders';
 
 const USER = {
   id: 'u_1',
@@ -158,8 +167,184 @@ test('계정 삭제: 서버가 실패하면 토큰·저장본을 남겨 다시 �
 test('providerLabel: 계정 화면의 로그인 방식 표기', () => {
   assert.equal(providerLabel('apple'), 'Apple로 로그인');
   assert.equal(providerLabel('google'), 'Google로 로그인');
+  assert.equal(providerLabel('kakao'), '카카오로 로그인');
+  assert.equal(providerLabel('naver'), '네이버로 로그인');
   assert.equal(providerLabel('guest'), '로그인 없이 체험 중');
   assert.equal(providerLabel(null), '로그인');
+});
+
+// --------------------------------------------------------------------------- #
+// 카카오·네이버·구글: 인가 URL → 딥링크(새 네이티브 모듈 없이)
+// --------------------------------------------------------------------------- #
+interface FakeLinking extends LinkingLike {
+  opened: string[];
+  listeners: number;
+}
+
+function fakeLinking(respond: (url: string) => string | null): FakeLinking {
+  const opened: string[] = [];
+  const handlers: ((event: { url: string }) => void)[] = [];
+  const linking: FakeLinking = {
+    opened,
+    listeners: 0,
+    async openURL(url: string) {
+      opened.push(url);
+      const redirect = respond(url);
+      if (redirect) setTimeout(() => handlers.forEach((handler) => handler({ url: redirect })), 0);
+      return true;
+    },
+    addEventListener(_type, handler) {
+      handlers.push(handler);
+      linking.listeners += 1;
+      return {
+        remove: () => {
+          linking.listeners -= 1;
+        },
+      };
+    },
+  };
+  return linking;
+}
+
+function stateOf(url: string): string {
+  return new URL(url).searchParams.get('state') ?? '';
+}
+
+test('카카오 로그인: 인가 코드를 서버로 보낸다(POST /api/auth/kakao)', async () => {
+  const { api, calls, storage } = setup(() => jsonResponse({ ...loginBody(), user: { ...USER, provider: 'kakao' } }));
+  const linking = fakeLinking((url) => `pinmap://auth/kakao?code=kakao-code-1&state=${stateOf(url)}`);
+  const kakao = createOAuthSignIn('kakao', {
+    clientId: 'kakao-rest-key',
+    redirectUri: 'pinmap://auth/kakao',
+    linking,
+    timeoutMs: 500,
+  });
+
+  const session = await signInWithKakao(api, storage, kakao);
+  assert.ok(linking.opened[0]?.startsWith('https://kauth.kakao.com/oauth/authorize?'));
+  assert.equal(calls[0]?.url, 'http://127.0.0.1:8000/api/auth/kakao');
+  const body = JSON.parse(calls[0]?.init.body ?? '{}');
+  assert.equal(body.code, 'kakao-code-1');
+  assert.equal(body.redirect_uri, 'pinmap://auth/kakao');
+  assert.equal(body.state, stateOf(linking.opened[0] ?? ''));
+  assert.equal(session?.user.provider, 'kakao');
+});
+
+test('네이버 로그인: code·state·redirect_uri 를 서버로 보낸다', async () => {
+  const { api, calls, storage } = setup(() => jsonResponse({ ...loginBody(), user: { ...USER, provider: 'naver' } }));
+  const linking = fakeLinking((url) => `pinmap://auth/naver?code=naver-code-1&state=${stateOf(url)}`);
+  const naver = createOAuthSignIn('naver', {
+    clientId: 'naver-client-id',
+    redirectUri: 'pinmap://auth/naver',
+    linking,
+    timeoutMs: 500,
+  });
+
+  const session = await signInWithNaver(api, storage, naver);
+  assert.ok(linking.opened[0]?.startsWith('https://nid.naver.com/oauth2.0/authorize?'));
+  assert.equal(calls[0]?.url, 'http://127.0.0.1:8000/api/auth/naver');
+  const body = JSON.parse(calls[0]?.init.body ?? '{}');
+  assert.equal(body.code, 'naver-code-1');
+  assert.equal(body.redirect_uri, 'pinmap://auth/naver');
+  assert.ok(body.state);
+  assert.equal(session?.user.provider, 'naver');
+  assert.equal(linking.listeners, 0); // 구독을 정리한다
+});
+
+test('카카오 로그인: 창을 닫으면(딥링크 없음) 요청 없이 null', async () => {
+  const { api, calls, storage } = setup();
+  const kakao = createOAuthSignIn('kakao', {
+    clientId: 'kakao-rest-key',
+    linking: fakeLinking(() => null),
+    timeoutMs: 20,
+  });
+
+  assert.equal(await signInWithKakao(api, storage, kakao), null);
+  assert.equal(calls.length, 0);
+});
+
+test('카카오 로그인: 돌아온 state 가 다르면 서버로 보내지 않고 실패한다', async () => {
+  const { api, calls, storage } = setup();
+  const kakao = createOAuthSignIn('kakao', {
+    clientId: 'kakao-rest-key',
+    linking: fakeLinking(() => 'pinmap://auth/kakao?code=other&state=someone-else'),
+    timeoutMs: 500,
+  });
+
+  await assert.rejects(
+    () => signInWithKakao(api, storage, kakao),
+    (error: unknown) => {
+      assert.ok(error instanceof AuthFlowError);
+      assert.match(error.message, /응답을 확인하지 못했어요/);
+      return true;
+    },
+  );
+  assert.equal(calls.length, 0);
+});
+
+test('카카오 로그인: 다른 딥링크(공유 지도·근처 알림)는 무시하고 계속 기다린다', async () => {
+  const { api, calls, storage } = setup(() => jsonResponse({ ...loginBody(), user: { ...USER, provider: 'kakao' } }));
+  const handlers: ((event: { url: string }) => void)[] = [];
+  const linking: LinkingLike = {
+    async openURL(url: string) {
+      const state = stateOf(url);
+      // 로그인과 무관한 딥링크가 먼저 지나가도 응답으로 오해하지 않는다.
+      handlers.forEach((handler) => handler({ url: 'pinmap://m/abcd2345' }));
+      handlers.forEach((handler) => handler({ url: 'pinmap://p/pl_1234' }));
+      handlers.forEach((handler) => handler({ url: `pinmap://auth/kakao?code=c1&state=${state}` }));
+      return true;
+    },
+    addEventListener(_type, handler) {
+      handlers.push(handler);
+      return { remove: () => undefined };
+    },
+  };
+  const kakao = createOAuthSignIn('kakao', { clientId: 'kakao-rest-key', linking, timeoutMs: 500 });
+
+  const session = await signInWithKakao(api, storage, kakao);
+  assert.equal(session?.user.provider, 'kakao');
+  assert.equal(JSON.parse(calls[0]?.init.body ?? '{}').code, 'c1');
+});
+
+test('구글 딥링크 로그인: id_token 을 기존 /api/auth/google 로 넘긴다', async () => {
+  const { api, calls, storage } = setup(() => jsonResponse({ ...loginBody(), user: { ...USER, provider: 'google' } }));
+  const handlers: ((event: { url: string }) => void)[] = [];
+  const manual: LinkingLike = {
+    async openURL(url: string) {
+      handlers.forEach((handler) => handler({ url: `pinmap://auth/google#id_token=g.id.token&state=${stateOf(url)}` }));
+      return true;
+    },
+    addEventListener(_type, handler) {
+      handlers.push(handler);
+      return { remove: () => undefined };
+    },
+  };
+  const google = createGoogleOAuthSignIn({
+    clientId: 'google-ios-client.apps.googleusercontent.com',
+    linking: manual,
+    timeoutMs: 500,
+  });
+
+  const session = await signInWithGoogle(api, storage, google);
+  assert.equal(handlers.length, 1);
+  assert.equal(calls[0]?.url, 'http://127.0.0.1:8000/api/auth/google');
+  assert.equal(JSON.parse(calls[0]?.init.body ?? '{}').id_token, 'g.id.token');
+  assert.equal(session?.user.provider, 'google');
+});
+
+test('소셜 로그인 어댑터: client id 가 없으면 준비 중 안내로 끝난다', async () => {
+  const { api, calls, storage } = setup();
+  const kakao = createOAuthSignIn('kakao', { clientId: null, linking: fakeLinking(() => null) });
+  assert.equal(kakao.isAvailable(), false);
+  await assert.rejects(
+    () => signInWithKakao(api, storage, kakao),
+    (error: unknown) => {
+      assert.ok(error instanceof AuthProviderUnavailableError);
+      assert.match(error.message, /카카오 로그인이 아직 준비되지 않았어요/);
+      return true;
+    },
+  );
+  assert.equal(calls.length, 0);
 });
 
 test('createExpoAppleSignIn: 네이티브 모듈이 없어도 isAvailable 은 false 로 안전하게 끝난다', async () => {

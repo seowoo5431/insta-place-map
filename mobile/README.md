@@ -74,12 +74,17 @@ App Store 4.8(Apple 로그인)과 5.1.1(v)(앱 안에서 계정 삭제)을 채�
 |---|---|---|
 | 토큰 저장 | `src/services/authStorage.ts` | `expo-secure-store`(iOS 키체인 / Android 암호화 저장소)에 토큰+사용자를 JSON 한 덩어리로 저장. 깨졌거나 만료됐으면 조용히 지우고 `null`. 테스트는 메모리 어댑터 주입 |
 | 세션 복원 | `src/services/session.ts` | 앱 시작 시 `GET /api/auth/me` 로 확인. **401 이면 저장본 삭제 후 로그인 화면**, 네트워크 오류면 로그아웃시키지 않고 저장본으로 계속 |
-| 로그인 | `src/screens/LoginScreen.tsx` | Apple(iOS) · Google(idToken 콜백) · 로그인 없이 체험(`POST /api/auth/guest`) · 하단 `/privacy`·`/terms`·`/support` |
+| 로그인 | `src/screens/LoginScreen.tsx` | 카카오(노랑) · 네이버(그린) · Apple(iOS) · Google · 둘러보기(`POST /api/auth/guest`) · 하단 `/privacy`·`/terms`·`/support` |
 | 계정 | `src/screens/AccountScreen.tsx` | 로그인 방식·이름/이메일·저장 수·광고 제거 상태, 로그아웃, **계정 및 모든 데이터 삭제**(확인 후 `DELETE /api/auth/me` → 키체인 삭제 → 로그인 화면) |
 | 401 전역 처리 | `src/api/client.ts` `setUnauthorizedHandler` | 어느 요청이든 401 이면 앱이 세션을 지우고 로그인 화면으로 이동 |
+| 소셜 로그인 어댑터 | `src/services/authProviders.ts` · `oauthRedirect.ts` | 인가 URL → 시스템 브라우저 → `pinmap://auth/{provider}` 딥링크. **새 네이티브 모듈 없이** `expo-linking` 만 쓴다 |
 
 - **Apple**: `ios.usesAppleSignIn: true` + `expo-apple-authentication`. Xcode 에서 `com.seowoo.pinmap` App ID 에 *Sign in with Apple* capability 가 켜져 있어야 실기기에서 동작한다(EAS 가 entitlement 를 만든다).
-- **Google**: OAuth 클라이언트 ID 는 저장소에 넣지 않는다. host 가 `createCallbackGoogleSignIn(async () => ({ idToken, displayName, email }))` 로 어댑터를 넘기면 버튼이 활성화되고, 넘기지 않으면 "아직 연결되지 않았어요" 안내만 보여 준다(가짜 로그인 없음).
+- **카카오·네이버**: `expo-linking` 으로 인가 URL 을 열고 돌아온 **인가 코드**를 서버(`POST /api/auth/kakao|naver`)가 카카오·네이버 API 로 교환·검증한다. 시크릿은 앱에 넣지 않는다.
+  빌드에 클라이언트 id 를 넣는다: `EXPO_PUBLIC_KAKAO_CLIENT_ID`(REST 키) · `EXPO_PUBLIC_NAVER_CLIENT_ID`. 없으면 버튼은 "아직 준비되지 않았어요" 안내만 보여 준다(가짜 로그인 없음).
+  콘솔 Redirect URI 는 `pinmap://auth/kakao` · `pinmap://auth/naver`(다르면 `EXPO_PUBLIC_KAKAO_REDIRECT_URI` 로 바꾼다).
+- **Google**: `EXPO_PUBLIC_GOOGLE_CLIENT_ID` 로 `response_type=id_token` 인가 URL 을 열고, 돌아온 idToken 을 기존 `POST /api/auth/google` 이 JWKS 로 검증한다. `createCallbackGoogleSignIn(...)` 로 다른 흐름을 주입할 수도 있다.
+- 커스텀 스킴 딥링크를 받으려면 dev-client·배포 빌드가 필요하다(Expo Go 는 `exp://` 스킴이라 `pinmap://` 로 돌아오지 못한다).
 - 게스트 토큰도 같은 키체인에 저장되므로 앱을 다시 열면 그대로 이어진다.
 
 ## 4. EAS 빌드 · TestFlight · OTA
@@ -180,7 +185,7 @@ mobile/
 
 ```bash
 npm run typecheck   # tsc --noEmit (strict)
-npm test            # node:test — API 클라이언트·세션 복원·로그인/계정 삭제·공유 입력·중복 저장 가드·근처 알림·길찾기/결제 로직 + 디자인 토큰 대비·모션·저장 탭 수 (198개)
+npm test            # node:test — API 클라이언트·세션 복원·로그인/계정 삭제·카카오·네이버 인가 URL/딥링크 해석·공유 입력·중복 저장 가드·근처 알림·길찾기/결제 로직 + 디자인 토큰 대비·모션·저장 탭 수 (228개)
 npx expo config --type public   # app.config.ts(eas 프로필 env·updates)가 깨지지 않는지
 ```
 
@@ -189,8 +194,8 @@ npx expo config --type public   # app.config.ts(eas 프로필 env·updates)가 �
 
 ## 7. 알려진 한계
 
-- 인증 UI·토큰 저장·계정 삭제는 붙었다(issue #4). 남은 것은 **실기기 빌드에서** Apple 로그인과 삭제 흐름을 눌러 보는 것 — 서명·capability 가 필요해 자동 검사로는 확인할 수 없다.
-- Google 로그인은 host 가 넘기는 idToken 콜백이 비어 있으면 비활성 안내만 보여 준다(expo-auth-session 등 OAuth 연결은 빌드 설정과 함께 붙인다).
+- 인증 UI·토큰 저장·계정 삭제는 붙었다(issue #4). 카카오·네이버는 인가 코드 교환을 서버가 하므로 시크릿 없이 동작한다 — 실기기 빌드에서 실제 로그인은 **콘솔 설정(Redirect URI·동의항목)** 이 있어야 끝난다.
+- 계정 삭제 흐름은 실기기 빌드에서 Apple 서명·capability 가 필요해 자동 검사로는 끝까지 확인할 수 없다.
 - 광고 제거 결제는 계정(`users.ad_free`)에 귀속되므로 로그인 후에만 적용된다. 로그인 전에는 구매 시트가 서버의 `401` 안내를 보여 준다.
 - AdMob SDK는 아직 붙이지 않았다. `PINMAP_ADMOB_ENABLED=false`(기본)면 광고 대신 '광고 없는 클린 모드' 안내만 보이고, 켜면 배너 자리(광고 배지)만 유지한다.
 - 서버 멱등 키가 없어 중복 저장은 앱 안의 가드로만 막는다.

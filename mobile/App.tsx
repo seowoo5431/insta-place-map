@@ -31,14 +31,14 @@ import { ShareMapScreen } from './src/screens/ShareMapScreen';
 import { SharedMapScreen } from './src/screens/SharedMapScreen';
 import { characterSize, colors, shadow, spacing, typography } from './src/theme';
 import { MotionSettingsProvider, useMotionSettings } from './src/hooks/useMotionSettings';
-import { ADMOB_ENABLED } from './src/config';
+import { ADMOB_ENABLED, AUTH_REDIRECT_URIS, GOOGLE_CLIENT_ID, KAKAO_CLIENT_ID, NAVER_CLIENT_ID } from './src/config';
 import { AD_FREE_PRICE_LABEL, purchaseProviderForPlatform, requestAdFreePurchase } from './src/services/monetization';
 import { parseCollectionDeepLink, parsePlaceDeepLink } from './src/utils/deepLink';
 import { parseSharedIntent } from './src/utils/shareInput';
 import { getNearbyReminderService } from './src/services/nearbyReminderNative';
 import { createAuthStorage, type AuthStorage, type StoredSession } from './src/services/authStorage';
-import { deleteAccount, deletionMessage, signInWithApple, signInWithGoogle, signInWithGuest, signOut } from './src/services/authActions';
-import { createCallbackGoogleSignIn, createExpoAppleSignIn } from './src/services/authProviders';
+import { deleteAccount, deletionMessage, signInWithApple, signInWithGoogle, signInWithGuest, signInWithKakao, signInWithNaver, signOut } from './src/services/authActions';
+import { createExpoAppleSignIn, createGoogleOAuthSignIn, createOAuthSignIn } from './src/services/authProviders';
 import { restoreSession } from './src/services/session';
 import { hasSeenOnboarding, markOnboardingSeen } from './src/services/onboarding';
 
@@ -76,8 +76,20 @@ function Root() {
   const [guideOpen, setGuideOpen] = useState(false);
   const storage = useMemo<AuthStorage>(() => createAuthStorage(), []);
   const apple = useMemo(() => createExpoAppleSignIn(), []);
-  // Google 은 앱 밖 OAuth 가 돌려주는 idToken 을 주입한다. 아직 연결 전이면 버튼이 안내만 한다.
-  const google = useMemo(() => createCallbackGoogleSignIn(null), []);
+  // 카카오·네이버: 인가 URL → 시스템 브라우저 → `pinmap://auth/{provider}` 딥링크(새 네이티브 모듈 없음).
+  const kakao = useMemo(
+    () => createOAuthSignIn('kakao', { clientId: KAKAO_CLIENT_ID, redirectUri: AUTH_REDIRECT_URIS.kakao }),
+    [],
+  );
+  const naver = useMemo(
+    () => createOAuthSignIn('naver', { clientId: NAVER_CLIENT_ID, redirectUri: AUTH_REDIRECT_URIS.naver }),
+    [],
+  );
+  // Google 은 딥링크가 돌려준 idToken 을 그대로 서버(`/api/auth/google`)가 검증한다.
+  const google = useMemo(
+    () => createGoogleOAuthSignIn({ clientId: GOOGLE_CLIENT_ID, redirectUri: AUTH_REDIRECT_URIS.google }),
+    [],
+  );
   const reminders = useMemo(() => getNearbyReminderService(), []);
   const signedIn = auth.status === 'signedIn';
 
@@ -154,6 +166,34 @@ function Root() {
       return toUserMessage(error);
     }
   }, [api, apple, storage]);
+
+  const handleKakao = useCallback(async (): Promise<string | null> => {
+    try {
+      const session = await signInWithKakao(api, storage, kakao);
+      if (!session) return null; // 사용자가 로그인 창을 닫음
+      setAuth({ status: 'signedIn', session });
+      setAuthNotice(null);
+      setAdFree(Boolean(session.user.ad_free));
+      setRevision((value) => value + 1);
+      return null;
+    } catch (error) {
+      return toUserMessage(error);
+    }
+  }, [api, kakao, storage]);
+
+  const handleNaver = useCallback(async (): Promise<string | null> => {
+    try {
+      const session = await signInWithNaver(api, storage, naver);
+      if (!session) return null;
+      setAuth({ status: 'signedIn', session });
+      setAuthNotice(null);
+      setAdFree(Boolean(session.user.ad_free));
+      setRevision((value) => value + 1);
+      return null;
+    } catch (error) {
+      return toUserMessage(error);
+    }
+  }, [api, naver, storage]);
 
   const handleGoogle = useCallback(async (): Promise<string | null> => {
     try {
@@ -331,9 +371,14 @@ function Root() {
   if (auth.status === 'anonymous') {
     return (
       <LoginScreen
+        kakao={kakao}
+        naver={naver}
         apple={apple}
         google={google}
+        providers={meta?.auth_providers ?? null}
         notice={authNotice}
+        onKakao={handleKakao}
+        onNaver={handleNaver}
         onApple={handleApple}
         onGoogle={handleGoogle}
         onGuest={handleGuest}

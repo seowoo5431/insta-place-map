@@ -4,6 +4,14 @@ import { Platform } from 'react-native';
 type ExtraConfig = {
   apiBaseUrl?: string;
   admobEnabled?: boolean;
+  /** 소셜 로그인 클라이언트 id(공개 값). 없으면 그 로그인 버튼은 "아직 준비 중" 안내만 보여 준다. */
+  kakaoClientId?: string;
+  naverClientId?: string;
+  googleClientId?: string;
+  /** 딥링크 Redirect URI 재정의(기본 `pinmap://auth/{provider}`). */
+  kakaoRedirectUri?: string;
+  naverRedirectUri?: string;
+  googleRedirectUri?: string;
 };
 
 /**
@@ -30,3 +38,26 @@ export const ADMOB_ENABLED: boolean = (Constants.expoConfig?.extra as ExtraConfi
 
 export const APP_GROUP_IDENTIFIER = 'group.com.seowoo.pinmap';
 export const APP_SCHEME = 'pinmap';
+
+function extraText(key: keyof ExtraConfig): string | null {
+  const extra = Constants.expoConfig?.extra as ExtraConfig | undefined;
+  const value = extra?.[key];
+  return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
+/**
+ * 소셜 로그인 설정 (issue #4 후속: 카카오·네이버·구글·애플 4종).
+ *
+ * 클라이언트 id 는 비밀이 아니다(앱에 그대로 들어가는 공개 값). 시크릿은 **서버에만** 둔다.
+ * 빌드 시 `EXPO_PUBLIC_KAKAO_CLIENT_ID` 등으로 넣고, 없으면 해당 버튼이 준비 중 안내만 한다.
+ */
+export const KAKAO_CLIENT_ID: string | null = extraText('kakaoClientId');
+export const NAVER_CLIENT_ID: string | null = extraText('naverClientId');
+export const GOOGLE_CLIENT_ID: string | null = extraText('googleClientId');
+
+/** 프로바이더가 로그인 뒤 앱으로 돌려주는 딥링크. 콘솔의 Redirect URI 와 같아야 한다. */
+export const AUTH_REDIRECT_URIS = {
+  kakao: extraText('kakaoRedirectUri') ?? `${APP_SCHEME}://auth/kakao`,
+  naver: extraText('naverRedirectUri') ?? `${APP_SCHEME}://auth/naver`,
+  google: extraText('googleRedirectUri') ?? `${APP_SCHEME}://auth/google`,
+} as const;
