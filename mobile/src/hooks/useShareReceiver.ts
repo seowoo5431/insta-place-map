@@ -15,8 +15,13 @@ import { parseShareDeepLink, parseSharedIntent, type SharedPayload } from '../ut
  * 3. 수신 상태를 즉시 초기화해, 앱을 다시 열어도 같은 항목이 또 뜨지 않게 한다.
  *
  * 추출 요청·사용자 확인은 항상 본 앱에서 실행한다(확장은 데이터 인계만 담당).
+ *
+ * 중복 요청·취소(이번 스프린트):
+ * - 추출 중에는 같은 요청을 다시 보내지 않는다(연속 탭·딥링크 재진입).
+ * - 새 입력으로 다시 시작할 때는 앞선 요청을 `AbortController`로 끊는다.
+ * - `cancelExtract()`는 요청만 끊고 `payload`는 남겨, 같은 링크로 다시 시도하거나 캡션을 넣을 수 있게 한다.
  */
-export type ShareStage = 'idle' | 'extracting' | 'ready' | 'needs_caption' | 'error';
+export type ShareStage = 'idle' | 'extracting' | 'ready' | 'needs_caption' | 'canceled' | 'error';
 
 export interface ShareReceiverState {
   stage: ShareStage;
@@ -24,6 +29,8 @@ export interface ShareReceiverState {
   extract: ExtractResponse | null;
   message: string | null;
   needsCaption: boolean;
+  /** 추출을 시작한 시각(ms). 화면이 실제로 흐른 시간만 표시한다. */
+  extractingSince: number | null;
 }
 
 export interface ShareReceiverHandle extends ShareReceiverState {
@@ -33,6 +40,8 @@ export interface ShareReceiverHandle extends ShareReceiverState {
   openPayload(payload: SharedPayload): Promise<void>;
   retryWithCaption(caption: string): Promise<void>;
   retry(): Promise<void>;
+  /** 진행 중인 추출을 끊고 입력은 남긴다. */
+  cancelExtract(): void;
   dismiss(): void;
 }
 
@@ -42,7 +51,12 @@ const INITIAL: ShareReceiverState = {
   extract: null,
   message: null,
   needsCaption: false,
+  extractingSince: null,
 };
+
+function isAbortError(error: unknown): boolean {
+  return Boolean(error && typeof error === 'object' && (error as { code?: string }).code === 'aborted');
+}
 
 export function useShareReceiver(api: ApiClient): ShareReceiverHandle {
   const { hasShareIntent, shareIntent, resetShareIntent, error: intentError } = useShareIntentContext();
@@ -53,22 +67,42 @@ export function useShareReceiver(api: ApiClient): ShareReceiverHandle {
   const payloadRef = useRef<SharedPayload | null>(null);
   const captionRef = useRef<string>('');
   const stageRef = useRef<ShareStage>('idle');
+  const abortRef = useRef<AbortController | null>(null);
+  const extractingRef = useRef(false);
 
   useEffect(() => {
     stageRef.current = state.stage;
   }, [state.stage]);
 
   const runExtract = useCallback(
-    async (payload: SharedPayload, captionOverride?: string) => {
+    async (payload: SharedPayload, captionOverride?: string, options: { force?: boolean } = {}) => {
+      // 추출 중에는 같은 요청을 겹쳐 보내지 않는다. 다만 사용자가 새 링크를 넣거나 "다시 시도"를
+      // 누른 경우(force)에는 앞선 요청을 끊고 새로 시작한다 — 두 응답이 서로를 덮어쓰지 않는다.
+      if (extractingRef.current) {
+        if (!options.force) return;
+        abortRef.current?.abort();
+      }
+
       const requestId = requestIdRef.current + 1;
       requestIdRef.current = requestId;
+      const controller = new AbortController();
+      abortRef.current = controller;
+      extractingRef.current = true;
+
       const caption = (captionOverride ?? payload.caption).trim();
       captionRef.current = caption;
       payloadRef.current = payload;
 
-      setState({ stage: 'extracting', payload, extract: null, message: null, needsCaption: false });
+      setState({
+        stage: 'extracting',
+        payload,
+        extract: null,
+        message: null,
+        needsCaption: false,
+        extractingSince: Date.now(),
+      });
       try {
-        const result = await api.extractPlace({ url: payload.url, text: caption || null });
+        const result = await api.extractPlace({ url: payload.url, text: caption || null }, { signal: controller.signal });
         if (requestIdRef.current !== requestId) return;
         setState({
           stage: result.seek_text ? 'needs_caption' : 'ready',
@@ -76,16 +110,25 @@ export function useShareReceiver(api: ApiClient): ShareReceiverHandle {
           extract: result,
           message: null,
           needsCaption: result.seek_text,
+          extractingSince: null,
         });
       } catch (error) {
         if (requestIdRef.current !== requestId) return;
+        // 취소는 실패가 아니다: cancelExtract()가 이미 화면 상태를 정리했다.
+        if (isAbortError(error)) return;
         setState({
           stage: 'error',
           payload,
           extract: null,
           message: toUserMessage(error),
           needsCaption: false,
+          extractingSince: null,
         });
+      } finally {
+        if (requestIdRef.current === requestId) {
+          extractingRef.current = false;
+          abortRef.current = null;
+        }
       }
     },
     [api],
@@ -114,6 +157,7 @@ export function useShareReceiver(api: ApiClient): ShareReceiverHandle {
         extract: null,
         message: '공유한 내용에서 링크나 글을 찾지 못했어요. 캡션을 붙여넣어 주세요.',
         needsCaption: true,
+        extractingSince: null,
       });
       return;
     }
@@ -151,6 +195,7 @@ export function useShareReceiver(api: ApiClient): ShareReceiverHandle {
             extract: null,
             message: `공유 내용을 받지 못했어요. ${intentError}`,
             needsCaption: true,
+            extractingSince: null,
           }
         : prev,
     );
@@ -159,7 +204,7 @@ export function useShareReceiver(api: ApiClient): ShareReceiverHandle {
   const openPayload = useCallback(
     async (payload: SharedPayload) => {
       const normalized = parseSharedIntent({ text: payload.sharedText || payload.caption, webUrl: payload.url });
-      await runExtract(normalized);
+      await runExtract(normalized, undefined, { force: true });
     },
     [runExtract],
   );
@@ -168,7 +213,7 @@ export function useShareReceiver(api: ApiClient): ShareReceiverHandle {
     async (caption: string) => {
       const payload = payloadRef.current;
       if (!payload) return;
-      void runExtract(payload, caption);
+      await runExtract(payload, caption, { force: true });
     },
     [runExtract],
   );
@@ -176,11 +221,31 @@ export function useShareReceiver(api: ApiClient): ShareReceiverHandle {
   const retry = useCallback(async () => {
     const payload = payloadRef.current;
     if (!payload) return;
-    void runExtract(payload, captionRef.current);
+    await runExtract(payload, captionRef.current, { force: true });
   }, [runExtract]);
+
+  const cancelExtract = useCallback(() => {
+    const payload = payloadRef.current;
+    requestIdRef.current += 1; // 늦게 도착한 응답이 화면을 덮지 않게
+    abortRef.current?.abort();
+    abortRef.current = null;
+    extractingRef.current = false;
+    if (!payload) return;
+    setState({
+      stage: 'canceled',
+      payload,
+      extract: null,
+      message: '추출을 멈췄어요. 링크와 캡션은 그대로 두었어요.',
+      needsCaption: false,
+      extractingSince: null,
+    });
+  }, []);
 
   const dismiss = useCallback(() => {
     requestIdRef.current += 1;
+    abortRef.current?.abort();
+    abortRef.current = null;
+    extractingRef.current = false;
     consumedRef.current = null;
     payloadRef.current = null;
     captionRef.current = '';
@@ -194,6 +259,7 @@ export function useShareReceiver(api: ApiClient): ShareReceiverHandle {
     openPayload,
     retryWithCaption,
     retry,
+    cancelExtract,
     dismiss,
   };
 }

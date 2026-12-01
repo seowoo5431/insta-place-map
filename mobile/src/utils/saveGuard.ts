@@ -42,6 +42,12 @@ export class SaveGuard {
     return this.done.has(key);
   }
 
+  /** 저장을 되돌렸을 때: 같은 초안을 다시 저장할 수 있게 기록을 지운다. */
+  forget(key: string): void {
+    this.inFlight.delete(key);
+    this.done.delete(key);
+  }
+
   clear(): void {
     this.inFlight.clear();
     this.done.clear();

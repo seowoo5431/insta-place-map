@@ -1,6 +1,8 @@
 import { StyleSheet, Text, TextInput, View, type KeyboardTypeOptions } from 'react-native';
 
 import { colors, radius, spacing, typography } from '../styles/theme';
+import { EvidenceBadge } from './EvidenceBadge';
+import type { EvidenceState } from '../utils/evidence';
 
 export interface FieldProps {
   label: string;
@@ -9,6 +11,8 @@ export interface FieldProps {
   placeholder?: string;
   /** 추출기가 확신하지 못한 필드 — 노란 테두리로 "확인해 주세요"를 표시한다. */
   needsReview?: boolean;
+  /** 서버 근거 유무를 색+글자 배지로 함께 보여 준다(확인됨/확인 필요/입력 없음). */
+  evidence?: EvidenceState | null;
   error?: string | null;
   hint?: string | null;
   multiline?: boolean;
@@ -24,6 +28,7 @@ export function Field({
   onChangeText,
   placeholder,
   needsReview = false,
+  evidence = null,
   error = null,
   hint = null,
   multiline = false,
@@ -36,7 +41,11 @@ export function Field({
     <View style={styles.wrapper}>
       <View style={styles.labelRow}>
         <Text style={styles.label}>{label}</Text>
-        {needsReview ? <Text style={styles.reviewBadge}>확인 필요</Text> : null}
+        {evidence ? (
+          <EvidenceBadge state={evidence} compact />
+        ) : needsReview ? (
+          <Text style={styles.reviewBadge}>확인 필요</Text>
+        ) : null}
       </View>
       <TextInput
         value={value}
@@ -65,7 +74,7 @@ export function Field({
 const styles = StyleSheet.create({
   wrapper: { gap: 6 },
   labelRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  label: { ...typography.small, color: colors.inkSoft, fontWeight: '600' },
+  label: { ...typography.small, color: colors.inkSoft, fontWeight: '600', flexShrink: 1 },
   reviewBadge: {
     ...typography.micro,
     color: colors.warn,

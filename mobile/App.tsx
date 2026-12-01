@@ -54,6 +54,8 @@ function Root() {
   const [revision, setRevision] = useState(0);
   const [selected, setSelected] = useState<Place | null>(null);
   const [pasteOpen, setPasteOpen] = useState(false);
+  // 직접 붙여넣기 입력 비우기 신호: 저장이 끝났을 때만 올린다(추출 실패·닫기로는 비우지 않는다).
+  const [pasteClearSignal, setPasteClearSignal] = useState(0);
   const [shareMapOpen, setShareMapOpen] = useState(false);
   const [remindersOpen, setRemindersOpen] = useState(false);
   const [sharedSlug, setSharedSlug] = useState<string | null>(null);
@@ -254,15 +256,32 @@ function Root() {
     share.dismiss();
   }, [share]);
 
+  const clearPasteInput = useCallback(() => setPasteClearSignal((value) => value + 1), []);
+
   const handleSaved = useCallback(
     (place: Place) => {
+      clearPasteInput();
       share.dismiss();
       setRevision((value) => value + 1);
       setSelected(place);
       setTab('home');
     },
-    [share],
+    [clearPasteInput, share],
   );
+
+  // 저장이 끝난 순간(화면에 머무는 완료 카드): 새 링크를 받을 수 있게 입력을 비우고 목록을 새로고침한다.
+  const handleSaveCommitted = useCallback(() => {
+    clearPasteInput();
+    setRevision((value) => value + 1);
+  }, [clearPasteInput]);
+
+  // “계속 저장하기”: 초안 화면을 닫고 새 링크 입력을 연다.
+  const handleContinue = useCallback(() => {
+    clearPasteInput();
+    share.dismiss();
+    setTab('home');
+    setPasteOpen(true);
+  }, [clearPasteInput, share]);
 
   const handlePasted = useCallback(
     (input: { url: string; text: string }) => {
@@ -354,8 +373,12 @@ function Root() {
           tagVocabulary={meta?.tags ?? []}
           onRetryWithCaption={(caption) => void share.retryWithCaption(caption)}
           onRetry={() => void share.retry()}
+          onCancelExtract={share.cancelExtract}
           onDismiss={closeShare}
           onSaved={handleSaved}
+          onSavedCommitted={handleSaveCommitted}
+          onContinue={handleContinue}
+          onChanged={() => setRevision((value) => value + 1)}
         />
       ) : (
         <View style={styles.tabContent}>
@@ -435,7 +458,12 @@ function Root() {
         </View>
       ) : null}
 
-      <PasteLinkSheet visible={pasteOpen} onClose={() => setPasteOpen(false)} onSubmit={handlePasted} />
+      <PasteLinkSheet
+        visible={pasteOpen}
+        onClose={() => setPasteOpen(false)}
+        onSubmit={handlePasted}
+        clearSignal={pasteClearSignal}
+      />
       <AccountScreen
         visible={accountOpen}
         api={api}

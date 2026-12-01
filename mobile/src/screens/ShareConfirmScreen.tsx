@@ -4,12 +4,13 @@ import {
   KeyboardAvoidingView,
   Platform,
   Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+    ScrollView,
+    StyleSheet,
+    Text,
+    TextInput,
+    View,
+    type ScrollViewInstance,
+  } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -17,10 +18,15 @@ import type { ApiClient } from '../api/client';
 import { toUserMessage } from '../api/client';
 import type { Category, Place, PlaceSearchItem } from '../api/types';
 import { Button } from '../components/Button';
+import { CoordinatePreviewMap } from '../components/CoordinatePreviewMap';
+import { EvidenceBadge } from '../components/EvidenceBadge';
 import { Field } from '../components/Field';
+import { PeanutCharacter } from '../components/PeanutCharacter';
+import { SourceBadge, sourcePlatformIcon, sourcePlatformLabel } from '../components/SourceBadge';
 import { TagPicker } from '../components/TagPicker';
 import { colors, radius, shadow, spacing, typography } from '../styles/theme';
 import type { ShareReceiverState } from '../hooks/useShareReceiver';
+import { useMotionPreference } from '../hooks/useMotionPreference';
 import {
   buildPlacePayload,
   CATEGORIES,
@@ -30,8 +36,22 @@ import {
   type DraftFormValues,
   type FieldErrors,
 } from '../utils/shareInput';
-import { SourceBadge, sourcePlatformIcon, sourcePlatformLabel } from '../components/SourceBadge';
 import { createDraftKey, SaveGuard } from '../utils/saveGuard';
+import {
+  buildAttachPatch,
+  describeDuplicate,
+  findDuplicatePlace,
+  hasPatchContent,
+  type DuplicateMatch,
+} from '../utils/duplicatePlace';
+import { attachNotice, decideSave, readCoordinate, undoNotice } from '../utils/saveFlow';
+import { fieldEvidence, reviewSummary, type EvidenceState } from '../utils/evidence';
+import {
+  elapsedLabel,
+  extractPhase,
+  extractPhaseDetail,
+  extractPhaseTitle,
+} from '../utils/extractStatus';
 
 export interface ShareConfirmScreenProps {
   api: ApiClient;
@@ -39,8 +59,36 @@ export interface ShareConfirmScreenProps {
   tagVocabulary: string[];
   onRetryWithCaption: (caption: string) => void;
   onRetry: () => void;
+  /** 진행 중인 추출을 끊고 입력은 남긴다. */
+  onCancelExtract?: () => void;
   onDismiss: () => void;
+  /** 지도에서 보기·기존 기록 보기 — 장소 상세로 이동한다. */
   onSaved: (place: Place) => void;
+  /** 저장이 끝났을 때(입력 비우기 등). */
+  onSavedCommitted?: () => void;
+  /** "계속 저장하기" — 새 링크를 받는다. */
+  onContinue?: () => void;
+  /** 기존 기록에 링크·메모를 추가했거나 저장을 되돌렸을 때 목록 새로고침. */
+  onChanged?: () => void;
+}
+
+type NoticeTone = 'info' | 'warn' | 'error';
+
+interface Notice {
+  text: string;
+  tone: NoticeTone;
+}
+
+interface CandidateOption {
+  key: string;
+  name: string;
+  region: string | null;
+  address: string | null;
+  lat: number | null;
+  lng: number | null;
+  precision: 'exact' | 'approx' | null;
+  origin: 'extract' | 'search';
+  confidence: number | null;
 }
 
 const REVIEW_FIELDS = new Set(['name', 'region', 'address', 'menus', 'coords']);
@@ -51,21 +99,40 @@ export function ShareConfirmScreen({
   tagVocabulary,
   onRetryWithCaption,
   onRetry,
+  onCancelExtract,
   onDismiss,
   onSaved,
+  onSavedCommitted,
+  onContinue,
+  onChanged,
 }: ShareConfirmScreenProps) {
   const insets = useSafeAreaInsets();
+  const motion = useMotionPreference();
   const [values, setValues] = useState<DraftFormValues>(() => formValuesFromDraft(state.extract?.draft));
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
-  const [notice, setNotice] = useState<string | null>(null);
-  const [caption, setCaption] = useState('');
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const [caption, setCaption] = useState(state.payload?.caption ?? '');
+  const [captionOpen, setCaptionOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [savedPlace, setSavedPlace] = useState<Place | null>(null);
+  const [undoing, setUndoing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searching, setSearching] = useState(false);
   const [searchItems, setSearchItems] = useState<PlaceSearchItem[] | null>(null);
   const [searchMessage, setSearchMessage] = useState<string | null>(null);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [existingPlaces, setExistingPlaces] = useState<Place[] | null>(null);
+  const [duplicateDismissed, setDuplicateDismissed] = useState(false);
+  const [attaching, setAttaching] = useState(false);
+  const [attachedPlace, setAttachedPlace] = useState<Place | null>(null);
+  const [selectedOptionKey, setSelectedOptionKey] = useState<string | null>(null);
+  const [elapsedMs, setElapsedMs] = useState(0);
   const guard = useRef(new SaveGuard()).current;
+  const scrollRef = useRef<ScrollViewInstance>(null);
+
+  const say = useCallback((text: string | null, tone: NoticeTone = 'info') => {
+    setNotice(text ? { text, tone } : null);
+  }, []);
 
   // 새 초안이 오면 폼을 그 초안으로 채운다. (오류일 때는 사용자가 고친 값을 그대로 둔다)
   useEffect(() => {
@@ -75,20 +142,73 @@ export function ShareConfirmScreen({
     setSearchQuery([state.extract.draft.name, state.extract.draft.region].filter(Boolean).join(' '));
     setSearchItems(null);
     setSearchMessage(null);
+    setSavedPlace(null);
+    setDuplicateDismissed(false);
+    setAttachedPlace(null);
+    setSelectedOptionKey(null);
+    setDetailsOpen(false);
   }, [state.extract]);
 
+  // 받은 링크·캡션은 지우지 않고 캡션 칸에 그대로 둔다(다시 붙여넣게 하지 않는다).
   useEffect(() => {
-    if (state.stage === 'extracting') setNotice(null);
+    setCaption(state.payload?.caption ?? '');
+    setCaptionOpen(false);
+  }, [state.payload]);
+
+  useEffect(() => {
+    if (state.stage === 'extracting') say(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.stage]);
+
+  // 기존 저장 목록: 중복 저장을 막는 근거(실패해도 화면은 그대로 동작한다).
+  useEffect(() => {
+    let cancelled = false;
+    void api
+      .listPlaces({ limit: 500 })
+      .then((response) => {
+        if (!cancelled) setExistingPlaces(response.items);
+      })
+      .catch(() => {
+        if (!cancelled) setExistingPlaces([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [api]);
+
+  // 실제로 흐른 시간만 센다(가짜 퍼센트·남은 시간 없음).
+  useEffect(() => {
+    if (state.stage !== 'extracting' || !state.extractingSince) {
+      setElapsedMs(0);
+      return;
+    }
+    const startedAt = state.extractingSince;
+    const tick = () => setElapsedMs(Date.now() - startedAt);
+    tick();
+    const timer = setInterval(tick, 500);
+    return () => clearInterval(timer);
+  }, [state.extractingSince, state.stage]);
 
   const review = useMemo(() => new Set(state.extract?.needs_review ?? []), [state.extract]);
   const isReview = useCallback((field: string) => REVIEW_FIELDS.has(field) && review.has(field), [review]);
+  const evidenceFor = useCallback(
+    (field: string, hasValue: boolean): EvidenceState => fieldEvidence(hasValue, isReview(field)),
+    [isReview],
+  );
   const vocab = tagVocabulary.length > 0 ? tagVocabulary : (state.extract?.draft.tags ?? []);
+  const coords = readCoordinate(values.latText, values.lngText);
+  const payloadUrl = state.payload?.url ?? null;
+  const platform = state.extract?.source_platform ?? state.payload?.platform ?? null;
+  const platformLabel = sourcePlatformLabel(platform);
+  const confidencePercent = Math.round((state.extract?.confidence ?? 0) * 100);
+  const captionNudge = needsCaptionForExtract(state.extract) && !state.needsCaption;
+  const phase = extractPhase(elapsedMs);
+  const slow = state.stage === 'extracting' && phase === 'slow';
 
   const update = useCallback(<K extends keyof DraftFormValues>(key: K, value: DraftFormValues[K]) => {
     setValues((prev) => ({ ...prev, [key]: value }));
-    setNotice(null);
-  }, []);
+    say(null);
+  }, [say]);
 
   const toggleTag = useCallback((tag: string) => {
     setValues((prev) => {
@@ -97,6 +217,44 @@ export function ShareConfirmScreen({
       return { ...prev, tags: on ? prev.tags.filter((item) => item !== tag) : [...prev.tags, tag] };
     });
   }, []);
+
+  const applyCandidate = useCallback((item: PlaceSearchItem) => {
+    if (item.lat === null || item.lng === null) return;
+    setValues((prev) => ({
+      ...prev,
+      latText: String(item.lat),
+      lngText: String(item.lng),
+      coordAccuracy: item.precision === 'approx' ? 'approx' : 'exact',
+      address: item.road_address || item.address || prev.address,
+    }));
+    say(item.precision === 'approx' ? '동네 중심 좌표로 채웠어요.' : '후보 위치의 좌표로 채웠어요.');
+  }, [say]);
+
+  const lookupPlace = useCallback(
+    async (name: string, region: string | null) => {
+      const query = [name, region].filter(Boolean).join(' ').trim();
+      if (!query) return;
+      setSearching(true);
+      setSearchMessage(null);
+      try {
+        const data = await api.searchPlaces(query, 5);
+        setSearchItems(data.items);
+        const first = data.items.find((item) => item.lat !== null && item.lng !== null);
+        if (first) applyCandidate(first);
+        else if (data.items.length === 0) {
+          setSearchMessage('후보를 찾지 못했어요. 동네 이름을 함께 넣거나 좌표를 직접 입력해 주세요.');
+        } else {
+          setSearchMessage(data.warnings[0] ?? '좌표가 있는 후보가 없어요.');
+        }
+      } catch (error) {
+        setSearchItems(null);
+        setSearchMessage(toUserMessage(error));
+      } finally {
+        setSearching(false);
+      }
+    },
+    [api, applyCandidate],
+  );
 
   const searchPlace = useCallback(async () => {
     const query = searchQuery.trim();
@@ -119,67 +277,213 @@ export function ShareConfirmScreen({
     }
   }, [api, searchQuery]);
 
-  const applyCandidate = useCallback((item: PlaceSearchItem) => {
-    if (item.lat === null || item.lng === null) return;
-    setValues((prev) => ({
-      ...prev,
-      latText: String(item.lat),
-      lngText: String(item.lng),
-      coordAccuracy: item.precision === 'approx' ? 'approx' : 'exact',
-      address: item.road_address || item.address || prev.address,
-    }));
-    setNotice(item.precision === 'approx' ? '동네 중심 좌표로 채웠어요.' : '후보 위치의 좌표로 채웠어요.');
-  }, []);
+  // 후보 목록: 서버 초안의 다른 이름 + 장소 검색 결과(좌표 포함).
+  const options = useMemo<CandidateOption[]>(() => {
+    const list: CandidateOption[] = [];
+    const seen = new Set<string>();
+    const push = (option: CandidateOption) => {
+      const key = `${option.name.trim().toLowerCase()}|${(option.address ?? '').trim().toLowerCase()}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      list.push(option);
+    };
+    (state.extract?.candidates ?? []).forEach((candidate, index) => {
+      push({
+        key: `extract-${index}`,
+        name: candidate.name,
+        region: candidate.region ?? null,
+        address: null,
+        lat: null,
+        lng: null,
+        precision: null,
+        origin: 'extract',
+        confidence: candidate.confidence ?? null,
+      });
+    });
+    (searchItems ?? []).forEach((item, index) => {
+      push({
+        key: `search-${index}`,
+        name: item.name,
+        region: null,
+        address: item.road_address || item.address,
+        lat: item.lat,
+        lng: item.lng,
+        precision: item.precision,
+        origin: 'search',
+        confidence: null,
+      });
+    });
+    return list;
+  }, [searchItems, state.extract]);
+
+  const selectOption = useCallback(
+    (option: CandidateOption) => {
+      setSelectedOptionKey(option.key);
+      setValues((prev) => ({
+        ...prev,
+        name: option.name || prev.name,
+        region: option.region ?? prev.region,
+        address: option.address ?? prev.address,
+        latText: option.lat !== null ? String(option.lat) : prev.latText,
+        lngText: option.lng !== null ? String(option.lng) : prev.lngText,
+        coordAccuracy:
+          option.lat !== null ? (option.precision === 'approx' ? 'approx' : 'exact') : prev.coordAccuracy,
+      }));
+      if (option.lat !== null) {
+        setSearchQuery(option.address ?? [option.name, option.region].filter(Boolean).join(' '));
+        say(`${option.name} 위치로 채웠어요. 지도 미리보기를 확인해 주세요.`);
+      } else {
+        say('이 후보의 위치를 찾고 있어요…');
+        void lookupPlace(option.name, option.region);
+      }
+    },
+    [lookupPlace, say],
+  );
+
+  // 기존 저장 목록과 비교(같은 링크·이름+주소·이름+근접 좌표).
+  const duplicate = useMemo<DuplicateMatch | null>(() => {
+    if (savedPlace || duplicateDismissed || !existingPlaces || existingPlaces.length === 0) return null;
+    return findDuplicatePlace(existingPlaces, {
+      sourceUrl: payloadUrl,
+      name: values.name,
+      address: values.address,
+      lat: coords.lat,
+      lng: coords.lng,
+    });
+  }, [coords.lat, coords.lng, duplicateDismissed, existingPlaces, payloadUrl, savedPlace, values.address, values.name]);
+
+  const draftKey = useMemo(
+    () => createDraftKey({ url: payloadUrl, text: state.payload?.caption ?? null, name: values.name }),
+    [payloadUrl, state.payload?.caption, values.name],
+  );
 
   const save = useCallback(async () => {
-    if (saving) return;
-    const key = createDraftKey({
-      url: state.payload?.url ?? null,
-      text: state.payload?.caption ?? null,
+    if (saving || savedPlace) return;
+    // 아직 초안이 없으면 저장 대신 캡션 입력으로 안내한다.
+    if (!state.extract) {
+      say(
+        state.stage === 'extracting'
+          ? '링크를 읽는 중이에요. 조금만 기다리거나 캡션으로 직접 입력해 주세요.'
+          : '아직 저장할 초안이 없어요. 캡션을 넣고 다시 추출해 주세요.',
+        'warn',
+      );
+      setCaptionOpen(true);
+      return;
+    }
+    const decision = decideSave({
       name: values.name,
+      latText: values.latText,
+      lngText: values.lngText,
+      duplicate,
+      allowDuplicate: duplicateDismissed,
     });
-    const attempt = guard.tryStart(key);
+    if (decision.kind === 'blocked') {
+      say(decision.message, 'warn');
+      if (decision.blockers.includes('location')) {
+        setDetailsOpen(true);
+        setSearchMessage(decision.solutions[decision.solutions.length - 1] ?? null);
+      }
+      return;
+    }
+    if (decision.kind === 'duplicate') {
+      say('이미 저장한 장소예요. 아래 기존 기록 카드에서 골라 주세요.', 'warn');
+      return;
+    }
+
+    const attempt = guard.tryStart(draftKey);
     if (attempt === 'duplicate') {
-      setNotice('이미 저장한 장소예요. 목록에서 확인해 주세요.');
+      say('이미 저장한 장소예요. 목록에서 확인해 주세요.', 'warn');
       return;
     }
     if (attempt === 'in_flight') return;
 
     const built = buildPlacePayload(values, {
-      sourceUrl: state.payload?.url ?? null,
+      sourceUrl: payloadUrl,
       sourceText: state.payload?.sharedText ?? state.extract?.draft.source_text ?? null,
       sourcePlatform: state.extract?.source_platform ?? state.payload?.platform ?? null,
     });
     if (!built.ok) {
-      guard.fail(key);
+      guard.fail(draftKey);
       setFieldErrors(built.errors);
-      setNotice(built.message);
+      say(built.message, 'error');
       return;
     }
 
     setSaving(true);
-    setNotice(null);
+    say(null);
     setFieldErrors({});
     try {
       const place = await api.createPlace(built.payload);
-      guard.succeed(key);
+      guard.succeed(draftKey);
       setSavedPlace(place);
+      onSavedCommitted?.();
+      scrollRef.current?.scrollTo({ y: 0, animated: true });
     } catch (error) {
-      guard.fail(key);
-      setNotice(toUserMessage(error));
+      guard.fail(draftKey);
+      say(toUserMessage(error), 'error');
     } finally {
       setSaving(false);
     }
-  }, [api, guard, saving, state.extract, state.payload, values]);
+  }, [
+    api,
+    draftKey,
+    duplicate,
+    duplicateDismissed,
+    guard,
+    onSavedCommitted,
+    payloadUrl,
+    say,
+    savedPlace,
+    saving,
+    state.extract,
+    state.payload,
+    values,
+  ]);
 
-  const payloadUrl = state.payload?.url ?? null;
-  const confidencePercent = Math.round((state.extract?.confidence ?? 0) * 100);
-  // 서버가 판별한 출처가 우선, 없으면 공유 시트에서 읽은 링크로 판별한다.
-  const platform = state.extract?.source_platform ?? state.payload?.platform ?? null;
-  const platformLabel = sourcePlatformLabel(platform);
-  // 로그인 벽으로 부분 성공해도 캡션을 더하면 정확해진다 → 같은 카드로 다시 추출한다.
-  const captionNudge = needsCaptionForExtract(state.extract) && !state.needsCaption;
-  const candidates = state.extract?.candidates ?? [];
+  // 실수로 저장한 경우를 한 번에 되돌린다(애니메이션을 기다리지 않는다).
+  const undo = useCallback(async () => {
+    if (!savedPlace || undoing) return;
+    const target = savedPlace;
+    setUndoing(true);
+    try {
+      await api.deletePlace(target.id);
+      guard.forget(draftKey);
+      setSavedPlace(null);
+      setDuplicateDismissed(false);
+      say(undoNotice(target.name), 'info');
+      onChanged?.();
+    } catch (error) {
+      say(`되돌리지 못했어요. ${toUserMessage(error)}`, 'error');
+    } finally {
+      setUndoing(false);
+    }
+  }, [api, draftKey, guard, onChanged, say, savedPlace, undoing]);
+
+  const attachToExisting = useCallback(async () => {
+    if (!duplicate || attaching) return;
+    const patch = buildAttachPatch(duplicate.place, {
+      sourceUrl: payloadUrl,
+      sourceText: state.payload?.sharedText ?? state.extract?.draft.source_text ?? null,
+      note: values.note,
+    });
+    if (!hasPatchContent(patch)) {
+      say(attachNotice(patch), 'warn');
+      return;
+    }
+    setAttaching(true);
+    try {
+      const updated = await api.updatePlace(duplicate.place.id, patch);
+      setAttachedPlace(updated);
+      say(attachNotice(patch), 'info');
+      onChanged?.();
+    } catch (error) {
+      say(toUserMessage(error), 'error');
+    } finally {
+      setAttaching(false);
+    }
+  }, [api, attaching, duplicate, onChanged, payloadUrl, say, state.extract, state.payload, values.note]);
+
+  const sourceText = payloadUrl ?? state.payload?.caption.slice(0, 120) ?? '공유한 내용';
 
   return (
     <KeyboardAvoidingView
@@ -189,24 +493,82 @@ export function ShareConfirmScreen({
       <View style={[styles.header, { paddingTop: insets.top + spacing.sm }]}>
         <View style={styles.headerText}>
           <Text style={styles.title}>공유한 링크로 저장</Text>
-          <Text style={styles.subtitle}>
-            {describeShareSource(state.payload)}에서 넘어왔어요
-          </Text>
+          <Text style={styles.subtitle}>{describeShareSource(state.payload)}에서 넘어왔어요</Text>
         </View>
+        <Pressable
+          accessibilityRole="switch"
+          accessibilityState={{ checked: motion.animated }}
+          accessibilityLabel={`장식 애니메이션 ${motion.animated ? '끄기' : '켜기'}`}
+          onPress={motion.toggle}
+          style={styles.motionToggle}
+          disabled={motion.systemReduceMotion}
+        >
+          <Ionicons
+            name={motion.animated ? 'sparkles' : 'sparkles-outline'}
+            size={14}
+            color={motion.systemReduceMotion ? colors.inkFaint : colors.accentDark}
+          />
+          <Text style={styles.motionLabel}>
+            {motion.systemReduceMotion ? '동작 줄이기' : motion.userEnabled ? '움직임 끄기' : '움직임 켜기'}
+          </Text>
+        </Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel="닫기" onPress={onDismiss} style={styles.close}>
           <Ionicons name="close" size={20} color={colors.inkSoft} />
         </Pressable>
       </View>
 
       <ScrollView
-        contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + 120 }]}
+        ref={scrollRef}
+        contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + 140 }]}
         keyboardShouldPersistTaps="handled"
       >
+        {motion.systemReduceMotion ? (
+          <Text style={styles.motionHint}>기기 설정의 동작 줄이기가 켜져 있어 애니메이션을 멈췄어요.</Text>
+        ) : null}
+
+        {/* 저장 완료: 눈에 띄는 카드 + 땅콩(planting). 버튼은 애니메이션과 무관하게 바로 누를 수 있다. */}
+        {savedPlace ? (
+          <View style={[styles.card, styles.savedCard, shadow.card]} accessibilityLiveRegion="polite">
+            <View style={styles.savedTop}>
+              <PeanutCharacter state="planting" size={76} animated={motion.animated} />
+              <View style={styles.savedText}>
+                <Text style={styles.savedTitle}>저장했어요</Text>
+                <Text style={styles.savedName}>{savedPlace.name}</Text>
+                <Text style={styles.savedMeta}>
+                  {[savedPlace.region, savedPlace.address].filter(Boolean).join(' · ') || '위치 확인됨'}
+                </Text>
+              </View>
+            </View>
+            <CoordinatePreviewMap
+              lat={savedPlace.lat}
+              lng={savedPlace.lng}
+              label={savedPlace.name}
+              accuracy={savedPlace.coord_accuracy}
+              height={116}
+              highlight
+            />
+            <View style={styles.savedActions}>
+              <Button label="지도에서 보기" onPress={() => onSaved(savedPlace)} size="sm" icon="map-outline" />
+              <Button
+                label={undoing ? '되돌리는 중' : '방금 저장 되돌리기'}
+                onPress={() => void undo()}
+                size="sm"
+                variant="secondary"
+                icon="arrow-undo-outline"
+                loading={undoing}
+              />
+              {onContinue ? (
+                <Button label="계속 저장하기" onPress={onContinue} size="sm" variant="ghost" icon="add" />
+              ) : null}
+            </View>
+          </View>
+        ) : null}
+
         <View style={[styles.card, shadow.card]}>
           <View style={styles.sourceRow}>
             <Ionicons name={sourcePlatformIcon(platform)} size={16} color={colors.accent} />
             <Text style={styles.sourceText} numberOfLines={2}>
-              {payloadUrl ?? state.payload?.caption.slice(0, 120) ?? '공유한 내용'}
+              {sourceText}
             </Text>
             <SourceBadge platform={platform} />
           </View>
@@ -218,31 +580,88 @@ export function ShareConfirmScreen({
         </View>
 
         {state.stage === 'extracting' ? (
-          <View style={[styles.card, styles.centered, shadow.card]}>
-            <ActivityIndicator color={colors.accent} />
-            <Text style={styles.loadingText}>장소를 읽고 있어요…</Text>
+          <View style={[styles.card, shadow.card]}>
+            <View style={styles.searchingRow}>
+              <PeanutCharacter state="searching" size={78} animated={motion.animated} />
+              <View style={styles.searchingText}>
+                <Text style={styles.searchingTitle}>{extractPhaseTitle(phase)}</Text>
+                <Text style={styles.searchingDetail}>{extractPhaseDetail(phase)}</Text>
+                <Text style={styles.elapsed}>{elapsedLabel(elapsedMs)}</Text>
+                {slow ? (
+                  <Text style={styles.slowHint}>
+                    기다리지 않으려면 취소하고 캡션으로 직접 입력할 수 있어요. 입력한 링크는 지워지지 않아요.
+                  </Text>
+                ) : null}
+              </View>
+            </View>
+            <View style={styles.inlineActions}>
+              {onCancelExtract ? (
+                <Button label="취소" onPress={onCancelExtract} size="sm" variant="secondary" icon="close" />
+              ) : null}
+              <Button label="다시 시도" onPress={onRetry} size="sm" variant="secondary" icon="refresh" />
+              <Button
+                label="캡션으로 직접 입력"
+                onPress={() => {
+                  setCaptionOpen(true);
+                  if (onCancelExtract) onCancelExtract();
+                }}
+                size="sm"
+                variant="ghost"
+                icon="create-outline"
+              />
+            </View>
+            <View style={styles.progressRow}>
+              <ActivityIndicator size="small" color={colors.accent} />
+              <Text style={styles.progressText}>서버 응답을 기다리고 있어요</Text>
+            </View>
+          </View>
+        ) : null}
+
+        {state.stage === 'canceled' ? (
+          <View style={[styles.card, shadow.card]}>
+            <View style={styles.inlineHead}>
+              <PeanutCharacter state="idle" size={56} animated={motion.animated} />
+              <View style={styles.flex1}>
+                <Text style={styles.sectionTitle}>추출을 멈췄어요</Text>
+                <Text style={styles.sectionHint}>
+                  {state.message ?? '링크와 캡션은 그대로 두었어요.'} 같은 링크로 다시 시도하거나 캡션을 넣어 주세요.
+                </Text>
+              </View>
+            </View>
+            <View style={styles.inlineActions}>
+              <Button label="다시 시도" onPress={onRetry} size="sm" icon="refresh" variant="secondary" />
+              <Button label="캡션으로 직접 입력" onPress={() => setCaptionOpen(true)} size="sm" variant="ghost" />
+            </View>
           </View>
         ) : null}
 
         {state.stage === 'error' ? (
           <View style={[styles.card, styles.errorCard]}>
-            <Text style={styles.errorTitle}>초안을 만들지 못했어요</Text>
-            <Text style={styles.errorBody}>{state.message ?? '잠시 뒤 다시 시도해 주세요.'}</Text>
+            <View style={styles.inlineHead}>
+              <PeanutCharacter state="calm_error" size={60} animated={motion.animated} />
+              <View style={styles.flex1}>
+                <Text style={styles.errorTitle}>초안을 만들지 못했어요</Text>
+                <Text style={styles.errorBody}>{state.message ?? '잠시 뒤 다시 시도해 주세요.'}</Text>
+              </View>
+            </View>
             <View style={styles.errorActions}>
               <Button label="다시 시도" onPress={onRetry} size="sm" variant="secondary" icon="refresh" />
+              <Button label="캡션으로 직접 입력" onPress={() => setCaptionOpen(true)} size="sm" variant="ghost" />
             </View>
-            <Text style={styles.errorHint}>캡션을 붙여넣으면 그걸로 다시 찾아볼게요. 입력한 내용은 지워지지 않아요.</Text>
+            <Text style={styles.errorHint}>입력한 링크와 캡션은 지워지지 않아요.</Text>
           </View>
         ) : null}
 
-        {state.needsCaption || captionNudge ? (
+        {state.needsCaption || captionNudge || captionOpen ? (
           <View style={[styles.card, shadow.card]}>
             <View style={styles.sectionHead}>
               <Text style={styles.sectionTitle}>
-                {captionNudge ? '캡션(본문)도 같이 붙여넣으면 더 정확해요' : '캡션을 붙여넣어 주세요'}
+                {captionNudge ? '캡션(본문)도 같이 넣으면 더 정확해요' : '캡션을 붙여넣어 주세요'}
               </Text>
               <Text style={styles.sectionHint}>
-                {platformLabel ? `${platformLabel} 본문을 못 읽으면 캡션을 붙여넣어 주세요` : '링크에서 본문을 못 읽으면 캡션을 붙여넣어 주세요'}
+                {platformLabel
+                  ? `${platformLabel} 본문을 못 읽으면 캡션을 붙여넣어 주세요`
+                  : '링크에서 본문을 못 읽으면 캡션을 붙여넣어 주세요'}
               </Text>
             </View>
             <TextInput
@@ -252,197 +671,95 @@ export function ShareConfirmScreen({
               placeholderTextColor={colors.inkFaint}
               multiline
               style={styles.captionInput}
+              accessibilityLabel="캡션 입력"
             />
             <Button
-              label={captionNudge ? '캡션 넣고 다시 추출' : '후보 위치 다시 찾기'}
-              onPress={() => onRetryWithCaption(caption)}
+              label={captionNudge ? '캡션 넣고 다시 추출' : '이 캡션으로 다시 추출'}
+              onPress={() => {
+                setCaptionOpen(false);
+                onRetryWithCaption(caption);
+              }}
               variant="secondary"
               size="sm"
-              icon={captionNudge ? 'sparkles' : 'search'}
+              icon="sparkles"
               disabled={caption.trim().length === 0}
             />
           </View>
         ) : null}
 
-        {state.extract ? (
+        {state.extract && !savedPlace ? (
           <>
+            {/* 핵심 카드: ① 상호명 ② 동네·주소 ③ 미니 지도 ④ 원본 출처 */}
             <View style={[styles.card, shadow.card]}>
-              <View style={styles.confidenceRow}>
-                <Text style={styles.confidenceLabel}>정확도 {confidencePercent}%</Text>
-                <View style={styles.confidenceTrack}>
-                  <View style={[styles.confidenceFill, { width: `${Math.max(confidencePercent, 4)}%` }]} />
+              <View style={styles.sectionHead}>
+                <View style={styles.coreHeadRow}>
+                  <Text style={styles.sectionTitle}>확인한 장소</Text>
+                  <EvidenceBadge state={fieldEvidence(true, review.size > 0)} label={reviewSummary([...review]) ? '일부 확인 필요' : '확인됨'} />
                 </View>
+                {reviewSummary([...review]) ? (
+                  <Text style={styles.sectionHint}>{reviewSummary([...review])} — 배지를 눌러 확인하지 않아도, 항목 옆 배지로 알려 드려요.</Text>
+                ) : (
+                  <Text style={styles.sectionHint}>서버가 링크에서 찾은 내용이에요. 저장 전에 한 번만 확인해 주세요.</Text>
+                )}
               </View>
-              {state.extract.warnings.length > 0 ? (
-                <View style={styles.warnings}>
-                  {state.extract.warnings.map((warning) => (
-                    <Text key={warning} style={styles.warning}>
-                      · {warning}
-                    </Text>
-                  ))}
-                </View>
-              ) : null}
-              <Text style={styles.sectionHint}>
-                노란 테두리는 서버가 확신하지 못한 항목이에요. 확인하고 저장해 주세요.
-              </Text>
-            </View>
 
-            <View style={[styles.card, shadow.card]}>
-              <Text style={styles.sectionTitle}>장소 정보</Text>
               <Field
-                label="가게명 *"
+                label="상호명 *"
                 value={values.name}
                 onChangeText={(text) => update('name', text)}
                 placeholder="예) 어니언 성수"
                 needsReview={isReview('name')}
+                evidence={evidenceFor('name', values.name.trim().length > 0)}
                 error={fieldErrors.name ?? null}
                 maxLength={60}
               />
-              {candidates.length > 0 ? (
-                <View style={styles.candidateRow}>
-                  <Text style={styles.candidateHint}>다른 후보</Text>
-                  {candidates.map((candidate) => (
-                    <Pressable
-                      key={candidate.name}
-                      accessibilityRole="button"
-                      accessibilityLabel={`후보 ${candidate.name} 선택`}
-                      onPress={() => {
-                        update('name', candidate.name);
-                        if (candidate.region) update('region', candidate.region);
-                        setNotice('후보 이름으로 채웠어요.');
-                      }}
-                      style={styles.candidateChip}
-                    >
-                      <Text style={styles.candidateChipText}>{candidate.name}</Text>
-                    </Pressable>
-                  ))}
-                </View>
-              ) : null}
+
               <View style={styles.row2}>
                 <View style={styles.flex1}>
                   <Field
-                    label="지역"
+                    label="동네"
                     value={values.region}
                     onChangeText={(text) => update('region', text)}
                     placeholder="예) 성수동"
                     needsReview={isReview('region')}
+                    evidence={evidenceFor('region', values.region.trim().length > 0)}
                     error={fieldErrors.region ?? null}
                     maxLength={40}
                   />
                 </View>
                 <View style={styles.flex1}>
                   <Field
-                    label="가까운 역"
-                    value={values.station}
-                    onChangeText={(text) => update('station', text)}
-                    placeholder="2호선 성수역 3번 출구"
-                    maxLength={60}
+                    label="주소"
+                    value={values.address}
+                    onChangeText={(text) => update('address', text)}
+                    placeholder="도로명 주소"
+                    needsReview={isReview('address')}
+                    evidence={evidenceFor('address', values.address.trim().length > 0)}
+                    error={fieldErrors.address ?? null}
+                    maxLength={120}
                   />
                 </View>
               </View>
 
-              <Text style={styles.label}>카테고리</Text>
-              <View style={styles.categoryRow}>
-                {CATEGORIES.map((category: Category) => {
-                  const on = values.category === category;
-                  return (
-                    <Pressable
-                      key={category}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: on }}
-                      onPress={() => update('category', category)}
-                      style={[styles.categoryChip, on ? styles.categoryChipOn : null]}
-                    >
-                      <Text style={[styles.categoryText, on ? styles.categoryTextOn : null]}>{category}</Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-              {state.extract?.draft.category_detail ? (
-                <Text style={styles.sectionHint}>세부 업종: {state.extract.draft.category_detail}</Text>
-              ) : null}
-
-              <Field
-                label="주소"
-                value={values.address}
-                onChangeText={(text) => update('address', text)}
-                placeholder="도로명 주소 (선택)"
-                needsReview={isReview('address')}
-                error={fieldErrors.address ?? null}
-                maxLength={120}
-              />
-              <Field
-                label="한줄 소개"
-                value={values.summary}
-                onChangeText={(text) => update('summary', text)}
-                placeholder="이 곳을 한 문장으로"
-                multiline
-                maxLength={200}
-                error={fieldErrors.summary ?? null}
-              />
-              <Field
-                label="대표 메뉴 (한 줄에 하나)"
-                value={values.menusText}
-                onChangeText={(text) => update('menusText', text)}
-                placeholder={'팡도르 7,000원\n아메리카노 6,000원'}
-                multiline
-                needsReview={isReview('menus')}
-                hint="이름과 가격을 띄어 쓰면 가격까지 저장돼요"
-              />
-              <Field
-                label="메모"
-                value={values.note}
-                onChangeText={(text) => update('note', text)}
-                placeholder="주말엔 웨이팅 길어요"
-                multiline
-                maxLength={200}
-                error={fieldErrors.note ?? null}
-              />
-            </View>
-
-            <View style={[styles.card, shadow.card]}>
-              <Text style={styles.sectionTitle}>태그 (최대 5개)</Text>
-              <TagPicker vocabulary={vocab} selected={values.tags} onToggle={toggleTag} />
-            </View>
-
-            <View style={[styles.card, shadow.card]}>
-              <Text style={styles.sectionTitle}>위치</Text>
-              <View style={styles.row2}>
-                <View style={styles.flex1}>
-                  <Field
-                    label="위도"
-                    value={values.latText}
-                    onChangeText={(text) => {
-                      update('latText', text);
-                      update('coordAccuracy', 'manual');
+              <CoordinatePreviewMap
+                lat={coords.lat}
+                lng={coords.lng}
+                label={values.name}
+                accuracy={values.coordAccuracy}
+                height={128}
+                emptyAction={
+                  <Button
+                    label="후보 위치 다시 찾기"
+                    onPress={() => {
+                      setSearchMessage('가게명으로 검색해 위치를 골라 주세요.');
+                      void searchPlace();
                     }}
-                    placeholder="37.5445"
-                    keyboardType="numbers-and-punctuation"
-                    needsReview={isReview('coords')}
+                    size="sm"
+                    variant="secondary"
+                    icon="search"
                   />
-                </View>
-                <View style={styles.flex1}>
-                  <Field
-                    label="경도"
-                    value={values.lngText}
-                    onChangeText={(text) => {
-                      update('lngText', text);
-                      update('coordAccuracy', 'manual');
-                    }}
-                    placeholder="127.0557"
-                    keyboardType="numbers-and-punctuation"
-                    needsReview={isReview('coords')}
-                  />
-                </View>
-              </View>
-              {fieldErrors.coords ? <Text style={styles.errorInline}>{fieldErrors.coords}</Text> : null}
-              <Text style={styles.sectionHint}>
-                {values.coordAccuracy === 'exact'
-                  ? '상호 단위 좌표를 찾았어요.'
-                  : values.latText
-                    ? '동네 중심 좌표예요. 후보 위치 다시 찾기로 보정할 수 있어요.'
-                    : '좌표가 없어도 저장은 돼요. 목록의 “위치 미지정”에 모여요.'}
-              </Text>
+                }
+              />
 
               <View style={styles.searchRow}>
                 <TextInput
@@ -454,9 +771,10 @@ export function ShareConfirmScreen({
                   autoCorrect={false}
                   onSubmitEditing={() => void searchPlace()}
                   returnKeyType="search"
+                  accessibilityLabel="장소 검색어"
                 />
                 <Button
-                  label={searching ? '찾는 중' : '후보 위치 다시 찾기'}
+                  label={searching ? '찾는 중' : '위치 다시 찾기'}
                   onPress={() => void searchPlace()}
                   size="sm"
                   variant="secondary"
@@ -464,56 +782,296 @@ export function ShareConfirmScreen({
                 />
               </View>
               {searchMessage ? <Text style={styles.sectionHint}>{searchMessage}</Text> : null}
-              {searchItems && searchItems.length > 0 ? (
-                <View style={styles.candidates}>
-                  {searchItems.map((item, index) => (
+              {coords.state === 'none' ? (
+                <Text style={styles.locationWarn}>
+                  위치를 확인해야 저장할 수 있어요. 후보를 고르거나 세부 정보에서 좌표를 직접 넣어 주세요.
+                </Text>
+              ) : null}
+
+              <View style={styles.sourceFooter}>
+                <SourceBadge platform={platform} />
+                <Text style={styles.sourceFooterText} numberOfLines={1}>
+                  {payloadUrl ?? '출처 링크 없음'}
+                </Text>
+              </View>
+            </View>
+
+            {/* 동명이점·여러 후보: 주소와 지도 미리보기로 고른다. */}
+            {options.length > 0 ? (
+              <View style={[styles.card, shadow.card]}>
+                <View style={styles.sectionHead}>
+                  <Text style={styles.sectionTitle}>어느 곳인가요?</Text>
+                  <Text style={styles.sectionHint}>
+                    후보를 고르면 주소와 미니 지도 위치가 바로 바뀌어요. ({options.length}곳)
+                  </Text>
+                </View>
+                {options.map((option) => {
+                  const on = option.key === selectedOptionKey;
+                  return (
                     <Pressable
-                      key={`${item.name}-${index}`}
+                      key={option.key}
                       accessibilityRole="button"
-                      onPress={() => applyCandidate(item)}
-                      style={styles.candidate}
+                      accessibilityState={{ selected: on }}
+                      accessibilityLabel={`${option.name} ${option.address ?? option.region ?? ''} 선택`}
+                      onPress={() => selectOption(option)}
+                      style={[styles.option, on ? styles.optionOn : null]}
                     >
-                      <Text style={styles.candidateName}>{item.name}</Text>
-                      <Text style={styles.candidateMeta} numberOfLines={1}>
-                        {[item.road_address || item.address, item.precision === 'approx' ? '동네 중심' : '정확 좌표']
-                          .filter(Boolean)
-                          .join(' · ')}
-                      </Text>
+                      <View style={styles.optionText}>
+                        <Text style={styles.optionName}>{option.name}</Text>
+                        <Text style={styles.optionMeta} numberOfLines={1}>
+                          {[
+                            option.address || option.region,
+                            option.origin === 'extract' ? '초안 후보' : option.precision === 'approx' ? '동네 중심' : '정확 좌표',
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </Text>
+                      </View>
+                      {on ? <Ionicons name="checkmark-circle" size={18} color={colors.accentDark} /> : null}
                     </Pressable>
-                  ))}
+                  );
+                })}
+              </View>
+            ) : null}
+
+            {/* 중복: 기존 저장 기록 카드 */}
+            {duplicate ? (
+              <View style={[styles.card, styles.duplicateCard]}>
+                <Text style={styles.duplicateTitle}>이미 저장한 장소예요</Text>
+                <Text style={styles.duplicateBody}>{describeDuplicate(duplicate)}</Text>
+                <View style={styles.duplicateRecord}>
+                  <Text style={styles.duplicateName}>{duplicate.place.name}</Text>
+                  <Text style={styles.duplicateMeta} numberOfLines={2}>
+                    {[duplicate.place.region, duplicate.place.address].filter(Boolean).join(' · ') || '주소 없음'}
+                  </Text>
+                  <Text style={styles.duplicateMeta}>
+                    {new Date(duplicate.place.created_at).toLocaleDateString('ko-KR')} 저장
+                    {duplicate.place.note ? ` · 메모: ${duplicate.place.note.slice(0, 40)}` : ''}
+                  </Text>
+                </View>
+                <View style={styles.duplicateActions}>
+                  <Button
+                    label="기존 기록 보기"
+                    onPress={() => onSaved(duplicate.place)}
+                    size="sm"
+                    icon="document-text-outline"
+                  />
+                  <Button
+                    label={attaching ? '추가하는 중' : '링크·메모 추가'}
+                    onPress={() => void attachToExisting()}
+                    size="sm"
+                    variant="secondary"
+                    loading={attaching}
+                    icon="add-circle-outline"
+                  />
+                  <Button
+                    label="새 장소로 별도 저장"
+                    onPress={() => {
+                      setDuplicateDismissed(true);
+                      say('같은 곳이어도 새 장소로 따로 저장할게요.', 'info');
+                    }}
+                    size="sm"
+                    variant="ghost"
+                  />
+                </View>
+                {attachedPlace ? (
+                  <Text style={styles.attachedNote}>
+                    기존 기록에 반영했어요 · {attachedPlace.name}
+                    {attachedPlace.note ? ` · ${attachedPlace.note.slice(0, 40)}` : ''}
+                  </Text>
+                ) : null}
+              </View>
+            ) : null}
+
+            {/* 부가 정보 접기 */}
+            <View style={[styles.card, shadow.card]}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ expanded: detailsOpen }}
+                accessibilityLabel="세부 정보와 메모 편집 펼치기"
+                onPress={() => setDetailsOpen((open) => !open)}
+                style={styles.detailToggle}
+              >
+                <View style={styles.flex1}>
+                  <Text style={styles.sectionTitle}>세부 정보 · 메모 편집</Text>
+                  <Text style={styles.sectionHint}>
+                    카테고리·대표 메뉴·한줄 소개·메모·태그·좌표 직접 입력
+                  </Text>
+                </View>
+                <Ionicons name={detailsOpen ? 'chevron-up' : 'chevron-down'} size={18} color={colors.inkSoft} />
+              </Pressable>
+
+              {detailsOpen ? (
+                <View style={styles.detailBody}>
+                  <Text style={styles.label}>카테고리</Text>
+                  <View style={styles.categoryRow}>
+                    {CATEGORIES.map((category: Category) => {
+                      const on = values.category === category;
+                      return (
+                        <Pressable
+                          key={category}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: on }}
+                          onPress={() => update('category', category)}
+                          style={[styles.categoryChip, on ? styles.categoryChipOn : null]}
+                        >
+                          <Text style={[styles.categoryText, on ? styles.categoryTextOn : null]}>{category}</Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                  {state.extract?.draft.category_detail ? (
+                    <Text style={styles.sectionHint}>세부 업종: {state.extract.draft.category_detail}</Text>
+                  ) : null}
+
+                  <Field
+                    label="가까운 역"
+                    value={values.station}
+                    onChangeText={(text) => update('station', text)}
+                    placeholder="2호선 성수역 3번 출구"
+                    maxLength={60}
+                  />
+                  <Field
+                    label="한줄 소개"
+                    value={values.summary}
+                    onChangeText={(text) => update('summary', text)}
+                    placeholder="이 곳을 한 문장으로"
+                    multiline
+                    maxLength={200}
+                    error={fieldErrors.summary ?? null}
+                  />
+                  <Field
+                    label="대표 메뉴 (한 줄에 하나)"
+                    value={values.menusText}
+                    onChangeText={(text) => update('menusText', text)}
+                    placeholder={'팡도르 7,000원\n아메리카노 6,000원'}
+                    multiline
+                    needsReview={isReview('menus')}
+                    evidence={evidenceFor('menus', values.menusText.trim().length > 0)}
+                    hint="이름과 가격을 띄어 쓰면 가격까지 저장돼요"
+                  />
+                  <Field
+                    label="메모"
+                    value={values.note}
+                    onChangeText={(text) => update('note', text)}
+                    placeholder="주말엔 웨이팅 길어요"
+                    multiline
+                    maxLength={200}
+                    error={fieldErrors.note ?? null}
+                  />
+
+                  <Text style={styles.label}>태그 (최대 5개)</Text>
+                  <TagPicker vocabulary={vocab} selected={values.tags} onToggle={toggleTag} />
+
+                  <View style={styles.row2}>
+                    <View style={styles.flex1}>
+                      <Field
+                        label="위도"
+                        value={values.latText}
+                        onChangeText={(text) => {
+                          update('latText', text);
+                          update('coordAccuracy', 'manual');
+                        }}
+                        placeholder="37.5445"
+                        keyboardType="numbers-and-punctuation"
+                        needsReview={isReview('coords')}
+                        evidence={evidenceFor('coords', values.latText.trim().length > 0)}
+                      />
+                    </View>
+                    <View style={styles.flex1}>
+                      <Field
+                        label="경도"
+                        value={values.lngText}
+                        onChangeText={(text) => {
+                          update('lngText', text);
+                          update('coordAccuracy', 'manual');
+                        }}
+                        placeholder="127.0557"
+                        keyboardType="numbers-and-punctuation"
+                        needsReview={isReview('coords')}
+                      />
+                    </View>
+                  </View>
+                  {fieldErrors.coords || coords.message ? (
+                    <Text style={styles.errorInline}>{fieldErrors.coords ?? coords.message}</Text>
+                  ) : null}
+                  <Text style={styles.sectionHint}>
+                    {values.coordAccuracy === 'exact'
+                      ? '상호 단위 좌표를 찾았어요.'
+                      : values.coordAccuracy === 'approx'
+                        ? '동네 중심 좌표예요. “위치 다시 찾기”로 보정할 수 있어요.'
+                        : values.latText || values.lngText
+                          ? '직접 입력한 좌표예요.'
+                          : '좌표가 없으면 저장할 수 없어요. 검색하거나 직접 입력해 주세요.'}
+                  </Text>
                 </View>
               ) : null}
             </View>
-          </>
-        ) : null}
 
-        {savedPlace ? (
-          <View style={[styles.card, styles.savedCard]}>
-            <Text style={styles.savedTitle}>저장했어요</Text>
-            <Text style={styles.savedBody}>{savedPlace.name}</Text>
-            <Button label="지도에서 보기" onPress={() => onSaved(savedPlace)} size="sm" icon="map-outline" />
-          </View>
+            {state.extract?.warnings.length ? (
+              <View style={styles.warningsBox}>
+                {state.extract.warnings.map((warning) => (
+                  <Text key={warning} style={styles.warning}>
+                    · {warning}
+                  </Text>
+                ))}
+              </View>
+            ) : null}
+
+            <View style={styles.confidenceRow}>
+              <Text style={styles.confidenceLabel}>
+                서버 정확도 {confidencePercent}%
+                {state.extract?.signals?.name_source ? ` · 이름 근거 ${state.extract.signals.name_source}` : ''}
+              </Text>
+              <Text style={styles.sectionHint}>
+                {review.size > 0
+                  ? `확인 필요 ${review.size}곳은 색과 글자로 함께 표시했어요. 고친 값은 그대로 저장돼요.`
+                  : '서버가 모든 항목의 근거를 찾았어요.'}
+              </Text>
+            </View>
+          </>
         ) : null}
       </ScrollView>
 
       <View style={[styles.footer, { paddingBottom: insets.bottom + spacing.sm }]}>
-        {notice ? <Text style={styles.notice}>{notice}</Text> : null}
+        {notice ? (
+          <Text
+            style={[styles.notice, notice.tone === 'error' ? styles.noticeError : notice.tone === 'warn' ? styles.noticeWarn : null]}
+            accessibilityLiveRegion="polite"
+          >
+            {notice.text}
+          </Text>
+        ) : null}
         <View style={styles.footerButtons}>
           <Button label="취소" onPress={onDismiss} variant="ghost" />
           <View style={styles.footerPrimary}>
             <Button
-              label={savedPlace ? '저장 완료' : '내 지도에 저장'}
+              label={
+                savedPlace
+                  ? '지도에서 보기'
+                  : !state.extract
+                    ? '캡션으로 초안 만들기'
+                    : coords.state !== 'ok'
+                      ? '위치를 먼저 확인'
+                      : duplicate
+                        ? '이미 저장한 장소'
+                        : '내 지도에 저장'
+              }
               onPress={() => {
                 if (savedPlace) onSaved(savedPlace);
                 else void save();
               }}
               fullWidth
               loading={saving}
-              disabled={Boolean(savedPlace) || values.name.trim().length === 0}
-              icon="pin"
+              icon={savedPlace ? 'map-outline' : coords.state !== 'ok' ? 'location-outline' : 'pin'}
             />
           </View>
         </View>
+        {!savedPlace && state.extract && coords.state !== 'ok' ? (
+          <Text style={styles.footerHint}>
+            위치가 확인되면 저장 버튼이 “내 지도에 저장”으로 바뀌어요. 위 후보에서 고르거나 세부 정보에 좌표를 넣어 주세요.
+          </Text>
+        ) : null}
       </View>
     </KeyboardAvoidingView>
   );
@@ -524,7 +1082,7 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    gap: spacing.md,
+    gap: spacing.sm,
     paddingHorizontal: spacing.lg,
     paddingBottom: spacing.md,
     backgroundColor: colors.bg,
@@ -534,8 +1092,20 @@ const styles = StyleSheet.create({
   headerText: { flex: 1, gap: 2 },
   title: { ...typography.title, color: colors.ink },
   subtitle: { ...typography.small, color: colors.inkSoft },
+  motionToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    borderRadius: radius.pill,
+    backgroundColor: colors.accentSoft,
+    minHeight: 32,
+  },
+  motionLabel: { ...typography.micro, color: colors.accentDark, fontWeight: '700' },
   close: { padding: 6, borderRadius: radius.pill, backgroundColor: colors.surface },
   body: { padding: spacing.lg, gap: spacing.md },
+  motionHint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
   card: {
     backgroundColor: colors.surface,
     borderRadius: radius.lg,
@@ -544,20 +1114,31 @@ const styles = StyleSheet.create({
     padding: spacing.lg,
     gap: spacing.md,
   },
-  centered: { alignItems: 'center', justifyContent: 'center', paddingVertical: spacing.xl },
-  loadingText: { ...typography.small, color: colors.inkSoft },
+  sectionHead: { gap: 2 },
+  coreHeadRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
+  sectionTitle: { ...typography.subtitle, color: colors.ink },
+  sectionHint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', lineHeight: 16 },
   sourceRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   sourceText: { ...typography.small, color: colors.inkSoft, flex: 1 },
   captionPreview: { ...typography.small, color: colors.inkFaint, lineHeight: 19 },
+  sourceFooter: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  sourceFooterText: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', flex: 1 },
+  searchingRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  searchingText: { flex: 1, gap: 3 },
+  searchingTitle: { ...typography.subtitle, color: colors.ink },
+  searchingDetail: { ...typography.small, color: colors.inkSoft, lineHeight: 18 },
+  elapsed: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
+  slowHint: { ...typography.micro, color: colors.warn, fontWeight: '400', lineHeight: 16 },
+  inlineActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, alignItems: 'center' },
+  progressRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  progressText: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
+  inlineHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   errorCard: { backgroundColor: colors.dangerSoft, borderColor: '#F0D3D3' },
   errorTitle: { ...typography.subtitle, color: colors.danger },
   errorBody: { ...typography.small, color: colors.ink, lineHeight: 20 },
-  errorActions: { flexDirection: 'row', gap: spacing.sm },
+  errorActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   errorHint: { ...typography.micro, color: colors.inkSoft, fontWeight: '400' },
   errorInline: { ...typography.micro, color: colors.danger },
-  sectionHead: { gap: 2 },
-  sectionTitle: { ...typography.subtitle, color: colors.ink },
-  sectionHint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', lineHeight: 16 },
   captionInput: {
     minHeight: 96,
     borderWidth: 1,
@@ -569,25 +1150,52 @@ const styles = StyleSheet.create({
     textAlignVertical: 'top',
     backgroundColor: colors.surfaceMuted,
   },
-  confidenceRow: { gap: 6 },
-  confidenceLabel: { ...typography.micro, color: colors.inkSoft },
-  confidenceTrack: { height: 6, borderRadius: 3, backgroundColor: colors.surfaceMuted, overflow: 'hidden' },
-  confidenceFill: { height: '100%', borderRadius: 3, backgroundColor: colors.accent },
-  warnings: { gap: 2 },
-  warning: { ...typography.micro, color: colors.warn, fontWeight: '400', lineHeight: 16 },
   row2: { flexDirection: 'row', gap: spacing.sm },
   flex1: { flex: 1 },
-  candidateRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
-  candidateHint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
-  candidateChip: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: radius.pill,
+  searchRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  searchInput: {
+    flex: 1,
     borderWidth: 1,
     borderColor: colors.line,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 10,
+    fontSize: 14,
+    color: colors.ink,
+    backgroundColor: colors.surface,
+  },
+  locationWarn: { ...typography.micro, color: colors.warn, fontWeight: '600', lineHeight: 16 },
+  option: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderRadius: radius.md,
+    padding: spacing.md,
     backgroundColor: colors.surfaceMuted,
   },
-  candidateChipText: { ...typography.small, color: colors.inkSoft, fontWeight: '600' },
+  optionOn: { borderColor: colors.accent, backgroundColor: colors.accentSoft },
+  optionText: { flex: 1, gap: 2 },
+  optionName: { ...typography.subtitle, fontSize: 14, color: colors.ink },
+  optionMeta: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
+  duplicateCard: { backgroundColor: colors.warnSoft, borderColor: '#F1DFB8' },
+  duplicateTitle: { ...typography.subtitle, color: colors.warn },
+  duplicateBody: { ...typography.small, color: colors.ink, lineHeight: 19 },
+  duplicateRecord: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.line,
+    padding: spacing.md,
+    gap: 2,
+  },
+  duplicateName: { ...typography.subtitle, color: colors.ink },
+  duplicateMeta: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
+  duplicateActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  attachedNote: { ...typography.micro, color: colors.mint, fontWeight: '600' },
+  detailToggle: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 44 },
+  detailBody: { gap: spacing.md },
   label: { ...typography.small, color: colors.inkSoft, fontWeight: '600' },
   categoryRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   categoryChip: {
@@ -601,32 +1209,17 @@ const styles = StyleSheet.create({
   categoryChipOn: { backgroundColor: colors.accentSoft, borderColor: colors.accent },
   categoryText: { ...typography.small, color: colors.inkSoft, fontWeight: '600' },
   categoryTextOn: { color: colors.accentDark },
-  searchRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  searchInput: {
-    flex: 1,
-    borderWidth: 1,
-    borderColor: colors.line,
-    borderRadius: radius.md,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 10,
-    fontSize: 14,
-    color: colors.ink,
-    backgroundColor: colors.surface,
-  },
-  candidates: { gap: spacing.sm },
-  candidate: {
-    borderWidth: 1,
-    borderColor: colors.line,
-    borderRadius: radius.md,
-    padding: spacing.md,
-    backgroundColor: colors.surfaceMuted,
-    gap: 2,
-  },
-  candidateName: { ...typography.subtitle, color: colors.ink, fontSize: 14 },
-  candidateMeta: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
-  savedCard: { backgroundColor: colors.mintSoft, borderColor: '#CFEADF', alignItems: 'flex-start' },
-  savedTitle: { ...typography.subtitle, color: colors.mint },
-  savedBody: { ...typography.body, color: colors.ink },
+  warningsBox: { gap: 2 },
+  warning: { ...typography.micro, color: colors.warn, fontWeight: '400', lineHeight: 16 },
+  confidenceRow: { gap: 2, paddingHorizontal: spacing.xs },
+  confidenceLabel: { ...typography.micro, color: colors.inkSoft },
+  savedCard: { backgroundColor: colors.mintSoft, borderColor: '#CFEADF' },
+  savedTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  savedText: { flex: 1, gap: 2 },
+  savedTitle: { ...typography.title, color: colors.mint },
+  savedName: { ...typography.subtitle, color: colors.ink },
+  savedMeta: { ...typography.small, color: colors.inkSoft },
+  savedActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   footer: {
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.md,
@@ -635,7 +1228,10 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: colors.line,
   },
-  notice: { ...typography.micro, color: colors.warn },
+  notice: { ...typography.micro, color: colors.inkSoft, lineHeight: 16 },
+  noticeWarn: { color: colors.warn },
+  noticeError: { color: colors.danger },
   footerButtons: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   footerPrimary: { flex: 1 },
+  footerHint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
 });

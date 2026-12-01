@@ -33,3 +33,13 @@ test('SaveGuard: 실패하면 다시 시도할 수 있다', () => {
   assert.equal(guard.isSaving('k'), false);
   assert.equal(guard.isSaved('k'), false);
 });
+
+test('SaveGuard: 저장을 되돌리면 같은 초안을 다시 저장할 수 있다', () => {
+  const guard = new SaveGuard();
+  guard.tryStart('k');
+  guard.succeed('k');
+  assert.equal(guard.tryStart('k'), 'duplicate');
+  guard.forget('k');
+  assert.equal(guard.isSaved('k'), false);
+  assert.equal(guard.tryStart('k'), 'started');
+});
