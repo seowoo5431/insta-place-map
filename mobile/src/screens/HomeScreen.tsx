@@ -2,11 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
+  LayoutAnimation,
   Linking,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
+  UIManager,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -19,6 +22,7 @@ import { PlaceMap } from '../components/PlaceMap';
 import { PeanutCharacter } from '../components/PeanutCharacter';
 import { PressableScale } from '../components/PressableScale';
 import { FadeView } from '../components/FadeView';
+import { Stagger } from '../components/Stagger';
 import { usePlaces } from '../hooks/usePlaces';
 import { useMotionPreference } from '../hooks/useMotionPreference';
 import { characterSize, colors, radius, shadow, spacing, touchSize, typography } from '../theme';
@@ -26,6 +30,7 @@ import { openRouteLink, routeLinksFor } from '../utils/mapLinks';
 import { cardMemo, photoUri, primaryPhoto } from '../utils/photos';
 import { SORT_LABELS, distanceBadge, mapCenter, sortByDistance, type LatLng, type PlaceSort } from '../utils/nearSort';
 import { getCurrentLocation } from '../services/currentLocation';
+import { hapticLight } from '../services/haptics';
 
 export interface HomeScreenProps {
   api: ApiClient;
@@ -85,6 +90,13 @@ export function HomeScreen({
   const insets = useSafeAreaInsets();
   // 빈 화면의 캐릭터도 기기 설정·앱 토글에 맞춰 살아 움직인다.
   const motion = useMotionPreference();
+
+  // 안드로이드에서도 시트 펼치기 같은 레이아웃 변화를 부드럽게 잇는다(지원되는 빌드에서만).
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const manager = UIManager as unknown as { setLayoutAnimationEnabledExperimental?: (enabled: boolean) => void };
+    manager.setLayoutAnimationEnabledExperimental?.(true);
+  }, []);
   const [status, setStatus] = useState<PlaceStatus | null>(null);
   const [category, setCategory] = useState<Category | null>(null);
   // 자유 태그 칩: 누르면 그 태그로 바로 필터(통합 검색과 같은 목록에서 찾는다).
@@ -210,7 +222,15 @@ export function HomeScreen({
     })),
   ];
 
-  const toggleSheet = () => setSheet((value) => (value === 'open' ? 'peek' : 'open'));
+  const toggleSheet = () => {
+    if (motion.animated) LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    setSheet((value) => (value === 'open' ? 'peek' : 'open'));
+  };
+
+  /** 목록 펼치기·접기처럼 영역 높이가 바뀔 때 부드럽게 잇는다(동작 줄이기면 즉시). */
+  const animateLayout = useCallback(() => {
+    if (motion.animated) LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+  }, [motion.animated]);
 
   /** 부차 기능은 접어 둔다 — 홈에는 주 행동 하나만 보이게. */
   const secondaryActions = [
@@ -237,7 +257,10 @@ export function HomeScreen({
       <PlaceMap
         places={mode === 'map' ? pinned : places}
         selectedId={preview?.id ?? null}
+        photoBaseUrl={api.baseUrl}
+        autoFitKey={`${status ?? 'all'}:${category ?? 'all'}:${tag ?? ''}`}
         onSelect={(place) => {
+          hapticLight('tap');
           setPreview(place);
           setSheet('peek');
         }}
@@ -305,7 +328,10 @@ export function HomeScreen({
               key={chip.key}
               accessibilityRole="button"
               accessibilityState={{ selected: chip.on }}
-              onPress={chip.apply}
+              onPress={() => {
+                hapticLight('select');
+                chip.apply();
+              }}
               hitSlop={{ top: 4, bottom: 4 }}
               style={[styles.chip, chip.on ? styles.chipOn : null]}
             >
@@ -331,6 +357,7 @@ export function HomeScreen({
                   accessibilityLabel={`${item} 태그로 찾기`}
                   accessibilityState={{ selected: on }}
                   onPress={() => {
+                    hapticLight('select');
                     setTag(on ? null : item);
                     setStatus(null);
                     setCategory(null);
@@ -403,7 +430,11 @@ export function HomeScreen({
             <PressableScale
               accessibilityRole="button"
               accessibilityLabel={mode === 'list' ? '지도로 보기' : '목록으로 보기'}
-              onPress={() => setMode(mode === 'list' ? 'map' : 'list')}
+              onPress={() => {
+                hapticLight('select');
+                animateLayout();
+                setMode(mode === 'list' ? 'map' : 'list');
+              }}
               style={styles.iconButton}
             >
               <Ionicons name={mode === 'list' ? 'map-outline' : 'list-outline'} size={19} color={colors.inkSoft} />
@@ -412,7 +443,11 @@ export function HomeScreen({
               accessibilityRole="button"
               accessibilityLabel={moreOpen ? '더보기 접기' : '더보기'}
               accessibilityState={{ expanded: moreOpen }}
-              onPress={() => setMoreOpen((open) => !open)}
+              onPress={() => {
+                hapticLight('tap');
+                animateLayout();
+                setMoreOpen((open) => !open);
+              }}
               style={[styles.iconButton, moreOpen ? styles.iconButtonOn : null]}
             >
               <Ionicons name={moreOpen ? 'close' : 'ellipsis-horizontal'} size={19} color={colors.inkSoft} />
@@ -476,8 +511,10 @@ export function HomeScreen({
           </View>
         ) : expanded ? (
           <ScrollView style={styles.listScroll} contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false}>
-            {places.map((place) => (
-              <PlaceCard key={place.id} place={place} baseUrl={api.baseUrl} onPress={() => onSelectPlace(place)} />
+            {places.map((place, index) => (
+              <Stagger key={place.id} index={index}>
+                <PlaceCard place={place} baseUrl={api.baseUrl} onPress={() => onSelectPlace(place)} />
+              </Stagger>
             ))}
             {unpinned.length > 0 ? (
               <Text style={styles.footerNote}>좌표가 없는 {unpinned.length}곳은 목록에만 보여요.</Text>
@@ -501,15 +538,14 @@ export function HomeScreen({
           />
         ) : (
           <View style={styles.peekRow}>
-            {places.slice(0, 2).map((place) => (
-              <PressableScale
-                key={place.id}
-                accessibilityRole="button"
-                accessibilityLabel={`${place.name} 상세 보기`}
-                onPress={() => onSelectPlace(place)}
-                containerStyle={styles.peekSlot}
-                style={styles.peekItem}
-              >
+            {places.slice(0, 2).map((place, index) => (
+              <Stagger key={place.id} index={index} step={40} style={styles.peekSlot}>
+                <PressableScale
+                  accessibilityRole="button"
+                  accessibilityLabel={`${place.name} 상세 보기`}
+                  onPress={() => onSelectPlace(place)}
+                  style={styles.peekItem}
+                >
                 <View style={styles.peekMark}>
                   <Ionicons name={categoryIcon(place.category)} size={15} color={colors.inkSoft} />
                 </View>
@@ -522,9 +558,17 @@ export function HomeScreen({
                   </Text>
                 </View>
               </PressableScale>
+              </Stagger>
             ))}
             {places.length > 2 ? (
-              <PressableScale accessibilityRole="button" onPress={() => setSheet('open')} style={styles.peekMore}>
+              <PressableScale
+                accessibilityRole="button"
+                onPress={() => {
+                  animateLayout();
+                  setSheet('open');
+                }}
+                style={styles.peekMore}
+              >
                 <Text style={styles.peekMoreText}>+{places.length - 2}</Text>
               </PressableScale>
             ) : null}

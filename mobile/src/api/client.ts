@@ -7,6 +7,8 @@ import type {
   CaptureImageInput,
   Category,
   CloneCollectionResponse,
+  CourseRecommendInput,
+  CourseRecommendResponse,
   CreateCollectionPayload,
   DeleteAccountResponse,
   DeleteCollectionResponse,
@@ -218,6 +220,8 @@ export interface ApiClient {
   deletePlacePhoto(placeId: string, photoId: string, options?: RequestOptions): Promise<PlacePhotosResponse>;
   /** 저장한 장소 2곳 이상으로 최적 방문 순서·거리·시간을 계산한다. */
   planRoute(input: RoutePlanInput, options?: RequestOptions): Promise<RoutePlan>;
+  /** 자연어 한 줄로 코스 2~3개를 추천받는다(트리플·마이로식). */
+  recommendCourses(input: CourseRecommendInput, options?: RequestOptions): Promise<CourseRecommendResponse>;
   /** 공유 폐기(소유자만). */
   deleteCollection(slug: string, options?: RequestOptions): Promise<DeleteCollectionResponse>;
   /** 공유된 코스를 내 지도에 통째로 담는다(중복은 건너뛴다). */
@@ -516,6 +520,19 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
           start: input.start ?? null,
           mode: input.mode ?? 'walk',
           return_to_start: input.returnToStart ?? false,
+        },
+        signal: opts?.signal,
+      }),
+    recommendCourses: (input, opts) =>
+      request<CourseRecommendResponse>('/api/courses/recommend', {
+        method: 'POST',
+        body: {
+          prompt: input.prompt,
+          theme: input.theme ?? null,
+          lat: input.lat ?? null,
+          lng: input.lng ?? null,
+          mode: input.mode ?? 'walk',
+          limit: input.limit ?? 3,
         },
         signal: opts?.signal,
       }),

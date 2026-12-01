@@ -56,6 +56,16 @@ export function PressableScale({
     }).start();
   };
 
+  /** 손을 뗄 때는 스프링으로 살짝 튀며 제자리로 — "쫀득한" 리듬. */
+  const springBack = () => {
+    Animated.spring(press, {
+      toValue: 0,
+      friction: 6,
+      tension: 220,
+      useNativeDriver: true,
+    }).start();
+  };
+
   const scale = press.interpolate({ inputRange: [0, 1], outputRange: [1, scaleTo] });
   const opacity = press.interpolate({ inputRange: [0, 1], outputRange: [1, 0.9] });
 
@@ -68,7 +78,7 @@ export function PressableScale({
         onPressIn?.(event);
       }}
       onPressOut={(event) => {
-        if (enabled) animateTo(0, motion.fade);
+        if (enabled) springBack();
         onPressOut?.(event);
       }}
     >

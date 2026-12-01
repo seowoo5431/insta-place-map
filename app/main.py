@@ -24,6 +24,7 @@ from .models import (
     AppleLoginRequest,
     BatchCreateRequest,
     CaptureExtractRequest,
+    CourseRecommendRequest,
     ExtractRequest,
     GoogleLoginRequest,
     GuestLoginRequest,
@@ -44,6 +45,7 @@ from .services import (
     affiliate,
     billing,
     capture,
+    course_recommender,
     extractor,
     geo,
     geocode,
@@ -573,6 +575,33 @@ def plan_route(payload: RoutePlanRequest, ctx: Annotated[auth.AuthContext, Depen
         stop["route_links"] = map_links.route_links(stop["name"], stop["lat"], stop["lng"])
     plan["generated_at"] = db.timestamp()
     return plan
+
+
+@app.post("/api/courses/recommend", tags=["route"])
+def recommend_courses(
+    payload: CourseRecommendRequest, ctx: Annotated[auth.AuthContext, Depends(auth_context)]
+) -> dict[str, Any]:
+    """자연어 한 줄("오늘 대전 둔산동 데이트 코스 짜줘")로 코스 2~3개를 만든다.
+
+    - 문장에서 동네·테마·분위기를 읽고, 내 저장한 곳 + 카카오 장소 검색을 조합한다.
+    - 검색 키가 없거나 실패하면 저장한 곳만으로 코스를 만든다(오프라인에서도 동작).
+    - 방문 순서는 `POST /api/route`와 같은 최근접 이웃 + 2-opt다.
+    - 거리·시간은 직선 거리와 평균 속도로 계산한 어림값이다.
+    """
+    if (payload.lat is None) != (payload.lng is None):
+        raise api_error(400, "no_location", "현재 위치를 쓰려면 위도와 경도를 함께 보내 주세요.")
+    places = db.list_places(limit=300, owner_id=ctx.owner_id, include_samples=False)
+    result = course_recommender.recommend_courses(
+        payload.prompt,
+        places=places,
+        theme=payload.theme,
+        lat=payload.lat,
+        lng=payload.lng,
+        mode=payload.mode,
+        limit=payload.limit,
+    )
+    result["generated_at"] = db.timestamp()
+    return result
 
 
 # --------------------------------------------------------------------------- #

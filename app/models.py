@@ -337,6 +337,27 @@ class RouteStart(BaseModel):
     label: str | None = Field(default=None, max_length=40)
 
 
+class CourseRecommendRequest(BaseModel):
+    """AI 자연어 코스 추천 요청. `theme`은 화면의 빠른 칩과 같은 한국어 라벨이다."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    prompt: str = Field(min_length=1, max_length=200)
+    theme: Literal["데이트", "카페투어", "맛집탐방", "저녁술집", "혼자산책"] | None = None
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lng: float | None = Field(default=None, ge=-180, le=180)
+    mode: Literal["walk", "car"] = "walk"
+    limit: int = Field(default=3, ge=2, le=3)
+
+    @field_validator("prompt")
+    @classmethod
+    def _strip_prompt(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("어떤 코스를 원하는지 한 줄로 적어 주세요.")
+        return value
+
+
 class RoutePlanRequest(BaseModel):
     """저장한 장소 id 2~12곳으로 최적 방문 순서를 계산한다."""
 
