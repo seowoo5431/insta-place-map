@@ -10,6 +10,7 @@ import type {
   CreateCollectionPayload,
   DeleteAccountResponse,
   DeleteCollectionResponse,
+  DeletePinCommentResponse,
   ExtractResponse,
   HealthResponse,
   ListPlacesQuery,
@@ -92,7 +93,9 @@ export interface CaptureExtractInput {
   captures: CaptureImageInput[];
 }
 
-const DEFAULT_TIMEOUT_MS = 15_000;
+// Render 무료 플랜은 잠든 서버를 깨우는 첫 요청이 17초 안팎 걸린다(실서버 실측 17.4초).
+// 15초였을 때는 콜드 스타트 직후 앱이 늘 실패해 25초로 올린다.
+const DEFAULT_TIMEOUT_MS = 25_000;
 
 export class ApiError extends Error {
   readonly status: number;
@@ -208,6 +211,8 @@ export interface ApiClient {
     input: { body: string; authorName?: string | null; viewerKey?: string | null },
     options?: RequestOptions,
   ): Promise<PinCommentResponse>;
+  /** 내가 쓴 코멘트(또는 내가 만든 공유 지도의 코멘트)를 지운다. */
+  deleteSharedComment(slug: string, commentId: string, options?: RequestOptions): Promise<DeletePinCommentResponse>;
   /** 장소에 음식·분위기 사진을 붙인다(장소당 5장). */
   addPlacePhoto(placeId: string, payload: PlacePhotoUpload, options?: RequestOptions): Promise<PlacePhotosResponse>;
   deletePlacePhoto(placeId: string, photoId: string, options?: RequestOptions): Promise<PlacePhotosResponse>;
@@ -480,6 +485,11 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
           },
           signal: opts?.signal,
         },
+      ),
+    deleteSharedComment: (slug, commentId, opts) =>
+      request<DeletePinCommentResponse>(
+        `/api/collections/${encodeURIComponent(slug)}/comments/${encodeURIComponent(commentId)}`,
+        { method: 'DELETE', signal: opts?.signal },
       ),
     addPlacePhoto: (placeId, payload, opts) =>
       request<PlacePhotosResponse>(`/api/places/${encodeURIComponent(placeId)}/photos`, {

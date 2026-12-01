@@ -14,9 +14,13 @@ import { Ionicons } from '@expo/vector-icons';
 
 import type { ApiClient } from '../api/client';
 import { ApiError, toUserMessage } from '../api/client';
-import type { SharedCollection, SharedCollectionPlace } from '../api/types';
+import type { SharedCollection, SharedCollectionPlace, PlacePinComment } from '../api/types';
 import { categoryIcon } from '../components/PlaceCard';
+import { PeanutCharacter } from '../components/PeanutCharacter';
+import { useMotionPreference } from '../hooks/useMotionPreference';
 import { colors, radius, spacing, typography } from '../theme';
+import { confirmAction } from '../utils/confirmAction';
+import { useAndroidBack } from '../hooks/useAndroidBack';
 import { photoUri, primaryPhoto } from '../utils/photos';
 
 export interface SharedMapScreenProps {
@@ -38,13 +42,24 @@ export interface SharedMapScreenProps {
  */
 export function SharedMapScreen({ api, slug, viewerKey = null, onClose, onImported }: SharedMapScreenProps) {
   const insets = useSafeAreaInsets();
+  const motion = useMotionPreference();
   const [collection, setCollection] = useState<SharedCollection | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [missing, setMissing] = useState(false);
   const [cloning, setCloning] = useState(false);
   const [imported, setImported] = useState<{ created: number; skipped: number } | null>(null);
-  const [busyPin, setBusyPin] = useState<string | null>(null);
+  // 핀별로 busy 를 둔다. 예전에는 단일 문자열이라 한 핀이 저장 중이면 다른 핀의
+  // 좋아요·코멘트가 아무 반응 없이 무시됐다.
+  const [busyPins, setBusyPins] = useState<Record<string, boolean>>({});
+  const setPinBusy = useCallback((placeId: string, busy: boolean) => {
+    setBusyPins((current) => {
+      if (busy) return { ...current, [placeId]: true };
+      const next = { ...current };
+      delete next[placeId];
+      return next;
+    });
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -76,25 +91,25 @@ export function SharedMapScreen({ api, slug, viewerKey = null, onClose, onImport
   /** 핀 하트: 서버가 돌려준 수와 내 상태로 바로 맞춘다. */
   const like = useCallback(
     async (item: SharedCollectionPlace) => {
-      if (busyPin) return;
-      setBusyPin(item.id);
+      if (busyPins[item.id]) return;
+      setPinBusy(item.id, true);
       try {
         const result = await api.likeSharedPlace(slug, item.id, { viewerKey });
         updateItem(item.id, { like_count: result.like_count, liked_by_me: result.liked_by_me });
       } catch (err) {
         setError(toUserMessage(err));
       } finally {
-        setBusyPin(null);
+        setPinBusy(item.id, false);
       }
     },
-    [api, busyPin, slug, updateItem, viewerKey],
+    [api, busyPins, setPinBusy, slug, updateItem, viewerKey],
   );
 
   /** 핀 한줄 코멘트: 성공하면 최신 목록으로 바꾼다. */
   const comment = useCallback(
     async (item: SharedCollectionPlace, body: string): Promise<boolean> => {
-      if (busyPin) return false;
-      setBusyPin(item.id);
+      if (busyPins[item.id]) return false;
+      setPinBusy(item.id, true);
       try {
         const result = await api.commentSharedPlace(slug, item.id, { body, viewerKey });
         updateItem(item.id, { comments: result.comments });
@@ -103,11 +118,42 @@ export function SharedMapScreen({ api, slug, viewerKey = null, onClose, onImport
         setError(toUserMessage(err));
         return false;
       } finally {
-        setBusyPin(null);
+        setPinBusy(item.id, false);
       }
     },
-    [api, busyPin, slug, updateItem, viewerKey],
+    [api, busyPins, setPinBusy, slug, updateItem, viewerKey],
   );
+
+  /** 내가 쓴 코멘트 삭제. 서버는 쓴 사람·공유 지도 주인만 허용한다. */
+  const deleteComment = useCallback(
+    async (item: SharedCollectionPlace, target: PlacePinComment) => {
+      if (busyPins[item.id]) return;
+      setPinBusy(item.id, true);
+      try {
+        await api.deleteSharedComment(slug, target.id);
+        updateItem(item.id, { comments: item.comments.filter((entry) => entry.id !== target.id) });
+      } catch (err) {
+        setError(toUserMessage(err));
+      } finally {
+        setPinBusy(item.id, false);
+      }
+    },
+    [api, busyPins, setPinBusy, slug, updateItem],
+  );
+
+  const confirmDeleteComment = useCallback(
+    (item: SharedCollectionPlace, target: PlacePinComment) => {
+      confirmAction({
+        title: '코멘트를 지울까요?',
+        message: `"${target.body.slice(0, 60)}"`,
+        confirmLabel: '지우기',
+        onConfirm: () => void deleteComment(item, target),
+      });
+    },
+    [deleteComment],
+  );
+
+  useAndroidBack(onClose);
 
   const clone = useCallback(async () => {
     if (cloning || !collection) return;
@@ -171,12 +217,17 @@ export function SharedMapScreen({ api, slug, viewerKey = null, onClose, onImport
             keyboardShouldPersistTaps="handled"
             ListHeaderComponent={
               <View style={styles.hero}>
-                <Text style={styles.eyebrow}>친구가 보낸 땅콩 지도</Text>
-                <Text style={styles.title}>{collection.title}</Text>
-                <Text style={styles.meta}>
-                  {[collection.region, `${collection.place_count}곳`].filter(Boolean).join(' · ')}
-                  {collection.clone_count > 0 ? ` · ${collection.clone_count}번 담겼어요` : ''}
-                </Text>
+                <View style={styles.heroTop}>
+                  <View style={styles.heroText}>
+                    <Text style={styles.eyebrow}>친구가 보낸 땅콩 지도</Text>
+                    <Text style={styles.title}>{collection.title}</Text>
+                    <Text style={styles.meta}>
+                      {[collection.region, `${collection.place_count}곳`].filter(Boolean).join(' · ')}
+                      {collection.clone_count > 0 ? ` · ${collection.clone_count}번 담겼어요` : ''}
+                    </Text>
+                  </View>
+                  <PeanutCharacter state="idle" size={52} animated={motion.animated} />
+                </View>
                 {collection.description ? <Text style={styles.description}>{collection.description}</Text> : null}
                 {imported ? (
                   <View style={styles.importedBox}>
@@ -196,9 +247,10 @@ export function SharedMapScreen({ api, slug, viewerKey = null, onClose, onImport
               <SharedPlaceRow
                 item={item}
                 api={api}
-                busy={busyPin === item.id}
+                busy={Boolean(busyPins[item.id])}
                 onLike={() => void like(item)}
                 onComment={(body) => comment(item, body)}
+                onDeleteComment={(target) => confirmDeleteComment(item, target)}
               />
             )}
             ListEmptyComponent={<Text style={styles.emptyBody}>공유된 장소가 아직 없어요.</Text>}
@@ -235,9 +287,10 @@ interface SharedPlaceRowProps {
   busy: boolean;
   onLike: () => void;
   onComment: (body: string) => Promise<boolean>;
+  onDeleteComment: (target: PlacePinComment) => void;
 }
 
-function SharedPlaceRow({ item, api, busy, onLike, onComment }: SharedPlaceRowProps) {
+function SharedPlaceRow({ item, api, busy, onLike, onComment, onDeleteComment }: SharedPlaceRowProps) {
   const [composing, setComposing] = useState(false);
   const [draft, setDraft] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -331,10 +384,23 @@ function SharedPlaceRow({ item, api, busy, onLike, onComment }: SharedPlaceRowPr
         {item.comments.length > 0 ? (
           <View style={styles.comments}>
             {item.comments.map((comment) => (
-              <Text key={comment.id} style={styles.commentLine} numberOfLines={2}>
-                <Text style={styles.commentAuthor}>{comment.author_name}</Text>
-                {`  ${comment.body}`}
-              </Text>
+              <View key={comment.id} style={styles.commentRow}>
+                <Text style={styles.commentLine} numberOfLines={2}>
+                  <Text style={styles.commentAuthor}>{comment.author_name}</Text>
+                  {`  ${comment.body}`}
+                </Text>
+                {comment.mine ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`내 코멘트 ${comment.body.slice(0, 20)} 지우기`}
+                    onPress={() => onDeleteComment(comment)}
+                    hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                    style={styles.commentDelete}
+                  >
+                    <Ionicons name="close" size={12} color={colors.inkFaint} />
+                  </Pressable>
+                ) : null}
+              </View>
             ))}
           </View>
         ) : null}
@@ -395,6 +461,8 @@ const styles = StyleSheet.create({
   emptyButtonText: { ...typography.small, color: colors.white, fontWeight: '700' },
   list: { padding: spacing.lg, paddingTop: spacing.sm },
   hero: { gap: 4, paddingBottom: spacing.md },
+  heroTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  heroText: { flex: 1, gap: 4 },
   eyebrow: { ...typography.micro, color: colors.accent },
   title: { ...typography.display, color: colors.ink },
   meta: { ...typography.small, color: colors.inkSoft },
@@ -452,7 +520,16 @@ const styles = StyleSheet.create({
   reactionText: { ...typography.micro, color: colors.inkFaint, fontWeight: '600' },
   reactionTextOn: { color: colors.coralDark },
   comments: { marginTop: 4, gap: 2 },
-  commentLine: { ...typography.micro, color: colors.inkSoft, fontWeight: '400', lineHeight: 16 },
+  commentRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 4 },
+  commentLine: { ...typography.micro, color: colors.inkSoft, fontWeight: '400', lineHeight: 16, flex: 1 },
+  commentDelete: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.card,
+  },
   commentAuthor: { color: colors.ink, fontWeight: '700' },
   composer: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 6 },
   composerInput: {

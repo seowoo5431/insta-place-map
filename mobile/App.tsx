@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Platform, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { BackHandler, Platform, StyleSheet, Text, View } from 'react-native';
 import * as Linking from 'expo-linking';
 import { StatusBar } from 'expo-status-bar';
 import { ShareIntentProvider } from 'expo-share-intent';
@@ -111,6 +111,21 @@ function Root() {
       cancelled = true;
     };
   }, []);
+  // 안드로이드 기기 뒤로가기: 전체화면(상세·공유·동선·캡처·공유 지도·알림)은 각 화면이
+  // `useAndroidBack` 으로 스스로 닫는다. 여기서는 홈이 아닌 탭에서 홈 탭으로만 돌리고,
+  // 홈에서는 기본 동작(앱 나가기)을 그대로 둔다.
+  const tabRef = useRef<Tab>(tab);
+  tabRef.current = tab;
+  useEffect(() => {
+    if (Platform.OS !== 'android') return undefined;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (tabRef.current === 'home') return false;
+      setTab('home');
+      return true;
+    });
+    return () => subscription.remove();
+  }, []);
+
   const signedIn = auth.status === 'signedIn';
 
   // 앱 시작 시 키체인의 토큰을 복원하고 `GET /api/auth/me` 로 서버 기준 유효성을 확인한다.

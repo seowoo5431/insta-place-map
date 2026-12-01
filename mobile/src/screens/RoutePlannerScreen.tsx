@@ -21,6 +21,9 @@ import { Button } from '../components/Button';
 import { PressableScale } from '../components/PressableScale';
 import { colors, radius, shadow, spacing, touchSize, typography } from '../theme';
 import { openRouteLink } from '../utils/mapLinks';
+import { useAndroidBack } from '../hooks/useAndroidBack';
+import { PeanutCharacter } from '../components/PeanutCharacter';
+import { useMotionPreference } from '../hooks/useMotionPreference';
 import {
   CURRENT_LOCATION_LABEL,
   ROUTE_MAX_STOPS,
@@ -52,7 +55,10 @@ const SEOUL = { latitude: 37.5563, longitude: 126.97, latitudeDelta: 0.08, longi
  * 아래에는 구간별 거리·시간과 지도 앱 길찾기 버튼을 보여 준다.
  */
 export function RoutePlannerScreen({ api, revision, onClose, onOpenPlace }: RoutePlannerScreenProps) {
+  // 안드로이드 기기 뒤로가기는 헤더 '뒤로'와 같다(앱을 종료시키지 않는다).
+  useAndroidBack(onClose);
   const insets = useSafeAreaInsets();
+  const motion = useMotionPreference();
   const [places, setPlaces] = useState<Place[]>([]);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<string[]>([]);
@@ -223,8 +229,7 @@ export function RoutePlannerScreen({ api, revision, onClose, onOpenPlace }: Rout
         </View>
 
         <View style={styles.optionCard}>
-          <Text style={styles.sectionTitle}>출발지</Text>
-          <View style={styles.optionRow}>
+          <Text style={styles.sectionTitle}>출발지</Text>          <View style={styles.optionRow}>
             <PressableScale
               accessibilityRole="button"
               accessibilityState={{ selected: useCurrentLocation }}
@@ -315,10 +320,25 @@ export function RoutePlannerScreen({ api, revision, onClose, onOpenPlace }: Rout
           )}
         </View>
 
+        {planning ? (
+          <View style={styles.peanutCard}>
+            <PeanutCharacter state="searching" size={72} animated={motion.animated} />
+            <View style={styles.peanutText}>
+              <Text style={styles.peanutTitle}>{'가장 짧은 순서를 찾고 있어요'}</Text>
+              <Text style={styles.peanutBody}>거리와 시간을 저울질해 동선을 정리하는 중이에요.</Text>
+            </View>
+          </View>
+        ) : null}
+
         {plan ? (
           <View style={styles.resultCard}>
-            <Text style={styles.sectionTitle}>추천 동선</Text>
-            <Text style={styles.headline}>{routeHeadline(plan)}</Text>
+            <View style={styles.resultHead}>
+              <View style={styles.resultHeadText}>
+                <Text style={styles.sectionTitle}>추천 동선</Text>
+                <Text style={styles.headline}>{routeHeadline(plan)}</Text>
+              </View>
+              <PeanutCharacter state="planting" size={64} animated={motion.animated} />
+            </View>
             <Text style={styles.hint}>
               {plan.mode_hint} · {plan.optimized ? '고른 순서보다 짧게 순서를 바꿨어요.' : '고른 순서가 이미 가까워요.'}
             </Text>
@@ -432,6 +452,19 @@ const styles = StyleSheet.create({
   title: { ...typography.subtitle, color: colors.ink },
   subtitle: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
   body: { padding: spacing.lg, gap: spacing.md },
+  peanutCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    padding: spacing.lg,
+    borderRadius: radius.lg,
+    backgroundColor: colors.peanutSoft,
+  },
+  peanutText: { flex: 1, gap: 3 },
+  peanutTitle: { ...typography.subtitle, color: colors.ink },
+  peanutBody: { ...typography.small, color: colors.inkSoft, lineHeight: 19 },
+  resultHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  resultHeadText: { flex: 1, gap: 2 },
   mapCard: {
     height: 240,
     borderRadius: radius.lg,

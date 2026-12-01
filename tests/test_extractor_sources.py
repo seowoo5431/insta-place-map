@@ -206,6 +206,25 @@ def test_youtube_shorts_extracts_place_and_strips_noise():
     assert all("쇼츠" not in tag for tag in draft["tags"])
 
 
+def test_youtube_url_as_title_is_not_a_place_name():
+    """영상이 없거나 봇을 막은 페이지는 og:title 로 URL 을 준다. "https"가 이름이 되면 안 된다."""
+    url = "https://www.youtube.com/shorts/abcdEFGH123"
+    assert extractor._name_from_title_segments(extractor._clean_video_title(url)) == (None, None)
+    assert extractor._valid_name("https") is None
+    assert extractor._valid_name("www.youtube.com") is None
+
+    result = extractor.extract_place(
+        url=url,
+        fetcher=_fetcher("<html><head></head><body></body></html>", meta={"og:title": url}),
+        allow_network=False,
+    )
+    draft = result["draft"]
+    assert draft["name"] in (None, "", "이름 미확인")
+    assert "https" not in (draft["name"] or "")
+    assert result["signals"]["name_source"] != "youtube_og_title"
+    assert any("가게명을 확신하기 어려워요" in warning for warning in result["warnings"])
+
+
 def test_youtube_without_description_asks_for_text():
     result = extractor.extract_place(
         url="https://youtu.be/dQw4w9WgXcQ",

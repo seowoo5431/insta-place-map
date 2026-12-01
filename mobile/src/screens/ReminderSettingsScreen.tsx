@@ -18,6 +18,7 @@ import {
   type ReminderDecision,
 } from '../services/nearbyReminder';
 import { colors, radius, spacing, typography } from '../theme';
+import { useAndroidBack } from '../hooks/useAndroidBack';
 
 export interface ReminderSettingsScreenProps {
   api: ApiClient;
@@ -51,6 +52,8 @@ const PERMISSION_HINTS: Record<PermissionState, string | null> = {
  * 위치 권한을 거부해도 이 화면 밖의 기능은 그대로 동작한다.
  */
 export function ReminderSettingsScreen({ api, reminders, onClose, onSelectPlace }: ReminderSettingsScreenProps) {
+  // 안드로이드 기기 뒤로가기는 헤더 '뒤로'와 같다(앱을 종료시키지 않는다).
+  useAndroidBack(onClose);
   const insets = useSafeAreaInsets();
   const [settings, setSettings] = useState<NearbyReminderSettings>(reminders.getSettings());
   const [places, setPlaces] = useState<Place[]>([]);

@@ -6,6 +6,7 @@ import {
   clampTags,
   describeShareSource,
   detectSourcePlatform,
+  draftFormChanged,
   extractFirstUrl,
   formatMenuLines,
   formatPrice,
@@ -298,6 +299,31 @@ test('formValuesFromDraft: 서버 초안을 폼 상태로', () => {
   assert.equal(empty.name, '');
   assert.equal(empty.category, '기타');
   assert.equal(empty.coordAccuracy, null);
+});
+
+test('draftFormChanged: 초안에서 고친 값만 폐기 확인 대상으로 본다', () => {
+  const draft: DraftPlace = {
+    name: '어니언 성수',
+    region: '성수동',
+    category: '카페',
+    tags: ['데이트', '커피'],
+    lat: 37.5445,
+    lng: 127.0557,
+    coord_accuracy: 'approx',
+  };
+  const baseline = formValuesFromDraft(draft);
+  const values = formValuesFromDraft(draft);
+
+  assert.equal(draftFormChanged(baseline, values), false);
+  // 앞뒤 공백만 다른 경우는 고친 것으로 보지 않는다.
+  assert.equal(draftFormChanged(baseline, { ...values, name: ` ${values.name} ` }), false);
+  // 초안이 없으면(직접 입력) 비교 대상이 없다.
+  assert.equal(draftFormChanged(null, values), false);
+
+  assert.equal(draftFormChanged(baseline, { ...values, name: '어니언 성수 본점' }), true);
+  assert.equal(draftFormChanged(baseline, { ...values, tags: ['데이트', '커피', '루프탑'] }), true);
+  assert.equal(draftFormChanged(baseline, { ...values, latText: '37.55', lngText: '127.06', coordAccuracy: 'manual' }), true);
+  assert.equal(draftFormChanged(baseline, { ...values, category: '맛집' }), true);
 });
 
 test('parseShareDeepLink: pinmap://share 딥링크를 읽는다', () => {
