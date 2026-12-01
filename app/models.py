@@ -103,6 +103,47 @@ class ExtractRequest(BaseModel):
     save: bool = False
 
 
+class SharedCollectionCreate(BaseModel):
+    """공유 지도·코스 만들기(issue #11).
+
+    - `place_ids`를 주면 그 장소들만(손으로 고른 코스), 없으면 `region`·`tag`·`category`
+      필터에 맞는 내 장소 전체를 공유한다.
+    - `include_notes`가 False(기본)면 메모·별점은 공유 페이지에 나가지 않는다.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    title: str = Field(min_length=1, max_length=60)
+    description: str | None = Field(default=None, max_length=200)
+    region: str | None = Field(default=None, max_length=40)
+    tag: str | None = Field(default=None, max_length=20)
+    category: Literal["식당", "카페", "디저트", "바", "기타"] | None = None
+    place_ids: list[str] = Field(default_factory=list, max_length=500)
+    include_notes: bool = False
+
+    @field_validator("title")
+    @classmethod
+    def _strip_title(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("공유 제목을 입력해 주세요.")
+        return value
+
+    @field_validator("place_ids")
+    @classmethod
+    def _clean_place_ids(cls, value: list[str]) -> list[str]:
+        return [str(place_id).strip() for place_id in dict.fromkeys(value) if str(place_id).strip()][:500]
+
+    @field_validator("tag")
+    @classmethod
+    def _check_tag(cls, value: str | None) -> str | None:
+        if value is None or not value.strip() or value in ("전체", "all"):
+            return None
+        if value not in TAG_VOCAB:
+            raise ValueError(f"태그는 {', '.join(TAG_VOCAB)} 중 하나여야 합니다.")
+        return value
+
+
 class RankingSaveRequest(BaseModel):
     """랭킹 카드의 1탭 담기. `key`는 `GET /api/rankings`가 준 항목의 `key`."""
 

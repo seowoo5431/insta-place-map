@@ -59,6 +59,12 @@
       loading: false,
       message: null,
     },
+    share: {
+      scope: 'all',
+      title: '',
+      result: null,
+      shares: [],
+    },
   };
 
   const $ = (sel, root = document) => root.querySelector(sel);
@@ -230,6 +236,10 @@
       switchView('list');
       els.searchInput.focus();
     });
+
+    $('#btnShareOpen').addEventListener('click', () => openShareSheet('all'));
+    const shareFromList = $('#btnShareFromList');
+    if (shareFromList) shareFromList.addEventListener('click', () => openShareSheet('filter'));
 
     document.addEventListener('click', (event) => {
       if (event.target.closest('[data-goto-add]')) switchView('add');
@@ -1074,6 +1084,272 @@
     els.urlInput.value = url;
     els.textInput.value = text;
     setTimeout(() => runExtract(), 250);
+  }
+
+  // ------------------------------------------------------------------ share
+  function sharePlaces(scope) {
+    if (scope === 'filter') return state.places;
+    return state.allPlaces.length ? state.allPlaces : state.places;
+  }
+
+  function suggestShareTitle(scope) {
+    const [kind, value] = state.filterKey.split(':');
+    if (scope === 'filter' && kind === 'tag' && value) return `${value} 코스`;
+    if (scope === 'filter' && kind === 'status' && value === 'before') return '가볼 곳 모음';
+    const regions = [...new Set(sharePlaces(scope).map((place) => place.region).filter(Boolean))];
+    if (regions.length === 1) return `${regions[0]} 코스`;
+    return '내 지도 공유';
+  }
+
+  async function copyText(value) {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(value);
+        return true;
+      }
+    } catch (err) {
+      /* 클립보드 권한이 없으면 아래 예비 방법으로 */
+    }
+    try {
+      const area = document.createElement('textarea');
+      area.value = value;
+      area.setAttribute('readonly', '');
+      area.style.position = 'fixed';
+      area.style.top = '-1000px';
+      document.body.appendChild(area);
+      area.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(area);
+      return ok;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function readShareForm() {
+    return {
+      title: $('#shareTitle', els.sheet) ? $('#shareTitle', els.sheet).value : '',
+      description: $('#shareDescription', els.sheet) ? $('#shareDescription', els.sheet).value : '',
+      includeNotes: Boolean($('#shareNotes', els.sheet) && $('#shareNotes', els.sheet).checked),
+    };
+  }
+
+  function openShareSheet(scope = 'all') {
+    state.share = { scope, title: '', result: null, shares: [] };
+    renderShareSheet();
+    openSheet();
+    loadShareList();
+  }
+
+  function renderShareSheet(values = {}) {
+    const form = {
+      title: values.title !== undefined ? values.title : state.share.title || suggestShareTitle(state.share.scope),
+      description: values.description !== undefined ? values.description : '',
+      includeNotes: values.includeNotes !== undefined ? values.includeNotes : false,
+    };
+    state.share.title = form.title;
+    const allCount = sharePlaces('all').length;
+    const filterCount = state.places.length;
+    const scopeLabel = state.filterKey === 'all' ? `지금 목록 ${filterCount}곳` : `지금 목록(${state.filterKey.replace('tag:', '').replace('status:', '')}) ${filterCount}곳`;
+    const result = state.share.result;
+
+    els.sheet.innerHTML = `
+      <div class="sheet-handle"></div>
+      <div class="sheet-top">
+        <div>
+          <p class="draft-eyebrow">공유</p>
+          <h2 class="sheet-title">내 지도 공유하기</h2>
+          <p class="sheet-sub">링크 한 줄로 보내면 받은 사람이 통째로 자기 지도에 담아요.</p>
+        </div>
+        <button type="button" class="sheet-close" aria-label="닫기">✕</button>
+      </div>
+      <div class="share-form">
+        <label class="draft-field wide">
+          <span>코스 이름</span>
+          <input type="text" id="shareTitle" maxlength="60" value="${escapeHtml(form.title)}" placeholder="예) 성수동 데이트 코스" />
+        </label>
+        <label class="draft-field wide">
+          <span>한줄 소개 <span class="opt">선택</span></span>
+          <input type="text" id="shareDescription" maxlength="200" value="${escapeHtml(form.description)}" placeholder="예) 성수 골목 카페 3곳과 저녁 코스" />
+        </label>
+        <div class="draft-field wide">
+          <span>공유 범위</span>
+          <div class="segmented" id="shareScope">
+            <button type="button" data-scope="all" class="${state.share.scope === 'all' ? 'is-on' : ''}">내 지도 전체 ${allCount}곳</button>
+            <button type="button" data-scope="filter" class="${state.share.scope === 'filter' ? 'is-on' : ''}">${escapeHtml(scopeLabel)}</button>
+          </div>
+        </div>
+        <label class="share-check">
+          <input type="checkbox" id="shareNotes" ${form.includeNotes ? 'checked' : ''} />
+          <span>내 메모·별점도 함께 공개<em>끄면 가게 이름·메뉴·위치만 나가요. 기본은 비공개예요.</em></span>
+        </label>
+        <div class="sheet-actions">
+          <button type="button" class="btn btn-ghost" id="shareCancel">취소</button>
+          <button type="button" class="btn btn-primary" id="shareCreate">공유 링크 만들기</button>
+        </div>
+      </div>
+      <div id="shareResult" ${result ? '' : 'hidden'}></div>
+      <div class="sheet-section">
+        <span class="sheet-label">내가 만든 공유 링크</span>
+        <div id="shareMineList"><p class="share-empty">불러오는 중…</p></div>
+      </div>`;
+
+    $('#shareCancel', els.sheet).addEventListener('click', closeSheet);
+    $('#shareCreate', els.sheet).addEventListener('click', () => createShare());
+    $('#shareScope', els.sheet).addEventListener('click', (event) => {
+      const button = event.target.closest('button[data-scope]');
+      if (!button || button.dataset.scope === state.share.scope) return;
+      const current = readShareForm();
+      state.share.scope = button.dataset.scope;
+      renderShareSheet(current);
+      loadShareList();
+    });
+    if (result) renderShareResult();
+    renderShareList();
+  }
+
+  function renderShareResult() {
+    const box = $('#shareResult', els.sheet);
+    const data = state.share.result;
+    if (!box || !data) return;
+    box.hidden = false;
+    box.innerHTML = `
+      <div class="share-link-box">
+        <code>${escapeHtml(data.share_url)}</code>
+        <button type="button" class="btn btn-ghost btn-sm" id="shareCopy">복사</button>
+      </div>
+      <div class="sheet-actions">
+        <button type="button" class="btn btn-ghost" id="shareOpenPage">미리보기</button>
+        <button type="button" class="btn btn-primary" id="shareSend">공유하기</button>
+      </div>
+      <p class="share-result-note">${data.place_count}곳을 담았어요. 카카오톡·문자에 붙이면 제목과 장소 수가 미리보기로 뜨고, 받은 사람은 "통째로 내 지도에 담기"로 한 번에 가져갈 수 있어요.</p>`;
+    $('#shareCopy', els.sheet).addEventListener('click', async () => {
+      const ok = await copyText(data.share_url);
+      toast(ok ? '공유 링크를 복사했어요' : '주소창의 링크를 복사해 주세요');
+    });
+    $('#shareOpenPage', els.sheet).addEventListener('click', () => {
+      window.open(data.url, '_blank', 'noopener');
+    });
+    $('#shareSend', els.sheet).addEventListener('click', async () => {
+      if (navigator.share) {
+        try {
+          await navigator.share({ title: data.title, text: `${data.title} · ${data.place_count}곳`, url: data.share_url });
+          return;
+        } catch (err) {
+          return; // 사용자가 공유 시트를 닫은 경우
+        }
+      }
+      const ok = await copyText(data.share_url);
+      toast(ok ? '공유 링크를 복사했어요. 붙여넣어 보내세요' : '주소창의 링크를 복사해 주세요');
+    });
+  }
+
+  async function createShare() {
+    const form = readShareForm();
+    const title = form.title.trim();
+    if (!title) {
+      toast('코스 이름을 넣어 주세요');
+      $('#shareTitle', els.sheet).focus();
+      return;
+    }
+    const places = sharePlaces(state.share.scope);
+    if (!places.length) {
+      toast('공유할 장소가 없어요');
+      return;
+    }
+    const payload = {
+      title,
+      description: form.description.trim() || null,
+      include_notes: form.includeNotes,
+    };
+    if (state.share.scope === 'filter') payload.place_ids = places.map((place) => place.id);
+
+    const button = $('#shareCreate', els.sheet);
+    button.disabled = true;
+    button.textContent = '만드는 중…';
+    try {
+      const data = await api('/api/collections', { method: 'POST', body: payload });
+      state.share.result = data;
+      state.share.title = title;
+      renderShareSheet({ title, description: form.description, includeNotes: form.includeNotes });
+      toast('공유 링크를 만들었어요');
+    } catch (err) {
+      button.disabled = false;
+      button.textContent = '공유 링크 만들기';
+      toast(err.message);
+    }
+  }
+
+  async function loadShareList() {
+    try {
+      const data = await api('/api/collections');
+      state.share.shares = data.items || [];
+    } catch (err) {
+      state.share.shares = [];
+    }
+    renderShareList();
+  }
+
+  function renderShareList() {
+    const list = $('#shareMineList', els.sheet);
+    if (!list) return;
+    const items = state.share.shares || [];
+    if (!items.length) {
+      list.innerHTML = '<p class="share-empty">아직 만든 공유 링크가 없어요.</p>';
+      return;
+    }
+    list.innerHTML = items
+      .map(
+        (item) => `<div class="share-item">
+          <div class="share-item-body">
+            <p class="share-item-title">${escapeHtml(item.title)}</p>
+            <p class="share-item-meta">${item.place_count}곳 · 열람 ${item.view_count} · 담김 ${item.clone_count}</p>
+          </div>
+          <div class="share-item-actions">
+            <button type="button" class="btn btn-ghost" data-copy-slug="${escapeHtml(item.slug)}">복사</button>
+            <button type="button" class="btn btn-ghost" data-open-slug="${escapeHtml(item.url)}">열기</button>
+            <button type="button" class="btn btn-danger" data-delete-slug="${escapeHtml(item.slug)}" data-delete-title="${escapeHtml(item.title)}">폐기</button>
+          </div>
+        </div>`
+      )
+      .join('');
+
+    $$('[data-copy-slug]', list).forEach((button) =>
+      button.addEventListener('click', async () => {
+        const item = state.share.shares.find((entry) => entry.slug === button.dataset.copySlug);
+        if (!item) return;
+        const ok = await copyText(item.share_url);
+        toast(ok ? '공유 링크를 복사했어요' : '주소창의 링크를 복사해 주세요');
+      })
+    );
+    $$('[data-open-slug]', list).forEach((button) =>
+      button.addEventListener('click', () => window.open(button.dataset.openSlug, '_blank', 'noopener'))
+    );
+    $$('[data-delete-slug]', list).forEach((button) =>
+      button.addEventListener('click', () => confirmShareDelete(button.dataset.deleteSlug, button.dataset.deleteTitle))
+    );
+  }
+
+  function confirmShareDelete(slug, title) {
+    els.dialogTitle.textContent = `"${title}" 공유를 폐기할까요?`;
+    els.dialogBody.textContent = '링크가 바로 열리지 않게 됩니다. 내 지도에 저장된 장소는 그대로 남아요.';
+    els.dialogBackdrop.hidden = false;
+    $('#dialogCancel').onclick = closeDialog;
+    $('#dialogConfirm').onclick = async () => {
+      const confirm = $('#dialogConfirm');
+      confirm.disabled = true;
+      try {
+        await api(`/api/collections/${encodeURIComponent(slug)}`, { method: 'DELETE' });
+        toast('공유 링크를 폐기했어요');
+        state.share.shares = state.share.shares.filter((item) => item.slug !== slug);
+        renderShareList();
+      } catch (err) {
+        toast(err.message);
+      } finally {
+        confirm.disabled = false;
+        closeDialog();
+      }
+    };
   }
 
   // ------------------------------------------------------------------ sheet

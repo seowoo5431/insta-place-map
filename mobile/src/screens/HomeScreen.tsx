@@ -26,12 +26,15 @@ export interface HomeScreenProps {
   meta: MetaResponse | null;
   revision: number;
   onSelectPlace: (place: Place) => void;
+  /** 공유 시트로 장소 저장(기존 흐름). */
   onOpenShare: () => void;
+  /** 내 지도 공유하기(issue #11). */
+  onShareMap: () => void;
 }
 
 type ViewMode = 'map' | 'list';
 
-export function HomeScreen({ api, meta, revision, onSelectPlace, onOpenShare }: HomeScreenProps) {
+export function HomeScreen({ api, meta, revision, onSelectPlace, onOpenShare, onShareMap }: HomeScreenProps) {
   const insets = useSafeAreaInsets();
   const [mode, setMode] = useState<ViewMode>('map');
   const [status, setStatus] = useState<PlaceStatus | null>(null);
@@ -62,9 +65,19 @@ export function HomeScreen({ api, meta, revision, onSelectPlace, onOpenShare }: 
               {stats ? `저장 ${stats.total}곳 · 방문 전 ${stats.before}곳` : '링크로 찾은 곳을 내 지도에'}
             </Text>
           </View>
-          <Pressable accessibilityRole="button" accessibilityLabel="공유해서 저장" onPress={onOpenShare} style={styles.shareButton}>
-            <Ionicons name="add" size={22} color={colors.white} />
-          </Pressable>
+          <View style={styles.headerButtons}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="내 지도 공유하기"
+              onPress={onShareMap}
+              style={styles.shareMapButton}
+            >
+              <Ionicons name="link-outline" size={18} color={colors.inkSoft} />
+            </Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel="공유해서 저장" onPress={onOpenShare} style={styles.shareButton}>
+              <Ionicons name="add" size={22} color={colors.white} />
+            </Pressable>
+          </View>
         </View>
 
         <View style={styles.searchBar}>
@@ -206,6 +219,17 @@ const styles = StyleSheet.create({
   headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   brand: { ...typography.display, color: colors.ink },
   brandSub: { ...typography.small, color: colors.inkSoft },
+  headerButtons: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  shareMapButton: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   shareButton: {
     width: 40,
     height: 40,

@@ -30,6 +30,7 @@ App Store 출시를 목표로, 웹에서 먼저 완성하고 iOS 앱(Expo) + Sha
 | 데이터 | SQLite 영속 저장(운영은 `DATABASE_URL`로 PostgreSQL), 첫 실행 시 **샘플 4곳**(화면에 `샘플` 배지로 명시) 시드 |
 | 계정 | Sign in with Apple/Google, 게스트 체험 로그인, 사용자별 장소 격리, 계정 삭제(저장 장소 연쇄 삭제) |
 | 랭킹 | `GET /api/rankings`로 여러 사용자의 저장 수를 `canonical_place_key` 기준 집계(기간·지역·카테고리 필터, 표본 가드, 지난 구간 대비 증감). 카드에서 **내 지도에 담기** 1탭 → 중복 없이 복사(`POST /api/rankings/{key}/save`, 멱등) |
+| 공유 | 내 지도·코스를 `slug` 링크로 보낸다. `/m/{slug}`가 카카오톡·문자 미리보기(OG 제목·설명·대표 이미지)를 채우고, 받은 사람은 **통째로 내 지도에 담기**(`POST /api/collections/{slug}/clone`, `canonical_place_key` 중복은 건너뜀). 메모·별점은 공유자가 허용할 때만 나가고, 계정 정보는 링크 어디에도 없다 |
 
 ## 3. 실행 방법
 
@@ -127,6 +128,10 @@ npx expo run:android                      # 갤럭시 등 Android 공유 인텐�
 | GET · DELETE | `/api/auth/me` | 내 정보·통계 / 계정 삭제(장소 연쇄 삭제) |
 | GET | `/api/rankings` | `period`, `region`, `category`, `limit` 인기 순위 + `already_saved`·`sponsored` |
 | POST | `/api/rankings/{key}/save` \| `/api/rankings/save` | 랭킹 항목을 내 지도에 1탭 담기(멱등: 이미 있으면 `200 created:false`) |
+| POST · GET | `/api/collections` | 내 지도·코스 공유 링크 만들기(`slug`·`share_url`) / 내가 만든 링크 목록 |
+| GET · DELETE | `/api/collections/{slug}` | 공유 지도 공개 열람(비로그인 가능, `view_count` 증가) / 소유자만 폐기 |
+| POST | `/api/collections/{slug}/clone` | 공유 코스를 내 지도에 통째로 담기(`created_count`·`skipped_count`, 멱등) |
+| GET | `/m/{slug}` | SNS 미리보기용 웹 페이지(OG 태그 + "통째로 내 지도에 담기" 버튼) |
 
 ```bash
 curl -s -X POST http://127.0.0.1:8000/api/places/extract \

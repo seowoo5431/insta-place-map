@@ -1,0 +1,481 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  Share,
+  StyleSheet,
+  Switch,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
+
+import type { ApiClient } from '../api/client';
+import { toUserMessage } from '../api/client';
+import type { MetaResponse, Place, SharedCollection, SharedCollectionSummary } from '../api/types';
+import { colors, radius, spacing, typography } from '../styles/theme';
+
+export interface ShareMapScreenProps {
+  api: ApiClient;
+  meta: MetaResponse | null;
+  onClose: () => void;
+  /** 만든 링크를 바로 열어 볼 때. */
+  onOpenCollection: (slug: string) => void;
+  /** 공유를 만들거나 폐기한 뒤(개수 배지 등) 새로 고침. */
+  onChanged?: () => void;
+}
+
+/**
+ * 내 지도 공유하기 (issue #11).
+ *
+ * 제목을 붙여 공유 링크를 만들고, 카카오톡·문자로 보낼 수 있게 공유 시트를 연다.
+ * 받은 사람은 `/m/{slug}` 미리보기에서 "통째로 내 지도에 담기"를 누른다.
+ */
+export function ShareMapScreen({ api, meta, onClose, onOpenCollection, onChanged }: ShareMapScreenProps) {
+  const insets = useSafeAreaInsets();
+  const [places, setPlaces] = useState<Place[]>([]);
+  const [shares, setShares] = useState<SharedCollectionSummary[]>([]);
+  const [tag, setTag] = useState<string | null>(null);
+  const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [includeNotes, setIncludeNotes] = useState(false);
+  const [titleTouched, setTitleTouched] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [creating, setCreating] = useState(false);
+  const [result, setResult] = useState<SharedCollection | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [mine, collections] = await Promise.all([
+        api.listPlaces({ limit: 500 }),
+        api.listCollections(),
+      ]);
+      setPlaces(mine.items);
+      setShares(collections.items);
+      setError(null);
+    } catch (err) {
+      setError(toUserMessage(err));
+    } finally {
+      setLoading(false);
+    }
+  }, [api]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const tagged = useMemo(
+    () => (tag ? places.filter((place) => place.tags.includes(tag)) : places),
+    [places, tag],
+  );
+
+  const suggestedTitle = useMemo(() => {
+    if (tag) return `${tag} 코스`;
+    const regions = [...new Set(places.map((place) => place.region).filter(Boolean))] as string[];
+    return regions.length === 1 ? `${regions[0]} 코스` : '내 지도 전체';
+  }, [places, tag]);
+
+  const effectiveTitle = titleTouched ? title : suggestedTitle;
+
+  const create = useCallback(async () => {
+    const value = effectiveTitle.trim();
+    if (!value) {
+      setNotice('코스 이름을 넣어 주세요');
+      return;
+    }
+    if (!tagged.length) {
+      setNotice('공유할 장소가 없어요. 먼저 장소를 저장해 주세요');
+      return;
+    }
+    setCreating(true);
+    setNotice(null);
+    try {
+      const collection = await api.createCollection({
+        title: value,
+        description: description.trim() || null,
+        tag: tag,
+        include_notes: includeNotes,
+      });
+      setResult(collection);
+      setShares((current) => [collection, ...current]);
+      onChanged?.();
+    } catch (err) {
+      setNotice(toUserMessage(err));
+    } finally {
+      setCreating(false);
+    }
+  }, [api, description, effectiveTitle, includeNotes, onChanged, tag, tagged.length]);
+
+  const shareLink = useCallback(async (collection: SharedCollectionSummary) => {
+    try {
+      await Share.share({
+        message: `${collection.title} · ${collection.place_count}곳\n${collection.share_url}\n\n핀맵에서 통째로 내 지도에 담을 수 있어요.`,
+        url: collection.share_url,
+        title: collection.title,
+      });
+    } catch (err) {
+      setNotice(toUserMessage(err));
+    }
+  }, []);
+
+  const remove = useCallback(
+    async (slug: string) => {
+      try {
+        await api.deleteCollection(slug);
+        setShares((current) => current.filter((item) => item.slug !== slug));
+        setResult((current) => (current && current.slug === slug ? null : current));
+        setNotice('공유 링크를 폐기했어요');
+        onChanged?.();
+      } catch (err) {
+        setNotice(toUserMessage(err));
+      }
+    },
+    [api, onChanged],
+  );
+
+  const tags = meta?.tags ?? [];
+
+  return (
+    <View style={[styles.screen, { paddingTop: insets.top }]}>
+      <View style={styles.header}>
+        <Pressable accessibilityRole="button" accessibilityLabel="뒤로" onPress={onClose} style={styles.back}>
+          <Ionicons name="chevron-back" size={24} color={colors.ink} />
+        </Pressable>
+        <View style={styles.headerText}>
+          <Text style={styles.title}>내 지도 공유</Text>
+          <Text style={styles.subtitle}>링크 한 줄로 보내면 받은 사람이 통째로 담아요</Text>
+        </View>
+      </View>
+
+      {notice ? (
+        <View style={styles.notice}>
+          <Ionicons name="information-circle" size={14} color={colors.accentDark} />
+          <Text style={styles.noticeText}>{notice}</Text>
+        </View>
+      ) : null}
+
+      {error ? (
+        <View style={styles.errorBanner}>
+          <Text style={styles.errorText}>{error}</Text>
+          <Pressable accessibilityRole="button" onPress={() => void load()}>
+            <Text style={styles.retry}>다시 시도</Text>
+          </Pressable>
+        </View>
+      ) : null}
+
+      <ScrollView contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + 40 }]}>
+        <View style={styles.card}>
+          <Text style={styles.label}>코스 이름</Text>
+          <TextInput
+            value={effectiveTitle}
+            onChangeText={(value) => {
+              setTitleTouched(true);
+              setTitle(value);
+            }}
+            placeholder="예) 성수동 데이트 코스"
+            placeholderTextColor={colors.inkFaint}
+            maxLength={60}
+            style={styles.input}
+          />
+
+          <Text style={[styles.label, styles.labelGap]}>한줄 소개 (선택)</Text>
+          <TextInput
+            value={description}
+            onChangeText={setDescription}
+            placeholder="예) 성수 골목 카페 3곳과 저녁 코스"
+            placeholderTextColor={colors.inkFaint}
+            maxLength={200}
+            style={styles.input}
+          />
+
+          <Text style={[styles.label, styles.labelGap]}>공유 범위</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected: tag === null }}
+              onPress={() => setTag(null)}
+              style={[styles.chip, tag === null ? styles.chipOn : null]}
+            >
+              <Text style={[styles.chipText, tag === null ? styles.chipTextOn : null]}>
+                내 지도 전체 {places.length}곳
+              </Text>
+            </Pressable>
+            {tags.map((value) => {
+              const on = tag === value;
+              const count = places.filter((place) => place.tags.includes(value)).length;
+              return (
+                <Pressable
+                  key={value}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: on }}
+                  onPress={() => setTag(on ? null : value)}
+                  style={[styles.chip, on ? styles.chipOn : null]}
+                >
+                  <Text style={[styles.chipText, on ? styles.chipTextOn : null]}>
+                    {value} {count}곳
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+
+          <View style={styles.switchRow}>
+            <View style={styles.switchText}>
+              <Text style={styles.switchTitle}>내 메모·별점도 함께 공개</Text>
+              <Text style={styles.switchHint}>끄면 가게 이름·메뉴·위치만 나가요. 기본은 비공개예요.</Text>
+            </View>
+            <Switch
+              value={includeNotes}
+              onValueChange={setIncludeNotes}
+              trackColor={{ false: colors.line, true: colors.accent }}
+              thumbColor={colors.white}
+            />
+          </View>
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="공유 링크 만들기"
+            accessibilityState={{ disabled: creating || !tagged.length }}
+            disabled={creating || !tagged.length}
+            onPress={() => void create()}
+            style={[styles.primaryButton, creating || !tagged.length ? styles.primaryButtonOff : null]}
+          >
+            <Text style={styles.primaryText}>
+              {creating ? '만드는 중…' : `${tagged.length}곳으로 공유 링크 만들기`}
+            </Text>
+          </Pressable>
+          {!loading && places.length === 0 ? (
+            <Text style={styles.emptyHint}>아직 저장한 장소가 없어요. 링크를 저장하면 공유할 수 있어요.</Text>
+          ) : null}
+        </View>
+
+        {result ? (
+          <View style={[styles.card, styles.resultCard]}>
+            <View style={styles.resultHead}>
+              <Ionicons name="link" size={16} color={colors.mint} />
+              <Text style={styles.resultTitle}>{result.title}</Text>
+            </View>
+            <Text selectable style={styles.resultUrl}>
+              {result.share_url}
+            </Text>
+            <Text style={styles.resultHint}>
+              {result.place_count}곳이 담겼어요. 카카오톡·문자에 붙이면 미리보기가 뜨고, 받은 사람은 한 번에
+              자기 지도로 가져갈 수 있어요.
+            </Text>
+            <View style={styles.resultActions}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="링크 공유하기"
+                onPress={() => void shareLink(result)}
+                style={styles.resultPrimary}
+              >
+                <Text style={styles.resultPrimaryText}>공유하기</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="공유 페이지 열기"
+                onPress={() => onOpenCollection(result.slug)}
+                style={styles.resultGhost}
+              >
+                <Text style={styles.resultGhostText}>미리보기</Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : null}
+
+        <View style={styles.listHead}>
+          <Text style={styles.listTitle}>내가 만든 공유 링크</Text>
+          {loading ? <ActivityIndicator color={colors.accent} /> : null}
+        </View>
+
+        {shares.length === 0 && !loading ? (
+          <Text style={styles.emptyHint}>아직 만든 공유 링크가 없어요.</Text>
+        ) : null}
+
+        {shares.map((item) => (
+          <View key={item.slug} style={styles.shareItem}>
+            <View style={styles.shareBody}>
+              <Text style={styles.shareTitle} numberOfLines={1}>
+                {item.title}
+              </Text>
+              <Text style={styles.shareMeta}>
+                {item.place_count}곳 · 열람 {item.view_count} · 담김 {item.clone_count}
+              </Text>
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${item.title} 열기`}
+              onPress={() => onOpenCollection(item.slug)}
+              style={styles.iconButton}
+            >
+              <Ionicons name="open-outline" size={16} color={colors.inkSoft} />
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${item.title} 공유하기`}
+              onPress={() => void shareLink(item)}
+              style={styles.iconButton}
+            >
+              <Ionicons name="share-outline" size={16} color={colors.inkSoft} />
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${item.title} 폐기`}
+              onPress={() => void remove(item.slug)}
+              style={styles.iconButton}
+            >
+              <Ionicons name="trash-outline" size={16} color={colors.danger} />
+            </Pressable>
+          </View>
+        ))}
+      </ScrollView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.bg },
+  header: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingHorizontal: spacing.md },
+  back: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
+  headerText: { flex: 1, gap: 2 },
+  title: { ...typography.title, color: colors.ink },
+  subtitle: { ...typography.small, color: colors.inkSoft },
+  notice: {
+    marginHorizontal: spacing.lg,
+    marginTop: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 8,
+    borderRadius: radius.md,
+    backgroundColor: colors.accentSoft,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  noticeText: { ...typography.micro, color: colors.accentDark, flex: 1 },
+  errorBanner: {
+    marginHorizontal: spacing.lg,
+    marginTop: spacing.sm,
+    padding: spacing.md,
+    borderRadius: radius.md,
+    backgroundColor: colors.dangerSoft,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  errorText: { ...typography.micro, color: colors.danger, flex: 1, fontWeight: '400' },
+  retry: { ...typography.micro, color: colors.danger, textDecorationLine: 'underline' },
+  body: { padding: spacing.lg, gap: spacing.md },
+  card: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.line,
+    padding: spacing.lg,
+    gap: 6,
+  },
+  label: { ...typography.micro, color: colors.inkFaint },
+  labelGap: { marginTop: spacing.md },
+  input: {
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 10,
+    fontSize: 15,
+    color: colors.ink,
+    backgroundColor: colors.white,
+  },
+  chipRow: { gap: 6, paddingVertical: 2, paddingRight: spacing.lg },
+  chip: {
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.white,
+  },
+  chipOn: { backgroundColor: colors.accentSoft, borderColor: colors.accent },
+  chipText: { ...typography.micro, color: colors.inkSoft, fontSize: 12 },
+  chipTextOn: { color: colors.accentDark },
+  switchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    marginTop: spacing.md,
+    padding: spacing.md,
+    borderRadius: radius.md,
+    backgroundColor: colors.surfaceMuted,
+  },
+  switchText: { flex: 1, gap: 2 },
+  switchTitle: { ...typography.small, color: colors.ink, fontWeight: '700' },
+  switchHint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
+  primaryButton: {
+    marginTop: spacing.lg,
+    paddingVertical: 14,
+    borderRadius: radius.md,
+    backgroundColor: colors.accent,
+    alignItems: 'center',
+  },
+  primaryButtonOff: { opacity: 0.55 },
+  primaryText: { ...typography.subtitle, color: colors.white, fontWeight: '800' },
+  emptyHint: { ...typography.small, color: colors.inkFaint, marginTop: spacing.sm, textAlign: 'center' },
+  resultCard: { borderColor: colors.mintSoft, backgroundColor: colors.mintSoft },
+  resultHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  resultTitle: { ...typography.subtitle, color: colors.ink, flex: 1 },
+  resultUrl: { ...typography.small, color: colors.inkSoft, marginTop: 4 },
+  resultHint: { ...typography.micro, color: colors.inkSoft, fontWeight: '400', lineHeight: 17, marginTop: 4 },
+  resultActions: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.md },
+  resultPrimary: {
+    flex: 1,
+    paddingVertical: 11,
+    borderRadius: radius.md,
+    backgroundColor: colors.ink,
+    alignItems: 'center',
+  },
+  resultPrimaryText: { ...typography.small, color: colors.white, fontWeight: '700' },
+  resultGhost: {
+    flex: 1,
+    paddingVertical: 11,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.white,
+    alignItems: 'center',
+  },
+  resultGhostText: { ...typography.small, color: colors.ink, fontWeight: '700' },
+  listHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: spacing.sm,
+  },
+  listTitle: { ...typography.subtitle, color: colors.ink },
+  shareItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    paddingVertical: spacing.md,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.line,
+  },
+  shareBody: { flex: 1, gap: 2 },
+  shareTitle: { ...typography.small, color: colors.ink, fontWeight: '700' },
+  shareMeta: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
+  iconButton: {
+    width: 34,
+    height: 34,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.white,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+});

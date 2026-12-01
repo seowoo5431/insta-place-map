@@ -270,6 +270,8 @@ export interface DeleteAccountResponse {
   deleted: boolean;
   user_id: string;
   places_deleted: number;
+  /** 계정과 함께 폐기된 공유 링크 수. */
+  collections_deleted: number;
   users_deleted: number;
 }
 
@@ -339,4 +341,84 @@ export interface RankingsQuery {
   period?: RankingPeriod;
   region?: string | null;
   category?: Category | null;
+}
+
+// --------------------------------------------------------------------------- //
+// 공유 지도·코스 (issue #11)
+// --------------------------------------------------------------------------- //
+/** 공유 링크로 보이는 장소. 메모·별점은 공유자가 허용했을 때만 채워진다. */
+export interface SharedCollectionPlace {
+  id: string;
+  name: string;
+  region: string | null;
+  address: string | null;
+  category: Category;
+  menus: MenuItem[];
+  summary: string | null;
+  tags: string[];
+  lat: number | null;
+  lng: number | null;
+  coord_accuracy: CoordAccuracy | null;
+  station: string | null;
+  source_url: string | null;
+  source_platform: SourcePlatform | null;
+  has_coords: boolean;
+  coord_label: string;
+  /** 내 지도에 이미 있는지(통째로 담기에서 건너뛴다). */
+  already_saved: boolean;
+  my_place_id: string | null;
+  note: string | null;
+  rating: number | null;
+}
+
+/** 공유 지도·코스. `items`는 만들기/열람 응답에만 온다(목록 요약에는 없다). */
+export interface SharedCollection {
+  slug: string;
+  title: string;
+  description: string | null;
+  region: string | null;
+  place_count: number;
+  include_notes: boolean;
+  view_count: number;
+  clone_count: number;
+  created_at: string;
+  /** 앱 안에서 열 때 쓰는 경로(`/m/{slug}`). */
+  url: string;
+  /** 카카오톡·문자로 보낼 절대 주소. */
+  share_url: string;
+  /** 앱 딥링크(`pinmap://m/{slug}`). */
+  deep_link: string;
+  items: SharedCollectionPlace[];
+}
+
+export type SharedCollectionSummary = Omit<SharedCollection, 'items'>;
+
+export interface ListCollectionsResponse {
+  items: SharedCollectionSummary[];
+  total: number;
+}
+
+/** 공유 만들기. `place_ids`가 없으면 `tag`·`region`·`category` 필터(없으면 내 지도 전체). */
+export interface CreateCollectionPayload {
+  title: string;
+  description?: string | null;
+  region?: string | null;
+  tag?: string | null;
+  category?: Category | null;
+  place_ids?: string[];
+  include_notes?: boolean;
+}
+
+export interface CloneCollectionResponse {
+  slug: string;
+  created_count: number;
+  skipped_count: number;
+  total: number;
+  message: string;
+  places: Place[];
+}
+
+export interface DeleteCollectionResponse {
+  deleted: boolean;
+  slug: string;
 }

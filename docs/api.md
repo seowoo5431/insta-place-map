@@ -25,6 +25,8 @@ Content-Type: `application/json; charset=utf-8`
 | 401 | `invalid_token` | 위조·형식 오류·다른 서비스 토큰. `WWW-Authenticate: Bearer` 포함 |
 | 403 | `guest_login_disabled` | 운영에서 게스트 로그인을 꺼 둠 |
 | 404 | `not_found` | 해당 id의 장소가 없거나 **내 장소가 아님** |
+| 404 | `share_not_found` | 공유 링크(`slug`)가 없거나 폐기됨 · 남의 공유를 지우려 함 |
+| 400 | `empty_collection` | 공유할 장소가 없음(저장한 곳이 없거나 필터 결과가 빔) |
 | 422 | `invalid_request` | 스키마 검증 실패(필드명·이유 포함) |
 | 429 | `rate_limited` | 장소 검색 한도(기본 분당 5회) 초과. `Retry-After` 헤더(초) 포함 |
 | 405/500 | `http_error` / `ui_missing` | 그 외 |
@@ -505,6 +507,106 @@ curl -X POST "http://127.0.0.1:8000/api/rankings/kakao:1234567/save" \
   -H "Authorization: Bearer $TOKEN"
 ```
 
+## 15-2. 공유 지도·코스 (issue #11)
+
+내 지도·코스를 링크 한 줄로 보내고, 받은 사람이 **통째로 자기 지도에 담는** 바이럴 흐름.
+공유 링크는 `slug`(혼동하기 쉬운 `0·o·1·l·i`를 뺀 8자리)로 만들고, `/m/{slug}` 웹 페이지가
+카카오톡·문자·트위터 미리보기(OG)를 서버에서 채운다.
+
+**개인정보 경계**: 공유 응답에는 계정 식별자(`owner_id`·이메일·닉네임)와 내 지도 전체 목록이 없다.
+메모·별점은 `include_notes: true`로 **공유자가 허용했을 때만** 나간다(기본 비공개).
+샘플 시드 장소는 공유 대상에서 뺀다. 폐기한 링크는 `404`다.
+
+### 15-2-1. `POST /api/collections` → 201
+
+```json
+{
+  "title": "성수동 데이트 코스",
+  "description": "골목 카페 3곳과 저녁 코스",
+  "region": "성수동",
+  "tag": "데이트",
+  "category": "카페",
+  "place_ids": ["pl_9f3a1c2e", "pl_1a2b3c4d"],
+  "include_notes": false
+}
+```
+
+- `place_ids`가 있으면 **손으로 고른 코스**(내 장소 id만 유효, 남의 id는 무시),
+  없으면 `region`·`tag`·`category` 필터에 맞는 내 장소 전체.
+- `title`은 필수(1~60자). 하나도 고르지 못하면 `400 empty_collection`.
+
+응답:
+
+```json
+{
+  "slug": "k4m2nq8p",
+  "title": "성수동 데이트 코스",
+  "description": "골목 카페 3곳과 저녁 코스",
+  "region": "성수동",
+  "place_count": 2,
+  "include_notes": false,
+  "view_count": 0,
+  "clone_count": 0,
+  "created_at": "2026-12-01T10:00:00+09:00",
+  "url": "/m/k4m2nq8p",
+  "share_url": "https://pinmap.example.com/m/k4m2nq8p",
+  "deep_link": "pinmap://m/k4m2nq8p",
+  "items": [ { "id": "pl_…", "name": "어니언 성수", "already_saved": true, "my_place_id": "pl_…", "note": null, "rating": null, "…": "…" } ]
+}
+```
+
+### 15-2-2. `GET /api/collections` · `DELETE /api/collections/{slug}`
+
+- 목록: `{ "items": [ {slug, title, description, region, place_count, include_notes, view_count, clone_count, created_at, url, share_url, deep_link} ], "total": 1 }` (최신 순, 내 것만)
+- 폐기: 소유자만 가능. `200 { "deleted": true, "slug": "k4m2nq8p" }`, 남의 링크·없는 링크는 `404 share_not_found`.
+- 계정을 지우면(`DELETE /api/auth/me`) 그 사람의 공유 링크도 함께 폐기된다(`collections_deleted`).
+
+### 15-2-3. `GET /api/collections/{slug}` — 공개 열람
+
+로그인 없이 열린다(`PINMAP_AUTH_REQUIRED=true`여도 `.m` 미리보기용으로 열람 가능, 담기는 로그인 필요).
+토큰을 보내면 그 사람 기준 `already_saved`/`my_place_id`가 채워진다.
+소유자가 자기 링크를 미리 볼 때는 `view_count`가 오르지 않는다.
+
+```bash
+curl "http://127.0.0.1:8000/api/collections/k4m2nq8p"
+```
+
+### 15-2-4. `GET /m/{slug}` — 웹 미리보기(OG)
+
+서버가 아래 메타 태그를 채워 내려준다. 카카오톡 카드 제목은 `"{코스 이름} · {장소 수}곳"`,
+설명은 `"{지역} · 장소 N곳 | 대표 장소 3곳 | 링크 한 번으로 통째로 내 지도에"` 형태다.
+
+```html
+<meta property="og:type" content="website" />
+<meta property="og:title" content="성수동 데이트 코스 · 2곳" />
+<meta property="og:description" content="장소 2곳 | 어니언 성수, 익선동 온천집 | 링크 한 번으로 통째로 내 지도에" />
+<meta property="og:image" content="https://pinmap.example.com/static/og-share.png" />
+<meta property="og:url" content="https://pinmap.example.com/m/k4m2nq8p" />
+<meta name="twitter:card" content="summary_large_image" />
+```
+
+- 페이지 안의 **"통째로 내 지도에 담기"** 버튼이 `POST /api/collections/{slug}/clone`을 부른다.
+- `pinmap://m/{slug}` 앱 딥링크도 함께 들어 있다(앱이 열면 코스 미리보기 → 담기 화면).
+- 없는·폐기된 링크는 `404` + "공유 링크를 찾을 수 없어요" 페이지(계정 정보 없음).
+
+### 15-2-5. `POST /api/collections/{slug}/clone` — 통째로 내 지도에 담기
+
+```json
+{
+  "slug": "k4m2nq8p",
+  "created_count": 2,
+  "skipped_count": 1,
+  "total": 3,
+  "message": "2곳을 내 지도에 담았어요 (1곳은 이미 있어요)",
+  "places": [ { "id": "pl_…", "name": "어니언 성수", "status": "before", "…": "…" } ]
+}
+```
+
+- 이미 내 지도에 같은 `canonical_place_key`가 있으면 **건너뛴다**(멱등: 같은 링크를 다시 담아도 중복 없음).
+- 복사본은 `status=before`, 별점 0, 메모는 공유자가 허용한 경우에만.
+- `clone_count`는 **실제로 담아 간 횟수**만 센다(이미 다 있어서 아무것도 담기지 않은 호출은 제외).
+- 같은 링크를 다시 담아도 중복이 생기지 않는다(멱등).
+
 ## 16. 저장소 전환 (SQLite ↔ PostgreSQL)
 
 | 환경변수 | 기본 | 설명 |
@@ -514,6 +616,6 @@ curl -X POST "http://127.0.0.1:8000/api/rankings/kakao:1234567/save" \
 
 - 스키마: SQLite는 `app/db.py`가 기존 파일에 `owner_id`·`canonical_place_key`를 `ALTER TABLE`로 채우고,
   비어 있는 정규화 키를 자동으로 계산해 넣는다. PostgreSQL은 `docs/migrations/001_init_postgres.sql`과
-  같은 DDL을 시작 시 적용한다.
+  같은 DDL을 시작 시 적용한다. 공유 링크는 `shared_collections`(slug·장소 id 배열·열람/담김 수)에 저장한다.
 - 기존 SQLite 데이터 이전: `docs/migrations/README.md`, `scripts/copy_sqlite_to_postgres.py`.
 - `GET /api/health`의 `db` 값은 `places.db` 또는 `postgres:호스트/DB명`(비밀번호 없음).
