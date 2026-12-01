@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   PARTY_THEME_OPTIONS,
+  matchBarText,
   matchLabel,
   normalizePartyCode,
   normalizeReferralCode,
@@ -10,6 +11,9 @@ import {
   partyDeepLink,
   partyShareText,
   partySummaryText,
+  partyTabLabels,
+  parseCodeInput,
+  splitPartyRows,
   partyThemeBadge,
   partyThemeEmoji,
   partyTitleError,
@@ -129,4 +133,45 @@ test('파티 테마 6종: 순서·이모지·자동 이름', () => {
   assert.equal(partyThemeBadge(null), null);
   assert.equal(partyThemeBadge('  '), null);
   assert.equal(partyThemeEmoji('없는테마'), '🥜');
+});
+
+test('partyTabLabels: 세그먼트 문구는 후보 (N) · 추억 (M) · 동선', () => {
+  assert.deepEqual(partyTabLabels({ candidates: 3, photos: 6 }), [
+    { key: 'candidates', label: '후보 (3)' },
+    { key: 'memories', label: '추억 (6)' },
+    { key: 'route', label: '동선' },
+  ]);
+  // 음수·NaN 은 0으로 (서버 응답이 비어도 탭이 깨지지 않게).
+  assert.deepEqual(partyTabLabels({ candidates: -2, photos: Number.NaN }), [
+    { key: 'candidates', label: '후보 (0)' },
+    { key: 'memories', label: '추억 (0)' },
+    { key: 'route', label: '동선' },
+  ]);
+});
+
+test('matchBarText: 취향 한 줄 + 겹치는 곳은 있을 때만', () => {
+  assert.equal(matchBarText(73, 2), '우리 취향 73% 일치 🥜 · 겹치는 찐맛집 2곳');
+  assert.equal(matchBarText(73, 0), '우리 취향 73% 일치 🥜');
+  assert.equal(matchBarText(null, null), '우리 취향 0% 일치 🥜');
+});
+
+test('splitPartyRows: 지난 파티는 끝나는 날(없으면 만나는 날) 기준', () => {
+  const rows = [
+    { id: 'a', meet_date: '2026-12-05', end_date: null },
+    { id: 'b', meet_date: '2026-11-28', end_date: '2026-12-01' },
+    { id: 'c', meet_date: '2026-11-20', end_date: null },
+    { id: 'd', meet_date: null, end_date: null },
+  ];
+  const { upcoming, past } = splitPartyRows(rows, '2026-12-02');
+  assert.deepEqual(upcoming.map((row) => row.id), ['a', 'd']);
+  assert.deepEqual(past.map((row) => row.id), ['b', 'c']);
+});
+
+test('parseCodeInput: 초대 코드와 친구 추천코드를 한 칸에서 구분', () => {
+  assert.deepEqual(parseCodeInput('X52SZW'), { kind: 'party', code: 'x52szw' });
+  assert.deepEqual(parseCodeInput(' x52szw '), { kind: 'party', code: 'x52szw' });
+  assert.deepEqual(parseCodeInput('pn-ab3k'), { kind: 'referral', code: 'PN-AB3K' });
+  assert.equal(parseCodeInput('zz'), null);
+  assert.equal(parseCodeInput(''), null);
+  assert.equal(parseCodeInput(null), null);
 });

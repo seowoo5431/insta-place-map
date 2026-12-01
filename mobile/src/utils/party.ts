@@ -162,3 +162,63 @@ export function partyThemeBadge(theme: string | null | undefined): string | null
   const text = (theme ?? '').trim();
   return text ? `${partyThemeEmoji(text)} ${text}` : null;
 }
+
+// --------------------------------------------------------------------------- //
+// 파티 상세의 세 탭(후보·추억·동선)과 목록 묶음 — 화면에서 계산하지 않고 여기서 시험한다.
+// --------------------------------------------------------------------------- //
+export type PartyDetailTab = 'candidates' | 'memories' | 'route';
+
+/** iOS 세그먼트 컨트롤 문구: `후보 (3)` · `추억 (6)` · `동선`. */
+export function partyTabLabels(counts: { candidates: number; photos: number }): {
+  key: PartyDetailTab;
+  label: string;
+}[] {
+  const candidates = Number.isFinite(counts.candidates) ? Math.max(0, Math.round(counts.candidates)) : 0;
+  const photos = Number.isFinite(counts.photos) ? Math.max(0, Math.round(counts.photos)) : 0;
+  return [
+    { key: 'candidates', label: `후보 (${candidates})` },
+    { key: 'memories', label: `추억 (${photos})` },
+    { key: 'route', label: '동선' },
+  ];
+}
+
+/**
+ * 취향 매칭을 한 줄로: `우리 취향 73% 일치 🥜 · 겹치는 찐맛집 2곳`.
+ * 겹치는 곳이 없으면 뒤쪽은 생략한다(거대한 카드 대신 슬림 바 하나).
+ */
+export function matchBarText(percent: number | null | undefined, overlapCount: number | null | undefined): string {
+  const overlap = overlapLabel(overlapCount);
+  return overlap ? `${matchLabel(percent)} · ${overlap}` : matchLabel(percent);
+}
+
+/**
+ * 내 파티 목록을 `예정` / `지난 파티`로 나눈다.
+ * 만나는 날(기간이면 끝나는 날)이 오늘보다 앞서면 지난 파티, 날짜가 없으면 예정으로 둔다.
+ */
+export function splitPartyRows<T extends { meet_date?: string | null; end_date?: string | null }>(
+  rows: T[],
+  today: string,
+): { upcoming: T[]; past: T[] } {
+  const upcoming: T[] = [];
+  const past: T[] = [];
+  for (const row of rows) {
+    const lastDay = (row.end_date ?? row.meet_date ?? '').slice(0, 10);
+    if (lastDay && lastDay < today) past.push(row);
+    else upcoming.push(row);
+  }
+  return { upcoming, past };
+}
+
+/**
+ * `코드 입력` 한 칸이 받는 두 가지: 6자 초대 코드와 `PN-` 친구 추천코드.
+ * 초대 코드를 먼저 본다(둘은 길이·문자 집합이 달라 겹치지 않는다).
+ */
+export type CodeInput = { kind: 'party'; code: string } | { kind: 'referral'; code: string };
+
+export function parseCodeInput(raw: string | null | undefined): CodeInput | null {
+  const party = normalizePartyCode(raw);
+  if (party) return { kind: 'party', code: party };
+  const referral = normalizeReferralCode(raw);
+  if (referral) return { kind: 'referral', code: referral };
+  return null;
+}

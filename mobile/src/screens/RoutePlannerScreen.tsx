@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Linking,
@@ -15,7 +15,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 
 import type { ApiClient } from '../api/client';
-import { toUserMessage } from '../api/client';
+import { ApiError, toUserMessage } from '../api/client';
 import type {
   Course,
   CourseRecommendResponse,
@@ -29,13 +29,13 @@ import { categoryIcon } from '../components/PlaceCard';
 import { Button } from '../components/Button';
 import { PressableScale } from '../components/PressableScale';
 import { Stagger } from '../components/Stagger';
-import { colors, radius, shadow, spacing, touchSize, typography } from '../theme';
-import { openRouteLink } from '../utils/mapLinks';
+import { colors, radius, shadow, spacing, touchSize, typography } from '../theme';import { openRouteLink } from '../utils/mapLinks';
 import { useAndroidBack } from '../hooks/useAndroidBack';
 import { PeanutCharacter } from '../components/PeanutCharacter';
 import { useMotionPreference } from '../hooks/useMotionPreference';
 import { fitRegionToPoints } from '../utils/mapCluster';
 import { hapticLight } from '../services/haptics';
+import { confirmAction } from '../utils/confirmAction';
 import {
   CURRENT_LOCATION_LABEL,
   ROUTE_MAX_STOPS,
@@ -98,8 +98,6 @@ function courseMeta(course: Pick<Course, 'total' | 'mode_label'>): string {
  *    카드를 누르면 지도에 순서 핀과 연결선이 펼쳐지고, 없는 장소는 한 번에 담을 수 있다.
  */
 export function RoutePlannerScreen({ api, revision, onClose, onOpenPlace, onSaved }: RoutePlannerScreenProps) {
-  // 안드로이드 기기 뒤로가기는 헤더 '뒤로'와 같다(앱을 종료시키지 않는다).
-  useAndroidBack(onClose);
   const insets = useSafeAreaInsets();
   const motion = useMotionPreference();
   const [tab, setTab] = useState<PlannerTab>('mine');
@@ -121,6 +119,24 @@ export function RoutePlannerScreen({ api, revision, onClose, onOpenPlace, onSave
   const [activeCourseId, setActiveCourseId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [addResult, setAddResult] = useState<string | null>(null);
+  // 진행 중인 요청: 화면을 닫거나 새로 요청하면 이전 요청을 중단한다(서버·배터리 낭비 방지).
+  const planAbort = useRef<AbortController | null>(null);
+  const recommendAbort = useRef<AbortController | null>(null);
+
+  /** 사용자가 기다리지 않도록 요청을 끊는다. `aborted` 오류는 화면에 띄우지 않는다. */
+  const abortAll = useCallback(() => {
+    planAbort.current?.abort();
+    planAbort.current = null;
+    recommendAbort.current?.abort();
+    recommendAbort.current = null;
+  }, []);
+
+  useEffect(() => abortAll, [abortAll]);
+
+  const closeScreen = useCallback(() => {
+    abortAll();
+    onClose();
+  }, [abortAll, onClose]);
 
   useEffect(() => {
     let cancelled = false;
@@ -183,18 +199,26 @@ export function RoutePlannerScreen({ api, revision, onClose, onOpenPlace, onSave
 
   const planRoute = useCallback(async () => {
     if (planning || !canPlanRoute(selected.length)) return;
+    planAbort.current?.abort();
+    const controller = new AbortController();
+    planAbort.current = controller;
     setPlanning(true);
     setMessage(null);
     try {
       const result = await api.planRoute(
         buildRouteInput(selected, { start: useCurrentLocation ? start : null, mode }),
+        { signal: controller.signal },
       );
       setPlan(result);
       hapticLight('success');
     } catch (error) {
-      setMessage(toUserMessage(error));
+      // 내가 끊었거나 화면을 닫아서 생긴 오류는 조용히 넘긴다.
+      if (!(error instanceof ApiError && error.code === 'aborted')) setMessage(toUserMessage(error));
     } finally {
-      setPlanning(false);
+      if (planAbort.current === controller) {
+        planAbort.current = null;
+        setPlanning(false);
+      }
     }
   }, [api, mode, planning, selected, start, useCurrentLocation]);
 
@@ -226,6 +250,9 @@ export function RoutePlannerScreen({ api, revision, onClose, onOpenPlace, onSave
         : `오늘 ${theme ?? '데이트'} 코스 짜줘`;
       const text = (options?.promptText ?? prompt).trim() || fallback;
       if (!options?.promptText && text !== prompt) setPrompt(text);
+      recommendAbort.current?.abort();
+      const controller = new AbortController();
+      recommendAbort.current = controller;
       setRecommending(true);
       setMessage(null);
       setAddResult(null);
@@ -239,19 +266,45 @@ export function RoutePlannerScreen({ api, revision, onClose, onOpenPlace, onSave
           lng: useCurrentLocation ? start?.lng ?? null : null,
           mode,
           limit: 3,
-        });
+        }, { signal: controller.signal });
         setRecommendation(result);
         setActiveCourseId(result.courses[0]?.id ?? null);
         hapticLight(result.courses.length > 0 ? 'success' : 'warning');
         if (result.courses.length === 0) setMessage(result.warnings[0] ?? '이 동네 코스를 찾지 못했어요.');
       } catch (error) {
-        setMessage(toUserMessage(error));
+        if (!(error instanceof ApiError && error.code === 'aborted')) setMessage(toUserMessage(error));
       } finally {
-        setRecommending(false);
+        if (recommendAbort.current === controller) {
+          recommendAbort.current = null;
+          setRecommending(false);
+        }
       }
     },
     [api, mode, prompt, recommending, start, themeChip, useCurrentLocation],
   );
+
+  /**
+   * 화면 닫기: 고른 장소나 만든 코스가 있으면 한 번 확인한다(실수로 닫아 작업을 잃지 않게).
+   * 기기 뒤로가기·헤더 뒤로가기 모두 이 문을 지난다.
+   */
+  const requestClose = useCallback(() => {
+    const hasWork = selected.length > 0 || Boolean(plan) || Boolean(activeCourseId);
+    if (!hasWork) {
+      closeScreen();
+      return;
+    }
+    confirmAction({
+      title: '만든 동선을 닫을까요?',
+      message: '고른 장소와 계산한 동선은 저장되지 않아요.',
+      confirmLabel: '닫기',
+      cancelLabel: '계속 짜기',
+      destructive: false,
+      onConfirm: closeScreen,
+    });
+  }, [activeCourseId, closeScreen, plan, selected.length]);
+
+  // 안드로이드 기기 뒤로가기도 헤더 '뒤로'와 같은 문(확인 포함)을 지난다.
+  useAndroidBack(requestClose);
 
   const activeCourse = useMemo(
     () => recommendation?.courses.find((course) => course.id === activeCourseId) ?? null,
@@ -347,7 +400,7 @@ export function RoutePlannerScreen({ api, revision, onClose, onOpenPlace, onSave
   return (
     <View style={styles.screen}>
       <View style={[styles.header, { paddingTop: insets.top + spacing.sm }]}>
-        <PressableScale accessibilityRole="button" accessibilityLabel="뒤로" onPress={onClose} style={styles.back}>
+        <PressableScale accessibilityRole="button" accessibilityLabel="뒤로" onPress={requestClose} style={styles.back}>
           <Ionicons name="chevron-back" size={22} color={colors.ink} />
         </PressableScale>
         <View style={styles.headerText}>

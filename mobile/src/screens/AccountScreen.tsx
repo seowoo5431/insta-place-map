@@ -27,7 +27,7 @@ import { loadClipboardWriter } from '../services/clipboardNative';
 import { writeClipboard } from '../utils/clipboard';
 import { referralShareText } from '../utils/party';
 import { confirmAction } from '../utils/confirmAction';
-import { colors, radius, shadow, spacing, typography } from '../theme';
+import { colors, radius, shadow, spacing, touchSize, typography } from '../theme';
 
 export interface AccountScreenProps {
   visible: boolean;
@@ -50,10 +50,11 @@ export interface AccountScreenProps {
 }
 
 /**
- * 계정 관리 시트 (issue #4).
+ * 계정 관리 시트 (issue #4) — iOS 설정 스타일 그룹 목록.
  *
- * 로그인 방식·이메일/이름·광고 제거 상태를 보여 주고, 로그아웃과
- * **앱 안에서의 계정 삭제**(App Store 5.1.1(v))를 제공한다.
+ * 카드를 흩어 놓는 대신 **한 덩어리의 그룹**으로 묶는다: 내 정보(프로필·통계) →
+ * 추천코드(복사·공유·친구 코드 등록) → 앱(광고 제거) → 약관 → 계정(로그아웃·삭제).
+ * 모든 행은 같은 높이(54px 이상)·같은 좌우 여백·헤어라인 구분선을 쓴다.
  * 삭제는 되돌릴 수 없어 확인 다이얼로그를 한 번 거친 뒤에만 `DELETE /api/auth/me` 를 부른다.
  */
 export function AccountScreen({
@@ -76,6 +77,7 @@ export function AccountScreen({
   const [error, setError] = useState<string | null>(null);
   // 내 추천코드(레퍼럴): 계정 화면에서 바로 복사·공유하고, 친구 코드를 넣을 수 있다(백업 입력).
   const [referral, setReferral] = useState<ReferralSummary | null>(null);
+  const [friendOpen, setFriendOpen] = useState(false);
   const [friendCode, setFriendCode] = useState('');
   const [referralBusy, setReferralBusy] = useState(false);
   const [referralNotice, setReferralNotice] = useState<string | null>(null);
@@ -190,6 +192,7 @@ export function AccountScreen({
       const result = await api.applyReferral(friendCode.trim());
       setReferral(result);
       setFriendCode('');
+      setFriendOpen(false);
       setReferralNotice(result.message);
     } catch (e) {
       setReferralNotice(toUserMessage(e));
@@ -222,118 +225,130 @@ export function AccountScreen({
           </View>
 
           <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-            <View style={styles.profile}>
-              <View style={styles.avatar}>
-                <Text style={styles.avatarText}>{initial}</Text>
-              </View>
-              <View style={styles.profileText}>
-                <Text style={styles.profileName} numberOfLines={1}>
-                  {currentUser?.display_name || '이름 없음'}
-                </Text>
-                <Text style={styles.profileMeta} numberOfLines={1}>
-                  {providerLabel(currentUser?.provider)}
-                  {currentUser?.email ? ` · ${currentUser.email}` : ''}
-                </Text>
-              </View>
-            </View>
-
-            {stats ? (
-              <View style={styles.statsRow}>
-                <Stat label="저장" value={stats.total} />
-                <Stat label="가고 싶은 곳" value={stats.before} />
-                <Stat label="다녀온 곳" value={stats.visited} />
-              </View>
-            ) : (
-              <View style={styles.statsLoading}>
-                <ActivityIndicator size="small" color={colors.accent} />
-              </View>
-            )}
-
-            {referral ? (
-              <View style={styles.referral}>
-                <View style={styles.referralHead}>
-                  <Text style={styles.referralTitle}>내 추천코드</Text>
-                  <Text style={[styles.rewardPill, referral.reward.status === 'active' ? styles.rewardPillOn : null]}>
-                    {referral.reward.status === 'active' ? '7일 패스 사용 중' : '친구 1명 = 7일 패스'}
+            {/* ── 내 정보 ─────────────────────────────────────────── */}
+            <View style={styles.group}>
+              <View style={styles.profile}>
+                <View style={styles.avatar}>
+                  <Text style={styles.avatarText}>{initial}</Text>
+                </View>
+                <View style={styles.profileText}>
+                  <Text style={styles.profileName} numberOfLines={1}>
+                    {currentUser?.display_name || '이름 없음'}
+                  </Text>
+                  <Text style={styles.profileMeta} numberOfLines={1}>
+                    {providerLabel(currentUser?.provider)}
+                    {currentUser?.email ? ` · ${currentUser.email}` : ''}
                   </Text>
                 </View>
-                <Text selectable style={styles.referralCode}>
-                  {referral.code}
-                </Text>
-                <Text style={styles.referralHint}>
-                  내 코드 넣고 땅콩 시작하면 둘 다 혜택! 지금까지 {referral.invited_count}명이 함께해요.
-                </Text>
-                <View style={styles.referralActions}>
-                  <PressableScale
-                    accessibilityRole="button"
-                    accessibilityLabel="내 추천코드 복사"
-                    onPress={() => void copyReferral()}
-                    style={styles.referralGhost}
-                  >
-                    <Ionicons name="copy-outline" size={14} color={colors.ink} />
-                    <Text style={styles.referralGhostText}>코드 복사</Text>
-                  </PressableScale>
-                  <PressableScale
-                    accessibilityRole="button"
-                    accessibilityLabel="추천코드 공유"
-                    onPress={() => void shareReferral()}
-                    style={styles.referralPrimary}
-                  >
-                    <Ionicons name="share-social-outline" size={14} color={colors.onPrimary} />
-                    <Text style={styles.referralPrimaryText}>친구에게 보내기</Text>
-                  </PressableScale>
+              </View>
+              <View style={styles.separator} />
+              {stats ? (
+                <View style={styles.statsRow}>
+                  <Stat label="저장" value={stats.total} />
+                  <View style={styles.statDivider} />
+                  <Stat label="가고 싶은 곳" value={stats.before} />
+                  <View style={styles.statDivider} />
+                  <Stat label="다녀온 곳" value={stats.visited} />
                 </View>
-                {!referral.applied_code ? (
-                  <View style={styles.friendRow}>
-                    <TextInput
-                      value={friendCode}
-                      onChangeText={setFriendCode}
-                      placeholder="친구 코드 (PN-AB3K)"
-                      placeholderTextColor={colors.inkFaint}
-                      autoCapitalize="characters"
-                      maxLength={20}
-                      style={styles.friendInput}
-                      accessibilityLabel="친구 추천코드"
-                    />
-                    <PressableScale
-                      accessibilityRole="button"
-                      accessibilityLabel="친구 추천코드 적용"
-                      accessibilityState={{ busy: referralBusy, disabled: referralBusy || !friendCode.trim() }}
-                      disabled={referralBusy || !friendCode.trim()}
-                      onPress={() => void applyFriendCode()}
-                      style={[styles.friendApply, referralBusy || !friendCode.trim() ? styles.inactive : null]}
-                    >
-                      {referralBusy ? (
-                        <ActivityIndicator size="small" color={colors.onPrimary} />
-                      ) : (
-                        <Text style={styles.friendApplyText}>적용</Text>
-                      )}
-                    </PressableScale>
-                  </View>
-                ) : (
-                  <Text style={styles.appliedText}>적용한 코드: {referral.applied_code}</Text>
-                )}
-                {referralNotice ? <Text style={styles.referralNotice}>{referralNotice}</Text> : null}
+              ) : (
+                <View style={styles.statsLoading}>
+                  <ActivityIndicator size="small" color={colors.accent} />
+                </View>
+              )}
+            </View>
+
+            {/* ── 추천코드 ───────────────────────────────────────── */}
+            {referral ? (
+              <View style={styles.groupWrap}>
+                <Text style={styles.groupTitle}>추천코드</Text>
+                <View style={styles.group}>
+                  <SettingsRow
+                    icon="gift-outline"
+                    title="내 추천코드"
+                    value={referral.code}
+                    actionIcon="copy-outline"
+                    onPress={() => void copyReferral()}
+                  />
+                  <View style={styles.separator} />
+                  <SettingsRow
+                    icon="paper-plane-outline"
+                    title="친구에게 보내기"
+                    chevron
+                    onPress={() => void shareReferral()}
+                  />
+                  <View style={styles.separator} />
+                  <SettingsRow
+                    icon="person-add-outline"
+                    title={referral.applied_code ? '친구 코드 등록됨' : '친구 코드 등록'}
+                    value={referral.applied_code ?? undefined}
+                    chevron={!referral.applied_code}
+                    onPress={() => {
+                      if (referral.applied_code) return;
+                      setReferralNotice(null);
+                      setFriendOpen((open) => !open);
+                    }}
+                    disabled={Boolean(referral.applied_code)}
+                  />
+                  {friendOpen && !referral.applied_code ? (
+                    <View style={styles.inlineForm}>
+                      <TextInput
+                        value={friendCode}
+                        onChangeText={setFriendCode}
+                        placeholder="PN-AB3K"
+                        placeholderTextColor={colors.inkFaint}
+                        autoCapitalize="characters"
+                        autoCorrect={false}
+                        maxLength={20}
+                        returnKeyType="go"
+                        onSubmitEditing={() => void applyFriendCode()}
+                        style={styles.inlineInput}
+                        accessibilityLabel="친구 추천코드"
+                      />
+                      <PressableScale
+                        accessibilityRole="button"
+                        accessibilityLabel="친구 추천코드 적용"
+                        accessibilityState={{ busy: referralBusy, disabled: referralBusy || !friendCode.trim() }}
+                        disabled={referralBusy || !friendCode.trim()}
+                        onPress={() => void applyFriendCode()}
+                        style={[styles.inlineButton, referralBusy || !friendCode.trim() ? styles.inactive : null]}
+                      >
+                        {referralBusy ? (
+                          <ActivityIndicator size="small" color={colors.onPrimary} />
+                        ) : (
+                          <Text style={styles.inlineButtonText}>적용</Text>
+                        )}
+                      </PressableScale>
+                    </View>
+                  ) : null}
+                </View>
+                <Text style={styles.groupFootnote}>
+                  친구 1명 = 7일 패스
+                  {referral.reward.status === 'active' ? ' · 지금 사용 중' : ''} · 함께한 친구 {referral.invited_count}명
+                </Text>
+                {referralNotice ? <Text style={styles.groupNotice}>{referralNotice}</Text> : null}
               </View>
             ) : null}
 
-            <PressableScale
-              accessibilityRole="button"
-              accessibilityLabel={isAdFree ? '광고 제거 적용됨' : `광고 제거 구매 ${priceLabel}`}
-              onPress={onOpenAdFree}
-              style={styles.row}
-            >
-              <Ionicons name={isAdFree ? 'sparkles' : 'sparkles-outline'} size={18} color={colors.accent} />
-              <View style={styles.rowText}>
-                <Text style={styles.rowTitle}>광고 제거</Text>
-                <Text style={styles.rowSub}>{isAdFree ? '적용됨 · 평생' : `${priceLabel} · 한 번 결제`}</Text>
+            {/* ── 앱 ────────────────────────────────────────────── */}
+            <View style={styles.groupWrap}>
+              <Text style={styles.groupTitle}>앱</Text>
+              <View style={styles.group}>
+                <SettingsRow
+                  icon={isAdFree ? 'sparkles' : 'sparkles-outline'}
+                  title="광고 제거"
+                  value={isAdFree ? '적용됨 · 평생' : `${priceLabel} · 한 번 결제`}
+                  chevron
+                  onPress={onOpenAdFree}
+                />
               </View>
-              <Ionicons name="chevron-forward" size={16} color={colors.inkFaint} />
-            </PressableScale>
+            </View>
 
-            <View style={styles.legal}>
-              <Text style={styles.legalTitle}>약관·정책</Text>
-              <LegalLinks pages={['privacy', 'terms', 'support']} />
+            {/* ── 약관·정책 ─────────────────────────────────────── */}
+            <View style={styles.groupWrap}>
+              <Text style={styles.groupTitle}>약관·정책</Text>
+              <View style={[styles.group, styles.legalGroup]}>
+                <LegalLinks pages={['privacy', 'terms', 'support']} />
+              </View>
             </View>
 
             {error ? (
@@ -342,50 +357,89 @@ export function AccountScreen({
               </View>
             ) : null}
 
-            <PressableScale
-              accessibilityRole="button"
-              accessibilityLabel="로그아웃"
-              accessibilityState={{ busy: signingOut, disabled: busy }}
-              disabled={busy}
-              onPress={confirmSignOut}
-              style={[styles.signOutButton, busy ? styles.inactive : null]}
-            >
-              {signingOut ? (
-                <ActivityIndicator size="small" color={colors.inkSoft} />
-              ) : (
-                <Text style={styles.signOutText}>로그아웃</Text>
-              )}
-            </PressableScale>
-
-            <View style={styles.dangerZone}>
-              <Text style={styles.dangerTitle}>계정 및 모든 데이터 삭제</Text>
-              <Text style={styles.dangerBody}>
-                계정, 저장한 장소, 만든 공유 링크가 모두 삭제되고 되돌릴 수 없어요. 삭제 후에는 같은 계정으로
-                로그인해도 내용이 복구되지 않아요.
-              </Text>
-              <PressableScale
-                accessibilityRole="button"
-                accessibilityLabel="계정 및 모든 데이터 삭제"
-                accessibilityState={{ busy: deleting, disabled: busy }}
+            {/* ── 계정 ──────────────────────────────────────────── */}
+            <View style={styles.group}>
+              <SettingsRow
+                icon="log-out-outline"
+                title="로그아웃"
+                busy={signingOut}
+                onPress={confirmSignOut}
                 disabled={busy}
-                onPress={confirmDelete}
-                style={[styles.deleteButton, busy ? styles.inactive : null]}
-              >
-                {deleting ? (
-                  <ActivityIndicator size="small" color={colors.danger} />
-                ) : (
-                  <>
-                    <Ionicons name="trash-outline" size={16} color={colors.danger} />
-                    <Text style={styles.deleteText}>계정 및 모든 데이터 삭제</Text>
-                  </>
-                )}
-              </PressableScale>
-              <Text style={styles.deleteHint}>앱을 지우는 것만으로는 서버의 계정이 남아 있어요.</Text>
+              />
+            </View>
+
+            <View style={styles.groupWrap}>
+              <Text style={styles.groupTitle}>계정 삭제</Text>
+              <View style={styles.group}>
+                <SettingsRow
+                  icon="trash-outline"
+                  title="계정 및 모든 데이터 삭제"
+                  danger
+                  busy={deleting}
+                  onPress={confirmDelete}
+                  disabled={busy}
+                />
+              </View>
+              <Text style={styles.groupFootnote}>
+                계정, 저장한 장소, 만든 공유 링크가 모두 삭제되고 되돌릴 수 없어요. 앱을 지우는 것만으로는 서버의
+                계정이 남아 있어요.
+              </Text>
             </View>
           </ScrollView>
         </Animated.View>
       </View>
     </Modal>
+  );
+}
+
+/** 설정 한 줄 — 아이콘 · 제목 · (값) · (복사 아이콘/chevron/스피너). 높이는 항상 54px 이상. */
+function SettingsRow({
+  icon,
+  title,
+  value,
+  onPress,
+  chevron = false,
+  actionIcon,
+  danger = false,
+  busy = false,
+  disabled = false,
+}: {
+  icon?: keyof typeof Ionicons.glyphMap;
+  title: string;
+  value?: string;
+  onPress: () => void;
+  chevron?: boolean;
+  actionIcon?: keyof typeof Ionicons.glyphMap;
+  danger?: boolean;
+  busy?: boolean;
+  disabled?: boolean;
+}) {
+  return (
+    <PressableScale
+      accessibilityRole="button"
+      accessibilityLabel={value ? `${title} ${value}` : title}
+      accessibilityState={{ disabled, busy }}
+      disabled={disabled}
+      onPress={onPress}
+      style={[styles.row, disabled ? styles.inactive : null]}
+    >
+      {icon ? <Ionicons name={icon} size={18} color={danger ? colors.danger : colors.inkSoft} /> : null}
+      <Text style={[styles.rowTitle, danger ? styles.rowTitleDanger : null]} numberOfLines={1}>
+        {title}
+      </Text>
+      {value ? (
+        <Text style={styles.rowValue} numberOfLines={1}>
+          {value}
+        </Text>
+      ) : null}
+      {busy ? (
+        <ActivityIndicator size="small" color={danger ? colors.danger : colors.inkSoft} />
+      ) : actionIcon ? (
+        <Ionicons name={actionIcon} size={17} color={colors.inkFaint} />
+      ) : chevron ? (
+        <Ionicons name="chevron-forward" size={16} color={colors.inkFaint} />
+      ) : null}
+    </PressableScale>
   );
 }
 
@@ -402,7 +456,7 @@ const styles = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: colors.overlay, justifyContent: 'flex-end' },
   backdropFill: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
   sheet: {
-    maxHeight: '88%',
+    maxHeight: '90%',
     backgroundColor: colors.bg,
     borderTopLeftRadius: radius.xl,
     borderTopRightRadius: radius.xl,
@@ -418,26 +472,39 @@ const styles = StyleSheet.create({
   },
   headerTitle: { ...typography.title, color: colors.ink },
   closeButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: touchSize,
+    height: touchSize,
+    borderRadius: touchSize / 2,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.surfaceMuted,
   },
-  content: { paddingHorizontal: spacing.screen, gap: spacing.md, paddingBottom: spacing.lg },
+  content: { paddingHorizontal: spacing.screen, gap: spacing.xl, paddingBottom: spacing.lg },
+
+  // iOS 설정식 그룹: 옅은 회색 면 + 같은 높이의 흰 행 + 헤어라인 구분선.
+  groupWrap: { gap: spacing.xs },
+  groupTitle: {
+    ...typography.micro,
+    color: colors.inkSoft,
+    fontWeight: '600',
+    paddingLeft: spacing.xs,
+  },
+  group: {
+    backgroundColor: colors.card,
+    borderRadius: radius.lg,
+    overflow: 'hidden',
+  },
+  separator: { height: StyleSheet.hairlineWidth, backgroundColor: colors.line, marginLeft: spacing.lg },
   profile: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
-    backgroundColor: colors.card,
-    borderRadius: radius.lg,
     padding: spacing.lg,
   },
   avatar: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     backgroundColor: colors.accentSoft,
     alignItems: 'center',
     justifyContent: 'center',
@@ -446,123 +513,58 @@ const styles = StyleSheet.create({
   profileText: { flex: 1, gap: 2 },
   profileName: { ...typography.subtitle, color: colors.ink },
   profileMeta: { ...typography.small, color: colors.inkSoft },
-  statsRow: {
-    flexDirection: 'row',
-    backgroundColor: colors.card,
-    borderRadius: radius.lg,
-    paddingVertical: spacing.md,
-  },
+  statsRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: spacing.md },
   stat: { flex: 1, alignItems: 'center', gap: 2 },
   statValue: { ...typography.title, color: colors.ink },
   statLabel: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
-  statsLoading: { alignItems: 'center', paddingVertical: spacing.md },
+  statDivider: { width: StyleSheet.hairlineWidth, alignSelf: 'stretch', backgroundColor: colors.line },
+  statsLoading: { alignItems: 'center', paddingVertical: spacing.lg },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    backgroundColor: colors.card,
-    borderRadius: radius.lg,
-    padding: spacing.lg,
+    minHeight: 54,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm,
   },
-  rowText: { flex: 1, gap: 2 },
-  referral: {
-    backgroundColor: colors.peanutSoft,
-    borderRadius: radius.lg,
-    padding: spacing.lg,
-    gap: 4,
-  },
-  referralHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
-  referralTitle: { ...typography.small, color: colors.inkSoft, fontWeight: '600' },
-  rewardPill: {
+  rowTitle: { ...typography.subtitle, color: colors.ink, flex: 1 },
+  rowTitleDanger: { color: colors.danger },
+  rowValue: { ...typography.small, color: colors.inkSoft, maxWidth: '48%', textAlign: 'right' },
+  legalGroup: { paddingVertical: spacing.md, paddingHorizontal: spacing.sm },
+  groupFootnote: {
     ...typography.micro,
-    color: colors.inkSoft,
-    backgroundColor: colors.surface,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: radius.pill,
-    overflow: 'hidden',
+    color: colors.inkFaint,
+    fontWeight: '400',
+    lineHeight: 17,
+    paddingHorizontal: spacing.xs,
   },
-  rewardPillOn: { color: colors.mintDeep, backgroundColor: colors.mintSoft },
-  referralCode: { ...typography.title, color: colors.peanutDeep, letterSpacing: 1, marginTop: 2 },
-  referralHint: { ...typography.micro, color: colors.inkSoft, fontWeight: '400', lineHeight: 17 },
-  referralActions: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.sm },
-  referralGhost: {
-    flex: 1,
-    minHeight: 40,
-    borderRadius: radius.md,
-    backgroundColor: colors.surface,
+  groupNotice: { ...typography.micro, color: colors.mintDeep, paddingHorizontal: spacing.xs },
+  inlineForm: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
+    gap: spacing.sm,
+    paddingHorizontal: spacing.lg,
+    paddingBottom: spacing.md,
   },
-  referralGhostText: { ...typography.small, color: colors.ink, fontWeight: '700' },
-  referralPrimary: {
+  inlineInput: {
     flex: 1,
-    minHeight: 40,
-    borderRadius: radius.md,
-    backgroundColor: colors.primary,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-  },
-  referralPrimaryText: { ...typography.small, color: colors.onPrimary, fontWeight: '700' },
-  friendRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: spacing.sm },
-  friendInput: {
-    flex: 1,
-    minHeight: 42,
+    minHeight: touchSize,
     borderRadius: radius.md,
     paddingHorizontal: spacing.md,
-    fontSize: 14,
+    fontSize: 15,
     color: colors.ink,
     backgroundColor: colors.surface,
   },
-  friendApply: {
-    minHeight: 42,
+  inlineButton: {
+    minHeight: touchSize,
     paddingHorizontal: spacing.lg,
     borderRadius: radius.md,
     backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  friendApplyText: { ...typography.small, color: colors.onPrimary, fontWeight: '700' },
-  appliedText: { ...typography.micro, color: colors.mintDeep, marginTop: 6 },
-  referralNotice: { ...typography.micro, color: colors.inkSoft, fontWeight: '400', marginTop: 4 },
-  rowTitle: { ...typography.subtitle, color: colors.ink },
-  rowSub: { ...typography.micro, color: colors.inkSoft, fontWeight: '400' },
-  legal: { backgroundColor: colors.card, borderRadius: radius.lg, padding: spacing.lg },
-  legalTitle: { ...typography.small, color: colors.inkSoft, fontWeight: '600', marginBottom: spacing.xs },
+  inlineButtonText: { ...typography.small, color: colors.onPrimary, fontWeight: '700' },
   errorBox: { padding: spacing.md, borderRadius: radius.md, backgroundColor: colors.dangerSoft },
   errorText: { ...typography.small, color: colors.danger, lineHeight: 18 },
-  signOutButton: {
-    minHeight: 46,
-    borderRadius: radius.pill,
-    backgroundColor: colors.card,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  signOutText: { ...typography.subtitle, color: colors.inkSoft },
-  dangerZone: {
-    marginTop: spacing.sm,
-    padding: spacing.lg,
-    borderRadius: radius.lg,
-    backgroundColor: colors.card,
-    gap: spacing.sm,
-  },
-  dangerTitle: { ...typography.subtitle, color: colors.danger },
-  dangerBody: { ...typography.small, color: colors.inkSoft, lineHeight: 19 },
-  deleteButton: {
-    minHeight: 44,
-    borderRadius: radius.pill,
-    backgroundColor: colors.dangerSoft,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  deleteText: { ...typography.subtitle, color: colors.danger },
-  deleteHint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
-  pressed: { opacity: 0.82 },
   inactive: { opacity: 0.5 },
 });
