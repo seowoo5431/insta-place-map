@@ -333,7 +333,12 @@ export function HomeScreen({
         }}
         controlsBottom={mapControlsBottom(sheet, insets.bottom)}
         onPressBackground={() => {
-          if (mode === 'map') changeSheet('min');
+          // 지도 빈 곳 탭: 떠 있던 핀 미리보기 카드를 먼저 닫고, 없으면 시트를 접는다.
+          if (preview) {
+            setPreview(null);
+            return;
+          }
+          if (mode === 'map' && sheet !== 'min') changeSheet('min');
         }}
       />
 
@@ -444,7 +449,7 @@ export function HomeScreen({
       </View>
 
       {error ? (
-        <FadeView style={[styles.errorBanner, { top: insets.top + 124 }]}>
+        <FadeView style={[styles.errorBanner, { top: insets.top + 178 }]}>
           <Text style={styles.errorText} numberOfLines={2}>
             {error}
           </Text>
@@ -826,9 +831,9 @@ const styles = StyleSheet.create({
   // 선택한 칩만 색을 갖는다. 나머지는 글자만 — 한 화면에 색이 넘치지 않게.
   chipRow: { gap: 6, paddingRight: spacing.lg, paddingVertical: 2 },
   chip: {
-    minHeight: 36,
+    minHeight: touchSize,
     justifyContent: 'center',
-    paddingHorizontal: 13,
+    paddingHorizontal: 14,
     borderRadius: radius.pill,
     backgroundColor: colors.surface,
     ...shadow.card,
@@ -837,9 +842,9 @@ const styles = StyleSheet.create({
   chipText: { ...typography.small, color: colors.inkSoft },
   chipTextOn: { color: colors.peanutDeep, fontWeight: '700' },
   tagChip: {
-    minHeight: 34,
+    minHeight: touchSize,
     justifyContent: 'center',
-    paddingHorizontal: 11,
+    paddingHorizontal: 13,
     borderRadius: radius.pill,
     backgroundColor: colors.surface,
     ...shadow.card,
@@ -854,7 +859,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     borderRadius: radius.pill,
     backgroundColor: colors.card,
-    minHeight: 32,
+    minHeight: touchSize,
   },
   sortPillOn: { backgroundColor: colors.peanutSoft },
   sortPillText: { ...typography.micro, color: colors.inkSoft, fontWeight: '700' },
@@ -957,7 +962,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     borderRadius: radius.pill,
     backgroundColor: colors.card,
-    minHeight: 32,
+    minHeight: touchSize,
   },
   routePillText: { ...typography.micro, color: colors.ink, fontWeight: '700' },
   moreRow: {
@@ -1073,7 +1078,7 @@ const styles = StyleSheet.create({
   previewMeta: { ...typography.micro, color: colors.inkSoft, fontWeight: '500' },
   previewMemo: { ...typography.small, color: colors.ink, lineHeight: 18 },
   previewMemoEmpty: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
-  previewClose: { width: 30, height: 30, alignItems: 'center', justifyContent: 'center' },
+  previewClose: { width: touchSize, height: touchSize, alignItems: 'center', justifyContent: 'center', marginTop: -8, marginRight: -8 },
   previewActions: { flexDirection: 'row', gap: spacing.sm },
   previewButton: {
     flex: 1,

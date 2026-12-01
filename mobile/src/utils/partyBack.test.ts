@@ -27,3 +27,35 @@ test('partyBackTarget: 화면 안 오버레이를 한 단계씩 먼저 닫는다
     'calendar',
   );
 });
+
+/** 새 파티 시트·코드 입력 시트가 가장 위에 뜬다(달력 → 새 파티 → 코드 → 이름). */
+test('partyBackTarget: 새 파티·코드 입력 시트를 먼저 닫는다', () => {
+  const base = {
+    calendarOpen: false,
+    nameEditing: true,
+    pickerOpen: true,
+    hasPlan: true,
+    detail: true,
+    createOpen: true,
+    codeOpen: true,
+  };
+  assert.equal(partyBackTarget(base), 'create');
+  assert.equal(partyBackTarget({ ...base, createOpen: false }), 'code');
+  assert.equal(partyBackTarget({ ...base, createOpen: false, codeOpen: false }), 'name');
+});
+
+/** 추억·동선 탭에서 뒤로가기는 파티를 닫지 않고 후보 탭으로 돌아간다. */
+test('partyBackTarget: 다른 탭에서는 먼저 후보 탭으로', () => {
+  const base = {
+    calendarOpen: false,
+    nameEditing: false,
+    pickerOpen: false,
+    hasPlan: false,
+    detail: true,
+  };
+  assert.equal(partyBackTarget({ ...base, tab: 'route' }), 'tab');
+  assert.equal(partyBackTarget({ ...base, tab: 'memories' }), 'tab');
+  assert.equal(partyBackTarget({ ...base, tab: 'candidates' }), 'list');
+  // 동선 결과 카드가 떠 있으면 카드부터 닫는다.
+  assert.equal(partyBackTarget({ ...base, tab: 'route', hasPlan: true }), 'plan');
+});

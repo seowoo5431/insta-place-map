@@ -70,6 +70,21 @@ export function PasteLinkSheet({
   const draft = useRef<PasteDraft>({ url: '', text: '' });
   const clearSeen = useRef(clearSignal);
   const { backdropStyle, sheetStyle } = useSheetAnimation(visible);
+
+  /**
+   * 닫기 전 마지막 입력을 **즉시** 저장한다.
+   * 디바운스(400ms) 안에 닫으면 마지막 몇 글자가 사라지던 문제를 막는다.
+   */
+  const flushDraft = useCallback(() => {
+    const latest = draft.current;
+    void savePasteDraft(storage, { url: latest.url, text: latest.text });
+  }, [storage]);
+
+  /** 모든 닫기 경로(X·바깥 탭·기기 뒤로)가 이 문을 지난다. */
+  const close = useCallback(() => {
+    flushDraft();
+    onClose();
+  }, [flushDraft, onClose]);
   /**
    * 시트가 닫힌 **뒤에** 실행할 일(예: 캡처로 담기 열기).
    *
@@ -86,10 +101,10 @@ export function PasteLinkSheet({
   const afterClose = useCallback(
     (action: () => void) => {
       pendingAfterClose.current = action;
-      onClose();
+      close();
       setTimeout(runPendingAfterClose, Platform.OS === 'ios' ? 500 : 180);
     },
-    [onClose, runPendingAfterClose],
+    [close, runPendingAfterClose],
   );
 
   // 마지막 입력을 되살린다(앱을 다시 열어도 유지). 읽지 못하면 빈 칸으로 시작한다.
@@ -158,6 +173,7 @@ export function PasteLinkSheet({
       const placement = classifyClipboardText(read.text);
       if (!placement.url) {
         const caption = placement.caption || read.text;
+        draft.current = { ...draft.current, text: caption };
         setText(caption);
         setCaptionOpen(true);
         setNotice('링크가 없어 캡션 칸에 넣었어요. 링크도 함께 넣어 주세요.');
@@ -165,8 +181,10 @@ export function PasteLinkSheet({
       }
       const nextCheck = checkLinkInput(placement.url);
       const nextText = placement.caption || text;
+      draft.current = { ...draft.current, url: placement.url };
       setUrl(placement.url);
       if (placement.caption) {
+        draft.current = { ...draft.current, text: placement.caption };
         setText(placement.caption);
         setCaptionOpen(true);
       }
@@ -191,8 +209,11 @@ export function PasteLinkSheet({
         return;
       }
       const placement = classifyClipboardText(read.text);
-      setText(placement.caption || read.text);
-      if (placement.url && !url.trim()) setUrl(placement.url);
+      const caption = placement.caption || read.text;
+      const nextUrl = placement.url && !url.trim() ? placement.url : null;
+      draft.current = { ...draft.current, text: caption, ...(nextUrl ? { url: nextUrl } : {}) };
+      setText(caption);
+      if (nextUrl) setUrl(nextUrl);
       setNotice('캡션 칸에 붙여넣었어요.');
     } finally {
       setPasteBusy(false);
@@ -221,12 +242,12 @@ export function PasteLinkSheet({
       visible={visible}
       animationType="none"
       transparent
-      onRequestClose={onClose}
+      onRequestClose={close}
       onDismiss={runPendingAfterClose}
     >
       <View style={styles.root}>
         <Animated.View style={[styles.backdrop, backdropStyle]}>
-          <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="닫기" />
+          <Pressable style={StyleSheet.absoluteFill} onPress={close} accessibilityLabel="닫기" />
         </Animated.View>
         {/* 키보드가 입력창·버튼을 가리지 않게: KAV + ScrollView(keyboardShouldPersistTaps) */}
         <KeyboardAvoidingView
@@ -238,7 +259,7 @@ export function PasteLinkSheet({
             <View style={styles.grabber} />
             <View style={styles.headRow}>
               <Text style={styles.title}>링크 붙여넣기</Text>
-              <PressableScale accessibilityRole="button" accessibilityLabel="닫기" onPress={onClose} style={styles.close}>
+              <PressableScale accessibilityRole="button" accessibilityLabel="닫기" onPress={close} style={styles.close}>
                 <Ionicons name="close" size={20} color={colors.inkSoft} />
               </PressableScale>
             </View>
@@ -264,6 +285,8 @@ export function PasteLinkSheet({
               <TextInput
                 value={url}
                 onChangeText={(value) => {
+                  // 디바운스 전에 닫아도 남도록 즉시 초안에도 반영한다.
+                  draft.current = { ...draft.current, url: value };
                   setUrl(value);
                   setNotice(null);
                 }}
@@ -321,6 +344,7 @@ export function PasteLinkSheet({
                   <TextInput
                     value={text}
                     onChangeText={(value) => {
+                      draft.current = { ...draft.current, text: value };
                       setText(value);
                       setNotice(null);
                     }}
