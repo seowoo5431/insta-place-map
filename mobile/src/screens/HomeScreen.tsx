@@ -551,7 +551,7 @@ export function HomeScreen({
             </PressableScale>
             <PressableScale hitSlop={8}
               accessibilityRole="button"
-              accessibilityLabel="링크로 땅콩 담기"
+              accessibilityLabel="땅콩 담기"
               onPress={onOpenShare}
               style={styles.minAdd}
             >
@@ -684,7 +684,7 @@ export function HomeScreen({
             <Text style={styles.emptyBody}>원하는 땅에 첫 콩을 찍어 보세요!</Text>
             <PressableScale accessibilityRole="button" onPress={onOpenShare} style={styles.emptyCta}>
               <Ionicons name="add" size={18} color={colors.onPrimary} />
-              <Text style={styles.emptyCtaText}>링크로 콩 찍기</Text>
+              <Text style={styles.emptyCtaText}>땅콩 담기</Text>
             </PressableScale>
             <PressableScale accessibilityRole="button" onPress={onOpenCapture} style={styles.emptyCtaSecond}>
               <Ionicons name="images-outline" size={16} color={colors.ink} />

@@ -292,3 +292,101 @@ def test_provider_status_hides_keys(monkeypatch):
 
     assert status["configured"]["kakao"] is True
     assert "test-kakao-key" not in json.dumps(status, ensure_ascii=False)
+
+
+# --------------------------------------------------------------------------- #
+# 직접 검색: 카테고리 6종 접기 · 주소 검색 보완 (땅콩 상호명·주소 직접 검색)
+# --------------------------------------------------------------------------- #
+KAKAO_ADDRESS_FIXTURE = {
+    "meta": {"total_count": 1, "pageable_count": 1, "is_end": True},
+    "documents": [
+        {
+            "address_name": "대전 중구 대종로480번길 15",
+            "address_type": "ROAD_ADDR",
+            "x": "127.4211523",
+            "y": "36.3270541",
+            "address": {"address_name": "대전 중구 은행동 145-1"},
+            "road_address": {"address_name": "대전 중구 대종로480번길 15"},
+        }
+    ],
+}
+
+
+def test_kakao_search_returns_category_group_and_place_url(http, monkeypatch):
+    monkeypatch.setenv("GEOCODE_PROVIDER", "kakao")
+    monkeypatch.setenv("KAKAO_REST_API_KEY", "test-kakao-key")
+    http.routes[geocode.KAKAO_KEYWORD_URL] = KAKAO_KEYWORD_FIXTURE
+
+    result = geocode.search_places("성심당", limit=5)
+
+    top = result["items"][0]
+    assert top["category_group"] == "카페"
+    assert top["kakao_place_url"] == top["place_url"]
+    assert top["region"] == "성수동"
+
+
+def test_kakao_address_query_merges_address_results(http, monkeypatch):
+    """주소처럼 보이는 검색어는 키워드 결과 뒤에 주소 검색(도로명)을 합친다."""
+    monkeypatch.setenv("GEOCODE_PROVIDER", "kakao")
+    monkeypatch.setenv("KAKAO_REST_API_KEY", "test-kakao-key")
+    http.routes[geocode.KAKAO_KEYWORD_URL] = {"documents": []}
+    http.routes[geocode.KAKAO_ADDRESS_URL] = KAKAO_ADDRESS_FIXTURE
+
+    result = geocode.search_places("대전 중구 대종로480번길 15", limit=5)
+
+    assert geocode.KAKAO_ADDRESS_URL in http.urls()
+    top = result["items"][0]
+    assert top["name"] == "대전 중구 대종로480번길 15"
+    assert top["road_address"] == "대전 중구 대종로480번길 15"
+    assert top["category_group"] == "기타"
+    assert top["precision"] == "exact"
+    assert top["lat"] == pytest.approx(36.3270541)
+
+
+def test_kakao_name_query_skips_address_search(http, monkeypatch):
+    """상호명 검색은 키워드 결과가 넉넉하면 주소 API를 부르지 않는다(쿼터 절약)."""
+    monkeypatch.setenv("GEOCODE_PROVIDER", "kakao")
+    monkeypatch.setenv("KAKAO_REST_API_KEY", "test-kakao-key")
+    http.routes[geocode.KAKAO_KEYWORD_URL] = KAKAO_KEYWORD_FIXTURE
+
+    geocode.search_places("어니언", limit=5)
+
+    assert geocode.KAKAO_ADDRESS_URL not in http.urls()
+
+
+def test_kakao_address_failure_keeps_keyword_results(http, monkeypatch):
+    monkeypatch.setenv("GEOCODE_PROVIDER", "kakao")
+    monkeypatch.setenv("KAKAO_REST_API_KEY", "test-kakao-key")
+    http.routes[geocode.KAKAO_KEYWORD_URL] = KAKAO_KEYWORD_FIXTURE
+    http.routes[geocode.KAKAO_ADDRESS_URL] = geocode.ProviderError("server")
+
+    result = geocode.search_places("성수동 272-1 어니언", limit=5)
+
+    assert result["provider"] == "kakao"
+    assert result["items"][0]["name"] == "어니언 성수"
+
+
+def test_category_group_folds_kakao_categories():
+    from app.services import categories
+
+    assert categories.group_from_category("음식점 > 카페 > 커피전문점") == "카페"
+    assert categories.group_from_category("음식점 > 한식 > 국밥") == "맛집"
+    assert categories.group_from_category("술집 > 이자카야") == "술집"
+    # 한 글자 '바'는 '바베큐'에 걸리지 않는다.
+    assert categories.group_from_category("음식점 > 양식 > 바베큐") == "맛집"
+    assert categories.group_from_category("여행 > 숙박 > 호텔") == "숙소"
+    assert categories.group_from_category("가정,생활 > 생활용품 > 편의점") == "쇼핑"
+    assert categories.group_from_category("문화,예술 > 공연 > 콘서트홀") == "기타"
+    assert categories.group_from_category(None) == "기타"
+    # 업종 문자열이 없으면 카카오 대분류로 한 번 더 접는다.
+    assert categories.group_from_kakao(None, "숙박") == "숙소"
+
+
+def test_offline_search_items_have_category_group_and_region():
+    result = geocode.search_places("성수동")
+
+    top = result["items"][0]
+    assert result["provider"] == "offline"
+    assert top["category_group"] == "기타"
+    assert top["region"] == "성수동"
+    assert top["kakao_place_url"] is None
