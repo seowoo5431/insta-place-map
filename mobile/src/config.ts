@@ -8,7 +8,7 @@ type ExtraConfig = {
   kakaoClientId?: string;
   naverClientId?: string;
   googleClientId?: string;
-  /** 딥링크 Redirect URI 재정의(기본 `pinmap://auth/{provider}`). */
+  /** 로그인 HTTPS 콜백 주소 재정의. */
   kakaoRedirectUri?: string;
   naverRedirectUri?: string;
   googleRedirectUri?: string;
@@ -68,15 +68,15 @@ function extraText(key: keyof ExtraConfig): string | null {
  * 소셜 로그인 설정 (issue #4 후속: 카카오·네이버·구글·애플 4종).
  *
  * 클라이언트 id 는 비밀이 아니다(앱에 그대로 들어가는 공개 값). 시크릿은 **서버에만** 둔다.
- * 빌드 시 `EXPO_PUBLIC_KAKAO_CLIENT_ID` 등으로 넣고, 없으면 해당 버튼이 준비 중 안내만 한다.
+ * 카카오·네이버·구글 공개 기본값은 앱 설정에 있다. 빌드 환경 변수로 재정의할 수 있다.
  */
 export const KAKAO_CLIENT_ID: string | null = extraText('kakaoClientId');
 export const NAVER_CLIENT_ID: string | null = extraText('naverClientId');
 export const GOOGLE_CLIENT_ID: string | null = extraText('googleClientId');
 
-/** 프로바이더가 로그인 뒤 앱으로 돌려주는 딥링크. 콘솔의 Redirect URI 와 같아야 한다. */
+/** 로그인 제공자 콘솔에 등록하는 HTTPS 콜백 주소. 서버가 앱 딥링크로 연결한다. */
 export const AUTH_REDIRECT_URIS = {
-  kakao: extraText('kakaoRedirectUri') ?? `${APP_SCHEME}://auth/kakao`,
-  naver: extraText('naverRedirectUri') ?? `${APP_SCHEME}://auth/naver`,
-  google: extraText('googleRedirectUri') ?? `${APP_SCHEME}://auth/google`,
+  kakao: extraText('kakaoRedirectUri') ?? `${API_BASE_URL}/api/auth/kakao/callback`,
+  naver: extraText('naverRedirectUri') ?? `${API_BASE_URL}/api/auth/naver/callback`,
+  google: extraText('googleRedirectUri') ?? `${API_BASE_URL}/api/auth/google/callback`,
 } as const;

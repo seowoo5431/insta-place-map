@@ -31,7 +31,8 @@ def _prepare_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, filename: str 
     monkeypatch.setenv("PINMAP_ALLOW_DEV_TOKENS", "true")
     monkeypatch.delenv("PINMAP_AUTH_REQUIRED", raising=False)
     monkeypatch.delenv("PINMAP_APPLE_CLIENT_ID", raising=False)
-    monkeypatch.delenv("PINMAP_GOOGLE_CLIENT_ID", raising=False)
+    for name in ("PINMAP_GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REDIRECT_URI"):
+        monkeypatch.delenv(name, raising=False)
     # AI 하이브리드 추출은 테스트마다 명시적으로 켠다(환경에 키가 있어도 네트워크로 나가지 않게).
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("OPENAI_MODEL", raising=False)

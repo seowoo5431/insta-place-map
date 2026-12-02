@@ -1,6 +1,15 @@
 /** 백엔드(`docs/api.md`)와 1:1로 맞춘 응답 타입. */
 
 export type Category = '맛집' | '카페' | '술집' | '쇼핑' | '숙소' | '기타';
+export type VisitVerdict = 'love' | 'ok' | 'skip';
+
+export interface VisitFields {
+  visited?: boolean;
+  visited_at?: string | null;
+  visit_verdict?: VisitVerdict | null;
+  visit_note?: string | null;
+}
+
 export type PlaceStatus = 'before' | 'visited';
 export type CoordAccuracy = 'exact' | 'approx' | 'manual';
 /** 링크 출처(서버 `source_platform`). 링크 없이 캡션만 주면 `none`. */
@@ -75,7 +84,7 @@ export interface AISummary {
   bullets: AISummaryBullet[];
 }
 
-export interface Place {
+export interface Place extends VisitFields {
   id: string;
   /** 같은 가게를 여러 사용자가 저장해도 한 줄로 집계하기 위한 정규화 키(`kakao:{id}` 등). */
   canonical_place_key: string | null;
@@ -243,7 +252,7 @@ export interface PlacePayload {
   source_platform?: SourcePlatform | null;
 }
 
-export type PlacePatch = Partial<PlacePayload>;
+export type PlacePatch = Partial<PlacePayload> & Omit<VisitFields, 'visited'> & { visited?: boolean | null };
 
 export interface PlaceSearchItem {
   name: string;
@@ -311,6 +320,9 @@ export interface MoodOption {
 }
 
 export interface PlaceStats {
+  love?: number;
+  ok?: number;
+  skip?: number;
   total: number;
   before: number;
   visited: number;
@@ -434,6 +446,7 @@ export interface DeleteAccountResponse {
   places_deleted: number;
   /** 계정과 함께 폐기된 공유 링크 수. */
   collections_deleted: number;
+  folders_deleted?: number;
   /** 계정과 함께 지운(내가 만든) 파티 수. */
   parties_deleted?: number;
   users_deleted: number;
@@ -1057,4 +1070,66 @@ export interface LoginPartyResult {
   id?: string;
   invite_code?: string;
   title?: string;
+}
+
+
+export type MapFolderItem = Pick<Place, 'id' | 'name' | 'category' | 'region' | 'photos' | 'lat' | 'lng'>;
+
+export interface MapFolder<Item = Place> {
+  id: string;
+  title: string;
+  emoji: string | null;
+  place_count: number;
+  place_ids: string[];
+  created_at: string;
+  updated_at: string;
+  share_code: string | null;
+  share_url: string | null;
+  deep_link: string | null;
+  items: Item[];
+}
+
+export interface FolderUpdatePayload {
+  title?: string;
+  emoji?: string | null;
+}
+
+export interface FolderCreatePayload extends FolderUpdatePayload {
+  title: string;
+  place_ids?: string[];
+}
+
+export interface SharedFolderItem extends Pick<Place,
+  'name' | 'region' | 'address' | 'category' | 'summary' | 'ai_summary' | 'tags' | 'lat' | 'lng' |
+  'route_links' | 'affiliate'> {
+  menu: MenuItem[];
+  coord: CoordAccuracy | null;
+  photos: Omit<PlacePhoto, 'caption' | 'byte_size'>[];
+  already_saved?: boolean;
+}
+
+export interface SharedFolder {
+  title: string;
+  emoji: string | null;
+  place_count: number;
+  items: SharedFolderItem[];
+  shared_by: null;
+}
+
+export interface FolderShare {
+  share_code: string;
+  share_url: string;
+  deep_link: string;
+  share_text: string;
+  place_count: number;
+  title: string;
+  emoji: string | null;
+}
+
+export interface FolderImportResponse {
+  created_count: number;
+  skipped_count: number;
+  total: number;
+  message: string;
+  places: Place[];
 }

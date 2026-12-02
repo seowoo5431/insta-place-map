@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 
 import {
   buildCollectionDeepLink,
+  buildFolderDeepLink,
   buildPlaceDeepLink,
   buildSharePageUrl,
   parseCollectionDeepLink,
+  parseFolderDeepLink,
   parseInviteDeepLink,
   parsePartyDeepLink,
   parsePlaceDeepLink,
@@ -89,4 +91,17 @@ test('parseInviteDeepLink: 한 링크에서 파티+추천코드를 함께', () =
     referral: { code: 'PN-AB3K' },
   });
   assert.equal(parseInviteDeepLink('pinmap://m/abcd2345?ref=bad'), null);
+});
+
+
+test('폴더 딥링크: 앱과 웹 주소에서 8자 코드를 읽는다', () => {
+  assert.equal(buildFolderDeepLink(' ABCD2345 '), 'pinmap://f/abcd2345');
+  assert.deepEqual(parseFolderDeepLink('PINMAP://F/ABCD2345?from=kakao'), { code: 'abcd2345' });
+  assert.deepEqual(parseFolderDeepLink('https://pinmap-api.onrender.com/f/ABCD2345/#top'), { code: 'abcd2345' });
+  for (const invalid of [
+    'pinmap://f/abcd234', 'pinmap://f/abcd23456', 'https://example.com/f/ABCD2345/extra',
+    'pinmap://m/abcd2345', 'https://example.com/f/oooo2345', null,
+  ]) {
+    assert.equal(parseFolderDeepLink(invalid), null);
+  }
 });

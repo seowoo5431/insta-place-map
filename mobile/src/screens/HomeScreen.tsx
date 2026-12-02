@@ -16,8 +16,8 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
-import type { ApiClient } from '../api/client';
-import type { Category, MetaResponse, Place, PlaceStatus } from '../api/types';
+import { toUserMessage, type ApiClient } from '../api/client';
+import type { Category, MapFolder, MapFolderItem, MetaResponse, Place, PlaceStatus } from '../api/types';
 import { categoryIcon, PlaceCard } from '../components/PlaceCard';
 import { PlaceMap } from '../components/PlaceMap';
 import { PeanutCharacter } from '../components/PeanutCharacter';
@@ -54,6 +54,7 @@ export interface HomeScreenProps {
   onOpenShare: () => void;
   /** 내 지도 공유하기(issue #11). */
   onShareMap: () => void;
+  onOpenFolders: () => void;
   /** 근처 알림 설정(issue #12). */
   onOpenReminders: () => void;
   /** 저장한 곳 2곳 이상으로 동선 짜기(핀맵 보완). */
@@ -93,6 +94,7 @@ export function HomeScreen({
   onSelectPlace,
   onOpenShare,
   onShareMap,
+  onOpenFolders,
   onOpenReminders,
   onOpenRoute,
   onOpenAccount,
@@ -149,17 +151,58 @@ export function HomeScreen({
 
   const tip = PEANUT_TIPS[tipIndex % PEANUT_TIPS.length];
 
+  const [folderId, setFolderId] = useState<string | null>(null);
+  const [folders, setFolders] = useState<MapFolder<MapFolderItem>[]>([]);
+  const [folder, setFolder] = useState<MapFolder | null>(null);
+  const [folderError, setFolderError] = useState<string | null>(null);
+  const [folderLoading, setFolderLoading] = useState(false);
+  const [folderRetry, setFolderRetry] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    void api.listFolders().then(({ items }) => {
+      if (!active) return;
+      setFolders(items);
+      setFolderId((current) => items.some((item) => item.id === current) ? current : null);
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [api, revision]);
+
+  useEffect(() => {
+    if (!folderId) return;
+    let active = true;
+    setFolderLoading(true);
+    setFolderError(null);
+    void api.getFolder(folderId).then((result) => {
+      if (active) setFolder(result);
+    }).catch((error: unknown) => {
+      if (active) setFolderError(toUserMessage(error));
+    }).finally(() => {
+      if (active) setFolderLoading(false);
+    });
+    return () => { active = false; };
+  }, [api, folderId, folderRetry, revision]);
+
   const filter = useMemo(
     () => ({ tag, status, category, q: query, sort, origin }),
     [tag, status, category, query, sort, origin],
   );
-  const { places: fetched, loading, error, reload } = usePlaces(api, filter, revision);
+  const { places: fetched, loading: placesLoading, error: placesError, reload: reloadPlaces } = usePlaces(api, filter, revision);
 
-  // 가까운 순: 서버가 거리를 줬으면 그대로, 못 받았으면(위치 거부) 지도 중심으로 앱이 계산한다.
-  const places = useMemo(
-    () => (sort === 'near' ? sortByDistance(fetched, origin ?? mapCenter(fetched)) : fetched),
-    [fetched, origin, sort],
-  );
+  const loading = folderId ? folderLoading : placesLoading;
+  const error = folderId ? folderError : placesError;
+  const reload = folderId ? () => setFolderRetry((value) => value + 1) : reloadPlaces;
+
+  // 폴더 상세는 홈 기본 목록의 200곳 밖에 있는 장소도 가져온다.
+  const places = useMemo(() => {
+    const search = query.trim().toLowerCase();
+    const members = folder && folder.id === folderId ? folder.items : [];
+    const shown = folderId ? members.filter((place) =>
+      !search || [place.name, place.address, place.region, place.note, ...place.tags]
+        .some((value) => value?.toLowerCase().includes(search))
+    ) : fetched;
+    return sort === 'near' ? sortByDistance(shown, origin ?? mapCenter(shown)) : shown;
+  }, [fetched, folder, folderId, origin, query, sort]);
 
   // 상세에서 장소를 지우면 목록에서 사라진다. 남아 있던 미리보기 카드도 함께 닫아
   // 이미 없는 장소를 "상세"로 열지 않게 한다(수정한 별점·메모는 새 값으로 맞춘다).
@@ -241,8 +284,9 @@ export function HomeScreen({
     ...statusChips.map((chip) => ({
       key: `status:${chip.key ?? 'all'}`,
       label: chip.label,
-      on: status === chip.key && !category,
+      on: status === chip.key && !category && !folderId,
       apply: () => {
+        setFolderId(null);
         setCategory(null);
         setTag(null);
         setStatus(chip.key);
@@ -253,9 +297,21 @@ export function HomeScreen({
       label: item.label,
       on: category === item.key,
       apply: () => {
+        setFolderId(null);
         setStatus(null);
         setTag(null);
         setCategory(category === item.key ? null : item.key);
+      },
+    })),
+    ...folders.slice(0, 8).map((item) => ({
+      key: `folder:${item.id}`,
+      label: `📁 ${item.emoji ?? ''}${item.title}`,
+      on: folderId === item.id,
+      apply: () => {
+        setStatus(null);
+        setCategory(null);
+        setTag(null);
+        setFolderId(folderId === item.id ? null : item.id);
       },
     })),
   ];
@@ -315,6 +371,7 @@ export function HomeScreen({
       onPress: onOpenReminders,
     },
     { key: 'capture', icon: 'images-outline' as const, label: '캡처로 담기', onPress: onOpenCapture },
+    { key: 'folders', icon: 'folder-open-outline' as const, label: '폴더', onPress: onOpenFolders },
     { key: 'guide', icon: 'help-circle-outline' as const, label: '사용법', onPress: onOpenGuide },
     { key: 'account', icon: 'person-outline' as const, label: '계정', onPress: onOpenAccount },
     { key: 'reload', icon: 'refresh-outline' as const, label: '새로고침', onPress: reload },
@@ -326,7 +383,7 @@ export function HomeScreen({
         places={mode === 'map' ? pinned : places}
         selectedId={preview?.id ?? null}
         photoBaseUrl={api.baseUrl}
-        autoFitKey={`${status ?? 'all'}:${category ?? 'all'}:${tag ?? ''}`}
+        autoFitKey={`${status ?? 'all'}:${category ?? 'all'}:${tag ?? ''}:${folder?.id === folderId ? folderId : ''}`}
         onSelect={(place) => {
           setPreview(place);
           changeSheet('peek');
@@ -433,6 +490,7 @@ export function HomeScreen({
                   accessibilityState={{ selected: on }}
                   onPress={() => {
                     hapticLight('select');
+                    setFolderId(null);
                     setTag(on ? null : item);
                     setStatus(null);
                     setCategory(null);
@@ -693,7 +751,7 @@ export function HomeScreen({
                 <Text style={styles.peekMoreText}>+{places.length - 2}</Text>
               </PressableScale>
             ) : null}
-            {total > places.length ? <Text style={styles.peekTotal}>전체 {total}곳</Text> : null}
+            {!folderId && total > places.length ? <Text style={styles.peekTotal}>전체 {total}곳</Text> : null}
           </View>
         )}
       </View>

@@ -141,7 +141,7 @@ UI가 필터·태그·기분 칩을 그릴 때 쓰는 메타데이터.
     "nominatim": true,
     "cache_ttl": 604800
   },
-  "stats": { "total": 4, "before": 2, "visited": 2, "samples": 4 },
+  "stats": { "total": 4, "before": 2, "visited": 2, "samples": 4, "love": 0, "ok": 0, "skip": 0 },
   "auth": { "required": false, "authenticated": false },
   "auth_providers": { "apple": false, "google": true, "kakao": true, "naver": false },
   "monetization": {
@@ -159,6 +159,7 @@ UI가 필터·태그·기분 칩을 그릴 때 쓰는 메타데이터.
 ```
 
 `stats`와 목록은 **요청한 사용자의 범위**로 계산된다(토큰이 없으면 로컬 체험 범위).
+`stats.love`, `stats.ok`, `stats.skip`은 다녀온 곳의 평가별 개수다.
 `monetization`은 수익화 설정(issue #13)이다. 제휴 주소 원문은 내보내지 않고 설정 여부만 알린다.
 `auth_providers`는 **서버에 키가 설정된 로그인 방식**만 알려 준다(불리언). 앱은 이 값으로
 "아직 준비되지 않았어요"를 안내한다. 클라이언트 시크릿·REST 키 같은 비밀값은 **절대 내보내지 않는다**.
@@ -216,6 +217,11 @@ curl -X POST http://127.0.0.1:8000/api/places -H 'Content-Type: application/json
 curl -X PATCH http://127.0.0.1:8000/api/places/pl_9f3a1c2e -H 'Content-Type: application/json' \
   -d '{"rating": 5, "status": "visited", "note": "팡도르 필수"}'
 ```
+
+방문 기록은 `visited`(불리언), `visited_at`(KST ISO), `visit_verdict`(`love`, `ok`, `skip`), `visit_note`(최대 120자)로 수정한다.
+앞뒤 공백을 제거한 한줄평이 비면 NULL로 저장한다. 응답에는 네 필드가 모두 나온다.
+`visited`와 `status`는 함께 갱신된다. 둘 다 보내면 `visited`를 우선한다.
+방문 완료 시 시각이 비어 있으면 현재 시각을 채운다. 방문을 취소하면 방문 시각·평가·한줄평을 비운다.
 
 빈 본문(`{}`)은 `400 empty_body`.
 
@@ -470,7 +476,9 @@ AI 호출은 실패·타임아웃(8초)해도 규칙 결과를 그대로 돌려�
 | `PINMAP_AUTH_REQUIRED` | `false` | `true`면 토큰 없는 요청을 `401 unauthorized`로 거절 |
 | `PINMAP_TOKEN_TTL` | `604800` | 액세스 토큰 유효 기간(초, 기본 7일) |
 | `PINMAP_APPLE_CLIENT_ID` | – | Apple 토큰 `aud`(앱 번들 id). 설정 시 검사 |
-| `PINMAP_GOOGLE_CLIENT_ID` | – | Google 토큰 `aud`. 설정 시 검사 |
+| `GOOGLE_CLIENT_ID` | – | 구글 코드 교환용 웹 OAuth 클라이언트 ID와 토큰 `aud`. 기존 `PINMAP_GOOGLE_CLIENT_ID`도 호환 |
+| `GOOGLE_CLIENT_SECRET` | – | 구글 인가 코드 교환용 서버 시크릿 |
+| `GOOGLE_REDIRECT_URI` | 요청의 콜백 주소 | 프록시 뒤에서 외부 콜백 주소를 고정할 때 사용 |
 | `KAKAO_REST_API_KEY` | – | 카카오 REST API 키(= 인가 URL의 `client_id`). 설정해야 `/api/auth/kakao`가 동작한다 |
 | `KAKAO_CLIENT_SECRET` | – | 카카오 Client Secret(콘솔에서 "사용함"으로 켰을 때만) |
 | `NAVER_CLIENT_ID` | – | 네이버 개발자센터 Client ID |
@@ -499,8 +507,10 @@ curl -X POST http://127.0.0.1:8000/api/auth/google -H 'Content-Type: application
   -d '{"id_token": "<Google ID token>"}'
 ```
 
-Google JWKS(`https://www.googleapis.com/oauth2/v3/certs`)로 검증한다. 앱은 OAuth 인가 URL의
-`response_type=id_token`(암시적 흐름)으로 받은 토큰을 그대로 보낸다 — 앱에 시크릿이 필요 없다.
+`{id_token}` 또는 `{code, redirect_uri, code_verifier?}`를 받는다.
+인가 코드는 서버에서 `https://oauth2.googleapis.com/token`에 보내 ID 토큰으로 교환한다.
+두 경로 모두 Google JWKS로 토큰을 검증한 뒤 앱 액세스 토큰을 발급한다.
+앱은 HTTPS 콜백이 돌려준 ID 토큰을 이 경로에 보낸다.
 
 ### 14.3 `POST /api/auth/kakao`
 
@@ -579,7 +589,7 @@ curl -X POST http://127.0.0.1:8000/api/auth/guest -H 'Content-Type: application/
 App Store 심사 필수 항목. 계정과 그 계정이 저장한 장소를 **한 트랜잭션으로** 지운다.
 
 ```json
-{ "deleted": true, "user_id": "us_1a2b3c4d5e", "places_deleted": 12, "collections_deleted": 0, "parties_deleted": 1, "users_deleted": 1 }
+{ "deleted": true, "user_id": "us_1a2b3c4d5e", "places_deleted": 12, "collections_deleted": 0, "parties_deleted": 1, "folders_deleted": 0, "users_deleted": 1 }
 ```
 
 삭제 뒤 같은 토큰으로 오는 모든 요청은 `401 unauthorized`다(계정 행이 없어서). 같은 소셜 계정으로
@@ -590,18 +600,22 @@ App Store 심사 필수 항목. 계정과 그 계정이 저장한 장소를 **�
 앱은 `expo-linking` 만으로 인가 URL → 시스템 브라우저 → 딥링크를 처리한다(새 네이티브 모듈 없음).
 따라서 아래 Redirect URI 를 각 콘솔에 그대로 등록해야 실제 로그인이 된다.
 
-| 프로바이더 | 콘솔 | 앱에 넣는 값(공개) | 서버에 넣는 값(비밀) | 등록할 Redirect URI |
+| 프로바이더 | 콘솔 | 앱에 넣는 값(공개) | 서버 설정 | 등록할 Redirect URI |
 |---|---|---|---|---|
-| 카카오 | [카카오디벨로퍼스](https://developers.kakao.com) › 내 애플리케이션 | `EXPO_PUBLIC_KAKAO_CLIENT_ID`(= REST API 키) | `KAKAO_REST_API_KEY`, (켰다면) `KAKAO_CLIENT_SECRET` | `pinmap://auth/kakao` |
-| 네이버 | [네이버 개발자센터](https://developers.naver.com) › 내 애플리케이션 | `EXPO_PUBLIC_NAVER_CLIENT_ID` | `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET` | `pinmap://auth/naver` |
-| 구글 | [Google Cloud Console](https://console.cloud.google.com) › APIs & Services › Credentials | `EXPO_PUBLIC_GOOGLE_CLIENT_ID`(iOS/웹 클라이언트) | `PINMAP_GOOGLE_CLIENT_ID`(`aud` 검사용) | `pinmap://auth/google` |
+| 카카오 | [카카오디벨로퍼스](https://developers.kakao.com) › 내 애플리케이션 | `EXPO_PUBLIC_KAKAO_CLIENT_ID`(= REST API 키) | `KAKAO_REST_API_KEY`, (켰다면) `KAKAO_CLIENT_SECRET` | `https://pinmap-api.onrender.com/api/auth/kakao/callback` |
+| 네이버 | [네이버 개발자센터](https://developers.naver.com) › 내 애플리케이션 | `EXPO_PUBLIC_NAVER_CLIENT_ID` | `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET` | `https://pinmap-api.onrender.com/api/auth/naver/callback` |
+| 구글 | [Google Cloud Console](https://console.cloud.google.com) › APIs & Services › Credentials | `EXPO_PUBLIC_GOOGLE_CLIENT_ID`(웹 OAuth 클라이언트) | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | `https://pinmap-api.onrender.com/api/auth/google/callback` |
 | 애플 | Apple Developer › Identifiers(Service ID/앱 id) | – (`expo-apple-authentication`) | `PINMAP_APPLE_CLIENT_ID` | – (네이티브) |
 
-- 카카오: 제품 설정 › 카카오 로그인 **활성화**, 동의항목에서 `account_email`·`profile_nickname`,
-  Redirect URI 에 `pinmap://auth/kakao` 추가, 보안에서 Client Secret 사용 여부 결정.
-- 네이버: 사용 API 에 **네이버 로그인** 추가, 제공 정보 `이메일`·`이름`·`별명`,
-  로그인 오픈 API 서비스 환경 → **iOS** 에 URL Scheme `pinmap`, Redirect URI `pinmap://auth/naver`.
-- 구글: OAuth 클라이언트(**iOS** 또는 **웹**)에 `pinmap://auth/google` 을 승인된 리디렉션 URI 로 추가.
+- 카카오는 카카오 로그인을 활성화하고 위 표의 HTTPS 주소를 Redirect URI에 등록한다.
+- 네이버는 네이버 로그인과 필요한 정보 제공 항목을 켜고 위 표의 HTTPS 주소를 콜백 URL에 등록한다.
+- 구글은 웹 OAuth 클라이언트에 위 표의 HTTPS 주소를 승인된 리디렉션 URI로 등록한다. 서버와 앱의 클라이언트 ID가 같아야 한다.
+
+### 14.10 `GET /api/auth/{provider}/callback`
+
+카카오·네이버와 구글의 기존 토큰·오류 쿼리는 순서와 중복을 유지해 `pinmap://auth/{provider}`로 전달한다.
+구글 인가 코드가 오면 서버가 교환한 `id_token`과 원래 `state`를 전달한다.
+교환에 실패하면 `error`와 `error_description`을 전달한다. 콜백은 모두 302와 `Cache-Control: no-store`를 반환한다.
 
 
 ## 15. `GET /api/rankings`
@@ -1243,3 +1257,33 @@ curl "http://127.0.0.1:8000/api/places/nearby?lat=37.5445&lng=127.0557&radius_m=
   파티는 `parties`·`party_members`·`party_places`·`party_votes`, 추천코드는 `users.referral_code`에 저장한다.
 - 기존 SQLite 데이터 이전: `docs/migrations/README.md`, `scripts/copy_sqlite_to_postgres.py`.
 - `GET /api/health`의 `db` 값은 `places.db` 또는 `postgres:호스트/DB명`(비밀번호 없음).
+
+## 사용자 지도 폴더
+
+폴더 관리 요청은 내 지도 범위에서 처리한다. 다른 사용자의 폴더는 `404 folder_not_found`다.
+
+| 메서드 | 경로 | 요청과 응답 |
+| --- | --- | --- |
+| GET | `/api/folders` | `{items, total}`. 폴더당 장소 미리보기 최대 3곳 |
+| POST | `/api/folders` | `{title, emoji?, place_ids?}` → 201, 폴더 상세 |
+| GET | `/api/folders/{id}` | 폴더 상세. `items`에 메모를 포함한 내 장소 전체 |
+| PATCH | `/api/folders/{id}` | `{title?, emoji?}` → 폴더 상세. `emoji: null`로 제거 |
+| DELETE | `/api/folders/{id}` | `{deleted: true, id}`. 내 지도에 저장한 장소는 유지 |
+| POST | `/api/folders/{id}/places` | `{place_ids: [...]}` 또는 `{place_id}` → 폴더 상세 |
+| DELETE | `/api/folders/{id}/places/{place_id}` | 폴더 상세. 장소는 유지 |
+| POST | `/api/folders/{id}/share` | `{share_code, share_url, deep_link, share_text, place_count, title, emoji}`. 기존 코드 재사용 |
+| DELETE | `/api/folders/{id}/share` | 공유 폐기 후 폴더 상세. 기존 링크는 404 |
+| GET | `/api/shared-folders/{code}` | 공개 `{title, emoji, place_count, items, shared_by: null}` |
+| POST | `/api/shared-folders/{code}/import` | 로그인 필요. `{created_count, skipped_count, total, message, places}` |
+| GET | `/f/{code}` | 카카오톡 OG·장소 카드·앱 열기 버튼이 있는 HTML. 잘못된 코드는 404 |
+
+폴더는 `id, title, emoji, place_count, place_ids, created_at, updated_at, share_code, share_url, deep_link, items`를 반환한다.
+미리보기에는 `id, name, category, region, photos, lat, lng`가 들어간다.
+제목은 앞뒤 공백을 제거한 뒤 1~40자다. 빈 제목은 `400 empty_title`이다.
+이모지는 1~8자다. 담을 때 다른 사람의 장소를 건너뛰고, 유효한 장소가 없으면 `400 no_places`다.
+같은 장소를 다시 담으면 기존 순서를 유지한다. 계정 삭제 응답에는 `folders_deleted`가 포함된다.
+
+공유 링크는 `/f/{code}`와 `pinmap://f/{code}`를 쓴다. 공개 장소는
+`name, region, address, category, menu, summary, ai_summary, tags, lat, lng, coord, photos, route_links, affiliate`만 제공한다.
+`menu`는 메뉴 목록이고 `coord`는 좌표 정확도다. 로그인한 열람자에게는 `already_saved`를 제공한다.
+공유 폴더를 내 지도에 담을 때 같은 정규화 키의 장소는 건너뛴다. 개인 메모와 방문 도장은 새 장소에 옮기지 않는다.

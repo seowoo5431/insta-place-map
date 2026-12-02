@@ -12,7 +12,6 @@
  */
 
 import {
-  buildAuthRedirectUri,
   buildAuthorizeUrl,
   isAuthCancelled,
   parseAuthRedirect,
@@ -212,9 +211,9 @@ export interface LinkingLike {
 export interface OAuthFlowOptions {
   /** 콘솔의 클라이언트 id(공개 값). 없으면 버튼은 준비 중 안내만 한다. */
   clientId: string | null;
-  /** 기본 `pinmap://auth/{provider}`. 콘솔에 다른 값을 등록했을 때만 넘긴다. */
+  /** 기본값은 API 서버의 HTTPS 콜백 주소다. */
   redirectUri?: string;
-  scheme?: string;
+  apiBaseUrl?: string;
   /** 딥링크가 오지 않을 때 취소로 보는 시간(기본 5분). */
   timeoutMs?: number;
   /** 테스트·호스트용 대체 모듈. 없으면 실제 expo-linking 을 지연 로드한다. */
@@ -230,7 +229,8 @@ function loadLinking(): LinkingLike {
 }
 
 function resolveRedirectUri(provider: SocialProvider, options: OAuthFlowOptions): string {
-  return (options.redirectUri ?? '').trim() || buildAuthRedirectUri(options.scheme ?? 'pinmap', provider);
+  const base = (options.apiBaseUrl?.trim() || 'https://pinmap-api.onrender.com').replace(/\/+$/, '');
+  return options.redirectUri?.trim() || `${base}/api/auth/${provider}/callback`;
 }
 
 interface AuthFlowResult {
@@ -328,9 +328,9 @@ export function createOAuthSignIn(provider: SocialProvider, options: OAuthFlowOp
 }
 
 /**
- * 구글 로그인 어댑터(딥링크 id_token 흐름).
+ * 구글 로그인 어댑터(HTTPS 인가 코드 콜백).
  *
- * `response_type=id_token` 으로 받은 토큰을 기존 `POST /api/auth/google` 에 그대로 넘긴다.
+ * 콜백 서버가 인가 코드를 교환해 앱으로 보낸 ID 토큰을 `POST /api/auth/google` 에 넘긴다.
  * 서버가 JWKS 로 서명·`iss`·`exp`·(설정 시)`aud` 를 검증한다.
  */
 export function createGoogleOAuthSignIn(options: OAuthFlowOptions): GoogleSignInAdapter {

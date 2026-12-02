@@ -26,7 +26,7 @@ export function canAddPhoto(savedCount: number, pendingCount: number): boolean {
 }
 
 /** 카드용 대표 사진(첫 장). 없으면 null. */
-export function primaryPhoto(photos: PlacePhoto[] | undefined | null): PlacePhoto | null {
+export function primaryPhoto<T extends Pick<PlacePhoto, 'url'>>(photos: T[] | undefined | null): T | null {
   return photos && photos.length > 0 ? (photos[0] ?? null) : null;
 }
 

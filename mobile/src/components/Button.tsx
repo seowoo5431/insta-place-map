@@ -72,6 +72,7 @@ const PALETTE: Record<Variant, { bg: string; fg: string; border: string }> = {
 
 const styles = StyleSheet.create({
   base: {
+    minHeight: 44,
     borderRadius: radius.pill,
     borderWidth: 1,
     alignItems: 'center',

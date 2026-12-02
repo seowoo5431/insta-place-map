@@ -15,7 +15,7 @@ import { Ionicons } from '@expo/vector-icons';
 
 import type { ApiClient } from '../api/client';
 import { toUserMessage } from '../api/client';
-import type { Category, Place, PlacePhoto } from '../api/types';
+import type { Category, MapFolder, MapFolderItem, Place, PlacePhoto, VisitVerdict } from '../api/types';
 import { AISummaryCard } from '../components/AISummaryCard';
 import { Button } from '../components/Button';
 import { Field } from '../components/Field';
@@ -36,12 +36,19 @@ import { useAndroidBack } from '../hooks/useAndroidBack';
 /** 원탭으로 바꿀 수 있는 6종 카테고리(핀맵 보완). */
 const CATEGORIES: Category[] = ['맛집', '카페', '술집', '쇼핑', '숙소', '기타'];
 
+const VISIT_VERDICTS = [
+  { value: 'love', label: '또 갈래요', icon: 'heart' },
+  { value: 'ok', label: '괜찮아요', icon: 'thumbs-up' },
+  { value: 'skip', label: '아쉬워요', icon: 'sad-outline' },
+] as const;
+
 export interface PlaceDetailScreenProps {
   api: ApiClient;
   place: Place;
   /** 원탭 추천 태그(서버 `GET /api/meta`의 `tags`). 없으면 직접 입력만. */
   tagVocabulary?: string[];
   onBack: () => void;
+  onFoldersChanged?: () => void;
   onUpdated: (place: Place) => void;
   onDeleted: (id: string) => void;
 }
@@ -51,12 +58,18 @@ export function PlaceDetailScreen({
   place,
   tagVocabulary = [],
   onBack,
+  onFoldersChanged,
   onUpdated,
   onDeleted,
 }: PlaceDetailScreenProps) {
   const insets = useSafeAreaInsets();
   const [rating, setRating] = useState(place.rating);
-  const [status, setStatus] = useState(place.status);
+  const wasVisited = place.visited ?? (place.status === 'visited');
+  const [visited, setVisited] = useState(wasVisited);
+  const [visitVerdict, setVisitVerdict] = useState<VisitVerdict | null>(place.visit_verdict ?? null);
+  const [visitNote, setVisitNote] = useState(place.visit_note ?? '');
+  const status = visited ? 'visited' : 'before';
+  const visitDate = visited ? place.visited_at ?? null : null;
   const [note, setNote] = useState(place.note ?? '');
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -77,7 +90,44 @@ export function PlaceDetailScreen({
   const pendingTagsRef = useRef<string[] | null>(null);
   const lastSavedTagsRef = useRef<string[]>(place.tags);
 
-  const dirty = rating !== place.rating || status !== place.status || note !== (place.note ?? '');
+  const [folderChoices, setFolderChoices] = useState<MapFolder<MapFolderItem>[] | null>(null);
+  const [folderBusy, setFolderBusy] = useState(false);
+  const [folderNotice, setFolderNotice] = useState<string | null>(null);
+
+  async function openFolderChoices() {
+    if (folderChoices) {
+      setFolderChoices(null);
+      return;
+    }
+    setFolderBusy(true);
+    setFolderNotice(null);
+    try {
+      setFolderChoices((await api.listFolders()).items);
+    } catch (error) {
+      setFolderNotice(toUserMessage(error));
+    } finally {
+      setFolderBusy(false);
+    }
+  }
+
+  async function addToFolder(folder: MapFolder<MapFolderItem>) {
+    setFolderBusy(true);
+    setFolderNotice(null);
+    try {
+      await api.addFolderPlaces(folder.id, { place_id: place.id });
+      setFolderChoices(null);
+      setFolderNotice(`${folder.title} 폴더에 담았어요`);
+      onFoldersChanged?.();
+    } catch (error) {
+      setFolderNotice(toUserMessage(error));
+    } finally {
+      setFolderBusy(false);
+    }
+  }
+
+  const dirty = rating !== place.rating || status !== place.status || note.trim() !== (place.note ?? '') ||
+    visited !== wasVisited || visitDate !== (place.visited_at ?? null) ||
+    visitVerdict !== (place.visit_verdict ?? null) || visitNote.trim() !== (place.visit_note ?? '');
   const summaryNote = summaryToNote(place.ai_summary);
   // 서버가 준 길찾기 링크를 우선 쓰고, 없으면 좌표·이름으로 만든다(랭킹 카드 등).
   const routeLinks = place.route_links ?? routeLinksFor(place);
@@ -113,7 +163,12 @@ export function PlaceDetailScreen({
     setSaving(true);
     setMessage(null);
     try {
-      const updated = await api.updatePlace(place.id, { rating, status, note: note.trim() || null });
+      const updated = await api.updatePlace(place.id, {
+        rating, status, note: note.trim() || null, visited,
+        visit_verdict: visitVerdict, visit_note: visitNote.trim() || null,
+      });
+      setVisitVerdict(updated.visit_verdict ?? null);
+      setVisitNote(updated.visit_note ?? '');
       onUpdated(updated);
       setSaved(true);
       setTimeout(() => setSaved(false), 1800);
@@ -124,7 +179,7 @@ export function PlaceDetailScreen({
     } finally {
       setSaving(false);
     }
-  }, [api, note, onUpdated, place.id, rating, saving, status]);
+  }, [api, note, onUpdated, place.id, rating, saving, status, visitNote, visitVerdict, visited]);
 
   /** 저장하고 바로 나가기(뒤로 가기 확인창의 '저장하고 나가기'). */
   const saveAndLeave = useCallback(async () => {
@@ -428,24 +483,45 @@ export function PlaceDetailScreen({
             ))}
             <Text style={styles.ratingHint}>{rating > 0 ? `${rating}점` : '아직 평가 전'}</Text>
           </View>
-          <View style={styles.statusRow}>
-            {(['before', 'visited'] as const).map((value) => {
-              const on = status === value;
-              return (
-                <PressableScale
-                  key={value}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: on }}
-                  onPress={() => setStatus(value)}
-                  style={[styles.statusChip, on ? styles.statusChipOn : null]}
-                >
-                  <Text style={[styles.statusText, on ? styles.statusTextOn : null]}>
-                    {value === 'before' ? '가고 싶은 곳' : '다녀온 곳'}
-                  </Text>
-                </PressableScale>
-              );
-            })}
-          </View>
+          <PressableScale
+            accessibilityRole="button"
+            accessibilityState={{ selected: visited, disabled: saving }}
+            disabled={saving}
+            onPress={() => {
+              setVisited(!visited);
+              if (visited) {
+                setVisitVerdict(null);
+                setVisitNote('');
+              }
+            }}
+            style={[styles.statusChip, visited ? styles.statusChipOn : null]}
+          >
+            <Text style={[styles.statusText, visited ? styles.statusTextOn : null]}>다녀왔어요 ✅</Text>
+          </PressableScale>
+          {visited ? (
+            <>
+              <View style={styles.statusRow}>
+                {VISIT_VERDICTS.map(({ value, label, icon }) => {
+                  const selected = visitVerdict === value;
+                  return (
+                    <PressableScale
+                      key={value}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected, disabled: saving }}
+                      disabled={saving}
+                      onPress={() => setVisitVerdict(selected ? null : value)}
+                      style={[styles.statusChip, selected ? styles.statusChipOn : null]}
+                    >
+                      <Ionicons name={icon} size={15} color={selected ? colors.mint : colors.inkSoft} />
+                      <Text style={[styles.statusText, selected ? styles.statusTextOn : null]}>{label}</Text>
+                    </PressableScale>
+                  );
+                })}
+              </View>
+              <Field label="한줄평" value={visitNote} onChangeText={setVisitNote}
+                placeholder="커피가 좋았어요" maxLength={120} editable={!saving} />
+            </>
+          ) : null}
           <Field
             label="한줄 메모"
             value={note}
@@ -463,6 +539,22 @@ export function PlaceDetailScreen({
             size="sm"
             icon={saved ? 'checkmark' : null}
           />
+        </View>
+
+        <View style={styles.card}>
+          <Button label={folderChoices ? '폴더 목록 접기' : '폴더에 담기'} icon="folder-open-outline"
+            disabled={folderBusy} onPress={() => void openFolderChoices()} />
+          {folderChoices?.length === 0 ? (
+            <Text style={styles.statusText}>홈의 더보기에서 폴더를 먼저 만들어 주세요.</Text>
+          ) : null}
+          {folderChoices?.map((folder) => {
+            const included = folder.place_ids.includes(place.id);
+            return (
+              <Button key={folder.id} label={`${folder.emoji ?? '📁'} ${folder.title}${included ? ' · 담김' : ''}`}
+                disabled={folderBusy || included} onPress={() => void addToFolder(folder)} />
+            );
+          })}
+          {folderNotice ? <Text accessibilityLiveRegion="polite" style={styles.statusText}>{folderNotice}</Text> : null}
         </View>
 
         {place.menus.length > 0 ? (
@@ -662,8 +754,13 @@ const styles = StyleSheet.create({
   sectionTitle: { ...typography.subtitle, color: colors.ink },
   stars: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   ratingHint: { ...typography.micro, color: colors.inkFaint, marginLeft: 4, fontWeight: '400' },
-  statusRow: { flexDirection: 'row', gap: 6 },
+  statusRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   statusChip: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: radius.pill,

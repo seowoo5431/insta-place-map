@@ -36,17 +36,20 @@ function envText(name: string): string | undefined {
   return value ? value : undefined;
 }
 
+const authCallbackBase = 'https://pinmap-api.onrender.com/api/auth';
+
 const socialLoginExtra = {
   // 카카오 REST API 키(앱 번들·인가 URL 의 client_id 로 쓰는 공개 값).
-  kakaoClientId: envText('EXPO_PUBLIC_KAKAO_CLIENT_ID'),
+  kakaoClientId: envText('EXPO_PUBLIC_KAKAO_CLIENT_ID') ?? '1c7538c2fc0e9aa67ebe4687057436c9',
   // 네이버 개발자센터의 Client ID.
-  naverClientId: envText('EXPO_PUBLIC_NAVER_CLIENT_ID'),
+  naverClientId: envText('EXPO_PUBLIC_NAVER_CLIENT_ID') ?? 'vuiE3D_QauLtD6tc4Y7d',
   // Google Cloud 의 iOS/웹 OAuth 클라이언트 ID.
-  googleClientId: envText('EXPO_PUBLIC_GOOGLE_CLIENT_ID'),
-  // 딥링크 Redirect URI 를 따로 등록했을 때만 바꿔서 넘긴다.
-  kakaoRedirectUri: envText('EXPO_PUBLIC_KAKAO_REDIRECT_URI'),
-  naverRedirectUri: envText('EXPO_PUBLIC_NAVER_REDIRECT_URI'),
-  googleRedirectUri: envText('EXPO_PUBLIC_GOOGLE_REDIRECT_URI'),
+  googleClientId: envText('EXPO_PUBLIC_GOOGLE_CLIENT_ID') ??
+    '716508338289-f1n269s7p8rjuta6f8h9j74scaipk9j4.apps.googleusercontent.com',
+  // 실서버 콜백이 기본이다. 로그인 제공자 콘솔에 다른 주소를 등록했다면 재정의한다.
+  kakaoRedirectUri: envText('EXPO_PUBLIC_KAKAO_REDIRECT_URI') ?? `${authCallbackBase}/kakao/callback`,
+  naverRedirectUri: envText('EXPO_PUBLIC_NAVER_REDIRECT_URI') ?? `${authCallbackBase}/naver/callback`,
+  googleRedirectUri: envText('EXPO_PUBLIC_GOOGLE_REDIRECT_URI') ?? `${authCallbackBase}/google/callback`,
 };
 
 /**

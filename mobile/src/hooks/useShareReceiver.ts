@@ -58,7 +58,10 @@ function isAbortError(error: unknown): boolean {
   return Boolean(error && typeof error === 'object' && (error as { code?: string }).code === 'aborted');
 }
 
-export function useShareReceiver(api: ApiClient): ShareReceiverHandle {
+export function useShareReceiver(
+  api: ApiClient,
+  onFolderLink?: (url: string | null) => boolean,
+): ShareReceiverHandle {
   const { hasShareIntent, shareIntent, resetShareIntent, error: intentError } = useShareIntentContext();
   const [state, setState] = useState<ShareReceiverState>(INITIAL);
 
@@ -149,6 +152,8 @@ export function useShareReceiver(api: ApiClient): ShareReceiverHandle {
     // 네이티브 수신 상태를 바로 비운다(재실행 시 같은 항목이 다시 열리지 않게).
     resetShareIntent();
 
+    if (onFolderLink?.(intentUrl) || onFolderLink?.(intentText) || onFolderLink?.(payload.url)) return;
+
     if (payload.source === 'empty') {
       payloadRef.current = payload;
       setState({
@@ -162,7 +167,7 @@ export function useShareReceiver(api: ApiClient): ShareReceiverHandle {
       return;
     }
     void runExtract(payload);
-  }, [hasShareIntent, signature, intentText, intentUrl, intentTitle, resetShareIntent, runExtract]);
+  }, [hasShareIntent, signature, intentText, intentUrl, intentTitle, resetShareIntent, runExtract, onFolderLink]);
 
   // `pinmap://share?url=…&text=…` 딥링크(웹의 /share 와 같은 역할)
   useEffect(() => {
@@ -174,6 +179,7 @@ export function useShareReceiver(api: ApiClient): ShareReceiverHandle {
       if (!link || cancelled) return;
       const payload = parseSharedIntent({ text: link.text, webUrl: link.url, meta: { title: link.title } });
       if (payload.source === 'empty') return;
+      if (onFolderLink?.(link.url) || onFolderLink?.(link.text) || onFolderLink?.(payload.url)) return;
       void runExtract(payload);
     };
     void Linking.getInitialURL().then(open).catch(() => undefined);
@@ -182,7 +188,7 @@ export function useShareReceiver(api: ApiClient): ShareReceiverHandle {
       cancelled = true;
       subscription.remove();
     };
-  }, [runExtract]);
+  }, [onFolderLink, runExtract]);
 
   // 플러그인 자체 오류(지원하지 않는 유형 등)
   useEffect(() => {
@@ -204,9 +210,10 @@ export function useShareReceiver(api: ApiClient): ShareReceiverHandle {
   const openPayload = useCallback(
     async (payload: SharedPayload) => {
       const normalized = parseSharedIntent({ text: payload.sharedText || payload.caption, webUrl: payload.url });
+      if (onFolderLink?.(payload.sharedText) || onFolderLink?.(normalized.url)) return;
       await runExtract(normalized, undefined, { force: true });
     },
-    [runExtract],
+    [onFolderLink, runExtract],
   );
 
   const retryWithCaption = useCallback(

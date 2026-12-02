@@ -21,6 +21,8 @@ import { useMeta } from './src/hooks/useMeta';
 import { useShareReceiver } from './src/hooks/useShareReceiver';
 import { AccountScreen } from './src/screens/AccountScreen';
 import { CaptureBatchScreen } from './src/screens/CaptureBatchScreen';
+import { FoldersScreen } from './src/screens/FoldersScreen';
+import { SharedFolderScreen } from './src/screens/SharedFolderScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
 import { LoginScreen } from './src/screens/LoginScreen';
 import { PlaceDetailScreen } from './src/screens/PlaceDetailScreen';
@@ -36,7 +38,7 @@ import { characterSize, colors, shadow, spacing, typography } from './src/theme'
 import { MotionSettingsProvider, useMotionSettings } from './src/hooks/useMotionSettings';
 import { ADMOB_ENABLED, AUTH_REDIRECT_URIS, GOOGLE_CLIENT_ID, KAKAO_CLIENT_ID, NAVER_CLIENT_ID } from './src/config';
 import { AD_FREE_PRICE_LABEL, purchaseProviderForPlatform, requestAdFreePurchase } from './src/services/monetization';
-import { parseCollectionDeepLink, parseInviteDeepLink, parsePlaceDeepLink } from './src/utils/deepLink';
+import { parseCollectionDeepLink, parseFolderDeepLink, parseInviteDeepLink, parsePlaceDeepLink } from './src/utils/deepLink';
 import { clearPendingInvite, loadPendingInvite, savePendingInvite } from './src/services/pendingInvite';
 import { parseSharedIntent } from './src/utils/shareInput';
 import { getNearbyReminderService } from './src/services/nearbyReminderNative';
@@ -58,7 +60,6 @@ type AuthState =
 function Root() {
   const insets = useSafeAreaInsets();
   const motion = useMotionSettings();
-  const share = useShareReceiver(api);
   const { meta } = useMeta(api);
   const [tab, setTab] = useState<Tab>('home');
   const [revision, setRevision] = useState(0);
@@ -84,6 +85,8 @@ function Root() {
   // 공유 지도에서 비로그인 열람자를 구분하는 기기 키.
   const [viewerKey, setViewerKey] = useState<string | null>(null);
   const [remindersOpen, setRemindersOpen] = useState(false);
+  const [foldersOpen, setFoldersOpen] = useState(false);
+  const [sharedFolderCode, setSharedFolderCode] = useState<string | null>(null);
   const [sharedSlug, setSharedSlug] = useState<string | null>(null);
   const [remindersEnabled, setRemindersEnabled] = useState(false);
   // 광고 제거(issue #13): 로그인 계정의 `ad_free`를 읽고, 구매가 끝나면 슬롯이 즉시 사라진다.
@@ -95,6 +98,24 @@ function Root() {
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   // 첫 사용 3컷 온보딩: 앱을 처음 열었을 때 홈 위에만 띄운다(공유 지도에는 띄우지 않는다).
   const [guideOpen, setGuideOpen] = useState(false);
+  const openSharedFolder = useCallback((code: string) => {
+    setFoldersOpen(false);
+    setSharedSlug(null);
+    setSelected(null);
+    setShareMapOpen(false);
+    setPasteOpen(false);
+    setSharedFolderCode(code);
+  }, []);
+
+  // 로그인 화면을 보고 있는 동안에도 링크를 기억한다.
+  const handleFolderLink = useCallback((url: string | null) => {
+    const parsed = parseFolderDeepLink(url);
+    if (!parsed) return false;
+    openSharedFolder(parsed.code);
+    return true;
+  }, [openSharedFolder]);
+
+  const share = useShareReceiver(api, handleFolderLink);
   const storage = useMemo<AuthStorage>(() => createAuthStorage(), []);
   const apple = useMemo(() => createExpoAppleSignIn(), []);
   // 카카오·네이버: 인가 URL → 시스템 브라우저 → `pinmap://auth/{provider}` 딥링크(새 네이티브 모듈 없음).
@@ -282,6 +303,8 @@ function Root() {
     setPartyCode(null);
     inviteSettled.current = false;
     setSharedSlug(null);
+    setSharedFolderCode(null);
+    setFoldersOpen(false);
     setTab('home');
     setAuthNotice(notice);
     setAuth({ status: 'anonymous' });
@@ -331,6 +354,7 @@ function Root() {
         .then((place) => {
           setRemindersOpen(false);
           setSharedSlug(null);
+          setSharedFolderCode(null);
           setSelected(place);
           setTab('home');
         })
@@ -355,15 +379,26 @@ function Root() {
     };
   }, [api, reminders, remindersEnabled, revision, signedIn]);
 
-  // 공유 링크(pinmap://m/{slug}, https://…/m/{slug})로 들어오면 코스 미리보기를 연다.
+  // 공유 링크로 들어오면 지도나 폴더 미리보기를 연다.
   const incomingUrl = Linking.useURL();
   useEffect(() => {
-    const parsed = parseCollectionDeepLink(incomingUrl);
-    if (!parsed) return;
-    setSharedSlug(parsed.slug);
-    setSelected(null);
-    setShareMapOpen(false);
-  }, [incomingUrl]);
+    let active = true;
+    const open = (url: string | null) => {
+      if (!active || handleFolderLink(url)) return;
+      const parsed = parseCollectionDeepLink(url);
+      if (!parsed) return;
+      setSharedFolderCode(null);
+      setSharedSlug(parsed.slug);
+      setSelected(null);
+      setShareMapOpen(false);
+    };
+    void Linking.getInitialURL().then(open).catch(() => undefined);
+    const subscription = Linking.addEventListener('url', (event) => open(event.url));
+    return () => {
+      active = false;
+      subscription.remove();
+    };
+  }, [handleFolderLink]);
 
   // 초대 링크(pinmap://party/{code}?ref=PN-AB3K, https://…/join?ref=…)는 로그인 전에 잡아 둔다.
   useEffect(() => {
@@ -491,6 +526,8 @@ function Root() {
     !share.isActive &&
     !shareMapOpen &&
     !sharedSlug &&
+    !sharedFolderCode &&
+    !foldersOpen &&
     !remindersOpen &&
     !routeOpen &&
     !captureOpen &&
@@ -505,6 +542,16 @@ function Root() {
             slug={sharedSlug}
             viewerKey={viewerKey}
             onClose={() => setSharedSlug(null)}
+            onImported={() => setRevision((value) => value + 1)}
+          />
+        </ScreenEnter>
+      ) : sharedFolderCode ? (
+        <ScreenEnter variant="push" replayKey={`folder:${sharedFolderCode}`}>
+          <SharedFolderScreen
+            key={sharedFolderCode}
+            api={api}
+            code={sharedFolderCode}
+            onClose={() => setSharedFolderCode(null)}
             onImported={() => setRevision((value) => value + 1)}
           />
         </ScreenEnter>
@@ -585,6 +632,17 @@ function Root() {
               setRevision((value) => value + 1);
             }}
             onDeleted={handleDeleted}
+            onFoldersChanged={() => setRevision((value) => value + 1)}
+          />
+        </ScreenEnter>
+      ) : foldersOpen ? (
+        <ScreenEnter variant="push">
+          <FoldersScreen
+            api={api}
+            onClose={() => setFoldersOpen(false)}
+            onSelectPlace={setSelected}
+            onOpenSharedFolder={openSharedFolder}
+            onChanged={() => setRevision((value) => value + 1)}
           />
         </ScreenEnter>
       ) : share.isActive ? (
@@ -614,6 +672,7 @@ function Root() {
                 onSelectPlace={setSelected}
                 onOpenShare={() => setPasteOpen(true)}
                 onShareMap={() => setShareMapOpen(true)}
+                onOpenFolders={() => setFoldersOpen(true)}
                 onOpenReminders={() => setRemindersOpen(true)}
                 onOpenRoute={() => setRouteOpen(true)}
                 onOpenCapture={() => setCaptureOpen(true)}
@@ -734,7 +793,7 @@ function Root() {
         onPurchase={purchaseAdFree}
       />
       <OnboardingGuide
-        visible={guideOpen && !sharedSlug && !selected && !share.isActive}
+        visible={guideOpen && !sharedSlug && !sharedFolderCode && !foldersOpen && !selected && !share.isActive}
         onClose={() => {
           setGuideOpen(false);
           void markOnboardingSeen(AsyncStorage);

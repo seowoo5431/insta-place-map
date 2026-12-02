@@ -108,6 +108,7 @@ export function AccountScreen({
 
   const currentUser = me?.user ?? user;
   const stats: PlaceStats | null = me?.stats ?? null;
+  const stampProgress = stats?.total ? Math.min(100, Math.round(100 * stats.visited / stats.total)) : 0;
   const isAdFree = Boolean(currentUser?.ad_free ?? adFree);
 
   const signOut = useCallback(async () => {
@@ -256,6 +257,27 @@ export function AccountScreen({
                 </View>
               )}
             </View>
+
+            {stats ? (
+              <View style={styles.groupWrap}>
+                <Text style={styles.groupTitle}>도장 깨기</Text>
+                <View style={[styles.group, styles.stamp]}>
+                  <Text style={styles.stampText}>다녀온 곳 {stats.visited} / 전체 {stats.total}</Text>
+                  <View
+                    accessibilityRole="progressbar"
+                    accessibilityValue={{ min: 0, max: 100, now: stampProgress }}
+                    style={styles.stampTrack}
+                  >
+                    <View style={[styles.stampFill, { width: `${stampProgress}%` }]} />
+                  </View>
+                  <Text style={styles.stampText}>
+                    {stats.total === 0
+                      ? '첫 도장을 찍어 보세요'
+                      : `또 갈래요 ${stats.love ?? 0} · 괜찮아요 ${stats.ok ?? 0} · 아쉬워요 ${stats.skip ?? 0}`}
+                  </Text>
+                </View>
+              </View>
+            ) : null}
 
             {/* ── 추천코드 ───────────────────────────────────────── */}
             {referral ? (
@@ -513,6 +535,10 @@ const styles = StyleSheet.create({
   profileText: { flex: 1, gap: 2 },
   profileName: { ...typography.subtitle, color: colors.ink },
   profileMeta: { ...typography.small, color: colors.inkSoft },
+  stamp: { padding: spacing.lg, gap: spacing.sm },
+  stampText: { ...typography.small, color: colors.ink },
+  stampTrack: { height: 8, borderRadius: radius.pill, backgroundColor: colors.surfaceMuted, overflow: 'hidden' },
+  stampFill: { height: '100%', backgroundColor: colors.peanutDeep },
   statsRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: spacing.md },
   stat: { flex: 1, alignItems: 'center', gap: 2 },
   statValue: { ...typography.title, color: colors.ink },

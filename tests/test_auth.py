@@ -257,6 +257,7 @@ def test_delete_account_removes_places_and_invalidates_token(client, login, bear
         "user_id": user["user"]["id"],
         "places_deleted": 1,
         "collections_deleted": 0,
+        "folders_deleted": 0,
         "parties_deleted": 0,
         "users_deleted": 1,
     }
