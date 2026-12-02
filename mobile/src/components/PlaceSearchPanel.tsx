@@ -286,7 +286,7 @@ const styles = StyleSheet.create({
   },
   inputWrapBusy: { opacity: 0.8 },
   input: { flex: 1, minWidth: 0, fontSize: 15, color: colors.ink, paddingVertical: 12 },
-  clear: { width: 24, height: 24, alignItems: 'center', justifyContent: 'center' },
+  clear: { width: 28, height: 28, alignItems: 'center', justifyContent: 'center' },
   searchButton: {
     width: 48,
     height: 48,
