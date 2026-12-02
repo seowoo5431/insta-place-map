@@ -53,6 +53,8 @@ def test_create_get_patch_delete(client):
     assert patched.status_code == 200
     assert patched.json()["rating"] == 5
     assert patched.json()["status"] == "visited"
+    assert patched.json()["visited"] is True
+    assert patched.json()["visited_at"].endswith("+09:00")
 
     deleted = client.delete(f"/api/places/{place['id']}")
     assert deleted.status_code == 200

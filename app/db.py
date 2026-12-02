@@ -75,6 +75,10 @@ CREATE TABLE IF NOT EXISTS places (
     note                TEXT,
     rating              INTEGER NOT NULL DEFAULT 0,
     status              TEXT NOT NULL DEFAULT 'before',
+    visited             INTEGER NOT NULL DEFAULT 0,
+    visited_at          TEXT,
+    visit_verdict       TEXT,
+    visit_note          TEXT,
     lat                 REAL,
     lng                 REAL,
     coord_accuracy      TEXT,
@@ -86,6 +90,27 @@ CREATE TABLE IF NOT EXISTS places (
     created_at          TEXT NOT NULL,
     updated_at          TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS collections (
+    id          TEXT PRIMARY KEY,
+    user_id     TEXT,
+    title       TEXT NOT NULL,
+    emoji       TEXT,
+    share_code  TEXT,
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_collections_share ON collections(share_code);
+CREATE INDEX IF NOT EXISTS idx_collections_user ON collections(user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS collection_places (
+    collection_id TEXT NOT NULL,
+    place_id      TEXT NOT NULL,
+    position      INTEGER NOT NULL DEFAULT 0,
+    added_at      TEXT NOT NULL,
+    PRIMARY KEY (collection_id, place_id)
+);
+CREATE INDEX IF NOT EXISTS idx_collection_places_place ON collection_places(place_id);
+
 CREATE TABLE IF NOT EXISTS shared_collections (
     id             TEXT PRIMARY KEY,
     slug           TEXT NOT NULL,
@@ -263,6 +288,10 @@ CREATE TABLE IF NOT EXISTS places (
     note                TEXT,
     rating              INTEGER NOT NULL DEFAULT 0,
     status              TEXT NOT NULL DEFAULT 'before',
+    visited             BOOLEAN NOT NULL DEFAULT FALSE,
+    visited_at          TEXT,
+    visit_verdict       TEXT,
+    visit_note          TEXT,
     lat                 DOUBLE PRECISION,
     lng                 DOUBLE PRECISION,
     coord_accuracy      TEXT,
@@ -278,6 +307,27 @@ CREATE INDEX IF NOT EXISTS idx_places_owner ON places(owner_id, created_at DESC)
 CREATE INDEX IF NOT EXISTS idx_places_status ON places(status);
 CREATE INDEX IF NOT EXISTS idx_places_created ON places(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_places_canonical ON places(canonical_place_key);
+
+CREATE TABLE IF NOT EXISTS collections (
+    id          TEXT PRIMARY KEY,
+    user_id     TEXT,
+    title       TEXT NOT NULL,
+    emoji       TEXT,
+    share_code  TEXT,
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_collections_share ON collections(share_code);
+CREATE INDEX IF NOT EXISTS idx_collections_user ON collections(user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS collection_places (
+    collection_id TEXT NOT NULL,
+    place_id      TEXT NOT NULL,
+    position      INTEGER NOT NULL DEFAULT 0,
+    added_at      TEXT NOT NULL,
+    PRIMARY KEY (collection_id, place_id)
+);
+CREATE INDEX IF NOT EXISTS idx_collection_places_place ON collection_places(place_id);
 
 CREATE TABLE IF NOT EXISTS shared_collections (
     id             TEXT PRIMARY KEY,
@@ -661,6 +711,22 @@ def _migrate(conn: Connection) -> None:
             if column not in existing_places:
                 conn.execute(f"ALTER TABLE places ADD COLUMN {column} {ddl}")
 
+        visit_columns = {
+            "visited": "BOOLEAN NOT NULL DEFAULT FALSE" if conn.dialect == "postgres"
+            else "INTEGER NOT NULL DEFAULT 0",
+            "visited_at": "TEXT",
+            "visit_verdict": "TEXT",
+            "visit_note": "TEXT",
+        }
+        for column, ddl in visit_columns.items():
+            if column not in existing_places:
+                guard = " IF NOT EXISTS" if conn.dialect == "postgres" else ""
+                conn.execute(f"ALTER TABLE places ADD COLUMN{guard} {column} {ddl}")
+        conn.execute(
+            "UPDATE places SET visited = TRUE, visited_at = COALESCE(visited_at, updated_at, created_at) "
+            "WHERE status = 'visited' AND NOT visited"
+        )
+
     existing_users = _existing_columns(conn, "users")
     if existing_users is not None:
         for column, ddl in USER_COLUMN_MIGRATIONS.items():
@@ -770,6 +836,8 @@ def reset_db() -> None:
             for table in (
                 "places",
                 "shared_collections",
+                "collection_places",
+                "collections",
                 "users",
                 "geocode_cache",
                 "outbound_clicks",
@@ -818,6 +886,7 @@ def _row_to_place(row: Any) -> dict[str, Any]:
             item["ai_summary"] = None
     else:
         item["ai_summary"] = None
+    item["visited"] = bool(item["visited"])
     item["is_sample"] = bool(item["is_sample"])
     return item
 
@@ -934,6 +1003,9 @@ def delete_user(user_id: str) -> dict[str, int]:
     남은 장소 정보가 계속 노출되기 때문).
     """
     with get_conn() as conn:
+        _begin_folder_write(conn)
+        if conn.dialect == "postgres":
+            conn.execute("SELECT id FROM users WHERE id = ? FOR UPDATE", (user_id,))
         # 클릭 카운터는 익명 집계지만, 주인이 사라진 행이 남지 않게 함께 지운다.
         conn.execute(
             "DELETE FROM outbound_clicks WHERE place_id IN (SELECT id FROM places WHERE owner_id = ?)",
@@ -959,6 +1031,9 @@ def delete_user(user_id: str) -> dict[str, int]:
         conn.execute("DELETE FROM party_votes WHERE voter_key = ?", (f"u:{user_id}",))
         conn.execute("DELETE FROM party_places WHERE added_by = ?", (user_id,))
         conn.execute("DELETE FROM party_votes WHERE item_id NOT IN (SELECT id FROM party_places)")
+        folders = conn.execute("DELETE FROM collections WHERE user_id = ? RETURNING id", (user_id,)).fetchall()
+        for folder in folders:
+            conn.execute("DELETE FROM collection_places WHERE collection_id = ?", (folder["id"],))
         places_deleted = conn.execute("DELETE FROM places WHERE owner_id = ?", (user_id,)).rowcount or 0
         collections_deleted = (
             conn.execute("DELETE FROM shared_collections WHERE owner_id = ?", (user_id,)).rowcount or 0
@@ -968,6 +1043,7 @@ def delete_user(user_id: str) -> dict[str, int]:
         _bump_ranking_generation()
     return {
         "places_deleted": places_deleted,
+        "folders_deleted": len(folders),
         "collections_deleted": collections_deleted,
         "parties_deleted": len(owned_parties),
         "users_deleted": users_deleted,
@@ -996,6 +1072,8 @@ def _insert(conn: Connection, data: dict[str, Any], commit: bool = True) -> dict
         "note": data.get("note"),
         "rating": int(data.get("rating") or 0),
         "status": data.get("status") or "before",
+        "visited": data.get("status") == "visited",
+        "visited_at": now if data.get("status") == "visited" else None,
         "lat": data.get("lat"),
         "lng": data.get("lng"),
         "coord_accuracy": data.get("coord_accuracy"),
@@ -1010,10 +1088,10 @@ def _insert(conn: Connection, data: dict[str, Any], commit: bool = True) -> dict
     conn.execute(
         """
         INSERT INTO places (id, owner_id, canonical_place_key, name, region, address, category, menus,
-                            summary, ai_summary, tags, note, rating, status, lat, lng, coord_accuracy,
+                            summary, ai_summary, tags, note, rating, status, visited, visited_at, lat, lng, coord_accuracy,
                             source_url, source_text, station, source_platform, is_sample, created_at, updated_at)
         VALUES (:id, :owner_id, :canonical_place_key, :name, :region, :address, :category, :menus,
-                :summary, :ai_summary, :tags, :note, :rating, :status, :lat, :lng, :coord_accuracy,
+                :summary, :ai_summary, :tags, :note, :rating, :status, :visited, :visited_at, :lat, :lng, :coord_accuracy,
                 :source_url, :source_text, :station, :source_platform, :is_sample, :created_at, :updated_at)
         """,
         payload,
@@ -1118,7 +1196,7 @@ def update_place(place_id: str, changes: dict[str, Any], owner_id: str | None = 
     allowed = {
         "name", "region", "address", "category", "menus", "summary", "ai_summary", "tags",
         "note", "rating", "status", "lat", "lng", "coord_accuracy", "source_url", "station",
-        "source_platform",
+        "source_platform", "visited", "visited_at", "visit_verdict", "visit_note",
     }
     fields = {k: v for k, v in changes.items() if k in allowed}
     if not fields:
@@ -1143,9 +1221,36 @@ def update_place(place_id: str, changes: dict[str, Any], owner_id: str | None = 
             )
     fields["updated_at"] = _now()
 
-    sets = ", ".join(f"{key} = ?" for key in fields)
+    visited = fields.pop("visited", None)
+    if visited is not None:
+        fields["status"] = "visited" if visited else "before"
+    elif fields.get("status") is None:
+        fields.pop("status", None)
+    if "status" in fields:
+        fields["visited"] = fields["status"] == "visited"
+
+    assignments = {key: ("?", [value]) for key, value in fields.items()}
+    active = "visited"
+    if "visited" in fields:
+        active = "TRUE" if fields["visited"] else "FALSE"
+    for key in ("visit_verdict", "visit_note"):
+        if fields.get("visited") is False:
+            assignments[key] = ("NULL", [])
+        elif key in fields:
+            assignments[key] = (f"CASE WHEN {active} THEN ? END", [fields[key]])
+    if fields.get("visited") is False:
+        assignments["visited_at"] = ("NULL", [])
+    elif "visited_at" in fields or fields.get("visited"):
+        supplied = "NULLIF(?, '')" if "visited_at" in fields else "visited_at"
+        params = [fields["visited_at"]] if "visited_at" in fields else []
+        assignments["visited_at"] = (
+            f"CASE WHEN {active} THEN COALESCE({supplied}, ?) END", [*params, fields["updated_at"]],
+        )
+
+    sets = ", ".join(f"{key} = {sql}" for key, (sql, _) in assignments.items())
     owner_clause, owner_params = _owner_where(owner_id)
-    values = [*fields.values(), place_id, *owner_params]
+    values = [value for _, params in assignments.values() for value in params]
+    values.extend([place_id, *owner_params])
     with get_conn() as conn:
         cur = conn.execute(f"UPDATE places SET {sets} WHERE id = ? AND {owner_clause}", values)
         conn.commit()
@@ -1162,6 +1267,7 @@ def delete_place(place_id: str, owner_id: str | None = None) -> bool:
         cur = conn.execute(f"DELETE FROM places WHERE id = ? AND {owner_clause}", [place_id, *owner_params])
         deleted = cur.rowcount > 0
         if deleted:
+            conn.execute("DELETE FROM collection_places WHERE place_id = ?", (place_id,))
             conn.execute("DELETE FROM outbound_clicks WHERE place_id = ?", (place_id,))
             conn.execute("DELETE FROM place_photos WHERE place_id = ?", (place_id,))
             conn.execute("DELETE FROM pin_likes WHERE place_id = ?", (place_id,))
@@ -1180,12 +1286,15 @@ def stats(owner_id: str | None = None) -> dict[str, int]:
             SELECT COUNT(*) AS total,
                    SUM(CASE WHEN status = 'before' THEN 1 ELSE 0 END) AS before,
                    SUM(CASE WHEN status = 'visited' THEN 1 ELSE 0 END) AS visited,
+                   SUM(CASE WHEN visited AND visit_verdict = 'love' THEN 1 ELSE 0 END) AS love,
+                   SUM(CASE WHEN visited AND visit_verdict = 'ok' THEN 1 ELSE 0 END) AS ok,
+                   SUM(CASE WHEN visited AND visit_verdict = 'skip' THEN 1 ELSE 0 END) AS skip,
                    SUM(CASE WHEN is_sample = 1 THEN 1 ELSE 0 END) AS samples
             FROM places WHERE {owner_clause}
             """,
             owner_params,
         ).fetchone()
-    return {key: int(row[key] or 0) for key in ("total", "before", "visited", "samples")}
+    return {key: int(row[key] or 0) for key in ("total", "before", "visited", "samples", "love", "ok", "skip")}
 
 
 def total_places() -> int:
@@ -1618,6 +1727,221 @@ SHARE_TITLE_MAX = 60
 def make_share_slug(length: int = SHARE_SLUG_LENGTH) -> str:
     """추측하기 어려운 짧은 공유 코드. 링크를 아는 사람만 열람할 수 있는 유일한 열쇠다."""
     return "".join(secrets.choice(SHARE_SLUG_ALPHABET) for _ in range(length))
+
+
+# collections는 사용자 폴더이고 shared_collections는 기존 전체 지도·코스 공유다.
+def _folder_row(conn: Connection, collection_id: str, user_id: str | None, *, lock: bool = False):
+    owner, params = _owner_where(user_id, "user_id")
+    suffix = " FOR UPDATE" if lock and conn.dialect == "postgres" else ""
+    return conn.execute(
+        f"SELECT * FROM collections WHERE id = ? AND {owner}{suffix}", [collection_id, *params],
+    ).fetchone()
+
+
+def _begin_folder_write(conn: Connection) -> None:
+    if conn.dialect == "sqlite":
+        conn.execute("BEGIN IMMEDIATE")
+
+
+def create_collection(
+    user_id: str | None, title: str, emoji: str | None = None, *, place_ids: list[str] | None = None,
+) -> dict[str, Any]:
+    now = _now()
+    folder = {"id": f"fd_{uuid.uuid4().hex[:8]}", "user_id": user_id, "title": title,
+              "emoji": emoji, "share_code": None, "created_at": now, "updated_at": now}
+    with get_conn() as conn:
+        _begin_folder_write(conn)
+        if user_id is not None and conn.dialect == "postgres":
+            conn.execute("SELECT id FROM users WHERE id = ? FOR UPDATE", (user_id,))
+        conn.execute(
+            "INSERT INTO collections (id, user_id, title, emoji, created_at, updated_at) "
+            "VALUES (:id, :user_id, :title, :emoji, :created_at, :updated_at)", folder,
+        )
+        if place_ids:
+            _add_folder_places(conn, folder["id"], place_ids, user_id)
+        row = _folder_row(conn, folder["id"], user_id)
+    return dict(row)
+
+
+def get_collection(collection_id: str, user_id: str | None = None) -> dict[str, Any] | None:
+    with get_conn() as conn:
+        row = _folder_row(conn, collection_id, user_id)
+    return dict(row) if row else None
+
+
+def list_collections(user_id: str | None, limit: int = 100) -> list[dict[str, Any]]:
+    owner, params = _owner_where(user_id, "user_id")
+    with get_conn() as conn:
+        rows = conn.execute(
+            f"SELECT * FROM collections WHERE {owner} ORDER BY created_at DESC, id DESC LIMIT ?", [*params, limit],
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def update_collection(collection_id: str, changes: dict[str, Any], user_id: str | None) -> dict[str, Any] | None:
+    fields = {key: value for key, value in changes.items() if key in {"title", "emoji", "share_code"}}
+    if not fields:
+        return get_collection(collection_id, user_id)
+    fields["updated_at"] = _now()
+    owner, params = _owner_where(user_id, "user_id")
+    assignments = ", ".join(f"{key} = ?" for key in fields)
+    with get_conn() as conn:
+        cur = conn.execute(
+            f"UPDATE collections SET {assignments} WHERE id = ? AND {owner}",
+            [*fields.values(), collection_id, *params],
+        )
+        row = _folder_row(conn, collection_id, user_id) if cur.rowcount else None
+    return dict(row) if row else None
+
+
+def delete_collection(collection_id: str, user_id: str | None) -> bool:
+    owner, params = _owner_where(user_id, "user_id")
+    with get_conn() as conn:
+        cur = conn.execute(f"DELETE FROM collections WHERE id = ? AND {owner}", [collection_id, *params])
+        if not cur.rowcount:
+            return False
+        conn.execute("DELETE FROM collection_places WHERE collection_id = ?", (collection_id,))
+    return True
+
+
+def _collection_place_rows(conn: Connection, collection_id: str) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        "SELECT p.* FROM collection_places cp JOIN places p ON p.id = cp.place_id "
+        "WHERE cp.collection_id = ? ORDER BY cp.position, cp.place_id", (collection_id,),
+    ).fetchall()
+    return [_row_to_place(row) for row in rows]
+
+
+def collection_place_rows(collection_id: str) -> list[dict[str, Any]]:
+    with get_conn() as conn:
+        return _collection_place_rows(conn, collection_id)
+
+
+def collection_place_ids(collection_id: str) -> list[str]:
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT place_id FROM collection_places WHERE collection_id = ? ORDER BY position, place_id",
+            (collection_id,),
+        ).fetchall()
+    return [row["place_id"] for row in rows]
+
+
+def collection_add_places(collection_id: str, place_ids: list[str], user_id: str | None) -> int | None:
+    with get_conn() as conn:
+        _begin_folder_write(conn)
+        if not _folder_row(conn, collection_id, user_id, lock=True):
+            return None
+        return _add_folder_places(conn, collection_id, place_ids, user_id)
+
+
+def _add_folder_places(conn: Connection, collection_id: str, place_ids: list[str], user_id: str | None) -> int:
+    owner, params = _owner_where(user_id)
+    place_ids = list(dict.fromkeys(place_ids))
+    if not place_ids:
+        return 0
+    marks = ", ".join("?" for _ in place_ids)
+    lock = " FOR KEY SHARE" if conn.dialect == "postgres" else ""
+    valid = {row["id"] for row in conn.execute(
+        f"SELECT id FROM places WHERE {owner} AND id IN ({marks}){lock}", [*params, *place_ids],
+    ).fetchall()}
+    position = conn.execute(
+        "SELECT COALESCE(MAX(position), -1) + 1 AS next FROM collection_places WHERE collection_id = ?",
+        (collection_id,),
+    ).fetchone()["next"]
+    now = _now()
+    changed = False
+    for place_id in place_ids:
+        if place_id not in valid:
+            continue
+        cur = conn.execute(
+            "INSERT INTO collection_places (collection_id, place_id, position, added_at) "
+            "VALUES (?, ?, ?, ?) ON CONFLICT (collection_id, place_id) DO NOTHING",
+            (collection_id, place_id, position, now),
+        )
+        if cur.rowcount:
+            position += 1
+            changed = True
+    if changed:
+        conn.execute("UPDATE collections SET updated_at = ? WHERE id = ?", (now, collection_id))
+    return len(valid)
+
+
+def collection_remove_place(collection_id: str, place_id: str, user_id: str | None) -> bool:
+    with get_conn() as conn:
+        _begin_folder_write(conn)
+        if not _folder_row(conn, collection_id, user_id, lock=True):
+            return False
+        cur = conn.execute(
+            "DELETE FROM collection_places WHERE collection_id = ? AND place_id = ?", (collection_id, place_id),
+        )
+        if cur.rowcount:
+            conn.execute("UPDATE collections SET updated_at = ? WHERE id = ?", (_now(), collection_id))
+    return True
+
+
+def ensure_collection_share_code(collection_id: str, user_id: str | None) -> dict[str, Any] | None:
+    with get_conn() as conn:
+        _begin_folder_write(conn)
+        row = _folder_row(conn, collection_id, user_id, lock=True)
+        if not row:
+            return None
+        folder = dict(row)
+        if folder["share_code"]:
+            return folder
+        for _ in range(8):
+            code = make_share_slug()
+            now = _now()
+            conn.execute("SAVEPOINT folder_share")
+            try:
+                conn.execute(
+                    "UPDATE collections SET share_code = ?, updated_at = ? WHERE id = ?", (code, now, collection_id),
+                )
+            except Exception as exc:
+                conn.execute("ROLLBACK TO SAVEPOINT folder_share")
+                conn.execute("RELEASE SAVEPOINT folder_share")
+                if not (isinstance(exc, sqlite3.IntegrityError) or getattr(exc, "sqlstate", None) == "23505"):
+                    raise
+                continue
+            conn.execute("RELEASE SAVEPOINT folder_share")
+            return {**folder, "share_code": code, "updated_at": now}
+    raise RuntimeError("폴더 공유 코드를 발급하지 못했습니다.")
+
+
+def get_collection_by_share_code(code: str) -> dict[str, Any] | None:
+    with get_conn() as conn:
+        row = conn.execute("SELECT * FROM collections WHERE share_code = ?", (code.lower(),)).fetchone()
+    return dict(row) if row else None
+
+
+def import_shared_folder(code: str, owner_id: str) -> dict[str, Any] | None:
+    with get_conn() as conn:
+        _begin_folder_write(conn)
+        if conn.dialect == "postgres":
+            conn.execute("SELECT id FROM users WHERE id = ? FOR UPDATE", (owner_id,))
+        lock = " FOR SHARE" if conn.dialect == "postgres" else ""
+        folder = conn.execute(
+            f"SELECT id FROM collections WHERE share_code = ?{lock}", (code.lower(),),
+        ).fetchone()
+        if folder is None:
+            return None
+        places = _collection_place_rows(conn, folder["id"])
+        existing = {row["canonical_place_key"] for row in conn.execute(
+            "SELECT canonical_place_key FROM places WHERE owner_id = ? AND is_sample = 0", (owner_id,),
+        ).fetchall() if row["canonical_place_key"]}
+        created = []
+        for place in places:
+            key = place["canonical_place_key"]
+            if key and key in existing:
+                continue
+            public_fields = (
+                "canonical_place_key", "name", "region", "address", "category", "menus", "summary",
+                "ai_summary", "tags", "lat", "lng", "coord_accuracy", "source_url", "source_platform", "station",
+            )
+            created.append(_insert(conn, {
+                **{field: place[field] for field in public_fields}, "owner_id": owner_id,
+            }, commit=False))
+            existing.add(created[-1]["canonical_place_key"])
+    return {"places": created, "created_count": len(created), "skipped_count": len(places) - len(created)}
 
 
 def _row_to_collection(row: Any) -> dict[str, Any]:

@@ -53,6 +53,10 @@ CREATE TABLE IF NOT EXISTS places (
     note                TEXT,
     rating              INTEGER NOT NULL DEFAULT 0,
     status              TEXT NOT NULL DEFAULT 'before',
+    visited             BOOLEAN NOT NULL DEFAULT FALSE,
+    visited_at          TEXT,
+    visit_verdict       TEXT,
+    visit_note          TEXT,
     lat                 DOUBLE PRECISION,
     lng                 DOUBLE PRECISION,
     coord_accuracy      TEXT,
@@ -68,6 +72,27 @@ CREATE INDEX IF NOT EXISTS idx_places_owner ON places(owner_id, created_at DESC)
 CREATE INDEX IF NOT EXISTS idx_places_status ON places(status);
 CREATE INDEX IF NOT EXISTS idx_places_created ON places(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_places_canonical ON places(canonical_place_key);
+
+CREATE TABLE IF NOT EXISTS collections (
+    id          TEXT PRIMARY KEY,
+    user_id     TEXT,
+    title       TEXT NOT NULL,
+    emoji       TEXT,
+    share_code  TEXT,
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_collections_share ON collections(share_code);
+CREATE INDEX IF NOT EXISTS idx_collections_user ON collections(user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS collection_places (
+    collection_id TEXT NOT NULL,
+    place_id      TEXT NOT NULL,
+    position      INTEGER NOT NULL DEFAULT 0,
+    added_at      TEXT NOT NULL,
+    PRIMARY KEY (collection_id, place_id)
+);
+CREATE INDEX IF NOT EXISTS idx_collection_places_place ON collection_places(place_id);
 
 CREATE TABLE IF NOT EXISTS shared_collections (
     id             TEXT PRIMARY KEY,

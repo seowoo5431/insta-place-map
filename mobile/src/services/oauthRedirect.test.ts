@@ -42,14 +42,15 @@ test('네이버 인가 URL: code 흐름 + state(필수)', () => {
   assert.equal(query.get('redirect_uri'), 'pinmap://auth/naver');
 });
 
-test('구글 인가 URL: id_token 흐름 + openid scope·nonce', () => {
+test('구글 인가 URL: code 흐름 + openid scope·nonce', () => {
   const url = buildAuthorizeUrl('google', { ...PARAMS, redirectUri: 'pinmap://auth/google' });
   assert.ok(url.startsWith(`${AUTHORIZE_ENDPOINTS.google}?`));
   const query = queryOf(url);
-  assert.equal(query.get('response_type'), 'id_token');
+  assert.equal(query.get('response_type'), 'code');
+  assert.equal(query.get('state'), 'state-abc');
   assert.equal(query.get('scope'), 'openid email profile');
   assert.equal(query.get('nonce'), 'state-abc');
-  // 구글은 code 교환을 하지 않으므로 앱에 시크릿이 필요 없다.
+  // 서버에서 코드를 교환하므로 앱 인가 URL에는 시크릿이 없다.
   assert.equal(query.get('client_secret'), null);
 });
 

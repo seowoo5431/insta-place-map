@@ -29,7 +29,7 @@ if str(ROOT) not in sys.path:
 
 PLACE_COLUMNS = [
     "id", "owner_id", "canonical_place_key", "name", "region", "address", "category", "menus",
-    "summary", "ai_summary", "tags", "note", "rating", "status", "lat", "lng", "coord_accuracy", "source_url",
+    "summary", "ai_summary", "tags", "note", "rating", "status", "visited", "visited_at", "visit_verdict", "visit_note", "lat", "lng", "coord_accuracy", "source_url",
     "source_text", "station", "is_sample", "created_at", "updated_at",
 ]
 USER_COLUMNS = ["id", "provider", "provider_sub", "email", "display_name", "created_at"]
@@ -48,6 +48,12 @@ def read_sqlite(path: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]
         for row in conn.execute("SELECT * FROM places ORDER BY created_at"):
             keys = row.keys()
             item = {column: (row[column] if column in keys else None) for column in PLACE_COLUMNS}
+            item["visited"] = bool(item.get("visited")) or item["status"] == "visited"
+            item["status"] = "visited" if item["visited"] else "before"
+            if item["visited"]:
+                item["visited_at"] = item["visited_at"] or item["updated_at"] or item["created_at"]
+            else:
+                item.update(visited_at=None, visit_verdict=None, visit_note=None)
             for key in ("menus", "tags", "ai_summary"):
                 if isinstance(item.get(key), str):
                     try:

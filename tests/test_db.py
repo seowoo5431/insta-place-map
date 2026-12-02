@@ -85,8 +85,8 @@ def test_legacy_sqlite_db_gets_owner_and_key_columns(tmp_path, monkeypatch):
     conn.executescript(LEGACY_SCHEMA)
     conn.execute(
         """
-        INSERT INTO places (id, name, region, category, created_at, updated_at)
-        VALUES ('pl_old', '어니언 성수', '성수동', '카페', '2026-11-01T10:00:00+09:00', '2026-11-01T10:00:00+09:00')
+        INSERT INTO places (id, name, region, category, status, created_at, updated_at)
+        VALUES ('pl_old', '어니언 성수', '성수동', '카페', 'visited', '2026-11-01T10:00:00+09:00', '2026-11-01T10:00:00+09:00')
         """
     )
     conn.commit()
@@ -101,6 +101,10 @@ def test_legacy_sqlite_db_gets_owner_and_key_columns(tmp_path, monkeypatch):
         row = conn.execute("SELECT owner_id, canonical_place_key FROM places WHERE id = 'pl_old'").fetchone()
     assert row["owner_id"] is None  # 기존 로컬 데이터는 익명(체험) 범위에 남는다
     assert row["canonical_place_key"] == "norm:어니언성수:성수동"
+    place = db.get_place("pl_old")
+    assert place["visited"] is True and place["visited_at"] == "2026-11-01T10:00:00+09:00"
+    assert {"visited", "visited_at", "visit_verdict", "visit_note"} <= columns
+    assert _columns(path, "collections") and _columns(path, "collection_places")
 
 
 def _columns(path: Path, table: str):
@@ -215,6 +219,8 @@ class _ShimConnection:
 
     def execute(self, sql: str, params=None) -> _ShimCursor:
         converted = re.sub(r"%\(([A-Za-z_][A-Za-z0-9_]*)\)s", r":\1", sql).replace("%s", "?")
+        # SQLite 대역에서는 PostgreSQL의 행 잠금 구문을 제거한다.
+        converted = re.sub(r" FOR (?:KEY SHARE|SHARE|UPDATE)$", "", converted)
         cursor = self._raw.execute(converted) if params is None else self._raw.execute(converted, params)
         return _ShimCursor(cursor)
 
@@ -286,7 +292,15 @@ def test_postgres_code_path_crud_and_rankings(postgres_shim):
     assert items[0]["save_count"] == 2
     assert items[0]["user_count"] == 1
 
+    stamped = db.update_place(place["id"], {"visited": True, "visit_verdict": "ok"}, user["id"])
+    assert stamped["visited"] is True and stamped["visit_verdict"] == "ok"
+    folder = db.create_collection(user["id"], "PG 폴더", place_ids=[place["id"]])
+    shared = db.ensure_collection_share_code(folder["id"], user["id"])
+    assert db.collection_place_ids(folder["id"]) == [place["id"]]
+    assert db.import_shared_folder(shared["share_code"], user["id"])["skipped_count"] == 1
+    assert db.delete_collection(folder["id"], user["id"])
+
     deleted = db.delete_user(user["id"])
-    assert deleted == {"places_deleted": 2, "collections_deleted": 0, "parties_deleted": 0, "users_deleted": 1}
+    assert deleted == {"places_deleted": 2, "collections_deleted": 0, "parties_deleted": 0, "users_deleted": 1, "folders_deleted": 0}
     assert db.get_user(user["id"]) is None
     assert db.rankings() == []

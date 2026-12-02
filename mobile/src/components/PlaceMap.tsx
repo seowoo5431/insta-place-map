@@ -5,7 +5,7 @@ import * as Location from 'expo-location';
 import Constants from 'expo-constants';
 import { Ionicons } from '@expo/vector-icons';
 
-import type { Place } from '../api/types';
+import type { Place, PlacePhoto } from '../api/types';
 import { colors, radius, shadow, spacing, typography } from '../theme';
 import { useMotionSettings } from '../hooks/useMotionSettings';
 import { photoUri, primaryPhoto } from '../utils/photos';
@@ -33,9 +33,12 @@ function googleMapsKey(): string | null {
   return extra?.googleMapsApiKey?.trim() || null;
 }
 
-export interface PlaceMapProps {
-  places: Place[];
-  onSelect: (place: Place) => void;
+export type MapPinPlace = Pick<Place, 'id' | 'name' | 'lat' | 'lng' | 'category'> &
+  Partial<Pick<Place, 'visited' | 'status'>> & { photos?: Pick<PlacePhoto, 'url'>[] };
+
+export interface PlaceMapProps<T extends MapPinPlace = Place> {
+  places: T[];
+  onSelect: (place: T) => void;
   selectedId?: string | null;
   /** 지도 위 컨트롤(내 위치·전체 보기)을 띄울 하단 여백. 홈은 시트 높이만큼 비운다. */
   controlsBottom?: number;
@@ -57,7 +60,7 @@ export interface PlaceMapProps {
  * 처음부터 끄면 iOS 에서 빈 마커로 남는 경우가 있고, 계속 켜 두면 스크롤할 때마다
  * 뷰를 다시 그려 지도가 버벅인다. 선택이 바뀌면 `key` 가 달라져 새로 그린다.
  */
-function PinMarker({
+function PinMarker<T extends MapPinPlace>({
   place,
   active,
   dimmed,
@@ -65,12 +68,12 @@ function PinMarker({
   photoUriValue,
   onSelect,
 }: {
-  place: Place;
+  place: T;
   active: boolean;
   dimmed: boolean;
   showLabel: boolean;
   photoUriValue: string | null;
-  onSelect: (place: Place) => void;
+  onSelect: (place: T) => void;
 }) {
   const [tracks, setTracks] = useState(true);
   useEffect(() => {
@@ -90,7 +93,7 @@ function PinMarker({
     >
       <MapPin
         label={place.name}
-        status={place.status}
+        status={place.visited ? 'visited' : (place.status ?? 'before')}
         category={place.category}
         active={active}
         showLabel={showLabel}
@@ -133,7 +136,7 @@ function ClusterMarker({ cluster, onPress }: { cluster: PinCluster; onPress: () 
  * - 멀리서 보면 가까운 핀을 `+N` 배지로 묶고, 누르면 그 일대로 부드럽게 줌인한다.
  * - 핀을 누르면 그 위치로 지도가 부드럽게 이동한다(선택 핀은 배지에 숨기지 않는다).
  */
-export function PlaceMap({
+export function PlaceMap<T extends MapPinPlace>({
   places,
   onSelect,
   selectedId = null,
@@ -141,7 +144,7 @@ export function PlaceMap({
   onPressBackground,
   photoBaseUrl = '',
   autoFitKey,
-}: PlaceMapProps) {
+}: PlaceMapProps<T>) {
   const mapRef = useRef<MapView | null>(null);
   // 동작 줄이기·사용자 토글이 켜져 있으면 지도 이동은 애니메이션 없이 즉시 끝낸다.
   const { animated: motionOn } = useMotionSettings();
@@ -185,7 +188,7 @@ export function PlaceMap({
 
   /** 핀을 누르면 그 자리로 부드럽게 이동하고, 선택 핀은 배지보다 위에 남긴다. */
   const selectPlace = useCallback(
-    (place: Place) => {
+    (place: T) => {
       onSelect(place);
       const delta = Math.min(FOCUS_MAX_DELTA, Math.max(FOCUS_MIN_DELTA, viewport.latitudeDelta * 0.5));
       mapRef.current?.animateToRegion(
@@ -277,7 +280,7 @@ export function PlaceMap({
           return (
             <PinMarker
               // 선택이 바뀌면 마커를 새로 그린다(스냅숏을 다시 뜨게 하는 가장 확실한 방법).
-              key={`${place.id}:${active ? 'on' : 'off'}`}
+              key={`${place.id}:${active ? 'on' : 'off'}:${place.visited ? 'visited' : (place.status ?? 'before')}`}
               place={place}
               active={active}
               dimmed={Boolean(selectedId) && !active}

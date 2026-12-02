@@ -164,3 +164,13 @@ export function parseInviteDeepLink(raw: string | null | undefined): InviteDeepL
   if (!party && !referral) return null;
   return { party, referral };
 }
+
+export function buildFolderDeepLink(code: string): string {
+  return `pinmap://f/${code.trim().toLowerCase()}`;
+}
+
+export function parseFolderDeepLink(raw: string | null | undefined): { code: string } | null {
+  const link = /^(?:pinmap:\/{0,3}|https?:\/\/[^/?#]+\/)f\/([a-z0-9]{8})\/?(?:[?#].*)?$/i.exec((raw ?? '').trim());
+  const code = normalizeSlug(link?.[1]);
+  return code ? { code } : null;
+}

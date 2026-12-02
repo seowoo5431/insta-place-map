@@ -9,7 +9,7 @@
  * - `URL`·`URLSearchParams` 는 React Native 구현이 불완전해 쓰지 않고 문자열로 직접 다룬다.
  *   그래서 이 파일은 react-native import 없이 node:test 에서 그대로 검사할 수 있다.
  * - React Native 딥링크는 iOS·Android 모두 `pinmap://auth/kakao?code=…` 형태로 온다.
- *   구글은 암시적 흐름이라 토큰이 프래그먼트(`#id_token=…`)로 온다.
+ *   구글은 서버에서 코드를 교환한 뒤 쿼리로 ID 토큰을 돌려준다.
  */
 
 export type SocialProvider = 'kakao' | 'naver' | 'google';
@@ -30,7 +30,7 @@ export const AUTHORIZE_ENDPOINTS: Record<SocialProvider, string> = {
   google: 'https://accounts.google.com/o/oauth2/v2/auth',
 };
 
-/** 앱이 돌려받을 딥링크 주소. 카카오·네이버 콘솔의 Redirect URI 에 그대로 등록한다. */
+/** 서버 브릿지에서 앱으로 연결하는 딥링크 주소. */
 export function buildAuthRedirectUri(scheme: string, provider: SocialProvider): string {
   return `${(scheme || 'pinmap').trim()}://auth/${provider}`;
 }
@@ -49,7 +49,7 @@ export interface AuthorizeUrlParams {
   redirectUri: string;
   /** CSRF 대조용 값. 돌아온 딥링크의 state 와 같아야 한다. */
   state: string;
-  /** 구글 id_token 흐름에서 한 번만 쓰는 값. */
+  /** 구글 인가 요청에서 한 번만 쓰는 값. */
   nonce?: string;
 }
 
@@ -57,8 +57,8 @@ export interface AuthorizeUrlParams {
  * 인가 URL.
  *
  * - 카카오·네이버: `response_type=code` → 앱이 code 를 받아 서버가 토큰 교환.
- *   (REST 키·클라이언트 시크릿은 앱에 두지 않는다.)
- * - 구글: `response_type=id_token` → 앱이 id_token 을 받아 기존 `/api/auth/google` 로 검증.
+ *   클라이언트 시크릿은 서버에 둔다.
+ * - 구글: 서버의 HTTPS 콜백이 코드를 교환하고 ID 토큰을 앱에 돌려준다.
  */
 export function buildAuthorizeUrl(provider: SocialProvider, params: AuthorizeUrlParams): string {
   const common = {
@@ -68,7 +68,7 @@ export function buildAuthorizeUrl(provider: SocialProvider, params: AuthorizeUrl
   if (provider === 'google') {
     const query = encodeQuery({
       ...common,
-      response_type: 'id_token',
+      response_type: 'code',
       scope: 'openid email profile',
       state: params.state,
       nonce: params.nonce ?? params.state,
@@ -85,7 +85,7 @@ export interface AuthRedirect {
   code: string | null;
   /** 돌아온 state(요청 때와 같아야 한다) */
   state: string | null;
-  /** 구글 id_token(프래그먼트로 온다) */
+  /** 구글 ID 토큰 */
   idToken: string | null;
   /** 사용자가 로그인 창을 닫으면 `access_denied` 가 온다(취소로 다룬다). */
   error: string | null;
@@ -128,7 +128,7 @@ export function parseAuthRedirect(raw: string | null | undefined, expected?: Soc
   const queryIndex = beforeHash.indexOf('?');
   const query = queryIndex === -1 ? '' : beforeHash.slice(queryIndex + 1);
 
-  // 쿼리보다 프래그먼트(구글 id_token)를 우선한다.
+  // 이전 빌드의 구글 콜백은 프래그먼트로 받을 수 있다.
   const params = { ...readParams(query), ...readParams(fragment) };
   const text = (key: string): string | null => {
     const found = (params[key] ?? '').trim();

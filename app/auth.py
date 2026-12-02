@@ -35,6 +35,7 @@ DEFAULT_TOKEN_TTL = 7 * 24 * 3600  # 7일
 
 APPLE_JWKS_URL = "https://appleid.apple.com/auth/keys"
 APPLE_ISSUER = "https://appleid.apple.com"
+GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
 GOOGLE_JWKS_URL = "https://www.googleapis.com/oauth2/v3/certs"
 GOOGLE_ISSUERS = {"accounts.google.com", "https://accounts.google.com"}
 
@@ -47,7 +48,9 @@ NAVER_USERINFO_URL = "https://openapi.naver.com/v1/nid/me"
 
 # 소셜 로그인 설정 키(비밀키는 절대 응답에 내보내지 않는다 — `auth_provider_status()`는 bool만 준다).
 APPLE_CLIENT_ID_ENV = "PINMAP_APPLE_CLIENT_ID"
-GOOGLE_CLIENT_ID_ENV = "PINMAP_GOOGLE_CLIENT_ID"
+GOOGLE_CLIENT_ID_ENV = "GOOGLE_CLIENT_ID"
+GOOGLE_LEGACY_CLIENT_ID_ENV = "PINMAP_GOOGLE_CLIENT_ID"
+GOOGLE_CLIENT_SECRET_ENV = "GOOGLE_CLIENT_SECRET"
 KAKAO_CLIENT_ID_ENV = "KAKAO_REST_API_KEY"
 KAKAO_CLIENT_SECRET_ENV = "KAKAO_CLIENT_SECRET"
 NAVER_CLIENT_ID_ENV = "NAVER_CLIENT_ID"
@@ -382,7 +385,7 @@ def verify_google_identity_token(token: str, *, now: datetime | None = None) -> 
     if claims.get("iss") not in GOOGLE_ISSUERS:
         raise AuthError("invalid_token", "Google 로그인 토큰 발급자가 올바르지 않아요.")
     _check_claims(claims, now=now)
-    audience = (os.environ.get("PINMAP_GOOGLE_CLIENT_ID") or "").strip()
+    audience = _google_client_id()
     if audience and claims.get("aud") != audience:
         raise AuthError("invalid_token", "이 앱의 Google 로그인 토큰이 아니에요.")
     if not claims.get("sub"):
@@ -406,8 +409,12 @@ def apple_configured() -> bool:
     return bool(_env_value(APPLE_CLIENT_ID_ENV))
 
 
+def _google_client_id() -> str:
+    return _env_value(GOOGLE_CLIENT_ID_ENV, GOOGLE_LEGACY_CLIENT_ID_ENV)
+
+
 def google_configured() -> bool:
-    return bool(_env_value(GOOGLE_CLIENT_ID_ENV))
+    return bool(_google_client_id())
 
 
 def kakao_configured() -> bool:
@@ -485,6 +492,27 @@ def _oauth_input(code: str | None, redirect_uri: str | None, access_token: str |
         f"{provider_label} 로그인에는 인가 코드(code)나 액세스 토큰(access_token)이 필요해요.",
         status_code=400,
     )
+
+
+def exchange_google_code(code: str, redirect_uri: str, code_verifier: str | None = None) -> str:
+    """구글 인가 코드를 ID 토큰으로 교환한다."""
+    client_id = _google_client_id()
+    secret = _env_value(GOOGLE_CLIENT_SECRET_ENV)
+    _require_config("google", "구글", bool(client_id and secret))
+    data = {
+        "grant_type": "authorization_code",
+        "client_id": client_id,
+        "client_secret": secret,
+        "redirect_uri": redirect_uri,
+        "code": code,
+    }
+    if code_verifier:
+        data["code_verifier"] = code_verifier
+    response = _call("구글", "POST", GOOGLE_TOKEN_URL, data=data)
+    token = (_json_object(response) or {}).get("id_token")
+    if response.status_code >= 400 or not isinstance(token, str) or not token.strip():
+        raise AuthError("invalid_token", "구글 로그인 인가 코드를 확인할 수 없어요. 다시 로그인해 주세요.")
+    return token.strip()
 
 
 def exchange_kakao_code(code: str, redirect_uri: str) -> str:

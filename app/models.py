@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from .db import CATEGORIES, CATEGORY_ALIASES
 from .services import capture
@@ -120,6 +120,16 @@ class PlaceUpdate(BaseModel):
     note: str | None = Field(default=None, max_length=200)
     rating: int | None = Field(default=None, ge=0, le=5)
     status: Literal["before", "visited"] | None = None
+    visited: bool | None = None
+    visited_at: str | None = None
+    visit_verdict: Literal["love", "ok", "skip"] | None = None
+    visit_note: str | None = Field(default=None, max_length=120)
+
+    @field_validator("visit_note", "visited_at", mode="before")
+    @classmethod
+    def _clean_visit_text(cls, value: Any) -> Any:
+        return (value.strip() or None) if isinstance(value, str) else value
+
     lat: float | None = Field(default=None, ge=-90, le=90)
     lng: float | None = Field(default=None, ge=-180, le=180)
     coord_accuracy: Literal["exact", "approx", "manual"] | None = None
@@ -285,11 +295,20 @@ class AppleLoginRequest(BaseModel):
 
 
 class GoogleLoginRequest(BaseModel):
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
 
-    id_token: str = Field(min_length=10, max_length=8192)
+    id_token: str | None = Field(default=None, min_length=10, max_length=8192)
+    code: str | None = Field(default=None, min_length=1, max_length=4096)
+    redirect_uri: str | None = Field(default=None, min_length=1, max_length=2000)
+    code_verifier: str | None = Field(default=None, min_length=1, max_length=128)
     display_name: str | None = Field(default=None, max_length=60)
     email: str | None = Field(default=None, max_length=200)
+
+    @model_validator(mode="after")
+    def _credential_required(self) -> Self:
+        if self.id_token is None and (self.code is None or self.redirect_uri is None):
+            raise ValueError("id_token 또는 code와 redirect_uri가 필요해요.")
+        return self
 
 
 class GuestLoginRequest(BaseModel):
@@ -615,3 +634,23 @@ class QuickLoginRequest(BaseModel):
     email: str | None = Field(default=None, max_length=200)
     invite_code: str | None = Field(default=None, max_length=20)
     party_code: str | None = Field(default=None, max_length=20)
+
+
+class FolderUpdate(BaseModel):
+    title: str | None = Field(default=None, max_length=40)
+    emoji: str | None = Field(default=None, min_length=1, max_length=8)
+
+    @field_validator("title", "emoji", mode="before")
+    @classmethod
+    def _trim(cls, value: Any) -> Any:
+        return value.strip() if isinstance(value, str) else value
+
+
+class FolderCreate(FolderUpdate):
+    title: str = Field(max_length=40)
+    place_ids: list[str] = Field(default_factory=list, max_length=500)
+
+
+class FolderPlaces(BaseModel):
+    place_ids: list[str] = Field(default_factory=list, max_length=500)
+    place_id: str | None = None

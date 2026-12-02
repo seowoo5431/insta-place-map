@@ -7,6 +7,13 @@ import type {
   CaptureExtractResponse,
   CaptureImageInput,
   Category,
+  MapFolder,
+  MapFolderItem,
+  SharedFolder,
+  FolderShare,
+  FolderImportResponse,
+  FolderCreatePayload,
+  FolderUpdatePayload,
   CloneCollectionResponse,
   CourseRecommendInput,
   CourseRecommendResponse,
@@ -202,6 +209,17 @@ export interface ApiClient {
   searchPlaces(q: string, limit?: number, options?: RequestOptions): Promise<PlaceSearchResponse>;
   recommendations(mood?: string | null, limit?: number, options?: RequestOptions): Promise<RecommendationsResponse>;
   rankings(query?: RankingsQuery, options?: RequestOptions): Promise<RankingsResponse>;
+  listFolders(): Promise<{ items: MapFolder<MapFolderItem>[]; total: number }>;
+  getFolder(id: string): Promise<MapFolder>;
+  createFolder(payload: FolderCreatePayload): Promise<MapFolder>;
+  updateFolder(id: string, payload: FolderUpdatePayload): Promise<MapFolder>;
+  deleteFolder(id: string): Promise<{ deleted: boolean; id: string }>;
+  addFolderPlaces(id: string, places: string[] | { place_id: string } | { place_ids: string[] }): Promise<MapFolder>;
+  removeFolderPlace(id: string, placeId: string): Promise<MapFolder>;
+  shareFolder(id: string): Promise<FolderShare>;
+  unshareFolder(id: string): Promise<MapFolder>;
+  getSharedFolder(code: string, viewerKey?: string | null): Promise<SharedFolder>;
+  importSharedFolder(code: string): Promise<FolderImportResponse>;
   /** 랭킹 항목을 내 지도에 1탭으로 담는다(멱등: 이미 있으면 `created=false`). */
   saveFromRanking(key: string, options?: RequestOptions): Promise<RankingSaveResponse>;
   /** 내 지도·코스를 공유 링크로 만든다. */
@@ -303,6 +321,9 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
   function currentToken(): string | null {
     return accessToken ?? options.tokenProvider?.() ?? null;
   }
+
+  const folderPath = (id: string) => `/api/folders/${encodeURIComponent(id)}`;
+  const sharedFolderPath = (code: string) => `/api/shared-folders/${encodeURIComponent(code)}`;
 
   async function request<T>(
     path: string,
@@ -490,6 +511,21 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         method: 'POST',
         signal: opts?.signal,
       }),
+    listFolders: () => request('/api/folders'),
+    getFolder: (id) => request(folderPath(id)),
+    createFolder: (body) => request('/api/folders', { method: 'POST', body }),
+    updateFolder: (id, body) => request(folderPath(id), { method: 'PATCH', body }),
+    deleteFolder: (id) => request(folderPath(id), { method: 'DELETE' }),
+    addFolderPlaces: (id, places) => request(`${folderPath(id)}/places`, {
+      method: 'POST', body: Array.isArray(places) ? { place_ids: places } : places,
+    }),
+    removeFolderPlace: (id, placeId) => request(`${folderPath(id)}/places/${encodeURIComponent(placeId)}`, {
+      method: 'DELETE',
+    }),
+    shareFolder: (id) => request(`${folderPath(id)}/share`, { method: 'POST' }),
+    unshareFolder: (id) => request(`${folderPath(id)}/share`, { method: 'DELETE' }),
+    getSharedFolder: (code, viewerKey) => request(`${sharedFolderPath(code)}${buildQuery({ viewer_key: viewerKey })}`),
+    importSharedFolder: (code) => request(`${sharedFolderPath(code)}/import`, { method: 'POST' }),
     createCollection: (payload, opts) =>
       request<SharedCollection>('/api/collections', {
         method: 'POST',

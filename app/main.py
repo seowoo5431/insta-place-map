@@ -11,15 +11,16 @@ from contextlib import asynccontextmanager
 from datetime import date
 from pathlib import Path
 from typing import Annotated, Any
+from urllib.parse import urlencode
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, auth, db, invite_page, legal, privacy, share_page
+from . import __version__, auth, db, folder_page, invite_page, legal, privacy, share_page
 from .models import (
     PARTY_THEMES,
     AdFreeVerifyRequest,
@@ -28,6 +29,9 @@ from .models import (
     CaptureExtractRequest,
     CourseRecommendRequest,
     ExtractRequest,
+    FolderCreate,
+    FolderPlaces,
+    FolderUpdate,
     GoogleLoginRequest,
     GuestLoginRequest,
     KakaoLoginRequest,
@@ -293,8 +297,11 @@ def login_apple(payload: AppleLoginRequest) -> dict[str, Any]:
 
 @app.post("/api/auth/google", tags=["auth"])
 def login_google(payload: GoogleLoginRequest) -> dict[str, Any]:
-    """Google 로그인(안드로이드/갤럭시). id_token 검증 후 자체 액세스 토큰 발급."""
-    claims = auth.verify_google_identity_token(payload.id_token)
+    """구글 ID 토큰을 검증하고 앱 토큰을 발급한다."""
+    token = payload.id_token
+    if token is None:
+        token = auth.exchange_google_code(payload.code or "", payload.redirect_uri or "", payload.code_verifier)
+    claims = auth.verify_google_identity_token(token)
     user = db.upsert_user(
         "google",
         str(claims["sub"]),
@@ -409,6 +416,36 @@ def quick_login(payload: QuickLoginRequest) -> dict[str, Any]:
         )
     user = result["user"]
     return {**result, **_welcome_extras(user, payload.invite_code, payload.party_code)}
+
+
+@app.get("/api/auth/{provider}/callback", tags=["auth"])
+def auth_callback(provider: str, request: Request) -> RedirectResponse:
+    if provider not in {"kakao", "naver", "google"}:
+        raise api_error(404, "unknown_provider", "지원하지 않는 로그인 제공자예요.")
+    query = request.url.query
+    code = request.query_params.get("code")
+    if provider == "google" and code and "error" not in request.query_params:
+        # 콘솔에 등록한 주소와 정확히 같아야 한다. Render 는 RENDER_EXTERNAL_URL 을 주므로
+        # 프록시 뒤에서도 https 주소가 나온다(테스트·로컬은 request.base_url).
+        public_base = (
+            os.environ.get("PINMAP_PUBLIC_BASE_URL")
+            or os.environ.get("RENDER_EXTERNAL_URL")
+            or str(request.base_url)
+        ).rstrip("/")
+        redirect_uri = (os.environ.get("GOOGLE_REDIRECT_URI") or "").strip()
+        if not redirect_uri:
+            redirect_uri = f"{public_base}/api/auth/google/callback"
+        try:
+            token = auth.exchange_google_code(code, redirect_uri)
+            params = {"id_token": token}
+        except auth.AuthError as error:
+            params = {"error": error.code, "error_description": error.message}
+        state = request.query_params.get("state")
+        if state is not None:
+            params["state"] = state
+        query = urlencode(params)
+    target = f"pinmap://auth/{provider}" + (f"?{query}" if query else "")
+    return RedirectResponse(target, status_code=302, headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/auth/me", tags=["auth"])
@@ -1357,6 +1394,183 @@ def clone_collection(
         "message": message,
         "places": [place_view(place) for place in result["places"]],
     }
+
+
+# 사용자 폴더와 공개 공유
+def _require_folder(folder: dict[str, Any] | None) -> dict[str, Any]:
+    if folder is None:
+        raise api_error(404, "folder_not_found", "공유 폴더를 찾을 수 없어요.")
+    return folder
+
+
+def _folder_links(folder: dict[str, Any], request: Request) -> dict[str, Any]:
+    code = folder["share_code"]
+    return {
+        "share_code": code,
+        "share_url": f"{str(request.base_url).rstrip('/')}/f/{code}" if code else None,
+        "deep_link": f"pinmap://f/{code}" if code else None,
+    }
+
+
+def _folder_view(folder: dict[str, Any], request: Request, *, preview: bool = False) -> dict[str, Any]:
+    places = db.collection_place_rows(folder["id"])
+    shown = places[:3] if preview else places
+    photos = db.photos_for_places(place["id"] for place in shown)
+    if preview:
+        items = [
+            {**{key: place[key] for key in ("id", "name", "category", "region", "lat", "lng")},
+             "photos": photos.get(place["id"], [])}
+            for place in shown
+        ]
+    else:
+        items = [place_view(place, photos.get(place["id"], [])) for place in shown]
+    return {
+        **{key: folder[key] for key in ("id", "title", "emoji", "created_at", "updated_at")},
+        **_folder_links(folder, request),
+        "place_count": len(places),
+        "place_ids": [place["id"] for place in places],
+        "items": items,
+    }
+
+
+@app.get("/api/folders", tags=["folders"])
+def list_folders(request: Request, ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, Any]:
+    items = [_folder_view(folder, request, preview=True) for folder in db.list_collections(ctx.owner_id)]
+    return {"items": items, "total": len(items)}
+
+
+@app.post("/api/folders", status_code=201, tags=["folders"])
+def create_folder(
+    payload: FolderCreate, request: Request, ctx: Annotated[auth.AuthContext, Depends(auth_context)],
+) -> dict[str, Any]:
+    if not payload.title:
+        raise api_error(400, "empty_title", "폴더 이름을 입력해 주세요.")
+    folder = db.create_collection(ctx.owner_id, payload.title, payload.emoji, place_ids=payload.place_ids)
+    return _folder_view(folder, request)
+
+
+@app.get("/api/folders/{folder_id}", tags=["folders"])
+def get_folder(
+    folder_id: str, request: Request, ctx: Annotated[auth.AuthContext, Depends(auth_context)],
+) -> dict[str, Any]:
+    return _folder_view(_require_folder(db.get_collection(folder_id, ctx.owner_id)), request)
+
+
+@app.patch("/api/folders/{folder_id}", tags=["folders"])
+def update_folder(
+    folder_id: str, payload: FolderUpdate, request: Request, ctx: Annotated[auth.AuthContext, Depends(auth_context)],
+) -> dict[str, Any]:
+    _require_folder(db.get_collection(folder_id, ctx.owner_id))
+    changes = payload.model_dump(exclude_unset=True)
+    if "title" in changes and not changes["title"]:
+        raise api_error(400, "empty_title", "폴더 이름을 입력해 주세요.")
+    return _folder_view(_require_folder(db.update_collection(folder_id, changes, ctx.owner_id)), request)
+
+
+@app.delete("/api/folders/{folder_id}", tags=["folders"])
+def delete_folder(folder_id: str, ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, Any]:
+    if not db.delete_collection(folder_id, ctx.owner_id):
+        _require_folder(None)
+    return {"deleted": True, "id": folder_id}
+
+
+@app.post("/api/folders/{folder_id}/places", tags=["folders"])
+def add_folder_places(
+    folder_id: str, payload: FolderPlaces, request: Request, ctx: Annotated[auth.AuthContext, Depends(auth_context)],
+) -> dict[str, Any]:
+    place_ids = [*payload.place_ids, *([payload.place_id] if payload.place_id else [])]
+    valid = db.collection_add_places(folder_id, place_ids, ctx.owner_id)
+    if valid is None:
+        _require_folder(None)
+    if not valid:
+        raise api_error(400, "no_places", "내 지도에 저장된 장소를 골라 주세요.")
+    return get_folder(folder_id, request, ctx)
+
+
+@app.delete("/api/folders/{folder_id}/places/{place_id}", tags=["folders"])
+def remove_folder_place(
+    folder_id: str, place_id: str, request: Request, ctx: Annotated[auth.AuthContext, Depends(auth_context)],
+) -> dict[str, Any]:
+    if not db.collection_remove_place(folder_id, place_id, ctx.owner_id):
+        _require_folder(None)
+    return get_folder(folder_id, request, ctx)
+
+
+@app.post("/api/folders/{folder_id}/share", tags=["folders"])
+def share_folder(
+    folder_id: str, request: Request, ctx: Annotated[auth.AuthContext, Depends(auth_context)],
+) -> dict[str, Any]:
+    folder = _require_folder(db.ensure_collection_share_code(folder_id, ctx.owner_id))
+    links = _folder_links(folder, request)
+    count = len(db.collection_place_ids(folder_id))
+    title, emoji = folder["title"], folder["emoji"]
+    return {
+        **links, "place_count": count, "title": title, "emoji": emoji,
+        "share_text": f"땅콩 · {emoji or ''}{title} 폴더 ({count}곳)\n{links['share_url']}",
+    }
+
+
+@app.delete("/api/folders/{folder_id}/share", tags=["folders"])
+def unshare_folder(
+    folder_id: str, request: Request, ctx: Annotated[auth.AuthContext, Depends(auth_context)],
+) -> dict[str, Any]:
+    folder = _require_folder(db.update_collection(folder_id, {"share_code": None}, ctx.owner_id))
+    return _folder_view(folder, request)
+
+
+def _shared_folder_items(folder_id: str, viewer_id: str | None = None) -> list[dict[str, Any]]:
+    places = db.collection_place_rows(folder_id)
+    photos = db.photos_for_places(place["id"] for place in places)
+    keys = list({place["canonical_place_key"] for place in places if place["canonical_place_key"]})
+    saved = db.saved_place_ids(keys, viewer_id) if viewer_id else {}
+    items = []
+    for place in places:
+        # 사진 메모도 공개 폴더에서 제외한다.
+        public_photos = [{key: photo[key] for key in ("id", "url", "width", "height", "created_at")}
+                         for photo in photos.get(place["id"], [])]
+        items.append({
+            **{key: place[key] for key in ("name", "region", "address", "category", "summary",
+                                           "ai_summary", "tags", "lat", "lng")},
+            "menu": place["menus"],
+            "coord": place["coord_accuracy"],
+            "photos": public_photos,
+            "route_links": map_links.route_links(place["name"], place["lat"], place["lng"]),
+            "affiliate": affiliate.place_affiliate(place),
+            **({"already_saved": place["canonical_place_key"] in saved} if viewer_id else {}),
+        })
+    return items
+
+
+@app.get("/api/shared-folders/{code}", tags=["folders"])
+def get_shared_folder(
+    code: str, ctx: Annotated[auth.AuthContext, Depends(optional_auth_context)],
+) -> dict[str, Any]:
+    folder = _require_folder(db.get_collection_by_share_code(code))
+    items = _shared_folder_items(folder["id"], ctx.owner_id)
+    return {"title": folder["title"], "emoji": folder["emoji"], "place_count": len(items),
+            "items": items, "shared_by": None}
+
+
+@app.post("/api/shared-folders/{code}/import", tags=["folders"])
+def import_shared_folder(
+    code: str, ctx: Annotated[auth.AuthContext, Depends(auth_context)],
+) -> dict[str, Any]:
+    user = require_user(ctx)
+    result = db.import_shared_folder(code, user["id"])
+    if result is None:
+        raise api_error(404, "folder_not_found", "공유 폴더를 찾을 수 없어요.")
+    created, skipped = result["created_count"], result["skipped_count"]
+    return {**result, "total": created + skipped, "message": f"{created}곳을 담았어요 ({skipped}곳은 이미 있어요)",
+            "places": [place_view(place, []) for place in result["places"]]}
+
+
+@app.get("/f/{code}", response_class=HTMLResponse, include_in_schema=False)
+def folder_landing(code: str, request: Request) -> HTMLResponse:
+    folder = db.get_collection_by_share_code(code)
+    base_url = str(request.base_url)
+    if folder is None:
+        return HTMLResponse(share_page.render_missing_page(base_url), status_code=404)
+    return HTMLResponse(folder_page.render_folder_page(folder, _shared_folder_items(folder["id"]), base_url))
 
 
 # --------------------------------------------------------------------------- #

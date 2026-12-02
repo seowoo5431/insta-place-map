@@ -1,12 +1,12 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import type { Place } from '../api/types';
+import type { MapPinPlace } from './PlaceMap';
 import { colors, radius, spacing, typography } from '../theme';
 import { MapPin, MAP_PIN_MAX_WIDTH, MAP_PIN_TIP_OFFSET_Y } from './MapPin';
 
-export interface SchematicMapProps {
-  places: Place[];
-  onSelect: (place: Place) => void;
+export interface SchematicMapProps<T extends MapPinPlace> {
+  places: T[];
+  onSelect: (place: T) => void;
   selectedId?: string | null;
   /** 지도 빈 곳(핀 밖)을 탭했을 때 — 핀 미리보기 카드를 닫는 데 쓴다. */
   onPressBackground?: () => void;
@@ -20,7 +20,7 @@ export interface SchematicMapProps {
  * 바탕·격자선은 화이트 미니멀 토큰(#F6F7F9 / #ECEEF2)을 쓰고,
  * 핀은 네이티브 지도와 같은 `MapPin` 을 쓴다(꼬리 끝이 좌표를 가리킨다).
  */
-export function SchematicMap({ places, onSelect, selectedId = null, onPressBackground }: SchematicMapProps) {
+export function SchematicMap<T extends MapPinPlace>({ places, onSelect, selectedId = null, onPressBackground }: SchematicMapProps<T>) {
   const pinned = places.filter((place) => place.lat !== null && place.lng !== null);
   if (pinned.length === 0) {
     return (
@@ -62,13 +62,14 @@ export function SchematicMap({ places, onSelect, selectedId = null, onPressBackg
             accessibilityRole="button"
             accessibilityLabel={place.name}
             accessibilityState={{ selected: active }}
+            hitSlop={8}
             onPress={() => onSelect(place)}
             style={[
               styles.pin,
               { left: `${12 + left * 74}%`, top: `${10 + top * 74}%` },
             ]}
           >
-            <MapPin label={place.name} status={place.status} category={place.category} active={active} />
+            <MapPin label={place.name} status={place.visited ? 'visited' : (place.status ?? 'before')} category={place.category} active={active} />
           </Pressable>
         );
       })}

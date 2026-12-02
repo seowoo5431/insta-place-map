@@ -572,3 +572,65 @@ test('파티: 테마 칩 생성과 이름·만나는 날 수정(PATCH)', async (
   await api.listParties({ theme: '여행' });
   assert.equal(calls[3]?.url, 'http://127.0.0.1:8000/api/parties?theme=%EC%97%AC%ED%96%89');
 });
+
+test('폴더 API: 경로·메서드·본문과 응답 파싱', async () => {
+  const folder = {
+    id: 'fd_a', title: '성수 카페', emoji: '☕', place_count: 1, place_ids: ['pl_a'],
+    created_at: '2026-12-02T09:00:00+09:00', updated_at: '2026-12-02T09:00:00+09:00',
+    share_code: null, share_url: null, deep_link: null, items: [{ id: 'pl_a', name: '첫 카페' }],
+  };
+  const shared = { title: folder.title, emoji: folder.emoji, place_count: 1, shared_by: null, items: [{ name: '첫 카페' }] };
+  const share = {
+    share_code: 'abcd2345', share_url: 'https://example.com/f/abcd2345', deep_link: 'pinmap://f/abcd2345',
+    share_text: '공유 문구', title: folder.title, emoji: folder.emoji, place_count: 1,
+  };
+  const imported = { created_count: 1, skipped_count: 0, total: 1, message: '1곳을 담았어요', places: folder.items };
+  const entries = [
+    ['GET', '/api/folders', undefined, { items: [folder], total: 1 }],
+    ['GET', '/api/folders/fd%2Fa', undefined, folder],
+    ['POST', '/api/folders', { title: folder.title, emoji: '☕', place_ids: ['pl_a'] }, folder],
+    ['PATCH', '/api/folders/fd_a', { emoji: null }, folder],
+    ['POST', '/api/folders/fd_a/places', { place_ids: ['pl_a'] }, folder],
+    ['POST', '/api/folders/fd_a/places', { place_id: 'pl_b' }, folder],
+    ['DELETE', '/api/folders/fd_a/places/pl%2Fa', undefined, folder],
+    ['POST', '/api/folders/fd_a/share', undefined, share],
+    ['GET', '/api/shared-folders/abcd2345?viewer_key=viewer%20a', undefined, shared],
+    ['POST', '/api/shared-folders/abcd2345/import', undefined, imported],
+    ['DELETE', '/api/folders/fd_a/share', undefined, folder],
+    ['DELETE', '/api/folders/fd_a', undefined, { deleted: true, id: folder.id }],
+  ] as const;
+  let call = 0;
+  const { api } = clientWith(async (url, init) => {
+    const [method, path, body, response] = entries[call++]!;
+    assert.equal(url, `http://127.0.0.1:8000${path}`);
+    assert.equal(init.method, method);
+    assert.equal(init.body, body === undefined ? undefined : JSON.stringify(body));
+    assert.equal(init.headers.Authorization, 'Bearer viewer-token');
+    return jsonResponse(response, method === 'POST' && path === '/api/folders' ? 201 : 200);
+  });
+  api.setAccessToken('viewer-token');
+  assert.deepEqual(await api.listFolders(), entries[0][3]);
+  assert.deepEqual(await api.getFolder('fd/a'), folder);
+  assert.deepEqual(await api.createFolder({ ...entries[2][2], place_ids: [...entries[2][2].place_ids] }), folder);
+  assert.deepEqual(await api.updateFolder('fd_a', { emoji: null }), folder);
+  assert.deepEqual(await api.addFolderPlaces('fd_a', ['pl_a']), folder);
+  assert.deepEqual(await api.addFolderPlaces('fd_a', { place_id: 'pl_b' }), folder);
+  assert.deepEqual(await api.removeFolderPlace('fd_a', 'pl/a'), folder);
+  assert.deepEqual(await api.shareFolder('fd_a'), share);
+  assert.deepEqual(await api.getSharedFolder('abcd2345', 'viewer a'), shared);
+  assert.deepEqual(await api.importSharedFolder('abcd2345'), imported);
+  assert.deepEqual(await api.unshareFolder('fd_a'), folder);
+  assert.deepEqual(await api.deleteFolder('fd_a'), { deleted: true, id: folder.id });
+  assert.equal(call, entries.length);
+});
+
+test('updatePlace: 방문 도장 필드를 PATCH 본문에 그대로 보낸다', async () => {
+  const patch = { visited: true, visit_verdict: 'love', visit_note: '라떼가 좋았어요', visited_at: null } as const;
+  const { api, calls } = clientWith(jsonResponse({ id: 'pl_a', ...patch, visited_at: '2026-12-02T09:00:00+09:00' }));
+  const result = await api.updatePlace('pl_a', patch);
+  assert.equal(calls[0]?.init.method, 'PATCH');
+  assert.equal(calls[0]?.url, 'http://127.0.0.1:8000/api/places/pl_a');
+  assert.equal(calls[0]?.init.body, JSON.stringify(patch));
+  assert.equal(result.visit_verdict, 'love');
+  assert.equal(result.visited_at, '2026-12-02T09:00:00+09:00');
+});

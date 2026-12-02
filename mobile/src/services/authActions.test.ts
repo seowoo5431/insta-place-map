@@ -314,7 +314,10 @@ test('구글 딥링크 로그인: id_token 을 기존 /api/auth/google 로 넘�
   const handlers: ((event: { url: string }) => void)[] = [];
   const manual: LinkingLike = {
     async openURL(url: string) {
-      handlers.forEach((handler) => handler({ url: `pinmap://auth/google#id_token=g.id.token&state=${stateOf(url)}` }));
+      const query = new URL(url).searchParams;
+      assert.equal(query.get('response_type'), 'code');
+      assert.equal(query.get('redirect_uri'), 'https://pinmap-api.onrender.com/api/auth/google/callback');
+      handlers.forEach((handler) => handler({ url: `pinmap://auth/google?id_token=g.id.token&state=${stateOf(url)}` }));
       return true;
     },
     addEventListener(_type, handler) {
@@ -354,4 +357,20 @@ test('createExpoAppleSignIn: 네이티브 모듈이 없어도 isAvailable 은 fa
   // Node 테스트 환경에는 expo-apple-authentication 네이티브 모듈이 없다 → 로그인 버튼을 숨긴다.
   const adapter = createExpoAppleSignIn();
   assert.equal(await adapter.isAvailable(), false);
+});
+
+test('카카오·네이버: 기본 실서버 HTTPS 콜백과 지정 API 주소', async () => {
+  const production = fakeLinking((url) => `pinmap://auth/kakao?code=k1&state=${stateOf(url)}`);
+  const custom = fakeLinking((url) => `pinmap://auth/naver?code=n1&state=${stateOf(url)}`);
+  const kakao = createOAuthSignIn('kakao', { clientId: 'kakao-rest-key', linking: production, timeoutMs: 500 });
+  const naver = createOAuthSignIn('naver', {
+    clientId: 'naver-client-id', linking: custom, timeoutMs: 500, apiBaseUrl: 'https://example.com/',
+  });
+  const kakaoCredential = await kakao.signIn();
+  const naverCredential = await naver.signIn();
+  const kakaoRedirect = 'https://pinmap-api.onrender.com/api/auth/kakao/callback';
+  assert.equal(new URL(production.opened[0]!).searchParams.get('redirect_uri'), kakaoRedirect);
+  assert.equal(kakaoCredential?.redirectUri, kakaoRedirect);
+  assert.equal(new URL(custom.opened[0]!).searchParams.get('redirect_uri'), 'https://example.com/api/auth/naver/callback');
+  assert.equal(naverCredential?.redirectUri, 'https://example.com/api/auth/naver/callback');
 });
