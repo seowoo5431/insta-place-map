@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
   KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -108,24 +107,6 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, onClose
   const [myPlaces, setMyPlaces] = useState<Place[] | null>(null);
   // 동선
   const [plan, setPlan] = useState<RoutePlan | null>(null);
-
-  /**
-   * 시트를 닫은 **뒤에** 실행할 일(여행 파티 → 달력).
-   * iOS 에서 Modal 을 닫는 같은 프레임에 다른 Modal 을 열면 빈 창이 남아 터치를 삼킨다.
-   */
-  const pendingAfterSheet = useRef<(() => void) | null>(null);
-  const runPendingAfterSheet = useCallback(() => {
-    const action = pendingAfterSheet.current;
-    pendingAfterSheet.current = null;
-    action?.();
-  }, []);
-  const afterSheetClose = useCallback(
-    (action: () => void) => {
-      pendingAfterSheet.current = action;
-      setTimeout(runPendingAfterSheet, Platform.OS === 'ios' ? 450 : 180);
-    },
-    [runPendingAfterSheet],
-  );
 
   const loadList = useCallback(async () => {
     setLoading(true);
@@ -250,8 +231,9 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, onClose
         setView({ kind: 'detail', code: created.invite_code });
         setCreateOpen(false);
         setNotice(`'${created.title}'가 열렸어요. 초대 코드를 친구에게 보내 보세요.`);
-        // 여행은 기간이 중요하니 시트가 닫힌 뒤 달력을 띄워 시작일·끝나는 날을 고르게 한다.
-        if (theme === '여행') afterSheetClose(() => setCalendarOpen(true));
+        // 여행은 기간이 중요하니 바로 달력을 띄워 시작일·끝나는 날을 고르게 한다.
+        // (시트는 네이티브 Modal 이 아니라 화면 안 오버레이라, 닫히는 애니메이션과 겹치지 않는다.)
+        if (theme === '여행') setCalendarOpen(true);
         hapticLight('success');
         onChanged?.();
         void loadList();
@@ -261,7 +243,7 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, onClose
         setBusy(null);
       }
     },
-    [afterSheetClose, api, loadList, onChanged],
+    [api, loadList, onChanged],
   );
 
   const saveName = useCallback(async () => {
@@ -464,30 +446,33 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, onClose
         </Text>
         {view.kind === 'list' ? (
           <View style={styles.headerActions}>
-            <PressableScale
+            {/* 헤더 버튼은 모션 없이 즉시 반응하는 일반 Pressable — 어디를 눌러도 44px 안에서 먹는다. */}
+            <Pressable
               accessibilityRole="button"
               accessibilityLabel="초대 코드·친구 코드 입력"
+              hitSlop={8}
               onPress={() => {
                 setNotice(null);
                 setCodeOpen(true);
               }}
-              style={styles.codeButton}
+              style={({ pressed }) => [styles.codeButton, pressed ? styles.buttonPressed : null]}
             >
               <Ionicons name="key-outline" size={14} color={colors.inkSoft} />
               <Text style={styles.codeButtonText}>코드 입력</Text>
-            </PressableScale>
-            <PressableScale
+            </Pressable>
+            <Pressable
               accessibilityRole="button"
               accessibilityLabel="새 파티 만들기"
+              hitSlop={8}
               onPress={() => {
                 setNotice(null);
                 setCreateOpen(true);
               }}
-              style={styles.newButton}
+              style={({ pressed }) => [styles.newButton, pressed ? styles.buttonPressed : null]}
             >
               <Ionicons name="add" size={16} color={colors.onPrimary} />
               <Text style={styles.newButtonText}>새 파티</Text>
-            </PressableScale>
+            </Pressable>
           </View>
         ) : (
           <View style={styles.headerActions} />
@@ -523,15 +508,16 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, onClose
               <PeanutCharacter state="idle" size={72} animated={motion.animated} />
               <Text style={styles.emptyTitle}>아직 만든 파티가 없어요</Text>
               <Text style={styles.emptyBody}>테마를 고르면 초대 코드가 바로 만들어져요.</Text>
-              <PressableScale
+              <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="첫 파티 만들기"
+                hitSlop={8}
                 onPress={() => setCreateOpen(true)}
-                style={styles.emptyCta}
+                style={({ pressed }) => [styles.emptyCta, pressed ? styles.buttonPressed : null]}
               >
                 <Ionicons name="add" size={17} color={colors.onPrimary} />
                 <Text style={styles.emptyCtaText}>첫 파티 만들기</Text>
-              </PressableScale>
+              </Pressable>
             </View>
           ) : null}
 
@@ -956,13 +942,8 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, onClose
       )}
 
       {/* ── 새 파티: 2×3 큰 테마 카드 바텀 시트 ─────────────────────────── */}
-      <Modal
-        visible={createOpen}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setCreateOpen(false)}
-        onDismiss={runPendingAfterSheet}
-      >
+      {/* 네이티브 Modal 대신 화면 안 최상위 오버레이. iOS 에서 Modal 창이 꼬여 터치를 삼키는 일이 없다. */}
+      {createOpen ? (
         <View style={styles.sheetRoot}>
           <Pressable
             style={styles.backdrop}
@@ -970,7 +951,7 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, onClose
             accessibilityLabel="새 파티 닫기"
             onPress={() => setCreateOpen(false)}
           />
-          <View style={[styles.sheet, { paddingBottom: insets.bottom + spacing.lg }]}>
+          <FadeView style={[styles.sheet, { paddingBottom: insets.bottom + spacing.lg }]} rise={22} animated={motion.animated}>
             <View style={styles.grabber} />
             <View style={styles.sheetHead}>
               <Text style={styles.sheetTitle}>어떤 모임인가요?</Text>
@@ -1013,20 +994,23 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, onClose
             {/* 시트가 떠 있는 동안의 실패는 페이지 상단 토스트가 가려지므로 시트 안에도 보여 준다. */}
             {notice ? <Text style={styles.sheetNotice}>{notice}</Text> : null}
             <Text style={styles.sheetHint}>이름과 만나는 날은 만든 뒤에 바꿀 수 있어요.</Text>
-          </View>
+          </FadeView>
         </View>
-      </Modal>
+      ) : null}
 
       {/* ── 코드 입력: 초대 코드 6자 또는 친구 추천코드 ─────────────────── */}
-      <Modal visible={codeOpen} transparent animationType="fade" onRequestClose={() => setCodeOpen(false)}>
-        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.sheetRoot}>
+      {codeOpen ? (
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={styles.sheetRoot}
+        >
           <Pressable
             style={styles.backdrop}
             accessibilityRole="button"
             accessibilityLabel="코드 입력 닫기"
             onPress={() => setCodeOpen(false)}
           />
-          <View style={[styles.sheet, { paddingBottom: insets.bottom + spacing.lg }]}>
+          <FadeView style={[styles.sheet, { paddingBottom: insets.bottom + spacing.lg }]} rise={16} animated={motion.animated}>
             <View style={styles.grabber} />
             <View style={styles.sheetHead}>
               <Text style={styles.sheetTitle}>코드 입력</Text>
@@ -1071,9 +1055,9 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, onClose
                 <Text style={styles.submitText}>확인</Text>
               )}
             </PressableScale>
-          </View>
+          </FadeView>
         </KeyboardAvoidingView>
-      </Modal>
+      ) : null}
 
       <DateRangeCalendar
         visible={calendarOpen}
@@ -1084,22 +1068,23 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, onClose
         onConfirm={(range) => void saveDates(range)}
       />
 
-      <Modal visible={photoViewer !== null} transparent animationType="fade" onRequestClose={() => setPhotoViewer(null)}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="사진 닫기"
-          style={styles.photoBackdrop}
-          onPress={() => setPhotoViewer(null)}
-        >
-          {photoViewer ? (
+      {/* 사진 크게 보기도 화면 안 오버레이로 — Modal 을 하나 더 띄우지 않는다. */}
+      {photoViewer ? (
+        <View style={styles.photoOverlay}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="사진 닫기"
+            style={styles.photoBackdrop}
+            onPress={() => setPhotoViewer(null)}
+          >
             <Image
               source={{ uri: photoUri(API_BASE_URL, photoViewer) }}
               style={styles.photoFull}
               resizeMode="contain"
             />
-          ) : null}
-        </Pressable>
-      </Modal>
+          </Pressable>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -1185,6 +1170,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
   },
   newButtonText: { ...typography.small, color: colors.onPrimary, fontWeight: '700' },
+  /** 누르는 순간의 피드백(일반 Pressable 버튼이 모션 없이도 즉시 반응하게). */
+  buttonPressed: { opacity: 0.72 },
   notice: {
     marginHorizontal: spacing.lg,
     marginTop: spacing.xs,
@@ -1440,6 +1427,7 @@ const styles = StyleSheet.create({
   memoryTop: { ...typography.small, color: colors.accentDark, fontWeight: '600', marginTop: spacing.xs },
   photoBackdrop: { flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.9)', alignItems: 'center', justifyContent: 'center', padding: spacing.lg },
   photoFull: { width: '100%', height: '80%' },
+  photoOverlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 60, elevation: 60 },
 
   routeButton: {
     flexDirection: 'row',
@@ -1463,7 +1451,7 @@ const styles = StyleSheet.create({
   planHint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', marginTop: 4 },
 
   // ── 시트 공통 ───────────────────────────────────────────────────────
-  sheetRoot: { flex: 1, justifyContent: 'flex-end' },
+  sheetRoot: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, justifyContent: 'flex-end', zIndex: 50, elevation: 50 },
   backdrop: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: colors.overlay },
   sheet: {
     backgroundColor: colors.surface,
