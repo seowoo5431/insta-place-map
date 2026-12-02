@@ -33,7 +33,7 @@ export function SegmentedControl<K extends string>({
       {options.map((option) => {
         const on = option.key === value;
         return (
-          <Pressable
+          <Pressable hitSlop={{ top: 4, bottom: 4 }}
             key={option.key}
             accessibilityRole="tab"
             accessibilityState={{ selected: on }}

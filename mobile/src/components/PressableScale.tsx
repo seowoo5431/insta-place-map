@@ -82,7 +82,7 @@ export function PressableScale({
         onPressOut?.(event);
       }}
     >
-      // style 을 뒤에 두어 비활성(opacity 0.45) 같은 화면 지정 값을 덮지 않는다.
+      {/* style 을 뒤에 두어 비활성(opacity 0.45) 같은 화면 지정 값을 덮지 않는다. */}
       <Animated.View style={[enabled ? { opacity, transform: [{ scale }] } : null, style]}>{children}</Animated.View>
     </Pressable>
   );

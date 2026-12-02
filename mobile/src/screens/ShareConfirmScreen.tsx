@@ -621,7 +621,7 @@ export function ShareConfirmScreen({
           <Text style={styles.title}>공유한 링크로 저장</Text>
           <Text style={styles.subtitle}>{describeShareSource(state.payload)}에서 넘어왔어요</Text>
         </View>
-        <Pressable
+        <Pressable hitSlop={8}
           accessibilityRole="switch"
           accessibilityState={{ checked: motion.animated }}
           accessibilityLabel={`장식 애니메이션 ${motion.animated ? '끄기' : '켜기'}`}

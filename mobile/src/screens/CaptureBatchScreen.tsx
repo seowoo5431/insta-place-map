@@ -301,7 +301,7 @@ export function CaptureBatchScreen({ api, tagVocabulary = [], onClose, onSaved }
                       {review.warnings[0] ?? review.aiSummary?.headline ?? '상호명을 확인해 주세요.'}
                     </Text>
                   </View>
-                  <PressableScale
+                  <PressableScale hitSlop={8}
                     accessibilityRole="switch"
                     accessibilityState={{ checked: review.included }}
                     accessibilityLabel={`${index + 1}번째 캡처 담기 ${review.included ? '끄기' : '켜기'}`}
@@ -425,7 +425,7 @@ export function CaptureBatchScreen({ api, tagVocabulary = [], onClose, onSaved }
             fullWidth
             icon="pin"
           />
-          <PressableScale accessibilityRole="button" onPress={requestReset} style={styles.textLink}>
+          <PressableScale hitSlop={{ top: 8, bottom: 8 }} accessibilityRole="button" onPress={requestReset} style={styles.textLink}>
             <Text style={styles.textLinkText}>다시 고르기</Text>
           </PressableScale>
         </View>

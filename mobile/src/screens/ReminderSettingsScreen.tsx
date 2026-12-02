@@ -177,7 +177,7 @@ export function ReminderSettingsScreen({ api, reminders, onClose, onSelectPlace 
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
       <View style={styles.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="뒤로" onPress={onClose} style={styles.back}>
+        <Pressable hitSlop={8} accessibilityRole="button" accessibilityLabel="뒤로" onPress={onClose} style={styles.back}>
           <Ionicons name="chevron-back" size={22} color={colors.ink} />
         </Pressable>
         <View style={styles.headerText}>
@@ -199,7 +199,7 @@ export function ReminderSettingsScreen({ api, reminders, onClose, onSelectPlace 
         </View>
       ) : null}
 
-      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + spacing.xxl }]}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + spacing.xxl }]}>
         <View style={styles.card}>
           <View style={styles.rowBetween}>
             <View style={styles.rowText}>
@@ -264,21 +264,21 @@ export function ReminderSettingsScreen({ api, reminders, onClose, onSelectPlace 
             <View style={styles.stepperRow}>
               <View style={styles.stepper}>
                 <Text style={styles.stepperLabel}>시작</Text>
-                <Pressable accessibilityRole="button" accessibilityLabel="시작 시간 한 시간 앞으로" onPress={() => shiftHour('startMinute', -1)} style={styles.stepButton}>
+                <Pressable hitSlop={6} accessibilityRole="button" accessibilityLabel="시작 시간 한 시간 앞으로" onPress={() => shiftHour('startMinute', -1)} style={styles.stepButton}>
                   <Ionicons name="remove" size={16} color={colors.inkSoft} />
                 </Pressable>
                 <Text style={styles.stepValue}>{minutesToLabel(settings.quietHours.startMinute)}</Text>
-                <Pressable accessibilityRole="button" accessibilityLabel="시작 시간 한 시간 뒤로" onPress={() => shiftHour('startMinute', 1)} style={styles.stepButton}>
+                <Pressable hitSlop={6} accessibilityRole="button" accessibilityLabel="시작 시간 한 시간 뒤로" onPress={() => shiftHour('startMinute', 1)} style={styles.stepButton}>
                   <Ionicons name="add" size={16} color={colors.inkSoft} />
                 </Pressable>
               </View>
               <View style={styles.stepper}>
                 <Text style={styles.stepperLabel}>끝</Text>
-                <Pressable accessibilityRole="button" accessibilityLabel="끝 시간 한 시간 앞으로" onPress={() => shiftHour('endMinute', -1)} style={styles.stepButton}>
+                <Pressable hitSlop={6} accessibilityRole="button" accessibilityLabel="끝 시간 한 시간 앞으로" onPress={() => shiftHour('endMinute', -1)} style={styles.stepButton}>
                   <Ionicons name="remove" size={16} color={colors.inkSoft} />
                 </Pressable>
                 <Text style={styles.stepValue}>{minutesToLabel(settings.quietHours.endMinute)}</Text>
-                <Pressable accessibilityRole="button" accessibilityLabel="끝 시간 한 시간 뒤로" onPress={() => shiftHour('endMinute', 1)} style={styles.stepButton}>
+                <Pressable hitSlop={6} accessibilityRole="button" accessibilityLabel="끝 시간 한 시간 뒤로" onPress={() => shiftHour('endMinute', 1)} style={styles.stepButton}>
                   <Ionicons name="add" size={16} color={colors.inkSoft} />
                 </Pressable>
               </View>
@@ -293,7 +293,7 @@ export function ReminderSettingsScreen({ api, reminders, onClose, onSelectPlace 
               <Text style={styles.cardHint}>같은 장소는 24시간에 한 번만 알려드려요.</Text>
             </View>
             <View style={styles.counter}>
-              <Pressable
+              <Pressable hitSlop={6}
                 accessibilityRole="button"
                 accessibilityLabel="하루 최대 알림 줄이기"
                 onPress={() => void applySettings({ maxPerDay: settings.maxPerDay - 1 })}
@@ -302,7 +302,7 @@ export function ReminderSettingsScreen({ api, reminders, onClose, onSelectPlace 
                 <Ionicons name="remove" size={16} color={colors.inkSoft} />
               </Pressable>
               <Text style={styles.stepValue}>{settings.maxPerDay}회</Text>
-              <Pressable
+              <Pressable hitSlop={6}
                 accessibilityRole="button"
                 accessibilityLabel="하루 최대 알림 늘리기"
                 onPress={() => void applySettings({ maxPerDay: settings.maxPerDay + 1 })}

@@ -57,7 +57,7 @@ export function RecommendationScreen({ api, meta, revision, onSelectPlace, adFre
         <Text style={styles.subtitle}>기분만 고르면 돼요</Text>
       </View>
 
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+      <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
         {moods.map((option) => {
           const on = mood === option.key;
           return (
@@ -88,7 +88,7 @@ export function RecommendationScreen({ api, meta, revision, onSelectPlace, adFre
           <ActivityIndicator color={colors.accent} />
         </View>
       ) : (
-        <FlatList
+        <FlatList keyboardShouldPersistTaps="handled"
           data={items}
           keyExtractor={(item) => item.place.id}
           contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + 96 }]}

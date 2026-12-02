@@ -161,7 +161,7 @@ export function ShareMapScreen({ api, meta, onClose, onOpenCollection, onChanged
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
       <View style={styles.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="뒤로" onPress={onClose} style={styles.back}>
+        <Pressable hitSlop={8} accessibilityRole="button" accessibilityLabel="뒤로" onPress={onClose} style={styles.back}>
           <Ionicons name="chevron-back" size={24} color={colors.ink} />
         </Pressable>
         <View style={styles.headerText}>
@@ -186,7 +186,7 @@ export function ShareMapScreen({ api, meta, onClose, onOpenCollection, onChanged
         </View>
       ) : null}
 
-      <ScrollView contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + 40 }]}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + 40 }]}>
         <View style={styles.card}>
           <Text style={styles.label}>코스 이름</Text>
           <TextInput
@@ -212,7 +212,7 @@ export function ShareMapScreen({ api, meta, onClose, onOpenCollection, onChanged
           />
 
           <Text style={[styles.label, styles.labelGap]}>공유 범위</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+          <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
             <Pressable
               accessibilityRole="button"
               accessibilityState={{ selected: tag === null }}
@@ -325,7 +325,7 @@ export function ShareMapScreen({ api, meta, onClose, onOpenCollection, onChanged
                 {item.place_count}곳 · 열람 {item.view_count} · 담김 {item.clone_count}
               </Text>
             </View>
-            <Pressable
+            <Pressable hitSlop={8}
               accessibilityRole="button"
               accessibilityLabel={`${item.title} 열기`}
               onPress={() => onOpenCollection(item.slug)}
@@ -333,7 +333,7 @@ export function ShareMapScreen({ api, meta, onClose, onOpenCollection, onChanged
             >
               <Ionicons name="open-outline" size={16} color={colors.inkSoft} />
             </Pressable>
-            <Pressable
+            <Pressable hitSlop={8}
               accessibilityRole="button"
               accessibilityLabel={`${item.title} 공유하기`}
               onPress={() => void shareLink(item)}
@@ -341,7 +341,7 @@ export function ShareMapScreen({ api, meta, onClose, onOpenCollection, onChanged
             >
               <Ionicons name="share-outline" size={16} color={colors.inkSoft} />
             </Pressable>
-            <Pressable
+            <Pressable hitSlop={8}
               accessibilityRole="button"
               accessibilityLabel={`${item.title} 폐기`}
               onPress={() => requestRemove(item)}

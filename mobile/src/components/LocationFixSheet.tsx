@@ -171,7 +171,7 @@ export function LocationFixSheet({ visible, api, place, onClose, onSaved }: Loca
                 <Text style={styles.title}>위치 수정</Text>
                 <Text style={styles.subtitle}>주소가 틀렸다면 검색으로 다시 찾거나 지도에서 직접 옮겨 주세요.</Text>
               </View>
-              <PressableScale accessibilityRole="button" accessibilityLabel="위치 수정 닫기" onPress={requestClose} style={styles.close}>
+              <PressableScale hitSlop={8} accessibilityRole="button" accessibilityLabel="위치 수정 닫기" onPress={requestClose} style={styles.close}>
                 <Ionicons name="close" size={20} color={colors.inkSoft} />
               </PressableScale>
             </View>

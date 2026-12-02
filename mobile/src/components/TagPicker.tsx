@@ -12,7 +12,7 @@ export interface TagPickerProps {
 
 export function TagPicker({ vocabulary, selected, onToggle, max = MAX_TAGS }: TagPickerProps) {
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
+    <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
       {vocabulary.map((tag) => {
         const on = selected.includes(tag);
         const blocked = !on && selected.length >= max;

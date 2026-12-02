@@ -224,7 +224,7 @@ export function AccountScreen({
             </PressableScale>
           </View>
 
-          <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
             {/* ── 내 정보 ─────────────────────────────────────────── */}
             <View style={styles.group}>
               <View style={styles.profile}>

@@ -178,7 +178,7 @@ export function SharedMapScreen({ api, slug, viewerKey = null, onClose, onImport
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
       <View style={styles.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="닫기" onPress={onClose} style={styles.back}>
+        <Pressable hitSlop={8} accessibilityRole="button" accessibilityLabel="닫기" onPress={onClose} style={styles.back}>
           <Ionicons name="chevron-back" size={24} color={colors.ink} />
         </Pressable>
         <Text style={styles.headerTitle}>공유된 땅콩 지도</Text>
@@ -352,7 +352,7 @@ function SharedPlaceRow({ item, api, busy, onLike, onComment, onDeleteComment }:
 
         {/* 핀별 하트 + 코멘트 */}
         <View style={styles.reactionRow}>
-          <Pressable
+          <Pressable hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel={`${item.name} 좋아요 ${item.like_count}개`}
             accessibilityState={{ selected: item.liked_by_me, disabled: busy }}
@@ -368,7 +368,7 @@ function SharedPlaceRow({ item, api, busy, onLike, onComment, onDeleteComment }:
               {item.like_count > 0 ? item.like_count : '좋아요'}
             </Text>
           </Pressable>
-          <Pressable
+          <Pressable hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel={composing ? '코멘트 닫기' : '한줄 코멘트 쓰기'}
             onPress={() => setComposing((open) => !open)}
@@ -418,7 +418,7 @@ function SharedPlaceRow({ item, api, busy, onLike, onComment, onDeleteComment }:
               onSubmitEditing={() => void submit()}
               accessibilityLabel={`${item.name} 한줄 코멘트`}
             />
-            <Pressable
+            <Pressable hitSlop={8}
               accessibilityRole="button"
               accessibilityLabel="코멘트 남기기"
               onPress={() => void submit()}
