@@ -20,7 +20,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from . import geo, geocode, map_links, route_planner
+from . import categories, geo, geocode, map_links, route_planner
 
 # 테마 키 → 화면에 쓰는 이름·검색어·코스 슬롯(카테고리 순서).
 THEMES: dict[str, dict[str, Any]] = {
@@ -88,14 +88,8 @@ MOOD_TAGS = list(MOOD_KEYWORDS)
 SUB_AREA_RE = re.compile(r"[가-힣]{2,6}(?:동|읍|면)")
 SUB_AREA_BLOCK = {"이동", "활동", "공동", "운동", "노동", "부동", "충동", "감동", "변동"}
 
-CATEGORY_KEYWORDS: dict[str, tuple[str, ...]] = {
-    "카페": ("카페", "커피", "디저트", "베이커리", "브런치"),
-    "술집": ("술집", "주점", "호프", "이자카야", "포차", "와인", "칵테일", "바"),
-    "맛집": ("음식점", "식당", "한식", "양식", "일식", "중식", "분식", "고기", "치킨", "국밥", "레스토랑"),
-    "쇼핑": ("쇼핑", "시장", "백화점", "아울렛", "편집숍", "마켓"),
-    "숙소": ("숙박", "호텔", "모텔", "펜션", "게스트하우스"),
-    "기타": ("공원", "전시", "미술관", "산책", "문화", "관광"),
-}
+# 업종 표는 `categories` 한 곳에서 관리한다(직접 검색과 같은 판정을 쓰기 위해).
+CATEGORY_KEYWORDS: dict[str, tuple[str, ...]] = dict(categories.CATEGORY_KEYWORDS)
 
 # 동네가 있을 때 저장한 곳을 이 반경 안으로 제한한다(다른 도시 장소가 섞이지 않게).
 REGION_RADIUS_M = 6_000.0
@@ -198,13 +192,9 @@ def parse_moods(prompt: str) -> list[str]:
     return [tag for tag, words in MOOD_KEYWORDS.items() if any(word in text for word in words)]
 
 
-def category_from_kakao(raw: str | None) -> str:
+def category_from_kakao(raw: str | None, group_name: str | None = None) -> str:
     """카카오 `category_name`("음식점 > 한식 > 국밥")을 6종 카테고리로 접는다."""
-    text = (raw or "").lower()
-    for category, words in CATEGORY_KEYWORDS.items():
-        if any(word in text for word in words):
-            return category
-    return "기타"
+    return categories.group_from_kakao(raw, group_name)
 
 
 # --------------------------------------------------------------------------- #

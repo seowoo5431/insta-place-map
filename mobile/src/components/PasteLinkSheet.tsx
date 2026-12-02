@@ -17,8 +17,13 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Button } from './Button';
 import { PressableScale } from './PressableScale';
 import { FadeView } from './FadeView';
+import { PlaceSearchPanel } from './PlaceSearchPanel';
+import { SegmentedControl } from './SegmentedControl';
 import { useSheetAnimation } from '../hooks/useSheetAnimation';
 import { colors, radius, shadow, spacing, typography } from '../theme';
+import { ADD_PLACE_TABS, type AddPlaceTab } from '../utils/placeSearch';
+import type { ApiClient } from '../api/client';
+import type { Place } from '../api/types';
 import { loadClipboardReader } from '../services/clipboardNative';
 import {
   clearPasteDraft,
@@ -42,6 +47,10 @@ export interface PasteLinkSheetProps {
   clearSignal?: number;
   /** 캡처(스크린샷) 여러 장을 한 번에 담는 화면으로 이동. 없으면 버튼을 숨긴다. */
   onOpenCapture?: () => void;
+  /** 직접 검색 탭이 쓸 API(검색·저장·누적 개수). 없으면 탭을 숨긴다. */
+  api?: Pick<ApiClient, 'searchPlaces' | 'createPlace' | 'getMe'>;
+  /** 직접 검색으로 저장이 끝났다. 홈 목록을 새로고침한다. */
+  onPlaceSaved?: (place: Place) => void;
   storage?: KeyValueStore;
   clipboardLoader?: () => ClipboardReader | null;
 }
@@ -59,9 +68,12 @@ export function PasteLinkSheet({
   onSubmit,
   clearSignal = 0,
   onOpenCapture,
+  api,
+  onPlaceSaved,
   storage = AsyncStorage,
   clipboardLoader = loadClipboardReader,
 }: PasteLinkSheetProps) {
+  const [tab, setTab] = useState<AddPlaceTab>('link');
   const [url, setUrl] = useState('');
   const [text, setText] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
@@ -145,6 +157,7 @@ export function PasteLinkSheet({
 
   const check = checkLinkInput(url);
   const hasInput = Boolean(url.trim() || text.trim());
+  const searchTab = tab === 'search' && Boolean(api);
 
   const submit = useCallback(() => {
     if (!url.trim() && !text.trim()) {
@@ -258,12 +271,32 @@ export function PasteLinkSheet({
           <Animated.View style={[styles.sheet, sheetStyle]}>
             <View style={styles.grabber} />
             <View style={styles.headRow}>
-              <Text style={styles.title}>링크 붙여넣기</Text>
+              <Text style={styles.title}>땅콩 담기</Text>
               <PressableScale hitSlop={8} accessibilityRole="button" accessibilityLabel="닫기" onPress={close} style={styles.close}>
                 <Ionicons name="close" size={20} color={colors.inkSoft} />
               </PressableScale>
             </View>
 
+            {api ? (
+              <SegmentedControl
+                options={ADD_PLACE_TABS}
+                value={tab}
+                onChange={(next) => {
+                  setTab(next);
+                  setNotice(null);
+                  // 탭을 옮겨도 뒤에서 시트가 닫히지 않게, 링크 입력은 그대로 둔다.
+                }}
+                accessibilityLabel="담는 방법"
+              />
+            ) : null}
+
+            {searchTab && api ? (
+              <PlaceSearchPanel
+                api={api}
+                onCommitted={(place) => onPlaceSaved?.(place)}
+                onClose={close}
+              />
+            ) : (
             <ScrollView
               keyboardShouldPersistTaps="handled"
               contentContainerStyle={styles.body}
@@ -369,7 +402,9 @@ export function PasteLinkSheet({
                 </Text>
               ) : null}
             </ScrollView>
+            )}
 
+            {searchTab ? null : (
             <View style={styles.footer}>
               <Text style={styles.sourceLine}>{sources} 링크를 지원해요</Text>
               <Button
@@ -392,6 +427,7 @@ export function PasteLinkSheet({
                 </PressableScale>
               ) : null}
             </View>
+            )}
           </Animated.View>
         </KeyboardAvoidingView>
       </View>

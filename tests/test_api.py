@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 SAMPLE_CAPTION = """📍성수동 어니언 성수
 오래된 공장을 고친 카페예요. 팡도르가 시그니처!
 메뉴: 팡도르 7,000원 / 아메리카노 6,000원
@@ -246,6 +248,46 @@ def test_places_search_uses_kakao_when_configured(client, monkeypatch):
     assert body["items"][0]["road_address"] == "서울 성동구 아차산로9길 8"
     assert body["items"][0]["precision"] == "exact"
     assert body["providers"]["configured"]["kakao"] is True
+
+
+def test_places_search_item_has_category_group_and_region(client):
+    body = client.get("/api/places/search", params={"q": "성수동"}).json()
+    top = body["items"][0]
+    assert top["category_group"] == "기타"
+    assert top["region"] == "성수동"
+    assert top["kakao_place_url"] is None
+
+
+def test_place_saved_from_search_keeps_exact_coordinates(client, monkeypatch):
+    """직접 검색으로 고른 좌표는 다시 지오코딩하지 않고 그대로 저장한다."""
+    from app.services import geocode
+
+    def _boom(*_args, **_kwargs):
+        raise AssertionError("좌표가 있으면 지오코딩을 부르면 안 된다")
+
+    monkeypatch.setattr(geocode, "geocode", _boom)
+
+    created = client.post(
+        "/api/places",
+        json={
+            "name": "성심당 본점",
+            "region": None,
+            "address": "대전 중구 대종로480번길 15",
+            "category": "맛집",
+            "lat": 36.3270541,
+            "lng": 127.4211523,
+            "coord_accuracy": "exact",
+            "source_url": "http://place.map.kakao.com/1234567",
+            "source_platform": "kakao_map",
+        },
+    )
+    assert created.status_code == 201
+    place = created.json()
+    assert place["lat"] == pytest.approx(36.3270541)
+    assert place["lng"] == pytest.approx(127.4211523)
+    assert place["coord_accuracy"] == "exact"
+    assert place["has_coords"] is True
+    assert place["source_platform"] == "kakao_map"
 
 
 def test_station_is_saved_and_returned(client):

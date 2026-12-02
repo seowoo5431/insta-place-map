@@ -262,7 +262,14 @@ export interface PlaceSearchItem {
   road_address?: string | null;
   phone?: string | null;
   place_url?: string | null;
+  /** 프로바이더 원문 업종(예: `음식점 > 카페 > 커피전문점`). */
   category?: string | null;
+  /** 땅콩 6종으로 접은 카테고리(서버가 계산). */
+  category_group?: Category | null;
+  /** 카카오 장소 페이지(직접 검색으로 담은 곳의 원본 링크). */
+  kakao_place_url?: string | null;
+  /** 이름·주소에서 읽은 동네(내장 상권 사전에 있을 때만). */
+  region?: string | null;
   source: string;
   precision: 'exact' | 'approx';
   distance?: number | null;

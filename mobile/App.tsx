@@ -488,6 +488,13 @@ function Root() {
     [share],
   );
 
+  /** 직접 검색으로 담았다: 지도·목록을 바로 새로고침한다(시트는 완료 카드를 보여 준다). */
+  const handleSearchSaved = useCallback((_place: Place) => {
+    setRevision((value) => value + 1);
+    // 새로 담은 곳이 바로 보이도록 홈 탭으로 돌아간다.
+    setTab('home');
+  }, []);
+
   const handleDeleted = useCallback((id: string) => {
     setSelected((current) => (current && current.id === id ? null : current));
     setRevision((value) => value + 1);
@@ -737,7 +744,7 @@ function Root() {
           {/* 담기: 앱의 주 행동 — 한 화면에 하나뿐인 강조 버튼 (탭이 아닌 플로팅 액션). */}
           <PressableScale
             accessibilityRole="button"
-            accessibilityLabel="링크로 땅콩 담기"
+            accessibilityLabel="땅콩 담기"
             onPress={() => setPasteOpen(true)}
             containerStyle={styles.tabSlot}
             style={styles.addTab}
@@ -756,6 +763,8 @@ function Root() {
         onSubmit={handlePasted}
         clearSignal={pasteClearSignal}
         onOpenCapture={() => setCaptureOpen(true)}
+        api={api}
+        onPlaceSaved={handleSearchSaved}
       />
       <AccountScreen
         visible={accountOpen}

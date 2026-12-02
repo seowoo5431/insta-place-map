@@ -26,6 +26,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from .. import db
+from . import categories
 
 USER_AGENT = "insta-place-map-mvp/0.1 (personal project; contact: dev@example.com)"
 NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
@@ -266,6 +267,12 @@ class PlaceCandidate:
     phone: str | None = None
     place_url: str | None = None
     category: str | None = None
+    # 땅콩 6종으로 접은 카테고리(카페/맛집/술집/쇼핑/숙소/기타). 저장 화면이 그대로 쓴다.
+    category_group: str = "기타"
+    # 카카오 장소 페이지(직접 검색으로 담은 곳의 원본 링크).
+    kakao_place_url: str | None = None
+    # 주소에서 찾은 동네 이름(예: 성수동). 내장 상권 사전에 있는 곳만 채운다.
+    region: str | None = None
     source: str = ""
     precision: str = "exact"
     distance: int | None = None
@@ -300,6 +307,28 @@ def _clean(value: Any) -> str | None:
     text = re.sub(r"<[^>]+>", "", str(value))
     text = re.sub(r"\s+", " ", text).strip()
     return text or None
+
+
+# 주소처럼 보이는 검색어: "...로 12", "...길 8", "...동 123-4", "번지", "번길" 등.
+_ADDRESS_PATTERN = re.compile(r"(로|길|동|읍|면|리|가)\s*\d|번지|번길|\d+\s*-", re.IGNORECASE)
+
+
+def _looks_like_address(text: str) -> bool:
+    """도로명·지번처럼 보이면 주소 검색을 함께 호출한다(카카오 주소 API는 숫자가 핵심)."""
+    return bool(_ADDRESS_PATTERN.search(text or ""))
+
+
+def _dedupe_candidates(candidates: list[PlaceCandidate]) -> list[PlaceCandidate]:
+    """같은 곳(이름 + 5자리 좌표)이 키워드·주소 양쪽에서 오면 앞의 것만 남긴다."""
+    seen: set[tuple[str, float, float]] = set()
+    unique: list[PlaceCandidate] = []
+    for item in candidates:
+        key = (normalize_query(item.name), round(item.lat, 5), round(item.lng, 5))
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(item)
+    return unique
 
 
 def _http_get_json(
@@ -353,6 +382,12 @@ class KakaoLocalProvider:
         }
 
     def search(self, query: str, *, address: str | None = None, limit: int = 5) -> list[PlaceCandidate]:
+        """키워드 검색 → (부족하거나 주소처럼 보이면) 주소 검색을 합쳐 돌려준다.
+
+        키워드 검색은 상호·지역을, 주소 검색은 도로명·지번을 정확히 찾는다. 둘을 함께
+        조회하면 "성심당"처럼 상호로 찾는 경우와 "대전 중구 대종로 480길 12"처럼
+        주소로 찾는 경우를 한 번에 받을 수 있다.
+        """
         if not self.configured:
             raise ProviderError("missing_key")
         size = max(1, min(limit, 15))
@@ -362,14 +397,24 @@ class KakaoLocalProvider:
             headers=self._headers(),
         )
         candidates = [item for item in (self._from_keyword(doc) for doc in data.get("documents") or []) if item]
-        if not candidates and address:
-            data = _http_get_json(
-                KAKAO_ADDRESS_URL,
-                params={"query": address, "size": size},
-                headers=self._headers(),
-            )
-            candidates = [item for item in (self._from_address(doc) for doc in data.get("documents") or []) if item]
-        return candidates[:limit]
+
+        address_text = (address or query).strip()
+        if address_text and (not candidates or _looks_like_address(address_text)):
+            try:
+                address_data = _http_get_json(
+                    KAKAO_ADDRESS_URL,
+                    params={"query": address_text, "size": size},
+                    headers=self._headers(),
+                )
+            except ProviderError:
+                # 주소 검색만 실패한 것이라면 키워드 결과는 그대로 쓴다.
+                if not candidates:
+                    raise
+            else:
+                candidates.extend(
+                    item for item in (self._from_address(doc) for doc in address_data.get("documents") or []) if item
+                )
+        return _dedupe_candidates(candidates)[:limit]
 
     @staticmethod
     def _from_keyword(doc: dict[str, Any]) -> PlaceCandidate | None:
@@ -378,6 +423,8 @@ class KakaoLocalProvider:
         if lat is None or lng is None:
             return None
         distance = doc.get("distance")
+        place_url = _clean(doc.get("place_url"))
+        category = _clean(doc.get("category_name"))
         return PlaceCandidate(
             name=_clean(doc.get("place_name")) or "이름 미확인",
             lat=lat,
@@ -385,8 +432,10 @@ class KakaoLocalProvider:
             address=_clean(doc.get("address_name")),
             road_address=_clean(doc.get("road_address_name")),
             phone=_clean(doc.get("phone")),
-            place_url=_clean(doc.get("place_url")),
-            category=_clean(doc.get("category_name")),
+            place_url=place_url,
+            category=category,
+            category_group=categories.group_from_kakao(category, _clean(doc.get("category_group_name"))),
+            kakao_place_url=place_url,
             source="kakao",
             precision="exact",
             distance=int(distance) if str(distance or "").isdigit() else None,
@@ -399,8 +448,10 @@ class KakaoLocalProvider:
         if lat is None or lng is None:
             return None
         road = doc.get("road_address") or {}
+        # 도로명 응답은 이름이 곧 도로명 주소다(주소로 담을 때 카드에 그대로 보여 준다).
+        name = _clean(doc.get("address_name")) or _clean(road.get("address_name")) or "주소"
         return PlaceCandidate(
-            name=_clean(doc.get("address_name")) or "주소",
+            name=name,
             lat=lat,
             lng=lng,
             address=_clean(doc.get("address_name")),
@@ -408,6 +459,7 @@ class KakaoLocalProvider:
             phone=None,
             place_url=None,
             category=_clean(doc.get("address_type")),
+            category_group="기타",
             source="kakao",
             precision="exact",
         )
@@ -455,6 +507,7 @@ class NaverLocalProvider:
             lat, lng = lat / 10_000_000, lng / 10_000_000
         if not (-90 <= lat <= 90 and -180 <= lng <= 180):
             return None
+        category = _clean(item.get("category"))
         return PlaceCandidate(
             name=_clean(item.get("title")) or "이름 미확인",
             lat=lat,
@@ -463,7 +516,8 @@ class NaverLocalProvider:
             road_address=_clean(item.get("roadAddress")),
             phone=_clean(item.get("telephone")),
             place_url=_clean(item.get("link")),
-            category=_clean(item.get("category")),
+            category=category,
+            category_group=categories.group_from_category(category),
             source="naver",
             precision="exact",
         )
@@ -505,6 +559,7 @@ class NominatimProvider:
                     phone=None,
                     place_url=f"https://www.openstreetmap.org/{doc.get('osm_type', 'node')}/{doc.get('osm_id', '')}",
                     category=_clean(doc.get("type")),
+                    category_group=categories.group_from_category(_clean(doc.get("type"))),
                     source="nominatim",
                     precision="exact",
                 )
@@ -642,7 +697,8 @@ def normalize_query(query: str | None) -> str:
 
 
 def _cache_key(chain_names: str, query: str) -> str:
-    return f"{chain_names}:{normalize_query(query)}"
+    # v2: 후보에 category_group·kakao_place_url·region을 더한 뒤의 모양. 예전 캐시와 섞이지 않게 한다.
+    return f"v2|{chain_names}:{normalize_query(query)}"
 
 
 def clear_cache() -> None:
@@ -705,6 +761,13 @@ def _rank(candidates: list[PlaceCandidate], query: str) -> list[PlaceCandidate]:
     return sorted(candidates, key=sort_key)
 
 
+def _region_for(item: PlaceCandidate) -> str | None:
+    """이름·주소에서 내장 상권 사전에 있는 동네를 찾아 `region`으로 쓴다(없으면 None)."""
+    text = " ".join(part for part in (item.name, item.road_address, item.address) if part)
+    found = find_districts(text)
+    return found[0][0] if found else None
+
+
 def search_places(
     query: str | None,
     *,
@@ -739,9 +802,14 @@ def search_places(
         if not candidates:
             continue
         ranked = _rank(candidates, text) if provider.name != "offline" else candidates
+        items = []
+        for item in ranked[:limit]:
+            if item.region is None:
+                item.region = _region_for(item)
+            items.append(item.as_dict())
         payload = {
             "provider": provider.name,
-            "items": [item.as_dict() for item in ranked[:limit]],
+            "items": items,
             "warnings": list(dict.fromkeys(warnings)),
         }
         if cacheable:

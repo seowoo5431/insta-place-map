@@ -334,6 +334,12 @@ curl -X POST http://127.0.0.1:8000/api/places/extract -H 'Content-Type: applicat
 가게명·주소로 장소 후보를 찾는다. 카카오 → 네이버 → Nominatim → 내장 동네 사전 순으로 시도하고,
 모든 프로바이더가 실패하면 동네 중심 좌표(`approx`)를 돌려준다.
 
+카카오는 **키워드 검색**(상호·지역)을 먼저 부르고, 결과가 비었거나 검색어가 주소처럼 보이면
+**주소 검색**(도로명·지번)을 한 번 더 불러 두 결과를 이름+좌표로 합친다. 그래서 "성심당"처럼
+상호로도, "대전 중구 대종로480번길 15"처럼 주소로도 한 엔드포인트에서 후보를 받는다.
+앱의 `+ 담기 → 직접 검색` 탭이 이 응답을 그대로 쓰고, 고른 후보의 `lat`·`lng`를
+`POST /api/places`에 넣어 저장한다(서버는 좌표가 있으면 다시 지오코딩하지 않는다).
+
 | 쿼리 | 기본 | 설명 |
 |---|---|---|
 | `q` | – (필수) | 가게명 또는 주소. 최대 80자 |
@@ -358,6 +364,9 @@ curl "http://127.0.0.1:8000/api/places/search?q=성수동%20어니언%20성수&l
       "phone": "02-1234-5678",
       "place_url": "http://place.map.kakao.com/1234567",
       "category": "음식점 > 카페 > 커피전문점",
+      "category_group": "카페",
+      "kakao_place_url": "http://place.map.kakao.com/1234567",
+      "region": "성수동",
       "source": "kakao",
       "precision": "exact",
       "distance": 120
@@ -372,6 +381,11 @@ curl "http://127.0.0.1:8000/api/places/search?q=성수동%20어니언%20성수&l
 |---|---|
 | `provider` | 실제로 결과를 준 프로바이더(`kakao` \| `naver` \| `nominatim` \| `offline`) |
 | `precision` | `exact`(상호 단위 좌표) \| `approx`(동네 중심) |
+| `category` | 프로바이더 원문 업종(예: `음식점 > 카페 > 커피전문점`) |
+| `category_group` | 땅콩 6종으로 접은 카테고리: `카페` \| `맛집` \| `술집` \| `쇼핑` \| `숙소` \| `기타` |
+| `kakao_place_url` | 카카오 장소 페이지(없으면 `null`). `place_url`과 같은 값 |
+| `region` | 이름·주소에서 읽은 동네(내장 상권 사전에 있을 때만, 없으면 `null`) |
+| `phone` | 전화번호(프로바이더가 줄 때만) |
 | `cached` | 캐시(`geocode_cache`, TTL 기본 7일)에서 나온 결과인지 |
 | `warnings` | 프로바이더 실패·키 없음 사유. 실패는 오류가 아니고 다음 프로바이더로 넘어간다 |
 
