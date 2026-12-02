@@ -21,7 +21,9 @@ const apiBaseUrl =
   (process.env.EXPO_PUBLIC_API_BASE_URL ?? process.env.PINMAP_API_URL)?.trim().replace(/\/+$/, '') ||
   undefined;
 
-// `eas init` 이 만들어 주는 EAS 프로젝트 ID(없으면 로컬 빌드·개발용).
+// `eas init` 이 만들어 준 EAS 프로젝트 ID(@seowoo5431/pinmap).
+// 동적 설정(app.config.ts)은 `eas init` 이 자동으로 못 채우므로 기본값으로 둔다.
+const DEFAULT_EAS_PROJECT_ID = 'e5744632-22a6-4709-a5e8-55562de0af1d';
 const easProjectIdFromEnv = process.env.EAS_PROJECT_ID?.trim() || undefined;
 
 // OTA 는 기본 켜짐. 심사 대응용으로 잠시 끄려면 PINMAP_UPDATES_DISABLED=true 로 빌드한다.
@@ -53,12 +55,12 @@ const socialLoginExtra = {
 };
 
 /**
- * EAS 프로젝트 ID. `EAS_PROJECT_ID` 환경변수 또는 `extra.eas.projectId`(eas init 결과) 둘 중 하나로 결정한다.
- * 둘 다 없으면(첫 로컬 실행) OTA 주소가 비고 업데이트는 동작하지 않는다.
+ * EAS 프로젝트 ID. `EAS_PROJECT_ID` 환경변수 → `extra.eas.projectId` → 기본값(@seowoo5431/pinmap) 순으로 쓴다.
  */
 function resolveEasProjectId(config: Partial<ExpoConfig>): string | undefined {
   const fromExtra = (config.extra as { eas?: { projectId?: string } } | undefined)?.eas?.projectId;
-  return easProjectIdFromEnv ?? (typeof fromExtra === 'string' ? fromExtra.trim() : undefined);
+  const fromConfig = typeof fromExtra === 'string' && fromExtra.trim() ? fromExtra.trim() : undefined;
+  return easProjectIdFromEnv ?? fromConfig ?? DEFAULT_EAS_PROJECT_ID;
 }
 
 /** OTA 업데이트 주소(`https://u.expo.dev/<projectId>`). 프로젝트 ID 가 없으면 undefined(OTA 꺼짐과 같음). */

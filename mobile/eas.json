@@ -8,6 +8,9 @@
       "developmentClient": true,
       "distribution": "internal",
       "channel": "development",
+      "env": {
+        "EXPO_PUBLIC_API_BASE_URL": "https://pinmap-api.onrender.com"
+      },
       "ios": {
         "simulator": false,
         "resourceClass": "m-medium"
