@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { MapPinPlace } from './PlaceMap';
 import { colors, radius, spacing, typography } from '../theme';
 import { MapPin, MAP_PIN_MAX_WIDTH, MAP_PIN_TIP_OFFSET_Y } from './MapPin';
+import { hasUsableCoordinates } from '../utils/mapAvailability';
 
 export interface SchematicMapProps<T extends MapPinPlace> {
   places: T[];
@@ -21,7 +22,7 @@ export interface SchematicMapProps<T extends MapPinPlace> {
  * 핀은 네이티브 지도와 같은 `MapPin` 을 쓴다(꼬리 끝이 좌표를 가리킨다).
  */
 export function SchematicMap<T extends MapPinPlace>({ places, onSelect, selectedId = null, onPressBackground }: SchematicMapProps<T>) {
-  const pinned = places.filter((place) => place.lat !== null && place.lng !== null);
+  const pinned = places.filter(hasUsableCoordinates);
   if (pinned.length === 0) {
     return (
       <View style={styles.empty}>

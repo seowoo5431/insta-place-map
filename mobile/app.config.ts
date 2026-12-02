@@ -69,7 +69,10 @@ function resolveUpdatesUrl(config: Partial<ExpoConfig>): string | undefined {
   return projectId ? `https://u.expo.dev/${projectId}` : undefined;
 }
 
-export default ({ config }: ConfigContext): ExpoConfig => ({
+export default ({ config }: ConfigContext): ExpoConfig => {
+  // Android 지도 키는 네이티브 APK와 JS 판단에 함께 넣는다. 변경 후에는 새 빌드가 필요하다.
+  const googleMapsApiKey = envText('EXPO_PUBLIC_GOOGLE_MAPS_API_KEY') ?? envText('GOOGLE_MAPS_API_KEY');
+  return ({
   ...config,
   name: '땅콩',
   slug: 'pinmap',
@@ -138,6 +141,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   // 네이티브 코드·권한·SDK 가 바뀌는 변경은 version 을 올려 새 빌드를 내야 한다(그때부터 다른 runtime).
   runtimeVersion: { policy: 'appVersion' },
   plugins: [
+    ['react-native-maps', { androidGoogleMapsApiKey: googleMapsApiKey }],
     // 로그인 세션은 키체인(iOS)·암호화 저장소(Android)에 둔다(issue #4).
     'expo-secure-store',
     'expo-apple-authentication',
@@ -185,6 +189,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ],
   extra: {
     apiBaseUrl,
+    googleMapsApiKey,
     appGroupIdentifier: APP_GROUP_IDENTIFIER,
     ...socialLoginExtra,
     // 광고 슬롯(issue #13): 기본 false. 켜려면 PINMAP_ADMOB_ENABLED=true 로 빌드한다.
@@ -194,4 +199,5 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       projectId: resolveEasProjectId(config),
     },
   },
-});
+  });
+};
