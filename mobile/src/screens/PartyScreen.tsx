@@ -499,7 +499,7 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, onClose
       ) : null}
 
       {view.kind === 'list' ? (
-        <ScrollView
+        <ScrollView keyboardShouldPersistTaps="handled"
           contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + 32 }]}
           showsVerticalScrollIndicator={false}
         >
@@ -521,7 +521,7 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, onClose
             </View>
           ) : null}
 
-          <ScrollView
+          <ScrollView keyboardShouldPersistTaps="handled"
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.filterRow}
@@ -610,7 +610,7 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, onClose
           <Text style={styles.emptyBody}>{loading ? '파티를 불러오는 중' : '파티를 열지 못했어요.'}</Text>
         </View>
       ) : (
-        <ScrollView
+        <ScrollView keyboardShouldPersistTaps="handled"
           contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + 40 }]}
           showsVerticalScrollIndicator={false}
         >
@@ -656,7 +656,7 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, onClose
                 </PressableScale>
               </View>
             ) : (
-              <Pressable
+              <Pressable hitSlop={{ top: 6, bottom: 6 }}
                 accessibilityRole={isOwner ? 'button' : undefined}
                 accessibilityLabel={isOwner ? '파티 이름 바꾸기' : undefined}
                 disabled={!isOwner}

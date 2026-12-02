@@ -259,7 +259,7 @@ export function PasteLinkSheet({
             <View style={styles.grabber} />
             <View style={styles.headRow}>
               <Text style={styles.title}>링크 붙여넣기</Text>
-              <PressableScale accessibilityRole="button" accessibilityLabel="닫기" onPress={close} style={styles.close}>
+              <PressableScale hitSlop={8} accessibilityRole="button" accessibilityLabel="닫기" onPress={close} style={styles.close}>
                 <Ionicons name="close" size={20} color={colors.inkSoft} />
               </PressableScale>
             </View>
@@ -381,7 +381,7 @@ export function PasteLinkSheet({
                 fullWidth
               />
               {onOpenCapture ? (
-                <PressableScale
+                <PressableScale hitSlop={{ top: 6, bottom: 6 }}
                   accessibilityRole="button"
                   accessibilityLabel="캡처(스크린샷) 여러 장으로 담기"
                   onPress={() => afterClose(() => onOpenCapture())}

@@ -163,7 +163,7 @@ export function LoginScreen({
 
   return (
     <View style={[styles.screen, { paddingTop: insets.top + spacing.xl }]}>
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.hero}>
           {/* 로그인 첫 화면: 0.9초 서 있다가 엉덩이춤을 한 번 추고 숨쉬기로 돌아간다.
               기기 '동작 줄이기'가 켜져 있으면(motion.animated=false) 움직이지 않는다. */}

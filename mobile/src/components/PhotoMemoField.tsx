@@ -61,7 +61,7 @@ export function PhotoMemoField({
           {savedCount + pending.length}/5
         </Text>
       </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
+      <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
         {photos.map((photo) => (
           <View key={photo.id} style={styles.thumbWrap}>
             <Image

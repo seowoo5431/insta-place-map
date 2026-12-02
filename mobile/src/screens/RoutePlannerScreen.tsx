@@ -400,7 +400,7 @@ export function RoutePlannerScreen({ api, revision, onClose, onOpenPlace, onSave
   return (
     <View style={styles.screen}>
       <View style={[styles.header, { paddingTop: insets.top + spacing.sm }]}>
-        <PressableScale accessibilityRole="button" accessibilityLabel="뒤로" onPress={requestClose} style={styles.back}>
+        <PressableScale hitSlop={8} accessibilityRole="button" accessibilityLabel="뒤로" onPress={requestClose} style={styles.back}>
           <Ionicons name="chevron-back" size={22} color={colors.ink} />
         </PressableScale>
         <View style={styles.headerText}>
@@ -426,7 +426,7 @@ export function RoutePlannerScreen({ api, revision, onClose, onOpenPlace, onSave
         ).map((item) => {
           const on = tab === item.key;
           return (
-            <PressableScale
+            <PressableScale hitSlop={{ top: 4, bottom: 4 }}
               key={item.key}
               accessibilityRole="tab"
               accessibilityState={{ selected: on }}
@@ -445,7 +445,7 @@ export function RoutePlannerScreen({ api, revision, onClose, onOpenPlace, onSave
         })}
       </View>
 
-      <ScrollView contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + 120 }]}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + 120 }]}>
         <View style={styles.mapCard}>
           <MapView style={styles.map} region={region} toolbarEnabled={false} showsUserLocation={useCurrentLocation}>
             {tab === 'ai' && activeCourse
@@ -525,7 +525,7 @@ export function RoutePlannerScreen({ api, revision, onClose, onOpenPlace, onSave
             <View style={styles.optionCard}>
               <Text style={styles.sectionTitle}>출발지</Text>
               <View style={styles.optionRow}>
-                <PressableScale
+                <PressableScale hitSlop={{ top: 4, bottom: 4 }}
                   accessibilityRole="button"
                   accessibilityState={{ selected: useCurrentLocation }}
                   onPress={() => setUseCurrentLocation(true)}
@@ -536,7 +536,7 @@ export function RoutePlannerScreen({ api, revision, onClose, onOpenPlace, onSave
                     {locating ? '위치 확인 중…' : CURRENT_LOCATION_LABEL}
                   </Text>
                 </PressableScale>
-                <PressableScale
+                <PressableScale hitSlop={{ top: 4, bottom: 4 }}
                   accessibilityRole="button"
                   accessibilityState={{ selected: !useCurrentLocation }}
                   onPress={() => setUseCurrentLocation(false)}
@@ -554,7 +554,7 @@ export function RoutePlannerScreen({ api, revision, onClose, onOpenPlace, onSave
                 {ROUTE_MODES.map((item) => {
                   const on = mode === item.key;
                   return (
-                    <PressableScale
+                    <PressableScale hitSlop={{ top: 4, bottom: 4 }}
                       key={item.key}
                       accessibilityRole="button"
                       accessibilityState={{ selected: on }}
@@ -659,7 +659,7 @@ export function RoutePlannerScreen({ api, revision, onClose, onOpenPlace, onSave
                       <View style={styles.stopLinks}>
                         {stop.route_links ? (
                           <>
-                            <Pressable
+                            <Pressable hitSlop={{ top: 8, bottom: 8 }}
                               accessibilityRole="link"
                               accessibilityLabel={`${stop.name} 카카오맵 길찾기`}
                               onPress={() =>
@@ -673,7 +673,7 @@ export function RoutePlannerScreen({ api, revision, onClose, onOpenPlace, onSave
                             >
                               <Text style={styles.linkText}>카카오맵</Text>
                             </Pressable>
-                            <Pressable
+                            <Pressable hitSlop={{ top: 8, bottom: 8 }}
                               accessibilityRole="link"
                               accessibilityLabel={`${stop.name} 네이버지도 길찾기`}
                               onPress={() =>
@@ -690,7 +690,7 @@ export function RoutePlannerScreen({ api, revision, onClose, onOpenPlace, onSave
                           </>
                         ) : null}
                         {onOpenPlace ? (
-                          <Pressable
+                          <Pressable hitSlop={{ top: 8, bottom: 8 }}
                             accessibilityRole="button"
                             accessibilityLabel={`${stop.name} 상세 보기`}
                             onPress={() => {
@@ -753,7 +753,7 @@ export function RoutePlannerScreen({ api, revision, onClose, onOpenPlace, onSave
                 {THEME_CHIPS.map((chip) => {
                   const on = themeChip === chip.label;
                   return (
-                    <PressableScale
+                    <PressableScale hitSlop={{ top: 4, bottom: 4 }}
                       key={chip.label}
                       accessibilityRole="button"
                       accessibilityState={{ selected: on }}
@@ -776,7 +776,7 @@ export function RoutePlannerScreen({ api, revision, onClose, onOpenPlace, onSave
                   <Text style={styles.chipLabel}>자주 담은 동네</Text>
                   <View style={styles.optionRow}>
                     {regionChips.map((regionName) => (
-                      <PressableScale
+                      <PressableScale hitSlop={{ top: 5, bottom: 5 }}
                         key={regionName}
                         accessibilityRole="button"
                         accessibilityLabel={`${regionName} 코스 추천`}
@@ -896,7 +896,7 @@ export function RoutePlannerScreen({ api, revision, onClose, onOpenPlace, onSave
                       <View style={styles.stopLinks}>
                         {stop.links ? (
                           <>
-                            <Pressable
+                            <Pressable hitSlop={{ top: 8, bottom: 8 }}
                               accessibilityRole="link"
                               accessibilityLabel={`${stop.name} 카카오맵`}
                               onPress={() =>
@@ -909,7 +909,7 @@ export function RoutePlannerScreen({ api, revision, onClose, onOpenPlace, onSave
                             >
                               <Text style={styles.linkText}>카카오맵</Text>
                             </Pressable>
-                            <Pressable
+                            <Pressable hitSlop={{ top: 8, bottom: 8 }}
                               accessibilityRole="link"
                               accessibilityLabel={`${stop.name} 네이버지도`}
                               onPress={() =>
@@ -925,7 +925,7 @@ export function RoutePlannerScreen({ api, revision, onClose, onOpenPlace, onSave
                           </>
                         ) : null}
                         {stop.is_saved && stop.place_id && onOpenPlace ? (
-                          <Pressable
+                          <Pressable hitSlop={{ top: 8, bottom: 8 }}
                             accessibilityRole="button"
                             accessibilityLabel={`${stop.name} 상세 보기`}
                             onPress={() => {

@@ -300,7 +300,7 @@ export function PlaceMap({
             </Text>
           </View>
         ) : null}
-        <PressableScale
+        <PressableScale hitSlop={6}
           accessibilityRole="button"
           accessibilityLabel="전체 핀 보기"
           onPress={fitAll}
@@ -308,7 +308,7 @@ export function PlaceMap({
         >
           <Ionicons name="scan-outline" size={19} color={colors.ink} />
         </PressableScale>
-        <PressableScale
+        <PressableScale hitSlop={6}
           accessibilityRole="button"
           accessibilityLabel="내 위치로 이동"
           accessibilityState={{ busy: locating }}

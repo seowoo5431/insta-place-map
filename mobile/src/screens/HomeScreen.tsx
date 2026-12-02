@@ -392,7 +392,7 @@ export function HomeScreen({
           </FadeView>
         ) : null}
 
-        <ScrollView
+        <ScrollView keyboardShouldPersistTaps="handled"
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.chipRow}
@@ -417,7 +417,7 @@ export function HomeScreen({
 
         {/* 자유 태그 칩: 탭하면 그 태그로 바로 필터(한 번 더 누르면 해제). */}
         {tagChips.length > 0 ? (
-          <ScrollView
+          <ScrollView keyboardShouldPersistTaps="handled"
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.chipRow}
@@ -491,7 +491,7 @@ export function HomeScreen({
               <Text style={styles.sheetTitle}>저장 {places.length}</Text>
               <Ionicons name="chevron-up" size={16} color={colors.inkFaint} />
             </PressableScale>
-            <PressableScale
+            <PressableScale hitSlop={8}
               accessibilityRole="button"
               accessibilityLabel="링크로 땅콩 담기"
               onPress={onOpenShare}
@@ -596,7 +596,7 @@ export function HomeScreen({
         {moreOpen ? (
           <FadeView style={styles.moreRow} rise={4}>
             {secondaryActions.map((action) => (
-              <PressableScale
+              <PressableScale hitSlop={8}
                 key={action.key}
                 accessibilityRole="button"
                 accessibilityLabel={action.label}
@@ -634,7 +634,7 @@ export function HomeScreen({
             </PressableScale>
           </View>
         ) : expanded ? (
-          <ScrollView style={styles.listScroll} contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false}>
+          <ScrollView keyboardShouldPersistTaps="handled" style={styles.listScroll} contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false}>
             {places.map((place, index) => (
               <Stagger key={place.id} index={index}>
                 <PlaceCard place={place} baseUrl={api.baseUrl} onPress={() => onSelectPlace(place)} />
@@ -760,7 +760,7 @@ function PinPreviewCard({
         </PressableScale>
       </View>
       <View style={styles.previewActions}>
-        <PressableScale
+        <PressableScale hitSlop={{ top: 4, bottom: 4 }}
           accessibilityRole="button"
           accessibilityLabel={`${place.name} 길찾기`}
           disabled={!canRoute}
@@ -770,7 +770,7 @@ function PinPreviewCard({
           <Ionicons name="navigate-outline" size={15} color={canRoute ? colors.ink : colors.inkFaint} />
           <Text style={[styles.previewButtonText, !canRoute ? styles.previewButtonTextOff : null]}>길찾기</Text>
         </PressableScale>
-        <PressableScale
+        <PressableScale hitSlop={{ top: 4, bottom: 4 }}
           accessibilityRole="button"
           accessibilityLabel={`${place.name} 상세 보기`}
           onPress={onDetail}

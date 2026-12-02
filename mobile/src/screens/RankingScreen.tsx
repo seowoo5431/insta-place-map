@@ -119,7 +119,7 @@ export function RankingScreen({ api, meta, revision, onSelectPlace, onSaved }: R
         })}
       </View>
 
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+      <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
         {[null, ...categories].map((value) => {
           const on = category === value;
           return (
@@ -157,7 +157,7 @@ export function RankingScreen({ api, meta, revision, onSelectPlace, onSaved }: R
           <ActivityIndicator color={colors.accent} />
         </View>
       ) : (
-        <FlatList
+        <FlatList keyboardShouldPersistTaps="handled"
           data={items}
           keyExtractor={(item) => item.key}
           contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + 96 }]}
@@ -280,7 +280,7 @@ function RankingCard({
               </Text>
             ))}
           </View>
-          <PressableScale
+          <PressableScale hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel={item.already_saved ? '내 땅콩 지도에 담김' : '내 땅콩 지도에 담기'}
             accessibilityState={{ disabled: item.already_saved || saving }}

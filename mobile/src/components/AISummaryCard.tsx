@@ -32,7 +32,7 @@ export function AISummaryCard({ summary, onSaveAsNote, noteSaved = false, style 
           <Text style={styles.badgeText}>{AI_SUMMARY_LABEL}</Text>
         </View>
         {onSaveAsNote ? (
-          <Pressable
+          <Pressable hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel={noteSaved ? '메모에 저장됨' : 'AI 요약을 한줄 메모로 저장'}
             onPress={onSaveAsNote}

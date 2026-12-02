@@ -307,18 +307,18 @@ export function PlaceDetailScreen({
   return (
     <View style={styles.screen}>
       <View style={[styles.header, { paddingTop: insets.top + spacing.sm }]}>
-        <PressableScale accessibilityRole="button" accessibilityLabel="뒤로" onPress={requestBack} style={styles.back}>
+        <PressableScale hitSlop={8} accessibilityRole="button" accessibilityLabel="뒤로" onPress={requestBack} style={styles.back}>
           <Ionicons name="chevron-back" size={22} color={colors.ink} />
         </PressableScale>
         <Text style={styles.headerTitle} numberOfLines={1}>
           {place.name}
         </Text>
-        <PressableScale accessibilityRole="button" accessibilityLabel="삭제" onPress={confirmDelete} style={styles.back}>
+        <PressableScale hitSlop={8} accessibilityRole="button" accessibilityLabel="삭제" onPress={confirmDelete} style={styles.back}>
           {deleting ? <ActivityIndicator size="small" color={colors.danger} /> : <Ionicons name="trash-outline" size={19} color={colors.danger} />}
         </PressableScale>
       </View>
 
-      <ScrollView contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + 110 }]}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + 110 }]}>
         <View style={styles.hero}>
           <View style={styles.categoryMark}>
             <Ionicons name={categoryIcon(place.category)} size={20} color={colors.inkSoft} />
@@ -327,7 +327,7 @@ export function PlaceDetailScreen({
             <Text style={styles.name}>{place.name}</Text>
             {/* 카테고리 칩: 누르면 6종 중 하나로 바로 바꾼다(핀맵 리뷰 보완). */}
             <View style={styles.metaRow}>
-              <PressableScale
+              <PressableScale hitSlop={8}
                 accessibilityRole="button"
                 accessibilityLabel={`카테고리 ${place.category}, 눌러서 바꾸기`}
                 accessibilityState={{ expanded: categoryOpen }}
@@ -355,7 +355,7 @@ export function PlaceDetailScreen({
             {CATEGORIES.map((item) => {
               const on = item === place.category;
               return (
-                <PressableScale
+                <PressableScale hitSlop={{ top: 4, bottom: 4 }}
                   key={item}
                   accessibilityRole="button"
                   accessibilityState={{ selected: on }}
@@ -480,7 +480,7 @@ export function PlaceDetailScreen({
         <View style={styles.card}>
           <View style={styles.locationHead}>
             <Text style={styles.sectionTitle}>위치</Text>
-            <PressableScale
+            <PressableScale hitSlop={8}
               accessibilityRole="button"
               accessibilityLabel="위치 수정"
               onPress={() => setLocationOpen(true)}

@@ -73,7 +73,7 @@ export function TagEditor({ vocabulary, selected, onChange, hint, max = MAX_TAGS
           accessibilityLabel="태그 직접 입력"
           editable={!full}
         />
-        <Pressable
+        <Pressable hitSlop={{ top: 4, bottom: 4 }}
           accessibilityRole="button"
           accessibilityLabel="입력한 태그 넣기"
           onPress={add}
@@ -87,7 +87,7 @@ export function TagEditor({ vocabulary, selected, onChange, hint, max = MAX_TAGS
       {hint ? <Text style={styles.hint}>{hint}</Text> : null}
 
       {suggestions.length > 0 ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.suggestRow}>
+        <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.suggestRow}>
           {suggestions.map((tag) => (
             <Pressable
               key={tag}
