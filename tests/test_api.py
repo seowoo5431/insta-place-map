@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+
 import pytest
 
 SAMPLE_CAPTION = """📍성수동 어니언 성수
@@ -301,3 +303,38 @@ def test_meta_includes_geocode_status(client):
     assert body["geocode"]["setting"] == "offline"
     assert body["geocode"]["online"] is False
 
+
+
+def test_nearby_events_keeps_official_link_when_provider_is_not_configured(client):
+    result = client.post("/api/discover/nearby-events", json={"lat": 37.54, "lng": 127.05}).json()
+    assert result["status"] == "unconfigured"
+    assert result["items"] == []
+    assert result["source_url"].startswith("https://korean.visitkorea.or.kr/")
+    assert client.post("/api/discover/nearby-events", json={"lat": 91, "lng": 127}).status_code == 422
+
+
+def test_discovery_shows_dated_nearby_events_and_excludes_expired_events(monkeypatch):
+    import httpx
+
+    from app.services import nearby_events
+
+    today = datetime.now(timezone(timedelta(hours=9))).date()
+    day = today.strftime("%Y%m%d")
+    yesterday = (today - timedelta(days=1)).strftime("%Y%m%d")
+    base = {"mapy": "37.54", "mapx": "127.05", "addr1": "서울 성동구", "eventstartdate": yesterday, "eventenddate": day}
+
+    def response(url, **_):
+        assert url.endswith("/locationBasedList2")
+        rows = [
+            {**base, "contentid": "11", "title": "진행 중 전시"},
+            {**base, "contentid": "12", "title": "지난 행사", "eventenddate": yesterday},
+            {**base, "contentid": "13", "title": "먼 행사", "mapy": "36"},
+            {**base, "contentid": "14", "title": "취소 행사", "progresstype": "취소"},
+        ]
+        return httpx.Response(200, request=httpx.Request("GET", url), json={
+            "response": {"header": {"resultCode": "0000"}, "body": {"items": {"item": rows}}},
+        })
+
+    monkeypatch.setattr(nearby_events, "get_with_retry", response)
+    result = nearby_events.discover(37.54, 127.05, "test")
+    assert [(item["id"], item["end_date"]) for item in result["items"]] == [("11", today.isoformat())]

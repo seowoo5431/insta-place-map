@@ -1301,3 +1301,11 @@ curl "http://127.0.0.1:8000/api/places/nearby?lat=37.5445&lng=127.0557&radius_m=
 `name, region, address, category, menu, summary, ai_summary, tags, lat, lng, coord, photos, route_links, affiliate`만 제공한다.
 `menu`는 메뉴 목록이고 `coord`는 좌표 정확도다. 로그인한 열람자에게는 `already_saved`를 제공한다.
 공유 폴더를 내 지도에 담을 때 같은 정규화 키의 장소는 건너뛴다. 개인 메모와 방문 도장은 새 장소에 옮기지 않는다.
+
+
+### `POST /api/discover/nearby-events`
+
+사용자가 주변 행사를 조회할 때 `{"lat": 37.54, "lng": 127.05}`를 보낸다. 좌표는 소수점 셋째 자리로 반올림해 한국관광공사 TourAPI 조회에만 쓰고 땅콩 서버에 저장하지 않는다. 반경 5km에서 진행 중이거나 7일 안에 시작하는 일정 중 시작일과 종료일이 확인된 행사만 반환한다.
+
+- 응답은 `items`, `source_url`, `status`다. 항목은 `id`, `name`, `address`, `start_date`, `end_date`, `lat`, `lng`, `distance_m`을 담는다.
+- `TOUR_API_SERVICE_KEY`가 없거나 오프라인 설정이면 `unconfigured`, 제공처 조회가 실패하면 `unavailable`과 공식 행사 일정 링크를 반환한다.

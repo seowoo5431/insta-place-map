@@ -36,6 +36,7 @@ from .models import (
     GuestLoginRequest,
     KakaoLoginRequest,
     NaverLoginRequest,
+    NearbyEventsRequest,
     OutboundEventRequest,
     PartyCreate,
     PartyJoinRequest,
@@ -63,6 +64,7 @@ from .services import (
     geo,
     geocode,
     map_links,
+    nearby_events,
     party_match,
     recommender,
     route_planner,
@@ -678,6 +680,13 @@ def patch_place(
 # --------------------------------------------------------------------------- #
 # 동선 짜기 (핀맵 보완): 저장한 2곳 이상으로 최적 방문 순서·거리·시간
 # --------------------------------------------------------------------------- #
+@app.post("/api/discover/nearby-events")
+def discover_nearby_events(payload: NearbyEventsRequest, ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, Any]:
+    _rate_limit("nearby_events")
+    key = "" if os.environ.get("GEOCODE_PROVIDER") == "offline" else os.environ.get("TOUR_API_SERVICE_KEY", "").strip()
+    return nearby_events.discover(round(payload.lat, 3), round(payload.lng, 3), key)
+
+
 @app.post("/api/route", tags=["route"])
 def plan_route(payload: RoutePlanRequest, ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, Any]:
     """고른 장소들의 방문 순서를 최근접 이웃 + 2-opt로 정리해 준다.

@@ -388,6 +388,11 @@ class CourseRecommendRequest(BaseModel):
         return value
 
 
+class NearbyEventsRequest(BaseModel):
+    lat: float = Field(ge=-90, le=90, allow_inf_nan=False)
+    lng: float = Field(ge=-180, le=180, allow_inf_nan=False)
+
+
 class RoutePlanRequest(BaseModel):
     """저장한 장소 id 2~12곳으로 최적 방문 순서를 계산한다."""
 
