@@ -43,6 +43,7 @@ import {
   blinkTimeline,
   nextBlinkDelay,
   shouldBlink,
+  shouldAnimateCharacter,
   tapTimeline,
 } from '../services/characterAnimation';
 
@@ -64,6 +65,7 @@ import {
  * - 손가락으로 탭하면 즉시 8% 부풀며 ±6도 흔드는 반응(520ms)을 한 번 한다.
  * - 기기 '동작 줄이기'(`AccessibilityInfo.isReduceMotionEnabled`)가 켜져 있으면
  *   `animated` 와 무관하게 아무것도 움직이지 않는다(그림만 그린다).
+ * - 작은 표식(48px 미만)과 72px 미만 idle은 정적이다. 성공 반응은 한 번만 재생한다.
  * - `animated=false` 면 같은 그림을 정지 상태로 그린다.
  * - 애니메이션은 장식이라, 재생이 끝나기를 기다리게 만들지 않는다(호출부가 기다리지 않음).
  */
@@ -93,6 +95,8 @@ export interface PeanutCharacterProps {
   dance?: boolean;
   /** 화면 낭독기 설명. 없으면 상태별 기본 문구. */
   accessibilityLabel?: string;
+  /** 옆 안내 글이 의미를 모두 전달할 때 중복 낭독을 피한다. */
+  decorative?: boolean;
 }
 
 export const PEANUT_STATE_LABELS: Record<PeanutState, string> = {
@@ -118,7 +122,7 @@ export const PEANUT_BLINK_IMAGE: ImageSourcePropType = require('../../assets/pea
 
 /** 기기 '동작 줄이기' 설정. 캐릭터가 스스로도 확인해, 호출부가 놓쳐도 움직이지 않게 한다. */
 function useSystemReduceMotion(): boolean {
-  const [reduceMotion, setReduceMotion] = useState(false);
+  const [reduceMotion, setReduceMotion] = useState(true);
 
   useEffect(() => {
     let cancelled = false;
@@ -127,7 +131,7 @@ function useSystemReduceMotion(): boolean {
         if (!cancelled) setReduceMotion(Boolean(value));
       })
       .catch(() => {
-        /* 읽지 못하면 움직임을 허용한 기본값을 쓴다. */
+        /* 읽지 못하면 움직임을 줄이는 기본값을 유지한다. */
       });
     const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', (value) => {
       setReduceMotion(Boolean(value));
@@ -149,9 +153,10 @@ export function PeanutCharacter({
   renderState,
   dance = false,
   accessibilityLabel,
+  decorative = false,
 }: PeanutCharacterProps) {
   const systemReduceMotion = useSystemReduceMotion();
-  const live = animated && !systemReduceMotion;
+  const live = shouldAnimateCharacter(state, size, animated, systemReduceMotion);
 
   const enter = useRef(new Animated.Value(0)).current;
   const clock = useRef(new Animated.Value(0)).current;
@@ -204,14 +209,11 @@ export function PeanutCharacter({
         ]),
       );
     } else if (state === 'planting') {
-      // 한 번 크게 들썩이고, 그 뒤에는 잔잔하게 오르내린다.
-      loop = Animated.loop(
-        Animated.sequence([
-          Animated.timing(clock, { toValue: 1, duration: 420, easing: Easing.out(Easing.quad), useNativeDriver: true }),
-          Animated.timing(clock, { toValue: 0, duration: 620, easing: Easing.in(Easing.quad), useNativeDriver: true }),
-          Animated.delay(900),
-        ]),
-      );
+      // 저장 성공은 한 번만 반응하고 멈춰 다음 행동을 방해하지 않는다.
+      loop = Animated.sequence([
+        Animated.timing(clock, { toValue: 1, duration: 420, easing: Easing.out(Easing.quad), useNativeDriver: true }),
+        Animated.timing(clock, { toValue: 0, duration: 620, easing: Easing.in(Easing.quad), useNativeDriver: true }),
+      ]);
     }
 
     loop?.start();
@@ -453,9 +455,11 @@ export function PeanutCharacter({
 
   return (
     <View
-      accessible
-      accessibilityRole="image"
-      accessibilityLabel={accessibilityLabel ?? PEANUT_STATE_LABELS[state]}
+      accessible={!decorative}
+      accessibilityElementsHidden={decorative}
+      importantForAccessibility={decorative ? "no-hide-descendants" : "auto"}
+      accessibilityRole={decorative ? undefined : "image"}
+      accessibilityLabel={decorative ? undefined : accessibilityLabel ?? PEANUT_STATE_LABELS[state]}
       style={[{ width: size, height: size }, style]}
     >
       {custom ? (

@@ -13,7 +13,9 @@ import type { ConfigContext, ExpoConfig } from 'expo/config';
  */
 const APP_GROUP_IDENTIFIER = 'group.com.seowoo.pinmap';
 const IOS_BUNDLE_ID = 'com.seowoo.pinmap';
-const ANDROID_PACKAGE = 'com.seowoo.pinmap';
+// 로컬 인계 빌드는 기존 설치 앱·운영 OTA와 분리한다.
+const reviewBuild = process.env.PINMAP_REVIEW_BUILD === 'true';
+const ANDROID_PACKAGE = reviewBuild ? 'com.seowoo.pinmap.review' : 'com.seowoo.pinmap';
 const SHARE_EXTENSION_NAME = 'PinmapShareExtension';
 
 // EAS 프로필의 EXPO_PUBLIC_API_BASE_URL 을 우선 쓰고, 없으면 예전 PINMAP_API_URL 을 쓴다.
@@ -27,7 +29,7 @@ const DEFAULT_EAS_PROJECT_ID = 'e5744632-22a6-4709-a5e8-55562de0af1d';
 const easProjectIdFromEnv = process.env.EAS_PROJECT_ID?.trim() || undefined;
 
 // OTA 는 기본 켜짐. 심사 대응용으로 잠시 끄려면 PINMAP_UPDATES_DISABLED=true 로 빌드한다.
-const updatesEnabled = process.env.PINMAP_UPDATES_DISABLED !== 'true';
+const updatesEnabled = !reviewBuild && process.env.PINMAP_UPDATES_DISABLED !== 'true';
 
 // --------------------------------------------------------------------------- #
 // 소셜 로그인(카카오·네이버·구글) — 앱에 들어가는 **공개** 클라이언트 id 만 쓴다.
@@ -42,12 +44,11 @@ const authCallbackBase = 'https://pinmap-api.onrender.com/api/auth';
 
 const socialLoginExtra = {
   // 카카오 REST API 키(앱 번들·인가 URL 의 client_id 로 쓰는 공개 값).
-  kakaoClientId: envText('EXPO_PUBLIC_KAKAO_CLIENT_ID') ?? '1c7538c2fc0e9aa67ebe4687057436c9',
+  kakaoClientId: envText('EXPO_PUBLIC_KAKAO_CLIENT_ID'),
   // 네이버 개발자센터의 Client ID.
-  naverClientId: envText('EXPO_PUBLIC_NAVER_CLIENT_ID') ?? 'vuiE3D_QauLtD6tc4Y7d',
+  naverClientId: envText('EXPO_PUBLIC_NAVER_CLIENT_ID'),
   // Google Cloud 의 iOS/웹 OAuth 클라이언트 ID.
-  googleClientId: envText('EXPO_PUBLIC_GOOGLE_CLIENT_ID') ??
-    '716508338289-f1n269s7p8rjuta6f8h9j74scaipk9j4.apps.googleusercontent.com',
+  googleClientId: envText('EXPO_PUBLIC_GOOGLE_CLIENT_ID'),
   // 실서버 콜백이 기본이다. 로그인 제공자 콘솔에 다른 주소를 등록했다면 재정의한다.
   kakaoRedirectUri: envText('EXPO_PUBLIC_KAKAO_REDIRECT_URI') ?? `${authCallbackBase}/kakao/callback`,
   naverRedirectUri: envText('EXPO_PUBLIC_NAVER_REDIRECT_URI') ?? `${authCallbackBase}/naver/callback`,
@@ -74,9 +75,9 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   const googleMapsApiKey = envText('EXPO_PUBLIC_GOOGLE_MAPS_API_KEY') ?? envText('GOOGLE_MAPS_API_KEY');
   return ({
   ...config,
-  name: '땅콩',
-  slug: 'pinmap',
-  version: '0.1.0',
+  name: reviewBuild ? '땅콩 개발검증' : '땅콩',
+  slug: reviewBuild ? 'pinmap-review' : 'pinmap',
+  version: '0.1.1',
   scheme: 'pinmap',
   orientation: 'portrait',
   userInterfaceStyle: 'light',
@@ -103,7 +104,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   },
   android: {
     package: ANDROID_PACKAGE,
-    versionCode: 1,
+    versionCode: 2,
     adaptiveIcon: {
       foregroundImage: './assets/adaptive-icon.png',
       // 빼꼼 땅콩 아이콘은 순백 배경 위에 얹는다(아이콘 자체도 흰 바탕).
@@ -137,10 +138,12 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     // `eas init`(또는 EAS_PROJECT_ID) 뒤에 채워진다. 비어 있으면 OTA 는 꺼진 것과 같다.
     url: resolveUpdatesUrl(config),
   },
-  // runtimeVersion 정책이 appVersion 이라 `version`(0.1.0)이 같으면 같은 채널의 업데이트를 받는다.
+  // runtimeVersion 정책이 appVersion 이라 version이 같으면 같은 채널의 업데이트를 받는다.
   // 네이티브 코드·권한·SDK 가 바뀌는 변경은 version 을 올려 새 빌드를 내야 한다(그때부터 다른 runtime).
   runtimeVersion: { policy: 'appVersion' },
   plugins: [
+    ['expo-dev-client', { launchMode: 'most-recent' }],
+    './plugins/analysis-background/withAnalysisBackground.cjs',
     ['react-native-maps', { androidGoogleMapsApiKey: googleMapsApiKey }],
     // 로그인 세션은 키체인(iOS)·암호화 저장소(Android)에 둔다(issue #4).
     'expo-secure-store',

@@ -1140,3 +1140,27 @@ export interface FolderImportResponse {
   message: string;
   places: Place[];
 }
+
+// 공유 분석은 장소 저장과 분리된, 사용자 소유의 지속 작업이다.
+export type PlaceAnalysisStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'canceled';
+export interface PlaceAnalysisJob {
+  id: string;
+  idempotency_key: string;
+  url: string | null;
+  text: string;
+  status: PlaceAnalysisStatus;
+  attempts: number;
+  result: ExtractResponse | null;
+  error: { code: string; message: string } | null;
+  created_at: string;
+  updated_at: string;
+  saved_place_id: string | null;
+}
+export interface StartPlaceAnalysisInput {
+  url?: string | null;
+  text?: string | null;
+  idempotency_key: string;
+}
+export interface PlaceAnalysisResponse { job: PlaceAnalysisJob; duplicate?: boolean }
+export interface PlaceAnalysisListResponse { items: PlaceAnalysisJob[]; total: number }
+export interface PlaceAnalysisSaveResponse { place: Place; created: boolean }

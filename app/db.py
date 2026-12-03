@@ -773,6 +773,7 @@ def init_db(seed: bool = True) -> None:
             conn.executescript(SCHEMA_INDEXES)
         _migrate_categories(conn)
         _backfill_canonical_keys(conn)
+        _init_analysis_jobs(conn)
         if seed:
             count = conn.execute("SELECT COUNT(*) AS n FROM places").fetchone()["n"]
             if count == 0:
@@ -834,6 +835,7 @@ def reset_db() -> None:
     if database_url():
         with get_conn() as conn:
             for table in (
+                "place_analysis_jobs",
                 "places",
                 "shared_collections",
                 "collection_places",
@@ -2960,3 +2962,21 @@ def apply_referral(user_id: str, code: str | None) -> dict[str, Any]:
     summary = referral_summary(user_id)
     assert summary is not None
     return {**summary, "applied": True, "message": f"추천코드 {normalized}를 적용했어요. 둘 다 7일 패스를 받았어요!"}
+
+# Durable analysis jobs are deliberately small and portable: all columns use types accepted by SQLite and Postgres.
+ANALYSIS_JOBS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS place_analysis_jobs (
+    id TEXT PRIMARY KEY, owner_id TEXT, owner_scope TEXT NOT NULL, input_key TEXT NOT NULL,
+    idempotency_key TEXT NOT NULL, url TEXT, text TEXT, status TEXT NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0, result_json TEXT, error_code TEXT, error_message TEXT,
+    saved_place_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+    UNIQUE(owner_scope, input_key), UNIQUE(owner_scope, idempotency_key)
+);
+CREATE INDEX IF NOT EXISTS idx_place_analysis_jobs_owner_created ON place_analysis_jobs(owner_scope, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_place_analysis_jobs_status ON place_analysis_jobs(status, created_at);
+"""
+
+def _init_analysis_jobs(conn: Connection) -> None:
+    conn.executescript(ANALYSIS_JOBS_SCHEMA)
+
+

@@ -45,6 +45,8 @@ export interface PasteLinkSheetProps {
    * (추출 실패·화면 닫기로는 비우지 않는다.)
    */
   clearSignal?: number;
+  /** 홈의 명시적인 붙여넣기 버튼을 눌렀을 때만 증가한다. */
+  pasteRequestSignal?: number;
   /** 캡처(스크린샷) 여러 장을 한 번에 담는 화면으로 이동. 없으면 버튼을 숨긴다. */
   onOpenCapture?: () => void;
   /** 직접 검색 탭이 쓸 API(검색·저장·누적 개수). 없으면 탭을 숨긴다. */
@@ -67,6 +69,7 @@ export function PasteLinkSheet({
   onClose,
   onSubmit,
   clearSignal = 0,
+  pasteRequestSignal = 0,
   onOpenCapture,
   api,
   onPlaceSaved,
@@ -81,6 +84,7 @@ export function PasteLinkSheet({
   const [captionOpen, setCaptionOpen] = useState(false);
   const draft = useRef<PasteDraft>({ url: '', text: '' });
   const clearSeen = useRef(clearSignal);
+  const pasteRequestSeen = useRef(pasteRequestSignal);
   const { backdropStyle, sheetStyle } = useSheetAnimation(visible);
 
   /**
@@ -210,6 +214,16 @@ export function PasteLinkSheet({
       setPasteBusy(false);
     }
   }, [clipboardLoader, pasteBusy, text]);
+
+  // 앱을 열었다는 이유만으로 클립보드를 읽지 않는다. 사용자가 누른 요청만 처리한다.
+  useEffect(() => {
+    if (!visible || pasteRequestSignal === pasteRequestSeen.current) return;
+    pasteRequestSeen.current = pasteRequestSignal;
+    setTab('link');
+    void fillFromClipboard().then((input) => {
+      if (input) afterClose(() => onSubmit(input));
+    });
+  }, [afterClose, fillFromClipboard, onSubmit, pasteRequestSignal, visible]);
 
   /** 캡션 칸의 "붙여넣기": 클립보드 글자를 그대로 넣는다. */
   const pasteCaption = useCallback(async () => {

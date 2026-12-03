@@ -41,6 +41,10 @@ import type {
   PinCommentResponse,
   PinLikeResponse,
   Place,
+  PlaceAnalysisResponse,
+  PlaceAnalysisListResponse,
+  PlaceAnalysisSaveResponse,
+  StartPlaceAnalysisInput,
   PlacePatch,
   PlacePayload,
   PlacePhotosResponse,
@@ -199,6 +203,12 @@ export interface ApiClient {
   updatePlace(id: string, patch: PlacePatch, options?: RequestOptions): Promise<Place>;
   deletePlace(id: string, options?: RequestOptions): Promise<{ deleted: boolean; id: string }>;
   extractPlace(input: ExtractInput, options?: RequestOptions): Promise<ExtractResponse>;
+  startPlaceAnalysis(input: StartPlaceAnalysisInput, options?: RequestOptions): Promise<PlaceAnalysisResponse>;
+  listPlaceAnalyses(options?: RequestOptions): Promise<PlaceAnalysisListResponse>;
+  getPlaceAnalysis(id: string, options?: RequestOptions): Promise<PlaceAnalysisResponse>;
+  retryPlaceAnalysis(id: string, text?: string | null, options?: RequestOptions): Promise<PlaceAnalysisResponse>;
+  cancelPlaceAnalysis(id: string, options?: RequestOptions): Promise<PlaceAnalysisResponse>;
+  savePlaceAnalysis(id: string, payload: PlacePayload, options?: RequestOptions): Promise<PlaceAnalysisSaveResponse>;
   /** 캡처(스크린샷) 1~10장에서 장소 후보를 뽑는다(OCR 없는 환경은 빈 카드 + 안내). */
   extractCaptures(input: CaptureExtractInput, options?: RequestOptions): Promise<CaptureExtractResponse>;
   /** 후보 여러 곳을 한 번에 저장한다(항목별 실패를 따로 알린다). */
@@ -418,6 +428,12 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     },
     health: (opts) => request<HealthResponse>('/api/health', { signal: opts?.signal }),
     meta: (opts) => request<MetaResponse>('/api/meta', { signal: opts?.signal }),
+    startPlaceAnalysis: (input, opts) => request<PlaceAnalysisResponse>('/api/place-analysis-jobs', { method: 'POST', body: input, signal: opts?.signal }),
+    listPlaceAnalyses: (opts) => request<PlaceAnalysisListResponse>('/api/place-analysis-jobs', { signal: opts?.signal }),
+    getPlaceAnalysis: (id, opts) => request<PlaceAnalysisResponse>(`/api/place-analysis-jobs/${encodeURIComponent(id)}`, { signal: opts?.signal }),
+    retryPlaceAnalysis: (id, text, opts) => request<PlaceAnalysisResponse>(`/api/place-analysis-jobs/${encodeURIComponent(id)}/retry`, { method: 'POST', body: text === undefined ? {} : { text }, signal: opts?.signal }),
+    cancelPlaceAnalysis: (id, opts) => request<PlaceAnalysisResponse>(`/api/place-analysis-jobs/${encodeURIComponent(id)}/cancel`, { method: 'POST', signal: opts?.signal }),
+    savePlaceAnalysis: (id, payload, opts) => request<PlaceAnalysisSaveResponse>(`/api/place-analysis-jobs/${encodeURIComponent(id)}/save`, { method: 'POST', body: payload, signal: opts?.signal }),
     listPlaces: (query = {}, opts) =>
       request<ListPlacesResponse>(
         `/api/places${buildQuery({

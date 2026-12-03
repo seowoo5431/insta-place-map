@@ -1,0 +1,282 @@
+{
+  "createdAt": "2026-12-03T02:30:25.251Z",
+  "branch": "handoff/codex-windows-20261203",
+  "baseCommit": "19a9441f469798462d3273c57d2ba14df5f6d07d",
+  "scope": "Windows Codex handoff only; no main merge, PR update, build, install or deployment",
+  "originalRuntimeSnapshotFiles": 43,
+  "originalRuntimeSourceUnchanged": true,
+  "configurationAdjustedFiles": [
+    "mobile/app.config.ts",
+    "mobile/package.json"
+  ],
+  "verification": {
+    "mobile": 462,
+    "nativePlugin": 9,
+    "handoffConfig": 7,
+    "backend": 486,
+    "windowsLaunchers": "syntax and CheckOnly only"
+  },
+  "manifestNote": "This file excludes its own hash. Uploaded commit content is verified after publication.",
+  "files": [
+    {
+      "path": ".gitignore",
+      "sha256": "f43fcbe77991a9be2a1a1475abeb4a455d02f7400558fe3a1ba693fa8396eddf",
+      "bytes": 438
+    },
+    {
+      "path": "app/db.py",
+      "sha256": "43ae924ffb68d0b0cef7bcdb235dae8edc0ddd53fa801d03f72316c184ca35e2",
+      "bytes": 123363
+    },
+    {
+      "path": "app/main.py",
+      "sha256": "a3a8e78c30d81bf4128924db79e7acce89db212dee3072b519e981e1851fb10a",
+      "bytes": 96723
+    },
+    {
+      "path": "app/models.py",
+      "sha256": "bced3fff1062fcfe5cc3a25000d2e946be75ce2e2cdb66053b0c11b05dc0be84",
+      "bytes": 26815
+    },
+    {
+      "path": "app/services/place_analysis_jobs.py",
+      "sha256": "81a76f9e7c1c076dd935990d5c6f4735319b916a0be28010341ac6af9e656bae",
+      "bytes": 9126
+    },
+    {
+      "path": "docs/handoff/verification/RESULTS.md",
+      "sha256": "77b1e401c8e2f2b9fb22fa1ed79e6873658e9ee602e9bbf036d35c445e243a69",
+      "bytes": 2540
+    },
+    {
+      "path": "docs/handoff/WINDOWS-CODEX-20261203.md",
+      "sha256": "d98d274a80fd3f1e9465f289d52a9304dbf7393d40a32a912896e2af7385179d",
+      "bytes": 16189
+    },
+    {
+      "path": "mobile/.env.example",
+      "sha256": "a72cdb21ae03748f495c86c69b6ce4f78e4be2b91b9996c89b8ad5867ef45e9e",
+      "bytes": 577
+    },
+    {
+      "path": "mobile/.gitignore",
+      "sha256": "7b15170229fc5037bc3564df7ca24d3e10ee26f3d157a1229d40a9cf6a64efe4",
+      "bytes": 101
+    },
+    {
+      "path": "mobile/app.config.ts",
+      "sha256": "5906f21decc0643e716fb4fca9a86aee45bc7c6159ba7c864b0f3fd19540d7be",
+      "bytes": 10297
+    },
+    {
+      "path": "mobile/App.tsx",
+      "sha256": "6b5272b2a5ada8e514b08716599d46a01a81b189fe59e315e17dc423b6e2be2d",
+      "bytes": 39915
+    },
+    {
+      "path": "mobile/package.json",
+      "sha256": "c156cd33ade578e042b33294302cf04e0abcf1f5c48135e8074114e7cb7931c1",
+      "bytes": 3207
+    },
+    {
+      "path": "mobile/plugins/analysis-background/AnalysisBackgroundModule.kt",
+      "sha256": "4a6c7197e2a419c6e22fe0b5e5463990596c2a7c3a99945c26fd1f66bd2062ca",
+      "bytes": 11732
+    },
+    {
+      "path": "mobile/plugins/analysis-background/AnalysisBackgroundPackage.kt",
+      "sha256": "4706f07b20e6ca4163c0b2650b581f42340c139aa48eeab6bab63dd462eb7ba6",
+      "bytes": 546
+    },
+    {
+      "path": "mobile/plugins/analysis-background/AnalysisBackgroundService.kt",
+      "sha256": "e2026583bf0e901e35264285625995c4796c81fc7f36593f16ae3b8aa08c16fe",
+      "bytes": 9076
+    },
+    {
+      "path": "mobile/plugins/analysis-background/plugin.test.cjs",
+      "sha256": "94209f96403ec666fcc26294bcec71a1a5f6ef2621d2339b6d6e86d79139c364",
+      "bytes": 6287
+    },
+    {
+      "path": "mobile/plugins/analysis-background/README.md",
+      "sha256": "619a551c0abf4dabe1eca9f7c431a937b96403843a79892df6b2cdf48b9b8acc",
+      "bytes": 5228
+    },
+    {
+      "path": "mobile/plugins/analysis-background/withAnalysisBackground.cjs",
+      "sha256": "bee7a4fdaa4e12e3b15b72a130b30ffdced244f9050d79c10152f49d9cd9aa54",
+      "bytes": 3360
+    },
+    {
+      "path": "mobile/plugins/handoff-config.test.cjs",
+      "sha256": "e35e737f398d2610c998044e900c2c7a4c4d3868a26d2d7eac6e06dcb592ab98",
+      "bytes": 2155
+    },
+    {
+      "path": "mobile/src/api/analysisJobsClient.test.ts",
+      "sha256": "0c1dc19ff6f5a48f951506763094f15637fb5e7cc44d50b9767269546c87121c",
+      "bytes": 3022
+    },
+    {
+      "path": "mobile/src/api/client.ts",
+      "sha256": "f065a15322ad99ab8a8f0c91513c06ba1e4ee8b889037c5f2e4877e20c029308",
+      "bytes": 33810
+    },
+    {
+      "path": "mobile/src/api/types.ts",
+      "sha256": "1ea431634af499d54c1b8a00610b18c6f81b9382ed3ceda0bda039f1fcaa67c3",
+      "bytes": 32770
+    },
+    {
+      "path": "mobile/src/components/OperationStatus.tsx",
+      "sha256": "e9faa226214418f634e6b24dbb4a2044595e684634f183ff5fedf7c2eb4d88f0",
+      "bytes": 2467
+    },
+    {
+      "path": "mobile/src/components/PasteLinkSheet.tsx",
+      "sha256": "01d754707f49b31bffb4749ac1df0a18299e67ffe82bedb3dd231a0d9b14a436",
+      "bytes": 21232
+    },
+    {
+      "path": "mobile/src/components/PeanutCharacter.tsx",
+      "sha256": "0e5dfc869a05f4fa4be3c34899f445bea1c0c347bea426f13fa5696fcf91575d",
+      "bytes": 18544
+    },
+    {
+      "path": "mobile/src/components/PlaceSearchPanel.tsx",
+      "sha256": "132c4c74269faefb5a6d996e1bdec45571f22ab89b067c62ae7cf0ecf10ff5c0",
+      "bytes": 14993
+    },
+    {
+      "path": "mobile/src/components/SchematicMap.tsx",
+      "sha256": "abcb36d687d80a0222350762cdbdfb4971235c1a90f81d229d747c27f54b4608",
+      "bytes": 4305
+    },
+    {
+      "path": "mobile/src/hooks/useShareReceiver.ts",
+      "sha256": "8e3336e306efa0bb0df7316619c9c15aed3f308466522c173c896ccf00f5d741",
+      "bytes": 15371
+    },
+    {
+      "path": "mobile/src/screens/AnalysisInboxScreen.tsx",
+      "sha256": "0884c1ed33310ef6da6392de8980213126a157ce6f1458930368a34edf63b513",
+      "bytes": 8078
+    },
+    {
+      "path": "mobile/src/screens/CaptureBatchScreen.tsx",
+      "sha256": "c45c2264351ec95a466a910b6c0de0e64181a06e97f59b2b7fc6c00b91e554e2",
+      "bytes": 23646
+    },
+    {
+      "path": "mobile/src/screens/HomeScreen.tsx",
+      "sha256": "12237c929b082218e58973f2166140643e514a52fb3853b7b0281fa91e4934f1",
+      "bytes": 46368
+    },
+    {
+      "path": "mobile/src/screens/LoginScreen.tsx",
+      "sha256": "b4f74f61610e28e725dd9c5c2ae33cdc856d297e202577341b8f13eecfc7b52c",
+      "bytes": 15660
+    },
+    {
+      "path": "mobile/src/screens/ShareConfirmScreen.tsx",
+      "sha256": "9d8b0a2bee766b4407abdf60fde59e133f402c6b87929f79f2ecbc5d233f234b",
+      "bytes": 64432
+    },
+    {
+      "path": "mobile/src/services/analysisBackground.test.ts",
+      "sha256": "774363d4d982410fa5a69cba53a655ae201744e1d6555cbeb590096bfad41863",
+      "bytes": 6828
+    },
+    {
+      "path": "mobile/src/services/analysisBackgroundCore.ts",
+      "sha256": "8461005886578099cd8b9b546f19f955d80e92c85e40ef2f2f6418409de666fb",
+      "bytes": 4778
+    },
+    {
+      "path": "mobile/src/services/analysisBackgroundNative.ts",
+      "sha256": "ea5ac6143ea0c52768d081190848585c80bde70f44766b42a1fe0e6c2d4ec301",
+      "bytes": 866
+    },
+    {
+      "path": "mobile/src/services/analysisNotificationsNative.ts",
+      "sha256": "fdcb897631cac7beb72316e66981d1971d35ca4eb423b9e97c1c39bf815d0da8",
+      "bytes": 2767
+    },
+    {
+      "path": "mobile/src/services/analysisQueue.test.ts",
+      "sha256": "9a8925bd3a761dbb20c2b5a1f41a27b4c9654c607333379afdbb509274cc84b6",
+      "bytes": 12208
+    },
+    {
+      "path": "mobile/src/services/analysisQueue.ts",
+      "sha256": "74d48fca716d41ef5304917e6b89ca844df3c1dc4f8b8b40599ea0c9e261b81f",
+      "bytes": 18842
+    },
+    {
+      "path": "mobile/src/services/authStorage.test.ts",
+      "sha256": "87547b2d66270fad4ba95da2ddf1575cd7bb57739d5e0fd8706c6b3c8fb8b0ff",
+      "bytes": 6116
+    },
+    {
+      "path": "mobile/src/services/authStorage.ts",
+      "sha256": "77de7ffc0e046201f901cad994ec7d47d4f0b51dfd9edb4ee0a00d34bf986a8a",
+      "bytes": 8337
+    },
+    {
+      "path": "mobile/src/services/characterAnimation.test.ts",
+      "sha256": "c1bea9efeff29d53ed043548adf1270036f3ce580b361fb9bbc8dcb907f25a61",
+      "bytes": 10892
+    },
+    {
+      "path": "mobile/src/services/characterAnimation.ts",
+      "sha256": "0f7ee68553bff229877c34db93af61a0626a2ae87e30b1f02cad475be35be2c4",
+      "bytes": 12202
+    },
+    {
+      "path": "mobile/src/utils/operationStatus.test.ts",
+      "sha256": "695db71a32b4cd076fe254876721e9126603eb612703de4b18145426f3086773",
+      "bytes": 1654
+    },
+    {
+      "path": "mobile/src/utils/operationStatus.ts",
+      "sha256": "fb08104914639aeb09ba7cf5f547e84433de20eb537c865ec4dfba860e3480ba",
+      "bytes": 3558
+    },
+    {
+      "path": "mobile/src/utils/shareFlowWiring.test.ts",
+      "sha256": "16b7420b6a5c70004101a6e8848721381fdbf17171f86e10b58737df0e8f9f69",
+      "bytes": 6285
+    },
+    {
+      "path": "mobile/src/utils/shareInput.ts",
+      "sha256": "6650acd98fc40baaf642f67655d71cfc686f815f618e3db2cd60c8373ad5fdba",
+      "bytes": 22584
+    },
+    {
+      "path": "mobile/src/utils/shareReview.test.ts",
+      "sha256": "9a6ce24dbf9640eb64cae1d08d7183e3eaaf96bca28ab38f2e732df5ab9d3958",
+      "bytes": 2279
+    },
+    {
+      "path": "README.md",
+      "sha256": "6e2d6958cec80adab7d8d9e7324b3bcba8109116a93897d4e98f75e13a6378b4",
+      "bytes": 28287
+    },
+    {
+      "path": "scripts/windows/start-local-api.ps1",
+      "sha256": "448cd246484a8d29e9f0e2a27e9fdf3c3ab7b4882edc27b216ee78ebcf698216",
+      "bytes": 1755
+    },
+    {
+      "path": "scripts/windows/start-local-mobile.ps1",
+      "sha256": "5643529cf825c345653bf2fc9ae7da8743dc8df25334506c508fe348f1b37603",
+      "bytes": 1237
+    },
+    {
+      "path": "tests/test_place_analysis_jobs.py",
+      "sha256": "da574691d99a7921afed89ac29ab5e44dc55075c8392eba05e29a6f97aa08f2f",
+      "bytes": 4966
+    }
+  ]
+}

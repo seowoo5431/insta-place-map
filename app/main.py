@@ -44,6 +44,8 @@ from .models import (
     PartyVoteRequest,
     PinCommentCreate,
     PinLikeRequest,
+    PlaceAnalysisJobCreate,
+    PlaceAnalysisJobRetry,
     PlaceCreate,
     PlacePhotoCreate,
     PlaceUpdate,
@@ -64,6 +66,7 @@ from .services import (
     geocode,
     map_links,
     party_match,
+    place_analysis_jobs,
     recommender,
     route_planner,
 )
@@ -83,7 +86,11 @@ async def lifespan(_: FastAPI):
     auth.validate_config()
     privacy.install_access_log_filter()
     db.init_db()
-    yield
+    place_analysis_jobs.start_worker()
+    try:
+        yield
+    finally:
+        place_analysis_jobs.stop_worker()
 
 
 app = FastAPI(
@@ -683,7 +690,8 @@ def plan_route(payload: RoutePlanRequest, ctx: Annotated[auth.AuthContext, Depen
     """고른 장소들의 방문 순서를 최근접 이웃 + 2-opt로 정리해 준다.
 
     - 내 지도(소유자 범위)의 장소만 쓸 수 있다.
-    - 좌표가 없는 장소가 있으면 `no_coords`로 알린다(지도에 그릴 수 없다).
+    - 좌표가 없는 장소가 있으면 
+o_coords`로 알린다(지도에 그릴 수 없다).
     - 거리·시간은 직선 거리와 평균 속도로 계산한 어림값이다.
     """
     places: list[dict[str, Any]] = []
@@ -864,6 +872,49 @@ def delete_place(place_id: str, ctx: Annotated[auth.AuthContext, Depends(auth_co
     return {"deleted": True, "id": place_id}
 
 
+
+# --------------------------------------------------------------------------- #
+# Durable analysis jobs (local single-worker development mode)
+# --------------------------------------------------------------------------- #
+@app.post("/api/place-analysis-jobs")
+def create_place_analysis_job(payload: PlaceAnalysisJobCreate, ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> JSONResponse:
+    url = (payload.url or "").strip() or None
+    text = (payload.text or "").strip() or None
+    if not runnable_input(url, text):
+        raise api_error(400, "empty_input", "링크나 캡션을 붙여넣어 주세요.")
+    job, duplicate = place_analysis_jobs.create(ctx.owner_id, url, text, payload.idempotency_key)
+    return JSONResponse({"job": job, "duplicate": duplicate}, status_code=200 if duplicate else 202)
+
+@app.get("/api/place-analysis-jobs")
+def list_place_analysis_jobs(ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, Any]:
+    items = place_analysis_jobs.list_for_owner(ctx.owner_id)
+    return {"items": items, "total": len(items)}
+
+@app.get("/api/place-analysis-jobs/{job_id}")
+def get_place_analysis_job(job_id: str, ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, Any]:
+    job = place_analysis_jobs.get(job_id, ctx.owner_id)
+    if not job: raise api_error(404, "not_found", "분석 작업을 찾을 수 없습니다.")
+    return {"job": job}
+
+@app.post("/api/place-analysis-jobs/{job_id}/retry")
+def retry_place_analysis_job(job_id: str, payload: PlaceAnalysisJobRetry, ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, Any]:
+    job = place_analysis_jobs.retry(job_id, ctx.owner_id, payload.text)
+    if not job: raise api_error(404, "not_found", "분석 작업을 찾을 수 없습니다.")
+    return {"job": job}
+
+@app.post("/api/place-analysis-jobs/{job_id}/cancel")
+def cancel_place_analysis_job(job_id: str, ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, Any]:
+    job = place_analysis_jobs.cancel(job_id, ctx.owner_id)
+    if not job: raise api_error(404, "not_found", "분석 작업을 찾을 수 없습니다.")
+    return {"job": job}
+
+@app.post("/api/place-analysis-jobs/{job_id}/save")
+def save_place_analysis_job(job_id: str, payload: PlaceCreate, ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, Any]:
+    saved = place_analysis_jobs.save(job_id, ctx.owner_id, payload.model_dump())
+    if not saved: raise api_error(404, "not_found", "분석 작업을 찾을 수 없습니다.")
+    place, created = saved
+    return {"place": place_view(place), "created": created}
+
 # --------------------------------------------------------------------------- #
 # 인스타 추출
 # --------------------------------------------------------------------------- #
@@ -910,7 +961,8 @@ def extract_captures(
 
     - `text_hint`가 없고 `OPENAI_API_KEY`가 있으면 캡처 이미지를 비전으로 읽고,
       읽은 이름+지역을 카카오 로컬 검색으로 맞춘다(`provider: openai_vision`).
-    - 키가 없으면 OCR 엔진, 그것도 없으면 `text_hint`·`name_hint`만 쓴다(오프라인 폴백).
+    - 키가 없으면 OCR 엔진, 그것도 없으면 `text_hint`·
+ame_hint`만 쓴다(오프라인 폴백).
       그것도 없으면 "상호명을 넣어 주세요" 후보를 준다(앱의 일괄 확인 카드가 채운다).
     - 이미지는 검증(형식·2MB)만 하고 응답에 되돌려주지 않는다. 앱이 들고 있다가 저장할 때 사진으로 붙인다.
     """
@@ -2144,3 +2196,7 @@ def terms_page(request: Request) -> HTMLResponse:
 def support_page(request: Request) -> HTMLResponse:
     """고객 지원(App Store 필수 Support URL): 이용 방법·FAQ·계정 삭제·문의처."""
     return _legal_response(legal.render_support_page(str(request.base_url)))
+
+
+
+

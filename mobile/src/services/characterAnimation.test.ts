@@ -231,3 +231,22 @@ test('tap: 동작 줄이기면 반응하지 않는다', () => {
   assert.equal(shouldReactToTap(true), true);
   assert.equal(shouldReactToTap(false), false);
 });
+
+// Size-aware quiet mascot policy
+import * as characterMotionPolicy from "./characterAnimation";
+const characterPolicy = characterMotionPolicy as unknown as { shouldAnimateCharacter(state: string, size: number, animated: boolean, reduced: boolean): boolean };
+test("작은 캐릭터와 안내용 idle은 정적으로 두고 큰 히어로만 숨쉰다", () => {
+ assert.equal(typeof characterPolicy.shouldAnimateCharacter, "function");
+ assert.equal(characterPolicy.shouldAnimateCharacter("searching", 40, true, false), false);
+ assert.equal(characterPolicy.shouldAnimateCharacter("idle", 64, true, false), false);
+ assert.equal(characterPolicy.shouldAnimateCharacter("idle", 80, true, false), true);
+});
+test("상태 캐릭터도 동작 줄이기와 오류에서는 완전히 멈춘다", () => {
+ assert.equal(typeof characterPolicy.shouldAnimateCharacter, "function");
+ assert.equal(characterPolicy.shouldAnimateCharacter("searching", 64, true, false), true);
+ assert.equal(characterPolicy.shouldAnimateCharacter("planting", 64, true, false), true);
+ assert.equal(characterPolicy.shouldAnimateCharacter("calm_error", 80, true, false), false);
+ assert.equal(characterPolicy.shouldAnimateCharacter("searching", 64, true, true), false);
+ assert.equal(characterPolicy.shouldAnimateCharacter("searching", 64, false, false), false);
+ assert.equal(characterPolicy.shouldAnimateCharacter("idle", NaN, true, false), false);
+});

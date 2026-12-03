@@ -17,7 +17,7 @@ import type { ApiClient } from '../api/client';
 import type { BatchCreateResponse, Category } from '../api/types';
 import { Button } from '../components/Button';
 import { Field } from '../components/Field';
-import { PeanutCharacter } from '../components/PeanutCharacter';
+import { OperationStatus } from '../components/OperationStatus';
 import { PressableScale } from '../components/PressableScale';
 import { TagEditor } from '../components/TagEditor';
 import { colors, radius, spacing, typography } from '../theme';
@@ -68,6 +68,7 @@ export function CaptureBatchScreen({ api, tagVocabulary = [], onClose, onSaved }
   const [picked, setPicked] = useState<PickedPhoto[]>([]);
   const [reviews, setReviews] = useState<CaptureReviewItem[]>([]);
   const [message, setMessage] = useState<string | null>(null);
+  const [hasError, setHasError] = useState(false);
   const [pickNote, setPickNote] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [result, setResult] = useState<BatchCreateResponse | null>(null);
@@ -85,6 +86,7 @@ export function CaptureBatchScreen({ api, tagVocabulary = [], onClose, onSaved }
       abortRef.current = controller;
       setStep('reading');
       setMessage(null);
+      setHasError(false);
       try {
         const response = await api.extractCaptures(
           {
@@ -106,6 +108,7 @@ export function CaptureBatchScreen({ api, tagVocabulary = [], onClose, onSaved }
       } catch (error) {
         if (controller.signal.aborted) return; // 사용자가 취소함
         setStep('pick');
+        setHasError(true);
         setMessage(captureErrorMessage(error));
       } finally {
         if (abortRef.current === controller) abortRef.current = null;
@@ -116,6 +119,7 @@ export function CaptureBatchScreen({ api, tagVocabulary = [], onClose, onSaved }
 
   const pick = useCallback(async () => {
     setMessage(null);
+    setHasError(false);
     setPickNote(null);
     try {
       const chosen = await pickCaptureImages(loadExpoImagePicker(), MAX_CAPTURES);
@@ -128,6 +132,7 @@ export function CaptureBatchScreen({ api, tagVocabulary = [], onClose, onSaved }
       await read(chosen.photos);
     } catch (error) {
       setStep('pick');
+      setHasError(true);
       setMessage(error instanceof PhotoPickError ? error.message : captureErrorMessage(error));
     }
   }, [read]);
@@ -137,6 +142,7 @@ export function CaptureBatchScreen({ api, tagVocabulary = [], onClose, onSaved }
     abortRef.current?.abort();
     abortRef.current = null;
     setStep('pick');
+    setHasError(false);
     setMessage('읽기를 멈췄어요. 고른 캡처로 다시 읽거나 다른 캡처를 골라 주세요.');
   }, []);
 
@@ -150,15 +156,18 @@ export function CaptureBatchScreen({ api, tagVocabulary = [], onClose, onSaved }
     if (saving) return;
     const built = buildBatchItems(reviews, MAX_CAPTURES);
     if (built.items.length === 0) {
+      setHasError(true);
       setMessage('상호명을 넣은 카드가 하나는 있어야 담을 수 있어요.');
       return;
     }
     setSaving(true);
     setMessage(null);
+    setHasError(false);
     try {
       const response = await api.createPlacesBatch(built.items);
       setResult(response);
       setStep('done');
+      setHasError(response.count === 0);
       setMessage(describeBatchResult(response));
       if (response.count > 0) {
         onSaved(response.count);
@@ -169,6 +178,7 @@ export function CaptureBatchScreen({ api, tagVocabulary = [], onClose, onSaved }
           .catch(() => undefined);
       }
     } catch (error) {
+      setHasError(true);
       setMessage(captureErrorMessage(error));
     } finally {
       setSaving(false);
@@ -184,6 +194,7 @@ export function CaptureBatchScreen({ api, tagVocabulary = [], onClose, onSaved }
     setReviews([]);
     setResult(null);
     setMessage(null);
+    setHasError(false);
     setPickNote(null);
     setMilestone(null);
   }, []);
@@ -234,6 +245,15 @@ export function CaptureBatchScreen({ api, tagVocabulary = [], onClose, onSaved }
   useAndroidBack(requestClose);
 
   const count = savableCount(reviews);
+  const operationPhase = saving
+    ? 'saving'
+    : step === 'reading'
+      ? 'working'
+      : step === 'done' && result?.count && result.count > 0
+        ? 'saved'
+        : hasError
+          ? 'error'
+          : step === 'pick' ? 'idle' : 'ready';
 
   return (
     <View style={styles.screen}>
@@ -247,8 +267,12 @@ export function CaptureBatchScreen({ api, tagVocabulary = [], onClose, onSaved }
         >
         {step === 'pick' ? (
           <View style={styles.heroCard}>
-            <PeanutCharacter state="idle" size={96} animated />
-            <Text style={styles.heroTitle}>사진첩의 캡처를 골라 주세요</Text>
+            <OperationStatus
+              kind="capture"
+              phase={operationPhase}
+              detail={operationPhase === 'error' ? message ?? undefined : undefined}
+              compact
+            />
             <Text style={styles.heroBody}>
               저장하고 싶은 장소가 담긴 스크린샷을 1~10장 고르면, 상호명·주소 후보를 만들어 드려요.
               담은 곳에는 그 캡처가 사진으로 함께 남아 “왜 저장했는지”가 바로 보여요.
@@ -263,14 +287,13 @@ export function CaptureBatchScreen({ api, tagVocabulary = [], onClose, onSaved }
               />
             ) : null}
             {pickNote ? <Text style={styles.hint}>{pickNote}</Text> : null}
-            {message ? <Text style={styles.error}>{message}</Text> : null}
+            {message && operationPhase !== 'error' ? <Text style={styles.notice}>{message}</Text> : null}
           </View>
         ) : null}
 
         {step === 'reading' ? (
           <View style={styles.heroCard}>
-            <PeanutCharacter state="searching" size={88} animated />
-            <Text style={styles.heroTitle}>{picked.length}장을 읽고 있어요</Text>
+            <OperationStatus kind="capture" phase="working" detail={`${picked.length}장을 읽고 있어요.`} compact />
             <Text style={styles.heroBody}>
               캡처에서 장소 단서를 찾는 중이에요. 잠깐만 기다려 주세요.
             </Text>
@@ -281,7 +304,12 @@ export function CaptureBatchScreen({ api, tagVocabulary = [], onClose, onSaved }
 
         {step === 'review' ? (
           <>
-            {message ? <Text style={styles.notice}>{message}</Text> : null}
+            <OperationStatus
+              kind="capture"
+              phase={operationPhase}
+              detail={message ?? undefined}
+              compact
+            />
             {reviews.map((review, index) => (
               <View key={review.key} style={[styles.card, review.included ? null : styles.cardOff]}>
                 <View style={styles.cardHead}>
@@ -380,8 +408,12 @@ export function CaptureBatchScreen({ api, tagVocabulary = [], onClose, onSaved }
 
         {step === 'done' && result ? (
           <View style={styles.heroCard}>
-            <PeanutCharacter state="planting" size={96} animated />
-            <Text style={styles.heroTitle}>{message ?? describeBatchResult(result)}</Text>
+            <OperationStatus
+              kind="capture"
+              phase={operationPhase}
+              detail={message ?? describeBatchResult(result)}
+              compact
+            />
             {milestone ? (
               <View style={styles.milestone} accessibilityLiveRegion="polite">
                 <Text style={styles.milestoneBadge}>{milestone.badge}번째 저장</Text>
@@ -418,7 +450,7 @@ export function CaptureBatchScreen({ api, tagVocabulary = [], onClose, onSaved }
         <View style={[styles.footer, { paddingBottom: insets.bottom + spacing.sm }]}>
           {message ? <Text style={styles.notice}>{message}</Text> : null}
           <Button
-            label={count > 0 ? `${count}곳 내 지도에 담기` : '상호명을 넣어 주세요'}
+            label={saving ? `${count}곳 저장 중` : count > 0 ? `${count}곳 내 지도에 담기` : '상호명을 넣어 주세요'}
             onPress={() => void save()}
             disabled={!hasSavableItems(reviews) || saving}
             loading={saving}

@@ -52,6 +52,7 @@ export interface HomeScreenProps {
   onSelectPlace: (place: Place) => void;
   /** 공유 시트로 장소 저장(기존 흐름). */
   onOpenShare: () => void;
+  onPasteLink?: () => void;
   /** 내 지도 공유하기(issue #11). */
   onShareMap: () => void;
   onOpenFolders: () => void;
@@ -69,6 +70,10 @@ export interface HomeScreenProps {
   remindersEnabled?: boolean;
   /** 파티·모임(초대 코드로 같이 고르기). */
   onOpenParty?: () => void;
+  onOpenAnalysisInbox?: () => void;
+  analysisResultCount?: number;
+  focusPlaceId?: string | null;
+  onFocusHandled?: () => void;
 }
 
 // 땅콩이 건네는 짧은 팁. 누를 때마다 다음 말로 바뀐다(장소가 있을 때 늘 곁에 있다).
@@ -93,6 +98,7 @@ export function HomeScreen({
   revision,
   onSelectPlace,
   onOpenShare,
+  onPasteLink,
   onShareMap,
   onOpenFolders,
   onOpenReminders,
@@ -101,6 +107,10 @@ export function HomeScreen({
   onOpenGuide,
   onOpenCapture,
   onOpenParty,
+  onOpenAnalysisInbox,
+  analysisResultCount = 0,
+  focusPlaceId = null,
+  onFocusHandled,
   remindersEnabled = false,
 }: HomeScreenProps) {
   const insets = useSafeAreaInsets();
@@ -333,6 +343,19 @@ export function HomeScreen({
     [animateLayout],
   );
 
+  const handledFocus = useRef<string | null>(null);
+  useEffect(() => {
+    if (!focusPlaceId) return;
+    setStatus(null); setCategory(null); setTag(null); setQuery(''); setFolderId(null); setMode('map');
+  }, [focusPlaceId]);
+  useEffect(() => {
+    if (!focusPlaceId || handledFocus.current === focusPlaceId) return;
+    const place = places.find((item) => item.id === focusPlaceId);
+    if (!place) return;
+    handledFocus.current = focusPlaceId;
+    setPreview(place); changeSheet('peek'); onFocusHandled?.();
+  }, [changeSheet, focusPlaceId, onFocusHandled, places]);
+
   /** 손잡이·헤더 탭: open → peek → min → peek … 로 접고 편다. */
   const toggleSheet = useCallback(() => {
     changeSheet(nextSheetForTap(sheetRef.current));
@@ -422,6 +445,16 @@ export function HomeScreen({
             returnKeyType="search"
             accessibilityLabel="장소 검색"
           />
+          {onOpenAnalysisInbox ? (
+            <PressableScale accessibilityRole="button"
+              accessibilityLabel={`분석 결과함, 확인할 결과 ${analysisResultCount}개`}
+              onPress={onOpenAnalysisInbox} style={styles.pillIcon}>
+              <Ionicons name="file-tray-full-outline" size={18} color={analysisResultCount ? colors.accentDark : colors.inkSoft} />
+              <Text style={{ ...typography.micro, color: analysisResultCount ? colors.accentDark : colors.inkSoft }}>
+                {analysisResultCount ? `결과 ${analysisResultCount > 9 ? '9+' : analysisResultCount}` : '결과함'}
+              </Text>
+            </PressableScale>
+          ) : null}
           {query ? (
             <PressableScale
               accessibilityRole="button"
@@ -471,6 +504,15 @@ export function HomeScreen({
             </PressableScale>
           ))}
         </ScrollView>
+
+        {onPasteLink ? (
+          <PressableScale onPress={onPasteLink} accessibilityRole="button" accessibilityLabel="복사한 링크 붙여넣고 자동 분석"
+            containerStyle={{ alignSelf: 'flex-end' }}
+            style={{ height: 44, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, borderRadius: radius.pill, backgroundColor: colors.surface, ...shadow.card }}>
+            <Ionicons name="clipboard-outline" size={17} color={colors.inkSoft} />
+            <Text style={{ ...typography.small, color: colors.ink }}>링크 붙여넣기</Text>
+          </PressableScale>
+        ) : null}
 
         {/* 자유 태그 칩: 탭하면 그 태그로 바로 필터(한 번 더 누르면 해제). */}
         {tagChips.length > 0 ? (

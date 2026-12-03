@@ -4,6 +4,7 @@ import type { MapPinPlace } from './PlaceMap';
 import { colors, radius, spacing, typography } from '../theme';
 import { MapPin, MAP_PIN_MAX_WIDTH, MAP_PIN_TIP_OFFSET_Y } from './MapPin';
 import { hasUsableCoordinates } from '../utils/mapAvailability';
+import { fitRegionToPoints } from '../utils/mapCluster';
 
 export interface SchematicMapProps<T extends MapPinPlace> {
   places: T[];
@@ -31,14 +32,11 @@ export function SchematicMap<T extends MapPinPlace>({ places, onSelect, selected
     );
   }
 
-  const lats = pinned.map((place) => place.lat as number);
-  const lngs = pinned.map((place) => place.lng as number);
-  const minLat = Math.min(...lats);
-  const maxLat = Math.max(...lats);
-  const minLng = Math.min(...lngs);
-  const maxLng = Math.max(...lngs);
-  const spanLat = Math.max(maxLat - minLat, 0.01);
-  const spanLng = Math.max(maxLng - minLng, 0.01);
+  // 최소 범위를 실제 좌표 중심에 맞춘다. 한 핀이 왼쪽 아래 시트 뒤로 밀리지 않게 한다.
+  const focused = pinned.find((place) => place.id === selectedId);
+  const region = fitRegionToPoints((focused ? [focused] : pinned).map((place) => ({
+    id: place.id, latitude: place.lat as number, longitude: place.lng as number,
+  })))!;
 
   return (
     <View style={styles.canvas}>
@@ -54,8 +52,8 @@ export function SchematicMap<T extends MapPinPlace>({ places, onSelect, selected
         />
       ) : null}
       {pinned.map((place) => {
-        const left = ((place.lng as number) - minLng) / spanLng;
-        const top = 1 - ((place.lat as number) - minLat) / spanLat;
+        const left = 0.5 + ((place.lng as number) - region.longitude) / region.longitudeDelta;
+        const top = 0.5 - ((place.lat as number) - region.latitude) / region.latitudeDelta;
         const active = place.id === selectedId;
         return (
           <Pressable

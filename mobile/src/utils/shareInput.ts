@@ -569,3 +569,27 @@ export function buildPlacePayload(
   };
   return { ok: true, payload };
 }
+
+/** 후보를 바꾸면 이전 장소의 위치를 이어 쓰지 않는다. */
+export interface ReviewCandidateInput {
+  name: string;
+  region: string | null;
+  address: string | null;
+  lat: number | null;
+  lng: number | null;
+  precision: 'exact' | 'approx' | null;
+}
+function candidateHasCoordinates(candidate: { lat: number | null; lng: number | null }): boolean {
+  return typeof candidate.lat === 'number' && Number.isFinite(candidate.lat) && Math.abs(candidate.lat) <= 90
+    && typeof candidate.lng === 'number' && Number.isFinite(candidate.lng) && Math.abs(candidate.lng) <= 180;
+}
+export function formValuesForCandidate(previous: DraftFormValues, candidate: ReviewCandidateInput): DraftFormValues {
+  const located = candidateHasCoordinates(candidate);
+  return { ...previous, name: candidate.name.trim(), region: candidate.region ?? '', address: candidate.address ?? '',
+    latText: located ? String(candidate.lat) : '', lngText: located ? String(candidate.lng) : '',
+    coordAccuracy: located ? (candidate.precision === 'approx' ? 'approx' : 'exact') : null };
+}
+/** 동명이점이 여럿이면 첫 번째 위치를 임의 적용하지 않는다. */
+export function singleLocatedCandidate<T extends { lat: number | null; lng: number | null }>(items: T[]): T | null {
+  return items.length === 1 && candidateHasCoordinates(items[0]!) ? items[0]! : null;
+}

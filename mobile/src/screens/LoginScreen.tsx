@@ -165,10 +165,9 @@ export function LoginScreen({
     <View style={[styles.screen, { paddingTop: insets.top + spacing.xl }]}>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.hero}>
-          {/* 로그인 첫 화면: 0.9초 서 있다가 엉덩이춤을 한 번 추고 숨쉬기로 돌아간다.
-              기기 '동작 줄이기'가 켜져 있으면(motion.animated=false) 움직이지 않는다. */}
+          {/* 첫 화면은 작은 브랜드 히어로만 두고 반복 춤 없이 차분하게 안내한다. */}
           <View style={styles.heroPeanut}>
-            <PeanutCharacter state="idle" size={96} animated={motion.animated} dance />
+            <PeanutCharacter state="idle" size={80} animated={motion.animated} />
           </View>
           <Text style={styles.title}>땅콩</Text>
           <Text style={styles.slogan}>내가 원하는 땅에 콩!</Text>

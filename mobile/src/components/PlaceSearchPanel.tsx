@@ -6,7 +6,7 @@ import { toUserMessage, type ApiClient } from '../api/client';
 import type { Place, PlaceSearchItem } from '../api/types';
 import { Confetti } from './Confetti';
 import { FadeView } from './FadeView';
-import { PeanutCharacter } from './PeanutCharacter';
+import { OperationStatus } from './OperationStatus';
 import { PressableScale } from './PressableScale';
 import { colors, radius, shadow, spacing, touchSize, typography } from '../theme';
 import { planFeedback } from '../utils/feedback';
@@ -41,6 +41,7 @@ export function PlaceSearchPanel({ api, onCommitted, onClose, disabled = false }
   const [phase, setPhase] = useState<Phase>('idle');
   const [items, setItems] = useState<PlaceSearchItem[]>([]);
   const [message, setMessage] = useState<string | null>(null);
+  const [hasError, setHasError] = useState(false);
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const [saved, setSaved] = useState<Place | null>(null);
   const [milestone, setMilestone] = useState<SaveMilestone | null>(null);
@@ -50,6 +51,15 @@ export function PlaceSearchPanel({ api, onCommitted, onClose, disabled = false }
     () => planFeedback('save', { userEnabled: motion.userEnabled, systemReduceMotion: motion.systemReduceMotion }),
     [motion.systemReduceMotion, motion.userEnabled],
   );
+  const operationPhase = saved
+    ? 'saved'
+    : savingKey
+      ? 'saving'
+      : phase === 'searching'
+        ? 'working'
+        : hasError
+          ? 'error'
+          : phase === 'idle' ? 'idle' : 'ready';
 
   const runSearch = useCallback(async () => {
     const text = query.trim();
@@ -60,6 +70,7 @@ export function PlaceSearchPanel({ api, onCommitted, onClose, disabled = false }
     if (phase === 'searching') return;
     setPhase('searching');
     setMessage(null);
+    setHasError(false);
     setSaved(null);
     setMilestone(null);
     try {
@@ -70,6 +81,7 @@ export function PlaceSearchPanel({ api, onCommitted, onClose, disabled = false }
     } catch (error) {
       setItems([]);
       setPhase('done');
+      setHasError(true);
       setMessage(toUserMessage(error));
     }
   }, [api, phase, query]);
@@ -79,12 +91,14 @@ export function PlaceSearchPanel({ api, onCommitted, onClose, disabled = false }
       if (inFlight.current || disabled) return;
       const payload = searchItemToPayload(item);
       if (!payload) {
+        setHasError(true);
         setMessage(SEARCH_LABELS.noCoords);
         return;
       }
       inFlight.current = true;
       setSavingKey(key);
       setMessage(null);
+      setHasError(false);
       try {
         const place = await api.createPlace(payload);
         setSaved(place);
@@ -96,6 +110,7 @@ export function PlaceSearchPanel({ api, onCommitted, onClose, disabled = false }
           .then((me) => setMilestone(milestoneForSave(me.stats.total)))
           .catch(() => undefined);
       } catch (error) {
+        setHasError(true);
         setMessage(toUserMessage(error));
       } finally {
         inFlight.current = false;
@@ -110,16 +125,16 @@ export function PlaceSearchPanel({ api, onCommitted, onClose, disabled = false }
     setSaved(null);
     setMilestone(null);
     setMessage(null);
+    setHasError(false);
   }, []);
 
   if (saved) {
     return (
       <View style={styles.savedCard} accessibilityLiveRegion="polite">
         <Confetti burstKey={saved.id} plan={saveFeedback.confetti} />
+        <OperationStatus kind="search" phase="saved" compact />
         <View style={styles.savedTop}>
-          <PeanutCharacter state="planting" size={64} animated={motion.animated} />
           <View style={styles.savedText}>
-            <Text style={styles.savedTitle}>{SEARCH_LABELS.saved}</Text>
             <Text style={styles.savedName} numberOfLines={1}>
               {saved.name}
             </Text>
@@ -198,18 +213,23 @@ export function PlaceSearchPanel({ api, onCommitted, onClose, disabled = false }
         </View>
         <PressableScale
           accessibilityRole="button"
-          accessibilityLabel={phase === 'done' ? SEARCH_LABELS.retry : '찾기'}
+          accessibilityLabel={phase === 'searching' ? '장소 찾는 중' : phase === 'done' ? SEARCH_LABELS.retry : '찾기'}
+          accessibilityState={{ disabled: phase === 'searching' || disabled, busy: phase === 'searching' }}
           onPress={() => void runSearch()}
           disabled={phase === 'searching' || disabled}
           style={[styles.searchButton, phase === 'searching' ? styles.searchButtonBusy : null]}
         >
-          {phase === 'searching' ? (
-            <ActivityIndicator size="small" color={colors.onPrimary} />
-          ) : (
-            <Ionicons name="search" size={18} color={colors.onPrimary} />
-          )}
+          {phase === 'searching' ? <ActivityIndicator size="small" color={colors.onPrimary} /> : null}
+          <Text style={styles.searchButtonText}>{phase === 'searching' ? '찾는 중' : '찾기'}</Text>
         </PressableScale>
       </View>
+
+      <OperationStatus
+        kind="search"
+        phase={operationPhase}
+        detail={operationPhase === 'error' ? message ?? undefined : undefined}
+        compact={items.length > 0}
+      />
 
       {phase === 'searching' && items.length === 0 ? (
         <View style={styles.stateBox}>
@@ -230,7 +250,8 @@ export function PlaceSearchPanel({ api, onCommitted, onClose, disabled = false }
               <PressableScale
                 key={key}
                 accessibilityRole="button"
-                accessibilityLabel={`${item.name} ${searchItemSubtitle(item)} 내 지도에 담기`}
+                accessibilityLabel={busy ? `${item.name} 저장 중` : `${item.name} ${searchItemSubtitle(item)} 내 지도에 담기`}
+                accessibilityState={{ disabled: Boolean(savingKey) || disabled, busy }}
                 disabled={Boolean(savingKey) || disabled}
                 onPress={() => void save(item, key)}
                 style={[styles.row, busy ? styles.rowBusy : null]}
@@ -288,7 +309,7 @@ const styles = StyleSheet.create({
   input: { flex: 1, minWidth: 0, fontSize: 15, color: colors.ink, paddingVertical: 12 },
   clear: { width: 28, height: 28, alignItems: 'center', justifyContent: 'center' },
   searchButton: {
-    width: 48,
+    minWidth: 68,
     height: 48,
     borderRadius: radius.md,
     alignItems: 'center',
@@ -296,6 +317,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
   },
   searchButtonBusy: { opacity: 0.7 },
+  searchButtonText: { ...typography.micro, color: colors.onPrimary, fontWeight: '700' },
   list: { maxHeight: 320 },
   listContent: { gap: spacing.xs, paddingBottom: spacing.xs },
   row: {
@@ -338,9 +360,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceMuted,
     ...shadow.card,
   },
-  savedTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  savedTop: { alignItems: 'center' },
   savedText: { flex: 1, minWidth: 0, gap: 2 },
-  savedTitle: { ...typography.micro, color: colors.mintDeep, fontWeight: '700' },
   savedName: { ...typography.title, color: colors.ink },
   savedMeta: { ...typography.small, color: colors.inkSoft, fontWeight: '500' },
   milestone: { gap: 2, padding: spacing.sm, borderRadius: radius.sm, backgroundColor: colors.peanutSoft },

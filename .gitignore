@@ -23,3 +23,14 @@ htmlcov/
 .ruff_cache/
 .DS_Store
 .env
+
+# Windows local handoff credentials and runtime data
+.env.*
+!.env.example
+!*.env.example
+.local-dev/
+*.sqlite
+*.jks
+*.keystore
+*.dpapi
+*.protected

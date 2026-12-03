@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   AUTH_SESSION_KEY,
+  authSessionStorageKey,
   createAuthStorage,
   createMemorySecureStore,
   isSessionExpired,
@@ -129,4 +130,20 @@ test('늦은 로그아웃 삭제가 새 로그인 저장을 지우지 않도록 
   releaseDelete();
   await Promise.all([clear, save]);
   assert.equal((await storage.load())?.access_token, 'new-test-session');
+});
+
+test('개발 API의 세션은 기존 운영 세션을 읽거나 지우지 않는다', async () => {
+  assert.equal(authSessionStorageKey('https://pinmap-api.onrender.com'), AUTH_SESSION_KEY);
+  const localKey = authSessionStorageKey('http://127.0.0.1:8767');
+  assert.notEqual(localKey, AUTH_SESSION_KEY);
+  assert.match(localKey, /^[A-Za-z0-9._-]+$/);
+  assert.notEqual(localKey, authSessionStorageKey('http://127.0.0.1:8768'));
+  const store = createMemorySecureStore();
+  const production = createAuthStorage({ store });
+  const local = createAuthStorage({ store, key: localKey });
+  await production.save(loginResponse());
+  assert.equal(await local.load(), null);
+  await local.save(loginResponse({ user: { ...USER, id: 'local_guest' } }));
+  await local.clear();
+  assert.equal((await production.load())?.user.id, USER.id);
 });

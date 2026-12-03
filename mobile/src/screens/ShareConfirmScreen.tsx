@@ -16,8 +16,9 @@ import { Ionicons } from '@expo/vector-icons';
 
 import type { ApiClient } from '../api/client';
 import { toUserMessage } from '../api/client';
-import type { Category, Place, PlaceSearchItem } from '../api/types';
+import type { Category, Place, PlacePayload, PlaceSearchItem } from '../api/types';
 import { Button } from '../components/Button';
+import { OperationStatus } from '../components/OperationStatus';
 import { Confetti } from '../components/Confetti';
 import { CoordinatePreviewMap } from '../components/CoordinatePreviewMap';
 import { FadeView, Pop } from '../components/FadeView';
@@ -32,6 +33,7 @@ import { AISummaryCard } from '../components/AISummaryCard';
 import { TagEditor } from '../components/TagEditor';
 import { colors, radius, spacing, typography } from '../theme';
 import type { ShareReceiverState } from '../hooks/useShareReceiver';
+import type { AnalysisAlertPermission } from '../services/analysisNotificationsNative';
 import { useMotionSettings } from '../hooks/useMotionSettings';
 import {
   buildPlacePayload,
@@ -40,11 +42,14 @@ import {
   describeShareSource,
   draftFormChanged,
   formValuesFromDraft,
+  formValuesForCandidate,
+  singleLocatedCandidate,
   needsCaptionForExtract,
   type DraftFormValues,
   type FieldErrors,
 } from '../utils/shareInput';
 import { createDraftKey, SaveGuard } from '../utils/saveGuard';
+import { categoryForSearchItem } from '../utils/placeSearch';
 import {
   buildAttachPatch,
   describeDuplicate,
@@ -64,8 +69,6 @@ import { PhotoPickError, loadExpoImagePicker, pickPlacePhoto, type PickedPhoto }
 import {
   elapsedLabel,
   extractPhase,
-  extractPhaseDetail,
-  extractPhaseTitle,
 } from '../utils/extractStatus';
 
 export interface ShareConfirmScreenProps {
@@ -80,7 +83,12 @@ export interface ShareConfirmScreenProps {
   /** 지도에서 보기·기존 기록 보기 — 장소 상세로 이동한다. */
   onSaved: (place: Place) => void;
   /** 저장이 끝났을 때(입력 비우기 등). */
-  onSavedCommitted?: () => void;
+  onSavedCommitted?: (place: Place) => void;
+  /** 작업의 명시 저장 API. 분석만으로는 절대 호출하지 않는다. */
+  onSaveDraft?: (payload: PlacePayload) => Promise<Place>;
+  onUndoCommitted?: () => void;
+  alertPermission?: AnalysisAlertPermission;
+  onEnableAlerts?: () => Promise<unknown>;
   /** "계속 저장하기" — 새 링크를 받는다. */
   onContinue?: () => void;
   /** 기존 기록에 링크·메모를 추가했거나 저장을 되돌렸을 때 목록 새로고침. */
@@ -104,6 +112,7 @@ interface CandidateOption {
   precision: 'exact' | 'approx' | null;
   origin: 'extract' | 'search';
   confidence: number | null;
+  category?: Category;
 }
 
 const REVIEW_FIELDS = new Set(['name', 'region', 'address', 'menus', 'coords']);
@@ -118,6 +127,10 @@ export function ShareConfirmScreen({
   onDismiss,
   onSaved,
   onSavedCommitted,
+  onSaveDraft,
+  onUndoCommitted,
+  alertPermission,
+  onEnableAlerts,
   onContinue,
   onChanged,
 }: ShareConfirmScreenProps) {
@@ -129,7 +142,9 @@ export function ShareConfirmScreen({
   const [caption, setCaption] = useState(state.payload?.caption ?? '');
   const [captionOpen, setCaptionOpen] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [savedPlace, setSavedPlace] = useState<Place | null>(null);
+  const [savedPlace, setSavedPlace] = useState<Place | null>(() => state.savedPlace ?? null);
+  const [manualEntry, setManualEntry] = useState(false);
+  const searchGeneration = useRef(0);
   const [undoing, setUndoing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searching, setSearching] = useState(false);
@@ -152,8 +167,8 @@ export function ShareConfirmScreen({
   const scrollRef = useRef<ScrollViewInstance>(null);
   // 나가기 전에 물어볼 기준: 서버가 준 초안 그대로인지, 사람이 고쳤는지.
   const baselineValues = useMemo(
-    () => (state.extract ? formValuesFromDraft(state.extract.draft) : null),
-    [state.extract],
+    () => state.extract ? formValuesFromDraft(state.extract.draft) : manualEntry ? formValuesFromDraft(null) : null,
+    [manualEntry, state.extract],
   );
   const draftEdited = useMemo(
     () => draftFormChanged(baselineValues, values) || pendingPhotos.length > 0,
@@ -182,7 +197,10 @@ export function ShareConfirmScreen({
     setSearchQuery([state.extract.draft.name, state.extract.draft.region].filter(Boolean).join(' '));
     setSearchItems(null);
     setSearchMessage(null);
-    setSavedPlace(null);
+    setSavedPlace(state.savedPlace ?? null);
+    searchGeneration.current += 1;
+    setSearching(false);
+    setManualEntry(false);
     setDuplicateDismissed(false);
     setAttachedPlace(null);
     setSelectedOptionKey(null);
@@ -191,6 +209,9 @@ export function ShareConfirmScreen({
     setPhotoNotice(null);
     setMilestone(null);
   }, [state.extract]);
+
+  useEffect(() => { if (state.savedPlace) setSavedPlace(state.savedPlace); }, [state.savedPlace]);
+  useEffect(() => () => { searchGeneration.current += 1; }, []);
 
   // 받은 링크·캡션은 지우지 않고 캡션 칸에 그대로 둔다(다시 붙여넣게 하지 않는다).
   useEffect(() => {
@@ -250,11 +271,10 @@ export function ShareConfirmScreen({
 
   /**
    * X·취소·안드로이드 뒤로가기의 공통 길.
-   * 추출 중에는 바로 끊고 닫고(입력한 링크는 `useShareReceiver` 가 보존), 초안을 고쳤으면 버리기 전에 묻는다.
+   * 분석 중에는 화면만 닫고 서버 작업은 이어간다. 취소 버튼만 작업을 멈춘다.
    */
   const requestClose = useCallback(() => {
     if (state.stage === 'extracting') {
-      if (onCancelExtract) onCancelExtract();
       onDismiss();
       return;
     }
@@ -294,14 +314,11 @@ export function ShareConfirmScreen({
   }, [say, state.extract, update]);
 
   const applyCandidate = useCallback((item: PlaceSearchItem) => {
-    if (item.lat === null || item.lng === null) return;
-    setValues((prev) => ({
-      ...prev,
-      latText: String(item.lat),
-      lngText: String(item.lng),
-      coordAccuracy: item.precision === 'approx' ? 'approx' : 'exact',
-      address: item.road_address || item.address || prev.address,
-    }));
+    if (!singleLocatedCandidate([item])) return;
+    setValues((prev) => ({ ...formValuesForCandidate(prev, {
+      name: item.name, region: item.region ?? null, address: item.road_address || item.address || null,
+      lat: item.lat, lng: item.lng, precision: item.precision,
+    }), category: categoryForSearchItem(item) }));
     say(item.precision === 'approx' ? '동네 중심 좌표로 채웠어요.' : '후보 위치의 좌표로 채웠어요.');
   }, [say]);
 
@@ -309,23 +326,27 @@ export function ShareConfirmScreen({
     async (name: string, region: string | null) => {
       const query = [name, region].filter(Boolean).join(' ').trim();
       if (!query) return;
+      const generation = ++searchGeneration.current;
       setSearching(true);
       setSearchMessage(null);
       try {
         const data = await api.searchPlaces(query, 5);
+        if (generation !== searchGeneration.current) return;
         setSearchItems(data.items);
-        const first = data.items.find((item) => item.lat !== null && item.lng !== null);
+        const first = singleLocatedCandidate(data.items);
         if (first) applyCandidate(first);
+        else if (data.items.length > 1) setSearchMessage('동명이점이 여러 곳이에요. 주소를 보고 한 곳을 골라 주세요.');
         else if (data.items.length === 0) {
           setSearchMessage('후보를 찾지 못했어요. 동네 이름을 함께 넣거나 좌표를 직접 입력해 주세요.');
         } else {
           setSearchMessage(data.warnings[0] ?? '좌표가 있는 후보가 없어요.');
         }
       } catch (error) {
+        if (generation !== searchGeneration.current) return;
         setSearchItems(null);
         setSearchMessage(toUserMessage(error));
       } finally {
-        setSearching(false);
+        if (generation === searchGeneration.current) setSearching(false);
       }
     },
     [api, applyCandidate],
@@ -337,18 +358,21 @@ export function ShareConfirmScreen({
       setSearchMessage('가게명이나 주소를 입력해 주세요.');
       return;
     }
+    const generation = ++searchGeneration.current;
     setSearching(true);
     setSearchMessage(null);
     try {
       const data = await api.searchPlaces(query, 5);
+      if (generation !== searchGeneration.current) return;
       setSearchItems(data.items);
       if (data.items.length === 0) setSearchMessage('후보를 찾지 못했어요. 동네 이름을 함께 넣어 보세요.');
       else if (data.warnings.length > 0) setSearchMessage(data.warnings[0] ?? null);
     } catch (error) {
+      if (generation !== searchGeneration.current) return;
       setSearchItems(null);
       setSearchMessage(toUserMessage(error));
     } finally {
-      setSearching(false);
+      if (generation === searchGeneration.current) setSearching(false);
     }
   }, [api, searchQuery]);
 
@@ -379,7 +403,8 @@ export function ShareConfirmScreen({
       push({
         key: `search-${index}`,
         name: item.name,
-        region: null,
+        region: item.region ?? null,
+        category: categoryForSearchItem(item),
         address: item.road_address || item.address,
         lat: item.lat,
         lng: item.lng,
@@ -393,18 +418,12 @@ export function ShareConfirmScreen({
 
   const selectOption = useCallback(
     (option: CandidateOption) => {
+      searchGeneration.current += 1;
+      setSearching(false);
       setSelectedOptionKey(option.key);
-      setValues((prev) => ({
-        ...prev,
-        name: option.name || prev.name,
-        region: option.region ?? prev.region,
-        address: option.address ?? prev.address,
-        latText: option.lat !== null ? String(option.lat) : prev.latText,
-        lngText: option.lng !== null ? String(option.lng) : prev.lngText,
-        coordAccuracy:
-          option.lat !== null ? (option.precision === 'approx' ? 'approx' : 'exact') : prev.coordAccuracy,
-      }));
-      if (option.lat !== null) {
+      setValues((prev) => ({ ...formValuesForCandidate(prev, option), category: option.category ?? prev.category }));
+      setSearchQuery(option.address ?? [option.name, option.region].filter(Boolean).join(' '));
+      if (singleLocatedCandidate([option])) {
         setSearchQuery(option.address ?? [option.name, option.region].filter(Boolean).join(' '));
         say(`${option.name} 위치로 채웠어요. 지도 미리보기를 확인해 주세요.`);
       } else {
@@ -476,7 +495,7 @@ export function ShareConfirmScreen({
   const save = useCallback(async () => {
     if (saving || savedPlace) return;
     // 아직 초안이 없으면 저장 대신 캡션 입력으로 안내한다.
-    if (!state.extract) {
+    if (!state.extract && !manualEntry) {
       say(
         state.stage === 'extracting'
           ? '링크를 읽는 중이에요. 조금만 기다리거나 캡션으로 직접 입력해 주세요.'
@@ -515,7 +534,7 @@ export function ShareConfirmScreen({
 
     const built = buildPlacePayload(values, {
       sourceUrl: payloadUrl,
-      sourceText: state.payload?.sharedText ?? state.extract?.draft.source_text ?? null,
+      sourceText: state.payload?.caption || state.payload?.sharedText || state.extract?.draft.source_text || null,
       sourcePlatform: state.extract?.source_platform ?? state.payload?.platform ?? null,
       aiSummary: state.extract?.draft.ai_summary ?? null,
     });
@@ -530,11 +549,11 @@ export function ShareConfirmScreen({
     say(null);
     setFieldErrors({});
     try {
-      const created = await api.createPlace(built.payload);
+      const created = onSaveDraft ? await onSaveDraft(built.payload) : await api.createPlace(built.payload);
       const place = await uploadPendingPhotos(created);
       guard.succeed(draftKey);
       setSavedPlace(place);
-      onSavedCommitted?.();
+      onSavedCommitted?.(place);
       scrollRef.current?.scrollTo({ y: 0, animated: true });
       // 누적 저장 개수는 서버(`/api/auth/me`)가 기준이다(목록 필터·페이지와 무관).
       setMilestone(null);
@@ -555,6 +574,8 @@ export function ShareConfirmScreen({
     duplicateDismissed,
     guard,
     onSavedCommitted,
+    onSaveDraft,
+    manualEntry,
     payloadUrl,
     say,
     savedPlace,
@@ -577,19 +598,20 @@ export function ShareConfirmScreen({
       setDuplicateDismissed(false);
       setMilestone(null);
       say(undoNotice(target.name), 'info');
+      onUndoCommitted?.();
       onChanged?.();
     } catch (error) {
       say(`되돌리지 못했어요. ${toUserMessage(error)}`, 'error');
     } finally {
       setUndoing(false);
     }
-  }, [api, draftKey, guard, onChanged, say, savedPlace, undoing]);
+  }, [api, draftKey, guard, onChanged, onUndoCommitted, say, savedPlace, undoing]);
 
   const attachToExisting = useCallback(async () => {
     if (!duplicate || attaching) return;
     const patch = buildAttachPatch(duplicate.place, {
       sourceUrl: payloadUrl,
-      sourceText: state.payload?.sharedText ?? state.extract?.draft.source_text ?? null,
+      sourceText: state.payload?.caption || state.payload?.sharedText || state.extract?.draft.source_text || null,
       note: values.note,
     });
     if (!hasPatchContent(patch)) {
@@ -618,7 +640,7 @@ export function ShareConfirmScreen({
     >
       <View style={[styles.header, { paddingTop: insets.top + spacing.sm }]}>
         <View style={styles.headerText}>
-          <Text style={styles.title}>공유한 링크로 저장</Text>
+          <Text style={styles.title}>공유한 장소 확인</Text>
           <Text style={styles.subtitle}>{describeShareSource(state.payload)}에서 넘어왔어요</Text>
         </View>
         <Pressable hitSlop={8}
@@ -668,7 +690,7 @@ export function ShareConfirmScreen({
             </View>
             {milestone ? (
               <View style={styles.milestone} accessibilityLiveRegion="polite">
-                <Text style={styles.milestoneBadge}>{milestone.badge}번째 저장</Text>
+                <Text style={styles.milestoneBadge}>{milestone.badge}</Text>
                 <Text style={styles.milestoneText}>{milestone.message}</Text>
               </View>
             ) : null}
@@ -719,27 +741,48 @@ export function ShareConfirmScreen({
           ) : null}
         </View>
 
+        {manualEntry && !savedPlace ? (
+          <View style={styles.card}>
+            <OperationStatus kind="search" phase={saving ? 'saving' : searching ? 'working' : searchMessage && searchItems === null ? 'error' : searchItems?.length ? 'ready' : 'idle'}
+              detail={!saving && !searching ? searchMessage ?? undefined : undefined} compact />
+            <View style={styles.searchRow}>
+              <TextInput value={searchQuery} onChangeText={setSearchQuery}
+                placeholder="가게명이나 주소로 검색" placeholderTextColor={colors.inkFaint}
+                style={styles.searchInput} autoCorrect={false} autoFocus={!values.name}
+                returnKeyType="search" onSubmitEditing={() => void searchPlace()} accessibilityLabel="직접 장소 검색어" />
+              <Button label="찾기" onPress={() => void searchPlace()} loading={searching} size="sm" variant="secondary" />
+            </View>
+            {options.filter((option) => option.origin === 'search').map((option) => (
+              <PressableScale key={option.key} accessibilityRole="button"
+                accessibilityLabel={`${option.name} ${option.address ?? ''} 선택`}
+                accessibilityState={{ selected: option.key === selectedOptionKey }}
+                onPress={() => selectOption(option)} style={[styles.option, option.key === selectedOptionKey ? styles.optionOn : null]}>
+                <View style={styles.optionText}>
+                  <Text style={styles.optionName}>{option.name}</Text>
+                  <Text style={styles.optionMeta}>{option.address || option.region || '주소를 확인해 주세요'}</Text>
+                </View>
+                {option.key === selectedOptionKey ? <Ionicons name="checkmark-circle" size={20} color={colors.peanutDeep} /> : null}
+              </PressableScale>
+            ))}
+            <Text style={styles.sectionHint}>한 곳을 고르면 아래 이름·주소·지도에 반영돼요. 아직 저장하지 않았어요.</Text>
+            <Button label="캡션 입력으로 돌아가기" onPress={() => { setManualEntry(false); setCaptionOpen(true); }} size="sm" variant="ghost" />
+          </View>
+        ) : null}
+
         {state.stage === 'extracting' ? (
           <FadeView replayKey="extracting">
            <View style={styles.card}>
-            <View style={styles.searchingRow}>
-              <PeanutCharacter state="searching" size={88} animated={motion.animated} />
-              <View style={styles.searchingText}>
-                <Text style={styles.searchingTitle}>{extractPhaseTitle(phase)}</Text>
-                <Text style={styles.searchingDetail}>{extractPhaseDetail(phase)}</Text>
-                <Text style={styles.elapsed}>{elapsedLabel(elapsedMs)}</Text>
-                {slow ? (
-                  <Text style={styles.slowHint}>
-                    기다리지 않으려면 취소하고 캡션으로 직접 입력할 수 있어요. 입력한 링크는 지워지지 않아요.
-                  </Text>
-                ) : null}
-              </View>
-            </View>
+            <OperationStatus kind="link" phase="working" detail="다른 앱에 다녀와도 서버에서 계속 찾아요. 결과함에서 이어서 확인할 수 있어요." />
+            <Text style={styles.elapsed}>{elapsedLabel(elapsedMs)}</Text>
+            {alertPermission === 'undetermined' && onEnableAlerts ? (
+              <Button label="결과 알림 받기" onPress={() => void onEnableAlerts()} size="sm" variant="secondary" icon="notifications-outline" />
+            ) : null}
+            {alertPermission === 'denied' ? <Text style={styles.sectionHint}>알림이 꺼져 있어도 결과함에서 이어서 확인할 수 있어요.</Text> : null}
+            {slow ? <Text style={styles.slowHint}>시간이 조금 더 걸리고 있어요. 받은 링크와 글은 그대로 남아 있어요.</Text> : null}
             <View style={styles.inlineActions}>
               {onCancelExtract ? (
-                <Button label="취소" onPress={onCancelExtract} size="sm" variant="secondary" icon="close" />
+                <Button label="분석 취소" onPress={onCancelExtract} size="sm" variant="ghost" icon="close" />
               ) : null}
-              <Button label="다시 시도" onPress={onRetry} size="sm" variant="secondary" icon="refresh" />
               <Button
                 label="캡션으로 직접 입력"
                 onPress={() => {
@@ -759,13 +802,13 @@ export function ShareConfirmScreen({
           </FadeView>
         ) : null}
 
-        {state.stage === 'canceled' ? (
+        {!manualEntry && state.stage === 'canceled' ? (
           <FadeView replayKey="canceled">
            <View style={styles.card}>
             <View style={styles.inlineHead}>
               <PeanutCharacter state="idle" size={60} animated={motion.animated} />
               <View style={styles.flex1}>
-                <Text style={styles.sectionTitle}>추출을 멈췄어요</Text>
+                <Text style={styles.sectionTitle}>분석을 멈췄어요</Text>
                 <Text style={styles.sectionHint}>
                   {state.message ?? '링크와 캡션은 그대로 두었어요.'} 같은 링크로 다시 시도하거나 캡션을 넣어 주세요.
                 </Text>
@@ -773,34 +816,28 @@ export function ShareConfirmScreen({
             </View>
             <View style={styles.inlineActions}>
               <Button label="다시 시도" onPress={onRetry} size="sm" icon="refresh" variant="secondary" />
-              <Button label="캡션으로 직접 입력" onPress={() => setCaptionOpen(true)} size="sm" variant="ghost" />
+              <Button label="캡션 입력" onPress={() => setCaptionOpen(true)} size="sm" variant="ghost" />
+              <Button label="직접 검색" onPress={() => { setManualEntry(true); setCaptionOpen(false); }} size="sm" variant="ghost" icon="search" />
             </View>
            </View>
           </FadeView>
         ) : null}
 
-        {state.stage === 'error' ? (
+        {!manualEntry && state.stage === 'error' ? (
           <FadeView replayKey="error">
            <View style={[styles.card, styles.errorCard]}>
-            <View style={styles.inlineHead}>
-              <PeanutCharacter state="calm_error" size={68} animated={motion.animated} />
-              <View style={styles.flex1}>
-                <Text style={styles.errorTitle}>초안을 만들지 못했어요</Text>
-                <Text style={styles.errorBody} numberOfLines={2}>
-                  {state.message ?? '잠시 뒤 다시 시도해 주세요.'}
-                </Text>
-              </View>
-            </View>
+            <OperationStatus kind="link" phase="error" detail={state.message ?? '잠시 뒤 다시 시도하거나 직접 장소를 찾아 주세요.'} />
             <Button label="다시 시도" onPress={onRetry} size="sm" variant="secondary" icon="refresh" />
             <PressableScale accessibilityRole="button" onPress={() => setCaptionOpen(true)} style={styles.textLink}>
               <Text style={styles.textLinkText}>캡션으로 직접 입력</Text>
             </PressableScale>
+            <Button label="직접 검색" onPress={() => { setManualEntry(true); setCaptionOpen(false); }} size="sm" variant="secondary" icon="search" />
             <Text style={styles.errorHint}>입력한 링크와 캡션은 그대로 남아 있어요.</Text>
            </View>
           </FadeView>
         ) : null}
 
-        {state.needsCaption || captionNudge || captionOpen ? (
+        {!manualEntry && (state.needsCaption || captionNudge || captionOpen) ? (
           <View style={styles.card}>
             <View style={styles.sectionHead}>
               <Text style={styles.sectionTitle}>
@@ -832,22 +869,25 @@ export function ShareConfirmScreen({
               icon="sparkles"
               disabled={caption.trim().length === 0}
             />
+            <Button label="직접 장소 검색" onPress={() => { setManualEntry(true); setCaptionOpen(false); }} size="sm" variant="ghost" icon="search" />
           </View>
         ) : null}
 
-        {state.extract && !savedPlace ? (
+        {(state.extract || manualEntry) && !savedPlace ? (
           <>
+            {!manualEntry ? <OperationStatus kind="link" phase={saving ? 'saving' : 'ready'} compact /> : null}
             {/* 핵심 카드: ① 상호명 ② 동네·주소 ③ 미니 지도 ④ 원본 출처 */}
             <View style={styles.card}>
               <View style={styles.sectionHead}>
                 <View style={styles.coreHeadRow}>
                   <Text style={styles.sectionTitle}>확인한 장소</Text>
-                  <EvidenceBadge state={fieldEvidence(true, review.size > 0)} label={reviewSummary([...review]) ? '일부 확인 필요' : '확인됨'} />
+                  <EvidenceBadge state={fieldEvidence(Boolean(values.name.trim()) && coords.state === 'ok', review.size > 0 || values.coordAccuracy === 'approx')}
+                    label={!values.name.trim() || coords.state !== 'ok' ? '위치 확인 필요' : review.size > 0 || values.coordAccuracy === 'approx' ? '일부 확인 필요' : '확인됨'} />
                 </View>
                 {reviewSummary([...review]) ? (
                   <Text style={styles.sectionHint}>{reviewSummary([...review])} — 배지를 눌러 확인하지 않아도, 항목 옆 배지로 알려 드려요.</Text>
                 ) : (
-                  <Text style={styles.sectionHint}>서버가 링크에서 찾은 내용이에요. 저장 전에 한 번만 확인해 주세요.</Text>
+                  <Text style={styles.sectionHint}>{manualEntry ? '직접 고른 장소예요. 이름과 지도 위치를 확인한 뒤 저장해 주세요.' : '서버가 링크에서 찾은 내용이에요. 저장 전에 한 번만 확인해 주세요.'}</Text>
                 )}
               </View>
 
@@ -909,7 +949,7 @@ export function ShareConfirmScreen({
                 }
               />
 
-              <View style={styles.searchRow}>
+              {!manualEntry ? <View style={styles.searchRow}>
                 <TextInput
                   value={searchQuery}
                   onChangeText={setSearchQuery}
@@ -928,8 +968,8 @@ export function ShareConfirmScreen({
                   variant="secondary"
                   loading={searching}
                 />
-              </View>
-              {searchMessage ? <Text style={styles.sectionHint}>{searchMessage}</Text> : null}
+              </View> : null}
+              {!manualEntry && searchMessage ? <Text style={styles.sectionHint}>{searchMessage}</Text> : null}
               {coords.state === 'none' ? (
                 <Text style={styles.locationWarn}>
                   위치를 확인해야 저장할 수 있어요. 후보를 고르거나 세부 정보에서 좌표를 직접 넣어 주세요.
@@ -944,7 +984,7 @@ export function ShareConfirmScreen({
             </View>
 
             {/* AI 핵심 요약(Central Save): 추천 메뉴·분위기·방문 팁 + 메모로 저장 */}
-            {state.extract.draft.ai_summary ? (
+            {!manualEntry && state.extract?.draft.ai_summary ? (
               <AISummaryCard
                 summary={state.extract.draft.ai_summary}
                 onSaveAsNote={saveSummaryAsNote}
@@ -953,7 +993,7 @@ export function ShareConfirmScreen({
             ) : null}
 
             {/* 동명이점·여러 후보: 주소와 지도 미리보기로 고른다. */}
-            {options.length > 0 ? (
+            {!manualEntry && options.length > 0 ? (
               <View style={styles.card}>
                 <View style={styles.sectionHead}>
                   <Text style={styles.sectionTitle}>어느 곳인가요?</Text>
@@ -1198,7 +1238,7 @@ export function ShareConfirmScreen({
               </View>
             ) : null}
 
-            <View style={styles.confidenceRow}>
+            {!manualEntry && state.extract ? <View style={styles.confidenceRow}>
               <Text style={styles.confidenceLabel}>
                 서버 정확도 {confidencePercent}%
                 {state.extract?.signals?.name_source ? ` · 이름 근거 ${state.extract.signals.name_source}` : ''}
@@ -1208,7 +1248,7 @@ export function ShareConfirmScreen({
                   ? `확인 필요 ${review.size}곳은 색과 글자로 함께 표시했어요. 고친 값은 그대로 저장돼요.`
                   : '서버가 모든 항목의 근거를 찾았어요.'}
               </Text>
-            </View>
+            </View> : null}
           </>
         ) : null}
       </ScrollView>
@@ -1225,13 +1265,15 @@ export function ShareConfirmScreen({
           </FadeView>
         ) : null}
         <View style={styles.footerButtons}>
-          <Button label="취소" onPress={requestClose} variant="ghost" />
+          <Button label="닫기" onPress={requestClose} variant="ghost" disabled={saving} />
           <View style={styles.footerPrimary}>
             <Button
               label={
                 savedPlace
                   ? '지도에서 보기'
-                  : !state.extract
+                  : state.stage === 'extracting'
+                    ? '닫고 나중에 확인'
+                    : !state.extract && !manualEntry
                     ? '캡션으로 초안 만들기'
                     : coords.state !== 'ok'
                       ? '위치를 먼저 확인'
@@ -1241,15 +1283,17 @@ export function ShareConfirmScreen({
               }
               onPress={() => {
                 if (savedPlace) onSaved(savedPlace);
+                else if (state.stage === 'extracting') onDismiss();
                 else void save();
               }}
               fullWidth
               loading={saving}
-              icon={savedPlace ? 'map-outline' : coords.state !== 'ok' ? 'location-outline' : 'pin'}
+              disabled={searching}
+              icon={savedPlace ? 'map-outline' : state.stage === 'extracting' ? 'file-tray-outline' : coords.state !== 'ok' ? 'location-outline' : 'pin'}
             />
           </View>
         </View>
-        {!savedPlace && state.extract && coords.state !== 'ok' ? (
+        {!savedPlace && (state.extract || manualEntry) && coords.state !== 'ok' ? (
           <Text style={styles.footerHint}>
             위치가 확인되면 저장 버튼이 “내 지도에 저장”으로 바뀌어요. 위 후보에서 고르거나 세부 정보에 좌표를 넣어 주세요.
           </Text>

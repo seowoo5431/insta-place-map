@@ -269,3 +269,10 @@ export function tapFrame(progress: number): { scale: number; rotate: number } {
 export function shouldReactToTap(animated: boolean): boolean {
   return animated;
 }
+
+/** 작은 표식은 정적으로, 움직임은 큰 히어로와 상태 안내에만 쓴다. */
+export function shouldAnimateCharacter(state: string, size: number, animated: boolean, reducedMotion: boolean): boolean {
+ if (!animated || reducedMotion || !Number.isFinite(size)) return false;
+ if (state === "idle") return size >= 72;
+ return (state === "searching" || state === "planting") && size >= 48;
+}

@@ -19,6 +19,14 @@ export interface SecureStoreLike {
 /** 키체인 키. 앱을 지우면 함께 사라진다. */
 export const AUTH_SESSION_KEY = 'pinmap.auth.session';
 
+/** 개발·다른 API의 세션은 운영 키체인 값을 읽거나 지우지 않는다. */
+export function authSessionStorageKey(baseUrl: string): string {
+  const normalized = baseUrl.trim().replace(/\/+$/, '');
+  if (normalized === 'https://pinmap-api.onrender.com') return AUTH_SESSION_KEY;
+  const suffix = normalized.replace(/[^A-Za-z0-9.-]/g, (character) => `_${character.charCodeAt(0).toString(16).padStart(4, '0')}`);
+  return `${AUTH_SESSION_KEY}.api.${suffix}`;
+}
+
 export interface StoredSession {
   access_token: string;
   token_type: string;
