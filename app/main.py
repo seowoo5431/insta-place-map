@@ -5,7 +5,6 @@ from __future__ import annotations
 import base64
 import binascii
 import os
-import re
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -66,6 +65,7 @@ from .services import (
     analysis_push,
     billing,
     capture,
+    categories,
     course_recommender,
     extractor,
     geo,
@@ -74,6 +74,7 @@ from .services import (
     nearby_events,
     party_match,
     place_analysis_jobs,
+    public_venues,
     recommender,
     route_planner,
     venue_menus,
@@ -220,6 +221,10 @@ def place_view(place: dict[str, Any], photos: list[dict[str, Any]] | None = None
         public_menu = venue_menus.public_menu(place)
         if public_menu:
             view["menus"], view["menu_source"] = public_menu
+    if place.get("source_url") == public_venues.SOURCES["care"] and place.get("lat") is not None and place.get("lng") is not None:
+        verified = public_venues.find(place["name"], place["lat"], place["lng"])
+        if verified and verified["address"] == place.get("address"):
+            view["phone"] = public_venues.verified_phone(verified["phone"])
     view["has_coords"] = place.get("lat") is not None and place.get("lng") is not None
     view["coord_label"] = geocode.format_coord(place.get("lat"), place.get("lng"))
     # 길찾기 딥링크(카카오·네이버). 좌표가 없으면 None → 버튼을 숨긴다.
@@ -610,25 +615,20 @@ def search_places(
 
 def _map_symbol_data(q: str, lat: float, lng: float, owner_id: str | None) -> dict[str, Any] | None:
     _rate_limit()
-    item = geocode.map_symbol_place(q.strip(), lat, lng)
+    item = public_venues.find(q, lat, lng)
     if not item:
         return None
-    link = item.get("kakao_place_url") or item.get("place_url") or ""
-    platform = extractor.detect_source_platform(link)
-    source_url = link if platform in ("kakao_map", "naver_map") else None
     data = PlaceCreate(
-        name=item["name"][:60], address=(item.get("road_address") or item["address"]).strip()[:120],
-        category=item["category_group"], region=(item.get("region") or "")[:40] or None,
+        name=item["name"][:60], address=item["address"][:120],
+        category=categories.group_from_category(item["category"]),
         lat=item["lat"], lng=item["lng"], coord_accuracy="exact",
-        source_url=source_url, source_platform=platform if source_url else None,
+        source_url=public_venues.SOURCES[item["source"]], source_platform="web",
     ).model_dump()
-    phone = (item.get("phone") or "").strip()
-    phone_number = re.sub(r"[\s()-]", "", phone)
     return {
         **data, "owner_id": owner_id,
-        "canonical_place_key": db.canonical_place_key(None, source_url=source_url),
+        "canonical_place_key": None,
         "provider_category": item.get("category"),
-        "phone": phone if re.fullmatch(r"(?:0\d{8,10}|1\d{7}|\+82\d{8,10})", phone_number) else None,
+        "phone": public_venues.verified_phone(item["phone"]),
     }
 
 

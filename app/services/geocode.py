@@ -21,13 +21,12 @@ import json
 import os
 import re
 import time
-import unicodedata
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from typing import Any
 
 from .. import db
-from . import categories, geo
+from . import categories
 
 USER_AGENT = "insta-place-map-mvp/0.1 (personal project; contact: dev@example.com)"
 NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
@@ -41,7 +40,6 @@ PROVIDER_SETTINGS = (*ONLINE_PROVIDERS, "auto", "offline", "online")
 HTTP_TIMEOUT = 3.0
 DEFAULT_CACHE_TTL = 7 * 24 * 3600
 DEFAULT_NOMINATIM_INTERVAL = 1.0
-MAP_SYMBOL_RADIUS_M = 100
 
 # 동네/상권 -> (위도, 경도). 실제 좌표를 쓰되 MVP에서는 동네 중심점이면 충분하다.
 DISTRICTS: dict[str, tuple[float, float]] = {
@@ -383,17 +381,6 @@ class KakaoLocalProvider:
             "Accept": "application/json",
         }
 
-    def _keywords(self, params: dict[str, Any]) -> list[PlaceCandidate]:
-        if not self.configured:
-            raise ProviderError("missing_key")
-        data = _http_get_json(KAKAO_KEYWORD_URL, params=params, headers=self._headers())
-        return [item for item in (self._from_keyword(doc) for doc in data.get("documents") or []) if item]
-
-    def nearby_keywords(self, query: str, lat: float, lng: float) -> list[PlaceCandidate]:
-        return self._keywords({
-            "query": query, "x": lng, "y": lat, "radius": MAP_SYMBOL_RADIUS_M, "size": 15, "sort": "distance",
-        })
-
     def search(self, query: str, *, address: str | None = None, limit: int = 5) -> list[PlaceCandidate]:
         """키워드 검색 → (부족하거나 주소처럼 보이면) 주소 검색을 합쳐 돌려준다.
 
@@ -401,8 +388,11 @@ class KakaoLocalProvider:
         조회하면 "성심당"처럼 상호로 찾는 경우와 "대전 중구 대종로 480길 12"처럼
         주소로 찾는 경우를 한 번에 받을 수 있다.
         """
+        if not self.configured:
+            raise ProviderError("missing_key")
         size = max(1, min(limit, 15))
-        candidates = self._keywords({"query": query, "size": size})
+        data = _http_get_json(KAKAO_KEYWORD_URL, params={"query": query, "size": size}, headers=self._headers())
+        candidates = [item for item in (self._from_keyword(doc) for doc in data.get("documents") or []) if item]
 
         address_text = (address or query).strip()
         if address_text and (not candidates or _looks_like_address(address_text)):
@@ -830,49 +820,6 @@ def search_places(
         "warnings": list(dict.fromkeys(warnings)),
         "cached": False,
     }
-
-
-def _symbol_name(value: str) -> str:
-    key = "".join(char for char in unicodedata.normalize("NFKC", value).casefold() if char.isalnum())
-    return key.removesuffix("점") if len(key) > 2 else key
-
-
-def map_symbol_place(caption: str, lat: float, lng: float) -> dict[str, Any] | None:
-    """누른 이름과 가까운 좌표로 지점 하나를 확인한다."""
-    name = _symbol_name(caption)
-    if not name:
-        return None
-    chain = [provider for provider in build_chain() if provider.name in ("kakao", "naver", "offline")]
-    cacheable = any(provider.name != "offline" for provider in chain)
-    cache_key = f"map-symbol:v1:{','.join(provider.name for provider in chain)}:{name}:{lat:.6f}:{lng:.6f}"
-    if cacheable and (cached := _cache_read(cache_key)):
-        return cached.get("item")
-
-    for provider in chain:
-        try:
-            items = (provider.nearby_keywords(caption, lat, lng) if isinstance(provider, KakaoLocalProvider)
-                     else provider.search(caption, limit=5))
-        except ProviderError:
-            continue
-        matches = {
-            (item.place_url, item.road_address, item.address, item.lat, item.lng): item
-            for item in items if (
-            item.precision == "exact" and _symbol_name(item.name) == name
-            and (item.road_address or item.address)
-            and -90 <= item.lat <= 90 and -180 <= item.lng <= 180
-            and geo.distance_meters(lat, lng, item.lat, item.lng) <= MAP_SYMBOL_RADIUS_M
-        )}
-        if len(matches) > 1:
-            return None
-        if matches:
-            item = next(iter(matches.values()))
-            if item.region is None:
-                item.region = _region_for(item)
-            result = item.as_dict()
-            if cacheable:
-                _cache_write(cache_key, provider.name, caption, {"item": result})
-            return result
-    return None
 
 
 def geocode(

@@ -440,7 +440,7 @@ curl "http://127.0.0.1:8000/api/recommendations?mood=sweet&limit=2"
 
 상호 끝의 `점` 표기 차이는 주소가 같고 후보가 하나일 때만 허용한다.
 
-`GET /api/places/map-symbol?q=장소명&lat=37.587&lng=127.001`은 네이버 기본 지도의 이름과 좌표로 장소를 확인한다. 좌표 100m 이내에서 상호가 일치하고 정확한 주소를 가진 지점이 하나일 때만 `place`에 상호·주소·좌표·업종·확인된 전화번호와 메뉴를 반환한다. 이미 내 지도에 있으면 `saved`에 기존 장소를 담는다. 미확인·동명이점이면 `place`와 `saved`는 `null`이다. `include_photo=true`는 미저장 장소의 매장 사진을 따로 확인하고 `photo_path`에 서명된 사진 경로를 돌려준다. 기본 조회는 Google 사진 검색을 호출하지 않는다.
+`GET /api/places/map-symbol?q=장소명&lat=37.587&lng=127.001`은 누른 지점의 이름과 좌표를 [소상공인시장진흥공단 상가정보](https://www.data.go.kr/data/15083033/fileData.do)와 [건강보험심사평가원 병의원·약국 자료](https://www.data.go.kr/data/15051059/fileData.do)의 2026년 3분기 자료와 대조한다. 좌표 100m 이내에서 이름이 일치하는 주소가 하나일 때 `place`에 공개 자료의 이름·주소·좌표·업종·`source_url`과 확인된 전화번호·메뉴를 반환한다. 자료에 전화번호가 있는 병의원·약국은 저장 장소 응답에도 선택 항목 `phone`을 포함한다. 이미 내 지도에 있으면 `saved`에 기존 장소를 담는다. 미확인·동명이점이면 `place`와 `saved`는 `null`이다. `include_photo=true`는 미저장 장소의 매장 사진을 따로 확인하고 `photo_path`에 서명된 사진 경로를 돌려준다. 기본 조회는 Google 사진 검색을 호출하지 않는다.
 
 `POST /api/places/map-symbol`은 로그인·게스트 사용자에게 `q`, `lat`, `lng`, 카드에 표시한 `name`과 `address`를 받아 지점을 다시 확인한다. 지점이 달라졌거나 확인되지 않으면 409를 반환한다. 확인한 장소를 저장하면 `{"place": Place, "created": true}`를 반환하고, 같은 장소에 대한 재요청은 기존 장소와 `created: false`를 반환한다.
 

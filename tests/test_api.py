@@ -12,28 +12,29 @@ SAMPLE_CAPTION = """📍성수동 어니언 성수
 #성수카페 #데이트 #분위기좋은카페"""
 
 
-def test_map_symbol_previews_exact_location_and_saves_only_on_request(client, login, bearer, monkeypatch):
+def test_map_symbol_previews_exact_location_and_saves_only_on_request(client, login, bearer, monkeypatch, tmp_path):
+    import sqlite3
     from concurrent.futures import ThreadPoolExecutor
+    from contextlib import closing
 
-    from app.services import geocode, venue_menus, venue_photos
+    from app.services import public_venues, venue_menus, venue_photos
 
-    provider = geocode.KakaoLocalProvider("test-map-key")
-    monkeypatch.setattr(geocode, "build_chain", lambda *_args: [provider])
     address = "서울 종로구 창경궁로35길 3"
-    document = {
-        "place_name": "혜화 순대국밥점", "road_address_name": address, "place_url": "https://place.map.kakao.com/123",
-        "x": "127.001", "y": "37.587", "phone": "02-123-4567", "category_name": "음식점 > 한식",
-    }
-    far = {**document, "place_url": "https://place.map.kakao.com/345", "x": "127.011"}
-    other_name = {**document, "place_name": "혜화칼국수", "place_url": "https://place.map.kakao.com/456"}
-    rows = [far, other_name, document]
+    name = "혜화 순대국밥점"
+    hospital = "혜화병원"
+    filename = tmp_path / "venues.sqlite"
+    monkeypatch.setenv("PUBLIC_VENUES_PATH", str(filename))
 
-    def search(url, *, params, **_):
-        assert url == geocode.KAKAO_KEYWORD_URL
-        assert params == {"query": "혜화순대국밥", "x": 127.001, "y": 37.587, "radius": 100, "size": 15, "sort": "distance"}
-        return {"documents": rows}
+    def update(sql, parameters=()):
+        with closing(sqlite3.connect(filename)) as conn, conn:
+            conn.execute(sql, parameters)
 
-    monkeypatch.setattr(geocode, "_http_get_json", search)
+    update("CREATE TABLE venues (name_key TEXT, name TEXT, address TEXT, category TEXT, phone TEXT, source TEXT, lat REAL, lng REAL)")
+    insert = "INSERT INTO venues VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+    update(insert, ("혜화순대국밥", name, address, "한식", "", "shops", 37.587, 127.001))
+    update(insert, ("혜화순대국밥", name, address + "0", "한식", "", "shops", 37.587, 127.011))
+    update(insert, ("혜화칼국수", "혜화칼국수", address, "한식", "", "shops", 37.587, 127.001))
+    update(insert, (hospital, hospital, address, "병원", "02-123-4567", "care", 37.587, 127.001))
     menu = [{"name": "순대국밥", "price": 10000}]
     menu_source = {"label": "공개 메뉴", "url": venue_menus.SOURCE_URL, "as_of": "2026-09-30"}
     monkeypatch.setattr(venue_menus, "public_menu", lambda place: (menu, menu_source) if place.get("address") == address else None)
@@ -51,19 +52,20 @@ def test_map_symbol_previews_exact_location_and_saves_only_on_request(client, lo
     result = client.get(base, params=tap, headers=headers).json()
     place = result["place"]
     assert place["address"] == address
-    assert place["phone"] == "02-123-4567"
+    assert place["phone"] is None
+    assert place["source_url"] == public_venues.SOURCES["shops"]
     assert place["menus"] == menu
     assert result["saved"] is None and result["photo_path"] is None and not searches
     assert client.get("/api/places", headers=headers).json()["total"] == 0
 
     assert client.get(base, params={**tap, "include_photo": True}, headers=headers).json()["photo_path"].startswith("/venue-photos/")
-    assert searches == [(document["place_name"], address, "test-photo-key")]
+    assert searches == [(name, address, "test-photo-key")]
 
     payload = {**tap, "name": place["name"], "address": address}
-    rows.append({**document, "road_address_name": address + " 2층", "place_url": "https://place.map.kakao.com/678"})
+    update(insert, ("혜화순대국밥", name, address + " 2층", "한식", "", "shops", 37.587, 127.001))
     assert client.get(base, params=tap, headers=headers).json() == {"place": None, "saved": None, "photo_path": None}
     assert client.post(base, json=payload, headers=headers).status_code == 409
-    rows.pop()
+    update("DELETE FROM venues WHERE address=?", (address + " 2층",))
     assert client.post(base, json={**payload, "address": address + "0"}, headers=headers).status_code == 409
     assert client.post(base, json=payload).status_code == 401
 
@@ -75,6 +77,11 @@ def test_map_symbol_previews_exact_location_and_saves_only_on_request(client, lo
     assert client.get(base, params=tap, headers=headers).json()["saved"]["id"] == replies[0]["place"]["id"]
     other_headers = bearer(login()["access_token"])
     assert client.get(base, params=tap, headers=other_headers).json()["saved"] is None
+    hospital_tap = {**tap, "q": hospital}
+    assert client.get(base, params=hospital_tap, headers=headers).json()["place"]["phone"] == "02-123-4567"
+    saved_hospital = client.post(base, json={**hospital_tap, "name": hospital, "address": address}, headers=headers).json()["place"]
+    assert saved_hospital["source_url"] == public_venues.SOURCES["care"]
+    assert saved_hospital["phone"] == "02-123-4567"
 
 
 def test_saved_place_receives_only_unambiguous_public_menu(client, monkeypatch, tmp_path):
