@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import binascii
 import os
+import re
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -36,6 +37,7 @@ from .models import (
     GoogleLoginRequest,
     GuestLoginRequest,
     KakaoLoginRequest,
+    MapSymbolSave,
     NaverLoginRequest,
     NearbyEventsRequest,
     OutboundEventRequest,
@@ -606,6 +608,62 @@ def search_places(
     return {**geocode.search_places(query, limit=limit), "providers": geocode.provider_status()}
 
 
+def _map_symbol_data(q: str, lat: float, lng: float, owner_id: str | None) -> dict[str, Any] | None:
+    _rate_limit()
+    item = geocode.map_symbol_place(q.strip(), lat, lng)
+    if not item:
+        return None
+    link = item.get("kakao_place_url") or item.get("place_url") or ""
+    platform = extractor.detect_source_platform(link)
+    source_url = link if platform in ("kakao_map", "naver_map") else None
+    data = PlaceCreate(
+        name=item["name"][:60], address=(item.get("road_address") or item["address"]).strip()[:120],
+        category=item["category_group"], region=(item.get("region") or "")[:40] or None,
+        lat=item["lat"], lng=item["lng"], coord_accuracy="exact",
+        source_url=source_url, source_platform=platform if source_url else None,
+    ).model_dump()
+    phone = (item.get("phone") or "").strip()
+    phone_number = re.sub(r"[\s()-]", "", phone)
+    return {
+        **data, "owner_id": owner_id,
+        "canonical_place_key": db.canonical_place_key(None, source_url=source_url),
+        "provider_category": item.get("category"),
+        "phone": phone if re.fullmatch(r"(?:0\d{8,10}|1\d{7}|\+82\d{8,10})", phone_number) else None,
+    }
+
+
+@app.get("/api/places/map-symbol")
+def get_map_symbol(
+    ctx: Annotated[auth.AuthContext, Depends(auth_context)],
+    q: str = Query(min_length=1, max_length=80),
+    lat: float = Query(ge=-90, le=90),
+    lng: float = Query(ge=-180, le=180),
+    include_photo: bool = False,
+) -> dict[str, Any]:
+    data = _map_symbol_data(q, lat, lng, ctx.owner_id)
+    if data is None:
+        return {"place": None, "saved": None, "photo_path": None}
+    saved = db.find_confirmed_place(data)
+    fields = ("name", "address", "region", "category", "provider_category", "lat", "lng", "phone", "source_url")
+    preview = {field: data[field] for field in fields}
+    menu = venue_menus.public_menu(data)
+    preview["menus"], preview["menu_source"] = menu if menu else ([], None)
+    return {
+        "place": preview, "saved": place_view(saved) if saved else None,
+        "photo_path": _venue_photo_path(data) if include_photo and not saved else None,
+    }
+
+
+@app.post("/api/places/map-symbol")
+def save_map_symbol(payload: MapSymbolSave, ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, Any]:
+    owner = require_user(ctx)
+    data = _map_symbol_data(payload.q, payload.lat, payload.lng, owner["id"])
+    if data is None or (data["name"], data["address"]) != (payload.name, payload.address):
+        raise api_error(409, "map_symbol_changed", "장소를 다시 눌러 지점과 주소를 확인해 주세요.")
+    place, status = db.save_map_symbol_place(data)
+    return {"place": place_view(place), "created": status == "created"}
+
+
 # --------------------------------------------------------------------------- #
 # 내 주변 가볼 곳 (issue #12: 저장 장소 근처 알림의 조회 API)
 # --------------------------------------------------------------------------- #
@@ -705,18 +763,22 @@ def refresh_place_source_photo(place_id: str, ctx: Annotated[auth.AuthContext, D
     return {"source_photo_url": photo}
 
 
+def _venue_photo_path(place: dict[str, Any]) -> str | None:
+    key = venue_photos.lookup_key()
+    address = (place.get("address") or "").strip()
+    if not key or not address or place.get("is_sample"):
+        return None
+    _rate_limit("venue_photo")
+    provider_id = venue_photos.photo_place_id(place["name"], address, key)
+    return venue_photos.photo_path(provider_id) if provider_id else None
+
+
 @app.get("/api/places/{place_id}/venue-photo")
 def get_venue_photo(place_id: str, ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, str | None]:
     place = db.get_place(place_id, owner_id=ctx.owner_id)
     if not place:
         raise api_error(404, "not_found", "저장된 장소를 찾을 수 없습니다.")
-    key = venue_photos.lookup_key()
-    address = (place.get("address") or "").strip()
-    if not key or not address or place.get("is_sample"):
-        return {"photo_path": None}
-    _rate_limit("venue_photo")
-    provider_id = venue_photos.photo_place_id(place["name"], address, key)
-    return {"photo_path": venue_photos.photo_path(provider_id) if provider_id else None}
+    return {"photo_path": _venue_photo_path(place)}
 
 
 @app.get("/venue-photos/{token}", response_class=HTMLResponse, include_in_schema=False)

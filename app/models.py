@@ -116,6 +116,14 @@ class PlaceCreate(PlaceBase):
     model_config = ConfigDict(extra="ignore", json_schema_extra={"example": {"name": "어니언 성수", "region": "성수동", "category": "카페"}})
 
 
+class MapSymbolSave(BaseModel):
+    q: str = Field(min_length=1, max_length=80)
+    lat: float = Field(ge=-90, le=90)
+    lng: float = Field(ge=-180, le=180)
+    name: str = Field(min_length=1, max_length=60)
+    address: str = Field(min_length=1, max_length=120)
+
+
 class PlaceUpdate(BaseModel):
     model_config = ConfigDict(extra="ignore")
 

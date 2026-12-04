@@ -1185,16 +1185,34 @@ def create_place(data: dict[str, Any], owner_id: str | None = None) -> dict[str,
         return _insert(conn, payload)
 
 
+def _confirmed_place_row(conn: Connection, data: dict[str, Any]) -> Any:
+    owner, params = _owner_where(data["owner_id"])
+    return conn.execute(
+        f"""SELECT * FROM places WHERE {owner} AND is_sample = 0 AND
+            (canonical_place_key = ? OR (name = ? AND address = ?)) ORDER BY created_at LIMIT 1""",
+        [*params, data["canonical_place_key"], data["name"], data["address"]],
+    ).fetchone()
+
+
+def find_confirmed_place(data: dict[str, Any]) -> dict[str, Any] | None:
+    with get_conn() as conn:
+        row = _confirmed_place_row(conn, data)
+    return _row_to_place(row) if row else None
+
+
 def save_automatic_place(conn: Connection, data: dict[str, Any]) -> tuple[dict[str, Any], str]:
-    """같은 사용자의 자동 저장을 직렬화해 공유 링크가 달라도 중복 핀을 만들지 않는다."""
+    """같은 사용자의 저장을 직렬화해 확인된 동일 장소의 중복 핀을 막는다."""
     if conn.dialect == "postgres":
         conn.execute("SELECT id FROM users WHERE id = ? FOR UPDATE", (data["owner_id"],)).fetchone()
-    row = conn.execute(
-        """SELECT * FROM places WHERE owner_id = ? AND
-           (canonical_place_key = ? OR (name = ? AND address = ?)) ORDER BY created_at LIMIT 1""",
-        (data["owner_id"], data["canonical_place_key"], data["name"], data["address"]),
-    ).fetchone()
+    row = _confirmed_place_row(conn, data)
     return (_row_to_place(row), "existing") if row else (_insert(conn, data, commit=False), "created")
+
+
+def save_map_symbol_place(data: dict[str, Any]) -> tuple[dict[str, Any], str]:
+    with get_conn() as conn:
+        if conn.dialect == "sqlite":
+            conn.execute("BEGIN IMMEDIATE")
+        return save_automatic_place(conn, data)
 
 
 def save_confirmed_analysis_place(job_id: str, owner_id: str | None, data: dict[str, Any]) -> tuple[dict[str, Any], bool] | None:
