@@ -84,8 +84,23 @@ def _load_catalog(path: Path) -> Catalog:
     return dict(catalog)
 
 
+def _snapshot_age() -> int:
+    return (date.today() - SNAPSHOT_DATE).days
+
+
+def catalog_status() -> dict[str, Any]:
+    entries = len(_load_catalog(SNAPSHOT_PATH))
+    age_days = _snapshot_age()
+    return {
+        "as_of": SNAPSHOT_DATE.isoformat(),
+        "age_days": age_days,
+        "entries": entries,
+        "available": bool(entries) and 0 <= age_days <= MAX_AGE_DAYS,
+    }
+
+
 def public_menu(place: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, str]] | None:
-    if place.get("is_sample") or not 0 <= (date.today() - SNAPSHOT_DATE).days <= MAX_AGE_DAYS:
+    if place.get("is_sample") or not 0 <= _snapshot_age() <= MAX_AGE_DAYS:
         return None
     name = _key(place.get("name") or "")
     road, unit = _address(place.get("address") or "")

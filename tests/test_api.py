@@ -31,6 +31,9 @@ def test_saved_place_receives_only_unambiguous_public_menu(client, monkeypatch, 
         writer.writerow(["외식업", "두 지점", "서울특별시 종로구 창경궁로35길 15 2층", "커피", "7000"])
     monkeypatch.setattr(venue_menus, "SNAPSHOT_PATH", path)
     monkeypatch.setattr(venue_menus, "SNAPSHOT_DATE", date.today())
+    assert client.get("/api/health").json()["menu_catalog"] == {
+        "as_of": date.today().isoformat(), "age_days": 0, "entries": 3, "available": True,
+    }
 
     address = "서울 종로구 창경궁로35길 3"
     saved = client.post("/api/places", json={
@@ -61,6 +64,7 @@ def test_saved_place_receives_only_unambiguous_public_menu(client, monkeypatch, 
     assert "menu_source" not in saved_post
 
     monkeypatch.setattr(venue_menus, "SNAPSHOT_DATE", date.today() - timedelta(days=venue_menus.MAX_AGE_DAYS + 1))
+    assert not client.get("/api/health").json()["menu_catalog"]["available"]
     assert client.get(path).json()["menus"] == []
     assert "menu_source" not in client.get(path).json()
 

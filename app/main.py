@@ -236,7 +236,10 @@ def place_view(place: dict[str, Any], photos: list[dict[str, Any]] | None = None
 # --------------------------------------------------------------------------- #
 @app.get("/api/health")
 def health() -> dict[str, Any]:
-    return {"status": "ok", "version": __version__, "places": db.total_places(), "db": db.backend_label()}
+    return {
+        "status": "ok", "version": __version__, "places": db.total_places(), "db": db.backend_label(),
+        "menu_catalog": venue_menus.catalog_status(),
+    }
 
 
 @app.get("/api/meta")
