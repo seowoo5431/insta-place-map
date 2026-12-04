@@ -12,13 +12,14 @@ SAMPLE_CAPTION = """📍성수동 어니언 성수
 #성수카페 #데이트 #분위기좋은카페"""
 
 
-@pytest.mark.parametrize(("same_branch", "ambiguous", "has_photos", "expected"), [
-    (True, False, True, True),
-    (False, False, True, False),
-    (True, True, True, False),
-    (True, False, False, False),
+@pytest.mark.parametrize(("google_name", "ambiguous", "has_photos", "expected"), [
+    ("레시피 중리점", False, True, True),
+    ("레시피 중리", False, True, True),
+    ("레시피 대전", False, True, False),
+    ("레시피 중리", True, True, False),
+    ("레시피 중리점", False, False, False),
 ])
-def test_venue_photo_requires_one_matching_store(client, monkeypatch, same_branch, ambiguous, has_photos, expected):
+def test_venue_photo_requires_one_matching_store(client, monkeypatch, google_name, ambiguous, has_photos, expected):
     import httpx
 
     from app.services import venue_photos
@@ -32,7 +33,7 @@ def test_venue_photo_requires_one_matching_store(client, monkeypatch, same_branc
     monkeypatch.setenv("GOOGLE_PLACES_WIDGET_KEY", "test-browser-key")
     candidate = {
         "id": "ChIJ_test",
-        "displayName": {"text": "레시피 중리점" if same_branch else "레시피 대전점"},
+        "displayName": {"text": google_name},
         "formattedAddress": "대한민국 대전광역시 대덕구 계족로489번길 84 34393",
         "businessStatus": "OPERATIONAL",
         "photos": [{"name": "places/ChIJ_test/photos/example"}] if has_photos else [],
@@ -45,7 +46,7 @@ def test_venue_photo_requires_one_matching_store(client, monkeypatch, same_branc
         assert headers["X-Goog-Api-Key"] == "test-server-key"
         results = [wrong_address, candidate]
         if ambiguous:
-            results.append({**candidate, "id": "ChIJ_duplicate"})
+            results.append({**candidate, "id": "ChIJ_duplicate", "displayName": {"text": "레시피 중리점"}})
         return httpx.Response(200, json={"places": results})
 
     monkeypatch.setattr(httpx, "post", search)

@@ -74,6 +74,10 @@ def _compact(text: str) -> str:
     return re.sub(r"\s+", "", unicodedata.normalize("NFKC", text)).casefold()
 
 
+def _branch_name(text: str) -> str:
+    return _compact(text).removesuffix("점")
+
+
 def _address(text: str) -> str:
     text = unicodedata.normalize("NFKC", text).strip()
     text = re.sub(r"^대한민국[,\s]+", "", text)
@@ -84,6 +88,11 @@ def _address(text: str) -> str:
 
 def photo_place_id(name: str, address: str, key: str) -> str | None:
     """주소와 상호가 모두 일치하고 모호하지 않은 지점만 선택한다."""
+    normalized_name = _branch_name(name)
+    normalized_address = _address(address)
+    if not normalized_name or not normalized_address:
+        return None
+
     try:
         response = post_with_retry(
             SEARCH_URL,
@@ -100,8 +109,6 @@ def photo_place_id(name: str, address: str, key: str) -> str | None:
     places = payload.get("places") if isinstance(payload, dict) else None
     if not isinstance(places, list):
         return None
-    normalized_name = _compact(name)
-    normalized_address = _address(address)
     matches: dict[str, Any] = {}
     for candidate in places:
         if not isinstance(candidate, dict) or candidate.get("businessStatus") == "CLOSED_PERMANENTLY":
@@ -112,7 +119,7 @@ def photo_place_id(name: str, address: str, key: str) -> str | None:
         candidate_address = candidate.get("formattedAddress")
         if (
             isinstance(place_id, str) and re.fullmatch(PLACE_ID_PATTERN, place_id)
-            and isinstance(display_name, str) and _compact(display_name) == normalized_name
+            and isinstance(display_name, str) and _branch_name(display_name) == normalized_name
             and isinstance(candidate_address, str) and _address(candidate_address) == normalized_address
         ):
             matches[place_id] = candidate.get("photos")
