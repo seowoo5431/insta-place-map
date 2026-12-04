@@ -1153,6 +1153,19 @@ def matches_place_address(address: str, match: dict[str, Any]) -> bool:
     )
 
 
+def match_shared_place(
+    name: str, region: str | None, address: str | None, *, searcher: PlaceSearcher | None = None
+) -> dict[str, Any] | None:
+    """게시물에 적힌 주소가 있으면 같은 주소의 검색 결과만 먼저 비교한다."""
+    if address:
+        matched = ai_extractor.match_place(
+            name, address, searcher=searcher, accept=lambda item: matches_place_address(address, item)
+        )
+        if matched and matched.get("verified_for_auto_save"):
+            return matched
+    return ai_extractor.match_place(name, region, searcher=searcher)
+
+
 def _confirm_place(
     name: str | None,
     region: str | None,
@@ -2245,8 +2258,7 @@ def extract_place(
             if fields.get("summary"):
                 summary = fields["summary"]
             tags = fields.get("tags") or tags
-            # 읽은 이름+지역으로 로컬 검색을 한 번 더 → 실제 좌표(exact).
-            ai_matched = ai_extractor.match_place(name, region, searcher=searcher)
+            ai_matched = match_shared_place(name, region, address, searcher=searcher)
             if ai_matched:
                 ai_address_matches = not address or matches_place_address(address, ai_matched)
                 matched_key = ai_extractor.place_key(ai_matched.get("place_url"))

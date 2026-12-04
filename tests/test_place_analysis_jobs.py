@@ -11,13 +11,30 @@ SAMPLE_TEXT = """📍성수동 어니언 성수
 def test_location_verification_distinguishes_building_numbers(monkeypatch):
     match = {"road_address": "예시로 10", "address": "예시동 95", "lat": 37.54, "lng": 127.05,
              "place_url": "https://map.naver.com/p/entry/place/1234", "verified_for_auto_save": True}
-    monkeypatch.setattr(jobs.ai_extractor, "match_place", lambda *_: match)
+    monkeypatch.setattr(jobs.ai_extractor, "match_place", lambda *_, **__: match)
     wrong = {"draft": {"name": "예시 카페", "address": "예시로 1"}}
     jobs._verify_link_location(wrong)
     assert wrong["signals"]["location_review_reason"] == "address_conflict"
     correct = {"draft": {"name": "예시 카페", "address": "예시동95"}}
     jobs._verify_link_location(correct)
     assert correct["signals"]["auto_save_match"] is True
+
+
+def test_shared_address_disambiguates_branches(monkeypatch):
+    def search(query, *, limit):
+        assert query == "예시 카페 서울 예시구 예시로 10"
+        return {"items": [
+            {"name": "예시 카페", "road_address": "서울 예시구 예시로 1", "lat": 37.54, "lng": 127.05,
+             "place_url": "https://place.map.kakao.com/1", "precision": "exact"},
+            {"name": "예시 카페", "road_address": "서울 예시구 예시로 10", "lat": 37.55, "lng": 127.06,
+             "place_url": "https://place.map.kakao.com/2", "precision": "exact"},
+        ]}
+
+    monkeypatch.setattr(jobs.geocode, "search_places", search)
+    result = {"draft": {"name": "예시 카페", "region": "예시구", "address": "서울 예시구 예시로 10"}}
+    jobs._verify_link_location(result)
+    assert result["signals"]["auto_save_match"] is True
+    assert result["draft"]["provider_place_id"] == "kakao:2"
 
 
 def _create(client, text=SAMPLE_TEXT, key="key-1", headers=None):

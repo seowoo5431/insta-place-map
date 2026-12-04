@@ -23,7 +23,7 @@ from __future__ import annotations
 import json
 import os
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from typing import Any
 
 from . import geocode
@@ -382,6 +382,7 @@ def match_place(
     *,
     searcher: Any = None,
     limit: int = 5,
+    accept: Callable[[dict[str, Any]], bool] | None = None,
 ) -> dict[str, Any] | None:
     """AI가 읽은 `name + region`으로 로컬 검색 → `exact` 좌표 후보 하나."""
     query = " ".join(part for part in (name, region) if part).strip()
@@ -396,6 +397,7 @@ def match_place(
         item
         for item in result.get("items") or []
         if item.get("lat") is not None and item.get("lng") is not None and item.get("precision") == "exact"
+        and (accept is None or accept(item))
     ]
     if not items:
         return None

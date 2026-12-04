@@ -183,14 +183,14 @@ def _verify_link_location(result: dict[str, Any]) -> None:
     if (signals.get("auto_save_match") or signals.get("multiple_addresses") or signals.get("ai_matched_place") or signals.get("is_map") or result.get("seek_text") or result.get("candidates") or "name" in review
             or not draft.get("name") or not (draft.get("region") or draft.get("address"))):
         return
-    matched = ai_extractor.match_place(draft["name"], draft.get("region"))
+    cited = (draft.get("address") or "").strip()
+    matched = extractor.match_shared_place(draft["name"], draft.get("region"), cited)
     if matched and matched.get("ambiguous"):
         result["signals"] = {**signals, "location_review_reason": "multiple_matches"}
         return
     if not matched or not matched.get("verified_for_auto_save"):
         return
     address = matched.get("road_address") or matched.get("address") or ""
-    cited = (draft.get("address") or "").strip()
     if cited and not extractor.matches_place_address(cited, matched):
         result["signals"] = {**signals, "location_review_reason": "address_conflict"}
         return
