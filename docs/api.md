@@ -517,6 +517,10 @@ AI 호출은 실패·타임아웃(8초)해도 규칙 결과를 그대로 돌려�
 설정 여부는 `GET /api/meta.auth_providers`(`{apple, google, kakao, naver}`)로 앱에 알려 준다.
 **키 값 자체는 응답에 나가지 않는다.**
 
+### `GET /api/auth/config`
+
+로그인 전에도 호출할 수 있다. `providers`는 서버의 제공자별 설정 상태다. `client_ids`는 브라우저 인가 URL에 쓸 공개 OAuth 식별자이며, 등록되지 않은 값은 `null`이다. 카카오 공개 식별자는 `PINMAP_PUBLIC_KAKAO_CLIENT_ID`로 별도 지정한다. 서버용 API 키와 OAuth 비밀키는 반환하지 않는다.
+
 ### 14.1 `POST /api/auth/apple`
 
 ```bash

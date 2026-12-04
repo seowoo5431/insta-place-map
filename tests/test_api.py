@@ -203,6 +203,20 @@ def test_analysis_retry_reuses_an_existing_caption_job(client):
     assert client.get(f"/api/place-analysis-jobs/{first['id']}").json()["job"]["status"] == "canceled"
 
 
+def test_public_auth_config_only_returns_public_oauth_identifiers(client, monkeypatch):
+    monkeypatch.setenv("PINMAP_AUTH_REQUIRED", "true")
+    monkeypatch.setenv("PINMAP_PUBLIC_KAKAO_CLIENT_ID", "kakao-public")
+    monkeypatch.setenv("KAKAO_REST_API_KEY", "kakao-server-key")
+    monkeypatch.setenv("NAVER_CLIENT_ID", "naver-public")
+    monkeypatch.setenv("NAVER_CLIENT_SECRET", "naver-secret")
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "google-public")
+    response = client.get("/api/auth/config")
+    assert response.status_code == 200
+    assert response.json()["client_ids"] == {"kakao": "kakao-public", "naver": "naver-public", "google": "google-public"}
+    assert "secret" not in response.text
+    assert "kakao-server-key" not in response.text
+
+
 def test_health(client):
     body = client.get("/api/health").json()
     assert body["status"] == "ok"

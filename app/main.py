@@ -291,6 +291,12 @@ def _welcome_extras(user: dict[str, Any], invite_code: str | None, party_code: s
     return extras
 
 
+@app.get("/api/auth/config", tags=["auth"])
+def login_config() -> dict[str, Any]:
+    """로그인 전에도 모바일 앱이 인가에 필요한 공개 설정을 읽는다."""
+    return {"providers": auth.auth_provider_status(), "client_ids": auth.public_oauth_client_ids()}
+
+
 @app.post("/api/auth/apple", tags=["auth"])
 def login_apple(payload: AppleLoginRequest) -> dict[str, Any]:
     """Sign in with Apple. identity_token을 검증하고 자체 액세스 토큰을 준다."""
