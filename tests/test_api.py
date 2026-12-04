@@ -206,6 +206,77 @@ def test_venue_photo_requires_one_matching_store(client, monkeypatch, google_nam
     assert client.get("/venue-photos/invalid%3C").status_code == 404
 
 
+@pytest.mark.parametrize(("google_name", "different_address", "expected"), [
+    ("레시피 중리점", False, True),
+    ("레시피제과", False, True),
+    ("레시피제과", True, False),
+    ("레시피음식점", False, False),
+    ("다른레시피제과", False, False),
+    ("베이커리", False, False),
+])
+def test_venue_photo_recovers_short_saved_name(monkeypatch, google_name, different_address, expected):
+    import httpx
+
+    from app.services import venue_photos
+
+    address = "대전 대덕구 계족로489번길 84"
+    monkeypatch.setattr(httpx, "post", lambda *args, **kwargs: httpx.Response(200, json={"places": [{
+        "id": "ChIJ_test", "displayName": {"text": google_name},
+        "formattedAddress": address + "-1" if different_address else address,
+        "photos": [{"name": "photo"}],
+    }]}))
+    assert (venue_photos.photo_place_id("레시피", address, "test-server-key") == "ChIJ_test") is expected
+
+
+@pytest.mark.parametrize("case", ["fallback", "no_google_key", "wrong_address", "other_floor", "ambiguous", "license", "external", "rate_limit"])
+def test_venue_photo_tour_fallback(client, monkeypatch, case):
+    import httpx
+
+    from app.services import tour_api, venue_photos
+
+    saved = client.post("/api/places", json={"name": "레시피", "address": "대전 대덕구 계족로489번길 84"}).json()
+    path = f"/api/places/{saved['id']}/venue-photo"
+    monkeypatch.setattr(tour_api, "service_key", lambda: "test%2Btour")
+    monkeypatch.setattr(venue_photos, "lookup_key", lambda: "" if case == "no_google_key" else "test-google")
+    image_url = "https://tong.visitkorea.or.kr/cms/resource/09/3303909_image2_1.jpg"
+    candidate = {
+        "contentid": "123", "title": "레시피제과", "addr1": "대전광역시 대덕구 계족로489번길 84 (중리동)",
+        "cpyrhtDivCd": "Type3", "firstimage": image_url.replace("https", "http"),
+    }
+    if case == "wrong_address":
+        candidate["addr1"] = candidate["addr1"].replace("84", "48")
+    if case == "other_floor":
+        candidate["addr2"] = "2층"
+    if case == "license":
+        candidate["cpyrhtDivCd"] = "Type4"
+    if case == "external":
+        candidate["firstimage"] = image_url.replace("tong.visitkorea.or.kr", "tong.visitkorea.or.kr@example.org")
+    rows = [candidate, {**candidate, "contentid": "456"}] if case == "ambiguous" else [candidate]
+    tour_calls = []
+
+    def tour_search(url, *, params, **_):
+        tour_calls.append(url)
+        assert url == f"{tour_api.BASE_URL}/searchKeyword2"
+        assert params["keyword"] == "레시피" and params["serviceKey"] == "test+tour"
+        return httpx.Response(429 if case == "rate_limit" else 200, request=httpx.Request("GET", url), json={"response": {
+            "header": {"resultCode": "0000"}, "body": {"items": {"item": rows}},
+        }})
+
+    monkeypatch.setattr(httpx, "get", tour_search)
+    monkeypatch.setattr(httpx, "post", lambda *args, **kwargs: httpx.Response(200, json={"places": []}))
+    photo_path = client.get(path).json()["photo_path"]
+    assert len(tour_calls) == 1
+    if case in {"fallback", "no_google_key"}:
+        assert photo_path.startswith("/venue-photos/kto-3-")
+        gallery = client.get(photo_path)
+        assert gallery.status_code == 200
+        assert image_url in gallery.text and "한국관광공사" in gallery.text and "공공누리 제3유형" in gallery.text
+        assert "test+tour" not in gallery.text
+        assert client.get(photo_path.replace("kto-3-", "kto-1-")).status_code == 404
+    else:
+        assert photo_path is None
+
+
 def test_ios_extension_receipt_and_failure_push(client, monkeypatch):
     from app import auth, db
     from app.services import analysis_push, place_analysis_jobs
@@ -574,7 +645,7 @@ def test_nearby_events_keeps_official_link_when_provider_is_not_configured(clien
 def test_discovery_shows_dated_nearby_events_and_excludes_expired_events(monkeypatch):
     import httpx
 
-    from app.services import nearby_events
+    from app.services import nearby_events, tour_api
 
     today = datetime.now(timezone(timedelta(hours=9))).date()
     day = today.strftime("%Y%m%d")
@@ -593,7 +664,7 @@ def test_discovery_shows_dated_nearby_events_and_excludes_expired_events(monkeyp
             "response": {"header": {"resultCode": "0000"}, "body": {"items": {"item": rows}}},
         })
 
-    monkeypatch.setattr(nearby_events, "get_with_retry", response)
+    monkeypatch.setattr(tour_api, "get_with_retry", response)
     result = nearby_events.discover(37.54, 127.05, "test")
     assert [(item["id"], item["end_date"]) for item in result["items"]] == [("11", today.isoformat())]
     assert result["items"][0]["image_url"] == "https://tong.visitkorea.or.kr/example.jpg"

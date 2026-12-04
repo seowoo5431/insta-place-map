@@ -2,32 +2,15 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
-from urllib.parse import unquote, urlsplit
+from urllib.parse import urlsplit
 
 import httpx
 
-from ..http_retry import get_with_retry
 from .geo import distance_meters
+from .tour_api import fetch_items
 
-TOUR_API = "https://apis.data.go.kr/B551011/KorService2"
 RADIUS_M = 5000
 FESTIVAL_LIST = "https://korean.visitkorea.or.kr/kfes/list/wntyFstvlList.do"
-
-
-def _items(endpoint: str, key: str, **query) -> list[dict]:
-    response = get_with_retry(
-        f"{TOUR_API}/{endpoint}", timeout=2.5, attempts=2,
-        params={"serviceKey": unquote(key), "MobileOS": "ETC", "MobileApp": "Ttangkong", "_type": "json", **query},
-    )
-    response.raise_for_status()
-    content = response.json()["response"]
-    if content.get("header", {}).get("resultCode") not in ("0000", "0", "00", 0):
-        raise ValueError("행사 제공처 응답 오류")
-    items = content.get("body", {}).get("items")
-    items = items.get("item") if isinstance(items, dict) else None
-    if isinstance(items, dict):
-        return [items]
-    return [item for item in items if isinstance(item, dict)] if isinstance(items, list) else []
 
 
 def _event_date(value: object) -> date | None:
@@ -44,7 +27,7 @@ def _event_details(key: str, item: dict) -> dict:
     if _event_date(item.get("eventstartdate")) and _event_date(item.get("eventenddate")):
         return item
     try:
-        details = _items("detailIntro2", key, contentId=item["contentid"], contentTypeId=15)
+        details = fetch_items("detailIntro2", key, contentId=item["contentid"], contentTypeId=15)
         return {**item, **details[0]} if details else item
     except (httpx.HTTPError, KeyError, TypeError, ValueError):
         return item
@@ -67,7 +50,7 @@ def discover(lat: float, lng: float, key: str) -> dict:
     if not key:
         return {**result, "status": "unconfigured"}
     try:
-        rows = _items("locationBasedList2", key, mapX=lng, mapY=lat, radius=RADIUS_M, contentTypeId=15, numOfRows=30, arrange="E")
+        rows = fetch_items("locationBasedList2", key, mapX=lng, mapY=lat, radius=RADIUS_M, contentTypeId=15, numOfRows=30, arrange="E")
     except (httpx.HTTPError, KeyError, TypeError, ValueError):
         return {**result, "status": "unavailable"}
 

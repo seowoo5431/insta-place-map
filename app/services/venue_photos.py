@@ -1,4 +1,4 @@
-"""같은 매장으로 확인된 Google Places 사진 컴포넌트만 연결한다."""
+"""상호와 주소를 대조한 장소의 공개 대표 사진을 연결한다."""
 
 from __future__ import annotations
 
@@ -7,17 +7,24 @@ import os
 import re
 import time
 import unicodedata
+from base64 import urlsafe_b64decode, urlsafe_b64encode
+from binascii import Error as DecodeError
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 
 from .. import auth
 from ..http_retry import post_with_retry
+from . import tour_api
 
 SEARCH_URL = "https://places.googleapis.com/v1/places:searchText"
 PLACE_ID_PATTERN = r"[A-Za-z0-9_-]{1,300}"
 PHOTO_LINK_TTL_SECONDS = 600
 _FIELDS = "places.id,places.displayName,places.formattedAddress,places.photos,places.businessStatus"
+TOUR_PREFIX = "kto-"
+_TOUR_ORIGIN = "https://tong.visitkorea.or.kr"
+_TOUR_IMAGE = r"/cms/resource/\d+/[A-Za-z0-9_-]+\.(?:jpg|jpeg|png|webp)"
 _PROVINCES = {
     **{f"{city}광역시": city for city in ("부산", "대구", "인천", "광주", "대전", "울산")},
     "서울특별시": "서울",
@@ -78,6 +85,19 @@ def _branch_name(text: str) -> str:
     return _compact(text).removesuffix("점")
 
 
+def _same_name(query: str, candidate: str) -> bool:
+    if _branch_name(query) == _branch_name(candidate):
+        return True
+    # 주소까지 같은 후보에서만, 저장할 때 생략한 지점·업종 표기를 보완한다.
+    name = _compact(query)
+    candidate_with_space = unicodedata.normalize("NFKC", candidate).casefold().strip()
+    base, separator, branch = candidate_with_space.rpartition(" ")
+    if separator and _compact(base) == name and re.fullmatch(r"[가-힣0-9a-z]{2,12}점", branch):
+        return True
+    candidate_name = _compact(candidate)
+    return len(name) >= 3 and candidate_name.startswith(name) and candidate_name[len(name):] in {"제과", "베이커리"}
+
+
 def _lookup_address(text: str) -> str:
     text = unicodedata.normalize("NFKC", text).strip()
     text = re.sub(r"^대한민국[,\s]+", "", text)
@@ -94,9 +114,8 @@ def _address(text: str) -> str:
 
 def photo_place_id(name: str, address: str, key: str) -> str | None:
     """주소와 상호가 모두 일치하고 모호하지 않은 지점만 선택한다."""
-    normalized_name = _branch_name(name)
     normalized_address = _address(address)
-    if not normalized_name or not normalized_address:
+    if not _branch_name(name) or not normalized_address:
         return None
 
     try:
@@ -125,7 +144,7 @@ def photo_place_id(name: str, address: str, key: str) -> str | None:
         candidate_address = candidate.get("formattedAddress")
         if (
             isinstance(place_id, str) and re.fullmatch(PLACE_ID_PATTERN, place_id)
-            and isinstance(display_name, str) and _branch_name(display_name) == normalized_name
+            and isinstance(display_name, str) and _same_name(name, display_name)
             and isinstance(candidate_address, str) and _address(candidate_address) == normalized_address
         ):
             matches[place_id] = candidate.get("photos")
@@ -136,3 +155,58 @@ def photo_place_id(name: str, address: str, key: str) -> str | None:
     if isinstance(photos, list) and photos:
         return place_id
     return None
+
+
+def _tour_image_path(value: object) -> str | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        url = urlsplit(value)
+    except ValueError:
+        return None
+    if (
+        url.scheme in {"http", "https"} and url.netloc == "tong.visitkorea.or.kr"
+        and not url.query and not url.fragment and re.fullmatch(_TOUR_IMAGE, url.path, flags=re.ASCII | re.IGNORECASE)
+    ):
+        return url.path
+    return None
+
+
+def tour_photo_id(name: str, address: str, key: str) -> str | None:
+    try:
+        places = tour_api.fetch_items("searchKeyword2", key, keyword=name, numOfRows=30)
+    except (httpx.HTTPError, AttributeError, KeyError, TypeError, ValueError):
+        return None
+    matches = {}
+    normalized_address = _address(address)
+    for candidate in places:
+        title = candidate.get("title")
+        if not isinstance(title, str) or not _same_name(name, title):
+            continue
+        candidate_address = f"{candidate.get('addr1') or ''} {candidate.get('addr2') or ''}".strip()
+        content_id = str(candidate.get("contentid") or "")
+        if _address(candidate_address) == normalized_address and re.fullmatch(r"[0-9]+", content_id):
+            matches[content_id] = candidate
+    if len(matches) != 1:
+        return None
+    candidate = next(iter(matches.values()))
+    license_type = candidate.get("cpyrhtDivCd")
+    image = _tour_image_path(candidate.get("firstimage"))
+    if license_type not in ("Type1", "Type3") or not image:
+        return None
+    encoded = urlsafe_b64encode(image.encode("ascii")).decode("ascii").rstrip("=")
+    return f"{TOUR_PREFIX}{license_type[-1]}-{encoded}"
+
+
+def tour_photo_details(photo_id: str) -> tuple[str, str] | None:
+    match = re.fullmatch(r"kto-([13])-([A-Za-z0-9_-]+)", photo_id)
+    if not match:
+        return None
+    license_number, encoded = match.groups()
+    try:
+        path = urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)).decode("ascii")
+    except (DecodeError, UnicodeDecodeError):
+        return None
+    if not re.fullmatch(_TOUR_IMAGE, path, flags=re.ASCII | re.IGNORECASE):
+        return None
+    return _TOUR_ORIGIN + path, license_number

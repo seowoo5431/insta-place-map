@@ -77,6 +77,7 @@ from .services import (
     public_venues,
     recommender,
     route_planner,
+    tour_api,
     venue_menus,
     venue_photos,
 )
@@ -670,7 +671,7 @@ def save_map_symbol(payload: MapSymbolSave, ctx: Annotated[auth.AuthContext, Dep
 @app.post("/api/discover/nearby-events")
 def discover_nearby_events(payload: NearbyEventsRequest, ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, Any]:
     _rate_limit("nearby_events")
-    key = "" if os.environ.get("GEOCODE_PROVIDER") == "offline" else os.environ.get("TOUR_API_SERVICE_KEY", "").strip()
+    key = tour_api.service_key()
     return nearby_events.discover(round(payload.lat, 3), round(payload.lng, 3), key)
 
 
@@ -764,13 +765,19 @@ def refresh_place_source_photo(place_id: str, ctx: Annotated[auth.AuthContext, D
 
 
 def _venue_photo_path(place: dict[str, Any]) -> str | None:
-    key = venue_photos.lookup_key()
+    google_key = venue_photos.lookup_key()
+    tour_key = tour_api.service_key()
     address = (place.get("address") or "").strip()
-    if not key or not address or place.get("is_sample"):
+    if not (google_key or tour_key) or not address or place.get("is_sample"):
         return None
     _rate_limit("venue_photo")
-    provider_id = venue_photos.photo_place_id(place["name"], address, key)
-    return venue_photos.photo_path(provider_id) if provider_id else None
+    name = place["name"]
+    google_id = venue_photos.photo_place_id(name, address, google_key) if google_key else None
+    google_path = venue_photos.photo_path(google_id) if google_id else None
+    if google_path or not tour_key:
+        return google_path
+    tour_id = venue_photos.tour_photo_id(name, address, tour_key)
+    return venue_photos.photo_path(tour_id) if tour_id else None
 
 
 @app.get("/api/places/{place_id}/venue-photo")
@@ -783,16 +790,26 @@ def get_venue_photo(place_id: str, ctx: Annotated[auth.AuthContext, Depends(auth
 
 @app.get("/venue-photos/{token}", response_class=HTMLResponse, include_in_schema=False)
 def render_venue_photo(token: str) -> HTMLResponse:
-    key = venue_photos.browser_key()
     provider_id = venue_photos.verified_photo_place_id(token)
-    if not key or not provider_id:
+    if not provider_id:
+        raise api_error(404, "not_found", "매장 사진을 찾을 수 없습니다.")
+    headers = {
+        "Cache-Control": "no-store",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+    }
+    if provider_id.startswith(venue_photos.TOUR_PREFIX):
+        photo = venue_photos.tour_photo_details(provider_id)
+        if not photo:
+            raise api_error(404, "not_found", "매장 사진을 찾을 수 없습니다.")
+        url, license_number = photo
+        template = (STATIC_DIR / "venue-photo-tour.html").read_text(encoding="utf-8")
+        return HTMLResponse(template.replace("__IMAGE_URL__", escape(url)).replace("__LICENSE__", license_number), headers=headers)
+    key = venue_photos.browser_key()
+    if not key:
         raise api_error(404, "not_found", "매장 사진을 찾을 수 없습니다.")
     script_query = urlencode({"key": key, "v": "weekly", "language": "ko", "loading": "async", "callback": "loadPhotos"})
     template = (STATIC_DIR / "venue-photos.html").read_text(encoding="utf-8")
-    return HTMLResponse(template.replace("__PLACE_ID__", provider_id).replace("__SCRIPT_QUERY__", escape(script_query)), headers={
-        "Cache-Control": "no-store",
-        "Referrer-Policy": "strict-origin-when-cross-origin",
-    })
+    return HTMLResponse(template.replace("__PLACE_ID__", provider_id).replace("__SCRIPT_QUERY__", escape(script_query)), headers=headers)
 
 
 @app.patch("/api/places/{place_id}")
