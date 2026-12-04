@@ -62,6 +62,7 @@ CREATE TABLE IF NOT EXISTS places (
     coord_accuracy      TEXT,
     source_url          TEXT,
     source_text         TEXT,
+    source_photo_url    TEXT,
     station             TEXT,
     source_platform     TEXT,
     is_sample           INTEGER NOT NULL DEFAULT 0,

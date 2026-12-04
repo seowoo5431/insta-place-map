@@ -31,7 +31,7 @@ if str(ROOT) not in sys.path:
 PLACE_COLUMNS = [
     "id", "owner_id", "canonical_place_key", "name", "region", "address", "category", "menus",
     "summary", "ai_summary", "tags", "note", "rating", "status", "visited", "visited_at", "visit_verdict", "visit_note", "lat", "lng", "coord_accuracy", "source_url",
-    "source_text", "station", "is_sample", "created_at", "updated_at",
+    "source_text", "source_photo_url", "station", "is_sample", "created_at", "updated_at",
 ]
 USER_COLUMNS = ["id", "provider", "provider_sub", "email", "display_name", "created_at"]
 

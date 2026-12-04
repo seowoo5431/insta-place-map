@@ -7,6 +7,16 @@ import pytest
 from app.services import extractor
 
 
+def test_menu_prices_keep_thousands_separator_and_ignore_promotions():
+    menus = extractor._menus_from("할인 쿠폰 3,000원\n대표 메뉴: 일리 라떼 6,500 / 청포도 에이드 7,000원")
+    assert {menu['name']: menu['price'] for menu in menus} == {"일리 라떼": 6500, "청포도 에이드": 7000}
+
+
+def test_post_menus_exclude_unpriced_and_conflicting_prices():
+    text = "메뉴: 레몬 사이다 5,000원 / 아메리카노 / 세트 12,000원부터\n라떼 6,000원\n라떼 7,000원"
+    assert extractor._menus_from(text, priced_only=True) == [{"name": "레몬 사이다", "price": 5000}]
+
+
 @pytest.mark.parametrize(("short", "full", "platform", "key"), [
     ("https://kko.to/sample", "https://place.map.kakao.com/1234", "kakao_map", "kakao:1234"),
     ("https://naver.me/sample", "https://map.naver.com/p/entry/place/1234", "naver_map", "naver:1234"),

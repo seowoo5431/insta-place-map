@@ -54,8 +54,8 @@ from .models import (
     RankingSaveRequest,
     ReferralApplyRequest,
     RoutePlanRequest,
-    ShareExtensionRegistration,
     SharedCollectionCreate,
+    ShareExtensionRegistration,
     runnable_input,
 )
 from .services import (
@@ -210,6 +210,7 @@ def place_view(place: dict[str, Any], photos: list[dict[str, Any]] | None = None
     `photos`를 넘기지 않으면 이 장소의 사진을 그때 읽어 붙인다(목록은 한 번에 묶어 넘긴다).
     """
     view = {key: value for key, value in place.items() if key != "owner_id"}
+    view["menus"] = extractor.stored_post_menus(place)
     view["has_coords"] = place.get("lat") is not None and place.get("lng") is not None
     view["coord_label"] = geocode.format_coord(place.get("lat"), place.get("lng"))
     # 길찾기 딥링크(카카오·네이버). 좌표가 없으면 None → 버튼을 숨긴다.
@@ -680,6 +681,18 @@ def get_place(place_id: str, ctx: Annotated[auth.AuthContext, Depends(auth_conte
     if not place:
         raise api_error(404, "not_found", "저장된 장소를 찾을 수 없습니다.")
     return place_view(place)
+
+
+@app.post("/api/places/{place_id}/source-photo")
+def refresh_place_source_photo(place_id: str, ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, str | None]:
+    place = db.get_place(place_id, owner_id=ctx.owner_id)
+    if not place:
+        raise api_error(404, "not_found", "저장된 장소를 찾을 수 없습니다.")
+    url = place.get("source_url")
+    photo = extractor.refresh_public_post_photo(url, extractor.detect_source_platform(url)) if url else None
+    if not photo or not db.save_source_photo(place_id, ctx.owner_id, url, photo):
+        return {"source_photo_url": None}
+    return {"source_photo_url": photo}
 
 
 @app.patch("/api/places/{place_id}")

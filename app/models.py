@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from .db import CATEGORIES, CATEGORY_ALIASES
 from .services import capture
-from .services.extractor import SOURCE_LABELS
+from .services.extractor import SOURCE_LABELS, detect_source_platform, is_public_post_reference, public_post_photo
 from .services.tags import normalize_tag, normalize_tags
 
 # 세분화된 6종 카테고리(핀맵 보완). 예전 값(식당·디저트·바)은 검증 단계에서 새 값으로 옮긴다.
@@ -71,10 +71,20 @@ class PlaceBase(BaseModel):
     lng: float | None = Field(default=None, ge=-180, le=180)
     coord_accuracy: Literal["exact", "approx", "manual"] | None = None
     source_url: str | None = None
+    source_photo_url: str | None = Field(default=None, max_length=4096)
     source_text: str | None = None
     station: str | None = Field(default=None, max_length=60)
     # 링크를 어디서 공유했는지(instagram·youtube·naver_blog·kakao_map·naver_map·tiktok·web)
     source_platform: str | None = Field(default=None, max_length=20)
+
+    @model_validator(mode="after")
+    def _check_source_photo(self) -> Self:
+        platform = detect_source_platform(self.source_url)
+        self.source_photo_url = (
+            public_post_photo(self.source_photo_url, platform)
+            if is_public_post_reference(self.source_url, platform) else None
+        )
+        return self
 
     @field_validator("name")
     @classmethod

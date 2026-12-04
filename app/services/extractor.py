@@ -741,7 +741,73 @@ def _parse_meta_tags(page: str) -> dict[str, str]:
     return meta
 
 
-def fetch_page_meta(url: str) -> dict[str, Any]:
+_POST_IMAGE_DOMAINS = {
+    "instagram": ("cdninstagram.com", "fbcdn.net"),
+    "facebook": ("fbcdn.net",),
+    "threads": ("cdninstagram.com", "fbcdn.net"),
+    "youtube": ("ytimg.com",),
+    "tiktok": ("tiktokcdn.com", "tiktokcdn-us.com", "ibytedtos.com"),
+    "naver_blog": ("pstatic.net",),
+    "x": ("twimg.com",),
+}
+
+
+def public_post_photo(value: str | None, platform: str) -> str | None:
+    """해당 플랫폼의 이미지 CDN 주소만 사용한다. 앱에서도 HTTPS로만 연다."""
+    if not value or len(value) > 4096 or any(char.isspace() for char in value):
+        return None
+    try:
+        parts = urlsplit(value)
+        host = (parts.hostname or "").lower()
+        if parts.scheme != "https" or parts.username or parts.password or parts.port not in (None, 443):
+            return None
+    except ValueError:
+        return None
+    if not parts.path or re.search(r"(?:avatar|profile_image|default_avatar|logo)", parts.path, re.I):
+        return None
+    return value if any(host == root or host.endswith(f".{root}") for root in _POST_IMAGE_DOMAINS.get(platform, ())) else None
+
+
+def is_public_post_reference(url: str | None, platform: str) -> bool:
+    if not url or platform not in _POST_IMAGE_DOMAINS:
+        return False
+    try:
+        parts = urlsplit(url)
+        if parts.scheme != "https" or parts.username or parts.password or parts.port not in (None, 443):
+            return False
+    except ValueError:
+        return False
+    if detect_source_platform(url) != platform:
+        return False
+    if platform == "youtube":
+        return bool(youtube_video_id(url))
+    if platform == "tiktok":
+        return bool(_tiktok_post_path(url))
+    patterns = {
+        "instagram": r"^/(?:p|reel|tv)/[\w-]+/?$",
+        "threads": r"/post/[\w-]+",
+        "x": r"/status/\d+",
+        "facebook": r"/(?:posts|reel|videos)/[^/]+|/(?:permalink\.php|watch|photo)(?:/|$)",
+        "naver_blog": r"/[^/]+/\d+/?$|/PostView\.naver$",
+    }
+    return bool(re.search(patterns[platform], parts.path))
+
+
+def refresh_public_post_photo(url: str, platform: str) -> str | None:
+    if not is_public_post_reference(url, platform) or geocode.provider_setting() == "offline":
+        return None
+    result = fetch_page_meta(url, follow_redirects=False)
+    if result.get("ok") or result.get("reason") == "thin_meta":
+        photo = public_post_photo((result.get("meta") or {}).get("og:image"), platform)
+        if photo:
+            return photo
+    if platform == "youtube" and (video_id := youtube_video_id(url)):
+        oembed = fetch_youtube_oembed(f"https://www.youtube.com/watch?v={video_id}")
+        return public_post_photo(oembed.get("thumbnail_url"), platform) if oembed.get("ok") else None
+    return None
+
+
+def fetch_page_meta(url: str, *, follow_redirects: bool = True) -> dict[str, Any]:
     """공개 페이지 메타를 가져온다. 실패해도 예외를 던지지 않는다."""
     try:
         from ..http_retry import get_with_retry  # 일시 오류(전송·5xx)만 짧게 재시도한다.
@@ -756,7 +822,7 @@ def fetch_page_meta(url: str) -> dict[str, Any]:
                 "Accept-Language": "ko-KR,ko;q=0.9",
             },
             timeout=6.0,
-            follow_redirects=True,
+            follow_redirects=follow_redirects,
         )
     except Exception as exc:  # noqa: BLE001 - 네트워크 실패는 정상 흐름의 일부
         return {"ok": False, "reason": "network", "detail": str(exc)[:120], "meta": {}, "html": ""}
@@ -1558,33 +1624,48 @@ MENU_PRICE_NO_WON = re.compile(
 )
 
 
-def _menus_from(text: str) -> list[dict[str, Any]]:
+def _menus_from(text: str, *, priced_only: bool = False) -> list[dict[str, Any]]:
     menus: list[dict[str, Any]] = []
     seen: set[str] = set()
+    conflicting: set[str] = set()
 
     def add(raw_name: str, price: int | None) -> None:
+        if priced_only and price is None:
+            return
         name = MENU_NAME_PREFIX.sub("", _squash(raw_name)).strip(" ·-/|:,")
         if not name or len(name) < 2:
             return
-        if re.search(r"(년|월|일|시|분|명|개|likes|comments|좋아요|댓글|팔로우)", name, re.I):
+        if re.search(r"(?:likes|comments|좋아요|댓글|팔로우|할인|쿠폰|배송비|입장료|영업시간|웨이팅|예약금)", name, re.I):
+            return
+        if re.search(r"\d+\s*(?:년|월|일|시|분|명|개)(?:\s|$)", name):
             return
         if re.fullmatch(r"[\d\-\s.,]+", name):  # 전화번호/날짜/좋아요 수
             return
         if name in ("가격", "메뉴", "금액", "판매가", "대표", "추천", "시그니처", "영업시간", "영업", "주소", "위치"):
             return
-        key = name.lower()
+        if priced_only and (name.endswith(("예요", "이에요", "입니다", "했어요", "있어요", "합니다")) or
+                            re.search(r"(?:할인|쿠폰|이벤트|총액|이상 구매)", name)):
+            return
+        key = name.casefold()
         if key in seen:
+            if priced_only and any(menu["name"].casefold() == key and menu["price"] != price for menu in menus):
+                conflicting.add(key)
             return
         seen.add(key)
         menus.append({"name": name, "price": price})
 
     # (a) "이름 12,000원" 패턴
     for match in PRICE_PATTERN.finditer(text):
+        if not re.search(r"(?:₩|￦|원\s*$|won\s*$|KRW\s*$)", match.group(), re.I):
+            continue
         raw_price = int(match.group(2).replace(",", ""))
         if not 1_000 <= raw_price <= 300_000:
             continue
         # "영업 3,000일째"·"3,000명 한정"처럼 가격이 아닌 숫자
-        if text[match.end(): match.end() + 1] in ("일", "월", "년", "시", "분", "명", "개", "번", "째"):
+        tail = text[match.end():]
+        if tail[:1] in ("일", "월", "년", "시", "분", "명", "개", "번", "째") or (
+            priced_only and re.match(r"\s*(?:부터|이상|이하|대\b|~|～)", tail)
+        ):
             continue
         add(match.group(1), raw_price)
 
@@ -1592,9 +1673,10 @@ def _menus_from(text: str) -> list[dict[str, Any]]:
     label = re.search(r"^[\s>·\-]*(?:추천\s*메뉴|대표\s*메뉴|오늘의\s*메뉴|메뉴|시그니처|MENU)\s*[:：]\s*(.+)$", text, re.I | re.M)
     if label:
         chunk = label.group(1)
-        for part in re.split(r"[·,/|\n]", chunk):
+        # 천 단위 쉼표를 메뉴 구분자로 쓰지 않는다.
+        for part in re.split(r"[·/|\n]|(?<!\d),|,(?!\d)", chunk):
             candidate = _squash(part)
-            priced = PRICE_PATTERN.search(candidate)
+            priced = PRICE_PATTERN.fullmatch(candidate) if priced_only else PRICE_PATTERN.search(candidate)
             if priced:
                 price = int(priced.group(2).replace(",", ""))
                 if 1_000 <= price <= 300_000:
@@ -1610,13 +1692,24 @@ def _menus_from(text: str) -> list[dict[str, Any]]:
             add(candidate, None)
 
     # (c) 메뉴 라벨이 있을 때만 `아메리카노 5,500`처럼 "원"을 뺀 가격을 받는다.
-    if label:
+    if label and not priced_only:
         for match in MENU_PRICE_NO_WON.finditer(text):
             price = int(match.group(2).replace(",", ""))
             if 1_000 <= price <= 300_000:
                 add(match.group(1), price)
 
-    return menus[:5]
+    return [menu for menu in menus if menu["name"].casefold() not in conflicting][:5]
+
+
+def stored_post_menus(place: dict[str, Any]) -> list[dict[str, Any]]:
+    """예전 저장본도 게시물 텍스트에 같은 이름·가격이 있는 메뉴만 보여 준다."""
+    menus = place.get("menus") or []
+    if detect_source_platform(place.get("source_url")) not in _POST_IMAGE_DOMAINS:
+        return menus
+    evidence = _menus_from(place.get("source_text") or "", priced_only=True)
+    confirmed = {(menu["name"].casefold(), menu["price"]) for menu in evidence}
+    return [menu for menu in menus if isinstance(menu, dict) and isinstance(menu.get("name"), str)
+            and (menu["name"].strip().casefold(), menu.get("price")) in confirmed]
 
 
 def _tags_from(text: str, hashtags: list[str], category: str) -> list[str]:
@@ -2066,8 +2159,9 @@ def extract_place(
         if mapped != "기타":
             category, category_conf = mapped, max(category_conf, 0.7)
 
-    menus = _menus_from(raw_text)
-    if not menus and json_ld and json_ld.get("menus"):
+    post_source = platform in _POST_IMAGE_DOMAINS and bool(source_url)
+    menus = _menus_from(raw_text, priced_only=post_source)
+    if not menus and not post_source and json_ld and json_ld.get("menus"):
         menus = list(json_ld["menus"])[:5]
     tags = _tags_from(raw_text, hashtags, category)
     summary = _summary_from(place_text, name, region, category, source_label=source_label)
@@ -2146,7 +2240,7 @@ def extract_place(
                 category, category_conf = fields["category"], max(category_conf, 0.85)
                 if category_detail and _category_for_detail(category_detail) not in (None, category):
                     category_detail = None  # AI가 고친 표준 카테고리와 어긋나는 세부 업종은 버린다
-            if fields.get("menus"):
+            if fields.get("menus") and not post_source:
                 menus = [dict(item) for item in fields["menus"]]
             if fields.get("summary"):
                 summary = fields["summary"]
@@ -2258,6 +2352,14 @@ def extract_place(
         if not _same_place_name(item["name"], name, region)
     ][:3]
 
+    source_photo_url = None
+    if is_public_post_reference(source_url, platform):
+        if fetched_source.endswith("_og") or (fetch_result.get("reason") == "thin_meta" and
+                                               is_public_post_reference(final_url or source_url, platform)):
+            source_photo_url = public_post_photo(meta.get("og:image"), platform)
+        if platform == "youtube" and oembed and oembed.get("ok"):
+            source_photo_url = source_photo_url or public_post_photo(oembed.get("thumbnail_url"), platform)
+
     draft = {
         "name": name,
         "region": region,
@@ -2274,6 +2376,7 @@ def extract_place(
         "station": station,
         "price_range": price_range,
         "source_url": source_url,
+        "source_photo_url": source_photo_url,
         "source_text": raw_text or None,
         "source_platform": platform,
         "source_label": source_label,

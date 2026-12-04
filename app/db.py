@@ -84,6 +84,7 @@ CREATE TABLE IF NOT EXISTS places (
     coord_accuracy      TEXT,
     source_url          TEXT,
     source_text         TEXT,
+    source_photo_url    TEXT,
     station             TEXT,
     source_platform     TEXT,
     is_sample           INTEGER NOT NULL DEFAULT 0,
@@ -235,6 +236,7 @@ CREATE TABLE IF NOT EXISTS geocode_cache (
 COLUMN_MIGRATIONS: dict[str, str] = {
     "station": "TEXT",
     "source_platform": "TEXT",
+    "source_photo_url": "TEXT",
     "owner_id": "TEXT",
     "canonical_place_key": "TEXT",
     # AI 핵심 요약(Central Save): `{"headline": …, "bullets": […]}` JSON 한 덩이를 그대로 둔다.
@@ -297,6 +299,7 @@ CREATE TABLE IF NOT EXISTS places (
     coord_accuracy      TEXT,
     source_url          TEXT,
     source_text         TEXT,
+    source_photo_url    TEXT,
     station             TEXT,
     source_platform     TEXT,
     is_sample           INTEGER NOT NULL DEFAULT 0,
@@ -1081,6 +1084,7 @@ def _insert(conn: Connection, data: dict[str, Any], commit: bool = True) -> dict
         "lng": data.get("lng"),
         "coord_accuracy": data.get("coord_accuracy"),
         "source_url": data.get("source_url"),
+        "source_photo_url": data.get("source_photo_url"),
         "source_text": data.get("source_text"),
         "station": data.get("station"),
         "source_platform": data.get("source_platform") or None,
@@ -1092,10 +1096,10 @@ def _insert(conn: Connection, data: dict[str, Any], commit: bool = True) -> dict
         """
         INSERT INTO places (id, owner_id, canonical_place_key, name, region, address, category, menus,
                             summary, ai_summary, tags, note, rating, status, visited, visited_at, lat, lng, coord_accuracy,
-                            source_url, source_text, station, source_platform, is_sample, created_at, updated_at)
+                            source_url, source_photo_url, source_text, station, source_platform, is_sample, created_at, updated_at)
         VALUES (:id, :owner_id, :canonical_place_key, :name, :region, :address, :category, :menus,
                 :summary, :ai_summary, :tags, :note, :rating, :status, :visited, :visited_at, :lat, :lng, :coord_accuracy,
-                :source_url, :source_text, :station, :source_platform, :is_sample, :created_at, :updated_at)
+                :source_url, :source_photo_url, :source_text, :station, :source_platform, :is_sample, :created_at, :updated_at)
         """,
         payload,
     )
@@ -1227,6 +1231,16 @@ def find_place_by_key(key: str | None, owner_id: str | None = None) -> dict[str,
     return _row_to_place(row) if row else None
 
 
+def save_source_photo(place_id: str, owner_id: str | None, source_url: str, photo_url: str) -> bool:
+    owner, params = _owner_where(owner_id)
+    with get_conn() as conn:
+        updated = conn.execute(
+            f"UPDATE places SET source_photo_url=? WHERE id=? AND source_url=? AND {owner}",
+            [photo_url, place_id, source_url, *params],
+        )
+        return bool(updated.rowcount)
+
+
 def update_place(place_id: str, changes: dict[str, Any], owner_id: str | None = None) -> dict[str, Any] | None:
     allowed = {
         "name", "region", "address", "category", "menus", "summary", "ai_summary", "tags",
@@ -1234,6 +1248,8 @@ def update_place(place_id: str, changes: dict[str, Any], owner_id: str | None = 
         "source_platform", "visited", "visited_at", "visit_verdict", "visit_note",
     }
     fields = {k: v for k, v in changes.items() if k in allowed}
+    if "source_url" in fields:
+        fields["source_photo_url"] = None
     if not fields:
         return get_place(place_id, owner_id=owner_id)
     for key in ("menus", "tags"):

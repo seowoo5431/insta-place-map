@@ -49,6 +49,42 @@ def test_ios_extension_receipt_and_failure_push(client, monkeypatch):
     assert pushes[0]["data"]["url"] == f"pinmap://analysis/{job_id}"
 
 
+def test_saved_post_only_shows_cited_menus_and_cdn_photo(client, monkeypatch):
+    from app.services import extractor
+
+    photo = "https://scontent.cdninstagram.com/v/t51.2885-15/example.jpg"
+    phrase = "메뉴: 라떼 6,500원 / 아메리카노"
+    url = "https://www.instagram.com/p/EXAMPLE/"
+    monkeypatch.setattr(extractor, "fetch_page_meta", lambda _: {
+        "ok": True, "meta": {"og:description": f"성수동 어니언 성수\n{phrase}", "og:image": photo},
+    })
+    result = client.post("/api/places/extract", json={"url": url}).json()
+    draft = result["draft"]
+    assert draft["source_photo_url"] == photo
+    assert draft["menus"] == [{"name": "라떼", "price": 6500}]
+    saved = client.post("/api/places", json={**draft, "menus": [
+        *draft["menus"], {"name": "아메리카노", "price": 5000},
+    ]})
+    assert saved.status_code in (200, 201)
+    assert saved.json()["menus"] == draft["menus"]
+    assert saved.json()["source_photo_url"] == photo
+    assert client.get(f"/api/places/{saved.json()['id']}").json()["source_photo_url"] == photo
+
+    legacy = client.post("/api/places", json={"name": "예전 게시물", "source_url": url}).json()
+    monkeypatch.setattr(extractor, "refresh_public_post_photo", lambda *_: photo)
+    refreshed = client.post(f"/api/places/{legacy['id']}/source-photo")
+    assert refreshed.json() == {"source_photo_url": photo}
+    assert client.get(f"/api/places/{legacy['id']}").json()["source_photo_url"] == photo
+
+
+def test_wrong_platform_or_non_cdn_photo_is_not_saved(client):
+    result = client.post("/api/places", json={
+        "name": "예시 카페", "source_url": "https://www.instagram.com/p/EXAMPLE/",
+        "source_photo_url": "https://cdninstagram.com.example.net/not-a-photo.jpg",
+    })
+    assert result.json()["source_photo_url"] is None
+
+
 @pytest.mark.parametrize(("url", "resolved", "platform"), [
     ("https://vm.tiktok.com/ZShare/", "https://www.tiktok.com/@reviewer/video/12345?utm_source=share", "tiktok"),
     ("https://vt.tiktok.com/ZPhoto/", "https://www.tiktok.com/@reviewer/photo/54321", "tiktok"),
