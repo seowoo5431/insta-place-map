@@ -12,6 +12,62 @@ SAMPLE_CAPTION = """📍성수동 어니언 성수
 #성수카페 #데이트 #분위기좋은카페"""
 
 
+@pytest.mark.parametrize(("same_branch", "ambiguous", "has_photos", "expected"), [
+    (True, False, True, True),
+    (False, False, True, False),
+    (True, True, True, False),
+    (True, False, False, False),
+])
+def test_venue_photo_requires_one_matching_store(client, monkeypatch, same_branch, ambiguous, has_photos, expected):
+    import httpx
+
+    from app.services import venue_photos
+
+    saved = client.post("/api/places", json={"name": "레시피 중리점", "address": "대전 대덕구 계족로489번길 84"}).json()
+    path = f"/api/places/{saved['id']}/venue-photo"
+    assert client.get(path).json() == {"photo_path": None}
+    assert client.get("/api/places/missing/venue-photo").status_code == 404
+
+    monkeypatch.setattr(venue_photos, "lookup_key", lambda: "test-server-key")
+    monkeypatch.setenv("GOOGLE_PLACES_WIDGET_KEY", "test-browser-key")
+    candidate = {
+        "id": "ChIJ_test",
+        "displayName": {"text": "레시피 중리점" if same_branch else "레시피 대전점"},
+        "formattedAddress": "대한민국 대전광역시 대덕구 계족로489번길 84 34393",
+        "businessStatus": "OPERATIONAL",
+        "photos": [{"name": "places/ChIJ_test/photos/example"}] if has_photos else [],
+    }
+    wrong_address = {**candidate, "id": "ChIJ_other", "formattedAddress": "대한민국 대전광역시 대덕구 계족로489번길 48"}
+
+    def search(url, *, json, headers, **_):
+        assert url == venue_photos.SEARCH_URL
+        assert json["textQuery"] == "레시피 중리점 대전 대덕구 계족로489번길 84"
+        assert headers["X-Goog-Api-Key"] == "test-server-key"
+        results = [wrong_address, candidate]
+        if ambiguous:
+            results.append({**candidate, "id": "ChIJ_duplicate"})
+        return httpx.Response(200, json={"places": results})
+
+    monkeypatch.setattr(httpx, "post", search)
+    photo_path = client.get(path).json()["photo_path"]
+    assert bool(photo_path) is expected
+    if expected:
+        assert photo_path.startswith("/venue-photos/ChIJ_test_")
+        gallery = client.get(photo_path)
+        assert gallery.status_code == 200
+        assert 'place="ChIJ_test"' in gallery.text
+        assert "gmp-place-attribution" in gallery.text
+        assert "test-browser-key" in gallery.text
+        assert "test-server-key" not in gallery.text
+        assert client.get(photo_path.replace("ChIJ_test", "ChIJ_other")).status_code == 404
+        photo_token = photo_path.rsplit("/", 1)[1]
+        expires = int(photo_token.rsplit("_", 2)[1])
+        monkeypatch.setattr(venue_photos.time, "time", lambda: expires + 1)
+        assert client.get(photo_path).status_code == 404
+    assert client.get("/venue-photos/ChIJ_test").status_code == 404
+    assert client.get("/venue-photos/invalid%3C").status_code == 404
+
+
 def test_ios_extension_receipt_and_failure_push(client, monkeypatch):
     from app import auth, db
     from app.services import analysis_push, place_analysis_jobs

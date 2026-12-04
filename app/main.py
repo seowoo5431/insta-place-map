@@ -9,6 +9,7 @@ import time
 import uuid
 from contextlib import asynccontextmanager
 from datetime import date
+from html import escape
 from pathlib import Path
 from typing import Annotated, Any
 from urllib.parse import urlencode
@@ -73,6 +74,7 @@ from .services import (
     place_analysis_jobs,
     recommender,
     route_planner,
+    venue_photos,
 )
 from .services.tags import normalize_tags
 
@@ -693,6 +695,34 @@ def refresh_place_source_photo(place_id: str, ctx: Annotated[auth.AuthContext, D
     if not photo or not db.save_source_photo(place_id, ctx.owner_id, url, photo):
         return {"source_photo_url": None}
     return {"source_photo_url": photo}
+
+
+@app.get("/api/places/{place_id}/venue-photo")
+def get_venue_photo(place_id: str, ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, str | None]:
+    place = db.get_place(place_id, owner_id=ctx.owner_id)
+    if not place:
+        raise api_error(404, "not_found", "저장된 장소를 찾을 수 없습니다.")
+    key = venue_photos.lookup_key()
+    address = (place.get("address") or "").strip()
+    if not key or not address or place.get("is_sample"):
+        return {"photo_path": None}
+    _rate_limit("venue_photo")
+    provider_id = venue_photos.photo_place_id(place["name"], address, key)
+    return {"photo_path": venue_photos.photo_path(provider_id) if provider_id else None}
+
+
+@app.get("/venue-photos/{token}", response_class=HTMLResponse, include_in_schema=False)
+def render_venue_photo(token: str) -> HTMLResponse:
+    key = venue_photos.browser_key()
+    provider_id = venue_photos.verified_photo_place_id(token)
+    if not key or not provider_id:
+        raise api_error(404, "not_found", "매장 사진을 찾을 수 없습니다.")
+    script_query = urlencode({"key": key, "v": "weekly", "language": "ko", "loading": "async", "callback": "loadPhotos"})
+    template = (STATIC_DIR / "venue-photos.html").read_text(encoding="utf-8")
+    return HTMLResponse(template.replace("__PLACE_ID__", provider_id).replace("__SCRIPT_QUERY__", escape(script_query)), headers={
+        "Cache-Control": "no-store",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+    })
 
 
 @app.patch("/api/places/{place_id}")

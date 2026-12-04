@@ -1,0 +1,125 @@
+"""같은 매장으로 확인된 Google Places 사진 컴포넌트만 연결한다."""
+
+from __future__ import annotations
+
+import hmac
+import os
+import re
+import time
+import unicodedata
+from typing import Any
+
+import httpx
+
+from .. import auth
+from ..http_retry import post_with_retry
+
+SEARCH_URL = "https://places.googleapis.com/v1/places:searchText"
+PLACE_ID_PATTERN = r"[A-Za-z0-9_-]{1,300}"
+PHOTO_LINK_TTL_SECONDS = 600
+_FIELDS = "places.id,places.displayName,places.formattedAddress,places.photos,places.businessStatus"
+_PROVINCES = {
+    **{f"{city}광역시": city for city in ("부산", "대구", "인천", "광주", "대전", "울산")},
+    "서울특별시": "서울",
+    "세종특별자치시": "세종",
+    "강원특별자치도": "강원",
+    "강원도": "강원",
+    "전북특별자치도": "전북",
+    "전라북도": "전북",
+    "제주특별자치도": "제주",
+    "제주도": "제주",
+    "경기도": "경기",
+    "충청북도": "충북",
+    "충청남도": "충남",
+    "전라남도": "전남",
+    "경상북도": "경북",
+    "경상남도": "경남",
+}
+
+
+def lookup_key() -> str:
+    if os.environ.get("GEOCODE_PROVIDER") == "offline" or not browser_key():
+        return ""
+    return os.environ.get("GOOGLE_PLACES_SERVER_KEY", "").strip()
+
+
+def browser_key() -> str:
+    return os.environ.get("GOOGLE_PLACES_WIDGET_KEY", "").strip()
+
+
+def _link_signature(place_id: str, expires: str) -> str:
+    message = f"venue-photo:{expires}:{place_id}".encode("ascii")
+    return hmac.digest(auth.secret(), message, "sha256").hex()[:32]
+
+
+def photo_path(place_id: str) -> str | None:
+    expires = str(int(time.time()) + PHOTO_LINK_TTL_SECONDS)
+    token = f"{place_id}_{expires}_{_link_signature(place_id, expires)}"
+    return f"/venue-photos/{token}" if len(token) <= 300 else None
+
+
+def verified_photo_place_id(token: str) -> str | None:
+    if not re.fullmatch(PLACE_ID_PATTERN, token):
+        return None
+    parts = token.rsplit("_", 2)
+    if len(parts) != 3:
+        return None
+    place_id, expires, signature = parts
+    if not place_id or not expires.isdigit() or int(expires) < int(time.time()):
+        return None
+    return place_id if hmac.compare_digest(signature, _link_signature(place_id, expires)) else None
+
+
+def _compact(text: str) -> str:
+    return re.sub(r"\s+", "", unicodedata.normalize("NFKC", text)).casefold()
+
+
+def _address(text: str) -> str:
+    text = unicodedata.normalize("NFKC", text).strip()
+    text = re.sub(r"^대한민국[,\s]+", "", text)
+    text = re.sub(r"(?<=\d)[,\s]+\d{5}$", "", text)
+    province, space, rest = text.partition(" ")
+    return _compact(_PROVINCES.get(province, province) + space + rest)
+
+
+def photo_place_id(name: str, address: str, key: str) -> str | None:
+    """주소와 상호가 모두 일치하고 모호하지 않은 지점만 선택한다."""
+    try:
+        response = post_with_retry(
+            SEARCH_URL,
+            headers={"X-Goog-Api-Key": key, "X-Goog-FieldMask": _FIELDS},
+            json={"textQuery": f"{name} {address}", "languageCode": "ko", "regionCode": "KR", "pageSize": 10},
+            timeout=2.0,
+        )
+        if response.status_code != 200:
+            return None
+        payload = response.json()
+    except (httpx.TransportError, ValueError):
+        return None
+
+    places = payload.get("places") if isinstance(payload, dict) else None
+    if not isinstance(places, list):
+        return None
+    normalized_name = _compact(name)
+    normalized_address = _address(address)
+    matches: dict[str, Any] = {}
+    for candidate in places:
+        if not isinstance(candidate, dict) or candidate.get("businessStatus") == "CLOSED_PERMANENTLY":
+            continue
+        place_id = candidate.get("id")
+        display = candidate.get("displayName")
+        display_name = display.get("text") if isinstance(display, dict) else None
+        candidate_address = candidate.get("formattedAddress")
+        if (
+            isinstance(place_id, str) and re.fullmatch(PLACE_ID_PATTERN, place_id)
+            and isinstance(display_name, str) and _compact(display_name) == normalized_name
+            and isinstance(candidate_address, str) and _address(candidate_address) == normalized_address
+        ):
+            matches[place_id] = candidate.get("photos")
+
+    if len(matches) != 1:
+        return None
+    place_id, photos = next(iter(matches.items()))
+    if isinstance(photos, list) and photos:
+        return place_id
+    return None

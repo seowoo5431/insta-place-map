@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>매장 사진</title>
+<style>
+  body { margin: 0; background: #fff; }
+  gmp-place-details {
+    display: block;
+    width: 100%;
+    height: clamp(172px, 58vw, 230px);
+    box-sizing: border-box;
+    border: 0;
+    color-scheme: light;
+    --gmp-mat-color-surface: #fff;
+  }
+</style>
+<gmp-place-details>
+  <gmp-place-details-place-request place="__PLACE_ID__"></gmp-place-details-place-request>
+  <gmp-place-media></gmp-place-media>
+  <gmp-place-attribution></gmp-place-attribution>
+</gmp-place-details>
+<script>
+  const details = document.querySelector('gmp-place-details');
+  const report = (message) => window.ReactNativeWebView?.postMessage(String(message));
+  details.addEventListener('gmp-load', () => {
+    const reportHeight = () => report(Math.ceil(details.getBoundingClientRect().height));
+    new ResizeObserver(reportHeight).observe(details);
+    reportHeight();
+  }, { once: true });
+  details.addEventListener('gmp-error', () => report('error'), { once: true });
+  window.gm_authFailure = () => report('error');
+  window.loadPhotos = () => google.maps.importLibrary('places').catch(() => report('error'));
+</script>
+<script async src="https://maps.googleapis.com/maps/api/js?__SCRIPT_QUERY__" onerror="report('error')"></script>
+</html>

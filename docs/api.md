@@ -436,6 +436,10 @@ curl "http://127.0.0.1:8000/api/recommendations?mood=sweet&limit=2"
 
 공개 게시물에서 그 플랫폼의 이미지 CDN 주소를 확인하면 추출 초안과 `Place`의 `source_photo_url`로 전달한다. `photos`는 사용자가 올린 사진이고, 게시물 사진은 두 필드가 섞이지 않도록 별도로 전달한다. `POST /api/places/{id}/source-photo`로 이전에 저장한 본인 장소의 게시물 사진을 조회하고 보강할 수 있다. 결과는 `{"source_photo_url": null}` 또는 검증한 HTTPS 주소이며, 대상 장소가 없으면 404다. 공유 게시물 메뉴는 캡션이나 공개 본문에서 이름과 가격이 함께 확인된 항목만 반환한다.
 
+`GET /api/places/{id}/venue-photo`는 본인 지도에 저장한 매장의 사진을 조회한다. 상호와 주소가 모두 일치하는 검색 결과가 하나이고 사진이 있을 때 `{"photo_path": "/venue-photos/서명된경로"}`를 반환한다. 설정이 비어 있거나, 매칭이 모호하거나, 사진을 가져올 수 없으면 `{"photo_path": null}`을 반환한다. 장소가 없거나 다른 사용자의 장소면 404다. 모바일 핀은 같은 API 서버의 `photo_path`를 열어 Google Places UI Kit의 사진과 출처를 표시한다. 사진 경로는 발급 후 10분간 쓸 수 있다. 사진은 저장 장소의 DB에 복사하지 않는다.
+
+서버 키 `GOOGLE_PLACES_SERVER_KEY`는 Places API (New)로 제한하고, 브라우저 키 `GOOGLE_PLACES_WIDGET_KEY`는 운영 서비스 도메인과 Maps JavaScript API·Places UI Kit로 제한한다. 두 키가 모두 있어야 자동 사진을 조회한다.
+
 `POST /api/place-analysis-jobs`로 링크를 접수하고 `GET /api/place-analysis-jobs/{id}`로 결과를 조회한다. 지도 제공자가 이름·주소·정확한 좌표를 확인한 단일 장소만 자동 저장한다. `manual_save: true` 요청은 사용자 확인 뒤에 저장한다.
 
 - `POST /api/place-analysis-jobs/ios-share/registration`은 로그인된 iOS 앱에서 `{"push_token": "ExpoPushToken[…]"}` 또는 `{"push_token": null}`을 받고 `{"credential": "…"}`을 돌려준다. 공유 전용 토큰은 30일 동안 유효하고 일반 API에서는 사용할 수 없다.
