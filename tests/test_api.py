@@ -56,10 +56,19 @@ def test_map_symbol_previews_exact_location_and_saves_only_on_request(client, lo
     assert place["source_url"] == public_venues.SOURCES["shops"]
     assert place["menus"] == menu
     assert result["saved"] is None and result["photo_path"] is None and not searches
+    assert "venue_menu" not in result
     assert client.get("/api/places", headers=headers).json()["total"] == 0
 
     assert client.get(base, params={**tap, "include_photo": True}, headers=headers).json()["photo_path"].startswith("/venue-photos/")
     assert searches == [(name, address, "test-photo-key")]
+    live_menu = [{"name": "맑은국밥", "price": 12000}]
+    live_source = {"label": "헤이유미", "url": "https://heyyumi.ai/places/123", "as_of": "2026-12-05"}
+    monkeypatch.setattr(venue_menus, "heyyumi_key", lambda: "test-key")
+    monkeypatch.setattr(venue_menus, "heyyumi_menu", lambda data, key: (live_menu, live_source))
+    with_menu = client.get(base, params={**tap, "include_menu": True}, headers=headers)
+    assert with_menu.json()["venue_menu"] == {"menus": live_menu, "menu_source": live_source}
+    assert with_menu.json()["place"]["menus"] == menu
+    assert with_menu.headers["Cache-Control"] == "private, no-store"
 
     payload = {**tap, "name": place["name"], "address": address}
     update(insert, ("혜화순대국밥", name, address + " 2층", "한식", "", "shops", 37.587, 127.001))
@@ -77,6 +86,7 @@ def test_map_symbol_previews_exact_location_and_saves_only_on_request(client, lo
     assert client.get(base, params=tap, headers=headers).json()["saved"]["id"] == replies[0]["place"]["id"]
     other_headers = bearer(login()["access_token"])
     assert client.get(base, params=tap, headers=other_headers).json()["saved"] is None
+    assert client.get(f"/api/places/{replies[0]['place']['id']}/venue-menu", headers=other_headers).status_code == 404
     hospital_tap = {**tap, "q": hospital}
     assert client.get(base, params=hospital_tap, headers=headers).json()["place"]["phone"] == "02-123-4567"
     saved_hospital = client.post(base, json={**hospital_tap, "name": hospital, "address": address}, headers=headers).json()["place"]
@@ -139,6 +149,70 @@ def test_saved_place_receives_only_unambiguous_public_menu(client, monkeypatch, 
     assert not client.get("/api/health").json()["menu_catalog"]["available"]
     assert client.get(path).json()["menus"] == []
     assert "menu_source" not in client.get(path).json()
+
+
+@pytest.mark.parametrize("case", ["match", "match_floor", "disabled", "wrong_floor", "wrong_address", "ambiguous", "wrong_coordinates", "closed", "older", "no_date", "quota"])
+def test_live_venue_menu_at_the_same_store(client, monkeypatch, case):
+    import httpx
+
+    from app.services import venue_menus
+
+    address = "대전 대덕구 계족로489번길 84"
+    saved = client.post("/api/places", json={
+        "name": "레시피", "address": address + (" (1층)" if case == "match_floor" else ""), "category": "카페",
+        "lat": 36.35558, "lng": 127.428109, "coord_accuracy": "exact",
+    }).json()
+    path = f"/api/places/{saved['id']}/venue-menu"
+    assert client.get(path).json() == {"venue_menu": None}
+    assert client.get("/api/places/missing/venue-menu").status_code == 404
+    today = datetime.now(timezone(timedelta(hours=9)))
+    seen_at = today - timedelta(days=91) if case == "older" else today
+    candidate = {
+        "id": "14918439", "name": "레시피제과",
+        "address": {"road": "대전광역시 대덕구 계족로489번길 84 1층"},
+        "possiblyClosed": case == "closed", "lastSeenAt": None if case == "no_date" else seen_at.isoformat(),
+        "location": {"lat": 36.36058 if case == "wrong_coordinates" else 36.35558, "lng": 127.428109},
+        "placeUrl": "https://heyyumi.ai/en/places/14918439",
+        "menu": [
+            {"name": "쌀소금빵", "price": "2,600원"},
+            {"name": "초코테린느바게트", "price": 9800},
+            {"name": "계절 메뉴", "price": "시가"},
+            {"name": "옵션", "price": "1000~2000원"},
+            {"name": "커피", "price": "5,000원"},
+            {"name": "커피", "price": "6,000원"},
+        ],
+    }
+    if case == "wrong_floor":
+        candidate["address"]["road"] = address + " (2층)"
+    if case == "wrong_address":
+        candidate["address"]["road"] = address + "-1"
+    candidates = [candidate]
+    if case == "ambiguous":
+        candidates.append({**candidate, "id": "578"})
+    calls = []
+
+    def search(url, *, params, headers, **_):
+        calls.append(url)
+        assert url == venue_menus.HEYYUMI_URL
+        assert params == {"keyword": "레시피", "fields": "core,menu", "page_size": 20}
+        assert headers == {"Authorization": "Bearer heyyumi-test"}
+        return httpx.Response(429 if case == "quota" else 200, json={"success": True, "data": candidates})
+
+    if case != "disabled":
+        monkeypatch.setattr(venue_menus, "heyyumi_key", lambda: "heyyumi-test")
+    monkeypatch.setattr(httpx, "get", search)
+    response = client.get(path)
+    assert response.headers["Cache-Control"] == "private, no-store"
+    result = response.json()["venue_menu"]
+    if case in {"match", "match_floor"}:
+        assert result == {
+            "menus": [{"name": "쌀소금빵", "price": 2600}, {"name": "초코테린느바게트", "price": 9800}],
+            "menu_source": {"label": "헤이유미", "url": candidate["placeUrl"], "as_of": today.date().isoformat()},
+        }
+    else:
+        assert result is None
+    assert len(calls) == (0 if case == "disabled" else 1)
+    assert client.get(f"/api/places/{saved['id']}").json()["menus"] == []
 
 
 @pytest.mark.parametrize(("google_name", "address_suffix", "ambiguous", "has_photos", "expected"), [

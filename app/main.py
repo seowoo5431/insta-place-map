@@ -636,11 +636,15 @@ def _map_symbol_data(q: str, lat: float, lng: float, owner_id: str | None) -> di
 @app.get("/api/places/map-symbol")
 def get_map_symbol(
     ctx: Annotated[auth.AuthContext, Depends(auth_context)],
+    response: Response,
     q: str = Query(min_length=1, max_length=80),
     lat: float = Query(ge=-90, le=90),
     lng: float = Query(ge=-180, le=180),
     include_photo: bool = False,
+    include_menu: bool = False,
 ) -> dict[str, Any]:
+    if include_menu:
+        response.headers["Cache-Control"] = "private, no-store"
     data = _map_symbol_data(q, lat, lng, ctx.owner_id)
     if data is None:
         return {"place": None, "saved": None, "photo_path": None}
@@ -649,10 +653,13 @@ def get_map_symbol(
     preview = {field: data[field] for field in fields}
     menu = venue_menus.public_menu(data)
     preview["menus"], preview["menu_source"] = menu if menu else ([], None)
-    return {
+    result = {
         "place": preview, "saved": place_view(saved) if saved else None,
         "photo_path": _venue_photo_path(data) if include_photo and not saved else None,
     }
+    if include_menu:
+        result["venue_menu"] = _live_venue_menu(data)
+    return result
 
 
 @app.post("/api/places/map-symbol")
@@ -786,6 +793,26 @@ def get_venue_photo(place_id: str, ctx: Annotated[auth.AuthContext, Depends(auth
     if not place:
         raise api_error(404, "not_found", "저장된 장소를 찾을 수 없습니다.")
     return {"photo_path": _venue_photo_path(place)}
+
+
+def _live_venue_menu(place: dict[str, Any]) -> dict[str, Any] | None:
+    key = venue_menus.heyyumi_key()
+    if not key or not venue_menus.can_lookup_live_menu(place):
+        return None
+    _rate_limit("venue_menu")
+    result = venue_menus.heyyumi_menu(place, key)
+    return {"menus": result[0], "menu_source": result[1]} if result else None
+
+
+@app.get("/api/places/{place_id}/venue-menu")
+def get_venue_menu(
+    place_id: str, ctx: Annotated[auth.AuthContext, Depends(auth_context)], response: Response,
+) -> dict[str, Any]:
+    place = db.get_place(place_id, owner_id=ctx.owner_id)
+    if not place:
+        raise api_error(404, "not_found", "저장된 장소를 찾을 수 없습니다.")
+    response.headers["Cache-Control"] = "private, no-store"
+    return {"venue_menu": _live_venue_menu(place)}
 
 
 @app.get("/venue-photos/{token}", response_class=HTMLResponse, include_in_schema=False)

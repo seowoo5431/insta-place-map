@@ -85,7 +85,7 @@ def _branch_name(text: str) -> str:
     return _compact(text).removesuffix("점")
 
 
-def _same_name(query: str, candidate: str) -> bool:
+def same_venue_name(query: str, candidate: str) -> bool:
     if _branch_name(query) == _branch_name(candidate):
         return True
     # 주소까지 같은 후보에서만, 저장할 때 생략한 지점·업종 표기를 보완한다.
@@ -144,7 +144,7 @@ def photo_place_id(name: str, address: str, key: str) -> str | None:
         candidate_address = candidate.get("formattedAddress")
         if (
             isinstance(place_id, str) and re.fullmatch(PLACE_ID_PATTERN, place_id)
-            and isinstance(display_name, str) and _same_name(name, display_name)
+            and isinstance(display_name, str) and same_venue_name(name, display_name)
             and isinstance(candidate_address, str) and _address(candidate_address) == normalized_address
         ):
             matches[place_id] = candidate.get("photos")
@@ -181,7 +181,7 @@ def tour_photo_id(name: str, address: str, key: str) -> str | None:
     normalized_address = _address(address)
     for candidate in places:
         title = candidate.get("title")
-        if not isinstance(title, str) or not _same_name(name, title):
+        if not isinstance(title, str) or not same_venue_name(name, title):
             continue
         candidate_address = f"{candidate.get('addr1') or ''} {candidate.get('addr2') or ''}".strip()
         content_id = str(candidate.get("contentid") or "")
