@@ -78,10 +78,16 @@ def _branch_name(text: str) -> str:
     return _compact(text).removesuffix("점")
 
 
-def _address(text: str) -> str:
+def _lookup_address(text: str) -> str:
     text = unicodedata.normalize("NFKC", text).strip()
     text = re.sub(r"^대한민국[,\s]+", "", text)
-    text = re.sub(r"(?<=\d)[,\s]+\d{5}$", "", text)
+    text = re.sub(r"(?<=[\d)])[,\s]+\d{5}$", "", text)
+    # 공공데이터가 도로명과 건물번호 뒤에 덧붙인 법정동만 떼어 낸다. 층·호·건물동은 지점 구분에 쓴다.
+    return re.sub(r"(?<=\d)[,\s]*\((?!제?\d+동\))[가-힣][가-힣\d·-]*(?:동|읍|면|리|\d가)\)$", "", text)
+
+
+def _address(text: str) -> str:
+    text = _lookup_address(text)
     province, space, rest = text.partition(" ")
     return _compact(_PROVINCES.get(province, province) + space + rest)
 
@@ -97,7 +103,7 @@ def photo_place_id(name: str, address: str, key: str) -> str | None:
         response = post_with_retry(
             SEARCH_URL,
             headers={"X-Goog-Api-Key": key, "X-Goog-FieldMask": _FIELDS},
-            json={"textQuery": f"{name} {address}", "languageCode": "ko", "regionCode": "KR", "pageSize": 10},
+            json={"textQuery": f"{name} {_lookup_address(address)}", "languageCode": "ko", "regionCode": "KR", "pageSize": 10},
             timeout=2.0,
         )
         if response.status_code != 200:

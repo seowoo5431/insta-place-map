@@ -141,19 +141,24 @@ def test_saved_place_receives_only_unambiguous_public_menu(client, monkeypatch, 
     assert "menu_source" not in client.get(path).json()
 
 
-@pytest.mark.parametrize(("google_name", "ambiguous", "has_photos", "expected"), [
-    ("레시피 중리점", False, True, True),
-    ("레시피 중리", False, True, True),
-    ("레시피 대전", False, True, False),
-    ("레시피 중리", True, True, False),
-    ("레시피 중리점", False, False, False),
+@pytest.mark.parametrize(("google_name", "address_suffix", "ambiguous", "has_photos", "expected"), [
+    ("레시피 중리점", "", False, True, True),
+    ("레시피 중리", "", False, True, True),
+    ("레시피 대전", "", False, True, False),
+    ("레시피 중리", "", True, True, False),
+    ("레시피 중리점", "", False, False, False),
+    ("레시피 중리점", ", (중리동)", False, True, True),
+    ("레시피 중리점", " (101동)", False, True, False),
+    ("레시피 중리점", " (2층)", False, True, False),
+    ("레시피 중리점", "-1 (중리동)", False, True, False),
 ])
-def test_venue_photo_requires_one_matching_store(client, monkeypatch, google_name, ambiguous, has_photos, expected):
+def test_venue_photo_requires_one_matching_store(client, monkeypatch, google_name, address_suffix, ambiguous, has_photos, expected):
     import httpx
 
     from app.services import venue_photos
 
-    saved = client.post("/api/places", json={"name": "레시피 중리점", "address": "대전 대덕구 계족로489번길 84"}).json()
+    address = "대전 대덕구 계족로489번길 84"
+    saved = client.post("/api/places", json={"name": "레시피 중리점", "address": address + address_suffix}).json()
     path = f"/api/places/{saved['id']}/venue-photo"
     assert client.get(path).json() == {"photo_path": None}
     assert client.get("/api/places/missing/venue-photo").status_code == 404
@@ -171,7 +176,8 @@ def test_venue_photo_requires_one_matching_store(client, monkeypatch, google_nam
 
     def search(url, *, json, headers, **_):
         assert url == venue_photos.SEARCH_URL
-        assert json["textQuery"] == "레시피 중리점 대전 대덕구 계족로489번길 84"
+        query_suffix = {", (중리동)": "", "-1 (중리동)": "-1"}.get(address_suffix, address_suffix)
+        assert json["textQuery"] == "레시피 중리점 " + address + query_suffix
         assert headers["X-Goog-Api-Key"] == "test-server-key"
         results = [wrong_address, candidate]
         if ambiguous:
