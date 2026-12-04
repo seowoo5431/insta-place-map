@@ -77,12 +77,14 @@ def test_like_and_comment_show_in_collection_view(client, login, bearer):
 def test_logged_in_like_is_scoped_to_account(client, login, bearer):
     shared, places = _share(client, login, bearer)
     viewer = bearer(login("apple", "pin-viewer")["access_token"])
-    url = f"/api/collections/{shared['slug']}/places/{places[0]['id']}/like"
+    place_id = places[0]["id"]
+    collection_url = f"/api/collections/{shared['slug']}"
+    url = f"{collection_url}/places/{place_id}/like"
     assert client.post(url, json={"liked": True}, headers=viewer).json()["like_count"] == 1
-    opened = client.get(f"/api/collections/{shared['slug']}", headers=viewer).json()
-    assert opened["items"][0]["liked_by_me"] is True
-    # 같은 계정이 다른 기기에서 봐도 내 좋아요로 보인다.
-    assert client.get(f"/api/collections/{shared['slug']}", headers=viewer).json()["items"][0]["liked_by_me"] is True
+    # 같은 계정이 다시 열어도 목록 순서와 무관하게 누른 장소의 좋아요로 보인다.
+    for _ in range(2):
+        opened = client.get(collection_url, headers=viewer).json()
+        assert {item["id"] for item in opened["items"] if item["liked_by_me"]} == {place_id}
 
 
 def test_comment_validation_and_place_scope(client, login, bearer):
