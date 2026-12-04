@@ -660,10 +660,9 @@ def _from_json_ld_object(obj: dict[str, Any], type_names: list[str]) -> dict[str
     }
 
 
-def parse_json_ld(page: str) -> dict[str, Any] | None:
-    """`application/ld+json`에서 Restaurant·LocalBusiness·Place 정보를 읽는다."""
+def _public_json_ld(page: str) -> Iterator[dict[str, Any]]:
     if not page:
-        return None
+        return
     for match in re.finditer(
         r'<script[^>]+type\s*=\s*["\']application/ld\+json["\'][^>]*>(.*?)</script>', page, re.I | re.S
     ):
@@ -671,18 +670,22 @@ def parse_json_ld(page: str) -> dict[str, Any] | None:
         if not raw:
             continue
         try:
-            data = json.loads(raw)
+            yield from _iter_json_ld_objects(json.loads(raw))
         except json.JSONDecodeError:
             continue
-        for obj in _iter_json_ld_objects(data):
-            types = obj.get("@type")
-            type_list = types if isinstance(types, list) else [types]
-            names = [str(item).strip().lower() for item in type_list if item]
-            if not any(name in JSON_LD_CATEGORIES for name in names):
-                continue
-            found = _from_json_ld_object(obj, names)
-            if found:
-                return found
+
+
+def parse_json_ld(page: str) -> dict[str, Any] | None:
+    """`application/ld+json`에서 Restaurant·LocalBusiness·Place 정보를 읽는다."""
+    for obj in _public_json_ld(page):
+        types = obj.get("@type")
+        type_list = types if isinstance(types, list) else [types]
+        names = [str(item).strip().lower() for item in type_list if item]
+        if not any(name in JSON_LD_CATEGORIES for name in names):
+            continue
+        found = _from_json_ld_object(obj, names)
+        if found:
+            return found
     return None
 
 
@@ -929,6 +932,29 @@ def _caption_from_description(description: str) -> str:
     text = text.replace("\\r\\n", "\n").replace("\\n", "\n").replace("\\t", " ")
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     return text.strip().strip('"“”`').strip()
+
+
+def _instagram_public_caption(page: str, url: str) -> str:
+    """공개 HTML에 같은 게시물의 구조화 본문이 있으면 설명보다 먼저 읽는다."""
+    post = INSTAGRAM_URL_PATTERN.match(url)
+    if not post:
+        return ""
+    for obj in _public_json_ld(page):
+        types = obj.get("@type")
+        kinds = types if isinstance(types, list) else [types]
+        if not any(kind in ("SocialMediaPosting", "VideoObject") for kind in kinds):
+            continue
+        links = (obj.get("url"), obj.get("@id"), obj.get("mainEntityOfPage"))
+        if not any(
+            (match := INSTAGRAM_URL_PATTERN.match(link)) and match.group(1) == post.group(1)
+            for link in links if isinstance(link, str)
+        ):
+            continue
+        for field in ("articleBody", "caption", "description"):
+            caption = obj.get(field)
+            if isinstance(caption, str) and caption.strip():
+                return caption.strip()[:4000]
+    return ""
 
 
 # --------------------------------------------------------------------------- #
@@ -1980,7 +2006,14 @@ def extract_place(
         json_ld = parse_json_ld(page)
 
         if platform == "instagram":
-            if ok and description:
+            full_caption = (
+                _instagram_public_caption(page, source_url)
+                if ok or fetch_result.get("reason") == "thin_meta" else ""
+            )
+            if full_caption:
+                raw_text = (raw_text + "\n" + full_caption).strip()
+                fetched_source = "instagram_structured"
+            elif ok and description:
                 raw_text = (raw_text + "\n" + _caption_from_description(description)).strip()
                 fetched_source = "instagram_og"
             else:
@@ -2249,6 +2282,10 @@ def extract_place(
                 name, name_source = ai_name, "ai"
             if fields.get("region"):
                 region = fields["region"]
+            if not address and fields.get("address"):
+                quoted_address = _address_from(fields["address"])
+                if quoted_address and re.search(rf"{re.escape(quoted_address)}(?![\d-])", place_text):
+                    address = quoted_address
             if fields.get("category") and (fields["category"] != "기타" or category == "기타"):
                 category, category_conf = fields["category"], max(category_conf, 0.85)
                 if category_detail and _category_for_detail(category_detail) not in (None, category):

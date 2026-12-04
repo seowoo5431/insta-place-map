@@ -187,7 +187,7 @@ def test_shared_link_auto_saves_only_a_confirmed_place(client, login, bearer, mo
         }
 
     monkeypatch.setattr(place_analysis_jobs.extractor, "extract_place", extract)
-    monkeypatch.setattr(place_analysis_jobs.ai_extractor, "match_place", lambda name, _: {
+    monkeypatch.setattr(place_analysis_jobs.ai_extractor, "match_place", lambda name, _, **__: {
         "road_address": "서울 성동구 연무장길 1", "verified_for_auto_save": True, "ambiguous": name == "동명 카페",
     })
 

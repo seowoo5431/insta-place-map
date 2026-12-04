@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from app.services import extractor
@@ -130,6 +132,28 @@ def test_login_wall_falls_back_with_warning():
     assert result["signals"]["fetched_source"] == "instagram_blocked"
     assert result["seek_text"] is True
     assert any("캡션" in warning for warning in result["warnings"])
+
+
+@pytest.mark.parametrize(("page_url", "reason", "expected"), [
+    ("https://www.instagram.com/p/Example1/", "thin_meta", "instagram_structured"),
+    ("https://www.instagram.com/p/WrongPost/", "thin_meta", "instagram_blocked"),
+    ("https://www.instagram.com/p/Example1/", "login_wall", "instagram_blocked"),
+])
+def test_instagram_public_structured_caption_belongs_to_shared_post(page_url, reason, expected):
+    address = "서울 성동구 아차산로9길 8"
+    payload = json.dumps({
+        "@type": "SocialMediaPosting", "url": page_url,
+        "articleBody": f"📍 어니언 성수\n주소: {address}\n메뉴: 팡도르 7,000원",
+    })
+    result = extractor.extract_place(
+        url="https://www.instagram.com/p/Example1/", allow_network=False,
+        fetcher=lambda _: {"ok": False, "reason": reason, "html": f'<script type="application/ld+json">{payload}</script>'},
+    )
+    assert result["signals"]["fetched_source"] == expected
+    if expected == "instagram_structured":
+        assert result["draft"]["address"] == address
+    else:
+        assert result["draft"]["address"] is None
 
 
 def test_url_plus_caption_prefers_caption():

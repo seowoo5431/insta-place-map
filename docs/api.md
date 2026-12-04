@@ -299,7 +299,7 @@ curl -X POST http://127.0.0.1:8000/api/places/extract -H 'Content-Type: applicat
 | 필드 | 의미 |
 |---|---|
 | `source_platform` / `source_label` | 출처 키와 사람이 읽는 이름(응답 최상위·`draft`·`signals`에 모두 있다) |
-| `fetched_source` | `instagram_og` \| `youtube_og` \| `youtube_oembed` \| `naver_blog_og` \| `map_page` \| `web_jsonld` \| `web_og` \| `*_blocked`/`*_partial`/`*_failed` \| `none` |
+| `fetched_source` | `instagram_structured` \| `instagram_og` \| `youtube_og` \| `youtube_oembed` \| `naver_blog_og` \| `map_page` \| `web_jsonld` \| `web_og` \| `*_blocked`/`*_partial`/`*_failed` \| `none` |
 | `name_source` | `marker` \| `json_ld` \| `map_search` \| `map_page` \| `blog_title` \| `video_title` \| `ai` \| `label` \| `bracket` \| `quote` \| `region_first` \| `first_line` \| `hashtag` \| `fallback` |
 | `ai_attempted` / `ai_used` | 애매해서 AI를 시도했는지 / 응답을 받아 초안을 보완했는지. 확실한 캡션은 둘 다 `false`(0원) |
 | `ai_model` / `ai_matched_place` | 보완에 쓴 모델 이름(기본 `gpt-4o-mini`) / 읽은 이름으로 로컬 검색에서 `exact` 좌표를 찾았는지 |
