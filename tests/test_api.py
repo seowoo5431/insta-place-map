@@ -192,6 +192,8 @@ def test_venue_photo_requires_one_matching_store(client, monkeypatch, google_nam
         gallery = client.get(photo_path)
         assert gallery.status_code == 200
         assert 'place="ChIJ_test"' in gallery.text
+        assert '<gmp-place-details-compact orientation="vertical">' in gallery.text
+        assert "<gmp-place-media>" in gallery.text
         assert "gmp-place-attribution" in gallery.text
         assert "test-browser-key" in gallery.text
         assert "test-server-key" not in gallery.text
