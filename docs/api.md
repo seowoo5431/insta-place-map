@@ -171,7 +171,7 @@ UI가 필터·태그·기분 칩을 그릴 때 쓰는 메타데이터.
 | `tag` | – | 태그 하나. `전체`/생략이면 전체 |
 | `status` | – | `before` \| `visited` |
 | `category` | – | 카테고리 |
-| `q` | – | 통합 검색: 이름·동네·주소·한줄 메모·소개·**AI 요약**·태그·**원본 링크** 부분일치 |
+| `q` | – | 이름·동네·주소·한줄 메모·소개·AI 요약·태그·원본 링크·메뉴·업종·역 이름을 검색. 공백으로 나눈 단어가 같은 장소의 서로 다른 항목에 있어도 찾는다. |
 | `sort` | `recent` | `recent` \| `rating` \| `name` \| `near`(가까운 순) |
 | `lat`·`lng` | – | `sort=near`일 때 필수. 현재 위치 또는 지도 중심 좌표(계산에만 쓰고 저장·응답에 넣지 않는다) |
 | `limit` | 200 | 1~500 |
@@ -236,7 +236,9 @@ curl -X PATCH http://127.0.0.1:8000/api/places/pl_9f3a1c2e -H 'Content-Type: app
 링크와/또는 캡션(본문)으로 장소 초안을 만든다. 저장은 하지 않는다(`save=true`면 저장까지).
 
 지원 출처(`source_platform`): `instagram` · `youtube`(쇼츠 포함) · `naver_blog` · `kakao_map` ·
-`naver_map` · `tiktok` · `web`. 링크 없이 캡션만 주면 `none`이다.
+`naver_map` · `tiktok` · `facebook` · `threads` · `x` · `google_map` · `web`. 링크 없이 캡션만 주면 `none`이다.
+
+틱톡 영상·사진과 단축 링크는 공개 게시물로 풀린 뒤 공개 설명을 읽는다. 페이스북·스레드·X는 접근 가능한 공개 설명을 읽는다. 구글 지도는 장소명이나 공개 메타 정보를 읽고 지도 화면의 중심 좌표를 가게 위치로 사용하지 않는다. 게시물 설명을 읽지 못하면 함께 받은 캡션으로 시도한다. 장소명을 확보하지 못하면 `seek_text: true`로 남겨 자동 저장하지 않는다. 게시물에 다른 주소가 여럿 있으면 `signals.multiple_addresses`를 표시하고 위치를 검토한다. 네이티브 공유에 지원 플랫폼 링크가 여러 개 있으면 사용자가 분석할 링크를 고른다.
 
 ```bash
 curl -X POST http://127.0.0.1:8000/api/places/extract -H 'Content-Type: application/json' -d '{
@@ -429,6 +431,18 @@ curl "http://127.0.0.1:8000/api/recommendations?mood=sweet&limit=2"
 
 정책 페이지는 로그인 없이 열리고(`Cache-Control: public, max-age=600`), 심사용 URL 은 배포 도메인 그대로 쓴다:
 `https://<도메인>/privacy` · `/terms` · `/support`([`app/legal.py`](../app/legal.py), 절차는 [`release-checklist.md`](release-checklist.md) 2장).
+
+## 11-1. 공유 링크 분석 작업
+
+`POST /api/place-analysis-jobs`로 링크를 접수하고 `GET /api/place-analysis-jobs/{id}`로 결과를 조회한다. 모바일 공유는 `manual_save: true`로 접수하고, 사용자가 확인 후 저장을 누를 때만 내 지도에 담는다. 옵션이 없는 기존 클라이언트는 지도 제공자가 이름·주소·정확한 좌표를 확인한 단일 장소를 자동 저장할 수 있다. 카카오맵 단축 링크(`kko.to`)는 카카오맵 출처로 분류한다.
+
+- `result.signals.location_review_reason`은 게시물 주소나 동네가 지도 검색과 충돌하면 `address_conflict`, 지도 장소 ID가 충돌하면 `map_conflict`, 이름이 비슷한 지도 후보가 여러 곳이면 `multiple_matches`다. 분석 작업은 이 경우와 게시물 주소가 여럿인 경우를 `seek_text: true`로 남겨 직접 확인한다.
+
+- 자동 저장 결과에는 `saved_place_id`와 `result.saved`(장소), `result.auto_save`가 있다. `created`는 새로 담았고 `existing`은 같은 사용자에게 이미 담긴 장소를 연결했다는 뜻이다.
+- `signals.auto_save_match`는 링크의 장소 ID가 지도 검색 결과와 일치하거나, AI가 읽은 상호가 지도 검색 결과 한 곳과 높은 유사도로 일치했음을 표시한다.
+- 위치를 찾지 못하면 `saved_place_id`는 비어 있고 `result.seek_text`가 `true`다. 후보 확인이 가능한 경우에는 초안을 반환한다. 처리 오류는 작업의 `status: "failed"`로 표시한다.
+- 검토 결과의 `POST /api/place-analysis-jobs/{id}/save`는 기존 저장 장소가 있으면 같은 ID를 돌려준다. 수동 저장과 자동 저장이 겹쳐도 같은 작업에서 핀을 두 개 만들지 않는다.
+- `POST /api/place-analysis-jobs/{id}/retry`에서 바꾼 캡션과 링크로 같은 사용자가 이미 접수한 작업이 있으면 그 작업을 반환한다. 이때 `job.id`는 요청에 사용한 ID와 다를 수 있다.
 
 ## 12. 추출 휴리스틱 요약 (유지보수용)
 
@@ -805,6 +819,13 @@ curl "http://127.0.0.1:8000/api/collections/k4m2nq8p"
 - 같은 링크를 다시 담아도 중복이 생기지 않는다(멱등).
 
 ## 15-3. 근처 장소 조회 (issue #12)
+
+### `POST /api/discover/nearby-events`
+
+사용자가 주변 행사를 조회할 때 `{"lat": 37.54, "lng": 127.05}`를 보낸다. 좌표는 소수점 셋째 자리로 반올림해 한국관광공사 TourAPI 조회에만 쓰고 땅콩 서버에 저장하지 않는다. 반경 5km에서 진행 중이거나 7일 안에 시작하는 일정 중 시작일과 종료일이 확인된 행사만 반환한다.
+
+- 응답은 `items`, `source_url`, `status`다. 항목은 `id`, `name`, `address`, `start_date`, `end_date`, `lat`, `lng`, `distance_m`, `image_url`을 담는다. `image_url`은 한국관광공사 대표 이미지의 HTTPS 주소 또는 `null`이다.
+- `TOUR_API_SERVICE_KEY`가 없거나 오프라인 설정이면 `unconfigured`, 제공처 조회가 실패하면 `unavailable`과 공식 행사 일정 링크를 반환한다.
 
 ### `GET /api/places/nearby`
 
@@ -1301,11 +1322,3 @@ curl "http://127.0.0.1:8000/api/places/nearby?lat=37.5445&lng=127.0557&radius_m=
 `name, region, address, category, menu, summary, ai_summary, tags, lat, lng, coord, photos, route_links, affiliate`만 제공한다.
 `menu`는 메뉴 목록이고 `coord`는 좌표 정확도다. 로그인한 열람자에게는 `already_saved`를 제공한다.
 공유 폴더를 내 지도에 담을 때 같은 정규화 키의 장소는 건너뛴다. 개인 메모와 방문 도장은 새 장소에 옮기지 않는다.
-
-
-### `POST /api/discover/nearby-events`
-
-사용자가 주변 행사를 조회할 때 `{"lat": 37.54, "lng": 127.05}`를 보낸다. 좌표는 소수점 셋째 자리로 반올림해 한국관광공사 TourAPI 조회에만 쓰고 땅콩 서버에 저장하지 않는다. 반경 5km에서 진행 중이거나 7일 안에 시작하는 일정 중 시작일과 종료일이 확인된 행사만 반환한다.
-
-- 응답은 `items`, `source_url`, `status`다. 항목은 `id`, `name`, `address`, `start_date`, `end_date`, `lat`, `lng`, `distance_m`, `image_url`을 담는다. `image_url`은 한국관광공사 대표 이미지의 HTTPS 주소 또는 `null`이다.
-- `TOUR_API_SERVICE_KEY`가 없거나 오프라인 설정이면 `unconfigured`, 제공처 조회가 실패하면 `unavailable`과 공식 행사 일정 링크를 반환한다.

@@ -773,6 +773,7 @@ def init_db(seed: bool = True) -> None:
             conn.executescript(SCHEMA_INDEXES)
         _migrate_categories(conn)
         _backfill_canonical_keys(conn)
+        _init_analysis_jobs(conn)
         if seed:
             count = conn.execute("SELECT COUNT(*) AS n FROM places").fetchone()["n"]
             if count == 0:
@@ -834,6 +835,7 @@ def reset_db() -> None:
     if database_url():
         with get_conn() as conn:
             for table in (
+                "place_analysis_jobs",
                 "places",
                 "shared_collections",
                 "collection_places",
@@ -1133,13 +1135,13 @@ def list_places(
         where.append("category = ?")
         params.append(category)
     if q:
-        # 통합 검색(Central Save): 장소명·동네·주소·한줄 메모·AI 요약·태그·원본 링크를 한 번에.
-        where.append(
-            "(name LIKE ? OR region LIKE ? OR address LIKE ? OR note LIKE ? OR summary LIKE ?"
-            " OR ai_summary LIKE ? OR tags LIKE ? OR source_url LIKE ?)"
-        )
-        like = f"%{q}%"
-        params.extend([like] * 8)
+        # 동네와 메뉴처럼 서로 다른 항목에 있는 단어도 같은 장소에서 함께 찾는다.
+        fields = ("name", "region", "address", "note", "summary", "ai_summary", "tags", "source_url", "menus", "category", "station")
+        clause = "(" + " OR ".join(f"LOWER({field}) LIKE ? ESCAPE '!'" for field in fields) + ")"
+        for word in dict.fromkeys(q.lower().split(maxsplit=15)):
+            where.append(clause)
+            escaped = word.replace("!", "!!").replace("%", "!%").replace("_", "!_")
+            params.extend([f"%{escaped}%"] * len(fields))
 
     order = {
         "rating": "rating DESC, created_at DESC",
@@ -1176,6 +1178,38 @@ def create_place(data: dict[str, Any], owner_id: str | None = None) -> dict[str,
     payload = {**data, "owner_id": owner_id}
     with get_conn() as conn:
         return _insert(conn, payload)
+
+
+def save_automatic_place(conn: Connection, data: dict[str, Any]) -> tuple[dict[str, Any], str]:
+    """같은 사용자의 자동 저장을 직렬화해 공유 링크가 달라도 중복 핀을 만들지 않는다."""
+    if conn.dialect == "postgres":
+        conn.execute("SELECT id FROM users WHERE id = ? FOR UPDATE", (data["owner_id"],)).fetchone()
+    row = conn.execute(
+        """SELECT * FROM places WHERE owner_id = ? AND
+           (canonical_place_key = ? OR (name = ? AND address = ?)) ORDER BY created_at LIMIT 1""",
+        (data["owner_id"], data["canonical_place_key"], data["name"], data["address"]),
+    ).fetchone()
+    return (_row_to_place(row), "existing") if row else (_insert(conn, data, commit=False), "created")
+
+
+def save_confirmed_analysis_place(job_id: str, owner_id: str | None, data: dict[str, Any]) -> tuple[dict[str, Any], bool] | None:
+    """작업 행과 장소를 한 트랜잭션에서 쓰므로 자동 저장과 확인 저장이 겹쳐도 한 곳만 남는다."""
+    with get_conn() as conn:
+        scope = owner_id or ""
+        job = conn.execute(
+            "UPDATE place_analysis_jobs SET updated_at=updated_at WHERE id=? AND owner_scope=? RETURNING saved_place_id",
+            (job_id, scope),
+        ).fetchone()
+        if job is None:
+            return None
+        if job["saved_place_id"]:
+            owner, params = _owner_where(owner_id)
+            row = conn.execute(f"SELECT * FROM places WHERE id=? AND {owner}", [job["saved_place_id"], *params]).fetchone()
+            if row:
+                return _row_to_place(row), False
+        place = _insert(conn, {**data, "owner_id": owner_id}, commit=False)
+        conn.execute("UPDATE place_analysis_jobs SET saved_place_id=?, updated_at=? WHERE id=?", (place["id"], _now(), job_id))
+        return place, True
 
 
 def find_place_by_key(key: str | None, owner_id: str | None = None) -> dict[str, Any] | None:
@@ -1267,6 +1301,7 @@ def delete_place(place_id: str, owner_id: str | None = None) -> bool:
         cur = conn.execute(f"DELETE FROM places WHERE id = ? AND {owner_clause}", [place_id, *owner_params])
         deleted = cur.rowcount > 0
         if deleted:
+            conn.execute("UPDATE place_analysis_jobs SET saved_place_id=NULL WHERE saved_place_id=?", (place_id,))
             conn.execute("DELETE FROM collection_places WHERE place_id = ?", (place_id,))
             conn.execute("DELETE FROM outbound_clicks WHERE place_id = ?", (place_id,))
             conn.execute("DELETE FROM place_photos WHERE place_id = ?", (place_id,))
@@ -2960,3 +2995,23 @@ def apply_referral(user_id: str, code: str | None) -> dict[str, Any]:
     summary = referral_summary(user_id)
     assert summary is not None
     return {**summary, "applied": True, "message": f"추천코드 {normalized}를 적용했어요. 둘 다 7일 패스를 받았어요!"}
+
+# Durable analysis jobs are deliberately small and portable: all columns use types accepted by SQLite and Postgres.
+ANALYSIS_JOBS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS place_analysis_jobs (
+    id TEXT PRIMARY KEY, owner_id TEXT, owner_scope TEXT NOT NULL, input_key TEXT NOT NULL,
+    idempotency_key TEXT NOT NULL, url TEXT, text TEXT, status TEXT NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0, result_json TEXT, error_code TEXT, error_message TEXT,
+    saved_place_id TEXT, manual_save INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+    UNIQUE(owner_scope, input_key), UNIQUE(owner_scope, idempotency_key)
+);
+CREATE INDEX IF NOT EXISTS idx_place_analysis_jobs_owner_created ON place_analysis_jobs(owner_scope, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_place_analysis_jobs_status ON place_analysis_jobs(status, created_at);
+"""
+
+def _init_analysis_jobs(conn: Connection) -> None:
+    conn.executescript(ANALYSIS_JOBS_SCHEMA)
+    columns = _existing_columns(conn, "place_analysis_jobs")
+    if columns is not None and "manual_save" not in columns:
+        guard = " IF NOT EXISTS" if conn.dialect == "postgres" else ""
+        conn.execute(f"ALTER TABLE place_analysis_jobs ADD COLUMN{guard} manual_save INTEGER NOT NULL DEFAULT 0")

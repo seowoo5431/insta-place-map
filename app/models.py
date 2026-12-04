@@ -150,6 +150,27 @@ class PlaceUpdate(BaseModel):
         return None if value is None else _normalize_category(value)
 
 
+
+class PlaceAnalysisJobCreate(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    url: str | None = Field(default=None, max_length=2000)
+    text: str | None = Field(default=None, max_length=8000)
+    idempotency_key: str = Field(min_length=1, max_length=200)
+    manual_save: bool = False
+
+    @field_validator("idempotency_key")
+    @classmethod
+    def _key(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("idempotency_key를 넣어 주세요.")
+        return value
+
+
+class PlaceAnalysisJobRetry(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    text: str | None = Field(default=None, max_length=8000)
+
 class ExtractRequest(BaseModel):
     url: str | None = Field(default=None, max_length=2000)
     text: str | None = Field(default=None, max_length=8000)

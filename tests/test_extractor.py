@@ -6,6 +6,21 @@ import pytest
 
 from app.services import extractor
 
+
+@pytest.mark.parametrize(("short", "full", "platform", "key"), [
+    ("https://kko.to/sample", "https://place.map.kakao.com/1234", "kakao_map", "kakao:1234"),
+    ("https://naver.me/sample", "https://map.naver.com/p/entry/place/1234", "naver_map", "naver:1234"),
+])
+def test_map_short_link_resolves_place_on_the_same_platform(short, full, platform, key):
+    result = extractor.extract_place(
+        url=short, text="📍성수동 모퉁이 카페", allow_network=False,
+        fetcher=lambda _: {"ok": True, "final_url": full},
+        searcher=lambda *args, **kwargs: {"items": []},
+    )
+    assert result["source_platform"] == platform
+    assert result["draft"]["source_url"] == full
+    assert result["draft"]["provider_place_id"] == key
+
 MARKER_CAPTION = """📍성수동 어니언 성수
 오래된 공장을 고친 카페예요. 팡도르가 시그니처!
 메뉴: 팡도르 7,000원 / 아메리카노 6,000원

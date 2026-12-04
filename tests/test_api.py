@@ -12,6 +12,197 @@ SAMPLE_CAPTION = """📍성수동 어니언 성수
 #성수카페 #데이트 #분위기좋은카페"""
 
 
+@pytest.mark.parametrize(("url", "resolved", "platform"), [
+    ("https://vm.tiktok.com/ZShare/", "https://www.tiktok.com/@reviewer/video/12345?utm_source=share", "tiktok"),
+    ("https://vt.tiktok.com/ZPhoto/", "https://www.tiktok.com/@reviewer/photo/54321", "tiktok"),
+    ("https://fb.watch/beet/", "https://www.facebook.com/reviewer/posts/123", "facebook"),
+    ("https://www.threads.com/@reviewer/post/123", None, "threads"),
+    ("https://twitter.com/reviewer/status/123", None, "x"),
+])
+def test_public_social_share_reads_place_from_description(client, monkeypatch, url, resolved, platform):
+    from app.services import extractor
+
+    reply = {"ok": True, "final_url": resolved or url, "meta": {"og:title": "작성자", "og:description": SAMPLE_CAPTION}}
+    monkeypatch.setattr(extractor, "fetch_page_meta", lambda _: reply)
+    response = client.post("/api/places/extract", json={"url": url})
+    assert response.status_code == 200
+    result = response.json()
+    assert result["source_platform"] == platform
+    assert result["draft"]["name"] == "어니언 성수"
+    assert result["saved"] is None
+    if platform == "tiktok":
+        assert result["draft"]["source_url"] == resolved.split("?")[0]
+
+
+@pytest.mark.parametrize("title", ["YouTube", "서울", "Seongsu", "주소", "TikTok", "contact - contact"])
+def test_share_does_not_offer_generic_title_as_a_place(client, monkeypatch, title):
+    from app.services import extractor
+
+    monkeypatch.setattr(extractor, "fetch_page_meta", lambda _: {"ok": True, "meta": {"og:title": title}})
+    response = client.post("/api/places/extract", json={"url": "https://www.youtube.com/watch?v=beet1234567"})
+    assert response.status_code == 200
+    assert response.json()["draft"]["name"] == "이름 미확인"
+    assert response.json()["seek_text"] is True
+
+
+def test_tiktok_profile_description_is_not_saved_as_a_post(client, monkeypatch):
+    from app.services import extractor
+
+    profile = "https://www.tiktok.com/@reviewer"
+    monkeypatch.setattr(extractor, "fetch_page_meta", lambda _: {
+        "ok": True, "final_url": profile, "meta": {"og:description": SAMPLE_CAPTION},
+    })
+    result = client.post("/api/places/extract", json={"url": profile}).json()
+    assert result["draft"]["name"] == "이름 미확인"
+    assert result["seek_text"] is True
+
+
+def test_google_maps_preview_does_not_use_viewport_as_exact_pin(client, monkeypatch):
+    from app.services import extractor
+
+    monkeypatch.setattr(extractor, "fetch_page_meta", lambda _: {"ok": False})
+    url = "https://www.google.com/maps/place/Beet+Cafe/@37.5,127.0,17z"
+    result = client.post("/api/places/extract", json={"url": url}).json()
+    assert result["source_platform"] == "google_map"
+    assert result["draft"]["name"] == "Beet Cafe"
+    assert result["draft"]["coord_accuracy"] != "exact"
+
+
+def test_video_timestamps_do_not_hide_distinct_place_markers(client, monkeypatch):
+    from app.services import extractor
+
+    text = "#Seúl #CoreaDelSur\n00:57 📍성수동 모퉁이 카페\n02:31 📍성수동 차분 카페"
+    monkeypatch.setattr(extractor, "fetch_page_meta", lambda _: {"ok": True, "meta": {"og:description": text}})
+    result = client.post("/api/places/extract", json={"url": "https://www.youtube.com/watch?v=beet1234567"}).json()
+    assert result["draft"]["name"] == "모퉁이 카페"
+    assert [candidate["name"] for candidate in result["candidates"]] == ["차분 카페"]
+
+
+def test_distinct_mentioned_addresses_require_review(client):
+    text = "상호: 모퉁이 카페\n주소: 서울 성동구 연무장길 10\n주소: 서울 성동구 연무장길 45"
+    result = client.post("/api/places/extract", json={"text": text}).json()
+    assert result["signals"]["multiple_addresses"] is True
+    assert "address" in result["needs_review"]
+
+
+def test_shared_link_auto_saves_only_a_confirmed_place(client, login, bearer, monkeypatch):
+    from app.services import place_analysis_jobs
+
+    headers = bearer(login()["access_token"])
+    draft = {
+        "name": "테스트 카페", "address": "서울 성동구 연무장길 10", "category": "카페",
+        "lat": 37.54, "lng": 127.05, "coord_accuracy": "exact", "provider_place_id": "naver:1234",
+    }
+
+    def extract(*, url, text):
+        current = {**draft, "source_url": url}
+        if url.endswith("missing"):
+            current.update(lat=None, lng=None, coord_accuracy=None, address=None)
+        if url.endswith("namesakes"):
+            current["name"] = "동명 카페"
+        if url.endswith("other-branch"):
+            current.update(address="서울 마포구 독막로 20", lat=37.55, lng=126.92, provider_place_id="naver:5678")
+        candidates = [{"name": "두 번째 카페"}] if url.endswith("ambiguous") else []
+        return {
+            "draft": current,
+            "signals": {
+                "auto_save_match": not url.endswith(("conflict", "namesakes")),
+                "multiple_addresses": url.endswith("multiple-addresses"),
+            },
+            "candidates": candidates,
+            "seek_text": False,
+        }
+
+    monkeypatch.setattr(place_analysis_jobs.extractor, "extract_place", extract)
+    monkeypatch.setattr(place_analysis_jobs.ai_extractor, "match_place", lambda name, _: {
+        "road_address": "서울 성동구 연무장길 1", "verified_for_auto_save": True, "ambiguous": name == "동명 카페",
+    })
+
+    def analyze(key, **options):
+        created = client.post("/api/place-analysis-jobs", headers=headers, json={
+            "url": f"https://example.com/{key}", "idempotency_key": key, **options,
+        }).json()["job"]
+        assert place_analysis_jobs._run_job(created["id"])
+        return client.get(f"/api/place-analysis-jobs/{created['id']}", headers=headers).json()["job"]
+
+    new = analyze("first")
+    assert new["result"]["auto_save"] == "created"
+    assert new["saved_place_id"] == new["result"]["saved"]["id"]
+    assert "owner_id" not in new["result"]["saved"]
+    duplicate = analyze("second")
+    assert duplicate["result"]["auto_save"] == "existing"
+    assert duplicate["saved_place_id"] == new["saved_place_id"]
+    other_branch = analyze("other-branch")
+    assert other_branch["result"]["auto_save"] == "created"
+    assert other_branch["saved_place_id"] != new["saved_place_id"]
+    assert analyze("ambiguous")["saved_place_id"] is None
+    multiple_addresses = analyze("multiple-addresses")
+    assert multiple_addresses["saved_place_id"] is None
+    assert multiple_addresses["result"]["seek_text"] is True
+    missing = analyze("missing")
+    assert missing["saved_place_id"] is None
+    assert missing["result"]["seek_text"] is True
+    conflict = analyze("conflict")
+    assert conflict["saved_place_id"] is None
+    assert conflict["result"]["seek_text"] is True
+    assert conflict["result"]["signals"]["location_review_reason"] == "address_conflict"
+    namesakes = analyze("namesakes")
+    assert namesakes["saved_place_id"] is None
+    assert namesakes["result"]["seek_text"] is True
+    assert namesakes["result"]["signals"]["location_review_reason"] == "multiple_matches"
+    assert client.get("/api/places", headers=headers).json()["total"] == 2
+    manual = analyze("manual-review", manual_save=True)
+    assert manual["saved_place_id"] is None
+    assert manual["result"]["draft"]["coord_accuracy"] == "exact"
+    assert "auto_save" not in manual["result"]
+    assert client.get("/api/places", headers=headers).json()["total"] == 2
+
+
+def test_place_extract_ignores_promotional_lines(client):
+    caption = SAMPLE_CAPTION + "\n이벤트 참여 방법은 프로필의 안내에서 꼭 확인해 주세요\n유료 광고를 포함하고 있습니다"
+    response = client.post("/api/places/extract", json={"text": caption})
+    assert response.status_code == 200
+    draft = response.json()["draft"]
+    assert draft["name"] == "어니언 성수"
+    assert "이벤트 참여" not in draft["summary"]
+    assert "유료 광고" not in draft["summary"]
+
+
+def test_share_extract_keeps_lot_number_and_two_marked_places(client):
+    caption = "📍성수동 모퉁이 카페\n📍성수동 차분 카페\n주소: 서울 성동구 성수동2가 95"
+    response = client.post("/api/places/extract", json={"text": caption})
+    assert response.status_code == 200
+    result = response.json()
+    assert result["draft"]["address"] == "서울 성동구 성수동2가 95"
+    assert any(candidate["name"] == "차분 카페" for candidate in result["candidates"])
+
+
+def test_analysis_job_records_malformed_url_without_server_error(client):
+    from app.services import place_analysis_jobs
+
+    response = client.post("/api/place-analysis-jobs", json={
+        "url": "https://[broken-host]/post", "idempotency_key": "malformed-url",
+    })
+    assert response.status_code == 202
+    job_id = response.json()["job"]["id"]
+    assert place_analysis_jobs._run_job(job_id)
+    job = client.get(f"/api/place-analysis-jobs/{job_id}").json()["job"]
+    assert job["status"] == "failed" or job["result"]["seek_text"] is True
+    assert job["saved_place_id"] is None
+
+
+def test_analysis_retry_reuses_an_existing_caption_job(client):
+    url = "https://example.com/retry"
+    first, second = [client.post("/api/place-analysis-jobs", json={
+        "url": url, "text": caption, "idempotency_key": caption,
+    }).json()["job"] for caption in ("old caption", "new caption")]
+    client.post(f"/api/place-analysis-jobs/{first['id']}/cancel")
+    response = client.post(f"/api/place-analysis-jobs/{first['id']}/retry", json={"text": second["text"]})
+    assert response.status_code == 200
+    assert response.json()["job"]["id"] == second["id"]
+    assert client.get(f"/api/place-analysis-jobs/{first['id']}").json()["job"]["status"] == "canceled"
+
+
 def test_health(client):
     body = client.get("/api/health").json()
     assert body["status"] == "ok"
@@ -91,8 +282,47 @@ def test_invalid_status_value(client):
     assert resp.status_code == 422
 
 
+def test_nearby_events_keeps_official_link_when_provider_is_not_configured(client):
+    result = client.post("/api/discover/nearby-events", json={"lat": 37.54, "lng": 127.05}).json()
+    assert result["status"] == "unconfigured"
+    assert result["items"] == []
+    assert result["source_url"].startswith("https://korean.visitkorea.or.kr/")
+    assert client.post("/api/discover/nearby-events", json={"lat": 91, "lng": 127}).status_code == 422
+
+
+def test_discovery_shows_dated_nearby_events_and_excludes_expired_events(monkeypatch):
+    import httpx
+
+    from app.services import nearby_events
+
+    today = datetime.now(timezone(timedelta(hours=9))).date()
+    day = today.strftime("%Y%m%d")
+    yesterday = (today - timedelta(days=1)).strftime("%Y%m%d")
+    base = {"mapy": "37.54", "mapx": "127.05", "addr1": "서울 성동구", "eventstartdate": yesterday, "eventenddate": day}
+
+    def response(url, **_):
+        assert url.endswith("/locationBasedList2")
+        rows = [
+            {**base, "contentid": "11", "title": "진행 중 전시", "firstimage2": "http://tong.visitkorea.or.kr/example.jpg"},
+            {**base, "contentid": "12", "title": "지난 행사", "eventenddate": yesterday},
+            {**base, "contentid": "13", "title": "먼 행사", "mapy": "36"},
+            {**base, "contentid": "14", "title": "취소 행사", "progresstype": "취소"},
+        ]
+        return httpx.Response(200, request=httpx.Request("GET", url), json={
+            "response": {"header": {"resultCode": "0000"}, "body": {"items": {"item": rows}}},
+        })
+
+    monkeypatch.setattr(nearby_events, "get_with_retry", response)
+    result = nearby_events.discover(37.54, 127.05, "test")
+    assert [(item["id"], item["end_date"]) for item in result["items"]] == [("11", today.isoformat())]
+    assert result["items"][0]["image_url"] == "https://tong.visitkorea.or.kr/example.jpg"
+
+
 def test_filters(client):
-    client.post("/api/places", json={"name": "필터 카페", "region": "익선동", "category": "카페", "tags": ["혼밥", "가성비"]})
+    client.post("/api/places", json={
+        "name": "필터 카페", "region": "익선동", "category": "카페", "tags": ["혼밥", "가성비"],
+        "note": "작업하기 조용함", "menus": [{"name": "흑임자 라테", "price": 6500}],
+    })
     tagged = client.get("/api/places", params={"tag": "혼밥"}).json()
     assert tagged["total"] >= 1
     assert all("혼밥" in item["tags"] for item in tagged["items"])
@@ -103,6 +333,9 @@ def test_filters(client):
     searched = client.get("/api/places", params={"q": "필터"}).json()
     assert searched["total"] == 1
     assert searched["items"][0]["name"] == "필터 카페"
+    for query in ("라테 익선동", "혼밥 조용함", "필터 흑임자 익선동"):
+        assert [item["name"] for item in client.get("/api/places", params={"q": query}).json()["items"]] == ["필터 카페"]
+    assert client.get("/api/places", params={"q": "필터 %"}).json()["total"] == 0
 
     all_places = client.get("/api/places", params={"tag": "전체"}).json()
     assert all_places["total"] == client.get("/api/places").json()["total"]
@@ -302,40 +535,3 @@ def test_meta_includes_geocode_status(client):
     body = client.get("/api/meta").json()
     assert body["geocode"]["setting"] == "offline"
     assert body["geocode"]["online"] is False
-
-
-
-def test_nearby_events_keeps_official_link_when_provider_is_not_configured(client):
-    result = client.post("/api/discover/nearby-events", json={"lat": 37.54, "lng": 127.05}).json()
-    assert result["status"] == "unconfigured"
-    assert result["items"] == []
-    assert result["source_url"].startswith("https://korean.visitkorea.or.kr/")
-    assert client.post("/api/discover/nearby-events", json={"lat": 91, "lng": 127}).status_code == 422
-
-
-def test_discovery_shows_dated_nearby_events_and_excludes_expired_events(monkeypatch):
-    import httpx
-
-    from app.services import nearby_events
-
-    today = datetime.now(timezone(timedelta(hours=9))).date()
-    day = today.strftime("%Y%m%d")
-    yesterday = (today - timedelta(days=1)).strftime("%Y%m%d")
-    base = {"mapy": "37.54", "mapx": "127.05", "addr1": "서울 성동구", "eventstartdate": yesterday, "eventenddate": day}
-
-    def response(url, **_):
-        assert url.endswith("/locationBasedList2")
-        rows = [
-            {**base, "contentid": "11", "title": "진행 중 전시", "firstimage2": "http://tong.visitkorea.or.kr/example.jpg"},
-            {**base, "contentid": "12", "title": "지난 행사", "eventenddate": yesterday},
-            {**base, "contentid": "13", "title": "먼 행사", "mapy": "36"},
-            {**base, "contentid": "14", "title": "취소 행사", "progresstype": "취소"},
-        ]
-        return httpx.Response(200, request=httpx.Request("GET", url), json={
-            "response": {"header": {"resultCode": "0000"}, "body": {"items": {"item": rows}}},
-        })
-
-    monkeypatch.setattr(nearby_events, "get_with_retry", response)
-    result = nearby_events.discover(37.54, 127.05, "test")
-    assert [(item["id"], item["end_date"]) for item in result["items"]] == [("11", today.isoformat())]
-    assert result["items"][0]["image_url"] == "https://tong.visitkorea.or.kr/example.jpg"

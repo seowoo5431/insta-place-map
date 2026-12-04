@@ -1,0 +1,289 @@
+"""Durable, single-process place-analysis job queue for local SQLite development."""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import threading
+import uuid
+from typing import Any
+from urllib.parse import urlsplit, urlunsplit
+
+from pydantic import ValidationError
+
+from .. import db
+from ..models import PlaceCreate
+from . import ai_extractor, extractor, geocode
+
+_WORKER: threading.Thread | None = None
+_STOP = threading.Event()
+_WAKE = threading.Event()
+
+
+def _now() -> str:
+    return db.timestamp()
+
+
+def _scope(owner_id: str | None) -> str:
+    return owner_id or ""
+
+
+def normalize_url(value: str | None) -> str | None:
+    text = (value or "").strip()
+    if not text:
+        return None
+    try:
+        parts = urlsplit(text)
+    except ValueError:
+        # 잘못된 링크도 작업에 남겨 두고 분석 결과에서 실패 이유를 보여 준다.
+        return text
+    if not parts.scheme or not parts.netloc:
+        return text.rstrip("/")
+    return urlunsplit((parts.scheme.lower(), parts.netloc.lower(), parts.path.rstrip("/"), parts.query, ""))
+
+
+def normalize_text(value: str | None) -> str | None:
+    text = "\n".join(line.strip() for line in (value or "").splitlines() if line.strip())
+    return text or None
+
+
+def _key(url: str | None, text: str | None) -> str:
+    return hashlib.sha256(f"{url or ''}\x00{text or ''}".encode()).hexdigest()
+
+
+def _row(row: Any) -> dict[str, Any]:
+    item = dict(row)
+    item["result"] = json.loads(item.pop("result_json")) if item.get("result_json") else None
+    if item["result"] and (item["result"].get("saved") or {}).get("id") != item.get("saved_place_id"):
+        item["result"]["saved"] = None
+        item["result"].pop("auto_save", None)
+    item["error"] = ({"code": item.pop("error_code"), "message": item.pop("error_message")} if item.get("error_code") else None)
+    item.pop("owner_scope", None)
+    item.pop("input_key", None)
+    item.pop("owner_id", None)
+    item.pop("manual_save", None)
+    return item
+
+
+def _reuse(conn: Any, row: Any, manual_save: bool) -> tuple[dict[str, Any], bool]:
+    if manual_save and not row["manual_save"]:
+        row = conn.execute("UPDATE place_analysis_jobs SET manual_save=1 WHERE id=? RETURNING *", (row["id"],)).fetchone()
+    return _row(row), True
+
+
+def create(owner_id: str | None, url: str | None, text: str | None, idempotency_key: str, *, manual_save: bool = False) -> tuple[dict[str, Any], bool]:
+    url, text = normalize_url(url), normalize_text(text)
+    scope, input_key, now = _scope(owner_id), _key(url, text), _now()
+    with db.get_conn() as conn:
+        existing = conn.execute("SELECT * FROM place_analysis_jobs WHERE owner_scope = ? AND input_key = ?", (scope, input_key)).fetchone()
+        if existing:
+            return _reuse(conn, existing, manual_save)
+        existing = conn.execute("SELECT * FROM place_analysis_jobs WHERE owner_scope = ? AND idempotency_key = ?", (scope, idempotency_key)).fetchone()
+        if existing:
+            return _reuse(conn, existing, manual_save)
+        job_id = f"paj_{uuid.uuid4().hex}"
+        try:
+            conn.execute("""INSERT INTO place_analysis_jobs
+                (id, owner_id, owner_scope, input_key, idempotency_key, url, text, manual_save, status, attempts, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'queued', 0, ?, ?)""",
+                (job_id, owner_id, scope, input_key, idempotency_key, url, text, int(manual_save), now, now))
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            row = conn.execute("SELECT * FROM place_analysis_jobs WHERE owner_scope = ? AND (input_key = ? OR idempotency_key = ?)", (scope, input_key, idempotency_key)).fetchone()
+            if row:
+                return _reuse(conn, row, manual_save)
+            raise
+        row = conn.execute("SELECT * FROM place_analysis_jobs WHERE id = ?", (job_id,)).fetchone()
+    _WAKE.set()
+    return _row(row), False
+
+
+def get(job_id: str, owner_id: str | None) -> dict[str, Any] | None:
+    with db.get_conn() as conn:
+        row = conn.execute("SELECT * FROM place_analysis_jobs WHERE id = ? AND owner_scope = ?", (job_id, _scope(owner_id))).fetchone()
+    return _row(row) if row else None
+
+
+def list_for_owner(owner_id: str | None) -> list[dict[str, Any]]:
+    with db.get_conn() as conn:
+        rows = conn.execute("SELECT * FROM place_analysis_jobs WHERE owner_scope = ? ORDER BY created_at DESC", (_scope(owner_id),)).fetchall()
+    return [_row(row) for row in rows]
+
+
+def cancel(job_id: str, owner_id: str | None) -> dict[str, Any] | None:
+    job = get(job_id, owner_id)
+    if not job:
+        return None
+    if job["status"] in {"queued", "running"}:
+        with db.get_conn() as conn:
+            conn.execute("UPDATE place_analysis_jobs SET status='canceled', updated_at=? WHERE id=? AND status IN ('queued', 'running')", (_now(), job_id))
+            conn.commit()
+    return get(job_id, owner_id)
+
+
+def retry(job_id: str, owner_id: str | None, text: str | None = None) -> dict[str, Any] | None:
+    job = get(job_id, owner_id)
+    if not job or job.get("saved_place_id") or job["status"] in {"queued", "running"}:
+        return job
+    if job["status"] == "succeeded" and not (job.get("result") or {}).get("seek_text"):
+        return job
+    new_text = normalize_text(text) if text is not None else job["text"]
+    input_key = _key(job["url"], new_text)
+    scope = _scope(owner_id)
+    with db.get_conn() as conn:
+        source = conn.execute("SELECT manual_save FROM place_analysis_jobs WHERE id=? AND owner_scope=?", (job_id, scope)).fetchone()
+        manual_save = bool(source and source["manual_save"])
+        duplicate_query = "SELECT * FROM place_analysis_jobs WHERE owner_scope=? AND input_key=? AND id<>?"
+        duplicate = conn.execute(duplicate_query, (scope, input_key, job_id)).fetchone()
+        if duplicate:
+            return _reuse(conn, duplicate, manual_save)[0]
+        try:
+            conn.execute("""UPDATE place_analysis_jobs SET text=?, input_key=?, status='queued', result_json=NULL,
+                error_code=NULL, error_message=NULL, updated_at=? WHERE id=? AND owner_scope=?
+                AND status=? AND attempts=? AND saved_place_id IS NULL""",
+                (new_text, input_key, _now(), job_id, scope, job["status"], job["attempts"]))
+        except Exception:
+            conn.rollback()
+            duplicate = conn.execute(duplicate_query, (scope, input_key, job_id)).fetchone()
+            if duplicate:
+                return _reuse(conn, duplicate, manual_save)[0]
+            raise
+        conn.commit()
+    _WAKE.set()
+    return get(job_id, owner_id)
+
+
+def _automatic_place(result: dict[str, Any], row: Any) -> dict[str, Any] | None:
+    draft = result["draft"]
+    signals = result.get("signals") or {}
+    # 가게가 지도 검색으로 확인된 경우만 저장한다. 지역 중심점·모호한 이름은 검토 대상으로 남긴다.
+    if not (row["owner_id"] and row["url"] and draft.get("address") and draft.get("provider_place_id")):
+        return None
+    if result.get("seek_text") or result.get("candidates") or draft.get("coord_accuracy") != "exact":
+        return None
+    if {"name", "address", "coords"}.intersection(result.get("needs_review") or []):
+        return None
+    if not signals.get("auto_save_match"):
+        return None
+    if draft.get("lat") is None or draft.get("lng") is None:
+        return None
+    try:
+        data = PlaceCreate.model_validate({**draft, "note": None}).model_dump()
+    except ValidationError:
+        return None
+    return {**data, "owner_id": row["owner_id"], "canonical_place_key": draft["provider_place_id"]}
+
+
+def _verify_link_location(result: dict[str, Any]) -> None:
+    """AI가 이미 확인하지 않은 단일 상호도 지도 검색 결과와 맞춰 본다."""
+    draft = result["draft"]
+    signals = result.get("signals") or {}
+    review = set(result.get("needs_review") or [])
+    if (signals.get("auto_save_match") or signals.get("multiple_addresses") or signals.get("ai_matched_place") or signals.get("is_map") or result.get("seek_text") or result.get("candidates") or "name" in review
+            or not draft.get("name") or not (draft.get("region") or draft.get("address"))):
+        return
+    matched = ai_extractor.match_place(draft["name"], draft.get("region"))
+    if matched and matched.get("ambiguous"):
+        result["signals"] = {**signals, "location_review_reason": "multiple_matches"}
+        return
+    if not matched or not matched.get("verified_for_auto_save"):
+        return
+    address = matched.get("road_address") or matched.get("address") or ""
+    cited = (draft.get("address") or "").strip()
+    if cited and not extractor.matches_place_address(cited, matched):
+        result["signals"] = {**signals, "location_review_reason": "address_conflict"}
+        return
+    if not cited and draft["region"] not in address:
+        result["signals"] = {**signals, "location_review_reason": "address_conflict"}
+        return
+    key = ai_extractor.place_key(matched.get("place_url"))
+    if draft.get("provider_place_id") and draft["provider_place_id"] != key:
+        result["signals"] = {**signals, "location_review_reason": "map_conflict"}
+        return
+    draft.update(address=address, lat=matched["lat"], lng=matched["lng"], coord_accuracy="exact",
+                 provider_place_id=key, canonical_place_key=key)
+    result["needs_review"] = [field for field in result.get("needs_review", []) if field not in {"address", "coords"}]
+    result["signals"] = {**signals, "auto_save_match": True}
+
+
+def _run_job(job_id: str) -> bool:
+    with db.get_conn() as conn:
+        claimed = conn.execute("UPDATE place_analysis_jobs SET status='running', attempts=attempts+1, updated_at=? WHERE id=? AND status='queued'", (_now(), job_id))
+        conn.commit()
+        if not claimed.rowcount:
+            return False
+        row = conn.execute("SELECT * FROM place_analysis_jobs WHERE id=?", (job_id,)).fetchone()
+    try:
+        result = extractor.extract_place(url=row["url"], text=row["text"])
+        draft = result["draft"]
+        if draft.get("lat") is None and draft.get("region"):
+            lat, lng, accuracy = geocode.geocode(draft.get("name"), draft.get("region"), draft.get("address"))
+            if lat is not None:
+                draft.update({"lat": lat, "lng": lng, "coord_accuracy": accuracy})
+        result["draft"] = draft
+        result["saved"] = None
+        if row["owner_id"] and row["url"]:
+            _verify_link_location(result)
+        signals = result.get("signals") or {}
+        if row["url"] and (signals.get("location_review_reason") or signals.get("multiple_addresses") or
+            draft.get("lat") is None or draft.get("lng") is None or (
+            draft.get("coord_accuracy") == "approx" and not draft.get("address")
+        )):
+            result["seek_text"] = True
+        automatic = _automatic_place(result, row)
+        with db.get_conn() as conn:
+            completed = conn.execute("UPDATE place_analysis_jobs SET status='succeeded', error_code=NULL, error_message=NULL, updated_at=? WHERE id=? AND status='running' RETURNING saved_place_id, manual_save", (_now(), job_id)).fetchone()
+            if completed is None:
+                return True
+            saved_id = completed["saved_place_id"]
+            if automatic and not saved_id and not completed["manual_save"]:
+                place, result["auto_save"] = db.save_automatic_place(conn, automatic)
+                saved_id = place["id"]
+                result["saved"] = {key: value for key, value in place.items() if key != "owner_id"}
+            conn.execute("UPDATE place_analysis_jobs SET result_json=?, saved_place_id=? WHERE id=?", (json.dumps(result, ensure_ascii=False), saved_id, job_id))
+    except Exception as exc:
+        with db.get_conn() as conn:
+            conn.execute("UPDATE place_analysis_jobs SET status='failed', error_code='analysis_failed', error_message=?, updated_at=? WHERE id=? AND status='running'", (str(exc)[:500] or 'Analysis failed.', _now(), job_id))
+            conn.commit()
+    return True
+
+
+def run_one() -> bool:
+    with db.get_conn() as conn:
+        row = conn.execute("SELECT id FROM place_analysis_jobs WHERE status='queued' ORDER BY created_at LIMIT 1").fetchone()
+    return _run_job(row["id"]) if row else False
+
+
+def recover_running() -> None:
+    with db.get_conn() as conn:
+        conn.execute("UPDATE place_analysis_jobs SET status='queued', updated_at=? WHERE status='running'", (_now(),))
+        conn.commit()
+
+
+def _worker() -> None:
+    while not _STOP.is_set():
+        if not run_one():
+            _WAKE.wait(1)
+            _WAKE.clear()
+
+
+def start_worker() -> None:
+    global _WORKER
+    if os.getenv("PINMAP_ANALYSIS_WORKER_ENABLED", "").lower() != "true":
+        return
+    if _WORKER and _WORKER.is_alive():
+        return
+    recover_running()
+    _STOP.clear()
+    _WORKER = threading.Thread(target=_worker, name="pinmap-analysis-worker", daemon=True)
+    _WORKER.start()
+
+
+def stop_worker() -> None:
+    _STOP.set()
+    _WAKE.set()
+
+
+def save(job_id: str, owner_id: str | None, data: dict[str, Any]) -> tuple[dict[str, Any], bool] | None:
+    return db.save_confirmed_analysis_place(job_id, owner_id, data)
