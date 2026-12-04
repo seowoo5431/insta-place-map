@@ -2,7 +2,7 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
-from urllib.parse import unquote
+from urllib.parse import unquote, urlsplit
 
 import httpx
 
@@ -50,6 +50,18 @@ def _event_details(key: str, item: dict) -> dict:
         return item
 
 
+def _event_image_url(item: dict) -> str | None:
+    for field in ("firstimage2", "firstimage"):
+        value = str(item.get(field) or "").strip()
+        try:
+            url = urlsplit(value)
+        except ValueError:
+            continue
+        if url.scheme in {"http", "https"} and url.netloc.lower() in {"tong.visitkorea.or.kr", "www.visitkorea.or.kr"}:
+            return url._replace(scheme="https").geturl()
+    return None
+
+
 def discover(lat: float, lng: float, key: str) -> dict:
     result = {"items": [], "source_url": FESTIVAL_LIST, "status": "available"}
     if not key:
@@ -84,5 +96,6 @@ def discover(lat: float, lng: float, key: str) -> dict:
                 "id": str(item["contentid"]), "name": str(item["title"]), "address": item.get("addr1") or None,
                 "start_date": start.isoformat(), "end_date": end.isoformat(),
                 "lat": item["lat"], "lng": item["lng"], "distance_m": item["distance_m"],
+                "image_url": _event_image_url(item),
             })
     return result

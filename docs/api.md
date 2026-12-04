@@ -1307,5 +1307,5 @@ curl "http://127.0.0.1:8000/api/places/nearby?lat=37.5445&lng=127.0557&radius_m=
 
 사용자가 주변 행사를 조회할 때 `{"lat": 37.54, "lng": 127.05}`를 보낸다. 좌표는 소수점 셋째 자리로 반올림해 한국관광공사 TourAPI 조회에만 쓰고 땅콩 서버에 저장하지 않는다. 반경 5km에서 진행 중이거나 7일 안에 시작하는 일정 중 시작일과 종료일이 확인된 행사만 반환한다.
 
-- 응답은 `items`, `source_url`, `status`다. 항목은 `id`, `name`, `address`, `start_date`, `end_date`, `lat`, `lng`, `distance_m`을 담는다.
+- 응답은 `items`, `source_url`, `status`다. 항목은 `id`, `name`, `address`, `start_date`, `end_date`, `lat`, `lng`, `distance_m`, `image_url`을 담는다. `image_url`은 한국관광공사 대표 이미지의 HTTPS 주소 또는 `null`이다.
 - `TOUR_API_SERVICE_KEY`가 없거나 오프라인 설정이면 `unconfigured`, 제공처 조회가 실패하면 `unavailable`과 공식 행사 일정 링크를 반환한다.

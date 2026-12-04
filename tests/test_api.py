@@ -326,7 +326,7 @@ def test_discovery_shows_dated_nearby_events_and_excludes_expired_events(monkeyp
     def response(url, **_):
         assert url.endswith("/locationBasedList2")
         rows = [
-            {**base, "contentid": "11", "title": "진행 중 전시"},
+            {**base, "contentid": "11", "title": "진행 중 전시", "firstimage2": "http://tong.visitkorea.or.kr/example.jpg"},
             {**base, "contentid": "12", "title": "지난 행사", "eventenddate": yesterday},
             {**base, "contentid": "13", "title": "먼 행사", "mapy": "36"},
             {**base, "contentid": "14", "title": "취소 행사", "progresstype": "취소"},
@@ -338,3 +338,4 @@ def test_discovery_shows_dated_nearby_events_and_excludes_expired_events(monkeyp
     monkeypatch.setattr(nearby_events, "get_with_retry", response)
     result = nearby_events.discover(37.54, 127.05, "test")
     assert [(item["id"], item["end_date"]) for item in result["items"]] == [("11", today.isoformat())]
+    assert result["items"][0]["image_url"] == "https://tong.visitkorea.or.kr/example.jpg"
