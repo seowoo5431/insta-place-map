@@ -74,6 +74,7 @@ from .services import (
     place_analysis_jobs,
     recommender,
     route_planner,
+    venue_menus,
     venue_photos,
 )
 from .services.tags import normalize_tags
@@ -213,6 +214,10 @@ def place_view(place: dict[str, Any], photos: list[dict[str, Any]] | None = None
     """
     view = {key: value for key, value in place.items() if key != "owner_id"}
     view["menus"] = extractor.stored_post_menus(place)
+    if not view["menus"]:
+        public_menu = venue_menus.public_menu(place)
+        if public_menu:
+            view["menus"], view["menu_source"] = public_menu
     view["has_coords"] = place.get("lat") is not None and place.get("lng") is not None
     view["coord_label"] = geocode.format_coord(place.get("lat"), place.get("lng"))
     # 길찾기 딥링크(카카오·네이버). 좌표가 없으면 None → 버튼을 숨긴다.

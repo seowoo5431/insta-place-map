@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
@@ -10,6 +10,59 @@ SAMPLE_CAPTION = """📍성수동 어니언 성수
 오래된 공장을 고친 카페예요. 팡도르가 시그니처!
 메뉴: 팡도르 7,000원 / 아메리카노 6,000원
 #성수카페 #데이트 #분위기좋은카페"""
+
+
+def test_saved_place_receives_only_unambiguous_public_menu(client, monkeypatch, tmp_path):
+    import csv
+    import gzip
+
+    from app.services import venue_menus
+
+    path = tmp_path / "menus.csv.gz"
+    with gzip.open(path, "wt", encoding="utf-8", newline="") as source:
+        writer = csv.writer(source)
+        writer.writerow(["구분", "업소명", "주소", *(
+            f"착한가격메뉴 {field}{number}" for number in range(1, 5) for field in ("품목", "가격")
+        )])
+        writer.writerow(["외식업", "한길 식당", "서울특별시 종로구 창경궁로35길 3 (혜화동) 1층",
+                         "순대국밥", "10,000원", "커피", "변동", "국수", "8000", "국수", "9000"])
+        writer.writerow(["외식업", "다른 가게", "서울특별시 종로구 창경궁로35길 3", "커피", "5000"])
+        writer.writerow(["외식업", "두 지점", "서울특별시 종로구 창경궁로35길 15 1층", "커피", "5000"])
+        writer.writerow(["외식업", "두 지점", "서울특별시 종로구 창경궁로35길 15 2층", "커피", "7000"])
+    monkeypatch.setattr(venue_menus, "SNAPSHOT_PATH", path)
+    monkeypatch.setattr(venue_menus, "SNAPSHOT_DATE", date.today())
+
+    address = "서울 종로구 창경궁로35길 3"
+    saved = client.post("/api/places", json={
+        "name": "한길식당", "address": address, "source_url": "https://www.instagram.com/p/menu/",
+    }).json()
+    path = f"/api/places/{saved['id']}"
+    expected = [{"name": "순대국밥", "price": 10000}]
+    assert client.get(path).json()["menus"] == expected
+    listed = next(place for place in client.get("/api/places").json()["items"] if place["id"] == saved["id"])
+    assert listed["menus"] == expected
+    assert listed["menu_source"] == {
+        "label": "행정안전부 착한가격업소", "url": venue_menus.SOURCE_URL, "as_of": date.today().isoformat(),
+    }
+
+    for name, other_address in (
+        ("비슷한 식당", address), ("한길식당", address + "0"), ("한길식당", address + " 2층"),
+        ("두 지점", "서울 종로구 창경궁로35길 15"),
+    ):
+        mismatch = client.post("/api/places", json={"name": name, "address": other_address}).json()
+        assert mismatch["menus"] == []
+        assert "menu_source" not in mismatch
+
+    saved_post = client.post("/api/places", json={
+        "name": "한길식당", "address": address, "source_url": "https://www.instagram.com/p/menu/",
+        "source_text": "순대국밥 11,000원", "menus": [{"name": "순대국밥", "price": 11000}],
+    }).json()
+    assert saved_post["menus"] == [{"name": "순대국밥", "price": 11000}]
+    assert "menu_source" not in saved_post
+
+    monkeypatch.setattr(venue_menus, "SNAPSHOT_DATE", date.today() - timedelta(days=venue_menus.MAX_AGE_DAYS + 1))
+    assert client.get(path).json()["menus"] == []
+    assert "menu_source" not in client.get(path).json()
 
 
 @pytest.mark.parametrize(("google_name", "ambiguous", "has_photos", "expected"), [

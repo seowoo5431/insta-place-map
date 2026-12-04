@@ -440,6 +440,10 @@ curl "http://127.0.0.1:8000/api/recommendations?mood=sweet&limit=2"
 
 상호 끝의 `점` 표기 차이는 주소가 같고 후보가 하나일 때만 허용한다.
 
+저장 장소에 표시할 메뉴가 비어 있으면 행정안전부 착한가격업소 등록현황에서 메뉴명과 원화 가격을 보강한다. 음식점·카페의 상호와 도로명 주소를 대조해 지점이 하나로 확인될 때만 `menus`에 넣고, `menu_source`에 `label`, `url`, `as_of`(원본 기준일)를 함께 전달한다. 불일치하거나 가격이 없거나 서로 다른 가격으로 등재된 항목은 표시하지 않는다. 저장된 메뉴와 메모는 변경하지 않는다. 외부 요청 없이 서버에 포함된 분기 자료를 읽으며, 수록 시점이 183일을 지나면 가격을 숨긴다.
+
+분기 자료를 갱신할 때는 [공공데이터포털의 최신 CSV](https://www.data.go.kr/data/15172358/fileData.do)에서 외식업의 `구분`, `업소명`, `주소`, `착한가격메뉴 품목1~4`, `착한가격메뉴 가격1~4` 열만 UTF-8 CSV로 남긴 뒤 gzip으로 압축한다. `app/resources/fair_price_menus_YYYYMMDD.csv.gz`와 서비스의 `SNAPSHOT_DATE`를 같은 기준일로 교체한다.
+
 서버 키 `GOOGLE_PLACES_SERVER_KEY`는 Places API (New)로 제한하고, 브라우저 키 `GOOGLE_PLACES_WIDGET_KEY`는 운영 서비스 도메인과 Maps JavaScript API·Places UI Kit로 제한한다. 두 키가 모두 있어야 자동 사진을 조회한다.
 
 `POST /api/place-analysis-jobs`로 링크를 접수하고 `GET /api/place-analysis-jobs/{id}`로 결과를 조회한다. 지도 제공자가 이름·주소·정확한 좌표를 확인한 단일 장소만 자동 저장한다. `manual_save: true` 요청은 사용자 확인 뒤에 저장한다.
