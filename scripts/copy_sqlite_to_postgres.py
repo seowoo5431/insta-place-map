@@ -12,6 +12,7 @@ issue #3의 "SQLite → Postgres 마이그레이션" 중 **데이터 승계** �
   `--owner-provider-sub`·`--owner-email`로 `provider`(`local` 기본) 사용자를 새로 만든다.
 - `--dry-run`: 읽은 행 수만 세고 DB는 건드리지 않는다.
 - 같은 id가 이미 있으면 건너뛴다(여러 번 돌려도 안전).
+- iOS 분석 알림의 발송 대기열은 임시 기기 데이터라 복사하지 않는다.
 """
 
 from __future__ import annotations

@@ -167,6 +167,10 @@ class PlaceAnalysisJobCreate(BaseModel):
         return value
 
 
+class ShareExtensionRegistration(BaseModel):
+    push_token: str | None = Field(default=None, pattern=r"^(?:Expo|Exponent)PushToken\[[A-Za-z0-9_-]{1,128}\]$", max_length=150)
+
+
 class PlaceAnalysisJobRetry(BaseModel):
     model_config = ConfigDict(extra="ignore")
     text: str | None = Field(default=None, max_length=8000)

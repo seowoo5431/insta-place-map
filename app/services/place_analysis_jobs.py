@@ -13,7 +13,7 @@ from pydantic import ValidationError
 
 from .. import db
 from ..models import PlaceCreate
-from . import ai_extractor, extractor, geocode
+from . import ai_extractor, analysis_push, extractor, geocode
 
 _WORKER: threading.Thread | None = None
 _STOP = threading.Event()
@@ -263,7 +263,9 @@ def recover_running() -> None:
 
 def _worker() -> None:
     while not _STOP.is_set():
-        if not run_one():
+        analyzed = run_one()
+        delivered = analysis_push.deliver_one()
+        if not analyzed and not delivered:
             _WAKE.wait(1)
             _WAKE.clear()
 

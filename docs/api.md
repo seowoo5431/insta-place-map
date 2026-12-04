@@ -434,7 +434,10 @@ curl "http://127.0.0.1:8000/api/recommendations?mood=sweet&limit=2"
 
 ## 11-1. 공유 링크 분석 작업
 
-`POST /api/place-analysis-jobs`로 링크를 접수하고 `GET /api/place-analysis-jobs/{id}`로 결과를 조회한다. 모바일 공유는 `manual_save: true`로 접수하고, 사용자가 확인 후 저장을 누를 때만 내 지도에 담는다. 옵션이 없는 기존 클라이언트는 지도 제공자가 이름·주소·정확한 좌표를 확인한 단일 장소를 자동 저장할 수 있다. 카카오맵 단축 링크(`kko.to`)는 카카오맵 출처로 분류한다.
+`POST /api/place-analysis-jobs`로 링크를 접수하고 `GET /api/place-analysis-jobs/{id}`로 결과를 조회한다. 지도 제공자가 이름·주소·정확한 좌표를 확인한 단일 장소만 자동 저장한다. `manual_save: true` 요청은 사용자 확인 뒤에 저장한다.
+
+- `POST /api/place-analysis-jobs/ios-share/registration`은 로그인된 iOS 앱에서 `{"push_token": "ExpoPushToken[…]"}` 또는 `{"push_token": null}`을 받고 `{"credential": "…"}`을 돌려준다. 공유 전용 토큰은 30일 동안 유효하고 일반 API에서는 사용할 수 없다.
+- `POST /api/place-analysis-jobs/ios-share`는 공유 전용 Bearer 토큰과 `url`, `text`, `idempotency_key`를 받는다. 신규 접수는 202, 중복은 200이고 본문은 `{"job_id": "paj_…"}`이다. 알림은 기기의 Expo 토큰이 있을 때 대기열에 기록되며, 저장 여부에 따라 다른 문구를 보낸다. 알림에는 공유 문구와 장소명이 들어가지 않는다.
 
 - `result.signals.location_review_reason`은 게시물 주소나 동네가 지도 검색과 충돌하면 `address_conflict`, 지도 장소 ID가 충돌하면 `map_conflict`, 이름이 비슷한 지도 후보가 여러 곳이면 `multiple_matches`다. 분석 작업은 이 경우와 게시물 주소가 여럿인 경우를 `seek_text: true`로 남겨 직접 확인한다.
 

@@ -54,11 +54,13 @@ from .models import (
     RankingSaveRequest,
     ReferralApplyRequest,
     RoutePlanRequest,
+    ShareExtensionRegistration,
     SharedCollectionCreate,
     runnable_input,
 )
 from .services import (
     affiliate,
+    analysis_push,
     billing,
     capture,
     course_recommender,
@@ -890,6 +892,37 @@ def delete_place(place_id: str, ctx: Annotated[auth.AuthContext, Depends(auth_co
 # --------------------------------------------------------------------------- #
 # Durable analysis jobs (local single-worker development mode)
 # --------------------------------------------------------------------------- #
+_SHARE_EXTENSION_ISSUER = "pinmap-ios-share"
+
+
+@app.post("/api/place-analysis-jobs/ios-share/registration")
+def register_ios_share(payload: ShareExtensionRegistration, ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, str]:
+    user = require_user(ctx)
+    now = int(time.time())
+    return {"credential": auth.encode_jwt({
+        "iss": _SHARE_EXTENSION_ISSUER, "sub": user["id"], "iat": now,
+        "exp": now + 30 * 86400, "push": payload.push_token,
+    })}
+
+
+@app.post("/api/place-analysis-jobs/ios-share")
+def create_ios_share(payload: PlaceAnalysisJobCreate, credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)]) -> JSONResponse:
+    if not credentials:
+        raise api_error(401, "unauthorized", "땅콩 앱에서 공유를 먼저 준비해 주세요.")
+    claims = auth.decode_hs256_jwt(credentials.credentials, issuer=_SHARE_EXTENSION_ISSUER)
+    owner = claims.get("sub")
+    if not isinstance(owner, str) or not db.get_user(owner):
+        raise api_error(401, "unauthorized", "땅콩 앱에서 공유를 먼저 준비해 주세요.")
+    if not runnable_input(payload.url, payload.text):
+        raise api_error(400, "empty_input", "공유할 링크나 문구를 찾지 못했어요.")
+    prefix = 'iospush' if claims.get('push') else 'iosshare'
+    key = f"{prefix}_{payload.idempotency_key}"
+    job, duplicate = place_analysis_jobs.create(owner, payload.url, payload.text, key)
+    if push_token := claims.get("push"):
+        analysis_push.enqueue(job["id"], key, push_token)
+    return JSONResponse({"job_id": job["id"]}, status_code=200 if duplicate else 202)
+
+
 @app.post("/api/place-analysis-jobs")
 def create_place_analysis_job(payload: PlaceAnalysisJobCreate, ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> JSONResponse:
     url = (payload.url or "").strip() or None

@@ -12,6 +12,43 @@ SAMPLE_CAPTION = """📍성수동 어니언 성수
 #성수카페 #데이트 #분위기좋은카페"""
 
 
+def test_ios_extension_receipt_and_failure_push(client, monkeypatch):
+    from app import auth, db
+    from app.services import analysis_push, place_analysis_jobs
+
+    user = db.upsert_user("guest", "extension-tester")
+    login = auth.create_access_token(user["id"])["access_token"]
+    base = "/api/place-analysis-jobs/ios-share"
+    registered = client.post(f"{base}/registration", headers={"Authorization": f"Bearer {login}"},
+                             json={"push_token": "ExpoPushToken[test-device]"})
+    assert registered.status_code == 200
+    headers = {"Authorization": f"Bearer {registered.json()['credential']}"}
+    assert client.get("/api/place-analysis-jobs", headers=headers).status_code == 401
+    payload = {"url": "https://www.instagram.com/p/unknown/", "text": "확인할 수 없는 게시물", "idempotency_key": "extension-1"}
+    response = client.post(base, headers=headers, json=payload)
+    assert response.status_code == 202
+    job_id = response.json()["job_id"]
+    assert client.post(base, headers=headers, json=payload).json()["job_id"] == job_id
+    assert not analysis_push.deliver_one()
+
+    def unavailable(**_):
+        raise ValueError("게시물 정보를 읽을 수 없어요.")
+
+    monkeypatch.setattr(place_analysis_jobs.extractor, "extract_place", unavailable)
+    assert place_analysis_jobs.run_one()
+    pushes = []
+
+    def send(_, *, json, **kwargs):
+        pushes.append(json)
+        return type("Accepted", (), {"status_code": 200})()
+
+    monkeypatch.setattr(analysis_push, "post_with_retry", send)
+    assert analysis_push.deliver_one()
+    assert not analysis_push.deliver_one()
+    assert [item["title"] for item in pushes] == ["장소를 저장하지 못했어요"]
+    assert pushes[0]["data"]["url"] == f"pinmap://analysis/{job_id}"
+
+
 @pytest.mark.parametrize(("url", "resolved", "platform"), [
     ("https://vm.tiktok.com/ZShare/", "https://www.tiktok.com/@reviewer/video/12345?utm_source=share", "tiktok"),
     ("https://vt.tiktok.com/ZPhoto/", "https://www.tiktok.com/@reviewer/photo/54321", "tiktok"),

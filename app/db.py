@@ -835,6 +835,7 @@ def reset_db() -> None:
     if database_url():
         with get_conn() as conn:
             for table in (
+                "analysis_push_deliveries",
                 "place_analysis_jobs",
                 "places",
                 "shared_collections",
@@ -3007,6 +3008,12 @@ CREATE TABLE IF NOT EXISTS place_analysis_jobs (
 );
 CREATE INDEX IF NOT EXISTS idx_place_analysis_jobs_owner_created ON place_analysis_jobs(owner_scope, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_place_analysis_jobs_status ON place_analysis_jobs(status, created_at);
+CREATE TABLE IF NOT EXISTS analysis_push_deliveries (
+    job_id TEXT NOT NULL REFERENCES place_analysis_jobs(id) ON DELETE CASCADE,
+    receipt_id TEXT NOT NULL, push_token TEXT NOT NULL, next_attempt INTEGER NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (job_id, receipt_id)
+);
+CREATE INDEX IF NOT EXISTS idx_analysis_push_due ON analysis_push_deliveries(next_attempt);
 """
 
 def _init_analysis_jobs(conn: Connection) -> None:
