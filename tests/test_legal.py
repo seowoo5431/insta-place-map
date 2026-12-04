@@ -87,6 +87,7 @@ def test_support_page_has_how_to_faq_and_account_deletion(client):
     assert "이렇게 써요" in body
     assert "자주 묻는 질문" in body
     assert "근처 알림이 오지 않아요" in body
+    assert 'href="https://heyyumi.ai/">헤이유미</a>' in body
     assert "계정 삭제" in body and "DELETE /api/auth/me" in body
     assert f'href="mailto:{legal.CONTACT_EMAIL}"' in body
     assert 'href="http://testserver/privacy"' in body

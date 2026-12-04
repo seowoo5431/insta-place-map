@@ -485,6 +485,11 @@ def render_support_page(base_url: str) -> str:
   <p>카카오맵·네이버지도 앱이 설치되어 있으면 앱으로, 없으면 웹 지도로 열립니다. 예약 링크에는 <strong>제휴</strong> 라벨이 붙고 예약과 가격은 해당 서비스가 처리합니다.</p>
 </div>
 
+<div class="faq">
+  <h3>메뉴와 가격은 어디서 가져오나요?</h3>
+  <p>매장 메뉴와 가격에는 <a href="https://heyyumi.ai/">헤이유미</a>에서 실시간으로 조회한 정보가 포함될 수 있습니다. 착한가격업소 메뉴는 <a href="https://www.data.go.kr/data/15172358/fileData.do">행정안전부 공개 자료</a>에서 가져옵니다.</p>
+</div>
+
 <h2 id="delete">3. 계정 삭제</h2>
 <ul>
   <li>앱의 <strong>계정 삭제</strong> 메뉴에서 시작하면 계정과 저장한 장소·공유 링크가 즉시 지워집니다(메뉴가 없는 빌드는 아래 방법).</li>
