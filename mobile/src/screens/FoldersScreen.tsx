@@ -146,7 +146,7 @@ export function FoldersScreen({ api, onClose, onSelectPlace, onOpenSharedFolder,
       const copied = await writeClipboard(loadClipboardWriter, result.join_text ?? result.share_text);
       hapticLight('success');
       if (copied) setNotice('공유 링크를 복사했어요. 받은 친구는 같은 폴더에 함께 담을 수 있어요.');
-      await Share.share({ message: result.share_text });
+      await Share.share({ message: result.join_text ?? result.share_text });
     });
   }
 

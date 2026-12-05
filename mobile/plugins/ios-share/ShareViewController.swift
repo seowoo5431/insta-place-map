@@ -141,7 +141,7 @@ final class ShareViewController: UIViewController {
         let alert = UIAlertController(
           title: "어느 폴더에 담을까요?",
           message: "지금 고르면 분석이 끝난 뒤 그 폴더에 담아요.",
-          preferredStyle: .actionSheet
+          preferredStyle: .alert
         )
         alert.addAction(UIAlertAction(title: "폴더 없이 보내기", style: .cancel) { _ in
           continuation.resume(returning: nil)
