@@ -490,8 +490,11 @@ def test_theme_chip_creates_party_without_any_input(client, login, bearer):
     assert body["theme"] == "여행"
 
     listing = client.get("/api/parties", headers=headers).json()["items"]
-    assert [item["theme"] for item in listing] == [None, "여행"]
-    assert listing[1]["title"] == "여행 파티"
+    by_id = {item["id"]: item for item in listing}
+    assert set(by_id) == {auto["id"], body["id"]}
+    assert by_id[auto["id"]]["theme"] is None
+    assert by_id[body["id"]]["theme"] == "여행"
+    assert by_id[body["id"]]["title"] == "여행 파티"
 
 
 def test_party_theme_must_be_one_of_six(client, login, bearer):

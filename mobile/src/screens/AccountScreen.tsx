@@ -9,6 +9,7 @@ import {
   ScrollView,
   Share,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   View,
@@ -21,6 +22,7 @@ import type { ApiClient } from '../api/client';
 import type { AuthUser, MeResponse, PlaceStats, ReferralSummary } from '../api/types';
 import { LegalLinks } from '../components/LegalLinks';
 import { PressableScale } from '../components/PressableScale';
+import { useMotionSettings } from '../hooks/useMotionSettings';
 import { useSheetAnimation } from '../hooks/useSheetAnimation';
 import { providerLabel } from '../services/authProviders';
 import { loadClipboardWriter } from '../services/clipboardNative';
@@ -40,6 +42,9 @@ export interface AccountScreenProps {
   priceLabel: string;
   onClose: () => void;
   onOpenAdFree: () => void;
+  onOpenGuide: () => void;
+  onEnableAnalysisAlerts?: () => void;
+  analysisAlertsEnabled?: boolean;
   /** iOS Modal 이 완전히 닫힌 뒤(계정 → 광고 제거 시트로 한 박자 늦게 넘길 때). */
   onDismiss?: () => void;
   onSignOut: () => Promise<void>;
@@ -50,7 +55,7 @@ export interface AccountScreenProps {
 }
 
 /**
- * 계정 관리 시트 (issue #4) — iOS 설정 스타일 그룹 목록.
+ * 앱 사용법, 화면 모션, 계정 관리를 모아 둔 설정 화면.
  *
  * 카드를 흩어 놓는 대신 **한 덩어리의 그룹**으로 묶는다: 내 정보(프로필·통계) →
  * 추천코드(복사·공유·친구 코드 등록) → 앱(광고 제거) → 약관 → 계정(로그아웃·삭제).
@@ -65,12 +70,16 @@ export function AccountScreen({
   priceLabel,
   onClose,
   onOpenAdFree,
+  onOpenGuide,
+  onEnableAnalysisAlerts,
+  analysisAlertsEnabled,
   onDismiss,
   onSignOut,
   onDeleteAccount,
   onUserLoaded,
 }: AccountScreenProps) {
   const insets = useSafeAreaInsets();
+  const motion = useMotionSettings();
   const [me, setMe] = useState<MeResponse | null>(null);
   const [signingOut, setSigningOut] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -214,10 +223,10 @@ export function AccountScreen({
         <Animated.View style={[styles.sheet, shadow.floating, sheetStyle, { paddingBottom: insets.bottom + spacing.lg }]}>
           <View style={styles.handle} />
           <View style={styles.header}>
-            <Text style={styles.headerTitle}>계정</Text>
+            <Text style={styles.headerTitle}>설정</Text>
             <PressableScale
               accessibilityRole="button"
-              accessibilityLabel="계정 화면 닫기"
+              accessibilityLabel="설정 닫기"
               onPress={onClose}
               style={styles.closeButton}
             >
@@ -226,6 +235,30 @@ export function AccountScreen({
           </View>
 
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+            <View style={styles.groupWrap}>
+              <Text style={styles.groupTitle}>앱 사용</Text>
+              <View style={styles.group}>
+                <SettingsRow icon="help-circle-outline" title="사용법" chevron onPress={onOpenGuide} />
+                {onEnableAnalysisAlerts ? <>
+                  <View style={styles.separator} />
+                  <SettingsRow icon="notifications-outline" title="공유 결과 알림" value={analysisAlertsEnabled ? '켜짐' : '켜기'}
+                    disabled={analysisAlertsEnabled} onPress={onEnableAnalysisAlerts} />
+                </> : null}
+                <View style={styles.separator} />
+                <View style={styles.row}>
+                  <Ionicons name="sparkles-outline" size={19} color={colors.inkSoft} />
+                  <Text style={styles.rowTitle}>화면 모션</Text>
+                  <Switch
+                    accessibilityLabel={motion.systemReduceMotion ? '화면 모션, 기기의 동작 줄이기가 켜져 있어요' : '화면 모션'}
+                    value={motion.animated}
+                    disabled={!motion.ready || motion.systemReduceMotion}
+                    onValueChange={motion.toggle}
+                  />
+                </View>
+              </View>
+            </View>
+            <Text style={styles.groupTitle}>내 계정</Text>
+
             {/* ── 내 정보 ─────────────────────────────────────────── */}
             <View style={styles.group}>
               <View style={styles.profile}>

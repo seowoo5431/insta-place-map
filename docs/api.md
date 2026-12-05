@@ -171,10 +171,11 @@ UI가 필터·태그·기분 칩을 그릴 때 쓰는 메타데이터.
 | `tag` | – | 태그 하나. `전체`/생략이면 전체 |
 | `status` | – | `before` \| `visited` |
 | `category` | – | 카테고리 |
-| `q` | – | 통합 검색: 이름·동네·주소·한줄 메모·소개·**AI 요약**·태그·**원본 링크** 부분일치 |
+| `q` | – | 이름·동네·주소·한줄 메모·소개·AI 요약·태그·원본 링크·메뉴·업종·역 이름을 검색. 공백으로 나눈 단어가 같은 장소의 서로 다른 항목에 있어도 찾는다. |
 | `sort` | `recent` | `recent` \| `rating` \| `name` \| `near`(가까운 순) |
 | `lat`·`lng` | – | `sort=near`일 때 필수. 현재 위치 또는 지도 중심 좌표(계산에만 쓰고 저장·응답에 넣지 않는다) |
 | `limit` | 200 | 1~500 |
+| `offset` | – | 페이지 시작 위치. 첫 페이지는 `0`을 보낸다. |
 
 ```bash
 curl "http://127.0.0.1:8000/api/places?tag=데이트&sort=rating"
@@ -187,6 +188,8 @@ curl "http://127.0.0.1:8000/api/places?sort=near&lat=37.5445&lng=127.0557"
 ```json
 { "items": [ /* Place */ ], "total": 3, "filters": { "tag": "데이트", "status": null, "category": null, "q": null, "sort": "rating" } }
 ```
+
+`offset`을 보낸 요청에만 `next_offset`이 붙는다. 같은 필터와 정렬로 다음 위치를 요청한다. 마지막 페이지에서는 `null`이다. `total`은 해당 응답에 포함된 항목 수다.
 
 ## 4. `POST /api/places` → 201
 
@@ -203,6 +206,7 @@ curl -X POST http://127.0.0.1:8000/api/places -H 'Content-Type: application/json
 - `name`만 필수. 좌표를 주지 않으면 서버가 `region`으로 지오코딩을 시도한다(실패 허용).
 - `tags`는 자유 태그다. 12자를 넘거나 중복인 값만 조용히 버린다(최대 8개).
 - 카테고리 기본값은 `기타`, 상태 기본값은 `before`.
+- 지도 검색에서 `?reuse_existing=true`를 보내면 로그인 또는 게스트 계정의 정확 좌표·주소가 있는 장소를 중복 저장하지 않는다. 지도 업체 ID 또는 상호와 전체 주소가 일치하면 기존 `Place`를 200으로 반환하고, 새 장소는 201로 반환한다.
 
 ## 5. `GET /api/places/{id}`
 
@@ -236,7 +240,9 @@ curl -X PATCH http://127.0.0.1:8000/api/places/pl_9f3a1c2e -H 'Content-Type: app
 링크와/또는 캡션(본문)으로 장소 초안을 만든다. 저장은 하지 않는다(`save=true`면 저장까지).
 
 지원 출처(`source_platform`): `instagram` · `youtube`(쇼츠 포함) · `naver_blog` · `kakao_map` ·
-`naver_map` · `tiktok` · `web`. 링크 없이 캡션만 주면 `none`이다.
+`naver_map` · `tiktok` · `facebook` · `threads` · `x` · `google_map` · `web`. 링크 없이 캡션만 주면 `none`이다.
+
+틱톡 영상·사진과 단축 링크는 공개 게시물로 풀린 뒤 공개 설명을 읽는다. 페이스북·스레드·X는 접근 가능한 공개 설명을 읽는다. 구글 지도는 장소명이나 공개 메타 정보를 읽고 지도 화면의 중심 좌표를 가게 위치로 사용하지 않는다. 게시물 설명을 읽지 못하면 함께 받은 캡션으로 시도한다. 장소명을 확보하지 못하면 `seek_text: true`로 남겨 자동 저장하지 않는다. 게시물에 다른 주소가 여럿 있으면 `signals.multiple_addresses`를 표시하고 위치를 검토한다. 네이티브 공유에 지원 플랫폼 링크가 여러 개 있으면 사용자가 분석할 링크를 고른다.
 
 ```bash
 curl -X POST http://127.0.0.1:8000/api/places/extract -H 'Content-Type: application/json' -d '{
@@ -297,7 +303,7 @@ curl -X POST http://127.0.0.1:8000/api/places/extract -H 'Content-Type: applicat
 | 필드 | 의미 |
 |---|---|
 | `source_platform` / `source_label` | 출처 키와 사람이 읽는 이름(응답 최상위·`draft`·`signals`에 모두 있다) |
-| `fetched_source` | `instagram_og` \| `youtube_og` \| `youtube_oembed` \| `naver_blog_og` \| `map_page` \| `web_jsonld` \| `web_og` \| `*_blocked`/`*_partial`/`*_failed` \| `none` |
+| `fetched_source` | `instagram_structured` \| `instagram_og` \| `youtube_og` \| `youtube_oembed` \| `naver_blog_og` \| `map_page` \| `web_jsonld` \| `web_og` \| `*_blocked`/`*_partial`/`*_failed` \| `none` |
 | `name_source` | `marker` \| `json_ld` \| `map_search` \| `map_page` \| `blog_title` \| `video_title` \| `ai` \| `label` \| `bracket` \| `quote` \| `region_first` \| `first_line` \| `hashtag` \| `fallback` |
 | `ai_attempted` / `ai_used` | 애매해서 AI를 시도했는지 / 응답을 받아 초안을 보완했는지. 확실한 캡션은 둘 다 `false`(0원) |
 | `ai_model` / `ai_matched_place` | 보완에 쓴 모델 이름(기본 `gpt-4o-mini`) / 읽은 이름으로 로컬 검색에서 `exact` 좌표를 찾았는지 |
@@ -320,7 +326,7 @@ curl -X POST http://127.0.0.1:8000/api/places/extract -H 'Content-Type: applicat
 | 인스타그램 | `https://www.instagram.com/{p\|reel\|tv}/{code}/`, 추적 쿼리 제거 | `og:description`(캡션) | 로그인 벽이면 캡션 붙여넣기 안내 |
 | 유튜브·쇼츠 | `https://www.youtube.com/watch?v={id}` (`youtu.be`·`/shorts/`·`/live/` 포함) | 제목 + `shortDescription`, 메타가 비면 공식 [oEmbed](https://www.youtube.com/oembed) (`title`·`author_name`) | `#쇼츠`·`구독`·`좋아요`·타임스탬프 줄 제거. oEmbed는 4xx를 재시도하지 않고(`get_with_retry`), `GEOCODE_PROVIDER=offline`에서는 호출하지 않는다 |
 | 네이버 블로그 | `https://blog.naver.com/{id}/{logNo}` (`m.`·`PostView.naver` 정규화) | `og:title`·`og:description` + 본문·해시태그 | 본문을 못 읽으면 글 붙여넣기 안내 |
-| 카카오맵·네이버 지도 | `place.map.kakao.com/{id}`, `map.naver.com/p/entry/place/{id}` | 장소 페이지 메타 + 링크의 `kakao:{id}`/`naver:{id}` | 장소 검색 API로 이름·주소·좌표를 `exact`로 확정. `naver.me` 단축 링크는 리다이렉트된 URL로 다시 판별 |
+| 카카오맵·네이버 지도 | `place.map.kakao.com/{id}`, `map.naver.com/p/entry/place/{id}`, `map.naver.com/p/search/{상호 주소}` | 장소 링크의 ID, 또는 검색 링크에 적힌 상호와 주소 | 검색 링크는 상호와 주소가 맞는 지점 하나를 확인했을 때만 정확한 좌표를 쓴다. 자동 저장에는 확인된 장소 ID가 필요하다. `naver.me` 단축 링크는 리다이렉트된 URL로 다시 판별한다. |
 | 일반 웹 | 추적 쿼리 제거 | `application/ld+json`(`Restaurant`·`LocalBusiness`·`CafeOrCoffeeShop`·`Place`) → og → 본문의 주소·메뉴 줄 | 구조화 데이터가 없으면 신뢰도가 낮게 남고 `needs_review`로 표시 |
 
 링크에 좌표가 찍힌 공유(`map.kakao.com/link/map/이름,37.5,127.0`)는 그 좌표를 `exact`로 쓴다.
@@ -430,6 +436,45 @@ curl "http://127.0.0.1:8000/api/recommendations?mood=sweet&limit=2"
 정책 페이지는 로그인 없이 열리고(`Cache-Control: public, max-age=600`), 심사용 URL 은 배포 도메인 그대로 쓴다:
 `https://<도메인>/privacy` · `/terms` · `/support`([`app/legal.py`](../app/legal.py), 절차는 [`release-checklist.md`](release-checklist.md) 2장).
 
+## 11-1. 공유 링크 분석 작업
+
+공개 게시물에서 그 플랫폼의 이미지 CDN 주소를 확인하면 추출 초안과 `Place`의 `source_photo_url`로 전달한다. `photos`는 사용자가 올린 사진이고, 게시물 사진은 두 필드가 섞이지 않도록 별도로 전달한다. `POST /api/places/{id}/source-photo`로 이전에 저장한 본인 장소의 게시물 사진을 조회하고 보강할 수 있다. 결과는 `{"source_photo_url": null}` 또는 검증한 HTTPS 주소이며, 대상 장소가 없으면 404다. 공유 게시물 메뉴는 캡션이나 공개 본문에서 이름과 가격이 함께 확인된 항목만 반환한다.
+
+`GET /api/places/{id}/venue-photo`는 본인 지도에 저장한 장소의 매장 사진을 Google Places에서 조회한다. 상호와 주소로 지점 하나가 확인되고 사진이 있을 때 `{"photo_path": "/venue-photos/서명된경로"}`를 반환한다. 상호·도로명 건물번호가 같고 정확 좌표가 35m 이내면 한쪽에만 붙은 건물명이나 1층 표기도 허용한다. 완전히 일치한 주소를 먼저 사용한다.
+
+연결할 사진이 없거나 지점이 모호하면 `{"photo_path": null}`을 반환한다. 지도 지점의 `include_photo=true`도 같은 규칙을 쓴다. 저장 장소가 없거나 다른 사용자의 장소면 404다. 모바일은 같은 API 서버의 `photo_path`를 열어 사진과 필수 출처를 표시한다. 경로는 발급 후 10분간 쓸 수 있다. 사진은 저장 장소의 DB에 복사하지 않는다.
+
+`GET /api/places/{id}/venue-menu`는 본인 지도에서 카페·맛집·술집의 메뉴를 열 때만 헤이유미를 조회한다. 운영 서버에 `HEYYUMI_API_KEY`를 등록해야 한다. 상호와 도로명 주소로 지점이 하나일 때만 사용한다. 정확 좌표가 있으면 제공처 좌표와 150m 이내여야 한다. 도로명 건물번호·층·호수를 대조하며, 저장 주소에 층이 생략됐을 때는 같은 번지의 1층 표기를 허용한다. 확인일이 90일을 넘은 매장, 폐업 가능성이 있는 매장, 가격이 없거나 모호하거나 충돌하는 메뉴는 제외한다.
+
+응답은 `{"venue_menu": {"menus": [{"name": "쌀소금빵", "price": 2600}], "menu_source": {"label": "헤이유미", "url": "https://heyyumi.ai/places/매장ID", "as_of": "2026-10-29"}}}` 또는 `{"venue_menu": null}`이다. `as_of`는 제공처의 매장 확인일이다. 다른 사용자의 장소는 404다. API 키가 없거나 외부 조회가 실패하면 앱은 기존 저장 메뉴와 공공 메뉴를 계속 표시한다. 응답은 캐시하지 않고 메뉴·가격을 DB에 저장하지 않는다. `GET /api/places/map-symbol`에 `include_menu=true`를 붙이면 확인된 지도 지점에 한해 같은 `venue_menu`를 요청한다.
+
+상호 끝의 `점` 표기 차이와 도로명 주소 뒤에 붙은 법정동 표기 차이는 지점이 하나일 때만 허용한다. 공공 메뉴도 같은 주소에서 후보가 하나일 때 생략된 지점·업종 표기를 보완한다. 건물번호, 건물동, 층, 호는 지점 구분에 사용한다.
+
+`GET /api/places/map-symbol?q=장소명&lat=37.587&lng=127.001`은 누른 지점의 이름과 좌표를 [소상공인시장진흥공단 상가정보](https://www.data.go.kr/data/15083033/fileData.do)와 [건강보험심사평가원 병의원·약국 자료](https://www.data.go.kr/data/15051059/fileData.do)의 2026년 3분기 자료와 대조한다. 좌표 100m 이내에서 이름이 일치하는 주소가 하나일 때 `place`에 공개 자료의 이름·주소·좌표·업종·`source_url`과 확인된 전화번호·메뉴를 반환한다. 자료에 전화번호가 있는 병의원·약국은 저장 장소 응답에도 선택 항목 `phone`을 포함한다. 이미 내 지도에 있으면 `saved`에 기존 장소를 담는다. 미확인·동명이점이면 `place`와 `saved`는 `null`이다. `include_photo=true`는 미저장 장소의 매장 사진을 따로 확인하고 `photo_path`에 서명된 사진 경로를 돌려준다. 기본 조회는 Google 사진 검색을 호출하지 않는다.
+
+`POST /api/places/map-symbol`은 로그인·게스트 사용자에게 `q`, `lat`, `lng`, 카드에 표시한 `name`과 `address`를 받아 지점을 다시 확인한다. 지점이 달라졌거나 확인되지 않으면 409를 반환한다. 확인한 장소를 저장하면 `{"place": Place, "created": true}`를 반환하고, 같은 장소에 대한 재요청은 기존 장소와 `created: false`를 반환한다.
+
+저장 장소에 표시할 메뉴가 비어 있으면 행정안전부 착한가격업소 등록현황에서 메뉴명과 원화 가격을 보강한다. 음식점·카페의 상호와 도로명 주소를 대조해 지점이 하나로 확인될 때만 `menus`에 넣고, `menu_source`에 `label`, `url`, `as_of`(원본 기준일)를 함께 전달한다. 불일치하거나 가격이 없거나 서로 다른 가격으로 등재된 항목은 표시하지 않는다. 저장된 메뉴와 메모는 변경하지 않는다. 외부 요청 없이 서버에 포함된 분기 자료를 읽으며, 수록 시점이 183일을 지나면 가격을 숨긴다.
+
+`GET /api/health`의 `menu_catalog`로 기준일(`as_of`), 경과 일수(`age_days`), 색인된 상호·주소 조합 수(`entries`), 실제 표시 가능 여부(`available`)를 확인한다.
+
+분기 자료를 갱신할 때는 [공공데이터포털의 최신 CSV](https://www.data.go.kr/data/15172358/fileData.do)에서 외식업의 `구분`, `업소명`, `주소`, `착한가격메뉴 품목1~4`, `착한가격메뉴 가격1~4` 열만 UTF-8 CSV로 남긴 뒤 gzip으로 압축한다. `app/resources/fair_price_menus_YYYYMMDD.csv.gz`와 서비스의 `SNAPSHOT_DATE`를 같은 기준일로 교체한다.
+
+서버 키 `GOOGLE_PLACES_SERVER_KEY`는 Places API (New)로 제한하고, 브라우저 키 `GOOGLE_PLACES_WIDGET_KEY`는 운영 서비스 도메인과 Maps JavaScript API·Places UI Kit로 제한한다. 두 키가 모두 있어야 자동 사진을 조회한다.
+
+`POST /api/place-analysis-jobs`로 링크를 접수하고 `GET /api/place-analysis-jobs/{id}`로 결과를 조회한다. 지도 제공자가 이름·주소·정확한 좌표를 확인한 단일 장소만 자동 저장한다. `manual_save: true` 요청은 사용자 확인 뒤에 저장한다.
+
+- `POST /api/place-analysis-jobs/ios-share/registration`은 로그인된 iOS 앱에서 `{"push_token": "ExpoPushToken[…]"}` 또는 `{"push_token": null}`을 받고 `{"credential": "…"}`을 돌려준다. 공유 전용 토큰은 30일 동안 유효하고 일반 API에서는 사용할 수 없다.
+- `POST /api/place-analysis-jobs/ios-share`는 공유 전용 Bearer 토큰과 `url`, `text`, `idempotency_key`를 받는다. 신규 접수는 202, 중복은 200이고 본문은 `{"job_id": "paj_…"}`이다. 알림은 기기의 Expo 토큰이 있을 때 대기열에 기록되며, 저장 여부에 따라 다른 문구를 보낸다. 알림에는 공유 문구와 장소명이 들어가지 않는다.
+
+- `result.signals.location_review_reason`은 게시물 주소나 동네가 지도 검색과 충돌하면 `address_conflict`, 지도 장소 ID가 충돌하면 `map_conflict`, 이름이 비슷한 지도 후보가 여러 곳이면 `multiple_matches`다. 분석 작업은 이 경우와 게시물 주소가 여럿인 경우를 `seek_text: true`로 남겨 직접 확인한다.
+
+- 자동 저장 결과에는 `saved_place_id`와 `result.saved`(장소), `result.auto_save`가 있다. `created`는 새로 담았고 `existing`은 같은 사용자에게 이미 담긴 장소를 연결했다는 뜻이다.
+- `signals.auto_save_match`는 링크의 장소 ID가 지도 검색 결과와 일치하거나, AI가 읽은 상호가 지도 검색 결과 한 곳과 높은 유사도로 일치했음을 표시한다.
+- 위치를 찾지 못하면 `saved_place_id`는 비어 있고 `result.seek_text`가 `true`다. 후보 확인이 가능한 경우에는 초안을 반환한다. 처리 오류는 작업의 `status: "failed"`로 표시한다.
+- 검토 결과의 `POST /api/place-analysis-jobs/{id}/save`는 기존 저장 장소가 있으면 같은 ID를 돌려준다. 수동 저장과 자동 저장이 겹쳐도 같은 작업에서 핀을 두 개 만들지 않는다.
+- `POST /api/place-analysis-jobs/{id}/retry`에서 바꾼 캡션과 링크로 같은 사용자가 이미 접수한 작업이 있으면 그 작업을 반환한다. 이때 `job.id`는 요청에 사용한 ID와 다를 수 있다.
+
 ## 12. 추출 휴리스틱 요약 (유지보수용)
 
 | 필드 | 근거 |
@@ -502,6 +547,10 @@ AI 호출은 실패·타임아웃(8초)해도 규칙 결과를 그대로 돌려�
 
 설정 여부는 `GET /api/meta.auth_providers`(`{apple, google, kakao, naver}`)로 앱에 알려 준다.
 **키 값 자체는 응답에 나가지 않는다.**
+
+### `GET /api/auth/config`
+
+로그인 전에도 호출할 수 있다. `providers`는 서버의 제공자별 설정 상태다. `client_ids`는 브라우저 인가 URL에 쓸 공개 OAuth 식별자이며, 등록되지 않은 값은 `null`이다. 카카오 공개 식별자는 `PINMAP_PUBLIC_KAKAO_CLIENT_ID`로 별도 지정한다. 서버용 API 키와 OAuth 비밀키는 반환하지 않는다.
 
 ### 14.1 `POST /api/auth/apple`
 
@@ -805,6 +854,13 @@ curl "http://127.0.0.1:8000/api/collections/k4m2nq8p"
 - 같은 링크를 다시 담아도 중복이 생기지 않는다(멱등).
 
 ## 15-3. 근처 장소 조회 (issue #12)
+
+### `POST /api/discover/nearby-events`
+
+사용자가 주변 행사를 조회할 때 `{"lat": 37.54, "lng": 127.05}`를 보낸다. 좌표는 소수점 셋째 자리로 반올림해 한국관광공사 TourAPI 조회에만 쓰고 땅콩 서버에 저장하지 않는다. 반경 5km에서 진행 중이거나 7일 안에 시작하는 일정 중 시작일과 종료일이 확인된 행사만 반환한다.
+
+- 응답은 `items`, `source_url`, `status`다. 항목은 `id`, `name`, `address`, `start_date`, `end_date`, `lat`, `lng`, `distance_m`, `image_url`을 담는다. `image_url`은 한국관광공사 대표 이미지의 HTTPS 주소 또는 `null`이다.
+- `TOUR_API_SERVICE_KEY`가 없거나 오프라인 설정이면 `unconfigured`, 제공처 조회가 실패하면 `unavailable`과 공식 행사 일정 링크를 반환한다.
 
 ### `GET /api/places/nearby`
 
@@ -1285,7 +1341,7 @@ curl "http://127.0.0.1:8000/api/places/nearby?lat=37.5445&lng=127.0557&radius_m=
 | DELETE | `/api/folders/{id}` | `{deleted: true, id}`. 내 지도에 저장한 장소는 유지 |
 | POST | `/api/folders/{id}/places` | `{place_ids: [...]}` 또는 `{place_id}` → 폴더 상세 |
 | DELETE | `/api/folders/{id}/places/{place_id}` | 폴더 상세. 장소는 유지 |
-| POST | `/api/folders/{id}/share` | `{share_code, share_url, deep_link, share_text, place_count, title, emoji}`. 기존 코드 재사용 |
+| POST | `/api/folders/{id}/share` | `{share_code, share_url, deep_link, share_text, place_count, title, emoji}`. 기존 코드 재사용. 공유 문구에는 폴더 이름과 장소 수를 넣고, 이름 끝의 `폴더`는 반복하지 않는다. |
 | DELETE | `/api/folders/{id}/share` | 공유 폐기 후 폴더 상세. 기존 링크는 404 |
 | GET | `/api/shared-folders/{code}` | 공개 `{title, emoji, place_count, items, shared_by: null}` |
 | POST | `/api/shared-folders/{code}/import` | 로그인 필요. `{created_count, skipped_count, total, message, places}` |

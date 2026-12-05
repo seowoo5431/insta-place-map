@@ -1,4 +1,22 @@
-import type { Category, PlacePayload, PlaceSearchItem, SourcePlatform } from '../api/types';
+import type { Category, Place, PlacePayload, PlaceSearchItem, SourcePlatform } from '../api/types';
+import { normalizeForCompare } from './duplicatePlace';
+
+/** 같은 상호와 주소가 확인된 결과에서만 전화번호를 가져온다. */
+export function confirmedPlacePhone(place: Pick<Place, 'name' | 'address'>, items: PlaceSearchItem[]): string | null {
+  const name = normalizeForCompare(place.name);
+  const normalizeAddress = (address: string | null | undefined) => (address ?? '').normalize('NFKC').replace(/\s/g, '').toLowerCase();
+  const address = normalizeAddress(place.address);
+  if (!name || !address) return null;
+  const numbers = new Map<string, string>();
+  for (const item of items) {
+    if (item.precision !== 'exact' || normalizeForCompare(item.name) !== name) continue;
+    if (![item.address, item.road_address].some((candidate) => normalizeAddress(candidate) === address)) continue;
+    const display = item.phone?.trim();
+    const number = display?.replace(/[\s()-]/g, '');
+    if (display && number && /^(?:0\d{8,10}|1\d{7}|\+82\d{8,10})$/.test(number)) numbers.set(number, display);
+  }
+  return numbers.size === 1 ? numbers.values().next().value ?? null : null;
+}
 
 /**
  * 상호명·주소 직접 검색(홈 `+ 담기` → `직접 검색`)에서 쓰는 순수 함수.

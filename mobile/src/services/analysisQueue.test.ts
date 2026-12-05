@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AnalysisQueue, PendingAnalysisShares, analysisPayloadKey, buildAnalysisReviewLink, parseAnalysisReviewLink, type AnalysisStore } from './analysisQueue';
+import { ApiError } from '../api/client';
+import { AnalysisQueue, PendingAnalysisShares, analysisPayloadKey, buildAnalysisReviewLink, hasUnreadAnalysisResult, parseAnalysisReviewLink, type AnalysisStore } from './analysisQueue';
 import { parseSharedIntent } from '../utils/shareInput';
-import type { ExtractResponse, Place, PlaceAnalysisJob, PlacePayload } from '../api/types';
+import type { ExtractResponse, Place, PlaceAnalysisJob, PlacePayload, StartPlaceAnalysisInput } from '../api/types';
 
 function memory(): AnalysisStore & { raw: string | null; failWrites: boolean } {
   return { raw: null, failWrites: false, async read() { return this.raw; }, async write(value) { if (this.failWrites) throw new Error('disk unavailable'); this.raw = value; } };
@@ -13,9 +14,11 @@ const extraction = (seek = false) => ({ draft: { name: '어니언 성수', lat: 
 function harness() {
   const counts = { start: 0, save: 0, create: 0, retry: 0, cancel: 0, notify: 0 };
   const jobs = new Map<string, PlaceAnalysisJob>();
+  const submitted: StartPlaceAnalysisInput[] = [];
   let saved: Place | null = null;
   const api = {
-    async startPlaceAnalysis(input: { url?: string | null; text?: string | null; idempotency_key: string }) {
+    async startPlaceAnalysis(input: StartPlaceAnalysisInput) {
+      submitted.push(input);
       counts.start += 1;
       let job = [...jobs.values()].find((item) => item.idempotency_key === input.idempotency_key);
       if (!job) { job = { id: `aj_${jobs.size + 1}`, idempotency_key: input.idempotency_key, url: input.url ?? null, text: input.text ?? '', status: 'queued', attempts: 0, result: null, error: null, created_at: new Date().toISOString(), updated_at: new Date().toISOString(), saved_place_id: null }; jobs.set(job.id, job); }
@@ -23,7 +26,7 @@ function harness() {
     },
     async listPlaceAnalyses() { return { items: [...jobs.values()], total: jobs.size }; },
     async getPlaceAnalysis(id: string) { return { job: jobs.get(id)! }; },
-    async retryPlaceAnalysis(id: string, text?: string | null) { counts.retry += 1; const job = { ...jobs.get(id)!, text: text ?? jobs.get(id)!.text, status: 'queued' as const, error: null, result: null }; jobs.set(id, job); return { job }; },
+    async retryPlaceAnalysis(id: string, text?: string | null): Promise<{ job: PlaceAnalysisJob }> { counts.retry += 1; const job = { ...jobs.get(id)!, text: text ?? jobs.get(id)!.text, status: 'queued' as const, error: null, result: null }; jobs.set(id, job); return { job }; },
     async cancelPlaceAnalysis(id: string) { counts.cancel += 1; const job = { ...jobs.get(id)!, status: 'canceled' as const }; jobs.set(id, job); return { job }; },
     async savePlaceAnalysis(id: string, input: PlacePayload) { counts.save += 1; saved ??= { ...input, id: 'place_one' } as Place; const job = { ...jobs.get(id)!, saved_place_id: saved.id }; jobs.set(id, job); return { place: saved, created: counts.save === 1 }; },
     async createPlace(input: PlacePayload) { counts.create += 1; return { ...input, id: 'manual_one' } as Place; },
@@ -33,12 +36,13 @@ function harness() {
   let sequence = 0;
   const queue = new AnalysisQueue(api, store, { makeId: () => `local_${++sequence}`, onResult: async () => { counts.notify += 1; } });
   const finish = (seek = false) => { const old = [...jobs.values()][0]!; jobs.set(old.id, { ...old, status: 'succeeded', attempts: 1, result: extraction(seek), updated_at: new Date().toISOString() }); };
-  return { counts, jobs, api, store, queue, finish };
+  return { counts, jobs, api, store, queue, finish, submitted };
 }
 
-test('분석 접수는 저장보다 먼저 기록되고 장소를 자동 저장하지 않는다', async () => {
+test('분석 접수를 먼저 기록하고 서버의 검증된 장소 자동 저장을 허용한다', async () => {
   const h = harness(); let sawReceipt = false;
   const job = await h.queue.submit(payload(), (receipt) => { sawReceipt = true; assert.ok(h.store.raw?.includes(receipt.id)); assert.equal(h.counts.save, 0); });
+  assert.notEqual(h.submitted[0]?.manual_save, true);
   assert.ok(sawReceipt); assert.equal(job.status, 'queued'); assert.equal(h.counts.start, 1); assert.equal(h.counts.save, 0); assert.equal(h.counts.create, 0);
 });
 
@@ -83,6 +87,36 @@ test('동일 결과의 반복 조회·재공유·재실행은 알림을 중복 �
   await h.queue.submit(payload()); await h.queue.refresh();
   const restored = new AnalysisQueue(h.api, h.store, { onResult: async () => { h.counts.notify += 1; } });
   await restored.refresh(); assert.equal(h.counts.notify, 1);
+});
+
+test('읽은 결과는 기록에 남고 재실행 후에도 배지에서 빠지며 새 시도는 다시 표시한다', async () => {
+  const h = harness();
+  const job = await h.queue.submit(payload());
+  h.finish();
+  const finished = [...h.jobs.values()][0]!;
+  h.jobs.set(finished.id, { ...finished, updated_at: '2026-01-01T09:00:00.000Z' });
+  await h.queue.refresh();
+  const first = h.queue.find(job.id)!;
+  assert.equal(hasUnreadAnalysisResult(first), true);
+  h.store.failWrites = true;
+  await assert.rejects(() => h.queue.markResultRead(first), /disk/);
+  assert.equal(hasUnreadAnalysisResult(h.queue.find(job.id)!), true);
+  h.store.failWrites = false;
+  await h.queue.markResultRead(first);
+
+  const restored = new AnalysisQueue(h.api, h.store);
+  await restored.init();
+  await restored.refresh();
+  const read = restored.find(job.id)!;
+  assert.equal(read.status, 'ready');
+  assert.equal(read.updatedAt, first.updatedAt);
+  assert.equal(hasUnreadAnalysisResult(read), false);
+
+  const remote = [...h.jobs.values()][0]!;
+  h.jobs.set(remote.id, { ...remote, attempts: 2 });
+  await restored.refresh();
+  await restored.markResultRead(first);
+  assert.equal(hasUnreadAnalysisResult(restored.find(job.id)!), true);
 });
 
 test('분석 결과 확인은 아직 미저장이며, 명시 저장도 동시 두 번이면 한 요청이다', async () => {
@@ -162,4 +196,32 @@ test('저장된 작업을 새 실행에서 열면 정확한 장소를 가져오�
   const restored = new AnalysisQueue(h.api, h.store); const opened = await restored.open(job.id);
   assert.equal(opened?.savedPlace?.id, 'place_one'); assert.equal(opened?.status, 'saved');
   assert.equal(fetched, 1); assert.equal(h.counts.start, 1); assert.equal(h.counts.save, 1);
+});
+
+test('캐시된 저장 장소가 삭제됐으면 결과를 열 때 저장 표시를 지운다', async () => {
+  const h = harness();
+  const job = await h.queue.submit(payload());
+  h.finish();
+  await h.queue.refresh();
+  await h.queue.save(job.id, { name: '어니언 성수' });
+  h.api.getPlace = async () => { throw new ApiError('삭제된 장소', { status: 404 }); };
+  const opened = await h.queue.open(job.id);
+  assert.equal(opened?.status, 'ready');
+  assert.equal(opened?.savedPlaceId, null);
+  assert.equal(opened?.savedPlace, null);
+});
+
+test('중복 캡션으로 재시도하면 기존 작업을 열고 원래 작업 기록을 보존한다', async () => {
+  const h = harness();
+  const first = await h.queue.submit(payload());
+  h.finish(true);
+  await h.queue.refresh();
+  const caption = '새 캡션';
+  const { job: second } = await h.api.startPlaceAnalysis({ url: payload().url, text: caption, idempotency_key: 'second_device' });
+  await h.queue.refresh();
+  h.api.retryPlaceAnalysis = async () => ({ job: second });
+  const next = await h.queue.retry(first.id, caption);
+  assert.equal(next.id, second.id);
+  assert.equal(h.queue.find(first.id)?.remoteId, first.remoteId);
+  assert.equal(h.queue.find(first.id)?.status, 'needs_caption');
 });

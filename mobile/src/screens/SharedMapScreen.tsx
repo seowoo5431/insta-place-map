@@ -16,8 +16,6 @@ import type { ApiClient } from '../api/client';
 import { ApiError, toUserMessage } from '../api/client';
 import type { SharedCollection, SharedCollectionPlace, PlacePinComment } from '../api/types';
 import { categoryIcon } from '../components/PlaceCard';
-import { PeanutCharacter } from '../components/PeanutCharacter';
-import { useMotionPreference } from '../hooks/useMotionPreference';
 import { colors, radius, spacing, typography } from '../theme';
 import { confirmAction } from '../utils/confirmAction';
 import { useAndroidBack } from '../hooks/useAndroidBack';
@@ -42,7 +40,6 @@ export interface SharedMapScreenProps {
  */
 export function SharedMapScreen({ api, slug, viewerKey = null, onClose, onImported }: SharedMapScreenProps) {
   const insets = useSafeAreaInsets();
-  const motion = useMotionPreference();
   const [collection, setCollection] = useState<SharedCollection | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -226,7 +223,6 @@ export function SharedMapScreen({ api, slug, viewerKey = null, onClose, onImport
                       {collection.clone_count > 0 ? ` · ${collection.clone_count}번 담겼어요` : ''}
                     </Text>
                   </View>
-                  <PeanutCharacter state="idle" size={52} animated={motion.animated} />
                 </View>
                 {collection.description ? <Text style={styles.description}>{collection.description}</Text> : null}
                 {imported ? (

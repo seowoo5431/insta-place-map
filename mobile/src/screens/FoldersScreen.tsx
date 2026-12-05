@@ -17,8 +17,6 @@ import { writeClipboard } from '../utils/clipboard';
 import { confirmAction } from '../utils/confirmAction';
 import { buildFolderDeepLink, parseFolderDeepLink } from '../utils/deepLink';
 
-const EMOJIS = ['☕', '🍽️', '🍷', '🛍️', '🛏️', '🌿', '🎨', '🏖️', '🎵', '📚', '🐱', '✨'];
-
 interface Props {
   api: ApiClient;
   onClose: () => void;
@@ -232,24 +230,16 @@ export function FoldersScreen({ api, onClose, onSelectPlace, onOpenSharedFolder,
           <Pressable accessibilityRole="button" accessibilityLabel="편집 닫기" onPress={close} style={styles.backdrop} />
           <View accessibilityViewIsModal style={[styles.sheet, { paddingBottom: insets.bottom + spacing.lg }]}>
             <ScrollView keyboardShouldPersistTaps="handled" bounces={false} contentContainerStyle={styles.editor}>
-              <Text style={styles.heading}>{editor.id ? '폴더 수정' : '새 폴더'}</Text>
-              <Field label="제목" value={editor.title} maxLength={40} editable={!busy}
-                onChangeText={(title) => setEditor({ ...editor, title })} placeholder="성수 카페" />
-              <View style={styles.actions}>
-                {EMOJIS.map((emoji) => (
-                  <Pressable key={emoji} accessibilityRole="button" accessibilityLabel={emoji}
-                    accessibilityState={{ selected: editor.emoji === emoji, disabled: busy }} disabled={busy}
-                    style={[styles.emoji, editor.emoji === emoji && styles.emojiSelected]}
-                    onPress={() => setEditor({ ...editor, emoji: editor.emoji === emoji ? null : emoji })}>
-                    <Text style={styles.emojiText}>{emoji}</Text>
-                  </Pressable>
-                ))}
+              <View style={styles.editorHeader}>
+                <Text style={styles.heading}>{editor.id ? '폴더 이름 수정' : '새 폴더'}</Text>
+                <Pressable accessibilityRole="button" accessibilityLabel="닫기" onPress={close} disabled={busy}
+                  style={styles.back}>
+                  <Ionicons name="close" size={22} color={colors.ink} />
+                </Pressable>
               </View>
-              {editorError ? <Text accessibilityLiveRegion="polite" style={styles.error}>{editorError}</Text> : null}
-              <View style={styles.actions}>
-                <Button label="취소" variant="secondary" onPress={close} disabled={busy} />
-                <Button label={editor.id ? '저장' : '만들기'} onPress={save} loading={busy} disabled={!editor.title.trim()} />
-              </View>
+              <Field label="폴더 이름" value={editor.title} maxLength={40} editable={!busy} error={editorError}
+                onChangeText={(title) => { setEditor({ ...editor, title }); setEditorError(null); }} placeholder="폴더 이름 입력" />
+              <Button label={editor.id ? '저장' : '만들기'} onPress={save} loading={busy} disabled={!editor.title.trim()} />
             </ScrollView>
           </View>
         </KeyboardAvoidingView>
@@ -271,9 +261,7 @@ const styles = StyleSheet.create({
   folderHead: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
   place: { borderRadius: radius.lg, backgroundColor: colors.surface, overflow: 'hidden' },
-  emoji: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: radius.md },
-  emojiSelected: { backgroundColor: colors.peanutSoft, borderWidth: 1, borderColor: colors.peanutDeep },
-  emojiText: { fontSize: 22 },
+  editorHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   overlay: { ...StyleSheet.absoluteFill, justifyContent: 'flex-end' },
   backdrop: { ...StyleSheet.absoluteFill, backgroundColor: colors.overlay },
   sheet: { backgroundColor: colors.surface, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg,

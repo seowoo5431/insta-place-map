@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -15,40 +15,39 @@ import { Ionicons } from '@expo/vector-icons';
 
 import type { ApiClient } from '../api/client';
 import { toUserMessage } from '../api/client';
-import type { Category, MapFolder, MapFolderItem, Place, PlacePhoto, VisitVerdict } from '../api/types';
-import { AISummaryCard } from '../components/AISummaryCard';
+import type { Category, Place, PlacePhoto } from '../api/types';
 import { Button } from '../components/Button';
+import { FadeView } from '../components/FadeView';
 import { Field } from '../components/Field';
 import { LocationFixSheet } from '../components/LocationFixSheet';
 import { PhotoMemoField } from '../components/PhotoMemoField';
 import { PressableScale } from '../components/PressableScale';
 import { categoryIcon } from '../components/PlaceCard';
 import { SourcePostCard } from '../components/SourcePostCard';
+import { PublicPlaceSource, showOriginalPost } from '../components/PublicPlaceSource';
+import { VenuePhoto } from '../components/VenuePhoto';
 import { TagEditor } from '../components/TagEditor';
 import { colors, radius, spacing, typography } from '../theme';
-import { formatPrice } from '../utils/shareInput';
-import { summaryToNote } from '../utils/aiSummary';
-import { openRouteLink, routeLinksFor } from '../utils/mapLinks';
+import { formatPrice, pricedVenueMenus } from '../utils/shareInput';
+import { naverPlaceLink, openRouteLink, routeLinksFor } from '../utils/mapLinks';
+import { openWithRouteProvider, rememberRouteProvider, type RouteProvider } from '../services/routePreference';
 import { PhotoPickError, loadExpoImagePicker, pickPlacePhoto } from '../services/photoPicker';
 import { confirmAction } from '../utils/confirmAction';
 import { useAndroidBack } from '../hooks/useAndroidBack';
+import { useConfirmedPlacePhone } from '../hooks/useConfirmedPlacePhone';
+import { useVenueMenu } from '../hooks/useVenueMenu';
 
 /** 원탭으로 바꿀 수 있는 6종 카테고리(핀맵 보완). */
 const CATEGORIES: Category[] = ['맛집', '카페', '술집', '쇼핑', '숙소', '기타'];
 
-const VISIT_VERDICTS = [
-  { value: 'love', label: '또 갈래요', icon: 'heart' },
-  { value: 'ok', label: '괜찮아요', icon: 'thumbs-up' },
-  { value: 'skip', label: '아쉬워요', icon: 'sad-outline' },
-] as const;
-
 export interface PlaceDetailScreenProps {
   api: ApiClient;
   place: Place;
+  active?: boolean;
   /** 원탭 추천 태그(서버 `GET /api/meta`의 `tags`). 없으면 직접 입력만. */
   tagVocabulary?: string[];
   onBack: () => void;
-  onFoldersChanged?: () => void;
+  onOpenPlaceFolders: () => void;
   onUpdated: (place: Place) => void;
   onDeleted: (id: string) => void;
 }
@@ -56,9 +55,10 @@ export interface PlaceDetailScreenProps {
 export function PlaceDetailScreen({
   api,
   place,
+  active = true,
   tagVocabulary = [],
   onBack,
-  onFoldersChanged,
+  onOpenPlaceFolders,
   onUpdated,
   onDeleted,
 }: PlaceDetailScreenProps) {
@@ -66,21 +66,27 @@ export function PlaceDetailScreen({
   const [rating, setRating] = useState(place.rating);
   const wasVisited = place.visited ?? (place.status === 'visited');
   const [visited, setVisited] = useState(wasVisited);
-  const [visitVerdict, setVisitVerdict] = useState<VisitVerdict | null>(place.visit_verdict ?? null);
+  const visitVerdict = place.visit_verdict ?? null;
   const [visitNote, setVisitNote] = useState(place.visit_note ?? '');
   const status = visited ? 'visited' : 'before';
-  const visitDate = visited ? place.visited_at ?? null : null;
   const [note, setNote] = useState(place.note ?? '');
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  useEffect(() => {
+    if (!saved) return;
+    const timer = setTimeout(() => setSaved(false), 1800);
+    return () => clearTimeout(timer);
+  }, [saved]);
   const [photos, setPhotos] = useState<PlacePhoto[]>(place.photos ?? []);
   const [photoBusy, setPhotoBusy] = useState(false);
+  const phone = useConfirmedPlacePhone(api, place);
   const [photoMessage, setPhotoMessage] = useState<string | null>(null);
   const [categoryOpen, setCategoryOpen] = useState(false);
   const [categorySaving, setCategorySaving] = useState(false);
   const [locationOpen, setLocationOpen] = useState(false);
+  const [managementOpen, setManagementOpen] = useState(false);
   // 자유 태그(Central Save): 상세에서 바로 추가·삭제하고 그때마다 저장한다.
   const [tags, setTags] = useState<string[]>(place.tags);
   const [tagSaving, setTagSaving] = useState(false);
@@ -90,51 +96,17 @@ export function PlaceDetailScreen({
   const pendingTagsRef = useRef<string[] | null>(null);
   const lastSavedTagsRef = useRef<string[]>(place.tags);
 
-  const [folderChoices, setFolderChoices] = useState<MapFolder<MapFolderItem>[] | null>(null);
-  const [folderBusy, setFolderBusy] = useState(false);
-  const [folderNotice, setFolderNotice] = useState<string | null>(null);
-
-  async function openFolderChoices() {
-    if (folderChoices) {
-      setFolderChoices(null);
-      return;
-    }
-    setFolderBusy(true);
-    setFolderNotice(null);
-    try {
-      setFolderChoices((await api.listFolders()).items);
-    } catch (error) {
-      setFolderNotice(toUserMessage(error));
-    } finally {
-      setFolderBusy(false);
-    }
-  }
-
-  async function addToFolder(folder: MapFolder<MapFolderItem>) {
-    setFolderBusy(true);
-    setFolderNotice(null);
-    try {
-      await api.addFolderPlaces(folder.id, { place_id: place.id });
-      setFolderChoices(null);
-      setFolderNotice(`${folder.title} 폴더에 담았어요`);
-      onFoldersChanged?.();
-    } catch (error) {
-      setFolderNotice(toUserMessage(error));
-    } finally {
-      setFolderBusy(false);
-    }
-  }
-
-  const dirty = rating !== place.rating || status !== place.status || note.trim() !== (place.note ?? '') ||
-    visited !== wasVisited || visitDate !== (place.visited_at ?? null) ||
-    visitVerdict !== (place.visit_verdict ?? null) || visitNote.trim() !== (place.visit_note ?? '');
-  const summaryNote = summaryToNote(place.ai_summary);
+  const dirty = status !== place.status || visited !== wasVisited || note.trim() !== (place.note ?? '') ||
+    (visited && (rating !== place.rating || visitNote.trim() !== (place.visit_note ?? '')));
+  const venueMenu = useVenueMenu(api, place, undefined, active);
+  const food = ['맛집', '카페', '술집'].includes(place.category);
+  const menus = pricedVenueMenus(venueMenu?.menus ?? place.menus);
   // 서버가 준 길찾기 링크를 우선 쓰고, 없으면 좌표·이름으로 만든다(랭킹 카드 등).
   const routeLinks = place.route_links ?? routeLinksFor(place);
 
   /** 길찾기: 앱이 있으면 앱, 없으면 웹 지도로 연다. 클릭은 익명 카운터로만 기록한다. */
   const openRoute = useCallback(
-    async (provider: 'kakao' | 'naver') => {
+    async (provider: RouteProvider) => {
       const link = routeLinks?.[provider];
       if (!link) return;
       try {
@@ -142,9 +114,10 @@ export function PlaceDetailScreen({
           canOpenURL: (url) => Linking.canOpenURL(url),
           openURL: (url) => Linking.openURL(url),
         });
+        void rememberRouteProvider(provider);
         void api.trackOutbound(place.id, provider === 'kakao' ? 'kakao_route' : 'naver_route').catch(() => undefined);
       } catch {
-        setMessage('지도 앱을 열지 못했어요. 잠시 뒤 다시 시도해 주세요.');
+        Alert.alert('길찾기를 열지 못했어요', '잠시 뒤 다시 시도해 주세요.');
       }
     },
     [api, place.id, routeLinks],
@@ -161,17 +134,17 @@ export function PlaceDetailScreen({
   const save = useCallback(async (): Promise<boolean> => {
     if (saving) return false;
     setSaving(true);
+    setSaved(false);
     setMessage(null);
     try {
       const updated = await api.updatePlace(place.id, {
-        rating, status, note: note.trim() || null, visited,
-        visit_verdict: visitVerdict, visit_note: visitNote.trim() || null,
+        rating: visited ? rating : wasVisited ? 0 : place.rating, status, note: note.trim() || null, visited,
+        visit_verdict: visited ? visitVerdict : null, visit_note: visited ? visitNote.trim() || null : null,
       });
-      setVisitVerdict(updated.visit_verdict ?? null);
+      setRating(updated.rating);
       setVisitNote(updated.visit_note ?? '');
       onUpdated(updated);
       setSaved(true);
-      setTimeout(() => setSaved(false), 1800);
       return true;
     } catch (error) {
       setMessage(toUserMessage(error));
@@ -179,7 +152,7 @@ export function PlaceDetailScreen({
     } finally {
       setSaving(false);
     }
-  }, [api, note, onUpdated, place.id, rating, saving, status, visitNote, visitVerdict, visited]);
+  }, [api, note, onUpdated, place.id, place.rating, rating, saving, status, visitNote, visitVerdict, visited, wasVisited]);
 
   /** 저장하고 바로 나가기(뒤로 가기 확인창의 '저장하고 나가기'). */
   const saveAndLeave = useCallback(async () => {
@@ -250,13 +223,6 @@ export function PlaceDetailScreen({
     },
     [flushTags],
   );
-
-  /** AI 요약을 한줄 메모 칸으로 옮긴다(기록 저장을 누르면 서버에 반영). */
-  const putSummaryInNote = useCallback(() => {
-    if (!summaryNote) return;
-    setNote(summaryNote);
-    setMessage('AI 요약을 한줄 메모에 넣었어요. “기록 저장”을 누르면 저장돼요.');
-  }, [summaryNote]);
 
   /** 음식·분위기 사진 한 장을 골라 바로 올린다. */
   const addPhoto = useCallback(async () => {
@@ -344,20 +310,20 @@ export function PlaceDetailScreen({
       // 웹 미리보기에는 3버튼 Alert 이 없어 브라우저 확인창으로 같은 뜻을 전한다.
       confirmAction({
         title: '저장하지 않고 나갈까요?',
-        message: '고친 별점·상태·메모가 사라져요.',
+        message: '저장하지 않은 기록이 사라져요.',
         confirmLabel: '나가기',
         onConfirm: onBack,
       });
       return;
     }
-    Alert.alert('저장하지 않고 나갈까요?', '고친 별점·상태·메모가 사라져요.', [
+    Alert.alert('저장하지 않고 나갈까요?', '저장하지 않은 기록이 사라져요.', [
       { text: '계속 편집', style: 'cancel' },
       { text: '저장하고 나가기', onPress: () => void saveAndLeave() },
       { text: '그냥 나가기', style: 'destructive', onPress: onBack },
     ]);
   }, [dirty, onBack, saveAndLeave]);
 
-  useAndroidBack(requestBack);
+  useAndroidBack(requestBack, active);
 
   return (
     <View style={styles.screen}>
@@ -374,6 +340,9 @@ export function PlaceDetailScreen({
       </View>
 
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + 110 }]}>
+        {place.address && !place.is_sample ? (
+          <VenuePhoto key={JSON.stringify([place.name, place.address])} api={api} placeId={place.id} />
+        ) : null}
         <View style={styles.hero}>
           <View style={styles.categoryMark}>
             <Ionicons name={categoryIcon(place.category)} size={20} color={colors.inkSoft} />
@@ -397,8 +366,8 @@ export function PlaceDetailScreen({
                   <Ionicons name={categoryOpen ? 'chevron-up' : 'chevron-down'} size={11} color={colors.inkFaint} />
                 )}
               </PressableScale>
-              <Text style={styles.meta} numberOfLines={1}>
-                {[place.region, place.station].filter(Boolean).join(' · ') || '지역 정보 없음'}
+              <Text style={styles.meta} numberOfLines={2}>
+                {place.address || [place.region, place.station].filter(Boolean).join(' · ') || '주소 정보 없음'}
               </Text>
             </View>
           </View>
@@ -425,142 +394,56 @@ export function PlaceDetailScreen({
           </View>
         ) : null}
 
-        {place.summary ? <Text style={styles.summary}>{place.summary}</Text> : null}
-
-        <AISummaryCard
-          summary={place.ai_summary}
-          onSaveAsNote={summaryNote ? putSummaryInNote : undefined}
-          noteSaved={Boolean(summaryNote) && note === summaryNote}
-        />
-
-        <View style={styles.card}>
-          <View style={styles.locationHead}>
-            <Text style={styles.sectionTitle}>태그</Text>
-            {tagSaving ? <ActivityIndicator size="small" color={colors.inkFaint} /> : null}
+        <View style={styles.routeRow}>
+            {routeLinks ? (
+              <PressableScale accessibilityRole="button" onPress={() => void openWithRouteProvider(openRoute)}
+                containerStyle={styles.routeSlot} style={[styles.routeButton, styles.routePrimary]}>
+                <Ionicons name="navigate-outline" size={18} color={colors.onPrimary} />
+                <Text style={[styles.routeText, styles.routePrimaryText]}>길찾기</Text>
+              </PressableScale>
+            ) : null}
+            {phone ? (
+              <PressableScale accessibilityRole="link" accessibilityLabel={`${phone} 전화 걸기`}
+                onPress={() => void Linking.openURL(`tel:${phone.replace(/[^+0-9]/g, '')}`).catch(() => {
+                  Alert.alert('전화 앱을 열지 못했어요', phone);
+                })}
+                containerStyle={styles.routeSlot} style={styles.routeButton}
+              >
+                <Ionicons name="call-outline" size={17} color={colors.ink} />
+                <Text style={styles.routeText}>전화</Text>
+              </PressableScale>
+            ) : null}
+            <PressableScale accessibilityRole="link" accessibilityLabel={food ? '네이버에서 사진·메뉴 보기' : '네이버지도에서 매장 정보 보기'}
+              onPress={() => void openRouteLink(naverPlaceLink(place, food ? 'menu' : 'home'), Linking).catch(() => {
+                Alert.alert('네이버지도를 열지 못했어요');
+              })}
+              containerStyle={styles.routeSlot} style={styles.routeButton}>
+              <Ionicons name="storefront-outline" size={17} color={colors.ink} />
+              <Text style={styles.routeText}>{food ? '사진·메뉴' : '매장 정보'}</Text>
+            </PressableScale>
           </View>
-          <TagEditor
-            vocabulary={tagVocabulary}
-            selected={tags}
-            onChange={(next) => void saveTags(next)}
-            hint={tagMessage ?? '탭하면 바로 저장돼요 · 사전에 없는 말도 그대로 담겨요'}
-          />
-        </View>
 
-        {/* 저장할 때 보던 원본 게시물로 바로 돌아가는 카드. 링크가 없으면 조용히 알린다. */}
-        <SourcePostCard url={place.source_url} platform={place.source_platform} />
-        {place.source_url ? null : (
-          <Text style={styles.noSource}>직접 추가한 장소라 원본 게시물 링크가 없어요</Text>
-        )}
+        <Button label="폴더에 담기" icon="folder-outline" variant="secondary" onPress={onOpenPlaceFolders} />
 
         <View style={styles.card}>
-          <Text style={styles.sectionTitle}>내 기록</Text>
           <PhotoMemoField
             photos={photos}
             baseUrl={api.baseUrl}
             note={note}
             onChangeNote={setNote}
             showNote={false}
+            largePhotos
             onAdd={() => void addPhoto()}
             onRemoveSaved={removePhoto}
             picking={photoBusy}
-            hint={photoMessage ?? '왜 저장했는지 사진과 한 줄로 남겨 두면 목록에서 바로 기억나요.'}
-          />
-          <View style={styles.stars}>
-            {[1, 2, 3, 4, 5].map((value) => (
-              <PressableScale
-                key={value}
-                accessibilityRole="button"
-                accessibilityLabel={`별점 ${value}`}
-                onPress={() => setRating(rating === value ? 0 : value)}
-                hitSlop={{ top: 8, bottom: 8 }}
-              >
-                <Ionicons
-                  name={value <= rating ? 'star' : 'star-outline'}
-                  size={26}
-                  color={value <= rating ? colors.warn : colors.inkFaint}
-                />
-              </PressableScale>
-            ))}
-            <Text style={styles.ratingHint}>{rating > 0 ? `${rating}점` : '아직 평가 전'}</Text>
-          </View>
-          <PressableScale
-            accessibilityRole="button"
-            accessibilityState={{ selected: visited, disabled: saving }}
-            disabled={saving}
-            onPress={() => {
-              setVisited(!visited);
-              if (visited) {
-                setVisitVerdict(null);
-                setVisitNote('');
-              }
-            }}
-            style={[styles.statusChip, visited ? styles.statusChipOn : null]}
-          >
-            <Text style={[styles.statusText, visited ? styles.statusTextOn : null]}>다녀왔어요 ✅</Text>
-          </PressableScale>
-          {visited ? (
-            <>
-              <View style={styles.statusRow}>
-                {VISIT_VERDICTS.map(({ value, label, icon }) => {
-                  const selected = visitVerdict === value;
-                  return (
-                    <PressableScale
-                      key={value}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected, disabled: saving }}
-                      disabled={saving}
-                      onPress={() => setVisitVerdict(selected ? null : value)}
-                      style={[styles.statusChip, selected ? styles.statusChipOn : null]}
-                    >
-                      <Ionicons name={icon} size={15} color={selected ? colors.mint : colors.inkSoft} />
-                      <Text style={[styles.statusText, selected ? styles.statusTextOn : null]}>{label}</Text>
-                    </PressableScale>
-                  );
-                })}
-              </View>
-              <Field label="한줄평" value={visitNote} onChangeText={setVisitNote}
-                placeholder="커피가 좋았어요" maxLength={120} editable={!saving} />
-            </>
-          ) : null}
-          <Field
-            label="한줄 메모"
-            value={note}
-            onChangeText={setNote}
-            placeholder="주말엔 웨이팅 길어요"
-            multiline
-            maxLength={200}
-          />
-          {message ? <Text style={styles.error}>{message}</Text> : null}
-          <Button
-            label={saved ? '저장됨' : '기록 저장'}
-            onPress={() => void save()}
-            loading={saving}
-            disabled={!dirty || saving}
-            size="sm"
-            icon={saved ? 'checkmark' : null}
+            hint={photoMessage}
           />
         </View>
 
-        <View style={styles.card}>
-          <Button label={folderChoices ? '폴더 목록 접기' : '폴더에 담기'} icon="folder-open-outline"
-            disabled={folderBusy} onPress={() => void openFolderChoices()} />
-          {folderChoices?.length === 0 ? (
-            <Text style={styles.statusText}>홈의 더보기에서 폴더를 먼저 만들어 주세요.</Text>
-          ) : null}
-          {folderChoices?.map((folder) => {
-            const included = folder.place_ids.includes(place.id);
-            return (
-              <Button key={folder.id} label={`${folder.emoji ?? '📁'} ${folder.title}${included ? ' · 담김' : ''}`}
-                disabled={folderBusy || included} onPress={() => void addToFolder(folder)} />
-            );
-          })}
-          {folderNotice ? <Text accessibilityLiveRegion="polite" style={styles.statusText}>{folderNotice}</Text> : null}
-        </View>
-
-        {place.menus.length > 0 ? (
+        {menus.length > 0 ? (
           <View style={styles.card}>
-            <Text style={styles.sectionTitle}>대표 메뉴</Text>
-            {place.menus.map((menu, index) => (
+            <Text accessibilityRole="header" style={styles.sectionTitle}>{venueMenu || place.menu_source ? '메뉴' : '저장된 메뉴'}</Text>
+            {menus.map((menu, index) => (
               <View key={`${menu.name}-${index}`} style={styles.menuRow}>
                 <Text style={styles.menuName}>{menu.name}</Text>
                 <Text style={styles.menuPrice}>{formatPrice(menu.price)}</Text>
@@ -569,54 +452,91 @@ export function PlaceDetailScreen({
           </View>
         ) : null}
 
+        {place.has_coords && place.coord_accuracy === 'approx' ? (
+          <Text style={styles.coord}>지도에서 대략적인 위치를 보여줘요.</Text>
+        ) : null}
+
+        <PublicPlaceSource url={place.source_url} />
+        {place.source_url && showOriginalPost(place.source_url, place.source_platform)
+          ? <SourcePostCard url={place.source_url} platform={place.source_platform} /> : null}
+
         <View style={styles.card}>
-          <View style={styles.locationHead}>
-            <Text style={styles.sectionTitle}>위치</Text>
-            <PressableScale hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel="위치 수정"
-              onPress={() => setLocationOpen(true)}
-              style={styles.fixButton}
-            >
-              <Ionicons name="create-outline" size={14} color={colors.ink} />
-              <Text style={styles.fixText}>위치 수정</Text>
-            </PressableScale>
-          </View>
-          <Text style={styles.address}>{place.address ?? '주소 없음'}</Text>
-          <Text style={styles.coord}>
-            {place.has_coords ? `${place.coord_label} (${place.coord_accuracy ?? 'approx'})` : '좌표 없음 · 목록에서만 보여요'}
-          </Text>
-          {!place.has_coords ? (
-            <Text style={styles.fixHint}>검색으로 다시 찾거나 지도에서 직접 찍으면 바로 지도에 보여요.</Text>
+          <Text style={styles.sectionTitle}>내 기록</Text>
+          <PressableScale
+            accessibilityRole="button"
+            accessibilityState={{ selected: visited, disabled: saving }}
+            disabled={saving}
+            onPress={() => setVisited((current) => !current)}
+            style={[styles.statusChip, visited ? styles.statusChipOn : null]}
+          >
+            <Text style={[styles.statusText, visited ? styles.statusTextOn : null]}>{visited ? '다녀옴' : '다녀왔어요'}</Text>
+          </PressableScale>
+          {visited ? (
+            <FadeView rise={3}>
+              <View style={styles.stars}>
+                {[1, 2, 3, 4, 5].map((value) => (
+                  <PressableScale
+                    key={value}
+                    accessibilityRole="button"
+                    accessibilityLabel={`별점 ${value}`}
+                    accessibilityState={{ selected: value === rating, disabled: saving }}
+                    disabled={saving}
+                    onPress={() => setRating(rating === value ? 0 : value)}
+                    hitSlop={{ top: 8, bottom: 8 }}
+                  >
+                    <Ionicons
+                      name={value <= rating ? 'star' : 'star-outline'}
+                      size={26}
+                      color={value <= rating ? colors.warn : colors.inkFaint}
+                    />
+                  </PressableScale>
+                ))}
+                <Text style={styles.ratingHint}>{rating > 0 ? `${rating}점` : '아직 평가 전'}</Text>
+              </View>
+
+              <Field label="한줄평" value={visitNote} onChangeText={setVisitNote}
+                placeholder="방문한 느낌을 남겨보세요" maxLength={120} editable={!saving} />
+            </FadeView>
           ) : null}
+          <Field
+            label="한줄 메모"
+            value={note}
+            onChangeText={setNote}
+            placeholder="기억할 내용을 적어보세요"
+            multiline
+            maxLength={200}
+          />
+          {message ? (
+            <FadeView rise={2} replayKey={message}>
+              <Text accessibilityLiveRegion="polite" style={styles.error}>{message}</Text>
+            </FadeView>
+          ) : null}
+          {saved && !dirty ? (
+            <FadeView rise={2}>
+              <Text accessibilityLiveRegion="polite" style={styles.savedFeedback}>내 기록에 반영했어요.</Text>
+            </FadeView>
+          ) : null}
+          {dirty || saving ? <Button label="기록 저장" onPress={() => void save()}
+            loading={saving} disabled={saving} size="sm" /> : null}
         </View>
 
-        {routeLinks ? (
-          <View style={styles.card}>
-            <Text style={styles.sectionTitle}>길찾기</Text>
-            <View style={styles.routeRow}>
-              <Pressable
-                accessibilityRole="link"
-                accessibilityLabel="카카오맵 길찾기"
-                onPress={() => void openRoute('kakao')}
-                style={({ pressed }) => [styles.routeButton, pressed ? styles.routePressed : null]}
-              >
-                <Ionicons name="map-outline" size={15} color={colors.ink} />
-                <Text style={styles.routeText}>카카오맵 길찾기</Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="link"
-                accessibilityLabel="네이버지도 길찾기"
-                onPress={() => void openRoute('naver')}
-                style={({ pressed }) => [styles.routeButton, pressed ? styles.routePressed : null]}
-              >
-                <Ionicons name="navigate-outline" size={15} color={colors.ink} />
-                <Text style={styles.routeText}>네이버지도 길찾기</Text>
-              </Pressable>
+        <View style={styles.card}>
+          <PressableScale accessibilityRole="button" accessibilityState={{ expanded: managementOpen }}
+            style={styles.locationHead} onPress={() => setManagementOpen((open) => !open)}>
+            <Text style={styles.sectionTitle}>장소 관리</Text>
+            <Ionicons name={managementOpen ? 'chevron-up' : 'chevron-down'} size={18} color={colors.inkSoft} />
+          </PressableScale>
+          {managementOpen ? <>
+            <Button label="위치 수정" icon="create-outline" variant="ghost" onPress={() => setLocationOpen(true)} />
+            {routeLinks ? <Button label="길찾기 앱 변경" variant="ghost" onPress={() => void openWithRouteProvider(openRoute, true)} /> : null}
+            <View style={styles.locationHead}>
+              <Text style={styles.sectionTitle}>태그</Text>
+              {tagSaving ? <ActivityIndicator size="small" color={colors.inkFaint} /> : null}
             </View>
-            <Text style={styles.routeHint}>앱이 없으면 웹 지도로 열려요</Text>
-          </View>
-        ) : null}
+            <TagEditor vocabulary={tagVocabulary} selected={tags}
+              onChange={(next) => void saveTags(next)} hint={tagMessage ?? undefined} />
+          </> : null}
+        </View>
 
         {place.affiliate ? (
           <Pressable
@@ -635,6 +555,7 @@ export function PlaceDetailScreen({
 
       <LocationFixSheet
         visible={locationOpen}
+        covered={!active}
         api={api}
         place={place}
         onClose={() => setLocationOpen(false)}
@@ -712,18 +633,6 @@ const styles = StyleSheet.create({
   categoryOptionText: { ...typography.small, color: colors.inkSoft, fontWeight: '600' },
   categoryOptionTextOn: { color: colors.onPrimary, fontWeight: '700' },
   locationHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
-  fixButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: radius.pill,
-    backgroundColor: colors.surface,
-    minHeight: 32,
-  },
-  fixText: { ...typography.micro, color: colors.ink, fontWeight: '700' },
-  fixHint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
   sample: {
     ...typography.micro,
     color: colors.inkSoft,
@@ -733,7 +642,6 @@ const styles = StyleSheet.create({
     borderRadius: radius.sm,
     overflow: 'hidden',
   },
-  summary: { ...typography.body, color: colors.inkSoft, lineHeight: 22 },
   tagRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 5 },
   tag: {
     ...typography.micro,
@@ -754,7 +662,6 @@ const styles = StyleSheet.create({
   sectionTitle: { ...typography.subtitle, color: colors.ink },
   stars: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   ratingHint: { ...typography.micro, color: colors.inkFaint, marginLeft: 4, fontWeight: '400' },
-  statusRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   statusChip: {
     minHeight: 44,
     flexDirection: 'row',
@@ -770,14 +677,16 @@ const styles = StyleSheet.create({
   statusText: { ...typography.small, color: colors.inkSoft, fontWeight: '600' },
   statusTextOn: { color: colors.mint },
   error: { ...typography.micro, color: colors.danger },
+  savedFeedback: { ...typography.small, color: colors.mintDeep },
   menuRow: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.sm },
   menuName: { ...typography.body, color: colors.ink, flex: 1 },
   menuPrice: { ...typography.small, color: colors.inkSoft },
-  address: { ...typography.body, color: colors.ink },
   coord: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
   routeRow: { flexDirection: 'row', gap: spacing.sm },
+  routeSlot: { flex: 1 },
   routeButton: {
-    flex: 1,
+    minHeight: 48,
+    flexGrow: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -789,7 +698,8 @@ const styles = StyleSheet.create({
   },
   routePressed: { opacity: 0.8 },
   routeText: { ...typography.small, color: colors.ink, fontWeight: '600' },
-  routeHint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', textAlign: 'center' },
+  routePrimary: { backgroundColor: colors.primary },
+  routePrimaryText: { color: colors.onPrimary },
   affiliateRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -809,5 +719,4 @@ const styles = StyleSheet.create({
     borderRadius: radius.sm,
     overflow: 'hidden',
   },
-  noSource: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', paddingHorizontal: 2 },
 });

@@ -17,10 +17,10 @@ test('공유 작업은 로그인 사용자별 저장소로 분리하고 인증 �
 
 test('네이티브 공유 내용은 저장소 기록이 성공한 뒤에만 수신 상태를 비운다', async () => {
   const hook = await source('src/hooks/useShareReceiver.ts');
-  const receipt = hook.indexOf('void pending.put(payload).then');
+  const receipt = hook.indexOf('void pending.put({ ...payload, quietly: true }).then');
   assert.ok(receipt > 0);
   const block = hook.slice(receipt, hook.indexOf('}).catch', receipt));
-  assert.ok(block.indexOf('resetShareIntent()') > block.indexOf('pending.put(payload)'));
+  assert.ok(block.indexOf('resetShareIntent()') > block.indexOf('pending.put({ ...payload, quietly: true })'));
   assert.match(block, /drainRef\.current\(\)/);
 });
 
@@ -34,12 +34,10 @@ test('분석 화면 닫기는 작업 취소가 아니며 저장은 명시 버튼
   assert.match(screen, /onSavedCommitted\?\.\(place\)/);
 });
 
-test('홈 붙여넣기는 명시 버튼 신호가 있을 때만 읽고 분석으로 바로 보낸다', async () => {
+test('담기에서 붙여넣기를 누르면 복사한 링크를 분석한다', async () => {
   const sheet = await source('src/components/PasteLinkSheet.tsx');
-  const root = await source('App.tsx');
-  assert.match(sheet, /if \(!visible \|\| pasteRequestSignal === pasteRequestSeen\.current\) return/);
-  assert.match(sheet, /if \(input\) afterClose\(\(\) => onSubmit\(input\)\)/);
-  assert.match(root, /pasteRequestSignal=\{pasteRequest\}/);
+  assert.match(sheet, /onPress=\{hasInput \? submit : \(\) => void pasteAndDraft\(\)\}/);
+  assert.match(sheet, /afterClose\(\(\) => onSubmit\(filled\)\)/);
 });
 
 test('후보 위치 조회의 오래된 응답을 버리고 여러 결과의 첫 위치를 임의 적용하지 않는다', async () => {
@@ -56,13 +54,35 @@ test('Android 결과 채널은 권한 요청보다 먼저 준비하고 알림은
   assert.ok(request.indexOf('await ensureAnalysisChannel()') >= 0);
   assert.ok(request.indexOf('await ensureAnalysisChannel()') < request.indexOf('await Notifications.requestPermissionsAsync()'));
   assert.match(native, /buildAnalysisReviewLink\(job\.remoteId \?\? job\.id\)/);
+  const receiver = await source('src/hooks/useShareReceiver.ts');
+  assert.match(receiver, /parseAnalysisReviewLink\(url\)/);
+  assert.match(receiver, /watchNativeAnalysisReview\(setPendingTarget\)/);
+});
+
+test('결과는 작업 중인 화면 위에 열고 이미 보고 있는 결과의 알림은 생략한다', async () => {
   const root = await source('App.tsx');
-  assert.match(root, /parseAnalysisReviewLink\(pendingNotificationUrl\)/);
+  const receiver = await source('src/hooks/useShareReceiver.ts');
+  assert.match(root, /importantForAccessibility=\{share\.isActive \? 'no-hide-descendants'/);
+  assert.match(root, /share\.isActive \? \(\s*<View style=\{styles\.analysisOverlay\}/);
+  assert.match(receiver, /appStateRef\.current === 'active' && visibleRef\.current && selectedRef\.current === job\.id\) return/);
+});
+
+test('저장 성공 알림은 해당 핀을 지도에서 열고 좌표 없는 저장본은 상세로 연다', async () => {
+  const root = await source('App.tsx');
+  const receiver = await source('src/hooks/useShareReceiver.ts');
+  assert.match(receiver, /job\.status === 'saved' && job\.savedPlace && onOpenSavedRef\.current/);
+  assert.match(receiver, /onOpenSavedRef\.current\(job\.savedPlace\)/);
+  assert.match(root, /onOpenSaved: openSharedResultOnMap/);
+  assert.match(root, /setMapFocusPlace\(place\);\s*setMapFocusId\(place\.id\);\s*setTab\('home'\)/);
+  assert.match(root, /if \(!place\.has_coords \|\| place\.lat == null \|\| place\.lng == null\) \{\s*setSelected\(place\)/);
+  assert.match(root, /\{placeDetail \? \(\s*<View style=\{styles\.analysisOverlay\}/);
+  assert.doesNotMatch(root, /\) : selected \? \(\s*placeDetail/);
 });
 
 test('재시도에 입력한 최신 캡션과 저장 완료 복원값을 확인 화면에 유지한다', async () => {
   const screen = await source('src/screens/ShareConfirmScreen.tsx');
-  assert.equal((screen.match(/sourceText: state\.payload\?\.caption \|\| state\.payload\?\.sharedText/g) ?? []).length, 2);
+  assert.match(screen, /sourceText: state\.extract\?\.draft\.source_text \|\| state\.payload\?\.caption \|\| state\.payload\?\.sharedText/);
+  assert.match(screen, /sourceText: state\.payload\?\.caption \|\| state\.payload\?\.sharedText/);
   assert.match(screen, /useState<Place \| null>\(\(\) => state\.savedPlace \?\? null\)/);
 });
 

@@ -1,28 +1,27 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import { toUserMessage, type ApiClient } from '../api/client';
 import type { Place, PlaceSearchItem } from '../api/types';
-import { Confetti } from './Confetti';
+import { Button } from './Button';
 import { FadeView } from './FadeView';
 import { OperationStatus } from './OperationStatus';
+import { PeanutSavedMotion } from './PeanutSavedMotion';
 import { PressableScale } from './PressableScale';
 import { colors, radius, shadow, spacing, touchSize, typography } from '../theme';
-import { planFeedback } from '../utils/feedback';
-import { milestoneForSave, type SaveMilestone } from '../utils/milestones';
 import { SEARCH_LABELS, categoryForSearchItem, searchItemSubtitle, searchItemToPayload, searchSummary } from '../utils/placeSearch';
-import { useMotionSettings } from '../hooks/useMotionSettings';
 import { categoryIcon } from './PlaceCard';
 
 export interface PlaceSearchPanelProps {
-  api: Pick<ApiClient, 'searchPlaces' | 'createPlace' | 'getMe'>;
+  api: Pick<ApiClient, 'searchPlaces' | 'createPlace'>;
   /** 저장이 끝나 홈 목록을 새로고침한다(시트는 열어 둔 채 '지도에서 보기'를 기다린다). */
   onCommitted: (place: Place) => void;
   /** 시트를 닫고 지도로 돌아간다. */
   onClose: () => void;
   /** 검색어가 있을 때만 시트를 열어 둔 채 두는 등, 부모가 필요하면 쓴다. */
   disabled?: boolean;
+  initialQuery?: string;
 }
 
 type Phase = 'idle' | 'searching' | 'done';
@@ -31,26 +30,20 @@ type Phase = 'idle' | 'searching' | 'done';
  * 상호명·주소로 바로 찾아 담는 탭(담기 시트의 `직접 검색`).
  *
  * - 검색은 한 번에 6곳까지. 결과 줄을 누르면 그 자리에서 `POST /api/places`로 저장한다.
- * - 저장 뒤에는 같은 시트에서 완료 카드(폭죽 + 1·5·10·20번째 축하)를 보여 주고,
+ * - 저장 뒤에는 같은 시트에서 장소 이름과 완료 상태를 보여 주고,
  *   `지도에서 보기`(닫기) 또는 `계속 담기`(목록 유지)를 고를 수 있다.
  * - 네이티브 Modal을 새로 겹치지 않는다(부모 시트 안의 뷰만 바뀐다).
  */
-export function PlaceSearchPanel({ api, onCommitted, onClose, disabled = false }: PlaceSearchPanelProps) {
-  const motion = useMotionSettings();
-  const [query, setQuery] = useState('');
+export function PlaceSearchPanel({ api, onCommitted, onClose, disabled = false, initialQuery = '' }: PlaceSearchPanelProps) {
+  const [query, setQuery] = useState(initialQuery);
   const [phase, setPhase] = useState<Phase>('idle');
   const [items, setItems] = useState<PlaceSearchItem[]>([]);
   const [message, setMessage] = useState<string | null>(null);
   const [hasError, setHasError] = useState(false);
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const [saved, setSaved] = useState<Place | null>(null);
-  const [milestone, setMilestone] = useState<SaveMilestone | null>(null);
   const inFlight = useRef(false);
 
-  const saveFeedback = useMemo(
-    () => planFeedback('save', { userEnabled: motion.userEnabled, systemReduceMotion: motion.systemReduceMotion }),
-    [motion.systemReduceMotion, motion.userEnabled],
-  );
   const operationPhase = saved
     ? 'saved'
     : savingKey
@@ -72,7 +65,6 @@ export function PlaceSearchPanel({ api, onCommitted, onClose, disabled = false }
     setMessage(null);
     setHasError(false);
     setSaved(null);
-    setMilestone(null);
     try {
       const response = await api.searchPlaces(text, 6);
       setItems(response.items);
@@ -100,15 +92,9 @@ export function PlaceSearchPanel({ api, onCommitted, onClose, disabled = false }
       setMessage(null);
       setHasError(false);
       try {
-        const place = await api.createPlace(payload);
+        const place = await api.createPlace(payload, { reuseExisting: true });
         setSaved(place);
         onCommitted(place);
-        // 누적 저장 개수는 서버(`/api/auth/me`)가 기준이다(목록 필터와 무관).
-        setMilestone(null);
-        void api
-          .getMe()
-          .then((me) => setMilestone(milestoneForSave(me.stats.total)))
-          .catch(() => undefined);
       } catch (error) {
         setHasError(true);
         setMessage(toUserMessage(error));
@@ -123,7 +109,6 @@ export function PlaceSearchPanel({ api, onCommitted, onClose, disabled = false }
   /** 완료 카드 닫기: 검색어·결과는 그대로 두고 결과 목록으로 되돌아간다. */
   const keepAdding = useCallback(() => {
     setSaved(null);
-    setMilestone(null);
     setMessage(null);
     setHasError(false);
   }, []);
@@ -131,42 +116,16 @@ export function PlaceSearchPanel({ api, onCommitted, onClose, disabled = false }
   if (saved) {
     return (
       <View style={styles.savedCard} accessibilityLiveRegion="polite">
-        <Confetti burstKey={saved.id} plan={saveFeedback.confetti} />
-        <OperationStatus kind="search" phase="saved" compact />
         <View style={styles.savedTop}>
+          <PeanutSavedMotion key={saved.id} />
           <View style={styles.savedText}>
-            <Text style={styles.savedName} numberOfLines={1}>
-              {saved.name}
-            </Text>
-            <Text style={styles.savedMeta} numberOfLines={1}>
-              {[saved.category, saved.address].filter(Boolean).join(' · ') || '위치 확인됨'}
-            </Text>
+            <Text style={styles.savedName}>장소를 저장했어요</Text>
+            <Text style={styles.savedMeta}>{saved.name}</Text>
           </View>
         </View>
-        {milestone ? (
-          <View style={styles.milestone} accessibilityLiveRegion="polite">
-            <Text style={styles.milestoneBadge}>{milestone.badge}번째 저장</Text>
-            <Text style={styles.milestoneText}>{milestone.message}</Text>
-          </View>
-        ) : null}
         <View style={styles.savedActions}>
-          <PressableScale
-            accessibilityRole="button"
-            accessibilityLabel={SEARCH_LABELS.searchMore}
-            onPress={keepAdding}
-            style={[styles.savedButton, styles.savedButtonGhost]}
-          >
-            <Text style={[styles.savedButtonText, styles.savedButtonTextGhost]}>{SEARCH_LABELS.searchMore}</Text>
-          </PressableScale>
-          <PressableScale
-            accessibilityRole="button"
-            accessibilityLabel={SEARCH_LABELS.openMap}
-            onPress={onClose}
-            style={[styles.savedButton, styles.savedButtonPrimary]}
-          >
-            <Text style={[styles.savedButtonText, styles.savedButtonTextPrimary]}>{SEARCH_LABELS.openMap}</Text>
-            <Ionicons name="chevron-forward" size={15} color={colors.onPrimary} />
-          </PressableScale>
+          <Button label={SEARCH_LABELS.openMap} onPress={onClose} fullWidth />
+          <Button label={SEARCH_LABELS.searchMore} onPress={keepAdding} variant="ghost" fullWidth />
         </View>
       </View>
     );
@@ -360,26 +319,9 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceMuted,
     ...shadow.card,
   },
-  savedTop: { alignItems: 'center' },
+  savedTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   savedText: { flex: 1, minWidth: 0, gap: 2 },
-  savedName: { ...typography.title, color: colors.ink },
-  savedMeta: { ...typography.small, color: colors.inkSoft, fontWeight: '500' },
-  milestone: { gap: 2, padding: spacing.sm, borderRadius: radius.sm, backgroundColor: colors.peanutSoft },
-  milestoneBadge: { ...typography.micro, color: colors.peanutDeep, fontWeight: '700' },
-  milestoneText: { ...typography.small, color: colors.peanutDeep, fontWeight: '600' },
-  savedActions: { flexDirection: 'row', gap: spacing.sm },
-  savedButton: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    minHeight: touchSize,
-    borderRadius: radius.md,
-  },
-  savedButtonGhost: { backgroundColor: colors.surface },
-  savedButtonPrimary: { backgroundColor: colors.primary },
-  savedButtonText: { ...typography.small, fontWeight: '700' },
-  savedButtonTextGhost: { color: colors.ink },
-  savedButtonTextPrimary: { color: colors.onPrimary },
+  savedName: { ...typography.heading, color: colors.ink },
+  savedMeta: { ...typography.body, color: colors.inkSoft },
+  savedActions: { gap: spacing.xs },
 });

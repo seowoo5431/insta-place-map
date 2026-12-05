@@ -63,7 +63,7 @@ const styles = StyleSheet.create({
   },
   segment: {
     flex: 1,
-    minHeight: 40,
+    minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: radius.sm,
@@ -78,6 +78,6 @@ const styles = StyleSheet.create({
     shadowRadius: 2,
     elevation: 1,
   },
-  label: { ...typography.small, color: colors.inkSoft, fontWeight: '600' },
+  label: { ...typography.body, color: colors.inkSoft, fontWeight: '600' },
   labelOn: { color: colors.ink, fontWeight: '700' },
 });

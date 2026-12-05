@@ -71,13 +71,13 @@ function resolveUpdatesUrl(config: Partial<ExpoConfig>): string | undefined {
 }
 
 export default ({ config }: ConfigContext): ExpoConfig => {
-  // Android 지도 키는 네이티브 APK와 JS 판단에 함께 넣는다. 변경 후에는 새 빌드가 필요하다.
-  const googleMapsApiKey = envText('EXPO_PUBLIC_GOOGLE_MAPS_API_KEY') ?? envText('GOOGLE_MAPS_API_KEY');
+  // Maps의 공개 클라이언트 ID다. 네이버 로그인 클라이언트 ID와 별개다.
+  const naverMapClientId = envText('EXPO_PUBLIC_NAVER_MAP_CLIENT_ID');
   return ({
   ...config,
   name: reviewBuild ? '땅콩 개발검증' : '땅콩',
   slug: reviewBuild ? 'pinmap-review' : 'pinmap',
-  version: '0.1.1',
+  version: '0.1.4',
   scheme: 'pinmap',
   orientation: 'portrait',
   userInterfaceStyle: 'light',
@@ -95,9 +95,9 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       ITSAppUsesNonExemptEncryption: false,
       LSApplicationQueriesSchemes: ['instagram', 'instagram-stories', 'kakaomap', 'nmap'],
       // 근처 알림(issue #12): 저장한 장소 반경에 들어오면 알려 주기 위한 위치 권한 문구.
-      // 위치는 기기에만 저장되고 서버로 보내지 않는다(App Store 심사용 설명과 같은 내용).
+      // 백그라운드 근처 알림은 기기에서 처리하고, 사용자가 주변 행사를 검색할 때만 위치로 조회한다.
       NSLocationWhenInUseUsageDescription:
-        '저장한 장소 근처에 가면 알려드리기 위해 현재 위치를 사용해요. 위치는 기기에만 저장되고 서버로 전송되지 않아요.',
+        '저장한 장소나 주변 맛집·행사를 찾을 때 현재 위치를 사용해요.',
       NSLocationAlwaysAndWhenInUseUsageDescription:
         '앱을 쓰지 않을 때도 저장한 장소 근처에 도착하면 알려드리기 위해 위치를 사용해요. 위치는 기기에만 저장되고 서버로 전송되지 않아요.',
     },
@@ -144,7 +144,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   plugins: [
     ['expo-dev-client', { launchMode: 'most-recent' }],
     './plugins/analysis-background/withAnalysisBackground.cjs',
-    ['react-native-maps', { androidGoogleMapsApiKey: googleMapsApiKey }],
+    ['expo-build-properties', { android: { extraMavenRepos: ['https://repository.map.naver.com/archive/maven'] } }],
+    ...(naverMapClientId ? [['@mj-studio/react-native-naver-map', { client_id: naverMapClientId }] as [string, object]] : []),
     // 로그인 세션은 키체인(iOS)·암호화 저장소(Android)에 둔다(issue #4).
     'expo-secure-store',
     'expo-apple-authentication',
@@ -171,6 +172,11 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         microphonePermission: false,
       },
     ],
+    ['./plugins/ios-share/withIosShare.cjs', {
+      extensionName: SHARE_EXTENSION_NAME,
+      appGroup: APP_GROUP_IDENTIFIER,
+      apiBaseUrl: apiBaseUrl ?? 'https://pinmap-api.onrender.com',
+    }],
     [
       'expo-share-intent',
       {
@@ -192,7 +198,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   ],
   extra: {
     apiBaseUrl,
-    googleMapsApiKey,
+    naverMapEnabled: Boolean(naverMapClientId),
     appGroupIdentifier: APP_GROUP_IDENTIFIER,
     ...socialLoginExtra,
     // 광고 슬롯(issue #13): 기본 false. 켜려면 PINMAP_ADMOB_ENABLED=true 로 빌드한다.

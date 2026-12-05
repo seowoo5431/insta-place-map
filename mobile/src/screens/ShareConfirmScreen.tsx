@@ -3,23 +3,22 @@ import {
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
-  Pressable,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    View,
-    type ScrollViewInstance,
-  } from 'react-native';
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  useWindowDimensions,
+  View,
+  type ScrollViewInstance,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
 import type { ApiClient } from '../api/client';
 import { toUserMessage } from '../api/client';
-import type { Category, Place, PlacePayload, PlaceSearchItem } from '../api/types';
+import type { Category, MapFolder, MapFolderItem, Place, PlacePayload, PlaceSearchItem } from '../api/types';
 import { Button } from '../components/Button';
 import { OperationStatus } from '../components/OperationStatus';
-import { Confetti } from '../components/Confetti';
 import { CoordinatePreviewMap } from '../components/CoordinatePreviewMap';
 import { FadeView, Pop } from '../components/FadeView';
 import { PressableScale } from '../components/PressableScale';
@@ -27,11 +26,12 @@ import { EvidenceBadge } from '../components/EvidenceBadge';
 import { Field } from '../components/Field';
 import { PhotoMemoField } from '../components/PhotoMemoField';
 import { PeanutCharacter } from '../components/PeanutCharacter';
-import { SourceBadge, sourcePlatformIcon, sourcePlatformLabel } from '../components/SourceBadge';
+import { PeanutSavedMotion } from '../components/PeanutSavedMotion';
+import { SourceBadge, sourcePlatformIcon } from '../components/SourceBadge';
 import { SourcePostCard } from '../components/SourcePostCard';
 import { AISummaryCard } from '../components/AISummaryCard';
 import { TagEditor } from '../components/TagEditor';
-import { colors, radius, spacing, typography } from '../theme';
+import { colors, layout, radius, spacing, touchSize, typography } from '../theme';
 import type { ShareReceiverState } from '../hooks/useShareReceiver';
 import type { AnalysisAlertPermission } from '../services/analysisNotificationsNative';
 import { useMotionSettings } from '../hooks/useMotionSettings';
@@ -43,6 +43,8 @@ import {
   draftFormChanged,
   formValuesFromDraft,
   formValuesForCandidate,
+  recoverySearchQuery,
+  shareLocationReviewMessage,
   singleLocatedCandidate,
   needsCaptionForExtract,
   type DraftFormValues,
@@ -135,15 +137,26 @@ export function ShareConfirmScreen({
   onChanged,
 }: ShareConfirmScreenProps) {
   const insets = useSafeAreaInsets();
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
+  const gutter = screenWidth < layout.narrowWidth ? spacing.md : spacing.screen;
+  const shortScreen = screenHeight < layout.shortHeight;
   const motion = useMotionSettings();
-  const [values, setValues] = useState<DraftFormValues>(() => formValuesFromDraft(state.extract?.draft));
+  const failed = state.needsCaption || state.stage === 'error';
+  const reviewMessage = shareLocationReviewMessage(state.extract, failed, state.stage === 'error' ? state.message : null);
+  const baseline = useMemo(() => formValuesFromDraft(failed ? null : state.extract?.draft), [failed, state.extract]);
+  const [values, setValues] = useState<DraftFormValues>(baseline);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [notice, setNotice] = useState<Notice | null>(null);
   const [caption, setCaption] = useState(state.payload?.caption ?? '');
   const [captionOpen, setCaptionOpen] = useState(false);
+  const [recoveryOptionsOpen, setRecoveryOptionsOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [savedPlace, setSavedPlace] = useState<Place | null>(() => state.savedPlace ?? null);
-  const [manualEntry, setManualEntry] = useState(false);
+  const [savedFolders, setSavedFolders] = useState<MapFolder<MapFolderItem>[] | null>(null);
+  const [folderBusy, setFolderBusy] = useState(false);
+  const [savedFolderName, setSavedFolderName] = useState<string | null>(null);
+  const [manualRequested, setManualEntry] = useState(false);
+  const manualEntry = !captionOpen && (failed || manualRequested);
   const searchGeneration = useRef(0);
   const [undoing, setUndoing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -151,6 +164,7 @@ export function ShareConfirmScreen({
   const [searchItems, setSearchItems] = useState<PlaceSearchItem[] | null>(null);
   const [searchMessage, setSearchMessage] = useState<string | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [editReview, setEditReview] = useState(false);
   const [existingPlaces, setExistingPlaces] = useState<Place[] | null>(null);
   const [duplicateDismissed, setDuplicateDismissed] = useState(false);
   const [attaching, setAttaching] = useState(false);
@@ -167,8 +181,8 @@ export function ShareConfirmScreen({
   const scrollRef = useRef<ScrollViewInstance>(null);
   // 나가기 전에 물어볼 기준: 서버가 준 초안 그대로인지, 사람이 고쳤는지.
   const baselineValues = useMemo(
-    () => state.extract ? formValuesFromDraft(state.extract.draft) : manualEntry ? formValuesFromDraft(null) : null,
-    [manualEntry, state.extract],
+    () => state.extract || manualEntry ? baseline : null,
+    [baseline, manualEntry, state.extract],
   );
   const draftEdited = useMemo(
     () => draftFormChanged(baselineValues, values) || pendingPhotos.length > 0,
@@ -179,25 +193,23 @@ export function ShareConfirmScreen({
     setNotice(text ? { text, tone } : null);
   }, []);
 
-  // 저장 성공: 폭죽은 1회, 입력은 계속 받는다(어떤 버튼도 막지 않는다).
-  const saveFeedback = planFeedback('save', {
-    userEnabled: motion.userEnabled,
-    systemReduceMotion: motion.systemReduceMotion,
-  });
   const candidateFeedback = planFeedback('candidate', {
-    userEnabled: motion.userEnabled,
+    userEnabled: motion.ready && motion.userEnabled,
     systemReduceMotion: motion.systemReduceMotion,
   });
 
   // 새 초안이 오면 폼을 그 초안으로 채운다. (오류일 때는 사용자가 고친 값을 그대로 둔다)
   useEffect(() => {
-    if (!state.extract) return;
-    setValues(formValuesFromDraft(state.extract.draft));
+    setValues(baseline);
+    setEditReview(false);
     setFieldErrors({});
-    setSearchQuery([state.extract.draft.name, state.extract.draft.region].filter(Boolean).join(' '));
+    const { name, region } = baseline;
+    setSearchQuery(failed ? recoverySearchQuery(state.extract) : [name === '이름 미확인' ? null : name, region].filter(Boolean).join(' '));
     setSearchItems(null);
     setSearchMessage(null);
     setSavedPlace(state.savedPlace ?? null);
+    setSavedFolders(null);
+    setSavedFolderName(null);
     searchGeneration.current += 1;
     setSearching(false);
     setManualEntry(false);
@@ -205,10 +217,11 @@ export function ShareConfirmScreen({
     setAttachedPlace(null);
     setSelectedOptionKey(null);
     setDetailsOpen(false);
+    setRecoveryOptionsOpen(false);
     setPendingPhotos([]);
     setPhotoNotice(null);
     setMilestone(null);
-  }, [state.extract]);
+  }, [baseline, failed, state.extract]);
 
   useEffect(() => { if (state.savedPlace) setSavedPlace(state.savedPlace); }, [state.savedPlace]);
   useEffect(() => () => { searchGeneration.current += 1; }, []);
@@ -263,9 +276,29 @@ export function ShareConfirmScreen({
   const coords = readCoordinate(values.latText, values.lngText);
   const payloadUrl = state.payload?.url ?? null;
   const platform = state.extract?.source_platform ?? state.payload?.platform ?? null;
-  const platformLabel = sourcePlatformLabel(platform);
   const confidencePercent = Math.round((state.extract?.confidence ?? 0) * 100);
   const captionNudge = needsCaptionForExtract(state.extract) && !state.needsCaption;
+  const hasRecoveryLocation = selectedOptionKey?.startsWith('search-') && values.coordAccuracy === 'exact';
+  const showDraft = Boolean((state.extract && !failed) || (manualEntry && (!failed || hasRecoveryLocation)));
+
+  const chooseSavedFolder = async (folder?: MapFolder<MapFolderItem>) => {
+    if (folderBusy || !savedPlace) return;
+    setFolderBusy(true);
+    try {
+      if (folder) {
+        await api.addFolderPlaces(folder.id, { place_id: savedPlace.id });
+        setSavedFolderName(folder.title);
+        setSavedFolders(null);
+        onChanged?.();
+      } else {
+        setSavedFolders((await api.listFolders()).items.filter((item) => !item.place_ids.includes(savedPlace.id)));
+      }
+    } catch (error) {
+      say(toUserMessage(error), 'error');
+    } finally {
+      setFolderBusy(false);
+    }
+  };
   const phase = extractPhase(elapsedMs);
   const slow = state.stage === 'extracting' && phase === 'slow';
 
@@ -328,13 +361,15 @@ export function ShareConfirmScreen({
       if (!query) return;
       const generation = ++searchGeneration.current;
       setSearching(true);
+      setSearchItems(null);
       setSearchMessage(null);
       try {
         const data = await api.searchPlaces(query, 5);
         if (generation !== searchGeneration.current) return;
         setSearchItems(data.items);
         const first = singleLocatedCandidate(data.items);
-        if (first) applyCandidate(first);
+        if (first && !failed) applyCandidate(first);
+        else if (first) setSearchMessage('주소를 확인한 뒤 검색 결과에서 장소를 골라 주세요.');
         else if (data.items.length > 1) setSearchMessage('동명이점이 여러 곳이에요. 주소를 보고 한 곳을 골라 주세요.');
         else if (data.items.length === 0) {
           setSearchMessage('후보를 찾지 못했어요. 동네 이름을 함께 넣거나 좌표를 직접 입력해 주세요.');
@@ -349,17 +384,19 @@ export function ShareConfirmScreen({
         if (generation === searchGeneration.current) setSearching(false);
       }
     },
-    [api, applyCandidate],
+    [api, applyCandidate, failed],
   );
 
-  const searchPlace = useCallback(async () => {
-    const query = searchQuery.trim();
+  const searchPlace = useCallback(async (text: string) => {
+    const query = text.trim();
     if (!query) {
       setSearchMessage('가게명이나 주소를 입력해 주세요.');
       return;
     }
     const generation = ++searchGeneration.current;
     setSearching(true);
+    setSearchItems(null);
+    setSelectedOptionKey((key) => key?.startsWith('search-') ? null : key);
     setSearchMessage(null);
     try {
       const data = await api.searchPlaces(query, 5);
@@ -374,18 +411,48 @@ export function ShareConfirmScreen({
     } finally {
       if (generation === searchGeneration.current) setSearching(false);
     }
-  }, [api, searchQuery]);
+  }, [api]);
+
+  useEffect(() => {
+    const query = failed ? recoverySearchQuery(state.extract) : '';
+    if (query) void searchPlace(query);
+  }, [failed, searchPlace, state.extract]);
+
+  const editSearchQuery = (query: string) => {
+    searchGeneration.current += 1;
+    setSearching(false);
+    setSearchItems(null);
+    setSearchMessage(null);
+    setSelectedOptionKey((key) => key?.startsWith('search-') ? null : key);
+    setSearchQuery(query);
+  };
 
   // 후보 목록: 서버 초안의 다른 이름 + 장소 검색 결과(좌표 포함).
   const options = useMemo<CandidateOption[]>(() => {
     const list: CandidateOption[] = [];
     const seen = new Set<string>();
     const push = (option: CandidateOption) => {
-      const key = `${option.name.trim().toLowerCase()}|${(option.address ?? '').trim().toLowerCase()}`;
+      const key = `${option.name.trim().toLowerCase()}|${(option.address || option.region || '').trim().toLowerCase()}`;
       if (seen.has(key)) return;
       seen.add(key);
       list.push(option);
     };
+    if (state.extract?.candidates?.length) {
+      const { name, region, address, lat, lng, coord_accuracy: precision } = state.extract.draft;
+      if (name.trim() && name !== '이름 미확인') {
+        push({
+          key: 'extract-primary',
+          name,
+          region: region ?? null,
+          address: failed ? null : address ?? null,
+          lat: failed ? null : lat ?? null,
+          lng: failed ? null : lng ?? null,
+          precision: failed || (precision !== 'exact' && precision !== 'approx') ? null : precision,
+          origin: 'extract',
+          confidence: null,
+        });
+      }
+    }
     (state.extract?.candidates ?? []).forEach((candidate, index) => {
       push({
         key: `extract-${index}`,
@@ -414,24 +481,29 @@ export function ShareConfirmScreen({
       });
     });
     return list;
-  }, [searchItems, state.extract]);
+  }, [failed, searchItems, state.extract]);
+
+  const visibleOptions = manualEntry ? options.filter((option) => option.origin === 'extract') : options;
 
   const selectOption = useCallback(
     (option: CandidateOption) => {
+      if (failed && option.origin === 'search' && (option.precision !== 'exact' || !singleLocatedCandidate([option]))) {
+        say('이 후보의 정확한 위치를 확인하지 못했어요. 주소를 더 자세히 입력해 보세요.', 'warn');
+        return;
+      }
       searchGeneration.current += 1;
       setSearching(false);
       setSelectedOptionKey(option.key);
       setValues((prev) => ({ ...formValuesForCandidate(prev, option), category: option.category ?? prev.category }));
       setSearchQuery(option.address ?? [option.name, option.region].filter(Boolean).join(' '));
       if (singleLocatedCandidate([option])) {
-        setSearchQuery(option.address ?? [option.name, option.region].filter(Boolean).join(' '));
         say(`${option.name} 위치로 채웠어요. 지도 미리보기를 확인해 주세요.`);
       } else {
         say('이 후보의 위치를 찾고 있어요…');
         void lookupPlace(option.name, option.region);
       }
     },
-    [lookupPlace, say],
+    [failed, lookupPlace, say],
   );
 
   // 기존 저장 목록과 비교(같은 링크·이름+주소·이름+근접 좌표).
@@ -492,8 +564,12 @@ export function ShareConfirmScreen({
     [api, pendingPhotos, say],
   );
 
-  const save = useCallback(async () => {
+  const save = useCallback(async (candidate?: CandidateOption) => {
     if (saving || savedPlace) return;
+    if (failed && !hasRecoveryLocation && candidate?.origin !== 'search') {
+      say('검색 결과에서 정확한 위치가 있는 장소를 골라 주세요.', 'warn');
+      return;
+    }
     // 아직 초안이 없으면 저장 대신 캡션 입력으로 안내한다.
     if (!state.extract && !manualEntry) {
       say(
@@ -505,12 +581,18 @@ export function ShareConfirmScreen({
       setCaptionOpen(true);
       return;
     }
+    const chosen = candidate ? { ...formValuesForCandidate(values, candidate), category: candidate.category ?? values.category } : values;
+    const chosenCoords = readCoordinate(chosen.latText, chosen.lngText);
+    const matchedDuplicate = candidate && existingPlaces ? findDuplicatePlace(existingPlaces, {
+      sourceUrl: payloadUrl, name: chosen.name, address: chosen.address, lat: chosenCoords.lat, lng: chosenCoords.lng,
+    }) : duplicate;
+    const key = candidate ? createDraftKey({ url: payloadUrl, text: state.payload?.caption ?? null, name: chosen.name }) : draftKey;
     const decision = decideSave({
-      name: values.name,
-      latText: values.latText,
-      lngText: values.lngText,
-      duplicate,
-      allowDuplicate: duplicateDismissed,
+      name: chosen.name,
+      latText: chosen.latText,
+      lngText: chosen.lngText,
+      duplicate: matchedDuplicate,
+      allowDuplicate: !candidate && duplicateDismissed,
     });
     if (decision.kind === 'blocked') {
       say(decision.message, 'warn');
@@ -525,21 +607,24 @@ export function ShareConfirmScreen({
       return;
     }
 
-    const attempt = guard.tryStart(draftKey);
+    const attempt = guard.tryStart(key);
     if (attempt === 'duplicate') {
       say('이미 저장한 장소예요. 목록에서 확인해 주세요.', 'warn');
       return;
     }
     if (attempt === 'in_flight') return;
 
-    const built = buildPlacePayload(values, {
-      sourceUrl: payloadUrl,
-      sourceText: state.payload?.caption || state.payload?.sharedText || state.extract?.draft.source_text || null,
+    const ambiguous = Boolean(candidate && (state.extract?.candidates?.length || failed) &&
+      (chosen.name !== state.extract?.draft.name?.trim() || chosen.address !== state.extract?.draft.address?.trim()));
+    const built = buildPlacePayload(ambiguous ? { ...chosen, menusText: '' } : chosen, {
+      sourceUrl: state.extract?.draft.source_url ?? payloadUrl,
+      sourcePhotoUrl: failed || ambiguous ? null : state.extract?.draft.source_photo_url,
+      sourceText: state.extract?.draft.source_text || state.payload?.caption || state.payload?.sharedText || null,
       sourcePlatform: state.extract?.source_platform ?? state.payload?.platform ?? null,
-      aiSummary: state.extract?.draft.ai_summary ?? null,
+      aiSummary: failed || ambiguous ? null : state.extract?.draft.ai_summary ?? null,
     });
     if (!built.ok) {
-      guard.fail(draftKey);
+      guard.fail(key);
       setFieldErrors(built.errors);
       say(built.message, 'error');
       return;
@@ -551,7 +636,7 @@ export function ShareConfirmScreen({
     try {
       const created = onSaveDraft ? await onSaveDraft(built.payload) : await api.createPlace(built.payload);
       const place = await uploadPendingPhotos(created);
-      guard.succeed(draftKey);
+      guard.succeed(key);
       setSavedPlace(place);
       onSavedCommitted?.(place);
       scrollRef.current?.scrollTo({ y: 0, animated: true });
@@ -562,7 +647,7 @@ export function ShareConfirmScreen({
         .then((me) => setMilestone(milestoneForSave(me.stats.total)))
         .catch(() => undefined);
     } catch (error) {
-      guard.fail(draftKey);
+      guard.fail(key);
       say(toUserMessage(error), 'error');
     } finally {
       setSaving(false);
@@ -572,7 +657,10 @@ export function ShareConfirmScreen({
     draftKey,
     duplicate,
     duplicateDismissed,
+    existingPlaces,
+    failed,
     guard,
+    hasRecoveryLocation,
     onSavedCommitted,
     onSaveDraft,
     manualEntry,
@@ -585,6 +673,14 @@ export function ShareConfirmScreen({
     uploadPendingPhotos,
     values,
   ]);
+
+  const chooseCandidate = (option: CandidateOption) => {
+    selectOption(option);
+    if (existingPlaces && option.precision === 'exact' && option.address?.trim() && singleLocatedCandidate([option])) {
+      setDuplicateDismissed(false);
+      void save(option);
+    }
+  };
 
   // 실수로 저장한 경우를 한 번에 되돌린다(애니메이션을 기다리지 않는다).
   const undo = useCallback(async () => {
@@ -632,62 +728,51 @@ export function ShareConfirmScreen({
   }, [api, attaching, duplicate, onChanged, payloadUrl, say, state.extract, state.payload, uploadPendingPhotos, values.note]);
 
   const sourceText = payloadUrl ?? state.payload?.caption.slice(0, 120) ?? '공유한 내용';
+  const compactReview = state.stage === 'ready' && showDraft && !savedPlace && !editReview && !manualEntry && !captionOpen
+    && visibleOptions.length === 0 && !duplicate && coords.state === 'ok' && values.coordAccuracy === 'exact'
+    && Boolean(values.name.trim()) && !['name', 'address', 'coords'].some((field) => review.has(field));
+  const failedLookup = failed && !savedPlace;
+  const showFooterActions = !failedLookup || (hasRecoveryLocation && !captionOpen);
 
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       style={styles.screen}
     >
-      <View style={[styles.header, { paddingTop: insets.top + spacing.sm }]}>
+      <View style={[styles.header, { paddingTop: insets.top + spacing.sm, paddingHorizontal: gutter }]}>
         <View style={styles.headerText}>
-          <Text style={styles.title}>공유한 장소 확인</Text>
-          <Text style={styles.subtitle}>{describeShareSource(state.payload)}에서 넘어왔어요</Text>
+          <Text accessibilityRole="header" style={[styles.title, shortScreen && styles.titleCompact]}>{failedLookup ? '장소를 저장하지 못했어요' : '공유 분석 결과'}</Text>
+          {!failedLookup ? <Text style={styles.subtitle}>{describeShareSource(state.payload)}</Text> : null}
         </View>
-        <Pressable hitSlop={8}
-          accessibilityRole="switch"
-          accessibilityState={{ checked: motion.animated }}
-          accessibilityLabel={`장식 애니메이션 ${motion.animated ? '끄기' : '켜기'}`}
-          onPress={motion.toggle}
-          style={styles.motionToggle}
-          disabled={motion.systemReduceMotion}
-        >
-          <Ionicons
-            name={motion.animated ? 'sparkles' : 'sparkles-outline'}
-            size={14}
-            color={motion.systemReduceMotion ? colors.inkFaint : colors.accentDark}
-          />
-          <Text style={styles.motionLabel}>
-            {motion.systemReduceMotion ? '동작 줄이기' : motion.userEnabled ? '움직임 끄기' : '움직임 켜기'}
-          </Text>
-        </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel="닫기" onPress={requestClose} style={styles.close}>
+        <PressableScale accessibilityRole="button" accessibilityLabel="닫기" onPress={requestClose} style={styles.close}>
           <Ionicons name="close" size={20} color={colors.inkSoft} />
-        </Pressable>
+        </PressableScale>
       </View>
 
       <ScrollView
         ref={scrollRef}
-        contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + 140 }]}
+        style={styles.scroll}
+        contentContainerStyle={[styles.body, { paddingHorizontal: gutter, paddingBottom: showFooterActions || notice ? spacing.lg : insets.bottom + spacing.lg }]}
         keyboardShouldPersistTaps="handled"
       >
-        {motion.systemReduceMotion ? (
-          <Text style={styles.motionHint}>기기 설정의 동작 줄이기가 켜져 있어 애니메이션을 멈췄어요.</Text>
-        ) : null}
-
-        {/* 저장 완료: 눈에 띄는 카드 + 땅콩(planting). 버튼은 애니메이션과 무관하게 바로 누를 수 있다. */}
+        {/* 저장 완료는 글과 지도 핀으로 확인한다. */}
         {savedPlace ? (
           <View style={[styles.card, styles.savedCard]} accessibilityLiveRegion="polite">
-            <Confetti burstKey={savedPlace.id} plan={saveFeedback.confetti} />
-            <View style={styles.savedTop}>
-              <PeanutCharacter state="planting" size={84} animated={motion.animated} />
+            <FadeView replayKey={savedPlace.id} rise={0} style={styles.savedTop}>
+              {state.extract?.auto_save === 'existing'
+                ? <Ionicons name="checkmark-circle" size={26} color={colors.accentDark} accessible={false} />
+                : <PeanutSavedMotion key={savedPlace.id} />}
               <View style={styles.savedText}>
-                <Text style={styles.savedTitle}>저장했어요</Text>
+                <Text style={styles.savedTitle}>
+                  {state.extract?.auto_save === 'existing' ? '이미 담은 장소예요' : '내 지도에 담았어요'}
+                </Text>
                 <Text style={styles.savedName}>{savedPlace.name}</Text>
+                {savedFolderName ? <Text style={styles.savedMeta}>{savedFolderName} 폴더</Text> : null}
                 <Text style={styles.savedMeta}>
                   {[savedPlace.region, savedPlace.address].filter(Boolean).join(' · ') || '위치 확인됨'}
                 </Text>
               </View>
-            </View>
+            </FadeView>
             {milestone ? (
               <View style={styles.milestone} accessibilityLiveRegion="polite">
                 <Text style={styles.milestoneBadge}>{milestone.badge}</Text>
@@ -710,23 +795,28 @@ export function ShareConfirmScreen({
               style={styles.savedSource}
             />
             <View style={styles.savedActions}>
-              <Button label="지도에서 보기" onPress={() => onSaved(savedPlace)} size="sm" icon="map-outline" />
-              <Button
+              <Button label="폴더에 담기" onPress={() => void chooseSavedFolder()} size="sm" variant="ghost" icon="folder-open-outline" disabled={folderBusy} />
+              {state.extract?.auto_save !== 'existing' ? <Button
                 label={undoing ? '되돌리는 중' : '방금 저장 되돌리기'}
                 onPress={() => void undo()}
                 size="sm"
                 variant="secondary"
                 icon="arrow-undo-outline"
                 loading={undoing}
-              />
+              /> : null}
               {onContinue ? (
                 <Button label="계속 저장하기" onPress={onContinue} size="sm" variant="ghost" icon="add" />
               ) : null}
             </View>
+            {savedFolders?.length === 0 ? <Text style={styles.savedMeta}>추가할 수 있는 폴더가 없어요.</Text> : null}
+            {savedFolders?.map((folder) => (
+              <Button key={folder.id} label={folder.title} size="sm" variant="secondary" disabled={folderBusy}
+                onPress={() => void chooseSavedFolder(folder)} />
+            ))}
           </View>
         ) : null}
 
-        <View style={styles.card}>
+        {!compactReview && !failedLookup && !savedPlace && state.stage !== 'extracting' ? <View style={styles.card}>
           <View style={styles.sourceRow}>
             <Ionicons name={sourcePlatformIcon(platform)} size={16} color={colors.accent} />
             <Text style={styles.sourceText} numberOfLines={2}>
@@ -739,41 +829,121 @@ export function ShareConfirmScreen({
               {state.payload.caption}
             </Text>
           ) : null}
-        </View>
+        </View> : null}
+
+        {compactReview && coords.state === 'ok' ? (
+          <FadeView style={[styles.card, styles.savedCard]} replayKey={values.name}>
+            <View style={styles.savedTop}>
+              <PeanutCharacter state="idle" size={42} animated={false} />
+              <View style={styles.savedText}>
+                <Text style={styles.savedTitle}>장소를 찾았어요</Text>
+                <Text style={styles.savedName}>{values.name}</Text>
+                <Text style={styles.savedMeta}>{values.address || values.region}</Text>
+              </View>
+            </View>
+            <CoordinatePreviewMap lat={coords.lat} lng={coords.lng} label={values.name} accuracy={values.coordAccuracy} height={shortScreen ? 124 : 154} highlight />
+            <SourcePostCard url={payloadUrl} platform={platform} tone="white" compact />
+            <Button label="장소 정보 수정" variant="ghost" size="sm" onPress={() => setEditReview(true)} />
+          </FadeView>
+        ) : null}
+
+        {/* 동명이점·여러 후보: 주소와 지도 미리보기로 고른다. */}
+        {!savedPlace && !failed && reviewMessage ? <Text style={styles.sectionHint}>{reviewMessage}</Text> : null}
+        {!savedPlace && !captionOpen && visibleOptions.length > 0 ? (
+          <View style={styles.card}>
+            <View style={styles.sectionHead}>
+              <Text style={styles.sectionTitle}>어느 곳인가요?</Text>
+              <Text style={styles.sectionHint}>
+                가게 이름과 동네·주소를 보고 원하는 곳을 골라 주세요.
+              </Text>
+            </View>
+            {visibleOptions.map((option) => {
+              const on = option.key === selectedOptionKey;
+              return (
+                <PressableScale
+                  key={option.key}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: on }}
+                  accessibilityLabel={`${option.name} ${option.address ?? option.region ?? ''} ${option.precision === 'exact' && option.address && singleLocatedCandidate([option]) ? '선택하여 저장' : '위치 확인'}`}
+                  disabled={saving}
+                  onPress={() => chooseCandidate(option)}
+                  style={[styles.option, on ? styles.optionOn : null]}
+                >
+                  <View style={styles.optionText}>
+                    <Text style={styles.optionName}>{option.name}</Text>
+                    <Text style={styles.optionMeta}>
+                      {[
+                        option.address || option.region,
+                        option.origin === 'extract' ? '원문 후보' : option.precision === 'exact' ? null : '위치 확인 필요',
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </Text>
+                  </View>
+                  {on ? (
+                    <Pop trigger={`${selectedOptionKey}`} animated={candidateFeedback.animated}>
+                      <Ionicons name="checkmark-circle" size={20} color={colors.peanutDeep} />
+                    </Pop>
+                  ) : null}
+                </PressableScale>
+              );
+            })}
+          </View>
+        ) : null}
 
         {manualEntry && !savedPlace ? (
           <View style={styles.card}>
-            <OperationStatus kind="search" phase={saving ? 'saving' : searching ? 'working' : searchMessage && searchItems === null ? 'error' : searchItems?.length ? 'ready' : 'idle'}
-              detail={!saving && !searching ? searchMessage ?? undefined : undefined} compact />
+            {failed && reviewMessage ? <Text style={styles.sectionHint}>{reviewMessage}</Text> : null}
+            {searching || saving || searchMessage ? <OperationStatus kind="search"
+              phase={saving ? 'saving' : searching ? 'working' : searchMessage && searchItems === null ? 'error' : 'ready'}
+              detail={!saving && !searching ? searchMessage ?? undefined : undefined} compact /> : null}
             <View style={styles.searchRow}>
-              <TextInput value={searchQuery} onChangeText={setSearchQuery}
+              <TextInput value={searchQuery} onChangeText={editSearchQuery}
                 placeholder="가게명이나 주소로 검색" placeholderTextColor={colors.inkFaint}
-                style={styles.searchInput} autoCorrect={false} autoFocus={!values.name}
-                returnKeyType="search" onSubmitEditing={() => void searchPlace()} accessibilityLabel="직접 장소 검색어" />
-              <Button label="찾기" onPress={() => void searchPlace()} loading={searching} size="sm" variant="secondary" />
+                style={styles.searchInput} autoCorrect={false}
+                returnKeyType="search" onSubmitEditing={() => void searchPlace(searchQuery)} accessibilityLabel="직접 장소 검색어" />
+              <Button label="찾기" onPress={() => void searchPlace(searchQuery)} loading={searching} size="sm" disabled={!searchQuery.trim()} />
             </View>
             {options.filter((option) => option.origin === 'search').map((option) => (
               <PressableScale key={option.key} accessibilityRole="button"
-                accessibilityLabel={`${option.name} ${option.address ?? ''} 선택`}
+                accessibilityLabel={`${option.name} ${option.address || option.region || ''} 선택`}
                 accessibilityState={{ selected: option.key === selectedOptionKey }}
-                onPress={() => selectOption(option)} style={[styles.option, option.key === selectedOptionKey ? styles.optionOn : null]}>
+                disabled={saving} onPress={() => chooseCandidate(option)} style={[styles.option, option.key === selectedOptionKey ? styles.optionOn : null]}>
                 <View style={styles.optionText}>
                   <Text style={styles.optionName}>{option.name}</Text>
                   <Text style={styles.optionMeta}>{option.address || option.region || '주소를 확인해 주세요'}</Text>
+                  {failed && option.precision !== 'exact' ? <Text style={styles.optionMeta}>정확한 위치 확인 필요</Text> : null}
                 </View>
-                {option.key === selectedOptionKey ? <Ionicons name="checkmark-circle" size={20} color={colors.peanutDeep} /> : null}
+                {option.key === selectedOptionKey ? (
+                  <Pop trigger={option.key} animated={candidateFeedback.animated}>
+                    <Ionicons name="checkmark-circle" size={20} color={colors.peanutDeep} />
+                  </Pop>
+                ) : null}
               </PressableScale>
             ))}
-            <Text style={styles.sectionHint}>한 곳을 고르면 아래 이름·주소·지도에 반영돼요. 아직 저장하지 않았어요.</Text>
-            <Button label="캡션 입력으로 돌아가기" onPress={() => { setManualEntry(false); setCaptionOpen(true); }} size="sm" variant="ghost" />
+            {failedLookup ? (
+              <PressableScale accessibilityRole="button" accessibilityState={{ expanded: recoveryOptionsOpen }}
+                onPress={() => setRecoveryOptionsOpen(!recoveryOptionsOpen)} style={styles.recoveryToggle}>
+                <Text style={styles.recoveryLabel}>다른 방법</Text>
+                <Ionicons name={recoveryOptionsOpen ? 'chevron-up' : 'chevron-down'} color={colors.inkSoft} size={16} />
+              </PressableScale>
+            ) : null}
+            {!failedLookup || recoveryOptionsOpen ? (
+              <FadeView style={styles.inlineActions} rise={3}>
+                <Button label="게시물 설명 추가" onPress={() => { setManualEntry(false); setCaptionOpen(true); }} size="sm" variant="ghost" />
+                {state.stage === 'error' ? <Button label="링크 다시 분석" onPress={onRetry} size="sm" variant="ghost" /> : null}
+              </FadeView>
+            ) : null}
           </View>
         ) : null}
+
+        {failedLookup && (recoveryOptionsOpen || captionOpen) ? <SourcePostCard url={payloadUrl} platform={platform} compact /> : null}
 
         {state.stage === 'extracting' ? (
           <FadeView replayKey="extracting">
            <View style={styles.card}>
-            <OperationStatus kind="link" phase="working" detail="다른 앱에 다녀와도 서버에서 계속 찾아요. 결과함에서 이어서 확인할 수 있어요." />
-            <Text style={styles.elapsed}>{elapsedLabel(elapsedMs)}</Text>
+            <OperationStatus kind="link" phase="working" detail="분석을 시작했어요. 닫아도 계속 찾아요." />
+            {slow ? <Text style={styles.elapsed}>{elapsedLabel(elapsedMs)}</Text> : null}
             {alertPermission === 'undetermined' && onEnableAlerts ? (
               <Button label="결과 알림 받기" onPress={() => void onEnableAlerts()} size="sm" variant="secondary" icon="notifications-outline" />
             ) : null}
@@ -823,30 +993,15 @@ export function ShareConfirmScreen({
           </FadeView>
         ) : null}
 
-        {!manualEntry && state.stage === 'error' ? (
-          <FadeView replayKey="error">
-           <View style={[styles.card, styles.errorCard]}>
-            <OperationStatus kind="link" phase="error" detail={state.message ?? '잠시 뒤 다시 시도하거나 직접 장소를 찾아 주세요.'} />
-            <Button label="다시 시도" onPress={onRetry} size="sm" variant="secondary" icon="refresh" />
-            <PressableScale accessibilityRole="button" onPress={() => setCaptionOpen(true)} style={styles.textLink}>
-              <Text style={styles.textLinkText}>캡션으로 직접 입력</Text>
-            </PressableScale>
-            <Button label="직접 검색" onPress={() => { setManualEntry(true); setCaptionOpen(false); }} size="sm" variant="secondary" icon="search" />
-            <Text style={styles.errorHint}>입력한 링크와 캡션은 그대로 남아 있어요.</Text>
-           </View>
-          </FadeView>
-        ) : null}
-
-        {!manualEntry && (state.needsCaption || captionNudge || captionOpen) ? (
+        {!savedPlace && !compactReview && !manualEntry && (captionNudge || captionOpen) ? (
           <View style={styles.card}>
             <View style={styles.sectionHead}>
               <Text style={styles.sectionTitle}>
-                {captionNudge ? '캡션(본문)도 같이 넣으면 더 정확해요' : '캡션을 붙여넣어 주세요'}
+                {state.needsCaption ? '장소를 저장하지 못했어요' : captionNudge ? '캡션도 넣으면 더 정확해요' : '캡션을 붙여넣어 주세요'}
               </Text>
               <Text style={styles.sectionHint}>
-                {platformLabel
-                  ? `${platformLabel} 본문을 못 읽으면 캡션을 붙여넣어 주세요`
-                  : '링크에서 본문을 못 읽으면 캡션을 붙여넣어 주세요'}
+                {state.needsCaption ? '링크에서 위치를 확인하지 못했어요. 장소를 직접 찾거나 게시물 설명을 더해 다시 찾아보세요.'
+                  : '게시물 설명에 가게 이름이나 주소가 있으면 붙여넣어 주세요.'}
               </Text>
             </View>
             <TextInput
@@ -873,7 +1028,7 @@ export function ShareConfirmScreen({
           </View>
         ) : null}
 
-        {(state.extract || manualEntry) && !savedPlace ? (
+        {showDraft && !savedPlace && !compactReview ? (
           <>
             {!manualEntry ? <OperationStatus kind="link" phase={saving ? 'saving' : 'ready'} compact /> : null}
             {/* 핵심 카드: ① 상호명 ② 동네·주소 ③ 미니 지도 ④ 원본 출처 */}
@@ -940,7 +1095,7 @@ export function ShareConfirmScreen({
                     label="후보 위치 다시 찾기"
                     onPress={() => {
                       setSearchMessage('가게명으로 검색해 위치를 골라 주세요.');
-                      void searchPlace();
+                      void searchPlace(searchQuery);
                     }}
                     size="sm"
                     variant="secondary"
@@ -952,18 +1107,18 @@ export function ShareConfirmScreen({
               {!manualEntry ? <View style={styles.searchRow}>
                 <TextInput
                   value={searchQuery}
-                  onChangeText={setSearchQuery}
+                  onChangeText={editSearchQuery}
                   placeholder="가게명이나 주소로 검색"
                   placeholderTextColor={colors.inkFaint}
                   style={styles.searchInput}
                   autoCorrect={false}
-                  onSubmitEditing={() => void searchPlace()}
+                  onSubmitEditing={() => void searchPlace(searchQuery)}
                   returnKeyType="search"
                   accessibilityLabel="장소 검색어"
                 />
                 <Button
                   label={searching ? '찾는 중' : '위치 다시 찾기'}
-                  onPress={() => void searchPlace()}
+                  onPress={() => void searchPlace(searchQuery)}
                   size="sm"
                   variant="secondary"
                   loading={searching}
@@ -990,48 +1145,6 @@ export function ShareConfirmScreen({
                 onSaveAsNote={saveSummaryAsNote}
                 noteSaved={Boolean(values.note.trim()) && values.note.trim() === summaryToNote(state.extract.draft.ai_summary)}
               />
-            ) : null}
-
-            {/* 동명이점·여러 후보: 주소와 지도 미리보기로 고른다. */}
-            {!manualEntry && options.length > 0 ? (
-              <View style={styles.card}>
-                <View style={styles.sectionHead}>
-                  <Text style={styles.sectionTitle}>어느 곳인가요?</Text>
-                  <Text style={styles.sectionHint}>
-                    후보를 고르면 주소와 미니 지도 위치가 바로 바뀌어요. ({options.length}곳)
-                  </Text>
-                </View>
-                {options.map((option) => {
-                  const on = option.key === selectedOptionKey;
-                  return (
-                    <PressableScale
-                      key={option.key}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: on }}
-                      accessibilityLabel={`${option.name} ${option.address ?? option.region ?? ''} 선택`}
-                      onPress={() => selectOption(option)}
-                      style={[styles.option, on ? styles.optionOn : null]}
-                    >
-                      <View style={styles.optionText}>
-                        <Text style={styles.optionName}>{option.name}</Text>
-                        <Text style={styles.optionMeta} numberOfLines={1}>
-                          {[
-                            option.address || option.region,
-                            option.origin === 'extract' ? '초안 후보' : option.precision === 'approx' ? '동네 중심' : '정확 좌표',
-                          ]
-                            .filter(Boolean)
-                            .join(' · ')}
-                        </Text>
-                      </View>
-                      {on ? (
-                        <Pop trigger={`${selectedOptionKey}`} animated={candidateFeedback.animated}>
-                          <Ionicons name="checkmark-circle" size={20} color={colors.peanutDeep} />
-                        </Pop>
-                      ) : null}
-                    </PressableScale>
-                  );
-                })}
-              </View>
             ) : null}
 
             {/* 중복: 기존 저장 기록 카드 */}
@@ -1228,7 +1341,7 @@ export function ShareConfirmScreen({
               ) : null}
             </View>
 
-            {state.extract?.warnings.length ? (
+            {detailsOpen && state.extract?.warnings.length ? (
               <View style={styles.warningsBox}>
                 {state.extract.warnings.map((warning) => (
                   <Text key={warning} style={styles.warning}>
@@ -1238,7 +1351,7 @@ export function ShareConfirmScreen({
               </View>
             ) : null}
 
-            {!manualEntry && state.extract ? <View style={styles.confidenceRow}>
+            {detailsOpen && !manualEntry && state.extract ? <View style={styles.confidenceRow}>
               <Text style={styles.confidenceLabel}>
                 서버 정확도 {confidencePercent}%
                 {state.extract?.signals?.name_source ? ` · 이름 근거 ${state.extract.signals.name_source}` : ''}
@@ -1253,7 +1366,7 @@ export function ShareConfirmScreen({
         ) : null}
       </ScrollView>
 
-      <View style={[styles.footer, { paddingBottom: insets.bottom + spacing.sm }]}>
+      {showFooterActions || notice ? <View style={[styles.footer, { paddingHorizontal: gutter, paddingBottom: insets.bottom + spacing.sm }]}>
         {notice ? (
           <FadeView replayKey={notice.text} rise={2}>
             <Text
@@ -1264,76 +1377,64 @@ export function ShareConfirmScreen({
             </Text>
           </FadeView>
         ) : null}
-        <View style={styles.footerButtons}>
-          <Button label="닫기" onPress={requestClose} variant="ghost" disabled={saving} />
-          <View style={styles.footerPrimary}>
-            <Button
-              label={
-                savedPlace
-                  ? '지도에서 보기'
-                  : state.stage === 'extracting'
-                    ? '닫고 나중에 확인'
-                    : !state.extract && !manualEntry
+        {showFooterActions ? (
+          <Button
+            label={
+              savedPlace
+                ? '지도에서 보기'
+                : state.stage === 'extracting'
+                  ? '닫고 나중에 확인'
+                  : !state.extract && !manualEntry
                     ? '캡션으로 초안 만들기'
-                    : coords.state !== 'ok'
+                    : coords.state !== 'ok' || (failed && values.coordAccuracy !== 'exact')
                       ? '위치를 먼저 확인'
                       : duplicate
                         ? '이미 저장한 장소'
                         : SAVE_LABELS.save
-              }
-              onPress={() => {
-                if (savedPlace) onSaved(savedPlace);
-                else if (state.stage === 'extracting') onDismiss();
-                else void save();
-              }}
-              fullWidth
-              loading={saving}
-              disabled={searching}
-              icon={savedPlace ? 'map-outline' : state.stage === 'extracting' ? 'file-tray-outline' : coords.state !== 'ok' ? 'location-outline' : 'pin'}
-            />
-          </View>
-        </View>
-        {!savedPlace && (state.extract || manualEntry) && coords.state !== 'ok' ? (
+            }
+            onPress={() => {
+              if (savedPlace) onSaved(savedPlace);
+              else if (state.stage === 'extracting') onDismiss();
+              else void save();
+            }}
+            fullWidth
+            variant="honey"
+            loading={saving}
+            disabled={searching || (manualEntry && failed && !hasRecoveryLocation)}
+            icon={savedPlace ? 'map-outline' : state.stage === 'extracting' ? 'file-tray-outline' : coords.state !== 'ok' ? 'location-outline' : 'pin'}
+          />
+        ) : null}
+        {!savedPlace && showDraft && coords.state !== 'ok' ? (
           <Text style={styles.footerHint}>
             위치가 확인되면 저장 버튼이 “내 지도에 저장”으로 바뀌어요. 위 후보에서 고르거나 세부 정보에 좌표를 넣어 주세요.
           </Text>
         ) : null}
-      </View>
+      </View> : null}
     </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
+  scroll: { flex: 1 },
   header: {
+    width: '100%', maxWidth: layout.contentMaxWidth, alignSelf: 'center',
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    paddingHorizontal: spacing.screen,
-    paddingBottom: spacing.md,
+    paddingBottom: spacing.sm,
     backgroundColor: colors.bg,
   },
   headerText: { flex: 1, gap: 2 },
   title: { ...typography.title, color: colors.ink },
+  titleCompact: { ...typography.heading },
   subtitle: { ...typography.small, color: colors.inkSoft },
-  motionToggle: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: radius.pill,
-    backgroundColor: colors.surfaceMuted,
-    minHeight: 32,
-  },
-  motionLabel: { ...typography.micro, color: colors.inkSoft, fontWeight: '700' },
-  close: { padding: 8, borderRadius: radius.pill, backgroundColor: colors.surfaceMuted },
-  body: { padding: spacing.screen, paddingTop: spacing.sm, gap: spacing.md },
-  motionHint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
+  close: { width: touchSize, height: touchSize, alignItems: 'center', justifyContent: 'center', borderRadius: radius.pill, backgroundColor: colors.surfaceMuted },
+  body: { width: '100%', maxWidth: layout.contentMaxWidth, alignSelf: 'center', paddingTop: spacing.sm, gap: spacing.md },
   card: {
     backgroundColor: colors.card,
     borderRadius: radius.lg,
-    padding: spacing.screen,
+    padding: spacing.lg,
     gap: spacing.md,
   },
   sectionHead: { gap: 2 },
@@ -1350,17 +1451,15 @@ const styles = StyleSheet.create({
   elapsed: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
   slowHint: { ...typography.micro, color: colors.warn, fontWeight: '400', lineHeight: 16 },
   inlineActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, alignItems: 'center' },
+  recoveryToggle: { minHeight: touchSize, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: spacing.sm },
+  recoveryLabel: { ...typography.small, color: colors.inkSoft },
   progressRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   progressText: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
   inlineHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  errorCard: { backgroundColor: colors.dangerSoft },
   errorTitle: { ...typography.subtitle, color: colors.danger },
   errorBody: { ...typography.small, color: colors.ink, lineHeight: 20 },
   errorActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  errorHint: { ...typography.micro, color: colors.inkSoft, fontWeight: '400' },
   errorInline: { ...typography.micro, color: colors.danger },
-  textLink: { alignSelf: 'flex-start', paddingVertical: 4 },
-  textLinkText: { ...typography.small, color: colors.inkSoft, fontWeight: '700', textDecorationLine: 'underline' },
   captionInput: {
     minHeight: 96,
     borderRadius: radius.md,
@@ -1455,7 +1554,7 @@ const styles = StyleSheet.create({
   },
   milestoneText: { ...typography.small, color: colors.peanutDeep, fontWeight: '700', flex: 1, minWidth: 160 },
   footer: {
-    paddingHorizontal: spacing.screen,
+    width: '100%', maxWidth: layout.contentMaxWidth, alignSelf: 'center',
     paddingTop: spacing.md,
     gap: spacing.sm,
     backgroundColor: colors.surface,
@@ -1465,7 +1564,5 @@ const styles = StyleSheet.create({
   notice: { ...typography.micro, color: colors.inkSoft, lineHeight: 16 },
   noticeWarn: { color: colors.warn },
   noticeError: { color: colors.danger },
-  footerButtons: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  footerPrimary: { flex: 1 },
   footerHint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
 });

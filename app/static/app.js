@@ -33,6 +33,10 @@
     kakao_map: '카카오맵',
     naver_map: '네이버 지도',
     tiktok: '틱톡',
+    facebook: '페이스북',
+    threads: '스레드',
+    x: 'X',
+    google_map: '구글 지도',
     web: '웹',
   };
 
@@ -1964,7 +1968,8 @@
 
   function renderEditForm(place) {
     state.sheetEditing = true;
-    const menuText = (place.menus || [])
+    const editableMenus = place.menu_source ? [] : (place.menus || []);
+    const menuText = editableMenus
       .map((item) => (item.price == null ? item.name : `${item.name} ${Number(item.price).toLocaleString('ko-KR')}원`))
       .join('\n');
     els.sheet.innerHTML = `
@@ -1993,6 +1998,7 @@
     $('#btnEditCancel', els.sheet).addEventListener('click', () => { state.sheetEditing = false; renderDetail(place); });
     $('#btnEditSave', els.sheet).addEventListener('click', async () => {
       const name = $('#editName', els.sheet).value.trim();
+      const editedMenus = $('#editMenus', els.sheet).value.trim();
       if (!name) { toast('가게명을 입력해 주세요'); return; }
       const button = $('#btnEditSave', els.sheet);
       button.disabled = true;
@@ -2003,7 +2009,7 @@
             name,
             region: $('#editRegion', els.sheet).value.trim() || null,
             category: $('#editCategory', els.sheet).value,
-            menus: parseMenuText($('#editMenus', els.sheet).value),
+            ...(!place.menu_source || editedMenus ? { menus: parseMenuText(editedMenus) } : {}),
             summary: $('#editSummary', els.sheet).value.trim() || null,
             station: $('#editStation', els.sheet).value.trim() || null,
           },

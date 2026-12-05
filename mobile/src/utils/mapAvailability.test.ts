@@ -3,12 +3,14 @@ import assert from 'node:assert/strict';
 import { canUseNativeMap, hasUsableCoordinates, MAP_SETUP_NOTICE } from './mapAvailability';
 import { locationDraftChanged } from './locationFix';
 
-test('지도: iOS는 Apple Maps, Android는 키가 있을 때만 네이티브를 연다', () => {
-  assert.equal(canUseNativeMap('ios'), true);
-  for (const key of [undefined, null, '', '   ', 1]) assert.equal(canUseNativeMap('android', key), false);
-  assert.equal(canUseNativeMap('android', 'test-key'), true);
-  assert.equal(canUseNativeMap('web', 'test-key'), false);
-  assert.match(MAP_SETUP_NOTICE, /새 앱 빌드/);
+test('지도: Android와 iOS 모두 설정과 네이버 네이티브 모듈이 있어야 연다', () => {
+  for (const platform of ['ios', 'android']) {
+    assert.equal(canUseNativeMap(platform, true, true), true);
+    assert.equal(canUseNativeMap(platform, true, false), false);
+    assert.equal(canUseNativeMap(platform, false, true), false);
+  }
+  assert.equal(canUseNativeMap('web', true, true), false);
+  assert.match(MAP_SETUP_NOTICE, /네이버 지도/);
 });
 
 test('지도: 0 좌표는 허용하고 NaN·무한대·범위 밖·없는 좌표는 제외한다', () => {

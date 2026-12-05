@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import Constants from 'expo-constants';
 import {
+  Platform,
   ActivityIndicator,
   Animated,
   KeyboardAvoidingView,
   Modal,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -13,7 +12,8 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import MapView, { Marker } from 'react-native-maps';
+import type { NaverMapViewRef } from '@mj-studio/react-native-naver-map';
+import { naverBounds, useNaverMap } from './useNaverMap';
 import { Ionicons } from '@expo/vector-icons';
 
 import type { ApiClient } from '../api/client';
@@ -25,12 +25,13 @@ import { PressableScale } from './PressableScale';
 import { useSheetAnimation } from '../hooks/useSheetAnimation';
 import { confirmAction } from '../utils/confirmAction';
 import { colors, radius, spacing, typography } from '../theme';
-import { canUseNativeMap, hasUsableCoordinates, MAP_SETUP_NOTICE } from '../utils/mapAvailability';
+import { hasUsableCoordinates, MAP_SETUP_NOTICE } from '../utils/mapAvailability';
 import { locationDraftChanged } from '../utils/locationFix';
 import { readCoordinate } from '../utils/saveFlow';
 
 export interface LocationFixSheetProps {
   visible: boolean;
+  covered?: boolean;
   api: ApiClient;
   place: Place;
   onClose: () => void;
@@ -52,11 +53,12 @@ const DEFAULT_DELTA = 0.012;
  *
  * 두 가지 방법을 함께 둔다.
  * 1) 가게명·주소로 다시 검색해 후보를 고른다(`/api/places/search`).
- * 2) 지도를 눌르거나 핀을 끌어 좌표를 직접 옮긴다.
+ * 2) 지도를 눌러 좌표를 직접 옮긴다.
  * 저장하면 `PATCH /api/places/{id}`로 좌표(`coord_accuracy=manual`)·주소·이름이 영구 반영된다.
  */
-export function LocationFixSheet({ visible, api, place, onClose, onSaved }: LocationFixSheetProps) {
-  const { backdropStyle, sheetStyle } = useSheetAnimation(visible);
+export function LocationFixSheet({ visible, covered = false, api, place, onClose, onSaved }: LocationFixSheetProps) {
+  const presented = visible && !covered;
+  const { backdropStyle, sheetStyle } = useSheetAnimation(presented);
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
   const [results, setResults] = useState<PlaceSearchItem[]>([]);
@@ -68,9 +70,8 @@ export function LocationFixSheet({ visible, api, place, onClose, onSaved }: Loca
   const [error, setError] = useState<string | null>(null);
   const [latText, setLatText] = useState('');
   const [lngText, setLngText] = useState('');
-  const mapRef = useRef<MapView | null>(null);
-  const extra = Constants.expoConfig?.extra as { googleMapsApiKey?: string } | undefined;
-  const useNativeMap = canUseNativeMap(Platform.OS, extra?.googleMapsApiKey);
+  const mapRef = useRef<NaverMapViewRef | null>(null);
+  const naver = useNaverMap();
 
   // 시트를 열 때마다 지금 저장된 값에서 시작한다.
   useEffect(() => {
@@ -139,7 +140,7 @@ export function LocationFixSheet({ visible, api, place, onClose, onSaved }: Loca
     setAddress(item.road_address ?? item.address ?? '');
     setLatText(String(item.lat));
     setLngText(String(item.lng));
-    mapRef.current?.animateToRegion({ latitude: item.lat, longitude: item.lng, latitudeDelta: DEFAULT_DELTA, longitudeDelta: DEFAULT_DELTA }, 200);
+    mapRef.current?.animateRegionTo({ ...naverBounds({ latitude: item.lat, longitude: item.lng, latitudeDelta: DEFAULT_DELTA, longitudeDelta: DEFAULT_DELTA }), duration: 200 });
     setResults([]);
     setQuery('');
     setSearchMessage('지도에서 위치를 한 번 더 확인해 주세요.');
@@ -189,7 +190,7 @@ export function LocationFixSheet({ visible, api, place, onClose, onSaved }: Loca
   }, [address, name, onClose, onSaved, pending, place.id, place.name, saving]);
 
   return (
-    <Modal visible={visible} transparent animationType="none" onRequestClose={requestClose}>
+    <Modal visible={presented} transparent animationType="none" onRequestClose={requestClose}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.root}>
         <Animated.View style={[styles.backdrop, backdropStyle]}>
           <Pressable style={styles.backdropPress} onPress={requestClose} accessibilityLabel="위치 수정 닫기" />
@@ -258,29 +259,25 @@ export function LocationFixSheet({ visible, api, place, onClose, onSaved }: Loca
               </View>
             ) : null}
 
-            {pending && useNativeMap ? (
+            {pending && naver ? (
               <View style={styles.mapWrap}>
-                <MapView
+                <naver.NaverMapView
+                  locale="ko"
                   ref={mapRef}
                   style={styles.map}
-                  initialRegion={{
+                  initialRegion={naverBounds({
                     latitude: pending.lat,
                     longitude: pending.lng,
                     latitudeDelta: DEFAULT_DELTA,
                     longitudeDelta: DEFAULT_DELTA,
-                  }}
-                  toolbarEnabled={false}
-                  onPress={(event) => movePin(event.nativeEvent.coordinate.latitude, event.nativeEvent.coordinate.longitude)}
+                  })}
+                  onTapMap={({ latitude, longitude }) => movePin(latitude, longitude)}
                 >
-                  <Marker
-                    coordinate={{ latitude: pending.lat, longitude: pending.lng }}
-                    draggable
-                    onDragEnd={(event) => movePin(event.nativeEvent.coordinate.latitude, event.nativeEvent.coordinate.longitude)}
-                  />
-                </MapView>
+                  <naver.NaverMapMarkerOverlay latitude={pending.lat} longitude={pending.lng} />
+                </naver.NaverMapView>
                 <View style={styles.mapHint}>
                   <Ionicons name="hand-left-outline" size={13} color={colors.inkSoft} />
-                  <Text style={styles.mapHintText}>지도를 누르거나 핀을 끌어 위치를 맞춰 주세요.</Text>
+                  <Text style={styles.mapHintText}>지도를 눌러 핀 위치를 맞춰 주세요.</Text>
                 </View>
                 <Text style={styles.coord}>
                   현재 고른 좌표 {pending.lat.toFixed(6)}, {pending.lng.toFixed(6)}
@@ -289,11 +286,11 @@ export function LocationFixSheet({ visible, api, place, onClose, onSaved }: Loca
             ) : (
               <View style={styles.emptyMap}>
                 <Ionicons name="map-outline" size={20} color={colors.inkFaint} />
-                <Text style={styles.emptyMapText}>{useNativeMap ? '위 후보를 고르거나 검색하면 지도가 열려요.' : MAP_SETUP_NOTICE}</Text>
+                <Text style={styles.emptyMapText}>{naver ? '위 후보를 고르거나 검색하면 지도가 열려요.' : MAP_SETUP_NOTICE}</Text>
               </View>
             )}
 
-            {!useNativeMap ? (
+            {!naver ? (
               <>
                 <Field label="위도" value={latText} onChangeText={(value) => changeCoordinate('lat', value)} placeholder="예: 37.5665" maxLength={24} />
                 <Field label="경도" value={lngText} onChangeText={(value) => changeCoordinate('lng', value)} placeholder="예: 126.9780" maxLength={24} />

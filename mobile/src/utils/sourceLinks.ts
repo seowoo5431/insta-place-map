@@ -23,6 +23,10 @@ export const SOURCE_OPEN_LABELS: Record<SourcePlatform, string> = {
   kakao_map: '카카오맵에서 보기',
   naver_map: '네이버 지도에서 보기',
   tiktok: '틱톡 영상 보기',
+  facebook: '페이스북 게시물 보기',
+  threads: '스레드 게시물 보기',
+  x: 'X 게시물 보기',
+  google_map: '구글 지도에서 보기',
   web: '원본 링크 열기',
   none: '원본 링크 열기',
 };
@@ -35,6 +39,10 @@ export const SOURCE_OPEN_ICONS: Record<SourcePlatform, string> = {
   kakao_map: 'map-outline',
   naver_map: 'map-outline',
   tiktok: 'logo-tiktok',
+  facebook: 'logo-facebook',
+  threads: 'chatbubbles-outline',
+  x: 'chatbox-outline',
+  google_map: 'map-outline',
   web: 'globe-outline',
   none: 'link-outline',
 };

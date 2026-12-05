@@ -10,11 +10,13 @@ import { EmptyState } from '../components/EmptyState';
 import { categoryIcon } from '../components/PlaceCard';
 import { PressableScale } from '../components/PressableScale';
 import { colors, radius, spacing, typography } from '../theme';
+import { ExploreBack } from './ExploreScreen';
 
 export interface RankingScreenProps {
   api: ApiClient;
   meta: MetaResponse | null;
   revision: number;
+  onBack: () => void;
   /** 담은 장소를 상세로 열 때. */
   onSelectPlace: (place: Place) => void;
   /** 담기 성공 시 내 지도(홈) 탭 숫자를 갱신한다. */
@@ -27,7 +29,7 @@ const PERIODS: { key: RankingPeriod; label: string }[] = [
   { key: 'all', label: '전체' },
 ];
 
-export function RankingScreen({ api, meta, revision, onSelectPlace, onSaved }: RankingScreenProps) {
+export function RankingScreen({ api, meta, revision, onSelectPlace, onSaved, onBack }: RankingScreenProps) {
   const insets = useSafeAreaInsets();
   const [period, setPeriod] = useState<RankingPeriod>('all');
   const [category, setCategory] = useState<Category | null>(null);
@@ -97,7 +99,10 @@ export function RankingScreen({ api, meta, revision, onSelectPlace, onSaved }: R
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
       <View style={styles.header}>
-        <Text style={styles.title}>요즘 다들 담는 곳</Text>
+        <View style={styles.headerTitleRow}>
+          <ExploreBack onPress={onBack} />
+          <Text accessibilityRole="header" style={styles.title}>핫플</Text>
+        </View>
         <Text style={styles.subtitle}>많이 담긴 순서예요</Text>
       </View>
 
@@ -301,6 +306,7 @@ function RankingCard({
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   header: { paddingHorizontal: spacing.screen, paddingTop: spacing.sm, paddingBottom: spacing.md, gap: 4 },
+  headerTitleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   title: { ...typography.display, color: colors.ink },
   subtitle: { ...typography.small, color: colors.inkSoft },
   segment: {

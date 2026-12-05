@@ -9,9 +9,10 @@ import time
 import uuid
 from contextlib import asynccontextmanager
 from datetime import date
+from html import escape
 from pathlib import Path
 from typing import Annotated, Any
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -35,7 +36,9 @@ from .models import (
     GoogleLoginRequest,
     GuestLoginRequest,
     KakaoLoginRequest,
+    MapSymbolSave,
     NaverLoginRequest,
+    NearbyEventsRequest,
     OutboundEventRequest,
     PartyCreate,
     PartyJoinRequest,
@@ -54,21 +57,29 @@ from .models import (
     ReferralApplyRequest,
     RoutePlanRequest,
     SharedCollectionCreate,
+    ShareExtensionRegistration,
     runnable_input,
 )
 from .services import (
     affiliate,
+    analysis_push,
     billing,
     capture,
+    categories,
     course_recommender,
     extractor,
     geo,
     geocode,
     map_links,
+    nearby_events,
     party_match,
     place_analysis_jobs,
+    public_venues,
     recommender,
     route_planner,
+    tour_api,
+    venue_menus,
+    venue_photos,
 )
 from .services.tags import normalize_tags
 
@@ -206,6 +217,15 @@ def place_view(place: dict[str, Any], photos: list[dict[str, Any]] | None = None
     `photos`를 넘기지 않으면 이 장소의 사진을 그때 읽어 붙인다(목록은 한 번에 묶어 넘긴다).
     """
     view = {key: value for key, value in place.items() if key != "owner_id"}
+    view["menus"] = extractor.stored_post_menus(place)
+    if not view["menus"]:
+        public_menu = venue_menus.public_menu(place)
+        if public_menu:
+            view["menus"], view["menu_source"] = public_menu
+    if place.get("source_url") == public_venues.SOURCES["care"] and place.get("lat") is not None and place.get("lng") is not None:
+        verified = public_venues.find(place["name"], place["lat"], place["lng"])
+        if verified and verified["address"] == place.get("address"):
+            view["phone"] = public_venues.verified_phone(verified["phone"])
     view["has_coords"] = place.get("lat") is not None and place.get("lng") is not None
     view["coord_label"] = geocode.format_coord(place.get("lat"), place.get("lng"))
     # 길찾기 딥링크(카카오·네이버). 좌표가 없으면 None → 버튼을 숨긴다.
@@ -224,7 +244,10 @@ def place_view(place: dict[str, Any], photos: list[dict[str, Any]] | None = None
 # --------------------------------------------------------------------------- #
 @app.get("/api/health")
 def health() -> dict[str, Any]:
-    return {"status": "ok", "version": __version__, "places": db.total_places(), "db": db.backend_label()}
+    return {
+        "status": "ok", "version": __version__, "places": db.total_places(), "db": db.backend_label(),
+        "menu_catalog": venue_menus.catalog_status(),
+    }
 
 
 @app.get("/api/meta")
@@ -287,6 +310,12 @@ def _welcome_extras(user: dict[str, Any], invite_code: str | None, party_code: s
                 "id": party["id"],
             }
     return extras
+
+
+@app.get("/api/auth/config", tags=["auth"])
+def login_config() -> dict[str, Any]:
+    """로그인 전에도 모바일 앱이 인가에 필요한 공개 설정을 읽는다."""
+    return {"providers": auth.auth_provider_status(), "client_ids": auth.public_oauth_client_ids()}
 
 
 @app.post("/api/auth/apple", tags=["auth"])
@@ -481,6 +510,7 @@ def list_places(
     q: str | None = Query(default=None),
     sort: str = Query(default="recent", pattern="^(recent|rating|name|near)$"),
     limit: int = Query(default=200, ge=1, le=500),
+    offset: int | None = Query(default=None, ge=0, le=2_147_483_647),
     lat: float | None = Query(default=None, ge=-90, le=90, description="가까운 순 정렬 기준 위도"),
     lng: float | None = Query(default=None, ge=-180, le=180, description="가까운 순 정렬 기준 경도"),
 ) -> dict[str, Any]:
@@ -489,6 +519,8 @@ def list_places(
     `sort=near`이면 `lat`·`lng`(현재 위치 또는 지도 중심)에서 가까운 순으로 정렬하고
     각 항목에 `distance_m`·`distance_label`을 붙인다. 좌표는 계산에만 쓰고 저장·에코하지 않는다.
     """
+    filters = {"tag": tag, "status": status, "category": category, "q": q, "sort": sort}
+    start = offset or 0
     if sort == "near":
         if lat is None or lng is None:
             raise api_error(
@@ -496,7 +528,8 @@ def list_places(
             )
         # 정렬은 파이썬에서 한다(좌표가 없는 곳은 맨 뒤).
         items = db.list_places(
-            tag=tag, status=status, category=category, q=q, sort="recent", limit=500, owner_id=ctx.owner_id
+            tag=tag, status=status, category=category, q=q, sort="recent",
+            limit=None if offset is not None else 500, owner_id=ctx.owner_id,
         )
         measured = [
             (geo.distance_meters(lat, lng, item["lat"], item["lng"]), item)
@@ -505,9 +538,9 @@ def list_places(
         ]
         measured.sort(key=lambda pair: pair[0])
         without = [item for item in items if item.get("lat") is None or item.get("lng") is None]
-        ordered = [pair[1] for pair in measured[:limit]]
+        ordered = [pair[1] for pair in measured] + without
         distances = {item["id"]: distance for distance, item in measured}
-        items = ordered + (without[: max(0, limit - len(ordered))] if len(ordered) < limit else [])
+        items = ordered[start:start + limit]
         photos = db.photos_for_places([item["id"] for item in items])
         views = []
         for item in items:
@@ -516,21 +549,26 @@ def list_places(
             view["distance_m"] = int(round(distance)) if distance is not None else None
             view["distance_label"] = geo.distance_label(distance) if distance is not None else None
             views.append(view)
-        return {
-            "items": views,
-            "total": len(views),
-            "filters": {"tag": tag, "status": status, "category": category, "q": q, "sort": sort},
-        }
+        result: dict[str, Any] = {"items": views, "total": len(views), "filters": filters}
+        if offset is not None:
+            result["next_offset"] = start + limit if len(ordered) > start + limit else None
+        return result
 
     items = db.list_places(
-        tag=tag, status=status, category=category, q=q, sort=sort, limit=limit, owner_id=ctx.owner_id
+        tag=tag, status=status, category=category, q=q, sort=sort,
+        limit=limit + 1 if offset is not None else limit, owner_id=ctx.owner_id, offset=start,
     )
+    more = len(items) > limit
+    items = items[:limit]
     photos = db.photos_for_places([item["id"] for item in items])
-    return {
+    result = {
         "items": [place_view(item, photos.get(item["id"], [])) for item in items],
         "total": len(items),
-        "filters": {"tag": tag, "status": status, "category": category, "q": q, "sort": sort},
+        "filters": filters,
     }
+    if offset is not None:
+        result["next_offset"] = start + limit if more else None
+    return result
 
 
 # --------------------------------------------------------------------------- #
@@ -585,9 +623,74 @@ def search_places(
     return {**geocode.search_places(query, limit=limit), "providers": geocode.provider_status()}
 
 
+def _map_symbol_data(q: str, lat: float, lng: float, owner_id: str | None) -> dict[str, Any] | None:
+    _rate_limit()
+    item = public_venues.find(q, lat, lng)
+    if not item:
+        return None
+    data = PlaceCreate(
+        name=item["name"][:60], address=item["address"][:120],
+        category=categories.group_from_category(item["category"]),
+        lat=item["lat"], lng=item["lng"], coord_accuracy="exact",
+        source_url=public_venues.SOURCES[item["source"]], source_platform="web",
+    ).model_dump()
+    return {
+        **data, "owner_id": owner_id,
+        "canonical_place_key": None,
+        "provider_category": item.get("category"),
+        "phone": public_venues.verified_phone(item["phone"]),
+    }
+
+
+@app.get("/api/places/map-symbol")
+def get_map_symbol(
+    ctx: Annotated[auth.AuthContext, Depends(auth_context)],
+    response: Response,
+    q: str = Query(min_length=1, max_length=80),
+    lat: float = Query(ge=-90, le=90),
+    lng: float = Query(ge=-180, le=180),
+    include_photo: bool = False,
+    include_menu: bool = False,
+) -> dict[str, Any]:
+    if include_menu:
+        response.headers["Cache-Control"] = "private, no-store"
+    data = _map_symbol_data(q, lat, lng, ctx.owner_id)
+    if data is None:
+        return {"place": None, "saved": None, "photo_path": None}
+    saved = db.find_confirmed_place(data)
+    fields = ("name", "address", "region", "category", "provider_category", "lat", "lng", "phone", "source_url")
+    preview = {field: data[field] for field in fields}
+    menu = venue_menus.public_menu(data)
+    preview["menus"], preview["menu_source"] = menu if menu else ([], None)
+    result = {
+        "place": preview, "saved": place_view(saved) if saved else None,
+        "photo_path": _venue_photo_path(data) if include_photo and not saved else None,
+    }
+    if include_menu:
+        result["venue_menu"] = _live_venue_menu(data)
+    return result
+
+
+@app.post("/api/places/map-symbol")
+def save_map_symbol(payload: MapSymbolSave, ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, Any]:
+    owner = require_user(ctx)
+    data = _map_symbol_data(payload.q, payload.lat, payload.lng, owner["id"])
+    if data is None or (data["name"], data["address"]) != (payload.name, payload.address):
+        raise api_error(409, "map_symbol_changed", "장소를 다시 눌러 지점과 주소를 확인해 주세요.")
+    place, status = db.save_confirmed_place(data)
+    return {"place": place_view(place), "created": status == "created"}
+
+
 # --------------------------------------------------------------------------- #
 # 내 주변 가볼 곳 (issue #12: 저장 장소 근처 알림의 조회 API)
 # --------------------------------------------------------------------------- #
+@app.post("/api/discover/nearby-events")
+def discover_nearby_events(payload: NearbyEventsRequest, ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, Any]:
+    _rate_limit("nearby_events")
+    key = tour_api.service_key()
+    return nearby_events.discover(round(payload.lat, 3), round(payload.lng, 3), key)
+
+
 @app.get("/api/places/nearby")
 def nearby_places(
     ctx: Annotated[auth.AuthContext, Depends(auth_context)],
@@ -645,9 +748,32 @@ def nearby_places(
     }
 
 
-@app.post("/api/places", status_code=201)
-def create_place(payload: PlaceCreate, ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, Any]:
+@app.post("/api/places", status_code=201, responses={200: {"description": "이미 저장한 장소"}})
+def create_place(
+    payload: PlaceCreate, response: Response, ctx: Annotated[auth.AuthContext, Depends(auth_context)],
+    reuse_existing: bool = False,
+) -> dict[str, Any]:
     data = payload.model_dump()
+    if reuse_existing:
+        owner = require_user(ctx)
+        address = (data.get("address") or "").strip()
+        if address and data.get("coord_accuracy") == "exact" and data.get("lat") is not None and data.get("lng") is not None:
+            source = data.get("source_url") or ""
+            try:
+                parsed_source = urlsplit(source)
+                host = parsed_source.hostname if parsed_source.scheme in {"http", "https"} else None
+            except ValueError:
+                host = None
+            canonical = db.canonical_place_key(data["name"], data.get("region"), address)
+            if host in {"map.naver.com", "place.naver.com", "m.place.naver.com", "map.kakao.com", "place.map.kakao.com"}:
+                canonical = db.canonical_place_key(data["name"], data.get("region"), address, f"https://{host}{parsed_source.path}")
+            place, status = db.save_confirmed_place({
+                **data, "owner_id": owner["id"], "address": address,
+                "canonical_place_key": canonical,
+            })
+            if status == "existing":
+                response.status_code = 200
+            return place_view(place)
     if data.get("lat") is None or data.get("lng") is None:
         lat, lng, accuracy = geocode.geocode(data["name"], data.get("region"), data.get("address"))
         if lat is not None and lng is not None:
@@ -663,6 +789,75 @@ def get_place(place_id: str, ctx: Annotated[auth.AuthContext, Depends(auth_conte
     if not place:
         raise api_error(404, "not_found", "저장된 장소를 찾을 수 없습니다.")
     return place_view(place)
+
+
+@app.post("/api/places/{place_id}/source-photo")
+def refresh_place_source_photo(place_id: str, ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, str | None]:
+    place = db.get_place(place_id, owner_id=ctx.owner_id)
+    if not place:
+        raise api_error(404, "not_found", "저장된 장소를 찾을 수 없습니다.")
+    url = place.get("source_url")
+    photo = extractor.refresh_public_post_photo(url, extractor.detect_source_platform(url)) if url else None
+    if not photo or not db.save_source_photo(place_id, ctx.owner_id, url, photo):
+        return {"source_photo_url": None}
+    return {"source_photo_url": photo}
+
+
+def _venue_photo_path(place: dict[str, Any]) -> str | None:
+    google_key = venue_photos.lookup_key()
+    address = (place.get("address") or "").strip()
+    if not google_key or not address or place.get("is_sample"):
+        return None
+    _rate_limit("venue_photo")
+    lat, lng = place.get("lat"), place.get("lng")
+    coordinates = (lat, lng) if place.get("coord_accuracy") == "exact" and lat is not None and lng is not None else None
+    google_id = venue_photos.photo_place_id(place["name"], address, google_key, coordinates=coordinates)
+    return venue_photos.photo_path(google_id) if google_id else None
+
+
+@app.get("/api/places/{place_id}/venue-photo")
+def get_venue_photo(place_id: str, ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, str | None]:
+    place = db.get_place(place_id, owner_id=ctx.owner_id)
+    if not place:
+        raise api_error(404, "not_found", "저장된 장소를 찾을 수 없습니다.")
+    return {"photo_path": _venue_photo_path(place)}
+
+
+def _live_venue_menu(place: dict[str, Any]) -> dict[str, Any] | None:
+    key = venue_menus.heyyumi_key()
+    if not key or not venue_menus.can_lookup_live_menu(place):
+        return None
+    _rate_limit("venue_menu")
+    result = venue_menus.heyyumi_menu(place, key)
+    return {"menus": result[0], "menu_source": result[1]} if result else None
+
+
+@app.get("/api/places/{place_id}/venue-menu")
+def get_venue_menu(
+    place_id: str, ctx: Annotated[auth.AuthContext, Depends(auth_context)], response: Response,
+) -> dict[str, Any]:
+    place = db.get_place(place_id, owner_id=ctx.owner_id)
+    if not place:
+        raise api_error(404, "not_found", "저장된 장소를 찾을 수 없습니다.")
+    response.headers["Cache-Control"] = "private, no-store"
+    return {"venue_menu": _live_venue_menu(place)}
+
+
+@app.get("/venue-photos/{token}", response_class=HTMLResponse, include_in_schema=False)
+def render_venue_photo(token: str) -> HTMLResponse:
+    provider_id = venue_photos.verified_photo_place_id(token)
+    if not provider_id:
+        raise api_error(404, "not_found", "매장 사진을 찾을 수 없습니다.")
+    headers = {
+        "Cache-Control": "no-store",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+    }
+    key = venue_photos.browser_key()
+    if not key:
+        raise api_error(404, "not_found", "매장 사진을 찾을 수 없습니다.")
+    script_query = urlencode({"key": key, "v": "weekly", "language": "ko", "loading": "async", "callback": "loadPhotos"})
+    template = (STATIC_DIR / "venue-photos.html").read_text(encoding="utf-8")
+    return HTMLResponse(template.replace("__PLACE_ID__", provider_id).replace("__SCRIPT_QUERY__", escape(script_query)), headers=headers)
 
 
 @app.patch("/api/places/{place_id}")
@@ -690,8 +885,7 @@ def plan_route(payload: RoutePlanRequest, ctx: Annotated[auth.AuthContext, Depen
     """고른 장소들의 방문 순서를 최근접 이웃 + 2-opt로 정리해 준다.
 
     - 내 지도(소유자 범위)의 장소만 쓸 수 있다.
-    - 좌표가 없는 장소가 있으면 
-o_coords`로 알린다(지도에 그릴 수 없다).
+    - 좌표가 없는 장소가 있으면 `no_coords`로 알린다(지도에 그릴 수 없다).
     - 거리·시간은 직선 거리와 평균 속도로 계산한 어림값이다.
     """
     places: list[dict[str, Any]] = []
@@ -876,13 +1070,44 @@ def delete_place(place_id: str, ctx: Annotated[auth.AuthContext, Depends(auth_co
 # --------------------------------------------------------------------------- #
 # Durable analysis jobs (local single-worker development mode)
 # --------------------------------------------------------------------------- #
+_SHARE_EXTENSION_ISSUER = "pinmap-ios-share"
+
+
+@app.post("/api/place-analysis-jobs/ios-share/registration")
+def register_ios_share(payload: ShareExtensionRegistration, ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, str]:
+    user = require_user(ctx)
+    now = int(time.time())
+    return {"credential": auth.encode_jwt({
+        "iss": _SHARE_EXTENSION_ISSUER, "sub": user["id"], "iat": now,
+        "exp": now + 30 * 86400, "push": payload.push_token,
+    })}
+
+
+@app.post("/api/place-analysis-jobs/ios-share")
+def create_ios_share(payload: PlaceAnalysisJobCreate, credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)]) -> JSONResponse:
+    if not credentials:
+        raise api_error(401, "unauthorized", "땅콩 앱에서 공유를 먼저 준비해 주세요.")
+    claims = auth.decode_hs256_jwt(credentials.credentials, issuer=_SHARE_EXTENSION_ISSUER)
+    owner = claims.get("sub")
+    if not isinstance(owner, str) or not db.get_user(owner):
+        raise api_error(401, "unauthorized", "땅콩 앱에서 공유를 먼저 준비해 주세요.")
+    if not runnable_input(payload.url, payload.text):
+        raise api_error(400, "empty_input", "공유할 링크나 문구를 찾지 못했어요.")
+    prefix = 'iospush' if claims.get('push') else 'iosshare'
+    key = f"{prefix}_{payload.idempotency_key}"
+    job, duplicate = place_analysis_jobs.create(owner, payload.url, payload.text, key)
+    if push_token := claims.get("push"):
+        analysis_push.enqueue(job["id"], push_token)
+    return JSONResponse({"job_id": job["id"]}, status_code=200 if duplicate else 202)
+
+
 @app.post("/api/place-analysis-jobs")
 def create_place_analysis_job(payload: PlaceAnalysisJobCreate, ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> JSONResponse:
     url = (payload.url or "").strip() or None
     text = (payload.text or "").strip() or None
     if not runnable_input(url, text):
         raise api_error(400, "empty_input", "링크나 캡션을 붙여넣어 주세요.")
-    job, duplicate = place_analysis_jobs.create(ctx.owner_id, url, text, payload.idempotency_key)
+    job, duplicate = place_analysis_jobs.create(ctx.owner_id, url, text, payload.idempotency_key, manual_save=payload.manual_save)
     return JSONResponse({"job": job, "duplicate": duplicate}, status_code=200 if duplicate else 202)
 
 @app.get("/api/place-analysis-jobs")
@@ -893,25 +1118,29 @@ def list_place_analysis_jobs(ctx: Annotated[auth.AuthContext, Depends(auth_conte
 @app.get("/api/place-analysis-jobs/{job_id}")
 def get_place_analysis_job(job_id: str, ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, Any]:
     job = place_analysis_jobs.get(job_id, ctx.owner_id)
-    if not job: raise api_error(404, "not_found", "분석 작업을 찾을 수 없습니다.")
+    if not job:
+        raise api_error(404, "not_found", "분석 작업을 찾을 수 없습니다.")
     return {"job": job}
 
 @app.post("/api/place-analysis-jobs/{job_id}/retry")
 def retry_place_analysis_job(job_id: str, payload: PlaceAnalysisJobRetry, ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, Any]:
     job = place_analysis_jobs.retry(job_id, ctx.owner_id, payload.text)
-    if not job: raise api_error(404, "not_found", "분석 작업을 찾을 수 없습니다.")
+    if not job:
+        raise api_error(404, "not_found", "분석 작업을 찾을 수 없습니다.")
     return {"job": job}
 
 @app.post("/api/place-analysis-jobs/{job_id}/cancel")
 def cancel_place_analysis_job(job_id: str, ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, Any]:
     job = place_analysis_jobs.cancel(job_id, ctx.owner_id)
-    if not job: raise api_error(404, "not_found", "분석 작업을 찾을 수 없습니다.")
+    if not job:
+        raise api_error(404, "not_found", "분석 작업을 찾을 수 없습니다.")
     return {"job": job}
 
 @app.post("/api/place-analysis-jobs/{job_id}/save")
 def save_place_analysis_job(job_id: str, payload: PlaceCreate, ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, Any]:
     saved = place_analysis_jobs.save(job_id, ctx.owner_id, payload.model_dump())
-    if not saved: raise api_error(404, "not_found", "분석 작업을 찾을 수 없습니다.")
+    if not saved:
+        raise api_error(404, "not_found", "분석 작업을 찾을 수 없습니다.")
     place, created = saved
     return {"place": place_view(place), "created": created}
 
@@ -1556,9 +1785,10 @@ def share_folder(
     links = _folder_links(folder, request)
     count = len(db.collection_place_ids(folder_id))
     title, emoji = folder["title"], folder["emoji"]
+    share_title = title if title.endswith("폴더") else f"{title} 폴더"
     return {
         **links, "place_count": count, "title": title, "emoji": emoji,
-        "share_text": f"땅콩 · {emoji or ''}{title} 폴더 ({count}곳)\n{links['share_url']}",
+        "share_text": f"땅콩 · {emoji or ''}{share_title} ({count}곳)\n{links['share_url']}",
     }
 
 

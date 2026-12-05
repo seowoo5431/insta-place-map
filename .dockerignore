@@ -24,12 +24,14 @@ htmlcov
 
 # 런타임에 필요 없는 문서·스크립트·모바일 앱
 mobile
-scripts
+scripts/*
+!scripts/build_public_venues.py
 docs
 *.md
 
 # 로컬 개인 데이터(SQLite). 운영은 DATABASE_URL(PostgreSQL) 또는 볼륨을 쓴다.
 app/data
+.local-dev
 
 # 로컬 도구 설정
 .expo

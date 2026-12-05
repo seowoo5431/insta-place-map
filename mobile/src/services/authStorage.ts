@@ -18,6 +18,18 @@ export interface SecureStoreLike {
 
 /** 키체인 키. 앱을 지우면 함께 사라진다. */
 export const AUTH_SESSION_KEY = 'pinmap.auth.session';
+const IOS_SHARE_KEY = 'pinmap.ios.share';
+const IOS_SHARE_OPTIONS = { accessGroup: 'group.com.seowoo.pinmap', keychainService: 'pinmap-ios-share' };
+
+export function storeIosShareCredential(credential: string, alerts: boolean): Promise<void> {
+  const store = require('expo-secure-store') as typeof import('expo-secure-store');
+  return store.setItemAsync(IOS_SHARE_KEY, JSON.stringify({ credential, alerts }), IOS_SHARE_OPTIONS);
+}
+
+export async function clearIosShareCredential(): Promise<void> {
+  const store = require('expo-secure-store') as typeof import('expo-secure-store');
+  await store.deleteItemAsync(IOS_SHARE_KEY, IOS_SHARE_OPTIONS);
+}
 
 /** 개발·다른 API의 세션은 운영 키체인 값을 읽거나 지우지 않는다. */
 export function authSessionStorageKey(baseUrl: string): string {
@@ -124,6 +136,7 @@ function expoSecureStore(): SecureStoreLike {
 export interface CreateAuthStorageOptions {
   store?: SecureStoreLike;
   key?: string;
+  clearShareCredential?: () => Promise<void>;
   /** 만료 판정에 쓸 현재 시각(테스트용). */
   now?: () => number;
 }
@@ -147,6 +160,7 @@ export function createAuthStorage(options: CreateAuthStorageOptions = {}): AuthS
   };
 
   const clearNow = async (): Promise<void> => {
+    await options.clearShareCredential?.().catch(() => undefined);
     try {
       await secureStore().deleteItemAsync(key);
     } catch {

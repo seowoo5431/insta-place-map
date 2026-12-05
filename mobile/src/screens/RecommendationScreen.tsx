@@ -10,11 +10,13 @@ import { EmptyState } from '../components/EmptyState';
 import { PlaceCard } from '../components/PlaceCard';
 import { PressableScale } from '../components/PressableScale';
 import { colors, radius, spacing, typography } from '../theme';
+import { ExploreBack } from './ExploreScreen';
 
 export interface RecommendationScreenProps {
   api: ApiClient;
   meta: MetaResponse | null;
   revision: number;
+  onBack: () => void;
   onSelectPlace: (place: Place) => void;
   /** 광고 제거를 구매한 계정인지(issue #13). true면 구매 카드를 숨긴다. */
   adFree?: boolean;
@@ -22,7 +24,7 @@ export interface RecommendationScreenProps {
   onOpenAdFree?: () => void;
 }
 
-export function RecommendationScreen({ api, meta, revision, onSelectPlace, adFree = false, onOpenAdFree }: RecommendationScreenProps) {
+export function RecommendationScreen({ api, meta, revision, onSelectPlace, adFree = false, onOpenAdFree, onBack }: RecommendationScreenProps) {
   const insets = useSafeAreaInsets();
   const [mood, setMood] = useState<string>('any');
   const [items, setItems] = useState<RecommendationItem[]>([]);
@@ -53,7 +55,10 @@ export function RecommendationScreen({ api, meta, revision, onSelectPlace, adFre
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
       <View style={styles.header}>
-        <Text style={styles.title}>오늘 뭐 하지?</Text>
+        <View style={styles.headerTitleRow}>
+          <ExploreBack onPress={onBack} />
+          <Text accessibilityRole="header" style={styles.title}>추천</Text>
+        </View>
         <Text style={styles.subtitle}>기분만 고르면 돼요</Text>
       </View>
 
@@ -137,6 +142,7 @@ export function RecommendationScreen({ api, meta, revision, onSelectPlace, adFre
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   header: { paddingHorizontal: spacing.screen, paddingTop: spacing.sm, paddingBottom: spacing.md, gap: 4 },
+  headerTitleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   title: { ...typography.display, color: colors.ink },
   subtitle: { ...typography.small, color: colors.inkSoft },
   chipRow: { gap: 6, paddingHorizontal: spacing.screen, paddingBottom: spacing.md },

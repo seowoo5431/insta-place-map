@@ -440,6 +440,15 @@ def auth_provider_status() -> dict[str, bool]:
     }
 
 
+def public_oauth_client_ids() -> dict[str, str | None]:
+    """브라우저 인가 URL에 들어가는 공개 식별자만 명시적으로 반환한다."""
+    return {
+        "kakao": _env_value("PINMAP_PUBLIC_KAKAO_CLIENT_ID") or None,
+        "naver": (_env_value(NAVER_CLIENT_ID_ENV) or None) if naver_configured() else None,
+        "google": _google_client_id() or None,
+    }
+
+
 def _json_object(response: Any) -> dict[str, Any] | None:
     try:
         body = response.json()

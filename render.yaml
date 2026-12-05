@@ -26,6 +26,8 @@ services:
       # --- 인증·운영 기본값 -------------------------------------------------
       - key: PINMAP_AUTH_REQUIRED
         value: "true" # 운영은 토큰 없는 요청을 401로 거절한다
+      - key: PINMAP_ANALYSIS_WORKER_ENABLED
+        value: "true" # 단일 API 인스턴스에서 공유 링크 분석 작업을 처리한다
       - key: PINMAP_AUTH_SECRET
         generateValue: true # 액세스 토큰 서명 키(HS256). 서버가 직접 만들지 않는다
       - key: PINMAP_BILLING_TEST_MODE

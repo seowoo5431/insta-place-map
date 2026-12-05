@@ -20,6 +20,8 @@ export interface AnalysisReview {
   savedPlaceId: string | null;
   savedPlace: Place | null;
   notificationKey: string | null;
+  readResultKey?: string | null;
+  serverPush?: boolean;
 }
 
 type AnalysisApi = Pick<ApiClient, 'startPlaceAnalysis' | 'listPlaceAnalyses' | 'getPlaceAnalysis' | 'retryPlaceAnalysis' | 'cancelPlaceAnalysis' | 'savePlaceAnalysis' | 'createPlace' | 'getPlace'>;
@@ -58,6 +60,16 @@ function resultStatus(remote: PlaceAnalysisJob): ReviewStatus {
   return remote.result?.seek_text ? 'needs_caption' : 'ready';
 }
 
+function reviewResultKey(job: AnalysisReview): string | null {
+  return ['ready', 'needs_caption', 'error'].includes(job.status)
+    ? `${job.remoteId ?? job.id}:${job.attempts}:${job.status}` : null;
+}
+
+export function hasUnreadAnalysisResult(job: AnalysisReview): boolean {
+  const key = reviewResultKey(job);
+  return key !== null && key !== job.readResultKey;
+}
+
 /** 계정·서버별 인스턴스. 접수 기록을 먼저 저장하고, 분석과 확인 저장을 분리한다. */
 export class AnalysisQueue {
   private jobs: AnalysisReview[] = [];
@@ -89,7 +101,7 @@ export class AnalysisQueue {
   private replace(id: string, patch: Partial<AnalysisReview>): AnalysisReview {
     const index = this.jobs.findIndex((job) => job.id === id);
     if (index < 0) throw new Error('분석 기록을 찾지 못했어요. 원래 링크를 다시 공유해 주세요.');
-    const next = { ...this.jobs[index]!, ...patch, updatedAt: this.now() };
+    const next = { ...this.jobs[index]!, updatedAt: this.now(), ...patch };
     this.jobs[index] = next;
     return next;
   }
@@ -175,8 +187,10 @@ export class AnalysisQueue {
       status, result, message: remote.error?.message ?? null,
       createdAt: existing?.createdAt ?? (Date.parse(remote.created_at) || this.now()), updatedAt: Date.parse(remote.updated_at) || this.now(),
       attempts: remote.attempts, canceledLocally: canceled, savedPlaceId: remote.saved_place_id ?? null,
-      savedPlace: remote.saved_place_id ? existing?.savedPlace ?? null : null,
+      savedPlace: remote.saved_place_id ? result?.saved ?? (existing?.savedPlace?.id === remote.saved_place_id ? existing.savedPlace : null) : null,
       notificationKey: existing?.notificationKey ?? null,
+      readResultKey: existing?.readResultKey ?? null,
+      serverPush: remote.idempotency_key.startsWith('iospush_'),
     };
     const index = this.jobs.findIndex((job) => job.id === value.id);
     if (index < 0) this.jobs.unshift(value); else this.jobs[index] = value;
@@ -186,10 +200,11 @@ export class AnalysisQueue {
   private async announce(id: string): Promise<void> {
     const notified = await this.exclusive(async () => {
       const job = this.find(id);
-      if (!job || !job.remoteId || !['ready', 'needs_caption', 'error'].includes(job.status) || job.canceledLocally || job.savedPlaceId) return null;
+      if (!job || !job.remoteId || job.canceledLocally || job.serverPush) return null;
+      if (job.status === 'saved' ? !job.result?.auto_save : !['ready', 'needs_caption', 'error'].includes(job.status)) return null;
       const key = `${job.remoteId}:${job.attempts}:${job.status}`;
       if (job.notificationKey === key) return null;
-      const next = this.replace(job.id, { notificationKey: key });
+      const next = this.replace(job.id, { notificationKey: key, updatedAt: job.updatedAt });
       await this.commit(); // 알림보다 먼저 기록해 재실행/동시 응답에서 중복을 막는다.
       return next;
     });
@@ -200,8 +215,9 @@ export class AnalysisQueue {
     } catch {
       // 동시에 한 번만 예약하되, 전달 실패는 영구적인 알림 누락으로 굳히지 않는다.
       await this.exclusive(async () => {
-        if (this.find(id)?.notificationKey !== notified.notificationKey) return;
-        this.replace(id, { notificationKey: null });
+        const current = this.find(id);
+        if (!current || current.notificationKey !== notified.notificationKey) return;
+        this.replace(id, { notificationKey: null, updatedAt: current.updatedAt });
         await this.commit();
       }).catch(() => undefined);
     }
@@ -244,16 +260,39 @@ export class AnalysisQueue {
       const response = await this.api.getPlaceAnalysis(remoteId ?? id);
       job = await this.exclusive(async () => { const value = this.merge(response.job); await this.commit(); return value; });
     }
-    if (job?.savedPlaceId && !job.savedPlace && this.authorized()) {
+    if (job?.savedPlaceId && this.authorized()) {
+      const opened = job;
       try {
         const place = await this.api.getPlace(job.savedPlaceId);
-        job = await this.exclusive(async () => { const next = this.replace(job!.id, { savedPlace: place }); await this.commit(); return next; });
+        job = await this.exclusive(async () => {
+          const current = this.find(opened.id);
+          if (!current || current.savedPlaceId !== place.id) return current;
+          const next = this.replace(opened.id, { savedPlace: place }); await this.commit(); return next;
+        });
       } catch (error) {
-        if (!(error instanceof ApiError && error.status === 404)) throw error;
-        job = await this.forgetSaved(job.id);
+        if (error instanceof ApiError && error.status === 404) {
+          job = await this.forgetSaved(opened.id, opened.savedPlaceId);
+        } else if (opened.savedPlace && error instanceof ApiError && (error.status === 0 || error.status >= 500)) {
+          job = this.find(opened.id);
+        } else {
+          throw error;
+        }
       }
     }
     return job;
+  }
+
+  async markResultRead(review: AnalysisReview): Promise<void> {
+    const key = reviewResultKey(review);
+    if (!key) return;
+    await this.exclusive(async () => {
+      const current = this.find(review.id);
+      if (!this.authorized() || !current || current.readResultKey === key || reviewResultKey(current) !== key) return;
+      const index = this.jobs.indexOf(current);
+      this.jobs[index] = { ...current, readResultKey: key };
+      try { await this.commit(); }
+      catch (error) { this.jobs[index] = current; throw error; }
+    });
   }
 
   retry(id: string, caption?: string): Promise<AnalysisReview> {
@@ -272,17 +311,27 @@ export class AnalysisQueue {
     if (this.submitting.has(current.id)) return this.submitting.get(current.id)!;
     if (['queued', 'extracting'].includes(current.status) && current.remoteId) return current;
     const payload = caption === undefined ? current.payload : { ...current.payload, caption: caption.trim(), hasCaption: Boolean(caption.trim()) };
-    await this.exclusive(async () => {
-      this.replace(current.id, { payload, key: analysisPayloadKey(payload), canceledLocally: false, status: 'queued', message: null, result: null });
+    const pending = await this.exclusive(async () => {
+      const job = this.replace(current.id, { payload, key: analysisPayloadKey(payload), canceledLocally: false, status: 'queued', message: null, result: null, readResultKey: null });
       await this.commit();
+      return job;
     });
     if (!this.authorized()) return this.find(current.id)!;
     if (!current.remoteId) return this.send(current.id);
     try {
       const response = await this.api.retryPlaceAnalysis(current.remoteId, caption ?? payload.caption);
-      const next = await this.exclusive(async () => { const value = this.merge(response.job, current.id); await this.commit(); return value; });
+      const next = await this.exclusive(async () => {
+        const reused = response.job.id !== current.remoteId;
+        const source = this.find(current.id);
+        if (reused && source?.payload === pending.payload) {
+          this.replace(current.id, source === pending ? current : { payload: current.payload, key: current.key });
+        }
+        const value = this.merge(response.job, reused ? undefined : current.id);
+        await this.commit();
+        return value;
+      });
       await this.announce(next.id);
-      return this.find(current.id)!;
+      return this.find(next.id)!;
     } catch (error) {
       return this.exclusive(async () => { const next = this.replace(current.id, { status: 'error', message: readableError(error) }); await this.commit(); return next; });
     }
@@ -330,12 +379,15 @@ export class AnalysisQueue {
     });
   }
 
-  async forgetSaved(id: string): Promise<AnalysisReview> {
+  async forgetSaved(id: string, expectedPlaceId?: string | null): Promise<AnalysisReview> {
     await this.init();
     return this.exclusive(async () => {
       const job = this.find(id)!;
+      if (expectedPlaceId !== undefined && job.savedPlaceId !== expectedPlaceId) return job;
       const status: ReviewStatus = job.result ? (job.result.seek_text ? 'needs_caption' : 'ready') : 'error';
-      const next = this.replace(id, { status, savedPlaceId: null, savedPlace: null });
+      const result = job.result ? { ...job.result, saved: null, auto_save: undefined } : null;
+      const notificationKey = job.remoteId ? `${job.remoteId}:${job.attempts}:${status}` : job.notificationKey;
+      const next = this.replace(id, { status, result, notificationKey, savedPlaceId: null, savedPlace: null });
       await this.commit();
       return next;
     });
@@ -343,18 +395,28 @@ export class AnalysisQueue {
 }
 
 /** 로그인 복원 전 공유도 먼저 기록한다. 앱·네이티브 수신 상태는 기록 성공 뒤에만 초기화한다. */
+type PendingAnalysisShare = SharedPayload & { quietly?: boolean };
 export class PendingAnalysisShares {
   private actions: Promise<void> = Promise.resolve();
   constructor(private readonly store: AnalysisStore) {}
   private exclusive<T>(operation: () => Promise<T>): Promise<T> { const result = this.actions.then(operation); this.actions = result.then(() => undefined, () => undefined); return result; }
-  private async read(): Promise<SharedPayload[]> {
+  private async read(): Promise<PendingAnalysisShare[]> {
     const raw = await this.store.read();
     if (!raw) return [];
     const value: unknown = JSON.parse(raw);
     if (!Array.isArray(value)) throw new Error('공유 대기 기록을 확인하지 못했어요. 받은 내용은 지우지 않았어요.');
-    return value.filter((item): item is SharedPayload => Boolean(item && typeof item === 'object' && typeof (item as SharedPayload).caption === 'string'));
+    return value.filter((item): item is PendingAnalysisShare => Boolean(item && typeof item === 'object' && typeof (item as SharedPayload).caption === 'string'));
   }
-  list(): Promise<SharedPayload[]> { return this.exclusive(() => this.read()); }
-  put(payload: SharedPayload): Promise<void> { return this.exclusive(async () => { const items = await this.read(); if (!items.some((item) => analysisPayloadKey(item) === analysisPayloadKey(payload))) items.push(payload); await this.store.write(JSON.stringify(items)); }); }
+  list(): Promise<PendingAnalysisShare[]> { return this.exclusive(() => this.read()); }
+  put(payload: PendingAnalysisShare): Promise<void> {
+    return this.exclusive(async () => {
+      const items = await this.read();
+      const key = analysisPayloadKey(payload);
+      const index = items.findIndex((item) => analysisPayloadKey(item) === key);
+      if (index < 0) items.push(payload);
+      else if (!payload.quietly && items[index]?.quietly) items[index] = payload;
+      await this.store.write(JSON.stringify(items));
+    });
+  }
   remove(key: string): Promise<void> { return this.exclusive(async () => { const items = await this.read(); await this.store.write(JSON.stringify(items.filter((item) => analysisPayloadKey(item) !== key))); }); }
 }

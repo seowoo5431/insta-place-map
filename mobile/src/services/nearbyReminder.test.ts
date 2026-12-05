@@ -45,7 +45,7 @@ function place(overrides: Partial<Place> = {}): Place {
     status: 'before',
     lat: BASE.lat,
     lng: BASE.lng,
-    coord_accuracy: 'approx',
+    coord_accuracy: 'exact',
     source_url: null,
     source_text: null,
     station: null,
@@ -248,6 +248,9 @@ test('selectGeofenceTargets: 좌표 없는 곳·방문 완료는 빼고 가까�
   }
   places.push(place({ id: 'pl_none', lat: null, lng: null }));
   places.push(place({ id: 'pl_done', lat: BASE.lat, lng: BASE.lng, status: 'visited' }));
+  places.push(place({ id: 'pl_done_new', lat: BASE.lat, lng: BASE.lng, visited: true }));
+  places.push(place({ id: 'pl_approx', lat: BASE.lat, lng: BASE.lng, coord_accuracy: 'approx' }));
+  places.push(place({ id: 'pl_sample', lat: BASE.lat, lng: BASE.lng, is_sample: true }));
 
   const targets = selectGeofenceTargets(places, { radiusM: 500, origin: BASE });
   assert.equal(targets.length, 20);
@@ -382,12 +385,11 @@ test('service: 지오펜스 진입 → 한 번 알리고 같은 장소는 24시�
   await service.updateSettings({ enabled: true });
 
   const target: GeofenceTarget = { placeId: 'pl_1', name: '어니언 성수', region: '성수동', lat: BASE.lat, lng: BASE.lng, radiusM: 300 };
-  const first = await service.handleGeofenceEnter(target);
+  const [first, second] = await Promise.all([service.handleGeofenceEnter(target), service.handleGeofenceEnter(target)]);
   assert.equal(first.notified, true);
   assert.equal(adapter.notifications.length, 1);
   assert.equal(adapter.notifications[0]?.body, "저장한 '어니언 성수'가 300m 안에 있어요");
 
-  const second = await service.handleGeofenceEnter(target);
   assert.equal(second.notified, false);
   assert.equal(second.reason, 'cooldown');
   assert.equal(adapter.notifications.length, 1);
@@ -422,17 +424,15 @@ test('service.checkNow: 현재 위치 반경 안의 장소를 거리와 함께, 
     place({ id: 'pl_near', lat: BASE.lat + 0.001 }),
     place({ id: 'pl_far', lat: BASE.lat + 0.02 }),
     place({ id: 'pl_done', status: 'visited' }),
+    place({ id: 'pl_approx', coord_accuracy: 'approx' }),
   ];
 
   const { location, nearby } = await service.checkNow(places);
   assert.deepEqual(location, BASE);
-  assert.deepEqual(nearby.map((item) => item.place.id), ['pl_done', 'pl_near']);
+  assert.deepEqual(nearby.map((item) => item.place.id), ['pl_near']);
   const near = nearby.find((item) => item.place.id === 'pl_near');
   assert.ok(near && near.distanceM < 200);
   assert.equal(near?.evaluation.notify, true);
-  // 방문 완료는 목록에는 보이지만 알림 대상은 아니다.
-  const done = nearby.find((item) => item.place.id === 'pl_done');
-  assert.equal(done?.evaluation.reason, 'visited');
 });
 
 test('service.checkNow: 위치를 못 얻으면 빈 목록(권한 거부해도 앱은 동작)', async () => {

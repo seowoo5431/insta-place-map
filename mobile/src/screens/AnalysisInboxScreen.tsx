@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Linking, RefreshControl, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { Button } from '../components/Button';
@@ -7,26 +7,28 @@ import { PressableScale } from '../components/PressableScale';
 import { PeanutCharacter } from '../components/PeanutCharacter';
 import { useAndroidBack } from '../hooks/useAndroidBack';
 import { useMotionSettings } from '../hooks/useMotionSettings';
-import type { AnalysisReview } from '../services/analysisQueue';
+import { hasUnreadAnalysisResult, type AnalysisReview } from '../services/analysisQueue';
 import type { AnalysisAlertPermission } from '../services/analysisNotificationsNative';
-import { SOURCE_PLATFORM_LABELS } from '../utils/shareInput';
-import { colors, radius, spacing, typography } from '../theme';
+import { analysisReceivedTime, publicShareTitle, shareLocationReviewMessage, SOURCE_PLATFORM_LABELS } from '../utils/shareInput';
+import { colors, layout, radius, spacing, typography } from '../theme';
 
 interface Props {
   jobs: AnalysisReview[];
   error: string | null;
   alertPermission: AnalysisAlertPermission;
-  nativeBackgroundAvailable?: boolean;
   onOpen: (id: string) => void;
   onClose: () => void;
   onRefresh: () => Promise<void>;
   onEnableAlerts: () => Promise<unknown>;
 }
 
-export function AnalysisInboxScreen({ jobs, error, alertPermission, onOpen, onClose, onRefresh, onEnableAlerts, nativeBackgroundAvailable = false }: Props) {
+export function AnalysisInboxScreen({ jobs, error, alertPermission, onOpen, onClose, onRefresh, onEnableAlerts }: Props) {
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const gutter = width < layout.narrowWidth ? spacing.md : spacing.screen;
   const motion = useMotionSettings();
   const [refreshing, setRefreshing] = useState(false);
+  const [settingsError, setSettingsError] = useState(false);
   useAndroidBack(onClose);
   const refresh = async () => { if (refreshing) return; setRefreshing(true); try { await onRefresh(); } finally { setRefreshing(false); } };
   return (
@@ -35,22 +37,35 @@ export function AnalysisInboxScreen({ jobs, error, alertPermission, onOpen, onCl
         <PressableScale onPress={onClose} accessibilityRole="button" accessibilityLabel="분석 결과함 닫기" style={styles.close}>
           <Ionicons name="arrow-back" size={22} color={colors.ink} />
         </PressableScale>
-        <Text style={styles.title}>장소 찾기 결과</Text>
-        <Button label="새로 확인" onPress={() => void refresh()} loading={refreshing} size="sm" variant="ghost" />
+        <Text accessibilityRole="header" style={styles.title}>분석 결과</Text>
+        <PressableScale accessibilityRole="button" accessibilityLabel="분석 결과 새로고침" accessibilityState={{ busy: refreshing }}
+          onPress={() => void refresh()} disabled={refreshing} style={styles.close}>
+          {refreshing ? <ActivityIndicator size="small" color={colors.accent} /> : <Ionicons name="refresh-outline" size={20} color={colors.inkSoft} />}
+        </PressableScale>
       </View>
-      <ScrollView contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + spacing.xl }]}>
-        <Text style={styles.subtitle}>공유한 내용은 여기에 남아 있어요.</Text>
+      <ScrollView refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} />}
+        contentContainerStyle={[styles.body, { paddingHorizontal: gutter, paddingBottom: insets.bottom + spacing.lg }]}>
         {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
         {alertPermission === 'undetermined' ? (
           <View style={styles.alertCard}>
-            <Text style={styles.cardTitle}>다른 앱에 다녀와도 괜찮아요</Text>
-            <Text style={styles.hint}>분석은 서버에서 이어가요. 알림을 허용하지 않아도 여기에서 결과를 확인할 수 있어요.</Text>
+            <Text style={styles.cardTitle}>장소를 찾으면 알려드려요</Text>
             <Button label="결과 알림 받기" onPress={() => void onEnableAlerts()} size="sm" variant="secondary" icon="notifications-outline" />
           </View>
         ) : null}
-        {alertPermission === 'denied' ? <Text style={styles.hint}>결과 알림이 꺼져 있어요. 이 결과함은 계속 사용할 수 있어요.</Text> : null}
+        {alertPermission === 'denied' ? (
+          <View style={styles.alertCard}>
+            <Text style={styles.cardTitle}>결과 알림이 꺼져 있어요</Text>
+            <Text style={styles.hint}>앱 설정에서 알림을 켜거나 이 결과함에서 바로 확인할 수 있어요.</Text>
+            <Button label="앱 알림 설정 열기" size="sm" variant="secondary" icon="settings-outline"
+              onPress={() => {
+                setSettingsError(false);
+                void Linking.openSettings().catch(() => setSettingsError(true));
+              }} />
+            {settingsError ? <Text accessibilityRole="alert" style={styles.hint}>기기 설정에서 땅콩의 알림 권한을 확인해 주세요.</Text> : null}
+          </View>
+        ) : null}
         {alertPermission === 'unavailable' ? <Text style={styles.hint}>이 기기에서 알림을 준비하지 못했어요. 이 결과함에서 계속 확인할 수 있어요.</Text> : null}
-        {jobs.length === 0 ? (
+        {jobs.length === 0 && !error && !refreshing ? (
           <View style={styles.empty}>
             <PeanutCharacter state="idle" size={64} animated={motion.animated} decorative />
             <Text style={styles.cardTitle}>가고 싶은 곳을 보내 주세요</Text>
@@ -59,26 +74,39 @@ export function AnalysisInboxScreen({ jobs, error, alertPermission, onOpen, onCl
         ) : jobs.map((job) => {
           const working = job.status === 'queued' || job.status === 'extracting';
           const saved = job.status === 'saved';
-          const failed = job.status === 'error' || job.status === 'canceled';
-          const label = working ? '찾는 중' : saved ? '저장됨' : job.status === 'needs_caption' ? '내용 추가 필요' : failed ? '다시 확인' : '확인하고 저장';
+          const failed = job.status === 'error' || job.status === 'needs_caption';
+          const label = working ? '찾는 중' : saved ? '저장됨' : failed ? '저장하지 못함' : job.status === 'canceled' ? '취소됨' : '확인하고 저장';
+          const unread = hasUnreadAnalysisResult(job);
+          const received = [SOURCE_PLATFORM_LABELS[job.payload.platform] ?? '공유 링크', analysisReceivedTime(job.createdAt)].filter(Boolean).join(' · ');
+          const title = job.savedPlace?.name || job.result?.saved?.name || publicShareTitle(job.result?.signals?.og_title)
+            || (job.status === 'ready' ? job.result?.draft.name : undefined);
+          const name = title || received;
+          const summary = saved ? job.savedPlace?.address || job.result?.draft.address || '지도에서 보기'
+            : shareLocationReviewMessage(job.result, failed, job.status === 'error' ? job.message : null) ?? job.result?.draft.address;
           return (
             <PressableScale key={job.id} onPress={() => onOpen(job.id)} accessibilityRole="button"
-              accessibilityLabel={`${job.result?.draft.name || SOURCE_PLATFORM_LABELS[job.payload.platform]} ${label}`}
-              containerStyle={styles.rowContainer} style={styles.row}>
-              <View style={styles.rowTop}>
-                <Text style={styles.platform}>{SOURCE_PLATFORM_LABELS[job.payload.platform]}</Text>
-                <Text style={[styles.badge, saved ? styles.saved : failed ? styles.failed : null]}>{label}</Text>
+              accessibilityLabel={[name, title ? received : null, label, unread ? '새 결과' : null, summary].filter(Boolean).join(', ')}
+              style={styles.row}>
+              <View style={[styles.resultIcon, saved ? styles.resultSaved : failed ? styles.resultFailed : null]}>
+                {working ? <ActivityIndicator size="small" color={colors.accent} /> : <Ionicons
+                  name={saved ? 'checkmark' : failed ? 'search-outline' : job.status === 'canceled' ? 'close' : 'location-outline'}
+                  size={20} color={saved ? colors.mintDeep : failed ? colors.danger : colors.accentDark} />}
               </View>
-              <Text style={styles.placeName} numberOfLines={1}>{job.result?.draft.name || (working ? '장소를 찾고 있어요' : '공유한 장소')}</Text>
-              <Text style={styles.hint} numberOfLines={2}>{job.result?.draft.address || job.message || job.payload.caption || job.payload.url || '링크나 캡션을 다시 확인해 주세요.'}</Text>
-              <View style={styles.rowBottom}>
-                <Text style={styles.meta}>{saved ? '내 지도에서 다시 열 수 있어요' : working ? '완료되면 이곳에서 이어서 확인해요' : job.status === 'needs_caption' ? '캡션을 더하거나 직접 검색해요' : '이름과 위치를 확인해 주세요'}</Text>
-                {working ? <ActivityIndicator size="small" color={colors.accent} /> : <Ionicons name="chevron-forward" size={18} color={colors.inkSoft} />}
+              <View style={styles.resultBody}>
+                <View style={styles.rowTop}>
+                  {unread ? <View style={styles.unreadDot} /> : null}
+                  <Text style={styles.placeName} numberOfLines={1}>{name}</Text>
+                </View>
+                <View style={styles.rowTop}>
+                  <Text style={[styles.status, saved ? styles.saved : failed ? styles.failed : null]}>{label}</Text>
+                  {title ? <Text style={styles.metadata} numberOfLines={1}>{received}</Text> : null}
+                </View>
+                {summary ? <Text style={styles.hint} numberOfLines={1}>{summary}</Text> : null}
               </View>
+              <Ionicons name="chevron-forward" size={17} color={colors.inkFaint} />
             </PressableScale>
           );
         })}
-        <Text style={styles.footnote}>분석만 자동으로 진행해요. 저장은 확인한 뒤에 해요.{ '\n' }{nativeBackgroundAvailable ? 'Android 처리 서비스가 실행되는 동안 다른 앱에서도 결과를 알려드려요. 강제 중지나 OS 종료 뒤에는 다시 열어 확인해 주세요.' : '현재 개발 버전은 앱이 완전히 종료된 동안의 실시간 푸시는 지원하지 않아요. 다시 열면 결과를 확인할 수 있어요.'}</Text>
       </ScrollView>
     </View>
   );
@@ -86,25 +114,26 @@ export function AnalysisInboxScreen({ jobs, error, alertPermission, onOpen, onCl
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
-  header: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, minHeight: 62 },
+  header: { width: '100%', maxWidth: layout.contentMaxWidth, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, minHeight: 54 },
   close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  title: { ...typography.subtitle, flex: 1, color: colors.ink },
-  body: { paddingHorizontal: spacing.screen, gap: spacing.md },
-  subtitle: { ...typography.small, color: colors.inkSoft, marginBottom: spacing.sm },
-  alertCard: { padding: spacing.md, borderRadius: radius.lg, backgroundColor: colors.accentSoft, gap: spacing.sm },
+  title: { ...typography.title, flex: 1, color: colors.ink },
+  body: { width: '100%', maxWidth: layout.contentMaxWidth, alignSelf: 'center' },
+  alertCard: { padding: spacing.md, borderRadius: radius.md, backgroundColor: colors.accentSoft, gap: spacing.sm, marginBottom: spacing.sm },
   cardTitle: { ...typography.subtitle, color: colors.ink },
   hint: { ...typography.small, color: colors.inkSoft, lineHeight: 20 },
   error: { ...typography.small, color: colors.danger, padding: spacing.md, backgroundColor: colors.dangerSoft, borderRadius: radius.md },
   empty: { alignItems: 'center', paddingVertical: spacing.xl, gap: spacing.md },
-  rowContainer: { alignSelf: 'stretch' },
-  row: { padding: spacing.lg, borderRadius: radius.lg, backgroundColor: colors.card, gap: spacing.sm },
-  rowTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  platform: { ...typography.micro, color: colors.inkSoft },
-  badge: { ...typography.micro, color: colors.accentDark, backgroundColor: colors.accentSoft, paddingHorizontal: 8, paddingVertical: 4, borderRadius: radius.pill },
-  saved: { color: colors.mintDeep, backgroundColor: colors.mintSoft },
-  failed: { color: colors.danger, backgroundColor: colors.dangerSoft },
-  placeName: { ...typography.subtitle, color: colors.ink },
-  rowBottom: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
-  meta: { ...typography.micro, color: colors.inkFaint, flex: 1 },
-  footnote: { ...typography.micro, color: colors.inkFaint, lineHeight: 18, marginTop: spacing.md },
+  row: { flexDirection: 'row', alignItems: 'center', minHeight: 72, paddingVertical: spacing.md, borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.lineStrong, gap: spacing.md },
+  resultBody: { flex: 1, minWidth: 0, gap: 2 },
+  resultIcon: { width: 34, height: 34, borderRadius: radius.sm, backgroundColor: colors.surfaceMuted, alignItems: 'center', justifyContent: 'center' },
+  resultSaved: { backgroundColor: colors.mintSoft },
+  resultFailed: { backgroundColor: colors.dangerSoft },
+  rowTop: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs, alignItems: 'center' },
+  unreadDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.peanutDeep },
+  metadata: { ...typography.micro, color: colors.inkFaint, flexShrink: 1, marginLeft: spacing.xs },
+  status: { ...typography.micro, color: colors.accentDark },
+  saved: { color: colors.mintDeep },
+  failed: { color: colors.danger },
+  placeName: { ...typography.subtitle, color: colors.ink, flexShrink: 1 },
 });

@@ -391,11 +391,7 @@ class KakaoLocalProvider:
         if not self.configured:
             raise ProviderError("missing_key")
         size = max(1, min(limit, 15))
-        data = _http_get_json(
-            KAKAO_KEYWORD_URL,
-            params={"query": query, "size": size},
-            headers=self._headers(),
-        )
+        data = _http_get_json(KAKAO_KEYWORD_URL, params={"query": query, "size": size}, headers=self._headers())
         candidates = [item for item in (self._from_keyword(doc) for doc in data.get("documents") or []) if item]
 
         address_text = (address or query).strip()

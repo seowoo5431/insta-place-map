@@ -2,6 +2,7 @@ import type {
   AddPartyPlacePayload,
   AdFreeVerifyResponse,
   AuthResponse,
+  PublicAuthConfig,
   BatchCreateResponse,
   BatchPlaceItem,
   CaptureExtractResponse,
@@ -9,6 +10,9 @@ import type {
   Category,
   MapFolder,
   MapFolderItem,
+  MapSymbolPlace,
+  MapSymbolResult,
+  MapSymbolTap,
   SharedFolder,
   FolderShare,
   FolderImportResponse,
@@ -30,6 +34,7 @@ import type {
   MetaResponse,
   NearbyPlacesQuery,
   NearbyPlacesResponse,
+  NearbyEventsResponse,
   OutboundEventResponse,
   OutboundEventType,
   PartyDetail,
@@ -62,6 +67,7 @@ import type {
   SharedCollection,
   SocialLoginInput,
   UpdatePartyPayload,
+  VenueMenu,
 } from './types';
 
 /** fetch 를 그대로 쓰지 않고 최소한의 모양만 의존한다(테스트에서 가짜 구현 주입). */
@@ -179,6 +185,7 @@ interface ErrorBody {
 }
 
 export interface ApiClient {
+  getPublicAuthConfig(options?: RequestOptions): Promise<PublicAuthConfig>;
   readonly baseUrl: string;
   /** 이후 모든 요청에 `Authorization: Bearer <token>`을 붙인다. `null`이면 제거. */
   setAccessToken(token: string | null): void;
@@ -198,13 +205,17 @@ export interface ApiClient {
     radiusM?: number,
     options?: RequestOptions & { status?: NearbyPlacesQuery['status']; limit?: number },
   ): Promise<NearbyPlacesResponse>;
-  createPlace(payload: PlacePayload, options?: RequestOptions): Promise<Place>;
+  createPlace(payload: PlacePayload, options?: RequestOptions & { reuseExisting?: boolean }): Promise<Place>;
   getPlace(id: string, options?: RequestOptions): Promise<Place>;
+  getVenuePhoto(id: string, options?: RequestOptions): Promise<{ photo_path: string | null }>;
+  getVenueMenu(id: string, options?: RequestOptions): Promise<{ venue_menu: VenueMenu | null }>;
+  refreshPlaceSourcePhoto(id: string, options?: RequestOptions): Promise<{ source_photo_url: string | null }>;
   updatePlace(id: string, patch: PlacePatch, options?: RequestOptions): Promise<Place>;
   deletePlace(id: string, options?: RequestOptions): Promise<{ deleted: boolean; id: string }>;
   extractPlace(input: ExtractInput, options?: RequestOptions): Promise<ExtractResponse>;
   startPlaceAnalysis(input: StartPlaceAnalysisInput, options?: RequestOptions): Promise<PlaceAnalysisResponse>;
   listPlaceAnalyses(options?: RequestOptions): Promise<PlaceAnalysisListResponse>;
+  registerIosShare(pushToken: string | null, options?: RequestOptions): Promise<{ credential: string }>;
   getPlaceAnalysis(id: string, options?: RequestOptions): Promise<PlaceAnalysisResponse>;
   retryPlaceAnalysis(id: string, text?: string | null, options?: RequestOptions): Promise<PlaceAnalysisResponse>;
   cancelPlaceAnalysis(id: string, options?: RequestOptions): Promise<PlaceAnalysisResponse>;
@@ -217,6 +228,9 @@ export interface ApiClient {
     options?: RequestOptions & { skipExisting?: boolean },
   ): Promise<BatchCreateResponse>;
   searchPlaces(q: string, limit?: number, options?: RequestOptions): Promise<PlaceSearchResponse>;
+  getMapSymbol(tap: MapSymbolTap, options?: RequestOptions & { includePhoto?: boolean; includeMenu?: boolean }): Promise<MapSymbolResult>;
+  saveMapSymbol(tap: MapSymbolTap, place: Pick<MapSymbolPlace, 'name' | 'address'>): Promise<{ place: Place; created: boolean }>;
+  nearbyEvents(lat: number, lng: number, options?: RequestOptions): Promise<NearbyEventsResponse>;
   recommendations(mood?: string | null, limit?: number, options?: RequestOptions): Promise<RecommendationsResponse>;
   rankings(query?: RankingsQuery, options?: RequestOptions): Promise<RankingsResponse>;
   listFolders(): Promise<{ items: MapFolder<MapFolderItem>[]; total: number }>;
@@ -430,6 +444,9 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     meta: (opts) => request<MetaResponse>('/api/meta', { signal: opts?.signal }),
     startPlaceAnalysis: (input, opts) => request<PlaceAnalysisResponse>('/api/place-analysis-jobs', { method: 'POST', body: input, signal: opts?.signal }),
     listPlaceAnalyses: (opts) => request<PlaceAnalysisListResponse>('/api/place-analysis-jobs', { signal: opts?.signal }),
+    registerIosShare: (pushToken, opts) => request<{ credential: string }>('/api/place-analysis-jobs/ios-share/registration', {
+      method: 'POST', body: { push_token: pushToken }, signal: opts?.signal,
+    }),
     getPlaceAnalysis: (id, opts) => request<PlaceAnalysisResponse>(`/api/place-analysis-jobs/${encodeURIComponent(id)}`, { signal: opts?.signal }),
     retryPlaceAnalysis: (id, text, opts) => request<PlaceAnalysisResponse>(`/api/place-analysis-jobs/${encodeURIComponent(id)}/retry`, { method: 'POST', body: text === undefined ? {} : { text }, signal: opts?.signal }),
     cancelPlaceAnalysis: (id, opts) => request<PlaceAnalysisResponse>(`/api/place-analysis-jobs/${encodeURIComponent(id)}/cancel`, { method: 'POST', signal: opts?.signal }),
@@ -445,6 +462,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
           lat: query.sort === 'near' ? query.lat : null,
           lng: query.sort === 'near' ? query.lng : null,
           limit: query.limit,
+          offset: query.offset,
         })}`,
         { signal: opts?.signal },
       ),
@@ -460,13 +478,27 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         { signal: opts?.signal },
       ),
     createPlace: (payload, opts) =>
-      request<Place>('/api/places', { method: 'POST', body: payload, signal: opts?.signal }),    getPlace: (id, opts) => request<Place>(`/api/places/${encodeURIComponent(id)}`, { signal: opts?.signal }),
+      request<Place>(opts?.reuseExisting ? '/api/places?reuse_existing=true' : '/api/places', { method: 'POST', body: payload, signal: opts?.signal }),
+    getPlace: (id, opts) => request<Place>(`/api/places/${encodeURIComponent(id)}`, { signal: opts?.signal }),
+    getVenuePhoto: (id, opts) => request<{ photo_path: string | null }>(
+      `/api/places/${encodeURIComponent(id)}/venue-photo`, { signal: opts?.signal },
+    ),
+    getVenueMenu: (id, opts) => request<{ venue_menu: VenueMenu | null }>(
+      `/api/places/${encodeURIComponent(id)}/venue-menu`, { signal: opts?.signal },
+    ),
+    refreshPlaceSourcePhoto: (id, opts) => request<{ source_photo_url: string | null }>(
+      `/api/places/${encodeURIComponent(id)}/source-photo`, { method: 'POST', signal: opts?.signal },
+    ),
     updatePlace: (id, patch, opts) =>
       request<Place>(`/api/places/${encodeURIComponent(id)}`, { method: 'PATCH', body: patch, signal: opts?.signal }),
     deletePlace: (id, opts) =>
       request<{ deleted: boolean; id: string }>(`/api/places/${encodeURIComponent(id)}`, {
         method: 'DELETE',
         signal: opts?.signal,
+      }),
+    nearbyEvents: (lat, lng, opts) =>
+      request<NearbyEventsResponse>('/api/discover/nearby-events', {
+        method: 'POST', body: { lat, lng }, signal: opts?.signal,
       }),
     extractPlace: (input, opts) =>
       request<ExtractResponse>('/api/places/extract', {
@@ -511,6 +543,15 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       }),
     searchPlaces: (q, limit = 5, opts) =>
       request<PlaceSearchResponse>(`/api/places/search${buildQuery({ q, limit })}`, { signal: opts?.signal }),
+    getMapSymbol: ({ caption, latitude, longitude }, opts) =>
+      request<MapSymbolResult>(`/api/places/map-symbol${buildQuery({
+        q: caption, lat: latitude, lng: longitude, include_photo: opts?.includePhoto ? 'true' : undefined,
+        include_menu: opts?.includeMenu ? 'true' : undefined,
+      })}`, { signal: opts?.signal }),
+    saveMapSymbol: ({ caption, latitude, longitude }, { name, address }) =>
+      request<{ place: Place; created: boolean }>('/api/places/map-symbol', {
+        method: 'POST', body: { q: caption, lat: latitude, lng: longitude, name, address },
+      }),
     recommendations: (mood = null, limit = 3, opts) =>
       request<RecommendationsResponse>(`/api/recommendations${buildQuery({ mood, limit })}`, { signal: opts?.signal }),
     rankings: (query = {}, opts) =>
@@ -644,6 +685,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         method: 'POST',
         signal: opts?.signal,
       }),
+    getPublicAuthConfig: (opts) => request<PublicAuthConfig>('/api/auth/config', { signal: opts?.signal }),
     loginGuest: (displayName = null, opts) =>
       request<AuthResponse>('/api/auth/guest', {
         method: 'POST',

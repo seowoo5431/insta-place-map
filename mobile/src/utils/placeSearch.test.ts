@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   ADD_PLACE_TABS,
   categoryForSearchItem,
+  confirmedPlacePhone,
   searchItemSubtitle,
   searchItemToPayload,
   searchSummary,
@@ -26,6 +27,14 @@ const KAKAO_ITEM: PlaceSearchItem = {
   source: 'kakao',
   precision: 'exact',
 };
+
+test('전화번호는 상호와 번지가 일치하고 번호가 하나일 때만 표시한다', () => {
+  const place = { name: '성심당 본점', address: '대전 중구 은행동 145-1' };
+  assert.equal(confirmedPlacePhone(place, [KAKAO_ITEM]), '042-123-4567');
+  assert.equal(confirmedPlacePhone({ ...place, address: '대전 중구 은행동 1451' }, [KAKAO_ITEM]), null);
+  assert.equal(confirmedPlacePhone(place, [{ ...KAKAO_ITEM, precision: 'approx' }]), null);
+  assert.equal(confirmedPlacePhone(place, [KAKAO_ITEM, { ...KAKAO_ITEM, phone: '042-555-5555' }]), null);
+});
 
 test('ADD_PLACE_TABS: 링크로 담기 | 직접 검색 두 갈래', () => {
   assert.deepEqual(

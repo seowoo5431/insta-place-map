@@ -24,6 +24,7 @@ export interface ShareMapScreenProps {
   api: ApiClient;
   meta: MetaResponse | null;
   onClose: () => void;
+  onOpenParty: () => void;
   /** 만든 링크를 바로 열어 볼 때. */
   onOpenCollection: (slug: string) => void;
   /** 공유를 만들거나 폐기한 뒤(개수 배지 등) 새로 고침. */
@@ -36,7 +37,7 @@ export interface ShareMapScreenProps {
  * 제목을 붙여 공유 링크를 만들고, 카카오톡·문자로 보낼 수 있게 공유 시트를 연다.
  * 받은 사람은 `/m/{slug}` 미리보기에서 "통째로 내 지도에 담기"를 누른다.
  */
-export function ShareMapScreen({ api, meta, onClose, onOpenCollection, onChanged }: ShareMapScreenProps) {
+export function ShareMapScreen({ api, meta, onClose, onOpenParty, onOpenCollection, onChanged }: ShareMapScreenProps) {
   const insets = useSafeAreaInsets();
   const [places, setPlaces] = useState<Place[]>([]);
   const [shares, setShares] = useState<SharedCollectionSummary[]>([]);
@@ -168,6 +169,9 @@ export function ShareMapScreen({ api, meta, onClose, onOpenCollection, onChanged
           <Text style={styles.title}>내 땅콩 지도 공유</Text>
           <Text style={styles.subtitle}>링크 한 줄이면 친구가 통째로 담아요</Text>
         </View>
+        <Pressable accessibilityRole="button" accessibilityLabel="파티 열기" onPress={onOpenParty} style={styles.back}>
+          <Ionicons name="people-outline" size={21} color={colors.ink} />
+        </Pressable>
       </View>
 
       {notice ? (

@@ -20,6 +20,10 @@ export type SourcePlatform =
   | 'kakao_map'
   | 'naver_map'
   | 'tiktok'
+  | 'facebook'
+  | 'threads'
+  | 'x'
+  | 'google_map'
   | 'web'
   | 'none';
 
@@ -84,6 +88,17 @@ export interface AISummary {
   bullets: AISummaryBullet[];
 }
 
+export interface MenuSource {
+  label: string;
+  url: string;
+  as_of: string;
+}
+
+export interface VenueMenu {
+  menus: MenuItem[];
+  menu_source: MenuSource;
+}
+
 export interface Place extends VisitFields {
   id: string;
   /** 같은 가게를 여러 사용자가 저장해도 한 줄로 집계하기 위한 정규화 키(`kakao:{id}` 등). */
@@ -93,6 +108,8 @@ export interface Place extends VisitFields {
   address: string | null;
   category: Category;
   menus: MenuItem[];
+  menu_source?: MenuSource;
+  phone?: string | null;
   summary: string | null;
   /** AI 핵심 요약(추천 메뉴·분위기·방문 팁). 없으면 null. */
   ai_summary?: AISummary | null;
@@ -105,6 +122,7 @@ export interface Place extends VisitFields {
   lng: number | null;
   coord_accuracy: CoordAccuracy | null;
   source_url: string | null;
+  source_photo_url?: string | null;
   source_text: string | null;
   station: string | null;
   source_platform: SourcePlatform | null;
@@ -151,6 +169,7 @@ export interface DraftPlace {
   lng?: number | null;
   coord_accuracy?: CoordAccuracy | null;
   source_url?: string | null;
+  source_photo_url?: string | null;
   source_text?: string | null;
   station?: string | null;
   source_platform?: SourcePlatform | null;
@@ -162,6 +181,7 @@ export interface DraftPlace {
 }
 
 export type FetchedSource =
+  | 'instagram_structured'
   | 'instagram_og'
   | 'generic_og'
   | 'instagram_blocked'
@@ -195,6 +215,9 @@ export interface ExtractSignals {
   fetched_source: FetchedSource | string;
   text_length: number;
   name_source: string;
+  auto_save_match?: boolean;
+  multiple_addresses?: boolean;
+  location_review_reason?: 'address_conflict' | 'map_conflict' | 'multiple_matches';
   matched_district?: string | null;
   hashtags?: string[];
   hashtag_regions?: string[];
@@ -228,6 +251,7 @@ export interface ExtractResponse {
   needs_review: string[];
   seek_text: boolean;
   saved: Place | null;
+  auto_save?: 'created' | 'existing';
 }
 
 /** 저장(POST /api/places) 본문. 서버가 모르는 필드는 무시한다. */
@@ -247,6 +271,7 @@ export interface PlacePayload {
   lng?: number | null;
   coord_accuracy?: CoordAccuracy | null;
   source_url?: string | null;
+  source_photo_url?: string | null;
   source_text?: string | null;
   station?: string | null;
   source_platform?: SourcePlatform | null;
@@ -283,9 +308,55 @@ export interface PlaceSearchResponse {
   warnings: string[];
 }
 
+export interface MapSymbolTap {
+  caption: string;
+  latitude: number;
+  longitude: number;
+}
+
+export interface MapSymbolPlace {
+  name: string;
+  address: string;
+  region: string | null;
+  category: Category;
+  provider_category: string | null;
+  lat: number;
+  lng: number;
+  phone: string | null;
+  source_url: string | null;
+  menus: MenuItem[];
+  menu_source: MenuSource | null;
+}
+
+export interface MapSymbolResult {
+  place: MapSymbolPlace | null;
+  saved: Place | null;
+  photo_path: string | null;
+  venue_menu?: VenueMenu | null;
+}
+
+export interface NearbyEvent {
+  image_url?: string | null;
+  id: string;
+  name: string;
+  address: string | null;
+  start_date: string;
+  end_date: string;
+  lat: number;
+  lng: number;
+  distance_m: number;
+}
+
+export interface NearbyEventsResponse {
+  items: NearbyEvent[];
+  source_url: string;
+  status: 'available' | 'unconfigured' | 'unavailable';
+}
+
 export interface ListPlacesResponse {
   items: Place[];
   total: number;
+  next_offset?: number | null;
   filters: {
     tag: string | null;
     status: string | null;
@@ -412,6 +483,7 @@ export interface ListPlacesQuery {
   lat?: number | null;
   lng?: number | null;
   limit?: number;
+  offset?: number;
 }
 
 // --------------------------------------------------------------------------- //
@@ -1156,7 +1228,13 @@ export interface PlaceAnalysisJob {
   updated_at: string;
   saved_place_id: string | null;
 }
+export interface PublicAuthConfig {
+  providers: { apple: boolean; kakao: boolean; naver: boolean; google: boolean };
+  client_ids: { kakao: string | null; naver: string | null; google: string | null };
+}
+
 export interface StartPlaceAnalysisInput {
+  manual_save?: boolean;
   url?: string | null;
   text?: string | null;
   idempotency_key: string;

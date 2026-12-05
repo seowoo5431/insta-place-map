@@ -73,6 +73,34 @@ test('createPlace·deletePlace: 메서드와 경로', async () => {
   assert.equal(deleted.calls[0]?.init.method, 'DELETE');
 });
 
+test('지도 장소 조회는 읽기 요청이고 명시적으로 담을 때만 저장한다', async () => {
+  const { api, calls } = clientWith(jsonResponse({ place: null, saved: null, photo_path: null }));
+  const tap = { caption: '혜화 순대국밥', latitude: 37.587, longitude: 127.001 };
+  await api.getMapSymbol(tap);
+  await api.getMapSymbol(tap, { includePhoto: true });
+  await api.getMapSymbol(tap, { includeMenu: true });
+  await api.saveMapSymbol(tap, { name: '혜화 순대국밥점', address: '서울 종로구 창경궁로35길 3' });
+  const [lookup, photos, menu, save] = calls;
+  assert.ok(lookup && photos && menu && save);
+  for (const call of [lookup, photos, menu]) {
+    assert.equal(call.init.method, 'GET');
+    assert.equal(new URL(call.url).pathname, '/api/places/map-symbol');
+    assert.equal(new URL(call.url).searchParams.get('q'), tap.caption);
+    assert.equal(new URL(call.url).searchParams.get('lat'), '37.587');
+    assert.equal(new URL(call.url).searchParams.get('lng'), '127.001');
+  }
+  assert.equal(new URL(lookup.url).searchParams.has('include_photo'), false);
+  assert.equal(new URL(photos.url).searchParams.get('include_photo'), 'true');
+  assert.equal(new URL(lookup.url).searchParams.has('include_menu'), false);
+  assert.equal(new URL(photos.url).searchParams.has('include_menu'), false);
+  assert.equal(new URL(menu.url).searchParams.get('include_menu'), 'true');
+  assert.equal(save.init.method, 'POST');
+  assert.deepEqual(JSON.parse(save.init.body ?? '{}'), {
+    q: tap.caption, lat: tap.latitude, lng: tap.longitude,
+    name: '혜화 순대국밥점', address: '서울 종로구 창경궁로35길 3',
+  });
+});
+
 test('400: 서버 오류 본문을 ApiError 로 옮긴다', async () => {
   const { api } = clientWith(jsonResponse({ error: { code: 'empty_input', message: '인스타 링크나 캡션을 붙여넣어 주세요.' } }, 400));
   await assert.rejects(

@@ -5,16 +5,16 @@ import hashlib
 import json
 import os
 import threading
-import time
 import uuid
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
-from .. import db
-from . import extractor, geocode
+from pydantic import ValidationError
 
-_LOCKS: dict[str, threading.Lock] = {}
-_LOCKS_GUARD = threading.Lock()
+from .. import db
+from ..models import PlaceCreate
+from . import ai_extractor, analysis_push, extractor, geocode
+
 _WORKER: threading.Thread | None = None
 _STOP = threading.Event()
 _WAKE = threading.Event()
@@ -32,7 +32,11 @@ def normalize_url(value: str | None) -> str | None:
     text = (value or "").strip()
     if not text:
         return None
-    parts = urlsplit(text)
+    try:
+        parts = urlsplit(text)
+    except ValueError:
+        # 잘못된 링크도 작업에 남겨 두고 분석 결과에서 실패 이유를 보여 준다.
+        return text
     if not parts.scheme or not parts.netloc:
         return text.rstrip("/")
     return urlunsplit((parts.scheme.lower(), parts.netloc.lower(), parts.path.rstrip("/"), parts.query, ""))
@@ -43,42 +47,63 @@ def normalize_text(value: str | None) -> str | None:
     return text or None
 
 
-def _key(url: str | None, text: str | None) -> str:
+def _raw_key(url: str | None, text: str | None) -> str:
     return hashlib.sha256(f"{url or ''}\x00{text or ''}".encode()).hexdigest()
+
+
+def _key(url: str | None, text: str | None) -> str:
+    if url and extractor.detect_source_platform(url) == "instagram":
+        url = extractor.normalize_instagram_url(url)
+    return _raw_key(url, text)
 
 
 def _row(row: Any) -> dict[str, Any]:
     item = dict(row)
     item["result"] = json.loads(item.pop("result_json")) if item.get("result_json") else None
+    if item["result"] and (item["result"].get("saved") or {}).get("id") != item.get("saved_place_id"):
+        item["result"]["saved"] = None
+        item["result"].pop("auto_save", None)
     item["error"] = ({"code": item.pop("error_code"), "message": item.pop("error_message")} if item.get("error_code") else None)
     item.pop("owner_scope", None)
     item.pop("input_key", None)
     item.pop("owner_id", None)
+    item.pop("manual_save", None)
     return item
 
 
-def create(owner_id: str | None, url: str | None, text: str | None, idempotency_key: str) -> tuple[dict[str, Any], bool]:
+def _reuse(conn: Any, row: Any, manual_save: bool) -> tuple[dict[str, Any], bool]:
+    if manual_save and not row["manual_save"]:
+        row = conn.execute("UPDATE place_analysis_jobs SET manual_save=1 WHERE id=? RETURNING *", (row["id"],)).fetchone()
+    return _row(row), True
+
+
+def create(owner_id: str | None, url: str | None, text: str | None, idempotency_key: str, *, manual_save: bool = False) -> tuple[dict[str, Any], bool]:
     url, text = normalize_url(url), normalize_text(text)
     scope, input_key, now = _scope(owner_id), _key(url, text), _now()
     with db.get_conn() as conn:
-        existing = conn.execute("SELECT * FROM place_analysis_jobs WHERE owner_scope = ? AND input_key = ?", (scope, input_key)).fetchone()
+        # 이전에 접수된 링크는 정규화 전 키로도 다시 찾는다.
+        existing = conn.execute(
+            """SELECT * FROM place_analysis_jobs WHERE owner_scope=? AND input_key IN (?, ?)
+               ORDER BY CASE WHEN input_key=? THEN 0 ELSE 1 END LIMIT 1""",
+            (scope, input_key, _raw_key(url, text), input_key),
+        ).fetchone()
         if existing:
-            return _row(existing), True
+            return _reuse(conn, existing, manual_save)
         existing = conn.execute("SELECT * FROM place_analysis_jobs WHERE owner_scope = ? AND idempotency_key = ?", (scope, idempotency_key)).fetchone()
         if existing:
-            return _row(existing), True
+            return _reuse(conn, existing, manual_save)
         job_id = f"paj_{uuid.uuid4().hex}"
         try:
             conn.execute("""INSERT INTO place_analysis_jobs
-                (id, owner_id, owner_scope, input_key, idempotency_key, url, text, status, attempts, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', 0, ?, ?)""",
-                (job_id, owner_id, scope, input_key, idempotency_key, url, text, now, now))
+                (id, owner_id, owner_scope, input_key, idempotency_key, url, text, manual_save, status, attempts, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'queued', 0, ?, ?)""",
+                (job_id, owner_id, scope, input_key, idempotency_key, url, text, int(manual_save), now, now))
             conn.commit()
         except Exception:
             conn.rollback()
             row = conn.execute("SELECT * FROM place_analysis_jobs WHERE owner_scope = ? AND (input_key = ? OR idempotency_key = ?)", (scope, input_key, idempotency_key)).fetchone()
             if row:
-                return _row(row), True
+                return _reuse(conn, row, manual_save)
             raise
         row = conn.execute("SELECT * FROM place_analysis_jobs WHERE id = ?", (job_id,)).fetchone()
     _WAKE.set()
@@ -110,18 +135,87 @@ def cancel(job_id: str, owner_id: str | None) -> dict[str, Any] | None:
 
 def retry(job_id: str, owner_id: str | None, text: str | None = None) -> dict[str, Any] | None:
     job = get(job_id, owner_id)
-    if not job or job["status"] in {"queued", "running"}:
+    if not job or job.get("saved_place_id") or job["status"] in {"queued", "running"}:
         return job
     if job["status"] == "succeeded" and not (job.get("result") or {}).get("seek_text"):
         return job
     new_text = normalize_text(text) if text is not None else job["text"]
+    input_key = _key(job["url"], new_text)
+    scope = _scope(owner_id)
     with db.get_conn() as conn:
-        conn.execute("""UPDATE place_analysis_jobs SET text=?, input_key=?, status='queued', result_json=NULL,
-            error_code=NULL, error_message=NULL, updated_at=? WHERE id=? AND owner_scope=?""",
-            (new_text, _key(job["url"], new_text), _now(), job_id, _scope(owner_id)))
+        source = conn.execute("SELECT manual_save FROM place_analysis_jobs WHERE id=? AND owner_scope=?", (job_id, scope)).fetchone()
+        manual_save = bool(source and source["manual_save"])
+        duplicate_query = "SELECT * FROM place_analysis_jobs WHERE owner_scope=? AND input_key=? AND id<>?"
+        duplicate = conn.execute(duplicate_query, (scope, input_key, job_id)).fetchone()
+        if duplicate:
+            return _reuse(conn, duplicate, manual_save)[0]
+        try:
+            conn.execute("""UPDATE place_analysis_jobs SET text=?, input_key=?, status='queued', result_json=NULL,
+                error_code=NULL, error_message=NULL, updated_at=? WHERE id=? AND owner_scope=?
+                AND status=? AND attempts=? AND saved_place_id IS NULL""",
+                (new_text, input_key, _now(), job_id, scope, job["status"], job["attempts"]))
+        except Exception:
+            conn.rollback()
+            duplicate = conn.execute(duplicate_query, (scope, input_key, job_id)).fetchone()
+            if duplicate:
+                return _reuse(conn, duplicate, manual_save)[0]
+            raise
         conn.commit()
     _WAKE.set()
     return get(job_id, owner_id)
+
+
+def _automatic_place(result: dict[str, Any], row: Any) -> dict[str, Any] | None:
+    draft = result["draft"]
+    signals = result.get("signals") or {}
+    # 가게가 지도 검색으로 확인된 경우만 저장한다. 지역 중심점·모호한 이름은 검토 대상으로 남긴다.
+    if not (row["owner_id"] and row["url"] and draft.get("address") and draft.get("provider_place_id")):
+        return None
+    if result.get("seek_text") or result.get("candidates") or draft.get("coord_accuracy") != "exact":
+        return None
+    if {"name", "address", "coords"}.intersection(result.get("needs_review") or []):
+        return None
+    if not signals.get("auto_save_match"):
+        return None
+    if draft.get("lat") is None or draft.get("lng") is None:
+        return None
+    try:
+        data = PlaceCreate.model_validate({**draft, "note": None}).model_dump()
+    except ValidationError:
+        return None
+    return {**data, "owner_id": row["owner_id"], "canonical_place_key": draft["provider_place_id"]}
+
+
+def _verify_link_location(result: dict[str, Any]) -> None:
+    """AI가 이미 확인하지 않은 단일 상호도 지도 검색 결과와 맞춰 본다."""
+    draft = result["draft"]
+    signals = result.get("signals") or {}
+    review = set(result.get("needs_review") or [])
+    if (signals.get("auto_save_match") or signals.get("multiple_addresses") or signals.get("ai_matched_place") or signals.get("is_map") or result.get("seek_text") or result.get("candidates") or "name" in review
+            or not draft.get("name") or not (draft.get("region") or draft.get("address"))):
+        return
+    cited = (draft.get("address") or "").strip()
+    matched = extractor.match_shared_place(draft["name"], draft.get("region"), cited)
+    if matched and matched.get("ambiguous"):
+        result["signals"] = {**signals, "location_review_reason": "multiple_matches"}
+        return
+    if not matched or not matched.get("verified_for_auto_save"):
+        return
+    address = matched.get("road_address") or matched.get("address") or ""
+    if cited and not extractor.matches_place_address(cited, matched):
+        result["signals"] = {**signals, "location_review_reason": "address_conflict"}
+        return
+    if not cited and draft["region"] not in address:
+        result["signals"] = {**signals, "location_review_reason": "address_conflict"}
+        return
+    key = ai_extractor.place_key(matched.get("place_url"))
+    if draft.get("provider_place_id") and draft["provider_place_id"] != key:
+        result["signals"] = {**signals, "location_review_reason": "map_conflict"}
+        return
+    draft.update(address=address, lat=matched["lat"], lng=matched["lng"], coord_accuracy="exact",
+                 provider_place_id=key, canonical_place_key=key)
+    result["needs_review"] = [field for field in result.get("needs_review", []) if field not in {"address", "coords"}]
+    result["signals"] = {**signals, "auto_save_match": True}
 
 
 def _run_job(job_id: str) -> bool:
@@ -140,9 +234,25 @@ def _run_job(job_id: str) -> bool:
                 draft.update({"lat": lat, "lng": lng, "coord_accuracy": accuracy})
         result["draft"] = draft
         result["saved"] = None
+        if row["owner_id"] and row["url"]:
+            _verify_link_location(result)
+        signals = result.get("signals") or {}
+        if row["url"] and (signals.get("location_review_reason") or signals.get("multiple_addresses") or
+            draft.get("lat") is None or draft.get("lng") is None or (
+            draft.get("coord_accuracy") == "approx" and not draft.get("address")
+        )):
+            result["seek_text"] = True
+        automatic = _automatic_place(result, row)
         with db.get_conn() as conn:
-            conn.execute("UPDATE place_analysis_jobs SET status='succeeded', result_json=?, error_code=NULL, error_message=NULL, updated_at=? WHERE id=? AND status='running'", (json.dumps(result, ensure_ascii=False), _now(), job_id))
-            conn.commit()
+            completed = conn.execute("UPDATE place_analysis_jobs SET status='succeeded', error_code=NULL, error_message=NULL, updated_at=? WHERE id=? AND status='running' RETURNING saved_place_id, manual_save", (_now(), job_id)).fetchone()
+            if completed is None:
+                return True
+            saved_id = completed["saved_place_id"]
+            if automatic and not saved_id and not completed["manual_save"]:
+                place, result["auto_save"] = db.save_automatic_place(conn, automatic)
+                saved_id = place["id"]
+                result["saved"] = {key: value for key, value in place.items() if key != "owner_id"}
+            conn.execute("UPDATE place_analysis_jobs SET result_json=?, saved_place_id=? WHERE id=?", (json.dumps(result, ensure_ascii=False), saved_id, job_id))
     except Exception as exc:
         with db.get_conn() as conn:
             conn.execute("UPDATE place_analysis_jobs SET status='failed', error_code='analysis_failed', error_message=?, updated_at=? WHERE id=? AND status='running'", (str(exc)[:500] or 'Analysis failed.', _now(), job_id))
@@ -164,7 +274,9 @@ def recover_running() -> None:
 
 def _worker() -> None:
     while not _STOP.is_set():
-        if not run_one():
+        analyzed = run_one()
+        delivered = analysis_push.deliver_one()
+        if not analyzed and not delivered:
             _WAKE.wait(1)
             _WAKE.clear()
 
@@ -187,29 +299,4 @@ def stop_worker() -> None:
 
 
 def save(job_id: str, owner_id: str | None, data: dict[str, Any]) -> tuple[dict[str, Any], bool] | None:
-    with _LOCKS_GUARD:
-        lock = _LOCKS.setdefault(job_id, threading.Lock())
-    with lock:
-        job = get(job_id, owner_id)
-        if not job:
-            return None
-        if job.get("saved_place_id"):
-            place = db.get_place(job["saved_place_id"], owner_id=owner_id)
-            if place:
-                return place, False
-            with db.get_conn() as conn:
-                conn.execute("UPDATE place_analysis_jobs SET saved_place_id=NULL, updated_at=? WHERE id=? AND owner_scope=?", (_now(), job_id, _scope(owner_id)))
-                conn.commit()
-        # Validation belongs to the route's PlaceCreate model. This only persists explicit confirmation.
-        place = db.create_place(data, owner_id=owner_id)
-        with db.get_conn() as conn:
-            conn.execute("UPDATE place_analysis_jobs SET saved_place_id=?, updated_at=? WHERE id=? AND owner_scope=? AND saved_place_id IS NULL", (place["id"], _now(), job_id, _scope(owner_id)))
-            conn.commit()
-            row = conn.execute("SELECT saved_place_id FROM place_analysis_jobs WHERE id=?", (job_id,)).fetchone()
-        if row["saved_place_id"] != place["id"]:
-            winner = db.get_place(row["saved_place_id"], owner_id=owner_id)
-            if winner:
-                return winner, False
-        return place, True
-
-
+    return db.save_confirmed_analysis_place(job_id, owner_id, data)

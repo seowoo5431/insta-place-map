@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import {
   Animated,
   Easing,
@@ -46,6 +46,10 @@ export function PressableScale({
   const enabled = animated ?? motionOn;
   // 0 = 눌리지 않음, 1 = 눌림. 스케일과 살짝 어두워지는 정도를 함께 움직인다.
   const press = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (!enabled) press.setValue(0);
+    return () => press.stopAnimation();
+  }, [enabled, press]);
 
   const animateTo = (value: number, duration: number) => {
     Animated.timing(press, {
@@ -72,7 +76,7 @@ export function PressableScale({
   return (
     <Pressable
       {...rest}
-      style={containerStyle}
+      style={({ pressed }) => [containerStyle, !enabled && pressed ? { opacity: 0.9 } : null]}
       onPressIn={(event) => {
         if (enabled) animateTo(1, motion.tap);
         onPressIn?.(event);

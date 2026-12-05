@@ -42,6 +42,9 @@ export interface ReminderPlace {
   status: PlaceStatus;
   lat: number | null;
   lng: number | null;
+  visited?: boolean | null;
+  is_sample?: boolean;
+  coord_accuracy?: Place['coord_accuracy'];
 }
 
 export interface QuietHours {
@@ -158,7 +161,14 @@ export function toReminderPlace(place: Place): ReminderPlace {
     status: place.status,
     lat: place.lat,
     lng: place.lng,
+    visited: place.visited,
+    is_sample: place.is_sample,
+    coord_accuracy: place.coord_accuracy,
   };
+}
+
+function isUnvisited(place: ReminderPlace): boolean {
+  return !place.visited && place.status !== 'visited' && !place.is_sample;
 }
 
 // --------------------------------------------------------------------------- //
@@ -269,8 +279,8 @@ export function evaluateReminder(input: {
   const { settings, place, history, now, distanceM, force = false } = input;
   if (!settings.enabled && !force) return { notify: false, reason: 'disabled', distanceM };
   if (!place) return { notify: false, reason: 'unknown_place', distanceM };
-  if (!hasCoords(place)) return { notify: false, reason: 'no_coords', distanceM };
-  if (place.status === 'visited') return { notify: false, reason: 'visited', distanceM };
+  if (!isUnvisited(place)) return { notify: false, reason: 'visited', distanceM };
+  if (!hasCoords(place) || place.coord_accuracy === 'approx') return { notify: false, reason: 'no_coords', distanceM };
   if (distanceM === null || distanceM > settings.radiusM) {
     return { notify: false, reason: 'outside_radius', distanceM };
   }
@@ -344,7 +354,7 @@ export function selectGeofenceTargets(
   const createdAt = options.createdAt ?? {};
   const candidates = places
     .filter(hasCoords)
-    .filter((place) => place.status !== 'visited')
+    .filter((place) => isUnvisited(place) && place.coord_accuracy !== 'approx')
     .map((place) => ({
       place,
       distance: options.origin ? distanceMeters(options.origin, { lat: place.lat, lng: place.lng }) : null,
@@ -384,6 +394,7 @@ export function findNearbyPlaces(
 ): { place: ReminderPlace; distanceM: number }[] {
   const found: { place: ReminderPlace; distanceM: number }[] = [];
   for (const place of places) {
+    if (!isUnvisited(place) || place.coord_accuracy === 'approx') continue;
     const distance = placeDistance(location, place);
     if (distance === null || distance > radiusM) continue;
     found.push({ place, distanceM: distance });
@@ -398,6 +409,7 @@ export function findNearbyPlaces(
 export type PermissionState = 'granted' | 'foreground_only' | 'notifications_denied' | 'denied' | 'unavailable';
 
 export interface NearbyReminderAdapter {
+  getRecentPosition?(): Promise<LatLng | null>;
   /** 위치 권한 요청. 거부해도 앱의 나머지 기능은 그대로 동작한다. */
   requestPermission(): Promise<PermissionState>;
   /** OS 권한 창을 띄우지 않고 현재 허용 상태만 확인한다. */
@@ -425,6 +437,8 @@ export class NearbyReminderService {
   private settings: NearbyReminderSettings = { ...DEFAULT_SETTINGS };
   private history: ReminderHistory = { ...EMPTY_HISTORY };
   private loaded = false;
+  private initializing: Promise<void> | null = null;
+  private deliveries: Promise<unknown> = Promise.resolve();
   private permission: PermissionState = 'unavailable';
 
   constructor(
@@ -435,9 +449,12 @@ export class NearbyReminderService {
 
   async init(): Promise<void> {
     if (this.loaded) return;
-    this.settings = normalizeSettings(await this.readJson(SETTINGS_KEY));
-    this.history = normalizeHistory(await this.readJson(HISTORY_KEY));
-    this.loaded = true;
+    this.initializing ??= Promise.all([this.readJson(SETTINGS_KEY), this.readJson(HISTORY_KEY)]).then(([settings, history]) => {
+      this.settings = normalizeSettings(settings);
+      this.history = normalizeHistory(history);
+      this.loaded = true;
+    });
+    await this.initializing;
   }
 
   getSettings(): NearbyReminderSettings {
@@ -482,6 +499,7 @@ export class NearbyReminderService {
     enabled: boolean,
     places: ReminderPlace[] = [],
   ): Promise<{ settings: NearbyReminderSettings; permission: PermissionState }> {
+    await this.init();
     if (enabled) {
       const permission = await this.requestPermission();
       if (permission !== 'granted') {
@@ -517,7 +535,9 @@ export class NearbyReminderService {
         return [];
       }
     }
-    const targets = selectGeofenceTargets(places, { radiusM: this.settings.radiusM, origin: origin ?? null });
+    const recent = origin === undefined ? await this.adapter.getRecentPosition?.().catch(() => null) : origin;
+    if (!this.settings.enabled) return [];
+    const targets = selectGeofenceTargets(places, { radiusM: this.settings.radiusM, origin: recent ?? null });
     if (!targets.length) {
       await this.adapter.stopGeofencing();
       return [];
@@ -548,7 +568,13 @@ export class NearbyReminderService {
    * 지오펜스 진입 이벤트(백그라운드 태스크에서 호출).
    * 중복(24시간 쿨다운)·하루 한도·조용한 시간은 여기서 거른다.
    */
-  async handleGeofenceEnter(target: GeofenceTarget): Promise<{ notified: boolean; reason: ReminderDecision }> {
+  handleGeofenceEnter(target: GeofenceTarget): Promise<{ notified: boolean; reason: ReminderDecision }> {
+    const delivery = this.deliveries.then(() => this.deliverGeofence(target));
+    this.deliveries = delivery.catch(() => undefined);
+    return delivery;
+  }
+
+  private async deliverGeofence(target: GeofenceTarget): Promise<{ notified: boolean; reason: ReminderDecision }> {
     await this.init();
     const place: ReminderPlace = {
       id: target.placeId,

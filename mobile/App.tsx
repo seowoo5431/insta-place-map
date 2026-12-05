@@ -1,25 +1,30 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BackHandler, Platform, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, AppState, BackHandler, Platform, StyleSheet, Text, View } from 'react-native';
 import * as Linking from 'expo-linking';
 import { StatusBar } from 'expo-status-bar';
 import { ShareIntentProvider } from 'expo-share-intent';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import type { Camera } from '@mj-studio/react-native-naver-map';
 
 import { api } from './src/api';
 import { toUserMessage } from './src/api/client';
-import type { MeResponse, Place } from './src/api/types';
+import { clearRetiredVisitReminders } from './src/services/visitReminderNative';
+import { toReminderPlace } from './src/services/nearbyReminder';
+import type { MeResponse, Place, PublicAuthConfig } from './src/api/types';
 import { AdBannerSlot } from './src/components/AdBannerSlot';
 import { AdFreeSheet } from './src/components/AdFreeSheet';
 import { OnboardingGuide } from './src/components/OnboardingGuide';
 import { PasteLinkSheet } from './src/components/PasteLinkSheet';
-import { PeanutCharacter } from './src/components/PeanutCharacter';
+import { PlaceFolderSheet } from './src/components/PlaceFolderSheet';
 import { PressableScale } from './src/components/PressableScale';
 import { ScreenEnter } from './src/components/ScreenEnter';
 import { useMeta } from './src/hooks/useMeta';
+import { usePlaces } from './src/hooks/usePlaces';
 import { useShareReceiver } from './src/hooks/useShareReceiver';
 import { AccountScreen } from './src/screens/AccountScreen';
+import { ExploreScreen } from './src/screens/ExploreScreen';
 import { AnalysisInboxScreen } from './src/screens/AnalysisInboxScreen';
 import { CaptureBatchScreen } from './src/screens/CaptureBatchScreen';
 import { FoldersScreen } from './src/screens/FoldersScreen';
@@ -30,21 +35,21 @@ import { PlaceDetailScreen } from './src/screens/PlaceDetailScreen';
 import { RankingScreen } from './src/screens/RankingScreen';
 import { RecommendationScreen } from './src/screens/RecommendationScreen';
 import { PartyScreen } from './src/screens/PartyScreen';
-import { RoutePlannerScreen } from './src/screens/RoutePlannerScreen';
+import { RoutePlannerScreen, type RoutePlannerDraft } from './src/screens/RoutePlannerScreen';
 import { ReminderSettingsScreen } from './src/screens/ReminderSettingsScreen';
 import { ShareConfirmScreen } from './src/screens/ShareConfirmScreen';
 import { ShareMapScreen } from './src/screens/ShareMapScreen';
 import { SharedMapScreen } from './src/screens/SharedMapScreen';
-import { characterSize, colors, shadow, spacing, typography } from './src/theme';
-import { MotionSettingsProvider, useMotionSettings } from './src/hooks/useMotionSettings';
+import { colors, shadow, spacing, typography } from './src/theme';
+import { hapticLight } from './src/services/haptics';
+import { MotionSettingsProvider } from './src/hooks/useMotionSettings';
 import { ADMOB_ENABLED, AUTH_REDIRECT_URIS, GOOGLE_CLIENT_ID, KAKAO_CLIENT_ID, NAVER_CLIENT_ID } from './src/config';
 import { AD_FREE_PRICE_LABEL, isStorePurchaseAvailable, purchaseProviderForPlatform, requestAdFreePurchase } from './src/services/monetization';
 import { parseCollectionDeepLink, parseFolderDeepLink, parseInviteDeepLink, parsePlaceDeepLink } from './src/utils/deepLink';
 import { clearPendingInvite, loadPendingInvite, savePendingInvite } from './src/services/pendingInvite';
 import { parseSharedIntent } from './src/utils/shareInput';
 import { getNearbyReminderService } from './src/services/nearbyReminderNative';
-import { authSessionStorageKey, createAuthStorage, type AuthStorage, type StoredSession } from './src/services/authStorage';
-import { parseAnalysisReviewLink } from './src/services/analysisQueue';
+import { authSessionStorageKey, clearIosShareCredential, createAuthStorage, type AuthStorage, type StoredSession } from './src/services/authStorage';
 import { deleteAccount, deletionMessage, resumeSocialSignIn, signInWithApple, signInWithGoogle, signInWithGuest, signInWithKakao, signInWithNaver, signOut } from './src/services/authActions';
 import { createExpoAppleSignIn, createGoogleOAuthSignIn, createOAuthSignIn } from './src/services/authProviders';
 import { restoreSession } from './src/services/session';
@@ -52,8 +57,9 @@ import { createPendingOAuthStore } from './src/services/pendingOAuth';
 import { parseAuthRedirect } from './src/services/oauthRedirect';
 import { hasSeenOnboarding, markOnboardingSeen } from './src/services/onboarding';
 import { getViewerKey } from './src/services/viewerKey';
+import { hasUnreadAnalysisResult } from './src/services/analysisQueue';
 
-type Tab = 'home' | 'rankings' | 'recommend';
+type Tab = 'home' | 'saved' | 'explore' | 'rankings' | 'recommend';
 
 /** 앱 시작 → 세션 복원 → (로그인 화면 | 탭 화면) (issue #4). */
 type AuthState =
@@ -63,23 +69,45 @@ type AuthState =
 
 function Root() {
   const insets = useSafeAreaInsets();
-  const motion = useMotionSettings();
   const [auth, setAuth] = useState<AuthState>({ status: 'booting' });
   const startupCurrent = useRef(true);
-  const { meta } = useMeta(api, auth.status === 'signedIn' ? auth.session.user.id : null);
+  const sessionOwner = auth.status === 'signedIn' ? auth.session.user.id : null;
+  const { meta, reload: reloadMeta } = useMeta(api, sessionOwner);
+  const [publicAuth, setPublicAuth] = useState<PublicAuthConfig | null>(null);
+  const isAnonymous = auth.status === 'anonymous';
+  useEffect(() => {
+    if (!isAnonymous) return;
+    const controller = new AbortController();
+    void api.getPublicAuthConfig({ signal: controller.signal }).then((settings) => {
+      if (!controller.signal.aborted) setPublicAuth(settings);
+    }).catch(() => undefined);
+    return () => controller.abort();
+  }, [isAnonymous]);
   const [tab, setTab] = useState<Tab>('home');
+  const [savedTabVisited, setSavedTabVisited] = useState(false);
   const [revision, setRevision] = useState(0);
+  const basePlaces = usePlaces(api, { tag: null, status: null, category: null, q: '' }, revision, Boolean(sessionOwner), sessionOwner);
+  useEffect(() => { if (revision > 0) reloadMeta(); }, [revision, reloadMeta]);
+  const [deletedPlaceIds, setDeletedPlaceIds] = useState<ReadonlySet<string>>(() => new Set());
   const [selected, setSelected] = useState<Place | null>(null);
   const [mapFocusId, setMapFocusId] = useState<string | null>(null);
+  const [mapFocusPlace, setMapFocusPlace] = useState<Place | null>(null);
+  const mapCamera = useRef<Camera | undefined>(undefined);
+  const [mapFolderId, setMapFolderId] = useState<string | null>(null);
+  const [savedFolderId, setSavedFolderId] = useState<string | null>(null);
+  const [savedFolderOpen, setSavedFolderOpen] = useState(false);
   const [analysisInboxOpen, setAnalysisInboxOpen] = useState(false);
   const activeReviewRef = useRef<string | null>(null);
   const [pasteOpen, setPasteOpen] = useState(false);
-  const [pasteRequest, setPasteRequest] = useState(0);
+  const [addSearchQuery, setAddSearchQuery] = useState<string | null>(null);
   // 직접 붙여넣기 입력 비우기 신호: 저장이 끝났을 때만 올린다(추출 실패·닫기로는 비우지 않는다).
   const [pasteClearSignal, setPasteClearSignal] = useState(0);
   const [shareMapOpen, setShareMapOpen] = useState(false);
   // 동선 짜기(핀맵 보완): 저장한 곳 2곳 이상으로 코스를 만든다.
   const [routeOpen, setRouteOpen] = useState(false);
+  const [routePlaces, setRoutePlaces] = useState<Place[]>([]);
+  const routeDraft = useRef<RoutePlannerDraft | null>(null);
+  const rememberRouteDraft = useCallback((draft: RoutePlannerDraft | null) => { routeDraft.current = draft; }, []);
   // 파티(모임): 초대 코드로 같이 고르고 투표한다.
   const [partyOpen, setPartyOpen] = useState(false);
   const [partyCode, setPartyCode] = useState<string | null>(null);
@@ -91,11 +119,12 @@ function Root() {
   const [captureOpen, setCaptureOpen] = useState(false);
   // 계정 시트를 닫은 **뒤에** 광고 제거 시트를 연다(iOS 에서 Modal 을 같은 프레임에
   // 갈아끼우면 빈 모달 창이 남아 터치를 삼키는 문제).
-  const [adFreeAfterAccount, setAdFreeAfterAccount] = useState(false);
+  const [afterSettings, setAfterSettings] = useState<"adFree" | "guide" | null>(null);
   // 공유 지도에서 비로그인 열람자를 구분하는 기기 키.
   const [viewerKey, setViewerKey] = useState<string | null>(null);
   const [remindersOpen, setRemindersOpen] = useState(false);
   const [foldersOpen, setFoldersOpen] = useState(false);
+  const [folderPlace, setFolderPlace] = useState<Place | null>(null);
   const [sharedFolderCode, setSharedFolderCode] = useState<string | null>(null);
   const [sharedSlug, setSharedSlug] = useState<string | null>(null);
   const [remindersEnabled, setRemindersEnabled] = useState(false);
@@ -106,8 +135,9 @@ function Root() {
   // 계정(issue #4): 로그인 세션·계정 시트·로그인 화면 안내.
   const [accountOpen, setAccountOpen] = useState(false);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
-  // 첫 사용 3컷 온보딩: 앱을 처음 열었을 때 홈 위에만 띄운다(공유 지도에는 띄우지 않는다).
+  // 첫 사용 안내는 인증이 끝난 뒤에만 열린다.
   const [guideOpen, setGuideOpen] = useState(false);
+  const guideAccount = auth.status === 'signedIn' && auth.session.user.provider !== 'guest' ? sessionOwner : null;
   const openSharedFolder = useCallback((code: string) => {
     setFoldersOpen(false);
     setSharedSlug(null);
@@ -126,33 +156,69 @@ function Root() {
   }, [openSharedFolder]);
 
   const focusAnalysis = useCallback(() => {
-    setAnalysisInboxOpen(false);
     setPasteOpen(false);
+    setAccountOpen(false);
+    setAfterSettings(null);
+    setAdFreeOpen(false);
+  }, []);
+  const showSavedOnMap = useCallback((place: Place) => {
+    if (!place.has_coords || place.lat == null || place.lng == null) {
+      setSelected(place);
+      return;
+    }
+    setSelected(null);
+    setMapFocusPlace(place);
+    setMapFocusId(place.id);
     setTab('home');
   }, []);
+  const openSharedResultOnMap = useCallback((place: Place) => {
+    setAnalysisInboxOpen(false);
+    setRouteOpen(false);
+    setCaptureOpen(false);
+    setPartyOpen(false);
+    setShareMapOpen(false);
+    setRemindersOpen(false);
+    setFoldersOpen(false);
+    setFolderPlace(null);
+    setSharedSlug(null);
+    setSharedFolderCode(null);
+    setGuideOpen(false);
+    showSavedOnMap(place);
+  }, [showSavedOnMap]);
   const share = useShareReceiver(api, handleFolderLink, {
     enabled: auth.status === 'signedIn',
     ownerKey: auth.status === 'signedIn' ? auth.session.user.id : null,
     onOpen: focusAnalysis,
-    reviewObscured: Boolean(selected || sharedSlug || sharedFolderCode || captureOpen || routeOpen || partyOpen || shareMapOpen || remindersOpen || foldersOpen || accountOpen || adFreeOpen),
+    onOpenSaved: openSharedResultOnMap,
   });
+  const autoSavedPlaces = share.jobs.filter((job) => job.status === 'saved' && job.result?.auto_save === 'created')
+    .map((job) => job.savedPlaceId).join(',');
+  useEffect(() => {
+    if (autoSavedPlaces) setRevision((value) => value + 1);
+  }, [autoSavedPlaces]);
   activeReviewRef.current = share.reviewId ?? null;
-  const storage = useMemo<AuthStorage>(() => createAuthStorage({ key: authSessionStorageKey(api.baseUrl) }), []);
+  const storage = useMemo<AuthStorage>(() => createAuthStorage({
+    key: authSessionStorageKey(api.baseUrl),
+    clearShareCredential: Platform.OS === 'ios' ? clearIosShareCredential : undefined,
+  }), []);
   const pendingOAuth = useMemo(() => createPendingOAuthStore(), []);
   const apple = useMemo(() => createExpoAppleSignIn(), []);
+  const kakaoId = KAKAO_CLIENT_ID ?? publicAuth?.client_ids.kakao ?? null;
+  const naverId = NAVER_CLIENT_ID ?? publicAuth?.client_ids.naver ?? null;
+  const googleId = GOOGLE_CLIENT_ID ?? publicAuth?.client_ids.google ?? null;
   // 카카오·네이버: 인가 URL → 시스템 브라우저 → `pinmap://auth/{provider}` 딥링크(새 네이티브 모듈 없음).
   const kakao = useMemo(
-    () => createOAuthSignIn('kakao', { clientId: KAKAO_CLIENT_ID, redirectUri: AUTH_REDIRECT_URIS.kakao, pendingStore: pendingOAuth }),
-    [pendingOAuth],
+    () => createOAuthSignIn('kakao', { clientId: kakaoId, redirectUri: AUTH_REDIRECT_URIS.kakao, pendingStore: pendingOAuth }),
+    [kakaoId, pendingOAuth],
   );
   const naver = useMemo(
-    () => createOAuthSignIn('naver', { clientId: NAVER_CLIENT_ID, redirectUri: AUTH_REDIRECT_URIS.naver, pendingStore: pendingOAuth }),
-    [pendingOAuth],
+    () => createOAuthSignIn('naver', { clientId: naverId, redirectUri: AUTH_REDIRECT_URIS.naver, pendingStore: pendingOAuth }),
+    [naverId, pendingOAuth],
   );
   // Google 은 딥링크가 돌려준 idToken 을 그대로 서버(`/api/auth/google`)가 검증한다.
   const google = useMemo(
-    () => createGoogleOAuthSignIn({ clientId: GOOGLE_CLIENT_ID, redirectUri: AUTH_REDIRECT_URIS.google, pendingStore: pendingOAuth }),
-    [pendingOAuth],
+    () => createGoogleOAuthSignIn({ clientId: googleId, redirectUri: AUTH_REDIRECT_URIS.google, pendingStore: pendingOAuth }),
+    [googleId, pendingOAuth],
   );
   const reminders = useMemo(() => getNearbyReminderService(), []);
 
@@ -175,13 +241,24 @@ function Root() {
     if (Platform.OS !== 'android') return undefined;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
       if (tabRef.current === 'home') return false;
-      setTab('home');
+      setTab(tabRef.current === 'rankings' || tabRef.current === 'recommend' ? 'explore' : 'home');
       return true;
     });
     return () => subscription.remove();
   }, []);
 
   const signedIn = auth.status === 'signedIn';
+  const ownerId = auth.status === 'signedIn' ? auth.session.user.id : null;
+  const sessionReady = auth.status !== 'booting';
+  useEffect(() => { setFolderPlace(null); }, [ownerId]);
+  useEffect(() => {
+    if (!sessionReady) return;
+    void clearRetiredVisitReminders().catch(() => undefined);
+    if (!ownerId) {
+      setRemindersEnabled(false);
+      void reminders.setEnabled(false).catch(() => undefined);
+    }
+  }, [ownerId, reminders, sessionReady]);
 
   // 앱 시작 시 키체인의 토큰을 복원하고 `GET /api/auth/me` 로 서버 기준 유효성을 확인한다.
   // Expo Go 등에서 키체인/네트워크가 지연되더라도 스플래시에 갇히지 않게 2.5초 제한을 둔다.
@@ -224,17 +301,18 @@ function Root() {
     };
   }, [storage]);
 
-  // 로그인 뒤 처음 한 번만 온보딩을 띄운다. 저장소를 읽지 못하면 띄우지 않는다.
+  // 계정마다 처음 한 번 안내한다. 게스트는 기존 첫 사용 기록을 읽는다.
   useEffect(() => {
-    if (!signedIn) return;
+    setGuideOpen(false);
+    if (!sessionOwner) return;
     let cancelled = false;
-    void hasSeenOnboarding(AsyncStorage).then((seen) => {
+    void hasSeenOnboarding(AsyncStorage, guideAccount).then((seen) => {
       if (!cancelled && !seen) setGuideOpen(true);
     });
     return () => {
       cancelled = true;
     };
-  }, [signedIn]);
+  }, [guideAccount, sessionOwner]);
 
   // 어느 요청이든 401(만료·삭제된 계정)이면 저장본을 지우고 로그인 화면으로 안전하게 넘긴다.
   useEffect(() => {
@@ -248,6 +326,15 @@ function Root() {
         setAccountOpen(false);
         setSelected(null);
         setMapFocusId(null);
+        setMapFocusPlace(null);
+        mapCamera.current = undefined;
+        setMapFolderId(null);
+        setSavedFolderId(null);
+        setSavedFolderOpen(false);
+        setSavedTabVisited(false);
+        setRouteOpen(false);
+        setRoutePlaces([]);
+        routeDraft.current = null;
         setAnalysisInboxOpen(false);
         setAdFree(false);
       });
@@ -340,11 +427,19 @@ function Root() {
     setAdFree(false);
     setSelected(null);
     setMapFocusId(null);
+    setMapFocusPlace(null);
+    mapCamera.current = undefined;
+    setMapFolderId(null);
+    setSavedFolderId(null);
+    setSavedFolderOpen(false);
+    setSavedTabVisited(false);
     setAnalysisInboxOpen(false);
     setPasteOpen(false);
     setShareMapOpen(false);
     setRemindersOpen(false);
     setRouteOpen(false);
+    setRoutePlaces([]);
+    routeDraft.current = null;
     setCaptureOpen(false);
     setPartyOpen(false);
     setPartyCode(null);
@@ -401,44 +496,55 @@ function Root() {
   }, [reminders]);
 
   // 알림으로 앱이 켜져도 세션 복원 전에는 인증 API를 호출하지 않는다.
+  const dismissShare = share.dismiss;
   useEffect(() => {
     if (!signedIn || !pendingNotificationUrl) return undefined;
-    const analysisId = parseAnalysisReviewLink(pendingNotificationUrl);
-    if (analysisId) {
-      setSelected(null); setSharedSlug(null); setSharedFolderCode(null);
-      setCaptureOpen(false); setRouteOpen(false); setPartyOpen(false);
-      setShareMapOpen(false); setRemindersOpen(false); setFoldersOpen(false);
-      setAccountOpen(false); setAdFreeAfterAccount(false); setAdFreeOpen(false);
-      setPendingNotificationUrl(null);
-      void share.openReview(analysisId);
-      return undefined;
-    }
     const parsed = parsePlaceDeepLink(pendingNotificationUrl);
     if (!parsed) { setPendingNotificationUrl(null); return undefined; }
     let active = true;
     void api.getPlace(parsed.placeId).then((place) => {
       if (!active) return;
+      dismissShare();
+      setCaptureOpen(false);
+      setPartyOpen(false);
+      setShareMapOpen(false);
       setRemindersOpen(false);
       setSharedSlug(null);
       setSharedFolderCode(null);
+      setPasteOpen(false);
+      setAccountOpen(false);
+      setAfterSettings(null);
+      setAdFreeOpen(false);
       setSelected(place);
       setTab('home');
       setPendingNotificationUrl(null);
-    }).catch(() => { if (active) setPendingNotificationUrl(null); });
+    }).catch((error) => {
+      if (!active) return;
+      setPendingNotificationUrl(null);
+      Alert.alert('알림의 장소를 열지 못했어요', toUserMessage(error));
+    });
     return () => { active = false; };
-  }, [pendingNotificationUrl, share.openReview, signedIn]);
+  }, [api, dismissShare, pendingNotificationUrl, signedIn]);
 
-  // 저장 장소가 바뀌면 지오펜스를 다시 등록한다(꺼져 있거나 로그인 전이면 아무 것도 하지 않는다).
+  // 저장 장소가 바뀌거나 앱으로 돌아오면 최신 위치에 가까운 장소를 다시 고른다.
   useEffect(() => {
     if (!remindersEnabled || !signedIn) return;
     let cancelled = false;
-    void api
-      .listPlaces({ limit: 500 })
-      .then((response) => (cancelled ? undefined : reminders.syncGeofences(response.items)))
-      .then(() => { if (!cancelled) setRemindersEnabled(reminders.getSettings().enabled); })
-      .catch(() => undefined);
+    let places: ReturnType<typeof toReminderPlace>[] | null = null;
+    const sync = () => {
+      if (cancelled || !places) return;
+      void reminders.syncGeofences(places).then(() => {
+        if (!cancelled) setRemindersEnabled(reminders.getSettings().enabled);
+      }).catch(() => undefined);
+    };
+    void api.listPlaces({ limit: 500 }).then((response) => {
+      places = response.items.map(toReminderPlace);
+      sync();
+    }).catch(() => undefined);
+    const subscription = AppState.addEventListener('change', (next) => { if (next === 'active') sync(); });
     return () => {
       cancelled = true;
+      subscription.remove();
     };
   }, [api, reminders, remindersEnabled, revision, signedIn]);
 
@@ -566,12 +672,9 @@ function Root() {
       clearPasteInput();
       share.dismiss();
       setRevision((value) => value + 1);
-      setSelected(null);
-      setMapFocusId(place.id);
-      setAnalysisInboxOpen(false);
-      setTab('home');
+      openSharedResultOnMap(place);
     },
-    [clearPasteInput, share],
+    [clearPasteInput, openSharedResultOnMap, share],
   );
 
   // 저장이 끝난 순간(화면에 머무는 완료 카드): 새 링크를 받을 수 있게 입력을 비우고 목록을 새로고침한다.
@@ -586,8 +689,14 @@ function Root() {
     clearPasteInput();
     share.dismiss();
     setTab('home');
+    setAddSearchQuery(null);
     setPasteOpen(true);
   }, [clearPasteInput, share]);
+
+  const openAdd = (searchQuery: string | null = null) => {
+    setAddSearchQuery(searchQuery);
+    setPasteOpen(true);
+  };
 
   const handlePasted = useCallback(
     (input: { url: string; text: string }) => {
@@ -600,23 +709,22 @@ function Root() {
 
   /** 직접 검색으로 담았다: 지도·목록을 바로 새로고침한다(시트는 완료 카드를 보여 준다). */
   const handleSearchSaved = useCallback((place: Place) => {
-    setMapFocusId(place.id);
     setRevision((value) => value + 1);
-    // 새로 담은 곳이 바로 보이도록 홈 탭으로 돌아간다.
-    setTab('home');
-  }, []);
+    showSavedOnMap(place);
+  }, [showSavedOnMap]);
 
   const handleDeleted = useCallback((id: string) => {
+    setDeletedPlaceIds((current) => new Set(current).add(id));
     setMapFocusId((current) => current === id ? null : current);
+    setMapFocusPlace((current) => current?.id === id ? null : current);
     setSelected((current) => (current && current.id === id ? null : current));
     setRevision((value) => value + 1);
   }, []);
 
   if (auth.status === 'booting') {
-    // 스플래시: 앱이 준비되는 동안만 땅콩이 잠깐 움직인다(홈에서는 움직이지 않는다).
     return (
       <View style={styles.boot}>
-        <PeanutCharacter state="idle" size={characterSize.splash} animated={motion.animated} />
+        <ActivityIndicator size="small" color={colors.accentDark} />
         <Text style={styles.bootText}>잠깐만요</Text>
       </View>
     );
@@ -629,7 +737,7 @@ function Root() {
         naver={naver}
         apple={apple}
         google={google}
-        providers={meta?.auth_providers ?? null}
+        providers={meta?.auth_providers ?? publicAuth?.providers ?? null}
         notice={inviteNotice ?? authNotice}
         onKakao={handleKakao}
         onNaver={handleNaver}
@@ -640,10 +748,28 @@ function Root() {
     );
   }
 
+  const finishSettingsNavigation = () => {
+    setAfterSettings(null);
+    if (afterSettings === 'adFree') setAdFreeOpen(true);
+    if (afterSettings === 'guide') setGuideOpen(true);
+  };
+
+  const openFromSettings = (screen: 'adFree' | 'guide') => {
+    setAccountOpen(false);
+    if (Platform.OS === 'ios') {
+      setAfterSettings(screen);
+    } else {
+      // Android Modal에는 onDismiss가 없어 닫힌 뒤 다음 화면을 연다.
+      setTimeout(() => {
+        if (screen === 'adFree') setAdFreeOpen(true);
+        if (screen === 'guide') setGuideOpen(true);
+      }, 180);
+    }
+  };
+
+  const analysisResultCount = share.jobs.filter(hasUnreadAnalysisResult).length;
   const showTabs =
-    !selected &&
     !analysisInboxOpen &&
-    !share.isActive &&
     !shareMapOpen &&
     !sharedSlug &&
     !sharedFolderCode &&
@@ -653,8 +779,87 @@ function Root() {
     !captureOpen &&
     !partyOpen;
 
+  const placeDetail = selected ? (
+    <ScreenEnter variant="push" replayKey={selected.id}>
+      <PlaceDetailScreen
+        key={selected.id}
+        api={api}
+        place={selected}
+        active={!share.isActive}
+        tagVocabulary={meta?.tags ?? []}
+        onBack={() => setSelected(null)}
+        onUpdated={(place) => {
+          setSelected(place);
+          setRevision((value) => value + 1);
+        }}
+        onDeleted={handleDeleted}
+        onOpenPlaceFolders={() => setFolderPlace(selected)}
+      />
+    </ScreenEnter>
+  ) : null;
+
+  const renderHome = (inSaved: boolean, visible: boolean) => (
+    <HomeScreen
+      api={api}
+      meta={meta}
+      revision={revision}
+      basePlaces={basePlaces}
+      sessionOwner={sessionOwner}
+      deletedPlaceIds={deletedPlaceIds}
+      active={visible && !selected && !share.isActive}
+      onSelectPlace={setSelected}
+      onSearchToAdd={openAdd}
+      onShareMap={() => setShareMapOpen(true)}
+      onOpenFolders={() => setFoldersOpen(true)}
+      onOpenPlaceFolders={setFolderPlace}
+      onOpenRoute={(places) => { routeDraft.current = null; setRoutePlaces(places); setRouteOpen(true); }}
+      onResumeRoute={routeDraft.current ? () => {
+        setRoutePlaces(routeDraft.current?.places.filter((place) => !deletedPlaceIds.has(place.id)) ?? []);
+        setRouteOpen(true);
+      } : undefined}
+      onOpenExplore={() => setTab('explore')}
+      onOpenSettings={() => setAccountOpen(true)}
+      focusPlaceId={inSaved ? null : mapFocusId}
+      focusPlace={inSaved ? null : mapFocusPlace}
+      rememberedCamera={inSaved ? undefined : mapCamera.current}
+      onRememberCamera={(camera) => { mapCamera.current = camera; }}
+      onFocusHandled={() => { setMapFocusId(null); setMapFocusPlace(null); }}
+      startInSaved={inSaved}
+      folderId={inSaved ? savedFolderId : mapFolderId}
+      onFolderChange={inSaved ? setSavedFolderId : setMapFolderId}
+      savedFolderOpen={savedFolderOpen}
+      onSavedFolderOpenChange={setSavedFolderOpen}
+      analysisResultCount={analysisResultCount}
+      onOpenAnalysis={() => { setAnalysisInboxOpen(true); void share.refreshResults(); }}
+      onShowPlaceOnMap={(place) => {
+        if (inSaved) setMapFolderId(savedFolderId);
+        showSavedOnMap(place);
+      }}
+      onMapPlaceSaved={() => setRevision((value) => value + 1)}
+    />
+  );
+
   return (
     <View style={styles.root}>
+      <View style={styles.tabContent}
+        accessibilityElementsHidden={share.isActive || Boolean(selected)}
+        importantForAccessibility={share.isActive || selected ? 'no-hide-descendants' : 'auto'}
+        pointerEvents={share.isActive || selected ? 'none' : 'auto'}>
+      <View style={styles.tabContent}>
+      {/* 탭이나 전체 화면을 오갈 때 기본 화면의 지도와 목록 위치를 유지한다. */}
+      <View style={StyleSheet.absoluteFill}
+        pointerEvents={showTabs && tab === 'home' ? 'auto' : 'none'}
+        accessibilityElementsHidden={!showTabs || tab !== 'home'}
+        importantForAccessibility={showTabs && tab === 'home' ? 'auto' : 'no-hide-descendants'}>
+        {renderHome(false, showTabs && tab === 'home')}
+      </View>
+      {savedTabVisited || tab === 'saved' ? (
+        <View style={[styles.tabContent, (!showTabs || tab !== 'saved') && styles.hiddenScreen]}
+          accessibilityElementsHidden={!showTabs || tab !== 'saved'}
+          importantForAccessibility={showTabs && tab === 'saved' ? 'auto' : 'no-hide-descendants'}>
+          {renderHome(true, showTabs && tab === 'saved')}
+        </View>
+      ) : null}
       {sharedSlug ? (
         <ScreenEnter variant="push" replayKey={`shared:${sharedSlug}`}>
           <SharedMapScreen
@@ -685,22 +890,26 @@ function Root() {
           />
         </ScreenEnter>
       ) : routeOpen ? (
-        <ScreenEnter variant="push">
-          <RoutePlannerScreen
-            api={api}
-            revision={revision}
-            onClose={() => setRouteOpen(false)}
-            onSaved={() => setRevision((value) => value + 1)}
-            onOpenPlace={(place) => {
-              setRouteOpen(false);
-              setSelected(place);
-            }}
-          />
-        </ScreenEnter>
+        <>
+          <ScreenEnter variant="push" style={selected ? styles.hiddenScreen : undefined}>
+            <RoutePlannerScreen
+              api={api}
+              revision={revision}
+              initialPlaces={routePlaces}
+              draft={routeDraft.current}
+              onDraftChange={rememberRouteDraft}
+              active={!selected && !share.isActive}
+              onClose={() => setRouteOpen(false)}
+              onSaved={() => setRevision((value) => value + 1)}
+              onOpenPlace={setSelected}
+            />
+          </ScreenEnter>
+        </>
       ) : partyOpen ? (
         <ScreenEnter variant="push">
           <PartyScreen
             api={api}
+            active={!share.isActive}
             initialCode={partyCode}
             viewerKey={viewerKey}
             onClose={() => {
@@ -717,6 +926,10 @@ function Root() {
             api={api}
             meta={meta}
             onClose={() => setShareMapOpen(false)}
+            onOpenParty={() => {
+              setPartyCode(null);
+              setPartyOpen(true);
+            }}
             onOpenCollection={(slug) => {
               setShareMapOpen(false);
               setSharedSlug(slug);
@@ -729,6 +942,7 @@ function Root() {
           <ReminderSettingsScreen
             api={api}
             reminders={reminders}
+            onSaved={() => setRevision((value) => value + 1)}
             onClose={() => {
               setRemindersOpen(false);
               setRemindersEnabled(reminders.getSettings().enabled);
@@ -738,21 +952,6 @@ function Root() {
               setRemindersOpen(false);
               setSelected(place);
             }}
-          />
-        </ScreenEnter>
-      ) : selected ? (
-        <ScreenEnter variant="push" replayKey={selected.id}>
-          <PlaceDetailScreen
-            api={api}
-            place={selected}
-            tagVocabulary={meta?.tags ?? []}
-            onBack={() => setSelected(null)}
-            onUpdated={(place) => {
-              setSelected(place);
-              setRevision((value) => value + 1);
-            }}
-            onDeleted={handleDeleted}
-            onFoldersChanged={() => setRevision((value) => value + 1)}
           />
         </ScreenEnter>
       ) : foldersOpen ? (
@@ -765,31 +964,9 @@ function Root() {
             onChanged={() => setRevision((value) => value + 1)}
           />
         </ScreenEnter>
-      ) : share.isActive ? (
-        <ScreenEnter variant="push" replayKey={share.reviewId ?? 'incoming'}>
-          <ShareConfirmScreen
-            key={share.reviewId ?? 'incoming'}
-            api={api}
-            state={share}
-            tagVocabulary={meta?.tags ?? []}
-            onRetryWithCaption={(caption) => void share.retryWithCaption(caption)}
-            onRetry={() => void share.retry()}
-            onCancelExtract={share.cancelExtract}
-            onDismiss={closeShare}
-            onSaved={handleSaved}
-            onSavedCommitted={handleSaveCommitted}
-            onSaveDraft={share.saveDraft}
-            alertPermission={share.alertPermission}
-            onEnableAlerts={share.requestResultAlerts}
-            onUndoCommitted={() => void share.forgetSaved().catch(() => undefined)}
-            onContinue={handleContinue}
-            onChanged={() => setRevision((value) => value + 1)}
-          />
-        </ScreenEnter>
       ) : analysisInboxOpen ? (
         <ScreenEnter variant="push">
           <AnalysisInboxScreen
-            nativeBackgroundAvailable={share.nativeBackgroundAvailable}
             jobs={share.jobs}
             error={share.inboxError}
             alertPermission={share.alertPermission}
@@ -799,39 +976,18 @@ function Root() {
             onEnableAlerts={share.requestResultAlerts}
           />
         </ScreenEnter>
-      ) : (
+      ) : tab === 'home' || tab === 'saved' ? null : (
         <View style={styles.tabContent}>
           <ScreenEnter variant="rise" replayKey={tab}>
-            {tab === 'home' ? (
-              <HomeScreen
-                api={api}
-                meta={meta}
-                revision={revision}
-                onSelectPlace={setSelected}
-                onOpenShare={() => setPasteOpen(true)}
-                onPasteLink={() => { setPasteOpen(true); setPasteRequest((value) => value + 1); }}
-                onShareMap={() => setShareMapOpen(true)}
-                onOpenFolders={() => setFoldersOpen(true)}
-                onOpenReminders={() => setRemindersOpen(true)}
-                onOpenRoute={() => setRouteOpen(true)}
-                onOpenCapture={() => setCaptureOpen(true)}
-                onOpenParty={() => {
-                  setPartyCode(null);
-                  setPartyOpen(true);
-                }}
-                onOpenAccount={() => setAccountOpen(true)}
-                onOpenGuide={() => setGuideOpen(true)}
-                onOpenAnalysisInbox={() => setAnalysisInboxOpen(true)}
-                analysisResultCount={share.jobs.filter((job) => job.status !== 'saved' && job.status !== 'canceled').length}
-                focusPlaceId={mapFocusId}
-                onFocusHandled={() => setMapFocusId(null)}
-                remindersEnabled={remindersEnabled}
-              />
+            {tab === 'explore' ? (
+              <ExploreScreen onClose={() => setTab('home')} onNearby={() => setRemindersOpen(true)}
+                onRankings={() => setTab('rankings')} onRecommendations={() => setTab('recommend')} />
             ) : tab === 'rankings' ? (
               <RankingScreen
                 api={api}
                 meta={meta}
                 revision={revision}
+                onBack={() => setTab('explore')}
                 onSelectPlace={setSelected}
                 onSaved={() => setRevision((value) => value + 1)}
               />
@@ -840,6 +996,7 @@ function Root() {
                 api={api}
                 meta={meta}
                 revision={revision}
+                onBack={() => setTab('explore')}
                 onSelectPlace={setSelected}
                 adFree={adFree}
                 onOpenAdFree={() => setAdFreeOpen(true)}
@@ -848,8 +1005,9 @@ function Root() {
           </ScreenEnter>
         </View>
       )}
+      </View>
 
-      {showTabs ? (
+      {showTabs && ADMOB_ENABLED ? (
         <AdBannerSlot enabled={ADMOB_ENABLED} adFree={adFree} onUpgrade={() => setAdFreeOpen(true)} />
       ) : null}
 
@@ -858,8 +1016,7 @@ function Root() {
           {(
             [
               { key: 'home', label: '지도', icon: 'map-outline', activeIcon: 'map' },
-              { key: 'rankings', label: '핫플', icon: 'trophy-outline', activeIcon: 'trophy' },
-              { key: 'recommend', label: '추천', icon: 'sparkles-outline', activeIcon: 'sparkles' },
+              { key: 'saved', label: '저장', icon: 'bookmark-outline', activeIcon: 'bookmark' },
             ] as const
           ).map((item) => {
             const on = tab === item.key;
@@ -868,11 +1025,18 @@ function Root() {
                 key={item.key}
                 accessibilityRole="tab"
                 accessibilityState={{ selected: on }}
-                onPress={() => setTab(item.key)}
+                onPress={() => {
+                  if (on) return;
+                  if (item.key === 'saved') setSavedTabVisited(true);
+                  hapticLight('select');
+                  setTab(item.key);
+                }}
                 containerStyle={styles.tabSlot}
                 style={styles.tabItem}
               >
-                <Ionicons name={on ? item.activeIcon : item.icon} size={22} color={on ? colors.ink : colors.inkFaint} />
+                <View style={[styles.tabIcon, on && styles.tabIconOn]}>
+                  <Ionicons name={on ? item.activeIcon : item.icon} size={21} color={on ? colors.accentDark : colors.inkFaint} />
+                </View>
                 <Text style={[styles.tabLabel, on ? styles.tabLabelOn : null]}>{item.label}</Text>
               </PressableScale>
             );
@@ -881,7 +1045,7 @@ function Root() {
           <PressableScale
             accessibilityRole="button"
             accessibilityLabel="땅콩 담기"
-            onPress={() => setPasteOpen(true)}
+            onPress={() => { hapticLight('tap'); openAdd(); }}
             containerStyle={styles.tabSlot}
             style={styles.addTab}
           >
@@ -892,13 +1056,52 @@ function Root() {
           </PressableScale>
         </View>
       ) : null}
+      </View>
 
+      {placeDetail ? (
+        <View style={styles.analysisOverlay} accessibilityViewIsModal={!share.isActive}
+          accessibilityElementsHidden={share.isActive}
+          importantForAccessibility={share.isActive ? 'no-hide-descendants' : 'auto'}
+          pointerEvents={share.isActive ? 'none' : 'auto'}>
+          {placeDetail}
+        </View>
+      ) : null}
+
+      {share.isActive ? (
+        <View style={styles.analysisOverlay} accessibilityViewIsModal>
+          <ScreenEnter variant="push" replayKey={share.reviewId ?? 'incoming'}>
+            <ShareConfirmScreen
+              key={share.reviewId ?? 'incoming'}
+              api={api}
+              state={share}
+              tagVocabulary={meta?.tags ?? []}
+              onRetryWithCaption={(caption) => void share.retryWithCaption(caption)}
+              onRetry={() => void share.retry()}
+              onCancelExtract={share.cancelExtract}
+              onDismiss={closeShare}
+              onSaved={handleSaved}
+              onSavedCommitted={handleSaveCommitted}
+              onSaveDraft={share.saveDraft}
+              alertPermission={share.alertPermission}
+              onEnableAlerts={share.requestResultAlerts}
+              onUndoCommitted={() => void share.forgetSaved().catch(() => undefined)}
+              onContinue={handleContinue}
+              onChanged={() => setRevision((value) => value + 1)}
+            />
+          </ScreenEnter>
+        </View>
+      ) : null}
+
+      {folderPlace ? (
+        <PlaceFolderSheet key={folderPlace.id} api={api} place={folderPlace}
+          onClose={() => setFolderPlace(null)} onChanged={() => setRevision((value) => value + 1)} />
+      ) : null}
       <PasteLinkSheet
         visible={pasteOpen}
         onClose={() => setPasteOpen(false)}
         onSubmit={handlePasted}
         clearSignal={pasteClearSignal}
-        pasteRequestSignal={pasteRequest}
+        initialSearchQuery={addSearchQuery}
         onOpenCapture={() => setCaptureOpen(true)}
         api={api}
         onPlaceSaved={handleSearchSaved}
@@ -910,22 +1113,11 @@ function Root() {
         adFree={adFree}
         priceLabel={meta?.monetization?.ad_free.price_label ?? AD_FREE_PRICE_LABEL}
         onClose={() => setAccountOpen(false)}
-        onDismiss={() => {
-          if (!adFreeAfterAccount) return;
-          setAdFreeAfterAccount(false);
-          setAdFreeOpen(true);
-        }}
-        onOpenAdFree={() => {
-          setAccountOpen(false);
-          setAdFreeAfterAccount(true);
-          if (Platform.OS !== 'ios') {
-            // 안드로이드 Modal 은 onDismiss 가 없어 짧은 지연으로 같은 순서를 만든다.
-            setTimeout(() => {
-              setAdFreeAfterAccount(false);
-              setAdFreeOpen(true);
-            }, 180);
-          }
-        }}
+        onDismiss={finishSettingsNavigation}
+        onOpenAdFree={() => openFromSettings('adFree')}
+        onOpenGuide={() => openFromSettings('guide')}
+        onEnableAnalysisAlerts={() => { void share.requestResultAlerts(); }}
+        analysisAlertsEnabled={share.alertPermission === 'granted'}
         onSignOut={handleSignOut}
         onDeleteAccount={handleDeleteAccount}
         onUserLoaded={handleUserLoaded}
@@ -940,10 +1132,11 @@ function Root() {
         onPurchase={purchaseAdFree}
       />
       <OnboardingGuide
-        visible={guideOpen && !sharedSlug && !sharedFolderCode && !foldersOpen && !selected && !share.isActive}
+        visible={guideOpen && showTabs && !share.isActive && !pasteOpen && !accountOpen && !selected && !folderPlace}
+        onTryLink={() => openAdd()}
         onClose={() => {
           setGuideOpen(false);
-          void markOnboardingSeen(AsyncStorage);
+          void markOnboardingSeen(AsyncStorage, { accountId: guideAccount });
         }}
       />
     </View>
@@ -964,6 +1157,8 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
+  analysisOverlay: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: colors.bg },
+  hiddenScreen: { display: 'none' },
   root: { flex: 1, backgroundColor: colors.bg },
   tabContent: { flex: 1 },
   boot: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.sm, backgroundColor: colors.bg },
@@ -976,9 +1171,11 @@ const styles = StyleSheet.create({
     paddingTop: spacing.sm,
   },
   tabSlot: { flex: 1 },
-  tabItem: { alignItems: 'center', gap: 3, minHeight: 48, justifyContent: 'center' },
+  tabItem: { alignItems: 'center', gap: 3, minHeight: 51, justifyContent: 'center' },
+  tabIcon: { width: 54, height: 29, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
+  tabIconOn: { backgroundColor: colors.peanutSoft },
   tabLabel: { ...typography.micro, color: colors.inkFaint },
-  tabLabelOn: { color: colors.ink, fontWeight: '700' },
+  tabLabelOn: { color: colors.accentDark, fontWeight: '700' },
   addTab: { alignItems: 'center', gap: 2, minHeight: 48, justifyContent: 'center' },
   addTabIcon: {
     width: 46,

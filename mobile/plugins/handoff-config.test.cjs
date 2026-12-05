@@ -8,4 +8,10 @@ test('review never fetches production OTA',()=>{assert.equal(load({PINMAP_REVIEW
 test('normal app OTA behavior stays opt-out',()=>{assert.equal(load().updates.enabled,true);assert.equal(load({PINMAP_UPDATES_DISABLED:'true'}).updates.enabled,false);});
 test('no baked-in social client credential values',()=>{const c=load();for(const key of ['kakaoClientId','naverClientId','googleClientId'])assert.equal(c.extra[key],undefined,key);});
 test('API endpoint is supplied by local environment',()=>{const c=load({EXPO_PUBLIC_API_BASE_URL:'http://127.0.0.1:8767/'});assert.equal(c.extra.apiBaseUrl,'http://127.0.0.1:8767');});
-test('map setting reaches native plugin and JS together without hardcoded keys',()=>{const c=load({EXPO_PUBLIC_GOOGLE_MAPS_API_KEY:'test-placeholder-not-a-real-key'});assert.equal(c.extra.googleMapsApiKey,'test-placeholder-not-a-real-key');const p=c.plugins.find(p=>Array.isArray(p)&&p[0]==='react-native-maps');assert.equal(p[1].androidGoogleMapsApiKey,c.extra.googleMapsApiKey);assert.equal(load().extra.googleMapsApiKey,undefined);});
+test('네이버 지도 ID로 네이티브 플러그인을 설정한다', () => {
+  const c = load({ EXPO_PUBLIC_NAVER_MAP_CLIENT_ID: 'test-map-id' });
+  const plugin = c.plugins.find((p) => Array.isArray(p) && p[0] === '@mj-studio/react-native-naver-map');
+  assert.equal(plugin[1].client_id, 'test-map-id');
+  assert.equal(c.extra.naverMapEnabled, true);
+  assert.equal(load().extra.naverMapEnabled, false);
+});

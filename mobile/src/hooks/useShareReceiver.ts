@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState } from 'react-native';
+import { Alert, AppState, Platform, ToastAndroid, type AlertButton } from 'react-native';
+import Constants from 'expo-constants';
 import * as Linking from 'expo-linking';
+import * as Notifications from 'expo-notifications';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useShareIntentContext } from 'expo-share-intent';
 import type { ApiClient } from '../api/client';
 import { toUserMessage } from '../api/client';
 import type { ExtractResponse, Place, PlacePayload } from '../api/types';
-import { parseShareDeepLink, parseSharedIntent, type SharedPayload } from '../utils/shareInput';
+import { detectSourcePlatform, parseShareDeepLink, parseSharedIntent, SOURCE_PLATFORM_LABELS, supportedShareLinks, type SharedPayload } from '../utils/shareInput';
 import { AnalysisQueue, PendingAnalysisShares, analysisPayloadKey, parseAnalysisReviewLink, type AnalysisReview } from '../services/analysisQueue';
-import { createAnalysisBackground } from '../services/analysisBackgroundNative';
+import { createAnalysisBackground, returnAfterAndroidShare, watchNativeAnalysisReview } from '../services/analysisBackgroundNative';
+import { storeIosShareCredential } from '../services/authStorage';
 import { getAnalysisAlertPermission, requestAnalysisAlertPermission, notifyAnalysisResult, type AnalysisAlertPermission } from '../services/analysisNotificationsNative';
 
 export type ShareStage = 'idle' | 'extracting' | 'ready' | 'needs_caption' | 'canceled' | 'error';
@@ -28,7 +31,6 @@ export interface ShareReceiverHandle extends ShareReceiverState {
   jobs: AnalysisReview[];
   inboxError: string | null;
   alertPermission: AnalysisAlertPermission;
-  nativeBackgroundAvailable?: boolean;
   openPayload(payload: SharedPayload): Promise<void>;
   openReview(id: string): Promise<void>;
   refreshResults(): Promise<void>;
@@ -41,8 +43,26 @@ export interface ShareReceiverHandle extends ShareReceiverState {
   forgetSaved(): Promise<void>;
   requestResultAlerts(): Promise<AnalysisAlertPermission>;
 }
-interface ReceiverOptions { enabled?: boolean; ownerKey?: string | null; onOpen?: () => void; reviewObscured?: boolean }
+interface ReceiverOptions {
+  enabled?: boolean;
+  ownerKey?: string | null;
+  onOpen?: () => void;
+  onOpenSaved?: (place: Place) => void;
+}
 const INITIAL: ShareReceiverState = { stage: 'idle', payload: null, extract: null, message: null, needsCaption: false, extractingSince: null };
+
+function chooseSharedLink(links: string[], onChoose: (link: string) => void, onCancel: () => void) {
+  const visibleCount = links.length > 2 ? 1 : 2;
+  const buttons: AlertButton[] = [{ text: '취소', style: 'cancel', onPress: onCancel }];
+  for (const link of links.slice(0, visibleCount)) {
+    const label = SOURCE_PLATFORM_LABELS[detectSourcePlatform(link)];
+    buttons.push({ text: `${label} · ${link.replace(/\/$/, '').split('/').pop()?.slice(-20)}`, onPress: () => onChoose(link) });
+  }
+  if (links.length > visibleCount) {
+    buttons.push({ text: '다른 링크', onPress: () => chooseSharedLink(links.slice(visibleCount), onChoose, onCancel) });
+  }
+  Alert.alert('어느 링크의 장소를 찾을까요?', '공유한 내용에 링크가 여러 개 있어요.', buttons, { cancelable: true, onDismiss: onCancel });
+}
 function viewState(job: AnalysisReview): ShareReceiverState {
   const stage: ShareStage = job.status === 'queued' || job.status === 'extracting' ? 'extracting' : job.status === 'saved' ? 'ready' : job.status;
   return { stage, payload: job.payload, extract: job.result, message: job.message,
@@ -58,11 +78,12 @@ export function useShareReceiver(api: ApiClient, onFolderLink?: (url: string | n
   authorizedRef.current = { enabled, ownerKey };
   const isCurrentOwner = useCallback(() => authorizedRef.current.enabled && authorizedRef.current.ownerKey === ownerKey, [ownerKey]);
   const drainRef = useRef<() => Promise<void>>(async () => undefined);
-  const obscuredRef = useRef(options.reviewObscured ?? false);
-  obscuredRef.current = options.reviewObscured ?? false;
   const onOpenRef = useRef(options.onOpen);
   onOpenRef.current = options.onOpen;
+  const onOpenSavedRef = useRef(options.onOpenSaved);
+  onOpenSavedRef.current = options.onOpenSaved;
   const appStateRef = useRef(AppState.currentState);
+  const [appIsActive, setAppIsActive] = useState(() => AppState.currentState === 'active');
   const selectedRef = useRef<string | null>(null);
   const visibleRef = useRef(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -72,7 +93,9 @@ export function useShareReceiver(api: ApiClient, onFolderLink?: (url: string | n
   const [inboxError, setInboxError] = useState<string | null>(null);
   const [alertPermission, setAlertPermission] = useState<AnalysisAlertPermission>('unavailable');
   const [pendingTarget, setPendingTarget] = useState<string | null>(null);
+  const reviewRequest = useRef(0);
   const consumedRef = useRef<string | null>(null);
+  const androidShareOrigin = useRef<{ key: string; text: string } | null>(null);
   const initialLink = useRef<Promise<string | null> | null>(null);
   const initialLinkConsumed = useRef(false);
   const { hasShareIntent, shareIntent, resetShareIntent, error: intentError } = useShareIntentContext();
@@ -82,8 +105,8 @@ export function useShareReceiver(api: ApiClient, onFolderLink?: (url: string | n
   }, [api]);
   const background = useMemo(() => createAnalysisBackground(api, ownerKey), [api, ownerKey]);
   useEffect(() => {
-    background.setContext(enabled, visible && !options.reviewObscured ? selectedId : null, appStateRef.current === 'active');
-  }, [background, enabled, options.reviewObscured, selectedId, visible]);
+    background.setContext(enabled, visible ? selectedId : null, appStateRef.current === 'active');
+  }, [background, enabled, selectedId, visible]);
   useEffect(() => () => background.setContext(false, null, false), [background]);
   const queue = useMemo(() => {
     const key = 'pinmap.analysis.reviews.v1:' + api.baseUrl + ':' + ownerKey;
@@ -91,7 +114,7 @@ export function useShareReceiver(api: ApiClient, onFolderLink?: (url: string | n
       isAuthorized: () => authorizedRef.current.enabled && authorizedRef.current.ownerKey === ownerKey,
       onResult: async (job) => {
         if (!authorizedRef.current.enabled || authorizedRef.current.ownerKey !== ownerKey) return;
-        if (appStateRef.current === 'active' && visibleRef.current && !obscuredRef.current && selectedRef.current === job.id) return;
+        if (appStateRef.current === 'active' && visibleRef.current && selectedRef.current === job.id) return;
         await notifyAnalysisResult(job, (title, body) => background.deliverResult(job, title, body));
       },
     });
@@ -99,7 +122,7 @@ export function useShareReceiver(api: ApiClient, onFolderLink?: (url: string | n
   const show = useCallback((id: string) => {
     if (!isCurrentOwner()) return;
     selectedRef.current = id; visibleRef.current = true;
-    background.setContext(true, obscuredRef.current ? null : id, appStateRef.current === 'active');
+    background.setContext(true, id, appStateRef.current === 'active');
     setSelectedId(id); setVisible(true); setFallback(INITIAL); onOpenRef.current?.();
   }, [background, isCurrentOwner]);
   const refreshResults = useCallback(async () => {
@@ -109,14 +132,24 @@ export function useShareReceiver(api: ApiClient, onFolderLink?: (url: string | n
   }, [enabled, queue]);
   const openReview = useCallback(async (id: string) => {
     if (!enabled) { setPendingTarget(id); return; }
+    const request = ++reviewRequest.current;
     try {
       const job = await queue.open(id);
-      if (!isCurrentOwner()) return;
+      if (!isCurrentOwner() || reviewRequest.current !== request) return;
       if (!job) throw new Error('확인할 분석 결과를 찾지 못했어요. 원래 링크를 다시 공유해 주세요.');
-      show(job.id); setPendingTarget(null);
+      if (job.status === 'saved' && job.savedPlace && onOpenSavedRef.current) {
+        setSelectedId(null); selectedRef.current = null;
+        setVisible(false); visibleRef.current = false;
+        onOpenRef.current?.();
+        onOpenSavedRef.current(job.savedPlace);
+      } else {
+        show(job.id);
+      }
+      setPendingTarget((current) => current === id ? null : current);
     } catch (error) {
-      if (!isCurrentOwner()) return;
-      setPendingTarget(null); setSelectedId(null); selectedRef.current = null;
+      if (!isCurrentOwner() || reviewRequest.current !== request) return;
+      setPendingTarget((current) => current === id ? null : current);
+      setSelectedId(null); selectedRef.current = null;
       setFallback({ ...INITIAL, stage: 'error', reviewId: id, message: toUserMessage(error) });
       visibleRef.current = true; setVisible(true); onOpenRef.current?.();
     }
@@ -126,13 +159,25 @@ export function useShareReceiver(api: ApiClient, onFolderLink?: (url: string | n
     const receipts = await pending.list();
     if (!isCurrentOwner()) return;
     for (const payload of receipts) {
+      const key = analysisPayloadKey(payload);
+      const origin = payload.quietly && androidShareOrigin.current?.key === key ? androidShareOrigin.current : null;
+      const returnToSource = () => {
+        if (!origin || androidShareOrigin.current !== origin || !isCurrentOwner()) return;
+        androidShareOrigin.current = null;
+        void returnAfterAndroidShare(origin.text).catch(() => undefined);
+      };
       void queue.submit(payload, (receipt) => {
         if (!isCurrentOwner()) return;
-        show(receipt.id);
-        void background.track(receipt);
-        void pending.remove(analysisPayloadKey(payload)).catch((error) => setInboxError(toUserMessage(error)));
+        if (!payload.quietly) show(receipt.id);
+        void background.track(receipt).then((accepted) => {
+          if (accepted || receipt.remoteId) returnToSource();
+        });
+        void pending.remove(key).catch((error) => setInboxError(toUserMessage(error)));
+      }).then((job) => {
+        if (job.remoteId) returnToSource();
       }).catch((error) => {
         if (!isCurrentOwner()) return;
+        if (payload.quietly) { setInboxError(toUserMessage(error)); return; }
         setSelectedId(null); selectedRef.current = null;
         setFallback({ ...INITIAL, stage: 'error', payload, message: toUserMessage(error), needsCaption: false });
         visibleRef.current = true; setVisible(true); onOpenRef.current?.();
@@ -141,7 +186,7 @@ export function useShareReceiver(api: ApiClient, onFolderLink?: (url: string | n
   }, [background, enabled, isCurrentOwner, pending, queue, show]);
   drainRef.current = drain;
   const openPayload = useCallback(async (payload: SharedPayload) => {
-    const normalized = parseSharedIntent({ text: payload.sharedText || payload.caption, webUrl: payload.url });
+    const normalized = parseSharedIntent({ text: payload.sharedText || payload.caption, webUrl: payload.url, meta: { title: payload.caption } });
     if (onFolderLink?.(payload.sharedText) || onFolderLink?.(normalized.url)) return;
     try { await pending.put(normalized); await drainRef.current(); }
     catch (error) {
@@ -168,9 +213,14 @@ export function useShareReceiver(api: ApiClient, onFolderLink?: (url: string | n
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (next) => {
       appStateRef.current = next;
-      background.setContext(enabled, visibleRef.current && !obscuredRef.current ? selectedRef.current : null, next === 'active');
+      setAppIsActive(next === 'active');
+      background.setContext(enabled, visibleRef.current ? selectedRef.current : null, next === 'active');
       if (next === 'active' && enabled) background.syncJobs(queue.snapshot());
-      if (next === 'active' && enabled) { void refreshResults(); void drain().catch((error) => setInboxError(toUserMessage(error))); }
+      if (next === 'active' && enabled) {
+        void getAnalysisAlertPermission().then(setAlertPermission);
+        void refreshResults();
+        void drain().catch((error) => setInboxError(toUserMessage(error)));
+      }
     });
     const timer = setInterval(() => {
       const snapshot = queue.snapshot();
@@ -179,6 +229,21 @@ export function useShareReceiver(api: ApiClient, onFolderLink?: (url: string | n
     return () => { subscription.remove(); clearInterval(timer); };
   }, [background, drain, enabled, queue, refreshResults]);
   useEffect(() => { void getAnalysisAlertPermission().then(setAlertPermission); }, []);
+  useEffect(() => {
+    if (!enabled || Platform.OS !== 'ios' || alertPermission === 'unavailable') return;
+    const controller = new AbortController();
+    const register = async () => {
+      const projectId = Constants.easConfig?.projectId ?? Constants.expoConfig?.extra?.eas?.projectId;
+      const pushToken = alertPermission === 'granted' && projectId
+        ? (await Notifications.getExpoPushTokenAsync({ projectId }).catch(() => null))?.data ?? null
+        : null;
+      if (controller.signal.aborted || !isCurrentOwner()) return;
+      const { credential } = await api.registerIosShare(pushToken, { signal: controller.signal });
+      if (!controller.signal.aborted && isCurrentOwner()) await storeIosShareCredential(credential, Boolean(pushToken));
+    };
+    void register().catch((error) => { if (!controller.signal.aborted) setInboxError(toUserMessage(error)); });
+    return () => controller.abort();
+  }, [alertPermission, api, enabled, isCurrentOwner]);
   const requestResultAlerts = useCallback(async () => {
     const value = await requestAnalysisAlertPermission(); setAlertPermission(value); return value;
   }, []);
@@ -190,16 +255,31 @@ export function useShareReceiver(api: ApiClient, onFolderLink?: (url: string | n
     if (!hasShareIntent) { consumedRef.current = null; return; }
     if (consumedRef.current === signature) return;
     consumedRef.current = signature;
-    const payload = parseSharedIntent({ text: intentText, webUrl: intentUrl, meta: { title: intentTitle } });
+    const payload = parseSharedIntent({ text: intentText, webUrl: intentUrl, meta: { title: intentTitle }, preferPlatformLink: true });
     if (onFolderLink?.(intentUrl) || onFolderLink?.(intentText) || onFolderLink?.(payload.url)) { resetShareIntent(); return; }
-    void pending.put(payload).then(async () => {
-      resetShareIntent(); // 보관이 성공한 뒤에만 네이티브 수신 상태를 비운다.
-      await drainRef.current();
-    }).catch((error) => {
-      consumedRef.current = null; setSelectedId(null); selectedRef.current = null;
-      setFallback({ ...INITIAL, stage: 'error', payload, message: toUserMessage(error), needsCaption: false });
-      visibleRef.current = true; setVisible(true);
-    });
+    const accept = (payload: SharedPayload) => {
+      if (Platform.OS === 'android' && payload.url && intentText) {
+        androidShareOrigin.current = { key: analysisPayloadKey(payload), text: intentText };
+      }
+      void pending.put({ ...payload, quietly: true }).then(async () => {
+        resetShareIntent(); // 보관이 성공한 뒤에만 네이티브 수신 상태를 비운다.
+        if (Platform.OS === 'android' && payload.url) {
+          ToastAndroid.show('땅콩에 링크를 보냈어요', ToastAndroid.SHORT);
+        }
+        await drainRef.current();
+      }).catch((error) => {
+        androidShareOrigin.current = null;
+        consumedRef.current = null; setSelectedId(null); selectedRef.current = null;
+        setFallback({ ...INITIAL, stage: 'error', payload, message: toUserMessage(error), needsCaption: false });
+        visibleRef.current = true; setVisible(true);
+      });
+    };
+    const links = supportedShareLinks(intentText ?? '');
+    if (links.length > 1) {
+      chooseSharedLink(links, (link) => accept(parseSharedIntent({ text: intentText, webUrl: link, meta: { title: intentTitle } })), resetShareIntent);
+      return;
+    }
+    accept(payload);
   }, [drain, hasShareIntent, intentText, intentTitle, intentUrl, onFolderLink, pending, resetShareIntent, signature]);
   useEffect(() => {
     let active = true;
@@ -220,27 +300,57 @@ export function useShareReceiver(api: ApiClient, onFolderLink?: (url: string | n
     const subscription = Linking.addEventListener('url', (event) => open(event.url));
     return () => { active = false; subscription.remove(); };
   }, [onFolderLink, openPayload]);
-  useEffect(() => { if (enabled && pendingTarget) void openReview(pendingTarget); }, [enabled, openReview, pendingTarget]);
+  useEffect(() => {
+    let active = true;
+    let handledNotification: string | null = null;
+    const read = (response: Notifications.NotificationResponse | null) => {
+      const request = response?.notification.request;
+      const url = request?.content.data?.url;
+      const id = typeof url === 'string' ? parseAnalysisReviewLink(url) : null;
+      if (!active || !id || !request || request.identifier === handledNotification) return;
+      handledNotification = request.identifier;
+      setPendingTarget(id);
+      void Notifications.clearLastNotificationResponseAsync().catch(() => undefined);
+    };
+    const stopNative = watchNativeAnalysisReview(setPendingTarget);
+    const subscription = Notifications.addNotificationResponseReceivedListener(read);
+    void Notifications.getLastNotificationResponseAsync().then(read).catch(() => undefined);
+    return () => { active = false; stopNative(); subscription.remove(); };
+  }, []);
+  useEffect(() => {
+    // 알림 인텐트는 앱이 화면으로 복귀하기 전에 도착할 수 있다.
+    if (enabled && appIsActive && pendingTarget) void openReview(pendingTarget);
+  }, [appIsActive, enabled, openReview, pendingTarget]);
   useEffect(() => {
     if (!intentError) return;
     setFallback({ ...INITIAL, stage: 'error', message: '공유 내용을 읽지 못했어요. 받은 내용은 다시 시도하거나 직접 검색할 수 있어요.', needsCaption: true });
-    visibleRef.current = true; setVisible(true);
+    visibleRef.current = true; setVisible(true); onOpenRef.current?.();
   }, [intentError]);
   const selected = jobs.find((job) => job.id === selectedId) ?? null;
+  useEffect(() => {
+    if (enabled && visible && selected && appIsActive) {
+      void queue.markResultRead(selected).catch(() => undefined);
+    }
+  }, [appIsActive, enabled, queue, selected, visible]);
   const state = selected ? viewState(selected) : fallback;
+  const retrySelected = useCallback(async (id: string, caption?: string) => {
+    background.allowRetry(id);
+    const next = await queue.retry(id, caption);
+    if (next.id !== id && visibleRef.current && selectedRef.current === id) show(next.id);
+  }, [background, queue, show]);
   const retryWithCaption = useCallback(async (caption: string) => {
-    if (selectedId) { background.allowRetry(selectedId); await queue.retry(selectedId, caption); return; }
+    if (selectedId) { await retrySelected(selectedId, caption); return; }
     if (fallback.payload) await openPayload(parseSharedIntent({ webUrl: fallback.payload.url, text: caption }));
-  }, [background, fallback.payload, openPayload, queue, selectedId]);
+  }, [fallback.payload, openPayload, retrySelected, selectedId]);
   const retry = useCallback(async () => {
-    if (selectedId) { background.allowRetry(selectedId); await queue.retry(selectedId); return; }
+    if (selectedId) { await retrySelected(selectedId); return; }
     if (fallback.reviewId) { await openReview(fallback.reviewId); return; }
     if (fallback.payload) await openPayload(fallback.payload);
-  }, [background, fallback.payload, fallback.reviewId, openPayload, openReview, queue, selectedId]);
+  }, [fallback.payload, fallback.reviewId, openPayload, openReview, retrySelected, selectedId]);
   const cancelExtract = useCallback(() => { if (selectedId) { background.cancelJob(selectedId); void queue.cancel(selectedId).catch((error) => setInboxError(toUserMessage(error))); } }, [background, queue, selectedId]);
   const dismiss = useCallback(() => { visibleRef.current = false; background.setContext(enabled, null, appStateRef.current === 'active'); setVisible(false); setFallback(INITIAL); }, [background, enabled]);
   const saveDraft = useCallback((payload: PlacePayload) => selectedId ? queue.save(selectedId, payload) : api.createPlace(payload), [api, queue, selectedId]);
   const markSaved = useCallback(async (place: Place) => { if (selectedId) await queue.markSaved(selectedId, place); }, [queue, selectedId]);
   const forgetSaved = useCallback(async () => { if (selectedId) await queue.forgetSaved(selectedId); }, [queue, selectedId]);
-  return { ...state, isActive: enabled && visible && state.stage !== 'idle', jobs, inboxError, alertPermission, nativeBackgroundAvailable: background.available, openPayload, openReview, refreshResults, retryWithCaption, retry, cancelExtract, dismiss, saveDraft, markSaved, forgetSaved, requestResultAlerts };
+  return { ...state, isActive: enabled && visible && state.stage !== 'idle', jobs, inboxError, alertPermission, openPayload, openReview, refreshResults, retryWithCaption, retry, cancelExtract, dismiss, saveDraft, markSaved, forgetSaved, requestResultAlerts };
 }

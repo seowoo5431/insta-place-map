@@ -13,6 +13,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import * as Notifications from 'expo-notifications';
 import * as TaskManager from 'expo-task-manager';
+import { parsePlaceDeepLink } from '../utils/deepLink';
 import { reminderPermissionState } from './notificationPermission';
 
 import {
@@ -105,9 +106,17 @@ const adapter: NearbyReminderAdapter = {
     }
   },
 
+  async getRecentPosition(): Promise<LatLng | null> {
+    const position = await Location.getLastKnownPositionAsync({ maxAge: 15 * 60 * 1000, requiredAccuracy: 1000 });
+    return position ? { lat: position.coords.latitude, lng: position.coords.longitude } : null;
+  },
+
   async startGeofencing(targets: GeofenceTarget[]) {
     if (!targets.length) return;
-    await AsyncStorage.setItem(GEOFENCE_TARGETS_KEY, JSON.stringify(targets));
+    const text = JSON.stringify(targets);
+    const current = await AsyncStorage.getItem(GEOFENCE_TARGETS_KEY);
+    if (current === text && await Location.hasStartedGeofencingAsync(GEOFENCE_TASK)) return;
+    await AsyncStorage.setItem(GEOFENCE_TARGETS_KEY, text);
     await Location.startGeofencingAsync(
       GEOFENCE_TASK,
       targets.map((target) => ({
@@ -147,14 +156,15 @@ const adapter: NearbyReminderAdapter = {
   onNotificationResponse(handler: (url: string) => void) {
     const read = (response: Notifications.NotificationResponse | null) => {
       const data = response?.notification.request.content.data as { url?: unknown } | undefined;
-      if (data && typeof data.url === 'string') handler(data.url);
+      if (!data || typeof data.url !== 'string' || !parsePlaceDeepLink(data.url)) return false;
+      handler(data.url);
+      return true;
     };
     const subscription = Notifications.addNotificationResponseReceivedListener(read);
     // 앱이 꺼진 상태에서 알림을 눌러 열린 경우(콜드 스타트). 한 번만 처리하도록 비운다.
     void Notifications.getLastNotificationResponseAsync()
       .then(async (response) => {
-        if (!response) return;
-        read(response);
+        if (!read(response)) return;
         await Notifications.clearLastNotificationResponseAsync();
       })
       .catch(() => undefined);

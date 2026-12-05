@@ -5,24 +5,26 @@ import { colors, radius, spacing, typography } from '../theme';
 import { MapPin, MAP_PIN_MAX_WIDTH, MAP_PIN_TIP_OFFSET_Y } from './MapPin';
 import { hasUsableCoordinates } from '../utils/mapAvailability';
 import { fitRegionToPoints } from '../utils/mapCluster';
+import { photoUri, primaryPhoto } from '../utils/photos';
 
 export interface SchematicMapProps<T extends MapPinPlace> {
   places: T[];
   onSelect: (place: T) => void;
   selectedId?: string | null;
+  photoBaseUrl?: string;
   /** 지도 빈 곳(핀 밖)을 탭했을 때 — 핀 미리보기 카드를 닫는 데 쓴다. */
   onPressBackground?: () => void;
 }
 
 /**
  * 좌표만으로 그리는 오프라인 지도.
- * Android 에 Google Maps 키를 넣지 않은 빌드에서도 핀 위치를 볼 수 있게 한다.
+ * 네이버 지도 SDK나 인증 설정이 없어도 핀 위치를 볼 수 있게 한다.
  * (웹 MVP 가 타일이 막혔을 때 쓰는 도식 지도와 같은 역할)
  *
  * 바탕·격자선은 화이트 미니멀 토큰(#F6F7F9 / #ECEEF2)을 쓰고,
  * 핀은 네이티브 지도와 같은 `MapPin` 을 쓴다(꼬리 끝이 좌표를 가리킨다).
  */
-export function SchematicMap<T extends MapPinPlace>({ places, onSelect, selectedId = null, onPressBackground }: SchematicMapProps<T>) {
+export function SchematicMap<T extends MapPinPlace>({ places, onSelect, selectedId = null, onPressBackground, photoBaseUrl }: SchematicMapProps<T>) {
   const pinned = places.filter(hasUsableCoordinates);
   if (pinned.length === 0) {
     return (
@@ -55,6 +57,7 @@ export function SchematicMap<T extends MapPinPlace>({ places, onSelect, selected
         const left = 0.5 + ((place.lng as number) - region.longitude) / region.longitudeDelta;
         const top = 0.5 - ((place.lat as number) - region.latitude) / region.latitudeDelta;
         const active = place.id === selectedId;
+        const photo = primaryPhoto(place.photos);
         return (
           <Pressable
             key={place.id}
@@ -68,7 +71,8 @@ export function SchematicMap<T extends MapPinPlace>({ places, onSelect, selected
               { left: `${12 + left * 74}%`, top: `${10 + top * 74}%` },
             ]}
           >
-            <MapPin label={place.name} status={place.visited ? 'visited' : (place.status ?? 'before')} category={place.category} active={active} />
+            <MapPin label={place.name} status={place.visited ? 'visited' : (place.status ?? 'before')}
+              category={place.category} active={active} photoUri={photo && photoBaseUrl ? photoUri(photoBaseUrl, photo) : null} />
           </Pressable>
         );
       })}

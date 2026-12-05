@@ -84,6 +84,7 @@ CREATE TABLE IF NOT EXISTS places (
     coord_accuracy      TEXT,
     source_url          TEXT,
     source_text         TEXT,
+    source_photo_url    TEXT,
     station             TEXT,
     source_platform     TEXT,
     is_sample           INTEGER NOT NULL DEFAULT 0,
@@ -235,6 +236,7 @@ CREATE TABLE IF NOT EXISTS geocode_cache (
 COLUMN_MIGRATIONS: dict[str, str] = {
     "station": "TEXT",
     "source_platform": "TEXT",
+    "source_photo_url": "TEXT",
     "owner_id": "TEXT",
     "canonical_place_key": "TEXT",
     # AI 핵심 요약(Central Save): `{"headline": …, "bullets": […]}` JSON 한 덩이를 그대로 둔다.
@@ -297,6 +299,7 @@ CREATE TABLE IF NOT EXISTS places (
     coord_accuracy      TEXT,
     source_url          TEXT,
     source_text         TEXT,
+    source_photo_url    TEXT,
     station             TEXT,
     source_platform     TEXT,
     is_sample           INTEGER NOT NULL DEFAULT 0,
@@ -835,6 +838,7 @@ def reset_db() -> None:
     if database_url():
         with get_conn() as conn:
             for table in (
+                "analysis_push_deliveries",
                 "place_analysis_jobs",
                 "places",
                 "shared_collections",
@@ -1080,6 +1084,7 @@ def _insert(conn: Connection, data: dict[str, Any], commit: bool = True) -> dict
         "lng": data.get("lng"),
         "coord_accuracy": data.get("coord_accuracy"),
         "source_url": data.get("source_url"),
+        "source_photo_url": data.get("source_photo_url"),
         "source_text": data.get("source_text"),
         "station": data.get("station"),
         "source_platform": data.get("source_platform") or None,
@@ -1091,10 +1096,10 @@ def _insert(conn: Connection, data: dict[str, Any], commit: bool = True) -> dict
         """
         INSERT INTO places (id, owner_id, canonical_place_key, name, region, address, category, menus,
                             summary, ai_summary, tags, note, rating, status, visited, visited_at, lat, lng, coord_accuracy,
-                            source_url, source_text, station, source_platform, is_sample, created_at, updated_at)
+                            source_url, source_photo_url, source_text, station, source_platform, is_sample, created_at, updated_at)
         VALUES (:id, :owner_id, :canonical_place_key, :name, :region, :address, :category, :menus,
                 :summary, :ai_summary, :tags, :note, :rating, :status, :visited, :visited_at, :lat, :lng, :coord_accuracy,
-                :source_url, :source_text, :station, :source_platform, :is_sample, :created_at, :updated_at)
+                :source_url, :source_photo_url, :source_text, :station, :source_platform, :is_sample, :created_at, :updated_at)
         """,
         payload,
     )
@@ -1111,9 +1116,10 @@ def list_places(
     region: str | None = None,
     q: str | None = None,
     sort: str = "recent",
-    limit: int = 200,
+    limit: int | None = 200,
     owner_id: str | None = None,
     include_samples: bool = True,
+    offset: int = 0,
 ) -> list[dict[str, Any]]:
     where: list[str] = []
     params: list[Any] = []
@@ -1135,13 +1141,13 @@ def list_places(
         where.append("category = ?")
         params.append(category)
     if q:
-        # 통합 검색(Central Save): 장소명·동네·주소·한줄 메모·AI 요약·태그·원본 링크를 한 번에.
-        where.append(
-            "(name LIKE ? OR region LIKE ? OR address LIKE ? OR note LIKE ? OR summary LIKE ?"
-            " OR ai_summary LIKE ? OR tags LIKE ? OR source_url LIKE ?)"
-        )
-        like = f"%{q}%"
-        params.extend([like] * 8)
+        # 동네와 메뉴처럼 서로 다른 항목에 있는 단어도 같은 장소에서 함께 찾는다.
+        fields = ("name", "region", "address", "note", "summary", "ai_summary", "tags", "source_url", "menus", "category", "station")
+        clause = "(" + " OR ".join(f"LOWER({field}) LIKE ? ESCAPE '!'" for field in fields) + ")"
+        for word in dict.fromkeys(q.lower().split(maxsplit=15)):
+            where.append(clause)
+            escaped = word.replace("!", "!!").replace("%", "!%").replace("_", "!_")
+            params.extend([f"%{escaped}%"] * len(fields))
 
     order = {
         "rating": "rating DESC, created_at DESC",
@@ -1154,8 +1160,10 @@ def list_places(
     sql = "SELECT * FROM places"
     if where:
         sql += " WHERE " + " AND ".join(where)
-    sql += f" ORDER BY {order} LIMIT ?"
-    params.append(int(limit))
+    sql += f" ORDER BY {order}, id ASC"
+    if limit is not None:
+        sql += " LIMIT ? OFFSET ?"
+        params.extend((limit, offset))
     with get_conn() as conn:
         rows = conn.execute(sql, params).fetchall()
     return [_row_to_place(row) for row in rows]
@@ -1180,6 +1188,62 @@ def create_place(data: dict[str, Any], owner_id: str | None = None) -> dict[str,
         return _insert(conn, payload)
 
 
+def _confirmed_place_row(conn: Connection, data: dict[str, Any]) -> Any:
+    owner, params = _owner_where(data["owner_id"])
+    key = data["canonical_place_key"] or ""
+    provider_key = key if key.startswith(("naver:", "kakao:")) else None
+    provider_pattern = f"{key.partition(':')[0]}:%" if provider_key else ""
+    return conn.execute(
+        f"""SELECT * FROM places WHERE {owner} AND is_sample = 0 AND
+            (canonical_place_key = ? OR (name = ? AND TRIM(address) = ?
+                AND (? = '' OR COALESCE(canonical_place_key, '') NOT LIKE ?)))
+            ORDER BY CASE WHEN canonical_place_key = ? THEN 0 ELSE 1 END, created_at, id LIMIT 1""",
+        [*params, provider_key, data["name"].strip(), (data["address"] or "").strip() or None,
+         provider_pattern, provider_pattern, provider_key],
+    ).fetchone()
+
+
+def find_confirmed_place(data: dict[str, Any]) -> dict[str, Any] | None:
+    with get_conn() as conn:
+        row = _confirmed_place_row(conn, data)
+    return _row_to_place(row) if row else None
+
+
+def save_automatic_place(conn: Connection, data: dict[str, Any]) -> tuple[dict[str, Any], str]:
+    """같은 사용자의 저장을 직렬화해 확인된 동일 장소의 중복 핀을 막는다."""
+    if conn.dialect == "postgres":
+        conn.execute("SELECT id FROM users WHERE id = ? FOR UPDATE", (data["owner_id"],)).fetchone()
+    row = _confirmed_place_row(conn, data)
+    return (_row_to_place(row), "existing") if row else (_insert(conn, data, commit=False), "created")
+
+
+def save_confirmed_place(data: dict[str, Any]) -> tuple[dict[str, Any], str]:
+    with get_conn() as conn:
+        if conn.dialect == "sqlite":
+            conn.execute("BEGIN IMMEDIATE")
+        return save_automatic_place(conn, data)
+
+
+def save_confirmed_analysis_place(job_id: str, owner_id: str | None, data: dict[str, Any]) -> tuple[dict[str, Any], bool] | None:
+    """작업 행과 장소를 한 트랜잭션에서 쓰므로 자동 저장과 확인 저장이 겹쳐도 한 곳만 남는다."""
+    with get_conn() as conn:
+        scope = owner_id or ""
+        job = conn.execute(
+            "UPDATE place_analysis_jobs SET updated_at=updated_at WHERE id=? AND owner_scope=? RETURNING saved_place_id",
+            (job_id, scope),
+        ).fetchone()
+        if job is None:
+            return None
+        if job["saved_place_id"]:
+            owner, params = _owner_where(owner_id)
+            row = conn.execute(f"SELECT * FROM places WHERE id=? AND {owner}", [job["saved_place_id"], *params]).fetchone()
+            if row:
+                return _row_to_place(row), False
+        place = _insert(conn, {**data, "owner_id": owner_id}, commit=False)
+        conn.execute("UPDATE place_analysis_jobs SET saved_place_id=?, updated_at=? WHERE id=?", (place["id"], _now(), job_id))
+        return place, True
+
+
 def find_place_by_key(key: str | None, owner_id: str | None = None) -> dict[str, Any] | None:
     """정규화 키로 내 지도의 같은 가게를 찾는다(일괄 저장의 중복 건너뛰기)."""
     if not key:
@@ -1194,6 +1258,16 @@ def find_place_by_key(key: str | None, owner_id: str | None = None) -> dict[str,
     return _row_to_place(row) if row else None
 
 
+def save_source_photo(place_id: str, owner_id: str | None, source_url: str, photo_url: str) -> bool:
+    owner, params = _owner_where(owner_id)
+    with get_conn() as conn:
+        updated = conn.execute(
+            f"UPDATE places SET source_photo_url=? WHERE id=? AND source_url=? AND {owner}",
+            [photo_url, place_id, source_url, *params],
+        )
+        return bool(updated.rowcount)
+
+
 def update_place(place_id: str, changes: dict[str, Any], owner_id: str | None = None) -> dict[str, Any] | None:
     allowed = {
         "name", "region", "address", "category", "menus", "summary", "ai_summary", "tags",
@@ -1201,6 +1275,8 @@ def update_place(place_id: str, changes: dict[str, Any], owner_id: str | None = 
         "source_platform", "visited", "visited_at", "visit_verdict", "visit_note",
     }
     fields = {k: v for k, v in changes.items() if k in allowed}
+    if "source_url" in fields:
+        fields["source_photo_url"] = None
     if not fields:
         return get_place(place_id, owner_id=owner_id)
     for key in ("menus", "tags"):
@@ -1269,6 +1345,7 @@ def delete_place(place_id: str, owner_id: str | None = None) -> bool:
         cur = conn.execute(f"DELETE FROM places WHERE id = ? AND {owner_clause}", [place_id, *owner_params])
         deleted = cur.rowcount > 0
         if deleted:
+            conn.execute("UPDATE place_analysis_jobs SET saved_place_id=NULL WHERE saved_place_id=?", (place_id,))
             conn.execute("DELETE FROM collection_places WHERE place_id = ?", (place_id,))
             conn.execute("DELETE FROM outbound_clicks WHERE place_id = ?", (place_id,))
             conn.execute("DELETE FROM place_photos WHERE place_id = ?", (place_id,))
@@ -2969,14 +3046,24 @@ CREATE TABLE IF NOT EXISTS place_analysis_jobs (
     id TEXT PRIMARY KEY, owner_id TEXT, owner_scope TEXT NOT NULL, input_key TEXT NOT NULL,
     idempotency_key TEXT NOT NULL, url TEXT, text TEXT, status TEXT NOT NULL,
     attempts INTEGER NOT NULL DEFAULT 0, result_json TEXT, error_code TEXT, error_message TEXT,
-    saved_place_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+    saved_place_id TEXT, manual_save INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
     UNIQUE(owner_scope, input_key), UNIQUE(owner_scope, idempotency_key)
 );
 CREATE INDEX IF NOT EXISTS idx_place_analysis_jobs_owner_created ON place_analysis_jobs(owner_scope, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_place_analysis_jobs_status ON place_analysis_jobs(status, created_at);
+CREATE TABLE IF NOT EXISTS analysis_push_deliveries (
+    job_id TEXT NOT NULL REFERENCES place_analysis_jobs(id) ON DELETE CASCADE,
+    receipt_id TEXT NOT NULL, push_token TEXT NOT NULL, next_attempt INTEGER NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (job_id, receipt_id)
+);
+CREATE INDEX IF NOT EXISTS idx_analysis_push_due ON analysis_push_deliveries(next_attempt);
 """
 
 def _init_analysis_jobs(conn: Connection) -> None:
     conn.executescript(ANALYSIS_JOBS_SCHEMA)
+    columns = _existing_columns(conn, "place_analysis_jobs")
+    if columns is not None and "manual_save" not in columns:
+        guard = " IF NOT EXISTS" if conn.dialect == "postgres" else ""
+        conn.execute(f"ALTER TABLE place_analysis_jobs ADD COLUMN{guard} manual_save INTEGER NOT NULL DEFAULT 0")
 
 

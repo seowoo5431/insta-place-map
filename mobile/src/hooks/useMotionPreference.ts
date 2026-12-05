@@ -32,18 +32,20 @@ export function useMotionPreference(): MotionPreferenceHandle {
 
   useEffect(() => {
     let cancelled = false;
+    let systemChanged = false;
     const readSystem = AccessibilityInfo.isReduceMotionEnabled()
       .then((value) => Boolean(value))
       .catch(() => false);
 
     void Promise.all([readSystem, loadMotionPreference(AsyncStorage, false)]).then(([reduce, loaded]) => {
       if (cancelled) return;
-      setSystemReduceMotion(reduce || loaded.systemReduceMotion);
+      if (!systemChanged) setSystemReduceMotion(reduce || loaded.systemReduceMotion);
       setUserEnabled(loaded.userEnabled);
       setReady(true);
     });
 
     const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', (value) => {
+      systemChanged = true;
       setSystemReduceMotion(Boolean(value));
     });
     return () => {
@@ -53,12 +55,13 @@ export function useMotionPreference(): MotionPreferenceHandle {
   }, []);
 
   const toggle = useCallback(() => {
+    if (!ready) return;
     setUserEnabled((current) => {
       const next = !current;
       void saveMotionPreference(AsyncStorage, next);
       return next;
     });
-  }, []);
+  }, [ready]);
 
   return {
     animated: ready && resolveDecorativeMotion({ userEnabled, systemReduceMotion }),

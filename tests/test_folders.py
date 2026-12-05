@@ -81,6 +81,9 @@ def test_folder_share_web_and_import(client, people, monkeypatch):
     assert re.fullmatch(r"[23456789abcdefghjkmnpqrstuvwxyz]{8}", code)
     assert share["deep_link"] == f"pinmap://f/{code}"
     assert share["share_text"] == f"땅콩 · ☕카페 폴더 (2곳)\nhttp://testserver/f/{code}"
+    named = _folder(client, owner, title="주말 폴더", place_ids=[first["id"]])
+    named_share = client.post(f"/api/folders/{named['id']}/share", headers=owner).json()
+    assert named_share["share_text"].splitlines()[0] == "땅콩 · 주말 폴더 (1곳)"
 
     monkeypatch.setenv("PINMAP_AUTH_REQUIRED", "true")
     public = f"/api/shared-folders/{code}"

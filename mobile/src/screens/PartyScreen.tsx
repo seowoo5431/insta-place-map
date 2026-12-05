@@ -32,7 +32,7 @@ import { SegmentedControl } from '../components/SegmentedControl';
 import { FadeView } from '../components/FadeView';
 import { DateRangeCalendar } from '../components/DateRangeCalendar';
 import { useAndroidBack } from '../hooks/useAndroidBack';
-import { useMotionPreference } from '../hooks/useMotionPreference';
+import { useMotionSettings } from '../hooks/useMotionSettings';
 import { loadClipboardWriter } from '../services/clipboardNative';
 import { hapticLight } from '../services/haptics';
 import { writeClipboard } from '../utils/clipboard';
@@ -61,6 +61,7 @@ export interface PartyScreenProps {
   initialCode?: string | null;
   /** 비로그인 열람자 구분용 기기 키(지금은 참여 뒤에만 투표). */
   viewerKey?: string | null;
+  active?: boolean;
   onClose: () => void;
   /** 파티에 후보를 올리거나 투표해 내 지도 화면도 새로 고칠 때. */
   onChanged?: () => void;
@@ -77,9 +78,9 @@ type View_ = { kind: 'list' } | { kind: 'detail'; code: string };
  * - 상세: 컴팩트 히어로(테마·이름·만나는 날·초대 코드+공유) → 취향 한 줄 바 →
  *   iOS 세그먼트 3탭(`후보` · `추억` · `동선`). 스크롤 지옥 대신 한 번에 한 면만 본다.
  */
-export function PartyScreen({ api, initialCode = null, viewerKey = null, onClose, onChanged }: PartyScreenProps) {
+export function PartyScreen({ api, initialCode = null, viewerKey = null, active = true, onClose, onChanged }: PartyScreenProps) {
   const insets = useSafeAreaInsets();
-  const motion = useMotionPreference();
+  const motion = useMotionSettings();
 
   const [view, setView] = useState<View_>(initialCode ? { kind: 'detail', code: initialCode } : { kind: 'list' });
   // 이미 처리한 초대 코드는 로컬 뒤로가기로 목록에 돌아와도 다시 열지 않는다.
@@ -211,7 +212,7 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, onClose
     else if (target === 'list') backToList();
     else onClose();
     return true;
-  });
+  }, active);
 
   const copy = useCallback(async (text: string, message: string) => {
     const ok = await writeClipboard(loadClipboardWriter, text);
@@ -1071,6 +1072,7 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, onClose
 
       <DateRangeCalendar
         visible={calendarOpen}
+        covered={!active}
         initialStart={party?.meet_date ?? null}
         initialEnd={party?.end_date ?? null}
         theme={party?.theme ?? null}

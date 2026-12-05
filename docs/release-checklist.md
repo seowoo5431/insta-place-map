@@ -23,6 +23,13 @@
 > 스토어에 넣을 개인정보 처리방침·지원 URL은 **백엔드 도메인의 `/privacy`·`/support`** 다.
 > 도메인을 나중에 바꾸면 스토어 정보도 함께 바꿔야 하므로, 커스텀 도메인을 쓸 계획이면 배포 전에 정한다.
 
+### 모바일 네이버 지도
+
+- 네이버 클라우드 Maps에서 Mobile Dynamic Map을 활성화한다. 검증 Android는 `com.seowoo.pinmap.review`, 일반 Android는 `com.seowoo.pinmap`을 등록한다. iOS는 앱 번들 ID를 등록한다.
+- 지도 Client ID는 로컬 `mobile/.env.local`의 `EXPO_PUBLIC_NAVER_MAP_CLIENT_ID`에 넣는다. 네이버 로그인 Client ID와 별개다.
+- 네이티브 SDK와 ID를 포함한 새 개발 빌드를 만든다. 기존 검증 앱에 설치할 때는 동일 패키지와 동일 서명을 확인한 뒤 앱 데이터 유지 방식으로 업데이트한다.
+- 지도 홈의 도로·지명과 기존 저장 핀을 확인한다. 동선 화면의 번호 핀·연결선, 위치 수정 화면의 지도 탭으로 핀 이동도 확인한다.
+
 ---
 
 ## 1. 백엔드 배포 (Supabase + Render)
@@ -139,11 +146,11 @@ API 주소는 `mobile/eas.json` 의 `preview`·`production` 프로필 `env.EXPO_
 
 ```bash
 cd mobile
-eas build --platform ios --profile preview        # TestFlight 베타 빌드
-eas submit --platform ios --profile preview       # App Store Connect 로 제출(TestFlight)
+eas build --platform ios --profile production    # TestFlight용 App Store 서명 빌드
+eas submit --platform ios --profile production    # App Store Connect로 제출
 ```
 
-- 빌드 프로필: `development`(개발 클라이언트) / `preview`(TestFlight·지인 테스트) / `production`(App Store).
+- 빌드 프로필: `development`(개발 클라이언트) / `preview`(기기 등록형 내부 배포) / `production`(TestFlight·App Store).
 - API 주소는 **빌드 시점에 박히는 값**이다. 주소를 바꾸면 eas.json 을 고치고 다시 빌드해야 한다(OTA 로는 못 바꾼다).
 - 첫 iOS 빌드에서 Apple 로그인·서명 인증서·프로비저닝을 만들도록 안내가 나온다. 배포용 인증서는 EAS가 관리하게 두는 편이 편하다.
 - Android는 첫 빌드에서 keystore를 새로 만들지 묻는다. **만든 keystore는 반드시 백업**한다(잃으면 업데이트 불가).
@@ -186,10 +193,14 @@ eas update --branch production --message "1.0.1 문구 수정"
 
 ### 3-4. 실기기 검증 (TestFlight 빌드에서)
 
+- 네이버 지도 콘솔의 Mobile Dynamic Map에 `com.seowoo.pinmap` iOS 번들 ID를 등록한다. EAS의 지도용 ID와 로그인용 OAuth ID는 별개다.
+- 로그아웃 상태에서 Apple·카카오·네이버·Google을 각각 확인한다. 카카오는 별도 공개 ID를 연결하고, 각 제공자 콘솔에서 운영 HTTPS 콜백을 확인한다.
+- iOS 공유 확장으로 링크 접수와 결과 확인을 검증한다. iOS 백그라운드 원격 완료 푸시는 APNs 자격 증명, 기기 토큰 등록, 서버 발송을 연결한 뒤 별도로 확인한다.
+
 | # | 확인할 것 | 통과 기준 |
 |---|---|---|
-| 1 | 인스타그램 → 공유 → 핀맵 | 앱이 열리고 초안 화면이 뜬다(앱 종료·실행 상태 각각) |
-| 2 | 초안 확인 → 저장 | 내 지도에 핀이 생기고, 앱을 껐다 켜도 남아 있다 |
+| 1 | 인스타그램 → 공유 → 땅콩 | 접수 안내 뒤 인스타그램 화면에 머문다. 땅콩이 백그라운드에 있거나 종료된 상태에서 각각 확인한다 |
+| 2 | 분석 완료 → 결과 알림 | 확인된 장소만 자동 저장한다. 장소를 찾지 못하면 실패 알림을 한 번 보여 준다. 알림을 누르면 해당 분석 결과로 이동한다 |
 | 3 | 지도·목록·검색·필터 | 저장한 곳이 보이고, 이름·동네·메모로 찾힌다 |
 | 4 | 기분 추천 | 태그·평점에 맞는 순서로 나오고 이유가 보인다 |
 | 5 | 내 지도 공유 → 다른 기기에서 열기 | 미리보기 카드가 뜨고 "통째로 담기"가 동작한다 |
@@ -217,7 +228,7 @@ eas update --branch production --message "1.0.1 문구 수정"
 | 사용자 콘텐츠 → 기타(저장한 장소·메모·공유 링크) | 예 | 예 | 앱 기능 |
 | 식별자 → 사용자 ID | 예(로그인 제공자 식별자) | 예 | 앱 기능, 계정 관리 |
 | 사용 데이터 → 제품 상호작용(익명 클릭 수·열람 수) | 예 | **아니오**(익명 집계) | 분석 |
-| 위치 → 대략/정확한 위치 | **아니오** — 서버로 보내지 않고 기기에만 저장 | – | – |
+| 위치 → 대략/정확한 위치 | 저장 장소 근처 알림은 기기 내 처리. 주변 행사 검색 시 반올림한 좌표를 한국관광공사 조회에 사용하며 땅콩 서버에 저장하지 않음 | 출시 전에 실제 배포 설정 기준으로 확인 | 앱 기능 |
 | 결제 정보 | 아니오(스토어가 처리, 서버는 영수증만 검증) | – | – |
 
 - `PrivacyInfo.xcprivacy`와 필수 사유 API 선언(Required Reason API)을 확인한다. `expo-*` 모듈이 요구하는 선언은
@@ -244,7 +255,7 @@ eas update --branch production --message "1.0.1 문구 수정"
    예: "📍성수동 어니언 성수\n팡도르 7,000원 #데이트"
 3) 로그인: Apple 로그인 / Google 로그인 / 게스트 체험을 제공합니다.
    심사용 계정: (데모 계정 또는 "게스트 체험으로 로그인" 안내)
-4) 위치 권한은 저장한 장소 근처에서 알려 주는 기능에만 쓰고, 위치는 기기에만 저장됩니다(서버 전송 없음).
+4) 위치 권한은 저장 장소 근처 알림과 사용자 요청에 따른 주변 검색에 씁니다. 주변 행사 검색에는 반올림한 좌표를 쓰고 땅콩 서버에 저장하지 않습니다.
 5) 개인정보 처리방침: https://<도메인>/privacy · 지원: https://<도메인>/support
 6) 계정 삭제: 앱의 (경로)에서 계정과 저장한 장소를 한 번에 삭제할 수 있습니다.
 ```

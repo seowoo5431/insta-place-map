@@ -12,7 +12,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PeanutCharacter } from './PeanutCharacter';
 import { PressableScale } from './PressableScale';
-import { useMotionPreference } from '../hooks/useMotionPreference';
+import { useMotionSettings } from '../hooks/useMotionSettings';
 import { hapticLight } from '../services/haptics';
 import {
   CALENDAR_MAX_DATE,
@@ -32,6 +32,7 @@ import { colors, radius, shadow, spacing, typography } from '../theme';
 
 export interface DateRangeCalendarProps {
   visible: boolean;
+  covered?: boolean;
   /** 지금 파티에 저장된 만나는 날(YYYY-MM-DD 또는 예전 자유 입력). */
   initialStart?: string | null;
   initialEnd?: string | null;
@@ -52,6 +53,7 @@ export interface DateRangeCalendarProps {
  */
 export function DateRangeCalendar({
   visible,
+  covered = false,
   initialStart = null,
   initialEnd = null,
   theme = null,
@@ -59,7 +61,7 @@ export function DateRangeCalendar({
   onConfirm,
 }: DateRangeCalendarProps) {
   const insets = useSafeAreaInsets();
-  const motion = useMotionPreference();
+  const motion = useMotionSettings();
   const today = useMemo(() => todayKey(), []);
 
   const initialSelection: DateRangeSelection | null = useMemo(() => {
@@ -161,7 +163,7 @@ export function DateRangeCalendar({
   const endStampKey = stamp?.label === '콩' ? stamp.key : null;
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+    <Modal visible={visible && !covered} transparent animationType={motion.animated ? 'fade' : 'none'} onRequestClose={onClose}>
       <Pressable style={styles.backdrop} accessibilityLabel="달력 닫기" onPress={onClose} />
       <View style={[styles.sheet, { paddingBottom: insets.bottom + spacing.md }]} accessibilityViewIsModal>
         <View style={styles.grabber} />

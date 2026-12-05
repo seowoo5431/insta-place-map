@@ -52,10 +52,10 @@ export function Stagger({ children, index, step = STAGGER_STEP, maxIndex = 8, ri
   return (
     <Animated.View
       style={[
-        {
+        enabled ? {
           opacity: progress,
           transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [rise, 0] }) }],
-        },
+        } : null,
         style,
       ]}
     >

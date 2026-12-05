@@ -1,4 +1,37 @@
-import type { AISummary, Category, CoordAccuracy, DraftPlace, MenuItem, PlacePayload } from '../api/types';
+import type { AISummary, Category, CoordAccuracy, DraftPlace, ExtractResponse, MenuItem, PlacePayload } from '../api/types';
+
+const RECOVERY_NAME_SOURCES = new Set(['marker', 'label', 'json_ld', 'map_link', 'map_page', 'region_first', 'map_search']);
+
+export function shareLocationReviewMessage(extract: Pick<ExtractResponse, 'draft' | 'candidates' | 'signals'> | null, failed: boolean, error?: string | null): string | null {
+  const signals = extract?.signals;
+  if (signals?.location_review_reason === 'address_conflict') return '게시물 주소와 지도 주소가 달라요. 실제 주소를 확인해 주세요.';
+  if (signals?.location_review_reason === 'map_conflict') return '공유 링크와 지도 검색이 서로 다른 장소를 가리켜요.';
+  if (signals?.location_review_reason === 'multiple_matches') return '지도에서 이름이 비슷한 가게를 여러 곳 찾았어요. 동네나 주소로 검색해 주세요.';
+  if (signals?.multiple_addresses || extract?.candidates?.length) return '게시물에서 장소 후보가 여러 곳 발견됐어요. 원하는 곳의 주소를 확인해 주세요.';
+  if (!failed) return null;
+  if (error) return error;
+  if (signals && (/_(blocked|partial)$/.test(signals.fetched_source) || (signals.has_url && !signals.text_length))) {
+    return '게시물 설명을 충분히 읽지 못했어요. 설명을 추가하거나 가게를 검색해 주세요.';
+  }
+  if (extract?.draft.coord_accuracy === 'approx') return '동네까지만 찾았어요. 검색에서 가게의 정확한 주소를 골라 주세요.';
+  return '정확한 가게 위치를 찾지 못했어요. 가게명이나 주소로 검색해 주세요.';
+}
+
+/** 실패한 초안은 검색에만 쓴다. 장소가 여럿이면 어느 주소인지 먼저 고르게 한다. */
+export function recoverySearchQuery(extract: (Pick<ExtractResponse, 'draft' | 'candidates'> & {
+  signals: Pick<ExtractResponse['signals'], 'name_source' | 'multiple_addresses' | 'location_review_reason'>;
+}) | null): string {
+  if (!extract || extract.signals.multiple_addresses || extract.candidates?.length) return '';
+  const multipleMatches = extract.signals.location_review_reason === 'multiple_matches';
+  if (extract.signals.location_review_reason && !multipleMatches) return '';
+  const { name, address, region } = extract.draft;
+  if (!multipleMatches && address?.trim()) return address.trim();
+  const placeName = name.trim();
+  if (!placeName || placeName === '이름 미확인'
+    || (!multipleMatches && !RECOVERY_NAME_SOURCES.has(extract.signals.name_source))) return '';
+  const district = region?.trim();
+  return district && !placeName.includes(district) ? `${placeName} ${district}` : placeName;
+}
 
 /**
  * 공유 시트로 들어온 값(URL·텍스트)을 정리한다.
@@ -33,6 +66,10 @@ export type SourcePlatform =
   | 'kakao_map'
   | 'naver_map'
   | 'tiktok'
+  | 'facebook'
+  | 'threads'
+  | 'x'
+  | 'google_map'
   | 'web'
   | 'none';
 
@@ -43,6 +80,10 @@ export const SOURCE_PLATFORM_LABELS: Record<SourcePlatform, string> = {
   kakao_map: '카카오맵',
   naver_map: '네이버 지도',
   tiktok: '틱톡',
+  facebook: '페이스북',
+  threads: '스레드',
+  x: 'X',
+  google_map: '구글 지도',
   web: '웹',
   none: '직접 입력',
 };
@@ -52,9 +93,13 @@ const SOURCE_HOSTS: Record<Exclude<SourcePlatform, 'none'>, string[]> = {
   instagram: ['instagram.com', 'instagr.am'],
   youtube: ['youtube.com', 'youtu.be', 'youtube-nocookie.com'],
   naver_blog: ['blog.naver.com', 'blog.me'],
-  kakao_map: ['place.map.kakao.com', 'map.kakao.com', 'kakaomap.com'],
+  kakao_map: ['place.map.kakao.com', 'map.kakao.com', 'kakaomap.com', 'kko.to'],
   naver_map: ['map.naver.com', 'place.naver.com', 'naver.me', 'map.naver.me'],
   tiktok: ['tiktok.com'],
+  facebook: ['facebook.com', 'fb.watch'],
+  threads: ['threads.net', 'threads.com'],
+  x: ['x.com', 'twitter.com'],
+  google_map: ['maps.app.goo.gl', 'maps.google.com'],
   web: [],
 };
 
@@ -110,6 +155,8 @@ export function detectSourcePlatform(raw: string | null | undefined): SourcePlat
   if (!parts) return 'web';
   const host = bareHost(parts.host);
   if (host === 'blog.me') return 'naver_blog';
+  if (host === 'google.com' && /^\/maps(?:\/|$)/.test(parts.path)) return 'google_map';
+  if (host === 'goo.gl' && parts.path.startsWith('/maps/')) return 'google_map';
   for (const [platform, hosts] of Object.entries(SOURCE_HOSTS) as [SourcePlatform, string[]][]) {
     if (hosts.some((candidate) => host === candidate || host.endsWith(`.${candidate}`))) return platform;
   }
@@ -175,7 +222,7 @@ function filterQuery(query: string): string {
     .split('&')
     .filter((pair) => {
       if (!pair) return false;
-      const key = decodeURIComponent((pair.split('=')[0] ?? '').replace(/\+/g, ' ')).toLowerCase();
+      const key = decodeParam(pair.split('=')[0] ?? '').toLowerCase();
       return key.length > 0 && !TRACKING_PARAMS.has(key);
     })
     .join('&');
@@ -216,6 +263,11 @@ export function normalizeShareUrl(raw: string | null | undefined): string {
     return trackingFreeUrl(parts).replace('://m.blog.naver.com', '://blog.naver.com');
   }
 
+  if (platform === 'tiktok') {
+    const post = /^\/@([\w.]+)\/(video|photo)\/(\d+)\/?$/.exec(parts.path);
+    if (post) return `https://www.tiktok.com/@${post[1]}/${post[2]}/${post[3]}`;
+  }
+
   if (platform === 'kakao_map' || platform === 'naver_map') {
     const url = trackingFreeUrl(parts);
     if (platform === 'kakao_map') {
@@ -223,7 +275,15 @@ export function normalizeShareUrl(raw: string | null | undefined): string {
       if (id) return `https://place.map.kakao.com/${id}`;
     } else {
       const id = matchPlaceId(NAVER_PLACE_PATTERNS, url);
-      if (id) return `https://map.naver.com/p/entry/place/${id}`;
+      if (id) {
+        const params = parseQuery(parts.query);
+        const coordinateKeys = ['lat', 'lng', 'y', 'x'];
+        const coordinates = coordinateKeys.flatMap((key) => {
+          const value = params.get(key);
+          return value ? [`${key}=${encodeURIComponent(value)}`] : [];
+        });
+        return `https://map.naver.com/p/entry/place/${id}${coordinates.length ? `?${coordinates.join('&')}` : ''}`;
+      }
     }
     return url;
   }
@@ -266,9 +326,32 @@ export interface SharedIntentInput {
   text?: string | null;
   webUrl?: string | null;
   meta?: { title?: string | null } | null;
+  /** 네이티브 공유 모듈이 본문에서 첫 링크를 골라 webUrl에도 넣는 경우. */
+  preferPlatformLink?: boolean;
 }
 
 export type ShareSource = 'instagram' | 'web' | 'text' | 'empty';
+
+export function publicShareTitle(value?: string | null): string | undefined {
+  const title = value?.replace(/\s+/g, ' ').trim();
+  if (!title) return undefined;
+  const withoutPlatform = title.replace(/\s+[|·–—-]\s+(?:instagram|youtube|tiktok|네이버 블로그|인스타그램|유튜브|틱톡)$/i, '');
+  if (/^(?:(?:instagram|youtube|tiktok|naver blog|인스타그램|유튜브|틱톡|네이버 블로그)(?:\s+사진\s+및\s+동영상)?|웹|공유한 링크)$/i.test(withoutPlatform)) return undefined;
+  return withoutPlatform.slice(0, 180);
+}
+
+export function analysisReceivedTime(timestamp: number, now = new Date()): string | undefined {
+  const received = new Date(timestamp);
+  if (!Number.isFinite(received.getTime()) || timestamp <= 0) return undefined;
+  const time = received.toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit', hour12: true });
+  if (received.toDateString() === now.toDateString()) return `오늘 ${time}`;
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  if (received.toDateString() === yesterday.toDateString()) return `어제 ${time}`;
+  const day = received.toLocaleDateString('ko-KR', {
+    year: received.getFullYear() === now.getFullYear() ? undefined : 'numeric', month: 'long', day: 'numeric',
+  });
+  return `${day} ${time}`;
+}
 
 export interface SharedPayload {
   /** 정규화된 링크. 없으면 null. */
@@ -284,6 +367,14 @@ export interface SharedPayload {
   hasCaption: boolean;
 }
 
+export function supportedShareLinks(text: string): string[] {
+  const links = [...text.matchAll(/(?:https?:\/\/|www\.)[^\s<>"']+/gi)]
+    .map(([link]) => link.replace(/[.,)\]]+$/, ''))
+    .filter((link) => detectSourcePlatform(link) !== 'web')
+    .map(normalizeShareUrl);
+  return [...new Set(links)];
+}
+
 /**
  * 공유 시트 값 → 추출 요청 입력.
  * - iOS: webUrl 이 채워지고 text 에 캡션+링크가 함께 올 수 있다.
@@ -292,9 +383,10 @@ export interface SharedPayload {
 export function parseSharedIntent(input: SharedIntentInput): SharedPayload {
   const sharedText = (input.text ?? '').trim();
   const webUrl = (input.webUrl ?? '').trim();
-  const candidate = webUrl || extractFirstUrl(sharedText) || '';
+  const platformLink = supportedShareLinks(sharedText)[0] ?? '';
+  const candidate = (input.preferPlatformLink && platformLink) || webUrl || platformLink || extractFirstUrl(sharedText) || '';
   const url = candidate ? normalizeShareUrl(candidate) : null;
-  const caption = stripUrls(sharedText);
+  const caption = stripUrls(sharedText) || stripUrls(input.meta?.title).slice(0, 300);
   const isInstagram = isInstagramUrl(url);
   const platform = detectSourcePlatform(url);
   const source: ShareSource = url ? (isInstagram ? 'instagram' : 'web') : caption ? 'text' : 'empty';
@@ -385,6 +477,21 @@ export function formatNumber(value: number): string {
 export function formatPrice(price: number | null | undefined): string {
   if (price === null || price === undefined) return '';
   return `${formatNumber(price)}원`;
+}
+
+export function pricedVenueMenus(menus: readonly MenuItem[]): { name: string; price: number }[] {
+  const byName = new Map<string, { name: string; price: number }>();
+  const conflicts = new Set<string>();
+  for (const { name: label, price } of menus) {
+    const name = label.trim();
+    const key = name.normalize('NFKC').replace(/\s+/g, '').toLowerCase();
+    if (!key || /^(대표메뉴|메뉴|가격|미확인|정보없음|없음|[-–—]+)$/.test(key)) continue;
+    if (typeof price !== 'number' || !Number.isSafeInteger(price) || price <= 0) continue;
+    const previous = byName.get(key);
+    if (!previous) byName.set(key, { name, price });
+    else if (previous.price !== price) conflicts.add(key);
+  }
+  return [...byName].filter(([key]) => !conflicts.has(key)).map(([, menu]) => menu);
 }
 
 export function parsePrice(raw: string | null | undefined): number | null {
@@ -523,6 +630,7 @@ export function buildPlacePayload(
   values: DraftFormValues,
   source: {
     sourceUrl?: string | null;
+    sourcePhotoUrl?: string | null;
     sourceText?: string | null;
     sourcePlatform?: string | null;
     /** AI 핵심 요약(있으면 장소와 함께 저장해 상세에서 다시 보여 준다). */
@@ -563,6 +671,7 @@ export function buildPlacePayload(
     lat: lat === 'invalid' ? null : lat,
     lng: lng === 'invalid' ? null : lng,
     source_url: source.sourceUrl ?? null,
+    ...(source.sourcePhotoUrl ? { source_photo_url: source.sourcePhotoUrl } : {}),
     source_text: source.sourceText ?? null,
     source_platform: platformForSave(source.sourcePlatform),
     coord_accuracy: values.coordAccuracy ?? (lat !== null && lng !== null ? 'manual' : null),

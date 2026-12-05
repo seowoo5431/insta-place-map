@@ -66,9 +66,10 @@ export class AnalysisBackgroundCoordinator {
     try { this.runtime?.cancelJob(localId); } catch { /* Server cancel and local input preservation remain independent. */ }
   }
   async deliverResult(job: AnalysisReview, title: string, body: string): Promise<boolean | null> {
-    if (!this.enabled || this.canceled.has(job.id) || job.savedPlaceId || job.canceledLocally || !job.remoteId || !['ready', 'needs_caption', 'error'].includes(job.status)) return false;
+    if (!this.enabled || this.canceled.has(job.id) || job.canceledLocally || !job.remoteId) return false;
+    if (job.status === 'saved' ? !job.result?.auto_save : !['ready', 'needs_caption', 'error'].includes(job.status)) return false;
     if (!this.runtime) return null; // Only absence permits the older JS notification emitter.
-    const status = job.status === 'ready' ? 'succeeded' : job.status === 'error' ? 'failed' : 'needs_caption';
+    const status = job.status === 'saved' ? 'auto_saved' : job.status === 'ready' ? 'succeeded' : job.status === 'error' ? 'failed' : 'needs_caption';
     try {
       const delivered = await this.runtime.deliverResult({ ownerKey: this.ownerKey, localId: job.id,
         remoteId: job.remoteId, attempts: job.attempts, status, title, body });

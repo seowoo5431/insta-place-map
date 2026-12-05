@@ -1,0 +1,1 @@
+ALTER TABLE places ADD COLUMN IF NOT EXISTS source_photo_url TEXT;

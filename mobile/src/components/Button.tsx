@@ -1,10 +1,10 @@
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, View, type StyleProp, type TextStyle } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import { PressableScale } from './PressableScale';
 import { colors, radius, spacing, typography } from '../theme';
 
-type Variant = 'primary' | 'secondary' | 'ghost' | 'danger';
+type Variant = 'primary' | 'honey' | 'secondary' | 'ghost' | 'danger';
 
 export interface ButtonProps {
   label: string;
@@ -15,6 +15,7 @@ export interface ButtonProps {
   disabled?: boolean;
   icon?: keyof typeof Ionicons.glyphMap | null;
   fullWidth?: boolean;
+  labelStyle?: StyleProp<TextStyle>;
 }
 
 /**
@@ -30,6 +31,7 @@ export function Button({
   disabled = false,
   icon = null,
   fullWidth = false,
+  labelStyle,
 }: ButtonProps) {
   const inactive = disabled || loading;
   const palette = PALETTE[variant];
@@ -56,15 +58,15 @@ export function Button({
         ) : icon ? (
           <Ionicons name={icon} size={size === 'sm' ? 15 : 17} color={palette.fg} />
         ) : null}
-        <Text style={[styles.label, { color: palette.fg }, size === 'sm' ? styles.labelSmall : null]}>{label}</Text>
+        <Text style={[styles.label, { color: palette.fg }, size === 'sm' ? styles.labelSmall : null, labelStyle]}>{label}</Text>
       </View>
     </PressableScale>
   );
 }
 
 const PALETTE: Record<Variant, { bg: string; fg: string; border: string }> = {
-  // 주 행동은 딥 차콜 채움 + 흰 글자(대비 15:1). 앰버는 배지·캐릭터에만 쓴다.
   primary: { bg: colors.primary, fg: colors.onPrimary, border: colors.primary },
+  honey: { bg: colors.accentSoft, fg: colors.ink, border: colors.accentSoft },
   secondary: { bg: colors.card, fg: colors.ink, border: colors.card },
   ghost: { bg: 'transparent', fg: colors.inkSoft, border: 'transparent' },
   danger: { bg: colors.dangerSoft, fg: colors.danger, border: colors.dangerSoft },

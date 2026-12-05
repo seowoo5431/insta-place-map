@@ -30,7 +30,8 @@ test('플랫폼별 버튼 글자', () => {
   assert.equal(sourceOpenLabel(INSTAGRAM, null), '인스타그램 게시물 보기');
   assert.equal(sourceOpenLabel('https://example.com/post', 'none'), '원본 링크 열기');
   // 모르는 출처 값은 주소를 본다.
-  assert.equal(sourceOpenLabel('https://youtu.be/abc123', 'threads'), '유튜브 영상 보기');
+  assert.equal(sourceOpenLabel('https://youtu.be/abc123', 'unknown-platform'), '유튜브 영상 보기');
+  assert.equal(sourceOpenLabel('https://www.threads.com/@a/post/123', 'threads'), '스레드 게시물 보기');
   assert.equal(SOURCE_OPEN_LABELS.instagram, '인스타그램 게시물 보기');
 });
 

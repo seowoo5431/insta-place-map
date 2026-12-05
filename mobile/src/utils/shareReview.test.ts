@@ -1,6 +1,34 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { formValuesForCandidate, formValuesFromDraft, singleLocatedCandidate } from './shareInput';
+import { formValuesForCandidate, formValuesFromDraft, recoverySearchQuery, shareLocationReviewMessage, singleLocatedCandidate } from './shareInput';
+
+test('공유 복구 검색은 주소 또는 근거가 있는 상호와 동네를 사용한다', () => {
+  const extract = { draft: { name: '어니언', region: '성수동' }, signals: { name_source: 'marker' } };
+  assert.equal(recoverySearchQuery(extract), '어니언 성수동');
+  assert.equal(recoverySearchQuery({ ...extract, draft: { ...extract.draft, address: '서울 성동구 아차산로9길 8' } }), '서울 성동구 아차산로9길 8');
+  assert.equal(recoverySearchQuery({ ...extract, signals: { name_source: 'fallback' } }), '');
+  assert.equal(recoverySearchQuery({ ...extract, draft: { name: '이름 미확인', region: '성수동' } }), '');
+});
+
+test('여러 장소와 주소가 있으면 복구 검색어를 임의로 고르지 않는다', () => {
+  const draft = { name: '어니언', address: '서울 성동구 아차산로9길 8' };
+  assert.equal(recoverySearchQuery({ draft, signals: { name_source: 'marker', multiple_addresses: true } }), '');
+  assert.equal(recoverySearchQuery({ draft, signals: { name_source: 'marker' }, candidates: [{ name: '다른 가게' }] }), '');
+  assert.equal(recoverySearchQuery(null), '');
+  assert.equal(recoverySearchQuery({ draft, signals: { name_source: 'marker', location_review_reason: 'address_conflict' } }), '');
+  assert.equal(recoverySearchQuery({ draft, signals: { name_source: 'marker', location_review_reason: 'multiple_matches' } }), '어니언');
+});
+
+test('장소 검토 안내가 주소 충돌·여러 장소·본문 제한·대략적 위치를 구분한다', () => {
+  const signals = { has_url: true, is_instagram: false, has_json_ld: false, fetched_source: 'web_og', text_length: 30, name_source: 'marker' };
+  const draft = { name: '어니언', coord_accuracy: 'approx' as const };
+  assert.match(shareLocationReviewMessage({ draft, signals: { ...signals, location_review_reason: 'address_conflict' } }, true) ?? '', /주소가 달라요/);
+  assert.match(shareLocationReviewMessage({ draft, signals: { ...signals, location_review_reason: 'multiple_matches' } }, true) ?? '', /이름이 비슷한 가게/);
+  assert.match(shareLocationReviewMessage({ draft, signals, candidates: [{ name: '다른 가게' }] }, false) ?? '', /후보가 여러 곳/);
+  assert.match(shareLocationReviewMessage({ draft, signals: { ...signals, fetched_source: 'web_blocked' } }, true) ?? '', /설명을 충분히 읽지 못했어요/);
+  assert.match(shareLocationReviewMessage({ draft, signals }, true) ?? '', /동네까지만/);
+  assert.equal(shareLocationReviewMessage({ draft, signals }, false), null);
+});
 
 const previous = () => formValuesFromDraft({ name: '이전 가게', region: '이전 동네', address: '이전 주소', lat: 37.5, lng: 127, coord_accuracy: 'exact', note: '직접 쓴 메모' });
 

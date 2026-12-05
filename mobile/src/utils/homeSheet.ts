@@ -1,8 +1,8 @@
 /**
  * 홈 지도 하단 시트의 3단계 상태 전이 (순수 함수).
  *
- * - `min`: 지도만 크게 보기. 손잡이 + `저장 N` + `+ 담기` 한 줄만 남는다.
- * - `peek`: 요약 두 곳 미리보기(기본).
+ * - `min`: 기본 화면. 저장 개수와 지도 도구만 남긴다.
+ * - `peek`: 요약 두 곳 미리보기.
  * - `open`: 62% 펼친 목록.
  *
  * 손가락 드래그는 아래로 `open → peek → min`, 위로 `min → peek → open` 한 단계씩.
@@ -19,6 +19,15 @@ export const SHEET_SWIPE_THRESHOLD = 28;
 export const SHEET_OPEN_PERCENT = 62;
 
 export type SwipeIntent = 'down' | 'up' | 'none';
+
+export function placeSheetSwipe(expanded: boolean, dy: number, velocity: number): 'expand' | 'collapse' | 'dismiss' | 'settle' {
+  const threshold = Math.abs(dy) >= 12 && Math.abs(velocity) >= 0.65 && Math.sign(velocity) === Math.sign(dy)
+    ? 11 : SHEET_SWIPE_THRESHOLD;
+  const direction = swipeIntent(dy, threshold);
+  if (direction === 'down') return expanded ? 'collapse' : 'dismiss';
+  if (direction === 'up' && !expanded) return 'expand';
+  return 'settle';
+}
 
 /** 세로 이동량으로 스와이프 방향을 정한다. 문턱값 이하는 `none`. */
 export function swipeIntent(dy: number, threshold: number = SHEET_SWIPE_THRESHOLD): SwipeIntent {

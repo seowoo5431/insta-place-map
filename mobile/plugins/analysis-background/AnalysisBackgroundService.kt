@@ -27,7 +27,7 @@ class AnalysisBackgroundService : Service() {
       AnalysisState.channels(this)
       val notification = AnalysisState.builder(this, AnalysisState.ONGOING_CHANNEL)
         .setSmallIcon(android.R.drawable.ic_dialog_map).setContentTitle("장소를 찾고 있어요")
-        .setContentText("완료되면 알려드려요. 최대 10분 동안 확인하며 장소는 자동 저장하지 않아요.")
+        .setContentText("분석이 끝나면 결과를 알려드려요.")
         .setOngoing(true).setOnlyAlertOnce(true).setCategory(android.app.Notification.CATEGORY_PROGRESS).build()
       if (Build.VERSION.SDK_INT >= 29) startForeground(AnalysisState.ONGOING_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
       else startForeground(AnalysisState.ONGOING_ID, notification)
@@ -124,17 +124,47 @@ class AnalysisBackgroundService : Service() {
     if (!active(job)) return
     val server = result.getString("status")
     if (server !in setOf("succeeded", "failed", "canceled")) return
-    val status = if (server == "succeeded" && result.optJSONObject("result")?.optBoolean("seek_text") == true) "needs_caption" else server
+    val extracted = result.optJSONObject("result")
     val saved = !result.isNull("saved_place_id") && result.optString("saved_place_id").isNotBlank()
+    val auto = extracted?.optString("auto_save").orEmpty()
+    val status = when {
+      saved && auto.isNotBlank() -> "auto_saved"
+      server == "succeeded" && extracted?.optBoolean("seek_text") == true -> "needs_caption"
+      else -> server
+    }
     val attempts = result.optInt("attempts", 0)
-    val title = when (status) { "needs_caption" -> "캡션이 더 필요해요"; "failed" -> "장소 찾기를 완료하지 못했어요"; else -> "장소 찾기가 끝났어요" }
-    val body = when (status) { "needs_caption" -> "캡션을 붙여 넣어 다시 찾아보세요."; "failed" -> "앱에서 결과를 확인하고 다시 시도해 주세요."; else -> "후보를 확인하고 원하는 장소를 저장해 주세요." }
+    val title = when (status) {
+      "needs_caption", "failed" -> "장소를 저장하지 못했어요"
+      "auto_saved" -> if (auto == "existing") "이미 담은 장소예요" else "장소를 담았어요"
+      else -> "장소 후보를 찾았어요"
+    }
+    val body = when (status) {
+      "needs_caption" -> reviewMessage(extracted)
+      "failed" -> "링크를 분석하는 중 문제가 생겼어요. 다시 시도하거나 가게를 검색해 주세요."
+      "auto_saved" -> extracted?.optJSONObject("saved")?.optString("name") ?: "내 지도에서 확인해 보세요."
+      else -> "가게명과 위치를 확인한 뒤 저장해 주세요."
+    }
     synchronized(AnalysisState.lock) {
       if (!active(job)) return
       // JS owns retry submission. Wait for its new attempt rather than consuming the old result.
       if (!saved && server != "canceled" && attempts < job.minAttempts) return
-      AnalysisState.deliver(this, job.owner, job.localId, id, attempts, status, title, body, saved || server == "canceled")
+      AnalysisState.deliver(this, job.owner, job.localId, id, attempts, status, title, body,
+        (saved && status != "auto_saved") || server == "canceled")
       remove(job)
+    }
+  }
+  private fun reviewMessage(result: JSONObject?): String {
+    val signals = result?.optJSONObject("signals")
+    val source = signals?.optString("fetched_source").orEmpty()
+    return when {
+      signals?.optString("location_review_reason") == "address_conflict" -> "게시물 주소와 지도 주소가 달라요. 실제 주소를 확인해 주세요."
+      signals?.optString("location_review_reason") == "map_conflict" -> "공유 링크와 지도 검색이 서로 다른 장소를 가리켜요."
+      signals?.optString("location_review_reason") == "multiple_matches" -> "지도에서 이름이 비슷한 가게를 여러 곳 찾았어요. 동네나 주소로 검색해 주세요."
+      signals?.optBoolean("multiple_addresses") == true || (result?.optJSONArray("candidates")?.length() ?: 0) > 0 -> "게시물에서 장소 후보가 여러 곳 발견됐어요. 원하는 곳의 주소를 확인해 주세요."
+      source.endsWith("_blocked") || source.endsWith("_partial") ||
+        (signals?.optBoolean("has_url") == true && signals.optInt("text_length") == 0) -> "게시물 설명을 충분히 읽지 못했어요. 설명을 추가하거나 가게를 검색해 주세요."
+      result?.optJSONObject("draft")?.optString("coord_accuracy") == "approx" -> "동네까지만 찾았어요. 검색에서 가게의 정확한 주소를 골라 주세요."
+      else -> "정확한 가게 위치를 찾지 못했어요. 가게명이나 주소로 검색해 주세요."
     }
   }
   private fun request(job: AnalysisJob, suffix: String, body: JSONObject?): JSONObject {

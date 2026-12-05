@@ -18,13 +18,15 @@ import difflib
 import html
 import json
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from functools import partial
 from typing import Any
-from urllib.parse import parse_qsl, unquote, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, unquote, unquote_plus, urlencode, urlsplit, urlunsplit
 
 from . import ai_extractor, geocode
 from .ai_summary import build_ai_summary
 from .geocode import normalize_region
+from .venue_photos import venue_address_key
 
 TAG_VOCAB = [
     "혼밥", "데이트", "디저트", "가성비", "분위기", "조용한", "야경", "웨이팅",
@@ -105,7 +107,7 @@ EMOJI_PATTERN = re.compile(
 # 캡션에서 가게 소개 줄을 여는 표식. 📍·🏠·📌·🗺️·▪️·•·▶ 모두 같은 역할이라 한 표로 본다.
 MARKER_SYMBOLS = "📍📌🏠🏡🗺⭐🌟✨🔹🔸▫▪•◦※▶▸►→➡✔✅☑"
 MARKER_PATTERN = re.compile(rf"^\s*(?:[{MARKER_SYMBOLS}]|[-–—]\s|>\s)\s*")
-HASHTAG_PATTERN = re.compile(r"#([0-9A-Za-z가-힣_]+)")
+HASHTAG_PATTERN = re.compile(r"#(\w+)")
 MENTION_PATTERN = re.compile(r"@[A-Za-z0-9._]+")
 URL_PATTERN = re.compile(r"https?://\S+")
 
@@ -152,7 +154,7 @@ ADDRESS_PATTERNS = [
     # 도로명 주소: "서울 성동구 성수이로 78", "경기 성남시 분당구 판교역로 235"
     re.compile(rf"((?:{_SIDO}){_DISTRICT_PART}\s+[가-힣0-9]{{2,15}}(?:로|길)\s*\d{{1,5}}(?:-\d{{1,5}})?)"),
     # 지번 주소: "서울 마포구 연남동 123-4"
-    re.compile(rf"((?:{_SIDO}){_DISTRICT_PART}\s+[가-힣]{{1,10}}(?:동|읍|면)\s*\d{{1,5}}(?:-\d{{1,5}})?)"),
+    re.compile(rf"((?:{_SIDO}){_DISTRICT_PART}\s+[가-힣]{{1,10}}(?:동|읍|면)\s*(?:\d{{1,4}}가\s*)?\d{{1,5}}(?:-\d{{1,5}})?)(?![\d가])"),
 ]
 PRICE_PATTERN = re.compile(
     r"([가-힣A-Za-z0-9][가-힣A-Za-z0-9 \t·&+()]{0,18}?)[ \t]*[:·\-]?[ \t]*"
@@ -231,6 +233,10 @@ SOURCE_LABELS: dict[str, str] = {
     "kakao_map": "카카오맵",
     "naver_map": "네이버 지도",
     "tiktok": "틱톡",
+    "facebook": "페이스북",
+    "threads": "스레드",
+    "x": "X",
+    "google_map": "구글 지도",
     "web": "웹",
     "none": "직접 입력",
 }
@@ -240,9 +246,13 @@ SOURCE_HOSTS: dict[str, tuple[str, ...]] = {
     "instagram": ("instagram.com", "instagr.am"),
     "youtube": ("youtube.com", "youtu.be", "youtube-nocookie.com"),
     "naver_blog": ("blog.naver.com", "blog.me"),
-    "kakao_map": ("place.map.kakao.com", "map.kakao.com", "kakaomap.com"),
+    "kakao_map": ("place.map.kakao.com", "map.kakao.com", "kakaomap.com", "kko.to"),
     "naver_map": ("map.naver.com", "place.naver.com", "naver.me", "map.naver.me"),
     "tiktok": ("tiktok.com",),
+    "facebook": ("facebook.com", "fb.watch"),
+    "threads": ("threads.net", "threads.com"),
+    "x": ("x.com", "twitter.com"),
+    "google_map": ("maps.app.goo.gl", "maps.google.com"),
 }
 
 # 응답(`source_platform`)에 쓰는 값. `none`은 링크 없이 캡션만 준 경우다.
@@ -283,13 +293,18 @@ def detect_source_platform(url: str | None) -> str:
     if raw.lower().startswith("kakaomap://"):
         return "kakao_map"
     try:
-        host = _bare_host(urlsplit(_with_scheme(raw)).netloc)
+        parts = urlsplit(_with_scheme(raw))
+        host = _bare_host(parts.netloc)
     except ValueError:
         return "web"
     if not host:
         return "web"
     if host == "blog.me":
         return "naver_blog"
+    if (host == "google.com" and re.match(r"^/maps(?:/|$)", parts.path)) or (
+        host == "goo.gl" and parts.path.startswith("/maps/")
+    ):
+        return "google_map"
     for platform, hosts in SOURCE_HOSTS.items():
         if any(host == candidate or host.endswith("." + candidate) for candidate in hosts):
             return platform
@@ -493,9 +508,20 @@ def normalize_source_url(url: str | None) -> str:
         return normalize_youtube_url(raw)
     if platform == "naver_blog":
         return normalize_naver_blog_url(raw)
+    if platform == "tiktok":
+        post = _tiktok_post_path(raw)
+        if post:
+            return f"https://www.tiktok.com{post}"
     if platform in ("kakao_map", "naver_map"):
         return normalize_map_url(raw)
     return _clean_url(raw)
+
+
+def _tiktok_post_path(url: str) -> str | None:
+    if detect_source_platform(url) != "tiktok":
+        return None
+    path = urlsplit(_with_scheme(url)).path.rstrip("/")
+    return path if re.fullmatch(r"/@[A-Za-z0-9_.]+/(?:video|photo)/\d+", path) else None
 
 
 # --------------------------------------------------------------------------- #
@@ -636,10 +662,9 @@ def _from_json_ld_object(obj: dict[str, Any], type_names: list[str]) -> dict[str
     }
 
 
-def parse_json_ld(page: str) -> dict[str, Any] | None:
-    """`application/ld+json`에서 Restaurant·LocalBusiness·Place 정보를 읽는다."""
+def _public_json_ld(page: str) -> Iterator[dict[str, Any]]:
     if not page:
-        return None
+        return
     for match in re.finditer(
         r'<script[^>]+type\s*=\s*["\']application/ld\+json["\'][^>]*>(.*?)</script>', page, re.I | re.S
     ):
@@ -647,18 +672,22 @@ def parse_json_ld(page: str) -> dict[str, Any] | None:
         if not raw:
             continue
         try:
-            data = json.loads(raw)
+            yield from _iter_json_ld_objects(json.loads(raw))
         except json.JSONDecodeError:
             continue
-        for obj in _iter_json_ld_objects(data):
-            types = obj.get("@type")
-            type_list = types if isinstance(types, list) else [types]
-            names = [str(item).strip().lower() for item in type_list if item]
-            if not any(name in JSON_LD_CATEGORIES for name in names):
-                continue
-            found = _from_json_ld_object(obj, names)
-            if found:
-                return found
+
+
+def parse_json_ld(page: str) -> dict[str, Any] | None:
+    """`application/ld+json`에서 Restaurant·LocalBusiness·Place 정보를 읽는다."""
+    for obj in _public_json_ld(page):
+        types = obj.get("@type")
+        type_list = types if isinstance(types, list) else [types]
+        names = [str(item).strip().lower() for item in type_list if item]
+        if not any(name in JSON_LD_CATEGORIES for name in names):
+            continue
+        found = _from_json_ld_object(obj, names)
+        if found:
+            return found
     return None
 
 
@@ -717,7 +746,73 @@ def _parse_meta_tags(page: str) -> dict[str, str]:
     return meta
 
 
-def fetch_page_meta(url: str) -> dict[str, Any]:
+_POST_IMAGE_DOMAINS = {
+    "instagram": ("cdninstagram.com", "fbcdn.net"),
+    "facebook": ("fbcdn.net",),
+    "threads": ("cdninstagram.com", "fbcdn.net"),
+    "youtube": ("ytimg.com",),
+    "tiktok": ("tiktokcdn.com", "tiktokcdn-us.com", "ibytedtos.com"),
+    "naver_blog": ("pstatic.net",),
+    "x": ("twimg.com",),
+}
+
+
+def public_post_photo(value: str | None, platform: str) -> str | None:
+    """해당 플랫폼의 이미지 CDN 주소만 사용한다. 앱에서도 HTTPS로만 연다."""
+    if not value or len(value) > 4096 or any(char.isspace() for char in value):
+        return None
+    try:
+        parts = urlsplit(value)
+        host = (parts.hostname or "").lower()
+        if parts.scheme != "https" or parts.username or parts.password or parts.port not in (None, 443):
+            return None
+    except ValueError:
+        return None
+    if not parts.path or re.search(r"(?:avatar|profile_image|default_avatar|logo)", parts.path, re.I):
+        return None
+    return value if any(host == root or host.endswith(f".{root}") for root in _POST_IMAGE_DOMAINS.get(platform, ())) else None
+
+
+def is_public_post_reference(url: str | None, platform: str) -> bool:
+    if not url or platform not in _POST_IMAGE_DOMAINS:
+        return False
+    try:
+        parts = urlsplit(url)
+        if parts.scheme != "https" or parts.username or parts.password or parts.port not in (None, 443):
+            return False
+    except ValueError:
+        return False
+    if detect_source_platform(url) != platform:
+        return False
+    if platform == "youtube":
+        return bool(youtube_video_id(url))
+    if platform == "tiktok":
+        return bool(_tiktok_post_path(url))
+    patterns = {
+        "instagram": r"^/(?:p|reel|tv)/[\w-]+/?$",
+        "threads": r"/post/[\w-]+",
+        "x": r"/status/\d+",
+        "facebook": r"/(?:posts|reel|videos)/[^/]+|/(?:permalink\.php|watch|photo)(?:/|$)",
+        "naver_blog": r"/[^/]+/\d+/?$|/PostView\.naver$",
+    }
+    return bool(re.search(patterns[platform], parts.path))
+
+
+def refresh_public_post_photo(url: str, platform: str) -> str | None:
+    if not is_public_post_reference(url, platform) or geocode.provider_setting() == "offline":
+        return None
+    result = fetch_page_meta(url, follow_redirects=False)
+    if result.get("ok") or result.get("reason") == "thin_meta":
+        photo = public_post_photo((result.get("meta") or {}).get("og:image"), platform)
+        if photo:
+            return photo
+    if platform == "youtube" and (video_id := youtube_video_id(url)):
+        oembed = fetch_youtube_oembed(f"https://www.youtube.com/watch?v={video_id}")
+        return public_post_photo(oembed.get("thumbnail_url"), platform) if oembed.get("ok") else None
+    return None
+
+
+def fetch_page_meta(url: str, *, follow_redirects: bool = True) -> dict[str, Any]:
     """공개 페이지 메타를 가져온다. 실패해도 예외를 던지지 않는다."""
     try:
         from ..http_retry import get_with_retry  # 일시 오류(전송·5xx)만 짧게 재시도한다.
@@ -732,7 +827,7 @@ def fetch_page_meta(url: str) -> dict[str, Any]:
                 "Accept-Language": "ko-KR,ko;q=0.9",
             },
             timeout=6.0,
-            follow_redirects=True,
+            follow_redirects=follow_redirects,
         )
     except Exception as exc:  # noqa: BLE001 - 네트워크 실패는 정상 흐름의 일부
         return {"ok": False, "reason": "network", "detail": str(exc)[:120], "meta": {}, "html": ""}
@@ -841,6 +936,29 @@ def _caption_from_description(description: str) -> str:
     return text.strip().strip('"“”`').strip()
 
 
+def _instagram_public_caption(page: str, url: str) -> str:
+    """공개 HTML에 같은 게시물의 구조화 본문이 있으면 설명보다 먼저 읽는다."""
+    post = INSTAGRAM_URL_PATTERN.match(url)
+    if not post:
+        return ""
+    for obj in _public_json_ld(page):
+        types = obj.get("@type")
+        kinds = types if isinstance(types, list) else [types]
+        if not any(kind in ("SocialMediaPosting", "VideoObject") for kind in kinds):
+            continue
+        links = (obj.get("url"), obj.get("@id"), obj.get("mainEntityOfPage"))
+        if not any(
+            (match := INSTAGRAM_URL_PATTERN.match(link)) and match.group(1) == post.group(1)
+            for link in links if isinstance(link, str)
+        ):
+            continue
+        for field in ("articleBody", "caption", "description"):
+            caption = obj.get(field)
+            if isinstance(caption, str) and caption.strip():
+                return caption.strip()[:4000]
+    return ""
+
+
 # --------------------------------------------------------------------------- #
 # 1-B. 출처별 본문 다듬기 (유튜브·블로그·지도·웹)
 # --------------------------------------------------------------------------- #
@@ -911,7 +1029,7 @@ def _name_from_title_segments(text: str) -> tuple[str | None, str | None]:
         segment = re.split(r"\d[\d,]*\s*원", segment)[0].strip()
         if region is None:
             for district, position in geocode.find_districts(segment):
-                if position == 0:
+                if position == 0 and re.match(rf"^{re.escape(district)}(?:[\s,:·-]|$)", segment):
                     region = normalize_region(district)
                     segment = segment[len(district):].strip(" -,:·")
                     break
@@ -1054,6 +1172,28 @@ def _name_similarity(left: str, right: str) -> float:
 PlaceSearcher = Callable[..., dict[str, Any]]
 
 
+def matches_place_address(address: str, match: dict[str, Any]) -> bool:
+    """도로명·지번 주소의 공백 차이만 허용해 다른 건물 번호와 구분한다."""
+    normalized = "".join(address.split())
+    return bool(normalized) and any(
+        normalized == "".join(str(match.get(field) or "").split())
+        for field in ("road_address", "address")
+    )
+
+
+def match_shared_place(
+    name: str, region: str | None, address: str | None, *, searcher: PlaceSearcher | None = None
+) -> dict[str, Any] | None:
+    """게시물에 적힌 주소가 있으면 같은 주소의 검색 결과만 먼저 비교한다."""
+    if address:
+        matched = ai_extractor.match_place(
+            name, address, searcher=searcher, accept=lambda item: matches_place_address(address, item)
+        )
+        if matched and matched.get("verified_for_auto_save"):
+            return matched
+    return ai_extractor.match_place(name, region, searcher=searcher)
+
+
 def _confirm_place(
     name: str | None,
     region: str | None,
@@ -1107,6 +1247,14 @@ def _strip_noise(text: str) -> str:
     return "\n".join(cleaned)
 
 
+_PROMOTION_LINE = re.compile(
+    r"^\s*(?:[#\[\(\s]*(?:유료\s*광고|광고|협찬|제품\s*제공|체험단)\s*[\]\)]?\s*$"
+    r"|(?:이\s*(?:글|영상|게시물)(?:은|에는)\s*)?(?:유료\s*광고|협찬|제품\s*제공)[을를]?\s*(?:포함|받아|통해)"
+    r"|(?:좋아요|구독|팔로우|알림\s*설정)(?:와|과|도|를)?\s*(?:부탁|눌러|해\s*주세요)"
+    r"|(?:이벤트|쿠폰)\s*(?:참여|응모|받기|다운로드))"
+)
+
+
 def _hashtags(text: str) -> list[str]:
     return [match.group(1) for match in HASHTAG_PATTERN.finditer(text)]
 
@@ -1136,7 +1284,10 @@ def _hashtag_hints(hashtags: list[str]) -> dict[str, Any]:
     details: list[str] = []
     names: list[str] = []
     for raw in hashtags:
-        tag = re.sub(r"[^0-9A-Za-z가-힣]", "", raw or "")
+        # 한국어 지명 휴리스틱에 맞지 않는 태그를 잘라 다른 상호로 바꾸지 않는다.
+        if not re.fullmatch(r"[0-9A-Za-z가-힣_]+", raw):
+            continue
+        tag = raw.replace("_", "")
         if len(tag) < 2:
             continue
         region, rest = _region_from_hashtag(tag)
@@ -1158,7 +1309,7 @@ def _hashtag_hints(hashtags: list[str]) -> dict[str, Any]:
         if any(word in rest for word in GENERIC_NAME_WORDS):
             continue
         name = _valid_name(rest)
-        if not name or " " in name or _looks_like_sentence(name):
+        if not name or not re.search(r"[가-힣]", name) or " " in name or _looks_like_sentence(name):
             continue
         if name not in names:
             names.append(name)
@@ -1206,7 +1357,11 @@ def _valid_name(candidate: str | None) -> str | None:
         return None
     if ":" in name or "：" in name:
         return None
-    if name.lower() in {"instagram", "인스타그램", "오늘의 맛집"}:
+    generic = {"instagram", "인스타그램", "오늘의맛집", "youtube", "유튜브", "tiktok", "틱톡", "facebook",
+               "페이스북", "threads", "스레드", "twitter", "트위터", "contact", "contact-contact", "지하철", "구글지도",
+               "googlemaps", "seoul", "seongsu", "seongsudong", "hongdae", "itaewon", "busan", "jeju"}
+    compact = re.sub(r"\s+", "", name).lower()
+    if compact in generic or name in MARKER_BODY_STOPWORDS or _known_region(name) or re.fullmatch(_SIDO, name):
         return None
     # "https"·"www.youtube.com"처럼 URL 조각이 이름으로 올라오는 경우를 막는다.
     if URL_TOKEN.match(name):
@@ -1239,6 +1394,7 @@ def _marker_bodies(text: str) -> list[str]:
     bodies: list[str] = []
     for raw_line in (text or "").splitlines():
         line = _squash(HASHTAG_PATTERN.sub(" ", raw_line))
+        line = re.sub(r"^\d{1,2}:\d{2}(?::\d{2})?\s*", "", line)
         if not line or not MARKER_PATTERN.match(line):
             continue
         body = _squash(_clean_emoji(MARKER_PATTERN.sub("", line)))
@@ -1257,7 +1413,7 @@ def _known_region(value: str | None) -> str | None:
     return None
 
 
-def _name_from_marker(text: str) -> tuple[str | None, str | None, str | None]:
+def _marker_places(text: str) -> Iterator[tuple[str | None, str | None, str | None]]:
     """📍 같은 마커로 시작하는 줄에서 (가게명, 지역, 주소).
 
     주소가 줄에 함께 있으면 주소를 떼어 내고 남은 글자를 가게명으로 본다.
@@ -1296,13 +1452,18 @@ def _name_from_marker(text: str) -> tuple[str | None, str | None, str | None]:
                 break
         body = _squash(body).strip(" -·/|,")
         if quoted_name and not body:
-            return quoted_name, region_hint, address_hint
+            yield quoted_name, region_hint, address_hint
+            continue
         if body in MARKER_BODY_STOPWORDS:
             continue
         name = _valid_name(body)
         if name and not _looks_like_sentence(name):
-            return name, region_hint, address_hint
-    return None, None, address_hint
+            yield name, region_hint, address_hint
+    yield None, None, address_hint
+
+
+def _name_from_marker(text: str) -> tuple[str | None, str | None, str | None]:
+    return next(_marker_places(text))
 
 
 def _name_from_label(text: str) -> str | None:
@@ -1436,8 +1597,8 @@ def _collect_name_candidates(
 
     hint_name, hint_region, _hint_source = platform_hint
     add(hint_name, hint_region, "platform_hint", 0.7)
-    marker_name, marker_region, _marker_address = _name_from_marker(raw_text)
-    add(marker_name, marker_region, "marker", 0.95)
+    for marker_name, marker_region, _marker_address in _marker_places(raw_text):
+        add(marker_name, marker_region, "marker", 0.95)
     add(_name_from_label(body), None, "label", 0.9)
     bracket_name, bracket_region = _name_from_bracket(body)
     add(bracket_name, bracket_region, "bracket", 0.85)
@@ -1504,33 +1665,48 @@ MENU_PRICE_NO_WON = re.compile(
 )
 
 
-def _menus_from(text: str) -> list[dict[str, Any]]:
+def _menus_from(text: str, *, priced_only: bool = False) -> list[dict[str, Any]]:
     menus: list[dict[str, Any]] = []
     seen: set[str] = set()
+    conflicting: set[str] = set()
 
     def add(raw_name: str, price: int | None) -> None:
+        if priced_only and price is None:
+            return
         name = MENU_NAME_PREFIX.sub("", _squash(raw_name)).strip(" ·-/|:,")
         if not name or len(name) < 2:
             return
-        if re.search(r"(년|월|일|시|분|명|개|likes|comments|좋아요|댓글|팔로우)", name, re.I):
+        if re.search(r"(?:likes|comments|좋아요|댓글|팔로우|할인|쿠폰|배송비|입장료|영업시간|웨이팅|예약금)", name, re.I):
+            return
+        if re.search(r"\d+\s*(?:년|월|일|시|분|명|개)(?:\s|$)", name):
             return
         if re.fullmatch(r"[\d\-\s.,]+", name):  # 전화번호/날짜/좋아요 수
             return
         if name in ("가격", "메뉴", "금액", "판매가", "대표", "추천", "시그니처", "영업시간", "영업", "주소", "위치"):
             return
-        key = name.lower()
+        if priced_only and (name.endswith(("예요", "이에요", "입니다", "했어요", "있어요", "합니다")) or
+                            re.search(r"(?:할인|쿠폰|이벤트|총액|이상 구매)", name)):
+            return
+        key = name.casefold()
         if key in seen:
+            if priced_only and any(menu["name"].casefold() == key and menu["price"] != price for menu in menus):
+                conflicting.add(key)
             return
         seen.add(key)
         menus.append({"name": name, "price": price})
 
     # (a) "이름 12,000원" 패턴
     for match in PRICE_PATTERN.finditer(text):
+        if not re.search(r"(?:₩|￦|원\s*$|won\s*$|KRW\s*$)", match.group(), re.I):
+            continue
         raw_price = int(match.group(2).replace(",", ""))
         if not 1_000 <= raw_price <= 300_000:
             continue
         # "영업 3,000일째"·"3,000명 한정"처럼 가격이 아닌 숫자
-        if text[match.end(): match.end() + 1] in ("일", "월", "년", "시", "분", "명", "개", "번", "째"):
+        tail = text[match.end():]
+        if tail[:1] in ("일", "월", "년", "시", "분", "명", "개", "번", "째") or (
+            priced_only and re.match(r"\s*(?:부터|이상|이하|대\b|~|～)", tail)
+        ):
             continue
         add(match.group(1), raw_price)
 
@@ -1538,9 +1714,10 @@ def _menus_from(text: str) -> list[dict[str, Any]]:
     label = re.search(r"^[\s>·\-]*(?:추천\s*메뉴|대표\s*메뉴|오늘의\s*메뉴|메뉴|시그니처|MENU)\s*[:：]\s*(.+)$", text, re.I | re.M)
     if label:
         chunk = label.group(1)
-        for part in re.split(r"[·,/|\n]", chunk):
+        # 천 단위 쉼표를 메뉴 구분자로 쓰지 않는다.
+        for part in re.split(r"[·/|\n]|(?<!\d),|,(?!\d)", chunk):
             candidate = _squash(part)
-            priced = PRICE_PATTERN.search(candidate)
+            priced = PRICE_PATTERN.fullmatch(candidate) if priced_only else PRICE_PATTERN.search(candidate)
             if priced:
                 price = int(priced.group(2).replace(",", ""))
                 if 1_000 <= price <= 300_000:
@@ -1556,13 +1733,24 @@ def _menus_from(text: str) -> list[dict[str, Any]]:
             add(candidate, None)
 
     # (c) 메뉴 라벨이 있을 때만 `아메리카노 5,500`처럼 "원"을 뺀 가격을 받는다.
-    if label:
+    if label and not priced_only:
         for match in MENU_PRICE_NO_WON.finditer(text):
             price = int(match.group(2).replace(",", ""))
             if 1_000 <= price <= 300_000:
                 add(match.group(1), price)
 
-    return menus[:5]
+    return [menu for menu in menus if menu["name"].casefold() not in conflicting][:5]
+
+
+def stored_post_menus(place: dict[str, Any]) -> list[dict[str, Any]]:
+    """예전 저장본도 게시물 텍스트에 같은 이름·가격이 있는 메뉴만 보여 준다."""
+    menus = place.get("menus") or []
+    if detect_source_platform(place.get("source_url")) not in _POST_IMAGE_DOMAINS:
+        return menus
+    evidence = _menus_from(place.get("source_text") or "", priced_only=True)
+    confirmed = {(menu["name"].casefold(), menu["price"]) for menu in evidence}
+    return [menu for menu in menus if isinstance(menu, dict) and isinstance(menu.get("name"), str)
+            and (menu["name"].strip().casefold(), menu.get("price")) in confirmed]
 
 
 def _tags_from(text: str, hashtags: list[str], category: str) -> list[str]:
@@ -1684,6 +1872,19 @@ def _address_from(text: str) -> str | None:
     return _full_address(text) or _labeled_address(text)
 
 
+def _naver_search_target(url: str) -> tuple[str, str] | None:
+    parsed = urlsplit(url)
+    path = re.fullmatch(r"/(?:p/)?search/([^/]+)/?", parsed.path)
+    if parsed.netloc != "map.naver.com" or not path:
+        return None
+    query = _squash(unquote(path[1]))
+    address = _full_address(query)
+    if not address or not query.endswith(f" {address}"):
+        return None
+    name = _valid_name(query[: -len(address)].strip())
+    return (name, address) if name else None
+
+
 def _station_from(text: str) -> dict[str, str | None]:
     """"2호선 성수역 3번 출구" 같은 지하철 정보를 찾는다."""
     for match in STATION_PATTERN.finditer(text):
@@ -1774,6 +1975,7 @@ def extract_place(
     `allow_ai=False`면 보완하지 않는다(이미 비전으로 읽은 캡처 등).
     """
     fetcher = fetcher or fetch_page_meta
+    naver_searcher = searcher or partial(geocode.search_places, setting="naver", allow_network=allow_network)
     searcher = searcher or geocode.search_places
     # oEmbed는 직접 주입한 함수가 있거나, 네트워크가 허용된 설정에서만 부른다.
     # `GEOCODE_PROVIDER=offline`(테스트·CI)이면 메타 요청조차도 하지 않는 규칙을 지킨다.
@@ -1790,6 +1992,7 @@ def extract_place(
     # 좌표는 원본 링크의 쿼리에만 있을 수 있으므로 정규화 전 링크도 함께 본다.
     reference = _merge_reference(place_reference(raw_url), place_reference(source_url))
     raw_text = (text or "").strip()
+    naver_target = _naver_search_target(source_url) if source_url and platform == "naver_map" else None
 
     fetched_source = "none"
     meta: dict[str, str] = {}
@@ -1797,19 +2000,26 @@ def extract_place(
     resolved: dict[str, Any] | None = None
     oembed: dict[str, Any] | None = None
 
-    if source_url:
+    if naver_target:
+        raw_text = raw_text or "\n".join(naver_target)
+        fetched_source = "map_search_link"
+    elif source_url:
         fetch_result = fetcher(source_url) or {}
         meta = fetch_result.get("meta") or {}
         page = fetch_result.get("html") or ""
         final_url = (fetch_result.get("final_url") or "").strip()
         if final_url:
-            # naver.me 같은 단축 링크가 다른 출처로 풀리면 그 출처로 다시 읽는다.
+            # 지도 단축 링크는 같은 플랫폼으로 풀려도 최종 링크의 장소 ID를 읽는다.
             expanded = detect_source_platform(final_url)
-            if expanded not in ("none", "web") and expanded != platform:
+            expanded_map = expanded in ("kakao_map", "naver_map", "google_map") and not reference.get("canonical_place_key")
+            expanded_tiktok = expanded == "tiktok" and _tiktok_post_path(final_url)
+            if expanded not in ("none", "web") and (expanded != platform or expanded_map or expanded_tiktok):
                 platform = expanded
                 source_label = SOURCE_LABELS.get(platform, SOURCE_LABELS["web"])
                 source_url = normalize_source_url(final_url)
                 reference = _merge_reference(reference, place_reference(final_url))
+                if platform == "naver_map":
+                    naver_target = _naver_search_target(source_url)
         ok = bool(fetch_result.get("ok"))
         description = (
             meta.get("og:description") or meta.get("twitter:description") or meta.get("description") or ""
@@ -1818,7 +2028,14 @@ def extract_place(
         json_ld = parse_json_ld(page)
 
         if platform == "instagram":
-            if ok and description:
+            full_caption = (
+                _instagram_public_caption(page, source_url)
+                if ok or fetch_result.get("reason") == "thin_meta" else ""
+            )
+            if full_caption:
+                raw_text = (raw_text + "\n" + full_caption).strip()
+                fetched_source = "instagram_structured"
+            elif ok and description:
                 raw_text = (raw_text + "\n" + _caption_from_description(description)).strip()
                 fetched_source = "instagram_og"
             else:
@@ -1855,6 +2072,31 @@ def extract_place(
             else:
                 fetched_source = "naver_blog_blocked"
                 warnings.append("네이버 블로그 본문을 읽지 못했어요. 글 제목이나 본문을 붙여넣으면 더 정확해져요.")
+        elif platform in ("tiktok", "facebook", "threads", "x"):
+            # 프로필 제목·작성자 이름을 장소로 쓰지 않고 게시물의 공개 설명만 분석한다.
+            post_available = ok and (platform != "tiktok" or _tiktok_post_path(source_url))
+            social_text = _caption_from_description(description) if post_available and description else ""
+            if platform == "tiktok":
+                social_text = re.sub(r"^[^\n]{0,100}?\bon TikTok\s*[:：]\s*", "", social_text, flags=re.I)
+            if re.match(r"^(?:watch the latest (?:videos?|posts?)|log in or sign up|join (?:tiktok|facebook)\b)", social_text, re.I):
+                social_text = ""
+            if social_text:
+                raw_text = (raw_text + "\n" + social_text).strip()
+                fetched_source = f"{platform}_og"
+            else:
+                fetched_source = f"{platform}_blocked"
+                warnings.append(f"{source_label} 게시물 설명을 읽지 못했어요. 캡션이나 가게 주소를 붙여넣어 주세요.")
+        elif platform == "google_map":
+            map_name = re.sub(r"\s*[-–|]\s*Google\s+(?:Maps|지도)\s*$", "", title, flags=re.I)
+            if not ok or not _valid_name(map_name):
+                place = re.search(r"/maps/place/([^/?#]+)", source_url)
+                map_name = unquote_plus(place.group(1)) if place else ""
+            if _valid_name(map_name):
+                raw_text = "\n".join(part for part in (raw_text, f"상호: {map_name}", description if ok else "") if part)
+                fetched_source = "google_map_og"
+            else:
+                fetched_source = "google_map_blocked"
+                warnings.append("구글 지도에서 장소 정보를 확인하지 못했어요. 가게 이름이나 주소를 붙여넣어 주세요.")
         elif platform in ("kakao_map", "naver_map"):
             map_hint = "\n".join(part for part in (_clean_map_title(title), description) if part)
             if not map_hint and reference.get("name_hint"):
@@ -1877,7 +2119,8 @@ def extract_place(
     if platform == "youtube":
         raw_text = _strip_video_noise(raw_text)
 
-    body = _strip_noise(raw_text)
+    place_text = "\n".join(line for line in raw_text.splitlines() if not _PROMOTION_LINE.search(line))
+    body = _strip_noise(place_text)
     hashtags = _hashtags(raw_text)
     hashtag_hints = _hashtag_hints(hashtags)
 
@@ -1889,7 +2132,7 @@ def extract_place(
     name_source = "fallback"
 
     # 본문에 📍·🏠·▪️ 같은 명시적 마커가 있으면 제목보다 그 줄을 믿는다(캡션·영상 설명·블로그 공통).
-    marker_name, marker_region, marker_address = _name_from_marker(raw_text)
+    marker_name, marker_region, marker_address = _name_from_marker(place_text)
     address_hint = marker_address
     if marker_name:
         name, name_source = marker_name, "marker"
@@ -1902,7 +2145,22 @@ def extract_place(
         hint_name = _valid_name(reference["name_hint"]) if reference.get("name_hint") else None
         if not name and hint_name:
             name, name_source = hint_name, "map_link"
-        if name:
+        if naver_target:
+            name, address_hint = naver_target
+            name_source = "map_link"
+            address_key = venue_address_key(address_hint)
+            resolved = ai_extractor.match_place(
+                name, address_hint, searcher=naver_searcher,
+                accept=lambda item: _name_similarity(name, str(item.get("name") or "")) >= 0.85 and any(
+                    venue_address_key(str(item.get(field) or "")) == address_key for field in ("road_address", "address")
+                ),
+            )
+            if resolved and not resolved.get("ambiguous"):
+                name = _valid_name(str(resolved["name"])) or name
+                name_source = "map_search"
+            else:
+                resolved = None
+        elif name:
             resolved = _confirm_place(name, region_hint, reference, searcher)
             if resolved and resolved.get("name"):
                 name = _valid_name(str(resolved["name"])) or name
@@ -1938,16 +2196,7 @@ def extract_place(
             name, name_source = hashtag_name, "hashtag"
             region_hint = region_hint or (hashtag_hints.get("regions") or [None])[0]
     if not name:
-        first_line = next((line for line in body.splitlines() if line.strip()), "")
-        fallback = _valid_name(first_line[:22])
-        if fallback and (
-            _looks_like_intro(fallback)
-            or _ends_with_generic_word(fallback)
-            or _address_from(first_line)
-            or _loose_address(first_line)
-        ):
-            fallback = None
-        name = fallback or "이름 미확인"
+        name = "이름 미확인"
         name_source = "fallback"
 
     # --- 지역 ---
@@ -1993,14 +2242,15 @@ def extract_place(
         if mapped != "기타":
             category, category_conf = mapped, max(category_conf, 0.7)
 
-    menus = _menus_from(raw_text)
-    if not menus and json_ld and json_ld.get("menus"):
+    post_source = platform in _POST_IMAGE_DOMAINS and bool(source_url)
+    menus = _menus_from(raw_text, priced_only=post_source or bool(naver_target))
+    if not menus and not post_source and json_ld and json_ld.get("menus"):
         menus = list(json_ld["menus"])[:5]
     tags = _tags_from(raw_text, hashtags, category)
-    summary = _summary_from(raw_text, name, region, category, source_label=source_label)
+    summary = _summary_from(place_text, name, region, category, source_label=source_label)
     # AI 핵심 요약: 추천 메뉴·분위기·방문 팁을 한 줄 + 불릿으로(오프라인 규칙 기반).
     ai_summary = build_ai_summary(
-        raw_text, name=name, region=region, category=category, menus=menus, summary=summary
+        place_text, name=name, region=region, category=category, menus=menus, summary=summary
     )
     station_info = _station_from(raw_text)
     station = _station_label(station_info)
@@ -2010,19 +2260,20 @@ def extract_place(
     lat: float | None = None
     lng: float | None = None
     accuracy: str | None = None
-    if reference.get("lat") is not None and reference.get("lng") is not None:
+    if not naver_target and reference.get("lat") is not None and reference.get("lng") is not None:
         lat, lng, accuracy = float(reference["lat"]), float(reference["lng"]), "exact"
     elif resolved and resolved.get("lat") is not None:
         lat, lng, accuracy = float(resolved["lat"]), float(resolved["lng"]), "exact"
     elif json_ld and json_ld.get("lat") is not None:
         lat, lng, accuracy = float(json_ld["lat"]), float(json_ld["lng"]), "exact"
-    if lat is None:
+    if lat is None and not naver_target:
         lat, lng, accuracy = geocode.geocode(name, region, address, allow_network=allow_network)
 
     # --- 장소 키: 지도 링크의 id를 저장해 랭킹 집계(#3)와 이어진다 ---
-    provider_place_id = reference.get("canonical_place_key")
+    provider_place_id = None if naver_target else reference.get("canonical_place_key")
     if not provider_place_id and resolved:
         provider_place_id = place_reference(str(resolved.get("place_url") or "")).get("canonical_place_key")
+    verified_search_link = bool(naver_target and resolved and resolved.get("verified_for_auto_save") and provider_place_id)
 
     has_source_facts = bool(json_ld) or bool(resolved) or reference.get("lat") is not None
     seek_text = len(body) < 20 and not has_source_facts
@@ -2032,6 +2283,7 @@ def extract_place(
             "naver_blog": "글 본문을 붙여넣으면 가게명·메뉴를 훨씬 정확하게 뽑아낼 수 있어요.",
             "kakao_map": "가게명이나 주소를 함께 넣으면 위치를 더 정확하게 잡을 수 있어요.",
             "naver_map": "가게명이나 주소를 함께 넣으면 위치를 더 정확하게 잡을 수 있어요.",
+            "google_map": "가게명이나 주소를 함께 넣으면 위치를 더 정확하게 잡을 수 있어요.",
         }.get(platform)
         already = any("캡션을 붙여넣" in warning for warning in warnings)
         if not (seek_hint and already):
@@ -2050,32 +2302,64 @@ def extract_place(
     ai_attempted = False
     ai_used = False
     ai_matched: dict[str, Any] | None = None
+    ai_address_matches = True
+    ai_verified = False
+    location_review_reason = None
     ai_model: str | None = None
-    if allow_ai is not False and ai_extractor.available(allow_network) and ai_extractor.needs_refinement(
-        name=name, confidence=rule_confidence, accuracy=accuracy, text=raw_text
+    if not naver_target and allow_ai is not False and ai_extractor.available(allow_network) and ai_extractor.needs_refinement(
+        name=name, confidence=rule_confidence, accuracy=accuracy, text=place_text
     ):
         ai_attempted = True
         fields = ai_extractor.extract_fields(
-            raw_text, name=name, region=region, category=category, tag_vocab=TAG_VOCAB
+            place_text, name=name, region=region, category=category, tag_vocab=TAG_VOCAB
         )
         if fields:
             ai_used, ai_model = True, ai_extractor.model_name()
-            if fields.get("name"):
-                name, name_source = fields["name"], "ai"
+            ai_name = _valid_name(fields.get("name"))
+            if ai_name:
+                name, name_source = ai_name, "ai"
             if fields.get("region"):
                 region = fields["region"]
+            if not address and fields.get("address"):
+                quoted_address = _address_from(fields["address"])
+                if quoted_address and re.search(rf"{re.escape(quoted_address)}(?![\d-])", place_text):
+                    address = quoted_address
             if fields.get("category") and (fields["category"] != "기타" or category == "기타"):
                 category, category_conf = fields["category"], max(category_conf, 0.85)
                 if category_detail and _category_for_detail(category_detail) not in (None, category):
                     category_detail = None  # AI가 고친 표준 카테고리와 어긋나는 세부 업종은 버린다
-            if fields.get("menus"):
+            if fields.get("menus") and not post_source:
                 menus = [dict(item) for item in fields["menus"]]
             if fields.get("summary"):
                 summary = fields["summary"]
             tags = fields.get("tags") or tags
-            # 읽은 이름+지역으로 로컬 검색을 한 번 더 → 실제 좌표(exact).
-            ai_matched = ai_extractor.match_place(name, region, searcher=searcher)
+            ai_matched = match_shared_place(name, region, address, searcher=searcher)
             if ai_matched:
+                ai_address_matches = not address or matches_place_address(address, ai_matched)
+                matched_key = ai_extractor.place_key(ai_matched.get("place_url"))
+                if ai_matched.get("ambiguous"):
+                    location_review_reason = "multiple_matches"
+                elif not ai_address_matches:
+                    location_review_reason = "address_conflict"
+                elif reference.get("canonical_place_key") and matched_key != reference["canonical_place_key"]:
+                    location_review_reason = "map_conflict"
+            if ai_matched and not location_review_reason:
+                # AI가 보완한 상호와 지역은 게시물과 지도 양쪽에서 확인한다.
+                evidence = re.sub(r"[#@][^\s#@]+", "", place_text)
+                normalized_name = re.sub(r"\s+", "", name).casefold()
+                name_cited = bool(normalized_name and any(
+                    normalized_name in re.sub(r"\s+", "", line).casefold() for line in evidence.splitlines()
+                ))
+                map_regions = {
+                    normalize_region(district)
+                    for field in ("road_address", "address", "region")
+                    for district, _ in geocode.find_districts(str(ai_matched.get(field) or ""))
+                }
+                cited_regions = {normalize_region(district) for district, _ in geocode.find_districts(evidence)}
+                ai_verified = bool(
+                    ai_matched.get("verified_for_auto_save") and name_cited
+                    and ((address and ai_address_matches) or (region and region in cited_regions and region in map_regions))
+                )
                 lat, lng, accuracy = float(ai_matched["lat"]), float(ai_matched["lng"]), "exact"
                 address = ai_matched.get("road_address") or ai_matched.get("address") or address
                 provider_place_id = ai_extractor.place_key(ai_matched.get("place_url")) or provider_place_id
@@ -2083,12 +2367,17 @@ def extract_place(
                     found = geocode.find_districts(str(address))
                     region = normalize_region(found[0][0]) if found else region
             ai_summary = build_ai_summary(
-                raw_text, name=name, region=region, category=category, menus=menus, summary=summary
+                place_text, name=name, region=region, category=category, menus=menus, summary=summary
             )
             price_range = _price_range_from(menus)
             if seek_text:
                 # AI가 읽어 준 정보가 있으면 "캡션을 붙여넣어라" 안내는 소음이다.
                 warnings = [warning for warning in warnings if "붙여넣" not in warning]
+                if ai_verified:
+                    seek_text = False
+
+    if name == "이름 미확인":
+        seek_text = True
 
     # --- 신뢰도 ---
     name_conf, confidence = _confidence_score(
@@ -2106,7 +2395,9 @@ def extract_place(
         needs_review.append("name")
     if not region:
         needs_review.append("region")
-    if not address:
+    cited_addresses = {"".join(value.split()) for line in place_text.splitlines() if (value := _address_from(line))}
+    multiple_addresses = len(cited_addresses) > 1
+    if not address or multiple_addresses:
         needs_review.append("address")
     if not menus:
         needs_review.append("menus")
@@ -2135,7 +2426,7 @@ def extract_place(
 
     # --- 다른 후보: 모호할 때만 상위 후보를 함께 내린다 ---
     all_candidates = _collect_name_candidates(
-        body, raw_text, hashtag_hints, (hint_name, hint_region, hint_source)
+        body, place_text, hashtag_hints, (hint_name, hint_region, hint_source)
     )
     candidates = [
         {
@@ -2147,6 +2438,14 @@ def extract_place(
         for item in all_candidates
         if not _same_place_name(item["name"], name, region)
     ][:3]
+
+    source_photo_url = None
+    if is_public_post_reference(source_url, platform):
+        if fetched_source.endswith("_og") or (fetch_result.get("reason") == "thin_meta" and
+                                               is_public_post_reference(final_url or source_url, platform)):
+            source_photo_url = public_post_photo(meta.get("og:image"), platform)
+        if platform == "youtube" and oembed and oembed.get("ok"):
+            source_photo_url = source_photo_url or public_post_photo(oembed.get("thumbnail_url"), platform)
 
     draft = {
         "name": name,
@@ -2164,6 +2463,7 @@ def extract_place(
         "station": station,
         "price_range": price_range,
         "source_url": source_url,
+        "source_photo_url": source_photo_url,
         "source_text": raw_text or None,
         "source_platform": platform,
         "source_label": source_label,
@@ -2198,9 +2498,19 @@ def extract_place(
             "ai_used": ai_used,
             "ai_model": ai_model,
             "ai_matched_place": bool(ai_matched),
+            "auto_save_match": verified_search_link or bool(
+                ai_verified if ai_matched else (
+                    not naver_target and resolved and resolved.get("precision") == "exact" and reference.get("canonical_place_key")
+                    and reference["canonical_place_key"] == place_reference(str(resolved.get("place_url") or "")).get("canonical_place_key")
+                    and bool(address and matches_place_address(address, resolved))
+                    and abs(lat - float(resolved["lat"])) < 0.0002 and abs(lng - float(resolved["lng"])) < 0.0002
+                )
+            ),
             "hashtag_regions": hashtag_hints.get("regions") or [],
             "category_detail": category_detail,
             "candidate_count": len(candidates),
+            "multiple_addresses": multiple_addresses,
+            **({"location_review_reason": location_review_reason} if location_review_reason else {}),
             "oembed_used": bool(oembed and oembed.get("ok")),
             "youtube_channel": (oembed or {}).get("author_name"),
             "og_title": meta.get("og:title"),

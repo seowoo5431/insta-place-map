@@ -43,7 +43,8 @@ function fromExpoConfig(): string | null {
 }
 
 function resolveBaseUrl(): string {
-  const configured = fromExpoConfig();
+  // 개발 클라이언트는 설치된 APK의 설정을 유지할 수 있다. 현재 번들의 주소를 먼저 쓴다.
+  const configured = process.env.EXPO_PUBLIC_API_BASE_URL?.trim() || fromExpoConfig();
   if (!configured) return defaultBaseUrl();
   // 로컬 주소가 그대로 실려 나간 프리뷰도 실서버로 구제한다(개발 중에는 그대로).
   if (!__DEV__ && LOCAL_BASE_URL.test(configured)) return PRODUCTION_API_BASE_URL;

@@ -7,14 +7,18 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.SystemClock
 import com.facebook.react.bridge.*
+import com.facebook.react.modules.core.DeviceEventManagerModule
 import java.net.HttpURLConnection
 import java.net.URI
 import java.security.MessageDigest
+
+private const val REVIEW_EXTRA = "pinmap.analysis.reviewId"
+private const val REVIEW_EVENT = "pinmapAnalysisReview"
 
 internal class AnalysisJob(
   val owner: String, val localId: String, var remoteId: String?, val baseUrl: String,
@@ -63,7 +67,6 @@ internal object AnalysisState {
     if (owner == expected) {
       clearLocked(); owner = null; visible = null; foreground = false
       cancelResultNotifications(context)
-      if (servicePending) { stopping = true; context.stopService(Intent(context, AnalysisBackgroundService::class.java)) }
     }
   }
   fun cancelResultNotifications(context: Context) {
@@ -92,7 +95,7 @@ internal object AnalysisState {
   fun deliver(context: Context, ownerKey: String, localId: String, remoteId: String,
               attempts: Int, status: String, title: String, body: String, silent: Boolean = false): Boolean = synchronized(lock) {
     if (ownerKey != owner || remoteId.isBlank() || attempts < 0) return@synchronized false
-    if (status !in setOf("succeeded", "needs_caption", "failed", "canceled")) return@synchronized false
+    if (status !in setOf("succeeded", "needs_caption", "failed", "canceled", "auto_saved")) return@synchronized false
     val raw = org.json.JSONArray(listOf(ownerKey, remoteId, attempts, status)).toString()
     val key = MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
     val prefs = context.getSharedPreferences("analysis_result_claims", Context.MODE_PRIVATE)
@@ -109,10 +112,12 @@ internal object AnalysisState {
     try {
       if (!suppressed) {
         channels(context)
-        val uri = Uri.Builder().scheme("pinmap").authority("analysis").appendPath(remoteId).build()
-        val component = context.packageManager.getLaunchIntentForPackage(context.packageName)?.component
+        val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)
           ?: throw IllegalStateException("analysis_launcher_unavailable")
-        val intent = Intent(Intent.ACTION_VIEW, uri).setComponent(component)
+        intent.action = Intent.ACTION_VIEW
+        intent.data = Uri.Builder().scheme("pinmap").authority("analysis").appendPath(remoteId).build()
+        intent.putExtra(REVIEW_EXTRA, remoteId)
+          .addCategory("pinmap.analysis.result." + remoteId)
           .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         val pending = PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val notification = builder(context, RESULT_CHANNEL)
@@ -129,14 +134,58 @@ internal object AnalysisState {
 }
 
 class AnalysisBackgroundModule(private val context: ReactApplicationContext) : ReactContextBaseJavaModule(context), LifecycleEventListener {
-  init { context.addLifecycleEventListener(this) }
+  private val pendingReview = java.util.concurrent.atomic.AtomicReference<String?>(null)
+  private var shareOrigin: Intent? = null
+  private var shareOriginAt = 0L
+  private val reviewListener = object : BaseActivityEventListener() {
+    override fun onNewIntent(intent: Intent) {
+      captureReview(intent)
+      captureShareOrigin(intent)
+    }
+  }
+  init {
+    context.addLifecycleEventListener(this)
+    context.addActivityEventListener(reviewListener)
+  }
   override fun getName() = "AnalysisBackground"
+  private fun captureShareOrigin(intent: Intent?) {
+    shareOrigin = intent?.takeIf { it.action == Intent.ACTION_SEND && it.type?.startsWith("text/") == true }
+    shareOriginAt = android.os.SystemClock.elapsedRealtime()
+  }
+  @ReactMethod fun returnAfterShare(text: String, promise: Promise) {
+    UiThreadUtil.runOnUiThread {
+      val activity = context.currentActivity
+      val intent = shareOrigin
+      if (activity == null || !activity.hasWindowFocus() || intent == null ||
+        android.os.SystemClock.elapsedRealtime() - shareOriginAt > 12_000 ||
+        intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString() != text) {
+        promise.resolve(false)
+      } else {
+        // 해당 공유를 받았을 때만 이전 앱으로 돌아간다. 사용자 재진입은 그대로 둔다.
+        shareOrigin = null
+        promise.resolve(activity.moveTaskToBack(true))
+      }
+    }
+  }
+  private fun captureReview(intent: Intent?) {
+    val id = intent?.getStringExtra(REVIEW_EXTRA) ?: return
+    intent.removeExtra(REVIEW_EXTRA)
+    pendingReview.set(id)
+    if (context.hasActiveReactInstance()) {
+      context.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java).emit(REVIEW_EVENT, null)
+    }
+  }
+  @ReactMethod fun takeReviewId(promise: Promise) {
+    UiThreadUtil.runOnUiThread {
+      captureReview(context.currentActivity?.intent)
+      promise.resolve(pendingReview.getAndSet(null))
+    }
+  }
   @ReactMethod fun setContext(ownerKey: String?, visibleLocalId: String?, foreground: Boolean) {
     synchronized(AnalysisState.lock) {
       if (AnalysisState.owner != ownerKey) {
         AnalysisState.clearLocked()
         AnalysisState.cancelResultNotifications(context)
-        if (AnalysisState.servicePending) { AnalysisState.stopping = true; context.stopService(Intent(context, AnalysisBackgroundService::class.java)) }
       }
       AnalysisState.owner = ownerKey?.takeIf { it.isNotBlank() }
       AnalysisState.visible = visibleLocalId
@@ -165,6 +214,7 @@ class AnalysisBackgroundModule(private val context: ReactApplicationContext) : R
         }
         if (AnalysisState.jobs.size >= 16) return promise.resolve(false)
         AnalysisState.jobs[local] = AnalysisJob(owner, local, input.optionalString("remoteId"), base, token, input.optionalString("url"), input.optionalString("text"), AnalysisState.ownerGeneration, AnalysisState.advanceLocked(local), minAttempts)
+        if (AnalysisState.servicePending) return promise.resolve(true)
         try {
           // Intent contains no work data or secrets, only a private explicit service target.
           val intent = Intent(context, AnalysisBackgroundService::class.java)
@@ -184,7 +234,7 @@ class AnalysisBackgroundModule(private val context: ReactApplicationContext) : R
       // Tombstone first: late starts/HTTP responses cannot revive the canceled generation.
       AnalysisState.advanceLocked(localId)
       AnalysisState.jobs.remove(localId)?.dispose()
-      if (AnalysisState.jobs.isEmpty() && AnalysisState.servicePending) { AnalysisState.stopping = true; context.stopService(Intent(context, AnalysisBackgroundService::class.java)) }
+      // 서비스가 포그라운드로 올라간 뒤 작업이 없으면 스스로 종료한다.
     }
   }
   @ReactMethod fun deliverResult(input: ReadableMap, promise: Promise) {
@@ -198,10 +248,18 @@ class AnalysisBackgroundModule(private val context: ReactApplicationContext) : R
       promise.reject("E_ANALYSIS_RESULT", "장소 찾기 결과 알림을 처리하지 못했습니다.")
     }
   }
-  override fun onHostResume() { synchronized(AnalysisState.lock) { AnalysisState.foreground = true } }
-  override fun onHostPause() { synchronized(AnalysisState.lock) { AnalysisState.foreground = false } }
-  override fun onHostDestroy() { synchronized(AnalysisState.lock) { AnalysisState.foreground = false } }
-  override fun invalidate() { context.removeLifecycleEventListener(this); super.invalidate() }
+  override fun onHostResume() {
+    synchronized(AnalysisState.lock) { AnalysisState.foreground = true }
+    captureReview(context.currentActivity?.intent)
+    if (shareOriginAt == 0L) captureShareOrigin(context.currentActivity?.intent)
+  }
+  override fun onHostPause() { shareOrigin = null; synchronized(AnalysisState.lock) { AnalysisState.foreground = false } }
+  override fun onHostDestroy() { shareOrigin = null; synchronized(AnalysisState.lock) { AnalysisState.foreground = false } }
+  override fun invalidate() {
+    context.removeActivityEventListener(reviewListener)
+    context.removeLifecycleEventListener(this)
+    super.invalidate()
+  }
 }
 
 private fun ReadableMap.optionalString(key: String): String? =

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Linking,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -10,7 +11,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import MapView, { Marker, Polyline } from 'react-native-maps';
+import Constants from 'expo-constants';
 import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 
@@ -21,18 +22,24 @@ import type {
   CourseRecommendResponse,
   CourseThemeLabel,
   Place,
-  RouteMode,
-  RoutePlan,
+  PlaceRouteLinks,
   RouteStartPoint,
 } from '../api/types';
 import { categoryIcon } from '../components/PlaceCard';
 import { Button } from '../components/Button';
 import { PressableScale } from '../components/PressableScale';
 import { Stagger } from '../components/Stagger';
-import { colors, radius, shadow, spacing, touchSize, typography } from '../theme';import { openRouteLink } from '../utils/mapLinks';
+import { FadeView, Pop } from '../components/FadeView';
+import { RouteOrderList } from '../components/RouteOrderList';
+import { RouteSchematicMap } from '../components/RouteSchematicMap';
+import { colors, radius, shadow, spacing, touchSize, typography } from '../theme';
+import { openRouteLink, routeLegLinks } from '../utils/mapLinks';
+import { openWithRouteProvider, rememberRouteProvider } from '../services/routePreference';
+import { naverBounds, useNaverMap } from '../components/useNaverMap';
 import { useAndroidBack } from '../hooks/useAndroidBack';
 import { PeanutCharacter } from '../components/PeanutCharacter';
-import { useMotionPreference } from '../hooks/useMotionPreference';
+import { useMotionSettings } from '../hooks/useMotionSettings';
+import { useRouteLineReveal } from '../hooks/useRouteLineReveal';
 import { fitRegionToPoints } from '../utils/mapCluster';
 import { hapticLight } from '../services/haptics';
 import { confirmAction } from '../utils/confirmAction';
@@ -45,15 +52,22 @@ import {
   formatDistance,
   formatDuration,
   legLabel,
+  moveRouteItem,
   polylineCoordinates,
-  routeHeadline,
+  routeInOrder,
   routeSelectionNotice,
+  type CourseTravelMode,
+  type DisplayRoutePlan,
 } from '../utils/routePlan';
 
 export interface RoutePlannerScreenProps {
   api: ApiClient;
   /** 장소 목록을 새로 읽을 때 쓰는 신호(저장·수정이 일어나면 오른다). */
   revision: number;
+  initialPlaces: readonly Place[];
+  draft: RoutePlannerDraft | null;
+  onDraftChange: (draft: RoutePlannerDraft | null) => void;
+  active?: boolean;
   onClose: () => void;
   /** 결과에서 장소를 눌렀을 때 상세를 연다(없으면 아무 것도 하지 않는다). */
   onOpenPlace?: (place: Place) => void;
@@ -62,6 +76,15 @@ export interface RoutePlannerScreenProps {
 }
 
 type PlannerTab = 'mine' | 'ai';
+
+export interface RoutePlannerDraft {
+  places: Place[];
+  tab: PlannerTab;
+  mode: CourseTravelMode;
+  useCurrentLocation: boolean;
+  prompt: string;
+  themeChip: CourseThemeLabel | null;
+}
 
 /** AI 코스 테마 칩. 서버 모델의 라벨과 같다. */
 const THEME_CHIPS: { label: CourseThemeLabel; icon: keyof typeof Ionicons.glyphMap }[] = [
@@ -83,7 +106,8 @@ const THEME_TONE: Record<string, { background: string; text: string }> = {
 const SEOUL = { latitude: 37.5563, longitude: 126.97, latitudeDelta: 0.08, longitudeDelta: 0.08 };
 
 /** `2.4km · 도보 18분`처럼 코스 한 줄. */
-function courseMeta(course: Pick<Course, 'total' | 'mode_label'>): string {
+function courseMeta(course: Pick<Course, 'total' | 'mode_label'>, transit: boolean): string {
+  if (transit) return `${course.total.stop_count}곳 · ${formatDistance(course.total.distance_m)} · 대중교통`;
   return `${course.total.stop_count}곳 · ${formatDistance(course.total.distance_m)} · ${course.mode_label} ${formatDuration(
     course.total.duration_min,
   )}`;
@@ -97,23 +121,28 @@ function courseMeta(course: Pick<Course, 'total' | 'mode_label'>): string {
  *    서로 다른 테마의 코스 2~3개를 받는다(내 저장 장소 + 카카오 검색).
  *    카드를 누르면 지도에 순서 핀과 연결선이 펼쳐지고, 없는 장소는 한 번에 담을 수 있다.
  */
-export function RoutePlannerScreen({ api, revision, onClose, onOpenPlace, onSaved }: RoutePlannerScreenProps) {
+export function RoutePlannerScreen({ api, revision, initialPlaces, draft, onDraftChange, active = true, onClose, onOpenPlace, onSaved }: RoutePlannerScreenProps) {
   const insets = useSafeAreaInsets();
-  const motion = useMotionPreference();
-  const [tab, setTab] = useState<PlannerTab>('mine');
-  const [places, setPlaces] = useState<Place[]>([]);
+  const motion = useMotionSettings();
+  const appName = Platform.OS === 'ios' ? Constants.expoConfig?.ios?.bundleIdentifier : Constants.expoConfig?.android?.package;
+  const [tab, setTab] = useState<PlannerTab>(draft?.tab ?? 'mine');
+  const [places, setPlaces] = useState<Place[]>(() => initialPlaces.filter((place) => place.has_coords));
   const [loading, setLoading] = useState(true);
-  const [selected, setSelected] = useState<string[]>([]);
-  const [mode, setMode] = useState<RouteMode>('walk');
-  const [useCurrentLocation, setUseCurrentLocation] = useState(true);
+  const [selected, setSelected] = useState<string[]>(() => places.map((place) => place.id));
+  const [placeQuery, setPlaceQuery] = useState('');
+  const [unvisitedOnly, setUnvisitedOnly] = useState(false);
+  const [mode, setMode] = useState<CourseTravelMode>(draft?.mode ?? 'walk');
+  const [useCurrentLocation, setUseCurrentLocation] = useState(draft?.useCurrentLocation ?? true);
   const [start, setStart] = useState<RouteStartPoint | null>(null);
   const [locating, setLocating] = useState(false);
-  const [plan, setPlan] = useState<RoutePlan | null>(null);
+  const [plan, setPlan] = useState<DisplayRoutePlan | null>(null);
   const [planning, setPlanning] = useState(false);
+  const [manualOrder, setManualOrder] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   // AI 코스 추천
-  const [prompt, setPrompt] = useState('');
-  const [themeChip, setThemeChip] = useState<CourseThemeLabel | null>(null);
+  const [prompt, setPrompt] = useState(draft?.prompt ?? '');
+  const [themeChip, setThemeChip] = useState<CourseThemeLabel | null>(draft?.themeChip ?? null);
   const [recommending, setRecommending] = useState(false);
   const [recommendation, setRecommendation] = useState<CourseRecommendResponse | null>(null);
   const [activeCourseId, setActiveCourseId] = useState<string | null>(null);
@@ -139,24 +168,35 @@ export function RoutePlannerScreen({ api, revision, onClose, onOpenPlace, onSave
   }, [abortAll, onClose]);
 
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
     setLoading(true);
     void api
-      .listPlaces({ limit: 300 })
-      .then((response) => {
-        if (cancelled) return;
-        setPlaces(response.items.filter((place) => place.has_coords));
+      .listPlaces({ limit: 300 }, { signal: controller.signal })
+      .then(async (response) => {
+        const entries = new Map(response.items.map((place) => [place.id, place]));
+        const missing = initialPlaces.filter((place) => !entries.has(place.id));
+        const verified = await Promise.allSettled(missing.map(({ id }) => api.getPlace(id, { signal: controller.signal })));
+        if (controller.signal.aborted) return;
+        verified.forEach((result, index) => {
+          if (result.status === 'fulfilled') entries.set(result.value.id, result.value);
+          else if (!(result.reason instanceof ApiError && result.reason.status === 404)) {
+            const previous = missing[index];
+            if (previous) entries.set(previous.id, previous);
+          }
+        });
+        const usable = [...entries.values()].filter((place) => place.has_coords);
+        const ids = new Set(usable.map(({ id }) => id));
+        setPlaces(usable);
+        setSelected((current) => current.filter((id) => ids.has(id)));
       })
       .catch((error) => {
-        if (!cancelled) setMessage(toUserMessage(error));
+        if (!controller.signal.aborted) setMessage(toUserMessage(error));
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       });
-    return () => {
-      cancelled = true;
-    };
-  }, [api, revision]);
+    return () => controller.abort();
+  }, [api, initialPlaces, revision]);
 
   /** 현재 위치를 출발지로 잡는다. 권한이 없으면 첫 장소 출발로 되돌린다. */
   const locate = useCallback(async () => {
@@ -188,16 +228,45 @@ export function RoutePlannerScreen({ api, revision, onClose, onOpenPlace, onSave
     if (!useCurrentLocation) setStart(null);
   }, [locate, start, useCurrentLocation]);
 
-  const toggle = useCallback((placeId: string) => {
+  const resetPlan = useCallback(() => {
+    planAbort.current?.abort();
+    planAbort.current = null;
+    setPlanning(false);
     setPlan(null);
+    setManualOrder(false);
+  }, []);
+
+  useEffect(() => {
+    if (loading) return;
+    const byId = new Map(places.map((place) => [place.id, place]));
+    const available = selected.filter((id) => byId.has(id));
+    if (available.length !== selected.length) setSelected(available);
+    if (available.length !== selected.length || plan?.stops.some((stop) => {
+      const place = byId.get(stop.place_id);
+      return !place || place.lat !== stop.lat || place.lng !== stop.lng;
+    })) resetPlan();
+  }, [loading, places, plan, resetPlan, selected]);
+
+  const placeResults = useMemo(() => {
+    const words = placeQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    return places.filter((place) => {
+      if (unvisitedOnly && (place.visited || place.status === 'visited')) return false;
+      const fields = [place.name, place.region, place.address, place.station, place.note, ...place.tags];
+      return words.every((word) => fields.some((value) => value?.toLowerCase().includes(word)));
+    });
+  }, [placeQuery, places, unvisitedOnly]);
+
+  const toggle = useCallback((placeId: string) => {
+    if (selected.length >= ROUTE_MAX_STOPS && !selected.includes(placeId)) return;
+    resetPlan();
     setSelected((current) => {
       if (current.includes(placeId)) return current.filter((id) => id !== placeId);
       if (current.length >= ROUTE_MAX_STOPS) return current;
       return [...current, placeId];
     });
-  }, []);
+  }, [resetPlan, selected]);
 
-  const planRoute = useCallback(async () => {
+  const planRoute = useCallback(async (keepOrder = false) => {
     if (planning || !canPlanRoute(selected.length)) return;
     planAbort.current?.abort();
     const controller = new AbortController();
@@ -206,26 +275,58 @@ export function RoutePlannerScreen({ api, revision, onClose, onOpenPlace, onSave
     setMessage(null);
     try {
       const result = await api.planRoute(
-        buildRouteInput(selected, { start: useCurrentLocation ? start : null, mode }),
+        buildRouteInput(selected, { start: useCurrentLocation ? start : null, mode: mode === 'transit' ? 'walk' : mode }),
         { signal: controller.signal },
       );
-      setPlan(result);
+      if (planAbort.current !== controller) return;
+      const stopsById = new Map(result.stops.map((stop) => [stop.place_id, stop]));
+      const ordered = keepOrder
+        ? selected.flatMap((id) => {
+            const stop = stopsById.get(id);
+            return stop ? [stop] : [];
+          })
+        : result.stops;
+      setPlan(routeInOrder(mode === 'transit' ? {
+        ...result, mode, mode_label: '대중교통', mode_hint: '버스·지하철은 구간별로 확인해요.',
+      } : result, ordered, appName));
+      setManualOrder(keepOrder);
       hapticLight('success');
     } catch (error) {
       // 내가 끊었거나 화면을 닫아서 생긴 오류는 조용히 넘긴다.
-      if (!(error instanceof ApiError && error.code === 'aborted')) setMessage(toUserMessage(error));
+      if (planAbort.current === controller && !(error instanceof ApiError && error.code === 'aborted')) {
+        setMessage(toUserMessage(error));
+      }
     } finally {
       if (planAbort.current === controller) {
         planAbort.current = null;
         setPlanning(false);
       }
     }
-  }, [api, mode, planning, selected, start, useCurrentLocation]);
+  }, [api, appName, mode, planning, selected, start, useCurrentLocation]);
 
   const selectedPlaces = useMemo(
     () => selected.map((id) => places.find((place) => place.id === id)).filter((place): place is Place => Boolean(place)),
     [places, selected],
   );
+
+  useEffect(() => {
+    const hasDraft = selectedPlaces.length > 0 || prompt.trim() || themeChip || mode !== 'walk' || !useCurrentLocation;
+    onDraftChange(hasDraft ? { places: selectedPlaces, tab, mode, useCurrentLocation, prompt, themeChip } : null);
+  }, [mode, onDraftChange, prompt, selectedPlaces, tab, themeChip, useCurrentLocation]);
+
+  const moveSelected = (from: number, to: number) => {
+    if (from === to) return;
+    resetPlan();
+    setSelected(moveRouteItem(selectedPlaces, from, to).map((place) => place.id));
+  };
+
+  const moveStop = (from: number, to: number) => {
+    if (!plan || from === to || planning) return;
+    const reordered = moveRouteItem(plan.stops, from, to);
+    setSelected(reordered.map((stop) => stop.place_id));
+    setPlan(routeInOrder(plan, reordered, appName));
+    setManualOrder(true);
+  };
 
   /** 저장한 곳에서 자주 나온 동네 3개 — AI 입력의 빠른 칩. */
   const regionChips = useMemo(() => {
@@ -264,15 +365,18 @@ export function RoutePlannerScreen({ api, revision, onClose, onOpenPlace, onSave
           theme,
           lat: useCurrentLocation ? start?.lat ?? null : null,
           lng: useCurrentLocation ? start?.lng ?? null : null,
-          mode,
+          mode: mode === 'transit' ? 'walk' : mode,
           limit: 3,
         }, { signal: controller.signal });
+        if (recommendAbort.current !== controller) return;
         setRecommendation(result);
         setActiveCourseId(result.courses[0]?.id ?? null);
         hapticLight(result.courses.length > 0 ? 'success' : 'warning');
         if (result.courses.length === 0) setMessage(result.warnings[0] ?? '이 동네 코스를 찾지 못했어요.');
       } catch (error) {
-        if (!(error instanceof ApiError && error.code === 'aborted')) setMessage(toUserMessage(error));
+        if (recommendAbort.current === controller && !(error instanceof ApiError && error.code === 'aborted')) {
+          setMessage(toUserMessage(error));
+        }
       } finally {
         if (recommendAbort.current === controller) {
           recommendAbort.current = null;
@@ -284,27 +388,25 @@ export function RoutePlannerScreen({ api, revision, onClose, onOpenPlace, onSave
   );
 
   /**
-   * 화면 닫기: 고른 장소나 만든 코스가 있으면 한 번 확인한다(실수로 닫아 작업을 잃지 않게).
-   * 기기 뒤로가기·헤더 뒤로가기 모두 이 문을 지난다.
+   * 입력은 저장 탭에서 이어서 편집할 수 있다. 계산 결과를 닫기 전에는 안내한다.
    */
   const requestClose = useCallback(() => {
-    const hasWork = selected.length > 0 || Boolean(plan) || Boolean(activeCourseId);
-    if (!hasWork) {
+    if (!plan && !activeCourseId) {
       closeScreen();
       return;
     }
     confirmAction({
       title: '만든 동선을 닫을까요?',
-      message: '고른 장소와 계산한 동선은 저장되지 않아요.',
+      message: '고른 장소와 입력 조건은 저장 탭에서 이어서 편집할 수 있어요. 계산 결과는 다시 만들 수 있어요.',
       confirmLabel: '닫기',
       cancelLabel: '계속 짜기',
       destructive: false,
       onConfirm: closeScreen,
     });
-  }, [activeCourseId, closeScreen, plan, selected.length]);
+  }, [activeCourseId, closeScreen, plan]);
 
   // 안드로이드 기기 뒤로가기도 헤더 '뒤로'와 같은 문(확인 포함)을 지난다.
-  useAndroidBack(requestClose);
+  useAndroidBack(requestClose, active);
 
   const activeCourse = useMemo(
     () => recommendation?.courses.find((course) => course.id === activeCourseId) ?? null,
@@ -395,7 +497,61 @@ export function RoutePlannerScreen({ api, revision, onClose, onOpenPlace, onSave
     }
   }, [activeCourse, adding, api, onSaved, recommendation?.region_short]);
 
+  const openStopDirections = (links: PlaceRouteLinks | null | undefined, transit = false) => {
+    if (!links) return;
+    if (transit) {
+      void openRouteLink(links.naver, Linking).catch(() => setMessage('네이버지도를 열지 못했어요.'));
+      return;
+    }
+    void openWithRouteProvider(async (provider) => {
+      try {
+        await openRouteLink(links[provider], Linking);
+        await rememberRouteProvider(provider);
+      } catch {
+        setMessage('지도 앱을 열지 못했어요.');
+      }
+    });
+  };
+
   const notice = routeSelectionNotice(selected.length);
+  const naver = useNaverMap();
+  const mapPlaces = tab === 'ai'
+    ? (activeCourse?.stops ?? []).map((stop) => ({ ...stop, id: String(stop.order) }))
+    : plan ? plan.stops.map((stop) => ({ ...stop, id: stop.place_id })) : selectedPlaces;
+  const schematicPins = mapPlaces.flatMap((place) =>
+    place.lat === null || place.lng === null ? [] : [{
+      id: place.id, title: place.name, coordinate: { latitude: place.lat, longitude: place.lng },
+    }],
+  );
+  const mapRoute = tab === 'ai' ? activeCourse : plan;
+  const mapLine = useMemo(() => mapRoute ? polylineCoordinates(mapRoute) : [], [mapRoute]);
+  const visibleLine = useRouteLineReveal(mapLine, active && motion.animated && (tab !== 'mine' || !manualOrder));
+  const travelModePicker = (
+    <View style={styles.optionRow}>
+      {ROUTE_MODES.map((item) => {
+        const selectedMode = mode === item.key;
+        return (
+          <PressableScale key={item.key} accessibilityRole="button" accessibilityState={{ selected: selectedMode }}
+            onPress={() => {
+              if (selectedMode) return;
+              resetPlan();
+              recommendAbort.current?.abort();
+              recommendAbort.current = null;
+              setRecommending(false);
+              setRecommendation(null);
+              setActiveCourseId(null);
+              setAddResult(null);
+              setMessage(null);
+              setMode(item.key);
+            }}
+            style={[styles.optionChip, selectedMode ? styles.optionChipOn : null]}>
+            <Ionicons name={item.icon} size={13} color={selectedMode ? colors.onPrimary : colors.inkSoft} />
+            <Text style={[styles.optionText, selectedMode ? styles.optionTextOn : null]}>{item.label}</Text>
+          </PressableScale>
+        );
+      })}
+    </View>
+  );
 
   return (
     <View style={styles.screen}>
@@ -410,7 +566,7 @@ export function RoutePlannerScreen({ api, revision, onClose, onOpenPlace, onSave
               ? recommendation
                 ? `${recommendation.region ?? '내 주변'} · 코스 ${recommendation.count}개`
                 : '한 줄로 물으면 코스가 나와요'
-              : `저장한 곳 ${selected.length}곳 고름`}
+              : '저장한 장소로 방문 순서를 정해요'}
           </Text>
         </View>
         <View style={styles.back} />
@@ -436,76 +592,44 @@ export function RoutePlannerScreen({ api, revision, onClose, onOpenPlace, onSave
                 setTab(item.key);
                 setMessage(null);
               }}
+              containerStyle={styles.segmentSlot}
               style={[styles.segment, on ? styles.segmentOn : null]}
             >
-              <Ionicons name={item.icon} size={15} color={on ? colors.onPrimary : colors.inkSoft} />
+              <Ionicons name={item.icon} size={15} color={on ? colors.ink : colors.inkSoft} />
               <Text style={[styles.segmentText, on ? styles.segmentTextOn : null]}>{item.label}</Text>
             </PressableScale>
           );
         })}
       </View>
 
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + 120 }]}>
-        <View style={styles.mapCard}>
-          <MapView style={styles.map} region={region} toolbarEnabled={false} showsUserLocation={useCurrentLocation}>
-            {tab === 'ai' && activeCourse
-              ? activeCourse.stops.map((stop) => (
-                  <Marker
-                    key={`${stop.order}-${stop.name}`}
-                    coordinate={{ latitude: stop.lat, longitude: stop.lng }}
-                    anchor={{ x: 0.5, y: 1 }}
-                    title={`${stop.order}. ${stop.name}`}
-                  >
-                    <View style={[styles.orderPin, stop.is_saved ? null : styles.orderPinNew]}>
-                      <Text style={styles.orderPinText}>{stop.order}</Text>
-                    </View>
-                  </Marker>
-                ))
-              : tab === 'mine' && plan
-                ? plan.stops.map((stop) => (
-                    <Marker
-                      key={`${stop.place_id}-${stop.order}`}
-                      coordinate={{ latitude: stop.lat, longitude: stop.lng }}
-                      anchor={{ x: 0.5, y: 1 }}
-                      title={`${stop.order}. ${stop.name}`}
-                    >
-                      <View style={styles.orderPin}>
-                        <Text style={styles.orderPinText}>{stop.order}</Text>
-                      </View>
-                    </Marker>
-                  ))
-                : tab === 'mine'
-                  ? selectedPlaces.map((place, index) => (
-                      <Marker
-                        key={place.id}
-                        coordinate={{ latitude: place.lat as number, longitude: place.lng as number }}
-                        anchor={{ x: 0.5, y: 1 }}
-                        title={place.name}
-                      >
-                        <View style={[styles.orderPin, styles.orderPinIdle]}>
-                          <Text style={styles.orderPinText}>{index + 1}</Text>
-                        </View>
-                      </Marker>
-                    ))
-                  : null}
-            {tab === 'ai' && activeCourse ? (
-              <Polyline
-                coordinates={polylineCoordinates({ polyline: activeCourse.polyline })}
-                strokeColor={colors.coralDark}
-                strokeWidth={4}
-                lineJoin="round"
-                lineCap="round"
-              />
-            ) : tab === 'mine' && plan ? (
-              <Polyline
-                coordinates={polylineCoordinates(plan)}
-                strokeColor={colors.coralDark}
-                strokeWidth={4}
-                lineJoin="round"
-                lineCap="round"
-              />
-            ) : null}
-          </MapView>
+      <ScrollView scrollEnabled={!dragging} keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + 120 }]}>
+        <View style={styles.optionCard}>
+          <Text style={styles.sectionTitle}>이동 수단</Text>
+          {travelModePicker}
+        </View>
+        <View style={[styles.mapCard, (tab === 'mine' ? selectedPlaces.length === 0 : !activeCourse) ? styles.mapCompact : null]}>
+          {naver ? (
+            <naver.NaverMapView locale="ko" style={styles.map} region={naverBounds(region)}
+              locationOverlay={useCurrentLocation && start ? {
+                isVisible: true, position: { latitude: start.lat, longitude: start.lng },
+              } : undefined}>
+              {visibleLine.length > 1 ? (
+                <naver.NaverMapPolylineOverlay coords={visibleLine} color={colors.coralDark} width={4} />
+              ) : null}
+              {schematicPins.map((pin, index) => (
+                <naver.NaverMapMarkerOverlay key={pin.id} {...pin.coordinate}
+                  width={styles.orderPin.width} height={styles.orderPin.height}
+                  anchor={{ x: 0.5, y: 1 }} caption={{ text: pin.title }}>
+                  <View collapsable={false} style={styles.orderPin}>
+                    <Text style={styles.orderPinText}>{index + 1}</Text>
+                  </View>
+                </naver.NaverMapMarkerOverlay>
+              ))}
+            </naver.NaverMapView>
+          ) : (
+            <RouteSchematicMap region={region} pins={schematicPins}
+              line={visibleLine} />
+          )}
           {tab === 'mine' && selectedPlaces.length === 0 ? (
             <View style={styles.mapEmpty}>
               <Ionicons name="git-branch-outline" size={18} color={colors.inkSoft} />
@@ -520,6 +644,18 @@ export function RoutePlannerScreen({ api, revision, onClose, onOpenPlace, onSave
           ) : null}
         </View>
 
+        {tab === 'mine' && plan ? (
+          <FadeView style={styles.estimateCard} replayKey={`${plan.mode}:${plan.total.duration_min}:${plan.total.distance_m}`}>
+            <View style={styles.estimateIcon}><Ionicons name="time-outline" size={19} color={colors.peanutDeep} /></View>
+            <View style={styles.estimateText} accessibilityLiveRegion="polite">
+              <Text style={styles.estimateLabel}>{plan.mode === 'transit' ? '이동 수단' : '예상 이동 시간'}</Text>
+              <Text style={styles.headline}>{plan.mode_label}{plan.mode === 'transit' ? '' : ` ${formatDuration(plan.total.duration_min)}`}</Text>
+              <Text style={styles.hint}>{plan.total.stop_count}곳 · 직선 거리 {formatDistance(plan.total.distance_m)}</Text>
+              <Text style={styles.hint}>{plan.mode === 'transit' ? '노선·환승·시간은 구간별 길찾기에서 확인해요.' : '직선 거리와 이동 수단별 평균 속도로 계산했어요.'}</Text>
+            </View>
+          </FadeView>
+        ) : null}
+
         {tab === 'mine' ? (
           <>
             <View style={styles.optionCard}>
@@ -528,7 +664,10 @@ export function RoutePlannerScreen({ api, revision, onClose, onOpenPlace, onSave
                 <PressableScale hitSlop={{ top: 4, bottom: 4 }}
                   accessibilityRole="button"
                   accessibilityState={{ selected: useCurrentLocation }}
-                  onPress={() => setUseCurrentLocation(true)}
+                  onPress={() => {
+                    if (!useCurrentLocation) resetPlan();
+                    setUseCurrentLocation(true);
+                  }}
                   style={[styles.optionChip, useCurrentLocation ? styles.optionChipOn : null]}
                 >
                   <Ionicons name="navigate" size={13} color={useCurrentLocation ? colors.onPrimary : colors.inkSoft} />
@@ -539,7 +678,10 @@ export function RoutePlannerScreen({ api, revision, onClose, onOpenPlace, onSave
                 <PressableScale hitSlop={{ top: 4, bottom: 4 }}
                   accessibilityRole="button"
                   accessibilityState={{ selected: !useCurrentLocation }}
-                  onPress={() => setUseCurrentLocation(false)}
+                  onPress={() => {
+                    if (useCurrentLocation) resetPlan();
+                    setUseCurrentLocation(false);
+                  }}
                   style={[styles.optionChip, !useCurrentLocation ? styles.optionChipOn : null]}
                 >
                   <Ionicons name="flag" size={13} color={!useCurrentLocation ? colors.onPrimary : colors.inkSoft} />
@@ -549,55 +691,61 @@ export function RoutePlannerScreen({ api, revision, onClose, onOpenPlace, onSave
                 </PressableScale>
               </View>
 
-              <Text style={styles.sectionTitle}>이동 수단</Text>
-              <View style={styles.optionRow}>
-                {ROUTE_MODES.map((item) => {
-                  const on = mode === item.key;
-                  return (
-                    <PressableScale hitSlop={{ top: 4, bottom: 4 }}
-                      key={item.key}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: on }}
-                      onPress={() => {
-                        setMode(item.key);
-                        setPlan(null);
-                      }}
-                      style={[styles.optionChip, on ? styles.optionChipOn : null]}
-                    >
-                      <Ionicons name={item.icon} size={13} color={on ? colors.onPrimary : colors.inkSoft} />
-                      <Text style={[styles.optionText, on ? styles.optionTextOn : null]}>{item.label}</Text>
-                    </PressableScale>
-                  );
-                })}
-              </View>
             </View>
 
             <View style={styles.listCard}>
               <View style={styles.listHead}>
                 <Text style={styles.sectionTitle}>장소 고르기</Text>
-                <Text style={styles.listCount}>{places.length}곳</Text>
+                <Text accessibilityLiveRegion="polite" style={styles.listCount}>{selected.length}곳 선택</Text>
               </View>
+              <View style={styles.placeSearchRow}>
+                <Ionicons name="search-outline" size={18} color={colors.inkSoft} />
+                <TextInput value={placeQuery} onChangeText={setPlaceQuery} placeholder="장소, 동네, 태그 검색"
+                  placeholderTextColor={colors.inkFaint} accessibilityLabel="동선에 넣을 저장 장소 검색"
+                  autoCorrect={false} returnKeyType="search" style={styles.placeSearchInput} />
+                {placeQuery ? (
+                  <Pressable hitSlop={10} accessibilityRole="button" accessibilityLabel="검색어 지우기" onPress={() => setPlaceQuery('')}>
+                    <Ionicons name="close-circle" size={18} color={colors.inkSoft} />
+                  </Pressable>
+                ) : null}
+              </View>
+              <View style={styles.optionRow}>
+                {[false, true].map((filter) => (
+                  <PressableScale key={String(filter)} accessibilityRole="button" accessibilityState={{ selected: unvisitedOnly === filter }}
+                    onPress={() => setUnvisitedOnly(filter)}
+                    style={[styles.optionChip, unvisitedOnly === filter ? styles.optionChipOn : null]}>
+                    <Text style={[styles.optionText, unvisitedOnly === filter ? styles.optionTextOn : null]}>{filter ? '가고 싶은 곳' : '전체'}</Text>
+                  </PressableScale>
+                ))}
+              </View>
+              {selected.length >= ROUTE_MAX_STOPS ? (
+                <Text accessibilityLiveRegion="polite" style={styles.hint}>최대 {ROUTE_MAX_STOPS}곳을 골랐어요. 한 곳을 빼면 다른 장소를 넣을 수 있어요.</Text>
+              ) : null}
               {loading ? (
                 <View style={styles.loadingBox}>
                   <ActivityIndicator color={colors.accent} />
                 </View>
               ) : places.length === 0 ? (
                 <Text style={styles.emptyText}>좌표가 있는 저장 장소가 없어요. 먼저 장소를 담아 주세요.</Text>
+              ) : placeResults.length === 0 ? (
+                <Text style={styles.emptyText}>{placeQuery.trim() ? '검색 조건에 맞는 장소가 없어요.' : '가고 싶은 곳으로 표시한 장소가 없어요.'}</Text>
               ) : (
-                places.map((place) => {
+                placeResults.map((place) => {
                   const order = selected.indexOf(place.id);
                   const on = order >= 0;
+                  const atLimit = !on && selected.length >= ROUTE_MAX_STOPS;
                   return (
                     <Pressable
                       key={place.id}
                       accessibilityRole="checkbox"
-                      accessibilityState={{ checked: on }}
+                      accessibilityState={{ checked: on, disabled: atLimit }}
                       accessibilityLabel={`${place.name} 동선에 넣기`}
+                      disabled={atLimit}
                       onPress={() => toggle(place.id)}
-                      style={({ pressed }) => [styles.placeRow, pressed ? styles.placePressed : null]}
+                      style={({ pressed }) => [styles.placeRow, pressed || atLimit ? styles.placePressed : null]}
                     >
                       <View style={[styles.check, on ? styles.checkOn : null]}>
-                        {on ? <Text style={styles.checkText}>{order + 1}</Text> : null}
+                        {on ? <Pop trigger={order}><Text style={styles.checkText}>{order + 1}</Text></Pop> : null}
                       </View>
                       <Ionicons name={categoryIcon(place.category)} size={15} color={colors.inkSoft} />
                       <View style={styles.placeText}>
@@ -615,6 +763,24 @@ export function RoutePlannerScreen({ api, revision, onClose, onOpenPlace, onSave
               )}
             </View>
 
+            {!plan && selectedPlaces.length > 1 ? (
+              <View style={styles.resultCard}>
+                <Text style={styles.sectionTitle}>고른 방문 순서</Text>
+                <RouteOrderList items={selectedPlaces} itemKey={(place) => place.id} itemName={(place) => place.name}
+                  onMove={moveSelected} onDragging={setDragging}>
+                  {(place, index) => (
+                    <View style={styles.stopRow}>
+                      <View style={styles.stopOrder}><Text style={styles.stopOrderText}>{index + 1}</Text></View>
+                      <Text style={[styles.stopName, styles.stopBody]} numberOfLines={1}>{place.name}</Text>
+                    </View>
+                  )}
+                </RouteOrderList>
+                <Pressable accessibilityRole="button" disabled={planning} onPress={() => void planRoute(true)} style={styles.linkButton}>
+                  <Text style={styles.linkText}>고른 순서로 동선 만들기</Text>
+                </Pressable>
+              </View>
+            ) : null}
+
             {planning ? (
               <View style={styles.peanutCard}>
                 <PeanutCharacter state="searching" size={72} animated={motion.animated} />
@@ -626,19 +792,15 @@ export function RoutePlannerScreen({ api, revision, onClose, onOpenPlace, onSave
             ) : null}
 
             {plan ? (
-              <View style={styles.resultCard}>
-                <View style={styles.resultHead}>
-                  <View style={styles.resultHeadText}>
-                    <Text style={styles.sectionTitle}>추천 동선</Text>
-                    <Text style={styles.headline}>{routeHeadline(plan)}</Text>
-                  </View>
-                  <PeanutCharacter state="planting" size={64} animated={motion.animated} />
-                </View>
+              <FadeView style={styles.resultCard}>
+                <Text style={styles.sectionTitle}>{manualOrder ? '내 방문 순서' : '추천 동선'}</Text>
                 <Text style={styles.hint}>
-                  {plan.mode_hint} · {plan.optimized ? '고른 순서보다 짧게 순서를 바꿨어요.' : '고른 순서가 이미 가까워요.'}
+                  {plan.mode_hint} · {manualOrder ? '정한 순서로 이동해요.' : plan.optimized ? '고른 순서보다 짧게 순서를 바꿨어요.' : '고른 순서가 이미 가까워요.'}
                 </Text>
-                {plan.stops.map((stop) => (
-                  <View key={stop.place_id} style={styles.stopRow}>
+                <RouteOrderList items={plan.stops} itemKey={(stop) => stop.place_id} itemName={(stop) => stop.name}
+                  onMove={moveStop} onDragging={setDragging}>
+                  {(stop) => (
+                  <View style={styles.stopRow}>
                     <View style={styles.stopOrder}>
                       <Text style={styles.stopOrderText}>{stop.order}</Text>
                     </View>
@@ -653,41 +815,19 @@ export function RoutePlannerScreen({ api, revision, onClose, onOpenPlace, onSave
                               stop.order === 1 ? null : stop.order - 1,
                               stop.order,
                               stop.segment_from_prev.distance_m,
-                              stop.segment_from_prev.duration_min,
+                              plan.mode === 'transit' ? null : stop.segment_from_prev.duration_min,
                             )}
                       </Text>
                       <View style={styles.stopLinks}>
                         {stop.route_links ? (
-                          <>
-                            <Pressable hitSlop={{ top: 8, bottom: 8 }}
-                              accessibilityRole="link"
-                              accessibilityLabel={`${stop.name} 카카오맵 길찾기`}
-                              onPress={() =>
-                                stop.route_links &&
-                                void openRouteLink(stop.route_links.kakao, {
-                                  canOpenURL: (url) => Linking.canOpenURL(url),
-                                  openURL: (url) => Linking.openURL(url),
-                                }).catch(() => setMessage('지도 앱을 열지 못했어요.'))
-                              }
-                              style={styles.linkButton}
-                            >
-                              <Text style={styles.linkText}>카카오맵</Text>
-                            </Pressable>
-                            <Pressable hitSlop={{ top: 8, bottom: 8 }}
-                              accessibilityRole="link"
-                              accessibilityLabel={`${stop.name} 네이버지도 길찾기`}
-                              onPress={() =>
-                                stop.route_links &&
-                                void openRouteLink(stop.route_links.naver, {
-                                  canOpenURL: (url) => Linking.canOpenURL(url),
-                                  openURL: (url) => Linking.openURL(url),
-                                }).catch(() => setMessage('지도 앱을 열지 못했어요.'))
-                              }
-                              style={styles.linkButton}
-                            >
-                              <Text style={styles.linkText}>네이버지도</Text>
-                            </Pressable>
-                          </>
+                          <Pressable hitSlop={{ top: 8, bottom: 8 }}
+                            accessibilityRole="link"
+                            accessibilityLabel={`${stop.name} ${plan.mode === 'transit' ? '버스·지하철 경로 보기' : '길찾기'}`}
+                            onPress={() => openStopDirections(stop.route_links, plan.mode === 'transit')}
+                            style={styles.linkButton}
+                          >
+                            <Text style={styles.linkText}>{plan.mode === 'transit' ? '버스·지하철 경로 보기' : '길찾기'}</Text>
+                          </Pressable>
                         ) : null}
                         {onOpenPlace ? (
                           <Pressable hitSlop={{ top: 8, bottom: 8 }}
@@ -705,9 +845,10 @@ export function RoutePlannerScreen({ api, revision, onClose, onOpenPlace, onSave
                       </View>
                     </View>
                   </View>
-                ))}
+                  )}
+                </RouteOrderList>
                 <Text style={styles.warning}>{plan.warning}</Text>
-              </View>
+              </FadeView>
             ) : null}
           </>
         ) : (
@@ -817,7 +958,7 @@ export function RoutePlannerScreen({ api, revision, onClose, onOpenPlace, onSave
                   <PressableScale
                     accessibilityRole="button"
                     accessibilityState={{ selected: active }}
-                    accessibilityLabel={`${course.title}, ${courseMeta(course)}`}
+                    accessibilityLabel={`${course.title}, ${courseMeta(course, mode === 'transit')}`}
                     onPress={() => {
                       hapticLight('tap');
                       setActiveCourseId(course.id);
@@ -845,7 +986,7 @@ export function RoutePlannerScreen({ api, revision, onClose, onOpenPlace, onSave
                       {course.stops.map((stop) => stop.name).join(' → ')}
                     </Text>
                     <View style={styles.courseMetaRow}>
-                      <Text style={styles.courseMeta}>{courseMeta(course)}</Text>
+                      <Text style={styles.courseMeta}>{courseMeta(course, mode === 'transit')}</Text>
                       {course.total.new_count > 0 ? (
                         <Text style={styles.courseNew}>새 장소 {course.total.new_count}</Text>
                       ) : (
@@ -876,7 +1017,10 @@ export function RoutePlannerScreen({ api, revision, onClose, onOpenPlace, onSave
                   </View>
                   <PeanutCharacter state="planting" size={56} animated={motion.animated} />
                 </View>
-                {activeCourse.stops.map((stop) => (
+                {activeCourse.stops.map((stop, index) => {
+                  const previous = activeCourse.stops[index - 1];
+                  const links = previous ? routeLegLinks(previous, stop, mode, appName) : stop.links;
+                  return (
                   <View key={`${stop.order}-${stop.name}`} style={styles.stopRow}>
                     <View style={[styles.stopOrder, stop.is_saved ? null : styles.stopOrderNew]}>
                       <Text style={styles.stopOrderText}>{stop.order}</Text>
@@ -894,35 +1038,15 @@ export function RoutePlannerScreen({ api, revision, onClose, onOpenPlace, onSave
                         {[stop.category, stop.address].filter(Boolean).join(' · ')}
                       </Text>
                       <View style={styles.stopLinks}>
-                        {stop.links ? (
-                          <>
-                            <Pressable hitSlop={{ top: 8, bottom: 8 }}
-                              accessibilityRole="link"
-                              accessibilityLabel={`${stop.name} 카카오맵`}
-                              onPress={() =>
-                                void openRouteLink(stop.links!.kakao, {
-                                  canOpenURL: (url) => Linking.canOpenURL(url),
-                                  openURL: (url) => Linking.openURL(url),
-                                }).catch(() => setMessage('지도 앱을 열지 못했어요.'))
-                              }
-                              style={styles.linkButton}
-                            >
-                              <Text style={styles.linkText}>카카오맵</Text>
-                            </Pressable>
-                            <Pressable hitSlop={{ top: 8, bottom: 8 }}
-                              accessibilityRole="link"
-                              accessibilityLabel={`${stop.name} 네이버지도`}
-                              onPress={() =>
-                                void openRouteLink(stop.links!.naver, {
-                                  canOpenURL: (url) => Linking.canOpenURL(url),
-                                  openURL: (url) => Linking.openURL(url),
-                                }).catch(() => setMessage('지도 앱을 열지 못했어요.'))
-                              }
-                              style={styles.linkButton}
-                            >
-                              <Text style={styles.linkText}>네이버지도</Text>
-                            </Pressable>
-                          </>
+                        {links ? (
+                          <Pressable hitSlop={{ top: 8, bottom: 8 }}
+                            accessibilityRole="link"
+                            accessibilityLabel={`${stop.name} ${mode === 'transit' ? '버스·지하철 경로 보기' : '길찾기'}`}
+                            onPress={() => openStopDirections(links, mode === 'transit')}
+                            style={styles.linkButton}
+                          >
+                            <Text style={styles.linkText}>{mode === 'transit' ? '버스·지하철 경로 보기' : '길찾기'}</Text>
+                          </Pressable>
                         ) : null}
                         {stop.is_saved && stop.place_id && onOpenPlace ? (
                           <Pressable hitSlop={{ top: 8, bottom: 8 }}
@@ -940,10 +1064,12 @@ export function RoutePlannerScreen({ api, revision, onClose, onOpenPlace, onSave
                       </View>
                     </View>
                   </View>
-                ))}
+                  );
+                })}
 
                 {activeCourse.total.new_count > 0 ? (
                   <Button
+                    labelStyle={styles.buttonLabel}
                     label={`이 코스 내 지도에 한꺼번에 담기 (${activeCourse.total.new_count}곳)`}
                     onPress={() => void addCourseToMap()}
                     loading={adding}
@@ -955,7 +1081,8 @@ export function RoutePlannerScreen({ api, revision, onClose, onOpenPlace, onSave
                 )}
                 {addResult ? <Text style={styles.addResult}>{addResult}</Text> : null}
                 <Text style={styles.warning}>
-                  {recommendation?.warning ?? '직선 거리와 평균 속도로 계산한 어림값이에요.'}
+                  {mode === 'transit' ? '방문 순서는 거리 기준이에요. 노선·환승·시간은 구간별 길찾기에서 확인해요.'
+                    : recommendation?.warning ?? '직선 거리와 평균 속도로 계산한 어림값이에요.'}
                 </Text>
               </View>
             ) : null}
@@ -979,11 +1106,11 @@ export function RoutePlannerScreen({ api, revision, onClose, onOpenPlace, onSave
         <View style={[styles.footer, { paddingBottom: insets.bottom + spacing.md }]}>
           {notice ? <Text style={styles.footerHint}>{notice}</Text> : null}
           <Button
-            label={plan ? '동선 다시 계산' : '동선 만들기'}
+            label={plan ? '다시 추천' : '동선 추천받기'}
+            labelStyle={styles.buttonLabel}
             onPress={() => void planRoute()}
             loading={planning}
             disabled={!canPlanRoute(selected.length) || planning}
-            icon="git-branch-outline"
           />
         </View>
       ) : null}
@@ -999,6 +1126,17 @@ function pairNote(place: Place): string | null {
 
 const characterInline = 64;
 
+const regular = { fontWeight: '400' as const };
+const medium = { fontWeight: '500' as const };
+const strong = { fontWeight: '600' as const };
+const type = {
+  ...typography,
+  title: { fontSize: 21, lineHeight: 29, letterSpacing: -0.25 },
+  subtitle: { fontSize: 17, lineHeight: 24, letterSpacing: -0.15 },
+  small: { fontSize: 14, lineHeight: 21 },
+  micro: { fontSize: 12, lineHeight: 18 },
+};
+
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   header: {
@@ -1010,31 +1148,29 @@ const styles = StyleSheet.create({
   },
   back: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   headerText: { flex: 1, alignItems: 'center', gap: 1 },
-  title: { ...typography.subtitle, color: colors.ink },
-  subtitle: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
+  title: { ...type.subtitle, ...strong, color: colors.ink },
+  subtitle: { ...type.micro, ...regular, color: colors.inkFaint },
   segmentWrap: {
     flexDirection: 'row',
     gap: 4,
     marginHorizontal: spacing.lg,
-    marginBottom: spacing.sm,
-    padding: 4,
-    borderRadius: radius.pill,
-    backgroundColor: colors.surfaceMuted,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.line,
   },
+  segmentSlot: { flex: 1 },
   segment: {
-    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 5,
-    minHeight: 38,
-    borderRadius: radius.pill,
-    backgroundColor: 'transparent',
+    minHeight: 44,
+    borderBottomWidth: 2,
+    borderBottomColor: 'transparent',
   },
-  segmentOn: { backgroundColor: colors.primary, ...shadow.card },
-  segmentText: { ...typography.small, color: colors.inkSoft, fontWeight: '600' },
-  segmentTextOn: { color: colors.onPrimary, fontWeight: '700' },
-  body: { padding: spacing.lg, gap: spacing.md },
+  segmentOn: { borderBottomColor: colors.peanut },
+  segmentText: { ...type.small, ...medium, color: colors.inkSoft },
+  segmentTextOn: { color: colors.ink, ...strong },
+  body: { padding: spacing.lg, gap: spacing.lg },
   peanutCard: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1044,16 +1180,17 @@ const styles = StyleSheet.create({
     backgroundColor: colors.peanutSoft,
   },
   peanutText: { flex: 1, gap: 3 },
-  peanutTitle: { ...typography.subtitle, color: colors.ink },
-  peanutBody: { ...typography.small, color: colors.inkSoft, lineHeight: 19 },
+  peanutTitle: { ...type.subtitle, ...strong, color: colors.ink },
+  peanutBody: { ...type.small, ...regular, color: colors.inkSoft, lineHeight: 19 },
   resultHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   resultHeadText: { flex: 1, gap: 2 },
   mapCard: {
-    height: 240,
+    height: 212,
     borderRadius: radius.lg,
     overflow: 'hidden',
     backgroundColor: colors.surfaceMuted,
   },
+  mapCompact: { height: 112 },
   map: { flex: 1 },
   mapEmpty: {
     position: 'absolute',
@@ -1066,7 +1203,7 @@ const styles = StyleSheet.create({
     gap: 6,
     backgroundColor: 'rgba(255,255,255,0.86)',
   },
-  mapEmptyText: { ...typography.small, color: colors.inkSoft },
+  mapEmptyText: { ...type.small, ...regular, color: colors.inkSoft },
   orderPin: {
     width: 30,
     height: 30,
@@ -1078,11 +1215,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     ...shadow.card,
   },
-  orderPinIdle: { backgroundColor: colors.inkSoft },
-  orderPinNew: { backgroundColor: colors.peanutDeep },
-  orderPinText: { ...typography.small, color: colors.white, fontWeight: '800' },
-  optionCard: { backgroundColor: colors.card, borderRadius: radius.lg, padding: spacing.lg, gap: spacing.sm },
-  sectionTitle: { ...typography.subtitle, color: colors.ink },
+  orderPinText: { ...type.small, ...strong, color: colors.white },
+  optionCard: { gap: spacing.sm, paddingBottom: spacing.sm, borderBottomWidth: 1, borderBottomColor: colors.line },
+  sectionTitle: { ...type.subtitle, ...strong, color: colors.ink },
   optionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: spacing.xs },
   optionChip: {
     flexDirection: 'row',
@@ -1091,23 +1226,31 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: radius.pill,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.surfaceMuted,
     minHeight: 36,
   },
-  optionChipOn: { backgroundColor: colors.primary },
-  optionText: { ...typography.small, color: colors.inkSoft, fontWeight: '600' },
-  optionTextOn: { color: colors.onPrimary, fontWeight: '700' },
-  listCard: { backgroundColor: colors.card, borderRadius: radius.lg, padding: spacing.lg, gap: spacing.xs },
+  optionChipOn: { backgroundColor: colors.peanutSoft },
+  optionText: { ...type.small, ...medium, color: colors.inkSoft },
+  optionTextOn: { color: colors.peanutDeep, ...strong },
+  listCard: { gap: spacing.sm },
   listHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  listCount: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
+  placeSearchRow: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, borderRadius: radius.md, backgroundColor: colors.surfaceMuted },
+  placeSearchInput: { ...type.body, ...regular, flex: 1, minWidth: 0, color: colors.ink, paddingVertical: 0 },
+  estimateCard: { flexDirection: 'row', gap: spacing.md, alignItems: 'center', paddingHorizontal: spacing.sm, paddingBottom: spacing.md, borderBottomWidth: 1, borderBottomColor: colors.line },
+  estimateIcon: { width: 40, height: 40, borderRadius: radius.pill, backgroundColor: colors.peanutSoft, alignItems: 'center', justifyContent: 'center' },
+  estimateText: { flex: 1, gap: 2 },
+  estimateLabel: { ...type.micro, ...regular, color: colors.inkSoft },
+  listCount: { ...type.micro, ...regular, color: colors.inkFaint },
   loadingBox: { paddingVertical: spacing.xl, alignItems: 'center' },
-  emptyText: { ...typography.small, color: colors.inkSoft, paddingVertical: spacing.md },
+  emptyText: { ...type.small, ...regular, color: colors.inkSoft, paddingVertical: spacing.md },
   placeRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
     paddingVertical: 9,
     minHeight: touchSize,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.line,
   },
   placePressed: { opacity: 0.75 },
   check: {
@@ -1120,32 +1263,33 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: colors.surface,
   },
-  checkOn: { backgroundColor: colors.primary, borderColor: colors.primary },
-  checkText: { ...typography.micro, color: colors.onPrimary, fontWeight: '800' },
+  checkOn: { backgroundColor: colors.peanutSoft, borderColor: colors.peanutSoft },
+  checkText: { ...type.micro, ...strong, color: colors.peanutDeep },
   placeText: { flex: 1, minWidth: 0 },
-  placeName: { ...typography.small, color: colors.ink, fontWeight: '700' },
-  placeMeta: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
-  placeNote: { ...typography.micro, color: colors.inkSoft, fontWeight: '400', maxWidth: 90 },
-  resultCard: { backgroundColor: colors.card, borderRadius: radius.lg, padding: spacing.lg, gap: spacing.sm },
-  headline: { ...typography.title, color: colors.ink },
-  hint: { ...typography.micro, color: colors.inkSoft, fontWeight: '400' },
-  stopRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm, paddingTop: spacing.sm },
+  placeName: { ...type.small, ...medium, color: colors.ink },
+  placeMeta: { ...type.micro, ...regular, color: colors.inkFaint },
+  placeNote: { ...type.micro, ...regular, color: colors.inkSoft, maxWidth: 90 },
+  resultCard: { gap: spacing.sm },
+  headline: { ...type.title, ...strong, color: colors.ink, fontSize: 24, lineHeight: 32 },
+  buttonLabel: { ...type.body, ...medium },
+  hint: { ...type.micro, ...regular, color: colors.inkSoft },
+  stopRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm, paddingVertical: spacing.sm, borderBottomWidth: 1, borderBottomColor: colors.line },
   stopOrder: {
     width: 26,
     height: 26,
     borderRadius: 13,
-    backgroundColor: colors.coralDark,
+    backgroundColor: colors.coralSoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  stopOrderNew: { backgroundColor: colors.peanutDeep },
-  stopOrderText: { ...typography.micro, color: colors.white, fontWeight: '800' },
+  stopOrderNew: { backgroundColor: colors.peanutSoft },
+  stopOrderText: { ...type.micro, ...strong, color: colors.coralDark },
   stopBody: { flex: 1, gap: 2 },
   stopNameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  stopName: { ...typography.small, color: colors.ink, fontWeight: '700', flexShrink: 1 },
-  stopMeta: { ...typography.micro, color: colors.inkSoft, fontWeight: '400' },
+  stopName: { ...type.small, ...medium, color: colors.ink, flexShrink: 1 },
+  stopMeta: { ...type.micro, ...regular, color: colors.inkSoft },
   stopBadge: {
-    ...typography.micro,
+    ...type.micro, ...regular,
     paddingHorizontal: 6,
     paddingVertical: 1,
     borderRadius: 6,
@@ -1158,13 +1302,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 9,
     paddingVertical: 4,
     borderRadius: radius.pill,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.surfaceMuted,
     minHeight: 26,
     justifyContent: 'center',
   },
-  linkText: { ...typography.micro, color: colors.ink, fontWeight: '600' },
-  warning: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', marginTop: spacing.xs },
-  error: { ...typography.small, color: colors.danger },
+  linkText: { ...type.micro, ...medium, color: colors.ink },
+  warning: { ...type.micro, ...regular, color: colors.inkFaint, marginTop: spacing.xs },
+  error: { ...type.small, ...regular, color: colors.danger },
   footer: {
     position: 'absolute',
     left: 0,
@@ -1177,7 +1321,7 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: colors.line,
   },
-  footerHint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', textAlign: 'center' },
+  footerHint: { ...type.micro, ...regular, color: colors.inkFaint, textAlign: 'center' },
   // --- AI 추천 코스 ---
   aiCard: {
     backgroundColor: colors.card,
@@ -1187,7 +1331,7 @@ const styles = StyleSheet.create({
   },
   aiHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   aiHeadText: { flex: 1, gap: 2 },
-  aiHint: { ...typography.micro, color: colors.inkSoft, fontWeight: '400' },
+  aiHint: { ...type.micro, ...regular, color: colors.inkSoft },
   promptRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: 2 },
   promptInput: {
     flex: 1,
@@ -1207,7 +1351,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   promptButtonOff: { opacity: 0.6 },
-  chipLabel: { ...typography.micro, color: colors.inkFaint, fontWeight: '600', marginTop: 4 },
+  chipLabel: { ...type.micro, ...strong, color: colors.inkFaint, marginTop: 4 },
   themeChip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1219,8 +1363,8 @@ const styles = StyleSheet.create({
     minHeight: 36,
   },
   themeChipOn: { backgroundColor: colors.peanutSoft },
-  themeChipText: { ...typography.small, color: colors.inkSoft, fontWeight: '600' },
-  themeChipTextOn: { color: colors.peanutDeep, fontWeight: '700' },
+  themeChipText: { ...type.small, ...strong, color: colors.inkSoft },
+  themeChipTextOn: { color: colors.peanutDeep, ...strong },
   regionChip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1231,7 +1375,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     minHeight: 34,
   },
-  regionChipText: { ...typography.micro, color: colors.inkSoft, fontWeight: '600' },
+  regionChipText: { ...type.micro, ...strong, color: colors.inkSoft },
   courseCard: {
     backgroundColor: colors.card,
     borderRadius: radius.lg,
@@ -1243,14 +1387,14 @@ const styles = StyleSheet.create({
   courseCardOn: { borderColor: colors.ink, backgroundColor: colors.surface },
   courseHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   themeBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: radius.pill },
-  themeBadgeText: { ...typography.micro, fontWeight: '700' },
-  courseTitle: { ...typography.subtitle, color: colors.ink, flex: 1 },
-  courseDescription: { ...typography.small, color: colors.inkSoft, lineHeight: 19 },
-  courseStops: { ...typography.micro, color: colors.inkFaint, fontWeight: '500' },
+  themeBadgeText: { ...type.micro, ...strong },
+  courseTitle: { ...type.subtitle, ...strong, color: colors.ink, flex: 1 },
+  courseDescription: { ...type.small, ...regular, color: colors.inkSoft, lineHeight: 19 },
+  courseStops: { ...type.micro, ...regular, color: colors.inkFaint },
   courseMetaRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
-  courseMeta: { ...typography.micro, color: colors.inkSoft, fontWeight: '600' },
-  courseNew: { ...typography.micro, color: colors.peanutDeep, fontWeight: '700' },
-  courseSaved: { ...typography.micro, color: colors.mintDeep, fontWeight: '700' },
+  courseMeta: { ...type.micro, ...strong, color: colors.inkSoft },
+  courseNew: { ...type.micro, ...strong, color: colors.peanutDeep },
+  courseSaved: { ...type.micro, ...strong, color: colors.mintDeep },
   emptyBox: {
     alignItems: 'center',
     gap: spacing.sm,
@@ -1259,15 +1403,15 @@ const styles = StyleSheet.create({
     borderRadius: radius.lg,
     backgroundColor: colors.card,
   },
-  emptyTitle: { ...typography.subtitle, color: colors.ink },
-  emptyBody: { ...typography.small, color: colors.inkSoft, textAlign: 'center', lineHeight: 19 },
-  allSaved: { ...typography.small, color: colors.mintDeep, fontWeight: '600', textAlign: 'center' },
-  addResult: { ...typography.small, color: colors.inkSoft, textAlign: 'center' },
+  emptyTitle: { ...type.subtitle, ...strong, color: colors.ink },
+  emptyBody: { ...type.small, ...regular, color: colors.inkSoft, textAlign: 'center', lineHeight: 19 },
+  allSaved: { ...type.small, ...strong, color: colors.mintDeep, textAlign: 'center' },
+  addResult: { ...type.small, ...regular, color: colors.inkSoft, textAlign: 'center' },
   noteCard: {
     backgroundColor: colors.surfaceMuted,
     borderRadius: radius.md,
     padding: spacing.md,
     gap: 3,
   },
-  noteText: { ...typography.micro, color: colors.inkSoft, fontWeight: '400', lineHeight: 16 },
+  noteText: { ...type.micro, ...regular, color: colors.inkSoft, lineHeight: 16 },
 });

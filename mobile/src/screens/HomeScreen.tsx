@@ -1,35 +1,53 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type Dispatch, type SetStateAction } from 'react';
 import {
   ActivityIndicator,
+  Alert,
+  Animated,
+  FlatList,
   Image,
-  LayoutAnimation,
+  Keyboard,
   Linking,
   PanResponder,
-  Platform,
+  RefreshControl,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   TextInput,
-  UIManager,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import type { Camera } from '@mj-studio/react-native-naver-map';
 
 import { toUserMessage, type ApiClient } from '../api/client';
-import type { Category, MapFolder, MapFolderItem, MetaResponse, Place, PlaceStatus } from '../api/types';
+import type { Category, MapFolder, MapFolderItem, MapSymbolResult, MapSymbolTap, MenuItem, MetaResponse, Place, PlacePayload, PlaceSearchItem, PlaceStatus } from '../api/types';
 import { categoryIcon, PlaceCard } from '../components/PlaceCard';
+import { Button } from '../components/Button';
 import { PlaceMap } from '../components/PlaceMap';
-import { PeanutCharacter } from '../components/PeanutCharacter';
+import { PlacePreviewSheet } from '../components/PlacePreviewSheet';
 import { PressableScale } from '../components/PressableScale';
 import { FadeView } from '../components/FadeView';
+import { SourcePostCard } from '../components/SourcePostCard';
+import { PublicPlaceSource, showOriginalPost } from '../components/PublicPlaceSource';
 import { Stagger } from '../components/Stagger';
-import { usePlaces } from '../hooks/usePlaces';
-import { useMotionPreference } from '../hooks/useMotionPreference';
+import { VenuePhoto } from '../components/VenuePhoto';
+import { PLACE_PAGE_SIZE, usePlaces, type UsePlacesResult } from '../hooks/usePlaces';
 import { useAndroidBack } from '../hooks/useAndroidBack';
-import { characterSize, colors, radius, shadow, spacing, touchSize, typography } from '../theme';
-import { openRouteLink, routeLinksFor } from '../utils/mapLinks';
-import { cardMemo, photoUri, primaryPhoto } from '../utils/photos';
+import { useConfirmedPlacePhone } from '../hooks/useConfirmedPlacePhone';
+import { useMotionSettings } from '../hooks/useMotionSettings';
+import { useVenueMenu } from '../hooks/useVenueMenu';
+import { colors, layout, radius, shadow, spacing, touchSize, typography } from '../theme';
+import { naverPlaceLink, openRouteLink, routeLinksFor } from '../utils/mapLinks';
+import { formatPrice, pricedVenueMenus } from '../utils/shareInput';
+import { openWithRouteProvider, rememberRouteProvider, type RouteProvider } from '../services/routePreference';
+import { photoUri, primaryPhoto } from '../utils/photos';
+import { searchItemSubtitle, searchItemToPayload, searchSummary } from '../utils/placeSearch';
+import { findDuplicatePlace } from '../utils/duplicatePlace';
+import { ROUTE_MAX_STOPS, canPlanRoute } from '../utils/routePlan';
 import { SORT_LABELS, distanceBadge, mapCenter, sortByDistance, type LatLng, type PlaceSort } from '../utils/nearSort';
 import {
   SHEET_SWIPE_THRESHOLD,
@@ -38,7 +56,6 @@ import {
   nextSheetForTap,
   sheetIsMinimal,
   sheetShowsList,
-  sheetShowsPreview,
   sheetToggleLabel,
   type SheetMode,
 } from '../utils/homeSheet';
@@ -49,39 +66,40 @@ export interface HomeScreenProps {
   api: ApiClient;
   meta: MetaResponse | null;
   revision: number;
+  basePlaces: UsePlacesResult;
+  sessionOwner: string | null;
+  deletedPlaceIds: ReadonlySet<string>;
+  active?: boolean;
   onSelectPlace: (place: Place) => void;
   /** 공유 시트로 장소 저장(기존 흐름). */
-  onOpenShare: () => void;
-  onPasteLink?: () => void;
+  onSearchToAdd: (query: string) => void;
   /** 내 지도 공유하기(issue #11). */
   onShareMap: () => void;
   onOpenFolders: () => void;
-  /** 근처 알림 설정(issue #12). */
-  onOpenReminders: () => void;
+  onOpenPlaceFolders: (place: Place) => void;
+  onOpenExplore: () => void;
   /** 저장한 곳 2곳 이상으로 동선 짜기(핀맵 보완). */
-  onOpenRoute: () => void;
+  onOpenRoute: (places: Place[]) => void;
+  onResumeRoute?: () => void;
   /** 계정 관리·로그아웃·계정 삭제(issue #4). */
-  onOpenAccount: () => void;
-  /** 사용법(3컷 온보딩) 다시 보기. */
-  onOpenGuide: () => void;
-  /** 캡처(스크린샷) 여러 장을 한 번에 담기(Central Save + 피드맵). */
-  onOpenCapture: () => void;
-  /** 근처 알림이 켜져 있으면 종 아이콘에 점을 표시한다. */
-  remindersEnabled?: boolean;
-  /** 파티·모임(초대 코드로 같이 고르기). */
-  onOpenParty?: () => void;
-  onOpenAnalysisInbox?: () => void;
-  analysisResultCount?: number;
+  onOpenSettings: () => void;
   focusPlaceId?: string | null;
+  focusPlace?: Place | null;
+  rememberedCamera?: Camera;
+  onRememberCamera?: (camera: Camera) => void;
   onFocusHandled?: () => void;
+  startInSaved?: boolean;
+  folderId: string | null;
+  onFolderChange: Dispatch<SetStateAction<string | null>>;
+  savedFolderOpen: boolean;
+  onSavedFolderOpenChange: (open: boolean) => void;
+  analysisResultCount: number;
+  onOpenAnalysis: () => void;
+  onShowPlaceOnMap: (place: Place) => void;
+  onMapPlaceSaved: () => void;
 }
 
-// 땅콩이 건네는 짧은 팁. 누를 때마다 다음 말로 바뀐다(장소가 있을 때 늘 곁에 있다).
-const PEANUT_TIPS = [
-  '오늘 1곳 더 담아볼까요?',
-  '동선 짜기로 코스도 한 번에!',
-  '방문한 곳은 체크해 보세요 🥜',
-];
+type SymbolSelection = { tap: MapSymbolTap; result?: MapSymbolResult; payload?: PlacePayload; error?: string; saveError?: string };
 
 /** 지도 화면의 필터 칩: 전체 · 가고 싶은 곳 · 다녀온 곳 · 6종 카테고리. */
 const CATEGORY_FILTERS: { key: Category; label: string }[] = [
@@ -96,33 +114,43 @@ export function HomeScreen({
   api,
   meta,
   revision,
+  basePlaces,
+  sessionOwner,
+  deletedPlaceIds,
+  active = true,
   onSelectPlace,
-  onOpenShare,
-  onPasteLink,
+  onSearchToAdd,
   onShareMap,
   onOpenFolders,
-  onOpenReminders,
+  onOpenPlaceFolders,
+  onOpenExplore,
   onOpenRoute,
-  onOpenAccount,
-  onOpenGuide,
-  onOpenCapture,
-  onOpenParty,
-  onOpenAnalysisInbox,
-  analysisResultCount = 0,
+  onResumeRoute,
+  onOpenSettings,
   focusPlaceId = null,
+  focusPlace = null,
+  rememberedCamera,
+  onRememberCamera,
   onFocusHandled,
-  remindersEnabled = false,
+  startInSaved = false,
+  folderId,
+  onFolderChange: setFolderId,
+  savedFolderOpen,
+  onSavedFolderOpenChange: setSavedFolderOpen,
+  analysisResultCount,
+  onOpenAnalysis,
+  onShowPlaceOnMap,
+  onMapPlaceSaved,
 }: HomeScreenProps) {
   const insets = useSafeAreaInsets();
-  // 빈 화면의 캐릭터도 기기 설정·앱 토글에 맞춰 살아 움직인다.
-  const motion = useMotionPreference();
-
-  // 안드로이드에서도 시트 펼치기 같은 레이아웃 변화를 부드럽게 잇는다(지원되는 빌드에서만).
-  useEffect(() => {
-    if (Platform.OS !== 'android') return;
-    const manager = UIManager as unknown as { setLayoutAnimationEnabledExperimental?: (enabled: boolean) => void };
-    manager.setLayoutAnimationEnabledExperimental?.(true);
-  }, []);
+  const { height: screenHeight, width: screenWidth } = useWindowDimensions();
+  const gutter = screenWidth < layout.narrowWidth ? spacing.md : spacing.screen;
+  const mapInset = Math.max(gutter, (screenWidth - layout.contentMaxWidth) / 2);
+  const [mapHeight, setMapHeight] = useState(0);
+  const { animated: motionOn } = useMotionSettings();
+  const sheetOffset = useRef(new Animated.Value(0)).current;
+  const sheetLayout = useRef<{ mode: SheetMode; height: number } | null>(null);
+  const dragOffset = useRef(0);
   const [status, setStatus] = useState<PlaceStatus | null>(null);
   const [category, setCategory] = useState<Category | null>(null);
   // 자유 태그 칩: 누르면 그 태그로 바로 필터(통합 검색과 같은 목록에서 찾는다).
@@ -133,60 +161,214 @@ export function HomeScreen({
   const [locating, setLocating] = useState(false);
   const [locationNote, setLocationNote] = useState<string | null>(null);
   const [query, setQuery] = useState('');
-  const [mode, setMode] = useState<'map' | 'list'>('map');
-  const [sheet, setSheet] = useState<SheetMode>('peek');
-  // 드래그 콜백은 오래 살아 있으므로 최신 단계를 ref로도 들고 있는다.
-  const sheetRef = useRef<SheetMode>('peek');
-  const [moreOpen, setMoreOpen] = useState(false);
-  // 지도에서 고른 핀의 미리보기 카드(핀맵 스타일).
-  const [preview, setPreview] = useState<Place | null>(null);
-  // 시트 안의 미니 땅콩: 누르면 살짝 튀며 팁을 건넨다(2.4초 뒤 사라진다).
-  const [tipIndex, setTipIndex] = useState(0);
-  const [tipVisible, setTipVisible] = useState(false);
-  const tipTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const searchText = query.trim();
+  const [mapSearching, setMapSearching] = useState(false);
+  const [publicSearch, setPublicSearch] = useState<{ query: string; items: PlaceSearchItem[]; message: string | null; error: boolean } | null>(null);
+  const [searchRetry, setSearchRetry] = useState(0);
+  const [mapFoldersOpen, setMapFoldersOpen] = useState(false);
+  const [routePicking, setRoutePicking] = useState(false);
+  const [routeSelection, setRouteSelection] = useState<Place[]>([]);
+  const showMapSearch = !startInSaved && mapSearching && Boolean(searchText);
 
-  const showTip = useCallback(() => {
-    setTipIndex((value) => value + 1);
-    setTipVisible(true);
-    if (tipTimer.current) clearTimeout(tipTimer.current);
-    tipTimer.current = setTimeout(() => setTipVisible(false), 2400);
+  useEffect(() => {
+    if (!showMapSearch || searchText.length < 2) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      void api.searchPlaces(searchText, 6, { signal: controller.signal }).then(({ items, warnings }) => {
+        if (!controller.signal.aborted) setPublicSearch({ query: searchText, items, message: searchSummary(items.length, warnings), error: false });
+      }).catch((error: unknown) => {
+        if (!controller.signal.aborted) setPublicSearch({ query: searchText, items: [], message: toUserMessage(error), error: true });
+      });
+    }, 350);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [api, searchRetry, searchText, showMapSearch]);
+
+  const openDirections = async (place: Pick<Place, 'name' | 'lat' | 'lng'> & Partial<Pick<Place, 'id' | 'route_links'>>) => {
+    const links = place.route_links ?? routeLinksFor(place);
+    if (!links) return;
+    const open = async (provider: RouteProvider) => {
+      try {
+        await openRouteLink(links[provider], Linking);
+        void rememberRouteProvider(provider);
+        if (place.id) void api.trackOutbound(place.id, provider === 'naver' ? 'naver_route' : 'kakao_route').catch(() => undefined);
+      } catch {
+        Alert.alert('길찾기를 열지 못했어요', '잠시 뒤 다시 시도해 주세요.');
+      }
+    };
+    await openWithRouteProvider(open);
+  };
+  const [sheet, setSheet] = useState<SheetMode>('min');
+  // 드래그 콜백은 오래 살아 있으므로 최신 단계를 ref로도 들고 있는다.
+  const sheetRef = useRef<SheetMode>('min');
+  const mapSearchInput = useRef<ComponentRef<typeof TextInput>>(null);
+  const [preview, setPreview] = useState<Place | null>(null);
+  const focusedPreviewId = useRef<string | null>(null);
+  const [symbol, setSymbol] = useState<SymbolSelection | null>(null);
+  const activeSymbol = useRef<MapSymbolTap | null>(null);
+  const pendingSymbolSave = useRef(false);
+  const [symbolSaving, setSymbolSaving] = useState(false);
+  const symbolTap = symbol?.tap;
+  const savedPreview = preview ?? symbol?.result?.saved ?? null;
+  const symbolPlace = symbol?.result?.place ?? null;
+  const hasPreview = Boolean(savedPreview || symbol);
+  const [previewExpanded, setPreviewExpanded] = useState(false);
+  const [previewClosing, setPreviewClosing] = useState(false);
+  const [previewHeight, setPreviewHeight] = useState(0);
+  const previewId = symbolTap ? `${symbolTap.caption}:${symbolTap.latitude}:${symbolTap.longitude}` : preview?.id;
+  const setPlaceCardExpanded = useCallback((expanded: boolean) => {
+    hapticLight('select');
+    setPreviewExpanded(expanded);
+  }, []);
+  const requestPreviewClose = useCallback(() => { setPreviewClosing(true); }, []);
+
+  const closeSymbol = useCallback(() => {
+    activeSymbol.current = null;
+    setSymbol(null);
   }, []);
 
-  useEffect(
-    () => () => {
-      if (tipTimer.current) clearTimeout(tipTimer.current);
-    },
-    [],
-  );
+  const closePreview = useCallback(() => {
+    focusedPreviewId.current = null;
+    dragOffset.current = 0;
+    sheetOffset.stopAnimation();
+    sheetOffset.setValue(0);
+    setPreview(null);
+    closeSymbol();
+    setPreviewClosing(false);
+  }, [closeSymbol, sheetOffset]);
 
-  const tip = PEANUT_TIPS[tipIndex % PEANUT_TIPS.length];
+  const openSymbol = (event: MapSymbolTap) => {
+    const caption = event.caption.trim().slice(0, 80);
+    if (!caption || !Number.isFinite(event.latitude) || !Number.isFinite(event.longitude)) return;
+    const previous = activeSymbol.current;
+    if (previous?.caption === caption && previous.latitude === event.latitude && previous.longitude === event.longitude) return;
+    const tap = { ...event, caption };
+    activeSymbol.current = tap;
+    Keyboard.dismiss();
+    setMapSearching(false);
+    setQuery('');
+    hapticLight('select');
+    setPreview(null);
+    setPreviewExpanded(false);
+    setPreviewClosing(false);
+    setSymbol({ tap });
+  };
 
-  const [folderId, setFolderId] = useState<string | null>(null);
+  const openSearchItem = (item: PlaceSearchItem) => {
+    const payload = searchItemToPayload(item);
+    if (!payload || !Number.isFinite(item.lat) || !Number.isFinite(item.lng) || item.lat == null || item.lng == null) return;
+    const tap = { caption: payload.name, latitude: item.lat, longitude: item.lng };
+    activeSymbol.current = tap;
+    Keyboard.dismiss();
+    hapticLight('select');
+    setPreview(null);
+    setPreviewExpanded(false);
+    setPreviewClosing(false);
+    setSymbol({ tap, payload, result: {
+      saved: null, photo_path: null,
+      place: { name: payload.name, address: payload.address ?? '', region: payload.region ?? null, category: payload.category ?? '기타',
+        provider_category: item.category ?? null, lat: item.lat, lng: item.lng, phone: item.phone ?? null,
+        source_url: payload.source_url ?? null, menus: [], menu_source: null },
+    } });
+  };
+
+  useEffect(() => {
+    if (!symbolTap || symbol?.payload) return;
+    const controller = new AbortController();
+    void api.getMapSymbol(symbolTap, { signal: controller.signal }).then((result) => {
+      if (!controller.signal.aborted && activeSymbol.current === symbolTap) setSymbol({ tap: symbolTap, result });
+    }).catch((error: unknown) => {
+      if (!controller.signal.aborted && activeSymbol.current === symbolTap) {
+        setSymbol({ tap: symbolTap, error: toUserMessage(error) });
+      }
+    });
+    return () => controller.abort();
+  }, [api, symbol?.payload, symbolTap]);
+
+  useEffect(() => {
+    if (!active) closeSymbol();
+  }, [active, closeSymbol]);
+  useEffect(() => () => { activeSymbol.current = null; }, []);
+
+  const saveSymbol = async () => {
+    if (!symbolTap || !symbolPlace || activeSymbol.current !== symbolTap || pendingSymbolSave.current) return;
+    pendingSymbolSave.current = true;
+    setSymbolSaving(true);
+    setSymbol((current) => current ? { ...current, saveError: undefined } : current);
+    try {
+      const place = symbol?.payload ? await api.createPlace(symbol.payload, { reuseExisting: true }) : (await api.saveMapSymbol(symbolTap, symbolPlace)).place;
+      onMapPlaceSaved();
+      hapticLight('success');
+      if (activeSymbol.current === symbolTap) {
+        closeSymbol();
+        onShowPlaceOnMap(place);
+      }
+    } catch (error: unknown) {
+      if (activeSymbol.current === symbolTap) {
+        setSymbol((current) => current ? { ...current, saveError: toUserMessage(error) } : current);
+      }
+    } finally {
+      pendingSymbolSave.current = false;
+      setSymbolSaving(false);
+    }
+  };
+
+  useEffect(() => {
+    if (hasPreview) return;
+    setPreviewExpanded(false);
+    setPreviewHeight(0);
+    setPreviewClosing(false);
+  }, [hasPreview]);
+  const hasFilters = Boolean(status || category || tag || folderId);
   const [folders, setFolders] = useState<MapFolder<MapFolderItem>[]>([]);
+  const [foldersLoading, setFoldersLoading] = useState(true);
+  const [foldersError, setFoldersError] = useState(false);
+  const [foldersRetry, setFoldersRetry] = useState(0);
   const [folder, setFolder] = useState<MapFolder | null>(null);
-  const [folderError, setFolderError] = useState<string | null>(null);
+  const sharingFolder = useRef(false);
+  const [folderFailure, setFolderFailure] = useState<{ id: string; message: string } | null>(null);
   const [folderLoading, setFolderLoading] = useState(false);
   const [folderRetry, setFolderRetry] = useState(0);
 
+  const requestFolderShare = (item: MapFolder<MapFolderItem>) => {
+    if (sharingFolder.current) return;
+    sharingFolder.current = true;
+    const release = () => { sharingFolder.current = false; };
+    Alert.alert('이 폴더를 공유할까요?', `‘${item.title}’에 담은 ${item.place_count}곳을 공유해요.`, [
+      { text: '취소', style: 'cancel', onPress: release },
+      { text: '공유', onPress: () => {
+        void api.shareFolder(item.id)
+          .then((result) => Share.share({ message: result.share_text }))
+          .catch((error: unknown) => Alert.alert('폴더를 공유하지 못했어요', toUserMessage(error)))
+          .finally(release);
+      } },
+    ], { cancelable: true, onDismiss: release });
+  };
+
   useEffect(() => {
     let active = true;
+    setFoldersLoading(true);
+    setFoldersError(false);
     void api.listFolders().then(({ items }) => {
       if (!active) return;
       setFolders(items);
       setFolderId((current) => items.some((item) => item.id === current) ? current : null);
-    }).catch(() => undefined);
+    }).catch(() => {
+      if (active) setFoldersError(true);
+    }).finally(() => {
+      if (active) setFoldersLoading(false);
+    });
     return () => { active = false; };
-  }, [api, revision]);
+  }, [api, foldersRetry, revision, setFolderId]);
 
   useEffect(() => {
     if (!folderId) return;
     let active = true;
     setFolderLoading(true);
-    setFolderError(null);
+    setFolderFailure(null);
     void api.getFolder(folderId).then((result) => {
       if (active) setFolder(result);
     }).catch((error: unknown) => {
-      if (active) setFolderError(toUserMessage(error));
+      if (active) setFolderFailure({ id: folderId, message: toUserMessage(error) });
     }).finally(() => {
       if (active) setFolderLoading(false);
     });
@@ -194,35 +376,52 @@ export function HomeScreen({
   }, [api, folderId, folderRetry, revision]);
 
   const filter = useMemo(
-    () => ({ tag, status, category, q: query, sort, origin }),
-    [tag, status, category, query, sort, origin],
+    () => ({ tag: showMapSearch ? null : tag, status: showMapSearch ? null : status,
+      category: showMapSearch ? null : category, q: query, sort, origin }),
+    [tag, status, category, query, sort, origin, showMapSearch],
   );
-  const { places: fetched, loading: placesLoading, error: placesError, reload: reloadPlaces } = usePlaces(api, filter, revision);
+  const filtered = Boolean(filter.tag || filter.status || filter.category || searchText || (filter.sort === 'near' && filter.origin));
+  const filteredPlaces = usePlaces(api, filter, revision, Boolean(sessionOwner) && filtered && !folderId, sessionOwner);
+  const { places: fetchedPage, loading: placesLoading, error: placesError, reload: reloadPlaces,
+    loadMore, hasMore, loadingMore, moreError } = filtered ? filteredPlaces : basePlaces;
+  const fetched = useMemo(() => {
+    const items = startInSaved ? fetchedPage : fetchedPage.slice(0, PLACE_PAGE_SIZE);
+    return deletedPlaceIds.size ? items.filter((place) => !deletedPlaceIds.has(place.id)) : items;
+  }, [deletedPlaceIds, fetchedPage, startInSaved]);
 
-  const loading = folderId ? folderLoading : placesLoading;
+  const folderError = folderFailure?.id === folderId ? folderFailure.message : null;
+  const loading = folderId ? folderLoading || (folder?.id !== folderId && !folderError) : placesLoading;
   const error = folderId ? folderError : placesError;
   const reload = folderId ? () => setFolderRetry((value) => value + 1) : reloadPlaces;
 
   // 폴더 상세는 홈 기본 목록의 200곳 밖에 있는 장소도 가져온다.
   const places = useMemo(() => {
-    const search = query.trim().toLowerCase();
+    const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     const members = folder && folder.id === folderId ? folder.items : [];
     const shown = folderId ? members.filter((place) =>
-      !search || [place.name, place.address, place.region, place.note, ...place.tags]
-        .some((value) => value?.toLowerCase().includes(search))
-    ) : fetched;
+      !deletedPlaceIds.has(place.id) && (!status || place.status === status) && (!category || place.category === category) && (!tag || place.tags.includes(tag)) && words.every((word) =>
+      [place.name, place.address, place.region, place.note, place.category, place.station, place.summary,
+        place.source_url, place.ai_summary?.headline, ...(place.ai_summary?.bullets ?? []).map((bullet) => bullet.text),
+        ...place.tags, ...place.menus.map((menu) => menu.name)]
+        .some((value) => value?.toLowerCase().includes(word))
+    )) : fetched;
     return sort === 'near' ? sortByDistance(shown, origin ?? mapCenter(shown)) : shown;
-  }, [fetched, folder, folderId, origin, query, sort]);
+  }, [category, deletedPlaceIds, fetched, folder, folderId, origin, query, sort, status, tag]);
 
   // 상세에서 장소를 지우면 목록에서 사라진다. 남아 있던 미리보기 카드도 함께 닫아
   // 이미 없는 장소를 "상세"로 열지 않게 한다(수정한 별점·메모는 새 값으로 맞춘다).
   useEffect(() => {
+    if (savedPreview && deletedPlaceIds.has(savedPreview.id)) closePreview();
+  }, [closePreview, deletedPlaceIds, savedPreview]);
+
+  useEffect(() => {
     setPreview((current) => {
       if (!current) return current;
+      if (deletedPlaceIds.has(current.id)) return null;
       const fresh = places.find((place) => place.id === current.id);
-      return fresh ?? null;
+      return fresh ?? (focusedPreviewId.current === current.id ? current : null);
     });
-  }, [places]);
+  }, [deletedPlaceIds, places]);
 
   // 태그 칩: 지금 목록에서 많이 쓴 태그를 최대 10개 + 지금 고른 태그.
   const tagChips = useMemo(() => {
@@ -257,32 +456,50 @@ export function HomeScreen({
     }
   }, [locating, origin, sort]);
 
-  const pinned = places.filter((place) => place.has_coords);
+  const focusedOutsideList = preview && !deletedPlaceIds.has(preview.id) && focusedPreviewId.current === preview.id && !places.some((place) => place.id === preview.id) ? preview : null;
+  const pinned = useMemo(() => (focusedOutsideList ? [...places, focusedOutsideList] : places).filter((place) => place.has_coords), [focusedOutsideList, places]);
   const unpinned = places.filter((place) => !place.has_coords);
   const total = meta?.stats.total ?? places.length;
-  const expanded = mode === 'list' || sheetShowsList(sheet);
-  const minimal = mode === 'map' && sheetIsMinimal(sheet);
+  const expanded = sheetShowsList(sheet);
+  const minimal = sheetIsMinimal(sheet);
 
   /**
    * 안드로이드 뒤로가기: 앱을 끄기 전에 홈 안에서 열린 것부터 닫는다.
    * `false`를 돌려주면 App 의 핸들러가 이어받아 앱을 나간다.
    */
+  const closeSavedFolder = () => {
+    setSavedFolderOpen(false);
+    setFolderId(null);
+    setQuery('');
+    setRoutePicking(false);
+    setRouteSelection([]);
+  };
+
   useAndroidBack(() => {
-    if (moreOpen) {
-      setMoreOpen(false);
+    if (startInSaved) {
+      if (routePicking) { setRoutePicking(false); setRouteSelection([]); return true; }
+      if (!savedFolderOpen) {
+        if (!searchText) return false;
+        setQuery('');
+        return true;
+      }
+      closeSavedFolder();
       return true;
     }
-    if (preview) {
-      setPreview(null);
+    if (mapFoldersOpen) { setMapFoldersOpen(false); return true; }
+    if (hasPreview) {
+      if (previewExpanded) setPlaceCardExpanded(false);
+      else requestPreviewClose();
       return true;
     }
-    if (mode === 'map' && sheet !== 'min') {
+    if (mapSearching) { exitMapSearch(); return true; }
+    if (sheet !== 'min') {
       sheetRef.current = 'min';
       setSheet('min');
       return true;
     }
     return false;
-  });
+  }, active);
 
   const statusChips: { key: PlaceStatus | null; label: string }[] = [
     { key: null, label: '전체' },
@@ -294,9 +511,8 @@ export function HomeScreen({
     ...statusChips.map((chip) => ({
       key: `status:${chip.key ?? 'all'}`,
       label: chip.label,
-      on: status === chip.key && !category && !folderId,
+      on: status === chip.key && !category && !tag,
       apply: () => {
-        setFolderId(null);
         setCategory(null);
         setTag(null);
         setStatus(chip.key);
@@ -307,59 +523,107 @@ export function HomeScreen({
       label: item.label,
       on: category === item.key,
       apply: () => {
-        setFolderId(null);
         setStatus(null);
         setTag(null);
         setCategory(category === item.key ? null : item.key);
       },
     })),
-    ...folders.slice(0, 8).map((item) => ({
-      key: `folder:${item.id}`,
-      label: `📁 ${item.emoji ?? ''}${item.title}`,
-      on: folderId === item.id,
-      apply: () => {
-        setStatus(null);
-        setCategory(null);
-        setTag(null);
-        setFolderId(folderId === item.id ? null : item.id);
-      },
-    })),
   ];
-
-  /** 목록 펼치기·접기처럼 영역 높이가 바뀔 때 부드럽게 잇는다(동작 줄이기면 즉시). */
-  const animateLayout = useCallback(() => {
-    if (motion.animated) LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-  }, [motion.animated]);
 
   /** 시트 단계를 바꾼다(같은 단계면 아무 일도 없다). */
   const changeSheet = useCallback(
     (next: SheetMode) => {
       if (next === sheetRef.current) return;
       hapticLight('select');
-      animateLayout();
       sheetRef.current = next;
       setSheet(next);
     },
-    [animateLayout],
+    [],
   );
+
+  const chooseMapFolder = (id: string | null) => {
+    setMapFoldersOpen(false);
+    setMapSearching(false);
+    Keyboard.dismiss();
+    closePreview();
+    setQuery('');
+    setStatus(null);
+    setCategory(null);
+    setTag(null);
+    setFolderId(id);
+    changeSheet('peek');
+  };
+
+  const exitMapSearch = () => {
+    Keyboard.dismiss();
+    closePreview();
+    setMapSearching(false);
+    setQuery('');
+    changeSheet('min');
+  };
+
+  const openSavedPreview = (place: Place, fromSearch = false) => {
+    Keyboard.dismiss();
+    if (!fromSearch) { setMapSearching(false); setQuery(''); }
+    if (!place.has_coords) { onSelectPlace(place); return; }
+    if (savedPreview?.id !== place.id) hapticLight('select');
+    focusedPreviewId.current = place.id;
+    closeSymbol();
+    setPreviewExpanded(false);
+    setPreviewClosing(false);
+    setPreview(place);
+  };
+
+  const resolvedPublicSearch = publicSearch?.query === searchText ? publicSearch : null;
+  const newSearchItems = resolvedPublicSearch?.items.filter((item) => {
+    const match = findDuplicatePlace(fetched, { name: item.name, address: item.road_address || item.address,
+      lat: item.lat, lng: item.lng, sourceUrl: item.kakao_place_url || item.place_url });
+    return !match || match.reason === 'name_nearby';
+  });
+  const selectedRouteIds = new Set(routeSelection.map(({ id }) => id));
 
   const handledFocus = useRef<string | null>(null);
   useEffect(() => {
-    if (!focusPlaceId) return;
-    setStatus(null); setCategory(null); setTag(null); setQuery(''); setFolderId(null); setMode('map');
-  }, [focusPlaceId]);
-  useEffect(() => {
-    if (!focusPlaceId || handledFocus.current === focusPlaceId) return;
-    const place = places.find((item) => item.id === focusPlaceId);
+    if (!focusPlaceId) { handledFocus.current = null; return; }
+    if (handledFocus.current === focusPlaceId) return;
+    if (deletedPlaceIds.has(focusPlaceId)) { onFocusHandled?.(); return; }
+    const place = places.find((item) => item.id === focusPlaceId) ?? focusPlace;
     if (!place) return;
     handledFocus.current = focusPlaceId;
-    setPreview(place); changeSheet('peek'); onFocusHandled?.();
-  }, [changeSheet, focusPlaceId, onFocusHandled, places]);
+    focusedPreviewId.current = place.id;
+    closeSymbol();
+    Keyboard.dismiss();
+    setMapSearching(false);
+    setQuery('');
+    setPreviewExpanded(false);
+    setPreviewClosing(false);
+    setPreview(place);
+
+    onFocusHandled?.();
+  }, [closeSymbol, deletedPlaceIds, focusPlace, focusPlaceId, onFocusHandled, places]);
 
   /** 손잡이·헤더 탭: open → peek → min → peek … 로 접고 편다. */
   const toggleSheet = useCallback(() => {
     changeSheet(nextSheetForTap(sheetRef.current));
   }, [changeSheet]);
+
+  const settleSheet = useCallback(() => {
+    dragOffset.current = 0;
+    if (!motionOn) {
+      sheetOffset.setValue(0);
+      return;
+    }
+    Animated.spring(sheetOffset, { toValue: 0, speed: 22, bounciness: 0, useNativeDriver: true }).start();
+  }, [motionOn, sheetOffset]);
+
+  const positionSheet = (height: number) => {
+    if (height <= 0) return;
+    const previous = sheetLayout.current;
+    sheetLayout.current = { mode: sheet, height };
+    if (!previous || previous.mode === sheet) return;
+    if (motionOn) sheetOffset.setValue(height - previous.height + dragOffset.current);
+    settleSheet();
+  };
 
   /**
    * 손가락 드래그: 아래로 밀면 open → peek → min, 위로 밀면 min → peek → open.
@@ -370,117 +634,229 @@ export function HomeScreen({
       PanResponder.create({
         onMoveShouldSetPanResponder: (_event, gesture) =>
           Math.abs(gesture.dy) > 6 && Math.abs(gesture.dy) > Math.abs(gesture.dx),
+        onPanResponderGrant: () => sheetOffset.stopAnimation(),
+        onPanResponderMove: (_event, gesture) => {
+          if (motionOn) {
+            dragOffset.current = Math.max(-72, Math.min(100, gesture.dy));
+            sheetOffset.setValue(dragOffset.current);
+          }
+        },
         onPanResponderRelease: (_event, gesture) => {
           const next = nextSheetForSwipe(sheetRef.current, gesture.dy, SHEET_SWIPE_THRESHOLD);
           if (next !== sheetRef.current) changeSheet(next);
+          else settleSheet();
         },
-        onPanResponderTerminate: () => undefined,
+        onPanResponderTerminate: settleSheet,
       }),
-    [changeSheet],
+    [changeSheet, motionOn, settleSheet, sheetOffset],
   );
 
-  /** 부차 기능은 접어 둔다 — 홈에는 주 행동 하나만 보이게. */
-  const secondaryActions = [
-    {
-      key: 'route',
-      icon: 'git-branch-outline' as const,
-      label: '동선 짜기',
-      onPress: onOpenRoute,
-    },
-    {
-      key: 'reminders',
-      icon: 'notifications-outline' as const,
-      label: '알림',
-      onPress: onOpenReminders,
-    },
-    { key: 'capture', icon: 'images-outline' as const, label: '캡처로 담기', onPress: onOpenCapture },
-    { key: 'folders', icon: 'folder-open-outline' as const, label: '폴더', onPress: onOpenFolders },
-    { key: 'guide', icon: 'help-circle-outline' as const, label: '사용법', onPress: onOpenGuide },
-    { key: 'account', icon: 'person-outline' as const, label: '계정', onPress: onOpenAccount },
-    { key: 'reload', icon: 'refresh-outline' as const, label: '새로고침', onPress: reload },
-  ];
+  const sharingTarget = folderId ? (folder?.id === folderId ? folder : folders.find((item) => item.id === folderId)) : null;
+  if (startInSaved) return (
+    <View style={[styles.feed, { paddingTop: insets.top }]}>
+      <View style={[styles.feedHeader, { paddingHorizontal: gutter }]}>
+        {savedFolderOpen ? <>
+          <PressableScale accessibilityRole="button" accessibilityLabel="폴더 목록으로 돌아가기" onPress={closeSavedFolder} style={styles.feedIcon}>
+            <Ionicons name="chevron-back" size={23} color={colors.ink} />
+          </PressableScale>
+          <Text accessibilityRole="header" style={styles.folderHeading} numberOfLines={1}>
+            {folderId ? folders.find((item) => item.id === folderId)?.title ?? '폴더' : '전체 장소'}
+          </Text>
+          <PressableScale accessibilityRole="button" accessibilityLabel={folderId ? '이 폴더 공유' : '지도 공유'}
+            disabled={Boolean(folderId && !sharingTarget)}
+            onPress={() => { if (sharingTarget) requestFolderShare(sharingTarget); else if (!folderId) onShareMap(); }} style={styles.feedIcon}>
+            <Ionicons name="share-outline" size={22} color={colors.ink} />
+          </PressableScale>
+        </> : <>
+          <Text accessibilityRole="header" style={styles.feedBrand}>저장</Text>
+          <PressableScale accessibilityRole="button" accessibilityLabel={analysisResultCount ? `분석 결과, 새 결과 ${analysisResultCount}건` : '분석 결과'}
+            onPress={onOpenAnalysis} style={styles.savedInbox}>
+            <Ionicons name="file-tray-outline" size={18} color={colors.inkSoft} />
+            <Text style={styles.savedUtilityText}>분석 결과</Text>
+            {analysisResultCount > 0 ? <View style={styles.inboxDot} /> : null}
+          </PressableScale>
+        </>}
+      </View>
+      <View style={[styles.feedSearchWrap, { paddingHorizontal: gutter }]}>
+        <View style={styles.feedSearch}>
+          <Ionicons name="search-outline" size={20} color={colors.inkSoft} />
+          <TextInput value={query} onChangeText={setQuery} placeholder="저장한 장소 찾기" placeholderTextColor={colors.inkSoft}
+            accessibilityLabel="저장한 장소 찾기" autoCorrect={false} returnKeyType="search" style={styles.searchInput} />
+          {query ? <PressableScale accessibilityRole="button" accessibilityLabel="검색어 지우기" onPress={() => setQuery('')} style={styles.feedIcon}>
+            <Ionicons name="close-circle" size={19} color={colors.inkSoft} />
+          </PressableScale> : null}
+        </View>
+      </View>
+      {savedFolderOpen ? <>
+        <View style={[styles.savedActions, { paddingHorizontal: gutter }]}>
+          <Button label={locating ? '위치 확인 중' : `정렬 · ${SORT_LABELS[sort]}`} icon={sort === 'near' ? 'navigate-outline' : 'swap-vertical-outline'}
+            variant="ghost" size="sm" disabled={locating} onPress={() => void toggleSort()} />
+          <Button label={routePicking ? '선택 취소' : '동선'} icon={routePicking ? 'close' : 'git-branch-outline'} variant="ghost" size="sm"
+            onPress={() => { setRouteSelection([]); setRoutePicking(!routePicking); }} />
+          {!routePicking && onResumeRoute ? <Button label="동선 이어서" variant="ghost" size="sm" onPress={onResumeRoute} /> : null}
+          {routePicking ? <Button label={routeSelection.length ? `동선 만들기 · ${routeSelection.length}곳` : '동선 만들기'} size="sm"
+            disabled={!canPlanRoute(routeSelection.length)} onPress={() => { setRoutePicking(false); onOpenRoute(routeSelection); }} /> : null}
+        </View>
+        {routePicking ? <Text style={styles.locationNote}>방문할 장소를 2~{ROUTE_MAX_STOPS}곳 골라 주세요.</Text> : null}
+        {sort === 'near' && locationNote ? <Text style={styles.locationNote}>{locationNote}</Text> : null}
+      </> : null}
+      {savedFolderOpen || searchText ? (
+        <FlatList key="places" data={places} keyExtractor={(place) => place.id}
+          keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
+          contentContainerStyle={[styles.savedContent, { paddingHorizontal: gutter }]}
+          refreshControl={<RefreshControl refreshing={loading && places.length > 0} onRefresh={reload} />}
+          onEndReached={!folderId && hasMore && !moreError && !loading && !loadingMore ? loadMore : undefined}
+          onEndReachedThreshold={0.35}
+          ListHeaderComponent={<>
+            {error ? <Button label="다시 불러오기" variant="secondary" size="sm" onPress={() => void reload()} /> : null}
+            {loading && !places.length ? <ActivityIndicator color={colors.accent} /> : null}
+            {!loading && !error && !places.length ? (
+              <View style={styles.emptyBox}>
+                <Text style={styles.feedHint}>{searchText ? '저장한 장소에서 찾지 못했어요.' : folderId ? '이 폴더에 저장한 장소가 없어요.' : '저장한 장소가 없어요.'}</Text>
+                {searchText ? <Button label="이 이름으로 새 장소 찾기" size="sm" variant="secondary" onPress={() => onSearchToAdd(searchText)} /> : null}
+              </View>
+            ) : null}
+          </>}
+          ListFooterComponent={!folderId && hasMore ? (
+            <Button label={moreError ? '다음 장소 다시 불러오기' : '장소 더 보기'} size="sm" variant="ghost"
+              loading={loadingMore} disabled={loading || loadingMore} onPress={loadMore} />
+          ) : undefined}
+          renderItem={({ item: place }) => (
+            <View style={styles.savedRow}>
+              <PressableScale accessibilityRole={routePicking ? 'checkbox' : 'button'}
+                accessibilityLabel={routePicking ? place.name : `${place.name} 상세 보기`}
+                accessibilityState={routePicking ? { checked: selectedRouteIds.has(place.id), disabled: !place.has_coords || (!selectedRouteIds.has(place.id) && routeSelection.length >= ROUTE_MAX_STOPS) } : undefined}
+                disabled={routePicking && (!place.has_coords || (!selectedRouteIds.has(place.id) && routeSelection.length >= ROUTE_MAX_STOPS))}
+                containerStyle={styles.peekBody} style={styles.savedPlace} onPress={() => {
+                  if (!routePicking) { onSelectPlace(place); return; }
+                  setRouteSelection((current) => current.some((item) => item.id === place.id)
+                    ? current.filter((item) => item.id !== place.id)
+                    : current.length < ROUTE_MAX_STOPS ? [...current, place] : current);
+                }}>
+                <PeekPlaceImage place={place} baseUrl={api.baseUrl} />
+                <View style={styles.peekBody}>
+                  <Text style={styles.feedTileName} numberOfLines={1}>{place.name}</Text>
+                  <Text style={styles.feedHint} numberOfLines={1}>{place.address || [place.region, place.category].filter(Boolean).join(' · ')}</Text>
+                </View>
+                {routePicking ? <Ionicons name={selectedRouteIds.has(place.id) ? 'checkbox' : 'square-outline'}
+                  size={22} color={selectedRouteIds.has(place.id) ? colors.peanutDeep : colors.inkFaint} /> : null}
+              </PressableScale>
+              {!routePicking && place.has_coords ? (
+                <PressableScale accessibilityRole="button" accessibilityLabel={`${place.name} 지도에서 보기`} style={styles.feedIcon}
+                  onPress={() => onShowPlaceOnMap(place)}>
+                  <Ionicons name="location-outline" size={22} color={colors.peanutDeep} />
+                </PressableScale>
+              ) : null}
+            </View>
+          )} />
+      ) : (
+        <ScrollView key="folders" keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.savedContent, { paddingHorizontal: gutter }]}
+          refreshControl={<RefreshControl refreshing={foldersLoading} onRefresh={() => setFoldersRetry((value) => value + 1)} />}>
+          <View style={styles.collectionHeading}>
+            <Text accessibilityRole="header" style={styles.collectionTitle}>내 폴더</Text>
+            <PressableScale accessibilityRole="button" accessibilityLabel="폴더 관리" onPress={onOpenFolders} style={styles.savedUtility}>
+              <Text style={styles.savedUtilityText}>폴더 관리</Text>
+            </PressableScale>
+          </View>
+          {folders.length ? <View style={styles.collectionList}>{folders.map((item, index) => (
+            <PressableScale key={item.id ?? 'all'} accessibilityRole="button"
+              accessibilityLabel={`${item.title}, 장소 ${item.place_count}곳`}
+              onPress={() => { Keyboard.dismiss(); setQuery(''); setFolderId(item.id); setSavedFolderOpen(true); hapticLight('select'); }}
+              style={[styles.collectionRow, index > 0 && styles.collectionDivider]}>
+              <View style={styles.collectionIcon}><Ionicons name="folder-outline" size={18} color={colors.peanutDeep} /></View>
+              <Text style={styles.folderTitle}>{item.title}</Text>
+              <Text style={styles.feedHint}>{item.place_count}곳</Text>
+              <Ionicons name="chevron-forward" size={15} color={colors.inkFaint} />
+            </PressableScale>
+          ))}</View> : null}
+          {foldersError ? <Button label="폴더 다시 불러오기" size="sm" variant="secondary" onPress={() => setFoldersRetry((value) => value + 1)} /> : null}
+          {!foldersLoading && !foldersError && !folders.length ? (
+            <Text style={styles.feedHint}>아직 만든 폴더가 없어요.</Text>
+          ) : null}
+          <View style={styles.collectionUtilities}>
+            <PressableScale accessibilityRole="button" accessibilityLabel={`전체 장소, ${total}곳`}
+              onPress={() => { Keyboard.dismiss(); setQuery(''); setFolderId(null); setSavedFolderOpen(true); hapticLight('select'); }}
+              style={styles.savedUtility}>
+              <Ionicons name="bookmark-outline" size={16} color={colors.inkSoft} />
+              <Text style={styles.savedUtilityText}>전체 장소</Text>
+              <Text style={styles.feedHint}>{total}곳</Text>
+            </PressableScale>
+            <PressableScale accessibilityRole="button" accessibilityLabel={onResumeRoute ? '동선 이어서' : '동선 짜기'}
+              onPress={onResumeRoute ?? (() => onOpenRoute([]))} style={styles.savedUtility}>
+              <Ionicons name="git-branch-outline" size={16} color={colors.inkSoft} />
+              <Text style={styles.savedUtilityText}>{onResumeRoute ? '동선 이어서' : '동선 짜기'}</Text>
+            </PressableScale>
+          </View>
+        </ScrollView>
+      )}
+    </View>
+  );
 
   return (
-    <View style={styles.screen}>
+    <View style={styles.screen} onLayout={(event) => setMapHeight(Math.round(event.nativeEvent.layout.height))}>
       <PlaceMap
-        places={mode === 'map' ? pinned : places}
-        selectedId={preview?.id ?? null}
+        places={pinned}
+        rememberedCamera={rememberedCamera}
+        onRememberCamera={onRememberCamera}
+        searchPin={symbol?.payload ? symbol.tap : undefined}
+        selectedId={savedPreview?.id ?? null}
+        focusOnPinChange={false}
+        showZoomControls={false}
+        showMapControls={!previewExpanded}
         photoBaseUrl={api.baseUrl}
-        autoFitKey={`${status ?? 'all'}:${category ?? 'all'}:${tag ?? ''}:${folder?.id === folderId ? folderId : ''}`}
-        onSelect={(place) => {
-          setPreview(place);
-          changeSheet('peek');
-        }}
-        controlsBottom={mapControlsBottom(sheet, insets.bottom)}
+        bottomInset={hasPreview ? Math.round(previewHeight) : 0}
+        autoFitKey={`${status ?? 'all'}:${category ?? 'all'}:${tag ?? ''}:${folderId ?? ''}`}
+        onSelect={openSavedPreview}
+        onTapSymbol={active ? openSymbol : undefined}
+        controlsBottom={hasPreview ? (previewHeight || 130) + spacing.sm : mapControlsBottom(sheet, insets.bottom)}
         onPressBackground={() => {
+          if (mapFoldersOpen) { setMapFoldersOpen(false); return; }
           // 지도 빈 곳 탭: 떠 있던 핀 미리보기 카드를 먼저 닫고, 없으면 시트를 접는다.
-          if (preview) {
-            setPreview(null);
+          if (hasPreview) {
+            if (previewExpanded) setPlaceCardExpanded(false);
+            else requestPreviewClose();
             return;
           }
-          if (mode === 'map' && sheet !== 'min') changeSheet('min');
+          if (mapSearching) { exitMapSearch(); return; }
+          if (sheet !== 'min') changeSheet('min');
         }}
       />
 
-      {/* 지도 위: 검색 알약 + 조용한 필터 한 줄. 그 밖의 버튼은 접었다. */}
-      <View style={[styles.topLayer, { paddingTop: insets.top + spacing.sm }]} pointerEvents="box-none">
+      <View style={[styles.topLayer, { paddingTop: insets.top + spacing.sm, left: mapInset, right: mapInset }]} pointerEvents="box-none">
         <View style={styles.searchPill}>
-          <PressableScale
-            accessibilityRole="button"
-            accessibilityLabel="땅콩이 팁 보기"
-            onPress={showTip}
-            scaleTo={0.9}
-            animated={motion.animated}
-            style={styles.pillPeanut}
-          >
-            <PeanutCharacter state="idle" size={38} animated={motion.animated} />
+          <PressableScale accessibilityRole="button" accessibilityLabel={mapSearching ? '장소 검색 닫기' : '장소 검색 열기'}
+            onPress={mapSearching ? exitMapSearch : () => mapSearchInput.current?.focus()} style={styles.pillIcon}>
+            <Ionicons name={mapSearching ? 'arrow-back' : 'search-outline'} size={20} color={colors.inkSoft} />
           </PressableScale>
           <TextInput
+            ref={mapSearchInput}
             value={query}
-            onChangeText={setQuery}
-            placeholder="장소, 동네, 메모 검색"
+            onFocus={() => { closePreview(); setMapFoldersOpen(false); setMapSearching(true); if (searchText) changeSheet('open'); }}
+            onChangeText={(value) => {
+              setQuery(value);
+              setMapSearching(true);
+              if (value.trim()) {
+                closePreview();
+                changeSheet('open');
+              }
+            }}
+            placeholder="장소 검색"
             placeholderTextColor={colors.inkFaint}
             style={styles.searchInput}
             autoCorrect={false}
             returnKeyType="search"
-            accessibilityLabel="장소 검색"
+            accessibilityLabel="장소 이름, 동네, 메뉴, 메모, 태그 검색"
           />
-          {onOpenAnalysisInbox ? (
-            <PressableScale accessibilityRole="button"
-              accessibilityLabel={`분석 결과함, 확인할 결과 ${analysisResultCount}개`}
-              onPress={onOpenAnalysisInbox} style={styles.pillIcon}>
-              <Ionicons name="file-tray-full-outline" size={18} color={analysisResultCount ? colors.accentDark : colors.inkSoft} />
-              <Text style={{ ...typography.micro, color: analysisResultCount ? colors.accentDark : colors.inkSoft }}>
-                {analysisResultCount ? `결과 ${analysisResultCount > 9 ? '9+' : analysisResultCount}` : '결과함'}
-              </Text>
-            </PressableScale>
-          ) : null}
           {query ? (
-            <PressableScale
-              accessibilityRole="button"
-              accessibilityLabel="검색어 지우기"
-              onPress={() => setQuery('')}
-              style={styles.pillIcon}
-            >
+            <PressableScale accessibilityRole="button" accessibilityLabel="검색어 지우기"
+              onPress={() => { closePreview(); setQuery(''); mapSearchInput.current?.focus(); }} style={styles.pillIcon}>
               <Ionicons name="close" size={18} color={colors.inkSoft} />
             </PressableScale>
-          ) : (
-            <PressableScale
-              accessibilityRole="button"
-              accessibilityLabel="내 땅콩 지도 공유하기"
-              onPress={onShareMap}
-              style={styles.pillIcon}
-            >
-              <Ionicons name="share-outline" size={19} color={colors.inkSoft} />
-            </PressableScale>
-          )}
+          ) : null}
+          {!mapSearching ? <PressableScale accessibilityRole="button" accessibilityLabel="설정" onPress={onOpenSettings} style={[styles.pillIcon, styles.settingsIcon]}>
+            <Ionicons name="settings-outline" size={20} color={colors.inkSoft} />
+          </PressableScale> : null}
         </View>
-
-        {tipVisible ? (
-          <FadeView replayKey={tipIndex} rise={4} style={styles.tipBubble} animated={motion.animated}>
-            <Text style={styles.tipText}>{tip}</Text>
-          </FadeView>
-        ) : null}
 
         <ScrollView keyboardShouldPersistTaps="handled"
           horizontal
@@ -494,35 +870,19 @@ export function HomeScreen({
               accessibilityRole="button"
               accessibilityState={{ selected: chip.on }}
               onPress={() => {
+                if (mapSearching) exitMapSearch();
                 hapticLight('select');
                 chip.apply();
               }}
               hitSlop={{ top: 4, bottom: 4 }}
-              style={[styles.chip, chip.on ? styles.chipOn : null]}
+              style={styles.chip}
             >
-              <Text style={[styles.chipText, chip.on ? styles.chipTextOn : null]}>{chip.label}</Text>
+              <View style={[styles.chipPill, chip.on && styles.chipOn]}>
+                <Text style={[styles.chipText, chip.on && styles.chipTextOn]}>{chip.label}</Text>
+              </View>
             </PressableScale>
           ))}
-        </ScrollView>
-
-        {onPasteLink ? (
-          <PressableScale onPress={onPasteLink} accessibilityRole="button" accessibilityLabel="복사한 링크 붙여넣고 자동 분석"
-            containerStyle={{ alignSelf: 'flex-end' }}
-            style={{ height: 44, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, borderRadius: radius.pill, backgroundColor: colors.surface, ...shadow.card }}>
-            <Ionicons name="clipboard-outline" size={17} color={colors.inkSoft} />
-            <Text style={{ ...typography.small, color: colors.ink }}>링크 붙여넣기</Text>
-          </PressableScale>
-        ) : null}
-
-        {/* 자유 태그 칩: 탭하면 그 태그로 바로 필터(한 번 더 누르면 해제). */}
-        {tagChips.length > 0 ? (
-          <ScrollView keyboardShouldPersistTaps="handled"
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.chipRow}
-            style={styles.chipScroll}
-          >
-            {tagChips.map((item) => {
+          {tagChips.map((item) => {
               const on = tag === item;
               return (
                 <PressableScale
@@ -531,25 +891,26 @@ export function HomeScreen({
                   accessibilityLabel={`${item} 태그로 찾기`}
                   accessibilityState={{ selected: on }}
                   onPress={() => {
+                    if (mapSearching) exitMapSearch();
                     hapticLight('select');
-                    setFolderId(null);
                     setTag(on ? null : item);
                     setStatus(null);
                     setCategory(null);
                   }}
                   hitSlop={{ top: 4, bottom: 4 }}
-                  style={[styles.tagChip, on ? styles.tagChipOn : null]}
+                  style={styles.chip}
                 >
-                  <Text style={[styles.tagChipText, on ? styles.tagChipTextOn : null]}>#{item}</Text>
+                  <View style={[styles.chipPill, on && styles.chipOn]}>
+                    <Text style={[styles.chipText, on && styles.chipTextOn]}>#{item}</Text>
+                  </View>
                 </PressableScale>
               );
-            })}
-          </ScrollView>
-        ) : null}
+          })}
+        </ScrollView>
       </View>
 
       {error ? (
-        <FadeView style={[styles.errorBanner, { top: insets.top + 178 }]}>
+        <FadeView style={[styles.errorBanner, { top: insets.top + 126 }]}>
           <Text style={styles.errorText} numberOfLines={2}>
             {error}
           </Text>
@@ -560,12 +921,53 @@ export function HomeScreen({
       ) : null}
 
       {/* 하단 시트: 3단계(min·peek·open). 드래그·탭·지도 빈 곳 탭으로 접고 편다. */}
-      <View
+      {hasPreview ? (
+        <PlacePreviewSheet key={previewId} availableHeight={mapHeight || Math.max(180, screenHeight - 76)}
+          expanded={previewExpanded} closing={previewClosing} onExpandedChange={setPlaceCardExpanded}
+          onCloseRequest={requestPreviewClose} onDismissed={closePreview} onHeightSettled={setPreviewHeight}
+          header={<PreviewHeader name={savedPreview?.name ?? symbolPlace?.name ?? symbol?.tap.caption ?? ''}
+            subtitle={savedPreview ? savedPreview.address || savedPreview.region || undefined : symbolPlace
+              ? symbolPlace.address || symbolPlace.region || undefined
+              : symbol?.error ?? (symbol?.result ? '장소 정보를 확인하지 못했어요.' : '장소 정보 확인 중')}
+            expanded={previewExpanded} saved={Boolean(savedPreview)}
+            onToggle={savedPreview || symbolPlace ? () => setPlaceCardExpanded(!previewExpanded) : undefined}
+            onClose={requestPreviewClose} />}
+          details={savedPreview ? (
+            <PinPreviewCard place={savedPreview} api={api}
+              onDetail={() => onSelectPlace(savedPreview)} onFolders={() => onOpenPlaceFolders(savedPreview)} />
+          ) : symbolPlace && symbol ? <MapSymbolCard api={api} place={symbolPlace} tap={symbol.tap} /> : null}
+          footer={savedPreview ? (
+            (savedPreview.route_links ?? routeLinksFor(savedPreview)) ? (
+              <PressableScale accessibilityRole="button" accessibilityLabel={`${savedPreview.name} 길찾기`}
+                onPress={() => void openDirections(savedPreview)} style={styles.previewButton}>
+                <Ionicons name="navigate-outline" size={18} color={colors.onPrimary} />
+                <Text style={styles.previewButtonText}>길찾기</Text>
+              </PressableScale>
+            ) : null
+          ) : symbolPlace ? (
+            <>
+              <View style={styles.symbolActions}>
+                <View style={styles.symbolAction}>
+                  <Button label="길찾기" icon="navigate-outline" variant="secondary" fullWidth onPress={() => void openDirections(symbolPlace)} />
+                </View>
+                <View style={styles.symbolAction}>
+                  <Button label="장소 저장" icon="bookmark-outline" fullWidth loading={symbolSaving} disabled={symbolSaving} onPress={() => void saveSymbol()} />
+                </View>
+              </View>
+              {symbol?.saveError ? <Text style={styles.previewError} accessibilityLiveRegion="polite">{symbol.saveError}</Text> : null}
+            </>
+          ) : symbol && (symbol.error || symbol.result) ? <PreviewNaverLink place={{ name: symbol.tap.caption }} /> : null}
+        />
+      ) : (
+      <Animated.View
+        onLayout={(event) => positionSheet(event.nativeEvent.layout.height)}
         style={[
           styles.sheet,
-          { paddingBottom: insets.bottom + spacing.sm },
+          { paddingBottom: spacing.sm },
           expanded ? styles.sheetOpen : null,
+          expanded && showMapSearch ? { height: screenHeight < layout.shortHeight ? '65%' : '74%' } : null,
           minimal ? styles.sheetMin : null,
+          { transform: [{ translateY: sheetOffset }] },
         ]}
       >
         <View {...panResponder.panHandlers}>
@@ -580,107 +982,25 @@ export function HomeScreen({
           </PressableScale>
         </View>
 
-        {minimal ? (
-          <View style={styles.minRow}>
-            <PressableScale
-              accessibilityRole="button"
-              accessibilityLabel={`저장 ${places.length}곳 미리보기 펼치기`}
-              onPress={toggleSheet}
-              style={styles.minCount}
-            >
-              <Text style={styles.sheetTitle}>저장 {places.length}</Text>
-              <Ionicons name="chevron-up" size={16} color={colors.inkFaint} />
-            </PressableScale>
-            <PressableScale hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel="땅콩 담기"
-              onPress={onOpenShare}
-              style={styles.minAdd}
-            >
-              <Ionicons name="add" size={16} color={colors.onPrimary} />
-              <Text style={styles.minAddText}>담기</Text>
-            </PressableScale>
-          </View>
-        ) : (
         <View style={styles.sheetHead} {...panResponder.panHandlers}>
-          <PressableScale
-            accessibilityRole="button"
-            accessibilityLabel={sheetToggleLabel(sheet)}
-            onPress={toggleSheet}
-            style={styles.sheetTitleWrap}
-          >
-            <Text style={styles.sheetTitle}>저장 {places.length}</Text>
+          <PressableScale accessibilityRole="button" accessibilityLabel={sheetToggleLabel(sheet)}
+            onPress={toggleSheet} style={styles.sheetTitleWrap}>
+            <Text style={styles.sheetTitle}>{showMapSearch ? '장소 검색 결과' : '담은 곳'}</Text>
+            {!showMapSearch ? <Text style={styles.sheetCount}>{places.length}</Text> : null}
             <Ionicons name={expanded ? 'chevron-down' : 'chevron-up'} size={16} color={colors.inkFaint} />
           </PressableScale>
-          <View style={styles.headActions}>
-            {onOpenParty ? (
-              <PressableScale
-                accessibilityRole="button"
-                accessibilityLabel="파티·모임 열기"
-                onPress={onOpenParty}
-                style={styles.routePill}
-              >
-                <Ionicons name="people-outline" size={14} color={colors.ink} />
-                <Text style={styles.routePillText}>파티</Text>
-              </PressableScale>
-            ) : null}
-            <PressableScale
-              accessibilityRole="button"
-              accessibilityLabel={`정렬: ${SORT_LABELS[sort]} (누르면 ${sort === 'near' ? '최신순' : '가까운 순'}으로)`}
-              accessibilityState={{ selected: sort === 'near' }}
-              onPress={() => void toggleSort()}
-              style={[styles.sortPill, sort === 'near' ? styles.sortPillOn : null]}
-            >
-              <Ionicons
-                name={sort === 'near' ? 'navigate' : 'time-outline'}
-                size={13}
-                color={sort === 'near' ? colors.peanutDeep : colors.inkSoft}
-              />
-              <Text style={[styles.sortPillText, sort === 'near' ? styles.sortPillTextOn : null]}>
-                {locating ? '위치 확인 중' : SORT_LABELS[sort]}
-              </Text>
+          {!showMapSearch ? <View style={styles.sheetActions}>
+            <PressableScale accessibilityRole="button" accessibilityState={{ expanded: mapFoldersOpen }}
+              onPress={() => { setMapFoldersOpen(!mapFoldersOpen); if (!mapFoldersOpen) changeSheet('open'); }} style={styles.mapUtility}>
+              <Ionicons name="folder-outline" size={16} color={folderId ? colors.accentDark : colors.inkFaint} />
+              <Text style={[styles.savedUtilityText, folderId && styles.chipTextOn]} numberOfLines={1}>{folders.find((item) => item.id === folderId)?.title ?? '폴더'}</Text>
             </PressableScale>
-            <PressableScale
-              accessibilityRole="button"
-              accessibilityLabel="저장한 곳으로 동선 짜기"
-              onPress={onOpenRoute}
-              style={styles.routePill}
-            >
-              <Ionicons name="git-branch-outline" size={14} color={colors.ink} />
-              <Text style={styles.routePillText}>동선</Text>
+            <PressableScale accessibilityRole="button" onPress={onOpenExplore} style={styles.mapUtility}>
+              <Ionicons name="compass-outline" size={16} color={colors.inkFaint} />
+              <Text style={styles.savedUtilityText}>둘러보기</Text>
             </PressableScale>
-            <PressableScale
-              accessibilityRole="button"
-              accessibilityLabel={mode === 'list' ? '지도로 보기' : '목록으로 보기'}
-              onPress={() => {
-                hapticLight('select');
-                animateLayout();
-                setMode(mode === 'list' ? 'map' : 'list');
-              }}
-              style={styles.iconButton}
-            >
-              <Ionicons name={mode === 'list' ? 'map-outline' : 'list-outline'} size={19} color={colors.inkSoft} />
-            </PressableScale>
-            <PressableScale
-              accessibilityRole="button"
-              accessibilityLabel={moreOpen ? '더보기 접기' : '더보기'}
-              accessibilityState={{ expanded: moreOpen }}
-              onPress={() => {
-                hapticLight('tap');
-                animateLayout();
-                setMoreOpen((open) => !open);
-              }}
-              style={[styles.iconButton, moreOpen ? styles.iconButtonOn : null]}
-            >
-              <Ionicons name={moreOpen ? 'close' : 'ellipsis-horizontal'} size={19} color={colors.inkSoft} />
-            </PressableScale>
-          </View>
+          </View> : null}
         </View>
-        )}
-
-        {sort === 'near' && locationNote ? (
-          <Text style={styles.locationNote}>{locationNote}</Text>
-        ) : null}
         {tag ? (
           <PressableScale
             accessibilityRole="button"
@@ -693,73 +1013,102 @@ export function HomeScreen({
           </PressableScale>
         ) : null}
 
-        {moreOpen ? (
-          <FadeView style={styles.moreRow} rise={4}>
-            {secondaryActions.map((action) => (
-              <PressableScale hitSlop={8}
-                key={action.key}
-                accessibilityRole="button"
-                accessibilityLabel={action.label}
-                onPress={() => {
-                  setMoreOpen(false);
-                  action.onPress();
-                }}
-                style={styles.moreButton}
-              >
-                <Ionicons name={action.icon} size={16} color={colors.inkSoft} />
-                <Text style={styles.moreLabel}>{action.label}</Text>
-                {action.key === 'reminders' && remindersEnabled ? <View style={styles.dot} /> : null}
+        {mapFoldersOpen && !minimal ? (
+          <ScrollView style={styles.listScroll} contentContainerStyle={styles.listContent} keyboardShouldPersistTaps="handled">
+            {foldersLoading && folders.length === 0 ? <ActivityIndicator color={colors.accent} /> : null}
+            {[{ id: null, title: '전체 장소', place_count: total }, ...folders].map((item) => (
+              <PressableScale key={item.id ?? 'all'} accessibilityRole="button" accessibilityState={{ selected: folderId === item.id }}
+                accessibilityLabel={`${item.title}, 장소 ${item.place_count}곳`} onPress={() => chooseMapFolder(item.id)}
+                style={styles.folderRow}>
+                <Ionicons name={item.id ? 'folder-outline' : 'bookmark-outline'} color={colors.peanutDeep} size={20} />
+                <Text style={styles.folderTitle}>{item.title}</Text>
+                <Text style={styles.feedHint}>{item.place_count}곳</Text>
+                {folderId === item.id ? <Ionicons name="checkmark" color={colors.peanutDeep} size={19} /> : null}
               </PressableScale>
             ))}
-          </FadeView>
-        ) : null}
-
-        {minimal ? null : loading && places.length === 0 ? (
+            {foldersError ? <Button label="폴더 다시 불러오기" onPress={() => setFoldersRetry((value) => value + 1)} variant="secondary" size="sm" /> : null}
+          </ScrollView>
+        ) : showMapSearch && !minimal ? (
+          <ScrollView style={styles.listScroll} contentContainerStyle={styles.listContent} keyboardShouldPersistTaps="handled">
+            <Text accessibilityRole="header" style={styles.searchSectionTitle}>저장한 곳</Text>
+            {placesLoading ? <ActivityIndicator color={colors.accent} /> : fetched.length ? fetched.map((place) => (
+              <PressableScale key={place.id} accessibilityRole="button" accessibilityLabel={`${place.name}, 저장한 장소`} onPress={() => openSavedPreview(place, true)} style={styles.folderRow}>
+                <PeekPlaceImage place={place} baseUrl={api.baseUrl} />
+                <View style={styles.peekBody}>
+                  <Text style={styles.folderTitle} numberOfLines={1}>{place.name}</Text>
+                  <Text style={styles.feedHint} numberOfLines={1}>{[place.address || place.region, place.category].filter(Boolean).join(' · ')}</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={16} color={colors.inkSoft} />
+              </PressableScale>
+            )) : <Text style={styles.feedHint}>{placesError ? '저장한 장소를 불러오지 못했어요.' : '저장한 곳에서 찾지 못했어요.'}</Text>}
+            <Text accessibilityRole="header" style={styles.searchSectionTitle}>새 장소</Text>
+            {searchText.length < 2 ? <Text style={styles.feedHint}>두 글자부터 검색할 수 있어요.</Text>
+              : !resolvedPublicSearch ? <ActivityIndicator accessibilityLabel="새 장소 찾는 중" color={colors.accent} />
+              : newSearchItems?.map((item, index) => (
+                <PressableScale key={`${item.source}:${item.name}:${item.lat}:${item.lng}:${index}`} accessibilityRole="button"
+                  accessibilityLabel={`${item.name}, ${searchItemSubtitle(item)}, 지도에서 확인`}
+                  disabled={!searchItemToPayload(item)} onPress={() => openSearchItem(item)} style={styles.folderRow}>
+                  <Ionicons name={categoryIcon(searchItemToPayload(item)?.category ?? '기타')} color={colors.peanutDeep} size={20} />
+                  <View style={styles.peekBody}>
+                    <Text style={styles.folderTitle} numberOfLines={1}>{item.name}</Text>
+                    <Text style={styles.feedHint} numberOfLines={2}>{searchItemSubtitle(item)}</Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={16} color={colors.inkSoft} />
+                </PressableScale>
+              ))}
+            {resolvedPublicSearch?.message ? <Text style={styles.feedHint}>{!resolvedPublicSearch.error && !resolvedPublicSearch.items.length && fetched.length
+              ? '새 장소를 찾지 못했어요.' : resolvedPublicSearch.message}</Text> : null}
+            {resolvedPublicSearch?.items.length && !newSearchItems?.length ? <Text style={styles.feedHint}>모두 저장된 장소예요.</Text> : null}
+            {resolvedPublicSearch?.error ? <Button label="새 장소 다시 찾기" variant="secondary" size="sm"
+              onPress={() => { setPublicSearch(null); setSearchRetry((value) => value + 1); }} /> : null}
+          </ScrollView>
+        ) : minimal ? null : loading && places.length === 0 ? (
           <View style={styles.loadingBox}>
             <ActivityIndicator color={colors.accent} />
             <Text style={styles.loadingText}>불러오는 중</Text>
           </View>
+        ) : places.length === 0 && (searchText || hasFilters) ? (
+          <View style={styles.emptyBox}>
+            <Text style={styles.emptyTitle}>
+              {searchText ? '저장한 장소에서 찾지 못했어요' : '조건에 맞는 장소가 없어요'}
+            </Text>
+            {searchText ? (
+              <PressableScale accessibilityRole="button" onPress={() => onSearchToAdd(searchText)} style={styles.emptyCta}>
+                <Ionicons name="search" size={18} color={colors.onPrimary} />
+                <Text style={styles.emptyCtaText}>이 이름으로 새 장소 찾기</Text>
+              </PressableScale>
+            ) : null}
+            {hasFilters ? (
+              <PressableScale accessibilityRole="button" onPress={() => {
+                setStatus(null);
+                setCategory(null);
+                setTag(null);
+                setFolderId(null);
+              }} style={styles.emptyCtaSecond}>
+                <Text style={styles.emptyCtaSecondText}>필터 초기화</Text>
+              </PressableScale>
+            ) : null}
+          </View>
         ) : places.length === 0 ? (
           <View style={styles.emptyBox}>
-            <PeanutCharacter state="idle" size={characterSize.inline} animated={motion.animated} />
-            <Text style={styles.emptyTitle}>아직 담은 땅이 없어요</Text>
-            <Text style={styles.emptyBody}>원하는 땅에 첫 콩을 찍어 보세요!</Text>
-            <PressableScale accessibilityRole="button" onPress={onOpenShare} style={styles.emptyCta}>
-              <Ionicons name="add" size={18} color={colors.onPrimary} />
-              <Text style={styles.emptyCtaText}>땅콩 담기</Text>
-            </PressableScale>
-            <PressableScale accessibilityRole="button" onPress={onOpenCapture} style={styles.emptyCtaSecond}>
-              <Ionicons name="images-outline" size={16} color={colors.ink} />
-              <Text style={styles.emptyCtaSecondText}>캡처로 담기</Text>
-            </PressableScale>
+            <Text style={styles.emptyTitle}>아직 저장한 장소가 없어요</Text>
+            <Text style={styles.emptyBody}>위에서 장소를 검색하거나 아래 담기에 링크를 넣어보세요.</Text>
           </View>
         ) : expanded ? (
-          <ScrollView keyboardShouldPersistTaps="handled" style={styles.listScroll} contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false}>
-            {places.map((place, index) => (
-              <Stagger key={place.id} index={index}>
-                <PlaceCard place={place} baseUrl={api.baseUrl} onPress={() => onSelectPlace(place)} />
-              </Stagger>
+          <ScrollView keyboardShouldPersistTaps="handled" style={styles.listScroll} contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false}
+            refreshControl={<RefreshControl refreshing={loading && places.length > 0} onRefresh={reload} />}>
+            {searchText && !loading && !error ? (
+              <FadeView rise={2}>
+                <Text accessibilityLiveRegion="polite" style={styles.footerNote}>검색 결과 {places.length}곳</Text>
+              </FadeView>
+            ) : null}
+            {places.map((place) => (
+              <PlaceCard key={place.id} place={place} baseUrl={api.baseUrl} onPress={() => openSavedPreview(place)} />
             ))}
             {unpinned.length > 0 ? (
               <Text style={styles.footerNote}>좌표가 없는 {unpinned.length}곳은 목록에만 보여요.</Text>
             ) : null}
           </ScrollView>
-        ) : preview && sheetShowsPreview(sheet) ? (
-          <PinPreviewCard
-            place={preview}
-            baseUrl={api.baseUrl}
-            onClose={() => setPreview(null)}
-            onDetail={() => onSelectPlace(preview)}
-            onRoute={() => {
-              const links = preview.route_links ?? routeLinksFor(preview);
-              if (!links) return;
-              void openRouteLink(links.kakao, {
-                canOpenURL: (url) => Linking.canOpenURL(url),
-                openURL: (url) => Linking.openURL(url),
-              }).catch(() => undefined);
-              void api.trackOutbound(preview.id, 'kakao_route').catch(() => undefined);
-            }}
-          />
         ) : (
           <View style={styles.peekRow}>
             {places.slice(0, 2).map((place, index) => (
@@ -767,12 +1116,10 @@ export function HomeScreen({
                 <PressableScale
                   accessibilityRole="button"
                   accessibilityLabel={`${place.name} 상세 보기`}
-                  onPress={() => onSelectPlace(place)}
+                  onPress={() => openSavedPreview(place)}
                   style={styles.peekItem}
                 >
-                <View style={styles.peekMark}>
-                  <Ionicons name={categoryIcon(place.category)} size={15} color={colors.inkSoft} />
-                </View>
+                <PeekPlaceImage place={place} baseUrl={api.baseUrl} />
                 <View style={styles.peekBody}>
                   <Text style={styles.peekName} numberOfLines={1}>
                     {place.name}
@@ -796,130 +1143,234 @@ export function HomeScreen({
             {!folderId && total > places.length ? <Text style={styles.peekTotal}>전체 {total}곳</Text> : null}
           </View>
         )}
+      </Animated.View>
+      )}
+    </View>
+  );
+}
+
+function PeekPlaceImage({ place, baseUrl }: { place: Place; baseUrl: string }) {
+  const photo = primaryPhoto(place.photos);
+  if (photo && baseUrl) {
+    return <Image source={{ uri: photoUri(baseUrl, photo) }} style={styles.peekPhoto} accessible={false} />;
+  }
+  return (
+    <View style={styles.peekMark}>
+      <Ionicons name={categoryIcon(place.category)} size={15} color={colors.inkSoft} />
+    </View>
+  );
+}
+
+function PreviewHeader({ name, subtitle, expanded, saved, onToggle, onClose }: {
+  name: string; subtitle?: string; expanded: boolean; saved: boolean; onToggle?: () => void; onClose: () => void;
+}) {
+  const heading = <View style={styles.previewBody} accessibilityLiveRegion={onToggle ? 'none' : 'polite'}>
+    <View style={styles.previewNameRow}>
+      <Text style={styles.previewName} numberOfLines={2}>{name}</Text>
+      {saved ? <Ionicons name="bookmark" size={13} color={colors.peanutDeep} /> : null}
+    </View>
+    {subtitle ? <Text style={styles.previewMeta} numberOfLines={2}>{subtitle}</Text> : null}
+  </View>;
+  return (
+    <View style={styles.previewHeader}>
+      {onToggle ? <PressableScale accessibilityRole="button" accessibilityState={{ expanded }}
+        accessibilityLabel={[name, subtitle, saved ? '저장한 장소' : null, expanded ? '장소 정보 접기' : '장소 정보 더 보기'].filter(Boolean).join(', ')}
+        onPress={onToggle} containerStyle={styles.peekBody} style={styles.previewHeadlineButton}>
+        {heading}
+      </PressableScale> : heading}
+      <PressableScale accessibilityRole="button" accessibilityLabel="장소 카드 닫기" onPress={onClose} style={styles.previewClose}>
+        <Ionicons name="close" size={19} color={colors.ink} />
+      </PressableScale>
+    </View>
+  );
+}
+
+function PreviewMenus({ menus }: { menus: MenuItem[] }) {
+  const priced = pricedVenueMenus(menus);
+  if (!priced.length) return null;
+  return (
+    <View style={styles.previewMenus}>
+      <Text accessibilityRole="header" style={styles.previewSectionTitle}>메뉴</Text>
+      {priced.map((menu, index) => (
+        <View key={`${menu.name}-${index}`} style={styles.previewMenuRow}>
+          <Text style={styles.previewDetailLabel}>{menu.name}</Text>
+          <Text style={styles.previewMenuPrice}>{formatPrice(menu.price)}</Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function PreviewPhone({ phone }: { phone: string }) {
+  return (
+    <PressableScale accessibilityRole="link" accessibilityLabel={`${phone} 전화 걸기`}
+      onPress={() => void Linking.openURL(`tel:${phone.replace(/[^+0-9]/g, '')}`).catch(() => Alert.alert('전화 앱을 열지 못했어요', phone))}
+      style={styles.previewDetailRow}>
+      <Ionicons name="call-outline" size={19} color={colors.inkSoft} />
+      <Text style={styles.previewDetailLabel}>{phone}</Text>
+      <Ionicons name="chevron-forward" size={16} color={colors.inkSoft} />
+    </PressableScale>
+  );
+}
+
+function PreviewNaverLink({ place }: { place: Parameters<typeof naverPlaceLink>[0] }) {
+  const food = place.category != null && ['맛집', '카페', '술집'].includes(place.category);
+  return (
+    <PressableScale accessibilityRole="link" onPress={() => void openRouteLink(naverPlaceLink(place, food ? 'menu' : 'home'), Linking)
+      .catch(() => Alert.alert('네이버지도를 열지 못했어요'))} style={styles.previewDetailRow}>
+      <Ionicons name="map-outline" size={19} color={colors.inkSoft} />
+      <Text style={styles.previewDetailLabel}>{food ? '네이버에서 사진·메뉴 보기' : '네이버 지도에서 보기'}</Text>
+      <Ionicons name="chevron-forward" size={16} color={colors.inkSoft} />
+    </PressableScale>
+  );
+}
+
+function MapSymbolCard({ api, place, tap }: {
+  api: ApiClient; place: NonNullable<MapSymbolResult['place']>; tap: MapSymbolTap;
+}) {
+  const venueMenu = useVenueMenu(api, place, tap);
+  const category = place.provider_category?.split('>').at(-1)?.trim();
+  return (
+    <View style={styles.preview}>
+      <VenuePhoto api={api} symbol={tap} place={place} />
+      {category ? <Text style={styles.previewMeta}>{category}</Text> : null}
+      <PreviewMenus menus={venueMenu?.menus ?? place.menus} />
+      {place.phone ? <PreviewPhone phone={place.phone} /> : null}
+      <PublicPlaceSource url={place.source_url} />
+      <PreviewNaverLink place={place} />
+    </View>
+  );
+}
+
+function PinPreviewCard({
+  place,
+  api,
+  onDetail,
+  onFolders,
+}: {
+  place: Place;
+  api: ApiClient;
+  onDetail: () => void;
+  onFolders: () => void;
+}) {
+  const { height, width } = useWindowDimensions();
+  const [galleryWidth, setGalleryWidth] = useState(0);
+  const [galleryPage, setGalleryPage] = useState(0);
+  const gallery = useRef<ComponentRef<typeof ScrollView>>(null);
+  const { animated: motionOn } = useMotionSettings();
+  const [failedPhotos, setFailedPhotos] = useState<Set<string>>(new Set());
+  const photos = (place.photos ?? []).map((photo) => ({ ...photo, uri: photoUri(api.baseUrl, photo) }))
+    .filter((photo) => !failedPhotos.has(photo.uri));
+  const heroHeight = Math.min(216, Math.round(width * 0.56), Math.max(114, Math.round(height * 0.25)));
+  const slideWidth = galleryWidth || width - spacing.md * 2;
+  const currentPage = Math.min(Math.max(0, photos.length - 1), Math.max(0, galleryPage));
+  const readGalleryPage = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const { contentOffset, layoutMeasurement } = event.nativeEvent;
+    if (layoutMeasurement.width > 0) setGalleryPage(Math.round(contentOffset.x / layoutMeasurement.width));
+  };
+  const phone = useConfirmedPlacePhone(api, place);
+  const venueMenu = useVenueMenu(api, place);
+
+  return (
+    <View style={styles.preview}>
+      {photos.length ? (
+        <View style={[styles.previewHero, { height: heroHeight }]}>
+          <ScrollView ref={gallery} horizontal pagingEnabled nestedScrollEnabled directionalLockEnabled
+            showsHorizontalScrollIndicator={false} style={styles.galleryScroll}
+            onLayout={(event) => setGalleryWidth(event.nativeEvent.layout.width)}
+            onScroll={readGalleryPage} onMomentumScrollEnd={readGalleryPage}
+            scrollEventThrottle={32}>
+            {photos.map((photo, index) => (
+              <Image key={photo.id} source={{ uri: photo.uri }}
+                style={[styles.previewPhoto, { width: slideWidth }]}
+                onError={() => setFailedPhotos((current) => new Set(current).add(photo.uri))}
+                accessibilityLabel={photo.caption || `${place.name} 사진 ${index + 1}`} />
+            ))}
+          </ScrollView>
+          {photos.length > 1 ? (
+            <PressableScale accessibilityRole="button" accessibilityLabel={`사진 ${currentPage + 1} / ${photos.length}, 다음 사진 보기`}
+              containerStyle={styles.galleryBadge} style={styles.galleryCount}
+              onPress={() => {
+                const next = (currentPage + 1) % photos.length;
+                setGalleryPage(next);
+                gallery.current?.scrollTo({ x: next * slideWidth, animated: motionOn });
+              }}>
+              <Ionicons name="images-outline" size={13} color={colors.white} />
+              <Text style={styles.galleryCountText}>{currentPage + 1} / {photos.length}</Text>
+            </PressableScale>
+          ) : null}
+        </View>
+      ) : place.address && !place.is_sample ? (
+        <VenuePhoto key={JSON.stringify([place.name, place.address])} api={api} placeId={place.id} />
+      ) : null}
+      <View style={styles.previewDetails}>
+          <PreviewMenus menus={venueMenu?.menus ?? place.menus ?? []} />
+          {phone ? <PreviewPhone phone={phone} /> : null}
+          <PressableScale accessibilityRole="button" onPress={onFolders} style={styles.previewDetailRow}>
+            <Ionicons name="folder-outline" size={19} color={colors.inkSoft} />
+            <Text style={styles.previewDetailLabel}>폴더에 담기</Text>
+            <Ionicons name="chevron-forward" size={16} color={colors.inkSoft} />
+          </PressableScale>
+          {place.source_url && showOriginalPost(place.source_url, place.source_platform)
+            ? <SourcePostCard url={place.source_url} platform={place.source_platform} /> : null}
+          {!place.is_sample ? <PreviewNaverLink place={place} /> : null}
+          <PublicPlaceSource url={place.source_url} />
+          <Button label="내 기록·장소 관리" icon="create-outline" variant="ghost" onPress={onDetail} />
       </View>
     </View>
   );
 }
 
-/**
- * 지도에서 고른 핀의 미리보기 카드(핀맵 스타일).
- *
- * 사진 썸네일 + 이름 + 카테고리 + 한줄 메모를 한눈에 보여 주고, 바로 길찾기·상세로 이어진다.
- */
-function PinPreviewCard({
-  place,
-  baseUrl,
-  onClose,
-  onDetail,
-  onRoute,
-}: {
-  place: Place;
-  baseUrl: string;
-  onClose: () => void;
-  onDetail: () => void;
-  onRoute: () => void;
-}) {
-  const photo = primaryPhoto(place.photos);
-  const memo = cardMemo(place.note, place.summary);
-  const canRoute = Boolean(place.route_links ?? routeLinksFor(place));
-
-  return (
-    <FadeView style={styles.preview} rise={6}>
-      <View style={styles.previewHead}>
-        {photo && baseUrl ? (
-          <Image
-            source={{ uri: photoUri(baseUrl, photo) }}
-            style={styles.previewPhoto}
-            accessibilityLabel={photo.caption || `${place.name} 사진`}
-          />
-        ) : (
-          <View style={styles.previewMark}>
-            <Ionicons name={categoryIcon(place.category)} size={20} color={colors.inkSoft} />
-          </View>
-        )}
-        <View style={styles.previewBody}>
-          <View style={styles.previewTop}>
-            <Text style={styles.previewName} numberOfLines={1}>
-              {place.name}
-            </Text>
-            {place.status === 'visited' ? <Text style={styles.previewVisited}>다녀온 곳</Text> : null}
-          </View>
-          <Text style={styles.previewMeta} numberOfLines={1}>
-            {[place.category, place.region].filter(Boolean).join(' · ')}
-          </Text>
-          {memo ? (
-            <Text style={styles.previewMemo} numberOfLines={2}>
-              {memo}
-            </Text>
-          ) : (
-            <Text style={styles.previewMemoEmpty}>한줄 메모를 남겨 두면 여기서 바로 보여요.</Text>
-          )}
-        </View>
-        <PressableScale accessibilityRole="button" accessibilityLabel="미리보기 닫기" onPress={onClose} style={styles.previewClose}>
-          <Ionicons name="close" size={18} color={colors.inkFaint} />
-        </PressableScale>
-      </View>
-      <View style={styles.previewActions}>
-        <PressableScale hitSlop={{ top: 4, bottom: 4 }}
-          accessibilityRole="button"
-          accessibilityLabel={`${place.name} 길찾기`}
-          disabled={!canRoute}
-          onPress={onRoute}
-          style={[styles.previewButton, !canRoute ? styles.previewButtonOff : null]}
-        >
-          <Ionicons name="navigate-outline" size={15} color={canRoute ? colors.ink : colors.inkFaint} />
-          <Text style={[styles.previewButtonText, !canRoute ? styles.previewButtonTextOff : null]}>길찾기</Text>
-        </PressableScale>
-        <PressableScale hitSlop={{ top: 4, bottom: 4 }}
-          accessibilityRole="button"
-          accessibilityLabel={`${place.name} 상세 보기`}
-          onPress={onDetail}
-          style={[styles.previewButton, styles.previewButtonPrimary]}
-        >
-          <Text style={[styles.previewButtonText, styles.previewButtonTextPrimary]}>상세</Text>
-          <Ionicons name="chevron-forward" size={15} color={colors.onPrimary} />
-        </PressableScale>
-      </View>
-    </FadeView>
-  );
-}
-
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.surfaceMuted },
+  feed: { flex: 1, backgroundColor: colors.surface },
+  feedHeader: { width: '100%', maxWidth: layout.contentMaxWidth, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 56 },
+  feedBrand: { ...typography.title, color: colors.ink },
+  folderHeading: { ...typography.title, color: colors.ink, flex: 1, marginHorizontal: spacing.xs },
+  folderRow: {
+    flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 56,
+    paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: radius.md, backgroundColor: colors.surfaceMuted,
+  },
+  folderTitle: { ...typography.subtitle, color: colors.ink, flex: 1 },
+  collectionRow: {
+    minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingHorizontal: spacing.md, paddingVertical: spacing.sm,
+  },
+  collectionList: { backgroundColor: colors.surfaceMuted, borderRadius: radius.md, overflow: 'hidden' },
+  collectionDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.lineStrong },
+  collectionIcon: { width: 32, height: 32, borderRadius: radius.sm, backgroundColor: colors.accentSoft, alignItems: 'center', justifyContent: 'center' },
+  collectionHeading: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  collectionTitle: { ...typography.heading, color: colors.ink },
+  collectionUtilities: { flexDirection: 'row', flexWrap: 'wrap', columnGap: spacing.xl, marginTop: spacing.xs },
+  savedUtility: { minHeight: touchSize, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  savedUtilityText: { ...typography.small, color: colors.inkSoft, flexShrink: 1 },
+  savedInbox: { minHeight: touchSize, flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingHorizontal: spacing.sm },
+  inboxDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.accent },
+  feedIcon: { width: touchSize, height: touchSize, alignItems: 'center', justifyContent: 'center' },
+  feedSearchWrap: { width: '100%', maxWidth: layout.contentMaxWidth, alignSelf: 'center' },
+  feedSearch: { minHeight: 46, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, borderRadius: radius.lg, backgroundColor: colors.surfaceMuted },
+  feedHint: { ...typography.small, color: colors.inkSoft },
+  feedTileName: { ...typography.body, fontWeight: '600', color: colors.ink },
+  savedActions: { width: '100%', maxWidth: layout.contentMaxWidth, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.xs },
+  savedContent: { width: '100%', maxWidth: layout.contentMaxWidth, alignSelf: 'center', paddingVertical: spacing.md, gap: spacing.sm },
+  savedRow: { flexDirection: 'row', alignItems: 'center', borderRadius: radius.lg, backgroundColor: colors.surfaceMuted },
+  savedPlace: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.sm, minHeight: 60 },
+  screen: { flex: 1, backgroundColor: colors.surfaceMuted, overflow: 'hidden' },
   topLayer: {
     position: 'absolute',
     top: 0,
-    left: spacing.screen,
-    right: spacing.screen,
-    gap: spacing.sm,
+    gap: spacing.xs,
   },
   searchPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    height: 54,
+    minHeight: 50,
     paddingLeft: 6,
     paddingRight: 4,
-    borderRadius: radius.pill,
+    borderRadius: radius.md,
     backgroundColor: colors.surface,
-    ...shadow.floating,
-  },
-  pillMark: { width: 26, height: 26 },
-  // 땅콩이가 숨쉴 때(1.07배·5px) 잘리지 않게 38px 캐릭터에 44px 여백을 준다.
-  pillPeanut: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  tipBubble: {
-    alignSelf: 'flex-start',
-    maxWidth: '86%',
-    marginTop: -2,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: radius.lg,
-    borderTopLeftRadius: 4,
-    backgroundColor: colors.peanutSoft,
     ...shadow.card,
   },
-  tipText: { ...typography.small, color: colors.peanutDeep, fontWeight: '700' },
-  searchInput: { flex: 1, minWidth: 0, fontSize: 15, color: colors.ink, padding: 0 },
+  searchInput: { ...typography.body, flex: 1, minWidth: 0, color: colors.ink, padding: 0 },
   pillIcon: {
     width: touchSize,
     height: touchSize,
@@ -927,43 +1378,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  chipScroll: { flexGrow: 0 },
-  // 선택한 칩만 색을 갖는다. 나머지는 글자만 — 한 화면에 색이 넘치지 않게.
-  chipRow: { gap: 6, paddingRight: spacing.lg, paddingVertical: 2 },
-  chip: {
-    minHeight: touchSize,
-    justifyContent: 'center',
-    paddingHorizontal: 14,
-    borderRadius: radius.pill,
-    backgroundColor: colors.surface,
-    ...shadow.card,
-  },
-  chipOn: { backgroundColor: colors.peanutSoft, shadowOpacity: 0 },
+  settingsIcon: { borderRadius: radius.sm },
+  chipScroll: { alignSelf: 'flex-start', maxWidth: '100%', flexGrow: 0, backgroundColor: colors.surface, borderRadius: radius.md },
+  chipRow: { paddingHorizontal: spacing.xs },
+  chip: { minHeight: touchSize, justifyContent: 'center' },
+  chipPill: { minHeight: 30, justifyContent: 'center', paddingHorizontal: 9, paddingVertical: spacing.xs, borderRadius: radius.sm },
+  chipOn: { backgroundColor: colors.peanutSoft },
   chipText: { ...typography.small, color: colors.inkSoft },
-  chipTextOn: { color: colors.peanutDeep, fontWeight: '700' },
-  tagChip: {
-    minHeight: touchSize,
-    justifyContent: 'center',
-    paddingHorizontal: 13,
-    borderRadius: radius.pill,
-    backgroundColor: colors.surface,
-    ...shadow.card,
-  },
-  tagChipOn: { backgroundColor: colors.ink, shadowOpacity: 0 },
-  tagChipText: { ...typography.micro, color: colors.inkSoft, fontWeight: '600' },
-  tagChipTextOn: { color: colors.onPrimary },
-  sortPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 10,
-    borderRadius: radius.pill,
-    backgroundColor: colors.card,
-    minHeight: touchSize,
-  },
-  sortPillOn: { backgroundColor: colors.peanutSoft },
-  sortPillText: { ...typography.micro, color: colors.inkSoft, fontWeight: '700' },
-  sortPillTextOn: { color: colors.peanutDeep },
+  chipTextOn: { color: colors.accentDark, fontWeight: '600' },
   locationNote: {
     ...typography.micro,
     color: colors.inkFaint,
@@ -1013,27 +1435,8 @@ const styles = StyleSheet.create({
     ...shadow.floating,
   },
   sheetOpen: { height: '62%' },
-  // 지도만 크게: 본문을 접고 손잡이 + `저장 N` + `+ 담기` 한 줄만 남긴다.
+  // 지도만 크게: 본문을 접고 손잡이와 저장 개수만 남긴다.
   sheetMin: { paddingTop: 0 },
-  minRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
-    paddingHorizontal: spacing.screen,
-    paddingBottom: spacing.xs,
-  },
-  minCount: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: touchSize },
-  minAdd: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    minHeight: 36,
-    paddingHorizontal: 14,
-    borderRadius: radius.pill,
-    backgroundColor: colors.primary,
-  },
-  minAddText: { ...typography.micro, color: colors.onPrimary, fontWeight: '700' },
   handleArea: { alignItems: 'center', justifyContent: 'center', minHeight: 24, paddingVertical: 8 },
   handle: { width: 40, height: 4, borderRadius: 2, backgroundColor: colors.lineStrong },
   sheetHead: {
@@ -1042,48 +1445,14 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: spacing.sm,
     paddingHorizontal: spacing.screen,
-    paddingBottom: spacing.sm,
+    paddingBottom: 0,
   },
   sheetTitleWrap: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: touchSize },
   sheetTitle: { ...typography.heading, color: colors.ink },
-  headActions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  iconButton: {
-    width: touchSize,
-    height: touchSize,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: radius.pill,
-  },
-  iconButtonOn: { backgroundColor: colors.surfaceMuted },
-  routePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 10,
-    borderRadius: radius.pill,
-    backgroundColor: colors.card,
-    minHeight: touchSize,
-  },
-  routePillText: { ...typography.micro, color: colors.ink, fontWeight: '700' },
-  moreRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.sm,
-    paddingHorizontal: spacing.screen,
-    paddingBottom: spacing.md,
-  },
-  moreButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: radius.pill,
-    backgroundColor: colors.surfaceMuted,
-    minHeight: 36,
-  },
-  moreLabel: { ...typography.micro, color: colors.inkSoft, fontWeight: '700' },
-  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.coral },
+  sheetCount: { ...typography.micro, minWidth: 21, textAlign: 'center', color: colors.peanutDeep, backgroundColor: colors.peanutSoft, borderRadius: radius.pill, paddingHorizontal: spacing.xs, paddingVertical: 2 },
+  sheetActions: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: spacing.xs },
+  mapUtility: { minHeight: touchSize, flexDirection: 'row', alignItems: 'center', gap: spacing.xs, maxWidth: 120, paddingHorizontal: spacing.xs },
+  searchSectionTitle: { ...typography.subtitle, color: colors.ink, marginTop: spacing.sm },
   loadingBox: { alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.xl, minHeight: 96 },
   loadingText: { ...typography.small, color: colors.inkFaint },
   emptyBox: { alignItems: 'center', gap: spacing.md, paddingVertical: spacing.xl, minHeight: 120 },
@@ -1125,13 +1494,14 @@ const styles = StyleSheet.create({
     minHeight: touchSize,
   },
   peekMark: {
-    width: 28,
-    height: 28,
+    width: 36,
+    height: 36,
     borderRadius: 9,
     backgroundColor: colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  peekPhoto: { width: 36, height: 36, borderRadius: 9, backgroundColor: colors.surface },
   peekBody: { flex: 1, minWidth: 0 },
   peekName: { ...typography.small, color: colors.ink, fontWeight: '700' },
   peekMeta: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
@@ -1145,55 +1515,41 @@ const styles = StyleSheet.create({
   },
   peekMoreText: { ...typography.micro, color: colors.inkSoft, fontWeight: '700' },
   peekTotal: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
-  preview: {
-    marginHorizontal: spacing.md,
-    marginBottom: spacing.sm,
-    padding: spacing.md,
+  preview: { paddingHorizontal: spacing.md, gap: spacing.sm },
+  previewHero: {
+    overflow: 'hidden',
     borderRadius: radius.lg,
     backgroundColor: colors.surfaceMuted,
-    gap: spacing.sm,
   },
-  previewHead: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md },
-  previewPhoto: { width: 64, height: 64, borderRadius: radius.md, backgroundColor: colors.surface },
-  previewMark: {
-    width: 64,
-    height: 64,
-    borderRadius: radius.md,
-    backgroundColor: colors.surface,
-    alignItems: 'center',
-    justifyContent: 'center',
+  previewPhoto: { height: '100%' },
+  galleryScroll: { width: '100%' },
+  galleryBadge: { position: 'absolute', bottom: spacing.sm, right: spacing.sm, minWidth: touchSize, minHeight: touchSize, justifyContent: 'flex-end' },
+  galleryCount: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs,
+    backgroundColor: colors.primary, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs, borderRadius: radius.pill },
+  galleryCountText: { ...typography.micro, color: colors.white },
+  previewHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  previewClose: {
+    width: touchSize, height: touchSize, borderRadius: touchSize / 2,
+    alignItems: 'center', justifyContent: 'center',
   },
-  previewBody: { flex: 1, minWidth: 0, gap: 2 },
-  previewTop: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  previewName: { ...typography.subtitle, color: colors.ink, flexShrink: 1 },
-  previewVisited: {
-    ...typography.micro,
-    color: colors.mintDeep,
-    backgroundColor: colors.mintSoft,
-    paddingHorizontal: 6,
-    paddingVertical: 1,
-    borderRadius: 6,
-    overflow: 'hidden',
-  },
-  previewMeta: { ...typography.micro, color: colors.inkSoft, fontWeight: '500' },
-  previewMemo: { ...typography.small, color: colors.ink, lineHeight: 18 },
-  previewMemoEmpty: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
-  // 44×44 터치: 음수 여백을 주면 Pressable 이 36px 로 줄어 44px 가 깨진다.
-  previewClose: { width: touchSize, height: touchSize, alignItems: 'center', justifyContent: 'center' },
-  previewActions: { flexDirection: 'row', gap: spacing.sm },
+  previewBody: { flex: 1, minWidth: 0, gap: 3 },
+  previewHeadlineButton: { minHeight: touchSize, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  previewNameRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  previewName: { ...typography.heading, flexShrink: 1, color: colors.ink },
+  previewMeta: { ...typography.body, fontSize: 14, lineHeight: 20, color: colors.inkSoft },
+  previewError: { ...typography.small, color: colors.danger },
+  symbolActions: { flexDirection: 'row', gap: spacing.sm },
+  symbolAction: { flex: 1, minWidth: 0 },
   previewButton: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    minHeight: 42,
-    borderRadius: radius.md,
-    backgroundColor: colors.surface,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+    gap: spacing.xs, minHeight: 48, borderRadius: radius.md, backgroundColor: colors.primary,
   },
-  previewButtonPrimary: { backgroundColor: colors.primary },
-  previewButtonOff: { opacity: 0.55 },
-  previewButtonText: { ...typography.small, color: colors.ink, fontWeight: '700' },
-  previewButtonTextPrimary: { color: colors.onPrimary },
-  previewButtonTextOff: { color: colors.inkFaint },
+  previewButtonText: { ...typography.subtitle, color: colors.onPrimary },
+  previewDetails: { paddingTop: spacing.xs, gap: spacing.sm },
+  previewDetailRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: touchSize, paddingVertical: spacing.xs },
+  previewMenus: { gap: spacing.sm, padding: spacing.md, borderRadius: radius.md, backgroundColor: colors.surfaceMuted },
+  previewMenuRow: { flexDirection: 'row', alignItems: 'baseline', gap: spacing.md },
+  previewSectionTitle: { ...typography.subtitle, color: colors.ink },
+  previewDetailLabel: { ...typography.body, color: colors.ink, flex: 1 },
+  previewMenuPrice: { ...typography.body, color: colors.inkSoft, flexShrink: 0 },
 });

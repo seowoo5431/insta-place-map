@@ -9,6 +9,7 @@ import {
   mapControlsBottom,
   nextSheetForSwipe,
   nextSheetForTap,
+  placeSheetSwipe,
   sheetIsMinimal,
   sheetShowsList,
   sheetShowsPreview,
@@ -58,6 +59,20 @@ test('작은 흔들림은 상태를 바꾸지 않는다', () => {
     assert.equal(nextSheetForSwipe(mode, 0), mode);
   }
   assert.equal(SHEET_SWIPE_THRESHOLD, 28);
+});
+
+test('장소 카드는 펼치기·접기·닫기를 한 번에 한 단계씩 처리한다', () => {
+  assert.equal(placeSheetSwipe(false, -80, -0.25), 'expand');
+  assert.equal(placeSheetSwipe(true, 70, 0.35), 'collapse');
+  assert.equal(placeSheetSwipe(false, 70, 0.35), 'dismiss');
+  assert.equal(placeSheetSwipe(true, -160, -1.1), 'settle');
+});
+
+test('짧고 빠른 스와이프만 인정하고 반대 방향으로 놓거나 작은 흔들림은 제자리에 둔다', () => {
+  assert.equal(placeSheetSwipe(false, -14, -0.9), 'expand');
+  assert.equal(placeSheetSwipe(false, -14, 0.9), 'settle');
+  assert.equal(placeSheetSwipe(false, 8, 1.4), 'settle');
+  assert.equal(placeSheetSwipe(true, 15, 0.2), 'settle');
 });
 
 test('손잡이 탭: open → peek → min → peek 로 자연스럽게 오간다', () => {

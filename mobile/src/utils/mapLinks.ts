@@ -13,10 +13,44 @@
  * - 네이버지도 웹 `https://map.naver.com/p/directions/-/{경도},{위도},{이름},,/-/transit` (경도, 위도 순)
  */
 
-import type { PlaceRouteLinks, RouteLink } from '../api/types';
+import type { PlaceRouteLinks, RouteLink, RouteMode } from '../api/types';
 
 /** 네이버지도 앱 스킴의 `appname`(iOS 번들 ID = Android 패키지명). */
 export const NAVER_MAP_APP_NAME = 'com.seowoo.pinmap';
+
+type NaverPlace = {
+  name: string;
+  address?: string | null;
+  region?: string | null;
+  category?: string | null;
+  source_url?: string | null;
+  canonical_place_key?: string | null;
+};
+
+/** 네이버 장소 ID가 확인된 음식점은 공식 메뉴 탭을 바로 열 수 있다. */
+export function naverPlaceLink(place: NaverPlace, tab: 'home' | 'menu' = 'home'): RouteLink {
+  const query = encodeURIComponent([place.name.trim(), (place.address || place.region || '').trim()].filter(Boolean).join(' '));
+  const source = place.source_url ?? '';
+  const direct = /^https:\/\/(?:m\.)?place\.naver\.com\/([a-z]+)\/(\d+)(?:[/?#]|$)/i.exec(source);
+  const entry = /^https:\/\/map\.naver\.com\/p\/entry\/place\/(\d+)(?:[/?#]|$)/i.exec(source);
+  const key = /^naver:(\d+)$/.exec(place.canonical_place_key ?? '');
+  const id = direct?.[2] ?? entry?.[1] ?? key?.[1];
+  const food = place.category != null && ['맛집', '카페', '술집'].includes(place.category);
+  let exact = id ? `https://map.naver.com/p/entry/place/${id}` : null;
+  if (direct) {
+    const section = tab === 'menu' && (direct[1] === 'restaurant' || (direct[1] === 'place' && food)) ? 'menu' : 'home';
+    exact = `https://m.place.naver.com/${direct[1]}/${direct[2]}/${section}`;
+  } else if (tab === 'menu' && food && id) {
+    exact = `https://m.place.naver.com/restaurant/${id}/menu`;
+  }
+  const web = exact ?? `https://map.naver.com/p/search/${query}`;
+  return {
+    provider: 'naver',
+    label: '네이버지도',
+    app: exact ?? `nmap://search?query=${query}&appname=${NAVER_MAP_APP_NAME}`,
+    web,
+  };
+}
 
 function pointOf(lat: number | null | undefined, lng: number | null | undefined): { lat: number; lng: number } | null {
   if (typeof lat !== 'number' || typeof lng !== 'number') return null;
@@ -71,6 +105,33 @@ export function routeLinksFor(place: { name: string; lat: number | null; lng: nu
   const naver = naverRouteLink(place.name, place.lat, place.lng);
   if (!kakao || !naver) return null;
   return { kakao, naver };
+}
+
+type RouteEndpoint = { name: string; lat: number; lng: number };
+
+/** 편집한 코스의 직전 장소와 다음 장소를 길찾기에 넘긴다. */
+export function routeLegLinks(from: RouteEndpoint, to: RouteEndpoint, mode: RouteMode | 'transit', appName = NAVER_MAP_APP_NAME): PlaceRouteLinks {
+  const kakaoPoint = (point: RouteEndpoint) => `${formatCoord(point.lat)},${formatCoord(point.lng)}`;
+  const naverPoint = (point: RouteEndpoint) =>
+    `${formatCoord(point.lng)},${formatCoord(point.lat)},${encodeURIComponent(point.name)},,`;
+  const kakaoQuery = `sp=${kakaoPoint(from)}&ep=${kakaoPoint(to)}&by=${mode === 'walk' ? 'foot' : 'car'}`;
+  const naverQuery = new URLSearchParams({
+    slat: formatCoord(from.lat), slng: formatCoord(from.lng), sname: from.name,
+    dlat: formatCoord(to.lat), dlng: formatCoord(to.lng), dname: to.name,
+    appname: appName,
+  });
+  return {
+    kakao: {
+      provider: 'kakao', label: '카카오맵',
+      app: `kakaomap://route?${kakaoQuery}`,
+      web: `https://m.map.kakao.com/scheme/route?${kakaoQuery}`,
+    },
+    naver: {
+      provider: 'naver', label: '네이버지도',
+      app: `nmap://route/${mode === 'transit' ? 'public' : mode}?${naverQuery}`,
+      web: `https://map.naver.com/p/directions/${naverPoint(from)}/${naverPoint(to)}/-/${mode}`,
+    },
+  };
 }
 
 /** `Linking`을 그대로 쓰지 않고 테스트에서 가짜 구현을 넣을 수 있게 최소 모양만 의존한다. */

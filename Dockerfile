@@ -7,6 +7,15 @@
 #   PostgreSQL(DATABASE_URL)을 전제로 한다. SQLite만 쓸 때는 INSTA_PLACE_DB 경로에 볼륨을 붙인다.
 # - 인증·결제 같은 운영 설정은 이미지가 아니라 환경변수로 넣는다(render.yaml 참고).
 
+FROM python:3.12-slim AS public-venues
+WORKDIR /catalog
+# 공공데이터포털 2026년 3분기 원본. 실행 중에는 외부 호출 없이 색인만 읽는다.
+ADD --checksum=sha256:c83b30e7a1d1144864a91d0e1818abf360f565972878d6e3c88d75ceafe2286a https://www.data.go.kr/cmm/cmm/fileDownload.do?atchFileId=FILE_000000007751774&fileDetailSn=1 /catalog/shops.zip
+ADD --checksum=sha256:ceff684b8eb1dc9059b668ec56bc91d2a643997420733b2996a0bc5d8910f9c3 https://www.data.go.kr/cmm/cmm/fileDownload.do?atchFileId=FILE_000000007735984&fileDetailSn=1 /catalog/care.zip
+COPY app/services/geo.py app/services/public_venues.py ./app/services/
+COPY scripts/build_public_venues.py ./scripts/
+RUN python -m scripts.build_public_venues /catalog/public_venues.sqlite --shops shops.zip --care care.zip
+
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -29,6 +38,7 @@ COPY app ./app
 RUN useradd --create-home --uid 10001 pinmap \
     && mkdir -p /data \
     && chown -R pinmap:pinmap /data /app
+COPY --from=public-venues --chown=pinmap:pinmap /catalog/public_venues.sqlite ./app/resources/public_venues.sqlite
 USER pinmap
 
 EXPOSE 8000

@@ -4,14 +4,49 @@ import assert from 'node:assert/strict';
 import {
   kakaoRouteLink,
   naverRouteLink,
+  naverPlaceLink,
   openRouteLink,
   routeLinksFor,
+  routeLegLinks,
   type LinkOpener,
 } from './mapLinks';
 import type { RouteLink } from '../api/types';
 
 const NAME = '어니언 성수';
 const ENCODED = '%EC%96%B4%EB%8B%88%EC%96%B8%20%EC%84%B1%EC%88%98';
+
+test('네이버 매장 정보는 공식 매장 주소를 우선하고 그 외 링크는 상호와 주소로 검색한다', () => {
+  assert.equal(naverPlaceLink({
+    name: NAME, source_url: 'https://m.place.naver.com/restaurant/123/menu?x=1',
+  }).web, 'https://m.place.naver.com/restaurant/123/home');
+  const search = naverPlaceLink({ name: NAME, address: '서울 성동구', source_url: 'https://place.naver.com.example/restaurant/123' });
+  assert.match(search.app, /^nmap:\/\/search\?/);
+  assert.equal(new URL(search.app).searchParams.get('query'), '어니언 성수 서울 성동구');
+  assert.match(search.web, /^https:\/\/map\.naver\.com\/p\/search\//);
+});
+
+test('뜰에식당의 네이버 장소 ID가 확인되면 공식 메뉴 탭을 연다', () => {
+  const name = '뜰에식당';
+  const address = '대전 대덕구 덕암로 247';
+  const category = '맛집';
+  const source_url = `https://map.naver.com/p/search/${encodeURIComponent(`${name} ${address}`)}`;
+  const place = { name, address, category, source_url };
+  assert.equal(naverPlaceLink(place, 'menu').web, source_url);
+  assert.equal(naverPlaceLink({ ...place, canonical_place_key: 'naver:16069976' }, 'menu').web,
+    'https://m.place.naver.com/restaurant/16069976/menu');
+  assert.equal(naverPlaceLink({ ...place, source_url: 'https://m.place.naver.com/restaurant/16069976/photo' }, 'menu').web,
+    'https://m.place.naver.com/restaurant/16069976/menu');
+  assert.equal(naverPlaceLink({ name, category: '기타', canonical_place_key: 'naver:16069976' }, 'menu').web,
+    'https://map.naver.com/p/entry/place/16069976');
+});
+
+test('대중교통 구간은 출발지와 도착지를 네이버 대중교통 길찾기에 전달한다', () => {
+  const { naver } = routeLegLinks({ name: '출발', lat: 37.5, lng: 127 }, { name: '도착', lat: 37.6, lng: 127.1 }, 'transit');
+  assert.match(naver.app, /^nmap:\/\/route\/public\?/);
+  assert.equal(new URL(naver.app).searchParams.get('slat'), '37.5');
+  assert.equal(new URL(naver.app).searchParams.get('dlat'), '37.6');
+  assert.ok(naver.web.endsWith('/transit'));
+});
 
 test('kakaoRouteLink: 앱 스킴 + 웹 폴백(위도,경도 순)', () => {
   const link = kakaoRouteLink(NAME, 37.5445, 127.0557);

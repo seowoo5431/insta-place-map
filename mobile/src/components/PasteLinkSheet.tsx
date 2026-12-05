@@ -9,9 +9,11 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { Button } from './Button';
@@ -20,7 +22,7 @@ import { FadeView } from './FadeView';
 import { PlaceSearchPanel } from './PlaceSearchPanel';
 import { SegmentedControl } from './SegmentedControl';
 import { useSheetAnimation } from '../hooks/useSheetAnimation';
-import { colors, radius, shadow, spacing, typography } from '../theme';
+import { colors, layout, radius, shadow, spacing, typography } from '../theme';
 import { ADD_PLACE_TABS, type AddPlaceTab } from '../utils/placeSearch';
 import type { ApiClient } from '../api/client';
 import type { Place } from '../api/types';
@@ -46,7 +48,8 @@ export interface PasteLinkSheetProps {
    */
   clearSignal?: number;
   /** 홈의 명시적인 붙여넣기 버튼을 눌렀을 때만 증가한다. */
-  pasteRequestSignal?: number;
+  /** 지도에서 검색으로 담기를 열 때 넘긴 가게 이름이나 주소. */
+  initialSearchQuery?: string | null;
   /** 캡처(스크린샷) 여러 장을 한 번에 담는 화면으로 이동. 없으면 버튼을 숨긴다. */
   onOpenCapture?: () => void;
   /** 직접 검색 탭이 쓸 API(검색·저장·누적 개수). 없으면 탭을 숨긴다. */
@@ -60,8 +63,7 @@ export interface PasteLinkSheetProps {
 /**
  * 공유 시트를 거치지 않고 직접 링크를 붙여넣는 화면.
  *
- * 홈에서 "담기" → (링크가 비어 있으면) 이 화면의 주 버튼 한 번이 붙여넣기와 초안 만들기를
- * 함께 한다. 즉 홈에서 저장까지 3탭이다(`utils/savePath.ts`).
+ * 홈에서 "담기"를 누르고, 링크가 비어 있으면 주 버튼 한 번으로 붙여넣고 장소를 찾는다.
  * 캡션 입력은 필요할 때만 펼쳐서, 처음 보이는 화면에 글자를 최소로 둔다.
  */
 export function PasteLinkSheet({
@@ -69,13 +71,17 @@ export function PasteLinkSheet({
   onClose,
   onSubmit,
   clearSignal = 0,
-  pasteRequestSignal = 0,
+  initialSearchQuery = null,
   onOpenCapture,
   api,
   onPlaceSaved,
   storage = AsyncStorage,
   clipboardLoader = loadClipboardReader,
 }: PasteLinkSheetProps) {
+  const insets = useSafeAreaInsets();
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
+  const narrow = screenWidth < layout.narrowWidth;
+  const short = screenHeight < layout.shortHeight;
   const [tab, setTab] = useState<AddPlaceTab>('link');
   const [url, setUrl] = useState('');
   const [text, setText] = useState('');
@@ -84,8 +90,13 @@ export function PasteLinkSheet({
   const [captionOpen, setCaptionOpen] = useState(false);
   const draft = useRef<PasteDraft>({ url: '', text: '' });
   const clearSeen = useRef(clearSignal);
-  const pasteRequestSeen = useRef(pasteRequestSignal);
   const { backdropStyle, sheetStyle } = useSheetAnimation(visible);
+
+  useEffect(() => {
+    if (!visible) return;
+    setTab(initialSearchQuery !== null && api ? 'search' : 'link');
+    setNotice(null);
+  }, [api, initialSearchQuery, visible]);
 
   /**
    * 닫기 전 마지막 입력을 **즉시** 저장한다.
@@ -173,9 +184,9 @@ export function PasteLinkSheet({
       return;
     }
     // 입력은 지우지 않는다 — 저장이 끝나면 `clearSignal`로 비운다.
-    onSubmit({ url: check.normalized ?? url, text });
+    afterClose(() => onSubmit({ url: check.normalized ?? url, text }));
     setNotice(null);
-  }, [check, onSubmit, text, url]);
+  }, [afterClose, check, onSubmit, text, url]);
 
   /** 클립보드에서 링크·캡션을 읽어 칸에 채운다. */
   const fillFromClipboard = useCallback(async (): Promise<{ url: string; text: string } | null> => {
@@ -215,16 +226,6 @@ export function PasteLinkSheet({
     }
   }, [clipboardLoader, pasteBusy, text]);
 
-  // 앱을 열었다는 이유만으로 클립보드를 읽지 않는다. 사용자가 누른 요청만 처리한다.
-  useEffect(() => {
-    if (!visible || pasteRequestSignal === pasteRequestSeen.current) return;
-    pasteRequestSeen.current = pasteRequestSignal;
-    setTab('link');
-    void fillFromClipboard().then((input) => {
-      if (input) afterClose(() => onSubmit(input));
-    });
-  }, [afterClose, fillFromClipboard, onSubmit, pasteRequestSignal, visible]);
-
   /** 캡션 칸의 "붙여넣기": 클립보드 글자를 그대로 넣는다. */
   const pasteCaption = useCallback(async () => {
     if (pasteBusy) return;
@@ -257,12 +258,12 @@ export function PasteLinkSheet({
   const pasteAndDraft = useCallback(async () => {
     const filled = await fillFromClipboard();
     if (!filled) return;
-    onSubmit(filled);
+    afterClose(() => onSubmit(filled));
     setNotice(null);
-  }, [fillFromClipboard, onSubmit]);
+  }, [afterClose, fillFromClipboard, onSubmit]);
 
   const primaryLabel = hasInput ? SAVE_LABELS.draft : SAVE_LABELS.pasteAndDraft;
-  const sources = SUPPORTED_SOURCES.map((source) => source.label).join(' · ');
+  const sources = narrow ? '인스타그램 · 유튜브 · 네이버 지도 등' : SUPPORTED_SOURCES.map((source) => source.label).join(' · ');
 
   return (
     <Modal
@@ -280,18 +281,32 @@ export function PasteLinkSheet({
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
           keyboardVerticalOffset={0}
-          style={styles.kav}
+          style={[styles.kav, short && styles.kavShort]}
         >
-          <Animated.View style={[styles.sheet, sheetStyle]}>
+          <Animated.View style={[styles.sheet, {
+            paddingHorizontal: narrow ? spacing.md : spacing.screen,
+            paddingBottom: Math.max(spacing.lg, insets.bottom + spacing.sm),
+          }, sheetStyle]}>
             <View style={styles.grabber} />
             <View style={styles.headRow}>
               <Text style={styles.title}>땅콩 담기</Text>
+              {onOpenCapture ? (
+                <PressableScale
+                  accessibilityRole="button"
+                  accessibilityLabel="캡처(스크린샷) 여러 장으로 담기"
+                  onPress={() => afterClose(onOpenCapture)}
+                  style={styles.captureLink}
+                >
+                  <Ionicons name="images-outline" size={16} color={colors.ink} />
+                  {!narrow ? <Text style={styles.captureLinkText}>캡처로 담기</Text> : null}
+                </PressableScale>
+              ) : null}
               <PressableScale hitSlop={8} accessibilityRole="button" accessibilityLabel="닫기" onPress={close} style={styles.close}>
                 <Ionicons name="close" size={20} color={colors.inkSoft} />
               </PressableScale>
             </View>
 
-            {api ? (
+            {api && initialSearchQuery !== null ? (
               <SegmentedControl
                 options={ADD_PLACE_TABS}
                 value={tab}
@@ -306,6 +321,8 @@ export function PasteLinkSheet({
 
             {searchTab && api ? (
               <PlaceSearchPanel
+                key={initialSearchQuery ?? ''}
+                initialQuery={initialSearchQuery ?? ''}
                 api={api}
                 onCommitted={(place) => onPlaceSaved?.(place)}
                 onClose={close}
@@ -429,17 +446,6 @@ export function PasteLinkSheet({
                 icon={hasInput ? 'sparkles' : 'clipboard-outline'}
                 fullWidth
               />
-              {onOpenCapture ? (
-                <PressableScale hitSlop={{ top: 6, bottom: 6 }}
-                  accessibilityRole="button"
-                  accessibilityLabel="캡처(스크린샷) 여러 장으로 담기"
-                  onPress={() => afterClose(() => onOpenCapture())}
-                  style={styles.captureLink}
-                >
-                  <Ionicons name="images-outline" size={16} color={colors.inkSoft} />
-                  <Text style={styles.captureLinkText}>캡처(스크린샷) 여러 장으로 담기</Text>
-                </PressableScale>
-              ) : null}
             </View>
             )}
           </Animated.View>
@@ -452,25 +458,24 @@ export function PasteLinkSheet({
 const styles = StyleSheet.create({
   root: { flex: 1, justifyContent: 'flex-end' },
   backdrop: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: colors.overlay },
-  kav: { justifyContent: 'flex-end', maxHeight: '92%' },
+  kav: { justifyContent: 'flex-end', width: '100%', alignSelf: 'center', maxWidth: layout.contentMaxWidth, maxHeight: '88%' },
+  kavShort: { maxHeight: '95%' },
   sheet: {
     backgroundColor: colors.surface,
     borderTopLeftRadius: radius.xl,
     borderTopRightRadius: radius.xl,
-    paddingHorizontal: spacing.screen,
     paddingTop: spacing.md,
-    paddingBottom: spacing.xxl,
     gap: spacing.md,
     maxHeight: '100%',
     ...shadow.floating,
   },
   grabber: { width: 40, height: 4, borderRadius: 2, backgroundColor: colors.lineStrong, alignSelf: 'center' },
   headRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
-  title: { ...typography.title, color: colors.ink },
+  title: { flex: 1, ...typography.title, color: colors.ink },
   close: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.surfaceMuted,
@@ -484,13 +489,14 @@ const styles = StyleSheet.create({
   input: {
     borderRadius: radius.md,
     paddingHorizontal: spacing.lg,
-    paddingVertical: 14,
+    minHeight: 48,
+    paddingVertical: 10,
     fontSize: 15,
     color: colors.ink,
     backgroundColor: colors.surfaceMuted,
   },
   inputError: { borderWidth: 1, borderColor: colors.danger },
-  inputMultiline: { minHeight: 88, textAlignVertical: 'top' },
+  inputMultiline: { minHeight: 76, textAlignVertical: 'top' },
   checkRow: { flexDirection: 'row', gap: 6, padding: spacing.sm, borderRadius: radius.sm, alignItems: 'flex-start' },
   checkError: { backgroundColor: colors.dangerSoft },
   checkInfo: { backgroundColor: colors.surfaceMuted },
@@ -513,11 +519,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    minHeight: 40,
+    minWidth: 44,
+    minHeight: 44,
+    paddingHorizontal: spacing.sm,
     borderRadius: radius.md,
     backgroundColor: colors.surfaceMuted,
   },
-  captureLinkText: { ...typography.small, color: colors.inkSoft, fontWeight: '700' },
+  captureLinkText: { ...typography.small, color: colors.ink, fontWeight: '600' },
   notice: { ...typography.small, color: colors.warn },
   footer: { gap: spacing.sm },
   sourceLine: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', textAlign: 'center' },

@@ -14,11 +14,12 @@ export interface FadeViewProps {
   replayKey?: string | number;
   /** 아래에서 올라오는 거리(px). 0이면 투명도만. */
   rise?: number;
+  delay?: number;
   animated?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
-export function FadeView({ children, replayKey, rise = 6, animated, style }: FadeViewProps) {
+export function FadeView({ children, replayKey, rise = 6, delay = 0, animated, style }: FadeViewProps) {
   const { animated: motionOn } = useMotionSettings();
   const enabled = animated ?? motionOn;
   const progress = useRef(new Animated.Value(0)).current;
@@ -31,21 +32,22 @@ export function FadeView({ children, replayKey, rise = 6, animated, style }: Fad
     progress.setValue(0);
     const animation = Animated.timing(progress, {
       toValue: 1,
+      delay,
       duration: motion.transition,
       easing: Easing.out(Easing.cubic),
       useNativeDriver: true,
     });
     animation.start();
     return () => animation.stop();
-  }, [enabled, progress, replayKey]);
+  }, [delay, enabled, progress, replayKey]);
 
   return (
     <Animated.View
       style={[
-        {
+        enabled ? {
           opacity: progress,
           transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [rise, 0] }) }],
-        },
+        } : null,
         style,
       ]}
     >
@@ -86,5 +88,5 @@ export function Pop({
     return () => animation.stop();
   }, [enabled, scale, trigger]);
 
-  return <Animated.View style={[style, { transform: [{ scale }] }]}>{children}</Animated.View>;
+  return <Animated.View style={[style, enabled ? { transform: [{ scale }] } : null]}>{children}</Animated.View>;
 }

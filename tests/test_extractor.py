@@ -2,9 +2,67 @@
 
 from __future__ import annotations
 
+import json
+from urllib.parse import quote
+
 import pytest
 
 from app.services import extractor
+
+
+def test_menu_prices_keep_thousands_separator_and_ignore_promotions():
+    menus = extractor._menus_from("할인 쿠폰 3,000원\n대표 메뉴: 일리 라떼 6,500 / 청포도 에이드 7,000원")
+    assert {menu['name']: menu['price'] for menu in menus} == {"일리 라떼": 6500, "청포도 에이드": 7000}
+
+
+def test_post_menus_exclude_unpriced_and_conflicting_prices():
+    text = "메뉴: 레몬 사이다 5,000원 / 아메리카노 / 세트 12,000원부터\n라떼 6,000원\n라떼 7,000원"
+    assert extractor._menus_from(text, priced_only=True) == [{"name": "레몬 사이다", "price": 5000}]
+
+
+@pytest.mark.parametrize(("short", "full", "platform", "key"), [
+    ("https://kko.to/sample", "https://place.map.kakao.com/1234", "kakao_map", "kakao:1234"),
+    ("https://naver.me/sample", "https://map.naver.com/p/entry/place/1234", "naver_map", "naver:1234"),
+])
+def test_map_short_link_resolves_place_on_the_same_platform(short, full, platform, key):
+    result = extractor.extract_place(
+        url=short, text="📍성수동 모퉁이 카페", allow_network=False,
+        fetcher=lambda _: {"ok": True, "final_url": full},
+        searcher=lambda *args, **kwargs: {"items": []},
+    )
+    assert result["source_platform"] == platform
+    assert result["draft"]["source_url"] == full
+    assert result["draft"]["provider_place_id"] == key
+
+
+@pytest.mark.parametrize("case", ["confirmed", "wrong_branch", "ambiguous"])
+def test_naver_search_share_confirms_name_and_street_number_together(case):
+    address = "대전 대덕구 덕암로 247"
+    query = f"뜰에식당 {address}"
+    url = f"https://map.naver.com/p/search/{quote(query)}"
+    place = {"name": "뜰에식당", "road_address": "대전광역시 대덕구 덕암로 247",
+             "lat": 36.442, "lng": 127.423, "precision": "exact", "source": "naver",
+             "place_url": "https://m.place.naver.com/restaurant/16069976/home"}
+    other = {**place, "road_address": address.replace("247", "249"), "place_url": "https://map.naver.com/p/entry/place/2"}
+
+    def search(requested, **_):
+        assert requested == query
+        if case == "wrong_branch":
+            return {"items": [other]}
+        if case == "ambiguous":
+            return {"items": [place, {**other, "road_address": address}]}
+        return {"items": [other, place]}
+
+    def fetch(_):
+        pytest.fail("주소가 포함된 검색 링크는 네이버 웹 페이지를 읽을 필요가 없다")
+
+    result = extractor.extract_place(url=url, fetcher=fetch, searcher=search, allow_network=False)
+    draft = result["draft"]
+    assert draft["name"] == "뜰에식당" and draft["address"] == address
+    assert draft["menus"] == []
+    assert result["signals"]["auto_save_match"] is (case == "confirmed")
+    assert draft["provider_place_id"] == ("naver:16069976" if case == "confirmed" else None)
+    assert draft["coord_accuracy"] == ("exact" if case == "confirmed" else None)
 
 MARKER_CAPTION = """📍성수동 어니언 성수
 오래된 공장을 고친 카페예요. 팡도르가 시그니처!
@@ -105,6 +163,28 @@ def test_login_wall_falls_back_with_warning():
     assert result["signals"]["fetched_source"] == "instagram_blocked"
     assert result["seek_text"] is True
     assert any("캡션" in warning for warning in result["warnings"])
+
+
+@pytest.mark.parametrize(("page_url", "reason", "expected"), [
+    ("https://www.instagram.com/p/Example1/", "thin_meta", "instagram_structured"),
+    ("https://www.instagram.com/p/WrongPost/", "thin_meta", "instagram_blocked"),
+    ("https://www.instagram.com/p/Example1/", "login_wall", "instagram_blocked"),
+])
+def test_instagram_public_structured_caption_belongs_to_shared_post(page_url, reason, expected):
+    address = "서울 성동구 아차산로9길 8"
+    payload = json.dumps({
+        "@type": "SocialMediaPosting", "url": page_url,
+        "articleBody": f"📍 어니언 성수\n주소: {address}\n메뉴: 팡도르 7,000원",
+    })
+    result = extractor.extract_place(
+        url="https://www.instagram.com/p/Example1/", allow_network=False,
+        fetcher=lambda _: {"ok": False, "reason": reason, "html": f'<script type="application/ld+json">{payload}</script>'},
+    )
+    assert result["signals"]["fetched_source"] == expected
+    if expected == "instagram_structured":
+        assert result["draft"]["address"] == address
+    else:
+        assert result["draft"]["address"] is None
 
 
 def test_url_plus_caption_prefers_caption():

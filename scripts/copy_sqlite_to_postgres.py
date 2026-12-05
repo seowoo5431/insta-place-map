@@ -12,6 +12,7 @@ issue #3의 "SQLite → Postgres 마이그레이션" 중 **데이터 승계** �
   `--owner-provider-sub`·`--owner-email`로 `provider`(`local` 기본) 사용자를 새로 만든다.
 - `--dry-run`: 읽은 행 수만 세고 DB는 건드리지 않는다.
 - 같은 id가 이미 있으면 건너뛴다(여러 번 돌려도 안전).
+- iOS 분석 알림의 발송 대기열은 임시 기기 데이터라 복사하지 않는다.
 """
 
 from __future__ import annotations
@@ -30,7 +31,7 @@ if str(ROOT) not in sys.path:
 PLACE_COLUMNS = [
     "id", "owner_id", "canonical_place_key", "name", "region", "address", "category", "menus",
     "summary", "ai_summary", "tags", "note", "rating", "status", "visited", "visited_at", "visit_verdict", "visit_note", "lat", "lng", "coord_accuracy", "source_url",
-    "source_text", "station", "is_sample", "created_at", "updated_at",
+    "source_text", "source_photo_url", "station", "is_sample", "created_at", "updated_at",
 ]
 USER_COLUMNS = ["id", "provider", "provider_sub", "email", "display_name", "created_at"]
 

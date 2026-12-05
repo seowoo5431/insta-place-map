@@ -1,0 +1,180 @@
+import Security
+import UIKit
+import UniformTypeIdentifiers
+
+final class ShareViewController: UIViewController {
+  private let group = "__APP_GROUP__"
+  private let api = "__API_BASE_URL__/api/place-analysis-jobs/ios-share"
+  private let receipt = UUID().uuidString
+  private let titleLabel = UILabel()
+  private let detailLabel = UILabel()
+  private let closeButton = UIButton(type: .system)
+  private let statusImage = UIImageView()
+  private let spinner = UIActivityIndicatorView(style: .medium)
+  private var started = false
+
+  override func viewDidLoad() {
+    super.viewDidLoad()
+    view.backgroundColor = .systemBackground
+    titleLabel.font = .preferredFont(forTextStyle: .title3)
+    detailLabel.font = .preferredFont(forTextStyle: .subheadline)
+    detailLabel.textColor = .secondaryLabel
+    for label in [titleLabel, detailLabel] {
+      label.numberOfLines = 0
+      label.textAlignment = .center
+      label.adjustsFontForContentSizeCategory = true
+    }
+    let statusBadge = UIView()
+    statusBadge.backgroundColor = UIColor.systemOrange.withAlphaComponent(0.13)
+    statusBadge.layer.cornerRadius = 25
+    statusBadge.isAccessibilityElement = false
+    statusImage.tintColor = .label
+    statusImage.contentMode = .center
+    for indicator in [statusImage, spinner] {
+      indicator.translatesAutoresizingMaskIntoConstraints = false
+      statusBadge.addSubview(indicator)
+      NSLayoutConstraint.activate([
+        indicator.centerXAnchor.constraint(equalTo: statusBadge.centerXAnchor),
+        indicator.centerYAnchor.constraint(equalTo: statusBadge.centerYAnchor),
+      ])
+    }
+    var button = UIButton.Configuration.filled()
+    button.title = "닫기"
+    button.cornerStyle = .capsule
+    button.baseBackgroundColor = .label
+    button.baseForegroundColor = .systemBackground
+    button.contentInsets = NSDirectionalEdgeInsets(top: 10, leading: 28, bottom: 10, trailing: 28)
+    closeButton.configuration = button
+    closeButton.addTarget(self, action: #selector(close), for: .touchUpInside)
+    let stack = UIStackView(arrangedSubviews: [statusBadge, titleLabel, detailLabel, closeButton])
+    stack.axis = .vertical
+    stack.alignment = .center
+    stack.spacing = 10
+    stack.translatesAutoresizingMaskIntoConstraints = false
+    view.addSubview(stack)
+    NSLayoutConstraint.activate([
+      stack.centerXAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerXAnchor),
+      stack.centerYAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerYAnchor),
+      stack.widthAnchor.constraint(lessThanOrEqualTo: view.safeAreaLayoutGuide.widthAnchor, constant: -48),
+      stack.widthAnchor.constraint(lessThanOrEqualToConstant: 360),
+      statusBadge.widthAnchor.constraint(equalToConstant: 50),
+      statusBadge.heightAnchor.constraint(equalToConstant: 50),
+      closeButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
+    ])
+    show("땅콩에 보내는 중", "", icon: nil, canClose: false)
+  }
+
+  override func viewDidAppear(_ animated: Bool) {
+    super.viewDidAppear(animated)
+    guard !started else { return }
+    started = true
+    Task { await submit() }
+  }
+
+  @objc private func close() {
+    extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
+  }
+
+  private func show(_ title: String, _ detail: String, icon: String? = "exclamationmark", canClose: Bool = true) {
+    titleLabel.text = title
+    detailLabel.text = detail
+    detailLabel.isHidden = detail.isEmpty
+    statusImage.image = icon.flatMap { UIImage(systemName: $0, withConfiguration: UIImage.SymbolConfiguration(pointSize: 22, weight: .semibold)) }
+    if icon == nil { spinner.startAnimating() }
+    else { spinner.stopAnimating() }
+    closeButton.isHidden = !canClose
+    UIAccessibility.post(notification: .announcement, argument: [title, detail].joined(separator: " "))
+  }
+
+  private struct Credential: Decodable {
+    let credential: String
+    let alerts: Bool
+  }
+
+  private func credential() -> Credential? {
+    let key = Data("pinmap.ios.share".utf8)
+    let query: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: "pinmap-ios-share:no-auth",
+      kSecAttrAccount as String: key,
+      kSecAttrGeneric as String: key,
+      kSecAttrAccessGroup as String: group,
+      kSecReturnData as String: true,
+      kSecMatchLimit as String: kSecMatchLimitOne,
+    ]
+    var item: CFTypeRef?
+    guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess, let data = item as? Data else { return nil }
+    return try? JSONDecoder().decode(Credential.self, from: data)
+  }
+
+  private struct SharedContent: Encodable {
+    let url: String
+    let text: String
+    let idempotency_key: String
+  }
+
+  private func content() async -> SharedContent? {
+    var links: [URL] = []
+    var texts: [String] = []
+    for item in extensionContext?.inputItems.compactMap({ $0 as? NSExtensionItem }) ?? [] {
+      if let text = item.attributedContentText?.string { texts.append(text) }
+      for provider in item.attachments ?? [] {
+        if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier),
+           let url = try? await provider.loadItem(forTypeIdentifier: UTType.url.identifier, options: nil) as? URL {
+          links.append(url)
+        }
+        if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier),
+           let text = try? await provider.loadItem(forTypeIdentifier: UTType.plainText.identifier, options: nil) as? String {
+          texts.append(text)
+        }
+        if provider.hasItemConformingToTypeIdentifier(UTType.propertyList.identifier),
+           let plist = try? await provider.loadItem(forTypeIdentifier: UTType.propertyList.identifier, options: nil) as? NSDictionary,
+           let page = plist[NSExtensionJavaScriptPreprocessingResultsKey] as? NSDictionary,
+           let raw = page["baseURI"] as? String, let url = URL(string: raw) {
+          links.append(url)
+        }
+      }
+    }
+    let caption = texts.joined(separator: "\n")
+    if links.isEmpty, let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) {
+      links = detector.matches(in: caption, range: NSRange(caption.startIndex..., in: caption)).compactMap(\.url)
+    }
+    let webLinks = Set(links.filter { ["https", "http"].contains($0.scheme?.lowercased() ?? "") })
+    guard webLinks.count == 1, let link = webLinks.first, link.absoluteString.utf16.count <= 2000 else { return nil }
+    let text = caption.replacingOccurrences(of: link.absoluteString, with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+    return SharedContent(url: link.absoluteString, text: String(text.prefix(4000)), idempotency_key: receipt)
+  }
+
+  private func submit() async {
+    guard let access = credential() else {
+      show("공유 준비가 필요해요", "땅콩을 한 번 열고 계정과 알림을 설정해 주세요.")
+      return
+    }
+    guard let content = await content(), let url = URL(string: api) else {
+      show("보낼 링크를 확인해 주세요", "게시물 링크를 하나씩 공유해 주세요.")
+      return
+    }
+    var request = URLRequest(url: url, timeoutInterval: 20)
+    request.httpMethod = "POST"
+    request.setValue("Bearer \(access.credential)", forHTTPHeaderField: "Authorization")
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    do {
+      request.httpBody = try JSONEncoder().encode(content)
+      let (_, response) = try await URLSession.shared.data(for: request)
+      guard let http = response as? HTTPURLResponse, [200, 202].contains(http.statusCode) else {
+        let expired = (response as? HTTPURLResponse)?.statusCode == 401
+        show("링크를 접수하지 못했어요", expired ? "땅콩을 한 번 열고 다시 공유해 주세요." : "잠시 후 게시물을 다시 공유해 주세요.")
+        return
+      }
+      if http.statusCode == 200 {
+        show("이미 보낸 링크예요", "땅콩의 분석 결과에서 확인하세요.", icon: "checkmark", canClose: false)
+      } else {
+        show("땅콩에 링크를 보냈어요", access.alerts ? "분석이 끝나면 알려드릴게요." : "땅콩의 분석 결과에서 확인하세요.", icon: "checkmark", canClose: false)
+      }
+      try? await Task.sleep(nanoseconds: 1_600_000_000)
+      close()
+    } catch {
+      show("링크를 접수하지 못했어요", "인터넷 연결을 확인하고 게시물을 다시 공유해 주세요.")
+    }
+  }
+}

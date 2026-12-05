@@ -12,6 +12,10 @@ export const SOURCE_ICONS: Record<SourcePlatform, keyof typeof Ionicons.glyphMap
   kakao_map: 'map-outline',
   naver_map: 'map-outline',
   tiktok: 'logo-tiktok',
+  facebook: 'logo-facebook',
+  threads: 'chatbubbles-outline',
+  x: 'chatbox-outline',
+  google_map: 'map-outline',
   web: 'globe-outline',
   none: 'link-outline',
 };

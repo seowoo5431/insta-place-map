@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  analysisReceivedTime,
   buildPlacePayload,
   clampTags,
   describeShareSource,
@@ -15,12 +16,48 @@ import {
   needsCaptionForExtract,
   normalizeShareUrl,
   parseMenuLines,
+  pricedVenueMenus,
   parseShareDeepLink,
   parseSharedIntent,
+  publicShareTitle,
+  supportedShareLinks,
   stripUrls,
   type DraftFormValues,
 } from './shareInput';
 import type { DraftPlace } from '../api/types';
+
+test('분석 결과함은 공개 게시물 제목과 플랫폼 기본 제목을 구분한다', () => {
+  assert.equal(publicShareTitle(' 주말에 가본  빵집 | Instagram '), '주말에 가본 빵집');
+  assert.equal(publicShareTitle('YouTube'), undefined);
+  assert.equal(publicShareTitle('인스타그램 사진 및 동영상'), undefined);
+  assert.equal(publicShareTitle(null), undefined);
+});
+
+test('제목이 없는 공유도 받은 날짜와 시각으로 구분한다', () => {
+  const now = new Date(2026, 11, 5, 21);
+  assert.equal(analysisReceivedTime(new Date(2026, 11, 5, 19, 23).getTime(), now), '오늘 오후 7:23');
+  assert.equal(analysisReceivedTime(new Date(2026, 11, 4, 9, 5).getTime(), now), '어제 오전 9:05');
+  assert.equal(analysisReceivedTime(new Date(2026, 10, 30, 9, 5).getTime(), now), '11월 30일 오전 9:05');
+  assert.equal(analysisReceivedTime(0, now), undefined);
+});
+
+test('틱톡 영상·사진·단축 링크와 주요 공개 링크를 인식한다', () => {
+  assert.equal(normalizeShareUrl('https://m.tiktok.com/@tester/video/123456?share_app_id=1'), 'https://www.tiktok.com/@tester/video/123456');
+  assert.equal(normalizeShareUrl('https://www.tiktok.com/@tester/photo/123456?utm_source=share'), 'https://www.tiktok.com/@tester/photo/123456');
+  assert.equal(detectSourcePlatform('https://vm.tiktok.com/ZTest/'), 'tiktok');
+  assert.equal(detectSourcePlatform('https://fb.watch/Test/'), 'facebook');
+  assert.equal(detectSourcePlatform('https://threads.com/@tester/post/123'), 'threads');
+  assert.equal(detectSourcePlatform('https://twitter.com/tester/status/123'), 'x');
+  assert.equal(detectSourcePlatform('https://maps.app.goo.gl/Test'), 'google_map');
+  assert.equal(detectSourcePlatform('https://www.google.com/maps/place/Test'), 'google_map');
+  assert.equal(detectSourcePlatform('https://www.google.com/search?q=maps'), 'web');
+});
+
+test('공유 링크 선택 목록은 추적값만 다른 링크를 합치고 다른 게시물은 유지한다', () => {
+  const video = 'https://www.tiktok.com/@tester/video/123456';
+  const photo = 'https://www.tiktok.com/@tester/photo/456789';
+  assert.deepEqual(supportedShareLinks(`${video}?utm_source=share ${video} ${photo}`), [video, photo]);
+});
 
 test('normalizeShareUrl: 인스타 추적 파라미터와 호스트를 정규화한다', () => {
   assert.equal(
@@ -57,8 +94,22 @@ test('normalizeShareUrl: 유튜브·블로그·지도 링크를 출처별 표기
   assert.equal(normalizeShareUrl('https://place.map.kakao.com/12345678?utm_source=share'), 'https://place.map.kakao.com/12345678');
   assert.equal(
     normalizeShareUrl('https://map.naver.com/p/entry/place/5555?lng=127.0&lat=37.5'),
-    'https://map.naver.com/p/entry/place/5555',
+    'https://map.naver.com/p/entry/place/5555?lat=37.5&lng=127.0',
   );
+});
+
+test('공유 링크의 잘못된 인코딩을 유지하고 정상 추적 키만 제거한다', () => {
+  const input = 'https://example.com/place?%ZZ=1&utm_source=share';
+  assert.equal(parseSharedIntent({ text: input }).url, 'https://example.com/place?%ZZ=1');
+});
+
+test('카카오맵 단축 링크를 분류하고 본문에서는 플랫폼 링크를 우선한다', () => {
+  assert.equal(detectSourcePlatform('https://kko.to/Example'), 'kakao_map');
+  const text = 'https://example.com/footer 릴스 https://www.instagram.com/reel/ABC/';
+  assert.equal(parseSharedIntent({ text }).url, 'https://www.instagram.com/reel/ABC/');
+  assert.equal(parseSharedIntent({ text, webUrl: 'https://example.com/explicit' }).url, 'https://example.com/explicit');
+  assert.equal(parseSharedIntent({ text, webUrl: 'https://example.com/footer', preferPlatformLink: true }).url,
+    'https://www.instagram.com/reel/ABC/');
 });
 
 test('detectSourcePlatform: 인스타·유튜브·블로그·지도·틱톡·웹을 구분한다', () => {
@@ -91,6 +142,12 @@ test('parseSharedIntent: iOS 처럼 캡션과 링크가 함께 와도 나눠 담
   assert.equal(payload.hasCaption, true);
   assert.equal(payload.platform, 'instagram');
   assert.equal(describeShareSource(payload), '인스타그램 링크');
+});
+
+test('공유 본문이 없으면 제목을 장소 분석에 사용한다', () => {
+  const url = 'https://www.tiktok.com/@foo/video/123';
+  assert.equal(parseSharedIntent({ text: url, meta: { title: '성수동 어니언' } }).caption, '성수동 어니언');
+  assert.equal(parseSharedIntent({ text: `성수동 어니언\n${url}`, meta: { title: 'TikTok' } }).caption, '성수동 어니언');
 });
 
 test('parseSharedIntent: 유튜브·블로그·지도 공유도 출처를 함께 담는다', () => {
@@ -152,6 +209,15 @@ test('parseMenuLines: "이름 7,000원" 한 줄에 하나', () => {
 test('parseMenuLines: 최대 5개까지만 저장한다', () => {
   const menus = parseMenuLines('1 1,000원\n2 1,000원\n3 1,000원\n4 1,000원\n5 1,000원\n6 1,000원');
   assert.equal(menus.length, 5);
+});
+
+test('장소 화면에는 가격이 하나로 확인된 메뉴만 원래 순서대로 표시한다', () => {
+  assert.deepEqual(pricedVenueMenus([
+    { name: ' 대표 메뉴 ', price: 7000 }, { name: ' 국밥 ', price: 7500 },
+    { name: '국밥', price: 7500 }, { name: '김치 국밥', price: 8000 },
+    { name: '김치국밥', price: 8500 }, { name: '막걸리', price: null },
+    { name: '계란', price: 100.5 }, { name: '비빔밥', price: 9000 },
+  ]), [{ name: '국밥', price: 7500 }, { name: '비빔밥', price: 9000 }]);
 });
 
 test('formatPrice: 천 단위 구분', () => {

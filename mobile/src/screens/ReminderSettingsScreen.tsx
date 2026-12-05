@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -7,10 +7,12 @@ import type { ApiClient } from '../api/client';
 import { toUserMessage } from '../api/client';
 import type { Place } from '../api/types';
 import { LegalLinks } from '../components/LegalLinks';
+import { NearbyDiscoveryCard } from '../components/NearbyDiscoveryCard';
 import {
   RADIUS_OPTIONS,
   formatDistance,
   minutesToLabel,
+  toReminderPlace,
   type NearbyCandidate,
   type NearbyReminderService,
   type NearbyReminderSettings,
@@ -25,6 +27,7 @@ export interface ReminderSettingsScreenProps {
   reminders: NearbyReminderService;
   onClose: () => void;
   onSelectPlace: (place: Place) => void;
+  onSaved: () => void;
 }
 
 const DECISION_LABELS: Partial<Record<ReminderDecision, string>> = {
@@ -52,7 +55,7 @@ const PERMISSION_HINTS: Record<PermissionState, string | null> = {
  * 서버에는 아무 것도 저장하지 않는다. 설정·알림 이력은 기기(`AsyncStorage`)에만 남는다.
  * 위치 권한을 거부해도 이 화면 밖의 기능은 그대로 동작한다.
  */
-export function ReminderSettingsScreen({ api, reminders, onClose, onSelectPlace }: ReminderSettingsScreenProps) {
+export function ReminderSettingsScreen({ api, reminders, onClose, onSelectPlace, onSaved }: ReminderSettingsScreenProps) {
   // 안드로이드 기기 뒤로가기는 헤더 '뒤로'와 같다(앱을 종료시키지 않는다).
   useAndroidBack(onClose);
   const insets = useSafeAreaInsets();
@@ -84,7 +87,7 @@ export function ReminderSettingsScreen({ api, reminders, onClose, onSelectPlace 
       setSettings(reminders.getSettings());
       const items = await loadPlaces();
       if (cancelled) return;
-      if (reminders.getSettings().enabled) await reminders.syncGeofences(items);
+      if (reminders.getSettings().enabled) await reminders.syncGeofences(items.map(toReminderPlace));
       if (!cancelled) {
         setSettings(reminders.getSettings());
         setPermission(reminders.getPermission());
@@ -102,7 +105,7 @@ export function ReminderSettingsScreen({ api, reminders, onClose, onSelectPlace 
       try {
         const next = await reminders.updateSettings(patch);
         setSettings(next);
-        await reminders.syncGeofences(places);
+        await reminders.syncGeofences(places.map(toReminderPlace));
         setSettings(reminders.getSettings());
         setPermission(reminders.getPermission());
       } catch (err) {
@@ -149,15 +152,9 @@ export function ReminderSettingsScreen({ api, reminders, onClose, onSelectPlace 
     setNearby(null);
     try {
       const permissionBefore = reminders.getPermission();
-      const result = await reminders.checkNow(places);
+      const result = await reminders.checkNow(places.map(toReminderPlace));
       if (!result.location) {
-        const current = await reminders.requestPermission();
-        setPermission(current);
-        if (current === 'denied' || current === 'unavailable') {
-          setNotice(PERMISSION_HINTS[current]);
-        } else {
-          setNotice('현재 위치를 확인하지 못했어요. 잠시 뒤 다시 시도해 주세요.');
-        }
+        setNotice('현재 위치를 확인하지 못했어요. 기기 설정에서 위치 권한을 확인해 주세요.');
         return;
       }
       if (permissionBefore === 'unavailable') setPermission('granted');
@@ -190,8 +187,8 @@ export function ReminderSettingsScreen({ api, reminders, onClose, onSelectPlace 
           <Ionicons name="chevron-back" size={22} color={colors.ink} />
         </Pressable>
         <View style={styles.headerText}>
-          <Text style={styles.title}>근처 알림</Text>
-          <Text style={styles.subtitle}>담아 둔 곳 근처에 가면 알려드려요</Text>
+          <Text style={styles.title}>내 주변</Text>
+          <Text style={styles.subtitle}>저장한 곳과 새로 가볼 곳을 찾아요</Text>
         </View>
         {busy ? <ActivityIndicator color={colors.accent} /> : null}
       </View>
@@ -209,12 +206,59 @@ export function ReminderSettingsScreen({ api, reminders, onClose, onSelectPlace 
       ) : null}
 
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + spacing.xxl }]}>
+        <NearbyDiscoveryCard api={api} onSaved={() => { void loadPlaces(); onSaved(); }} />
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>가까운 저장 장소</Text>
+            <Text style={styles.cardHint}>반경 {settings.radiusM}m 안의 저장 장소 중 아직 안 가본 곳을 확인해요.</Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="지금 내 주변 확인"
+            onPress={() => void checkNearby()}
+            style={[styles.primaryButton, checking ? styles.primaryButtonBusy : null]}
+            disabled={checking}
+          >
+            {checking ? <ActivityIndicator color={colors.white} /> : <Ionicons name="navigate" size={16} color={colors.white} />}
+            <Text style={styles.primaryText}>{checking ? '확인 중…' : '내 주변 가볼 곳 보기'}</Text>
+          </Pressable>
+
+          {nearby && nearby.length > 0 ? (
+            <View style={styles.nearbyList}>
+              {nearby.map((item) => (
+                <Pressable
+                  key={item.place.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${item.place.name} 상세 보기`}
+                  onPress={() => {
+                    const place = places.find((candidate) => candidate.id === item.place.id);
+                    if (place) onSelectPlace(place);
+                  }}
+                  style={styles.nearbyRow}
+                >
+                  <View style={styles.nearbyBody}>
+                    <Text style={styles.nearbyName} numberOfLines={1}>
+                      {item.place.name}
+                    </Text>
+                    <Text style={styles.nearbyMeta}>
+                      {formatDistance(item.distanceM)} · {item.place.region ?? '지역 미지정'}
+                      {item.evaluation.notify ? '' : ` · ${DECISION_LABELS[item.evaluation.reason] ?? ''}`}
+                    </Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={16} color={colors.inkFaint} />
+                </Pressable>
+              ))}
+              <Pressable accessibilityRole="button" accessibilityLabel="테스트 알림 보내기" onPress={() => void sendTest()} style={styles.ghostButton}>
+                <Text style={styles.ghostText}>가장 가까운 곳으로 테스트 알림 보내기</Text>
+              </Pressable>
+            </View>
+          ) : null}
+        </View>
+
         <View style={styles.card}>
           <View style={styles.rowBetween}>
             <View style={styles.rowText}>
-              <Text style={styles.cardTitle}>저장 장소 근처 알림</Text>
+              <Text style={styles.cardTitle}>가고 싶은 곳 근처 알림</Text>
               <Text style={styles.cardHint}>
-                지나가다 담아 둔 곳이 가까워지면 한 번 알려드려요. 위치는 기기에만 두고 서버로 보내지 않아요.
+                아직 안 가본 저장 장소가 가까워지면 알려드려요.
               </Text>
             </View>
             <Switch
@@ -226,7 +270,13 @@ export function ReminderSettingsScreen({ api, reminders, onClose, onSelectPlace 
             />
           </View>
           {enabled ? (
-            <Text style={styles.statusLine}>지금 {places.filter((place) => place.has_coords && place.status === 'before').length}곳 중 가까운 20곳을 감시해요.</Text>
+            <Text style={styles.statusLine}>아직 안 가본 장소 중 가까운 20곳까지 알려드려요.</Text>
+          ) : null}
+          {permission === 'foreground_only' || permission === 'notifications_denied' || permission === 'denied' ? (
+            <Pressable accessibilityRole="button" style={styles.ghostButton}
+              onPress={() => void Linking.openSettings().catch(() => setError('기기의 설정 앱에서 땅콩 권한을 확인해 주세요.'))}>
+              <Text style={styles.ghostText}>앱 설정 열기</Text>
+            </Pressable>
           ) : null}
         </View>
 
@@ -299,7 +349,7 @@ export function ReminderSettingsScreen({ api, reminders, onClose, onSelectPlace 
           <View style={styles.rowBetween}>
             <View style={styles.rowText}>
               <Text style={styles.cardTitle}>하루 최대 알림</Text>
-              <Text style={styles.cardHint}>같은 장소는 24시간에 한 번만 알려드려요.</Text>
+              <Text style={styles.cardHint}>같은 장소는 {settings.cooldownHours}시간에 한 번만 알려드려요.</Text>
             </View>
             <View style={styles.counter}>
               <Pressable hitSlop={6}
@@ -323,55 +373,7 @@ export function ReminderSettingsScreen({ api, reminders, onClose, onSelectPlace 
           </View>
         </View>
 
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>지금 내 주변 확인</Text>
-          <Text style={styles.cardHint}>현재 위치에서 반경 {settings.radiusM}m 안의 저장 장소를 확인해요. 위치는 서버에 저장되지 않아요.</Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="지금 내 주변 확인"
-            onPress={() => void checkNearby()}
-            style={[styles.primaryButton, checking ? styles.primaryButtonBusy : null]}
-            disabled={checking}
-          >
-            {checking ? <ActivityIndicator color={colors.white} /> : <Ionicons name="navigate" size={16} color={colors.white} />}
-            <Text style={styles.primaryText}>{checking ? '확인 중…' : '내 주변 가볼 곳 보기'}</Text>
-          </Pressable>
-
-          {nearby && nearby.length > 0 ? (
-            <View style={styles.nearbyList}>
-              {nearby.map((item) => (
-                <Pressable
-                  key={item.place.id}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${item.place.name} 상세 보기`}
-                  onPress={() => {
-                    const place = places.find((candidate) => candidate.id === item.place.id);
-                    if (place) onSelectPlace(place);
-                  }}
-                  style={styles.nearbyRow}
-                >
-                  <View style={styles.nearbyBody}>
-                    <Text style={styles.nearbyName} numberOfLines={1}>
-                      {item.place.name}
-                    </Text>
-                    <Text style={styles.nearbyMeta}>
-                      {formatDistance(item.distanceM)} · {item.place.region ?? '지역 미지정'}
-                      {item.evaluation.notify ? '' : ` · ${DECISION_LABELS[item.evaluation.reason] ?? ''}`}
-                    </Text>
-                  </View>
-                  <Ionicons name="chevron-forward" size={16} color={colors.inkFaint} />
-                </Pressable>
-              ))}
-              <Pressable accessibilityRole="button" accessibilityLabel="테스트 알림 보내기" onPress={() => void sendTest()} style={styles.ghostButton}>
-                <Text style={styles.ghostText}>가장 가까운 곳으로 테스트 알림 보내기</Text>
-              </Pressable>
-            </View>
-          ) : null}
-        </View>
-
-        <Text style={styles.privacyNote}>
-          위치는 기기에만 저장돼요. 서버는 저장 장소 목록만 알고, 내가 어디 있는지는 모릅니다.
-        </Text>
+        <Text style={styles.privacyNote}>저장 장소 근처 알림은 기기에서 처리해요. 주변 행사 검색에는 대략적인 현재 위치를 사용해요.</Text>
         <LegalLinks note="위치 정보 처리와 계정 삭제 방법은 정책 문서에 있어요." />
       </ScrollView>
     </View>

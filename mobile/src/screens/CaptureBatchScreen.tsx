@@ -416,7 +416,7 @@ export function CaptureBatchScreen({ api, tagVocabulary = [], onClose, onSaved }
             />
             {milestone ? (
               <View style={styles.milestone} accessibilityLiveRegion="polite">
-                <Text style={styles.milestoneBadge}>{milestone.badge}번째 저장</Text>
+                <Text style={styles.milestoneBadge}>{milestone.badge}</Text>
                 <Text style={styles.milestoneText}>{milestone.message}</Text>
               </View>
             ) : null}

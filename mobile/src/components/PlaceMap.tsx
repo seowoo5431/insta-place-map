@@ -1,38 +1,33 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Platform, StyleSheet, Text, View } from 'react-native';
-import MapView, { Marker, type Region } from 'react-native-maps';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import type { Camera, NaverMapViewRef } from '@mj-studio/react-native-naver-map';
+import { naverBounds, useNaverMap, type MapRegion } from './useNaverMap';
 import * as Location from 'expo-location';
-import Constants from 'expo-constants';
 import { Ionicons } from '@expo/vector-icons';
 
-import type { Place, PlacePhoto } from '../api/types';
+import type { MapSymbolTap, Place, PlacePhoto } from '../api/types';
 import { colors, radius, shadow, spacing, typography } from '../theme';
 import { useMotionSettings } from '../hooks/useMotionSettings';
-import { photoUri, primaryPhoto } from '../utils/photos';
 import { clusterLabel, clusterPins, clusterZoomRegion, fitRegionToPoints, type PinCluster, type PinPoint } from '../utils/mapCluster';
 import { MapPin } from './MapPin';
 import { PressableScale } from './PressableScale';
 import { SchematicMap } from './SchematicMap';
-import { canUseNativeMap, hasUsableCoordinates, MAP_SETUP_NOTICE } from '../utils/mapAvailability';
+import { hasUsableCoordinates, MAP_SETUP_NOTICE } from '../utils/mapAvailability';
 
-const SEOUL: Region = {
+const SEOUL: MapRegion = {
   latitude: 37.5563,
   longitude: 126.97,
   latitudeDelta: 0.06,
   longitudeDelta: 0.06,
 };
 
-/** 이보다 핀이 많으면 이름표가 겹쳐 지저분해져서 선택된 핀에만 이름을 붙인다. */
-const LABEL_LIMIT = 12;
 const MY_LOCATION_DELTA = 0.008;
 /** 핀을 눌렀을 때 당겨 볼 범위(현재 범위의 절반, 0.004~0.02도). */
 const FOCUS_MIN_DELTA = 0.004;
 const FOCUS_MAX_DELTA = 0.02;
-
-function googleMapsKey(): string | null {
-  const extra = Constants.expoConfig?.extra as { googleMapsApiKey?: string } | undefined;
-  return extra?.googleMapsApiKey?.trim() || null;
-}
+const PIN_SNAPSHOT_HEIGHT = 34;
+const CLUSTER_SNAPSHOT_WIDTH = 64;
+const CLUSTER_SNAPSHOT_HEIGHT = 44;
 
 export type MapPinPlace = Pick<Place, 'id' | 'name' | 'lat' | 'lng' | 'category'> &
   Partial<Pick<Place, 'visited' | 'status'>> & { photos?: Pick<PlacePhoto, 'url'>[] };
@@ -41,11 +36,21 @@ export interface PlaceMapProps<T extends MapPinPlace = Place> {
   places: T[];
   onSelect: (place: T) => void;
   selectedId?: string | null;
+  focusOnPinChange?: boolean;
   /** 지도 위 컨트롤(내 위치·전체 보기)을 띄울 하단 여백. 홈은 시트 높이만큼 비운다. */
   controlsBottom?: number;
+  /** 장소 카드가 가리는 부분을 비운다. 카드를 사용하는 화면은 첫 높이를 재는 동안 0을 넘긴다. */
+  bottomInset?: number;
+  showZoomControls?: boolean;
+  showMapControls?: boolean;
   /** 지도 빈 곳(핀 밖)을 탭했을 때. 홈은 시트를 접어 지도만 크게 보여 준다. */
   onPressBackground?: () => void;
-  /** 사진 핀 썸네일을 만들 서버 주소(예: `https://pinmap-api.onrender.com`). */
+  onTapSymbol?: (symbol: MapSymbolTap) => void;
+  /** 검색에서 고른 새 장소라 저장 핀과 구분한다. */
+  searchPin?: MapSymbolTap;
+  rememberedCamera?: Camera;
+  onRememberCamera?: (camera: Camera) => void;
+  /** 도식 지도에서 저장 장소의 사진을 열 서버 주소. */
   photoBaseUrl?: string;
   /**
    * 값이 바뀌면 보이는 핀이 모두 들어오게 지도를 맞춘다(카테고리 필터 전환).
@@ -54,86 +59,74 @@ export interface PlaceMapProps<T extends MapPinPlace = Place> {
   autoFitKey?: string;
 }
 
-/**
- * 커스텀 마커 한 개.
- *
- * `tracksViewChanges` 는 처음 한 번만 켜 두고(마커 뷰를 그리고 크기를 재는 동안) 곧 끈다.
- * 처음부터 끄면 iOS 에서 빈 마커로 남는 경우가 있고, 계속 켜 두면 스크롤할 때마다
- * 뷰를 다시 그려 지도가 버벅인다. 선택이 바뀌면 `key` 가 달라져 새로 그린다.
- */
 function PinMarker<T extends MapPinPlace>({
+  Marker,
   place,
   active,
   dimmed,
-  showLabel,
-  photoUriValue,
   onSelect,
 }: {
+  Marker: MarkerComponent;
   place: T;
   active: boolean;
   dimmed: boolean;
-  showLabel: boolean;
-  photoUriValue: string | null;
   onSelect: (place: T) => void;
 }) {
-  const [tracks, setTracks] = useState(true);
-  useEffect(() => {
-    // 사진은 네트워크에서 늦게 도착하므로 조금 더 기다렸다가 스냅숏을 고정한다.
-    const timer = setTimeout(() => setTracks(false), photoUriValue ? 700 : 400);
-    return () => clearTimeout(timer);
-  }, [photoUriValue]);
-
   return (
     <Marker
-      coordinate={{ latitude: place.lat as number, longitude: place.lng as number }}
+      latitude={place.lat as number}
+      longitude={place.lng as number}
+      width={34}
+      height={PIN_SNAPSHOT_HEIGHT}
+      caption={{ text: place.name, align: 'Top', color: active ? colors.accentDark : colors.ink, haloColor: colors.white, textSize: active ? 13 : 11, requestedWidth: 110, offset: 3 }}
+      isHideCollidedCaptions={!active}
+      zIndex={active ? 10 : 0}
       anchor={{ x: 0.5, y: 1 }}
-      tracksViewChanges={tracks}
-      opacity={dimmed ? 0.72 : 1}
-      accessibilityLabel={place.name}
-      onPress={() => onSelect(place)}
+      alpha={dimmed ? 0.72 : 1}
+      onTap={() => onSelect(place)}
     >
-      <MapPin
-        label={place.name}
-        status={place.visited ? 'visited' : (place.status ?? 'before')}
-        category={place.category}
-        active={active}
-        showLabel={showLabel}
-        photoUri={photoUriValue}
-      />
+      <View collapsable={false} style={styles.pinSnapshot}>
+        <MapPin
+          label={place.name}
+          status={place.visited ? 'visited' : (place.status ?? 'before')}
+          category={place.category}
+          active={active}
+          showLabel={false}
+        />
+      </View>
     </Marker>
   );
 }
 
 /** 가까이 모인 핀을 대신하는 숫자 배지(`+3`). 누르면 그 일대로 당겨 본다. */
-function ClusterMarker({ cluster, onPress }: { cluster: PinCluster; onPress: () => void }) {
-  const [tracks, setTracks] = useState(true);
-  useEffect(() => {
-    const timer = setTimeout(() => setTracks(false), 400);
-    return () => clearTimeout(timer);
-  }, []);
+type MarkerComponent = NonNullable<ReturnType<typeof useNaverMap>>['NaverMapMarkerOverlay'];
+
+function ClusterMarker({ Marker, cluster, onPress }: { Marker: MarkerComponent; cluster: PinCluster; onPress: () => void }) {
   return (
     <Marker
-      coordinate={{ latitude: cluster.latitude, longitude: cluster.longitude }}
+      latitude={cluster.latitude}
+      longitude={cluster.longitude}
+      width={CLUSTER_SNAPSHOT_WIDTH}
+      height={CLUSTER_SNAPSHOT_HEIGHT}
       anchor={{ x: 0.5, y: 0.5 }}
-      tracksViewChanges={tracks}
-      accessibilityLabel={`${cluster.count}곳 모여 있음, 눌러서 펼치기`}
-      onPress={onPress}
+      onTap={onPress}
     >
-      <View style={styles.cluster}>
-        <Text style={styles.clusterText}>{clusterLabel(cluster.count)}</Text>
+      <View collapsable={false} style={styles.clusterSnapshot}>
+        <View style={styles.cluster}>
+          <Text style={styles.clusterText}>{clusterLabel(cluster.count)}</Text>
+        </View>
       </View>
     </Marker>
   );
 }
 
 /**
- * iOS 는 Apple Maps(키 불필요), Android 는 Google Maps 키가 있을 때만 네이티브 지도를 쓴다.
- * 키가 없는 Android 빌드(개발 빌드 기본값)에서는 도식 지도로 대체해 화면이 비지 않게 한다.
+ * 네이버 지도를 열 수 없으면 도식 지도에 저장 핀을 표시한다.
  *
- * 핀맵 스타일: 기본 POI·나침반·건물 외곽선을 꺼서 내가 저장한 카테고리 핀만 돋보이게 하고,
+ * 기본 지도 위에 저장한 카테고리 핀을 표시하고,
  * 오른쪽 아래에 '내 위치'·'전체 핀 보기' 버튼을 둔다.
  *
- * - 사진이 있는 곳은 핀 원 안에 썸네일을 넣고 카테고리 색 테두리로 업종을 구분한다.
+ * - 네이버 지도에는 이름과 업종 핀을 표시한다. 장소 사진은 카드에서 연다.
  * - 멀리서 보면 가까운 핀을 `+N` 배지로 묶고, 누르면 그 일대로 부드럽게 줌인한다.
  * - 핀을 누르면 그 위치로 지도가 부드럽게 이동한다(선택 핀은 배지에 숨기지 않는다).
  */
@@ -141,20 +134,29 @@ export function PlaceMap<T extends MapPinPlace>({
   places,
   onSelect,
   selectedId = null,
+  focusOnPinChange = true,
   controlsBottom = 180,
+  bottomInset,
+  showZoomControls = true,
+  showMapControls = true,
   onPressBackground,
+  onTapSymbol,
+  searchPin,
+  rememberedCamera,
+  onRememberCamera,
   photoBaseUrl = '',
   autoFitKey,
 }: PlaceMapProps<T>) {
-  const mapRef = useRef<MapView | null>(null);
+  const mapRef = useRef<NaverMapViewRef | null>(null);
+  const [initialCamera] = useState(rememberedCamera);
   // 동작 줄이기·사용자 토글이 켜져 있으면 지도 이동은 애니메이션 없이 즉시 끝낸다.
   const { animated: motionOn } = useMotionSettings();
   const duration = useCallback((ms: number) => (motionOn ? ms : 0), [motionOn]);
   const pinned = useMemo(() => places.filter(hasUsableCoordinates), [places]);
-  const useNativeMap = canUseNativeMap(Platform.OS, googleMapsKey());
-  const showLabels = pinned.length <= LABEL_LIMIT;
+  const naver = useNaverMap();
   const [locating, setLocating] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [mapReady, setMapReady] = useState(false);
   const [viewport, setViewport] = useState({ latitudeDelta: SEOUL.latitudeDelta, longitudeDelta: SEOUL.longitudeDelta });
 
   const points = useMemo<PinPoint[]>(
@@ -162,7 +164,7 @@ export function PlaceMap<T extends MapPinPlace>({
     [pinned],
   );
 
-  const region = useMemo<Region>(() => {
+  const region = useMemo<MapRegion>(() => {
     return fitRegionToPoints(points, { padding: 1.6, minDelta: 0.02 }) ?? SEOUL;
   }, [points]);
 
@@ -174,39 +176,59 @@ export function PlaceMap<T extends MapPinPlace>({
 
   const fitAll = useCallback(() => {
     if (!mapRef.current) return;
-    mapRef.current.animateToRegion(fitRegionToPoints(points, { padding: 1.6, minDelta: 0.02 }) ?? SEOUL, duration(320));
+    mapRef.current.animateRegionTo({ ...naverBounds(fitRegionToPoints(points, { padding: 1.6, minDelta: 0.02 }) ?? SEOUL), duration: duration(320) });
   }, [duration, points]);
 
   // 카테고리·상태 필터가 바뀌면 보이는 핀이 화면에 쏙 들어오게 맞춘다.
-  const lastFitKey = useRef<string | undefined>(undefined);
+  const lastFitKey = useRef(initialCamera ? autoFitKey : undefined);
   useEffect(() => {
-    if (autoFitKey === undefined) return;
-    if (lastFitKey.current === autoFitKey) return;
-    lastFitKey.current = autoFitKey;
+    if (!mapReady || autoFitKey === undefined || lastFitKey.current === autoFitKey) return;
+    if (selectedId || searchPin) { lastFitKey.current = autoFitKey; return; }
+    const map = mapRef.current;
     const fit = fitRegionToPoints(points, { padding: 1.6, minDelta: 0.02, singleDelta: 0.008 });
-    if (fit && mapRef.current) mapRef.current.animateToRegion(fit, duration(380));
-  }, [autoFitKey, duration, points]);
+    if (!fit || !map) return;
+    lastFitKey.current = autoFitKey;
+    map.animateRegionTo({ ...naverBounds(fit), duration: duration(380) });
+  }, [autoFitKey, duration, mapReady, points, searchPin, selectedId]);
 
-  /** 핀을 누르면 그 자리로 부드럽게 이동하고, 선택 핀은 배지보다 위에 남긴다. */
-  const selectPlace = useCallback(
-    (place: T) => {
-      onSelect(place);
-      const delta = Math.min(FOCUS_MAX_DELTA, Math.max(FOCUS_MIN_DELTA, viewport.latitudeDelta * 0.5));
-      mapRef.current?.animateToRegion(
-        {
-          latitude: place.lat as number,
-          longitude: place.lng as number,
-          latitudeDelta: delta,
-          longitudeDelta: Math.min(FOCUS_MAX_DELTA, Math.max(FOCUS_MIN_DELTA, viewport.longitudeDelta * 0.5)),
-        },
-        duration(320),
-      );
-    },
-    [duration, onSelect, viewport.latitudeDelta, viewport.longitudeDelta],
-  );
+  const viewportReady = bottomInset !== 0;
+  const lastSearchPin = useRef<MapSymbolTap | undefined>(undefined);
+  const lastSelection = useRef<string | null>(null);
+  useEffect(() => {
+    if (!selectedId) lastSelection.current = null;
+    if (!searchPin) lastSearchPin.current = undefined;
+    const map = mapRef.current;
+    if (!mapReady || !map || !viewportReady) return;
+
+    // 카드 여백을 적용한 뒤 한 번만 움직인다. 이후 펼치고 접을 때는 지도 여백만 바뀐다.
+    if (searchPin) {
+      if (lastSearchPin.current === searchPin) return;
+      lastSearchPin.current = searchPin;
+      map.animateRegionTo({ ...naverBounds({ ...searchPin, latitudeDelta: 0.008, longitudeDelta: 0.008 }), duration: duration(320) });
+      return;
+    }
+    if (!selectedId || lastSelection.current === selectedId) return;
+    const place = byId.get(selectedId);
+    if (place?.lat == null || place.lng == null) return;
+    const keepZoom = !focusOnPinChange && lastSelection.current !== null;
+    lastSelection.current = selectedId;
+    if (keepZoom) {
+      map.animateCameraTo({ latitude: place.lat, longitude: place.lng, duration: duration(240) });
+      return;
+    }
+    map.animateRegionTo({
+      ...naverBounds({
+        latitude: place.lat,
+        longitude: place.lng,
+        latitudeDelta: Math.min(FOCUS_MAX_DELTA, Math.max(FOCUS_MIN_DELTA, viewport.latitudeDelta * 0.5)),
+        longitudeDelta: Math.min(FOCUS_MAX_DELTA, Math.max(FOCUS_MIN_DELTA, viewport.longitudeDelta * 0.5)),
+      }),
+      duration: duration(320),
+    });
+  }, [byId, duration, focusOnPinChange, mapReady, searchPin, selectedId, viewportReady, viewport.latitudeDelta, viewport.longitudeDelta]);
 
   const openCluster = useCallback((cluster: PinCluster) => {
-    mapRef.current?.animateToRegion(clusterZoomRegion(cluster, viewport), duration(360));
+    mapRef.current?.animateRegionTo({ ...naverBounds(clusterZoomRegion(cluster, viewport)), duration: duration(360) });
   }, [duration, viewport]);
 
   /** 내 위치로 이동. 권한이 없으면 조용히 한 줄 안내만 남긴다(지도는 그대로). */
@@ -221,15 +243,15 @@ export function PlaceMap<T extends MapPinPlace>({
         return;
       }
       const position = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-      mapRef.current?.animateToRegion(
-        {
+      mapRef.current?.animateRegionTo({
+        ...naverBounds({
           latitude: position.coords.latitude,
           longitude: position.coords.longitude,
           latitudeDelta: MY_LOCATION_DELTA,
           longitudeDelta: MY_LOCATION_DELTA,
-        },
-        duration(420),
-      );
+        }),
+        duration: duration(420),
+      });
     } catch {
       setNotice('현재 위치를 확인하지 못했어요.');
     } finally {
@@ -237,17 +259,18 @@ export function PlaceMap<T extends MapPinPlace>({
     }
   }, [duration, locating]);
 
-  if (!useNativeMap) {
+  if (!naver) {
     return (
       <View style={styles.wrapper}>
         <View style={[styles.mapSetupNotice, { bottom: controlsBottom + spacing.md }]} accessibilityRole="alert">
           <Ionicons name="information-circle-outline" size={18} color={colors.inkSoft} />
           <Text style={styles.mapSetupText}>{MAP_SETUP_NOTICE}</Text>
         </View>
-        <SchematicMap
-          places={places}
-          onSelect={onSelect}
-          selectedId={selectedId}
+        <SchematicMap<MapPinPlace>
+          places={searchPin ? [...places, { id: 'search-preview', name: searchPin.caption, lat: searchPin.latitude, lng: searchPin.longitude, category: '기타' }] : places}
+          photoBaseUrl={photoBaseUrl}
+          onSelect={(pin) => { const place = byId.get(pin.id); if (place) onSelect(place); }}
+          selectedId={searchPin ? 'search-preview' : selectedId}
           onPressBackground={onPressBackground}
         />
       </View>
@@ -256,19 +279,21 @@ export function PlaceMap<T extends MapPinPlace>({
 
   return (
     <View style={styles.wrapper}>
-      <MapView
+      <naver.NaverMapView
+        locale="ko"
         ref={mapRef}
         style={styles.map}
-        initialRegion={region}
-        showsUserLocation={false}
-        toolbarEnabled={false}
-        showsPointsOfInterests={false}
-        showsCompass={false}
-        showsBuildings={false}
-        showsTraffic={false}
-        pitchEnabled={false}
-        onPress={() => onPressBackground?.()}
-        onRegionChangeComplete={(next) => {
+        initialCamera={initialCamera}
+        initialRegion={naverBounds(region)}
+        mapPadding={{ bottom: bottomInset ?? 0 }}
+        onInitialized={() => setMapReady(true)}
+        isShowCompass={false}
+        isShowZoomControls={showZoomControls}
+        isTiltGesturesEnabled={false}
+        onTapMap={() => onPressBackground?.()}
+        onTapSymbol={onTapSymbol}
+        onCameraIdle={({ region: next, ...camera }) => {
+          onRememberCamera?.(camera);
           setViewport((current) =>
             Math.abs(current.latitudeDelta - next.latitudeDelta) > 1e-6 ||
             Math.abs(current.longitudeDelta - next.longitudeDelta) > 1e-6
@@ -277,30 +302,35 @@ export function PlaceMap<T extends MapPinPlace>({
           );
         }}
       >
+        {searchPin ? <naver.NaverMapMarkerOverlay latitude={searchPin.latitude} longitude={searchPin.longitude}
+          width={34} height={PIN_SNAPSHOT_HEIGHT} anchor={{ x: 0.5, y: 1 }} zIndex={11}
+          caption={{ text: searchPin.caption, align: 'Top', color: colors.accentDark, haloColor: colors.white, textSize: 13, requestedWidth: 110, offset: 3 }}>
+          <View collapsable={false} style={styles.pinSnapshot}>
+            <MapPin label={searchPin.caption} status="before" active showLabel={false} />
+          </View>
+        </naver.NaverMapMarkerOverlay> : null}
         {clustered.singles.map((point) => {
           const place = byId.get(point.id);
           if (!place) return null;
           const active = selectedId === place.id;
-          const photo = primaryPhoto(place.photos);
           return (
             <PinMarker
+              Marker={naver.NaverMapMarkerOverlay}
               // 선택이 바뀌면 마커를 새로 그린다(스냅숏을 다시 뜨게 하는 가장 확실한 방법).
               key={`${place.id}:${active ? 'on' : 'off'}:${place.visited ? 'visited' : (place.status ?? 'before')}`}
               place={place}
               active={active}
               dimmed={Boolean(selectedId) && !active}
-              showLabel={showLabels || active}
-              photoUriValue={photo && photoBaseUrl ? photoUri(photoBaseUrl, photo) : null}
-              onSelect={selectPlace}
+              onSelect={onSelect}
             />
           );
         })}
         {clustered.clusters.map((cluster) => (
-          <ClusterMarker key={cluster.id} cluster={cluster} onPress={() => openCluster(cluster)} />
+          <ClusterMarker Marker={naver.NaverMapMarkerOverlay} key={cluster.id} cluster={cluster} onPress={() => openCluster(cluster)} />
         ))}
-      </MapView>
+      </naver.NaverMapView>
 
-      <View style={[styles.controls, { bottom: controlsBottom }]} pointerEvents="box-none">
+      {showMapControls ? <View style={[styles.controls, { bottom: controlsBottom }]} pointerEvents="box-none">
         {notice ? (
           <View style={styles.notice}>
             <Text style={styles.noticeText} numberOfLines={2}>
@@ -329,7 +359,7 @@ export function PlaceMap<T extends MapPinPlace>({
             <Ionicons name="locate-outline" size={19} color={colors.ink} />
           )}
         </PressableScale>
-      </View>
+      </View> : null}
     </View>
   );
 }
@@ -347,7 +377,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
-    ...shadow.floating,
+    ...shadow.card,
   },
   notice: {
     maxWidth: 220,
@@ -358,6 +388,18 @@ const styles = StyleSheet.create({
     ...shadow.card,
   },
   noticeText: { ...typography.micro, color: colors.inkSoft, fontWeight: '400', lineHeight: 16 },
+  pinSnapshot: {
+    width: 34,
+    height: PIN_SNAPSHOT_HEIGHT,
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+  },
+  clusterSnapshot: {
+    width: CLUSTER_SNAPSHOT_WIDTH,
+    height: CLUSTER_SNAPSHOT_HEIGHT,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   cluster: {
     minWidth: 38,
     height: 38,

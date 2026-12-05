@@ -1,34 +1,33 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-test('Android 지도 키를 네이티브 플러그인과 런타임에 함께 전달한다', async () => {
-  const before = process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY;
-  process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY = 'test-map-key';
+test('네이버 지도 ID는 네이티브 플러그인에만 전달하고 JS에는 활성 상태를 전달한다', async () => {
+  const before = process.env.EXPO_PUBLIC_NAVER_MAP_CLIENT_ID;
+  process.env.EXPO_PUBLIC_NAVER_MAP_CLIENT_ID = 'test-map-id';
   try {
     const { default: makeConfig } = await import('../../app.config');
     const config = makeConfig({ config: { name: 'test', slug: 'test' } } as never);
-    const plugin = config.plugins?.find((item) => Array.isArray(item) && item[0] === 'react-native-maps');
-    assert.ok(Array.isArray(plugin), 'Google Maps 네이티브 설정 플러그인이 없다');
-    assert.equal(plugin[1]?.androidGoogleMapsApiKey, 'test-map-key');
-    assert.equal(config.extra?.googleMapsApiKey, 'test-map-key');
+    const plugin = config.plugins?.find((item) => Array.isArray(item) && item[0] === '@mj-studio/react-native-naver-map');
+    assert.ok(Array.isArray(plugin), '네이버 지도 네이티브 설정 플러그인이 없다');
+    assert.equal(plugin[1]?.client_id, 'test-map-id');
+    assert.equal(config.extra?.naverMapEnabled, true);
+    assert.equal(Object.values(config.extra ?? {}).includes('test-map-id'), false);
   } finally {
-    if (before === undefined) delete process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY;
-    else process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY = before;
+    if (before === undefined) delete process.env.EXPO_PUBLIC_NAVER_MAP_CLIENT_ID;
+    else process.env.EXPO_PUBLIC_NAVER_MAP_CLIENT_ID = before;
   }
 });
 
 test('지도 키가 없으면 가짜 키를 넣지 않는다', async () => {
-  const before = process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY;
-  const serverBefore = process.env.GOOGLE_MAPS_API_KEY;
-  delete process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY;
-  delete process.env.GOOGLE_MAPS_API_KEY;
+  const before = process.env.EXPO_PUBLIC_NAVER_MAP_CLIENT_ID;
+  delete process.env.EXPO_PUBLIC_NAVER_MAP_CLIENT_ID;
   try {
     const { default: makeConfig } = await import('../../app.config');
     const config = makeConfig({ config: { name: 'test', slug: 'test' } } as never);
-    assert.equal(config.extra?.googleMapsApiKey, undefined);
+    assert.equal(config.extra?.naverMapEnabled, false);
+    assert.equal(config.plugins?.some((item) => Array.isArray(item) && item[0] === '@mj-studio/react-native-naver-map'), false);
   } finally {
-    if (before !== undefined) process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY = before;
-    if (serverBefore !== undefined) process.env.GOOGLE_MAPS_API_KEY = serverBefore;
+    if (before !== undefined) process.env.EXPO_PUBLIC_NAVER_MAP_CLIENT_ID = before;
   }
 });
 

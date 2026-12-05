@@ -205,6 +205,30 @@ export const SUPPORTED_SOURCES: SupportedSource[] = [
     hint: '영상·쇼츠 링크',
   },
   {
+    platform: 'tiktok',
+    label: SOURCE_PLATFORM_LABELS.tiktok,
+    example: 'https://www.tiktok.com/@…/video/…',
+    hint: '영상·사진 게시물 링크',
+  },
+  {
+    platform: 'facebook',
+    label: SOURCE_PLATFORM_LABELS.facebook,
+    example: 'https://www.facebook.com/…',
+    hint: '공개 게시물 링크',
+  },
+  {
+    platform: 'threads',
+    label: SOURCE_PLATFORM_LABELS.threads,
+    example: 'https://www.threads.com/…',
+    hint: '공개 게시물 링크',
+  },
+  {
+    platform: 'x',
+    label: SOURCE_PLATFORM_LABELS.x,
+    example: 'https://x.com/…',
+    hint: '공개 게시물 링크',
+  },
+  {
     platform: 'naver_blog',
     label: SOURCE_PLATFORM_LABELS.naver_blog,
     example: 'https://blog.naver.com/…',
@@ -221,6 +245,12 @@ export const SUPPORTED_SOURCES: SupportedSource[] = [
     label: SOURCE_PLATFORM_LABELS.naver_map,
     example: 'https://map.naver.com/p/entry/place/…',
     hint: '장소 페이지 링크',
+  },
+  {
+    platform: 'google_map',
+    label: SOURCE_PLATFORM_LABELS.google_map,
+    example: 'https://maps.app.goo.gl/…',
+    hint: '장소 공유 링크',
   },
 ];
 

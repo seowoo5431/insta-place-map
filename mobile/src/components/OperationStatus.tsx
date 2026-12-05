@@ -4,6 +4,7 @@ import { useMotionSettings } from '../hooks/useMotionSettings';
 import { colors, radius, spacing, typography } from '../theme';
 import { operationCopy, OPERATION_CHARACTER_SIZES, type OperationKind, type OperationPhase } from '../utils/operationStatus';
 import { PeanutCharacter } from './PeanutCharacter';
+import { PeanutSavedMotion } from './PeanutSavedMotion';
 
 export interface OperationStatusProps {
   kind: OperationKind;
@@ -25,7 +26,11 @@ export function OperationStatus({ kind, phase, detail, compact = false }: Operat
       accessibilityRole="text"
       accessibilityLabel={`${copy.title}. ${detail ?? copy.detail}`}
     >
-      <PeanutCharacter state={copy.characterState} size={compact ? OPERATION_CHARACTER_SIZES.compact : OPERATION_CHARACTER_SIZES.regular} animated={motion.animated && !busy} decorative />
+      {phase === 'saved' ? <PeanutSavedMotion size={compact ? 48 : 58} /> : (
+        <PeanutCharacter state={copy.characterState}
+          size={compact ? OPERATION_CHARACTER_SIZES.compact : OPERATION_CHARACTER_SIZES.regular}
+          animated={motion.animated && !busy} decorative />
+      )}
       <View style={styles.copy}>
         <View style={styles.titleRow}>
           <Text style={[styles.title, compact ? styles.titleCompact : null]}>{copy.title}</Text>

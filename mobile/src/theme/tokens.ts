@@ -116,6 +116,7 @@ export const radius = {
 
 /** 터치 영역 최소 44px(iOS HIG). */
 export const touchSize = 44;
+export const layout = { narrowWidth: 375, shortHeight: 720, contentMaxWidth: 560 } as const;
 
 /**
  * 타이포 스케일. 크기는 화면에서 바로 읽히게 크게, 줄 간격은 넉넉하게.

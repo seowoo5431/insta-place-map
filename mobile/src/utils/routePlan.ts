@@ -1,19 +1,90 @@
 /**
  * 동선(코스) 화면의 순수 계산·문구 유틸. 화면 코드에서 떼어 두어 node 테스트로 고정한다.
  *
- * 방문 순서 자체는 서버(`POST /api/route`, 최근접 이웃 + 2-opt)가 정한다. 여기서는
- * 고른 장소 검증, 요청 본문 만들기, 결과를 한 줄로 읽어 주기만 한다.
+ * 추천 순서는 서버가 정한다. 사용자가 순서를 편집하면 직선거리로 구간을 다시 계산한다.
  */
 
 import type { RouteMode, RoutePlan, RoutePlanInput, RouteStartPoint } from '../api/types';
+import { routeLegLinks } from './mapLinks';
+import { distanceLabel, distanceMeters } from './nearSort';
+
+export function moveRouteItem<T>(items: T[], from: number, to: number): T[] {
+  if (from === to || from < 0 || to < 0 || from >= items.length || to >= items.length) return items;
+  const moved = [...items];
+  const item = moved[from] as T;
+  moved.splice(from, 1);
+  moved.splice(to, 0, item);
+  return moved;
+}
+
+type RouteCoordinate = { latitude: number; longitude: number };
+export type CourseTravelMode = RouteMode | 'transit';
+export type DisplayRoutePlan = Omit<RoutePlan, 'mode'> & { mode: CourseTravelMode };
+
+/** 경로를 방문 순서대로 드러낸다. 마지막 좌표는 현재 보여 줄 구간 안에서 보간한다. */
+export function routeLineAtProgress(points: RouteCoordinate[], progress: number): RouteCoordinate[] {
+  if (points.length < 2 || progress >= 1) return points;
+  if (progress <= 0) return points.slice(0, 1);
+  const position = progress * (points.length - 1);
+  const index = Math.floor(position);
+  const fraction = position - index;
+  const visible = points.slice(0, index + 1);
+  const from = points[index];
+  const to = points[index + 1];
+  if (!from || !to || fraction === 0) return visible;
+  return [...visible, {
+    latitude: from.latitude + (to.latitude - from.latitude) * fraction,
+    longitude: from.longitude + (to.longitude - from.longitude) * fraction,
+  }];
+}
+
+/** 추천 결과의 메타데이터를 유지하며 현재 방문 순서에 맞춘다. */
+export function routeInOrder(plan: DisplayRoutePlan, stops: RoutePlan['stops'], appName?: string): DisplayRoutePlan {
+  const speed = plan.mode === 'transit' ? null : plan.mode === 'walk' ? 1.25 : 5.5;
+  const start = plan.start && { ...plan.start, name: plan.start.label || CURRENT_LOCATION_LABEL };
+  const polyline = start ? [[start.lat, start.lng]] : [];
+  const legs: RoutePlan['legs'] = [];
+  let previous = start;
+  let distance = 0;
+  let duration = 0;
+  const segmentTo = (from: { lat: number; lng: number } | null, to: { lat: number; lng: number }) => {
+    const meters = from ? distanceMeters(from, to) : 0;
+    const minutes = meters > 0 && speed ? Math.max(1, Math.round(meters / speed / 60)) : 0;
+    distance += meters;
+    duration += minutes;
+    return { distance_m: Math.round(meters), distance_label: from ? distanceLabel(meters) : null, duration_min: minutes };
+  };
+  const ordered = stops.map((stop, index) => {
+    const order = index + 1;
+    const segment = segmentTo(previous, stop);
+    const routeLinks = previous ? routeLegLinks(previous, stop, plan.mode, appName) : null;
+    if (previous) legs.push({ from_order: index || null, to_order: order, to_place_id: stop.place_id, ...segment });
+    polyline.push([stop.lat, stop.lng]);
+    previous = stop;
+    return {
+      ...stop, order, segment_from_prev: segment, route_links: routeLinks,
+      cumulative_distance_m: Math.round(distance), cumulative_duration_min: duration,
+    };
+  });
+  const returnLeg = plan.total.return_to_start && start && previous ? segmentTo(previous, start) : null;
+  if (returnLeg && start) polyline.push([start.lat, start.lng]);
+  return {
+    ...plan, stops: ordered, legs, polyline,
+    total: {
+      ...plan.total, distance_m: Math.round(distance), distance_label: distanceLabel(distance) ?? '',
+      duration_min: duration, return_leg: returnLeg,
+    },
+  };
+}
 
 /** 코스로 묶으려면 최소 2곳, 한 번에 최대 12곳까지. 서버 제한과 같다. */
 export const ROUTE_MIN_STOPS = 2;
 export const ROUTE_MAX_STOPS = 12;
 
-export const ROUTE_MODES: { key: RouteMode; label: string; icon: 'walk-outline' | 'car-outline' }[] = [
+export const ROUTE_MODES: { key: CourseTravelMode; label: string; icon: 'walk-outline' | 'car-outline' | 'train-outline' }[] = [
   { key: 'walk', label: '도보', icon: 'walk-outline' },
   { key: 'car', label: '차', icon: 'car-outline' },
+  { key: 'transit', label: '대중교통', icon: 'train-outline' },
 ];
 
 /** `42` → `42분`, `75` → `1시간 15분`. 0이면 `0분`. */
@@ -81,10 +152,10 @@ export function legLabel(
   from: number | null,
   to: number,
   distance: number,
-  minutes: number,
+  minutes: number | null,
 ): string {
   const head = from === null ? `출발 → ${to}` : `${from} → ${to}`;
-  return `${head} · ${formatDistance(distance)} · ${formatDuration(minutes)}`;
+  return `${head} · ${formatDistance(distance)}${minutes === null ? '' : ` · ${formatDuration(minutes)}`}`;
 }
 
 /** 현재 위치를 출발지로 쓸 때의 라벨. */

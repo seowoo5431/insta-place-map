@@ -1,0 +1,138 @@
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Animated, PanResponder, ScrollView, StyleSheet, View } from 'react-native';
+
+import { useMotionSettings } from '../hooks/useMotionSettings';
+import { colors, radius, shadow, spacing } from '../theme';
+import { placeSheetSwipe } from '../utils/homeSheet';
+
+interface Props {
+  availableHeight: number;
+  expanded: boolean;
+  closing: boolean;
+  header: ReactNode;
+  details: ReactNode;
+  footer?: ReactNode;
+  onExpandedChange: (expanded: boolean) => void;
+  onCloseRequest: () => void;
+  onDismissed: () => void;
+  onHeightSettled: (height: number) => void;
+}
+
+export function PlacePreviewSheet({ availableHeight, expanded, closing, header, details, footer, onExpandedChange,
+  onCloseRequest, onDismissed, onHeightSettled }: Props) {
+  const { animated } = useMotionSettings();
+  const [headerHeight, setHeaderHeight] = useState(0);
+  const [footerHeight, setFooterHeight] = useState(0);
+  const [keepDetails, setKeepDetails] = useState(expanded);
+  const [settleCount, setSettleCount] = useState(0);
+  const progress = useRef(new Animated.Value(expanded ? 0 : 1)).current;
+  const drag = useRef({ start: 1, dy: 0, active: false });
+  const releaseVelocity = useRef(0);
+  const scrollY = useRef(0);
+  const reportedHeight = useRef(false);
+  const compactHeight = Math.min(availableHeight, (headerHeight || 76) + (footer ? footerHeight || 64 : spacing.sm));
+  const fullHeight = Math.min(availableHeight, Math.max(availableHeight * 0.72, compactHeight + 88));
+  const travel = Math.max(1, fullHeight - compactHeight);
+  const hideProgress = 1 + (compactHeight + spacing.lg) / travel;
+  const measured = headerHeight > 0 && (!footer || footerHeight > 0);
+  const canExpand = Boolean(details);
+
+  useEffect(() => {
+    if (expanded) setKeepDetails(true);
+    else scrollY.current = 0;
+    if (drag.current.active) return;
+    const target = closing ? hideProgress : expanded ? 0 : 1;
+    const restingHeight = expanded ? fullHeight : compactHeight;
+    if (measured && !reportedHeight.current && !closing) {
+      reportedHeight.current = true;
+      onHeightSettled(restingHeight);
+    }
+    const finish = () => {
+      if (closing) { onDismissed(); return; }
+      if (measured) onHeightSettled(restingHeight);
+      if (!expanded) setKeepDetails(false);
+    };
+    if (!animated) {
+      progress.setValue(target);
+      finish();
+      return;
+    }
+    const velocity = releaseVelocity.current;
+    releaseVelocity.current = 0;
+    const spring = Animated.spring(progress, { toValue: target, velocity, stiffness: 330, damping: 34,
+      mass: 1, overshootClamping: true, useNativeDriver: true });
+    spring.start(({ finished }) => { if (finished) finish(); });
+    return () => spring.stop();
+  }, [animated, closing, compactHeight, expanded, fullHeight, hideProgress, measured, onDismissed, onHeightSettled, progress, settleCount]);
+
+  const responder = useMemo(() => {
+    const follow = (dy: number) => {
+      if (animated) progress.setValue(Math.max(0, Math.min(hideProgress, drag.current.start + dy / travel)));
+    };
+    const settle = () => {
+      drag.current.active = false;
+      setSettleCount((count) => count + 1);
+    };
+    return PanResponder.create({
+      onMoveShouldSetPanResponderCapture: (_event, { dx, dy }) => !closing && Math.abs(dy) > 8
+        && Math.abs(dy) > Math.abs(dx) * 1.35 && (!expanded || (dy > 0 && scrollY.current <= 0)),
+      onPanResponderGrant: () => {
+        const currentDrag = { active: true, start: expanded ? 0 : 1, dy: 0 };
+        drag.current = currentDrag;
+        progress.stopAnimation((position) => {
+          if (drag.current !== currentDrag || !currentDrag.active) return;
+          currentDrag.start = position;
+          follow(currentDrag.dy);
+        });
+      },
+      onPanResponderMove: (_event, { dy }) => { drag.current.dy = dy; follow(dy); },
+      onPanResponderRelease: (_event, { dy, vy }) => {
+        drag.current.active = false;
+        releaseVelocity.current = Math.max(-4, Math.min(4, vy * 1000 / travel));
+        const action = placeSheetSwipe(expanded, dy, vy);
+        if (action === 'dismiss') onCloseRequest();
+        else if ((action === 'expand' && canExpand) || action === 'collapse') onExpandedChange(action === 'expand');
+        else settle();
+      },
+      onPanResponderTerminate: settle,
+    });
+  }, [animated, canExpand, closing, expanded, hideProgress, onCloseRequest, onExpandedChange, progress, travel]);
+
+  const panelOffset = progress.interpolate({ inputRange: [0, 1, hideProgress], outputRange: [0, travel, fullHeight + spacing.lg], extrapolate: 'clamp' });
+  const footerOffset = progress.interpolate({ inputRange: [0, 1, hideProgress], outputRange: [0, 0, footerHeight + spacing.lg], extrapolate: 'clamp' });
+
+  return (
+    <View style={StyleSheet.absoluteFill} pointerEvents={closing ? 'none' : 'box-none'}
+      accessibilityElementsHidden={closing} importantForAccessibility={closing ? 'no-hide-descendants' : 'auto'}>
+      <Animated.View {...responder.panHandlers} style={[styles.panel, { height: fullHeight, transform: [{ translateY: panelOffset }] }]}>
+        <View onLayout={(event) => setHeaderHeight(Math.ceil(event.nativeEvent.layout.height))}>
+          <View style={styles.gripArea} importantForAccessibility="no">
+            <View style={styles.grip} />
+          </View>
+          <View style={styles.header}>{header}</View>
+        </View>
+        {expanded || keepDetails ? <ScrollView style={{ marginBottom: footer ? footerHeight : spacing.sm }}
+          contentContainerStyle={styles.details}
+          accessibilityElementsHidden={!expanded} importantForAccessibility={expanded ? 'auto' : 'no-hide-descendants'}
+          scrollEventThrottle={32} onScroll={(event) => { scrollY.current = event.nativeEvent.contentOffset.y; }}
+          keyboardShouldPersistTaps="handled">
+          {details}
+        </ScrollView> : null}
+      </Animated.View>
+      {footer ? <Animated.View onLayout={(event) => setFooterHeight(Math.ceil(event.nativeEvent.layout.height))}
+        style={[styles.footer, { transform: [{ translateY: footerOffset }] }]}>{footer}</Animated.View> : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  panel: { position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: colors.surface,
+    borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, ...shadow.floating, elevation: 0,
+    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.lineStrong },
+  gripArea: { alignItems: 'center', justifyContent: 'center', height: 14 },
+  grip: { width: 32, height: 3, borderRadius: 2, backgroundColor: colors.lineStrong },
+  header: { paddingHorizontal: spacing.lg, paddingBottom: spacing.xs },
+  details: { paddingVertical: spacing.md },
+  footer: { position: 'absolute', bottom: 0, left: 0, right: 0, zIndex: 1, backgroundColor: colors.surface,
+    paddingHorizontal: spacing.lg, paddingTop: spacing.sm, paddingBottom: spacing.md, gap: spacing.xs },
+});

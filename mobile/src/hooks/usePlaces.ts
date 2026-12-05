@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { ApiClient } from '../api/client';
 import { toUserMessage } from '../api/client';
-import type { Category, Place, PlaceStatus } from '../api/types';
+import type { Category, ListPlacesQuery, Place, PlaceStatus } from '../api/types';
 import type { LatLng, PlaceSort } from '../utils/nearSort';
 
 export interface PlaceFilter {
@@ -21,51 +21,105 @@ export interface UsePlacesResult {
   loading: boolean;
   error: string | null;
   reload: () => void;
+  loadMore: () => void;
+  hasMore: boolean;
+  loadingMore: boolean;
+  moreError: string | null;
+}
+
+export const PLACE_PAGE_SIZE = 200;
+const EMPTY_PLACES: Place[] = [];
+
+interface PlacePage {
+  key: ListPlacesQuery;
+  places: Place[];
+  nextOffset: number | null;
+  loading: boolean;
+  loadingMore: boolean;
+  error: string | null;
+  moreError: string | null;
 }
 
 /** 지도·목록 화면의 데이터. 저장이 일어나면 `revision` 을 올려 다시 읽는다. */
-export function usePlaces(api: ApiClient, filter: PlaceFilter, revision: number): UsePlacesResult {
-  const [places, setPlaces] = useState<Place[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const requestId = useRef(0);
+export function usePlaces(api: ApiClient, filter: PlaceFilter, revision: number, enabled: boolean, owner: string | null): UsePlacesResult {
+  const [page, setPage] = useState<PlacePage | null>(null);
+  const pending = useRef<AbortController | null>(null);
+  const query = filter.q.trim();
   const near = filter.sort === 'near';
   const origin = filter.origin ?? null;
   // 좌표를 아직 못 받았으면 서버 정렬을 요청하지 않는다(400 no_location 대신 최신순으로 받아 앱이 정렬).
   const serverNear = near && origin !== null;
 
-  const load = useCallback(async () => {
-    const request = requestId.current + 1;
-    requestId.current = request;
-    setLoading(true);
+  // 계정이 달라지면 지난 계정의 화면 데이터를 새 계정에 표시하지 않는다.
+  const identity = useMemo(() => ({ api, owner }), [api, owner]);
+  const key = useMemo<ListPlacesQuery>(() => ({
+    tag: filter.tag,
+    status: filter.status,
+    category: filter.category,
+    q: query || null,
+    sort: serverNear ? 'near' : 'recent',
+    lat: serverNear ? origin?.lat : null,
+    lng: serverNear ? origin?.lng : null,
+    limit: PLACE_PAGE_SIZE,
+  }), [identity, filter.tag, filter.status, filter.category, query, serverNear, origin?.lat, origin?.lng]);
+
+  const load = useCallback(async (offset: number) => {
+    if (!enabled || (offset > 0 && pending.current)) return;
+    pending.current?.abort();
+    const controller = new AbortController();
+    pending.current = controller;
+    const emptyPage: PlacePage = {
+      key, places: EMPTY_PLACES, nextOffset: null, loading: false, loadingMore: false, error: null, moreError: null,
+    };
+    setPage((current) => ({
+      ...(current?.key === key ? current : emptyPage),
+      loading: offset === 0, loadingMore: offset > 0, error: null, moreError: null,
+    }));
     try {
-      const data = await api.listPlaces({
-        tag: filter.tag,
-        status: filter.status,
-        category: filter.category,
-        q: filter.q.trim() || null,
-        sort: serverNear ? 'near' : 'recent',
-        lat: serverNear ? origin?.lat : null,
-        lng: serverNear ? origin?.lng : null,
-        limit: 200,
+      const data = await api.listPlaces({ ...key, offset }, { signal: controller.signal });
+      if (controller.signal.aborted) return;
+      setPage((current) => {
+        const previous = offset > 0 && current?.key === key ? current.places : EMPTY_PLACES;
+        const places = new Map(previous.map((place) => [place.id, place]));
+        for (const place of data.items) places.set(place.id, place);
+        return { ...emptyPage, places: [...places.values()], nextOffset: data.next_offset ?? null };
       });
-      if (requestId.current !== request) return;
-      setPlaces(data.items);
-      setError(null);
     } catch (err) {
-      if (requestId.current !== request) return;
-      setError(toUserMessage(err));
+      if (controller.signal.aborted) return;
+      setPage((current) => ({
+        ...(current?.key === key ? current : emptyPage),
+        loading: false, loadingMore: false,
+        error: offset === 0 ? toUserMessage(err) : null,
+        moreError: offset > 0 ? toUserMessage(err) : null,
+      }));
     } finally {
-      if (requestId.current === request) setLoading(false);
+      if (pending.current === controller) pending.current = null;
     }
-  }, [api, filter.tag, filter.status, filter.category, filter.q, serverNear, origin?.lat, origin?.lng]);
+  }, [api, enabled, key]);
 
   useEffect(() => {
+    if (!enabled) return;
     const timer = setTimeout(() => {
-      void load();
-    }, filter.q ? 250 : 0);
-    return () => clearTimeout(timer);
-  }, [load, revision]);
+      void load(0);
+    }, query ? 250 : 0);
+    return () => {
+      clearTimeout(timer);
+      pending.current?.abort();
+      pending.current = null;
+    };
+  }, [enabled, load, query, revision]);
 
-  return { places, loading, error, reload: load };
+  const current = page?.key === key ? page : null;
+  const nextOffset = current?.nextOffset ?? null;
+  const reload = useCallback(() => { void load(0); }, [load]);
+  const loadMore = useCallback(() => { if (nextOffset !== null) void load(nextOffset); }, [load, nextOffset]);
+  return {
+    places: current?.places ?? EMPTY_PLACES,
+    loading: enabled && (current?.loading ?? true),
+    error: current?.error ?? null,
+    reload, loadMore,
+    hasMore: nextOffset !== null,
+    loadingMore: current?.loadingMore ?? false,
+    moreError: current?.moreError ?? null,
+  };
 }

@@ -4,12 +4,10 @@ import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { AuthProviders } from '../api/types';
-import { PeanutCharacter } from '../components/PeanutCharacter';
 import { LegalLinks } from '../components/LegalLinks';
 import { PressableScale } from '../components/PressableScale';
 import type { AppleSignInAdapter, GoogleSignInAdapter, OAuthSignInAdapter } from '../services/authProviders';
 import { GOOGLE_UNAVAILABLE_MESSAGE } from '../services/authProviders';
-import { useMotionPreference } from '../hooks/useMotionPreference';
 import { colors, radius, spacing, typography } from '../theme';
 
 /** 브랜드 색. 버튼 배경과 그 위 글자만 이 값을 쓴다(나머지는 화이트 미니멀 토큰). */
@@ -79,7 +77,6 @@ export function LoginScreen({
   notice = null,
 }: LoginScreenProps) {
   const insets = useSafeAreaInsets();
-  const motion = useMotionPreference();
   const [busy, setBusy] = useState<Busy>(null);
   const [error, setError] = useState<string | null>(null);
   const [kakaoAvailable, setKakaoAvailable] = useState(false);
@@ -99,13 +96,13 @@ export function LoginScreen({
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      const available = apple ? await apple.isAvailable().catch(() => false) : false;
+    const available = apple && providers?.apple !== false ? await apple.isAvailable().catch(() => false) : false;
       if (!cancelled) setAppleAvailable(available);
     })();
     return () => {
       cancelled = true;
     };
-  }, [apple]);
+  }, [apple, providers?.apple]);
 
   useEffect(() => {
     let cancelled = false;
@@ -165,13 +162,7 @@ export function LoginScreen({
     <View style={[styles.screen, { paddingTop: insets.top + spacing.xl }]}>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.hero}>
-          {/* 첫 화면은 작은 브랜드 히어로만 두고 반복 춤 없이 차분하게 안내한다. */}
-          <View style={styles.heroPeanut}>
-            <PeanutCharacter state="idle" size={80} animated={motion.animated} />
-          </View>
-          <Text style={styles.title}>땅콩</Text>
-          <Text style={styles.slogan}>내가 원하는 땅에 콩!</Text>
-          <Text style={styles.subtitle}>땅콩으로 나의 지도를{'\n'}완성해 봐요</Text>
+          <Text accessibilityRole="header" style={styles.title}>땅콩</Text>
         </View>
 
         {notice ? (
@@ -187,7 +178,7 @@ export function LoginScreen({
         </View>
 
         <View style={styles.actions}>
-          <PressableScale
+          {kakaoAvailable ? <PressableScale
             accessibilityRole="button"
             accessibilityLabel="카카오로 시작하기"
             accessibilityState={{ busy: busy === 'kakao', disabled: busy !== null }}
@@ -203,9 +194,9 @@ export function LoginScreen({
                 <Text style={styles.kakaoText}>카카오로 시작하기</Text>
               </>
             )}
-          </PressableScale>
+          </PressableScale> : null}
 
-          <PressableScale
+          {naverAvailable ? <PressableScale
             accessibilityRole="button"
             accessibilityLabel="네이버로 시작하기"
             accessibilityState={{ busy: busy === 'naver', disabled: busy !== null }}
@@ -221,7 +212,7 @@ export function LoginScreen({
                 <Text style={styles.naverText}>네이버로 시작하기</Text>
               </>
             )}
-          </PressableScale>
+          </PressableScale> : null}
 
           {appleAvailable ? (
             <PressableScale
@@ -243,7 +234,7 @@ export function LoginScreen({
             </PressableScale>
           ) : null}
 
-          <PressableScale
+          {googleAvailable ? <PressableScale
             accessibilityRole="button"
             accessibilityLabel="Google로 로그인"
             accessibilityState={{ busy: busy === 'google', disabled: busy !== null }}
@@ -259,7 +250,7 @@ export function LoginScreen({
                 <Text style={styles.googleText}>Google로 로그인</Text>
               </>
             )}
-          </PressableScale>
+          </PressableScale> : null}
         </View>
 
         {error ? (
@@ -280,7 +271,6 @@ export function LoginScreen({
             <ActivityIndicator size="small" color={colors.onPrimary} />
           ) : (
             <>
-              <PeanutCharacter state="idle" size={26} animated={motion.animated} />
               <Text style={styles.guestText}>로그인 없이 1초 만에 시작</Text>
               <Ionicons name="arrow-forward" size={16} color={colors.onPrimary} />
             </>
@@ -305,17 +295,8 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.xl,
     gap: spacing.lg,
   },
-  hero: { alignItems: 'center', gap: spacing.sm, paddingTop: spacing.xl, paddingBottom: spacing.sm },
-  // 엉덩이춤(좌우 8px·바운스 5px)과 숨쉬기가 제목과 겹치지 않게 넉넉한 상자를 둔다.
-  heroPeanut: { width: 128, height: 116, alignItems: 'center', justifyContent: 'center' },
-  brandIcon: {
-    width: 116,
-    height: 116,
-    marginBottom: spacing.sm,
-  },
+  hero: { alignItems: 'center', paddingTop: spacing.xl, paddingBottom: spacing.md },
   title: { ...typography.display, fontSize: 30, color: colors.ink, letterSpacing: -1 },
-  slogan: { ...typography.subtitle, color: colors.peanutDeep, fontWeight: '800', textAlign: 'center' },
-  subtitle: { ...typography.body, color: colors.inkSoft, textAlign: 'center', lineHeight: 22 },
   quickHead: { alignItems: 'center', gap: 2 },
   quickTitle: { ...typography.subtitle, color: colors.ink },
   quickHint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },

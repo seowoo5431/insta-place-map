@@ -50,9 +50,9 @@ def test_privacy_policy_has_required_app_store_content(client):
     # 저장 항목: 장소·메모
     assert "메모" in body
     assert "저장한 장소" in body
-    # 위치: 계산에만 쓰고 서버에 저장하지 않는다.
-    assert "현재 위치는 서버에 저장하지 않습니다" in body
-    assert "계산에만" in body
+    # 위치: 땅콩 서버에 저장하지 않고, 행사 조회 시 대략적인 좌표의 제공처를 밝힌다.
+    assert "현재 위치는 땅콩 서버에 저장하지 않습니다" in body
+    assert "한국관광공사에 소수점 셋째 자리로 반올림한 좌표" in body
     # 계정·데이터 즉시 삭제 경로
     assert "DELETE /api/auth/me" in body
     assert "공유 링크" in body and "함께 삭제" in body
@@ -87,6 +87,7 @@ def test_support_page_has_how_to_faq_and_account_deletion(client):
     assert "이렇게 써요" in body
     assert "자주 묻는 질문" in body
     assert "근처 알림이 오지 않아요" in body
+    assert 'href="https://heyyumi.ai/">헤이유미</a>' in body
     assert "계정 삭제" in body and "DELETE /api/auth/me" in body
     assert f'href="mailto:{legal.CONTACT_EMAIL}"' in body
     assert 'href="http://testserver/privacy"' in body

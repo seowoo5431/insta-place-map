@@ -50,7 +50,11 @@ test('actual dangerous mod writes three dynamically packaged templates idempoten
     assert.doesNotMatch(service, /\/save|\/api\/places|START_STICKY|WakeLock|Log\./);
     assert.match(service, /START_NOT_STICKY/);
     assert.match(service, /idempotency_key/);
-    assert.match(first[0], /Intent.ACTION_VIEW/);
+    assert.match(first[0], /getLaunchIntentForPackage[\s\S]*putExtra\(REVIEW_EXTRA, remoteId\)[\s\S]*addCategory\("pinmap.analysis.result." \+ remoteId\)/);
+    assert.match(first[0], /intent.action = Intent.ACTION_VIEW[\s\S]*\.authority\("analysis"\)\.appendPath\(remoteId\)/);
+    assert.match(first[0], /onNewIntent\(intent: Intent\)\s*\{\s*captureReview\(intent\)\s*captureShareOrigin\(intent\)/);
+    assert.match(first[0], /returnAfterShare[\s\S]*Intent.EXTRA_TEXT[\s\S]*shareOrigin = null\s*promise.resolve\(activity.moveTaskToBack\(true\)\)/);
+    assert.match(first[0], /takeReviewId[\s\S]*pendingReview.getAndSet\(null\)/);
     assert.match(first[0], /foreground && visible == localId/);
   } finally { await fs.rm(output, { recursive: true, force: true }); }
 });
@@ -60,10 +64,12 @@ test('cancellation generations guard late starts, HTTP completions and notificat
   assert.match(module, /job.ownerGeneration == ownerGeneration/);
   assert.match(module, /generations\[job.localId\] == job.generation/);
   assert.match(module, /advanceLocked\(localId\)[\s\S]*jobs.remove\(localId\)/);
+  assert.match(module, /if \(AnalysisState.servicePending\) return promise.resolve\(true\)[\s\S]*context.startForegroundService\(intent\)/);
+  assert.doesNotMatch(module, /context\.stopService\(/);
   assert.match(service, /onStartCommand[\s\S]*currentLocked\(it\)/);
   assert.match(service, /val code = connection.responseCode\s+if \(!active\(job\)\)/);
   assert.match(service, /if \(!active\(job\)\) throw IOException\("Canceled"\)\s+return JSONObject/);
-  assert.match(module, /onHostDestroy\(\) \{ synchronized\(AnalysisState.lock\) \{ AnalysisState.foreground = false \} \}/);
+  assert.match(module, /onHostDestroy\(\) \{ shareOrigin = null; synchronized\(AnalysisState.lock\) \{ AnalysisState.foreground = false \} \}/);
   assert.doesNotMatch(service, /getStringExtra|putExtra/);
 });
 test('delivery failure rejects, worker retries, owner change clears only native analysis result tags', async () => {

@@ -194,6 +194,18 @@ def test_openai_model_override(monkeypatch):
     assert result["signals"]["ai_model"] == "gpt-4o-mini-2024-07-18"
 
 
+def test_ai_autosave_needs_published_name_and_matching_address(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    patch_openai(monkeypatch, fields=AI_FIELDS)
+    patch_search(monkeypatch, only_name="어니언")
+
+    address = "주소: 서울 성동구 성수이로 78"
+    unsupported = extractor.extract_place(text=f"디저트가 맛있어요\n{address}", allow_network=True)
+    assert unsupported["signals"]["auto_save_match"] is False
+    supported = extractor.extract_place(text=f"어니언 성수에서 빵을 먹었어요\n{address}", allow_network=True)
+    assert supported["signals"]["auto_save_match"] is True
+
+
 def test_ai_fields_are_validated(monkeypatch):
     """모델이 이상한 값을 줘도 6가지 카테고리·태그 사전·가격 범위 안으로 접는다."""
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
