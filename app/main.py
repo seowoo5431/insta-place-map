@@ -773,18 +773,14 @@ def refresh_place_source_photo(place_id: str, ctx: Annotated[auth.AuthContext, D
 
 def _venue_photo_path(place: dict[str, Any]) -> str | None:
     google_key = venue_photos.lookup_key()
-    tour_key = tour_api.service_key()
     address = (place.get("address") or "").strip()
-    if not (google_key or tour_key) or not address or place.get("is_sample"):
+    if not google_key or not address or place.get("is_sample"):
         return None
     _rate_limit("venue_photo")
-    name = place["name"]
-    google_id = venue_photos.photo_place_id(name, address, google_key) if google_key else None
-    google_path = venue_photos.photo_path(google_id) if google_id else None
-    if google_path or not tour_key:
-        return google_path
-    tour_id = venue_photos.tour_photo_id(name, address, tour_key)
-    return venue_photos.photo_path(tour_id) if tour_id else None
+    lat, lng = place.get("lat"), place.get("lng")
+    coordinates = (lat, lng) if place.get("coord_accuracy") == "exact" and lat is not None and lng is not None else None
+    google_id = venue_photos.photo_place_id(place["name"], address, google_key, coordinates=coordinates)
+    return venue_photos.photo_path(google_id) if google_id else None
 
 
 @app.get("/api/places/{place_id}/venue-photo")
@@ -824,13 +820,6 @@ def render_venue_photo(token: str) -> HTMLResponse:
         "Cache-Control": "no-store",
         "Referrer-Policy": "strict-origin-when-cross-origin",
     }
-    if provider_id.startswith(venue_photos.TOUR_PREFIX):
-        photo = venue_photos.tour_photo_details(provider_id)
-        if not photo:
-            raise api_error(404, "not_found", "매장 사진을 찾을 수 없습니다.")
-        url, license_number = photo
-        template = (STATIC_DIR / "venue-photo-tour.html").read_text(encoding="utf-8")
-        return HTMLResponse(template.replace("__IMAGE_URL__", escape(url)).replace("__LICENSE__", license_number), headers=headers)
     key = venue_photos.browser_key()
     if not key:
         raise api_error(404, "not_found", "매장 사진을 찾을 수 없습니다.")
