@@ -503,8 +503,10 @@ export function RoutePlannerScreen({ api, revision, initialPlaces, draft, onDraf
       return;
     }
     void openWithRouteProvider(async (provider) => {
+      const link = links[provider];
+      if (!link) return;
       try {
-        await openRouteLink(links[provider], Linking);
+        await openRouteLink(link, Linking, Platform.OS);
         await rememberRouteProvider(provider);
       } catch {
         setMessage('지도 앱을 열지 못했어요.');

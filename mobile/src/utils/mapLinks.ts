@@ -11,6 +11,8 @@
  * - 네이버지도 앱 `nmap://route/public?dlat={위도}&dlng={경도}&dname={이름}&appname={앱}`
  *   (`nmap://`에는 `appname`이 필수다)
  * - 네이버지도 웹 `https://map.naver.com/p/directions/-/{경도},{위도},{이름},,/-/transit` (경도, 위도 순)
+ * - 티맵 앱 `tmap://route?goalx={경도}&goaly={위도}&goalname={이름}`
+ *   (티맵은 공개 웹 길찾기가 없어 앱이 없으면 스토어로 보낸다)
  */
 
 import type { PlaceRouteLinks, RouteLink, RouteMode } from '../api/types';
@@ -81,6 +83,24 @@ export function kakaoRouteLink(name: string | null | undefined, lat: number | nu
   };
 }
 
+export const TMAP_IOS_STORE = 'https://apps.apple.com/kr/app/id431589174';
+export const TMAP_ANDROID_STORE = 'https://play.google.com/store/apps/details?id=com.skt.tmap.ku';
+
+export function tmapRouteLink(name: string | null | undefined, lat: number | null, lng: number | null): RouteLink | null {
+  const point = pointOf(lat, lng);
+  if (!point) return null;
+  const encodedName = encodeURIComponent((name ?? '').trim());
+  return {
+    provider: 'tmap',
+    label: '티맵',
+    app:
+      `tmap://route?goalx=${formatCoord(point.lng)}&goaly=${formatCoord(point.lat)}` +
+      (encodedName ? `&goalname=${encodedName}` : ''),
+    web: TMAP_ANDROID_STORE,
+    ios_store: TMAP_IOS_STORE,
+  };
+}
+
 export function naverRouteLink(name: string | null | undefined, lat: number | null, lng: number | null): RouteLink | null {
   const point = pointOf(lat, lng);
   if (!point) return null;
@@ -99,12 +119,13 @@ export function naverRouteLink(name: string | null | undefined, lat: number | nu
   };
 }
 
-/** 장소 하나의 길찾기 링크. 좌표가 없으면 `null`(버튼을 숨긴다). */
+/** 장소 하나의 길찾기 링크(네이버·카카오·티맵). 좌표가 없으면 `null`(버튼을 숨긴다). */
 export function routeLinksFor(place: { name: string; lat: number | null; lng: number | null }): PlaceRouteLinks | null {
   const kakao = kakaoRouteLink(place.name, place.lat, place.lng);
   const naver = naverRouteLink(place.name, place.lat, place.lng);
-  if (!kakao || !naver) return null;
-  return { kakao, naver };
+  const tmap = tmapRouteLink(place.name, place.lat, place.lng);
+  if (!kakao || !naver || !tmap) return null;
+  return { kakao, naver, tmap };
 }
 
 type RouteEndpoint = { name: string; lat: number; lng: number };
@@ -144,7 +165,11 @@ export interface LinkOpener {
  * 앱 스킴을 먼저 시도하고, 앱이 없거나 열리지 않으면 웹 주소로 넘어간다.
  * 어디로 열렸는지(`'app' | 'web'`)를 돌려준다.
  */
-export async function openRouteLink(link: RouteLink, opener: LinkOpener): Promise<'app' | 'web'> {
+export async function openRouteLink(
+  link: RouteLink,
+  opener: LinkOpener,
+  platform: 'ios' | 'android' | 'web' | string = 'web',
+): Promise<'app' | 'web'> {
   let canOpen = false;
   try {
     canOpen = await opener.canOpenURL(link.app);
@@ -159,6 +184,8 @@ export async function openRouteLink(link: RouteLink, opener: LinkOpener): Promis
       // 앱 실행 실패 → 아래 웹 폴백으로 넘어간다.
     }
   }
-  await opener.openURL(link.web);
+  // 티맵처럼 iOS·Android 스토어가 다른 앱은 지금 기기에 맞는 주소로 보낸다.
+  const fallback = platform === 'ios' && link.ios_store ? link.ios_store : link.web;
+  await opener.openURL(fallback);
   return 'web';
 }

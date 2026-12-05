@@ -949,10 +949,6 @@ function Root() {
               api={api}
               meta={meta}
               onClose={() => setShareMapOpen(false)}
-              onOpenParty={() => {
-                setPartyCode(null);
-                setPartyOpen(true);
-              }}
               onOpenCollection={(slug) => {
                 setShareMapOpen(false);
                 setSharedSlug(slug);

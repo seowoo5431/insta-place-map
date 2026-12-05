@@ -11,6 +11,8 @@
   (`nmap://` 링크에는 `appname`이 필수다.)
 - 네이버지도 웹: `https://map.naver.com/p/directions/-/{경도},{위도},{이름},,/-/transit`
   (경도, 위도 순서다. 예전 `/v5/directions/` 주소는 이 주소로 넘어간다.)
+- 티맵 앱: `tmap://route?goalname={이름}&goalx={경도}&goaly={위도}`
+  (티맵은 공개 웹 길찾기가 없어, 앱이 없으면 앱스토어·플레이스토어로 보낸다.)
 
 이름은 항상 퍼센트 인코딩하고, 좌표가 없으면 링크를 만들지 않는다(빈 길찾기 방지).
 """
@@ -25,6 +27,11 @@ NAVER_APP_NAME = "com.seowoo.pinmap"
 
 KAKAO_APP_LABEL = "카카오맵"
 NAVER_APP_LABEL = "네이버지도"
+TMAP_APP_LABEL = "티맵"
+
+# 티맵은 앱 스킴만 지원한다. 설치돼 있지 않으면 스토어로 보낸다.
+TMAP_IOS_STORE = "https://apps.apple.com/kr/app/id431589174"
+TMAP_ANDROID_STORE = "https://play.google.com/store/apps/details?id=com.skt.tmap.ku"
 
 
 def _coords(lat: float | int | None, lng: float | int | None) -> tuple[float, float] | None:
@@ -84,12 +91,31 @@ def naver_route_links(name: str, lat: float | int | None, lng: float | int | Non
     }
 
 
+def tmap_route_links(name: str, lat: float | int | None, lng: float | int | None) -> dict[str, str] | None:
+    """티맵 길찾기: 앱 스킴 + 스토어 폴백(티맵은 공개 웹 길찾기가 없다)."""
+    point = _coords(lat, lng)
+    if point is None:
+        return None
+    lat_f, lng_f = point
+    label = quote((name or "").strip(), safe="")
+    goal = f"&goalname={label}" if label else ""
+    return {
+        "provider": "tmap",
+        "label": TMAP_APP_LABEL,
+        # 티맵 앱 길찾기: goalx(경도), goaly(위도) 순서다.
+        "app": f"tmap://route?goalx={_fmt(lng_f)}&goaly={_fmt(lat_f)}{goal}",
+        "web": TMAP_ANDROID_STORE,
+        "ios_store": TMAP_IOS_STORE,
+    }
+
+
 def route_links(
     name: str | None, lat: float | int | None, lng: float | int | None
 ) -> dict[str, Any] | None:
-    """장소 하나의 길찾기 링크 묶음. 좌표가 없으면 `None`(버튼을 숨긴다)."""
+    """장소 하나의 길찾기 링크 묶음(네이버·카카오·티맵). 좌표가 없으면 `None`."""
     kakao = kakao_route_links(name or "", lat, lng)
     naver = naver_route_links(name or "", lat, lng)
-    if kakao is None or naver is None:
+    tmap = tmap_route_links(name or "", lat, lng)
+    if kakao is None or naver is None or tmap is None:
         return None
-    return {"kakao": kakao, "naver": naver}
+    return {"kakao": kakao, "naver": naver, "tmap": tmap}

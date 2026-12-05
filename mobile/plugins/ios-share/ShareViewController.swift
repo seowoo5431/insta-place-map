@@ -111,6 +111,53 @@ final class ShareViewController: UIViewController {
     let url: String
     let text: String
     let idempotency_key: String
+    /// 공유 시트에서 바로 고른 폴더(선택). 분석이 끝나면 그 폴더에 담긴다.
+    let folder_id: String?
+  }
+
+  private struct FolderList: Decodable {
+    struct Item: Decodable {
+      let id: String
+      let title: String
+    }
+    let items: [Item]
+  }
+
+  /// 앱과 같은 계정 토큰(App Group)으로 내 폴더 목록을 읽는다. 실패하면 빈 목록(폴더 없이 보낸다).
+  private func folders(_ token: String) async -> [FolderList.Item] {
+    guard let url = URL(string: "__API_BASE_URL__/api/place-analysis-jobs/ios-share/folders") else { return [] }
+    var request = URLRequest(url: url, timeoutInterval: 6)
+    request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+    guard let (data, response) = try? await URLSession.shared.data(for: request),
+          let http = response as? HTTPURLResponse, http.statusCode == 200,
+          let list = try? JSONDecoder().decode(FolderList.self, from: data) else { return [] }
+    return Array(list.items.prefix(6))
+  }
+
+  /// 공유 시트 안에서 폴더를 고른다. '폴더 없이 보내기'는 nil.
+  private func pickFolder(_ folders: [FolderList.Item]) async -> String? {
+    await withCheckedContinuation { continuation in
+      DispatchQueue.main.async {
+        let alert = UIAlertController(
+          title: "어느 폴더에 담을까요?",
+          message: "지금 고르면 분석이 끝난 뒤 그 폴더에 담아요.",
+          preferredStyle: .actionSheet
+        )
+        alert.addAction(UIAlertAction(title: "폴더 없이 보내기", style: .cancel) { _ in
+          continuation.resume(returning: nil)
+        })
+        for folder in folders {
+          alert.addAction(UIAlertAction(title: folder.title, style: .default) { _ in
+            continuation.resume(returning: folder.id)
+          })
+        }
+        alert.popoverPresentationController?.sourceView = self.view
+        alert.popoverPresentationController?.sourceRect = CGRect(
+          x: self.view.bounds.midX, y: self.view.bounds.midY, width: 1, height: 1
+        )
+        self.present(alert, animated: true)
+      }
+    }
   }
 
   private func content() async -> SharedContent? {
@@ -142,7 +189,12 @@ final class ShareViewController: UIViewController {
     let webLinks = Set(links.filter { ["https", "http"].contains($0.scheme?.lowercased() ?? "") })
     guard webLinks.count == 1, let link = webLinks.first, link.absoluteString.utf16.count <= 2000 else { return nil }
     let text = caption.replacingOccurrences(of: link.absoluteString, with: "").trimmingCharacters(in: .whitespacesAndNewlines)
-    return SharedContent(url: link.absoluteString, text: String(text.prefix(4000)), idempotency_key: receipt)
+    return SharedContent(
+      url: link.absoluteString,
+      text: String(text.prefix(4000)),
+      idempotency_key: receipt,
+      folder_id: nil
+    )
   }
 
   private func submit() async {
@@ -150,10 +202,16 @@ final class ShareViewController: UIViewController {
       show("공유 준비가 필요해요", "땅콩을 한 번 열고 계정과 알림을 설정해 주세요.")
       return
     }
-    guard let content = await content(), let url = URL(string: api) else {
+    guard let found = await content(), let url = URL(string: api) else {
       show("보낼 링크를 확인해 주세요", "게시물 링크를 하나씩 공유해 주세요.")
       return
     }
+    // 폴더 목록을 읽어 바로 고르게 한다(읽지 못하면 폴더 없이 보낸다).
+    let available = await folders(access.credential)
+    let folderId = available.isEmpty ? nil : await pickFolder(available)
+    let content = SharedContent(
+      url: found.url, text: found.text, idempotency_key: found.idempotency_key, folder_id: folderId
+    )
     var request = URLRequest(url: url, timeoutInterval: 20)
     request.httpMethod = "POST"
     request.setValue("Bearer \(access.credential)", forHTTPHeaderField: "Authorization")

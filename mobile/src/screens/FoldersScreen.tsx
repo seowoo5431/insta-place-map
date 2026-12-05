@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
 import { toUserMessage, type ApiClient } from '../api/client';
-import type { MapFolder, MapFolderItem, Place } from '../api/types';
+import type { FolderColor, MapFolder, MapFolderItem, Place } from '../api/types';
 import { Button } from '../components/Button';
 import { Field } from '../components/Field';
 import { PlaceCard } from '../components/PlaceCard';
@@ -14,7 +14,9 @@ import { PressableScale } from '../components/PressableScale';
 import { hapticLight } from '../services/haptics';
 import { useAndroidBack } from '../hooks/useAndroidBack';
 import { loadClipboardWriter } from '../services/clipboardNative';
-import { colors, radius, spacing, typography } from '../theme';
+import {
+  colors, FOLDER_COLOR_LABELS, FOLDER_COLOR_ORDER, FOLDER_COLOR_VALUES, folderColorValue, radius, spacing, typography,
+} from '../theme';
 import { writeClipboard } from '../utils/clipboard';
 import { confirmAction } from '../utils/confirmAction';
 import { buildFolderDeepLink, parseFolderDeepLink } from '../utils/deepLink';
@@ -37,7 +39,7 @@ export function FoldersScreen({ api, onClose, onSelectPlace, onOpenSharedFolder,
   const pending = useRef(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [editor, setEditor] = useState<{ id: string | null; title: string; emoji: string | null } | null>(null);
+  const [editor, setEditor] = useState<{ id: string | null; title: string; emoji: string | null; color: FolderColor | null } | null>(null);
   const [editorError, setEditorError] = useState<string | null>(null);
   const [code, setCode] = useState('');
   const [codeError, setCodeError] = useState<string | null>(null);
@@ -82,7 +84,7 @@ export function FoldersScreen({ api, onClose, onSelectPlace, onOpenSharedFolder,
 
   function openEditor(folder?: MapFolder<MapFolderItem>) {
     setEditorError(null);
-    setEditor({ id: folder?.id ?? null, title: folder?.title ?? '', emoji: folder?.emoji ?? null });
+    setEditor({ id: folder?.id ?? null, title: folder?.title ?? '', emoji: folder?.emoji ?? null, color: folder?.color ?? null });
   }
 
   function replaceFolder(folder: MapFolder) {
@@ -113,7 +115,7 @@ export function FoldersScreen({ api, onClose, onSelectPlace, onOpenSharedFolder,
 
   function save() {
     if (!editor?.title.trim()) return;
-    const body = { title: editor.title.trim(), emoji: editor.emoji };
+    const body = { title: editor.title.trim(), emoji: editor.emoji, color: editor.color };
     void perform(async () => {
       replaceFolder(editor.id ? await api.updateFolder(editor.id, body) : await api.createFolder(body));
       hapticLight('success');
@@ -141,9 +143,9 @@ export function FoldersScreen({ api, onClose, onSelectPlace, onOpenSharedFolder,
       setFolders((items) => items.map((item) => item.id === folder.id
         ? { ...item, share_code: result.share_code, share_url: result.share_url, deep_link: result.deep_link }
         : item));
-      const copied = await writeClipboard(loadClipboardWriter, result.share_text);
+      const copied = await writeClipboard(loadClipboardWriter, result.join_text ?? result.share_text);
       hapticLight('success');
-      if (copied) setNotice('공유 링크를 복사했어요');
+      if (copied) setNotice('공유 링크를 복사했어요. 받은 친구는 같은 폴더에 함께 담을 수 있어요.');
       await Share.share({ message: result.share_text });
     });
   }
@@ -187,16 +189,29 @@ export function FoldersScreen({ api, onClose, onSelectPlace, onOpenSharedFolder,
             <View key={folder.id} style={styles.card}>
               <PressableScale accessibilityRole="button" accessibilityState={{ expanded }}
                 disabled={busy} style={styles.folderHead} onPress={() => setExpandedId(expanded ? null : folder.id)}>
+                <View style={[styles.colorDot, { backgroundColor: folderColorValue(folder.color) ?? colors.surfaceMuted }]} />
                 <Text style={styles.heading}>{folder.emoji ?? '📁'} {folder.title}</Text>
+                {folder.role === 'editor' ? <Text style={styles.memberBadge}>함께 담는 폴더</Text> : null}
                 <Text style={styles.body}>{folder.place_count}곳</Text>
                 <Ionicons name={expanded ? 'chevron-up' : 'chevron-down'} size={16} color={colors.inkSoft} />
               </PressableScale>
               {folder.items.length ? <Text style={styles.body}>{folder.items.map((item) => item.name).join(' · ')}</Text> : null}
               <View style={styles.actions}>
-                <Button label="공유" variant="secondary" disabled={busy} onPress={() => share(folder)} />
+                {folder.is_owner !== false && folder.role !== 'editor' ? (
+                  <Button label="공유" variant="secondary" disabled={busy} onPress={() => share(folder)} />
+                ) : null}
                 <Button label="수정" variant="secondary" disabled={busy} onPress={() => openEditor(folder)} />
-                <Button label="삭제" variant="danger" disabled={busy} onPress={() => requestDelete(folder)} />
-                {folder.share_code ? (
+                {folder.is_owner === false || folder.role === 'editor' ? (
+                  folder.share_code ? <Button label="나가기" variant="ghost" disabled={busy} onPress={() => void perform(async () => {
+                    await api.leaveSharedFolder(folder.share_code as string);
+                    setFolders((items) => items.filter((item) => item.id !== folder.id));
+                    if (expandedId === folder.id) setExpandedId(null);
+                    onChanged();
+                  })} /> : null
+                ) : (
+                  <Button label="삭제" variant="danger" disabled={busy} onPress={() => requestDelete(folder)} />
+                )}
+                {folder.share_code && (folder.is_owner !== false && folder.role !== 'editor') ? (
                   <Button label="공유 끄기" variant="ghost" disabled={busy} onPress={() => void perform(async () => {
                     replaceFolder(await api.unshareFolder(folder.id));
                   })} />
@@ -243,6 +258,21 @@ export function FoldersScreen({ api, onClose, onSelectPlace, onOpenSharedFolder,
               </View>
               <Field label="폴더 이름" value={editor.title} maxLength={40} editable={!busy} error={editorError}
                 onChangeText={(title) => { setEditor({ ...editor, title }); setEditorError(null); }} placeholder="폴더 이름 입력" />
+              <Text style={styles.body}>대표 색</Text>
+              <View style={styles.colorRow} accessibilityLabel="폴더 대표 색 고르기">
+                {FOLDER_COLOR_ORDER.map((color) => {
+                  const on = editor.color === color;
+                  return (
+                    <PressableScale key={color} accessibilityRole="button"
+                      accessibilityLabel={FOLDER_COLOR_LABELS[color]}
+                      accessibilityState={{ selected: on }}
+                      onPress={() => setEditor({ ...editor, color: on ? null : color })}
+                      style={[styles.colorChoice, { backgroundColor: FOLDER_COLOR_VALUES[color] }, on ? styles.colorChoiceOn : null]}>
+                      {on ? <Ionicons name="checkmark" size={15} color={colors.white} /> : null}
+                    </PressableScale>
+                  );
+                })}
+              </View>
               <Button label={editor.id ? '저장' : '만들기'} onPress={save} loading={busy} disabled={!editor.title.trim()} />
             </ScrollView>
           </View>
@@ -263,6 +293,14 @@ const styles = StyleSheet.create({
   content: { padding: spacing.screen, gap: spacing.md },
   card: { backgroundColor: colors.card, borderRadius: radius.lg, padding: spacing.md, gap: spacing.sm },
   folderHead: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  colorDot: { width: 10, height: 10, borderRadius: 5 },
+  memberBadge: {
+    ...typography.micro, color: colors.accentDark, backgroundColor: colors.accentSoft,
+    paddingHorizontal: 6, paddingVertical: 2, borderRadius: radius.sm, overflow: 'hidden', fontWeight: '700',
+  },
+  colorRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  colorChoice: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  colorChoiceOn: { borderWidth: 3, borderColor: colors.ink },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
   place: { borderRadius: radius.lg, backgroundColor: colors.surface, overflow: 'hidden' },
   editorHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },

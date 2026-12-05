@@ -56,6 +56,8 @@ export interface MapPinProps {
   status: PlaceStatus;
   /** 핀 색·아이콘을 정하는 업종(핀맵 보완). 없으면 기타. */
   category?: string | null;
+  /** 폴더 대표 색(있으면 업종 색 대신 쓴다). 아이콘은 업종을 유지한다. */
+  color?: string | null;
   active?: boolean;
   /** 이름표를 붙일지. 핀이 많은 지도에서는 끄고 선택된 핀만 이름을 보여 준다. */
   showLabel?: boolean;
@@ -68,12 +70,13 @@ export function MapPin({
   label,
   status,
   category = null,
+  color = null,
   active = false,
   showLabel = true,
   photoUri = null,
   style,
 }: MapPinProps) {
-  const fill = active ? PIN_SELECTED : pinColorFor(category);
+  const fill = active ? PIN_SELECTED : (color || pinColorFor(category));
   const name = (label ?? '').trim();
   const withLabel = showLabel && name.length > 0;
   const hasPhoto = Boolean(photoUri);

@@ -21,6 +21,8 @@ export interface PhotoMemoFieldProps {
   /** 한줄 메모 입력을 함께 보여 줄지. 상세 화면처럼 메모 칸이 따로 있으면 끈다. */
   showNote?: boolean;
   largePhotos?: boolean;
+  /** 사진 묶음 이름. 기본은 '내 사진'(큰 사진)·'사진'. */
+  label?: string;
   onAdd: () => void;
   onRemoveSaved?: (photo: PlacePhoto) => void;
   onRemovePending?: (index: number) => void;
@@ -45,6 +47,7 @@ export function PhotoMemoField({
   onChangeNote,
   showNote = true,
   largePhotos = false,
+  label,
   onAdd,
   onRemoveSaved,
   onRemovePending,
@@ -61,7 +64,7 @@ export function PhotoMemoField({
   return (
     <View style={styles.wrap} onLayout={largePhotos ? (event) => setGalleryWidth(event.nativeEvent.layout.width) : undefined}>
       <View style={styles.head}>
-        <Text style={styles.label}>{largePhotos ? '내 사진' : '사진'}</Text>
+        <Text style={styles.label}>{label ?? (largePhotos ? '내 사진' : '사진')}</Text>
         {largePhotos && addable ? (
           <PressableScale accessibilityRole="button" accessibilityLabel="사진 추가" onPress={onAdd} disabled={picking} style={styles.addInline}>
             {picking ? <ActivityIndicator size="small" color={colors.inkSoft} /> : <Text style={styles.addText}>사진 추가</Text>}

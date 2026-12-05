@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Image, Linking, StyleSheet, Text, View } from 'react-native';
+import { Alert, Image, Linking, Platform, StyleSheet, Text, View } from 'react-native';
 import * as Location from 'expo-location';
 import type { ApiClient } from '../api/client';
 import type { NearbyEventsResponse, PlaceSearchItem } from '../api/types';
@@ -99,8 +99,10 @@ export function NearbyDiscoveryCard({ api, onSaved, preview = false }: { api: Ap
   const openDirections = (destination: { name: string; lat: number | null; lng: number | null }) => {
     const links = routeLinksFor(destination);
     if (links) void openWithRouteProvider(async (provider) => {
+      const link = links[provider];
+      if (!link) return;
       try {
-        await openRouteLink(links[provider], Linking);
+        await openRouteLink(link, Linking, Platform.OS);
         void rememberRouteProvider(provider);
       } catch { Alert.alert('지도를 열지 못했어요'); }
     });

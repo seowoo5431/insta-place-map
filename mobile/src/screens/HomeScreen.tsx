@@ -10,6 +10,7 @@ import {
   PanResponder,
   RefreshControl,
   ScrollView,
+  Platform,
   Share,
   StyleSheet,
   Text,
@@ -42,7 +43,7 @@ import { useAndroidBack } from '../hooks/useAndroidBack';
 import { useConfirmedPlacePhone } from '../hooks/useConfirmedPlacePhone';
 import { useMotionSettings } from '../hooks/useMotionSettings';
 import { useVenueMenu } from '../hooks/useVenueMenu';
-import { colors, layout, radius, shadow, spacing, touchSize, typography } from '../theme';
+import { colors, folderColorValue, layout, radius, shadow, spacing, touchSize, typography } from '../theme';
 import { naverPlaceLink, openRouteLink, routeLinksFor } from '../utils/mapLinks';
 import { formatPrice, pricedVenueMenus } from '../utils/shareInput';
 import { openWithRouteProvider, rememberRouteProvider, type RouteProvider } from '../services/routePreference';
@@ -203,10 +204,13 @@ export function HomeScreen({
     const links = place.route_links ?? routeLinksFor(place);
     if (!links) return;
     const open = async (provider: RouteProvider) => {
+      const link = links[provider];
+      if (!link) return;
       try {
-        await openRouteLink(links[provider], Linking);
+        await openRouteLink(link, Linking, Platform.OS);
         void rememberRouteProvider(provider);
-        if (place.id) void api.trackOutbound(place.id, provider === 'naver' ? 'naver_route' : 'kakao_route').catch(() => undefined);
+        const event = provider === 'tmap' ? 'tmap_route' : provider === 'naver' ? 'naver_route' : 'kakao_route';
+        if (place.id) void api.trackOutbound(place.id, event).catch(() => undefined);
       } catch {
         Alert.alert('길찾기를 열지 못했어요', '잠시 뒤 다시 시도해 주세요.');
       }
@@ -780,8 +784,9 @@ export function HomeScreen({
               accessibilityLabel={`${item.title}, 장소 ${item.place_count}곳`}
               onPress={() => { Keyboard.dismiss(); setQuery(''); setFolderId(item.id); setSavedFolderOpen(true); hapticLight('select'); }}
               style={[styles.collectionRow, index > 0 && styles.collectionDivider]}>
-              <View style={styles.collectionIcon}><Ionicons name="folder-outline" size={18} color={colors.peanutDeep} /></View>
+              <View style={styles.collectionIcon}><Ionicons name="folder-outline" size={18} color={folderColorValue(item.color) ?? colors.peanutDeep} /></View>
               <Text style={styles.folderTitle}>{item.title}</Text>
+              {item.role === 'editor' ? <Text style={styles.coeditBadge}>함께</Text> : null}
               <Text style={styles.feedHint}>{item.place_count}곳</Text>
               <Ionicons name="chevron-forward" size={15} color={colors.inkFaint} />
             </PressableScale>
@@ -1037,8 +1042,10 @@ export function HomeScreen({
               <PressableScale key={item.id ?? 'all'} accessibilityRole="button" accessibilityState={{ selected: folderId === item.id }}
                 accessibilityLabel={`${item.title}, 장소 ${item.place_count}곳`} onPress={() => chooseMapFolder(item.id)}
                 style={styles.folderRow}>
-                <Ionicons name={item.id ? 'folder-outline' : 'bookmark-outline'} color={colors.peanutDeep} size={20} />
+                <Ionicons name={item.id ? 'folder-outline' : 'bookmark-outline'}
+                  color={folderColorValue((item as { color?: string | null }).color) ?? colors.peanutDeep} size={20} />
                 <Text style={styles.folderTitle}>{item.title}</Text>
+                {(item as { role?: string | null }).role === 'editor' ? <Text style={styles.coeditBadge}>함께</Text> : null}
                 <Text style={styles.feedHint}>{item.place_count}곳</Text>
                 {folderId === item.id ? <Ionicons name="checkmark" color={colors.peanutDeep} size={19} /> : null}
               </PressableScale>
@@ -1353,6 +1360,10 @@ const styles = StyleSheet.create({
   folderRow: {
     flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 56,
     paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: radius.md, backgroundColor: colors.surfaceMuted,
+  },
+  coeditBadge: {
+    ...typography.micro, color: colors.accentDark, backgroundColor: colors.accentSoft,
+    paddingHorizontal: 6, paddingVertical: 2, borderRadius: radius.sm, overflow: 'hidden', fontWeight: '700',
   },
   folderTitle: { ...typography.subtitle, color: colors.ink, flex: 1 },
   collectionRow: {

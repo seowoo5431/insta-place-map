@@ -45,12 +45,17 @@ export interface RouteLink {
   provider: string;
   label: string;
   app: string;
+  /** 앱이 없을 때 열 주소(웹 또는 스토어). */
   web: string;
+  /** 티맵처럼 iOS와 Android 스토어가 다른 앱의 iOS 주소. */
+  ios_store?: string;
 }
 
 export interface PlaceRouteLinks {
   kakao: RouteLink;
   naver: RouteLink;
+  /** 티맵: 공개 웹 길찾기가 없어 스토어로 폴백한다(예전 응답에는 없을 수 있다). */
+  tmap?: RouteLink;
 }
 
 /** 예약 제휴 링크. 서버에서 제휴 설정이 켜져 있을 때만 온다. */
@@ -68,6 +73,8 @@ export interface PlaceAffiliate {
 export interface PlacePhoto {
   id: string;
   url: string;
+  /** 'place' 일반 사진 · 'visit' 다녀왔어요 방문 사진. */
+  kind?: 'place' | 'visit';
   caption: string | null;
   width: number | null;
   height: number | null;
@@ -131,7 +138,16 @@ export interface Place extends VisitFields {
   updated_at: string;
   has_coords: boolean;
   coord_label: string;
-  /** 길찾기 딥링크(카카오·네이버). 좌표가 없으면 null. */
+  /** 이 장소가 담긴 첫 폴더(지도 핀 색에 쓴다). */
+  folder_id?: string | null;
+  folder_title?: string | null;
+  folder_color?: FolderColor | null;
+  /** 공동 편집 폴더에서 남이 담은 장소는 읽기만 한다(false). 일반 장소는 없음. */
+  editable?: boolean;
+  /** 다녀왔어요 기록 사진(kind='visit'). */
+  visit_photos?: PlacePhoto[];
+  visit_photo_count?: number;
+  /** 길찾기 딥링크(카카오·네이버·티맵). 좌표가 없으면 null. */
   route_links?: PlaceRouteLinks | null;
   /** 예약 제휴 링크(서버 설정이 없으면 null). */
   affiliate?: PlaceAffiliate | null;
@@ -144,7 +160,7 @@ export interface Place extends VisitFields {
 }
 
 /** 클릭 카운터가 세는 아웃바운드 링크 유형. */
-export type OutboundEventType = 'kakao_route' | 'naver_route' | 'affiliate_booking';
+export type OutboundEventType = 'kakao_route' | 'naver_route' | 'tmap_route' | 'affiliate_booking';
 
 export interface OutboundEventResponse {
   recorded: boolean;
@@ -884,11 +900,15 @@ export interface PlacePhotoUpload {
   caption?: string | null;
   width?: number | null;
   height?: number | null;
+  /** 'visit'면 다녀왔어요 기록 사진으로 저장한다. */
+  kind?: 'place' | 'visit';
 }
 
 export interface PlacePhotosResponse {
   photos: PlacePhoto[];
   photo_count: number;
+  visit_photos?: PlacePhoto[];
+  visit_photo_count?: number;
   photo?: PlacePhoto;
   deleted?: boolean;
   id?: string;
@@ -938,6 +958,21 @@ export interface CaptureExtractResponse {
 export interface BatchPlaceItem {
   place: PlacePayload;
   photo?: PlacePhotoUpload | null;
+}
+
+export interface MultiExtractItem {
+  draft: DraftPlace;
+  confidence: number;
+  warnings: string[];
+  needs_review: string[];
+}
+
+export interface MultiExtractResponse {
+  items: MultiExtractItem[];
+  count: number;
+  reason: 'single' | null;
+  source_platform: SourcePlatform | string;
+  source_url: string | null;
 }
 
 export interface BatchCreateResponse {
@@ -1154,10 +1189,24 @@ export interface LoginPartyResult {
 
 export type MapFolderItem = Pick<Place, 'id' | 'name' | 'category' | 'region' | 'photos' | 'lat' | 'lng'>;
 
+/** 폴더 대표 색 이름(서버 `FOLDER_COLORS`와 같은 값). 실제 색은 앱 테마가 정한다. */
+export type FolderColor =
+  | 'peanut'
+  | 'peach'
+  | 'rose'
+  | 'lavender'
+  | 'sky'
+  | 'mint'
+  | 'olive'
+  | 'slate';
+
+export type FolderRole = 'owner' | 'editor' | null;
+
 export interface MapFolder<Item = Place> {
   id: string;
   title: string;
   emoji: string | null;
+  color?: FolderColor | null;
   place_count: number;
   place_ids: string[];
   created_at: string;
@@ -1165,12 +1214,17 @@ export interface MapFolder<Item = Place> {
   share_code: string | null;
   share_url: string | null;
   deep_link: string | null;
+  /** 'owner' 내가 만든 폴더 · 'editor' 초대받아 함께 편집하는 폴더. */
+  role?: FolderRole;
+  is_owner?: boolean;
+  member_count?: number;
   items: Item[];
 }
 
 export interface FolderUpdatePayload {
   title?: string;
   emoji?: string | null;
+  color?: FolderColor | null;
 }
 
 export interface FolderCreatePayload extends FolderUpdatePayload {
@@ -1190,9 +1244,22 @@ export interface SharedFolderItem extends Pick<Place,
 export interface SharedFolder {
   title: string;
   emoji: string | null;
+  color?: FolderColor | null;
   place_count: number;
   items: SharedFolderItem[];
   shared_by: null;
+  role?: FolderRole;
+  joined?: boolean;
+  can_edit?: boolean;
+  member_count?: number;
+}
+
+export interface FolderJoinResponse extends SharedFolder {
+  id: string;
+  joined: true;
+  role: Exclude<FolderRole, null>;
+  message: string;
+  items: SharedFolderItem[];
 }
 
 export interface FolderShare {
@@ -1200,9 +1267,12 @@ export interface FolderShare {
   share_url: string;
   deep_link: string;
   share_text: string;
+  /** 같은 링크로 친구·연인이 함께 담는다는 안내. */
+  join_text?: string;
   place_count: number;
   title: string;
   emoji: string | null;
+  color?: FolderColor | null;
 }
 
 export interface FolderImportResponse {
@@ -1227,6 +1297,8 @@ export interface PlaceAnalysisJob {
   created_at: string;
   updated_at: string;
   saved_place_id: string | null;
+  /** 공유 시트에서 바로 고른 폴더(있으면 저장할 때 그 폴더에 담는다). */
+  folder_id?: string | null;
 }
 export interface PublicAuthConfig {
   providers: { apple: boolean; kakao: boolean; naver: boolean; google: boolean };
@@ -1238,7 +1310,8 @@ export interface StartPlaceAnalysisInput {
   url?: string | null;
   text?: string | null;
   idempotency_key: string;
+  folder_id?: string | null;
 }
 export interface PlaceAnalysisResponse { job: PlaceAnalysisJob; duplicate?: boolean }
 export interface PlaceAnalysisListResponse { items: PlaceAnalysisJob[]; total: number }
-export interface PlaceAnalysisSaveResponse { place: Place; created: boolean }
+export interface PlaceAnalysisSaveResponse { place: Place; created: boolean; folder?: Pick<MapFolder, 'id' | 'title' | 'color'> }

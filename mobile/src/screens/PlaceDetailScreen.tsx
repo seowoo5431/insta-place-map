@@ -15,7 +15,7 @@ import { Ionicons } from '@expo/vector-icons';
 
 import type { ApiClient } from '../api/client';
 import { toUserMessage } from '../api/client';
-import type { Category, Place, PlacePhoto } from '../api/types';
+import type { Category, Place, PlacePhoto, VisitVerdict } from '../api/types';
 import { Button } from '../components/Button';
 import { FadeView } from '../components/FadeView';
 import { Field } from '../components/Field';
@@ -34,12 +34,26 @@ import { naverPlaceLink, openRouteLink, routeLinksFor } from '../utils/mapLinks'
 import { openWithRouteProvider, rememberRouteProvider, type RouteProvider } from '../services/routePreference';
 import { PhotoPickError, loadExpoImagePicker, pickPlacePhoto } from '../services/photoPicker';
 import { confirmAction } from '../utils/confirmAction';
+import { normalizeVisitDate, todayVisitDate, visitDateError, visitDateText } from '../utils/visitRecord';
 import { useAndroidBack } from '../hooks/useAndroidBack';
 import { useConfirmedPlacePhone } from '../hooks/useConfirmedPlacePhone';
 import { useVenueMenu } from '../hooks/useVenueMenu';
 
 /** 원탭으로 바꿀 수 있는 6종 카테고리(핀맵 보완). */
 const CATEGORIES: Category[] = ['맛집', '카페', '술집', '쇼핑', '숙소', '기타'];
+
+/** 원터치 길찾기 버튼(앱이 없으면 서버가 준 스토어·웹 주소로 넘어간다). */
+const ROUTE_PROVIDERS: { provider: 'naver' | 'kakao' | 'tmap'; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
+  { provider: 'naver', label: '네이버', icon: 'map-outline' },
+  { provider: 'kakao', label: '카카오', icon: 'map' },
+  { provider: 'tmap', label: '티맵', icon: 'navigate' },
+];
+
+const VERDICT_OPTIONS: { value: VisitVerdict; label: string }[] = [
+  { value: 'love', label: '또 갈래요' },
+  { value: 'ok', label: '괜찮아요' },
+  { value: 'skip', label: '글쎄요' },
+];
 
 export interface PlaceDetailScreenProps {
   api: ApiClient;
@@ -67,9 +81,11 @@ export function PlaceDetailScreen({
   const [rating, setRating] = useState(place.rating);
   const wasVisited = place.visited ?? (place.status === 'visited');
   const [visited, setVisited] = useState(wasVisited);
-  const visitVerdict = place.visit_verdict ?? null;
+  const [visitVerdict, setVisitVerdict] = useState<VisitVerdict | null>(place.visit_verdict ?? null);
   const [visitNote, setVisitNote] = useState(place.visit_note ?? '');
   const status = visited ? 'visited' : 'before';
+  // 함께 담는 폴더에서 다른 사람이 담은 장소는 읽기만 한다.
+  const readOnly = place.editable === false;
   const [note, setNote] = useState(place.note ?? '');
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -82,6 +98,11 @@ export function PlaceDetailScreen({
   }, [saved]);
   const [photos, setPhotos] = useState<PlacePhoto[]>(place.photos ?? []);
   const [photoBusy, setPhotoBusy] = useState(false);
+  // 다녀왔어요 기록: 방문 날짜 + 방문 사진(일반 사진과 따로 저장).
+  const [visitDate, setVisitDate] = useState(() => visitDateText(place.visited_at));
+  const [visitPhotos, setVisitPhotos] = useState<PlacePhoto[]>(place.visit_photos ?? []);
+  const [visitPhotoBusy, setVisitPhotoBusy] = useState(false);
+  const [visitPhotoMessage, setVisitPhotoMessage] = useState<string | null>(null);
   const phone = useConfirmedPlacePhone(api, place);
   const [photoMessage, setPhotoMessage] = useState<string | null>(null);
   const [categoryOpen, setCategoryOpen] = useState(false);
@@ -98,7 +119,8 @@ export function PlaceDetailScreen({
   const lastSavedTagsRef = useRef<string[]>(place.tags);
 
   const dirty = status !== place.status || visited !== wasVisited || note.trim() !== (place.note ?? '') ||
-    (visited && (rating !== place.rating || visitNote.trim() !== (place.visit_note ?? '')));
+    (visited && (rating !== place.rating || visitNote.trim() !== (place.visit_note ?? '') ||
+      visitVerdict !== (place.visit_verdict ?? null) || visitDate !== visitDateText(place.visited_at)));
   const venueMenu = useVenueMenu(api, place, undefined, active);
   const food = ['맛집', '카페', '술집'].includes(place.category);
   const menus = pricedVenueMenus(venueMenu?.menus ?? place.menus);
@@ -114,9 +136,10 @@ export function PlaceDetailScreen({
         await openRouteLink(link, {
           canOpenURL: (url) => Linking.canOpenURL(url),
           openURL: (url) => Linking.openURL(url),
-        });
+        }, Platform.OS);
         void rememberRouteProvider(provider);
-        void api.trackOutbound(place.id, provider === 'kakao' ? 'kakao_route' : 'naver_route').catch(() => undefined);
+        const event = provider === 'kakao' ? 'kakao_route' : provider === 'tmap' ? 'tmap_route' : 'naver_route';
+        void api.trackOutbound(place.id, event).catch(() => undefined);
       } catch {
         Alert.alert('길찾기를 열지 못했어요', '잠시 뒤 다시 시도해 주세요.');
       }
@@ -134,6 +157,11 @@ export function PlaceDetailScreen({
 
   const save = useCallback(async (): Promise<boolean> => {
     if (saving) return false;
+    const dateError = visitDateError(visitDate, visited);
+    if (dateError) {
+      setMessage(dateError);
+      return false;
+    }
     setSaving(true);
     setSaved(false);
     setMessage(null);
@@ -141,9 +169,12 @@ export function PlaceDetailScreen({
       const updated = await api.updatePlace(place.id, {
         rating: visited ? rating : wasVisited ? 0 : place.rating, status, note: note.trim() || null, visited,
         visit_verdict: visited ? visitVerdict : null, visit_note: visited ? visitNote.trim() || null : null,
+        // 비워 두면 서버가 오늘로 채운다. 직접 넣은 날짜만 그대로 보낸다.
+        visited_at: visited ? normalizeVisitDate(visitDate) : null,
       });
       setRating(updated.rating);
       setVisitNote(updated.visit_note ?? '');
+      setVisitDate(visitDateText(updated.visited_at));
       onUpdated(updated);
       hapticLight('success');
       setSaved(true);
@@ -154,7 +185,7 @@ export function PlaceDetailScreen({
     } finally {
       setSaving(false);
     }
-  }, [api, note, onUpdated, place.id, place.rating, rating, saving, status, visitNote, visitVerdict, visited, wasVisited]);
+  }, [api, note, onUpdated, place.id, place.rating, rating, saving, status, visitDate, visitNote, visitVerdict, visited, wasVisited]);
 
   /** 저장하고 바로 나가기(뒤로 가기 확인창의 '저장하고 나가기'). */
   const saveAndLeave = useCallback(async () => {
@@ -281,6 +312,63 @@ export function PlaceDetailScreen({
     [deletePhoto, photoBusy],
   );
 
+  /** 방문 사진 한 장을 골라 바로 올린다(일반 사진과 따로 센다). */
+  const addVisitPhoto = useCallback(async () => {
+    if (visitPhotoBusy) return;
+    setVisitPhotoBusy(true);
+    setVisitPhotoMessage(null);
+    try {
+      const picked = await pickPlacePhoto(loadExpoImagePicker());
+      if (!picked) return;
+      const result = await api.addPlacePhoto(place.id, {
+        data_base64: picked.base64,
+        mime: picked.mime,
+        width: picked.width,
+        height: picked.height,
+        kind: 'visit',
+      });
+      const next = result.visit_photos ?? [];
+      setVisitPhotos(next);
+      onUpdated({ ...place, visit_photos: next, visit_photo_count: next.length });
+    } catch (error) {
+      setVisitPhotoMessage(error instanceof PhotoPickError ? error.message : toUserMessage(error));
+    } finally {
+      setVisitPhotoBusy(false);
+    }
+  }, [api, onUpdated, place, visitPhotoBusy]);
+
+  const deleteVisitPhoto = useCallback(
+    async (photo: PlacePhoto) => {
+      if (visitPhotoBusy) return;
+      setVisitPhotoBusy(true);
+      setVisitPhotoMessage(null);
+      try {
+        const result = await api.deletePlacePhoto(place.id, photo.id);
+        const next = result.visit_photos ?? [];
+        setVisitPhotos(next);
+        onUpdated({ ...place, visit_photos: next, visit_photo_count: next.length });
+      } catch (error) {
+        setVisitPhotoMessage(toUserMessage(error));
+      } finally {
+        setVisitPhotoBusy(false);
+      }
+    },
+    [api, onUpdated, place, visitPhotoBusy],
+  );
+
+  const removeVisitPhoto = useCallback(
+    (photo: PlacePhoto) => {
+      if (visitPhotoBusy) return;
+      confirmAction({
+        title: '이 방문 사진을 지울까요?',
+        message: '되돌릴 수 없어요. 다시 보여 주려면 사진을 새로 올려야 해요.',
+        confirmLabel: '지우기',
+        onConfirm: () => void deleteVisitPhoto(photo),
+      });
+    },
+    [deleteVisitPhoto, visitPhotoBusy],
+  );
+
   const confirmDelete = useCallback(() => {
     Alert.alert('장소를 지울까요?', `${place.name} 을(를) 내 지도에서 지웁니다.`, [
       { text: '취소', style: 'cancel' },
@@ -336,9 +424,11 @@ export function PlaceDetailScreen({
         <Text style={styles.headerTitle} numberOfLines={1}>
           {place.name}
         </Text>
-        <PressableScale hitSlop={8} accessibilityRole="button" accessibilityLabel="삭제" onPress={confirmDelete} style={styles.back}>
-          {deleting ? <ActivityIndicator size="small" color={colors.danger} /> : <Ionicons name="trash-outline" size={19} color={colors.danger} />}
-        </PressableScale>
+        {readOnly ? <View style={styles.back} /> : (
+          <PressableScale hitSlop={8} accessibilityRole="button" accessibilityLabel="삭제" onPress={confirmDelete} style={styles.back}>
+            {deleting ? <ActivityIndicator size="small" color={colors.danger} /> : <Ionicons name="trash-outline" size={19} color={colors.danger} />}
+          </PressableScale>
+        )}
       </View>
 
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + 110 }]}>
@@ -357,7 +447,7 @@ export function PlaceDetailScreen({
                 accessibilityRole="button"
                 accessibilityLabel={`카테고리 ${place.category}, 눌러서 바꾸기`}
                 accessibilityState={{ expanded: categoryOpen }}
-                onPress={() => setCategoryOpen((open) => !open)}
+                onPress={() => { if (!readOnly) setCategoryOpen((open) => !open); }}
                 style={styles.categoryChip}
               >
                 <Ionicons name={categoryIcon(place.category)} size={12} color={colors.inkSoft} />
@@ -396,36 +486,58 @@ export function PlaceDetailScreen({
           </View>
         ) : null}
 
-        <View style={styles.routeRow}>
-            {routeLinks ? (
-              <PressableScale accessibilityRole="button" onPress={() => void openWithRouteProvider(openRoute)}
-                containerStyle={styles.routeSlot} style={[styles.routeButton, styles.routePrimary]}>
-                <Ionicons name="navigate-outline" size={18} color={colors.onPrimary} />
-                <Text style={[styles.routeText, styles.routePrimaryText]}>길찾기</Text>
-              </PressableScale>
-            ) : null}
-            {phone ? (
-              <PressableScale accessibilityRole="link" accessibilityLabel={`${phone} 전화 걸기`}
-                onPress={() => void Linking.openURL(`tel:${phone.replace(/[^+0-9]/g, '')}`).catch(() => {
-                  Alert.alert('전화 앱을 열지 못했어요', phone);
-                })}
-                containerStyle={styles.routeSlot} style={styles.routeButton}
-              >
-                <Ionicons name="call-outline" size={17} color={colors.ink} />
-                <Text style={styles.routeText}>전화</Text>
-              </PressableScale>
-            ) : null}
-            <PressableScale accessibilityRole="link" accessibilityLabel={food ? '네이버에서 사진·메뉴 보기' : '네이버지도에서 매장 정보 보기'}
-              onPress={() => void openRouteLink(naverPlaceLink(place, food ? 'menu' : 'home'), Linking).catch(() => {
-                Alert.alert('네이버지도를 열지 못했어요');
-              })}
-              containerStyle={styles.routeSlot} style={styles.routeButton}>
-              <Ionicons name="storefront-outline" size={17} color={colors.ink} />
-              <Text style={styles.routeText}>{food ? '사진·메뉴' : '매장 정보'}</Text>
-            </PressableScale>
+        {/* 원터치 길찾기: 지도 앱 세 가지를 나란히 두고 한 번에 연다(없으면 스토어·웹). */}
+        {routeLinks ? (
+          <View style={styles.routeRow} accessibilityLabel="길찾기 앱 고르기">
+            {ROUTE_PROVIDERS.map((item) => {
+              const link = routeLinks[item.provider];
+              if (!link) return null;
+              return (
+                <PressableScale key={item.provider} accessibilityRole="button"
+                  accessibilityLabel={`${item.label}로 길찾기`}
+                  onPress={() => void openRoute(item.provider)}
+                  containerStyle={styles.routeSlot} style={[styles.routeButton, styles.routePrimary]}>
+                  <Ionicons name={item.icon} size={17} color={colors.onPrimary} />
+                  <Text style={[styles.routeText, styles.routePrimaryText]}>{item.label}</Text>
+                </PressableScale>
+              );
+            })}
           </View>
+        ) : null}
+        {routeLinks ? <Text style={styles.routeHint}>앱이 없으면 스토어나 웹 지도로 열려요.</Text> : null}
 
-        <Button label="폴더에 담기" icon="folder-outline" variant="secondary" onPress={onOpenPlaceFolders} />
+        <View style={styles.routeRow}>
+          {phone ? (
+            <PressableScale accessibilityRole="link" accessibilityLabel={`${phone} 전화 걸기`}
+              onPress={() => void Linking.openURL(`tel:${phone.replace(/[^+0-9]/g, '')}`).catch(() => {
+                Alert.alert('전화 앱을 열지 못했어요', phone);
+              })}
+              containerStyle={styles.routeSlot} style={styles.routeButton}
+            >
+              <Ionicons name="call-outline" size={17} color={colors.ink} />
+              <Text style={styles.routeText}>전화</Text>
+            </PressableScale>
+          ) : null}
+          <PressableScale accessibilityRole="link" accessibilityLabel={food ? '네이버에서 사진·메뉴 보기' : '네이버지도에서 매장 정보 보기'}
+            onPress={() => void openRouteLink(naverPlaceLink(place, food ? 'menu' : 'home'), Linking).catch(() => {
+              Alert.alert('네이버지도를 열지 못했어요');
+            })}
+            containerStyle={styles.routeSlot} style={styles.routeButton}>
+            <Ionicons name="storefront-outline" size={17} color={colors.ink} />
+            <Text style={styles.routeText}>{food ? '사진·메뉴' : '매장 정보'}</Text>
+          </PressableScale>
+        </View>
+
+        {/* 원본 게시물은 상세 위쪽에 두어 한눈에 다시 열 수 있게 한다. */}
+        <PublicPlaceSource url={place.source_url} />
+        {place.source_url && showOriginalPost(place.source_url, place.source_platform) ? (
+          <View style={styles.sourceSection}>
+            <Text accessibilityRole="header" style={styles.sectionTitle}>원본 게시물</Text>
+            <SourcePostCard url={place.source_url} platform={place.source_platform} />
+          </View>
+        ) : null}
+
+        {readOnly ? null : <Button label="폴더에 담기" icon="folder-outline" variant="secondary" onPress={onOpenPlaceFolders} />}
 
         <View style={styles.card}>
           <PhotoMemoField
@@ -436,8 +548,9 @@ export function PlaceDetailScreen({
             showNote={false}
             largePhotos
             onAdd={() => void addPhoto()}
-            onRemoveSaved={removePhoto}
+            onRemoveSaved={readOnly ? undefined : removePhoto}
             picking={photoBusy}
+            addDisabled={readOnly}
             hint={photoMessage}
           />
         </View>
@@ -458,31 +571,45 @@ export function PlaceDetailScreen({
           <Text style={styles.coord}>지도에서 대략적인 위치를 보여줘요.</Text>
         ) : null}
 
-        <PublicPlaceSource url={place.source_url} />
-        {place.source_url && showOriginalPost(place.source_url, place.source_platform)
-          ? <SourcePostCard url={place.source_url} platform={place.source_platform} /> : null}
-
         <View style={styles.card}>
           <Text style={styles.sectionTitle}>내 기록</Text>
           <PressableScale
             accessibilityRole="button"
-            accessibilityState={{ selected: visited, disabled: saving }}
-            disabled={saving}
-            onPress={() => setVisited((current) => !current)}
+            accessibilityState={{ selected: visited, disabled: saving || readOnly }}
+            disabled={saving || readOnly}
+            onPress={() => setVisited((current) => {
+              const next = !current;
+              // 처음 켤 때 오늘 날짜를 채워 두되, 직접 고칠 수 있다.
+              if (next && !visitDate) setVisitDate(todayVisitDate());
+              return next;
+            })}
             style={[styles.statusChip, visited ? styles.statusChipOn : null]}
           >
             <Text style={[styles.statusText, visited ? styles.statusTextOn : null]}>{visited ? '다녀옴' : '다녀왔어요'}</Text>
           </PressableScale>
           {visited ? (
             <FadeView rise={3}>
+              <View style={styles.verdictRow} accessibilityLabel="다녀온 느낌 고르기">
+                {VERDICT_OPTIONS.map((option) => {
+                  const on = visitVerdict === option.value;
+                  return (
+                    <PressableScale key={option.value} accessibilityRole="button"
+                      accessibilityState={{ selected: on, disabled: saving || readOnly }} disabled={saving || readOnly}
+                      onPress={() => setVisitVerdict(on ? null : option.value)}
+                      style={[styles.verdictChip, on ? styles.verdictChipOn : null]}>
+                      <Text style={[styles.verdictText, on ? styles.verdictTextOn : null]}>{option.label}</Text>
+                    </PressableScale>
+                  );
+                })}
+              </View>
               <View style={styles.stars}>
                 {[1, 2, 3, 4, 5].map((value) => (
                   <PressableScale
                     key={value}
                     accessibilityRole="button"
                     accessibilityLabel={`별점 ${value}`}
-                    accessibilityState={{ selected: value === rating, disabled: saving }}
-                    disabled={saving}
+                    accessibilityState={{ selected: value === rating, disabled: saving || readOnly }}
+                    disabled={saving || readOnly}
                     onPress={() => setRating(rating === value ? 0 : value)}
                     hitSlop={{ top: 8, bottom: 8 }}
                   >
@@ -496,8 +623,31 @@ export function PlaceDetailScreen({
                 <Text style={styles.ratingHint}>{rating > 0 ? `${rating}점` : '아직 평가 전'}</Text>
               </View>
 
+              <View style={styles.visitDateRow}>
+                <View style={styles.visitDateField}>
+                  <Field label="방문 날짜" value={visitDate} onChangeText={setVisitDate}
+                    placeholder="2026-12-05" maxLength={10} editable={!saving && !readOnly}
+                    hint="비워 두면 오늘로 저장해요." />
+                </View>
+                <Button label="오늘" size="sm" variant="secondary" disabled={saving || readOnly}
+                  onPress={() => setVisitDate(todayVisitDate())} />
+              </View>
+              <PhotoMemoField
+                photos={visitPhotos}
+                baseUrl={api.baseUrl}
+                note=""
+                onChangeNote={() => undefined}
+                showNote={false}
+                label="방문 사진"
+                onAdd={() => void addVisitPhoto()}
+                onRemoveSaved={readOnly ? undefined : removeVisitPhoto}
+                picking={visitPhotoBusy}
+                addDisabled={readOnly}
+                hint={visitPhotoMessage}
+              />
+
               <Field label="한줄평" value={visitNote} onChangeText={setVisitNote}
-                placeholder="방문한 느낌을 남겨보세요" maxLength={120} editable={!saving} />
+                placeholder="방문한 느낌을 남겨보세요" maxLength={120} editable={!saving && !readOnly} />
             </FadeView>
           ) : null}
           <Field
@@ -507,6 +657,7 @@ export function PlaceDetailScreen({
             placeholder="기억할 내용을 적어보세요"
             multiline
             maxLength={200}
+            editable={!readOnly}
           />
           {message ? (
             <FadeView rise={2} replayKey={message}>
@@ -518,7 +669,7 @@ export function PlaceDetailScreen({
               <Text accessibilityLiveRegion="polite" style={styles.savedFeedback}>내 기록에 반영했어요.</Text>
             </FadeView>
           ) : null}
-          {dirty || saving ? <Button label="기록 저장" onPress={() => void save()}
+          {!readOnly && (dirty || saving) ? <Button label="기록 저장" onPress={() => void save()}
             loading={saving} disabled={saving} size="sm" /> : null}
         </View>
 
@@ -529,14 +680,20 @@ export function PlaceDetailScreen({
             <Ionicons name={managementOpen ? 'chevron-up' : 'chevron-down'} size={18} color={colors.inkSoft} />
           </PressableScale>
           {managementOpen ? <>
-            <Button label="위치 수정" icon="create-outline" variant="ghost" onPress={() => setLocationOpen(true)} />
+            {readOnly ? null : (
+              <Button label="위치 수정" icon="create-outline" variant="ghost" onPress={() => setLocationOpen(true)} />
+            )}
             {routeLinks ? <Button label="길찾기 앱 변경" variant="ghost" onPress={() => void openWithRouteProvider(openRoute, true)} /> : null}
-            <View style={styles.locationHead}>
-              <Text style={styles.sectionTitle}>태그</Text>
-              {tagSaving ? <ActivityIndicator size="small" color={colors.inkFaint} /> : null}
-            </View>
-            <TagEditor vocabulary={tagVocabulary} selected={tags}
-              onChange={(next) => void saveTags(next)} hint={tagMessage ?? undefined} />
+            {readOnly ? null : (
+              <>
+                <View style={styles.locationHead}>
+                  <Text style={styles.sectionTitle}>태그</Text>
+                  {tagSaving ? <ActivityIndicator size="small" color={colors.inkFaint} /> : null}
+                </View>
+                <TagEditor vocabulary={tagVocabulary} selected={tags}
+                  onChange={(next) => void saveTags(next)} hint={tagMessage ?? undefined} />
+              </>
+            )}
           </> : null}
         </View>
 
@@ -663,6 +820,18 @@ const styles = StyleSheet.create({
   },
   sectionTitle: { ...typography.subtitle, color: colors.ink },
   stars: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  verdictRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  verdictChip: {
+    minHeight: 38, paddingHorizontal: 14, paddingVertical: 8, borderRadius: radius.pill,
+    backgroundColor: colors.surface, justifyContent: 'center',
+  },
+  verdictChipOn: { backgroundColor: colors.peanutSoft },
+  verdictText: { ...typography.small, color: colors.inkSoft, fontWeight: '600' },
+  verdictTextOn: { color: colors.peanutDeep, fontWeight: '800' },
+  visitDateRow: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.sm },
+  visitDateField: { flex: 1 },
+  sourceSection: { gap: spacing.xs },
+  routeHint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
   ratingHint: { ...typography.micro, color: colors.inkFaint, marginLeft: 4, fontWeight: '400' },
   statusChip: {
     minHeight: 44,
@@ -701,6 +870,7 @@ const styles = StyleSheet.create({
   routePressed: { opacity: 0.8 },
   routeText: { ...typography.small, color: colors.ink, fontWeight: '600' },
   routePrimary: { backgroundColor: colors.primary },
+  routeSecondary: { backgroundColor: colors.surface },
   routePrimaryText: { color: colors.onPrimary },
   affiliateRow: {
     flexDirection: 'row',

@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import type { Place } from '../api/types';
 import { PressableScale } from './PressableScale';
 import { colors, radius, spacing, typography } from '../theme';
+import { visitDateLabel } from '../utils/visitRecord';
 import { formatPrice } from '../utils/shareInput';
 import { cardMemo, photoUri, primaryPhoto } from '../utils/photos';
 import { distanceBadge } from '../utils/nearSort';
@@ -99,7 +100,7 @@ export function PlaceCard({ place, onPress, baseUrl = '' }: PlaceCardProps) {
         </View>
         <View style={[styles.status, place.status === 'visited' ? styles.statusVisited : null]}>
           <Text style={[styles.statusText, place.status === 'visited' ? styles.statusTextVisited : null]}>
-            {place.status === 'visited' ? '다녀온 곳' : '가고 싶은 곳'}
+            {place.status === 'visited' ? ['다녀온 곳', visitDateLabel(place.visited_at)].filter(Boolean).join(' · ') : '가고 싶은 곳'}
           </Text>
         </View>
       </View>

@@ -15,7 +15,9 @@ import { Ionicons } from '@expo/vector-icons';
 
 import type { ApiClient } from '../api/client';
 import { toUserMessage } from '../api/client';
-import type { Category, MapFolder, MapFolderItem, Place, PlacePayload, PlaceSearchItem } from '../api/types';
+import type {
+  Category, MapFolder, MapFolderItem, MultiExtractItem, Place, PlacePayload, PlaceSearchItem,
+} from '../api/types';
 import { Button } from '../components/Button';
 import { OperationStatus } from '../components/OperationStatus';
 import { CoordinatePreviewMap } from '../components/CoordinatePreviewMap';
@@ -29,7 +31,7 @@ import { SourceBadge, sourcePlatformIcon } from '../components/SourceBadge';
 import { SourcePostCard } from '../components/SourcePostCard';
 import { AISummaryCard } from '../components/AISummaryCard';
 import { TagEditor } from '../components/TagEditor';
-import { colors, layout, radius, spacing, touchSize, typography } from '../theme';
+import { colors, folderColorValue, layout, radius, spacing, touchSize, typography } from '../theme';
 import type { ShareReceiverState } from '../hooks/useShareReceiver';
 import type { AnalysisAlertPermission } from '../services/analysisNotificationsNative';
 import { useMotionSettings } from '../hooks/useMotionSettings';
@@ -63,6 +65,7 @@ import { fieldEvidence, reviewSummary, type EvidenceState } from '../utils/evide
 import { planFeedback } from '../utils/feedback';
 import { SAVE_LABELS } from '../utils/savePath';
 import { summaryToNote } from '../utils/aiSummary';
+import { looksLikeMultiPlace, multiPlaceSourceText } from '../utils/multiPlace';
 import { confirmAction } from '../utils/confirmAction';
 import { useAndroidBack } from '../hooks/useAndroidBack';
 import { milestoneForSave, type SaveMilestone } from '../utils/milestones';
@@ -154,6 +157,14 @@ export function ShareConfirmScreen({
   const [savedFolders, setSavedFolders] = useState<MapFolder<MapFolderItem>[] | null>(null);
   const [folderBusy, setFolderBusy] = useState(false);
   const [savedFolderName, setSavedFolderName] = useState<string | null>(null);
+  // 접수 단계에서 바로 고르는 폴더(공유 시트에서 고른 폴더가 있으면 미리 선택).
+  const [folderChoices, setFolderChoices] = useState<MapFolder<MapFolderItem>[]>([]);
+  const [chosenFolderId, setChosenFolderId] = useState<string | null>(state.folderId ?? null);
+  // 한 게시물의 여러 장소(체크해서 한 번에 담기).
+  const [multiItems, setMultiItems] = useState<MultiExtractItem[] | null>(null);
+  const [multiSelected, setMultiSelected] = useState<Record<number, boolean>>({});
+  const [multiBusy, setMultiBusy] = useState(false);
+  const [multiError, setMultiError] = useState<string | null>(null);
   const [manualRequested, setManualEntry] = useState(false);
   const manualEntry = !captionOpen && (failed || manualRequested);
   const searchGeneration = useRef(0);
@@ -191,6 +202,18 @@ export function ShareConfirmScreen({
   const say = useCallback((text: string | null, tone: NoticeTone = 'info') => {
     setNotice(text ? { text, tone } : null);
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    void api.listFolders().then(({ items }) => {
+      if (!active) return;
+      setFolderChoices(items);
+      setChosenFolderId((current) => current && items.some((item) => item.id === current) ? current : null);
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [api]);
+
+  const chosenFolder = folderChoices.find((item) => item.id === chosenFolderId) ?? null;
 
   const candidateFeedback = planFeedback('candidate', {
     userEnabled: motion.ready && motion.userEnabled,
@@ -280,6 +303,11 @@ export function ShareConfirmScreen({
   const coords = readCoordinate(values.latText, values.lngText);
   const payloadUrl = state.payload?.url ?? null;
   const platform = state.extract?.source_platform ?? state.payload?.platform ?? null;
+  // 여러 곳이 적힌 글인지 먼저 가늠해 '여러 곳 담기'를 필요할 때만 보여 준다.
+  const multiText = multiPlaceSourceText(
+    state.payload?.caption, state.payload?.sharedText, state.extract?.draft.source_text,
+  );
+  const mayBeMulti = looksLikeMultiPlace(multiText);
   const confidencePercent = Math.round((state.extract?.confidence ?? 0) * 100);
   const captionNudge = needsCaptionForExtract(state.extract) && !state.needsCaption;
   const hasRecoveryLocation = selectedOptionKey?.startsWith('search-') && values.coordAccuracy === 'exact';
@@ -640,6 +668,15 @@ export function ShareConfirmScreen({
     try {
       const created = onSaveDraft ? await onSaveDraft(built.payload) : await api.createPlace(built.payload);
       const place = await uploadPendingPhotos(created);
+      // 접수 단계에서 고른 폴더에 바로 담는다(서버가 이미 담았으면 중복 없이 지나간다).
+      if (chosenFolderId) {
+        try {
+          await api.addFolderPlaces(chosenFolderId, { place_id: place.id });
+          setSavedFolderName(chosenFolder?.title ?? null);
+        } catch {
+          say('장소는 저장했지만 폴더에 담지 못했어요. 상세에서 다시 담아 주세요.', 'warn');
+        }
+      }
       guard.succeed(key);
       setSavedPlace(place);
       // 저장이 실제로 끝난 순간에만 울린다(실패·중복 차단에는 진동 없음).
@@ -660,6 +697,8 @@ export function ShareConfirmScreen({
     }
   }, [
     api,
+    chosenFolder,
+    chosenFolderId,
     draftKey,
     duplicate,
     duplicateDismissed,
@@ -733,6 +772,68 @@ export function ShareConfirmScreen({
       setAttaching(false);
     }
   }, [api, attaching, duplicate, onChanged, payloadUrl, say, state.extract, state.payload, uploadPendingPhotos, values.note]);
+
+  /** 한 게시물에서 여러 장소를 찾아 체크 목록으로 보여 준다. */
+  const openMulti = useCallback(async () => {
+    if (multiBusy || savedPlace) return;
+    setMultiBusy(true);
+    setMultiError(null);
+    try {
+      const response = await api.extractMany({ url: payloadUrl, text: multiText, limit: 8 });
+      if (response.items.length < 2) {
+        say('이 글에서는 한 곳만 찾았어요. 아래에서 그대로 저장해 주세요.', 'info');
+        setMultiItems(null);
+        return;
+      }
+      setMultiItems(response.items);
+      setMultiSelected(Object.fromEntries(response.items.map((_, index) => [index, true])));
+    } catch (error) {
+      setMultiError(toUserMessage(error));
+    } finally {
+      setMultiBusy(false);
+    }
+  }, [api, multiBusy, multiText, payloadUrl, savedPlace, say]);
+
+  /** 체크한 장소만 한 번에 담는다(고른 폴더에 함께 넣는다). */
+  const saveMulti = useCallback(async () => {
+    if (!multiItems || multiBusy) return;
+    const picked = multiItems.filter((_, index) => multiSelected[index]);
+    if (!picked.length) {
+      setMultiError('담을 장소를 하나 이상 골라 주세요.');
+      return;
+    }
+    setMultiBusy(true);
+    setMultiError(null);
+    try {
+      const built = picked.map((item) => buildPlacePayload(formValuesFromDraft(item.draft), {
+        sourceUrl: payloadUrl,
+        sourceText: state.payload?.caption || state.payload?.sharedText || item.draft.source_text || null,
+        sourcePlatform: platform,
+      }));
+      const failedBuild = built.find((item) => !item.ok);
+      if (failedBuild && !failedBuild.ok) {
+        setMultiError(failedBuild.message);
+        return;
+      }
+      const payloads = built.flatMap((item) => (item.ok ? [item.payload] : []));
+      const response = await api.createPlacesBatch(payloads.map((place) => ({ place })), { skipExisting: true });
+      if (chosenFolderId && response.created.length) {
+        await api.addFolderPlaces(chosenFolderId, response.created.map((place) => place.id));
+      }
+      void haptic('success');
+      say(
+        `${response.count}곳을 담았어요${chosenFolder ? ` · ${chosenFolder.title}` : ''}` +
+          (response.skipped_count ? ` (${response.skipped_count}곳은 이미 있어요)` : ''),
+        'info',
+      );
+      setMultiItems(null);
+      onChanged?.();
+    } catch (error) {
+      setMultiError(toUserMessage(error));
+    } finally {
+      setMultiBusy(false);
+    }
+  }, [api, chosenFolder, chosenFolderId, multiBusy, multiItems, multiSelected, onChanged, payloadUrl, platform, say, state.payload]);
 
   const sourceText = payloadUrl ?? state.payload?.caption.slice(0, 120) ?? '공유한 내용';
   const compactReview = state.stage === 'ready' && showDraft && !savedPlace && !editReview && !manualEntry && !captionOpen
@@ -839,6 +940,75 @@ export function ShareConfirmScreen({
             </Text>
           ) : null}
         </View> : null}
+
+        {/* 접수 단계에서 저장할 폴더를 바로 고른다(저장 뒤 폴더에 담기). */}
+        {!savedPlace && !failedLookup && folderChoices.length > 0 ? (
+          <View style={styles.card}>
+            <View style={styles.sectionHead}>
+              <Text style={styles.sectionTitle}>어디에 담을까요?</Text>
+              <Text style={styles.sectionHint}>안 골라도 내 지도에 저장돼요.</Text>
+            </View>
+            <View style={styles.folderChips} accessibilityLabel="저장할 폴더 고르기">
+              <PressableScale accessibilityRole="button" accessibilityState={{ selected: !chosenFolderId }}
+                onPress={() => setChosenFolderId(null)}
+                style={[styles.folderChip, !chosenFolderId ? styles.folderChipOn : null]}>
+                <Text style={[styles.folderChipText, !chosenFolderId ? styles.folderChipTextOn : null]}>폴더 없이</Text>
+              </PressableScale>
+              {folderChoices.map((folder) => {
+                const on = chosenFolderId === folder.id;
+                return (
+                  <PressableScale key={folder.id} accessibilityRole="button"
+                    accessibilityState={{ selected: on }}
+                    accessibilityLabel={`${folder.title} 폴더${folder.role === 'editor' ? ', 함께 담는 폴더' : ''}`}
+                    onPress={() => setChosenFolderId(on ? null : folder.id)}
+                    style={[styles.folderChip, on ? styles.folderChipOn : null]}>
+                    <View style={[styles.folderDot, { backgroundColor: folderColorValue(folder.color) ?? colors.inkFaint }]} />
+                    <Text style={[styles.folderChipText, on ? styles.folderChipTextOn : null]} numberOfLines={1}>
+                      {folder.title}
+                    </Text>
+                  </PressableScale>
+                );
+              })}
+            </View>
+          </View>
+        ) : null}
+
+        {/* 한 게시물에 여러 장소가 있으면 체크해 한 번에 담는다. */}
+        {!savedPlace && !failedLookup && mayBeMulti ? (
+          multiItems ? (
+            <View style={styles.card}>
+              <View style={styles.sectionHead}>
+                <Text style={styles.sectionTitle}>여러 곳이 보여요</Text>
+                <Text style={styles.sectionHint}>담을 곳만 체크해 주세요.</Text>
+              </View>
+              {multiItems.map((item, index) => {
+                const on = Boolean(multiSelected[index]);
+                return (
+                  <PressableScale key={`${item.draft.name}:${index}`} accessibilityRole="checkbox"
+                    accessibilityState={{ checked: on }} accessibilityLabel={item.draft.name}
+                    onPress={() => setMultiSelected((current) => ({ ...current, [index]: !on }))}
+                    style={[styles.multiRow, on ? styles.multiRowOn : null]}>
+                    <Ionicons name={on ? 'checkbox' : 'square-outline'} size={21}
+                      color={on ? colors.peanutDeep : colors.inkFaint} />
+                    <View style={styles.multiText}>
+                      <Text style={styles.multiName} numberOfLines={1}>{item.draft.name}</Text>
+                      <Text style={styles.multiMeta} numberOfLines={1}>
+                        {[item.draft.region, item.draft.address].filter(Boolean).join(' · ') || '위치 확인 필요'}
+                      </Text>
+                    </View>
+                  </PressableScale>
+                );
+              })}
+              {multiError ? <Text accessibilityLiveRegion="polite" style={styles.errorInline}>{multiError}</Text> : null}
+              <Button label={`선택한 ${Object.values(multiSelected).filter(Boolean).length}곳 담기`}
+                loading={multiBusy} onPress={() => void saveMulti()} />
+              <Button label="취소" variant="ghost" size="sm" disabled={multiBusy} onPress={() => setMultiItems(null)} />
+            </View>
+          ) : (
+            <Button label="이 글에서 여러 곳 담기" icon="list-outline" variant="secondary"
+              loading={multiBusy} onPress={() => void openMulti()} />
+          )
+        ) : null}
 
         {compactReview && coords.state === 'ok' ? (
           <FadeView style={[styles.card, styles.savedCard]} replayKey={values.name}>
@@ -1450,6 +1620,23 @@ const styles = StyleSheet.create({
   coreHeadRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   sectionTitle: { ...typography.heading, color: colors.ink },
   sectionHint: { ...typography.small, color: colors.inkFaint, fontWeight: '400' },
+  folderChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  folderChip: {
+    minHeight: 38, maxWidth: '100%', flexDirection: 'row', alignItems: 'center', gap: 6,
+    paddingHorizontal: 13, paddingVertical: 8, borderRadius: radius.pill, backgroundColor: colors.surface,
+  },
+  folderChipOn: { backgroundColor: colors.peanutSoft },
+  folderChipText: { ...typography.small, color: colors.inkSoft, fontWeight: '600', flexShrink: 1 },
+  folderChipTextOn: { color: colors.peanutDeep, fontWeight: '800' },
+  folderDot: { width: 8, height: 8, borderRadius: 4 },
+  multiRow: {
+    minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: spacing.sm,
+    paddingHorizontal: spacing.sm, paddingVertical: spacing.sm, borderRadius: radius.md, backgroundColor: colors.surface,
+  },
+  multiRowOn: { backgroundColor: colors.peanutSoft },
+  multiText: { flex: 1, gap: 1 },
+  multiName: { ...typography.small, color: colors.ink, fontWeight: '700' },
+  multiMeta: { ...typography.micro, color: colors.inkSoft, fontWeight: '400' },
   sourceRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   sourceText: { ...typography.small, color: colors.inkSoft, flex: 1 },
   captionPreview: { ...typography.small, color: colors.inkFaint, lineHeight: 19 },

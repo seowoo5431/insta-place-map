@@ -82,6 +82,13 @@ Content-Type: `application/json; charset=utf-8`
       "label": "네이버지도",
       "app": "nmap://route/public?dlat=37.5445&dlng=127.0557&dname=%EC%96%B4%EB%8B%88%EC%96%B8%20%EC%84%B1%EC%88%98&appname=com.seowoo.pinmap",
       "web": "https://map.naver.com/p/directions/-/127.0557,37.5445,%EC%96%B4%EB%8B%88%EC%96%B8%20%EC%84%B1%EC%88%98,,/-/transit"
+    },
+    "tmap": {
+      "provider": "tmap",
+      "label": "티맵",
+      "app": "tmap://route?goalx=127.0557&goaly=37.5445&goalname=%EC%96%B4%EB%8B%88%EC%96%B8%20%EC%84%B1%EC%88%98",
+      "web": "https://play.google.com/store/apps/details?id=com.skt.tmap.ku",
+      "ios_store": "https://apps.apple.com/kr/app/id431589174"
     }
   },
   "affiliate": {
@@ -107,8 +114,11 @@ Content-Type: `application/json; charset=utf-8`
 - `coord_accuracy` ∈ `exact`(프로바이더가 찾은 상호 단위 좌표) | `approx`(동네 중심) | `manual`(사용자 보정)
 - `station`은 캡션에서 찾은 가까운 역(선택). 예: `2호선 성수역 3번 출구`
 - `has_coords`, `coord_label`은 서버가 붙여 주는 파생 필드
-- `route_links`는 카카오맵·네이버지도 길찾기 링크(issue #13)다. 좌표가 없으면 `null`이다.
-  `app`은 지도 앱 스킴, `web`은 앱이 없을 때 열 웹 주소다.
+- `route_links`는 카카오맵·네이버지도·티맵 길찾기 링크(issue #13)다. 좌표가 없으면 `null`이다.
+  `app`은 지도 앱 스킴, `web`은 앱이 없을 때 열 주소(웹 또는 스토어)다. 티맵은 공개 웹 길찾기가 없어
+  `web`(플레이스토어)과 `ios_store`(앱스토어)를 함께 준다.
+- `visit_photos[]`·`visit_photo_count`는 `다녀왔어요` 기록 사진(kind=`visit`)이다. `photos[]`(일반 사진)와 섞이지 않는다.
+- `folder_id`·`folder_title`·`folder_color`는 목록·상세에서 그 장소가 담긴 첫 폴더다. 앱은 지도 핀 색에 쓴다.
 - `affiliate`는 예약 제휴 링크(issue #13)다. 서버에 제휴 설정이 없으면 `null`이고, 있을 때는
   항상 `disclosure: "제휴"`를 붙인다(클라이언트는 `rel="sponsored noopener"`로 연다).
 - `canonical_place_key`는 같은 가게를 여러 사용자가 저장해도 한 줄로 집계하기 위한 키다.
@@ -464,8 +474,12 @@ curl "http://127.0.0.1:8000/api/recommendations?mood=sweet&limit=2"
 
 `POST /api/place-analysis-jobs`로 링크를 접수하고 `GET /api/place-analysis-jobs/{id}`로 결과를 조회한다. 지도 제공자가 이름·주소·정확한 좌표를 확인한 단일 장소만 자동 저장한다. `manual_save: true` 요청은 사용자 확인 뒤에 저장한다.
 
+- `folder_id`(선택)를 함께 보내면 공유 시트에서 고른 폴더를 기억한다. 자동 저장과 `…/save` 모두 그 폴더에 장소를 담고, 저장 응답에는 `folder: {id, title, color}`가 붙는다.
+- `POST /api/places/extract-many` `{url?, text?, limit?}`는 한 게시물을 번호·불릿·주소 줄로 나눠 장소 후보 여러 개를 돌려준다. 응답 `{items: [{draft, confidence, warnings, needs_review}], count, reason, source_platform, source_url}`. 후보가 2곳 미만이면 `reason: "single"`이다. 네트워크·AI 보완 없이 규칙만 쓰며, 앱은 체크한 후보만 `POST /api/places/batch`로 한 번에 담는다.
+
 - `POST /api/place-analysis-jobs/ios-share/registration`은 로그인된 iOS 앱에서 `{"push_token": "ExpoPushToken[…]"}` 또는 `{"push_token": null}`을 받고 `{"credential": "…"}`을 돌려준다. 공유 전용 토큰은 30일 동안 유효하고 일반 API에서는 사용할 수 없다.
-- `POST /api/place-analysis-jobs/ios-share`는 공유 전용 Bearer 토큰과 `url`, `text`, `idempotency_key`를 받는다. 신규 접수는 202, 중복은 200이고 본문은 `{"job_id": "paj_…"}`이다. 알림은 기기의 Expo 토큰이 있을 때 대기열에 기록되며, 저장 여부에 따라 다른 문구를 보낸다. 알림에는 공유 문구와 장소명이 들어가지 않는다.
+- `GET /api/place-analysis-jobs/ios-share/folders`는 공유 전용 Bearer 토큰으로 `{items: [{id, title, emoji, color}], total}`을 준다. iOS 공유 시트가 이 목록으로 폴더를 고르고, `ios-share` 접수 본문의 `folder_id`로 넘긴다.
+- `POST /api/place-analysis-jobs/ios-share`는 공유 전용 Bearer 토큰과 `url`, `text`, `idempotency_key`(선택 `folder_id`)를 받는다. 신규 접수는 202, 중복은 200이고 본문은 `{"job_id": "paj_…"}`이다. 알림은 기기의 Expo 토큰이 있을 때 대기열에 기록되며, 저장 여부에 따라 다른 문구를 보낸다. 알림에는 공유 문구와 장소명이 들어가지 않는다.
 
 - `result.signals.location_review_reason`은 게시물 주소나 동네가 지도 검색과 충돌하면 `address_conflict`, 지도 장소 ID가 충돌하면 `map_conflict`, 이름이 비슷한 지도 후보가 여러 곳이면 `multiple_matches`다. 분석 작업은 이 경우와 게시물 주소가 여럿인 경우를 `seek_text: true`로 남겨 직접 확인한다.
 
@@ -1074,18 +1088,23 @@ curl "http://127.0.0.1:8000/api/places/nearby?lat=37.5445&lng=127.0557&radius_m=
 
 ## 15-6. 장소 사진 — `POST /api/places/{id}/photos`
 
-음식·분위기 사진을 붙인다(base64, 장소당 5장, 한 장 2MB 이하). 응답에는 픽셀 대신
-추측하기 어려운 사진 id로 만든 `<img>` 주소만 담는다.
+음식·분위기 사진과 `다녀왔어요` 방문 사진을 붙인다(base64, 일반·방문 각각 장소당 5장, 한 장 2MB 이하).
+응답에는 픽셀 대신 추측하기 어려운 사진 id로 만든 `<img>` 주소만 담는다.
 
 ```json
-{ "data_base64": "iVBORw0KGgo…", "mime": "image/jpeg", "caption": "웨이팅 20분", "width": 1024, "height": 1024 }
+{ "data_base64": "iVBORw0KGgo…", "mime": "image/jpeg", "caption": "웨이팅 20분", "width": 1024, "height": 1024, "kind": "place" }
 ```
 
-- `POST /api/places/{id}/photos` → 201 `{photo, photos[], photo_count}`. 5장을 넘으면 `400 photo_limit`,
-  이미지 시그니처가 아니면 `400 unsupported_photo`, 2MB 초과는 `413 photo_too_large`.
+- `kind` ∈ `place`(기본, 음식·분위기) | `visit`(다녀왔어요 방문 사진).
+- `POST /api/places/{id}/photos` → 201 `{photo, photos[], photo_count, visit_photos[], visit_photo_count}`.
+  같은 kind에서 5장을 넘으면 `400 photo_limit`, 이미지 시그니처가 아니면 `400 unsupported_photo`,
+  2MB 초과는 `413 photo_too_large`.
 - `GET /api/photos/{photo_id}` → 이미지 원본(bytes). 사진 id를 아는 사람만 열 수 있다(공유 링크와 같은 방식).
-- `DELETE /api/places/{id}/photos/{photo_id}` → `{deleted, photos[], photo_count}`.
+- `DELETE /api/places/{id}/photos/{photo_id}` → `{deleted, photos[], photo_count, visit_photos[], visit_photo_count}`.
 - `Place.photos[]`·`photo_count`는 목록·상세·공유 지도 어디에서나 함께 온다.
+  `visit_photos[]`는 상세·폴더 상세에서 함께 온다.
+- 방문 날짜는 `PATCH /api/places/{id}`의 `visited_at`(`2026-11-30` 또는 ISO 문자열)로 저장한다.
+  다녀옴을 처음 켜고 날짜를 비우면 서버가 현재 시각으로 채운다.
 
 ## 15-7. 공유 핀 좋아요·한줄 코멘트 — `/api/collections/{slug}/places/{place_id}/…`
 
@@ -1334,20 +1353,23 @@ curl "http://127.0.0.1:8000/api/places/nearby?lat=37.5445&lng=127.0557&radius_m=
 
 | 메서드 | 경로 | 요청과 응답 |
 | --- | --- | --- |
-| GET | `/api/folders` | `{items, total}`. 폴더당 장소 미리보기 최대 3곳 |
-| POST | `/api/folders` | `{title, emoji?, place_ids?}` → 201, 폴더 상세 |
-| GET | `/api/folders/{id}` | 폴더 상세. `items`에 메모를 포함한 내 장소 전체 |
-| PATCH | `/api/folders/{id}` | `{title?, emoji?}` → 폴더 상세. `emoji: null`로 제거 |
-| DELETE | `/api/folders/{id}` | `{deleted: true, id}`. 내 지도에 저장한 장소는 유지 |
-| POST | `/api/folders/{id}/places` | `{place_ids: [...]}` 또는 `{place_id}` → 폴더 상세 |
+| GET | `/api/folders` | `{items, total}`. 내가 만든 폴더 + 초대받아 함께 편집하는 폴더. 미리보기 최대 3곳 |
+| POST | `/api/folders` | `{title, emoji?, color?, place_ids?}` → 201, 폴더 상세 |
+| GET | `/api/folders/{id}` | 폴더 상세. `items`에 메모를 포함한 내 장소 전체(남의 장소는 메모·방문 기록 제외) |
+| PATCH | `/api/folders/{id}` | `{title?, emoji?, color?}` → 폴더 상세. `emoji: null`로 제거. 함께 편집하는 사람은 이름·이모지·색만 바꿀 수 있고 `share_code`는 주인만 |
+| DELETE | `/api/folders/{id}` | `{deleted: true, id}`. 주인만. 내 지도에 저장한 장소는 유지 |
+| POST | `/api/folders/{id}/places` | `{place_ids: [...]}` 또는 `{place_id}` → 폴더 상세. 함께 편집하는 사람은 자기 장소를 담을 수 있다 |
 | DELETE | `/api/folders/{id}/places/{place_id}` | 폴더 상세. 장소는 유지 |
-| POST | `/api/folders/{id}/share` | `{share_code, share_url, deep_link, share_text, place_count, title, emoji}`. 기존 코드 재사용. 공유 문구에는 폴더 이름과 장소 수를 넣고, 이름 끝의 `폴더`는 반복하지 않는다. |
+| POST | `/api/folders/{id}/share` | `{share_code, share_url, deep_link, share_text, join_text, place_count, title, emoji, color}`. 기존 코드 재사용. 공유 문구에는 폴더 이름과 장소 수를 넣고, 이름 끝의 `폴더`는 반복하지 않는다. `join_text`는 같은 링크로 함께 담는다는 안내다. |
 | DELETE | `/api/folders/{id}/share` | 공유 폐기 후 폴더 상세. 기존 링크는 404 |
-| GET | `/api/shared-folders/{code}` | 공개 `{title, emoji, place_count, items, shared_by: null}` |
+| GET | `/api/shared-folders/{code}` | 공개 `{title, emoji, color, place_count, items, shared_by: null, role, joined, can_edit, member_count}` |
+| POST | `/api/shared-folders/{code}/join` | 로그인 필요. 초대 코드로 공동 편집 참여. 응답은 폴더 상세 + `{joined: true, role, message}`. 주인·이미 참여한 사람은 멱등 |
+| DELETE | `/api/shared-folders/{code}/join` | 공동 편집에서 나간다. `{left: true, removed}`. 폴더 주인은 `400 owner_cannot_leave` |
 | POST | `/api/shared-folders/{code}/import` | 로그인 필요. `{created_count, skipped_count, total, message, places}` |
 | GET | `/f/{code}` | 카카오톡 OG·장소 카드·앱 열기 버튼이 있는 HTML. 잘못된 코드는 404 |
 
-폴더는 `id, title, emoji, place_count, place_ids, created_at, updated_at, share_code, share_url, deep_link, items`를 반환한다.
+폴더는 `id, title, emoji, color, place_count, place_ids, created_at, updated_at, share_code, share_url, deep_link, role, is_owner, member_count, items`를 반환한다.
+`color` ∈ `peanut | peach | rose | lavender | sky | mint | olive | slate`(없으면 `null`).
 미리보기에는 `id, name, category, region, photos, lat, lng`가 들어간다.
 제목은 앞뒤 공백을 제거한 뒤 1~40자다. 빈 제목은 `400 empty_title`이다.
 이모지는 1~8자다. 담을 때 다른 사람의 장소를 건너뛰고, 유효한 장소가 없으면 `400 no_places`다.

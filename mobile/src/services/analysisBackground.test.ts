@@ -5,7 +5,7 @@ import { parseSharedIntent } from '../utils/shareInput';
 import type { AnalysisReview } from './analysisQueue';
 
 function review(patch: Partial<AnalysisReview> = {}): AnalysisReview {
-  return { id:'local-1', key:'url:fixture', remoteId:null, payload:parseSharedIntent({text:'성수동 어니언'}), status:'queued', result:null, message:null, createdAt:1, updatedAt:1, attempts:0, canceledLocally:false, savedPlaceId:null, savedPlace:null, notificationKey:null, ...patch };
+  return { id:'local-1', key:'url:fixture', remoteId:null, payload:parseSharedIntent({text:'성수동 어니언'}), status:'queued', result:null, message:null, createdAt:1, updatedAt:1, attempts:0, canceledLocally:false, savedPlaceId:null, savedPlace:null, folderId:null, notificationKey:null, ...patch };
 }
 function fixture() {
   const tracks: Parameters<AnalysisBackgroundRuntime['trackJob']>[0][]=[];

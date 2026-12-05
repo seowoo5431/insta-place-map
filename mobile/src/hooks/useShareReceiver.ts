@@ -25,6 +25,8 @@ export interface ShareReceiverState {
   reviewId?: string | null;
   savedPlace?: Place | null;
   savedPlaceId?: string | null;
+  /** 공유 시트에서 고른 폴더. 접수 화면이 저장 폴더로 미리 고른다. */
+  folderId?: string | null;
 }
 export interface ShareReceiverHandle extends ShareReceiverState {
   isActive: boolean;
@@ -67,7 +69,7 @@ function viewState(job: AnalysisReview): ShareReceiverState {
   const stage: ShareStage = job.status === 'queued' || job.status === 'extracting' ? 'extracting' : job.status === 'saved' ? 'ready' : job.status;
   return { stage, payload: job.payload, extract: job.result, message: job.message,
     needsCaption: job.status === 'needs_caption', extractingSince: stage === 'extracting' ? job.createdAt : null,
-    reviewId: job.id, savedPlace: job.savedPlace, savedPlaceId: job.savedPlaceId };
+    reviewId: job.id, savedPlace: job.savedPlace, savedPlaceId: job.savedPlaceId, folderId: job.folderId };
 }
 
 /** 공유는 먼저 보관하고 로그인 복원 후 자동 접수한다. 화면 닫기는 분석 취소가 아니다. */

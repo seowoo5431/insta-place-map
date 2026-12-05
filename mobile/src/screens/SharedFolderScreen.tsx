@@ -33,6 +33,8 @@ export function SharedFolderScreen({ api, code, onClose, onImported }: Props) {
   const pending = useRef(false);
   const [importError, setImportError] = useState<string | null>(null);
   const [result, setResult] = useState<string | null>(null);
+  const [joining, setJoining] = useState(false);
+  const [joinMessage, setJoinMessage] = useState<string | null>(null);
   useAndroidBack(onClose);
 
   useEffect(() => {
@@ -55,6 +57,27 @@ export function SharedFolderScreen({ api, code, onClose, onImported }: Props) {
   // 공개 응답에는 원본 장소 ID가 없다. 화면 안에서만 목록 순서로 핀을 구분한다.
   const items = useMemo(() => folder?.items.map((item, index) => ({ ...item, id: String(index) })) ?? [], [folder]);
   const hasPins = items.some((item) => item.lat !== null && item.lng !== null);
+
+  /** 같은 폴더를 함께 담는다(공동 편집). 참여하면 내 폴더 목록에도 나온다. */
+  async function joinFolder() {
+    if (joining) return;
+    setJoining(true);
+    setImportError(null);
+    try {
+      const joined = await api.joinSharedFolder(code);
+      setFolder((current) => current && {
+        ...current, joined: true, role: joined.role, can_edit: true,
+        member_count: joined.member_count ?? current.member_count,
+      });
+      setJoinMessage('함께 담을 수 있어요. 폴더에서 장소를 더하거나 빼면 서로에게 보여요.');
+      hapticLight('success');
+      onImported();
+    } catch (err) {
+      setImportError(toUserMessage(err));
+    } finally {
+      setJoining(false);
+    }
+  }
 
   async function importPlaces() {
     if (pending.current || result) return;
@@ -137,6 +160,11 @@ export function SharedFolderScreen({ api, code, onClose, onImported }: Props) {
           </ScrollView>
           <View style={[styles.footer, { paddingBottom: insets.bottom + spacing.sm }]}>
             {importError ? <Text accessibilityLiveRegion="polite" style={styles.error}>{importError}</Text> : null}
+            {joinMessage ? <Text accessibilityLiveRegion="polite" style={styles.saved}>{joinMessage}</Text> : null}
+            {!folder.can_edit ? (
+              <Button label="친구·연인과 같이 담기" icon="people-outline" variant="secondary"
+                loading={joining} onPress={() => void joinFolder()} fullWidth />
+            ) : null}
             {result ? (
               <Text accessibilityLiveRegion="polite" style={styles.saved}>{result}</Text>
             ) : (

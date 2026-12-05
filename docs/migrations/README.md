@@ -22,6 +22,10 @@ psql "$DATABASE_URL" -f docs/migrations/004_tags_and_capture.sql       # AI 핵�
 psql "$DATABASE_URL" -f docs/migrations/005_parties_referrals.sql      # 파티(모임)·투표 + 추천코드
 psql "$DATABASE_URL" -f docs/migrations/006_party_theme.sql            # 파티 테마 + 여행 기간(끝나는 날)
 psql "$DATABASE_URL" -f docs/migrations/007_visits_folders.sql         # 방문 도장 + 사용자 지도 폴더
+psql "$DATABASE_URL" -f docs/migrations/008_analysis_manual_save.sql   # 분석 작업 수동 저장
+psql "$DATABASE_URL" -f docs/migrations/009_analysis_push_deliveries.sql # 분석 결과 푸시
+psql "$DATABASE_URL" -f docs/migrations/010_place_source_photo.sql      # 원본 게시물 사진
+psql "$DATABASE_URL" -f docs/migrations/011_ssokpin_ux.sql             # 방문 사진 · 폴더 색/공동 편집 · 공유 시트 폴더
 ```
 
 ## 2. 데이터 승계

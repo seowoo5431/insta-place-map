@@ -16,6 +16,8 @@ import type {
   SharedFolder,
   FolderShare,
   FolderImportResponse,
+  FolderJoinResponse,
+  MultiExtractResponse,
   FolderCreatePayload,
   FolderUpdatePayload,
   CloneCollectionResponse,
@@ -244,6 +246,12 @@ export interface ApiClient {
   unshareFolder(id: string): Promise<MapFolder>;
   getSharedFolder(code: string, viewerKey?: string | null): Promise<SharedFolder>;
   importSharedFolder(code: string): Promise<FolderImportResponse>;
+  /** 초대 코드로 같은 폴더에 함께 담는다(공동 편집 참여). */
+  joinSharedFolder(code: string): Promise<FolderJoinResponse>;
+  /** 공동 편집에서 나간다(폴더·장소는 그대로 남는다). */
+  leaveSharedFolder(code: string): Promise<{ left: boolean; removed: boolean }>;
+  /** 한 게시물에서 여러 장소 후보를 찾는다(체크해 한 번에 담기). */
+  extractMany(payload: { url?: string | null; text?: string | null; limit?: number }): Promise<MultiExtractResponse>;
   /** 랭킹 항목을 내 지도에 1탭으로 담는다(멱등: 이미 있으면 `created=false`). */
   saveFromRanking(key: string, options?: RequestOptions): Promise<RankingSaveResponse>;
   /** 내 지도·코스를 공유 링크로 만든다. */
@@ -584,6 +592,9 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     unshareFolder: (id) => request(`${folderPath(id)}/share`, { method: 'DELETE' }),
     getSharedFolder: (code, viewerKey) => request(`${sharedFolderPath(code)}${buildQuery({ viewer_key: viewerKey })}`),
     importSharedFolder: (code) => request(`${sharedFolderPath(code)}/import`, { method: 'POST' }),
+    joinSharedFolder: (code) => request(`${sharedFolderPath(code)}/join`, { method: 'POST' }),
+    leaveSharedFolder: (code) => request(`${sharedFolderPath(code)}/join`, { method: 'DELETE' }),
+    extractMany: (body) => request<MultiExtractResponse>('/api/places/extract-many', { method: 'POST', body }),
     createCollection: (payload, opts) =>
       request<SharedCollection>('/api/collections', {
         method: 'POST',

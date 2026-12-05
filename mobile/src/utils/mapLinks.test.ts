@@ -8,6 +8,9 @@ import {
   openRouteLink,
   routeLinksFor,
   routeLegLinks,
+  tmapRouteLink,
+  TMAP_ANDROID_STORE,
+  TMAP_IOS_STORE,
   type LinkOpener,
 } from './mapLinks';
 import type { RouteLink } from '../api/types';
@@ -142,4 +145,32 @@ test('openRouteLink: 앱 실행이 실패하거나 확인이 던져도 웹으로
   };
   assert.equal(await openRouteLink(link, throwingCheck), 'web');
   assert.deepEqual(opened, [link.web, link.web]);
+});
+
+test('tmapRouteLink: 앱 스킴은 경도·위도 순이고 스토어 폴백을 함께 준다', () => {
+  const link = tmapRouteLink(NAME, 36.3275, 127.4273);
+  assert.ok(link);
+  assert.equal(link.app, `tmap://route?goalx=127.4273&goaly=36.3275&goalname=${ENCODED}`);
+  assert.equal(link.web, TMAP_ANDROID_STORE);
+  assert.equal(link.ios_store, TMAP_IOS_STORE);
+  assert.equal(tmapRouteLink(NAME, null, 127), null);
+});
+
+test('routeLinksFor: 네이버·카카오·티맵 세 가지를 함께 준다', () => {
+  const links = routeLinksFor({ name: NAME, lat: 37.5445, lng: 127.0557 });
+  assert.ok(links?.tmap?.app.startsWith('tmap://route?'));
+  assert.equal(links?.naver.provider, 'naver');
+  assert.equal(links?.kakao.provider, 'kakao');
+});
+
+test('openRouteLink: iOS에서 티맵이 없으면 iOS 스토어로, Android면 플레이스토어로 간다', async () => {
+  const opened: string[] = [];
+  const opener: LinkOpener = {
+    canOpenURL: async () => false,
+    openURL: async (url) => { opened.push(url); },
+  };
+  const link = tmapRouteLink(NAME, 37.5, 127) as RouteLink;
+  assert.equal(await openRouteLink(link, opener, 'ios'), 'web');
+  assert.equal(await openRouteLink(link, opener, 'android'), 'web');
+  assert.deepEqual(opened, [TMAP_IOS_STORE, TMAP_ANDROID_STORE]);
 });

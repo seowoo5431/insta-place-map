@@ -10,6 +10,7 @@ import { colors, radius, shadow, spacing, typography } from '../theme';
 import { useMotionSettings } from '../hooks/useMotionSettings';
 import { clusterLabel, clusterPins, clusterZoomRegion, fitRegionToPoints, type PinCluster, type PinPoint } from '../utils/mapCluster';
 import { MapPin } from './MapPin';
+import { folderColorValue } from '../theme';
 import { PressableScale } from './PressableScale';
 import { SchematicMap } from './SchematicMap';
 import { hasUsableCoordinates, MAP_SETUP_NOTICE } from '../utils/mapAvailability';
@@ -30,7 +31,7 @@ const CLUSTER_SNAPSHOT_WIDTH = 64;
 const CLUSTER_SNAPSHOT_HEIGHT = 44;
 
 export type MapPinPlace = Pick<Place, 'id' | 'name' | 'lat' | 'lng' | 'category'> &
-  Partial<Pick<Place, 'visited' | 'status'>> & { photos?: Pick<PlacePhoto, 'url'>[] };
+  Partial<Pick<Place, 'visited' | 'status' | 'folder_color'>> & { photos?: Pick<PlacePhoto, 'url'>[] };
 
 export interface PlaceMapProps<T extends MapPinPlace = Place> {
   places: T[];
@@ -90,6 +91,7 @@ function PinMarker<T extends MapPinPlace>({
           label={place.name}
           status={place.visited ? 'visited' : (place.status ?? 'before')}
           category={place.category}
+          color={folderColorValue(place.folder_color)}
           active={active}
           showLabel={false}
         />
@@ -317,7 +319,7 @@ export function PlaceMap<T extends MapPinPlace>({
             <PinMarker
               Marker={naver.NaverMapMarkerOverlay}
               // 선택이 바뀌면 마커를 새로 그린다(스냅숏을 다시 뜨게 하는 가장 확실한 방법).
-              key={`${place.id}:${active ? 'on' : 'off'}:${place.visited ? 'visited' : (place.status ?? 'before')}`}
+              key={`${place.id}:${active ? 'on' : 'off'}:${place.visited ? 'visited' : (place.status ?? 'before')}:${place.folder_color ?? ''}`}
               place={place}
               active={active}
               dimmed={Boolean(selectedId) && !active}

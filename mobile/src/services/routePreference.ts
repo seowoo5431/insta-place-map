@@ -1,13 +1,13 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Alert } from 'react-native';
 
-export type RouteProvider = 'naver' | 'kakao';
+export type RouteProvider = 'naver' | 'kakao' | 'tmap';
 
 const KEY = 'pinmap.route.provider.v1';
 
 export async function getRouteProvider(): Promise<RouteProvider | null> {
   const value = await AsyncStorage.getItem(KEY).catch(() => null);
-  return value === 'naver' || value === 'kakao' ? value : null;
+  return value === 'naver' || value === 'kakao' || value === 'tmap' ? value : null;
 }
 
 export function rememberRouteProvider(provider: RouteProvider): Promise<void> {
@@ -24,5 +24,6 @@ export async function openWithRouteProvider(open: (provider: RouteProvider) => P
     { text: '취소', style: 'cancel' },
     { text: '카카오맵', onPress: () => void open('kakao') },
     { text: '네이버지도', onPress: () => void open('naver') },
+    { text: '티맵', onPress: () => void open('tmap') },
   ]);
 }

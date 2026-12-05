@@ -1,7 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { MapPinPlace } from './PlaceMap';
-import { colors, radius, spacing, typography } from '../theme';
+import { colors, folderColorValue, radius, spacing, typography } from '../theme';
 import { MapPin, MAP_PIN_MAX_WIDTH, MAP_PIN_TIP_OFFSET_Y } from './MapPin';
 import { hasUsableCoordinates } from '../utils/mapAvailability';
 import { fitRegionToPoints } from '../utils/mapCluster';
@@ -72,7 +72,8 @@ export function SchematicMap<T extends MapPinPlace>({ places, onSelect, selected
             ]}
           >
             <MapPin label={place.name} status={place.visited ? 'visited' : (place.status ?? 'before')}
-              category={place.category} active={active} photoUri={photo && photoBaseUrl ? photoUri(photoBaseUrl, photo) : null} />
+              category={place.category} color={folderColorValue(place.folder_color)} active={active}
+              photoUri={photo && photoBaseUrl ? photoUri(photoBaseUrl, photo) : null} />
           </Pressable>
         );
       })}

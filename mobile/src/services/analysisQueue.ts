@@ -19,6 +19,8 @@ export interface AnalysisReview {
   canceledLocally: boolean;
   savedPlaceId: string | null;
   savedPlace: Place | null;
+  /** 공유 시트에서 고른 폴더(있으면 접수 화면이 미리 선택한다). */
+  folderId: string | null;
   notificationKey: string | null;
   readResultKey?: string | null;
   serverPush?: boolean;
@@ -133,7 +135,7 @@ export class AnalysisQueue {
       const job: AnalysisReview = {
         id: this.makeId(), key, remoteId: null, payload, status: payload.source === 'empty' ? 'needs_caption' : 'queued',
         result: null, message: payload.source === 'empty' ? '공유한 내용에서 링크나 글을 찾지 못했어요. 캡션 입력이나 직접 검색을 이용해 주세요.' : null,
-        createdAt: stamp, updatedAt: stamp, attempts: 0, canceledLocally: false, savedPlaceId: null, savedPlace: null, notificationKey: null,
+        createdAt: stamp, updatedAt: stamp, attempts: 0, canceledLocally: false, savedPlaceId: null, savedPlace: null, folderId: null, notificationKey: null,
       };
       this.jobs.unshift(job);
       try { await this.commit(); } catch (error) {
@@ -188,6 +190,7 @@ export class AnalysisQueue {
       createdAt: existing?.createdAt ?? (Date.parse(remote.created_at) || this.now()), updatedAt: Date.parse(remote.updated_at) || this.now(),
       attempts: remote.attempts, canceledLocally: canceled, savedPlaceId: remote.saved_place_id ?? null,
       savedPlace: remote.saved_place_id ? result?.saved ?? (existing?.savedPlace?.id === remote.saved_place_id ? existing.savedPlace : null) : null,
+      folderId: remote.folder_id ?? existing?.folderId ?? null,
       notificationKey: existing?.notificationKey ?? null,
       readResultKey: existing?.readResultKey ?? null,
       serverPush: remote.idempotency_key.startsWith('iospush_'),
