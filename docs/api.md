@@ -1353,7 +1353,7 @@ curl "http://127.0.0.1:8000/api/places/nearby?lat=37.5445&lng=127.0557&radius_m=
 
 | 메서드 | 경로 | 요청과 응답 |
 | --- | --- | --- |
-| GET | `/api/folders` | `{items, total}`. 내가 만든 폴더 + 초대받아 함께 편집하는 폴더. 미리보기 최대 3곳 |
+| GET | `/api/folders` | `{items, total}`. 내가 만든 폴더 + 초대받아 함께 편집하는 폴더. 미리보기 최대 3곳, 카드 콜라주용 `preview_photos` 최대 3장 |
 | POST | `/api/folders` | `{title, emoji?, color?, place_ids?}` → 201, 폴더 상세 |
 | GET | `/api/folders/{id}` | 폴더 상세. `items`에 메모를 포함한 내 장소 전체(남의 장소는 메모·방문 기록 제외) |
 | PATCH | `/api/folders/{id}` | `{title?, emoji?, color?}` → 폴더 상세. `emoji: null`로 제거. 함께 편집하는 사람은 이름·이모지·색만 바꿀 수 있고 `share_code`는 주인만 |
@@ -1368,7 +1368,8 @@ curl "http://127.0.0.1:8000/api/places/nearby?lat=37.5445&lng=127.0557&radius_m=
 | POST | `/api/shared-folders/{code}/import` | 로그인 필요. `{created_count, skipped_count, total, message, places}` |
 | GET | `/f/{code}` | 카카오톡 OG·장소 카드·앱 열기 버튼이 있는 HTML. 잘못된 코드는 404 |
 
-폴더는 `id, title, emoji, color, place_count, place_ids, created_at, updated_at, share_code, share_url, deep_link, role, is_owner, member_count, items`를 반환한다.
+폴더는 `id, title, emoji, color, place_count, place_ids, created_at, updated_at, share_code, share_url, deep_link, role, is_owner, member_count, preview_photos, items`를 반환한다.
+`preview_photos`는 폴더 카드 콜라주용 대표 사진이다. 장소마다 첫 사진을 먼저, 모자라면 같은 장소의 다음 사진으로 채워 최대 3장이며, 사진이 없으면 빈 배열이다(앱은 이 키가 없는 응답도 `items[].photos`로 그린다).
 `color` ∈ `peanut | peach | rose | lavender | sky | mint | olive | slate`(없으면 `null`).
 미리보기에는 `id, name, category, region, photos, lat, lng`가 들어간다.
 제목은 앞뒤 공백을 제거한 뒤 1~40자다. 빈 제목은 `400 empty_title`이다.
