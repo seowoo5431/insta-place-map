@@ -1005,8 +1005,11 @@ export function ShareConfirmScreen({
               <Button label="취소" variant="ghost" size="sm" disabled={multiBusy} onPress={() => setMultiItems(null)} />
             </View>
           ) : (
-            <Button label="이 글에서 여러 곳 담기" icon="list-outline" variant="secondary"
-              loading={multiBusy} onPress={() => void openMulti()} />
+            <View style={styles.multiTrigger}>
+              <Button label="이 글에서 여러 곳 담기" icon="list-outline" variant="secondary"
+                loading={multiBusy} onPress={() => void openMulti()} />
+              {multiError ? <Text accessibilityLiveRegion="polite" style={styles.errorInline}>{multiError}</Text> : null}
+            </View>
           )
         ) : null}
 
@@ -1629,6 +1632,7 @@ const styles = StyleSheet.create({
   folderChipText: { ...typography.small, color: colors.inkSoft, fontWeight: '600', flexShrink: 1 },
   folderChipTextOn: { color: colors.peanutDeep, fontWeight: '800' },
   folderDot: { width: 8, height: 8, borderRadius: 4 },
+  multiTrigger: { gap: spacing.xs },
   multiRow: {
     minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: spacing.sm,
     paddingHorizontal: spacing.sm, paddingVertical: spacing.sm, borderRadius: radius.md, backgroundColor: colors.surface,
