@@ -7,8 +7,8 @@ import type { Place, PlaceSearchItem } from '../api/types';
 import { Button } from './Button';
 import { FadeView } from './FadeView';
 import { OperationStatus } from './OperationStatus';
-import { PeanutSavedMotion } from './PeanutSavedMotion';
 import { PressableScale } from './PressableScale';
+import { haptic } from '../services/haptics';
 import { colors, radius, shadow, spacing, touchSize, typography } from '../theme';
 import { SEARCH_LABELS, categoryForSearchItem, searchItemSubtitle, searchItemToPayload, searchSummary } from '../utils/placeSearch';
 import { categoryIcon } from './PlaceCard';
@@ -93,6 +93,7 @@ export function PlaceSearchPanel({ api, onCommitted, onClose, disabled = false, 
       setHasError(false);
       try {
         const place = await api.createPlace(payload, { reuseExisting: true });
+        void haptic('success');
         setSaved(place);
         onCommitted(place);
       } catch (error) {
@@ -117,7 +118,9 @@ export function PlaceSearchPanel({ api, onCommitted, onClose, disabled = false, 
     return (
       <View style={styles.savedCard} accessibilityLiveRegion="polite">
         <View style={styles.savedTop}>
-          <PeanutSavedMotion key={saved.id} />
+          <View style={styles.savedMark}>
+            <Ionicons name="checkmark" size={18} color={colors.onPrimary} />
+          </View>
           <View style={styles.savedText}>
             <Text style={styles.savedName}>장소를 저장했어요</Text>
             <Text style={styles.savedMeta}>{saved.name}</Text>
@@ -318,6 +321,14 @@ const styles = StyleSheet.create({
     borderRadius: radius.lg,
     backgroundColor: colors.surfaceMuted,
     ...shadow.card,
+  },
+  savedMark: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.primary,
   },
   savedTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   savedText: { flex: 1, minWidth: 0, gap: 2 },

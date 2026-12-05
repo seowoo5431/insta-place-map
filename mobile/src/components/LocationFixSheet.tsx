@@ -58,7 +58,6 @@ const DEFAULT_DELTA = 0.012;
  */
 export function LocationFixSheet({ visible, covered = false, api, place, onClose, onSaved }: LocationFixSheetProps) {
   const presented = visible && !covered;
-  const { backdropStyle, sheetStyle } = useSheetAnimation(presented);
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
   const [results, setResults] = useState<PlaceSearchItem[]>([]);
@@ -109,6 +108,8 @@ export function LocationFixSheet({ visible, covered = false, api, place, onClose
       onConfirm: onClose,
     });
   }, [dirty, onClose]);
+
+  const { rendered, backdropStyle, sheetStyle, panHandlers } = useSheetAnimation(presented, { onClose: requestClose });
 
   const search = useCallback(async () => {
     const text = query.trim();
@@ -190,13 +191,13 @@ export function LocationFixSheet({ visible, covered = false, api, place, onClose
   }, [address, name, onClose, onSaved, pending, place.id, place.name, saving]);
 
   return (
-    <Modal visible={presented} transparent animationType="none" onRequestClose={requestClose}>
+    <Modal visible={rendered} transparent animationType="none" onRequestClose={requestClose}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.root}>
         <Animated.View style={[styles.backdrop, backdropStyle]}>
           <Pressable style={styles.backdropPress} onPress={requestClose} accessibilityLabel="위치 수정 닫기" />
         </Animated.View>
         <Animated.View style={[styles.sheet, sheetStyle]}>
-          <View style={styles.handle} />
+          <View style={styles.handle} {...panHandlers} />
           <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
             <View style={styles.head}>
               <View style={styles.headText}>

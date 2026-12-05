@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Pressable,
   ScrollView,
   Share,
   StyleSheet,
@@ -18,6 +17,8 @@ import { toUserMessage } from '../api/client';
 import type { MetaResponse, Place, SharedCollection, SharedCollectionSummary } from '../api/types';
 import { confirmAction } from '../utils/confirmAction';
 import { useAndroidBack } from '../hooks/useAndroidBack';
+import { PressableScale } from '../components/PressableScale';
+import { hapticLight } from '../services/haptics';
 import { colors, radius, spacing, typography } from '../theme';
 
 export interface ShareMapScreenProps {
@@ -107,6 +108,7 @@ export function ShareMapScreen({ api, meta, onClose, onOpenParty, onOpenCollecti
       });
       setResult(collection);
       setShares((current) => [collection, ...current]);
+      hapticLight('success');
       onChanged?.();
     } catch (err) {
       setNotice(toUserMessage(err));
@@ -162,16 +164,16 @@ export function ShareMapScreen({ api, meta, onClose, onOpenParty, onOpenCollecti
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
       <View style={styles.header}>
-        <Pressable hitSlop={8} accessibilityRole="button" accessibilityLabel="뒤로" onPress={onClose} style={styles.back}>
+        <PressableScale hitSlop={8} accessibilityRole="button" accessibilityLabel="뒤로" onPress={onClose} style={styles.back}>
           <Ionicons name="chevron-back" size={24} color={colors.ink} />
-        </Pressable>
+        </PressableScale>
         <View style={styles.headerText}>
           <Text style={styles.title}>내 땅콩 지도 공유</Text>
           <Text style={styles.subtitle}>링크 한 줄이면 친구가 통째로 담아요</Text>
         </View>
-        <Pressable accessibilityRole="button" accessibilityLabel="파티 열기" onPress={onOpenParty} style={styles.back}>
+        <PressableScale accessibilityRole="button" accessibilityLabel="파티 열기" onPress={onOpenParty} style={styles.back}>
           <Ionicons name="people-outline" size={21} color={colors.ink} />
-        </Pressable>
+        </PressableScale>
       </View>
 
       {notice ? (
@@ -184,9 +186,9 @@ export function ShareMapScreen({ api, meta, onClose, onOpenParty, onOpenCollecti
       {error ? (
         <View style={styles.errorBanner}>
           <Text style={styles.errorText}>{error}</Text>
-          <Pressable accessibilityRole="button" onPress={() => void load()}>
+          <PressableScale accessibilityRole="button" onPress={() => void load()}>
             <Text style={styles.retry}>다시 시도</Text>
-          </Pressable>
+          </PressableScale>
         </View>
       ) : null}
 
@@ -217,7 +219,7 @@ export function ShareMapScreen({ api, meta, onClose, onOpenParty, onOpenCollecti
 
           <Text style={[styles.label, styles.labelGap]}>공유 범위</Text>
           <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
-            <Pressable
+            <PressableScale
               accessibilityRole="button"
               accessibilityState={{ selected: tag === null }}
               onPress={() => setTag(null)}
@@ -226,12 +228,12 @@ export function ShareMapScreen({ api, meta, onClose, onOpenParty, onOpenCollecti
               <Text style={[styles.chipText, tag === null ? styles.chipTextOn : null]}>
                 내 지도 전체 {places.length}곳
               </Text>
-            </Pressable>
+            </PressableScale>
             {tags.map((value) => {
               const on = tag === value;
               const count = places.filter((place) => place.tags.includes(value)).length;
               return (
-                <Pressable
+                <PressableScale
                   key={value}
                   accessibilityRole="button"
                   accessibilityState={{ selected: on }}
@@ -241,7 +243,7 @@ export function ShareMapScreen({ api, meta, onClose, onOpenParty, onOpenCollecti
                   <Text style={[styles.chipText, on ? styles.chipTextOn : null]}>
                     {value} {count}곳
                   </Text>
-                </Pressable>
+                </PressableScale>
               );
             })}
           </ScrollView>
@@ -259,7 +261,7 @@ export function ShareMapScreen({ api, meta, onClose, onOpenParty, onOpenCollecti
             />
           </View>
 
-          <Pressable
+          <PressableScale
             accessibilityRole="button"
             accessibilityLabel="공유 링크 만들기"
             accessibilityState={{ disabled: creating || !tagged.length }}
@@ -270,7 +272,7 @@ export function ShareMapScreen({ api, meta, onClose, onOpenParty, onOpenCollecti
             <Text style={styles.primaryText}>
               {creating ? '만드는 중…' : `${tagged.length}곳으로 공유 링크 만들기`}
             </Text>
-          </Pressable>
+          </PressableScale>
           {!loading && places.length === 0 ? (
             <Text style={styles.emptyHint}>아직 저장한 장소가 없어요. 링크를 저장하면 공유할 수 있어요.</Text>
           ) : null}
@@ -290,22 +292,22 @@ export function ShareMapScreen({ api, meta, onClose, onOpenParty, onOpenCollecti
               자기 지도로 가져갈 수 있어요.
             </Text>
             <View style={styles.resultActions}>
-              <Pressable
+              <PressableScale
                 accessibilityRole="button"
                 accessibilityLabel="링크 공유하기"
                 onPress={() => void shareLink(result)}
-                style={styles.resultPrimary}
+                containerStyle={styles.resultSlot} style={styles.resultPrimary}
               >
                 <Text style={styles.resultPrimaryText}>공유하기</Text>
-              </Pressable>
-              <Pressable
+              </PressableScale>
+              <PressableScale
                 accessibilityRole="button"
                 accessibilityLabel="공유 페이지 열기"
                 onPress={() => onOpenCollection(result.slug)}
-                style={styles.resultGhost}
+                containerStyle={styles.resultSlot} style={styles.resultGhost}
               >
                 <Text style={styles.resultGhostText}>미리보기</Text>
-              </Pressable>
+              </PressableScale>
             </View>
           </View>
         ) : null}
@@ -329,30 +331,30 @@ export function ShareMapScreen({ api, meta, onClose, onOpenParty, onOpenCollecti
                 {item.place_count}곳 · 열람 {item.view_count} · 담김 {item.clone_count}
               </Text>
             </View>
-            <Pressable hitSlop={8}
+            <PressableScale hitSlop={8}
               accessibilityRole="button"
               accessibilityLabel={`${item.title} 열기`}
               onPress={() => onOpenCollection(item.slug)}
               style={styles.iconButton}
             >
               <Ionicons name="open-outline" size={16} color={colors.inkSoft} />
-            </Pressable>
-            <Pressable hitSlop={8}
+            </PressableScale>
+            <PressableScale hitSlop={8}
               accessibilityRole="button"
               accessibilityLabel={`${item.title} 공유하기`}
               onPress={() => void shareLink(item)}
               style={styles.iconButton}
             >
               <Ionicons name="share-outline" size={16} color={colors.inkSoft} />
-            </Pressable>
-            <Pressable hitSlop={8}
+            </PressableScale>
+            <PressableScale hitSlop={8}
               accessibilityRole="button"
               accessibilityLabel={`${item.title} 폐기`}
               onPress={() => requestRemove(item)}
               style={styles.iconButton}
             >
               <Ionicons name="trash-outline" size={16} color={colors.danger} />
-            </Pressable>
+            </PressableScale>
           </View>
         ))}
       </ScrollView>
@@ -448,8 +450,8 @@ const styles = StyleSheet.create({
   resultUrl: { ...typography.small, color: colors.inkSoft, marginTop: 4 },
   resultHint: { ...typography.micro, color: colors.inkSoft, fontWeight: '400', lineHeight: 17, marginTop: 4 },
   resultActions: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.md },
+  resultSlot: { flex: 1 },
   resultPrimary: {
-    flex: 1,
     paddingVertical: 11,
     borderRadius: radius.md,
     backgroundColor: colors.ink,
@@ -457,7 +459,6 @@ const styles = StyleSheet.create({
   },
   resultPrimaryText: { ...typography.small, color: colors.white, fontWeight: '700' },
   resultGhost: {
-    flex: 1,
     paddingVertical: 11,
     borderRadius: radius.md,
     backgroundColor: colors.white,

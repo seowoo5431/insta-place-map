@@ -3,7 +3,7 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PressableScale } from '../components/PressableScale';
-import { colors, radius, spacing, touchSize, typography } from '../theme';
+import { colors, radius, spacing, surfaces, touchSize, typography } from '../theme';
 
 export function ExploreBack({ onPress, label = '둘러보기로 돌아가기' }: { onPress: () => void; label?: string }) {
   return (
@@ -54,10 +54,17 @@ export function ExploreScreen({ onClose, onNearby, onRankings, onRecommendations
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   header: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.screen, marginBottom: spacing.sm },
-  back: { width: touchSize, height: touchSize, borderRadius: touchSize / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface },
+  back: { width: touchSize, height: touchSize, borderRadius: touchSize / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.card },
   title: { ...typography.heading, color: colors.ink },
-  content: { gap: spacing.sm, paddingHorizontal: spacing.screen },
-  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.md, borderRadius: radius.lg, backgroundColor: colors.surface },
+  content: { gap: spacing.md, paddingHorizontal: spacing.screen, paddingTop: spacing.xs },
+  // 흰 바탕 위 흰 카드는 경계가 사라진다. 쿨그레이 면 + 헤어라인 + 얕은 그림자로 나눈다.
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    padding: spacing.lg,
+    ...surfaces.raised,
+  },
   mark: { width: touchSize, height: touchSize, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.peanutSoft },
   text: { flex: 1, gap: 2 },
   label: { ...typography.subtitle, color: colors.ink },

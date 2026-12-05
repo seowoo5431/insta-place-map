@@ -1,0 +1,107 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+/**
+ * 디자인 결정 회귀 검사.
+ *
+ * 2026-12-05 서우 님 결정: **캐릭터는 첫 화면(스플래시)에만** 쓰고, 앱 안 화면은
+ * 캐릭터·캐릭터 모션 없이 깔끔하게 둔다. 앱 아이콘은 손대지 않는다.
+ * 손맛은 폭죽·진동·시트 닫힘 모션·가장자리 스와이프로 통일한다.
+ */
+const SRC = fileURLToPath(new URL('..', import.meta.url));
+const MOBILE = fileURLToPath(new URL('../..', import.meta.url));
+
+function walk(dir: string, ext: string[]): string[] {
+  const out: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...walk(full, ext));
+    else if (ext.some((value) => entry.name.endsWith(value))) out.push(full);
+  }
+  return out;
+}
+
+const sources = () => walk(SRC, ['.ts', '.tsx']).filter((file) => !file.endsWith('.test.ts'));
+
+test('앱 안 화면에는 캐릭터를 그리지 않는다(스플래시 전용)', () => {
+  const offenders = sources().filter((file) => {
+    const text = readFileSync(file, 'utf8');
+    return /PeanutCharacter|PeanutSavedMotion|peanut-(idle|searching|planting|error|blink|save)/.test(text);
+  });
+  assert.deepEqual(offenders.map((file) => path.relative(SRC, file)), [], '앱 안 화면에 캐릭터가 다시 들어갔다');
+  assert.equal(existsSync(path.join(SRC, 'components', 'PeanutCharacter.tsx')), false);
+  assert.equal(existsSync(path.join(SRC, 'components', 'PeanutSavedMotion.tsx')), false);
+});
+
+test('캐릭터 그림은 스플래시 한 곳에서만 참조한다', () => {
+  const referencing = sources().filter((file) => readFileSync(file, 'utf8').includes('SPLASH_CHARACTER'));
+  assert.deepEqual(
+    referencing.map((file) => path.relative(SRC, file)).sort(),
+    ['components/splash/SplashIntro.tsx', 'components/splash/peanutSplashArt.ts'],
+  );
+});
+
+test('앱 아이콘은 그대로 두고, 네이티브 스플래시만 새로 붙인다', async () => {
+  const config = readFileSync(path.join(MOBILE, 'app.config.ts'), 'utf8');
+  assert.match(config, /icon: '\.\/assets\/icon\.png'/);
+  assert.equal(existsSync(path.join(MOBILE, 'assets', 'icon.png')), true, '앱 아이콘이 사라졌다');
+  assert.match(config, /'expo-splash-screen'/);
+  assert.match(config, /image: '\.\/assets\/splash-icon\.png'/);
+  assert.match(config, /backgroundColor: '#FFFFFF'/);
+  assert.equal(existsSync(path.join(MOBILE, 'assets', 'splash-icon.png')), true, '스플래시 그림이 없다');
+});
+
+test('시트는 닫힐 때 역재생하고, 핸들에 스와이프 닫기를 붙인다', () => {
+  const hook = readFileSync(path.join(SRC, 'hooks', 'useSheetAnimation.ts'), 'utf8');
+  assert.match(hook, /motion\.sheetClose/);
+  assert.match(hook, /rendered/);
+  assert.match(hook, /shouldDismissSheet/);
+
+  for (const file of ['components/AdFreeSheet.tsx', 'components/LocationFixSheet.tsx', 'components/PasteLinkSheet.tsx', 'screens/AccountScreen.tsx']) {
+    const text = readFileSync(path.join(SRC, file), 'utf8');
+    assert.match(text, /useSheetAnimation\([^)]*\{ onClose/, `${file}: 닫기 콜백이 없다`);
+    assert.match(text, /visible=\{rendered\}/, `${file}: 닫힘 모션 동안 Modal 이 유지되지 않는다`);
+    assert.match(text, /\{\.\.\.panHandlers\}/, `${file}: 핸들에 스와이프가 없다`);
+  }
+});
+
+test('전체화면 서브 뷰는 iOS 가장자리 스와이프 뒤로가기를 쓴다', () => {
+  const root = readFileSync(path.join(MOBILE, 'App.tsx'), 'utf8');
+  assert.ok((root.match(/<EdgeSwipeBack /g) ?? []).length >= 10, '스와이프 래퍼가 빠진 화면이 있다');
+  assert.match(root, /<EdgeSwipeBack onBack=\{closeShare\}>/);
+});
+
+test('저장 성공에는 폭죽과 성공 진동이 붙는다', () => {
+  const share = readFileSync(path.join(SRC, 'screens', 'ShareConfirmScreen.tsx'), 'utf8');
+  assert.match(share, /<Confetti burstKey=\{savedPlace\.id\}/);
+  assert.match(share, /planFeedback\('save'/);
+  assert.match(share, /haptic\('success'\)/);
+
+  const home = readFileSync(path.join(SRC, 'screens', 'HomeScreen.tsx'), 'utf8');
+  assert.match(home, /hapticLight\('success'\)/);
+  assert.match(home, /<Confetti burstKey=\{burst\}/);
+});
+
+test('누르는 반응(PressableScale)은 기본으로 가벼운 진동을 준다', () => {
+  const pressable = readFileSync(path.join(SRC, 'components', 'PressableScale.tsx'), 'utf8');
+  assert.match(pressable, /haptic\?: boolean/);
+  assert.match(pressable, /hapticLight\(hapticKind, hapticOn\)/);
+  // 화면 모션을 꺼 두면 진동도 울리지 않는다.
+  assert.match(pressable, /const hapticOn = haptic \?\? motionOn/);
+});
+
+test('탐색 화면 카드는 흰 바탕 위에서 경계가 보이는 면을 쓴다', () => {
+  const explore = readFileSync(path.join(SRC, 'screens', 'ExploreScreen.tsx'), 'utf8');
+  assert.match(explore, /surfaces\.raised/);
+  assert.equal(/row:\s*\{[^}]*backgroundColor: colors\.surface/.test(explore), false);
+});
+
+test('홈 빈 상태는 아이콘·안내·첫 담기 버튼을 갖고, 불러오는 동안은 스켈레톤을 쓴다', () => {
+  const home = readFileSync(path.join(SRC, 'screens', 'HomeScreen.tsx'), 'utf8');
+  assert.match(home, /아직 저장한 장소가 없어요/);
+  assert.match(home, /첫 장소 담기/);
+  assert.match(home, /<SkeletonList/);
+});

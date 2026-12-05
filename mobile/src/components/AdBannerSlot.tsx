@@ -1,7 +1,8 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import { AD_FREE_PRICE_LABEL } from '../services/monetization';
+import { PressableScale } from './PressableScale';
 import { colors, radius, spacing, typography } from '../theme';
 
 export interface AdBannerSlotProps {
@@ -29,9 +30,9 @@ export function AdBannerSlot({ enabled, adFree, onUpgrade }: AdBannerSlotProps) 
       <View style={styles.adSlot} accessibilityLabel="광고">
         <Text style={styles.adBadge}>광고</Text>
         <Text style={styles.adText}>광고 영역</Text>
-        <Pressable accessibilityRole="button" onPress={onUpgrade} style={styles.adUpgrade}>
+        <PressableScale accessibilityRole="button" onPress={onUpgrade} style={styles.adUpgrade}>
           <Text style={styles.adUpgradeText}>광고 제거</Text>
-        </Pressable>
+        </PressableScale>
       </View>
     );
   }
@@ -43,9 +44,9 @@ export function AdBannerSlot({ enabled, adFree, onUpgrade }: AdBannerSlotProps) 
         <Text style={styles.cleanTitle}>광고 없는 클린 모드</Text>
         <Text style={styles.cleanBody}>지금은 광고를 보여 주지 않아요</Text>
       </View>
-      <Pressable accessibilityRole="button" onPress={onUpgrade} style={styles.cleanButton}>
+      <PressableScale accessibilityRole="button" onPress={onUpgrade} style={styles.cleanButton}>
         <Text style={styles.cleanButtonText}>평생 광고 제거 {AD_FREE_PRICE_LABEL}</Text>
-      </Pressable>
+      </PressableScale>
     </View>
   );
 }

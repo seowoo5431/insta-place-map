@@ -1,5 +1,6 @@
-import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
+import { ScrollView, StyleSheet, Text } from 'react-native';
 
+import { PressableScale } from './PressableScale';
 import { colors, radius, spacing, typography } from '../theme';
 import { MAX_TAGS } from '../utils/shareInput';
 
@@ -17,7 +18,7 @@ export function TagPicker({ vocabulary, selected, onToggle, max = MAX_TAGS }: Ta
         const on = selected.includes(tag);
         const blocked = !on && selected.length >= max;
         return (
-          <Pressable
+          <PressableScale
             key={tag}
             accessibilityRole="button"
             accessibilityState={{ selected: on, disabled: blocked }}
@@ -25,7 +26,7 @@ export function TagPicker({ vocabulary, selected, onToggle, max = MAX_TAGS }: Ta
             style={[styles.chip, on ? styles.chipOn : null, blocked ? styles.chipBlocked : null]}
           >
             <Text style={[styles.chipText, on ? styles.chipTextOn : null]}>{tag}</Text>
-          </Pressable>
+          </PressableScale>
         );
       })}
     </ScrollView>

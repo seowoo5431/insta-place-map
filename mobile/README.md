@@ -225,15 +225,21 @@ npx expo config --type public   # app.config.ts(eas 프로필 env·updates)가 �
   순백(`#FFFFFF`) 바탕에 카드·입력은 테두리 없는 라이트그레이(`#F6F7F9`) 면, 글자는 딥 차콜(`#191F28`)·슬레이트(`#4E5968`).
   포인트는 앰버(`#F59E0B`) 한 색이고, 글자·아이콘으로 쓸 때는 흰 바탕에서도 읽히는 진한 허니(`#9E5F00`)를 쓴다.
   채움 버튼은 딥 차콜 + 흰 글자. `npm test` 의 `theme.test.ts` 가 글자 대비를 WCAG AA(4.5:1)로 검사한다.
-- **캐릭터는 그림 한 장**: `src/components/PeanutCharacter.tsx` 는 도형 조립 대신 `assets/peanut-{idle,searching,planting,error}.png`
-  (투명 배경 2D 일러스트)를 그리고, 상태별로 scale·rotate·opacity 만 움직인다. 그림을 바꾸려면 `PEANUT_STATE_IMAGES` 만 고치면 된다.
+- **캐릭터는 첫 화면에만**: 2026-12-05 부터 앱 안 화면(로그인·지도·분석·설정)에는 캐릭터를 그리지 않는다.
+  캐릭터는 앱을 켤 때의 첫 화면(SplashIntro) 한 곳에서만 인사하고, 그림은 `src/components/splash/peanutSplashArt.ts`
+  한 줄(`SPLASH_CHARACTER`)만 바꾸면 새 시안으로 교체된다. 네이티브 스플래시도 같은 그림을 쓴다
+  (`app.config.ts` 의 `expo-splash-screen`, `assets/splash-icon.png`). 앱 아이콘(`assets/icon.png`)은 그대로 둔다.
 - **한 화면에 강조 하나**: 채움 버튼(`Button variant="primary"`, 하단 독의 `담기`)은 화면당 하나. 나머지는 `secondary`·`ghost`.
   홈의 부차 기능(근처 알림·사용법·계정·새로고침)은 시트의 `⋯` 안에 접어 둔다.
 - **저장까지 2~3탭**: 공유 시트에서 넘어오면 `내 지도에 저장` 1탭, 홈에서 직접은 `담기 → 붙여넣고 초안 만들기 → 내 지도에 저장` 3탭.
   탭 수는 `utils/savePath.ts` 가 정하고 `savePath.test.ts` 가 고정한다. 늘리려면 테스트를 먼저 고친다.
-- **로그인 첫 인사**: 로그인·회원가입 화면의 땅콩이는 0.9초 서 있다가 **엉덩이춤**(좌우 스웨이 `translateX`+`rotate`,
-  박자마다 `translateY` 바운스와 `scaleX`/`scaleY` 스쿼시-스트레치)을 1.2초 추고 숨쉬기로 돌아간다.
-  `PeanutCharacter dance` 한 prop 이고, 기기 '동작 줄이기'면 추지 않는다(`characterAnimation.test.ts`가 숫자로 고정).
+- **첫 화면 인사(스플래시)**: 순백 바탕에서 땅콩이가 아래에서 통통 튀어 오르며 인사하고(380ms + 260ms),
+  아래에 '땅콩' 타이틀이 따라 나타난다(360ms 부터 300ms). 최소 860ms 는 보여 준 뒤 220ms 동안 사라지며
+  로그인 화면이나 지도로 넘어간다. 박자는 `src/components/splash/splashTiming.ts` 에 있고 `splashTiming.test.ts` 가 고정한다.
 - **행동에 대한 반응만**: 상시 루프 애니메이션은 없다. 누르면 90ms 눌림, 화면·시트 진입 150~250ms, 저장 성공은 폭죽 1회(1.2초·최대 18알) + 저장 카드.
   기기 '동작 줄이기'나 앱 토글(`useMotionSettings`)이 켜지면 장식 모션만 멈추고 저장·되돌리기·후보 선택은 그대로 동작한다(공유 확인 화면의 토글이 앱 전체에 적용된다).
-- **햅틱 없음**: `expo-haptics` 가 설치되어 있지 않고 새 네이티브 모듈 추가 금지라 진동 피드백은 넣지 않았다(눌림·색·스케일로만 반응).
+- **손맛(누르는 반응)**: 모든 화면의 주요 버튼은 `PressableScale`(90ms 눌림 + 스프링 복귀)이고, 누르면 가장 가벼운 탭 진동이 울린다(기본 on, 화면 모션을 꺼 두면 울리지 않는다). 저장 성공은 `haptic('success')`, 시트를 스와이프로 닫을 때는 가벼운 선택 진동.
+- **시트 닫힘·스와이프**: 시트는 열 때 220ms, 닫을 때 190ms 역재생으로 사라진 뒤 언마운트된다(`useSheetAnimation` 의 `rendered`). 핸들을 아래로 92px 넘게(또는 빠르게) 내리면 닫힌다.
+- **iOS 뒤로가기 제스처**: 전체화면 서브 뷰(상세·동선·파티·캡처·공유 지도/폴더·내 주변·폴더·분석 결과·담기)는 왼쪽 가장자리 22px 에서 오른쪽으로 밀면 뒤로 간다(`EdgeSwipeBack`). 안드로이드는 기기 뒤로가기(`useAndroidBack`)가 그대로 동작한다.
+- **기다림·빈 화면**: 목록을 불러오는 동안은 스켈레톤(`Skeleton`, 1.1초 shimmer)을 쓰고, 빈 화면은 아이콘 + 한 줄 안내 + 다음 행동 버튼을 둔다.
+- **햅틱**: `expo-haptics`(~58.0.8)는 프로젝트 의존성에 이미 있고, 이 모듈이 없는 바이너리에서도 지연 로드로 안전하게 no-op 된다(`src/services/haptics.ts`).

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -9,6 +9,8 @@ import { Button } from '../components/Button';
 import { categoryIcon } from '../components/PlaceCard';
 import { PlaceMap } from '../components/PlaceMap';
 import { useAndroidBack } from '../hooks/useAndroidBack';
+import { PressableScale } from '../components/PressableScale';
+import { hapticLight } from '../services/haptics';
 import { colors, radius, spacing, typography } from '../theme';
 import { photoUri } from '../utils/photos';
 
@@ -63,6 +65,7 @@ export function SharedFolderScreen({ api, code, onClose, onImported }: Props) {
       const response = await api.importSharedFolder(code);
       setFolder((current) => current && { ...current, items: current.items.map((item) => ({ ...item, already_saved: true })) });
       setResult(response.message);
+      hapticLight('success');
       onImported();
     } catch (err) {
       setImportError(toUserMessage(err));
@@ -75,9 +78,9 @@ export function SharedFolderScreen({ api, code, onClose, onImported }: Props) {
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
       <View style={styles.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="뒤로" style={styles.back} onPress={onClose}>
+        <PressableScale accessibilityRole="button" accessibilityLabel="뒤로" style={styles.back} onPress={onClose}>
           <Ionicons name="chevron-back" size={24} color={colors.ink} />
-        </Pressable>
+        </PressableScale>
         <Text style={styles.title} numberOfLines={2}>{folder ? `${folder.emoji ?? '📁'} ${folder.title}` : '공유 폴더'}</Text>
         {folder ? <Text style={styles.body}>{folder.place_count}곳</Text> : null}
       </View>
@@ -110,7 +113,7 @@ export function SharedFolderScreen({ api, code, onClose, onImported }: Props) {
               const photo = item.photos[0];
               const selected = item.id === selectedId;
               return (
-                <Pressable key={item.id} accessibilityRole="button" accessibilityState={{ selected }}
+                <PressableScale key={item.id} accessibilityRole="button" accessibilityState={{ selected }}
                   style={[styles.card, selected && styles.cardSelected]}
                   onPress={() => setSelectedId(selected ? null : item.id)}>
                   <View style={styles.cardHead}>
@@ -128,7 +131,7 @@ export function SharedFolderScreen({ api, code, onClose, onImported }: Props) {
                     <Text style={styles.body}>{item.ai_summary?.headline ?? item.summary}</Text>
                   ) : null}
                   {item.menu.length ? <Text style={styles.body}>{item.menu.slice(0, 2).map((menu) => menu.name).join(' · ')}</Text> : null}
-                </Pressable>
+                </PressableScale>
               );
             })}
           </ScrollView>

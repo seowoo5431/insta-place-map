@@ -1,0 +1,125 @@
+import { useCallback, useEffect, useMemo, useRef } from 'react';
+import {
+  Animated,
+  Easing,
+  PanResponder,
+  Platform,
+  View,
+  useWindowDimensions,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native';
+
+import { useMotionSettings } from '../hooks/useMotionSettings';
+import { hapticLight } from '../services/haptics';
+import { colors } from '../theme';
+import {
+  EDGE_SWIPE_EXIT_DURATION,
+  shouldCompleteSwipe,
+  shouldStartSwipe,
+  swipeTranslate,
+} from '../utils/swipeBack';
+
+/**
+ * iOS 전체화면 서브 뷰의 가장자리 스와이프 뒤로가기.
+ *
+ * - 화면 왼쪽 22px 안에서 오른쪽으로 밀면 화면이 손가락을 따라 움직이고,
+ *   충분히 밀거나 튕겨 놓으면 `onBack` 으로 닫힌다(다른 앱의 뒤로가기 제스처와 같은 손맛).
+ * - 세로 스크롤이 우세하면 목록에 양보한다(스크롤을 뺏지 않는다).
+ * - 안드로이드는 기기 하드웨어 뒤로가기가 있으므로 이 래퍼는 아무 것도 하지 않는다.
+ *   화면 안의 `useAndroidBack` 이 그대로 동작한다.
+ * - 화면 모션을 꺼 두면 밀리는 그림 없이, 놓는 순간 바로 닫는다(동작은 그대로).
+ */
+export interface EdgeSwipeBackProps {
+  children: React.ReactNode;
+  onBack: () => void;
+  /** 닫을 수 없는 상태(저장 중 등)에서는 false. */
+  enabled?: boolean;
+  style?: StyleProp<ViewStyle>;
+}
+
+export function EdgeSwipeBack({ children, onBack, enabled = true, style }: EdgeSwipeBackProps) {
+  const { animated } = useMotionSettings();
+  const { width } = useWindowDimensions();
+  const translateX = useRef(new Animated.Value(0)).current;
+  const onBackRef = useRef(onBack);
+  const widthRef = useRef(width);
+  const motionRef = useRef(animated);
+  const enabledRef = useRef(enabled);
+  onBackRef.current = onBack;
+  widthRef.current = width;
+  motionRef.current = animated;
+  enabledRef.current = enabled;
+
+  const settleBack = useCallback(() => {
+    translateX.stopAnimation(() => {
+      Animated.spring(translateX, {
+        toValue: 0,
+        friction: 7,
+        tension: 140,
+        useNativeDriver: true,
+      }).start();
+    });
+  }, [translateX]);
+
+  const finish = useCallback(() => {
+    hapticLight('select');
+    if (!motionRef.current) {
+      translateX.setValue(0);
+      onBackRef.current();
+      return;
+    }
+    Animated.timing(translateX, {
+      toValue: Math.max(widthRef.current, 1),
+      duration: EDGE_SWIPE_EXIT_DURATION,
+      easing: Easing.in(Easing.quad),
+      useNativeDriver: true,
+    }).start(() => {
+      // 다음 화면이 밀린 채로 뜨지 않게 먼저 되돌린 뒤 닫는다.
+      translateX.setValue(0);
+      onBackRef.current();
+    });
+  }, [translateX]);
+
+  const responder = useMemo(
+    () =>
+      PanResponder.create({
+        // 탭은 자식에게 그대로 넘긴다. 가로로 끌기 시작할 때만 가로챈다.
+        onStartShouldSetPanResponder: () => false,
+        onStartShouldSetPanResponderCapture: () => false,
+        onMoveShouldSetPanResponder: (_, gesture) => enabledRef.current && shouldStartSwipe(gesture),
+        onMoveShouldSetPanResponderCapture: (_, gesture) => enabledRef.current && shouldStartSwipe(gesture),
+        onPanResponderMove: (_, gesture) => {
+          translateX.setValue(swipeTranslate(gesture.dx, widthRef.current));
+        },
+        onPanResponderRelease: (_, gesture) => {
+          if (shouldCompleteSwipe({ dx: gesture.dx, vx: gesture.vx, width: widthRef.current })) {
+            finish();
+            return;
+          }
+          settleBack();
+        },
+        onPanResponderTerminate: () => settleBack(),
+        onPanResponderTerminationRequest: () => false,
+      }),
+    [finish, settleBack, translateX],
+  );
+
+  // 닫을 수 없게 되면(예: 저장 중) 끌던 화면을 제자리로 돌린다.
+  useEffect(() => {
+    if (!enabled) translateX.setValue(0);
+  }, [enabled, translateX]);
+
+  if (Platform.OS !== 'ios') {
+    return <View style={[{ flex: 1 }, style]}>{children}</View>;
+  }
+
+  return (
+    <Animated.View
+      {...responder.panHandlers}
+      style={[{ flex: 1, backgroundColor: colors.bg }, { transform: [{ translateX }] }, style]}
+    >
+      {children}
+    </Animated.View>
+  );
+}

@@ -37,7 +37,6 @@ import { openRouteLink, routeLegLinks } from '../utils/mapLinks';
 import { openWithRouteProvider, rememberRouteProvider } from '../services/routePreference';
 import { naverBounds, useNaverMap } from '../components/useNaverMap';
 import { useAndroidBack } from '../hooks/useAndroidBack';
-import { PeanutCharacter } from '../components/PeanutCharacter';
 import { useMotionSettings } from '../hooks/useMotionSettings';
 import { useRouteLineReveal } from '../hooks/useRouteLineReveal';
 import { fitRegionToPoints } from '../utils/mapCluster';
@@ -783,7 +782,9 @@ export function RoutePlannerScreen({ api, revision, initialPlaces, draft, onDraf
 
             {planning ? (
               <View style={styles.peanutCard}>
-                <PeanutCharacter state="searching" size={72} animated={motion.animated} />
+                <View style={styles.statusMark}>
+                  <ActivityIndicator size="small" color={colors.accent} />
+                </View>
                 <View style={styles.peanutText}>
                   <Text style={styles.peanutTitle}>{'가장 짧은 순서를 찾고 있어요'}</Text>
                   <Text style={styles.peanutBody}>거리와 시간을 저울질해 동선을 정리하는 중이에요.</Text>
@@ -855,7 +856,9 @@ export function RoutePlannerScreen({ api, revision, initialPlaces, draft, onDraf
           <>
             <View style={styles.aiCard}>
               <View style={styles.aiHead}>
-                <PeanutCharacter state="idle" size={44} animated={motion.animated} />
+                <View style={[styles.statusMark, styles.statusMarkSoft]}>
+                  <Ionicons name="sparkles" size={18} color={colors.accentDark} accessible={false} />
+                </View>
                 <View style={styles.aiHeadText}>
                   <Text style={styles.sectionTitle}>어디로, 어떤 하루로?</Text>
                   <Text style={styles.aiHint}>동네와 분위기를 한 줄로 적어 주세요.</Text>
@@ -942,7 +945,9 @@ export function RoutePlannerScreen({ api, revision, initialPlaces, draft, onDraf
 
             {recommending ? (
               <View style={styles.peanutCard}>
-                <PeanutCharacter state="searching" size={72} animated={motion.animated} />
+                <View style={styles.statusMark}>
+                  <ActivityIndicator size="small" color={colors.accent} />
+                </View>
                 <View style={styles.peanutText}>
                   <Text style={styles.peanutTitle}>동네와 취향을 읽고 있어요</Text>
                   <Text style={styles.peanutBody}>저장한 곳과 주변 장소를 모아 서로 다른 코스를 짜는 중이에요.</Text>
@@ -1000,7 +1005,9 @@ export function RoutePlannerScreen({ api, revision, initialPlaces, draft, onDraf
 
             {recommendation && recommendation.courses.length === 0 && !recommending ? (
               <View style={styles.emptyBox}>
-                <PeanutCharacter state="idle" size={characterInline} animated={motion.animated} />
+                <View style={[styles.statusMark, styles.statusMarkSoft]}>
+                  <Ionicons name="map-outline" size={20} color={colors.inkSoft} accessible={false} />
+                </View>
                 <Text style={styles.emptyTitle}>코스를 찾지 못했어요</Text>
                 <Text style={styles.emptyBody}>
                   {recommendation.warnings[0] ?? '동네 이름을 넣어 다시 물어봐 주세요.'}
@@ -1015,7 +1022,7 @@ export function RoutePlannerScreen({ api, revision, initialPlaces, draft, onDraf
                     <Text style={styles.sectionTitle}>{activeCourse.title}</Text>
                     <Text style={styles.hint}>{activeCourse.description}</Text>
                   </View>
-                  <PeanutCharacter state="planting" size={56} animated={motion.animated} />
+                  <Ionicons name="checkmark-circle" size={26} color={colors.mintDeep} accessible={false} />
                 </View>
                 {activeCourse.stops.map((stop, index) => {
                   const previous = activeCourse.stops[index - 1];
@@ -1124,7 +1131,6 @@ function pairNote(place: Place): string | null {
   return note ? (note.length > 18 ? `${note.slice(0, 18)}…` : note) : null;
 }
 
-const characterInline = 64;
 
 const regular = { fontWeight: '400' as const };
 const medium = { fontWeight: '500' as const };
@@ -1171,6 +1177,15 @@ const styles = StyleSheet.create({
   segmentText: { ...type.small, ...medium, color: colors.inkSoft },
   segmentTextOn: { color: colors.ink, ...strong },
   body: { padding: spacing.lg, gap: spacing.lg },
+  statusMark: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.peanutSoft,
+  },
+  statusMarkSoft: { backgroundColor: colors.card },
   peanutCard: {
     flexDirection: 'row',
     alignItems: 'center',

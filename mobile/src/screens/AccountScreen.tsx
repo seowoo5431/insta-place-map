@@ -22,6 +22,7 @@ import type { ApiClient } from '../api/client';
 import type { AuthUser, MeResponse, PlaceStats, ReferralSummary } from '../api/types';
 import { LegalLinks } from '../components/LegalLinks';
 import { PressableScale } from '../components/PressableScale';
+import { hapticLight } from '../services/haptics';
 import { useMotionSettings } from '../hooks/useMotionSettings';
 import { useSheetAnimation } from '../hooks/useSheetAnimation';
 import { providerLabel } from '../services/authProviders';
@@ -90,7 +91,7 @@ export function AccountScreen({
   const [friendCode, setFriendCode] = useState('');
   const [referralBusy, setReferralBusy] = useState(false);
   const [referralNotice, setReferralNotice] = useState<string | null>(null);
-  const { backdropStyle, sheetStyle } = useSheetAnimation(visible);
+  const { rendered, backdropStyle, sheetStyle, panHandlers } = useSheetAnimation(visible, { onClose });
 
   useEffect(() => {
     if (!visible) return;
@@ -125,6 +126,7 @@ export function AccountScreen({
     setSigningOut(true);
     setError(null);
     try {
+      hapticLight('select');
       await onSignOut();
     } catch (e) {
       setError(toUserMessage(e));
@@ -182,6 +184,7 @@ export function AccountScreen({
   const copyReferral = useCallback(async () => {
     if (!referral) return;
     const ok = await writeClipboard(loadClipboardWriter, referral.code);
+    if (ok) hapticLight('success');
     setReferralNotice(ok ? '추천코드를 복사했어요.' : '복사하지 못했어요. 코드를 길게 눌러 주세요.');
   }, [referral]);
 
@@ -215,13 +218,13 @@ export function AccountScreen({
   const busy = signingOut || deleting;
 
   return (
-    <Modal visible={visible} animationType="none" transparent onRequestClose={onClose} onDismiss={onDismiss}>
+    <Modal visible={rendered} animationType="none" transparent onRequestClose={onClose} onDismiss={onDismiss}>
       <View style={styles.backdrop}>
         <Animated.View style={[styles.backdropFill, backdropStyle]}>
           <Pressable style={StyleSheet.absoluteFill} accessibilityLabel="닫기" onPress={onClose} />
         </Animated.View>
         <Animated.View style={[styles.sheet, shadow.floating, sheetStyle, { paddingBottom: insets.bottom + spacing.lg }]}>
-          <View style={styles.handle} />
+          <View style={styles.handle} {...panHandlers} />
           <View style={styles.header}>
             <Text style={styles.headerTitle}>설정</Text>
             <PressableScale

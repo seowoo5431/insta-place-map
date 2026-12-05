@@ -10,7 +10,6 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { PeanutCharacter } from './PeanutCharacter';
 import { PressableScale } from './PressableScale';
 import { useMotionSettings } from '../hooks/useMotionSettings';
 import { hapticLight } from '../services/haptics';
@@ -188,7 +187,7 @@ export function DateRangeCalendar({
                 },
               ]}
             >
-              <PeanutCharacter state="planting" size={26} animated={motion.animated} />
+              <Ionicons name="checkmark-circle" size={16} color={colors.mintDeep} accessible={false} />
               <Text style={styles.celebrateText} numberOfLines={1}>
                 {celebrate}
               </Text>

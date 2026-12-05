@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, AppState, BackHandler, Platform, StyleSheet, Text, View } from 'react-native';
+import { Alert, AppState, BackHandler, Platform, StyleSheet, Text, View } from 'react-native';
 import * as Linking from 'expo-linking';
 import { StatusBar } from 'expo-status-bar';
 import { ShareIntentProvider } from 'expo-share-intent';
@@ -14,12 +14,14 @@ import { clearRetiredVisitReminders } from './src/services/visitReminderNative';
 import { toReminderPlace } from './src/services/nearbyReminder';
 import type { MeResponse, Place, PublicAuthConfig } from './src/api/types';
 import { AdBannerSlot } from './src/components/AdBannerSlot';
+import { EdgeSwipeBack } from './src/components/EdgeSwipeBack';
 import { AdFreeSheet } from './src/components/AdFreeSheet';
 import { OnboardingGuide } from './src/components/OnboardingGuide';
 import { PasteLinkSheet } from './src/components/PasteLinkSheet';
 import { PlaceFolderSheet } from './src/components/PlaceFolderSheet';
 import { PressableScale } from './src/components/PressableScale';
 import { ScreenEnter } from './src/components/ScreenEnter';
+import { SplashIntro } from './src/components/splash/SplashIntro';
 import { useMeta } from './src/hooks/useMeta';
 import { usePlaces } from './src/hooks/usePlaces';
 import { useShareReceiver } from './src/hooks/useShareReceiver';
@@ -58,6 +60,10 @@ import { parseAuthRedirect } from './src/services/oauthRedirect';
 import { hasSeenOnboarding, markOnboardingSeen } from './src/services/onboarding';
 import { getViewerKey } from './src/services/viewerKey';
 import { hasUnreadAnalysisResult } from './src/services/analysisQueue';
+import { preventNativeSplashAutoHide } from './src/services/splashScreen';
+
+// 네이티브 스플래시(흰 바탕 + 땅콩)를 JS 첫 화면(SplashIntro)이 그려질 때까지 붙잡아 둔다.
+preventNativeSplashAutoHide();
 
 type Tab = 'home' | 'saved' | 'explore' | 'rankings' | 'recommend';
 
@@ -70,6 +76,8 @@ type AuthState =
 function Root() {
   const insets = useSafeAreaInsets();
   const [auth, setAuth] = useState<AuthState>({ status: 'booting' });
+  // 첫 화면 인트로(브랜드 스플래시)가 끝났는가. 끝나면 화면에서 벗긴다.
+  const [introDone, setIntroDone] = useState(false);
   const startupCurrent = useRef(true);
   const sessionOwner = auth.status === 'signedIn' ? auth.session.user.id : null;
   const { meta, reload: reloadMeta } = useMeta(api, sessionOwner);
@@ -721,30 +729,31 @@ function Root() {
     setRevision((value) => value + 1);
   }, []);
 
-  if (auth.status === 'booting') {
-    return (
-      <View style={styles.boot}>
-        <ActivityIndicator size="small" color={colors.accentDark} />
-        <Text style={styles.bootText}>잠깐만요</Text>
-      </View>
-    );
-  }
+  // 인트로는 준비(세션 복원)가 끝나면 최소 인사 시간을 채운 뒤 부드럽게 사라진다.
+  const splash = introDone ? null : (
+    <SplashIntro leaving={auth.status !== 'booting'} onFinish={() => setIntroDone(true)} />
+  );
 
-  if (auth.status === 'anonymous') {
+  if (auth.status !== 'signedIn') {
     return (
-      <LoginScreen
-        kakao={kakao}
-        naver={naver}
-        apple={apple}
-        google={google}
-        providers={meta?.auth_providers ?? publicAuth?.providers ?? null}
-        notice={inviteNotice ?? authNotice}
-        onKakao={handleKakao}
-        onNaver={handleNaver}
-        onApple={handleApple}
-        onGoogle={handleGoogle}
-        onGuest={handleGuest}
-      />
+      <View style={styles.root}>
+        {auth.status === 'anonymous' ? (
+          <LoginScreen
+            kakao={kakao}
+            naver={naver}
+            apple={apple}
+            google={google}
+            providers={meta?.auth_providers ?? publicAuth?.providers ?? null}
+            notice={inviteNotice ?? authNotice}
+            onKakao={handleKakao}
+            onNaver={handleNaver}
+            onApple={handleApple}
+            onGoogle={handleGoogle}
+            onGuest={handleGuest}
+          />
+        ) : null}
+        {splash}
+      </View>
     );
   }
 
@@ -763,7 +772,7 @@ function Root() {
       setTimeout(() => {
         if (screen === 'adFree') setAdFreeOpen(true);
         if (screen === 'guide') setGuideOpen(true);
-      }, 180);
+      }, 280);
     }
   };
 
@@ -780,22 +789,24 @@ function Root() {
     !partyOpen;
 
   const placeDetail = selected ? (
-    <ScreenEnter variant="push" replayKey={selected.id}>
-      <PlaceDetailScreen
-        key={selected.id}
-        api={api}
-        place={selected}
-        active={!share.isActive}
-        tagVocabulary={meta?.tags ?? []}
-        onBack={() => setSelected(null)}
-        onUpdated={(place) => {
-          setSelected(place);
-          setRevision((value) => value + 1);
-        }}
-        onDeleted={handleDeleted}
-        onOpenPlaceFolders={() => setFolderPlace(selected)}
-      />
-    </ScreenEnter>
+    <EdgeSwipeBack onBack={() => setSelected(null)}>
+      <ScreenEnter variant="push" replayKey={selected.id}>
+        <PlaceDetailScreen
+          key={selected.id}
+          api={api}
+          place={selected}
+          active={!share.isActive}
+          tagVocabulary={meta?.tags ?? []}
+          onBack={() => setSelected(null)}
+          onUpdated={(place) => {
+            setSelected(place);
+            setRevision((value) => value + 1);
+          }}
+          onDeleted={handleDeleted}
+          onOpenPlaceFolders={() => setFolderPlace(selected)}
+        />
+      </ScreenEnter>
+    </EdgeSwipeBack>
   ) : null;
 
   const renderHome = (inSaved: boolean, visible: boolean) => (
@@ -809,6 +820,7 @@ function Root() {
       active={visible && !selected && !share.isActive}
       onSelectPlace={setSelected}
       onSearchToAdd={openAdd}
+      onStartLink={() => openAdd(null)}
       onShareMap={() => setShareMapOpen(true)}
       onOpenFolders={() => setFoldersOpen(true)}
       onOpenPlaceFolders={setFolderPlace}
@@ -861,121 +873,139 @@ function Root() {
         </View>
       ) : null}
       {sharedSlug ? (
-        <ScreenEnter variant="push" replayKey={`shared:${sharedSlug}`}>
-          <SharedMapScreen
-            api={api}
-            slug={sharedSlug}
-            viewerKey={viewerKey}
-            onClose={() => setSharedSlug(null)}
-            onImported={() => setRevision((value) => value + 1)}
-          />
-        </ScreenEnter>
-      ) : sharedFolderCode ? (
-        <ScreenEnter variant="push" replayKey={`folder:${sharedFolderCode}`}>
-          <SharedFolderScreen
-            key={sharedFolderCode}
-            api={api}
-            code={sharedFolderCode}
-            onClose={() => setSharedFolderCode(null)}
-            onImported={() => setRevision((value) => value + 1)}
-          />
-        </ScreenEnter>
-      ) : captureOpen ? (
-        <ScreenEnter variant="push">
-          <CaptureBatchScreen
-            api={api}
-            tagVocabulary={meta?.tags ?? []}
-            onClose={() => setCaptureOpen(false)}
-            onSaved={() => setRevision((value) => value + 1)}
-          />
-        </ScreenEnter>
-      ) : routeOpen ? (
-        <>
-          <ScreenEnter variant="push" style={selected ? styles.hiddenScreen : undefined}>
-            <RoutePlannerScreen
+        <EdgeSwipeBack onBack={() => setSharedSlug(null)}>
+          <ScreenEnter variant="push" replayKey={`shared:${sharedSlug}`}>
+            <SharedMapScreen
               api={api}
-              revision={revision}
-              initialPlaces={routePlaces}
-              draft={routeDraft.current}
-              onDraftChange={rememberRouteDraft}
-              active={!selected && !share.isActive}
-              onClose={() => setRouteOpen(false)}
-              onSaved={() => setRevision((value) => value + 1)}
-              onOpenPlace={setSelected}
+              slug={sharedSlug}
+              viewerKey={viewerKey}
+              onClose={() => setSharedSlug(null)}
+              onImported={() => setRevision((value) => value + 1)}
             />
           </ScreenEnter>
+        </EdgeSwipeBack>
+      ) : sharedFolderCode ? (
+        <EdgeSwipeBack onBack={() => setSharedFolderCode(null)}>
+          <ScreenEnter variant="push" replayKey={`folder:${sharedFolderCode}`}>
+            <SharedFolderScreen
+              key={sharedFolderCode}
+              api={api}
+              code={sharedFolderCode}
+              onClose={() => setSharedFolderCode(null)}
+              onImported={() => setRevision((value) => value + 1)}
+            />
+          </ScreenEnter>
+        </EdgeSwipeBack>
+      ) : captureOpen ? (
+        <EdgeSwipeBack onBack={() => setCaptureOpen(false)}>
+          <ScreenEnter variant="push">
+            <CaptureBatchScreen
+              api={api}
+              tagVocabulary={meta?.tags ?? []}
+              onClose={() => setCaptureOpen(false)}
+              onSaved={() => setRevision((value) => value + 1)}
+            />
+          </ScreenEnter>
+        </EdgeSwipeBack>
+      ) : routeOpen ? (
+        <>
+          <EdgeSwipeBack onBack={() => setRouteOpen(false)} enabled={!selected}>
+            <ScreenEnter variant="push" style={selected ? styles.hiddenScreen : undefined}>
+              <RoutePlannerScreen
+                api={api}
+                revision={revision}
+                initialPlaces={routePlaces}
+                draft={routeDraft.current}
+                onDraftChange={rememberRouteDraft}
+                active={!selected && !share.isActive}
+                onClose={() => setRouteOpen(false)}
+                onSaved={() => setRevision((value) => value + 1)}
+                onOpenPlace={setSelected}
+              />
+            </ScreenEnter>
+          </EdgeSwipeBack>
         </>
       ) : partyOpen ? (
-        <ScreenEnter variant="push">
-          <PartyScreen
-            api={api}
-            active={!share.isActive}
-            initialCode={partyCode}
-            viewerKey={viewerKey}
-            onClose={() => {
-              setPartyOpen(false);
-              setPartyCode(null);
-              setRevision((value) => value + 1);
-            }}
-            onChanged={() => setRevision((value) => value + 1)}
-          />
-        </ScreenEnter>
+        <EdgeSwipeBack onBack={() => { setPartyOpen(false); setPartyCode(null); }}>
+          <ScreenEnter variant="push">
+            <PartyScreen
+              api={api}
+              active={!share.isActive}
+              initialCode={partyCode}
+              viewerKey={viewerKey}
+              onClose={() => {
+                setPartyOpen(false);
+                setPartyCode(null);
+                setRevision((value) => value + 1);
+              }}
+              onChanged={() => setRevision((value) => value + 1)}
+            />
+          </ScreenEnter>
+        </EdgeSwipeBack>
       ) : shareMapOpen ? (
-        <ScreenEnter variant="push">
-          <ShareMapScreen
-            api={api}
-            meta={meta}
-            onClose={() => setShareMapOpen(false)}
-            onOpenParty={() => {
-              setPartyCode(null);
-              setPartyOpen(true);
-            }}
-            onOpenCollection={(slug) => {
-              setShareMapOpen(false);
-              setSharedSlug(slug);
-            }}
-            onChanged={() => setRevision((value) => value + 1)}
-          />
-        </ScreenEnter>
+        <EdgeSwipeBack onBack={() => setShareMapOpen(false)}>
+          <ScreenEnter variant="push">
+            <ShareMapScreen
+              api={api}
+              meta={meta}
+              onClose={() => setShareMapOpen(false)}
+              onOpenParty={() => {
+                setPartyCode(null);
+                setPartyOpen(true);
+              }}
+              onOpenCollection={(slug) => {
+                setShareMapOpen(false);
+                setSharedSlug(slug);
+              }}
+              onChanged={() => setRevision((value) => value + 1)}
+            />
+          </ScreenEnter>
+        </EdgeSwipeBack>
       ) : remindersOpen ? (
-        <ScreenEnter variant="push">
-          <ReminderSettingsScreen
-            api={api}
-            reminders={reminders}
-            onSaved={() => setRevision((value) => value + 1)}
-            onClose={() => {
-              setRemindersOpen(false);
-              setRemindersEnabled(reminders.getSettings().enabled);
-              setRevision((value) => value + 1);
-            }}
-            onSelectPlace={(place) => {
-              setRemindersOpen(false);
-              setSelected(place);
-            }}
-          />
-        </ScreenEnter>
+        <EdgeSwipeBack onBack={() => setRemindersOpen(false)}>
+          <ScreenEnter variant="push">
+            <ReminderSettingsScreen
+              api={api}
+              reminders={reminders}
+              onSaved={() => setRevision((value) => value + 1)}
+              onClose={() => {
+                setRemindersOpen(false);
+                setRemindersEnabled(reminders.getSettings().enabled);
+                setRevision((value) => value + 1);
+              }}
+              onSelectPlace={(place) => {
+                setRemindersOpen(false);
+                setSelected(place);
+              }}
+            />
+          </ScreenEnter>
+        </EdgeSwipeBack>
       ) : foldersOpen ? (
-        <ScreenEnter variant="push">
-          <FoldersScreen
-            api={api}
-            onClose={() => setFoldersOpen(false)}
-            onSelectPlace={setSelected}
-            onOpenSharedFolder={openSharedFolder}
-            onChanged={() => setRevision((value) => value + 1)}
-          />
-        </ScreenEnter>
+        <EdgeSwipeBack onBack={() => setFoldersOpen(false)}>
+          <ScreenEnter variant="push">
+            <FoldersScreen
+              api={api}
+              onClose={() => setFoldersOpen(false)}
+              onSelectPlace={setSelected}
+              onOpenSharedFolder={openSharedFolder}
+              onChanged={() => setRevision((value) => value + 1)}
+            />
+          </ScreenEnter>
+        </EdgeSwipeBack>
       ) : analysisInboxOpen ? (
-        <ScreenEnter variant="push">
-          <AnalysisInboxScreen
-            jobs={share.jobs}
-            error={share.inboxError}
-            alertPermission={share.alertPermission}
-            onOpen={(id) => void share.openReview(id)}
-            onClose={() => setAnalysisInboxOpen(false)}
-            onRefresh={share.refreshResults}
-            onEnableAlerts={share.requestResultAlerts}
-          />
-        </ScreenEnter>
+        <EdgeSwipeBack onBack={() => setAnalysisInboxOpen(false)}>
+          <ScreenEnter variant="push">
+            <AnalysisInboxScreen
+              jobs={share.jobs}
+              error={share.inboxError}
+              alertPermission={share.alertPermission}
+              onOpen={(id) => void share.openReview(id)}
+              onClose={() => setAnalysisInboxOpen(false)}
+              onRefresh={share.refreshResults}
+              onEnableAlerts={share.requestResultAlerts}
+            />
+          </ScreenEnter>
+        </EdgeSwipeBack>
       ) : tab === 'home' || tab === 'saved' ? null : (
         <View style={styles.tabContent}>
           <ScreenEnter variant="rise" replayKey={tab}>
@@ -1069,26 +1099,28 @@ function Root() {
 
       {share.isActive ? (
         <View style={styles.analysisOverlay} accessibilityViewIsModal>
-          <ScreenEnter variant="push" replayKey={share.reviewId ?? 'incoming'}>
-            <ShareConfirmScreen
-              key={share.reviewId ?? 'incoming'}
-              api={api}
-              state={share}
-              tagVocabulary={meta?.tags ?? []}
-              onRetryWithCaption={(caption) => void share.retryWithCaption(caption)}
-              onRetry={() => void share.retry()}
-              onCancelExtract={share.cancelExtract}
-              onDismiss={closeShare}
-              onSaved={handleSaved}
-              onSavedCommitted={handleSaveCommitted}
-              onSaveDraft={share.saveDraft}
-              alertPermission={share.alertPermission}
-              onEnableAlerts={share.requestResultAlerts}
-              onUndoCommitted={() => void share.forgetSaved().catch(() => undefined)}
-              onContinue={handleContinue}
-              onChanged={() => setRevision((value) => value + 1)}
-            />
-          </ScreenEnter>
+          <EdgeSwipeBack onBack={closeShare}>
+            <ScreenEnter variant="push" replayKey={share.reviewId ?? 'incoming'}>
+              <ShareConfirmScreen
+                key={share.reviewId ?? 'incoming'}
+                api={api}
+                state={share}
+                tagVocabulary={meta?.tags ?? []}
+                onRetryWithCaption={(caption) => void share.retryWithCaption(caption)}
+                onRetry={() => void share.retry()}
+                onCancelExtract={share.cancelExtract}
+                onDismiss={closeShare}
+                onSaved={handleSaved}
+                onSavedCommitted={handleSaveCommitted}
+                onSaveDraft={share.saveDraft}
+                alertPermission={share.alertPermission}
+                onEnableAlerts={share.requestResultAlerts}
+                onUndoCommitted={() => void share.forgetSaved().catch(() => undefined)}
+                onContinue={handleContinue}
+                onChanged={() => setRevision((value) => value + 1)}
+              />
+            </ScreenEnter>
+          </EdgeSwipeBack>
         </View>
       ) : null}
 
@@ -1139,6 +1171,7 @@ function Root() {
           void markOnboardingSeen(AsyncStorage, { accountId: guideAccount });
         }}
       />
+      {splash}
     </View>
   );
 }
@@ -1161,8 +1194,6 @@ const styles = StyleSheet.create({
   hiddenScreen: { display: 'none' },
   root: { flex: 1, backgroundColor: colors.bg },
   tabContent: { flex: 1 },
-  boot: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.sm, backgroundColor: colors.bg },
-  bootText: { ...typography.small, color: colors.inkFaint },
   tabBar: {
     flexDirection: 'row',
     backgroundColor: colors.surface,

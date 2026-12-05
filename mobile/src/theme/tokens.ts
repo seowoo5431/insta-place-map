@@ -171,6 +171,8 @@ export const motion = {
   fade: 150,
   transition: 180,
   sheet: 220,
+  /** 시트가 닫히는 역재생 길이(ms). 여는 것보다 조금 빠르게 끝나 손에서 떨어진 느낌을 준다. */
+  sheetClose: 190,
   success: 260,
   confettiDuration: 1200,
   confettiParticles: 18,
@@ -183,4 +185,27 @@ export const characterSize = {
   inline: 64,
   card: 84,
   splash: 112,
+} as const;
+
+/**
+ * 흰 바탕 위에서도 경계가 보이는 카드 한 벌.
+ *
+ * 순백 바탕에 흰 카드(#FFF on #FFF)를 얹으면 경계가 사라진다. 그래서 카드는
+ * 쿨그레이 면(#F6F7F9) + 1px 헤어라인 테두리 + 아주 얕은 그림자를 함께 쓴다.
+ * 모서리는 카드 기본값(radius.lg)을 따르고, 줄 모양이면 `outline` 만 얹는다.
+ */
+export const surfaces = {
+  raised: {
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderRadius: radius.lg,
+    ...shadow.card,
+  },
+  /** 면 없이 테두리만으로 나눌 때(목록 구획). */
+  outline: {
+    borderWidth: 1,
+    borderColor: colors.lineStrong,
+    borderRadius: radius.lg,
+  },
 } as const;

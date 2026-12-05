@@ -22,6 +22,7 @@ import { Field } from '../components/Field';
 import { LocationFixSheet } from '../components/LocationFixSheet';
 import { PhotoMemoField } from '../components/PhotoMemoField';
 import { PressableScale } from '../components/PressableScale';
+import { hapticLight } from '../services/haptics';
 import { categoryIcon } from '../components/PlaceCard';
 import { SourcePostCard } from '../components/SourcePostCard';
 import { PublicPlaceSource, showOriginalPost } from '../components/PublicPlaceSource';
@@ -144,6 +145,7 @@ export function PlaceDetailScreen({
       setRating(updated.rating);
       setVisitNote(updated.visit_note ?? '');
       onUpdated(updated);
+      hapticLight('success');
       setSaved(true);
       return true;
     } catch (error) {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, Share, StyleSheet, Text, View,
+  ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, Share, StyleSheet, Text, View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -10,6 +10,8 @@ import type { MapFolder, MapFolderItem, Place } from '../api/types';
 import { Button } from '../components/Button';
 import { Field } from '../components/Field';
 import { PlaceCard } from '../components/PlaceCard';
+import { PressableScale } from '../components/PressableScale';
+import { hapticLight } from '../services/haptics';
 import { useAndroidBack } from '../hooks/useAndroidBack';
 import { loadClipboardWriter } from '../services/clipboardNative';
 import { colors, radius, spacing, typography } from '../theme';
@@ -114,6 +116,7 @@ export function FoldersScreen({ api, onClose, onSelectPlace, onOpenSharedFolder,
     const body = { title: editor.title.trim(), emoji: editor.emoji };
     void perform(async () => {
       replaceFolder(editor.id ? await api.updateFolder(editor.id, body) : await api.createFolder(body));
+      hapticLight('success');
       setEditor(null);
     }, true);
   }
@@ -139,6 +142,7 @@ export function FoldersScreen({ api, onClose, onSelectPlace, onOpenSharedFolder,
         ? { ...item, share_code: result.share_code, share_url: result.share_url, deep_link: result.deep_link }
         : item));
       const copied = await writeClipboard(loadClipboardWriter, result.share_text);
+      hapticLight('success');
       if (copied) setNotice('공유 링크를 복사했어요');
       await Share.share({ message: result.share_text });
     });
@@ -156,9 +160,9 @@ export function FoldersScreen({ api, onClose, onSelectPlace, onOpenSharedFolder,
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
       <View style={styles.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="뒤로" style={styles.back} onPress={close}>
+        <PressableScale accessibilityRole="button" accessibilityLabel="뒤로" style={styles.back} onPress={close}>
           <Ionicons name="chevron-back" size={24} color={colors.ink} />
-        </Pressable>
+        </PressableScale>
         <Text style={styles.title}>내 폴더</Text>
         <Button label="+ 새 폴더" variant="secondary" disabled={busy} onPress={() => openEditor()} />
       </View>
@@ -181,12 +185,12 @@ export function FoldersScreen({ api, onClose, onSelectPlace, onOpenSharedFolder,
           const places = detail?.id === folder.id ? detail.items : null;
           return (
             <View key={folder.id} style={styles.card}>
-              <Pressable accessibilityRole="button" accessibilityState={{ expanded }}
+              <PressableScale accessibilityRole="button" accessibilityState={{ expanded }}
                 disabled={busy} style={styles.folderHead} onPress={() => setExpandedId(expanded ? null : folder.id)}>
                 <Text style={styles.heading}>{folder.emoji ?? '📁'} {folder.title}</Text>
                 <Text style={styles.body}>{folder.place_count}곳</Text>
                 <Ionicons name={expanded ? 'chevron-up' : 'chevron-down'} size={16} color={colors.inkSoft} />
-              </Pressable>
+              </PressableScale>
               {folder.items.length ? <Text style={styles.body}>{folder.items.map((item) => item.name).join(' · ')}</Text> : null}
               <View style={styles.actions}>
                 <Button label="공유" variant="secondary" disabled={busy} onPress={() => share(folder)} />
@@ -227,15 +231,15 @@ export function FoldersScreen({ api, onClose, onSelectPlace, onOpenSharedFolder,
 
       {editor ? (
         <KeyboardAvoidingView style={styles.overlay} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-          <Pressable accessibilityRole="button" accessibilityLabel="편집 닫기" onPress={close} style={styles.backdrop} />
+          <PressableScale scaleTo={1} haptic={false} accessibilityRole="button" accessibilityLabel="편집 닫기" onPress={close} containerStyle={styles.backdrop} />
           <View accessibilityViewIsModal style={[styles.sheet, { paddingBottom: insets.bottom + spacing.lg }]}>
             <ScrollView keyboardShouldPersistTaps="handled" bounces={false} contentContainerStyle={styles.editor}>
               <View style={styles.editorHeader}>
                 <Text style={styles.heading}>{editor.id ? '폴더 이름 수정' : '새 폴더'}</Text>
-                <Pressable accessibilityRole="button" accessibilityLabel="닫기" onPress={close} disabled={busy}
+                <PressableScale accessibilityRole="button" accessibilityLabel="닫기" onPress={close} disabled={busy}
                   style={styles.back}>
                   <Ionicons name="close" size={22} color={colors.ink} />
-                </Pressable>
+                </PressableScale>
               </View>
               <Field label="폴더 이름" value={editor.title} maxLength={40} editable={!busy} error={editorError}
                 onChangeText={(title) => { setEditor({ ...editor, title }); setEditorError(null); }} placeholder="폴더 이름 입력" />

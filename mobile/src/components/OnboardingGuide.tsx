@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { Animated, Easing, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Animated, Easing, Image, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useAndroidBack } from '../hooks/useAndroidBack';
 import { useMotionSettings } from '../hooks/useMotionSettings';
 import { colors, layout, radius, spacing, touchSize, typography } from '../theme';
 import { FadeView } from './FadeView';
@@ -31,7 +32,6 @@ const STEPS = [
 
 const APP_ICON = require('../../assets/icon.png');
 const MAP_ILLUSTRATION = require('../../assets/onboarding-map.png');
-const SAVE_PIN = require('../../assets/peanut-save-still.png');
 
 function MapPreview({ animated }: { animated: boolean }) {
   const progress = useRef(new Animated.Value(0)).current;
@@ -59,11 +59,14 @@ function MapPreview({ animated }: { animated: boolean }) {
       <Image source={MAP_ILLUSTRATION} style={styles.mapImage} resizeMode="cover" />
       <View style={styles.pinAnchor}>
         {animated ? <Animated.View style={[styles.pinRing, { opacity: ringOpacity, transform: [{ scale: ringScale }] }]} /> : null}
-        <Animated.Image
-          source={SAVE_PIN}
-          style={[styles.mapPin, animated ? { opacity: pinOpacity, transform: [{ translateY: pinOffset }] } : null]}
-          resizeMode="contain"
-        />
+        <Animated.View
+          style={[
+            styles.mapPinBubble,
+            animated ? { opacity: pinOpacity, transform: [{ translateY: pinOffset }] } : null,
+          ]}
+        >
+          <Ionicons name="location" size={30} color={colors.onPrimary} accessible={false} />
+        </Animated.View>
       </View>
       <View style={styles.mapCaption}><Text style={styles.mapCaptionText}>내가 담은 장소</Text></View>
     </View>
@@ -98,9 +101,9 @@ function SharePreview({ animated, showReview, onToggleReview }: {
           <Text style={styles.rowHint}>{showReview ? '분석 결과에서 이유를 확인해요.' : '저장 탭에서 다시 찾을 수 있어요.'}</Text>
         </View>
       </FadeView>
-      <Pressable accessibilityRole="button" onPress={onToggleReview} style={styles.reviewToggle}>
+      <PressableScale accessibilityRole="button" onPress={onToggleReview} style={styles.reviewToggle}>
         <Text style={styles.secondaryText}>{showReview ? '저장된 예시 보기' : '장소를 못 찾았을 때'}</Text>
-      </Pressable>
+      </PressableScale>
     </View>
   );
 }
@@ -111,14 +114,8 @@ export function OnboardingGuide({ visible, onClose, onTryLink }: OnboardingGuide
   const { animated } = useMotionSettings();
   const [step, setStep] = useState(0);
   const [showReview, setShowReview] = useState(false);
-  const pendingLink = useRef(false);
-  const pendingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const current = STEPS[step] ?? STEPS[0];
   const last = step === STEPS.length - 1;
-
-  useEffect(() => () => {
-    if (pendingTimer.current) clearTimeout(pendingTimer.current);
-  }, []);
 
   const close = () => {
     setStep(0);
@@ -129,29 +126,27 @@ export function OnboardingGuide({ visible, onClose, onTryLink }: OnboardingGuide
     setShowReview(false);
     setStep((value) => Math.max(0, value - 1));
   };
-  const openLinkAfterClose = () => {
-    if (!pendingLink.current) return;
-    pendingLink.current = false;
-    pendingTimer.current = null;
+  // 안드로이드 뒤로가기: 앞 단계로, 첫 단계에서는 닫기.
+  useAndroidBack(() => (step > 0 ? previous() : close()), visible);
+  /** 안내를 닫고 바로 링크 담기를 연다. 안내는 네이티브 Modal 이 아니라 화면 안 오버레이라
+   *  모달이 겹쳐 멈추는 일이 없다(App 의 설정 → 사용법 경로 포함). */
+  const closeAndTryLink = () => {
+    close();
     onTryLink();
   };
-  const closeAndTryLink = () => {
-    if (pendingLink.current) return;
-    pendingLink.current = true;
-    close();
-    if (Platform.OS !== 'ios') pendingTimer.current = setTimeout(openLinkAfterClose, animated ? 250 : 0);
-  };
+
+  if (!visible) return null;
 
   return (
-    <Modal visible={visible} animationType={animated ? 'fade' : 'none'} presentationStyle="fullScreen"
-      onRequestClose={step > 0 ? previous : close} onDismiss={openLinkAfterClose} statusBarTranslucent>
-      {visible ? (
-        <View style={[styles.screen, { paddingTop: insets.top, paddingBottom: insets.bottom }]} accessibilityViewIsModal>
+    <View
+      style={[styles.screen, styles.overlay, { paddingTop: insets.top, paddingBottom: insets.bottom }]}
+      accessibilityViewIsModal
+    >
           <View style={styles.top}>
             <Text style={styles.brand}>땅콩</Text>
-            <Pressable accessibilityRole="button" onPress={close} style={styles.skip}>
+            <PressableScale accessibilityRole="button" onPress={close} style={styles.skip}>
               <Text style={styles.secondaryText}>건너뛰기</Text>
-            </Pressable>
+            </PressableScale>
           </View>
           <ScrollView key={step} style={styles.scroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
             {step === 0 ? (
@@ -179,9 +174,9 @@ export function OnboardingGuide({ visible, onClose, onTryLink }: OnboardingGuide
             </View>
             <View style={styles.actions}>
               {step > 0 ? (
-                <Pressable accessibilityRole="button" accessibilityLabel="이전 단계" onPress={previous} style={styles.previous}>
+                <PressableScale accessibilityRole="button" accessibilityLabel="이전 단계" onPress={previous} style={styles.previous}>
                   <Ionicons name="chevron-back" size={19} color={colors.inkSoft} />
-                </Pressable>
+                </PressableScale>
               ) : null}
               <PressableScale accessibilityRole="button" accessibilityLabel={last ? '지도 시작하기' : '다음 단계'}
                 onPress={last ? close : () => setStep(step + 1)} containerStyle={styles.nextSlot} style={styles.next}>
@@ -190,19 +185,18 @@ export function OnboardingGuide({ visible, onClose, onTryLink }: OnboardingGuide
               </PressableScale>
             </View>
             {last ? (
-              <Pressable accessibilityRole="button" onPress={closeAndTryLink} style={styles.tryLink}>
+              <PressableScale accessibilityRole="button" onPress={closeAndTryLink} style={styles.tryLink}>
                 <Text style={styles.secondaryText}>복사한 링크로 시작하기</Text>
-              </Pressable>
+              </PressableScale>
             ) : null}
           </View>
-        </View>
-      ) : null}
-    </Modal>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.surface },
+  overlay: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 60, elevation: 60 },
   top: {
     width: '100%', maxWidth: layout.contentMaxWidth, alignSelf: 'center', paddingHorizontal: spacing.screen,
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 54,
@@ -222,7 +216,14 @@ const styles = StyleSheet.create({
   mapArtwork: { overflow: 'hidden', backgroundColor: colors.surfaceWarm },
   mapImage: { ...StyleSheet.absoluteFill, width: '100%', height: '100%' },
   pinAnchor: { width: 94, height: 94, alignItems: 'center', justifyContent: 'center', marginTop: -8 },
-  mapPin: { width: 94, height: 94 },
+  mapPinBubble: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.accentDark,
+  },
   pinRing: { position: 'absolute', width: 75, height: 75, borderRadius: 38, borderColor: colors.peanut, borderWidth: 1.5 },
   mapCaption: { position: 'absolute', bottom: spacing.md, borderRadius: radius.pill, paddingHorizontal: spacing.sm, paddingVertical: 5, backgroundColor: colors.surface },
   mapCaptionText: { ...typography.micro, color: colors.accentDark },

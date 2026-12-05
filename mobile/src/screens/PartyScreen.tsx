@@ -26,7 +26,6 @@ import type {
   ReferralSummary,
   RoutePlan,
 } from '../api/types';
-import { PeanutCharacter } from '../components/PeanutCharacter';
 import { PressableScale } from '../components/PressableScale';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { FadeView } from '../components/FadeView';
@@ -515,7 +514,9 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, active 
         >
           {parties.length === 0 && !loading ? (
             <View style={styles.emptyHero}>
-              <PeanutCharacter state="idle" size={72} animated={motion.animated} />
+              <View style={styles.emptyMark}>
+                <Ionicons name="people-outline" size={24} color={colors.inkSoft} accessible={false} />
+              </View>
               <Text style={styles.emptyTitle}>아직 만든 파티가 없어요</Text>
               <Text style={styles.emptyBody}>테마를 고르면 초대 코드가 바로 만들어져요.</Text>
               <Pressable
@@ -749,7 +750,7 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, active 
               onPress={() => void share(summaryText, `${party.title} 요약`)}
               style={styles.matchBar}
             >
-              <PeanutCharacter state="idle" size={22} animated={motion.animated} />
+              <Ionicons name="sparkles" size={14} color={colors.mintDeep} accessible={false} />
               <Text style={styles.matchBarText} numberOfLines={1}>
                 {matchBarText(match.match_percent, match.overlap_count)}
               </Text>
@@ -817,7 +818,9 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, active 
 
               {items.length === 0 ? (
                 <View style={styles.emptyBox}>
-                  <PeanutCharacter state="idle" size={48} animated={motion.animated} />
+                  <View style={styles.emptyMark}>
+                    <Ionicons name="albums-outline" size={22} color={colors.inkSoft} accessible={false} />
+                  </View>
                   <Text style={styles.emptyTitle}>아직 후보가 없어요</Text>
                   <Text style={styles.emptyBody}>내 땅콩에서 한 곳을 올려 같이 골라 보세요.</Text>
                 </View>
@@ -883,7 +886,9 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, active 
                 </View>
               ) : (
                 <View style={styles.emptyBox}>
-                  <PeanutCharacter state="idle" size={48} animated={motion.animated} />
+                  <View style={styles.emptyMark}>
+                    <Ionicons name="images-outline" size={22} color={colors.inkSoft} accessible={false} />
+                  </View>
                   <Text style={styles.emptyTitle}>아직 사진이 없어요</Text>
                   <Text style={styles.emptyBody}>핀에 사진을 붙이면 여기 모여요.</Text>
                 </View>
@@ -1273,6 +1278,14 @@ const styles = StyleSheet.create({
 
   // ── 빈 상태 ─────────────────────────────────────────────────────────
   emptyHero: { alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.xl },
+  emptyMark: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.card,
+  },
   emptyBox: { alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.xl },
   emptyTitle: { ...typography.subtitle, color: colors.ink },
   emptyBody: { ...typography.small, color: colors.inkSoft, textAlign: 'center', lineHeight: 19 },

@@ -33,6 +33,8 @@ import { PressableScale } from '../components/PressableScale';
 import { FadeView } from '../components/FadeView';
 import { SourcePostCard } from '../components/SourcePostCard';
 import { PublicPlaceSource, showOriginalPost } from '../components/PublicPlaceSource';
+import { Confetti } from '../components/Confetti';
+import { SkeletonList } from '../components/Skeleton';
 import { Stagger } from '../components/Stagger';
 import { VenuePhoto } from '../components/VenuePhoto';
 import { PLACE_PAGE_SIZE, usePlaces, type UsePlacesResult } from '../hooks/usePlaces';
@@ -61,6 +63,7 @@ import {
 } from '../utils/homeSheet';
 import { getCurrentLocation } from '../services/currentLocation';
 import { hapticLight } from '../services/haptics';
+import { planFeedback } from '../utils/feedback';
 
 export interface HomeScreenProps {
   api: ApiClient;
@@ -73,6 +76,8 @@ export interface HomeScreenProps {
   onSelectPlace: (place: Place) => void;
   /** 공유 시트로 장소 저장(기존 흐름). */
   onSearchToAdd: (query: string) => void;
+  /** 빈 화면의 첫 장소 담기: 링크를 붙여넣는 시트를 연다. */
+  onStartLink: () => void;
   /** 내 지도 공유하기(issue #11). */
   onShareMap: () => void;
   onOpenFolders: () => void;
@@ -120,6 +125,7 @@ export function HomeScreen({
   active = true,
   onSelectPlace,
   onSearchToAdd,
+  onStartLink,
   onShareMap,
   onOpenFolders,
   onOpenPlaceFolders,
@@ -147,7 +153,17 @@ export function HomeScreen({
   const gutter = screenWidth < layout.narrowWidth ? spacing.md : spacing.screen;
   const mapInset = Math.max(gutter, (screenWidth - layout.contentMaxWidth) / 2);
   const [mapHeight, setMapHeight] = useState(0);
-  const { animated: motionOn } = useMotionSettings();
+  const motion = useMotionSettings();
+  const motionOn = motion.animated;
+  // 저장 성공 폭죽: 지도 위에서 한 번만 터진다(모션을 끄면 그리지 않는다).
+  const [burst, setBurst] = useState(0);
+  const saveConfetti = useMemo(
+    () => planFeedback('save', {
+      userEnabled: motion.ready && motion.userEnabled,
+      systemReduceMotion: motion.systemReduceMotion,
+    }).confetti,
+    [motion.ready, motion.systemReduceMotion, motion.userEnabled],
+  );
   const sheetOffset = useRef(new Animated.Value(0)).current;
   const sheetLayout = useRef<{ mode: SheetMode; height: number } | null>(null);
   const dragOffset = useRef(0);
@@ -298,6 +314,7 @@ export function HomeScreen({
       const place = symbol?.payload ? await api.createPlace(symbol.payload, { reuseExisting: true }) : (await api.saveMapSymbol(symbolTap, symbolPlace)).place;
       onMapPlaceSaved();
       hapticLight('success');
+      setBurst((value) => value + 1);
       if (activeSymbol.current === symbolTap) {
         closeSymbol();
         onShowPlaceOnMap(place);
@@ -709,7 +726,7 @@ export function HomeScreen({
           onEndReachedThreshold={0.35}
           ListHeaderComponent={<>
             {error ? <Button label="다시 불러오기" variant="secondary" size="sm" onPress={() => void reload()} /> : null}
-            {loading && !places.length ? <ActivityIndicator color={colors.accent} /> : null}
+            {loading && !places.length ? <SkeletonList rows={4} label="저장한 장소를 불러오는 중" /> : null}
             {!loading && !error && !places.length ? (
               <View style={styles.emptyBox}>
                 <Text style={styles.feedHint}>{searchText ? '저장한 장소에서 찾지 못했어요.' : folderId ? '이 폴더에 저장한 장소가 없어요.' : '저장한 장소가 없어요.'}</Text>
@@ -1064,8 +1081,7 @@ export function HomeScreen({
           </ScrollView>
         ) : minimal ? null : loading && places.length === 0 ? (
           <View style={styles.loadingBox}>
-            <ActivityIndicator color={colors.accent} />
-            <Text style={styles.loadingText}>불러오는 중</Text>
+            <SkeletonList rows={3} compact label="저장한 장소를 불러오는 중" />
           </View>
         ) : places.length === 0 && (searchText || hasFilters) ? (
           <View style={styles.emptyBox}>
@@ -1091,8 +1107,15 @@ export function HomeScreen({
           </View>
         ) : places.length === 0 ? (
           <View style={styles.emptyBox}>
+            <View style={styles.emptyMark}>
+              <Ionicons name="map-outline" size={24} color={colors.inkSoft} accessible={false} />
+            </View>
             <Text style={styles.emptyTitle}>아직 저장한 장소가 없어요</Text>
-            <Text style={styles.emptyBody}>위에서 장소를 검색하거나 아래 담기에 링크를 넣어보세요.</Text>
+            <Text style={styles.emptyBody}>인스타·유튜브·블로그 링크를 공유하거나, 아래 ‘담기’에 붙여넣으면 지도에 핀이 남아요.</Text>
+            <PressableScale accessibilityRole="button" onPress={onStartLink} style={styles.emptyCta}>
+              <Ionicons name="add" size={18} color={colors.onPrimary} />
+              <Text style={styles.emptyCtaText}>첫 장소 담기</Text>
+            </PressableScale>
           </View>
         ) : expanded ? (
           <ScrollView keyboardShouldPersistTaps="handled" style={styles.listScroll} contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false}
@@ -1145,6 +1168,7 @@ export function HomeScreen({
         )}
       </Animated.View>
       )}
+      {burst ? <Confetti burstKey={burst} plan={saveConfetti} /> : null}
     </View>
   );
 }
@@ -1453,7 +1477,15 @@ const styles = StyleSheet.create({
   sheetActions: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: spacing.xs },
   mapUtility: { minHeight: touchSize, flexDirection: 'row', alignItems: 'center', gap: spacing.xs, maxWidth: 120, paddingHorizontal: spacing.xs },
   searchSectionTitle: { ...typography.subtitle, color: colors.ink, marginTop: spacing.sm },
-  loadingBox: { alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.xl, minHeight: 96 },
+  loadingBox: { gap: spacing.sm, paddingVertical: spacing.md, minHeight: 96 },
+  emptyMark: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.card,
+  },
   loadingText: { ...typography.small, color: colors.inkFaint },
   emptyBox: { alignItems: 'center', gap: spacing.md, paddingVertical: spacing.xl, minHeight: 120 },
   emptyTitle: { ...typography.subtitle, color: colors.ink },

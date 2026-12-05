@@ -4,9 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { Button } from '../components/Button';
 import { PressableScale } from '../components/PressableScale';
-import { PeanutCharacter } from '../components/PeanutCharacter';
 import { useAndroidBack } from '../hooks/useAndroidBack';
-import { useMotionSettings } from '../hooks/useMotionSettings';
 import { hasUnreadAnalysisResult, type AnalysisReview } from '../services/analysisQueue';
 import type { AnalysisAlertPermission } from '../services/analysisNotificationsNative';
 import { analysisReceivedTime, publicShareTitle, shareLocationReviewMessage, SOURCE_PLATFORM_LABELS } from '../utils/shareInput';
@@ -26,7 +24,6 @@ export function AnalysisInboxScreen({ jobs, error, alertPermission, onOpen, onCl
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const gutter = width < layout.narrowWidth ? spacing.md : spacing.screen;
-  const motion = useMotionSettings();
   const [refreshing, setRefreshing] = useState(false);
   const [settingsError, setSettingsError] = useState(false);
   useAndroidBack(onClose);
@@ -67,7 +64,9 @@ export function AnalysisInboxScreen({ jobs, error, alertPermission, onOpen, onCl
         {alertPermission === 'unavailable' ? <Text style={styles.hint}>이 기기에서 알림을 준비하지 못했어요. 이 결과함에서 계속 확인할 수 있어요.</Text> : null}
         {jobs.length === 0 && !error && !refreshing ? (
           <View style={styles.empty}>
-            <PeanutCharacter state="idle" size={64} animated={motion.animated} decorative />
+            <View style={styles.emptyMark}>
+              <Ionicons name="file-tray-outline" size={24} color={colors.inkSoft} accessible={false} />
+            </View>
             <Text style={styles.cardTitle}>가고 싶은 곳을 보내 주세요</Text>
             <Text style={styles.hint}>다른 앱에서 공유하기 → 땅콩을 누르거나,{ '\n' }복사한 링크를 한 번에 붙여넣어 보세요.</Text>
           </View>
@@ -122,6 +121,14 @@ const styles = StyleSheet.create({
   cardTitle: { ...typography.subtitle, color: colors.ink },
   hint: { ...typography.small, color: colors.inkSoft, lineHeight: 20 },
   error: { ...typography.small, color: colors.danger, padding: spacing.md, backgroundColor: colors.dangerSoft, borderRadius: radius.md },
+  emptyMark: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.card,
+  },
   empty: { alignItems: 'center', paddingVertical: spacing.xl, gap: spacing.md },
   row: { flexDirection: 'row', alignItems: 'center', minHeight: 72, paddingVertical: spacing.md, borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.lineStrong, gap: spacing.md },

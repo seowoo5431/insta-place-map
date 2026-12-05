@@ -90,7 +90,6 @@ export function PasteLinkSheet({
   const [captionOpen, setCaptionOpen] = useState(false);
   const draft = useRef<PasteDraft>({ url: '', text: '' });
   const clearSeen = useRef(clearSignal);
-  const { backdropStyle, sheetStyle } = useSheetAnimation(visible);
 
   useEffect(() => {
     if (!visible) return;
@@ -134,6 +133,7 @@ export function PasteLinkSheet({
     [close, runPendingAfterClose],
   );
 
+  const { rendered, backdropStyle, sheetStyle, panHandlers } = useSheetAnimation(visible, { onClose: close });
   // 마지막 입력을 되살린다(앱을 다시 열어도 유지). 읽지 못하면 빈 칸으로 시작한다.
   useEffect(() => {
     let cancelled = false;
@@ -267,7 +267,7 @@ export function PasteLinkSheet({
 
   return (
     <Modal
-      visible={visible}
+      visible={rendered}
       animationType="none"
       transparent
       onRequestClose={close}
@@ -287,7 +287,7 @@ export function PasteLinkSheet({
             paddingHorizontal: narrow ? spacing.md : spacing.screen,
             paddingBottom: Math.max(spacing.lg, insets.bottom + spacing.sm),
           }, sheetStyle]}>
-            <View style={styles.grabber} />
+            <View style={styles.grabber} {...panHandlers} />
             <View style={styles.headRow}>
               <Text style={styles.title}>땅콩 담기</Text>
               {onOpenCapture ? (

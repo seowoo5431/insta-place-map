@@ -1,7 +1,8 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import * as Linking from 'expo-linking';
 
 import { API_BASE_URL } from '../config';
+import { PressableScale } from './PressableScale';
 import { colors, spacing, typography } from '../theme';
 import { LEGAL_LABELS, legalUrl, type LegalPage } from '../utils/legal';
 
@@ -33,15 +34,15 @@ export function LegalLinks({ baseUrl = API_BASE_URL, note, pages = DEFAULT_PAGES
       {note ? <Text style={styles.note}>{note}</Text> : null}
       <View style={styles.row}>
         {pages.map((page) => (
-          <Pressable
+          <PressableScale
             key={page}
             accessibilityRole="link"
             accessibilityLabel={`${LEGAL_LABELS[page]} 열기`}
             onPress={() => open(page)}
-            style={({ pressed }) => [styles.link, pressed ? styles.pressed : null]}
+            style={styles.link}
           >
             <Text style={styles.linkText}>{LEGAL_LABELS[page]}</Text>
-          </Pressable>
+          </PressableScale>
         ))}
       </View>
     </View>

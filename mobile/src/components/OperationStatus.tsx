@@ -1,10 +1,8 @@
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 
-import { useMotionSettings } from '../hooks/useMotionSettings';
 import { colors, radius, spacing, typography } from '../theme';
-import { operationCopy, OPERATION_CHARACTER_SIZES, type OperationKind, type OperationPhase } from '../utils/operationStatus';
-import { PeanutCharacter } from './PeanutCharacter';
-import { PeanutSavedMotion } from './PeanutSavedMotion';
+import { operationCopy, type OperationKind, type OperationPhase } from '../utils/operationStatus';
 
 export interface OperationStatusProps {
   kind: OperationKind;
@@ -13,9 +11,20 @@ export interface OperationStatusProps {
   compact?: boolean;
 }
 
-/** 링크·캡처·직접 검색의 짧은 진행 상태. 저장 완료는 호출부가 API 성공 뒤에만 넘긴다. */
+/**
+ * 링크·캡처·직접 검색의 짧은 진행 상태. 저장 완료는 호출부가 API 성공 뒤에만 넘긴다.
+ *
+ * 캐릭터 대신 작은 표식(스피너 또는 아이콘)만 둔다 — 화면은 조용하게, 상태는 한 줄로 읽힌다.
+ * 진행 중에는 표식이 **계속 움직인다**(스피너). 표식과 제목 옆에 스피너를 두 번 두지 않는다.
+ */
+const PHASE_ICON: Record<Exclude<OperationPhase, 'working' | 'saving'>, { name: keyof typeof Ionicons.glyphMap; color: string }> = {
+  idle: { name: 'link-outline', color: colors.inkSoft },
+  ready: { name: 'eye-outline', color: colors.accent },
+  saved: { name: 'checkmark', color: colors.mintDeep },
+  error: { name: 'alert-circle-outline', color: colors.danger },
+};
+
 export function OperationStatus({ kind, phase, detail, compact = false }: OperationStatusProps) {
-  const motion = useMotionSettings();
   const copy = operationCopy(kind, phase);
   const busy = phase === 'working' || phase === 'saving';
 
@@ -26,16 +35,20 @@ export function OperationStatus({ kind, phase, detail, compact = false }: Operat
       accessibilityRole="text"
       accessibilityLabel={`${copy.title}. ${detail ?? copy.detail}`}
     >
-      {phase === 'saved' ? <PeanutSavedMotion size={compact ? 48 : 58} /> : (
-        <PeanutCharacter state={copy.characterState}
-          size={compact ? OPERATION_CHARACTER_SIZES.compact : OPERATION_CHARACTER_SIZES.regular}
-          animated={motion.animated && !busy} decorative />
-      )}
+      <View style={[styles.mark, compact ? styles.markCompact : null, busy ? styles.markBusy : null]}>
+        {busy ? (
+          <ActivityIndicator size="small" color={colors.accent} />
+        ) : (
+          <Ionicons
+            name={PHASE_ICON[phase].name}
+            size={compact ? 16 : 18}
+            color={PHASE_ICON[phase].color}
+            accessible={false}
+          />
+        )}
+      </View>
       <View style={styles.copy}>
-        <View style={styles.titleRow}>
-          <Text style={[styles.title, compact ? styles.titleCompact : null]}>{copy.title}</Text>
-          {busy ? <ActivityIndicator size="small" color={colors.accent} /> : null}
-        </View>
+        <Text style={[styles.title, compact ? styles.titleCompact : null]}>{copy.title}</Text>
         <Text style={[styles.detail, compact ? styles.detailCompact : null]}>{detail ?? copy.detail}</Text>
       </View>
     </View>
@@ -54,8 +67,17 @@ const styles = StyleSheet.create({
   },
   compact: { padding: spacing.md, borderRadius: radius.md },
   error: { backgroundColor: colors.dangerSoft },
+  mark: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surface,
+  },
+  markCompact: { width: 32, height: 32, borderRadius: 16 },
+  markBusy: { backgroundColor: colors.peanutSoft },
   copy: { flex: 1, minWidth: 0, gap: 3 },
-  titleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   title: { ...typography.subtitle, flexShrink: 1, color: colors.ink },
   titleCompact: { ...typography.small, fontWeight: '700' },
   detail: { ...typography.small, color: colors.inkSoft },

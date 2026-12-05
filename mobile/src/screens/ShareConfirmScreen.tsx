@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -25,8 +24,7 @@ import { PressableScale } from '../components/PressableScale';
 import { EvidenceBadge } from '../components/EvidenceBadge';
 import { Field } from '../components/Field';
 import { PhotoMemoField } from '../components/PhotoMemoField';
-import { PeanutCharacter } from '../components/PeanutCharacter';
-import { PeanutSavedMotion } from '../components/PeanutSavedMotion';
+import { Confetti } from '../components/Confetti';
 import { SourceBadge, sourcePlatformIcon } from '../components/SourceBadge';
 import { SourcePostCard } from '../components/SourcePostCard';
 import { AISummaryCard } from '../components/AISummaryCard';
@@ -35,6 +33,7 @@ import { colors, layout, radius, spacing, touchSize, typography } from '../theme
 import type { ShareReceiverState } from '../hooks/useShareReceiver';
 import type { AnalysisAlertPermission } from '../services/analysisNotificationsNative';
 import { useMotionSettings } from '../hooks/useMotionSettings';
+import { haptic, hapticLight } from '../services/haptics';
 import {
   buildPlacePayload,
   CATEGORIES,
@@ -194,6 +193,11 @@ export function ShareConfirmScreen({
   }, []);
 
   const candidateFeedback = planFeedback('candidate', {
+    userEnabled: motion.ready && motion.userEnabled,
+    systemReduceMotion: motion.systemReduceMotion,
+  });
+  // 저장 성공: 폭죽 한 번 + 손끝 진동. 모션을 꺼 두면 폭죽은 그리지 않는다(저장은 그대로).
+  const saveFeedback = planFeedback('save', {
     userEnabled: motion.ready && motion.userEnabled,
     systemReduceMotion: motion.systemReduceMotion,
   });
@@ -638,6 +642,8 @@ export function ShareConfirmScreen({
       const place = await uploadPendingPhotos(created);
       guard.succeed(key);
       setSavedPlace(place);
+      // 저장이 실제로 끝난 순간에만 울린다(실패·중복 차단에는 진동 없음).
+      void haptic('success');
       onSavedCommitted?.(place);
       scrollRef.current?.scrollTo({ y: 0, animated: true });
       // 누적 저장 개수는 서버(`/api/auth/me`)가 기준이다(목록 필터·페이지와 무관).
@@ -675,6 +681,7 @@ export function ShareConfirmScreen({
   ]);
 
   const chooseCandidate = (option: CandidateOption) => {
+    hapticLight('select');
     selectOption(option);
     if (existingPlaces && option.precision === 'exact' && option.address?.trim() && singleLocatedCandidate([option])) {
       setDuplicateDismissed(false);
@@ -758,10 +765,12 @@ export function ShareConfirmScreen({
         {/* 저장 완료는 글과 지도 핀으로 확인한다. */}
         {savedPlace ? (
           <View style={[styles.card, styles.savedCard]} accessibilityLiveRegion="polite">
+            {/* 저장 성공 폭죽: 카드 위에서 한 번만 터지고 입력은 가로채지 않는다. */}
+            <Confetti burstKey={savedPlace.id} plan={saveFeedback.confetti} />
             <FadeView replayKey={savedPlace.id} rise={0} style={styles.savedTop}>
-              {state.extract?.auto_save === 'existing'
-                ? <Ionicons name="checkmark-circle" size={26} color={colors.accentDark} accessible={false} />
-                : <PeanutSavedMotion key={savedPlace.id} />}
+              <View style={styles.savedMark}>
+                <Ionicons name="checkmark" size={20} color={colors.onPrimary} />
+              </View>
               <View style={styles.savedText}>
                 <Text style={styles.savedTitle}>
                   {state.extract?.auto_save === 'existing' ? '이미 담은 장소예요' : '내 지도에 담았어요'}
@@ -834,7 +843,9 @@ export function ShareConfirmScreen({
         {compactReview && coords.state === 'ok' ? (
           <FadeView style={[styles.card, styles.savedCard]} replayKey={values.name}>
             <View style={styles.savedTop}>
-              <PeanutCharacter state="idle" size={42} animated={false} />
+              <View style={[styles.savedMark, styles.foundMark]}>
+                <Ionicons name="checkmark" size={20} color={colors.mintDeep} />
+              </View>
               <View style={styles.savedText}>
                 <Text style={styles.savedTitle}>장소를 찾았어요</Text>
                 <Text style={styles.savedName}>{values.name}</Text>
@@ -964,10 +975,6 @@ export function ShareConfirmScreen({
                 icon="create-outline"
               />
             </View>
-            <View style={styles.progressRow}>
-              <ActivityIndicator size="small" color={colors.accent} />
-              <Text style={styles.progressText}>서버 응답을 기다리고 있어요</Text>
-            </View>
            </View>
           </FadeView>
         ) : null}
@@ -976,7 +983,9 @@ export function ShareConfirmScreen({
           <FadeView replayKey="canceled">
            <View style={styles.card}>
             <View style={styles.inlineHead}>
-              <PeanutCharacter state="idle" size={60} animated={motion.animated} />
+              <View style={[styles.savedMark, styles.pausedMark]}>
+                <Ionicons name="pause" size={18} color={colors.inkSoft} />
+              </View>
               <View style={styles.flex1}>
                 <Text style={styles.sectionTitle}>분석을 멈췄어요</Text>
                 <Text style={styles.sectionHint}>
@@ -1453,8 +1462,6 @@ const styles = StyleSheet.create({
   inlineActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, alignItems: 'center' },
   recoveryToggle: { minHeight: touchSize, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: spacing.sm },
   recoveryLabel: { ...typography.small, color: colors.inkSoft },
-  progressRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  progressText: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
   inlineHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   errorTitle: { ...typography.subtitle, color: colors.danger },
   errorBody: { ...typography.small, color: colors.ink, lineHeight: 20 },
@@ -1525,6 +1532,16 @@ const styles = StyleSheet.create({
   confidenceRow: { gap: 2, paddingHorizontal: spacing.xs },
   confidenceLabel: { ...typography.micro, color: colors.inkSoft },
   savedCard: { backgroundColor: colors.mintSoft, overflow: 'hidden' },
+  savedMark: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.primary,
+  },
+  foundMark: { backgroundColor: colors.white },
+  pausedMark: { backgroundColor: colors.surfaceMuted },
   savedTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   savedText: { flex: 1, gap: 2 },
   savedTitle: { ...typography.title, color: colors.mintDeep },

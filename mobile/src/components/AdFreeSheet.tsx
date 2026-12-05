@@ -40,13 +40,14 @@ export function AdFreeSheet({
 }: AdFreeSheetProps) {
   const [purchasing, setPurchasing] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const { backdropStyle, sheetStyle } = useSheetAnimation(visible);
 
   const close = () => {
     if (purchasing) return;
     setMessage(null);
     onClose();
   };
+
+  const { rendered, backdropStyle, sheetStyle, panHandlers } = useSheetAnimation(visible, { onClose: close });
 
   const buy = async () => {
     if (purchasing || adFree || !purchaseAvailable) return;
@@ -61,12 +62,12 @@ export function AdFreeSheet({
   };
 
   return (
-    <Modal visible={visible} transparent animationType="none" onRequestClose={close}>
+    <Modal visible={rendered} transparent animationType="none" onRequestClose={close}>
       <Animated.View style={[styles.backdrop, backdropStyle]}>
         <Pressable style={StyleSheet.absoluteFill} accessibilityLabel="닫기" onPress={close} />
       </Animated.View>
       <Animated.View style={[styles.sheet, shadow.floating, sheetStyle]}>
-        <View style={styles.handle} />
+        <View style={styles.handle} {...panHandlers} />
         <View style={styles.badge}>
           <Ionicons name="sparkles" size={22} color={colors.peanutDeep} />
         </View>

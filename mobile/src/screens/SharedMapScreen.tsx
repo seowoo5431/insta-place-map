@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   FlatList,
   Image,
-  Pressable,
   StyleSheet,
   Text,
   TextInput,
@@ -16,6 +15,8 @@ import type { ApiClient } from '../api/client';
 import { ApiError, toUserMessage } from '../api/client';
 import type { SharedCollection, SharedCollectionPlace, PlacePinComment } from '../api/types';
 import { categoryIcon } from '../components/PlaceCard';
+import { PressableScale } from '../components/PressableScale';
+import { hapticLight } from '../services/haptics';
 import { colors, radius, spacing, typography } from '../theme';
 import { confirmAction } from '../utils/confirmAction';
 import { useAndroidBack } from '../hooks/useAndroidBack';
@@ -158,6 +159,7 @@ export function SharedMapScreen({ api, slug, viewerKey = null, onClose, onImport
     try {
       const result = await api.cloneCollection(collection.slug);
       setImported({ created: result.created_count, skipped: result.skipped_count });
+      hapticLight('success');
       onImported?.();
     } catch (err) {
       if (err instanceof ApiError && err.isUnauthorized) {
@@ -175,9 +177,9 @@ export function SharedMapScreen({ api, slug, viewerKey = null, onClose, onImport
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
       <View style={styles.header}>
-        <Pressable hitSlop={8} accessibilityRole="button" accessibilityLabel="닫기" onPress={onClose} style={styles.back}>
+        <PressableScale hitSlop={8} accessibilityRole="button" accessibilityLabel="닫기" onPress={onClose} style={styles.back}>
           <Ionicons name="chevron-back" size={24} color={colors.ink} />
-        </Pressable>
+        </PressableScale>
         <Text style={styles.headerTitle}>공유된 땅콩 지도</Text>
       </View>
 
@@ -192,17 +194,17 @@ export function SharedMapScreen({ api, slug, viewerKey = null, onClose, onImport
           </View>
           <Text style={styles.emptyTitle}>공유 링크를 찾을 수 없어요</Text>
           <Text style={styles.emptyBody}>주소가 잘못됐거나, 공유한 사람이 링크를 폐기했어요.</Text>
-          <Pressable accessibilityRole="button" onPress={onClose} style={styles.emptyButton}>
+          <PressableScale accessibilityRole="button" onPress={onClose} style={styles.emptyButton}>
             <Text style={styles.emptyButtonText}>돌아가기</Text>
-          </Pressable>
+          </PressableScale>
         </View>
       ) : error && !collection ? (
         <View style={styles.center}>
           <Text style={styles.emptyTitle}>불러오지 못했어요</Text>
           <Text style={styles.emptyBody}>{error}</Text>
-          <Pressable accessibilityRole="button" onPress={() => void load()} style={styles.emptyButton}>
+          <PressableScale accessibilityRole="button" onPress={() => void load()} style={styles.emptyButton}>
             <Text style={styles.emptyButtonText}>다시 시도</Text>
-          </Pressable>
+          </PressableScale>
         </View>
       ) : collection ? (
         <>
@@ -253,7 +255,7 @@ export function SharedMapScreen({ api, slug, viewerKey = null, onClose, onImport
           />
 
           <View style={[styles.footer, { paddingBottom: insets.bottom + spacing.md }]}>
-            <Pressable
+            <PressableScale
               accessibilityRole="button"
               accessibilityLabel="통째로 내 지도에 담기"
               accessibilityState={{ disabled: cloning || Boolean(imported) || alreadyAll }}
@@ -268,7 +270,7 @@ export function SharedMapScreen({ api, slug, viewerKey = null, onClose, onImport
                     ? '담았어요'
                     : `땅콩에 통째로 내 지도에 담기 (${collection.place_count}곳)`}
               </Text>
-            </Pressable>
+            </PressableScale>
             <Text style={styles.footerHint}>이미 내 지도에 있는 곳은 건너뛰고, 앱을 설치하지 않아도 바로 담겨요.</Text>
           </View>
         </>
@@ -348,7 +350,7 @@ function SharedPlaceRow({ item, api, busy, onLike, onComment, onDeleteComment }:
 
         {/* 핀별 하트 + 코멘트 */}
         <View style={styles.reactionRow}>
-          <Pressable hitSlop={8}
+          <PressableScale hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel={`${item.name} 좋아요 ${item.like_count}개`}
             accessibilityState={{ selected: item.liked_by_me, disabled: busy }}
@@ -363,8 +365,8 @@ function SharedPlaceRow({ item, api, busy, onLike, onComment, onDeleteComment }:
             <Text style={[styles.reactionText, item.liked_by_me ? styles.reactionTextOn : null]}>
               {item.like_count > 0 ? item.like_count : '좋아요'}
             </Text>
-          </Pressable>
-          <Pressable hitSlop={8}
+          </PressableScale>
+          <PressableScale hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel={composing ? '코멘트 닫기' : '한줄 코멘트 쓰기'}
             onPress={() => setComposing((open) => !open)}
@@ -374,7 +376,7 @@ function SharedPlaceRow({ item, api, busy, onLike, onComment, onDeleteComment }:
             <Text style={styles.reactionText}>
               {item.comments.length > 0 ? `${item.comments.length}개 코멘트` : '코멘트'}
             </Text>
-          </Pressable>
+          </PressableScale>
         </View>
 
         {item.comments.length > 0 ? (
@@ -386,7 +388,7 @@ function SharedPlaceRow({ item, api, busy, onLike, onComment, onDeleteComment }:
                   {`  ${comment.body}`}
                 </Text>
                 {comment.mine ? (
-                  <Pressable
+                  <PressableScale
                     accessibilityRole="button"
                     accessibilityLabel={`내 코멘트 ${comment.body.slice(0, 20)} 지우기`}
                     onPress={() => onDeleteComment(comment)}
@@ -394,7 +396,7 @@ function SharedPlaceRow({ item, api, busy, onLike, onComment, onDeleteComment }:
                     style={styles.commentDelete}
                   >
                     <Ionicons name="close" size={12} color={colors.inkFaint} />
-                  </Pressable>
+                  </PressableScale>
                 ) : null}
               </View>
             ))}
@@ -414,7 +416,7 @@ function SharedPlaceRow({ item, api, busy, onLike, onComment, onDeleteComment }:
               onSubmitEditing={() => void submit()}
               accessibilityLabel={`${item.name} 한줄 코멘트`}
             />
-            <Pressable hitSlop={8}
+            <PressableScale hitSlop={8}
               accessibilityRole="button"
               accessibilityLabel="코멘트 남기기"
               onPress={() => void submit()}
@@ -422,7 +424,7 @@ function SharedPlaceRow({ item, api, busy, onLike, onComment, onDeleteComment }:
               style={styles.sendButton}
             >
               {busy ? <ActivityIndicator size="small" color={colors.onPrimary} /> : <Ionicons name="arrow-up" size={16} color={colors.onPrimary} />}
-            </Pressable>
+            </PressableScale>
           </View>
         ) : null}
         {error ? <Text style={styles.commentError}>{error}</Text> : null}

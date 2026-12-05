@@ -1,5 +1,6 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
+import { PressableScale } from './PressableScale';
 import { colors, radius, spacing, typography } from '../theme';
 
 export interface SegmentOption<K extends string> {
@@ -33,8 +34,9 @@ export function SegmentedControl<K extends string>({
       {options.map((option) => {
         const on = option.key === value;
         return (
-          <Pressable hitSlop={{ top: 4, bottom: 4 }}
+          <PressableScale hitSlop={{ top: 4, bottom: 4 }}
             key={option.key}
+            containerStyle={styles.segmentSlot}
             accessibilityRole="tab"
             accessibilityState={{ selected: on }}
             accessibilityLabel={option.label}
@@ -46,7 +48,7 @@ export function SegmentedControl<K extends string>({
             <Text style={[styles.label, on ? styles.labelOn : null]} numberOfLines={1}>
               {option.label}
             </Text>
-          </Pressable>
+          </PressableScale>
         );
       })}
     </View>
@@ -61,8 +63,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceMuted,
     gap: 2,
   },
+  segmentSlot: { flex: 1 },
   segment: {
-    flex: 1,
     minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',

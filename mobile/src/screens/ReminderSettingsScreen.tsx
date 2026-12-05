@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { ActivityIndicator, Linking, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -19,6 +19,8 @@ import {
   type PermissionState,
   type ReminderDecision,
 } from '../services/nearbyReminder';
+import { PressableScale } from '../components/PressableScale';
+import { hapticLight } from '../services/haptics';
 import { colors, radius, spacing, typography } from '../theme';
 import { useAndroidBack } from '../hooks/useAndroidBack';
 
@@ -104,6 +106,7 @@ export function ReminderSettingsScreen({ api, reminders, onClose, onSelectPlace,
       setNotice(null);
       try {
         const next = await reminders.updateSettings(patch);
+        hapticLight('select');
         setSettings(next);
         await reminders.syncGeofences(places.map(toReminderPlace));
         setSettings(reminders.getSettings());
@@ -123,6 +126,7 @@ export function ReminderSettingsScreen({ api, reminders, onClose, onSelectPlace,
       setNotice(null);
       try {
         const result = await reminders.setEnabled(enabled, places);
+        hapticLight(enabled ? 'success' : 'select');
         setSettings(result.settings);
         setPermission(result.permission);
         const hint = PERMISSION_HINTS[result.permission];
@@ -183,9 +187,9 @@ export function ReminderSettingsScreen({ api, reminders, onClose, onSelectPlace,
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
       <View style={styles.header}>
-        <Pressable hitSlop={8} accessibilityRole="button" accessibilityLabel="뒤로" onPress={onClose} style={styles.back}>
+        <PressableScale hitSlop={8} accessibilityRole="button" accessibilityLabel="뒤로" onPress={onClose} style={styles.back}>
           <Ionicons name="chevron-back" size={22} color={colors.ink} />
-        </Pressable>
+        </PressableScale>
         <View style={styles.headerText}>
           <Text style={styles.title}>내 주변</Text>
           <Text style={styles.subtitle}>저장한 곳과 새로 가볼 곳을 찾아요</Text>
@@ -210,7 +214,7 @@ export function ReminderSettingsScreen({ api, reminders, onClose, onSelectPlace,
         <View style={styles.card}>
           <Text style={styles.cardTitle}>가까운 저장 장소</Text>
             <Text style={styles.cardHint}>반경 {settings.radiusM}m 안의 저장 장소 중 아직 안 가본 곳을 확인해요.</Text>
-          <Pressable
+          <PressableScale
             accessibilityRole="button"
             accessibilityLabel="지금 내 주변 확인"
             onPress={() => void checkNearby()}
@@ -219,12 +223,12 @@ export function ReminderSettingsScreen({ api, reminders, onClose, onSelectPlace,
           >
             {checking ? <ActivityIndicator color={colors.white} /> : <Ionicons name="navigate" size={16} color={colors.white} />}
             <Text style={styles.primaryText}>{checking ? '확인 중…' : '내 주변 가볼 곳 보기'}</Text>
-          </Pressable>
+          </PressableScale>
 
           {nearby && nearby.length > 0 ? (
             <View style={styles.nearbyList}>
               {nearby.map((item) => (
-                <Pressable
+                <PressableScale
                   key={item.place.id}
                   accessibilityRole="button"
                   accessibilityLabel={`${item.place.name} 상세 보기`}
@@ -244,11 +248,11 @@ export function ReminderSettingsScreen({ api, reminders, onClose, onSelectPlace,
                     </Text>
                   </View>
                   <Ionicons name="chevron-forward" size={16} color={colors.inkFaint} />
-                </Pressable>
+                </PressableScale>
               ))}
-              <Pressable accessibilityRole="button" accessibilityLabel="테스트 알림 보내기" onPress={() => void sendTest()} style={styles.ghostButton}>
+              <PressableScale accessibilityRole="button" accessibilityLabel="테스트 알림 보내기" onPress={() => void sendTest()} style={styles.ghostButton}>
                 <Text style={styles.ghostText}>가장 가까운 곳으로 테스트 알림 보내기</Text>
-              </Pressable>
+              </PressableScale>
             </View>
           ) : null}
         </View>
@@ -273,10 +277,10 @@ export function ReminderSettingsScreen({ api, reminders, onClose, onSelectPlace,
             <Text style={styles.statusLine}>아직 안 가본 장소 중 가까운 20곳까지 알려드려요.</Text>
           ) : null}
           {permission === 'foreground_only' || permission === 'notifications_denied' || permission === 'denied' ? (
-            <Pressable accessibilityRole="button" style={styles.ghostButton}
+            <PressableScale accessibilityRole="button" style={styles.ghostButton}
               onPress={() => void Linking.openSettings().catch(() => setError('기기의 설정 앱에서 땅콩 권한을 확인해 주세요.'))}>
               <Text style={styles.ghostText}>앱 설정 열기</Text>
-            </Pressable>
+            </PressableScale>
           ) : null}
         </View>
 
@@ -287,15 +291,15 @@ export function ReminderSettingsScreen({ api, reminders, onClose, onSelectPlace,
             {RADIUS_OPTIONS.map((option) => {
               const on = settings.radiusM === option.value;
               return (
-                <Pressable
+                <PressableScale
                   key={option.value}
                   accessibilityRole="button"
                   accessibilityState={{ selected: on }}
                   onPress={() => void applySettings({ radiusM: option.value })}
-                  style={[styles.segmentItem, on ? styles.segmentItemOn : null]}
+                  containerStyle={styles.segmentSlot} style={[styles.segmentItem, on ? styles.segmentItemOn : null]}
                 >
                   <Text style={[styles.segmentText, on ? styles.segmentTextOn : null]}>{option.label}</Text>
-                </Pressable>
+                </PressableScale>
               );
             })}
           </View>
@@ -323,23 +327,23 @@ export function ReminderSettingsScreen({ api, reminders, onClose, onSelectPlace,
             <View style={styles.stepperRow}>
               <View style={styles.stepper}>
                 <Text style={styles.stepperLabel}>시작</Text>
-                <Pressable hitSlop={6} accessibilityRole="button" accessibilityLabel="시작 시간 한 시간 앞으로" onPress={() => shiftHour('startMinute', -1)} style={styles.stepButton}>
+                <PressableScale hitSlop={6} accessibilityRole="button" accessibilityLabel="시작 시간 한 시간 앞으로" onPress={() => shiftHour('startMinute', -1)} style={styles.stepButton}>
                   <Ionicons name="remove" size={16} color={colors.inkSoft} />
-                </Pressable>
+                </PressableScale>
                 <Text style={styles.stepValue}>{minutesToLabel(settings.quietHours.startMinute)}</Text>
-                <Pressable hitSlop={6} accessibilityRole="button" accessibilityLabel="시작 시간 한 시간 뒤로" onPress={() => shiftHour('startMinute', 1)} style={styles.stepButton}>
+                <PressableScale hitSlop={6} accessibilityRole="button" accessibilityLabel="시작 시간 한 시간 뒤로" onPress={() => shiftHour('startMinute', 1)} style={styles.stepButton}>
                   <Ionicons name="add" size={16} color={colors.inkSoft} />
-                </Pressable>
+                </PressableScale>
               </View>
               <View style={styles.stepper}>
                 <Text style={styles.stepperLabel}>끝</Text>
-                <Pressable hitSlop={6} accessibilityRole="button" accessibilityLabel="끝 시간 한 시간 앞으로" onPress={() => shiftHour('endMinute', -1)} style={styles.stepButton}>
+                <PressableScale hitSlop={6} accessibilityRole="button" accessibilityLabel="끝 시간 한 시간 앞으로" onPress={() => shiftHour('endMinute', -1)} style={styles.stepButton}>
                   <Ionicons name="remove" size={16} color={colors.inkSoft} />
-                </Pressable>
+                </PressableScale>
                 <Text style={styles.stepValue}>{minutesToLabel(settings.quietHours.endMinute)}</Text>
-                <Pressable hitSlop={6} accessibilityRole="button" accessibilityLabel="끝 시간 한 시간 뒤로" onPress={() => shiftHour('endMinute', 1)} style={styles.stepButton}>
+                <PressableScale hitSlop={6} accessibilityRole="button" accessibilityLabel="끝 시간 한 시간 뒤로" onPress={() => shiftHour('endMinute', 1)} style={styles.stepButton}>
                   <Ionicons name="add" size={16} color={colors.inkSoft} />
-                </Pressable>
+                </PressableScale>
               </View>
             </View>
           ) : null}
@@ -352,23 +356,23 @@ export function ReminderSettingsScreen({ api, reminders, onClose, onSelectPlace,
               <Text style={styles.cardHint}>같은 장소는 {settings.cooldownHours}시간에 한 번만 알려드려요.</Text>
             </View>
             <View style={styles.counter}>
-              <Pressable hitSlop={6}
+              <PressableScale hitSlop={6}
                 accessibilityRole="button"
                 accessibilityLabel="하루 최대 알림 줄이기"
                 onPress={() => void applySettings({ maxPerDay: settings.maxPerDay - 1 })}
                 style={styles.stepButton}
               >
                 <Ionicons name="remove" size={16} color={colors.inkSoft} />
-              </Pressable>
+              </PressableScale>
               <Text style={styles.stepValue}>{settings.maxPerDay}회</Text>
-              <Pressable hitSlop={6}
+              <PressableScale hitSlop={6}
                 accessibilityRole="button"
                 accessibilityLabel="하루 최대 알림 늘리기"
                 onPress={() => void applySettings({ maxPerDay: settings.maxPerDay + 1 })}
                 style={styles.stepButton}
               >
                 <Ionicons name="add" size={16} color={colors.inkSoft} />
-              </Pressable>
+              </PressableScale>
             </View>
           </View>
         </View>
@@ -409,7 +413,8 @@ const styles = StyleSheet.create({
   cardHint: { ...typography.small, color: colors.inkSoft, lineHeight: 19 },
   statusLine: { ...typography.micro, color: colors.accentDark, fontWeight: '400' },
   segment: { flexDirection: 'row', backgroundColor: colors.surfaceMuted, borderRadius: radius.pill, padding: 3, gap: 2 },
-  segmentItem: { flex: 1, alignItems: 'center', paddingVertical: 7, borderRadius: radius.pill },
+  segmentSlot: { flex: 1 },
+  segmentItem: { alignItems: 'center', paddingVertical: 7, borderRadius: radius.pill },
   segmentItemOn: { backgroundColor: colors.surface },
   segmentText: { ...typography.small, color: colors.inkSoft, fontWeight: '600' },
   segmentTextOn: { color: colors.ink },

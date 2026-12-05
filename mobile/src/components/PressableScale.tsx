@@ -10,6 +10,7 @@ import {
 
 import { motion } from '../theme';
 import { useMotionSettings } from '../hooks/useMotionSettings';
+import { hapticLight, type HapticKind } from '../services/haptics';
 
 /**
  * 누르는 순간 살짝 줄어드는 Pressable.
@@ -18,6 +19,8 @@ import { useMotionSettings } from '../hooks/useMotionSettings';
  * - 바깥 `Pressable` 이 터치 영역이라, 줄어드는 동안에도 누를 수 있는 범위는 그대로다.
  * - `animated=false`(동작 줄이기·사용자 토글)면 크기 변화 없이 눌린 색만 남는다.
  *   눌림 자체는 계속 동작한다(모션은 장식).
+ * - 손끝 피드백(`haptic`, 기본 on): 누르는 순간 아주 짧은 진동을 준다. 화면 모션을 꺼 둔
+ *   사용자에게는 울리지 않는다(진동도 손맛이라 같은 설정을 따른다). 끄고 싶으면 `haptic={false}`.
  */
 export interface PressableScaleProps extends Omit<PressableProps, 'style'> {
   /** 보이는 스타일. 안쪽 Animated.View 에 들어간다. */
@@ -28,6 +31,10 @@ export interface PressableScaleProps extends Omit<PressableProps, 'style'> {
   scaleTo?: number;
   /** 넘기지 않으면 앱의 모션 설정을 따른다. */
   animated?: boolean;
+  /** 누를 때 손끝 진동. 넘기지 않으면 앱의 모션 설정을 따른다. */
+  haptic?: boolean;
+  /** 진동 종류. 기본은 가장 가벼운 탭. */
+  hapticKind?: HapticKind;
   children?: React.ReactNode;
 }
 
@@ -36,14 +43,19 @@ export function PressableScale({
   containerStyle,
   scaleTo = 0.97,
   animated,
+  haptic,
+  hapticKind = 'tap',
   onPressIn,
   onPressOut,
+  disabled,
   children,
   ...rest
 }: PressableScaleProps) {
   const { animated: motionOn } = useMotionSettings();
   // 모션은 장식: 설정이 꺼져 있으면 크기 변화 없이 눌림 상태만 남는다.
   const enabled = animated ?? motionOn;
+  // 진동도 같은 설정을 따른다 — 화면 모션을 꺼 둔 사람에게 손끝만 울리면 어긋난다.
+  const hapticOn = haptic ?? motionOn;
   // 0 = 눌리지 않음, 1 = 눌림. 스케일과 살짝 어두워지는 정도를 함께 움직인다.
   const press = useRef(new Animated.Value(0)).current;
   useEffect(() => {
@@ -76,8 +88,10 @@ export function PressableScale({
   return (
     <Pressable
       {...rest}
+      disabled={disabled}
       style={({ pressed }) => [containerStyle, !enabled && pressed ? { opacity: 0.9 } : null]}
       onPressIn={(event) => {
+        if (!disabled && hapticOn) hapticLight(hapticKind, hapticOn);
         if (enabled) animateTo(1, motion.tap);
         onPressIn?.(event);
       }}

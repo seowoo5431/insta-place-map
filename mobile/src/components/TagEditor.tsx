@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
+import { PressableScale } from './PressableScale';
 import { colors, radius, spacing, touchSize, typography } from '../theme';
 import { MAX_TAGS, normalizeTag, suggestTags } from '../utils/tags';
 
@@ -45,7 +46,7 @@ export function TagEditor({ vocabulary, selected, onChange, hint, max = MAX_TAGS
     <View style={styles.wrap}>
       <View style={styles.selectedRow}>
         {selected.map((tag) => (
-          <Pressable
+          <PressableScale
             key={tag}
             accessibilityRole="button"
             accessibilityLabel={`${tag} 태그 빼기`}
@@ -54,7 +55,7 @@ export function TagEditor({ vocabulary, selected, onChange, hint, max = MAX_TAGS
           >
             <Text style={styles.chipOnText}>{tag}</Text>
             <Ionicons name="close" size={12} color={colors.peanutDeep} />
-          </Pressable>
+          </PressableScale>
         ))}
         {selected.length === 0 ? <Text style={styles.emptyText}>아직 고른 태그가 없어요</Text> : null}
       </View>
@@ -73,7 +74,7 @@ export function TagEditor({ vocabulary, selected, onChange, hint, max = MAX_TAGS
           accessibilityLabel="태그 직접 입력"
           editable={!full}
         />
-        <Pressable hitSlop={{ top: 4, bottom: 4 }}
+        <PressableScale hitSlop={{ top: 4, bottom: 4 }}
           accessibilityRole="button"
           accessibilityLabel="입력한 태그 넣기"
           onPress={add}
@@ -81,7 +82,7 @@ export function TagEditor({ vocabulary, selected, onChange, hint, max = MAX_TAGS
           style={[styles.addButton, full || normalizeTag(draft) === null ? styles.addButtonOff : null]}
         >
           <Ionicons name="add" size={18} color={colors.onPrimary} />
-        </Pressable>
+        </PressableScale>
       </View>
 
       {hint ? <Text style={styles.hint}>{hint}</Text> : null}
@@ -89,7 +90,7 @@ export function TagEditor({ vocabulary, selected, onChange, hint, max = MAX_TAGS
       {suggestions.length > 0 ? (
         <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.suggestRow}>
           {suggestions.map((tag) => (
-            <Pressable
+            <PressableScale
               key={tag}
               accessibilityRole="button"
               accessibilityState={{ disabled: full }}
@@ -98,7 +99,7 @@ export function TagEditor({ vocabulary, selected, onChange, hint, max = MAX_TAGS
               style={[styles.chip, full ? styles.chipOff : null]}
             >
               <Text style={styles.chipText}>+ {tag}</Text>
-            </Pressable>
+            </PressableScale>
           ))}
         </ScrollView>
       ) : null}

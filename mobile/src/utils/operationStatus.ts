@@ -1,4 +1,5 @@
-import type { PeanutState } from '../components/PeanutCharacter';
+/** 진행 상태가 가리키는 그림 상태(앱 안에는 이제 캐릭터를 그리지 않지만, 문구·상태 계약은 그대로 둔다). */
+export type PeanutState = 'idle' | 'searching' | 'planting' | 'calm_error';
 
 export type OperationKind = 'link' | 'capture' | 'search';
 export type OperationPhase = 'idle' | 'working' | 'ready' | 'saving' | 'saved' | 'error';

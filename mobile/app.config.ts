@@ -143,6 +143,18 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   runtimeVersion: { policy: 'appVersion' },
   plugins: [
     ['expo-dev-client', { launchMode: 'most-recent' }],
+    [
+      // 첫 화면(네이티브 스플래시): 순백 바탕 가운데에 땅콩 캐릭터만.
+      // JS 의 SplashIntro 가 같은 그림·같은 자리에서 인사 모션을 이어 받는다.
+      // (앱 안 다른 화면에는 캐릭터를 두지 않는다 — 캐릭터는 이 첫 화면에만 나온다.)
+      'expo-splash-screen',
+      {
+        image: './assets/splash-icon.png',
+        imageWidth: 220,
+        resizeMode: 'contain',
+        backgroundColor: '#FFFFFF',
+      },
+    ],
     './plugins/analysis-background/withAnalysisBackground.cjs',
     ['expo-build-properties', { android: { extraMavenRepos: ['https://repository.map.naver.com/archive/maven'] } }],
     ...(naverMapClientId ? [['@mj-studio/react-native-naver-map', { client_id: naverMapClientId }] as [string, object]] : []),
