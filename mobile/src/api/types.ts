@@ -1218,6 +1218,8 @@ export interface MapFolder<Item = Place> {
   role?: FolderRole;
   is_owner?: boolean;
   member_count?: number;
+  /** 목록·상세 응답에 함께 오는 대표 사진 최대 3장(폴더 카드 콜라주). 없는 응답도 있다. */
+  preview_photos?: PlacePhoto[];
   items: Item[];
 }
 

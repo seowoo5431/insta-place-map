@@ -11,6 +11,8 @@ import { useMotionSettings } from '../hooks/useMotionSettings';
 import { clusterLabel, clusterPins, clusterZoomRegion, fitRegionToPoints, type PinCluster, type PinPoint } from '../utils/mapCluster';
 import { MapPin } from './MapPin';
 import { folderColorValue } from '../theme';
+import { pinDisplayFor, photoPinIds, type PinDisplay } from '../utils/photoPins';
+import { photoUri, primaryPhoto } from '../utils/photos';
 import { PressableScale } from './PressableScale';
 import { SchematicMap } from './SchematicMap';
 import { hasUsableCoordinates, MAP_SETUP_NOTICE } from '../utils/mapAvailability';
@@ -27,6 +29,12 @@ const MY_LOCATION_DELTA = 0.008;
 const FOCUS_MIN_DELTA = 0.004;
 const FOCUS_MAX_DELTA = 0.02;
 const PIN_SNAPSHOT_HEIGHT = 34;
+/** 줌 단계별 마커 스냅숏 크기(점은 작게, 사진 핀은 크게). */
+const MARKER_SIZES: Record<PinDisplay, { width: number; height: number }> = {
+  dot: { width: 26, height: 26 },
+  icon: { width: 34, height: PIN_SNAPSHOT_HEIGHT },
+  photo: { width: 44, height: 44 },
+};
 const CLUSTER_SNAPSHOT_WIDTH = 64;
 const CLUSTER_SNAPSHOT_HEIGHT = 44;
 
@@ -65,28 +73,36 @@ function PinMarker<T extends MapPinPlace>({
   place,
   active,
   dimmed,
+  mode,
+  photo,
   onSelect,
 }: {
   Marker: MarkerComponent;
   place: T;
   active: boolean;
   dimmed: boolean;
+  /** 줌에 따른 표시 단계(점 · 아이콘 · 사진). */
+  mode: PinDisplay;
+  /** 사진 핀일 때 쓸 대표 사진의 절대 주소. */
+  photo: string | null;
   onSelect: (place: T) => void;
 }) {
+  const size = MARKER_SIZES[mode];
   return (
     <Marker
       latitude={place.lat as number}
       longitude={place.lng as number}
-      width={34}
-      height={PIN_SNAPSHOT_HEIGHT}
-      caption={{ text: place.name, align: 'Top', color: active ? colors.accentDark : colors.ink, haloColor: colors.white, textSize: active ? 13 : 11, requestedWidth: 110, offset: 3 }}
+      width={size.width}
+      height={size.height}
+      // 멀리서(점)는 이름표를 숨겨 지도를 깔끔하게 두고, 선택한 핀만 이름을 보여 준다.
+      caption={{ text: mode === 'dot' && !active ? '' : place.name, align: 'Top', color: active ? colors.accentDark : colors.ink, haloColor: colors.white, textSize: active ? 13 : 11, requestedWidth: 110, offset: 3 }}
       isHideCollidedCaptions={!active}
       zIndex={active ? 10 : 0}
       anchor={{ x: 0.5, y: 1 }}
       alpha={dimmed ? 0.72 : 1}
       onTap={() => onSelect(place)}
     >
-      <View collapsable={false} style={styles.pinSnapshot}>
+      <View collapsable={false} style={[styles.pinSnapshot, { width: size.width, height: size.height }]}>
         <MapPin
           label={place.name}
           status={place.visited ? 'visited' : (place.status ?? 'before')}
@@ -94,6 +110,8 @@ function PinMarker<T extends MapPinPlace>({
           color={folderColorValue(place.folder_color)}
           active={active}
           showLabel={false}
+          mode={mode}
+          photoUri={photo}
         />
       </View>
     </Marker>
@@ -128,7 +146,8 @@ function ClusterMarker({ Marker, cluster, onPress }: { Marker: MarkerComponent; 
  * 기본 지도 위에 저장한 카테고리 핀을 표시하고,
  * 오른쪽 아래에 '내 위치'·'전체 핀 보기' 버튼을 둔다.
  *
- * - 네이버 지도에는 이름과 업종 핀을 표시한다. 장소 사진은 카드에서 연다.
+ * - 네이버 지도에는 이름과 업종 핀을 표시한다. 멀리서는 폴더 색 점만, 확대하면
+ *   대표 사진이 있는 곳은 둥근 사진 썸네일(포토 핀)로 바뀐다.
  * - 멀리서 보면 가까운 핀을 `+N` 배지로 묶고, 누르면 그 일대로 부드럽게 줌인한다.
  * - 핀을 누르면 그 위치로 지도가 부드럽게 이동한다(선택 핀은 배지에 숨기지 않는다).
  */
@@ -175,6 +194,23 @@ export function PlaceMap<T extends MapPinPlace>({
     [points, selectedId, viewport.latitudeDelta],
   );
   const byId = useMemo(() => new Map(pinned.map((place) => [place.id, place])), [pinned]);
+  // 사진 핀으로 그릴 장소(대표 사진이 있고, 한 화면 한도 안). 나머지는 아이콘·점 핀.
+  const photoIds = useMemo(
+    () => (photoBaseUrl ? photoPinIds(pinned) : new Set<string>()),
+    [photoBaseUrl, pinned],
+  );
+  /** 지금 줌에서 이 장소를 점·아이콘·사진 중 무엇으로 그릴지. */
+  const pinMode = useCallback(
+    (place: T): PinDisplay => pinDisplayFor(viewport.latitudeDelta, photoIds.has(place.id)),
+    [photoIds, viewport.latitudeDelta],
+  );
+  const pinPhoto = useCallback(
+    (place: T): string | null => {
+      const photo = primaryPhoto(place.photos);
+      return photo && photoBaseUrl ? photoUri(photoBaseUrl, photo) : null;
+    },
+    [photoBaseUrl],
+  );
 
   const fitAll = useCallback(() => {
     if (!mapRef.current) return;
@@ -315,14 +351,17 @@ export function PlaceMap<T extends MapPinPlace>({
           const place = byId.get(point.id);
           if (!place) return null;
           const active = selectedId === place.id;
+          const mode = pinMode(place);
           return (
             <PinMarker
               Marker={naver.NaverMapMarkerOverlay}
-              // 선택이 바뀌면 마커를 새로 그린다(스냅숏을 다시 뜨게 하는 가장 확실한 방법).
-              key={`${place.id}:${active ? 'on' : 'off'}:${place.visited ? 'visited' : (place.status ?? 'before')}:${place.folder_color ?? ''}`}
+              // 선택·줌 단계가 바뀌면 마커를 새로 그린다(스냅숏을 다시 뜨게 하는 가장 확실한 방법).
+              key={`${place.id}:${mode}:${active ? 'on' : 'off'}:${place.visited ? 'visited' : (place.status ?? 'before')}:${place.folder_color ?? ''}`}
               place={place}
               active={active}
               dimmed={Boolean(selectedId) && !active}
+              mode={mode}
+              photo={mode === 'photo' ? pinPhoto(place) : null}
               onSelect={onSelect}
             />
           );

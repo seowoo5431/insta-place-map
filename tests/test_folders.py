@@ -123,3 +123,32 @@ def test_folder_cleanup_on_place_and_account_delete(client, people):
     assert client.delete("/api/auth/me", headers=owner).json()["folders_deleted"] == 1
     assert db.collection_place_ids(folder["id"]) == []
     assert db.get_collection_by_share_code(share["share_code"]) is None
+
+
+PNG_B64 = (
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+)
+
+
+def test_folder_preview_photos_for_board(client, people):
+    """폴더 목록 카드 콜라주: 장소마다 첫 사진을 우선해 최대 3장, 사진이 없으면 빈 배열."""
+    owner, _ = people
+    first = _place(client, owner, "사진 카페 1")
+    second = _place(client, owner, "사진 카페 2")
+    for place, caption in ((first, "첫"), (second, "둘")):
+        uploaded = client.post(
+            f"/api/places/{place['id']}/photos",
+            headers=owner,
+            json={"data_base64": PNG_B64, "mime": "image/png", "caption": caption},
+        )
+        assert uploaded.status_code == 201, uploaded.text
+
+    folder = _folder(client, owner, place_ids=[first["id"], second["id"]])
+    assert [photo["caption"] for photo in folder["preview_photos"]] == ["첫", "둘"]
+    listed = client.get("/api/folders", headers=owner).json()["items"][0]
+    assert listed["id"] == folder["id"]
+    assert [photo["caption"] for photo in listed["preview_photos"]] == ["첫", "둘"]
+    assert all(photo["url"].startswith("/api/photos/") for photo in listed["preview_photos"])
+
+    empty = _folder(client, owner, title="사진 없는 폴더")
+    assert empty["preview_photos"] == []

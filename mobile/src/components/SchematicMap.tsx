@@ -2,7 +2,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { MapPinPlace } from './PlaceMap';
 import { colors, folderColorValue, radius, spacing, typography } from '../theme';
-import { MapPin, MAP_PIN_MAX_WIDTH, MAP_PIN_TIP_OFFSET_Y } from './MapPin';
+import { MapPin, MAP_PIN_MAX_WIDTH, PIN_TIP_OFFSETS } from './MapPin';
 import { hasUsableCoordinates } from '../utils/mapAvailability';
 import { fitRegionToPoints } from '../utils/mapCluster';
 import { photoUri, primaryPhoto } from '../utils/photos';
@@ -58,6 +58,7 @@ export function SchematicMap<T extends MapPinPlace>({ places, onSelect, selected
         const top = 0.5 - ((place.lat as number) - region.latitude) / region.latitudeDelta;
         const active = place.id === selectedId;
         const photo = primaryPhoto(place.photos);
+        const mode = photo && photoBaseUrl ? 'photo' : 'icon';
         return (
           <Pressable
             key={place.id}
@@ -68,12 +69,12 @@ export function SchematicMap<T extends MapPinPlace>({ places, onSelect, selected
             onPress={() => onSelect(place)}
             style={[
               styles.pin,
-              { left: `${12 + left * 74}%`, top: `${10 + top * 74}%` },
+              { left: `${12 + left * 74}%`, top: `${10 + top * 74}%`, transform: [{ translateX: -MAP_PIN_MAX_WIDTH / 2 }, { translateY: -PIN_TIP_OFFSETS[mode] }] },
             ]}
           >
             <MapPin label={place.name} status={place.visited ? 'visited' : (place.status ?? 'before')}
               category={place.category} color={folderColorValue(place.folder_color)} active={active}
-              photoUri={photo && photoBaseUrl ? photoUri(photoBaseUrl, photo) : null} />
+              mode={mode} photoUri={photo && photoBaseUrl ? photoUri(photoBaseUrl, photo) : null} />
           </Pressable>
         );
       })}
@@ -95,8 +96,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     width: MAP_PIN_MAX_WIDTH,
     alignItems: 'center',
-    // 꼬리 끝(핀의 아래 끝)이 좌표에 오도록 왼쪽 절반·아래 높이만큼 당긴다.
-    transform: [{ translateX: -MAP_PIN_MAX_WIDTH / 2 }, { translateY: -MAP_PIN_TIP_OFFSET_Y }],
+    // 꼬리 끝(핀의 아래 끝)이 좌표에 오도록 왼쪽 절반·아래 높이만큼 당긴다(단계별 높이는 PIN_TIP_OFFSETS).
   },
   note: {
     position: 'absolute',

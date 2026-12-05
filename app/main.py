@@ -1818,9 +1818,15 @@ def _folder_view(
             _folder_place_view(place, photos.get(place["id"], []), visits.get(place["id"], []), folder, viewer_id)
             for place in shown
         ]
+    # 폴더 카드 콜라주용 대표 사진(장소마다 첫 사진을 먼저, 모자라면 같은 장소의 다음 사진으로).
+    # 응답에 키를 덧붙이기만 해 기존 앱과 호환된다.
+    first_photos = [photos[place["id"]][0] for place in shown if photos.get(place["id"])]
+    rest_photos = [photo for place in shown for photo in photos.get(place["id"], [])[1:]]
+    preview_photos = (first_photos + rest_photos)[:3]
     return {
         **{key: folder[key] for key in ("id", "title", "emoji", "color", "created_at", "updated_at")},
         **_folder_links(folder, request),
+        "preview_photos": preview_photos,
         "place_count": len(places),
         "place_ids": [place["id"] for place in places],
         "role": role,

@@ -38,6 +38,8 @@ import { Confetti } from '../components/Confetti';
 import { SkeletonList } from '../components/Skeleton';
 import { Stagger } from '../components/Stagger';
 import { VenuePhoto } from '../components/VenuePhoto';
+import { FolderBoard } from '../components/FolderBoard';
+import { GlassSurface } from '../components/GlassSurface';
 import { PLACE_PAGE_SIZE, usePlaces, type UsePlacesResult } from '../hooks/usePlaces';
 import { useAndroidBack } from '../hooks/useAndroidBack';
 import { useConfirmedPlacePhone } from '../hooks/useConfirmedPlacePhone';
@@ -65,6 +67,7 @@ import {
 import { getCurrentLocation } from '../services/currentLocation';
 import { hapticLight } from '../services/haptics';
 import { planFeedback } from '../utils/feedback';
+import { previewPage, swipePreviewId } from '../utils/previewSwipe';
 
 export interface HomeScreenProps {
   api: ApiClient;
@@ -595,6 +598,21 @@ export function HomeScreen({
     setPreview(place);
   };
 
+  // 미리보기 카드 좌우 스와이프: 지금 지도에 뜬 저장 장소 순서로 넘긴다.
+  // 넘기면 `savedPreview` 가 바뀌고, PlaceMap 이 선택 핀을 따라 카메라를 옮긴다.
+  const previewOrder = useMemo(() => pinned.map((place) => place.id), [pinned]);
+  const previewPager = previewPage(previewOrder, savedPreview?.id);
+  const swipePreview = useCallback((direction: 'next' | 'prev') => {
+    const nextId = swipePreviewId(previewOrder, savedPreview?.id, direction);
+    if (!nextId) return;
+    const next = pinned.find((place) => place.id === nextId);
+    if (!next) return;
+    // 카드를 펼쳐 보던 중이면 다음 장소도 펼친 채로 이어 본다(접히면 흐름이 끊긴다).
+    const keepExpanded = previewExpanded;
+    openSavedPreview(next);
+    if (keepExpanded) setPreviewExpanded(true);
+  }, [openSavedPreview, pinned, previewExpanded, previewOrder, savedPreview?.id]);
+
   const resolvedPublicSearch = publicSearch?.query === searchText ? publicSearch : null;
   const newSearchItems = resolvedPublicSearch?.items.filter((item) => {
     const match = findDuplicatePlace(fetched, { name: item.name, address: item.road_address || item.address,
@@ -779,18 +797,20 @@ export function HomeScreen({
               <Text style={styles.savedUtilityText}>폴더 관리</Text>
             </PressableScale>
           </View>
-          {folders.length ? <View style={styles.collectionList}>{folders.map((item, index) => (
-            <PressableScale key={item.id ?? 'all'} accessibilityRole="button"
-              accessibilityLabel={`${item.title}, 장소 ${item.place_count}곳`}
-              onPress={() => { Keyboard.dismiss(); setQuery(''); setFolderId(item.id); setSavedFolderOpen(true); hapticLight('select'); }}
-              style={[styles.collectionRow, index > 0 && styles.collectionDivider]}>
-              <View style={styles.collectionIcon}><Ionicons name="folder-outline" size={18} color={folderColorValue(item.color) ?? colors.peanutDeep} /></View>
-              <Text style={styles.folderTitle}>{item.title}</Text>
-              {item.role === 'editor' ? <Text style={styles.coeditBadge}>함께</Text> : null}
-              <Text style={styles.feedHint}>{item.place_count}곳</Text>
-              <Ionicons name="chevron-forward" size={15} color={colors.inkFaint} />
-            </PressableScale>
-          ))}</View> : null}
+          {folders.length ? <FolderBoard label="내 폴더 보드"
+            items={folders.map((item) => ({
+              id: item.id, title: item.title, emoji: item.emoji, color: item.color ?? null,
+              place_count: item.place_count, role: item.role ?? null, items: item.items,
+              photos: item.preview_photos ?? null,
+            }))}
+            baseUrl={api.baseUrl}
+            onPress={(card) => {
+              Keyboard.dismiss();
+              setQuery('');
+              setFolderId(card.id);
+              setSavedFolderOpen(true);
+              hapticLight('select');
+            }} /> : null}
           {foldersError ? <Button label="폴더 다시 불러오기" size="sm" variant="secondary" onPress={() => setFoldersRetry((value) => value + 1)} /> : null}
           {!foldersLoading && !foldersError && !folders.length ? (
             <Text style={styles.feedHint}>아직 만든 폴더가 없어요.</Text>
@@ -845,90 +865,94 @@ export function HomeScreen({
       />
 
       <View style={[styles.topLayer, { paddingTop: insets.top + spacing.sm, left: mapInset, right: mapInset }]} pointerEvents="box-none">
-        <View style={styles.searchPill}>
-          <PressableScale accessibilityRole="button" accessibilityLabel={mapSearching ? '장소 검색 닫기' : '장소 검색 열기'}
-            onPress={mapSearching ? exitMapSearch : () => mapSearchInput.current?.focus()} style={styles.pillIcon}>
-            <Ionicons name={mapSearching ? 'arrow-back' : 'search-outline'} size={20} color={colors.inkSoft} />
-          </PressableScale>
-          <TextInput
-            ref={mapSearchInput}
-            value={query}
-            onFocus={() => { closePreview(); setMapFoldersOpen(false); setMapSearching(true); if (searchText) changeSheet('open'); }}
-            onChangeText={(value) => {
-              setQuery(value);
-              setMapSearching(true);
-              if (value.trim()) {
-                closePreview();
-                changeSheet('open');
-              }
-            }}
-            placeholder="장소 검색"
-            placeholderTextColor={colors.inkFaint}
-            style={styles.searchInput}
-            autoCorrect={false}
-            returnKeyType="search"
-            accessibilityLabel="장소 이름, 동네, 메뉴, 메모, 태그 검색"
-          />
-          {query ? (
-            <PressableScale accessibilityRole="button" accessibilityLabel="검색어 지우기"
-              onPress={() => { closePreview(); setQuery(''); mapSearchInput.current?.focus(); }} style={styles.pillIcon}>
-              <Ionicons name="close" size={18} color={colors.inkSoft} />
+        <GlassSurface cornerRadius={radius.md} style={styles.searchGlass}>
+          <View style={styles.searchPill}>
+            <PressableScale accessibilityRole="button" accessibilityLabel={mapSearching ? '장소 검색 닫기' : '장소 검색 열기'}
+              onPress={mapSearching ? exitMapSearch : () => mapSearchInput.current?.focus()} style={styles.pillIcon}>
+              <Ionicons name={mapSearching ? 'arrow-back' : 'search-outline'} size={20} color={colors.inkSoft} />
             </PressableScale>
-          ) : null}
-          {!mapSearching ? <PressableScale accessibilityRole="button" accessibilityLabel="설정" onPress={onOpenSettings} style={[styles.pillIcon, styles.settingsIcon]}>
-            <Ionicons name="settings-outline" size={20} color={colors.inkSoft} />
-          </PressableScale> : null}
-        </View>
-
-        <ScrollView keyboardShouldPersistTaps="handled"
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.chipRow}
-          style={styles.chipScroll}
-        >
-          {chips.map((chip) => (
-            <PressableScale
-              key={chip.key}
-              accessibilityRole="button"
-              accessibilityState={{ selected: chip.on }}
-              onPress={() => {
-                if (mapSearching) exitMapSearch();
-                hapticLight('select');
-                chip.apply();
+            <TextInput
+              ref={mapSearchInput}
+              value={query}
+              onFocus={() => { closePreview(); setMapFoldersOpen(false); setMapSearching(true); if (searchText) changeSheet('open'); }}
+              onChangeText={(value) => {
+                setQuery(value);
+                setMapSearching(true);
+                if (value.trim()) {
+                  closePreview();
+                  changeSheet('open');
+                }
               }}
-              hitSlop={{ top: 4, bottom: 4 }}
-              style={styles.chip}
-            >
-              <View style={[styles.chipPill, chip.on && styles.chipOn]}>
-                <Text style={[styles.chipText, chip.on && styles.chipTextOn]}>{chip.label}</Text>
-              </View>
-            </PressableScale>
-          ))}
-          {tagChips.map((item) => {
-              const on = tag === item;
-              return (
-                <PressableScale
-                  key={`tag:${item}`}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${item} 태그로 찾기`}
-                  accessibilityState={{ selected: on }}
-                  onPress={() => {
-                    if (mapSearching) exitMapSearch();
-                    hapticLight('select');
-                    setTag(on ? null : item);
-                    setStatus(null);
-                    setCategory(null);
-                  }}
-                  hitSlop={{ top: 4, bottom: 4 }}
-                  style={styles.chip}
-                >
-                  <View style={[styles.chipPill, on && styles.chipOn]}>
-                    <Text style={[styles.chipText, on && styles.chipTextOn]}>#{item}</Text>
-                  </View>
-                </PressableScale>
-              );
-          })}
-        </ScrollView>
+              placeholder="장소 검색"
+              placeholderTextColor={colors.inkFaint}
+              style={styles.searchInput}
+              autoCorrect={false}
+              returnKeyType="search"
+              accessibilityLabel="장소 이름, 동네, 메뉴, 메모, 태그 검색"
+            />
+            {query ? (
+              <PressableScale accessibilityRole="button" accessibilityLabel="검색어 지우기"
+                onPress={() => { closePreview(); setQuery(''); mapSearchInput.current?.focus(); }} style={styles.pillIcon}>
+                <Ionicons name="close" size={18} color={colors.inkSoft} />
+              </PressableScale>
+            ) : null}
+            {!mapSearching ? <PressableScale accessibilityRole="button" accessibilityLabel="설정" onPress={onOpenSettings} style={[styles.pillIcon, styles.settingsIcon]}>
+              <Ionicons name="settings-outline" size={20} color={colors.inkSoft} />
+            </PressableScale> : null}
+          </View>
+        </GlassSurface>
+
+        <GlassSurface cornerRadius={radius.md} sheen={false} style={styles.chipGlass}>
+          <ScrollView keyboardShouldPersistTaps="handled"
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.chipRow}
+            style={styles.chipScroll}
+          >
+            {chips.map((chip) => (
+              <PressableScale
+                key={chip.key}
+                accessibilityRole="button"
+                accessibilityState={{ selected: chip.on }}
+                onPress={() => {
+                  if (mapSearching) exitMapSearch();
+                  hapticLight('select');
+                  chip.apply();
+                }}
+                hitSlop={{ top: 4, bottom: 4 }}
+                style={styles.chip}
+              >
+                <View style={[styles.chipPill, chip.on && styles.chipOn]}>
+                  <Text style={[styles.chipText, chip.on && styles.chipTextOn]}>{chip.label}</Text>
+                </View>
+              </PressableScale>
+            ))}
+            {tagChips.map((item) => {
+                const on = tag === item;
+                return (
+                  <PressableScale
+                    key={`tag:${item}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${item} 태그로 찾기`}
+                    accessibilityState={{ selected: on }}
+                    onPress={() => {
+                      if (mapSearching) exitMapSearch();
+                      hapticLight('select');
+                      setTag(on ? null : item);
+                      setStatus(null);
+                      setCategory(null);
+                    }}
+                    hitSlop={{ top: 4, bottom: 4 }}
+                    style={styles.chip}
+                  >
+                    <View style={[styles.chipPill, on && styles.chipOn]}>
+                      <Text style={[styles.chipText, on && styles.chipTextOn]}>#{item}</Text>
+                    </View>
+                  </PressableScale>
+                );
+            })}
+          </ScrollView>
+        </GlassSurface>
       </View>
 
       {error ? (
@@ -947,11 +971,14 @@ export function HomeScreen({
         <PlacePreviewSheet key={previewId} availableHeight={mapHeight || Math.max(180, screenHeight - 76)}
           expanded={previewExpanded} closing={previewClosing} onExpandedChange={setPlaceCardExpanded}
           onCloseRequest={requestPreviewClose} onDismissed={closePreview} onHeightSettled={setPreviewHeight}
+          onSwipe={savedPreview && previewPager && previewPager.total > 1 ? swipePreview : undefined}
           header={<PreviewHeader name={savedPreview?.name ?? symbolPlace?.name ?? symbol?.tap.caption ?? ''}
             subtitle={savedPreview ? savedPreview.address || savedPreview.region || undefined : symbolPlace
               ? symbolPlace.address || symbolPlace.region || undefined
               : symbol?.error ?? (symbol?.result ? '장소 정보를 확인하지 못했어요.' : '장소 정보 확인 중')}
             expanded={previewExpanded} saved={Boolean(savedPreview)}
+            page={savedPreview ? previewPager : null}
+            onPrev={() => swipePreview('prev')} onNext={() => swipePreview('next')}
             onToggle={savedPreview || symbolPlace ? () => setPlaceCardExpanded(!previewExpanded) : undefined}
             onClose={requestPreviewClose} />}
           details={savedPreview ? (
@@ -1192,9 +1219,14 @@ function PeekPlaceImage({ place, baseUrl }: { place: Place; baseUrl: string }) {
   );
 }
 
-function PreviewHeader({ name, subtitle, expanded, saved, onToggle, onClose }: {
-  name: string; subtitle?: string; expanded: boolean; saved: boolean; onToggle?: () => void; onClose: () => void;
+function PreviewHeader({ name, subtitle, expanded, saved, page, onPrev, onNext, onToggle, onClose }: {
+  name: string; subtitle?: string; expanded: boolean; saved: boolean;
+  /** 근처 장소 몇 번째인지(스와이프 안내). 1곳뿐이면 그리지 않는다. */
+  page?: { index: number; total: number } | null;
+  onPrev?: () => void; onNext?: () => void;
+  onToggle?: () => void; onClose: () => void;
 }) {
+  const pager = page && page.total > 1 ? page : null;
   const heading = <View style={styles.previewBody} accessibilityLiveRegion={onToggle ? 'none' : 'polite'}>
     <View style={styles.previewNameRow}>
       <Text style={styles.previewName} numberOfLines={2}>{name}</Text>
@@ -1209,6 +1241,19 @@ function PreviewHeader({ name, subtitle, expanded, saved, onToggle, onClose }: {
         onPress={onToggle} containerStyle={styles.peekBody} style={styles.previewHeadlineButton}>
         {heading}
       </PressableScale> : heading}
+      {pager ? (
+        <View style={styles.previewPager} accessibilityLabel={`${pager.index + 1} / ${pager.total}번째 장소`}>
+          <PressableScale accessibilityRole="button" accessibilityLabel="이전 장소" disabled={pager.index <= 0}
+            onPress={onPrev} hitSlop={6} style={styles.previewPagerArrow}>
+            <Ionicons name="chevron-back" size={16} color={pager.index <= 0 ? colors.inkFaint : colors.ink} />
+          </PressableScale>
+          <Text style={styles.previewPagerText} numberOfLines={1}>{pager.index + 1}/{pager.total}</Text>
+          <PressableScale accessibilityRole="button" accessibilityLabel="다음 장소" disabled={pager.index >= pager.total - 1}
+            onPress={onNext} hitSlop={6} style={styles.previewPagerArrow}>
+            <Ionicons name="chevron-forward" size={16} color={pager.index >= pager.total - 1 ? colors.inkFaint : colors.ink} />
+          </PressableScale>
+        </View>
+      ) : null}
       <PressableScale accessibilityRole="button" accessibilityLabel="장소 카드 닫기" onPress={onClose} style={styles.previewClose}>
         <Ionicons name="close" size={19} color={colors.ink} />
       </PressableScale>
@@ -1366,12 +1411,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6, paddingVertical: 2, borderRadius: radius.sm, overflow: 'hidden', fontWeight: '700',
   },
   folderTitle: { ...typography.subtitle, color: colors.ink, flex: 1 },
-  collectionRow: {
-    minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingHorizontal: spacing.md, paddingVertical: spacing.sm,
-  },
-  collectionList: { backgroundColor: colors.surfaceMuted, borderRadius: radius.md, overflow: 'hidden' },
-  collectionDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.lineStrong },
-  collectionIcon: { width: 32, height: 32, borderRadius: radius.sm, backgroundColor: colors.accentSoft, alignItems: 'center', justifyContent: 'center' },
   collectionHeading: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   collectionTitle: { ...typography.heading, color: colors.ink },
   collectionUtilities: { flexDirection: 'row', flexWrap: 'wrap', columnGap: spacing.xl, marginTop: spacing.xs },
@@ -1394,6 +1433,7 @@ const styles = StyleSheet.create({
     top: 0,
     gap: spacing.xs,
   },
+  // 반투명 글래스(GlassSurface) 안쪽 줄. 면·그림자는 글래스가 맡는다.
   searchPill: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1401,10 +1441,9 @@ const styles = StyleSheet.create({
     minHeight: 50,
     paddingLeft: 6,
     paddingRight: 4,
-    borderRadius: radius.md,
-    backgroundColor: colors.surface,
-    ...shadow.card,
   },
+  searchGlass: { borderRadius: radius.md },
+  chipGlass: { alignSelf: 'stretch' },
   searchInput: { ...typography.body, flex: 1, minWidth: 0, color: colors.ink, padding: 0 },
   pillIcon: {
     width: touchSize,
@@ -1414,7 +1453,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   settingsIcon: { borderRadius: radius.sm },
-  chipScroll: { alignSelf: 'flex-start', maxWidth: '100%', flexGrow: 0, backgroundColor: colors.surface, borderRadius: radius.md },
+  chipScroll: { width: '100%', flexGrow: 0 },
   chipRow: { paddingHorizontal: spacing.xs },
   chip: { minHeight: touchSize, justifyContent: 'center' },
   chipPill: { minHeight: 30, justifyContent: 'center', paddingHorizontal: 9, paddingVertical: spacing.xs, borderRadius: radius.sm },
@@ -1571,6 +1610,10 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs, borderRadius: radius.pill },
   galleryCountText: { ...typography.micro, color: colors.white },
   previewHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  // 좌우 스와이프 안내(‹ 3/12 ›). 카드를 넘겨도 같은 자리에서 몇 번째인지 보인다.
+  previewPager: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 2 },
+  previewPagerArrow: { width: 32, height: touchSize, alignItems: 'center', justifyContent: 'center' },
+  previewPagerText: { ...typography.micro, color: colors.inkSoft, minWidth: 32, textAlign: 'center' },
   previewClose: {
     width: touchSize, height: touchSize, borderRadius: touchSize / 2,
     alignItems: 'center', justifyContent: 'center',

@@ -16,16 +16,23 @@ interface Props {
   onCloseRequest: () => void;
   onDismissed: () => void;
   onHeightSettled: (height: number) => void;
+  /**
+   * 헤더를 좌우로 스와이프했을 때(핀터레스트 감성 3번). 넘기면 부모가 다음/이전 장소를
+   * 골라 카드와 지도 선택 핀을 함께 바꾼다. 없으면 스와이프를 받지 않는다.
+   */
+  onSwipe?: (direction: 'next' | 'prev') => void;
 }
 
 export function PlacePreviewSheet({ availableHeight, expanded, closing, header, details, footer, onExpandedChange,
-  onCloseRequest, onDismissed, onHeightSettled }: Props) {
+  onCloseRequest, onDismissed, onHeightSettled, onSwipe }: Props) {
   const { animated } = useMotionSettings();
   const [headerHeight, setHeaderHeight] = useState(0);
   const [footerHeight, setFooterHeight] = useState(0);
   const [keepDetails, setKeepDetails] = useState(expanded);
   const [settleCount, setSettleCount] = useState(0);
   const progress = useRef(new Animated.Value(expanded ? 0 : 1)).current;
+  // 좌우 스와이프 중 카드가 손끝을 살짝 따라가는 정도.
+  const swipeX = useRef(new Animated.Value(0)).current;
   const drag = useRef({ start: 1, dy: 0, active: false });
   const releaseVelocity = useRef(0);
   const scrollY = useRef(0);
@@ -98,6 +105,30 @@ export function PlacePreviewSheet({ availableHeight, expanded, closing, header, 
     });
   }, [animated, canExpand, closing, expanded, hideProgress, onCloseRequest, onExpandedChange, progress, travel]);
 
+  /**
+   * 헤더 좌우 스와이프. 세로 드래그(접기·펴기)와 싸우지 않게 가로가 더 클 때만 받고,
+   * 44px 이상 움직였을 때만 넘긴다. 사진 갤러리(가로 스크롤)는 본문 안에 있어 영향받지 않는다.
+   */
+  const pager = useMemo(() => {
+    const reset = () => {
+      if (!animated) { swipeX.setValue(0); return; }
+      Animated.spring(swipeX, { toValue: 0, speed: 24, bounciness: 0, useNativeDriver: true }).start();
+    };
+    return PanResponder.create({
+      onMoveShouldSetPanResponder: (_event, gesture) => Boolean(onSwipe)
+        && !closing && Math.abs(gesture.dx) > 12 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.4,
+      onPanResponderMove: (_event, gesture) => {
+        if (animated && onSwipe) swipeX.setValue(Math.max(-56, Math.min(56, gesture.dx * 0.35)));
+      },
+      onPanResponderRelease: (_event, gesture) => {
+        reset();
+        if (!onSwipe || Math.abs(gesture.dx) < 44) return;
+        onSwipe(gesture.dx < 0 ? 'next' : 'prev');
+      },
+      onPanResponderTerminate: reset,
+    });
+  }, [animated, closing, onSwipe, swipeX]);
+
   const panelOffset = progress.interpolate({ inputRange: [0, 1, hideProgress], outputRange: [0, travel, fullHeight + spacing.lg], extrapolate: 'clamp' });
   const footerOffset = progress.interpolate({ inputRange: [0, 1, hideProgress], outputRange: [0, 0, footerHeight + spacing.lg], extrapolate: 'clamp' });
 
@@ -105,12 +136,14 @@ export function PlacePreviewSheet({ availableHeight, expanded, closing, header, 
     <View style={StyleSheet.absoluteFill} pointerEvents={closing ? 'none' : 'box-none'}
       accessibilityElementsHidden={closing} importantForAccessibility={closing ? 'no-hide-descendants' : 'auto'}>
       <Animated.View {...responder.panHandlers} style={[styles.panel, { height: fullHeight, transform: [{ translateY: panelOffset }] }]}>
-        <View onLayout={(event) => setHeaderHeight(Math.ceil(event.nativeEvent.layout.height))}>
+        <Animated.View {...(onSwipe ? pager.panHandlers : {})}
+          style={{ transform: [{ translateX: swipeX }] }}
+          onLayout={(event) => setHeaderHeight(Math.ceil(event.nativeEvent.layout.height))}>
           <View style={styles.gripArea} importantForAccessibility="no">
             <View style={styles.grip} />
           </View>
           <View style={styles.header}>{header}</View>
-        </View>
+        </Animated.View>
         {expanded || keepDetails ? <ScrollView style={{ marginBottom: footer ? footerHeight : spacing.sm }}
           contentContainerStyle={styles.details}
           accessibilityElementsHidden={!expanded} importantForAccessibility={expanded ? 'auto' : 'no-hide-descendants'}

@@ -9,6 +9,7 @@ import { toUserMessage, type ApiClient } from '../api/client';
 import type { FolderColor, MapFolder, MapFolderItem, Place } from '../api/types';
 import { Button } from '../components/Button';
 import { Field } from '../components/Field';
+import { FolderBoard } from '../components/FolderBoard';
 import { PlaceCard } from '../components/PlaceCard';
 import { PressableScale } from '../components/PressableScale';
 import { hapticLight } from '../services/haptics';
@@ -29,6 +30,13 @@ interface Props {
   onChanged: () => void;
 }
 
+/**
+ * 내 폴더 — 핀터레스트형 2열 포토 보드(2026-12-05 서우 님 선택 2번).
+ *
+ * 목록은 폴더마다 담긴 장소 사진을 콜라주한 카드로 보여 주고, 카드를 누르면 아래에서
+ * 그 폴더의 장소와 공유·수정·삭제가 한 장에 모인 시트가 올라온다(예전에는 카드가
+ * 그 자리에서 펼쳐졌는데, 두 열 보드에서는 펼침이 흐름을 끊어 시트로 옮겼다).
+ */
 export function FoldersScreen({ api, onClose, onSelectPlace, onOpenSharedFolder, onChanged }: Props) {
   const insets = useSafeAreaInsets();
   const [folders, setFolders] = useState<MapFolder<MapFolderItem>[]>([]);
@@ -76,6 +84,8 @@ export function FoldersScreen({ api, onClose, onSelectPlace, onOpenSharedFolder,
   const close = () => {
     if (editor) {
       if (!pending.current) setEditor(null);
+    } else if (expandedId) {
+      if (!pending.current) setExpandedId(null);
     } else if (!pending.current) {
       onClose();
     }
@@ -159,6 +169,9 @@ export function FoldersScreen({ api, onClose, onSelectPlace, onOpenSharedFolder,
     onOpenSharedFolder(parsed.code);
   }
 
+  const memberFolder = expandedId ? folders.find((folder) => folder.id === expandedId) ?? null : null;
+  const places = detail?.id === expandedId ? detail.items : null;
+
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
       <View style={styles.header}>
@@ -178,62 +191,33 @@ export function FoldersScreen({ api, onClose, onSelectPlace, onOpenSharedFolder,
         {!loading && !error && folders.length === 0 ? (
           <View style={styles.card}>
             <Text style={styles.heading}>아직 폴더가 없어요</Text>
+            <Text style={styles.body}>폴더를 만들고 담은 장소를 사진 보드로 모아 보세요.</Text>
             <Button label="+ 새 폴더" onPress={() => openEditor()} />
           </View>
         ) : null}
 
-        {folders.map((folder) => {
-          const expanded = expandedId === folder.id;
-          const places = detail?.id === folder.id ? detail.items : null;
-          return (
-            <View key={folder.id} style={styles.card}>
-              <PressableScale accessibilityRole="button" accessibilityState={{ expanded }}
-                disabled={busy} style={styles.folderHead} onPress={() => setExpandedId(expanded ? null : folder.id)}>
-                <View style={[styles.colorDot, { backgroundColor: folderColorValue(folder.color) ?? colors.surfaceMuted }]} />
-                <Text style={styles.heading}>{folder.emoji ?? '📁'} {folder.title}</Text>
-                {folder.role === 'editor' ? <Text style={styles.memberBadge}>함께 담는 폴더</Text> : null}
-                <Text style={styles.body}>{folder.place_count}곳</Text>
-                <Ionicons name={expanded ? 'chevron-up' : 'chevron-down'} size={16} color={colors.inkSoft} />
-              </PressableScale>
-              {folder.items.length ? <Text style={styles.body}>{folder.items.map((item) => item.name).join(' · ')}</Text> : null}
-              <View style={styles.actions}>
-                {folder.is_owner !== false && folder.role !== 'editor' ? (
-                  <Button label="공유" variant="secondary" disabled={busy} onPress={() => share(folder)} />
-                ) : null}
-                <Button label="수정" variant="secondary" disabled={busy} onPress={() => openEditor(folder)} />
-                {folder.is_owner === false || folder.role === 'editor' ? (
-                  folder.share_code ? <Button label="나가기" variant="ghost" disabled={busy} onPress={() => void perform(async () => {
-                    await api.leaveSharedFolder(folder.share_code as string);
-                    setFolders((items) => items.filter((item) => item.id !== folder.id));
-                    if (expandedId === folder.id) setExpandedId(null);
-                    onChanged();
-                  })} /> : null
-                ) : (
-                  <Button label="삭제" variant="danger" disabled={busy} onPress={() => requestDelete(folder)} />
-                )}
-                {folder.share_code && (folder.is_owner !== false && folder.role !== 'editor') ? (
-                  <Button label="공유 끄기" variant="ghost" disabled={busy} onPress={() => void perform(async () => {
-                    replaceFolder(await api.unshareFolder(folder.id));
-                  })} />
-                ) : null}
-              </View>
-              {expanded ? (
-                places ? (
-                  places.length ? places.map((place) => (
-                    <View key={place.id} style={styles.place}>
-                      <PlaceCard place={place} baseUrl={api.baseUrl} onPress={() => onSelectPlace(place)} />
-                      <View style={styles.actions}>
-                        <Button label="빼기" variant="ghost" disabled={busy} onPress={() => void perform(async () => {
-                          replaceFolder(await api.removeFolderPlace(folder.id, place.id));
-                        })} />
-                      </View>
-                    </View>
-                  )) : <Text style={styles.body}>장소 상세에서 이 폴더에 담을 수 있어요.</Text>
-                ) : <ActivityIndicator color={colors.accent} accessibilityLabel="장소 불러오는 중" />
-              ) : null}
-            </View>
-          );
-        })}
+        {folders.length ? (
+          <FolderBoard
+            label="내 폴더 보드"
+            items={folders.map((folder) => ({
+              id: folder.id,
+              title: folder.title,
+              emoji: folder.emoji,
+              color: folder.color ?? null,
+              place_count: folder.place_count,
+              role: folder.role ?? null,
+              items: folder.items,
+              photos: folder.preview_photos ?? null,
+            }))}
+            baseUrl={api.baseUrl}
+            onPress={(card) => {
+              hapticLight('select');
+              setExpandedId(card.id);
+            }}
+          />
+        ) : null}
+
+        {folders.length ? <Text style={styles.boardHint}>폴더를 누르면 담긴 장소와 공유 설정을 볼 수 있어요.</Text> : null}
 
         <View style={styles.card}>
           <Field label="공유 코드로 열기" value={code} onChangeText={(value) => {
@@ -243,6 +227,71 @@ export function FoldersScreen({ api, onClose, onSelectPlace, onOpenSharedFolder,
           <Button label="열기" onPress={openByCode} disabled={busy || !code.trim()} />
         </View>
       </ScrollView>
+
+      {expandedId ? (
+        <View style={styles.overlay}>
+          <PressableScale scaleTo={1} haptic={false} accessibilityRole="button" accessibilityLabel="폴더 닫기"
+            onPress={close} containerStyle={styles.backdrop} />
+          <View accessibilityViewIsModal style={[styles.sheet, { paddingBottom: insets.bottom + spacing.lg }]}>
+            <View style={styles.detailGripArea} importantForAccessibility="no">
+              <View style={styles.detailGrip} />
+            </View>
+            <View style={styles.detailHead}>
+              <View style={[styles.colorDot, { backgroundColor: folderColorValue(memberFolder?.color) ?? colors.surfaceMuted }]} />
+              <Text style={styles.heading} numberOfLines={1}>
+                {memberFolder?.emoji ?? '📁'} {memberFolder?.title ?? '폴더'}
+              </Text>
+              {memberFolder?.role === 'editor' ? <Text style={styles.memberBadge}>함께</Text> : null}
+              <Text style={styles.body}>{memberFolder?.place_count ?? 0}곳</Text>
+              <PressableScale accessibilityRole="button" accessibilityLabel="닫기" onPress={close} disabled={busy} style={styles.back}>
+                <Ionicons name="close" size={22} color={colors.ink} />
+              </PressableScale>
+            </View>
+
+            {error ? <Text accessibilityLiveRegion="polite" style={[styles.error, styles.detailMessage]}>{error}</Text> : null}
+            {notice ? <Text accessibilityLiveRegion="polite" style={[styles.body, styles.detailMessage]}>{notice}</Text> : null}
+
+            {memberFolder ? (
+              <View style={styles.actions}>
+                {memberFolder.is_owner !== false && memberFolder.role !== 'editor' ? (
+                  <Button label="공유" variant="secondary" disabled={busy} onPress={() => share(memberFolder)} />
+                ) : null}
+                <Button label="수정" variant="secondary" disabled={busy} onPress={() => openEditor(memberFolder)} />
+                {memberFolder.is_owner === false || memberFolder.role === 'editor' ? (
+                  memberFolder.share_code ? <Button label="나가기" variant="ghost" disabled={busy} onPress={() => void perform(async () => {
+                    await api.leaveSharedFolder(memberFolder.share_code as string);
+                    setFolders((items) => items.filter((item) => item.id !== memberFolder.id));
+                    setExpandedId(null);
+                    onChanged();
+                  })} /> : null
+                ) : (
+                  <Button label="삭제" variant="danger" disabled={busy} onPress={() => requestDelete(memberFolder)} />
+                )}
+                {memberFolder.share_code && memberFolder.is_owner !== false && memberFolder.role !== 'editor' ? (
+                  <Button label="공유 끄기" variant="ghost" disabled={busy} onPress={() => void perform(async () => {
+                    replaceFolder(await api.unshareFolder(memberFolder.id));
+                  })} />
+                ) : null}
+              </View>
+            ) : null}
+
+            <ScrollView style={styles.detailList} contentContainerStyle={styles.detailListContent} keyboardShouldPersistTaps="handled">
+              {places ? (
+                places.length ? places.map((place) => (
+                  <View key={place.id} style={styles.place}>
+                    <PlaceCard place={place} baseUrl={api.baseUrl} onPress={() => onSelectPlace(place)} />
+                    <View style={styles.actions}>
+                      <Button label="빼기" variant="ghost" disabled={busy} onPress={() => void perform(async () => {
+                        replaceFolder(await api.removeFolderPlace(String(expandedId), place.id));
+                      })} />
+                    </View>
+                  </View>
+                )) : <Text style={styles.body}>장소 상세에서 이 폴더에 담을 수 있어요.</Text>
+              ) : <ActivityIndicator color={colors.accent} accessibilityLabel="장소 불러오는 중" />}
+            </ScrollView>
+          </View>
+        </View>
+      ) : null}
 
       {editor ? (
         <KeyboardAvoidingView style={styles.overlay} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -292,7 +341,7 @@ const styles = StyleSheet.create({
   error: { ...typography.small, color: colors.danger },
   content: { padding: spacing.screen, gap: spacing.md },
   card: { backgroundColor: colors.card, borderRadius: radius.lg, padding: spacing.md, gap: spacing.sm },
-  folderHead: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  boardHint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', paddingHorizontal: spacing.xs },
   colorDot: { width: 10, height: 10, borderRadius: 5 },
   memberBadge: {
     ...typography.micro, color: colors.accentDark, backgroundColor: colors.accentSoft,
@@ -302,11 +351,17 @@ const styles = StyleSheet.create({
   colorChoice: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   colorChoiceOn: { borderWidth: 3, borderColor: colors.ink },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
-  place: { borderRadius: radius.lg, backgroundColor: colors.surface, overflow: 'hidden' },
+  place: { borderRadius: radius.lg, backgroundColor: colors.card, overflow: 'hidden' },
   editorHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   overlay: { ...StyleSheet.absoluteFill, justifyContent: 'flex-end' },
   backdrop: { ...StyleSheet.absoluteFill, backgroundColor: colors.overlay },
   sheet: { backgroundColor: colors.surface, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg,
     maxHeight: '90%' },
+  detailGripArea: { alignItems: 'center', justifyContent: 'center', height: 18 },
+  detailGrip: { width: 34, height: 4, borderRadius: 2, backgroundColor: colors.lineStrong },
+  detailHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.screen },
+  detailMessage: { paddingHorizontal: spacing.screen },
+  detailList: { flexGrow: 0 },
+  detailListContent: { padding: spacing.screen, paddingTop: spacing.sm, gap: spacing.sm },
   editor: { padding: spacing.screen, gap: spacing.md },
 });
