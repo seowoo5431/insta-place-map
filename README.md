@@ -20,7 +20,7 @@ App Store 출시를 목표로, 웹에서 먼저 완성하고 iOS 앱(Expo) + Sha
 | 영역 | 내용 |
 |---|---|
 | 링크 추출 | 출처 판별(`source_platform`) → 인스타 `og:description`, 유튜브 제목·설명(쇼츠 포함), 네이버 블로그 제목·본문, 카카오/네이버 지도 공유 링크(장소 검색 API로 좌표 `exact` 확정), 일반 웹 JSON-LD. 캡션 휴리스틱(마커 `📍`·`상호명:`·`[지역] 이름`·따옴표·지역명 선두 등 7단계)은 공통으로 쓰고, 링크는 출처별로 정규화한다 |
-| OpenAI 하이브리드 추출 | 규칙으로 **확실히 잡히면 AI를 부르지 않고**(`confidence >= 0.75` + `exact` 좌표, 0원), `이름 미확인`·낮은 신뢰도·근사 좌표일 때만 `gpt-4o-mini`가 `{name, region, category, menus, summary, tags}`를 정밀 추출한 뒤 읽은 이름+지역으로 로컬 검색을 한 번 더 돌려 좌표를 맞춘다. 캡처는 `text_hint`가 없을 때 같은 모델의 **비전**으로 화면 글자를 읽는다. `OPENAI_API_KEY`가 없거나 오류·타임아웃(8초)이면 규칙 결과 그대로(오프라인 100% 동작) |
+| OpenAI 하이브리드 추출 | 규칙으로 **확실히 잡히면 AI를 부르지 않고**(`confidence >= 0.75` + `exact` 좌표, 0원), `이름 미확인`·낮은 신뢰도·근사 좌표일 때만 `gpt-6-luna`가 `{name, region, category, menus, summary, tags}`를 정밀 추출한 뒤 읽은 이름+지역으로 로컬 검색을 한 번 더 돌려 좌표를 맞춘다. 캡처는 `text_hint`가 없을 때 같은 모델의 **비전**으로 화면 글자를 읽는다. `OPENAI_API_KEY`가 없거나 오류·타임아웃(8초)이면 규칙 결과 그대로(오프라인 100% 동작) |
 | 정규화 | 카테고리 6종(맛집·카페·술집·쇼핑·숙소·기타) · **자유 태그**(사전 16종은 추천, `웨이팅주의` 같은 말도 저장·태그당 12자·최대 8개) · 메뉴+가격 파싱(`팡도르 7,000원`) · 가격대(`7,000~9,000원`) · 가까운 지하철역 · 한줄 소개 · 신뢰도(0~1)·필드별 근거(`confidence_breakdown`)와 `needs_review` |
 | 로그인 인사 | 로그인·회원가입 첫 화면의 땅콩이가 0.9초 서 있다가 **엉덩이춤**(좌우 스웨이 + 바운스 + 스쿼시-스트레치, 1.2초)을 추고 숨쉬기로 돌아간다. 기기 '동작 줄이기'면 추지 않는다 |
 | AI 핵심 요약 | 링크 본문·캡션·메타에서 **추천 메뉴·분위기·방문 팁(웨이팅·주차·예약·영업시간·포장)** 을 골라 한 줄 제목 + 불릿으로 정리(`draft.ai_summary`, `places.ai_summary`). 외부 LLM 키가 없는 오프라인에서도 규칙·패턴으로 같은 모양·같은 결과. 저장 전 화면과 장소 상세에서 보여 주고 **한줄 메모로 바로 저장** |
@@ -72,8 +72,8 @@ make run
 | `KAKAO_REST_API_KEY` | – | 카카오 developers REST API 키(상호명·도로명주소·전화번호·카카오맵 URL) |
 | `NAVER_CLIENT_ID` / `NAVER_CLIENT_SECRET` | – | 네이버 developers 지역 검색 키(카카오 실패 시 폴백) |
 | `GEOCODE_CACHE_TTL` | `604800` | 지오코딩 캐시 TTL(초, SQLite `geocode_cache`) |
-| `OPENAI_API_KEY` | – | 선택. 있으면 애매한 추출만 `gpt-4o-mini`로 보완하고 캡처를 비전으로 읽는다. 없으면 규칙 추출만(0원). 확실한 결과에는 호출하지 않는다 |
-| `OPENAI_MODEL` | `gpt-4o-mini` | AI 보완·비전에 쓰는 모델 이름 |
+| `OPENAI_API_KEY` | – | 선택. 있으면 애매한 추출만 `gpt-6-luna`로 보완하고 캡처를 비전으로 읽는다. 없으면 규칙 추출만(0원). 확실한 결과에는 호출하지 않는다 |
+| `OPENAI_MODEL` | `gpt-6-luna` | AI 보완·비전에 쓰는 모델 이름 |
 | `PLACE_SEARCH_RATE_LIMIT` | `5` | `/api/places/search` 분당 한도(초과 시 `429` + `Retry-After`) |
 | `NOMINATIM_MIN_INTERVAL` | `1.0` | Nominatim 최소 호출 간격(초) |
 | `DATABASE_URL` | – | `postgresql://…`가 있으면 SQLite 대신 PostgreSQL(Supabase·Fly Postgres) |

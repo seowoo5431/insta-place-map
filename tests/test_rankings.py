@@ -14,7 +14,8 @@ KAKAO_URL = "http://place.map.kakao.com/1234567"
 
 def _save(client, headers, **payload):
     body = {"name": "같은 가게", "region": "성수동", "category": "카페", **payload}
-    response = client.post("/api/places", json=body, headers=headers)
+    # 랭킹은 "같은 곳을 여러 번 저장한 기록"까지 세는지 확인하는 테스트라 중복 검사를 건너뛴다.
+    response = client.post("/api/places", params={"allow_duplicate": "true"}, json=body, headers=headers)
     assert response.status_code == 201, response.text
     return response.json()
 

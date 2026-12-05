@@ -302,7 +302,7 @@ curl -X POST http://127.0.0.1:8000/api/places/extract -H 'Content-Type: applicat
 | `fetched_source` | `instagram_structured` \| `instagram_og` \| `youtube_og` \| `youtube_oembed` \| `naver_blog_og` \| `map_page` \| `web_jsonld` \| `web_og` \| `*_blocked`/`*_partial`/`*_failed` \| `none` |
 | `name_source` | `marker` \| `json_ld` \| `map_search` \| `map_page` \| `blog_title` \| `video_title` \| `ai` \| `label` \| `bracket` \| `quote` \| `region_first` \| `first_line` \| `hashtag` \| `fallback` |
 | `ai_attempted` / `ai_used` | 애매해서 AI를 시도했는지 / 응답을 받아 초안을 보완했는지. 확실한 캡션은 둘 다 `false`(0원) |
-| `ai_model` / `ai_matched_place` | 보완에 쓴 모델 이름(기본 `gpt-4o-mini`) / 읽은 이름으로 로컬 검색에서 `exact` 좌표를 찾았는지 |
+| `ai_model` / `ai_matched_place` | 보완에 쓴 모델 이름(기본 `gpt-6-luna`) / 읽은 이름으로 로컬 검색에서 `exact` 좌표를 찾았는지 |
 | `candidates` | 이름이 모호할 때 함께 내려주는 다른 후보 최대 3개(`{name, region, source, confidence}`). `signals.candidate_count`와 같은 수 |
 | `category_detail` | 표준 카테고리 아래 세부 업종(`술집`\|`베이커리`\|`브런치`\|`디저트`\|`전시·팝업`). `category`는 6종(`맛집·카페·술집·쇼핑·숙소·기타`) 그대로 둔다 |
 | `provider_place_id` / `canonical_place_key` | 지도 공유 링크에서 읽은 장소 id(`kakao:{id}` / `naver:{id}`). 저장하면 같은 가게가 한 줄로 집계된다 |
@@ -438,6 +438,8 @@ curl "http://127.0.0.1:8000/api/recommendations?mood=sweet&limit=2"
 
 `GET /api/places/{id}/venue-photo`는 본인 지도에 저장한 장소의 매장 사진을 Google Places에서 조회한다. 상호와 주소로 지점 하나가 확인되고 사진이 있을 때 `{"photo_path": "/venue-photos/서명된경로"}`를 반환한다. 상호·도로명 건물번호가 같고 정확 좌표가 35m 이내면 한쪽에만 붙은 건물명이나 1층 표기도 허용한다. 완전히 일치한 주소를 먼저 사용한다.
 
+`GET /api/places/{id}/opening-hours`는 같은 방식으로 확실한 지점 하나의 영업시간을 조회한다. 응답은 `{"opening_hours": {...} | null}`이며, 키가 없거나 상호·주소가 모호하면 `null`이다(앱은 배지를 그리지 않는다). `opening_hours`에는 `business_status`(`OPERATIONAL | CLOSED_TEMPORARILY | CLOSED_PERMANENTLY`), `open_now`, `utc_offset_minutes`(현지 시각 계산용, 기본 540), `periods`(정규 영업시간; `open_day` 0=일요일, `open_minute` 자정 기준 분, 닫는 시각이 없으면 24시간), `current_periods`, `weekday_descriptions`, `source`, `fetched_at`이 들어간다. 결과는 6시간 캐시한다.
+
 연결할 사진이 없거나 지점이 모호하면 `{"photo_path": null}`을 반환한다. 지도 지점의 `include_photo=true`도 같은 규칙을 쓴다. 저장 장소가 없거나 다른 사용자의 장소면 404다. 모바일은 같은 API 서버의 `photo_path`를 열어 사진과 필수 출처를 표시한다. 경로는 발급 후 10분간 쓸 수 있다. 사진은 저장 장소의 DB에 복사하지 않는다.
 
 `GET /api/places/{id}/venue-menu`는 본인 지도에서 카페·맛집·술집의 메뉴를 열 때만 헤이유미를 조회한다. 운영 서버에 `HEYYUMI_API_KEY`를 등록해야 한다. 상호와 도로명 주소로 지점이 하나일 때만 사용한다. 정확 좌표가 있으면 제공처 좌표와 150m 이내여야 한다. 도로명 건물번호·층·호수를 대조하며, 저장 주소에 층이 생략됐을 때는 같은 번지의 1층 표기를 허용한다. 확인일이 90일을 넘은 매장, 폐업 가능성이 있는 매장, 가격이 없거나 모호하거나 충돌하는 메뉴는 제외한다.
@@ -476,7 +478,7 @@ curl "http://127.0.0.1:8000/api/recommendations?mood=sweet&limit=2"
 | 필드 | 근거 |
 |---|---|
 | 가게명 | `📍/📌/🏠/🗺️/▪️/•/▶` 마커 줄(주소가 같이 있으면 분리) → 출처 제목·JSON-LD → `상호명:`·`업체명:` 라벨 → `[지역] 이름` → 따옴표 이름 → 지역명으로 시작하는 줄 → 첫 줄 → 해시태그 상호(`#대전성심당` → `성심당`) → 실패 시 `이름 미확인` |
-| AI 보완 | 위 규칙 결과가 `이름 미확인`·`confidence < 0.75`·`exact` 좌표 없음 중 하나면, `OPENAI_API_KEY`가 있을 때만 `gpt-4o-mini`에 `{name, region, category, menus, summary, tags}`를 한 번 묻고(8초, `json_object`) 읽은 `name + region`으로 로컬 검색을 한 번 더 돌려 좌표를 맞춘다. 확실하면 호출하지 않는다(0원) |
+| AI 보완 | 위 규칙 결과가 `이름 미확인`·`confidence < 0.75`·`exact` 좌표 없음 중 하나면, `OPENAI_API_KEY`가 있을 때만 `gpt-6-luna`에 `{name, region, category, menus, summary, tags}`를 한 번 묻고(8초, `json_object`) 읽은 `name + region`으로 로컬 검색을 한 번 더 돌려 좌표를 맞춘다. 확실하면 호출하지 않는다(0원) |
 | 지역 | 130여 개 상권 사전(서울·수도권·전국) + `성수`→`성수동` 별칭. 본문에 없으면 `위치:` 라벨과 해시태그(`#성수카페`→`성수동`)에서 보충 |
 | 카테고리 | 키워드 점수(바 → 디저트 → 카페 → 식당 순 우선). 해시태그의 업종 단어는 본문이 비었을 때만 보조로 쓴다 |
 | 세부 업종 | 술집·베이커리·브런치·디저트·전시·팝업. `category` 6종은 늘리지 않고 `category_detail`로만 내린다 |
@@ -508,8 +510,8 @@ curl "http://127.0.0.1:8000/api/recommendations?mood=sweet&limit=2"
 | `PLACE_SEARCH_RATE_WINDOW` | `60` | 한도 창(초) |
 | `GEOCODE_NOMINATIM` | `1` | `0`이면 Nominatim을 체인에서 제외 |
 | `NOMINATIM_MIN_INTERVAL` | `1.0` | Nominatim 최소 호출 간격(초) |
-| `OPENAI_API_KEY` | – | 선택. 있으면 애매한 추출만 `gpt-4o-mini`로 보완하고 캡처를 비전으로 읽는다. 없으면 규칙 추출만(0원) |
-| `OPENAI_MODEL` | `gpt-4o-mini` | AI 보완·비전에 쓰는 모델 이름 |
+| `OPENAI_API_KEY` | – | 선택. 있으면 애매한 추출만 `gpt-6-luna`로 보완하고 캡처를 비전으로 읽는다. 없으면 규칙 추출만(0원) |
+| `OPENAI_MODEL` | `gpt-6-luna` | AI 보완·비전에 쓰는 모델 이름 |
 
 키를 설정하지 않으면 어떤 요청도 카카오·네이버로 나가지 않고 기존 근사 좌표로 동작한다.
 `OPENAI_API_KEY`가 없어도 AI 관련 요청은 나가지 않으며, 있어도 규칙 결과가 확실하면
@@ -1113,7 +1115,7 @@ curl "http://127.0.0.1:8000/api/places/nearby?lat=37.5445&lng=127.0557&radius_m=
 ```
 
 - `captures`는 1~10장(`422`). 한 장 2MB 이하, JPEG·PNG·WEBP·HEIC만(`400 unsupported_photo`·`413 photo_too_large`).
-- `text_hint`가 없고 `OPENAI_API_KEY`가 있으면 캡처 이미지를 `gpt-4o-mini` **비전 입력**으로 보내
+- `text_hint`가 없고 `OPENAI_API_KEY`가 있으면 캡처 이미지를 `gpt-6-luna` **비전 입력**으로 보내
   화면 속 상호명·동네·카테고리·핵심 메뉴를 JSON으로 읽고, 읽은 `name + region`으로 카카오 로컬 검색을
   한 번 더 돌려 실제 좌표(`exact`)까지 맞춘다(`provider: openai_vision`, `text_source: vision`).
 - 키가 없으면 OCR 엔진(`tesseract`)이 이미지 글자를 읽고, 그것도 없으면 `text_hint`·`name_hint`만 쓴다.

@@ -65,7 +65,7 @@ services:
       - key: OPENAI_API_KEY
         sync: false
       - key: OPENAI_MODEL
-        value: gpt-4o-mini
+        value: gpt-6-luna
 
       # --- 로그인 토큰 검증 대상 (앱 번들 ID / OAuth 클라이언트 ID) ---------------
       # Apple: identity token 의 aud = 번들 ID. Google: id token 의 aud = 웹/앱 클라이언트 ID.

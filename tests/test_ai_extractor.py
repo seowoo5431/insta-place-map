@@ -1,7 +1,7 @@
 """OpenAI 하이브리드 정밀 추출 테스트 (모의 응답 — 실제 네트워크 없음).
 
 - 확실한 캡션은 AI를 부르지 않는다(0원).
-- 애매한 캡션만 `gpt-4o-mini`가 보완하고, 읽은 이름+지역으로 로컬 검색을 한 번 더 돌린다.
+- 애매한 캡션만 `gpt-6-luna`가 보완하고, 읽은 이름+지역으로 로컬 검색을 한 번 더 돌린다.
 - 키 미설정·타임아웃·오류·깨진 JSON은 규칙 결과로 조용히 폴백한다.
 - 캡처는 `text_hint`가 없을 때 비전으로 읽고, 키가 없으면 기존 오프라인 폴백 그대로다.
 """
@@ -159,7 +159,7 @@ def test_ambiguous_caption_refined_by_ai_and_matched(monkeypatch):
     body = calls[0]["json"]
     assert calls[0]["url"] == ai_extractor.OPENAI_URL
     assert calls[0]["timeout"] == 8.0
-    assert body["model"] == "gpt-4o-mini"
+    assert body["model"] == "gpt-6-luna"
     assert body["response_format"] == {"type": "json_object"}
     assert calls[0]["headers"]["Authorization"] == "Bearer sk-test"
 
@@ -176,7 +176,7 @@ def test_ambiguous_caption_refined_by_ai_and_matched(monkeypatch):
     assert draft["address"] == "서울 성동구 성수이로 78"
     assert draft["canonical_place_key"] == "kakao:12345"
     assert result["signals"]["ai_used"] is True
-    assert result["signals"]["ai_model"] == "gpt-4o-mini"
+    assert result["signals"]["ai_model"] == "gpt-6-luna"
     assert result["signals"]["ai_matched_place"] is True
     assert result["signals"]["name_source"] == "ai"
     assert result["confidence"] >= ai_extractor.CONFIDENCE_FLOOR
@@ -184,14 +184,14 @@ def test_ambiguous_caption_refined_by_ai_and_matched(monkeypatch):
 
 def test_openai_model_override(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
-    monkeypatch.setenv("OPENAI_MODEL", "gpt-4o-mini-2024-07-18")
+    monkeypatch.setenv("OPENAI_MODEL", "gpt-6-luna-2024-07-18")
     calls = patch_openai(monkeypatch, fields=AI_FIELDS)
     patch_search(monkeypatch, only_name="어니언")
 
     result = extractor.extract_place(text=AMBIGUOUS_CAPTION, allow_network=True)
 
-    assert calls[0]["json"]["model"] == "gpt-4o-mini-2024-07-18"
-    assert result["signals"]["ai_model"] == "gpt-4o-mini-2024-07-18"
+    assert calls[0]["json"]["model"] == "gpt-6-luna-2024-07-18"
+    assert result["signals"]["ai_model"] == "gpt-6-luna-2024-07-18"
 
 
 def test_ai_autosave_needs_published_name_and_matching_address(monkeypatch):

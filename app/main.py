@@ -78,6 +78,7 @@ from .services import (
     recommender,
     route_planner,
     tour_api,
+    venue_hours,
     venue_menus,
     venue_photos,
 )
@@ -569,10 +570,10 @@ RATE_LIMIT_DEFAULT = 5
 _rate_events: dict[str, list[float]] = {}
 
 
-def _rate_limit(bucket: str = "place_search") -> None:
+def _rate_limit(bucket: str = "place_search", default_limit: int = RATE_LIMIT_DEFAULT) -> None:
     """사용자 요청 한도(기본 분당 5회). 외부 API 쿼터를 지키기 위한 장치."""
     try:
-        limit = int(os.environ.get("PLACE_SEARCH_RATE_LIMIT", RATE_LIMIT_DEFAULT))
+        limit = int(os.environ.get("PLACE_SEARCH_RATE_LIMIT", default_limit))
         window = float(os.environ.get("PLACE_SEARCH_RATE_WINDOW", 60))
     except ValueError:
         limit, window = RATE_LIMIT_DEFAULT, 60.0
@@ -739,8 +740,11 @@ def nearby_places(
     }
 
 
-@app.post("/api/places", status_code=201)
-def create_place(payload: PlaceCreate, ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, Any]:
+@app.post("/api/places", status_code=201, responses={200: {"description": "이미 저장한 장소"}})
+def create_place(
+    payload: PlaceCreate, response: Response, ctx: Annotated[auth.AuthContext, Depends(auth_context)],
+    allow_duplicate: bool = False,
+) -> dict[str, Any]:
     data = payload.model_dump()
     if data.get("lat") is None or data.get("lng") is None:
         lat, lng, accuracy = geocode.geocode(data["name"], data.get("region"), data.get("address"))
@@ -748,7 +752,14 @@ def create_place(payload: PlaceCreate, ctx: Annotated[auth.AuthContext, Depends(
             data.update({"lat": lat, "lng": lng, "coord_accuracy": data.get("coord_accuracy") or accuracy})
     if data.get("coord_accuracy") is None and data.get("lat") is not None:
         data["coord_accuracy"] = "approx"
-    return place_view(db.create_place(data, owner_id=ctx.owner_id))
+    # 링크·검색 저장도 같은 가게를 두 번 쌓지 않는다. 사용자가 "새 장소로 따로 저장"을
+    # 고른 경우에만 allow_duplicate=true 로 이 검사를 건너뛴다.
+    if not allow_duplicate:
+        duplicate = db.find_duplicate_place(data, owner_id=ctx.owner_id)
+        if duplicate is not None:
+            response.status_code = 200
+            return {**place_view(duplicate), "duplicate": True}
+    return {**place_view(db.create_place(data, owner_id=ctx.owner_id)), "duplicate": False}
 
 
 @app.get("/api/places/{place_id}")
@@ -809,6 +820,27 @@ def get_venue_menu(
         raise api_error(404, "not_found", "저장된 장소를 찾을 수 없습니다.")
     response.headers["Cache-Control"] = "private, no-store"
     return {"venue_menu": _live_venue_menu(place)}
+
+
+@app.get("/api/places/{place_id}/opening-hours")
+def get_opening_hours(
+    place_id: str, ctx: Annotated[auth.AuthContext, Depends(auth_context)], response: Response,
+) -> dict[str, Any]:
+    """오늘 영업 중/휴무·주간 영업시간 안내.
+
+    상호·주소가 확실히 맞는 한 지점만 Google Places에서 확인해 돌려준다. 키가 없거나
+    사진과 같이 오프라인 모드면 `opening_hours: null` — 앱은 배지를 그리지 않는다.
+    결과는 6시간 캐시해 상세 화면을 다시 열어도 제공처를 반복 호출하지 않는다.
+    """
+    place = db.get_place(place_id, owner_id=ctx.owner_id)
+    if not place:
+        raise api_error(404, "not_found", "저장된 장소를 찾을 수 없습니다.")
+    response.headers["Cache-Control"] = "private, no-store"
+    key = venue_hours.lookup_key()
+    if not key:
+        return {"opening_hours": None}
+    _rate_limit("venue_hours", default_limit=30)
+    return {"opening_hours": venue_hours.lookup_hours(place, key)}
 
 
 @app.get("/venue-photos/{token}", response_class=HTMLResponse, include_in_schema=False)
@@ -1141,8 +1173,11 @@ def extract_place(payload: ExtractRequest, ctx: Annotated[auth.AuthContext, Depe
         # 자유 태그(Central Save): 사전 밖의 말도 살린다(길이·개수만 정리).
         data["tags"] = normalize_tags(data.get("tags"))
         data["menus"] = [{"name": item["name"], "price": item.get("price")} for item in data.get("menus", [])]
-        saved = db.create_place(data, owner_id=ctx.owner_id)
+        # 같은 가게를 이미 저장했으면 새로 쌓지 않는다.
+        existing = db.find_duplicate_place(data, owner_id=ctx.owner_id)
+        saved = existing if existing is not None else db.create_place(data, owner_id=ctx.owner_id)
         result["saved"] = place_view(saved)
+        result["duplicate"] = existing is not None
 
     return result
 
@@ -1218,10 +1253,7 @@ def create_places_batch(
                 data["coord_accuracy"] = "approx"
 
             if payload.skip_existing:
-                key = db.canonical_place_key(
-                    data["name"], data.get("region"), data.get("address"), data.get("source_url")
-                )
-                existing = db.find_place_by_key(key, owner_id=ctx.owner_id)
+                existing = db.find_duplicate_place({**data, "owner_id": ctx.owner_id}, owner_id=ctx.owner_id)
                 if existing:
                     skipped.append({"index": index, "place_id": existing["id"], "name": existing["name"]})
                     continue
