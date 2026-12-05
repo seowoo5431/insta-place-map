@@ -179,6 +179,34 @@ eas update --branch production --message "1.0.1 문구 수정"
 - OTA 는 **같은 `runtimeVersion`(앱 `version`) 을 가진 빌드에만** 내려간다. 버전을 올리면 예전 빌드는 업데이트를 받지 않는다.
 - `eas init` 으로 받은 프로젝트 ID 를 `mobile/app.config.ts` 의 `extra.eas.projectId`(또는 `EAS_PROJECT_ID` 환경변수)에 넣으면 `updates.url`(`https://u.expo.dev/<projectId>`) 이 그 값으로 자동 생성된다. 그 전에는 OTA 가 동작하지 않는다.
 
+### 3-2c. GitHub Actions 로 굽기 (Expo 클라우드 빌드 횟수 없이)
+
+`.github/workflows/ios-testflight.yml` 은 **GitHub 의 macOS 러너 안에서 `eas build --local` 로 .ipa 를 직접 굽고,**
+원하면 그 .ipa 를 TestFlight 로 올린다. Expo 클라우드 빌드 횟수를 쓰지 않고, GitHub Actions 의 무료 사용량만 쓴다.
+
+**수동 실행 전용**이다. `push`·`pull_request` 로는 절대 돌지 않고, GitHub 저장소 → **Actions** → **iOS TestFlight (manual)** →
+**Run workflow** 로만 시작한다. `submit_to_testflight` 체크를 끄면 빌드만 하고 .ipa 를 artifact(7일 보관)로 남긴다.
+
+> **워크플로 파일은 한 번 직접 추가해야 한다.** 이 저장소의 푸시는 GitHub App(Pickle) 권한에 `workflows` 스코프가 없어
+> `.github/workflows/*.yml` 이 포함되면 거절된다. 그래서 원본을 [`docs/ios-testflight-workflow.yml`](ios-testflight-workflow.yml) 에 두었다.
+> ① 원본 파일의 **Raw** 를 열어 전체 복사 → ② <https://github.com/seowoo5431/insta-place-map/new/main?filename=.github/workflows/ios-testflight.yml>
+> 에서 붙여넣고 **Commit changes** → 끝. (기존 `docs/ci-workflow-sample.yml` 과 같은 방식)
+
+준비물(저장소 → Settings → Secrets and variables → Actions):
+
+| 종류 | 이름 | 필수 | 값 |
+|---|---|---|---|
+| Secret | `EXPO_TOKEN` | **필수** | <https://expo.dev/settings/access-tokens> 에서 발급(@seowoo5431 계정) |
+| Secret | `ASC_API_KEY_P8` / `ASC_KEY_ID` / `ASC_ISSUER_ID` | 선택·권장 | App Store Connect API 키(.p8 내용·Key ID·Issuer ID). 있으면 EAS 가 CI 안에서 인증서·프로파일을 만들고 `eas submit` 도 이 키로 로그인한다 |
+| Variable | `EXPO_PUBLIC_KAKAO_CLIENT_ID` / `EXPO_PUBLIC_NAVER_CLIENT_ID` / `EXPO_PUBLIC_GOOGLE_CLIENT_ID` / `EXPO_PUBLIC_NAVER_MAP_CLIENT_ID` | 선택 | 비밀이 아닌 공개 식별값. 없으면 그 로그인 버튼과 네이버 지도만 꺼진 채로 빌드된다 |
+
+- **처음 한 번은 EAS 에 iOS 서명 인증서·프로비저닝 프로파일이 있어야 한다.**(`eas build --local --non-interactive` 는 Apple 로그인을 물어볼 수 없다.)
+  PC 에서 `cd mobile && eas credentials` → **iOS** → `production` → 빌드 자격 증명 설정, 또는 위 `ASC_*` 시크릿 3종을 넣으면 자동 생성된다. Share Extension 타깃·App Group 도 이때 함께 서명된다.
+- 비용: macOS 러너는 분당 $0.062 라 25~40분 빌드 1회 ≈ **$1.6~2.5**. GitHub Free 의 월 포함 사용량 $12 기준 **월 5~7회** 수준이다.(
+  넘으면 추가 과금되므로, 반복 수정은 OTA(`eas update`)로 하고 TestFlight 빌드는 확인용으로만 돌린다.)
+- `workflow_dispatch` 워크플로는 **기본 브랜치(`main`)에 파일이 있어야** Actions 화면 목록에 뜬다. 기능 브랜치에서만 시험하려면 `main` 에 머지한 뒤 브랜치를 골라 실행한다.
+- 첫 실행은 캐시가 비어 있어 45분(`timeout-minutes`)에 가까워질 수 있다. 넘기면 그 값만 60으로 올린다.
+
 ### 3-3. App Store Connect에 올리기
 
 1. App Store Connect → **My Apps → +** → 새 앱. 번들 ID `com.seowoo.pinmap`, 이름 `핀맵`, 기본 언어 한국어.
