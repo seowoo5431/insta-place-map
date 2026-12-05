@@ -439,13 +439,17 @@ export function HomeScreen({
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     const members = folder && folder.id === folderId ? folder.items : [];
     const shown = folderId ? members.filter((place) =>
-      !deletedPlaceIds.has(place.id) && (!status || place.status === status) && (!category || place.category === category) && (!tag || place.tags.includes(tag)) && words.every((word) =>
+      !deletedPlaceIds.has(place.id) && words.every((word) =>
       [place.name, place.address, place.region, place.note, place.category, place.station, place.summary,
         place.source_url, place.ai_summary?.headline, ...(place.ai_summary?.bullets ?? []).map((bullet) => bullet.text),
         ...place.tags, ...place.menus.map((menu) => menu.name)]
         .some((value) => value?.toLowerCase().includes(word))
     )) : fetched;
-    return sort === 'near' ? sortByDistance(shown, origin ?? mapCenter(shown)) : shown;
+    // 방문 상태·카테고리·태그는 한 줄 칩에서 겹쳐서 걸린다. 서버 필터가 꺼진 경로
+    // (게스트·폴더 안)에서도 핀·목록·카드 넘기기가 같은 결과를 보도록 여기서도 적용한다.
+    const visible = shown.filter((place) => (!status || place.status === status)
+      && (!category || place.category === category) && (!tag || place.tags.includes(tag)));
+    return sort === 'near' ? sortByDistance(visible, origin ?? mapCenter(visible)) : visible;
   }, [category, deletedPlaceIds, fetched, folder, folderId, origin, query, sort, status, tag]);
 
   // 상세에서 장소를 지우면 목록에서 사라진다. 남아 있던 미리보기 카드도 함께 닫아
