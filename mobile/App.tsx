@@ -721,6 +721,17 @@ function Root() {
     showSavedOnMap(place);
   }, [showSavedOnMap]);
 
+  /** 캡처 일괄 담기에서 "이미 있던 곳"을 지도에서 연다(서버에서 장소를 받아 핀을 세운다). */
+  const openSavedPlaceById = useCallback(async (id: string) => {
+    try {
+      const place = await api.getPlace(id);
+      setCaptureOpen(false);
+      showSavedOnMap(place);
+    } catch {
+      // 목록에서 지워진 곳이면 조용히 무시한다(화면은 그대로).
+    }
+  }, [api, showSavedOnMap]);
+
   const handleDeleted = useCallback((id: string) => {
     setDeletedPlaceIds((current) => new Set(current).add(id));
     setMapFocusId((current) => current === id ? null : current);
@@ -904,6 +915,7 @@ function Root() {
               tagVocabulary={meta?.tags ?? []}
               onClose={() => setCaptureOpen(false)}
               onSaved={() => setRevision((value) => value + 1)}
+              onOpenPlace={(id) => void openSavedPlaceById(id)}
             />
           </ScreenEnter>
         </EdgeSwipeBack>

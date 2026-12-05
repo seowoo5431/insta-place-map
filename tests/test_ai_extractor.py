@@ -159,7 +159,10 @@ def test_ambiguous_caption_refined_by_ai_and_matched(monkeypatch):
     body = calls[0]["json"]
     assert calls[0]["url"] == ai_extractor.OPENAI_URL
     assert calls[0]["timeout"] == 8.0
-    assert body["model"] == "gpt-4o-mini"
+    assert body["model"] == "gpt-6-luna"
+    assert body["reasoning_effort"] == "none"
+    assert body["max_completion_tokens"] == 500
+    assert "max_tokens" not in body
     assert body["response_format"] == {"type": "json_object"}
     assert calls[0]["headers"]["Authorization"] == "Bearer sk-test"
 
@@ -176,7 +179,7 @@ def test_ambiguous_caption_refined_by_ai_and_matched(monkeypatch):
     assert draft["address"] == "서울 성동구 성수이로 78"
     assert draft["canonical_place_key"] == "kakao:12345"
     assert result["signals"]["ai_used"] is True
-    assert result["signals"]["ai_model"] == "gpt-4o-mini"
+    assert result["signals"]["ai_model"] == "gpt-6-luna"
     assert result["signals"]["ai_matched_place"] is True
     assert result["signals"]["name_source"] == "ai"
     assert result["confidence"] >= ai_extractor.CONFIDENCE_FLOOR
@@ -184,14 +187,28 @@ def test_ambiguous_caption_refined_by_ai_and_matched(monkeypatch):
 
 def test_openai_model_override(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
-    monkeypatch.setenv("OPENAI_MODEL", "gpt-4o-mini-2024-07-18")
+    monkeypatch.setenv("OPENAI_MODEL", "gpt-6-luna")
     calls = patch_openai(monkeypatch, fields=AI_FIELDS)
     patch_search(monkeypatch, only_name="어니언")
 
     result = extractor.extract_place(text=AMBIGUOUS_CAPTION, allow_network=True)
 
-    assert calls[0]["json"]["model"] == "gpt-4o-mini-2024-07-18"
-    assert result["signals"]["ai_model"] == "gpt-4o-mini-2024-07-18"
+    assert calls[0]["json"]["model"] == "gpt-6-luna"
+    assert result["signals"]["ai_model"] == "gpt-6-luna"
+
+
+def test_older_model_override_keeps_temperature_without_reasoning(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    monkeypatch.setenv("OPENAI_MODEL", "gpt-4o-mini-2024-07-18")
+    calls = patch_openai(monkeypatch, fields=AI_FIELDS)
+    patch_search(monkeypatch, only_name="어니언")
+
+    extractor.extract_place(text=AMBIGUOUS_CAPTION, allow_network=True)
+
+    body = calls[0]["json"]
+    assert body["model"] == "gpt-4o-mini-2024-07-18"
+    assert "reasoning_effort" not in body
+    assert body["temperature"] == 0
 
 
 def test_ai_autosave_needs_published_name_and_matching_address(monkeypatch):

@@ -52,6 +52,8 @@ export interface CaptureBatchScreenProps {
   onClose: () => void;
   /** 저장이 끝났을 때(지도 목록 새로고침). */
   onSaved: (count: number) => void;
+  /** 이미 있던 곳(건너뛴 곳)을 지도에서 열어 본다. 없으면 버튼을 숨긴다. */
+  onOpenPlace?: (placeId: string) => void;
 }
 
 type Step = 'pick' | 'reading' | 'review' | 'done';
@@ -62,7 +64,7 @@ type Step = 'pick' | 'reading' | 'review' | 'done';
  * 사진첩의 스크린샷을 최대 10장 고르면 서버가 장소 후보를 만들고, 카드에서 상호명만 확인해
  * 한 번에 내 지도에 담는다. 담은 곳에는 그 캡처 원본이 사진으로 붙는다.
  */
-export function CaptureBatchScreen({ api, tagVocabulary = [], onClose, onSaved }: CaptureBatchScreenProps) {
+export function CaptureBatchScreen({ api, tagVocabulary = [], onClose, onSaved, onOpenPlace }: CaptureBatchScreenProps) {
   const insets = useSafeAreaInsets();
   const [step, setStep] = useState<Step>('pick');
   const [picked, setPicked] = useState<PickedPhoto[]>([]);
@@ -435,6 +437,25 @@ export function CaptureBatchScreen({ api, tagVocabulary = [], onClose, onSaved }
                 ))}
               </View>
             ) : null}
+            {result.skipped.length > 0 && onOpenPlace ? (
+              <View style={styles.createdList}>
+                {result.skipped.slice(0, 6).map((item) => (
+                  <PressableScale
+                    key={`${item.index}-${item.place_id}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={`이미 있던 ${item.name} 지도에서 보기`}
+                    onPress={() => onOpenPlace(item.place_id)}
+                    style={styles.skippedRow}
+                  >
+                    <Ionicons name="bookmark-outline" size={14} color={colors.inkSoft} />
+                    <Text style={styles.skippedText} numberOfLines={1}>
+                      {item.name} · 이미 내 지도에 있음
+                    </Text>
+                    <Text style={styles.skippedAction}>보기</Text>
+                  </PressableScale>
+                ))}
+              </View>
+            ) : null}
             {result.failed_count > 0 ? (
               <Text style={styles.hint}>{result.failed[0]?.message ?? '일부 카드는 저장하지 못했어요.'}</Text>
             ) : null}
@@ -552,6 +573,9 @@ const styles = StyleSheet.create({
   milestoneText: { ...typography.small, color: colors.peanutDeep, fontWeight: '700' },
   createdList: { alignSelf: 'stretch', gap: 2 },
   createdItem: { ...typography.small, color: colors.ink },
+  skippedRow: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 32, paddingHorizontal: spacing.xs, borderRadius: radius.sm },
+  skippedText: { ...typography.small, color: colors.inkSoft, flex: 1 },
+  skippedAction: { ...typography.micro, color: colors.accentDark, fontWeight: '700' },
   doneActions: { alignSelf: 'stretch', gap: spacing.sm },
   card: {
     gap: spacing.md,

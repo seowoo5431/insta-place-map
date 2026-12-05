@@ -26,6 +26,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from .services.geo import distance_meters
+
 KST = timezone(timedelta(hours=9))
 DEFAULT_DB_PATH = Path(__file__).resolve().parent / "data" / "places.db"
 
@@ -1290,6 +1292,11 @@ def save_confirmed_analysis_place(job_id: str, owner_id: str | None, data: dict[
             row = conn.execute(f"SELECT * FROM places WHERE id=? AND {owner}", [job["saved_place_id"], *params]).fetchone()
             if row:
                 return _row_to_place(row), False
+        duplicate = _duplicate_place_row(conn, {**data, "owner_id": owner_id}, owner_id)
+        if duplicate is not None:
+            place = _row_to_place(duplicate)
+            conn.execute("UPDATE place_analysis_jobs SET saved_place_id=?, updated_at=? WHERE id=?", (place["id"], _now(), job_id))
+            return place, False
         place = _insert(conn, {**data, "owner_id": owner_id}, commit=False)
         conn.execute("UPDATE place_analysis_jobs SET saved_place_id=?, updated_at=? WHERE id=?", (place["id"], _now(), job_id))
         return place, True
@@ -1306,6 +1313,78 @@ def find_place_by_key(key: str | None, owner_id: str | None = None) -> dict[str,
             " ORDER BY created_at LIMIT 1",
             [key, *owner_params],
         ).fetchone()
+    return _row_to_place(row) if row else None
+
+
+# 같은 가게로 보는 좌표 반경. 골목 안 다른 지점은 따로 남기고, 표기만 다른 같은 자리는 묶는다.
+DUPLICATE_RADIUS_M = 120
+
+
+def _address_slug(text: str | None) -> str:
+    """주소 비교용: 공백·괄호·쉼표는 지우고, 숫자 사이 `-`는 남긴다.
+
+    `10-1`과 `101`은 다른 번지다. `_slug`처럼 하이픈까지 지우면 두 주소가 같아진다.
+    """
+    if not text:
+        return ""
+    normalized = unicodedata.normalize("NFKC", text).lower()
+    kept = [ch for ch in normalized if ch.isalnum() or ch == "-"]
+    return "".join(kept).strip("-")
+
+
+def _duplicate_place_row(conn: Connection, data: dict[str, Any], owner_id: str | None) -> Any:
+    """`find_duplicate_place`의 판단을 이미 열린 연결 안에서 한다(저장 트랜잭션과 함께)."""
+    name = _slug(data.get("name"))
+    address = _address_slug(data.get("address"))
+    key = (data.get("canonical_place_key") or "").strip()
+    source_url = (data.get("source_url") or "").strip()
+    lat, lng = data.get("lat"), data.get("lng")
+    coords_exact = data.get("coord_accuracy") in ("exact", "manual")
+    owner_clause, owner_params = _owner_where(owner_id)
+    rows = conn.execute(
+        f"SELECT * FROM places WHERE {owner_clause} AND is_sample = 0"
+        " ORDER BY created_at, id",
+        owner_params,
+    ).fetchall()
+    nearest: tuple[float, Any] | None = None
+    for row in rows:
+        place = _row_to_place(row)
+        if key.startswith(("kakao:", "naver:")) and place.get("canonical_place_key") == key:
+            return row
+        if source_url and (place.get("source_url") or "").strip() == source_url:
+            return row
+        if name and _slug(place.get("name")) != name:
+            continue
+        if address and _address_slug(place.get("address")) == address:
+            return row
+        # 주소도 좌표도 없는 캡처·메모 저장은 이름과 동네로만 같은 곳을 가른다.
+        if name and not address and not _address_slug(place.get("address")) \
+                and _slug(place.get("region")) == _slug(data.get("region")):
+            return row
+        place_lat, place_lng = place.get("lat"), place.get("lng")
+        if not coords_exact or lat is None or lng is None or place_lat is None or place_lng is None:
+            continue
+        if place.get("coord_accuracy") not in ("exact", "manual"):
+            continue
+        distance = distance_meters(lat, lng, place_lat, place_lng)
+        if distance <= DUPLICATE_RADIUS_M and (nearest is None or distance < nearest[0]):
+            nearest = (distance, row)
+    return nearest[1] if nearest else None
+
+
+def find_duplicate_place(data: dict[str, Any], owner_id: str | None = None) -> dict[str, Any] | None:
+    """이 사용자가 이미 저장한 같은 가게를 찾는다(링크·검색·일괄 저장 공통).
+
+    근거가 강한 순서로 본다.
+    1. 지도 링크의 장소 id(`kakao:`/`naver:`)가 같다.
+    2. `source_url`이 같다(같은 게시물을 다시 공유).
+    3. 이름과 주소가 같다(공백·기호 차이는 무시).
+    4. 이름이 같고 좌표가 `DUPLICATE_RADIUS_M` 안이다(주소 표기가 달라도 같은 자리).
+
+    이름만 같은 다른 지점(예: 성수점·연남점)은 주소도 좌표도 다르므로 걸리지 않는다.
+    """
+    with get_conn() as conn:
+        row = _duplicate_place_row(conn, data, owner_id)
     return _row_to_place(row) if row else None
 
 

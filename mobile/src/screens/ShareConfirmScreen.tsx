@@ -177,7 +177,10 @@ export function ShareConfirmScreen({
   const [editReview, setEditReview] = useState(false);
   const [existingPlaces, setExistingPlaces] = useState<Place[] | null>(null);
   const [duplicateDismissed, setDuplicateDismissed] = useState(false);
+  // 목록(200곳)에 없던 오래된 기록을 서버가 찾아낸 경우(응답 `duplicate: true`).
+  const [duplicateFromServer, setDuplicateFromServer] = useState<Place | null>(null);
   const [attaching, setAttaching] = useState(false);
+  const [folderAdding, setFolderAdding] = useState(false);
   const [attachedPlace, setAttachedPlace] = useState<Place | null>(null);
   const [selectedOptionKey, setSelectedOptionKey] = useState<string | null>(null);
   const [elapsedMs, setElapsedMs] = useState(0);
@@ -538,8 +541,11 @@ export function ShareConfirmScreen({
     [failed, lookupPlace, say],
   );
 
-  // 기존 저장 목록과 비교(같은 링크·이름+주소·이름+근접 좌표).
+  // 기존 저장 목록과 비교(같은 링크·이름+주소·이름+근접 좌표). 서버가 찾아낸 기록이 있으면 그것을 먼저 보여 준다.
   const duplicate = useMemo<DuplicateMatch | null>(() => {
+    if (duplicateFromServer) {
+      return { place: duplicateFromServer, reason: 'name_address', distanceM: null };
+    }
     if (savedPlace || duplicateDismissed || !existingPlaces || existingPlaces.length === 0) return null;
     return findDuplicatePlace(existingPlaces, {
       sourceUrl: payloadUrl,
@@ -548,7 +554,7 @@ export function ShareConfirmScreen({
       lat: coords.lat,
       lng: coords.lng,
     });
-  }, [coords.lat, coords.lng, duplicateDismissed, existingPlaces, payloadUrl, savedPlace, values.address, values.name]);
+  }, [coords.lat, coords.lng, duplicateDismissed, duplicateFromServer, existingPlaces, payloadUrl, savedPlace, values.address, values.name]);
 
   const draftKey = useMemo(
     () => createDraftKey({ url: payloadUrl, text: state.payload?.caption ?? null, name: values.name }),
@@ -666,7 +672,16 @@ export function ShareConfirmScreen({
     say(null);
     setFieldErrors({});
     try {
-      const created = onSaveDraft ? await onSaveDraft(built.payload) : await api.createPlace(built.payload);
+      const created = onSaveDraft ? await onSaveDraft(built.payload) : await api.createPlace(built.payload, {
+        allowDuplicate: !candidate && duplicateDismissed,
+      });
+      // 서버가 오래된 동일 장소를 찾아냈으면 새 핀을 만들지 않았다(200 duplicate).
+      if (created.duplicate && !duplicateDismissed) {
+        guard.fail(key);
+        setDuplicateFromServer(created);
+        say('이미 내 지도에 있는 곳이에요. 아래 기존 기록 카드에서 골라 주세요.', 'warn');
+        return;
+      }
       const place = await uploadPendingPhotos(created);
       // 접수 단계에서 고른 폴더에 바로 담는다(서버가 이미 담았으면 중복 없이 지나간다).
       if (chosenFolderId) {
@@ -772,6 +787,21 @@ export function ShareConfirmScreen({
       setAttaching(false);
     }
   }, [api, attaching, duplicate, onChanged, payloadUrl, say, state.extract, state.payload, uploadPendingPhotos, values.note]);
+
+  /** 중복 카드에서 바로 "고른 폴더에 담기". 새 핀을 만들지 않고 기존 장소를 폴더에 넣는다. */
+  const addDuplicateToFolder = useCallback(async () => {
+    if (!duplicate || !chosenFolderId || folderAdding) return;
+    setFolderAdding(true);
+    try {
+      await api.addFolderPlaces(chosenFolderId, { place_id: duplicate.place.id });
+      say(`이미 있던 ‘${duplicate.place.name}’을 ${chosenFolder?.title ?? '폴더'}에 담았어요.`, 'info');
+      onSaved(duplicate.place);
+    } catch (error) {
+      say(toUserMessage(error), 'error');
+    } finally {
+      setFolderAdding(false);
+    }
+  }, [api, chosenFolder, chosenFolderId, duplicate, folderAdding, onSaved, say]);
 
   /** 한 게시물에서 여러 장소를 찾아 체크 목록으로 보여 준다. */
   const openMulti = useCallback(async () => {
@@ -1360,9 +1390,20 @@ export function ShareConfirmScreen({
                     loading={attaching}
                     icon="add-circle-outline"
                   />
+                  {chosenFolderId ? (
+                    <Button
+                      label={folderAdding ? '담는 중' : `${chosenFolder?.title ?? '고른 폴더'}에 담기`}
+                      onPress={() => void addDuplicateToFolder()}
+                      size="sm"
+                      variant="secondary"
+                      loading={folderAdding}
+                      icon="folder-outline"
+                    />
+                  ) : null}
                   <Button
                     label="새 장소로 별도 저장"
                     onPress={() => {
+                      setDuplicateFromServer(null);
                       setDuplicateDismissed(true);
                       say('같은 곳이어도 새 장소로 따로 저장할게요.', 'info');
                     }}

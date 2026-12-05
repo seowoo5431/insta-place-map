@@ -115,10 +115,47 @@ def test_confirmed_search_save_reuses_existing_place_per_account(client, login, 
 
     other_branch = client.post(url, json={**place, "address": "대전 동구 대전로 101"}, headers=headers)
     other_account = client.post(url, json=place, headers=bearer(login()["access_token"]))
-    manual = client.post("/api/places", json=place, headers=headers)
+    manual = client.post("/api/places", params={"allow_duplicate": "true"}, json=place, headers=headers)
     assert all(reply.status_code == 201 and reply.json()["id"] != existing_id
                for reply in (other_branch, other_account, manual))
     assert client.post(url, json=place).status_code == 401
+
+
+def test_place_save_skips_the_same_place_unless_explicitly_allowed(client, login, bearer):
+    headers = bearer(login()["access_token"])
+    place = {"name": "중복 검사 식당", "address": "대전 동구 대전로 10-1", "lat": 36.34, "lng": 127.42,
+             "coord_accuracy": "exact", "source_url": "https://www.instagram.com/p/dup-test/"}
+
+    first = client.post("/api/places", json=place, headers=headers)
+    assert first.status_code == 201
+    assert first.json()["duplicate"] is False
+
+    # 같은 링크·같은 자리: 새 핀을 만들지 않고 기존 장소를 돌려준다.
+    again = client.post("/api/places", json={**place, "name": "중복검사식당"}, headers=headers)
+    assert again.status_code == 200
+    assert (again.json()["id"], again.json()["duplicate"]) == (first.json()["id"], True)
+    assert client.get("/api/places", headers=headers).json()["total"] == 1
+
+    # 같은 이름이라도 주소와 좌표가 다른 지점은 따로 저장한다.
+    other_branch = client.post(
+        "/api/places",
+        json={**place, "address": "대전 동구 대전로 101", "lat": 36.35, "lng": 127.43,
+              "source_url": None},
+        headers=headers,
+    )
+    assert other_branch.status_code == 201
+    assert other_branch.json()["id"] != first.json()["id"]
+
+    # 주소 표기가 조금 달라도 이름이 같고 120m 안이면 같은 자리로 본다.
+    nearby = client.post("/api/places", json={**place, "name": "중복 검사 식당", "address": "대전 동구 대전로 10-1 2층",
+                                               "lat": 36.3401, "lng": 127.4201, "source_url": None}, headers=headers)
+    assert nearby.status_code == 200
+    assert nearby.json()["id"] == first.json()["id"]
+
+    # 사용자가 "새 장소로 따로 저장"을 고르면 그대로 만든다.
+    manual = client.post("/api/places", params={"allow_duplicate": "true"}, json=place, headers=headers)
+    assert manual.status_code == 201
+    assert manual.json()["id"] != first.json()["id"]
 
 
 def test_confirmed_search_save_prefers_provider_id_to_name_and_address(client, login, bearer):
@@ -187,7 +224,7 @@ def test_saved_place_receives_only_unambiguous_public_menu(client, monkeypatch, 
         assert mismatch["menus"] == []
         assert "menu_source" not in mismatch
 
-    saved_post = client.post("/api/places", json={
+    saved_post = client.post("/api/places", params={"allow_duplicate": "true"}, json={
         "name": "한길식당", "address": address, "source_url": "https://www.instagram.com/p/menu/",
         "source_text": "순대국밥 11,000원", "menus": [{"name": "순대국밥", "price": 11000}],
     }).json()

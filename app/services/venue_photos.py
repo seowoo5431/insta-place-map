@@ -136,13 +136,18 @@ class PhotoLookup:
     status_code: int | None = None
 
 
-def lookup_photo(name: str, address: str, key: str, *, coordinates: tuple[float, float] | None = None) -> PhotoLookup:
-    """주소와 상호가 모두 일치하고 모호하지 않은 지점만 선택한다."""
+def _match_candidates(
+    name: str, address: str, key: str, *, coordinates: tuple[float, float] | None = None,
+    fields: str = _FIELDS,
+) -> tuple[str, dict[str, Any] | None, int | None]:
+    """주소·상호가 일치하는 장소 하나를 고른다. 사진·영업시간 조회가 같은 판단을 쓴다.
+
+    돌려주는 값: (이유, 고른 후보, 제공처 HTTP 상태). 이유가 `matched`일 때만 후보가 있다.
+    """
     normalized_address = venue_address_key(address)
     if not _branch_name(name) or not normalized_address:
-        return PhotoLookup("invalid_place")
+        return "invalid_place", None, None
 
-    fields = _FIELDS
     query: dict[str, Any] = {"textQuery": f"{name} {_lookup_address(address)}", "languageCode": "ko", "regionCode": "KR", "pageSize": 10}
     if coordinates is not None:
         fields += ",places.location"
@@ -156,18 +161,18 @@ def lookup_photo(name: str, address: str, key: str, *, coordinates: tuple[float,
             timeout=2.0,
         )
         if response.status_code != 200:
-            return PhotoLookup("provider_http_error", status_code=response.status_code)
+            return "provider_http_error", None, response.status_code
         payload = response.json()
     except httpx.TimeoutException:
-        return PhotoLookup("provider_timeout")
+        return "provider_timeout", None, None
     except httpx.TransportError:
-        return PhotoLookup("provider_connection_error")
+        return "provider_connection_error", None, None
     except ValueError:
-        return PhotoLookup("invalid_response")
+        return "invalid_response", None, None
 
     places = payload.get("places", []) if isinstance(payload, dict) else None
     if not isinstance(places, list):
-        return PhotoLookup("invalid_response")
+        return "invalid_response", None, None
     matches: dict[str, Any] = {}
     building_matches: dict[str, Any] = {}
     nearby_building_ids = set()
@@ -183,7 +188,7 @@ def lookup_photo(name: str, address: str, key: str, *, coordinates: tuple[float,
                 and isinstance(display_name, str) and isinstance(candidate_address, str)):
             continue
         if venue_address_key(candidate_address) == normalized_address and same_venue_name(name, display_name):
-            matches[place_id] = candidate.get("photos")
+            matches[place_id] = candidate
         elif coordinates is not None and saved_building and _branch_name(name) == _branch_name(display_name):
             building = _road_building(candidate_address)
             if not building or saved_building[0] != building[0] or not _near_verified_coordinates(coordinates, candidate.get("location")):
@@ -192,19 +197,27 @@ def lookup_photo(name: str, address: str, key: str, *, coordinates: tuple[float,
             # 한 쪽에만 붙은 건물명이나 1층 표기를 허용한다. 다른 호·층의 동명 매장이 있으면 보완하지 않는다.
             saved_note, candidate_note = saved_building[1], building[1]
             if not (saved_note and candidate_note) and _BUILDING_NOTE.fullmatch(saved_note or candidate_note):
-                building_matches[place_id] = candidate.get("photos")
+                building_matches[place_id] = candidate
 
     if not matches:
         if len(nearby_building_ids) > 1:
-            return PhotoLookup("ambiguous_match")
+            return "ambiguous_match", None, None
         matches = building_matches
     if not matches:
-        return PhotoLookup("no_match")
+        return "no_match", None, None
     if len(matches) > 1:
-        return PhotoLookup("ambiguous_match")
-    place_id, photos = next(iter(matches.items()))
+        return "ambiguous_match", None, None
+    return "matched", next(iter(matches.values())), None
+
+
+def lookup_photo(name: str, address: str, key: str, *, coordinates: tuple[float, float] | None = None) -> PhotoLookup:
+    """주소와 상호가 모두 일치하고 모호하지 않은 지점만 선택한다."""
+    reason, candidate, status_code = _match_candidates(name, address, key, coordinates=coordinates)
+    if candidate is None:
+        return PhotoLookup(reason, status_code=status_code)
+    photos = candidate.get("photos")
     if isinstance(photos, list) and photos:
-        return PhotoLookup("matched", place_id)
+        return PhotoLookup("matched", candidate["id"])
     return PhotoLookup("no_photos")
 
 

@@ -28,6 +28,7 @@ import { toUserMessage, type ApiClient } from '../api/client';
 import type { Category, MapFolder, MapFolderItem, MapSymbolResult, MapSymbolTap, MenuItem, MetaResponse, Place, PlacePayload, PlaceSearchItem, PlaceStatus } from '../api/types';
 import { categoryIcon, PlaceCard } from '../components/PlaceCard';
 import { Button } from '../components/Button';
+import { OpeningHoursBadge } from '../components/OpeningHoursBadge';
 import { PlaceMap } from '../components/PlaceMap';
 import { PlacePreviewSheet } from '../components/PlacePreviewSheet';
 import { PressableScale } from '../components/PressableScale';
@@ -110,7 +111,7 @@ export interface HomeScreenProps {
 
 type SymbolSelection = { tap: MapSymbolTap; result?: MapSymbolResult; payload?: PlacePayload; error?: string; saveError?: string };
 
-/** 지도 화면의 필터 칩: 전체 · 가고 싶은 곳 · 다녀온 곳 · 6종 카테고리. */
+/** 지도 화면의 필터 칩: 전체 · 안 간 곳 · 다녀온 · 카테고리. 폴더·태그와 겹쳐서 걸린다. */
 const CATEGORY_FILTERS: { key: Category; label: string }[] = [
   { key: '맛집', label: '맛집' },
   { key: '카페', label: '카페' },
@@ -318,10 +319,25 @@ export function HomeScreen({
     setSymbolSaving(true);
     setSymbol((current) => current ? { ...current, saveError: undefined } : current);
     try {
-      const place = symbol?.payload ? await api.createPlace(symbol.payload, { reuseExisting: true }) : (await api.saveMapSymbol(symbolTap, symbolPlace)).place;
+      let place: Place;
+      let duplicate = false;
+      if (symbol?.payload) {
+        place = await api.createPlace(symbol.payload, { reuseExisting: true });
+        duplicate = place.duplicate === true;
+      } else {
+        const result = await api.saveMapSymbol(symbolTap, symbolPlace);
+        place = result.place;
+        duplicate = !result.created;
+      }
       onMapPlaceSaved();
-      hapticLight('success');
-      setBurst((value) => value + 1);
+      if (duplicate) {
+        // 새로 쌓지 않고 기존 장소를 열어 준다.
+        hapticLight('select');
+        Alert.alert('이미 내 지도에 있는 곳이에요', '저장된 장소로 이동할게요.');
+      } else {
+        hapticLight('success');
+        setBurst((value) => value + 1);
+      }
       if (activeSymbol.current === symbolTap) {
         closeSymbol();
         onShowPlaceOnMap(place);
@@ -527,7 +543,7 @@ export function HomeScreen({
 
   const statusChips: { key: PlaceStatus | null; label: string }[] = [
     { key: null, label: '전체' },
-    { key: 'before', label: '가고 싶은' },
+    { key: 'before', label: '안 간 곳' },
     { key: 'visited', label: '다녀온' },
   ];
 
@@ -535,22 +551,15 @@ export function HomeScreen({
     ...statusChips.map((chip) => ({
       key: `status:${chip.key ?? 'all'}`,
       label: chip.label,
-      on: status === chip.key && !category && !tag,
-      apply: () => {
-        setCategory(null);
-        setTag(null);
-        setStatus(chip.key);
-      },
+      // 다른 칩(카테고리·태그)과 함께 걸린다. "안 간 곳"은 한 번 누르면 빠르게 켜고 끄는 토글이다.
+      on: status === chip.key,
+      apply: () => setStatus(chip.key),
     })),
     ...CATEGORY_FILTERS.map((item) => ({
       key: `category:${item.key}`,
       label: item.label,
       on: category === item.key,
-      apply: () => {
-        setStatus(null);
-        setTag(null);
-        setCategory(category === item.key ? null : item.key);
-      },
+      apply: () => setCategory(category === item.key ? null : item.key),
     })),
   ];
 
@@ -939,8 +948,6 @@ export function HomeScreen({
                       if (mapSearching) exitMapSearch();
                       hapticLight('select');
                       setTag(on ? null : item);
-                      setStatus(null);
-                      setCategory(null);
                     }}
                     hitSlop={{ top: 4, bottom: 4 }}
                     style={styles.chip}
@@ -1380,6 +1387,7 @@ function PinPreviewCard({
         <VenuePhoto key={JSON.stringify([place.name, place.address])} api={api} placeId={place.id} />
       ) : null}
       <View style={styles.previewDetails}>
+          {!place.is_sample ? <OpeningHoursBadge api={api} placeId={place.id} /> : null}
           <PreviewMenus menus={venueMenu?.menus ?? place.menus ?? []} />
           {phone ? <PreviewPhone phone={phone} /> : null}
           <PressableScale accessibilityRole="button" onPress={onFolders} style={styles.previewDetailRow}>

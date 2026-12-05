@@ -115,19 +115,25 @@ export function PlaceSearchPanel({ api, onCommitted, onClose, disabled = false, 
   }, []);
 
   if (saved) {
+    const duplicate = saved.duplicate === true;
     return (
       <View style={styles.savedCard} accessibilityLiveRegion="polite">
         <View style={styles.savedTop}>
           <View style={styles.savedMark}>
-            <Ionicons name="checkmark" size={18} color={colors.onPrimary} />
+            <Ionicons name={duplicate ? 'bookmark' : 'checkmark'} size={18} color={colors.onPrimary} />
           </View>
           <View style={styles.savedText}>
-            <Text style={styles.savedName}>장소를 저장했어요</Text>
-            <Text style={styles.savedMeta}>{saved.name}</Text>
+            <Text style={styles.savedName}>{duplicate ? '이미 내 지도에 있는 곳이에요' : '장소를 저장했어요'}</Text>
+            <Text style={styles.savedMeta} numberOfLines={2}>
+              {duplicate ? saved.address || saved.region || saved.name : saved.name}
+            </Text>
           </View>
         </View>
+        {duplicate ? (
+          <Text style={styles.savedHint}>새로 담지 않고 기존 장소로 이동할게요.</Text>
+        ) : null}
         <View style={styles.savedActions}>
-          <Button label={SEARCH_LABELS.openMap} onPress={onClose} fullWidth />
+          <Button label={duplicate ? '기존 장소 보기' : SEARCH_LABELS.openMap} onPress={onClose} fullWidth />
           <Button label={SEARCH_LABELS.searchMore} onPress={keepAdding} variant="ghost" fullWidth />
         </View>
       </View>
@@ -335,4 +341,5 @@ const styles = StyleSheet.create({
   savedName: { ...typography.heading, color: colors.ink },
   savedMeta: { ...typography.body, color: colors.inkSoft },
   savedActions: { gap: spacing.xs },
+  savedHint: { ...typography.micro, color: colors.inkSoft, fontWeight: '500' },
 });

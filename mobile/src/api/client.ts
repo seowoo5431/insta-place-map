@@ -37,6 +37,7 @@ import type {
   NearbyPlacesQuery,
   NearbyPlacesResponse,
   NearbyEventsResponse,
+  OpeningHoursResponse,
   OutboundEventResponse,
   OutboundEventType,
   PartyDetail,
@@ -207,10 +208,12 @@ export interface ApiClient {
     radiusM?: number,
     options?: RequestOptions & { status?: NearbyPlacesQuery['status']; limit?: number },
   ): Promise<NearbyPlacesResponse>;
-  createPlace(payload: PlacePayload, options?: RequestOptions & { reuseExisting?: boolean }): Promise<Place>;
+  createPlace(payload: PlacePayload, options?: RequestOptions & { reuseExisting?: boolean; allowDuplicate?: boolean }): Promise<Place>;
   getPlace(id: string, options?: RequestOptions): Promise<Place>;
   getVenuePhoto(id: string, options?: RequestOptions): Promise<{ photo_path: string | null }>;
   getVenueMenu(id: string, options?: RequestOptions): Promise<{ venue_menu: VenueMenu | null }>;
+  /** 오늘 영업 중/휴무·주간 영업시간. 정보가 없으면 `opening_hours: null`. */
+  getOpeningHours(id: string, options?: RequestOptions): Promise<OpeningHoursResponse>;
   refreshPlaceSourcePhoto(id: string, options?: RequestOptions): Promise<{ source_photo_url: string | null }>;
   updatePlace(id: string, patch: PlacePatch, options?: RequestOptions): Promise<Place>;
   deletePlace(id: string, options?: RequestOptions): Promise<{ deleted: boolean; id: string }>;
@@ -486,13 +489,22 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         { signal: opts?.signal },
       ),
     createPlace: (payload, opts) =>
-      request<Place>(opts?.reuseExisting ? '/api/places?reuse_existing=true' : '/api/places', { method: 'POST', body: payload, signal: opts?.signal }),
+      request<Place>(
+        `/api/places${buildQuery({
+          reuse_existing: opts?.reuseExisting ? 'true' : undefined,
+          allow_duplicate: opts?.allowDuplicate ? 'true' : undefined,
+        })}`,
+        { method: 'POST', body: payload, signal: opts?.signal },
+      ),
     getPlace: (id, opts) => request<Place>(`/api/places/${encodeURIComponent(id)}`, { signal: opts?.signal }),
     getVenuePhoto: (id, opts) => request<{ photo_path: string | null }>(
       `/api/places/${encodeURIComponent(id)}/venue-photo`, { signal: opts?.signal },
     ),
     getVenueMenu: (id, opts) => request<{ venue_menu: VenueMenu | null }>(
       `/api/places/${encodeURIComponent(id)}/venue-menu`, { signal: opts?.signal },
+    ),
+    getOpeningHours: (id, opts) => request<OpeningHoursResponse>(
+      `/api/places/${encodeURIComponent(id)}/opening-hours`, { signal: opts?.signal },
     ),
     refreshPlaceSourcePhoto: (id, opts) => request<{ source_photo_url: string | null }>(
       `/api/places/${encodeURIComponent(id)}/source-photo`, { method: 'POST', signal: opts?.signal },

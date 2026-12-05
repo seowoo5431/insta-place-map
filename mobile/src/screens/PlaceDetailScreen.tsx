@@ -20,6 +20,7 @@ import { Button } from '../components/Button';
 import { FadeView } from '../components/FadeView';
 import { Field } from '../components/Field';
 import { LocationFixSheet } from '../components/LocationFixSheet';
+import { OpeningHoursBadge } from '../components/OpeningHoursBadge';
 import { PhotoMemoField } from '../components/PhotoMemoField';
 import { PressableScale } from '../components/PressableScale';
 import { hapticLight } from '../services/haptics';
@@ -462,6 +463,7 @@ export function PlaceDetailScreen({
                 {place.address || [place.region, place.station].filter(Boolean).join(' · ') || '주소 정보 없음'}
               </Text>
             </View>
+            {!place.is_sample ? <OpeningHoursBadge api={api} placeId={place.id} detailed style={styles.hoursBadge} /> : null}
           </View>
           {place.is_sample ? <Text style={styles.sample}>샘플</Text> : null}
         </View>
@@ -759,6 +761,7 @@ const styles = StyleSheet.create({
   name: { ...typography.title, color: colors.ink },
   meta: { ...typography.small, color: colors.inkSoft },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
+  hoursBadge: { marginTop: spacing.xs },
   categoryChip: {
     flexDirection: 'row',
     alignItems: 'center',

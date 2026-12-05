@@ -157,6 +157,38 @@ export interface Place extends VisitFields {
   /** `sort=near` 응답에만 붙는다(직선 거리). */
   distance_m?: number | null;
   distance_label?: string | null;
+  /** `POST /api/places` 응답에만 붙는다: 이미 저장한 같은 가게라 새 핀을 만들지 않았는지. */
+  duplicate?: boolean;
+}
+
+/** 영업시간 안내(`GET /api/places/{id}/opening-hours`). 값이 없으면 배지를 그리지 않는다. */
+export interface OpeningHoursPeriod {
+  /** 0=일요일 … 6=토요일. */
+  open_day: number;
+  /** 자정 기준 분(11:00 → 660). */
+  open_minute: number;
+  /** 닫는 요일. 24시간 영업이면 null. */
+  close_day: number | null;
+  close_minute: number | null;
+}
+
+export type BusinessStatus = 'OPERATIONAL' | 'CLOSED_TEMPORARILY' | 'CLOSED_PERMANENTLY';
+
+export interface OpeningHours {
+  source: 'google_places';
+  fetched_at: string;
+  business_status: BusinessStatus | null;
+  /** 조회 시점 제공처 판단(앱은 periods로 직접 계산하고 이 값은 보조로 쓴다). */
+  open_now: boolean | null;
+  /** 현지 시각 계산용. 한국은 540. */
+  utc_offset_minutes: number;
+  periods: OpeningHoursPeriod[] | null;
+  current_periods: OpeningHoursPeriod[] | null;
+  weekday_descriptions: string[] | null;
+}
+
+export interface OpeningHoursResponse {
+  opening_hours: OpeningHours | null;
 }
 
 /** 클릭 카운터가 세는 아웃바운드 링크 유형. */

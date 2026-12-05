@@ -296,3 +296,31 @@ def test_db_roundtrip_keeps_ai_summary(client):
     row = db.get_place(place["id"])
     assert row["ai_summary"]["bullets"][0]["text"] == "팡도르"
     assert extractor.TAG_VOCAB  # 추천 태그 사전은 그대로 남아 있다(자유 태그와 별개)
+
+
+def test_batch_save_skips_same_address_or_nearby_and_keeps_other_branch(client):
+    def batch(name, address, lat, lng):
+        response = client.post(
+            "/api/places/batch",
+            json={"items": [{"place": {
+                "name": name, "address": address, "lat": lat, "lng": lng,
+                "coord_accuracy": "exact", "category": "카페",
+            }}]},
+        )
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    first = batch("배치 카페", "서울 성동구 연무장길 1", 37.5445, 127.0557)
+    first_id = first["created"][0]["id"]
+
+    # 띄어쓰기만 다른 같은 이름 + 같은 주소, 그리고 표기만 다른 같은 자리(30m 안) 모두 건너뛴다.
+    same_address = batch("배치카페", "서울 성동구 연무장길 1", 37.5445, 127.0557)
+    assert same_address["count"] == 0 and same_address["skipped_count"] == 1
+    assert same_address["skipped"][0]["place_id"] == first_id
+
+    nearby = batch("배치 카페", "서울 성동구 연무장길 1 2층", 37.5446, 127.0558)
+    assert nearby["count"] == 0 and nearby["skipped"][0]["place_id"] == first_id
+
+    # 같은 이름이어도 주소와 좌표가 다른 지점은 새로 담는다.
+    branch = batch("배치 카페", "서울 성동구 연무장길 100", 37.5545, 127.0657)
+    assert branch["count"] == 1 and branch["created"][0]["id"] != first_id
