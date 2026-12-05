@@ -530,7 +530,8 @@ export function ShareConfirmScreen({
     say(null);
     setFieldErrors({});
     try {
-      const created = await api.createPlace(built.payload);
+      // 사용자가 "새 장소로 따로 저장"을 고른 경우에만 서버 중복 검사를 건너뛴다.
+      const created = await api.createPlace(built.payload, { allowDuplicate: duplicateDismissed });
       const place = await uploadPendingPhotos(created);
       guard.succeed(draftKey);
       setSavedPlace(place);

@@ -194,7 +194,7 @@ export interface ApiClient {
     radiusM?: number,
     options?: RequestOptions & { status?: NearbyPlacesQuery['status']; limit?: number },
   ): Promise<NearbyPlacesResponse>;
-  createPlace(payload: PlacePayload, options?: RequestOptions): Promise<Place>;
+  createPlace(payload: PlacePayload, options?: RequestOptions & { allowDuplicate?: boolean }): Promise<Place>;
   getPlace(id: string, options?: RequestOptions): Promise<Place>;
   updatePlace(id: string, patch: PlacePatch, options?: RequestOptions): Promise<Place>;
   deletePlace(id: string, options?: RequestOptions): Promise<{ deleted: boolean; id: string }>;
@@ -443,7 +443,10 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         { signal: opts?.signal },
       ),
     createPlace: (payload, opts) =>
-      request<Place>('/api/places', { method: 'POST', body: payload, signal: opts?.signal }),    getPlace: (id, opts) => request<Place>(`/api/places/${encodeURIComponent(id)}`, { signal: opts?.signal }),
+      request<Place>(`/api/places${opts?.allowDuplicate ? '?allow_duplicate=true' : ''}`, {
+        method: 'POST', body: payload, signal: opts?.signal,
+      }),
+    getPlace: (id, opts) => request<Place>(`/api/places/${encodeURIComponent(id)}`, { signal: opts?.signal }),
     updatePlace: (id, patch, opts) =>
       request<Place>(`/api/places/${encodeURIComponent(id)}`, { method: 'PATCH', body: patch, signal: opts?.signal }),
     deletePlace: (id, opts) =>
