@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import hmac
+import logging
 import os
 import re
 import time
 import unicodedata
+from dataclasses import dataclass
 from typing import Any
 
 import httpx
@@ -23,6 +25,7 @@ _FIELDS = "places.id,places.displayName,places.formattedAddress,places.photos,pl
 _ROAD_ADDRESS = re.compile(r"^(.+?\s[가-힣0-9·.-]+(?:로|길)\s*\d{1,5}(?:-\d{1,5})?)(?=$|[\s,(])[\s,]*(.*)$")
 _BUILDING_NOTE = re.compile(r"(?:(?:(?!지하|\d\s*(?:층|호|동))[가-힣A-Za-z0-9·.\-\s])+(?:빌딩|타워|센터|프라자|플라자|상가|건물|몰)(?:\s+1층)?|1층)")
 _SAME_BUILDING_RADIUS_M = 35
+_LOG = logging.getLogger("uvicorn.error.venue_photos")
 _PROVINCES = {
     **{f"{city}광역시": city for city in ("부산", "대구", "인천", "광주", "대전", "울산")},
     "서울특별시": "서울",
@@ -126,13 +129,25 @@ def _near_verified_coordinates(coordinates: tuple[float, float], location: objec
     )
 
 
-def photo_place_id(name: str, address: str, key: str, *, coordinates: tuple[float, float] | None = None) -> str | None:
-    """주소와 상호가 모두 일치하고 모호하지 않은 지점만 선택한다."""
+@dataclass(frozen=True)
+class PhotoLookup:
+    reason: str
+    place_id: str | None = None
+    status_code: int | None = None
+
+
+def _match_candidates(
+    name: str, address: str, key: str, *, coordinates: tuple[float, float] | None = None,
+    fields: str = _FIELDS,
+) -> tuple[str, dict[str, Any] | None, int | None]:
+    """주소·상호가 일치하는 장소 하나를 고른다. 사진·영업시간 조회가 같은 판단을 쓴다.
+
+    돌려주는 값: (이유, 고른 후보, 제공처 HTTP 상태). 이유가 `matched`일 때만 후보가 있다.
+    """
     normalized_address = venue_address_key(address)
     if not _branch_name(name) or not normalized_address:
-        return None
+        return "invalid_place", None, None
 
-    fields = _FIELDS
     query: dict[str, Any] = {"textQuery": f"{name} {_lookup_address(address)}", "languageCode": "ko", "regionCode": "KR", "pageSize": 10}
     if coordinates is not None:
         fields += ",places.location"
@@ -146,14 +161,18 @@ def photo_place_id(name: str, address: str, key: str, *, coordinates: tuple[floa
             timeout=2.0,
         )
         if response.status_code != 200:
-            return None
+            return "provider_http_error", None, response.status_code
         payload = response.json()
-    except (httpx.TransportError, ValueError):
-        return None
+    except httpx.TimeoutException:
+        return "provider_timeout", None, None
+    except httpx.TransportError:
+        return "provider_connection_error", None, None
+    except ValueError:
+        return "invalid_response", None, None
 
-    places = payload.get("places") if isinstance(payload, dict) else None
+    places = payload.get("places", []) if isinstance(payload, dict) else None
     if not isinstance(places, list):
-        return None
+        return "invalid_response", None, None
     matches: dict[str, Any] = {}
     building_matches: dict[str, Any] = {}
     nearby_building_ids = set()
@@ -169,7 +188,7 @@ def photo_place_id(name: str, address: str, key: str, *, coordinates: tuple[floa
                 and isinstance(display_name, str) and isinstance(candidate_address, str)):
             continue
         if venue_address_key(candidate_address) == normalized_address and same_venue_name(name, display_name):
-            matches[place_id] = candidate.get("photos")
+            matches[place_id] = candidate
         elif coordinates is not None and saved_building and _branch_name(name) == _branch_name(display_name):
             building = _road_building(candidate_address)
             if not building or saved_building[0] != building[0] or not _near_verified_coordinates(coordinates, candidate.get("location")):
@@ -178,13 +197,33 @@ def photo_place_id(name: str, address: str, key: str, *, coordinates: tuple[floa
             # 한 쪽에만 붙은 건물명이나 1층 표기를 허용한다. 다른 호·층의 동명 매장이 있으면 보완하지 않는다.
             saved_note, candidate_note = saved_building[1], building[1]
             if not (saved_note and candidate_note) and _BUILDING_NOTE.fullmatch(saved_note or candidate_note):
-                building_matches[place_id] = candidate.get("photos")
+                building_matches[place_id] = candidate
 
-    if not matches and len(nearby_building_ids) == 1:
+    if not matches:
+        if len(nearby_building_ids) > 1:
+            return "ambiguous_match", None, None
         matches = building_matches
-    if len(matches) != 1:
-        return None
-    place_id, photos = next(iter(matches.items()))
+    if not matches:
+        return "no_match", None, None
+    if len(matches) > 1:
+        return "ambiguous_match", None, None
+    return "matched", next(iter(matches.values())), None
+
+
+def lookup_photo(name: str, address: str, key: str, *, coordinates: tuple[float, float] | None = None) -> PhotoLookup:
+    """주소와 상호가 모두 일치하고 모호하지 않은 지점만 선택한다."""
+    reason, candidate, status_code = _match_candidates(name, address, key, coordinates=coordinates)
+    if candidate is None:
+        return PhotoLookup(reason, status_code=status_code)
+    photos = candidate.get("photos")
     if isinstance(photos, list) and photos:
-        return place_id
-    return None
+        return PhotoLookup("matched", candidate["id"])
+    return PhotoLookup("no_photos")
+
+
+def photo_place_id(name: str, address: str, key: str, *, coordinates: tuple[float, float] | None = None) -> str | None:
+    result = lookup_photo(name, address, key, coordinates=coordinates)
+    if not result.place_id:
+        # 운영 로그에 결과만 기록한다. 가게 이름, 주소, 인증 키는 남기지 않는다.
+        _LOG.info("venue_photo_lookup reason=%s http=%s", result.reason, result.status_code or "-")
+    return result.place_id

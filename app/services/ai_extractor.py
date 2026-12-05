@@ -1,4 +1,4 @@
-"""OpenAI 하이브리드 정밀 추출 — 애매한 캡션·캡처만 `gpt-4o-mini`로 보완한다.
+"""OpenAI 하이브리드 정밀 추출 — 애매한 캡션·캡처만 `gpt-6-luna`로 보완한다.
 
 규칙 추출(`extractor.py`)은 공짜이고 빠르지만, "오늘 다녀온 곳"처럼 상호명이 없는
 캡션·해시태그뿐인 본문·작은 화면 글자는 놓치기 쉽다. 그래서 **둘을 층으로 쌓는다**:
@@ -29,7 +29,11 @@ from typing import Any
 from . import geocode
 
 OPENAI_URL = "https://api.openai.com/v1/chat/completions"
-DEFAULT_MODEL = "gpt-4o-mini"
+# `gpt-4o-mini`는 2027-01-14 종료 예정이고, OpenAI가 안내한 대체 모델이 `gpt-6-luna`다.
+# `gpt-6-luna`는 텍스트·이미지 입력과 JSON 출력을 지원하면서 입력 $0.10/출력 $0.50(백만 토큰)으로
+# 기존 `gpt-4o-mini`($0.15/$0.60)보다 싸다. 짧은 JSON 추출에는 추론(reasoning)이 필요 없어
+# `reasoning_effort: none`으로 지연·토큰을 줄인다.
+DEFAULT_MODEL = "gpt-6-luna"
 TIMEOUT_SECONDS = 8.0
 CONFIDENCE_FLOOR = 0.75
 MAX_MENUS = 5
@@ -98,8 +102,13 @@ def api_key() -> str | None:
 
 
 def model_name() -> str:
-    """`OPENAI_MODEL`(기본 `gpt-4o-mini`)."""
+    """`OPENAI_MODEL`(기본 `gpt-6-luna`)."""
     return (os.environ.get("OPENAI_MODEL") or "").strip() or DEFAULT_MODEL
+
+
+def _uses_reasoning(model: str) -> bool:
+    """추론 토큰을 쓰는 모델인가(GPT-5/6 계열). 아니면 `reasoning_effort`를 보내지 않는다."""
+    return model.startswith(("gpt-5", "gpt-6"))
 
 
 def available(allow_network: bool | None = None) -> bool:
@@ -132,13 +141,19 @@ def _post_chat(messages: list[dict[str, Any]], *, timeout: float = TIMEOUT_SECON
     key = api_key()
     if not key:
         return None
-    body = {
-        "model": model_name(),
+    model = model_name()
+    body: dict[str, Any] = {
+        "model": model,
         "messages": messages,
         "response_format": {"type": "json_object"},
-        "temperature": 0,
-        "max_tokens": 500,
+        # `max_tokens`는 폐기된 이름이다. 새 모델은 `max_completion_tokens`를 쓴다.
+        "max_completion_tokens": 500,
     }
+    if _uses_reasoning(model):
+        # 이 작업은 짧은 JSON 추출이라 추론이 필요 없다(지연·비용 절감).
+        body["reasoning_effort"] = "none"
+    else:
+        body["temperature"] = 0
     try:
         from ..http_retry import post_with_retry
 
