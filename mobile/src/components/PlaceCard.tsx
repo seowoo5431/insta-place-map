@@ -65,7 +65,7 @@ export function PlaceCard({ place, onPress, baseUrl = '' }: PlaceCardProps) {
             {place.is_sample ? <Text style={styles.sampleBadge}>샘플</Text> : null}
           </View>
           <Text style={styles.meta} numberOfLines={1}>
-            {[place.region, place.station, priceLead !== null ? `${formatPrice(priceLead)}~` : null]
+            {[place.region, place.sub_category ?? place.station, priceLead !== null ? `${formatPrice(priceLead)}~` : null]
               .filter(Boolean)
               .join(' · ') || '위치 정보 없음'}
           </Text>

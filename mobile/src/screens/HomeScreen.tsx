@@ -1000,6 +1000,8 @@ export function HomeScreen({
 
   const openSavedPreview = (place: Place, fromSearch = false) => {
     Keyboard.dismiss();
+    // 검색 결과에서 고른 경우에만 그 검색어를 최근 검색에 남긴다(#5).
+    if (fromSearch && searchText) rememberQuery(searchText);
     if (!fromSearch) { setMapSearching(false); setQuery(''); }
     rememberViewed(place);
     if (!place.has_coords) { onSelectPlace(place); return; }
