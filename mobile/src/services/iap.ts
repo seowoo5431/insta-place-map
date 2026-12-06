@@ -1,0 +1,154 @@
+/**
+ * 평생 광고 제거(4,900원) 인앱결제 — expo-iap(StoreKit 2 / Play Billing) 어댑터.
+ *
+ * 흐름: 스토어 결제 → **구매 결과의 영수증만** 서버로 보낸다(`POST /api/billing/ad-free/verify`).
+ * 서버가 검증에 성공하면 계정의 `ad_free`가 켜지고, 그 뒤에 스토어 트랜잭션을 마무리한다
+ * (검증 전에 마무리하면 실패했을 때 다시 시도할 영수증이 사라진다).
+ *
+ * Expo Go·웹처럼 네이티브 결제 모듈이 없는 환경에서는 `available=false`로 조용히 물러나고
+ * 구매 시트는 "스토어 결제 준비 중" 안내만 보여 준다(가짜 영수증을 만들지 않는다).
+ */
+
+import Constants from 'expo-constants';
+import { Platform } from 'react-native';
+import * as Iap from 'expo-iap';
+
+import { AD_FREE_PRODUCT_ID, setStoreReceiptProvider, type PurchaseProvider } from './monetization';
+import type { Purchase } from 'expo-iap';
+
+export const IAP_UNAVAILABLE_MESSAGE = '스토어 결제를 준비 중이에요. 앱을 업데이트한 뒤 다시 시도해 주세요.';
+
+let available = false;
+let initialized = false;
+let foundProductPrice: string | null = null;
+let pendingPurchase: Purchase | null = null;
+
+function inStoreClient(): boolean {
+  return Constants.executionEnvironment === 'storeClient';
+}
+
+/** 지금 이 실행 환경에서 스토어 결제를 쓸 수 있는가(준비 뒤에만 true). */
+export function isIapAvailable(): boolean {
+  return available;
+}
+
+/** 스토어가 알려 준 표시 가격(없으면 null — 화면은 서버 가격 문구를 그대로 쓴다). */
+export function storePriceLabel(): string | null {
+  return foundProductPrice;
+}
+
+function receiptOf(purchase: Purchase): string | null {
+  const token = (purchase.purchaseToken ?? '').trim();
+  if (token) return token; // iOS: 서명된 트랜잭션(JWS), Android: Play 구매 토큰
+  const transactionId = (purchase.transactionId ?? '').trim();
+  return transactionId || null;
+}
+
+/**
+ * 스토어 연결·상품 조회. 앱 시작 때 한 번 부른다(실패해도 앱은 그대로 동작).
+ * 상품이 아직 App Store Connect/Play Console에 등록되지 않았으면 `available=false`.
+ */
+export async function initializeIap(): Promise<boolean> {
+  if (initialized) return available;
+  initialized = true;
+  if (inStoreClient() || Platform.OS === 'web') return false;
+  try {
+    await Iap.initConnection();
+    const products = await Iap.fetchProducts({ skus: [AD_FREE_PRODUCT_ID], type: 'in-app' });
+    const product = Array.isArray(products) ? products.find((item) => item.id === AD_FREE_PRODUCT_ID) : null;
+    foundProductPrice = product && 'displayPrice' in product ? product.displayPrice : null;
+    available = Boolean(product);
+  } catch {
+    available = false;
+  }
+  if (available) {
+    setStoreReceiptProvider(async (provider: PurchaseProvider) => purchaseAdFree(provider));
+  }
+  return available;
+}
+
+/** 스토어 결제 창을 연다. 사용자가 끝까지 결제했으면 영수증(문자열), 아니면 null. */
+async function purchaseAdFree(provider: PurchaseProvider): Promise<string | null> {
+  if (!available) throw new Error(IAP_UNAVAILABLE_MESSAGE);
+  return new Promise<string | null>((resolve) => {
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const subscriptions: { remove: () => void }[] = [];
+
+    const finish = (value: string | null) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      for (const subscription of subscriptions) {
+        try {
+          subscription.remove();
+        } catch {
+          // 구독 해제 실패는 결제 결과와 무관하다.
+        }
+      }
+      resolve(value);
+    };
+
+    subscriptions.push(
+      Iap.purchaseUpdatedListener((purchase) => {
+        if (purchase.productId !== AD_FREE_PRODUCT_ID) return;
+        if (purchase.purchaseState !== 'purchased') return;
+        const receipt = receiptOf(purchase);
+        if (!receipt) {
+          finish(null);
+          return;
+        }
+        pendingPurchase = purchase; // 서버 검증이 끝난 뒤 finalizeAdFreePurchase()가 마무리한다.
+        finish(receipt);
+      }),
+      // 사용자가 취소해도 오류 이벤트가 온다(문구는 시트가 직접 안내한다).
+      Iap.purchaseErrorListener(() => finish(null)),
+    );
+    // 스토어 결제 창을 닫지 않고 앱으로 돌아온 경우를 대비한 안전장치.
+    timer = setTimeout(() => finish(null), 120_000);
+
+    try {
+      const request =
+        provider === 'google'
+          ? { request: { google: { skus: [AD_FREE_PRODUCT_ID] } }, type: 'in-app' as const }
+          : { request: { apple: { sku: AD_FREE_PRODUCT_ID } }, type: 'in-app' as const };
+      Promise.resolve(Iap.requestPurchase(request)).catch(() => finish(null));
+    } catch {
+      finish(null);
+    }
+  });
+}
+
+/** 서버 검증 성공 뒤 스토어 트랜잭션을 마무리한다(비소모성 상품). 실패는 조용히 넘어간다. */
+export async function finalizeAdFreePurchase(): Promise<void> {
+  const purchase = pendingPurchase;
+  pendingPurchase = null;
+  if (!purchase) return;
+  try {
+    await Iap.finishTransaction({ purchase, isConsumable: false });
+  } catch {
+    // 다음 실행의 getAvailablePurchases에서 다시 만나면 복원 흐름으로 정리된다.
+  }
+}
+
+/** 새 기기에서 '구매 복원': 이미 산 광고 제거의 영수증을 찾는다. 없으면 null. */
+export async function restoreAdFreeReceipt(): Promise<string | null> {
+  if (!available) throw new Error(IAP_UNAVAILABLE_MESSAGE);
+  try {
+    await Iap.restorePurchases();
+  } catch {
+    // iOS는 복원이 필요 없을 때도 오류를 낼 수 있다. 아래 조회로 이어 간다.
+  }
+  let purchases: Purchase[] | null = null;
+  try {
+    purchases = (await Iap.getAvailablePurchases()) as Purchase[] | null;
+  } catch {
+    return null;
+  }
+  const found = (purchases ?? []).find(
+    (purchase) => purchase.productId === AD_FREE_PRODUCT_ID && purchase.purchaseState === 'purchased',
+  );
+  if (!found) return null;
+  pendingPurchase = found;
+  return receiptOf(found);
+}

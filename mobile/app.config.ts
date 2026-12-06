@@ -42,6 +42,21 @@ function envText(name: string): string | undefined {
 
 const authCallbackBase = 'https://pinmap-api.onrender.com/api/auth';
 
+// --------------------------------------------------------------------------- #
+// 수익화(AdMob) — 앱에 들어가는 **공개** ID 만 쓴다. 비어 있으면 Google 공식 테스트 ID 로 폴백해
+// 네이티브 빌드가 절대 깨지지 않게 한다(테스트 ID 로는 수익이 발생하지 않는다).
+// --------------------------------------------------------------------------- #
+const ADMOB_TEST_APP_ID_IOS = 'ca-app-pub-3940256099942544~1458002511';
+const ADMOB_TEST_APP_ID_ANDROID = 'ca-app-pub-3940256099942544~3347511713';
+const admobIosAppId = envText('EXPO_PUBLIC_ADMOB_IOS_APP_ID') ?? ADMOB_TEST_APP_ID_IOS;
+const admobAndroidAppId = envText('EXPO_PUBLIC_ADMOB_ANDROID_APP_ID') ?? ADMOB_TEST_APP_ID_ANDROID;
+const admobUnits = {
+  bannerIos: envText('EXPO_PUBLIC_ADMOB_BANNER_IOS_UNIT_ID'),
+  bannerAndroid: envText('EXPO_PUBLIC_ADMOB_BANNER_ANDROID_UNIT_ID'),
+  rewardedIos: envText('EXPO_PUBLIC_ADMOB_REWARDED_IOS_UNIT_ID'),
+  rewardedAndroid: envText('EXPO_PUBLIC_ADMOB_REWARDED_ANDROID_UNIT_ID'),
+};
+
 const socialLoginExtra = {
   // 카카오 REST API 키(앱 번들·인가 URL 의 client_id 로 쓰는 공개 값).
   kakaoClientId: envText('EXPO_PUBLIC_KAKAO_CLIENT_ID'),
@@ -77,7 +92,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   ...config,
   name: reviewBuild ? '땅콩 개발검증' : '땅콩',
   slug: reviewBuild ? 'pinmap-review' : 'pinmap',
-  version: '0.1.4',
+  version: '0.2.0',
   scheme: 'pinmap',
   orientation: 'portrait',
   userInterfaceStyle: 'light',
@@ -175,6 +190,16 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       },
     ],
     'expo-notifications',
+    // 수익화: 광고 제거 인앱결제(StoreKit 2 / Play Billing) Expo 모듈.
+    'expo-iap',
+    [
+      // 수익화: AdMob 배너·보상형 광고. App ID 는 광고를 요청하는 앱 식별자다(비밀값 아님).
+      'react-native-google-mobile-ads',
+      {
+        iosAppId: admobIosAppId,
+        androidAppId: admobAndroidAppId,
+      },
+    ],
     [
       // 장소 사진(핀맵 보완): 앨범에서 고른 사진을 장소에 붙인다. 카메라·마이크는 쓰지 않는다.
       'expo-image-picker',
@@ -215,6 +240,12 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     ...socialLoginExtra,
     // 광고 슬롯(issue #13): 기본 false. 켜려면 PINMAP_ADMOB_ENABLED=true 로 빌드한다.
     admobEnabled: process.env.PINMAP_ADMOB_ENABLED === 'true',
+    // 광고 단위 ID(공개 값). 비어 있으면 앱이 Google 테스트 ID 로 폴백한다.
+    admob: {
+      appIdIos: admobIosAppId,
+      appIdAndroid: admobAndroidAppId,
+      ...admobUnits,
+    },
     eas: {
       // `eas init` 을 실행하면 이 값이 채워진다.
       projectId: resolveEasProjectId(config),

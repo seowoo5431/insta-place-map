@@ -678,7 +678,7 @@ def test_shared_link_auto_saves_only_a_confirmed_place(client, login, bearer, mo
         "lat": 37.54, "lng": 127.05, "coord_accuracy": "exact", "provider_place_id": "naver:1234",
     }
 
-    def extract(*, url, text):
+    def extract(*, url, text, **options):
         current = {**draft, "source_url": url}
         if url.endswith("missing"):
             current.update(lat=None, lng=None, coord_accuracy=None, address=None)

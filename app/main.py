@@ -67,6 +67,7 @@ from .models import (
 from .services import (
     affiliate,
     analysis_push,
+    app_store,
     billing,
     capture,
     categories,
@@ -80,6 +81,7 @@ from .services import (
     nearby_events,
     party_match,
     place_analysis_jobs,
+    play_store,
     public_venues,
     recommender,
     route_planner,
@@ -104,6 +106,9 @@ async def lifespan(_: FastAPI):
     auth.validate_config()
     privacy.install_access_log_filter()
     db.init_db()
+    # 운영에 Apple·Google 인앱결제 키가 있으면 광고 제거 영수증 검증기를 연결한다.
+    app_store.install()
+    play_store.install()
     place_analysis_jobs.start_worker()
     try:
         yield
@@ -197,7 +202,8 @@ async def _auth_error_handler(request: Request, exc: auth.AuthError) -> JSONResp
 async def _billing_error_handler(request: Request, exc: billing.BillingError) -> JSONResponse:
     return JSONResponse(
         status_code=exc.status_code,
-        content={"error": {"code": exc.code, "message": exc.message}},
+        content={"error": {"code": exc.code, "message": exc.message, **exc.extra}},
+        headers={"Retry-After": str(exc.extra["retry_after_seconds"])} if exc.extra.get("retry_after_seconds") else None,
     )
 
 
@@ -300,6 +306,7 @@ def meta(ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, A
         "monetization": {
             "affiliate": affiliate.status(),
             "ad_free": billing.status(),
+            "ai_quota": billing.quota_policy(),
         },
         "version": __version__,
     }
@@ -536,7 +543,7 @@ def auth_callback(provider: str, request: Request) -> RedirectResponse:
 @app.get("/api/auth/me", tags=["auth"])
 def get_me(ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, Any]:
     user = require_user(ctx)
-    return {"user": user, "stats": db.stats(owner_id=ctx.owner_id)}
+    return {"user": user, "stats": db.stats(owner_id=ctx.owner_id), "ai_quota": billing.ai_quota(user)}
 
 
 def _revoke_apple_before_delete(user: dict[str, Any]) -> dict[str, Any]:
@@ -1496,7 +1503,8 @@ def extract_place(payload: ExtractRequest, ctx: Annotated[auth.AuthContext, Depe
     if not runnable_input(url, text):
         raise api_error(400, "empty_input", "링크나 캡션을 붙여넣어 주세요.")
 
-    result = extractor.extract_place(url=url, text=text)
+    # 수익화: OpenAI 분석을 실제로 부를 때만 하루 무료 횟수를 센다(규칙만으로 끝나면 무제한).
+    result = extractor.extract_place(url=url, text=text, before_ai=billing.ai_gate(ctx.user))
     draft = result["draft"]
 
     # 좌표가 없고 지역을 알면 한 번 더 시도(오프라인 사전)
@@ -1555,6 +1563,8 @@ ame_hint`만 쓴다(오프라인 폴백).
     """
     engine = capture.ocr_engine()
     items: list[dict[str, Any]] = []
+    # 캡처 여러 장은 한 번의 분석으로 본다(AI를 여러 번 불러도 무료 횟수는 1회).
+    ai_gate = billing.ai_gate(ctx.user)
     for index, image in enumerate(payload.captures):
         raw, mime = _decode_image(image.data_base64, label="캡처")
         item = capture.extract_capture(
@@ -1564,6 +1574,7 @@ ame_hint`만 쓴다(오프라인 폴백).
             name_hint=image.name_hint,
             engine=engine,
             mime=mime,
+            before_ai=ai_gate,
         )
         item["photo"] = {"mime": mime, "width": image.width, "height": image.height}
         items.append(item)
@@ -1776,6 +1787,33 @@ def record_place_outbound(
         raise api_error(404, "not_found", "저장된 장소를 찾을 수 없습니다.")
     count = db.record_outbound(place_id, payload.type)
     return {"recorded": True, "type": payload.type, "count": count}
+
+
+@app.get("/api/billing/quota", tags=["monetization"])
+def get_ai_quota(ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, Any]:
+    """오늘의 AI 분석 한도 상태(무료 횟수·남은 횟수·리셋 시각·광고 보상 횟수).
+
+    앱은 이 값으로 "오늘 무료 AI 분석 3/5회" 같은 안내와 "광고 보고 +5회" 버튼을 그린다.
+    일반 지도 링크·직접 검색은 이 횟수와 상관없이 무제한이다.
+    """
+    user = require_user(ctx)
+    return {"quota": billing.ai_quota(user)}
+
+
+@app.post("/api/billing/rewarded-quota", tags=["monetization"])
+def claim_rewarded_ai_quota(ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, Any]:
+    """보상형 광고를 끝까지 본 뒤 오늘 AI 분석 한도에 +5회를 더한다.
+
+    - 어뷰징 완화: 하루 상한(기본 3번)과 쿨다운(기본 45초)을 서버가 지킨다.
+    - `ad_free` 계정은 무제한이라 보상을 받을 필요가 없다(409).
+    """
+    user = require_user(ctx)
+    quota = billing.grant_rewarded_quota(user)
+    return {
+        "granted": True,
+        "quota": quota,
+        "message": f"광고 보상으로 오늘 AI 분석 {billing.reward_bonus()}회를 더 쓸 수 있어요.",
+    }
 
 
 @app.post("/api/billing/ad-free/verify", tags=["monetization"])

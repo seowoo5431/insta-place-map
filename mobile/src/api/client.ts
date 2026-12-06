@@ -3,6 +3,8 @@ import type {
   AccountLinkResponse,
   AddPartyPlacePayload,
   AdFreeVerifyResponse,
+  AiQuotaResponse,
+  RewardedQuotaResponse,
   AuthResponse,
   PublicAuthConfig,
   BatchCreateResponse,
@@ -140,10 +142,19 @@ export class ApiError extends Error {
   readonly code: string;
   readonly retryAfterSec: number | null;
   readonly fields: unknown[] | null;
+  /** 서버 오류 본문의 나머지 값(예: `ai_daily_limit_reached`의 `remaining`·`resets_at`·`quota`). */
+  readonly details: Record<string, unknown> | null;
 
   constructor(
     message: string,
-    options: { status?: number; code?: string; retryAfterSec?: number | null; fields?: unknown[] | null; cause?: unknown } = {},
+    options: {
+      status?: number;
+      code?: string;
+      retryAfterSec?: number | null;
+      fields?: unknown[] | null;
+      details?: Record<string, unknown> | null;
+      cause?: unknown;
+    } = {},
   ) {
     super(message, options.cause === undefined ? undefined : { cause: options.cause });
     this.name = 'ApiError';
@@ -151,6 +162,7 @@ export class ApiError extends Error {
     this.code = options.code ?? 'unknown';
     this.retryAfterSec = options.retryAfterSec ?? null;
     this.fields = options.fields ?? null;
+    this.details = options.details ?? null;
   }
 
   get isNetworkError(): boolean {
@@ -189,7 +201,7 @@ function buildQuery(params: Record<string, unknown>): string {
 }
 
 interface ErrorBody {
-  error?: { code?: string; message?: string; fields?: unknown[] };
+  error?: { code?: string; message?: string; fields?: unknown[] } & Record<string, unknown>;
 }
 
 export interface ApiClient {
@@ -356,6 +368,10 @@ export interface ApiClient {
     input: { provider: 'apple' | 'google' | 'test'; receipt: string; productId?: string | null },
     options?: RequestOptions,
   ): Promise<AdFreeVerifyResponse>;
+  /** 오늘의 AI 분석 한도(무료 5회 + 광고 보상). */
+  getAiQuota(options?: RequestOptions): Promise<AiQuotaResponse>;
+  /** 보상형 광고를 본 뒤 오늘 AI 분석 +5회를 받는다. */
+  claimRewardedQuota(options?: RequestOptions): Promise<RewardedQuotaResponse>;
 }
 
 export function createApiClient(options: ApiClientOptions): ApiClient {
@@ -439,6 +455,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         code,
         retryAfterSec: retryAfter !== null && Number.isFinite(retryAfter) ? retryAfter : null,
         fields: errorBody.error?.fields ?? null,
+        details: errorBody.error ?? null,
       });
       // 인증 없이 시작한 요청이나 이전 세대의 응답이 새 로그인을 지우면 안 된다.
       if (error.isUnauthorized && onUnauthorized && token && token === currentToken() && !external?.aborted) {
@@ -898,6 +915,9 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         },
         signal: opts?.signal,
       }),
+    getAiQuota: (opts) => request<AiQuotaResponse>('/api/billing/quota', { signal: opts?.signal }),
+    claimRewardedQuota: (opts) =>
+      request<RewardedQuotaResponse>('/api/billing/rewarded-quota', { method: 'POST', signal: opts?.signal }),
   };
 }
 

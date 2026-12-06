@@ -142,6 +142,16 @@ CREATE TABLE IF NOT EXISTS outbound_clicks (
 );
 CREATE INDEX IF NOT EXISTS idx_outbound_type ON outbound_clicks(event_type, updated_at DESC);
 
+CREATE TABLE IF NOT EXISTS ai_daily_usage (
+    user_id         TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    day             TEXT NOT NULL,
+    used            INTEGER NOT NULL DEFAULT 0,
+    rewarded_count  INTEGER NOT NULL DEFAULT 0,
+    last_reward_at  INTEGER,
+    updated_at      TEXT NOT NULL,
+    PRIMARY KEY (user_id, day)
+);
+
 CREATE TABLE IF NOT EXISTS place_photos (
     id          TEXT PRIMARY KEY,
     place_id    TEXT NOT NULL,

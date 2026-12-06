@@ -122,7 +122,7 @@ def test_canceled_job_allows_explicit_manual_save_and_undo_resave(client):
 def test_cancel_during_failing_extraction_remains_canceled(client, monkeypatch):
     job = _create(client, key="cancel-during-extractor-failure").json()["job"]
 
-    def fail_after_cancel(*, url, text):
+    def fail_after_cancel(*, url, text, **options):
         assert jobs.cancel(job["id"], None)["status"] == "canceled"
         raise RuntimeError("simulated extractor failure")
 

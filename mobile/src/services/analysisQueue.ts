@@ -13,6 +13,8 @@ export interface AnalysisReview {
   status: ReviewStatus;
   result: ExtractResponse | null;
   message: string | null;
+  /** 서버가 준 오류 코드(예: `ai_daily_limit_reached`). 없으면 null. */
+  errorCode?: string | null;
   createdAt: number;
   updatedAt: number;
   attempts: number;
@@ -166,7 +168,11 @@ export class AnalysisQueue {
       } catch (error) {
         return this.exclusive(async () => {
           const live = this.find(id)!;
-          const next = this.replace(id, { status: live.canceledLocally ? 'canceled' : 'error', message: readableError(error) });
+          const next = this.replace(id, {
+            status: live.canceledLocally ? 'canceled' : 'error',
+            message: readableError(error),
+            errorCode: error instanceof ApiError ? error.code : null,
+          });
           await this.commit();
           return next;
         });
@@ -186,7 +192,7 @@ export class AnalysisQueue {
     const status = remote.saved_place_id ? 'saved' : canceled ? 'canceled' : resultStatus(remote);
     const value: AnalysisReview = {
       id: existing?.id ?? remote.id, key: existing?.key ?? analysisPayloadKey(payload), remoteId: remote.id, payload,
-      status, result, message: remote.error?.message ?? null,
+      status, result, message: remote.error?.message ?? null, errorCode: remote.error?.code ?? existing?.errorCode ?? null,
       createdAt: existing?.createdAt ?? (Date.parse(remote.created_at) || this.now()), updatedAt: Date.parse(remote.updated_at) || this.now(),
       attempts: remote.attempts, canceledLocally: canceled, savedPlaceId: remote.saved_place_id ?? null,
       savedPlace: remote.saved_place_id ? result?.saved ?? (existing?.savedPlace?.id === remote.saved_place_id ? existing.savedPlace : null) : null,

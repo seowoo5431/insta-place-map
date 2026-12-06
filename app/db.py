@@ -147,6 +147,15 @@ CREATE TABLE IF NOT EXISTS outbound_clicks (
     updated_at TEXT NOT NULL,
     PRIMARY KEY (place_id, event_type)
 );
+CREATE TABLE IF NOT EXISTS ai_daily_usage (
+    user_id         TEXT NOT NULL,
+    day             TEXT NOT NULL,
+    used            INTEGER NOT NULL DEFAULT 0,
+    rewarded_count  INTEGER NOT NULL DEFAULT 0,
+    last_reward_at  INTEGER,
+    updated_at      TEXT NOT NULL,
+    PRIMARY KEY (user_id, day)
+);
 CREATE TABLE IF NOT EXISTS place_photos (
     id          TEXT PRIMARY KEY,
     place_id    TEXT NOT NULL,
@@ -419,6 +428,16 @@ CREATE TABLE IF NOT EXISTS outbound_clicks (
     PRIMARY KEY (place_id, event_type)
 );
 CREATE INDEX IF NOT EXISTS idx_outbound_type ON outbound_clicks(event_type, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS ai_daily_usage (
+    user_id         TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    day             TEXT NOT NULL,
+    used            INTEGER NOT NULL DEFAULT 0,
+    rewarded_count  INTEGER NOT NULL DEFAULT 0,
+    last_reward_at  INTEGER,
+    updated_at      TEXT NOT NULL,
+    PRIMARY KEY (user_id, day)
+);
 
 CREATE TABLE IF NOT EXISTS place_photos (
     id          TEXT PRIMARY KEY,
@@ -930,6 +949,7 @@ def reset_db() -> None:
                 "users",
                 "geocode_cache",
                 "outbound_clicks",
+                "ai_daily_usage",
                 "place_photos",
                 "pin_likes",
                 "pin_comments",
@@ -1132,6 +1152,8 @@ def delete_user(user_id: str) -> dict[str, int]:
             "DELETE FROM outbound_clicks WHERE place_id IN (SELECT id FROM places WHERE owner_id = ?)",
             (user_id,),
         )
+        # AI 분석 사용량도 계정과 함께 지운다(남은 횟수 기록이 남지 않게).
+        conn.execute("DELETE FROM ai_daily_usage WHERE user_id = ?", (user_id,))
         conn.execute(
             "DELETE FROM place_photos WHERE owner_id = ? OR place_id IN (SELECT id FROM places WHERE owner_id = ?)",
             (user_id, user_id),
@@ -1346,6 +1368,29 @@ def link_guest_account(guest_id: str, target_id: str) -> dict[str, int]:
             (target_id, target_id, guest_id),
         )
 
+        # 오늘 AI 분석 사용량: 같은 날짜 행이 있으면 더 많이 쓴 쪽(불리한 쪽)을 남긴다.
+        for usage in conn.execute(
+            "SELECT day, used, rewarded_count, last_reward_at FROM ai_daily_usage WHERE user_id = ?", (guest_id,)
+        ).fetchall():
+            mine = conn.execute(
+                "SELECT used, rewarded_count, last_reward_at FROM ai_daily_usage WHERE user_id = ? AND day = ?",
+                (target_id, usage["day"]),
+            ).fetchone()
+            if mine:
+                conn.execute(
+                    "UPDATE ai_daily_usage SET used = ?, rewarded_count = ?, last_reward_at = ?, updated_at = ? "
+                    "WHERE user_id = ? AND day = ?",
+                    (
+                        max(int(mine["used"]), int(usage["used"])),
+                        max(int(mine["rewarded_count"]), int(usage["rewarded_count"])),
+                        max(int(mine["last_reward_at"] or 0), int(usage["last_reward_at"] or 0)) or None,
+                        _now(),
+                        target_id, usage["day"],
+                    ),
+                )
+            else:
+                conn.execute("UPDATE ai_daily_usage SET user_id = ? WHERE user_id = ? AND day = ?", (target_id, guest_id, usage["day"]))
+        conn.execute("DELETE FROM ai_daily_usage WHERE user_id = ?", (guest_id,))
         # 계정 혜택: 대상에 없을 때만 게스트 것을 가져간다.
         target_fields: dict[str, Any] = {}
         if guest["referral_code"] and not target["referral_code"]:
@@ -3678,5 +3723,100 @@ def _init_analysis_jobs(conn: Connection) -> None:
     if columns is not None and "folder_id" not in columns:
         guard = " IF NOT EXISTS" if conn.dialect == "postgres" else ""
         conn.execute(f"ALTER TABLE place_analysis_jobs ADD COLUMN{guard} folder_id TEXT")
+# --------------------------------------------------------------------------- #
+# AI 분석 일일 사용량 (수익화: 하루 무료 5회 + 보상형 광고 보너스)
+# - 세는 단위는 한국 시간 하루(`YYYY-MM-DD`)다. 일반 지도 링크·직접 검색은 세지 않는다.
+# - 광고 보상 횟수(`rewarded_count`)는 따로 남겨 하루 상한·쿨다운을 지킨다.
+# --------------------------------------------------------------------------- #
+def ai_usage_day(now: str | None = None) -> str:
+    """사용량을 세는 날짜(한국 시간). `2026-12-06`."""
+    return (now or _now())[:10]
 
 
+def get_ai_usage(user_id: str, day: str | None = None) -> dict[str, Any]:
+    """그날의 사용 횟수·광고 보상 횟수. 기록이 없으면 0."""
+    day = day or ai_usage_day()
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT used, rewarded_count, last_reward_at FROM ai_daily_usage WHERE user_id = ? AND day = ?",
+            (user_id, day),
+        ).fetchone()
+    return {
+        "day": day,
+        "used": int(row["used"]) if row else 0,
+        "rewarded_count": int(row["rewarded_count"]) if row else 0,
+        "last_reward_at": int(row["last_reward_at"]) if row and row["last_reward_at"] is not None else None,
+    }
+
+
+def claim_ai_usage(user_id: str, limit: int, day: str | None = None) -> bool:
+    """한도 안이면 1회를 원자적으로 차감하고 True. 한도를 넘으면 아무것도 바꾸지 않고 False."""
+    day = day or ai_usage_day()
+    now = _now()
+    with get_conn() as conn:
+        conn.execute(
+            """INSERT INTO ai_daily_usage (user_id, day, used, rewarded_count, updated_at)
+               VALUES (?, ?, 0, 0, ?)
+               ON CONFLICT(user_id, day) DO NOTHING""",
+            (user_id, day, now),
+        )
+        cur = conn.execute(
+            """UPDATE ai_daily_usage SET used = used + 1, updated_at = ?
+               WHERE user_id = ? AND day = ? AND used < ?""",
+            (now, user_id, day, max(0, int(limit))),
+        )
+        conn.commit()
+        return bool(cur.rowcount)
+
+
+def increment_ai_usage(user_id: str, day: str | None = None) -> int:
+    """횟수만 1 늘린다(한도 없는 계정의 통계용). 늘어난 오늘 사용량을 돌려준다."""
+    day = day or ai_usage_day()
+    now = _now()
+    with get_conn() as conn:
+        conn.execute(
+            """INSERT INTO ai_daily_usage (user_id, day, used, rewarded_count, updated_at)
+               VALUES (?, ?, 1, 0, ?)
+               ON CONFLICT(user_id, day) DO UPDATE SET used = ai_daily_usage.used + 1, updated_at = ?""",
+            (user_id, day, now, now),
+        )
+        conn.commit()
+        row = conn.execute(
+            "SELECT used FROM ai_daily_usage WHERE user_id = ? AND day = ?", (user_id, day)
+        ).fetchone()
+    return int(row["used"]) if row else 1
+
+
+def add_ai_reward(
+    user_id: str,
+    *,
+    max_rewards: int,
+    cooldown_seconds: int,
+    day: str | None = None,
+    now_epoch: int | None = None,
+) -> dict[str, Any]:
+    """보상형 광고 시청 1회를 기록한다. 하루 상한·쿨다운에 걸리면 `granted=False`.
+
+    확인과 기록을 한 UPDATE 로 묶어 동시 요청으로도 상한을 넘지 않는다.
+    """
+    day = day or ai_usage_day()
+    current_epoch = int(time.time() if now_epoch is None else now_epoch)
+    cutoff = current_epoch - max(0, int(cooldown_seconds))
+    now = _now()
+    with get_conn() as conn:
+        conn.execute(
+            """INSERT INTO ai_daily_usage (user_id, day, used, rewarded_count, updated_at)
+               VALUES (?, ?, 0, 0, ?)
+               ON CONFLICT(user_id, day) DO NOTHING""",
+            (user_id, day, now),
+        )
+        cur = conn.execute(
+            """UPDATE ai_daily_usage
+               SET rewarded_count = rewarded_count + 1, last_reward_at = ?, updated_at = ?
+               WHERE user_id = ? AND day = ? AND rewarded_count < ?
+                 AND (last_reward_at IS NULL OR last_reward_at <= ?)""",
+            (current_epoch, now, user_id, day, max(0, int(max_rewards)), cutoff),
+        )
+        conn.commit()
+        granted = bool(cur.rowcount)
+    return {"granted": granted, **get_ai_usage(user_id, day)}

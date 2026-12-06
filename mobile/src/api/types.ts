@@ -565,6 +565,8 @@ export interface AuthResponse {
 export interface MeResponse {
   user: AuthUser;
   stats: PlaceStats;
+  /** 오늘의 AI 분석 한도(서버가 주지 않는 예전 빌드면 없을 수 있다). */
+  ai_quota?: AiQuota;
 }
 
 export interface DeleteAccountResponse {
@@ -592,6 +594,41 @@ export interface AdFreeVerifyResponse {
   provider: string;
   product_id: string;
   user: AuthUser;
+  message: string;
+}
+
+/**
+ * AI 분석 오늘의 한도 상태(`GET /api/billing/quota`, `me.ai_quota`).
+ *
+ * - `unlimited: true`(광고 제거 계정)이면 `limit`·`remaining`은 null이다.
+ * - `limit` = `daily_free_limit` + `rewarded_bonus` × `rewarded_today`.
+ */
+export interface AiQuota {
+  authenticated: boolean;
+  ad_free: boolean;
+  unlimited: boolean;
+  day: string;
+  used: number;
+  limit: number | null;
+  remaining: number | null;
+  daily_free_limit: number;
+  rewarded_bonus: number;
+  rewarded_today: number;
+  rewards_left: number;
+  reward_max_per_day: number;
+  reward_cooldown_seconds: number;
+  reward_cooldown_left?: number;
+  resets_at: string;
+  resets_in_seconds: number;
+}
+
+export interface AiQuotaResponse {
+  quota: AiQuota;
+}
+
+export interface RewardedQuotaResponse {
+  granted: boolean;
+  quota: AiQuota;
   message: string;
 }
 

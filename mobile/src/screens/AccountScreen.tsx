@@ -43,6 +43,8 @@ export interface AccountScreenProps {
   priceLabel: string;
   onClose: () => void;
   onOpenAdFree: () => void;
+  /** 새 기기에서 이미 산 광고 제거를 복원한다(성공 `null`, 실패 메시지). */
+  onRestorePurchases?: () => Promise<string | null>;
   onOpenGuide: () => void;
   onEnableAnalysisAlerts?: () => void;
   analysisAlertsEnabled?: boolean;
@@ -73,6 +75,7 @@ export function AccountScreen({
   priceLabel,
   onClose,
   onOpenAdFree,
+  onRestorePurchases,
   onOpenGuide,
   onEnableAnalysisAlerts,
   analysisAlertsEnabled,
@@ -123,6 +126,26 @@ export function AccountScreen({
   const stats: PlaceStats | null = me?.stats ?? null;
   const stampProgress = stats?.total ? Math.min(100, Math.round(100 * stats.visited / stats.total)) : 0;
   const isAdFree = Boolean(currentUser?.ad_free ?? adFree);
+  // AI 분석 무료 한도(me.ai_quota). 광고 제거 계정은 '무제한'.
+  const quota = me?.ai_quota ?? null;
+  const [restoring, setRestoring] = useState(false);
+  const [restoreNotice, setRestoreNotice] = useState<string | null>(null);
+  const restore = useCallback(async () => {
+    if (!onRestorePurchases || restoring) return;
+    setRestoring(true);
+    setRestoreNotice(null);
+    try {
+      const error = await onRestorePurchases();
+      setRestoreNotice(error ?? '구매를 복원했어요. 이제 광고 없이 써요.');
+    } finally {
+      setRestoring(false);
+    }
+  }, [onRestorePurchases, restoring]);
+  const quotaText = !quota
+    ? undefined
+    : quota.unlimited
+      ? '무제한'
+      : `오늘 ${quota.used}/${quota.limit ?? quota.daily_free_limit}회`;
 
   const signOut = useCallback(async () => {
     if (signingOut || deleting) return;
@@ -415,13 +438,37 @@ export function AccountScreen({
               <Text style={styles.groupTitle}>앱</Text>
               <View style={styles.group}>
                 <SettingsRow
+                  icon="sparkles-outline"
+                  title="AI 분석 무료"
+                  value={quotaText ?? '하루 5회'}
+                  chevron
+                  onPress={onOpenAdFree}
+                />
+                <View style={styles.separator} />
+                <SettingsRow
                   icon={isAdFree ? 'sparkles' : 'sparkles-outline'}
                   title="광고 제거"
                   value={isAdFree ? '적용됨 · 평생' : `${priceLabel} · 한 번 결제`}
                   chevron
                   onPress={onOpenAdFree}
                 />
+                {onRestorePurchases && !isAdFree ? (
+                  <>
+                    <View style={styles.separator} />
+                    <SettingsRow
+                      icon="refresh-outline"
+                      title="구매 복원"
+                      value={restoring ? '확인 중…' : '이미 산 적 있으면'}
+                      onPress={() => void restore()}
+                      disabled={restoring}
+                    />
+                  </>
+                ) : null}
               </View>
+              <Text style={styles.groupFootnote}>
+                AI 분석은 하루 5회까지 무료예요. 광고를 보면 +5회, 광고 제거를 사면 무제한이에요. 지도 링크·직접 검색은 무제한이에요.
+              </Text>
+              {restoreNotice ? <Text style={styles.groupNotice}>{restoreNotice}</Text> : null}
             </View>
 
             {/* ── 약관·정책 ─────────────────────────────────────── */}

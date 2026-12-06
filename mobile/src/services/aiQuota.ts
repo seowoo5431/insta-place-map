@@ -1,0 +1,120 @@
+/**
+ * AI 분석 무료 한도(하루 5회) + 보상형 광고(+5회) — 화면용 계산.
+ *
+ * 서버(`GET /api/billing/quota`, `429 ai_daily_limit_reached`)가 기준이다. 이 파일은
+ * 그 값을 화면 문구·버튼 상태로 바꾸는 순수 계산과, 광고를 본 뒤 한도를 받는 흐름만 둔다.
+ * (react-native를 import하지 않아 단위 테스트로 확인할 수 있다.)
+ */
+
+import { toUserMessage, type ApiClient } from '../api/client';
+import type { AiQuota } from '../api/types';
+
+export const AI_QUOTA_LIMIT_CODE = 'ai_daily_limit_reached';
+
+export const REWARDED_UNAVAILABLE_MESSAGE =
+  '지금은 광고를 볼 수 없어요. TestFlight·스토어 앱에서 광고를 보거나, 평생 광고 제거를 사면 AI 분석을 무제한으로 쓸 수 있어요.';
+export const REWARDED_NOT_COMPLETED_MESSAGE = '광고를 끝까지 봐야 5회가 채워져요. 다시 시도해 주세요.';
+
+export type WatchAdResult = 'rewarded' | 'dismissed' | 'unavailable' | 'error';
+
+export interface QuotaErrorInfo {
+  /** 서버가 오류 본문에 담아 준 한도 상태(없으면 null). */
+  quota: AiQuota | null;
+  remaining: number;
+  resetsAt: string | null;
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' ? (value as Record<string, unknown>) : null;
+}
+
+/** 오류 객체(API 오류)에서 코드를 읽는다. instanceof에 기대지 않아 테스트가 쉽다. */
+export function errorCode(error: unknown): string | null {
+  const code = asRecord(error)?.code;
+  return typeof code === 'string' ? code : null;
+}
+
+/** `429 ai_daily_limit_reached`면 오류 본문의 남은 횟수·리셋 시각을 꺼낸다. */
+export function quotaErrorInfo(error: unknown): QuotaErrorInfo | null {
+  if (errorCode(error) !== AI_QUOTA_LIMIT_CODE) return null;
+  const details = asRecord(asRecord(error)?.details);
+  const quota = asRecord(details?.quota) as unknown as AiQuota | null;
+  const remaining = typeof details?.remaining === 'number' ? details.remaining : quota?.remaining ?? 0;
+  const resetsAt = typeof details?.resets_at === 'string' ? details.resets_at : quota?.resets_at ?? null;
+  return { quota: quota ?? null, remaining, resetsAt };
+}
+
+export function isAiQuotaError(error: unknown): boolean {
+  return quotaErrorInfo(error) !== null;
+}
+
+/** 무료 한도 제목 — 한도 값이 있으면 그 숫자를 그대로 쓴다. */
+export function quotaLimitTitle(quota: AiQuota | null): string {
+  const limit = quota?.daily_free_limit ?? 5;
+  return `오늘 무료 AI 분석 ${limit}회를 다 썼어요`;
+}
+
+/** 남은 횟수·보상 가능 횟수 안내. */
+export function quotaSummary(quota: AiQuota | null): string {
+  if (!quota) return '광고를 보면 오늘 5회를 더 쓸 수 있어요.';
+  if (quota.unlimited) return '광고 제거를 산 계정이라 AI 분석을 무제한으로 쓸 수 있어요.';
+  const parts = [`오늘 ${quota.used}/${quota.limit ?? quota.daily_free_limit}회 사용`];
+  if (quota.rewards_left > 0) {
+    parts.push(`광고 보상 ${quota.rewarded_bonus}회씩 ${quota.rewards_left}번 더 받을 수 있어요`);
+  } else {
+    parts.push(`광고 보상은 오늘 다 받았어요`);
+  }
+  return parts.join(' · ');
+}
+
+/** 보상 버튼 문구: `광고 보고 +5회 더 쓰기`. */
+export function rewardButtonLabel(quota: AiQuota | null): string {
+  const bonus = quota?.rewarded_bonus ?? 5;
+  return `광고 보고 +${bonus}회 더 쓰기`;
+}
+
+/** `2026-12-07T00:00:00+09:00` → `12월 7일 00:00`. 형식이 다르면 null. */
+export function formatResetAt(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return null;
+  const month = parsed.getMonth() + 1;
+  const day = parsed.getDate();
+  const hours = String(parsed.getHours()).padStart(2, '0');
+  const minutes = String(parsed.getMinutes()).padStart(2, '0');
+  return `${month}월 ${day}일 ${hours}:${minutes}`;
+}
+
+export interface RewardOutcome {
+  ok: boolean;
+  quota: AiQuota | null;
+  message: string;
+}
+
+/**
+ * 보상형 광고를 보여 주고, **끝까지 본 경우에만** 서버에서 +5회를 받는다.
+ * 광고를 못 보는 환경(Expo Go·웹·재고 없음)은 안내 문구로 돌려준다.
+ */
+export async function watchRewardedForQuota(
+  api: Pick<ApiClient, 'claimRewardedQuota'>,
+  watchAd: () => Promise<WatchAdResult>,
+): Promise<RewardOutcome> {
+  let result: WatchAdResult;
+  try {
+    result = await watchAd();
+  } catch {
+    result = 'error';
+  }
+  if (result === 'unavailable') {
+    return { ok: false, quota: null, message: REWARDED_UNAVAILABLE_MESSAGE };
+  }
+  if (result !== 'rewarded') {
+    return { ok: false, quota: null, message: REWARDED_NOT_COMPLETED_MESSAGE };
+  }
+  try {
+    const response = await api.claimRewardedQuota();
+    return { ok: true, quota: response.quota, message: response.message };
+  } catch (error) {
+    return { ok: false, quota: null, message: toUserMessage(error) };
+  }
+}

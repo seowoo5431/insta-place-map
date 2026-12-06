@@ -1963,6 +1963,7 @@ def extract_place(
     searcher: PlaceSearcher | None = None,
     oembed_fetcher: OEmbedFetcher | None = None,
     allow_ai: bool | None = None,
+    before_ai: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
     """링크/본문 -> 장소 초안.
 
@@ -1973,6 +1974,8 @@ def extract_place(
     애매한 결과(이름 미확인·confidence < 0.75·exact 좌표 없음)만 `OPENAI_API_KEY`가
     있을 때 `ai_extractor`로 한 번 보완한다(확실하면 AI 미호출로 비용 0).
     `allow_ai=False`면 보완하지 않는다(이미 비전으로 읽은 캡처 등).
+    `before_ai`는 OpenAI를 실제로 부르기 **직전**에 부르는 콜백이다(수익화: AI 일일 한도).
+    콜백이 예외를 던지면 그대로 전파되어 호출부가 한도 초과(429)로 답한다.
     """
     fetcher = fetcher or fetch_page_meta
     naver_searcher = searcher or partial(geocode.search_places, setting="naver", allow_network=allow_network)
@@ -2310,6 +2313,8 @@ def extract_place(
         name=name, confidence=rule_confidence, accuracy=accuracy, text=place_text
     ):
         ai_attempted = True
+        if before_ai is not None:
+            before_ai()
         fields = ai_extractor.extract_fields(
             place_text, name=name, region=region, category=category, tag_vocab=TAG_VOCAB
         )

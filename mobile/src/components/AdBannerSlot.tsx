@@ -1,7 +1,9 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
+import { isAdsAvailable } from '../services/adsNative';
 import { AD_FREE_PRICE_LABEL } from '../services/monetization';
+import { AdMobBanner } from './AdMobBanner';
 import { PressableScale } from './PressableScale';
 import { colors, radius, spacing, typography } from '../theme';
 
@@ -26,6 +28,8 @@ export function AdBannerSlot({ enabled, adFree, onUpgrade }: AdBannerSlotProps) 
   if (adFree) return null;
 
   if (enabled) {
+    // 네이티브 AdMob 모듈이 있으면 실제 배너를, 없으면(Expo Go·웹) 자리만 표시한다.
+    if (isAdsAvailable()) return <AdMobBanner onUpgrade={onUpgrade} />;
     return (
       <View style={styles.adSlot} accessibilityLabel="광고">
         <Text style={styles.adBadge}>광고</Text>

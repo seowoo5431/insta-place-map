@@ -1,0 +1,160 @@
+import { ActivityIndicator, Animated, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+
+import type { AiQuota } from '../api/types';
+import { formatResetAt, quotaLimitTitle, quotaSummary, rewardButtonLabel, REWARDED_UNAVAILABLE_MESSAGE } from '../services/aiQuota';
+import { AD_FREE_PRICE_LABEL } from '../services/monetization';
+import { colors, radius, shadow, spacing, typography } from '../theme';
+import { PressableScale } from './PressableScale';
+import { useSheetAnimation } from '../hooks/useSheetAnimation';
+
+export interface AiQuotaSheetProps {
+  visible: boolean;
+  /** 오늘 한도 상태(서버). 없으면 기본 문구로 안내한다. */
+  quota: AiQuota | null;
+  /** 보상형 광고를 보는 중. */
+  rewarding?: boolean;
+  /** 광고 제거 구매 시트로 넘어가는 중(이 시트는 닫힌다). */
+  priceLabel?: string;
+  /** 광고를 볼 수 있는 환경인지(Expo Go·웹이면 false). */
+  rewardedAvailable?: boolean;
+  /** 서버·광고 오류 문구. */
+  message?: string | null;
+  onClose: () => void;
+  onWatchAd: () => void;
+  onBuyAdFree: () => void;
+}
+
+/**
+ * "오늘 무료 AI 분석 5회를 다 썼어요" 시트.
+ *
+ * 두 가지 길만 보여 준다: **광고 보고 +5회** 또는 **평생 광고 제거(무제한)**.
+ * 광고 SDK가 없는 환경(Expo Go·웹)에서는 보상 버튼 대신 안내만 두고, 결제로 이끈다.
+ */
+export function AiQuotaSheet({
+  visible,
+  quota,
+  rewarding = false,
+  priceLabel = AD_FREE_PRICE_LABEL,
+  rewardedAvailable = true,
+  message,
+  onClose,
+  onWatchAd,
+  onBuyAdFree,
+}: AiQuotaSheetProps) {
+  const close = () => {
+    if (rewarding) return;
+    onClose();
+  };
+  const { rendered, backdropStyle, sheetStyle, panHandlers } = useSheetAnimation(visible, { onClose: close });
+  const reset = formatResetAt(quota?.resets_at ?? null);
+
+  return (
+    <Modal visible={rendered} transparent animationType="none" onRequestClose={close}>
+      <Animated.View style={[styles.backdrop, backdropStyle]}>
+        <Pressable style={StyleSheet.absoluteFill} accessibilityLabel="닫기" onPress={close} />
+      </Animated.View>
+      <Animated.View style={[styles.sheet, shadow.floating, sheetStyle]}>
+        <View style={styles.handle} {...panHandlers} />
+        <View style={styles.badge}>
+          <Ionicons name="sparkles" size={22} color={colors.accent} />
+        </View>
+        <Text style={styles.title}>{quotaLimitTitle(quota)}</Text>
+        <Text style={styles.body}>{quotaSummary(quota)}</Text>
+        {reset ? <Text style={styles.reset}>초기화 {reset}</Text> : null}
+
+        <View style={styles.benefits}>
+          <View style={styles.benefitRow}>
+            <Ionicons name="play-circle" size={16} color={colors.mint} />
+            <Text style={styles.benefitText}>
+              {rewardedAvailable ? '광고를 끝까지 보면 오늘 +5회' : '광고는 TestFlight·스토어 앱에서 볼 수 있어요'}
+            </Text>
+          </View>
+          <View style={styles.benefitRow}>
+            <Ionicons name="infinite" size={16} color={colors.mint} />
+            <Text style={styles.benefitText}>평생 광고 제거({priceLabel})를 사면 AI 분석 무제한</Text>
+          </View>
+        </View>
+
+        <PressableScale
+          accessibilityRole="button"
+          accessibilityState={{ busy: rewarding, disabled: rewarding || !rewardedAvailable }}
+          onPress={onWatchAd}
+          disabled={rewarding || !rewardedAvailable}
+          style={[styles.rewardButton, rewarding || !rewardedAvailable ? styles.disabled : null]}
+        >
+          {rewarding ? (
+            <ActivityIndicator size="small" color={colors.onPrimary} />
+          ) : (
+            <Text style={styles.rewardText}>{rewardButtonLabel(quota)}</Text>
+          )}
+        </PressableScale>
+
+        <PressableScale accessibilityRole="button" onPress={onBuyAdFree} style={styles.buyButton}>
+          <Text style={styles.buyText}>✨ 평생 광고 제거 {priceLabel}</Text>
+        </PressableScale>
+
+        {message ? <Text style={styles.notice}>{message}</Text> : null}
+        {!rewardedAvailable ? <Text style={styles.footnote}>{REWARDED_UNAVAILABLE_MESSAGE}</Text> : null}
+
+        <Pressable accessibilityRole="button" onPress={close} style={styles.cancel} disabled={rewarding}>
+          <Text style={styles.cancelText}>나중에 할게요</Text>
+        </Pressable>
+      </Animated.View>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  backdrop: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: colors.overlay },
+  sheet: {
+    position: 'absolute',
+    left: spacing.screen,
+    right: spacing.screen,
+    bottom: spacing.xl,
+    backgroundColor: colors.surface,
+    borderRadius: radius.xl,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.lg,
+    gap: spacing.sm,
+  },
+  handle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: colors.lineStrong, marginBottom: spacing.sm },
+  badge: {
+    alignSelf: 'center',
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: colors.accentSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  title: { ...typography.title, color: colors.ink, textAlign: 'center' },
+  body: { ...typography.small, color: colors.inkSoft, textAlign: 'center' },
+  reset: { ...typography.micro, color: colors.inkFaint, textAlign: 'center', fontWeight: '400' },
+  benefits: { gap: 6, marginTop: spacing.sm },
+  benefitRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  benefitText: { ...typography.body, color: colors.inkSoft, fontSize: 14, flex: 1 },
+  rewardButton: {
+    marginTop: spacing.sm,
+    minHeight: 50,
+    borderRadius: radius.pill,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rewardText: { ...typography.subtitle, color: colors.onPrimary, fontWeight: '700' },
+  buyButton: {
+    minHeight: 46,
+    borderRadius: radius.pill,
+    backgroundColor: colors.mintSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  buyText: { ...typography.subtitle, color: colors.mintDeep, fontWeight: '700' },
+  disabled: { opacity: 0.6 },
+  notice: { ...typography.small, color: colors.danger, textAlign: 'center' },
+  footnote: { ...typography.micro, color: colors.inkFaint, textAlign: 'center', fontWeight: '400' },
+  cancel: { alignItems: 'center', paddingVertical: spacing.sm },
+  cancelText: { ...typography.small, color: colors.inkSoft },
+});

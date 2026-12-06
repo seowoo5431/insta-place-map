@@ -12,10 +12,11 @@ import { api } from './src/api';
 import { toUserMessage } from './src/api/client';
 import { clearRetiredVisitReminders } from './src/services/visitReminderNative';
 import { toReminderPlace } from './src/services/nearbyReminder';
-import type { MeResponse, Place, PublicAuthConfig } from './src/api/types';
+import type { AiQuota, MeResponse, Place, PublicAuthConfig } from './src/api/types';
 import { AdBannerSlot } from './src/components/AdBannerSlot';
 import { EdgeSwipeBack } from './src/components/EdgeSwipeBack';
 import { AdFreeSheet } from './src/components/AdFreeSheet';
+import { AiQuotaSheet } from './src/components/AiQuotaSheet';
 import { OnboardingGuide } from './src/components/OnboardingGuide';
 import { PasteLinkSheet } from './src/components/PasteLinkSheet';
 import { PlaceFolderSheet } from './src/components/PlaceFolderSheet';
@@ -46,7 +47,10 @@ import { colors, shadow, spacing, typography } from './src/theme';
 import { hapticLight } from './src/services/haptics';
 import { MotionSettingsProvider } from './src/hooks/useMotionSettings';
 import { ADMOB_ENABLED, AUTH_REDIRECT_URIS, GOOGLE_CLIENT_ID, KAKAO_CLIENT_ID, NAVER_CLIENT_ID } from './src/config';
-import { AD_FREE_PRICE_LABEL, isStorePurchaseAvailable, purchaseProviderForPlatform, requestAdFreePurchase } from './src/services/monetization';
+import { AD_FREE_PRICE_LABEL, AD_FREE_PRODUCT_ID, isStorePurchaseAvailable, purchaseProviderForPlatform, requestAdFreePurchase } from './src/services/monetization';
+import { watchRewardedForQuota } from './src/services/aiQuota';
+import { initializeAds, isAdsAvailable, showRewardedAd } from './src/services/adsNative';
+import { finalizeAdFreePurchase, initializeIap, restoreAdFreeReceipt } from './src/services/iap';
 import { parseCollectionDeepLink, parseFolderDeepLink, parseInviteDeepLink, parsePlaceDeepLink } from './src/utils/deepLink';
 import { clearPendingInvite, loadPendingInvite, savePendingInvite } from './src/services/pendingInvite';
 import { parseSharedIntent } from './src/utils/shareInput';
@@ -158,6 +162,14 @@ function Root() {
   // 광고 제거(issue #13): 로그인 계정의 `ad_free`를 읽고, 구매가 끝나면 슬롯이 즉시 사라진다.
   const [adFree, setAdFree] = useState(false);
   const [adFreeOpen, setAdFreeOpen] = useState(false);
+  // AI 분석 무료 한도(수익화): 한도를 다 쓰면 광고(+)·광고 제거(무제한)를 고르는 시트를 띄운다.
+  const [quota, setQuota] = useState<AiQuota | null>(null);
+  const [quotaSheetOpen, setQuotaSheetOpen] = useState(false);
+  const [quotaRewarding, setQuotaRewarding] = useState(false);
+  const [quotaMessage, setQuotaMessage] = useState<string | null>(null);
+  const quotaHandledRef = useRef<string | null>(null);
+  // 스토어 결제 어댑터(광고 제거)가 준비됐는지. Expo Go·웹에서는 끝까지 false.
+  const [iapReady, setIapReady] = useState(isStorePurchaseAvailable());
   // 계정(issue #4): 로그인 세션·계정 시트·로그인 화면 안내.
   const [accountOpen, setAccountOpen] = useState(false);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
@@ -551,15 +563,90 @@ function Root() {
     setAdFree(Boolean(me.user.ad_free));
   }, []);
 
-  const purchaseAdFree = useCallback(async (): Promise<string | null> => {    try {
+  // 오늘 AI 분석 한도를 서버에서 다시 읽는다(없으면 기존 값 유지).
+  const refreshQuota = useCallback(async () => {
+    try {
+      const response = await api.getAiQuota();
+      setQuota(response.quota);
+    } catch {
+      // 오프라인·401은 기존 화면 그대로 둔다.
+    }
+  }, [api]);
+
+  // 앱 시작: AdMob 초기화, 스토어 결제(광고 제거) 연결. 둘 다 실패해도 앱은 그대로 동작한다.
+  useEffect(() => {
+    void initializeAds();
+    void initializeIap().then((ready) => setIapReady(ready || isStorePurchaseAvailable()));
+  }, []);
+
+  // 실제로 분석이 한도에 막혔을 때만 시트를 띄운다(맵 링크·직접 검색은 막히지 않는다).
+  const quotaReviewKey = share.jobs.find((job) => job.id === share.reviewId && job.errorCode === 'ai_daily_limit_reached');
+  useEffect(() => {
+    if (!quotaReviewKey) return;
+    const key = `${quotaReviewKey.id}:${quotaReviewKey.attempts}`;
+    if (quotaHandledRef.current === key) return;
+    quotaHandledRef.current = key;
+    setQuotaMessage(null);
+    setQuotaSheetOpen(true);
+    void refreshQuota();
+  }, [quotaReviewKey, refreshQuota]);
+
+  /** 광고를 끝까지 보고 +5회를 받은 뒤, 막혔던 분석을 자동으로 다시 돌린다. */
+  const handleWatchRewardedQuota = useCallback(async () => {
+    if (quotaRewarding) return;
+    setQuotaRewarding(true);
+    setQuotaMessage(null);
+    const outcome = await watchRewardedForQuota(api, showRewardedAd);
+    if (outcome.quota) setQuota(outcome.quota);
+    setQuotaRewarding(false);
+    setQuotaMessage(outcome.message);
+    if (outcome.ok) {
+      setQuotaSheetOpen(false);
+      await share.retry();
+    }
+  }, [api, quotaRewarding, share]);
+
+  /** 한도 시트에서 '광고 제거'를 고르면 구매 시트로 넘긴다(iOS Modal 겹침을 피해 한 박자 늦게). */
+  const openAdFreeFromQuota = useCallback(() => {
+    setQuotaSheetOpen(false);
+    setTimeout(() => setAdFreeOpen(true), 240);
+  }, []);
+
+  const purchaseAdFree = useCallback(async (): Promise<string | null> => {
+    try {
       const provider = purchaseProviderForPlatform(Platform.OS);
       const result = await requestAdFreePurchase(api, provider);
+      await finalizeAdFreePurchase();
       setAdFree(Boolean(result.ad_free));
+      void refreshQuota();
+      // 한도에 막혀 있던 분석이 있으면 바로 다시 돌린다.
+      if (quotaReviewKey) {
+        setQuotaSheetOpen(false);
+        await share.retry();
+      }
       return null;
     } catch (error) {
       return toUserMessage(error);
     }
-  }, []);
+  }, [api, quotaReviewKey, refreshQuota, share]);
+
+  /** 새 기기에서 이미 산 광고 제거를 복원한다(App Store 필수 흐름). */
+  const restorePurchases = useCallback(async (): Promise<string | null> => {
+    try {
+      const receipt = await restoreAdFreeReceipt();
+      if (!receipt) {
+        return '복원할 구매를 찾지 못했어요. 결제했던 Apple/Google 계정으로 로그인했는지 확인해 주세요.';
+      }
+      const provider = purchaseProviderForPlatform(Platform.OS);
+      const result = await api.verifyAdFreePurchase({ provider, receipt, productId: AD_FREE_PRODUCT_ID });
+      await finalizeAdFreePurchase();
+      setAdFree(Boolean(result.ad_free));
+      void refreshQuota();
+      return null;
+    } catch (error) {
+      return toUserMessage(error);
+    }
+  }, [api, refreshQuota]);
 
   // 근처 알림(issue #12): 설정을 읽고, 알림을 누르면 그 장소 상세를 연다.
   useEffect(() => {
@@ -1244,6 +1331,7 @@ function Root() {
         onClose={() => setAccountOpen(false)}
         onDismiss={finishSettingsNavigation}
         onOpenAdFree={() => openFromSettings('adFree')}
+        onRestorePurchases={iapReady ? restorePurchases : undefined}
         onOpenGuide={() => openFromSettings('guide')}
         onLinkAccount={() => openFromSettings('link')}
         onEnableAnalysisAlerts={() => { void share.requestResultAlerts(); }}
@@ -1252,14 +1340,26 @@ function Root() {
         onDeleteAccount={handleDeleteAccount}
         onUserLoaded={handleUserLoaded}
       />
+      <AiQuotaSheet
+        visible={quotaSheetOpen}
+        quota={quota}
+        rewarding={quotaRewarding}
+        priceLabel={meta?.monetization?.ad_free.price_label ?? AD_FREE_PRICE_LABEL}
+        rewardedAvailable={isAdsAvailable()}
+        message={quotaMessage}
+        onClose={() => setQuotaSheetOpen(false)}
+        onWatchAd={() => void handleWatchRewardedQuota()}
+        onBuyAdFree={openAdFreeFromQuota}
+      />
       <AdFreeSheet
         visible={adFreeOpen}
         adFree={adFree}
         priceLabel={meta?.monetization?.ad_free.price_label ?? AD_FREE_PRICE_LABEL}
         testMode={meta?.monetization?.ad_free.test_mode ?? false}
-        purchaseAvailable={isStorePurchaseAvailable()}
+        purchaseAvailable={iapReady || isStorePurchaseAvailable()}
         onClose={() => setAdFreeOpen(false)}
         onPurchase={purchaseAdFree}
+        onRestore={iapReady ? restorePurchases : undefined}
       />
       <OnboardingGuide
         visible={guideOpen && showTabs && !share.isActive && !pasteOpen && !accountOpen && !selected && !folderPlace}

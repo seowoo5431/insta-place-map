@@ -1,0 +1,35 @@
+diff --git a/.github/workflows/ios-testflight.yml b/.github/workflows/ios-testflight.yml
+index 2651bd5..ed8d154 100644
+--- a/.github/workflows/ios-testflight.yml
++++ b/.github/workflows/ios-testflight.yml
+@@ -22,7 +22,9 @@
+ #
+ # GitHub Variables (선택, 비밀이 아닌 공개 값 — Settings → ... → Variables)
+ #   EXPO_PUBLIC_KAKAO_CLIENT_ID, EXPO_PUBLIC_NAVER_CLIENT_ID,
+-#   EXPO_PUBLIC_GOOGLE_CLIENT_ID, EXPO_PUBLIC_NAVER_MAP_CLIENT_ID
++#   EXPO_PUBLIC_GOOGLE_CLIENT_ID, EXPO_PUBLIC_NAVER_MAP_CLIENT_ID,
++#   EXPO_PUBLIC_ADMOB_IOS_APP_ID, EXPO_PUBLIC_ADMOB_BANNER_IOS_UNIT_ID,
++#   EXPO_PUBLIC_ADMOB_REWARDED_IOS_UNIT_ID
+ #     → mobile/app.config.ts 가 빌드 시 읽는 공개 식별값. 없으면 그 로그인 버튼과
+ #       네이버 지도만 꺼진 채로 빌드된다(빌드 자체는 성공).
+ #   APPLE_TEAM_TYPE   INDIVIDUAL | COMPANY_OR_ORGANIZATION (기본 INDIVIDUAL)
+@@ -167,12 +169,19 @@ jobs:
+           V_NAVER: ${{ vars.EXPO_PUBLIC_NAVER_CLIENT_ID }}
+           V_GOOGLE: ${{ vars.EXPO_PUBLIC_GOOGLE_CLIENT_ID }}
+           V_NAVER_MAP: ${{ vars.EXPO_PUBLIC_NAVER_MAP_CLIENT_ID }}
++          V_ADMOB_IOS_APP: ${{ vars.EXPO_PUBLIC_ADMOB_IOS_APP_ID }}
++          V_ADMOB_BANNER_IOS: ${{ vars.EXPO_PUBLIC_ADMOB_BANNER_IOS_UNIT_ID }}
++          V_ADMOB_REWARDED_IOS: ${{ vars.EXPO_PUBLIC_ADMOB_REWARDED_IOS_UNIT_ID }}
+         run: |
+           set -euo pipefail
+           if [ -n "${V_KAKAO:-}" ]; then export EXPO_PUBLIC_KAKAO_CLIENT_ID="$V_KAKAO"; fi
+           if [ -n "${V_NAVER:-}" ]; then export EXPO_PUBLIC_NAVER_CLIENT_ID="$V_NAVER"; fi
+           if [ -n "${V_GOOGLE:-}" ]; then export EXPO_PUBLIC_GOOGLE_CLIENT_ID="$V_GOOGLE"; fi
+           if [ -n "${V_NAVER_MAP:-}" ]; then export EXPO_PUBLIC_NAVER_MAP_CLIENT_ID="$V_NAVER_MAP"; fi
++          # 수익화: AdMob App ID·광고 단위 ID(공개 값). 없으면 앱이 Google 테스트 ID로 폴백한다.
++          if [ -n "${V_ADMOB_IOS_APP:-}" ]; then export EXPO_PUBLIC_ADMOB_IOS_APP_ID="$V_ADMOB_IOS_APP"; fi
++          if [ -n "${V_ADMOB_BANNER_IOS:-}" ]; then export EXPO_PUBLIC_ADMOB_BANNER_IOS_UNIT_ID="$V_ADMOB_BANNER_IOS"; fi
++          if [ -n "${V_ADMOB_REWARDED_IOS:-}" ]; then export EXPO_PUBLIC_ADMOB_REWARDED_IOS_UNIT_ID="$V_ADMOB_REWARDED_IOS"; fi
+           mkdir -p "$RUNNER_TEMP/build" "$EAS_LOCAL_BUILD_WORKINGDIR"
+           eas build \
+             --platform ios \

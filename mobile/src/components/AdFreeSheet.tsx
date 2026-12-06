@@ -21,6 +21,8 @@ export interface AdFreeSheetProps {
   onClose: () => void;
   /** 성공하면 `null`, 실패하면 보여 줄 메시지를 돌려준다. */
   onPurchase: () => Promise<string | null>;
+  /** 새 기기에서 이미 산 적 있는 구매를 복원한다(App Store 필수 흐름). */
+  onRestore?: () => Promise<string | null>;
 }
 
 /**
@@ -37,8 +39,10 @@ export function AdFreeSheet({
   purchaseAvailable = false,
   onClose,
   onPurchase,
+  onRestore,
 }: AdFreeSheetProps) {
   const [purchasing, setPurchasing] = useState(false);
+  const [restoring, setRestoring] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
   const close = () => {
@@ -50,7 +54,7 @@ export function AdFreeSheet({
   const { rendered, backdropStyle, sheetStyle, panHandlers } = useSheetAnimation(visible, { onClose: close });
 
   const buy = async () => {
-    if (purchasing || adFree || !purchaseAvailable) return;
+    if (purchasing || restoring || adFree || !purchaseAvailable) return;
     setPurchasing(true);
     setMessage(null);
     try {
@@ -58,6 +62,18 @@ export function AdFreeSheet({
       if (error) setMessage(error);
     } finally {
       setPurchasing(false);
+    }
+  };
+
+  const restore = async () => {
+    if (purchasing || restoring || adFree || !onRestore) return;
+    setRestoring(true);
+    setMessage(null);
+    try {
+      const error = await onRestore();
+      setMessage(error ?? '구매를 복원했어요. 이제 광고 없이 써요.');
+    } finally {
+      setRestoring(false);
     }
   };
 
@@ -107,6 +123,11 @@ export function AdFreeSheet({
         {message ? <Text style={styles.error}>{message}</Text> : null}
         {!purchaseAvailable && !adFree ? <Text style={styles.testNote}>{STORE_PURCHASE_UNAVAILABLE}</Text> : null}
         {testMode && purchaseAvailable && !adFree ? <Text style={styles.testNote}>개발용 테스트 결제 환경입니다. 실제 결제와 구분해 주세요.</Text> : null}
+        {onRestore && !adFree ? (
+          <Pressable accessibilityRole="button" onPress={() => void restore()} disabled={purchasing || restoring} style={styles.restore}>
+            <Text style={styles.restoreText}>{restoring ? '구매 확인 중…' : '이미 산 적 있으면 구매 복원'}</Text>
+          </Pressable>
+        ) : null}
 
         <LegalLinks pages={['terms', 'privacy']} note="결제·환불은 App Store·Google Play 정책을 따릅니다." />
 
@@ -170,6 +191,8 @@ const styles = StyleSheet.create({
   },
   appliedText: { ...typography.subtitle, color: colors.mintDeep },
   error: { ...typography.small, color: colors.danger, textAlign: 'center' },
+  restore: { alignItems: 'center', paddingVertical: 2 },
+  restoreText: { ...typography.small, color: colors.accent, textDecorationLine: 'underline' },
   testNote: { ...typography.micro, color: colors.inkFaint, textAlign: 'center', fontWeight: '400' },
   cancel: { alignItems: 'center', paddingVertical: spacing.sm },
   cancelText: { ...typography.small, color: colors.inkSoft },
