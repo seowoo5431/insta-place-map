@@ -45,8 +45,9 @@ def _upload(client, place_id, size=(400, 300), mode="RGB"):
 def test_photo_view_has_thumb_url(client):
     place = _photo_place(client)
     photo = _upload(client, place["id"])
-    assert photo["thumb_url"] == f"/api/photos/{photo['id']}?w=200"
-    assert photo["url"] == f"/api/photos/{photo['id']}"
+    # 주소에는 사진별 서명이 붙는다(사진 id만으로는 열리지 않게).
+    assert photo["thumb_url"].startswith(f"/api/photos/{photo['id']}?w=200&s=")
+    assert photo["url"].startswith(f"/api/photos/{photo['id']}?s=")
 
 
 def test_thumbnail_is_smaller_and_keeps_ratio(client):
