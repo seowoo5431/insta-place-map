@@ -43,9 +43,10 @@ export PINMAP_YEOGI_PARTNER_URL='https://www.yeogi.com/domestic-accommodations?k
 | 라벨 | 광고에는 항상 **`광고`** 배지를 붙인다 |
 | 랭킹 | `sponsored` 항목은 순위 번호를 받지 않고 `광고` 배지만 단다(순위 조작 금지). 유료 노출은 순위와 분리한다 |
 | 결제 | **✨ 평생 광고 제거 4,900원** 1회 결제. 계정(`users.ad_free`)에 귀속된다 |
+| 계정 묶기 | 앱은 `GET /api/billing/app-account-token`으로 계정별 UUID를 받아 StoreKit 구매의 `appAccountToken`으로 보낸다. Apple이 서명한 거래에 그 값이 남고, 서버는 검증할 때 이 계정의 값과 대조해 다르면 409 `account_token_mismatch`로 거절한다(계정을 바꿔도 다른 계정이 결제 혜택을 받지 않는다) |
 | 검증 | 앱은 스토어 영수증만 보내고, 서버가 검증한 뒤에만 `ad_free`를 켠다(`POST /api/billing/ad-free/verify`) |
 | 즉시 반영 | 검증 성공 응답의 `ad_free`로 앱이 광고 슬롯을 즉시 숨긴다 |
-| 복원 | 새 기기에서 로그인하면 `GET /api/auth/me`의 `user.ad_free`로 복원된다 |
+| 복원 | 새 기기에서 로그인하면 `GET /api/auth/me`의 `user.ad_free`로 복원된다. `appAccountToken`이 없는 예전 결제는 앱이 자동으로 붙이지 않고, 사용자가 '구매 복원'을 눌렀을 때만 검증·적용한다 |
 
 - 운영 배포에서는 `PINMAP_BILLING_TEST_MODE=false`를 명시하고 `app/services/billing.py`의
   `set_receipt_verifier("apple"|"google", fn)`에 App Store/Google Play 검증기를 연결한다.

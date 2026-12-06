@@ -326,7 +326,9 @@ def receipt_verifier_connected(provider: str) -> bool:
 def verify_receipt(provider: str, receipt: str, product_id: str | None = None) -> dict[str, Any]:
     """영수증을 검증한다. 실패하면 `BillingError`를 던진다.
 
-    반환: `{"verified": True, "mode": "test"|"store", "provider": ..., "product_id": ..., "transaction_id": ...}`
+    반환: `{"verified": True, "mode": "test"|"store", "provider": ..., "product_id": ...,
+    "transaction_id": ..., "app_account_token": ...}`
+    `app_account_token`이 있으면 이 결제가 그 계정에 묶였다는 뜻이다(없으면 예전 결제).
     """
     code = (receipt or "").strip()
     if not code:
@@ -343,6 +345,7 @@ def verify_receipt(provider: str, receipt: str, product_id: str | None = None) -
             "provider": provider,
             "product_id": product_id or AD_FREE_PRODUCT_ID,
             "transaction_id": None,
+            "app_account_token": None,
         }
 
     verifier = _VERIFIERS.get(provider)
@@ -380,6 +383,9 @@ def verify_receipt(provider: str, receipt: str, product_id: str | None = None) -
         "provider": provider,
         "product_id": verified_product or AD_FREE_PRODUCT_ID,
         "transaction_id": result.get("transaction_id"),
+        "app_account_token": (str(result.get("app_account_token") or "").strip().lower() or None)
+        if result.get("app_account_token")
+        else None,
     }
 
 

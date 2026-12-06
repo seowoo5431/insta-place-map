@@ -1006,6 +1006,20 @@ curl "http://127.0.0.1:8000/api/places/nearby?lat=37.5445&lng=127.0557&radius_m=
 - 저장 테이블은 `(place_id, event_type, count, updated_at)`뿐이다(`outbound_clicks`).
 - 장소·계정을 지우면 그 장소의 카운터도 함께 지운다.
 
+### `GET /api/billing/app-account-token`
+
+광고 제거 결제를 이 계정에 묶는 StoreKit `appAccountToken`(UUID)을 준다. **토큰 필수**.
+없으면 서버가 만들어 계정에 저장하고(계정마다 하나, 바뀌지 않는다), 다시 불러도 같은 값이다.
+
+```json
+{ "app_account_token": "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0" }
+```
+
+- 앱은 광고 제거를 살 때 이 값을 StoreKit 구매 요청의 `appAccountToken`으로 넣는다.
+  Apple이 서명한 거래에 그 값이 남아, 계정을 바꿔도 다른 계정이 그 결제의 혜택을 받지 않는다.
+- 아래 `POST /api/billing/ad-free/verify`는 영수증의 `appAccountToken`이 이 계정 값과 다르면
+  `409 account_token_mismatch`로 거절한다(거래도 그 계정에 묶지 않는다).
+
 ### `POST /api/billing/ad-free/verify`
 
 광고 제거 1회 결제(4,900원) 영수증을 검증하고 계정의 `ad_free`를 켠다. **토큰 필수**.
@@ -1033,6 +1047,8 @@ curl "http://127.0.0.1:8000/api/places/nearby?lat=37.5445&lng=127.0557&radius_m=
 | 테스트 결제가 꺼져 있는데 `provider: test` | `403 test_mode_disabled` |
 | 스토어 검증기 미연결 | `503 receipt_verifier_unavailable` |
 | 위조·다른 상품 영수증 | `400 invalid_receipt` / `400 wrong_product` |
+| 다른 계정에서 시작한 결제(`appAccountToken` 불일치) | `409 account_token_mismatch` |
+| 같은 영수증을 다른 계정이 먼저 사용 | `409 receipt_already_used` |
 | 빈 영수증 | `422 invalid_request` |
 
 - 검증 실패 시 `ad_free`는 **바뀌지 않는다**. 성공한 뒤 같은 요청을 다시 보내도 결과가 같다(멱등).

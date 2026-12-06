@@ -232,9 +232,12 @@ def _transaction_id_from(receipt: str) -> str | None:
 def verify_transaction(receipt: str, product_id: str | None = None) -> dict[str, Any]:
     """`billing.set_receipt_verifier("apple", ...)`에 연결하는 검증기.
 
-    반환: `{"verified": bool, "product_id": ..., "transaction_id": ..., "environment": ...}`
+    반환: `{"verified": bool, "product_id": ..., "transaction_id": ..., "environment": ...,
+    "app_account_token": ...}`
     - 환불·회수된 거래는 `{"verified": False, "revoked": True, ...}` (F7).
     - Apple 쪽 일시 오류는 `{"verified": False, "transient": True}` → 결제 API가 503으로 안내한다(F8).
+    - `app_account_token`은 Apple이 서명한 거래의 `appAccountToken`(결제를 시작한 계정의 UUID)이다.
+      예전에 산 결제처럼 값이 없으면 `None`이다.
     """
     transaction_id = _transaction_id_from(receipt)
     if not transaction_id:
@@ -245,6 +248,7 @@ def verify_transaction(receipt: str, product_id: str | None = None) -> dict[str,
         return {"verified": False, "transient": True, "reason": "store_unavailable"}
     if not info:
         return {"verified": False}
+    account_token = str(info.get("appAccountToken") or "").strip().lower() or None
     # 환불·회수된 비소모품은 혜택을 유지하지 않는다.
     if info.get("revocationDate") not in (None, "", 0):
         return {
@@ -253,6 +257,7 @@ def verify_transaction(receipt: str, product_id: str | None = None) -> dict[str,
             "product_id": info.get("productId"),
             "transaction_id": str(info.get("transactionId") or transaction_id),
             "environment": str(info.get("environment") or environment()),
+            "app_account_token": account_token,
         }
     if info.get("bundleId") and info["bundleId"] != bundle_id():
         return {"verified": False}
@@ -267,6 +272,7 @@ def verify_transaction(receipt: str, product_id: str | None = None) -> dict[str,
         "product_id": info.get("productId"),
         "transaction_id": str(info.get("transactionId") or transaction_id),
         "environment": str(info.get("environment") or environment()),
+        "app_account_token": account_token,
     }
 
 
