@@ -1882,7 +1882,7 @@ ame_hint`만 쓴다(오프라인 폴백).
     if engine is None and not vision_used:
         warnings.append(capture.OCR_UNAVAILABLE_HINT)
     found = sum(1 for item in items if item["has_name"])
-    return {
+    body: dict[str, Any] = {
         "provider": "openai_vision" if vision_used else (engine or "offline_rules"),
         "ocr_available": engine is not None,
         "count": len(items),
@@ -1890,6 +1890,12 @@ ame_hint`만 쓴다(오프라인 폴백).
         "items": items,
         "warnings": list(dict.fromkeys(warnings)),
     }
+    # AI 일일 한도에 막힌 캡처가 있으면 빈 카드로 덮지 않고 한도 신호를 함께 돌려준다.
+    # (앱은 이 신호로 AiQuotaSheet를 띄우고, AI 없이 읽은 카드는 그대로 보여 준다.)
+    ai_limit = getattr(items, "ai_limit", None)
+    if ai_limit:
+        body["ai_limit"] = ai_limit
+    return body
 
 
 @app.post("/api/places/batch", status_code=201, tags=["captures"])

@@ -1303,6 +1303,27 @@ curl "http://127.0.0.1:8000/api/places/nearby?lat=37.5445&lng=127.0557&radius_m=
 `text_source` ∈ `text_hint | vision | ocr | none`, `provider` ∈ `openai_vision | tesseract | offline_rules`.
 비전이 동네·메뉴만 읽고 상호명을 못 읽으면 `name: null`로 두고 앱의 확인 카드가 채운다.
 
+**AI 일일 한도에 막혔을 때**(429 `ai_daily_limit_reached`):
+
+- 한도 신호를 빈 카드로 덮지 않고 응답의 `ai_limit`에 담아 돌려준다(앱은 이 값으로 `AiQuotaSheet`를 띄운다).
+
+```json
+{
+  "count": 2, "named_count": 1,
+  "items": [
+    { "index": 0, "has_name": false, "ai_limited": true,
+      "warnings": ["오늘 무료 AI 읽기 횟수를 다 써서 이 캡처는 AI로 읽지 못했어요. 상호명을 넣으면 사진과 함께 저장돼요."] },
+    { "index": 1, "has_name": true, "draft": { "name": "어니언 성수", "…": "…" } }
+  ],
+  "ai_limit": { "code": "ai_daily_limit_reached", "remaining": 0,
+               "resets_at": "2026-12-08T00:00:00+09:00", "message": "오늘 무료 AI 분석을 다 썼어요. …" }
+}
+```
+
+- AI가 필요 없는 캡처(붙인 글자·상호명만으로 확실한 캡처)는 한도와 상관없이 그대로 읽힌다.
+- 한도에 막힌 캡처는 AI 없이(붙인 글자·상호명만으로) 한 번 더 읽어 만들 수 있는 카드는 남긴다(`ai_limited: true`).
+- 한 장의 일반 오류(비전 타임아웃 등)도 그 카드만 빈 후보로 두고 나머지 결과는 그대로 돌려준다(부분 성공).
+
 ### `POST /api/places/batch` → 201
 
 ```json

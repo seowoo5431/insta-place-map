@@ -38,6 +38,41 @@ CAPTURE_MAX_WORKERS = 5
 OCR_UNAVAILABLE_HINT = (
     "이 환경에서는 캡처의 글자를 읽지 못했어요. 카드에서 상호명을 넣으면 사진과 함께 저장돼요."
 )
+# 오늘 무료 AI 횟수를 다 써서 이 캡처만 AI로 읽지 못했다(붙인 글자·상호명만으로 카드를 만들었다).
+AI_LIMIT_HINT = (
+    "오늘 무료 AI 읽기 횟수를 다 써서 이 캡처는 AI로 읽지 못했어요. 상호명을 넣으면 사진과 함께 저장돼요."
+)
+
+
+def is_ai_limit_error(exc: BaseException) -> bool:
+    """AI 일일 한도(429 `ai_daily_limit_reached`) 오류인지.
+
+    `billing.AIQuotaExceeded`를 직접 import 하지 않고 속성으로 판별한다(서비스 사이 결합을
+    줄이고, 테스트가 같은 모양의 오류를 흉내 내도 그대로 동작하게).
+    """
+    return getattr(exc, "status_code", None) == 429 and getattr(exc, "code", None) == "ai_daily_limit_reached"
+
+
+def ai_limit_payload(exc: BaseException) -> dict[str, Any]:
+    """한도 오류를 앱이 읽을 수 있는 값으로 바꾼다(`code`·`message` + 남은 횟수·리셋 시각)."""
+    payload: dict[str, Any] = {
+        "code": getattr(exc, "code", None) or "ai_daily_limit_reached",
+        "message": getattr(exc, "message", None) or "",
+    }
+    extra = getattr(exc, "extra", None)
+    if isinstance(extra, dict):
+        payload.update({key: value for key, value in extra.items() if value is not None})
+    return payload
+
+
+class CaptureBatchItems(list):
+    """캡처 여러 장의 결과(입력 순서). list라 기존 코드가 그대로 쓸 수 있다.
+
+    `ai_limit`이 있으면 이번 배치에서 AI 한도에 막혀 일부 캡처를 AI로 읽지 못한 것이다
+    (AI 없이 만들 수 있는 카드는 그대로 돌려준다).
+    """
+
+    ai_limit: dict[str, Any] | None = None
 
 
 def _ocr_allowed() -> bool:
@@ -133,22 +168,64 @@ def extract_capture_batch(
     engine: str | None = None,
     before_ai: Callable[[], None] | None = None,
     max_workers: int | None = None,
-) -> list[dict[str, Any]]:
+) -> CaptureBatchItems:
     """캡처 여러 장을 병렬로 읽는다(입력 순서 유지).
 
     `captures`의 각 항목: `{"index", "raw", "mime", "text_hint", "name_hint"}`.
     한 장이 오류로 끝나도 예외 대신 그 카드만 빈 후보가 되도록 `extract_capture`가 맡는다.
+
+    **AI 일일 한도는 카드로 덮지 않는다.** 한도에 막힌 캡처가 있으면 그 캡처만 AI 없이
+    (붙인 글자·상호명만으로) 다시 읽어 카드를 채우고, 결과 목록의 `ai_limit`에 한도 신호를
+    담아 돌려준다. 앱은 이 신호로 기존 `AiQuotaSheet`(광고 보고 +5회 / 광고 제거)를 띄운다.
+    AI가 필요 없는 캡처는 한도와 상관없이 그대로 읽힌다.
     """
     jobs = list(captures)
-    if len(jobs) <= 1:
-        return [_extract_one(job, engine, before_ai) for job in jobs]
+    if not jobs:
+        return CaptureBatchItems()
     workers = max(1, min(len(jobs), max_workers or CAPTURE_MAX_WORKERS))
+
+    def read(job: dict[str, Any]) -> dict[str, Any] | BaseException:
+        try:
+            return _extract_one(job, engine, before_ai)
+        except Exception as exc:  # 한도만 따로 걷어 낸다(나머지 오류는 _extract_one이 카드로 바꾼다).
+            if is_ai_limit_error(exc):
+                return exc
+            raise
+
+    def read_without_ai(job: dict[str, Any]) -> dict[str, Any]:
+        return _extract_one(job, engine, None, allow_ai=False)
+
     with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="pinmap-capture") as pool:
-        return list(pool.map(lambda job: _extract_one(job, engine, before_ai), jobs))
+        outcomes = list(pool.map(read, jobs))
+
+    blocked = [position for position, outcome in enumerate(outcomes) if isinstance(outcome, BaseException)]
+    ai_limit: dict[str, Any] | None = None
+    if blocked:
+        first = outcomes[blocked[0]]
+        ai_limit = ai_limit_payload(first) if isinstance(first, BaseException) else None
+        # 한도에 막힌 캡처도 AI 없이 만들 수 있는 만큼은 카드로 돌려준다(부분 성공).
+        retry_jobs = [jobs[position] for position in blocked]
+        with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="pinmap-capture") as pool:
+            retried = list(pool.map(read_without_ai, retry_jobs))
+        for position, item in zip(blocked, retried, strict=True):
+            item["ai_limited"] = True
+            warnings = list(item.get("warnings") or [])
+            if AI_LIMIT_HINT not in warnings:
+                warnings.append(AI_LIMIT_HINT)
+            item["warnings"] = warnings
+            outcomes[position] = item
+
+    items = CaptureBatchItems(outcomes)
+    items.ai_limit = ai_limit
+    return items
 
 
 def _extract_one(
-    job: dict[str, Any], engine: str | None, before_ai: Callable[[], None] | None
+    job: dict[str, Any],
+    engine: str | None,
+    before_ai: Callable[[], None] | None,
+    *,
+    allow_ai: bool = True,
 ) -> dict[str, Any]:
     try:
         return extract_capture(
@@ -159,8 +236,12 @@ def _extract_one(
             engine=engine,
             mime=job.get("mime"),
             before_ai=before_ai,
+            allow_ai=allow_ai,
         )
-    except Exception:
+    except Exception as exc:
+        # AI 한도는 카드로 덮지 않는다(앱이 광고·광고 제거 시트를 띄울 수 있게 배치까지 올린다).
+        if is_ai_limit_error(exc):
+            raise
         # 한 장이 실패해도 나머지 캡처는 그대로 카드가 된다(부분 성공).
         LOGGER.exception("capture extraction failed")
         empty = _draft_from_text(None, None)
@@ -186,9 +267,14 @@ def extract_capture(
     engine: str | None = None,
     mime: str | None = None,
     allow_network: bool | None = None,
+    allow_ai: bool = True,
     before_ai: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
-    """캡처 한 장 → 후보 카드. `index`는 고른 순서(0부터)."""
+    """캡처 한 장 → 후보 카드. `index`는 고른 순서(0부터).
+
+    `allow_ai=False`면 OpenAI(비전·보완)를 부르지 않고 붙인 글자·상호명·OCR만으로 만든다
+    (AI 일일 한도에 막힌 캡처를 카드로 살려 낼 때).
+    """
     # 줄바꿈은 남긴다(📍 마커 줄과 주소 줄이 한 줄로 붙으면 이름·주소를 함께 잡는다).
     hint_text = "\n".join(line.strip() for line in (text_hint or "").splitlines() if line.strip())
     hint_text = hint_text[:TEXT_HINT_MAX] or None
@@ -199,7 +285,7 @@ def extract_capture(
         source = "text_hint"
     else:
         # `text_hint`가 없으면 비전으로 화면 글자를 읽는다(키·네트워크가 있을 때만).
-        if ai_extractor.available(allow_network):
+        if allow_ai and ai_extractor.available(allow_network):
             if before_ai is not None:
                 before_ai()
             vision_fields = ai_extractor.extract_fields_from_image(
@@ -214,7 +300,11 @@ def extract_capture(
 
     # 비전이 이미 읽었으면 extractor가 AI를 또 부르지 않게 한다(비용 0).
     built = _draft_from_text(
-        hint_text, name_hint, allow_network=allow_network, allow_ai=vision_fields is None, before_ai=before_ai
+        hint_text,
+        name_hint,
+        allow_network=allow_network,
+        allow_ai=allow_ai and vision_fields is None,
+        before_ai=before_ai,
     )
     draft = built["draft"]
     if vision_fields:
