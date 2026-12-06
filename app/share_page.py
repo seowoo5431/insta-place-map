@@ -43,6 +43,26 @@ def og_image_url(base_url: str) -> str:
     return absolute_url(base_url, OG_IMAGE_PATH)
 
 
+def place_url(base_url: str, slug: str) -> str:
+    return f"{base_url.rstrip('/')}/p/{slug}"
+
+
+def place_card_url(base_url: str, slug: str) -> str:
+    """동적 OG 카드(1200×630). 서버가 그린다(#22)."""
+    return absolute_url(base_url, f"/og/place/{slug}/card.png")
+
+
+def place_story_url(base_url: str, slug: str) -> str:
+    """인스타 스토리 카드(1080×1920, #21)."""
+    return absolute_url(base_url, f"/og/place/{slug}/story.png")
+
+
+def collection_card_url(base_url: str, slug: str) -> str:
+    return absolute_url(base_url, f"/og/collection/{slug}/card.png")
+
+
+
+
 def og_title(collection: dict[str, Any], place_count: int) -> str:
     """카카오톡 카드 제목: 코스 이름 + 장소 수."""
     title = (collection.get("title") or "공유된 지도").strip()
@@ -103,12 +123,13 @@ def render_share_page(
     *,
     base_url: str,
     include_notes: bool,
+    image_url: str | None = None,
 ) -> str:
     slug = str(collection["slug"])
     title = og_title(collection, len(items))
     description = og_description(collection, items)
     page_url = share_url(base_url, slug)
-    image_url = og_image_url(base_url)
+    image_url = image_url or og_image_url(base_url)
     icon_url = absolute_url(base_url, ICON_PATH)
     touch_icon_url = absolute_url(base_url, APPLE_TOUCH_ICON_PATH)
     subtitle = " · ".join(
@@ -453,6 +474,119 @@ def render_share_page(
       }});
     }})();
   </script>
+</body>
+</html>
+"""
+
+
+def _place_meta(share: dict[str, Any]) -> str:
+    return " · ".join(
+        str(value)
+        for value in (
+            share.get("region"),
+            share.get("category"),
+            "다녀옴" if share.get("visited") else None,
+        )
+        if value
+    )
+
+
+def render_place_page(share: dict[str, Any], *, base_url: str, photo_ids: list[str] | None = None) -> str:
+    """장소 1곳 공유 페이지(#20). 앱이 없어도 이름·위치·메뉴를 보고, 앱으로 열 수 있다."""
+    slug = str(share["slug"])
+    name = str(share.get("name") or "공유된 장소")
+    page_url = place_url(base_url, slug)
+    image_url = place_card_url(base_url, slug)
+    icon_url = absolute_url(base_url, ICON_PATH)
+    meta = _place_meta(share)
+    menus = "".join(
+        f'<li><span>{html.escape(str(menu.get("name") or ""))}</span>'
+        + (f'<b>{int(menu["price"]):,}원</b>' if isinstance(menu.get("price"), int) else "")
+        + "</li>"
+        for menu in (share.get("menus") or [])[:5]
+        if isinstance(menu, dict) and menu.get("name")
+    )
+    tags = "".join(f'<span class="tag">{html.escape(str(tag))}</span>' for tag in (share.get("tags") or [])[:5])
+    summary = html.escape(str(share.get("summary") or "")).strip()
+    note = html.escape(str(share.get("note") or "")).strip() if share.get("include_notes") else ""
+    photo_id = photo_ids[0] if photo_ids else None
+    photo = (
+        f'<img class="hero-img" src="{html.escape(absolute_url(base_url, f"/api/photos/{photo_id}?w=800"))}" alt="" />'
+        if photo_id
+        else '<div class="hero-img hero-empty" aria-hidden="true"></div>'
+    )
+    maps = ""
+    lat, lng = share.get("lat"), share.get("lng")
+    if lat is not None and lng is not None:
+        maps = (
+            f'<a class="ghost" href="https://map.kakao.com/link/map/{html.escape(name)}, {lat}, {lng}" '
+            'rel="noopener">지도에서 보기</a>'
+        )
+    return f"""<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="{THEME_COLOR}" />
+  <meta name="robots" content="noindex, follow" />
+  <title>{html.escape(name)} · {SITE_NAME}</title>
+  <meta name="description" content="{html.escape((summary or meta or name) + ' | ' + SITE_TAGLINE)}" />
+  <meta property="og:type" content="place" />
+  <meta property="og:site_name" content="{SITE_NAME}" />
+  <meta property="og:title" content="{html.escape(name)}" />
+  <meta property="og:description" content="{html.escape(meta + (' | ' + summary if summary else ''))}" />
+  <meta property="og:image" content="{html.escape(image_url)}" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:url" content="{html.escape(page_url)}" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="{html.escape(name)}" />
+  <meta name="twitter:image" content="{html.escape(image_url)}" />
+  <link rel="icon" href="{html.escape(icon_url)}" />
+  <style>
+    :root {{ --ink: #17181C; --ink-2: #4B5058; --muted: #858B94; --line: #EAECEF; --peanut: #E08E45;
+      --peanut-soft: #FFF4E8; --coral: #FF6B57; --coral-soft: #FFEFEC; }}
+    * {{ box-sizing: border-box; }}
+    body {{ margin: 0; background: #FFFFFF; color: var(--ink); line-height: 1.55;
+      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Malgun Gothic", sans-serif; }}
+    .page {{ max-width: 560px; margin: 0 auto; padding: 16px 18px 96px; }}
+    .brand {{ display: inline-flex; align-items: center; gap: 8px; font-weight: 800; font-size: 17px; }}
+    .brand img {{ width: 28px; height: 28px; border-radius: 8px; }}
+    .hero-img {{ width: 100%; height: 220px; object-fit: cover; border-radius: 20px; margin: 14px 0 18px; }}
+    .hero-empty {{ background: linear-gradient(135deg, #FFF4E8, #FFEFEC); }}
+    h1 {{ font-size: 24px; margin: 0 0 6px; letter-spacing: -0.02em; }}
+    .meta {{ color: var(--muted); font-size: 13.5px; margin: 0 0 14px; }}
+    .summary {{ font-size: 15px; color: var(--ink-2); margin: 0 0 14px; }}
+    .tags {{ display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }}
+    .tag {{ background: var(--peanut-soft); color: #C4732C; font-size: 12px; font-weight: 700; padding: 5px 10px; border-radius: 999px; }}
+    .card {{ background: #F5F6F8; border-radius: 18px; padding: 16px 18px; margin-bottom: 14px; }}
+    .card h2 {{ font-size: 13px; color: var(--muted); margin: 0 0 8px; font-weight: 700; }}
+    ul {{ list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }}
+    li {{ display: flex; justify-content: space-between; font-size: 14.5px; }}
+    .note {{ background: var(--coral-soft); border-radius: 14px; padding: 12px 14px; font-size: 14px; color: #5a2a22; }}
+    .actions {{ display: flex; gap: 10px; margin-top: 18px; }}
+    a.primary, a.ghost {{ flex: 1; text-align: center; text-decoration: none; padding: 14px; border-radius: 14px; font-weight: 800; font-size: 15px; }}
+    a.primary {{ background: var(--coral); color: #fff; }}
+    a.ghost {{ background: #F5F6F8; color: var(--ink); }}
+    .hint {{ color: var(--muted); font-size: 12px; margin-top: 12px; text-align: center; }}
+  </style>
+</head>
+<body>
+  <div class="page">
+    <div class="brand"><img src="{html.escape(icon_url)}" alt="" />{SITE_NAME}</div>
+    {photo}
+    <h1>{html.escape(name)}</h1>
+    <p class="meta">{html.escape(meta)}</p>
+    {f'<p class="summary">{summary}</p>' if summary else ''}
+    {f'<div class="tags">{tags}</div>' if tags else ''}
+    {f'<div class="card"><h2>메뉴</h2><ul>{menus}</ul></div>' if menus else ''}
+    {f'<div class="note">📝 {note}</div>' if note else ''}
+    <div class="actions">
+      <a class="primary" href="pinmap://p/{html.escape(slug)}">땅콩에서 열기</a>
+      {maps}
+    </div>
+    <p class="hint">마음에 드는 곳은 내 땅콩 지도에 담아 두세요</p>
+  </div>
 </body>
 </html>
 """

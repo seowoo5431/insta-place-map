@@ -56,6 +56,7 @@ from .models import (
     PlaceIdsBulkRequest,
     PlaceIdsRequest,
     PlacePhotoCreate,
+    PlaceShareCreate,
     PlaceUpdate,
     QuickLoginRequest,
     RankingSaveRequest,
@@ -70,14 +71,17 @@ from .services import (
     analysis_push,
     app_store,
     billing,
+    calendar_ics,
     capture,
     categories,
     content_filter,
     course_recommender,
+    discovery,
     extractor,
     geo,
     geocode,
     map_links,
+    menu_search,
     nearby_events,
     party_match,
     photo_thumbs,
@@ -87,6 +91,7 @@ from .services import (
     ranking_seed,
     recommender,
     route_planner,
+    share_cards,
     tour_api,
     venue_hours,
     venue_menus,
@@ -721,6 +726,13 @@ def list_places(
         description="지도 보이는 영역 `서,남,동,북`(경도·위도). 이 지역 재검색(#6)",
     ),
     count_only: bool = Query(default=False, description="개수만(지도 배지). items 는 빈 배열"),
+    max_price: int | None = Query(
+        default=None, ge=0, le=1_000_000, description="메뉴 가격 상한(원). 예: 10000 → 1만원 이하 메뉴가 있는 곳"
+    ),
+    price_filter: str | None = Query(
+        default=None, max_length=20, description="가격 칩 키(under_5000·under_10000·under_20000·under_30000)"
+    ),
+    menu_only: bool = Query(default=False, description="`q`가 메뉴 이름에 걸린 곳만(메뉴 검색, #55)"),
 ) -> dict[str, Any]:
     """내 장소 목록. `q`는 이름·동네·주소·메모·AI 요약·태그·원본 링크·세부 업종을 한 번에 찾는다.
 
@@ -741,7 +753,24 @@ def list_places(
         tag=tag, status=status, category=category, sub_category=sub_category,
         region=region, q=q, owner_id=ctx.owner_id, bbox=bounds,
     )
+    # 메뉴·가격 필터(#55): 메뉴 가격은 JSON 안에 있어 SQL 로 거르지 않고 파이썬에서 거른다.
+    chip_max, chip_min, price_label = menu_search.resolve_price_filter(price_filter)
+    price_max = max_price if max_price is not None else chip_max
+    price_min = chip_min
+    price_active = price_max is not None or price_min is not None
+    if price_label:
+        filters["price"] = price_label
     matched = db.count_places(**base)
+    filtered_items: list[dict[str, Any]] | None = None
+    if price_active or menu_only:
+        filtered_items = db.list_places(**base, sort="recent", limit=None)
+        if price_active:
+            filtered_items = menu_search.filter_places(
+                filtered_items, max_price=price_max, min_price_value=price_min
+            )
+        if menu_only and q:
+            filtered_items = [item for item in filtered_items if menu_search.matching_menus(item, q, limit=1)]
+        matched = len(filtered_items)
     region_label: str | None = None
 
     if count_only:
@@ -753,6 +782,54 @@ def list_places(
         }
         if offset is not None:
             result["next_offset"] = None
+        return result
+
+    start = offset or 0
+    if filtered_items is not None:
+        # 가격·메뉴 필터가 걸린 목록: 정렬은 파이썬에서, 페이지는 여기서 자른다.
+        ordered_items = list(filtered_items)
+        if sort == "near":
+            if lat is None or lng is None:
+                raise api_error(400, "no_location", "가까운 순으로 보려면 현재 위치나 지도 중심 좌표가 필요해요.")
+            measured = [
+                (geo.distance_meters(lat, lng, item["lat"], item["lng"]), item)
+                for item in ordered_items
+                if item.get("lat") is not None and item.get("lng") is not None
+            ]
+            measured.sort(key=lambda pair: pair[0])
+            without = [item for item in ordered_items if item.get("lat") is None or item.get("lng") is None]
+            ordered_items = [pair[1] for pair in measured] + without
+            distances = {item["id"]: distance for distance, item in measured}
+        elif sort == "name":
+            ordered_items.sort(key=lambda item: str(item.get("name") or "").lower())
+            distances = {}
+        elif sort == "rating":
+            ordered_items.sort(key=lambda item: (-int(item.get("rating") or 0), str(item.get("created_at") or "")))
+            distances = {}
+        else:
+            ordered_items.sort(key=lambda item: str(item.get("created_at") or ""), reverse=True)
+            distances = {}
+        page = ordered_items[start:start + limit]
+        photos = db.photos_for_places([item["id"] for item in page])
+        views = []
+        for item in page:
+            view = place_view(item, photos.get(item["id"], []))
+            if q:
+                view["menu_matches"] = menu_search.matching_menus(item, q)
+            distance = distances.get(item["id"])
+            view["distance_m"] = int(round(distance)) if distance is not None else None
+            view["distance_label"] = geo.distance_label(distance) if distance is not None else None
+            view["menu_min_price"] = menu_search.min_price(item)
+            view["menu_min_price_label"] = menu_search.format_price(view["menu_min_price"])
+            views.append(view)
+        if bounds is not None:
+            region_label = _region_label(page)
+        result = {
+            "items": views, "total": len(views), "matched": matched,
+            "region_label": region_label, "filters": filters,
+        }
+        if offset is not None:
+            result["next_offset"] = start + limit if len(ordered_items) > start + limit else None
         return result
 
     if sort == "near":
@@ -804,8 +881,15 @@ def list_places(
     photos = db.photos_for_places([item["id"] for item in items])
     if bounds is not None:
         region_label = _region_label(items)
+    views = []
+    for item in items:
+        view = place_view(item, photos.get(item["id"], []))
+        if q:
+            # 메뉴 검색(#55): 어떤 메뉴가 걸렸는지 함께 돌려줘 카드에서 강조한다.
+            view["menu_matches"] = menu_search.matching_menus(item, q)
+        views.append(view)
     result = {
-        "items": [place_view(item, photos.get(item["id"], [])) for item in items],
+        "items": views,
         "total": len(items),
         "matched": matched,
         "region_label": region_label,
@@ -1747,6 +1831,285 @@ def recommendations(
 
 
 # --------------------------------------------------------------------------- #
+# 나의 기록(3단계 #19) · 계절 테마(#29) · 발견 추천(#48) · 또 갈래요 취향(#57)
+# --------------------------------------------------------------------------- #
+def _month_now() -> int:
+    return date.today().month
+
+
+def _public_discovery_places(limit: int = 60) -> list[dict[str, Any]]:
+    """발견에 쓸 **공개** 장소. 여러 사람(2명 이상)이 담은 곳만, 없으면 에디터 후보."""
+    places: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    items = db.rankings(limit=limit * 2, period="all", min_users=discovery.DISCOVERY_MIN_SAVERS)
+    for item in items:
+        place = db.representative_place(item["key"])
+        if place is None or place["id"] in seen:
+            continue
+        seen.add(place["id"])
+        places.append({**place, "save_count": int(item.get("save_count") or 0), "key": item["key"]})
+        if len(places) >= limit:
+            return places
+    if ranking_seed.enabled():
+        for candidate in ranking_seed.build(limit):
+            if candidate["key"] in seen:
+                continue
+            seen.add(candidate["key"])
+            places.append(
+                {
+                    **candidate,
+                    "id": candidate["key"],
+                    "is_sample": False,
+                    "visited": False,
+                    "status": "before",
+                    "created_at": db.timestamp(),
+                }
+            )
+            if len(places) >= limit:
+                break
+    return places
+
+
+def _discovery_item(
+    place: dict[str, Any],
+    *,
+    reason: str,
+    source: str,
+    saved_keys: dict[str, str],
+) -> dict[str, Any]:
+    """발견 카드 한 건. `key`가 있으면 앱이 랭킹 1탭 담기(`/api/rankings/{key}/save`)를 쓴다."""
+    key = place.get("canonical_place_key") or place.get("key")
+    view = place_view(place)
+    view.update(
+        {
+            "id": view.get("id") or key,
+            "reason": reason,
+            "source": source,
+            "key": key,
+            "save_count": int(place.get("save_count") or 0),
+            "already_saved": bool(key and key in saved_keys),
+            "my_place_id": saved_keys.get(key) if key else None,
+        }
+    )
+    return view
+
+
+def _saved_keys(owner_id: str | None, places: list[dict[str, Any]]) -> dict[str, str]:
+    keys = [str(place.get("canonical_place_key") or place.get("key")) for place in places]
+    keys = [key for key in keys if key]
+    return db.saved_place_ids(keys, owner_id=owner_id)
+
+
+@app.get("/api/records", tags=["records"])
+def my_records(ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, Any]:
+    """나의 기록(#19): 저장·방문·또 갈래요 + 동네/카테고리/월별 분포 + 최근 방문."""
+    data = db.records(ctx.owner_id)
+    totals = data["totals"]
+    visits = [
+        {
+            "place": place_view(item),
+            "visited_at": item.get("visited_at"),
+            "visit_verdict": item.get("visit_verdict"),
+            "visit_note": item.get("visit_note"),
+        }
+        for item in data["recent_visits"]
+    ]
+    return {
+        **data,
+        "totals": {**totals, "again": totals.get("love", 0)},
+        "recent_visits": visits,
+        "share_text": (
+            f"땅콩 기록 · 저장 {totals.get('saved', 0)}곳 · 방문 {totals.get('visited', 0)}곳"
+            f" · 또 갈래요 {totals.get('love', 0)}곳"
+        ),
+    }
+
+
+@app.get("/api/themes", tags=["discover"])
+def list_themes(month: int | None = Query(default=None, ge=1, le=12)) -> dict[str, Any]:
+    """계절·큐레이션 테마(#29). 이번 달 테마가 앞에 온다."""
+    picked = month or _month_now()
+    return {"month": picked, "themes": discovery.themes_for_month(picked)}
+
+
+@app.get("/api/themes/{theme_id}", tags=["discover"])
+def get_theme(
+    theme_id: str,
+    ctx: Annotated[auth.AuthContext, Depends(auth_context)],
+    limit: int = Query(default=12, ge=1, le=30),
+) -> dict[str, Any]:
+    """테마 하나에 맞는 장소. 내 저장 장소를 먼저, 모자라면 공개 장소(여러 명이 담은 곳)로 채운다."""
+    theme = discovery.THEME_BY_ID.get(theme_id)
+    if theme is None:
+        raise api_error(404, "theme_not_found", "없는 테마예요.")
+    saved = db.list_places(limit=400, owner_id=ctx.owner_id, include_samples=False)
+    picked = discovery.theme_places(theme, saved, limit=limit)
+    saved_keys = _saved_keys(ctx.owner_id, picked)
+    items = [
+        {**_discovery_item(place, reason=f"{theme['title']} · 내 지도", source="saved", saved_keys=saved_keys),
+         "already_saved": True, "my_place_id": place["id"]}
+        for place in picked
+    ]
+    if len(items) < limit:
+        public = _public_discovery_places(80)
+        extra = discovery.theme_places(
+            theme, public, limit=limit - len(items), exclude_ids=[place["id"] for place in picked]
+        )
+        public_keys = _saved_keys(ctx.owner_id, extra)
+        items.extend(
+            _discovery_item(
+                place,
+                reason=f"{theme['title']} · {place.get('region') or '공개'}",
+                source="public",
+                saved_keys=public_keys,
+            )
+            for place in extra
+        )
+    return {
+        **discovery.theme_view(theme, seasonal=_month_now() in theme.get("months", ())),
+        "items": items,
+        "total": len(items),
+    }
+
+
+@app.get("/api/recommendations/taste", tags=["discover"])
+def taste_recommendations(
+    ctx: Annotated[auth.AuthContext, Depends(auth_context)],
+    limit: int = Query(default=6, ge=1, le=20),
+) -> dict[str, Any]:
+    """'또 갈래요' 취향으로 아직 안 가 본 곳을 다시 추천한다(#57)."""
+    places = db.list_places(limit=500, owner_id=ctx.owner_id, include_samples=False)
+    profile = discovery.taste_profile(places)
+    picked = discovery.recommend_by_taste(places, profile, limit=limit)
+    items = [
+        {**entry, "place": place_view(entry["place"])} for entry in picked
+    ]
+    if profile.get("loved_count") and len(items) < limit:
+        saved_keys = _saved_keys(ctx.owner_id, places)
+        public = [
+            {**place, "visited": False, "status": "before"}
+            for place in _public_discovery_places(80)
+            if place["id"] not in {item["place"]["id"] for item in items}
+            and not (place.get("canonical_place_key") and place["canonical_place_key"] in saved_keys)
+        ]
+        extra = discovery.recommend_by_taste(public, profile, limit=limit - len(items))
+        items.extend({**entry, "place": place_view(entry["place"])} for entry in extra)
+    return {
+        "profile": profile,
+        "items": items[:limit],
+        "total": len(items[:limit]),
+        "message": (
+            None
+            if profile.get("loved_count")
+            else "다녀온 곳에 '또 갈래요'를 남기면 취향에 맞는 새 곳을 골라 드려요."
+        ),
+    }
+
+
+@app.get("/api/discover", tags=["discover"])
+def discover_feed(
+    request: Request,
+    ctx: Annotated[auth.AuthContext, Depends(auth_context)],
+    lat: float | None = Query(default=None, ge=-90, le=90),
+    lng: float | None = Query(default=None, ge=-180, le=180),
+    limit: int = Query(default=6, ge=1, le=20),
+) -> dict[str, Any]:
+    """둘러보기 피드(#48·#50). 테마·핫플·새 곳·내 주변·또 갈래요·친구 지도를 한 번에 준다."""
+    if (lat is None) != (lng is None):
+        raise api_error(400, "no_location", "가까운 곳을 보려면 위도와 경도를 함께 보내 주세요.")
+    public = _public_discovery_places(80)
+    saved = db.list_places(limit=500, owner_id=ctx.owner_id, include_samples=False)
+    profile = discovery.taste_profile(saved)
+    saved_keys = _saved_keys(ctx.owner_id, public)
+
+    hot = [
+        _discovery_item(place, reason=discovery.discovery_reason("hot", place), source="public", saved_keys=saved_keys)
+        for place in public[:limit]
+    ]
+    fresh = sorted(public, key=lambda place: str(place.get("created_at") or ""), reverse=True)[:limit]
+    new_items = [
+        _discovery_item(place, reason=discovery.discovery_reason("new", place), source="public", saved_keys=saved_keys)
+        for place in fresh
+    ]
+    nearby: list[dict[str, Any]] = []
+    if lat is not None and lng is not None:
+        measured = [
+            (geo.distance_meters(lat, lng, place["lat"], place["lng"]), place)
+            for place in public
+            if place.get("lat") is not None and place.get("lng") is not None
+        ]
+        measured = [pair for pair in measured if pair[0] is not None and pair[0] <= 5000]
+        measured.sort(key=lambda pair: pair[0])
+        nearby_keys = _saved_keys(ctx.owner_id, [place for _, place in measured[:limit]])
+        for distance, place in measured[:limit]:
+            item = _discovery_item(
+                place, reason=discovery.discovery_reason("nearby", place), source="public", saved_keys=nearby_keys
+            )
+            item["distance_m"] = int(round(distance))
+            item["distance_label"] = geo.distance_label(distance)
+            nearby.append(item)
+
+    taste = discovery.recommend_by_taste(saved, profile, limit=limit)
+    taste_items = [{**entry, "place": place_view(entry["place"])} for entry in taste]
+
+    base_url = str(request.base_url)
+    friends = []
+    for collection in db.friend_collections(ctx.owner_id, limit=4):
+        friends.append(
+            {
+                "title": collection["title"],
+                "slug": collection["slug"],
+                "owner_name": collection.get("owner_name"),
+                "region": collection.get("region"),
+                "place_count": collection.get("place_count"),
+                "share_url": share_page.share_url(base_url, collection["slug"]),
+                "created_at": collection.get("created_at"),
+            }
+        )
+    return {
+        "themes": discovery.themes_for_month(_month_now())[:6],
+        "hot": hot,
+        "new": new_items,
+        "nearby": nearby,
+        "taste": taste_items,
+        "taste_profile": profile,
+        "friends": friends,
+        "friend_count": len(db.list_friends(ctx.owner_id)),
+        "generated_at": db.timestamp(),
+    }
+
+
+@app.get("/api/friends", tags=["friends"])
+def list_friends(ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, Any]:
+    """따라가는 사람들(#25). 이름·공개 지도 수·최신 공유 링크만."""
+    friends = db.list_friends(ctx.owner_id)
+    return {"items": friends, "total": len(friends)}
+
+
+@app.get("/api/friends/feed", tags=["friends"])
+def friends_feed(
+    ctx: Annotated[auth.AuthContext, Depends(auth_context)],
+    limit: int = Query(default=10, ge=1, le=30),
+) -> dict[str, Any]:
+    """친구들이 공개한 공유 지도(최신 순). 개인 장소·계정 정보는 담지 않는다."""
+    items = db.friend_collections(ctx.owner_id, limit=limit)
+    return {
+        "items": [
+            {
+                "title": item["title"],
+                "slug": item["slug"],
+                "owner_name": item.get("owner_name"),
+                "region": item.get("region"),
+                "place_count": item.get("place_count"),
+                "created_at": item.get("created_at"),
+            }
+            for item in items
+        ],
+        "total": len(items),
+    }
+
+
+# --------------------------------------------------------------------------- #
 # 랭킹 (여러 사용자의 저장 수 집계)
 # --------------------------------------------------------------------------- #
 RANKING_MIN_USERS_DEFAULT = 3
@@ -1969,6 +2332,7 @@ def shared_place_view(
     photos: list[dict[str, Any]] | None = None,
     like: dict[str, Any] | None = None,
     comments: list[dict[str, Any]] | None = None,
+    include_visits: bool = False,
 ) -> dict[str, Any]:
     """공유 페이지에 나가는 장소 정보. 메모·별점은 공유자가 허용했을 때만 담는다.
 
@@ -1995,6 +2359,8 @@ def shared_place_view(
         "my_place_id": my_place_id or None,
         "note": place["note"] if include_notes else None,
         "rating": place["rating"] if include_notes else None,
+        "visited": bool(place.get("visited")) if include_visits else None,
+        "visit_verdict": place.get("visit_verdict") if include_visits else None,
         "photos": photos or [],
         "photo_count": len(photos or []),
         "like_count": int((like or {}).get("like_count") or 0),
@@ -2022,6 +2388,7 @@ def _collection_summary(collection: dict[str, Any], base_url: str) -> dict[str, 
         "region": collection["region"],
         "place_count": collection["place_count"],
         "include_notes": collection["include_notes"],
+        "include_visits": bool(collection.get("include_visits")),
         "view_count": collection["view_count"],
         "clone_count": collection["clone_count"],
         "created_at": collection["created_at"],
@@ -2048,6 +2415,7 @@ def _collection_items(
             place,
             my_place_id=saved.get(place["canonical_place_key"]) if place.get("canonical_place_key") else None,
             include_notes=collection["include_notes"],
+            include_visits=bool(collection.get("include_visits")),
             photos=photos.get(place["id"], []),
             like=likes.get(place["id"]),
             comments=comments.get(place["id"], []),
@@ -2077,6 +2445,7 @@ def create_collection(
         description=payload.description,
         region=_collection_region(payload.region, places),
         include_notes=payload.include_notes,
+        include_visits=payload.include_visits,
     )
     base_url = str(request.base_url)
     return {
@@ -2115,6 +2484,9 @@ def get_collection(
     return {
         **_collection_summary(collection, str(request.base_url)),
         "items": _collection_items(collection, places, ctx.owner_id, viewer_key),
+        # '이 사람 지도 따라가기'(#25). 내 지도면 따라갈 수 없다.
+        "following": db.is_following(ctx.owner_id, collection.get("owner_id")),
+        "mine": bool(ctx.owner_id) and ctx.owner_id == collection.get("owner_id"),
     }
 
 
@@ -2189,6 +2561,240 @@ def web_clone_collection(slug: str) -> dict[str, Any]:
         "total": created + skipped,
         "message": message,
     }
+
+
+# --------------------------------------------------------------------------- #
+# 장소 1곳 공유(3단계 #20) · 동적 OG 카드(#22) · 스토리 카드(#21)
+# --------------------------------------------------------------------------- #
+def _place_share_view(share: dict[str, Any], base_url: str) -> dict[str, Any]:
+    """공유 장소 하나. 계정 id·다른 장소·방문 기록(허용 전)은 나가지 않는다."""
+    slug = str(share["slug"])
+    photos = db.photos_for_places([share["place_id"]]).get(share["place_id"], []) if share.get("place_id") else []
+    return {
+        "slug": slug,
+        "url": f"/p/{slug}",
+        "share_url": share_page.place_url(base_url, slug),
+        "deep_link": f"pinmap://p/{slug}",
+        "card_url": share_page.place_card_url(base_url, slug),
+        "story_url": share_page.place_story_url(base_url, slug),
+        "name": share["name"],
+        "region": share.get("region"),
+        "address": share.get("address"),
+        "category": share.get("category"),
+        "summary": share.get("summary"),
+        "tags": share.get("tags") or [],
+        "menus": share.get("menus") or [],
+        "lat": share.get("lat"),
+        "lng": share.get("lng"),
+        "has_coords": bool(share.get("has_coords")),
+        "coord_label": geocode.format_coord(share.get("lat"), share.get("lng")),
+        "note": share.get("note") if share.get("include_notes") else None,
+        "rating": share.get("rating") if share.get("include_notes") else 0,
+        "visited": bool(share.get("visited")) if share.get("include_visits") else None,
+        "visit_verdict": share.get("visit_verdict") if share.get("include_visits") else None,
+        "include_notes": bool(share.get("include_notes")),
+        "include_visits": bool(share.get("include_visits")),
+        "place_count": 1,
+        "view_count": int(share.get("view_count") or 0),
+        "created_at": share.get("created_at"),
+        "photo_ids": [photo["id"] for photo in photos[:3]],
+        "photo_count": len(photos),
+    }
+
+
+def _share_photo_bytes(place_id: str | None) -> bytes | None:
+    """OG 카드 배경으로 쓸 대표 사진(첫 장). 없으면 None → 기본 카드."""
+    if not place_id:
+        return None
+    try:
+        photos = db.photos_for_places([place_id]).get(place_id) or []
+        if not photos:
+            return None
+        photo = db.get_place_photo(photos[0]["id"])
+        if not photo:
+            return None
+        return base64.b64decode(photo["data_base64"])
+    except Exception:
+        return None
+
+
+def _og_response(data: bytes | None) -> Response:
+    """카드 PNG. 그리지 못하면 정적 브랜드 카드로 물러선다(미리보기가 비지 않게)."""
+    if not data:
+        return RedirectResponse("/static/og-share.png", status_code=307)
+    return Response(
+        content=data,
+        media_type="image/png",
+        headers={"Cache-Control": "public, max-age=3600", "X-Content-Type-Options": "nosniff"},
+    )
+
+
+@app.post("/api/places/{place_id}/share", status_code=201, tags=["share"])
+def share_place(
+    place_id: str,
+    request: Request,
+    ctx: Annotated[auth.AuthContext, Depends(auth_context)],
+    payload: PlaceShareCreate | None = None,
+) -> dict[str, Any]:
+    """장소 1곳 공유 링크를 만든다(#20). 같은 공개 범위로 다시 부르면 같은 링크."""
+    place = db.get_place(place_id, owner_id=ctx.owner_id)
+    if place is None:
+        raise api_error(404, "not_found", "공유할 장소를 찾지 못했어요.")
+    options = payload or PlaceShareCreate()
+    share = db.create_place_share(
+        owner_id=ctx.owner_id or "",
+        place=place,
+        include_notes=options.include_notes,
+        include_visits=options.include_visits,
+    )
+    return _place_share_view(share, str(request.base_url))
+
+
+@app.get("/api/shared-places/{slug}", tags=["share"])
+def get_shared_place(
+    slug: str,
+    request: Request,
+    ctx: Annotated[auth.AuthContext, Depends(optional_auth_context)],
+) -> dict[str, Any]:
+    """공유 장소 열람(로그인 없이). 남의 링크를 열면 열람 수만 올린다."""
+    share = db.get_place_share(slug)
+    if share is None:
+        raise api_error(404, "share_not_found", SHARE_NOT_FOUND_MESSAGE)
+    if ctx.owner_id != share.get("owner_id"):
+        db.increment_place_share(slug)
+        share["view_count"] = int(share.get("view_count") or 0) + 1
+    return _place_share_view(share, str(request.base_url))
+
+
+@app.delete("/api/shared-places/{slug}", tags=["share"])
+def delete_shared_place(slug: str, ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, Any]:
+    """공유 폐기(소유자만). 지운 링크는 곧바로 404가 된다."""
+    if not db.delete_place_share(slug, ctx.owner_id):
+        raise api_error(404, "share_not_found", SHARE_NOT_FOUND_MESSAGE)
+    return {"deleted": True, "slug": slug}
+
+
+@app.get("/p/{slug}", include_in_schema=False, response_class=HTMLResponse)
+def shared_place_page(slug: str, request: Request):
+    """장소 1곳 공유 웹 페이지. 카톡·인스타 미리보기에 그 장소 카드가 뜬다."""
+    share = db.get_place_share(slug)
+    if share is None:
+        return HTMLResponse(share_page.render_missing_page(str(request.base_url)), status_code=404)
+    db.increment_place_share(slug)
+    photos = db.photos_for_places([share["place_id"]]).get(share["place_id"], []) if share.get("place_id") else []
+    return HTMLResponse(
+        share_page.render_place_page(
+            share, base_url=str(request.base_url), photo_ids=[photo["id"] for photo in photos[:1]]
+        )
+    )
+
+
+@app.get("/og/place/{slug}/card.png", include_in_schema=False)
+def place_og_card(slug: str, request: Request) -> Response:
+    """장소 공유용 동적 OG 카드(1200×630)."""
+    share = db.get_place_share(slug)
+    if share is None:
+        return RedirectResponse("/static/og-share.png", status_code=307)
+    data = share_cards.render_og_card(
+        title=share["name"],
+        subtitle=" · ".join(str(value) for value in (share.get("region"), share.get("category")) if value),
+        place_names=[menu.get("name") for menu in (share.get("menus") or [])[:3] if isinstance(menu, dict)],
+        photo=_share_photo_bytes(share.get("place_id")),
+    )
+    return _og_response(data)
+
+
+@app.get("/og/place/{slug}/story.png", include_in_schema=False)
+def place_story_card(slug: str, request: Request) -> Response:
+    """인스타 스토리용 카드(1080×1920, #21). 앱은 이 주소를 그대로 공유한다."""
+    share = db.get_place_share(slug)
+    if share is None:
+        return RedirectResponse("/static/og-share.png", status_code=307)
+    data = share_cards.render_story_card(
+        title=share["name"],
+        subtitle=" · ".join(str(value) for value in (share.get("region"), share.get("category")) if value),
+        place_names=[menu.get("name") for menu in (share.get("menus") or [])[:4] if isinstance(menu, dict)],
+        photo=_share_photo_bytes(share.get("place_id")),
+    )
+    return _og_response(data)
+
+
+@app.get("/og/collection/{slug}/card.png", include_in_schema=False)
+def collection_og_card(slug: str, request: Request) -> Response:
+    """공유 코스용 동적 OG 카드(대표 사진 + 제목 + N곳, #22)."""
+    collection = db.get_shared_collection(slug)
+    if collection is None:
+        return RedirectResponse("/static/og-share.png", status_code=307)
+    places = db.collection_places(collection)
+    first_photo = _share_photo_bytes(places[0]["id"]) if places else None
+    data = share_cards.render_og_card(
+        title=collection["title"],
+        subtitle=" · ".join(str(value) for value in (collection.get("region"), f"{len(places)}곳") if value),
+        count=len(places),
+        place_names=[place["name"] for place in places[:3]],
+        photo=first_photo,
+    )
+    return _og_response(data)
+
+
+# --------------------------------------------------------------------------- #
+# 가벼운 친구(3단계 #25) — 공유 링크에서 '이 사람 지도 따라가기'
+# --------------------------------------------------------------------------- #
+@app.post("/api/collections/{slug}/follow", tags=["friends"])
+def follow_shared_map(slug: str, ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, Any]:
+    """공유 지도를 만든 사람을 따라간다(그 사람의 공개 공유만 새 소식으로 보인다)."""
+    collection = db.get_shared_collection(slug)
+    if collection is None:
+        raise api_error(404, "share_not_found", SHARE_NOT_FOUND_MESSAGE)
+    user = require_user(ctx)
+    owner = collection.get("owner_id")
+    if not owner:
+        raise api_error(400, "no_owner", "따라갈 수 있는 지도가 아니에요.")
+    if owner == user["id"]:
+        raise api_error(400, "self_follow", "내 지도는 이미 내 것이에요.")
+    followed = db.follow_user(user["id"], owner)
+    if not followed:
+        raise api_error(400, "follow_failed", "지금은 따라갈 수 없어요. 잠시 뒤 다시 시도해 주세요.")
+    return {
+        "following": True,
+        "name": db.collection_owner_name(owner),
+        "message": f"{db.collection_owner_name(owner) or '이 사람'}의 새 지도를 둘러보기에서 볼 수 있어요.",
+    }
+
+
+@app.delete("/api/collections/{slug}/follow", tags=["friends"])
+def unfollow_shared_map(slug: str, ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, Any]:
+    """따라가기를 그만둔다(상대의 지도는 그대로 남는다)."""
+    collection = db.get_shared_collection(slug)
+    if collection is None:
+        raise api_error(404, "share_not_found", SHARE_NOT_FOUND_MESSAGE)
+    user = require_user(ctx)
+    removed = db.unfollow_user(user["id"], collection.get("owner_id") or "")
+    return {"following": False, "removed": removed}
+
+
+# --------------------------------------------------------------------------- #
+# 약속을 캘린더로(3단계 #24)
+# --------------------------------------------------------------------------- #
+@app.get("/api/parties/{code}/calendar.ics", tags=["party"])
+def party_calendar_file(code: str, request: Request) -> Response:
+    """파티 약속을 .ics로 내려준다. 앱은 이 주소를 브라우저로 열어 캘린더 추가를 띄운다."""
+    party = _party_code_or_404(code)
+    body = calendar_ics.party_calendar(party, base_url=str(request.base_url))
+    if body is None:
+        raise api_error(
+            400,
+            "no_meet_date",
+            "만나는 날을 먼저 정해 주세요. 날짜를 고르면 캘린더에 추가할 수 있어요.",
+        )
+    return Response(
+        content=body,
+        media_type="text/calendar; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="{calendar_ics.calendar_filename(party)}"',
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 # 사용자 폴더와 공개 공유
@@ -2618,6 +3224,13 @@ def _party_detail(
     )
     return {
         **summary,
+        # 실시간 갱신(#23): 후보·투표·멤버·날짜가 바뀌면 값이 달라진다. 앱은 30초마다 비교만 한다.
+        "revision": ":".join([
+            db.party_revision(party["id"]),
+            str(party.get("meet_date") or ""),
+            str(party.get("end_date") or ""),
+            str(party.get("title") or ""),
+        ]),
         "photos": photos,
         "viewer": {
             "authenticated": bool(ctx.owner_id),
@@ -2923,11 +3536,14 @@ def shared_map_page(slug: str, request: Request):
         )
     places = db.collection_places(collection)
     db.increment_shared_collection(slug, "view_count")
+    base_url = str(request.base_url)
     html_body = share_page.render_share_page(
         collection,
         places,
-        base_url=str(request.base_url),
+        base_url=base_url,
         include_notes=collection["include_notes"],
+        # 코스마다 다른 미리보기 카드(#22). 그리지 못하면 정적 카드로 물러선다.
+        image_url=share_page.collection_card_url(base_url, slug),
     )
     return HTMLResponse(html_body)
 
