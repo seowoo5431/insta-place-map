@@ -35,7 +35,7 @@ services:
       - key: PINMAP_AFFILIATE_ENABLED
         value: "false" # 제휴 계약 전에는 링크를 만들지 않는다
       - key: PINMAP_ADMOB_ENABLED
-        value: "false" # 광고 SDK 를 붙인 빌드에서만 true
+        value: "true" # 2026-12-06 결정: 광고 제한 없이 켠다('광고 제거' 결제와 맞물림)
 
       # --- 데이터베이스 ------------------------------------------------------
       # Supabase → Project Settings → Database → Connection string (Session pooler, 포트 5432)
