@@ -154,6 +154,15 @@ CREATE TABLE IF NOT EXISTS ai_daily_usage (
     PRIMARY KEY (user_id, day)
 );
 
+CREATE TABLE IF NOT EXISTS ad_free_purchases (
+    transaction_id TEXT PRIMARY KEY,
+    user_id        TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    provider       TEXT NOT NULL DEFAULT 'apple',
+    product_id     TEXT,
+    created_at     TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ad_free_purchases_user ON ad_free_purchases(user_id);
+
 CREATE TABLE IF NOT EXISTS place_photos (
     id          TEXT PRIMARY KEY,
     place_id    TEXT NOT NULL,

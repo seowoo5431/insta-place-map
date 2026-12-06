@@ -233,6 +233,37 @@ async def _validation_error_handler(request: Request, exc: RequestValidationErro
     )
 
 
+# 공개(발견·테마·취향 추천)에 나가도 되는 장소 필드만 모은 화이트리스트.
+# 다른 사람의 메모·별점·방문 이력·붙여넣은 원문·사진은 여기에 없다(프라이버시 감사 2026-12-06).
+PUBLIC_PLACE_FIELDS = (
+    "id", "name", "region", "address", "category", "sub_category", "summary", "tags",
+    "lat", "lng", "coord_accuracy", "station", "source_platform", "canonical_place_key",
+    "is_sample", "created_at", "updated_at",
+)
+
+
+def public_place_view(place: dict[str, Any]) -> dict[str, Any]:
+    """발견·추천 카드용 **공개** 장소. 남의 개인 기록은 하나도 담지 않는다.
+
+    `place_view`는 소유자 화면(내 지도·상세)에서 메모·별점·방문 기록·사진을 그대로 내보내므로
+    공개 피드에는 쓰지 않는다. 여기서는 이름·주소·카테고리·요약·태그·좌표 같은
+    "가게 정보"만 담고, 사진은 빈 목록으로 둔다(사진 id가 새면 픽셀까지 열렸다).
+    """
+    view: dict[str, Any] = {key: place.get(key) for key in PUBLIC_PLACE_FIELDS}
+    view["menus"] = extractor.stored_post_menus(place)
+    if not view["menus"]:
+        public_menu = venue_menus.public_menu(place)
+        if public_menu:
+            view["menus"], view["menu_source"] = public_menu
+    view["has_coords"] = place.get("lat") is not None and place.get("lng") is not None
+    view["coord_label"] = geocode.format_coord(place.get("lat"), place.get("lng"))
+    view["route_links"] = map_links.route_links(place.get("name"), place.get("lat"), place.get("lng"))
+    # 발견 카드는 사진을 쓰지 않는다(남의 사진·사진 설명 비공개). 빈 목록으로 키만 맞춘다.
+    view["photos"] = []
+    view["photo_count"] = 0
+    return view
+
+
 def place_view(
     place: dict[str, Any],
     photos: list[dict[str, Any]] | None = None,
@@ -1331,6 +1362,7 @@ def batch_opening_hours(
 
     - 장소마다 따로 부르면 Google 한도(분당 30회)에 걸리므로 앱이 목록 단위로 묶어 부른다.
     - 6시간 캐시에 있는 장소는 제공처를 부르지 않는다(한도에도 세지 않는다).
+    - 한도는 **요청 한 번에 한 번만** 센다. 예전에는 미캐시 장소마다 세서 21곳부터 429가 났다.
     - 키가 없으면 `available: false` — 앱은 필터를 끄고 이유를 한 줄로 알린다.
     """
     response.headers["Cache-Control"] = "private, no-store"
@@ -1338,13 +1370,19 @@ def batch_opening_hours(
     if not key:
         return {"available": False, "items": {}}
     items: dict[str, Any] = {}
+    places: list[dict[str, Any]] = []
+    uncached = False
     for place_id in dict.fromkeys(payload.place_ids):
         place = db.get_place(place_id, owner_id=ctx.owner_id)
         if place is None:
             continue
-        if not venue_hours.is_cached(place):
-            _rate_limit("venue_hours_batch", owner_id=ctx.owner_id)
-        items[place_id] = venue_hours.lookup_hours(place, key)
+        places.append(place)
+        uncached = uncached or not venue_hours.is_cached(place)
+    # 제공처를 실제로 부르는 요청만 1회로 센다(장소 수와 무관).
+    if uncached:
+        _rate_limit("venue_hours_batch", owner_id=ctx.owner_id)
+    for place in places:
+        items[place["id"]] = venue_hours.lookup_hours(place, key)
     return {"available": True, "items": items}
 
 
@@ -1569,14 +1607,29 @@ def add_place_photo(
 
 
 @app.get("/api/photos/{photo_id}", tags=["photos"])
-def get_place_photo(photo_id: str, w: str | None = Query(default=None, max_length=8)) -> Response:
-    """사진. 사진 id(24자 hex)를 아는 사람만 열 수 있다(공유 지도와 같은 방식).
+def get_place_photo(
+    photo_id: str,
+    ctx: Annotated[auth.AuthContext, Depends(optional_auth_context)],
+    w: str | None = Query(default=None, max_length=8),
+    s: str | None = Query(default=None, max_length=64, description="우리 API가 사진 주소에 붙여 준 서명"),
+) -> Response:
+    """사진. **볼 수 있는 사람만** 연다(프라이버시 감사 2026-12-06).
 
-    `?w=200` 처럼 폭을 주면 카드용 썸네일을 돌려준다(원본은 상세 화면에서 폭 없이).
-    잘못된 폭은 422 대신 원본으로 답한다 — 사진 주소가 오래 캐시돼 있어도 사진은 보여야 한다.
+    - 올린 사람·장소 주인
+    - 지금 공개 링크(장소 1곳 공유·공유 지도·공유 폴더)로 나간 장소의 사진
+    - 그 장소가 후보로 올라간 파티의 멤버
+
+    사진 id(24자 hex)만 아는 것으로는 열리지 않는다. `?w=200` 처럼 폭을 주면 카드용
+    썸네일을 돌려준다(원본은 상세 화면에서 폭 없이). 잘못된 폭은 422 대신 원본으로 답한다.
     """
     photo = db.get_place_photo(photo_id)
     if photo is None:
+        raise api_error(404, "not_found", "사진을 찾을 수 없습니다.")
+    # 서명이 붙은 주소(우리 응답이 발급)나, 이 사진을 볼 수 있는 사람만 연다.
+    if not auth.photo_signature_valid(photo_id, s) and not db.can_view_place_photo(
+        photo, ctx.owner_id if ctx else None
+    ):
+        # 있는지 없는지도 알려 주지 않는다(남의 사진 탐색 방지).
         raise api_error(404, "not_found", "사진을 찾을 수 없습니다.")
     try:
         raw = base64.b64decode(photo["data_base64"])
@@ -1980,10 +2033,15 @@ def _discovery_item(
     reason: str,
     source: str,
     saved_keys: dict[str, str],
+    own: bool = False,
 ) -> dict[str, Any]:
-    """발견 카드 한 건. `key`가 있으면 앱이 랭킹 1탭 담기(`/api/rankings/{key}/save`)를 쓴다."""
+    """발견 카드 한 건. `key`가 있으면 앱이 랭킹 1탭 담기(`/api/rankings/{key}/save`)를 쓴다.
+
+    `own=True`는 내 지도 장소(내 기록 그대로), 기본은 **공개 화이트리스트**다.
+    """
     key = place.get("canonical_place_key") or place.get("key")
-    view = place_view(place)
+    # 남의 장소 행을 그대로 넘기지 않는다 — 공개 화이트리스트로만 그린다(프라이버시 감사 2026-12-06).
+    view = place_view(place) if own else public_place_view(place)
     view.update(
         {
             "id": view.get("id") or key,
@@ -2051,7 +2109,7 @@ def get_theme(
     picked = discovery.theme_places(theme, saved, limit=limit)
     saved_keys = _saved_keys(ctx.owner_id, picked)
     items = [
-        {**_discovery_item(place, reason=f"{theme['title']} · 내 지도", source="saved", saved_keys=saved_keys),
+        {**_discovery_item(place, reason=f"{theme['title']} · 내 지도", source="saved", saved_keys=saved_keys, own=True),
          "already_saved": True, "my_place_id": place["id"]}
         for place in picked
     ]
@@ -2103,7 +2161,8 @@ def taste_recommendations(
             and not (place.get("canonical_place_key") and place["canonical_place_key"] in saved_keys)
         ]
         extra = discovery.recommend_by_taste(public, profile, limit=limit - len(items))
-        items.extend({**entry, "place": place_view(entry["place"])} for entry in extra)
+        # 공개 풀에서 고른 곳은 다른 사람의 기록이므로 공개 뷰로만 내보낸다.
+        items.extend({**entry, "place": public_place_view(entry["place"])} for entry in extra)
     return {
         "profile": profile,
         "items": items[:limit],
@@ -2383,6 +2442,18 @@ def verify_ad_free_purchase(
     """
     user = require_user(ctx)
     verified = billing.verify_receipt(payload.provider, payload.receipt, payload.product_id)
+    # 같은 영수증을 다른 계정에 다시 붙이지 못하게 거래 id를 한 계정에 묶는다(같은 계정 재시도는 통과).
+    transaction_id = verified.get("transaction_id")
+    if transaction_id and payload.provider in {"apple", "google"}:
+        claim = db.claim_ad_free_transaction(
+            user["id"], str(transaction_id), provider=payload.provider, product_id=verified.get("product_id")
+        )
+        if claim["owned_by_other"]:
+            raise api_error(
+                409,
+                "receipt_already_used",
+                "이미 다른 계정에 적용된 결제예요. 결제한 계정으로 로그인해 주세요.",
+            )
     updated = db.set_ad_free(user["id"], True)
     if updated is None:
         raise api_error(401, "unauthorized", "계정을 찾을 수 없어요. 다시 로그인해 주세요.")
@@ -2450,6 +2521,7 @@ def shared_place_view(
     - `visited`·`visit_verdict`('또 갈래요' 배지, #26)는 작성자가 켰을 때만 담는다.
       기본은 비공개라, 링크를 받은 사람이 내 방문 기록을 알 수 없다.
     - 사진과 핀별 좋아요·코멘트(핀맵 보완)는 링크를 받은 사람이 같이 보는 내용이라 항상 담는다.
+      다만 사진 설명(caption)은 주인만 보는 개인 메모라 공유 응답에서는 빼고 담는다.
     """
     view = {
         "id": place["id"],
@@ -2518,7 +2590,11 @@ def _collection_items(
     keys = [place["canonical_place_key"] for place in places if place.get("canonical_place_key")]
     saved = db.saved_place_ids(keys, owner_id=owner_id)
     place_ids = [place["id"] for place in places]
-    photos = db.photos_for_places(place_ids)
+    # 공유 지도에도 사진 설명(caption)은 내보내지 않는다(프라이버시 감사 2026-12-06).
+    photos = {
+        place_id: [db.public_photo_view(photo) for photo in items]
+        for place_id, items in db.photos_for_places(place_ids).items()
+    }
     likes = db.pin_like_summary(
         collection["slug"], liker=db.liker_key(owner_id, viewer_key), place_ids=place_ids
     )
@@ -2895,12 +2971,26 @@ def unfollow_shared_map(slug: str, ctx: Annotated[auth.AuthContext, Depends(auth
 # 약속을 캘린더로(3단계 #24)
 # --------------------------------------------------------------------------- #
 @app.get("/api/parties/{code}/calendar.ics", tags=["party"])
-def party_calendar_file(code: str, request: Request) -> Response:
+def party_calendar_file(
+    code: str,
+    request: Request,
+    ctx: Annotated[auth.AuthContext, Depends(optional_auth_context)],
+    t: str | None = Query(default=None, max_length=512, description="멤버에게 발급된 캘린더 티켓"),
+) -> Response:
     """파티 약속을 .ics로 내려준다. 앱은 이 주소를 브라우저로 열어 캘린더 추가를 띄운다.
 
-    만나는 날이 없거나 `YYYY-MM-DD`가 아니면 400으로 이유를 알려 준다.
+    **참여한 사람만** 받을 수 있다(제목·날짜가 담기고, 최대 1시간 유효).
+    브라우저는 Authorization 헤더를 못 붙이므로 파티 상세 응답이 `calendar_url`에
+    티켓(`?t=`)을 붙여 준다. 로그인 토큰으로 직접 받을 수도 있다.
     """
     party = _party_code_or_404(code)
+    member_id = ctx.owner_id
+    if not member_id and t:
+        ticket = auth.read_calendar_ticket(t)
+        if ticket and ticket["party_id"] == party["id"]:
+            member_id = ticket["user_id"]
+    if not member_id or db.party_member(party["id"], member_id) is None:
+        raise api_error(403, "not_member", "파티에 참여한 뒤에 캘린더에 추가할 수 있어요.")
     body = calendar_ics.party_calendar(party, base_url=str(request.base_url))
     if body is None:
         raise api_error(
@@ -2938,16 +3028,22 @@ def _folder_place_view(
     place: dict[str, Any], photos: list[dict[str, Any]], visits: list[dict[str, Any]],
     folder: dict[str, Any], viewer_id: str | None,
 ) -> dict[str, Any]:
-    """폴더 안 장소. 남이 담은 장소는 메모·방문 기록만 빼고 같은 모양으로 보낸다."""
+    """폴더 안 장소. 남이 담은 장소는 메모·방문 기록·원문·사진 설명을 빼고 보낸다."""
+    editable = bool(viewer_id) and place.get("owner_id") == viewer_id
+    shown_photos = photos if editable else [db.public_photo_view(photo) for photo in photos]
     view = place_view(
-        place, photos, visit_photos=visits,
+        place, shown_photos, visit_photos=visits if editable else [],
         folder={"id": folder["id"], "title": folder["title"], "color": folder["color"]},
     )
-    editable = place.get("owner_id") == viewer_id
     view["editable"] = editable
     if not editable:
-        view.update({"note": None, "rating": 0, "visit_note": None, "visit_verdict": None,
-                     "visited_at": None, "visit_photos": [], "visit_photo_count": 0})
+        # 남의 장소: 개인 기록(메모·별점·방문·붙여넣은 원문·원문 사진)은 내보내지 않는다.
+        view.update({
+            "note": None, "rating": 0, "visit_note": None, "visit_verdict": None,
+            "visited": None, "visited_at": None, "status": None,
+            "source_text": None, "source_photo_url": None,
+            "visit_photos": [], "visit_photo_count": 0,
+        })
     return view
 
 
@@ -2962,7 +3058,8 @@ def _folder_view(
     if preview:
         items = [
             {**{key: place[key] for key in ("id", "name", "category", "region", "lat", "lng")},
-             "photos": photos.get(place["id"], [])}
+             "photos": [db.public_photo_view(photo) for photo in photos.get(place["id"], [])]
+                       if place.get("owner_id") != viewer_id else photos.get(place["id"], [])}
             for place in shown
         ]
     else:
@@ -2972,9 +3069,16 @@ def _folder_view(
             for place in shown
         ]
     # 폴더 카드 콜라주용 대표 사진(장소마다 첫 사진을 먼저, 모자라면 같은 장소의 다음 사진으로).
-    # 응답에 키를 덧붙이기만 해 기존 앱과 호환된다.
-    first_photos = [photos[place["id"]][0] for place in shown if photos.get(place["id"])]
-    rest_photos = [photo for place in shown for photo in photos.get(place["id"], [])[1:]]
+    # 응답에 키를 덧붙이기만 해 기존 앱과 호환된다. 남의 장소 사진은 설명 없이 보낸다.
+    def _folder_photo_public(place: dict[str, Any], photo: dict[str, Any]) -> dict[str, Any]:
+        return photo if place.get("owner_id") == viewer_id else db.public_photo_view(photo)
+
+    first_photos = [
+        _folder_photo_public(place, photos[place["id"]][0]) for place in shown if photos.get(place["id"])
+    ]
+    rest_photos = [
+        _folder_photo_public(place, photo) for place in shown for photo in photos.get(place["id"], [])[1:]
+    ]
     preview_photos = (first_photos + rest_photos)[:3]
     return {
         **{key: folder[key] for key in ("id", "title", "emoji", "color", "created_at", "updated_at")},
@@ -3349,7 +3453,13 @@ def _party_summary(
     photos: list[dict[str, Any]] | None = None,
     photo_count: int | None = None,
     top_place: dict[str, Any] | None = None,
+    public: bool = False,
 ) -> dict[str, Any]:
+    """파티 한 줄. `public=True`는 아직 참여하지 않은 사람(가입 전 미리보기)에게 보내는 모습이다.
+
+    미리보기에서는 제목·명수·후보 이름 같은 초대에 필요한 값만 남기고, 모임 메모·날짜·
+    사진·공유 문구는 내보내지 않는다.
+    """
     base = (base_url or "").rstrip("/")
     photo_list = photos or []
     summary = {
@@ -3357,23 +3467,39 @@ def _party_summary(
         "invite_code": party["invite_code"],
         "title": party["title"],
         "theme": party.get("theme"),
-        "memo": party.get("memo"),
-        "meet_date": party.get("meet_date"),
-        "end_date": party.get("end_date"),
+        "memo": None if public else party.get("memo"),
+        "meet_date": None if public else party.get("meet_date"),
+        "end_date": None if public else party.get("end_date"),
         "created_at": party["created_at"],
         "member_count": party["member_count"],
         "place_count": party["place_count"],
         "is_member": bool(party.get("is_member")),
         "deep_link": f"pinmap://party/{party['invite_code']}",
         # 추억 목록: 후보 장소의 사진을 그대로 모은다(새 업로드 없음).
-        "cover_photo": photo_list[0] if photo_list else None,
-        "photo_count": int(photo_count if photo_count is not None else len(photo_list)),
+        "cover_photo": None if public else (photo_list[0] if photo_list else None),
+        "photo_count": 0 if public else int(photo_count if photo_count is not None else len(photo_list)),
         "top_place": top_place,
-        "share_text": _party_share_text(party, party["member_count"], base_url),
+        "share_text": None if public else _party_share_text(party, party["member_count"], base_url),
     }
     if base:
         summary["share_url"] = f"{base}/party/{party['invite_code']}"
     return summary
+
+
+def _public_party_item(item: dict[str, Any]) -> dict[str, Any]:
+    """비멤버에게 보이는 후보 한 곳: 가게 이름·지역·업종·좌표·득표만(메모·올린 사람 제외)."""
+    return {
+        "id": item["id"],
+        "name": item["name"],
+        "region": item.get("region"),
+        "category": item.get("category") or "기타",
+        "lat": item.get("lat"),
+        "lng": item.get("lng"),
+        "has_coords": item.get("lat") is not None and item.get("lng") is not None,
+        "vote_count": int(item.get("vote_count") or 0),
+        "rank": int(item.get("rank") or 0),
+        "created_at": item.get("created_at"),
+    }
 
 
 def _party_detail(
@@ -3382,10 +3508,39 @@ def _party_detail(
     viewer_key: str | None = None,
     base_url: str | None = None,
 ) -> dict[str, Any]:
-    """파티 상세: 멤버·후보·득표·취향 매칭. 계정 id·다른 사람 장소 id 는 내보내지 않는다."""
+    """파티 상세: 멤버·후보·득표·취향 매칭. 계정 id·다른 사람 장소 id 는 내보내지 않는다.
+
+    **참여하지 않은 사람(비로그인·로그인 비멤버)** 에게는 초대에 필요한 것만 준다:
+    제목·테마·명수·후보 이름·득표. 모임 메모·날짜·참가자·사진·후보 메모·취향 매칭은
+    멤버가 된 뒤에만 보인다(프라이버시 감사 2026-12-06).
+    """
     is_member = bool(ctx.owner_id) and db.party_member(party["id"], ctx.owner_id) is not None
     voter = db.liker_key(ctx.owner_id, viewer_key)
     items = db.party_items(party["id"], voter, owner_id=ctx.owner_id)
+
+    if not is_member:
+        summary = _party_summary(
+            {**party, "is_member": False},
+            base_url,
+            top_place=db.party_top_places([party["id"]]).get(party["id"]),
+            public=True,
+        )
+        return {
+            **summary,
+            # 실시간 갱신: 날짜·제목이 바뀌는 값이므로 멤버 화면에서만 그 값을 쓴다.
+            "revision": db.party_revision(party["id"]),
+            "photos": [],
+            "viewer": {
+                "authenticated": bool(ctx.owner_id),
+                "is_member": False,
+                "can_vote": False,
+            },
+            "members": [],
+            "items": [_public_party_item(item) for item in items],
+            "match": None,
+            "preview": True,
+        }
+
     raw_members = db.party_members(party["id"], owner_id=party.get("owner_id"))
 
     my_places = (
@@ -3423,6 +3578,13 @@ def _party_detail(
         photo_count=db.party_photo_count(party["id"]),
         top_place=db.party_top_places([party["id"]]).get(party["id"]),
     )
+    # 브라우저로 .ics를 열 수 있게 멤버에게만 1시간짜리 티켓 주소를 준다.
+    summary["calendar_url"] = (
+        f"{(base_url or '').rstrip('/')}/api/parties/{party['invite_code']}/calendar.ics"
+        f"?t={auth.create_calendar_ticket(party['id'], ctx.owner_id)}"
+        if ctx.owner_id
+        else None
+    )
     return {
         **summary,
         # 실시간 갱신(#23): 후보·투표·멤버·날짜가 바뀌면 값이 달라진다. 앱은 30초마다 비교만 한다.
@@ -3441,6 +3603,7 @@ def _party_detail(
         "members": members,
         "items": items,
         "match": match,
+        "preview": False,
     }
 
 

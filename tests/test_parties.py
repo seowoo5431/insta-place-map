@@ -527,8 +527,8 @@ def test_patch_party_name_and_trip_dates(client, login, bearer):
     assert body["title"] == "부산 3일 여행"
     assert body["meet_date"] == "2026-12-05" and body["end_date"] == "2026-12-07"
 
-    # 다시 열어도 남아 있고, 목록에도 기간이 함께 온다.
-    reopened = client.get(f"/api/parties/{party['invite_code']}").json()
+    # 다시 열어도 남아 있고, 목록에도 기간이 함께 온다(멤버로 열 때).
+    reopened = client.get(f"/api/parties/{party['invite_code']}", headers=headers).json()
     assert reopened["title"] == "부산 3일 여행" and reopened["end_date"] == "2026-12-07"
     listed = client.get("/api/parties", headers=headers).json()["items"][0]
     assert listed["end_date"] == "2026-12-07"

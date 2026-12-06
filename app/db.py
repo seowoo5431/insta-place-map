@@ -149,6 +149,7 @@ CREATE TABLE IF NOT EXISTS outbound_clicks (
     updated_at TEXT NOT NULL,
     PRIMARY KEY (place_id, event_type)
 );
+
 CREATE TABLE IF NOT EXISTS ai_daily_usage (
     user_id         TEXT NOT NULL,
     day             TEXT NOT NULL,
@@ -157,6 +158,13 @@ CREATE TABLE IF NOT EXISTS ai_daily_usage (
     last_reward_at  INTEGER,
     updated_at      TEXT NOT NULL,
     PRIMARY KEY (user_id, day)
+);
+CREATE TABLE IF NOT EXISTS ad_free_purchases (
+    transaction_id TEXT PRIMARY KEY,
+    user_id        TEXT NOT NULL,
+    provider       TEXT NOT NULL DEFAULT 'apple',
+    product_id     TEXT,
+    created_at     TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS place_photos (
     id          TEXT PRIMARY KEY,
@@ -470,6 +478,7 @@ CREATE TABLE IF NOT EXISTS outbound_clicks (
 );
 CREATE INDEX IF NOT EXISTS idx_outbound_type ON outbound_clicks(event_type, updated_at DESC);
 
+
 CREATE TABLE IF NOT EXISTS ai_daily_usage (
     user_id         TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     day             TEXT NOT NULL,
@@ -479,6 +488,14 @@ CREATE TABLE IF NOT EXISTS ai_daily_usage (
     updated_at      TEXT NOT NULL,
     PRIMARY KEY (user_id, day)
 );
+CREATE TABLE IF NOT EXISTS ad_free_purchases (
+    transaction_id TEXT PRIMARY KEY,
+    user_id        TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    provider       TEXT NOT NULL DEFAULT 'apple',
+    product_id     TEXT,
+    created_at     TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ad_free_purchases_user ON ad_free_purchases(user_id);
 
 CREATE TABLE IF NOT EXISTS place_photos (
     id          TEXT PRIMARY KEY,
@@ -1216,6 +1233,43 @@ def set_ad_free(user_id: str, value: bool = True) -> dict[str, Any] | None:
     return get_user(user_id)
 
 
+def claim_ad_free_transaction(
+    user_id: str, transaction_id: str, *, provider: str = "apple", product_id: str | None = None
+) -> dict[str, Any]:
+    """스토어 거래 하나가 한 계정에만 적용되게 묶는다(같은 영수증 재사용 방지).
+
+    같은 JWS·transaction_id 를 여러 계정에 붙이면 4,900원 한 번으로 여러 계정이 광고 제거를
+    얻는다. 처음 본 거래는 이 계정에 묶고, 다른 계정이 먼저 쓴 거래는 적용하지 않는다.
+
+    반환: `{"newly": bool, "owned_by_other": bool, "owner_id": str | None}`
+    """
+    if not transaction_id:
+        return {"newly": False, "owned_by_other": False, "owner_id": None}
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT user_id FROM ad_free_purchases WHERE transaction_id = ?", (transaction_id,)
+        ).fetchone()
+        if row is not None:
+            owner = row["user_id"]
+            return {"newly": False, "owned_by_other": owner != user_id, "owner_id": owner}
+        try:
+            conn.execute(
+                "INSERT INTO ad_free_purchases (transaction_id, user_id, provider, product_id, created_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (transaction_id, user_id, provider, product_id, _now()),
+            )
+        except Exception:  # 같은 순간에 다른 요청이 먼저 넣었다(SQLite·PostgreSQL) → 다시 읽는다.
+            conn.rollback()
+            row = conn.execute(
+                "SELECT user_id FROM ad_free_purchases WHERE transaction_id = ?", (transaction_id,)
+            ).fetchone()
+            if row is None:
+                raise
+            owner = row["user_id"]
+            return {"newly": False, "owned_by_other": owner != user_id, "owner_id": owner}
+    return {"newly": True, "owned_by_other": False, "owner_id": user_id}
+
+
 def delete_user(user_id: str) -> dict[str, int]:
     """계정과 그 계정이 저장한 장소·공유 링크를 한 트랜잭션으로 지운다(App Store 계정 삭제 요구).
 
@@ -1233,6 +1287,8 @@ def delete_user(user_id: str) -> dict[str, int]:
         )
         # AI 분석 사용량도 계정과 함께 지운다(남은 횟수 기록이 남지 않게).
         conn.execute("DELETE FROM ai_daily_usage WHERE user_id = ?", (user_id,))
+        # 광고 제거 결제 거래 기록도 계정과 함께 지운다(남은 거래 id 로 다시 적용되지 않게).
+        conn.execute("DELETE FROM ad_free_purchases WHERE user_id = ?", (user_id,))
         conn.execute(
             "DELETE FROM place_photos WHERE owner_id = ? OR place_id IN (SELECT id FROM places WHERE owner_id = ?)",
             (user_id, user_id),
@@ -2292,12 +2348,19 @@ def make_photo_id() -> str:
 
 
 def photo_view(photo: dict[str, Any]) -> dict[str, Any]:
-    """사진 한 장의 응답 형태. 픽셀 데이터는 넣지 않는다."""
+    """사진 한 장의 응답 형태. 픽셀 데이터는 넣지 않는다.
+
+    주소에는 이 사진만을 위한 서명(`s=`)을 붙인다. 앱은 이미지를 헤더 없이 받아 오므로,
+    사진 id만으로 열리지 않게 하려면 주소 자체가 티켓이 되어야 한다(프라이버시 감사 2026-12-06).
+    """
+    from .auth import photo_signature  # auth 가 db 를 쓰므로 함수 안에서 불러 온다.
+
+    signature = photo_signature(photo["id"])
     return {
         "id": photo["id"],
-        "url": f"/api/photos/{photo['id']}",
+        "url": f"/api/photos/{photo['id']}?s={signature}",
         # 목록 카드·핀용 작은 사진. 상세·사진 보기는 원본(url)을 쓴다.
-        "thumb_url": f"/api/photos/{photo['id']}?w=200",
+        "thumb_url": f"/api/photos/{photo['id']}?w=200&s={signature}",
         "kind": photo.get("kind") or "place",
         "caption": photo.get("caption"),
         "width": photo.get("width"),
@@ -2305,6 +2368,69 @@ def photo_view(photo: dict[str, Any]) -> dict[str, Any]:
         "byte_size": int(photo.get("byte_size") or 0),
         "created_at": photo["created_at"],
     }
+
+def public_photo_view(photo: dict[str, Any]) -> dict[str, Any]:
+    """남에게 보여 주는 사진(공유 지도·공유 폴더·파티). 사진 설명(caption)은 주인만 본다."""
+    view = photo_view(photo)
+    view.pop("caption", None)
+    return view
+
+
+def place_in_public_share(place_id: str) -> bool:
+    """이 장소가 지금 **공개 링크**로 나가 있는지(장소 1곳 공유·공유 지도·공유 폴더).
+
+    같은 장소를 담은 사람이 여럿이어도, 공유를 켠 사람이 없으면 False 다.
+    """
+    if not place_id:
+        return False
+    with get_conn() as conn:
+        if conn.execute("SELECT 1 FROM place_shares WHERE place_id = ? LIMIT 1", (place_id,)).fetchone():
+            return True
+        # 공유 지도는 place_ids_json 에 장소 id 를 그대로 담는다(따옴표로 감싸 정확히 찾는다).
+        if conn.execute(
+            "SELECT 1 FROM shared_collections WHERE place_ids_json LIKE ? LIMIT 1", (f'%"{place_id}"%',)
+        ).fetchone():
+            return True
+        if conn.execute(
+            "SELECT 1 FROM collections c JOIN collection_places cp ON cp.collection_id = c.id "
+            "WHERE cp.place_id = ? AND c.share_code IS NOT NULL LIMIT 1",
+            (place_id,),
+        ).fetchone():
+            return True
+    return False
+
+
+def can_view_place_photo(photo: dict[str, Any], viewer_id: str | None) -> bool:
+    """사진 한 장을 이 사람이 볼 수 있는지(App Store 심사 전 프라이버시 보강).
+
+    - 올린 사람·그 장소의 주인은 언제나 볼 수 있다.
+    - 방문 사진(kind="visit")처럼 개인 기록 사진은 주인만 본다.
+    - 그 밖에는 **지금 공개 링크로 나가 있는 장소**의 사진만, 또는 그 장소가 후보로 올라간
+      파티의 멤버만 볼 수 있다. 사진 id 를 아는 것만으로는 열리지 않는다.
+    """
+    place_id = photo.get("place_id")
+    if not place_id:
+        return False
+    # 로그인 전(로컬 체험) 범위는 owner_id IS NULL 이다(_owner_where). 같은 범위면 주인이다.
+    same = (photo.get("owner_id") or None) == (viewer_id or None)
+    if same:
+        return True
+    if (photo.get("kind") or "place") != "place":
+        return False
+    with get_conn() as conn:
+        row = conn.execute("SELECT owner_id, is_sample FROM places WHERE id = ?", (place_id,)).fetchone()
+        if row is not None:
+            if (row["owner_id"] or None) == (viewer_id or None):
+                return True
+            if row["is_sample"]:
+                return True
+        if viewer_id and conn.execute(
+            "SELECT 1 FROM party_places pp JOIN party_members pm ON pm.party_id = pp.party_id "
+            "WHERE pp.place_id = ? AND pm.user_id = ? LIMIT 1",
+            (place_id, viewer_id),
+        ).fetchone():
+            return True
+    return place_in_public_share(place_id)
 
 
 def photos_for_places(
@@ -2386,7 +2512,7 @@ def get_place_photo(photo_id: str) -> dict[str, Any] | None:
     """사진 원본(서빙용). id를 모르면 열 수 없다."""
     with get_conn() as conn:
         row = conn.execute(
-            "SELECT id, place_id, owner_id, mime, caption, data_base64 FROM place_photos WHERE id = ?",
+            "SELECT id, place_id, owner_id, kind, mime, caption, data_base64 FROM place_photos WHERE id = ?",
             (photo_id,),
         ).fetchone()
     return dict(row) if row else None

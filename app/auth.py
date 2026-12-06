@@ -235,6 +235,52 @@ def decode_access_token(token: str, *, now: datetime | None = None) -> dict[str,
     return claims
 
 
+# 파티 캘린더(.ics)를 브라우저에서 바로 받기 위한 짧은 서명 티켓.
+# 브라우저 주소는 헤더를 못 붙이므로, 멤버에게만 이 티켓이 붙은 주소를 준다(1시간).
+CALENDAR_TICKET_TTL = 3600
+
+
+def create_calendar_ticket(
+    party_id: str, user_id: str, *, ttl: int = CALENDAR_TICKET_TTL, now: datetime | None = None,
+) -> str:
+    """파티 멤버 한 명에게만 쓸 수 있는 1시간짜리 캘린더 티켓."""
+    issued = now or datetime.now(UTC)
+    return encode_jwt(
+        {
+            "sub": user_id,
+            "iss": ISSUER,
+            "typ": "party_calendar",
+            "pid": party_id,
+            "iat": int(issued.timestamp()),
+            "exp": int((issued + timedelta(seconds=ttl)).timestamp()),
+        }
+    )
+
+
+def read_calendar_ticket(token: str, *, now: datetime | None = None) -> dict[str, Any] | None:
+    if not token:
+        return None
+    try:
+        claims = decode_hs256_jwt(token, issuer=ISSUER, now=now)
+    except AuthError:
+        return None
+    if claims.get("typ") != "party_calendar" or not claims.get("pid") or not claims.get("sub"):
+        return None
+    return {"party_id": str(claims["pid"]), "user_id": str(claims["sub"])}
+
+
+# 사진 주소 서명 — 사진 id만으로는 열리지 않게 한다(앱은 이미지 요청에 헤더를 못 붙인다).
+# 우리 API가 사진을 돌려줄 때 url 에 붙여 주는 값이라, 볼 수 있는 사람만 받는다.
+def photo_signature(photo_id: str) -> str:
+    return hmac.new(secret(), f"photo:{photo_id}".encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def photo_signature_valid(photo_id: str, value: str | None) -> bool:
+    if not value:
+        return False
+    return hmac.compare_digest(photo_signature(photo_id), value)
+
+
 # --------------------------------------------------------------------------- #
 # Apple / Google identity token (RS256 + JWKS)
 # --------------------------------------------------------------------------- #
