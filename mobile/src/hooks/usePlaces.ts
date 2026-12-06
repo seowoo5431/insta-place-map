@@ -22,6 +22,8 @@ export interface PlaceFilter {
   origin?: LatLng | null;
   /** 지도에 보이는 영역 `서,남,동,북`(이 지역 재검색, #6). */
   bbox?: string | null;
+  /** 메뉴 가격 칩(#55). under_5000·under_10000·under_20000·under_30000. */
+  priceFilter?: string | null;
 }
 
 export interface UsePlacesResult {
@@ -76,8 +78,9 @@ export function usePlaces(api: ApiClient, filter: PlaceFilter, revision: number,
     lat: serverNear ? origin?.lat : null,
     lng: serverNear ? origin?.lng : null,
     bbox: filter.bbox ?? null,
+    price_filter: filter.priceFilter ?? null,
     limit: PLACE_PAGE_SIZE,
-  }), [identity, filter.tag, filter.status, filter.category, filter.subCategory, filter.region, query, serverNear, filter.sort, origin?.lat, origin?.lng, filter.bbox]);
+  }), [identity, filter.tag, filter.status, filter.category, filter.subCategory, filter.region, query, serverNear, filter.sort, origin?.lat, origin?.lng, filter.bbox, filter.priceFilter]);
 
   // 지도·목록의 기본 목록(필터 없음)만 캐시한다. 검색 결과는 캐시하지 않는다.
   const isBase = !filter.tag && !filter.status && !filter.category && !filter.subCategory

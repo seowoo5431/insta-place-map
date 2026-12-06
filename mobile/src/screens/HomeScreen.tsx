@@ -47,6 +47,7 @@ import { GlassSurface } from '../components/GlassSurface';
 import { CustomPinSheet } from '../components/CustomPinSheet';
 import { InviteCard } from '../components/InviteCard';
 import { SortSheet } from '../components/SortSheet';
+import { PRICE_FILTERS, matchesPriceFilter } from '../utils/menuSearch';
 import { SelectionBar } from '../components/SelectionBar';
 import { BulkFolderSheet } from '../components/BulkFolderSheet';
 import { NearbySavedSheet } from '../components/NearbySavedSheet';
@@ -114,6 +115,8 @@ export interface HomeScreenProps {
   onOpenNearbyEvents: () => void;
   /** 저장한 곳 2곳 이상으로 동선 짜기(핀맵 보완). */
   onOpenRoute: (places: Place[]) => void;
+  /** AI 코스 추천(#54): 지도·저장 화면에서 바로 연다. */
+  onOpenCourse?: () => void;
   onResumeRoute?: () => void;
   /** 계정 관리·로그아웃·계정 삭제(issue #4). */
   onOpenSettings: () => void;
@@ -167,6 +170,7 @@ export function HomeScreen({
   onOpenCapture,
   onOpenNearbyEvents,
   onOpenRoute,
+  onOpenCourse,
   onResumeRoute,
   onOpenSettings,
   focusPlaceId = null,
@@ -236,6 +240,8 @@ export function HomeScreen({
   // ── 임의 지점 저장(#7) ──
   const [pickPointMode, setPickPointMode] = useState(false);
   const [customPoint, setCustomPoint] = useState<{ latitude: number; longitude: number } | null>(null);
+  // ── 메뉴 가격 칩(#55) ──
+  const [priceFilter, setPriceFilter] = useState<string | null>(null);
   // ── 지금 영업 중(#44) ──
   const [openNow, setOpenNow] = useState(false);
   const [hoursBusy, setHoursBusy] = useState(false);
@@ -651,7 +657,7 @@ export function HomeScreen({
     setPreviewHeight(0);
     setPreviewClosing(false);
   }, [hasPreview]);
-  const hasFilters = Boolean(status || category || tag || regionFilter || subCategoryFilter || bboxFilter || openNow || folderId);
+  const hasFilters = Boolean(status || category || tag || regionFilter || subCategoryFilter || bboxFilter || openNow || priceFilter || folderId);
   const [folders, setFolders] = useState<MapFolder<MapFolderItem>[]>([]);
   const [foldersLoading, setFoldersLoading] = useState(true);
   const [foldersError, setFoldersError] = useState(false);
@@ -720,11 +726,12 @@ export function HomeScreen({
       region: showMapSearch ? null : regionFilter,
       q: query, sort, origin,
       bbox: showMapSearch ? null : bboxFilter,
+      priceFilter: showMapSearch ? null : priceFilter,
     }),
-    [tag, status, category, subCategoryFilter, regionFilter, query, sort, origin, showMapSearch, bboxFilter],
+    [tag, status, category, subCategoryFilter, regionFilter, query, sort, origin, showMapSearch, bboxFilter, priceFilter],
   );
   const filtered = Boolean(filter.tag || filter.status || filter.category || filter.subCategory
-    || filter.region || filter.bbox || searchText || (filter.sort === 'near' && filter.origin));
+    || filter.region || filter.bbox || filter.priceFilter || searchText || (filter.sort === 'near' && filter.origin));
   const filteredPlaces = usePlaces(api, filter, revision, Boolean(sessionOwner) && filtered && !folderId, sessionOwner);
   const { places: fetchedPage, loading: placesLoading, error: placesError, reload: reloadPlaces,
     loadMore, hasMore, loadingMore, moreError } = filtered ? filteredPlaces : basePlaces;
@@ -756,10 +763,12 @@ export function HomeScreen({
       && (!category || place.category === category) && (!tag || place.tags.includes(tag))
       && (!regionFilter || place.region === regionFilter)
       && (!subCategoryFilter || place.sub_category === subCategoryFilter)
+      // 메뉴 가격(#55): 서버 필터를 타지 않는 경로(폴더·게스트)에서도 같은 결과.
+      && (!priceFilter || matchesPriceFilter(place, priceFilter))
       // 지금 영업 중(#44): 영업시간을 확인해 열려 있는 곳만. 모르는 곳은 넣지 않는다(거짓 양성 방지).
       && (!openNow || Boolean(hoursById[place.id] && describeOpeningHours(hoursById[place.id] as OpeningHours).openNow)));
     return sortPlaces(visible, sort, origin ?? mapCenter(visible));
-  }, [category, deletedPlaceIds, fetched, folder, folderId, hoursById, openNow, origin, query, regionFilter, sort, status, subCategoryFilter, tag]);
+  }, [category, deletedPlaceIds, fetched, folder, folderId, hoursById, openNow, origin, priceFilter, query, regionFilter, sort, status, subCategoryFilter, tag]);
 
   /** 최근 본 장소 카드: 지금 목록에 있으면 카드를, 없으면 서버에서 한 번 읽어 상세로 연다. */
   const openRecentPlace = useCallback((item: RecentPlace) => {
@@ -950,6 +959,13 @@ export function HomeScreen({
     })),
     // 지금 영업 중(#44): 서버가 목록 단위로 영업시간을 배치 계산한 값으로 거른다.
     { key: 'open-now', label: hoursBusy ? '영업 중 확인 중' : '지금 영업 중', on: openNow, apply: () => { void toggleOpenNow(); } },
+    // 메뉴 가격(#55): 저장된 메뉴 값으로 거른다(메뉴가 없으면 빠진다).
+    ...PRICE_FILTERS.map((item) => ({
+      key: `price:${item.key}`,
+      label: item.label,
+      on: priceFilter === item.key,
+      apply: () => setPriceFilter(priceFilter === item.key ? null : item.key),
+    })),
     ...chipCounts.regions.map((item) => ({
       key: `region:${item.name}`,
       label: item.name,
@@ -1173,6 +1189,7 @@ export function HomeScreen({
         <View style={[styles.savedActions, { paddingHorizontal: gutter }]}>
           <Button label={locating ? '위치 확인 중' : `정렬 · ${SORT_LABELS[sort]}`} icon={sort === 'near' ? 'navigate-outline' : 'swap-vertical-outline'}
             variant="ghost" size="sm" disabled={locating} onPress={() => setSortOpen(true)} />
+          {onOpenCourse ? <Button label="AI 코스" icon="sparkles-outline" variant="ghost" size="sm" onPress={onOpenCourse} /> : null}
           <Button label={routePicking ? '선택 취소' : '동선'} icon={routePicking ? 'close' : 'git-branch-outline'} variant="ghost" size="sm"
             onPress={() => { setRouteSelection([]); setRoutePicking(!routePicking); }} />
           {!routePicking && onResumeRoute ? <Button label="동선 이어서" variant="ghost" size="sm" onPress={onResumeRoute} /> : null}
@@ -1322,6 +1339,14 @@ export function HomeScreen({
               <Ionicons name="git-branch-outline" size={16} color={colors.inkSoft} />
               <Text style={styles.savedUtilityText}>{onResumeRoute ? '동선 이어서' : '동선 짜기'}</Text>
             </PressableScale>
+            {/* AI 코스 입구(#54): 저장 탭에서 한 줄로 코스를 받는다. */}
+            {onOpenCourse ? (
+              <PressableScale accessibilityRole="button" accessibilityLabel="AI 코스 추천" accessibilityHint="한 줄로 코스 2~3개를 받아요"
+                onPress={onOpenCourse} style={styles.savedUtility}>
+                <Ionicons name="sparkles-outline" size={16} color={colors.coralDark} />
+                <Text style={styles.savedUtilityText}>AI 코스</Text>
+              </PressableScale>
+            ) : null}
             {/* 파티 입구(#14): 초대 링크가 없어도 내 파티를 열고 새 파티를 만들 수 있다. */}
             <PressableScale accessibilityRole="button" accessibilityLabel="함께 고르기, 내 파티 보기" accessibilityHint="친구와 함께 후보를 모으고 투표해요"
               onPress={onOpenParty} style={styles.savedUtility}>
@@ -1852,6 +1877,7 @@ export function HomeScreen({
                 setSubCategoryFilter(null);
                 setBboxFilter(null);
                 setOpenNow(false);
+                setPriceFilter(null);
                 setFolderId(null);
               }} style={styles.emptyCtaSecond}>
                 <Text style={styles.emptyCtaSecondText}>필터 초기화</Text>

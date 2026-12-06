@@ -55,6 +55,15 @@ import type {
   PinCommentResponse,
   PinLikeResponse,
   Place,
+  PlaceShare,
+  PlaceShareOptions,
+  RecordsResponse,
+  DiscoverFeedResponse,
+  ThemeDetailResponse,
+  ThemesResponse,
+  TasteResponse,
+  FriendsResponse,
+  FriendsFeedResponse,
   PlaceAnalysisResponse,
   PlaceAnalysisListResponse,
   PlaceAnalysisSaveResponse,
@@ -260,6 +269,35 @@ export interface ApiClient {
   refreshPlaceSourcePhoto(id: string, options?: RequestOptions): Promise<{ source_photo_url: string | null }>;
   updatePlace(id: string, patch: PlacePatch, options?: RequestOptions): Promise<Place>;
   deletePlace(id: string, options?: RequestOptions): Promise<{ deleted: boolean; id: string }>;
+  /** 장소 1곳 공유 링크를 만든다(#20). 같은 범위로 다시 부르면 같은 링크. */
+  sharePlace(id: string, options?: RequestOptions & PlaceShareOptions): Promise<PlaceShare>;
+  /** 공유된 장소 하나를 연다(로그인 없이). */
+  getSharedPlace(slug: string, options?: RequestOptions): Promise<PlaceShare>;
+  /** 공유 폐기(소유자만). */
+  deleteSharedPlace(slug: string, options?: RequestOptions): Promise<{ deleted: boolean; slug: string }>;
+  /** 나의 기록(#19): 저장·방문·또 갈래요와 동네/카테고리/월별 분포. */
+  records(options?: RequestOptions): Promise<RecordsResponse>;
+  /** 계절·큐레이션 테마 목록(#29). 이번 달 테마가 앞에 온다. */
+  themes(month?: number | null, options?: RequestOptions): Promise<ThemesResponse>;
+  /** 테마 하나에 맞는 장소. 내 저장 장소 + 공개 장소. */
+  themePlaces(themeId: string, limit?: number, options?: RequestOptions): Promise<ThemeDetailResponse>;
+  /** '또 갈래요' 취향 재추천(#57). */
+  tasteRecommendations(limit?: number, options?: RequestOptions): Promise<TasteResponse>;
+  /** 둘러보기 피드(#48·#50): 테마·핫플·새 곳·내 주변·또 갈래요·친구 지도. */
+  discover(
+    query?: { lat?: number | null; lng?: number | null; limit?: number },
+    options?: RequestOptions,
+  ): Promise<DiscoverFeedResponse>;
+  /** 따라가는 사람들(#25). */
+  friends(options?: RequestOptions): Promise<FriendsResponse>;
+  /** 친구들이 공개한 공유 지도. */
+  friendsFeed(limit?: number, options?: RequestOptions): Promise<FriendsFeedResponse>;
+  /** 공유 지도를 만든 사람을 따라간다. */
+  followCollection(slug: string, options?: RequestOptions): Promise<{ following: boolean; name: string | null; message?: string }>;
+  /** 따라가기를 그만둔다. */
+  unfollowCollection(slug: string, options?: RequestOptions): Promise<{ following: boolean; removed: boolean }>;
+  /** 파티 약속을 캘린더에 추가하는 주소(.ics, #24). 브라우저로 열면 캘린더 앱이 뜬다. */
+  partyCalendarUrl(code: string): string;
   extractPlace(input: ExtractInput, options?: RequestOptions): Promise<ExtractResponse>;
   startPlaceAnalysis(input: StartPlaceAnalysisInput, options?: RequestOptions): Promise<PlaceAnalysisResponse>;
   listPlaceAnalyses(options?: RequestOptions): Promise<PlaceAnalysisListResponse>;
@@ -597,6 +635,37 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         method: 'DELETE',
         signal: opts?.signal,
       }),
+    sharePlace: (id, opts) => request<PlaceShare>(`/api/places/${encodeURIComponent(id)}/share`, {
+      method: 'POST',
+      body: { include_notes: opts?.include_notes ?? false, include_visits: opts?.include_visits ?? false },
+      signal: opts?.signal,
+    }),
+    getSharedPlace: (slug, opts) => request<PlaceShare>(`/api/shared-places/${encodeURIComponent(slug)}`, { signal: opts?.signal }),
+    deleteSharedPlace: (slug, opts) => request<{ deleted: boolean; slug: string }>(
+      `/api/shared-places/${encodeURIComponent(slug)}`, { method: 'DELETE', signal: opts?.signal },
+    ),
+    records: (opts) => request<RecordsResponse>('/api/records', { signal: opts?.signal }),
+    themes: (month = null, opts) => request<ThemesResponse>(`/api/themes${buildQuery({ month })}`, { signal: opts?.signal }),
+    themePlaces: (themeId, limit = 12, opts) => request<ThemeDetailResponse>(
+      `/api/themes/${encodeURIComponent(themeId)}${buildQuery({ limit })}`, { signal: opts?.signal },
+    ),
+    tasteRecommendations: (limit = 6, opts) => request<TasteResponse>(
+      `/api/recommendations/taste${buildQuery({ limit })}`, { signal: opts?.signal },
+    ),
+    discover: (query = {}, opts) => request<DiscoverFeedResponse>(
+      `/api/discover${buildQuery({ lat: query.lat, lng: query.lng, limit: query.limit })}`, { signal: opts?.signal },
+    ),
+    friends: (opts) => request<FriendsResponse>('/api/friends', { signal: opts?.signal }),
+    friendsFeed: (limit = 10, opts) => request<FriendsFeedResponse>(
+      `/api/friends/feed${buildQuery({ limit })}`, { signal: opts?.signal },
+    ),
+    followCollection: (slug, opts) => request<{ following: boolean; name: string | null; message?: string }>(
+      `/api/collections/${encodeURIComponent(slug)}/follow`, { method: 'POST', signal: opts?.signal },
+    ),
+    unfollowCollection: (slug, opts) => request<{ following: boolean; removed: boolean }>(
+      `/api/collections/${encodeURIComponent(slug)}/follow`, { method: 'DELETE', signal: opts?.signal },
+    ),
+    partyCalendarUrl: (code) => `${baseUrl}/api/parties/${encodeURIComponent(code)}/calendar.ics`,
     nearbyEvents: (lat, lng, opts) =>
       request<NearbyEventsResponse>('/api/discover/nearby-events', {
         method: 'POST', body: { lat, lng }, signal: opts?.signal,

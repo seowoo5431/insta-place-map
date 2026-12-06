@@ -74,3 +74,17 @@ export function tagHint(selected: string[]): string {
   const left = Math.max(0, MAX_TAGS - (selected ?? []).length);
   return left === 0 ? `태그는 ${MAX_TAGS}개까지예요` : `${left}개 더 넣을 수 있어요`;
 }
+
+/** 저장 직후 한 번에 누르는 추천 태그(#28). 왜 저장했는지가 남아 검색·추천 품질이 올라간다. */
+export const QUICK_TAGS = ['데이트', '혼밥', '사진맛집', '분위기', '가성비', '조용한'] as const;
+
+/** 원탭 태그 토글: 이미 있으면 빼고, 없으면 더한다(최대 개수 유지). */
+export function toggleQuickTag(current: string[], tag: string): { tags: string[]; added: boolean; full: boolean } {
+  const normalized = normalizeTag(tag);
+  if (!normalized) return { tags: current ?? [], added: false, full: false };
+  if ((current ?? []).includes(normalized)) {
+    return { tags: (current ?? []).filter((item) => item !== normalized), added: false, full: false };
+  }
+  if ((current ?? []).length >= MAX_TAGS) return { tags: current ?? [], added: false, full: true };
+  return { tags: normalizeTags([...(current ?? []), normalized]), added: true, full: false };
+}

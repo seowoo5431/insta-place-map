@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import * as Linking from 'expo-linking';
 
 import type { ApiClient } from '../api/client';
 import { toUserMessage } from '../api/client';
@@ -39,8 +40,12 @@ import { loadClipboardWriter } from '../services/clipboardNative';
 import { hapticLight } from '../services/haptics';
 import { writeClipboard } from '../utils/clipboard';
 import {
+  PARTY_POLL_INTERVAL_MS,
   PARTY_THEME_OPTIONS,
   matchBarText,
+  partyChangeNotice,
+  partyWatchState,
+  type PartyWatchState,
   partySummaryText,
   partyTabLabels,
   partyThemeBadge,
@@ -114,6 +119,8 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, active 
   const [myPlaces, setMyPlaces] = useState<Place[] | null>(null);
   // 동선
   const [plan, setPlan] = useState<RoutePlan | null>(null);
+  // 실시간 갱신(#23): 열려 있는 동안 30초마다 비교할 지문.
+  const watchRef = useRef<PartyWatchState | null>(null);
 
   const loadList = useCallback(async () => {
     setLoading(true);
@@ -135,6 +142,7 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, active 
       try {
         const detail = await api.getParty(code, { viewerKey });
         setParty(detail);
+        watchRef.current = partyWatchState(detail);
         setError(null);
       } catch (err) {
         setError(toUserMessage(err));
@@ -152,6 +160,45 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, active 
   useEffect(() => {
     if (view.kind === 'detail') void loadParty(view.code);
   }, [view, loadParty]);
+
+  /** 친구가 후보를 올리거나 투표하면 30초 안에 이 화면이 스스로 바뀐다(#23). */
+  useEffect(() => {
+    if (!active || view.kind !== 'detail') return undefined;
+    const code = view.code;
+    const timer = setInterval(() => {
+      void api
+        .getParty(code, { viewerKey })
+        .then((detail) => {
+          const next = partyWatchState(detail);
+          const message = partyChangeNotice(watchRef.current, next);
+          watchRef.current = next;
+          setParty(detail);
+          if (message) {
+            setNotice(message);
+            hapticLight('select');
+          }
+        })
+        .catch(() => undefined);
+    }, PARTY_POLL_INTERVAL_MS);
+    return () => clearInterval(timer);
+  }, [active, api, view, viewerKey]);
+
+  /** 약속을 캘린더에 추가(#24): 서버 .ics 주소를 브라우저로 연다(네이티브 모듈 없음). */
+  const addToCalendar = useCallback(async () => {
+    if (!party) return;
+    if (!/^\d{4}-\d{2}-\d{2}/.test(party.meet_date ?? '')) {
+      const owner = party.members.some((member) => member.is_me && member.is_owner);
+      if (owner) setCalendarOpen(true);
+      else setNotice('만나는 날이 정해지면 캘린더에 추가할 수 있어요.');
+      return;
+    }
+    try {
+      await Linking.openURL(api.partyCalendarUrl(party.invite_code));
+      setNotice('캘린더 앱에서 추가를 확인해 주세요.');
+    } catch {
+      setNotice('캘린더를 열지 못했어요. 잠시 뒤 다시 시도해 주세요.');
+    }
+  }, [api, party]);
 
   const refresh = useCallback(async () => {
     setRefreshing(true);
@@ -714,6 +761,16 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, active 
               </Text>
               {isOwner ? <Text style={styles.dateEdit}>{party.meet_date ? '바꾸기' : '고르기'}</Text> : null}
             </Pressable>
+
+            <PressableScale
+              accessibilityRole="button"
+              accessibilityLabel="약속을 캘린더에 추가"
+              onPress={() => void addToCalendar()}
+              style={styles.calendarButton}
+            >
+              <Ionicons name="calendar-number-outline" size={14} color={colors.mintDeep} />
+              <Text style={styles.calendarButtonText}>캘린더에 추가</Text>
+            </PressableScale>
 
             <View style={styles.codeRow}>
               <Pressable
@@ -1374,6 +1431,11 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     backgroundColor: colors.primary,
   },
+  calendarButton: {
+    flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start',
+    backgroundColor: colors.mintSoft, borderRadius: 999, paddingHorizontal: 11, paddingVertical: 6, marginTop: 6,
+  },
+  calendarButtonText: { ...typography.micro, color: colors.mintDeep, fontWeight: '800' },
   shareButtonText: { ...typography.small, color: colors.onPrimary, fontWeight: '700' },
   heroMemo: { ...typography.small, color: colors.inkSoft, lineHeight: 19 },
   joinButton: {

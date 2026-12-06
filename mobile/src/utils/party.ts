@@ -222,3 +222,51 @@ export function parseCodeInput(raw: string | null | undefined): CodeInput | null
   if (referral) return { kind: 'referral', code: referral };
   return null;
 }
+
+// --------------------------------------------------------------------------- //
+// 실시간 갱신(#23) — 열려 있는 동안 30초마다 비교할 값과 안내 문구
+// --------------------------------------------------------------------------- //
+export interface PartyWatchItem {
+  id: string;
+  vote_count: number;
+  added_by_name?: string | null;
+}
+
+export interface PartyWatchState {
+  revision?: string | null;
+  items: PartyWatchItem[];
+  memberCount: number;
+}
+
+export function partyWatchState(detail: {
+  revision?: string | null;
+  items: { id: string; vote_count: number; added_by_name?: string | null }[];
+  members: unknown[];
+} | null | undefined): PartyWatchState | null {
+  if (!detail) return null;
+  return {
+    revision: detail.revision ?? null,
+    items: detail.items.map((item) => ({ id: item.id, vote_count: item.vote_count, added_by_name: item.added_by_name })),
+    memberCount: detail.members.length,
+  };
+}
+
+/** 이전 화면과 지금 값이 달라졌으면 한 줄 안내. 달라진 게 없으면 null. */
+export function partyChangeNotice(prev: PartyWatchState | null, next: PartyWatchState | null): string | null {
+  if (!prev || !next) return null;
+  const known = new Set(prev.items.map((item) => item.id));
+  const added = next.items.filter((item) => !known.has(item.id));
+  if (added.length) {
+    const who = added[0]?.added_by_name?.trim() || '친구';
+    return added.length === 1 ? `${who}가 1곳 추가했어요` : `${who} 외 ${added.length}곳이 추가됐어요`;
+  }
+  if (next.memberCount > prev.memberCount) return `새 멤버가 들어왔어요 (${next.memberCount}명)`;
+  const prevVotes = prev.items.reduce((sum, item) => sum + item.vote_count, 0);
+  const nextVotes = next.items.reduce((sum, item) => sum + item.vote_count, 0);
+  if (nextVotes !== prevVotes) return '투표 결과가 바뀌었어요';
+  if (prev.revision !== next.revision) return '파티 정보가 바뀌었어요';
+  return null;
+}
+
+/** 실시간 확인 주기(ms). 열려 있는 동안만 돈다. */
+export const PARTY_POLL_INTERVAL_MS = 30_000;

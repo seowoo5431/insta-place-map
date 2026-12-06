@@ -69,6 +69,7 @@ import { looksLikeMultiPlace, multiPlaceSourceText } from '../utils/multiPlace';
 import { confirmAction } from '../utils/confirmAction';
 import { useAndroidBack } from '../hooks/useAndroidBack';
 import { milestoneForSave, type SaveMilestone } from '../utils/milestones';
+import { QUICK_TAGS, toggleQuickTag } from '../utils/tags';
 import { PhotoPickError, loadExpoImagePicker, pickPlacePhoto, type PickedPhoto } from '../services/photoPicker';
 import {
   elapsedLabel,
@@ -208,6 +209,34 @@ export function ShareConfirmScreen({
   const say = useCallback((text: string | null, tone: NoticeTone = 'info') => {
     setNotice(text ? { text, tone } : null);
   }, []);
+
+  /** 저장 직후 원탭 태그(#28): 누르는 즉시 서버에 저장하고 실패하면 되돌린다. */
+  const [quickBusy, setQuickBusy] = useState<string | null>(null);
+  const toggleTag = useCallback(
+    async (tag: string) => {
+      if (!savedPlace || quickBusy) return;
+      const base = savedPlace.tags ?? [];
+      const result = toggleQuickTag(base, tag);
+      if (result.full) {
+        say(`태그는 ${MAX_TAGS}개까지예요`, 'warn');
+        return;
+      }
+      if (result.tags === base) return;
+      setQuickBusy(tag);
+      setSavedPlace({ ...savedPlace, tags: result.tags });
+      try {
+        const updated = await api.updatePlace(savedPlace.id, { tags: result.tags });
+        setSavedPlace(updated);
+        void haptic('success');
+      } catch (error) {
+        setSavedPlace({ ...savedPlace, tags: base });
+        say(toUserMessage(error), 'error');
+      } finally {
+        setQuickBusy(null);
+      }
+    },
+    [api, haptic, quickBusy, savedPlace, say],
+  );
 
   useEffect(() => {
     let active = true;
@@ -936,6 +965,27 @@ export function ShareConfirmScreen({
               compact
               style={styles.savedSource}
             />
+            <View style={styles.quickTags}>
+              <Text style={styles.quickTitle}>왜 저장했나요? 한 번만 눌러 주세요</Text>
+              <View style={styles.quickRow}>
+                {QUICK_TAGS.map((tag) => {
+                  const on = (savedPlace.tags ?? []).includes(tag);
+                  return (
+                    <PressableScale
+                      key={tag}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: on, disabled: quickBusy === tag }}
+                      accessibilityLabel={`태그 ${tag}${on ? ' 빼기' : ' 더하기'}`}
+                      disabled={quickBusy === tag}
+                      onPress={() => void toggleTag(tag)}
+                      style={[styles.quickChip, on ? styles.quickChipOn : null]}
+                    >
+                      <Text style={[styles.quickChipText, on ? styles.quickChipTextOn : null]}>{tag}</Text>
+                    </PressableScale>
+                  );
+                })}
+              </View>
+            </View>
             <View style={styles.savedActions}>
               <Button label="폴더에 담기" onPress={() => void chooseSavedFolder()} size="sm" variant="ghost" icon="folder-open-outline" disabled={folderBusy} />
               {state.extract?.auto_save !== 'existing' ? <Button
@@ -1817,6 +1867,16 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   milestoneText: { ...typography.small, color: colors.peanutDeep, fontWeight: '700', flex: 1, minWidth: 160 },
+  quickTags: { gap: spacing.sm, paddingTop: spacing.xs },
+  quickTitle: { ...typography.small, color: colors.inkSoft, fontWeight: '600' },
+  quickRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  quickChip: {
+    borderRadius: 999, paddingHorizontal: 12, paddingVertical: 7,
+    backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line,
+  },
+  quickChipOn: { backgroundColor: colors.peanutSoft, borderColor: colors.peanut },
+  quickChipText: { ...typography.micro, color: colors.inkSoft, fontWeight: '700' },
+  quickChipTextOn: { color: colors.peanutDeep },
   footer: {
     width: '100%', maxWidth: layout.contentMaxWidth, alignSelf: 'center',
     paddingTop: spacing.md,

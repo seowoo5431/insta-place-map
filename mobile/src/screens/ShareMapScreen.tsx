@@ -47,6 +47,8 @@ export function ShareMapScreen({ api, meta, onClose, onOpenCollection, onChanged
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [includeNotes, setIncludeNotes] = useState(false);
+  // '다녀옴 · 또 갈래요' 배지 공개(#26). 기본 비공개.
+  const [includeVisits, setIncludeVisits] = useState(false);
   const [titleTouched, setTitleTouched] = useState(false);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
@@ -108,6 +110,7 @@ export function ShareMapScreen({ api, meta, onClose, onOpenCollection, onChanged
         description: description.trim() || null,
         tag: tag,
         include_notes: includeNotes,
+        include_visits: includeVisits,
       });
       setResult(collection);
       setShares((current) => [collection, ...current]);
@@ -266,6 +269,19 @@ export function ShareMapScreen({ api, meta, onClose, onOpenCollection, onChanged
             <Switch
               value={includeNotes}
               onValueChange={setIncludeNotes}
+              trackColor={{ false: colors.line, true: colors.accent }}
+              thumbColor={colors.white}
+            />
+          </View>
+
+          <View style={styles.switchRow}>
+            <View style={styles.switchText}>
+              <Text style={styles.switchTitle}>'다녀옴 · 또 갈래요' 배지 보여 주기</Text>
+              <Text style={styles.switchHint}>기본은 비공개예요. 켜면 받은 사람에게 방문 기록이 보여요.</Text>
+            </View>
+            <Switch
+              value={includeVisits}
+              onValueChange={setIncludeVisits}
               trackColor={{ false: colors.line, true: colors.accent }}
               thumbColor={colors.white}
             />

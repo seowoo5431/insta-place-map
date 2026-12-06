@@ -115,6 +115,15 @@ export function nextFridayEvening(now: Date): Date {
   return at(new Date(today.getTime() + offset * DAY_MS), 18, 30);
 }
 
+/** 만나는 날 아침 08:30. D-1 알림을 이미 지난 경우(앱을 그날 처음 연 경우)에만 쓴다. */
+function partyDayOf(meetDate: string, now: Date): Date | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(meetDate);
+  if (!match) return null;
+  const meet = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  const trigger = at(meet, 8, 30);
+  return trigger.getTime() > now.getTime() ? trigger : null;
+}
+
 function partyD1(meetDate: string, now: Date): Date | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(meetDate);
   if (!match) return null;
@@ -174,13 +183,16 @@ export function planSmartReminders(input: {
 
   for (const party of input.parties ?? []) {
     if (!party.meet_date) continue;
-    const triggerAt = partyD1(party.meet_date, now);
+    const d1 = partyD1(party.meet_date, now);
+    const triggerAt = d1 ?? partyDayOf(party.meet_date, now);
     if (!triggerAt) continue;
     plans.push({
       key: `party:${party.code}:${ymd(triggerAt)}`,
       kind: 'party',
-      title: '내일 모임이에요',
-      body: `‘${party.title ?? '함께 고르기'}’ 후보를 아직 고르는 중이에요. 마지막으로 확인해 볼까요?`,
+      title: d1 ? '내일 모임이에요' : '오늘 모임이에요',
+      body: d1
+        ? `‘${party.title ?? '함께 고르기'}’ 후보를 아직 고르는 중이에요. 마지막으로 확인해 볼까요?`
+        : `‘${party.title ?? '함께 고르기'}’ 약속이 오늘 있어요. 캘린더와 동선을 확인해 보세요.`,
       triggerAt: avoidQuietHours(triggerAt, settings),
       url: `pinmap://party/${party.code}`,
     });

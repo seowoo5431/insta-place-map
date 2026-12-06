@@ -22,6 +22,7 @@ import { Field } from '../components/Field';
 import { LocationFixSheet } from '../components/LocationFixSheet';
 import { OpeningHoursBadge } from '../components/OpeningHoursBadge';
 import { PhotoMemoField } from '../components/PhotoMemoField';
+import { SharePlaceSheet } from '../components/SharePlaceSheet';
 import { PressableScale } from '../components/PressableScale';
 import { hapticLight } from '../services/haptics';
 import { categoryIcon } from '../components/PlaceCard';
@@ -99,6 +100,8 @@ export function PlaceDetailScreen({
   // 도장 칩은 누르는 즉시 서버에 저장한다(기록 저장 버튼을 기다리지 않는다).
   const [stampBusy, setStampBusy] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  // 장소 1곳 공유(#20·#21). 링크·카드·스토리 공유를 이 시트에서.
+  const [shareOpen, setShareOpen] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   useEffect(() => {
@@ -479,11 +482,18 @@ export function PlaceDetailScreen({
         <Text style={styles.headerTitle} numberOfLines={1}>
           {place.name}
         </Text>
-        {readOnly ? <View style={styles.back} /> : (
-          <PressableScale hitSlop={8} accessibilityRole="button" accessibilityLabel="삭제" onPress={confirmDelete} style={styles.back}>
-            {deleting ? <ActivityIndicator size="small" color={colors.danger} /> : <Ionicons name="trash-outline" size={19} color={colors.danger} />}
-          </PressableScale>
-        )}
+        <View style={styles.headerActions}>
+          {!place.is_sample ? (
+            <PressableScale hitSlop={8} accessibilityRole="button" accessibilityLabel="이곳 공유하기" onPress={() => setShareOpen(true)} style={styles.shareButton}>
+              <Ionicons name="share-outline" size={19} color={colors.inkSoft} />
+            </PressableScale>
+          ) : null}
+          {readOnly ? <View style={styles.back} /> : (
+            <PressableScale hitSlop={8} accessibilityRole="button" accessibilityLabel="삭제" onPress={confirmDelete} style={styles.back}>
+              {deleting ? <ActivityIndicator size="small" color={colors.danger} /> : <Ionicons name="trash-outline" size={19} color={colors.danger} />}
+            </PressableScale>
+          )}
+        </View>
       </View>
 
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + 110 }]}>
@@ -779,6 +789,14 @@ export function PlaceDetailScreen({
           onUpdated(updated);
         }}
       />
+
+      <SharePlaceSheet
+        api={api}
+        place={place}
+        visible={shareOpen && active}
+        onClose={() => setShareOpen(false)}
+        onToast={(message, tone) => showToast(message, { tone })}
+      />
     </View>
   );
 }
@@ -793,6 +811,8 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.sm,
   },
   back: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.card },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  shareButton: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.card },
   headerTitle: { ...typography.subtitle, color: colors.ink, flex: 1, textAlign: 'center' },
   body: { padding: spacing.lg, gap: spacing.md },
   hero: {

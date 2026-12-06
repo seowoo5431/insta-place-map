@@ -65,6 +65,8 @@ export interface RoutePlannerScreenProps {
   revision: number;
   initialPlaces: readonly Place[];
   draft: RoutePlannerDraft | null;
+  /** 처음 열 때 보여 줄 탭. AI 코스 입구(#54)는 'ai'로 연다. */
+  initialTab?: PlannerTab;
   onDraftChange: (draft: RoutePlannerDraft | null) => void;
   active?: boolean;
   onClose: () => void;
@@ -120,11 +122,11 @@ function courseMeta(course: Pick<Course, 'total' | 'mode_label'>, transit: boole
  *    서로 다른 테마의 코스 2~3개를 받는다(내 저장 장소 + 카카오 검색).
  *    카드를 누르면 지도에 순서 핀과 연결선이 펼쳐지고, 없는 장소는 한 번에 담을 수 있다.
  */
-export function RoutePlannerScreen({ api, revision, initialPlaces, draft, onDraftChange, active = true, onClose, onOpenPlace, onSaved }: RoutePlannerScreenProps) {
+export function RoutePlannerScreen({ api, revision, initialPlaces, draft, initialTab, onDraftChange, active = true, onClose, onOpenPlace, onSaved }: RoutePlannerScreenProps) {
   const insets = useSafeAreaInsets();
   const motion = useMotionSettings();
   const appName = Platform.OS === 'ios' ? Constants.expoConfig?.ios?.bundleIdentifier : Constants.expoConfig?.android?.package;
-  const [tab, setTab] = useState<PlannerTab>(draft?.tab ?? 'mine');
+  const [tab, setTab] = useState<PlannerTab>(draft?.tab ?? initialTab ?? 'mine');
   const [places, setPlaces] = useState<Place[]>(() => initialPlaces.filter((place) => place.has_coords));
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<string[]>(() => places.map((place) => place.id));

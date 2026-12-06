@@ -37,6 +37,8 @@ import { LoginScreen } from './src/screens/LoginScreen';
 import { PlaceDetailScreen } from './src/screens/PlaceDetailScreen';
 import { RankingScreen } from './src/screens/RankingScreen';
 import { RecommendationScreen } from './src/screens/RecommendationScreen';
+import { RecapScreen } from './src/screens/RecapScreen';
+import { ThemeScreen } from './src/screens/ThemeScreen';
 import { PartyScreen } from './src/screens/PartyScreen';
 import { Snackbar, type SnackbarTone } from './src/components/Snackbar';
 import { AppDialog } from './src/components/AppDialog';
@@ -143,7 +145,12 @@ function Root() {
   const [shareMapOpen, setShareMapOpen] = useState(false);
   // 동선 짜기(핀맵 보완): 저장한 곳 2곳 이상으로 코스를 만든다.
   const [routeOpen, setRouteOpen] = useState(false);
+  // AI 코스 입구(#54)로 열면 'ai' 탭부터 보여 준다.
+  const [routeInitialTab, setRouteInitialTab] = useState<'mine' | 'ai'>('mine');
   const [routePlaces, setRoutePlaces] = useState<Place[]>([]);
+  // 나의 기록(#19) · 테마 지도(#29).
+  const [recapOpen, setRecapOpen] = useState(false);
+  const [themeId, setThemeId] = useState<string | null>(null);
   const routeDraft = useRef<RoutePlannerDraft | null>(null);
   const rememberRouteDraft = useCallback((draft: RoutePlannerDraft | null) => { routeDraft.current = draft; }, []);
   // 파티(모임): 초대 코드로 같이 고르고 투표한다.
@@ -1110,7 +1117,9 @@ function Root() {
     !remindersOpen &&
     !routeOpen &&
     !captureOpen &&
-    !partyOpen;
+    !partyOpen &&
+    !recapOpen &&
+    !themeId;
 
   const placeDetail = selected ? (
     <EdgeSwipeBack onBack={() => setSelected(null)}>
@@ -1149,7 +1158,8 @@ function Root() {
       onShareMap={() => setShareMapOpen(true)}
       onOpenFolders={() => setFoldersOpen(true)}
       onOpenPlaceFolders={setFolderPlace}
-      onOpenRoute={(places) => { routeDraft.current = null; setRoutePlaces(places); setRouteOpen(true); }}
+      onOpenRoute={(places) => { routeDraft.current = null; setRouteInitialTab('mine'); setRoutePlaces(places); setRouteOpen(true); }}
+      onOpenCourse={() => { routeDraft.current = null; setRouteInitialTab('ai'); setRoutePlaces([]); setRouteOpen(true); }}
       onResumeRoute={routeDraft.current ? () => {
         setRoutePlaces(routeDraft.current?.places.filter((place) => !deletedPlaceIds.has(place.id)) ?? []);
         setRouteOpen(true);
@@ -1254,6 +1264,7 @@ function Root() {
                 revision={revision}
                 initialPlaces={routePlaces}
                 draft={routeDraft.current}
+                initialTab={routeInitialTab}
                 onDraftChange={rememberRouteDraft}
                 active={!selected && !share.isActive}
                 onClose={() => setRouteOpen(false)}
@@ -1342,12 +1353,47 @@ function Root() {
             />
           </ScreenEnter>
         </EdgeSwipeBack>
+      ) : recapOpen ? (
+        <EdgeSwipeBack onBack={() => setRecapOpen(false)}>
+          <ScreenEnter variant="push">
+            <RecapScreen
+              api={api}
+              onClose={() => setRecapOpen(false)}
+              onSelectPlace={setSelected}
+            />
+          </ScreenEnter>
+        </EdgeSwipeBack>
+      ) : themeId ? (
+        <EdgeSwipeBack onBack={() => setThemeId(null)}>
+          <ScreenEnter variant="push" replayKey={`theme:${themeId}`}>
+            <ThemeScreen
+              api={api}
+              themeId={themeId}
+              onClose={() => setThemeId(null)}
+              onSelectPlace={setSelected}
+              onSaved={() => setRevision((value) => value + 1)}
+              onToast={(message) => showSnackbar(message, { tone: 'info' })}
+            />
+          </ScreenEnter>
+        </EdgeSwipeBack>
       ) : tab === 'home' || tab === 'saved' ? null : (
         <View style={styles.tabContent}>
           <ScreenEnter variant="rise" replayKey={tab}>
             {tab === 'explore' ? (
-              <ExploreScreen onClose={() => setTab('home')} onNearby={() => setRemindersOpen(true)}
-                onRankings={() => setTab('rankings')} onRecommendations={() => setTab('recommend')} />
+              <ExploreScreen
+                api={api}
+                revision={revision}
+                onClose={() => setTab('home')}
+                onNearby={() => setRemindersOpen(true)}
+                onRankings={() => setTab('rankings')}
+                onRecommendations={() => setTab('recommend')}
+                onOpenCourse={() => { routeDraft.current = null; setRouteInitialTab('ai'); setRoutePlaces([]); setRouteOpen(true); }}
+                onOpenTheme={(id) => setThemeId(id)}
+                onOpenCollection={(slug) => setSharedSlug(slug)}
+                onSelectPlace={setSelected}
+                onToast={(message) => showSnackbar(message, { tone: 'info' })}
+                onSaved={() => setRevision((value) => value + 1)}
+              />
             ) : tab === 'rankings' ? (
               <RankingScreen
                 api={api}
@@ -1493,6 +1539,7 @@ function Root() {
       </Modal>
       <AccountScreen
         visible={accountOpen}
+        onOpenRecap={() => { setAccountOpen(false); setRecapOpen(true); }}
         api={api}
         user={auth.session.user}
         adFree={adFree}

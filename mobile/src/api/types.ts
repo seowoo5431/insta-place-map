@@ -156,6 +156,11 @@ export interface Place extends VisitFields {
   /** 음식·분위기 사진(핀맵 보완). 카드 썸네일·상세 갤러리에 쓴다. */
   photos?: PlacePhoto[];
   photo_count?: number;
+  /** `q`가 메뉴 이름에 걸린 항목(#55). 카드에서 노란 강조·가격을 보여 준다. */
+  menu_matches?: MenuItem[];
+  /** 메뉴 중 가장 싼 값(#55 가격 칩). 메뉴가 없으면 null. */
+  menu_min_price?: number | null;
+  menu_min_price_label?: string;
   /** `sort=near` 응답에만 붙는다(직선 거리). */
   distance_m?: number | null;
   distance_label?: string | null;
@@ -546,6 +551,12 @@ export interface ListPlacesQuery {
   bbox?: string | null;
   /** 개수만 받을 때(지도 배지). items 는 빈 배열. */
   count_only?: boolean;
+  /** 메뉴 가격 상한(원). 예: 10000 → 1만원 이하 메뉴가 있는 곳(#55). */
+  max_price?: number | null;
+  /** 가격 칩 키(under_5000·under_10000·under_20000·under_30000). */
+  price_filter?: string | null;
+  /** `q`가 메뉴 이름에 걸린 곳만(#55). */
+  menu_only?: boolean;
   limit?: number;
   offset?: number;
 }
@@ -746,6 +757,9 @@ export interface SharedCollectionPlace {
   my_place_id: string | null;
   note: string | null;
   rating: number | null;
+  /** 공유자가 방문 배지를 켰을 때만 온다(#26). 기본은 null(비공개). */
+  visited?: boolean | null;
+  visit_verdict?: 'love' | 'ok' | 'skip' | null;
   /** 음식·분위기 사진(핀맵 보완). */
   photos: PlacePhoto[];
   photo_count: number;
@@ -834,6 +848,8 @@ export interface SharedCollection {
   region: string | null;
   place_count: number;
   include_notes: boolean;
+  /** '다녀옴 · 또 갈래요' 배지를 함께 공개했는지(#26). */
+  include_visits?: boolean;
   view_count: number;
   clone_count: number;
   created_at: string;
@@ -843,6 +859,10 @@ export interface SharedCollection {
   share_url: string;
   /** 앱 딥링크(`pinmap://m/{slug}`). */
   deep_link: string;
+  /** 이 지도를 만든 사람을 따라가는 중인지(#25). */
+  following?: boolean;
+  /** 내가 만든 지도인지. */
+  mine?: boolean;
   items: SharedCollectionPlace[];
 }
 
@@ -862,6 +882,8 @@ export interface CreateCollectionPayload {
   category?: Category | null;
   place_ids?: string[];
   include_notes?: boolean;
+  /** '다녀옴 · 또 갈래요' 배지를 함께 공개(#26). 기본 비공개. */
+  include_visits?: boolean;
 }
 
 export interface CloneCollectionResponse {
@@ -1212,6 +1234,8 @@ export interface PartyViewer {
 }
 
 export interface PartyDetail extends PartySummary {
+  /** 후보·투표·멤버·날짜가 바뀌면 달라지는 지문(#23 실시간 갱신). */
+  revision?: string;
   viewer: PartyViewer;
   members: PartyMember[];
   items: PartyItem[];
@@ -1457,3 +1481,168 @@ export interface StartPlaceAnalysisInput {
 export interface PlaceAnalysisResponse { job: PlaceAnalysisJob; duplicate?: boolean }
 export interface PlaceAnalysisListResponse { items: PlaceAnalysisJob[]; total: number }
 export interface PlaceAnalysisSaveResponse { place: Place; created: boolean; folder?: Pick<MapFolder, 'id' | 'title' | 'color'> }
+
+// --------------------------------------------------------------------------- //
+// 3단계(재밌음·바이럴): 장소 1곳 공유·나의 기록·테마·발견·친구
+// --------------------------------------------------------------------------- //
+/** `POST /api/places/{id}/share` — 장소 1곳 공유 링크(#20). */
+export interface PlaceShare {
+  slug: string;
+  url: string;
+  share_url: string;
+  deep_link: string;
+  /** 카카오톡 미리보기 카드(1200×630). */
+  card_url: string;
+  /** 인스타 스토리 카드(1080×1920, #21). */
+  story_url: string;
+  name: string;
+  region: string | null;
+  address: string | null;
+  category: Category;
+  summary: string | null;
+  tags: string[];
+  menus: MenuItem[];
+  lat: number | null;
+  lng: number | null;
+  has_coords: boolean;
+  coord_label: string;
+  note: string | null;
+  rating: number;
+  /** 공유자가 방문 배지를 켰을 때만 값이 있다. */
+  visited: boolean | null;
+  visit_verdict: 'love' | 'ok' | 'skip' | null;
+  include_notes: boolean;
+  include_visits: boolean;
+  place_count: number;
+  view_count: number;
+  created_at: string | null;
+  photo_ids: string[];
+  photo_count: number;
+}
+
+export interface PlaceShareOptions {
+  include_notes?: boolean;
+  include_visits?: boolean;
+}
+
+/** 나의 기록(#19). */
+export interface RecordCount {
+  name: string;
+  count: number;
+  visited: number;
+}
+
+export interface RecordMonth {
+  month: string;
+  count: number;
+}
+
+export interface RecordVisitedPlace {
+  place: Place;
+  visited_at: string | null;
+  visit_verdict: 'love' | 'ok' | 'skip' | null;
+  visit_note: string | null;
+}
+
+export interface RecordsResponse {
+  totals: { total: number; saved: number; visited: number; love: number; ok: number; skip: number; again: number };
+  top_regions: RecordCount[];
+  top_categories: RecordCount[];
+  monthly_visits: RecordMonth[];
+  monthly_saved: RecordMonth[];
+  recent_visits: RecordVisitedPlace[];
+  share_text: string;
+}
+
+/** 계절·큐레이션 테마 카드(#29). */
+export interface DiscoverTheme {
+  id: string;
+  title: string;
+  emoji: string;
+  subtitle: string;
+  accent: string | null;
+  seasonal: boolean;
+  region: string | null;
+}
+
+export interface ThemesResponse {
+  month: number;
+  themes: DiscoverTheme[];
+}
+
+/** 테마·발견 카드 한 곳. `key`가 있으면 랭킹 1탭 담기를 쓸 수 있다. */
+export interface DiscoveryPlace extends Place {
+  reason: string;
+  source: 'saved' | 'public' | 'taste';
+  key: string | null;
+  save_count: number;
+  already_saved: boolean;
+  my_place_id: string | null;
+}
+
+export interface ThemeDetailResponse extends DiscoverTheme {
+  items: DiscoveryPlace[];
+  total: number;
+}
+
+export interface TasteProfile {
+  loved_count: number;
+  tags: string[];
+  categories: string[];
+  regions: string[];
+}
+
+export interface TasteRecommendationItem {
+  place: Place;
+  reason: string;
+  source: string;
+}
+
+export interface TasteResponse {
+  profile: TasteProfile;
+  items: TasteRecommendationItem[];
+  total: number;
+  message: string | null;
+}
+
+export interface FriendSummary {
+  name: string | null;
+  followed_at: string;
+  shared_count: number;
+  latest_slug: string | null;
+  latest_title: string | null;
+  latest_at: string | null;
+}
+
+export interface FriendFeedItem {
+  title: string;
+  slug: string;
+  owner_name: string | null;
+  region: string | null;
+  place_count: number;
+  created_at: string;
+  share_url?: string | null;
+}
+
+export interface FriendsResponse {
+  items: FriendSummary[];
+  total: number;
+}
+
+export interface FriendsFeedResponse {
+  items: FriendFeedItem[];
+  total: number;
+}
+
+/** 둘러보기 피드(#48·#50). */
+export interface DiscoverFeedResponse {
+  themes: DiscoverTheme[];
+  hot: DiscoveryPlace[];
+  new: DiscoveryPlace[];
+  nearby: DiscoveryPlace[];
+  taste: TasteRecommendationItem[];
+  taste_profile: TasteProfile;
+  friends: FriendFeedItem[];
+  friend_count: number;
+  generated_at: string;
+}

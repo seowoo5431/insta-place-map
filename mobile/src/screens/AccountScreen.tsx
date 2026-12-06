@@ -29,6 +29,7 @@ import { providerLabel } from '../services/authProviders';
 import { loadClipboardWriter } from '../services/clipboardNative';
 import { writeClipboard } from '../utils/clipboard';
 import { referralShareText } from '../utils/party';
+import { badgesFor, topBadge } from '../utils/badges';
 import { confirmAction } from '../utils/confirmAction';
 import { colors, radius, shadow, spacing, touchSize, typography } from '../theme';
 
@@ -57,6 +58,8 @@ export interface AccountScreenProps {
   onDeleteAccount: () => Promise<string | null>;
   /** 서버에서 읽은 최신 계정 정보(광고 제거 등 앱 상태를 맞출 때). */
   onUserLoaded?: (me: MeResponse) => void;
+  /** 나의 기록/리캡 화면(#19). */
+  onOpenRecap?: () => void;
 }
 
 /**
@@ -84,6 +87,7 @@ export function AccountScreen({
   onDeleteAccount,
   onUserLoaded,
   onLinkAccount,
+  onOpenRecap,
 }: AccountScreenProps) {
   const insets = useSafeAreaInsets();
   const motion = useMotionSettings();
@@ -320,6 +324,18 @@ export function AccountScreen({
                   <ActivityIndicator size="small" color={colors.accent} />
                 </View>
               )}
+              {stats && topBadge(badgesFor({ saved: stats.total, visited: stats.visited, love: stats.love ?? 0 })) ? (
+                <View style={styles.badgeStrip}>
+                  {badgesFor({ saved: stats.total, visited: stats.visited, love: stats.love ?? 0 })
+                    .filter((badge) => badge.earned)
+                    .slice(-3)
+                    .map((badge) => (
+                      <View key={badge.id} style={styles.badgePill}>
+                        <Text style={styles.badgePillText}>{badge.emoji} {badge.label}</Text>
+                      </View>
+                    ))}
+                </View>
+              ) : null}
             </View>
 
             {currentUser?.provider === 'guest' && onLinkAccount ? (
@@ -339,6 +355,21 @@ export function AccountScreen({
                   지금 담은 장소·폴더·사진·메모·다녀온 기록이 로그인 계정으로 그대로 옮겨져요. 옮긴 뒤에는 다른
                   기기에서도 같은 지도를 볼 수 있어요.
                 </Text>
+              </View>
+            ) : null}
+
+            {onOpenRecap ? (
+              <View style={styles.groupWrap}>
+                <View style={styles.group}>
+                  <SettingsRow
+                    icon="sparkles-outline"
+                    title="나의 기록"
+                    value="리캡 보기"
+                    chevron
+                    onPress={onOpenRecap}
+                    disabled={busy}
+                  />
+                </View>
               </View>
             ) : null}
 
@@ -653,6 +684,9 @@ const styles = StyleSheet.create({
   statLabel: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
   statDivider: { width: StyleSheet.hairlineWidth, alignSelf: 'stretch', backgroundColor: colors.line },
   statsLoading: { alignItems: 'center', paddingVertical: spacing.lg },
+  badgeStrip: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingHorizontal: spacing.lg, paddingBottom: spacing.md },
+  badgePill: { backgroundColor: colors.peanutSoft, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },
+  badgePillText: { ...typography.micro, color: colors.peanutDeep, fontWeight: '800' },
   row: {
     flexDirection: 'row',
     alignItems: 'center',

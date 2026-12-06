@@ -8,6 +8,7 @@ import { visitDateLabel } from '../utils/visitRecord';
 import { formatPrice } from '../utils/shareInput';
 import { PHOTO_THUMB_WIDTH, cardMemo, photoUri, primaryPhoto } from '../utils/photos';
 import { distanceBadge } from '../utils/nearSort';
+import { formatMenuPrice } from '../utils/menuSearch';
 
 /** 카테고리는 이모지 대신 얇은 선 아이콘 한 개로 표시한다. */
 export const CATEGORY_ICON: Record<string, keyof typeof Ionicons.glyphMap> = {
@@ -84,6 +85,13 @@ export function PlaceCard({ place, onPress, baseUrl = '' }: PlaceCardProps) {
         ) : null}
       </View>
 
+      {place.menu_matches?.length ? (
+        <Text style={styles.menuMatch} numberOfLines={1}>
+          메뉴 · {place.menu_matches
+            .map((menu) => [menu.name, formatMenuPrice(menu.price)].filter(Boolean).join(' '))
+            .join(' · ')}
+        </Text>
+      ) : null}
       {memo ? (
         <Text style={place.note ? styles.memo : styles.summary} numberOfLines={2}>
           {memo}
@@ -147,6 +155,11 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
     borderRadius: radius.pill,
     backgroundColor: colors.peanutSoft,
+  },
+  menuMatch: {
+    ...typography.micro, color: colors.peanutDeep, fontWeight: '800',
+    backgroundColor: colors.peanutSoft, borderRadius: radius.sm, paddingHorizontal: 7, paddingVertical: 4,
+    alignSelf: 'flex-start', overflow: 'hidden',
   },
   distanceText: { ...typography.micro, color: colors.peanutDeep, fontWeight: '700' },
   rating: { flexDirection: 'row', alignItems: 'center', gap: 2 },

@@ -66,6 +66,8 @@ export function SharedMapScreen({ api, slug, viewerKey = null, onClose, onImport
   const [notice, setNotice] = useState<string | null>(null);
   // 당겨서 새로고침 + 열려 있는 동안 30초 자동 갱신(#12): 친구가 담은 곳이 바로 보인다.
   const [refreshing, setRefreshing] = useState(false);
+  // 이 지도를 만든 사람 따라가기(#25).
+  const [followBusy, setFollowBusy] = useState(false);
   const setPinBusy = useCallback((placeId: string, busy: boolean) => {
     setBusyPins((current) => {
       if (busy) return { ...current, [placeId]: true };
@@ -275,6 +277,28 @@ export function SharedMapScreen({ api, slug, viewerKey = null, onClose, onImport
 
   const alreadyAll = collection ? collection.items.every((item) => item.already_saved) : false;
 
+  /** 공유 링크만 보고 만든 사람의 공개 지도만 새 소식으로 받는다(#25). */
+  const toggleFollow = useCallback(async () => {
+    if (!collection || followBusy) return;
+    setFollowBusy(true);
+    try {
+      if (collection.following) {
+        await api.unfollowCollection(slug);
+        setCollection({ ...collection, following: false });
+        setNotice('따라가기를 그만뒀어요.');
+      } else {
+        const result = await api.followCollection(slug);
+        setCollection({ ...collection, following: true });
+        setNotice(result.message ?? `${result.name ?? '이 사람'}의 새 지도를 둘러보기에서 볼 수 있어요.`);
+      }
+      hapticLight('select');
+    } catch (err) {
+      setNotice(toUserMessage(err));
+    } finally {
+      setFollowBusy(false);
+    }
+  }, [api, collection, followBusy, slug]);
+
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
       <View style={styles.header}>
@@ -336,6 +360,24 @@ export function SharedMapScreen({ api, slug, viewerKey = null, onClose, onImport
                     </Text>
                   </View>
                 </View>
+                {collection.mine ? null : (
+                  <PressableScale
+                    accessibilityRole="button"
+                    accessibilityLabel={collection.following ? '이 사람 지도 따라가기 그만두기' : '이 사람 지도 따라가기'}
+                    accessibilityState={{ selected: Boolean(collection.following), busy: followBusy }}
+                    onPress={() => void toggleFollow()}
+                    style={[styles.followButton, collection.following ? styles.followButtonOn : null]}
+                  >
+                    <Ionicons
+                      name={collection.following ? 'checkmark-circle' : 'person-add-outline'}
+                      size={14}
+                      color={collection.following ? colors.mintDeep : colors.inkSoft}
+                    />
+                    <Text style={[styles.followText, collection.following ? styles.followTextOn : null]}>
+                      {collection.following ? '따라가는 중' : '이 사람 지도 따라가기'}
+                    </Text>
+                  </PressableScale>
+                )}
                 {collection.description ? <Text style={styles.description}>{collection.description}</Text> : null}
                 {imported ? (
                   <View style={styles.importedBox}>
@@ -454,6 +496,11 @@ function SharedPlaceRow({ item, api, busy, blocked, onLike, onComment, onDeleteC
           <Text style={styles.rowName} numberOfLines={1}>
             {item.name}
           </Text>
+          {item.visited ? (
+            <Text style={[styles.visitBadge, item.visit_verdict === 'love' ? styles.visitBadgeLove : null]}>
+              {item.visit_verdict === 'love' ? '또 갈래요' : '다녀옴'}
+            </Text>
+          ) : null}
           {item.already_saved ? <Text style={styles.savedBadge}>담김</Text> : null}
         </View>
         <Text style={styles.rowMeta} numberOfLines={1}>
@@ -571,6 +618,18 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingHorizontal: spacing.md },
   back: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
   headerTitle: { ...typography.subtitle, color: colors.inkSoft },
+  followButton: {
+    flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', marginTop: 8,
+    backgroundColor: colors.surface, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 7,
+  },
+  followButtonOn: { backgroundColor: colors.mintSoft },
+  followText: { ...typography.micro, color: colors.inkSoft, fontWeight: '700' },
+  followTextOn: { color: colors.mintDeep },
+  visitBadge: {
+    ...typography.micro, color: colors.mintDeep, backgroundColor: colors.mintSoft,
+    borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3, fontWeight: '700', overflow: 'hidden',
+  },
+  visitBadgeLove: { color: colors.coralDark, backgroundColor: colors.coralSoft },
   loadingList: { flex: 1, paddingHorizontal: spacing.screen, paddingTop: spacing.lg },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing.xl, gap: spacing.sm },
   emptyMark: {
