@@ -50,9 +50,10 @@ def test_privacy_policy_has_required_app_store_content(client):
     # 저장 항목: 장소·메모
     assert "메모" in body
     assert "저장한 장소" in body
-    # 위치: 계산에만 쓰고 서버에 저장하지 않는다.
-    assert "현재 위치는 서버에 저장하지 않습니다" in body
+    # 위치: 주변 조회 계산에만 쓰고 서버에 저장하지 않는다(좌표 로그도 마스킹).
+    assert "땅콩 서버에 저장하지 않습니다" in body
     assert "계산에만" in body
+    assert "마스킹" in body
     # 계정·데이터 즉시 삭제 경로
     assert "DELETE /api/auth/me" in body
     assert "공유 링크" in body and "함께 삭제" in body

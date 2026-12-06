@@ -183,8 +183,10 @@ def ai_quota(user: dict[str, Any] | None, *, now: datetime | None = None) -> dic
         }
 
     ad_free = bool(user.get("ad_free"))
+    # 추천코드 7일 패스: 광고 제거와 같은 혜택(광고 없음 + AI 무제한)을 실제로 준다(F5).
+    pass_active = db.referral_pass_active(user)
     usage = db.get_ai_usage(user["id"], current.date().isoformat())
-    unlimited = ad_free or not quota_enabled()
+    unlimited = ad_free or pass_active or not quota_enabled()
     limit = None if unlimited else free_daily_limit() + reward_bonus() * usage["rewarded_count"]
     remaining = None if limit is None else max(0, limit - usage["used"])
     cooldown_left = 0
@@ -193,8 +195,10 @@ def ai_quota(user: dict[str, Any] | None, *, now: datetime | None = None) -> dic
         cooldown_left = max(0, reward_cooldown_seconds() - passed)
     return {
         "authenticated": True,
-        "ad_free": ad_free,
+        "ad_free": ad_free or pass_active,
         "unlimited": unlimited,
+        "referral_pass": pass_active,
+        "referral_pass_until": db.referral_reward_until(user) if pass_active else None,
         "day": usage["day"],
         "used": usage["used"],
         "rewarded_today": usage["rewarded_count"],

@@ -1,10 +1,11 @@
-"""로그 개인정보 보호 (issue #12).
+"""로그 개인정보 보호 (issue #12 · 2차 보안 점검 H7).
 
-근처 장소 조회(`GET /api/places/nearby?lat=…&lng=…`)는 사용자의 **현재 위치**를 쿼리로 받는다.
-앱은 이 값을 저장하지 않지만, uvicorn 액세스 로그는 요청 라인을 그대로 남겨 좌표가 로그 파일에
-쌓일 수 있다. 여기서는 액세스 로그의 쿼리만 지운다(경로·상태 코드는 그대로 두어 디버깅은 가능).
+앱은 현재 위치·지도 중심 좌표를 쿼리로 보낸다(`/api/places/nearby`, `/api/places`,
+`/api/places/search`, `/api/places/map-symbol`, `/api/discover`, `/api/discover/nearby-events` …).
+서버는 그 값을 저장하지 않지만, uvicorn 액세스 로그는 요청 라인을 그대로 남겨 좌표가 로그
+파일에 쌓일 수 있다. 경로·상태 코드는 디버깅에 필요하므로 두고, **좌표 값만** 지운다.
 
-- `redact_path`: 문자열에서 근처 조회의 쿼리 스트링을 `?<redacted>`로 바꾼다.
+- `redact_path`: 쿼리의 `lat=`·`lng=`(그리고 `latitude`·`longitude`) 값을 `<redacted>`로 바꾼다.
 - `NearbyQueryLogFilter`: `uvicorn.access` 로거에 붙이는 필터.
 - `install_access_log_filter`: 앱 시작 시 한 번 호출(중복 부착 방지).
 """
@@ -14,22 +15,28 @@ from __future__ import annotations
 import logging
 import re
 
-SENSITIVE_PATH = "/api/places/nearby"
-_QUERY = re.compile(r"^(?P<path>[^?]*)\?(?P<query>.*)$")
+# 좌표로 쓰이는 쿼리 파라미터. 대소문자·따옴표 인코딩(%22) 변형도 함께 지운다.
+_COORD_PARAM = re.compile(r"(?i)(?:^|[?&])(?:lat|lng|latitude|longitude|center|bbox)=[^&\s]*")
+
+REDACTED = "<redacted>"
 
 
 def redact_path(value: str) -> str:
-    """`/api/places/nearby?lat=…&lng=…` → `/api/places/nearby?<redacted>` (다른 경로는 그대로)."""
-    match = _QUERY.match(value)
-    if not match:
+    """요청 경로의 좌표 쿼리 값을 지운다. 좌표가 없으면 원래 문자열 그대로."""
+    if not value or "?" not in value:
         return value
-    if match.group("path").rstrip("/") != SENSITIVE_PATH:
-        return value
-    return f"{match.group('path')}?<redacted>"
+
+    def _replace(match: re.Match[str]) -> str:
+        token = match.group(0)
+        prefix = "?" if token.startswith("?") else "&"
+        name = token.lstrip("?&").split("=", 1)[0]
+        return f"{prefix}{name}={REDACTED}"
+
+    return _COORD_PARAM.sub(_replace, value)
 
 
 class NearbyQueryLogFilter(logging.Filter):
-    """uvicorn 액세스 로그의 요청 라인에서 근처 조회 좌표를 지운다."""
+    """uvicorn 액세스 로그의 요청 라인에서 위치·지도 좌표를 지운다."""
 
     def filter(self, record: logging.LogRecord) -> bool:  # noqa: A003 - logging.Filter 계약
         args = record.args

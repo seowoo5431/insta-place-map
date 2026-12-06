@@ -229,7 +229,15 @@ def create_access_token(
 
 
 def decode_access_token(token: str, *, now: datetime | None = None) -> dict[str, Any]:
+    """로그인 액세스 토큰만 받는다.
+
+    `typ` 이 없거나 `access` 인 토큰만 통과한다. 파티 캘린더 티켓(`typ: party_calendar`)처럼
+    다른 용도로 서명한 토큰을 `Authorization: Bearer` 에 넣어 계정 전체 권한을 얻는 우회를
+    막는다(2차 보안 점검 C2).
+    """
     claims = decode_hs256_jwt(token, issuer=ISSUER, now=now)
+    if claims.get("typ") not in (None, "access"):
+        raise AuthError("invalid_token", "로그인 토큰이 아니에요.")
     if not claims.get("sub"):
         raise AuthError("invalid_token", "로그인 토큰에 사용자 정보가 없어요.")
     return claims
@@ -269,16 +277,26 @@ def read_calendar_ticket(token: str, *, now: datetime | None = None) -> dict[str
     return {"party_id": str(claims["pid"]), "user_id": str(claims["sub"])}
 
 
-# 사진 주소 서명 — 사진 id만으로는 열리지 않게 한다(앱은 이미지 요청에 헤더를 못 붙인다).
-# 우리 API가 사진을 돌려줄 때 url 에 붙여 주는 값이라, 볼 수 있는 사람만 받는다.
-def photo_signature(photo_id: str) -> str:
-    return hmac.new(secret(), f"photo:{photo_id}".encode(), hashlib.sha256).hexdigest()[:32]
+# 사진 주소 서명 — 사진 id만으로는 열리지 않게 하고, 서명에 **만료**를 넣는다.
+# 앱은 이미지 요청에 헤더를 못 붙이므로 우리 API가 사진을 돌려줄 때 붙여 주는 값이라,
+# 볼 수 있는 사람만 받는다. 만료가 지나면 링크를 새로 받아야 해서, 공유를 끄거나
+# 폴더·파티에서 나간 뒤 오래된 사진 주소가 계속 열리는 문제를 줄인다(2차 보안 점검 H4).
+PHOTO_URL_TTL = 3600
 
 
-def photo_signature_valid(photo_id: str, value: str | None) -> bool:
-    if not value:
+def photo_signature(photo_id: str, expires: int) -> str:
+    return hmac.new(secret(), f"photo:{photo_id}:{int(expires)}".encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def photo_signature_valid(
+    photo_id: str, value: str | None, expires: int | None, *, now: datetime | None = None,
+) -> bool:
+    if not value or not expires:
         return False
-    return hmac.compare_digest(photo_signature(photo_id), value)
+    current = int((now or datetime.now(UTC)).timestamp())
+    if int(expires) < current:
+        return False
+    return hmac.compare_digest(photo_signature(photo_id, int(expires)), value)
 
 
 # --------------------------------------------------------------------------- #

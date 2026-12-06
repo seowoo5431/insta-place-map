@@ -38,8 +38,11 @@ def test_ranking_item_has_place_info_and_no_identifiers(client, login, bearer):
     body = client.get("/api/rankings").json()
     item = _rank_by_key(body, "kakao:1234567")
 
-    for field in ("name", "region", "address", "category", "lat", "lng", "menus", "tags", "summary", "place_id"):
+    for field in ("name", "region", "address", "category", "lat", "lng", "menus"):
         assert field in item, field
+    # 대표 저장자의 개인 기록(캡션 요약·자유 태그·원문 링크·장소 id)은 랭킹 카드에 넣지 않는다(C3).
+    for private in ("summary", "tags", "source_url", "place_id"):
+        assert private not in item, private
     assert item["menus"][0]["name"] == "팡도르"
     assert item["has_coords"] in (True, False)
     assert item["sponsored"] is False
@@ -197,7 +200,10 @@ def test_save_from_ranking_is_idempotent(client, login, bearer):
     assert body["place"]["name"] == "같은 가게"
     assert body["place"]["status"] == "before"
     assert body["place"]["address"] == "서울 성동구 아차산로9길 8"
-    assert body["place"]["source_url"] == KAKAO_URL
+    # 1탭 담기는 개인 기록을 복사하지 않는다(원문 링크·캡션 요약·자유 태그, C3).
+    assert body["place"]["source_url"] is None
+    assert body["place"]["summary"] is None
+    assert body["place"]["tags"] == []
     assert "owner_id" not in body["place"]
 
     second = client.post("/api/rankings/kakao:1234567/save", headers=headers)
