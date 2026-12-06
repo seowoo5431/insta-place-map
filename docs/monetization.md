@@ -39,7 +39,7 @@ export PINMAP_YEOGI_PARTNER_URL='https://www.yeogi.com/domestic-accommodations?k
 
 | 항목 | 내용 |
 |---|---|
-| 슬롯 | 모바일 하단 배너(`AdBannerSlot`) 한 자리. `PINMAP_ADMOB_ENABLED=false`(기본)면 광고 대신 '광고 없는 클린 모드' 안내만 보인다 |
+| 슬롯 | 모바일 하단 배너(`AdBannerSlot`) 한 자리. `PINMAP_ADMOB_ENABLED` 는 **기본 true**(2026-12-06 결정). `false` 로 빌드하면 광고 대신 '광고 없는 클린 모드' 안내만 보인다 |
 | 라벨 | 광고에는 항상 **`광고`** 배지를 붙인다 |
 | 랭킹 | `sponsored` 항목은 순위 번호를 받지 않고 `광고` 배지만 단다(순위 조작 금지). 유료 노출은 순위와 분리한다 |
 | 결제 | **✨ 평생 광고 제거 4,900원** 1회 결제. 계정(`users.ad_free`)에 귀속된다 |
@@ -83,7 +83,7 @@ export PINMAP_YEOGI_PARTNER_URL='https://www.yeogi.com/domestic-accommodations?k
 | `EXPO_PUBLIC_ADMOB_BANNER_ANDROID_UNIT_ID` | 배너(하단 슬롯) | Google 테스트 배너 |
 | `EXPO_PUBLIC_ADMOB_REWARDED_IOS_UNIT_ID` | 보상형(AI +5회) | Google 테스트 보상형 |
 | `EXPO_PUBLIC_ADMOB_REWARDED_ANDROID_UNIT_ID` | 보상형(AI +5회) | Google 테스트 보상형 |
-| `PINMAP_ADMOB_ENABLED` | 서버 `/api/meta`의 광고 슬롯 사용 여부 | `false` |
+| `PINMAP_ADMOB_ENABLED` | 서버 `/api/meta`의 광고 슬롯 사용 여부(앱 빌드도 같은 값을 읽는다) | `true` |
 
 광고 단위 ID가 비어 있으면 앱은 **Google 공식 테스트 ID**로 폴백해 절대 크래시하지 않는다.
 실제 수익은 AdMob 콘솔에서 만든 단위 ID를 넣고 EAS 빌드를 새로 낸 뒤부터 발생한다.

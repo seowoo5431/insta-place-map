@@ -209,7 +209,7 @@ npx expo config --type public   # app.config.ts(eas 프로필 env·updates)가 �
 - 계정 삭제 흐름은 실기기 빌드에서 Apple 서명·capability 가 필요해 자동 검사로는 끝까지 확인할 수 없다.
 - 광고 제거 결제는 계정(`users.ad_free`)에 귀속되므로 로그인 후에만 적용된다. 로그인 전에는 구매 시트가 서버의 `401` 안내를 보여 준다.
 - 사진 선택은 Expo Go에 포함된 `expo-image-picker`로 동작하고, 앨범 권한·2MB·장소당 5장을 앱에서 먼저 확인한다.
-- AdMob SDK는 아직 붙이지 않았다. `PINMAP_ADMOB_ENABLED=false`(기본)면 광고 대신 '광고 없는 클린 모드' 안내만 보이고, 켜면 배너 자리(광고 배지)만 유지한다.
+- AdMob SDK 배너·보상형이 붙어 있다. `PINMAP_ADMOB_ENABLED` 는 **기본 true**(2026-12-06 결정)이고, `false` 로 빌드하면 광고 대신 '광고 없는 클린 모드' 안내만 보인다.
 - 서버 멱등 키가 없어 중복 저장은 앱 안의 가드로만 막는다(캡처 일괄 담기는 서버가 `canonical_place_key`로 건너뛴다).
 - 캡처의 글자 읽기(OCR)는 이 컨테이너에 엔진이 없어 **서버에서 건너뛴다**. 앱은 `text_hint`/`name_hint` 또는 빈 카드로 폴백하고,
   카드에서 상호명을 넣어 저장한다. `CAPTURE_OCR=auto` + tesseract가 있는 배포 환경에서는 같은 경로로 글자를 읽는다.

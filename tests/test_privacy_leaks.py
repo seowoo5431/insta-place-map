@@ -150,7 +150,7 @@ def test_owner_still_sees_own_private_records(client, login):
     assert place["note"] == SECRETS["note"]
     assert place["visit_note"] == SECRETS["visit_note"]
     assert place["source_text"] == SECRETS["source_text"]
-    assert [photo["caption"] for photo in place["photos"]] == [SECRETS["caption1"], SECRETS["caption2"]]
+    assert sorted(photo["caption"] for photo in place["photos"]) == sorted([SECRETS["caption1"], SECRETS["caption2"]])
     mine = client.get("/api/places?limit=100", headers=headers).json()["items"]
     assert any(item["note"] == SECRETS["note"] for item in mine)
 

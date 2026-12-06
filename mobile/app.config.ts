@@ -287,8 +287,9 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       captureDeepLink: 'pinmap://capture',
     },
     ...socialLoginExtra,
-    // 광고 슬롯(issue #13): 기본 false. 켜려면 PINMAP_ADMOB_ENABLED=true 로 빌드한다.
-    admobEnabled: process.env.PINMAP_ADMOB_ENABLED === 'true',
+    // 광고 슬롯(issue #13): 2026-12-06 서우 님 결정으로 **켜진 것이 기본**이다.
+    // ('광고 제거' 4,900원 인앱결제가 실제 광고와 맞물리게) 끄려면 PINMAP_ADMOB_ENABLED=false 로 빌드한다.
+    admobEnabled: process.env.PINMAP_ADMOB_ENABLED !== 'false',
     // 광고 단위 ID(공개 값). 비어 있으면 앱이 Google 테스트 ID 로 폴백한다.
     admob: {
       appIdIos: admobIosAppId,
