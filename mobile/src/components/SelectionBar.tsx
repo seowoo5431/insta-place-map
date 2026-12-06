@@ -1,7 +1,10 @@
+import { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
-import { colors, radius, shadow, spacing, touchSize, typography } from '../theme';
+import { radius, shadow, spacing, touchSize, typography } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 import { PressableScale } from './PressableScale';
 
 export interface SelectionBarProps {
@@ -19,6 +22,8 @@ export interface SelectionBarProps {
  * 지운다. 한 곳씩 고치던 흐름을 100곳 넘는 목록에서도 쓸 수 있게 한다.
  */
 export function SelectionBar({ count, busy = false, onMoveToFolder, onDelete, onCancel }: SelectionBarProps) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   return (
     <View style={styles.wrap} accessibilityRole="toolbar" accessibilityLabel={`${count}곳 선택`}>
       <View style={styles.head}>
@@ -56,7 +61,7 @@ export function SelectionBar({ count, busy = false, onMoveToFolder, onDelete, on
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   wrap: {
     position: 'absolute',
     left: spacing.md,

@@ -13,7 +13,9 @@ import { PlaceMap } from '../components/PlaceMap';
 import { useAndroidBack } from '../hooks/useAndroidBack';
 import { PressableScale } from '../components/PressableScale';
 import { hapticLight } from '../services/haptics';
-import { colors, radius, spacing, typography } from '../theme';
+import { radius, spacing, typography } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 import { PHOTO_CARD_WIDTH, photoUri } from '../utils/photos';
 
 interface Props {
@@ -24,6 +26,8 @@ interface Props {
 }
 
 export function SharedFolderScreen({ api, code, onClose, onImported }: Props) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const insets = useSafeAreaInsets();
   const [folder, setFolder] = useState<SharedFolder | null>(null);
   const [loading, setLoading] = useState(true);
@@ -193,7 +197,7 @@ export function SharedFolderScreen({ api, code, onClose, onImported }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.surface },
   header: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md },
   back: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },

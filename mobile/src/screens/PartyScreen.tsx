@@ -61,7 +61,9 @@ import { formatPartyDateRange, todayKey } from '../utils/calendar';
 import { partyBackTarget } from '../utils/partyBack';
 import { PHOTO_CARD_WIDTH, PHOTO_THUMB_WIDTH, photoUri } from '../utils/photos';
 import { API_BASE_URL } from '../config';
-import { colors, radius, shadow, spacing, touchSize, typography } from '../theme';
+import { radius, shadow, spacing, touchSize, typography } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 
 export interface PartyScreenProps {
   api: ApiClient;
@@ -87,6 +89,8 @@ type View_ = { kind: 'list' } | { kind: 'detail'; code: string };
  *   iOS 세그먼트 3탭(`후보` · `추억` · `동선`). 스크롤 지옥 대신 한 번에 한 면만 본다.
  */
 export function PartyScreen({ api, initialCode = null, viewerKey = null, active = true, onClose, onChanged }: PartyScreenProps) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const insets = useSafeAreaInsets();
   const motion = useMotionSettings();
 
@@ -1205,6 +1209,8 @@ function PartyListRow({
   baseUrl: string;
   onOpen: () => void;
 }) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const dateText = formatPartyDateRange(row.meet_date, row.end_date);
   const meta = [dateText, `${row.member_count}명`, `${row.place_count}곳`].filter(Boolean).join(' · ');
   return (
@@ -1243,7 +1249,7 @@ function PartyListRow({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   header: {
     flexDirection: 'row',

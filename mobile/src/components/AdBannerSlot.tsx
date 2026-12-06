@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -5,7 +6,9 @@ import { isAdsAvailable } from '../services/adsNative';
 import { AD_FREE_PRICE_LABEL } from '../services/monetization';
 import { AdMobBanner } from './AdMobBanner';
 import { PressableScale } from './PressableScale';
-import { colors, radius, spacing, typography } from '../theme';
+import { radius, spacing, typography } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 
 export interface AdBannerSlotProps {
   /** AdMob 사용 설정(`PINMAP_ADMOB_ENABLED`). false면 광고 대신 '광고 없는 클린 모드' 안내. */
@@ -25,6 +28,8 @@ export interface AdBannerSlotProps {
  * - 기본값(`enabled=false`)에서는 광고 대신 조용한 클린 모드 안내와 구매 버튼만 보여 준다.
  */
 export function AdBannerSlot({ enabled, adFree, onUpgrade }: AdBannerSlotProps) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   if (adFree) return null;
 
   if (enabled) {
@@ -55,7 +60,7 @@ export function AdBannerSlot({ enabled, adFree, onUpgrade }: AdBannerSlotProps) 
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   adSlot: {
     flexDirection: 'row',
     alignItems: 'center',

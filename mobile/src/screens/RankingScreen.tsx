@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {  useCallback, useEffect, useRef, useState, useMemo } from 'react';
 import { FlatList, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -11,7 +11,9 @@ import { categoryIcon } from '../components/PlaceCard';
 import { PressableScale } from '../components/PressableScale';
 import { ErrorNotice } from '../components/ErrorNotice';
 import { ListLoading } from '../components/LoadingBlock';
-import { colors, radius, spacing, typography } from '../theme';
+import { radius, spacing, typography } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 import { ExploreBack } from './ExploreScreen';
 
 export interface RankingScreenProps {
@@ -32,6 +34,8 @@ const PERIODS: { key: RankingPeriod; label: string }[] = [
 ];
 
 export function RankingScreen({ api, meta, revision, onSelectPlace, onSaved, onBack }: RankingScreenProps) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const insets = useSafeAreaInsets();
   const [period, setPeriod] = useState<RankingPeriod>('all');
   const [category, setCategory] = useState<Category | null>(null);
@@ -249,6 +253,8 @@ function RankingCard({
   onSave: () => void;
   onOpen: () => void;
 }) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const top = item.rank <= 3;
   const menus = item.menus
     .slice(0, 2)
@@ -325,7 +331,7 @@ function RankingCard({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   header: { paddingHorizontal: spacing.screen, paddingTop: spacing.sm, paddingBottom: spacing.md, gap: 4 },
   headerTitleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },

@@ -1,9 +1,11 @@
-import { useEffect, useState, type ReactElement } from 'react';
+import {  useEffect, useState, type ReactElement, useMemo } from 'react';
 import { Image, Linking, StyleSheet, TurboModuleRegistry, View } from 'react-native';
 
 import type { ApiClient } from '../api/client';
 import type { MapSymbolPlace, MapSymbolTap } from '../api/types';
-import { colors, radius } from '../theme';
+import { radius } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 
 // 사진 모듈이 들어가기 전 개발 클라이언트에서도 핀을 계속 열 수 있게 한다.
 const WebView = TurboModuleRegistry.get('RNCWebViewModule')
@@ -29,6 +31,8 @@ type PhotoTarget =
 export function VenuePhoto({ api, placeId, symbol, place, fallback }: {
   api: ApiClient; fallback?: ReactElement | null;
 } & PhotoTarget) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const key = placeId ?? JSON.stringify([symbol, place.name, place.address]);
   const [photo, setPhoto] = useState<{ key: string; uri: string | null } | null>(null);
   const [imageFailed, setImageFailed] = useState(false);
@@ -76,6 +80,8 @@ export function VenuePhoto({ api, placeId, symbol, place, fallback }: {
 }
 
 function PhotoWidget({ uri, fallback }: { uri: string; fallback?: ReactElement | null }) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const origin = new URL(uri).origin;
   const [height, setHeight] = useState(0);
   const [failed, setFailed] = useState(false);
@@ -131,7 +137,7 @@ function PhotoWidget({ uri, fallback }: { uri: string; fallback?: ReactElement |
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   frame: { overflow: 'hidden', borderRadius: radius.lg, backgroundColor: colors.surfaceMuted },
   image: { width: '100%', height: IMAGE_HEIGHT },
   pending: { position: 'absolute', left: 0, right: 0, top: 0, height: 1, opacity: 0, overflow: 'hidden' },

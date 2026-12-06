@@ -1,7 +1,10 @@
+import { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { MapPinPlace } from './PlaceMap';
-import { colors, folderColorValue, radius, spacing, typography } from '../theme';
+import { folderColorValue, radius, spacing, typography } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 import { MapPin, MAP_PIN_MAX_WIDTH, PIN_TIP_OFFSETS } from './MapPin';
 import { hasUsableCoordinates } from '../utils/mapAvailability';
 import { fitRegionToPoints } from '../utils/mapCluster';
@@ -25,6 +28,8 @@ export interface SchematicMapProps<T extends MapPinPlace> {
  * 핀은 네이티브 지도와 같은 `MapPin` 을 쓴다(꼬리 끝이 좌표를 가리킨다).
  */
 export function SchematicMap<T extends MapPinPlace>({ places, onSelect, selectedId = null, onPressBackground, photoBaseUrl }: SchematicMapProps<T>) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const pinned = places.filter(hasUsableCoordinates);
   if (pinned.length === 0) {
     return (
@@ -83,7 +88,7 @@ export function SchematicMap<T extends MapPinPlace>({ places, onSelect, selected
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   canvas: {
     flex: 1,
     borderRadius: radius.lg,

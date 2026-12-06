@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {  useCallback, useEffect, useRef, useState, useMemo } from 'react';
 import {
   ActivityIndicator, KeyboardAvoidingView, Platform, RefreshControl, ScrollView, Share, StyleSheet, Text, View,
 } from 'react-native';
@@ -16,9 +16,9 @@ import { PressableScale } from '../components/PressableScale';
 import { hapticLight } from '../services/haptics';
 import { useAndroidBack } from '../hooks/useAndroidBack';
 import { loadClipboardWriter } from '../services/clipboardNative';
-import {
-  colors, FOLDER_COLOR_LABELS, FOLDER_COLOR_ORDER, FOLDER_COLOR_VALUES, folderColorValue, radius, spacing, typography,
-} from '../theme';
+import { FOLDER_COLOR_LABELS, FOLDER_COLOR_ORDER, FOLDER_COLOR_VALUES, folderColorValue, radius, spacing, typography } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 import { writeClipboard } from '../utils/clipboard';
 import { confirmAction } from '../utils/confirmAction';
 import { buildFolderDeepLink, parseFolderDeepLink } from '../utils/deepLink';
@@ -39,6 +39,8 @@ interface Props {
  * 그 자리에서 펼쳐졌는데, 두 열 보드에서는 펼침이 흐름을 끊어 시트로 옮겼다).
  */
 export function FoldersScreen({ api, onClose, onSelectPlace, onOpenSharedFolder, onChanged }: Props) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const insets = useSafeAreaInsets();
   const [folders, setFolders] = useState<MapFolder<MapFolderItem>[]>([]);
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -346,7 +348,7 @@ export function FoldersScreen({ api, onClose, onSelectPlace, onOpenSharedFolder,
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.surface },
   header: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md },
   back: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },

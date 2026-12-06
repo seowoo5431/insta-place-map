@@ -221,6 +221,12 @@ export function PlaceMap<T extends MapPinPlace>({
   const [locating, setLocating] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [mapReady, setMapReady] = useState(false);
+  // 지도 SDK 가 `onInitialized` 를 끝내 주지 않는 경우(키·네트워크 문제)에도 스켈레톤이 화면을 덮지 않게 한다.
+  useEffect(() => {
+    if (mapReady) return undefined;
+    const timer = setTimeout(() => setMapReady(true), 10_000);
+    return () => clearTimeout(timer);
+  }, [mapReady]);
   // 지도 위에 찍는 현재 위치. 권한이 있고 위치를 받은 뒤에만 채운다.
   const [here, setHere] = useState<{ latitude: number; longitude: number } | null>(null);
   const watch = useRef<Location.LocationSubscription | null>(null);

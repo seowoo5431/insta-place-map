@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import {  useEffect, useRef, useState, type ComponentRef, useMemo } from 'react';
 import { Animated, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -7,7 +7,9 @@ import { toUserMessage, type ApiClient } from '../api/client';
 import type { Place } from '../api/types';
 import { useSheetAnimation } from '../hooks/useSheetAnimation';
 import { hapticLight } from '../services/haptics';
-import { colors, radius, shadow, spacing, typography } from '../theme';
+import { radius, shadow, spacing, typography } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 import { Button } from './Button';
 import { PressableScale } from './PressableScale';
 
@@ -33,6 +35,8 @@ export interface CustomPinSheetProps {
  * 좌표는 지도에서 누른 그대로(`coord_accuracy: 'manual'`)이고, 나만 보는 내 지도에만 남는다.
  */
 export function CustomPinSheet({ visible, api, point, hint, onClose, onSaved }: CustomPinSheetProps) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const { bottom } = useSafeAreaInsets();
   const { rendered, backdropStyle, sheetStyle, panHandlers } = useSheetAnimation(visible, { onClose });
   const [name, setName] = useState('');
@@ -143,7 +147,7 @@ export function CustomPinSheet({ visible, api, point, hint, onClose, onSaved }: 
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   backdrop: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, backgroundColor: 'rgba(17, 20, 24, 0.28)' },
   keyboard: { flex: 1, justifyContent: 'flex-end' },
   sheet: {

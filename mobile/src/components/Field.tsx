@@ -3,7 +3,7 @@ import { StyleSheet, TextInput, View, type KeyboardTypeOptions } from 'react-nat
 import { AppText as Text } from './AppText';
 
 import { radius, spacing, typography } from '../theme';
-import { useThemeColors } from '../hooks/useTheme';
+import { useTheme, useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { EvidenceBadge } from './EvidenceBadge';
 import type { EvidenceState } from '../utils/evidence';
@@ -42,6 +42,7 @@ export function Field({
   editable = true,
 }: FieldProps) {
   const colors = useThemeColors();
+  const { scheme } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   return (
     <View style={styles.wrapper}>
@@ -58,6 +59,7 @@ export function Field({
         onChangeText={onChangeText}
         placeholder={placeholder}
         placeholderTextColor={colors.inkFaint}
+        keyboardAppearance={scheme}
         multiline={multiline}
         keyboardType={keyboardType}
         maxLength={maxLength}

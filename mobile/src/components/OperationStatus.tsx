@@ -1,7 +1,10 @@
+import { useMemo } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
-import { colors, radius, spacing, typography } from '../theme';
+import { radius, spacing, typography } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 import { operationCopy, type OperationKind, type OperationPhase } from '../utils/operationStatus';
 
 export interface OperationStatusProps {
@@ -17,16 +20,19 @@ export interface OperationStatusProps {
  * 캐릭터 대신 작은 표식(스피너 또는 아이콘)만 둔다 — 화면은 조용하게, 상태는 한 줄로 읽힌다.
  * 진행 중에는 표식이 **계속 움직인다**(스피너). 표식과 제목 옆에 스피너를 두 번 두지 않는다.
  */
-const PHASE_ICON: Record<Exclude<OperationPhase, 'working' | 'saving'>, { name: keyof typeof Ionicons.glyphMap; color: string }> = {
-  idle: { name: 'link-outline', color: colors.inkSoft },
-  ready: { name: 'eye-outline', color: colors.accent },
-  saved: { name: 'checkmark', color: colors.mintDeep },
-  error: { name: 'alert-circle-outline', color: colors.danger },
-};
+function phaseIcon(phase: Exclude<OperationPhase, 'working' | 'saving'>, colors: ThemeColors): { name: keyof typeof Ionicons.glyphMap; color: string } {
+  if (phase === 'ready') return { name: 'eye-outline', color: colors.accent };
+  if (phase === 'saved') return { name: 'checkmark', color: colors.mintDeep };
+  if (phase === 'error') return { name: 'alert-circle-outline', color: colors.danger };
+  return { name: 'link-outline', color: colors.inkSoft };
+}
 
 export function OperationStatus({ kind, phase, detail, compact = false }: OperationStatusProps) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const copy = operationCopy(kind, phase);
   const busy = phase === 'working' || phase === 'saving';
+  const mark = busy ? null : phaseIcon(phase as Exclude<OperationPhase, 'working' | 'saving'>, colors);
 
   return (
     <View
@@ -40,9 +46,9 @@ export function OperationStatus({ kind, phase, detail, compact = false }: Operat
           <ActivityIndicator size="small" color={colors.accent} />
         ) : (
           <Ionicons
-            name={PHASE_ICON[phase].name}
+            name={mark?.name ?? 'link-outline'}
             size={compact ? 16 : 18}
-            color={PHASE_ICON[phase].color}
+            color={mark?.color ?? colors.inkSoft}
             accessible={false}
           />
         )}
@@ -55,7 +61,7 @@ export function OperationStatus({ kind, phase, detail, compact = false }: Operat
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   card: {
     alignSelf: 'stretch',
     flexDirection: 'row',

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import {  useCallback, useEffect, useState, useMemo } from 'react';
 import { ActivityIndicator, Linking, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -21,7 +21,9 @@ import {
 } from '../services/nearbyReminder';
 import { PressableScale } from '../components/PressableScale';
 import { hapticLight } from '../services/haptics';
-import { colors, radius, spacing, typography } from '../theme';
+import { radius, spacing, typography } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 import { useAndroidBack } from '../hooks/useAndroidBack';
 
 export interface ReminderSettingsScreenProps {
@@ -60,6 +62,8 @@ const PERMISSION_HINTS: Record<PermissionState, string | null> = {
  * 위치 권한을 거부해도 이 화면 밖의 기능은 그대로 동작한다.
  */
 export function ReminderSettingsScreen({ api, reminders, initialKind = 'food', onClose, onSelectPlace, onSaved }: ReminderSettingsScreenProps) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   // 안드로이드 기기 뒤로가기는 헤더 '뒤로'와 같다(앱을 종료시키지 않는다).
   useAndroidBack(onClose);
   const insets = useSafeAreaInsets();
@@ -386,7 +390,7 @@ export function ReminderSettingsScreen({ api, reminders, initialKind = 'food', o
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   header: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingHorizontal: spacing.md, paddingBottom: spacing.sm },
   back: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },

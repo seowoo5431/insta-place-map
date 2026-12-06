@@ -1,8 +1,11 @@
+import { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import type { AISummary } from '../api/types';
-import { colors, radius, spacing, typography } from '../theme';
+import { radius, spacing, typography } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 import { AI_SUMMARY_LABEL, bulletIcon, hasSummary, summaryBullets, summaryToNote } from '../utils/aiSummary';
 
 export interface AISummaryCardProps {
@@ -21,6 +24,8 @@ export interface AISummaryCardProps {
  * 원하면 그대로 한줄 메모로 옮긴다(메모는 저장 뒤에도 고칠 수 있다).
  */
 export function AISummaryCard({ summary, onSaveAsNote, noteSaved = false, style }: AISummaryCardProps) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   if (!hasSummary(summary)) return null;
   const bullets = summaryBullets(summary);
 
@@ -74,7 +79,7 @@ export function AISummaryCard({ summary, onSaveAsNote, noteSaved = false, style 
 /** 메모로 옮길 문장(화면·테스트가 같은 함수를 쓴다). */
 export { summaryToNote };
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   card: {
     backgroundColor: colors.card,
     borderRadius: radius.lg,

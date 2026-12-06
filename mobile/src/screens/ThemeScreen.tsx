@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import {  useCallback, useEffect, useState, useMemo } from 'react';
 import { ActivityIndicator, FlatList, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -11,7 +11,9 @@ import { ErrorNotice } from '../components/ErrorNotice';
 import { PressableScale } from '../components/PressableScale';
 import { useAndroidBack } from '../hooks/useAndroidBack';
 import { hapticLight } from '../services/haptics';
-import { colors, radius, spacing, typography } from '../theme';
+import { radius, spacing, typography } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 
 /** 계절·큐레이션 테마 지도(#29). 테마에 맞는 내 저장 장소 + 공개 장소를 한 화면에. */
 export function ThemeScreen({
@@ -31,6 +33,8 @@ export function ThemeScreen({
   onSaved?: () => void;
   onToast?: (message: string) => void;
 }) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const insets = useSafeAreaInsets();
   const [data, setData] = useState<ThemeDetailResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -162,7 +166,7 @@ export function ThemeScreen({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   header: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.screen, marginBottom: spacing.sm },
   headerText: { flex: 1, alignItems: 'center', gap: 1 },

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import {  useCallback, useEffect, useState, useMemo } from 'react';
 import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -9,9 +9,13 @@ import type { DiscoverFeedResponse, DiscoveryPlace, Place } from '../api/types';
 import { ErrorNotice } from '../components/ErrorNotice';
 import { PressableScale } from '../components/PressableScale';
 import { hapticLight } from '../services/haptics';
-import { colors, radius, spacing, surfaces, typography } from '../theme';
+import { radius, spacing, surfaces, typography } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 
 export function ExploreBack({ onPress, label = '둘러보기로 돌아가기' }: { onPress: () => void; label?: string }) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   return (
     <PressableScale accessibilityRole="button" accessibilityLabel={label} style={styles.back} onPress={onPress}>
       <Ionicons name="chevron-back" size={22} color={colors.ink} />
@@ -61,6 +65,8 @@ export function ExploreScreen({
   onToast,
   onSaved,
 }: ExploreScreenProps) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const { top } = useSafeAreaInsets();
   const [feed, setFeed] = useState<DiscoverFeedResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -311,7 +317,7 @@ export function ExploreScreen({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   header: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.screen, marginBottom: spacing.sm },
   headerText: { flex: 1, alignItems: 'center', gap: 1 },

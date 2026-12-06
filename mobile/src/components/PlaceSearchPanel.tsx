@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import {  useCallback, useRef, useState, useMemo } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -9,7 +9,9 @@ import { FadeView } from './FadeView';
 import { OperationStatus } from './OperationStatus';
 import { PressableScale } from './PressableScale';
 import { haptic } from '../services/haptics';
-import { colors, radius, shadow, spacing, touchSize, typography } from '../theme';
+import { radius, shadow, spacing, touchSize, typography } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 import { SEARCH_LABELS, categoryForSearchItem, searchItemDistanceLabel, searchItemRegion, searchItemSubtitle, searchItemToPayload, searchSummary, searchResultNumber } from '../utils/placeSearch';
 import { categoryIcon } from './PlaceCard';
 
@@ -35,6 +37,8 @@ type Phase = 'idle' | 'searching' | 'done';
  * - 네이티브 Modal을 새로 겹치지 않는다(부모 시트 안의 뷰만 바뀐다).
  */
 export function PlaceSearchPanel({ api, onCommitted, onClose, disabled = false, initialQuery = '' }: PlaceSearchPanelProps) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const [query, setQuery] = useState(initialQuery);
   const [phase, setPhase] = useState<Phase>('idle');
   const [items, setItems] = useState<PlaceSearchItem[]>([]);
@@ -265,7 +269,7 @@ export function PlaceSearchPanel({ api, onCommitted, onClose, disabled = false, 
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   root: { gap: spacing.md, minHeight: 180 },
   searchRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   inputWrap: {

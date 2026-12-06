@@ -3,8 +3,8 @@ import { Animated, Easing, StyleSheet, View, type StyleProp, type ViewStyle } fr
 
 import { useMotionSettings } from '../hooks/useMotionSettings';
 import { radius, spacing } from '../theme';
-import type { ThemeColors } from '../theme/dark';
 import { useTheme, useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 
 /**
  * 불러오는 동안 자리를 지키는 회색 블록(스켈레톤).

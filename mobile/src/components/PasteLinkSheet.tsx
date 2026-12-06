@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {  useCallback, useEffect, useRef, useState, useMemo } from 'react';
 import {
   Animated,
   KeyboardAvoidingView,
@@ -22,7 +22,9 @@ import { FadeView } from './FadeView';
 import { PlaceSearchPanel } from './PlaceSearchPanel';
 import { SegmentedControl } from './SegmentedControl';
 import { useSheetAnimation } from '../hooks/useSheetAnimation';
-import { colors, layout, radius, shadow, spacing, typography } from '../theme';
+import { layout, radius, shadow, spacing, typography } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 import { ADD_PLACE_TABS, type AddPlaceTab } from '../utils/placeSearch';
 import type { ApiClient } from '../api/client';
 import type { Place } from '../api/types';
@@ -78,6 +80,8 @@ export function PasteLinkSheet({
   storage = AsyncStorage,
   clipboardLoader = loadClipboardReader,
 }: PasteLinkSheetProps) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const insets = useSafeAreaInsets();
   const { width: screenWidth, height: screenHeight } = useWindowDimensions();
   const narrow = screenWidth < layout.narrowWidth;
@@ -455,7 +459,7 @@ export function PasteLinkSheet({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   root: { flex: 1, justifyContent: 'flex-end' },
   backdrop: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: colors.overlay },
   kav: { justifyContent: 'flex-end', width: '100%', alignSelf: 'center', maxWidth: layout.contentMaxWidth, maxHeight: '88%' },

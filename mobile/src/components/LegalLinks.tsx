@@ -1,9 +1,12 @@
+import { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import * as Linking from 'expo-linking';
 
 import { API_BASE_URL } from '../config';
 import { PressableScale } from './PressableScale';
-import { colors, spacing, typography } from '../theme';
+import { spacing, typography } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 import { LEGAL_LABELS, legalUrl, type LegalPage } from '../utils/legal';
 
 export interface LegalLinksProps {
@@ -25,6 +28,8 @@ const DEFAULT_PAGES: LegalPage[] = ['privacy', 'terms', 'support'];
  * 페이지를 못 열어도 앱은 그대로 동작한다(조용히 무시).
  */
 export function LegalLinks({ baseUrl = API_BASE_URL, note, pages = DEFAULT_PAGES }: LegalLinksProps) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const open = (page: LegalPage) => {
     void Linking.openURL(legalUrl(page, baseUrl)).catch(() => undefined);
   };
@@ -49,7 +54,7 @@ export function LegalLinks({ baseUrl = API_BASE_URL, note, pages = DEFAULT_PAGES
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   wrap: { alignItems: 'center', gap: spacing.xs, marginTop: spacing.md },
   note: { ...typography.small, fontSize: 12, color: colors.inkFaint, textAlign: 'center', lineHeight: 17 },
   row: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', gap: spacing.sm },

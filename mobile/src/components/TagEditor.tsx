@@ -1,9 +1,11 @@
-import { useState } from 'react';
+import {  useState, useMemo } from 'react';
 import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import { PressableScale } from './PressableScale';
-import { colors, radius, spacing, touchSize, typography } from '../theme';
+import { radius, spacing, touchSize, typography } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 import { MAX_TAGS, normalizeTag, suggestTags } from '../utils/tags';
 
 export interface TagEditorProps {
@@ -23,6 +25,8 @@ export interface TagEditorProps {
  * 추천 태그는 한 번에 눌러 넣는다(최대 8개).
  */
 export function TagEditor({ vocabulary, selected, onChange, hint, max = MAX_TAGS }: TagEditorProps) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const [draft, setDraft] = useState('');
   const full = selected.length >= max;
   const suggestions = suggestTags(vocabulary, selected, 12);
@@ -107,7 +111,7 @@ export function TagEditor({ vocabulary, selected, onChange, hint, max = MAX_TAGS
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   wrap: { gap: spacing.sm },
   selectedRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   emptyText: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },

@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'react';
+import {  useEffect, useState, useMemo } from 'react';
 import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import type { ApiClient } from '../api/client';
 import type { OpeningHours } from '../api/types';
-import { colors, radius, spacing, typography } from '../theme';
+import { radius, spacing, typography } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 import { describeOpeningHours, weekdayRows } from '../utils/openingHours';
 import { PressableScale } from './PressableScale';
 
@@ -60,6 +62,8 @@ interface Props {
  * 정보가 없으면 아무것도 그리지 않는다(빈 칸·"정보 없음"을 만들지 않는다).
  */
 export function OpeningHoursBadge({ api, placeId, detailed = false, style }: Props) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const hours = useOpeningHours(api, placeId);
   const [expanded, setExpanded] = useState(false);
   if (!hours) return null;
@@ -115,7 +119,7 @@ export function OpeningHoursBadge({ api, placeId, detailed = false, style }: Pro
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   wrap: { gap: spacing.xs, alignSelf: 'flex-start', maxWidth: '100%' },
   badge: {
     flexDirection: 'row',

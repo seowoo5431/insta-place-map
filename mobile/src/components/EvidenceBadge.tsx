@@ -1,14 +1,17 @@
+import { useMemo } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { colors, radius, spacing, typography } from '../theme';
+import { radius, spacing, typography } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 import { evidenceLabel, type EvidenceState } from '../utils/evidence';
 
-const TONE: Record<EvidenceState, { bg: string; fg: string; icon: keyof typeof Ionicons.glyphMap }> = {
-  verified: { bg: colors.mintSoft, fg: colors.mint, icon: 'checkmark-circle' },
-  review: { bg: colors.warnSoft, fg: colors.warn, icon: 'help-circle' },
-  unknown: { bg: colors.surfaceMuted, fg: colors.inkFaint, icon: 'remove-circle-outline' },
-};
+function toneFor(state: EvidenceState, colors: ThemeColors): { bg: string; fg: string; icon: keyof typeof Ionicons.glyphMap } {
+  if (state === 'verified') return { bg: colors.mintSoft, fg: colors.mint, icon: 'checkmark-circle' };
+  if (state === 'review') return { bg: colors.warnSoft, fg: colors.warn, icon: 'help-circle' };
+  return { bg: colors.surfaceMuted, fg: colors.inkFaint, icon: 'remove-circle-outline' };
+}
 
 /** 서버 근거 유무를 색 + 아이콘 + 글자로 함께 알려 주는 배지. */
 export function EvidenceBadge({
@@ -20,7 +23,9 @@ export function EvidenceBadge({
   label?: string | null;
   compact?: boolean;
 }) {
-  const tone = TONE[state];
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
+  const tone = toneFor(state, colors);
   return (
     <View style={[styles.badge, compact ? styles.compact : null, { backgroundColor: tone.bg }]}>
       <Ionicons name={tone.icon} size={compact ? 10 : 12} color={tone.fg} />
@@ -29,7 +34,7 @@ export function EvidenceBadge({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   badge: {
     flexDirection: 'row',
     alignItems: 'center',

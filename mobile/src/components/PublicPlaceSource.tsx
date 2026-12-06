@@ -1,7 +1,10 @@
+import { useMemo } from 'react';
 import { Linking, StyleSheet, Text } from 'react-native';
 
 import type { SourcePlatform } from '../api/types';
-import { colors, typography } from '../theme';
+import { typography } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 
 const SHOP_CATALOG = 'https://www.data.go.kr/data/15083033/fileData.do';
 const MEDICAL_CATALOG = 'https://www.data.go.kr/data/15051059/fileData.do';
@@ -11,6 +14,8 @@ export function showOriginalPost(url: string, platform: SourcePlatform | null | 
 }
 
 export function PublicPlaceSource({ url }: { url: string | null | undefined }) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   if (url !== MEDICAL_CATALOG) return null;
   return (
     <Text accessibilityRole="link" onPress={() => void Linking.openURL(url).catch(() => undefined)} style={styles.label}>
@@ -19,4 +24,4 @@ export function PublicPlaceSource({ url }: { url: string | null | undefined }) {
   );
 }
 
-const styles = StyleSheet.create({ label: { ...typography.small, color: colors.inkSoft } });
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({ label: { ...typography.small, color: colors.inkSoft } });

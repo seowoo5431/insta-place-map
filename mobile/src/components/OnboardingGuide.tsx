@@ -1,10 +1,13 @@
+import { useMemo } from 'react';
 import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAndroidBack } from '../hooks/useAndroidBack';
 import { useMotionSettings } from '../hooks/useMotionSettings';
-import { colors, layout, radius, spacing, touchSize, typography } from '../theme';
+import { layout, radius, spacing, touchSize, typography } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 import { GUIDE_STEPS, guideShareHint, type GuideStepKey } from '../utils/guide';
 import { Button } from './Button';
 import { FadeView } from './FadeView';
@@ -18,6 +21,8 @@ interface OnboardingGuideProps {
 
 /** 1단계: 게시물 → 공유 → 땅콩. 한 줄로 이어지는 흐름을 그림으로 보여 준다. */
 function ShareArt() {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   return (
     <View style={styles.artRow} accessible={false} importantForAccessibility="no-hide-descendants">
       <View style={styles.artChip}>
@@ -40,6 +45,8 @@ function ShareArt() {
 
 /** 2단계: 찾은 장소가 카드로 도착해 지도에 담긴다. */
 function SaveArt() {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   return (
     <View style={styles.saveArt} accessible={false} importantForAccessibility="no-hide-descendants">
       <View style={styles.saveThumb}>
@@ -62,6 +69,8 @@ function SaveArt() {
 
 /** 3단계: 지도 위 핀 + 폴더 칩. */
 function MapArt() {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   return (
     <View style={styles.mapArt} accessible={false} importantForAccessibility="no-hide-descendants">
       <View style={styles.mapGrid}>
@@ -97,6 +106,8 @@ function StepArt({ kind }: { kind: GuideStepKey }) {
  * 캐릭터는 쓰지 않고 카드·아이콘만 쓴다(스플래시 전용 규칙).
  */
 export function OnboardingGuide({ visible, onClose, onTryLink }: OnboardingGuideProps) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const insets = useSafeAreaInsets();
   const { animated } = useMotionSettings();
 
@@ -160,7 +171,7 @@ export function OnboardingGuide({ visible, onClose, onTryLink }: OnboardingGuide
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.surface },
   overlay: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 60, elevation: 60 },
   top: {

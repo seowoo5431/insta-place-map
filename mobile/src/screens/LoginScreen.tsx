@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import {  useCallback, useEffect, useState, useMemo } from 'react';
 import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -8,7 +8,9 @@ import { LegalLinks } from '../components/LegalLinks';
 import { PressableScale } from '../components/PressableScale';
 import type { AppleSignInAdapter, GoogleSignInAdapter, OAuthSignInAdapter } from '../services/authProviders';
 import { GOOGLE_UNAVAILABLE_MESSAGE } from '../services/authProviders';
-import { colors, radius, spacing, typography } from '../theme';
+import { radius, spacing, typography } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 
 /** 브랜드 색. 버튼 배경과 그 위 글자만 이 값을 쓴다(나머지는 화이트 미니멀 토큰). */
 const brand = {
@@ -47,6 +49,8 @@ type Busy = 'kakao' | 'naver' | 'apple' | 'google' | 'guest' | null;
 
 /** 버튼 안의 작은 브랜드 표시. 새 아이콘 패키지를 넣지 않고 기존 Ionicons·글자로만 그린다. */
 function ProviderMark({ provider }: { provider: 'kakao' | 'naver' | 'apple' | 'google' }) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   if (provider === 'apple') return <Ionicons name="logo-apple" size={19} color={colors.white} />;
   if (provider === 'google') return <Ionicons name="logo-google" size={18} color={colors.ink} />;
   if (provider === 'kakao') return <Ionicons name="chatbubble" size={17} color={colors.ink} />;
@@ -86,6 +90,8 @@ export function LoginScreen({
   mode = 'signIn',
   onClose,
 }: LoginScreenProps) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const linking = mode === 'link';
   const startWord = linking ? '이어가기' : '시작하기';
   const insets = useSafeAreaInsets();
@@ -315,7 +321,7 @@ export function LoginScreen({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   content: {
     flexGrow: 1,

@@ -11,7 +11,9 @@ import { ErrorNotice } from '../components/ErrorNotice';
 import { PressableScale } from '../components/PressableScale';
 import { useAndroidBack } from '../hooks/useAndroidBack';
 import { badgesFor } from '../utils/badges';
-import { colors, radius, spacing, typography } from '../theme';
+import { radius, spacing, typography } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 
 /** 나의 기록 / 리캡(#19) — 저장·방문·또 갈래요, 동네·카테고리·월별, 최근 방문. */
 export function RecapScreen({
@@ -28,6 +30,8 @@ export function RecapScreen({
   /** 프로필(계정)에서 열 때는 '기록 공유'를 숨긴다. */
   onOpenRecap?: () => void;
 }) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const insets = useSafeAreaInsets();
   const [data, setData] = useState<RecordsResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -230,7 +234,7 @@ export function RecapScreen({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   header: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.screen, marginBottom: spacing.xs },
   iconButton: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.card },

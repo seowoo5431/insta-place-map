@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Animated, PanResponder, ScrollView, StyleSheet, View } from 'react-native';
 
 import { useMotionSettings } from '../hooks/useMotionSettings';
-import { colors, radius, shadow, spacing } from '../theme';
+import { radius, shadow, spacing } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 import { placeSheetSwipe } from '../utils/homeSheet';
 
 interface Props {
@@ -25,6 +27,8 @@ interface Props {
 
 export function PlacePreviewSheet({ availableHeight, expanded, closing, header, details, footer, onExpandedChange,
   onCloseRequest, onDismissed, onHeightSettled, onSwipe }: Props) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const { animated } = useMotionSettings();
   const [headerHeight, setHeaderHeight] = useState(0);
   const [footerHeight, setFooterHeight] = useState(0);
@@ -158,7 +162,7 @@ export function PlacePreviewSheet({ availableHeight, expanded, closing, header, 
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   panel: { position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: colors.surface,
     borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, ...shadow.floating, elevation: 0,
     borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.lineStrong },

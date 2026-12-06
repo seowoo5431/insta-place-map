@@ -1,7 +1,8 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { StyleSheet, Pressable, View, type LayoutRectangle } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 
 interface Props<T> {
   items: T[];
@@ -14,6 +15,8 @@ interface Props<T> {
 
 /** 손잡이로 끌거나 위·아래 버튼으로 방문 순서를 바꾼다. */
 export function RouteOrderList<T>({ items, itemKey, itemName, onMove, onDragging, children }: Props<T>) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const layouts = useRef(new Map<string, LayoutRectangle>());
   const dragStart = useRef(0);
   const [drag, setDrag] = useState<{ key: string; offset: number } | null>(null);
@@ -99,7 +102,7 @@ export function RouteOrderList<T>({ items, itemKey, itemName, onMove, onDragging
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center' },
   body: { flex: 1 },
   controls: { flexDirection: 'row', alignItems: 'center' },

@@ -1,7 +1,10 @@
+import { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
-import { colors, radius, shadow, spacing, typography } from '../theme';
+import { radius, shadow, spacing, typography } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 import { PressableScale } from './PressableScale';
 
 export interface InviteCardProps {
@@ -21,6 +24,8 @@ export interface InviteCardProps {
  * 친구 1명이 내 코드로 시작하면 둘 다 7일 패스(서버 `referral` 규칙과 같은 문구).
  */
 export function InviteCard({ code, invitedCount, onShare, onCopy, onDismiss }: InviteCardProps) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   return (
     <View style={styles.card} accessibilityLabel="친구 초대">
       <View style={styles.head}>
@@ -51,7 +56,7 @@ export function InviteCard({ code, invitedCount, onShare, onCopy, onDismiss }: I
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   card: {
     gap: spacing.sm,
     padding: spacing.md,

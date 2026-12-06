@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import {  useCallback, useEffect, useState, useMemo } from 'react';
 import { FlatList, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -11,7 +11,9 @@ import { PlaceCard } from '../components/PlaceCard';
 import { PressableScale } from '../components/PressableScale';
 import { ErrorNotice } from '../components/ErrorNotice';
 import { ListLoading } from '../components/LoadingBlock';
-import { colors, radius, spacing, typography } from '../theme';
+import { radius, spacing, typography } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 import { ExploreBack } from './ExploreScreen';
 
 export interface RecommendationScreenProps {
@@ -27,6 +29,8 @@ export interface RecommendationScreenProps {
 }
 
 export function RecommendationScreen({ api, meta, revision, onSelectPlace, adFree = false, onOpenAdFree, onBack }: RecommendationScreenProps) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const insets = useSafeAreaInsets();
   const [mood, setMood] = useState<string>('any');
   const [items, setItems] = useState<RecommendationItem[]>([]);
@@ -153,7 +157,7 @@ export function RecommendationScreen({ api, meta, revision, onSelectPlace, adFre
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   header: { paddingHorizontal: spacing.screen, paddingTop: spacing.sm, paddingBottom: spacing.md, gap: 4 },
   headerTitleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },

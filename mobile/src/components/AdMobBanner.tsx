@@ -1,8 +1,10 @@
-import { useState } from 'react';
+import {  useState, useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { adUnitIdFor, loadAdsModule } from '../services/adsNative';
-import { colors, radius, spacing, typography } from '../theme';
+import { radius, spacing, typography } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 import { PressableScale } from './PressableScale';
 
 export interface AdMobBannerProps {
@@ -18,6 +20,8 @@ export interface AdMobBannerProps {
  * 맞춤 광고는 쓰지 않는다(`requestNonPersonalizedAdsOnly`).
  */
 export function AdMobBanner({ onUpgrade }: AdMobBannerProps) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const [failed, setFailed] = useState(false);
   const ads = loadAdsModule();
   if (!ads || failed) {
@@ -46,7 +50,7 @@ export function AdMobBanner({ onUpgrade }: AdMobBannerProps) {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   bar: {
     flexDirection: 'row',
     alignItems: 'center',

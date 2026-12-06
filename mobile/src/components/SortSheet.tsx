@@ -1,10 +1,13 @@
+import { useMemo } from 'react';
 import { ActivityIndicator, Animated, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useSheetAnimation } from '../hooks/useSheetAnimation';
 import { SORT_OPTIONS, SORT_LABELS, type PlaceSort } from '../utils/nearSort';
-import { colors, radius, shadow, spacing, typography } from '../theme';
+import { radius, shadow, spacing, typography } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 import { PressableScale } from './PressableScale';
 
 export interface SortSheetProps {
@@ -25,6 +28,8 @@ export interface SortSheetProps {
  * 서버(`GET /api/places?sort=`)가 모두 지원하므로 목록·지도가 같은 순서로 보인다.
  */
 export function SortSheet({ visible, sort, locating = false, locationNote, onSelect, onClose }: SortSheetProps) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const { bottom } = useSafeAreaInsets();
   const { rendered, backdropStyle, sheetStyle, panHandlers } = useSheetAnimation(visible, { onClose });
 
@@ -60,7 +65,7 @@ export function SortSheet({ visible, sort, locating = false, locationNote, onSel
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   backdrop: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, backgroundColor: 'rgba(17, 20, 24, 0.28)' },
   sheet: {
     position: 'absolute', left: 0, right: 0, bottom: 0,

@@ -21,7 +21,9 @@ import { useAndroidBack } from '../hooks/useAndroidBack';
 import { ErrorNotice } from '../components/ErrorNotice';
 import { PressableScale } from '../components/PressableScale';
 import { hapticLight } from '../services/haptics';
-import { colors, radius, spacing, typography } from '../theme';
+import { radius, spacing, typography } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 
 export interface ShareMapScreenProps {
   api: ApiClient;
@@ -40,6 +42,8 @@ export interface ShareMapScreenProps {
  * 받은 사람은 `/m/{slug}` 미리보기에서 "통째로 내 지도에 담기"를 누른다.
  */
 export function ShareMapScreen({ api, meta, onClose, onOpenCollection, onChanged }: ShareMapScreenProps) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const insets = useSafeAreaInsets();
   const [places, setPlaces] = useState<Place[]>([]);
   const [shares, setShares] = useState<SharedCollectionSummary[]>([]);
@@ -388,7 +392,7 @@ export function ShareMapScreen({ api, meta, onClose, onOpenCollection, onChanged
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   header: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingHorizontal: spacing.md },
   back: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },

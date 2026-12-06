@@ -27,7 +27,9 @@ import {
   loadBlockedAuthors,
   visibleComments,
 } from '../services/blockedAuthors';
-import { colors, radius, spacing, typography } from '../theme';
+import { radius, spacing, typography } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 import { confirmAction } from '../utils/confirmAction';
 import { requestInAppChoice } from '../services/appFeedback';
 import { useAndroidBack } from '../hooks/useAndroidBack';
@@ -51,6 +53,8 @@ export interface SharedMapScreenProps {
  * 핀마다 하트(좋아요)와 한줄 코멘트를 남길 수 있다(핀맵 보완).
  */
 export function SharedMapScreen({ api, slug, viewerKey = null, onClose, onImported }: SharedMapScreenProps) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const insets = useSafeAreaInsets();
   const [collection, setCollection] = useState<SharedCollection | null>(null);
   const [loading, setLoading] = useState(true);
@@ -452,6 +456,8 @@ interface SharedPlaceRowProps {
 }
 
 function SharedPlaceRow({ item, api, busy, blocked, onLike, onComment, onDeleteComment, onCommentMenu }: SharedPlaceRowProps) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const [composing, setComposing] = useState(false);
   const [draft, setDraft] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -613,7 +619,7 @@ function SharedPlaceRow({ item, api, busy, blocked, onLike, onComment, onDeleteC
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   header: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingHorizontal: spacing.md },
   back: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },

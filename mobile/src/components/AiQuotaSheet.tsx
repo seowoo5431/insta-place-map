@@ -1,10 +1,13 @@
+import { useMemo } from 'react';
 import { ActivityIndicator, Animated, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import type { AiQuota } from '../api/types';
 import { formatResetAt, quotaLimitTitle, quotaSummary, rewardButtonLabel, REWARDED_UNAVAILABLE_MESSAGE } from '../services/aiQuota';
 import { AD_FREE_PRICE_LABEL } from '../services/monetization';
-import { colors, radius, shadow, spacing, typography } from '../theme';
+import { radius, shadow, spacing, typography } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 import { PressableScale } from './PressableScale';
 import { useSheetAnimation } from '../hooks/useSheetAnimation';
 
@@ -42,6 +45,8 @@ export function AiQuotaSheet({
   onWatchAd,
   onBuyAdFree,
 }: AiQuotaSheetProps) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const close = () => {
     if (rewarding) return;
     onClose();
@@ -105,7 +110,7 @@ export function AiQuotaSheet({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   backdrop: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: colors.overlay },
   sheet: {
     position: 'absolute',

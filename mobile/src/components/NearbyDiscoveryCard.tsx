@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {  useCallback, useEffect, useRef, useState, useMemo } from 'react';
 import { Alert, Image, Linking, Platform, StyleSheet, Text, View } from 'react-native';
 import * as Location from 'expo-location';
 import type { ApiClient } from '../api/client';
@@ -8,7 +8,9 @@ import { distanceMeters, formatDistance } from '../services/nearbyReminder';
 import { openRouteLink, routeLinksFor } from '../utils/mapLinks';
 import { openWithRouteProvider, rememberRouteProvider } from '../services/routePreference';
 import { showToast } from '../services/appFeedback';
-import { colors, radius, spacing, typography } from '../theme';
+import { radius, spacing, typography } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 import { Button } from './Button';
 
 const FESTIVAL_LIST = 'https://korean.visitkorea.or.kr/kfes/list/wntyFstvlList.do';
@@ -23,6 +25,8 @@ export function NearbyDiscoveryCard({ api, onSaved, preview = false, initialKind
   /** 처음 열 때 보여 줄 면. 없으면 미리보기는 행사, 본문은 주변 맛집. */
   initialKind?: DiscoveryKind;
 }) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const [kind, setKind] = useState<DiscoveryKind>(initialKind ?? (preview ? 'events' : 'food'));
   const [foods, setFoods] = useState<FoodSuggestion[] | null>(null);
   const [events, setEvents] = useState<NearbyEventsResponse | null>(null);
@@ -199,7 +203,7 @@ export function NearbyDiscoveryCard({ api, onSaved, preview = false, initialKind
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   card: { padding: spacing.md, gap: spacing.sm, borderWidth: 1, borderColor: colors.line, borderRadius: radius.lg, backgroundColor: colors.surface },
   title: { ...typography.subtitle, color: colors.ink },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs, alignItems: 'center' },

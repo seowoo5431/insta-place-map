@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import {  useState, useMemo } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native';
 import { AppText as Text } from './AppText';
 import { Ionicons } from '@expo/vector-icons';
@@ -9,7 +9,9 @@ import { AppImage } from './AppImage';
 import { Field } from './Field';
 import { PhotoViewer, type ViewerPhoto } from './PhotoViewer';
 import { PressableScale } from './PressableScale';
-import { colors, radius, spacing, typography } from '../theme';
+import { radius, spacing, typography } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 import { canAddPhoto, pendingPhotoUri, photoUri } from '../utils/photos';
 
 export interface PhotoMemoFieldProps {
@@ -59,6 +61,8 @@ export function PhotoMemoField({
   addDisabled = false,
   hint = null,
 }: PhotoMemoFieldProps) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const [galleryWidth, setGalleryWidth] = useState(0);
   // 전체화면 사진 보기(#42). 저장된 사진은 원본, 아직 올리지 않은 사진은 기기 사진.
   const [viewerOpen, setViewerOpen] = useState(false);
@@ -187,6 +191,8 @@ export function PhotoMemoField({
 function SavedPhoto({ uri, label, large, seed, onOpen }: {
   uri: string; label: string; large: boolean; seed: string; onOpen: () => void;
 }) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   return (
     <PressableScale accessibilityRole="button" accessibilityLabel={`${label} 크게 보기`} onPress={onOpen}
       containerStyle={StyleSheet.absoluteFill}>
@@ -195,7 +201,7 @@ function SavedPhoto({ uri, label, large, seed, onOpen }: {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   largeThumb: { width: 208, height: 144 },
   wrap: { gap: spacing.sm },
   head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },

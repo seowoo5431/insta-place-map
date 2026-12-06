@@ -20,7 +20,9 @@ import { Field } from '../components/Field';
 import { OperationStatus } from '../components/OperationStatus';
 import { PressableScale } from '../components/PressableScale';
 import { TagEditor } from '../components/TagEditor';
-import { colors, radius, spacing, typography } from '../theme';
+import { radius, spacing, typography } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 import { closeCapture } from '../utils/captureClose';
 import { confirmAction } from '../utils/confirmAction';
 import { useAndroidBack } from '../hooks/useAndroidBack';
@@ -68,6 +70,8 @@ type Step = 'pick' | 'reading' | 'review' | 'done';
  * 한 번에 내 지도에 담는다. 담은 곳에는 그 캡처 원본이 사진으로 붙는다.
  */
 export function CaptureBatchScreen({ api, tagVocabulary = [], onClose, onSaved, onOpenPlace, onQuotaReached }: CaptureBatchScreenProps) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const insets = useSafeAreaInsets();
   const [step, setStep] = useState<Step>('pick');
   const [picked, setPicked] = useState<PickedPhoto[]>([]);
@@ -521,7 +525,7 @@ export function CaptureBatchScreen({ api, tagVocabulary = [], onClose, onSaved, 
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   header: {
     position: 'absolute',

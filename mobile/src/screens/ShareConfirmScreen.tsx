@@ -31,7 +31,9 @@ import { SourceBadge, sourcePlatformIcon } from '../components/SourceBadge';
 import { SourcePostCard } from '../components/SourcePostCard';
 import { AISummaryCard } from '../components/AISummaryCard';
 import { TagEditor } from '../components/TagEditor';
-import { colors, folderColorValue, layout, radius, spacing, touchSize, typography } from '../theme';
+import { folderColorValue, layout, radius, spacing, touchSize, typography } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 import type { ShareReceiverState } from '../hooks/useShareReceiver';
 import type { AnalysisAlertPermission } from '../services/analysisNotificationsNative';
 import { useMotionSettings } from '../hooks/useMotionSettings';
@@ -142,6 +144,8 @@ export function ShareConfirmScreen({
   onContinue,
   onChanged,
 }: ShareConfirmScreenProps) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const insets = useSafeAreaInsets();
   const { width: screenWidth, height: screenHeight } = useWindowDimensions();
   const gutter = screenWidth < layout.narrowWidth ? spacing.md : spacing.screen;
@@ -1702,7 +1706,7 @@ export function ShareConfirmScreen({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   scroll: { flex: 1 },
   header: {

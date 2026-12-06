@@ -33,7 +33,9 @@ import { Stagger } from '../components/Stagger';
 import { FadeView, Pop } from '../components/FadeView';
 import { RouteOrderList } from '../components/RouteOrderList';
 import { RouteSchematicMap } from '../components/RouteSchematicMap';
-import { colors, radius, shadow, spacing, touchSize, typography } from '../theme';
+import { radius, shadow, spacing, touchSize, typography } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 import { openRouteLink, routeLegLinks } from '../utils/mapLinks';
 import { openWithRouteProvider, rememberRouteProvider } from '../services/routePreference';
 import { naverBounds, useNaverMap } from '../components/useNaverMap';
@@ -97,13 +99,13 @@ const THEME_CHIPS: { label: CourseThemeLabel; icon: keyof typeof Ionicons.glyphM
   { label: '혼자산책', icon: 'walk-outline' },
 ];
 
-const THEME_TONE: Record<string, { background: string; text: string }> = {
-  date: { background: colors.coralSoft, text: colors.coralDark },
-  cafe: { background: colors.peanutSoft, text: colors.peanutDeep },
-  food: { background: colors.mintSoft, text: colors.mintDeep },
-  drinks: { background: colors.grapeSoft, text: colors.grape },
-  walk: { background: colors.surfaceMuted, text: colors.inkSoft },
-};
+function themeTone(key: string, colors: ThemeColors): { background: string; text: string } {
+  if (key === 'date') return { background: colors.coralSoft, text: colors.coralDark };
+  if (key === 'cafe') return { background: colors.peanutSoft, text: colors.peanutDeep };
+  if (key === 'food') return { background: colors.mintSoft, text: colors.mintDeep };
+  if (key === 'drinks') return { background: colors.grapeSoft, text: colors.grape };
+  return { background: colors.surfaceMuted, text: colors.inkSoft };
+}
 
 const SEOUL = { latitude: 37.5563, longitude: 126.97, latitudeDelta: 0.08, longitudeDelta: 0.08 };
 
@@ -124,6 +126,8 @@ function courseMeta(course: Pick<Course, 'total' | 'mode_label'>, transit: boole
  *    카드를 누르면 지도에 순서 핀과 연결선이 펼쳐지고, 없는 장소는 한 번에 담을 수 있다.
  */
 export function RoutePlannerScreen({ api, revision, initialPlaces, draft, initialTab, onDraftChange, active = true, onClose, onOpenPlace, onSaved }: RoutePlannerScreenProps) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const insets = useSafeAreaInsets();
   const motion = useMotionSettings();
   const appName = Platform.OS === 'ios' ? Constants.expoConfig?.ios?.bundleIdentifier : Constants.expoConfig?.android?.package;
@@ -975,7 +979,7 @@ export function RoutePlannerScreen({ api, revision, initialPlaces, draft, initia
 
             {recommendation?.courses.map((course, index) => {
               const active = course.id === activeCourseId;
-              const tone = THEME_TONE[course.theme] ?? THEME_TONE.walk!;
+              const tone = themeTone(course.theme, colors);
               return (
                 <Stagger key={course.id} index={index}>
                   <PressableScale
@@ -1161,7 +1165,7 @@ const type = {
   micro: { fontSize: 12, lineHeight: 18 },
 };
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   header: {
     flexDirection: 'row',

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {  useCallback, useEffect, useRef, useState, useMemo } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -30,7 +30,9 @@ import { SourcePostCard } from '../components/SourcePostCard';
 import { PublicPlaceSource, showOriginalPost } from '../components/PublicPlaceSource';
 import { VenuePhoto } from '../components/VenuePhoto';
 import { TagEditor } from '../components/TagEditor';
-import { colors, radius, spacing, typography } from '../theme';
+import { radius, spacing, typography } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 import { formatPrice, pricedVenueMenus } from '../utils/shareInput';
 import { naverPlaceLink, openRouteLink, routeLinksFor } from '../utils/mapLinks';
 import { openWithRouteProvider, rememberRouteProvider, type RouteProvider } from '../services/routePreference';
@@ -86,6 +88,8 @@ export function PlaceDetailScreen({
   onDeleted,
   onRequestDelete,
 }: PlaceDetailScreenProps) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const insets = useSafeAreaInsets();
   const [rating, setRating] = useState(place.rating);
   const wasVisited = place.visited ?? (place.status === 'visited');
@@ -801,7 +805,7 @@ export function PlaceDetailScreen({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   header: {
     flexDirection: 'row',

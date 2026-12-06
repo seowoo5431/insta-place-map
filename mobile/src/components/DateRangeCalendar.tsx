@@ -27,7 +27,9 @@ import {
   type CalendarCell,
   type DateRangeSelection,
 } from '../utils/calendar';
-import { colors, radius, shadow, spacing, typography } from '../theme';
+import { radius, shadow, spacing, typography } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 
 export interface DateRangeCalendarProps {
   visible: boolean;
@@ -59,6 +61,8 @@ export function DateRangeCalendar({
   onClose,
   onConfirm,
 }: DateRangeCalendarProps) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const insets = useSafeAreaInsets();
   const motion = useMotionSettings();
   const today = useMemo(() => todayKey(), []);
@@ -308,7 +312,7 @@ export function DateRangeCalendar({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: colors.overlay },
   sheet: {
     backgroundColor: colors.surface,

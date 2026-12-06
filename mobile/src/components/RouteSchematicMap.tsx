@@ -1,7 +1,9 @@
-import { useState } from 'react';
+import {  useState, useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import type { Coord as LatLng, Region } from '@mj-studio/react-native-naver-map';
-import { colors, spacing, typography } from '../theme';
+import { spacing, typography } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 import { Pop } from './FadeView';
 
 export function RouteSchematicMap({ region, pins, line }: {
@@ -9,6 +11,8 @@ export function RouteSchematicMap({ region, pins, line }: {
   pins: { id: string; title: string; coordinate: LatLng }[];
   line: LatLng[];
 }) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const project = (point: LatLng) => ({
     x: size.width * (0.5 + 0.76 * (point.longitude - region.longitude) / region.longitudeDelta),
@@ -47,7 +51,7 @@ export function RouteSchematicMap({ region, pins, line }: {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   canvas: { flex: 1, backgroundColor: colors.surfaceMuted, overflow: 'hidden' },
   line: { position: 'absolute', height: 3, backgroundColor: colors.coralDark },
   pinPosition: { position: 'absolute' },

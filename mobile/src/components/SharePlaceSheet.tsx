@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import {  useCallback, useEffect, useState, useMemo } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -23,7 +23,9 @@ import { shareToStory, storyResultMessage } from '../services/shareCard';
 import { remoteShareMessage, shareRemoteImage } from '../services/shareFile';
 import { writeClipboard } from '../utils/clipboard';
 import { hapticLight } from '../services/haptics';
-import { colors, radius, shadow, spacing, typography } from '../theme';
+import { radius, shadow, spacing, typography } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 
 /** 장소 1곳 공유 시트(#20·#21·#26).
  *
@@ -44,6 +46,8 @@ export function SharePlaceSheet({
   onClose: () => void;
   onToast?: (message: string, tone?: 'info' | 'success' | 'error') => void;
 }) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const insets = useSafeAreaInsets();
   const [share, setShare] = useState<PlaceShare | null>(null);
   const [loading, setLoading] = useState(false);
@@ -240,7 +244,7 @@ export function SharePlaceSheet({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   overlay: { ...StyleSheet.absoluteFill, zIndex: 30, justifyContent: 'flex-end' },
   backdrop: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(17,20,24,0.32)' },
   sheet: {

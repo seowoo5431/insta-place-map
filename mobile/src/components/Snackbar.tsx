@@ -7,8 +7,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FadeView } from './FadeView';
 import { PressableScale } from './PressableScale';
 import { radius, shadow, spacing, typography } from '../theme';
-import type { ThemeColors } from '../theme/dark';
 import { useTheme, useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 
 export type SnackbarTone = 'info' | 'success' | 'error';
 

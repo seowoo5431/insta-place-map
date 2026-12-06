@@ -1,7 +1,10 @@
+import { useMemo } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { colors, radius, spacing, typography } from '../theme';
+import { radius, spacing, typography } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 import { SOURCE_PLATFORM_LABELS, type SourcePlatform } from '../utils/shareInput';
 
 /** 출처별 아이콘. 지도·블로그는 공통 아이콘으로 둔다. */
@@ -36,6 +39,8 @@ export function sourcePlatformIcon(value: string | null | undefined): keyof type
 
 /** 초안·장소에 붙는 출처 배지(인스타그램·유튜브·네이버 지도 …). */
 export function SourceBadge({ platform }: { platform: string | null | undefined }) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const label = sourcePlatformLabel(platform);
   if (!label) return null;
   return (
@@ -46,7 +51,7 @@ export function SourceBadge({ platform }: { platform: string | null | undefined 
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   badge: {
     flexDirection: 'row',
     alignItems: 'center',

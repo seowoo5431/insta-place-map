@@ -1,7 +1,10 @@
+import { useMemo } from 'react';
 import { ScrollView, StyleSheet, Text } from 'react-native';
 
 import { PressableScale } from './PressableScale';
-import { colors, radius, spacing, typography } from '../theme';
+import { radius, spacing, typography } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 import { MAX_TAGS } from '../utils/shareInput';
 
 export interface TagPickerProps {
@@ -12,6 +15,8 @@ export interface TagPickerProps {
 }
 
 export function TagPicker({ vocabulary, selected, onToggle, max = MAX_TAGS }: TagPickerProps) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   return (
     <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
       {vocabulary.map((tag) => {
@@ -33,7 +38,7 @@ export function TagPicker({ vocabulary, selected, onToggle, max = MAX_TAGS }: Ta
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   row: { gap: 6, paddingVertical: 2, paddingRight: spacing.lg },
   chip: {
     paddingHorizontal: 13,

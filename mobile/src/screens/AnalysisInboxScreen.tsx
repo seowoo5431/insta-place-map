@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import {  useState, useMemo } from 'react';
 import { ActivityIndicator, Linking, RefreshControl, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -8,7 +8,9 @@ import { useAndroidBack } from '../hooks/useAndroidBack';
 import { hasUnreadAnalysisResult, type AnalysisReview } from '../services/analysisQueue';
 import type { AnalysisAlertPermission } from '../services/analysisNotificationsNative';
 import { analysisReceivedTime, publicShareTitle, shareLocationReviewMessage, SOURCE_PLATFORM_LABELS } from '../utils/shareInput';
-import { colors, layout, radius, spacing, typography } from '../theme';
+import { layout, radius, spacing, typography } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 
 interface Props {
   jobs: AnalysisReview[];
@@ -21,6 +23,8 @@ interface Props {
 }
 
 export function AnalysisInboxScreen({ jobs, error, alertPermission, onOpen, onClose, onRefresh, onEnableAlerts }: Props) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const gutter = width < layout.narrowWidth ? spacing.md : spacing.screen;
@@ -111,7 +115,7 @@ export function AnalysisInboxScreen({ jobs, error, alertPermission, onOpen, onCl
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   header: { width: '100%', maxWidth: layout.contentMaxWidth, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, minHeight: 54 },
   close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },

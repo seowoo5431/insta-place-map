@@ -1,9 +1,11 @@
-import { useCallback, useState } from 'react';
+import {  useCallback, useState, useMemo } from 'react';
 import { Linking, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import { PressableScale } from './PressableScale';
-import { colors, radius, spacing, typography } from '../theme';
+import { radius, spacing, typography } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 import { openSourcePost, sourcePostTarget } from '../utils/sourceLinks';
 
 /**
@@ -37,6 +39,8 @@ export function SourcePostCard({
   onOpenFailed,
   style,
 }: SourcePostCardProps) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const [error, setError] = useState<string | null>(null);
   const target = sourcePostTarget(url, platform);
 
@@ -88,7 +92,7 @@ export function SourcePostCard({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',

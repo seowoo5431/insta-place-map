@@ -1,8 +1,11 @@
+import { useMemo } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import type { FolderColor, FolderRole, PlacePhoto } from '../api/types';
-import { colors, folderColorValue, radius, spacing, typography } from '../theme';
+import { folderColorValue, radius, spacing, typography } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 import { collageAspect, collageLayout, folderCollagePhotos, splitBoardColumns } from '../utils/folderBoard';
 import { PressableScale } from './PressableScale';
 
@@ -37,6 +40,8 @@ export function FolderBoard({ items, baseUrl = '', onPress, label }: {
   onPress: (card: FolderBoardCard) => void;
   label?: string;
 }) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const [left, right] = splitBoardColumns(items.map((card, index) => ({ card, index })));
   return (
     <View style={styles.board} accessibilityLabel={label}>
@@ -59,6 +64,8 @@ function FolderBoardTile({ card, index, baseUrl, aspect, onPress }: {
   aspect: number;
   onPress: () => void;
 }) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const tint = folderColorValue(card.color) ?? colors.lineStrong;
   const photos = card.photos?.length
     ? card.photos.slice(0, 3).map((photo) => (/^https?:\/\//i.test(photo.url) || !baseUrl
@@ -124,7 +131,7 @@ function FolderBoardTile({ card, index, baseUrl, aspect, onPress }: {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   board: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md },
   column: { flex: 1, minWidth: 0, gap: spacing.md },
   card: { borderRadius: radius.md, backgroundColor: colors.card, overflow: 'hidden' },

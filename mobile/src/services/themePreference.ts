@@ -44,7 +44,7 @@ export function resolveThemeMode(mode: ThemeMode, systemScheme: ResolvedScheme |
 export const THEME_MODE_OPTIONS: { value: ThemeMode; label: string; description: string }[] = [
   { value: 'system', label: '자동', description: '기기 설정(다크 모드)을 따라가요' },
   { value: 'light', label: '밝게', description: '항상 흰 바탕' },
-  { value: 'dark', label: '어둡게', description: '지도·시트를 어둡게' },
+  { value: 'dark', label: '어둡게', description: '시트·목록·설정을 어둡게' },
 ];
 
 export function themeModeLabel(mode: ThemeMode): string {

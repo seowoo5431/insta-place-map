@@ -46,6 +46,9 @@ export function EdgeSwipeBack({ children, onBack, enabled = true, style }: EdgeS
   const colors = useThemeColors();
   const { width } = useWindowDimensions();
   const translateX = useRef(new Animated.Value(0)).current;
+  // 그림자·모서리는 네이티브 드라이버가 지원하지 않는 스타일이라, 같은 거리 값을 JS 드라이버로 따로 민다.
+  // (translateX 를 JS 로 내리면 손가락을 따라오는 화면이 끊겨 보인다.)
+  const chrome = useRef(new Animated.Value(0)).current;
   const onBackRef = useRef(onBack);
   const widthRef = useRef(width);
   const motionRef = useRef(animated);
@@ -66,15 +69,17 @@ export function EdgeSwipeBack({ children, onBack, enabled = true, style }: EdgeS
           tension: 140,
           useNativeDriver: true,
         }).start();
+        Animated.timing(chrome, { toValue: 0, duration: 180, useNativeDriver: false }).start();
       });
     },
-    [translateX],
+    [chrome, translateX],
   );
 
   const finish = useCallback(() => {
     hapticLight('select');
     if (!motionRef.current) {
       translateX.setValue(0);
+      chrome.setValue(0);
       onBackRef.current();
       return;
     }
@@ -86,9 +91,10 @@ export function EdgeSwipeBack({ children, onBack, enabled = true, style }: EdgeS
     }).start(() => {
       // 다음 화면이 밀린 채로 뜨지 않게 먼저 되돌린 뒤 닫는다.
       translateX.setValue(0);
+      chrome.setValue(0);
       onBackRef.current();
     });
-  }, [translateX]);
+  }, [chrome, translateX]);
 
   const responder = useMemo(
     () =>
@@ -99,7 +105,9 @@ export function EdgeSwipeBack({ children, onBack, enabled = true, style }: EdgeS
         onMoveShouldSetPanResponder: (_, gesture) => enabledRef.current && shouldStartSwipe(gesture),
         onMoveShouldSetPanResponderCapture: (_, gesture) => enabledRef.current && shouldStartSwipe(gesture),
         onPanResponderMove: (_, gesture) => {
-          translateX.setValue(swipeTranslate(gesture.dx, widthRef.current));
+          const distance = swipeTranslate(gesture.dx, widthRef.current);
+          translateX.setValue(distance);
+          chrome.setValue(distance);
         },
         onPanResponderRelease: (_, gesture) => {
           if (shouldCompleteSwipe({ dx: gesture.dx, vx: gesture.vx, width: widthRef.current })) {
@@ -116,20 +124,23 @@ export function EdgeSwipeBack({ children, onBack, enabled = true, style }: EdgeS
 
   // 닫을 수 없게 되면(예: 저장 중) 끌던 화면을 제자리로 돌린다.
   useEffect(() => {
-    if (!enabled) translateX.setValue(0);
-  }, [enabled, translateX]);
+    if (!enabled) {
+      translateX.setValue(0);
+      chrome.setValue(0);
+    }
+  }, [chrome, enabled, translateX]);
 
   if (Platform.OS !== 'ios') {
     return <View style={[{ flex: 1 }, style]}>{children}</View>;
   }
 
   // 미는 거리(dx)에 비례한 그림자·모서리. translateX 값에서 그대로 계산한다.
-  const shadowOpacity = translateX.interpolate({
+  const shadowOpacity = chrome.interpolate({
     inputRange: [0, Math.max(1, width * 0.4)],
     outputRange: [0, edgeSwipeShadow(width * 0.4, width)],
     extrapolate: 'clamp',
   });
-  const borderRadius = translateX.interpolate({
+  const borderRadius = chrome.interpolate({
     inputRange: [0, Math.max(1, width * 0.4)],
     outputRange: [0, edgeSwipeCorner(width * 0.4, width)],
     extrapolate: 'clamp',
@@ -138,19 +149,22 @@ export function EdgeSwipeBack({ children, onBack, enabled = true, style }: EdgeS
   return (
     <Animated.View
       {...responder.panHandlers}
-      style={[
-        { flex: 1, backgroundColor: colors.bg },
-        { transform: [{ translateX }], borderRadius },
-        {
+      style={[{ flex: 1 }, { transform: [{ translateX }] }, style]}
+    >
+      {/* 앞 화면이 카드처럼 떠 보이게 하는 그림자·모서리(JS 드라이버). */}
+      <Animated.View
+        style={{
+          flex: 1,
+          backgroundColor: colors.bg,
+          borderRadius,
           shadowColor: '#000000',
           shadowOffset: { width: -6, height: 0 },
           shadowRadius: 16,
           shadowOpacity,
-        },
-        style,
-      ]}
-    >
-      {children}
+        }}
+      >
+        {children}
+      </Animated.View>
     </Animated.View>
   );
 }

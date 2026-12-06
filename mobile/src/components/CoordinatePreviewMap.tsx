@@ -1,9 +1,12 @@
+import { useMemo } from 'react';
 import type { ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import type { CoordAccuracy } from '../api/types';
-import { colors, radius, spacing, typography } from '../theme';
+import { radius, spacing, typography } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 
 /**
  * 좌표 기반 미니 지도 미리보기.
@@ -46,6 +49,8 @@ export function CoordinatePreviewMap({
   emptyAction = null,
   highlight = false,
 }: CoordinatePreviewMapProps) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   if (lat === null || lng === null) {
     return (
       <View style={[styles.canvas, styles.empty, { height }]} accessibilityLabel="위치 미확인">
@@ -79,7 +84,7 @@ export function CoordinatePreviewMap({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   canvas: {
     borderRadius: radius.md,
     backgroundColor: '#FBF1E3',

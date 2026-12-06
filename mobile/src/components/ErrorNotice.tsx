@@ -1,9 +1,12 @@
+import { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import { FadeView } from './FadeView';
 import { PressableScale } from './PressableScale';
-import { colors, radius, spacing, typography } from '../theme';
+import { radius, spacing, typography } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 import { ERROR_COPY } from '../utils/userCopy';
 
 /**
@@ -31,6 +34,8 @@ export function ErrorNotice({
   centered = false,
   offlineHint = false,
 }: ErrorNoticeProps) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   return (
     <FadeView style={centered ? styles.centered : styles.inline}>
       <View style={styles.row}>
@@ -56,7 +61,7 @@ export function ErrorNotice({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   inline: {
     gap: spacing.xs,
     paddingVertical: spacing.sm,

@@ -24,7 +24,9 @@ import { Field } from './Field';
 import { PressableScale } from './PressableScale';
 import { useSheetAnimation } from '../hooks/useSheetAnimation';
 import { confirmAction } from '../utils/confirmAction';
-import { colors, radius, spacing, typography } from '../theme';
+import { radius, spacing, typography } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 import { hasUsableCoordinates, MAP_SETUP_NOTICE } from '../utils/mapAvailability';
 import { locationDraftChanged } from '../utils/locationFix';
 import { readCoordinate } from '../utils/saveFlow';
@@ -57,6 +59,8 @@ const DEFAULT_DELTA = 0.012;
  * 저장하면 `PATCH /api/places/{id}`로 좌표(`coord_accuracy=manual`)·주소·이름이 영구 반영된다.
  */
 export function LocationFixSheet({ visible, covered = false, api, place, onClose, onSaved }: LocationFixSheetProps) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const presented = visible && !covered;
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
@@ -310,7 +314,7 @@ export function LocationFixSheet({ visible, covered = false, api, place, onClose
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   root: { flex: 1, justifyContent: 'flex-end' },
   backdrop: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: colors.overlay },
   backdropPress: { flex: 1 },

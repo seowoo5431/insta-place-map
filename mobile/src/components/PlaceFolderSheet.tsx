@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import {  useEffect, useRef, useState, useMemo } from 'react';
 import { ActivityIndicator, Animated, Easing, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -6,7 +6,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { toUserMessage, type ApiClient } from '../api/client';
 import type { MapFolder, MapFolderItem, Place } from '../api/types';
 import { useMotionSettings } from '../hooks/useMotionSettings';
-import { colors, radius, spacing, typography } from '../theme';
+import { radius, spacing, typography } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 import { Button } from './Button';
 import { Field } from './Field';
 import { PressableScale } from './PressableScale';
@@ -19,6 +21,8 @@ interface Props {
 }
 
 export function PlaceFolderSheet({ api, place, onClose, onChanged }: Props) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const { bottom } = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   const motion = useMotionSettings();
@@ -170,7 +174,7 @@ export function PlaceFolderSheet({ api, place, onClose, onChanged }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   overlay: { flex: 1, justifyContent: 'flex-end' },
   backdrop: { ...StyleSheet.absoluteFill, backgroundColor: colors.overlay },
   sheet: {

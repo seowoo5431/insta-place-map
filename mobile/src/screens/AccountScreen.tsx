@@ -32,8 +32,8 @@ import { referralShareText } from '../utils/party';
 import { badgesFor, topBadge } from '../utils/badges';
 import { confirmAction } from '../utils/confirmAction';
 import { radius, shadow, spacing, touchSize, typography } from '../theme';
-import type { ThemeColors } from '../theme/dark';
 import { useTheme, useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 import { THEME_MODE_OPTIONS } from '../services/themePreference';
 
 export interface AccountScreenProps {
