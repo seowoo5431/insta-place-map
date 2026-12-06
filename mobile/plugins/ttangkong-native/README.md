@@ -24,7 +24,7 @@ Expo Go·개발 클라이언트 빌드에는 아무 영향이 없고, 지금 배
 3. 타깃의 `Info.plist` 를 이 폴더의 `ios/Info.plist` 내용으로 바꾸고, `__APP_GROUP__` 를 실제 그룹으로 바꾼다.
 4. `ios/TtangkongWidget.swift` · `ios/TtangkongLiveActivity.swift` 를 타깃 Sources 에 추가한다.
 5. 두 타깃(앱·확장)의 **Signing & Capabilities → App Groups** 에 `group.com.seowoo.pinmap` 을 함께 켠다.
-6. 확장의 Bundle Identifier 는 `com.seowoo.pinmap.TtangkongWidget`, Deployment Target 은 iOS 16.2 이상.
+6. 확장의 Bundle Identifier 는 `com.seowoo.pinmap.TtangkongWidget`, Deployment Target 은 iOS 16.4 이상.
 7. 빌드 후: 앱에서 장소를 하나 저장하고 홈 화면에 위젯을 추가해 이름이 보이는지 확인한다.
    코스·파티 화면의 "잠금화면에 띄우기"를 눌러 라이브 활동이 뜨는지 확인한다.
 
