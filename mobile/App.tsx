@@ -1076,6 +1076,10 @@ function Root() {
               onClose={() => setCaptureOpen(false)}
               onSaved={() => setRevision((value) => value + 1)}
               onOpenPlace={(id) => void openSavedPlaceById(id)}
+              onQuotaReached={() => {
+                setQuotaSheetOpen(true);
+                void refreshQuota();
+              }}
             />
           </ScreenEnter>
         </EdgeSwipeBack>

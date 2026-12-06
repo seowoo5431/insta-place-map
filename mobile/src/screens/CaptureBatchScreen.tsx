@@ -32,6 +32,7 @@ import {
   pickCaptureImages,
   type PickedPhoto,
 } from '../services/photoPicker';
+import { isAiQuotaError } from '../services/aiQuota';
 import {
   buildBatchItems,
   captureErrorMessage,
@@ -54,6 +55,8 @@ export interface CaptureBatchScreenProps {
   onSaved: (count: number) => void;
   /** 이미 있던 곳(건너뛴 곳)을 지도에서 열어 본다. 없으면 버튼을 숨긴다. */
   onOpenPlace?: (placeId: string) => void;
+  /** 오늘 AI 분석 무료 횟수를 다 써서 읽기에 실패했다(광고·광고 제거 시트를 연다). */
+  onQuotaReached?: () => void;
 }
 
 type Step = 'pick' | 'reading' | 'review' | 'done';
@@ -64,7 +67,7 @@ type Step = 'pick' | 'reading' | 'review' | 'done';
  * 사진첩의 스크린샷을 최대 10장 고르면 서버가 장소 후보를 만들고, 카드에서 상호명만 확인해
  * 한 번에 내 지도에 담는다. 담은 곳에는 그 캡처 원본이 사진으로 붙는다.
  */
-export function CaptureBatchScreen({ api, tagVocabulary = [], onClose, onSaved, onOpenPlace }: CaptureBatchScreenProps) {
+export function CaptureBatchScreen({ api, tagVocabulary = [], onClose, onSaved, onOpenPlace, onQuotaReached }: CaptureBatchScreenProps) {
   const insets = useSafeAreaInsets();
   const [step, setStep] = useState<Step>('pick');
   const [picked, setPicked] = useState<PickedPhoto[]>([]);
@@ -110,6 +113,12 @@ export function CaptureBatchScreen({ api, tagVocabulary = [], onClose, onSaved, 
       } catch (error) {
         if (controller.signal.aborted) return; // 사용자가 취소함
         setStep('pick');
+        if (isAiQuotaError(error)) {
+          // 무료 AI 분석 횟수를 다 썼다: 화면 문구 대신 '광고 보고 +5회 / 광고 제거' 시트를 연다.
+          setMessage(null);
+          onQuotaReached?.();
+          return;
+        }
         setHasError(true);
         setMessage(captureErrorMessage(error));
       } finally {
