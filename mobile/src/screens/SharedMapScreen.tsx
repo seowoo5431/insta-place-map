@@ -655,7 +655,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     borderRadius: radius.pill,
     backgroundColor: colors.primary,
   },
-  emptyButtonText: { ...typography.small, color: colors.white, fontWeight: '700' },
+  emptyButtonText: { ...typography.small, color: colors.onPrimary, fontWeight: '700' },
   list: { padding: spacing.lg, paddingTop: spacing.sm },
   hero: { gap: 4, paddingBottom: spacing.md },
   heroTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
@@ -774,7 +774,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     elevation: 5,
   },
   ctaDone: { backgroundColor: colors.surfaceMuted },
-  ctaText: { ...typography.subtitle, color: colors.white, fontWeight: '800' },
+  ctaText: { ...typography.subtitle, color: colors.onPrimary, fontWeight: '800' },
   ctaTextDone: { color: colors.inkSoft },
   footerHint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', textAlign: 'center' },
 });

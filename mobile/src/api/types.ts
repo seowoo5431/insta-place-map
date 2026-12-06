@@ -1239,10 +1239,26 @@ export interface PartyDetail extends PartySummary {
   viewer: PartyViewer;
   members: PartyMember[];
   items: PartyItem[];
-  /** 파티 사진 그리드(최대 12장). */
+  /** 파티 사진 그리드(최대 12장). 비멤버에게는 빈 목록. */
   photos: PlacePhoto[];
   /** 나와 다른 멤버 전원의 매칭(로그인 전이면 null). */
   match: PartyMatch | null;
+  /** 아직 참여하지 않은 사람에게 보내는 미리보기(메모·날짜·참가자·사진이 숨겨져 있다). */
+  preview?: boolean;
+  /** 멤버에게만 주는 캘린더(.ics) 주소 — 1시간짜리 서명 티켓이 붙어 있다. */
+  calendar_url?: string | null;
+}
+
+/** 아직 참여하지 않은 사람이 보는 파티 미리보기(멤버 전용 필드가 비어 있다). */
+export interface PartyPreview {
+  title: string;
+  theme?: string | null;
+  invite_code: string;
+  member_count: number;
+  place_count: number;
+  is_member: false;
+  preview: true;
+  items: Array<Pick<PartyItem, 'id' | 'name' | 'region' | 'category' | 'vote_count' | 'rank'>>;
 }
 
 export interface PartyListResponse {

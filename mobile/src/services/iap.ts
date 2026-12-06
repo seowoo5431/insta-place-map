@@ -20,6 +20,7 @@ export const IAP_UNAVAILABLE_MESSAGE = '스토어 결제를 준비 중이에요.
 
 let available = false;
 let initialized = false;
+let inFlight: Promise<boolean> | null = null;
 let foundProductPrice: string | null = null;
 let pendingPurchase: Purchase | null = null;
 
@@ -49,22 +50,32 @@ function receiptOf(purchase: Purchase): string | null {
  * 상품이 아직 App Store Connect/Play Console에 등록되지 않았으면 `available=false`.
  */
 export async function initializeIap(): Promise<boolean> {
+  // 성공한 뒤에만 `initialized` 를 세운다. 예전에는 먼저 세워서, 앱 시작 때 네트워크가
+  // 잠깐 끊기면 그 세션 내내 `iapReady=false` 로 구매 버튼이 잠겼다(QA 2026-12-06).
   if (initialized) return available;
-  initialized = true;
+  // 네이티브 결제 모듈이 없는 환경(Expo Go·웹)은 시도할 필요가 없다(예전과 같은 동작).
   if (inStoreClient() || Platform.OS === 'web') return false;
-  try {
-    await Iap.initConnection();
-    const products = await Iap.fetchProducts({ skus: [AD_FREE_PRODUCT_ID], type: 'in-app' });
-    const product = Array.isArray(products) ? products.find((item) => item.id === AD_FREE_PRODUCT_ID) : null;
-    foundProductPrice = product && 'displayPrice' in product ? product.displayPrice : null;
-    available = Boolean(product);
-  } catch {
-    available = false;
-  }
-  if (available) {
-    setStoreReceiptProvider(async (provider: PurchaseProvider) => purchaseAdFree(provider));
-  }
-  return available;
+  if (inFlight) return inFlight;
+  inFlight = (async () => {
+    try {
+      await Iap.initConnection();
+      const products = await Iap.fetchProducts({ skus: [AD_FREE_PRODUCT_ID], type: 'in-app' });
+      const product = Array.isArray(products) ? products.find((item) => item.id === AD_FREE_PRODUCT_ID) : null;
+      foundProductPrice = product && 'displayPrice' in product ? product.displayPrice : null;
+      available = Boolean(product);
+      // 연결은 됐지만 상품이 아직 등록 전이면(available=false) 다시 시도할 여지를 남긴다.
+      if (available) {
+        initialized = true;
+        setStoreReceiptProvider(async (provider: PurchaseProvider) => purchaseAdFree(provider));
+      }
+    } catch {
+      available = false;
+    } finally {
+      inFlight = null;
+    }
+    return available;
+  })();
+  return inFlight;
 }
 
 /** 스토어 결제 창을 연다. 사용자가 끝까지 결제했으면 영수증(문자열), 아니면 null. */

@@ -332,7 +332,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.coralSoft, borderRadius: radius.lg, padding: spacing.lg,
     borderWidth: StyleSheet.hairlineWidth, borderColor: colors.coral,
   },
-  courseMark: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.white },
+  courseMark: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface },
   courseText: { flex: 1, gap: 2 },
   courseTitle: { ...typography.subtitle, color: colors.coralDark },
   courseDetail: { ...typography.micro, color: colors.inkSoft, fontWeight: '500' },

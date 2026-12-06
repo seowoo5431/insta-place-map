@@ -474,7 +474,7 @@ export function PlaceMap<T extends MapPinPlace>({
       <View style={styles.wrapper} onLayout={measureMap}>
         <View style={[styles.mapSetupNotice, { bottom: controlsBottom + spacing.md, backgroundColor: colors.surface }]} accessibilityRole="alert">
           <Ionicons name="information-circle-outline" size={18} color={colors.inkSoft} />
-          <Text style={styles.mapSetupText}>{MAP_SETUP_NOTICE}</Text>
+          <Text style={[styles.mapSetupText, { color: colors.inkSoft }]}>{MAP_SETUP_NOTICE}</Text>
         </View>
         <SchematicMap<MapPinPlace>
           places={searchPin ? [...places, { id: 'search-preview', name: searchPin.caption, lat: searchPin.latitude, lng: searchPin.longitude, category: '기타' }] : places}
@@ -565,7 +565,7 @@ export function PlaceMap<T extends MapPinPlace>({
       {showMapControls ? <View style={[styles.controls, { bottom: controlsBottom }]} pointerEvents="box-none">
         {notice ? (
           <View style={[styles.notice, { backgroundColor: colors.surface }]}>
-            <Text style={styles.noticeText} numberOfLines={2}>
+            <Text style={[styles.noticeText, { color: colors.inkSoft }]} numberOfLines={2}>
               {notice}
             </Text>
           </View>
@@ -585,7 +585,8 @@ export function PlaceMap<T extends MapPinPlace>({
             accessibilityLabel={pickingPoint ? '지점 고르기 취소' : '지도에서 지점 골라 저장'}
             accessibilityState={{ selected: pickingPoint }}
             onPress={onPickPoint}
-            style={[styles.control, { backgroundColor: colors.surface }, pickingPoint ? styles.controlPick : null]}
+            style={[styles.control, { backgroundColor: pickingPoint ? colors.ink : colors.surface },
+              pickingPoint ? { borderColor: colors.ink } : null]}
           >
             <Ionicons name={pickingPoint ? 'close' : 'pin-outline'} size={19} color={pickingPoint ? colors.onPrimary : colors.ink} />
           </PressableScale>

@@ -146,6 +146,10 @@ export interface HomeScreenProps {
 type SymbolSelection = { tap: MapSymbolTap; result?: MapSymbolResult; payload?: PlacePayload; error?: string; saveError?: string };
 
 /** 지도 화면의 필터 칩: 전체 · 안 간 곳 · 다녀온 · 카테고리. 폴더·태그와 겹쳐서 걸린다. */
+// 영업시간 배치 크기. 서버는 한 요청에 60곳까지 받고 레이트리밋은 요청당 1회다.
+// 20곳씩 나눠 여러 요청을 보내도 한도(분당 20회)에 여유가 있다.
+const HOURS_BATCH_SIZE = 20;
+
 const CATEGORY_FILTERS: { key: Category; label: string }[] = [
   { key: '맛집', label: '맛집' },
   { key: '카페', label: '카페' },
@@ -794,17 +798,24 @@ export function HomeScreen({
   const toggleOpenNow = useCallback(async () => {
     if (hoursBusy) return;
     if (openNow) { setOpenNow(false); return; }
-    const ids = places.map((place) => place.id).slice(0, 60);
+    const ids = places.map((place) => place.id);
     if (!ids.length) return;
     setHoursBusy(true);
     try {
-      const result = await api.placeOpeningHours(ids);
-      if (!result.available) {
-        showToast('영업시간 정보를 아직 쓸 수 없어요. 매장 정보가 연결되면 켜져요.', { tone: 'info' });
-        return;
+      // 서버는 한 번에 60곳까지 받는다. 60곳에서 끊지 않고 20곳씩 나눠 끝까지 받아,
+      // 저장한 곳이 많아도 모든 장소에 "지금 영업 중"이 붙게 한다(QA 2026-12-06).
+      const collected: Record<string, OpeningHours | null> = {};
+      for (let start = 0; start < ids.length; start += HOURS_BATCH_SIZE) {
+        const batch = ids.slice(start, start + HOURS_BATCH_SIZE);
+        const result = await api.placeOpeningHours(batch);
+        if (!result.available) {
+          showToast('영업시간 정보를 아직 쓸 수 없어요. 매장 정보가 연결되면 켜져요.', { tone: 'info' });
+          return;
+        }
+        Object.assign(collected, result.items);
       }
-      setHoursById((current) => ({ ...current, ...result.items }));
-      if (!Object.values(result.items).some(Boolean)) {
+      setHoursById((current) => ({ ...current, ...collected }));
+      if (!Object.values(collected).some(Boolean)) {
         showToast('영업시간을 확인한 곳이 없어요.', { tone: 'info' });
         return;
       }
@@ -1412,7 +1423,7 @@ export function HomeScreen({
         showMapControls={!previewExpanded}
         photoBaseUrl={api.baseUrl}
         bottomInset={hasPreview ? Math.round(previewHeight) : 0}
-        autoFitKey={`${status ?? 'all'}:${category ?? 'all'}:${tag ?? ''}:${folderId ?? ''}`}
+        autoFitKey={`${status ?? 'all'}:${category ?? 'all'}:${tag ?? ''}:${folderId ?? ''}:${openNow ? 'open' : 'all'}:${priceFilter ?? 'all'}:${regionFilter ?? 'all'}:${subCategoryFilter ?? 'all'}`}
         onSelect={openSavedPreview}
         onTapSymbol={active ? openSymbol : undefined}
         onRegionIdle={rememberBounds}
@@ -2210,7 +2221,7 @@ function PinPreviewCard({
                 setGalleryPage(next);
                 gallery.current?.scrollTo({ x: next * slideWidth, animated: motionOn });
               }}>
-              <Ionicons name="images-outline" size={13} color={colors.white} />
+              <Ionicons name="images-outline" size={13} color={colors.onPrimary} />
               <Text kind="tight" style={styles.galleryCountText}>{currentPage + 1} / {photos.length}</Text>
             </PressableScale>
           ) : null}
@@ -2512,7 +2523,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   galleryBadge: { position: 'absolute', bottom: spacing.sm, right: spacing.sm, minWidth: touchSize, minHeight: touchSize, justifyContent: 'flex-end' },
   galleryCount: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs,
     backgroundColor: colors.primary, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs, borderRadius: radius.pill },
-  galleryCountText: { ...typography.micro, color: colors.white },
+  galleryCountText: { ...typography.micro, color: colors.onPrimary },
   previewHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   // 좌우 스와이프 안내(‹ 3/12 ›). 카드를 넘겨도 같은 자리에서 몇 번째인지 보인다.
   previewPager: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 2 },

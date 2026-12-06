@@ -198,7 +198,8 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, active 
       return;
     }
     try {
-      await Linking.openURL(api.partyCalendarUrl(party.invite_code));
+      // 멤버에게만 발급된 서명 주소를 우선 쓴다(브라우저에는 로그인 헤더가 없다).
+      await Linking.openURL(party.calendar_url || api.partyCalendarUrl(party.invite_code));
       setNotice('캘린더 앱에서 추가를 확인해 주세요.');
     } catch {
       setNotice('캘린더를 열지 못했어요. 잠시 뒤 다시 시도해 주세요.');
@@ -808,7 +809,7 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, active 
               <PressableScale
                 accessibilityRole="button"
                 accessibilityLabel="파티 초대 공유"
-                onPress={() => void share(party.share_text, party.title)}
+                onPress={() => void share(party.share_text ?? party.title, party.title)}
                 style={styles.shareButton}
               >
                 <Ionicons name="share-social-outline" size={15} color={colors.onPrimary} />

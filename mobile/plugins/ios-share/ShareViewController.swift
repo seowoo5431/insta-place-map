@@ -2,6 +2,8 @@ import Security
 import UIKit
 import UniformTypeIdentifiers
 
+// TTANGKONG_SHARE_VIEW_CONTROLLER — 이 표식은 plugins/ios-share/withIosShare.cjs 가 확인한다.
+// expo-share-intent 의 기본 공유 화면이 마지막에 덮어썼다면 빌드가 멈추고, 조용히 사라지지 않는다.
 final class ShareViewController: UIViewController {
   private let group = "__APP_GROUP__"
   private let api = "__API_BASE_URL__/api/place-analysis-jobs/ios-share"

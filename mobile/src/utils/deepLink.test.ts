@@ -12,6 +12,8 @@ import {
   parsePartyDeepLink,
   parsePlaceDeepLink,
   parseReferralDeepLink,
+  parseSharedPlaceDeepLink,
+  buildSharedPlaceDeepLink,
 } from './deepLink';
 
 test('parseCollectionDeepLink: pinmap://m/{slug}', () => {
@@ -104,4 +106,18 @@ test('폴더 딥링크: 앱과 웹 주소에서 8자 코드를 읽는다', () =>
   ]) {
     assert.equal(parseFolderDeepLink(invalid), null);
   }
+});
+
+test('공유된 장소 하나(pinmap://p/{slug})도 앱에서 연다 — 알림의 장소 id와 섞이지 않는다', () => {
+  // 서버가 /p/{slug} 페이지에서 내보내는 링크(3단계 #20).
+  assert.deepEqual(parseSharedPlaceDeepLink('pinmap://p/abcd2345'), { slug: 'abcd2345' });
+  assert.deepEqual(parseSharedPlaceDeepLink('pinmap:///P/ABCD2345?from=kakao#top'), { slug: 'abcd2345' });
+  assert.deepEqual(parseSharedPlaceDeepLink('https://pinmap-api.onrender.com/p/abcd2345'), { slug: 'abcd2345' });
+  assert.equal(buildSharedPlaceDeepLink(' ABCD2345 '), 'pinmap://p/abcd2345');
+
+  // 알림용 장소 id(pl_...)는 slug가 아니므로 여기서 잡히지 않는다(알림 경로가 그대로 처리).
+  assert.equal(parseSharedPlaceDeepLink('pinmap://p/pl_ab12cd34'), null);
+  assert.equal(parseSharedPlaceDeepLink('pinmap://p/ab0d2345'), null);
+  assert.equal(parseSharedPlaceDeepLink('pinmap://m/abcd2345'), null);
+  assert.equal(parseSharedPlaceDeepLink(null), null);
 });

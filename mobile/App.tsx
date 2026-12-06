@@ -52,6 +52,7 @@ import { ReminderSettingsScreen } from './src/screens/ReminderSettingsScreen';
 import { ShareConfirmScreen } from './src/screens/ShareConfirmScreen';
 import { ShareMapScreen } from './src/screens/ShareMapScreen';
 import { SharedMapScreen } from './src/screens/SharedMapScreen';
+import { SharedPlaceScreen } from './src/screens/SharedPlaceScreen';
 import { shadow, spacing, typography } from './src/theme';
 import type { ThemeColors } from './src/theme/dark';
 import { ThemeProvider, useTheme } from './src/hooks/useTheme';
@@ -62,7 +63,7 @@ import { AD_FREE_PRICE_LABEL, AD_FREE_PRODUCT_ID, isStorePurchaseAvailable, purc
 import { watchRewardedForQuota } from './src/services/aiQuota';
 import { initializeAds, isAdsAvailable, showRewardedAd } from './src/services/adsNative';
 import { finalizeAdFreePurchase, initializeIap, restoreAdFreeReceipt } from './src/services/iap';
-import { parseCollectionDeepLink, parseFolderDeepLink, parseInviteDeepLink, parsePlaceDeepLink } from './src/utils/deepLink';
+import { parseCollectionDeepLink, parseFolderDeepLink, parseInviteDeepLink, parsePlaceDeepLink, parseSharedPlaceDeepLink } from './src/utils/deepLink';
 import { parseQuickCaptureDeepLink } from './src/utils/quickCapture';
 import { clearWidgetSnapshot, syncWidgetSnapshot } from './src/services/widgetBridge';
 import { clearPendingInvite, loadPendingInvite, savePendingInvite } from './src/services/pendingInvite';
@@ -185,6 +186,8 @@ function Root() {
   const [folderPlace, setFolderPlace] = useState<Place | null>(null);
   const [sharedFolderCode, setSharedFolderCode] = useState<string | null>(null);
   const [sharedSlug, setSharedSlug] = useState<string | null>(null);
+  // 공유된 장소 하나(pinmap://p/{slug}) — 링크로 들어온 사람에게 그 장소만 보여 준다.
+  const [sharedPlaceSlug, setSharedPlaceSlug] = useState<string | null>(null);
   const [remindersEnabled, setRemindersEnabled] = useState(false);
   const [pendingNotificationUrl, setPendingNotificationUrl] = useState<string | null>(null);
   // 광고 제거(issue #13): 로그인 계정의 `ad_free`를 읽고, 구매가 끝나면 슬롯이 즉시 사라진다.
@@ -211,6 +214,16 @@ function Root() {
     setShareMapOpen(false);
     setPasteOpen(false);
     setSharedFolderCode(code);
+  }, []);
+
+  const openSharedPlace = useCallback((slug: string) => {
+    setFoldersOpen(false);
+    setSharedSlug(null);
+    setSharedFolderCode(null);
+    setSelected(null);
+    setShareMapOpen(false);
+    setPasteOpen(false);
+    setSharedPlaceSlug(slug);
   }, []);
 
   // 로그인 화면을 보고 있는 동안에도 링크를 기억한다.
@@ -807,6 +820,12 @@ function Root() {
         }
         return;
       }
+      // 공유된 장소 하나(/p/{slug} → pinmap://p/{slug}): 그 장소 미리보기를 연다.
+      const sharedPlace = parseSharedPlaceDeepLink(url);
+      if (sharedPlace) {
+        openSharedPlace(sharedPlace.slug);
+        return;
+      }
       const parsed = parseCollectionDeepLink(url);
       if (!parsed) return;
       setSharedFolderCode(null);
@@ -864,7 +883,7 @@ function Root() {
       if (resumeTimer) clearTimeout(resumeTimer);
       subscription.remove();
     };
-  }, [handleFolderLink, pendingOAuth, storage]);
+  }, [handleFolderLink, openSharedPlace, pendingOAuth, storage]);
 
   // 위젯·퀵캡처 딥링크(#52): 위젯이 넘긴 링크·문장을 담기 흐름으로 넘긴다.
   const [quickCapture, setQuickCapture] = useState<{ kind: 'link' | 'capture'; text: string | null } | null>(null);
@@ -1168,6 +1187,7 @@ function Root() {
     !analysisInboxOpen &&
     !shareMapOpen &&
     !sharedSlug &&
+    !sharedPlaceSlug &&
     !sharedFolderCode &&
     !foldersOpen &&
     !remindersOpen &&
@@ -1271,7 +1291,18 @@ function Root() {
           {renderHome(true, showTabs && tab === 'saved')}
         </View>
       ) : null}
-      {sharedSlug ? (
+      {sharedPlaceSlug ? (
+        <EdgeSwipeBack onBack={() => setSharedPlaceSlug(null)}>
+          <ScreenEnter variant="push" replayKey={`shared-place:${sharedPlaceSlug}`}>
+            <SharedPlaceScreen
+              api={api}
+              slug={sharedPlaceSlug}
+              onClose={() => setSharedPlaceSlug(null)}
+              onImported={() => setRevision((value) => value + 1)}
+            />
+          </ScreenEnter>
+        </EdgeSwipeBack>
+      ) : sharedSlug ? (
         <EdgeSwipeBack onBack={() => setSharedSlug(null)}>
           <ScreenEnter variant="push" replayKey={`shared:${sharedSlug}`}>
             <SharedMapScreen

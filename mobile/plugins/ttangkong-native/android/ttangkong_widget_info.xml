@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 땅콩 Android 위젯 정보(#52). res/xml/ 에 이 이름으로 넣는다. -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="110dp"
+    android:minHeight="40dp"
+    android:targetCellWidth="2"
+    android:targetCellHeight="1"
+    android:updatePeriodMillis="1800000"
+    android:initialLayout="@layout/ttangkong_widget"
+    android:resizeMode="horizontal"
+    android:widgetCategory="home_screen" />

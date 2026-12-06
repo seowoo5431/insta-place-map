@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Image, type ImageContentFit } from 'expo-image';
 
@@ -41,6 +41,11 @@ export function AppImage({
 }: AppImageProps) {
   const { animated } = useMotionSettings();
   const [failed, setFailed] = useState(false);
+  // uri 가 바뀌면 실패 상태를 되돌린다. 목록 재사용·사진 교체에서 한 번 실패한 자리가
+  // 새 사진에서도 계속 자리표시자로 남던 문제(QA 2026-12-06).
+  useEffect(() => {
+    setFailed(false);
+  }, [uri]);
   const tint = placeholderTint(tintSeed ?? uri);
 
   if (failed) {

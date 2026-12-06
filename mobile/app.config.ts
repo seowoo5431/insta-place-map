@@ -17,6 +17,19 @@ const IOS_BUNDLE_ID = 'com.seowoo.pinmap';
 const reviewBuild = process.env.PINMAP_REVIEW_BUILD === 'true';
 const ANDROID_PACKAGE = reviewBuild ? 'com.seowoo.pinmap.review' : 'com.seowoo.pinmap';
 const SHARE_EXTENSION_NAME = 'PinmapShareExtension';
+// 공유 시트·설정에 보이는 이름(타깃 이름은 그대로 둔다).
+const SHARE_EXTENSION_DISPLAY_NAME = '땅콩';
+
+// iOS 빌드 번호.
+// 예전에는 `buildNumber: '1'` 고정 + `eas.json appVersionSource: "remote"` 라서 앱만 19로
+// 올라가고 공유 확장은 1에 남았다 → TestFlight 가 `CFBundleVersion Mismatch` 로 반려.
+// 이제는 빌드할 때마다 하나의 값(CI 실행 번호)을 정해 앱과 확장에 **같이** 쓴다.
+// 수동으로 정하려면 `PINMAP_IOS_BUILD_NUMBER` 를 준다. 로컬 prebuild 는 1로 남는다.
+const runNumber = Number.parseInt(String(process.env.GITHUB_RUN_NUMBER || '').trim(), 10);
+const IOS_BUILD_NUMBER =
+  envText('PINMAP_IOS_BUILD_NUMBER') ??
+  // 1000 + 실행 번호: 이미 올라간 빌드(19)보다 항상 크고 실행마다 1씩 증가한다.
+  (Number.isFinite(runNumber) && runNumber > 0 ? String(1000 + runNumber) : '1');
 
 // EAS 프로필의 EXPO_PUBLIC_API_BASE_URL 을 우선 쓰고, 없으면 예전 PINMAP_API_URL 을 쓴다.
 const apiBaseUrl =
@@ -101,9 +114,23 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   ios: {
     bundleIdentifier: IOS_BUNDLE_ID,
     supportsTablet: false,
-    buildNumber: '1',
+    buildNumber: IOS_BUILD_NUMBER,
     // Sign in with Apple (issue #4): App Store 4.8 — 다른 로그인을 두면 Apple 로그인이 필수다.
     usesAppleSignIn: true,
+    // 프라이버시 매니페스트(App Store `ITMS-91053`). 앱 코드가 App Group 의
+    // `UserDefaults(suiteName:)`(위젯·퀵캡처 저장소)를 쓰므로 UserDefaults 사유(CA92.1)를 선언한다.
+    // Expo 가 prebuild 때 `ios/<프로젝트명>/PrivacyInfo.xcprivacy` 로 만들고 리소스에 넣는다.
+    privacyManifests: {
+      NSPrivacyTracking: false,
+      NSPrivacyTrackingDomains: [],
+      NSPrivacyCollectedDataTypes: [],
+      NSPrivacyAccessedAPITypes: [
+        {
+          NSPrivacyAccessedAPIType: 'NSPrivacyAccessedAPICategoryUserDefaults',
+          NSPrivacyAccessedAPITypeReasons: ['CA92.1'],
+        },
+      ],
+    },
     infoPlist: {
       // 앱 이름·권한 문구는 한국어로 고정한다.
       CFBundleAllowMixedLocalizations: true,
@@ -223,9 +250,13 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     ],
     ['./plugins/ios-share/withIosShare.cjs', {
       extensionName: SHARE_EXTENSION_NAME,
+      displayName: SHARE_EXTENSION_DISPLAY_NAME,
       appGroup: APP_GROUP_IDENTIFIER,
       apiBaseUrl: apiBaseUrl ?? 'https://pinmap-api.onrender.com',
     }],
+    // 순서 중요: config plugin mod 는 배열 **역순**으로 실행된다. 아래 expo-share-intent 가
+    // 확장 타깃을 먼저 만들고, 위 withIosShare 가 마지막에 공유 화면·표시 이름·빌드 번호를
+    // 덮어쓴다(덮어쓰기에 실패하면 withIosShare 가 빌드를 세운다). 순서를 바꾸지 말 것.
     [
       'expo-share-intent',
       {

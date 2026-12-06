@@ -227,7 +227,7 @@ export function ReminderSettingsScreen({ api, reminders, initialKind = 'food', o
             style={[styles.primaryButton, checking ? styles.primaryButtonBusy : null]}
             disabled={checking}
           >
-            {checking ? <ActivityIndicator color={colors.white} /> : <Ionicons name="navigate" size={16} color={colors.white} />}
+            {checking ? <ActivityIndicator color={colors.onPrimary} /> : <Ionicons name="navigate" size={16} color={colors.onPrimary} />}
             <Text style={styles.primaryText}>{checking ? '확인 중…' : '내 주변 가볼 곳 보기'}</Text>
           </PressableScale>
 
@@ -448,7 +448,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     marginTop: spacing.xs,
   },
   primaryButtonBusy: { opacity: 0.7 },
-  primaryText: { ...typography.subtitle, color: colors.white },
+  primaryText: { ...typography.subtitle, color: colors.onPrimary },
   nearbyList: { gap: spacing.xs, marginTop: spacing.xs },
   nearbyRow: {
     flexDirection: 'row',

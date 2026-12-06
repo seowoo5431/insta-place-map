@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 땅콩 Android 위젯 레이아웃(#52). res/layout/ 에 이 이름으로 넣는다. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="horizontal"
+    android:gravity="center_vertical"
+    android:padding="12dp"
+    android:background="@android:color/white">
+
+    <TextView
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:text="땅콩"
+        android:textStyle="bold"
+        android:textSize="14sp"
+        android:textColor="#191F28" />
+
+    <TextView
+        android:id="@+id/ttangkong_widget_add"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:paddingHorizontal="10dp"
+        android:paddingVertical="6dp"
+        android:text="+ 담기"
+        android:textStyle="bold"
+        android:textSize="12sp"
+        android:textColor="#7A4A00"
+        android:background="#FFF7E6" />
+</LinearLayout>

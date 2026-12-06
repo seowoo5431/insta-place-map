@@ -83,8 +83,9 @@ export function usePlaces(api: ApiClient, filter: PlaceFilter, revision: number,
   }), [identity, filter.tag, filter.status, filter.category, filter.subCategory, filter.region, query, serverNear, filter.sort, origin?.lat, origin?.lng, filter.bbox, filter.priceFilter]);
 
   // 지도·목록의 기본 목록(필터 없음)만 캐시한다. 검색 결과는 캐시하지 않는다.
+  // 필터가 하나라도 켜져 있으면 캐시(무필터 목록)를 깔지 않는다 — 가격 필터·검색어가 빠져 있었다.
   const isBase = !filter.tag && !filter.status && !filter.category && !filter.subCategory
-    && !filter.region && !filter.bbox && !serverNear;
+    && !filter.region && !filter.bbox && !serverNear && !filter.priceFilter && !query;
 
   useEffect(() => {
     if (!enabled || !owner || !isBase || cacheOwner === owner) return undefined;

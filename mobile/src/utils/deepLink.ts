@@ -80,6 +80,29 @@ export function parsePlaceDeepLink(raw: string | null | undefined): PlaceDeepLin
 }
 
 /**
+ * 공유된 장소 하나(`/p/{slug}`) 링크 (3단계 #20).
+ *
+ * 서버가 `/p/{slug}` 페이지에서 `pinmap://p/{slug}` 를 내보낸다. 알림의 장소 id(`pl_...`)와
+ * 경로가 같으므로, slug 문자 집합(0·o·1·l·i 제외)에 맞는 값만 장소 공유로 본다.
+ */
+export interface SharedPlaceDeepLink {
+  slug: string;
+}
+
+export function buildSharedPlaceDeepLink(slug: string): string {
+  return `pinmap://p/${slug.trim().toLowerCase()}`;
+}
+
+export function parseSharedPlaceDeepLink(raw: string | null | undefined): SharedPlaceDeepLink | null {
+  const value = (raw ?? '').trim();
+  if (!value) return null;
+  const appLink = /^pinmap:\/{0,3}p\/([^/?#]+)/i.exec(value);
+  const webLink = /^https?:\/\/[^/?#]+\/p\/([^/?#]+)/i.exec(value);
+  const slug = normalizeSlug((appLink ?? webLink)?.[1]);
+  return slug ? { slug } : null;
+}
+
+/**
  * 파티 초대 링크(`pinmap://party/{code}`, `https://…/party/{code}`) 해석.
  * 초대 코드는 6자(0·o·1·l·i 제외)이고, 대문자·`PN-` 접두사도 받아 소문자로 맞춘다.
  */

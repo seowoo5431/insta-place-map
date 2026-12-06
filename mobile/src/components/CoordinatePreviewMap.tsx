@@ -87,7 +87,7 @@ export function CoordinatePreviewMap({
 const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   canvas: {
     borderRadius: radius.md,
-    backgroundColor: '#FBF1E3',
+    backgroundColor: colors.surfaceWarm,
     borderWidth: 1,
     borderColor: colors.line,
     overflow: 'hidden',
@@ -96,8 +96,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   empty: { alignItems: 'center', justifyContent: 'center', gap: 4, backgroundColor: colors.surfaceMuted, borderStyle: 'dashed' },
   emptyTitle: { ...typography.subtitle, fontSize: 13, color: colors.inkSoft },
   emptyHint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', textAlign: 'center', paddingHorizontal: spacing.md },
-  gridH: { position: 'absolute', top: '50%', left: 0, right: 0, height: 1, backgroundColor: '#EEDFCB' },
-  gridV: { position: 'absolute', left: '50%', top: 0, bottom: 0, width: 1, backgroundColor: '#EEDFCB' },
+  gridH: { position: 'absolute', top: '50%', left: 0, right: 0, height: 1, backgroundColor: colors.line },
+  gridV: { position: 'absolute', left: '50%', top: 0, bottom: 0, width: 1, backgroundColor: colors.line },
   ring: {
     position: 'absolute',
     alignSelf: 'center',
@@ -107,8 +107,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     height: 68,
     borderRadius: 34,
     borderWidth: 1,
-    borderColor: '#E4CFAF',
-    backgroundColor: 'rgba(255,255,255,0.55)',
+    borderColor: colors.line,
+    backgroundColor: colors.surface,
   },
   pin: { position: 'absolute', alignSelf: 'center', top: '50%', marginTop: -30 },
   pinHighlight: { transform: [{ scale: 1.15 }] },

@@ -219,7 +219,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     ...typography.micro,
     fontSize: 9,
     color: colors.ink,
-    backgroundColor: 'rgba(255,255,255,0.9)',
+    backgroundColor: colors.surface,
     paddingHorizontal: 5,
     paddingVertical: 1,
     borderRadius: 6,

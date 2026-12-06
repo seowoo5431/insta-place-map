@@ -5,6 +5,7 @@ import {
   courseActivityPlan,
   liveActivityAvailability,
   liveActivityMessage,
+  liveActivityResultOf,
   partyActivityPlan,
 } from './liveActivityPlan';
 
@@ -50,4 +51,17 @@ test('#53 iOS 네이티브 모듈이 있을 때만 지원하고, 나머지는 �
   assert.match(liveActivityMessage('unsupported'), /TestFlight/);
   assert.match(liveActivityMessage('started'), /잠금화면/);
   assert.match(liveActivityMessage('failed'), /못했어요/);
+});
+
+test('네이티브 결과를 정직하게 옮긴다 — 띄우지 못했으면 띄웠다고 말하지 않는다', () => {
+  assert.equal(liveActivityResultOf('started'), 'started');
+  assert.equal(liveActivityResultOf('already'), 'already');
+  // 위젯 확장이 없는 빌드: 예전에는 started 로 삼켜 "잠금화면에 띄웠어요"를 보여 줬다.
+  assert.equal(liveActivityResultOf('unavailable'), 'unavailable');
+  assert.equal(liveActivityResultOf('disabled'), 'unavailable');
+  assert.equal(liveActivityResultOf('ios_too_old'), 'unavailable');
+  assert.equal(liveActivityResultOf(undefined), 'failed');
+  assert.equal(liveActivityResultOf('started?'), 'failed');
+  assert.match(liveActivityMessage('unavailable'), /쓸 수 없어요/);
+  assert.doesNotMatch(liveActivityMessage('unavailable'), /띄웠어요/);
 });

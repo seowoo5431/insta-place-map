@@ -334,7 +334,7 @@ export function FoldersScreen({ api, onClose, onSelectPlace, onOpenSharedFolder,
                       accessibilityState={{ selected: on }}
                       onPress={() => setEditor({ ...editor, color: on ? null : color })}
                       style={[styles.colorChoice, { backgroundColor: FOLDER_COLOR_VALUES[color] }, on ? styles.colorChoiceOn : null]}>
-                      {on ? <Ionicons name="checkmark" size={15} color={colors.white} /> : null}
+                      {on ? <Ionicons name="checkmark" size={15} color={colors.onPrimary} /> : null}
                     </PressableScale>
                   );
                 })}

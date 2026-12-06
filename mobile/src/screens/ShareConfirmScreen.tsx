@@ -1864,7 +1864,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     ...typography.micro,
     color: colors.peanutDeep,
     fontWeight: '800',
-    backgroundColor: colors.white,
+    backgroundColor: colors.card,
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: radius.pill,

@@ -6,7 +6,15 @@
  */
 
 export type LiveActivityKind = 'course' | 'party';
-export type LiveActivityResult = 'started' | 'unsupported' | 'failed';
+/**
+ * 라이브 활동 결과.
+ * - started: 잠금화면 카드를 새로 띄웠다.
+ * - already: 이미 떠 있던 카드 내용만 바꿨다.
+ * - unavailable: 이 빌드/기기에서는 띄울 수 없다(위젯 확장 없음 등). 거짓 성공 안내 금지.
+ * - unsupported: iOS 가 아니거나 네이티브 모듈이 없다(Expo Go 등).
+ * - failed: 요청은 갔지만 오류가 났다.
+ */
+export type LiveActivityResult = 'started' | 'already' | 'unsupported' | 'unavailable' | 'failed';
 
 export interface LiveActivityPlan {
   kind: LiveActivityKind;
@@ -77,9 +85,24 @@ export function liveActivityAvailability(platform: string, hasNativeModule: bool
   return platform === 'ios' && hasNativeModule;
 }
 
-/** 사용자에게 보여 줄 한 줄. 지원하지 않는 기기에서도 실망시키지 않는다. */
+/** 네이티브가 돌려준 문자열 → 앱 결과. 모르는 값은 실패로 본다(성공으로 승격하지 않는다). */
+export function liveActivityResultOf(value: unknown): LiveActivityResult {
+  if (value === 'started' || value === 'already') return value;
+  if (value === 'ios_too_old' || value === 'disabled' || value === 'unavailable') return 'unavailable';
+  return 'failed';
+}
+
+/** 사용자에게 보여 줄 한 줄. 지원하지 않는 기기에서도 실망시키지 않고, 못 띄웠으면 못 띄웠다고 말한다. */
 export function liveActivityMessage(result: LiveActivityResult): string {
-  if (result === 'started') return '잠금화면에 띄웠어요. 화면을 잠가도 코스가 보여요.';
-  if (result === 'unsupported') return '잠금화면 표시는 iOS TestFlight 빌드에서 켜져요. 지금은 근처 알림으로 알려 드릴게요.';
+  if (result === 'started' || result === 'already') {
+    return '잠금화면에 띄웠어요. 화면을 잠가도 코스가 보여요.';
+  }
+  if (result === 'unsupported') {
+    return '잠금화면 표시는 iOS TestFlight 빌드에서 켜져요. 지금은 근처 알림으로 알려 드릴게요.';
+  }
+  if (result === 'unavailable') {
+    // 위젯 확장이 빌드에 없을 때가 여기다. 예전에는 이때도 "띄웠어요" 라고 안내했다.
+    return '이 빌드에서는 잠금화면 카드를 쓸 수 없어요. 화면 안 코스로 안내할게요.';
+  }
   return '잠금화면에 띄우지 못했어요. 잠시 뒤 다시 시도해 주세요.';
 }

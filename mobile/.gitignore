@@ -3,6 +3,17 @@ node_modules/
 dist/
 ios/
 android/
+# 네이티브 모듈·플러그인의 ios/android **소스**는 저장소에 포함한다.
+# (CI 는 클린 체크아웃 뒤 prebuild 하므로, 여기 없는 Swift/Kotlin 은 빌드에 아예 들어가지 않는다.
+#  2026-12-06 QA: modules/ttangkong-widget/ios 가 무시돼 라이브 활동 모듈이 빌드에 없었다.)
+!modules/*/ios/
+!modules/*/ios/**
+!modules/*/android/
+!modules/*/android/**
+!plugins/*/ios/
+!plugins/*/ios/**
+!plugins/*/android/
+!plugins/*/android/**
 *.log
 .DS_Store
 
