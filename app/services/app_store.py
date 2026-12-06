@@ -136,32 +136,52 @@ def client_token(now: int | None = None) -> str:
 # --------------------------------------------------------------------------- #
 # App Store Server API 조회
 # --------------------------------------------------------------------------- #
+class TransientStoreError(Exception):
+    """Apple 조회가 일시적으로 실패했다(인증·5xx·네트워크·JSON). 영수증이 틀린 것이 아니다."""
+
+
+def _parse_apple_error(response: Any) -> str | None:
+    """404 본문의 `errorCode`·`errorMessage`(있으면). 실패해도 예외를 내지 않는다."""
+    try:
+        body = response.json()
+    except Exception:
+        return None
+    if not isinstance(body, dict):
+        return None
+    return " ".join(str(part) for part in (body.get("errorCode"), body.get("errorMessage")) if part) or None
+
+
 def _fetch_transaction(transaction_id: str, env: str) -> dict[str, Any] | None:
     """한 환경(production 또는 sandbox)의 App Store Server API 에서 거래를 조회한다.
 
-    거래가 없거나(404) 응답이 이상하거나 네트워크가 실패하면 `None`.
+    거래가 없으면(404) `None`, Apple 쪽 일시 오류(401/403·5xx·네트워크·JSON)면
+    `TransientStoreError`를 던진다. "영수증이 아니다"와 "지금 확인할 수 없다"를 섞지 않는다(F8).
     """
     host = API_HOSTS.get(env, API_HOSTS["production"])
     url = f"{host}/inApps/v1/transactions/{quote(str(transaction_id), safe='')}"
-    headers = {"Authorization": f"Bearer {client_token()}", "Accept": "application/json"}
     try:
+        headers = {"Authorization": f"Bearer {client_token()}", "Accept": "application/json"}
         with httpx.Client(timeout=TIMEOUT_SECONDS) as client:
             response = client.get(url, headers=headers)
-    except httpx.HTTPError:
+    except httpx.HTTPError as exc:
+        raise TransientStoreError("store server unreachable") from exc
+    except Exception as exc:  # 키 서명 오류 등 우리 쪽 설정 문제도 400이 아니라 503으로 알린다.
+        raise TransientStoreError("store request failed") from exc
+    if response.status_code == 404:
         return None
     if response.status_code != 200:
-        return None
+        raise TransientStoreError(f"store error {response.status_code} {_parse_apple_error(response) or ''}".strip())
     try:
         body = response.json()
-    except ValueError:
-        return None
+    except ValueError as exc:
+        raise TransientStoreError("store response is not json") from exc
     signed = body.get("signedTransactionInfo") if isinstance(body, dict) else None
     if not signed:
-        return None
+        raise TransientStoreError("store response has no transaction")
     try:
         info = decode_jws_payload(signed)
-    except ValueError:
-        return None
+    except ValueError as exc:
+        raise TransientStoreError("store transaction is malformed") from exc
     # Apple 이 넣어 주는 environment 가 없으면 어느 호스트가 답했는지로 채운다.
     if not str(info.get("environment") or "").strip():
         info["environment"] = "Sandbox" if env == "sandbox" else "Production"
@@ -169,19 +189,28 @@ def _fetch_transaction(transaction_id: str, env: str) -> dict[str, Any] | None:
 
 
 def lookup_transaction(transaction_id: str, *, env: str | None = None) -> dict[str, Any] | None:
-    """거래 id로 서명된 트랜잭션 정보를 조회한다. 없거나 실패하면 `None`.
+    """거래 id로 서명된 트랜잭션 정보를 조회한다. 없으면 `None`, 일시 오류면 `TransientStoreError`.
 
     production 을 먼저 보고, 거래가 없으면(404 `transaction id not found`) 샌드박스로 한 번 더
     찾는다. TestFlight·App Store 심사(Sandbox) 결제는 production 호스트에 존재하지 않아
     예전에는 `invalid_receipt` 로 실패했다. `PINMAP_APPLE_IAP_ENV=sandbox` 를 명시하면
     샌드박스를 먼저 본다(그때도 반대쪽을 한 번 더 확인해 심사용·운영용 결제를 모두 받는다).
+
+    한쪽이 "없음"이고 다른 한쪽이 "확인 불가"면 확인 불가 쪽이 우선이다(거래가 저쪽에 있을 수 있다).
     """
     preferred = (env or environment()).lower()
     order = ["sandbox", "production"] if preferred.startswith("sandbox") else ["production", "sandbox"]
+    transient: TransientStoreError | None = None
     for name in order:
-        info = _fetch_transaction(transaction_id, name)
+        try:
+            info = _fetch_transaction(transaction_id, name)
+        except TransientStoreError as exc:
+            transient = exc
+            continue
         if info:
             return info
+    if transient is not None:
+        raise transient
     return None
 
 
@@ -204,13 +233,27 @@ def verify_transaction(receipt: str, product_id: str | None = None) -> dict[str,
     """`billing.set_receipt_verifier("apple", ...)`에 연결하는 검증기.
 
     반환: `{"verified": bool, "product_id": ..., "transaction_id": ..., "environment": ...}`
+    - 환불·회수된 거래는 `{"verified": False, "revoked": True, ...}` (F7).
+    - Apple 쪽 일시 오류는 `{"verified": False, "transient": True}` → 결제 API가 503으로 안내한다(F8).
     """
     transaction_id = _transaction_id_from(receipt)
     if not transaction_id:
         return {"verified": False}
-    info = lookup_transaction(transaction_id)
+    try:
+        info = lookup_transaction(transaction_id)
+    except TransientStoreError:
+        return {"verified": False, "transient": True, "reason": "store_unavailable"}
     if not info:
         return {"verified": False}
+    # 환불·회수된 비소모품은 혜택을 유지하지 않는다.
+    if info.get("revocationDate") not in (None, "", 0):
+        return {
+            "verified": False,
+            "revoked": True,
+            "product_id": info.get("productId"),
+            "transaction_id": str(info.get("transactionId") or transaction_id),
+            "environment": str(info.get("environment") or environment()),
+        }
     if info.get("bundleId") and info["bundleId"] != bundle_id():
         return {"verified": False}
     if product_id and info.get("productId") and info["productId"] != product_id:

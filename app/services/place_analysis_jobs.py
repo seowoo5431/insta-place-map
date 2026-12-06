@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import threading
 import uuid
@@ -18,6 +19,10 @@ from . import ai_extractor, analysis_push, billing, extractor, geocode
 _WORKER: threading.Thread | None = None
 _STOP = threading.Event()
 _WAKE = threading.Event()
+# 작업 하나가 실패해도 워커가 잠깐 쉬었다가 다음 작업으로 넘어가게 한다(스레드를 죽이지 않는다).
+_ERROR_PAUSE_SECONDS = 1.0
+
+LOGGER = logging.getLogger(__name__)
 
 
 def _now() -> str:
@@ -72,13 +77,27 @@ def _row(row: Any) -> dict[str, Any]:
 
 
 def _reuse(conn: Any, row: Any, manual_save: bool, folder_id: str | None = None) -> tuple[dict[str, Any], bool]:
-    """이미 접수한 링크는 다시 쓰되, 이번에 고른 폴더가 있으면 그 폴더를 기억한다."""
+    """이미 접수한 링크는 다시 쓰되, 이번에 고른 폴더가 있으면 그 폴더를 기억한다.
+
+    이미 분석이 끝난 작업이면 다시 돌리지 않으므로, 그때는 저장된 장소를 고른 폴더에
+    직접 담아 준다(폴더 선택이 조용히 무시되던 5차 점검 F9).
+    """
     if (manual_save and not row["manual_save"]) or folder_id:
         row = conn.execute(
             "UPDATE place_analysis_jobs SET manual_save=?, folder_id=COALESCE(?, folder_id) WHERE id=? RETURNING *",
             (int(bool(manual_save or row["manual_save"])), folder_id, row["id"]),
         ).fetchone()
-    return _row(row), True
+        # 폴더 추가는 다른 연결을 쓰므로, 이 연결의 쓰기 트랜잭션을 먼저 끝낸다.
+        conn.commit()
+    saved_place_id = row["saved_place_id"]
+    owner_id = row["owner_id"]
+    item = _row(row)
+    if folder_id and saved_place_id:
+        try:
+            db.collection_add_places(folder_id, [saved_place_id], owner_id)
+        except Exception:  # 권한이 없거나 폴더가 지워졌으면 조용히 건너뛴다.
+            LOGGER.debug("reused job folder attach failed", exc_info=True)
+    return item, True
 
 
 def create(
@@ -186,8 +205,10 @@ def _automatic_place(result: dict[str, Any], row: Any) -> dict[str, Any] | None:
         return None
     if draft.get("lat") is None or draft.get("lng") is None:
         return None
+    # 추출 초안은 세부 업종을 `category_detail`로 두고, 저장 컬럼은 `sub_category`다(5차 점검 F3).
+    sub_category = draft.get("sub_category") or draft.get("category_detail")
     try:
-        data = PlaceCreate.model_validate({**draft, "note": None}).model_dump()
+        data = PlaceCreate.model_validate({**draft, "sub_category": sub_category, "note": None}).model_dump()
     except ValidationError:
         return None
     return {**data, "owner_id": row["owner_id"], "canonical_place_key": draft["provider_place_id"]}
@@ -299,9 +320,18 @@ def recover_running() -> None:
 
 
 def _worker() -> None:
+    # 한 번의 예외(DB 연결 끊김·SQLite lock·푸시 본문 파싱 실패)가 데몬 스레드를 영구히
+    # 죽이면, 그 뒤 공유한 링크는 영원히 `queued`로 남는다(5차 점검 F1). 루프 전체를
+    # 보호하고 실패하면 잠깐 쉬었다가 다음 작업으로 넘어간다.
     while not _STOP.is_set():
-        analyzed = run_one()
-        delivered = analysis_push.deliver_one()
+        try:
+            analyzed = run_one()
+            delivered = analysis_push.deliver_one()
+        except Exception:
+            LOGGER.exception("place analysis worker iteration failed")
+            _STOP.wait(_ERROR_PAUSE_SECONDS)
+            _WAKE.clear()
+            continue
         if not analyzed and not delivered:
             _WAKE.wait(1)
             _WAKE.clear()

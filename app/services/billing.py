@@ -29,6 +29,7 @@
 from __future__ import annotations
 
 import os
+import threading
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -248,12 +249,17 @@ class AICallGate:
         self.user = user
         self.charged = False
         self.quota: dict[str, Any] | None = None
+        # 캡처 여러 장을 병렬로 읽으면(AI 실호출 직전 콜백이 동시에 들어온다) 한 번만 세야 한다.
+        self._lock = threading.Lock()
 
     def __call__(self) -> None:
         if self.charged or self.user is None:
             return
-        self.quota = consume_ai_call(self.user)
-        self.charged = True
+        with self._lock:
+            if self.charged:
+                return
+            self.quota = consume_ai_call(self.user)
+            self.charged = True
 
 
 def ai_gate(user: dict[str, Any] | None) -> AICallGate | None:
@@ -348,6 +354,21 @@ def verify_receipt(provider: str, receipt: str, product_id: str | None = None) -
         )
 
     result = verifier(code, product_id)
+    if result and result.get("revoked"):
+        # 환불·회수된 결제: 다른 영수증으로 다시 확인해도 결과가 같다.
+        raise BillingError(
+            403,
+            "purchase_revoked",
+            "환불되어 사용할 수 없는 결제예요. 광고 제거가 적용되지 않아요.",
+            extra={"transaction_id": result.get("transaction_id")},
+        )
+    if result and result.get("transient"):
+        # Apple 쪽 일시 장애·키 오설정은 "영수증이 틀렸다"가 아니다. 잠시 뒤 다시 시도하게 한다.
+        raise BillingError(
+            503,
+            "receipt_verifier_unavailable",
+            "스토어 결제 확인이 지금 안 돼요. 잠시 뒤 다시 시도해 주세요.",
+        )
     if not result or not result.get("verified"):
         raise BillingError(400, "invalid_receipt", "결제 영수증을 확인하지 못했어요.")
     verified_product = result.get("product_id")

@@ -1265,6 +1265,26 @@ def claim_ad_free_transaction(
     return {"newly": True, "owned_by_other": False, "owner_id": user_id}
 
 
+def revoke_ad_free(user_id: str, transaction_id: str) -> dict[str, Any] | None:
+    """환불·회수된 거래가 이 계정의 것이면 광고 제거를 끈다(5차 점검 F7).
+
+    거래 기록도 지워 같은 영수증으로 다시 켜지지 않게 한다. 이 계정 거래가 아니면
+    아무것도 바꾸지 않고 `None`(다른 사람의 거래로 내 혜택을 끌 수 없다).
+    """
+    if not transaction_id:
+        return None
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT user_id FROM ad_free_purchases WHERE transaction_id = ?", (transaction_id,)
+        ).fetchone()
+        if row is None or row["user_id"] != user_id:
+            return None
+        conn.execute("DELETE FROM ad_free_purchases WHERE transaction_id = ?", (transaction_id,))
+        conn.execute("UPDATE users SET ad_free = ? WHERE id = ?", (False, user_id))
+        conn.commit()
+    return get_user(user_id)
+
+
 def delete_user(user_id: str) -> dict[str, int]:
     """계정과 그 계정이 저장한 장소·공유 링크를 한 트랜잭션으로 지운다(App Store 계정 삭제 요구).
 
