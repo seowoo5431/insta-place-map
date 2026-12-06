@@ -275,6 +275,11 @@ USER_COLUMN_MIGRATIONS: dict[str, dict[str, str]] = {
     "apple_refresh_token_at": {"sqlite": "TEXT", "postgres": "TEXT"},
 }
 
+# 핀 코멘트 표에 나중에 추가된 컬럼 — 신고가 쌓여 가린 코멘트(1 = 숨김).
+PIN_COMMENT_COLUMN_MIGRATIONS: dict[str, dict[str, str]] = {
+    "hidden": {"sqlite": "INTEGER NOT NULL DEFAULT 0", "postgres": "INTEGER NOT NULL DEFAULT 0"},
+}
+
 # PostgreSQL 배포용 DDL. `docs/migrations/001_init_postgres.sql`과 같은 내용이며
 # `tests/test_db.py::test_postgres_schema_matches_migration_file`이 두 벌이 어긋나지 않게 지킨다.
 POSTGRES_SCHEMA = """
@@ -762,6 +767,12 @@ def _migrate(conn: Connection) -> None:
         for column, ddl in USER_COLUMN_MIGRATIONS.items():
             if column not in existing_users:
                 conn.execute(f"ALTER TABLE users ADD COLUMN {column} {ddl[conn.dialect]}")
+
+    existing_comments = _existing_columns(conn, "pin_comments")
+    if existing_comments is not None:
+        for column, ddl in PIN_COMMENT_COLUMN_MIGRATIONS.items():
+            if column not in existing_comments:
+                conn.execute(f"ALTER TABLE pin_comments ADD COLUMN {column} {ddl[conn.dialect]}")
 
     existing_parties = _existing_columns(conn, "parties")
     if existing_parties is not None:
