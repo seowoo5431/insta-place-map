@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS places (
     region              TEXT,
     address             TEXT,
     category            TEXT NOT NULL DEFAULT '기타',
+    sub_category        TEXT,
     menus               TEXT NOT NULL DEFAULT '[]',
     summary             TEXT,
     ai_summary          TEXT,

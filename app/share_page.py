@@ -119,6 +119,9 @@ def render_share_page(
     intro = html.escape(str(collection.get("description") or "")).strip()
     cards = "".join(_place_card(item, index + 1, include_notes) for index, item in enumerate(items))
     empty = '<p class="empty">공유된 장소가 아직 없어요.</p>'
+    place_ids = [str(item.get("id") or "") for item in items if item.get("id")]
+    # `<script>` 안에 넣을 배열. `</script>` 로 빠져나가지 못하게 `<`를 escape 한다.
+    place_ids_json = json.dumps(place_ids, ensure_ascii=False).replace("<", "\\u003c")
     clone_count = int(collection.get("clone_count") or 0)
     proof = (
         f'<p class="proof">🔥 이미 <strong>{clone_count}명</strong>이 이 코스를 땅콩에 담았어요</p>'
@@ -270,6 +273,7 @@ def render_share_page(
     }}
     .status {{ min-height: 17px; margin: 8px 0 0; font-size: 12.5px; color: var(--muted); text-align: center; }}
     .status.is-done {{ color: #16794C; font-weight: 700; }}
+    .status.freshness {{ color: var(--peanut-deep); font-weight: 700; }}
     .hint {{ margin: 6px 0 0; font-size: 11.5px; color: var(--muted); text-align: center; }}
     a {{ color: inherit; }}
     @media (min-width: 640px) {{
@@ -306,6 +310,7 @@ def render_share_page(
         <a class="app-link" href="pinmap://m/{html.escape(slug)}">앱에서 열기</a>
       </div>
       <p class="status" id="cloneStatus" role="status" aria-live="polite"></p>
+      <p class="status freshness" id="freshNote" role="status" aria-live="polite" hidden></p>
       <p class="hint">앱을 설치하지 않아도 웹에서 바로 담겨요 · 이미 있는 곳은 건너뛰어요</p>
     </div>
   </div>
@@ -318,6 +323,79 @@ def render_share_page(
       var button = document.getElementById('btnClone');
       var status = document.getElementById('cloneStatus');
       var copy = document.getElementById('btnCopy');
+      var freshNote = document.getElementById('freshNote');
+      var placeIds = {place_ids_json};
+      var tokenKey = 'ttangkong.webToken.' + slug;
+
+      function readToken() {{
+        try {{ return window.localStorage.getItem(tokenKey); }} catch (error) {{ return null; }}
+      }}
+
+      function saveToken(token) {{
+        try {{ if (token) window.localStorage.setItem(tokenKey, token); }} catch (error) {{ /* 저장소를 못 쓰면 다음 클릭에 새로 담는다 */ }}
+      }}
+
+      async function cloneRequest() {{
+        var token = readToken();
+        if (token) {{
+          var withToken = await fetch('/api/collections/' + encodeURIComponent(slug) + '/clone', {{
+            method: 'POST', headers: {{ Accept: 'application/json', Authorization: 'Bearer ' + token }}
+          }});
+          if (withToken.status !== 401) return withToken;
+          saveToken(null);
+        }}
+        // 앱을 설치하지 않은 방문자: 서버가 이 브라우저만의 게스트 계정을 만들어 담는다.
+        return fetch('/api/collections/' + encodeURIComponent(slug) + '/web-clone', {{
+          method: 'POST', headers: {{ Accept: 'application/json' }}
+        }});
+      }}
+      var seenKey = 'ttangkong.share.' + slug;
+
+      function knownIds() {{
+        try {{
+          var raw = window.localStorage.getItem(seenKey);
+          if (!raw) return null;
+          var parsed = JSON.parse(raw);
+          return Array.isArray(parsed && parsed.ids) ? parsed.ids : null;
+        }} catch (error) {{ return null; }}
+      }}
+
+      function rememberIds() {{
+        try {{
+          window.localStorage.setItem(seenKey, JSON.stringify({{ ids: placeIds, at: Date.now() }}));
+        }} catch (error) {{ /* 저장소를 못 쓰면 알림만 생략한다 */ }}
+      }}
+
+      function showFresh(count, isNew) {{
+        if (!freshNote || !count) return;
+        freshNote.hidden = false;
+        freshNote.textContent = isNew
+          ? '호스트가 ' + count + '곳을 더 담았어요'
+          : '지난번에 본 뒤로 ' + count + '곳이 더 담겼어요 · 새로고침하면 보여요';
+      }}
+
+      // 지난 방문과 비교해 새로 담긴 곳을 알려 준다(앱 없이 링크만 받은 사람도 갱신을 안다).
+      var seen = knownIds();
+      if (seen) {{
+        var fresh = placeIds.filter(function (id) {{ return seen.indexOf(id) === -1; }});
+        showFresh(fresh.length, true);
+      }}
+      rememberIds();
+
+      // 열어 둔 동안에도 호스트가 장소를 더 담으면 알려 준다(30초마다, 화면이 보일 때만).
+      setInterval(async function () {{
+        if (document.hidden) return;
+        try {{
+          var response = await fetch('/api/collections/' + encodeURIComponent(slug), {{
+            headers: {{ Accept: 'application/json' }}
+          }});
+          if (!response.ok) return;
+          var data = await response.json();
+          var ids = (data.items || []).map(function (item) {{ return item.id; }});
+          var extra = ids.filter(function (id) {{ return placeIds.indexOf(id) === -1; }});
+          if (extra.length) showFresh(extra.length, false);
+        }} catch (error) {{ /* 오프라인이어도 페이지는 그대로 쓴다 */ }}
+      }}, 30000);
 
       function setStatus(text, done) {{
         status.textContent = text;
@@ -329,10 +407,7 @@ def render_share_page(
         button.disabled = true;
         button.textContent = '땅콩에 담는 중…';
         try {{
-          var response = await fetch('/api/collections/' + encodeURIComponent(slug) + '/clone', {{
-            method: 'POST',
-            headers: {{ Accept: 'application/json' }}
-          }});
+          var response = await cloneRequest();
           var data = null;
           try {{ data = await response.json(); }} catch (error) {{ data = null; }}
           if (!response.ok) {{
@@ -347,6 +422,7 @@ def render_share_page(
             button.textContent = defaultLabel;
             return;
           }}
+          saveToken(data && data.access_token ? data.access_token : null);
           var created = data.created_count || 0;
           var skipped = data.skipped_count || 0;
           if (created > 0) {{
