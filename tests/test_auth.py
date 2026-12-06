@@ -255,6 +255,9 @@ def test_delete_account_removes_places_and_invalidates_token(client, login, bear
     assert deleted.json() == {
         "deleted": True,
         "user_id": user["user"]["id"],
+        # 개발용 identity token 으로 로그인해 Apple refresh_token 이 없다 → 회수는 건너뛴다.
+        "apple_revoked": False,
+        "apple_revoke_skipped": True,
         "places_deleted": 1,
         "collections_deleted": 0,
         "folders_deleted": 0,

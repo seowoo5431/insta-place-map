@@ -411,7 +411,10 @@ curl "http://127.0.0.1:8000/api/places/search?q=성수동%20어니언%20성수&l
 ③ 상호 좌표(`exact`)가 동네 중심(`approx`)보다 위 순서다. 그래서 `lat`·`lng`를 주면
 같은 이름의 지점이 여럿일 때 지금 보고 있는 지도에 가까운 지점이 위로 온다.
 
-- 사용자 요청 한도는 분당 5회(`PLACE_SEARCH_RATE_LIMIT`). 넘으면 `429 rate_limited`와 `Retry-After`.
+- 한도는 **사용자별로 따로** 센다(로그인·게스트 `owner_id`, 로그인 전에는 클라이언트 IP). 기본 분당 5회
+  (`PLACE_SEARCH_RATE_LIMIT`), 넘으면 `429 rate_limited`와 `Retry-After`. 한 사람이 다 써도 다른 사람은 그대로 쓴다.
+- 서버 전체에는 훨씬 여유 있는 별도 한도(사용자 한도의 40배, 최소 120)를 둔다. 넘으면 같은 429지만
+  문구가 `지금 접속이 많아요…`다. **캐시 히트는 레이트리밋에 세지 않는다**(응답 `cached: true`).
 - 같은 질의(공백·대소문자 정규화)는 SQLite 캐시를 먼저 본다. 캐시는 검색어로만 나누고,
   정렬은 요청마다 `lat`·`lng` 기준으로 다시 한다.
 - `lat`·`lng`는 정렬·거리 계산에만 쓰고 응답에 되돌려주지 않는다.
@@ -528,7 +531,8 @@ curl "http://127.0.0.1:8000/api/recommendations?mood=sweet&limit=2"
 | `KAKAO_REST_API_KEY` | – | 카카오 developers REST API 키. `Authorization: KakaoAK …`로만 서버가 사용 |
 | `NAVER_CLIENT_ID` / `NAVER_CLIENT_SECRET` | – | 네이버 developers 지역 검색 키 |
 | `GEOCODE_CACHE_TTL` | `604800` | 지오코딩 캐시 TTL(초). `0`이면 캐시 비활성 |
-| `PLACE_SEARCH_RATE_LIMIT` | `5` | `/api/places/search` 분당 한도 |
+| `PLACE_SEARCH_RATE_LIMIT` | `5` | 사용자별 `/api/places/search` 분당 한도 |
+| `PLACE_SEARCH_GLOBAL_RATE_LIMIT` | 한도의 40배(최소 120) | 서버 전체 한도(외부 API 보호용 별도 버킷) |
 | `PLACE_SEARCH_RATE_WINDOW` | `60` | 한도 창(초) |
 | `GEOCODE_NOMINATIM` | `1` | `0`이면 Nominatim을 체인에서 제외 |
 | `NOMINATIM_MIN_INTERVAL` | `1.0` | Nominatim 최소 호출 간격(초) |
@@ -555,6 +559,8 @@ AI 호출은 실패·타임아웃(8초)해도 규칙 결과를 그대로 돌려�
 | `PINMAP_AUTH_REQUIRED` | `false` | `true`면 토큰 없는 요청을 `401 unauthorized`로 거절 |
 | `PINMAP_TOKEN_TTL` | `604800` | 액세스 토큰 유효 기간(초, 기본 7일) |
 | `PINMAP_APPLE_CLIENT_ID` | – | Apple 토큰 `aud`(앱 번들 id). 설정 시 검사 |
+| `PINMAP_APPLE_TEAM_ID` / `PINMAP_APPLE_KEY_ID` / `PINMAP_APPLE_PRIVATE_KEY` | – | 계정 삭제 시 Apple `/auth/revoke`용 client secret(ES256) 서명 키. 셋 다 있어야 교환·회수한다 |
+| `PIN_COMMENT_REPORT_HIDE_THRESHOLD` | `3` | 코멘트를 자동으로 가리는 신고 수 |
 | `GOOGLE_CLIENT_ID` | – | 구글 코드 교환용 웹 OAuth 클라이언트 ID와 토큰 `aud`. 기존 `PINMAP_GOOGLE_CLIENT_ID`도 호환 |
 | `GOOGLE_CLIENT_SECRET` | – | 구글 인가 코드 교환용 서버 시크릿 |
 | `GOOGLE_REDIRECT_URI` | 요청의 콜백 주소 | 프록시 뒤에서 외부 콜백 주소를 고정할 때 사용 |
@@ -582,6 +588,9 @@ curl -X POST http://127.0.0.1:8000/api/auth/apple -H 'Content-Type: application/
 - Apple 공개 키(`https://appleid.apple.com/auth/keys`)로 RS256 서명·`iss`·`exp`·(설정 시)`aud`를 검증한다.
 - `sub`가 사용자 식별자다. 처음 로그인이면 `users`에 행을 만들고, 다시 로그인하면 같은 사용자를 돌려준다.
 - Apple은 이름·이메일을 **최초 로그인에서만** 주므로, 이후 요청에서 비어 있으면 기존 값을 유지한다.
+- `authorization_code`(Apple `authorizationCode`)를 함께 보내면 서버가 `https://appleid.apple.com/auth/token`에서
+  refresh_token 으로 바꿔 보관한다. 계정 삭제 때 Apple `/auth/revoke`로 로그인 연결까지 끝내기 위한 것이다(5.1.1(v)).
+  교환이 실패해도 로그인은 그대로 성공한다. 서버에는 `PINMAP_APPLE_TEAM_ID`·`PINMAP_APPLE_KEY_ID`·`PINMAP_APPLE_PRIVATE_KEY`(.p8 PEM)가 필요하다.
 
 ### 14.2 `POST /api/auth/google`
 
@@ -672,11 +681,32 @@ curl -X POST http://127.0.0.1:8000/api/auth/guest -H 'Content-Type: application/
 App Store 심사 필수 항목. 계정과 그 계정이 저장한 장소를 **한 트랜잭션으로** 지운다.
 
 ```json
-{ "deleted": true, "user_id": "us_1a2b3c4d5e", "places_deleted": 12, "collections_deleted": 0, "parties_deleted": 1, "folders_deleted": 0, "users_deleted": 1 }
+{ "deleted": true, "user_id": "us_1a2b3c4d5e", "apple_revoked": true, "apple_revoke_skipped": false, "places_deleted": 12, "collections_deleted": 0, "parties_deleted": 1, "folders_deleted": 0, "users_deleted": 1 }
 ```
 
-삭제 뒤 같은 토큰으로 오는 모든 요청은 `401 unauthorized`다(계정 행이 없어서). 같은 소셜 계정으로
-다시 로그인하면 **새 user_id**로 가입된다(옛 데이터는 돌아오지 않는다).
+- Apple 계정이고 보관한 refresh_token 이 있으면 삭제 전에 Apple `/auth/revoke`로 연결을 해제한다.
+  `apple_revoked`는 실제 해제 여부, `apple_revoke_skipped`는 토큰·서버 키가 없어 건너뛰었는지다. 회수 실패에도 삭제는 200.
+- 삭제 뒤 같은 토큰으로 오는 모든 요청은 `401 unauthorized`다(계정 행이 없어서). 같은 소셜 계정으로
+  다시 로그인하면 **새 user_id**로 가입된다(옛 데이터는 돌아오지 않는다).
+
+### 14.8-1 `POST /api/auth/link` — 게스트 장소를 로그인 계정으로 이어가기
+
+게스트로 저장한 장소·폴더·사진·메모·코멘트·파티를 새 소셜 계정으로 옮기고 새 토큰을 준다.
+
+```json
+{ "provider": "apple", "identity_token": "<Apple identityToken>", "authorization_code": "<선택>", "guest_token": "<선택>" }
+```
+
+- 게스트 신원은 `Authorization: Bearer <게스트 토큰>` 또는 본문 `guest_token`. 게스트가 아니면 `400 not_guest`.
+- 새 계정 자격 증명은 1초 로그인과 같다. 처음 보는 계정이면 이 요청에서 만든다.
+- 응답에 `linked: {places_moved, places_merged, folders_moved, photos_moved, comments_moved, parties_moved, shared_maps_moved, likes_moved}`와 `guest_user_id`가 붙는다.
+- 같은 가게를 대상 계정이 이미 갖고 있으면 비어 있는 메모·별점·방문 기록만 채워 합치고 사본은 지운다.
+- 추천코드·추천 혜택·광고 제거는 대상에 없을 때만 가져간다. 게스트 행은 지운다(옛 게스트 토큰은 401).
+
+### 14.8-2 `POST /api/auth/apple/notifications` — Apple 서버 알림(S2S)
+
+`{ "payload": "<JWS>" }`를 받는다. 헤더 `x5c` 체인(잎→중간→루트, `Apple Root CA`)과 `iss`·`aud`를 확인한다.
+`credential-revoked`면 보관 토큰을 지우고, `account-deleted`면 계정 데이터도 지운다. 모르는 계정·이벤트도 `200 {received, type, handled}`.
 
 ### 14.9 실사용을 위한 콘솔 설정
 
@@ -1117,6 +1147,11 @@ curl "http://127.0.0.1:8000/api/places/nearby?lat=37.5445&lng=127.0557&radius_m=
 - `POST …/comments` `{ "body": "웨이팅 20분", "author_name": "민지" }` → 201 `{comment, comments[], comment_count}`.
   `body`는 1~120자, `author_name`은 20자(비우면 `익명`). 계정 이름은 자동으로 쓰지 않는다.
 - `DELETE /api/collections/{slug}/comments/{comment_id}` → 쓴 사람 또는 공유 지도 주인만 지운다.
+- `POST /api/collections/{slug}/comments/{comment_id}/report` `{ "viewer_key": "…" }` → 남의 코멘트 신고.
+  같은 사람은 여러 번 눌러도 한 번만 세고, 3회(`PIN_COMMENT_REPORT_HIDE_THRESHOLD`)에서 `hidden=1`로 자동 숨김한다.
+  응답 `{reported, comment_id, report_count, hidden, duplicate}`. `/api/shared-maps/{share_token}/…`도 같은 처리다.
+- 욕설·비하, 링크·연락처·반복 같은 광고·스팸은 `400 comment_blocked`(`app/services/content_filter.py`).
+- 코멘트에 `author_key`(계정·닉네임을 노출하지 않는 해시)와 `hidden`이 붙는다. 숨겨진 글은 목록에서 빠지되 쓴 사람에게는 남는다.
 - `GET /api/collections/{slug}?viewer_key=…` 응답의 각 아이템에 `photos[]`, `like_count`,
   `liked_by_me`, `comments[]`가 붙는다. 링크를 폐기하면 좋아요·코멘트도 함께 지운다.
 
