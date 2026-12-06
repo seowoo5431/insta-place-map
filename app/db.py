@@ -25,7 +25,6 @@ from collections.abc import Iterable
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
 
 from .services.geo import distance_meters
 
@@ -782,12 +781,8 @@ def db_path() -> Path:
 
 
 def backend_label() -> str:
-    """헬스체크에 노출할 백엔드 이름(접속 정보·비밀번호는 넣지 않는다)."""
-    url = database_url()
-    if url:
-        parts = urlsplit(url)
-        return f"postgres:{parts.hostname or ''}/{parts.path.lstrip('/')}"
-    return db_path().name
+    """헬스체크에 노출할 백엔드 이름. 호스트·DB 이름은 공개하지 않는다(2차 점검 P1)."""
+    return "postgres" if database_url() else "sqlite"
 
 
 _PG_NAMED = re.compile(r":([a-zA-Z_][a-zA-Z0-9_]*)")
@@ -1287,6 +1282,13 @@ def delete_user(user_id: str) -> dict[str, int]:
         )
         # AI 분석 사용량도 계정과 함께 지운다(남은 횟수 기록이 남지 않게).
         conn.execute("DELETE FROM ai_daily_usage WHERE user_id = ?", (user_id,))
+        # 공유 시트 분석 작업(붙여넣은 글·URL·결과)과 푸시 전송 기록도 함께 지운다(2차 점검 H1).
+        conn.execute(
+            "DELETE FROM analysis_push_deliveries WHERE job_id IN "
+            "(SELECT id FROM place_analysis_jobs WHERE owner_id = ?)",
+            (user_id,),
+        )
+        conn.execute("DELETE FROM place_analysis_jobs WHERE owner_id = ?", (user_id,))
         # 광고 제거 결제 거래 기록도 계정과 함께 지운다(남은 거래 id 로 다시 적용되지 않게).
         conn.execute("DELETE FROM ad_free_purchases WHERE user_id = ?", (user_id,))
         conn.execute(
@@ -1509,6 +1511,14 @@ def link_guest_account(guest_id: str, target_id: str) -> dict[str, int]:
         )
         conn.execute("UPDATE party_members SET user_id = ? WHERE user_id = ?", (target_id, guest_id))
         conn.execute("UPDATE party_places SET added_by = ? WHERE added_by = ?", (target_id, guest_id))
+        # 같은 파티 후보에 게스트와 대상 계정이 이미 각각 투표했으면 게스트 표를 버린다.
+        # (그대로 옮기면 PK (party_id, item_id, voter_key) 충돌로 이관이 영영 500 이 된다, H6)
+        conn.execute(
+            "DELETE FROM party_votes WHERE voter_key = ? AND EXISTS ("
+            "SELECT 1 FROM party_votes AS mine WHERE mine.party_id = party_votes.party_id "
+            "AND mine.item_id = party_votes.item_id AND mine.voter_key = ?)",
+            (f"u:{guest_id}", f"u:{target_id}"),
+        )
         conn.execute("UPDATE party_votes SET voter_key = ? WHERE voter_key = ?", (f"u:{target_id}", f"u:{guest_id}"))
 
         # 공유 시트 분석 작업(진행 중·완료)도 내 계정 기록으로 넘긴다.
@@ -1977,6 +1987,13 @@ def delete_place(place_id: str, owner_id: str | None = None) -> bool:
         deleted = cur.rowcount > 0
         if deleted:
             conn.execute("UPDATE place_analysis_jobs SET saved_place_id=NULL WHERE saved_place_id=?", (place_id,))
+            # 장소를 지우면 1곳 공유 링크도 함께 폐기한다(남은 스냅숏·메모 노출 방지, 2차 점검 H2).
+            if owner_id:
+                conn.execute(
+                    "DELETE FROM place_shares WHERE place_id = ? AND owner_id = ?", (place_id, owner_id)
+                )
+            else:
+                conn.execute("DELETE FROM place_shares WHERE place_id = ?", (place_id,))
             conn.execute("DELETE FROM collection_places WHERE place_id = ?", (place_id,))
             conn.execute("DELETE FROM outbound_clicks WHERE place_id = ?", (place_id,))
             conn.execute("DELETE FROM place_photos WHERE place_id = ?", (place_id,))
@@ -1986,6 +2003,31 @@ def delete_place(place_id: str, owner_id: str | None = None) -> bool:
     if deleted:
         _bump_ranking_generation()
     return deleted
+
+
+ANALYSIS_JOB_TTL_DAYS = 7
+
+
+def purge_stale_analysis_jobs(days: int = ANALYSIS_JOB_TTL_DAYS) -> int:
+    """오래된 공유 시트 분석 작업(붙여넣은 글·URL·결과)과 푸시 기록을 지운다(2차 점검 H1).
+
+    계정이 남아 있어도 결과 보관을 무기한 두지 않는다. 서버 시작 때 한 번, 그리고 새 작업을
+    받을 때 가끔 부른다.
+    """
+    try:
+        span = max(1, int(days))
+    except (TypeError, ValueError):
+        span = ANALYSIS_JOB_TTL_DAYS
+    cutoff = (datetime.now(KST) - timedelta(days=span)).isoformat(timespec="seconds")
+    with get_conn() as conn:
+        conn.execute(
+            "DELETE FROM analysis_push_deliveries WHERE job_id IN "
+            "(SELECT id FROM place_analysis_jobs WHERE created_at < ?)",
+            (cutoff,),
+        )
+        cur = conn.execute("DELETE FROM place_analysis_jobs WHERE created_at < ?", (cutoff,))
+        conn.commit()
+        return cur.rowcount or 0
 
 
 def stats(owner_id: str | None = None) -> dict[str, int]:
@@ -2101,21 +2143,21 @@ def _ranking_cache_ttl() -> float:
 
 
 def _ranking_place_view(place: dict[str, Any]) -> dict[str, Any]:
-    """랭킹 카드에 쓰는 대표 장소 정보(저장자 식별자는 넣지 않는다)."""
+    """랭킹 카드에 쓰는 **가게 사실**만(저장자 식별자·개인 문장·원문 링크는 넣지 않는다).
+
+    대표 저장자의 `summary`(붙여넣은 캡션 문장)·자유 `tags`·`source_url`(인스타 원문)·
+    `place_id` 는 다른 사람에게 나가면 안 되는 개인 기록이라 뺀다(2차 보안 점검 C3).
+    """
     return {
-        "place_id": place["id"],
         "name": place["name"],
         "region": place["region"],
         "address": place["address"],
         "category": place["category"],
         "menus": place["menus"],
-        "summary": place["summary"],
-        "tags": place["tags"],
         "lat": place["lat"],
         "lng": place["lng"],
         "coord_accuracy": place["coord_accuracy"],
         "station": place["station"],
-        "source_url": place["source_url"],
         "source_platform": place["source_platform"],
     }
 
@@ -2289,15 +2331,16 @@ def _copy_place_for_owner(canonical_key: str, source: dict[str, Any], owner_id: 
                 "address": source["address"],
                 "category": source["category"],
                 "menus": source.get("menus") or [],
-                "summary": source.get("summary"),
-                "tags": source.get("tags") or [],
+                # 남의 캡션 문장·자유 태그·원문 링크는 복사하지 않는다(C3).
+                "summary": None,
+                "tags": [],
                 "note": None,
                 "rating": 0,
                 "status": "before",
                 "lat": source.get("lat"),
                 "lng": source.get("lng"),
                 "coord_accuracy": source.get("coord_accuracy"),
-                "source_url": source.get("source_url"),
+                "source_url": None,
                 "source_platform": source.get("source_platform"),
                 "station": source.get("station"),
             },
@@ -2316,12 +2359,25 @@ def save_seed_place(canonical_key: str, source: dict[str, Any], owner_id: str | 
     return _copy_place_for_owner(canonical_key, source, owner_id)
 
 
-def save_from_ranking(canonical_key: str, owner_id: str | None = None) -> dict[str, Any] | None:
+def ranking_key_allowed(canonical_key: str, min_users: int = 3) -> bool:
+    """지금 랭킹에 실제로 보이는 키인지(임의 키로 남의 장소를 복사하는 IDOR 방지, C3)."""
+    if not canonical_key:
+        return False
+    return any(item["key"] == canonical_key for item in rankings(limit=200, period="all", min_users=min_users))
+
+
+def save_from_ranking(
+    canonical_key: str, owner_id: str | None = None, *, min_users: int = 3
+) -> dict[str, Any] | None:
     """랭킹 항목을 내 지도에 1탭으로 복사 저장한다(멱등).
 
+    **지금 랭킹에 있는 키만** 담을 수 있다(키 형식이 추측 가능해도 아무 키나 복사하지 못하게).
+    복사할 때 개인 기록(캡션 요약·자유 태그·원문 링크)은 가져오지 않는다.
     이미 같은 `canonical_place_key`가 내 지도에 있으면 새로 만들지 않고 그 장소를 돌려준다.
     반환: `{"place": ..., "created": True|False}`, 랭킹에도 내 지도에도 없으면 `None`.
     """
+    if not ranking_key_allowed(canonical_key, min_users):
+        return None
     source = representative_place(canonical_key)
     if source is None:
         return None
@@ -2347,20 +2403,44 @@ def make_photo_id() -> str:
     return f"ph_{secrets.token_hex(12)}"
 
 
-def photo_view(photo: dict[str, Any]) -> dict[str, Any]:
+PHOTO_URL_TTL_DEFAULT = 3600
+PUBLIC_PHOTO_URL_TTL_DEFAULT = 600
+
+
+def _photo_url_ttl() -> int:
+    """내 장소 사진 주소의 유효 시간(초). 기본 1시간, `PINMAP_PHOTO_URL_TTL`로 조정."""
+    try:
+        return max(60, int(os.environ.get("PINMAP_PHOTO_URL_TTL", str(PHOTO_URL_TTL_DEFAULT))))
+    except ValueError:
+        return PHOTO_URL_TTL_DEFAULT
+
+
+def _public_photo_url_ttl() -> int:
+    """공유·폴더·파티처럼 남에게 보여 주는 사진 주소의 유효 시간(초). 기본 10분."""
+    try:
+        return max(60, int(os.environ.get("PINMAP_PUBLIC_PHOTO_URL_TTL", str(PUBLIC_PHOTO_URL_TTL_DEFAULT))))
+    except ValueError:
+        return PUBLIC_PHOTO_URL_TTL_DEFAULT
+
+
+def photo_view(photo: dict[str, Any], *, ttl: int | None = None) -> dict[str, Any]:
     """사진 한 장의 응답 형태. 픽셀 데이터는 넣지 않는다.
 
-    주소에는 이 사진만을 위한 서명(`s=`)을 붙인다. 앱은 이미지를 헤더 없이 받아 오므로,
-    사진 id만으로 열리지 않게 하려면 주소 자체가 티켓이 되어야 한다(프라이버시 감사 2026-12-06).
+    주소에는 이 사진만을 위한 서명(`s=`)과 만료 시각(`e=`)을 붙인다. 앱은 이미지를
+    헤더 없이 받아 오므로, 사진 id만으로 열리지 않게 하려면 주소 자체가 **짧은 티켓**이
+    되어야 한다(2차 보안 점검 H4). 만료가 지나면 다시 받아야 하므로, 공유를 끄거나
+    폴더·파티에서 나간 뒤에도 오래된 사진 주소가 계속 열리는 일이 줄어든다.
     """
     from .auth import photo_signature  # auth 가 db 를 쓰므로 함수 안에서 불러 온다.
 
-    signature = photo_signature(photo["id"])
+    expires = int(time.time()) + int(ttl if ttl is not None else _photo_url_ttl())
+    signature = photo_signature(photo["id"], expires)
+    ticket = f"e={expires}&s={signature}"
     return {
         "id": photo["id"],
-        "url": f"/api/photos/{photo['id']}?s={signature}",
+        "url": f"/api/photos/{photo['id']}?{ticket}",
         # 목록 카드·핀용 작은 사진. 상세·사진 보기는 원본(url)을 쓴다.
-        "thumb_url": f"/api/photos/{photo['id']}?w=200&s={signature}",
+        "thumb_url": f"/api/photos/{photo['id']}?w=200&{ticket}",
         "kind": photo.get("kind") or "place",
         "caption": photo.get("caption"),
         "width": photo.get("width"),
@@ -2371,7 +2451,7 @@ def photo_view(photo: dict[str, Any]) -> dict[str, Any]:
 
 def public_photo_view(photo: dict[str, Any]) -> dict[str, Any]:
     """남에게 보여 주는 사진(공유 지도·공유 폴더·파티). 사진 설명(caption)은 주인만 본다."""
-    view = photo_view(photo)
+    view = photo_view(photo, ttl=_public_photo_url_ttl())
     view.pop("caption", None)
     return view
 
@@ -2822,6 +2902,40 @@ def leave_shared_folder(code: str, user_id: str) -> str | None:
     return "left" if cur.rowcount else "absent"
 
 
+def clear_collection_members(collection_id: str) -> int:
+    """공유를 끌 때 기존 공동 편집자 권한을 회수한다(2차 보안 점검 H3)."""
+    with get_conn() as conn:
+        _begin_folder_write(conn)
+        cur = conn.execute("DELETE FROM collection_members WHERE collection_id = ?", (collection_id,))
+        conn.execute("UPDATE collections SET updated_at = ? WHERE id = ?", (_now(), collection_id))
+        conn.commit()
+        return cur.rowcount or 0
+
+
+def leave_collection(collection_id: str, user_id: str) -> str | None:
+    """폴더 id 로 공동 편집에서 나간다(공유를 꺼 share_code 가 없어도 나갈 수 있게, F8).
+
+    폴더가 없으면 `None`, 주인이면 'owner', 참여 중이 아니면 'absent'.
+    """
+    with get_conn() as conn:
+        _begin_folder_write(conn)
+        folder = conn.execute(
+            "SELECT id, user_id FROM collections WHERE id = ?", (collection_id,)
+        ).fetchone()
+        if folder is None:
+            return None
+        if folder["user_id"] == user_id:
+            return "owner"
+        cur = conn.execute(
+            "DELETE FROM collection_members WHERE collection_id = ? AND user_id = ?",
+            (collection_id, user_id),
+        )
+        if cur.rowcount:
+            conn.execute("UPDATE collections SET updated_at = ? WHERE id = ?", (_now(), collection_id))
+        conn.commit()
+        return "left" if cur.rowcount else "absent"
+
+
 def folders_for_places(
     place_ids: Iterable[str], user_id: str | None,
 ) -> dict[str, dict[str, Any]]:
@@ -2872,12 +2986,15 @@ def import_shared_folder(code: str, owner_id: str) -> dict[str, Any] | None:
             key = place["canonical_place_key"]
             if key and key in existing:
                 continue
+            # 남의 캡션 요약·AI 요약·자유 태그·원문 링크는 가져오지 않는다(2차 점검 C4/P3).
             public_fields = (
-                "canonical_place_key", "name", "region", "address", "category", "menus", "summary",
-                "ai_summary", "tags", "lat", "lng", "coord_accuracy", "source_url", "source_platform", "station",
+                "canonical_place_key", "name", "region", "address", "category", "menus",
+                "lat", "lng", "coord_accuracy", "source_platform", "station",
             )
             created.append(_insert(conn, {
-                **{field: place[field] for field in public_fields}, "owner_id": owner_id,
+                **{field: place[field] for field in public_fields},
+                "summary": None, "ai_summary": None, "tags": [], "source_url": None,
+                "owner_id": owner_id,
             }, commit=False))
             existing.add(created[-1]["canonical_place_key"])
     return {"places": created, "created_count": len(created), "skipped_count": len(places) - len(created)}
@@ -3258,11 +3375,22 @@ def pin_comments_for(
     return {place_id: items[-PIN_COMMENT_LIST_MAX:] for place_id, items in grouped.items()}
 
 
-def delete_pin_comment(comment_id: str, *, owner_id: str | None = None, collection_owner_id: str | None = None) -> bool:
-    """코멘트를 지운다. 쓴 사람(로그인 계정) 또는 공유 지도 주인만 지울 수 있다."""
+def delete_pin_comment(
+    comment_id: str, *, owner_id: str | None = None, collection_owner_id: str | None = None,
+    slug: str | None = None,
+) -> bool:
+    """코멘트를 지운다. 쓴 사람(로그인 계정) 또는 **그 공유 지도의** 주인만 지울 수 있다.
+
+    `slug` 를 주면 코멘트가 그 지도에 달린 것인지 확인한다(다른 지도 코멘트를 지우는
+    IDOR 방지, 2차 보안 점검 H5).
+    """
     with get_conn() as conn:
-        row = conn.execute("SELECT id, owner_id FROM pin_comments WHERE id = ?", (comment_id,)).fetchone()
+        row = conn.execute(
+            "SELECT id, owner_id, collection_slug FROM pin_comments WHERE id = ?", (comment_id,)
+        ).fetchone()
         if row is None:
+            return False
+        if slug is not None and row["collection_slug"] != slug:
             return False
         mine = bool(owner_id) and row["owner_id"] == owner_id
         if not mine and not (collection_owner_id and collection_owner_id == owner_id):
@@ -3554,6 +3682,64 @@ def party_members(party_id: str, owner_id: str | None = None) -> list[dict[str, 
     return members
 
 
+def leave_party(party_id: str, user_id: str) -> str:
+    """파티에서 나간다. 'owner'(만든 사람은 삭제), 'left', 'absent', 'missing' 중 하나."""
+    with get_conn() as conn:
+        party = conn.execute("SELECT owner_id FROM parties WHERE id = ?", (party_id,)).fetchone()
+        if party is None:
+            return "missing"
+        if party["owner_id"] == user_id:
+            return "owner"
+        cur = conn.execute(
+            "DELETE FROM party_members WHERE party_id = ? AND user_id = ?", (party_id, user_id)
+        )
+        # 이 사람의 투표도 함께 지운다(남은 후보 득표가 유령표로 남지 않게).
+        conn.execute("DELETE FROM party_votes WHERE party_id = ? AND voter_key = ?", (party_id, f"u:{user_id}"))
+        conn.commit()
+        return "left" if cur.rowcount else "absent"
+
+
+def delete_party(party_id: str, owner_id: str) -> bool:
+    """파티를 지운다(만든 사람만). 후보·투표·멤버도 함께."""
+    with get_conn() as conn:
+        row = conn.execute("SELECT owner_id FROM parties WHERE id = ?", (party_id,)).fetchone()
+        if row is None or row["owner_id"] != owner_id:
+            return False
+        conn.execute("DELETE FROM party_votes WHERE party_id = ?", (party_id,))
+        conn.execute("DELETE FROM party_places WHERE party_id = ?", (party_id,))
+        conn.execute("DELETE FROM party_members WHERE party_id = ?", (party_id,))
+        conn.execute("DELETE FROM parties WHERE id = ?", (party_id,))
+        conn.commit()
+    return True
+
+
+def delete_party_item(party_id: str, item_id: str, *, user_id: str, party_owner_id: str | None) -> bool:
+    """파티 후보를 뺀다. 올린 사람 또는 파티 만든 사람만."""
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT added_by FROM party_places WHERE id = ? AND party_id = ?", (item_id, party_id)
+        ).fetchone()
+        if row is None:
+            return False
+        if row["added_by"] != user_id and party_owner_id != user_id:
+            return False
+        conn.execute("DELETE FROM party_places WHERE id = ?", (item_id,))
+        conn.execute("DELETE FROM party_votes WHERE item_id = ?", (item_id,))
+        conn.commit()
+    return True
+
+
+def remove_party_member(party_id: str, user_id: str) -> bool:
+    """멤버를 내보낸다(파티 만든 사람이 API 에서 확인한 뒤 호출). 그 사람 투표도 지운다."""
+    with get_conn() as conn:
+        cur = conn.execute(
+            "DELETE FROM party_members WHERE party_id = ? AND user_id = ?", (party_id, user_id)
+        )
+        conn.execute("DELETE FROM party_votes WHERE party_id = ? AND voter_key = ?", (party_id, f"u:{user_id}"))
+        conn.commit()
+    return cur.rowcount > 0
+
+
 PARTY_PHOTO_LIMIT = 12
 
 
@@ -3571,10 +3757,12 @@ def party_photos(party_ids: Iterable[str], limit_per_party: int = PARTY_PHOTO_LI
         rows = conn.execute(
             f"""
             SELECT pp.party_id AS party_id,
-                   ph.id, ph.place_id, ph.mime, ph.caption, ph.width, ph.height, ph.byte_size, ph.created_at
+                   ph.id, ph.place_id, ph.kind, ph.mime, ph.caption,
+                   ph.width, ph.height, ph.byte_size, ph.created_at
             FROM party_places pp
             JOIN place_photos ph ON ph.place_id = pp.place_id
             WHERE pp.party_id IN ({placeholders}) AND pp.place_id IS NOT NULL
+              AND (ph.kind IS NULL OR ph.kind = 'place')
             ORDER BY pp.party_id, pp.created_at DESC, ph.created_at DESC, ph.id DESC
             """,
             ids,
@@ -3583,7 +3771,8 @@ def party_photos(party_ids: Iterable[str], limit_per_party: int = PARTY_PHOTO_LI
     for row in rows:
         bucket = grouped.setdefault(row["party_id"], [])
         if len(bucket) < limit_per_party:
-            bucket.append(photo_view(dict(row)))
+            # 파티 갤러리는 일반 장소 사진만, 사진 설명 없이(방문 사진·캡션 비공개, C5).
+            bucket.append(public_photo_view(dict(row)))
     return grouped
 
 
@@ -3596,6 +3785,7 @@ def party_photo_count(party_id: str) -> int:
             FROM party_places pp
             JOIN place_photos ph ON ph.place_id = pp.place_id
             WHERE pp.party_id = ? AND pp.place_id IS NOT NULL
+              AND (ph.kind IS NULL OR ph.kind = 'place')
             """,
             (party_id,),
         ).fetchone()
@@ -3883,6 +4073,44 @@ def _reward_view(until: str | None, *, now: datetime | None = None) -> dict[str,
         "days": REFERRAL_REWARD_DAYS,
         "status": "active" if active else "none",
         "active_until": until if active else None,
+    }
+
+
+def referral_reward_until(user: dict[str, Any] | None) -> str | None:
+    """이 사용자의 7일 패스 만료 시각(사용자 뷰에는 원래 담지 않는 내부 값)."""
+    if not user:
+        return None
+    if "referral_reward_until" in user:
+        return user.get("referral_reward_until")
+    user_id = user.get("id")
+    if not user_id:
+        return None
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT referral_reward_until FROM users WHERE id = ?", (user_id,)
+        ).fetchone()
+    return row["referral_reward_until"] if row else None
+
+
+def referral_pass_active(user: dict[str, Any] | None, *, now: datetime | None = None) -> bool:
+    """추천코드로 받은 7일 패스가 지금 살아 있는지(2차 점검 F5)."""
+    return _reward_view(referral_reward_until(user), now=now)["status"] == "active"
+
+
+def with_pass_benefits(user: dict[str, Any] | None) -> dict[str, Any] | None:
+    """7일 패스가 살아 있으면 '광고 없음'으로 내려보낸다.
+
+    실제 구매(`ad_free` 컬럼)는 건드리지 않고 응답에만 얹는다. 패스가 끝나면 다음 조회부터
+    원래 값으로 돌아간다.
+    """
+    if not user:
+        return user
+    active = referral_pass_active(user)
+    return {
+        **user,
+        "ad_free": bool(user.get("ad_free")) or active,
+        "referral_pass": active,
+        "referral_pass_until": referral_reward_until(user) if active else None,
     }
 
 

@@ -300,7 +300,8 @@ def test_match_percent_and_overlap_places(client, login, bearer):
     overlap = match["overlap_places"][0]
     assert overlap["name"] == "어니언 성수"
     assert overlap["match_type"] == "same_place"
-    assert "their_place_id" in overlap
+    # 상대의 장소 id 는 내보내지 않는다(2차 점검 P2).
+    assert "their_place_id" not in overlap
 
     friends = [member for member in detail["members"] if not member["is_me"]]
     assert friends[0]["match"]["overlap_count"] == 1
@@ -618,7 +619,8 @@ def test_party_memories_collect_place_photos(client, login, bearer):
 
     detail = client.get(f"/api/parties/{party['invite_code']}", headers=headers).json()
     assert [item["id"] for item in detail["photos"]] == [photo["id"]]
-    assert detail["cover_photo"]["url"] == photo["url"]
+    # 파티 갤러리 사진 주소는 공개 티켓(만료 있음)이라 내 사진 주소와 값이 다르다 — id 로 비교한다.
+    assert detail["cover_photo"]["id"] == photo["id"]
     assert detail["photo_count"] == 1
 
     # 사진이 있는 후보에 투표하면 추억 카드의 '득표 1등'이 그 곳이 된다.

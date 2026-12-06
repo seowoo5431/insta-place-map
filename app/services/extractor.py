@@ -813,11 +813,17 @@ def refresh_public_post_photo(url: str, platform: str) -> str | None:
 
 
 def fetch_page_meta(url: str, *, follow_redirects: bool = True) -> dict[str, Any]:
-    """공개 페이지 메타를 가져온다. 실패해도 예외를 던지지 않는다."""
-    try:
-        from ..http_retry import get_with_retry  # 일시 오류(전송·5xx)만 짧게 재시도한다.
+    """공개 페이지 메타를 가져온다. 실패해도 예외를 던지지 않는다.
 
-        resp = get_with_retry(
+    사용자가 준 주소는 그대로 열지 않는다: http/https 만, DNS 를 풀어 공인 IP 만,
+    리다이렉트도 매 홉 검사한다(`url_safety.fetch_public`, 2차 보안 점검 C1).
+    """
+    from . import url_safety
+
+    try:
+        if not follow_redirects:
+            url_safety.validate_public_url(url)
+        resp = url_safety.fetch_public(
             url,
             headers={
                 "User-Agent": (
@@ -827,8 +833,10 @@ def fetch_page_meta(url: str, *, follow_redirects: bool = True) -> dict[str, Any
                 "Accept-Language": "ko-KR,ko;q=0.9",
             },
             timeout=6.0,
-            follow_redirects=follow_redirects,
+            max_redirects=3 if follow_redirects else 0,
         )
+    except url_safety.UnsafeURL as exc:
+        return {"ok": False, "reason": "unsafe_url", "detail": exc.reason, "meta": {}, "html": ""}
     except Exception as exc:  # noqa: BLE001 - 네트워크 실패는 정상 흐름의 일부
         return {"ok": False, "reason": "network", "detail": str(exc)[:120], "meta": {}, "html": ""}
 

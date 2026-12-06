@@ -103,7 +103,6 @@ def match_places(
                     "match_type": kind,
                     "distance_m": int(round(distance)) if distance is not None else None,
                     "my_place_id": my_place.get("id"),
-                    "their_place_id": their_place.get("id"),
                 }
             )
             break

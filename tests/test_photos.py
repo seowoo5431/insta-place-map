@@ -32,7 +32,8 @@ def test_upload_list_and_fetch_photo(client):
     assert body["photo_count"] == 1
     photo = body["photo"]
     assert photo["id"].startswith("ph_")
-    assert photo["url"].startswith(f"/api/photos/{photo['id']}?s=")
+    assert photo["url"].startswith(f"/api/photos/{photo['id']}?e=")
+    assert "&s=" in photo["url"]
     assert photo["caption"] == "시그니처 팡도르"
 
     fetched = client.get(photo["url"])
@@ -139,6 +140,7 @@ def test_shared_collection_exposes_photos(client, login, bearer):
 
     opened = client.get(f"/api/collections/{shared['slug']}").json()
     assert opened["items"][0]["photo_count"] == 1
-    assert opened["items"][0]["photos"][0]["url"] == photo["url"]
+    # 공유 지도 사진은 공개 티켓(만료 10분)이라 주소 문자열 대신 id 로 비교한다.
+    assert opened["items"][0]["photos"][0]["id"] == photo["id"]
     # 받은 사람도 사진 원본을 열 수 있다(사진 id를 아는 경우).
     assert client.get(photo["url"]).status_code == 200

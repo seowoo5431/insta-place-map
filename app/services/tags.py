@@ -47,6 +47,20 @@ def normalize_tags(values: Iterable[object] | None) -> list[str]:
     return kept
 
 
+# 공개 피드·공유 폴더에 내보내도 되는 **중립 태그**. 가게 사실이나 방문 조건만 담는다.
+# "남친이랑", "내가좋아하는곳" 같은 개인 태그는 여기 없으므로 공개 화면에서 빠진다.
+PUBLIC_TAG_WHITELIST = frozenset({
+    "브런치", "커피", "디저트", "베이커리", "비건", "채식", "주차", "반려동물", "단체",
+    "조용한", "가성비", "웨이팅", "뷰맛집", "심야", "노포", "오마카세", "파스타", "라멘",
+    "스시", "고기", "해산물", "와인", "칵테일", "루프탑", "테라스", "한적한", "포장",
+})
+
+
+def public_tags(values: Iterable[object] | None) -> list[str]:
+    """공개 화면에 쓸 수 있는 태그만 남긴다(사전 밖의 자유 태그는 비공개)."""
+    return [tag for tag in normalize_tags(values) if tag in PUBLIC_TAG_WHITELIST]
+
+
 def suggestions(vocabulary: Iterable[str] | None, selected: Iterable[str] | None = None) -> list[str]:
     """원탭 추천 태그: 사전 태그 중 아직 고르지 않은 것만 순서대로(개수 제한 없음)."""
     chosen = set(normalize_tags(selected))
