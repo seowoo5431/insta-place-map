@@ -1979,7 +1979,7 @@ ame_hint`만 쓴다(오프라인 폴백).
             "name_hint": image.name_hint,
         })
     items = capture.extract_capture_batch(jobs, engine=engine, before_ai=ai_gate)
-    for item, image, mime in zip(items, payload.captures, mimes):
+    for item, image, mime in zip(items, payload.captures, mimes, strict=True):
         item["photo"] = {"mime": mime, "width": image.width, "height": image.height}
 
     warnings: list[str] = []
