@@ -16,6 +16,8 @@
 -- - `users.ad_free`는 1회 결제로 광고를 없앤 계정이다(issue #13).
 -- - `users.referral_code`는 친구에게 보여 주는 내 추천코드(`PN-AB3K`)이고, `referred_by`는
 --   나를 초대한 코드다(1회). `referral_reward_until`은 초대 보상 7일 패스 만료 시각이다.
+-- - `users.apple_refresh_token`은 계정 삭제 때 회수할 Apple refresh_token 이다(응답에 내보내지 않는다).
+-- - `pin_comments.hidden`은 신고가 쌓여 자동으로 가린 코멘트다. `pin_comment_reports`는 신고 1건씩 센다.
 -- - `parties`/`party_members`/`party_places`/`party_votes`는 파티(모임) 공동 지도·투표다.
 --   `invite_code`가 초대 링크의 열쇠이고, 후보는 `party_places`, 투표는 `(파티, 후보, 투표자)` 한 줄이다.
 -- - `outbound_clicks`는 길찾기·제휴 링크 클릭의 **익명 누적 수**다(issue #13).
@@ -34,6 +36,8 @@ CREATE TABLE IF NOT EXISTS users (
     referral_code TEXT,
     referred_by   TEXT,
     referral_reward_until TEXT,
+    apple_refresh_token TEXT,
+    apple_refresh_token_at TEXT,
     created_at    TEXT NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_provider_sub ON users(provider, provider_sub);
@@ -170,9 +174,17 @@ CREATE TABLE IF NOT EXISTS pin_comments (
     owner_id        TEXT,
     author_name     TEXT,
     body            TEXT NOT NULL,
+    hidden          INTEGER NOT NULL DEFAULT 0,
     created_at      TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS pin_comment_reports (
+    comment_id   TEXT NOT NULL,
+    reporter_key TEXT NOT NULL,
+    created_at   TEXT NOT NULL,
+    PRIMARY KEY (comment_id, reporter_key)
+);
 CREATE INDEX IF NOT EXISTS idx_pin_comments ON pin_comments(collection_slug, place_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_pin_comment_reports ON pin_comment_reports(comment_id);
 
 CREATE TABLE IF NOT EXISTS parties (
     id          TEXT PRIMARY KEY,

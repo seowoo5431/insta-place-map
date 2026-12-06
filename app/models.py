@@ -340,11 +340,16 @@ class AdFreeVerifyRequest(BaseModel):
 # 인증
 # --------------------------------------------------------------------------- #
 class AppleLoginRequest(BaseModel):
-    """Sign in with Apple이 앱에 준 identity token(JWT). 이름·이메일은 최초 로그인에만 온다."""
+    """Sign in with Apple이 앱에 준 identity token(JWT). 이름·이메일은 최초 로그인에만 온다.
+
+    `authorization_code`는 계정 삭제(5.1.1(v)) 때 Apple 연결을 해제하려고 refresh_token 으로
+    교환한다. 앱이 보내지 않아도 로그인·앱 이용은 그대로 된다(삭제 시 안내만 달라진다).
+    """
 
     model_config = ConfigDict(extra="ignore")
 
     identity_token: str = Field(min_length=10, max_length=8192)
+    authorization_code: str | None = Field(default=None, max_length=8192)
     display_name: str | None = Field(default=None, max_length=60)
     email: str | None = Field(default=None, max_length=200)
 
@@ -527,6 +532,37 @@ class PinLikeRequest(BaseModel):
     viewer_key: str | None = Field(default=None, max_length=80)
 
 
+class GuestLinkRequest(BaseModel):
+    """게스트로 저장한 장소를 새 소셜 계정으로 이어 붙인다(`POST /api/auth/link`).
+
+    - 게스트 신원은 `Authorization: Bearer <게스트 토큰>`(인증된 세션) 또는 `guest_token` 으로 받는다.
+    - 새 계정 자격 증명은 1초 로그인과 같은 모양이다(provider + 방식별 토큰/코드).
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    provider: Literal["apple", "google", "kakao", "naver"]
+    guest_token: str | None = Field(default=None, max_length=8192)
+    identity_token: str | None = Field(default=None, max_length=8192)
+    id_token: str | None = Field(default=None, max_length=8192)
+    authorization_code: str | None = Field(default=None, max_length=8192)
+    code: str | None = Field(default=None, max_length=4096)
+    state: str | None = Field(default=None, max_length=512)
+    redirect_uri: str | None = Field(default=None, max_length=2000)
+    access_token: str | None = Field(default=None, max_length=8192)
+    display_name: str | None = Field(default=None, max_length=60)
+    email: str | None = Field(default=None, max_length=200)
+
+
+class PinCommentReport(BaseModel):
+    """공유 지도의 남의 코멘트 신고. 로그인 전에도 기기 키(viewer_key)로 한 번만 센다."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    viewer_key: str | None = Field(default=None, max_length=80)
+    reason: str | None = Field(default=None, max_length=40)
+
+
 class PinCommentCreate(BaseModel):
     """핀 한 곳에 남기는 한줄 코멘트(최대 120자)."""
 
@@ -688,6 +724,7 @@ class QuickLoginRequest(BaseModel):
     provider: Literal["guest", "apple", "google", "kakao", "naver"]
     identity_token: str | None = Field(default=None, max_length=8192)
     id_token: str | None = Field(default=None, max_length=8192)
+    authorization_code: str | None = Field(default=None, max_length=8192)
     code: str | None = Field(default=None, max_length=4096)
     state: str | None = Field(default=None, max_length=512)
     redirect_uri: str | None = Field(default=None, max_length=2000)

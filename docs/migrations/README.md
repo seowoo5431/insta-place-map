@@ -26,6 +26,7 @@ psql "$DATABASE_URL" -f docs/migrations/008_analysis_manual_save.sql   # 분석 
 psql "$DATABASE_URL" -f docs/migrations/009_analysis_push_deliveries.sql # 분석 결과 푸시
 psql "$DATABASE_URL" -f docs/migrations/010_place_source_photo.sql      # 원본 게시물 사진
 psql "$DATABASE_URL" -f docs/migrations/011_ssokpin_ux.sql             # 방문 사진 · 폴더 색/공동 편집 · 공유 시트 폴더
+psql "$DATABASE_URL" -f docs/migrations/012_apple_revoke_and_reports.sql # Apple 토큰 회수 · 코멘트 신고/자동 숨김
 ```
 
 ## 2. 데이터 승계

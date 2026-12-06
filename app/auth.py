@@ -35,6 +35,9 @@ DEFAULT_TOKEN_TTL = 7 * 24 * 3600  # 7일
 
 APPLE_JWKS_URL = "https://appleid.apple.com/auth/keys"
 APPLE_ISSUER = "https://appleid.apple.com"
+# 계정 삭제(5.1.1(v)) 때 authorizationCode → refresh_token 교환과 회수(/auth/revoke).
+APPLE_TOKEN_URL = "https://appleid.apple.com/auth/token"
+APPLE_REVOKE_URL = "https://appleid.apple.com/auth/revoke"
 GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
 GOOGLE_JWKS_URL = "https://www.googleapis.com/oauth2/v3/certs"
 GOOGLE_ISSUERS = {"accounts.google.com", "https://accounts.google.com"}
@@ -48,6 +51,10 @@ NAVER_USERINFO_URL = "https://openapi.naver.com/v1/nid/me"
 
 # 소셜 로그인 설정 키(비밀키는 절대 응답에 내보내지 않는다 — `auth_provider_status()`는 bool만 준다).
 APPLE_CLIENT_ID_ENV = "PINMAP_APPLE_CLIENT_ID"
+APPLE_TEAM_ID_ENV = "PINMAP_APPLE_TEAM_ID"
+APPLE_KEY_ID_ENV = "PINMAP_APPLE_KEY_ID"
+# .p8 파일 내용(PKCS8 PEM). 개행은 \n 으로 넣어도 읽는다.
+APPLE_PRIVATE_KEY_ENV = "PINMAP_APPLE_PRIVATE_KEY"
 GOOGLE_CLIENT_ID_ENV = "GOOGLE_CLIENT_ID"
 GOOGLE_LEGACY_CLIENT_ID_ENV = "PINMAP_GOOGLE_CLIENT_ID"
 GOOGLE_CLIENT_SECRET_ENV = "GOOGLE_CLIENT_SECRET"
@@ -630,6 +637,193 @@ def resolve_naver_identity(
             raise AuthError("invalid_request", "네이버 로그인에는 state가 함께 필요해요.", status_code=400)
         token = exchange_naver_code(code or "", state or "", redirect_uri or "")
     return fetch_naver_user(token)
+
+
+# --------------------------------------------------------------------------- #
+# Apple 계정 삭제용 서버 인증 (client secret · 코드 교환 · 회수 · S2S 알림)
+# --------------------------------------------------------------------------- #
+# Sign in with Apple 은 앱에서 받은 authorizationCode 를 Apple /auth/token 에서
+# refresh_token 으로 바꿔야 나중에 계정을 지울 때 /auth/revoke 로 회수할 수 있다.
+# 그 교환에는 .p8 키로 서명한 client secret(ES256 JWT)이 필요하다.
+# 설정이 없으면 교환·회수를 건너뛰고 삭제는 그대로 성공한다(앱은 안내만 다르게 보여 준다).
+_APPLE_SECRET_CACHE: tuple[float, str] | None = None
+_APPLE_SECRET_TTL = 30 * 24 * 3600  # Apple 최대 6개월. 한 달마다 새로 만든다.
+
+
+def _b64url_to_bytes(text: str) -> bytes:
+    return _b64url_decode(text)
+
+
+def _apple_private_key_pem() -> str:
+    raw = (os.environ.get(APPLE_PRIVATE_KEY_ENV) or "").strip()
+    return raw.replace("\\n", "\n") if raw else ""
+
+
+def apple_server_configured() -> bool:
+    """팀 id·키 id·.p8 키·클라이언트 id 가 모두 있어야 코드 교환·회수를 할 수 있다."""
+    return bool(
+        (os.environ.get(APPLE_CLIENT_ID_ENV) or "").strip()
+        and (os.environ.get(APPLE_TEAM_ID_ENV) or "").strip()
+        and (os.environ.get(APPLE_KEY_ID_ENV) or "").strip()
+        and _apple_private_key_pem()
+    )
+
+
+def apple_client_secret(*, now: datetime | None = None) -> str:
+    """Apple /auth/token·/auth/revoke 에 보낼 client secret(ES256 JWT).
+
+    .p8 키로 서명하고 `kid` 헤더에 키 id를 넣는다. 만든 값은 만료 전까지 재사용한다.
+    설정이 없으면 `AuthError(apple_not_configured)` — 호출부는 삭제를 계속 진행한다.
+    """
+    global _APPLE_SECRET_CACHE
+    if not apple_server_configured():
+        raise AuthError(
+            "apple_not_configured",
+            "Apple 로그인 연동 설정이 없어 연결을 해제하지 못했어요.",
+            status_code=503,
+        )
+    stamps = _now_ts(now)
+    if _APPLE_SECRET_CACHE and _APPLE_SECRET_CACHE[0] - 60 > stamps:
+        return _APPLE_SECRET_CACHE[1]
+
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
+
+    key = serialization.load_pem_private_key(_apple_private_key_pem().encode("utf-8"), password=None)
+    if not isinstance(key, ec.EllipticCurvePrivateKey):
+        raise AuthError("apple_not_configured", "Apple 로그인 키(.p8)를 읽지 못했어요.", status_code=503)
+    header = {"alg": "ES256", "kid": (os.environ.get(APPLE_KEY_ID_ENV) or "").strip()}
+    payload = {
+        "iss": (os.environ.get(APPLE_TEAM_ID_ENV) or "").strip(),
+        "iat": stamps,
+        "exp": stamps + _APPLE_SECRET_TTL,
+        "aud": APPLE_ISSUER,
+        "sub": (os.environ.get(APPLE_CLIENT_ID_ENV) or "").strip(),
+    }
+    signing_input = f"{_json_segment(header)}.{_json_segment(payload)}"
+    der = key.sign(signing_input.encode("ascii"), ec.ECDSA(hashes.SHA256()))
+    r, s = decode_dss_signature(der)
+    signature = r.to_bytes(32, "big") + s.to_bytes(32, "big")
+    secret_jwt = f"{signing_input}.{_b64url_encode(signature)}"
+    _APPLE_SECRET_CACHE = (payload["exp"], secret_jwt)
+    return secret_jwt
+
+
+def reset_apple_secret_cache() -> None:
+    """테스트·키 교체 시 client secret 캐시를 비운다."""
+    global _APPLE_SECRET_CACHE
+    _APPLE_SECRET_CACHE = None
+
+
+def exchange_apple_authorization_code(code: str, *, now: datetime | None = None) -> str:
+    """앱이 준 authorizationCode 를 refresh_token 으로 바꾼다(Apple /auth/token).
+
+    실패는 `AuthError`로 올리지만, 로그인 자체를 막지 않는다(호출부가 저장만 건너뛴다).
+    """
+    text = (code or "").strip()
+    if not text:
+        raise AuthError("invalid_request", "Apple 인가 코드가 없어요.", status_code=400)
+    data = {
+        "grant_type": "authorization_code",
+        "code": text,
+        "client_id": (os.environ.get(APPLE_CLIENT_ID_ENV) or "").strip(),
+        "client_secret": apple_client_secret(now=now),
+    }
+    response = _call("Apple", "POST", APPLE_TOKEN_URL, data=data)
+    body = _json_object(response) or {}
+    token = body.get("refresh_token")
+    if response.status_code >= 400 or not isinstance(token, str) or not token.strip():
+        raise AuthError(
+            "apple_token_exchange_failed",
+            "Apple 로그인 연결 정보를 받지 못했어요. 잠시 뒤 다시 시도해 주세요.",
+        )
+    return token.strip()
+
+
+def revoke_apple_token(token: str, *, now: datetime | None = None) -> bool:
+    """저장한 Apple refresh_token 을 회수한다(Apple /auth/revoke). 성공하면 True."""
+    text = (token or "").strip()
+    if not text:
+        return False
+    data = {
+        "token": text,
+        "token_type_hint": "refresh_token",
+        "client_id": (os.environ.get(APPLE_CLIENT_ID_ENV) or "").strip(),
+        "client_secret": apple_client_secret(now=now),
+    }
+    response = _call("Apple", "POST", APPLE_REVOKE_URL, data=data)
+    # Apple 은 이미 만료·회수된 토큰도 200으로 답한다. 4xx만 실패로 본다.
+    return response.status_code < 400
+
+
+def _apple_certificates(x5c: Any) -> list[Any]:
+    """S2S 알림 JWS 헤더의 x5c(인증서 체인)를 x509 로 읽는다."""
+    from cryptography import x509
+
+    if not isinstance(x5c, list) or not x5c:
+        raise AuthError("invalid_request", "Apple 알림 서명 인증서가 없어요.", status_code=400)
+    certs = []
+    for item in x5c:
+        try:
+            certs.append(x509.load_der_x509_certificate(_b64url_to_bytes(str(item))))
+        except Exception as exc:  # 잘못된 인증서는 400
+            raise AuthError("invalid_request", "Apple 알림 서명 인증서를 읽지 못했어요.", status_code=400) from exc
+    return certs
+
+
+def verify_apple_notification(payload: str, *, now: datetime | None = None) -> dict[str, Any]:
+    """Apple 서버 알림(JWS)을 검증하고 이벤트 본문을 돌려준다.
+
+    - 서명: 헤더 `x5c` 체인의 잎 인증서로 서명을 확인하고, 잎→중간→루트 서명 연결과
+      유효기간을 확인한다. 루트 이름에 `Apple Root CA` 가 있어야 한다.
+    - 클레임: `iss`=https://appleid.apple.com, `aud`=우리 클라이언트 id(설정 시).
+    """
+    header, claims, signing_input, signature = _split_jwt(payload or "")
+    if header.get("alg") != "ES256":
+        raise AuthError("invalid_request", "Apple 알림 서명 방식이 올바르지 않아요.", status_code=400)
+    certs = _apple_certificates(header.get("x5c"))
+    leaf = certs[0]
+    from cryptography.exceptions import InvalidSignature
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
+
+    if len(signature) == 64:  # JWS ES256 서명은 r||s 원시값이다.
+        r = int.from_bytes(signature[:32], "big")
+        s = int.from_bytes(signature[32:], "big")
+        der = encode_dss_signature(r, s)
+    else:
+        der = signature
+    try:
+        leaf.public_key().verify(der, signing_input, ec.ECDSA(hashes.SHA256()))
+    except (InvalidSignature, ValueError) as exc:
+        raise AuthError("invalid_request", "Apple 알림 서명이 올바르지 않아요.", status_code=400) from exc
+
+    # 잎 → 중간 → 루트로 서명이 이어지는지, 루트가 Apple 인지 확인한다.
+    for parent, child in zip(certs[1:], certs, strict=False):
+        if child.issuer != parent.subject:
+            raise AuthError("invalid_request", "Apple 알림 인증서 체인이 끊겼어요.", status_code=400)
+        try:
+            child.verify_directly_issued_by(parent)
+        except Exception as exc:
+            raise AuthError("invalid_request", "Apple 알림 인증서 체인을 확인하지 못했어요.", status_code=400) from exc
+    root_name = certs[-1].subject.rfc4514_string()
+    if "Apple Root CA" not in root_name:
+        raise AuthError("invalid_request", "Apple 알림 인증서 루트가 올바르지 않아요.", status_code=400)
+    stamps = _now_ts(now)
+    for cert in certs:
+        if cert.not_valid_before.timestamp() > stamps or cert.not_valid_after.timestamp() < stamps:
+            raise AuthError("invalid_request", "Apple 알림 인증서 유효기간이 지났어요.", status_code=400)
+
+    _check_claims(claims, issuer=APPLE_ISSUER, now=now)
+    audience = (os.environ.get(APPLE_CLIENT_ID_ENV) or "").strip()
+    if audience and claims.get("aud") != audience:
+        raise AuthError("invalid_request", "이 앱의 Apple 알림이 아니에요.", status_code=400)
+    events = claims.get("events")
+    if not isinstance(events, dict):
+        raise AuthError("invalid_request", "Apple 알림 본문이 비어 있어요.", status_code=400)
+    return events
 
 
 # --------------------------------------------------------------------------- #
