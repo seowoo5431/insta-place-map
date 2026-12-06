@@ -357,3 +357,25 @@ def test_existing_database_gains_include_visits_column(tmp_path, monkeypatch):
         # 새 테이블도 그대로 만들어진다.
         tables = {row["name"] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()}
         assert {"place_shares", "follows"} <= tables
+
+def test_account_delete_revokes_place_share_and_follows(client, login, bearer):
+    """계정을 지우면 장소 공유 링크·친구 관계도 함께 사라진다(남은 정보 노출 방지)."""
+    owner = login("apple", "cleanup-owner")
+    viewer = login("apple", "cleanup-viewer")
+    owner_headers = bearer(owner["access_token"])
+    viewer_headers = bearer(viewer["access_token"])
+    place = _create(client, owner_headers, name="지울 가게", category="카페")
+    share = client.post(f"/api/places/{place['id']}/share", json={}, headers=owner_headers).json()
+    collection = client.post(
+        "/api/collections", json={"title": "지울 코스", "place_ids": [place["id"]]}, headers=owner_headers
+    ).json()
+    assert client.post(f"/api/collections/{collection['slug']}/follow", headers=viewer_headers).status_code == 200
+
+    assert client.delete(f"/api/shared-places/{share['slug']}", headers=owner_headers).status_code == 200
+    # 공유를 먼저 폐기하면 404. 계정 삭제 시나리오는 새 공유로 확인한다.
+    second = client.post(f"/api/places/{place['id']}/share", json={}, headers=owner_headers).json()
+
+    assert client.delete("/api/auth/me", headers=owner_headers).status_code == 200
+    assert client.get(f"/api/shared-places/{second['slug']}").status_code == 404
+    assert client.get(f"/p/{second['slug']}").status_code == 404
+    assert client.get("/api/friends", headers=viewer_headers).json()["total"] == 0
