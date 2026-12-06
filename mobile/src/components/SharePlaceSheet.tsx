@@ -20,6 +20,7 @@ import type { Place, PlaceShare } from '../api/types';
 import { PressableScale } from '../components/PressableScale';
 import { loadClipboardWriter } from '../services/clipboardNative';
 import { shareToStory, storyResultMessage } from '../services/shareCard';
+import { remoteShareMessage, shareRemoteImage } from '../services/shareFile';
 import { writeClipboard } from '../utils/clipboard';
 import { hapticLight } from '../services/haptics';
 import { colors, radius, shadow, spacing, typography } from '../theme';
@@ -101,6 +102,24 @@ export function SharePlaceSheet({
     if (!share) return;
     setBusy(true);
     try {
+      // 1) 서버가 그린 9:16 카드를 기기로 받아 **이미지 자체**를 공유한다(#21).
+      //    expo-sharing 이 없는 환경(웹·구버전)이면 아래 '링크+스토리 스킴'으로 물러선다.
+      if (share.story_url) {
+        const card = await shareRemoteImage(share.story_url, {
+          fileName: `ttangkong-story-${share.slug}.png`,
+          mimeType: 'image/png',
+          uti: 'public.png',
+          dialogTitle: '스토리 카드 공유',
+        });
+        if (card === 'shared') {
+          hapticLight('success');
+          onToast?.('스토리 카드를 공유했어요. 인스타그램을 고르면 스토리에 붙여요.', 'success');
+          return;
+        }
+        if (card === 'failed') {
+          onToast?.(remoteShareMessage(card), 'error');
+        }
+      }
       const result = await shareToStory(
         {
           canOpenUrl: (url) => Linking.canOpenURL(url),

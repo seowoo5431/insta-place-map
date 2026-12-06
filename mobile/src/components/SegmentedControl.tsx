@@ -1,7 +1,11 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { useMemo } from 'react';
+import { StyleSheet, View } from 'react-native';
+import { AppText as Text } from './AppText';
 
 import { PressableScale } from './PressableScale';
-import { colors, radius, spacing, typography } from '../theme';
+import { radius, spacing, typography } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 
 export interface SegmentOption<K extends string> {
   key: K;
@@ -29,6 +33,8 @@ export function SegmentedControl<K extends string>({
   onChange,
   accessibilityLabel,
 }: SegmentedControlProps<K>) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   return (
     <View style={styles.track} accessibilityRole="tablist" accessibilityLabel={accessibilityLabel}>
       {options.map((option) => {
@@ -45,7 +51,7 @@ export function SegmentedControl<K extends string>({
             }}
             style={[styles.segment, on ? styles.segmentOn : null]}
           >
-            <Text style={[styles.label, on ? styles.labelOn : null]} numberOfLines={1}>
+            <Text kind="tight" style={[styles.label, on ? styles.labelOn : null]} numberOfLines={1}>
               {option.label}
             </Text>
           </PressableScale>
@@ -55,7 +61,7 @@ export function SegmentedControl<K extends string>({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   track: {
     flexDirection: 'row',
     padding: 2,

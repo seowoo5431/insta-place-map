@@ -1,8 +1,12 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { useMemo } from 'react';
+import { StyleSheet, View } from 'react-native';
+import { AppText as Text } from './AppText';
 import { Ionicons } from '@expo/vector-icons';
 
 import { Button } from './Button';
-import { colors, spacing, typography } from '../theme';
+import { spacing, typography } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 
 export interface EmptyStateProps {
   icon?: keyof typeof Ionicons.glyphMap;
@@ -13,6 +17,8 @@ export interface EmptyStateProps {
 }
 
 export function EmptyState({ icon = 'pin-outline', title, body, actionLabel, onAction }: EmptyStateProps) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   return (
     <View style={styles.wrapper}>
       <View style={styles.iconCircle}>
@@ -29,7 +35,7 @@ export function EmptyState({ icon = 'pin-outline', title, body, actionLabel, onA
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   wrapper: { alignItems: 'center', paddingVertical: spacing.xxl, paddingHorizontal: spacing.lg, gap: spacing.sm },
   iconCircle: {
     width: 44,

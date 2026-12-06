@@ -29,6 +29,7 @@ import type {
   RoutePlan,
 } from '../api/types';
 import { PressableScale } from '../components/PressableScale';
+import { liveActivityMessage, partyActivityPlan, startLiveActivity } from '../services/liveActivity';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { ErrorNotice } from '../components/ErrorNotice';
 import { ListLoading } from '../components/LoadingBlock';
@@ -772,6 +773,24 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, active 
               <Text style={styles.calendarButtonText}>캘린더에 추가</Text>
             </PressableScale>
 
+            {/* 잠금화면·다이나믹 아일랜드 라이브 활동(#53): 약속 당일 잠금화면에 남긴다. */}
+            <PressableScale
+              accessibilityRole="button"
+              accessibilityLabel="약속을 잠금화면에 띄우기"
+              onPress={() => {
+                void startLiveActivity(partyActivityPlan({
+                  title: party.title,
+                  meetDate: party.meet_date,
+                  memberCount: party.member_count,
+                  inviteCode: party.invite_code,
+                })).then((result) => setNotice(liveActivityMessage(result)));
+              }}
+              style={[styles.calendarButton, styles.liveButton]}
+            >
+              <Ionicons name="phone-portrait-outline" size={14} color={colors.peanutDeep} />
+              <Text style={[styles.calendarButtonText, styles.liveButtonText]}>잠금화면에 띄우기</Text>
+            </PressableScale>
+
             <View style={styles.codeRow}>
               <Pressable
                 accessibilityRole="button"
@@ -1431,6 +1450,8 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     backgroundColor: colors.primary,
   },
+  liveButton: { backgroundColor: colors.peanutSoft },
+  liveButtonText: { color: colors.peanutDeep },
   calendarButton: {
     flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start',
     backgroundColor: colors.mintSoft, borderRadius: 999, paddingHorizontal: 11, paddingVertical: 6, marginTop: 6,

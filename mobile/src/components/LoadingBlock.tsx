@@ -1,7 +1,10 @@
+import { useMemo } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 import { Skeleton, SkeletonList } from './Skeleton';
-import { colors, spacing, typography } from '../theme';
+import { spacing, typography } from '../theme';
+import type { ThemeColors } from '../theme/dark';
+import { useThemeColors } from '../hooks/useTheme';
 import { LOADING_COPY, loadingLabel } from '../utils/userCopy';
 
 /**
@@ -27,6 +30,8 @@ export function ListLoading({
 }
 
 export function BlockLoading({ label = LOADING_COPY.list, compact = false }: { label?: string; compact?: boolean }) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   return (
     <View style={[styles.block, compact ? styles.blockCompact : null]} accessibilityRole="progressbar" accessibilityLabel={label}>
       <ActivityIndicator color={colors.accent} />
@@ -37,6 +42,8 @@ export function BlockLoading({ label = LOADING_COPY.list, compact = false }: { l
 
 /** 지도 자리 스켈레톤: 흰 면 위에 핀 자리 몇 개(지도 SDK 가 뜨기 전). */
 export function MapLoading({ label = LOADING_COPY.map }: { label?: string }) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   return (
     <View style={styles.map} accessibilityRole="progressbar" accessibilityLabel={label} pointerEvents="none">
       <View style={styles.mapRow}>
@@ -55,7 +62,7 @@ export function MapLoading({ label = LOADING_COPY.map }: { label?: string }) {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   block: { paddingVertical: spacing.xl, alignItems: 'center', gap: spacing.sm },
   blockCompact: { paddingVertical: spacing.md },
   label: { ...typography.small, color: colors.inkSoft },

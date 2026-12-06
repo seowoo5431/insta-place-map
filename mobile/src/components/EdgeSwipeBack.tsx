@@ -11,20 +11,23 @@ import {
 } from 'react-native';
 
 import { useMotionSettings } from '../hooks/useMotionSettings';
+import { useThemeColors } from '../hooks/useTheme';
 import { hapticLight } from '../services/haptics';
-import { colors } from '../theme';
 import {
   EDGE_SWIPE_EXIT_DURATION,
   shouldCompleteSwipe,
   shouldStartSwipe,
   swipeTranslate,
 } from '../utils/swipeBack';
+import { edgeSwipeCorner, edgeSwipeShadow } from '../utils/transition';
 
 /**
- * iOS 전체화면 서브 뷰의 가장자리 스와이프 뒤로가기.
+ * iOS 전체화면 서브 뷰의 가장자리 스와이프 뒤로가기(#37).
  *
- * - 화면 왼쪽 22px 안에서 오른쪽으로 밀면 화면이 손가락을 따라 움직이고,
+ * - 화면 왼쪽 22px 안에서 오른쪽으로 밀면 화면이 **손가락을 따라** 움직인다.
  *   충분히 밀거나 튕겨 놓으면 `onBack` 으로 닫힌다(다른 앱의 뒤로가기 제스처와 같은 손맛).
+ * - 미는 동안 화면 가장자리에 얕은 그림자와 모서리가 생겨, 앞 화면이 카드처럼 뒤로 물러나는
+ *   느낌을 준다(iOS 기본 전환과 같은 결). 값은 `utils/transition.ts` 에 숫자로 고정돼 있다.
  * - 세로 스크롤이 우세하면 목록에 양보한다(스크롤을 뺏지 않는다).
  * - 안드로이드는 기기 하드웨어 뒤로가기가 있으므로 이 래퍼는 아무 것도 하지 않는다.
  *   화면 안의 `useAndroidBack` 이 그대로 동작한다.
@@ -40,6 +43,7 @@ export interface EdgeSwipeBackProps {
 
 export function EdgeSwipeBack({ children, onBack, enabled = true, style }: EdgeSwipeBackProps) {
   const { animated } = useMotionSettings();
+  const colors = useThemeColors();
   const { width } = useWindowDimensions();
   const translateX = useRef(new Animated.Value(0)).current;
   const onBackRef = useRef(onBack);
@@ -51,16 +55,21 @@ export function EdgeSwipeBack({ children, onBack, enabled = true, style }: EdgeS
   motionRef.current = animated;
   enabledRef.current = enabled;
 
-  const settleBack = useCallback(() => {
-    translateX.stopAnimation(() => {
-      Animated.spring(translateX, {
-        toValue: 0,
-        friction: 7,
-        tension: 140,
-        useNativeDriver: true,
-      }).start();
-    });
-  }, [translateX]);
+  const settleBack = useCallback(
+    (velocity = 0) => {
+      translateX.stopAnimation(() => {
+        Animated.spring(translateX, {
+          toValue: 0,
+          // 놓는 방향의 속도를 살짝 받아 제자리로 돌아간다(빠르게 놓으면 더 빨리).
+          velocity: Math.max(0, velocity) * 0.15,
+          friction: 7,
+          tension: 140,
+          useNativeDriver: true,
+        }).start();
+      });
+    },
+    [translateX],
+  );
 
   const finish = useCallback(() => {
     hapticLight('select');
@@ -97,7 +106,7 @@ export function EdgeSwipeBack({ children, onBack, enabled = true, style }: EdgeS
             finish();
             return;
           }
-          settleBack();
+          settleBack(gesture.vx);
         },
         onPanResponderTerminate: () => settleBack(),
         onPanResponderTerminationRequest: () => false,
@@ -114,10 +123,32 @@ export function EdgeSwipeBack({ children, onBack, enabled = true, style }: EdgeS
     return <View style={[{ flex: 1 }, style]}>{children}</View>;
   }
 
+  // 미는 거리(dx)에 비례한 그림자·모서리. translateX 값에서 그대로 계산한다.
+  const shadowOpacity = translateX.interpolate({
+    inputRange: [0, Math.max(1, width * 0.4)],
+    outputRange: [0, edgeSwipeShadow(width * 0.4, width)],
+    extrapolate: 'clamp',
+  });
+  const borderRadius = translateX.interpolate({
+    inputRange: [0, Math.max(1, width * 0.4)],
+    outputRange: [0, edgeSwipeCorner(width * 0.4, width)],
+    extrapolate: 'clamp',
+  });
+
   return (
     <Animated.View
       {...responder.panHandlers}
-      style={[{ flex: 1, backgroundColor: colors.bg }, { transform: [{ translateX }] }, style]}
+      style={[
+        { flex: 1, backgroundColor: colors.bg },
+        { transform: [{ translateX }], borderRadius },
+        {
+          shadowColor: '#000000',
+          shadowOffset: { width: -6, height: 0 },
+          shadowRadius: 16,
+          shadowOpacity,
+        },
+        style,
+      ]}
     >
       {children}
     </Animated.View>

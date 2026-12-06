@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { useMotionSettings } from '../hooks/useMotionSettings';
-import { colors, radius, spacing } from '../theme';
+import { radius, spacing } from '../theme';
+import type { ThemeColors } from '../theme/dark';
+import { useTheme, useThemeColors } from '../hooks/useTheme';
 
 /**
  * 불러오는 동안 자리를 지키는 회색 블록(스켈레톤).
@@ -23,6 +25,9 @@ export interface SkeletonProps {
 
 export function Skeleton({ width = '100%', height = 14, corner = radius.sm, style }: SkeletonProps) {
   const { animated } = useMotionSettings();
+  const colors = useThemeColors();
+  const { scheme } = useTheme();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const [measured, setMeasured] = useState(0);
   const sweep = useRef(new Animated.Value(0)).current;
 
@@ -62,7 +67,7 @@ export function Skeleton({ width = '100%', height = 14, corner = radius.sm, styl
     >
       {animated ? (
         <Animated.View
-          style={[styles.shine, { width: shineWidth, transform: [{ translateX }, { rotate: '12deg' }] }]}
+          style={[styles.shine, scheme === 'dark' ? styles.shineDark : null, { width: shineWidth, transform: [{ translateX }, { rotate: '12deg' }] }]}
         />
       ) : null}
     </View>
@@ -71,6 +76,8 @@ export function Skeleton({ width = '100%', height = 14, corner = radius.sm, styl
 
 /** 장소 목록 한 줄 자리(썸네일 + 제목 + 보조 줄). */
 export function PlaceSkeletonRow({ compact = false }: { compact?: boolean }) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   return (
     <View style={[styles.row, compact ? styles.rowCompact : null]}>
       <Skeleton width={compact ? 44 : 56} height={compact ? 44 : 56} corner={compact ? radius.sm : radius.md} />
@@ -84,6 +91,8 @@ export function PlaceSkeletonRow({ compact = false }: { compact?: boolean }) {
 
 /** 목록 자리를 여러 줄로. 스크린 리더에는 묶어서 한 번만 알린다. */
 export function SkeletonList({ rows = 3, compact = false, label = '불러오는 중' }: { rows?: number; compact?: boolean; label?: string }) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   return (
     <View accessibilityRole="progressbar" accessibilityLabel={label} style={styles.list}>
       {Array.from({ length: rows }, (_, index) => (
@@ -95,8 +104,9 @@ export function SkeletonList({ rows = 3, compact = false, label = '불러오는 
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   block: { backgroundColor: colors.surfaceWarm, overflow: 'hidden' },
+  shineDark: { backgroundColor: 'rgba(255, 255, 255, 0.06)' },
   shine: {
     position: 'absolute', top: 0, right: 0, bottom: 0, left: 0,
     width: 60,

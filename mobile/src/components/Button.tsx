@@ -1,8 +1,12 @@
-import { ActivityIndicator, StyleSheet, Text, View, type StyleProp, type TextStyle } from 'react-native';
+import { useMemo } from 'react';
+import { ActivityIndicator, StyleSheet, View, type StyleProp, type TextStyle } from 'react-native';
+import { AppText as Text } from './AppText';
 import { Ionicons } from '@expo/vector-icons';
 
 import { PressableScale } from './PressableScale';
-import { colors, radius, spacing, typography } from '../theme';
+import { radius, spacing, typography } from '../theme';
+import type { ThemeColors } from '../theme/dark';
+import { useThemeColors } from '../hooks/useTheme';
 
 type Variant = 'primary' | 'honey' | 'secondary' | 'ghost' | 'danger';
 
@@ -33,8 +37,10 @@ export function Button({
   fullWidth = false,
   labelStyle,
 }: ButtonProps) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const inactive = disabled || loading;
-  const palette = PALETTE[variant];
+  const palette = paletteFor(variant, colors);
 
   return (
     <PressableScale
@@ -58,21 +64,21 @@ export function Button({
         ) : icon ? (
           <Ionicons name={icon} size={size === 'sm' ? 15 : 17} color={palette.fg} />
         ) : null}
-        <Text style={[styles.label, { color: palette.fg }, size === 'sm' ? styles.labelSmall : null, labelStyle]}>{label}</Text>
+        <Text kind="tight" style={[styles.label, { color: palette.fg }, size === 'sm' ? styles.labelSmall : null, labelStyle]}>{label}</Text>
       </View>
     </PressableScale>
   );
 }
 
-const PALETTE: Record<Variant, { bg: string; fg: string; border: string }> = {
-  primary: { bg: colors.primary, fg: colors.onPrimary, border: colors.primary },
-  honey: { bg: colors.accentSoft, fg: colors.ink, border: colors.accentSoft },
-  secondary: { bg: colors.card, fg: colors.ink, border: colors.card },
-  ghost: { bg: 'transparent', fg: colors.inkSoft, border: 'transparent' },
-  danger: { bg: colors.dangerSoft, fg: colors.danger, border: colors.dangerSoft },
-};
+function paletteFor(variant: Variant, colors: ThemeColors): { bg: string; fg: string; border: string } {
+  if (variant === 'honey') return { bg: colors.accentSoft, fg: colors.ink, border: colors.accentSoft };
+  if (variant === 'secondary') return { bg: colors.card, fg: colors.ink, border: colors.card };
+  if (variant === 'ghost') return { bg: 'transparent', fg: colors.inkSoft, border: 'transparent' };
+  if (variant === 'danger') return { bg: colors.dangerSoft, fg: colors.danger, border: colors.dangerSoft };
+  return { bg: colors.primary, fg: colors.onPrimary, border: colors.primary };
+}
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   base: {
     minHeight: 44,
     borderRadius: radius.pill,

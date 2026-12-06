@@ -95,7 +95,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   version: '0.2.0',
   scheme: 'pinmap',
   orientation: 'portrait',
-  userInterfaceStyle: 'light',
+  // 밝기(#43): 기기 다크 모드를 읽어 지도·시트 팔레트를 바꾼다. 앱 설정에서 자동/밝게/어둡게.
+  userInterfaceStyle: 'automatic',
   icon: './assets/icon.png',
   ios: {
     bundleIdentifier: IOS_BUNDLE_ID,
@@ -209,6 +210,17 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         microphonePermission: false,
       },
     ],
+    [
+      // 사진 페이드·캐시(#31). 네이티브 모듈은 Expo Go 에도 들어 있어 지금 배포로 동작한다.
+      'expo-image',
+    ],
+    // 서버가 그린 카드·사진을 기기 파일로 받아 공유한다(#21·#42). 모듈이 없으면 링크 공유로 물러선다.
+    'expo-sharing',
+    [
+      // 위젯·라이브 활동 준비(#52·#53): App Group + 라이브 활동 선언.
+      './plugins/ttangkong-native/withTtangkongNative.cjs',
+      { appGroup: APP_GROUP_IDENTIFIER },
+    ],
     ['./plugins/ios-share/withIosShare.cjs', {
       extensionName: SHARE_EXTENSION_NAME,
       appGroup: APP_GROUP_IDENTIFIER,
@@ -237,6 +249,12 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     apiBaseUrl,
     naverMapEnabled: Boolean(naverMapClientId),
     appGroupIdentifier: APP_GROUP_IDENTIFIER,
+    // 위젯·퀵캡처(#52): 위젯이 여는 주소와 데이터 키. 네이티브 위젯이 없어도 앱은 그대로 동작한다.
+    widget: {
+      appGroup: APP_GROUP_IDENTIFIER,
+      deepLink: 'pinmap://add',
+      captureDeepLink: 'pinmap://capture',
+    },
     ...socialLoginExtra,
     // 광고 슬롯(issue #13): 기본 false. 켜려면 PINMAP_ADMOB_ENABLED=true 로 빌드한다.
     admobEnabled: process.env.PINMAP_ADMOB_ENABLED === 'true',

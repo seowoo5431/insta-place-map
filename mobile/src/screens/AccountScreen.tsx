@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -10,10 +10,10 @@ import {
   Share,
   StyleSheet,
   Switch,
-  Text,
   TextInput,
   View,
 } from 'react-native';
+import { AppText as Text } from '../components/AppText';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -31,7 +31,10 @@ import { writeClipboard } from '../utils/clipboard';
 import { referralShareText } from '../utils/party';
 import { badgesFor, topBadge } from '../utils/badges';
 import { confirmAction } from '../utils/confirmAction';
-import { colors, radius, shadow, spacing, touchSize, typography } from '../theme';
+import { radius, shadow, spacing, touchSize, typography } from '../theme';
+import type { ThemeColors } from '../theme/dark';
+import { useTheme, useThemeColors } from '../hooks/useTheme';
+import { THEME_MODE_OPTIONS } from '../services/themePreference';
 
 export interface AccountScreenProps {
   visible: boolean;
@@ -90,6 +93,9 @@ export function AccountScreen({
   onOpenRecap,
 }: AccountScreenProps) {
   const insets = useSafeAreaInsets();
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
+  const theme = useTheme();
   const motion = useMotionSettings();
   const [me, setMe] = useState<MeResponse | null>(null);
   const [signingOut, setSigningOut] = useState(false);
@@ -289,6 +295,30 @@ export function AccountScreen({
                     disabled={!motion.ready || motion.systemReduceMotion}
                     onValueChange={motion.toggle}
                   />
+                </View>
+                {/* 밝기(#43): 자동(기기 설정)·밝게·어둡게. 지도·시트 팔레트가 바로 바뀐다. */}
+                <View style={styles.separator} />
+                <View style={styles.row}>
+                  <Ionicons name={theme.scheme === 'dark' ? 'moon' : 'sunny-outline'} size={19} color={colors.inkSoft} />
+                  <Text style={styles.rowTitle}>화면 밝기</Text>
+                  <Text style={styles.rowValue}>{THEME_MODE_OPTIONS.find((option) => option.value === theme.mode)?.label ?? '자동'}</Text>
+                </View>
+                <View style={styles.themeRow} accessibilityRole="radiogroup" accessibilityLabel="화면 밝기 고르기">
+                  {THEME_MODE_OPTIONS.map((option) => {
+                    const on = theme.mode === option.value;
+                    return (
+                      <PressableScale
+                        key={option.value}
+                        accessibilityRole="radio"
+                        accessibilityState={{ selected: on }}
+                        accessibilityLabel={`${option.label}, ${option.description}`}
+                        onPress={() => { hapticLight('select'); theme.setMode(option.value); }}
+                        style={[styles.themeChoice, on ? styles.themeChoiceOn : null]}
+                      >
+                        <Text style={[styles.themeChoiceText, on ? styles.themeChoiceTextOn : null]}>{option.label}</Text>
+                      </PressableScale>
+                    );
+                  })}
                 </View>
               </View>
             </View>
@@ -575,6 +605,8 @@ function SettingsRow({
   busy?: boolean;
   disabled?: boolean;
 }) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   return (
     <PressableScale
       accessibilityRole="button"
@@ -605,6 +637,8 @@ function SettingsRow({
 }
 
 function Stat({ label, value }: { label: string; value: number }) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   return (
     <View style={styles.stat}>
       <Text style={styles.statValue}>{value}</Text>
@@ -613,7 +647,7 @@ function Stat({ label, value }: { label: string; value: number }) {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: colors.overlay, justifyContent: 'flex-end' },
   backdropFill: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
   sheet: {
@@ -687,6 +721,14 @@ const styles = StyleSheet.create({
   badgeStrip: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingHorizontal: spacing.lg, paddingBottom: spacing.md },
   badgePill: { backgroundColor: colors.peanutSoft, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },
   badgePillText: { ...typography.micro, color: colors.peanutDeep, fontWeight: '800' },
+  themeRow: { flexDirection: 'row', gap: spacing.sm, paddingHorizontal: spacing.md, paddingBottom: spacing.md },
+  themeChoice: {
+    flex: 1, minHeight: 40, alignItems: 'center', justifyContent: 'center',
+    borderRadius: radius.sm, backgroundColor: colors.surfaceMuted,
+  },
+  themeChoiceOn: { backgroundColor: colors.peanutSoft },
+  themeChoiceText: { ...typography.small, color: colors.inkSoft },
+  themeChoiceTextOn: { color: colors.accentDark, fontWeight: '700' },
   row: {
     flexDirection: 'row',
     alignItems: 'center',

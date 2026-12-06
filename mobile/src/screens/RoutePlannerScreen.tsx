@@ -28,6 +28,7 @@ import type {
 import { categoryIcon } from '../components/PlaceCard';
 import { Button } from '../components/Button';
 import { PressableScale } from '../components/PressableScale';
+import { courseActivityPlan, liveActivityMessage, startLiveActivity } from '../services/liveActivity';
 import { Stagger } from '../components/Stagger';
 import { FadeView, Pop } from '../components/FadeView';
 import { RouteOrderList } from '../components/RouteOrderList';
@@ -556,6 +557,11 @@ export function RoutePlannerScreen({ api, revision, initialPlaces, draft, initia
     </View>
   );
 
+  const liveStops = tab === 'ai'
+    ? (activeCourse?.stops ?? []).map((stop) => ({ name: stop.name, region: stop.region ?? null }))
+    : selectedPlaces.map((stop) => ({ name: stop.name, region: stop.region ?? null }));
+  const liveTitle = tab === 'ai' ? activeCourse?.title ?? null : null;
+
   return (
     <View style={styles.screen}>
       <View style={[styles.header, { paddingTop: insets.top + spacing.sm }]}>
@@ -647,6 +653,14 @@ export function RoutePlannerScreen({ api, revision, initialPlaces, draft, initia
           ) : null}
         </View>
 
+        {/* 잠금화면·다이나믹 아일랜드 라이브 활동(#53): 오늘 코스를 잠금화면에 남긴다. */}
+        {liveStops.length > 0 ? (
+          <Button icon="phone-portrait-outline" label="잠금화면에 코스 띄우기" variant="ghost"
+            onPress={() => {
+              void startLiveActivity(courseActivityPlan({ title: liveTitle, stops: liveStops }))
+                .then((result) => setMessage(liveActivityMessage(result)));
+            }} />
+        ) : null}
         {tab === 'mine' && plan ? (
           <FadeView style={styles.estimateCard} replayKey={`${plan.mode}:${plan.total.duration_min}:${plan.total.distance_m}`}>
             <View style={styles.estimateIcon}><Ionicons name="time-outline" size={19} color={colors.peanutDeep} /></View>

@@ -1,6 +1,10 @@
-import { StyleSheet, Text, TextInput, View, type KeyboardTypeOptions } from 'react-native';
+import { useMemo } from 'react';
+import { StyleSheet, TextInput, View, type KeyboardTypeOptions } from 'react-native';
+import { AppText as Text } from './AppText';
 
-import { colors, radius, spacing, typography } from '../theme';
+import { radius, spacing, typography } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 import { EvidenceBadge } from './EvidenceBadge';
 import type { EvidenceState } from '../utils/evidence';
 
@@ -37,6 +41,8 @@ export function Field({
   autoCapitalize = 'sentences',
   editable = true,
 }: FieldProps) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   return (
     <View style={styles.wrapper}>
       <View style={styles.labelRow}>
@@ -71,7 +77,7 @@ export function Field({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   wrapper: { gap: 6 },
   labelRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   label: { ...typography.small, color: colors.inkSoft, fontWeight: '600', flexShrink: 1 },

@@ -1,6 +1,9 @@
+import { useMemo } from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 
-import { colors, shadow } from '../theme';
+import { shadow } from '../theme';
+import { useTheme, useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 
 /**
  * 지도 위에 떠 있는 검색바·필터 칩의 반투명 '글래스' 면(핀터레스트 감성 4번).
@@ -29,6 +32,10 @@ export const GLASS_BORDER = 'rgba(255, 255, 255, 0.94)';
 export const GLASS_SHEEN_OPACITY = 0.30;
 /** 아래쪽 그늘의 세기(면이 살짝 떠 보이게). */
 export const GLASS_SHADE_OPACITY = 0.10;
+/** 밤의 유리 면. 어두운 지도가 은은하게 비친다. */
+export const GLASS_BACKGROUND_DARK = 'rgba(18, 22, 28, 0.84)';
+/** 밤의 유리 테두리(옅은 흰 선). */
+export const GLASS_BORDER_DARK = 'rgba(255, 255, 255, 0.12)';
 
 export interface GlassSurfaceProps {
   children?: React.ReactNode;
@@ -40,22 +47,31 @@ export interface GlassSurfaceProps {
 }
 
 export function GlassSurface({ children, style, cornerRadius = 14, sheen = true }: GlassSurfaceProps) {
+  const colors = useThemeColors();
+  const { scheme } = useTheme();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
+  const dark = scheme === 'dark';
   return (
     <View
       style={[
         styles.glass,
-        { borderRadius: cornerRadius },
+        {
+          borderRadius: cornerRadius,
+          // 밤에는 지도가 비치는 어두운 유리. 낮의 흰 유리와 같은 겹 구조를 유지한다.
+          backgroundColor: dark ? GLASS_BACKGROUND_DARK : GLASS_BACKGROUND,
+          borderColor: dark ? GLASS_BORDER_DARK : GLASS_BORDER,
+        },
         style,
       ]}
     >
       {sheen ? (
         <>
           {/* 위쪽 1/3을 아주 옅게 밝혀 유리에 빛이 스친 느낌을 준다. */}
-          <View pointerEvents="none" style={styles.sheen} />
+          <View pointerEvents="none" style={[styles.sheen, dark ? styles.sheenDark : null]} />
           {/* 유리 윗면의 얇은 흰 선. 블러 없이도 경계가 살아난다. */}
-          <View pointerEvents="none" style={[styles.topLine, { borderTopLeftRadius: cornerRadius, borderTopRightRadius: cornerRadius }]} />
+          <View pointerEvents="none" style={[styles.topLine, { borderTopLeftRadius: cornerRadius, borderTopRightRadius: cornerRadius, backgroundColor: dark ? 'rgba(255,255,255,0.10)' : 'rgba(255,255,255,0.96)' }]} />
           {/* 아래쪽은 아주 살짝 그늘져 면이 지도 위에 떠 보인다. */}
-          <View pointerEvents="none" style={[styles.shade, { borderBottomLeftRadius: cornerRadius, borderBottomRightRadius: cornerRadius }]} />
+          <View pointerEvents="none" style={[styles.shade, { borderBottomLeftRadius: cornerRadius, borderBottomRightRadius: cornerRadius, backgroundColor: dark ? '#000000' : colors.ink }]} />
         </>
       ) : null}
       {children}
@@ -63,7 +79,7 @@ export function GlassSurface({ children, style, cornerRadius = 14, sheen = true 
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   glass: {
     backgroundColor: GLASS_BACKGROUND,
     borderWidth: StyleSheet.hairlineWidth,
@@ -71,6 +87,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     ...shadow.card,
   },
+  sheenDark: { opacity: 0.06 },
   sheen: {
     position: 'absolute',
     top: 0,

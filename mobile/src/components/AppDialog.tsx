@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import { Modal, Pressable, StyleSheet, View } from 'react-native';
+import { AppText as Text } from './AppText';
 
 import {
   answerChoice,
@@ -10,7 +11,9 @@ import {
   type PendingConfirm,
 } from '../services/appFeedback';
 import { useMotionSettings } from '../hooks/useMotionSettings';
-import { colors, radius, shadow, spacing, typography } from '../theme';
+import { radius, shadow, spacing, typography } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 import { PressableScale } from './PressableScale';
 
 /**
@@ -22,6 +25,8 @@ import { PressableScale } from './PressableScale';
  * 바깥을 누르면 취소로 끝난다.
  */
 export function AppDialog() {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const [request, setRequest] = useState<PendingConfirm | null>(null);
   const [choice, setChoice] = useState<PendingChoice | null>(null);
   const motion = useMotionSettings();
@@ -95,7 +100,7 @@ export function AppDialog() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   backdrop: {
     flex: 1,
     alignItems: 'center',

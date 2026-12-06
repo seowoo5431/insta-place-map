@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, AppState, BackHandler, Modal, Platform, StyleSheet, Text, View } from 'react-native';
+import { Alert, AppState, BackHandler, Modal, Platform, StyleSheet, View } from 'react-native';
 import * as Linking from 'expo-linking';
 import { StatusBar } from 'expo-status-bar';
 import { ShareIntentProvider } from 'expo-share-intent';
@@ -14,6 +14,7 @@ import { clearRetiredVisitReminders } from './src/services/visitReminderNative';
 import { toReminderPlace } from './src/services/nearbyReminder';
 import type { AiQuota, MeResponse, Place, PublicAuthConfig } from './src/api/types';
 import { AdBannerSlot } from './src/components/AdBannerSlot';
+import { AppText as Text } from './src/components/AppText';
 import { EdgeSwipeBack } from './src/components/EdgeSwipeBack';
 import { AdFreeSheet } from './src/components/AdFreeSheet';
 import { AiQuotaSheet } from './src/components/AiQuotaSheet';
@@ -51,7 +52,9 @@ import { ReminderSettingsScreen } from './src/screens/ReminderSettingsScreen';
 import { ShareConfirmScreen } from './src/screens/ShareConfirmScreen';
 import { ShareMapScreen } from './src/screens/ShareMapScreen';
 import { SharedMapScreen } from './src/screens/SharedMapScreen';
-import { colors, shadow, spacing, typography } from './src/theme';
+import { shadow, spacing, typography } from './src/theme';
+import type { ThemeColors } from './src/theme/dark';
+import { ThemeProvider, useTheme } from './src/hooks/useTheme';
 import { hapticLight } from './src/services/haptics';
 import { MotionSettingsProvider } from './src/hooks/useMotionSettings';
 import { ADMOB_ENABLED, AUTH_REDIRECT_URIS, GOOGLE_CLIENT_ID, KAKAO_CLIENT_ID, NAVER_CLIENT_ID } from './src/config';
@@ -60,6 +63,8 @@ import { watchRewardedForQuota } from './src/services/aiQuota';
 import { initializeAds, isAdsAvailable, showRewardedAd } from './src/services/adsNative';
 import { finalizeAdFreePurchase, initializeIap, restoreAdFreeReceipt } from './src/services/iap';
 import { parseCollectionDeepLink, parseFolderDeepLink, parseInviteDeepLink, parsePlaceDeepLink } from './src/utils/deepLink';
+import { parseQuickCaptureDeepLink } from './src/utils/quickCapture';
+import { clearWidgetSnapshot, syncWidgetSnapshot } from './src/services/widgetBridge';
 import { clearPendingInvite, loadPendingInvite, savePendingInvite } from './src/services/pendingInvite';
 import { parseSharedIntent } from './src/utils/shareInput';
 import { getNearbyReminderService } from './src/services/nearbyReminderNative';
@@ -103,6 +108,8 @@ type AuthState =
 
 function Root() {
   const insets = useSafeAreaInsets();
+  const { colors } = useTheme();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const [auth, setAuth] = useState<AuthState>({ status: 'booting' });
   // 첫 화면 인트로(브랜드 스플래시)가 끝났는가. 끝나면 화면에서 벗긴다.
   const [introDone, setIntroDone] = useState(false);
@@ -573,6 +580,8 @@ function Root() {
 
   const resetToAnonymous = useCallback((notice: string | null) => {
     startupCurrent.current = false;
+    // 위젯에 남은 이름이 다음 사람에게 보이지 않게 지운다(#52).
+    void clearWidgetSnapshot(api.baseUrl, auth.status === 'signedIn' ? auth.session.user.id : null);
     setAccountOpen(false);
     setLinkLoginOpen(false);
     setAdFree(false);
@@ -780,6 +789,24 @@ function Root() {
     let active = true;
     const open = (url: string | null) => {
       if (!active || handleFolderLink(url)) return;
+      // 위젯의 '담기'·'캡처' 버튼(#52). 로그인 전이면 상태만 남겨 두고, 로그인 뒤에 이어서 연다.
+      const quick = parseQuickCaptureDeepLink(url);
+      if (quick) {
+        setShareMapOpen(false);
+        setSharedSlug(null);
+        setSharedFolderCode(null);
+        setSelected(null);
+        setTab('home');
+        if (quick.kind === 'capture') {
+          setCaptureOpen(true);
+        } else if (quick.text) {
+          setQuickCapture(quick);
+        } else {
+          setAddSearchQuery(null);
+          setPasteOpen(true);
+        }
+        return;
+      }
       const parsed = parseCollectionDeepLink(url);
       if (!parsed) return;
       setSharedFolderCode(null);
@@ -838,6 +865,35 @@ function Root() {
       subscription.remove();
     };
   }, [handleFolderLink, pendingOAuth, storage]);
+
+  // 위젯·퀵캡처 딥링크(#52): 위젯이 넘긴 링크·문장을 담기 흐름으로 넘긴다.
+  const [quickCapture, setQuickCapture] = useState<{ kind: 'link' | 'capture'; text: string | null } | null>(null);
+  // 위젯이 함께 넘긴 링크·문장: 로그인된 상태에서 담기 시트를 닫고 바로 추출을 시작한다.
+  useEffect(() => {
+    if (!signedIn || !quickCapture) return;
+    const text = quickCapture.text;
+    setQuickCapture(null);
+    if (!text) return;
+    setPasteOpen(false);
+    setSelected(null);
+    void share.openPayload(parseSharedIntent({ text, webUrl: text }));
+    // share 는 매 렌더 새 객체라 의존성에 넣지 않는다(리스너 중복 등록 방지).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [quickCapture, signedIn]);
+
+  // 위젯 데이터(#52): 저장·삭제·로그인 때마다 최근 4곳·개수를 다시 써 둔다. 위젯이 없으면 저장만.
+  useEffect(() => {
+    if (!sessionReady) return;
+    const visited = basePlaces.places.filter((place) => place.visited ?? place.status === 'visited').length;
+    void syncWidgetSnapshot({
+      baseUrl: api.baseUrl,
+      ownerId,
+      places: basePlaces.places,
+      total: basePlaces.matched ?? basePlaces.places.length,
+      visited,
+      signature: String(revision),
+    }).catch(() => undefined);
+  }, [api.baseUrl, basePlaces.matched, basePlaces.places, ownerId, revision, sessionReady]);
 
   // 초대 링크(pinmap://party/{code}?ref=PN-AB3K, https://…/join?ref=…)는 로그인 전에 잡아 둔다.
   useEffect(() => {
@@ -1449,7 +1505,7 @@ function Root() {
                 <View style={[styles.tabIcon, on && styles.tabIconOn]}>
                   <Ionicons name={on ? item.activeIcon : item.icon} size={21} color={on ? colors.accentDark : colors.inkFaint} />
                 </View>
-                <Text style={[styles.tabLabel, on ? styles.tabLabelOn : null]}>{item.label}</Text>
+                <Text kind="tight" style={[styles.tabLabel, on ? styles.tabLabelOn : null]}>{item.label}</Text>
               </PressableScale>
             );
           })}
@@ -1464,7 +1520,7 @@ function Root() {
             <View style={styles.addTabIcon}>
               <Ionicons name="add" size={26} color={colors.onPrimary} />
             </View>
-            <Text style={styles.addTabLabel}>담기</Text>
+            <Text kind="tight" style={styles.addTabLabel}>담기</Text>
           </PressableScale>
         </View>
       ) : null}
@@ -1609,16 +1665,24 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <ShareIntentProvider>
-        <MotionSettingsProvider>
-          <StatusBar style="dark" />
-          <Root />
-        </MotionSettingsProvider>
+        <ThemeProvider>
+          <MotionSettingsProvider>
+            <ThemedStatusBar />
+            <Root />
+          </MotionSettingsProvider>
+        </ThemeProvider>
       </ShareIntentProvider>
     </SafeAreaProvider>
   );
 }
 
-const styles = StyleSheet.create({
+/** 밝기 설정에 맞춰 상태 표시줄 글자를 뒤집는다(밤에는 밝은 글자). */
+function ThemedStatusBar() {
+  const { scheme } = useTheme();
+  return <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />;
+}
+
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   analysisOverlay: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: colors.bg },
   hiddenScreen: { display: 'none' },
   root: { flex: 1, backgroundColor: colors.bg },

@@ -1,16 +1,29 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Linking, StyleSheet, Text, View } from 'react-native';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, Linking, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
 import type { Camera, NaverMapViewRef } from '@mj-studio/react-native-naver-map';
 import { naverBounds, useNaverMap, type MapRegion } from './useNaverMap';
 import * as Location from 'expo-location';
 import { Ionicons } from '@expo/vector-icons';
 
 import type { MapSymbolTap, Place, PlacePhoto } from '../api/types';
-import { colors, radius, shadow, spacing, typography } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
+import { folderColorValue, radius, shadow, spacing, typography } from '../theme';
 import { useMotionSettings } from '../hooks/useMotionSettings';
-import { clusterLabel, clusterPins, clusterZoomRegion, fitRegionToPoints, type PinCluster, type PinPoint } from '../utils/mapCluster';
+import {
+  cullPins,
+  clusterLabel,
+  clusterPins,
+  clusterZoomRegion,
+  fitRegionToPoints,
+  pinMarkerKey,
+  type MapBounds,
+  type MapScreenSize,
+  type PinCluster,
+  type PinPoint,
+} from '../utils/mapCluster';
 import { MapPin } from './MapPin';
-import { folderColorValue } from '../theme';
+import { MapSkeleton } from './MapSkeleton';
 import { pinDisplayFor, photoPinIds, type PinDisplay } from '../utils/photoPins';
 import { PHOTO_THUMB_WIDTH, photoUri, primaryPhoto } from '../utils/photos';
 import { PressableScale } from './PressableScale';
@@ -83,13 +96,14 @@ export interface PlaceMapProps<T extends MapPinPlace = Place> {
   autoFitKey?: string;
 }
 
-function PinMarker<T extends MapPinPlace>({
+function PinMarkerInner<T extends MapPinPlace>({
   Marker,
   place,
   active,
   dimmed,
   mode,
   photo,
+  colors,
   onSelect,
 }: {
   Marker: MarkerComponent;
@@ -100,6 +114,7 @@ function PinMarker<T extends MapPinPlace>({
   mode: PinDisplay;
   /** 사진 핀일 때 쓸 대표 사진의 절대 주소. */
   photo: string | null;
+  colors: ThemeColors;
   onSelect: (place: T) => void;
 }) {
   const size = MARKER_SIZES[mode];
@@ -110,7 +125,7 @@ function PinMarker<T extends MapPinPlace>({
       width={size.width}
       height={size.height}
       // 멀리서(점)는 이름표를 숨겨 지도를 깔끔하게 두고, 선택한 핀만 이름을 보여 준다.
-      caption={{ text: mode === 'dot' && !active ? '' : place.name, align: 'Top', color: active ? colors.accentDark : colors.ink, haloColor: colors.white, textSize: active ? 13 : 11, requestedWidth: 110, offset: 3 }}
+      caption={{ text: mode === 'dot' && !active ? '' : place.name, align: 'Top', color: active ? colors.accentDark : colors.ink, haloColor: colors.surface, textSize: active ? 13 : 11, requestedWidth: 110, offset: 3 }}
       isHideCollidedCaptions={!active}
       zIndex={active ? 10 : 0}
       anchor={{ x: 0.5, y: 1 }}
@@ -133,10 +148,16 @@ function PinMarker<T extends MapPinPlace>({
   );
 }
 
+/**
+ * 핀 하나. `memo` 로 감싸 지도가 다시 그려질 때 데이터·표시 단계가 같은 핀은 건드리지 않는다(#33).
+ * 선택(active)만 바뀌면 네이티브 마커 prop 으로 반영되고 재마운트하지 않는다.
+ */
+const PinMarker = memo(PinMarkerInner) as typeof PinMarkerInner;
+
 /** 가까이 모인 핀을 대신하는 숫자 배지(`+3`). 누르면 그 일대로 당겨 본다. */
 type MarkerComponent = NonNullable<ReturnType<typeof useNaverMap>>['NaverMapMarkerOverlay'];
 
-function ClusterMarker({ Marker, cluster, onPress }: { Marker: MarkerComponent; cluster: PinCluster; onPress: () => void }) {
+function ClusterMarkerInner({ Marker, cluster, colors, onPress }: { Marker: MarkerComponent; cluster: PinCluster; colors: ThemeColors; onPress: () => void }) {
   return (
     <Marker
       latitude={cluster.latitude}
@@ -147,13 +168,14 @@ function ClusterMarker({ Marker, cluster, onPress }: { Marker: MarkerComponent; 
       onTap={onPress}
     >
       <View collapsable={false} style={styles.clusterSnapshot}>
-        <View style={styles.cluster}>
-          <Text style={styles.clusterText}>{clusterLabel(cluster.count)}</Text>
+        <View style={[styles.cluster, { backgroundColor: colors.primary, borderColor: colors.surface }]}>
+          <Text style={[styles.clusterText, { color: colors.onPrimary }]}>{clusterLabel(cluster.count)}</Text>
         </View>
       </View>
     </Marker>
   );
 }
+const ClusterMarker = memo(ClusterMarkerInner);
 
 /**
  * 네이버 지도를 열 수 없으면 도식 지도에 저장 핀을 표시한다.
@@ -164,7 +186,9 @@ function ClusterMarker({ Marker, cluster, onPress }: { Marker: MarkerComponent; 
  * - 네이버 지도에는 이름과 업종 핀을 표시한다. 멀리서는 폴더 색 점만, 확대하면
  *   대표 사진이 있는 곳은 둥근 사진 썸네일(포토 핀)로 바뀐다.
  * - 멀리서 보면 가까운 핀을 `+N` 배지로 묶고, 누르면 그 일대로 부드럽게 줌인한다.
- * - 핀을 누르면 그 위치로 지도가 부드럽게 이동한다(선택 핀은 배지에 숨기지 않는다).
+ * - 클러스터 반경은 **화면 픽셀** 기준이다(#34). 가로로 넓은 기기·가로 화면에서도 겹치지 않는다.
+ * - 지도에 그리는 핀은 지금 보이는 영역 근처만이다(#33). 5,000곳을 저장해도 그릴 핀 수가 일정하다.
+ * - 지도가 처음 열리는 동안에는 흰 화면 대신 지도 스켈레톤을 보여 준다(#40).
  */
 export function PlaceMap<T extends MapPinPlace>({
   places,
@@ -186,6 +210,7 @@ export function PlaceMap<T extends MapPinPlace>({
   photoBaseUrl = '',
   autoFitKey,
 }: PlaceMapProps<T>) {
+  const colors = useThemeColors();
   const mapRef = useRef<NaverMapViewRef | null>(null);
   const [initialCamera] = useState(rememberedCamera);
   // 동작 줄이기·사용자 토글이 켜져 있으면 지도 이동은 애니메이션 없이 즉시 끝낸다.
@@ -201,7 +226,14 @@ export function PlaceMap<T extends MapPinPlace>({
   const watch = useRef<Location.LocationSubscription | null>(null);
   /** 화면을 떠났는지. 늦게 도착한 위치 구독을 바로 해지하는 데 쓴다. */
   const gone = useRef(false);
-  const [viewport, setViewport] = useState({ latitudeDelta: SEOUL.latitudeDelta, longitudeDelta: SEOUL.longitudeDelta });
+  /** 지도가 그려지는 화면 크기(px). 픽셀 클러스터링(#34)과 컬링에 쓴다. */
+  const [mapSize, setMapSize] = useState<MapScreenSize>({ width: 0, height: 0 });
+  const [viewport, setViewport] = useState({
+    latitude: SEOUL.latitude,
+    longitude: SEOUL.longitude,
+    latitudeDelta: SEOUL.latitudeDelta,
+    longitudeDelta: SEOUL.longitudeDelta,
+  });
 
   const points = useMemo<PinPoint[]>(
     () => pinned.map((place) => ({ id: place.id, latitude: place.lat as number, longitude: place.lng as number })),
@@ -227,9 +259,34 @@ export function PlaceMap<T extends MapPinPlace>({
     return fitRegionToPoints(points, { padding: 1.6, minDelta: 0.02 }) ?? SEOUL;
   }, [points]);
 
+  /** 지금 보이는 영역(+여백). 아직 카메라를 못 받았으면 범위에서 계산한다. */
+  const bounds = useMemo<MapBounds | null>(() => {
+    const { latitude, longitude, latitudeDelta, longitudeDelta } = viewport;
+    if (![latitude, longitude, latitudeDelta, longitudeDelta].every((value) => Number.isFinite(value))) return null;
+    if (latitudeDelta <= 0 || longitudeDelta <= 0) return null;
+    return {
+      west: Math.max(-180, longitude - longitudeDelta / 2),
+      south: Math.max(-90, latitude - latitudeDelta / 2),
+      east: Math.min(180, longitude + longitudeDelta / 2),
+      north: Math.min(90, latitude + latitudeDelta / 2),
+    };
+  }, [viewport]);
+
+  // 지도에 그릴 핀: 화면 근처만(#33). 선택 핀은 밖이어도 남긴다.
+  const visiblePoints = useMemo(
+    () => cullPins(points, bounds, { keepIds: [selectedId] }),
+    [bounds, points, selectedId],
+  );
+
   const clustered = useMemo(
-    () => clusterPins(points, { latitudeDelta: viewport.latitudeDelta, focusId: selectedId }),
-    [points, selectedId, viewport.latitudeDelta],
+    () =>
+      clusterPins(visiblePoints, {
+        latitudeDelta: viewport.latitudeDelta,
+        longitudeDelta: viewport.longitudeDelta,
+        screen: mapSize.width > 0 ? mapSize : null,
+        focusId: selectedId,
+      }),
+    [mapSize, selectedId, viewport.latitudeDelta, viewport.longitudeDelta, visiblePoints],
   );
   const byId = useMemo(() => new Map(pinned.map((place) => [place.id, place])), [pinned]);
   // 사진 핀으로 그릴 장소(대표 사진이 있고, 한 화면 한도 안). 나머지는 아이콘·점 핀.
@@ -398,10 +455,18 @@ export function PlaceMap<T extends MapPinPlace>({
     }
   }, [duration, followMe, locating]);
 
+  const measureMap = useCallback((event: LayoutChangeEvent) => {
+    const { width, height } = event.nativeEvent.layout;
+    if (!(width > 0) || !(height > 0)) return;
+    setMapSize((current) =>
+      Math.abs(current.width - width) < 1 && Math.abs(current.height - height) < 1 ? current : { width, height },
+    );
+  }, []);
+
   if (!naver) {
     return (
-      <View style={styles.wrapper}>
-        <View style={[styles.mapSetupNotice, { bottom: controlsBottom + spacing.md }]} accessibilityRole="alert">
+      <View style={styles.wrapper} onLayout={measureMap}>
+        <View style={[styles.mapSetupNotice, { bottom: controlsBottom + spacing.md, backgroundColor: colors.surface }]} accessibilityRole="alert">
           <Ionicons name="information-circle-outline" size={18} color={colors.inkSoft} />
           <Text style={styles.mapSetupText}>{MAP_SETUP_NOTICE}</Text>
         </View>
@@ -417,7 +482,7 @@ export function PlaceMap<T extends MapPinPlace>({
   }
 
   return (
-    <View style={styles.wrapper}>
+    <View style={styles.wrapper} onLayout={measureMap}>
       <naver.NaverMapView
         locale="ko"
         ref={mapRef}
@@ -444,17 +509,21 @@ export function PlaceMap<T extends MapPinPlace>({
             east: Math.min(180, next.longitude + next.longitudeDelta / 2),
             north: Math.min(90, next.latitude + next.latitudeDelta / 2),
           });
-          setViewport((current) =>
-            Math.abs(current.latitudeDelta - next.latitudeDelta) > 1e-6 ||
-            Math.abs(current.longitudeDelta - next.longitudeDelta) > 1e-6
-              ? { latitudeDelta: next.latitudeDelta, longitudeDelta: next.longitudeDelta }
-              : current,
-          );
+          setViewport((current) => {
+            const same =
+              Math.abs(current.latitude - next.latitude) < 1e-7 &&
+              Math.abs(current.longitude - next.longitude) < 1e-7 &&
+              Math.abs(current.latitudeDelta - next.latitudeDelta) < 1e-6 &&
+              Math.abs(current.longitudeDelta - next.longitudeDelta) < 1e-6;
+            return same
+              ? current
+              : { latitude: next.latitude, longitude: next.longitude, latitudeDelta: next.latitudeDelta, longitudeDelta: next.longitudeDelta };
+          });
         }}
       >
         {searchPin ? <naver.NaverMapMarkerOverlay latitude={searchPin.latitude} longitude={searchPin.longitude}
           width={34} height={PIN_SNAPSHOT_HEIGHT} anchor={{ x: 0.5, y: 1 }} zIndex={11}
-          caption={{ text: searchPin.caption, align: 'Top', color: colors.accentDark, haloColor: colors.white, textSize: 13, requestedWidth: 110, offset: 3 }}>
+          caption={{ text: searchPin.caption, align: 'Top', color: colors.accentDark, haloColor: colors.surface, textSize: 13, requestedWidth: 110, offset: 3 }}>
           <View collapsable={false} style={styles.pinSnapshot}>
             <MapPin label={searchPin.caption} status="before" active showLabel={false} />
           </View>
@@ -467,25 +536,29 @@ export function PlaceMap<T extends MapPinPlace>({
           return (
             <PinMarker
               Marker={naver.NaverMapMarkerOverlay}
-              // 선택·줌 단계가 바뀌면 마커를 새로 그린다(스냅숏을 다시 뜨게 하는 가장 확실한 방법).
-              key={`${place.id}:${mode}:${active ? 'on' : 'off'}:${place.visited ? 'visited' : (place.status ?? 'before')}:${place.folder_color ?? ''}`}
+              // 키는 id·줌 단계·스냅숏 색 데이터만 쓴다. 핀을 눌러 선택만 바뀔 때는 다시 만들지 않는다(#33).
+              key={pinMarkerKey({ id: place.id, mode, visited: place.visited, status: place.status, folderColor: place.folder_color })}
               place={place}
               active={active}
               dimmed={Boolean(selectedId) && !active}
               mode={mode}
               photo={mode === 'photo' ? pinPhoto(place) : null}
+              colors={colors}
               onSelect={onSelect}
             />
           );
         })}
         {clustered.clusters.map((cluster) => (
-          <ClusterMarker Marker={naver.NaverMapMarkerOverlay} key={cluster.id} cluster={cluster} onPress={() => openCluster(cluster)} />
+          <ClusterMarker Marker={naver.NaverMapMarkerOverlay} key={cluster.id} cluster={cluster} colors={colors} onPress={() => openCluster(cluster)} />
         ))}
       </naver.NaverMapView>
 
+      {/* 첫 로딩(#40): 지도가 준비되기 전 흰 화면 대신 지도 스켈레톤. */}
+      <MapSkeleton visible={!mapReady} />
+
       {showMapControls ? <View style={[styles.controls, { bottom: controlsBottom }]} pointerEvents="box-none">
         {notice ? (
-          <View style={styles.notice}>
+          <View style={[styles.notice, { backgroundColor: colors.surface }]}>
             <Text style={styles.noticeText} numberOfLines={2}>
               {notice}
             </Text>
@@ -495,7 +568,7 @@ export function PlaceMap<T extends MapPinPlace>({
           accessibilityRole="button"
           accessibilityLabel="전체 핀 보기"
           onPress={fitAll}
-          style={styles.control}
+          style={[styles.control, { backgroundColor: colors.surface }]}
         >
           <Ionicons name="scan-outline" size={19} color={colors.ink} />
         </PressableScale>
@@ -506,7 +579,7 @@ export function PlaceMap<T extends MapPinPlace>({
             accessibilityLabel={pickingPoint ? '지점 고르기 취소' : '지도에서 지점 골라 저장'}
             accessibilityState={{ selected: pickingPoint }}
             onPress={onPickPoint}
-            style={[styles.control, pickingPoint ? styles.controlPick : null]}
+            style={[styles.control, { backgroundColor: colors.surface }, pickingPoint ? styles.controlPick : null]}
           >
             <Ionicons name={pickingPoint ? 'close' : 'pin-outline'} size={19} color={pickingPoint ? colors.onPrimary : colors.ink} />
           </PressableScale>
@@ -516,7 +589,7 @@ export function PlaceMap<T extends MapPinPlace>({
           accessibilityLabel={here ? '내 위치로 이동(지도에 현재 위치 표시 중)' : '내 위치로 이동'}
           accessibilityState={{ busy: locating, selected: Boolean(here) }}
           onPress={() => void goToMe()}
-          style={[styles.control, here ? styles.controlActive : null]}
+          style={[styles.control, { backgroundColor: colors.surface }, here ? styles.controlActive : null]}
         >
           {locating ? (
             <ActivityIndicator size="small" color={colors.ink} />
@@ -532,14 +605,13 @@ export function PlaceMap<T extends MapPinPlace>({
 const styles = StyleSheet.create({
   wrapper: { flex: 1, borderRadius: radius.lg, overflow: 'hidden' },
   map: { flex: 1 },
-  mapSetupNotice: { position: 'absolute', zIndex: 2, left: spacing.md, right: spacing.md, flexDirection: 'row', gap: 6, padding: spacing.md, borderRadius: radius.md, backgroundColor: colors.surface, ...shadow.card },
-  mapSetupText: { ...typography.small, color: colors.inkSoft, flex: 1, lineHeight: 20 },
+  mapSetupNotice: { position: 'absolute', zIndex: 2, left: spacing.md, right: spacing.md, flexDirection: 'row', gap: 6, padding: spacing.md, borderRadius: radius.md, ...shadow.card },
+  mapSetupText: { ...typography.small, color: '#4E5968', flex: 1, lineHeight: 20 },
   controls: { position: 'absolute', right: spacing.screen, alignItems: 'flex-end', gap: spacing.sm },
   control: {
     width: 42,
     height: 42,
     borderRadius: 21,
-    backgroundColor: colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
     ...shadow.card,
@@ -551,18 +623,17 @@ const styles = StyleSheet.create({
   },
   /** 지점 고르기 모드: 버튼을 채워 지금 탭이 저장으로 이어진다는 걸 보인다. */
   controlPick: {
-    backgroundColor: colors.primary,
-    borderColor: colors.primary,
+    backgroundColor: '#191F28',
+    borderColor: '#191F28',
   },
   notice: {
     maxWidth: 220,
     paddingHorizontal: spacing.md,
     paddingVertical: 8,
     borderRadius: radius.md,
-    backgroundColor: colors.surface,
     ...shadow.card,
   },
-  noticeText: { ...typography.micro, color: colors.inkSoft, fontWeight: '400', lineHeight: 16 },
+  noticeText: { ...typography.micro, color: '#4E5968', fontWeight: '400', lineHeight: 16 },
   pinSnapshot: {
     width: 34,
     height: PIN_SNAPSHOT_HEIGHT,
@@ -580,12 +651,10 @@ const styles = StyleSheet.create({
     height: 38,
     paddingHorizontal: 9,
     borderRadius: 19,
-    backgroundColor: colors.ink,
     borderWidth: 2.5,
-    borderColor: colors.white,
     alignItems: 'center',
     justifyContent: 'center',
     ...shadow.floating,
   },
-  clusterText: { ...typography.small, color: colors.white, fontWeight: '800', fontSize: 12 },
+  clusterText: { ...typography.small, fontWeight: '800', fontSize: 12 },
 });

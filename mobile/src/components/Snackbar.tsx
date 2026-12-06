@@ -1,10 +1,14 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { useMemo } from 'react';
+import { StyleSheet, View } from 'react-native';
+import { AppText as Text } from './AppText';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { FadeView } from './FadeView';
 import { PressableScale } from './PressableScale';
-import { colors, radius, shadow, spacing, typography } from '../theme';
+import { radius, shadow, spacing, typography } from '../theme';
+import type { ThemeColors } from '../theme/dark';
+import { useTheme, useThemeColors } from '../hooks/useTheme';
 
 export type SnackbarTone = 'info' | 'success' | 'error';
 
@@ -27,11 +31,11 @@ const ICON: Record<SnackbarTone, keyof typeof Ionicons.glyphMap> = {
   error: 'alert-circle-outline',
 };
 
-const ICON_COLOR: Record<SnackbarTone, string> = {
-  info: colors.peanutDeep,
-  success: colors.mint,
-  error: colors.danger,
-};
+function iconColor(tone: SnackbarTone, colors: ThemeColors): string {
+  if (tone === 'success') return colors.mintDeep;
+  if (tone === 'error') return colors.danger;
+  return colors.peanutDeep;
+}
 
 /**
  * 화면 아래 한 줄 안내(성공·실패·되돌리기).
@@ -49,11 +53,15 @@ export function Snackbar({
   replayKey,
 }: SnackbarProps) {
   const insets = useSafeAreaInsets();
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
+  const { scheme } = useTheme();
   return (
     <View pointerEvents="box-none" style={[styles.wrap, { paddingBottom: insets.bottom + spacing.md + bottomOffset }]}>
-      <FadeView replayKey={replayKey ?? message} rise={10} style={styles.bar}>
-        <Ionicons name={ICON[tone]} size={17} color={ICON_COLOR[tone]} />
-        <Text style={styles.text} numberOfLines={2} accessibilityLiveRegion="polite">
+      <FadeView replayKey={replayKey ?? message} rise={10}
+        style={[styles.bar, scheme === 'dark' ? { backgroundColor: colors.surfaceWarm, borderWidth: 1, borderColor: colors.line } : null]}>
+        <Ionicons name={ICON[tone]} size={17} color={iconColor(tone, colors)} />
+        <Text style={[styles.text, scheme === 'dark' ? { color: colors.ink } : null]} numberOfLines={2} accessibilityLiveRegion="polite">
           {message}
         </Text>
         {actionLabel && onAction ? (
@@ -64,7 +72,7 @@ export function Snackbar({
             hitSlop={8}
             style={styles.action}
           >
-            <Text style={styles.actionText}>{actionLabel}</Text>
+            <Text style={[styles.actionText, scheme === 'dark' ? { color: colors.peanutDeep } : null]}>{actionLabel}</Text>
           </PressableScale>
         ) : null}
       </FadeView>
@@ -72,7 +80,7 @@ export function Snackbar({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   wrap: {
     position: 'absolute',
     left: 0,

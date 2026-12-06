@@ -1,10 +1,13 @@
 import { useState } from 'react';
-import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native';
+import { AppText as Text } from './AppText';
 import { Ionicons } from '@expo/vector-icons';
 
 import type { PlacePhoto } from '../api/types';
 import type { PickedPhoto } from '../services/photoPicker';
+import { AppImage } from './AppImage';
 import { Field } from './Field';
+import { PhotoViewer, type ViewerPhoto } from './PhotoViewer';
 import { PressableScale } from './PressableScale';
 import { colors, radius, spacing, typography } from '../theme';
 import { canAddPhoto, pendingPhotoUri, photoUri } from '../utils/photos';
@@ -57,9 +60,35 @@ export function PhotoMemoField({
   hint = null,
 }: PhotoMemoFieldProps) {
   const [galleryWidth, setGalleryWidth] = useState(0);
+  // 전체화면 사진 보기(#42). 저장된 사진은 원본, 아직 올리지 않은 사진은 기기 사진.
+  const [viewerOpen, setViewerOpen] = useState(false);
+  const [viewerIndex, setViewerIndex] = useState(0);
+  const [viewerPhotos, setViewerPhotos] = useState<ViewerPhoto[]>([]);
   const savedCount = photos.length;
   const addable = canAddPhoto(savedCount, pending.length) && !addDisabled;
   const photoSize = largePhotos && galleryWidth > 0 ? { width: galleryWidth, height: 182 } : styles.largeThumb;
+  const openViewer = (photoId: string) => {
+    const gallery: ViewerPhoto[] = [
+      ...photos.map((photo) => ({
+        id: photo.id,
+        uri: photoUri(baseUrl, photo),
+        caption: photo.caption,
+        kind: photo.kind,
+        created_at: photo.created_at,
+      })),
+      ...pending.map((photo, index) => ({
+        id: `pending-${index}`,
+        uri: pendingPhotoUri(photo),
+        caption: '저장 전 사진',
+        kind: 'place' as const,
+      })),
+    ];
+    const start = gallery.findIndex((photo) => photo.id === photoId);
+    if (start < 0) return;
+    setViewerPhotos(gallery);
+    setViewerIndex(start);
+    setViewerOpen(true);
+  };
 
   return (
     <View style={styles.wrap} onLayout={largePhotos ? (event) => setGalleryWidth(event.nativeEvent.layout.width) : undefined}>
@@ -74,7 +103,8 @@ export function PhotoMemoField({
       {(!largePhotos || savedCount + pending.length > 0) ? <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
         {photos.map((photo) => (
           <View key={photo.id} style={[styles.thumbWrap, largePhotos ? photoSize : null]}>
-            <SavedPhoto uri={photoUri(baseUrl, photo)} label={photo.caption || '장소 사진'} large={largePhotos} />
+            <SavedPhoto uri={photoUri(baseUrl, photo)} label={photo.caption || '장소 사진'} large={largePhotos}
+              seed={photo.id} onOpen={() => openViewer(photo.id)} />
             {onRemoveSaved ? (
               <PressableScale
                 accessibilityRole="button"
@@ -91,7 +121,10 @@ export function PhotoMemoField({
         ))}
         {pending.map((photo, index) => (
           <View key={`pending-${index}`} style={styles.thumbWrap}>
-            <Image source={{ uri: pendingPhotoUri(photo) }} style={styles.thumb} accessibilityLabel="올릴 사진" />
+            <PressableScale accessibilityRole="button" accessibilityLabel="올릴 사진 크게 보기"
+              onPress={() => openViewer(`pending-${index}`)} containerStyle={StyleSheet.absoluteFill}>
+              <AppImage uri={pendingPhotoUri(photo)} style={styles.thumb} tintSeed={`pending-${index}`} accessibilityLabel="올릴 사진" />
+            </PressableScale>
             <Text style={styles.pendingBadge}>저장 전</Text>
             {onRemovePending ? (
               <PressableScale
@@ -126,6 +159,14 @@ export function PhotoMemoField({
         ) : null}
       </ScrollView> : null}
 
+      <PhotoViewer
+        visible={viewerOpen}
+        photos={viewerPhotos}
+        initialIndex={viewerIndex}
+        onClose={() => setViewerOpen(false)}
+        filePrefix="ttangkong-photo"
+      />
+
       {showNote ? (
         <Field
           label="한줄 메모"
@@ -143,15 +184,15 @@ export function PhotoMemoField({
   );
 }
 
-function SavedPhoto({ uri, label, large }: { uri: string; label: string; large: boolean }) {
-  const [failedUri, setFailedUri] = useState<string | null>(null);
-  const style = [styles.thumb, large && styles.fillPhoto];
-  return failedUri === uri ? (
-    <PressableScale accessibilityRole="button" onPress={() => setFailedUri(null)} style={[style, styles.photoFallback]}>
-      <Ionicons name="reload" size={17} color={colors.inkSoft} />
-      <Text style={styles.addText}>사진 다시 불러오기</Text>
+function SavedPhoto({ uri, label, large, seed, onOpen }: {
+  uri: string; label: string; large: boolean; seed: string; onOpen: () => void;
+}) {
+  return (
+    <PressableScale accessibilityRole="button" accessibilityLabel={`${label} 크게 보기`} onPress={onOpen}
+      containerStyle={StyleSheet.absoluteFill}>
+      <AppImage uri={uri} style={[styles.thumb, large && styles.fillPhoto]} tintSeed={seed} accessibilityLabel={label} />
     </PressableScale>
-  ) : <Image source={{ uri }} style={style} accessibilityLabel={label} onError={() => setFailedUri(uri)} />;
+  );
 }
 
 const styles = StyleSheet.create({

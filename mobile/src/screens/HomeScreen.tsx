@@ -4,7 +4,6 @@ import {
   Alert,
   Animated,
   FlatList,
-  Image,
   Keyboard,
   Linking,
   PanResponder,
@@ -13,13 +12,13 @@ import {
   Platform,
   Share,
   StyleSheet,
-  Text,
   TextInput,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   useWindowDimensions,
   View,
 } from 'react-native';
+import { AppText as Text } from '../components/AppText';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
@@ -31,6 +30,8 @@ import { categoryIcon, PlaceCard } from '../components/PlaceCard';
 import { Button } from '../components/Button';
 import { OpeningHoursBadge } from '../components/OpeningHoursBadge';
 import { PlaceMap } from '../components/PlaceMap';
+import { AppImage } from '../components/AppImage';
+import { PhotoViewer, type ViewerPhoto } from '../components/PhotoViewer';
 import { PlacePreviewSheet } from '../components/PlacePreviewSheet';
 import { PressableScale } from '../components/PressableScale';
 import { FadeView } from '../components/FadeView';
@@ -56,7 +57,9 @@ import { useAndroidBack } from '../hooks/useAndroidBack';
 import { useConfirmedPlacePhone } from '../hooks/useConfirmedPlacePhone';
 import { useMotionSettings } from '../hooks/useMotionSettings';
 import { useVenueMenu } from '../hooks/useVenueMenu';
-import { colors, folderColorValue, layout, radius, shadow, spacing, touchSize, typography } from '../theme';
+import { folderColorValue, layout, radius, shadow, spacing, touchSize, typography } from '../theme';
+import type { ThemeColors } from '../theme/dark';
+import { useThemeColors } from '../hooks/useTheme';
 import { naverPlaceLink, openRouteLink, routeLinksFor } from '../utils/mapLinks';
 import { formatPrice, pricedVenueMenus } from '../utils/shareInput';
 import { openWithRouteProvider, rememberRouteProvider, type RouteProvider } from '../services/routePreference';
@@ -191,6 +194,8 @@ export function HomeScreen({
   onFiltersChange,
 }: HomeScreenProps) {
   const insets = useSafeAreaInsets();
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const { height: screenHeight, width: screenWidth } = useWindowDimensions();
   const gutter = screenWidth < layout.narrowWidth ? spacing.md : spacing.screen;
   const mapInset = Math.max(gutter, (screenWidth - layout.contentMaxWidth) / 2);
@@ -1219,7 +1224,7 @@ export function HomeScreen({
                 </View>
                 <PressableScale accessibilityRole="button" accessibilityLabel="안 간 곳 보기"
                   onPress={() => { setStatus('before'); dismissReminder(); }} style={styles.smartAction}>
-                  <Text style={styles.smartActionText}>안 간 곳 보기</Text>
+                  <Text kind="tight" style={styles.smartActionText}>안 간 곳 보기</Text>
                 </PressableScale>
                 <PressableScale accessibilityRole="button" accessibilityLabel="이 안내 닫기" onPress={dismissReminder} style={styles.smartClose}>
                   <Ionicons name="close" size={14} color={colors.inkFaint} />
@@ -1295,7 +1300,7 @@ export function HomeScreen({
               </View>
               <PressableScale accessibilityRole="button" accessibilityLabel="안 간 곳 보기"
                 onPress={() => { setStatus('before'); setSavedFolderOpen(true); dismissReminder(); }} style={styles.smartAction}>
-                <Text style={styles.smartActionText}>안 간 곳 보기</Text>
+                <Text kind="tight" style={styles.smartActionText}>안 간 곳 보기</Text>
               </PressableScale>
               <PressableScale accessibilityRole="button" accessibilityLabel="이 안내 닫기" onPress={dismissReminder} style={styles.smartClose}>
                 <Ionicons name="close" size={14} color={colors.inkFaint} />
@@ -1670,33 +1675,33 @@ export function HomeScreen({
           <PressableScale accessibilityRole="button" accessibilityLabel={sheetToggleLabel(sheet)}
             onPress={toggleSheet} style={styles.sheetTitleWrap}>
             <Text style={styles.sheetTitle}>{showMapSearch ? '장소 검색' : '담은 곳'}</Text>
-            {!showMapSearch ? <Text style={styles.sheetCount}>{places.length}</Text> : null}
+            {!showMapSearch ? <Text kind="tight" style={styles.sheetCount}>{places.length}</Text> : null}
             {showMapSearch && resolvedPublicSearch && searchText.length > 1 ? (
-              <Text style={styles.sheetCount}>{newSearchItems?.length ?? 0}</Text>
+              <Text kind="tight" style={styles.sheetCount}>{newSearchItems?.length ?? 0}</Text>
             ) : null}
             <Ionicons name={expanded ? 'chevron-down' : 'chevron-up'} size={16} color={colors.inkFaint} />
           </PressableScale>
           {!showMapSearch ? <View style={styles.sheetActions}>
             <PressableScale accessibilityRole="button" accessibilityLabel="정렬 바꾸기" onPress={() => setSortOpen(true)} style={styles.mapUtility}>
               <Ionicons name="swap-vertical-outline" size={16} color={sort !== 'recent' ? colors.accentDark : colors.inkFaint} />
-              <Text style={[styles.savedUtilityText, sort !== 'recent' && styles.chipTextOn]} numberOfLines={1}>{SORT_LABELS[sort]}</Text>
+              <Text kind="tight" style={[styles.savedUtilityText, sort !== 'recent' && styles.chipTextOn]} numberOfLines={1}>{SORT_LABELS[sort]}</Text>
             </PressableScale>
             <PressableScale accessibilityRole="button" accessibilityState={{ expanded: mapFoldersOpen }}
               onPress={() => { setMapFoldersOpen(!mapFoldersOpen); if (!mapFoldersOpen) changeSheet('open'); }} style={styles.mapUtility}>
               <Ionicons name="folder-outline" size={16} color={folderId ? colors.accentDark : colors.inkFaint} />
-              <Text style={[styles.savedUtilityText, folderId && styles.chipTextOn]} numberOfLines={1}>{folders.find((item) => item.id === folderId)?.title ?? '폴더'}</Text>
+              <Text kind="tight" style={[styles.savedUtilityText, folderId && styles.chipTextOn]} numberOfLines={1}>{folders.find((item) => item.id === folderId)?.title ?? '폴더'}</Text>
             </PressableScale>
             <PressableScale accessibilityRole="button" accessibilityLabel="이 주변 저장 장소 보기" onPress={openNearby} style={styles.mapUtility}>
               <Ionicons name="navigate-circle-outline" size={16} color={colors.inkFaint} />
-              <Text style={styles.savedUtilityText}>주변</Text>
+              <Text kind="tight" style={styles.savedUtilityText}>주변</Text>
             </PressableScale>
             <PressableScale accessibilityRole="button" accessibilityLabel="함께 고르기" onPress={onOpenParty} style={styles.mapUtility}>
               <Ionicons name="people-outline" size={16} color={colors.inkFaint} />
-              <Text style={styles.savedUtilityText}>함께</Text>
+              <Text kind="tight" style={styles.savedUtilityText}>함께</Text>
             </PressableScale>
             <PressableScale accessibilityRole="button" onPress={onOpenExplore} style={styles.mapUtility}>
               <Ionicons name="compass-outline" size={16} color={colors.inkFaint} />
-              <Text style={styles.savedUtilityText}>둘러보기</Text>
+              <Text kind="tight" style={styles.savedUtilityText}>둘러보기</Text>
             </PressableScale>
           </View> : null}
         </View>
@@ -1804,7 +1809,7 @@ export function HomeScreen({
                       <Text style={styles.resultName} numberOfLines={1}>{place.name}</Text>
                       <Text style={styles.resultMeta} numberOfLines={1}>{[place.region, place.category].filter(Boolean).join(' · ')}</Text>
                     </View>
-                    <Text style={styles.resultSaved}>저장됨</Text>
+                    <Text kind="tight" style={styles.resultSaved}>저장됨</Text>
                     <Ionicons name="chevron-forward" size={16} color={colors.inkSoft} />
                   </PressableScale>
                 )) : <Text style={styles.feedHint}>{placesError ? '저장한 장소를 불러오지 못했어요.' : '저장한 곳에서 찾지 못했어요.'}</Text>}
@@ -1814,7 +1819,7 @@ export function HomeScreen({
                     onPress={() => { hapticLight('select'); setShowAllMatches(!showAllMatches); }}
                     hitSlop={{ top: 6, bottom: 6 }}
                     style={styles.moreMatches}>
-                    <Text style={styles.moreMatchesText}>
+                    <Text kind="tight" style={styles.moreMatchesText}>
                       {showAllMatches ? '접기' : `내 지도에서 ${fetched.length - 3}곳 더 보기`}
                     </Text>
                     <Ionicons name={showAllMatches ? 'chevron-up' : 'chevron-down'} size={14} color={colors.accentDark} />
@@ -1897,23 +1902,40 @@ export function HomeScreen({
             </PressableScale>
           </View>
         ) : expanded ? (
-          <ScrollView keyboardShouldPersistTaps="handled" style={styles.listScroll} contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false}
-            refreshControl={<RefreshControl refreshing={loading && places.length > 0} onRefresh={reload} />}>
-            {loading && places.length > 0 && !error ? (
-              <Text style={styles.syncNote} accessibilityLiveRegion="polite">새로 고치는 중이에요</Text>
-            ) : null}
-            {searchText && !loading && !error ? (
-              <FadeView rise={2}>
-                <Text accessibilityLiveRegion="polite" style={styles.footerNote}>검색 결과 {places.length}곳</Text>
-              </FadeView>
-            ) : null}
-            {places.map((place) => (
-              <PlaceCard key={place.id} place={place} baseUrl={api.baseUrl} onPress={() => openSavedPreview(place)} />
-            ))}
-            {unpinned.length > 0 ? (
+          // 큰 목록은 FlatList 로 그린다(#33): 5,000곳을 저장해도 화면에 보이는 카드만 만든다.
+          <FlatList
+            key="map-places"
+            data={places}
+            keyExtractor={(place) => place.id}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            style={styles.listScroll}
+            contentContainerStyle={styles.listContent}
+            showsVerticalScrollIndicator={false}
+            refreshControl={<RefreshControl refreshing={loading && places.length > 0} onRefresh={reload} />}
+            initialNumToRender={6}
+            maxToRenderPerBatch={6}
+            windowSize={7}
+            removeClippedSubviews={Platform.OS === 'android'}
+            ListHeaderComponent={
+              <>
+                {loading && places.length > 0 && !error ? (
+                  <Text style={styles.syncNote} accessibilityLiveRegion="polite">새로 고치는 중이에요</Text>
+                ) : null}
+                {searchText && !loading && !error ? (
+                  <FadeView rise={2}>
+                    <Text accessibilityLiveRegion="polite" style={styles.footerNote}>검색 결과 {places.length}곳</Text>
+                  </FadeView>
+                ) : null}
+              </>
+            }
+            ListFooterComponent={unpinned.length > 0 ? (
               <Text style={styles.footerNote}>좌표가 없는 {unpinned.length}곳은 목록에만 보여요.</Text>
-            ) : null}
-          </ScrollView>
+            ) : undefined}
+            renderItem={({ item: place }) => (
+              <PlaceCard place={place} baseUrl={api.baseUrl} onPress={() => openSavedPreview(place)} />
+            )}
+          />
         ) : (
           <View style={styles.peekRow}>
             {places.slice(0, 2).map((place, index) => (
@@ -1988,9 +2010,17 @@ export function HomeScreen({
 }
 
 function PeekPlaceImage({ place, baseUrl }: { place: Place; baseUrl: string }) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const photo = primaryPhoto(place.photos);
   if (photo && baseUrl) {
-    return <Image source={{ uri: photoUri(baseUrl, photo, { width: PHOTO_THUMB_WIDTH }) }} style={styles.peekPhoto} accessible={false} />;
+    return (
+      <AppImage
+        uri={photoUri(baseUrl, photo, { width: PHOTO_THUMB_WIDTH })}
+        style={styles.peekPhoto}
+        tintSeed={photo.id ?? place.id}
+      />
+    );
   }
   return (
     <View style={styles.peekMark}>
@@ -2006,6 +2036,8 @@ function PreviewHeader({ name, subtitle, expanded, saved, page, onPrev, onNext, 
   onPrev?: () => void; onNext?: () => void;
   onToggle?: () => void; onClose: () => void;
 }) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const pager = page && page.total > 1 ? page : null;
   const heading = <View style={styles.previewBody} accessibilityLiveRegion={onToggle ? 'none' : 'polite'}>
     <View style={styles.previewNameRow}>
@@ -2042,6 +2074,8 @@ function PreviewHeader({ name, subtitle, expanded, saved, page, onPrev, onNext, 
 }
 
 function PreviewMenus({ menus }: { menus: MenuItem[] }) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const priced = pricedVenueMenus(menus);
   if (!priced.length) return null;
   return (
@@ -2058,6 +2092,8 @@ function PreviewMenus({ menus }: { menus: MenuItem[] }) {
 }
 
 function PreviewPhone({ phone }: { phone: string }) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   return (
     <PressableScale accessibilityRole="link" accessibilityLabel={`${phone} 전화 걸기`}
       onPress={() => void Linking.openURL(`tel:${phone.replace(/[^+0-9]/g, '')}`).catch(() => showToast('전화 앱을 열지 못했어요.', { tone: 'error' }))}
@@ -2070,6 +2106,8 @@ function PreviewPhone({ phone }: { phone: string }) {
 }
 
 function PreviewNaverLink({ place }: { place: Parameters<typeof naverPlaceLink>[0] }) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const food = place.category != null && ['맛집', '카페', '술집'].includes(place.category);
   return (
     <PressableScale accessibilityRole="link" onPress={() => void openRouteLink(naverPlaceLink(place, food ? 'menu' : 'home'), Linking)
@@ -2084,6 +2122,8 @@ function PreviewNaverLink({ place }: { place: Parameters<typeof naverPlaceLink>[
 function MapSymbolCard({ api, place, tap }: {
   api: ApiClient; place: NonNullable<MapSymbolResult['place']>; tap: MapSymbolTap;
 }) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const venueMenu = useVenueMenu(api, place, tap);
   const category = place.provider_category?.split('>').at(-1)?.trim();
   return (
@@ -2109,14 +2149,24 @@ function PinPreviewCard({
   onDetail: () => void;
   onFolders: () => void;
 }) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const { height, width } = useWindowDimensions();
   const [galleryWidth, setGalleryWidth] = useState(0);
   const [galleryPage, setGalleryPage] = useState(0);
   const gallery = useRef<ComponentRef<typeof ScrollView>>(null);
   const { animated: motionOn } = useMotionSettings();
-  const [failedPhotos, setFailedPhotos] = useState<Set<string>>(new Set());
-  const photos = (place.photos ?? []).map((photo) => ({ ...photo, uri: photoUri(api.baseUrl, photo, { width: PHOTO_CARD_WIDTH }) }))
-    .filter((photo) => !failedPhotos.has(photo.uri));
+  // 전체화면 사진 보기(#42): 카드 사진을 누르면 원본으로 연다.
+  const [viewerOpen, setViewerOpen] = useState(false);
+  const [viewerIndex, setViewerIndex] = useState(0);
+  const photos = (place.photos ?? []).map((photo) => ({ ...photo, uri: photoUri(api.baseUrl, photo, { width: PHOTO_CARD_WIDTH }) }));
+  const viewerPhotos: ViewerPhoto[] = photos.map((photo) => ({
+    id: photo.id,
+    uri: photoUri(api.baseUrl, photo),
+    caption: photo.caption,
+    kind: photo.kind,
+    created_at: photo.created_at,
+  }));
   const heroHeight = Math.min(216, Math.round(width * 0.56), Math.max(114, Math.round(height * 0.25)));
   const slideWidth = galleryWidth || width - spacing.md * 2;
   const currentPage = Math.min(Math.max(0, photos.length - 1), Math.max(0, galleryPage));
@@ -2137,10 +2187,19 @@ function PinPreviewCard({
             onScroll={readGalleryPage} onMomentumScrollEnd={readGalleryPage}
             scrollEventThrottle={32}>
             {photos.map((photo, index) => (
-              <Image key={photo.id} source={{ uri: photo.uri }}
-                style={[styles.previewPhoto, { width: slideWidth }]}
-                onError={() => setFailedPhotos((current) => new Set(current).add(photo.uri))}
-                accessibilityLabel={photo.caption || `${place.name} 사진 ${index + 1}`} />
+              <PressableScale key={photo.id} accessibilityRole="button"
+                accessibilityLabel={`${photo.caption || `${place.name} 사진 ${index + 1}`}, 크게 보기`}
+                onPress={() => { setViewerIndex(index); setViewerOpen(true); }}
+                containerStyle={{ width: slideWidth, height: '100%' }}>
+                <AppImage uri={photo.uri}
+                  style={[styles.previewPhoto, { width: slideWidth }]}
+                  tintSeed={photo.id}
+                  contentFit="cover"
+                  fallback={<View style={[styles.previewPhoto, { width: slideWidth }, styles.previewPhotoFailed]}>
+                    <Ionicons name="image-outline" size={22} color={colors.inkFaint} />
+                  </View>}
+                />
+              </PressableScale>
             ))}
           </ScrollView>
           {photos.length > 1 ? (
@@ -2152,13 +2211,20 @@ function PinPreviewCard({
                 gallery.current?.scrollTo({ x: next * slideWidth, animated: motionOn });
               }}>
               <Ionicons name="images-outline" size={13} color={colors.white} />
-              <Text style={styles.galleryCountText}>{currentPage + 1} / {photos.length}</Text>
+              <Text kind="tight" style={styles.galleryCountText}>{currentPage + 1} / {photos.length}</Text>
             </PressableScale>
           ) : null}
         </View>
       ) : place.address && !place.is_sample ? (
         <VenuePhoto key={JSON.stringify([place.name, place.address])} api={api} placeId={place.id} />
       ) : null}
+      <PhotoViewer
+        visible={viewerOpen}
+        photos={viewerPhotos}
+        initialIndex={viewerIndex}
+        onClose={() => setViewerOpen(false)}
+        filePrefix="ttangkong-place"
+      />
       <View style={styles.previewDetails}>
           {!place.is_sample ? <OpeningHoursBadge api={api} placeId={place.id} /> : null}
           <PreviewMenus menus={venueMenu?.menus ?? place.menus ?? []} />
@@ -2178,7 +2244,7 @@ function PinPreviewCard({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   feed: { flex: 1, backgroundColor: colors.surface },
   feedHeader: { width: '100%', maxWidth: layout.contentMaxWidth, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 56 },
   feedBrand: { ...typography.title, color: colors.ink },
@@ -2441,6 +2507,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceMuted,
   },
   previewPhoto: { height: '100%' },
+  previewPhotoFailed: { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceMuted },
   galleryScroll: { width: '100%' },
   galleryBadge: { position: 'absolute', bottom: spacing.sm, right: spacing.sm, minWidth: touchSize, minHeight: touchSize, justifyContent: 'flex-end' },
   galleryCount: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs,

@@ -1,0 +1,9 @@
+{
+  "name": "ttangkong-widget",
+  "version": "1.0.0",
+  "description": "땅콩 위젯·라이브 활동 데이터 다리(iOS). Expo Go·Android 에서는 조용히 건너뛴다.",
+  "license": "MIT",
+  "author": "seowoo5431",
+  "homepage": "https://github.com/seowoo5431/insta-place-map",
+  "private": true
+}

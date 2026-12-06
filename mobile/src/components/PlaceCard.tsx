@@ -1,9 +1,14 @@
-import { Image, StyleSheet, Text, View } from 'react-native';
+import { useMemo } from 'react';
+import { StyleSheet, View } from 'react-native';
+import { AppText as Text } from './AppText';
 import { Ionicons } from '@expo/vector-icons';
 
 import type { Place } from '../api/types';
+import { AppImage } from './AppImage';
 import { PressableScale } from './PressableScale';
-import { colors, radius, spacing, typography } from '../theme';
+import { radius, spacing, typography } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
 import { visitDateLabel } from '../utils/visitRecord';
 import { formatPrice } from '../utils/shareInput';
 import { PHOTO_THUMB_WIDTH, cardMemo, photoUri, primaryPhoto } from '../utils/photos';
@@ -32,6 +37,8 @@ export interface PlaceCardProps {
 }
 
 export function PlaceCard({ place, onPress, baseUrl = '' }: PlaceCardProps) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const menus = place.menus.slice(0, 2);
   const priceLead = menus.find((menu) => menu.price !== null)?.price ?? null;
   const photo = primaryPhoto(place.photos);
@@ -48,9 +55,10 @@ export function PlaceCard({ place, onPress, baseUrl = '' }: PlaceCardProps) {
     >
       <View style={styles.head}>
         {photo && baseUrl ? (
-          <Image
-            source={{ uri: photoUri(baseUrl, photo, { width: PHOTO_THUMB_WIDTH }) }}
+          <AppImage
+            uri={photoUri(baseUrl, photo, { width: PHOTO_THUMB_WIDTH })}
             style={styles.thumb}
+            tintSeed={photo.id ?? place.id}
             accessibilityLabel={photo.caption || `${place.name} 사진`}
           />
         ) : (
@@ -63,7 +71,7 @@ export function PlaceCard({ place, onPress, baseUrl = '' }: PlaceCardProps) {
             <Text style={styles.name} numberOfLines={1}>
               {place.name}
             </Text>
-            {place.is_sample ? <Text style={styles.sampleBadge}>샘플</Text> : null}
+            {place.is_sample ? <Text kind="tight" style={styles.sampleBadge}>샘플</Text> : null}
           </View>
           <Text style={styles.meta} numberOfLines={1}>
             {[place.region, place.sub_category ?? place.station, priceLead !== null ? `${formatPrice(priceLead)}~` : null]
@@ -74,13 +82,13 @@ export function PlaceCard({ place, onPress, baseUrl = '' }: PlaceCardProps) {
         {distance ? (
           <View style={styles.distance} accessibilityLabel={`거리 ${distance}`}>
             <Ionicons name="navigate" size={11} color={colors.peanutDeep} />
-            <Text style={styles.distanceText}>{distance}</Text>
+            <Text kind="tight" style={styles.distanceText}>{distance}</Text>
           </View>
         ) : null}
         {place.rating > 0 ? (
           <View style={styles.rating}>
             <Ionicons name="star" size={12} color={colors.warn} />
-            <Text style={styles.ratingText}>{place.rating}</Text>
+            <Text kind="tight" style={styles.ratingText}>{place.rating}</Text>
           </View>
         ) : null}
       </View>
@@ -101,13 +109,13 @@ export function PlaceCard({ place, onPress, baseUrl = '' }: PlaceCardProps) {
       <View style={styles.footer}>
         <View style={styles.tags}>
           {place.tags.slice(0, 3).map((tag) => (
-            <Text key={tag} style={styles.tag}>
+            <Text kind="tight" key={tag} style={styles.tag}>
               {tag}
             </Text>
           ))}
         </View>
         <View style={[styles.status, place.status === 'visited' ? styles.statusVisited : null]}>
-          <Text style={[styles.statusText, place.status === 'visited' ? styles.statusTextVisited : null]}>
+          <Text kind="tight" style={[styles.statusText, place.status === 'visited' ? styles.statusTextVisited : null]}>
             {place.status === 'visited' ? ['다녀온 곳', visitDateLabel(place.visited_at)].filter(Boolean).join(' · ') : '가고 싶은 곳'}
           </Text>
         </View>
@@ -116,7 +124,7 @@ export function PlaceCard({ place, onPress, baseUrl = '' }: PlaceCardProps) {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   // 테두리 없이 라이트그레이 면 하나. 그림자도 쓰지 않는다.
   card: {
     backgroundColor: colors.card,

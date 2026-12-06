@@ -1,0 +1,109 @@
+/**
+ * 위젯 데이터 다리(#52) — JS ↔ 네이티브(안전한 no-op 포함).
+ *
+ * - 항상 AsyncStorage 에 계정별 스냅숏을 써 둔다(위젯이 없어도 앱 안에서 쓸 수 있다).
+ * - `TtangkongWidget` 네이티브 모듈이 있으면 App Group 저장소에도 같은 JSON 을 넘긴다.
+ *   모듈이 없는 Expo Go·웹에서는 `requireOptionalNativeModule` 이 null 을 돌려주고 조용히 끝난다.
+ * - 호출은 저장·삭제·로그인 때마다 일어나므로 마지막 스냅숏과 같으면 쓰지 않는다(절전).
+ */
+
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { requireOptionalNativeModule } from 'expo-modules-core';
+
+import { buildWidgetSnapshot, widgetSnapshotKey, type WidgetPlaceInput, type WidgetSnapshot } from '../utils/widgetSnapshot';
+
+interface WidgetBridgeModule {
+  /** App Group UserDefaults 에 스냅숏 JSON 을 쓴다. */
+  setSnapshot(json: string): Promise<void> | void;
+  /** 위젯 데이터를 비운다(로그아웃·계정 삭제). */
+  clearSnapshot?(): Promise<void> | void;
+}
+
+export type WidgetSyncResult = 'native' | 'stored' | 'skipped' | 'failed';
+
+let cachedModule: WidgetBridgeModule | null | undefined;
+let lastWritten = '';
+
+/** 네이티브 위젯 모듈이 이 빌드에 있는지. Expo Go·웹에서는 null. */
+export function widgetNativeModule(): WidgetBridgeModule | null {
+  if (cachedModule !== undefined) return cachedModule;
+  try {
+    cachedModule = requireOptionalNativeModule<WidgetBridgeModule>('TtangkongWidget');
+  } catch {
+    cachedModule = null;
+  }
+  return cachedModule;
+}
+
+export function widgetNativeAvailable(): boolean {
+  return Boolean(widgetNativeModule());
+}
+
+export interface SyncWidgetInput {
+  baseUrl: string;
+  ownerId: string | null;
+  places: WidgetPlaceInput[];
+  total: number;
+  visited: number;
+  /** 같은 내용이면 건너뛰기 위한 키(예: revision). */
+  signature?: string;
+}
+
+/**
+ * 위젯 스냅숏을 갱신한다. 실패해도 예외를 던지지 않는다(저장 흐름을 막지 않는다).
+ * 같은 서명으로 이미 썼으면 `skipped`.
+ */
+export async function syncWidgetSnapshot(input: SyncWidgetInput): Promise<WidgetSyncResult> {
+  const snapshot = buildWidgetSnapshot({
+    ownerId: input.ownerId,
+    places: input.places,
+    total: input.total,
+    visited: input.visited,
+  });
+  const signature = `${input.ownerId ?? 'guest'}|${input.signature ?? ''}|${snapshot.places.map((place) => `${place.id}:${place.visited ? 1 : 0}`).join(',')}|${snapshot.total}`;
+  if (signature === lastWritten) return 'skipped';
+  let stored = false;
+  try {
+    await AsyncStorage.setItem(widgetSnapshotKey(input.baseUrl, input.ownerId), JSON.stringify(snapshot));
+    stored = true;
+  } catch {
+    /* 저장 실패는 무시: 다음 저장 때 다시 쓴다. */
+  }
+  const module = widgetNativeModule();
+  if (module) {
+    try {
+      await module.setSnapshot(JSON.stringify(snapshot));
+      lastWritten = signature;
+      return 'native';
+    } catch {
+      return stored ? 'stored' : 'failed';
+    }
+  }
+  if (stored) lastWritten = signature;
+  return stored ? 'stored' : 'failed';
+}
+
+/** 로그아웃·계정 삭제: 위젯에 남은 이름이 보이지 않게 지운다. */
+export async function clearWidgetSnapshot(baseUrl: string, ownerId: string | null): Promise<void> {
+  lastWritten = '';
+  try {
+    await AsyncStorage.removeItem(widgetSnapshotKey(baseUrl, ownerId));
+  } catch {
+    /* 무시 */
+  }
+  try {
+    await widgetNativeModule()?.clearSnapshot?.();
+  } catch {
+    /* 무시 */
+  }
+}
+
+/** 저장된 스냅숏(설정 화면·디버그용). */
+export async function readWidgetSnapshot(baseUrl: string, ownerId: string | null): Promise<WidgetSnapshot | null> {
+  try {
+    const raw = await AsyncStorage.getItem(widgetSnapshotKey(baseUrl, ownerId));
+    return raw ? (JSON.parse(raw) as WidgetSnapshot) : null;
+  } catch {
+    return null;
+  }
+}
