@@ -193,6 +193,8 @@ function Root() {
   const [pendingNotificationUrl, setPendingNotificationUrl] = useState<string | null>(null);
   // 광고 제거(issue #13): 로그인 계정의 `ad_free`를 읽고, 구매가 끝나면 슬롯이 즉시 사라진다.
   const [adFree, setAdFree] = useState(false);
+  // AdMob 초기화가 실제로 끝났는지. 끝나기 전에는 배너·보상형 광고를 요청하지 않는다.
+  const [adsReady, setAdsReady] = useState(false);
   const [adFreeOpen, setAdFreeOpen] = useState(false);
   // AI 분석 무료 한도(수익화): 한도를 다 쓰면 광고(+)·광고 제거(무제한)를 고르는 시트를 띄운다.
   const [quota, setQuota] = useState<AiQuota | null>(null);
@@ -688,8 +690,9 @@ function Root() {
   }, [api, auth.status]);
 
   // 앱 시작: AdMob 초기화, 스토어 결제(광고 제거) 연결. 둘 다 실패해도 앱은 그대로 동작한다.
+  // 광고가 꺼진 빌드에서는 initializeAds() 가 모듈을 부르지 않고 즉시 false 를 돌려준다(요청 0회).
   useEffect(() => {
-    void initializeAds();
+    void initializeAds().then(setAdsReady);
     void initializeIap().then((ready) => setIapReady(ready || isStorePurchaseAvailable()));
   }, []);
 
@@ -1544,7 +1547,7 @@ function Root() {
       </View>
 
       {showTabs && ADMOB_ENABLED ? (
-        <AdBannerSlot enabled={ADMOB_ENABLED} adFree={adFree} onUpgrade={() => setAdFreeOpen(true)} />
+        <AdBannerSlot enabled={ADMOB_ENABLED} ready={adsReady} adFree={adFree} onUpgrade={() => setAdFreeOpen(true)} />
       ) : null}
 
       {showTabs ? (
@@ -1685,7 +1688,7 @@ function Root() {
         quota={quota}
         rewarding={quotaRewarding}
         priceLabel={meta?.monetization?.ad_free.price_label ?? AD_FREE_PRICE_LABEL}
-        rewardedAvailable={isAdsAvailable()}
+        rewardedAvailable={ADMOB_ENABLED && adsReady && isAdsAvailable()}
         message={quotaMessage}
         onClose={() => setQuotaSheetOpen(false)}
         onWatchAd={() => void handleWatchRewardedQuota()}

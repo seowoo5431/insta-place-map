@@ -1,7 +1,7 @@
 import {  useState, useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { adUnitIdFor, loadAdsModule } from '../services/adsNative';
+import { adUnitIdFor, canRequestAds, loadAdsModule } from '../services/adsNative';
 import { radius, spacing, typography } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
@@ -15,8 +15,9 @@ export interface AdMobBannerProps {
 /**
  * 실제 AdMob 배너(하단 슬롯).
  *
- * 네이티브 모듈이 없거나(Expo Go·웹·테스트) 광고를 받지 못하면 광고 자리를 비우고
- * `광고 제거` 버튼만 남긴다 — 화면이 흔들리거나 빈 상자만 남지 않게 한다.
+ * 네이티브 모듈이 없거나(Expo Go·웹·테스트), 광고가 꺼져 있거나, 초기화가 끝나기 전에는
+ * **배너를 요청하지 않고** 광고 자리를 비우고 `광고 제거` 버튼만 남긴다(2차 점검 · AdMob 지침).
+ * 광고를 받지 못하면 자리만 남긴다 — 화면이 흔들리거나 빈 상자만 남지 않게 한다.
  * 맞춤 광고는 쓰지 않는다(`requestNonPersonalizedAdsOnly`).
  */
 export function AdMobBanner({ onUpgrade }: AdMobBannerProps) {
@@ -24,7 +25,8 @@ export function AdMobBanner({ onUpgrade }: AdMobBannerProps) {
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const [failed, setFailed] = useState(false);
   const ads = loadAdsModule();
-  if (!ads || failed) {
+  // 초기화가 성공한 뒤에만 요청한다(초기화 전·광고 꺼짐은 0회 요청).
+  if (!ads || failed || !canRequestAds()) {
     return (
       <View style={styles.bar}>
         <PressableScale accessibilityRole="button" onPress={onUpgrade} style={styles.upgrade}>

@@ -13,6 +13,8 @@ import type { ThemeColors } from '../theme/dark';
 export interface AdBannerSlotProps {
   /** AdMob 사용 설정(`PINMAP_ADMOB_ENABLED`). false면 광고 대신 '광고 없는 클린 모드' 안내. */
   enabled: boolean;
+  /** `mobileAds().initialize()` 가 끝났는지. 끝나기 전에는 배너를 요청하지 않는다. */
+  ready?: boolean;
   /** 광고 제거를 구매한 계정이면 슬롯 자체를 그리지 않는다. */
   adFree: boolean;
   /** '✨ 평생 광고 제거' 구매 시트를 연다. */
@@ -27,14 +29,14 @@ export interface AdBannerSlotProps {
  *   (SDK를 붙이기 전에는 안내 문구만 있는 자리로 두어 화면이 흔들리지 않게 한다.)
  * - 기본값(`enabled=false`)에서는 광고 대신 조용한 클린 모드 안내와 구매 버튼만 보여 준다.
  */
-export function AdBannerSlot({ enabled, adFree, onUpgrade }: AdBannerSlotProps) {
+export function AdBannerSlot({ enabled, ready = false, adFree, onUpgrade }: AdBannerSlotProps) {
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   if (adFree) return null;
 
   if (enabled) {
-    // 네이티브 AdMob 모듈이 있으면 실제 배너를, 없으면(Expo Go·웹) 자리만 표시한다.
-    if (isAdsAvailable()) return <AdMobBanner onUpgrade={onUpgrade} />;
+    // 네이티브 AdMob 모듈이 있고 초기화가 끝났을 때만 실제 배너를 요청한다.
+    if (ready && isAdsAvailable()) return <AdMobBanner onUpgrade={onUpgrade} />;
     return (
       <View style={styles.adSlot} accessibilityLabel="광고">
         <Text style={styles.adBadge}>광고</Text>

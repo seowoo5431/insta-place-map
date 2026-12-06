@@ -81,19 +81,22 @@ export function AiQuotaSheet({
           </View>
         </View>
 
-        <PressableScale
-          accessibilityRole="button"
-          accessibilityState={{ busy: rewarding, disabled: rewarding || !rewardedAvailable }}
-          onPress={onWatchAd}
-          disabled={rewarding || !rewardedAvailable}
-          style={[styles.rewardButton, rewarding || !rewardedAvailable ? styles.disabled : null]}
-        >
-          {rewarding ? (
-            <ActivityIndicator size="small" color={colors.onPrimary} />
-          ) : (
-            <Text style={styles.rewardText}>{rewardButtonLabel(quota)}</Text>
-          )}
-        </PressableScale>
+        {/* 광고가 꺼졌거나 초기화 전이면 '광고 보기' 버튼을 아예 보여 주지 않는다(아래 안내만). */}
+        {rewardedAvailable ? (
+          <PressableScale
+            accessibilityRole="button"
+            accessibilityState={{ busy: rewarding, disabled: rewarding }}
+            onPress={onWatchAd}
+            disabled={rewarding}
+            style={[styles.rewardButton, rewarding ? styles.disabled : null]}
+          >
+            {rewarding ? (
+              <ActivityIndicator size="small" color={colors.onPrimary} />
+            ) : (
+              <Text style={styles.rewardText}>{rewardButtonLabel(quota)}</Text>
+            )}
+          </PressableScale>
+        ) : null}
 
         <PressableScale accessibilityRole="button" onPress={onBuyAdFree} style={styles.buyButton}>
           <Text style={styles.buyText}>✨ 평생 광고 제거 {priceLabel}</Text>
