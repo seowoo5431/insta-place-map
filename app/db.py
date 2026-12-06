@@ -319,7 +319,10 @@ PARTY_COLUMN_MIGRATIONS: dict[str, dict[str, str]] = {
 # 폴더(컬렉션)에 나중에 추가된 컬럼 — 지도 핀 색.
 COLLECTION_COLUMN_MIGRATIONS: dict[str, dict[str, str]] = {
     "color": {"sqlite": "TEXT", "postgres": "TEXT"},
-    # '다녀옴 · 또 갈래요' 배지를 공유 페이지에 보여 줄지(작성자 동의, 기본 비공개).
+}
+
+# 공유 지도(shared_collections)에 나중에 추가된 컬럼 — 방문 배지 공개(작성자 동의, 기본 비공개).
+SHARED_COLLECTION_COLUMN_MIGRATIONS: dict[str, dict[str, str]] = {
     "include_visits": {"sqlite": "INTEGER NOT NULL DEFAULT 0", "postgres": "INTEGER NOT NULL DEFAULT 0"},
 }
 
@@ -901,6 +904,12 @@ def _migrate(conn: Connection) -> None:
         for column, ddl in COLLECTION_COLUMN_MIGRATIONS.items():
             if column not in existing_collections:
                 conn.execute(f"ALTER TABLE collections ADD COLUMN {column} {ddl[conn.dialect]}")
+
+    existing_shared = _existing_columns(conn, "shared_collections")
+    if existing_shared is not None:
+        for column, ddl in SHARED_COLLECTION_COLUMN_MIGRATIONS.items():
+            if column not in existing_shared:
+                conn.execute(f"ALTER TABLE shared_collections ADD COLUMN {column} {ddl[conn.dialect]}")
 
     existing_comments = _existing_columns(conn, "pin_comments")
     if existing_comments is not None:

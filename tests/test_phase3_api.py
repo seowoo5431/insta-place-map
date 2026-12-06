@@ -338,3 +338,22 @@ def test_db_place_share_snapshot_keeps_owner_scoped(client, login, bearer):
     other = login("apple", "db-share-other")
     assert db.delete_place_share(share["slug"], other["user"]["id"]) is False
     assert db.delete_place_share(share["slug"], user["user"]["id"]) is True
+
+def test_existing_database_gains_include_visits_column(tmp_path, monkeypatch):
+    """이미 있던 DB(칼럼 없음)도 서버가 뜰 때 마이그레이션된다(운영 Render 배포 대비)."""
+    monkeypatch.setenv("INSTA_PLACE_DB", str(tmp_path / "old.db"))
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.setenv("GEOCODE_PROVIDER", "offline")
+    db.init_db(seed=False)
+    with db.get_conn() as conn:
+        try:
+            conn.execute("ALTER TABLE shared_collections DROP COLUMN include_visits")
+        except Exception:  # SQLite 3.35 미만이면 생략
+            return
+    db.init_db(seed=False)
+    with db.get_conn() as conn:
+        columns = {row["name"] for row in conn.execute("PRAGMA table_info(shared_collections)").fetchall()}
+        assert "include_visits" in columns
+        # 새 테이블도 그대로 만들어진다.
+        tables = {row["name"] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()}
+        assert {"place_shares", "follows"} <= tables
