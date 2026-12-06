@@ -156,6 +156,9 @@ const CATEGORY_FILTERS: { key: Category; label: string }[] = [
   { key: '술집', label: '술집' },
   { key: '쇼핑', label: '쇼핑' },
   { key: '숙소', label: '숙소' },
+  // '기타'(전시·팝업 포함)도 골라 볼 수 있게 한다. 이 칩이 없으면 viewState에서 복원된
+  // '기타' 필터를 해제할 방법이 없었다(5차 점검).
+  { key: '기타', label: '기타' },
 ];
 
 export function HomeScreen({

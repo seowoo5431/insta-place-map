@@ -23,6 +23,21 @@ let initialized = false;
 let inFlight: Promise<boolean> | null = null;
 let foundProductPrice: string | null = null;
 let pendingPurchase: Purchase | null = null;
+/** 결제 시트가 기다리는 답(영수증 또는 null). 시트가 닫힌 뒤에는 `null`. */
+let purchaseResolver: ((value: string | null) => void) | null = null;
+/** 시트가 닫힌 뒤 늦게 도착한 결제를 앱이 서버에 확인할 수 있게 알린다(5차 점검 F10). */
+let lateHandler: ((receipt: string) => void) | null = null;
+let listenerAttached = false;
+let lastReconcileAt = 0;
+const RECONCILE_MIN_GAP_MS = 30_000;
+
+/**
+ * 결제 시트(120초)가 닫힌 뒤에 도착한 구매 결과를 받을 처리기.
+ * 앱은 이 영수증을 서버에 검증하고 `finishTransaction`까지 마쳐야 결제가 끝난다.
+ */
+export function setLateAdFreePurchaseHandler(handler: ((receipt: string) => void) | null): void {
+  lateHandler = handler;
+}
 
 function inStoreClient(): boolean {
   return Constants.executionEnvironment === 'storeClient';
@@ -46,6 +61,43 @@ function receiptOf(purchase: Purchase): string | null {
 }
 
 /**
+ * 구매 이벤트는 **앱 생존 동안 계속** 받는다.
+ *
+ * 예전에는 결제 시트마다 리스너를 달고 120초 타임아웃에서 지웠기 때문에, 그 뒤 도착한
+ * 결제는 아무도 받지 않아 사용자는 실패로 보지만 결제는 남았다(5차 점검 F10).
+ */
+function attachPurchaseListener(): void {
+  if (listenerAttached) return;
+  listenerAttached = true;
+  try {
+    Iap.purchaseUpdatedListener((purchase) => handlePurchase(purchase));
+    Iap.purchaseErrorListener(() => {
+      const resolve = purchaseResolver;
+      purchaseResolver = null;
+      resolve?.(null);
+    });
+  } catch {
+    listenerAttached = false;
+  }
+}
+
+function handlePurchase(purchase: Purchase): void {
+  if (purchase.productId !== AD_FREE_PRODUCT_ID) return;
+  if (purchase.purchaseState !== 'purchased') return;
+  const receipt = receiptOf(purchase);
+  if (!receipt) return;
+  pendingPurchase = purchase; // 서버 검증이 끝난 뒤 finalizeAdFreePurchase()가 마무리한다.
+  const resolve = purchaseResolver;
+  if (resolve) {
+    purchaseResolver = null;
+    resolve(receipt);
+    return;
+  }
+  // 시트가 이미 닫혔다: 다음 앱 복귀·확인 때 서버 검증으로 이어진다.
+  lateHandler?.(receipt);
+}
+
+/**
  * 스토어 연결·상품 조회. 앱 시작 때 한 번 부른다(실패해도 앱은 그대로 동작).
  * 상품이 아직 App Store Connect/Play Console에 등록되지 않았으면 `available=false`.
  */
@@ -66,6 +118,7 @@ export async function initializeIap(): Promise<boolean> {
       // 연결은 됐지만 상품이 아직 등록 전이면(available=false) 다시 시도할 여지를 남긴다.
       if (available) {
         initialized = true;
+        attachPurchaseListener();
         setStoreReceiptProvider(async (provider: PurchaseProvider) => purchaseAdFree(provider));
       }
     } catch {
@@ -81,53 +134,58 @@ export async function initializeIap(): Promise<boolean> {
 /** 스토어 결제 창을 연다. 사용자가 끝까지 결제했으면 영수증(문자열), 아니면 null. */
 async function purchaseAdFree(provider: PurchaseProvider): Promise<string | null> {
   if (!available) throw new Error(IAP_UNAVAILABLE_MESSAGE);
+  attachPurchaseListener();
   return new Promise<string | null>((resolve) => {
     let settled = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
-    const subscriptions: { remove: () => void }[] = [];
 
-    const finish = (value: string | null) => {
+    const settle = (value: string | null) => {
       if (settled) return;
       settled = true;
       if (timer) clearTimeout(timer);
-      for (const subscription of subscriptions) {
-        try {
-          subscription.remove();
-        } catch {
-          // 구독 해제 실패는 결제 결과와 무관하다.
-        }
-      }
+      if (purchaseResolver === settle) purchaseResolver = null;
       resolve(value);
     };
-
-    subscriptions.push(
-      Iap.purchaseUpdatedListener((purchase) => {
-        if (purchase.productId !== AD_FREE_PRODUCT_ID) return;
-        if (purchase.purchaseState !== 'purchased') return;
-        const receipt = receiptOf(purchase);
-        if (!receipt) {
-          finish(null);
-          return;
-        }
-        pendingPurchase = purchase; // 서버 검증이 끝난 뒤 finalizeAdFreePurchase()가 마무리한다.
-        finish(receipt);
-      }),
-      // 사용자가 취소해도 오류 이벤트가 온다(문구는 시트가 직접 안내한다).
-      Iap.purchaseErrorListener(() => finish(null)),
-    );
+    purchaseResolver = settle;
     // 스토어 결제 창을 닫지 않고 앱으로 돌아온 경우를 대비한 안전장치.
-    timer = setTimeout(() => finish(null), 120_000);
+    // 리스너는 그대로 두어 늦게 도착한 결제도 받는다(F10).
+    timer = setTimeout(() => settle(null), 120_000);
 
     try {
       const request =
         provider === 'google'
           ? { request: { google: { skus: [AD_FREE_PRODUCT_ID] } }, type: 'in-app' as const }
           : { request: { apple: { sku: AD_FREE_PRODUCT_ID } }, type: 'in-app' as const };
-      Promise.resolve(Iap.requestPurchase(request)).catch(() => finish(null));
+      Promise.resolve(Iap.requestPurchase(request)).catch(() => settle(null));
     } catch {
-      finish(null);
+      settle(null);
     }
   });
+}
+
+/**
+ * 앱이 켜지거나 돌아올 때, 서버 확인을 마치지 못한 결제를 찾아 넘긴다.
+ * (앱이 꺼진 사이 끝난 결제도 다음 실행에서 정리된다.)
+ */
+export async function reconcilePendingAdFreePurchase(): Promise<boolean> {
+  if (!available || !lateHandler) return false;
+  const now = Date.now();
+  if (now - lastReconcileAt < RECONCILE_MIN_GAP_MS) return false;
+  lastReconcileAt = now;
+  let purchases: Purchase[] | null = null;
+  try {
+    purchases = (await Iap.getAvailablePurchases()) as Purchase[] | null;
+  } catch {
+    return false;
+  }
+  const found = (purchases ?? []).find(
+    (purchase) => purchase.productId === AD_FREE_PRODUCT_ID && purchase.purchaseState === 'purchased',
+  );
+  const receipt = found ? receiptOf(found) : null;
+  if (!found || !receipt) return false;
+  pendingPurchase = found;
+  lateHandler(receipt);
+  return true;
 }
 
 /** 서버 검증 성공 뒤 스토어 트랜잭션을 마무리한다(비소모성 상품). 실패는 조용히 넘어간다. */

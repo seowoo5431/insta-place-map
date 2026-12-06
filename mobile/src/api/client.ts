@@ -155,6 +155,9 @@ export interface CaptureExtractInput {
 // Render 무료 플랜은 잠든 서버를 깨우는 첫 요청이 17초 안팎 걸린다(실서버 실측 17.4초).
 // 15초였을 때는 콜드 스타트 직후 앱이 늘 실패해 25초로 올린다.
 const DEFAULT_TIMEOUT_MS = 25_000;
+// 캡처는 10장까지 보낼 수 있고 서버가 장당 비전 읽기(최대 8초)를 한다. 25초로는
+// 4장부터 이미 늦어 실패 화면이 떴다(5차 점검 F2). 이 요청만 넉넉히 기다린다.
+const CAPTURE_TIMEOUT_MS = 60_000;
 
 export class ApiError extends Error {
   readonly status: number;
@@ -469,14 +472,21 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
 
   async function request<T>(
     path: string,
-    init: { method?: string; body?: unknown; signal?: AbortSignal; headers?: Record<string, string> } = {},
+    init: {
+      method?: string;
+      body?: unknown;
+      signal?: AbortSignal;
+      headers?: Record<string, string>;
+      /** 이 요청만 기다릴 시간(ms). 캡처처럼 오래 걸리는 요청이 쓴다. */
+      timeoutMs?: number;
+    } = {},
   ): Promise<T> {
     const controller = new AbortController();
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;
       controller.abort();
-    }, timeoutMs);
+    }, init.timeoutMs ?? timeoutMs);
 
     const external = init.signal;
     const forwardAbort = () => controller.abort();
@@ -704,6 +714,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
           })),
         },
         signal: opts?.signal,
+        timeoutMs: CAPTURE_TIMEOUT_MS,
       }),
     createPlacesBatch: (items, opts) =>
       request<BatchCreateResponse>('/api/places/batch', {

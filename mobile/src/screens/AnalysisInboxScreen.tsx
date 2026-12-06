@@ -34,7 +34,8 @@ export function AnalysisInboxScreen({ jobs, error, alertPermission, onOpen, onCl
   const refresh = async () => { if (refreshing) return; setRefreshing(true); try { await onRefresh(); } finally { setRefreshing(false); } };
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
-      <View style={styles.header}>
+      {/* 넓은 화면에서도 헤더 여백을 본문 gutter와 맞춘다(5차 점검). */}
+      <View style={[styles.header, { paddingHorizontal: gutter }]}>
         <PressableScale onPress={onClose} accessibilityRole="button" accessibilityLabel="분석 결과함 닫기" style={styles.close}>
           <Ionicons name="arrow-back" size={22} color={colors.ink} />
         </PressableScale>
@@ -117,7 +118,7 @@ export function AnalysisInboxScreen({ jobs, error, alertPermission, onOpen, onCl
 
 const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
-  header: { width: '100%', maxWidth: layout.contentMaxWidth, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, minHeight: 54 },
+  header: { width: '100%', maxWidth: layout.contentMaxWidth, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 54 },
   close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   title: { ...typography.title, flex: 1, color: colors.ink },
   body: { width: '100%', maxWidth: layout.contentMaxWidth, alignSelf: 'center' },

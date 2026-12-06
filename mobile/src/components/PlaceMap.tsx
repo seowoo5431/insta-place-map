@@ -628,11 +628,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: MY_LOCATION_HALO,
   },
-  /** 지점 고르기 모드: 버튼을 채워 지금 탭이 저장으로 이어진다는 걸 보인다. */
-  controlPick: {
-    backgroundColor: '#191F28',
-    borderColor: '#191F28',
-  },
   notice: {
     maxWidth: 220,
     paddingHorizontal: spacing.md,

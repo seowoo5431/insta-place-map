@@ -550,6 +550,8 @@ export interface DraftFormValues {
   region: string;
   address: string;
   category: Category;
+  /** 세부 업종(초안의 `category_detail`). 저장하면 `sub_category`로 간다(5차 점검 F3). */
+  subCategory: string;
   summary: string;
   note: string;
   station: string;
@@ -569,6 +571,8 @@ export function formValuesFromDraft(draft: DraftInput | null | undefined): Draft
     region: draft?.region ?? '',
     address: draft?.address ?? '',
     category: draft?.category ?? '기타',
+    // 초안은 세부 업종을 `category_detail`로 준다. 저장 페이로드는 `subCategory`로 받는다.
+    subCategory: draft?.category_detail ?? '',
     summary: draft?.summary ?? '',
     note: draft?.note ?? '',
     station: draft?.station ?? '',
@@ -603,6 +607,7 @@ export function draftFormChanged(
     text([baseline.station, values.station]) &&
     text([baseline.menusText, values.menusText]) &&
     baseline.category === values.category &&
+    baseline.subCategory === values.subCategory &&
     baseline.latText.trim() === values.latText.trim() &&
     baseline.lngText.trim() === values.lngText.trim() &&
     baseline.coordAccuracy === values.coordAccuracy &&

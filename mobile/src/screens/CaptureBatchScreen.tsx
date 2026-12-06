@@ -483,7 +483,7 @@ export function CaptureBatchScreen({ api, tagVocabulary = [], onClose, onSaved, 
 
         {step === 'review' ? (
         <View style={[styles.footer, { paddingBottom: insets.bottom + spacing.sm }]}>
-          {message ? <Text style={styles.notice}>{message}</Text> : null}
+          {/* 같은 안내를 상태줄(OperationStatus)과 여기서 두 번 보여 주지 않는다(5차 점검). */}
           <Button
             label={saving ? `${count}곳 저장 중` : count > 0 ? `${count}곳 내 지도에 담기` : '상호명을 넣어 주세요'}
             onPress={() => void save()}

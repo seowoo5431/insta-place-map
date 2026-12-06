@@ -480,19 +480,22 @@ export function PlaceDetailScreen({
   return (
     <View style={styles.screen}>
       <View style={[styles.header, { paddingTop: insets.top + spacing.sm }]}>
-        <PressableScale hitSlop={8} accessibilityRole="button" accessibilityLabel="뒤로" onPress={requestBack} style={styles.back}>
-          <Ionicons name="chevron-back" size={22} color={colors.ink} />
-        </PressableScale>
+        {/* 좌우 폭을 같게 잡아 제목이 오른쪽으로 밀리지 않게 한다(5차 점검). */}
+        <View style={styles.headerSide}>
+          <PressableScale hitSlop={8} accessibilityRole="button" accessibilityLabel="뒤로" onPress={requestBack} style={styles.back}>
+            <Ionicons name="chevron-back" size={22} color={colors.ink} />
+          </PressableScale>
+        </View>
         <Text style={styles.headerTitle} numberOfLines={1}>
           {place.name}
         </Text>
-        <View style={styles.headerActions}>
+        <View style={[styles.headerSide, styles.headerActions]}>
           {!place.is_sample ? (
             <PressableScale hitSlop={8} accessibilityRole="button" accessibilityLabel="이곳 공유하기" onPress={() => setShareOpen(true)} style={styles.shareButton}>
               <Ionicons name="share-outline" size={19} color={colors.inkSoft} />
             </PressableScale>
           ) : null}
-          {readOnly ? <View style={styles.back} /> : (
+          {readOnly ? <View style={styles.headerSpacer} /> : (
             <PressableScale hitSlop={8} accessibilityRole="button" accessibilityLabel="삭제" onPress={confirmDelete} style={styles.back}>
               {deleting ? <ActivityIndicator size="small" color={colors.danger} /> : <Ionicons name="trash-outline" size={19} color={colors.danger} />}
             </PressableScale>
@@ -815,7 +818,11 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     paddingBottom: spacing.sm,
   },
   back: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.card },
-  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  // 좌우에 같은 폭(36 + 36 + 6)을 두어 가운데 제목이 정확히 중앙에 온다.
+  headerSide: { width: 78, height: 36, flexDirection: 'row', alignItems: 'center' },
+  headerActions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 6 },
+  // 읽기 전용에서 삭제 버튼 자리를 채우는 빈 자리(배경·테두리 없음).
+  headerSpacer: { width: 36, height: 36 },
   shareButton: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.card },
   headerTitle: { ...typography.subtitle, color: colors.ink, flex: 1, textAlign: 'center' },
   body: { padding: spacing.lg, gap: spacing.md },

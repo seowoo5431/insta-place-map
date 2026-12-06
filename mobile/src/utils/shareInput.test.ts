@@ -243,6 +243,7 @@ test('buildPlacePayload: 폼 값 → 저장 본문', () => {
     region: '성수동',
     address: '',
     category: '카페',
+    subCategory: '',
     summary: '오래된 공장을 고친 카페',
     note: '',
     station: '2호선 성수역 3번 출구',
@@ -271,6 +272,7 @@ test('buildPlacePayload: 출처 플랫폼을 저장 본문에 담는다', () => 
     region: '성수동',
     address: '',
     category: '카페',
+    subCategory: '',
     summary: '',
     note: '',
     station: '',
@@ -297,6 +299,7 @@ test('buildPlacePayload: 좌표가 없으면 null 로 저장한다', () => {
     region: '',
     address: '',
     category: '기타',
+    subCategory: '',
     summary: '',
     note: '',
     station: '',
@@ -319,6 +322,7 @@ test('buildPlacePayload: 이름·좌표 오류를 잡는다', () => {
     region: '',
     address: '',
     category: '기타',
+    subCategory: '',
     summary: '',
     note: '',
     station: '',
@@ -347,6 +351,7 @@ test('formValuesFromDraft: 서버 초안을 폼 상태로', () => {
     name: '어니언 성수',
     region: '성수동',
     category: '카페',
+    category_detail: '베이커리',
     menus: [{ name: '팡도르', price: 7000 }],
     tags: ['데이트'],
     lat: 37.5445,
@@ -360,10 +365,16 @@ test('formValuesFromDraft: 서버 초안을 폼 상태로', () => {
   assert.equal(values.latText, '37.5445');
   assert.equal(values.coordAccuracy, 'approx');
   assert.deepEqual(values.tags, ['데이트']);
+  // 세부 업종은 초안의 `category_detail` → 저장 페이로드의 `sub_category`로 이어진다(F3).
+  assert.equal(values.subCategory, '베이커리');
+  const built = buildPlacePayload(values, { subCategory: values.subCategory });
+  assert.equal(built.ok, true);
+  if (built.ok) assert.equal(built.payload.sub_category, '베이커리');
 
   const empty = formValuesFromDraft(null);
   assert.equal(empty.name, '');
   assert.equal(empty.category, '기타');
+  assert.equal(empty.subCategory, '');
   assert.equal(empty.coordAccuracy, null);
 });
 
@@ -372,6 +383,7 @@ test('draftFormChanged: 초안에서 고친 값만 폐기 확인 대상으로 �
     name: '어니언 성수',
     region: '성수동',
     category: '카페',
+    category_detail: '베이커리',
     tags: ['데이트', '커피'],
     lat: 37.5445,
     lng: 127.0557,
@@ -390,6 +402,7 @@ test('draftFormChanged: 초안에서 고친 값만 폐기 확인 대상으로 �
   assert.equal(draftFormChanged(baseline, { ...values, tags: ['데이트', '커피', '루프탑'] }), true);
   assert.equal(draftFormChanged(baseline, { ...values, latText: '37.55', lngText: '127.06', coordAccuracy: 'manual' }), true);
   assert.equal(draftFormChanged(baseline, { ...values, category: '맛집' }), true);
+  assert.equal(draftFormChanged(baseline, { ...values, subCategory: '브런치' }), true);
 });
 
 test('parseShareDeepLink: pinmap://share 딥링크를 읽는다', () => {

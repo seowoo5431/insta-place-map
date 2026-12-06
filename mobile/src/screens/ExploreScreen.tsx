@@ -177,7 +177,8 @@ export function ExploreScreen({
           <Text accessibilityRole="header" style={styles.title}>둘러보기</Text>
           <Text style={styles.subtitle}>오늘 어디 갈까요?</Text>
         </View>
-        <View style={styles.back} />
+          {/* 오른쪽 빈 자리는 제목을 가운데 두기 위한 것이므로 버튼처럼 보이지 않게 투명하게 둔다. */}
+          <View style={styles.spacer} />
       </View>
 
       {error ? <View style={styles.errorWrap}><ErrorNotice message={error} onRetry={() => void load()} /></View> : null}
@@ -293,7 +294,7 @@ export function ExploreScreen({
               <Text style={styles.sectionLink}>전체</Text>
             </PressableScale>
           </View>
-          {renderDiscovery(feed?.hot ?? [], '아직 순위가 쌓이는 중이에요.')}
+          {renderDiscovery(feed?.hot ?? [], loading && !feed ? undefined : '아직 순위가 쌓이는 중이에요.')}
         </View>
 
         {feed?.nearby?.length ? (
@@ -333,6 +334,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.screen, marginBottom: spacing.sm },
   headerText: { flex: 1, alignItems: 'center', gap: 1 },
   back: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.card },
+  // 빈 헤더 자리: 배경·테두리 없이 폭만 맞춘다(눌리지 않는 원형 버튼처럼 보이던 문제).
+  spacer: { width: 44, height: 44 },
   title: { ...typography.heading, color: colors.ink },
   subtitle: { ...typography.micro, color: colors.inkSoft, fontWeight: '500' },
   errorWrap: { paddingHorizontal: spacing.screen },

@@ -62,7 +62,7 @@ import { ADMOB_ENABLED, AUTH_REDIRECT_URIS, GOOGLE_CLIENT_ID, KAKAO_CLIENT_ID, N
 import { AD_FREE_PRICE_LABEL, AD_FREE_PRODUCT_ID, isStorePurchaseAvailable, purchaseProviderForPlatform, requestAdFreePurchase } from './src/services/monetization';
 import { watchRewardedForQuota } from './src/services/aiQuota';
 import { initializeAds, isAdsAvailable, showRewardedAd } from './src/services/adsNative';
-import { finalizeAdFreePurchase, initializeIap, restoreAdFreeReceipt } from './src/services/iap';
+import { finalizeAdFreePurchase, initializeIap, reconcilePendingAdFreePurchase, restoreAdFreeReceipt, setLateAdFreePurchaseHandler } from './src/services/iap';
 import { parseCollectionDeepLink, parseFolderDeepLink, parseInviteDeepLink, parsePlaceDeepLink, parseSharedPlaceDeepLink } from './src/utils/deepLink';
 import { parseQuickCaptureDeepLink } from './src/utils/quickCapture';
 import { clearWidgetSnapshot, peekPendingShares, removePendingShares, syncWidgetSnapshot, type PendingShare } from './src/services/widgetBridge';
@@ -896,7 +896,7 @@ function Root() {
     }).catch((error) => {
       if (!active) return;
       setPendingNotificationUrl(null);
-      Alert.alert('알림의 장소를 열지 못했어요', toUserMessage(error));
+      Alert.alert('장소를 열지 못했어요', toUserMessage(error));
     });
     return () => { active = false; };
   }, [api, dismissShare, pendingNotificationUrl, signedIn]);
@@ -951,6 +951,13 @@ function Root() {
       const sharedPlace = parseSharedPlaceDeepLink(url);
       if (sharedPlace) {
         openSharedPlace(sharedPlace.slug);
+        return;
+      }
+      // 홈 위젯에서 저장한 장소를 누르면 `pinmap://p/{place.id}`(`pl_...`)로 온다.
+      // 슬러그 문자집합과 겹치지 않는 id라 위 공유 장소 해석이 실패하고, 예전에는 앱만 열렸다.
+      // 알림과 같은 경로로 장소 상세를 연다(5차 점검 F4).
+      if (parsePlaceDeepLink(url)) {
+        setPendingNotificationUrl(url);
         return;
       }
       const parsed = parseCollectionDeepLink(url);
@@ -1177,6 +1184,37 @@ function Root() {
 
   // 어느 화면에서든 부르는 한 줄 안내(#36)를 이 스낵바로 모은다.
   useEffect(() => registerToastHandler((message, options) => showSnackbar(message, options)), [showSnackbar]);
+
+  // 결제 시트(120초)가 닫힌 뒤 늦게 도착한 결제도 서버 확인 뒤 마무리한다(5차 점검 F10).
+  // 예전에는 그 결제를 아무도 받지 않아 사용자는 실패로 보지만 결제는 남았다.
+  useEffect(() => {
+    if (!signedIn) return undefined;
+    setLateAdFreePurchaseHandler((receipt) => {
+      void (async () => {
+        try {
+          const provider = purchaseProviderForPlatform(Platform.OS);
+          const result = await api.verifyAdFreePurchase({ provider, receipt, productId: AD_FREE_PRODUCT_ID });
+          await finalizeAdFreePurchase();
+          setAdFree(Boolean(result.ad_free));
+          void refreshQuota();
+          showSnackbar('결제가 확인됐어요. 광고 제거를 적용했어요.', { tone: 'info' });
+        } catch {
+          // 아직 확인하지 못했으면 다음 앱 복귀·실행에서 다시 시도한다.
+        }
+      })();
+    });
+    return () => setLateAdFreePurchaseHandler(null);
+  }, [api, refreshQuota, showSnackbar, signedIn]);
+
+  // 앱이 켜지거나 돌아올 때, 서버 확인을 마치지 못한 결제가 남아 있으면 정리한다(F10).
+  useEffect(() => {
+    if (!signedIn || adFree) return undefined;
+    void reconcilePendingAdFreePurchase();
+    const subscription = AppState.addEventListener('change', (next) => {
+      if (next === 'active') void reconcilePendingAdFreePurchase();
+    });
+    return () => subscription.remove();
+  }, [adFree, signedIn]);
 
   // 탭이 바뀌면 마지막 탭을 기기에 남긴다(#16).
   useEffect(() => {

@@ -1,4 +1,4 @@
-import {  useEffect, useState, type ReactElement, useMemo } from 'react';
+import {  useEffect, useRef, useState, type ReactElement, useMemo } from 'react';
 import { Image, Linking, StyleSheet, TurboModuleRegistry, View } from 'react-native';
 
 import type { ApiClient } from '../api/client';
@@ -34,25 +34,33 @@ export function VenuePhoto({ api, placeId, symbol, place, fallback }: {
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const key = placeId ?? JSON.stringify([symbol, place.name, place.address]);
+  // 사진 요청은 `key`가 바뀔 때만 다시 한다. 부모가 symbol/place를 새 객체로 만들어도
+  // (symbol 모드의 홈 시트) 같은 장소면 사진을 다시 요청하지 않게 최신 값만 참조한다.
+  const target = useRef<null | { kind: 'symbol'; symbol: MapSymbolTap; name: string; address: string } | { kind: 'place'; placeId: string }>(null);
+  target.current = symbol && place
+    ? { kind: 'symbol', symbol, name: place.name, address: place.address }
+    : placeId ? { kind: 'place', placeId } : null;
   const [photo, setPhoto] = useState<{ key: string; uri: string | null } | null>(null);
   const [imageFailed, setImageFailed] = useState(false);
 
   useEffect(() => {
     // 이미지 프록시가 있으면 웹뷰 모듈이 없어도 사진이 보인다.
+    const current = target.current;
+    if (!current) return undefined;
     const controller = new AbortController();
     const unavailable = () => setPhoto({ key, uri: null });
     const timer = setTimeout(() => { unavailable(); controller.abort(); }, LOAD_TIMEOUT_MS);
-    const request = symbol
-      ? api.getMapSymbol(symbol, { includePhoto: true, signal: controller.signal }).then((result) =>
-        result.place?.name === place.name && result.place.address === place.address ? result.photo_path : null)
-      : api.getVenuePhoto(placeId, { signal: controller.signal }).then((result) => result.photo_path);
+    const request = current.kind === 'symbol'
+      ? api.getMapSymbol(current.symbol, { includePhoto: true, signal: controller.signal }).then((result) =>
+        result.place?.name === current.name && result.place.address === current.address ? result.photo_path : null)
+      : api.getVenuePhoto(current.placeId, { signal: controller.signal }).then((result) => result.photo_path);
     void request.then((path) => {
       if (controller.signal.aborted) return;
       if (path && /^\/venue-photos\/[A-Za-z0-9_-]{1,300}$/.test(path)) setPhoto({ key, uri: `${api.baseUrl}${path}` });
       else unavailable();
     }).catch(() => { if (!controller.signal.aborted) unavailable(); }).finally(() => clearTimeout(timer));
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [api, key, place, placeId, symbol]);
+  }, [api, key]);
 
   useEffect(() => {
     setImageFailed(false);

@@ -880,6 +880,8 @@ export function ShareConfirmScreen({
         sourceUrl: payloadUrl,
         sourceText: state.payload?.caption || state.payload?.sharedText || item.draft.source_text || null,
         sourcePlatform: platform,
+        // 체크해 한 번에 담을 때도 세부 업종을 잃지 않는다(5차 점검 F3).
+        subCategory: item.draft.category_detail ?? null,
       }));
       const failedBuild = built.find((item) => !item.ok);
       if (failedBuild && !failedBuild.ok) {

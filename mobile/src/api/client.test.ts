@@ -167,8 +167,7 @@ test('네트워크 실패: 입력 보존을 안내하는 메시지', async () =>
   );
 });
 
-test('타임아웃: AbortController 로 끊고 timeout 코드', async () => {
-  const { api } = clientWith(
+test('타임아웃: AbortController 로 끊고 timeout 코드', async () => {  const { api } = clientWith(
     (_url, init) =>
       new Promise<HttpResponseLike>((_resolve, reject) => {
         init.signal?.addEventListener('abort', () => reject(new Error('aborted')));
@@ -185,8 +184,30 @@ test('타임아웃: AbortController 로 끊고 timeout 코드', async () => {
   );
 });
 
-test('깨진 JSON: invalid_response', async () => {
-  const { api } = clientWith({
+test('extractCaptures: 기본 25초 대신 캡처용으로 넉넉히 기다린다', async () => {
+  // 이미지 10장은 서버가 장당 비전 읽기를 하므로 기본 타임아웃(25초)에 먼저 끊기던 문제(F2).
+  const slow = (_url: string, init: RequestInitLike) =>
+    new Promise<HttpResponseLike>((resolve, reject) => {
+      const timer = setTimeout(
+        () => resolve(jsonResponse({ provider: 'offline_rules', ocr_available: false, count: 1, named_count: 0, items: [], warnings: [] })),
+        80,
+      );
+      init.signal?.addEventListener('abort', () => {
+        clearTimeout(timer);
+        reject(new Error('aborted'));
+      });
+    });
+  const { api } = clientWith(slow, 30);
+  const body = await api.extractCaptures({ captures: [{ data_base64: 'AAAA', mime: 'image/png' }] });
+  assert.equal(body.count, 1);
+  // 다른 요청은 여전히 기본 타임아웃을 지킨다.
+  await assert.rejects(
+    () => api.meta(),
+    (error: unknown) => (error as ApiError).code === 'timeout',
+  );
+});
+
+test('깨진 JSON: invalid_response', async () => {  const { api } = clientWith({
     ok: true,
     status: 200,
     headers: { get: () => null },

@@ -31,6 +31,8 @@ export interface CaptureReviewItem {
   region: string;
   address: string;
   category: Category;
+  /** 세부 업종(서버 초안의 `category_detail`, 저장하면 `sub_category`). */
+  subCategory: string;
   tags: string[];
   aiSummary: AISummary | null;
   /** 서버가 준 단서: 붙여넣은 글 | 이미지 글자 | 없음. */
@@ -61,6 +63,7 @@ export function reviewItemsFromResponse(
       region: (item.draft.region ?? '').trim(),
       address: (item.draft.address ?? '').trim(),
       category: CATEGORIES.includes(category) ? category : '기타',
+      subCategory: (item.draft.category_detail ?? '').trim(),
       tags: normalizeTags(item.draft.tags),
       aiSummary: item.draft.ai_summary ?? null,
       textSource: item.text_source,
@@ -92,6 +95,7 @@ export function buildBatchItems(reviews: CaptureReviewItem[], limit = 10): Batch
       region: review.region.trim() || null,
       address: review.address.trim() || null,
       category: review.category,
+      sub_category: review.subCategory.trim() || null,
       tags: clampTags(review.tags),
       summary: review.aiSummary?.headline ?? null,
       ai_summary: review.aiSummary,
