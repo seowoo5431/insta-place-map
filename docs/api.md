@@ -481,6 +481,10 @@ curl "http://127.0.0.1:8000/api/recommendations?mood=sweet&limit=2"
 
 `GET /api/places/{id}/opening-hours`는 같은 방식으로 확실한 지점 하나의 영업시간을 조회한다. 응답은 `{"opening_hours": {...} | null}`이며, 키가 없거나 상호·주소가 모호하면 `null`이다(앱은 배지를 그리지 않는다). `opening_hours`에는 `business_status`(`OPERATIONAL | CLOSED_TEMPORARILY | CLOSED_PERMANENTLY`), `open_now`(조회 시점 제공처 판단, 없으면 null), `utc_offset_minutes`(현지 시각 계산용, 기본 540), `periods`(정규 영업시간; `open_day` 0=일요일, `open_minute` 자정 기준 분, 닫는 시각이 없으면 24시간), `current_periods`(공휴일 등 오늘의 특별 영업시간), `weekday_descriptions`, `source`, `fetched_at`이 들어간다. 결과는 6시간 캐시한다.
 
+`GET /venue-photos/{token}/image?w=800`은 같은 토큰으로 **사진 바이트**를 바로 준다. 앱은 웹뷰 위젯 대신 이 주소를
+일반 이미지로 그린다(앱·OS 캐시 사용, `Cache-Control: private, max-age=600`). 서버는 장소의 첫 사진을 24시간 메모리에
+담아 두고, 제공처가 실패하면 404로 답한다(앱은 기존 웹뷰 표시로 한 번 더 시도한다). 사진은 저장 장소의 DB에 복사하지 않는다.
+
 연결할 사진이 없거나 지점이 모호하면 `{"photo_path": null}`을 반환한다. 지도 지점의 `include_photo=true`도 같은 규칙을 쓴다. 저장 장소가 없거나 다른 사용자의 장소면 404다. 모바일은 같은 API 서버의 `photo_path`를 열어 사진과 필수 출처를 표시한다. 경로는 발급 후 10분간 쓸 수 있다. 사진은 저장 장소의 DB에 복사하지 않는다.
 
 `GET /api/places/{id}/venue-menu`는 본인 지도에서 카페·맛집·술집의 메뉴를 열 때만 헤이유미를 조회한다. 운영 서버에 `HEYYUMI_API_KEY`를 등록해야 한다. 상호와 도로명 주소로 지점이 하나일 때만 사용한다. 정확 좌표가 있으면 제공처 좌표와 150m 이내여야 한다. 도로명 건물번호·층·호수를 대조하며, 저장 주소에 층이 생략됐을 때는 같은 번지의 1층 표기를 허용한다. 확인일이 90일을 넘은 매장, 폐업 가능성이 있는 매장, 가격이 없거나 모호하거나 충돌하는 메뉴는 제외한다.
@@ -792,7 +796,7 @@ curl "http://127.0.0.1:8000/api/rankings?period=week&region=성수동&limit=10"
   ],
   "total": 1, "limit": 10, "period": "week",
   "filters": { "region": "성수동", "category": null },
-  "min_users": 3, "empty": false, "message": null,
+  "min_users": 3, "empty": false, "seeded": false, "message": null,
   "generated_at": "2026-12-01T12:00:00+09:00"
 }
 ```
@@ -803,6 +807,9 @@ curl "http://127.0.0.1:8000/api/rankings?period=week&region=성수동&limit=10"
 - **표본 가드**: 서로 다른 저장자가 `min_users`(`PINMAP_RANKING_MIN_USERS`, 기본 3)명 미만인 곳은 순위에서 뺀다.
   한 명만 저장한 장소를 "인기"로 노출하면 개인 취향이 드러나기 때문이다.
 - 순위를 만들 만큼 데이터가 없으면 `items: []`, `empty: true`와 안내 `message`를 **정상 응답**으로 돌려준다.
+- **출시 초기 시드**: 표본이 모자라 순위가 비면 서버가 에디터 후보를 채운다(`seeded: true`, 각 항목 `seed: true`,
+  `save_count`·`user_count` 0, `place_id` null). 후보의 이름·주소·좌표는 배포 이미지의 공공데이터 카탈로그에서
+  확인된 지점만 쓰고, 확인되지 않으면 그 후보는 빠진다. `PINMAP_RANKING_SEED=0` 이면 끈다.
 - `sponsored`는 수익화 자리다. 지금은 항상 `false`이고, 광고 항목은 화면에서 항상 "광고" 라벨을 붙인다.
 - 집계 결과는 60초 캐시(`PINMAP_RANKING_CACHE_TTL`)를 쓰고, 장소 저장·수정·삭제가 생기면 즉시 무효화된다.
 - 응답에는 저장자 식별자(`owner_id`·`user_id`·이메일·닉네임)가 없다(`tests/test_rankings.py`로 고정).
@@ -819,6 +826,7 @@ curl "http://127.0.0.1:8000/api/rankings?period=week&region=성수동&limit=10"
 |---|---|
 | 처음 담음 | `201 { "created": true, "place": {…}, "place_id": "pl_…", "key": "kakao:…" }` |
 | 이미 내 지도에 같은 `canonical_place_key` | `200 { "created": false, "place": {기존 장소…} }` (중복 없음, 멱등) |
+| 순위가 빈 동안 보여 준 에디터 후보(`seed:…`) | `201 { "created": true, … }` (공공데이터의 주소·좌표로 내 장소가 된다) |
 | 랭킹에도 없고 내 지도에도 없음 | `404 not_found` |
 
 ```bash
@@ -1220,6 +1228,8 @@ curl "http://127.0.0.1:8000/api/places/nearby?lat=37.5445&lng=127.0557&radius_m=
   같은 kind에서 5장을 넘으면 `400 photo_limit`, 이미지 시그니처가 아니면 `400 unsupported_photo`,
   2MB 초과는 `413 photo_too_large`.
 - `GET /api/photos/{photo_id}` → 이미지 원본(bytes). 사진 id를 아는 사람만 열 수 있다(공유 링크와 같은 방식).
+  `?w=200` 처럼 폭(40~1600)을 주면 카드용 썸네일(JPEG, 투명 PNG는 PNG)을 준다. 원본보다 크게 늘리지 않고,
+  잘못된 폭은 422 대신 원본으로 답한다. `Place.photos[].thumb_url`(=`/api/photos/{id}?w=200`)이 함께 온다.
 - `DELETE /api/places/{id}/photos/{photo_id}` → `{deleted, photos[], photo_count, visit_photos[], visit_photo_count}`.
 - `Place.photos[]`·`photo_count`는 목록·상세·공유 지도 어디에서나 함께 온다.
   `visit_photos[]`는 상세·폴더 상세에서 함께 온다.

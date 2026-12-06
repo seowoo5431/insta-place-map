@@ -55,3 +55,45 @@ def find(caption: str, lat: float, lng: float) -> dict[str, Any] | None:
     phones = {row["phone"] for row in matches if row["source"] == item["source"] and row["phone"]}
     item["phone"] = next(iter(phones)) if len(phones) == 1 else None
     return item
+
+
+def lookup(name: str, region_hint: str | None = None) -> dict[str, Any] | None:
+    """이름(과 지역 힌트)으로 카탈로그의 한 지점을 찾는다(핫플 시드용).
+
+    정확히 같은 이름을 먼저 보고, 없으면 이름으로 시작하는 지점을 본다. 지역 힌트가
+    주소에 들어간 지점만 후보로 남기므로 다른 동네의 같은 이름 가게를 고르지 않는다.
+    좌표가 없는 기록은 지도에 핀을 꽂을 수 없어 제외한다.
+    """
+    key = name_key(name)
+    path = Path(os.environ.get("PUBLIC_VENUES_PATH") or CATALOG_PATH).resolve()
+    if not key or not path.is_file():
+        return None
+    try:
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as conn:
+            conn.row_factory = sqlite3.Row
+            rows = conn.execute(
+                "SELECT DISTINCT name, address, category, phone, lat, lng, source, name_key "
+                "FROM venues WHERE name_key = ? OR name_key LIKE ? LIMIT 200",
+                (key, key + "%"),
+            ).fetchall()
+    except sqlite3.Error:
+        return None
+    candidates = [
+        dict(row)
+        for row in rows
+        if row["lat"] is not None and row["lng"] is not None and (row["address"] or "").strip()
+    ]
+    if region_hint:
+        narrowed = [row for row in candidates if region_hint in (row["address"] or "")]
+        if not narrowed:
+            return None
+        candidates = narrowed
+    if not candidates:
+        return None
+    # 이름이 정확히 같은 곳 → 이름이 짧은(군더더기 없는) 곳 → 공공데이터(상점) 순.
+    candidates.sort(key=lambda row: (row["name_key"] != key, len(row["name"]), row["source"] != "shops"))
+    item = candidates[0]
+    item.pop("name_key", None)
+    phones = {row["phone"] for row in candidates if row["name"] == item["name"] and row["phone"]}
+    item["phone"] = next(iter(phones)) if len(phones) == 1 else None
+    return item

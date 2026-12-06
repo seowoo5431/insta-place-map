@@ -1041,6 +1041,37 @@ def test_place_list_pagination_preserves_filters_and_owner(client, login, bearer
     assert all(place["name"] != "한남동 코스 D" for place in second["items"])
 
 
+def test_place_list_pages_past_two_hundred_for_the_map(client, login, bearer):
+    """지도(#2): 200곳 상한 없이 offset 으로 이어 받는다(앱이 지도 핀을 끝까지 모은다)."""
+    from app import db
+
+    account = login(sub="map-pages")
+    headers = bearer(account["access_token"])
+    owner = account["user"]["id"]
+    with db.get_conn() as conn:
+        for index in range(235):
+            db._insert(  # 테스트 픽스처를 빠르게: HTTP 대신 DB 직접 삽입(같은 삽입 경로).
+                conn,
+                {"name": f"지도 핀 {index:03d}", "lat": 37.5, "lng": 127.0, "owner_id": owner},
+                commit=False,
+            )
+        conn.commit()
+
+    seen: list[str] = []
+    offset = 0
+    pages = 0
+    while offset is not None:
+        body = client.get("/api/places", params={"limit": 200, "offset": offset}, headers=headers).json()
+        assert len(body["items"]) <= 200
+        seen.extend(place["id"] for place in body["items"])
+        offset = body["next_offset"]
+        pages += 1
+        assert pages <= 5
+
+    assert pages == 2
+    assert len(seen) == len(set(seen)) == 235
+
+
 # --------------------------------------------------------------------------- #
 # 장소 후보 검색 (/api/places/search)
 # --------------------------------------------------------------------------- #
