@@ -1161,7 +1161,8 @@ export interface PartyOverlapPlace {
   match_type: 'same_place' | 'nearby';
   distance_m: number | null;
   my_place_id: string | null;
-  their_place_id: string | null;
+  /** 서버는 더 이상 내려주지 않는다(상대 장소 id 는 응답에서 뺐다). 예전 응답 호환용. */
+  their_place_id?: string | null;
 }
 
 /** 취향 매칭률: 겹침 ÷ 합집합(자카드). */

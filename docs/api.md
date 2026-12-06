@@ -689,6 +689,9 @@ curl -X POST http://127.0.0.1:8000/api/auth/guest -H 'Content-Type: application/
 ```
 
 로그인 없이 둘러보는 계정. 호출할 때마다 새 사용자를 만드므로, 앱은 받은 토큰을 저장해 계속 쓴다.
+게스트마다 AI 무료 한도가 새로 생기므로, 같은 IP에서는 **분당 5회·하루 40회**까지만 발급한다.
+넘으면 `429 rate_limited`(+`Retry-After`)이고, 이 한도는 `/api/auth/quick`의 게스트 경로에도 똑같이 적용된다.
+(`GUEST_LOGIN_RATE_LIMIT`·`GUEST_LOGIN_DAILY_LIMIT`로 조정)
 
 초대 링크로 들어왔으면 `invite_code`(추천코드)·`party_code`(파티 초대 코드)를 함께 보낸다.
 가입과 동시에 혜택·파티 참여까지 끝나고, 실패해도 로그인은 그대로 성공한다(응답에 `referral`·`party`가 붙는다).
@@ -1246,6 +1249,9 @@ curl "http://127.0.0.1:8000/api/places/nearby?lat=37.5445&lng=127.0557&radius_m=
 - `GET /api/photos/{photo_id}` → 이미지 원본(bytes). 사진 id를 아는 사람만 열 수 있다(공유 링크와 같은 방식).
   `?w=200` 처럼 폭(40~1600)을 주면 카드용 썸네일(JPEG, 투명 PNG는 PNG)을 준다. 원본보다 크게 늘리지 않고,
   잘못된 폭은 422 대신 원본으로 답한다. `Place.photos[].thumb_url`(=`/api/photos/{id}?w=200`)이 함께 온다.
+- 사진 주소에는 이 사진 전용 서명과 만료(`e=`·`s=`)가 붙는다. 만료는 유효 시간의 절반을 한 칸으로 올림해서
+  **같은 칸 안의 재요청(30초 폴링하는 파티·공유 지도)은 같은 주소**를 받는다 — 이미지 캐시가 그대로 살아 있다.
+  남은 유효 시간은 항상 원래 TTL의 절반 이상이고, 칸이 넘어가거나 만료가 지나면 새로 받아야 한다.
 - `DELETE /api/places/{id}/photos/{photo_id}` → `{deleted, photos[], photo_count, visit_photos[], visit_photo_count}`.
 - `Place.photos[]`·`photo_count`는 목록·상세·공유 지도 어디에서나 함께 온다.
   `visit_photos[]`는 상세·폴더 상세에서 함께 온다.

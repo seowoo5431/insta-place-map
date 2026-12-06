@@ -36,18 +36,51 @@ public class TtangkongWidgetModule: Module {
     }
 
     /// 공유 확장이 보관한 링크 큐를 **읽고 비운다**(한 번만 재전송).
+    /// 예전 앱 버전 호환용으로 남겨 둔다. 새 앱은 `peekPendingShares` + `removePendingShares` 를 쓴다.
     AsyncFunction("takePendingShares") { () -> String in
       guard let defaults = UserDefaults(suiteName: self.appGroup) else { return "[]" }
       let list = (defaults.array(forKey: self.pendingSharesKey) as? [[String: Any]]) ?? []
       defaults.removeObject(forKey: self.pendingSharesKey)
-      guard JSONSerialization.isValidJSONObject(list),
-            let data = try? JSONSerialization.data(withJSONObject: list),
-            let json = String(data: data, encoding: .utf8) else { return "[]" }
-      return json
+      return Self.json(list)
+    }
+
+    /// 공유 확장이 보관한 링크 큐를 **비우지 않고** 읽는다.
+    /// 업로드 성공 전에 큐를 비우면 오프라인·서버 오류 때 링크가 영구히 사라진다(3차 점검 #3).
+    AsyncFunction("peekPendingShares") { () -> String in
+      guard let defaults = UserDefaults(suiteName: self.appGroup) else { return "[]" }
+      let list = (defaults.array(forKey: self.pendingSharesKey) as? [[String: Any]]) ?? []
+      return Self.json(list)
+    }
+
+    /// 업로드에 **성공한 항목만** 큐에서 지운다(같은 `idempotency_key`). 남은 항목은 다음에 다시 보낸다.
+    AsyncFunction("removePendingShares") { (keysJson: String) in
+      guard let defaults = UserDefaults(suiteName: self.appGroup),
+            let data = keysJson.data(using: .utf8),
+            let keys = try? JSONSerialization.jsonObject(with: data) as? [String],
+            !keys.isEmpty else { return }
+      let succeeded = Set(keys)
+      let list = (defaults.array(forKey: self.pendingSharesKey) as? [[String: Any]]) ?? []
+      let remaining = list.filter { item in
+        let key = (item["idempotency_key"] as? String) ?? ""
+        return !succeeded.contains(key)
+      }
+      if remaining.isEmpty {
+        defaults.removeObject(forKey: self.pendingSharesKey)
+      } else {
+        defaults.set(remaining, forKey: self.pendingSharesKey)
+      }
     }
 
     AsyncFunction("clearPendingShares") {
       UserDefaults(suiteName: self.appGroup)?.removeObject(forKey: self.pendingSharesKey)
     }
+  }
+
+  /// `[[String: Any]]` 를 JSON 문자열로. 형식이 깨지면 빈 배열.
+  private static func json(_ list: [[String: Any]]) -> String {
+    guard JSONSerialization.isValidJSONObject(list),
+          let data = try? JSONSerialization.data(withJSONObject: list),
+          let json = String(data: data, encoding: .utf8) else { return "[]" }
+    return json
   }
 }

@@ -65,7 +65,7 @@ import { initializeAds, isAdsAvailable, showRewardedAd } from './src/services/ad
 import { finalizeAdFreePurchase, initializeIap, restoreAdFreeReceipt } from './src/services/iap';
 import { parseCollectionDeepLink, parseFolderDeepLink, parseInviteDeepLink, parsePlaceDeepLink, parseSharedPlaceDeepLink } from './src/utils/deepLink';
 import { parseQuickCaptureDeepLink } from './src/utils/quickCapture';
-import { clearWidgetSnapshot, syncWidgetSnapshot, takePendingShares } from './src/services/widgetBridge';
+import { clearWidgetSnapshot, peekPendingShares, removePendingShares, syncWidgetSnapshot } from './src/services/widgetBridge';
 import { clearPlaceCache } from './src/services/placeCache';
 import { clearPendingInvite, loadPendingInvite, savePendingInvite } from './src/services/pendingInvite';
 import { parseSharedIntent } from './src/utils/shareInput';
@@ -204,8 +204,9 @@ function Root() {
   const quotaHandledRef = useRef<string | null>(null);
   // 캡처 화면에서 한도에 막힌 '읽기'를 보관했다가, 광고 보상 뒤 자동으로 다시 돌린다(2차 점검 F4).
   const pendingCaptureRetry = useRef<(() => void) | null>(null);
-  // 공유 확장이 오프라인·로그아웃 때 보관한 링크를 로그인 뒤 한 번 다시 보낸다(2차 점검 F3).
-  const pendingSharesRetried = useRef(false);
+  // 공유 확장이 오프라인·로그아웃 때 보관한 링크를 로그인 상태에서 이어서 보낸다(2차 점검 F3).
+  // 동시에 두 번 돌지 않게 진행 중인 드레인을 기억한다(3차 점검 #3).
+  const pendingDrain = useRef<Promise<void> | null>(null);
   // 스토어 결제 어댑터(광고 제거)가 준비됐는지. Expo Go·웹에서는 끝까지 false.
   const [iapReady, setIapReady] = useState(isStorePurchaseAvailable());
   // 계정(issue #4): 로그인 세션·계정 시트·로그인 화면 안내.
@@ -636,7 +637,6 @@ function Root() {
     setTab('home');
     setAuthNotice(notice);
     setAuth({ status: 'anonymous' });
-    pendingSharesRetried.current = false;
   }, []);
 
   const handleSignOut = useCallback(async () => {
@@ -669,12 +669,15 @@ function Root() {
     }
   }, [api]);
 
-  // 공유 확장이 보관한 링크를 로그인 상태에서 한 번 이어서 담는다(2차 점검 F3).
-  useEffect(() => {
-    if (auth.status !== 'signedIn' || pendingSharesRetried.current) return;
-    pendingSharesRetried.current = true;
-    void (async () => {
-      const queued = await takePendingShares();
+  // 공유 확장이 보관한 링크를 로그인 상태에서 이어서 담는다(2차 점검 F3).
+  // 3차 점검 #3: 업로드에 **성공한 항목만** 큐에서 지우고, 실패한 항목은 다음 기회에 다시 보낸다.
+  // 예전에는 꺼내는 순간 큐를 비워서 오프라인·5xx·토큰 만료 때 링크가 영구히 사라졌다.
+  const drainPendingShares = useCallback(() => {
+    if (auth.status !== 'signedIn') return;
+    if (pendingDrain.current) return; // 진행 중이면 겹쳐 돌지 않는다(중복 전송 방지).
+    pendingDrain.current = (async () => {
+      const queued = await peekPendingShares();
+      const sent: string[] = [];
       for (const item of queued) {
         try {
           await api.startPlaceAnalysis({
@@ -682,12 +685,26 @@ function Root() {
             text: item.text || null,
             idempotency_key: item.idempotency_key,
           });
+          sent.push(item.idempotency_key);
         } catch {
-          // 오프라인이면 다음 실행에서 다시 시도한다(큐는 이미 비웠으므로 앱 로그에만 남는다).
+          // 오프라인·서버 오류·토큰 만료: 큐에 그대로 두고 다음(앱 복귀·다음 실행)에 다시 보낸다.
         }
       }
-    })();
+      if (sent.length > 0) await removePendingShares(sent);
+    })().finally(() => {
+      pendingDrain.current = null;
+    });
   }, [api, auth.status]);
+
+  // 로그인 직후 한 번, 그리고 앱으로 다시 돌아올 때마다 큐를 확인한다.
+  useEffect(() => {
+    if (auth.status !== 'signedIn') return;
+    drainPendingShares();
+    const subscription = AppState.addEventListener('change', (next) => {
+      if (next === 'active') drainPendingShares();
+    });
+    return () => subscription.remove();
+  }, [drainPendingShares, auth.status]);
 
   // 앱 시작: AdMob 초기화, 스토어 결제(광고 제거) 연결. 둘 다 실패해도 앱은 그대로 동작한다.
   // 광고가 꺼진 빌드에서는 initializeAds() 가 모듈을 부르지 않고 즉시 false 를 돌려준다(요청 0회).
@@ -695,6 +712,22 @@ function Root() {
     void initializeAds().then(setAdsReady);
     void initializeIap().then((ready) => setIapReady(ready || isStorePurchaseAvailable()));
   }, []);
+
+  // 3차 점검 #6: 시작 때 한 번 실패한 AdMob 초기화를 한도 시트를 열 때 다시 시도한다.
+  // 그래야 이 세션 내내 보상형 광고 버튼이 사라지는 일이 없다(버튼이 없으면 재시도 경로도 없다).
+  useEffect(() => {
+    if (!quotaSheetOpen || !ADMOB_ENABLED || adsReady) return;
+    void initializeAds().then(setAdsReady);
+  }, [adsReady, quotaSheetOpen]);
+
+  // 앱으로 다시 돌아왔을 때(네트워크가 돌아왔을 수 있다)도 아직 준비가 안 됐으면 한 번 더 시도한다.
+  useEffect(() => {
+    if (!ADMOB_ENABLED || adsReady) return;
+    const subscription = AppState.addEventListener('change', (next) => {
+      if (next === 'active') void initializeAds().then(setAdsReady);
+    });
+    return () => subscription.remove();
+  }, [adsReady]);
 
   // 실제로 분석이 한도에 막혔을 때만 시트를 띄운다(맵 링크·직접 검색은 막히지 않는다).
   const quotaReviewKey = share.jobs.find((job) => job.id === share.reviewId && job.errorCode === 'ai_daily_limit_reached');

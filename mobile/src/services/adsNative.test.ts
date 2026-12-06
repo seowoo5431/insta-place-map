@@ -7,6 +7,7 @@ import {
   adsReady,
   initializeAdsWith,
   resetAdsStateForTests,
+  REWARDED_WATCH_TIMEOUT_MS,
   setAdsEnabled,
   shouldRequestAds,
   showRewardedWith,
@@ -75,6 +76,39 @@ function fakeAdsModule(calls: Calls, options: { failInit?: boolean; adEvent?: 'r
             }, 0);
           },
           show: async () => undefined,
+        };
+      },
+    },
+  };
+}
+
+/** 로드가 느리고 광고 길이도 긴 경우(예: 3초 로드 + 26초 시청)를 흉내 낸다. */
+function slowAdsModule(calls: Calls, options: { loadMs: number; watchMs: number }): AdsModuleLike {
+  return {
+    MaxAdContentRating: { PG: 'PG' },
+    AdEventType: { CLOSED: 'closed', ERROR: 'error' },
+    RewardedAdEventType: { LOADED: 'loaded', EARNED_REWARD: 'earned' },
+    default: () => ({
+      initialize: async () => {
+        calls.initialize += 1;
+      },
+    }),
+    RewardedAd: {
+      createForAdRequest: (unitId: string) => {
+        calls.requests.push(unitId);
+        const listeners = new Map<string, () => void>();
+        return {
+          addAdEventListener: (event: string, handler: () => void) => {
+            listeners.set(event, handler);
+            return () => listeners.delete(event);
+          },
+          load: () => {
+            setTimeout(() => listeners.get('loaded')?.(), options.loadMs);
+          },
+          show: async () => {
+            // 광고를 보는 시간이 지나야 보상 이벤트가 온다.
+            setTimeout(() => listeners.get('earned')?.(), options.watchMs);
+          },
         };
       },
     },
@@ -196,6 +230,46 @@ test('보상형 광고를 동시에 불러도 초기화는 한 번만 한다', a
 
   assert.equal(calls.initialize, 1);
   assert.equal(calls.requests[0], TEST_REWARDED_ID);
+});
+
+test('로드가 늦고 광고가 길어도(3초 로드 + 26초 시청) 20초 타이머가 시청을 끊지 않는다', async (t) => {
+  // 3차 점검 #1: 예전에는 LOADED 에서 20초 로드 타이머를 지우지 않아, 로드+시청이 20초를
+  // 넘으면 시청 도중 'error'로 끝나 서버 보상 요청이 아예 가지 않았다.
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const calls = newCalls();
+  const module = slowAdsModule(calls, { loadMs: 3_000, watchMs: 26_000 });
+  setAdsEnabled(true);
+  assert.equal(await initializeAdsWith(module), true);
+
+  const outcome = showRewardedWith(module, TEST_REWARDED_ID);
+  // showRewardedWith 는 초기화 확인(await) 뒤에 광고를 만든다 — 타이머가 등록되도록 마이크로태스크를 먼저 흘려 보낸다.
+  await Promise.resolve();
+  await Promise.resolve();
+  t.mock.timers.tick(3_000); // 광고 로드 완료(예전 코드라면 여기서 20초 타이머가 남아 있다)
+  t.mock.timers.tick(20_000); // 예전 로드 타이머가 만료되던 시점 — 시청 20초
+  t.mock.timers.tick(6_000); // 26초 시청 완료 → EARNED_REWARD
+
+  assert.equal(await outcome, 'rewarded');
+  assert.equal(calls.requests.length, 1);
+  assert.equal(calls.requests[0], TEST_REWARDED_ID);
+});
+
+test('보상 이벤트가 끝내 오지 않으면 3분 안전 타이머가 error 로 정리한다', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const calls = newCalls();
+  const module = slowAdsModule(calls, { loadMs: 1_000, watchMs: 10 * 60_000 });
+  setAdsEnabled(true);
+  assert.equal(await initializeAdsWith(module), true);
+
+  const outcome = showRewardedWith(module, TEST_REWARDED_ID);
+  await Promise.resolve();
+  await Promise.resolve();
+  t.mock.timers.tick(1_000);
+  // 20초 로드 타이머는 이미 지워졌고, 3분 시청 타이머는 아직 살아 있다.
+  t.mock.timers.tick(REWARDED_WATCH_TIMEOUT_MS - 1_000);
+  t.mock.timers.tick(1_000);
+
+  assert.equal(await outcome, 'error');
 });
 
 test('테스트 광고 단위 ID를 그대로 쓴다(실제 광고 아님)', () => {

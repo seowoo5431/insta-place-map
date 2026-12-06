@@ -39,11 +39,15 @@ export function AdBannerSlot({ enabled, ready = false, adFree, onUpgrade }: AdBa
     if (ready && isAdsAvailable()) return <AdMobBanner onUpgrade={onUpgrade} />;
     return (
       <View style={styles.adSlot} accessibilityLabel="광고">
-        <Text style={styles.adBadge}>광고</Text>
-        <Text style={styles.adText}>광고 영역</Text>
-        <PressableScale accessibilityRole="button" onPress={onUpgrade} style={styles.adUpgrade}>
-          <Text style={styles.adUpgradeText}>광고 제거</Text>
-        </PressableScale>
+        <View style={styles.adMetaRow}>
+          <Text style={styles.adBadge}>광고</Text>
+          <PressableScale accessibilityRole="button" onPress={onUpgrade} style={styles.adUpgrade}>
+            <Text style={styles.adUpgradeText}>광고 제거</Text>
+          </PressableScale>
+        </View>
+        <View style={styles.adPlaceholder}>
+          <Text style={styles.adText}>광고 영역</Text>
+        </View>
       </View>
     );
   }
@@ -63,27 +67,38 @@ export function AdBannerSlot({ enabled, ready = false, adFree, onUpgrade }: AdBa
 }
 
 const makeStyles = (colors: ThemeColors) => StyleSheet.create({
+  /** 자리표시자도 실제 배너와 같은 세로 배치를 쓴다(배지·버튼 줄 아래에 배너 자리). */
   adSlot: {
+    width: '100%',
+    marginBottom: spacing.sm,
+    paddingTop: 6,
+    paddingBottom: 4,
+  },
+  adMetaRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     gap: spacing.sm,
-    marginHorizontal: spacing.lg,
-    marginBottom: spacing.sm,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    borderRadius: radius.md,
+    minHeight: 24,
+    paddingHorizontal: spacing.lg,
+  },
+  adPlaceholder: {
+    width: '100%',
+    minHeight: 50,
+    alignItems: 'center',
+    justifyContent: 'center',
     backgroundColor: colors.surfaceMuted,
   },
   adBadge: {
     ...typography.micro,
     color: colors.inkSoft,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.surfaceMuted,
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: radius.sm,
     overflow: 'hidden',
   },
-  adText: { ...typography.small, color: colors.inkFaint, flex: 1 },
+  adText: { ...typography.small, color: colors.inkFaint },
   adUpgrade: { paddingVertical: 4, paddingHorizontal: 6 },
   adUpgradeText: { ...typography.micro, color: colors.accent },
   cleanBar: {

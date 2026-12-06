@@ -10,6 +10,12 @@
 export type RewardedOutcome = 'rewarded' | 'dismissed' | 'unavailable' | 'error';
 
 export const REWARDED_LOAD_TIMEOUT_MS = 20_000;
+/**
+ * 광고를 **보는 동안**의 안전 타이머(3분). 로드가 끝나면 위 20초 로드 타이머는 즉시 지우고
+ * 이 타이머로 바꾼다. 보상형 광고는 보통 15~30초라, 로드+시청이 20초를 넘어도 끊기지 않게
+ * 한다(3차 점검 #1). 끝내 아무 이벤트도 오지 않을 때만 `error`로 정리한다.
+ */
+export const REWARDED_WATCH_TIMEOUT_MS = 180_000;
 
 export interface AdsModuleLike {
   MaxAdContentRating?: Record<string, string>;
@@ -155,6 +161,10 @@ export async function showRewardedWith(
 
     unsubscribers.push(
       ad.addAdEventListener(module.RewardedAdEventType.LOADED, () => {
+        // 로드가 끝난 순간 20초 로드 타이머를 지우고, 시청용 타이머(3분)로 바꾼다.
+        // 지우지 않으면 로드가 조금만 느려도 시청 도중 'error'로 끝나 보상이 사라진다.
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(() => finish('error'), REWARDED_WATCH_TIMEOUT_MS);
         Promise.resolve(ad.show()).catch(() => finish('error'));
       }),
       ad.addAdEventListener(module.RewardedAdEventType.EARNED_REWARD, () => finish('rewarded')),
