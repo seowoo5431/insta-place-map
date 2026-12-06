@@ -2877,13 +2877,14 @@ def add_pin_comment(
 ) -> dict[str, Any]:
     comment_id = f"pc_{uuid.uuid4().hex[:10]}"
     name = (author_name or "").strip()[:PIN_COMMENT_AUTHOR_MAX] or None
+    created_at = _now()
     with get_conn() as conn:
         conn.execute(
             """
             INSERT INTO pin_comments (id, collection_slug, place_id, owner_id, author_name, body, created_at)
             VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
-            (comment_id, slug, place_id, owner_id, name, body, _now()),
+            (comment_id, slug, place_id, owner_id, name, body, created_at),
         )
         conn.commit()
     return {
@@ -2891,7 +2892,9 @@ def add_pin_comment(
         "place_id": place_id,
         "body": body,
         "author_name": name or "익명",
-        "created_at": _now(),
+        "author_key": pin_comment_author_key({"owner_id": owner_id, "author_name": name}),
+        "hidden": False,
+        "created_at": created_at,
         "mine": bool(owner_id),
     }
 
