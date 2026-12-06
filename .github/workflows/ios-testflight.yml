@@ -1,0 +1,240 @@
+# iOS TestFlight 빌드 (수동 실행 전용)
+#
+# 왜 이렇게 만들었나
+# - 자동 트리거(push / pull_request)가 없다. GitHub Actions 의 macOS 러너 분은
+#   같은 시간의 Linux 러너보다 10배로 차감되므로, 커밋할 때마다 빌드가 돌면
+#   무료 한도가 금방 사라진다. Actions 탭 → 이 워크플로 → "Run workflow" 로만 돌린다.
+# - Expo 유료 클라우드 빌드(EAS Build) 횟수를 쓰지 않도록 `eas build --local` 로
+#   GitHub 의 macOS 러너 안에서 직접 .ipa 를 굽는다. Expo 서버와는
+#   ① EXPO_TOKEN 계정 확인 ② EAS 에 저장된 서명 인증서/프로비저닝 프로파일 다운로드
+#   두 가지로만 통신한다(Expo 공식 문서 "Run builds locally" 의 동작).
+# - .ipa 는 artifact 로 7일 보관하고, 기본값은 빌드 후 TestFlight 업로드까지.
+#
+# 필요한 GitHub Secrets (Settings → Secrets and variables → Actions → Secrets)
+#   EXPO_TOKEN        필수. https://expo.dev/settings/access-tokens 에서 발급
+#                     (@seowoo5431 계정. EAS 프로젝트 @seowoo5431/pinmap 권한 필요)
+#   ASC_API_KEY_P8    선택(권장). App Store Connect API 키 .p8 파일 내용 전체
+#   ASC_KEY_ID        선택. 그 키의 Key ID (예: 2X9ABCD3EF)
+#   ASC_ISSUER_ID     선택. 그 키의 Issuer ID (예: 69a6de7c-...-...)
+#     → 세 개가 모두 있으면 EAS 가 CI 안에서 인증서·프로파일을 만들거나 고칠 수 있고,
+#       `eas submit` 도 그 키로 App Store Connect 에 로그인한다.
+#       (EAS 프로젝트에 이미 App Store Connect API 키를 저장해 두었다면 없어도 된다.)
+#
+# GitHub Variables (선택, 비밀이 아닌 공개 값 — Settings → ... → Variables)
+#   EXPO_PUBLIC_KAKAO_CLIENT_ID, EXPO_PUBLIC_NAVER_CLIENT_ID,
+#   EXPO_PUBLIC_GOOGLE_CLIENT_ID, EXPO_PUBLIC_NAVER_MAP_CLIENT_ID
+#     → mobile/app.config.ts 가 빌드 시 읽는 공개 식별값. 없으면 그 로그인 버튼과
+#       네이버 지도만 꺼진 채로 빌드된다(빌드 자체는 성공).
+#   APPLE_TEAM_TYPE   INDIVIDUAL | COMPANY_OR_ORGANIZATION (기본 INDIVIDUAL)
+
+name: iOS TestFlight (manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      submit_to_testflight:
+        description: "빌드한 .ipa 를 TestFlight(App Store Connect)로 업로드"
+        type: boolean
+        default: true
+      note:
+        description: "이 실행을 구분할 메모 (선택)"
+        required: false
+        type: string
+
+concurrency:
+  group: ios-testflight-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  ios-build:
+    name: iOS build (eas --local)
+    runs-on: macos-latest
+    timeout-minutes: 45
+
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+      EXPO_NO_TELEMETRY: "1"
+      CI: "1"
+      BUILD_PROFILE: production
+      # 빌드 실패 시 Xcode 로그를 남기기 위해 작업 폴더를 지우지 않는다.
+      EAS_LOCAL_BUILD_SKIP_CLEANUP: "1"
+      APPLE_TEAM_TYPE: ${{ vars.APPLE_TEAM_TYPE }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check EXPO_TOKEN
+        run: |
+          if [ -z "${EXPO_TOKEN:-}" ]; then
+            echo "::error::EXPO_TOKEN 시크릿이 없습니다. Settings → Secrets and variables → Actions 에 EXPO_TOKEN 을 추가해 주세요 (https://expo.dev/settings/access-tokens)."
+            exit 1
+          fi
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: Select Xcode (newest stable installed)
+        run: |
+          set -euo pipefail
+          echo "사용 가능한 Xcode:"
+          ls -d /Applications/Xcode*.app 2>/dev/null || true
+          # 베타/RC 는 App Store 업로드에 쓰지 않도록 빼고 가장 높은 버전을 고른다.
+          STABLE=$(ls -d /Applications/Xcode*.app 2>/dev/null | grep -vi 'beta\|release candidate\|_rc' || true)
+          PICK=$(printf '%s\n' "$STABLE" | sort -V | tail -1)
+          if [ -z "$PICK" ]; then PICK=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -1); fi
+          if [ -n "$PICK" ]; then sudo xcode-select -s "$PICK"; fi
+          sudo xcodebuild -license accept 2>/dev/null || true
+          xcodebuild -version
+
+      - name: Ensure fastlane and CocoaPods
+        run: |
+          set -euo pipefail
+          # eas build --local 은 eas.json 의 도구 버전 설정을 무시하므로 러너에 직접 갖춘다.
+          if ! command -v pod >/dev/null 2>&1; then
+            gem install cocoapods --no-document
+          fi
+          if ! command -v fastlane >/dev/null 2>&1; then
+            brew install fastlane
+          fi
+          echo "pod $(pod --version)"
+          echo "fastlane $(fastlane --version | tail -1)"
+
+      - name: Cache CocoaPods
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/Library/Caches/CocoaPods
+            ~/.cocoapods
+          key: ${{ runner.os }}-pods-${{ hashFiles('mobile/package-lock.json', 'mobile/app.config.ts') }}
+          restore-keys: |
+            ${{ runner.os }}-pods-
+
+      - name: Install dependencies
+        working-directory: mobile
+        run: npm ci
+
+      - name: Install EAS CLI
+        run: npm install --global eas-cli@latest
+
+      # 시크릿은 if 조건식에 직접 쓸 수 없어(GitHub 제약) 스텝 안에서 비어 있는지 확인한다.
+      - name: Prepare App Store Connect API key (optional)
+        env:
+          ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "${ASC_API_KEY_P8:-}" ] || [ -z "${ASC_KEY_ID:-}" ] || [ -z "${ASC_ISSUER_ID:-}" ]; then
+            echo "ASC API 키 3종 시크릿이 없어 이 단계를 건너뜁니다. EAS 에 저장된 App Store Connect 키를 사용합니다."
+            exit 0
+          fi
+          mkdir -p "$RUNNER_TEMP/asc"
+          KEY_PATH="$RUNNER_TEMP/asc/AuthKey_${ASC_KEY_ID}.p8"
+          printf '%s\n' "$ASC_API_KEY_P8" > "$KEY_PATH"
+          chmod 600 "$KEY_PATH"
+          {
+            echo "EXPO_ASC_API_KEY_PATH=$KEY_PATH"
+            echo "EXPO_ASC_KEY_ID=$ASC_KEY_ID"
+            echo "EXPO_ASC_ISSUER_ID=$ASC_ISSUER_ID"
+            echo "EXPO_APPLE_TEAM_ID=N5CK2VCRKX"
+            echo "EXPO_APPLE_TEAM_TYPE=${APPLE_TEAM_TYPE:-INDIVIDUAL}"
+          } >> "$GITHUB_ENV"
+          echo "App Store Connect API 키를 준비했습니다 (Key ID ${ASC_KEY_ID})."
+
+      - name: Expo account check
+        working-directory: mobile
+        run: |
+          set -euo pipefail
+          eas whoami
+          eas project:info || true
+
+      - name: Build iOS .ipa locally
+        working-directory: mobile
+        env:
+          # 저장소를 건드리지 않도록 빌드 작업 폴더는 러너 임시 폴더에 둔다(job env 에는 runner 컨텍스트를 쓸 수 없다).
+          EAS_LOCAL_BUILD_WORKINGDIR: ${{ runner.temp }}/eas-local
+          # GitHub Variables 로 넣은 공개 식별값. 값이 있을 때만 빌드 환경에 넘겨서
+          # (나중에 EAS 프로젝트 환경변수로 넣더라도) 빈 값으로 덮어쓰지 않게 한다.
+          V_KAKAO: ${{ vars.EXPO_PUBLIC_KAKAO_CLIENT_ID }}
+          V_NAVER: ${{ vars.EXPO_PUBLIC_NAVER_CLIENT_ID }}
+          V_GOOGLE: ${{ vars.EXPO_PUBLIC_GOOGLE_CLIENT_ID }}
+          V_NAVER_MAP: ${{ vars.EXPO_PUBLIC_NAVER_MAP_CLIENT_ID }}
+        run: |
+          set -euo pipefail
+          if [ -n "${V_KAKAO:-}" ]; then export EXPO_PUBLIC_KAKAO_CLIENT_ID="$V_KAKAO"; fi
+          if [ -n "${V_NAVER:-}" ]; then export EXPO_PUBLIC_NAVER_CLIENT_ID="$V_NAVER"; fi
+          if [ -n "${V_GOOGLE:-}" ]; then export EXPO_PUBLIC_GOOGLE_CLIENT_ID="$V_GOOGLE"; fi
+          if [ -n "${V_NAVER_MAP:-}" ]; then export EXPO_PUBLIC_NAVER_MAP_CLIENT_ID="$V_NAVER_MAP"; fi
+          mkdir -p "$RUNNER_TEMP/build" "$EAS_LOCAL_BUILD_WORKINGDIR"
+          eas build \
+            --platform ios \
+            --profile "$BUILD_PROFILE" \
+            --local \
+            --non-interactive \
+            --output "$RUNNER_TEMP/build/app.ipa"
+
+      - name: Inspect built .ipa
+        run: |
+          set -euo pipefail
+          IPA="$RUNNER_TEMP/build/app.ipa"
+          ls -lh "$IPA"
+          TMP=$(mktemp -d)
+          unzip -q -o "$IPA" 'Payload/*.app/Info.plist' -d "$TMP"
+          PLIST=$(find "$TMP/Payload" -maxdepth 2 -name Info.plist | head -1)
+          VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PLIST")
+          BUILD_NO=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$PLIST")
+          BUNDLE_ID=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$PLIST")
+          EXT_NAME=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$PLIST" 2>/dev/null || echo "-")
+          {
+            echo "### iOS 빌드 결과"
+            echo ""
+            echo "| 항목 | 값 |"
+            echo "| --- | --- |"
+            echo "| 앱 이름 | ${EXT_NAME} |"
+            echo "| 번들 ID | \`${BUNDLE_ID}\` |"
+            echo "| 버전 | ${VERSION} |"
+            echo "| 빌드 번호 | ${BUILD_NO} |"
+            echo "| 커밋 | \`${GITHUB_SHA}\` |"
+            echo "| 실행 | ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload .ipa artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-ipa-${{ github.run_number }}
+          path: ${{ runner.temp }}/build/app.ipa
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Submit to TestFlight
+        if: ${{ inputs.submit_to_testflight }}
+        working-directory: mobile
+        run: |
+          set -euo pipefail
+          eas submit \
+            --platform ios \
+            --profile production \
+            --path "$RUNNER_TEMP/build/app.ipa" \
+            --non-interactive
+          echo "### TestFlight 업로드" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "App Store Connect 업로드를 요청했습니다. 처리까지 보통 10~15분 걸리고, 끝나면 TestFlight 에 빌드가 나타납니다." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload build logs (on failure)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-build-logs-${{ github.run_number }}
+          path: |
+            ${{ runner.temp }}/eas-local/logs/**
+            mobile/*.log
+          retention-days: 7
+          if-no-files-found: ignore
