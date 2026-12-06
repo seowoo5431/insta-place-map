@@ -506,8 +506,12 @@ def render_place_page(share: dict[str, Any], *, base_url: str, photo_ids: list[s
         for menu in (share.get("menus") or [])[:5]
         if isinstance(menu, dict) and menu.get("name")
     )
-    tags = "".join(f'<span class="tag">{html.escape(str(tag))}</span>' for tag in (share.get("tags") or [])[:5])
-    summary = html.escape(str(share.get("summary") or "")).strip()
+    tags = "".join(
+        f'<span class="tag">{html.escape(str(tag))}</span>'
+        for tag in ((share.get("tags") or []) if share.get("include_notes") else [])[:5]
+    )
+    # 캡션에서 뽑은 요약은 공유자가 '메모 포함'을 켰을 때만 보여 준다(2차 점검 C4).
+    summary = html.escape(str(share.get("summary") or "")).strip() if share.get("include_notes") else ""
     note = html.escape(str(share.get("note") or "")).strip() if share.get("include_notes") else ""
     photo_id = photo_ids[0] if photo_ids else None
     photo = (

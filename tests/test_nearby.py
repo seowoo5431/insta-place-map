@@ -244,9 +244,17 @@ def test_nearby_query_is_redacted_from_access_logs():
     )
     assert privacy.NearbyQueryLogFilter().filter(record) is True
     rendered = record.getMessage()
-    assert "/api/places/nearby?<redacted>" in rendered
+    assert "/api/places/nearby?lat=<redacted>&lng=<redacted>" in rendered
     assert "37.5445" not in rendered
     assert "127.0557" not in rendered
+    # 다른 경로의 좌표도 같은 규칙으로 가린다(2차 점검 H7).
+    other_route = logging.LogRecord(
+        name="uvicorn.access", level=logging.INFO, pathname=__file__, lineno=1,
+        msg='%s - "%s %s HTTP/%s" %d', args=("127.0.0.1:5555", "GET", "/api/discover?lat=35.1&lng=129.0", "1.1", 200),
+        exc_info=None,
+    )
+    privacy.NearbyQueryLogFilter().filter(other_route)
+    assert "35.1" not in other_route.getMessage()
     # 다른 요청은 그대로 남긴다.
     other = logging.LogRecord(
         name="uvicorn.access", level=logging.INFO, pathname=__file__, lineno=1,

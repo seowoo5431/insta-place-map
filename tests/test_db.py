@@ -270,7 +270,7 @@ def postgres_shim(tmp_path, monkeypatch):
 
 def test_postgres_code_path_crud_and_rankings(postgres_shim):
     assert db.dialect() == "postgres"
-    assert db.backend_label() == "postgres:shim/db"
+    assert db.backend_label() == "postgres"  # 호스트·DB 이름은 노출하지 않는다(2차 점검 P1)
 
     db.init_db()
     user = db.upsert_user("apple", "pg-sub", email="pg@example.com", display_name="피지")

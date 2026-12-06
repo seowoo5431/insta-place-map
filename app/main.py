@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
 import os
 import time
 import uuid
@@ -93,11 +94,12 @@ from .services import (
     route_planner,
     share_cards,
     tour_api,
+    url_safety,
     venue_hours,
     venue_menus,
     venue_photos,
 )
-from .services.tags import normalize_tags
+from .services.tags import normalize_tags, public_tags
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 INDEX_FILE = STATIC_DIR / "index.html"
@@ -113,6 +115,11 @@ async def lifespan(_: FastAPI):
     auth.validate_config()
     privacy.install_access_log_filter()
     db.init_db()
+    # 오래된 공유 시트 분석 작업(붙여넣은 글·URL·결과)은 보관 기한이 지나면 지운다.
+    try:
+        db.purge_stale_analysis_jobs()
+    except Exception:  # noqa: BLE001 - 정리 실패로 서버를 못 띄우지 않는다
+        pass
     # 운영에 Apple·Google 인앱결제 키가 있으면 광고 제거 영수증 검증기를 연결한다.
     app_store.install()
     play_store.install()
@@ -234,10 +241,23 @@ async def _validation_error_handler(request: Request, exc: RequestValidationErro
 # 공개(발견·테마·취향 추천)에 나가도 되는 장소 필드만 모은 화이트리스트.
 # 다른 사람의 메모·별점·방문 이력·붙여넣은 원문·사진은 여기에 없다(프라이버시 감사 2026-12-06).
 PUBLIC_PLACE_FIELDS = (
-    "id", "name", "region", "address", "category", "sub_category", "summary", "tags",
+    "id", "name", "region", "address", "category", "sub_category",
     "lat", "lng", "coord_accuracy", "station", "source_platform", "canonical_place_key",
     "is_sample", "created_at", "updated_at",
 )
+
+
+def public_summary(place: dict[str, Any]) -> str | None:
+    """공개 카드의 한 줄 소개는 **가게 사실**로만 만든다(동네 + 업종).
+
+    `summary` 는 붙여넣은 캡션에서 뽑은 문장("오늘 남자친구랑 …")이라 남에게 보여 주면
+    안 된다. 공개 피드·테마·취향 추천에서는 이 중립 문장을 쓴다(2차 보안 점검 C4).
+    """
+    region = str(place.get("region") or "").strip()
+    category = str(place.get("category") or "").strip()
+    if region and category:
+        return f"{region} · {category}"
+    return region or category or None
 
 
 def public_place_view(place: dict[str, Any]) -> dict[str, Any]:
@@ -248,6 +268,9 @@ def public_place_view(place: dict[str, Any]) -> dict[str, Any]:
     "가게 정보"만 담고, 사진은 빈 목록으로 둔다(사진 id가 새면 픽셀까지 열렸다).
     """
     view: dict[str, Any] = {key: place.get(key) for key in PUBLIC_PLACE_FIELDS}
+    # 개인 문장(summary)·자유 태그(tags)는 그대로 내보내지 않는다.
+    view["summary"] = public_summary(place)
+    view["tags"] = public_tags(place.get("tags"))
     view["menus"] = extractor.stored_post_menus(place)
     if not view["menus"]:
         public_menu = venue_menus.public_menu(place)
@@ -331,7 +354,11 @@ def meta(ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, A
 # --------------------------------------------------------------------------- #
 def _login_result(user: dict[str, Any], **extra: Any) -> dict[str, Any]:
     """토큰 + 사용자. 초대 혜택·파티 참여 결과는 있을 때만 덧붙인다."""
-    return {**auth.create_access_token(user["id"], provider=user["provider"]), "user": user, **extra}
+    return {
+        **auth.create_access_token(user["id"], provider=user["provider"]),
+        "user": db.with_pass_benefits(user),
+        **extra,
+    }
 
 
 def _welcome_extras(user: dict[str, Any], invite_code: str | None, party_code: str | None) -> dict[str, Any]:
@@ -557,7 +584,11 @@ def auth_callback(provider: str, request: Request) -> RedirectResponse:
 @app.get("/api/auth/me", tags=["auth"])
 def get_me(ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, Any]:
     user = require_user(ctx)
-    return {"user": user, "stats": db.stats(owner_id=ctx.owner_id), "ai_quota": billing.ai_quota(user)}
+    return {
+        "user": db.with_pass_benefits(user),
+        "stats": db.stats(owner_id=ctx.owner_id),
+        "ai_quota": billing.ai_quota(user),
+    }
 
 
 def _revoke_apple_before_delete(user: dict[str, Any]) -> dict[str, Any]:
@@ -946,6 +977,9 @@ RATE_LIMIT_PER_BUCKET = {
     "venue_hours": 30,
     "venue_hours_batch": 20,
     "multi_extract": 5,
+    # 사용자가 준 링크를 서버가 대신 여는 경로(SSRF·자원 고갈 방지, 2차 보안 점검 C1).
+    "place_extract": 10,
+    "analysis_job": 10,
 }
 # 외부 API 보호용 서버 전체 한도. 사용자별 한도와 별도 버킷이라 여러 사용자가 정상적으로
 # 쓰는 시간에도 한 사람이 키를 고갈시키는 일만 막는다(사용자별 값의 40배, 최소 120).
@@ -959,6 +993,8 @@ RATE_LIMIT_LABELS = {
     "venue_menu": "메뉴 조회",
     "venue_hours": "영업시간 조회",
     "multi_extract": "여러 장소 찾기",
+    "place_extract": "링크 분석",
+    "analysis_job": "링크 분석",
 }
 _rate_events: dict[str, list[float]] = {}
 # 요청 하나의 클라이언트 IP. 미인증 요청의 한도 키로만 쓴다(로그·응답에는 남기지 않는다).
@@ -1042,6 +1078,16 @@ def _rate_limit(
         message=label,
         retry_message="지금 접속이 많아요. {retry}초 뒤에 다시 시도해 주세요.",
     )
+
+
+def _require_safe_url(url: str | None) -> None:
+    """서버가 대신 여는 링크는 http/https 일반 주소만 받는다(SSRF 1차 거부)."""
+    if not url:
+        return
+    try:
+        url_safety.check_url_shape(url)
+    except url_safety.UnsafeURL as exc:
+        raise api_error(400, "unsafe_url", "http 또는 https 로 시작하는 공개 링크만 붙여넣어 주세요.") from exc
 
 
 def reset_rate_limits() -> None:
@@ -1561,8 +1607,9 @@ def get_place_photo(
     ctx: Annotated[auth.AuthContext, Depends(optional_auth_context)],
     w: str | None = Query(default=None, max_length=8),
     s: str | None = Query(default=None, max_length=64, description="우리 API가 사진 주소에 붙여 준 서명"),
+    e: int | None = Query(default=None, ge=0, description="그 서명의 만료 시각(유닉스 초)"),
 ) -> Response:
-    """사진. **볼 수 있는 사람만** 연다(프라이버시 감사 2026-12-06).
+    """사진. **볼 수 있는 사람만, 유효한 동안만** 연다(2차 보안 점검 H4).
 
     - 올린 사람·장소 주인
     - 지금 공개 링크(장소 1곳 공유·공유 지도·공유 폴더)로 나간 장소의 사진
@@ -1574,8 +1621,8 @@ def get_place_photo(
     photo = db.get_place_photo(photo_id)
     if photo is None:
         raise api_error(404, "not_found", "사진을 찾을 수 없습니다.")
-    # 서명이 붙은 주소(우리 응답이 발급)나, 이 사진을 볼 수 있는 사람만 연다.
-    if not auth.photo_signature_valid(photo_id, s) and not db.can_view_place_photo(
+    # 서명이 유효(만료 전)하거나, 지금 이 사진을 볼 수 있는 사람만 연다.
+    if not auth.photo_signature_valid(photo_id, s, e) and not db.can_view_place_photo(
         photo, ctx.owner_id if ctx else None
     ):
         # 있는지 없는지도 알려 주지 않는다(남의 사진 탐색 방지).
@@ -1658,6 +1705,7 @@ def create_ios_share(payload: PlaceAnalysisJobCreate, credentials: Annotated[HTT
         raise api_error(401, "unauthorized", "땅콩 앱에서 공유를 먼저 준비해 주세요.")
     if not runnable_input(payload.url, payload.text):
         raise api_error(400, "empty_input", "공유할 링크나 문구를 찾지 못했어요.")
+    _require_safe_url(payload.url)
     prefix = 'iospush' if claims.get('push') else 'iosshare'
     key = f"{prefix}_{payload.idempotency_key}"
     job, duplicate = place_analysis_jobs.create(owner, payload.url, payload.text, key)
@@ -1672,6 +1720,8 @@ def create_place_analysis_job(payload: PlaceAnalysisJobCreate, ctx: Annotated[au
     text = (payload.text or "").strip() or None
     if not runnable_input(url, text):
         raise api_error(400, "empty_input", "링크나 캡션을 붙여넣어 주세요.")
+    _require_safe_url(url)
+    _rate_limit("analysis_job", owner_id=ctx.owner_id)
     job, duplicate = place_analysis_jobs.create(ctx.owner_id, url, text, payload.idempotency_key, manual_save=payload.manual_save)
     return JSONResponse({"job": job, "duplicate": duplicate}, status_code=200 if duplicate else 202)
 
@@ -1718,6 +1768,8 @@ def extract_place(payload: ExtractRequest, ctx: Annotated[auth.AuthContext, Depe
     text = (payload.text or "").strip() or None
     if not runnable_input(url, text):
         raise api_error(400, "empty_input", "링크나 캡션을 붙여넣어 주세요.")
+    _require_safe_url(url)
+    _rate_limit("place_extract", owner_id=ctx.owner_id)
 
     # 수익화: OpenAI 분석을 실제로 부를 때만 하루 무료 횟수를 센다(규칙만으로 끝나면 무제한).
     result = extractor.extract_place(url=url, text=text, before_ai=billing.ai_gate(ctx.user))
@@ -2261,7 +2313,7 @@ def _save_ranking_item(canonical_key: str, ctx: auth.AuthContext) -> JSONRespons
     key = (canonical_key or "").strip()
     if not key or len(key) > 200:
         raise api_error(400, "invalid_key", "랭킹 항목 키가 올바르지 않아요.")
-    result = db.save_from_ranking(key, owner_id=ctx.owner_id)
+    result = db.save_from_ranking(key, owner_id=ctx.owner_id, min_users=ranking_min_users())
     if result is None and ranking_seed.enabled():
         # 순위가 빈 동안 보여 준 에디터 후보(`seed:…`)도 같은 1탭으로 담긴다.
         seed = ranking_seed.by_key(key)
@@ -2417,13 +2469,14 @@ def shared_place_view(
         "address": place["address"],
         "category": place["category"],
         "menus": place["menus"],
-        "summary": place["summary"],
-        "tags": place["tags"],
+        # 캡션 요약·자유 태그·원문 링크는 공유자가 메모 공개를 켰을 때만 담는다(C4).
+        "summary": place["summary"] if include_notes else None,
+        "tags": (place["tags"] or []) if include_notes else [],
         "lat": place["lat"],
         "lng": place["lng"],
         "coord_accuracy": place["coord_accuracy"],
         "station": place["station"],
-        "source_url": place["source_url"],
+        "source_url": place["source_url"] if include_notes else None,
         "source_platform": place["source_platform"],
         "has_coords": place.get("lat") is not None and place.get("lng") is not None,
         "coord_label": geocode.format_coord(place.get("lat"), place.get("lng")),
@@ -2657,8 +2710,9 @@ def _place_share_view(share: dict[str, Any], base_url: str) -> dict[str, Any]:
         "region": share.get("region"),
         "address": share.get("address"),
         "category": share.get("category"),
-        "summary": share.get("summary"),
-        "tags": share.get("tags") or [],
+        # 공유 링크라도 캡션 요약·자유 태그는 '메모 포함'을 켠 경우에만 보여 준다(C4).
+        "summary": share.get("summary") if share.get("include_notes") else None,
+        "tags": (share.get("tags") or []) if share.get("include_notes") else [],
         "menus": share.get("menus") or [],
         "lat": share.get("lat"),
         "lng": share.get("lng"),
@@ -3008,8 +3062,24 @@ def share_folder(
 def unshare_folder(
     folder_id: str, request: Request, ctx: Annotated[auth.AuthContext, Depends(auth_context)],
 ) -> dict[str, Any]:
+    """폴더 공유를 끈다. **기존 공동 편집자 권한도 함께 회수한다**(2차 보안 점검 H3)."""
     folder = _require_folder(db.update_collection(folder_id, {"share_code": None}, ctx.owner_id))
+    db.clear_collection_members(folder["id"])
     return _folder_view(folder, request)
+
+
+@app.delete("/api/folders/{folder_id}/leave", tags=["folders"])
+def leave_folder(
+    folder_id: str, ctx: Annotated[auth.AuthContext, Depends(auth_context)],
+) -> dict[str, Any]:
+    """공동 편집 폴더에서 나간다. 공유가 꺼져 코드가 없어도 폴더 id 로 나갈 수 있다(F8)."""
+    user = require_user(ctx)
+    result = db.leave_collection(folder_id, user["id"])
+    if result is None:
+        raise api_error(404, "folder_not_found", "폴더를 찾을 수 없어요.")
+    if result == "owner":
+        raise api_error(400, "owner_cannot_leave", "내가 만든 폴더는 삭제로 정리해 주세요.")
+    return {"left": result == "left", "folder_id": folder_id}
 
 
 def _shared_folder_items(folder_id: str, viewer_id: str | None = None) -> list[dict[str, Any]]:
@@ -3023,8 +3093,10 @@ def _shared_folder_items(folder_id: str, viewer_id: str | None = None) -> list[d
         public_photos = [{key: photo[key] for key in ("id", "url", "width", "height", "created_at")}
                          for photo in photos.get(place["id"], [])]
         items.append({
-            **{key: place[key] for key in ("name", "region", "address", "category", "summary",
-                                           "ai_summary", "tags", "lat", "lng")},
+            **{key: place[key] for key in ("name", "region", "address", "category", "lat", "lng")},
+            # 공유 폴더에 들어온 남의 캡션·AI 요약·자유 태그는 보내지 않는다(C4).
+            "summary": public_summary(place), "ai_summary": None,
+            "tags": public_tags(place.get("tags")),
             "menu": place["menus"],
             "coord": place["coord_accuracy"],
             "photos": public_photos,
@@ -3128,7 +3200,9 @@ def delete_shared_place_comment(
     if collection is None:
         raise api_error(404, "share_not_found", SHARE_NOT_FOUND_MESSAGE)
     user = require_user(ctx)
-    if not db.delete_pin_comment(comment_id, owner_id=user["id"], collection_owner_id=collection.get("owner_id")):
+    if not db.delete_pin_comment(
+        comment_id, owner_id=user["id"], collection_owner_id=collection.get("owner_id"), slug=slug,
+    ):
         raise api_error(404, "not_found", "지울 수 있는 코멘트가 아니에요.")
     return {"deleted": True, "id": comment_id}
 
@@ -3343,6 +3417,8 @@ def _party_detail(
             member_match = party_match.match_places(my_places, member_places[member["user_id"]])
         members.append(
             {
+                # 계정 id 대신 파티 안에서만 쓰는 불투명 id(강퇴 API용, 계정 id 비노출).
+                "member_id": _party_member_id(party["id"], member["user_id"]),
                 "name": member["name"],
                 "joined_at": member["joined_at"],
                 "is_owner": member["is_owner"],
@@ -3393,6 +3469,18 @@ def _party_detail(
         "match": match,
         "preview": False,
     }
+
+
+def _party_member_id(party_id: str, user_id: str) -> str:
+    """파티 안에서만 통하는 멤버 id(강퇴 버튼용). 계정 id 를 그대로 내보내지 않는다."""
+    return "pm_" + hashlib.sha256(f"{party_id}:{user_id}".encode()).hexdigest()[:16]
+
+
+def _party_member_by_public_id(party_id: str, member_id: str) -> str | None:
+    for member in db.party_members(party_id):
+        if _party_member_id(party_id, member["user_id"]) == member_id:
+            return member["user_id"]
+    return None
 
 
 def _require_party_member(party: dict[str, Any], ctx: auth.AuthContext) -> dict[str, Any]:
@@ -3548,7 +3636,8 @@ def add_party_place(
             "category": place.get("category"),
             "lat": place.get("lat"),
             "lng": place.get("lng"),
-            "note": place.get("note") or place.get("summary"),
+            # 캡션 요약(summary)을 파티 후보 메모로 대신 쓰지 않는다(2차 점검 C4).
+            "note": place.get("note"),
             "source_url": place.get("source_url"),
         }
     else:
@@ -3628,6 +3717,61 @@ def party_route(
     return plan
 
 
+@app.post("/api/parties/{code}/leave", tags=["party"])
+def leave_party(code: str, ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, Any]:
+    """파티에서 나간다(초대 코드로 잘못 들어온 사람도 나갈 수 있게, 2차 점검 F1)."""
+    party = _party_code_or_404(code)
+    user = require_user(ctx)
+    result = db.leave_party(party["id"], user["id"])
+    if result == "owner":
+        raise api_error(400, "owner_cannot_leave", "만든 사람은 파티를 삭제해 주세요.")
+    return {"left": result == "left", "party_id": party["id"]}
+
+
+@app.delete("/api/parties/{code}", tags=["party"])
+def delete_party(code: str, ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, Any]:
+    """파티를 지운다(만든 사람만). 후보·투표·멤버도 함께 지운다(F1)."""
+    party = _party_code_or_404(code)
+    user = require_user(ctx)
+    if party.get("owner_id") != user["id"]:
+        raise api_error(403, "not_owner", "만든 사람만 파티를 지울 수 있어요.")
+    if not db.delete_party(party["id"], user["id"]):
+        raise api_error(404, "not_found", "파티를 찾을 수 없어요.")
+    return {"deleted": True, "id": party["id"]}
+
+
+@app.delete("/api/parties/{code}/items/{item_id}", tags=["party"])
+def delete_party_item(
+    code: str, item_id: str, ctx: Annotated[auth.AuthContext, Depends(auth_context)]
+) -> dict[str, Any]:
+    """후보를 뺀다(올린 사람 또는 파티 만든 사람). 투표도 함께 지운다(F1)."""
+    party = _party_code_or_404(code)
+    user = _require_party_member(party, ctx)
+    if not db.delete_party_item(
+        party["id"], item_id, user_id=user["id"], party_owner_id=party.get("owner_id")
+    ):
+        raise api_error(404, "not_found", "후보를 찾을 수 없어요.")
+    return {"deleted": True, "id": item_id}
+
+
+@app.delete("/api/parties/{code}/members/{member_id}", tags=["party"])
+def kick_party_member(
+    code: str, member_id: str, ctx: Annotated[auth.AuthContext, Depends(auth_context)]
+) -> dict[str, Any]:
+    """멤버를 내보낸다(파티 만든 사람만). 그 사람의 투표도 함께 지운다(F1)."""
+    party = _party_code_or_404(code)
+    user = require_user(ctx)
+    if party.get("owner_id") != user["id"]:
+        raise api_error(403, "not_owner", "만든 사람만 멤버를 내보낼 수 있어요.")
+    target = _party_member_by_public_id(party["id"], member_id)
+    if target is None:
+        raise api_error(404, "not_found", "파티 멤버를 찾을 수 없어요.")
+    if target == user["id"]:
+        raise api_error(400, "cannot_kick_self", "나가기는 '파티 나가기'로 해 주세요.")
+    db.remove_party_member(party["id"], target)
+    return {"kicked": True, "member_id": member_id}
+
+
 # --------------------------------------------------------------------------- #
 # 추천코드(레퍼럴): 내 코드·초대한 친구 수·7일 패스
 # --------------------------------------------------------------------------- #
@@ -3665,6 +3809,15 @@ def _index_response() -> FileResponse:
     if not INDEX_FILE.exists():
         raise api_error(500, "ui_missing", "UI 파일이 없습니다.")
     return FileResponse(INDEX_FILE, headers={"Cache-Control": "no-store"})
+
+
+# AdMob app-ads.txt (개발자 웹사이트 도메인이 이 서버일 때 광고 수익화 검증용).
+APP_ADS_TXT = "google.com, pub-3979420208130919, DIRECT, f08c47fec0942fa0\n"
+
+
+@app.get("/app-ads.txt", include_in_schema=False)
+def app_ads_txt() -> Response:
+    return Response(content=APP_ADS_TXT, media_type="text/plain; charset=utf-8")
 
 
 @app.get("/", include_in_schema=False)
