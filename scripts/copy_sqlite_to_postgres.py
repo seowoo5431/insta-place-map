@@ -29,7 +29,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 PLACE_COLUMNS = [
-    "id", "owner_id", "canonical_place_key", "name", "region", "address", "category", "menus",
+    "id", "owner_id", "canonical_place_key", "name", "region", "address", "category", "sub_category", "menus",
     "summary", "ai_summary", "tags", "note", "rating", "status", "visited", "visited_at", "visit_verdict", "visit_note", "lat", "lng", "coord_accuracy", "source_url",
     "source_text", "source_photo_url", "station", "is_sample", "created_at", "updated_at",
 ]

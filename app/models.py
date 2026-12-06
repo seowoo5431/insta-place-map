@@ -60,6 +60,8 @@ class PlaceBase(BaseModel):
     region: str | None = Field(default=None, max_length=40)
     address: str | None = Field(default=None, max_length=120)
     category: Category = "기타"
+    # 세부 업종(베이커리·브런치·전시·팝업 등). 칩 필터(#45)에 쓴다.
+    sub_category: str | None = Field(default=None, max_length=40)
     menus: list[MenuItem] = Field(default_factory=list)
     summary: str | None = Field(default=None, max_length=200)
     ai_summary: AISummary | None = None
@@ -116,6 +118,22 @@ class PlaceCreate(PlaceBase):
     model_config = ConfigDict(extra="ignore", json_schema_extra={"example": {"name": "어니언 성수", "region": "성수동", "category": "카페"}})
 
 
+class PlaceIdsRequest(BaseModel):
+    """여러 장소에 한 번에 적용할 때의 id 목록(영업시간 배치 조회·일괄 삭제, #11·#44)."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    place_ids: list[str] = Field(min_length=1, max_length=60)
+
+
+class PlaceIdsBulkRequest(BaseModel):
+    """일괄 삭제(#11): 한 번에 최대 200곳."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    place_ids: list[str] = Field(min_length=1, max_length=200)
+
+
 class MapSymbolSave(BaseModel):
     q: str = Field(min_length=1, max_length=80)
     lat: float = Field(ge=-90, le=90)
@@ -131,6 +149,7 @@ class PlaceUpdate(BaseModel):
     region: str | None = Field(default=None, max_length=40)
     address: str | None = Field(default=None, max_length=120)
     category: Category | None = None
+    sub_category: str | None = Field(default=None, max_length=40)
     menus: list[MenuItem] | None = None
     summary: str | None = Field(default=None, max_length=200)
     ai_summary: AISummary | None = None
