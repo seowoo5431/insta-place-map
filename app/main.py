@@ -8,6 +8,7 @@ import os
 import time
 import uuid
 from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from datetime import date
 from html import escape
 from pathlib import Path
@@ -34,6 +35,7 @@ from .models import (
     FolderPlaces,
     FolderUpdate,
     GoogleLoginRequest,
+    GuestLinkRequest,
     GuestLoginRequest,
     KakaoLoginRequest,
     MapSymbolSave,
@@ -46,6 +48,7 @@ from .models import (
     PartyUpdate,
     PartyVoteRequest,
     PinCommentCreate,
+    PinCommentReport,
     PinLikeRequest,
     PlaceAnalysisJobCreate,
     PlaceAnalysisJobRetry,
@@ -66,6 +69,7 @@ from .services import (
     billing,
     capture,
     categories,
+    content_filter,
     course_recommender,
     extractor,
     geo,
@@ -319,9 +323,25 @@ def login_config() -> dict[str, Any]:
     return {"providers": auth.auth_provider_status(), "client_ids": auth.public_oauth_client_ids()}
 
 
+def _remember_apple_token(user: dict[str, Any], authorization_code: str | None) -> None:
+    """앱이 준 authorizationCode 를 refresh_token 으로 바꿔 보관한다(실패해도 로그인은 성공)."""
+    code = (authorization_code or "").strip()
+    if not code or user.get("provider") != "apple" or not auth.apple_server_configured():
+        return
+    try:
+        token = auth.exchange_apple_authorization_code(code)
+    except Exception:  # noqa: BLE001 - 부가 기능이라 로그인·앱 이용을 막지 않는다.
+        return
+    db.set_apple_refresh_token(user["id"], token)
+
+
 @app.post("/api/auth/apple", tags=["auth"])
 def login_apple(payload: AppleLoginRequest) -> dict[str, Any]:
-    """Sign in with Apple. identity_token을 검증하고 자체 액세스 토큰을 준다."""
+    """Sign in with Apple. identity_token을 검증하고 자체 액세스 토큰을 준다.
+
+    `authorization_code`가 함께 오고 서버에 Apple 키(팀·키 id·.p8)가 있으면 refresh_token을
+    교환해 보관한다. 계정 삭제(5.1.1(v)) 때 `/auth/revoke`로 Apple 연결을 해제하는 데 쓴다.
+    """
     claims = auth.verify_apple_identity_token(payload.identity_token)
     user = db.upsert_user(
         "apple",
@@ -329,6 +349,7 @@ def login_apple(payload: AppleLoginRequest) -> dict[str, Any]:
         email=payload.email or claims.get("email"),
         display_name=payload.display_name or claims.get("name"),
     )
+    _remember_apple_token(user, payload.authorization_code)
     return _login_result(user)
 
 
@@ -418,6 +439,7 @@ def quick_login(payload: QuickLoginRequest) -> dict[str, Any]:
         result = login_apple(
             AppleLoginRequest(
                 identity_token=payload.identity_token or "",
+                authorization_code=payload.authorization_code,
                 display_name=payload.display_name,
                 email=payload.email,
             )
@@ -491,12 +513,147 @@ def get_me(ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str,
     return {"user": user, "stats": db.stats(owner_id=ctx.owner_id)}
 
 
+def _revoke_apple_before_delete(user: dict[str, Any]) -> dict[str, Any]:
+    """Apple 계정이면 보관한 refresh_token을 회수한다. 실패해도 삭제는 계속한다.
+
+    `apple_revoked`=Apple 쪽 연결이 실제로 해제됐는지, `apple_revoke_skipped`=회수할 토큰이나
+    서버 키가 없어 건너뛰었는지다. 앱은 이 값으로 안내 문구만 다르게 보여 준다.
+    """
+    if user.get("provider") != "apple":
+        return {"apple_revoked": False, "apple_revoke_skipped": True}
+    token = db.apple_refresh_token(user["id"])
+    if not token or not auth.apple_server_configured():
+        return {"apple_revoked": False, "apple_revoke_skipped": True}
+    try:
+        revoked = auth.revoke_apple_token(token)
+    except Exception:  # noqa: BLE001 - 회수 실패로 삭제를 막지 않는다(요청 자체는 200).
+        return {"apple_revoked": False, "apple_revoke_skipped": False}
+    db.clear_apple_refresh_token(user["id"])
+    return {"apple_revoked": bool(revoked), "apple_revoke_skipped": False}
+
+
 @app.delete("/api/auth/me", tags=["auth"])
 def delete_account(ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, Any]:
-    """계정 삭제(App Store 심사 필수). 계정과 그 계정이 저장한 장소를 함께 지운다."""
+    """계정 삭제(App Store 심사 필수). 계정과 그 계정이 저장한 장소를 함께 지운다.
+
+    Apple 계정이면 저장해 둔 refresh_token을 Apple `/auth/revoke`로 회수해 로그인 연결도 끝낸다
+    (App Store 5.1.1(v)). 키 설정이 없거나 교환하지 못한 경우에도 삭제는 그대로 성공한다.
+    """
     user = require_user(ctx)
+    apple = _revoke_apple_before_delete(user)
     deleted = db.delete_user(user["id"])
-    return {"deleted": True, "user_id": user["id"], **deleted}
+    return {"deleted": True, "user_id": user["id"], **apple, **deleted}
+
+
+# --------------------------------------------------------------------------- #
+# 게스트 → 로그인 계정 이어가기 (데이터 이관)
+# --------------------------------------------------------------------------- #
+def _account_from_link(payload: GuestLinkRequest) -> dict[str, Any]:
+    """이어갈 새 계정 자격 증명을 기존 로그인 경로로 검증하고 그 사용자를 돌려준다."""
+    if payload.provider == "apple":
+        return login_apple(
+            AppleLoginRequest(
+                identity_token=payload.identity_token or "",
+                authorization_code=payload.authorization_code,
+                display_name=payload.display_name,
+                email=payload.email,
+            )
+        )["user"]
+    if payload.provider == "google":
+        return login_google(
+            GoogleLoginRequest(
+                id_token=payload.id_token or payload.identity_token,
+                code=payload.code,
+                redirect_uri=payload.redirect_uri,
+                display_name=payload.display_name,
+                email=payload.email,
+            )
+        )["user"]
+    if payload.provider == "kakao":
+        return login_kakao(
+            KakaoLoginRequest(
+                code=payload.code,
+                redirect_uri=payload.redirect_uri,
+                access_token=payload.access_token,
+                display_name=payload.display_name,
+                email=payload.email,
+            )
+        )["user"]
+    return login_naver(
+        NaverLoginRequest(
+            code=payload.code,
+            state=payload.state,
+            redirect_uri=payload.redirect_uri,
+            access_token=payload.access_token,
+            display_name=payload.display_name,
+            email=payload.email,
+        )
+    )["user"]
+
+
+@app.post("/api/auth/link", tags=["auth"])
+def link_guest_account(
+    payload: GuestLinkRequest,
+    ctx: Annotated[auth.AuthContext, Depends(optional_auth_context)],
+) -> dict[str, Any]:
+    """게스트로 저장한 장소·폴더·사진·메모·코멘트·파티를 새 로그인 계정으로 옮긴다.
+
+    - 게스트 신원: `Authorization: Bearer <게스트 토큰>`(앱의 현재 세션) 또는 본문 `guest_token`.
+    - 새 계정은 이 요청에서 처음 만들어져도 된다(1초 로그인과 같은 검증).
+    - 이미 있는 가게는 기록을 합치고, 폴더·파티·코멘트는 소유자만 바꾼다.
+    - 성공하면 새 계정의 액세스 토큰을 준다(앱은 이것으로 세션을 바꾼다).
+    """
+    guest_id = ctx.owner_id
+    if not guest_id and payload.guest_token:
+        try:
+            guest_id = str(auth.decode_access_token(payload.guest_token)["sub"])
+        except auth.AuthError as exc:
+            raise api_error(401, exc.code, exc.message) from exc
+    if not guest_id:
+        raise api_error(401, "unauthorized", "게스트 로그인 상태에서만 장소를 이어갈 수 있어요.")
+    guest = db.get_user(guest_id)
+    if guest is None or guest.get("provider") != "guest":
+        raise api_error(400, "not_guest", "게스트 계정에서만 저장한 장소를 이어갈 수 있어요.")
+    target = _account_from_link(payload)
+    if target["id"] == guest_id or target.get("provider") == "guest":
+        raise api_error(400, "invalid_link", "이어갈 계정을 확인하지 못했어요.")
+    try:
+        linked = db.link_guest_account(guest_id, target["id"])
+    except db.GuestLinkError as exc:
+        raise api_error(400, exc.code, exc.message) from exc
+    fresh = db.get_user(target["id"]) or target
+    return {**_login_result(fresh), "linked": linked, "guest_user_id": guest_id}
+
+
+# --------------------------------------------------------------------------- #
+# Apple 서버 알림(S2S): 연결 해제·계정 삭제
+# --------------------------------------------------------------------------- #
+@app.post("/api/auth/apple/notifications", tags=["auth"])
+def apple_account_notifications(payload: dict[str, Any]) -> dict[str, Any]:
+    """Apple이 보내는 서버 알림(JWS). `credential-revoked`면 보관한 토큰을 지운다.
+
+    서명·iss·aud를 확인한 뒤 처리한다(확인 실패는 400). 모르는 계정·이벤트도 200으로 답해
+    Apple이 같은 알림을 반복해서 보내지 않게 한다.
+    """
+    signed = payload.get("payload")
+    if not isinstance(signed, str) or not signed.strip():
+        raise api_error(400, "invalid_request", "Apple 알림 본문(payload)이 없어요.")
+    try:
+        events = auth.verify_apple_notification(signed)
+    except auth.AuthError as exc:
+        raise api_error(exc.status_code, exc.code, exc.message) from exc
+    event_type = str(events.get("type") or "")
+    sub = str(events.get("sub") or "")
+    user_id = db.user_id_by_apple_sub(sub) if sub else None
+    handled = False
+    if user_id and event_type == "credential-revoked":
+        db.clear_apple_refresh_token(user_id)
+        handled = True
+    elif user_id and event_type == "account-deleted":
+        # Apple 쪽에서 계정을 지운 경우: 앱 데이터도 함께 정리한다(다시 로그인할 수 없다).
+        db.delete_user(user_id)
+        handled = True
+    return {"received": True, "type": event_type or None, "handled": handled}
 
 
 # --------------------------------------------------------------------------- #
@@ -567,34 +724,98 @@ def list_places(
 # 장소 후보 검색 (카카오·네이버·Nominatim·오프라인 사전)
 # --------------------------------------------------------------------------- #
 RATE_LIMIT_DEFAULT = 5
+# 외부 API 보호용 서버 전체 한도. 사용자별 한도와 별도 버킷이라 여러 사용자가 정상적으로
+# 쓰는 시간에도 한 사람이 키를 고갈시키는 일만 막는다(사용자별 값의 40배, 최소 120).
+RATE_LIMIT_GLOBAL_MIN = 120
+RATE_LIMIT_LABELS = {
+    "place_search": "장소 검색",
+    "nearby_events": "주변 행사",
+    "venue_photo": "매장 사진",
+    "venue_menu": "메뉴 조회",
+    "venue_hours": "영업시간 조회",
+    "multi_extract": "여러 장소 찾기",
+}
 _rate_events: dict[str, list[float]] = {}
+# 요청 하나의 클라이언트 IP. 미인증 요청의 한도 키로만 쓴다(로그·응답에는 남기지 않는다).
+_request_ip: ContextVar[str] = ContextVar("request_ip", default="")
 
 
-def _rate_limit(bucket: str = "place_search", default_limit: int = RATE_LIMIT_DEFAULT) -> None:
-    """사용자 요청 한도(기본 분당 5회). 외부 API 쿼터를 지키기 위한 장치."""
+@app.middleware("http")
+async def _remember_client_ip(request: Request, call_next: Any) -> Any:
+    """프록시 뒤(Render)에서도 실제 클라이언트 IP를 레이트리밋 키로 쓸 수 있게 기억한다."""
+    forwarded = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+    fallback = request.client.host if request.client else ""
+    token = _request_ip.set(forwarded or fallback)
     try:
-        limit = int(os.environ.get("PLACE_SEARCH_RATE_LIMIT", default_limit))
-        window = float(os.environ.get("PLACE_SEARCH_RATE_WINDOW", 60))
+        return await call_next(request)
+    finally:
+        _request_ip.reset(token)
+
+
+def _rate_window(bucket: str, default_limit: int) -> tuple[int, float]:
+    """버킷별 사용자 한도·창(초). 기존 `PLACE_SEARCH_*` 환경변수를 그대로 존중한다."""
+    prefix = "PLACE_SEARCH" if bucket == "place_search" else bucket.upper()
+    try:
+        limit = int(os.environ.get(f"{prefix}_RATE_LIMIT", default_limit))
+        window = float(os.environ.get(f"{prefix}_RATE_WINDOW", os.environ.get("PLACE_SEARCH_RATE_WINDOW", 60)))
     except ValueError:
-        limit, window = RATE_LIMIT_DEFAULT, 60.0
+        limit, window = default_limit, 60.0
+    return limit, window
+
+
+def _consume_rate(key: str, limit: int, window: float, *, message: str, retry_message: str) -> None:
+    """키 하나의 이벤트를 세고 한도를 넘으면 429. 한도 0 이하면 세지 않는다."""
     if limit <= 0:
         return
     now = time.monotonic()
-    events = [stamp for stamp in _rate_events.get(bucket, []) if now - stamp < window]
+    events = [stamp for stamp in _rate_events.get(key, []) if now - stamp < window]
     if len(events) >= limit:
         retry_after = max(1, int(round(window - (now - events[0]))))
         raise HTTPException(
             status_code=429,
-            detail={
-                "error": {
-                    "code": "rate_limited",
-                    "message": f"장소 검색은 분당 {limit}회까지 가능해요. {retry_after}초 뒤에 다시 시도해 주세요.",
-                }
-            },
+            detail={"error": {"code": "rate_limited", "message": retry_message.format(limit=limit, retry=retry_after)}},
             headers={"Retry-After": str(retry_after)},
         )
     events.append(now)
-    _rate_events[bucket] = events
+    _rate_events[key] = events
+    _ = message  # 문구는 호출부가 정한다(테스트·응답 코드 확인용)
+
+
+def _rate_limit(
+    bucket: str = "place_search",
+    default_limit: int = RATE_LIMIT_DEFAULT,
+    *,
+    owner_id: str | None = None,
+    global_limit: int | None = None,
+) -> None:
+    """사용자별 요청 한도(기본: 장소 검색 분당 5회). 외부 API 쿼터를 지키는 장치.
+
+    - 한도는 `owner_id`(로그인·게스트 계정)별로 따로 센다. 로그인 전 요청은 클라이언트 IP로 센다.
+      그래서 한 사람이 한도를 다 써도 다른 사람은 그대로 쓴다.
+    - 서버 전체에는 훨씬 여유 있는 별도 버킷(`{버킷}:all`)을 둔다(사용자 한도의 40배, 최소 120).
+      키 고갈을 막는 마지막 울타리다.
+    - 캐시 히트는 호출부가 이 함수를 부르지 않는 방식으로 뺀다(검색·영업시간).
+    """
+    limit, window = _rate_window(bucket, default_limit)
+    if limit <= 0:
+        return
+    identity = f"u:{owner_id}" if owner_id else f"ip:{_request_ip.get() or 'unknown'}"
+    label = RATE_LIMIT_LABELS.get(bucket, "요청")
+    _consume_rate(
+        f"{bucket}:{identity}",
+        limit,
+        window,
+        message=label,
+        retry_message=f"{label}은 분당 {{limit}}회까지 가능해요. {{retry}}초 뒤에 다시 시도해 주세요.",
+    )
+    total_limit = global_limit if global_limit is not None else max(RATE_LIMIT_GLOBAL_MIN, limit * 40)
+    _consume_rate(
+        f"{bucket}:all",
+        total_limit,
+        window,
+        message=label,
+        retry_message="지금 접속이 많아요. {retry}초 뒤에 다시 시도해 주세요.",
+    )
 
 
 def reset_rate_limits() -> None:
@@ -620,13 +841,17 @@ def search_places(
     query = q.strip()
     if not query:
         raise api_error(400, "empty_query", "찾을 가게명이나 주소를 입력해 주세요.")
-    _rate_limit()
     origin = (lat, lng) if lat is not None and lng is not None else None
+    # 캐시에 있는 검색은 외부 API를 쓰지 않으므로 한도에 세지 않는다.
+    cached = geocode.cached_search(query, origin=origin)
+    if cached is not None:
+        return {**cached, "providers": geocode.provider_status()}
+    _rate_limit("place_search", owner_id=ctx.owner_id)
     return {**geocode.search_places(query, limit=limit, origin=origin), "providers": geocode.provider_status()}
 
 
 def _map_symbol_data(q: str, lat: float, lng: float, owner_id: str | None) -> dict[str, Any] | None:
-    _rate_limit()
+    _rate_limit("place_search", owner_id=owner_id)
     item = public_venues.find(q, lat, lng)
     if not item:
         return None
@@ -666,10 +891,10 @@ def get_map_symbol(
     preview["menus"], preview["menu_source"] = menu if menu else ([], None)
     result = {
         "place": preview, "saved": place_view(saved) if saved else None,
-        "photo_path": _venue_photo_path(data) if include_photo and not saved else None,
+        "photo_path": _venue_photo_path(data, ctx.owner_id) if include_photo and not saved else None,
     }
     if include_menu:
-        result["venue_menu"] = _live_venue_menu(data)
+        result["venue_menu"] = _live_venue_menu(data, ctx.owner_id)
     return result
 
 
@@ -688,7 +913,7 @@ def save_map_symbol(payload: MapSymbolSave, ctx: Annotated[auth.AuthContext, Dep
 # --------------------------------------------------------------------------- #
 @app.post("/api/discover/nearby-events")
 def discover_nearby_events(payload: NearbyEventsRequest, ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, Any]:
-    _rate_limit("nearby_events")
+    _rate_limit("nearby_events", owner_id=ctx.owner_id)
     key = tour_api.service_key()
     return nearby_events.discover(round(payload.lat, 3), round(payload.lng, 3), key)
 
@@ -792,12 +1017,12 @@ def refresh_place_source_photo(place_id: str, ctx: Annotated[auth.AuthContext, D
     return {"source_photo_url": photo}
 
 
-def _venue_photo_path(place: dict[str, Any]) -> str | None:
+def _venue_photo_path(place: dict[str, Any], owner_id: str | None = None) -> str | None:
     google_key = venue_photos.lookup_key()
     address = (place.get("address") or "").strip()
     if not google_key or not address or place.get("is_sample"):
         return None
-    _rate_limit("venue_photo")
+    _rate_limit("venue_photo", owner_id=owner_id)
     lat, lng = place.get("lat"), place.get("lng")
     coordinates = (lat, lng) if place.get("coord_accuracy") == "exact" and lat is not None and lng is not None else None
     google_id = venue_photos.photo_place_id(place["name"], address, google_key, coordinates=coordinates)
@@ -809,14 +1034,14 @@ def get_venue_photo(place_id: str, ctx: Annotated[auth.AuthContext, Depends(auth
     place = db.get_place(place_id, owner_id=ctx.owner_id)
     if not place:
         raise api_error(404, "not_found", "저장된 장소를 찾을 수 없습니다.")
-    return {"photo_path": _venue_photo_path(place)}
+    return {"photo_path": _venue_photo_path(place, ctx.owner_id)}
 
 
-def _live_venue_menu(place: dict[str, Any]) -> dict[str, Any] | None:
+def _live_venue_menu(place: dict[str, Any], owner_id: str | None = None) -> dict[str, Any] | None:
     key = venue_menus.heyyumi_key()
     if not key or not venue_menus.can_lookup_live_menu(place):
         return None
-    _rate_limit("venue_menu")
+    _rate_limit("venue_menu", owner_id=owner_id)
     result = venue_menus.heyyumi_menu(place, key)
     return {"menus": result[0], "menu_source": result[1]} if result else None
 
@@ -829,7 +1054,7 @@ def get_venue_menu(
     if not place:
         raise api_error(404, "not_found", "저장된 장소를 찾을 수 없습니다.")
     response.headers["Cache-Control"] = "private, no-store"
-    return {"venue_menu": _live_venue_menu(place)}
+    return {"venue_menu": _live_venue_menu(place, ctx.owner_id)}
 
 
 @app.get("/api/places/{place_id}/opening-hours")
@@ -849,7 +1074,9 @@ def get_opening_hours(
     key = venue_hours.lookup_key()
     if not key:
         return {"opening_hours": None}
-    _rate_limit("venue_hours", default_limit=30)
+    # 6시간 캐시에 있는 장소는 제공처를 부르지 않으므로 한도에 세지 않는다.
+    if not venue_hours.is_cached(place):
+        _rate_limit("venue_hours", default_limit=30, owner_id=ctx.owner_id)
     return {"opening_hours": venue_hours.lookup_hours(place, key)}
 
 
@@ -1899,8 +2126,14 @@ def comment_shared_place(
     payload: PinCommentCreate,
     ctx: Annotated[auth.AuthContext, Depends(optional_auth_context)],
 ) -> dict[str, Any]:
-    """핀에 한줄 코멘트를 남긴다(로그인 없이도 가능). 작성자의 계정 이름은 쓰지 않는다."""
+    """핀에 한줄 코멘트를 남긴다(로그인 없이도 가능). 작성자의 계정 이름은 쓰지 않는다.
+
+    욕설·광고·스팸으로 보이는 글은 받지 않는다(App Store 1.2). 남의 글은 신고로 가린다.
+    """
     _shared_collection_for_pin(slug, place_id)
+    allowed, reason = content_filter.review_comment(payload.body)
+    if not allowed:
+        raise api_error(400, "comment_blocked", content_filter.message_for(reason))
     comment = db.add_pin_comment(
         slug, place_id, payload.body, owner_id=ctx.owner_id, author_name=payload.author_name
     )
@@ -1922,6 +2155,58 @@ def delete_shared_place_comment(
     if not db.delete_pin_comment(comment_id, owner_id=user["id"], collection_owner_id=collection.get("owner_id")):
         raise api_error(404, "not_found", "지울 수 있는 코멘트가 아니에요.")
     return {"deleted": True, "id": comment_id}
+
+
+REPORT_HIDE_THRESHOLD = 3
+
+
+def _report_comment(
+    slug: str, comment_id: str, payload: PinCommentReport | None, ctx: auth.AuthContext
+) -> dict[str, Any]:
+    collection = db.get_shared_collection(slug)
+    if collection is None:
+        raise api_error(404, "share_not_found", SHARE_NOT_FOUND_MESSAGE)
+    comment = db.get_pin_comment(comment_id)
+    if comment is None or comment["collection_slug"] != collection["slug"]:
+        raise api_error(404, "not_found", "신고할 코멘트를 찾지 못했어요.")
+    reporter = db.liker_key(ctx.owner_id, payload.viewer_key if payload else None)
+    if reporter is None:
+        raise api_error(400, "viewer_key_required", "신고를 남기려면 앱에서 공유 지도를 다시 열어 주세요.")
+    if comment.get("owner_id") and comment["owner_id"] == ctx.owner_id:
+        raise api_error(400, "own_comment", "내 코멘트는 신고할 수 없어요. 직접 지워 주세요.")
+    try:
+        threshold = int(os.environ.get("PIN_COMMENT_REPORT_HIDE_THRESHOLD", REPORT_HIDE_THRESHOLD))
+    except ValueError:
+        threshold = REPORT_HIDE_THRESHOLD
+    result = db.report_pin_comment(comment_id, reporter_key=reporter, hide_threshold=threshold)
+    if result is None:
+        raise api_error(404, "not_found", "신고할 코멘트를 찾지 못했어요.")
+    return {"reported": True, **result}
+
+
+@app.post("/api/collections/{slug}/comments/{comment_id}/report", tags=["share"])
+def report_shared_place_comment(
+    slug: str,
+    comment_id: str,
+    ctx: Annotated[auth.AuthContext, Depends(optional_auth_context)],
+    payload: PinCommentReport | None = None,
+) -> dict[str, Any]:
+    """공유 지도의 남의 코멘트를 신고한다. 같은 사람은 여러 번 눌러도 한 번만 센다.
+
+    신고가 3회(환경변수 `PIN_COMMENT_REPORT_HIDE_THRESHOLD`) 쌓이면 그 코멘트를 자동으로 가린다.
+    """
+    return _report_comment(slug, comment_id, payload, ctx)
+
+
+@app.post("/api/shared-maps/{share_token}/comments/{comment_id}/report", tags=["share"])
+def report_shared_map_comment(
+    share_token: str,
+    comment_id: str,
+    ctx: Annotated[auth.AuthContext, Depends(optional_auth_context)],
+    payload: PinCommentReport | None = None,
+) -> dict[str, Any]:
+    """`share_token`(공유 코드)으로도 같은 신고를 받는다(저장소의 옛 이름 호환)."""
+    return _report_comment(share_token, comment_id, payload, ctx)
 
 
 # --------------------------------------------------------------------------- #

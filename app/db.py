@@ -12,6 +12,7 @@ MVP 단계에서는 별도 ORM 없이 표준 `sqlite3`만 사용했는데, 이�
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -60,6 +61,8 @@ CREATE TABLE IF NOT EXISTS users (
     referral_code TEXT,
     referred_by   TEXT,
     referral_reward_until TEXT,
+    apple_refresh_token TEXT,
+    apple_refresh_token_at TEXT,
     created_at    TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS places (
@@ -160,7 +163,14 @@ CREATE TABLE IF NOT EXISTS pin_comments (
     owner_id        TEXT,
     author_name     TEXT,
     body            TEXT NOT NULL,
+    hidden          INTEGER NOT NULL DEFAULT 0,
     created_at      TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS pin_comment_reports (
+    comment_id   TEXT NOT NULL,
+    reporter_key TEXT NOT NULL,
+    created_at   TEXT NOT NULL,
+    PRIMARY KEY (comment_id, reporter_key)
 );
 CREATE TABLE IF NOT EXISTS parties (
     id          TEXT PRIMARY KEY,
@@ -216,6 +226,7 @@ CREATE INDEX IF NOT EXISTS idx_shared_owner ON shared_collections(owner_id, crea
 CREATE INDEX IF NOT EXISTS idx_photos_place ON place_photos(place_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_pin_likes_place ON pin_likes(collection_slug, place_id);
 CREATE INDEX IF NOT EXISTS idx_pin_comments ON pin_comments(collection_slug, place_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_pin_comment_reports ON pin_comment_reports(comment_id);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_referral ON users(referral_code);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_parties_invite ON parties(invite_code);
 CREATE INDEX IF NOT EXISTS idx_parties_owner ON parties(owner_id, created_at DESC);
@@ -258,6 +269,10 @@ USER_COLUMN_MIGRATIONS: dict[str, dict[str, str]] = {
     "referral_code": {"sqlite": "TEXT", "postgres": "TEXT"},
     "referred_by": {"sqlite": "TEXT", "postgres": "TEXT"},
     "referral_reward_until": {"sqlite": "TEXT", "postgres": "TEXT"},
+    # Apple 계정 삭제(5.1.1(v)): authorizationCode → refresh_token 교환 뒤 보관하고,
+    # DELETE /api/auth/me 에서 /auth/revoke 로 회수한다. 설정이 없으면 NULL 로 남는다.
+    "apple_refresh_token": {"sqlite": "TEXT", "postgres": "TEXT"},
+    "apple_refresh_token_at": {"sqlite": "TEXT", "postgres": "TEXT"},
 }
 
 # PostgreSQL 배포용 DDL. `docs/migrations/001_init_postgres.sql`과 같은 내용이며
@@ -273,6 +288,8 @@ CREATE TABLE IF NOT EXISTS users (
     referral_code TEXT,
     referred_by   TEXT,
     referral_reward_until TEXT,
+    apple_refresh_token TEXT,
+    apple_refresh_token_at TEXT,
     created_at    TEXT NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_provider_sub ON users(provider, provider_sub);
@@ -397,9 +414,17 @@ CREATE TABLE IF NOT EXISTS pin_comments (
     owner_id        TEXT,
     author_name     TEXT,
     body            TEXT NOT NULL,
+    hidden          INTEGER NOT NULL DEFAULT 0,
     created_at      TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS pin_comment_reports (
+    comment_id   TEXT NOT NULL,
+    reporter_key TEXT NOT NULL,
+    created_at   TEXT NOT NULL,
+    PRIMARY KEY (comment_id, reporter_key)
+);
 CREATE INDEX IF NOT EXISTS idx_pin_comments ON pin_comments(collection_slug, place_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_pin_comment_reports ON pin_comment_reports(comment_id);
 
 CREATE TABLE IF NOT EXISTS parties (
     id          TEXT PRIMARY KEY,
@@ -954,6 +979,38 @@ def get_user_by_provider(provider: str, provider_sub: str) -> dict[str, Any] | N
     return _user_view(row) if row else None
 
 
+def set_apple_refresh_token(user_id: str, token: str | None) -> None:
+    """Apple refresh_token 을 계정에 보관한다(값은 절대 밖으로 내보내지 않는다)."""
+    if not token:
+        clear_apple_refresh_token(user_id)
+        return
+    with get_conn() as conn:
+        conn.execute(
+            "UPDATE users SET apple_refresh_token = ?, apple_refresh_token_at = ? WHERE id = ?",
+            (token, _now(), user_id),
+        )
+
+
+def apple_refresh_token(user_id: str) -> str | None:
+    """보관된 Apple refresh_token(없으면 None). 서버 내부에서만 쓴다."""
+    with get_conn() as conn:
+        row = conn.execute("SELECT apple_refresh_token FROM users WHERE id = ?", (user_id,)).fetchone()
+    value = row["apple_refresh_token"] if row else None
+    return value or None
+
+
+def clear_apple_refresh_token(user_id: str) -> None:
+    """보관한 Apple refresh_token 을 지운다(회수 성공·실패와 무관하게 남기지 않는다)."""
+    with get_conn() as conn:
+        conn.execute("UPDATE users SET apple_refresh_token = NULL, apple_refresh_token_at = NULL WHERE id = ?", (user_id,))
+
+
+def user_id_by_apple_sub(sub: str) -> str | None:
+    """Apple `sub`(identity token 의 subject)로 계정 id를 찾는다(S2S 알림용)."""
+    user = get_user_by_provider("apple", sub)
+    return user["id"] if user else None
+
+
 def upsert_user(
     provider: str,
     provider_sub: str,
@@ -1026,6 +1083,7 @@ def delete_user(user_id: str) -> dict[str, int]:
         # 공유 핀에 남긴 좋아요·코멘트도 계정과 함께 지운다.
         conn.execute("DELETE FROM pin_likes WHERE liker_key = ?", (f"u:{user_id}",))
         conn.execute("DELETE FROM pin_comments WHERE owner_id = ?", (user_id,))
+        conn.execute("DELETE FROM pin_comment_reports WHERE reporter_key = ?", (f"u:{user_id}",))
         # 파티: 내가 만든 파티는 후보·투표·멤버까지 함께 지우고, 참여만 한 파티에서는 나간다.
         owned_parties = [
             row["id"] for row in conn.execute("SELECT id FROM parties WHERE owner_id = ?", (user_id,)).fetchall()
@@ -1056,6 +1114,215 @@ def delete_user(user_id: str) -> dict[str, int]:
         "parties_deleted": len(owned_parties),
         "users_deleted": users_deleted,
     }
+
+
+# --------------------------------------------------------------------------- #
+# 게스트 → 로그인 계정 이관 (POST /api/auth/link)
+# --------------------------------------------------------------------------- #
+class GuestLinkError(Exception):
+    """이관할 수 없는 요청. `code`는 API 오류 코드로 그대로 나간다."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+def _table_exists(conn: Connection, table: str) -> bool:
+    """이 배포의 DB에 표가 있는지(옛 스키마에서도 이관이 실패하지 않게)."""
+    try:
+        if conn.dialect == "postgres":
+            row = conn.execute(
+                "SELECT 1 FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = ?",
+                (table,),
+            ).fetchone()
+            return row is not None
+        row = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)
+        ).fetchone()
+        return row is not None
+    except Exception:  # 확인할 수 없으면 있는 것으로 보고 진행한다
+        return True
+
+
+def _merge_place_row(conn: Connection, source: Any, target: Any) -> None:
+    """게스트 사본과 대상 계정 사본이 같은 가게면, 비어 있는 기록만 대상 쪽에 채운다."""
+    fields: dict[str, Any] = {}
+    for column in (
+        "note", "summary", "ai_summary", "region", "address", "station",
+        "source_url", "source_photo_url",
+    ):
+        if (source[column] or "") and not (target[column] or ""):
+            fields[column] = source[column]
+    for column in ("lat", "lng"):
+        if source[column] is not None and target[column] is None:
+            fields[column] = source[column]
+    if source["rating"] and not target["rating"]:
+        fields["rating"] = source["rating"]
+    if source["visited"] and not target["visited"]:
+        fields["visited"] = True
+        fields["status"] = "visited"
+        fields["visited_at"] = source["visited_at"]
+        fields["visit_verdict"] = source["visit_verdict"]
+        fields["visit_note"] = source["visit_note"]
+    if not fields:
+        return
+    fields["updated_at"] = _now()
+    sets = ", ".join(f"{key} = ?" for key in fields)
+    conn.execute(f"UPDATE places SET {sets} WHERE id = ?", [*fields.values(), target["id"]])
+
+
+def _repoint_place_children(conn: Connection, old_id: str, new_id: str) -> None:
+    """합쳐서 지울 장소 사본의 사진·코멘트·폴더 항목을 남는 장소로 옮긴다."""
+    conn.execute(
+        "DELETE FROM collection_places WHERE place_id = ? AND collection_id IN "
+        "(SELECT collection_id FROM collection_places WHERE place_id = ?)",
+        (old_id, new_id),
+    )
+    for table, column in (
+        ("collection_places", "place_id"),
+        ("party_places", "place_id"),
+        ("pin_comments", "place_id"),
+        ("outbound_clicks", "place_id"),
+        ("place_photos", "place_id"),
+        ("place_analysis_jobs", "saved_place_id"),
+    ):
+        conn.execute(f"UPDATE {table} SET {column} = ? WHERE {column} = ?", (new_id, old_id))
+
+
+def link_guest_account(guest_id: str, target_id: str) -> dict[str, int]:
+    """게스트 계정의 장소·폴더·사진·메모·코멘트·파티를 로그인 계정으로 옮기고 게스트를 지운다.
+
+    - 장소는 소유자만 바꾼다(같은 가게를 대상 계정이 이미 갖고 있으면 기록을 합치고 사본은 지운다).
+    - 폴더(공유 폴더 포함)·사진·코멘트·좋아요·파티·분석 작업도 함께 넘긴다.
+    - 추천코드·추천 혜택·광고 제거는 대상 계정에 없을 때만 가져간다.
+    - 게스트 사용자 행은 지운다(남은 게스트 토큰은 401이 된다). 모든 작업은 한 트랜잭션이다.
+    """
+    if not guest_id or not target_id or guest_id == target_id:
+        raise GuestLinkError("invalid_link", "이어갈 계정을 확인하지 못했어요.")
+    counts = {
+        "places_moved": 0, "places_merged": 0, "folders_moved": 0, "photos_moved": 0,
+        "comments_moved": 0, "parties_moved": 0, "shared_maps_moved": 0, "likes_moved": 0,
+    }
+    with get_conn() as conn:
+        _begin_folder_write(conn)
+        guest = conn.execute("SELECT * FROM users WHERE id = ?", (guest_id,)).fetchone()
+        target = conn.execute("SELECT * FROM users WHERE id = ?", (target_id,)).fetchone()
+        if guest is None or target is None:
+            raise GuestLinkError("not_found", "이어갈 계정을 찾지 못했어요.")
+        if guest["provider"] != "guest":
+            raise GuestLinkError("not_guest", "게스트 계정에서만 장소를 이어갈 수 있어요.")
+
+        target_places = conn.execute("SELECT * FROM places WHERE owner_id = ?", (target_id,)).fetchall()
+        by_key = {
+            row["canonical_place_key"]: row
+            for row in target_places
+            if row["canonical_place_key"]
+        }
+        guest_places = conn.execute("SELECT * FROM places WHERE owner_id = ?", (guest_id,)).fetchall()
+        id_map: dict[str, str] = {}
+        for row in guest_places:
+            duplicate = by_key.get(row["canonical_place_key"]) if row["canonical_place_key"] else None
+            if duplicate is not None and duplicate["id"] != row["id"]:
+                _merge_place_row(conn, row, duplicate)
+                _repoint_place_children(conn, row["id"], duplicate["id"])
+                conn.execute("DELETE FROM places WHERE id = ?", (row["id"],))
+                id_map[row["id"]] = duplicate["id"]
+                counts["places_merged"] += 1
+            else:
+                conn.execute("UPDATE places SET owner_id = ? WHERE id = ?", (target_id, row["id"]))
+                counts["places_moved"] += 1
+
+        # 공유 지도·코스: 주인을 옮기고, 합쳐진 장소 id는 남는 id로 바꾼다.
+        for collection in conn.execute(
+            "SELECT id, place_ids_json FROM shared_collections WHERE owner_id = ?", (guest_id,)
+        ).fetchall():
+            try:
+                ids = json.loads(collection["place_ids_json"] or "[]")
+            except (TypeError, ValueError):
+                ids = []
+            remapped = list(dict.fromkeys(id_map.get(str(item), str(item)) for item in ids))
+            conn.execute(
+                "UPDATE shared_collections SET owner_id = ?, place_ids_json = ? WHERE id = ?",
+                (target_id, _dump(remapped), collection["id"]),
+            )
+            counts["shared_maps_moved"] += 1
+
+        # 폴더(공유 폴더 참여 포함). 이 배포에 그 표가 없으면(옛 스키마) 건너뛴다.
+        if _table_exists(conn, "collection_members"):
+            conn.execute(
+                "DELETE FROM collection_members WHERE user_id = ? AND collection_id IN "
+                "(SELECT collection_id FROM collection_members WHERE user_id = ?)",
+                (guest_id, target_id),
+            )
+            conn.execute("UPDATE collection_members SET user_id = ? WHERE user_id = ?", (target_id, guest_id))
+        counts["folders_moved"] += conn.execute(
+            "UPDATE collections SET user_id = ? WHERE user_id = ?", (target_id, guest_id)
+        ).rowcount or 0
+
+        counts["photos_moved"] += conn.execute(
+            "UPDATE place_photos SET owner_id = ? WHERE owner_id = ?", (target_id, guest_id)
+        ).rowcount or 0
+        counts["comments_moved"] += conn.execute(
+            "UPDATE pin_comments SET owner_id = ? WHERE owner_id = ?", (target_id, guest_id)
+        ).rowcount or 0
+
+        # 핀 좋아요: 같은 핀에 이미 눌렀으면 게스트 쪽은 버린다(한 사람 한 표).
+        conn.execute(
+            "DELETE FROM pin_likes WHERE liker_key = ? AND EXISTS ("
+            "SELECT 1 FROM pin_likes AS mine WHERE mine.collection_slug = pin_likes.collection_slug "
+            "AND mine.place_id = pin_likes.place_id AND mine.liker_key = ?)",
+            (f"u:{guest_id}", f"u:{target_id}"),
+        )
+        counts["likes_moved"] += conn.execute(
+            "UPDATE pin_likes SET liker_key = ? WHERE liker_key = ?", (f"u:{target_id}", f"u:{guest_id}")
+        ).rowcount or 0
+
+        # 파티: 내가 만든 파티·참여·후보·투표
+        counts["parties_moved"] += conn.execute(
+            "UPDATE parties SET owner_id = ? WHERE owner_id = ?", (target_id, guest_id)
+        ).rowcount or 0
+        conn.execute(
+            "DELETE FROM party_members WHERE user_id = ? AND party_id IN "
+            "(SELECT party_id FROM party_members WHERE user_id = ?)",
+            (guest_id, target_id),
+        )
+        conn.execute("UPDATE party_members SET user_id = ? WHERE user_id = ?", (target_id, guest_id))
+        conn.execute("UPDATE party_places SET added_by = ? WHERE added_by = ?", (target_id, guest_id))
+        conn.execute("UPDATE party_votes SET voter_key = ? WHERE voter_key = ?", (f"u:{target_id}", f"u:{guest_id}"))
+
+        # 공유 시트 분석 작업(진행 중·완료)도 내 계정 기록으로 넘긴다.
+        conn.execute(
+            "DELETE FROM place_analysis_jobs WHERE owner_scope = ? AND input_key IN "
+            "(SELECT input_key FROM place_analysis_jobs WHERE owner_scope = ?)",
+            (guest_id, target_id),
+        )
+        conn.execute(
+            "UPDATE place_analysis_jobs SET owner_id = ?, owner_scope = ? WHERE owner_scope = ?",
+            (target_id, target_id, guest_id),
+        )
+
+        # 계정 혜택: 대상에 없을 때만 게스트 것을 가져간다.
+        target_fields: dict[str, Any] = {}
+        if guest["referral_code"] and not target["referral_code"]:
+            conn.execute("UPDATE users SET referral_code = NULL WHERE id = ?", (guest_id,))
+            target_fields["referral_code"] = guest["referral_code"]
+        if guest["referred_by"] and not target["referred_by"]:
+            target_fields["referred_by"] = guest["referred_by"]
+        if guest["referral_reward_until"] and not target["referral_reward_until"]:
+            target_fields["referral_reward_until"] = guest["referral_reward_until"]
+        if guest["ad_free"] and not target["ad_free"]:
+            target_fields["ad_free"] = True
+        if not target["display_name"] and guest["display_name"]:
+            target_fields["display_name"] = guest["display_name"]
+        if target_fields:
+            sets = ", ".join(f"{key} = ?" for key in target_fields)
+            conn.execute(f"UPDATE users SET {sets} WHERE id = ?", [*target_fields.values(), target_id])
+
+        conn.execute("DELETE FROM users WHERE id = ?", (guest_id,))
+    if counts["places_moved"] or counts["places_merged"]:
+        _bump_ranking_generation()
+    return counts
 
 
 # --------------------------------------------------------------------------- #
@@ -2375,6 +2642,21 @@ def toggle_pin_like(
     }
 
 
+def pin_comment_author_key(comment: dict[str, Any]) -> str:
+    """작성자를 가리키는 익명 키. 앱은 이 값으로 "이 작성자 코멘트 숨기기"를 기억한다.
+
+    계정 정보(이름·id)를 그대로 내보내지 않고 해시 앞부분만 쓴다. 로그인하지 않은
+    작성자는 닉네임이 유일한 단서라 닉네임 해시를 쓴다(닉네임이 없으면 익명 하나).
+    """
+    owner = comment.get("owner_id")
+    if owner:
+        digest = hashlib.sha256(f"u:{owner}".encode()).hexdigest()[:12]
+        return f"u_{digest}"
+    name = (comment.get("author_name") or "").strip().casefold()
+    digest = hashlib.sha256(f"a:{name}".encode()).hexdigest()[:12]
+    return f"a_{digest}"
+
+
 def pin_comment_view(comment: dict[str, Any], *, owner_id: str | None = None) -> dict[str, Any]:
     """핀 코멘트 한 건. 작성자의 계정 정보는 내보내지 않는다(내 것일 때만 표시)."""
     return {
@@ -2382,6 +2664,8 @@ def pin_comment_view(comment: dict[str, Any], *, owner_id: str | None = None) ->
         "place_id": comment["place_id"],
         "body": comment["body"],
         "author_name": comment.get("author_name") or "익명",
+        "author_key": pin_comment_author_key(comment),
+        "hidden": bool(comment.get("hidden")),
         "created_at": comment["created_at"],
         "mine": bool(owner_id) and comment.get("owner_id") == owner_id,
     }
@@ -2428,13 +2712,16 @@ def pin_comments_for(
         params.extend(ids)
     with get_conn() as conn:
         rows = conn.execute(
-            f"SELECT id, place_id, owner_id, author_name, body, created_at FROM pin_comments "
+            f"SELECT id, place_id, owner_id, author_name, body, hidden, created_at FROM pin_comments "
             f"WHERE {where} ORDER BY created_at ASC, id ASC",
             params,
         ).fetchall()
     grouped: dict[str, list[dict[str, Any]]] = {}
     for row in rows:
         item = dict(row)
+        # 신고로 숨겨진 코멘트는 목록에서 뺀다. 쓴 사람에게는 자기 글을 보여 준다.
+        if item.get("hidden") and not (owner_id and item.get("owner_id") == owner_id):
+            continue
         grouped.setdefault(item["place_id"], []).append(pin_comment_view(item, owner_id=owner_id))
     return {place_id: items[-PIN_COMMENT_LIST_MAX:] for place_id, items in grouped.items()}
 
@@ -2450,6 +2737,59 @@ def delete_pin_comment(comment_id: str, *, owner_id: str | None = None, collecti
             return False
         conn.execute("DELETE FROM pin_comments WHERE id = ?", (comment_id,))
         conn.commit()
+        return True
+
+
+def get_pin_comment(comment_id: str) -> dict[str, Any] | None:
+    """코멘트 한 건을 있는 그대로 읽는다(신고 처리에서 공유 지도와 주인을 확인할 때)."""
+    with get_conn() as conn:
+        row = conn.execute("SELECT * FROM pin_comments WHERE id = ?", (comment_id,)).fetchone()
+    return dict(row) if row else None
+
+
+def report_pin_comment(
+    comment_id: str, *, reporter_key: str, hide_threshold: int = 3
+) -> dict[str, Any] | None:
+    """코멘트 신고를 한 번 기록한다(같은 사람은 한 번만 센다).
+
+    신고가 `hide_threshold` 이상이면 그 코멘트를 자동으로 숨긴다. 숨김은 지우지 않고
+    `hidden=1`만 세우므로, 잘못 신고된 글이 있어도 운영에서 되돌릴 수 있다.
+    """
+    now = _now()
+    with get_conn() as conn:
+        row = conn.execute("SELECT id, owner_id, hidden FROM pin_comments WHERE id = ?", (comment_id,)).fetchone()
+        if row is None:
+            return None
+        try:
+            conn.execute(
+                "INSERT INTO pin_comment_reports (comment_id, reporter_key, created_at) VALUES (?, ?, ?)",
+                (comment_id, reporter_key, now),
+            )
+            duplicate = False
+        except Exception:  # PRIMARY KEY 중복 = 이미 신고한 사람
+            duplicate = True
+        count = conn.execute(
+            "SELECT COUNT(*) AS n FROM pin_comment_reports WHERE comment_id = ?", (comment_id,)
+        ).fetchone()["n"]
+        hidden = bool(row["hidden"])
+        if not hidden and hide_threshold > 0 and count >= hide_threshold:
+            conn.execute("UPDATE pin_comments SET hidden = 1 WHERE id = ?", (comment_id,))
+            hidden = True
+    return {
+        "comment_id": comment_id,
+        "report_count": int(count),
+        "hidden": hidden,
+        "duplicate": duplicate,
+    }
+
+
+def set_pin_comment_hidden(comment_id: str, hidden: bool = True) -> bool:
+    """운영·신고 처리에서 코멘트를 숨기거나 되살린다(글은 남는다)."""
+    with get_conn() as conn:
+        row = conn.execute("SELECT id FROM pin_comments WHERE id = ?", (comment_id,)).fetchone()
+        if row is None:
+            return False
+        conn.execute("UPDATE pin_comments SET hidden = ? WHERE id = ?", (1 if hidden else 0, comment_id))
         return True
 
 

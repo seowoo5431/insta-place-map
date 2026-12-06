@@ -116,6 +116,12 @@ def _cache_key(place: dict[str, Any]) -> str:
     ).casefold()
 
 
+def is_cached(place: dict[str, Any]) -> bool:
+    """이 장소의 영업시간이 아직 유효한 캐시에 있는지(레이트리밋에서 네트워크 호출만 세려고)."""
+    cached = _CACHE.get(_cache_key(place))
+    return bool(cached and time.monotonic() - cached[0] < CACHE_TTL_SECONDS)
+
+
 def lookup_hours(place: dict[str, Any], key: str) -> dict[str, Any] | None:
     """저장한 장소 → 영업시간. 확실한 한 지점이 아니면 `None`(앱은 배지를 숨긴다)."""
     name = (place.get("name") or "").strip()

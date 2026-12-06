@@ -869,6 +869,41 @@ def _region_for(item: PlaceCandidate) -> str | None:
     return found[0][0] if found else None
 
 
+def cached_search(
+    query: str | None,
+    *,
+    setting: str | None = None,
+    allow_network: bool | None = None,
+    origin: tuple[float, float] | None = None,
+) -> dict[str, Any] | None:
+    """캐시에 이미 있는 검색 결과만 읽는다(없으면 `None`).
+
+    레이트리밋이 캐시 히트를 세지 않도록, 라우트가 네트워크 호출 전에 먼저 물어본다.
+    돌려주는 모양은 `search_places`와 같고 `cached=True`다.
+    """
+    text = (query or "").strip()
+    if not text or allow_network is False:
+        return None
+    chain = build_chain(setting)
+    if not any(provider.name in ONLINE_PROVIDERS for provider in chain):
+        return None
+    key = _cache_key("|".join(provider.name for provider in chain), text)
+    cached = _cache_read(key)
+    if not cached:
+        return None
+    if origin is not None:
+        try:
+            origin = (float(origin[0]), float(origin[1]))
+        except (TypeError, ValueError, IndexError):
+            origin = None
+    return {
+        "query": text,
+        **cached,
+        "items": _rank(list(cached.get("items") or []), text, origin),
+        "cached": True,
+    }
+
+
 def search_places(
     query: str | None,
     *,

@@ -34,6 +34,8 @@ CREATE TABLE IF NOT EXISTS users (
     referral_code TEXT,
     referred_by   TEXT,
     referral_reward_until TEXT,
+    apple_refresh_token TEXT,
+    apple_refresh_token_at TEXT,
     created_at    TEXT NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_provider_sub ON users(provider, provider_sub);
@@ -158,9 +160,17 @@ CREATE TABLE IF NOT EXISTS pin_comments (
     owner_id        TEXT,
     author_name     TEXT,
     body            TEXT NOT NULL,
+    hidden          INTEGER NOT NULL DEFAULT 0,
     created_at      TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS pin_comment_reports (
+    comment_id   TEXT NOT NULL,
+    reporter_key TEXT NOT NULL,
+    created_at   TEXT NOT NULL,
+    PRIMARY KEY (comment_id, reporter_key)
+);
 CREATE INDEX IF NOT EXISTS idx_pin_comments ON pin_comments(collection_slug, place_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_pin_comment_reports ON pin_comment_reports(comment_id);
 
 CREATE TABLE IF NOT EXISTS parties (
     id          TEXT PRIMARY KEY,
