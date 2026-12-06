@@ -1441,9 +1441,10 @@ def list_places(
     region: str | None = None,
     q: str | None = None,
     sort: str = "recent",
-    limit: int = 200,
+    limit: int | None = 200,
     owner_id: str | None = None,
     include_samples: bool = True,
+    offset: int = 0,
 ) -> list[dict[str, Any]]:
     where: list[str] = []
     params: list[Any] = []
@@ -1484,8 +1485,14 @@ def list_places(
     sql = "SELECT * FROM places"
     if where:
         sql += " WHERE " + " AND ".join(where)
-    sql += f" ORDER BY {order} LIMIT ?"
-    params.append(int(limit))
+    sql += f" ORDER BY {order}"
+    if limit is not None:
+        sql += " LIMIT ? OFFSET ?"
+        params.extend([int(limit), max(0, int(offset))])
+    elif offset:
+        # 목록 전체가 필요할 때(가까운 순 정렬)도 offset 은 지킨다.
+        sql += " LIMIT -1 OFFSET ?" if dialect() != "postgres" else " OFFSET ?"
+        params.append(max(0, int(offset)))
     with get_conn() as conn:
         rows = conn.execute(sql, params).fetchall()
     return [_row_to_place(row) for row in rows]
@@ -2027,15 +2034,8 @@ def saved_place_ids(keys: list[str], owner_id: str | None = None) -> dict[str, s
     return {row["canonical_place_key"]: row["id"] for row in rows}
 
 
-def save_from_ranking(canonical_key: str, owner_id: str | None = None) -> dict[str, Any] | None:
-    """랭킹 항목을 내 지도에 1탭으로 복사 저장한다(멱등).
-
-    이미 같은 `canonical_place_key`가 내 지도에 있으면 새로 만들지 않고 그 장소를 돌려준다.
-    반환: `{"place": ..., "created": True|False}`, 랭킹에도 내 지도에도 없으면 `None`.
-    """
-    source = representative_place(canonical_key)
-    if source is None:
-        return None
+def _copy_place_for_owner(canonical_key: str, source: dict[str, Any], owner_id: str | None) -> dict[str, Any]:
+    """랭킹·시드 항목을 내 지도에 1탭으로 복사한다(멱등: 같은 키가 있으면 그 장소)."""
     owner_clause, owner_params = _owner_where(owner_id)
     with get_conn() as conn:
         row = conn.execute(
@@ -2057,23 +2057,44 @@ def save_from_ranking(canonical_key: str, owner_id: str | None = None) -> dict[s
                 "region": source["region"],
                 "address": source["address"],
                 "category": source["category"],
-                "menus": source["menus"],
-                "summary": source["summary"],
-                "tags": source["tags"],
+                "menus": source.get("menus") or [],
+                "summary": source.get("summary"),
+                "tags": source.get("tags") or [],
                 "note": None,
                 "rating": 0,
                 "status": "before",
-                "lat": source["lat"],
-                "lng": source["lng"],
-                "coord_accuracy": source["coord_accuracy"],
-                "source_url": source["source_url"],
-                "source_platform": source["source_platform"],
-                "station": source["station"],
+                "lat": source.get("lat"),
+                "lng": source.get("lng"),
+                "coord_accuracy": source.get("coord_accuracy"),
+                "source_url": source.get("source_url"),
+                "source_platform": source.get("source_platform"),
+                "station": source.get("station"),
             },
             commit=False,
         )
         conn.commit()
     return {"place": place, "created": True}
+
+
+def save_seed_place(canonical_key: str, source: dict[str, Any], owner_id: str | None = None) -> dict[str, Any]:
+    """핫플 시드(출시 초기 에디터 추천)를 내 지도에 담는다.
+
+    실제 사용자 저장이 모자라 순위가 비어 있을 때 서버가 내려주는 항목이라도,
+    담는 순간부터는 **내 장소**다. 공공데이터에서 확인한 주소·좌표만 시드로 쓴다.
+    """
+    return _copy_place_for_owner(canonical_key, source, owner_id)
+
+
+def save_from_ranking(canonical_key: str, owner_id: str | None = None) -> dict[str, Any] | None:
+    """랭킹 항목을 내 지도에 1탭으로 복사 저장한다(멱등).
+
+    이미 같은 `canonical_place_key`가 내 지도에 있으면 새로 만들지 않고 그 장소를 돌려준다.
+    반환: `{"place": ..., "created": True|False}`, 랭킹에도 내 지도에도 없으면 `None`.
+    """
+    source = representative_place(canonical_key)
+    if source is None:
+        return None
+    return _copy_place_for_owner(canonical_key, source, owner_id)
 
 
 # --------------------------------------------------------------------------- #
@@ -2099,6 +2120,8 @@ def photo_view(photo: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": photo["id"],
         "url": f"/api/photos/{photo['id']}",
+        # 목록 카드·핀용 작은 사진. 상세·사진 보기는 원본(url)을 쓴다.
+        "thumb_url": f"/api/photos/{photo['id']}?w=200",
         "caption": photo.get("caption"),
         "width": photo.get("width"),
         "height": photo.get("height"),

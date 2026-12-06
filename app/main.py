@@ -78,9 +78,11 @@ from .services import (
     map_links,
     nearby_events,
     party_match,
+    photo_thumbs,
     place_analysis_jobs,
     play_store,
     public_venues,
+    ranking_seed,
     recommender,
     route_planner,
     tour_api,
@@ -675,6 +677,7 @@ def list_places(
     q: str | None = Query(default=None),
     sort: str = Query(default="recent", pattern="^(recent|rating|name|near)$"),
     limit: int = Query(default=200, ge=1, le=500),
+    offset: int | None = Query(default=None, ge=0, le=2_147_483_647),
     lat: float | None = Query(default=None, ge=-90, le=90, description="가까운 순 정렬 기준 위도"),
     lng: float | None = Query(default=None, ge=-180, le=180, description="가까운 순 정렬 기준 경도"),
 ) -> dict[str, Any]:
@@ -682,6 +685,9 @@ def list_places(
 
     `sort=near`이면 `lat`·`lng`(현재 위치 또는 지도 중심)에서 가까운 순으로 정렬하고
     각 항목에 `distance_m`·`distance_label`을 붙인다. 좌표는 계산에만 쓰고 저장·에코하지 않는다.
+
+    `offset` 을 보내면 페이지 단위로 나눠 주고 `next_offset` 을 함께 준다(앱은 null 이 될 때까지
+    이어 받아 지도에 저장한 곳을 끝까지 그린다). offset 이 없으면 예전처럼 한 번에 준다.
     """
     if sort == "near":
         if lat is None or lng is None:
@@ -689,8 +695,10 @@ def list_places(
                 400, "no_location", "가까운 순으로 보려면 현재 위치나 지도 중심 좌표가 필요해요."
             )
         # 정렬은 파이썬에서 한다(좌표가 없는 곳은 맨 뒤).
+        start = offset or 0
         items = db.list_places(
-            tag=tag, status=status, category=category, q=q, sort="recent", limit=500, owner_id=ctx.owner_id
+            tag=tag, status=status, category=category, q=q, sort="recent",
+            limit=None if offset is not None else 500, owner_id=ctx.owner_id,
         )
         measured = [
             (geo.distance_meters(lat, lng, item["lat"], item["lng"]), item)
@@ -699,9 +707,9 @@ def list_places(
         ]
         measured.sort(key=lambda pair: pair[0])
         without = [item for item in items if item.get("lat") is None or item.get("lng") is None]
-        ordered = [pair[1] for pair in measured[:limit]]
+        ordered = [pair[1] for pair in measured] + without
         distances = {item["id"]: distance for distance, item in measured}
-        items = ordered + (without[: max(0, limit - len(ordered))] if len(ordered) < limit else [])
+        items = ordered[start:start + limit]
         photos = db.photos_for_places([item["id"] for item in items])
         views = []
         for item in items:
@@ -710,21 +718,31 @@ def list_places(
             view["distance_m"] = int(round(distance)) if distance is not None else None
             view["distance_label"] = geo.distance_label(distance) if distance is not None else None
             views.append(view)
-        return {
+        result: dict[str, Any] = {
             "items": views,
             "total": len(views),
             "filters": {"tag": tag, "status": status, "category": category, "q": q, "sort": sort},
         }
+        if offset is not None:
+            result["next_offset"] = start + limit if len(ordered) > start + limit else None
+        return result
 
+    start = offset or 0
     items = db.list_places(
-        tag=tag, status=status, category=category, q=q, sort=sort, limit=limit, owner_id=ctx.owner_id
+        tag=tag, status=status, category=category, q=q, sort=sort,
+        limit=limit + 1 if offset is not None else limit, owner_id=ctx.owner_id, offset=start,
     )
+    more = len(items) > limit
+    items = items[:limit]
     photos = db.photos_for_places([item["id"] for item in items])
-    return {
+    result = {
         "items": [place_view(item, photos.get(item["id"], [])) for item in items],
         "total": len(items),
         "filters": {"tag": tag, "status": status, "category": category, "q": q, "sort": sort},
     }
+    if offset is not None:
+        result["next_offset"] = start + limit if more else None
+    return result
 
 
 # --------------------------------------------------------------------------- #
@@ -1104,6 +1122,31 @@ def render_venue_photo(token: str) -> HTMLResponse:
     return HTMLResponse(template.replace("__PLACE_ID__", provider_id).replace("__SCRIPT_QUERY__", escape(script_query)), headers=headers)
 
 
+@app.get("/venue-photos/{token}/image", include_in_schema=False)
+def render_venue_photo_image(token: str, w: str | None = Query(default=None, max_length=8)) -> Response:
+    """매장 사진을 이미지 바이트로 바로 준다(웹뷰 위젯 대신 일반 이미지).
+
+    - 주소의 서명 토큰이 있어야만 열린다(앱이 `/api/places/{id}/venue-photo`로 먼저 받는다).
+    - 같은 사진은 24시간 메모리에 담아 두어 상세를 다시 열어도 제공처를 부르지 않는다.
+    - 실패하면 404 — 앱은 기존 웹뷰 표시로 한 번 더 시도한다.
+    """
+    provider_id = venue_photos.verified_photo_place_id(token)
+    key = venue_photos.lookup_key()
+    if not provider_id or not key:
+        raise api_error(404, "not_found", "매장 사진을 찾을 수 없습니다.")
+    width = photo_thumbs.parse_width(w) or 800
+    image = venue_photos.photo_image(provider_id, key, width)
+    if image is None:
+        raise api_error(404, "not_found", "매장 사진을 찾을 수 없습니다.")
+    data, mime = image
+    return Response(
+        content=data,
+        media_type=mime,
+        # 사진 주소 토큰이 10분이면 만료되므로, 그보다 길게 브라우저에 붙들지 않는다.
+        headers={"Cache-Control": "private, max-age=600"},
+    )
+
+
 @app.patch("/api/places/{place_id}")
 def patch_place(
     place_id: str, payload: PlaceUpdate, ctx: Annotated[auth.AuthContext, Depends(auth_context)]
@@ -1277,8 +1320,12 @@ def add_place_photo(
 
 
 @app.get("/api/photos/{photo_id}", tags=["photos"])
-def get_place_photo(photo_id: str) -> Response:
-    """사진 원본. 사진 id(24자 hex)를 아는 사람만 열 수 있다(공유 지도와 같은 방식)."""
+def get_place_photo(photo_id: str, w: str | None = Query(default=None, max_length=8)) -> Response:
+    """사진. 사진 id(24자 hex)를 아는 사람만 열 수 있다(공유 지도와 같은 방식).
+
+    `?w=200` 처럼 폭을 주면 카드용 썸네일을 돌려준다(원본은 상세 화면에서 폭 없이).
+    잘못된 폭은 422 대신 원본으로 답한다 — 사진 주소가 오래 캐시돼 있어도 사진은 보여야 한다.
+    """
     photo = db.get_place_photo(photo_id)
     if photo is None:
         raise api_error(404, "not_found", "사진을 찾을 수 없습니다.")
@@ -1286,6 +1333,14 @@ def get_place_photo(photo_id: str) -> Response:
         raw = base64.b64decode(photo["data_base64"])
     except (binascii.Error, ValueError) as exc:
         raise api_error(500, "invalid_photo", "저장된 사진을 읽지 못했어요.") from exc
+    width = photo_thumbs.parse_width(w)
+    thumb = photo_thumbs.thumbnail(photo_id, raw, photo["mime"], width) if width else None
+    if thumb is not None:
+        return Response(
+            content=thumb.data,
+            media_type=thumb.mime,
+            headers={"Cache-Control": "private, max-age=31536000, immutable"},
+        )
     return Response(
         content=raw,
         media_type=photo["mime"],
@@ -1567,6 +1622,8 @@ def recommendations(
 # --------------------------------------------------------------------------- #
 RANKING_MIN_USERS_DEFAULT = 3
 EMPTY_RANKING_MESSAGE = "아직 순위를 만들 만큼 데이터가 없어요. 장소를 더 저장하면 인기 순위가 채워져요."
+# 순위 대신 에디터 후보를 보여 줄 때의 한 줄. "비어 있다"가 아니라 "쌓이는 중"으로 읽히게.
+SEED_RANKING_MESSAGE = "아직 순위가 쌓이는 중이에요. 지금은 땅콩이 고른 후보를 보여 드려요."
 
 
 def ranking_min_users() -> int:
@@ -1608,6 +1665,15 @@ def rankings(
     items = db.rankings(limit=limit, period=period, region=region, category=category, min_users=min_users)
     saved_ids = db.saved_place_ids([item["key"] for item in items], owner_id=ctx.owner_id)
     views = [ranking_item_view(item, saved_ids) for item in items]
+    seeded = False
+    if not views and ranking_seed.enabled():
+        # 출시 초기: 표본이 모자라 순위가 비면 에디터 후보로 첫 화면을 채운다.
+        # 후보의 이름·주소·좌표는 공공데이터에서 확인된 것만 쓴다(`ranking_seed`).
+        candidates = ranking_seed.build(limit, region=region, category=category)
+        if candidates:
+            seed_saved = db.saved_place_ids([item["key"] for item in candidates], owner_id=ctx.owner_id)
+            views = [ranking_item_view(item, seed_saved) for item in candidates]
+            seeded = True
     return {
         "items": views,
         "total": len(views),
@@ -1616,7 +1682,8 @@ def rankings(
         "filters": {"region": region, "category": category},
         "min_users": min_users,
         "empty": len(views) == 0,
-        "message": None if views else EMPTY_RANKING_MESSAGE,
+        "seeded": seeded,
+        "message": (SEED_RANKING_MESSAGE if seeded else None) if views else EMPTY_RANKING_MESSAGE,
         "generated_at": db.timestamp(),
     }
 
@@ -1644,6 +1711,11 @@ def _save_ranking_item(canonical_key: str, ctx: auth.AuthContext) -> JSONRespons
     if not key or len(key) > 200:
         raise api_error(400, "invalid_key", "랭킹 항목 키가 올바르지 않아요.")
     result = db.save_from_ranking(key, owner_id=ctx.owner_id)
+    if result is None and ranking_seed.enabled():
+        # 순위가 빈 동안 보여 준 에디터 후보(`seed:…`)도 같은 1탭으로 담긴다.
+        seed = ranking_seed.by_key(key)
+        if seed is not None:
+            result = db.save_seed_place(key, seed, owner_id=ctx.owner_id)
     if result is None:
         raise api_error(404, "not_found", "랭킹에서 찾을 수 없는 장소예요.")
     place = place_view(result["place"])
