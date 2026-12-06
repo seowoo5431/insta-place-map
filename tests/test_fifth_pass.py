@@ -76,7 +76,13 @@ def test_deliver_one_survives_broken_push_row(client, login, bearer, monkeypatch
             ("{not json", created["id"]),
         )
         conn.commit()
-    analysis_push.enqueue(created["id"], "device_test", "ExponentPushToken[test-token]")
+    # 푸시 전송 대기열에 직접 넣는다(브랜치마다 enqueue 인자 모양이 달라도 같은 조건).
+    with db.get_conn() as conn:
+        conn.execute(
+            "INSERT INTO analysis_push_deliveries (job_id, receipt_id, push_token, next_attempt) VALUES (?, ?, ?, 0)",
+            (created["id"], "device_test", "ExponentPushToken[test-token]"),
+        )
+        conn.commit()
 
     sent: list[dict] = []
 
