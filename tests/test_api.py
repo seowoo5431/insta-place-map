@@ -933,6 +933,47 @@ def test_places_search_uses_kakao_when_configured(client, monkeypatch):
     assert body["providers"]["configured"]["kakao"] is True
 
 
+def test_places_search_with_map_center_returns_distance(client, monkeypatch):
+    """`lat`·`lng`(내 위치·지도 중심)를 주면 이름 순서는 그대로 두고 거리만 채운다."""
+    from app.services import geocode
+
+    monkeypatch.setenv("GEOCODE_PROVIDER", "kakao")
+    monkeypatch.setenv("KAKAO_REST_API_KEY", "test-kakao-key")
+
+    def fake_http(url, *, params, headers, timeout=3.0):
+        return {
+            "documents": [
+                {
+                    "place_name": "어니언 성수",
+                    "x": "127.0569967",
+                    "y": "37.5444712",
+                    "address_name": "서울 성동구 성수동2가 272-1",
+                    "road_address_name": "서울 성동구 아차산로9길 8",
+                    "category_name": "음식점 > 카페",
+                }
+            ]
+        }
+
+    monkeypatch.setattr(geocode, "_http_get_json", fake_http)
+    body = client.get(
+        "/api/places/search",
+        params={"q": "성수동 어니언 성수", "lat": 37.5444, "lng": 127.0569},
+    ).json()
+
+    top = body["items"][0]
+    assert top["name"] == "어니언 성수"
+    assert isinstance(top["distance"], int) and top["distance"] < 50
+    # 요청 좌표는 되돌려주지 않는다(거리만).
+    assert "origin" not in body
+
+
+def test_places_search_without_one_of_lat_lng_skips_distance(client):
+    body = client.get("/api/places/search", params={"q": "성수동", "lat": 37.5444}).json()
+
+    assert body["items"]
+    assert body["items"][0].get("distance") is None
+
+
 def test_places_search_item_has_category_group_and_region(client):
     body = client.get("/api/places/search", params={"q": "성수동"}).json()
     top = body["items"][0]

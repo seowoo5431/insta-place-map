@@ -26,7 +26,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from .. import db
-from . import categories
+from . import categories, geo
 
 USER_AGENT = "insta-place-map-mvp/0.1 (personal project; contact: dev@example.com)"
 NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
@@ -381,17 +381,32 @@ class KakaoLocalProvider:
             "Accept": "application/json",
         }
 
-    def search(self, query: str, *, address: str | None = None, limit: int = 5) -> list[PlaceCandidate]:
+    def search(
+        self,
+        query: str,
+        *,
+        address: str | None = None,
+        limit: int = 5,
+        origin: tuple[float, float] | None = None,
+    ) -> list[PlaceCandidate]:
         """키워드 검색 → (부족하거나 주소처럼 보이면) 주소 검색을 합쳐 돌려준다.
 
         키워드 검색은 상호·지역을, 주소 검색은 도로명·지번을 정확히 찾는다. 둘을 함께
         조회하면 "성심당"처럼 상호로 찾는 경우와 "대전 중구 대종로 480길 12"처럼
         주소로 찾는 경우를 한 번에 받을 수 있다.
+
+        `origin`이 있으면 카카오에 중심 좌표(`x`=경도, `y`=위도)를 같이 보낸다. 그러면
+        카카오가 각 후보까지의 거리(`distance`)를 함께 주고, 같은 이름이 여럿일 때
+        가까운 지점을 고르기 쉬워진다.
         """
         if not self.configured:
             raise ProviderError("missing_key")
         size = max(1, min(limit, 15))
-        data = _http_get_json(KAKAO_KEYWORD_URL, params={"query": query, "size": size}, headers=self._headers())
+        params: dict[str, Any] = {"query": query, "size": size}
+        if origin is not None:
+            params["x"] = str(origin[1])
+            params["y"] = str(origin[0])
+        data = _http_get_json(KAKAO_KEYWORD_URL, params=params, headers=self._headers())
         candidates = [item for item in (self._from_keyword(doc) for doc in data.get("documents") or []) if item]
 
         address_text = (address or query).strip()
@@ -482,7 +497,14 @@ class NaverLocalProvider:
             "Accept": "application/json",
         }
 
-    def search(self, query: str, *, address: str | None = None, limit: int = 5) -> list[PlaceCandidate]:
+    def search(
+        self,
+        query: str,
+        *,
+        address: str | None = None,
+        limit: int = 5,
+        origin: tuple[float, float] | None = None,
+    ) -> list[PlaceCandidate]:
         if not self.configured:
             raise ProviderError("missing_key")
         data = _http_get_json(
@@ -525,7 +547,14 @@ class NominatimProvider:
     name = "nominatim"
     label = "OpenStreetMap 검색"
 
-    def search(self, query: str, *, address: str | None = None, limit: int = 5) -> list[PlaceCandidate]:
+    def search(
+        self,
+        query: str,
+        *,
+        address: str | None = None,
+        limit: int = 5,
+        origin: tuple[float, float] | None = None,
+    ) -> list[PlaceCandidate]:
         _nominatim_wait()
         data = _http_get_json(
             NOMINATIM_URL,
@@ -569,7 +598,14 @@ class OfflineNeighborhoodProvider:
     name = "offline"
     label = "내장 동네 사전"
 
-    def search(self, query: str, *, address: str | None = None, limit: int = 5) -> list[PlaceCandidate]:
+    def search(
+        self,
+        query: str,
+        *,
+        address: str | None = None,
+        limit: int = 5,
+        origin: tuple[float, float] | None = None,
+    ) -> list[PlaceCandidate]:
         candidates: list[PlaceCandidate] = []
         for district, _pos in find_districts(query)[:limit]:
             coords = DISTRICTS.get(district)
@@ -745,16 +781,85 @@ def _cache_write(key: str, provider: str, query: str, payload: dict[str, Any]) -
 # --------------------------------------------------------------------------- #
 # 공개 검색 API
 # --------------------------------------------------------------------------- #
-def _rank(candidates: list[PlaceCandidate], query: str) -> list[PlaceCandidate]:
-    """이름 유사도 우선, 같으면 거리 순."""
-    target = normalize_query(query)
+# 이름이 검색어와 맞는 등급. 숫자가 클수록 위에 놓는다.
+EXACT_MATCH = 50
+PREFIX_MATCH = 40
+EDGE_MATCH = 30
+SUFFIX_MATCH = 25
+CONTAINS_MATCH = 20
+INSIDE_MATCH = 18
+SIMILAR_MATCH = 10
 
-    def sort_key(item: PlaceCandidate) -> tuple[float, float]:
-        similarity = difflib.SequenceMatcher(None, normalize_query(item.name), target).ratio()
-        distance = float(item.distance) if item.distance is not None else 1e6
-        return (-similarity, distance)
 
-    return sorted(candidates, key=sort_key)
+def _name_match(name: str, query: str) -> tuple[int, float]:
+    """이름과 검색어가 맞는 정도 `(등급, 점수)`. 등급이 같으면 점수가 큰 쪽이 위.
+
+    사람은 "성수동 어니언 성수"처럼 지역을 앞에 붙여 찾는다. 그래서 이름이 질의의
+    앞·뒤에 통째로 들어 있으면(등급 30) 글자가 엇비슷한 것(등급 10)보다 위에 둔다.
+
+    - 50: 공백을 무시하면 똑같다(`성심당` = `성심당`).
+    - 40: 입력한 이름으로 시작한다(`성심당` → `성심당 롯데백화점점`).
+    - 30: 이름이 질의의 앞이나 뒤에 그대로 들어 있다(`성수동 어니언 성수` → `어니언 성수`).
+    - 25: 이름이 질의로 끝난다(`카페` → `온더보더 카페`).
+    - 20: 이름 안에 질의가 들어 있다(`어니언` → `스타 어니언 성수`).
+    - 18: 질의 안에 이름이 가운데로 들어 있다(`성수동 어니언 성수 카페` → `어니언 성수`).
+    - 10: 글자가 엇비슷하다(0.55 이상).
+    """
+    wanted = normalize_query(query).replace(" ", "")
+    shown = normalize_query(name).replace(" ", "")
+    if not wanted or not shown:
+        return (0, 0.0)
+    if shown == wanted:
+        return (EXACT_MATCH, 1.0)
+    if shown.startswith(wanted):
+        return (PREFIX_MATCH, len(wanted) / len(shown))
+    if wanted.startswith(shown) or wanted.endswith(shown):
+        return (EDGE_MATCH, len(shown) / len(wanted))
+    if shown.endswith(wanted):
+        return (SUFFIX_MATCH, len(wanted) / len(shown))
+    if wanted in shown:
+        return (CONTAINS_MATCH, len(wanted) / len(shown))
+    if shown in wanted:
+        return (INSIDE_MATCH, len(shown) / len(wanted))
+    ratio = difflib.SequenceMatcher(None, shown, wanted).ratio()
+    return (SIMILAR_MATCH, ratio) if ratio >= 0.55 else (0, ratio)
+
+
+def _item_distance_m(item: dict[str, Any], origin: tuple[float, float] | None) -> float | None:
+    """검색 기준점에서 이 후보까지의 거리(m). 기준점이 없으면 프로바이더가 준 값을 쓴다."""
+    if origin is None:
+        distance = item.get("distance")
+        return float(distance) if isinstance(distance, (int, float)) else None
+    lat, lng = item.get("lat"), item.get("lng")
+    if lat is None or lng is None:
+        return None
+    try:
+        return geo.distance_meters(origin[0], origin[1], float(lat), float(lng))
+    except (TypeError, ValueError):
+        return None
+
+
+def _rank(items: list[dict[str, Any]], query: str, origin: tuple[float, float] | None = None) -> list[dict[str, Any]]:
+    """이름이 맞는 순서 → 가까운 순서로 정렬한 새 목록.
+
+    - 이름이 정확히 같은 가게가 늘 1번이다(`성심당`으로 찾으면 `성심당`).
+    - 같은 등급이면 걸리는 글자가 많은 쪽, 그다음이 지금 보고 있는 지도(내 위치)에서 가까운 쪽.
+    - 상호 단위 좌표(`exact`)를 동네 중심(`approx`)보다 위에 둔다.
+    - 입력 목록은 건드리지 않는다(캐시에 든 값을 그대로 다시 쓸 수 있게 복사한다).
+    """
+    ranked: list[tuple[tuple[float, ...], dict[str, Any]]] = []
+    for item in items:
+        row = dict(item)
+        meters = _item_distance_m(row, origin)
+        if meters is not None:
+            row["distance"] = int(round(meters))
+        tier, score = _name_match(str(row.get("name") or ""), query)
+        approx = 0 if row.get("precision", "exact") == "exact" else 1
+        distance = row.get("distance")
+        key = (-tier, -round(score, 4), approx, float(distance) if distance is not None else 1e7)
+        ranked.append((key, row))
+    ranked.sort(key=lambda pair: pair[0])
+    return [row for _key, row in ranked]
 
 
 def _region_for(item: PlaceCandidate) -> str | None:
@@ -771,13 +876,23 @@ def search_places(
     setting: str | None = None,
     allow_network: bool | None = None,
     address: str | None = None,
+    origin: tuple[float, float] | None = None,
 ) -> dict[str, Any]:
-    """장소 후보 목록. `{query, provider, items, warnings, cached}`."""
+    """장소 후보 목록. `{query, provider, items, warnings, cached}`.
+
+    `origin=(lat, lng)`은 내 위치나 지금 보고 있는 지도 중심이다. 거리 계산과
+    정렬에만 쓰고 응답에는 거리(`distance`, m)만 돌려준다(좌표 자체는 돌려주지 않는다).
+    """
     text = (query or "").strip()
     if not text:
         return {"query": "", "provider": None, "items": [], "warnings": ["검색어를 입력해 주세요."], "cached": False}
     if allow_network is False:
         setting = "offline"
+    if origin is not None:
+        try:
+            origin = (float(origin[0]), float(origin[1]))
+        except (TypeError, ValueError, IndexError):
+            origin = None
 
     chain = build_chain(setting)
     chain_names = "|".join(provider.name for provider in chain)
@@ -786,23 +901,27 @@ def search_places(
     if cacheable:
         cached = _cache_read(key)
         if cached:
-            return {"query": text, **cached}
+            # 캐시는 검색어로만 나눈다. 정렬은 지금 보고 있는 위치 기준으로 다시 한다.
+            return {"query": text, **cached, "items": _rank(list(cached.get("items") or []), text, origin)}
 
     warnings: list[str] = []
     for provider in chain:
         try:
-            candidates = provider.search(text, address=address, limit=limit)
+            candidates = provider.search(text, address=address, limit=limit, origin=origin)
         except ProviderError as exc:
             warnings.append(f"{provider.label}을 쓰지 못했어요({_reason_label(exc.reason)}).")
             continue
         if not candidates:
             continue
-        ranked = _rank(candidates, text) if provider.name != "offline" else candidates
-        items = []
-        for item in ranked[:limit]:
-            if item.region is None:
-                item.region = _region_for(item)
-            items.append(item.as_dict())
+        rows: list[dict[str, Any]] = []
+        for item in candidates:
+            row = item.as_dict()
+            if row.get("region") is None:
+                row["region"] = _region_for(item)
+            rows.append(row)
+        # 내장 동네 사전은 동네 순서를 그대로 쓴다(상호가 아니라 지역 이름이라 정렬할 것이 없다).
+        ranked = rows if provider.name == "offline" else _rank(rows, text, origin)
+        items = ranked[:limit]
         payload = {
             "provider": provider.name,
             "items": items,
