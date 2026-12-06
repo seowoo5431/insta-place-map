@@ -39,6 +39,10 @@ import { RankingScreen } from './src/screens/RankingScreen';
 import { RecommendationScreen } from './src/screens/RecommendationScreen';
 import { PartyScreen } from './src/screens/PartyScreen';
 import { Snackbar, type SnackbarTone } from './src/components/Snackbar';
+import { AppDialog } from './src/components/AppDialog';
+import { registerToastHandler } from './src/services/appFeedback';
+import { readViewState, writeViewState, type SavedViewState } from './src/services/viewState';
+import { refreshSmartReminders } from './src/services/smartReminderNative';
 import { DELETE_UNDO_MS, deleteRestoredNotice, deletedNotice } from './src/utils/userCopy';
 import { RoutePlannerScreen, type RoutePlannerDraft } from './src/screens/RoutePlannerScreen';
 import { ReminderSettingsScreen } from './src/screens/ReminderSettingsScreen';
@@ -115,6 +119,10 @@ function Root() {
   }, [isAnonymous]);
   const [tab, setTab] = useState<Tab>('home');
   const [savedTabVisited, setSavedTabVisited] = useState(false);
+  // 마지막 화면 상태 복원(#16): 탭·카메라·필터. 계정이 정해지면 한 번 읽는다.
+  const [initialFilters, setInitialFilters] = useState<SavedViewState | null>(null);
+  const filtersRef = useRef<{ status: SavedViewState['status']; category: SavedViewState['category']; tag: string | null; sort: SavedViewState['sort'] } | null>(null);
+  const viewRestored = useRef<string | null>(null);
   const [revision, setRevision] = useState(0);
   const basePlaces = usePlaces(api, { tag: null, status: null, category: null, q: '' }, revision, Boolean(sessionOwner), sessionOwner);
   useEffect(() => { if (revision > 0) reloadMeta(); }, [revision, reloadMeta]);
@@ -294,6 +302,45 @@ function Root() {
   const signedIn = auth.status === 'signedIn';
   const ownerId = auth.status === 'signedIn' ? auth.session.user.id : null;
   const sessionReady = auth.status !== 'booting';
+
+  // 마지막으로 보던 탭·지도 위치·필터를 되살린다(#16). 계정이 바뀌면 그 계정의 상태만.
+  useEffect(() => {
+    if (!ownerId) {
+      setInitialFilters(null);
+      filtersRef.current = null;
+      viewRestored.current = null;
+      return undefined;
+    }
+    let active = true;
+    void readViewState(AsyncStorage, api.baseUrl, ownerId).then((saved) => {
+      if (!active) return;
+      viewRestored.current = ownerId;
+      if (!saved) return;
+      setInitialFilters(saved);
+      filtersRef.current = { status: saved.status, category: saved.category, tag: saved.tag, sort: saved.sort };
+      if (saved.camera) mapCamera.current = saved.camera;
+      setTab(saved.tab);
+      if (saved.tab === 'saved') setSavedTabVisited(true);
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [ownerId]);
+
+  // 바뀔 때마다 기기에 저장한다(카메라는 지도 화면이 onRememberCamera 로 계속 갱신).
+  const persistViewState = useCallback((next?: Partial<SavedViewState>) => {
+    if (!ownerId) return;
+    // 복원이 끝나기 전의 기본값으로 저장본을 덮어쓰지 않는다.
+    if (viewRestored.current !== ownerId) return;
+    const filters = filtersRef.current;
+    if (!filters) return;
+    void writeViewState(AsyncStorage, api.baseUrl, ownerId, {
+      tab: next?.tab ?? tabRef.current,
+      camera: next?.camera ?? mapCamera.current ?? null,
+      status: filters.status,
+      category: filters.category,
+      tag: filters.tag,
+      sort: filters.sort,
+    }).catch(() => undefined);
+  }, [ownerId]);
   useEffect(() => { setFolderPlace(null); }, [ownerId]);
   useEffect(() => {
     if (!sessionReady) return;
@@ -919,6 +966,34 @@ function Root() {
     if (snackbarTimer.current) clearTimeout(snackbarTimer.current);
   }, []);
 
+  // 어느 화면에서든 부르는 한 줄 안내(#36)를 이 스낵바로 모은다.
+  useEffect(() => registerToastHandler((message, options) => showSnackbar(message, options)), [showSnackbar]);
+
+  // 탭이 바뀌면 마지막 탭을 기기에 남긴다(#16).
+  useEffect(() => {
+    if (!sessionReady || !ownerId) return;
+    persistViewState({ tab });
+  }, [ownerId, persistViewState, sessionReady, tab]);
+
+  // 스마트 리마인더(#51): 2주 넘은 안 간 곳·주말·파티 D-1을 기기 로컬 알림으로 예약한다.
+  useEffect(() => {
+    if (!sessionReady || !ownerId) return undefined;
+    let active = true;
+    const timer = setTimeout(() => {
+      void api.listParties()
+        .then((result) => (active ? result.items : []))
+        .catch(() => [])
+        .then((items) => {
+          if (!active) return;
+          void refreshSmartReminders({
+            places: basePlaces.places,
+            parties: items.map((party) => ({ code: party.invite_code, title: party.title ?? null, meet_date: party.meet_date ?? null })),
+          }).catch(() => undefined);
+        });
+    }, 4000);
+    return () => { active = false; clearTimeout(timer); };
+  }, [ownerId, sessionReady, revision, basePlaces.places]);
+
   /** 목록·지도에서 즉시 숨긴다(서버 삭제는 되돌리기 시간이 지난 뒤). */
   const hidePlaceEverywhere = useCallback((id: string) => {
     setDeletedPlaceIds((current) => new Set(current).add(id));
@@ -1087,7 +1162,7 @@ function Root() {
       focusPlaceId={inSaved ? null : mapFocusId}
       focusPlace={inSaved ? null : mapFocusPlace}
       rememberedCamera={inSaved ? undefined : mapCamera.current}
-      onRememberCamera={(camera) => { mapCamera.current = camera; }}
+      onRememberCamera={(camera) => { mapCamera.current = camera; persistViewState({ camera }); }}
       onFocusHandled={() => { setMapFocusId(null); setMapFocusPlace(null); }}
       startInSaved={inSaved}
       folderId={inSaved ? savedFolderId : mapFolderId}
@@ -1101,6 +1176,11 @@ function Root() {
         showSavedOnMap(place);
       }}
       onMapPlaceSaved={() => setRevision((value) => value + 1)}
+      initialFilters={initialFilters}
+      onFiltersChange={(filters) => {
+        filtersRef.current = filters;
+        persistViewState();
+      }}
     />
   );
 
@@ -1369,6 +1449,7 @@ function Root() {
                 onSaved={handleSaved}
                 onSavedCommitted={handleSaveCommitted}
                 onSaveDraft={share.saveDraft}
+                knownPlaces={basePlaces.places}
                 alertPermission={share.alertPermission}
                 onEnableAlerts={share.requestResultAlerts}
                 onUndoCommitted={() => void share.forgetSaved().catch(() => undefined)}
@@ -1457,6 +1538,8 @@ function Root() {
           void markOnboardingSeen(AsyncStorage, { accountId: guideAccount });
         }}
       />
+      {/* 앱 안 확인 카드(#36): 시스템 알림창 대신 흰 카드로 한 번 묻는다. */}
+      <AppDialog />
       {snackbar ? (
         <Snackbar
           key={snackbar.id}

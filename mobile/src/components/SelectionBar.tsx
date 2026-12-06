@@ -1,0 +1,91 @@
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+
+import { colors, radius, shadow, spacing, touchSize, typography } from '../theme';
+import { PressableScale } from './PressableScale';
+
+export interface SelectionBarProps {
+  count: number;
+  busy?: boolean;
+  onMoveToFolder: () => void;
+  onDelete: () => void;
+  onCancel: () => void;
+}
+
+/**
+ * 여러 곳을 고른 뒤의 하단 동작 줄(#11).
+ *
+ * 저장 목록에서 한 곳을 길게 누르면 다중 선택이 켜지고, 여기서 폴더로 한 번에 옮기거나
+ * 지운다. 한 곳씩 고치던 흐름을 100곳 넘는 목록에서도 쓸 수 있게 한다.
+ */
+export function SelectionBar({ count, busy = false, onMoveToFolder, onDelete, onCancel }: SelectionBarProps) {
+  return (
+    <View style={styles.wrap} accessibilityRole="toolbar" accessibilityLabel={`${count}곳 선택`}>
+      <View style={styles.head}>
+        <Pressable accessibilityRole="button" accessibilityLabel="선택 취소" onPress={onCancel} style={styles.cancel}>
+          <Ionicons name="close" size={18} color={colors.inkSoft} />
+        </Pressable>
+        <Text style={styles.count}>{count}곳 선택</Text>
+        <View style={styles.spacer} />
+      </View>
+      <View style={styles.actions}>
+        <PressableScale
+          accessibilityRole="button"
+          accessibilityLabel="선택한 곳 폴더에 담기"
+          accessibilityState={{ disabled: busy || count === 0 }}
+          disabled={busy || count === 0}
+          onPress={onMoveToFolder}
+          style={[styles.action, busy || count === 0 ? styles.disabled : null]}
+        >
+          <Ionicons name="folder-outline" size={18} color={colors.ink} />
+          <Text style={styles.actionText}>폴더 담기</Text>
+        </PressableScale>
+        <PressableScale
+          accessibilityRole="button"
+          accessibilityLabel="선택한 곳 지우기"
+          accessibilityState={{ disabled: busy || count === 0 }}
+          disabled={busy || count === 0}
+          onPress={onDelete}
+          style={[styles.action, styles.deleteAction, busy || count === 0 ? styles.disabled : null]}
+        >
+          <Ionicons name="trash-outline" size={18} color={colors.danger} />
+          <Text style={[styles.actionText, styles.deleteText]}>지우기</Text>
+        </PressableScale>
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  wrap: {
+    position: 'absolute',
+    left: spacing.md,
+    right: spacing.md,
+    bottom: 76,
+    borderRadius: radius.lg,
+    backgroundColor: colors.surface,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
+    gap: spacing.xs,
+    ...shadow.floating,
+  },
+  head: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  cancel: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
+  count: { ...typography.subtitle, color: colors.ink, fontWeight: '700' },
+  spacer: { flex: 1 },
+  actions: { flexDirection: 'row', gap: spacing.sm },
+  action: {
+    flex: 1,
+    minHeight: touchSize,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.xs,
+    borderRadius: radius.md,
+    backgroundColor: colors.surfaceMuted,
+  },
+  deleteAction: { backgroundColor: colors.dangerSoft },
+  actionText: { ...typography.small, color: colors.ink, fontWeight: '700' },
+  deleteText: { color: colors.danger },
+  disabled: { opacity: 0.45 },
+});

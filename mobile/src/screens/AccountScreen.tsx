@@ -186,10 +186,12 @@ export function AccountScreen({
       if (ok) void performDelete();
       return;
     }
-    Alert.alert('계정 및 모든 데이터 삭제', detail, [
-      { text: '취소', style: 'cancel' },
-      { text: '삭제', style: 'destructive', onPress: () => void performDelete() },
-    ]);
+    confirmAction({
+      title: '계정 및 모든 데이터 삭제',
+      message: detail,
+      confirmLabel: '삭제',
+      onConfirm: () => void performDelete(),
+    });
   }, [deleting, performDelete, signingOut, stats]);
 
   /** 로그아웃: 게스트 계정이면 열쇠가 사라져 다시는 저장한 장소에 못 들어간다는 것을 먼저 알린다. */

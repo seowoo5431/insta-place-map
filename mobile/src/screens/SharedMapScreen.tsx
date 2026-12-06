@@ -29,6 +29,7 @@ import {
 } from '../services/blockedAuthors';
 import { colors, radius, spacing, typography } from '../theme';
 import { confirmAction } from '../utils/confirmAction';
+import { requestInAppChoice } from '../services/appFeedback';
 import { useAndroidBack } from '../hooks/useAndroidBack';
 import { PHOTO_CARD_WIDTH, photoUri, primaryPhoto } from '../utils/photos';
 
@@ -207,7 +208,24 @@ export function SharedMapScreen({ api, slug, viewerKey = null, onClose, onImport
 
   const openCommentMenu = useCallback(
     (item: SharedCollectionPlace, target: PlacePinComment) => {
-      Alert.alert('코멘트', `"${target.body.slice(0, 60)}"`, [
+      const message = `"${target.body.slice(0, 60)}"`;
+      // 앱 안 선택 카드(#36). 호스트가 없으면(웹 미리보기·테스트) 시스템 알림창으로 대신한다.
+      const inApp = requestInAppChoice({
+        title: '코멘트',
+        message,
+        options: [
+          { label: '신고하기', destructive: true },
+          { label: '이 작성자 코멘트 숨기기' },
+        ],
+      });
+      if (inApp) {
+        void inApp.then((index) => {
+          if (index === 0) void reportComment(item, target);
+          else if (index === 1) void hideAuthor(target);
+        });
+        return;
+      }
+      Alert.alert('코멘트', message, [
         { text: '신고하기', style: 'destructive', onPress: () => void reportComment(item, target) },
         { text: '이 작성자 코멘트 숨기기', onPress: () => void hideAuthor(target) },
         { text: '취소', style: 'cancel' },

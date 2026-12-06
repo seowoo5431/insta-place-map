@@ -114,6 +114,8 @@ export interface Place extends VisitFields {
   region: string | null;
   address: string | null;
   category: Category;
+  /** 세부 업종(베이커리·브런치 등). 없으면 null. */
+  sub_category?: string | null;
   menus: MenuItem[];
   menu_source?: MenuSource;
   phone?: string | null;
@@ -308,6 +310,8 @@ export interface PlacePayload {
   region?: string | null;
   address?: string | null;
   category?: Category;
+  /** 세부 업종(베이커리·브런치·전시·팝업 등, #45). */
+  sub_category?: string | null;
   menus?: MenuItem[];
   summary?: string | null;
   ai_summary?: AISummary | null;
@@ -404,6 +408,10 @@ export interface NearbyEventsResponse {
 export interface ListPlacesResponse {
   items: Place[];
   total: number;
+  /** 페이지와 무관한 전체 개수(지도 배지 "성수동 12곳", #6). */
+  matched?: number;
+  /** bbox 안 장소들의 가장 흔한 동네. 모르면 null. */
+  region_label?: string | null;
   next_offset?: number | null;
   filters: {
     tag: string | null;
@@ -525,11 +533,19 @@ export interface ListPlacesQuery {
   tag?: string | null;
   status?: PlaceStatus | null;
   category?: Category | null;
+  /** 세부 업종(베이커리·브런치 등) 칩(#45). */
+  sub_category?: string | null;
+  /** 동네 칩(#45). */
+  region?: string | null;
   q?: string | null;
   sort?: 'recent' | 'rating' | 'name' | 'near';
   /** `sort=near`일 때 필수. 현재 위치 또는 지도 중심 좌표. */
   lat?: number | null;
   lng?: number | null;
+  /** 지도에 보이는 영역 `서,남,동,북`(이 지역 재검색, #6). */
+  bbox?: string | null;
+  /** 개수만 받을 때(지도 배지). items 는 빈 배열. */
+  count_only?: boolean;
   limit?: number;
   offset?: number;
 }

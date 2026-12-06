@@ -635,6 +635,8 @@ export function buildPlacePayload(
     sourcePlatform?: string | null;
     /** AI 핵심 요약(있으면 장소와 함께 저장해 상세에서 다시 보여 준다). */
     aiSummary?: AISummary | null;
+    /** 세부 업종(추출 초안의 `category_detail`, #45). */
+    subCategory?: string | null;
   } = {},
 ): BuildResult {
   const errors: FieldErrors = {};
@@ -662,6 +664,7 @@ export function buildPlacePayload(
     region: values.region.trim() || null,
     address: values.address.trim() || null,
     category,
+    sub_category: source.subCategory?.trim().slice(0, 40) || null,
     menus: parseMenuLines(values.menusText),
     summary: values.summary.trim() || null,
     ai_summary: source.aiSummary ?? null,

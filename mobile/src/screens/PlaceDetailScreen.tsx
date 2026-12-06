@@ -35,6 +35,7 @@ import { naverPlaceLink, openRouteLink, routeLinksFor } from '../utils/mapLinks'
 import { openWithRouteProvider, rememberRouteProvider, type RouteProvider } from '../services/routePreference';
 import { PhotoPickError, loadExpoImagePicker, pickPlacePhoto } from '../services/photoPicker';
 import { confirmAction } from '../utils/confirmAction';
+import { requestInAppChoice, showToast } from '../services/appFeedback';
 import { normalizeVisitDate, todayVisitDate, visitDateError, visitDateText } from '../utils/visitRecord';
 import { useAndroidBack } from '../hooks/useAndroidBack';
 import { useConfirmedPlacePhone } from '../hooks/useConfirmedPlacePhone';
@@ -150,7 +151,7 @@ export function PlaceDetailScreen({
         const event = provider === 'kakao' ? 'kakao_route' : provider === 'tmap' ? 'tmap_route' : 'naver_route';
         void api.trackOutbound(place.id, event).catch(() => undefined);
       } catch {
-        Alert.alert('길찾기를 열지 못했어요', '잠시 뒤 다시 시도해 주세요.');
+        showToast('길찾기를 열지 못했어요. 잠시 뒤 다시 시도해 주세요.', { tone: 'error' });
       }
     },
     [api, place.id, routeLinks],
@@ -409,26 +410,24 @@ export function PlaceDetailScreen({
   );
 
   const confirmDelete = useCallback(() => {
-    Alert.alert('장소를 지울까요?', `${place.name} 을(를) 내 지도에서 지웁니다. 5초 안에 되돌릴 수 있어요.`, [
-      { text: '취소', style: 'cancel' },
-      {
-        text: '지우기',
-        style: 'destructive',
-        onPress: () => {
-          if (onRequestDelete) {
-            // 부모(App)가 화면에서 바로 숨기고 5초 스낵바로 되돌리기를 받는다.
-            onRequestDelete(place);
-            return;
-          }
-          setDeleting(true);
-          api
-            .deletePlace(place.id)
-            .then(() => onDeleted(place.id))
-            .catch((error: unknown) => setMessage(toUserMessage(error)))
-            .finally(() => setDeleting(false));
-        },
+    confirmAction({
+      title: '장소를 지울까요?',
+      message: `${place.name} 을(를) 내 지도에서 지웁니다. 5초 안에 되돌릴 수 있어요.`,
+      confirmLabel: '지우기',
+      onConfirm: () => {
+        if (onRequestDelete) {
+          // 부모(App)가 화면에서 바로 숨기고 5초 스낵바로 되돌리기를 받는다.
+          onRequestDelete(place);
+          return;
+        }
+        setDeleting(true);
+        api
+          .deletePlace(place.id)
+          .then(() => onDeleted(place.id))
+          .catch((error: unknown) => setMessage(toUserMessage(error)))
+          .finally(() => setDeleting(false));
       },
-    ]);
+    });
   }, [api, onDeleted, onRequestDelete, place]);
 
   /**
@@ -447,6 +446,18 @@ export function PlaceDetailScreen({
         message: '저장하지 않은 기록이 사라져요.',
         confirmLabel: '나가기',
         onConfirm: onBack,
+      });
+      return;
+    }
+    const inApp = requestInAppChoice({
+      title: '저장하지 않고 나갈까요?',
+      message: '저장하지 않은 기록이 사라져요.',
+      options: [{ label: '저장하고 나가기' }, { label: '그냥 나가기', destructive: true }],
+    });
+    if (inApp) {
+      void inApp.then((index) => {
+        if (index === 0) void saveAndLeave();
+        else if (index === 1) onBack();
       });
       return;
     }
@@ -555,7 +566,7 @@ export function PlaceDetailScreen({
           {phone ? (
             <PressableScale accessibilityRole="link" accessibilityLabel={`${phone} 전화 걸기`}
               onPress={() => void Linking.openURL(`tel:${phone.replace(/[^+0-9]/g, '')}`).catch(() => {
-                Alert.alert('전화 앱을 열지 못했어요', phone);
+                showToast('전화 앱을 열지 못했어요.', { tone: 'error' });
               })}
               containerStyle={styles.routeSlot} style={styles.routeButton}
             >
@@ -565,7 +576,7 @@ export function PlaceDetailScreen({
           ) : null}
           <PressableScale accessibilityRole="link" accessibilityLabel={food ? '네이버에서 사진·메뉴 보기' : '네이버지도에서 매장 정보 보기'}
             onPress={() => void openRouteLink(naverPlaceLink(place, food ? 'menu' : 'home'), Linking).catch(() => {
-              Alert.alert('네이버지도를 열지 못했어요');
+              showToast('네이버 지도를 열지 못했어요.', { tone: 'error' });
             })}
             containerStyle={styles.routeSlot} style={styles.routeButton}>
             <Ionicons name="storefront-outline" size={17} color={colors.ink} />

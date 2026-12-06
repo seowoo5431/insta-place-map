@@ -46,7 +46,7 @@ export function readCoordinate(latText: string, lngText: string): CoordinateRead
 export type SaveDecision =
   | { kind: 'blocked'; blockers: SaveBlocker[]; message: string; solutions: string[] }
   | { kind: 'duplicate'; match: DuplicateMatch; message: string }
-  | { kind: 'ready' };
+  | { kind: 'ready'; locationless: boolean };
 
 export function decideSave(input: {
   name: string;
@@ -55,6 +55,11 @@ export function decideSave(input: {
   duplicate: DuplicateMatch | null;
   /** 기존 기록 카드에서 "새 장소로 별도 저장"을 고른 경우. */
   allowDuplicate: boolean;
+  /**
+   * 위치를 확인하지 못해도 저장을 허용할지(#8).
+   * "위치 없이 일단 저장"을 고른 경우에만 켠다 — 위험한 좌표로 저장하지 않는 원칙은 그대로다.
+   */
+  allowNoLocation?: boolean;
 }): SaveDecision {
   const blockers: SaveBlocker[] = [];
   const solutions: string[] = [];
@@ -65,10 +70,13 @@ export function decideSave(input: {
   }
 
   const coords = readCoordinate(input.latText, input.lngText);
-  if (coords.state !== 'ok') {
+  // 잘못 입력한 좌표(범위 밖·한쪽만)는 "위치 없이"로도 통과시키지 않는다.
+  const invalidCoords = coords.state === 'invalid' || coords.state === 'partial';
+  const missingCoords = coords.state === 'none' && input.allowNoLocation === true;
+  if (coords.state !== 'ok' && !missingCoords) {
     blockers.push('location');
     solutions.push(
-      coords.state === 'invalid' || coords.state === 'partial'
+      invalidCoords
         ? (coords.message ?? '위도·경도를 확인해 주세요.')
         : '후보 위치 다시 찾기로 위치를 고르거나, 세부 정보에서 좌표를 직접 입력해 주세요.',
     );
@@ -92,7 +100,7 @@ export function decideSave(input: {
     return { kind: 'duplicate', match: input.duplicate, message: '이미 저장한 장소예요.' };
   }
 
-  return { kind: 'ready' };
+  return { kind: 'ready', locationless: missingCoords };
 }
 
 /** 저장 직후 "되돌리기" 안내. 실수로 저장한 사람이 한 번에 취소할 수 있게. */

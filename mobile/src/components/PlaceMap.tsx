@@ -16,6 +16,7 @@ import { PHOTO_THUMB_WIDTH, photoUri, primaryPhoto } from '../utils/photos';
 import { PressableScale } from './PressableScale';
 import { SchematicMap } from './SchematicMap';
 import { hasUsableCoordinates, MAP_SETUP_NOTICE } from '../utils/mapAvailability';
+import { confirmAction } from '../utils/confirmAction';
 
 const SEOUL: MapRegion = {
   latitude: 37.5563,
@@ -61,7 +62,13 @@ export interface PlaceMapProps<T extends MapPinPlace = Place> {
   showZoomControls?: boolean;
   showMapControls?: boolean;
   /** 지도 빈 곳(핀 밖)을 탭했을 때. 홈은 시트를 접어 지도만 크게 보여 준다. */
-  onPressBackground?: () => void;
+  onPressBackground?: (point: { latitude: number; longitude: number }) => void;
+  /** 지도 이동·줌이 멈췄을 때 보이는 영역(이 지역 재검색, #6). */
+  onRegionIdle?: (bounds: { west: number; south: number; east: number; north: number }) => void;
+  /** 지도에서 임의 지점을 골라 저장하는 모드(#7). 누르면 다음 탭 좌표로 저장 시트를 연다. */
+  onPickPoint?: () => void;
+  /** 지점 고르기 모드가 켜져 있는지(버튼 모양). */
+  pickingPoint?: boolean;
   onTapSymbol?: (symbol: MapSymbolTap) => void;
   /** 검색에서 고른 새 장소라 저장 핀과 구분한다. */
   searchPin?: MapSymbolTap;
@@ -169,6 +176,9 @@ export function PlaceMap<T extends MapPinPlace>({
   showZoomControls = true,
   showMapControls = true,
   onPressBackground,
+  onRegionIdle,
+  onPickPoint,
+  pickingPoint = false,
   onTapSymbol,
   searchPin,
   rememberedCamera,
@@ -247,6 +257,19 @@ export function PlaceMap<T extends MapPinPlace>({
 
   // 카테고리·상태 필터가 바뀌면 보이는 핀이 화면에 쏙 들어오게 맞춘다.
   const lastFitKey = useRef(initialCamera ? autoFitKey : undefined);
+  // 마지막으로 보던 지도 위치(#16): 실행 직후 저장본이 늦게 도착하면 한 번만 그 자리로 옮긴다.
+  // 사용자가 이미 지도를 움직였다면(카메라 idle 뒤) 덮어쓰지 않는다.
+  const appliedRemembered = useRef(Boolean(initialCamera));
+  const movedAt = useRef(false);
+  useEffect(() => {
+    if (!mapReady || !rememberedCamera || appliedRemembered.current) return;
+    appliedRemembered.current = true;
+    if (movedAt.current && !initialCamera) return;
+    // 복원한 자리를 필터 자동 맞춤이 곧바로 덮지 않게 한다.
+    lastFitKey.current = autoFitKey;
+    mapRef.current?.animateCameraTo({ ...rememberedCamera, duration: 0 });
+  }, [initialCamera, mapReady, rememberedCamera]);
+
   useEffect(() => {
     if (!mapReady || autoFitKey === undefined || lastFitKey.current === autoFitKey) return;
     if (selectedId || searchPin) { lastFitKey.current = autoFitKey; return; }
@@ -349,14 +372,14 @@ export function PlaceMap<T extends MapPinPlace>({
         setNotice('위치 권한을 허용하면 내 위치로 이동할 수 있어요.');
         // 다시 물어볼 수 없는 상태(설정에서 꺼 둠)면 설정으로 안내한다.
         if (!permission.canAskAgain) {
-          Alert.alert(
-            '위치 권한이 꺼져 있어요',
-            '설정에서 땅콩의 위치 접근을 허용하면 지도에 내 위치가 표시돼요.',
-            [
-              { text: '닫기', style: 'cancel' },
-              { text: '설정 열기', onPress: () => void Linking.openSettings() },
-            ],
-          );
+          confirmAction({
+            title: '위치 권한이 꺼져 있어요',
+            message: '설정에서 땅콩의 위치 접근을 허용하면 지도에 내 위치가 표시돼요.',
+            confirmLabel: '설정 열기',
+            cancelLabel: '닫기',
+            destructive: false,
+            onConfirm: () => void Linking.openSettings(),
+          });
         }
         return;
       }
@@ -387,7 +410,7 @@ export function PlaceMap<T extends MapPinPlace>({
           photoBaseUrl={photoBaseUrl}
           onSelect={(pin) => { const place = byId.get(pin.id); if (place) onSelect(place); }}
           selectedId={searchPin ? 'search-preview' : selectedId}
-          onPressBackground={onPressBackground}
+          onPressBackground={() => onPressBackground?.({ latitude: Number.NaN, longitude: Number.NaN })}
         />
       </View>
     );
@@ -410,10 +433,17 @@ export function PlaceMap<T extends MapPinPlace>({
         isTiltGesturesEnabled={false}
         // 지도 위 현재 위치 점. 좌표를 받은 뒤에만 보여 준다.
         locationOverlay={myLocationOverlay}
-        onTapMap={() => onPressBackground?.()}
+        onTapMap={(tap) => onPressBackground?.({ latitude: tap.latitude, longitude: tap.longitude })}
         onTapSymbol={onTapSymbol}
         onCameraIdle={({ region: next, ...camera }) => {
+          movedAt.current = true;
           onRememberCamera?.(camera);
+          onRegionIdle?.({
+            west: Math.max(-180, next.longitude - next.longitudeDelta / 2),
+            south: Math.max(-90, next.latitude - next.latitudeDelta / 2),
+            east: Math.min(180, next.longitude + next.longitudeDelta / 2),
+            north: Math.min(90, next.latitude + next.latitudeDelta / 2),
+          });
           setViewport((current) =>
             Math.abs(current.latitudeDelta - next.latitudeDelta) > 1e-6 ||
             Math.abs(current.longitudeDelta - next.longitudeDelta) > 1e-6
@@ -469,6 +499,18 @@ export function PlaceMap<T extends MapPinPlace>({
         >
           <Ionicons name="scan-outline" size={19} color={colors.ink} />
         </PressableScale>
+        {/* 지도에서 임의 지점 저장(#7): 검색에 없는 팝업·비밀 스팟도 내 장소로. */}
+        {onPickPoint ? (
+          <PressableScale hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel={pickingPoint ? '지점 고르기 취소' : '지도에서 지점 골라 저장'}
+            accessibilityState={{ selected: pickingPoint }}
+            onPress={onPickPoint}
+            style={[styles.control, pickingPoint ? styles.controlPick : null]}
+          >
+            <Ionicons name={pickingPoint ? 'close' : 'pin-outline'} size={19} color={pickingPoint ? colors.onPrimary : colors.ink} />
+          </PressableScale>
+        ) : null}
         <PressableScale hitSlop={6}
           accessibilityRole="button"
           accessibilityLabel={here ? '내 위치로 이동(지도에 현재 위치 표시 중)' : '내 위치로 이동'}
@@ -506,6 +548,11 @@ const styles = StyleSheet.create({
   controlActive: {
     borderWidth: 1,
     borderColor: MY_LOCATION_HALO,
+  },
+  /** 지점 고르기 모드: 버튼을 채워 지금 탭이 저장으로 이어진다는 걸 보인다. */
+  controlPick: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
   },
   notice: {
     maxWidth: 220,

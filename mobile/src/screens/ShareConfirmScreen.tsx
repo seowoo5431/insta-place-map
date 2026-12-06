@@ -88,6 +88,8 @@ export interface ShareConfirmScreenProps {
   onSaved: (place: Place) => void;
   /** 저장이 끝났을 때(입력 비우기 등). */
   onSavedCommitted?: (place: Place) => void;
+  /** 화면이 이미 받아 둔 내 장소(중복 즉시 안내용, #9). 서버가 최종 판정한다. */
+  knownPlaces?: Place[];
   /** 작업의 명시 저장 API. 분석만으로는 절대 호출하지 않는다. */
   onSaveDraft?: (payload: PlacePayload) => Promise<Place>;
   onUndoCommitted?: () => void;
@@ -131,6 +133,7 @@ export function ShareConfirmScreen({
   onDismiss,
   onSaved,
   onSavedCommitted,
+  knownPlaces,
   onSaveDraft,
   onUndoCommitted,
   alertPermission,
@@ -267,21 +270,11 @@ export function ShareConfirmScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.stage]);
 
-  // 기존 저장 목록: 중복 저장을 막는 근거(실패해도 화면은 그대로 동작한다).
+  // 중복 즉시 안내용 목록(#9): 저장 전에 500곳을 내려받지 않고, 화면이 이미 가진 목록만 쓴다.
+  // 최종 판정은 서버 응답(`duplicate`)이 한다 — 500곳 밖의 오래된 기록도 서버가 잡는다.
   useEffect(() => {
-    let cancelled = false;
-    void api
-      .listPlaces({ limit: 500 })
-      .then((response) => {
-        if (!cancelled) setExistingPlaces(response.items);
-      })
-      .catch(() => {
-        if (!cancelled) setExistingPlaces([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [api]);
+    setExistingPlaces(knownPlaces ?? []);
+  }, [knownPlaces]);
 
   // 실제로 흐른 시간만 센다(가짜 퍼센트·남은 시간 없음).
   useEffect(() => {
@@ -602,7 +595,7 @@ export function ShareConfirmScreen({
     [api, pendingPhotos, say],
   );
 
-  const save = useCallback(async (candidate?: CandidateOption) => {
+  const save = useCallback(async (candidate?: CandidateOption, options: { allowNoLocation?: boolean } = {}) => {
     if (saving || savedPlace) return;
     if (failed && !hasRecoveryLocation && candidate?.origin !== 'search') {
       say('검색 결과에서 정확한 위치가 있는 장소를 골라 주세요.', 'warn');
@@ -631,6 +624,7 @@ export function ShareConfirmScreen({
       lngText: chosen.lngText,
       duplicate: matchedDuplicate,
       allowDuplicate: !candidate && duplicateDismissed,
+      allowNoLocation: options.allowNoLocation,
     });
     if (decision.kind === 'blocked') {
       say(decision.message, 'warn');
@@ -643,6 +637,10 @@ export function ShareConfirmScreen({
     if (decision.kind === 'duplicate') {
       say('이미 저장한 장소예요. 아래 기존 기록 카드에서 골라 주세요.', 'warn');
       return;
+    }
+    if (decision.kind === 'ready' && decision.locationless) {
+      // 위치를 확인하지 못한 채 저장(#8): '위치 미정'으로 담고 상세에서 나중에 위치를 정한다.
+      say('위치 없이 저장해요. 상세 화면에서 나중에 위치를 정할 수 있어요.', 'info');
     }
 
     const attempt = guard.tryStart(key);
@@ -660,6 +658,8 @@ export function ShareConfirmScreen({
       sourceText: state.extract?.draft.source_text || state.payload?.caption || state.payload?.sharedText || null,
       sourcePlatform: state.extract?.source_platform ?? state.payload?.platform ?? null,
       aiSummary: failed || ambiguous ? null : state.extract?.draft.ai_summary ?? null,
+      // 세부 업종(베이커리·브런치 등)은 초안에 있으면 함께 저장한다(#45).
+      subCategory: failed || ambiguous ? null : state.extract?.draft.category_detail ?? null,
     });
     if (!built.ok) {
       guard.fail(key);
@@ -674,6 +674,8 @@ export function ShareConfirmScreen({
     try {
       const created = onSaveDraft ? await onSaveDraft(built.payload) : await api.createPlace(built.payload, {
         allowDuplicate: !candidate && duplicateDismissed,
+        // 위치 없이 저장(#8): 이름으로 지오코딩해 엉뚱한 좌표를 붙이지 않는다.
+        skipGeocode: options.allowNoLocation,
       });
       // 서버가 오래된 동일 장소를 찾아냈으면 새 핀을 만들지 않았다(200 duplicate).
       if (created.duplicate && !duplicateDismissed) {
@@ -1628,9 +1630,22 @@ export function ShareConfirmScreen({
           />
         ) : null}
         {!savedPlace && showDraft && coords.state !== 'ok' ? (
-          <Text style={styles.footerHint}>
-            위치가 확인되면 저장 버튼이 “내 지도에 저장”으로 바뀌어요. 위 후보에서 고르거나 세부 정보에 좌표를 넣어 주세요.
-          </Text>
+          <>
+            <Text style={styles.footerHint}>
+              위치가 확인되면 저장 버튼이 “내 지도에 저장”으로 바뀌어요. 위 후보에서 고르거나 세부 정보에 좌표를 넣어 주세요.
+            </Text>
+            {coords.state === 'none' && !duplicate && values.name.trim() && !(manualEntry && failed && !hasRecoveryLocation) ? (
+              <Button
+                label="위치 없이 일단 저장"
+                onPress={() => void save(undefined, { allowNoLocation: true })}
+                fullWidth
+                variant="secondary"
+                icon="bookmark-outline"
+                loading={saving}
+                disabled={saving}
+              />
+            ) : null}
+          </>
         ) : null}
       </View> : null}
     </KeyboardAvoidingView>

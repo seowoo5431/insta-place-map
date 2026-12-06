@@ -1,5 +1,6 @@
 import type {
   AccountLinkInput,
+  OpeningHours,
   AccountLinkResponse,
   AddPartyPlacePayload,
   AdFreeVerifyResponse,
@@ -123,6 +124,14 @@ export interface RequestOptions {
   signal?: AbortSignal;
 }
 
+/** 지도 보이는 영역(경도·위도). `bbox=서,남,동,북` 으로 보낸다. */
+export interface MapBounds {
+  west: number;
+  south: number;
+  east: number;
+  north: number;
+}
+
 export interface ExtractInput {
   url?: string | null;
   text?: string | null;
@@ -217,6 +226,21 @@ export interface ApiClient {
   health(options?: RequestOptions): Promise<HealthResponse>;
   meta(options?: RequestOptions): Promise<MetaResponse>;
   listPlaces(query?: ListPlacesQuery, options?: RequestOptions): Promise<ListPlacesResponse>;
+  /** 지도 보이는 영역 안의 내 저장 장소 개수·동네(이 지역 재검색 배지, #6). */
+  countPlacesInBounds(
+    bounds: MapBounds,
+    options?: RequestOptions,
+  ): Promise<{ matched: number; region_label: string | null }>;
+  /** 여러 장소의 영업시간을 한 번에("지금 영업 중" 필터, #44). 키가 없으면 `available: false`. */
+  placeOpeningHours(
+    placeIds: string[],
+    options?: RequestOptions,
+  ): Promise<{ available: boolean; items: Record<string, OpeningHours | null> }>;
+  /** 여러 장소를 한 번에 지운다(#11 다중 선택). */
+  batchDeletePlaces(
+    placeIds: string[],
+    options?: RequestOptions,
+  ): Promise<{ deleted: string[]; missing: string[]; count: number }>;
   /**
    * 내 저장 장소 중 현재 위치 반경 안의 곳을 가까운 순으로(issue #12).
    * 좌표는 조회에만 쓰고 서버에 저장되지 않는다.
@@ -227,7 +251,7 @@ export interface ApiClient {
     radiusM?: number,
     options?: RequestOptions & { status?: NearbyPlacesQuery['status']; limit?: number },
   ): Promise<NearbyPlacesResponse>;
-  createPlace(payload: PlacePayload, options?: RequestOptions & { reuseExisting?: boolean; allowDuplicate?: boolean }): Promise<Place>;
+  createPlace(payload: PlacePayload, options?: RequestOptions & { reuseExisting?: boolean; allowDuplicate?: boolean; skipGeocode?: boolean }): Promise<Place>;
   getPlace(id: string, options?: RequestOptions): Promise<Place>;
   getVenuePhoto(id: string, options?: RequestOptions): Promise<{ photo_path: string | null }>;
   getVenueMenu(id: string, options?: RequestOptions): Promise<{ venue_menu: VenueMenu | null }>;
@@ -501,14 +525,37 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
           tag: query.tag,
           status: query.status,
           category: query.category,
+          sub_category: query.sub_category,
+          region: query.region,
           q: query.q,
           sort: query.sort,
           lat: query.sort === 'near' ? query.lat : null,
           lng: query.sort === 'near' ? query.lng : null,
+          bbox: query.bbox,
+          count_only: query.count_only ? 'true' : undefined,
           limit: query.limit,
           offset: query.offset,
         })}`,
         { signal: opts?.signal },
+      ),
+    countPlacesInBounds: (bounds, opts) =>
+      request<ListPlacesResponse>(
+        `/api/places${buildQuery({
+          bbox: `${bounds.west},${bounds.south},${bounds.east},${bounds.north}`,
+          count_only: 'true',
+          limit: 1,
+        })}`,
+        { signal: opts?.signal },
+      ).then((data) => ({ matched: data.matched ?? data.total ?? 0, region_label: data.region_label ?? null })),
+    placeOpeningHours: (placeIds, opts) =>
+      request<{ available: boolean; items: Record<string, OpeningHours | null> }>(
+        '/api/places/hours',
+        { method: 'POST', body: { place_ids: placeIds }, signal: opts?.signal },
+      ),
+    batchDeletePlaces: (placeIds, opts) =>
+      request<{ deleted: string[]; missing: string[]; count: number }>(
+        '/api/places/batch-delete',
+        { method: 'POST', body: { place_ids: placeIds }, signal: opts?.signal },
       ),
     getNearbyPlaces: (lat, lng, radiusM = 500, opts) =>
       request<NearbyPlacesResponse>(
@@ -526,6 +573,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         `/api/places${buildQuery({
           reuse_existing: opts?.reuseExisting ? 'true' : undefined,
           allow_duplicate: opts?.allowDuplicate ? 'true' : undefined,
+          skip_geocode: opts?.skipGeocode ? 'true' : undefined,
         })}`,
         { method: 'POST', body: payload, signal: opts?.signal },
       ),

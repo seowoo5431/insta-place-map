@@ -5,23 +5,30 @@ import { colors, shadow } from '../theme';
 /**
  * 지도 위에 떠 있는 검색바·필터 칩의 반투명 '글래스' 면(핀터레스트 감성 4번).
  *
- * 지도가 비쳐 보이면서도 글자는 읽히도록 **반투명 흰 면 + 헤어라인 테두리 + 얕은 그림자**
- * 세 겹으로 만든다. 위쪽에 아주 옅은 하이라이트를 한 줄 얹어 유리처럼 빛을 받은 느낌을 준다.
+ * 지도가 비쳐 보이면서도 글자는 읽히도록 네 겹으로 만든다.
+ * 1. **반투명 흰 면**(지도 색이 은은하게 비친다)
+ * 2. **헤어라인 테두리**(지도 위에서 면의 윤곽)
+ * 3. **위쪽 하이라이트**(빛을 받은 유리) + 얇은 흰 선
+ * 4. **아래쪽 옅은 그늘**(면이 살짝 떠 보이는 깊이)
  *
  * `expo-blur` 의 `BlurView` 는 네이티브 모듈이라 이 저장소에는 설치되어 있지 않고,
  * 설치하면 새 네이티브 빌드(개발 클라이언트·TestFlight)를 다시 만들어야 한다.
  * 이 작업은 EAS 빌드·OTA 배포를 하지 않으므로, Expo Go·개발 클라이언트·웹·테스트 어디서나
- * 그대로 동작하는 이 반투명 면을 쓴다. 나중에 네이티브 빌드를 새로 만들 때
+ * 그대로 동작하는 이 다중 레이어 면을 쓴다. 나중에 네이티브 빌드를 새로 만들 때
  * 이 컴포넌트 안쪽만 `BlurView` 로 바꾸면 화면 코드는 그대로 둘 수 있다.
  *
- * - iOS: 그림자 + 반투명 면이 겹쳐 유리처럼 보인다.
- * - Android: elevation 이 얕게 깔려 지도 위에서 면이 떠 보인다(블러 없이도 경계가 산다).
+ * - iOS: 그림자 + 반투명 면 + 광택이 겹쳐 유리처럼 보인다.
+ * - Android: elevation 이 얕게 깔리고 테두리가 살아 있어 블러 없이도 경계가 산다.
  */
 
-/** 유리 면의 기본 불투명도. 지도 색이 은은하게 비치는 정도. */
-export const GLASS_BACKGROUND = 'rgba(255, 255, 255, 0.74)';
+/** 유리 면의 기본 불투명도. 지도 색이 은은하게 비치는 정도(낮을수록 더 투명). */
+export const GLASS_BACKGROUND = 'rgba(255, 255, 255, 0.70)';
 /** 유리 테두리(흰 헤어라인). 지도 위에서 면의 윤곽을 잡아 준다. */
-export const GLASS_BORDER = 'rgba(255, 255, 255, 0.92)';
+export const GLASS_BORDER = 'rgba(255, 255, 255, 0.94)';
+/** 위쪽 광택의 세기. 너무 밝으면 지도와 따로 논다. */
+export const GLASS_SHEEN_OPACITY = 0.30;
+/** 아래쪽 그늘의 세기(면이 살짝 떠 보이게). */
+export const GLASS_SHADE_OPACITY = 0.10;
 
 export interface GlassSurfaceProps {
   children?: React.ReactNode;
@@ -41,7 +48,16 @@ export function GlassSurface({ children, style, cornerRadius = 14, sheen = true 
         style,
       ]}
     >
-      {sheen ? <View pointerEvents="none" style={styles.sheen} /> : null}
+      {sheen ? (
+        <>
+          {/* 위쪽 1/3을 아주 옅게 밝혀 유리에 빛이 스친 느낌을 준다. */}
+          <View pointerEvents="none" style={styles.sheen} />
+          {/* 유리 윗면의 얇은 흰 선. 블러 없이도 경계가 살아난다. */}
+          <View pointerEvents="none" style={[styles.topLine, { borderTopLeftRadius: cornerRadius, borderTopRightRadius: cornerRadius }]} />
+          {/* 아래쪽은 아주 살짝 그늘져 면이 지도 위에 떠 보인다. */}
+          <View pointerEvents="none" style={[styles.shade, { borderBottomLeftRadius: cornerRadius, borderBottomRightRadius: cornerRadius }]} />
+        </>
+      ) : null}
       {children}
     </View>
   );
@@ -55,14 +71,30 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     ...shadow.card,
   },
-  // 위쪽 1/3만 아주 옅게 밝혀 유리에 빛이 스친 느낌을 준다(지도 위에서도 은은하게).
   sheen: {
     position: 'absolute',
     top: 0,
     left: 0,
     right: 0,
-    height: '42%',
+    height: '44%',
     backgroundColor: colors.white,
-    opacity: 0.28,
+    opacity: GLASS_SHEEN_OPACITY,
+  },
+  topLine: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: 'rgba(255, 255, 255, 0.96)',
+  },
+  shade: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: '26%',
+    backgroundColor: colors.ink,
+    opacity: GLASS_SHADE_OPACITY,
   },
 });

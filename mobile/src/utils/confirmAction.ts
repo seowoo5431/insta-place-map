@@ -1,5 +1,7 @@
 import { Alert, Platform } from 'react-native';
 
+import { requestInAppConfirm } from '../services/appFeedback';
+
 export interface ConfirmActionOptions {
   /** 확인창 제목. 무엇을 하려는지 한 줄로. */
   title: string;
@@ -17,8 +19,9 @@ export interface ConfirmActionOptions {
 /**
  * 되돌릴 수 없는 동작 앞에 한 번 확인한다(핀맵 보완).
  *
- * 네이티브는 `Alert.alert`, 웹 미리보기는 브라우저 `confirm` 을 쓴다. 사용자가 확인을
- * 누르기 전에는 `onConfirm` 을 절대 부르지 않는다(취소·바깥 탭 모두 취소).
+ * 앱이 떠 있으면 `AppDialog`(흰 카드)로 묻는다(#36). 테스트·웹 미리보기처럼 카드 호스트가
+ * 없을 때만 네이티브 `Alert.alert`(웹은 `confirm`)로 대신한다. 사용자가 확인을 누르기 전에는
+ * `onConfirm` 을 절대 부르지 않는다(취소·바깥 탭 모두 취소).
  */
 export function confirmAction({
   title,
@@ -28,6 +31,13 @@ export function confirmAction({
   destructive = true,
   onConfirm,
 }: ConfirmActionOptions): void {
+  const inApp = requestInAppConfirm({ title, message, confirmLabel, cancelLabel, destructive });
+  if (inApp) {
+    void inApp.then((ok) => {
+      if (ok) onConfirm();
+    });
+    return;
+  }
   if (Platform.OS === 'web') {
     const confirmFn = (globalThis as { confirm?: (text: string) => boolean }).confirm;
     const ok = typeof confirmFn === 'function' ? confirmFn([title, message].filter(Boolean).join('\n\n')) : false;

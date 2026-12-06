@@ -11,11 +11,17 @@ export interface PlaceFilter {
   tag: string | null;
   status: PlaceStatus | null;
   category: Category | null;
+  /** 세부 업종 칩(#45). */
+  subCategory?: string | null;
+  /** 동네 칩(#45). */
+  region?: string | null;
   q: string;
-  /** 최신순 | 가까운 순(피드맵). */
+  /** 최신순 | 가까운 순(피드맵) | 별점 | 이름(#46). */
   sort?: PlaceSort;
   /** `sort=near`일 때 기준 좌표(현재 위치 또는 지도 중심). */
   origin?: LatLng | null;
+  /** 지도에 보이는 영역 `서,남,동,북`(이 지역 재검색, #6). */
+  bbox?: string | null;
 }
 
 export interface UsePlacesResult {
@@ -27,6 +33,8 @@ export interface UsePlacesResult {
   hasMore: boolean;
   loadingMore: boolean;
   moreError: string | null;
+  /** 지금 필터에 맞는 전체 개수(페이지와 무관, #6 배지). */
+  matched: number | null;
 }
 
 export const PLACE_PAGE_SIZE = 200;
@@ -40,6 +48,7 @@ interface PlacePage {
   loadingMore: boolean;
   error: string | null;
   moreError: string | null;
+  matched: number | null;
 }
 
 /** 지도·목록 화면의 데이터. 저장이 일어나면 `revision` 을 올려 다시 읽는다. */
@@ -60,15 +69,19 @@ export function usePlaces(api: ApiClient, filter: PlaceFilter, revision: number,
     tag: filter.tag,
     status: filter.status,
     category: filter.category,
+    sub_category: filter.subCategory ?? null,
+    region: filter.region ?? null,
     q: query || null,
-    sort: serverNear ? 'near' : 'recent',
+    sort: serverNear ? 'near' : (filter.sort ?? 'recent'),
     lat: serverNear ? origin?.lat : null,
     lng: serverNear ? origin?.lng : null,
+    bbox: filter.bbox ?? null,
     limit: PLACE_PAGE_SIZE,
-  }), [identity, filter.tag, filter.status, filter.category, query, serverNear, origin?.lat, origin?.lng]);
+  }), [identity, filter.tag, filter.status, filter.category, filter.subCategory, filter.region, query, serverNear, filter.sort, origin?.lat, origin?.lng, filter.bbox]);
 
   // 지도·목록의 기본 목록(필터 없음)만 캐시한다. 검색 결과는 캐시하지 않는다.
-  const isBase = !filter.tag && !filter.status && !filter.category && !serverNear;
+  const isBase = !filter.tag && !filter.status && !filter.category && !filter.subCategory
+    && !filter.region && !filter.bbox && !serverNear;
 
   useEffect(() => {
     if (!enabled || !owner || !isBase || cacheOwner === owner) return undefined;
@@ -80,7 +93,7 @@ export function usePlaces(api: ApiClient, filter: PlaceFilter, revision: number,
         if (current?.key === key && current.places.length) return current;
         return {
           key, places: snapshot.places, nextOffset: current?.nextOffset ?? null,
-          loading: true, loadingMore: false, error: null, moreError: null,
+          loading: true, loadingMore: false, error: null, moreError: null, matched: null,
         };
       });
     });
@@ -94,6 +107,7 @@ export function usePlaces(api: ApiClient, filter: PlaceFilter, revision: number,
     pending.current = controller;
     const emptyPage: PlacePage = {
       key, places: EMPTY_PLACES, nextOffset: null, loading: false, loadingMore: false, error: null, moreError: null,
+      matched: null,
     };
     setPage((current) => ({
       ...(current?.key === key ? current : emptyPage),
@@ -106,7 +120,12 @@ export function usePlaces(api: ApiClient, filter: PlaceFilter, revision: number,
         const previous = offset > 0 && current?.key === key ? current.places : EMPTY_PLACES;
         const places = new Map(previous.map((place) => [place.id, place]));
         for (const place of data.items) places.set(place.id, place);
-        return { ...emptyPage, places: [...places.values()], nextOffset: data.next_offset ?? null };
+        return {
+          ...emptyPage,
+          places: [...places.values()],
+          nextOffset: data.next_offset ?? null,
+          matched: data.matched ?? (offset > 0 ? current?.matched ?? null : data.total),
+        };
       });
       if (isBase && owner) {
         // 다음 실행에서 서버가 잠들어 있어도 첫 화면이 비지 않게(200곳까지).
@@ -149,5 +168,6 @@ export function usePlaces(api: ApiClient, filter: PlaceFilter, revision: number,
     hasMore: nextOffset !== null,
     loadingMore: current?.loadingMore ?? false,
     moreError: current?.moreError ?? null,
+    matched: current?.matched ?? null,
   };
 }

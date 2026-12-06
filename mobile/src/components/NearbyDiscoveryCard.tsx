@@ -7,6 +7,7 @@ import { categoryForSearchItem, searchItemToPayload } from '../utils/placeSearch
 import { distanceMeters, formatDistance } from '../services/nearbyReminder';
 import { openRouteLink, routeLinksFor } from '../utils/mapLinks';
 import { openWithRouteProvider, rememberRouteProvider } from '../services/routePreference';
+import { showToast } from '../services/appFeedback';
 import { colors, radius, spacing, typography } from '../theme';
 import { Button } from './Button';
 
@@ -110,7 +111,7 @@ export function NearbyDiscoveryCard({ api, onSaved, preview = false, initialKind
       try {
         await openRouteLink(link, Linking, Platform.OS);
         void rememberRouteProvider(provider);
-      } catch { Alert.alert('지도를 열지 못했어요'); }
+      } catch { showToast('지도를 열지 못했어요.', { tone: 'error' }); }
     });
   };
 

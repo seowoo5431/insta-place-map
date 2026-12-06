@@ -83,5 +83,7 @@ test('mapCenter: 좌표가 있는 장소들의 가운데', () => {
 });
 
 test('SORT_LABELS: 화면 문구', () => {
-  assert.deepEqual(SORT_LABELS, { recent: '최신순', near: '가까운 순' });
+  assert.deepEqual(SORT_LABELS, {
+    recent: '최신순', near: '가까운 순', rating: '별점 높은 순', name: '이름순',
+  });
 });

@@ -13,12 +13,27 @@ export interface LatLng {
   lng: number;
 }
 
-export type PlaceSort = 'recent' | 'near';
+export type PlaceSort = 'recent' | 'near' | 'rating' | 'name';
 
 export const SORT_LABELS: Record<PlaceSort, string> = {
   recent: '최신순',
   near: '가까운 순',
+  rating: '별점 높은 순',
+  name: '이름순',
 };
+
+/** 정렬 메뉴(#46): 서버가 지원하는 네 가지. `near`만 위치가 필요하다. */
+export const SORT_OPTIONS: { key: PlaceSort; label: string; icon: 'time-outline' | 'navigate-outline' | 'star-outline' | 'text-outline' }[] = [
+  { key: 'recent', label: '최신순', icon: 'time-outline' },
+  { key: 'near', label: '가까운 순', icon: 'navigate-outline' },
+  { key: 'rating', label: '별점 높은 순', icon: 'star-outline' },
+  { key: 'name', label: '이름순', icon: 'text-outline' },
+];
+
+/** 위치 없이도 쓸 수 있는지(가까운 순만 위치가 필요하다). */
+export function sortNeedsLocation(sort: PlaceSort): boolean {
+  return sort === 'near';
+}
 
 const EARTH_RADIUS_M = 6_371_000;
 
@@ -76,6 +91,21 @@ export function sortByDistance(places: Place[], origin: LatLng | null): SortedPl
     if (b === null) return -1;
     return a - b;
   });
+}
+
+/** 앱에서 정렬한다(서버 정렬을 못 쓰는 경로: 게스트·폴더 안). 네 가지 정렬을 모두 지원한다. */
+export function sortPlaces(places: Place[], sort: PlaceSort, origin: LatLng | null): Place[] {
+  if (sort === 'near') return sortByDistance(places, origin);
+  if (sort === 'name') {
+    return [...places].sort((left, right) => left.name.localeCompare(right.name, 'ko'));
+  }
+  if (sort === 'rating') {
+    return [...places].sort((left, right) => {
+      if (right.rating !== left.rating) return right.rating - left.rating;
+      return (Date.parse(right.created_at) || 0) - (Date.parse(left.created_at) || 0);
+    });
+  }
+  return [...places].sort((left, right) => (Date.parse(right.created_at) || 0) - (Date.parse(left.created_at) || 0));
 }
 
 /** 거리 배지에 쓸 문구. 없으면 null(배지를 숨긴다). */
