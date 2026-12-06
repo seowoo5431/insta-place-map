@@ -115,6 +115,13 @@ export function CaptureBatchScreen({ api, tagVocabulary = [], onClose, onSaved, 
         setReviews(items);
         setMessage(describeExtract(items.length, response.named_count, response.ocr_available));
         setStep('review');
+        if (response.ai_limit) {
+          // AI 한도에 막혔다: AI 없이 읽은 카드는 그대로 보여 주고, 기존 한도 시트를 띄운다.
+          // 읽을 카드가 하나도 없으면 오류처럼 취급해 다시 고르기 화면에 둔다(상호명을 넣으면 저장된다).
+          const named = items.some((item) => item.name.trim().length > 0);
+          if (!named) setStep('pick');
+          onQuotaReached?.(() => void read(photos));
+        }
       } catch (error) {
         if (controller.signal.aborted) return; // 사용자가 취소함
         setStep('pick');

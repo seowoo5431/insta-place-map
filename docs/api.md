@@ -1027,6 +1027,20 @@ curl "http://127.0.0.1:8000/api/places/nearby?lat=37.5445&lng=127.0557&radius_m=
 - 저장 테이블은 `(place_id, event_type, count, updated_at)`뿐이다(`outbound_clicks`).
 - 장소·계정을 지우면 그 장소의 카운터도 함께 지운다.
 
+### `GET /api/billing/app-account-token`
+
+광고 제거 결제를 이 계정에 묶는 StoreKit `appAccountToken`(UUID)을 준다. **토큰 필수**.
+없으면 서버가 만들어 계정에 저장하고(계정마다 하나, 바뀌지 않는다), 다시 불러도 같은 값이다.
+
+```json
+{ "app_account_token": "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0" }
+```
+
+- 앱은 광고 제거를 살 때 이 값을 StoreKit 구매 요청의 `appAccountToken`으로 넣는다.
+  Apple이 서명한 거래에 그 값이 남아, 계정을 바꿔도 다른 계정이 그 결제의 혜택을 받지 않는다.
+- 아래 `POST /api/billing/ad-free/verify`는 영수증의 `appAccountToken`이 이 계정 값과 다르면
+  `409 account_token_mismatch`로 거절한다(거래도 그 계정에 묶지 않는다).
+
 ### `POST /api/billing/ad-free/verify`
 
 광고 제거 1회 결제(4,900원) 영수증을 검증하고 계정의 `ad_free`를 켠다. **토큰 필수**.
@@ -1054,6 +1068,8 @@ curl "http://127.0.0.1:8000/api/places/nearby?lat=37.5445&lng=127.0557&radius_m=
 | 테스트 결제가 꺼져 있는데 `provider: test` | `403 test_mode_disabled` |
 | 스토어 검증기 미연결 | `503 receipt_verifier_unavailable` |
 | 위조·다른 상품 영수증 | `400 invalid_receipt` / `400 wrong_product` |
+| 다른 계정에서 시작한 결제(`appAccountToken` 불일치) | `409 account_token_mismatch` |
+| 같은 영수증을 다른 계정이 먼저 사용 | `409 receipt_already_used` |
 | 빈 영수증 | `422 invalid_request` |
 
 - 검증 실패 시 `ad_free`는 **바뀌지 않는다**. 성공한 뒤 같은 요청을 다시 보내도 결과가 같다(멱등).
@@ -1330,6 +1346,27 @@ curl "http://127.0.0.1:8000/api/places/nearby?lat=37.5445&lng=127.0557&radius_m=
 
 `text_source` ∈ `text_hint | vision | ocr | none`, `provider` ∈ `openai_vision | tesseract | offline_rules`.
 비전이 동네·메뉴만 읽고 상호명을 못 읽으면 `name: null`로 두고 앱의 확인 카드가 채운다.
+
+**AI 일일 한도에 막혔을 때**(429 `ai_daily_limit_reached`):
+
+- 한도 신호를 빈 카드로 덮지 않고 응답의 `ai_limit`에 담아 돌려준다(앱은 이 값으로 `AiQuotaSheet`를 띄운다).
+
+```json
+{
+  "count": 2, "named_count": 1,
+  "items": [
+    { "index": 0, "has_name": false, "ai_limited": true,
+      "warnings": ["오늘 무료 AI 읽기 횟수를 다 써서 이 캡처는 AI로 읽지 못했어요. 상호명을 넣으면 사진과 함께 저장돼요."] },
+    { "index": 1, "has_name": true, "draft": { "name": "어니언 성수", "…": "…" } }
+  ],
+  "ai_limit": { "code": "ai_daily_limit_reached", "remaining": 0,
+               "resets_at": "2026-12-08T00:00:00+09:00", "message": "오늘 무료 AI 분석을 다 썼어요. …" }
+}
+```
+
+- AI가 필요 없는 캡처(붙인 글자·상호명만으로 확실한 캡처)는 한도와 상관없이 그대로 읽힌다.
+- 한도에 막힌 캡처는 AI 없이(붙인 글자·상호명만으로) 한 번 더 읽어 만들 수 있는 카드는 남긴다(`ai_limited: true`).
+- 한 장의 일반 오류(비전 타임아웃 등)도 그 카드만 빈 후보로 두고 나머지 결과는 그대로 돌려준다(부분 성공).
 
 ### `POST /api/places/batch` → 201
 

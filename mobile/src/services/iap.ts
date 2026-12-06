@@ -14,6 +14,11 @@ import { Platform } from 'react-native';
 import * as Iap from 'expo-iap';
 
 import { AD_FREE_PRODUCT_ID, setStoreReceiptProvider, type PurchaseProvider } from './monetization';
+import {
+  normalizeAppAccountToken,
+  purchaseApplyDecision,
+  receiptAppAccountToken,
+} from './iapAccountToken';
 import type { Purchase } from 'expo-iap';
 
 export const IAP_UNAVAILABLE_MESSAGE = '스토어 결제를 준비 중이에요. 앱을 업데이트한 뒤 다시 시도해 주세요.';
@@ -30,6 +35,58 @@ let lateHandler: ((receipt: string) => void) | null = null;
 let listenerAttached = false;
 let lastReconcileAt = 0;
 const RECONCILE_MIN_GAP_MS = 30_000;
+
+/**
+ * 지금 로그인한 계정의 StoreKit `appAccountToken`(서버가 계정마다 발급한 UUID).
+ *
+ * 결제를 이 값으로 시작하면 Apple이 서명한 거래에 함께 들어가, 계정을 바꿔도 다른 계정이
+ * 그 결제의 혜택을 받지 않는다(서버도 같은 값으로 대조한다).
+ */
+let accountToken: string | null = null;
+let accountTokenOwner: string | null = null;
+let accountTokenFetcher: (() => Promise<string | null>) | null = null;
+
+/**
+ * 로그인한 계정이 바뀔 때 App 이 부른다(`ownerId`가 null이면 로그아웃).
+ * `fetcher`는 서버(`GET /api/billing/app-account-token`)에서 토큰을 받아 오는 함수다.
+ */
+export function setAdFreeAccountTokenSource(
+  ownerId: string | null,
+  fetcher: (() => Promise<string | null>) | null,
+): void {
+  if (ownerId !== accountTokenOwner) {
+    accountToken = null;
+    accountTokenOwner = ownerId;
+  }
+  accountTokenFetcher = fetcher;
+}
+
+/** 지금까지 받아 둔 토큰(아직 없으면 null). 화면·테스트가 읽기만 한다. */
+export function currentAdFreeAccountToken(): string | null {
+  return accountToken;
+}
+
+/** 로그인 직후 토큰을 미리 받아 둔다(결제 시트가 네트워크를 기다리지 않게). 실패는 조용하다. */
+export function warmAdFreeAccountToken(): Promise<string | null> {
+  return ensureAccountToken();
+}
+
+async function ensureAccountToken(): Promise<string | null> {
+  if (accountToken) return accountToken;
+  if (!accountTokenFetcher) return null;
+  try {
+    accountToken = normalizeAppAccountToken(await accountTokenFetcher());
+  } catch {
+    accountToken = null; // 네트워크가 없다: 결제 자체는 진행되고, 적용은 다음 확인에서 이어진다.
+  }
+  return accountToken;
+}
+
+/** 구매 결과에서 결제를 시작한 계정의 토큰을 꺼낸다(기기 필드 → 서명 트랜잭션 순). */
+function purchaseAccountToken(purchase: Purchase, receipt: string): string | null {
+  const direct = normalizeAppAccountToken((purchase as { appAccountToken?: string | null }).appAccountToken);
+  return direct ?? receiptAppAccountToken(receipt);
+}
 
 /**
  * 결제 시트(120초)가 닫힌 뒤에 도착한 구매 결과를 받을 처리기.
@@ -86,15 +143,34 @@ function handlePurchase(purchase: Purchase): void {
   if (purchase.purchaseState !== 'purchased') return;
   const receipt = receiptOf(purchase);
   if (!receipt) return;
-  pendingPurchase = purchase; // 서버 검증이 끝난 뒤 finalizeAdFreePurchase()가 마무리한다.
-  const resolve = purchaseResolver;
-  if (resolve) {
-    purchaseResolver = null;
-    resolve(receipt);
-    return;
-  }
-  // 시트가 이미 닫혔다: 다음 앱 복귀·확인 때 서버 검증으로 이어진다.
-  lateHandler?.(receipt);
+  // 결제 시트가 기다리는 중이면 '사용자가 지금 직접 결제한 것'이다. 시트가 닫혔으면 늦게 온 결제다.
+  const settleSheet = purchaseResolver;
+  const receiptToken = purchaseAccountToken(purchase, receipt);
+  void (async () => {
+    const mine = await ensureAccountToken();
+    const decision = purchaseApplyDecision({
+      receiptToken,
+      accountToken: mine,
+      explicit: Boolean(settleSheet),
+    });
+    if (decision !== 'apply') {
+      // 다른 계정이 시작한 결제이거나, 누구 것인지 알 수 없는 예전 결제다. 적용하지도,
+      // 트랜잭션을 마무리하지도 않는다(그 계정으로 로그인하면 그때 한 번 적용된다).
+      if (settleSheet) {
+        if (purchaseResolver === settleSheet) purchaseResolver = null;
+        settleSheet(null);
+      }
+      return;
+    }
+    pendingPurchase = purchase; // 서버 검증이 끝난 뒤 finalizeAdFreePurchase()가 마무리한다.
+    if (settleSheet) {
+      if (purchaseResolver === settleSheet) purchaseResolver = null;
+      settleSheet(receipt);
+      return;
+    }
+    // 시트가 이미 닫혔다: 다음 앱 복귀·확인 때 서버 검증으로 이어진다.
+    lateHandler?.(receipt);
+  })();
 }
 
 /**
@@ -135,6 +211,8 @@ export async function initializeIap(): Promise<boolean> {
 async function purchaseAdFree(provider: PurchaseProvider): Promise<string | null> {
   if (!available) throw new Error(IAP_UNAVAILABLE_MESSAGE);
   attachPurchaseListener();
+  // iOS 결제는 이 계정의 appAccountToken 으로 시작한다(Apple이 거래에 함께 서명한다).
+  const token = provider === 'apple' ? await ensureAccountToken() : null;
   return new Promise<string | null>((resolve) => {
     let settled = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -155,7 +233,10 @@ async function purchaseAdFree(provider: PurchaseProvider): Promise<string | null
       const request =
         provider === 'google'
           ? { request: { google: { skus: [AD_FREE_PRODUCT_ID] } }, type: 'in-app' as const }
-          : { request: { apple: { sku: AD_FREE_PRODUCT_ID } }, type: 'in-app' as const };
+          : {
+              request: { apple: { sku: AD_FREE_PRODUCT_ID, appAccountToken: token ?? undefined } },
+              type: 'in-app' as const,
+            };
       Promise.resolve(Iap.requestPurchase(request)).catch(() => settle(null));
     } catch {
       settle(null);
@@ -183,6 +264,14 @@ export async function reconcilePendingAdFreePurchase(): Promise<boolean> {
   );
   const receipt = found ? receiptOf(found) : null;
   if (!found || !receipt) return false;
+  // 자동 정리는 이 계정의 결제일 때만 한다. 예전 결제(토큰 없음)는 사용자가 직접 '구매 복원'을
+  // 눌러서만 적용되고, 다른 계정이 시작한 결제는 그 계정으로 로그인했을 때 적용된다.
+  const decision = purchaseApplyDecision({
+    receiptToken: purchaseAccountToken(found, receipt),
+    accountToken: await ensureAccountToken(),
+    explicit: false,
+  });
+  if (decision !== 'apply') return false;
   pendingPurchase = found;
   lateHandler(receipt);
   return true;

@@ -62,6 +62,7 @@ CREATE TABLE IF NOT EXISTS users (
     referral_reward_until TEXT,
     apple_refresh_token TEXT,
     apple_refresh_token_at TEXT,
+    app_account_token TEXT,
     created_at    TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS places (
@@ -354,6 +355,8 @@ USER_COLUMN_MIGRATIONS: dict[str, dict[str, str]] = {
     # DELETE /api/auth/me 에서 /auth/revoke 로 회수한다. 설정이 없으면 NULL 로 남는다.
     "apple_refresh_token": {"sqlite": "TEXT", "postgres": "TEXT"},
     "apple_refresh_token_at": {"sqlite": "TEXT", "postgres": "TEXT"},
+    # StoreKit appAccountToken: App Store 결제 영수증이 어느 계정의 것인지 대조하는 값.
+    "app_account_token": {"sqlite": "TEXT", "postgres": "TEXT"},
 }
 
 # PostgreSQL 배포용 DDL. `docs/migrations/001_init_postgres.sql`과 같은 내용이며
@@ -371,6 +374,7 @@ CREATE TABLE IF NOT EXISTS users (
     referral_reward_until TEXT,
     apple_refresh_token TEXT,
     apple_refresh_token_at TEXT,
+    app_account_token TEXT,
     created_at    TEXT NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_provider_sub ON users(provider, provider_sub);
@@ -1170,6 +1174,37 @@ def clear_apple_refresh_token(user_id: str) -> None:
     """보관한 Apple refresh_token 을 지운다(회수 성공·실패와 무관하게 남기지 않는다)."""
     with get_conn() as conn:
         conn.execute("UPDATE users SET apple_refresh_token = NULL, apple_refresh_token_at = NULL WHERE id = ?", (user_id,))
+
+
+def app_account_token(user_id: str) -> str | None:
+    """계정에 묶인 StoreKit appAccountToken(없으면 None)."""
+    with get_conn() as conn:
+        row = conn.execute("SELECT app_account_token FROM users WHERE id = ?", (user_id,)).fetchone()
+    value = row["app_account_token"] if row else None
+    return str(value).strip().lower() if value else None
+
+
+def ensure_app_account_token(user_id: str) -> str | None:
+    """계정의 appAccountToken(UUID)을 돌려준다. 없으면 만들어 저장한다(계정마다 하나, 고정).
+
+    Apple 영수증의 appAccountToken과 이 값을 대조해 다른 계정이 결제 혜택을 받지 못하게 한다.
+    동시에 두 요청이 와도 먼저 저장된 값 하나만 남는다.
+    """
+    existing = app_account_token(user_id)
+    if existing:
+        return existing
+    token = str(uuid.uuid4())
+    with get_conn() as conn:
+        cur = conn.execute(
+            "UPDATE users SET app_account_token = ? "
+            "WHERE id = ? AND (app_account_token IS NULL OR app_account_token = '')",
+            (token, user_id),
+        )
+        conn.commit()
+        if cur.rowcount == 0:
+            # 다른 요청이 먼저 만들었거나 없는 계정이다.
+            return app_account_token(user_id)
+    return token
 
 
 def user_id_by_apple_sub(sub: str) -> str | None:

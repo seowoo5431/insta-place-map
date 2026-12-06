@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS users (
     referral_reward_until TEXT,
     apple_refresh_token TEXT,
     apple_refresh_token_at TEXT,
+    app_account_token TEXT,
     created_at    TEXT NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_provider_sub ON users(provider, provider_sub);

@@ -36,7 +36,7 @@ export interface CaptureReviewItem {
   tags: string[];
   aiSummary: AISummary | null;
   /** 서버가 준 단서: 붙여넣은 글 | 이미지 글자 | 없음. */
-  textSource: 'text_hint' | 'ocr' | 'none';
+  textSource: 'text_hint' | 'vision' | 'ocr' | 'none';
   warnings: string[];
   /** 이 카드를 저장할지(이름이 비면 기본으로 끈다). */
   included: boolean;

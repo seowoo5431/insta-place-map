@@ -624,6 +624,12 @@ export interface AdFreeVerifyResponse {
   message: string;
 }
 
+/** 광고 제거 결제를 이 계정에 묶는 값(StoreKit `appAccountToken`). */
+export interface AppAccountTokenResponse {
+  /** 계정마다 하나, 바뀌지 않는 UUID. 없으면 빈 문자열이 아니라 오류(401)다. */
+  app_account_token: string;
+}
+
 /**
  * AI 분석 오늘의 한도 상태(`GET /api/billing/quota`, `me.ai_quota`).
  *
@@ -1101,10 +1107,21 @@ export interface CaptureExtractItem {
   needs_review: string[];
   warnings: string[];
   text_read: string | null;
-  /** 후보를 만든 단서: 붙여넣은 글 | 이미지 글자(OCR) | 없음. */
-  text_source: 'text_hint' | 'ocr' | 'none';
+  /** 후보를 만든 단서: 붙여넣은 글 | 이미지 글자(비전·OCR) | 없음. */
+  text_source: 'text_hint' | 'vision' | 'ocr' | 'none';
   has_name: boolean;
   photo: { mime: string; width: number | null; height: number | null };
+  /** 오늘 무료 AI 횟수를 다 써서 이 캡처만 AI로 읽지 못했다(상호명을 넣으면 저장된다). */
+  ai_limited?: boolean;
+}
+
+/** 캡처 일괄 읽기에서 AI 일일 한도에 막혔다는 신호(429 `ai_daily_limit_reached`와 같은 값). */
+export interface AiLimitSignal {
+  code: string;
+  message?: string;
+  remaining?: number;
+  resets_at?: string;
+  quota?: AiQuota;
 }
 
 export interface CaptureExtractResponse {
@@ -1114,6 +1131,8 @@ export interface CaptureExtractResponse {
   named_count: number;
   items: CaptureExtractItem[];
   warnings: string[];
+  /** AI 한도에 막힌 캡처가 있으면 함께 온다(앱은 기존 AiQuotaSheet를 띄운다). */
+  ai_limit?: AiLimitSignal | null;
 }
 
 /** 일괄 저장 항목: 장소 하나 + (선택) 캡처 원본 사진. */

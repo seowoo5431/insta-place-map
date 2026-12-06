@@ -4,6 +4,7 @@ import type {
   AccountLinkResponse,
   AddPartyPlacePayload,
   AdFreeVerifyResponse,
+  AppAccountTokenResponse,
   AiQuotaResponse,
   RewardedQuotaResponse,
   AuthResponse,
@@ -449,6 +450,8 @@ export interface ApiClient {
     input: { provider: 'apple' | 'google' | 'test'; receipt: string; productId?: string | null },
     options?: RequestOptions,
   ): Promise<AdFreeVerifyResponse>;
+  /** 광고 제거 결제를 이 계정에 묶는 StoreKit appAccountToken(서버가 계정마다 발급). */
+  getBillingAccountToken(options?: RequestOptions): Promise<AppAccountTokenResponse>;
   /** 오늘의 AI 분석 한도(무료 5회 + 광고 보상). */
   getAiQuota(options?: RequestOptions): Promise<AiQuotaResponse>;
   /** 보상형 광고를 본 뒤 오늘 AI 분석 +5회를 받는다. */
@@ -1082,6 +1085,8 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         signal: opts?.signal,
       }),
     getAiQuota: (opts) => request<AiQuotaResponse>('/api/billing/quota', { signal: opts?.signal }),
+    getBillingAccountToken: (opts) =>
+      request<AppAccountTokenResponse>('/api/billing/app-account-token', { signal: opts?.signal }),
     claimRewardedQuota: (opts) =>
       request<RewardedQuotaResponse>('/api/billing/rewarded-quota', { method: 'POST', signal: opts?.signal }),
   };

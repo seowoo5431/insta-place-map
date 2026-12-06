@@ -62,7 +62,7 @@ import { ADMOB_ENABLED, AUTH_REDIRECT_URIS, GOOGLE_CLIENT_ID, KAKAO_CLIENT_ID, N
 import { AD_FREE_PRICE_LABEL, AD_FREE_PRODUCT_ID, isStorePurchaseAvailable, purchaseProviderForPlatform, requestAdFreePurchase } from './src/services/monetization';
 import { watchRewardedForQuota } from './src/services/aiQuota';
 import { initializeAds, isAdsAvailable, showRewardedAd } from './src/services/adsNative';
-import { finalizeAdFreePurchase, initializeIap, reconcilePendingAdFreePurchase, restoreAdFreeReceipt, setLateAdFreePurchaseHandler } from './src/services/iap';
+import { finalizeAdFreePurchase, initializeIap, reconcilePendingAdFreePurchase, restoreAdFreeReceipt, setAdFreeAccountTokenSource, setLateAdFreePurchaseHandler, warmAdFreeAccountToken } from './src/services/iap';
 import { parseCollectionDeepLink, parseFolderDeepLink, parseInviteDeepLink, parsePlaceDeepLink, parseSharedPlaceDeepLink } from './src/utils/deepLink';
 import { parseQuickCaptureDeepLink } from './src/utils/quickCapture';
 import { clearWidgetSnapshot, peekPendingShares, removePendingShares, syncWidgetSnapshot, type PendingShare } from './src/services/widgetBridge';
@@ -768,6 +768,21 @@ function Root() {
     void initializeAds().then(setAdsReady);
     void initializeIap().then((ready) => setIapReady(ready || isStorePurchaseAvailable()));
   }, []);
+
+  // 광고 제거 결제를 이 계정에 묶는다(StoreKit appAccountToken).
+  // 계정을 바꿔도 다른 계정이 이 결제의 혜택을 받지 않고, 예전 결제는 자동으로 붙지 않는다.
+  useEffect(() => {
+    if (!signedIn || !ownerId) {
+      setAdFreeAccountTokenSource(null, null);
+      return;
+    }
+    setAdFreeAccountTokenSource(ownerId, async () => {
+      const result = await api.getBillingAccountToken();
+      return result.app_account_token ?? null;
+    });
+    // 결제 시트가 토큰을 기다리지 않게 미리 받아 둔다(실패해도 결제는 그대로 진행된다).
+    void warmAdFreeAccountToken();
+  }, [api, ownerId, signedIn]);
 
   // 3차 점검 #6: 시작 때 한 번 실패한 AdMob 초기화를 한도 시트를 열 때 다시 시도한다.
   // 그래야 이 세션 내내 보상형 광고 버튼이 사라지는 일이 없다(버튼이 없으면 재시도 경로도 없다).
