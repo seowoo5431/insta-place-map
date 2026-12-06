@@ -521,6 +521,13 @@ export class NearbyReminderService {
     return this.permission;
   }
 
+  /** 로그아웃·계정 삭제 때 기기의 지오펜스와 등록 목록을 모두 지운다(2차 점검 F7). */
+  async stopGeofencing(): Promise<void> {
+    this.settings = { ...this.settings, enabled: false };
+    await this.writeJson(SETTINGS_KEY, this.settings);
+    await this.adapter.stopGeofencing();
+  }
+
   /** 저장 장소 목록·설정이 바뀌면 지오펜스를 다시 등록한다(꺼져 있으면 해제). */
   async syncGeofences(places: ReminderPlace[], origin?: LatLng | null): Promise<GeofenceTarget[]> {
     if (!this.settings.enabled) {

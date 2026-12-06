@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   RefreshControl,
   Image,
   KeyboardAvoidingView,
@@ -22,6 +23,7 @@ import { toUserMessage } from '../api/client';
 import type {
   PartyDetail,
   PartyItem,
+  PartyMember,
   PartySummary,
   Place,
   PlacePhoto,
@@ -389,6 +391,122 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, active 
       setBusy(null);
     }
   }, [api, loadList, onChanged, party]);
+
+
+  /** 파티에서 나가기·삭제·후보 빼기·멤버 내보내기(2차 점검 F1). */
+  const leaveParty = useCallback(() => {
+    if (!party) return;
+    Alert.alert('파티에서 나갈까요?', '초대 코드를 다시 받으면 언제든 들어올 수 있어요.', [
+      { text: '취소', style: 'cancel' },
+      {
+        text: '나가기',
+        style: 'destructive',
+        onPress: () => {
+          void (async () => {
+            setBusy('leave');
+            try {
+              await api.leaveParty(party.invite_code);
+              setNotice('파티에서 나왔어요.');
+              hapticLight('success');
+              onChanged?.();
+              setView({ kind: 'list' });
+              await loadList();
+            } catch (err) {
+              setNotice(toUserMessage(err));
+            } finally {
+              setBusy(null);
+            }
+          })();
+        },
+      },
+    ]);
+  }, [api, loadList, onChanged, party]);
+
+  const deleteParty = useCallback(() => {
+    if (!party) return;
+    Alert.alert('파티를 삭제할까요?', '후보·투표·멤버가 모두 지워지고 되돌릴 수 없어요.', [
+      { text: '취소', style: 'cancel' },
+      {
+        text: '삭제',
+        style: 'destructive',
+        onPress: () => {
+          void (async () => {
+            setBusy('delete');
+            try {
+              await api.deleteParty(party.invite_code);
+              setNotice('파티를 삭제했어요.');
+              hapticLight('success');
+              onChanged?.();
+              setView({ kind: 'list' });
+              await loadList();
+            } catch (err) {
+              setNotice(toUserMessage(err));
+            } finally {
+              setBusy(null);
+            }
+          })();
+        },
+      },
+    ]);
+  }, [api, loadList, onChanged, party]);
+
+  const kickMember = useCallback(
+    (member: PartyMember) => {
+      if (!party) return;
+      Alert.alert(`${member.name} 님을 내보낼까요?`, '그 사람의 후보 투표도 함께 지워져요.', [
+        { text: '취소', style: 'cancel' },
+        {
+          text: '내보내기',
+          style: 'destructive',
+          onPress: () => {
+            void (async () => {
+              setBusy(`kick:${member.member_id}`);
+              try {
+                await api.kickPartyMember(party.invite_code, member.member_id);
+                setNotice(`${member.name} 님을 내보냈어요.`);
+                hapticLight('success');
+                await loadParty(party.invite_code);
+              } catch (err) {
+                setNotice(toUserMessage(err));
+              } finally {
+                setBusy(null);
+              }
+            })();
+          },
+        },
+      ]);
+    },
+    [api, loadParty, party],
+  );
+
+  const removeItem = useCallback(
+    (item: PartyItem) => {
+      if (!party) return;
+      Alert.alert(`'${item.name}' 후보를 뺄까요?`, '이 후보에 들어 있던 투표도 함께 지워져요.', [
+        { text: '취소', style: 'cancel' },
+        {
+          text: '빼기',
+          style: 'destructive',
+          onPress: () => {
+            void (async () => {
+              setBusy(`remove:${item.id}`);
+              try {
+                await api.removePartyPlace(party.invite_code, item.id);
+                setNotice('후보를 뺐어요.');
+                hapticLight('success');
+                await loadParty(party.invite_code);
+              } catch (err) {
+                setNotice(toUserMessage(err));
+              } finally {
+                setBusy(null);
+              }
+            })();
+          },
+        },
+      ]);
+    },
+    [api, loadParty, party],
+  );
 
   const openPicker = useCallback(async () => {
     setPickerOpen((open) => !open);
@@ -817,7 +935,62 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, active 
               </PressableScale>
             </View>
 
-            {party.memo ? <Text style={styles.heroMemo}>{party.memo}</Text> : null}
+                        {party.memo ? <Text style={styles.heroMemo}>{party.memo}</Text> : null}
+
+            {/* 참여자: 만든 사람은 여기서 바로 내보낼 수 있다(2차 점검 F1). */}
+            {party.is_member && party.members.length > 0 ? (
+              <View style={styles.memberList}>
+                {party.members.map((member) => (
+                  <View key={member.member_id} style={styles.memberChip}>
+                    <Text style={styles.memberName} numberOfLines={1}>
+                      {member.name}
+                      {member.is_owner ? ' · 만든 사람' : ''}
+                      {member.is_me ? ' (나)' : ''}
+                    </Text>
+                    {isOwner && !member.is_me ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`${member.name} 내보내기`}
+                        accessibilityState={{ busy: busy === `kick:${member.member_id}` }}
+                        hitSlop={8}
+                        onPress={() => kickMember(member)}
+                      >
+                        <Ionicons name="close-circle" size={15} color={colors.inkFaint} />
+                      </Pressable>
+                    ) : null}
+                  </View>
+                ))}
+              </View>
+            ) : null}
+
+            {/* 나가기·삭제: 초대 코드로 잘못 들어와도 계정을 지우지 않고 정리할 수 있다. */}
+            {party.is_member ? (
+              <View style={styles.dangerRow}>
+                {isOwner ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="파티 삭제"
+                    accessibilityState={{ busy: busy === 'delete' }}
+                    onPress={deleteParty}
+                    style={styles.dangerButton}
+                  >
+                    <Ionicons name="trash-outline" size={14} color={colors.coral} />
+                    <Text style={styles.dangerText}>파티 삭제</Text>
+                  </Pressable>
+                ) : (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="파티 나가기"
+                    accessibilityState={{ busy: busy === 'leave' }}
+                    onPress={leaveParty}
+                    style={styles.dangerButton}
+                  >
+                    <Ionicons name="exit-outline" size={14} color={colors.coral} />
+                    <Text style={styles.dangerText}>파티 나가기</Text>
+                  </Pressable>
+                )}
+              </View>
+            ) : null}
 
             {!party.is_member ? (
               <PressableScale
@@ -937,6 +1110,18 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, active 
                         </Text>
                       ) : null}
                     </View>
+                    {(isOwner || item.mine) ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`${item.name} 후보 빼기`}
+                        accessibilityState={{ busy: busy === `remove:${item.id}` }}
+                        hitSlop={8}
+                        onPress={() => removeItem(item)}
+                        style={styles.itemRemove}
+                      >
+                        <Ionicons name="close" size={15} color={colors.inkFaint} />
+                      </Pressable>
+                    ) : null}
                     <PressableScale
                       accessibilityRole="button"
                       accessibilityLabel={`${item.name} 여기 가고 싶어`}
@@ -1466,6 +1651,30 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   calendarButtonText: { ...typography.micro, color: colors.mintDeep, fontWeight: '800' },
   shareButtonText: { ...typography.small, color: colors.onPrimary, fontWeight: '700' },
   heroMemo: { ...typography.small, color: colors.inkSoft, lineHeight: 19 },
+  memberList: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 },
+  memberChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: colors.surfaceMuted,
+  },
+  memberName: { ...typography.micro, color: colors.inkSoft, fontWeight: '600', maxWidth: 160 },
+  dangerRow: { flexDirection: 'row', marginTop: 10 },
+  dangerButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.coral,
+  },
+  dangerText: { ...typography.micro, color: colors.coral, fontWeight: '700' },
+  itemRemove: { padding: 6, marginRight: 2 },
   joinButton: {
     minHeight: 48,
     borderRadius: radius.pill,

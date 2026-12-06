@@ -17,6 +17,15 @@ interface WidgetBridgeModule {
   setSnapshot(json: string): Promise<void> | void;
   /** 위젯 데이터를 비운다(로그아웃·계정 삭제). */
   clearSnapshot?(): Promise<void> | void;
+  /** 공유 확장이 보관한 링크 큐를 읽고 비운다(JSON 배열 문자열, 2차 점검 F3). */
+  takePendingShares?(): Promise<string> | string;
+  clearPendingShares?(): Promise<void> | void;
+}
+
+export interface PendingShare {
+  url: string;
+  text: string;
+  idempotency_key: string;
 }
 
 export type WidgetSyncResult = 'native' | 'stored' | 'skipped' | 'failed';
@@ -37,6 +46,34 @@ export function widgetNativeModule(): WidgetBridgeModule | null {
 
 export function widgetNativeAvailable(): boolean {
   return Boolean(widgetNativeModule());
+}
+
+/**
+ * 공유 확장이 오프라인·로그아웃 때 보관한 링크를 꺼낸다.
+ *
+ * 네이티브 모듈이 없는 Expo Go·웹에서는 빈 배열. 한 번 꺼내면 큐는 비워진다(중복 전송 방지).
+ */
+export async function takePendingShares(): Promise<PendingShare[]> {
+  const module = widgetNativeModule();
+  if (!module?.takePendingShares) return [];
+  try {
+    const raw = await module.takePendingShares();
+    const parsed = JSON.parse(typeof raw === 'string' ? raw : '[]') as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.flatMap((item) => {
+      const row = item as Partial<PendingShare> | null;
+      if (!row || typeof row.url !== 'string' || !row.url) return [];
+      return [{
+        url: row.url,
+        text: typeof row.text === 'string' ? row.text : '',
+        idempotency_key: typeof row.idempotency_key === 'string' && row.idempotency_key
+          ? row.idempotency_key
+          : `queued-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      }];
+    });
+  } catch {
+    return [];
+  }
 }
 
 export interface SyncWidgetInput {

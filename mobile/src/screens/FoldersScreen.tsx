@@ -275,12 +275,13 @@ export function FoldersScreen({ api, onClose, onSelectPlace, onOpenSharedFolder,
                 ) : null}
                 <Button label="수정" variant="secondary" disabled={busy} onPress={() => openEditor(memberFolder)} />
                 {memberFolder.is_owner === false || memberFolder.role === 'editor' ? (
-                  memberFolder.share_code ? <Button label="나가기" variant="ghost" disabled={busy} onPress={() => void perform(async () => {
-                    await api.leaveSharedFolder(memberFolder.share_code as string);
+                  // 공유를 꺼 share_code 가 없어도 폴더 id 로 나갈 수 있다(2차 점검 F8).
+                  <Button label="나가기" variant="ghost" disabled={busy} onPress={() => void perform(async () => {
+                    await api.leaveFolder(memberFolder.id);
                     setFolders((items) => items.filter((item) => item.id !== memberFolder.id));
                     setExpandedId(null);
                     onChanged();
-                  })} /> : null
+                  })} />
                 ) : (
                   <Button label="삭제" variant="danger" disabled={busy} onPress={() => requestDelete(memberFolder)} />
                 )}

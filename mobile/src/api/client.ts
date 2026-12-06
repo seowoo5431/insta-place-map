@@ -338,6 +338,8 @@ export interface ApiClient {
   joinSharedFolder(code: string): Promise<FolderJoinResponse>;
   /** 공동 편집에서 나간다(폴더·장소는 그대로 남는다). */
   leaveSharedFolder(code: string): Promise<{ left: boolean; removed: boolean }>;
+  /** 공유가 꺼져 코드가 없어도 폴더 id 로 나간다(2차 점검 F8). */
+  leaveFolder(id: string): Promise<{ left: boolean; folder_id: string }>;
   /** 한 게시물에서 여러 장소 후보를 찾는다(체크해 한 번에 담기). */
   extractMany(payload: { url?: string | null; text?: string | null; limit?: number }): Promise<MultiExtractResponse>;
   /** 랭킹 항목을 내 지도에 1탭으로 담는다(멱등: 이미 있으면 `created=false`). */
@@ -413,6 +415,18 @@ export interface ApiClient {
     input?: { liked?: boolean | null },
     options?: RequestOptions,
   ): Promise<PartyVoteResponse>;
+  /** 파티에서 나간다(초대 코드로 잘못 들어온 사람도 나갈 수 있게). */
+  leaveParty(code: string, options?: RequestOptions): Promise<{ left: boolean; party_id: string }>;
+  /** 파티를 지운다(만든 사람만). 후보·투표·멤버도 함께 지운다. */
+  deleteParty(code: string, options?: RequestOptions): Promise<{ deleted: boolean; id: string }>;
+  /** 파티 후보를 뺀다(올린 사람 또는 파티 만든 사람). */
+  removePartyPlace(code: string, itemId: string, options?: RequestOptions): Promise<{ deleted: boolean; id: string }>;
+  /** 멤버를 내보낸다(파티 만든 사람만). `member_id`는 파티 안에서만 통하는 불투명 id. */
+  kickPartyMember(
+    code: string,
+    memberId: string,
+    options?: RequestOptions,
+  ): Promise<{ kicked: boolean; member_id: string }>;
   /** 득표 상위 장소로 동선을 짠다(파티원만). */
   planPartyRoute(
     code: string,
@@ -759,6 +773,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     importSharedFolder: (code) => request(`${sharedFolderPath(code)}/import`, { method: 'POST' }),
     joinSharedFolder: (code) => request(`${sharedFolderPath(code)}/join`, { method: 'POST' }),
     leaveSharedFolder: (code) => request(`${sharedFolderPath(code)}/join`, { method: 'DELETE' }),
+    leaveFolder: (id) => request(`${folderPath(id)}/leave`, { method: 'DELETE' }),
     extractMany: (body) => request<MultiExtractResponse>('/api/places/extract-many', { method: 'POST', body }),
     createCollection: (payload, opts) =>
       request<SharedCollection>('/api/collections', {
@@ -1009,6 +1024,26 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       request<PartyVoteResponse>(
         `/api/parties/${encodeURIComponent(code)}/places/${encodeURIComponent(itemId)}/vote`,
         { method: 'POST', body: { liked: input.liked ?? null }, signal: opts?.signal },
+      ),
+    leaveParty: (code, opts) =>
+      request<{ left: boolean; party_id: string }>(`/api/parties/${encodeURIComponent(code)}/leave`, {
+        method: 'POST',
+        signal: opts?.signal,
+      }),
+    deleteParty: (code, opts) =>
+      request<{ deleted: boolean; id: string }>(`/api/parties/${encodeURIComponent(code)}`, {
+        method: 'DELETE',
+        signal: opts?.signal,
+      }),
+    removePartyPlace: (code, itemId, opts) =>
+      request<{ deleted: boolean; id: string }>(
+        `/api/parties/${encodeURIComponent(code)}/items/${encodeURIComponent(itemId)}`,
+        { method: 'DELETE', signal: opts?.signal },
+      ),
+    kickPartyMember: (code, memberId, opts) =>
+      request<{ kicked: boolean; member_id: string }>(
+        `/api/parties/${encodeURIComponent(code)}/members/${encodeURIComponent(memberId)}`,
+        { method: 'DELETE', signal: opts?.signal },
       ),
     planPartyRoute: (code, opts) =>
       request<RoutePlan>(

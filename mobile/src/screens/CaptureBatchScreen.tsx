@@ -58,7 +58,8 @@ export interface CaptureBatchScreenProps {
   /** 이미 있던 곳(건너뛴 곳)을 지도에서 열어 본다. 없으면 버튼을 숨긴다. */
   onOpenPlace?: (placeId: string) => void;
   /** 오늘 AI 분석 무료 횟수를 다 써서 읽기에 실패했다(광고·광고 제거 시트를 연다). */
-  onQuotaReached?: () => void;
+  /** 한도에 막혔을 때 호출된다. 넘겨준 함수를 부르면 같은 캡처를 다시 읽는다(F4). */
+  onQuotaReached?: (retry: () => void) => void;
 }
 
 type Step = 'pick' | 'reading' | 'review' | 'done';
@@ -120,7 +121,7 @@ export function CaptureBatchScreen({ api, tagVocabulary = [], onClose, onSaved, 
         if (isAiQuotaError(error)) {
           // 무료 AI 분석 횟수를 다 썼다: 화면 문구 대신 '광고 보고 +5회 / 광고 제거' 시트를 연다.
           setMessage(null);
-          onQuotaReached?.();
+          onQuotaReached?.(() => void read(photos));
           return;
         }
         setHasError(true);

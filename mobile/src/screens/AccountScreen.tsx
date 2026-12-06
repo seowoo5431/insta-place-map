@@ -187,8 +187,8 @@ export function AccountScreen({
     if (deleting || signingOut) return;
     const detail =
       stats && stats.total > 0
-        ? `저장한 장소 ${stats.total}곳과 계정 정보가 함께 삭제되고, 되돌릴 수 없어요.`
-        : '계정 정보가 삭제되고 되돌릴 수 없어요.';
+        ? `저장한 장소 ${stats.total}곳, 사진, 폴더, 만든 공유 링크, 파티와 분석 기록까지 계정과 함께 지워지고 되돌릴 수 없어요.`
+        : '계정 정보, 사진, 폴더, 공유 링크, 파티와 분석 기록이 함께 지워지고 되돌릴 수 없어요.';
     if (Platform.OS === 'web') {
       // 웹 미리보기에는 네이티브 Alert 이 없어 브라우저 확인창으로 같은 확인을 받는다.
       const confirmFn = (globalThis as { confirm?: (message: string) => boolean }).confirm;
@@ -572,8 +572,9 @@ export function AccountScreen({
                 />
               </View>
               <Text style={styles.groupFootnote}>
-                계정, 저장한 장소, 만든 공유 링크가 모두 삭제되고 되돌릴 수 없어요. 앱을 지우는 것만으로는 서버의
-                계정이 남아 있어요.
+                계정, 저장한 장소와 사진, 폴더, 만든 공유 링크, 파티, 공유 시트 분석 기록이 모두 삭제되고 되돌릴 수
+                없어요. 다른 사람이 이미 자기 지도에 담아 간 사본은 그 사람의 것이 되어 남아요. 앱을 지우는 것만으로는
+                서버의 계정이 남아 있어요.
               </Text>
             </View>
           </ScrollView>

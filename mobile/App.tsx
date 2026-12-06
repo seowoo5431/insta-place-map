@@ -45,7 +45,7 @@ import { Snackbar, type SnackbarTone } from './src/components/Snackbar';
 import { AppDialog } from './src/components/AppDialog';
 import { registerToastHandler } from './src/services/appFeedback';
 import { readViewState, writeViewState, type SavedViewState } from './src/services/viewState';
-import { refreshSmartReminders } from './src/services/smartReminderNative';
+import { clearSmartReminders, refreshSmartReminders } from './src/services/smartReminderNative';
 import { DELETE_UNDO_MS, deleteRestoredNotice, deletedNotice } from './src/utils/userCopy';
 import { RoutePlannerScreen, type RoutePlannerDraft } from './src/screens/RoutePlannerScreen';
 import { ReminderSettingsScreen } from './src/screens/ReminderSettingsScreen';
@@ -65,7 +65,8 @@ import { initializeAds, isAdsAvailable, showRewardedAd } from './src/services/ad
 import { finalizeAdFreePurchase, initializeIap, restoreAdFreeReceipt } from './src/services/iap';
 import { parseCollectionDeepLink, parseFolderDeepLink, parseInviteDeepLink, parsePlaceDeepLink, parseSharedPlaceDeepLink } from './src/utils/deepLink';
 import { parseQuickCaptureDeepLink } from './src/utils/quickCapture';
-import { clearWidgetSnapshot, syncWidgetSnapshot } from './src/services/widgetBridge';
+import { clearWidgetSnapshot, syncWidgetSnapshot, takePendingShares } from './src/services/widgetBridge';
+import { clearPlaceCache } from './src/services/placeCache';
 import { clearPendingInvite, loadPendingInvite, savePendingInvite } from './src/services/pendingInvite';
 import { parseSharedIntent } from './src/utils/shareInput';
 import { getNearbyReminderService } from './src/services/nearbyReminderNative';
@@ -199,6 +200,10 @@ function Root() {
   const [quotaRewarding, setQuotaRewarding] = useState(false);
   const [quotaMessage, setQuotaMessage] = useState<string | null>(null);
   const quotaHandledRef = useRef<string | null>(null);
+  // 캡처 화면에서 한도에 막힌 '읽기'를 보관했다가, 광고 보상 뒤 자동으로 다시 돌린다(2차 점검 F4).
+  const pendingCaptureRetry = useRef<(() => void) | null>(null);
+  // 공유 확장이 오프라인·로그아웃 때 보관한 링크를 로그인 뒤 한 번 다시 보낸다(2차 점검 F3).
+  const pendingSharesRetried = useRef(false);
   // 스토어 결제 어댑터(광고 제거)가 준비됐는지. Expo Go·웹에서는 끝까지 false.
   const [iapReady, setIapReady] = useState(isStorePurchaseAvailable());
   // 계정(issue #4): 로그인 세션·계정 시트·로그인 화면 안내.
@@ -593,8 +598,14 @@ function Root() {
 
   const resetToAnonymous = useCallback((notice: string | null) => {
     startupCurrent.current = false;
+    const owner = auth.status === 'signedIn' ? auth.session.user.id : null;
     // 위젯에 남은 이름이 다음 사람에게 보이지 않게 지운다(#52).
-    void clearWidgetSnapshot(api.baseUrl, auth.status === 'signedIn' ? auth.session.user.id : null);
+    void clearWidgetSnapshot(api.baseUrl, owner);
+    // 공유 기기에서 이전 사용자의 장소 이름 알림·지오펜스·캐시가 남지 않게 지운다(2차 점검 F7).
+    if (owner) void clearPlaceCache(AsyncStorage, api.baseUrl, owner);
+    void getNearbyReminderService().stopGeofencing();
+    void clearSmartReminders();
+    pendingCaptureRetry.current = null;
     setAccountOpen(false);
     setLinkLoginOpen(false);
     setAdFree(false);
@@ -623,6 +634,7 @@ function Root() {
     setTab('home');
     setAuthNotice(notice);
     setAuth({ status: 'anonymous' });
+    pendingSharesRetried.current = false;
   }, []);
 
   const handleSignOut = useCallback(async () => {
@@ -655,6 +667,26 @@ function Root() {
     }
   }, [api]);
 
+  // 공유 확장이 보관한 링크를 로그인 상태에서 한 번 이어서 담는다(2차 점검 F3).
+  useEffect(() => {
+    if (auth.status !== 'signedIn' || pendingSharesRetried.current) return;
+    pendingSharesRetried.current = true;
+    void (async () => {
+      const queued = await takePendingShares();
+      for (const item of queued) {
+        try {
+          await api.startPlaceAnalysis({
+            url: item.url,
+            text: item.text || null,
+            idempotency_key: item.idempotency_key,
+          });
+        } catch {
+          // 오프라인이면 다음 실행에서 다시 시도한다(큐는 이미 비웠으므로 앱 로그에만 남는다).
+        }
+      }
+    })();
+  }, [api, auth.status]);
+
   // 앱 시작: AdMob 초기화, 스토어 결제(광고 제거) 연결. 둘 다 실패해도 앱은 그대로 동작한다.
   useEffect(() => {
     void initializeAds();
@@ -684,7 +716,10 @@ function Root() {
     setQuotaMessage(outcome.message);
     if (outcome.ok) {
       setQuotaSheetOpen(false);
-      await share.retry();
+      const captureRetry = pendingCaptureRetry.current;
+      pendingCaptureRetry.current = null;
+      if (captureRetry) captureRetry();
+      else await share.retry();
     }
   }, [api, quotaRewarding, share]);
 
@@ -1335,7 +1370,9 @@ function Root() {
               onClose={() => setCaptureOpen(false)}
               onSaved={() => setRevision((value) => value + 1)}
               onOpenPlace={(id) => void openSavedPlaceById(id)}
-              onQuotaReached={() => {
+              onQuotaReached={(retry) => {
+                // 광고를 보고 오면 막혔던 캡처 '읽기'를 그대로 다시 돌린다(F4).
+                pendingCaptureRetry.current = retry;
                 setQuotaSheetOpen(true);
                 void refreshQuota();
               }}

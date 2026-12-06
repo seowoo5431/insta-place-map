@@ -11,6 +11,9 @@ final class ShareViewController: UIViewController {
   private let titleLabel = UILabel()
   private let detailLabel = UILabel()
   private let closeButton = UIButton(type: .system)
+  private let openButton = UIButton(type: .system)
+  /// 오프라인·로그아웃 때 보관해 둔 공유 큐(앱이 다음에 열릴 때 이어서 담는다).
+  private let pendingKey = "share.pending.v1"
   private let statusImage = UIImageView()
   private let spinner = UIActivityIndicatorView(style: .medium)
   private var started = false
@@ -48,7 +51,17 @@ final class ShareViewController: UIViewController {
     button.contentInsets = NSDirectionalEdgeInsets(top: 10, leading: 28, bottom: 10, trailing: 28)
     closeButton.configuration = button
     closeButton.addTarget(self, action: #selector(close), for: .touchUpInside)
-    let stack = UIStackView(arrangedSubviews: [statusBadge, titleLabel, detailLabel, closeButton])
+
+    var secondary = UIButton.Configuration.plain()
+    secondary.title = "앱 열기"
+    secondary.cornerStyle = .capsule
+    secondary.baseForegroundColor = .label
+    secondary.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 20, bottom: 8, trailing: 20)
+    openButton.configuration = secondary
+    openButton.isHidden = true
+    openButton.addTarget(self, action: #selector(openApp), for: .touchUpInside)
+
+    let stack = UIStackView(arrangedSubviews: [statusBadge, titleLabel, detailLabel, closeButton, openButton])
     stack.axis = .vertical
     stack.alignment = .center
     stack.spacing = 10
@@ -77,6 +90,35 @@ final class ShareViewController: UIViewController {
     extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
   }
 
+  @objc private func openApp() {
+    // 공유 시트에서 땅콩 앱을 바로 연다(앱이 큐를 이어서 담는다).
+    guard let url = URL(string: "pinmap://capture") else { return }
+    var responder: UIResponder? = self
+    while let current = responder {
+      if let application = current as? UIApplication {
+        application.open(url, options: [:], completionHandler: nil)
+        return
+      }
+      responder = current.next
+    }
+    extensionContext?.open(url, completionHandler: nil)
+  }
+
+  /// 공유를 App Group 에 보관한다. 앱이 다음에 열리면 이 큐를 읽어 다시 보낸다(2차 점검 F3).
+  private func queue(_ content: SharedContent) {
+    guard let defaults = UserDefaults(suiteName: group) else { return }
+    var list = (defaults.array(forKey: pendingKey) as? [[String: Any]]) ?? []
+    // 같은 링크를 여러 번 보관하지 않는다.
+    if list.contains(where: { ($0["url"] as? String) == content.url }) { return }
+    list.append([
+      "url": content.url,
+      "text": content.text,
+      "idempotency_key": content.idempotency_key,
+      "created_at": Date().timeIntervalSince1970,
+    ])
+    defaults.set(Array(list.suffix(20)), forKey: pendingKey)
+  }
+
   private func show(_ title: String, _ detail: String, icon: String? = "exclamationmark", canClose: Bool = true) {
     titleLabel.text = title
     detailLabel.text = detail
@@ -86,6 +128,13 @@ final class ShareViewController: UIViewController {
     else { spinner.stopAnimating() }
     closeButton.isHidden = !canClose
     UIAccessibility.post(notification: .announcement, argument: [title, detail].joined(separator: " "))
+  }
+
+  private func showQueued(_ title: String, _ detail: String) {
+    show(title, detail, icon: nil, canClose: true)
+    spinner.stopAnimating()
+    statusImage.image = UIImage(systemName: "tray.and.arrow.down.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 22, weight: .semibold))
+    openButton.isHidden = false
   }
 
   private struct Credential: Decodable {
@@ -200,12 +249,14 @@ final class ShareViewController: UIViewController {
   }
 
   private func submit() async {
-    guard let access = credential() else {
-      show("공유 준비가 필요해요", "땅콩을 한 번 열고 계정과 알림을 설정해 주세요.")
-      return
-    }
     guard let found = await content(), let url = URL(string: api) else {
       show("보낼 링크를 확인해 주세요", "게시물 링크를 하나씩 공유해 주세요.")
+      return
+    }
+    // 로그인 전이면 보관해 두고 앱에서 이어서 담게 한다(2차 점검 F3).
+    guard let access = credential() else {
+      queue(SharedContent(url: found.url, text: found.text, idempotency_key: found.idempotency_key, folder_id: nil))
+      showQueued("공유를 담아 뒀어요", "땅콩을 열고 로그인하면 이 링크를 이어서 담아요.")
       return
     }
     // 폴더 목록을 읽어 바로 고르게 한다(읽지 못하면 폴더 없이 보낸다).
@@ -223,7 +274,12 @@ final class ShareViewController: UIViewController {
       let (_, response) = try await URLSession.shared.data(for: request)
       guard let http = response as? HTTPURLResponse, [200, 202].contains(http.statusCode) else {
         let expired = (response as? HTTPURLResponse)?.statusCode == 401
-        show("링크를 접수하지 못했어요", expired ? "땅콩을 한 번 열고 다시 공유해 주세요." : "잠시 후 게시물을 다시 공유해 주세요.")
+        // 로그인이 만료됐거나 서버가 잠시 거절해도 링크를 잃지 않게 보관한다(앱이 재전송).
+        queue(content)
+        showQueued(
+          "공유를 담아 뒀어요",
+          expired ? "땅콩을 열고 다시 로그인하면 이 링크를 이어서 담아요." : "땅콩을 열면 이 링크를 이어서 담아요."
+        )
         return
       }
       if http.statusCode == 200 {
@@ -234,7 +290,9 @@ final class ShareViewController: UIViewController {
       try? await Task.sleep(nanoseconds: 1_600_000_000)
       close()
     } catch {
-      show("링크를 접수하지 못했어요", "인터넷 연결을 확인하고 게시물을 다시 공유해 주세요.")
+      // 오프라인·시간 초과: 링크를 보관해 앱이 다음에 열릴 때 다시 보내게 한다(F3).
+      queue(content)
+      showQueued("인터넷이 없어 담아 뒀어요", "땅콩을 열면 연결될 때 이 링크를 이어서 담아요.")
     }
   }
 }

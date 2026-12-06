@@ -14,6 +14,8 @@ import WidgetKit
 public class TtangkongWidgetModule: Module {
   private let appGroup = "group.com.seowoo.pinmap"
   private let snapshotKey = "widget.snapshot"
+  /// 공유 확장이 오프라인·로그아웃 때 보관한 공유 큐(앱이 열리면 읽어 다시 보낸다).
+  private let pendingSharesKey = "share.pending.v1"
 
   public func definition() -> ModuleDefinition {
     Name("TtangkongWidget")
@@ -31,6 +33,21 @@ public class TtangkongWidgetModule: Module {
       if #available(iOS 14.0, *) {
         WidgetCenter.shared.reloadAllTimelines()
       }
+    }
+
+    /// 공유 확장이 보관한 링크 큐를 **읽고 비운다**(한 번만 재전송).
+    AsyncFunction("takePendingShares") { () -> String in
+      guard let defaults = UserDefaults(suiteName: self.appGroup) else { return "[]" }
+      let list = (defaults.array(forKey: self.pendingSharesKey) as? [[String: Any]]) ?? []
+      defaults.removeObject(forKey: self.pendingSharesKey)
+      guard JSONSerialization.isValidJSONObject(list),
+            let data = try? JSONSerialization.data(withJSONObject: list),
+            let json = String(data: data, encoding: .utf8) else { return "[]" }
+      return json
+    }
+
+    AsyncFunction("clearPendingShares") {
+      UserDefaults(suiteName: self.appGroup)?.removeObject(forKey: self.pendingSharesKey)
     }
   }
 }

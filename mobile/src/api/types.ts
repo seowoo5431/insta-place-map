@@ -1172,6 +1172,8 @@ export interface PartyMatch {
 }
 
 export interface PartyMember {
+  /** 파티 안에서만 통하는 멤버 id(강퇴 API용). 계정 id 는 내려오지 않는다. */
+  member_id: string;
   name: string;
   joined_at: string;
   is_owner: boolean;

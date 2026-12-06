@@ -1,6 +1,7 @@
 import {  useCallback, useEffect, useState, useMemo } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Image,
   Linking,
   Pressable,
@@ -29,7 +30,10 @@ import type { ThemeColors } from '../theme/dark';
 
 /** 장소 1곳 공유 시트(#20·#21·#26).
  *
+ * - **'공유 링크 만들기'를 눌렀을 때만** 서버에 링크를 만든다(시트를 열었다 닫아도 공개
+ *   링크가 남지 않는다, 2차 점검 F2).
  * - 서버가 만든 링크·카드 그림을 그대로 보여 준다(카톡 미리보기가 이 카드로 뜬다).
+ * - '링크 폐기'로 만든 링크를 바로 없앨 수 있다(`deleteSharedPlace`).
  * - '스토리로 공유'는 인스타 스토리 스킴 → 없으면 시스템 공유 시트 순서로 물러선다.
  * - 메모·별점, '다녀옴' 배지는 기본 비공개다. 켜면 새 링크가 만들어진다.
  */
@@ -56,7 +60,8 @@ export function SharePlaceSheet({
   const [includeVisits, setIncludeVisits] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const load = useCallback(
+  /** 링크 만들기/범위 바꾸기는 **사용자가 누를 때만** 서버를 부른다. */
+  const create = useCallback(
     async (options?: { include_notes?: boolean; include_visits?: boolean }) => {
       setLoading(true);
       setError(null);
@@ -66,6 +71,7 @@ export function SharePlaceSheet({
           include_visits: options?.include_visits ?? includeVisits,
         });
         setShare(result);
+        hapticLight('success');
       } catch (err) {
         setError(toUserMessage(err));
       } finally {
@@ -77,11 +83,38 @@ export function SharePlaceSheet({
 
   useEffect(() => {
     if (!visible) return;
+    // 시트를 열기만 해서는 링크를 만들지 않는다. 이전에 만든 링크도 새로 만들지 않고 비워 둔다.
     setShare(null);
-    void load({ include_notes: false, include_visits: false });
-    // 열릴 때마다 기본(비공개) 링크를 새로 확인한다.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    setError(null);
+    setIncludeNotes(false);
+    setIncludeVisits(false);
   }, [visible, place.id]);
+
+  const revoke = useCallback(() => {
+    if (!share) return;
+    Alert.alert('공유 링크를 폐기할까요?', '이 주소로는 더 이상 이 장소를 볼 수 없어요.', [
+      { text: '취소', style: 'cancel' },
+      {
+        text: '폐기',
+        style: 'destructive',
+        onPress: () => {
+          void (async () => {
+            setBusy(true);
+            try {
+              await api.deleteSharedPlace(share.slug);
+              setShare(null);
+              hapticLight('success');
+              onToast?.('공유 링크를 폐기했어요.', 'success');
+            } catch (err) {
+              onToast?.(toUserMessage(err), 'error');
+            } finally {
+              setBusy(false);
+            }
+          })();
+        },
+      },
+    ]);
+  }, [api, onToast, share]);
 
   const copy = useCallback(async () => {
     if (!share) return;
@@ -152,9 +185,10 @@ export function SharePlaceSheet({
       const nextVisits = key === 'visits' ? value : includeVisits;
       if (key === 'notes') setIncludeNotes(value);
       else setIncludeVisits(value);
-      void load({ include_notes: nextNotes, include_visits: nextVisits });
+      // 이미 만든 링크가 있을 때만 범위를 바꾼다(없으면 '만들기'에서 반영된다).
+      if (share) void create({ include_notes: nextNotes, include_visits: nextVisits });
     },
-    [includeNotes, includeVisits, load],
+    [create, includeNotes, includeVisits, share],
   );
 
   if (!visible) return null;
@@ -172,13 +206,38 @@ export function SharePlaceSheet({
         </View>
 
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.body}>
+          {!share && !loading ? (
+            <View style={styles.startCard}>
+              <Text style={styles.startTitle}>공유 링크를 만들까요?</Text>
+              <Text style={styles.startBody}>
+                링크를 만든 뒤에 카톡·인스타로 보낼 수 있어요. 보내지 않으면 아무것도 공개되지 않아요.
+              </Text>
+              <PressableScale
+                accessibilityRole="button"
+                accessibilityLabel="공유 링크 만들기"
+                accessibilityState={{ busy: loading }}
+                disabled={busy}
+                onPress={() => void create()}
+                style={styles.primary}
+              >
+                {loading ? (
+                  <ActivityIndicator color={colors.onPrimary} />
+                ) : (
+                  <>
+                    <Ionicons name="link-outline" size={17} color={colors.onPrimary} />
+                    <Text style={styles.primaryText}>공유 링크 만들기</Text>
+                  </>
+                )}
+              </PressableScale>
+            </View>
+          ) : null}
           {loading && !share ? (
             <View style={styles.loading}><ActivityIndicator color={colors.accent} /></View>
           ) : null}
           {error ? (
             <View style={styles.errorCard}>
               <Text style={styles.errorText}>{error}</Text>
-              <PressableScale accessibilityRole="button" onPress={() => void load()} style={styles.retry}>
+              <PressableScale accessibilityRole="button" onPress={() => void create()} style={styles.retry}>
                 <Text style={styles.retryText}>다시 시도</Text>
               </PressableScale>
             </View>
@@ -218,6 +277,18 @@ export function SharePlaceSheet({
                 <Text style={styles.storyText}>인스타 스토리로 공유</Text>
               </PressableScale>
               <Text style={styles.hint}>인스타그램이 없으면 공유 시트로 보내 드려요.</Text>
+
+              <PressableScale
+                accessibilityRole="button"
+                accessibilityLabel="공유 링크 폐기"
+                accessibilityState={{ busy }}
+                disabled={busy}
+                onPress={revoke}
+                style={styles.revoke}
+              >
+                <Ionicons name="trash-outline" size={15} color={colors.danger} />
+                <Text style={styles.revokeText}>링크 폐기</Text>
+              </PressableScale>
 
               <View style={styles.switchRow}>
                 <View style={styles.switchText}>
@@ -295,6 +366,14 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   storyText: { ...typography.small, color: colors.coralDark, fontWeight: '800' },
   hint: { ...typography.micro, color: colors.inkFaint, textAlign: 'center' },
   switchRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingVertical: spacing.xs },
+  startCard: { backgroundColor: colors.card, borderRadius: radius.lg, padding: spacing.md, gap: spacing.sm },
+  startTitle: { ...typography.subtitle, color: colors.ink },
+  startBody: { ...typography.small, color: colors.inkSoft, lineHeight: 19 },
+  revoke: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
+    paddingVertical: 10, borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line,
+  },
+  revokeText: { ...typography.small, color: colors.danger, fontWeight: '700' },
   switchText: { flex: 1, gap: 2 },
   switchTitle: { ...typography.small, color: colors.ink, fontWeight: '700' },
   switchHint: { ...typography.micro, color: colors.inkSoft },

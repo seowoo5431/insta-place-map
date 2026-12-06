@@ -127,7 +127,18 @@ export function ExploreScreen({
             <PressableScale
               accessibilityRole="button"
               accessibilityLabel={`${item.name} ${item.already_saved ? '열기' : '담기'}`}
-              onPress={() => (item.source === 'saved' && item.id ? onSelectPlace(item) : void save(item))}
+              onPress={() => {
+                // 이미 담긴 곳은 담기를 다시 부르지 않고 내 장소 상세로 연다(2차 점검 F6).
+                if (item.already_saved && item.my_place_id) {
+                  onSelectPlace({ ...item, id: item.my_place_id } as Place);
+                  return;
+                }
+                if (item.source === 'saved' && item.id) {
+                  onSelectPlace(item);
+                  return;
+                }
+                void save(item);
+              }}
               style={styles.placeCardBody}
             >
               <Text style={styles.placeName} numberOfLines={1}>{item.name}</Text>

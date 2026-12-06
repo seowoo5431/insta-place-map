@@ -236,9 +236,9 @@ test('#23 파티 지문이 바뀌면 누가 무엇을 했는지 한 줄로 알�
   const memberState = partyWatchState(
     party({
       members: [
-        { name: '나', joined_at: '2026-12-01', is_owner: true, is_me: true, match: null },
-        { name: '민지', joined_at: '2026-12-01', is_owner: false, is_me: false, match: null },
-        { name: '서우', joined_at: '2026-12-02', is_owner: false, is_me: false, match: null },
+        { member_id: 'pm_me', name: '나', joined_at: '2026-12-01', is_owner: true, is_me: true, match: null },
+        { member_id: 'pm_minji', name: '민지', joined_at: '2026-12-01', is_owner: false, is_me: false, match: null },
+        { member_id: 'pm_seowoo', name: '서우', joined_at: '2026-12-02', is_owner: false, is_me: false, match: null },
       ],
       revision: 'v4',
     }),

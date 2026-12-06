@@ -419,7 +419,7 @@ export function PlaceDetailScreen({
   const confirmDelete = useCallback(() => {
     confirmAction({
       title: '장소를 지울까요?',
-      message: `${place.name} 을(를) 내 지도에서 지웁니다. 5초 안에 되돌릴 수 있어요.`,
+      message: `${place.name} 을(를) 내 지도에서 지웁니다. 이 장소로 만든 공유 링크도 함께 폐기돼요. 5초 안에 되돌릴 수 있어요.`,
       confirmLabel: '지우기',
       onConfirm: () => {
         if (onRequestDelete) {

@@ -26,10 +26,15 @@ const SHARE_EXTENSION_DISPLAY_NAME = '땅콩';
 // 이제는 빌드할 때마다 하나의 값(CI 실행 번호)을 정해 앱과 확장에 **같이** 쓴다.
 // 수동으로 정하려면 `PINMAP_IOS_BUILD_NUMBER` 를 준다. 로컬 prebuild 는 1로 남는다.
 const runNumber = Number.parseInt(String(process.env.GITHUB_RUN_NUMBER || '').trim(), 10);
+// 재실행(re-run)은 GITHUB_RUN_NUMBER 가 같고 ATTEMPT 만 올라간다. 시도 번호까지 넣어
+// 같은 실행 번호로 다시 돌려도 CFBundleVersion 이 겹치지 않게 한다(2차 점검 B2).
+const runAttempt = Number.parseInt(String(process.env.GITHUB_RUN_ATTEMPT || '').trim(), 10);
 const IOS_BUILD_NUMBER =
   envText('PINMAP_IOS_BUILD_NUMBER') ??
-  // 1000 + 실행 번호: 이미 올라간 빌드(19)보다 항상 크고 실행마다 1씩 증가한다.
-  (Number.isFinite(runNumber) && runNumber > 0 ? String(1000 + runNumber) : '1');
+  // 1000 + 실행 번호×10 + 시도 번호: 이미 올라간 빌드(19)보다 항상 크고, 실행·재실행마다 다르다.
+  (Number.isFinite(runNumber) && runNumber > 0
+    ? String(1000 + runNumber * 10 + (Number.isFinite(runAttempt) && runAttempt > 0 ? runAttempt : 0))
+    : '1');
 
 // EAS 프로필의 EXPO_PUBLIC_API_BASE_URL 을 우선 쓰고, 없으면 예전 PINMAP_API_URL 을 쓴다.
 const apiBaseUrl =
@@ -138,11 +143,12 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       ITSAppUsesNonExemptEncryption: false,
       LSApplicationQueriesSchemes: ['instagram', 'instagram-stories', 'kakaomap', 'nmap'],
       // 근처 알림(issue #12): 저장한 장소 반경에 들어오면 알려 주기 위한 위치 권한 문구.
-      // 백그라운드 근처 알림은 기기에서 처리하고, 사용자가 주변 행사를 검색할 때만 위치로 조회한다.
+      // 실제 동작과 맞춘다(2차 점검 H8): 주변 장소·발견 피드를 찾을 때 좌표를 서버로 보내지만
+      // 서버는 저장하지 않고 로그 좌표도 가린다. 근처 알림 반경 판단은 기기에서만 한다.
       NSLocationWhenInUseUsageDescription:
-        '저장한 장소나 주변 맛집·행사를 찾을 때 현재 위치를 사용해요.',
+        '주변 맛집·행사를 찾을 때 현재 위치를 땅콩 서버로 보내 검색해요. 서버에는 저장하지 않아요.',
       NSLocationAlwaysAndWhenInUseUsageDescription:
-        '앱을 쓰지 않을 때도 저장한 장소 근처에 도착하면 알려드리기 위해 위치를 사용해요. 위치는 기기에만 저장되고 서버로 전송되지 않아요.',
+        '앱을 쓰지 않을 때도 저장한 장소 근처에 도착하면 알려드리기 위해 위치를 사용해요. 근처 알림 판단은 기기에서만 하고, 주변 검색 때만 좌표를 서버로 보내며 서버에는 저장하지 않아요.',
     },
   },
   android: {
@@ -209,9 +215,9 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       {
         // iOS 권한 문구(한국어)와 배경 위치 모드(UIBackgroundModes: location).
         locationWhenInUsePermission:
-          '저장한 장소 근처에 가면 알려드리기 위해 현재 위치를 사용해요. 위치는 기기에만 저장돼요.',
+          '주변 맛집·행사를 찾을 때 현재 위치를 땅콩 서버로 보내 검색해요. 서버에는 저장하지 않아요.',
         locationAlwaysAndWhenInUsePermission:
-          '앱을 쓰지 않을 때도 저장한 장소 근처에서 알려드리기 위해 위치를 사용해요. 위치는 기기에만 저장돼요.',
+          '앱을 쓰지 않을 때도 저장한 장소 근처에서 알려드리기 위해 위치를 사용해요. 근처 알림 판단은 기기에서만 하고, 주변 검색 때만 좌표를 서버로 보내며 서버에는 저장하지 않아요.',
         isIosBackgroundLocationEnabled: true,
         isAndroidBackgroundLocationEnabled: true,
         isAndroidForegroundServiceEnabled: false,
