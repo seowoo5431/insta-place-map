@@ -1,5 +1,5 @@
 import type { ApiClient } from '../api/client';
-import type { DeleteAccountResponse } from '../api/types';
+import type { AccountLinkInput, AccountLinkSummary, DeleteAccountResponse } from '../api/types';
 import type { GoogleSignInAdapter, AppleSignInAdapter, OAuthSignInAdapter } from './authProviders';
 import type { AuthStorage, StoredSession } from './authStorage';
 import { isAuthCancelled } from './oauthRedirect';
@@ -43,6 +43,7 @@ export async function signInWithApple(
   const credential = await adapter.signIn();
   if (!credential) return null;
   const response = await api.loginApple(credential.identityToken, {
+    authorizationCode: credential.authorizationCode,
     displayName: credential.displayName,
     email: credential.email,
   });
@@ -117,6 +118,90 @@ export async function deleteAccount(api: ApiClient, storage: AuthStorage): Promi
   return result;
 }
 
+/** 게스트 장소 이어가기 결과. 새 세션과 이관 숫자를 함께 돌려준다. */
+export interface GuestLinkResult {
+  session: StoredSession;
+  linked: AccountLinkSummary;
+}
+
+async function finishLink(
+  api: ApiClient,
+  storage: AuthStorage,
+  input: AccountLinkInput,
+): Promise<GuestLinkResult> {
+  const response = await api.linkAccount({ ...input, guestToken: api.getAccessToken() });
+  const session = await storage.save(response);
+  api.setAccessToken(session.access_token);
+  return { session, linked: response.linked };
+}
+
+/**
+ * 게스트로 저장한 장소를 새 계정으로 이어 붙인다(issue: 게스트 → 로그인 연결).
+ *
+ * 로그인과 같은 어댑터를 쓰고, 성공하면 기기에는 새 계정 토큰만 남는다(게스트 토큰은 서버에서 끝난다).
+ * 사용자가 로그인 창을 닫으면 `null`.
+ */
+export async function linkWithApple(
+  api: ApiClient,
+  storage: AuthStorage,
+  adapter: AppleSignInAdapter,
+): Promise<GuestLinkResult | null> {
+  const credential = await adapter.signIn();
+  if (!credential) return null;
+  return finishLink(api, storage, {
+    provider: 'apple',
+    identityToken: credential.identityToken,
+    authorizationCode: credential.authorizationCode,
+    displayName: credential.displayName,
+    email: credential.email,
+  });
+}
+
+export async function linkWithGoogle(
+  api: ApiClient,
+  storage: AuthStorage,
+  adapter: GoogleSignInAdapter,
+): Promise<GuestLinkResult | null> {
+  const credential = await adapter.signIn();
+  if (!credential) return null;
+  return finishLink(api, storage, {
+    provider: 'google',
+    idToken: credential.idToken,
+    displayName: credential.displayName,
+    email: credential.email,
+  });
+}
+
+export async function linkWithKakao(
+  api: ApiClient,
+  storage: AuthStorage,
+  adapter: OAuthSignInAdapter,
+): Promise<GuestLinkResult | null> {
+  const credential = await adapter.signIn();
+  if (!credential) return null;
+  return finishLink(api, storage, {
+    provider: 'kakao',
+    code: credential.code,
+    state: credential.state,
+    redirectUri: credential.redirectUri,
+  });
+}
+
+export async function linkWithNaver(
+  api: ApiClient,
+  storage: AuthStorage,
+  adapter: OAuthSignInAdapter,
+): Promise<GuestLinkResult | null> {
+  const credential = await adapter.signIn();
+  if (!credential) return null;
+  return finishLink(api, storage, {
+    provider: 'naver',
+    code: credential.code,
+    state: credential.state,
+    redirectUri: credential.redirectUri,
+  });
+}
+
 /** OAuth 도중 앱이 종료됐어도 검증된 일회성 요청으로만 로그인을 마친다. */
 export async function resumeSocialSignIn(
   api: ApiClient,
@@ -147,11 +232,24 @@ export async function resumeSocialSignIn(
   return options.isCurrent?.() === false ? null : finishLogin(api, storage, response);
 }
 
+/** 이관 결과를 한 줄로. 설정 화면·로그인 화면이 그대로 보여 준다. */
+export function linkMessage(linked: AccountLinkSummary): string {
+  const parts: string[] = [];
+  if (linked.places_moved > 0) parts.push(`장소 ${linked.places_moved}곳`);
+  if (linked.places_merged > 0) parts.push(`겹친 장소 ${linked.places_merged}곳 합침`);
+  if (linked.folders_moved > 0) parts.push(`폴더 ${linked.folders_moved}개`);
+  if (linked.photos_moved > 0) parts.push(`사진 ${linked.photos_moved}장`);
+  const head = parts.length ? `${parts.join(' · ')}를 그대로 이어왔어요.` : '저장한 장소를 그대로 이어왔어요.';
+  return `${head} 이제 다른 기기에서도 로그인하면 볼 수 있어요.`;
+}
+
 /** 삭제 결과를 로그인 화면에 한 줄로 보여 주기 위한 문장. */
 export function deletionMessage(result: DeleteAccountResponse): string {
   const parts: string[] = [];
   if (result.places_deleted > 0) parts.push(`저장한 장소 ${result.places_deleted}곳`);
   if (result.collections_deleted > 0) parts.push(`공유 링크 ${result.collections_deleted}개`);
-  if (parts.length === 0) return '계정을 삭제했어요.';
-  return `계정과 함께 ${parts.join(' · ')}를 삭제했어요.`;
+  if (result.apple_revoked) parts.push('Apple 로그인 연결 해제');
+  const tail = result.apple_revoke_skipped && result.deleted ? ' Apple 쪽 연결 해제는 건너뛰었어요.' : '';
+  if (parts.length === 0) return `계정을 삭제했어요.${tail}`;
+  return `계정과 함께 ${parts.join(' · ')}를 삭제했어요.${tail}`;
 }

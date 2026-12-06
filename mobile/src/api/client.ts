@@ -1,4 +1,6 @@
 import type {
+  AccountLinkInput,
+  AccountLinkResponse,
   AddPartyPlacePayload,
   AdFreeVerifyResponse,
   AuthResponse,
@@ -46,6 +48,7 @@ import type {
   PartyPlaceResponse,
   PartyUpdateResponse,
   PartyVoteResponse,
+  PinCommentReportResponse,
   PinCommentResponse,
   PinLikeResponse,
   Place,
@@ -108,6 +111,8 @@ export interface AuthOptions {
   /** Sign in with Apple/Google이 처음 로그인 때만 주는 이름(선택). */
   displayName?: string | null;
   email?: string | null;
+  /** Sign in with Apple 의 authorizationCode. 서버가 refresh_token 으로 바꿔 계정 삭제 때 회수한다. */
+  authorizationCode?: string | null;
   signal?: AbortSignal;
 }
 
@@ -283,6 +288,8 @@ export interface ApiClient {
   ): Promise<PinCommentResponse>;
   /** 내가 쓴 코멘트(또는 내가 만든 공유 지도의 코멘트)를 지운다. */
   deleteSharedComment(slug: string, commentId: string, options?: RequestOptions): Promise<DeletePinCommentResponse>;
+  /** 남의 코멘트 신고. 같은 사람은 여러 번 눌러도 한 번만 세고, 3회면 자동으로 가린다. */
+  reportSharedComment(slug: string, commentId: string, input?: { viewerKey?: string | null }, options?: RequestOptions): Promise<PinCommentReportResponse>;
   /** 장소에 음식·분위기 사진을 붙인다(장소당 5장). */
   addPlacePhoto(placeId: string, payload: PlacePhotoUpload, options?: RequestOptions): Promise<PlacePhotosResponse>;
   deletePlacePhoto(placeId: string, photoId: string, options?: RequestOptions): Promise<PlacePhotosResponse>;
@@ -306,6 +313,8 @@ export interface ApiClient {
   loginNaver(input: SocialLoginInput, options?: RequestOptions): Promise<AuthResponse>;
   getMe(options?: RequestOptions): Promise<MeResponse>;
   deleteAccount(options?: RequestOptions): Promise<DeleteAccountResponse>;
+  /** 게스트로 저장한 장소·폴더·사진·메모·코멘트·파티를 새 로그인 계정으로 옮긴다. */
+  linkAccount(input: AccountLinkInput, options?: RequestOptions): Promise<AccountLinkResponse>;
   /** 파티(모임) 공동 지도: 내 파티 목록·만들기·초대 코드로 열기·합류. */
   /** 내 파티 목록. `theme`을 주면 서버에서 그 테마만 거른다(클라이언트 필터도 함께 쓴다). */
   listParties(options?: RequestOptions & { theme?: string | null }): Promise<PartyListResponse>;
@@ -664,6 +673,15 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         `/api/collections/${encodeURIComponent(slug)}/comments/${encodeURIComponent(commentId)}`,
         { method: 'DELETE', signal: opts?.signal },
       ),
+    reportSharedComment: (slug, commentId, input = {}, opts) =>
+      request<PinCommentReportResponse>(
+        `/api/collections/${encodeURIComponent(slug)}/comments/${encodeURIComponent(commentId)}/report`,
+        {
+          method: 'POST',
+          body: { viewer_key: input.viewerKey ?? null },
+          signal: opts?.signal,
+        },
+      ),
     addPlacePhoto: (placeId, payload, opts) =>
       request<PlacePhotosResponse>(`/api/places/${encodeURIComponent(placeId)}/photos`, {
         method: 'POST',
@@ -731,6 +749,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         method: 'POST',
         body: {
           identity_token: identityToken,
+          authorization_code: opts?.authorizationCode ?? null,
           display_name: opts?.displayName ?? null,
           email: opts?.email ?? null,
         },
@@ -773,6 +792,24 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     getMe: (opts) => request<MeResponse>('/api/auth/me', { signal: opts?.signal }),
     deleteAccount: (opts) =>
       request<DeleteAccountResponse>('/api/auth/me', { method: 'DELETE', signal: opts?.signal }),
+    linkAccount: (input, opts) =>
+      request<AccountLinkResponse>('/api/auth/link', {
+        method: 'POST',
+        body: {
+          provider: input.provider,
+          identity_token: input.identityToken ?? null,
+          id_token: input.idToken ?? null,
+          authorization_code: input.authorizationCode ?? null,
+          code: input.code ?? null,
+          state: input.state ?? null,
+          redirect_uri: input.redirectUri ?? null,
+          access_token: input.accessToken ?? null,
+          display_name: input.displayName ?? null,
+          email: input.email ?? null,
+          guest_token: input.guestToken ?? null,
+        },
+        signal: opts?.signal,
+      }),
     trackOutbound: (placeId, type, opts) =>
       request<OutboundEventResponse>(`/api/places/${encodeURIComponent(placeId)}/outbound`, {
         method: 'POST',

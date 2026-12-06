@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   FlatList,
   Image,
   StyleSheet,
@@ -17,6 +18,12 @@ import type { SharedCollection, SharedCollectionPlace, PlacePinComment } from '.
 import { categoryIcon } from '../components/PlaceCard';
 import { PressableScale } from '../components/PressableScale';
 import { hapticLight } from '../services/haptics';
+import {
+  blockAuthor,
+  clearBlockedAuthors,
+  loadBlockedAuthors,
+  visibleComments,
+} from '../services/blockedAuthors';
 import { colors, radius, spacing, typography } from '../theme';
 import { confirmAction } from '../utils/confirmAction';
 import { useAndroidBack } from '../hooks/useAndroidBack';
@@ -50,6 +57,9 @@ export function SharedMapScreen({ api, slug, viewerKey = null, onClose, onImport
   // 핀별로 busy 를 둔다. 예전에는 단일 문자열이라 한 핀이 저장 중이면 다른 핀의
   // 좋아요·코멘트가 아무 반응 없이 무시됐다.
   const [busyPins, setBusyPins] = useState<Record<string, boolean>>({});
+  // 신고·차단: 신고는 서버로, 차단(이 작성자 코멘트 숨기기)은 이 기기에만 저장한다.
+  const [blocked, setBlocked] = useState<string[]>([]);
+  const [notice, setNotice] = useState<string | null>(null);
   const setPinBusy = useCallback((placeId: string, busy: boolean) => {
     setBusyPins((current) => {
       if (busy) return { ...current, [placeId]: true };
@@ -77,6 +87,18 @@ export function SharedMapScreen({ api, slug, viewerKey = null, onClose, onImport
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void loadBlockedAuthors().then((keys) => {
+      if (!cancelled) setBlocked(keys);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const blockedSet = useMemo(() => new Set(blocked), [blocked]);
 
   const updateItem = useCallback((placeId: string, patch: Partial<SharedCollectionPlace>) => {
     setCollection((current) =>
@@ -138,6 +160,55 @@ export function SharedMapScreen({ api, slug, viewerKey = null, onClose, onImport
     },
     [api, busyPins, setPinBusy, slug, updateItem],
   );
+
+  /** 신고: 서버가 3회째에 코멘트를 가린다. 가려지면 이 화면에서도 바로 뺀다. */
+  const reportComment = useCallback(
+    async (item: SharedCollectionPlace, target: PlacePinComment) => {
+      setNotice(null);
+      try {
+        const result = await api.reportSharedComment(slug, target.id, { viewerKey });
+        hapticLight('select');
+        if (result.hidden) {
+          updateItem(item.id, { comments: item.comments.filter((entry) => entry.id !== target.id) });
+        }
+        setNotice(
+          result.hidden
+            ? '신고가 쌓여 이 코멘트를 가렸어요.'
+            : result.duplicate
+              ? '이미 신고한 코멘트예요.'
+              : '신고했어요. 신고가 쌓이면 자동으로 가려져요.',
+        );
+      } catch (err) {
+        setNotice(toUserMessage(err));
+      }
+    },
+    [api, slug, updateItem, viewerKey],
+  );
+
+  /** 차단: 이 작성자의 코멘트를 이 기기에서만 숨긴다(서버에 알리지 않는다). */
+  const hideAuthor = useCallback(async (target: PlacePinComment) => {
+    const next = await blockAuthor(target.author_key);
+    setBlocked(next);
+    hapticLight('select');
+    setNotice(`${target.author_name} 님의 코멘트를 숨겼어요. 이 기기에만 적용돼요.`);
+  }, []);
+
+  const openCommentMenu = useCallback(
+    (item: SharedCollectionPlace, target: PlacePinComment) => {
+      Alert.alert('코멘트', `"${target.body.slice(0, 60)}"`, [
+        { text: '신고하기', style: 'destructive', onPress: () => void reportComment(item, target) },
+        { text: '이 작성자 코멘트 숨기기', onPress: () => void hideAuthor(target) },
+        { text: '취소', style: 'cancel' },
+      ]);
+    },
+    [hideAuthor, reportComment],
+  );
+
+  const showBlockedAgain = useCallback(async () => {
+    await clearBlockedAuthors();
+    setBlocked([]);
+    setNotice('숨긴 작성자를 모두 다시 보여 드려요.');
+  }, []);
 
   const confirmDeleteComment = useCallback(
     (item: SharedCollectionPlace, target: PlacePinComment) => {
@@ -239,6 +310,13 @@ export function SharedMapScreen({ api, slug, viewerKey = null, onClose, onImport
                   </View>
                 ) : null}
                 {error ? <Text style={styles.errorText}>{error}</Text> : null}
+                {notice ? <Text style={styles.noticeText} accessibilityLiveRegion="polite">{notice}</Text> : null}
+                {blocked.length > 0 ? (
+                  <PressableScale accessibilityRole="button" onPress={() => void showBlockedAgain()} style={styles.blockedRow}>
+                    <Ionicons name="eye-off-outline" size={14} color={colors.inkFaint} />
+                    <Text style={styles.blockedText}>숨긴 작성자 {blocked.length}명 · 다시 보기</Text>
+                  </PressableScale>
+                ) : null}
               </View>
             }
             renderItem={({ item }) => (
@@ -246,9 +324,11 @@ export function SharedMapScreen({ api, slug, viewerKey = null, onClose, onImport
                 item={item}
                 api={api}
                 busy={Boolean(busyPins[item.id])}
+                blocked={blockedSet}
                 onLike={() => void like(item)}
                 onComment={(body) => comment(item, body)}
                 onDeleteComment={(target) => confirmDeleteComment(item, target)}
+                onCommentMenu={(target) => openCommentMenu(item, target)}
               />
             )}
             ListEmptyComponent={<Text style={styles.emptyBody}>공유된 장소가 아직 없어요.</Text>}
@@ -283,15 +363,18 @@ interface SharedPlaceRowProps {
   item: SharedCollectionPlace;
   api: ApiClient;
   busy: boolean;
+  blocked: ReadonlySet<string>;
   onLike: () => void;
   onComment: (body: string) => Promise<boolean>;
   onDeleteComment: (target: PlacePinComment) => void;
+  onCommentMenu: (target: PlacePinComment) => void;
 }
 
-function SharedPlaceRow({ item, api, busy, onLike, onComment, onDeleteComment }: SharedPlaceRowProps) {
+function SharedPlaceRow({ item, api, busy, blocked, onLike, onComment, onDeleteComment, onCommentMenu }: SharedPlaceRowProps) {
   const [composing, setComposing] = useState(false);
   const [draft, setDraft] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const comments = visibleComments(item.comments, blocked);
   const photo = primaryPhoto(item.photos);
   const menus = item.menus
     .slice(0, 2)
@@ -374,14 +457,14 @@ function SharedPlaceRow({ item, api, busy, onLike, onComment, onDeleteComment }:
           >
             <Ionicons name="chatbubble-outline" size={15} color={colors.inkFaint} />
             <Text style={styles.reactionText}>
-              {item.comments.length > 0 ? `${item.comments.length}개 코멘트` : '코멘트'}
+              {comments.length > 0 ? `${comments.length}개 코멘트` : '코멘트'}
             </Text>
           </PressableScale>
         </View>
 
-        {item.comments.length > 0 ? (
+        {comments.length > 0 ? (
           <View style={styles.comments}>
-            {item.comments.map((comment) => (
+            {comments.map((comment) => (
               <View key={comment.id} style={styles.commentRow}>
                 <Text style={styles.commentLine} numberOfLines={2}>
                   <Text style={styles.commentAuthor}>{comment.author_name}</Text>
@@ -397,7 +480,18 @@ function SharedPlaceRow({ item, api, busy, onLike, onComment, onDeleteComment }:
                   >
                     <Ionicons name="close" size={12} color={colors.inkFaint} />
                   </PressableScale>
-                ) : null}
+                ) : (
+                  <PressableScale
+                    accessibilityRole="button"
+                    accessibilityLabel={`${comment.author_name} 코멘트 신고 또는 숨기기`}
+                    accessibilityHint="신고하거나 이 작성자의 코멘트를 숨길 수 있어요"
+                    onPress={() => onCommentMenu(comment)}
+                    hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                    style={styles.commentDelete}
+                  >
+                    <Ionicons name="ellipsis-horizontal" size={12} color={colors.inkFaint} />
+                  </PressableScale>
+                )}
               </View>
             ))}
           </View>
@@ -477,6 +571,9 @@ const styles = StyleSheet.create({
   },
   importedText: { ...typography.micro, color: colors.mint, flex: 1 },
   errorText: { ...typography.micro, color: colors.danger, fontWeight: '400', marginTop: spacing.sm },
+  noticeText: { ...typography.micro, color: colors.inkSoft, fontWeight: '400', marginTop: 6, lineHeight: 16 },
+  blockedRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 6, minHeight: 30 },
+  blockedText: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
   separator: { height: 1, backgroundColor: colors.line },
   row: { flexDirection: 'row', gap: spacing.md, paddingVertical: spacing.md },
   rowMedia: { width: 52 },

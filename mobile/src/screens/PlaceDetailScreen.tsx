@@ -89,6 +89,8 @@ export function PlaceDetailScreen({
   const readOnly = place.editable === false;
   const [note, setNote] = useState(place.note ?? '');
   const [saving, setSaving] = useState(false);
+  // 도장 칩은 누르는 즉시 서버에 저장한다(기록 저장 버튼을 기다리지 않는다).
+  const [stampBusy, setStampBusy] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -187,6 +189,36 @@ export function PlaceDetailScreen({
       setSaving(false);
     }
   }, [api, note, onUpdated, place.id, place.rating, rating, saving, status, visitDate, visitNote, visitVerdict, visited, wasVisited]);
+
+  /**
+   * '다녀왔어요' 칩 원탭: 방문 상태만 바로 저장한다(적던 메모·별점은 건드리지 않는다).
+   * 성공하면 부모에 알려 지도 핀·목록도 같이 바뀌고, 실패하면 원래 상태로 되돌린다.
+   */
+  const toggleVisitedNow = useCallback(async () => {
+    if (readOnly || stampBusy || saving) return;
+    const next = !visited;
+    setVisited(next);
+    const nextDate = next ? visitDate || todayVisitDate() : '';
+    if (next && !visitDate) setVisitDate(nextDate);
+    setStampBusy(true);
+    setMessage(null);
+    try {
+      const updated = await api.updatePlace(place.id, {
+        visited: next,
+        visited_at: next ? normalizeVisitDate(nextDate) : null,
+      });
+      setVisitDate(visitDateText(updated.visited_at));
+      onUpdated(updated);
+      hapticLight(next ? 'success' : 'select');
+      setMessage(next ? '다녀왔어요 도장을 찍었어요' : '도장을 지웠어요');
+    } catch (error) {
+      setVisited(!next);
+      if (!next) setVisitDate(todayVisitDate());
+      setMessage(toUserMessage(error));
+    } finally {
+      setStampBusy(false);
+    }
+  }, [api, onUpdated, place.id, readOnly, saving, stampBusy, visitDate, visited]);
 
   /** 저장하고 바로 나가기(뒤로 가기 확인창의 '저장하고 나가기'). */
   const saveAndLeave = useCallback(async () => {
@@ -577,17 +609,17 @@ export function PlaceDetailScreen({
           <Text style={styles.sectionTitle}>내 기록</Text>
           <PressableScale
             accessibilityRole="button"
-            accessibilityState={{ selected: visited, disabled: saving || readOnly }}
-            disabled={saving || readOnly}
-            onPress={() => setVisited((current) => {
-              const next = !current;
-              // 처음 켤 때 오늘 날짜를 채워 두되, 직접 고칠 수 있다.
-              if (next && !visitDate) setVisitDate(todayVisitDate());
-              return next;
-            })}
+            accessibilityState={{ selected: visited, disabled: saving || readOnly || stampBusy, busy: stampBusy }}
+            accessibilityLabel={visited ? '다녀왔어요 도장 해제' : '다녀왔어요 도장 찍기'}
+            disabled={saving || readOnly || stampBusy}
+            onPress={() => void toggleVisitedNow()}
             style={[styles.statusChip, visited ? styles.statusChipOn : null]}
           >
-            <Text style={[styles.statusText, visited ? styles.statusTextOn : null]}>{visited ? '다녀옴' : '다녀왔어요'}</Text>
+            {stampBusy ? (
+              <ActivityIndicator size="small" color={visited ? colors.onPrimary : colors.accentDark} />
+            ) : (
+              <Text style={[styles.statusText, visited ? styles.statusTextOn : null]}>{visited ? '다녀옴' : '다녀왔어요'}</Text>
+            )}
           </PressableScale>
           {visited ? (
             <FadeView rise={3}>

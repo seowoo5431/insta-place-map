@@ -272,7 +272,7 @@ test('loginGuest·loginApple·loginGoogle: 경로와 본문', async () => {
   assert.equal(apple.calls[0]?.url, 'http://127.0.0.1:8000/api/auth/apple');
   assert.equal(
     apple.calls[0]?.init.body,
-    JSON.stringify({ identity_token: 'identity-token', display_name: '서우', email: null }),
+    JSON.stringify({ identity_token: 'identity-token', authorization_code: null, display_name: '서우', email: null }),
   );
 
   const google = clientWith(jsonResponse(auth));

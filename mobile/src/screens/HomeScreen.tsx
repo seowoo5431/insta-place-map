@@ -238,6 +238,9 @@ export function HomeScreen({
   const sheetRef = useRef<SheetMode>('min');
   const mapSearchInput = useRef<ComponentRef<typeof TextInput>>(null);
   const [preview, setPreview] = useState<Place | null>(null);
+  // 미리보기 카드의 '다녀왔어요' 원탭 도장: 누르는 즉시 서버에 저장한다.
+  const [visitBusy, setVisitBusy] = useState<string | null>(null);
+  const [visitNotice, setVisitNotice] = useState<string | null>(null);
   const focusedPreviewId = useRef<string | null>(null);
   const [symbol, setSymbol] = useState<SymbolSelection | null>(null);
   const activeSymbol = useRef<MapSymbolTap | null>(null);
@@ -624,6 +627,34 @@ export function HomeScreen({
     setPreviewClosing(false);
     setPreview(place);
   };
+
+  /**
+   * '다녀왔어요' 원탭 도장. 카드에서 한 번 누르면 바로 서버에 저장하고(다시 누르면 해제),
+   * 성공 진동과 한 줄 안내를 준다. 다음 목록 새로고침은 부모(revision)가 맡는다.
+   */
+  const toggleVisited = useCallback(async (place: Place) => {
+    if (visitBusy === place.id) return;
+    const next = !(place.visited ?? place.status === 'visited');
+    setVisitBusy(place.id);
+    setVisitNotice(null);
+    try {
+      const updated = await api.updatePlace(place.id, { visited: next });
+      setPreview(updated);
+      hapticLight(next ? 'success' : 'select');
+      setVisitNotice(next ? '다녀왔어요 도장을 찍었어요' : '도장을 지웠어요');
+      onMapPlaceSaved();
+    } catch (err) {
+      setVisitNotice(toUserMessage(err));
+    } finally {
+      setVisitBusy(null);
+    }
+  }, [api, onMapPlaceSaved, visitBusy]);
+
+  useEffect(() => {
+    if (!visitNotice) return;
+    const timer = setTimeout(() => setVisitNotice(null), 2200);
+    return () => clearTimeout(timer);
+  }, [visitNotice]);
 
   // 미리보기 카드 좌우 스와이프: 지금 지도에 뜬 저장 장소 순서로 넘긴다.
   // 넘기면 `savedPreview` 가 바뀌고, PlaceMap 이 선택 핀을 따라 카메라를 옮긴다.
@@ -1017,13 +1048,41 @@ export function HomeScreen({
               onDetail={() => onSelectPlace(savedPreview)} onFolders={() => onOpenPlaceFolders(savedPreview)} />
           ) : symbolPlace && symbol ? <MapSymbolCard api={api} place={symbolPlace} tap={symbol.tap} /> : null}
           footer={savedPreview ? (
-            (savedPreview.route_links ?? routeLinksFor(savedPreview)) ? (
-              <PressableScale accessibilityRole="button" accessibilityLabel={`${savedPreview.name} 길찾기`}
-                onPress={() => void openDirections(savedPreview)} style={styles.previewButton}>
-                <Ionicons name="navigate-outline" size={18} color={colors.onPrimary} />
-                <Text style={styles.previewButtonText}>길찾기</Text>
-              </PressableScale>
-            ) : null
+            <>
+              <View style={styles.previewFooterRow}>
+                <PressableScale
+                  accessibilityRole="button"
+                  accessibilityLabel={savedPreview.visited ?? savedPreview.status === 'visited'
+                    ? `${savedPreview.name} 다녀왔어요 도장 해제`
+                    : `${savedPreview.name} 다녀왔어요 도장 찍기`}
+                  accessibilityState={{ selected: Boolean(savedPreview.visited ?? savedPreview.status === 'visited'), busy: visitBusy === savedPreview.id }}
+                  disabled={visitBusy === savedPreview.id}
+                  onPress={() => void toggleVisited(savedPreview)}
+                  style={[styles.stampButton, (savedPreview.visited ?? savedPreview.status === 'visited') ? styles.stampButtonOn : null]}
+                >
+                  {visitBusy === savedPreview.id ? (
+                    <ActivityIndicator size="small" color={colors.accentDark} />
+                  ) : (
+                    <Ionicons
+                      name={(savedPreview.visited ?? savedPreview.status === 'visited') ? 'checkmark-circle' : 'checkmark-circle-outline'}
+                      size={18}
+                      color={(savedPreview.visited ?? savedPreview.status === 'visited') ? colors.onPrimary : colors.accentDark}
+                    />
+                  )}
+                  <Text style={[styles.stampButtonText, (savedPreview.visited ?? savedPreview.status === 'visited') ? styles.stampButtonTextOn : null]}>
+                    {(savedPreview.visited ?? savedPreview.status === 'visited') ? '다녀옴' : '다녀왔어요'}
+                  </Text>
+                </PressableScale>
+                {(savedPreview.route_links ?? routeLinksFor(savedPreview)) ? (
+                  <PressableScale accessibilityRole="button" accessibilityLabel={`${savedPreview.name} 길찾기`}
+                    onPress={() => void openDirections(savedPreview)} style={[styles.previewButton, styles.previewButtonFlex]}>
+                    <Ionicons name="navigate-outline" size={18} color={colors.onPrimary} />
+                    <Text style={styles.previewButtonText}>길찾기</Text>
+                  </PressableScale>
+                ) : null}
+              </View>
+              {visitNotice ? <Text style={styles.visitNotice} accessibilityLiveRegion="polite">{visitNotice}</Text> : null}
+            </>
           ) : symbolPlace ? (
             <>
               <Button label="내 지도에 담기" icon="bookmark-outline" fullWidth loading={symbolSaving} disabled={symbolSaving} onPress={() => void saveSymbol('map')} />
@@ -1753,6 +1812,16 @@ const styles = StyleSheet.create({
     gap: spacing.xs, minHeight: 48, borderRadius: radius.md, backgroundColor: colors.primary,
   },
   previewButtonText: { ...typography.subtitle, color: colors.onPrimary },
+  previewButtonFlex: { flex: 1 },
+  previewFooterRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  stampButton: {
+    flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
+    minHeight: 48, borderRadius: radius.md, backgroundColor: colors.accentSoft,
+  },
+  stampButtonOn: { backgroundColor: colors.accentDark },
+  stampButtonText: { ...typography.subtitle, color: colors.accentDark },
+  stampButtonTextOn: { color: colors.onPrimary },
+  visitNotice: { ...typography.micro, color: colors.inkSoft, fontWeight: '400', textAlign: 'center' },
   previewDetails: { paddingTop: spacing.xs, gap: spacing.sm },
   previewDetailRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: touchSize, paddingVertical: spacing.xs },
   previewMenus: { gap: spacing.sm, padding: spacing.md, borderRadius: radius.md, backgroundColor: colors.surfaceMuted },

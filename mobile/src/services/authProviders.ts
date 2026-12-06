@@ -25,6 +25,11 @@ import {
 
 export interface AppleCredential {
   identityToken: string;
+  /**
+   * Apple 이 준 authorizationCode. 서버가 refresh_token 으로 교환해 계정 삭제 때
+   * Apple 연결을 해제(/auth/revoke)하는 데 쓴다. 앱은 쓰지 않고 그대로 넘긴다.
+   */
+  authorizationCode: string | null;
   /** 최초 로그인에만 Apple 이 준다. 이후에는 null. */
   displayName: string | null;
   email: string | null;
@@ -95,6 +100,7 @@ export function createExpoAppleSignIn(): AppleSignInAdapter {
         requestedScopes: unknown[];
       }): Promise<{
         identityToken: string | null;
+        authorizationCode: string | null;
         email: string | null;
         fullName: { givenName: string | null; familyName: string | null; middleName?: string | null } | null;
       }>;
@@ -126,6 +132,7 @@ export function createExpoAppleSignIn(): AppleSignInAdapter {
           .join(' ');
         return {
           identityToken,
+          authorizationCode: (credential.authorizationCode ?? '').trim() || null,
           displayName: name || null,
           email: credential.email ?? null,
         };

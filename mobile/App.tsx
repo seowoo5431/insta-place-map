@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, AppState, BackHandler, Platform, StyleSheet, Text, View } from 'react-native';
+import { Alert, AppState, BackHandler, Modal, Platform, StyleSheet, Text, View } from 'react-native';
 import * as Linking from 'expo-linking';
 import { StatusBar } from 'expo-status-bar';
 import { ShareIntentProvider } from 'expo-share-intent';
@@ -52,7 +52,23 @@ import { clearPendingInvite, loadPendingInvite, savePendingInvite } from './src/
 import { parseSharedIntent } from './src/utils/shareInput';
 import { getNearbyReminderService } from './src/services/nearbyReminderNative';
 import { authSessionStorageKey, clearIosShareCredential, createAuthStorage, type AuthStorage, type StoredSession } from './src/services/authStorage';
-import { deleteAccount, deletionMessage, resumeSocialSignIn, signInWithApple, signInWithGoogle, signInWithGuest, signInWithKakao, signInWithNaver, signOut } from './src/services/authActions';
+import {
+  deleteAccount,
+  deletionMessage,
+  linkMessage,
+  linkWithApple,
+  linkWithGoogle,
+  linkWithKakao,
+  linkWithNaver,
+  resumeSocialSignIn,
+  signInWithApple,
+  signInWithGoogle,
+  signInWithGuest,
+  signInWithKakao,
+  signInWithNaver,
+  signOut,
+  type GuestLinkResult,
+} from './src/services/authActions';
 import { createExpoAppleSignIn, createGoogleOAuthSignIn, createOAuthSignIn } from './src/services/authProviders';
 import { restoreSession } from './src/services/session';
 import { createPendingOAuthStore } from './src/services/pendingOAuth';
@@ -127,7 +143,9 @@ function Root() {
   const [captureOpen, setCaptureOpen] = useState(false);
   // 계정 시트를 닫은 **뒤에** 광고 제거 시트를 연다(iOS 에서 Modal 을 같은 프레임에
   // 갈아끼우면 빈 모달 창이 남아 터치를 삼키는 문제).
-  const [afterSettings, setAfterSettings] = useState<"adFree" | "guide" | null>(null);
+  const [afterSettings, setAfterSettings] = useState<"adFree" | "guide" | "link" | null>(null);
+  // 게스트가 로그인해 저장한 장소를 이어가는 화면(설정 → 계정 이어가기).
+  const [linkLoginOpen, setLinkLoginOpen] = useState(false);
   // 공유 지도에서 비로그인 열람자를 구분하는 기기 키.
   const [viewerKey, setViewerKey] = useState<string | null>(null);
   const [remindersOpen, setRemindersOpen] = useState(false);
@@ -429,9 +447,62 @@ function Root() {
     }
   }, [api, storage]);
 
+  /** 게스트 → 로그인 이어가기가 끝났을 때: 새 계정 세션으로 바꾸고 이관 숫자를 알린다. */
+  const finishLink = useCallback((result: GuestLinkResult) => {
+    startupCurrent.current = false;
+    setAuth({ status: 'signedIn', session: result.session });
+    setAuthNotice(null);
+    setAdFree(Boolean(result.session.user.ad_free));
+    setRevision((value) => value + 1);
+    setLinkLoginOpen(false);
+    setAccountOpen(false);
+    Alert.alert('장소를 이어왔어요', linkMessage(result.linked));
+  }, []);
+
+  const handleLinkApple = useCallback(async (): Promise<string | null> => {
+    try {
+      const result = await linkWithApple(api, storage, apple);
+      if (result) finishLink(result);
+      return null;
+    } catch (error) {
+      return toUserMessage(error);
+    }
+  }, [api, apple, finishLink, storage]);
+
+  const handleLinkGoogle = useCallback(async (): Promise<string | null> => {
+    try {
+      const result = await linkWithGoogle(api, storage, google);
+      if (result) finishLink(result);
+      return null;
+    } catch (error) {
+      return toUserMessage(error);
+    }
+  }, [api, finishLink, google, storage]);
+
+  const handleLinkKakao = useCallback(async (): Promise<string | null> => {
+    try {
+      const result = await linkWithKakao(api, storage, kakao);
+      if (result) finishLink(result);
+      return null;
+    } catch (error) {
+      return toUserMessage(error);
+    }
+  }, [api, finishLink, kakao, storage]);
+
+  const handleLinkNaver = useCallback(async (): Promise<string | null> => {
+    try {
+      const result = await linkWithNaver(api, storage, naver);
+      if (result) finishLink(result);
+      return null;
+    } catch (error) {
+      return toUserMessage(error);
+    }
+  }, [api, finishLink, naver, storage]);
+
   const resetToAnonymous = useCallback((notice: string | null) => {
     startupCurrent.current = false;
     setAccountOpen(false);
+    setLinkLoginOpen(false);
     setAdFree(false);
     setSelected(null);
     setMapFocusId(null);
@@ -772,9 +843,10 @@ function Root() {
     setAfterSettings(null);
     if (afterSettings === 'adFree') setAdFreeOpen(true);
     if (afterSettings === 'guide') setGuideOpen(true);
+    if (afterSettings === 'link') setLinkLoginOpen(true);
   };
 
-  const openFromSettings = (screen: 'adFree' | 'guide') => {
+  const openFromSettings = (screen: 'adFree' | 'guide' | 'link') => {
     setAccountOpen(false);
     if (Platform.OS === 'ios') {
       setAfterSettings(screen);
@@ -783,6 +855,7 @@ function Root() {
       setTimeout(() => {
         if (screen === 'adFree') setAdFreeOpen(true);
         if (screen === 'guide') setGuideOpen(true);
+        if (screen === 'link') setLinkLoginOpen(true);
       }, 280);
     }
   };
@@ -1146,6 +1219,22 @@ function Root() {
         api={api}
         onPlaceSaved={handleSearchSaved}
       />
+      {/* 게스트 → 로그인 이어가기: 설정의 '로그인하고 내 장소 이어가기'에서 연다. */}
+      <Modal visible={linkLoginOpen} animationType="slide" onRequestClose={() => setLinkLoginOpen(false)}>
+        <LoginScreen
+          mode="link"
+          kakao={kakao}
+          naver={naver}
+          apple={apple}
+          google={google}
+          providers={meta?.auth_providers ?? publicAuth?.providers ?? null}
+          onKakao={handleLinkKakao}
+          onNaver={handleLinkNaver}
+          onApple={handleLinkApple}
+          onGoogle={handleLinkGoogle}
+          onClose={() => setLinkLoginOpen(false)}
+        />
+      </Modal>
       <AccountScreen
         visible={accountOpen}
         api={api}
@@ -1156,6 +1245,7 @@ function Root() {
         onDismiss={finishSettingsNavigation}
         onOpenAdFree={() => openFromSettings('adFree')}
         onOpenGuide={() => openFromSettings('guide')}
+        onLinkAccount={() => openFromSettings('link')}
         onEnableAnalysisAlerts={() => { void share.requestResultAlerts(); }}
         analysisAlertsEnabled={share.alertPermission === 'granted'}
         onSignOut={handleSignOut}

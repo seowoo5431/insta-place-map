@@ -3,7 +3,19 @@ import assert from 'node:assert/strict';
 
 import { createApiClient, type FetchLike, type HttpResponseLike, type RequestInitLike } from '../api/client';
 import { AUTH_SESSION_KEY, createAuthStorage, createMemorySecureStore } from './authStorage';
-import { deleteAccount, deletionMessage, signInWithApple, signInWithGoogle, signInWithGuest, signInWithKakao, signInWithNaver, signOut } from './authActions';
+import {
+  deleteAccount,
+  deletionMessage,
+  linkMessage,
+  linkWithApple,
+  linkWithKakao,
+  signInWithApple,
+  signInWithGoogle,
+  signInWithGuest,
+  signInWithKakao,
+  signInWithNaver,
+  signOut,
+} from './authActions';
 import {
   AuthFlowError,
   AuthProviderUnavailableError,
@@ -49,9 +61,16 @@ function setup(handler: (url: string, init: RequestInitLike) => HttpResponseLike
   return { api, calls, store, storage };
 }
 
-const appleAdapter = (credential: { identityToken: string; displayName: string | null; email: string | null } | null) => ({
+const appleAdapter = (
+  credential: {
+    identityToken: string;
+    authorizationCode?: string | null;
+    displayName: string | null;
+    email: string | null;
+  } | null,
+) => ({
   isAvailable: async () => true,
-  signIn: async () => credential,
+  signIn: async () => (credential ? { authorizationCode: null, ...credential } : null),
 });
 
 test('게스트 로그인: POST /api/auth/guest → 토큰을 클라이언트·키체인에 넣는다', async () => {
@@ -84,6 +103,7 @@ test('Apple 로그인: identity token·이름·이메일을 서버로 보낸다'
   assert.equal(calls[0]?.url, 'http://127.0.0.1:8000/api/auth/apple');
   assert.deepEqual(JSON.parse(calls[0]?.init.body ?? '{}'), {
     identity_token: 'apple.identity.token',
+    authorization_code: null,
     display_name: '김서우',
     email: 'me@privaterelay.appleid.com',
   });
@@ -373,4 +393,105 @@ test('카카오·네이버: 기본 실서버 HTTPS 콜백과 지정 API 주소',
   assert.equal(kakaoCredential?.redirectUri, kakaoRedirect);
   assert.equal(new URL(custom.opened[0]!).searchParams.get('redirect_uri'), 'https://example.com/api/auth/naver/callback');
   assert.equal(naverCredential?.redirectUri, 'https://example.com/api/auth/naver/callback');
+});
+
+// --------------------------------------------------------------------------- //
+// Apple authorizationCode · 게스트 → 로그인 이어가기
+// --------------------------------------------------------------------------- //
+test('Apple 로그인: authorizationCode 를 서버로 넘겨 계정 삭제 때 회수하게 한다', async () => {
+  const { api, calls, storage } = setup(() => jsonResponse({ ...loginBody(), user: { ...USER, provider: 'apple' } }));
+  await signInWithApple(
+    api,
+    storage,
+    appleAdapter({
+      identityToken: 'apple.identity.token',
+      authorizationCode: 'apple.auth.code',
+      displayName: null,
+      email: null,
+    }),
+  );
+  assert.equal(JSON.parse(calls[0]?.init.body ?? '{}').authorization_code, 'apple.auth.code');
+});
+
+test('게스트 이어가기: 현재 게스트 토큰을 함께 보내고 새 토큰으로 바꾼다', async () => {
+  const linked = {
+    places_moved: 3,
+    places_merged: 1,
+    folders_moved: 2,
+    photos_moved: 0,
+    comments_moved: 0,
+    parties_moved: 0,
+    shared_maps_moved: 0,
+    likes_moved: 0,
+  };
+  const { api, calls, store, storage } = setup((url) => {
+    if (url.endsWith('/api/auth/link')) {
+      return jsonResponse({
+        ...loginBody(),
+        access_token: 'new.jwt.token',
+        user: { ...USER, id: 'u_2', provider: 'apple' },
+        linked,
+        guest_user_id: 'u_1',
+      });
+    }
+    return jsonResponse(loginBody());
+  });
+  await signInWithGuest(api, storage);
+  assert.equal(api.getAccessToken(), 'jwt.token.value');
+
+  const result = await linkWithApple(
+    api,
+    storage,
+    appleAdapter({
+      identityToken: 'apple.identity.token',
+      authorizationCode: 'apple.auth.code',
+      displayName: '김서우',
+      email: null,
+    }),
+  );
+  assert.ok(result);
+  const linkCall = calls.find((call) => call.url.endsWith('/api/auth/link'));
+  assert.ok(linkCall);
+  const body = JSON.parse(linkCall?.init.body ?? '{}');
+  assert.equal(body.provider, 'apple');
+  assert.equal(body.identity_token, 'apple.identity.token');
+  assert.equal(body.authorization_code, 'apple.auth.code');
+  assert.equal(body.guest_token, 'jwt.token.value');
+
+  assert.equal(result?.session.access_token, 'new.jwt.token');
+  assert.equal(api.getAccessToken(), 'new.jwt.token');
+  assert.equal(result?.linked.places_moved, 3);
+  assert.match(store.dump()[AUTH_SESSION_KEY] ?? '', /new\.jwt\.token/);
+  assert.match(linkMessage(linked), /장소 3곳/);
+});
+
+test('게스트 이어가기: 사용자가 창을 닫으면 요청 없이 null', async () => {
+  const { api, calls, storage } = setup();
+  assert.equal(await linkWithApple(api, storage, appleAdapter(null)), null);
+  assert.equal(calls.length, 0);
+});
+
+test('게스트 이어가기: 카카오 인가 코드를 그대로 보낸다', async () => {
+  const { api, calls, storage } = setup(() => jsonResponse({
+    ...loginBody(),
+    user: { ...USER, id: 'u_3', provider: 'kakao' },
+    linked: {
+      places_moved: 0, places_merged: 0, folders_moved: 0, photos_moved: 0,
+      comments_moved: 0, parties_moved: 0, shared_maps_moved: 0, likes_moved: 0,
+    },
+    guest_user_id: 'u_1',
+  }));
+  const kakao = { isAvailable: () => true, signIn: async () => ({ provider: 'kakao' as const, code: 'kakao-code', state: 'state-1', redirectUri: 'pinmap://auth/kakao' }) };
+  const result = await linkWithKakao(api, storage, kakao);
+  assert.ok(result);
+  const body = JSON.parse(calls[0]?.init.body ?? '{}');
+  assert.equal(body.provider, 'kakao');
+  assert.equal(body.code, 'kakao-code');
+  assert.equal(body.state, 'state-1');
+  assert.equal(body.redirect_uri, 'pinmap://auth/kakao');
+});
+
+test('계정 삭제 문구: Apple 연결 해제 여부를 알려 준다', () => {
+  assert.match(deletionMessage({ deleted: true, user_id: 'u', places_deleted: 0, collections_deleted: 0, users_deleted: 1, apple_revoked: true }), /Apple 로그인 연결 해제/);
+  assert.match(deletionMessage({ deleted: true, user_id: 'u', places_deleted: 0, collections_deleted: 0, users_deleted: 1, apple_revoke_skipped: true }), /건너뛰었어요/);
 });

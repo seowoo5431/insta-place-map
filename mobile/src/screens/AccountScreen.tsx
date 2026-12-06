@@ -49,6 +49,8 @@ export interface AccountScreenProps {
   /** iOS Modal 이 완전히 닫힌 뒤(계정 → 광고 제거 시트로 한 박자 늦게 넘길 때). */
   onDismiss?: () => void;
   onSignOut: () => Promise<void>;
+  /** 게스트일 때: 로그인하고 지금까지 담은 장소를 그 계정으로 옮긴다. */
+  onLinkAccount?: () => void;
   /** 확인 후 삭제. 성공하면 `null`, 실패하면 화면에 보여 줄 메시지. */
   onDeleteAccount: () => Promise<string | null>;
   /** 서버에서 읽은 최신 계정 정보(광고 제거 등 앱 상태를 맞출 때). */
@@ -78,6 +80,7 @@ export function AccountScreen({
   onSignOut,
   onDeleteAccount,
   onUserLoaded,
+  onLinkAccount,
 }: AccountScreenProps) {
   const insets = useSafeAreaInsets();
   const motion = useMotionSettings();
@@ -293,6 +296,26 @@ export function AccountScreen({
                 </View>
               )}
             </View>
+
+            {currentUser?.provider === 'guest' && onLinkAccount ? (
+              <View style={styles.groupWrap}>
+                <Text style={styles.groupTitle}>계정 이어가기</Text>
+                <View style={styles.group}>
+                  <SettingsRow
+                    icon="log-in-outline"
+                    title="로그인하고 내 장소 이어가기"
+                    value="그대로 옮겨요"
+                    chevron
+                    onPress={onLinkAccount}
+                    disabled={busy}
+                  />
+                </View>
+                <Text style={styles.groupFootnote}>
+                  지금 담은 장소·폴더·사진·메모·다녀온 기록이 로그인 계정으로 그대로 옮겨져요. 옮긴 뒤에는 다른
+                  기기에서도 같은 지도를 볼 수 있어요.
+                </Text>
+              </View>
+            ) : null}
 
             {stats ? (
               <View style={styles.groupWrap}>

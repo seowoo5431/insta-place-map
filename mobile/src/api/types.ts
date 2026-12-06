@@ -570,6 +570,10 @@ export interface MeResponse {
 export interface DeleteAccountResponse {
   deleted: boolean;
   user_id: string;
+  /** Apple 계정이면 refresh_token 회수(/auth/revoke)까지 했는지. */
+  apple_revoked?: boolean;
+  /** 회수할 토큰이나 서버 키가 없어 건너뛰었는지. */
+  apple_revoke_skipped?: boolean;
   places_deleted: number;
   /** 계정과 함께 폐기된 공유 링크 수. */
   collections_deleted: number;
@@ -701,9 +705,56 @@ export interface PlacePinComment {
   place_id: string;
   body: string;
   author_name: string;
+  /** 작성자를 가리키는 익명 키(계정·닉네임 해시). '이 작성자 코멘트 숨기기'에 쓴다. */
+  author_key: string;
   created_at: string;
+  /** 신고가 쌓여 가려진 코멘트인지(내 글은 내 화면에 남는다). */
+  hidden?: boolean;
   /** 내가 쓴 코멘트인지(로그인한 경우에만 판별된다). */
   mine: boolean;
+}
+
+/** 코멘트 신고 결과. 같은 사람은 여러 번 눌러도 한 번만 센다. */
+export interface PinCommentReportResponse {
+  reported: boolean;
+  comment_id: string;
+  report_count: number;
+  hidden: boolean;
+  duplicate: boolean;
+}
+
+/** 게스트 → 로그인 계정 이관 결과(장소·폴더·사진·코멘트·파티). */
+export interface AccountLinkSummary {
+  places_moved: number;
+  places_merged: number;
+  folders_moved: number;
+  photos_moved: number;
+  comments_moved: number;
+  parties_moved: number;
+  shared_maps_moved: number;
+  likes_moved: number;
+}
+
+/** `POST /api/auth/link` 응답: 새 계정 토큰 + 이관 결과. */
+export interface AccountLinkResponse extends AuthResponse {
+  linked: AccountLinkSummary;
+  guest_user_id: string;
+}
+
+/** 게스트 장소를 이어갈 새 계정의 자격 증명. 방식은 로그인과 같다. */
+export interface AccountLinkInput {
+  provider: 'apple' | 'google' | 'kakao' | 'naver';
+  identityToken?: string | null;
+  idToken?: string | null;
+  authorizationCode?: string | null;
+  code?: string | null;
+  state?: string | null;
+  redirectUri?: string | null;
+  accessToken?: string | null;
+  displayName?: string | null;
+  email?: string | null;
+  /** 현재 게스트 토큰(Authorization 헤더가 없을 때). */
+  guestToken?: string | null;
 }
 
 export interface PinLikeResponse {

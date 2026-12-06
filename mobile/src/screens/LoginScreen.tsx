@@ -23,7 +23,8 @@ export interface LoginScreenProps {
   onNaver: () => Promise<string | null>;
   onApple: () => Promise<string | null>;
   onGoogle: () => Promise<string | null>;
-  onGuest: () => Promise<string | null>;
+  /** 둘러보기(게스트). 이어가기 모드에서는 쓰지 않는다. */
+  onGuest?: () => Promise<string | null>;
   /** 로그인 창이 뜨기 전에 버튼을 보여 줄지 판단한다. */
   kakao?: OAuthSignInAdapter | null;
   naver?: OAuthSignInAdapter | null;
@@ -33,6 +34,13 @@ export interface LoginScreenProps {
   providers?: AuthProviders | null;
   /** 만료·삭제 안내처럼 위쪽에 한 줄로 보여 줄 문장. */
   notice?: string | null;
+  /**
+   * `link`: 이미 게스트로 쓰던 사람이 로그인해 저장한 장소를 이어가는 화면.
+   * 둘러보기 버튼을 숨기고, 닫기(X)와 이어가기 문구를 쓴다.
+   */
+  mode?: 'signIn' | 'link';
+  /** 링크 모드에서 위쪽 X. 없으면 닫기 버튼을 그리지 않는다. */
+  onClose?: () => void;
 }
 
 type Busy = 'kakao' | 'naver' | 'apple' | 'google' | 'guest' | null;
@@ -75,7 +83,11 @@ export function LoginScreen({
   google = null,
   providers = null,
   notice = null,
+  mode = 'signIn',
+  onClose,
 }: LoginScreenProps) {
+  const linking = mode === 'link';
+  const startWord = linking ? '이어가기' : '시작하기';
   const insets = useSafeAreaInsets();
   const [busy, setBusy] = useState<Busy>(null);
   const [error, setError] = useState<string | null>(null);
@@ -161,8 +173,18 @@ export function LoginScreen({
   return (
     <View style={[styles.screen, { paddingTop: insets.top + spacing.xl }]}>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        {linking && onClose ? (
+          <View style={styles.linkHeader}>
+            <PressableScale accessibilityRole="button" accessibilityLabel="로그인하지 않고 돌아가기" onPress={onClose} style={styles.closeButton}>
+              <Ionicons name="close" size={22} color={colors.inkSoft} />
+            </PressableScale>
+          </View>
+        ) : null}
         <View style={styles.hero}>
-          <Text accessibilityRole="header" style={styles.title}>땅콩</Text>
+          <Text accessibilityRole="header" style={styles.title}>{linking ? '내 장소 이어가기' : '땅콩'}</Text>
+          {linking ? (
+            <Text style={styles.linkHint}>게스트로 담은 장소·폴더·사진이 로그인 계정으로 그대로 옮겨져요.</Text>
+          ) : null}
         </View>
 
         {notice ? (
@@ -173,8 +195,10 @@ export function LoginScreen({
         ) : null}
 
         <View style={styles.quickHead}>
-          <Text style={styles.quickTitle}>1초 만에 시작하기</Text>
-          <Text style={styles.quickHint}>닉네임·약관 화면 없이 바로 지도로 들어가요</Text>
+          <Text style={styles.quickTitle}>{linking ? '로그인하고 이어가기' : '1초 만에 시작하기'}</Text>
+          <Text style={styles.quickHint}>
+            {linking ? '지금 쓰던 지도가 그대로 남아요' : '닉네임·약관 화면 없이 바로 지도로 들어가요'}
+          </Text>
         </View>
 
         <View style={styles.actions}>
@@ -191,7 +215,7 @@ export function LoginScreen({
             ) : (
               <>
                 <ProviderMark provider="kakao" />
-                <Text style={styles.kakaoText}>카카오로 시작하기</Text>
+                <Text style={styles.kakaoText}>{`카카오로 ${startWord}`}</Text>
               </>
             )}
           </PressableScale> : null}
@@ -209,7 +233,7 @@ export function LoginScreen({
             ) : (
               <>
                 <ProviderMark provider="naver" />
-                <Text style={styles.naverText}>네이버로 시작하기</Text>
+                <Text style={styles.naverText}>{`네이버로 ${startWord}`}</Text>
               </>
             )}
           </PressableScale> : null}
@@ -228,7 +252,7 @@ export function LoginScreen({
               ) : (
                 <>
                   <ProviderMark provider="apple" />
-                  <Text style={styles.appleText}>Apple로 로그인</Text>
+                  <Text style={styles.appleText}>{linking ? 'Apple로 이어가기' : 'Apple로 로그인'}</Text>
                 </>
               )}
             </PressableScale>
@@ -247,7 +271,7 @@ export function LoginScreen({
             ) : (
               <>
                 <ProviderMark provider="google" />
-                <Text style={styles.googleText}>Google로 로그인</Text>
+                <Text style={styles.googleText}>{linking ? 'Google로 이어가기' : 'Google로 로그인'}</Text>
               </>
             )}
           </PressableScale> : null}
@@ -259,24 +283,28 @@ export function LoginScreen({
           </View>
         ) : null}
 
-        <PressableScale
-          accessibilityRole="button"
-          accessibilityLabel="로그인 없이 1초 만에 시작하기"
-          accessibilityState={{ busy: busy === 'guest', disabled: busy !== null }}
-          disabled={busy !== null}
-          onPress={() => void run('guest', onGuest)}
-          style={[styles.guestButton, busy ? styles.inactive : null]}
-        >
-          {busy === 'guest' ? (
-            <ActivityIndicator size="small" color={colors.onPrimary} />
-          ) : (
-            <>
-              <Text style={styles.guestText}>로그인 없이 1초 만에 시작</Text>
-              <Ionicons name="arrow-forward" size={16} color={colors.onPrimary} />
-            </>
-          )}
-        </PressableScale>
-        <Text style={styles.guestHint}>게스트로도 저장·공유·파티가 모두 돼요. 나중에 로그인하면 그대로 이어져요.</Text>
+        {!linking && onGuest ? (
+          <>
+            <PressableScale
+              accessibilityRole="button"
+              accessibilityLabel="로그인 없이 1초 만에 시작하기"
+              accessibilityState={{ busy: busy === 'guest', disabled: busy !== null }}
+              disabled={busy !== null}
+              onPress={() => void run('guest', onGuest)}
+              style={[styles.guestButton, busy ? styles.inactive : null]}
+            >
+              {busy === 'guest' ? (
+                <ActivityIndicator size="small" color={colors.onPrimary} />
+              ) : (
+                <>
+                  <Text style={styles.guestText}>로그인 없이 1초 만에 시작</Text>
+                  <Ionicons name="arrow-forward" size={16} color={colors.onPrimary} />
+                </>
+              )}
+            </PressableScale>
+            <Text style={styles.guestHint}>게스트로도 저장·공유·파티가 모두 돼요. 나중에 로그인하면 그대로 이어져요.</Text>
+          </>
+        ) : null}
 
         <View style={styles.footer}>
           <Text style={styles.footerText}>계속하면 이용약관과 개인정보 처리방침에 동의하는 것으로 봐요.</Text>
@@ -295,6 +323,9 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.xl,
     gap: spacing.lg,
   },
+  linkHeader: { flexDirection: 'row', justifyContent: 'flex-end', paddingTop: spacing.md },
+  closeButton: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  linkHint: { ...typography.small, color: colors.inkSoft, textAlign: 'center', marginTop: 6, lineHeight: 20 },
   hero: { alignItems: 'center', paddingTop: spacing.xl, paddingBottom: spacing.md },
   title: { ...typography.display, fontSize: 30, color: colors.ink, letterSpacing: -1 },
   quickHead: { alignItems: 'center', gap: 2 },
