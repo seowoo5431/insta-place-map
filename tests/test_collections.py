@@ -209,6 +209,25 @@ def test_share_page_has_open_graph_meta(client, login, bearer):
     assert "owner_id" not in html and "us_" not in html
 
 
+def test_share_page_tells_viewer_when_host_added_places(client, login, bearer):
+    """링크만 받은 사람도 '호스트가 N곳 더 담았어요'로 갱신을 안다(#13)."""
+    headers = bearer(login("apple", "fresh")["access_token"])
+    _save(client, headers, name="성수 카페")
+    body = _share(client, headers, title="갱신되는 코스").json()
+
+    html = client.get(f"/m/{body['slug']}").text
+    assert 'id="freshNote"' in html
+    assert "호스트가 " in html and "곳을 더 담았어요" in html
+    # 지난 방문 때 본 장소 id와 비교한다(기기 저장소, 계정 정보 없음).
+    assert "ttangkong.share." in html and "localStorage" in html
+    # 앱이 없는 방문자는 웹 전용 게스트 담기를 쓴다(#13).
+    assert "/web-clone" in html and "webToken" in html
+    assert "30000" in html, "열어 둔 동안에도 갱신을 확인해야 한다"
+    # 방문 기록은 브라우저에만 둔다(서버로 id 목록을 보내지 않는 GET).
+    assert "/api/collections/' + encodeURIComponent(slug)" in html
+    assert "us_" not in html
+
+
 def test_missing_and_revoked_links_return_404(client, login, bearer):
     assert client.get("/api/collections/zzzzzzzz").status_code == 404
     missing_page = client.get("/m/zzzzzzzz")

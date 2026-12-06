@@ -73,6 +73,7 @@ CREATE TABLE IF NOT EXISTS places (
     region              TEXT,
     address             TEXT,
     category            TEXT NOT NULL DEFAULT '기타',
+    sub_category        TEXT,
     menus               TEXT NOT NULL DEFAULT '[]',
     summary             TEXT,
     ai_summary          TEXT,
@@ -274,6 +275,8 @@ COLUMN_MIGRATIONS: dict[str, str] = {
     "canonical_place_key": "TEXT",
     # AI 핵심 요약(Central Save): `{"headline": …, "bullets": […]}` JSON 한 덩이를 그대로 둔다.
     "ai_summary": "TEXT",
+    # 세부 업종(베이커리·브런치·전시·팝업 등). 카테고리 5종 아래의 칩 필터에 쓴다.
+    "sub_category": "TEXT",
 }
 
 # 파티 표에 나중에 추가된 컬럼(테마: 데이트·친구·가족·회사·여행·기타).
@@ -337,6 +340,7 @@ CREATE TABLE IF NOT EXISTS places (
     region              TEXT,
     address             TEXT,
     category            TEXT NOT NULL DEFAULT '기타',
+    sub_category        TEXT,
     menus               TEXT NOT NULL DEFAULT '[]',
     summary             TEXT,
     ai_summary          TEXT,
@@ -1429,6 +1433,7 @@ def _insert(conn: Connection, data: dict[str, Any], commit: bool = True) -> dict
         "region": data.get("region"),
         "address": data.get("address"),
         "category": normalize_category(data.get("category")),
+        "sub_category": (str(data.get("sub_category")).strip()[:40] or None) if data.get("sub_category") else None,
         "menus": _dump(data.get("menus")),
         "summary": data.get("summary"),
         "ai_summary": _dump_json(data.get("ai_summary")),
@@ -1452,10 +1457,10 @@ def _insert(conn: Connection, data: dict[str, Any], commit: bool = True) -> dict
     }
     conn.execute(
         """
-        INSERT INTO places (id, owner_id, canonical_place_key, name, region, address, category, menus,
+        INSERT INTO places (id, owner_id, canonical_place_key, name, region, address, category, sub_category, menus,
                             summary, ai_summary, tags, note, rating, status, visited, visited_at, lat, lng, coord_accuracy,
                             source_url, source_photo_url, source_text, station, source_platform, is_sample, created_at, updated_at)
-        VALUES (:id, :owner_id, :canonical_place_key, :name, :region, :address, :category, :menus,
+        VALUES (:id, :owner_id, :canonical_place_key, :name, :region, :address, :category, :sub_category, :menus,
                 :summary, :ai_summary, :tags, :note, :rating, :status, :visited, :visited_at, :lat, :lng, :coord_accuracy,
                 :source_url, :source_photo_url, :source_text, :station, :source_platform, :is_sample, :created_at, :updated_at)
         """,
@@ -1467,18 +1472,19 @@ def _insert(conn: Connection, data: dict[str, Any], commit: bool = True) -> dict
     return _row_to_place(row)
 
 
-def list_places(
+def _places_where(
+    *,
     tag: str | None = None,
     status: str | None = None,
     category: str | None = None,
+    sub_category: str | None = None,
     region: str | None = None,
     q: str | None = None,
-    sort: str = "recent",
-    limit: int | None = 200,
     owner_id: str | None = None,
     include_samples: bool = True,
-    offset: int = 0,
-) -> list[dict[str, Any]]:
+    bbox: tuple[float, float, float, float] | None = None,
+) -> tuple[list[str], list[Any]]:
+    """목록·개수 조회가 함께 쓰는 WHERE 절(`list_places`·`count_places`)."""
     where: list[str] = []
     params: list[Any] = []
     owner_clause, owner_params = _owner_where(owner_id)
@@ -1498,14 +1504,43 @@ def list_places(
     if category:
         where.append("category = ?")
         params.append(category)
+    if sub_category:
+        where.append("sub_category = ?")
+        params.append(sub_category)
+    if bbox:
+        # 지도에 지금 보이는 영역(이 지역 재검색, #6). 남서·북동 모서리 순서로 받는다.
+        south, west, north, east = bbox
+        where.append("lat IS NOT NULL AND lng IS NOT NULL AND lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?")
+        params.extend((south, north, west, east))
     if q:
         # 동네와 메뉴처럼 서로 다른 항목에 있는 단어도 같은 장소에서 함께 찾는다.
-        fields = ("name", "region", "address", "note", "summary", "ai_summary", "tags", "source_url", "menus", "category", "station")
+        fields = ("name", "region", "address", "note", "summary", "ai_summary", "tags", "source_url", "menus", "category", "sub_category", "station")
         clause = "(" + " OR ".join(f"LOWER({field}) LIKE ? ESCAPE '!'" for field in fields) + ")"
         for word in dict.fromkeys(q.lower().split(maxsplit=15)):
             where.append(clause)
             escaped = word.replace("!", "!!").replace("%", "!%").replace("_", "!_")
             params.extend([f"%{escaped}%"] * len(fields))
+    return where, params
+
+
+def list_places(
+    tag: str | None = None,
+    status: str | None = None,
+    category: str | None = None,
+    sub_category: str | None = None,
+    region: str | None = None,
+    q: str | None = None,
+    sort: str = "recent",
+    limit: int | None = 200,
+    owner_id: str | None = None,
+    include_samples: bool = True,
+    offset: int = 0,
+    bbox: tuple[float, float, float, float] | None = None,
+) -> list[dict[str, Any]]:
+    where, params = _places_where(
+        tag=tag, status=status, category=category, sub_category=sub_category,
+        region=region, q=q, owner_id=owner_id, include_samples=include_samples, bbox=bbox,
+    )
 
     order = {
         "rating": "rating DESC, created_at DESC",
@@ -1527,8 +1562,19 @@ def list_places(
     return [_row_to_place(row) for row in rows]
 
 
+_COUNT_FILTERS = ("tag", "status", "category", "sub_category", "region", "q", "owner_id", "include_samples", "bbox")
+
+
 def count_places(**filters: Any) -> int:
-    return len(list_places(**filters, limit=10_000))
+    """같은 필터의 전체 개수(페이지와 별개). `sort`·`limit`·`offset`은 무시한다."""
+    picked = {key: filters[key] for key in _COUNT_FILTERS if key in filters}
+    where, params = _places_where(**picked)
+    sql = "SELECT COUNT(*) AS n FROM places"
+    if where:
+        sql += " WHERE " + " AND ".join(where)
+    with get_conn() as conn:
+        row = conn.execute(sql, params).fetchone()
+    return int(row["n"] if row is not None else 0)
 
 
 def get_place(place_id: str, owner_id: str | None = None) -> dict[str, Any] | None:
@@ -1705,7 +1751,7 @@ def save_source_photo(place_id: str, owner_id: str | None, source_url: str, phot
 
 def update_place(place_id: str, changes: dict[str, Any], owner_id: str | None = None) -> dict[str, Any] | None:
     allowed = {
-        "name", "region", "address", "category", "menus", "summary", "ai_summary", "tags",
+        "name", "region", "address", "category", "sub_category", "menus", "summary", "ai_summary", "tags",
         "note", "rating", "status", "lat", "lng", "coord_accuracy", "source_url", "station",
         "source_platform", "visited", "visited_at", "visit_verdict", "visit_note",
     }

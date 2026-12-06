@@ -30,7 +30,7 @@ Content-Type: `application/json; charset=utf-8`
 | 404 | `share_not_found` | 공유 링크(`slug`)가 없거나 폐기됨 · 남의 공유를 지우려 함 |
 | 400 | `empty_collection` | 공유할 장소가 없음(저장한 곳이 없거나 필터 결과가 빔) |
 | 422 | `invalid_request` | 스키마 검증 실패(필드명·이유 포함) |
-| 429 | `rate_limited` | 사용자별 장소 검색 한도(기본 분당 5회) 또는 서버 전체 한도 초과. `Retry-After` 헤더(초) 포함 |
+| 429 | `rate_limited` | 사용자별 장소 검색 한도(기본 분당 20회) 또는 서버 전체 한도 초과. `Retry-After` 헤더(초) 포함 |
 | 405/500 | `http_error` / `ui_missing` | 그 외 |
 
 ---
@@ -112,6 +112,7 @@ Content-Type: `application/json; charset=utf-8`
   없으면 `null`. 외부 LLM 키가 없는 오프라인 환경에서도 규칙·패턴으로 같은 모양을 만든다.
 - `distance_m`·`distance_label`은 `GET /api/places?sort=near` 응답에만 붙는다(그 외에는 없다).
 - `coord_accuracy` ∈ `exact`(프로바이더가 찾은 상호 단위 좌표) | `approx`(동네 중심) | `manual`(사용자 보정)
+- `sub_category`는 세부 업종(베이커리·브런치·전시·팝업 등, 선택). 지도 칩 필터에 쓴다.
 - `station`은 캡션에서 찾은 가까운 역(선택). 예: `2호선 성수역 3번 출구`
 - `has_coords`, `coord_label`은 서버가 붙여 주는 파생 필드
 - `route_links`는 카카오맵·네이버지도·티맵 길찾기 링크(issue #13)다. 좌표가 없으면 `null`이다.
@@ -181,7 +182,11 @@ UI가 필터·태그·기분 칩을 그릴 때 쓰는 메타데이터.
 | `tag` | – | 태그 하나. `전체`/생략이면 전체 |
 | `status` | – | `before` \| `visited` |
 | `category` | – | 카테고리 |
-| `q` | – | 이름·동네·주소·한줄 메모·소개·AI 요약·태그·원본 링크·메뉴·업종·역 이름을 검색. 공백으로 나눈 단어가 같은 장소의 서로 다른 항목에 있어도 찾는다. |
+| `sub_category` | – | 세부 업종(베이커리·브런치·전시·팝업 등). 지도에서 찍어 저장하면 제공처 분류의 마지막 칸, 링크 분석에서는 `category_detail`을 쓴다. |
+| `region` | – | 동네(성수동 등). 지도 칩 필터에 쓴다. |
+| `bbox` | – | 지도 보이는 영역 `서,남,동,북`(경도·위도). 이 지역 재검색. 범위가 어긋나면 `400 invalid_bbox`. |
+| `count_only` | `false` | `true`면 `items`는 빈 배열이고 `matched`·`region_label`만 준다(지도 배지). |
+| `q` | – | 이름·동네·주소·한줄 메모·소개·AI 요약·태그·원본 링크·메뉴·업종·세부 업종·역 이름을 검색. 공백으로 나눈 단어가 같은 장소의 서로 다른 항목에 있어도 찾는다. |
 | `sort` | `recent` | `recent` \| `rating` \| `name` \| `near`(가까운 순) |
 | `lat`·`lng` | – | `sort=near`일 때 필수. 현재 위치 또는 지도 중심 좌표(계산에만 쓰고 저장·응답에 넣지 않는다) |
 | `limit` | 200 | 1~500 |
@@ -196,10 +201,18 @@ curl "http://127.0.0.1:8000/api/places?sort=near&lat=37.5445&lng=127.0557"
 `lat`·`lng`가 없으면 `400 no_location`.
 
 ```json
-{ "items": [ /* Place */ ], "total": 3, "filters": { "tag": "데이트", "status": null, "category": null, "q": null, "sort": "rating" } }
+{ "items": [ /* Place */ ], "total": 3, "matched": 12, "region_label": "성수동", "filters": { "tag": "데이트", "status": null, "category": null, "sub_category": null, "region": null, "q": null, "sort": "rating" } }
 ```
 
+`matched`는 페이지와 무관한 전체 개수다(지도 배지 "성수동 12곳"). `region_label`은 `bbox` 안 장소들의 가장 흔한 동네이고, `bbox`가 없으면 `null`이다.
+
 `offset`을 보낸 요청에만 `next_offset`이 붙는다. 같은 필터와 정렬로 다음 위치를 요청한다. 마지막 페이지에서는 `null`이다. `total`은 해당 응답에 포함된 항목 수다.
+
+### 새 엔드포인트(2단계)
+
+- `POST /api/places/hours` — `{"place_ids": [...]}`(최대 60). 여러 곳의 영업시간을 한 번에 준다("지금 영업 중" 필터). 6시간 캐시를 재사용하고, Google 키가 없으면 `{"available": false, "items": {}}`. 내 장소만 조회한다.
+- `POST /api/places/batch-delete` — `{"place_ids": [...]}`(최대 200). 내 장소만 지우고 `{"deleted": [...], "missing": [...], "count": n}`을 준다(다중 선택 삭제).
+- `POST /api/collections/{slug}/web-clone` — 앱을 설치하지 않은 사람이 공유 링크에서 통째로 담는다. 토큰 없이 부르면 그 방문자만의 게스트 계정을 만들어 담고 `access_token`을 준다(브라우저 localStorage에 보관, 다음부터는 `/clone`을 그 토큰으로). IP당 분당 6회까지만 새 게스트를 만든다.
 
 ## 4. `POST /api/places` → 201
 
@@ -427,7 +440,7 @@ curl "http://127.0.0.1:8000/api/places/search?q=성수동%20어니언%20성수&l
 ③ 상호 좌표(`exact`)가 동네 중심(`approx`)보다 위 순서다. 그래서 `lat`·`lng`를 주면
 같은 이름의 지점이 여럿일 때 지금 보고 있는 지도에 가까운 지점이 위로 온다.
 
-- 한도는 **사용자별로 따로** 센다(로그인·게스트 `owner_id`, 로그인 전에는 클라이언트 IP). 기본 분당 5회
+- 한도는 **사용자별로 따로** 센다(로그인·게스트 `owner_id`, 로그인 전에는 클라이언트 IP). 기본 분당 20회
   (`PLACE_SEARCH_RATE_LIMIT`), 넘으면 `429 rate_limited`와 `Retry-After`. 한 사람이 다 써도 다른 사람은 그대로 쓴다.
 - 서버 전체에는 훨씬 여유 있는 별도 한도(사용자 한도의 40배, 최소 120)를 둔다. 넘으면 같은 429지만
   문구가 `지금 접속이 많아요…`다. 외부 API 키 고갈을 막는 마지막 울타리다.
@@ -555,7 +568,7 @@ curl "http://127.0.0.1:8000/api/recommendations?mood=sweet&limit=2"
 | `KAKAO_REST_API_KEY` | – | 카카오 developers REST API 키. `Authorization: KakaoAK …`로만 서버가 사용 |
 | `NAVER_CLIENT_ID` / `NAVER_CLIENT_SECRET` | – | 네이버 developers 지역 검색 키 |
 | `GEOCODE_CACHE_TTL` | `604800` | 지오코딩 캐시 TTL(초). `0`이면 캐시 비활성 |
-| `PLACE_SEARCH_RATE_LIMIT` | `5` | 사용자별 `/api/places/search` 분당 한도 |
+| `PLACE_SEARCH_RATE_LIMIT` | `20` | 사용자별 `/api/places/search` 분당 한도(2단계에서 5 → 20) |
 | `PLACE_SEARCH_GLOBAL_RATE_LIMIT` | 한도의 40배(최소 120) | 서버 전체 한도(외부 API 보호용 별도 버킷, 버킷별) |
 | `PLACE_SEARCH_RATE_WINDOW` | `60` | 한도 창(초) |
 | `GEOCODE_NOMINATIM` | `1` | `0`이면 Nominatim을 체인에서 제외 |

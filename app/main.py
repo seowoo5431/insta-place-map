@@ -54,6 +54,8 @@ from .models import (
     PlaceAnalysisJobCreate,
     PlaceAnalysisJobRetry,
     PlaceCreate,
+    PlaceIdsBulkRequest,
+    PlaceIdsRequest,
     PlacePhotoCreate,
     PlaceUpdate,
     QuickLoginRequest,
@@ -694,25 +696,87 @@ def apple_account_notifications(payload: dict[str, Any]) -> dict[str, Any]:
 # --------------------------------------------------------------------------- #
 # 장소 CRUD (소유자 범위)
 # --------------------------------------------------------------------------- #
+def _parse_bbox(raw: str | None) -> tuple[float, float, float, float] | None:
+    """`서,남,동,북`(경도·위도) 문자열 → `(남, 서, 북, 동)`. 값이 없으면 None."""
+    text = (raw or "").strip()
+    if not text:
+        return None
+    try:
+        parts = [float(value) for value in text.split(",")]
+    except ValueError:
+        raise api_error(400, "invalid_bbox", "지도 영역(bbox)을 읽지 못했어요.") from None
+    if len(parts) != 4:
+        raise api_error(400, "invalid_bbox", "지도 영역은 서,남,동,북 네 숫자로 보내 주세요.")
+    west, south, east, north = parts
+    if not (-180 <= west <= 180 and -180 <= east <= 180 and -90 <= south <= 90 and -90 <= north <= 90):
+        raise api_error(400, "invalid_bbox", "지도 영역 좌표가 범위를 벗어났어요.")
+    if west >= east or south >= north:
+        raise api_error(400, "invalid_bbox", "지도 영역의 남서·북동 모서리를 확인해 주세요.")
+    return south, west, north, east
+
+
+def _region_label(items: list[dict[str, Any]]) -> str | None:
+    """지금 보이는 장소들의 가장 흔한 동네 이름("성수동"). 없으면 None."""
+    counts: dict[str, int] = {}
+    for item in items:
+        region = (item.get("region") or "").strip()
+        if region:
+            counts[region] = counts.get(region, 0) + 1
+    if not counts:
+        return None
+    return max(counts.items(), key=lambda pair: (pair[1], pair[0]))[0]
+
+
 @app.get("/api/places")
 def list_places(
     ctx: Annotated[auth.AuthContext, Depends(auth_context)],
     tag: str | None = Query(default=None),
     status: str | None = Query(default=None),
     category: str | None = Query(default=None),
+    sub_category: str | None = Query(default=None, max_length=40, description="세부 업종(베이커리·브런치 등)"),
+    region: str | None = Query(default=None, max_length=40, description="동네(성수동 등)"),
     q: str | None = Query(default=None),
     sort: str = Query(default="recent", pattern="^(recent|rating|name|near)$"),
     limit: int = Query(default=200, ge=1, le=500),
     offset: int | None = Query(default=None, ge=0, le=2_147_483_647),
     lat: float | None = Query(default=None, ge=-90, le=90, description="가까운 순 정렬 기준 위도"),
     lng: float | None = Query(default=None, ge=-180, le=180, description="가까운 순 정렬 기준 경도"),
+    bbox: str | None = Query(
+        default=None,
+        max_length=80,
+        description="지도 보이는 영역 `서,남,동,북`(경도·위도). 이 지역 재검색(#6)",
+    ),
+    count_only: bool = Query(default=False, description="개수만(지도 배지). items 는 빈 배열"),
 ) -> dict[str, Any]:
     """내 장소 목록. `q`는 이름·동네·주소·메모·AI 요약·태그·원본 링크를 한 번에 찾는다.
 
-    `sort=near`이면 `lat`·`lng`(현재 위치 또는 지도 중심)에서 가까운 순으로 정렬하고
-    각 항목에 `distance_m`·`distance_label`을 붙인다. 좌표는 계산에만 쓰고 저장·에코하지 않는다.
+    - `sort=near`이면 `lat`·`lng`(현재 위치 또는 지도 중심)에서 가까운 순으로 정렬하고
+      각 항목에 `distance_m`·`distance_label`을 붙인다. 좌표는 계산에만 쓰고 저장·에코하지 않는다.
+    - `region`·`sub_category`는 칩 필터(#45), `bbox`는 "이 지역 재검색"(#6)에 쓴다.
+    - `matched`는 페이지와 무관한 전체 개수다(지도 배지 "성수동 12곳"). `region_label`은
+      bbox 안 장소들의 가장 흔한 동네다.
     """
-    filters = {"tag": tag, "status": status, "category": category, "q": q, "sort": sort}
+    bounds = _parse_bbox(bbox)
+    filters = {
+        "tag": tag, "status": status, "category": category, "sub_category": sub_category,
+        "region": region, "q": q, "sort": sort,
+    }
+    base = dict(
+        tag=tag, status=status, category=category, sub_category=sub_category,
+        region=region, q=q, owner_id=ctx.owner_id, bbox=bounds,
+    )
+    matched = db.count_places(**base)
+    region_label: str | None = None
+
+    if count_only:
+        if bounds is not None:
+            sample = db.list_places(**base, sort="recent", limit=80)
+            region_label = _region_label(sample)
+        result = {"items": [], "total": 0, "matched": matched, "region_label": region_label, "filters": filters}
+        if offset is not None:
+            result["next_offset"] = None
+        return result
+
     start = offset or 0
     if sort == "near":
         if lat is None or lng is None:
@@ -721,8 +785,8 @@ def list_places(
             )
         # 정렬은 파이썬에서 한다(좌표가 없는 곳은 맨 뒤).
         items = db.list_places(
-            tag=tag, status=status, category=category, q=q, sort="recent",
-            limit=None if offset is not None else 500, owner_id=ctx.owner_id,
+            **base, sort="recent",
+            limit=None if offset is not None else 500,
         )
         measured = [
             (geo.distance_meters(lat, lng, item["lat"], item["lng"]), item)
@@ -743,25 +807,33 @@ def list_places(
             view["distance_m"] = int(round(distance)) if distance is not None else None
             view["distance_label"] = geo.distance_label(distance) if distance is not None else None
             views.append(view)
-        result: dict[str, Any] = {"items": views, "total": len(views), "filters": filters}
+        region_label = _region_label(items) if bounds is not None else None
+        result: dict[str, Any] = {
+            "items": views, "total": len(views), "matched": matched,
+            "region_label": region_label, "filters": filters,
+        }
         if offset is not None:
             result["next_offset"] = start + limit if len(ordered) > start + limit else None
         return result
 
     items = db.list_places(
-        tag=tag, status=status, category=category, q=q, sort=sort,
-        limit=limit + 1 if offset is not None else limit, owner_id=ctx.owner_id, offset=start,
+        **base, sort=sort,
+        limit=limit + 1 if offset is not None else limit, offset=start,
     )
     more = len(items) > limit
     items = items[:limit]
     photos = db.photos_for_places([item["id"] for item in items])
     folders = _folder_map(items, ctx.owner_id)
+    if bounds is not None:
+        region_label = _region_label(items)
     result = {
         "items": [
             place_view(item, photos.get(item["id"], []), visit_photos=[], folder=folders.get(item["id"]))
             for item in items
         ],
         "total": len(items),
+        "matched": matched,
+        "region_label": region_label,
         "filters": filters,
     }
     if offset is not None:
@@ -772,16 +844,30 @@ def list_places(
 # --------------------------------------------------------------------------- #
 # 장소 후보 검색 (카카오·네이버·Nominatim·오프라인 사전)
 # --------------------------------------------------------------------------- #
-RATE_LIMIT_DEFAULT = 5
+RATE_LIMIT_DEFAULT = 20
+# 버킷별 사용자 한도(분당). #56: 검색은 5회에서 20회로 올려 정상적인 검색을 막지 않는다.
+# 사진·영업시간처럼 한 화면에서 여러 번 부르는 조회는 넉넉히, 외부 추출은 조금 빡빡하게 둔다.
+RATE_LIMIT_PER_BUCKET = {
+    "place_search": 20,
+    "web_clone": 6,
+    "nearby_events": 10,
+    "venue_photo": 60,
+    "venue_menu": 30,
+    "venue_hours": 30,
+    "venue_hours_batch": 20,
+    "multi_extract": 5,
+}
 # 외부 API 보호용 서버 전체 한도. 사용자별 한도와 별도 버킷이라 여러 사용자가 정상적으로
 # 쓰는 시간에도 한 사람이 키를 고갈시키는 일만 막는다(사용자별 값의 40배, 최소 120).
 RATE_LIMIT_GLOBAL_MIN = 120
 RATE_LIMIT_LABELS = {
     "place_search": "장소 검색",
     "nearby_events": "주변 행사",
+    "web_clone": "웹에서 담기",
     "venue_photo": "매장 사진",
     "venue_menu": "메뉴 조회",
     "venue_hours": "영업시간 조회",
+    "venue_hours_batch": "영업시간 조회",
     "multi_extract": "여러 장소 찾기",
 }
 _rate_events: dict[str, list[float]] = {}
@@ -804,6 +890,7 @@ async def _remember_client_ip(request: Request, call_next: Any) -> Any:
 def _rate_window(bucket: str, default_limit: int) -> tuple[int, float]:
     """버킷별 사용자 한도·창(초). 기존 `PLACE_SEARCH_*` 환경변수를 그대로 존중한다."""
     prefix = "PLACE_SEARCH" if bucket == "place_search" else bucket.upper()
+    default_limit = RATE_LIMIT_PER_BUCKET.get(bucket, default_limit)
     try:
         limit = int(os.environ.get(f"{prefix}_RATE_LIMIT", default_limit))
         window = float(os.environ.get(f"{prefix}_RATE_WINDOW", os.environ.get("PLACE_SEARCH_RATE_WINDOW", 60)))
@@ -855,7 +942,7 @@ def _rate_limit(
         limit,
         window,
         message=label,
-        retry_message=f"{label}은 분당 {{limit}}회까지 가능해요. {{retry}}초 뒤에 다시 시도해 주세요.",
+        retry_message=f"{label}을 잠시 쉬었다가 다시 해 주세요. {{retry}}초 뒤에 다시 할 수 있어요. (분당 {{limit}}회)",
     )
     total_limit = global_limit if global_limit is not None else max(RATE_LIMIT_GLOBAL_MIN, limit * 40)
     _consume_rate(
@@ -907,6 +994,8 @@ def _map_symbol_data(q: str, lat: float, lng: float, owner_id: str | None) -> di
     data = PlaceCreate(
         name=item["name"][:60], address=item["address"][:120],
         category=categories.group_from_category(item["category"]),
+        # 세부 업종: 제공처 분류의 마지막 칸(예: "음식점 > 카페 > 디저트" → "디저트").
+        sub_category=(str(item["category"]).split(">")[-1].strip()[:40] or None),
         lat=item["lat"], lng=item["lng"], coord_accuracy="exact",
         source_url=public_venues.SOURCES[item["source"]], source_platform="web",
     ).model_dump()
@@ -1030,6 +1119,7 @@ def create_place(
     payload: PlaceCreate, response: Response, ctx: Annotated[auth.AuthContext, Depends(auth_context)],
     reuse_existing: bool = False,
     allow_duplicate: bool = False,
+    skip_geocode: bool = Query(default=False, description="좌표가 없을 때 지오코딩하지 않는다(위치 미정 저장, #8)"),
 ) -> dict[str, Any]:
     data = payload.model_dump()
     if reuse_existing:
@@ -1052,7 +1142,7 @@ def create_place(
             if status == "existing":
                 response.status_code = 200
             return {**place_view(place), "duplicate": status == "existing"}
-    if data.get("lat") is None or data.get("lng") is None:
+    if (data.get("lat") is None or data.get("lng") is None) and not skip_geocode:
         lat, lng, accuracy = geocode.geocode(data["name"], data.get("region"), data.get("address"))
         if lat is not None and lng is not None:
             data.update({"lat": lat, "lng": lng, "coord_accuracy": data.get("coord_accuracy") or accuracy})
@@ -1150,6 +1240,31 @@ def get_opening_hours(
     if not venue_hours.is_cached(place):
         _rate_limit("venue_hours", default_limit=30, owner_id=ctx.owner_id)
     return {"opening_hours": venue_hours.lookup_hours(place, key)}
+
+
+@app.post("/api/places/hours")
+def batch_opening_hours(
+    payload: PlaceIdsRequest, ctx: Annotated[auth.AuthContext, Depends(auth_context)], response: Response,
+) -> dict[str, Any]:
+    """여러 저장 장소의 영업시간을 한 번에 준다("지금 영업 중" 필터, #44).
+
+    - 장소마다 따로 부르면 Google 한도(분당 30회)에 걸리므로 앱이 목록 단위로 묶어 부른다.
+    - 6시간 캐시에 있는 장소는 제공처를 부르지 않는다(한도에도 세지 않는다).
+    - 키가 없으면 `available: false` — 앱은 필터를 끄고 이유를 한 줄로 알린다.
+    """
+    response.headers["Cache-Control"] = "private, no-store"
+    key = venue_hours.lookup_key()
+    if not key:
+        return {"available": False, "items": {}}
+    items: dict[str, Any] = {}
+    for place_id in dict.fromkeys(payload.place_ids):
+        place = db.get_place(place_id, owner_id=ctx.owner_id)
+        if place is None:
+            continue
+        if not venue_hours.is_cached(place):
+            _rate_limit("venue_hours_batch", owner_id=ctx.owner_id)
+        items[place_id] = venue_hours.lookup_hours(place, key)
+    return {"available": True, "items": items}
 
 
 @app.get("/venue-photos/{token}", response_class=HTMLResponse, include_in_schema=False)
@@ -1420,6 +1535,21 @@ def delete_place(place_id: str, ctx: Annotated[auth.AuthContext, Depends(auth_co
     if not db.delete_place(place_id, owner_id=ctx.owner_id):
         raise api_error(404, "not_found", "저장된 장소를 찾을 수 없습니다.")
     return {"deleted": True, "id": place_id}
+
+
+@app.post("/api/places/batch-delete")
+def batch_delete_places(
+    payload: PlaceIdsBulkRequest, ctx: Annotated[auth.AuthContext, Depends(auth_context)],
+) -> dict[str, Any]:
+    """여러 장소를 한 번에 지운다(#11 다중 선택). 내 장소만 지우고, 없는 id 는 `missing` 으로 돌려준다."""
+    deleted: list[str] = []
+    missing: list[str] = []
+    for place_id in dict.fromkeys(payload.place_ids):
+        if db.delete_place(place_id, owner_id=ctx.owner_id):
+            deleted.append(place_id)
+        else:
+            missing.append(place_id)
+    return {"deleted": deleted, "missing": missing, "count": len(deleted)}
 
 
 
@@ -2123,6 +2253,44 @@ def clone_collection(
         "total": created + skipped,
         "message": message,
         "places": [place_view(place) for place in result["places"]],
+    }
+
+
+@app.post("/api/collections/{slug}/web-clone", tags=["share"])
+def web_clone_collection(slug: str) -> dict[str, Any]:
+    """앱을 설치하지 않은 사람이 웹에서 공유 지도를 통째로 담는다(#13).
+
+    - 로그인 없이 그 방문자만의 게스트 계정을 만들어 그 지도에 담는다(운영은 토큰 필수라
+      기존 `/clone` 은 웹에서 401 이 된다).
+    - 돌려준 `access_token` 은 그 브라우저(localStorage)에만 보관하고, 다음부터는 `/clone`
+      을 그 토큰으로 부른다. 계정을 매번 새로 만들지 않는다.
+    - 한 IP에서 분당 6회까지만 새 게스트를 만든다(자동 생성 남용 방지).
+    """
+    if not auth.guest_login_allowed():
+        raise api_error(403, "guest_login_disabled", "웹에서 바로 담기가 꺼져 있어요. 앱에서 로그인해 주세요.")
+    if db.get_shared_collection(slug) is None:
+        raise api_error(404, "share_not_found", SHARE_NOT_FOUND_MESSAGE)
+    _rate_limit("web_clone", default_limit=6, owner_id=None)
+    user = db.upsert_user("guest", f"g_{uuid.uuid4().hex}", display_name="웹 방문자")
+    db.ensure_referral_code(user["id"])
+    result = db.clone_shared_collection(slug, owner_id=user["id"])
+    if result is None:  # 그 사이 링크가 폐기된 경우
+        raise api_error(404, "share_not_found", SHARE_NOT_FOUND_MESSAGE)
+    created = result["created_count"]
+    skipped = result["skipped_count"]
+    if created:
+        message = f"{created}곳을 내 지도에 담았어요" + (f" ({skipped}곳은 이미 있어요)" if skipped else "")
+    elif skipped:
+        message = f"이미 내 지도에 모두 있어요 ({skipped}곳)"
+    else:
+        message = "공유된 장소가 없어 담을 내용이 없어요."
+    return {
+        **_login_result(user),
+        "slug": slug,
+        "created_count": created,
+        "skipped_count": skipped,
+        "total": created + skipped,
+        "message": message,
     }
 
 
