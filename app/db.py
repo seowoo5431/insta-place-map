@@ -1212,6 +1212,10 @@ def delete_user(user_id: str) -> dict[str, int]:
         folders = conn.execute("DELETE FROM collections WHERE user_id = ? RETURNING id", (user_id,)).fetchall()
         for folder in folders:
             conn.execute("DELETE FROM collection_places WHERE collection_id = ?", (folder["id"],))
+        # 장소 1곳 공유(#20)는 링크가 살아 있으면 남은 장소 정보가 계속 노출된다. 계정과 함께 폐기한다.
+        conn.execute("DELETE FROM place_shares WHERE owner_id = ?", (user_id,))
+        # 친구 따라가기(#25)도 양쪽에서 지운다(남은 계정의 목록에 유령이 남지 않게).
+        conn.execute("DELETE FROM follows WHERE follower_id = ? OR followee_id = ?", (user_id, user_id))
         places_deleted = conn.execute("DELETE FROM places WHERE owner_id = ?", (user_id,)).rowcount or 0
         collections_deleted = (
             conn.execute("DELETE FROM shared_collections WHERE owner_id = ?", (user_id,)).rowcount or 0
@@ -1389,6 +1393,21 @@ def link_guest_account(guest_id: str, target_id: str) -> dict[str, int]:
         counts["likes_moved"] += conn.execute(
             "UPDATE pin_likes SET liker_key = ? WHERE liker_key = ?", (f"u:{target_id}", f"u:{guest_id}")
         ).rowcount or 0
+
+        # 장소 1곳 공유(#20)·친구 따라가기(#25)도 새 계정으로 넘긴다(이미 있는 관계는 버린다).
+        conn.execute("UPDATE place_shares SET owner_id = ? WHERE owner_id = ?", (target_id, guest_id))
+        conn.execute(
+            "DELETE FROM follows WHERE follower_id = ? AND followee_id IN "
+            "(SELECT followee_id FROM follows WHERE follower_id = ?)",
+            (guest_id, target_id),
+        )
+        conn.execute("UPDATE follows SET follower_id = ? WHERE follower_id = ?", (target_id, guest_id))
+        conn.execute(
+            "DELETE FROM follows WHERE followee_id = ? AND follower_id IN "
+            "(SELECT follower_id FROM follows WHERE followee_id = ?)",
+            (guest_id, target_id),
+        )
+        conn.execute("UPDATE follows SET followee_id = ? WHERE followee_id = ?", (target_id, guest_id))
 
         # 파티: 내가 만든 파티·참여·후보·투표
         counts["parties_moved"] += conn.execute(
