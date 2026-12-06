@@ -201,7 +201,10 @@ eas update --branch production --message "1.0.1 문구 수정"
 | Variable | `EXPO_PUBLIC_KAKAO_CLIENT_ID` / `EXPO_PUBLIC_NAVER_CLIENT_ID` / `EXPO_PUBLIC_GOOGLE_CLIENT_ID` / `EXPO_PUBLIC_NAVER_MAP_CLIENT_ID` | 선택 | 비밀이 아닌 공개 식별값. 없으면 그 로그인 버튼과 네이버 지도만 꺼진 채로 빌드된다 |
 
 - **처음 한 번은 EAS 에 iOS 서명 인증서·프로비저닝 프로파일이 있어야 한다.**(`eas build --local --non-interactive` 는 Apple 로그인을 물어볼 수 없다.)
-  PC 에서 `cd mobile && eas credentials` → **iOS** → `production` → 빌드 자격 증명 설정, 또는 위 `ASC_*` 시크릿 3종을 넣으면 자동 생성된다. Share Extension 타깃·App Group 도 이때 함께 서명된다.
+  PC 에서 `cd mobile && eas credentials` → **iOS** → `production` → 빌드 자격 증명 설정(Apple 로그인·2단계 인증 1회), 또는 위 `ASC_*` 시크릿 3종을 넣으면 자동 생성된다.
+  같은 메뉴의 **App Store Connect → Manage your API Key → Set up your project to use an API Key for Expo Submit** 까지 해 두면 `eas submit` 이 CI 에서 로그인 없이 올린다.
+  Share Extension 타깃·App Group 도 이때 함께 서명된다.
+- 2026-12-06 확인 기준, 이 EAS 프로젝트(`@seowoo5431s-team/pinmap`)에는 iOS 번들 ID·인증서·프로파일·App Store Connect API 키가 하나도 없고 빌드 기록도 0건이다. 위 준비를 하기 전에는 첫 실행이 빌드 단계에서 멈춘다(제출은 더 확실히 멈춘다).
 - 비용: macOS 러너는 분당 $0.062 라 25~40분 빌드 1회 ≈ **$1.6~2.5**. GitHub Free 의 월 포함 사용량 $12 기준 **월 5~7회** 수준이다.(
   넘으면 추가 과금되므로, 반복 수정은 OTA(`eas update`)로 하고 TestFlight 빌드는 확인용으로만 돌린다.)
 - `workflow_dispatch` 워크플로는 **기본 브랜치(`main`)에 파일이 있어야** Actions 화면 목록에 뜬다. 기능 브랜치에서만 시험하려면 `main` 에 머지한 뒤 브랜치를 골라 실행한다.

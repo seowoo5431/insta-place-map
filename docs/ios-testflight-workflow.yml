@@ -70,11 +70,6 @@ jobs:
       BUILD_PROFILE: production
       # 빌드 실패 시 Xcode 로그를 남기기 위해 작업 폴더를 지우지 않는다.
       EAS_LOCAL_BUILD_SKIP_CLEANUP: "1"
-      # app.config.ts 가 읽는 공개 식별값(비밀 아님). 비어 있으면 그 기능만 꺼진다.
-      EXPO_PUBLIC_KAKAO_CLIENT_ID: ${{ vars.EXPO_PUBLIC_KAKAO_CLIENT_ID }}
-      EXPO_PUBLIC_NAVER_CLIENT_ID: ${{ vars.EXPO_PUBLIC_NAVER_CLIENT_ID }}
-      EXPO_PUBLIC_GOOGLE_CLIENT_ID: ${{ vars.EXPO_PUBLIC_GOOGLE_CLIENT_ID }}
-      EXPO_PUBLIC_NAVER_MAP_CLIENT_ID: ${{ vars.EXPO_PUBLIC_NAVER_MAP_CLIENT_ID }}
       APPLE_TEAM_TYPE: ${{ vars.APPLE_TEAM_TYPE }}
 
     steps:
@@ -95,15 +90,16 @@ jobs:
           cache: npm
           cache-dependency-path: mobile/package-lock.json
 
-      - name: Select Xcode (newest installed)
+      - name: Select Xcode (newest stable installed)
         run: |
           set -euo pipefail
           echo "사용 가능한 Xcode:"
           ls -d /Applications/Xcode*.app 2>/dev/null || true
-          LATEST=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -1)
-          if [ -n "$LATEST" ]; then
-            sudo xcode-select -s "$LATEST"
-          fi
+          # 베타/RC 는 App Store 업로드에 쓰지 않도록 빼고 가장 높은 버전을 고른다.
+          STABLE=$(ls -d /Applications/Xcode*.app 2>/dev/null | grep -vi 'beta\|release candidate\|_rc' || true)
+          PICK=$(printf '%s\n' "$STABLE" | sort -V | tail -1)
+          if [ -z "$PICK" ]; then PICK=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -1); fi
+          if [ -n "$PICK" ]; then sudo xcode-select -s "$PICK"; fi
           sudo xcodebuild -license accept 2>/dev/null || true
           xcodebuild -version
 
@@ -174,8 +170,18 @@ jobs:
         env:
           # 저장소를 건드리지 않도록 빌드 작업 폴더는 러너 임시 폴더에 둔다(job env 에는 runner 컨텍스트를 쓸 수 없다).
           EAS_LOCAL_BUILD_WORKINGDIR: ${{ runner.temp }}/eas-local
+          # GitHub Variables 로 넣은 공개 식별값. 값이 있을 때만 빌드 환경에 넘겨서
+          # (나중에 EAS 프로젝트 환경변수로 넣더라도) 빈 값으로 덮어쓰지 않게 한다.
+          V_KAKAO: ${{ vars.EXPO_PUBLIC_KAKAO_CLIENT_ID }}
+          V_NAVER: ${{ vars.EXPO_PUBLIC_NAVER_CLIENT_ID }}
+          V_GOOGLE: ${{ vars.EXPO_PUBLIC_GOOGLE_CLIENT_ID }}
+          V_NAVER_MAP: ${{ vars.EXPO_PUBLIC_NAVER_MAP_CLIENT_ID }}
         run: |
           set -euo pipefail
+          if [ -n "${V_KAKAO:-}" ]; then export EXPO_PUBLIC_KAKAO_CLIENT_ID="$V_KAKAO"; fi
+          if [ -n "${V_NAVER:-}" ]; then export EXPO_PUBLIC_NAVER_CLIENT_ID="$V_NAVER"; fi
+          if [ -n "${V_GOOGLE:-}" ]; then export EXPO_PUBLIC_GOOGLE_CLIENT_ID="$V_GOOGLE"; fi
+          if [ -n "${V_NAVER_MAP:-}" ]; then export EXPO_PUBLIC_NAVER_MAP_CLIENT_ID="$V_NAVER_MAP"; fi
           mkdir -p "$RUNNER_TEMP/build" "$EAS_LOCAL_BUILD_WORKINGDIR"
           eas build \
             --platform ios \
