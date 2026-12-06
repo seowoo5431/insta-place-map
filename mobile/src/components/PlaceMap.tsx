@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Linking, StyleSheet, Text, View } from 'react-native';
 import type { Camera, NaverMapViewRef } from '@mj-studio/react-native-naver-map';
 import { naverBounds, useNaverMap, type MapRegion } from './useNaverMap';
 import * as Location from 'expo-location';
@@ -25,6 +25,14 @@ const SEOUL: MapRegion = {
 };
 
 const MY_LOCATION_DELTA = 0.008;
+/**
+ * 내 위치 점의 색. 지도 앱이 공통으로 쓰는 파랑이라 브랜드 색(앰버)과 섞지 않는다.
+ * 네이버 지도 SDK의 기본 현위치 아이콘 위에 옅은 원만 얹는다.
+ */
+const MY_LOCATION_COLOR = '#2F80ED';
+const MY_LOCATION_HALO = 'rgba(47, 128, 237, 0.14)';
+/** 걸어서 움직이는 동안 점을 다시 찍는 거리(m). 너무 촘촘하면 배터리를 먹는다. */
+const MY_LOCATION_STEP_M = 25;
 /** 핀을 눌렀을 때 당겨 볼 범위(현재 범위의 절반, 0.004~0.02도). */
 const FOCUS_MIN_DELTA = 0.004;
 const FOCUS_MAX_DELTA = 0.02;
@@ -178,11 +186,31 @@ export function PlaceMap<T extends MapPinPlace>({
   const [locating, setLocating] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [mapReady, setMapReady] = useState(false);
+  // 지도 위에 찍는 현재 위치. 권한이 있고 위치를 받은 뒤에만 채운다.
+  const [here, setHere] = useState<{ latitude: number; longitude: number } | null>(null);
+  const watch = useRef<Location.LocationSubscription | null>(null);
+  /** 화면을 떠났는지. 늦게 도착한 위치 구독을 바로 해지하는 데 쓴다. */
+  const gone = useRef(false);
   const [viewport, setViewport] = useState({ latitudeDelta: SEOUL.latitudeDelta, longitudeDelta: SEOUL.longitudeDelta });
 
   const points = useMemo<PinPoint[]>(
     () => pinned.map((place) => ({ id: place.id, latitude: place.lat as number, longitude: place.lng as number })),
     [pinned],
+  );
+
+  /** 지도에 그릴 현재 위치 점(좌표가 바뀔 때만 새로 만든다). */
+  const myLocationOverlay = useMemo(
+    () => here
+      ? {
+          isVisible: true,
+          position: here,
+          circleRadius: 18,
+          circleColor: MY_LOCATION_HALO,
+          circleOutlineWidth: 1,
+          circleOutlineColor: MY_LOCATION_HALO,
+        }
+      : undefined,
+    [here],
   );
 
   const region = useMemo<MapRegion>(() => {
@@ -265,6 +293,47 @@ export function PlaceMap<T extends MapPinPlace>({
     });
   }, [byId, duration, focusOnPinChange, mapReady, searchPin, selectedId, viewportReady, viewport.latitudeDelta, viewport.longitudeDelta]);
 
+  /** 위치가 움직이면 지도 위 점을 따라 옮긴다(처음 한 번만 건다). */
+  const followMe = useCallback(async () => {
+    if (watch.current) return;
+    try {
+      const subscription = await Location.watchPositionAsync(
+        { accuracy: Location.Accuracy.Balanced, distanceInterval: MY_LOCATION_STEP_M },
+        (position) => setHere({ latitude: position.coords.latitude, longitude: position.coords.longitude }),
+      );
+      // 구독을 다는 사이에 화면을 떠났으면 바로 해지한다(떠난 화면이 위치를 계속 받지 않게).
+      if (gone.current) subscription.remove();
+      else watch.current = subscription;
+    } catch {
+      // 따라가지 못해도 이미 찍은 점은 그대로 둔다(지도를 다시 못 여는 것보다 낫다).
+    }
+  }, []);
+
+  // 화면을 열 때 이미 위치 권한이 있으면 묻지 않고 점을 찍는다. 권한 요청은 '내 위치' 버튼에서만 한다.
+  useEffect(() => {
+    gone.current = false;
+    void (async () => {
+      try {
+        const permission = await Location.getForegroundPermissionsAsync();
+        if (gone.current || !permission.granted) return;
+        const last = await Location.getLastKnownPositionAsync();
+        if (gone.current) return;
+        // 오래된 저장 위치는 지도에 찍지 않는다(곧 따라가기 구독이 진짜 위치를 준다).
+        if (last && Date.now() - last.timestamp < 10 * 60 * 1000) {
+          setHere({ latitude: last.coords.latitude, longitude: last.coords.longitude });
+        }
+        await followMe();
+      } catch {
+        // 권한 조회가 실패해도 지도는 그대로 쓴다.
+      }
+    })();
+    return () => {
+      gone.current = true;
+      watch.current?.remove();
+      watch.current = null;
+    };
+  }, [followMe]);
+
   const openCluster = useCallback((cluster: PinCluster) => {
     mapRef.current?.animateRegionTo({ ...naverBounds(clusterZoomRegion(cluster, viewport)), duration: duration(360) });
   }, [duration, viewport]);
@@ -278,16 +347,25 @@ export function PlaceMap<T extends MapPinPlace>({
       const permission = await Location.requestForegroundPermissionsAsync();
       if (!permission.granted) {
         setNotice('위치 권한을 허용하면 내 위치로 이동할 수 있어요.');
+        // 다시 물어볼 수 없는 상태(설정에서 꺼 둠)면 설정으로 안내한다.
+        if (!permission.canAskAgain) {
+          Alert.alert(
+            '위치 권한이 꺼져 있어요',
+            '설정에서 땅콩의 위치 접근을 허용하면 지도에 내 위치가 표시돼요.',
+            [
+              { text: '닫기', style: 'cancel' },
+              { text: '설정 열기', onPress: () => void Linking.openSettings() },
+            ],
+          );
+        }
         return;
       }
       const position = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      const me = { latitude: position.coords.latitude, longitude: position.coords.longitude };
+      setHere(me);
+      void followMe();
       mapRef.current?.animateRegionTo({
-        ...naverBounds({
-          latitude: position.coords.latitude,
-          longitude: position.coords.longitude,
-          latitudeDelta: MY_LOCATION_DELTA,
-          longitudeDelta: MY_LOCATION_DELTA,
-        }),
+        ...naverBounds({ ...me, latitudeDelta: MY_LOCATION_DELTA, longitudeDelta: MY_LOCATION_DELTA }),
         duration: duration(420),
       });
     } catch {
@@ -295,7 +373,7 @@ export function PlaceMap<T extends MapPinPlace>({
     } finally {
       setLocating(false);
     }
-  }, [duration, locating]);
+  }, [duration, followMe, locating]);
 
   if (!naver) {
     return (
@@ -327,7 +405,11 @@ export function PlaceMap<T extends MapPinPlace>({
         onInitialized={() => setMapReady(true)}
         isShowCompass={false}
         isShowZoomControls={showZoomControls}
+        // 앱의 '내 위치' 버튼 하나로만 위치를 다룬다(네이버 SDK 버튼과 겹치지 않게).
+        isShowLocationButton={false}
         isTiltGesturesEnabled={false}
+        // 지도 위 현재 위치 점. 좌표를 받은 뒤에만 보여 준다.
+        locationOverlay={myLocationOverlay}
         onTapMap={() => onPressBackground?.()}
         onTapSymbol={onTapSymbol}
         onCameraIdle={({ region: next, ...camera }) => {
@@ -389,15 +471,15 @@ export function PlaceMap<T extends MapPinPlace>({
         </PressableScale>
         <PressableScale hitSlop={6}
           accessibilityRole="button"
-          accessibilityLabel="내 위치로 이동"
-          accessibilityState={{ busy: locating }}
+          accessibilityLabel={here ? '내 위치로 이동(지도에 현재 위치 표시 중)' : '내 위치로 이동'}
+          accessibilityState={{ busy: locating, selected: Boolean(here) }}
           onPress={() => void goToMe()}
-          style={styles.control}
+          style={[styles.control, here ? styles.controlActive : null]}
         >
           {locating ? (
             <ActivityIndicator size="small" color={colors.ink} />
           ) : (
-            <Ionicons name="locate-outline" size={19} color={colors.ink} />
+            <Ionicons name={here ? 'locate' : 'locate-outline'} size={19} color={here ? MY_LOCATION_COLOR : colors.ink} />
           )}
         </PressableScale>
       </View> : null}
@@ -419,6 +501,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     ...shadow.card,
+  },
+  /** 현재 위치가 지도에 찍혀 있으면 버튼도 켜진 모양으로 둔다. */
+  controlActive: {
+    borderWidth: 1,
+    borderColor: MY_LOCATION_HALO,
   },
   notice: {
     maxWidth: 220,

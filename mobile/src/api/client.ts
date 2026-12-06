@@ -232,7 +232,11 @@ export interface ApiClient {
     items: BatchPlaceItem[],
     options?: RequestOptions & { skipExisting?: boolean },
   ): Promise<BatchCreateResponse>;
-  searchPlaces(q: string, limit?: number, options?: RequestOptions): Promise<PlaceSearchResponse>;
+  searchPlaces(
+    q: string,
+    limit?: number,
+    options?: RequestOptions & { origin?: { lat: number; lng: number } | null },
+  ): Promise<PlaceSearchResponse>;
   getMapSymbol(tap: MapSymbolTap, options?: RequestOptions & { includePhoto?: boolean; includeMenu?: boolean }): Promise<MapSymbolResult>;
   saveMapSymbol(tap: MapSymbolTap, place: Pick<MapSymbolPlace, 'name' | 'address'>): Promise<{ place: Place; created: boolean }>;
   nearbyEvents(lat: number, lng: number, options?: RequestOptions): Promise<NearbyEventsResponse>;
@@ -562,7 +566,10 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         signal: opts?.signal,
       }),
     searchPlaces: (q, limit = 5, opts) =>
-      request<PlaceSearchResponse>(`/api/places/search${buildQuery({ q, limit })}`, { signal: opts?.signal }),
+      request<PlaceSearchResponse>(
+        `/api/places/search${buildQuery({ q, limit, lat: opts?.origin?.lat, lng: opts?.origin?.lng })}`,
+        { signal: opts?.signal },
+      ),
     getMapSymbol: ({ caption, latitude, longitude }, opts) =>
       request<MapSymbolResult>(`/api/places/map-symbol${buildQuery({
         q: caption, lat: latitude, lng: longitude, include_photo: opts?.includePhoto ? 'true' : undefined,

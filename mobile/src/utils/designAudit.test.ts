@@ -105,3 +105,30 @@ test('홈 빈 상태는 아이콘·안내·첫 담기 버튼을 갖고, 불러�
   assert.match(home, /첫 장소 담기/);
   assert.match(home, /<SkeletonList/);
 });
+
+test('지도는 내 위치 점(locationOverlay)을 그리고 SDK 기본 위치 버튼은 끈다', () => {
+  const map = readFileSync(path.join(SRC, 'components', 'PlaceMap.tsx'), 'utf8');
+  // 권한을 확인·요청하고, 받은 좌표를 지도 위 점으로 그린다(카메라만 움직이지 않는다).
+  assert.match(map, /getForegroundPermissionsAsync/);
+  assert.match(map, /requestForegroundPermissionsAsync/);
+  assert.match(map, /locationOverlay=\{\{?/);
+  assert.match(map, /isVisible: true/);
+  assert.match(map, /watchPositionAsync/);
+  // 네이티브 SDK 위치 버튼과 겹치지 않게 앱 버튼 하나로만 다룬다.
+  assert.match(map, /isShowLocationButton=\{false\}/);
+});
+
+test('장소 검색은 지도 중심(lat·lng)을 함께 보내 가까운 곳을 위로 올린다', () => {
+  const home = readFileSync(path.join(SRC, 'screens', 'HomeScreen.tsx'), 'utf8');
+  assert.match(home, /origin: searchOrigin\(\)/);
+  assert.match(home, /searchPlaces\(searchText, 8,/);
+  const client = readFileSync(path.join(SRC, 'api', 'client.ts'), 'utf8');
+  assert.match(client, /lat: opts\?\.origin\?\.lat, lng: opts\?\.origin\?\.lng/);
+});
+
+test('사용 방법은 쏙핀처럼 단계 카드로 그리고, 캐릭터 그림은 쓰지 않는다', () => {
+  const guide = readFileSync(path.join(SRC, 'components', 'OnboardingGuide.tsx'), 'utf8');
+  assert.match(guide, /GUIDE_STEPS\.map/);
+  assert.equal(guide.includes('icon.png'), false, '안내에 앱 아이콘(캐릭터)을 다시 넣었다');
+  assert.equal(/asset/.test(guide), false, '안내가 그림 파일을 참조한다');
+});

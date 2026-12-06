@@ -10,7 +10,7 @@ import { OperationStatus } from './OperationStatus';
 import { PressableScale } from './PressableScale';
 import { haptic } from '../services/haptics';
 import { colors, radius, shadow, spacing, touchSize, typography } from '../theme';
-import { SEARCH_LABELS, categoryForSearchItem, searchItemSubtitle, searchItemToPayload, searchSummary } from '../utils/placeSearch';
+import { SEARCH_LABELS, categoryForSearchItem, searchItemDistanceLabel, searchItemRegion, searchItemSubtitle, searchItemToPayload, searchSummary, searchResultNumber } from '../utils/placeSearch';
 import { categoryIcon } from './PlaceCard';
 
 export interface PlaceSearchPanelProps {
@@ -214,6 +214,9 @@ export function PlaceSearchPanel({ api, onCommitted, onClose, disabled = false, 
           {items.map((item, index) => {
             const key = `${item.source}:${item.name}:${item.lat ?? ''}:${item.lng ?? ''}:${index}`;
             const busy = savingKey === key;
+            const category = categoryForSearchItem(item);
+            const region = searchItemRegion(item);
+            const distance = searchItemDistanceLabel(item);
             return (
               <PressableScale
                 key={key}
@@ -224,17 +227,19 @@ export function PlaceSearchPanel({ api, onCommitted, onClose, disabled = false, 
                 onPress={() => void save(item, key)}
                 style={[styles.row, busy ? styles.rowBusy : null]}
               >
+                <Text style={styles.rowNumber}>{searchResultNumber(index)}</Text>
                 <View style={styles.rowMark}>
-                  <Ionicons name={categoryIcon(categoryForSearchItem(item))} size={17} color={colors.inkSoft} />
+                  <Ionicons name={categoryIcon(category)} size={17} color={colors.inkSoft} />
                 </View>
                 <View style={styles.rowBody}>
                   <Text style={styles.rowName} numberOfLines={1}>
                     {item.name}
                   </Text>
                   <Text style={styles.rowMeta} numberOfLines={1}>
-                    {searchItemSubtitle(item)}
+                    {[category, region].filter(Boolean).join(' · ')}
                   </Text>
                 </View>
+                {distance ? <Text style={styles.rowDistance}>{distance}</Text> : null}
                 {busy ? (
                   <ActivityIndicator size="small" color={colors.accent} />
                 ) : (
@@ -308,6 +313,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
   },
   rowBody: { flex: 1, minWidth: 0, gap: 2 },
+  rowNumber: { ...typography.micro, color: colors.inkFaint, minWidth: 14, textAlign: 'center' },
+  rowDistance: { ...typography.micro, color: colors.inkFaint, fontWeight: '500' },
   rowName: { ...typography.subtitle, color: colors.ink },
   rowMeta: { ...typography.micro, color: colors.inkSoft, fontWeight: '500' },
   hint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', textAlign: 'center', marginTop: spacing.xs },

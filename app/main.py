@@ -647,12 +647,22 @@ def search_places(
     ctx: Annotated[auth.AuthContext, Depends(auth_context)],
     q: str = Query(default="", max_length=80),
     limit: int = Query(default=5, ge=1, le=10),
+    lat: float | None = Query(default=None, ge=-90, le=90, description="검색 기준 위도(내 위치·지도 중심)"),
+    lng: float | None = Query(default=None, ge=-180, le=180, description="검색 기준 경도"),
 ) -> dict[str, Any]:
+    """가게 이름·주소로 장소 후보를 찾는다.
+
+    - 이름이 정확히 같은 곳, 입력한 이름으로 시작하는 곳, 지역명 뒤에 붙은 곳 순으로
+      `items`를 놓는다(사용자가 제일 찾는 가게가 1번).
+    - `lat`·`lng`를 함께 주면 그 지점(내 위치·지도 중심)에서 가까운 순서를 다음 기준으로 쓴다.
+      계산에만 쓰고 응답에는 각 후보의 거리(`distance`, m)만 돌려준다.
+    """
     query = q.strip()
     if not query:
         raise api_error(400, "empty_query", "찾을 가게명이나 주소를 입력해 주세요.")
     _rate_limit()
-    return {**geocode.search_places(query, limit=limit), "providers": geocode.provider_status()}
+    origin = (lat, lng) if lat is not None and lng is not None else None
+    return {**geocode.search_places(query, limit=limit, origin=origin), "providers": geocode.provider_status()}
 
 
 def _map_symbol_data(q: str, lat: float, lng: float, owner_id: str | None) -> dict[str, Any] | None:

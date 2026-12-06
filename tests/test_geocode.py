@@ -390,3 +390,114 @@ def test_offline_search_items_have_category_group_and_region():
     assert top["category_group"] == "기타"
     assert top["region"] == "성수동"
     assert top["kakao_place_url"] is None
+
+
+# --------------------------------------------------------------------------- #
+# 검색 정렬: 사용자가 제일 찾는 가게가 1번
+# --------------------------------------------------------------------------- #
+def _item(name: str, lat: float = 37.5, lng: float = 127.0, **extra) -> dict:
+    return {"name": name, "lat": lat, "lng": lng, "precision": "exact", **extra}
+
+
+def test_name_match_tiers_exact_prefix_region_edge_and_similar():
+    # 정확히 일치(공백 무시) > 입력한 이름으로 시작 > 질의 앞뒤에 통째로 > 부분 포함 > 비슷한 글자
+    assert geocode._name_match("성심당", "성심당")[0] == geocode.EXACT_MATCH
+    assert geocode._name_match("성심당 본점", "성심당")[0] == geocode.PREFIX_MATCH
+    assert geocode._name_match("성심당 본점", " 성심당 ")[0] == geocode.PREFIX_MATCH
+    # 지역명이 앞에 붙은 질의는 이름이 질의 뒤쪽에 그대로 들어 있다.
+    assert geocode._name_match("어니언 성수", "성수동 어니언 성수")[0] == geocode.EDGE_MATCH
+    assert geocode._name_match("카페 온더", "카페")[0] == geocode.PREFIX_MATCH
+    # 질의로 시작하지 않고 가운데에 들어 있으면 이름이 질의로 끝나는 것(25)보다 아래다.
+    assert geocode._name_match("성수 어니언", "어니언")[0] == geocode.SUFFIX_MATCH
+    assert geocode._name_match("스타 어니언 성수", "어니언")[0] == geocode.CONTAINS_MATCH
+    assert geocode._name_match("성심당", "사심당")[0] == geocode.SIMILAR_MATCH
+    assert geocode._name_match("성심당", "zzz")[0] == 0
+    # 공백만 다르면 같은 이름이다.
+    assert geocode._name_match("성 심 당", "성심당")[0] == geocode.EXACT_MATCH
+
+
+def test_rank_puts_the_exact_shop_name_first_even_if_another_is_closer():
+    items = [
+        _item("성심당 롯데백화점점", 37.5001, 127.0001),
+        _item("대전 성심당", 37.5002, 127.0002),
+        _item("성심당", 37.5600, 127.0600),
+    ]
+
+    ranked = geocode._rank(items, "성심당", origin=(37.5601, 127.0601))
+
+    assert [item["name"] for item in ranked] == ["성심당", "성심당 롯데백화점점", "대전 성심당"]
+
+
+def test_rank_prefers_the_shop_over_the_bare_district_in_a_region_query():
+    items = [_item("성수동", 37.5445, 127.0557), _item("어니언 성수", 37.5444, 127.0569)]
+
+    ranked = geocode._rank(items, "성수동 어니언 성수")
+
+    assert ranked[0]["name"] == "어니언 성수"
+
+
+def test_rank_uses_distance_from_the_map_center_for_same_names():
+    items = [_item("어니언 성수", 37.5444, 127.0569), _item("어니언 성수", 35.1000, 129.0000)]
+
+    ranked = geocode._rank(items, "어니언 성수", origin=(37.5444, 127.0569))
+
+    assert ranked[0]["lat"] == pytest.approx(37.5444)
+    assert ranked[0]["distance"] == 0
+    assert ranked[1]["distance"] > 100_000  # 다른 지방 지점은 멀다
+
+
+def test_rank_keeps_input_order_without_origin_and_does_not_mutate_items():
+    # 이름이 똑같이 맞는 후보끼리는 기준점이 없을 때 들어온 순서를 지킨다.
+    items = [_item("어니언 A"), _item("어니언 B")]
+    snapshot = json.dumps(items, ensure_ascii=False)
+
+    ranked = geocode._rank(items, "어니언")
+
+    assert json.dumps(items, ensure_ascii=False) == snapshot  # 캐시 값을 건드리지 않는다
+    assert [row["name"] for row in ranked] == ["어니언 A", "어니언 B"]
+    assert all("distance" not in row for row in ranked)
+
+
+def test_kakao_search_sends_map_center_and_returns_distance(http, monkeypatch):
+    monkeypatch.setenv("GEOCODE_PROVIDER", "kakao")
+    monkeypatch.setenv("KAKAO_REST_API_KEY", "test-kakao-key")
+    http.routes[geocode.KAKAO_KEYWORD_URL] = KAKAO_KEYWORD_FIXTURE
+
+    result = geocode.search_places("어니언 성수", origin=(37.5444, 127.0569))
+
+    params = http.calls[0]["params"]
+    assert params["x"] == "127.0569"  # 카카오는 x=경도, y=위도
+    assert params["y"] == "37.5444"
+    assert result["items"][0]["name"] == "어니언 성수"
+    # 기준점에서 다시 잰 거리를 쓴다(카카오가 준 값이 아니라).
+    assert isinstance(result["items"][0]["distance"], int)
+    assert result["items"][0]["distance"] < 30
+
+
+def test_cached_search_is_reranked_for_a_new_map_center(http, monkeypatch):
+    """같은 이름의 지점이 여럿이면 지금 보고 있는 지도에 가까운 쪽이 위로 온다."""
+    monkeypatch.setenv("GEOCODE_PROVIDER", "kakao")
+    monkeypatch.setenv("KAKAO_REST_API_KEY", "test-kakao-key")
+    duplicated = {
+        "documents": [
+            {**KAKAO_KEYWORD_FIXTURE["documents"][0]},
+            {
+                **KAKAO_KEYWORD_FIXTURE["documents"][0],
+                "id": "2",
+                "address_name": "서울 중구 을지로 5",
+                "road_address_name": "서울 중구 을지로 5",
+                "x": "126.9910",
+                "y": "37.5660",
+                "place_url": "http://place.map.kakao.com/7654321",
+            },
+        ]
+    }
+    http.routes[geocode.KAKAO_KEYWORD_URL] = duplicated
+
+    near_seongsu = geocode.search_places("어니언 성수", origin=(37.5444, 127.0569))
+    near_euljiro = geocode.search_places("어니언 성수", origin=(37.5660, 126.9910))
+
+    assert len(http.calls) == 1  # 같은 질의는 캐시를 쓴다
+    assert near_seongsu["items"][0]["road_address"] == "서울 성동구 아차산로9길 8"
+    assert near_euljiro["items"][0]["road_address"] == "서울 중구 을지로 5"
+    assert near_seongsu["items"][0]["distance"] < near_seongsu["items"][1]["distance"]

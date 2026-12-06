@@ -5,9 +5,13 @@ import {
   ADD_PLACE_TABS,
   categoryForSearchItem,
   confirmedPlacePhone,
+  searchItemDistanceLabel,
+  searchItemRegion,
   searchItemSubtitle,
   searchItemToPayload,
   searchSummary,
+  searchResultNumber,
+  SEARCH_HINTS,
   SEARCH_LABELS,
 } from './placeSearch';
 import type { PlaceSearchItem } from '../api/types';
@@ -110,4 +114,29 @@ test('searchSummary: 0건이면 서버 안내, 없으면 기본 문구', () => {
   assert.equal(searchSummary(2), null);
   assert.equal(searchSummary(0, ['카카오 장소 검색을 쓰지 못했어요.']), '카카오 장소 검색을 쓰지 못했어요.');
   assert.equal(searchSummary(0, []), SEARCH_LABELS.none);
+});
+
+test('searchItemRegion: 서버가 준 동네 → 주소의 구 단위 순서로 쓴다', () => {
+  assert.equal(searchItemRegion(KAKAO_ITEM), '대전');
+  assert.equal(searchItemRegion({ ...KAKAO_ITEM, region: null }), '중구');
+  assert.equal(searchItemRegion({ ...KAKAO_ITEM, region: null, road_address: null, address: null }), null);
+});
+
+test('searchItemDistanceLabel: 1km 아래는 m, 위는 km로 줄여 쓴다', () => {
+  assert.equal(searchItemDistanceLabel({ distance: 570 }), '570m');
+  assert.equal(searchItemDistanceLabel({ distance: 0 }), '1m');
+  assert.equal(searchItemDistanceLabel({ distance: 1234 }), '1.2km');
+  assert.equal(searchItemDistanceLabel({ distance: 12_400 }), '12km');
+  assert.equal(searchItemDistanceLabel({ distance: null }), null);
+  assert.equal(searchItemDistanceLabel({}), null);
+});
+
+test('searchResultNumber: 목록은 1번부터 센다', () => {
+  assert.equal(searchResultNumber(0), '1');
+  assert.equal(searchResultNumber(9), '10');
+});
+
+test('SEARCH_HINTS: 검색어를 넣기 전 눌러 볼 예시를 보여 준다', () => {
+  assert.ok(SEARCH_HINTS.length >= 3);
+  assert.ok(SEARCH_HINTS.every((hint) => hint.trim().length > 0));
 });

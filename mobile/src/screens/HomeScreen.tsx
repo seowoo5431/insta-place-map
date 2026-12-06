@@ -51,7 +51,7 @@ import { naverPlaceLink, openRouteLink, routeLinksFor } from '../utils/mapLinks'
 import { formatPrice, pricedVenueMenus } from '../utils/shareInput';
 import { openWithRouteProvider, rememberRouteProvider, type RouteProvider } from '../services/routePreference';
 import { photoUri, primaryPhoto } from '../utils/photos';
-import { searchItemSubtitle, searchItemToPayload, searchSummary } from '../utils/placeSearch';
+import { categoryForSearchItem, searchItemDistanceLabel, searchItemRegion, searchItemToPayload, searchSummary, searchResultNumber, SEARCH_HINTS } from '../utils/placeSearch';
 import { findDuplicatePlace } from '../utils/duplicatePlace';
 import { ROUTE_MAX_STOPS, canPlanRoute } from '../utils/routePlan';
 import { SORT_LABELS, distanceBadge, mapCenter, sortByDistance, type LatLng, type PlaceSort } from '../utils/nearSort';
@@ -189,20 +189,32 @@ export function HomeScreen({
   const [mapFoldersOpen, setMapFoldersOpen] = useState(false);
   const [routePicking, setRoutePicking] = useState(false);
   const [routeSelection, setRouteSelection] = useState<Place[]>([]);
-  const showMapSearch = !startInSaved && mapSearching && Boolean(searchText);
+  // 검색은 텍스트를 넣기 전부터 검색 화면(쏙핀처럼)을 연다. 담기 시트 안에서는 기존 목록을 그대로 둔다.
+  const showMapSearch = !startInSaved && mapSearching;
+  // 지도 중심(마지막 카메라)은 화면마다 바뀌므로 ref로 들고 있다가 검색할 때만 꺼낸다.
+  const cameraRef = useRef<Camera | undefined>(rememberedCamera);
+  useEffect(() => {
+    cameraRef.current = rememberedCamera;
+  }, [rememberedCamera]);
+  /** 검색 기준점: '가까운 순'을 켜 두면 내 위치, 아니면 지금 보고 있는 지도 중심. */
+  const searchOrigin = useCallback((): { lat: number; lng: number } | null => {
+    if (origin) return origin;
+    const camera = cameraRef.current;
+    return camera ? { lat: camera.latitude, lng: camera.longitude } : null;
+  }, [origin]);
 
   useEffect(() => {
     if (!showMapSearch || searchText.length < 2) return;
     const controller = new AbortController();
     const timer = setTimeout(() => {
-      void api.searchPlaces(searchText, 6, { signal: controller.signal }).then(({ items, warnings }) => {
+      void api.searchPlaces(searchText, 8, { signal: controller.signal, origin: searchOrigin() }).then(({ items, warnings }) => {
         if (!controller.signal.aborted) setPublicSearch({ query: searchText, items, message: searchSummary(items.length, warnings), error: false });
       }).catch((error: unknown) => {
         if (!controller.signal.aborted) setPublicSearch({ query: searchText, items: [], message: toUserMessage(error), error: true });
       });
     }, 350);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [api, searchRetry, searchText, showMapSearch]);
+  }, [api, searchOrigin, searchRetry, searchText, showMapSearch]);
 
   const openDirections = async (place: Pick<Place, 'name' | 'lat' | 'lng'> & Partial<Pick<Place, 'id' | 'route_links'>>) => {
     const links = place.route_links ?? routeLinksFor(place);
@@ -313,7 +325,7 @@ export function HomeScreen({
   }, [active, closeSymbol]);
   useEffect(() => () => { activeSymbol.current = null; }, []);
 
-  const saveSymbol = async () => {
+  const saveSymbol = async (mode: 'map' | 'folder' = 'map') => {
     if (!symbolTap || !symbolPlace || activeSymbol.current !== symbolTap || pendingSymbolSave.current) return;
     pendingSymbolSave.current = true;
     setSymbolSaving(true);
@@ -340,7 +352,9 @@ export function HomeScreen({
       }
       if (activeSymbol.current === symbolTap) {
         closeSymbol();
-        onShowPlaceOnMap(place);
+        // 쏙핀처럼 '지도에서 보기'로 바로 가거나, 폴더를 골라 그 자리에서 담는다.
+        if (mode === 'folder') onOpenPlaceFolders(place);
+        else onShowPlaceOnMap(place);
       }
     } catch (error: unknown) {
       if (activeSymbol.current === symbolTap) {
@@ -887,7 +901,7 @@ export function HomeScreen({
             <TextInput
               ref={mapSearchInput}
               value={query}
-              onFocus={() => { closePreview(); setMapFoldersOpen(false); setMapSearching(true); if (searchText) changeSheet('open'); }}
+              onFocus={() => { closePreview(); setMapFoldersOpen(false); setMapSearching(true); changeSheet('open'); }}
               onChangeText={(value) => {
                 setQuery(value);
                 setMapSearching(true);
@@ -896,12 +910,12 @@ export function HomeScreen({
                   changeSheet('open');
                 }
               }}
-              placeholder="장소 검색"
+              placeholder={mapSearching ? '가게 이름이나 지역' : '장소 검색'}
               placeholderTextColor={colors.inkFaint}
               style={styles.searchInput}
               autoCorrect={false}
               returnKeyType="search"
-              accessibilityLabel="장소 이름, 동네, 메뉴, 메모, 태그 검색"
+              accessibilityLabel="장소 이름이나 지역으로 검색"
             />
             {query ? (
               <PressableScale accessibilityRole="button" accessibilityLabel="검색어 지우기"
@@ -909,9 +923,15 @@ export function HomeScreen({
                 <Ionicons name="close" size={18} color={colors.inkSoft} />
               </PressableScale>
             ) : null}
-            {!mapSearching ? <PressableScale accessibilityRole="button" accessibilityLabel="설정" onPress={onOpenSettings} style={[styles.pillIcon, styles.settingsIcon]}>
-              <Ionicons name="settings-outline" size={20} color={colors.inkSoft} />
-            </PressableScale> : null}
+            {mapSearching ? (
+              <PressableScale accessibilityRole="button" accessibilityLabel="검색 닫기" onPress={exitMapSearch} style={styles.pillCancel}>
+                <Text style={styles.pillCancelText}>취소</Text>
+              </PressableScale>
+            ) : (
+              <PressableScale accessibilityRole="button" accessibilityLabel="설정" onPress={onOpenSettings} style={[styles.pillIcon, styles.settingsIcon]}>
+                <Ionicons name="settings-outline" size={20} color={colors.inkSoft} />
+              </PressableScale>
+            )}
           </View>
         </GlassSurface>
 
@@ -1006,12 +1026,13 @@ export function HomeScreen({
             ) : null
           ) : symbolPlace ? (
             <>
+              <Button label="내 지도에 담기" icon="bookmark-outline" fullWidth loading={symbolSaving} disabled={symbolSaving} onPress={() => void saveSymbol('map')} />
               <View style={styles.symbolActions}>
                 <View style={styles.symbolAction}>
-                  <Button label="길찾기" icon="navigate-outline" variant="secondary" fullWidth onPress={() => void openDirections(symbolPlace)} />
+                  <Button label="폴더 골라 담기" icon="folder-outline" variant="secondary" fullWidth disabled={symbolSaving} onPress={() => void saveSymbol('folder')} />
                 </View>
                 <View style={styles.symbolAction}>
-                  <Button label="장소 저장" icon="bookmark-outline" fullWidth loading={symbolSaving} disabled={symbolSaving} onPress={() => void saveSymbol()} />
+                  <Button label="길찾기" icon="navigate-outline" variant="ghost" fullWidth onPress={() => void openDirections(symbolPlace)} />
                 </View>
               </View>
               {symbol?.saveError ? <Text style={styles.previewError} accessibilityLiveRegion="polite">{symbol.saveError}</Text> : null}
@@ -1045,8 +1066,11 @@ export function HomeScreen({
         <View style={styles.sheetHead} {...panResponder.panHandlers}>
           <PressableScale accessibilityRole="button" accessibilityLabel={sheetToggleLabel(sheet)}
             onPress={toggleSheet} style={styles.sheetTitleWrap}>
-            <Text style={styles.sheetTitle}>{showMapSearch ? '장소 검색 결과' : '담은 곳'}</Text>
+            <Text style={styles.sheetTitle}>{showMapSearch ? '장소 검색' : '담은 곳'}</Text>
             {!showMapSearch ? <Text style={styles.sheetCount}>{places.length}</Text> : null}
+            {showMapSearch && resolvedPublicSearch && searchText.length > 1 ? (
+              <Text style={styles.sheetCount}>{newSearchItems?.length ?? 0}</Text>
+            ) : null}
             <Ionicons name={expanded ? 'chevron-down' : 'chevron-up'} size={16} color={colors.inkFaint} />
           </PressableScale>
           {!showMapSearch ? <View style={styles.sheetActions}>
@@ -1092,35 +1116,70 @@ export function HomeScreen({
           </ScrollView>
         ) : showMapSearch && !minimal ? (
           <ScrollView style={styles.listScroll} contentContainerStyle={styles.listContent} keyboardShouldPersistTaps="handled">
-            <Text accessibilityRole="header" style={styles.searchSectionTitle}>저장한 곳</Text>
-            {placesLoading ? <ActivityIndicator color={colors.accent} /> : fetched.length ? fetched.map((place) => (
-              <PressableScale key={place.id} accessibilityRole="button" accessibilityLabel={`${place.name}, 저장한 장소`} onPress={() => openSavedPreview(place, true)} style={styles.folderRow}>
-                <PeekPlaceImage place={place} baseUrl={api.baseUrl} />
-                <View style={styles.peekBody}>
-                  <Text style={styles.folderTitle} numberOfLines={1}>{place.name}</Text>
-                  <Text style={styles.feedHint} numberOfLines={1}>{[place.address || place.region, place.category].filter(Boolean).join(' · ')}</Text>
-                </View>
-                <Ionicons name="chevron-forward" size={16} color={colors.inkSoft} />
-              </PressableScale>
-            )) : <Text style={styles.feedHint}>{placesError ? '저장한 장소를 불러오지 못했어요.' : '저장한 곳에서 찾지 못했어요.'}</Text>}
-            <Text accessibilityRole="header" style={styles.searchSectionTitle}>새 장소</Text>
-            {searchText.length < 2 ? <Text style={styles.feedHint}>두 글자부터 검색할 수 있어요.</Text>
-              : !resolvedPublicSearch ? <ActivityIndicator accessibilityLabel="새 장소 찾는 중" color={colors.accent} />
-              : newSearchItems?.map((item, index) => (
-                <PressableScale key={`${item.source}:${item.name}:${item.lat}:${item.lng}:${index}`} accessibilityRole="button"
-                  accessibilityLabel={`${item.name}, ${searchItemSubtitle(item)}, 지도에서 확인`}
-                  disabled={!searchItemToPayload(item)} onPress={() => openSearchItem(item)} style={styles.folderRow}>
-                  <Ionicons name={categoryIcon(searchItemToPayload(item)?.category ?? '기타')} color={colors.peanutDeep} size={20} />
-                  <View style={styles.peekBody}>
-                    <Text style={styles.folderTitle} numberOfLines={1}>{item.name}</Text>
-                    <Text style={styles.feedHint} numberOfLines={2}>{searchItemSubtitle(item)}</Text>
+            {searchText.length < 2 ? (
+              <View style={styles.searchHintBox}>
+                <Text accessibilityRole="header" style={styles.searchGuideTitle}>
+                  {searchText.length === 1 ? '한 글자 더 넣어 주세요' : '가게 이름이나 지역으로 찾아보세요'}
+                </Text>
+                <Text style={styles.feedHint}>
+                  {searchText.length === 1 ? '두 글자부터 찾을 수 있어요.' : '입력하면 후보가 바로 뜨고, 누르면 지도에 핀이 꽃혀요.'}
+                </Text>
+                {searchText.length === 0 ? (
+                  <View style={styles.searchHintRow}>
+                    {SEARCH_HINTS.map((hint) => (
+                      <PressableScale key={hint} accessibilityRole="button" accessibilityLabel={`${hint} 찾아보기`}
+                        onPress={() => { setQuery(hint); mapSearchInput.current?.focus(); }} style={styles.searchHintChip}>
+                        <Ionicons name="search" size={13} color={colors.inkFaint} />
+                        <Text style={styles.searchHintText}>{hint}</Text>
+                      </PressableScale>
+                    ))}
                   </View>
-                  <Ionicons name="chevron-forward" size={16} color={colors.inkSoft} />
-                </PressableScale>
-              ))}
-            {resolvedPublicSearch?.message ? <Text style={styles.feedHint}>{!resolvedPublicSearch.error && !resolvedPublicSearch.items.length && fetched.length
-              ? '새 장소를 찾지 못했어요.' : resolvedPublicSearch.message}</Text> : null}
-            {resolvedPublicSearch?.items.length && !newSearchItems?.length ? <Text style={styles.feedHint}>모두 저장된 장소예요.</Text> : null}
+                ) : null}
+              </View>
+            ) : (
+              <>
+                <Text accessibilityRole="header" style={styles.searchSectionTitle}>내 지도에 있는 곳</Text>
+                {placesLoading ? <ActivityIndicator color={colors.accent} /> : fetched.length ? fetched.slice(0, 3).map((place) => (
+                  <PressableScale key={place.id} accessibilityRole="button" accessibilityLabel={`${place.name}, 저장한 장소`} onPress={() => openSavedPreview(place, true)} style={styles.resultRow}>
+                    <PeekPlaceImage place={place} baseUrl={api.baseUrl} />
+                    <View style={styles.resultBody}>
+                      <Text style={styles.resultName} numberOfLines={1}>{place.name}</Text>
+                      <Text style={styles.resultMeta} numberOfLines={1}>{[place.region, place.category].filter(Boolean).join(' · ')}</Text>
+                    </View>
+                    <Text style={styles.resultSaved}>저장됨</Text>
+                    <Ionicons name="chevron-forward" size={16} color={colors.inkSoft} />
+                  </PressableScale>
+                )) : <Text style={styles.feedHint}>{placesError ? '저장한 장소를 불러오지 못했어요.' : '저장한 곳에서 찾지 못했어요.'}</Text>}
+                {fetched.length > 3 ? <Text style={styles.feedHint}>내 지도에서 {fetched.length - 3}곳 더 있어요.</Text> : null}
+
+                <Text accessibilityRole="header" style={styles.searchSectionTitle}>새 장소</Text>
+                {!resolvedPublicSearch ? <ActivityIndicator accessibilityLabel="새 장소 찾는 중" color={colors.accent} />
+                  : newSearchItems?.map((item, index) => {
+                    const category = categoryForSearchItem(item);
+                    const region = searchItemRegion(item);
+                    const distance = searchItemDistanceLabel(item);
+                    return (
+                      <PressableScale key={`${item.source}:${item.name}:${item.lat}:${item.lng}:${index}`} accessibilityRole="button"
+                        accessibilityLabel={[item.name, category, region, distance ? `${distance} 떨어짐` : null, '지도에서 확인'].filter(Boolean).join(', ')}
+                        disabled={!searchItemToPayload(item)} onPress={() => openSearchItem(item)} style={styles.resultRow}>
+                        <Text style={styles.resultNumber}>{searchResultNumber(index)}</Text>
+                        <View style={styles.resultMark}>
+                          <Ionicons name={categoryIcon(category)} color={colors.peanutDeep} size={18} />
+                        </View>
+                        <View style={styles.resultBody}>
+                          <Text style={styles.resultName} numberOfLines={1}>{item.name}</Text>
+                          <Text style={styles.resultMeta} numberOfLines={1}>{[category, region].filter(Boolean).join(' · ')}</Text>
+                        </View>
+                        {distance ? <Text style={styles.resultDistance}>{distance}</Text> : null}
+                        <Ionicons name="add-circle" size={22} color={colors.accent} />
+                      </PressableScale>
+                    );
+                  })}
+                {resolvedPublicSearch?.message ? <Text style={styles.feedHint}>{!resolvedPublicSearch.error && !resolvedPublicSearch.items.length && fetched.length
+                  ? '새 장소를 찾지 못했어요.' : resolvedPublicSearch.message}</Text> : null}
+                {resolvedPublicSearch?.items.length && !newSearchItems?.length ? <Text style={styles.feedHint}>모두 저장된 장소예요.</Text> : null}
+              </>
+            )}
             {resolvedPublicSearch?.error ? <Button label="새 장소 다시 찾기" variant="secondary" size="sm"
               onPress={() => { setPublicSearch(null); setSearchRetry((value) => value + 1); }} /> : null}
           </ScrollView>
@@ -1539,6 +1598,57 @@ const styles = StyleSheet.create({
   sheetActions: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: spacing.xs },
   mapUtility: { minHeight: touchSize, flexDirection: 'row', alignItems: 'center', gap: spacing.xs, maxWidth: 120, paddingHorizontal: spacing.xs },
   searchSectionTitle: { ...typography.subtitle, color: colors.ink, marginTop: spacing.sm },
+  // 검색어를 넣기 전의 검색 화면: 무엇을 넣으면 되는지 예시 칩으로 바로 보여 준다.
+  searchHintBox: { gap: spacing.xs, paddingVertical: spacing.sm },
+  searchGuideTitle: { ...typography.heading, color: colors.ink },
+  searchHintRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs, marginTop: spacing.xs },
+  searchHintChip: {
+    minHeight: 36,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surfaceMuted,
+  },
+  searchHintText: { ...typography.small, color: colors.inkSoft },
+  // 쏙핀의 인기 목록처럼: 번수 · 아이콘 · 이름/지역·카테고리 · 거리 · 담기
+  resultRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    minHeight: 60,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.sm,
+    borderRadius: radius.md,
+    backgroundColor: colors.surface,
+  },
+  resultNumber: {
+    ...typography.small,
+    color: colors.inkFaint,
+    fontVariant: ['tabular-nums'],
+    minWidth: 14,
+    textAlign: 'center',
+  },
+  resultMark: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surfaceMuted,
+  },
+  resultBody: { flex: 1, minWidth: 0, gap: 2 },
+  resultName: { ...typography.subtitle, color: colors.ink },
+  resultMeta: { ...typography.micro, color: colors.inkSoft, fontWeight: '400' },
+  resultDistance: { ...typography.micro, color: colors.inkFaint, fontWeight: '500' },
+  resultSaved: { ...typography.micro, color: colors.accentDark },
+  pillCancel: {
+    minHeight: touchSize,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.xs,
+  },
+  pillCancelText: { ...typography.small, color: colors.inkSoft },
   loadingBox: { gap: spacing.sm, paddingVertical: spacing.md, minHeight: 96 },
   emptyMark: {
     width: 56,

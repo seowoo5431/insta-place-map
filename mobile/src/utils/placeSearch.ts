@@ -45,6 +45,9 @@ export const SEARCH_LABELS = {
   retry: '다시 찾기',
 } as const;
 
+/** 검색어를 아직 넣지 않았을 때 눌러 볼 예시. 무엇을 넣어야 하는지 말로 설명하는 대신 바로 보여 준다. */
+export const SEARCH_HINTS = ['성심당', '성수동 카페', '강남 맛집', '연남동 술집'] as const;
+
 const CATEGORY_ORDER: Category[] = ['카페', '맛집', '술집', '쇼핑', '숙소', '기타'];
 
 // 서버가 `category_group`을 주기 전(구버전 서버)에도 업종 문자열로 접을 수 있게 하는 작은 표.
@@ -110,6 +113,36 @@ export function searchItemSubtitle(item: PlaceSearchItem): string {
   const address = (item.road_address || item.address || '').trim();
   if (item.precision === 'approx' && !address) return '동네 중심';
   return [category, address].filter(Boolean).join(' · ');
+}
+
+/**
+ * 결과 줄에 같이 보여 줄 지역 이름. 서버가 찾은 동네(`region`)를 먼저 쓰고,
+ * 없으면 주소의 두 번째 토막(도로명이면 `성동구`, 지번이면 `중구`)을 쓴다.
+ */
+export function searchItemRegion(item: PlaceSearchItem): string | null {
+  const known = (item.region ?? '').trim();
+  if (known) return known;
+  const address = (item.road_address || item.address || '').trim();
+  if (!address) return null;
+  const parts = address.split(/\s+/).filter(Boolean);
+  return parts[1] ?? parts[0] ?? null;
+}
+
+/**
+ * 결과 줄 오른쪽에 붙는 거리(`570m`, `1.2km`).
+ * 서버는 내 위치·지도 중심을 함께 보냈을 때만 `distance`(m)를 채워 준다.
+ */
+export function searchItemDistanceLabel(item: Pick<PlaceSearchItem, 'distance'>): string | null {
+  const meters = item.distance;
+  if (typeof meters !== 'number' || !Number.isFinite(meters) || meters < 0) return null;
+  if (meters < 1000) return `${Math.max(1, Math.round(meters))}m`;
+  const km = meters / 1000;
+  return `${km < 10 ? km.toFixed(1) : Math.round(km)}km`;
+}
+
+/** 결과 목록의 번수(1부터). 목록이 길어도 몇 번째인지 바로 보이게 한다. */
+export function searchResultNumber(index: number): string {
+  return String(Math.max(0, index) + 1);
 }
 
 /** 검색 결과 개수 안내(0이면 빈 결과 문구). */
