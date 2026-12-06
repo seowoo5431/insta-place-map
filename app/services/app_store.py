@@ -16,7 +16,8 @@ JWS 서명 체인(x5c)을 직접 검증하는 대신 App Store Server API 조회
 - `PINMAP_APPLE_IAP_ISSUER_ID`   발급자 ID(같은 화면 상단)
 - `PINMAP_APPLE_IAP_PRIVATE_KEY` 내려받은 `.p8` 파일 내용(PEM)
 - `PINMAP_APPLE_IAP_BUNDLE_ID`   기본 `com.seowoo.pinmap`
-- `PINMAP_APPLE_IAP_ENV`         `production`(기본) | `sandbox`
+- `PINMAP_APPLE_IAP_ENV`         `production`(기본) | `sandbox` — 앞쪽을 먼저 보고, 거래가 없으면
+  자동으로 반대쪽도 확인한다(TestFlight·심사용 Sandbox 결제가 그대로 검증된다).
 """
 
 from __future__ import annotations
@@ -135,9 +136,12 @@ def client_token(now: int | None = None) -> str:
 # --------------------------------------------------------------------------- #
 # App Store Server API 조회
 # --------------------------------------------------------------------------- #
-def lookup_transaction(transaction_id: str, *, env: str | None = None) -> dict[str, Any] | None:
-    """거래 id로 서명된 트랜잭션 정보를 조회한다. 없거나 실패하면 `None`."""
-    host = API_HOSTS.get(env or environment(), API_HOSTS["production"])
+def _fetch_transaction(transaction_id: str, env: str) -> dict[str, Any] | None:
+    """한 환경(production 또는 sandbox)의 App Store Server API 에서 거래를 조회한다.
+
+    거래가 없거나(404) 응답이 이상하거나 네트워크가 실패하면 `None`.
+    """
+    host = API_HOSTS.get(env, API_HOSTS["production"])
     url = f"{host}/inApps/v1/transactions/{quote(str(transaction_id), safe='')}"
     headers = {"Authorization": f"Bearer {client_token()}", "Accept": "application/json"}
     try:
@@ -155,9 +159,30 @@ def lookup_transaction(transaction_id: str, *, env: str | None = None) -> dict[s
     if not signed:
         return None
     try:
-        return decode_jws_payload(signed)
+        info = decode_jws_payload(signed)
     except ValueError:
         return None
+    # Apple 이 넣어 주는 environment 가 없으면 어느 호스트가 답했는지로 채운다.
+    if not str(info.get("environment") or "").strip():
+        info["environment"] = "Sandbox" if env == "sandbox" else "Production"
+    return info
+
+
+def lookup_transaction(transaction_id: str, *, env: str | None = None) -> dict[str, Any] | None:
+    """거래 id로 서명된 트랜잭션 정보를 조회한다. 없거나 실패하면 `None`.
+
+    production 을 먼저 보고, 거래가 없으면(404 `transaction id not found`) 샌드박스로 한 번 더
+    찾는다. TestFlight·App Store 심사(Sandbox) 결제는 production 호스트에 존재하지 않아
+    예전에는 `invalid_receipt` 로 실패했다. `PINMAP_APPLE_IAP_ENV=sandbox` 를 명시하면
+    샌드박스를 먼저 본다(그때도 반대쪽을 한 번 더 확인해 심사용·운영용 결제를 모두 받는다).
+    """
+    preferred = (env or environment()).lower()
+    order = ["sandbox", "production"] if preferred.startswith("sandbox") else ["production", "sandbox"]
+    for name in order:
+        info = _fetch_transaction(transaction_id, name)
+        if info:
+            return info
+    return None
 
 
 def _transaction_id_from(receipt: str) -> str | None:
@@ -197,8 +222,8 @@ def verify_transaction(receipt: str, product_id: str | None = None) -> dict[str,
     return {
         "verified": True,
         "product_id": info.get("productId"),
-        "transaction_id": info.get("transactionId") or transaction_id,
-        "environment": info.get("environment") or environment(),
+        "transaction_id": str(info.get("transactionId") or transaction_id),
+        "environment": str(info.get("environment") or environment()),
     }
 
 

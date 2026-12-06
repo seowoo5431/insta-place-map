@@ -32,7 +32,7 @@ def test_upload_list_and_fetch_photo(client):
     assert body["photo_count"] == 1
     photo = body["photo"]
     assert photo["id"].startswith("ph_")
-    assert photo["url"] == f"/api/photos/{photo['id']}"
+    assert photo["url"].startswith(f"/api/photos/{photo['id']}?s=")
     assert photo["caption"] == "시그니처 팡도르"
 
     fetched = client.get(photo["url"])

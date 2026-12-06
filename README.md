@@ -90,7 +90,7 @@ make run
 | `PINMAP_CATCHTABLE_PARTNER_URL` | – | 캐치테이블 제휴 검색 주소. `{query}` 자리에 가게명이 들어간다(예: `https://app.catchtable.co.kr/ct/shop/search?keyword={query}`) |
 | `PINMAP_NAVER_BOOKING_PARTNER_URL` | – | 네이버 예약 검색 주소(식당·카페용 두 번째 파트너, 선택) |
 | `PINMAP_YEOGI_PARTNER_URL` / `PINMAP_YANOLJA_PARTNER_URL` | – | 숙소·여행(호텔·펜션 등) 제휴 검색 주소(선택) |
-| `PINMAP_ADMOB_ENABLED` | `false` | 모바일 빌드의 AdMob 배너 슬롯 사용. false면 '광고 없는 클린 모드' 안내만 보인다 |
+| `PINMAP_ADMOB_ENABLED` | `true` | 모바일 빌드의 AdMob 배너 슬롯 사용. `false`면 '광고 없는 클린 모드' 안내만 보인다 |
 | `PINMAP_BILLING_TEST_MODE` | 로컬 `true` | 광고 제거 결제의 개발용 테스트 모드. `PINMAP_AUTH_REQUIRED=true`인 운영에서는 값을 명시한다 |
 
 ### 카카오·네이버 장소 검색 키 설정

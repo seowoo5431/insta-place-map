@@ -107,8 +107,13 @@ def test_mode() -> bool:
 
 
 def admob_enabled() -> bool:
-    """`PINMAP_ADMOB_ENABLED`(기본 false). false면 앱은 광고 대신 '광고 없는 클린 모드' 안내를 보여 준다."""
-    return bool(_env_flag("PINMAP_ADMOB_ENABLED"))
+    """`PINMAP_ADMOB_ENABLED`(기본 true).
+
+    2026-12-06 서우 님 결정으로 앱의 광고 슬롯을 켠다('광고 제거' 4,900원 인앱결제가 실제
+    광고와 맞물린다). 끄려면 `PINMAP_ADMOB_ENABLED=false` 를 명시한다.
+    """
+    value = _env_flag("PINMAP_ADMOB_ENABLED")
+    return True if value is None else value
 
 
 # --------------------------------------------------------------------------- #

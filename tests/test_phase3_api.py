@@ -142,7 +142,10 @@ def test_party_calendar_ics(client, login, bearer):
         "/api/parties", json={"theme": "데이트", "meet_date": "2026-12-20", "end_date": "2026-12-21"},
         headers=headers,
     ).json()
-    response = client.get(f"/api/parties/{party['invite_code']}/calendar.ics")
+    # 캘린더 파일은 참여한 사람만 받는다(제목·날짜가 담긴다).
+    anonymous = client.get(f"/api/parties/{party['invite_code']}/calendar.ics")
+    assert anonymous.status_code == 403
+    response = client.get(f"/api/parties/{party['invite_code']}/calendar.ics", headers=headers)
     assert response.status_code == 200, response.text
     assert response.headers["content-type"].startswith("text/calendar")
     body = response.text
@@ -153,7 +156,7 @@ def test_party_calendar_ics(client, login, bearer):
     assert party["title"] in body
 
     nodate = client.post("/api/parties", json={"theme": "친구"}, headers=headers).json()
-    missing = client.get(f"/api/parties/{nodate['invite_code']}/calendar.ics")
+    missing = client.get(f"/api/parties/{nodate['invite_code']}/calendar.ics", headers=headers)
     assert missing.status_code == 400
     assert missing.json()["error"]["code"] == "no_meet_date"
 
