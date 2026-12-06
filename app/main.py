@@ -1825,6 +1825,8 @@ def extract_place(payload: ExtractRequest, ctx: Annotated[auth.AuthContext, Depe
 
     if payload.save:
         data = {**draft}
+        # 추출 초안은 세부 업종을 `category_detail`로 두고, 저장 컬럼은 `sub_category`다(5차 점검 F3).
+        data["sub_category"] = data.get("sub_category") or data.get("category_detail")
         if data.get("source_platform") not in extractor.SOURCE_LABELS or data.get("source_platform") == "none":
             data["source_platform"] = None
         # 자유 태그(Central Save): 사전 밖의 말도 살린다(길이·개수만 정리).
@@ -1856,22 +1858,24 @@ ame_hint`만 쓴다(오프라인 폴백).
     - 이미지는 검증(형식·2MB)만 하고 응답에 되돌려주지 않는다. 앱이 들고 있다가 저장할 때 사진으로 붙인다.
     """
     engine = capture.ocr_engine()
-    items: list[dict[str, Any]] = []
     # 캡처 여러 장은 한 번의 분석으로 본다(AI를 여러 번 불러도 무료 횟수는 1회).
+    # 장당 8초까지 걸리는 비전 읽기를 한 장씩 줄 세우면 앱 타임아웃을 넘기므로 병렬로 읽는다(F2).
     ai_gate = billing.ai_gate(ctx.user)
+    jobs: list[dict[str, Any]] = []
+    mimes: list[str] = []
     for index, image in enumerate(payload.captures):
         raw, mime = _decode_image(image.data_base64, label="캡처")
-        item = capture.extract_capture(
-            index,
-            raw,
-            text_hint=image.text_hint,
-            name_hint=image.name_hint,
-            engine=engine,
-            mime=mime,
-            before_ai=ai_gate,
-        )
+        mimes.append(mime)
+        jobs.append({
+            "index": index,
+            "raw": raw,
+            "mime": mime,
+            "text_hint": image.text_hint,
+            "name_hint": image.name_hint,
+        })
+    items = capture.extract_capture_batch(jobs, engine=engine, before_ai=ai_gate)
+    for item, image, mime in zip(items, payload.captures, mimes, strict=True):
         item["photo"] = {"mime": mime, "width": image.width, "height": image.height}
-        items.append(item)
 
     warnings: list[str] = []
     vision_used = any(item["text_source"] == "vision" for item in items)
@@ -2422,7 +2426,15 @@ def verify_ad_free_purchase(
     - 검증 성공 뒤 같은 요청을 다시 보내도 결과는 같다(멱등).
     """
     user = require_user(ctx)
-    verified = billing.verify_receipt(payload.provider, payload.receipt, payload.product_id)
+    try:
+        verified = billing.verify_receipt(payload.provider, payload.receipt, payload.product_id)
+    except billing.BillingError as exc:
+        if exc.code == "purchase_revoked":
+            # 이 계정의 결제가 환불·회수되었으면 광고 제거도 함께 끈다(5차 점검 F7).
+            transaction_id = (exc.extra or {}).get("transaction_id")
+            if transaction_id:
+                db.revoke_ad_free(user["id"], str(transaction_id))
+        raise
     # 같은 영수증을 다른 계정에 다시 붙이지 못하게 거래 id를 한 계정에 묶는다(같은 계정 재시도는 통과).
     transaction_id = verified.get("transaction_id")
     if transaction_id and payload.provider in {"apple", "google"}:

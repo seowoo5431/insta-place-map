@@ -53,11 +53,14 @@ TAG_KEYWORDS: dict[str, str] = {
 }
 
 CATEGORY_RULES: list[tuple[str, list[str]]] = [
+    # `포차`는 술집에만 둔다(맛집과 양쪽에서 세면 술집이 두 배로 세어지던 5차 점검 F6).
     ("술집", ["바", "술집", "와인", "칵테일", "이자카야", "호프", "맥주", "위스키", "하이볼", "포차", "주점"]),
+    # 빵집·제과 어휘를 categories.py·ai_extractor와 같게 맞춘다(F6).
     ("카페", ["카페", "커피", "라떼", "에스프레소", "아메리카노", "브런치", "로스터리", "coffee",
-            "디저트", "케이크", "빙수", "베이커리", "도넛", "마카롱", "아이스크림", "쿠키", "타르트", "젤라또"]),
+            "디저트", "케이크", "빙수", "베이커리", "빵집", "빵", "제과", "제과점", "도넛", "마카롱",
+            "아이스크림", "쿠키", "타르트", "젤라또"]),
     ("맛집", ["식당", "맛집", "파스타", "국밥", "고기", "스시", "초밥", "라멘", "우동", "냉면",
-            "갈비", "삼겹", "찌개", "덮밥", "정식", "스키야키", "쌀국수", "포차", "분식"]),
+            "갈비", "삼겹", "찌개", "덮밥", "정식", "스키야키", "쌀국수", "분식"]),
     ("쇼핑", ["쇼핑", "편집샵", "편집숍", "소품샵", "플리마켓", "마켓", "백화점", "아울렛", "빈티지", "문구"]),
     ("숙소", ["숙소", "호텔", "게스트하우스", "펜션", "리조트", "에어비앤비", "모텔", "민박"]),
 ]
@@ -1629,7 +1632,7 @@ def _region_from_text(text: str, name: str | None = None) -> str | None:
 def _category_from(text: str) -> tuple[str, float]:
     scores: dict[str, int] = {}
     for category, words in CATEGORY_RULES:
-        score = sum(text.count(word) for word in words)
+        score = sum(_keyword_count(text, word) for word in words)
         if score:
             scores[category] = score
     if not scores:
@@ -1638,6 +1641,22 @@ def _category_from(text: str) -> tuple[str, float]:
     best, best_score = ranked[0]
     confidence = min(1.0, 0.35 + 0.2 * best_score)
     return best, confidence
+
+
+def _keyword_count(text: str, word: str) -> int:
+    """키워드 등장 횟수. 한 글자 키워드(`바`)는 조각과 정확히 같을 때만 센다.
+
+    `text.count("바")`는 `바다뷰`·`바닐라라떼`·`쿠바`를 술집으로 오분류했다(5차 점검 F5).
+    `categories.py`의 "한 글자 키워드는 조각과 같을 때만" 규칙과 맞춘다. 다만 `빵`은
+    `소금빵`·`단팥빵`처럼 음식 이름 안에서도 베이커리 신호라 그대로 센다.
+    """
+    if len(word) > 1 or word in _SINGLE_CHAR_SUBSTRING_WORDS:
+        return text.count(word)
+    return len(re.findall(rf"(?<![가-힣A-Za-z]){re.escape(word)}(?![가-힣A-Za-z])", text))
+
+
+# 음식 복합어 안에서도 의미가 바뀌지 않는 한 글자 키워드.
+_SINGLE_CHAR_SUBSTRING_WORDS = {"빵"}
 
 
 def _category_detail_from(text: str, hashtag_details: list[str] | None = None) -> str | None:

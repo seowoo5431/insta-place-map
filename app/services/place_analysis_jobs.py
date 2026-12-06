@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import threading
 import uuid
@@ -18,6 +19,10 @@ from . import ai_extractor, analysis_push, billing, extractor, geocode
 _WORKER: threading.Thread | None = None
 _STOP = threading.Event()
 _WAKE = threading.Event()
+# 작업 하나가 실패해도 워커가 잠깐 쉬었다가 다음 작업으로 넘어가게 한다(스레드를 죽이지 않는다).
+_ERROR_PAUSE_SECONDS = 1.0
+
+LOGGER = logging.getLogger(__name__)
 
 
 def _now() -> str:
@@ -168,8 +173,10 @@ def _automatic_place(result: dict[str, Any], row: Any) -> dict[str, Any] | None:
         return None
     if draft.get("lat") is None or draft.get("lng") is None:
         return None
+    # 추출 초안은 세부 업종을 `category_detail`로 두고, 저장 컬럼은 `sub_category`다(5차 점검 F3).
+    sub_category = draft.get("sub_category") or draft.get("category_detail")
     try:
-        data = PlaceCreate.model_validate({**draft, "note": None}).model_dump()
+        data = PlaceCreate.model_validate({**draft, "sub_category": sub_category, "note": None}).model_dump()
     except ValidationError:
         return None
     return {**data, "owner_id": row["owner_id"], "canonical_place_key": draft["provider_place_id"]}
@@ -275,9 +282,18 @@ def recover_running() -> None:
 
 
 def _worker() -> None:
+    # 한 번의 예외(DB 연결 끊김·SQLite lock·푸시 오류)가 데몬 스레드를 영구히 죽이면,
+    # 그 뒤 공유한 링크는 영원히 `queued`로 남는다(5차 점검 F1). 루프 전체를 보호하고
+    # 실패하면 잠깐 쉬었다가 다음 작업으로 넘어간다.
     while not _STOP.is_set():
-        analyzed = run_one()
-        delivered = analysis_push.deliver_one()
+        try:
+            analyzed = run_one()
+            delivered = analysis_push.deliver_one()
+        except Exception:
+            LOGGER.exception("place analysis worker iteration failed")
+            _STOP.wait(_ERROR_PAUSE_SECONDS)
+            _WAKE.clear()
+            continue
         if not analyzed and not delivered:
             _WAKE.wait(1)
             _WAKE.clear()

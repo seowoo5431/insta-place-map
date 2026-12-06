@@ -17,16 +17,23 @@ Central Save + 피드맵에서 가져온 흐름: 사진첩의 스크린샷을 �
 
 from __future__ import annotations
 
+import logging
 import os
 import shutil
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from . import ai_extractor, ai_summary, extractor
 
+LOGGER = logging.getLogger(__name__)
+
 CAPTURE_MIN = 1
 CAPTURE_MAX = 10
 TEXT_HINT_MAX = 2000
+# 캡처 여러 장의 비전 읽기는 장당 8초까지 걸린다. 한 장씩 줄 세우면 10장이 80초가 되어
+# 앱 요청이 먼저 끊긴다(5차 점검 F2). 동시 호출 수를 제한해 순서를 지키며 나눠 읽는다.
+CAPTURE_MAX_WORKERS = 5
 
 OCR_UNAVAILABLE_HINT = (
     "이 환경에서는 캡처의 글자를 읽지 못했어요. 카드에서 상호명을 넣으면 사진과 함께 저장돼요."
@@ -118,6 +125,56 @@ def _draft_from_text(
         "needs_review": ["name", "region", "address", "coords"],
         "source": "none",
     }
+
+
+def extract_capture_batch(
+    captures: Iterable[dict[str, Any]],
+    *,
+    engine: str | None = None,
+    before_ai: Callable[[], None] | None = None,
+    max_workers: int | None = None,
+) -> list[dict[str, Any]]:
+    """캡처 여러 장을 병렬로 읽는다(입력 순서 유지).
+
+    `captures`의 각 항목: `{"index", "raw", "mime", "text_hint", "name_hint"}`.
+    한 장이 오류로 끝나도 예외 대신 그 카드만 빈 후보가 되도록 `extract_capture`가 맡는다.
+    """
+    jobs = list(captures)
+    if len(jobs) <= 1:
+        return [_extract_one(job, engine, before_ai) for job in jobs]
+    workers = max(1, min(len(jobs), max_workers or CAPTURE_MAX_WORKERS))
+    with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="pinmap-capture") as pool:
+        return list(pool.map(lambda job: _extract_one(job, engine, before_ai), jobs))
+
+
+def _extract_one(
+    job: dict[str, Any], engine: str | None, before_ai: Callable[[], None] | None
+) -> dict[str, Any]:
+    try:
+        return extract_capture(
+            job["index"],
+            job["raw"],
+            text_hint=job.get("text_hint"),
+            name_hint=job.get("name_hint"),
+            engine=engine,
+            mime=job.get("mime"),
+            before_ai=before_ai,
+        )
+    except Exception:
+        # 한 장이 실패해도 나머지 캡처는 그대로 카드가 된다(부분 성공).
+        LOGGER.exception("capture extraction failed")
+        empty = _draft_from_text(None, None)
+        return {
+            "index": job["index"],
+            "draft": empty["draft"],
+            "candidates": empty["candidates"],
+            "confidence": empty["confidence"],
+            "warnings": empty["warnings"],
+            "needs_review": empty["needs_review"],
+            "text_read": None,
+            "text_source": "none",
+            "has_name": False,
+        }
 
 
 def extract_capture(
