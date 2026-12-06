@@ -80,21 +80,37 @@ export async function readPlaceCache(
   }
 }
 
+// 저장이 잦으면(장소를 저장할 때마다 revision 이 올라간다) 200곳 JSON 을 계속 쓰게 된다.
+// 같은 키는 10초에 한 번만 쓴다 — 다음 실행에 보여 줄 목록이라 몇 초 늦어도 문제없다.
+const WRITE_INTERVAL_MS = 10_000;
+const lastWriteAt = new Map<string, number>();
+
 export async function writePlaceCache(
   storage: PlaceCacheStorage,
   baseUrl: string,
   owner: string,
   places: Place[],
   savedAt: string = new Date().toISOString(),
+  options: { force?: boolean } = {},
 ): Promise<void> {
   const trimmed = places.filter(isPlace).slice(0, PLACE_CACHE_MAX_PLACES);
   if (!trimmed.length) return;
+  const cacheKey = placeCacheKey(baseUrl, owner);
+  const now = Date.now();
+  const previous = lastWriteAt.get(cacheKey);
+  if (!options.force && previous !== undefined && now - previous < WRITE_INTERVAL_MS) return;
+  lastWriteAt.set(cacheKey, now);
   const payload: StoredSnapshot = { version: PLACE_CACHE_VERSION, owner, places: trimmed, savedAt };
   try {
-    await storage.setItem(placeCacheKey(baseUrl, owner), JSON.stringify(payload));
+    await storage.setItem(cacheKey, JSON.stringify(payload));
   } catch {
     // 용량이 꽉 찼거나 저장에 실패해도 이번 실행은 그대로 둔다.
   }
+}
+
+/** 테스트용: 쓰기 간격 기록을 지운다. */
+export function resetPlaceCacheWrites(): void {
+  lastWriteAt.clear();
 }
 
 export async function clearPlaceCache(storage: PlaceCacheStorage, baseUrl: string, owner: string): Promise<void> {

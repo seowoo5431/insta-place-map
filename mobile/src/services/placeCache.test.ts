@@ -10,6 +10,7 @@ import {
   parseSnapshot,
   placeCacheKey,
   readMetaCache,
+  resetPlaceCacheWrites,
   readPlaceCache,
   writeMetaCache,
   writePlaceCache,
@@ -103,4 +104,15 @@ test('meta 캐시: 저장·읽기, 로그아웃 정리', async () => {
   await clearPlaceCache(storage, 'https://api', 'u1');
   assert.equal(await readMetaCache(storage, 'https://api', 'u1'), null);
   assert.equal(storage.data[metaCacheKey('https://api', 'u1')], undefined);
+});
+
+test('짧은 시간에 여러 번 저장해도 캐시는 10초에 한 번만 쓴다', async () => {
+  resetPlaceCacheWrites();
+  const storage = memoryStorage();
+  await writePlaceCache(storage, 'https://api', 'u9', [place('a')]);
+  await writePlaceCache(storage, 'https://api', 'u9', [place('a'), place('b')]);
+  assert.deepEqual((await readPlaceCache(storage, 'https://api', 'u9'))?.places.map((item) => item.id), ['a']);
+  // 강제 저장은 간격을 무시한다(로그아웃 직전 정리 등).
+  await writePlaceCache(storage, 'https://api', 'u9', [place('c')], undefined, { force: true });
+  assert.deepEqual((await readPlaceCache(storage, 'https://api', 'u9'))?.places.map((item) => item.id), ['c']);
 });
