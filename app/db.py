@@ -2445,6 +2445,22 @@ def _public_photo_url_ttl() -> int:
         return PUBLIC_PHOTO_URL_TTL_DEFAULT
 
 
+def photo_url_expires(now: int, ttl: int) -> int:
+    """사진 주소의 만료 시각. 같은 창(버킷) 안에서는 **언제 물어도 같은 값**을 준다.
+
+    사진 주소는 id마다 다른 서명(`s=`)이 붙고 서명에 만료(`e=`)가 들어간다. 만료를 요청마다
+    `now + ttl` 로 새로 계산하면, 30초마다 폴링하는 파티·공유 지도에서 주소가 매번 바뀌어
+    `expo-image`·HTTP 캐시가 계속 빗나간다(사진을 전부 다시 내려받는다).
+
+    TTL의 절반을 한 칸으로 잡고 그 칸 안에서는 같은 만료 시각을 쓰면 주소가 그대로라
+    캐시가 살아 있고, 남은 유효 시간은 항상 TTL의 절반 이상이다(3차 점검 #4).
+    """
+    ttl = max(1, int(ttl))
+    bucket = max(1, ttl // 2)
+    # 두 칸 앞 경계로 올림한다: 남은 시간이 (bucket, 2*bucket] = (TTL/2, TTL] 이 된다.
+    return (int(now) // bucket + 2) * bucket
+
+
 def photo_view(photo: dict[str, Any], *, ttl: int | None = None) -> dict[str, Any]:
     """사진 한 장의 응답 형태. 픽셀 데이터는 넣지 않는다.
 
@@ -2452,10 +2468,12 @@ def photo_view(photo: dict[str, Any], *, ttl: int | None = None) -> dict[str, An
     헤더 없이 받아 오므로, 사진 id만으로 열리지 않게 하려면 주소 자체가 **짧은 티켓**이
     되어야 한다(2차 보안 점검 H4). 만료가 지나면 다시 받아야 하므로, 공유를 끄거나
     폴더·파티에서 나간 뒤에도 오래된 사진 주소가 계속 열리는 일이 줄어든다.
+    만료 시각은 TTL 버킷에 맞춰 올림해서, 같은 창 안의 재요청(30초 폴링)은 같은 주소를
+    받아 이미지 캐시를 그대로 쓴다(3차 점검 #4).
     """
     from .auth import photo_signature  # auth 가 db 를 쓰므로 함수 안에서 불러 온다.
 
-    expires = int(time.time()) + int(ttl if ttl is not None else _photo_url_ttl())
+    expires = photo_url_expires(int(time.time()), int(ttl if ttl is not None else _photo_url_ttl()))
     signature = photo_signature(photo["id"], expires)
     ticket = f"e={expires}&s={signature}"
     return {
