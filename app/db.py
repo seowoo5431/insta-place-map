@@ -137,6 +137,7 @@ CREATE TABLE IF NOT EXISTS shared_collections (
     region         TEXT,
     place_ids_json TEXT NOT NULL DEFAULT '[]',
     include_notes  INTEGER NOT NULL DEFAULT 0,
+    include_visits INTEGER NOT NULL DEFAULT 0,
     view_count     INTEGER NOT NULL DEFAULT 0,
     clone_count    INTEGER NOT NULL DEFAULT 0,
     created_at     TEXT NOT NULL
@@ -234,6 +235,34 @@ CREATE TABLE IF NOT EXISTS party_votes (
     created_at TEXT NOT NULL,
     PRIMARY KEY (party_id, item_id, voter_key)
 );
+CREATE TABLE IF NOT EXISTS place_shares (
+    slug           TEXT PRIMARY KEY,
+    owner_id       TEXT,
+    place_id       TEXT,
+    name           TEXT NOT NULL,
+    region         TEXT,
+    address        TEXT,
+    category       TEXT NOT NULL DEFAULT '기타',
+    summary        TEXT,
+    tags_json      TEXT NOT NULL DEFAULT '[]',
+    menus_json     TEXT NOT NULL DEFAULT '[]',
+    lat            REAL,
+    lng            REAL,
+    note           TEXT,
+    rating         INTEGER NOT NULL DEFAULT 0,
+    visited        INTEGER NOT NULL DEFAULT 0,
+    visit_verdict  TEXT,
+    include_notes  INTEGER NOT NULL DEFAULT 0,
+    include_visits INTEGER NOT NULL DEFAULT 0,
+    view_count     INTEGER NOT NULL DEFAULT 0,
+    created_at     TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS follows (
+    follower_id TEXT NOT NULL,
+    followee_id TEXT NOT NULL,
+    created_at  TEXT NOT NULL,
+    PRIMARY KEY (follower_id, followee_id)
+);
 """
 
 SCHEMA_INDEXES = """
@@ -254,6 +283,8 @@ CREATE INDEX IF NOT EXISTS idx_parties_owner ON parties(owner_id, created_at DES
 CREATE INDEX IF NOT EXISTS idx_party_members_user ON party_members(user_id, joined_at DESC);
 CREATE INDEX IF NOT EXISTS idx_party_places_party ON party_places(party_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_party_votes_item ON party_votes(party_id, item_id);
+CREATE INDEX IF NOT EXISTS idx_place_shares_owner ON place_shares(owner_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_follows_followee ON follows(followee_id, created_at DESC);
 """
 
 CACHE_SCHEMA = """
@@ -288,6 +319,8 @@ PARTY_COLUMN_MIGRATIONS: dict[str, dict[str, str]] = {
 # 폴더(컬렉션)에 나중에 추가된 컬럼 — 지도 핀 색.
 COLLECTION_COLUMN_MIGRATIONS: dict[str, dict[str, str]] = {
     "color": {"sqlite": "TEXT", "postgres": "TEXT"},
+    # '다녀옴 · 또 갈래요' 배지를 공유 페이지에 보여 줄지(작성자 동의, 기본 비공개).
+    "include_visits": {"sqlite": "INTEGER NOT NULL DEFAULT 0", "postgres": "INTEGER NOT NULL DEFAULT 0"},
 }
 
 # 핀 코멘트 표에 나중에 추가된 컬럼 — 신고가 쌓여 가린 코멘트(1 = 숨김).
@@ -409,6 +442,7 @@ CREATE TABLE IF NOT EXISTS shared_collections (
     region         TEXT,
     place_ids_json TEXT NOT NULL DEFAULT '[]',
     include_notes  INTEGER NOT NULL DEFAULT 0,
+    include_visits INTEGER NOT NULL DEFAULT 0,
     view_count     INTEGER NOT NULL DEFAULT 0,
     clone_count    INTEGER NOT NULL DEFAULT 0,
     created_at     TEXT NOT NULL
@@ -536,6 +570,38 @@ CREATE TABLE IF NOT EXISTS party_votes (
     PRIMARY KEY (party_id, item_id, voter_key)
 );
 CREATE INDEX IF NOT EXISTS idx_party_votes_item ON party_votes(party_id, item_id);
+
+CREATE TABLE IF NOT EXISTS place_shares (
+    slug           TEXT PRIMARY KEY,
+    owner_id       TEXT,
+    place_id       TEXT,
+    name           TEXT NOT NULL,
+    region         TEXT,
+    address        TEXT,
+    category       TEXT NOT NULL DEFAULT '기타',
+    summary        TEXT,
+    tags_json      TEXT NOT NULL DEFAULT '[]',
+    menus_json     TEXT NOT NULL DEFAULT '[]',
+    lat            DOUBLE PRECISION,
+    lng            DOUBLE PRECISION,
+    note           TEXT,
+    rating         INTEGER NOT NULL DEFAULT 0,
+    visited        INTEGER NOT NULL DEFAULT 0,
+    visit_verdict  TEXT,
+    include_notes  INTEGER NOT NULL DEFAULT 0,
+    include_visits INTEGER NOT NULL DEFAULT 0,
+    view_count     INTEGER NOT NULL DEFAULT 0,
+    created_at     TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_place_shares_owner ON place_shares(owner_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS follows (
+    follower_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    followee_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at  TEXT NOT NULL,
+    PRIMARY KEY (follower_id, followee_id)
+);
+CREATE INDEX IF NOT EXISTS idx_follows_followee ON follows(followee_id, created_at DESC);
 """
 
 SAMPLE_PLACES: list[dict[str, Any]] = [
@@ -2670,6 +2736,7 @@ def _row_to_collection(row: Any) -> dict[str, Any]:
     except json.JSONDecodeError:
         item["place_ids"] = []
     item["include_notes"] = bool(item.get("include_notes"))
+    item["include_visits"] = bool(item.get("include_visits"))
     item["place_count"] = len(item["place_ids"])
     item["view_count"] = int(item.get("view_count") or 0)
     item["clone_count"] = int(item.get("clone_count") or 0)
@@ -2684,8 +2751,12 @@ def create_shared_collection(
     description: str | None = None,
     region: str | None = None,
     include_notes: bool = False,
+    include_visits: bool = False,
 ) -> dict[str, Any]:
-    """공유 지도/코스를 만든다. 장소는 id 목록으로 기억해 두고 열람할 때 최신 정보로 채운다."""
+    """공유 지도/코스를 만든다. 장소는 id 목록으로 기억해 두고 열람할 때 최신 정보로 채운다.
+
+    `include_visits`는 '다녀옴 · 또 갈래요' 배지를 공유 페이지에 보여 줄지다(기본 비공개).
+    """
     ids = [str(place_id) for place_id in place_ids][:SHARE_MAX_PLACES]
     slug = ""
     for _ in range(6):
@@ -2705,15 +2776,16 @@ def create_shared_collection(
         "region": (region or "").strip()[:40] or None,
         "place_ids_json": _dump(ids),
         "include_notes": int(bool(include_notes)),
+        "include_visits": int(bool(include_visits)),
         "created_at": _now(),
     }
     with get_conn() as conn:
         conn.execute(
             """
             INSERT INTO shared_collections (id, slug, owner_id, title, description, region,
-                                            place_ids_json, include_notes, view_count, clone_count, created_at)
+                                            place_ids_json, include_notes, include_visits, view_count, clone_count, created_at)
             VALUES (:id, :slug, :owner_id, :title, :description, :region,
-                    :place_ids_json, :include_notes, 0, 0, :created_at)
+                    :place_ids_json, :include_notes, :include_visits, 0, 0, :created_at)
             """,
             payload,
         )
@@ -3714,6 +3786,340 @@ def referral_summary(user_id: str, base_url: str | None = None) -> dict[str, Any
         "deep_link": f"pinmap://join?ref={code}",
         "invite_url": f"{base}/join?ref={code}" if base else f"/join?ref={code}",
     }
+
+
+# --------------------------------------------------------------------------- #
+# 장소 1곳 공유(3단계 #20) — 링크를 받은 사람이 내 계정·다른 장소를 볼 수 없다.
+# 공유 시점의 이름·좌표·메뉴를 그대로 떠 두고, 메모·별점·방문 기록은 허용한 것만 담는다.
+# --------------------------------------------------------------------------- #
+PLACE_SHARE_TITLE_MAX = 60
+
+
+def _row_to_place_share(row: Any) -> dict[str, Any]:
+    item = dict(row)
+    for key, source in (("tags", "tags_json"), ("menus", "menus_json")):
+        try:
+            item[key] = json.loads(item.pop(source, "[]") or "[]")
+        except json.JSONDecodeError:
+            item[key] = []
+    item["include_notes"] = bool(item.get("include_notes"))
+    item["include_visits"] = bool(item.get("include_visits"))
+    item["visited"] = bool(item.get("visited"))
+    item["rating"] = int(item.get("rating") or 0)
+    item["view_count"] = int(item.get("view_count") or 0)
+    item["has_coords"] = item.get("lat") is not None and item.get("lng") is not None
+    item["place_count"] = 1
+    return item
+
+
+def create_place_share(
+    *,
+    owner_id: str,
+    place: dict[str, Any],
+    include_notes: bool = False,
+    include_visits: bool = False,
+) -> dict[str, Any]:
+    """장소 1곳 공유 링크를 만든다.
+
+    같은 장소를 같은 공개 범위로 다시 공유하면 **기존 링크를 그대로** 돌려준다
+    (보낸 링크가 매번 달라지지 않게). 범위를 바꾸면 새 링크를 만든다.
+    """
+    if not place or not place.get("id"):
+        raise ValueError("place_required")
+    with get_conn() as conn:
+        existing = conn.execute(
+            """
+            SELECT * FROM place_shares
+            WHERE owner_id = ? AND place_id = ? AND include_notes = ? AND include_visits = ?
+            ORDER BY created_at DESC LIMIT 1
+            """,
+            (owner_id, place["id"], int(bool(include_notes)), int(bool(include_visits))),
+        ).fetchone()
+    if existing is not None:
+        return _row_to_place_share(existing)
+
+    slug = ""
+    for _ in range(8):
+        candidate = make_share_slug()
+        if get_place_share(candidate) is None:
+            slug = candidate
+            break
+    if not slug:
+        raise RuntimeError("공유 코드를 만들지 못했어요. 잠시 뒤 다시 시도해 주세요.")
+
+    payload = {
+        "slug": slug,
+        "owner_id": owner_id,
+        "place_id": place["id"],
+        "name": str(place["name"])[:PLACE_SHARE_TITLE_MAX],
+        "region": place.get("region"),
+        "address": place.get("address"),
+        "category": place.get("category") or "기타",
+        "summary": place.get("summary"),
+        "tags_json": _dump(place.get("tags") or []),
+        "menus_json": _dump(place.get("menus") or []),
+        "lat": place.get("lat"),
+        "lng": place.get("lng"),
+        "note": place.get("note") if include_notes else None,
+        "rating": int(place.get("rating") or 0) if include_notes else 0,
+        "visited": 1 if include_visits and place.get("visited") else 0,
+        "visit_verdict": place.get("visit_verdict") if include_visits else None,
+        "include_notes": int(bool(include_notes)),
+        "include_visits": int(bool(include_visits)),
+        "created_at": _now(),
+    }
+    with get_conn() as conn:
+        conn.execute(
+            """
+            INSERT INTO place_shares (slug, owner_id, place_id, name, region, address, category, summary,
+                                      tags_json, menus_json, lat, lng, note, rating, visited, visit_verdict,
+                                      include_notes, include_visits, view_count, created_at)
+            VALUES (:slug, :owner_id, :place_id, :name, :region, :address, :category, :summary,
+                    :tags_json, :menus_json, :lat, :lng, :note, :rating, :visited, :visit_verdict,
+                    :include_notes, :include_visits, 0, :created_at)
+            """,
+            payload,
+        )
+    created = get_place_share(slug)
+    assert created is not None
+    return created
+
+
+def get_place_share(slug: str) -> dict[str, Any] | None:
+    code = (slug or "").strip()
+    if not code:
+        return None
+    with get_conn() as conn:
+        row = conn.execute("SELECT * FROM place_shares WHERE slug = ?", (code,)).fetchone()
+    return _row_to_place_share(row) if row else None
+
+
+def delete_place_share(slug: str, owner_id: str | None) -> bool:
+    owner_clause, owner_params = _owner_where(owner_id)
+    with get_conn() as conn:
+        cursor = conn.execute(
+            f"DELETE FROM place_shares WHERE slug = ? AND {owner_clause}", [slug, *owner_params]
+        )
+    return cursor.rowcount > 0
+
+
+def increment_place_share(slug: str) -> None:
+    with get_conn() as conn:
+        conn.execute("UPDATE place_shares SET view_count = view_count + 1 WHERE slug = ?", (slug,))
+
+
+def list_place_share_ids(owner_id: str | None) -> set[str]:
+    """이미 공유한 장소 id(상세에서 '공유함' 표시에 쓴다)."""
+    owner_clause, owner_params = _owner_where(owner_id)
+    with get_conn() as conn:
+        rows = conn.execute(
+            f"SELECT place_id FROM place_shares WHERE {owner_clause}", owner_params
+        ).fetchall()
+    return {str(row["place_id"]) for row in rows if row["place_id"]}
+
+
+# --------------------------------------------------------------------------- #
+# 가벼운 친구(3단계 #25) — 공유 링크를 연 사람이 '따라가기'를 누르면 그 사람의
+# 공개 공유만 새 소식으로 보인다. 계정 id·이메일은 응답에 넣지 않는다.
+# --------------------------------------------------------------------------- #
+FOLLOW_MAX = 50
+
+
+def follow_user(follower_id: str, followee_id: str) -> bool:
+    if not follower_id or not followee_id or follower_id == followee_id:
+        return False
+    if get_user(followee_id) is None:
+        return False
+    with get_conn() as conn:
+        count = conn.execute(
+            "SELECT COUNT(*) AS n FROM follows WHERE follower_id = ?", (follower_id,)
+        ).fetchone()
+        if int(count["n"] or 0) >= FOLLOW_MAX:
+            return False
+        conn.execute(
+            "INSERT INTO follows (follower_id, followee_id, created_at) VALUES (?, ?, ?) "
+            "ON CONFLICT(follower_id, followee_id) DO NOTHING" if dialect() == "sqlite"
+            else "INSERT INTO follows (follower_id, followee_id, created_at) VALUES (?, ?, ?) "
+            "ON CONFLICT (follower_id, followee_id) DO NOTHING",
+            (follower_id, followee_id, _now()),
+        )
+    return True
+
+
+def unfollow_user(follower_id: str, followee_id: str) -> bool:
+    with get_conn() as conn:
+        cursor = conn.execute(
+            "DELETE FROM follows WHERE follower_id = ? AND followee_id = ?", (follower_id, followee_id)
+        )
+    return cursor.rowcount > 0
+
+
+def is_following(follower_id: str | None, followee_id: str | None) -> bool:
+    if not follower_id or not followee_id:
+        return False
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT 1 AS ok FROM follows WHERE follower_id = ? AND followee_id = ?",
+            (follower_id, followee_id),
+        ).fetchone()
+    return row is not None
+
+
+def owner_display_name(user_id: str | None) -> str | None:
+    if not user_id:
+        return None
+    user = get_user(user_id)
+    if not user:
+        return None
+    name = (user.get("display_name") or "").strip()
+    return name[:20] or None
+
+
+def list_friends(user_id: str, limit: int = 30) -> list[dict[str, Any]]:
+    """내가 따라가는 사람들. 이름·따라간 날·공개한 지도 수·최신 공유 링크만 돌려준다."""
+    if not user_id:
+        return []
+    with get_conn() as conn:
+        rows = conn.execute(
+            """
+            SELECT u.display_name AS name, f.created_at AS followed_at,
+                   (SELECT COUNT(*) FROM shared_collections sc WHERE sc.owner_id = f.followee_id) AS shared_count,
+                   (SELECT sc.slug FROM shared_collections sc WHERE sc.owner_id = f.followee_id
+                    ORDER BY sc.created_at DESC LIMIT 1) AS latest_slug,
+                   (SELECT sc.title FROM shared_collections sc WHERE sc.owner_id = f.followee_id
+                    ORDER BY sc.created_at DESC LIMIT 1) AS latest_title,
+                   (SELECT sc.created_at FROM shared_collections sc WHERE sc.owner_id = f.followee_id
+                    ORDER BY sc.created_at DESC LIMIT 1) AS latest_at
+            FROM follows f JOIN users u ON u.id = f.followee_id
+            WHERE f.follower_id = ?
+            ORDER BY f.created_at DESC LIMIT ?
+            """,
+            (user_id, int(limit)),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def friend_collections(user_id: str, limit: int = 20) -> list[dict[str, Any]]:
+    """친구들이 공개한 공유 지도(최신 순). `owner_name`은 공유 페이지에 보이는 이름뿐이다."""
+    if not user_id:
+        return []
+    with get_conn() as conn:
+        rows = conn.execute(
+            """
+            SELECT sc.*, u.display_name AS owner_name
+            FROM follows f
+            JOIN shared_collections sc ON sc.owner_id = f.followee_id
+            JOIN users u ON u.id = f.followee_id
+            WHERE f.follower_id = ?
+            ORDER BY sc.created_at DESC LIMIT ?
+            """,
+            (user_id, int(limit)),
+        ).fetchall()
+    return [_row_to_collection(row) for row in rows]
+
+
+def collection_owner_name(owner_id: str | None) -> str | None:
+    return owner_display_name(owner_id)
+
+
+# --------------------------------------------------------------------------- #
+# 나의 기록(3단계 #19) — 저장·방문·또 갈래요와 동네/카테고리/월별 분포.
+# --------------------------------------------------------------------------- #
+def records(owner_id: str | None) -> dict[str, Any]:
+    owner_clause, owner_params = _owner_where(owner_id)
+    with get_conn() as conn:
+        totals = conn.execute(
+            f"""
+            SELECT COUNT(*) AS total,
+                   SUM(CASE WHEN is_sample = 0 THEN 1 ELSE 0 END) AS saved,
+                   SUM(CASE WHEN visited THEN 1 ELSE 0 END) AS visited,
+                   SUM(CASE WHEN visited AND visit_verdict = 'love' THEN 1 ELSE 0 END) AS love,
+                   SUM(CASE WHEN visited AND visit_verdict = 'ok' THEN 1 ELSE 0 END) AS ok,
+                   SUM(CASE WHEN visited AND visit_verdict = 'skip' THEN 1 ELSE 0 END) AS skip
+            FROM places WHERE {owner_clause}
+            """,
+            owner_params,
+        ).fetchone()
+        regions = conn.execute(
+            f"""
+            SELECT region AS name, COUNT(*) AS count,
+                   SUM(CASE WHEN visited THEN 1 ELSE 0 END) AS visited
+            FROM places WHERE {owner_clause} AND is_sample = 0 AND region IS NOT NULL AND region != ''
+            GROUP BY region ORDER BY count DESC, name ASC LIMIT 5
+            """,
+            owner_params,
+        ).fetchall()
+        categories = conn.execute(
+            f"""
+            SELECT category AS name, COUNT(*) AS count,
+                   SUM(CASE WHEN visited THEN 1 ELSE 0 END) AS visited
+            FROM places WHERE {owner_clause} AND is_sample = 0
+            GROUP BY category ORDER BY count DESC LIMIT 6
+            """,
+            owner_params,
+        ).fetchall()
+        monthly = conn.execute(
+            f"""
+            SELECT substr(COALESCE(visited_at, updated_at, created_at), 1, 7) AS month,
+                   COUNT(*) AS count
+            FROM places WHERE {owner_clause} AND visited
+            GROUP BY month ORDER BY month DESC LIMIT 12
+            """,
+            owner_params,
+        ).fetchall()
+        saved_monthly = conn.execute(
+            f"""
+            SELECT substr(created_at, 1, 7) AS month, COUNT(*) AS count
+            FROM places WHERE {owner_clause} AND is_sample = 0
+            GROUP BY month ORDER BY month DESC LIMIT 12
+            """,
+            owner_params,
+        ).fetchall()
+        recent = conn.execute(
+            f"""
+            SELECT * FROM places WHERE {owner_clause} AND visited
+            ORDER BY COALESCE(visited_at, updated_at, created_at) DESC, id DESC LIMIT 5
+            """,
+            owner_params,
+        ).fetchall()
+    return {
+        "totals": {key: int((totals or {})[key] or 0) for key in ("total", "saved", "visited", "love", "ok", "skip")},
+        "top_regions": [
+            {"name": row["name"], "count": int(row["count"] or 0), "visited": int(row["visited"] or 0)}
+            for row in regions
+        ],
+        "top_categories": [
+            {"name": row["name"], "count": int(row["count"] or 0), "visited": int(row["visited"] or 0)}
+            for row in categories
+        ],
+        "monthly_visits": [
+            {"month": row["month"], "count": int(row["count"] or 0)} for row in reversed(monthly)
+        ],
+        "monthly_saved": [
+            {"month": row["month"], "count": int(row["count"] or 0)} for row in reversed(saved_monthly)
+        ],
+        "recent_visits": [_row_to_place(row) for row in recent],
+    }
+
+
+# --------------------------------------------------------------------------- #
+# 파티 실시간(3단계 #23) — 후보·투표·멤버가 바뀌면 달라지는 짧은 지문.
+# --------------------------------------------------------------------------- #
+def party_revision(party_id: str) -> str:
+    with get_conn() as conn:
+        row = conn.execute(
+            """
+            SELECT (SELECT COUNT(*) FROM party_members WHERE party_id = ?) AS members,
+                   (SELECT COUNT(*) FROM party_places WHERE party_id = ?) AS places,
+                   (SELECT COUNT(*) FROM party_votes WHERE party_id = ?) AS votes,
+                   (SELECT COALESCE(MAX(created_at), '') FROM party_places WHERE party_id = ?) AS last_place,
+                   (SELECT COALESCE(MAX(created_at), '') FROM party_votes WHERE party_id = ?) AS last_vote
+            """,
+            (party_id, party_id, party_id, party_id, party_id),
+        ).fetchone()
+    if row is None:
+        return "0:0:0"
+    return f"{row['members']}:{row['places']}:{row['votes']}:{row['last_place']}:{row['last_vote']}"
 
 
 def apply_referral(user_id: str, code: str | None) -> dict[str, Any]:

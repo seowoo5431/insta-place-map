@@ -186,7 +186,10 @@ UI가 필터·태그·기분 칩을 그릴 때 쓰는 메타데이터.
 | `region` | – | 동네(성수동 등). 지도 칩 필터에 쓴다. |
 | `bbox` | – | 지도 보이는 영역 `서,남,동,북`(경도·위도). 이 지역 재검색. 범위가 어긋나면 `400 invalid_bbox`. |
 | `count_only` | `false` | `true`면 `items`는 빈 배열이고 `matched`·`region_label`만 준다(지도 배지). |
-| `q` | – | 이름·동네·주소·한줄 메모·소개·AI 요약·태그·원본 링크·메뉴·업종·세부 업종·역 이름을 검색. 공백으로 나눈 단어가 같은 장소의 서로 다른 항목에 있어도 찾는다. |
+| `q` | – | 이름·동네·주소·한줄 메모·소개·AI 요약·태그·원본 링크·메뉴·업종·세부 업종·역 이름을 검색. 공백으로 나눈 단어가 같은 장소의 서로 다른 항목에 있어도 찾는다. `q`가 메뉴 이름에 걸리면 각 항목에 `menu_matches[{name, price, price_label}]`가 붙는다(#55). |
+| `max_price` | – | 메뉴 가격 상한(원). 그 값 이하 메뉴가 하나라도 있는 곳만 준다(#55). |
+| `price_filter` | – | 가격 칩 키 `under_5000`·`under_10000`·`under_20000`·`under_30000`. `filters.price`에 라벨이 돌아온다. |
+| `menu_only` | `false` | `q`가 메뉴 이름에 걸린 곳만 남긴다. |
 | `sort` | `recent` | `recent` \| `rating` \| `name` \| `near`(가까운 순) |
 | `lat`·`lng` | – | `sort=near`일 때 필수. 현재 위치 또는 지도 중심 좌표(계산에만 쓰고 저장·응답에 넣지 않는다) |
 | `limit` | 200 | 1~500 |
@@ -1530,3 +1533,57 @@ curl "http://127.0.0.1:8000/api/places/nearby?lat=37.5445&lng=127.0557&radius_m=
 `name, region, address, category, menu, summary, ai_summary, tags, lat, lng, coord, photos, route_links, affiliate`만 제공한다.
 `menu`는 메뉴 목록이고 `coord`는 좌표 정확도다. 로그인한 열람자에게는 `already_saved`를 제공한다.
 공유 폴더를 내 지도에 담을 때 같은 정규화 키의 장소는 건너뛴다. 개인 메모와 방문 도장은 새 장소에 옮기지 않는다.
+
+## 3단계(재밌음·바이럴) 엔드포인트
+
+### 장소 1곳 공유 (#20·#21·#22·#26)
+
+| 메서드 | 경로 | 설명 |
+| --- | --- | --- |
+| POST | `/api/places/{id}/share` | 내 장소 하나를 링크로 만든다 `{include_notes?, include_visits?}` → 201. 같은 공개 범위로 다시 부르면 같은 링크. 응답은 `PlaceShare`. |
+| GET | `/api/shared-places/{slug}` | 로그인 없이 공유 장소 열람. 남의 링크를 열면 `view_count`가 오른다. |
+| DELETE | `/api/shared-places/{slug}` | 소유자만 폐기. 지운 링크는 곧바로 404. |
+| GET | `/p/{slug}` | 공유 장소 웹 페이지(OG 메타 포함). |
+| GET | `/og/place/{slug}/card.png` | 1200×630 동적 OG 카드(PNG). 그리지 못하면 `/static/og-share.png`로 307. |
+| GET | `/og/place/{slug}/story.png` | 1080×1920 인스타 스토리 카드(PNG). |
+| GET | `/og/collection/{slug}/card.png` | 공유 코스의 동적 OG 카드. `/m/{slug}`의 `og:image`가 이 주소다. |
+
+`PlaceShare`는 `slug, url(/p/…), share_url, deep_link(pinmap://p/…), card_url, story_url, name, region, address, category, summary, tags, menus, lat, lng, has_coords, coord_label, note, rating, visited, visit_verdict, include_notes, include_visits, place_count, view_count, created_at, photo_ids`를 준다.
+메모·별점은 `include_notes`, 방문 기록(`visited`·`visit_verdict`)은 `include_visits`를 켰을 때만 값이 있다(기본 비공개). 계정 id는 어느 응답에도 없다.
+공유 장소는 **만든 시점의 이름·좌표·메뉴를 떠 둔다**. 나중에 내 장소 이름을 바꿔도 보낸 카드는 바뀌지 않는다.
+
+### 나의 기록 (#19)
+
+`GET /api/records` → `{totals{saved, visited, love, ok, skip, again}, top_regions[{name,count,visited}], top_categories, monthly_visits[{month,count}], monthly_saved, recent_visits[{place, visited_at, visit_verdict, visit_note}], share_text}`.
+
+### 계절 테마 (#29) · 발견 (#48) · 또 갈래요 취향 (#57)
+
+| 메서드 | 경로 | 설명 |
+| --- | --- | --- |
+| GET | `/api/themes?month=12` | `{month, themes[{id,title,emoji,subtitle,accent,seasonal,region}]}`. 그 달 테마가 앞에 온다. |
+| GET | `/api/themes/{id}?limit=12` | 테마에 맞는 장소. 내 저장 장소를 먼저, 모자라면 여러 사람이 담은 공개 장소로 채운다. 항목은 `DiscoveryPlace`. |
+| GET | `/api/recommendations/taste?limit=6` | `{'또 갈래요'}` 취향(태그·카테고리·동네)으로 아직 안 가 본 곳. `{profile, items[{place, reason, source}], total, message}`. |
+| GET | `/api/discover?lat=&lng=&limit=6` | 둘러보기 피드 `{themes, hot, new, nearby, taste, taste_profile, friends, friend_count}`. |
+
+`DiscoveryPlace`는 Place + `reason, source(saved|public), key, save_count, already_saved, my_place_id`다. `key`가 있으면 `POST /api/rankings/{key}/save`로 1탭 담기.
+공개 추천은 **서로 다른 저장자 2명 이상**인 곳만 쓴다(한 사람의 취향이 드러나지 않게). 순위가 비면 공공데이터로 확인된 에디터 시드로 채운다.
+
+### 가벼운 친구 (#25)
+
+| 메서드 | 경로 | 설명 |
+| --- | --- | --- |
+| POST | `/api/collections/{slug}/follow` | 공유 지도를 만든 사람을 따라간다 → `{following: true, name, message}`. 내 지도는 400 `self_follow`. |
+| DELETE | `/api/collections/{slug}/follow` | 따라가기 그만두기 → `{following: false, removed}`. |
+| GET | `/api/friends` | `{items[{name, followed_at, shared_count, latest_slug, latest_title, latest_at}], total}` |
+| GET | `/api/friends/feed?limit=10` | 친구들이 공개한 공유 지도(최신 순). |
+
+공유 링크 응답(`GET /api/collections/{slug}`)에는 `following`·`mine`이 추가된다. 링크만으로는 만든 사람의 이름·계정 id가 드러나지 않는다(따라가기를 누른 사람에게만 이름이 보인다).
+공유 만들기(`POST /api/collections`)에 `include_visits`가 추가됐다(기본 false). 켜면 항목에 `visited`·`visit_verdict`가 실린다(#26).
+
+### 약속 → 캘린더 (#24)
+
+`GET /api/parties/{code}/calendar.ics` → `text/calendar`(.ics). 만나는 날을 종일 일정(`DTSTART;VALUE=DATE`)으로 넣고 초대 링크·코드를 설명에 담는다. 날짜가 없거나 `YYYY-MM-DD`가 아니면 `400 no_meet_date`.
+
+### 파티 실시간 (#23)
+
+`GET /api/parties/{code}` 응답에 `revision`이 추가됐다. 후보·투표·멤버·날짜가 바뀌면 값이 달라진다. 앱은 화면이 열려 있는 동안 30초마다 이 값만 비교해 "민지가 1곳 추가했어요" 같은 한 줄을 띄운다.
