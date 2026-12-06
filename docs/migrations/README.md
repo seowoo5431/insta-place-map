@@ -23,6 +23,7 @@ psql "$DATABASE_URL" -f docs/migrations/005_parties_referrals.sql      # 파티(
 psql "$DATABASE_URL" -f docs/migrations/006_party_theme.sql            # 파티 테마 + 여행 기간(끝나는 날)
 psql "$DATABASE_URL" -f docs/migrations/007_visits_folders.sql         # 방문 도장 + 사용자 지도 폴더
 psql "$DATABASE_URL" -f docs/migrations/012_apple_revoke_and_reports.sql # Apple 토큰 회수 · 코멘트 신고/자동 숨김
+psql "$DATABASE_URL" -f docs/migrations/013_ai_daily_quota.sql         # AI 일일 무료 한도 · 보상형 광고 횟수
 ```
 
 ## 2. 데이터 승계
