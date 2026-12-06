@@ -1358,6 +1358,9 @@ export function HomeScreen({
         ) : expanded ? (
           <ScrollView keyboardShouldPersistTaps="handled" style={styles.listScroll} contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false}
             refreshControl={<RefreshControl refreshing={loading && places.length > 0} onRefresh={reload} />}>
+            {loading && places.length > 0 && !error ? (
+              <Text style={styles.syncNote} accessibilityLiveRegion="polite">새로 고치는 중이에요</Text>
+            ) : null}
             {searchText && !loading && !error ? (
               <FadeView rise={2}>
                 <Text accessibilityLiveRegion="polite" style={styles.footerNote}>검색 결과 {places.length}곳</Text>
