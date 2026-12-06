@@ -12,6 +12,7 @@ import {
 import { useMotionSettings } from '../../hooks/useMotionSettings';
 import { hideNativeSplash } from '../../services/splashScreen';
 import { colors, spacing, typography } from '../../theme';
+import { PeanutLottie } from '../PeanutLottie';
 import { SPLASH_CHARACTER, SPLASH_TITLE } from './peanutSplashArt';
 import {
   SPLASH_BREATHE_LIFT,
@@ -29,6 +30,10 @@ import {
  * 카카오뱅크처럼 **순백 바탕 위에서 땅콩이가 아래에서 통통 튀어 오르며 인사하고,
  * 아래에 '땅콩' 타이틀이 따라 나타난다.** 준비가 끝나면 화면 전체가 부드럽게 사라지며
  * 로그인 화면이나 지도로 넘어간다.
+ *
+ * 인사하는 그림은 **Lottie 벡터 애니메이션**(`assets/lottie/peanut-mascot.json`)이 맡는다 —
+ * 안에서 가볍게 들썩이고 눈을 깜빡이며 지도 핀이 톡 튀어나온다. Lottie 모듈이 없는 환경
+ * (node 테스트·웹 번들)에서는 `splash-peanut.png` 로 조용히 물러선다.
  *
  * - 네이티브 스플래시와 같은 그림·같은 자리에 그리므로, 앱이 켜질 때 흰 화면이 번쩍이지 않는다.
  * - 화면 모션을 꺼 두면 그림과 타이틀을 처음부터 정지 상태로 보여 주고, 넘어갈 때만 짧게 사라진다.
@@ -158,6 +163,16 @@ export function SplashIntro({ leaving, onFinish }: SplashIntroProps) {
   // 캐릭터 크기: 세로 화면에서 화면 폭의 42%(최대 232px). 그림은 440:600 비율이다.
   const characterHeight = Math.min(232, Math.round(width * 0.42));
   const characterWidth = Math.round(characterHeight * (440 / 600));
+  // Lottie 캔버스는 정사각(300×300)이라 캐릭터 자리의 짧은 쪽을 쓴다.
+  const lottieSize = characterWidth;
+  const fallbackImage = (
+    <Image
+      source={SPLASH_CHARACTER}
+      resizeMode="contain"
+      accessibilityIgnoresInvertColors
+      style={{ width: characterWidth, height: characterHeight }}
+    />
+  );
 
   const translateY = Animated.add(
     Animated.add(
@@ -186,22 +201,22 @@ export function SplashIntro({ leaving, onFinish }: SplashIntroProps) {
     >
       <View style={styles.center}>
         {animated ? (
-          <Animated.Image
-            source={SPLASH_CHARACTER}
-            resizeMode="contain"
-            accessibilityIgnoresInvertColors
+          <Animated.View
             style={[styles.character, { width: characterWidth, height: characterHeight }, {
               opacity: enter,
               transform: [{ translateY }, { scale }],
             }]}
-          />
+          >
+            <PeanutLottie
+              size={lottieSize}
+              fallback={fallbackImage}
+              accessibilityLabel="땅콩 캐릭터"
+            />
+          </Animated.View>
         ) : (
-          <Image
-            source={SPLASH_CHARACTER}
-            resizeMode="contain"
-            accessibilityIgnoresInvertColors
-            style={[styles.character, { width: characterWidth, height: characterHeight }]}
-          />
+          <View style={[styles.character, { width: characterWidth, height: characterHeight }]}>
+            <PeanutLottie size={lottieSize} fallback={fallbackImage} />
+          </View>
         )}
         {animated ? (
           <Animated.Text
@@ -231,7 +246,7 @@ const styles = StyleSheet.create({
     elevation: 100,
   },
   center: { alignItems: 'center', justifyContent: 'center', gap: spacing.xl },
-  character: { backgroundColor: 'transparent' },
+  character: { backgroundColor: 'transparent', alignItems: 'center', justifyContent: 'center' },
   title: {
     ...typography.display,
     fontSize: 32,

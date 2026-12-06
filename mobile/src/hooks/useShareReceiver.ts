@@ -241,7 +241,7 @@ export function useShareReceiver(api: ApiClient, onFolderLink?: (url: string | n
         : null;
       if (controller.signal.aborted || !isCurrentOwner()) return;
       const { credential } = await api.registerIosShare(pushToken, { signal: controller.signal });
-      if (!controller.signal.aborted && isCurrentOwner()) await storeIosShareCredential(credential, Boolean(pushToken));
+      if (!controller.signal.aborted && isCurrentOwner()) await storeIosShareCredential(credential, Boolean(pushToken), ownerKey === 'legacy' ? null : ownerKey);
     };
     void register().catch((error) => { if (!controller.signal.aborted) setInboxError(toUserMessage(error)); });
     return () => controller.abort();

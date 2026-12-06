@@ -65,10 +65,12 @@ import { initializeAds, isAdsAvailable, showRewardedAd } from './src/services/ad
 import { finalizeAdFreePurchase, initializeIap, restoreAdFreeReceipt } from './src/services/iap';
 import { parseCollectionDeepLink, parseFolderDeepLink, parseInviteDeepLink, parsePlaceDeepLink, parseSharedPlaceDeepLink } from './src/utils/deepLink';
 import { parseQuickCaptureDeepLink } from './src/utils/quickCapture';
-import { clearWidgetSnapshot, peekPendingShares, removePendingShares, syncWidgetSnapshot } from './src/services/widgetBridge';
+import { clearWidgetSnapshot, peekPendingShares, removePendingShares, syncWidgetSnapshot, type PendingShare } from './src/services/widgetBridge';
+import { resolvePendingFolder, splitPendingShares } from './src/services/pendingShareQueue';
 import { clearPlaceCache } from './src/services/placeCache';
 import { clearPendingInvite, loadPendingInvite, savePendingInvite } from './src/services/pendingInvite';
 import { parseSharedIntent } from './src/utils/shareInput';
+import { confirmAction } from './src/utils/confirmAction';
 import { getNearbyReminderService } from './src/services/nearbyReminderNative';
 import { authSessionStorageKey, clearIosShareCredential, createAuthStorage, type AuthStorage, type StoredSession } from './src/services/authStorage';
 import {
@@ -671,30 +673,84 @@ function Root() {
 
   // 공유 확장이 보관한 링크를 로그인 상태에서 이어서 담는다(2차 점검 F3).
   // 3차 점검 #3: 업로드에 **성공한 항목만** 큐에서 지우고, 실패한 항목은 다음 기회에 다시 보낸다.
-  // 예전에는 꺼내는 순간 큐를 비워서 오프라인·5xx·토큰 만료 때 링크가 영구히 사라졌다.
+  // 4차 점검: 계정을 섞지 않는다 — 내 계정 항목만 자동 전송하고, 다른 계정 것은 그대로 두며,
+  // 로그인 전·예전 항목은 사용자에게 한 번 확인한 뒤 보낸다.
+  const legacySharesAsked = useRef(false);
+
+  /** 큐의 한 항목을 보내고, 성공하면 큐에서 지운다. 반환값은 성공 여부. */
+  const sendPendingShare = useCallback(async (item: PendingShare, folderId: string | null): Promise<boolean> => {
+    try {
+      await api.startPlaceAnalysis({
+        url: item.url,
+        text: item.text || null,
+        idempotency_key: item.idempotency_key,
+        folder_id: folderId,
+      });
+      await removePendingShares([item.idempotency_key]);
+      return true;
+    } catch {
+      // 오프라인·서버 오류·토큰 만료: 큐에 그대로 두고 다음(앱 복귀·다음 실행)에 다시 보낸다.
+      return false;
+    }
+  }, [api]);
+
+  /** 저장해 둔 폴더가 사라졌을 때: 링크를 버리지 않고 '폴더 없이 담기'를 물은 뒤 보낸다. */
+  const askSendWithoutFolder = useCallback((item: PendingShare) => {
+    confirmAction({
+      title: '폴더를 찾을 수 없어요',
+      message: '공유할 때 고른 폴더가 없어졌어요. 폴더 없이 담고, 저장할 때 폴더를 다시 고를 수 있어요.',
+      confirmLabel: '폴더 없이 담기',
+      cancelLabel: '나중에',
+      destructive: false,
+      onConfirm: () => { void sendPendingShare(item, null); },
+    });
+  }, [sendPendingShare]);
+
+  /** 로그인 전(계정 정보 없는) 공유: 자동으로 보내지 않고 한 번 물어본다. */
+  const askImportLegacyShares = useCallback((items: PendingShare[]) => {
+    if (items.length === 0) return;
+    confirmAction({
+      title: `로그인 전에 공유한 링크가 ${items.length}개 있어요`,
+      message: '지금 계정으로 이어서 담을까요? 다른 계정에서 공유한 링크는 건드리지 않아요.',
+      confirmLabel: '이 계정으로 담기',
+      cancelLabel: '그냥 두기',
+      destructive: false,
+      onConfirm: () => {
+        void (async () => {
+          for (const item of items) await sendPendingShare(item, item.collection_id ?? null);
+        })();
+      },
+    });
+  }, [sendPendingShare]);
+
   const drainPendingShares = useCallback(() => {
     if (auth.status !== 'signedIn') return;
     if (pendingDrain.current) return; // 진행 중이면 겹쳐 돌지 않는다(중복 전송 방지).
+    const accountId = auth.session.user.id;
     pendingDrain.current = (async () => {
       const queued = await peekPendingShares();
-      const sent: string[] = [];
-      for (const item of queued) {
-        try {
-          await api.startPlaceAnalysis({
-            url: item.url,
-            text: item.text || null,
-            idempotency_key: item.idempotency_key,
-          });
-          sent.push(item.idempotency_key);
-        } catch {
-          // 오프라인·서버 오류·토큰 만료: 큐에 그대로 두고 다음(앱 복귀·다음 실행)에 다시 보낸다.
+      if (queued.length === 0) return;
+      const { mine, legacy } = splitPendingShares(queued, accountId);
+      // 폴더 목록은 한 번만 읽는다(실패하면 '폴더 없이' 로 처리하되 사용자에게 알린다).
+      const folderIds = await api.listFolders()
+        .then((response) => new Set(response.items.map((folder) => folder.id)))
+        .catch(() => null);
+      for (const item of mine) {
+        const resolved = resolvePendingFolder(item, folderIds ?? new Set());
+        if (resolved.missing) {
+          askSendWithoutFolder(item);
+          continue;
         }
+        await sendPendingShare(item, resolved.folderId);
       }
-      if (sent.length > 0) await removePendingShares(sent);
+      if (legacy.length > 0 && !legacySharesAsked.current) {
+        legacySharesAsked.current = true;
+        askImportLegacyShares(legacy);
+      }
     })().finally(() => {
       pendingDrain.current = null;
     });
-  }, [api, auth.status]);
+  }, [api, askImportLegacyShares, askSendWithoutFolder, auth, sendPendingShare]);
 
   // 로그인 직후 한 번, 그리고 앱으로 다시 돌아올 때마다 큐를 확인한다.
   useEffect(() => {

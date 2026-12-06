@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { AuthProviders } from '../api/types';
 import { LegalLinks } from '../components/LegalLinks';
+import { PeanutLottie } from '../components/PeanutLottie';
 import { PressableScale } from '../components/PressableScale';
 import type { AppleSignInAdapter, GoogleSignInAdapter, OAuthSignInAdapter } from '../services/authProviders';
 import { GOOGLE_UNAVAILABLE_MESSAGE } from '../services/authProviders';
@@ -62,7 +63,10 @@ function ProviderMark({ provider }: { provider: 'kakao' | 'naver' | 'apple' | 'g
 }
 
 /**
- * 로그인 화면 (issue #4 · 4종 소셜 로그인).
+ * 로그인 화면 (issue #4 · 4종 소셜 로그인 · 2026-12-06 비주얼 v2).
+ *
+ * 10~30대 한국 사용자에게 익숙한 **화이트 미니멀 + 브랜드 컬러 필 버튼** 구성이다.
+ * 히어로에는 땅콩 Lottie 가 작게 살아 움직이고, 한 줄 카피가 무엇을 해 주는 앱인지 말한다.
  *
  * - **카카오**: `pinmap://auth/kakao` 딥링크로 인가 코드를 받아 서버가 카카오 API 로 검증.
  * - **네이버**: `pinmap://auth/naver` 딥링크로 인가 코드를 받아 서버가 네이버 API 로 검증.
@@ -70,7 +74,10 @@ function ProviderMark({ provider }: { provider: 'kakao' | 'naver' | 'apple' | 'g
  * - **Google**: 딥링크로 받은 idToken 을 서버가 JWKS 로 검증.
  * - **둘러보기(1초 시작)**: `POST /api/auth/guest`. 닉네임·약관 화면 없이 바로 지도로 들어간다.
  *   초대 링크로 왔으면 가입과 동시에 추천 혜택·파티 참여까지 뒤에서 처리한다.
- * - 하단에 개인정보 처리방침·이용약관(서버의 `/privacy`·`/terms`).
+ * - 하단에 개인정보 처리방침·이용약관·고객센터(서버의 `/privacy`·`/terms`·`/support`).
+ *
+ * 캐릭터는 이 **브랜드 화면(로그인·스플래시)** 에서만 쓴다. 로그인 뒤 앱 안 화면은
+ * 캐릭터 없이 깔끔하게 둔다(designAudit, 2026-12-05 결정).
  *
  * 어댑터가 없거나 서버에 키가 없으면 버튼은 그대로 두되 눌렀을 때 안내 문장을 보여 준다
  * (가짜 로그인으로 넘어가지 않게).
@@ -177,7 +184,7 @@ export function LoginScreen({
   }, [googleAvailable, onGoogle, run]);
 
   return (
-    <View style={[styles.screen, { paddingTop: insets.top + spacing.xl }]}>
+    <View style={[styles.screen, { paddingTop: insets.top + spacing.lg }]}>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         {linking && onClose ? (
           <View style={styles.linkHeader}>
@@ -186,11 +193,22 @@ export function LoginScreen({
             </PressableScale>
           </View>
         ) : null}
-        <View style={styles.hero}>
+
+        <View style={[styles.hero, linking ? styles.heroCompact : null]}>
+          <PeanutLottie
+            size={linking ? 84 : 112}
+            fallback={<View style={{ width: linking ? 84 : 112, height: linking ? 84 : 112 }} />}
+            accessibilityLabel="땅콩 캐릭터"
+          />
           <Text accessibilityRole="header" style={styles.title}>{linking ? '내 장소 이어가기' : '땅콩'}</Text>
           {linking ? (
             <Text style={styles.linkHint}>게스트로 담은 장소·폴더·사진이 로그인 계정으로 그대로 옮겨져요.</Text>
-          ) : null}
+          ) : (
+            <>
+              <Text style={styles.tagline}>보고 지나친 맛집, 링크 한 번에 내 지도로</Text>
+              <Text style={styles.subline}>인스타·유튜브에서 본 곳, 까먹기 전에 1초 만에 쏙</Text>
+            </>
+          )}
         </View>
 
         {notice ? (
@@ -199,13 +217,6 @@ export function LoginScreen({
             <Text style={styles.noticeText}>{notice}</Text>
           </View>
         ) : null}
-
-        <View style={styles.quickHead}>
-          <Text style={styles.quickTitle}>{linking ? '로그인하고 이어가기' : '1초 만에 시작하기'}</Text>
-          <Text style={styles.quickHint}>
-            {linking ? '지금 쓰던 지도가 그대로 남아요' : '닉네임·약관 화면 없이 바로 지도로 들어가요'}
-          </Text>
-        </View>
 
         <View style={styles.actions}>
           {kakaoAvailable ? <PressableScale
@@ -291,20 +302,25 @@ export function LoginScreen({
 
         {!linking && onGuest ? (
           <>
+            <View style={styles.divider} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+              <View style={styles.dividerLine} />
+              <Text style={styles.dividerText}>또는</Text>
+              <View style={styles.dividerLine} />
+            </View>
             <PressableScale
               accessibilityRole="button"
-              accessibilityLabel="로그인 없이 1초 만에 시작하기"
+              accessibilityLabel="로그인 없이 바로 둘러보기"
               accessibilityState={{ busy: busy === 'guest', disabled: busy !== null }}
               disabled={busy !== null}
               onPress={() => void run('guest', onGuest)}
               style={[styles.guestButton, busy ? styles.inactive : null]}
             >
               {busy === 'guest' ? (
-                <ActivityIndicator size="small" color={colors.onPrimary} />
+                <ActivityIndicator size="small" color={colors.ink} />
               ) : (
                 <>
-                  <Text style={styles.guestText}>로그인 없이 1초 만에 시작</Text>
-                  <Ionicons name="arrow-forward" size={16} color={colors.onPrimary} />
+                  <Text style={styles.guestText}>로그인 없이 바로 둘러보기</Text>
+                  <Ionicons name="arrow-forward" size={16} color={colors.ink} />
                 </>
               )}
             </PressableScale>
@@ -327,16 +343,24 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     flexGrow: 1,
     paddingHorizontal: spacing.xl,
     paddingBottom: spacing.xl,
-    gap: spacing.lg,
+    gap: spacing.md,
   },
-  linkHeader: { flexDirection: 'row', justifyContent: 'flex-end', paddingTop: spacing.md },
+  linkHeader: { flexDirection: 'row', justifyContent: 'flex-end', paddingTop: spacing.xs },
   closeButton: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  hero: { alignItems: 'center', paddingTop: spacing.lg, paddingBottom: spacing.sm, gap: 4 },
+  heroCompact: { paddingTop: spacing.xs },
+  title: { ...typography.display, fontSize: 32, color: colors.ink, letterSpacing: -1.4, marginTop: 2 },
+  tagline: {
+    ...typography.subtitle,
+    color: colors.ink,
+    textAlign: 'center',
+    lineHeight: 23,
+    marginTop: 6,
+    letterSpacing: -0.4,
+  },
+  subline: { ...typography.small, color: colors.inkFaint, textAlign: 'center', lineHeight: 19, letterSpacing: -0.2 },
   linkHint: { ...typography.small, color: colors.inkSoft, textAlign: 'center', marginTop: 6, lineHeight: 20 },
-  hero: { alignItems: 'center', paddingTop: spacing.xl, paddingBottom: spacing.md },
-  title: { ...typography.display, fontSize: 30, color: colors.ink, letterSpacing: -1 },
-  quickHead: { alignItems: 'center', gap: 2 },
-  quickTitle: { ...typography.subtitle, color: colors.ink },
-  quickHint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
+  actions: { gap: spacing.sm, marginTop: spacing.xs },
   notice: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -346,7 +370,6 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.surfaceMuted,
   },
   noticeText: { ...typography.small, color: colors.inkSoft, flex: 1, lineHeight: 18 },
-  actions: { gap: spacing.sm },
   kakaoButton: {
     minHeight: 52,
     borderRadius: radius.pill,
@@ -406,17 +429,20 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.dangerSoft,
   },
   errorText: { ...typography.small, color: colors.danger, lineHeight: 18 },
+  divider: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: spacing.xs },
+  dividerLine: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: colors.line },
+  dividerText: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
   guestButton: {
-    minHeight: 54,
+    minHeight: 50,
     borderRadius: radius.pill,
-    backgroundColor: colors.primary,
+    backgroundColor: colors.surfaceMuted,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: spacing.sm,
+    gap: 6,
   },
-  guestText: { ...typography.subtitle, color: colors.onPrimary, fontWeight: '700' },
+  guestText: { ...typography.subtitle, fontSize: 15, color: colors.ink, fontWeight: '600' },
   guestHint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', textAlign: 'center', lineHeight: 17 },
-  footer: { marginTop: 'auto', alignItems: 'center', gap: 2 },
+  footer: { marginTop: 'auto', alignItems: 'center', gap: 2, paddingTop: spacing.md },
   footerText: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', textAlign: 'center', lineHeight: 16 },
 });

@@ -105,18 +105,46 @@ final class ShareViewController: UIViewController {
   }
 
   /// 공유를 App Group 에 보관한다. 앱이 다음에 열리면 이 큐를 읽어 다시 보낸다(2차 점검 F3).
+  ///
+  /// `account_id` 와 `collection_id` 를 함께 적는다(4차 점검). 앱은 로그인한 계정과 같은
+  /// 항목만 자동으로 다시 보내고, 다른 계정·로그인 전 항목은 사용자에게 확인한 뒤 보낸다.
+  /// 계정을 바꿔 로그인했을 때 남의 링크가 내 지도로 들어오는 일을 막는다.
   private func queue(_ content: SharedContent) {
     guard let defaults = UserDefaults(suiteName: group) else { return }
     var list = (defaults.array(forKey: pendingKey) as? [[String: Any]]) ?? []
     // 같은 링크를 여러 번 보관하지 않는다.
     if list.contains(where: { ($0["url"] as? String) == content.url }) { return }
-    list.append([
+    var item: [String: Any] = [
       "url": content.url,
       "text": content.text,
       "idempotency_key": content.idempotency_key,
       "created_at": Date().timeIntervalSince1970,
-    ])
+    ]
+    if let accountId = currentAccountId() { item["account_id"] = accountId }
+    if let collectionId = content.folder_id { item["collection_id"] = collectionId }
+    list.append(item)
     defaults.set(Array(list.suffix(20)), forKey: pendingKey)
+  }
+
+  /// 이 공유의 주인 계정 id. 앱이 키체인에 적어 둔 `accountId` 를 먼저 보고,
+  /// 예전 형식이면 토큰(JWT)의 `sub` 를 읽는다. 둘 다 없으면 nil(로그인 전 공유).
+  private func currentAccountId() -> String? {
+    guard let credential = credential() else { return nil }
+    if let accountId = credential.accountId, !accountId.isEmpty { return accountId }
+    return Self.subject(ofJWT: credential.credential)
+  }
+
+  /// JWT payload(가운데 조각)만 풀어 `sub` 를 꺼낸다. 서명 검증은 서버가 한다.
+  private static func subject(ofJWT token: String) -> String? {
+    let parts = token.split(separator: ".")
+    guard parts.count == 3 else { return nil }
+    var payload = String(parts[1])
+      .replacingOccurrences(of: "-", with: "+")
+      .replacingOccurrences(of: "_", with: "/")
+    while payload.count % 4 != 0 { payload += "=" }
+    guard let data = Data(base64Encoded: payload),
+          let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+    return json["sub"] as? String
   }
 
   private func show(_ title: String, _ detail: String, icon: String? = "exclamationmark", canClose: Bool = true) {
@@ -140,6 +168,8 @@ final class ShareViewController: UIViewController {
   private struct Credential: Decodable {
     let credential: String
     let alerts: Bool
+    /// 앱이 함께 적어 두는 계정 id(예전 저장본에는 없을 수 있다).
+    let accountId: String?
   }
 
   private func credential() -> Credential? {

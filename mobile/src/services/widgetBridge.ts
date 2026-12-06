@@ -30,6 +30,10 @@ export interface PendingShare {
   url: string;
   text: string;
   idempotency_key: string;
+  /** 공유를 보관한 계정 id. 로그인 전·예전 형식이면 null. */
+  account_id?: string | null;
+  /** 공유 시트에서 고른 폴더 id(선택). */
+  collection_id?: string | null;
 }
 
 export type WidgetSyncResult = 'native' | 'stored' | 'skipped' | 'failed';
@@ -107,6 +111,9 @@ function parsePendingShares(raw: string): PendingShare[] {
       idempotency_key: typeof row.idempotency_key === 'string' && row.idempotency_key
         ? row.idempotency_key
         : `queued-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      // 확장이 적어 둔 계정·폴더. 없으면 null(예전 형식·로그인 전 공유).
+      account_id: typeof row.account_id === 'string' && row.account_id ? row.account_id : null,
+      collection_id: typeof row.collection_id === 'string' && row.collection_id ? row.collection_id : null,
     }];
   });
 }

@@ -12,6 +12,7 @@ import { BlockLoading } from '../components/LoadingBlock';
 import { PressableScale } from '../components/PressableScale';
 import { hapticLight } from '../services/haptics';
 import { radius, spacing, typography } from '../theme';
+import { useAndroidBack } from '../hooks/useAndroidBack';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { PHOTO_CARD_WIDTH, photoUri } from '../utils/photos';
@@ -42,6 +43,9 @@ export function SharedPlaceScreen({ api, slug, onClose, onImported }: Props) {
   const [savedId, setSavedId] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const pending = useRef(false);
+
+  // 안드로이드 뒤로가기: 앱을 닫지 않고 지도로 돌아간다(다른 공유 화면과 같은 동작, 4차 점검 #5).
+  useAndroidBack(onClose);
 
   useEffect(() => {
     let active = true;

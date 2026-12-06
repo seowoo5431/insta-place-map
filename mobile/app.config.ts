@@ -168,7 +168,11 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       // Android 13+ 알림 권한.
       'POST_NOTIFICATIONS',
     ],
-    blockedPermissions: ['android.permission.RECORD_AUDIO'],
+    blockedPermissions: [
+      'android.permission.RECORD_AUDIO',
+      // 앱에 '다른 앱 위에 표시' 기능이 없다. Expo 기본 템플릿이 넣는 민감 권한이라 뺀다(4차 점검 #3).
+      'android.permission.SYSTEM_ALERT_WINDOW',
+    ],
     intentFilters: [
       {
         // 딥링크: pinmap://share?url=…&text=… 로도 초안 화면을 열 수 있게 한다.
@@ -205,6 +209,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       },
     ],
     './plugins/analysis-background/withAnalysisBackground.cjs',
+    // Android 11+ 패키지 가시성: 카카오맵·네이버지도·티맵·인스타 스킴을 `<queries>` 에 넣는다(4차 점검 #4).
+    './plugins/android-queries/withAndroidQueries.cjs',
     ['expo-build-properties', { android: { extraMavenRepos: ['https://repository.map.naver.com/archive/maven'] } }],
     ...(naverMapClientId ? [['@mj-studio/react-native-naver-map', { client_id: naverMapClientId }] as [string, object]] : []),
     // 로그인 세션은 키체인(iOS)·암호화 저장소(Android)에 둔다(issue #4).

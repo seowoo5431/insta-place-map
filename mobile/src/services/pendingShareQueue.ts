@@ -1,0 +1,57 @@
+/**
+ * iOS 공유 확장이 보관한 링크(`share.pending.v1`)를 **누구 것으로 보낼지** 정하는 순수 함수.
+ *
+ * 4차 점검: 예전에는 앱이 큐를 그대로 꺼내 지금 로그인한 계정으로 보냈다. 그래서
+ * - A 계정으로 공유해 둔 링크를 B 계정으로 로그인한 뒤 자동 전송하면 **B의 지도에 A의 링크**가 들어갔고,
+ * - 로그인 전(계정 정보 없음)에 쌓인 링크도 아무 확인 없이 보내졌다.
+ *
+ * 규칙
+ * - `account_id` 가 지금 계정과 같으면 → 자동 전송(`mine`)
+ * - 다른 계정 것이면 → 보내지 않고 큐에 그대로 둔다(`others`)
+ * - `account_id` 가 없는 예전·로그인 전 항목 → 자동 전송하지 않고 사용자에게 확인(`legacy`)
+ */
+
+export interface PendingShareLike {
+  url: string;
+  text: string;
+  idempotency_key: string;
+  /** 공유를 보관한 계정 id. 예전 형식·로그인 전 공유에는 없다. */
+  account_id?: string | null;
+  /** 공유 시트에서 고른 폴더 id(선택). */
+  collection_id?: string | null;
+}
+
+export interface PendingShareGroups<T extends PendingShareLike> {
+  mine: T[];
+  others: T[];
+  legacy: T[];
+}
+
+export function splitPendingShares<T extends PendingShareLike>(
+  items: readonly T[],
+  accountId: string | null,
+): PendingShareGroups<T> {
+  const mine: T[] = [];
+  const others: T[] = [];
+  const legacy: T[] = [];
+  for (const item of items) {
+    const owner = (item.account_id ?? '').trim();
+    if (!owner) legacy.push(item);
+    else if (accountId && owner === accountId) mine.push(item);
+    else others.push(item);
+  }
+  return { mine, others, legacy };
+}
+
+/**
+ * 저장된 폴더가 아직 그 계정에 있는지 확인한다.
+ * 폴더가 사라졌으면 링크를 버리지 않고 **폴더 없이** 담은 뒤, 저장 화면에서 다시 고르게 한다.
+ */
+export function resolvePendingFolder(
+  item: PendingShareLike,
+  folderIds: ReadonlySet<string>,
+): { folderId: string | null; missing: boolean } {
+  const stored = (item.collection_id ?? '').trim();
+  if (!stored) return { folderId: null, missing: false };
+  return folderIds.has(stored) ? { folderId: stored, missing: false } : { folderId: null, missing: true };
+}

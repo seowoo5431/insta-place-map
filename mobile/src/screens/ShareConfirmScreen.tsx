@@ -11,6 +11,8 @@ import {
   type ScrollViewInstance,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { useKeyboardHeight } from '../hooks/useKeyboardHeight';
 import { Ionicons } from '@expo/vector-icons';
 
 import type { ApiClient } from '../api/client';
@@ -147,6 +149,10 @@ export function ShareConfirmScreen({
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const insets = useSafeAreaInsets();
+  // Android 15+ edge-to-edge 는 adjustResize 를 무시한다. 키보드가 올라오면 하단 고정
+  // 저장 버튼이 가려지지 않게 키보드 높이만큼 비운다(4차 점검 #1).
+  const keyboardHeight = useKeyboardHeight();
+  const keyboardPad = Platform.OS === 'android' ? keyboardHeight : 0;
   const { width: screenWidth, height: screenHeight } = useWindowDimensions();
   const gutter = screenWidth < layout.narrowWidth ? spacing.md : spacing.screen;
   const shortScreen = screenHeight < layout.shortHeight;
@@ -1645,7 +1651,7 @@ export function ShareConfirmScreen({
         ) : null}
       </ScrollView>
 
-      {showFooterActions || notice ? <View style={[styles.footer, { paddingHorizontal: gutter, paddingBottom: insets.bottom + spacing.sm }]}>
+      {showFooterActions || notice ? <View style={[styles.footer, { paddingHorizontal: gutter, paddingBottom: insets.bottom + spacing.sm + keyboardPad }]}>
         {notice ? (
           <FadeView replayKey={notice.text} rise={2}>
             <Text

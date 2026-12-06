@@ -21,9 +21,16 @@ export const AUTH_SESSION_KEY = 'pinmap.auth.session';
 const IOS_SHARE_KEY = 'pinmap.ios.share';
 const IOS_SHARE_OPTIONS = { accessGroup: 'group.com.seowoo.pinmap', keychainService: 'pinmap-ios-share' };
 
-export function storeIosShareCredential(credential: string, alerts: boolean): Promise<void> {
+/**
+ * iOS 공유 확장이 쓰는 30일 토큰을 App Group 키체인에 둔다.
+ *
+ * `accountId` 는 이 토큰의 주인이다. 확장이 오프라인·실패로 링크를 `share.pending.v1` 에
+ * 보관할 때 함께 적어 두고, 앱은 **지금 로그인한 계정과 같은 항목만** 자동으로 다시 보낸다
+ * (계정을 바꿔 로그인했을 때 남의 링크가 내 계정으로 들어오지 않게, 4차 점검).
+ */
+export function storeIosShareCredential(credential: string, alerts: boolean, accountId: string | null = null): Promise<void> {
   const store = require('expo-secure-store') as typeof import('expo-secure-store');
-  return store.setItemAsync(IOS_SHARE_KEY, JSON.stringify({ credential, alerts }), IOS_SHARE_OPTIONS);
+  return store.setItemAsync(IOS_SHARE_KEY, JSON.stringify({ credential, alerts, accountId }), IOS_SHARE_OPTIONS);
 }
 
 export async function clearIosShareCredential(): Promise<void> {

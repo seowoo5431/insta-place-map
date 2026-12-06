@@ -38,6 +38,7 @@ import { ListLoading } from '../components/LoadingBlock';
 import { FadeView } from '../components/FadeView';
 import { DateRangeCalendar } from '../components/DateRangeCalendar';
 import { useAndroidBack } from '../hooks/useAndroidBack';
+import { useKeyboardHeight } from '../hooks/useKeyboardHeight';
 import { useMotionSettings } from '../hooks/useMotionSettings';
 import { loadClipboardWriter } from '../services/clipboardNative';
 import { hapticLight } from '../services/haptics';
@@ -94,6 +95,10 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, active 
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const insets = useSafeAreaInsets();
+  // Android 15+ edge-to-edge 는 adjustResize 를 무시해 키보드가 화면을 밀어 올리지 않는다.
+  // 그래서 시트·고정 버튼이 가려지지 않게 키보드 높이만큼 아래를 비운다(4차 점검 #1).
+  const keyboardHeight = useKeyboardHeight();
+  const keyboardPad = Platform.OS === 'android' ? keyboardHeight : 0;
   const motion = useMotionSettings();
 
   const [view, setView] = useState<View_>(initialCode ? { kind: 'detail', code: initialCode } : { kind: 'list' });
@@ -1245,7 +1250,7 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, active 
             accessibilityLabel="새 파티 닫기"
             onPress={() => setCreateOpen(false)}
           />
-          <FadeView style={[styles.sheet, { paddingBottom: insets.bottom + spacing.lg }]} rise={22} animated={motion.animated}>
+          <FadeView style={[styles.sheet, { paddingBottom: insets.bottom + spacing.lg + keyboardPad }]} rise={22} animated={motion.animated}>
             <View style={styles.grabber} />
             <View style={styles.sheetHead}>
               <Text style={styles.sheetTitle}>어떤 모임인가요?</Text>
@@ -1305,7 +1310,7 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, active 
             accessibilityLabel="코드 입력 닫기"
             onPress={() => setCodeOpen(false)}
           />
-          <FadeView style={[styles.sheet, { paddingBottom: insets.bottom + spacing.lg }]} rise={16} animated={motion.animated}>
+          <FadeView style={[styles.sheet, { paddingBottom: insets.bottom + spacing.lg + keyboardPad }]} rise={16} animated={motion.animated}>
             <View style={styles.grabber} />
             <View style={styles.sheetHead}>
               <Text style={styles.sheetTitle}>코드 입력</Text>
