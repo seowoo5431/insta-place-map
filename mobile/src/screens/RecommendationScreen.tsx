@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { FlatList, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -9,6 +9,8 @@ import type { MetaResponse, Place, RecommendationItem } from '../api/types';
 import { EmptyState } from '../components/EmptyState';
 import { PlaceCard } from '../components/PlaceCard';
 import { PressableScale } from '../components/PressableScale';
+import { ErrorNotice } from '../components/ErrorNotice';
+import { ListLoading } from '../components/LoadingBlock';
 import { colors, radius, spacing, typography } from '../theme';
 import { ExploreBack } from './ExploreScreen';
 
@@ -31,6 +33,8 @@ export function RecommendationScreen({ api, meta, revision, onSelectPlace, adFre
   const [label, setLabel] = useState<string>('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // 당겨서 새로고침(#12).
+  const [refreshing, setRefreshing] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -80,21 +84,31 @@ export function RecommendationScreen({ api, meta, revision, onSelectPlace, adFre
       </ScrollView>
 
       {error ? (
-        <View style={styles.errorBanner}>
-          <Text style={styles.errorText}>{error}</Text>
-          <Pressable accessibilityRole="button" onPress={() => void load()}>
-            <Text style={styles.retry}>다시 시도</Text>
-          </Pressable>
+        <View style={styles.errorWrap}>
+          <ErrorNotice message={error} onRetry={() => void load()} />
         </View>
       ) : null}
 
       {loading && items.length === 0 ? (
         <View style={styles.loading}>
-          <ActivityIndicator color={colors.accent} />
+          <ListLoading rows={4} />
         </View>
       ) : (
         <FlatList keyboardShouldPersistTaps="handled"
           data={items}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={async () => {
+                setRefreshing(true);
+                try {
+                  await load();
+                } finally {
+                  setRefreshing(false);
+                }
+              }}
+            />
+          }
           keyExtractor={(item) => item.place.id}
           contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + 96 }]}
           ItemSeparatorComponent={() => <View style={{ height: spacing.md }} />}
@@ -160,7 +174,8 @@ const styles = StyleSheet.create({
   itemWrap: { gap: 6 },
   reasonRow: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 2 },
   reason: { ...typography.micro, color: colors.accent, fontWeight: '700', flex: 1 },
-  loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  loading: { flex: 1, paddingHorizontal: spacing.screen, paddingTop: spacing.md },
+  errorWrap: { paddingHorizontal: spacing.screen },
   errorBanner: {
     marginHorizontal: spacing.screen,
     marginBottom: spacing.sm,

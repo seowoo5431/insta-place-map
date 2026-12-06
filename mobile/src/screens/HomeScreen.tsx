@@ -36,12 +36,14 @@ import { FadeView } from '../components/FadeView';
 import { SourcePostCard } from '../components/SourcePostCard';
 import { PublicPlaceSource, showOriginalPost } from '../components/PublicPlaceSource';
 import { Confetti } from '../components/Confetti';
-import { SkeletonList } from '../components/Skeleton';
+import { ErrorNotice } from '../components/ErrorNotice';
+import { ListLoading } from '../components/LoadingBlock';
+import { useKeyboardHeight } from '../hooks/useKeyboardHeight';
 import { Stagger } from '../components/Stagger';
 import { VenuePhoto } from '../components/VenuePhoto';
 import { FolderBoard } from '../components/FolderBoard';
 import { GlassSurface } from '../components/GlassSurface';
-import { PLACE_PAGE_SIZE, usePlaces, type UsePlacesResult } from '../hooks/usePlaces';
+import { usePlaces, type UsePlacesResult } from '../hooks/usePlaces';
 import { useAndroidBack } from '../hooks/useAndroidBack';
 import { useConfirmedPlacePhone } from '../hooks/useConfirmedPlacePhone';
 import { useMotionSettings } from '../hooks/useMotionSettings';
@@ -50,7 +52,7 @@ import { colors, folderColorValue, layout, radius, shadow, spacing, touchSize, t
 import { naverPlaceLink, openRouteLink, routeLinksFor } from '../utils/mapLinks';
 import { formatPrice, pricedVenueMenus } from '../utils/shareInput';
 import { openWithRouteProvider, rememberRouteProvider, type RouteProvider } from '../services/routePreference';
-import { photoUri, primaryPhoto } from '../utils/photos';
+import { PHOTO_CARD_WIDTH, PHOTO_THUMB_WIDTH, photoUri, primaryPhoto } from '../utils/photos';
 import { categoryForSearchItem, searchItemDistanceLabel, searchItemRegion, searchItemToPayload, searchSummary, searchResultNumber, SEARCH_HINTS } from '../utils/placeSearch';
 import { findDuplicatePlace } from '../utils/duplicatePlace';
 import { ROUTE_MAX_STOPS, canPlanRoute } from '../utils/routePlan';
@@ -58,6 +60,7 @@ import { SORT_LABELS, distanceBadge, mapCenter, sortByDistance, type LatLng, typ
 import {
   SHEET_SWIPE_THRESHOLD,
   mapControlsBottom,
+  searchSheetHeight,
   nextSheetForSwipe,
   nextSheetForTap,
   sheetIsMinimal,
@@ -88,6 +91,12 @@ export interface HomeScreenProps {
   onOpenFolders: () => void;
   onOpenPlaceFolders: (place: Place) => void;
   onOpenExplore: () => void;
+  /** 함께 고르기(파티) 목록·새 파티(#14). */
+  onOpenParty: () => void;
+  /** 캡처로 담기(#15). */
+  onOpenCapture: () => void;
+  /** 주변 행사(#15). */
+  onOpenNearbyEvents: () => void;
   /** 저장한 곳 2곳 이상으로 동선 짜기(핀맵 보완). */
   onOpenRoute: (places: Place[]) => void;
   onResumeRoute?: () => void;
@@ -135,6 +144,9 @@ export function HomeScreen({
   onOpenFolders,
   onOpenPlaceFolders,
   onOpenExplore,
+  onOpenParty,
+  onOpenCapture,
+  onOpenNearbyEvents,
   onOpenRoute,
   onResumeRoute,
   onOpenSettings,
@@ -187,6 +199,10 @@ export function HomeScreen({
   const [publicSearch, setPublicSearch] = useState<{ query: string; items: PlaceSearchItem[]; message: string | null; error: boolean } | null>(null);
   const [searchRetry, setSearchRetry] = useState(0);
   const [mapFoldersOpen, setMapFoldersOpen] = useState(false);
+  // 검색 결과 '내 지도에 있는 곳' 3곳 제한 → '모두 보기'(#3).
+  const [showAllMatches, setShowAllMatches] = useState(false);
+  // 키보드가 결과를 가리지 않게 검색 시트 높이를 키운다(#4).
+  const keyboardHeight = useKeyboardHeight();
   const [routePicking, setRoutePicking] = useState(false);
   const [routeSelection, setRouteSelection] = useState<Place[]>([]);
   // 검색은 텍스트를 넣기 전부터 검색 화면(쏙핀처럼)을 연다. 담기 시트 안에서는 기존 목록을 그대로 둔다.
@@ -202,6 +218,11 @@ export function HomeScreen({
     const camera = cameraRef.current;
     return camera ? { lat: camera.latitude, lng: camera.longitude } : null;
   }, [origin]);
+
+  // 검색어가 바뀌면 '모두 보기'는 다시 접는다.
+  useEffect(() => {
+    setShowAllMatches(false);
+  }, [searchText]);
 
   useEffect(() => {
     if (!showMapSearch || searchText.length < 2) return;
@@ -441,10 +462,11 @@ export function HomeScreen({
   const filteredPlaces = usePlaces(api, filter, revision, Boolean(sessionOwner) && filtered && !folderId, sessionOwner);
   const { places: fetchedPage, loading: placesLoading, error: placesError, reload: reloadPlaces,
     loadMore, hasMore, loadingMore, moreError } = filtered ? filteredPlaces : basePlaces;
-  const fetched = useMemo(() => {
-    const items = startInSaved ? fetchedPage : fetchedPage.slice(0, PLACE_PAGE_SIZE);
-    return deletedPlaceIds.size ? items.filter((place) => !deletedPlaceIds.has(place.id)) : items;
-  }, [deletedPlaceIds, fetchedPage, startInSaved]);
+  // 지도에도 200곳 상한을 두지 않는다(#2). 다음 페이지는 아래 효과가 뒤에서 이어 받는다.
+  const fetched = useMemo(
+    () => (deletedPlaceIds.size ? fetchedPage.filter((place) => !deletedPlaceIds.has(place.id)) : fetchedPage),
+    [deletedPlaceIds, fetchedPage],
+  );
 
   const folderError = folderFailure?.id === folderId ? folderFailure.message : null;
   const loading = folderId ? folderLoading || (folder?.id !== folderId && !folderError) : placesLoading;
@@ -468,6 +490,21 @@ export function HomeScreen({
       && (!category || place.category === category) && (!tag || place.tags.includes(tag)));
     return sort === 'near' ? sortByDistance(visible, origin ?? mapCenter(visible)) : visible;
   }, [category, deletedPlaceIds, fetched, folder, folderId, origin, query, sort, status, tag]);
+
+  // 지도(#2): 200곳에서 끊지 않고 다음 페이지를 뒤에서 이어 받아 끝까지 그린다.
+  // 한 번에 다 받으면 첫 화면이 느려지므로, 화면을 그린 뒤 150ms 간격으로 한 페이지씩.
+  // 서버가 next_offset 을 null 로 줄 때까지(최대 5000곳) 돈다.
+  const autoPages = useRef(0);
+  useEffect(() => {
+    if (startInSaved || folderId || filtered) return undefined;
+    if (!hasMore || loading || loadingMore || moreError) return undefined;
+    if (places.length >= 5000 || autoPages.current >= 30) return undefined;
+    const timer = setTimeout(() => {
+      autoPages.current += 1;
+      loadMore();
+    }, 150);
+    return () => clearTimeout(timer);
+  }, [filtered, folderId, hasMore, loadMore, loading, loadingMore, moreError, places.length, startInSaved]);
 
   // 상세에서 장소를 지우면 목록에서 사라진다. 남아 있던 미리보기 카드도 함께 닫아
   // 이미 없는 장소를 "상세"로 열지 않게 한다(수정한 별점·메모는 새 값으로 맞춘다).
@@ -582,6 +619,8 @@ export function HomeScreen({
       on: category === item.key,
       apply: () => setCategory(category === item.key ? null : item.key),
     })),
+    // 필터가 아니라 입구(#15): 지도 위에서 바로 주변 행사를 연다.
+    { key: 'nearby-events', label: '주변 행사', on: false, apply: onOpenNearbyEvents },
   ];
 
   /** 시트 단계를 바꾼다(같은 단계면 아무 일도 없다). */
@@ -805,8 +844,11 @@ export function HomeScreen({
           onEndReached={!folderId && hasMore && !moreError && !loading && !loadingMore ? loadMore : undefined}
           onEndReachedThreshold={0.35}
           ListHeaderComponent={<>
-            {error ? <Button label="다시 불러오기" variant="secondary" size="sm" onPress={() => void reload()} /> : null}
-            {loading && !places.length ? <SkeletonList rows={4} label="저장한 장소를 불러오는 중" /> : null}
+            {loading && places.length > 0 && !error ? (
+              <Text style={styles.syncNote} accessibilityLiveRegion="polite">새로 고치는 중이에요</Text>
+            ) : null}
+            {error ? <ErrorNotice message={error} onRetry={() => void reload()} offlineHint={places.length > 0} /> : null}
+            {loading && !places.length ? <ListLoading rows={4} /> : null}
             {!loading && !error && !places.length ? (
               <View style={styles.emptyBox}>
                 <Text style={styles.feedHint}>{searchText ? '저장한 장소에서 찾지 못했어요.' : folderId ? '이 폴더에 저장한 장소가 없어요.' : '저장한 장소가 없어요.'}</Text>
@@ -885,6 +927,18 @@ export function HomeScreen({
               onPress={onResumeRoute ?? (() => onOpenRoute([]))} style={styles.savedUtility}>
               <Ionicons name="git-branch-outline" size={16} color={colors.inkSoft} />
               <Text style={styles.savedUtilityText}>{onResumeRoute ? '동선 이어서' : '동선 짜기'}</Text>
+            </PressableScale>
+            {/* 파티 입구(#14): 초대 링크가 없어도 내 파티를 열고 새 파티를 만들 수 있다. */}
+            <PressableScale accessibilityRole="button" accessibilityLabel="함께 고르기, 내 파티 보기" accessibilityHint="친구와 함께 후보를 모으고 투표해요"
+              onPress={onOpenParty} style={styles.savedUtility}>
+              <Ionicons name="people-outline" size={16} color={colors.inkSoft} />
+              <Text style={styles.savedUtilityText}>함께 고르기</Text>
+            </PressableScale>
+            {/* 캡처 입구(#15): 스크린샷 1~10장을 한 번에 담는다. */}
+            <PressableScale accessibilityRole="button" accessibilityLabel="캡처로 담기" accessibilityHint="스크린샷에서 장소를 찾아 한 번에 담아요"
+              onPress={onOpenCapture} style={styles.savedUtility}>
+              <Ionicons name="camera-outline" size={16} color={colors.inkSoft} />
+              <Text style={styles.savedUtilityText}>캡처로 담기</Text>
             </PressableScale>
           </View>
         </ScrollView>
@@ -1018,14 +1072,9 @@ export function HomeScreen({
       </View>
 
       {error ? (
-        <FadeView style={[styles.errorBanner, { top: insets.top + 126 }]}>
-          <Text style={styles.errorText} numberOfLines={2}>
-            {error}
-          </Text>
-          <PressableScale accessibilityRole="button" onPress={reload} style={styles.retry}>
-            <Text style={styles.retryText}>다시</Text>
-          </PressableScale>
-        </FadeView>
+        <View style={[styles.errorFloat, { top: insets.top + 126 }]}>
+          <ErrorNotice message={error} onRetry={reload} offlineHint={places.length > 0} />
+        </View>
       ) : null}
 
       {/* 하단 시트: 3단계(min·peek·open). 드래그·탭·지도 빈 곳 탭으로 접고 편다. */}
@@ -1105,7 +1154,16 @@ export function HomeScreen({
           styles.sheet,
           { paddingBottom: spacing.sm },
           expanded ? styles.sheetOpen : null,
-          expanded && showMapSearch ? { height: screenHeight < layout.shortHeight ? '65%' : '74%' } : null,
+          expanded && showMapSearch
+            ? {
+                height: searchSheetHeight({
+                  screenHeight, topInset: insets.top, keyboardHeight,
+                  short: screenHeight < layout.shortHeight,
+                }),
+                // 키보드가 덮는 만큼 아래를 비워 결과가 가려지지 않게 한다.
+                paddingBottom: keyboardHeight,
+              }
+            : null,
           minimal ? styles.sheetMin : null,
           { transform: [{ translateY: sheetOffset }] },
         ]}
@@ -1137,6 +1195,10 @@ export function HomeScreen({
               onPress={() => { setMapFoldersOpen(!mapFoldersOpen); if (!mapFoldersOpen) changeSheet('open'); }} style={styles.mapUtility}>
               <Ionicons name="folder-outline" size={16} color={folderId ? colors.accentDark : colors.inkFaint} />
               <Text style={[styles.savedUtilityText, folderId && styles.chipTextOn]} numberOfLines={1}>{folders.find((item) => item.id === folderId)?.title ?? '폴더'}</Text>
+            </PressableScale>
+            <PressableScale accessibilityRole="button" accessibilityLabel="함께 고르기" onPress={onOpenParty} style={styles.mapUtility}>
+              <Ionicons name="people-outline" size={16} color={colors.inkFaint} />
+              <Text style={styles.savedUtilityText}>함께</Text>
             </PressableScale>
             <PressableScale accessibilityRole="button" onPress={onOpenExplore} style={styles.mapUtility}>
               <Ionicons name="compass-outline" size={16} color={colors.inkFaint} />
@@ -1174,7 +1236,8 @@ export function HomeScreen({
             {foldersError ? <Button label="폴더 다시 불러오기" onPress={() => setFoldersRetry((value) => value + 1)} variant="secondary" size="sm" /> : null}
           </ScrollView>
         ) : showMapSearch && !minimal ? (
-          <ScrollView style={styles.listScroll} contentContainerStyle={styles.listContent} keyboardShouldPersistTaps="handled">
+          <ScrollView style={styles.listScroll} contentContainerStyle={styles.listContent}
+            keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
             {searchText.length < 2 ? (
               <View style={styles.searchHintBox}>
                 <Text accessibilityRole="header" style={styles.searchGuideTitle}>
@@ -1198,7 +1261,7 @@ export function HomeScreen({
             ) : (
               <>
                 <Text accessibilityRole="header" style={styles.searchSectionTitle}>내 지도에 있는 곳</Text>
-                {placesLoading ? <ActivityIndicator color={colors.accent} /> : fetched.length ? fetched.slice(0, 3).map((place) => (
+                {placesLoading ? <ListLoading rows={2} compact /> : fetched.length ? (showAllMatches ? fetched : fetched.slice(0, 3)).map((place) => (
                   <PressableScale key={place.id} accessibilityRole="button" accessibilityLabel={`${place.name}, 저장한 장소`} onPress={() => openSavedPreview(place, true)} style={styles.resultRow}>
                     <PeekPlaceImage place={place} baseUrl={api.baseUrl} />
                     <View style={styles.resultBody}>
@@ -1209,7 +1272,18 @@ export function HomeScreen({
                     <Ionicons name="chevron-forward" size={16} color={colors.inkSoft} />
                   </PressableScale>
                 )) : <Text style={styles.feedHint}>{placesError ? '저장한 장소를 불러오지 못했어요.' : '저장한 곳에서 찾지 못했어요.'}</Text>}
-                {fetched.length > 3 ? <Text style={styles.feedHint}>내 지도에서 {fetched.length - 3}곳 더 있어요.</Text> : null}
+                {fetched.length > 3 ? (
+                  <PressableScale accessibilityRole="button" accessibilityState={{ expanded: showAllMatches }}
+                    accessibilityLabel={showAllMatches ? '내 지도 검색 결과 접기' : `내 지도에서 ${fetched.length - 3}곳 더 보기`}
+                    onPress={() => { hapticLight('select'); setShowAllMatches(!showAllMatches); }}
+                    hitSlop={{ top: 6, bottom: 6 }}
+                    style={styles.moreMatches}>
+                    <Text style={styles.moreMatchesText}>
+                      {showAllMatches ? '접기' : `내 지도에서 ${fetched.length - 3}곳 더 보기`}
+                    </Text>
+                    <Ionicons name={showAllMatches ? 'chevron-up' : 'chevron-down'} size={14} color={colors.accentDark} />
+                  </PressableScale>
+                ) : null}
 
                 <Text accessibilityRole="header" style={styles.searchSectionTitle}>새 장소</Text>
                 {!resolvedPublicSearch ? <ActivityIndicator accessibilityLabel="새 장소 찾는 중" color={colors.accent} />
@@ -1239,12 +1313,13 @@ export function HomeScreen({
                 {resolvedPublicSearch?.items.length && !newSearchItems?.length ? <Text style={styles.feedHint}>모두 저장된 장소예요.</Text> : null}
               </>
             )}
-            {resolvedPublicSearch?.error ? <Button label="새 장소 다시 찾기" variant="secondary" size="sm"
-              onPress={() => { setPublicSearch(null); setSearchRetry((value) => value + 1); }} /> : null}
+            {resolvedPublicSearch?.error ? <ErrorNotice message={resolvedPublicSearch.message ?? '새 장소를 찾지 못했어요.'}
+              retryLabel="새 장소 다시 찾기"
+              onRetry={() => { setPublicSearch(null); setSearchRetry((value) => value + 1); }} /> : null}
           </ScrollView>
         ) : minimal ? null : loading && places.length === 0 ? (
           <View style={styles.loadingBox}>
-            <SkeletonList rows={3} compact label="저장한 장소를 불러오는 중" />
+            <ListLoading rows={3} compact />
           </View>
         ) : places.length === 0 && (searchText || hasFilters) ? (
           <View style={styles.emptyBox}>
@@ -1339,7 +1414,7 @@ export function HomeScreen({
 function PeekPlaceImage({ place, baseUrl }: { place: Place; baseUrl: string }) {
   const photo = primaryPhoto(place.photos);
   if (photo && baseUrl) {
-    return <Image source={{ uri: photoUri(baseUrl, photo) }} style={styles.peekPhoto} accessible={false} />;
+    return <Image source={{ uri: photoUri(baseUrl, photo, { width: PHOTO_THUMB_WIDTH }) }} style={styles.peekPhoto} accessible={false} />;
   }
   return (
     <View style={styles.peekMark}>
@@ -1464,7 +1539,7 @@ function PinPreviewCard({
   const gallery = useRef<ComponentRef<typeof ScrollView>>(null);
   const { animated: motionOn } = useMotionSettings();
   const [failedPhotos, setFailedPhotos] = useState<Set<string>>(new Set());
-  const photos = (place.photos ?? []).map((photo) => ({ ...photo, uri: photoUri(api.baseUrl, photo) }))
+  const photos = (place.photos ?? []).map((photo) => ({ ...photo, uri: photoUri(api.baseUrl, photo, { width: PHOTO_CARD_WIDTH }) }))
     .filter((photo) => !failedPhotos.has(photo.uri));
   const heroHeight = Math.min(216, Math.round(width * 0.56), Math.max(114, Math.round(height * 0.25)));
   const slideWidth = galleryWidth || width - spacing.md * 2;
@@ -1829,4 +1904,14 @@ const styles = StyleSheet.create({
   previewSectionTitle: { ...typography.subtitle, color: colors.ink },
   previewDetailLabel: { ...typography.body, color: colors.ink, flex: 1 },
   previewMenuPrice: { ...typography.body, color: colors.inkSoft, flexShrink: 0 },
+  // 검색 결과 '모두 보기'(#3).
+  moreMatches: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4,
+    paddingVertical: spacing.sm, minHeight: touchSize,
+  },
+  moreMatchesText: { ...typography.small, color: colors.accentDark, fontWeight: '700' },
+  // 오프라인 캐시를 그려 두고 서버와 맞추는 중(#1).
+  syncNote: { ...typography.micro, color: colors.inkSoft, textAlign: 'center', paddingBottom: spacing.xs },
+  // 지도 위 오류 안내 자리(상단 검색·칩 아래).
+  errorFloat: { position: 'absolute', left: spacing.md, right: spacing.md, zIndex: 6 },
 });

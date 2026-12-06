@@ -1,28 +1,40 @@
 import { useEffect, useState, type ReactElement } from 'react';
-import { Linking, StyleSheet, TurboModuleRegistry, View } from 'react-native';
+import { Image, Linking, StyleSheet, TurboModuleRegistry, View } from 'react-native';
 
 import type { ApiClient } from '../api/client';
 import type { MapSymbolPlace, MapSymbolTap } from '../api/types';
-import { radius } from '../theme';
+import { colors, radius } from '../theme';
 
 // 사진 모듈이 들어가기 전 개발 클라이언트에서도 핀을 계속 열 수 있게 한다.
 const WebView = TurboModuleRegistry.get('RNCWebViewModule')
   ? (require('react-native-webview') as typeof import('react-native-webview')).WebView
   : null;
 const LOAD_TIMEOUT_MS = 12_000;
+// 웹뷰 위젯 대신 서버가 프록시한 이미지를 바로 그린다(#32). 실패하면 예전 웹뷰로 한 번 더.
+const IMAGE_WIDTH = 800;
+const IMAGE_HEIGHT = 176;
 
 type PhotoTarget =
   | { placeId: string; symbol?: never; place?: never }
   | { placeId?: never; symbol: MapSymbolTap; place: Pick<MapSymbolPlace, 'name' | 'address'> };
 
+/**
+ * 매장 사진(Google Places).
+ *
+ * 예전에는 카드마다 WebView 로 위젯 HTML 을 띄워, 사진이 뜰 때까지 12초 동안 빈 자리였고
+ * 스크롤마다 위젯이 다시 로드됐다. 지금은 서버(`/venue-photos/{token}/image`)가 사진 바이트를
+ * 바로 주고 앱은 일반 `Image` 로 그린다(OS 캐시·디코딩). 이미지가 없거나 프록시가 실패하면
+ * 예전 웹뷰 표시를 그대로 폴백으로 쓴다.
+ */
 export function VenuePhoto({ api, placeId, symbol, place, fallback }: {
   api: ApiClient; fallback?: ReactElement | null;
 } & PhotoTarget) {
   const key = placeId ?? JSON.stringify([symbol, place.name, place.address]);
   const [photo, setPhoto] = useState<{ key: string; uri: string | null } | null>(null);
+  const [imageFailed, setImageFailed] = useState(false);
 
   useEffect(() => {
-    if (!WebView) return;
+    // 이미지 프록시가 있으면 웹뷰 모듈이 없어도 사진이 보인다.
     const controller = new AbortController();
     const unavailable = () => setPhoto({ key, uri: null });
     const timer = setTimeout(() => { unavailable(); controller.abort(); }, LOAD_TIMEOUT_MS);
@@ -38,10 +50,29 @@ export function VenuePhoto({ api, placeId, symbol, place, fallback }: {
     return () => { clearTimeout(timer); controller.abort(); };
   }, [api, key, place, placeId, symbol]);
 
-  if (photo?.key === key && photo.uri) {
-    return <PhotoWidget key={photo.uri} uri={photo.uri} fallback={fallback} />;
+  useEffect(() => {
+    setImageFailed(false);
+  }, [key]);
+
+  if (photo?.key !== key || !photo.uri) return fallback ?? null;
+
+  // 1순위: 서버가 준 사진 바이트를 일반 이미지로(빠르고 캐시된다).
+  if (!imageFailed) {
+    return (
+      <View style={styles.frame}>
+        <Image
+          key={photo.uri}
+          source={{ uri: `${photo.uri}/image?w=${IMAGE_WIDTH}` }}
+          style={styles.image}
+          resizeMode="cover"
+          accessibilityLabel={place?.name ? `${place.name} 매장 사진` : '매장 사진'}
+          onError={() => setImageFailed(true)}
+        />
+      </View>
+    );
   }
-  return fallback ?? null;
+  // 2순위: 예전 웹뷰 위젯(서버가 사진을 못 주거나 이미지 로드가 실패했을 때만).
+  return <PhotoWidget key={photo.uri} uri={photo.uri} fallback={fallback} />;
 }
 
 function PhotoWidget({ uri, fallback }: { uri: string; fallback?: ReactElement | null }) {
@@ -101,6 +132,7 @@ function PhotoWidget({ uri, fallback }: { uri: string; fallback?: ReactElement |
 }
 
 const styles = StyleSheet.create({
-  frame: { overflow: 'hidden', borderRadius: radius.lg },
+  frame: { overflow: 'hidden', borderRadius: radius.lg, backgroundColor: colors.surfaceMuted },
+  image: { width: '100%', height: IMAGE_HEIGHT },
   pending: { position: 'absolute', left: 0, right: 0, top: 0, height: 1, opacity: 0, overflow: 'hidden' },
 });

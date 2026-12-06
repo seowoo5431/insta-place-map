@@ -669,6 +669,8 @@ export interface RankingItem {
   my_place_id: string | null;
   /** 수익화 자리. 지금은 항상 false이고 광고 표시는 별도 라벨을 붙인다. */
   sponsored: boolean;
+  /** 출시 초기 에디터 후보(사용자 저장이 모자라 순위 대신 보여 줄 때). */
+  seed?: boolean;
 }
 
 export interface RankingsResponse {
@@ -681,6 +683,8 @@ export interface RankingsResponse {
   min_users: number;
   /** 순위를 만들 만큼 데이터가 없는 상태(정상 응답). */
   empty: boolean;
+  /** 순위 대신 에디터 후보를 채운 상태. */
+  seeded?: boolean;
   message: string | null;
   generated_at: string;
 }

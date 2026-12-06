@@ -66,6 +66,11 @@ export interface PlaceDetailScreenProps {
   onOpenPlaceFolders: () => void;
   onUpdated: (place: Place) => void;
   onDeleted: (id: string) => void;
+  /**
+   * 삭제 요청(#10). 주면 이 화면이 서버를 부르지 않고 부모가 5초 되돌리기를 맡는다.
+   * 없으면 예전처럼 확인 뒤 바로 `DELETE` 한다(다른 흐름에서 재사용할 때).
+   */
+  onRequestDelete?: (place: Place) => void;
 }
 
 export function PlaceDetailScreen({
@@ -77,6 +82,7 @@ export function PlaceDetailScreen({
   onOpenPlaceFolders,
   onUpdated,
   onDeleted,
+  onRequestDelete,
 }: PlaceDetailScreenProps) {
   const insets = useSafeAreaInsets();
   const [rating, setRating] = useState(place.rating);
@@ -403,12 +409,17 @@ export function PlaceDetailScreen({
   );
 
   const confirmDelete = useCallback(() => {
-    Alert.alert('장소를 지울까요?', `${place.name} 을(를) 내 지도에서 지웁니다.`, [
+    Alert.alert('장소를 지울까요?', `${place.name} 을(를) 내 지도에서 지웁니다. 5초 안에 되돌릴 수 있어요.`, [
       { text: '취소', style: 'cancel' },
       {
         text: '지우기',
         style: 'destructive',
         onPress: () => {
+          if (onRequestDelete) {
+            // 부모(App)가 화면에서 바로 숨기고 5초 스낵바로 되돌리기를 받는다.
+            onRequestDelete(place);
+            return;
+          }
           setDeleting(true);
           api
             .deletePlace(place.id)
@@ -418,7 +429,7 @@ export function PlaceDetailScreen({
         },
       },
     ]);
-  }, [api, onDeleted, place.id, place.name]);
+  }, [api, onDeleted, onRequestDelete, place]);
 
   /**
    * 뒤로 가기: 고친 값이 있으면 조용히 버리지 않는다(저장·버리기·계속 편집).

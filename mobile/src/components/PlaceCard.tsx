@@ -6,7 +6,7 @@ import { PressableScale } from './PressableScale';
 import { colors, radius, spacing, typography } from '../theme';
 import { visitDateLabel } from '../utils/visitRecord';
 import { formatPrice } from '../utils/shareInput';
-import { cardMemo, photoUri, primaryPhoto } from '../utils/photos';
+import { PHOTO_THUMB_WIDTH, cardMemo, photoUri, primaryPhoto } from '../utils/photos';
 import { distanceBadge } from '../utils/nearSort';
 
 /** 카테고리는 이모지 대신 얇은 선 아이콘 한 개로 표시한다. */
@@ -48,7 +48,7 @@ export function PlaceCard({ place, onPress, baseUrl = '' }: PlaceCardProps) {
       <View style={styles.head}>
         {photo && baseUrl ? (
           <Image
-            source={{ uri: photoUri(baseUrl, photo) }}
+            source={{ uri: photoUri(baseUrl, photo, { width: PHOTO_THUMB_WIDTH }) }}
             style={styles.thumb}
             accessibilityLabel={photo.caption || `${place.name} 사진`}
           />

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { FlatList, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -9,6 +9,8 @@ import type { Category, MetaResponse, Place, RankingItem, RankingPeriod } from '
 import { EmptyState } from '../components/EmptyState';
 import { categoryIcon } from '../components/PlaceCard';
 import { PressableScale } from '../components/PressableScale';
+import { ErrorNotice } from '../components/ErrorNotice';
+import { ListLoading } from '../components/LoadingBlock';
 import { colors, radius, spacing, typography } from '../theme';
 import { ExploreBack } from './ExploreScreen';
 
@@ -39,6 +41,11 @@ export function RankingScreen({ api, meta, revision, onSelectPlace, onSaved, onB
   const [error, setError] = useState<string | null>(null);
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // 순위 대신 에디터 후보를 보여 주는 중인지(#49).
+  const [seeded, setSeeded] = useState(false);
+  const [seededMessage, setSeededMessage] = useState<string | null>(null);
+  // 당겨서 새로고침(#12).
+  const [refreshing, setRefreshing] = useState(false);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const load = useCallback(async () => {
@@ -46,6 +53,8 @@ export function RankingScreen({ api, meta, revision, onSelectPlace, onSaved, onB
     try {
       const data = await api.rankings({ period, category });
       setItems(data.items);
+      setSeeded(Boolean(data.seeded));
+      setSeededMessage(data.seeded ? data.message : null);
       setEmptyMessage(data.message ?? null);
       setError(null);
     } catch (err) {
@@ -103,7 +112,7 @@ export function RankingScreen({ api, meta, revision, onSelectPlace, onSaved, onB
           <ExploreBack onPress={onBack} />
           <Text accessibilityRole="header" style={styles.title}>핫플</Text>
         </View>
-        <Text style={styles.subtitle}>많이 담긴 순서예요</Text>
+        <Text style={styles.subtitle}>{seeded ? '아직 순위가 쌓이는 중이라 땅콩이 고른 후보예요' : '많이 담긴 순서예요'}</Text>
       </View>
 
       <View style={styles.segment}>
@@ -149,21 +158,31 @@ export function RankingScreen({ api, meta, revision, onSelectPlace, onSaved, onB
       ) : null}
 
       {error ? (
-        <View style={styles.errorBanner}>
-          <Text style={styles.errorText}>{error}</Text>
-          <Pressable accessibilityRole="button" onPress={() => void load()}>
-            <Text style={styles.retry}>다시 시도</Text>
-          </Pressable>
+        <View style={styles.errorWrap}>
+          <ErrorNotice message={error} onRetry={() => void load()} />
         </View>
       ) : null}
 
       {loading && items.length === 0 ? (
         <View style={styles.loading}>
-          <ActivityIndicator color={colors.accent} />
+          <ListLoading rows={5} />
         </View>
       ) : (
         <FlatList keyboardShouldPersistTaps="handled"
           data={items}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={async () => {
+                setRefreshing(true);
+                try {
+                  await load();
+                } finally {
+                  setRefreshing(false);
+                }
+              }}
+            />
+          }
           keyExtractor={(item) => item.key}
           contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + 96 }]}
           ItemSeparatorComponent={() => <View style={{ height: spacing.md }} />}
@@ -203,6 +222,9 @@ export function RankingScreen({ api, meta, revision, onSelectPlace, onSaved, onB
               }}
             />
           )}
+          ListFooterComponent={seeded && seededMessage ? (
+            <Text style={styles.seedNote}>{seededMessage}</Text>
+          ) : undefined}
           ListEmptyComponent={
             <EmptyState
               icon="trophy-outline"
@@ -405,7 +427,9 @@ const styles = StyleSheet.create({
   saveButtonDone: { backgroundColor: colors.mintSoft, borderColor: colors.mintSoft },
   saveText: { ...typography.micro, color: colors.ink, fontWeight: '700' },
   saveTextDone: { color: colors.mintDeep },
-  loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  loading: { flex: 1, paddingHorizontal: spacing.screen, paddingTop: spacing.md },
+  seedNote: { ...typography.small, color: colors.inkSoft, paddingVertical: spacing.lg, textAlign: 'center' },
+  errorWrap: { paddingHorizontal: spacing.screen },
   errorBanner: {
     marginHorizontal: spacing.screen,
     marginBottom: spacing.sm,

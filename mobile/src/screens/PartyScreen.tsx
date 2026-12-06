@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  RefreshControl,
   Image,
   KeyboardAvoidingView,
   Platform,
@@ -28,6 +29,8 @@ import type {
 } from '../api/types';
 import { PressableScale } from '../components/PressableScale';
 import { SegmentedControl } from '../components/SegmentedControl';
+import { ErrorNotice } from '../components/ErrorNotice';
+import { ListLoading } from '../components/LoadingBlock';
 import { FadeView } from '../components/FadeView';
 import { DateRangeCalendar } from '../components/DateRangeCalendar';
 import { useAndroidBack } from '../hooks/useAndroidBack';
@@ -50,7 +53,7 @@ import {
 } from '../utils/party';
 import { formatPartyDateRange, todayKey } from '../utils/calendar';
 import { partyBackTarget } from '../utils/partyBack';
-import { photoUri } from '../utils/photos';
+import { PHOTO_CARD_WIDTH, PHOTO_THUMB_WIDTH, photoUri } from '../utils/photos';
 import { API_BASE_URL } from '../config';
 import { colors, radius, shadow, spacing, touchSize, typography } from '../theme';
 
@@ -91,6 +94,8 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, active 
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // 당겨서 새로고침(#12): 목록·상세 모두 같은 동작. 처음 불러오기(스켈레톤)와 구분한다.
+  const [refreshing, setRefreshing] = useState(false);
 
   // 상세: 세그먼트 탭 + 안에서 열리는 것들.
   const [tab, setTab] = useState<PartyDetailTab>('candidates');
@@ -147,6 +152,16 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, active 
   useEffect(() => {
     if (view.kind === 'detail') void loadParty(view.code);
   }, [view, loadParty]);
+
+  const refresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      if (view.kind === 'detail') await loadParty(view.code);
+      else await loadList();
+    } finally {
+      setRefreshing(false);
+    }
+  }, [loadList, loadParty, view]);
 
   const items = party?.items ?? [];
   const match = party?.match ?? null;
@@ -495,15 +510,11 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, active 
         </FadeView>
       ) : null}
       {error ? (
-        <View style={styles.errorBanner}>
-          <Text style={styles.errorText}>{error}</Text>
-          <Pressable
-            accessibilityRole="button"
-            hitSlop={8}
-            onPress={() => (view.kind === 'detail' ? void loadParty(view.code) : void loadList())}
-          >
-            <Text style={styles.retry}>다시 시도</Text>
-          </Pressable>
+        <View style={styles.errorWrap}>
+          <ErrorNotice
+            message={error}
+            onRetry={() => (view.kind === 'detail' ? void loadParty(view.code) : void loadList())}
+          />
         </View>
       ) : null}
 
@@ -511,6 +522,7 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, active 
         <ScrollView keyboardShouldPersistTaps="handled"
           contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + 32 }]}
           showsVerticalScrollIndicator={false}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} />}
         >
           {parties.length === 0 && !loading ? (
             <View style={styles.emptyHero}>
@@ -562,7 +574,7 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, active 
 
           {loading && parties.length === 0 ? (
             <View style={styles.loadingBox}>
-              <ActivityIndicator color={colors.accent} />
+              <ListLoading rows={3} />
             </View>
           ) : null}
 
@@ -624,6 +636,7 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, active 
         <ScrollView keyboardShouldPersistTaps="handled"
           contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + 40 }]}
           showsVerticalScrollIndicator={false}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} />}
         >
           {/* ── 컴팩트 히어로 ───────────────────────────────────────────── */}
           <View style={styles.hero}>
@@ -880,7 +893,7 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, active 
                       onPress={() => setPhotoViewer(photo)}
                       style={styles.photoCell}
                     >
-                      <Image source={{ uri: photoUri(API_BASE_URL, photo) }} style={styles.photoImage} />
+                      <Image source={{ uri: photoUri(API_BASE_URL, photo, { width: PHOTO_CARD_WIDTH }) }} style={styles.photoImage} />
                     </Pressable>
                   ))}
                 </View>
@@ -1127,7 +1140,7 @@ function PartyListRow({
     >
       {row.cover_photo ? (
         <Image
-          source={{ uri: photoUri(baseUrl, row.cover_photo) }}
+          source={{ uri: photoUri(baseUrl, row.cover_photo, { width: PHOTO_THUMB_WIDTH }) }}
           style={styles.partyThumb}
           accessibilityIgnoresInvertColors
         />
@@ -1201,6 +1214,7 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   noticeText: { ...typography.micro, color: colors.accentDark, flex: 1, lineHeight: 17 },
+  errorWrap: { paddingHorizontal: spacing.screen },
   errorBanner: {
     marginHorizontal: spacing.lg,
     marginTop: spacing.xs,

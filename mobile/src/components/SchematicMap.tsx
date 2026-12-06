@@ -5,7 +5,7 @@ import { colors, folderColorValue, radius, spacing, typography } from '../theme'
 import { MapPin, MAP_PIN_MAX_WIDTH, PIN_TIP_OFFSETS } from './MapPin';
 import { hasUsableCoordinates } from '../utils/mapAvailability';
 import { fitRegionToPoints } from '../utils/mapCluster';
-import { photoUri, primaryPhoto } from '../utils/photos';
+import { PHOTO_THUMB_WIDTH, photoUri, primaryPhoto } from '../utils/photos';
 
 export interface SchematicMapProps<T extends MapPinPlace> {
   places: T[];
@@ -74,7 +74,7 @@ export function SchematicMap<T extends MapPinPlace>({ places, onSelect, selected
           >
             <MapPin label={place.name} status={place.visited ? 'visited' : (place.status ?? 'before')}
               category={place.category} color={folderColorValue(place.folder_color)} active={active}
-              mode={mode} photoUri={photo && photoBaseUrl ? photoUri(photoBaseUrl, photo) : null} />
+              mode={mode} photoUri={photo && photoBaseUrl ? photoUri(photoBaseUrl, photo, { width: PHOTO_THUMB_WIDTH }) : null} />
           </Pressable>
         );
       })}

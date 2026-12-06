@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -7,12 +7,14 @@ import { ApiError, toUserMessage, type ApiClient } from '../api/client';
 import type { SharedFolder } from '../api/types';
 import { Button } from '../components/Button';
 import { categoryIcon } from '../components/PlaceCard';
+import { ErrorNotice } from '../components/ErrorNotice';
+import { BlockLoading } from '../components/LoadingBlock';
 import { PlaceMap } from '../components/PlaceMap';
 import { useAndroidBack } from '../hooks/useAndroidBack';
 import { PressableScale } from '../components/PressableScale';
 import { hapticLight } from '../services/haptics';
 import { colors, radius, spacing, typography } from '../theme';
-import { photoUri } from '../utils/photos';
+import { PHOTO_CARD_WIDTH, photoUri } from '../utils/photos';
 
 interface Props {
   api: ApiClient;
@@ -28,6 +30,8 @@ export function SharedFolderScreen({ api, code, onClose, onImported }: Props) {
   const [loadingError, setLoadingError] = useState<string | null>(null);
   const [missing, setMissing] = useState(false);
   const [retry, setRetry] = useState(0);
+  // 당겨서 새로고침(#12): 친구가 담은 곳을 다시 받는다.
+  const [refreshing, setRefreshing] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
   const pending = useRef(false);
@@ -53,6 +57,11 @@ export function SharedFolderScreen({ api, code, onClose, onImported }: Props) {
     });
     return () => { active = false; };
   }, [api, code, retry]);
+
+  // 당겨서 새로고침 인디케이터는 불러오기가 끝나면 내린다.
+  useEffect(() => {
+    if (!loading) setRefreshing(false);
+  }, [loading]);
 
   // 공개 응답에는 원본 장소 ID가 없다. 화면 안에서만 목록 순서로 핀을 구분한다.
   const items = useMemo(() => folder?.items.map((item, index) => ({ ...item, id: String(index) })) ?? [], [folder]);
@@ -109,9 +118,7 @@ export function SharedFolderScreen({ api, code, onClose, onImported }: Props) {
       </View>
 
       {loading ? (
-        <View style={styles.state}>
-          <ActivityIndicator color={colors.accent} accessibilityLabel="공유 폴더 불러오는 중" />
-        </View>
+        <BlockLoading label="공유 폴더를 불러오는 중이에요" />
       ) : missing ? (
         <View style={styles.state}>
           <Text style={styles.heading}>공유 폴더를 찾을 수 없어요</Text>
@@ -119,8 +126,7 @@ export function SharedFolderScreen({ api, code, onClose, onImported }: Props) {
         </View>
       ) : loadingError ? (
         <View style={styles.state}>
-          <Text style={styles.error}>{loadingError}</Text>
-          <Button label="다시 불러오기" variant="secondary" onPress={() => setRetry((value) => value + 1)} />
+          <ErrorNotice message={loadingError} onRetry={() => setRetry((value) => value + 1)} />
         </View>
       ) : folder ? (
         <>
@@ -130,7 +136,16 @@ export function SharedFolderScreen({ api, code, onClose, onImported }: Props) {
                 onPressBackground={() => setSelectedId(null)} controlsBottom={12} photoBaseUrl={api.baseUrl} />
             </View>
           ) : null}
-          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}
+            refreshControl={
+              <RefreshControl
+                refreshing={refreshing}
+                onRefresh={() => {
+                  setRefreshing(true);
+                  setRetry((value) => value + 1);
+                }}
+              />
+            }>
             {items.length === 0 ? <Text style={styles.body}>폴더에 담긴 장소가 없어요.</Text> : null}
             {items.map((item) => {
               const photo = item.photos[0];
@@ -141,7 +156,7 @@ export function SharedFolderScreen({ api, code, onClose, onImported }: Props) {
                   onPress={() => setSelectedId(selected ? null : item.id)}>
                   <View style={styles.cardHead}>
                     {photo ? (
-                      <Image source={{ uri: photoUri(api.baseUrl, photo) }} style={styles.photo}
+                      <Image source={{ uri: photoUri(api.baseUrl, photo, { width: PHOTO_CARD_WIDTH }) }} style={styles.photo}
                         accessibilityLabel={`${item.name} 사진`} />
                     ) : <Ionicons name={categoryIcon(item.category)} size={22} color={colors.inkSoft} />}
                     <View style={styles.cardTitle}>

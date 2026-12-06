@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  RefreshControl,
   ScrollView,
   Share,
   StyleSheet,
@@ -17,6 +18,7 @@ import { toUserMessage } from '../api/client';
 import type { MetaResponse, Place, SharedCollection, SharedCollectionSummary } from '../api/types';
 import { confirmAction } from '../utils/confirmAction';
 import { useAndroidBack } from '../hooks/useAndroidBack';
+import { ErrorNotice } from '../components/ErrorNotice';
 import { PressableScale } from '../components/PressableScale';
 import { hapticLight } from '../services/haptics';
 import { colors, radius, spacing, typography } from '../theme';
@@ -51,6 +53,8 @@ export function ShareMapScreen({ api, meta, onClose, onOpenCollection, onChanged
   const [result, setResult] = useState<SharedCollection | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // 당겨서 새로고침(#12).
+  const [refreshing, setRefreshing] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -180,15 +184,25 @@ export function ShareMapScreen({ api, meta, onClose, onOpenCollection, onChanged
       ) : null}
 
       {error ? (
-        <View style={styles.errorBanner}>
-          <Text style={styles.errorText}>{error}</Text>
-          <PressableScale accessibilityRole="button" onPress={() => void load()}>
-            <Text style={styles.retry}>다시 시도</Text>
-          </PressableScale>
+        <View style={styles.errorWrap}>
+          <ErrorNotice message={error} onRetry={() => void load()} />
         </View>
       ) : null}
 
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + 40 }]}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + 40 }]}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={async () => {
+              setRefreshing(true);
+              try {
+                await load();
+              } finally {
+                setRefreshing(false);
+              }
+            }}
+          />
+        }>
         <View style={styles.card}>
           <Text style={styles.label}>코스 이름</Text>
           <TextInput
@@ -377,6 +391,7 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   noticeText: { ...typography.micro, color: colors.accentDark, flex: 1 },
+  errorWrap: { paddingHorizontal: spacing.screen },
   errorBanner: {
     marginHorizontal: spacing.lg,
     marginTop: spacing.sm,

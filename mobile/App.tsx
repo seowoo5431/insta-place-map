@@ -38,6 +38,8 @@ import { PlaceDetailScreen } from './src/screens/PlaceDetailScreen';
 import { RankingScreen } from './src/screens/RankingScreen';
 import { RecommendationScreen } from './src/screens/RecommendationScreen';
 import { PartyScreen } from './src/screens/PartyScreen';
+import { Snackbar, type SnackbarTone } from './src/components/Snackbar';
+import { DELETE_UNDO_MS, deleteRestoredNotice, deletedNotice } from './src/utils/userCopy';
 import { RoutePlannerScreen, type RoutePlannerDraft } from './src/screens/RoutePlannerScreen';
 import { ReminderSettingsScreen } from './src/screens/ReminderSettingsScreen';
 import { ShareConfirmScreen } from './src/screens/ShareConfirmScreen';
@@ -153,6 +155,10 @@ function Root() {
   // 공유 지도에서 비로그인 열람자를 구분하는 기기 키.
   const [viewerKey, setViewerKey] = useState<string | null>(null);
   const [remindersOpen, setRemindersOpen] = useState(false);
+  // '내 주변'을 열 때 처음 보여 줄 면(주변 행사 입구, #15).
+  const [remindersKind, setRemindersKind] = useState<'food' | 'events'>('food');
+  // 한 줄 안내(스낵바): 성공·실패·되돌리기(#39). 시스템 알림창 대신 앱 톤으로.
+  const [snackbar, setSnackbar] = useState<{ id: number; message: string; tone: SnackbarTone; actionLabel?: string; onAction?: () => void } | null>(null);
   const [foldersOpen, setFoldersOpen] = useState(false);
   const [folderPlace, setFolderPlace] = useState<Place | null>(null);
   const [sharedFolderCode, setSharedFolderCode] = useState<string | null>(null);
@@ -890,13 +896,85 @@ function Root() {
     }
   }, [api, showSavedOnMap]);
 
-  const handleDeleted = useCallback((id: string) => {
+  // 한 줄 안내(스낵바). 같은 문구가 연달아 와도 다시 보이도록 id 를 올린다.
+  const snackbarTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showSnackbar = useCallback(
+    (
+      message: string,
+      options: { tone?: SnackbarTone; actionLabel?: string; onAction?: () => void; durationMs?: number } = {},
+    ) => {
+      if (snackbarTimer.current) clearTimeout(snackbarTimer.current);
+      const id = Date.now();
+      setSnackbar({
+        id, message, tone: options.tone ?? 'info',
+        actionLabel: options.actionLabel, onAction: options.onAction,
+      });
+      snackbarTimer.current = setTimeout(() => {
+        setSnackbar((current) => (current?.id === id ? null : current));
+      }, options.durationMs ?? 2600);
+    },
+    [],
+  );
+  useEffect(() => () => {
+    if (snackbarTimer.current) clearTimeout(snackbarTimer.current);
+  }, []);
+
+  /** 목록·지도에서 즉시 숨긴다(서버 삭제는 되돌리기 시간이 지난 뒤). */
+  const hidePlaceEverywhere = useCallback((id: string) => {
     setDeletedPlaceIds((current) => new Set(current).add(id));
-    setMapFocusId((current) => current === id ? null : current);
+    setMapFocusId((current) => (current === id ? null : current));
     setMapFocusPlace((current) => current?.id === id ? null : current);
     setSelected((current) => (current && current.id === id ? null : current));
-    setRevision((value) => value + 1);
   }, []);
+
+  // 장소 삭제 5초 되돌리기(#10): 화면에서는 바로 사라지지만, 5초 안에 누르면 서버에 지우지 않는다.
+  // (이 시간이 지나면 실제 DELETE — 앱을 그 사이에 끄면 지워지지 않는다. 카드에 그 사실을 알린다.)
+  const pendingDelete = useRef<{ timer: ReturnType<typeof setTimeout>; place: Place } | null>(null);
+  const undoDelete = useCallback(() => {
+    const pending = pendingDelete.current;
+    if (!pending) return;
+    clearTimeout(pending.timer);
+    pendingDelete.current = null;
+    setDeletedPlaceIds((current) => {
+      const next = new Set(current);
+      next.delete(pending.place.id);
+      return next;
+    });
+    setRevision((value) => value + 1);
+    showSnackbar(deleteRestoredNotice(pending.place.name), { tone: 'success' });
+  }, [showSnackbar]);
+
+  const handleDeleteRequest = useCallback(
+    (place: Place) => {
+      hidePlaceEverywhere(place.id);
+      const timer = setTimeout(() => {
+        pendingDelete.current = null;
+        void api
+          .deletePlace(place.id)
+          .then(() => setRevision((value) => value + 1))
+          .catch((error: unknown) => {
+            // 지우지 못했으면 목록에 되살린다(사라진 걸로 오해하지 않게).
+            setDeletedPlaceIds((current) => {
+              const next = new Set(current);
+              next.delete(place.id);
+              return next;
+            });
+            setRevision((value) => value + 1);
+            showSnackbar(toUserMessage(error), { tone: 'error' });
+          });
+      }, DELETE_UNDO_MS);
+      pendingDelete.current = { timer, place };
+      showSnackbar(deletedNotice(place.name), {
+        actionLabel: '되돌리기', onAction: undoDelete, durationMs: DELETE_UNDO_MS,
+      });
+    },
+    [api, hidePlaceEverywhere, showSnackbar, undoDelete],
+  );
+
+  const handleDeleted = useCallback((id: string) => {
+    hidePlaceEverywhere(id);
+    setRevision((value) => value + 1);
+  }, [hidePlaceEverywhere]);
 
   // 인트로는 준비(세션 복원)가 끝나면 최소 인사 시간을 채운 뒤 부드럽게 사라진다.
   const splash = introDone ? null : (
@@ -974,6 +1052,7 @@ function Root() {
             setRevision((value) => value + 1);
           }}
           onDeleted={handleDeleted}
+          onRequestDelete={handleDeleteRequest}
           onOpenPlaceFolders={() => setFolderPlace(selected)}
         />
       </ScreenEnter>
@@ -1001,6 +1080,9 @@ function Root() {
         setRouteOpen(true);
       } : undefined}
       onOpenExplore={() => setTab('explore')}
+      onOpenParty={() => { setPartyCode(null); setPartyOpen(true); }}
+      onOpenCapture={() => setCaptureOpen(true)}
+      onOpenNearbyEvents={() => { setRemindersKind('events'); setRemindersOpen(true); }}
       onOpenSettings={() => setAccountOpen(true)}
       focusPlaceId={inSaved ? null : mapFocusId}
       focusPlace={inSaved ? null : mapFocusPlace}
@@ -1139,9 +1221,11 @@ function Root() {
             <ReminderSettingsScreen
               api={api}
               reminders={reminders}
+              initialKind={remindersKind}
               onSaved={() => setRevision((value) => value + 1)}
               onClose={() => {
                 setRemindersOpen(false);
+                setRemindersKind('food');
                 setRemindersEnabled(reminders.getSettings().enabled);
                 setRevision((value) => value + 1);
               }}
@@ -1373,6 +1457,19 @@ function Root() {
           void markOnboardingSeen(AsyncStorage, { accountId: guideAccount });
         }}
       />
+      {snackbar ? (
+        <Snackbar
+          key={snackbar.id}
+          message={snackbar.message}
+          tone={snackbar.tone}
+          actionLabel={snackbar.actionLabel ?? null}
+          onAction={snackbar.actionLabel && snackbar.onAction ? () => {
+            const action = snackbar.onAction;
+            setSnackbar(null);
+            action?.();
+          } : null}
+        />
+      ) : null}
       {splash}
     </View>
   );

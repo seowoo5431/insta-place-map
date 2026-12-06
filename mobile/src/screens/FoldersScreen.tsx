@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, Share, StyleSheet, Text, View,
+  ActivityIndicator, KeyboardAvoidingView, Platform, RefreshControl, ScrollView, Share, StyleSheet, Text, View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -9,6 +9,7 @@ import { toUserMessage, type ApiClient } from '../api/client';
 import type { FolderColor, MapFolder, MapFolderItem, Place } from '../api/types';
 import { Button } from '../components/Button';
 import { Field } from '../components/Field';
+import { ErrorNotice } from '../components/ErrorNotice';
 import { FolderBoard } from '../components/FolderBoard';
 import { PlaceCard } from '../components/PlaceCard';
 import { PressableScale } from '../components/PressableScale';
@@ -43,6 +44,8 @@ export function FoldersScreen({ api, onClose, onSelectPlace, onOpenSharedFolder,
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<MapFolder | null>(null);
   const [loading, setLoading] = useState(true);
+  // 당겨서 새로고침(#12).
+  const [refreshing, setRefreshing] = useState(false);
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -183,11 +186,23 @@ export function FoldersScreen({ api, onClose, onSelectPlace, onOpenSharedFolder,
       </View>
 
       <ScrollView keyboardShouldPersistTaps="handled"
-        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + spacing.lg }]}>
+        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + spacing.lg }]}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={async () => {
+              setRefreshing(true);
+              try {
+                await load();
+              } finally {
+                setRefreshing(false);
+              }
+            }}
+          />
+        }>
         {loading ? <ActivityIndicator color={colors.accent} accessibilityLabel="폴더 불러오는 중" /> : null}
-        {error ? <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text> : null}
+        {error ? <ErrorNotice message={error} onRetry={() => void load()} /> : null}
         {notice ? <Text accessibilityLiveRegion="polite" style={styles.body}>{notice}</Text> : null}
-        {error && folders.length === 0 ? <Button label="다시 불러오기" variant="secondary" onPress={() => void load()} /> : null}
         {!loading && !error && folders.length === 0 ? (
           <View style={styles.card}>
             <Text style={styles.heading}>아직 폴더가 없어요</Text>

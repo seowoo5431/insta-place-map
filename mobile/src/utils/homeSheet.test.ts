@@ -14,6 +14,7 @@ import {
   sheetShowsList,
   sheetShowsPreview,
   sheetToggleLabel,
+  searchSheetHeight,
   swipeIntent,
 } from './homeSheet';
 
@@ -101,4 +102,21 @@ test('지도 컨트롤 여백: 시트를 접을수록 지도를 더 쓴다', () 
   assert.ok(mapControlsBottom('peek', 20) < mapControlsBottom('open', 20));
   assert.equal(mapControlsBottom('peek', 20), 210);
   assert.equal(mapControlsBottom('min', Number.NaN), 92);
+});
+
+test('searchSheetHeight: 키보드가 뜨면 그만큼 시트를 올려 결과를 가리지 않는다', () => {
+  const plain = searchSheetHeight({ screenHeight: 800 });
+  assert.equal(plain, 592); // 800 * 0.74
+  const short = searchSheetHeight({ screenHeight: 640, short: true });
+  assert.equal(short, 416); // 640 * 0.65
+  const withKeyboard = searchSheetHeight({ screenHeight: 800, keyboardHeight: 300 });
+  assert.equal(withKeyboard, 800 - 12); // 기본 + 300 이 천장에 닿는다
+  const mid = searchSheetHeight({ screenHeight: 1000, topInset: 44, keyboardHeight: 100 });
+  assert.equal(mid, 740 + 100);
+});
+
+test('searchSheetHeight: 천장(상태바·헤더 여백)을 넘지 않고 이상한 값에 음수를 내지 않는다', () => {
+  assert.equal(searchSheetHeight({ screenHeight: 700, topInset: 40, keyboardHeight: 900 }), 700 - 40 - 12);
+  assert.equal(searchSheetHeight({ screenHeight: Number.NaN, keyboardHeight: 100 }), 0);
+  assert.equal(searchSheetHeight({ screenHeight: 800, keyboardHeight: -50 }), 592);
 });

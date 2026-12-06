@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  RefreshControl,
   Alert,
   FlatList,
   Image,
@@ -16,6 +17,8 @@ import type { ApiClient } from '../api/client';
 import { ApiError, toUserMessage } from '../api/client';
 import type { SharedCollection, SharedCollectionPlace, PlacePinComment } from '../api/types';
 import { categoryIcon } from '../components/PlaceCard';
+import { ErrorNotice } from '../components/ErrorNotice';
+import { ListLoading } from '../components/LoadingBlock';
 import { PressableScale } from '../components/PressableScale';
 import { hapticLight } from '../services/haptics';
 import {
@@ -27,7 +30,7 @@ import {
 import { colors, radius, spacing, typography } from '../theme';
 import { confirmAction } from '../utils/confirmAction';
 import { useAndroidBack } from '../hooks/useAndroidBack';
-import { photoUri, primaryPhoto } from '../utils/photos';
+import { PHOTO_CARD_WIDTH, photoUri, primaryPhoto } from '../utils/photos';
 
 export interface SharedMapScreenProps {
   api: ApiClient;
@@ -60,6 +63,8 @@ export function SharedMapScreen({ api, slug, viewerKey = null, onClose, onImport
   // 신고·차단: 신고는 서버로, 차단(이 작성자 코멘트 숨기기)은 이 기기에만 저장한다.
   const [blocked, setBlocked] = useState<string[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
+  // 당겨서 새로고침 + 열려 있는 동안 30초 자동 갱신(#12): 친구가 담은 곳이 바로 보인다.
+  const [refreshing, setRefreshing] = useState(false);
   const setPinBusy = useCallback((placeId: string, busy: boolean) => {
     setBusyPins((current) => {
       if (busy) return { ...current, [placeId]: true };
@@ -69,8 +74,8 @@ export function SharedMapScreen({ api, slug, viewerKey = null, onClose, onImport
     });
   }, []);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     setError(null);
     setMissing(false);
     try {
@@ -78,14 +83,21 @@ export function SharedMapScreen({ api, slug, viewerKey = null, onClose, onImport
       setCollection(data);
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) setMissing(true);
-      else setError(toUserMessage(err));
+      else if (!silent) setError(toUserMessage(err));
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [api, slug, viewerKey]);
 
   useEffect(() => {
     void load();
+  }, [load]);
+
+  // 열려 있는 동안 30초마다 조용히 새로 받는다(탭을 보고 있을 때만 의미가 있지만,
+  // 이 화면은 닫히면 언마운트되므로 화면 수명 = 열람 시간이다).
+  useEffect(() => {
+    const timer = setInterval(() => void load(true), 30_000);
+    return () => clearInterval(timer);
   }, [load]);
 
   useEffect(() => {
@@ -255,8 +267,8 @@ export function SharedMapScreen({ api, slug, viewerKey = null, onClose, onImport
       </View>
 
       {loading ? (
-        <View style={styles.center}>
-          <ActivityIndicator color={colors.accent} />
+        <View style={styles.loadingList}>
+          <ListLoading rows={4} />
         </View>
       ) : missing ? (
         <View style={styles.center}>
@@ -271,11 +283,7 @@ export function SharedMapScreen({ api, slug, viewerKey = null, onClose, onImport
         </View>
       ) : error && !collection ? (
         <View style={styles.center}>
-          <Text style={styles.emptyTitle}>불러오지 못했어요</Text>
-          <Text style={styles.emptyBody}>{error}</Text>
-          <PressableScale accessibilityRole="button" onPress={() => void load()} style={styles.emptyButton}>
-            <Text style={styles.emptyButtonText}>다시 시도</Text>
-          </PressableScale>
+          <ErrorNotice message={error} onRetry={() => void load()} centered />
         </View>
       ) : collection ? (
         <>
@@ -283,6 +291,19 @@ export function SharedMapScreen({ api, slug, viewerKey = null, onClose, onImport
             data={collection.items}
             keyExtractor={(item) => item.id}
             contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + 150 }]}
+            refreshControl={
+              <RefreshControl
+                refreshing={refreshing}
+                onRefresh={async () => {
+                  setRefreshing(true);
+                  try {
+                    await load(true);
+                  } finally {
+                    setRefreshing(false);
+                  }
+                }}
+              />
+            }
             ItemSeparatorComponent={() => <View style={styles.separator} />}
             keyboardShouldPersistTaps="handled"
             ListHeaderComponent={
@@ -400,7 +421,7 @@ function SharedPlaceRow({ item, api, busy, blocked, onLike, onComment, onDeleteC
       <View style={styles.rowMedia}>
         {photo ? (
           <Image
-            source={{ uri: photoUri(api.baseUrl, photo) }}
+            source={{ uri: photoUri(api.baseUrl, photo, { width: PHOTO_CARD_WIDTH }) }}
             style={styles.rowPhoto}
             accessibilityLabel={photo.caption || `${item.name} 사진`}
           />
@@ -532,6 +553,7 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingHorizontal: spacing.md },
   back: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
   headerTitle: { ...typography.subtitle, color: colors.inkSoft },
+  loadingList: { flex: 1, paddingHorizontal: spacing.screen, paddingTop: spacing.lg },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing.xl, gap: spacing.sm },
   emptyMark: {
     width: 48,

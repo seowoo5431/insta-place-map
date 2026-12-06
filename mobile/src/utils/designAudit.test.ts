@@ -103,7 +103,9 @@ test('홈 빈 상태는 아이콘·안내·첫 담기 버튼을 갖고, 불러�
   const home = readFileSync(path.join(SRC, 'screens', 'HomeScreen.tsx'), 'utf8');
   assert.match(home, /아직 저장한 장소가 없어요/);
   assert.match(home, /첫 장소 담기/);
-  assert.match(home, /<SkeletonList/);
+  // 목록 자리 표시는 공통 로딩 부품(#38)이 스켈레톤을 그린다.
+  assert.match(home, /<ListLoading/);
+  assert.match(readFileSync(path.join(SRC, 'components', 'LoadingBlock.tsx'), 'utf8'), /SkeletonList/);
 });
 
 test('지도는 내 위치 점(locationOverlay)을 그리고 SDK 기본 위치 버튼은 끈다', () => {

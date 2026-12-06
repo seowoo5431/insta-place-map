@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import type { ApiClient } from '../api/client';
 import { toUserMessage } from '../api/client';
 import type { Category, ListPlacesQuery, Place, PlaceStatus } from '../api/types';
 import type { LatLng, PlaceSort } from '../utils/nearSort';
+import { readPlaceCache, writePlaceCache } from '../services/placeCache';
 
 export interface PlaceFilter {
   tag: string | null;
@@ -44,6 +46,8 @@ interface PlacePage {
 export function usePlaces(api: ApiClient, filter: PlaceFilter, revision: number, enabled: boolean, owner: string | null): UsePlacesResult {
   const [page, setPage] = useState<PlacePage | null>(null);
   const pending = useRef<AbortController | null>(null);
+  // 오프라인 첫 화면: 마지막으로 받은 목록을 서버 응답 전에 먼저 그린다(계정별).
+  const [cacheOwner, setCacheOwner] = useState<string | null>(null);
   const query = filter.q.trim();
   const near = filter.sort === 'near';
   const origin = filter.origin ?? null;
@@ -62,6 +66,26 @@ export function usePlaces(api: ApiClient, filter: PlaceFilter, revision: number,
     lng: serverNear ? origin?.lng : null,
     limit: PLACE_PAGE_SIZE,
   }), [identity, filter.tag, filter.status, filter.category, query, serverNear, origin?.lat, origin?.lng]);
+
+  // 지도·목록의 기본 목록(필터 없음)만 캐시한다. 검색 결과는 캐시하지 않는다.
+  const isBase = !filter.tag && !filter.status && !filter.category && !serverNear;
+
+  useEffect(() => {
+    if (!enabled || !owner || !isBase || cacheOwner === owner) return undefined;
+    let cancelled = false;
+    setCacheOwner(owner);
+    void readPlaceCache(AsyncStorage, api.baseUrl, owner).then((snapshot) => {
+      if (cancelled || !snapshot) return;
+      setPage((current) => {
+        if (current?.key === key && current.places.length) return current;
+        return {
+          key, places: snapshot.places, nextOffset: current?.nextOffset ?? null,
+          loading: true, loadingMore: false, error: null, moreError: null,
+        };
+      });
+    });
+    return () => { cancelled = true; };
+  }, [api.baseUrl, cacheOwner, enabled, isBase, key, owner]);
 
   const load = useCallback(async (offset: number) => {
     if (!enabled || (offset > 0 && pending.current)) return;
@@ -84,6 +108,10 @@ export function usePlaces(api: ApiClient, filter: PlaceFilter, revision: number,
         for (const place of data.items) places.set(place.id, place);
         return { ...emptyPage, places: [...places.values()], nextOffset: data.next_offset ?? null };
       });
+      if (isBase && owner) {
+        // 다음 실행에서 서버가 잠들어 있어도 첫 화면이 비지 않게(200곳까지).
+        void writePlaceCache(AsyncStorage, api.baseUrl, owner, data.items);
+      }
     } catch (err) {
       if (controller.signal.aborted) return;
       setPage((current) => ({
@@ -95,7 +123,7 @@ export function usePlaces(api: ApiClient, filter: PlaceFilter, revision: number,
     } finally {
       if (pending.current === controller) pending.current = null;
     }
-  }, [api, enabled, key]);
+  }, [api, enabled, isBase, key, owner]);
 
   useEffect(() => {
     if (!enabled) return;

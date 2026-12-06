@@ -27,6 +27,8 @@ import { useAndroidBack } from '../hooks/useAndroidBack';
 export interface ReminderSettingsScreenProps {
   api: ApiClient;
   reminders: NearbyReminderService;
+  /** 처음 보여 줄 면: 'events'면 주변 행사부터(#15). */
+  initialKind?: 'food' | 'events';
   onClose: () => void;
   onSelectPlace: (place: Place) => void;
   onSaved: () => void;
@@ -57,7 +59,7 @@ const PERMISSION_HINTS: Record<PermissionState, string | null> = {
  * 서버에는 아무 것도 저장하지 않는다. 설정·알림 이력은 기기(`AsyncStorage`)에만 남는다.
  * 위치 권한을 거부해도 이 화면 밖의 기능은 그대로 동작한다.
  */
-export function ReminderSettingsScreen({ api, reminders, onClose, onSelectPlace, onSaved }: ReminderSettingsScreenProps) {
+export function ReminderSettingsScreen({ api, reminders, initialKind = 'food', onClose, onSelectPlace, onSaved }: ReminderSettingsScreenProps) {
   // 안드로이드 기기 뒤로가기는 헤더 '뒤로'와 같다(앱을 종료시키지 않는다).
   useAndroidBack(onClose);
   const insets = useSafeAreaInsets();
@@ -210,7 +212,7 @@ export function ReminderSettingsScreen({ api, reminders, onClose, onSelectPlace,
       ) : null}
 
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + spacing.xxl }]}>
-        <NearbyDiscoveryCard api={api} onSaved={() => { void loadPlaces(); onSaved(); }} />
+        <NearbyDiscoveryCard api={api} initialKind={initialKind} onSaved={() => { void loadPlaces(); onSaved(); }} />
         <View style={styles.card}>
           <Text style={styles.cardTitle}>가까운 저장 장소</Text>
             <Text style={styles.cardHint}>반경 {settings.radiusM}m 안의 저장 장소 중 아직 안 가본 곳을 확인해요.</Text>

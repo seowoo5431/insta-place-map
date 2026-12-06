@@ -77,6 +77,7 @@ import type {
   UpdatePartyPayload,
   VenueMenu,
 } from './types';
+import { ERROR_COPY, friendlyErrorFor } from '../utils/userCopy';
 
 /** fetch 를 그대로 쓰지 않고 최소한의 모양만 의존한다(테스트에서 가짜 구현 주입). */
 export interface HttpResponseLike {
@@ -185,10 +186,11 @@ export function toUserMessage(error: unknown): string {
     if (error.isRateLimited && error.retryAfterSec) {
       return `${error.message} (${error.retryAfterSec}초 뒤 다시 시도)`;
     }
-    return error.message;
+    // 연결·시간초과·서버 오류는 코드의 기술 문장 대신 사람 말을 쓴다.
+    return friendlyErrorFor(error.code, error.status) ?? error.message;
   }
   if (error instanceof Error && error.message) return error.message;
-  return '알 수 없는 오류가 발생했어요. 잠시 뒤 다시 시도해 주세요.';
+  return '알 수 없는 오류가 발생했어요. 조금 뒤 다시 시도해 주세요.';
 }
 
 function buildQuery(params: Record<string, unknown>): string {
@@ -418,13 +420,14 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       response = await doFetch(`${baseUrl}${path}`, { method: init.method ?? 'GET', headers, body, signal: controller.signal });
     } catch (cause) {
       if (timedOut) {
-        throw new ApiError(`서버 응답이 ${Math.round(timeoutMs / 1000)}초 안에 오지 않았어요. 잠시 뒤 다시 시도해 주세요.`, {
-          code: 'timeout',
-          cause,
-        });
+        // 시간은 숫자로 말하지 않는다. 사용자는 기다린 사실과 다음 행동만 알면 된다.
+        throw new ApiError(ERROR_COPY.timeout, { code: 'timeout', cause });
       }
       if (external?.aborted) throw new ApiError('요청을 취소했어요.', { code: 'aborted', cause });
-      throw new ApiError('네트워크에 연결하지 못했어요. 입력한 내용은 그대로 두었어요.', { code: 'network_error', cause });
+      throw new ApiError(`네트워크에 연결하지 못했어요. 입력한 내용은 그대로 두었어요. ${ERROR_COPY.network}`, {
+        code: 'network_error',
+        cause,
+      });
     } finally {
       clearTimeout(timer);
       external?.removeEventListener('abort', forwardAbort);
@@ -436,7 +439,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       try {
         data = JSON.parse(raw) as unknown;
       } catch (cause) {
-        throw new ApiError('서버 응답을 읽지 못했어요. 잠시 뒤 다시 시도해 주세요.', {
+        throw new ApiError(ERROR_COPY.server, {
           status: response.status,
           code: 'invalid_response',
           cause,
@@ -447,7 +450,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     if (!response.ok) {
       const errorBody = (data ?? {}) as ErrorBody;
       const code = errorBody.error?.code ?? `http_${response.status}`;
-      const message = errorBody.error?.message ?? '요청을 처리하지 못했어요. 잠시 뒤 다시 시도해 주세요.';
+      const message = errorBody.error?.message ?? ERROR_COPY.server;
       const retryAfterHeader = response.headers?.get('Retry-After') ?? null;
       const retryAfter = retryAfterHeader ? Number(retryAfterHeader) : null;
       const error = new ApiError(message, {

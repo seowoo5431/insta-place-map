@@ -4,11 +4,25 @@ import type { PlacePhoto } from '../api/types';
 import type { PickedPhoto } from '../services/photoPicker';
 import { MAX_PHOTOS_PER_PLACE } from '../services/photoPicker';
 
-/** 서버가 준 상대 주소(`/api/photos/…`)를 기기에서 열 수 있는 절대 주소로 만든다. */
-export function photoUri(baseUrl: string, photo: Pick<PlacePhoto, 'url'>): string {
-  if (/^https?:\/\//i.test(photo.url)) return photo.url;
+/** 카드·핀 썸네일 폭(px). 44px 카드도 레티나 2~3배까지 감당한다. */
+export const PHOTO_THUMB_WIDTH = 200;
+/** 미리보기 카드·공유 목록 사진 폭(px). 상세·사진 보기는 원본. */
+export const PHOTO_CARD_WIDTH = 400;
+
+/**
+ * 서버가 준 상대 주소(`/api/photos/…`)를 기기에서 열 수 있는 절대 주소로 만든다.
+ *
+ * `width` 를 주면 서버 썸네일(`?w=`)을 쓴다. 우리 사진(`/api/photos/`)에만 붙인다 —
+ * 게시물 원본처럼 외부 CDN 주소에 쿼리를 붙이면 서명이 깨질 수 있다.
+ */
+export function photoUri(baseUrl: string, photo: Pick<PlacePhoto, 'url'>, options: { width?: number } = {}): string {
   const base = baseUrl.replace(/\/+$/, '');
-  return `${base}${photo.url.startsWith('/') ? '' : '/'}${photo.url}`;
+  const absolute = /^https?:\/\//i.test(photo.url)
+    ? photo.url
+    : `${base}${photo.url.startsWith('/') ? '' : '/'}${photo.url}`;
+  const width = options.width;
+  if (!width || !absolute.includes('/api/photos/')) return absolute;
+  return `${absolute}${absolute.includes('?') ? '&' : '?'}w=${Math.round(width)}`;
 }
 
 /** 아직 올리지 않은 사진의 미리보기 주소(data URI). */

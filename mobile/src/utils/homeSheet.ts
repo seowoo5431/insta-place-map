@@ -101,3 +101,29 @@ export function mapControlsBottom(mode: SheetMode, safeBottom: number): number {
   if (mode === 'peek') return base + 190;
   return base + 92;
 }
+
+/**
+ * 검색 중 시트 높이(px). 키보드가 결과를 가리지 않게 시트를 키보드만큼 올린다(#4).
+ *
+ * - 시트는 화면 아래에 붙어 있으므로, 키보드가 덮는 만큼 높이를 더해야 보이는 내용이 줄지 않는다.
+ * - 화면 위쪽(상태바·헤더)은 남긴다. 아무리 커도 `screenHeight - topInset - 12` 를 넘지 않는다.
+ * - 키보드가 없으면 검색 시 기본 높이(짧은 화면 65% / 보통 74%)를 쓴다.
+ */
+export function searchSheetHeight({
+  screenHeight,
+  topInset = 0,
+  keyboardHeight = 0,
+  short = false,
+}: {
+  screenHeight: number;
+  topInset?: number;
+  keyboardHeight?: number;
+  short?: boolean;
+}): number {
+  const height = Number.isFinite(screenHeight) ? Math.max(0, screenHeight) : 0;
+  const top = Number.isFinite(topInset) ? Math.max(0, topInset) : 0;
+  const keyboard = Number.isFinite(keyboardHeight) ? Math.max(0, keyboardHeight) : 0;
+  const base = Math.round(height * (short ? 0.65 : 0.74));
+  const ceiling = Math.max(0, height - top - 12);
+  return Math.min(ceiling, base + keyboard);
+}

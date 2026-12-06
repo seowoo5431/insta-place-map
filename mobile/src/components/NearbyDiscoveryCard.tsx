@@ -15,8 +15,14 @@ type FoodSuggestion = { item: PlaceSearchItem; distance: number };
 type DiscoveryKind = 'food' | 'events';
 const keyOf = (item: PlaceSearchItem) => `${item.name}:${item.road_address || item.address || ''}`;
 
-export function NearbyDiscoveryCard({ api, onSaved, preview = false }: { api: ApiClient; onSaved: () => void; preview?: boolean }) {
-  const [kind, setKind] = useState<DiscoveryKind>(preview ? 'events' : 'food');
+export function NearbyDiscoveryCard({ api, onSaved, preview = false, initialKind }: {
+  api: ApiClient;
+  onSaved: () => void;
+  preview?: boolean;
+  /** 처음 열 때 보여 줄 면. 없으면 미리보기는 행사, 본문은 주변 맛집. */
+  initialKind?: DiscoveryKind;
+}) {
+  const [kind, setKind] = useState<DiscoveryKind>(initialKind ?? (preview ? 'events' : 'food'));
   const [foods, setFoods] = useState<FoodSuggestion[] | null>(null);
   const [events, setEvents] = useState<NearbyEventsResponse | null>(null);
   const [failedImages, setFailedImages] = useState<string[]>([]);
