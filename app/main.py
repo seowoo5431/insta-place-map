@@ -485,6 +485,8 @@ def login_guest(payload: GuestLoginRequest | None = None) -> dict[str, Any]:
     """
     if not auth.guest_login_allowed():
         raise api_error(403, "guest_login_disabled", "게스트 로그인이 꺼져 있어요. 로그인해 주세요.")
+    # 계정을 계속 찍어내 AI 무료 한도를 새로 받는 일을 IP 기준으로 막는다(3차 점검 #5).
+    _limit_guest_login()
     display_name = (payload.display_name if payload else None) or "게스트"
     user = db.upsert_user("guest", f"g_{uuid.uuid4().hex}", display_name=display_name)
     db.ensure_referral_code(user["id"])
@@ -1077,6 +1079,43 @@ def _rate_limit(
         window,
         message=label,
         retry_message="지금 접속이 많아요. {retry}초 뒤에 다시 시도해 주세요.",
+    )
+
+
+GUEST_LOGIN_LIMIT_PER_MINUTE = 5
+GUEST_LOGIN_DAILY_LIMIT = 40
+
+
+def _limit_guest_login() -> None:
+    """게스트 계정 발급 남용을 막는다(3차 점검 #5).
+
+    게스트는 호출할 때마다 새 계정을 만들기 때문에, AI 무료 한도(계정 단위)가 매번 새로
+    채워진다. 스크립트로 게스트를 찍어내면 서버 주인의 AI 비용으로 무제한 분석이 가능하다.
+    그래서 클라이언트 IP 기준으로 **분당 5회·하루 40회**로 제한하고 넘으면 429를 준다.
+    같은 사무실·카페의 공용 IP에서 정상 사용자가 잠깐 겹치는 정도는 막지 않을 만큼 넉넉하다.
+    값은 `GUEST_LOGIN_RATE_LIMIT`(분당)·`GUEST_LOGIN_DAILY_LIMIT`(하루)로 조정한다.
+    """
+    ip = _request_ip.get() or "unknown"
+    limit, window = _rate_window("guest_login", GUEST_LOGIN_LIMIT_PER_MINUTE)
+    _consume_rate(
+        f"guest_login:ip:{ip}",
+        limit,
+        window,
+        message="게스트 시작",
+        retry_message="게스트로 시작하는 요청이 잠깐 많아요. {retry}초 뒤에 다시 시도해 주세요.",
+    )
+    try:
+        daily = int(os.environ.get("GUEST_LOGIN_DAILY_LIMIT", str(GUEST_LOGIN_DAILY_LIMIT)))
+    except ValueError:
+        daily = GUEST_LOGIN_DAILY_LIMIT
+    if daily <= 0:
+        return
+    _consume_rate(
+        f"guest_login_day:ip:{ip}",
+        daily,
+        86400.0,
+        message="게스트 시작",
+        retry_message="오늘 이 네트워크에서 게스트로 시작할 수 있는 횟수를 넘었어요. 로그인해 주세요.",
     )
 
 
