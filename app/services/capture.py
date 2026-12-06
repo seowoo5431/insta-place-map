@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import os
 import shutil
+from collections.abc import Callable
 from typing import Any
 
 from . import ai_extractor, ai_summary, extractor
@@ -73,13 +74,14 @@ def _draft_from_text(
     *,
     allow_network: bool | None = None,
     allow_ai: bool | None = None,
+    before_ai: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
     """텍스트·상호명으로 장소 초안을 만든다(링크 추출기와 같은 규칙)."""
     text = (text or "").strip()
     hint = (name_hint or "").strip()
     body = "\n".join(part for part in (hint, text) if part)
     if body:
-        result = extractor.extract_place(text=body, allow_network=allow_network, allow_ai=allow_ai)
+        result = extractor.extract_place(text=body, allow_network=allow_network, allow_ai=allow_ai, before_ai=before_ai)
         draft = result["draft"]
         # 캡처에는 링크가 없다. 출처는 '캡처'로만 표시한다.
         draft["source_url"] = None
@@ -127,6 +129,7 @@ def extract_capture(
     engine: str | None = None,
     mime: str | None = None,
     allow_network: bool | None = None,
+    before_ai: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
     """캡처 한 장 → 후보 카드. `index`는 고른 순서(0부터)."""
     # 줄바꿈은 남긴다(📍 마커 줄과 주소 줄이 한 줄로 붙으면 이름·주소를 함께 잡는다).
@@ -140,6 +143,8 @@ def extract_capture(
     else:
         # `text_hint`가 없으면 비전으로 화면 글자를 읽는다(키·네트워크가 있을 때만).
         if ai_extractor.available(allow_network):
+            if before_ai is not None:
+                before_ai()
             vision_fields = ai_extractor.extract_fields_from_image(
                 raw, mime or "image/jpeg", tag_vocab=extractor.TAG_VOCAB
             )
@@ -152,7 +157,7 @@ def extract_capture(
 
     # 비전이 이미 읽었으면 extractor가 AI를 또 부르지 않게 한다(비용 0).
     built = _draft_from_text(
-        hint_text, name_hint, allow_network=allow_network, allow_ai=vision_fields is None
+        hint_text, name_hint, allow_network=allow_network, allow_ai=vision_fields is None, before_ai=before_ai
     )
     draft = built["draft"]
     if vision_fields:

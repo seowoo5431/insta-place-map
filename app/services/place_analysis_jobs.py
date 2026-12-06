@@ -13,7 +13,7 @@ from pydantic import ValidationError
 
 from .. import db
 from ..models import PlaceCreate
-from . import ai_extractor, analysis_push, extractor, geocode
+from . import ai_extractor, analysis_push, billing, extractor, geocode
 
 _WORKER: threading.Thread | None = None
 _STOP = threading.Event()
@@ -215,7 +215,10 @@ def _run_job(job_id: str) -> bool:
             return False
         row = conn.execute("SELECT * FROM place_analysis_jobs WHERE id=?", (job_id,)).fetchone()
     try:
-        result = extractor.extract_place(url=row["url"], text=row["text"])
+        owner = db.get_user(row["owner_id"]) if row["owner_id"] else None
+        # 수익화: 실제 OpenAI 호출 직전에 일일 한도를 확인·차감한다(규칙만으로 끝나면 세지 않는다).
+        gate = billing.ai_gate(owner)
+        result = extractor.extract_place(url=row["url"], text=row["text"], before_ai=gate)
         draft = result["draft"]
         if draft.get("lat") is None and draft.get("region"):
             lat, lng, accuracy = geocode.geocode(draft.get("name"), draft.get("region"), draft.get("address"))
@@ -243,8 +246,18 @@ def _run_job(job_id: str) -> bool:
                 result["saved"] = {key: value for key, value in place.items() if key != "owner_id"}
             conn.execute("UPDATE place_analysis_jobs SET result_json=?, saved_place_id=? WHERE id=?", (json.dumps(result, ensure_ascii=False), saved_id, job_id))
     except Exception as exc:
+        error_code = "analysis_failed"
+        error_message = str(exc)[:500] or "Analysis failed."
+        if isinstance(exc, billing.AIQuotaExceeded):
+            # 앱은 이 코드를 보고 "광고 보고 +5회"·"광고 제거" 카드를 띄운 뒤 같은 링크로 재시도한다.
+            error_code = exc.code
+            error_message = exc.message
         with db.get_conn() as conn:
-            conn.execute("UPDATE place_analysis_jobs SET status='failed', error_code='analysis_failed', error_message=?, updated_at=? WHERE id=? AND status='running'", (str(exc)[:500] or 'Analysis failed.', _now(), job_id))
+            conn.execute(
+                "UPDATE place_analysis_jobs SET status='failed', error_code=?, error_message=?, updated_at=? "
+                "WHERE id=? AND status='running'",
+                (error_code, error_message, _now(), job_id),
+            )
             conn.commit()
     return True
 

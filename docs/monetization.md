@@ -1,4 +1,4 @@
-# 수익화 정책 — 길찾기 · 제휴 링크 · 광고 제거 (issue #13)
+# 수익화 정책 — 길찾기 · 제휴 링크 · AI 무료 한도 · 광고 제거 (issue #13)
 
 핀맵의 수익화는 **사용자가 저장한 곳에 실제로 가게 만드는 마지막 한 걸음**을 돕는 선에서만 한다.
 광고와 제휴는 항상 라벨을 붙이고, 순위·추천 결과를 돈으로 바꾸지 않는다.
@@ -49,9 +49,44 @@ export PINMAP_YEOGI_PARTNER_URL='https://www.yeogi.com/domestic-accommodations?k
 
 - 운영 배포에서는 `PINMAP_BILLING_TEST_MODE=false`를 명시하고 `app/services/billing.py`의
   `set_receipt_verifier("apple"|"google", fn)`에 App Store/Google Play 검증기를 연결한다.
-  테스트 모드는 로컬/체험 인스턴스에서만 기본으로 켜진다.
+  Apple 쪽은 `app/services/app_store.py`가 준비돼 있다 — `PINMAP_APPLE_IAP_KEY_ID`·
+  `PINMAP_APPLE_IAP_ISSUER_ID`·`PINMAP_APPLE_IAP_PRIVATE_KEY`(p8)·`PINMAP_APPLE_IAP_BUNDLE_ID`를
+  넣으면 서버가 시작할 때 자동으로 연결한다. 키가 없으면 검증기는 연결되지 않고(503) 결제가 켜지지 않는다.
 - 앱 안에서 광고 제거를 판매하는 경로 외에 외부 결제 페이지로 유도하지 않는다(App Store 3.1.1).
 - 광고 SDK를 붙일 때는 아동 대상 설정을 끄고, 맞춤 광고를 쓰지 않는 경우 비맞춤 광고로 요청한다.
+
+## 3-1. AI 분석 하루 무료 5회 + 보상형 광고(+5회)
+
+| 항목 | 내용 |
+|---|---|
+| 무료 횟수 | 계정당 하루 **5회**(한국 시간 0시 초기화). 서버 환경변수 `PINMAP_AI_FREE_DAILY_LIMIT`로 조정 |
+| 세는 기준 | **실제 OpenAI 호출이 일어난 분석만**. 지도 링크·직접 검색·확실한 캡션은 세지 않는다 |
+| 초과 응답 | `429 ai_daily_limit_reached` + 남은 횟수·리셋 시각(`docs/api.md` 15-4) |
+| 보상형 광고 | 광고를 끝까지 보면 앱이 `POST /api/billing/rewarded-quota` → 오늘 +5회 |
+| 어뷰징 완화 | 쿨다운 45초(`PINMAP_AI_REWARD_COOLDOWN_SECONDS`), 하루 최대 3번(`PINMAP_AI_REWARD_MAX_PER_DAY`) |
+| 광고 제거 계정 | 무제한(`ad_free`). 보상 버튼을 보여 주지 않는다 |
+| 앱 화면 | 한도에 닿으면 "오늘 무료 AI 분석 5회를 다 썼어요" 시트에 **[광고 보고 +5회 더 쓰기]** 와 **[평생 광고 제거 4,900원]** |
+| Expo Go·웹 | 보상형 광고 SDK가 없는 환경에서는 광고 대신 "앱(TestFlight/스토어)에서 광고를 볼 수 있어요" 안내 |
+
+- 광고 시청 사실은 아직 서버가 검증하지 않는다(앱이 신고). 1차 출시 후 AdMob **SSV**(서버 측 검증,
+  `https://pinmap-api.onrender.com/api/billing/rewarded-quota`)를 연결하면 헤더 변조로 횟수를 늘리는 길이 닫힌다.
+- 보상 횟수는 사용자·날짜별 한 줄(`ai_daily_usage`)로만 저장한다(분석 내용·검색어는 남기지 않는다).
+- `PINMAP_AI_QUOTA_ENABLED=false`면 전 계정 무제한(로컬 실험용).
+
+### AdMob 설정
+
+| 환경변수 | 쓰는 곳 | 기본값(없을 때) |
+|---|---|---|
+| `EXPO_PUBLIC_ADMOB_IOS_APP_ID` | `app.config.ts` → iOS AdMob App ID | Google 테스트 App ID |
+| `EXPO_PUBLIC_ADMOB_ANDROID_APP_ID` | `app.config.ts` → Android AdMob App ID | Google 테스트 App ID |
+| `EXPO_PUBLIC_ADMOB_BANNER_IOS_UNIT_ID` | 배너(하단 슬롯) | Google 테스트 배너 |
+| `EXPO_PUBLIC_ADMOB_BANNER_ANDROID_UNIT_ID` | 배너(하단 슬롯) | Google 테스트 배너 |
+| `EXPO_PUBLIC_ADMOB_REWARDED_IOS_UNIT_ID` | 보상형(AI +5회) | Google 테스트 보상형 |
+| `EXPO_PUBLIC_ADMOB_REWARDED_ANDROID_UNIT_ID` | 보상형(AI +5회) | Google 테스트 보상형 |
+| `PINMAP_ADMOB_ENABLED` | 서버 `/api/meta`의 광고 슬롯 사용 여부 | `false` |
+
+광고 단위 ID가 비어 있으면 앱은 **Google 공식 테스트 ID**로 폴백해 절대 크래시하지 않는다.
+실제 수익은 AdMob 콘솔에서 만든 단위 ID를 넣고 EAS 빌드를 새로 낸 뒤부터 발생한다.
 
 ## 4. 아동·청소년
 
@@ -71,11 +106,12 @@ export PINMAP_YEOGI_PARTNER_URL='https://www.yeogi.com/domestic-accommodations?k
 ## 6. App Store 심사 체크리스트
 
 - [x] 디지털 상품(광고 제거)은 인앱 결제로만 판매 — 3.1.1
-- [x] 구매 복원 경로: 로그인 계정의 `GET /api/auth/me` → `user.ad_free`
+- [x] 구매 복원 경로: 로그인 계정의 `GET /api/auth/me` → `user.ad_free` + 앱의 `restorePurchases` 버튼
 - [x] 광고·제휴 라벨 상시 표시, 순위와 광고 분리 — 2.3.1(정확한 메타데이터), 5.1.4(아동) 확인
 - [x] 계정 삭제 제공 — 5.1.1(v)
-- [ ] AdMob SDK 연결 시 App Tracking Transparency 필요 여부 검토(맞춤 광고를 켤 때만)
-- [ ] 실제 스토어 영수증 검증기 연결 및 샌드박스 결제 테스트
+- [x] AdMob SDK 연결(`react-native-google-mobile-ads`, App ID·배너·보상형) — 테스트 ID 폴백 포함
+- [ ] App Tracking Transparency: 맞춤 광고를 켜지 않으면 불필요(비맞춤 광고로 요청)
+- [ ] 실제 스토어 영수증 검증기 연결(`PINMAP_APPLE_IAP_*` 키) 및 샌드박스 결제 테스트
 
 참고: [App Store Review Guidelines — In-App Purchase](https://developer.apple.com/app-store/review/guidelines/#in-app-purchase),
 [5.1.4 Kids](https://developer.apple.com/app-store/review/guidelines/#kids)

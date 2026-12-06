@@ -1009,7 +1009,68 @@ curl "http://127.0.0.1:8000/api/places/nearby?lat=37.5445&lng=127.0557&radius_m=
 - 검증 실패 시 `ad_free`는 **바뀌지 않는다**. 성공한 뒤 같은 요청을 다시 보내도 결과가 같다(멱등).
 - `GET /api/auth/me`의 `user.ad_free`로 상태를 확인하고, 앱은 이 값이 `true`이면 광고 슬롯을 그리지 않는다.
 - 실제 스토어 검증은 `app/services/billing.py`의 `set_receipt_verifier(provider, fn)`에 연결한다.
-  운영 배포에서는 `PINMAP_BILLING_TEST_MODE=false`를 명시한다.
+  운영 배포에서는 `PINMAP_BILLING_TEST_MODE=false`를 명시한다. Apple 쪽 검증기는
+  `app/services/app_store.py`가 준비돼 있다(`PINMAP_APPLE_IAP_*` 키를 넣으면 서버가 시작할 때 연결된다).
+
+### `GET /api/billing/quota`
+
+오늘의 **AI 분석** 한도 상태. **토큰 필수**.
+
+```json
+{
+  "quota": {
+    "authenticated": true, "ad_free": false, "unlimited": false,
+    "day": "2026-12-06", "used": 3, "limit": 10, "remaining": 7,
+    "daily_free_limit": 5, "rewarded_bonus": 5, "rewarded_today": 1,
+    "reward_max_per_day": 3, "rewards_left": 2, "reward_cooldown_left": 0,
+    "reward_cooldown_seconds": 45,
+    "resets_at": "2026-12-07T00:00:00+09:00", "resets_in_seconds": 43200
+  }
+}
+```
+
+- 세는 것은 **실제 OpenAI 분석이 일어난 요청만**이다. 지도 링크·직접 검색처럼 규칙만으로 끝나면 무제한이다.
+- `ad_free` 계정은 `unlimited: true`, `limit: null`, `remaining: null`.
+- 한도 = `daily_free_limit`(5) + `rewarded_bonus`(5) × `rewarded_today`.
+- 하루는 한국 시간(`Asia/Seoul`) 0시에 초기화된다.
+
+### `POST /api/billing/rewarded-quota`
+
+보상형 광고를 **끝까지 본 뒤** 오늘 한도에 +5회를 더한다. **토큰 필수.** 본문 없음(빈 객체).
+
+```json
+{ "granted": true, "quota": { "remaining": 12, "rewarded_today": 2, "…": "…" },
+  "message": "광고 보상으로 오늘 AI 분석 5회를 더 쓸 수 있어요." }
+```
+
+| 상황 | 응답 |
+|---|---|
+| 성공 | `200`, 오늘 한도 +5회 |
+| 쿨다운(기본 45초) 안 재요청 | `429 rewarded_quota_cooldown` + `retry_after_seconds`, `Retry-After` 헤더 |
+| 하루 상한(기본 3번) 초과 | `429 rewarded_quota_daily_max`, `resets_at` |
+| `ad_free` 계정 | `409 ad_free_unlimited` |
+
+### AI 한도 오류 — `429 ai_daily_limit_reached`
+
+`POST /api/places/extract`·`/api/places/extract-captures`와 공유 시트 분석 작업이 AI를 부를
+차례에 오늘 횟수를 다 썼으면 이 코드로 거절한다(OpenAI는 호출하지 않는다).
+
+```json
+{
+  "error": {
+    "code": "ai_daily_limit_reached",
+    "message": "오늘 무료 AI 분석을 다 썼어요. 광고를 보면 5회 더, 평생 광고 제거를 사면 무제한이에요.",
+    "remaining": 0,
+    "resets_at": "2026-12-07T00:00:00+09:00",
+    "quota": { "used": 5, "limit": 5, "remaining": 0, "daily_free_limit": 5, "…": "…" }
+  }
+}
+```
+
+- 비동기 작업(`POST /api/place-analysis-jobs`)은 접수는 성공하고, 분석이 그 차례에 닿으면
+  `status: "failed"`, `error.code: "ai_daily_limit_reached"`가 된다. 보상을 받은 뒤
+  `POST /api/place-analysis-jobs/{id}/retry`로 같은 링크를 다시 분석하면 된다.
+- 캡처 여러 장(`extract-captures`)은 한 번의 분석으로 센다(AI를 여러 번 불러도 1회).
 
 
 ## 15-5. 동선 짜기 — `POST /api/route`

@@ -1,8 +1,10 @@
-"""광고 제거(1회 결제) 영수증 검증 훅 (issue #13).
+"""수익화 서버 로직 (issue #13 · AI 일일 한도 + 보상형 광고).
+
+## 1) 광고 제거(1회 결제) 영수증 검증
 
 앱은 App Store/Google Play에서 결제한 영수증을 서버로 보내고, 서버가 검증한 뒤에만
 `users.ad_free`를 켠다. 실제 스토어 검증은 키·시크릿이 필요하므로 여기서는 **훅**만 두고,
-운영 배포에서 `set_receipt_verifier()`로 연결한다.
+운영 배포에서 `set_receipt_verifier()`로 연결한다(`app/services/app_store.py`가 Apple 쪽을 맡는다).
 
 - `PINMAP_BILLING_TEST_MODE`: 개발용 테스트 결제. 값이 없으면 `PINMAP_AUTH_REQUIRED`가
   꺼진 로컬/체험 인스턴스에서만 켜진다(운영은 `true`/`false`를 명시한다).
@@ -10,17 +12,40 @@
 
 주의: 여기서는 결제 금액을 다시 계산하지 않는다. 상품 ID와 영수증이 스토어에서 확인되면
 그 상품의 가격(스토어 설정값)으로 결제된 것이다.
+
+## 2) AI 분석 일일 무료 한도(기본 5회) + 보상형 광고(+5회)
+
+- 세는 것은 **실제 OpenAI 호출이 일어난 분석만**이다. 지도 링크·직접 검색처럼 규칙만으로
+  끝나는 요청은 무제한이다. 호출부(`app/main.py`·`place_analysis_jobs`)가 AI를 부르기 직전에
+  `ai_gate(user)`가 돌려준 콜백을 부른다(콜백은 요청·작업마다 한 번만 센다).
+- 한도를 넘으면 `AIQuotaExceeded`(429 `ai_daily_limit_reached`)를 던지고, 남은 횟수·리셋 시각을
+  오류 본문에 함께 담는다.
+- `ad_free` 계정은 무제한이다(횟수는 통계용으로만 남긴다).
+- 보상형 광고를 끝까지 본 뒤 앱이 `POST /api/billing/rewarded-quota`를 부르면 그날 한도에
+  +5회가 붙는다. 어뷰징을 줄이려고 하루 상한(기본 3회)과 쿨다운(기본 45초)을 둔다.
+  (광고 시청 사실 자체는 아직 서버가 확인하지 않는다 — AdMob SSV 연결은 `docs/monetization.md` 참고.)
 """
 
 from __future__ import annotations
 
 import os
 from collections.abc import Callable
+from datetime import datetime, timedelta, timezone
 from typing import Any
+
+from .. import db
 
 AD_FREE_PRODUCT_ID = "com.seowoo.pinmap.ad_free"
 AD_FREE_PRICE_KRW = 4900
 AD_FREE_PRICE_LABEL = "4,900원"
+
+# AI 분석 하루 무료 횟수와 보상형 광고 설정(환경변수로 조정, 잘못된 값은 기본값).
+AI_FREE_DAILY_LIMIT = 5
+AI_REWARD_BONUS = 5
+AI_REWARD_MAX_PER_DAY = 3
+AI_REWARD_COOLDOWN_SECONDS = 45
+
+KST = timezone(timedelta(hours=9))
 
 _TRUTHY = {"1", "true", "yes", "on"}
 
@@ -28,13 +53,31 @@ ReceiptVerifier = Callable[[str, str | None], dict[str, Any]]
 
 
 class BillingError(Exception):
-    """결제 검증 오류. `status_code`·`code`는 API 오류 형식으로 그대로 쓰인다."""
+    """결제·한도 오류. `status_code`·`code`·`extra`는 API 오류 형식으로 그대로 쓰인다."""
 
-    def __init__(self, status_code: int, code: str, message: str) -> None:
+    def __init__(self, status_code: int, code: str, message: str, extra: dict[str, Any] | None = None) -> None:
         super().__init__(message)
         self.status_code = status_code
         self.code = code
         self.message = message
+        self.extra = extra or {}
+
+
+class AIQuotaExceeded(BillingError):
+    """오늘의 AI 분석 무료 횟수를 다 썼다. 한도·남은 횟수·리셋 시각을 함께 담는다."""
+
+    def __init__(self, quota: dict[str, Any]) -> None:
+        super().__init__(
+            429,
+            "ai_daily_limit_reached",
+            "오늘 무료 AI 분석을 다 썼어요. 광고를 보면 5회 더, 평생 광고 제거를 사면 무제한이에요.",
+            extra={
+                "remaining": quota.get("remaining", 0),
+                "resets_at": quota.get("resets_at"),
+                "quota": quota,
+            },
+        )
+        self.quota = quota
 
 
 def _env_flag(name: str) -> bool | None:
@@ -42,6 +85,16 @@ def _env_flag(name: str) -> bool | None:
     if raw is None:
         return None
     return raw.strip().lower() in _TRUTHY
+
+
+def _env_int(name: str, default: int, *, minimum: int = 0) -> int:
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        return max(minimum, int(raw.strip()))
+    except ValueError:
+        return default
 
 
 def test_mode() -> bool:
@@ -58,6 +111,184 @@ def admob_enabled() -> bool:
     return bool(_env_flag("PINMAP_ADMOB_ENABLED"))
 
 
+# --------------------------------------------------------------------------- #
+# AI 일일 한도
+# --------------------------------------------------------------------------- #
+def quota_enabled() -> bool:
+    """`PINMAP_AI_QUOTA_ENABLED`(기본 켜짐). 끄면 모든 계정이 무제한(로컬 실험용)."""
+    return _env_flag("PINMAP_AI_QUOTA_ENABLED") is not False
+
+
+def free_daily_limit() -> int:
+    return _env_int("PINMAP_AI_FREE_DAILY_LIMIT", AI_FREE_DAILY_LIMIT)
+
+
+def reward_bonus() -> int:
+    return _env_int("PINMAP_AI_REWARD_BONUS", AI_REWARD_BONUS)
+
+
+def reward_max_per_day() -> int:
+    return _env_int("PINMAP_AI_REWARD_MAX_PER_DAY", AI_REWARD_MAX_PER_DAY)
+
+
+def reward_cooldown_seconds() -> int:
+    return _env_int("PINMAP_AI_REWARD_COOLDOWN_SECONDS", AI_REWARD_COOLDOWN_SECONDS)
+
+
+def now_kst() -> datetime:
+    """지금(한국 시간). 테스트가 시각을 바꿔 끼울 수 있게 함수로 둔다."""
+    return datetime.now(KST)
+
+
+def next_reset_at(now: datetime | None = None) -> datetime:
+    """다음 한도 초기화 시각: 한국 시간 자정(다음 날 00:00)."""
+    current = now or now_kst()
+    tomorrow = current + timedelta(days=1)
+    return tomorrow.replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+def ai_quota(user: dict[str, Any] | None, *, now: datetime | None = None) -> dict[str, Any]:
+    """이 사용자의 오늘 AI 분석 한도 상태.
+
+    - 로그인 전(익명) 요청은 세지 않는다(`authenticated=False`, `unlimited=True`).
+    - `ad_free` 계정은 무제한이지만 `used`는 통계용으로 남는다.
+    """
+    current = now or now_kst()
+    reset = next_reset_at(current)
+    policy = {
+        "daily_free_limit": free_daily_limit(),
+        "rewarded_bonus": reward_bonus(),
+        "reward_max_per_day": reward_max_per_day(),
+        "reward_cooldown_seconds": reward_cooldown_seconds(),
+        "resets_at": reset.isoformat(timespec="seconds"),
+        "resets_in_seconds": max(0, int((reset - current).total_seconds())),
+    }
+    if user is None:
+        return {
+            "authenticated": False,
+            "ad_free": False,
+            "unlimited": True,
+            "day": current.date().isoformat(),
+            "used": 0,
+            "rewarded_today": 0,
+            "limit": None,
+            "remaining": None,
+            "rewards_left": reward_max_per_day(),
+            **policy,
+        }
+
+    ad_free = bool(user.get("ad_free"))
+    usage = db.get_ai_usage(user["id"], current.date().isoformat())
+    unlimited = ad_free or not quota_enabled()
+    limit = None if unlimited else free_daily_limit() + reward_bonus() * usage["rewarded_count"]
+    remaining = None if limit is None else max(0, limit - usage["used"])
+    cooldown_left = 0
+    if usage["last_reward_at"] is not None:
+        passed = int(current.timestamp()) - usage["last_reward_at"]
+        cooldown_left = max(0, reward_cooldown_seconds() - passed)
+    return {
+        "authenticated": True,
+        "ad_free": ad_free,
+        "unlimited": unlimited,
+        "day": usage["day"],
+        "used": usage["used"],
+        "rewarded_today": usage["rewarded_count"],
+        "rewards_left": max(0, reward_max_per_day() - usage["rewarded_count"]),
+        "reward_cooldown_left": cooldown_left,
+        "limit": limit,
+        "remaining": remaining,
+        **policy,
+    }
+
+
+def quota_policy() -> dict[str, Any]:
+    """`/api/meta`용 공개 정책 값(사용자별 사용량 없음)."""
+    return {
+        "daily_free_limit": free_daily_limit(),
+        "rewarded_bonus": reward_bonus(),
+        "reward_max_per_day": reward_max_per_day(),
+        "reward_cooldown_seconds": reward_cooldown_seconds(),
+        "enabled": quota_enabled(),
+    }
+
+
+def consume_ai_call(user: dict[str, Any] | None) -> dict[str, Any]:
+    """AI 호출 1회를 센다. 오늘 한도를 넘었으면 `AIQuotaExceeded`.
+
+    한도 확인과 차감은 `db.claim_ai_usage`의 조건부 UPDATE 한 번으로 처리한다.
+    """
+    if user is None:
+        return ai_quota(None)
+    quota = ai_quota(user)
+    if quota["unlimited"]:
+        db.increment_ai_usage(user["id"])
+        return ai_quota(user)
+    limit = int(quota["limit"] or 0)
+    if not db.claim_ai_usage(user["id"], limit):
+        raise AIQuotaExceeded(ai_quota(user))
+    return ai_quota(user)
+
+
+class AICallGate:
+    """한 요청(또는 한 분석 작업)에서 실제 AI를 부르기 직전에 부르는 콜백.
+
+    한 요청이 AI를 여러 번 불러도(캡처 여러 장 등) 한 번만 센다.
+    """
+
+    def __init__(self, user: dict[str, Any] | None) -> None:
+        self.user = user
+        self.charged = False
+        self.quota: dict[str, Any] | None = None
+
+    def __call__(self) -> None:
+        if self.charged or self.user is None:
+            return
+        self.quota = consume_ai_call(self.user)
+        self.charged = True
+
+
+def ai_gate(user: dict[str, Any] | None) -> AICallGate | None:
+    """AI 호출 직전 검사기. 로그인 사용자가 없으면 `None`(한도 없음)."""
+    if user is None:
+        return None
+    return AICallGate(user)
+
+
+def grant_rewarded_quota(user: dict[str, Any]) -> dict[str, Any]:
+    """보상형 광고를 본 뒤 오늘 AI 분석 한도에 +5회를 더한다."""
+    quota = ai_quota(user)
+    if quota["ad_free"] or quota["unlimited"]:
+        raise BillingError(
+            409,
+            "ad_free_unlimited",
+            "이미 광고 없는 계정이라 AI 분석을 무제한으로 쓸 수 있어요.",
+            extra={"quota": quota},
+        )
+    if quota["rewards_left"] <= 0:
+        raise BillingError(
+            429,
+            "rewarded_quota_daily_max",
+            f"광고 보상은 하루 {reward_max_per_day()}번까지 받을 수 있어요. 내일 다시 받을 수 있어요.",
+            extra={"quota": quota, "resets_at": quota["resets_at"]},
+        )
+    result = db.add_ai_reward(
+        user["id"],
+        max_rewards=reward_max_per_day(),
+        cooldown_seconds=reward_cooldown_seconds(),
+    )
+    if not result["granted"]:
+        raise BillingError(
+            429,
+            "rewarded_quota_cooldown",
+            "광고 보상은 조금 뒤에 다시 받을 수 있어요.",
+            extra={"quota": ai_quota(user), "retry_after_seconds": reward_cooldown_seconds()},
+        )
+    return ai_quota(user)
+
+
+# --------------------------------------------------------------------------- #
+# 광고 제거(1회 결제) 영수증 검증
+# --------------------------------------------------------------------------- #
 _VERIFIERS: dict[str, ReceiptVerifier] = {}
 
 
@@ -71,6 +302,10 @@ def set_receipt_verifier(provider: str, verifier: ReceiptVerifier | None) -> Non
 
 def reset_receipt_verifiers() -> None:
     _VERIFIERS.clear()
+
+
+def receipt_verifier_connected(provider: str) -> bool:
+    return provider in _VERIFIERS
 
 
 def verify_receipt(provider: str, receipt: str, product_id: str | None = None) -> dict[str, Any]:
@@ -126,4 +361,6 @@ def status() -> dict[str, Any]:
         "price_label": AD_FREE_PRICE_LABEL,
         "test_mode": test_mode(),
         "admob_enabled": admob_enabled(),
+        "apple_verifier_ready": receipt_verifier_connected("apple"),
+        "google_verifier_ready": receipt_verifier_connected("google"),
     }
