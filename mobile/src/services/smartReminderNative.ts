@@ -7,59 +7,16 @@
  * - 예약한 키는 기기에 남겨 같은 알림을 매번 다시 예약하지 않는다(최근 30일만 보관).
  */
 
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 
 import type { Place } from '../api/types';
 import { planSmartReminders, SMART_REMINDER_KIND, type SmartReminderParty, type SmartReminderPlan } from './smartReminder';
 
-const SENT_KEY = 'pinmap.smartReminder.sent.v1';
-const SENT_TTL_MS = 30 * 24 * 60 * 60 * 1000;
-
-async function readSentKeys(): Promise<string[]> {
-  try {
-    const raw = await AsyncStorage.getItem(SENT_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as unknown;
-    if (!Array.isArray(parsed)) return [];
-    const now = Date.now();
-    return parsed
-      .filter((item): item is { key: string; at: number } =>
-        Boolean(item && typeof item === 'object'
-          && typeof (item as { key?: unknown }).key === 'string'
-          && typeof (item as { at?: unknown }).at === 'number'))
-      .filter((item) => now - item.at < SENT_TTL_MS)
-      .map((item) => item.key);
-  } catch {
-    return [];
-  }
-}
-
-async function rememberSent(plans: SmartReminderPlan[]): Promise<void> {
-  if (!plans.length) return;
-  try {
-    const raw = await AsyncStorage.getItem(SENT_KEY);
-    const parsed = raw ? JSON.parse(raw) as unknown : [];
-    const kept = Array.isArray(parsed)
-      ? parsed.filter((item): item is { key: string; at: number } =>
-        Boolean(item && typeof item === 'object' && typeof (item as { key?: unknown }).key === 'string'))
-      : [];
-    const now = Date.now();
-    const next = [...plans.map((plan) => ({ key: plan.key, at: now })), ...kept]
-      .filter((item, index, all) => all.findIndex((other) => other.key === item.key) === index)
-      .filter((item) => now - item.at < SENT_TTL_MS)
-      .slice(0, 40);
-    await AsyncStorage.setItem(SENT_KEY, JSON.stringify(next));
-  } catch {
-    // 저장 실패는 알림을 막지 않는다.
-  }
-}
-
-async function cancelSmartReminders(): Promise<void> {
+async function cancelStaleSmart(keep: Set<string>): Promise<void> {
   const items = await Notifications.getAllScheduledNotificationsAsync();
   await Promise.all(items
-    .filter((item) => item.content.data?.kind === SMART_REMINDER_KIND)
+    .filter((item) => item.content.data?.kind === SMART_REMINDER_KIND && !keep.has(item.identifier))
     .map((item) => Notifications.cancelScheduledNotificationAsync(item.identifier)));
 }
 
@@ -75,14 +32,15 @@ export async function refreshSmartReminders(input: {
   try {
     const permission = await Notifications.getPermissionsAsync();
     if (!permission.granted) return 0;
-    const sent = await readSentKeys();
     const plans = planSmartReminders({
       places: input.places,
       parties: input.parties,
-      sentKeys: sent,
       settings: { enabled: input.enabled ?? true },
     });
-    await cancelSmartReminders();
+    // 같은 키(식별자)는 다시 예약하면 교체된다. 계획에 없는 옛 알림만 지운다 —
+    // 앱을 다시 켰다고 아직 안 울린 알림을 지우면 안 된다.
+    const keep = new Set(plans.map((plan) => `smart:${plan.key}`));
+    await cancelStaleSmart(keep);
     for (const plan of plans) {
       await Notifications.scheduleNotificationAsync({
         identifier: `smart:${plan.key}`,
@@ -99,7 +57,6 @@ export async function refreshSmartReminders(input: {
         },
       });
     }
-    await rememberSent(plans);
     return plans.length;
   } catch {
     // 알림을 못 걸어도 앱은 그대로 쓴다.
@@ -107,11 +64,10 @@ export async function refreshSmartReminders(input: {
   }
 }
 
-/** 테스트·설정 초기화용: 예약한 스마트 알림과 기록을 모두 지운다. */
+/** 테스트·설정 초기화용: 예약한 스마트 알림을 모두 지운다. */
 export async function clearSmartReminders(): Promise<void> {
   try {
-    await cancelSmartReminders();
-    await AsyncStorage.removeItem(SENT_KEY);
+    await cancelStaleSmart(new Set());
   } catch {
     // 무시.
   }
