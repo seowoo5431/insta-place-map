@@ -167,12 +167,26 @@ jobs:
           V_NAVER: ${{ vars.EXPO_PUBLIC_NAVER_CLIENT_ID }}
           V_GOOGLE: ${{ vars.EXPO_PUBLIC_GOOGLE_CLIENT_ID }}
           V_NAVER_MAP: ${{ vars.EXPO_PUBLIC_NAVER_MAP_CLIENT_ID }}
+          V_ADMOB_IOS_APP: ${{ vars.EXPO_PUBLIC_ADMOB_IOS_APP_ID }}
+          V_ADMOB_ANDROID_APP: ${{ vars.EXPO_PUBLIC_ADMOB_ANDROID_APP_ID }}
+          V_ADMOB_BANNER_IOS: ${{ vars.EXPO_PUBLIC_ADMOB_BANNER_IOS_UNIT_ID }}
+          V_ADMOB_REWARDED_IOS: ${{ vars.EXPO_PUBLIC_ADMOB_REWARDED_IOS_UNIT_ID }}
+          V_ADMOB_BANNER_ANDROID: ${{ vars.EXPO_PUBLIC_ADMOB_BANNER_ANDROID_UNIT_ID }}
+          V_ADMOB_REWARDED_ANDROID: ${{ vars.EXPO_PUBLIC_ADMOB_REWARDED_ANDROID_UNIT_ID }}
+          V_ADMOB_ENABLED: ${{ vars.PINMAP_ADMOB_ENABLED }}
         run: |
           set -euo pipefail
           if [ -n "${V_KAKAO:-}" ]; then export EXPO_PUBLIC_KAKAO_CLIENT_ID="$V_KAKAO"; fi
           if [ -n "${V_NAVER:-}" ]; then export EXPO_PUBLIC_NAVER_CLIENT_ID="$V_NAVER"; fi
           if [ -n "${V_GOOGLE:-}" ]; then export EXPO_PUBLIC_GOOGLE_CLIENT_ID="$V_GOOGLE"; fi
           if [ -n "${V_NAVER_MAP:-}" ]; then export EXPO_PUBLIC_NAVER_MAP_CLIENT_ID="$V_NAVER_MAP"; fi
+          if [ -n "${V_ADMOB_IOS_APP:-}" ]; then export EXPO_PUBLIC_ADMOB_IOS_APP_ID="$V_ADMOB_IOS_APP"; fi
+          if [ -n "${V_ADMOB_ANDROID_APP:-}" ]; then export EXPO_PUBLIC_ADMOB_ANDROID_APP_ID="$V_ADMOB_ANDROID_APP"; fi
+          if [ -n "${V_ADMOB_BANNER_IOS:-}" ]; then export EXPO_PUBLIC_ADMOB_BANNER_IOS_UNIT_ID="$V_ADMOB_BANNER_IOS"; fi
+          if [ -n "${V_ADMOB_REWARDED_IOS:-}" ]; then export EXPO_PUBLIC_ADMOB_REWARDED_IOS_UNIT_ID="$V_ADMOB_REWARDED_IOS"; fi
+          if [ -n "${V_ADMOB_BANNER_ANDROID:-}" ]; then export EXPO_PUBLIC_ADMOB_BANNER_ANDROID_UNIT_ID="$V_ADMOB_BANNER_ANDROID"; fi
+          if [ -n "${V_ADMOB_REWARDED_ANDROID:-}" ]; then export EXPO_PUBLIC_ADMOB_REWARDED_ANDROID_UNIT_ID="$V_ADMOB_REWARDED_ANDROID"; fi
+          if [ -n "${V_ADMOB_ENABLED:-}" ]; then export PINMAP_ADMOB_ENABLED="$V_ADMOB_ENABLED"; fi
           mkdir -p "$RUNNER_TEMP/build" "$EAS_LOCAL_BUILD_WORKINGDIR"
           eas build \
             --platform ios \
