@@ -258,6 +258,15 @@ class CaptureExtractRequest(BaseModel):
     captures: list[CaptureImage] = Field(min_length=capture.CAPTURE_MIN, max_length=capture.CAPTURE_MAX)
 
 
+class PlaceShareCreate(BaseModel):
+    """장소 1곳 공유(#20). 무엇을 함께 공개할지 작성자가 고른다(기본은 모두 비공개)."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    include_notes: bool = False
+    include_visits: bool = False
+
+
 class SharedCollectionCreate(BaseModel):
     """공유 지도·코스 만들기(issue #11).
 
@@ -275,6 +284,8 @@ class SharedCollectionCreate(BaseModel):
     category: Category | None = None
     place_ids: list[str] = Field(default_factory=list, max_length=500)
     include_notes: bool = False
+    # '다녀옴 · 또 갈래요' 배지를 공유 페이지에 보여 줄지(작성자 동의, 기본 비공개).
+    include_visits: bool = False
 
     @field_validator("title")
     @classmethod

@@ -198,7 +198,8 @@ def test_share_page_has_open_graph_meta(client, login, bearer):
     assert '<meta property="og:title" content="성수동 데이트 코스 · 2곳" />' in html
     assert 'property="og:description"' in html
     assert "장소 2곳" in html and "어니언 성수" in html
-    assert 'property="og:image" content="http://testserver/static/og-share.png"' in html
+    # 3단계 #22: 코스마다 다른 동적 카드 주소가 들어간다(그리지 못하면 서버가 정적 카드로 넘긴다).
+    assert 'property="og:image" content="http://testserver/og/collection/' in html
     assert 'property="og:url" content="http://testserver/m/' + body["slug"] + '"' in html
     assert '<meta name="twitter:card" content="summary_large_image" />' in html
     assert 'property="og:type" content="website"' in html
