@@ -6,6 +6,8 @@
 #   1) GitHub 웹: Add file → Create new file → 이름 `.github/workflows/ios-testflight.yml` → 이 내용 붙여넣기 → Commit
 #   2) 개인 계정 로컬: 이 파일을 `.github/workflows/ios-testflight.yml` 로 복사한 뒤 본인 계정으로 push
 # 주의: Actions 화면의 "Run workflow" 목록에는 기본 브랜치(main)에 이 파일이 있어야 뜬다.
+# 2026-12-06 기준 `.github/workflows/ios-testflight.yml` 는 main 에 추가되어 있다(실행 기록 0회).
+#   → 업로드 주소: https://github.com/seowoo5431/insta-place-map/upload/main/.github/workflows
 #
 # iOS TestFlight 빌드 (수동 실행 전용)
 #

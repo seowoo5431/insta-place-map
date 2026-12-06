@@ -187,10 +187,10 @@ eas update --branch production --message "1.0.1 문구 수정"
 **수동 실행 전용**이다. `push`·`pull_request` 로는 절대 돌지 않고, GitHub 저장소 → **Actions** → **iOS TestFlight (manual)** →
 **Run workflow** 로만 시작한다. `submit_to_testflight` 체크를 끄면 빌드만 하고 .ipa 를 artifact(7일 보관)로 남긴다.
 
-> **워크플로 파일은 한 번 직접 추가해야 한다.** 이 저장소의 푸시는 GitHub App(Pickle) 권한에 `workflows` 스코프가 없어
-> `.github/workflows/*.yml` 이 포함되면 거절된다. 그래서 원본을 [`docs/ios-testflight-workflow.yml`](ios-testflight-workflow.yml) 에 두었다.
-> ① 원본 파일의 **Raw** 를 열어 전체 복사 → ② <https://github.com/seowoo5431/insta-place-map/new/main?filename=.github/workflows/ios-testflight.yml>
-> 에서 붙여넣고 **Commit changes** → 끝. (기존 `docs/ci-workflow-sample.yml` 과 같은 방식)
+> **워크플로 파일은 main 에 이미 추가되어 있다.**(2026-12-06, 커밋 `06f190e` — GitHub 웹 업로드) 이 저장소의 `git push` 는
+> GitHub App(Pickle) 권한에 `workflows` 스코프가 없어 `.github/workflows/*.yml` 이 포함되면 거절되므로, 파일을 고칠 때는
+> 원본 [`docs/ios-testflight-workflow.yml`](ios-testflight-workflow.yml) 를 고쳐 쓰고 GitHub 웹에서 다시 올린다.
+> (처음 올릴 때와 같은 방식: 원본의 **Raw** 전체 복사 → <https://github.com/seowoo5431/insta-place-map/upload/main/.github/workflows> 에서 업로드 → Commit)
 
 준비물(저장소 → Settings → Secrets and variables → Actions):
 
