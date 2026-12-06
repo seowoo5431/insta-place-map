@@ -424,7 +424,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         throw new ApiError(ERROR_COPY.timeout, { code: 'timeout', cause });
       }
       if (external?.aborted) throw new ApiError('요청을 취소했어요.', { code: 'aborted', cause });
-      throw new ApiError(`네트워크에 연결하지 못했어요. 입력한 내용은 그대로 두었어요. ${ERROR_COPY.network}`, {
+      throw new ApiError(`인터넷 연결이 잠깐 끊겼어요. 입력한 내용은 그대로 두었어요. 연결을 확인하고 다시 시도해 주세요.`, {
         code: 'network_error',
         cause,
       });
