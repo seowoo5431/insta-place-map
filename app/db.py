@@ -278,6 +278,11 @@ COLLECTION_COLUMN_MIGRATIONS: dict[str, dict[str, str]] = {
     "color": {"sqlite": "TEXT", "postgres": "TEXT"},
 }
 
+# 핀 코멘트 표에 나중에 추가된 컬럼 — 신고가 쌓여 가린 코멘트(1 = 숨김).
+PIN_COMMENT_COLUMN_MIGRATIONS: dict[str, dict[str, str]] = {
+    "hidden": {"sqlite": "INTEGER NOT NULL DEFAULT 0", "postgres": "INTEGER NOT NULL DEFAULT 0"},
+}
+
 # 장소 사진 표에 나중에 추가된 컬럼 — 일반 사진('place')과 방문 사진('visit').
 PHOTO_COLUMN_MIGRATIONS: dict[str, dict[str, str]] = {
     "kind": {"sqlite": "TEXT NOT NULL DEFAULT 'place'", "postgres": "TEXT NOT NULL DEFAULT 'place'"},
@@ -807,6 +812,12 @@ def _migrate(conn: Connection) -> None:
         for column, ddl in COLLECTION_COLUMN_MIGRATIONS.items():
             if column not in existing_collections:
                 conn.execute(f"ALTER TABLE collections ADD COLUMN {column} {ddl[conn.dialect]}")
+
+    existing_comments = _existing_columns(conn, "pin_comments")
+    if existing_comments is not None:
+        for column, ddl in PIN_COMMENT_COLUMN_MIGRATIONS.items():
+            if column not in existing_comments:
+                conn.execute(f"ALTER TABLE pin_comments ADD COLUMN {column} {ddl[conn.dialect]}")
 
     existing_photos = _existing_columns(conn, "place_photos")
     if existing_photos is not None:

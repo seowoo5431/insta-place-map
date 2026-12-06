@@ -304,3 +304,38 @@ def test_postgres_code_path_crud_and_rankings(postgres_shim):
     assert deleted == {"places_deleted": 2, "collections_deleted": 0, "parties_deleted": 0, "users_deleted": 1, "folders_deleted": 0}
     assert db.get_user(user["id"]) is None
     assert db.rankings() == []
+
+
+def test_legacy_pin_comments_get_hidden_column(tmp_path, monkeypatch):
+    """신고 숨김 컬럼이 생기기 전에 만든 DB도 시작할 때 `hidden`을 채운다(운영 Postgres와 같은 경로)."""
+    path = tmp_path / "legacy-comments.db"
+    monkeypatch.setenv("INSTA_PLACE_DB", str(path))
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+
+    conn = sqlite3.connect(str(path))
+    conn.executescript(
+        """
+        CREATE TABLE pin_comments (
+            id              TEXT PRIMARY KEY,
+            collection_slug TEXT NOT NULL,
+            place_id        TEXT NOT NULL,
+            owner_id        TEXT,
+            author_name     TEXT,
+            body            TEXT NOT NULL,
+            created_at      TEXT NOT NULL
+        );
+        INSERT INTO pin_comments (id, collection_slug, place_id, body, created_at)
+        VALUES ('pc_old', 'slug0000', 'pl_1', '예전 코멘트', '2026-12-01T10:00:00+09:00');
+        """
+    )
+    conn.commit()
+    conn.close()
+
+    db.init_db(seed=False)
+
+    columns = {row["name"] for row in _columns(path, "pin_comments")}
+    assert "hidden" in columns
+    with db.get_conn() as conn:
+        row = conn.execute("SELECT hidden FROM pin_comments WHERE id = 'pc_old'").fetchone()
+        assert row["hidden"] == 0
+        assert conn.execute("SELECT COUNT(*) AS n FROM pin_comment_reports").fetchone()["n"] == 0
