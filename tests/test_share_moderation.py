@@ -139,3 +139,13 @@ def test_hidden_comment_stays_for_author(client, login, bearer):
     # 작성자 키는 계정 id·닉네임을 그대로 노출하지 않는 해시다.
     assert db.pin_comment_author_key({"owner_id": "us_1"}).startswith("u_")
     assert db.pin_comment_author_key({"author_name": "익명"}) == db.pin_comment_author_key({"author_name": "익명"})
+
+
+def test_comment_response_includes_author_key_and_hidden(client, login, bearer):
+    """앱이 '이 작성자 숨기기'를 바로 쓸 수 있게, 새로 쓴 코멘트 응답에도 author_key가 온다."""
+    collection, _ = _shared_map(client, login, bearer)
+    place_id = collection["items"][0]["id"]
+    body = _comment(client, collection["slug"], place_id).json()
+    assert body["comment"]["author_key"].startswith("a_")
+    assert body["comment"]["hidden"] is False
+    assert body["comments"][0]["author_key"] == body["comment"]["author_key"]
