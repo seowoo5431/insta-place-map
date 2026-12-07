@@ -98,11 +98,11 @@ public final class TtangkongLiveActivityModule: Module {
     }
   }
 
-  /// 카드에 넣을 내용. `ActivityContent(state:staleDate:)` 의 `.init` 추론이 흐려지지 않게
-  /// 타입을 드러내서 만든다(2026-12-07 빌드: "reference to member 'init' cannot be resolved
-  /// without a contextual type").
-  private static func content(of plan: TtangkongActivityPlan) -> ActivityContent<TtangkongActivityAttributes> {
-    ActivityContent<TtangkongActivityAttributes>(
+  /// 카드에 넣을 내용. iOS 26 SDK 의 `ActivityContent` 는 **ContentState** 를 제네릭 인자로 받는다
+  /// (`ActivityContent<TtangkongActivityAttributes.ContentState>`). `.init` 추론에 맡기지 않고
+  /// 타입을 드러내서 만든다(2026-12-07 빌드 오류).
+  private static func content(of plan: TtangkongActivityPlan) -> ActivityContent<TtangkongActivityAttributes.ContentState> {
+    ActivityContent<TtangkongActivityAttributes.ContentState>(
       state: TtangkongActivityAttributes.ContentState(subtitle: plan.subtitle, detail: plan.detail),
       staleDate: nil
     )
