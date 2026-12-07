@@ -174,9 +174,11 @@ test('#18·#20·#21·#28·#55 가 실제 화면에 붙어 있다', () => {
   assert.match(sheet, /story_url/);
 
   const shared = read('screens/SharedMapScreen.tsx');
-  assert.match(shared, /followCollection/);
-  assert.match(shared, /이 사람 지도 따라가기/);
   assert.match(shared, /또 갈래요/);
+  // 2026-12-07 단순화에서 친구 피드(둘러보기)를 뺐다. 따라간 지도를 볼 곳이 없어
+  // '이 사람 지도 따라가기' 버튼은 걷어 냈다(서버 API는 그대로).
+  assert.doesNotMatch(shared, /followCollection/);
+  assert.doesNotMatch(shared, /이 사람 지도 따라가기/);
 
   const shareMap = read('screens/ShareMapScreen.tsx');
   assert.match(shareMap, /includeVisits/);

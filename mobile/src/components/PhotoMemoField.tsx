@@ -114,7 +114,7 @@ export function PhotoMemoField({
                 accessibilityRole="button"
                 accessibilityLabel="사진 지우기"
                 onPress={() => onRemoveSaved(photo)}
-                hitSlop={{ top: 8, right: 8, bottom: 8, left: 8 }}
+                hitSlop={{ top: 11, right: 11, bottom: 11, left: 11 }}
                 containerStyle={styles.removePosition}
                 style={styles.remove}
               >
@@ -135,7 +135,7 @@ export function PhotoMemoField({
                 accessibilityRole="button"
                 accessibilityLabel="올릴 사진 빼기"
                 onPress={() => onRemovePending(index)}
-                hitSlop={{ top: 8, right: 8, bottom: 8, left: 8 }}
+                hitSlop={{ top: 11, right: 11, bottom: 11, left: 11 }}
                 containerStyle={styles.removePosition}
                 style={styles.remove}
               >

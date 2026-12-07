@@ -87,7 +87,7 @@ test('가까운 순에서 GPS A를 받은 뒤 지도를 B로 옮겨 최신순으
 test('HomeScreen 은 가까운 순 밖에서 예전 GPS 대신 지도 중심을 검색 기준으로 쓴다', () => {
   const screen = readFileSync(new URL('../screens/HomeScreen.tsx', import.meta.url), 'utf8');
   // 검색 기준은 순수 함수에 맡긴다(정렬·내 위치·지도 중심).
-  assert.match(screen, /searchOriginFor\(\{ sort, location: origin, camera: viewCenter \}\)/);
+  assert.match(screen, /searchOriginFor\(\{ sort, location: origin, camera: viewCenterNow\(\) \}\)/);
   // 목록 요청에는 가까운 순일 때만 좌표를 싣는다.
   assert.match(screen, /origin: listOriginFor\(sort, origin\)/);
   // 예전에는 정렬과 무관하게 GPS를 먼저 돌려줬다.

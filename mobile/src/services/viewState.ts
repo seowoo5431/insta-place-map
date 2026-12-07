@@ -16,8 +16,10 @@ import type { PlaceSort } from '../utils/nearSort';
 
 export const VIEW_STATE_VERSION = 1;
 
-export type AppTab = 'home' | 'saved' | 'explore' | 'rankings' | 'recommend';
-export const APP_TABS: readonly AppTab[] = ['home', 'saved', 'explore', 'rankings', 'recommend'];
+// 2026-12-07 쏙핀식 단순화: 하단 탭은 지도·폴더 두 화면뿐이다.
+// (예전 저장본에 explore·rankings·recommend 가 있어도 parseViewState 가 home 으로 돌린다.)
+export type AppTab = 'home' | 'saved';
+export const APP_TABS: readonly AppTab[] = ['home', 'saved'];
 
 export interface SavedViewState {
   tab: AppTab;

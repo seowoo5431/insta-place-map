@@ -252,8 +252,12 @@ export function HomeScreen({
   useEffect(() => {
     cameraRef.current = rememberedCamera;
   }, [rememberedCamera]);
-  /** 지금 보고 있는 지도 중심. 영역(region idle)을 알면 그 가운데를, 모르면 카메라 좌표를 쓴다. */
-  const viewCenter = useMemo((): { latitude: number; longitude: number } | null => {
+  /**
+   * 지금 보고 있는 지도 중심. 영역(region idle)을 알면 그 가운데를, 모르면 카메라 좌표를 쓴다.
+   * 카메라 좌표는 ref에 있어 메모 의존성으로 잡히지 않으므로, 검색 시점에 계산한다
+   * (예전에는 mapBounds 만 의존해 첫 이동 전까지 중심이 비어 있었다).
+   */
+  const viewCenterNow = useCallback((): { latitude: number; longitude: number } | null => {
     if (mapBounds) {
       return {
         latitude: (mapBounds.south + mapBounds.north) / 2,
@@ -269,7 +273,7 @@ export function HomeScreen({
    * 지도 중심을 아직 모르면 위치 없이 검색한다(`utils/searchOrigin.ts`).
    */
   const searchOrigin = useCallback((): { lat: number; lng: number } | null =>
-    searchOriginFor({ sort, location: origin, camera: viewCenter }), [origin, sort, viewCenter]);
+    searchOriginFor({ sort, location: origin, camera: viewCenterNow() }), [origin, sort, viewCenterNow]);
 
   // 검색어가 바뀌면 '모두 보기'는 다시 접는다.
   useEffect(() => {
@@ -564,6 +568,10 @@ export function HomeScreen({
   useEffect(() => {
     if (!active) closeSymbol();
   }, [active, closeSymbol]);
+  // 화면이 가려지면(탭 전환·상세 열기) 다중 선택을 끝낸다.
+  useEffect(() => {
+    if (!active) setSelectedIds(new Set());
+  }, [active]);
   useEffect(() => () => { activeSymbol.current = null; }, []);
 
   const saveSymbol = async (mode: 'map' | 'folder' = 'map') => {
@@ -850,6 +858,9 @@ export function HomeScreen({
     setSavedFolderOpen(false);
     setFolderId(null);
     setQuery('');
+    // 폴더를 나가면 다중 선택도 끝낸다(예전에는 선택 바가 폴더 보드 위에 남아
+    // 보이지 않는 목록을 대상으로 지우기/폴더 담기가 동작했다).
+    setSelectedIds(new Set());
   };
 
   useAndroidBack(() => {
@@ -1124,12 +1135,18 @@ export function HomeScreen({
           </PressableScale>
         </> : <>
           <Text accessibilityRole="header" style={styles.feedBrand}>폴더</Text>
-          <PressableScale accessibilityRole="button" accessibilityLabel={analysisResultCount ? `분석 결과, 새 결과 ${analysisResultCount}건` : '분석 결과'}
-            onPress={onOpenAnalysis} style={styles.savedInbox}>
-            <Ionicons name="file-tray-outline" size={18} color={colors.inkSoft} />
-            <Text style={styles.savedUtilityText}>분석 결과</Text>
-            {analysisResultCount > 0 ? <View style={styles.inboxDot} /> : null}
-          </PressableScale>
+          <View style={styles.feedHeaderActions}>
+            <PressableScale accessibilityRole="button" accessibilityLabel={analysisResultCount ? `분석 결과, 새 결과 ${analysisResultCount}건` : '분석 결과'}
+              onPress={onOpenAnalysis} style={styles.savedInbox}>
+              <Ionicons name="file-tray-outline" size={18} color={colors.inkSoft} />
+              <Text style={styles.savedUtilityText}>분석 결과</Text>
+              {analysisResultCount > 0 ? <View style={styles.inboxDot} /> : null}
+            </PressableScale>
+            {/* 내 지도 공유: 폴더를 열지 않아도 여기서 바로 연다. */}
+            <PressableScale accessibilityRole="button" accessibilityLabel="내 지도 공유" onPress={onShareMap} style={styles.feedIcon}>
+              <Ionicons name="share-outline" size={20} color={colors.inkSoft} />
+            </PressableScale>
+          </View>
         </>}
       </View>
       <View style={[styles.feedSearchWrap, { paddingHorizontal: gutter }]}>
@@ -1152,7 +1169,7 @@ export function HomeScreen({
       {savedFolderOpen || searchText ? (
         <FlatList key="places" data={places} keyExtractor={(place) => place.id}
           keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
-          contentContainerStyle={[styles.savedContent, { paddingHorizontal: gutter }]}
+          contentContainerStyle={[styles.savedContent, { paddingHorizontal: gutter }, selectionMode ? styles.savedContentSelecting : null]}
           refreshControl={<RefreshControl refreshing={loading && places.length > 0} onRefresh={reload} />}
           onEndReached={!folderId && hasMore && !moreError && !loading && !loadingMore ? loadMore : undefined}
           onEndReachedThreshold={0.35}
@@ -1167,7 +1184,7 @@ export function HomeScreen({
                   onPress={() => { setStatus('before'); dismissReminder(); }} style={styles.smartAction}>
                   <Text kind="tight" style={styles.smartActionText}>안 간 곳 보기</Text>
                 </PressableScale>
-                <PressableScale accessibilityRole="button" accessibilityLabel="이 안내 닫기" onPress={dismissReminder} style={styles.smartClose}>
+                <PressableScale accessibilityRole="button" accessibilityLabel="이 안내 닫기" onPress={dismissReminder} hitSlop={10} style={styles.smartClose}>
                   <Ionicons name="close" size={14} color={colors.inkFaint} />
                 </PressableScale>
               </View>
@@ -1233,7 +1250,7 @@ export function HomeScreen({
                 onPress={() => { setStatus('before'); setSavedFolderOpen(true); dismissReminder(); }} style={styles.smartAction}>
                 <Text kind="tight" style={styles.smartActionText}>안 간 곳 보기</Text>
               </PressableScale>
-              <PressableScale accessibilityRole="button" accessibilityLabel="이 안내 닫기" onPress={dismissReminder} style={styles.smartClose}>
+              <PressableScale accessibilityRole="button" accessibilityLabel="이 안내 닫기" onPress={dismissReminder} hitSlop={10} style={styles.smartClose}>
                 <Ionicons name="close" size={14} color={colors.inkFaint} />
               </PressableScale>
             </View>
@@ -1260,7 +1277,10 @@ export function HomeScreen({
             }} /> : null}
           {foldersError ? <Button label="폴더 다시 불러오기" size="sm" variant="secondary" onPress={() => setFoldersRetry((value) => value + 1)} /> : null}
           {!foldersLoading && !foldersError && !folders.length ? (
-            <Text style={styles.feedHint}>아직 만든 폴더가 없어요.</Text>
+            <View style={styles.emptyBox}>
+              <Text style={styles.feedHint}>아직 만든 폴더가 없어요.</Text>
+              <Button label="첫 폴더 만들기" size="sm" variant="secondary" icon="add" onPress={onOpenFolders} />
+            </View>
           ) : null}
           <View style={styles.collectionUtilities}>
             <PressableScale accessibilityRole="button" accessibilityLabel={`전체 장소, ${total}곳`}
@@ -1324,7 +1344,7 @@ export function HomeScreen({
         onRegionIdle={rememberBounds}
         onPickPoint={() => { hapticLight('select'); setPickPointMode((current) => !current); }}
         pickingPoint={pickPointMode}
-        controlsBottom={hasPreview ? (previewHeight || 130) + spacing.sm : mapControlsBottom(sheet, insets.bottom)}
+        controlsBottom={hasPreview ? (previewHeight || 130) + spacing.sm : mapControlsBottom(sheet, 0)}
         onPressBackground={(point) => {
           // 지점 고르기 모드(#7): 다음 탭 좌표로 바로 저장 시트를 연다.
           if (pickPointMode && Number.isFinite(point.latitude) && Number.isFinite(point.longitude)) {
@@ -1443,7 +1463,7 @@ export function HomeScreen({
 
       {/* 이 지역 재검색(#6): 지도를 옮긴 뒤 그 영역의 저장 장소를 다시 찾는다. */}
       {(areaCount && areaCount.matched > 0) || bboxFilter ? (
-        <View style={[styles.areaWrap, { bottom: (hasPreview ? previewHeight : 0) + mapControlsBottom(sheet, insets.bottom) + 10 }]} pointerEvents="box-none">
+        <View style={[styles.areaWrap, { bottom: (hasPreview ? previewHeight : 0) + mapControlsBottom(sheet, 0) + 10 }]} pointerEvents="box-none">
           <PressableScale
             accessibilityRole="button"
             accessibilityLabel={bboxFilter ? '이 지역 필터 해제' : `${areaLabel ?? '이 지역'} 다시 찾기`}
@@ -2142,6 +2162,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   feed: { flex: 1, backgroundColor: colors.surface },
   feedHeader: { width: '100%', maxWidth: layout.contentMaxWidth, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 56 },
   feedBrand: { ...typography.title, color: colors.ink },
+  feedHeaderActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   folderHeading: { ...typography.title, color: colors.ink, flex: 1, marginHorizontal: spacing.xs },
   folderRow: {
     flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 56,
@@ -2166,6 +2187,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   feedTileName: { ...typography.body, fontWeight: '600', color: colors.ink },
   savedActions: { width: '100%', maxWidth: layout.contentMaxWidth, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.xs },
   savedContent: { width: '100%', maxWidth: layout.contentMaxWidth, alignSelf: 'center', paddingVertical: spacing.md, gap: spacing.sm },
+  // 다중 선택 바(약 96px)가 마지막 줄을 가리지 않게 아래를 비운다.
+  savedContentSelecting: { paddingBottom: 108 },
   savedRow: { flexDirection: 'row', alignItems: 'center', borderRadius: radius.lg, backgroundColor: colors.surfaceMuted },
   savedPlace: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.sm, minHeight: 60 },
   screen: { flex: 1, backgroundColor: colors.surfaceMuted, overflow: 'hidden' },

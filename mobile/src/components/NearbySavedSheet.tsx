@@ -116,7 +116,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   headText: { flex: 1, minWidth: 0, gap: 2 },
   title: { ...typography.heading, color: colors.ink },
   subtitle: { ...typography.small, color: colors.inkSoft },
-  close: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   retry: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
     minHeight: 44, borderRadius: radius.md, backgroundColor: colors.accentSoft,

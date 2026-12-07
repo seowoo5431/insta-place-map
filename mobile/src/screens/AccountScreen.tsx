@@ -17,6 +17,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { toUserMessage } from '../api/client';
 import type { ApiClient } from '../api/client';
 import type { AuthUser, MeResponse, PlaceStats } from '../api/types';
+import { Button } from '../components/Button';
 import { LegalLinks } from '../components/LegalLinks';
 import { PressableScale } from '../components/PressableScale';
 import { hapticLight } from '../services/haptics';
@@ -92,12 +93,28 @@ export function AccountScreen({
   const [signingOut, setSigningOut] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // 계정 정보(통계)를 못 읽었을 때: 스피너를 영원히 돌리지 않고 한 줄로 알리고 다시 시도한다.
+  const [meError, setMeError] = useState<string | null>(null);
   const { rendered, backdropStyle, sheetStyle, panHandlers } = useSheetAnimation(visible, { onClose });
 
+  const loadMe = useCallback(async () => {
+    setError(null);
+    setMeError(null);
+    try {
+      const response = await api.getMe();
+      setMe(response);
+      onUserLoaded?.(response);
+    } catch (err) {
+      // 401 은 클라이언트 훅이 로그인 화면으로 돌린다. 그 밖의 실패는 여기서 알린다.
+      setMeError(toUserMessage(err));
+    }
+  }, [api, onUserLoaded]);
+
   useEffect(() => {
-    if (!visible) return;
+    if (!visible) return undefined;
     let cancelled = false;
     setError(null);
+    setMeError(null);
     void api
       .getMe()
       .then((response) => {
@@ -105,7 +122,9 @@ export function AccountScreen({
         setMe(response);
         onUserLoaded?.(response);
       })
-      .catch(() => undefined); // 401 은 클라이언트 훅이 로그인 화면으로 돌린다.
+      .catch((err: unknown) => {
+        if (!cancelled) setMeError(toUserMessage(err));
+      });
     return () => {
       cancelled = true;
     };
@@ -247,7 +266,6 @@ export function AccountScreen({
                 <View style={styles.row}>
                   <Ionicons name={theme.scheme === 'dark' ? 'moon' : 'sunny-outline'} size={19} color={colors.inkSoft} />
                   <Text style={styles.rowTitle}>화면 밝기</Text>
-                  <Text style={styles.rowValue}>{THEME_MODE_OPTIONS.find((option) => option.value === theme.mode)?.label ?? '밝게'}</Text>
                 </View>
                 <View style={styles.themeRow} accessibilityRole="radiogroup" accessibilityLabel="화면 밝기 고르기">
                   {THEME_MODE_OPTIONS.map((option) => {
@@ -294,6 +312,14 @@ export function AccountScreen({
                   <Stat label="가고 싶은 곳" value={stats.before} />
                   <View style={styles.statDivider} />
                   <Stat label="다녀온 곳" value={stats.visited} />
+                </View>
+              ) : meError ? (
+                <View style={styles.statsFailed}>
+                  <Text style={styles.statsFailedText} accessibilityLiveRegion="polite">
+                    통계를 불러오지 못했어요. {meError}
+                  </Text>
+                  <Button label="다시 불러오기" variant="secondary" size="sm" icon="refresh"
+                    onPress={() => void loadMe()} />
                 </View>
               ) : (
                 <View style={styles.statsLoading}>
@@ -578,12 +604,14 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   statLabel: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
   statDivider: { width: StyleSheet.hairlineWidth, alignSelf: 'stretch', backgroundColor: colors.line },
   statsLoading: { alignItems: 'center', paddingVertical: spacing.lg },
+  statsFailed: { gap: spacing.sm, paddingHorizontal: spacing.lg, paddingVertical: spacing.md, alignItems: 'flex-start' },
+  statsFailedText: { ...typography.micro, color: colors.inkSoft, fontWeight: '400', lineHeight: 16 },
   badgeStrip: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingHorizontal: spacing.lg, paddingBottom: spacing.md },
   badgePill: { backgroundColor: colors.peanutSoft, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },
   badgePillText: { ...typography.micro, color: colors.peanutDeep, fontWeight: '800' },
   themeRow: { flexDirection: 'row', gap: spacing.sm, paddingHorizontal: spacing.md, paddingBottom: spacing.md },
   themeChoice: {
-    flex: 1, minHeight: 40, alignItems: 'center', justifyContent: 'center',
+    flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center',
     borderRadius: radius.sm, backgroundColor: colors.surfaceMuted,
   },
   themeChoiceOn: { backgroundColor: colors.peanutSoft },

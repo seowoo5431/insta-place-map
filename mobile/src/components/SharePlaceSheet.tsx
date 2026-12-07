@@ -200,7 +200,7 @@ export function SharePlaceSheet({
         <View style={styles.handle} />
         <View style={styles.header}>
           <Text accessibilityRole="header" style={styles.title}>이곳 공유하기</Text>
-          <PressableScale accessibilityRole="button" accessibilityLabel="닫기" onPress={onClose} style={styles.close}>
+          <PressableScale accessibilityRole="button" accessibilityLabel="닫기" onPress={onClose} hitSlop={6} style={styles.close}>
             <Ionicons name="close" size={20} color={colors.inkSoft} />
           </PressableScale>
         </View>

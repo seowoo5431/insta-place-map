@@ -75,7 +75,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     ...shadow.floating,
   },
   head: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  cancel: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
+  cancel: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   count: { ...typography.subtitle, color: colors.ink, fontWeight: '700' },
   spacer: { flex: 1 },
   actions: { flexDirection: 'row', gap: spacing.sm },

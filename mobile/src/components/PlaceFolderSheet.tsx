@@ -162,6 +162,8 @@ export function PlaceFolderSheet({ api, place, onClose, onChanged }: Props) {
               <View style={styles.content}>
                 <Field label="폴더 이름" value={newTitle} onChangeText={setNewTitle} maxLength={40} editable={!busy} />
                 <Button label="폴더 만들기" variant="secondary" loading={busy} disabled={!newTitle.trim()} onPress={() => void createFolder()} />
+                {/* 만들기를 그만두고 싶을 때: 예전에는 폼을 닫을 방법이 시트 전체를 닫는 것뿐이었다. */}
+                <Button label="취소" variant="ghost" size="sm" disabled={busy} onPress={() => setNewTitle(null)} />
               </View>
             ) : null}
             {error ? <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text> : null}

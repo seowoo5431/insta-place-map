@@ -39,3 +39,37 @@ test('versionCode 고정값 2가 남아 있지 않다', () => {
   const source = fs.readFileSync(filename, 'utf8');
   assert.equal(/versionCode:\s*2\s*,/.test(source), false);
 });
+
+test('위치 권한은 사용 중(When In Use)만 쓰고 Always 문구를 남기지 않는다', () => {
+  const c = load();
+  const location = c.plugins.find((p) => Array.isArray(p) && p[0] === 'expo-location');
+  assert.ok(location, 'expo-location 플러그인이 없다');
+  const options = location[1];
+  // 배경 위치를 쓰지 않으므로 Always 문구 키는 false(플러그인이 키를 지운다).
+  assert.equal(options.locationAlwaysPermission, false);
+  assert.equal(options.locationAlwaysAndWhenInUsePermission, false);
+  assert.equal(options.isIosBackgroundLocationEnabled, false);
+  assert.equal(options.isAndroidBackgroundLocationEnabled, false);
+  // 정확도 전체(Full Accuracy)·모션도 쓰지 않는다(영어 기본문구 키 삭제).
+  assert.equal(options.locationFullAccuracyPermission, false);
+  assert.equal(options.motionUsagePermission, false);
+  // 생체인증으로 잠그지 않는 키체인이라 Face ID 문구도 넣지 않는다.
+  const secureStore = c.plugins.find((p) => Array.isArray(p) && p[0] === 'expo-secure-store');
+  assert.ok(secureStore, 'expo-secure-store 플러그인이 없다');
+  assert.equal(secureStore[1].faceIDPermission, false);
+  // infoPlist 에도 영어 기본문구가 들어가지 않는다.
+  const plist = c.ios.infoPlist;
+  assert.equal(typeof plist.NSLocationWhenInUseUsageDescription, 'string');
+  assert.match(plist.NSLocationWhenInUseUsageDescription, /[가-힣]/);
+  assert.equal(plist.NSLocationAlwaysUsageDescription, undefined);
+  assert.equal(plist.NSLocationAlwaysAndWhenInUseUsageDescription, undefined);
+  assert.equal(plist.NSMotionUsageDescription, undefined);
+  assert.equal(plist.NSFaceIDUsageDescription, undefined);
+});
+
+test('Android 는 배경 위치 권한을 요구하지 않는다', () => {
+  const permissions = load().android.permissions;
+  assert.ok(permissions.includes('ACCESS_FINE_LOCATION'));
+  assert.ok(permissions.includes('POST_NOTIFICATIONS'));
+  assert.equal(permissions.includes('ACCESS_BACKGROUND_LOCATION'), false);
+});

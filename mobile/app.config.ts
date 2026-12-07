@@ -168,11 +168,10 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     },
     permissions: [
       'INTERNET',
-      // 근처 알림: 앱 사용 중 위치 + 앱이 꺼져 있을 때의 지역 감시(지오펜싱).
+      // 앱을 쓰는 동안의 위치만 쓴다(지도 내 위치·이 주변 저장). 배경 위치는 쓰지 않는다.
       'ACCESS_COARSE_LOCATION',
       'ACCESS_FINE_LOCATION',
-      'ACCESS_BACKGROUND_LOCATION',
-      // Android 13+ 알림 권한.
+      // Android 13+ 알림 권한(공유 분석 결과 알림).
       'POST_NOTIFICATIONS',
     ],
     blockedPermissions: [
@@ -221,7 +220,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     ['expo-build-properties', { android: { extraMavenRepos: ['https://repository.map.naver.com/archive/maven'] } }],
     ...(naverMapClientId ? [['@mj-studio/react-native-naver-map', { client_id: naverMapClientId }] as [string, object]] : []),
     // 로그인 세션은 키체인(iOS)·암호화 저장소(Android)에 둔다(issue #4).
-    'expo-secure-store',
+    // 생체인증으로 잠그지 않으므로 Face ID 문구는 넣지 않는다(영어 기본문구 방지).
+    ['expo-secure-store', { faceIDPermission: false }],
     'expo-apple-authentication',
     [
       'expo-location',
@@ -230,6 +230,13 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         // 근처 지오펜스 알림을 걷어 내(2026-12-07 단순화) **배경 위치는 쓰지 않는다**.
         locationWhenInUsePermission:
           '지도에서 내 위치를 보여 주고 주변 장소를 찾을 때 위치를 사용해요. 서버에는 저장하지 않아요.',
+        // 배경 위치를 쓰지 않으므로 Always 계열 문구는 넣지 않는다. `false`는 키 자체를 지운다.
+        // (값을 비워 두면 플러그인이 영어 기본문구 "Allow … to access your location"을 넣는다.)
+        locationAlwaysPermission: false,
+        locationAlwaysAndWhenInUsePermission: false,
+        // 정확도 전체(Full Accuracy) 요청과 모션 활동을 쓰지 않는다 → 영어 기본문구 키 삭제.
+        locationFullAccuracyPermission: false,
+        motionUsagePermission: false,
         isIosBackgroundLocationEnabled: false,
         isAndroidBackgroundLocationEnabled: false,
         isAndroidForegroundServiceEnabled: false,

@@ -167,7 +167,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   headText: { flex: 1, minWidth: 0, gap: 2 },
   title: { ...typography.heading, color: colors.ink },
   subtitle: { ...typography.micro, color: colors.inkSoft, fontWeight: '400' },
-  close: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   input: {
     minHeight: 48, borderRadius: radius.md, backgroundColor: colors.surfaceMuted,
     paddingHorizontal: spacing.md, ...typography.body, color: colors.ink,

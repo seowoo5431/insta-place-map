@@ -51,7 +51,7 @@ import { AD_FREE_PRICE_LABEL, AD_FREE_PRODUCT_ID, isStorePurchaseAvailable, purc
 import { watchRewardedForQuota } from './src/services/aiQuota';
 import { initializeAds, isAdsAvailable, showRewardedAd } from './src/services/adsNative';
 import { clearPendingAdFreePurchase, finalizeAdFreePurchase, initializeIap, reconcilePendingAdFreePurchase, restoreAdFreeReceipt, setAdFreeAccountTokenSource, setLateAdFreePurchaseHandler, warmAdFreeAccountToken } from './src/services/iap';
-import { parseCollectionDeepLink, parseFolderDeepLink, parseSharedPlaceDeepLink } from './src/utils/deepLink';
+import { parseCollectionDeepLink, parseFolderDeepLink, parseInviteDeepLink, parsePlaceDeepLink, parseSharedPlaceDeepLink } from './src/utils/deepLink';
 import { peekPendingShares, removePendingShares, type PendingShare } from './src/services/shareQueue';
 import { itemsWithFolder, itemsWithoutFolder, promoteGuestShares, resolvePendingFolder, splitPendingShares } from './src/services/pendingShareQueue';
 import { clearPlaceCache } from './src/services/placeCache';
@@ -849,15 +849,63 @@ function Root() {
     }
   }, [api, refreshQuota]);
 
+  // 딥링크 처리(아래 effect)는 `showSnackbar` 보다 먼저 만들어져, 최신 함수를 ref로 본다.
+  const showSnackbarRef = useRef<(message: string, options?: { tone?: SnackbarTone }) => void>(() => undefined);
+
+  // 딥링크로 받은 장소 id. 세션 복원 전에는 부르지 않는다(401 이면 로그아웃 처리로 이어진다).
+  const [pendingPlaceLinkId, setPendingPlaceLinkId] = useState<string | null>(null);
+  const signedInRef = useRef(signedIn);
+  signedInRef.current = signedIn;
+
+  /** 위젯에서 저장한 장소 링크(`pinmap://p/pl_...`)를 상세로 연다. */
+  const openPlaceById = useCallback((placeId: string) => {
+    if (!signedInRef.current) {
+      setPendingPlaceLinkId(placeId);
+      return;
+    }
+    void api.getPlace(placeId).then((place) => {
+      setSelected(place);
+      setTab('home');
+    }).catch((error: unknown) => {
+      showSnackbarRef.current(toUserMessage(error), { tone: 'error' });
+    });
+  }, [api]);
+
+  // 로그인이 끝나면 기다리던 장소 링크를 이어서 연다.
+  useEffect(() => {
+    if (!signedIn || !pendingPlaceLinkId) return;
+    const id = pendingPlaceLinkId;
+    setPendingPlaceLinkId(null);
+    openPlaceById(id);
+  }, [openPlaceById, pendingPlaceLinkId, signedIn]);
+
   // 공유 링크로 들어오면 지도나 폴더 미리보기를 연다.
   useEffect(() => {
     let active = true;
     const open = (url: string | null) => {
       if (!active || handleFolderLink(url)) return;
+      // 홈 위젯의 `pinmap://add`(+예전 capture): 담기 시트를 연다.
+      // (위젯 타깃을 켜면 이 링크로 들어오는데, 단순화 때 처리를 지워 눌러도 홈만 열렸다.)
+      if (/^pinmap:\/{0,3}(?:add|capture)(?:[/?#]|$)/i.test((url ?? '').trim())) {
+        setAddSearchQuery(null);
+        setPasteOpen(true);
+        return;
+      }
       // 공유된 장소 하나(/p/{slug} → pinmap://p/{slug}): 그 장소 미리보기를 연다.
       const sharedPlace = parseSharedPlaceDeepLink(url);
       if (sharedPlace) {
         openSharedPlace(sharedPlace.slug);
+        return;
+      }
+      // 위젯에서 저장한 장소(`pinmap://p/pl_...`)를 누르면 그 장소를 연다.
+      const placeLink = parsePlaceDeepLink(url);
+      if (placeLink) {
+        openPlaceById(placeLink.placeId);
+        return;
+      }
+      // 뺀 기능(파티·추천코드)의 초대 링크: 앱이 조용히 홈만 열지 않게 한 줄로 알린다.
+      if (parseInviteDeepLink(url)) {
+        showSnackbarRef.current('이 초대 링크는 더 이상 쓸 수 없어요. 링크로 장소를 담는 기능만 남겼어요.', { tone: 'info' });
         return;
       }
       const parsed = parseCollectionDeepLink(url);
@@ -917,7 +965,7 @@ function Root() {
       if (resumeTimer) clearTimeout(resumeTimer);
       subscription.remove();
     };
-  }, [handleFolderLink, openSharedPlace, pendingOAuth, storage]);
+  }, [handleFolderLink, openPlaceById, openSharedPlace, pendingOAuth, storage]);
 
   const closeShare = useCallback(() => {
     share.dismiss();
@@ -990,6 +1038,7 @@ function Root() {
     },
     [],
   );
+  showSnackbarRef.current = showSnackbar;
   useEffect(() => () => {
     if (snackbarTimer.current) clearTimeout(snackbarTimer.current);
   }, []);
@@ -1046,26 +1095,28 @@ function Root() {
 
   // 장소 삭제 5초 되돌리기(#10): 화면에서는 바로 사라지지만, 5초 안에 누르면 서버에 지우지 않는다.
   // (이 시간이 지나면 실제 DELETE — 앱을 그 사이에 끄면 지워지지 않는다. 카드에 그 사실을 알린다.)
-  const pendingDelete = useRef<{ timer: ReturnType<typeof setTimeout>; place: Place } | null>(null);
-  const undoDelete = useCallback(() => {
-    const pending = pendingDelete.current;
+  // 5초 안에 여러 곳을 지울 수 있으므로 항목을 id 별로 들고 있는다(예전에는 하나만 들어
+  // 두 번째 삭제가 첫 번째의 되돌리기를 지웠다).
+  const pendingDeletes = useRef(new Map<string, { timer: ReturnType<typeof setTimeout>; place: Place }>());
+  const undoDelete = useCallback((place: Place) => {
+    const pending = pendingDeletes.current.get(place.id);
     if (!pending) return;
     clearTimeout(pending.timer);
-    pendingDelete.current = null;
+    pendingDeletes.current.delete(place.id);
     setDeletedPlaceIds((current) => {
       const next = new Set(current);
-      next.delete(pending.place.id);
+      next.delete(place.id);
       return next;
     });
     setRevision((value) => value + 1);
-    showSnackbar(deleteRestoredNotice(pending.place.name), { tone: 'success' });
+    showSnackbar(deleteRestoredNotice(place.name), { tone: 'success' });
   }, [showSnackbar]);
 
   const handleDeleteRequest = useCallback(
     (place: Place) => {
       hidePlaceEverywhere(place.id);
       const timer = setTimeout(() => {
-        pendingDelete.current = null;
+        pendingDeletes.current.delete(place.id);
         void api
           .deletePlace(place.id)
           .then(() => setRevision((value) => value + 1))
@@ -1080,9 +1131,9 @@ function Root() {
             showSnackbar(toUserMessage(error), { tone: 'error' });
           });
       }, DELETE_UNDO_MS);
-      pendingDelete.current = { timer, place };
+      pendingDeletes.current.set(place.id, { timer, place });
       showSnackbar(deletedNotice(place.name), {
-        actionLabel: '되돌리기', onAction: undoDelete, durationMs: DELETE_UNDO_MS,
+        actionLabel: '되돌리기', onAction: () => undoDelete(place), durationMs: DELETE_UNDO_MS,
       });
     },
     [api, hidePlaceEverywhere, showSnackbar, undoDelete],
@@ -1489,6 +1540,9 @@ function Root() {
           key={snackbar.id}
           message={snackbar.message}
           tone={snackbar.tone}
+          // 탭 바가 보일 때는 그 위로 띄운다. 예전에는 bottom:0 이라 스낵바가
+          // 탭 바·‘담기’ 버튼을 덮어 2.6~5초 동안 눌리지 않았다.
+          bottomOffset={showTabs ? 51 + spacing.md + (ADMOB_ENABLED && !adFree ? 96 : 0) : 0}
           actionLabel={snackbar.actionLabel ?? null}
           onAction={snackbar.actionLabel && snackbar.onAction ? () => {
             const action = snackbar.onAction;

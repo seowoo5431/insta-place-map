@@ -116,7 +116,7 @@ export function ShareMapScreen({ api, meta, onClose, onOpenCollection, onChanged
     } finally {
       setCreating(false);
     }
-  }, [api, description, effectiveTitle, includeNotes, onChanged, tag, tagged.length]);
+  }, [api, description, effectiveTitle, includeNotes, includeVisits, onChanged, tag, tagged.length]);
 
   const shareLink = useCallback(async (collection: SharedCollectionSummary) => {
     try {
@@ -161,6 +161,10 @@ export function ShareMapScreen({ api, meta, onClose, onOpenCollection, onChanged
   useAndroidBack(onClose);
 
   const tags = meta?.tags ?? [];
+  // 장소가 하나도 없는 태그는 칩으로 보여 주지 않는다(골라도 만들 수 없어 이유를 알 수 없다).
+  const tagCounts = tags
+    .map((value) => ({ value, count: places.filter((place) => place.tags.includes(value)).length }))
+    .filter((item) => item.count > 0);
 
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
@@ -237,9 +241,8 @@ export function ShareMapScreen({ api, meta, onClose, onOpenCollection, onChanged
                 내 지도 전체 {places.length}곳
               </Text>
             </PressableScale>
-            {tags.map((value) => {
+            {tagCounts.map(({ value, count }) => {
               const on = tag === value;
-              const count = places.filter((place) => place.tags.includes(value)).length;
               return (
                 <PressableScale
                   key={value}

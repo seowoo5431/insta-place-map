@@ -45,9 +45,8 @@ export function AdBannerSlot({ enabled, ready = false, adFree, onUpgrade }: AdBa
             <Text style={styles.adUpgradeText}>광고 제거</Text>
           </PressableScale>
         </View>
-        <View style={styles.adPlaceholder}>
-          <Text style={styles.adText}>광고 영역</Text>
-        </View>
+        {/* 자리만 미리 차지해 화면이 흔들리지 않게 한다. ‘광고 영역’ 같은 빈 상자 문구는 두지 않는다. */}
+        <View style={styles.adPlaceholder} accessible={false} />
       </View>
     );
   }

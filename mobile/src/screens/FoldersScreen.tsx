@@ -1,5 +1,5 @@
 import {  useCallback, useEffect, useRef, useState, useMemo } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, RefreshControl, ScrollView, Share, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Keyboard, KeyboardAvoidingView, Platform, RefreshControl, ScrollView, Share, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../components/AppText';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -165,11 +165,14 @@ export function FoldersScreen({ api, onClose, onSelectPlace, onOpenSharedFolder,
   }
 
   function openByCode() {
-    const parsed = parseFolderDeepLink(buildFolderDeepLink(code));
+    const input = code.trim();
+    // 공유 링크(pinmap://f/…, https://…/f/…)를 통째로 붙여넣어도 열린다.
+    const parsed = parseFolderDeepLink(input) ?? parseFolderDeepLink(buildFolderDeepLink(input));
     if (!parsed) {
-      setCodeError('공유 코드 8자를 확인해 주세요.');
+      setCodeError('공유 코드 8자 또는 받은 링크를 넣어 주세요.');
       return;
     }
+    Keyboard.dismiss();
     onOpenSharedFolder(parsed.code);
   }
 
@@ -239,7 +242,7 @@ export function FoldersScreen({ api, onClose, onSelectPlace, onOpenSharedFolder,
           <Field label="공유 코드로 열기" value={code} onChangeText={(value) => {
             setCode(value);
             setCodeError(null);
-          }} maxLength={8} autoCapitalize="characters" placeholder="공유 코드 8자" error={codeError} />
+          }} maxLength={120} autoCapitalize="none" placeholder="공유 코드 8자 또는 링크" error={codeError} />
           <Button label="열기" onPress={openByCode} disabled={busy || !code.trim()} />
         </View>
       </ScrollView>
@@ -365,7 +368,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     paddingHorizontal: 6, paddingVertical: 2, borderRadius: radius.sm, overflow: 'hidden', fontWeight: '700',
   },
   colorRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  colorChoice: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  colorChoice: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   colorChoiceOn: { borderWidth: 3, borderColor: colors.ink },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
   place: { borderRadius: radius.lg, backgroundColor: colors.card, overflow: 'hidden' },

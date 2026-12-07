@@ -54,3 +54,59 @@ test('공유된 장소 딥링크 화면이 붙어 있다', () => {
   assert.match(app, /parseSharedPlaceDeepLink/);
   assert.match(app, /<SharedPlaceScreen/);
 });
+
+// --------------------------------------------------------------------------- //
+// 2026-12-08 UI·오류 전수 점검에서 고친 것들
+// --------------------------------------------------------------------------- //
+
+test('스낵바는 하단 탭 바(와 광고) 위로 띄운다', () => {
+  const app = readFileSync(`${SRC}../App.tsx`, 'utf8');
+  const snackbar = /<Snackbar[\s\S]{0,900}?\/>/.exec(app)?.[0] ?? '';
+  // 탭 바가 보일 때 bottomOffset 을 주지 않으면 탭·담기 버튼을 덮어 누를 수 없다.
+  assert.match(snackbar, /bottomOffset=\{showTabs \? 51 \+ spacing\.md/);
+  assert.match(snackbar, /ADMOB_ENABLED && !adFree \? 96 : 0/);
+});
+
+test('5초 안에 여러 곳을 지워도 각각 되돌릴 수 있다', () => {
+  const app = readFileSync(`${SRC}../App.tsx`, 'utf8');
+  // 예전에는 pendingDelete(한 개)라 두 번째 삭제가 첫 번째 되돌리기를 덮었다.
+  assert.match(app, /pendingDeletes = useRef\(new Map/);
+  assert.match(app, /onAction: \(\) => undoDelete\(place\)/);
+});
+
+test('폴더를 나가거나 화면이 가려지면 다중 선택을 끝낸다', () => {
+  const home = read('screens/HomeScreen.tsx');
+  const close = /const closeSavedFolder = \(\) => \{[\s\S]*?\n  \};/.exec(home)?.[0] ?? '';
+  assert.match(close, /setSelectedIds\(new Set\(\)\)/);
+  assert.match(home, /if \(!active\) setSelectedIds\(new Set\(\)\)/);
+  // 선택 바가 마지막 줄을 가리지 않게 아래 여백을 준다.
+  assert.match(home, /savedContentSelecting: \{ paddingBottom: 108 \}/);
+});
+
+test('공유 링크 만들기는 배지 공개 스위치(includeVisits)를 즉시 반영한다', () => {
+  const screen = read('screens/ShareMapScreen.tsx');
+  const create = /const create = useCallback\([\s\S]*?\n  \);/.exec(screen)?.[0] ?? '';
+  assert.match(create, /include_visits: includeVisits/);
+  assert.match(create, /\}, \[api, description, effectiveTitle, includeNotes, includeVisits,/);
+});
+
+test('공유 코드 칸에는 8자 코드와 받은 링크를 모두 넣을 수 있다', () => {
+  const folders = read('screens/FoldersScreen.tsx');
+  assert.match(folders, /parseFolderDeepLink\(input\) \?\? parseFolderDeepLink\(buildFolderDeepLink\(input\)\)/);
+  assert.match(folders, /maxLength=\{120\}/);
+});
+
+test('계정 통계를 못 읽으면 스피너 대신 안내와 재시도를 보여 준다', () => {
+  const account = read('screens/AccountScreen.tsx');
+  assert.match(account, /setMeError\(toUserMessage\(err\)\)/);
+  assert.match(account, /통계를 불러오지 못했어요/);
+  assert.match(account, /다시 불러오기/);
+});
+
+test('위젯 담기 링크와 뺀 기능의 초대 링크를 앱이 처리한다', () => {
+  const app = readFileSync(`${SRC}../App.tsx`, 'utf8');
+  assert.match(app, /\(\?:add\|capture\)/);
+  assert.match(app, /parseInviteDeepLink/);
+  assert.match(app, /이 초대 링크는 더 이상 쓸 수 없어요/);
+  assert.match(app, /parsePlaceDeepLink/);
+});

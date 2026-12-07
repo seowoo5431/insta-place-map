@@ -76,7 +76,7 @@ export function BulkFolderSheet({ visible, api, placeIds, onClose, onDone }: Bul
         {folders === null ? (
           <View style={styles.loading}><ActivityIndicator color={colors.accent} /></View>
         ) : folders.length === 0 ? (
-          <Text style={styles.empty}>아직 폴더가 없어요. 저장 탭의 ‘폴더 관리’에서 먼저 만들어 주세요.</Text>
+          <Text style={styles.empty}>아직 폴더가 없어요. ‘폴더’ 탭의 ‘폴더 관리’에서 먼저 만들어 주세요.</Text>
         ) : (
           <ScrollView style={styles.list} contentContainerStyle={styles.listContent}>
             {folders.map((folder) => (

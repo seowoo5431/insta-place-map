@@ -47,6 +47,7 @@ export function PlaceSearchPanel({ api, onCommitted, onClose, disabled = false, 
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const [saved, setSaved] = useState<Place | null>(null);
   const inFlight = useRef(false);
+  const searchInFlight = useRef(false);
 
   const operationPhase = saved
     ? 'saved'
@@ -64,7 +65,9 @@ export function PlaceSearchPanel({ api, onCommitted, onClose, disabled = false, 
       setMessage(SEARCH_LABELS.empty);
       return;
     }
-    if (phase === 'searching') return;
+    // 연타로 요청이 두 번 나가지 않게 state(phase)와 ref 둘 다로 막는다(같은 프레임 연타 대비).
+    if (phase === 'searching' || searchInFlight.current) return;
+    searchInFlight.current = true;
     setPhase('searching');
     setMessage(null);
     setHasError(false);
@@ -79,6 +82,8 @@ export function PlaceSearchPanel({ api, onCommitted, onClose, disabled = false, 
       setPhase('done');
       setHasError(true);
       setMessage(toUserMessage(error));
+    } finally {
+      searchInFlight.current = false;
     }
   }, [api, phase, query]);
 
