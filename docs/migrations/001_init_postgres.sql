@@ -125,6 +125,14 @@ CREATE TABLE IF NOT EXISTS shared_collections (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_shared_slug ON shared_collections(slug);
 CREATE INDEX IF NOT EXISTS idx_shared_owner ON shared_collections(owner_id, created_at DESC);
+CREATE TABLE IF NOT EXISTS shared_view_days (
+    target     TEXT NOT NULL,
+    viewer_key TEXT NOT NULL,
+    day        TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (target, viewer_key, day)
+);
+CREATE INDEX IF NOT EXISTS idx_shared_views_day ON shared_view_days(day);
 
 CREATE TABLE IF NOT EXISTS geocode_cache (
     key        TEXT PRIMARY KEY,
