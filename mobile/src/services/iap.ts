@@ -49,7 +49,7 @@ let listenerAttached = false;
 let lastReconcileAt = 0;
 /** 결제 시트가 기다리는 결제를 '다른 계정 것'이라 붙이지 않았을 때의 안내(6차 점검 E). */
 let lastDeclineMessage: string | null = null;
-/** 지금 실행 플랫폼. Android 구매 토큰에는 appAccountToken 이 없어 따로 판단한다(6차 점검 F). */
+/** 지금 실행 플랫폼(결제 시트가 어느 스토어를 쓰는지 판단). */
 function purchasePlatform(): 'ios' | 'android' | 'other' {
   if (Platform.OS === 'ios') return 'ios';
   if (Platform.OS === 'android') return 'android';
