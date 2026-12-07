@@ -5,6 +5,11 @@
  * 서버가 검증에 성공하면 계정의 `ad_free`가 켜지고, 그 뒤에 스토어 트랜잭션을 마무리한다
  * (검증 전에 마무리하면 실패했을 때 다시 시도할 영수증이 사라진다).
  *
+ * 결제는 **시작한 계정에만** 적용한다(7차 점검). 결제를 시작할 때 서버가 발급한 계정 UUID를
+ * iOS `appAccountToken` / Android `obfuscatedAccountId` 로 넣고, 구매 결과에 실린 값이 지금
+ * 계정의 값과 일치할 때만 서버에 보낸다. 값이 없는 규격 이전 결제는 자동 적용하지 않고
+ * 사용자가 '구매 복원'을 누른 요청에서만 적용한다.
+ *
  * Expo Go·웹처럼 네이티브 결제 모듈이 없는 환경에서는 `available=false`로 조용히 물러나고
  * 구매 시트는 "스토어 결제 준비 중" 안내만 보여 준다(가짜 영수증을 만들지 않는다).
  */
@@ -22,12 +27,14 @@ import {
 } from './monetization';
 import {
   normalizeAppAccountToken,
+  purchaseAccountToken,
   purchaseApplyDecision,
-  receiptAppAccountToken,
 } from './iapAccountToken';
 import type { Purchase } from 'expo-iap';
 
 export const IAP_UNAVAILABLE_MESSAGE = '스토어 결제를 준비 중이에요. 앱을 업데이트한 뒤 다시 시도해 주세요.';
+/** 결제를 이 계정에 묶을 식별값을 못 받았을 때(Android). 묶이지 않은 결제를 시작하지 않는다. */
+export const IAP_ACCOUNT_ID_MISSING_MESSAGE = '결제 준비가 아직 안 됐어요. 네트워크를 확인하고 잠시 뒤 다시 시도해 주세요.';
 
 let available = false;
 let initialized = false;
@@ -96,10 +103,12 @@ async function ensureAccountToken(): Promise<string | null> {
   return accountToken;
 }
 
-/** 구매 결과에서 결제를 시작한 계정의 토큰을 꺼낸다(기기 필드 → 서명 트랜잭션 순). */
-function purchaseAccountToken(purchase: Purchase, receipt: string): string | null {
-  const direct = normalizeAppAccountToken((purchase as { appAccountToken?: string | null }).appAccountToken);
-  return direct ?? receiptAppAccountToken(receipt);
+/** 결제를 시작하기 직전에 계정 식별값을 확보한다(한 번 더 시도). */
+async function ensurePurchaseAccountToken(): Promise<string | null> {
+  const first = await ensureAccountToken();
+  if (first) return first;
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  return ensureAccountToken();
 }
 
 /**
@@ -229,8 +238,11 @@ export async function initializeIap(): Promise<boolean> {
 async function purchaseAdFree(provider: PurchaseProvider): Promise<string | null> {
   if (!available) throw new Error(IAP_UNAVAILABLE_MESSAGE);
   attachPurchaseListener();
-  // iOS 결제는 이 계정의 appAccountToken 으로 시작한다(Apple이 거래에 함께 서명한다).
-  const token = provider === 'apple' ? await ensureAccountToken() : null;
+  // 결제를 이 계정에 묶는 식별값(iOS `appAccountToken` / Android `obfuscatedAccountId`).
+  const token = await ensurePurchaseAccountToken();
+  // Android 는 이 값이 없으면 결제가 '누구 것인지' 알 수 없어 서버가 적용·승인하지 못한다.
+  // 돈을 내고도 붙지 않는 결제를 시작하지 않는다(값을 못 받으면 한 번 더 시도한 뒤 포기).
+  if (provider === 'google' && !token) throw new Error(IAP_ACCOUNT_ID_MISSING_MESSAGE);
   // 새 결제를 시작하면 지난 결제의 '다른 계정' 안내는 지운다.
   lastDeclineMessage = null;
   return new Promise<string | null>((resolve) => {
@@ -252,7 +264,12 @@ async function purchaseAdFree(provider: PurchaseProvider): Promise<string | null
     try {
       const request =
         provider === 'google'
-          ? { request: { google: { skus: [AD_FREE_PRODUCT_ID] } }, type: 'in-app' as const }
+          ? {
+              // Play 는 이 값을 구매에 함께 보관해 `obfuscatedExternalAccountId` 로 돌려준다.
+              // 서버는 그 값이 지금 계정의 값과 같을 때만 광고 제거를 켜고, 그 뒤 승인한다.
+              request: { google: { skus: [AD_FREE_PRODUCT_ID], obfuscatedAccountId: token ?? undefined } },
+              type: 'in-app' as const,
+            }
           : {
               request: { apple: { sku: AD_FREE_PRODUCT_ID, appAccountToken: token ?? undefined } },
               type: 'in-app' as const,
@@ -308,6 +325,11 @@ export async function finalizeAdFreePurchase(): Promise<void> {
   } catch {
     // 다음 실행의 getAvailablePurchases에서 다시 만나면 복원 흐름으로 정리된다.
   }
+}
+
+/** 서버가 이 결제를 적용하지 못했을 때(다른 계정·검증 실패) 마무리 대기에서 뺀다. */
+export function clearPendingAdFreePurchase(): void {
+  pendingPurchase = null;
 }
 
 /** 새 기기에서 '구매 복원': 이미 산 광고 제거의 영수증을 찾는다. 없으면 null. */

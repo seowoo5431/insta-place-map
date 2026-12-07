@@ -63,7 +63,7 @@ import { ADMOB_ENABLED, AUTH_REDIRECT_URIS, GOOGLE_CLIENT_ID, KAKAO_CLIENT_ID, N
 import { AD_FREE_PRICE_LABEL, AD_FREE_PRODUCT_ID, isStorePurchaseAvailable, purchaseProviderForPlatform, requestAdFreePurchase } from './src/services/monetization';
 import { watchRewardedForQuota } from './src/services/aiQuota';
 import { initializeAds, isAdsAvailable, showRewardedAd } from './src/services/adsNative';
-import { finalizeAdFreePurchase, initializeIap, reconcilePendingAdFreePurchase, restoreAdFreeReceipt, setAdFreeAccountTokenSource, setLateAdFreePurchaseHandler, warmAdFreeAccountToken } from './src/services/iap';
+import { clearPendingAdFreePurchase, finalizeAdFreePurchase, initializeIap, reconcilePendingAdFreePurchase, restoreAdFreeReceipt, setAdFreeAccountTokenSource, setLateAdFreePurchaseHandler, warmAdFreeAccountToken } from './src/services/iap';
 import { parseCollectionDeepLink, parseFolderDeepLink, parseInviteDeepLink, parsePlaceDeepLink, parseSharedPlaceDeepLink } from './src/utils/deepLink';
 import { parseQuickCaptureDeepLink } from './src/utils/quickCapture';
 import { clearWidgetSnapshot, peekPendingShares, removePendingShares, syncWidgetSnapshot, type PendingShare } from './src/services/widgetBridge';
@@ -634,6 +634,9 @@ function Root() {
         text: item.text || null,
         idempotency_key: item.idempotency_key,
         folder_id: folderId,
+        // iOS 공유는 서버가 접수할 때와 같은 규칙으로 **수동 저장**이다(7차 점검).
+        // 장소를 확실히 찾았어도 '저장'을 누르기 전에는 핀이 생기면 안 된다.
+        manual_save: true,
       });
       await removePendingShares([item.idempotency_key]);
       return true;
@@ -890,6 +893,9 @@ function Root() {
       }
       return null;
     } catch (error) {
+      // 결제는 남았지만 이 계정에 적용하지 못했다(다른 계정·검증 실패). 마무리하지 않고
+      // 그 계정으로 로그인했을 때 '구매 복원'으로 이어 간다.
+      clearPendingAdFreePurchase();
       return toUserMessage(error);
     }
   }, [api, quotaReviewKey, refreshQuota, share]);
@@ -902,12 +908,15 @@ function Root() {
         return '복원할 구매를 찾지 못했어요. 결제했던 Apple/Google 계정으로 로그인했는지 확인해 주세요.';
       }
       const provider = purchaseProviderForPlatform(Platform.OS);
-      const result = await api.verifyAdFreePurchase({ provider, receipt, productId: AD_FREE_PRODUCT_ID });
+      // 직접 누른 복원이다: 계정 식별값이 없는 예전 결제(Google Play)도 이 요청에서만 적용된다.
+      const result = await api.verifyAdFreePurchase({ provider, receipt, productId: AD_FREE_PRODUCT_ID, restore: true });
       await finalizeAdFreePurchase();
       setAdFree(Boolean(result.ad_free));
       void refreshQuota();
       return null;
     } catch (error) {
+      // 적용되지 않은 결제는 마무리하지 않는다(그 계정으로 로그인하면 다시 복원할 수 있다).
+      clearPendingAdFreePurchase();
       return toUserMessage(error);
     }
   }, [api, refreshQuota]);
@@ -1254,7 +1263,9 @@ function Root() {
           void refreshQuota();
           showSnackbar('결제가 확인됐어요. 광고 제거를 적용했어요.', { tone: 'info' });
         } catch {
-          // 아직 확인하지 못했으면 다음 앱 복귀·실행에서 다시 시도한다.
+          // 아직 확인하지 못했으면 다음 앱 복귀·실행에서 다시 시도한다. 이번에 적용되지 않은
+          // 결제는 마무리하지 않는다(그 계정으로 로그인하면 '구매 복원'으로 적용된다).
+          clearPendingAdFreePurchase();
         }
       })();
     });

@@ -447,7 +447,13 @@ export interface ApiClient {
   trackOutbound(placeId: string, type: OutboundEventType, options?: RequestOptions): Promise<OutboundEventResponse>;
   /** 광고 제거 1회 결제 영수증을 서버에 검증받고 계정에 적용한다(issue #13). */
   verifyAdFreePurchase(
-    input: { provider: 'apple' | 'google' | 'test'; receipt: string; productId?: string | null },
+    input: {
+      provider: 'apple' | 'google' | 'test';
+      receipt: string;
+      productId?: string | null;
+      /** 사용자가 직접 '구매 복원'을 누른 요청인가(계정 식별값 없는 예전 Play 결제에 필요). */
+      restore?: boolean;
+    },
     options?: RequestOptions,
   ): Promise<AdFreeVerifyResponse>;
   /** 광고 제거 결제를 이 계정에 묶는 StoreKit appAccountToken(서버가 계정마다 발급). */
@@ -1082,6 +1088,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
           provider: input.provider,
           receipt: input.receipt,
           product_id: input.productId ?? null,
+          restore: Boolean(input.restore),
         },
         signal: opts?.signal,
       }),

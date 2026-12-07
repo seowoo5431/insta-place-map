@@ -2,13 +2,22 @@
 
 앱(Play Billing)은 구매 결과의 **구매 토큰**(`purchaseToken`)을 보낸다. 서버는 서비스 계정으로
 OAuth 토큰을 받아 Google Play Developer API(`purchases.products.get`)로 그 구매를 조회하고,
-`purchaseState`가 구매 완료(0)일 때만 인정한다. 확인한 구매는 바로 **승인(acknowledge)** 한다
-(3일 안에 승인하지 않으면 Google이 자동 환불하기 때문).
+`purchaseState`가 구매 완료(0)일 때만 인정한다.
+
+**누구의 결제인가(7차 점검)**: 앱은 결제를 시작할 때 그 계정의 `app_account_token`(UUID)을
+`obfuscatedAccountId`로 함께 넘긴다. Play는 조회 결과의 `obfuscatedExternalAccountId`로 그것을
+돌려주므로, 서버는 그 값이 지금 요청한 계정의 값과 같을 때만 광고 제거를 적용한다. 값이 없는
+예전 결제는 자동 적용하지 않고 사용자가 직접 '구매 복원'을 누른 경로에서만 적용한다.
+
+**승인(acknowledge)**: 이 모듈의 `verify_purchase`는 조회만 한다. 승인은 계정에 적용한 **뒤**
+결제 API가 부른다(`billing.acknowledge_purchase`). 적용하지 못한 결제(다른 계정 것)는 승인하지
+않아 그 계정으로 로그인했을 때 다시 받을 수 있다(3일 안에 적용·승인되지 않은 결제는 Google이
+자동 환불한다).
 
 환경변수(서버에만 둔다 — 앱에 넣지 않는다):
 - `PINMAP_GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`  서비스 계정 키 JSON 문자열(전체)
 - `PINMAP_GOOGLE_PLAY_PACKAGE_NAME`          기본 `com.seowoo.pinmap`
-- `PINMAP_GOOGLE_PLAY_ACKNOWLEDGE`           기본 `true`(검증 성공 시 승인)
+- `PINMAP_GOOGLE_PLAY_ACKNOWLEDGE`           기본 `true`(적용한 결제를 승인)
 
 키가 없으면 `configured()`가 False이고 `install()`은 아무 것도 하지 않는다 →
 `billing.verify_receipt`가 `503 receipt_verifier_unavailable`로 답한다(결제가 켜지지 않는다).
@@ -163,6 +172,9 @@ def verify_purchase(receipt: str, product_id: str | None = None) -> dict[str, An
     """`billing.set_receipt_verifier("google", ...)`에 연결하는 검증기.
 
     `receipt`는 Play 구매 토큰이다. `purchaseState`가 0(구매 완료)일 때만 인정한다.
+    반환에는 결제를 시작한 계정의 식별값(`external_account_id` — Play가 돌려준
+    `obfuscatedExternalAccountId`)과 승인이 필요한지(`acknowledge_required`)가 담긴다.
+    **여기서는 승인하지 않는다** — 계정에 적용한 뒤 결제 API가 승인한다(7차 점검).
     """
     token = (receipt or "").strip()
     purchased_id = product_id or billing.AD_FREE_PRODUCT_ID
@@ -171,18 +183,34 @@ def verify_purchase(receipt: str, product_id: str | None = None) -> dict[str, An
     data = lookup_product_purchase(purchased_id, token)
     if not data:
         return {"verified": False}
-    if int(data.get("purchaseState", -1)) != 0:
+    state = int(data.get("purchaseState", -1))
+    if state == 1:  # 취소·환불된 주문에는 혜택을 주지 않는다.
+        return {
+            "verified": False,
+            "revoked": True,
+            "product_id": data.get("productId") or purchased_id,
+            "transaction_id": data.get("orderId"),
+        }
+    if state != 0:
         return {"verified": False}
     if data.get("productId") and data["productId"] != purchased_id:
         return {"verified": False}
-    if acknowledge_enabled() and int(data.get("acknowledgementState", 1)) == 0:
-        acknowledge_product_purchase(purchased_id, token)  # 승인 실패는 검증 결과를 뒤집지 않는다.
+    # 값이 없으면 필드를 넣지 않은 예전 결제다(자동 적용 금지 → 직접 복원만).
+    account_id = str(data.get("obfuscatedExternalAccountId") or "").strip().lower() or None
     return {
         "verified": True,
         "product_id": data.get("productId") or purchased_id,
         "transaction_id": data.get("orderId"),
         "environment": "play",
+        "external_account_id": account_id,
+        # 필드가 없으면 승인 상태를 모르므로 승인하지 않는다(이미 끝난 결제를 다시 승인하지 않는다).
+        "acknowledge_required": int(data.get("acknowledgementState", 1)) == 0,
     }
+
+
+def acknowledge_purchase(receipt: str, product_id: str | None = None) -> bool:
+    """Play 구매를 승인한다(계정에 적용한 뒤 결제 API가 부른다)."""
+    return acknowledge_product_purchase(product_id or billing.AD_FREE_PRODUCT_ID, (receipt or "").strip())
 
 
 def install() -> bool:
@@ -190,4 +218,6 @@ def install() -> bool:
     if not configured():
         return False
     billing.set_receipt_verifier("google", verify_purchase)
+    # 승인은 검증과 분리한다: 적용하지 못한 결제를 승인하면 다른 계정이 영영 받지 못한다.
+    billing.set_purchase_acknowledger("google", acknowledge_purchase if acknowledge_enabled() else None)
     return True

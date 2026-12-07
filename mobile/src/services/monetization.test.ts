@@ -72,6 +72,8 @@ test('requestAdFreePurchase: 영수증을 서버로 보내고 결과를 그대�
     provider: 'apple',
     receipt: 'receipt-123',
     product_id: AD_FREE_PRODUCT_ID,
+    // 자동 경로(결제 시트·늦은 결제)는 복원 요청이 아니다(7차 점검).
+    restore: false,
   });
 });
 

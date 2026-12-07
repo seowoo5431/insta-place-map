@@ -620,6 +620,8 @@ export interface AdFreeVerifyResponse {
   mode: 'test' | 'store';
   provider: string;
   product_id: string;
+  /** Google Play 거래를 계정에 적용한 뒤 승인했는지(승인 불필요·미승인이면 null). */
+  acknowledged?: boolean | null;
   user: AuthUser;
   message: string;
 }
