@@ -301,7 +301,7 @@ export function AccountScreen({
                 <View style={styles.row}>
                   <Ionicons name={theme.scheme === 'dark' ? 'moon' : 'sunny-outline'} size={19} color={colors.inkSoft} />
                   <Text style={styles.rowTitle}>화면 밝기</Text>
-                  <Text style={styles.rowValue}>{THEME_MODE_OPTIONS.find((option) => option.value === theme.mode)?.label ?? '자동'}</Text>
+                  <Text style={styles.rowValue}>{THEME_MODE_OPTIONS.find((option) => option.value === theme.mode)?.label ?? '밝게'}</Text>
                 </View>
                 <View style={styles.themeRow} accessibilityRole="radiogroup" accessibilityLabel="화면 밝기 고르기">
                   {THEME_MODE_OPTIONS.map((option) => {

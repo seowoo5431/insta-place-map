@@ -49,7 +49,7 @@ export const THEME_MODE_OPTIONS: { value: ThemeMode; label: string; description:
 ];
 
 export function themeModeLabel(mode: ThemeMode): string {
-  return THEME_MODE_OPTIONS.find((option) => option.value === mode)?.label ?? '자동';
+  return THEME_MODE_OPTIONS.find((option) => option.value === mode)?.label ?? '밝게';
 }
 
 /** 저장된 설정을 읽는다. 실패하면 기본값. */
