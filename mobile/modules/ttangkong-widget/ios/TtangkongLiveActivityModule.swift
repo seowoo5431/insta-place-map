@@ -14,12 +14,12 @@ import Foundation
  * 문자열로 돌려주고, 앱은 그 값에 맞는 안내만 보여 준다.
  *   started | already | ios_too_old | disabled | unavailable | invalid
  *
- * 빌드 메모(2026-12-07): ActivityKit 의 `request/update/end` 는 async 라서 예전에는 async 클로저
- * (`AsyncFunction("start") { (json: String) async ... }`)로 감쌌는데, Xcode 26.6 + expo-modules-core
- * 58.2.0 에서 그 오버로드가 고르이지 않고 `OptimizedFunctionDescriptor` 오버로드로 풀려
+ * 빌드 메모(2026-12-07): Expo SDK 58 의 `AsyncFunction("start") { ... }` 클로저 DSL 은 이 프로젝트에서
+ * 컴파일되지 않았다(TestFlight 실행 47751848049·47752793773·47753497874, 항상
  * "trailing closure passed to parameter of type 'OptimizedFunctionDescriptor' that does not accept a
- * closure" 로 **빌드가 실패**했다(TestFlight 실행 47751848049). 이제는 Promise 를 마지막 인자로 받는
- * (동기) 클로저 안에서 `Task` 로 await 한다 — Expo 모듈들이 널리 쓰는 방식이라 오버로드가 확실하다.
+ * closure"). 그래서 SDK 58 의 2.0 방식인 `@ExpoModule` + `@JS` 로 옮겼다 — 이 매크로는 `Function(...)`
+ * DSL 을 거치지 않고 JSI 에 직접 바인딩하므로 위 문제를 피한다. JS 쪽 이름과 Promise 동작은 그대로다
+ * (`async` 함수는 JS 에서 Promise 로 보인다).
  */
 struct TtangkongActivityAttributes: ActivityAttributes {
   public struct ContentState: Codable, Hashable {
@@ -40,86 +40,67 @@ private struct TtangkongActivityPlan: Decodable {
   let deepLink: String
 }
 
-public class TtangkongLiveActivityModule: Module {
-  public func definition() -> ModuleDefinition {
-    Name("TtangkongLiveActivity")
-
-    AsyncFunction("start") { (json: String, promise: Promise) in
-      Task {
-        guard #available(iOS 16.2, *) else {
-          promise.resolve("ios_too_old")
-          return
-        }
-        guard let plan = try? JSONDecoder().decode(TtangkongActivityPlan.self, from: Data(json.utf8)) else {
-          promise.resolve("invalid")
-          return
-        }
-        guard ActivityAuthorizationInfo().areActivitiesEnabled else {
-          promise.resolve("disabled")
-          return
-        }
-        // 이미 떠 있는 카드가 있으면 새로 만들지 않고 내용만 바꾼다(중복 카드 방지).
-        for activity in Activity<TtangkongActivityAttributes>.activities {
-          await activity.update(
-            ActivityContent(
-              state: .init(subtitle: plan.subtitle, detail: plan.detail),
-              staleDate: nil
-            )
-          )
-          promise.resolve("already")
-          return
-        }
-        do {
-          _ = try Activity.request(
-            attributes: .init(kind: plan.kind, title: plan.title, deepLink: plan.deepLink),
-            content: .init(
-              state: .init(subtitle: plan.subtitle, detail: plan.detail),
-              staleDate: nil
-            )
-          )
-          promise.resolve("started")
-        } catch {
-          // 위젯 확장이 없는 빌드 등에서 실제로 실패한다. 앱이 거짓 성공을 안내하지 않게 그대로 알린다.
-          promise.resolve("unavailable")
-        }
-      }
+@ExpoModule("TtangkongLiveActivity")
+public final class TtangkongLiveActivityModule: Module {
+  /// 카드를 띄운다(이미 떠 있으면 내용만 바꾼다). JS: `start(json) → Promise<string>`.
+  @JS
+  func start(json: String) async -> String {
+    guard #available(iOS 16.2, *) else { return "ios_too_old" }
+    guard let plan = try? JSONDecoder().decode(TtangkongActivityPlan.self, from: Data(json.utf8)) else {
+      return "invalid"
     }
-
-    AsyncFunction("update") { (json: String, promise: Promise) in
-      Task {
-        guard #available(iOS 16.2, *) else {
-          promise.resolve("ios_too_old")
-          return
-        }
-        guard let plan = try? JSONDecoder().decode(TtangkongActivityPlan.self, from: Data(json.utf8)) else {
-          promise.resolve("invalid")
-          return
-        }
-        var updated = 0
-        for activity in Activity<TtangkongActivityAttributes>.activities {
-          await activity.update(
-            ActivityContent(
-              state: .init(subtitle: plan.subtitle, detail: plan.detail),
-              staleDate: nil
-            )
-          )
-          updated += 1
-        }
-        promise.resolve(updated > 0 ? "started" : "unavailable")
-      }
+    guard ActivityAuthorizationInfo().areActivitiesEnabled else { return "disabled" }
+    // 이미 떠 있는 카드가 있으면 새로 만들지 않고 내용만 바꾼다(중복 카드 방지).
+    for activity in Activity<TtangkongActivityAttributes>.activities {
+      await activity.update(
+        ActivityContent(
+          state: .init(subtitle: plan.subtitle, detail: plan.detail),
+          staleDate: nil
+        )
+      )
+      return "already"
     }
+    do {
+      _ = try Activity.request(
+        attributes: .init(kind: plan.kind, title: plan.title, deepLink: plan.deepLink),
+        content: .init(
+          state: .init(subtitle: plan.subtitle, detail: plan.detail),
+          staleDate: nil
+        )
+      )
+      return "started"
+    } catch {
+      // 위젯 확장이 없는 빌드 등에서 실제로 실패한다. 앱이 거짓 성공을 안내하지 않게 그대로 알린다.
+      return "unavailable"
+    }
+  }
 
-    AsyncFunction("end") { (promise: Promise) in
-      Task {
-        guard #available(iOS 16.2, *) else {
-          promise.resolve()
-          return
-        }
-        for activity in Activity<TtangkongActivityAttributes>.activities {
-          await activity.end(nil, dismissalPolicy: .immediate)
-        }
-        promise.resolve()
-      }
+  /// 떠 있는 카드의 내용만 바꾼다. JS: `update(json) → Promise<string>`.
+  @JS
+  func update(json: String) async -> String {
+    guard #available(iOS 16.2, *) else { return "ios_too_old" }
+    guard let plan = try? JSONDecoder().decode(TtangkongActivityPlan.self, from: Data(json.utf8)) else {
+      return "invalid"
+    }
+    var updated = 0
+    for activity in Activity<TtangkongActivityAttributes>.activities {
+      await activity.update(
+        ActivityContent(
+          state: .init(subtitle: plan.subtitle, detail: plan.detail),
+          staleDate: nil
+        )
+      )
+      updated += 1
+    }
+    return updated > 0 ? "started" : "unavailable"
+  }
+
+  /// 떠 있는 카드를 모두 끝낸다. JS: `end() → Promise<void>`.
+  @JS
+  func end() async {
+    guard #available(iOS 16.2, *) else { return }
+    for activity in Activity<TtangkongActivityAttributes>.activities {
+      await activity.end(nil, dismissalPolicy: .immediate)
     }
   }
 }

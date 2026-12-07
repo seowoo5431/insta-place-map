@@ -11,14 +11,11 @@ Pod::Spec.new do |s|
   s.author         = package['author']
   s.homepage       = package['homepage']
   s.platforms      = { :ios => '16.4' }
-  # ExpoModulesCore 58 은 Swift 6 모드(-swift-version 6)로 미리 빌드한 XCFramework 로 배포된다.
-  # 이 모듈을 5.9 모드로 컴파일하면 AnyArgument(~Copyable 프로토콜)를 제약으로 쓰는
-  # AsyncFunction/Function 클로저 오버로드가 모두 탈락하고, 남은
-  # `AsyncFunction(_:_: OptimizedFunctionDescriptor)` 오버로드가 선택돼
-  # "trailing closure passed to parameter of type 'OptimizedFunctionDescriptor' that does not
-  # accept a closure" 로 빌드가 실패한다(TestFlight 실행 47751848049·47752793773).
-  # 그래서 코어와 같은 6.0 으로 맞춘다.
-  s.swift_version  = '6.0'
+  # Expo SDK 58 에서는 `AsyncFunction("이름") { ... }` 클로저 DSL 이 이 타깃에서 컴파일되지 않는다
+  # ("trailing closure passed to parameter of type 'OptimizedFunctionDescriptor' ...", TestFlight
+  # 실행 47751848049·47752793773·47753497874). 두 모듈은 SDK 58 의 2.0 방식(`@ExpoModule` + `@JS`)
+  # 으로 옮겼고, 그 코드는 5.9 모드(앱의 다른 Pod 와 동일)에서 컴파일된다.
+  s.swift_version  = '5.9'
   s.source         = { git: 'https://github.com/seowoo5431/insta-place-map.git' }
   s.static_framework = true
 
