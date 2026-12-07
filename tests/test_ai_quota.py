@@ -388,7 +388,8 @@ def test_play_store_verifier_rejects_pending_or_missing(monkeypatch):
     assert play_store.verify_purchase("play-token")["verified"] is False
 
 
-def test_play_store_acknowledges_unacknowledged_purchase(monkeypatch):
+def test_play_store_verify_defers_acknowledge_until_applied(monkeypatch):
+    """검증은 조회만 하고, 승인은 계정에 적용한 뒤에 한다(7차 점검)."""
     from app.services import play_store
 
     acked: list[tuple[str, str]] = []
@@ -398,7 +399,12 @@ def test_play_store_acknowledges_unacknowledged_purchase(monkeypatch):
         lambda product_id, token: {"purchaseState": 0, "productId": billing.AD_FREE_PRODUCT_ID, "acknowledgementState": 0},
     )
     monkeypatch.setattr(play_store, "acknowledge_product_purchase", lambda product_id, token: acked.append((product_id, token)) or True)
-    assert play_store.verify_purchase("play-token")["verified"] is True
+    verified = play_store.verify_purchase("play-token")
+    assert verified["verified"] is True
+    assert verified["acknowledge_required"] is True
+    assert acked == [], "검증 단계에서 승인하면 다른 계정 결제를 적용하지 못하게 된다"
+    # 계정에 적용한 뒤 부르는 승인 훅.
+    assert play_store.acknowledge_purchase("play-token", billing.AD_FREE_PRODUCT_ID) is True
     assert acked == [(billing.AD_FREE_PRODUCT_ID, "play-token")]
 
 

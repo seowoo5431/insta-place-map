@@ -1806,8 +1806,10 @@ def create_ios_share(payload: PlaceAnalysisJobCreate, credentials: Annotated[HTT
     _require_safe_url(payload.url)
     prefix = 'iospush' if claims.get('push') else 'iosshare'
     key = f"{prefix}_{payload.idempotency_key}"
+    # iOS 공유는 **항상 수동 저장**이다(7차 점검). 장소를 확실히 찾았더라도 공유 시트에서
+    # '저장'을 누르기 전에는 핀이 생기면 안 된다(공유만 하고 지나가는 링크가 지도를 덮지 않게).
     job, duplicate = place_analysis_jobs.create(
-        owner, payload.url, payload.text, key, folder_id=payload.folder_id,
+        owner, payload.url, payload.text, key, manual_save=True, folder_id=payload.folder_id,
     )
     if push_token := claims.get("push"):
         analysis_push.enqueue(job["id"], key, push_token)
@@ -2530,10 +2532,14 @@ def verify_ad_free_purchase(
 
     - 검증 전에는 `ad_free`가 바뀌지 않는다. 실패는 400/503으로 돌려준다.
     - 검증 성공 뒤 같은 요청을 다시 보내도 결과는 같다(멱등).
-    - 영수증에 `appAccountToken`이 있으면 이 계정의 값과 같은지 본다. 다르면 결제를 시작한
-      계정의 결제이므로 409 `account_token_mismatch`로 거절한다(다른 계정에 혜택이 붙지 않는다).
-    - `appAccountToken`이 없는 예전 결제는 이 사람이 직접 '구매 복원'을 눌렀을 때만
-      (앱이 자동으로 붙이지 않고) 이 경로로 와서 적용된다.
+    - 영수증에 `appAccountToken`이 있으면(Apple) 이 계정의 값과 같은지 본다. 다르면 결제를
+      시작한 계정의 결제이므로 409 `account_token_mismatch`로 거절한다(다른 계정에 혜택이 붙지 않는다).
+    - Google Play 결제는 구매 토큰에 계정 값이 없으므로, Play가 돌려준 `obfuscatedExternalAccountId`
+      가 이 계정의 값과 같을 때만 적용한다(앱이 결제를 시작할 때 그 값을 넣는다).
+    - 계정 식별값이 없는 예전 결제는 자동 적용하지 않는다. 사용자가 직접 '구매 복원'을 누른
+      요청(`restore=true`)에서만 적용한다.
+    - 적용한 **뒤에** Google Play 거래를 승인(acknowledge)한다. 적용하지 못한 결제는 승인하지 않아
+      그 계정으로 로그인했을 때 다시 받을 수 있다.
     """
     user = require_user(ctx)
     try:
@@ -2553,6 +2559,23 @@ def verify_ad_free_purchase(
             "account_token_mismatch",
             "다른 계정에서 시작한 결제예요. 결제를 시작한 계정으로 로그인하면 그 계정에 적용할 수 있어요.",
         )
+    # Google Play: 구매 토큰에는 계정 값이 없어 Play가 돌려준 obfuscatedExternalAccountId 로 대조한다.
+    if payload.provider == "google":
+        purchase_account = verified.get("external_account_id")
+        if purchase_account:
+            if db.app_account_token(user["id"]) != purchase_account:
+                raise api_error(
+                    409,
+                    "account_token_mismatch",
+                    "다른 계정에서 시작한 결제예요. 결제를 시작한 계정으로 로그인하면 그 계정에 적용할 수 있어요.",
+                )
+        elif not payload.restore:
+            # 계정을 알 수 없는 예전 결제: 자동으로 붙이지 않고 직접 '구매 복원'만 받는다.
+            raise api_error(
+                409,
+                "account_id_missing",
+                "이 결제는 어느 계정의 것인지 확인할 수 없어요. '구매 복원'을 눌러 적용해 주세요.",
+            )
     # 같은 영수증을 다른 계정에 다시 붙이지 못하게 거래 id를 한 계정에 묶는다(같은 계정 재시도는 통과).
     transaction_id = verified.get("transaction_id")
     if transaction_id and payload.provider in {"apple", "google"}:
@@ -2568,12 +2591,20 @@ def verify_ad_free_purchase(
     updated = db.set_ad_free(user["id"], True)
     if updated is None:
         raise api_error(401, "unauthorized", "계정을 찾을 수 없어요. 다시 로그인해 주세요.")
+    # 계정에 적용한 **뒤**에 스토어 거래를 승인한다(Google Play). 적용하지 못한 결제는 위에서
+    # 거절되어 승인되지 않으므로, 그 계정으로 로그인하면 같은 결제를 다시 받을 수 있다.
+    acknowledged = (
+        billing.acknowledge_purchase(payload.provider, payload.receipt, verified.get("product_id"))
+        if verified.get("acknowledge_required")
+        else None
+    )
     return {
         "ad_free": updated["ad_free"],
         "verified": True,
         "mode": verified["mode"],
         "provider": verified["provider"],
         "product_id": verified["product_id"],
+        "acknowledged": acknowledged,
         "user": updated,
         "message": "광고 제거를 적용했어요. 이제 광고 없이 써요.",
     }
