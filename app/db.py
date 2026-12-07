@@ -512,7 +512,6 @@ CREATE TABLE IF NOT EXISTS place_photos (
     created_at  TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_photos_place ON place_photos(place_id, created_at);
-CREATE INDEX IF NOT EXISTS idx_photos_kind ON place_photos(place_id, kind, created_at);
 
 CREATE TABLE IF NOT EXISTS pin_likes (
     collection_slug TEXT NOT NULL,
@@ -930,6 +929,8 @@ def _migrate(conn: Connection) -> None:
         for column, ddl in PHOTO_COLUMN_MIGRATIONS.items():
             if column not in existing_photos:
                 conn.execute(f"ALTER TABLE place_photos ADD COLUMN {column} {ddl[conn.dialect]}")
+        # kind 컬럼을 쓰는 인덱스는 컬럼 마이그레이션 **뒤에** 만든다(기존 DB에서 실패하지 않게).
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_photos_kind ON place_photos(place_id, kind, created_at)")
 
     existing_parties = _existing_columns(conn, "parties")
     if existing_parties is not None:
