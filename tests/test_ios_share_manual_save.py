@@ -1,0 +1,161 @@
+"""아이폰 공유는 '저장'을 누르기 전에 핀을 만들지 않는다(7차 점검).
+
+공유 시트로 링크를 보내면 서버가 장소를 분석한다. 장소를 **확실히** 찾았더라도 공유만 하고
+지나가는 링크가 지도를 덮으면 안 되므로, iOS 공유 접수는 항상 수동 저장(`manual_save=True`)이고
+앱이 큐를 다시 보낼 때도 같은 규칙을 지킨다.
+
+검증(브리프의 시나리오): 확실한 장소를 찾은 뒤에도 핀 0개 → '저장'을 누르면 1개 →
+공유할 때 고른 폴더에 표시된다.
+"""
+
+from __future__ import annotations
+
+LINK = "https://www.instagram.com/p/Cp3anutManual/"
+
+
+def _auth(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _extension_headers(client, login) -> dict[str, str]:
+    session = login()
+    credential = client.post(
+        "/api/place-analysis-jobs/ios-share/registration",
+        headers=_auth(session["access_token"]),
+        json={"push_token": None},
+    ).json()["credential"]
+    return {"Authorization": f"Bearer {credential}"}
+
+
+def _confident_extract(monkeypatch):
+    """지도에서 확실히 확인된 장소(자동 저장 조건을 모두 갖춘 결과)를 돌려주는 추출기."""
+    from app.services import place_analysis_jobs
+
+    def extract(*, url, text, **options):
+        return {
+            "draft": {
+                "name": "성심당 본점",
+                "address": "대전 중구 대종로480번길 15",
+                "region": "대전 중구",
+                "category": "카페",
+                "lat": 36.327, "lng": 127.427,
+                "coord_accuracy": "exact",
+                "provider_place_id": "naver:1234",
+                "source_url": url,
+            },
+            "signals": {"auto_save_match": True, "multiple_addresses": False},
+            "candidates": [],
+            "seek_text": False,
+        }
+
+    monkeypatch.setattr(place_analysis_jobs.extractor, "extract_place", extract)
+
+
+def _places(client, headers) -> dict:
+    return client.get("/api/places", headers=headers).json()
+
+
+def test_ios_share_waits_for_save_even_when_the_place_is_certain(client, login, monkeypatch):
+    from app.services import place_analysis_jobs
+
+    session = login()
+    headers = _auth(session["access_token"])
+    extension = _extension_headers(client, lambda: session)
+    folder = client.post("/api/folders", headers=headers, json={"title": "대전", "color": "rose"}).json()
+    _confident_extract(monkeypatch)
+
+    # 공유 시트가 접수한다(폴더까지 고른 상태, 앱이 보내는 manual_save=false 는 무시된다).
+    created = client.post(
+        "/api/place-analysis-jobs/ios-share",
+        headers=extension,
+        json={"url": LINK, "idempotency_key": "manual-1", "folder_id": folder["id"], "manual_save": False},
+    )
+    assert created.status_code == 202, created.text
+    job_id = created.json()["job_id"]
+
+    # 분석을 끝까지 돌린다: 확실한 장소를 찾았지만 핀은 아직 0개다.
+    assert place_analysis_jobs._run_job(job_id)
+    job = client.get(f"/api/place-analysis-jobs/{job_id}", headers=headers).json()["job"]
+    assert job["status"] == "succeeded"
+    assert job["saved_place_id"] is None
+    assert "auto_save" not in (job["result"] or {})
+    assert job["result"]["draft"]["coord_accuracy"] == "exact", "확실한 장소였는데도 자동 저장하지 않는다"
+    assert _places(client, headers)["total"] == 0, "저장을 누르기 전에는 핀이 0개"
+    assert client.get(f"/api/folders/{folder['id']}", headers=headers).json()["place_ids"] == []
+
+    # '저장'을 누르면 핀 1개, 고른 폴더에 담긴다.
+    saved = client.post(
+        f"/api/place-analysis-jobs/{job_id}/save",
+        headers=headers,
+        json={
+            "name": "성심당 본점", "address": "대전 중구 대종로480번길 15", "region": "대전 중구",
+            "category": "카페", "lat": 36.327, "lng": 127.427, "coord_accuracy": "exact",
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    body = saved.json()
+    assert body["created"] is True
+    assert body["folder"]["id"] == folder["id"]
+    places = _places(client, headers)
+    assert places["total"] == 1
+    assert places["items"][0]["id"] == body["place"]["id"]
+    folder_after = client.get(f"/api/folders/{folder['id']}", headers=headers).json()
+    assert folder_after["place_ids"] == [body["place"]["id"]]
+
+
+def test_app_resend_of_share_queue_keeps_manual_save(client, login, monkeypatch):
+    """앱이 공유 큐를 다시 보내도(manual_save=true) 확실한 장소를 자동 저장하지 않는다."""
+    from app.services import place_analysis_jobs
+
+    session = login()
+    headers = _auth(session["access_token"])
+    extension = _extension_headers(client, lambda: session)
+    _confident_extract(monkeypatch)
+
+    first = client.post(
+        "/api/place-analysis-jobs/ios-share",
+        headers=extension,
+        json={"url": LINK, "idempotency_key": "queue-1"},
+    )
+    assert first.status_code == 202, first.text
+    job_id = first.json()["job_id"]
+
+    # 확장이 접수한 뒤 앱이 같은 링크를 큐에서 다시 보낸다(App.tsx 의 재전송 경로).
+    resent = client.post(
+        "/api/place-analysis-jobs",
+        headers=headers,
+        json={"url": LINK, "text": None, "idempotency_key": "queue-1", "manual_save": True},
+    )
+    assert resent.status_code == 200, resent.text
+    assert resent.json()["duplicate"] is True
+    assert resent.json()["job"]["id"] == job_id
+
+    assert place_analysis_jobs._run_job(job_id)
+    job = client.get(f"/api/place-analysis-jobs/{job_id}", headers=headers).json()["job"]
+    assert job["saved_place_id"] is None
+    assert _places(client, headers)["total"] == 0
+
+
+def test_app_resend_upgrades_a_job_created_without_manual_save(client, login, monkeypatch):
+    """앱이 보낸 manual_save=true 는 이미 접수된 작업에도 적용된다(자동 저장을 막는다)."""
+    from app.services import place_analysis_jobs
+
+    session = login()
+    headers = _auth(session["access_token"])
+    _confident_extract(monkeypatch)
+
+    created = client.post(
+        "/api/place-analysis-jobs",
+        headers=headers,
+        json={"url": LINK, "idempotency_key": "upgrade-1"},
+    )
+    job_id = created.json()["job"]["id"]
+    client.post(
+        "/api/place-analysis-jobs",
+        headers=headers,
+        json={"url": LINK, "text": None, "idempotency_key": "upgrade-1", "manual_save": True},
+    )
+    assert place_analysis_jobs._run_job(job_id)
+    job = client.get(f"/api/place-analysis-jobs/{job_id}", headers=headers).json()["job"]
+    assert job["saved_place_id"] is None
+    assert _places(client, headers)["total"] == 0

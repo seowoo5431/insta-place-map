@@ -511,6 +511,7 @@ curl "http://127.0.0.1:8000/api/recommendations?mood=sweet&limit=2"
 
 - `POST /api/place-analysis-jobs/ios-share/registration`은 로그인된 iOS 앱에서 `{"push_token": "ExpoPushToken[…]"}` 또는 `{"push_token": null}`을 받고 `{"credential": "…"}`을 돌려준다. 공유 전용 토큰은 30일 동안 유효하고 일반 API에서는 사용할 수 없다.
 - `POST /api/place-analysis-jobs/ios-share`는 공유 전용 Bearer 토큰과 `url`, `text`, `idempotency_key`를 받는다. 신규 접수는 202, 중복은 200이고 본문은 `{"job_id": "paj_…"}`이다. 알림은 기기의 Expo 토큰이 있을 때 대기열에 기록되며, 저장 여부에 따라 다른 문구를 보낸다. 알림에는 공유 문구와 장소명이 들어가지 않는다.
+  - iOS 공유 접수는 **항상 수동 저장**이다(`manual_save: true` 고정). 장소를 확실히 찾았어도 공유 시트에서 '저장'을 누르기 전에는 핀이 생기지 않고, 앱이 큐를 다시 보낼 때도 `manual_save: true`를 보낸다.
 
 - `result.signals.location_review_reason`은 게시물 주소나 동네가 지도 검색과 충돌하면 `address_conflict`, 지도 장소 ID가 충돌하면 `map_conflict`, 이름이 비슷한 지도 후보가 여러 곳이면 `multiple_matches`다. 분석 작업은 이 경우와 게시물 주소가 여럿인 경우를 `seek_text: true`로 남겨 직접 확인한다.
 
@@ -1017,16 +1018,22 @@ curl "http://127.0.0.1:8000/api/places/nearby?lat=37.5445&lng=127.0557&radius_m=
 
 - 앱은 광고 제거를 살 때 이 값을 StoreKit 구매 요청의 `appAccountToken`으로 넣는다.
   Apple이 서명한 거래에 그 값이 남아, 계정을 바꿔도 다른 계정이 그 결제의 혜택을 받지 않는다.
-- 아래 `POST /api/billing/ad-free/verify`는 영수증의 `appAccountToken`이 이 계정 값과 다르면
-  `409 account_token_mismatch`로 거절한다(거래도 그 계정에 묶지 않는다).
+- Google Play 결제도 같은 값을 `obfuscatedAccountId`로 넣는다(BillingFlowParams). Play는 조회 결과의
+  `obfuscatedExternalAccountId`로 돌려주고, 서버가 그것을 이 값과 대조한다(Play 구매 토큰 자체에는 값이 없다).
+- 아래 `POST /api/billing/ad-free/verify`는 영수증의 `appAccountToken`(Apple)이나
+  `obfuscatedExternalAccountId`(Google)가 이 계정 값과 다르면 `409 account_token_mismatch`로
+  거절한다(거래도 그 계정에 묶지 않는다).
 
 ### `POST /api/billing/ad-free/verify`
 
 광고 제거 1회 결제(4,900원) 영수증을 검증하고 계정의 `ad_free`를 켠다. **토큰 필수**.
 
 ```json
-{ "provider": "apple", "receipt": "<App Store 영수증>", "product_id": "com.seowoo.pinmap.ad_free" }
+{ "provider": "apple", "receipt": "<App Store 영수증>", "product_id": "com.seowoo.pinmap.ad_free", "restore": false }
 ```
+
+`restore: true`는 사용자가 직접 **구매 복원**을 누른 요청이다. 계정 식별값이 없는 예전 Google Play
+결제는 이 요청에서만 적용된다(자동 적용 금지).
 
 ```json
 {
@@ -1035,6 +1042,7 @@ curl "http://127.0.0.1:8000/api/places/nearby?lat=37.5445&lng=127.0557&radius_m=
   "mode": "store",
   "provider": "apple",
   "product_id": "com.seowoo.pinmap.ad_free",
+  "acknowledged": null,
   "user": { "id": "us_1a2b3c4d5e", "ad_free": true, "…": "…" },
   "message": "광고 제거를 적용했어요. 이제 광고 없이 써요."
 }
@@ -1047,11 +1055,15 @@ curl "http://127.0.0.1:8000/api/places/nearby?lat=37.5445&lng=127.0557&radius_m=
 | 테스트 결제가 꺼져 있는데 `provider: test` | `403 test_mode_disabled` |
 | 스토어 검증기 미연결 | `503 receipt_verifier_unavailable` |
 | 위조·다른 상품 영수증 | `400 invalid_receipt` / `400 wrong_product` |
-| 다른 계정에서 시작한 결제(`appAccountToken` 불일치) | `409 account_token_mismatch` |
+| 다른 계정에서 시작한 결제(`appAccountToken`·`obfuscatedExternalAccountId` 불일치) | `409 account_token_mismatch` |
+| 계정 식별값이 없는 Play 결제를 자동 경로로 보냄(`restore` 없음) | `409 account_id_missing` |
 | 같은 영수증을 다른 계정이 먼저 사용 | `409 receipt_already_used` |
 | 빈 영수증 | `422 invalid_request` |
 
 - 검증 실패 시 `ad_free`는 **바뀌지 않는다**. 성공한 뒤 같은 요청을 다시 보내도 결과가 같다(멱등).
+- Google Play 거래는 이 계정에 적용한 **뒤** 승인(acknowledge)한다. 적용하지 못해 거절된 결제는
+  승인하지 않으므로 그 계정으로 로그인했을 때 다시 받을 수 있다. 응답의 `acknowledged`는 승인 여부다
+  (Apple·이미 승인된 거래는 `null`).
 - `GET /api/auth/me`의 `user.ad_free`로 상태를 확인하고, 앱은 이 값이 `true`이면 광고 슬롯을 그리지 않는다.
 - 실제 스토어 검증은 `app/services/billing.py`의 `set_receipt_verifier(provider, fn)`에 연결한다.
   운영 배포에서는 `PINMAP_BILLING_TEST_MODE=false`를 명시한다. Apple 쪽 검증기는

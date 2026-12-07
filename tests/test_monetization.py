@@ -329,13 +329,21 @@ def test_verify_ad_free_without_store_verifier_returns_503(client, login, monkey
 def test_store_verifier_hook_marks_ad_free(client, login, monkeypatch):
     monkeypatch.setenv("PINMAP_BILLING_TEST_MODE", "false")
     seen: list[tuple[str, str | None]] = []
+    session = login()
+    headers = _auth_headers(session)
+    account_id = client.get("/api/billing/app-account-token", headers=headers).json()["app_account_token"]
 
     def verifier(receipt: str, product_id: str | None) -> dict:
         seen.append((receipt, product_id))
-        return {"verified": True, "product_id": billing.AD_FREE_PRODUCT_ID, "transaction_id": "tx_1"}
+        # Play 는 결제를 시작할 때 넣은 obfuscatedAccountId 를 이 이름으로 돌려준다.
+        return {
+            "verified": True,
+            "product_id": billing.AD_FREE_PRODUCT_ID,
+            "transaction_id": "tx_1",
+            "external_account_id": account_id,
+        }
 
     billing.set_receipt_verifier("google", verifier)
-    headers = _auth_headers(login())
     response = client.post(
         "/api/billing/ad-free/verify",
         json={"provider": "google", "receipt": "play-receipt", "product_id": billing.AD_FREE_PRODUCT_ID},
@@ -345,6 +353,26 @@ def test_store_verifier_hook_marks_ad_free(client, login, monkeypatch):
     assert response.json()["mode"] == "store"
     assert response.json()["provider"] == "google"
     assert seen == [("play-receipt", billing.AD_FREE_PRODUCT_ID)]
+    assert client.get("/api/auth/me", headers=headers).json()["user"]["ad_free"] is True
+
+
+def test_google_purchase_without_account_id_needs_restore(client, login, monkeypatch):
+    """계정 식별값이 없는 Play 결제는 '구매 복원'(restore=true)에서만 적용된다(7차)."""
+    monkeypatch.setenv("PINMAP_BILLING_TEST_MODE", "false")
+    billing.set_receipt_verifier(
+        "google",
+        lambda receipt, product_id: {"verified": True, "product_id": billing.AD_FREE_PRODUCT_ID, "transaction_id": "tx_old"},
+    )
+    headers = _auth_headers(login())
+    body = {"provider": "google", "receipt": "legacy-receipt", "product_id": billing.AD_FREE_PRODUCT_ID}
+
+    automatic = client.post("/api/billing/ad-free/verify", json=body, headers=headers)
+    assert automatic.status_code == 409
+    assert automatic.json()["error"]["code"] == "account_id_missing"
+    assert client.get("/api/auth/me", headers=headers).json()["user"]["ad_free"] is False
+
+    restored = client.post("/api/billing/ad-free/verify", json={**body, "restore": True}, headers=headers)
+    assert restored.status_code == 200, restored.text
     assert client.get("/api/auth/me", headers=headers).json()["user"]["ad_free"] is True
 
 

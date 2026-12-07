@@ -4,7 +4,11 @@
 
 앱은 App Store/Google Play에서 결제한 영수증을 서버로 보내고, 서버가 검증한 뒤에만
 `users.ad_free`를 켠다. 실제 스토어 검증은 키·시크릿이 필요하므로 여기서는 **훅**만 두고,
-운영 배포에서 `set_receipt_verifier()`로 연결한다(`app/services/app_store.py`가 Apple 쪽을 맡는다).
+운영 배포에서 `set_receipt_verifier()`로 연결한다(`app/services/app_store.py`가 Apple 쪽을,
+`app/services/play_store.py`가 Google 쪽을 맡는다).
+
+검증(조회)과 승인(acknowledge)은 따로 둔다. Google Play는 계정에 적용한 **뒤** 승인해야 하고,
+적용하지 못한 결제(다른 계정 것)는 승인하지 않아야 그 계정이 나중에 받을 수 있다.
 
 - `PINMAP_BILLING_TEST_MODE`: 개발용 테스트 결제. 값이 없으면 `PINMAP_AUTH_REQUIRED`가
   꺼진 로컬/체험 인스턴스에서만 켜진다(운영은 `true`/`false`를 명시한다).
@@ -51,6 +55,8 @@ KST = timezone(timedelta(hours=9))
 _TRUTHY = {"1", "true", "yes", "on"}
 
 ReceiptVerifier = Callable[[str, str | None], dict[str, Any]]
+# 구매 승인 훅 (영수증, 상품 ID) → 승인 성공 여부. Google Play만 쓴다.
+PurchaseAcknowledger = Callable[[str, str | None], bool]
 
 
 class BillingError(Exception):
@@ -305,6 +311,7 @@ def grant_rewarded_quota(user: dict[str, Any]) -> dict[str, Any]:
 # 광고 제거(1회 결제) 영수증 검증
 # --------------------------------------------------------------------------- #
 _VERIFIERS: dict[str, ReceiptVerifier] = {}
+_ACKNOWLEDGERS: dict[str, PurchaseAcknowledger] = {}
 
 
 def set_receipt_verifier(provider: str, verifier: ReceiptVerifier | None) -> None:
@@ -315,8 +322,32 @@ def set_receipt_verifier(provider: str, verifier: ReceiptVerifier | None) -> Non
         _VERIFIERS[provider] = verifier
 
 
+def set_purchase_acknowledger(provider: str, acknowledger: Callable[..., bool] | None) -> None:
+    """구매 승인 훅 연결(`None`이면 승인하지 않는다 — 예: `PINMAP_GOOGLE_PLAY_ACKNOWLEDGE=false`)."""
+    if acknowledger is None:
+        _ACKNOWLEDGERS.pop(provider, None)
+    else:
+        _ACKNOWLEDGERS[provider] = acknowledger
+
+
 def reset_receipt_verifiers() -> None:
     _VERIFIERS.clear()
+    _ACKNOWLEDGERS.clear()
+
+
+def acknowledge_purchase(provider: str, receipt: str, product_id: str | None = None) -> bool:
+    """계정에 적용한 결제를 스토어에 승인한다. 훅이 없거나 실패하면 False.
+
+    Google Play는 3일 안에 승인하지 않으면 자동 환불한다. 다만 **적용하지 못한 결제는
+    승인하지 않는다** — 승인하면 그 구매를 다른 계정이 다시 받을 수 없기 때문이다.
+    """
+    acknowledger = _ACKNOWLEDGERS.get(provider)
+    if acknowledger is None:
+        return False
+    try:
+        return bool(acknowledger(receipt, product_id))
+    except Exception:  # noqa: BLE001 - 승인 실패가 계정 적용을 뒤집지는 않는다.
+        return False
 
 
 def receipt_verifier_connected(provider: str) -> bool:
@@ -327,8 +358,11 @@ def verify_receipt(provider: str, receipt: str, product_id: str | None = None) -
     """영수증을 검증한다. 실패하면 `BillingError`를 던진다.
 
     반환: `{"verified": True, "mode": "test"|"store", "provider": ..., "product_id": ...,
-    "transaction_id": ..., "app_account_token": ...}`
+    "transaction_id": ..., "app_account_token": ..., "external_account_id": ...,
+    "acknowledge_required": bool}`
     `app_account_token`이 있으면 이 결제가 그 계정에 묶였다는 뜻이다(없으면 예전 결제).
+    `external_account_id`는 Google Play가 돌려준 `obfuscatedExternalAccountId`(결제를 시작한
+    계정의 app_account_token)이다. Apple은 영수증 안의 `appAccountToken`으로 대조한다.
     """
     code = (receipt or "").strip()
     if not code:
@@ -346,6 +380,8 @@ def verify_receipt(provider: str, receipt: str, product_id: str | None = None) -
             "product_id": product_id or AD_FREE_PRODUCT_ID,
             "transaction_id": None,
             "app_account_token": None,
+            "external_account_id": None,
+            "acknowledge_required": False,
         }
 
     verifier = _VERIFIERS.get(provider)
@@ -386,6 +422,10 @@ def verify_receipt(provider: str, receipt: str, product_id: str | None = None) -
         "app_account_token": (str(result.get("app_account_token") or "").strip().lower() or None)
         if result.get("app_account_token")
         else None,
+        "external_account_id": (str(result.get("external_account_id") or "").strip().lower() or None)
+        if result.get("external_account_id")
+        else None,
+        "acknowledge_required": bool(result.get("acknowledge_required")),
     }
 
 

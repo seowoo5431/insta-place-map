@@ -356,6 +356,9 @@ class AdFreeVerifyRequest(BaseModel):
     provider: Literal["apple", "google", "test"]
     receipt: str = Field(min_length=1, max_length=8192)
     product_id: str | None = Field(default=None, max_length=120)
+    # 사용자가 직접 '구매 복원'을 누른 요청인가. 계정 식별값이 없는 예전 결제(Google Play)는
+    # 이 요청에서만 적용된다(자동 적용 금지 — 7차 점검).
+    restore: bool = False
 
     @field_validator("receipt")
     @classmethod
