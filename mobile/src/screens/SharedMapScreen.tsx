@@ -1,15 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  ActivityIndicator,
-  RefreshControl,
-  Alert,
-  FlatList,
-  Image,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { ActivityIndicator, RefreshControl, Alert, FlatList, Image, StyleSheet, TextInput, View } from 'react-native';
+import { AppText as Text } from '../components/AppText';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -309,7 +300,7 @@ export function SharedMapScreen({ api, slug, viewerKey = null, onClose, onImport
         <PressableScale hitSlop={8} accessibilityRole="button" accessibilityLabel="닫기" onPress={onClose} style={styles.back}>
           <Ionicons name="chevron-back" size={24} color={colors.ink} />
         </PressableScale>
-        <Text style={styles.headerTitle}>공유된 땅콩 지도</Text>
+        <Text style={styles.headerTitle} kind="display">공유된 땅콩 지도</Text>
       </View>
 
       {loading ? (
@@ -623,7 +614,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   header: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingHorizontal: spacing.md },
   back: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
-  headerTitle: { ...typography.subtitle, color: colors.inkSoft },
+  headerTitle: { ...typography.title, color: colors.ink },
   followButton: {
     flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', marginTop: 8,
     backgroundColor: colors.surface, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 7,
@@ -646,7 +637,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  emptyTitle: { ...typography.title, color: colors.ink, textAlign: 'center' },
+  emptyTitle: { ...typography.subtitle, color: colors.ink, textAlign: 'center', fontWeight: '600' },
   emptyBody: { ...typography.small, color: colors.inkSoft, textAlign: 'center', lineHeight: 20 },
   emptyButton: {
     marginTop: spacing.md,

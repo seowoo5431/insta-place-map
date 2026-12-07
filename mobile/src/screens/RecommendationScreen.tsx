@@ -1,5 +1,6 @@
 import {  useCallback, useEffect, useState, useMemo } from 'react';
-import { FlatList, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { FlatList, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { AppText as Text } from '../components/AppText';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -65,7 +66,7 @@ export function RecommendationScreen({ api, meta, revision, onSelectPlace, adFre
       <View style={styles.header}>
         <View style={styles.headerTitleRow}>
           <ExploreBack onPress={onBack} />
-          <Text accessibilityRole="header" style={styles.title}>추천</Text>
+          <Text accessibilityRole="header" style={styles.title} kind="display">추천</Text>
         </View>
         <Text style={styles.subtitle}>기분만 고르면 돼요</Text>
       </View>
@@ -161,7 +162,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   header: { paddingHorizontal: spacing.screen, paddingTop: spacing.sm, paddingBottom: spacing.md, gap: 4 },
   headerTitleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  title: { ...typography.display, color: colors.ink },
+  title: { ...typography.title, color: colors.ink },
   subtitle: { ...typography.small, color: colors.inkSoft },
   chipRow: { gap: 6, paddingHorizontal: spacing.screen, paddingBottom: spacing.md },
   chip: {

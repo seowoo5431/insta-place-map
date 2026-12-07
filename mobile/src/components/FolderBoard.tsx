@@ -103,13 +103,13 @@ function FolderBoardTile({ card, index, baseUrl, aspect, onPress }: {
           <View style={styles.placeholder} accessibilityLabel={`${card.title} 사진 없음`}>
             <View style={styles.placeholderWash} />
             {card.emoji
-              ? <Text style={styles.placeholderEmoji} accessible={false}>{card.emoji}</Text>
+              ? <Text style={styles.placeholderEmoji} accessible={false} allowFontScaling={false}>{card.emoji}</Text>
               : <Ionicons name={card.bookmark ? 'bookmark' : 'folder-open-outline'} size={28} color={colors.inkFaint} />}
           </View>
         )}
         {card.emoji && layout !== 'empty' ? (
           <View style={styles.emojiBadge} pointerEvents="none">
-            <Text style={styles.emojiBadgeText}>{card.emoji}</Text>
+            <Text style={styles.emojiBadgeText} allowFontScaling={false}>{card.emoji}</Text>
           </View>
         ) : null}
       </View>

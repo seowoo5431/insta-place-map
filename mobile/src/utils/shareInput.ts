@@ -17,6 +17,22 @@ export function shareLocationReviewMessage(extract: Pick<ExtractResponse, 'draft
   return '정확한 가게 위치를 찾지 못했어요. 가게명이나 주소로 검색해 주세요.';
 }
 
+/**
+ * 추출된 이름을 믿고 검색어로 써도 되는지.
+ *
+ * 앱은 이름이 확실할 때만 "이름 + 동네"로 검색을 채우고, 아니면 주소(또는 빈 검색어)로 넘긴다.
+ * 예전에는 서버가 문장을 이름으로 채워 와도(`진짜 맛있었어요`) 그대로 검색해 엉뚱한 곳을 찾았다.
+ */
+export function isNameConfirmed(extract: (Pick<ExtractResponse, 'draft' | 'signals'> & {
+  needs_review?: string[] | null;
+}) | null): boolean {
+  if (!extract) return false;
+  const name = (extract.draft.name || '').trim();
+  if (!name || name === '이름 미확인') return false;
+  if ((extract.needs_review ?? []).includes('name')) return false;
+  return RECOVERY_NAME_SOURCES.has(extract.signals.name_source);
+}
+
 /** 실패한 초안은 검색에만 쓴다. 장소가 여럿이면 어느 주소인지 먼저 고르게 한다. */
 export function recoverySearchQuery(extract: (Pick<ExtractResponse, 'draft' | 'candidates'> & {
   signals: Pick<ExtractResponse['signals'], 'name_source' | 'multiple_addresses' | 'location_review_reason'>;

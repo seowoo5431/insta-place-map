@@ -320,8 +320,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   backdrop: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(17,20,24,0.32)' },
   sheet: {
     backgroundColor: colors.bg,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
+    borderTopLeftRadius: radius.xl,
+    borderTopRightRadius: radius.xl,
     paddingHorizontal: spacing.screen,
     paddingTop: spacing.sm,
     maxHeight: '88%',

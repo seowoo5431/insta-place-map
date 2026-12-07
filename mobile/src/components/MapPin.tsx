@@ -112,6 +112,7 @@ export function MapPin({
         <View style={[styles.capsule, active ? styles.capsuleActive : null]}>
           <Text
             style={[styles.capsuleText, active ? styles.capsuleTextActive : null]}
+            maxFontSizeMultiplier={1.2}
             numberOfLines={1}
             ellipsizeMode="tail"
           >

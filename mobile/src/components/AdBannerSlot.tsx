@@ -60,7 +60,9 @@ export function AdBannerSlot({ enabled, ready = false, adFree, onUpgrade }: AdBa
         <Text style={styles.cleanBody}>지금은 광고를 보여 주지 않아요</Text>
       </View>
       <PressableScale accessibilityRole="button" onPress={onUpgrade} style={styles.cleanButton}>
-        <Text style={styles.cleanButtonText}>평생 광고 제거 {AD_FREE_PRICE_LABEL}</Text>
+        <Text style={styles.cleanButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+          평생 광고 제거 {AD_FREE_PRICE_LABEL}
+        </Text>
       </PressableScale>
     </View>
   );
@@ -116,6 +118,9 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   cleanTitle: { ...typography.micro, color: colors.mint },
   cleanBody: { ...typography.small, color: colors.inkSoft, fontSize: 11.5 },
   cleanButton: {
+    // 큰 글씨에서도 줄어들 수 있게 한다(행 밖으로 밀리지 않게).
+    flexShrink: 1,
+    maxWidth: '52%',
     paddingHorizontal: spacing.sm,
     paddingVertical: 6,
     borderRadius: radius.pill,

@@ -1,5 +1,6 @@
 import {  useCallback, useEffect, useState, useMemo } from 'react';
-import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { AppText as Text } from '../components/AppText';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -48,13 +49,19 @@ export interface LoginScreenProps {
 
 type Busy = 'kakao' | 'naver' | 'apple' | 'google' | 'guest' | null;
 
+/**
+ * 브랜드 바탕(흰 구글·노란 카카오) 위 글자·아이콘 색.
+ * 테마 토큰(`colors.ink`)은 다크에서 흰색이라 노란/흰 바탕에서 사라진다(대비 1.1:1).
+ */
+const BRAND_ON_LIGHT = '#191F28';
+
 /** 버튼 안의 작은 브랜드 표시. 새 아이콘 패키지를 넣지 않고 기존 Ionicons·글자로만 그린다. */
 function ProviderMark({ provider }: { provider: 'kakao' | 'naver' | 'apple' | 'google' }) {
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   if (provider === 'apple') return <Ionicons name="logo-apple" size={19} color={colors.white} />;
-  if (provider === 'google') return <Ionicons name="logo-google" size={18} color={colors.ink} />;
-  if (provider === 'kakao') return <Ionicons name="chatbubble" size={17} color={colors.ink} />;
+  if (provider === 'google') return <Ionicons name="logo-google" size={18} color={BRAND_ON_LIGHT} />;
+  if (provider === 'kakao') return <Ionicons name="chatbubble" size={17} color={BRAND_ON_LIGHT} />;
   return (
     <View style={styles.naverMark}>
       <Text style={styles.naverMarkText}>N</Text>
@@ -349,7 +356,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   closeButton: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   hero: { alignItems: 'center', paddingTop: spacing.lg, paddingBottom: spacing.sm, gap: 4 },
   heroCompact: { paddingTop: spacing.xs },
-  title: { ...typography.display, fontSize: 32, color: colors.ink, letterSpacing: -1.4, marginTop: 2 },
+  title: { ...typography.display, fontSize: 32, lineHeight: 40, color: colors.ink, letterSpacing: -1.4, marginTop: 2 },
   tagline: {
     ...typography.subtitle,
     color: colors.ink,
@@ -379,7 +386,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     justifyContent: 'center',
     gap: spacing.sm,
   },
-  kakaoText: { ...typography.subtitle, fontSize: 16, color: colors.ink, fontWeight: '600' },
+  // 브랜드 바탕 위 글자는 테마와 무관한 고정 어두운 색(다크에서도 읽힌다).
+  kakaoText: { ...typography.subtitle, fontSize: 16, color: BRAND_ON_LIGHT, fontWeight: '600' },
   naverButton: {
     minHeight: 52,
     borderRadius: radius.pill,
@@ -420,7 +428,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     justifyContent: 'center',
     gap: spacing.sm,
   },
-  googleText: { ...typography.subtitle, fontSize: 16, color: colors.ink },
+  googleText: { ...typography.subtitle, fontSize: 16, color: BRAND_ON_LIGHT },
   pressed: { opacity: 0.85 },
   inactive: { opacity: 0.55 },
   errorBox: {

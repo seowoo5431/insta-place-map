@@ -233,9 +233,13 @@ def _verify_link_location(result: dict[str, Any]) -> None:
     if cited and not extractor.matches_place_address(cited, matched):
         result["signals"] = {**signals, "location_review_reason": "address_conflict"}
         return
-    if not cited and draft["region"] not in address:
-        result["signals"] = {**signals, "location_review_reason": "address_conflict"}
-        return
+    if not cited:
+        # 캡션에 주소가 없을 때, 동 이름(`성수동`)이 도로명 주소(`성수이로 78`)에 없다고
+        # 불일치로 보지 않는다. 지도 주소에서 읽은 동네 이름까지 함께 비교한다.
+        districts = {name for name, _score in geocode.find_districts(address)}
+        if draft["region"] not in address and draft["region"] not in districts:
+            result["signals"] = {**signals, "location_review_reason": "address_conflict"}
+            return
     key = ai_extractor.place_key(matched.get("place_url"))
     if draft.get("provider_place_id") and draft["provider_place_id"] != key:
         result["signals"] = {**signals, "location_review_reason": "map_conflict"}

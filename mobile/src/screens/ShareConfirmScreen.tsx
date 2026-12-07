@@ -1,15 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  useWindowDimensions,
-  View,
-  type ScrollViewInstance,
-} from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
+import { AppText as Text } from '../components/AppText';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useKeyboardHeight } from '../hooks/useKeyboardHeight';
@@ -48,6 +39,7 @@ import {
   draftFormChanged,
   formValuesFromDraft,
   formValuesForCandidate,
+  isNameConfirmed,
   recoverySearchQuery,
   shareLocationReviewMessage,
   singleLocatedCandidate,
@@ -276,7 +268,11 @@ export function ShareConfirmScreen({
     setEditReview(false);
     setFieldErrors({});
     const { name, region } = baseline;
-    setSearchQuery(failed ? recoverySearchQuery(state.extract) : [name === '이름 미확인' ? null : name, region].filter(Boolean).join(' '));
+    // 이름이 확실하지 않으면(문장·추측) 주소로 찾게 한다 — 서버가 준 이름을 그대로 검색하지 않는다.
+    const confidentName = isNameConfirmed(state.extract);
+    setSearchQuery(failed || !confidentName
+      ? recoverySearchQuery(state.extract)
+      : [name === '이름 미확인' ? null : name, region].filter(Boolean).join(' '));
     setSearchItems(null);
     setSearchMessage(null);
     setSavedPlace(state.savedPlace ?? null);
@@ -481,7 +477,8 @@ export function ShareConfirmScreen({
   }, [api]);
 
   useEffect(() => {
-    const query = failed ? recoverySearchQuery(state.extract) : '';
+    // 실패했거나 이름이 확실하지 않으면 주소로 먼저 찾아 본다(문장을 검색어로 쓰지 않는다).
+    const query = failed || !isNameConfirmed(state.extract) ? recoverySearchQuery(state.extract) : '';
     if (query) void searchPlace(query);
   }, [failed, searchPlace, state.extract]);
 
@@ -1739,7 +1736,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   sectionHead: { gap: 2 },
   coreHeadRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
-  sectionTitle: { ...typography.heading, color: colors.ink },
+  sectionTitle: { ...typography.subtitle, color: colors.ink, fontWeight: '600' },
   sectionHint: { ...typography.small, color: colors.inkFaint, fontWeight: '400' },
   folderChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   folderChip: {
@@ -1849,7 +1846,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: colors.primary,
   },
-  foundMark: { backgroundColor: colors.white },
+  // 흰 원 + 연한 민트 체크는 다크에서 1.4:1 → 연한 민트 바탕 + 진한 민트 체크.
+  foundMark: { backgroundColor: colors.mintSoft },
   pausedMark: { backgroundColor: colors.surfaceMuted },
   savedTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   savedText: { flex: 1, gap: 2 },

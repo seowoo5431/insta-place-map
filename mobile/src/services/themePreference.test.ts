@@ -33,12 +33,13 @@ function memoryStore(initial: Record<string, string> = {}) {
   return store;
 }
 
-test('#43 저장값을 읽고, 모르는 값은 자동(system)으로 돌아간다', () => {
+test('#43 저장값을 읽고, 모르는 값·저장값 없음은 기본 화이트(light)로 돌아간다', () => {
   assert.equal(parseThemeMode('dark'), 'dark');
   assert.equal(parseThemeMode(' LIGHT '), 'light');
   assert.equal(parseThemeMode('system'), 'system');
   assert.equal(parseThemeMode('blue'), DEFAULT_THEME_MODE);
-  assert.equal(parseThemeMode(null), 'system');
+  assert.equal(DEFAULT_THEME_MODE, 'light');
+  assert.equal(parseThemeMode(null), 'light');
   assert.equal(serializeThemeMode('dark'), 'dark');
 });
 
@@ -52,12 +53,12 @@ test('#43 자동은 기기 설정을 따르고, 직접 고른 값이 이긴다',
 
 test('#43 설정은 기기에 저장되고, 읽기·쓰기 실패에도 앱은 그대로 뜬다', async () => {
   const store = memoryStore();
-  assert.deepEqual(await loadThemeMode(store), { mode: 'system', stored: false });
+  assert.deepEqual(await loadThemeMode(store), { mode: 'light', stored: false });
   assert.equal(await saveThemeMode(store, 'dark'), true);
   assert.equal(store.data.get(THEME_STORAGE_KEY), 'dark');
   assert.deepEqual(await loadThemeMode(store), { mode: 'dark', stored: true });
   await clearThemeMode(store);
-  assert.deepEqual(await loadThemeMode(store), { mode: 'system', stored: false });
+  assert.deepEqual(await loadThemeMode(store), { mode: 'light', stored: false });
 
   const broken: ThemeStore = {
     async getItem() {
@@ -67,7 +68,7 @@ test('#43 설정은 기기에 저장되고, 읽기·쓰기 실패에도 앱은 �
       throw new Error('disk');
     },
   };
-  assert.deepEqual(await loadThemeMode(broken), { mode: 'system', stored: false });
+  assert.deepEqual(await loadThemeMode(broken), { mode: 'light', stored: false });
   assert.equal(await saveThemeMode(broken, 'dark'), false);
 });
 

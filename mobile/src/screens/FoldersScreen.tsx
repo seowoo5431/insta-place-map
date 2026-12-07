@@ -1,7 +1,6 @@
 import {  useCallback, useEffect, useRef, useState, useMemo } from 'react';
-import {
-  ActivityIndicator, KeyboardAvoidingView, Platform, RefreshControl, ScrollView, Share, StyleSheet, Text, View,
-} from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, RefreshControl, ScrollView, Share, StyleSheet, View } from 'react-native';
+import { AppText as Text } from '../components/AppText';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 

@@ -1,19 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  RefreshControl,
-  Image,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  Share,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { ActivityIndicator, Alert, RefreshControl, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, Share, StyleSheet, TextInput, View } from 'react-native';
+import { AppText as Text } from '../components/AppText';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as Linking from 'expo-linking';
@@ -641,7 +628,7 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, active 
         >
           <Ionicons name={view.kind === 'detail' ? 'chevron-back' : 'close'} size={24} color={colors.ink} />
         </Pressable>
-        <Text style={styles.headerTitle} numberOfLines={1}>
+        <Text style={styles.headerTitle} kind="display" numberOfLines={1}>
           {view.kind === 'detail' ? party?.title ?? '파티' : '파티'}
         </Text>
         {view.kind === 'list' ? (
@@ -1283,7 +1270,7 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, active 
                       <ActivityIndicator size="small" color={colors.ink} />
                     ) : (
                       <>
-                        <Text style={styles.themeEmoji}>{option.emoji}</Text>
+                        <Text style={styles.themeEmoji} allowFontScaling={false}>{option.emoji}</Text>
                         <Text style={styles.themeLabel}>{option.value}</Text>
                       </>
                     )}
@@ -1788,7 +1775,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   planTitle: { ...typography.subtitle, color: colors.ink, marginBottom: 2 },
   planClose: { width: touchSize, height: touchSize, alignItems: 'center', justifyContent: 'center', marginRight: -8 },
   planStop: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 34 },
-  planOrder: { ...typography.small, width: 22 },
+  // 색을 지정하지 않으면 RN 기본 검정 → 다크 카드에서 사라진다.
+  planOrder: { ...typography.small, width: 22, color: colors.inkSoft },
   planName: { ...typography.small, color: colors.ink, flex: 1 },
   planLeg: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
   planHint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', marginTop: 4 },

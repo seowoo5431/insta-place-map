@@ -1,15 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
-import {
-  ActivityIndicator,
-  Image,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { ActivityIndicator, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { AppText as Text } from '../components/AppText';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -75,6 +66,8 @@ export function CaptureBatchScreen({ api, tagVocabulary = [], onClose, onSaved, 
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const insets = useSafeAreaInsets();
   const [step, setStep] = useState<Step>('pick');
+  // 절대 배치 헤더 높이를 재서 본문 시작 여백을 맞춘다(큰 글씨에서 제목이 커져도 가리지 않게).
+  const [headerHeight, setHeaderHeight] = useState(Math.round(insets.top) + 72);
   const [picked, setPicked] = useState<PickedPhoto[]>([]);
   const [reviews, setReviews] = useState<CaptureReviewItem[]>([]);
   const [message, setMessage] = useState<string | null>(null);
@@ -284,7 +277,7 @@ export function CaptureBatchScreen({ api, tagVocabulary = [], onClose, onSaved, 
         <ScrollView
           contentContainerStyle={[
             styles.body,
-            { paddingTop: insets.top + 72, paddingBottom: insets.bottom + 150 },
+            { paddingTop: headerHeight + 8, paddingBottom: insets.bottom + 150 },
           ]}
           keyboardShouldPersistTaps="handled"
         >
@@ -513,6 +506,10 @@ export function CaptureBatchScreen({ api, tagVocabulary = [], onClose, onSaved, 
       */}
       <View
         style={[styles.header, { paddingTop: insets.top + spacing.sm }]}
+        onLayout={(event) => {
+          const next = Math.ceil(event.nativeEvent.layout.height);
+          setHeaderHeight((current) => (Math.abs(current - next) > 1 ? next : current));
+        }}
         pointerEvents="box-none"
       >
         <View style={styles.headerText} pointerEvents="none">

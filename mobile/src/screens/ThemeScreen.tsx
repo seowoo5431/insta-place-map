@@ -1,5 +1,6 @@
 import {  useCallback, useEffect, useState, useMemo } from 'react';
-import { ActivityIndicator, FlatList, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, FlatList, StyleSheet, View } from 'react-native';
+import { AppText as Text } from '../components/AppText';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -99,7 +100,7 @@ export function ThemeScreen({
           <Ionicons name="chevron-back" size={22} color={colors.ink} />
         </PressableScale>
         <View style={styles.headerText}>
-          <Text accessibilityRole="header" style={styles.title} numberOfLines={1}>
+          <Text accessibilityRole="header" style={styles.title} kind="display" numberOfLines={1}>
             {data ? `${data.emoji} ${data.title}` : '테마'}
           </Text>
           {data ? <Text style={styles.subtitle} numberOfLines={1}>{data.subtitle}</Text> : null}
@@ -171,7 +172,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.screen, marginBottom: spacing.sm },
   headerText: { flex: 1, alignItems: 'center', gap: 1 },
   iconButton: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.card },
-  title: { ...typography.heading, color: colors.ink },
+  title: { ...typography.title, color: colors.ink },
   subtitle: { ...typography.micro, color: colors.inkSoft, fontWeight: '500' },
   errorWrap: { paddingHorizontal: spacing.screen },
   loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },

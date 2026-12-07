@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
+import { AppText as Text } from '../components/AppText';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -112,7 +113,7 @@ export function SharedPlaceScreen({ api, slug, onClose, onImported }: Props) {
         >
           <Ionicons name="chevron-back" size={22} color={colors.ink} />
         </PressableScale>
-        <Text style={styles.headerTitle} numberOfLines={1}>공유된 장소</Text>
+        <Text style={styles.headerTitle} kind="display" numberOfLines={1}>공유된 장소</Text>
         <View style={styles.closeButton} />
       </View>
 
@@ -211,7 +212,7 @@ function makeStyles(colors: ThemeColors) {
       paddingVertical: spacing.sm,
     },
     closeButton: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
-    headerTitle: { ...typography.subtitle, color: colors.ink, flex: 1, textAlign: 'center' },
+    headerTitle: { ...typography.title, color: colors.ink, flex: 1, textAlign: 'center' },
     center: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.xl, gap: spacing.sm },
     stateTitle: { ...typography.subtitle, color: colors.ink },
     stateBody: { ...typography.body, color: colors.inkSoft, textAlign: 'center' },

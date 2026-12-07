@@ -72,3 +72,27 @@ test('앱 프라이버시 매니페스트에 UserDefaults(CA92.1)가 선언돼 �
   assert.match(config, /NSPrivacyAccessedAPICategoryUserDefaults/);
   assert.match(config, /CA92\.1/);
 });
+
+test('공유 확장은 폴더 선택·완료 화면 없이 바로 닫고 상단 알림만 띄운다(2026-12-07)', () => {
+  const swift = readFileSync(join(__dirname, 'ShareViewController.swift'), 'utf8');
+  // 폴더 선택 UI 와 전체 화면 완료 창이 사라졌다.
+  assert.doesNotMatch(swift, /pickFolder|어느 폴더에 담을까요/);
+  assert.doesNotMatch(swift, /땅콩에 링크를 보냈어요/);
+  assert.doesNotMatch(swift, /folder_id: await|folder_id: folderId/);
+  // 접수/보관 안내는 iOS 상단 배너(UNUserNotificationCenter)로만 한다.
+  assert.match(swift, /import UserNotifications/);
+  assert.match(swift, /UNUserNotificationCenter\.current\(\)/);
+  assert.match(swift, /땅콩에서 장소를 찾고 있어요/);
+  assert.match(swift, /땅콩을 열면 이어서 담아요/);
+  // 권한이 없으면 배너를 건너뛰고, 있으면 바로 띄운다(확장에서 권한 창을 띄우지 않는다).
+  assert.match(swift, /notificationSettings\(\)/);
+  assert.match(swift, /\.authorized, \.provisional, \.ephemeral/);
+  assert.doesNotMatch(swift, /requestAuthorization/);
+  // 서버 접수 전에 기기 큐에 먼저 보관하고, 접수되면 뺀다.
+  assert.match(swift, /queue\(payload\)/);
+  assert.match(swift, /dequeue\(payload\.url\)/);
+  // 창은 접수 직후 스스로 닫는다(별도 '닫기' 버튼을 기다리지 않는다).
+  assert.match(swift, /private func close\(\) \{\n    extensionContext\?\.completeRequest/);
+  assert.match(swift, /await notify\(title: "땅콩에서 장소를 찾고 있어요", body: "분석이 끝나면 알려드릴게요\."\)/);
+  assert.doesNotMatch(swift, /closeButton/);
+});

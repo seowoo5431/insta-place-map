@@ -1,5 +1,6 @@
 import {  useCallback, useEffect, useRef, useState, useMemo } from 'react';
-import { FlatList, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { FlatList, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { AppText as Text } from '../components/AppText';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -114,7 +115,7 @@ export function RankingScreen({ api, meta, revision, onSelectPlace, onSaved, onB
       <View style={styles.header}>
         <View style={styles.headerTitleRow}>
           <ExploreBack onPress={onBack} />
-          <Text accessibilityRole="header" style={styles.title}>핫플</Text>
+          <Text accessibilityRole="header" style={styles.title} kind="display">핫플</Text>
         </View>
         <Text style={styles.subtitle}>{seeded ? '아직 순위가 쌓이는 중이라 땅콩이 고른 후보예요' : '많이 담긴 순서예요'}</Text>
       </View>
@@ -335,7 +336,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   header: { paddingHorizontal: spacing.screen, paddingTop: spacing.sm, paddingBottom: spacing.md, gap: 4 },
   headerTitleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  title: { ...typography.display, color: colors.ink },
+  title: { ...typography.title, color: colors.ink },
   subtitle: { ...typography.small, color: colors.inkSoft },
   segment: {
     flexDirection: 'row',
@@ -391,8 +392,9 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   // 금·은·동은 파스텔로 (진한 원색 금지).
   rankBadge1: { backgroundColor: colors.peanut },
-  rankBadge2: { backgroundColor: '#E9EEF5' },
-  rankBadge3: { backgroundColor: '#F4EBE1' },
+  // 다크에서 흰 블록이 튀지 않게 테마 토큰을 쓴다.
+  rankBadge2: { backgroundColor: colors.surfaceMuted },
+  rankBadge3: { backgroundColor: colors.peanutSoft },
   rankText: { ...typography.subtitle, color: colors.inkSoft },
   rankTextTop: { color: colors.onPeanut, fontWeight: '700' },
   // 광고 카드(입찰 자리)는 순위 번호 대신 '광고' 라벨을 단다(순위 조작 금지).

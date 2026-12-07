@@ -1,10 +1,11 @@
 /**
  * 화면 밝기 설정(#43).
  *
- * - `system`: 기기 설정(다크 모드)을 따른다. 처음 쓰는 사람의 기본값.
- * - `light` / `dark`: 사용자가 직접 고른다.
+ * - `system`: 기기 설정(다크 모드)을 따른다(설정에서 '자동'을 고른 사람).
+ * - `light` / `dark`: 사용자가 직접 고른다. **처음 쓰는 사람의 기본값은 `light`(화이트)**다.
+ *   폰이 다크여도 앱은 흰 바탕으로 시작하고, 어둡게/자동은 설정에서 고른다(2026-12-07).
  * - 저장소는 `KeyValueStore`로 주입한다(앱은 AsyncStorage, 테스트는 메모리 저장소).
- * - 무엇을 저장했든 읽지 못하면 `system` 으로 돌아간다.
+ * - 무엇을 저장했든 읽지 못하면 기본값(`light`)으로 돌아간다.
  * - 기기 설정을 읽지 못하면 낮으로 본다(화이트 미니멀 기본).
  */
 
@@ -18,9 +19,9 @@ export interface ThemeStore {
 }
 
 export const THEME_STORAGE_KEY = 'ttangkong.theme.mode.v1';
-export const DEFAULT_THEME_MODE: ThemeMode = 'system';
+export const DEFAULT_THEME_MODE: ThemeMode = 'light';
 
-/** 저장값 → 설정. 모르는 값이면 기본값(system). */
+/** 저장값 → 설정. 모르는 값이면 기본값(light). */
 export function parseThemeMode(raw: string | null | undefined): ThemeMode {
   const value = (raw ?? '').trim().toLowerCase();
   if (value === 'light' || value === 'dark' || value === 'system') return value;

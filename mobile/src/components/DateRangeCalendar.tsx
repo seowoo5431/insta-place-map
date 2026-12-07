@@ -261,6 +261,7 @@ export function DateRangeCalendar({
                   ]}
                 >
                   <Text
+                    maxFontSizeMultiplier={1.4}
                     style={[
                       styles.dayText,
                       cell.disabled ? styles.dayTextOff : null,
@@ -271,6 +272,7 @@ export function DateRangeCalendar({
                   </Text>
                   {cell.key === startStampKey || cell.key === endStampKey ? (
                     <Animated.Text
+                      allowFontScaling={false}
                       style={[
                         styles.stamp,
                         { transform: [{ scale: motion.animated ? stampScale : 1 }] },
@@ -279,9 +281,9 @@ export function DateRangeCalendar({
                       {cell.key === startStampKey ? '땅' : '콩'}
                     </Animated.Text>
                   ) : isStart ? (
-                    <Text style={styles.stamp}>땅</Text>
+                    <Text style={styles.stamp} allowFontScaling={false}>땅</Text>
                   ) : isEnd ? (
-                    <Text style={styles.stamp}>콩</Text>
+                    <Text style={styles.stamp} allowFontScaling={false}>콩</Text>
                   ) : null}
                 </Pressable>
               );
@@ -350,6 +352,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   cellRange: { backgroundColor: colors.peanutSoft, borderRadius: 0 },
   cellEdge: { backgroundColor: colors.peanut },
   cellToday: { backgroundColor: colors.card },
+  // 7열 셀(약 45px)에서 큰 글씨가 칸을 넘지 않게 1.4배까지만.
   dayText: { fontSize: 14, color: colors.ink },
   dayTextOff: { color: colors.inkFaint, opacity: 0.45 },
   dayTextOn: { color: colors.ink, fontWeight: '700' },

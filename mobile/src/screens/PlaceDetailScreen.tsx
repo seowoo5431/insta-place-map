@@ -486,7 +486,7 @@ export function PlaceDetailScreen({
             <Ionicons name="chevron-back" size={22} color={colors.ink} />
           </PressableScale>
         </View>
-        <Text style={styles.headerTitle} numberOfLines={1}>
+        <Text style={styles.headerTitle} kind="display" numberOfLines={1}>
           {place.name}
         </Text>
         <View style={[styles.headerSide, styles.headerActions]}>
@@ -824,7 +824,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   // 읽기 전용에서 삭제 버튼 자리를 채우는 빈 자리(배경·테두리 없음).
   headerSpacer: { width: 36, height: 36 },
   shareButton: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.card },
-  headerTitle: { ...typography.subtitle, color: colors.ink, flex: 1, textAlign: 'center' },
+  headerTitle: { ...typography.title, color: colors.ink, flex: 1, textAlign: 'center' },
   body: { padding: spacing.lg, gap: spacing.md },
   hero: {
     flexDirection: 'row',

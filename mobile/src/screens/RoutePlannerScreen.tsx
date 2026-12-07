@@ -1,15 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ActivityIndicator,
-  Linking,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { ActivityIndicator, Linking, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { AppText as Text } from '../components/AppText';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Constants from 'expo-constants';
 import { Ionicons } from '@expo/vector-icons';
@@ -573,7 +564,7 @@ export function RoutePlannerScreen({ api, revision, initialPlaces, draft, initia
           <Ionicons name="chevron-back" size={22} color={colors.ink} />
         </PressableScale>
         <View style={styles.headerText}>
-          <Text style={styles.title}>코스 짜기</Text>
+          <Text style={styles.title} kind="display">코스 짜기</Text>
           <Text style={styles.subtitle}>
             {tab === 'ai'
               ? recommendation
@@ -1098,7 +1089,6 @@ export function RoutePlannerScreen({ api, revision, initialPlaces, draft, initia
 
                 {activeCourse.total.new_count > 0 ? (
                   <Button
-                    labelStyle={styles.buttonLabel}
                     label={`이 코스 내 지도에 한꺼번에 담기 (${activeCourse.total.new_count}곳)`}
                     onPress={() => void addCourseToMap()}
                     loading={adding}
@@ -1136,7 +1126,6 @@ export function RoutePlannerScreen({ api, revision, initialPlaces, draft, initia
           {notice ? <Text style={styles.footerHint}>{notice}</Text> : null}
           <Button
             label={plan ? '다시 추천' : '동선 추천받기'}
-            labelStyle={styles.buttonLabel}
             onPress={() => void planRoute()}
             loading={planning}
             disabled={!canPlanRoute(selected.length) || planning}
@@ -1157,13 +1146,8 @@ function pairNote(place: Place): string | null {
 const regular = { fontWeight: '400' as const };
 const medium = { fontWeight: '500' as const };
 const strong = { fontWeight: '600' as const };
-const type = {
-  ...typography,
-  title: { fontSize: 21, lineHeight: 29, letterSpacing: -0.25 },
-  subtitle: { fontSize: 17, lineHeight: 24, letterSpacing: -0.15 },
-  small: { fontSize: 14, lineHeight: 21 },
-  micro: { fontSize: 12, lineHeight: 18 },
-};
+// 다른 화면과 같은 토큰을 쓴다(예전에는 +1px 자체 스케일이라 글자 리듬이 어긋났다).
+const type = typography;
 
 const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
@@ -1176,7 +1160,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   back: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   headerText: { flex: 1, alignItems: 'center', gap: 1 },
-  title: { ...type.subtitle, ...strong, color: colors.ink },
+  title: { ...type.title, ...strong, color: colors.ink },
   subtitle: { ...type.micro, ...regular, color: colors.inkFaint },
   segmentWrap: {
     flexDirection: 'row',
@@ -1310,7 +1294,6 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   placeNote: { ...type.micro, ...regular, color: colors.inkSoft, maxWidth: 90 },
   resultCard: { gap: spacing.sm },
   headline: { ...type.title, ...strong, color: colors.ink, fontSize: 24, lineHeight: 32 },
-  buttonLabel: { ...type.body, ...medium },
   hint: { ...type.micro, ...regular, color: colors.inkSoft },
   stopRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm, paddingVertical: spacing.sm, borderBottomWidth: 1, borderBottomColor: colors.line },
   stopOrder: {

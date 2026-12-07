@@ -13,6 +13,8 @@ import {
   formatPrice,
   formValuesFromDraft,
   isInstagramUrl,
+  isNameConfirmed,
+  recoverySearchQuery,
   needsCaptionForExtract,
   normalizeShareUrl,
   parseMenuLines,
@@ -428,4 +430,46 @@ test('needsCaptionForExtract: 부분 성공·캡션 요청·경고 없음을 구
   assert.equal(needsCaptionForExtract({ seek_text: true, warnings: [] }), true);
   assert.equal(needsCaptionForExtract({ seek_text: false, warnings: ['지역을 찾지 못했어요.'] }), false);
   assert.equal(needsCaptionForExtract(null), false);
+});
+
+type NameInput = NonNullable<Parameters<typeof isNameConfirmed>[0]>;
+
+test('이름이 확실하지 않으면 검색어로 쓰지 않고 주소를 쓴다', () => {
+  const extract = {
+    draft: { name: '진짜 맛있었어요', address: '서울 성동구 성수이로14길 14 2층', region: '성수동' },
+    signals: { name_source: 'first_line', multiple_addresses: false, location_review_reason: null },
+    needs_review: ['name'],
+  } as unknown as NameInput;
+  assert.equal(isNameConfirmed(extract), false);
+  assert.equal(recoverySearchQuery(extract as never), '서울 성동구 성수이로14길 14 2층');
+});
+
+test('주소로 찾은 상호도 이름 후보가 남아 있으면 확정으로 보지 않는다', () => {
+  const extract = {
+    draft: { name: '성수연방', address: '서울 성동구 성수이로14길 14', region: '성수동' },
+    signals: { name_source: 'address_search', multiple_addresses: false, location_review_reason: null },
+    needs_review: ['name'],
+  } as unknown as NameInput;
+  assert.equal(isNameConfirmed(extract), false);
+  assert.equal(recoverySearchQuery(extract as never), '서울 성동구 성수이로14길 14');
+});
+
+test('마커·라벨로 읽은 이름은 확정으로 보고 이름으로 검색한다', () => {
+  const extract = {
+    draft: { name: '안씨토스트', address: '인천 서구 가좌2동 30-48', region: null },
+    signals: { name_source: 'label', multiple_addresses: false, location_review_reason: null },
+    needs_review: ['region'],
+  } as unknown as NameInput;
+  assert.equal(isNameConfirmed(extract), true);
+  assert.equal([(extract as NameInput).draft.name, (extract as NameInput).draft.region].filter(Boolean).join(' '), '안씨토스트');
+});
+
+test('이름 미확인은 확정이 아니다', () => {
+  const extract = {
+    draft: { name: '이름 미확인', address: '성수이로 78', region: null },
+    signals: { name_source: 'fallback', multiple_addresses: false, location_review_reason: null },
+    needs_review: ['name'],
+  } as unknown as NameInput;
+  assert.equal(isNameConfirmed(extract), false);
+  assert.equal(recoverySearchQuery(extract as never), '성수이로 78');
 });

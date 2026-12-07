@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, RefreshControl, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, RefreshControl, ScrollView, Share, StyleSheet, View } from 'react-native';
+import { AppText as Text } from '../components/AppText';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -89,7 +90,7 @@ export function RecapScreen({
         <PressableScale accessibilityRole="button" accessibilityLabel="뒤로" onPress={onClose} style={styles.iconButton}>
           <Ionicons name="chevron-back" size={22} color={colors.ink} />
         </PressableScale>
-        <Text accessibilityRole="header" style={styles.title}>나의 기록</Text>
+        <Text accessibilityRole="header" style={styles.title} kind="display">나의 기록</Text>
         {data ? (
           <PressableScale accessibilityRole="button" accessibilityLabel="기록 공유" onPress={() => void share()} style={styles.iconButton}>
             <Ionicons name="share-outline" size={19} color={colors.inkSoft} />
@@ -144,7 +145,7 @@ export function RecapScreen({
             <View style={styles.badgeRow}>
               {badges.map((badge) => (
                 <View key={badge.id} style={[styles.badge, badge.earned ? styles.badgeOn : null]}>
-                  <Text style={[styles.badgeEmoji, badge.earned ? null : styles.badgeOff]}>{badge.emoji}</Text>
+                  <Text style={[styles.badgeEmoji, badge.earned ? null : styles.badgeOff]} allowFontScaling={false}>{badge.emoji}</Text>
                   <Text style={[styles.badgeLabel, badge.earned ? null : styles.badgeOff]}>{badge.label}</Text>
                   <Text style={styles.badgeDetail} numberOfLines={1}>{badge.detail}</Text>
                 </View>
@@ -238,7 +239,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   header: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.screen, marginBottom: spacing.xs },
   iconButton: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.card },
-  title: { ...typography.heading, color: colors.ink, flex: 1, textAlign: 'center' },
+  title: { ...typography.title, color: colors.ink, flex: 1, textAlign: 'center' },
   errorWrap: { paddingHorizontal: spacing.screen },
   loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   body: { gap: spacing.md, paddingHorizontal: spacing.screen, paddingTop: spacing.sm },

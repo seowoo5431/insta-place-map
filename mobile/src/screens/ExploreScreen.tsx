@@ -1,5 +1,6 @@
 import {  useCallback, useEffect, useState, useMemo } from 'react';
-import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { AppText as Text } from '../components/AppText';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -174,7 +175,7 @@ export function ExploreScreen({
       <View style={styles.header}>
         <ExploreBack onPress={onClose} label="지도로 돌아가기" />
         <View style={styles.headerText}>
-          <Text accessibilityRole="header" style={styles.title}>둘러보기</Text>
+          <Text accessibilityRole="header" style={styles.title} kind="display">둘러보기</Text>
           <Text style={styles.subtitle}>오늘 어디 갈까요?</Text>
         </View>
           {/* 오른쪽 빈 자리는 제목을 가운데 두기 위한 것이므로 버튼처럼 보이지 않게 투명하게 둔다. */}
@@ -225,7 +226,7 @@ export function ExploreScreen({
                   onPress={() => onOpenTheme(theme.id)}
                   style={[styles.themeCard, theme.seasonal ? styles.themeCardOn : null]}
                 >
-                  <Text style={styles.themeEmoji}>{theme.emoji}</Text>
+                  <Text style={styles.themeEmoji} allowFontScaling={false}>{theme.emoji}</Text>
                   <Text style={styles.themeTitle}>{theme.title}</Text>
                   <Text style={styles.themeSub} numberOfLines={2}>{theme.subtitle}</Text>
                 </PressableScale>
@@ -336,7 +337,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   back: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.card },
   // 빈 헤더 자리: 배경·테두리 없이 폭만 맞춘다(눌리지 않는 원형 버튼처럼 보이던 문제).
   spacer: { width: 44, height: 44 },
-  title: { ...typography.heading, color: colors.ink },
+  title: { ...typography.title, color: colors.ink },
   subtitle: { ...typography.micro, color: colors.inkSoft, fontWeight: '500' },
   errorWrap: { paddingHorizontal: spacing.screen },
   content: { gap: spacing.lg, paddingHorizontal: spacing.screen, paddingTop: spacing.xs, paddingBottom: spacing.xxl },
@@ -380,7 +381,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   placeCard: {
     width: 160, padding: spacing.md, gap: 4, ...surfaces.raised,
   },
-  placeCardBody: { gap: 2 },
+  // 오른쪽 위 담기(+) 버튼(26px) 아래로 이름이 들어가지 않게 오른쪽 여백을 둔다.
+  placeCardBody: { gap: 2, paddingRight: 34 },
   placeName: { ...typography.small, color: colors.ink, fontWeight: '800' },
   placeMeta: { ...typography.micro, color: colors.inkSoft, fontWeight: '500' },
   placeReason: { ...typography.micro, color: colors.coralDark, fontWeight: '600', marginTop: 2 },
