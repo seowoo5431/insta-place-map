@@ -66,8 +66,8 @@ def test_slow_cleanup_does_not_block_other_requests(client, login, monkeypatch):
         return 0
 
     monkeypatch.setattr(main_module, "run_analysis_cleanup_once", slow_cleanup)
-    # 다음 회차는 이 테스트가 끝난 뒤에 오게 둔다(정리는 첫 회차만 본다).
-    monkeypatch.setattr(main_module, "ANALYSIS_CLEANUP_INTERVAL_SECONDS", 30)
+    # 주기 작업은 쉬었다가 정리하므로, 이 테스트에서는 다음 회차를 50ms 뒤로 당긴다.
+    monkeypatch.setattr(main_module, "ANALYSIS_CLEANUP_INTERVAL_SECONDS", 0.05)
 
     # lifespan 이 띄우는 것과 같은 주기 작업을 한 번 띄운다.
     task = client.portal.start_task_soon(main_module._analysis_cleanup_loop)
@@ -86,7 +86,7 @@ def test_slow_cleanup_does_not_block_other_requests(client, login, monkeypatch):
 
     # 정리 결과는 그대로 남는다: 진행 중 분석과 사용자가 저장한 핀은 지워지지 않는다.
     assert ran.wait(5)
-    task.cancel()  # 다음 회차(30초 뒤)는 테스트가 기다리지 않는다
+    task.cancel()  # 다음 회차는 테스트가 기다리지 않는다
     jobs = {job["id"] for job in client.get("/api/place-analysis-jobs", headers=headers).json()["items"]}
     assert live_job in jobs
     assert old_done in jobs  # 느린 정리는 아무것도 지우지 않았다(검증은 아래 테스트가 한다)
