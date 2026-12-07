@@ -65,7 +65,7 @@ import { formatPrice, pricedVenueMenus } from '../utils/shareInput';
 import { openWithRouteProvider, rememberRouteProvider, type RouteProvider } from '../services/routePreference';
 import { PHOTO_CARD_WIDTH, PHOTO_THUMB_WIDTH, photoUri, primaryPhoto } from '../utils/photos';
 import { categoryForSearchItem, searchItemDistanceLabel, searchItemRegion, searchItemToPayload, searchSummary, searchResultNumber, SEARCH_HINTS } from '../utils/placeSearch';
-import { findDuplicatePlace } from '../utils/duplicatePlace';
+import { findDuplicatePlace, placeKeyFromUrl } from '../utils/duplicatePlace';
 import { ROUTE_MAX_STOPS, canPlanRoute } from '../utils/routePlan';
 import { SORT_LABELS, distanceBadge, mapCenter, sortPlaces, type LatLng, type PlaceSort } from '../utils/nearSort';
 import { listOriginFor, searchOriginFor } from '../utils/searchOrigin';
@@ -1107,7 +1107,7 @@ export function HomeScreen({
   const resolvedPublicSearch = publicSearch?.query === searchText ? publicSearch : null;
   const newSearchItems = resolvedPublicSearch?.items.filter((item) => {
     const match = findDuplicatePlace(fetched, { name: item.name, address: item.road_address || item.address,
-      lat: item.lat, lng: item.lng, sourceUrl: item.kakao_place_url || item.place_url });
+      lat: item.lat, lng: item.lng, placeKey: placeKeyFromUrl(item.kakao_place_url || item.place_url) });
     return !match || match.reason === 'name_nearby';
   });
   const selectedRouteIds = new Set(routeSelection.map(({ id }) => id));

@@ -54,6 +54,7 @@ import {
   describeDuplicate,
   findDuplicatePlace,
   hasPatchContent,
+  placeKeyFromUrl,
   type DuplicateMatch,
 } from '../utils/duplicatePlace';
 import { attachNotice, decideSave, readCoordinate, undoNotice } from '../utils/saveFlow';
@@ -117,6 +118,8 @@ interface CandidateOption {
   origin: 'extract' | 'search';
   confidence: number | null;
   category?: Category;
+  /** 검색 결과가 알려 준 장소 링크(카카오·네이버 지도). 장소 id 비교에만 쓴다. */
+  placeUrl?: string | null;
 }
 
 const REVIEW_FIELDS = new Set(['name', 'region', 'address', 'menus', 'coords']);
@@ -545,6 +548,7 @@ export function ShareConfirmScreen({
         precision: item.precision,
         origin: 'search',
         confidence: null,
+        placeUrl: item.kakao_place_url || item.place_url || null,
       });
     });
     return list;
@@ -573,20 +577,21 @@ export function ShareConfirmScreen({
     [failed, lookupPlace, say],
   );
 
-  // 기존 저장 목록과 비교(같은 링크·이름+주소·이름+근접 좌표). 서버가 찾아낸 기록이 있으면 그것을 먼저 보여 준다.
+  // 기존 저장 목록과 비교(이름+주소·이름+근접 좌표). 링크가 같다는 것만으로는 접지 않는다
+  // — 한 영상에 서로 다른 가게가 여럿 나올 수 있다(서버 중복 판정과 같은 규칙).
+  // 서버가 찾아낸 기록이 있으면 그것을 먼저 보여 준다.
   const duplicate = useMemo<DuplicateMatch | null>(() => {
     if (duplicateFromServer) {
       return { place: duplicateFromServer, reason: 'name_address', distanceM: null };
     }
     if (savedPlace || duplicateDismissed || !existingPlaces || existingPlaces.length === 0) return null;
     return findDuplicatePlace(existingPlaces, {
-      sourceUrl: payloadUrl,
       name: values.name,
       address: values.address,
       lat: coords.lat,
       lng: coords.lng,
     });
-  }, [coords.lat, coords.lng, duplicateDismissed, duplicateFromServer, existingPlaces, payloadUrl, savedPlace, values.address, values.name]);
+  }, [coords.lat, coords.lng, duplicateDismissed, duplicateFromServer, existingPlaces, savedPlace, values.address, values.name]);
 
   const draftKey = useMemo(
     () => createDraftKey({ url: payloadUrl, text: state.payload?.caption ?? null, name: values.name }),
@@ -654,7 +659,8 @@ export function ShareConfirmScreen({
     const chosen = candidate ? { ...formValuesForCandidate(values, candidate), category: candidate.category ?? values.category } : values;
     const chosenCoords = readCoordinate(chosen.latText, chosen.lngText);
     const matchedDuplicate = candidate && existingPlaces ? findDuplicatePlace(existingPlaces, {
-      sourceUrl: payloadUrl, name: chosen.name, address: chosen.address, lat: chosenCoords.lat, lng: chosenCoords.lng,
+      name: chosen.name, address: chosen.address, lat: chosenCoords.lat, lng: chosenCoords.lng,
+      placeKey: placeKeyFromUrl(candidate.placeUrl),
     }) : duplicate;
     const key = candidate ? createDraftKey({ url: payloadUrl, text: state.payload?.caption ?? null, name: chosen.name }) : draftKey;
     const decision = decideSave({

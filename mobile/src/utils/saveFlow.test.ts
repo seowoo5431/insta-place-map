@@ -67,9 +67,8 @@ function existingPlace(overrides: Partial<Place> = {}): Place {
   };
 }
 
-test('시나리오 · 중복 저장 감지: 같은 링크면 기존 기록 카드로 돌린다', () => {
+test('시나리오 · 중복 저장 감지: 같은 이름·자리면 기존 기록 카드로 돌린다', () => {
   const match = findDuplicatePlace([existingPlace()], {
-    sourceUrl: 'https://www.instagram.com/p/ABC/',
     name: '어니언 성수',
     address: null,
     lat: 37.5445,
