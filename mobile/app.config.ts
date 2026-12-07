@@ -36,6 +36,16 @@ const IOS_BUILD_NUMBER =
     ? String(1000 + runNumber * 10 + (Number.isFinite(runAttempt) && runAttempt > 0 ? runAttempt : 0))
     : '1');
 
+// Android versionCode.
+// Play 는 같은 versionCode 를 두 번 받지 않는다. iOS 와 같은 실행 번호로 빌드마다 하나 올린다.
+// (예전 `versionCode: 2` 고정이라 두 번째 Android 업로드가 거부됐다 — 7차 점검 ④)
+// 수동으로 정하려면 `PINMAP_ANDROID_VERSION_CODE`, 로컬 prebuild 기본값은 기존과 같은 2다.
+const ANDROID_VERSION_CODE =
+  Number.parseInt(envText('PINMAP_ANDROID_VERSION_CODE') ?? '', 10) ||
+  (Number.isFinite(runNumber) && runNumber > 0
+    ? 1000 + runNumber * 10 + (Number.isFinite(runAttempt) && runAttempt > 0 ? runAttempt : 0)
+    : 2);
+
 // EAS 프로필의 EXPO_PUBLIC_API_BASE_URL 을 우선 쓰고, 없으면 예전 PINMAP_API_URL 을 쓴다.
 const apiBaseUrl =
   (process.env.EXPO_PUBLIC_API_BASE_URL ?? process.env.PINMAP_API_URL)?.trim().replace(/\/+$/, '') ||
@@ -153,7 +163,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   },
   android: {
     package: ANDROID_PACKAGE,
-    versionCode: 2,
+    versionCode: ANDROID_VERSION_CODE,
     adaptiveIcon: {
       foregroundImage: './assets/adaptive-icon.png',
       // 빼꼼 땅콩 아이콘은 순백 배경 위에 얹는다(아이콘 자체도 흰 바탕).

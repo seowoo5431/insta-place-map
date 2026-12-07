@@ -68,6 +68,7 @@ import { categoryForSearchItem, searchItemDistanceLabel, searchItemRegion, searc
 import { findDuplicatePlace } from '../utils/duplicatePlace';
 import { ROUTE_MAX_STOPS, canPlanRoute } from '../utils/routePlan';
 import { SORT_LABELS, distanceBadge, mapCenter, sortPlaces, type LatLng, type PlaceSort } from '../utils/nearSort';
+import { listOriginFor, searchOriginFor } from '../utils/searchOrigin';
 import {
   SHEET_SWIPE_THRESHOLD,
   mapControlsBottom,
@@ -283,12 +284,24 @@ export function HomeScreen({
   useEffect(() => {
     cameraRef.current = rememberedCamera;
   }, [rememberedCamera]);
-  /** 검색 기준점: '가까운 순'을 켜 두면 내 위치, 아니면 지금 보고 있는 지도 중심. */
-  const searchOrigin = useCallback((): { lat: number; lng: number } | null => {
-    if (origin) return origin;
+  /** 지금 보고 있는 지도 중심. 영역(region idle)을 알면 그 가운데를, 모르면 카메라 좌표를 쓴다. */
+  const viewCenter = useMemo((): { latitude: number; longitude: number } | null => {
+    if (mapBounds) {
+      return {
+        latitude: (mapBounds.south + mapBounds.north) / 2,
+        longitude: (mapBounds.west + mapBounds.east) / 2,
+      };
+    }
     const camera = cameraRef.current;
-    return camera ? { lat: camera.latitude, lng: camera.longitude } : null;
-  }, [origin]);
+    return camera ? { latitude: camera.latitude, longitude: camera.longitude } : null;
+  }, [mapBounds]);
+  /**
+   * 검색 기준점: '가까운 순'에서만 내 위치(GPS)를 쓴다.
+   * 다른 정렬에서는 예전 GPS를 다시 싣지 않고 지금 보는 지도 중심으로 검색하며,
+   * 지도 중심을 아직 모르면 위치 없이 검색한다(`utils/searchOrigin.ts`).
+   */
+  const searchOrigin = useCallback((): { lat: number; lng: number } | null =>
+    searchOriginFor({ sort, location: origin, camera: viewCenter }), [origin, sort, viewCenter]);
 
   // 검색어가 바뀌면 '모두 보기'는 다시 접는다.
   useEffect(() => {
@@ -736,7 +749,7 @@ export function HomeScreen({
       category: showMapSearch ? null : category,
       subCategory: showMapSearch ? null : subCategoryFilter,
       region: showMapSearch ? null : regionFilter,
-      q: query, sort, origin,
+      q: query, sort, origin: listOriginFor(sort, origin),
       bbox: showMapSearch ? null : bboxFilter,
       priceFilter: showMapSearch ? null : priceFilter,
     }),
@@ -779,7 +792,7 @@ export function HomeScreen({
       && (!priceFilter || matchesPriceFilter(place, priceFilter))
       // 지금 영업 중(#44): 영업시간을 확인해 열려 있는 곳만. 모르는 곳은 넣지 않는다(거짓 양성 방지).
       && (!openNow || Boolean(hoursById[place.id] && describeOpeningHours(hoursById[place.id] as OpeningHours).openNow)));
-    return sortPlaces(visible, sort, origin ?? mapCenter(visible));
+    return sortPlaces(visible, sort, sort === 'near' ? (origin ?? mapCenter(visible)) : null);
   }, [category, deletedPlaceIds, fetched, folder, folderId, hoursById, openNow, origin, priceFilter, query, regionFilter, sort, status, subCategoryFilter, tag]);
 
   /** 최근 본 장소 카드: 지금 목록에 있으면 카드를, 없으면 서버에서 한 번 읽어 상세로 연다. */

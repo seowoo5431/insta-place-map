@@ -383,7 +383,7 @@ export function ReminderSettingsScreen({ api, reminders, initialKind = 'food', o
           </View>
         </View>
 
-        <Text style={styles.privacyNote}>저장 장소 근처 알림은 기기에서 처리해요. 주변 행사 검색에는 대략적인 현재 위치를 사용해요.</Text>
+        <Text style={styles.privacyNote}>저장 장소 근처 알림은 기기에서 처리해요. 주변 행사 검색에는 대략적인 현재 위치를 사용하고, '가까운 순' 장소 검색에서는 기준 좌표(내 위치·지도 중심)를 카카오에 함께 보내요. 서버에는 저장하지 않아요.</Text>
         <LegalLinks note="위치 정보 처리와 계정 삭제 방법은 정책 문서에 있어요." />
       </ScrollView>
     </View>

@@ -13,6 +13,46 @@ from ..http_retry import post_with_retry
 
 LOGGER = logging.getLogger(__name__)
 
+# 분석 알림은 앱의 결과 상태와 같은 네 가지로 나눈다.
+# - saved: 장소를 지도에 담았다(saved_place_id 있음)
+# - ready: 장소 후보를 찾았다(초안·후보가 있고 저장 버튼을 기다린다. iOS 공유의 수동 저장 포함)
+# - needs_more_info: 장소를 확정하려면 캡션이나 가게 이름이 더 필요하다(seek_text)
+# - failed: 분석 자체가 실패했다(status='failed')
+PUSH_COPY: dict[str, tuple[str, str]] = {
+    'ready': ('장소 후보를 찾았어요', '가게 이름과 주소를 확인해 주세요.'),
+    'needs_more_info': ('조금 더 알려 주세요', '캡션이나 가게 이름을 함께 보내 주세요.'),
+    'failed': ('장소를 저장하지 못했어요', '공유한 링크의 결과를 확인해 보세요.'),
+}
+
+
+def result_state(status: str, saved_place_id: str | None, result: dict | None) -> str:
+    """알림 하나가 알릴 결과 상태를 정한다(앱의 결과함 상태와 같은 순서).
+
+    저장 완료 → 실제 실패 → 후보 준비 → 추가 정보 필요 순으로 본다. 후보가 여럿이거나
+    (수동 저장으로) 아직 저장 버튼을 누르지 않은 작업은 실패가 아니라 '후보 준비'다.
+    """
+    if saved_place_id:
+        return 'saved'
+    if status == 'failed':
+        return 'failed'
+    if result and result.get('candidates'):
+        return 'ready'
+    if result and result.get('seek_text'):
+        return 'needs_more_info'
+    # 분석은 끝났고 초안이 있는데 아직 저장 전(manual_save)인 경우도 후보 준비다.
+    return 'ready'
+
+
+def notification_copy(status: str, saved_place_id: str | None, result: dict | None) -> tuple[str, str]:
+    """상태에 맞는 (제목, 본문). 저장 완료 문구만 저장 결과에 따라 조금 달라진다."""
+    state = result_state(status, saved_place_id, result)
+    if state == 'saved':
+        auto = (result or {}).get('auto_save')
+        title = '이미 담은 장소예요' if auto == 'existing' else '장소를 담았어요'
+        body = ((result or {}).get('saved') or {}).get('name') or '지도에서 장소를 확인해 보세요.'
+        return title, body
+    return PUSH_COPY[state]
+
 
 def enqueue(job_id: str, push_token: str) -> None:
     # 공유를 다시 하면 접수 ID가 바뀐다. 동일 작업의 기기별 결과는 한 번만 보낸다.
@@ -67,16 +107,8 @@ def _deliver_one() -> bool:
             return False
     retry = False
     if row['status'] != 'canceled' and attempts <= 3:
-        result = _result_of(row['result_json'])
-        if row['saved_place_id']:
-            title = '이미 담은 장소예요' if result.get('auto_save') == 'existing' else '장소를 담았어요'
-            body = (result.get('saved') or {}).get('name') or '지도에서 장소를 확인해 보세요.'
-        elif row['status'] == 'succeeded' and (result.get('candidates') or not result.get('seek_text')):
-            title = '장소 후보를 찾았어요'
-            body = '가게 이름과 주소를 확인해 주세요.'
-        else:
-            title = '장소를 저장하지 못했어요'
-            body = '공유한 링크의 결과를 확인해 보세요.'
+        # 후보를 찾았는데도(수동 저장 대기) '저장하지 못했어요'를 보내지 않는다.
+        title, body = notification_copy(row['status'], row['saved_place_id'], _result_of(row['result_json']))
         try:
             response = post_with_retry('https://exp.host/--/api/v2/push/send', json={
                 'to': row['push_token'], 'title': title, 'body': body, 'sound': 'default',

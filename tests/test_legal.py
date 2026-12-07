@@ -67,6 +67,9 @@ def test_privacy_policy_lists_external_services(client):
     body = client.get("/privacy").text
     for service in ["카카오", "네이버", "Nominatim", "AdMob", "App Store"]:
         assert service in body, service
+    # 7차 점검: 장소 검색은 기준 좌표를 카카오 로컬 API로 함께 보낸다(코드: geocode.search origin → x/y).
+    assert "기준 좌표를 카카오 로컬 API에 전달" in body
+    assert "검색 기준 좌표" in body
     assert "계정 정보(식별자·이메일)는 어느 경우에도 넘기지 않습니다" in body
 
 

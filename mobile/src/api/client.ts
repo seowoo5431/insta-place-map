@@ -603,6 +603,10 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
           lat: query.sort === 'near' ? query.lat : null,
           lng: query.sort === 'near' ? query.lng : null,
           bbox: query.bbox,
+          // 메뉴 가격 칩(#55): 저장 200곳을 넘어도 서버가 전체에서 걸러 준다(7차 점검 ③).
+          max_price: query.max_price,
+          price_filter: query.price_filter,
+          menu_only: query.menu_only ? 'true' : undefined,
           count_only: query.count_only ? 'true' : undefined,
           limit: query.limit,
           offset: query.offset,

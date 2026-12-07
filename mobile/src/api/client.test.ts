@@ -61,6 +61,35 @@ test('listPlaces: 빈 값은 빼고 한국어 쿼리를 인코딩한다', async 
   );
 });
 
+test('listPlaces: 가격·메뉴 필터를 서버 쿼리로 실제 전송한다(7차 점검 ③)', async () => {
+  const { api, calls } = clientWith(jsonResponse({ items: [], total: 0, filters: {} }));
+  await api.listPlaces({ sort: 'recent', price_filter: 'under_5000', max_price: 5000, menu_only: true, limit: 200 });
+  const query = new URL(calls[0]?.url ?? '').searchParams;
+  assert.equal(query.get('price_filter'), 'under_5000');
+  assert.equal(query.get('max_price'), '5000');
+  assert.equal(query.get('menu_only'), 'true');
+});
+
+test('listPlaces: 메뉴 필터가 없으면 빈 파라미터를 싣지 않는다', async () => {
+  const { api, calls } = clientWith(jsonResponse({ items: [], total: 0, filters: {} }));
+  await api.listPlaces({ sort: 'near', lat: 37.5, lng: 127.1, price_filter: null, max_price: null, menu_only: false });
+  const query = new URL(calls[0]?.url ?? '').searchParams;
+  assert.equal(query.has('price_filter'), false);
+  assert.equal(query.has('max_price'), false);
+  assert.equal(query.has('menu_only'), false);
+  // 기준 좌표는 '가까운 순'에서만 실린다.
+  assert.equal(query.get('lat'), '37.5');
+  assert.equal(query.get('lng'), '127.1');
+});
+
+test('listPlaces: 최신순에서는 기준 좌표를 싣지 않는다', async () => {
+  const { api, calls } = clientWith(jsonResponse({ items: [], total: 0, filters: {} }));
+  await api.listPlaces({ sort: 'recent', lat: 37.5, lng: 127.1 });
+  const query = new URL(calls[0]?.url ?? '').searchParams;
+  assert.equal(query.has('lat'), false);
+  assert.equal(query.has('lng'), false);
+});
+
 test('createPlace·deletePlace: 메서드와 경로', async () => {
   const { api, calls } = clientWith(jsonResponse({ id: 'pl_1', name: '어니언' }, 201));
   const place = await api.createPlace({ name: '어니언', category: '카페' });

@@ -15,3 +15,27 @@ test('네이버 지도 ID로 네이티브 플러그인을 설정한다', () => {
   assert.equal(c.extra.naverMapEnabled, true);
   assert.equal(load().extra.naverMapEnabled, false);
 });
+test('Android versionCode 는 실행 번호로 오르고 로컬 기본값은 2다', () => {
+  // 로컬 prebuild: 기존과 같은 2(설치 개발용).
+  assert.equal(load().android.versionCode, 2);
+  // CI: 실행 번호·시도 번호로 iOS buildNumber 와 같은 값이 된다.
+  const first = load({ GITHUB_RUN_NUMBER: '1234', GITHUB_RUN_ATTEMPT: '1' });
+  assert.equal(first.android.versionCode, 13341);
+  assert.equal(first.ios.buildNumber, '13341');
+  // 재실행(같은 실행 번호, 시도 2)은 다른 값 → Play·TestFlight 업로드가 겹치지 않는다.
+  const rerun = load({ GITHUB_RUN_NUMBER: '1234', GITHUB_RUN_ATTEMPT: '2' });
+  assert.equal(rerun.android.versionCode, 13342);
+  // Play 는 이전 업로드보다 큰 값만 받는다.
+  assert.ok(load({ GITHUB_RUN_NUMBER: '1235', GITHUB_RUN_ATTEMPT: '1' }).android.versionCode > 13342);
+});
+
+test('Android versionCode 는 환경변수로 직접 정할 수 있다', () => {
+  assert.equal(load({ GITHUB_RUN_NUMBER: '1234', PINMAP_ANDROID_VERSION_CODE: '77' }).android.versionCode, 77);
+  // 잘못된 값은 무시하고 실행 번호 계산으로 돌아간다(빈 값·문자).
+  assert.equal(load({ GITHUB_RUN_NUMBER: '1234', PINMAP_ANDROID_VERSION_CODE: 'abc' }).android.versionCode, 13340);
+});
+
+test('versionCode 고정값 2가 남아 있지 않다', () => {
+  const source = fs.readFileSync(filename, 'utf8');
+  assert.equal(/versionCode:\s*2\s*,/.test(source), false);
+});
