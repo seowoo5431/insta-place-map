@@ -40,6 +40,7 @@ from .models import (
     GuestLoginRequest,
     KakaoLoginRequest,
     MapSymbolSave,
+    MultiExtractRequest,
     NaverLoginRequest,
     NearbyEventsRequest,
     OutboundEventRequest,
@@ -83,6 +84,7 @@ from .services import (
     geocode,
     map_links,
     menu_search,
+    multi_place,
     nearby_events,
     party_match,
     photo_thumbs,
@@ -285,10 +287,18 @@ def public_place_view(place: dict[str, Any]) -> dict[str, Any]:
     return view
 
 
-def place_view(place: dict[str, Any], photos: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+def place_view(
+    place: dict[str, Any],
+    photos: list[dict[str, Any]] | None = None,
+    *,
+    visit_photos: list[dict[str, Any]] | None = None,
+    folder: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """응답에 UI가 바로 쓰는 파생 필드를 붙인다. `owner_id`는 절대 내보내지 않는다.
 
     `photos`를 넘기지 않으면 이 장소의 사진을 그때 읽어 붙인다(목록은 한 번에 묶어 넘긴다).
+    `visit_photos`를 `[]`로 넘기면 방문 사진 조회를 건너뛴다(목록 N+1 방지).
+    `folder`를 넘기면 지도 핀 색에 쓸 폴더 정보를 붙인다.
     """
     view = {key: value for key, value in place.items() if key != "owner_id"}
     view["menus"] = extractor.stored_post_menus(place)
@@ -310,7 +320,23 @@ def place_view(place: dict[str, Any], photos: list[dict[str, Any]] | None = None
     attached = photos if photos is not None else db.photos_for_places([place["id"]]).get(place["id"], [])
     view["photos"] = attached
     view["photo_count"] = len(attached)
+    visits = (
+        visit_photos
+        if visit_photos is not None
+        else db.visit_photos_for_places([place["id"]]).get(place["id"], [])
+    )
+    view["visit_photos"] = visits
+    view["visit_photo_count"] = len(visits)
+    if folder:
+        view["folder_id"] = folder.get("id")
+        view["folder_title"] = folder.get("title")
+        view["folder_color"] = folder.get("color")
     return view
+
+
+def _folder_map(places: list[dict[str, Any]], owner_id: str | None) -> dict[str, dict[str, Any]]:
+    """목록 응답에 붙일 장소별 대표 폴더(색)."""
+    return db.folders_for_places([place["id"] for place in places], owner_id)
 
 
 # --------------------------------------------------------------------------- #
@@ -875,9 +901,10 @@ def list_places(
             distances = {}
         page = ordered_items[start:start + limit]
         photos = db.photos_for_places([item["id"] for item in page])
+        folders = _folder_map(page, ctx.owner_id)
         views = []
         for item in page:
-            view = place_view(item, photos.get(item["id"], []))
+            view = place_view(item, photos.get(item["id"], []), visit_photos=[], folder=folders.get(item["id"]))
             if q:
                 view["menu_matches"] = menu_search.matching_menus(item, q)
             distance = distances.get(item["id"])
@@ -918,9 +945,10 @@ def list_places(
         distances = {item["id"]: distance for distance, item in measured}
         items = ordered[start:start + limit]
         photos = db.photos_for_places([item["id"] for item in items])
+        folders = _folder_map(items, ctx.owner_id)
         views = []
         for item in items:
-            view = place_view(item, photos.get(item["id"], []))
+            view = place_view(item, photos.get(item["id"], []), visit_photos=[], folder=folders.get(item["id"]))
             distance = distances.get(item["id"])
             view["distance_m"] = int(round(distance)) if distance is not None else None
             view["distance_label"] = geo.distance_label(distance) if distance is not None else None
@@ -943,11 +971,12 @@ def list_places(
     more = len(items) > limit
     items = items[:limit]
     photos = db.photos_for_places([item["id"] for item in items])
+    folders = _folder_map(items, ctx.owner_id)
     if bounds is not None:
         region_label = _region_label(items)
     views = []
     for item in items:
-        view = place_view(item, photos.get(item["id"], []))
+        view = place_view(item, photos.get(item["id"], []), visit_photos=[], folder=folders.get(item["id"]))
         if q:
             # 메뉴 검색(#55): 어떤 메뉴가 걸렸는지 함께 돌려줘 카드에서 강조한다.
             view["menu_matches"] = menu_search.matching_menus(item, q)
@@ -1269,10 +1298,11 @@ def nearby_places(
     # 가까운 순. `all`이면 방문 전(before)을 방문 완료(visited)보다 앞에 둔다.
     matched.sort(key=lambda item: (status == "all" and item[1].get("status") == "visited", item[0]))
     photo_map = db.photos_for_places([place["id"] for _distance, place in matched[:limit]])
+    folders = _folder_map([place for _distance, place in matched[:limit]], ctx.owner_id)
 
     items = [
         {
-            **place_view(place, photo_map.get(place["id"], [])),
+            **place_view(place, photo_map.get(place["id"], []), visit_photos=[], folder=folders.get(place["id"])),
             "distance_m": int(round(distance)),
             "distance_label": geo.distance_label(distance),
         }
@@ -1316,7 +1346,8 @@ def get_place(place_id: str, ctx: Annotated[auth.AuthContext, Depends(auth_conte
     place = db.get_place(place_id, owner_id=ctx.owner_id)
     if not place:
         raise api_error(404, "not_found", "저장된 장소를 찾을 수 없습니다.")
-    return place_view(place)
+    folder = db.folders_for_places([place_id], ctx.owner_id).get(place_id)
+    return place_view(place, folder=folder)
 
 
 @app.post("/api/places/{place_id}/source-photo")
@@ -1615,7 +1646,7 @@ def _decode_photo(payload: PlacePhotoCreate) -> tuple[bytes, str]:
 def add_place_photo(
     place_id: str, payload: PlacePhotoCreate, ctx: Annotated[auth.AuthContext, Depends(auth_context)]
 ) -> dict[str, Any]:
-    """장소에 사진 한 장을 붙인다. 장소당 5장까지."""
+    """장소에 사진 한 장을 붙인다. 일반 사진·방문 사진 각각 장소당 5장까지."""
     if not db.get_place(place_id, owner_id=ctx.owner_id):
         raise api_error(404, "not_found", "저장된 장소를 찾을 수 없습니다.")
     raw, mime = _decode_photo(payload)
@@ -1629,15 +1660,21 @@ def add_place_photo(
             width=payload.width,
             height=payload.height,
             byte_size=len(raw),
+            kind=payload.kind,
         )
     except ValueError as exc:
+        label = "방문 사진" if payload.kind == "visit" else "사진"
         raise api_error(
-            400, "photo_limit", f"사진은 장소당 {db.PHOTO_MAX_PER_PLACE}장까지 붙일 수 있어요."
+            400, "photo_limit", f"{label}은 장소당 {db.PHOTO_MAX_PER_PLACE}장까지 붙일 수 있어요."
         ) from exc
     if photo is None:
         raise api_error(404, "not_found", "저장된 장소를 찾을 수 없습니다.")
     photos = db.photos_for_places([place_id]).get(place_id, [])
-    return {"photo": photo, "photos": photos, "photo_count": len(photos)}
+    visits = db.visit_photos_for_places([place_id]).get(place_id, [])
+    return {
+        "photo": photo, "photos": photos, "photo_count": len(photos),
+        "visit_photos": visits, "visit_photo_count": len(visits),
+    }
 
 
 @app.get("/api/photos/{photo_id}", tags=["photos"])
@@ -1692,7 +1729,11 @@ def delete_place_photo(
     if not db.delete_place_photo(photo_id, place_id, owner_id=ctx.owner_id):
         raise api_error(404, "not_found", "사진을 찾을 수 없습니다.")
     photos = db.photos_for_places([place_id]).get(place_id, [])
-    return {"deleted": True, "id": photo_id, "photos": photos, "photo_count": len(photos)}
+    visits = db.visit_photos_for_places([place_id]).get(place_id, [])
+    return {
+        "deleted": True, "id": photo_id, "photos": photos, "photo_count": len(photos),
+        "visit_photos": visits, "visit_photo_count": len(visits),
+    }
 
 
 @app.delete("/api/places/{place_id}")
@@ -1734,6 +1775,24 @@ def register_ios_share(payload: ShareExtensionRegistration, ctx: Annotated[auth.
     })}
 
 
+@app.get("/api/place-analysis-jobs/ios-share/folders")
+def ios_share_folders(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
+) -> dict[str, Any]:
+    """iOS 공유 확장이 공유 시트 안에서 고를 폴더 목록. 공유 전용 토큰으로 받는다."""
+    if not credentials:
+        raise api_error(401, "unauthorized", "땅콩 앱에서 공유를 먼저 준비해 주세요.")
+    claims = auth.decode_hs256_jwt(credentials.credentials, issuer=_SHARE_EXTENSION_ISSUER)
+    owner = claims.get("sub")
+    if not isinstance(owner, str) or not db.get_user(owner):
+        raise api_error(401, "unauthorized", "땅콩 앱에서 공유를 먼저 준비해 주세요.")
+    items = [
+        {"id": folder["id"], "title": folder["title"], "emoji": folder["emoji"], "color": folder["color"]}
+        for folder in db.list_collections(owner)
+    ]
+    return {"items": items, "total": len(items)}
+
+
 @app.post("/api/place-analysis-jobs/ios-share")
 def create_ios_share(payload: PlaceAnalysisJobCreate, credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)]) -> JSONResponse:
     if not credentials:
@@ -1747,7 +1806,9 @@ def create_ios_share(payload: PlaceAnalysisJobCreate, credentials: Annotated[HTT
     _require_safe_url(payload.url)
     prefix = 'iospush' if claims.get('push') else 'iosshare'
     key = f"{prefix}_{payload.idempotency_key}"
-    job, duplicate = place_analysis_jobs.create(owner, payload.url, payload.text, key)
+    job, duplicate = place_analysis_jobs.create(
+        owner, payload.url, payload.text, key, folder_id=payload.folder_id,
+    )
     if push_token := claims.get("push"):
         analysis_push.enqueue(job["id"], key, push_token)
     return JSONResponse({"job_id": job["id"]}, status_code=200 if duplicate else 202)
@@ -1761,7 +1822,10 @@ def create_place_analysis_job(payload: PlaceAnalysisJobCreate, ctx: Annotated[au
         raise api_error(400, "empty_input", "링크나 캡션을 붙여넣어 주세요.")
     _require_safe_url(url)
     _rate_limit("analysis_job", owner_id=ctx.owner_id)
-    job, duplicate = place_analysis_jobs.create(ctx.owner_id, url, text, payload.idempotency_key, manual_save=payload.manual_save)
+    job, duplicate = place_analysis_jobs.create(
+        ctx.owner_id, url, text, payload.idempotency_key, manual_save=payload.manual_save,
+        folder_id=payload.folder_id,
+    )
     return JSONResponse({"job": job, "duplicate": duplicate}, status_code=200 if duplicate else 202)
 
 @app.get("/api/place-analysis-jobs")
@@ -1796,7 +1860,16 @@ def save_place_analysis_job(job_id: str, payload: PlaceCreate, ctx: Annotated[au
     if not saved:
         raise api_error(404, "not_found", "분석 작업을 찾을 수 없습니다.")
     place, created = saved
-    return {"place": place_view(place), "created": created}
+    # 공유 시트에서 고른 폴더가 있으면 저장 직후 그 폴더에 담는다(권한이 없으면 조용히 건너뛴다).
+    folder = None
+    job = place_analysis_jobs.get(job_id, ctx.owner_id)
+    if job and job.get("folder_id"):
+        if db.collection_add_places(job["folder_id"], [place["id"]], ctx.owner_id):
+            folder = db.get_collection(job["folder_id"], ctx.owner_id)
+    return {
+        "place": place_view(place), "created": created,
+        **({"folder": {"id": folder["id"], "title": folder["title"], "color": folder["color"]}} if folder else {}),
+    }
 
 # --------------------------------------------------------------------------- #
 # 인스타 추출
@@ -1839,6 +1912,19 @@ def extract_place(payload: ExtractRequest, ctx: Annotated[auth.AuthContext, Depe
         result["duplicate"] = existing is not None
 
     return result
+
+
+@app.post("/api/places/extract-many", tags=["captures"])
+def extract_many_places(
+    payload: MultiExtractRequest, ctx: Annotated[auth.AuthContext, Depends(auth_context)],
+) -> dict[str, Any]:
+    """한 게시물에서 여러 장소 후보를 찾는다(앱에서 체크해 한 번에 담기)."""
+    url = (payload.url or "").strip() or None
+    text = (payload.text or "").strip() or None
+    if not runnable_input(url, text):
+        raise api_error(400, "empty_input", "링크나 캡션을 붙여넣어 주세요.")
+    _rate_limit("multi_extract", owner_id=ctx.owner_id)
+    return multi_place.extract_many(url, text, payload.limit)
 
 
 # --------------------------------------------------------------------------- #
@@ -2066,7 +2152,7 @@ def my_records(ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[
     totals = data["totals"]
     visits = [
         {
-            "place": place_view(item),
+            "place": place_view(item, visit_photos=[]),
             "visited_at": item.get("visited_at"),
             "visit_verdict": item.get("visit_verdict"),
             "visit_note": item.get("visit_note"),
@@ -3043,30 +3129,84 @@ def _folder_links(folder: dict[str, Any], request: Request) -> dict[str, Any]:
     }
 
 
-def _folder_view(folder: dict[str, Any], request: Request, *, preview: bool = False) -> dict[str, Any]:
+def _folder_place_view(
+    place: dict[str, Any], photos: list[dict[str, Any]], visits: list[dict[str, Any]],
+    folder: dict[str, Any], viewer_id: str | None,
+) -> dict[str, Any]:
+    """폴더 안 장소. 남이 담은 장소는 메모·방문 기록·원문·사진 설명을 빼고 보낸다."""
+    editable = bool(viewer_id) and place.get("owner_id") == viewer_id
+    shown_photos = photos if editable else [db.public_photo_view(photo) for photo in photos]
+    view = place_view(
+        place, shown_photos, visit_photos=visits if editable else [],
+        folder={"id": folder["id"], "title": folder["title"], "color": folder["color"]},
+    )
+    view["editable"] = editable
+    if not editable:
+        # 남의 장소: 개인 기록(메모·별점·방문·붙여넣은 원문·원문 사진)은 내보내지 않는다.
+        view.update({
+            "note": None, "rating": 0, "visit_note": None, "visit_verdict": None,
+            "visited": None, "visited_at": None, "status": None,
+            "source_text": None, "source_photo_url": None, "source_url": None,
+            # 남의 캡션 문장·AI 요약 불릿·자유 태그는 공유 폴더에서도 빼고 보낸다(2차 점검 C4·P3).
+            "summary": public_summary(place), "ai_summary": None,
+            "tags": public_tags(place.get("tags")),
+            "visit_photos": [], "visit_photo_count": 0,
+        })
+    return view
+
+
+def _folder_view(
+    folder: dict[str, Any], request: Request, *, preview: bool = False, viewer_id: str | None = None,
+) -> dict[str, Any]:
+    viewer_id = folder.get("user_id") if viewer_id is None else viewer_id
+    role = db.folder_role(folder["id"], viewer_id) or ("owner" if folder.get("user_id") == viewer_id else None)
     places = db.collection_place_rows(folder["id"])
     shown = places[:3] if preview else places
     photos = db.photos_for_places(place["id"] for place in shown)
     if preview:
         items = [
             {**{key: place[key] for key in ("id", "name", "category", "region", "lat", "lng")},
-             "photos": photos.get(place["id"], [])}
+             "photos": [db.public_photo_view(photo) for photo in photos.get(place["id"], [])]
+                       if place.get("owner_id") != viewer_id else photos.get(place["id"], [])}
             for place in shown
         ]
     else:
-        items = [place_view(place, photos.get(place["id"], [])) for place in shown]
+        visits = db.visit_photos_for_places(place["id"] for place in shown)
+        items = [
+            _folder_place_view(place, photos.get(place["id"], []), visits.get(place["id"], []), folder, viewer_id)
+            for place in shown
+        ]
+    # 폴더 카드 콜라주용 대표 사진(장소마다 첫 사진을 먼저, 모자라면 같은 장소의 다음 사진으로).
+    # 응답에 키를 덧붙이기만 해 기존 앱과 호환된다. 남의 장소 사진은 설명 없이 보낸다.
+    def _folder_photo_public(place: dict[str, Any], photo: dict[str, Any]) -> dict[str, Any]:
+        return photo if place.get("owner_id") == viewer_id else db.public_photo_view(photo)
+
+    first_photos = [
+        _folder_photo_public(place, photos[place["id"]][0]) for place in shown if photos.get(place["id"])
+    ]
+    rest_photos = [
+        _folder_photo_public(place, photo) for place in shown for photo in photos.get(place["id"], [])[1:]
+    ]
+    preview_photos = (first_photos + rest_photos)[:3]
     return {
-        **{key: folder[key] for key in ("id", "title", "emoji", "created_at", "updated_at")},
+        **{key: folder[key] for key in ("id", "title", "emoji", "color", "created_at", "updated_at")},
         **_folder_links(folder, request),
+        "preview_photos": preview_photos,
         "place_count": len(places),
         "place_ids": [place["id"] for place in places],
+        "role": role,
+        "is_owner": role == "owner",
+        "member_count": db.collection_member_count(folder["id"]),
         "items": items,
     }
 
 
 @app.get("/api/folders", tags=["folders"])
 def list_folders(request: Request, ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, Any]:
-    items = [_folder_view(folder, request, preview=True) for folder in db.list_collections(ctx.owner_id)]
+    items = [
+        _folder_view(folder, request, preview=True, viewer_id=ctx.owner_id)
+        for folder in db.list_collections(ctx.owner_id)
+    ]
     return {"items": items, "total": len(items)}
 
 
@@ -3076,15 +3216,17 @@ def create_folder(
 ) -> dict[str, Any]:
     if not payload.title:
         raise api_error(400, "empty_title", "폴더 이름을 입력해 주세요.")
-    folder = db.create_collection(ctx.owner_id, payload.title, payload.emoji, place_ids=payload.place_ids)
-    return _folder_view(folder, request)
+    folder = db.create_collection(
+        ctx.owner_id, payload.title, payload.emoji, place_ids=payload.place_ids, color=payload.color,
+    )
+    return _folder_view(folder, request, viewer_id=ctx.owner_id)
 
 
 @app.get("/api/folders/{folder_id}", tags=["folders"])
 def get_folder(
     folder_id: str, request: Request, ctx: Annotated[auth.AuthContext, Depends(auth_context)],
 ) -> dict[str, Any]:
-    return _folder_view(_require_folder(db.get_collection(folder_id, ctx.owner_id)), request)
+    return _folder_view(_require_folder(db.get_collection(folder_id, ctx.owner_id)), request, viewer_id=ctx.owner_id)
 
 
 @app.patch("/api/folders/{folder_id}", tags=["folders"])
@@ -3095,7 +3237,9 @@ def update_folder(
     changes = payload.model_dump(exclude_unset=True)
     if "title" in changes and not changes["title"]:
         raise api_error(400, "empty_title", "폴더 이름을 입력해 주세요.")
-    return _folder_view(_require_folder(db.update_collection(folder_id, changes, ctx.owner_id)), request)
+    return _folder_view(
+        _require_folder(db.update_collection(folder_id, changes, ctx.owner_id)), request, viewer_id=ctx.owner_id,
+    )
 
 
 @app.delete("/api/folders/{folder_id}", tags=["folders"])
@@ -3135,9 +3279,12 @@ def share_folder(
     links = _folder_links(folder, request)
     count = len(db.collection_place_ids(folder_id))
     title, emoji = folder["title"], folder["emoji"]
+    share_title = title if title.endswith("폴더") else f"{title} 폴더"
     return {
-        **links, "place_count": count, "title": title, "emoji": emoji,
-        "share_text": f"땅콩 · {emoji or ''}{title} 폴더 ({count}곳)\n{links['share_url']}",
+        **links, "place_count": count, "title": title, "emoji": emoji, "color": folder["color"],
+        "share_text": f"땅콩 · {emoji or ''}{share_title} ({count}곳)\n{links['share_url']}",
+        # 같은 링크로 친구·연인이 함께 담을 수 있다는 안내(공유 문구는 기존 계약을 유지).
+        "join_text": f"땅콩 · {emoji or ''}{share_title} 함께 담기 ({count}곳)\n{links['share_url']}",
     }
 
 
@@ -3148,7 +3295,7 @@ def unshare_folder(
     """폴더 공유를 끈다. **기존 공동 편집자 권한도 함께 회수한다**(2차 보안 점검 H3)."""
     folder = _require_folder(db.update_collection(folder_id, {"share_code": None}, ctx.owner_id))
     db.clear_collection_members(folder["id"])
-    return _folder_view(folder, request)
+    return _folder_view(folder, request, viewer_id=ctx.owner_id)
 
 
 @app.delete("/api/folders/{folder_id}/leave", tags=["folders"])
@@ -3196,8 +3343,44 @@ def get_shared_folder(
 ) -> dict[str, Any]:
     folder = _require_folder(db.get_collection_by_share_code(code))
     items = _shared_folder_items(folder["id"], ctx.owner_id)
-    return {"title": folder["title"], "emoji": folder["emoji"], "place_count": len(items),
-            "items": items, "shared_by": None}
+    role = db.folder_role(folder["id"], ctx.owner_id) if ctx.owner_id else None
+    return {
+        "title": folder["title"], "emoji": folder["emoji"], "color": folder["color"],
+        "place_count": len(items), "items": items, "shared_by": None,
+        "role": role, "joined": role is not None, "can_edit": role in ("owner", "editor"),
+        "member_count": db.collection_member_count(folder["id"]),
+    }
+
+
+@app.post("/api/shared-folders/{code}/join", tags=["folders"])
+def join_shared_folder(
+    code: str, request: Request, ctx: Annotated[auth.AuthContext, Depends(auth_context)],
+) -> dict[str, Any]:
+    """초대 코드로 같은 폴더를 함께 담는다(공동 편집). 주인·이미 참여한 사람은 멱등이다."""
+    user = require_user(ctx)
+    result = db.join_shared_folder(code, user["id"])
+    if result is None:
+        raise api_error(404, "folder_not_found", "공유 폴더를 찾을 수 없어요.")
+    folder, role = result
+    view = _folder_view(folder, request, viewer_id=user["id"])
+    return {
+        **view, "joined": True, "role": role,
+        "message": "이 폴더를 함께 담을 수 있어요." if role == "editor" else "내가 만든 폴더예요.",
+    }
+
+
+@app.delete("/api/shared-folders/{code}/join", tags=["folders"])
+def leave_shared_folder(
+    code: str, ctx: Annotated[auth.AuthContext, Depends(auth_context)],
+) -> dict[str, Any]:
+    """공동 편집에서 나간다. 폴더와 장소는 그대로 남는다."""
+    user = require_user(ctx)
+    result = db.leave_shared_folder(code, user["id"])
+    if result is None:
+        raise api_error(404, "folder_not_found", "공유 폴더를 찾을 수 없어요.")
+    if result == "owner":
+        raise api_error(400, "owner_cannot_leave", "폴더 주인은 나갈 수 없어요. 폴더를 삭제하거나 공유를 끄면 돼요.")
+    return {"left": True, "removed": result == "left"}
 
 
 @app.post("/api/shared-folders/{code}/import", tags=["folders"])

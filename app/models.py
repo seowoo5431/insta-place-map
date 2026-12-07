@@ -194,6 +194,8 @@ class PlaceAnalysisJobCreate(BaseModel):
     text: str | None = Field(default=None, max_length=8000)
     idempotency_key: str = Field(min_length=1, max_length=200)
     manual_save: bool = False
+    # 공유 시트에서 바로 고른 폴더(선택). 앱이 결과를 저장할 때 이 폴더에 담는다.
+    folder_id: str | None = Field(default=None, max_length=40)
 
     @field_validator("idempotency_key")
     @classmethod
@@ -216,6 +218,16 @@ class ExtractRequest(BaseModel):
     url: str | None = Field(default=None, max_length=2000)
     text: str | None = Field(default=None, max_length=8000)
     save: bool = False
+
+
+class MultiExtractRequest(BaseModel):
+    """한 게시물에서 여러 장소 후보를 찾는다(사용자가 체크해 한 번에 저장)."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    url: str | None = Field(default=None, max_length=2000)
+    text: str | None = Field(default=None, max_length=8000)
+    limit: int = Field(default=5, ge=2, le=8)
 
 
 # --------------------------------------------------------------------------- #
@@ -333,7 +345,7 @@ class OutboundEventRequest(BaseModel):
 
     model_config = ConfigDict(extra="ignore")
 
-    type: Literal["kakao_route", "naver_route", "affiliate_booking"]
+    type: Literal["kakao_route", "naver_route", "tmap_route", "affiliate_booking"]
 
 
 class AdFreeVerifyRequest(BaseModel):
@@ -506,6 +518,8 @@ class PlacePhotoCreate(BaseModel):
 
     model_config = ConfigDict(extra="ignore")
 
+    # kind='visit'는 다녀왔어요 기록 사진, 'place'는 음식·분위기 사진(기본).
+    kind: Literal["place", "visit"] = "place"
     data_base64: str = Field(min_length=24, max_length=4_000_000)
     mime: Literal["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"] = "image/jpeg"
     caption: str | None = Field(default=None, max_length=40)
@@ -751,9 +765,14 @@ class QuickLoginRequest(BaseModel):
     party_code: str | None = Field(default=None, max_length=20)
 
 
+# 폴더 대표 색(지도 핀·폴더 목록에 같은 이름을 쓴다). 실제 색 값은 앱 테마가 정한다.
+FOLDER_COLORS = ("peanut", "peach", "rose", "lavender", "sky", "mint", "olive", "slate")
+
+
 class FolderUpdate(BaseModel):
     title: str | None = Field(default=None, max_length=40)
     emoji: str | None = Field(default=None, min_length=1, max_length=8)
+    color: Literal["peanut", "peach", "rose", "lavender", "sky", "mint", "olive", "slate"] | None = None
 
     @field_validator("title", "emoji", mode="before")
     @classmethod
@@ -769,3 +788,4 @@ class FolderCreate(FolderUpdate):
 class FolderPlaces(BaseModel):
     place_ids: list[str] = Field(default_factory=list, max_length=500)
     place_id: str | None = None
+
