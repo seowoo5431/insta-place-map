@@ -1,5 +1,4 @@
 import type { Place, PlacePatch } from '../api/types';
-import { normalizeShareUrl } from './shareInput';
 
 /**
  * 이미 저장한 장소와 같은 곳인지 비교한다.
@@ -8,15 +7,17 @@ import { normalizeShareUrl } from './shareInput';
  * `GET /api/places`로 받은 기존 저장 목록과 비교해, 몇 달 전에 저장한 같은 가게를
  * "새 장소"로 또 쌓지 않게 한다.
  *
- * 판단 순서(서버가 준 근거가 강한 순서):
- * 1. `source_url`이 같다 — 같은 게시물을 다시 공유한 경우(가장 확실).
- * 2. 이름 + 주소가 같다 — 같은 가게를 다른 링크로 저장한 경우.
- * 3. 이름 + 좌표가 150m 안 — 주소 표기가 달라도 같은 자리.
+ * 판단 순서:
+ * 1. 이름 + 주소가 같다 — 같은 가게를 다른 링크로 저장한 경우.
+ * 2. 이름 + 좌표가 150m 안 — 주소 표기가 달라도 같은 자리.
+ *
+ * 링크(`source_url`)가 같다는 것은 판단 근거로 쓰지 않는다. 한 영상·게시물에 서로 다른
+ * 가게가 여럿 나올 수 있어서, 링크만 보고 두 번째 가게를 "이미 저장한 곳"으로 접으면
+ * 그 가게는 저장되지 않는다. 서버(`app/db.py`의 `find_duplicate_place`)도 같은 규칙이다.
  */
-export type DuplicateReason = 'source_url' | 'name_address' | 'name_nearby';
+export type DuplicateReason = 'name_address' | 'name_nearby';
 
 export interface DuplicateCandidate {
-  sourceUrl?: string | null;
   name: string;
   address?: string | null;
   lat: number | null;
@@ -54,12 +55,6 @@ export function distanceMeters(a: { lat: number; lng: number }, b: { lat: number
   return Math.round(2 * R * Math.asin(Math.min(1, Math.sqrt(h))));
 }
 
-function sameUrl(a: string | null | undefined, b: string | null | undefined): boolean {
-  const left = normalizeShareUrl(a ?? '');
-  const right = normalizeShareUrl(b ?? '');
-  return left.length > 0 && right.length > 0 && left === right;
-}
-
 /** 기존 저장 목록에서 같은 장소를 찾는다. 가장 강한 근거를 가진 하나를 돌려준다. */
 export function findDuplicatePlace(
   existing: Place[] | null | undefined,
@@ -69,7 +64,6 @@ export function findDuplicatePlace(
   const name = normalizeForCompare(candidate.name);
   const address = normalizeForCompare(candidate.address);
 
-  let byUrl: DuplicateMatch | null = null;
   let byAddress: DuplicateMatch | null = null;
   let byNearby: DuplicateMatch | null = null;
 
@@ -78,11 +72,6 @@ export function findDuplicatePlace(
       candidate.lat !== null && candidate.lng !== null && place.lat !== null && place.lng !== null
         ? distanceMeters({ lat: candidate.lat, lng: candidate.lng }, { lat: place.lat, lng: place.lng })
         : null;
-
-    if (!byUrl && sameUrl(candidate.sourceUrl, place.source_url)) {
-      byUrl = { place, reason: 'source_url', distanceM: distance };
-      continue;
-    }
 
     if (name.length === 0 || normalizeForCompare(place.name) !== name) continue;
     const sameAddress = address.length > 0 && normalizeForCompare(place.address) === address;
@@ -95,14 +84,12 @@ export function findDuplicatePlace(
     }
   }
 
-  return byUrl ?? byAddress ?? byNearby;
+  return byAddress ?? byNearby;
 }
 
 /** 기존 기록 카드에 보여 줄 한 문장. */
 export function describeDuplicate(match: DuplicateMatch): string {
   switch (match.reason) {
-    case 'source_url':
-      return '같은 링크로 이미 저장한 장소예요.';
     case 'name_address':
       return '같은 이름·주소로 이미 저장한 장소예요.';
     case 'name_nearby':

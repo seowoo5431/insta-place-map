@@ -415,17 +415,17 @@ export function ShareConfirmScreen({
     [lookupPlace, say],
   );
 
-  // 기존 저장 목록과 비교(같은 링크·이름+주소·이름+근접 좌표).
+  // 기존 저장 목록과 비교(이름+주소·이름+근접 좌표). 링크가 같다는 것만으로는 접지 않는다
+  // — 한 영상에 서로 다른 가게가 여럿 나올 수 있다(서버 중복 판정과 같은 규칙).
   const duplicate = useMemo<DuplicateMatch | null>(() => {
     if (savedPlace || duplicateDismissed || !existingPlaces || existingPlaces.length === 0) return null;
     return findDuplicatePlace(existingPlaces, {
-      sourceUrl: payloadUrl,
       name: values.name,
       address: values.address,
       lat: coords.lat,
       lng: coords.lng,
     });
-  }, [coords.lat, coords.lng, duplicateDismissed, existingPlaces, payloadUrl, savedPlace, values.address, values.name]);
+  }, [coords.lat, coords.lng, duplicateDismissed, existingPlaces, savedPlace, values.address, values.name]);
 
   const draftKey = useMemo(
     () => createDraftKey({ url: payloadUrl, text: state.payload?.caption ?? null, name: values.name }),
