@@ -44,6 +44,27 @@ export function splitPendingShares<T extends PendingShareLike>(
 }
 
 /**
+ * 게스트 → 로그인 '이어가기'가 끝났을 때, 게스트 계정으로 쌓인 대기 링크를 새 계정의 것으로 옮겨 본다(6차 점검 G).
+ *
+ * 이어가기는 서버에서 게스트 장소를 새 계정으로 통째로 옮긴다. 그런데 큐 항목에는 옛
+ * `account_id`(게스트 id)가 그대로 남아, `splitPendingShares` 입장에선 '다른 계정 것'이
+ * 되어 영원히 보내지지 않았다. 이어가기 전 계정 id 를 알면 그 항목만 새 계정으로 바꿔
+ * 보낼 수 있다(큐를 통째로 지우거나 다른 사람의 항목을 건드리지 않는다).
+ */
+export function promoteGuestShares<T extends PendingShareLike>(
+  items: readonly T[],
+  guestAccountId: string | null | undefined,
+  newAccountId: string | null | undefined,
+): T[] {
+  const guest = (guestAccountId ?? '').trim();
+  const next = (newAccountId ?? '').trim();
+  if (!guest || !next || guest === next) return [];
+  return items
+    .filter((item) => (item.account_id ?? '').trim() === guest)
+    .map((item) => ({ ...item, account_id: next }));
+}
+
+/**
  * 저장된 폴더가 아직 그 계정에 있는지 확인한다.
  * 폴더가 사라졌으면 링크를 버리지 않고 **폴더 없이** 담은 뒤, 저장 화면에서 다시 고르게 한다.
  */

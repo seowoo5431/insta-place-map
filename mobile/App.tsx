@@ -18,6 +18,7 @@ import { AppText as Text } from './src/components/AppText';
 import { EdgeSwipeBack } from './src/components/EdgeSwipeBack';
 import { AdFreeSheet } from './src/components/AdFreeSheet';
 import { AiQuotaSheet } from './src/components/AiQuotaSheet';
+import { clearCaptureRetry, rememberCaptureRetry, takeCaptureRetry } from './src/utils/captureRetry';
 import { OnboardingGuide } from './src/components/OnboardingGuide';
 import { PasteLinkSheet } from './src/components/PasteLinkSheet';
 import { PlaceFolderSheet } from './src/components/PlaceFolderSheet';
@@ -66,7 +67,7 @@ import { finalizeAdFreePurchase, initializeIap, reconcilePendingAdFreePurchase, 
 import { parseCollectionDeepLink, parseFolderDeepLink, parseInviteDeepLink, parsePlaceDeepLink, parseSharedPlaceDeepLink } from './src/utils/deepLink';
 import { parseQuickCaptureDeepLink } from './src/utils/quickCapture';
 import { clearWidgetSnapshot, peekPendingShares, removePendingShares, syncWidgetSnapshot, type PendingShare } from './src/services/widgetBridge';
-import { resolvePendingFolder, splitPendingShares } from './src/services/pendingShareQueue';
+import { promoteGuestShares, resolvePendingFolder, splitPendingShares } from './src/services/pendingShareQueue';
 import { clearPlaceCache } from './src/services/placeCache';
 import { clearPendingInvite, loadPendingInvite, savePendingInvite } from './src/services/pendingInvite';
 import { parseSharedIntent } from './src/utils/shareInput';
@@ -549,58 +550,6 @@ function Root() {
     }
   }, [api, storage]);
 
-  /** 게스트 → 로그인 이어가기가 끝났을 때: 새 계정 세션으로 바꾸고 이관 숫자를 알린다. */
-  const finishLink = useCallback((result: GuestLinkResult) => {
-    startupCurrent.current = false;
-    setAuth({ status: 'signedIn', session: result.session });
-    setAuthNotice(null);
-    setAdFree(Boolean(result.session.user.ad_free));
-    setRevision((value) => value + 1);
-    setLinkLoginOpen(false);
-    setAccountOpen(false);
-    Alert.alert('장소를 이어왔어요', linkMessage(result.linked));
-  }, []);
-
-  const handleLinkApple = useCallback(async (): Promise<string | null> => {
-    try {
-      const result = await linkWithApple(api, storage, apple);
-      if (result) finishLink(result);
-      return null;
-    } catch (error) {
-      return toUserMessage(error);
-    }
-  }, [api, apple, finishLink, storage]);
-
-  const handleLinkGoogle = useCallback(async (): Promise<string | null> => {
-    try {
-      const result = await linkWithGoogle(api, storage, google);
-      if (result) finishLink(result);
-      return null;
-    } catch (error) {
-      return toUserMessage(error);
-    }
-  }, [api, finishLink, google, storage]);
-
-  const handleLinkKakao = useCallback(async (): Promise<string | null> => {
-    try {
-      const result = await linkWithKakao(api, storage, kakao);
-      if (result) finishLink(result);
-      return null;
-    } catch (error) {
-      return toUserMessage(error);
-    }
-  }, [api, finishLink, kakao, storage]);
-
-  const handleLinkNaver = useCallback(async (): Promise<string | null> => {
-    try {
-      const result = await linkWithNaver(api, storage, naver);
-      if (result) finishLink(result);
-      return null;
-    } catch (error) {
-      return toUserMessage(error);
-    }
-  }, [api, finishLink, naver, storage]);
-
   const resetToAnonymous = useCallback((notice: string | null) => {
     startupCurrent.current = false;
     const owner = auth.status === 'signedIn' ? auth.session.user.id : null;
@@ -610,7 +559,7 @@ function Root() {
     if (owner) void clearPlaceCache(AsyncStorage, api.baseUrl, owner);
     void getNearbyReminderService().stopGeofencing();
     void clearSmartReminders();
-    pendingCaptureRetry.current = null;
+    clearCaptureRetry(pendingCaptureRetry);
     setAccountOpen(false);
     setLinkLoginOpen(false);
     setAdFree(false);
@@ -706,6 +655,92 @@ function Root() {
     });
   }, [sendPendingShare]);
 
+  /**
+   * 게스트 → 로그인 '이어가기' 성공: 게스트 계정으로 쌓인 대기 링크를 새 계정으로 보낸다(6차 점검 G).
+   *
+   * 서버는 게스트 장소를 새 계정으로 옮겼지만, 공유 확장 큐 항목에는 옛 게스트 id가 남아
+   * '다른 계정 것'으로 분류돼 영원히 보내지지 않았다. 이어가기 전 계정 id 를 알면 그 항목만
+   * 새 세션으로 바로 보낸다(큐 전체를 지우지 않고, 실패한 항목은 큐에 남겨 다시 시도한다).
+   */
+  const migrateGuestPendingShares = useCallback(async (guestAccountId: string, newAccountId: string) => {
+    try {
+      const queued = await peekPendingShares();
+      const targets = promoteGuestShares(queued, guestAccountId, newAccountId);
+      if (targets.length === 0) return;
+      const folderIds = await api.listFolders()
+        .then((response) => new Set(response.items.map((folder) => folder.id)))
+        .catch(() => null);
+      for (const item of targets) {
+        const resolved = resolvePendingFolder(item, folderIds ?? new Set());
+        if (resolved.missing) {
+          askSendWithoutFolder(item);
+          continue;
+        }
+        await sendPendingShare(item, resolved.folderId);
+      }
+    } catch {
+      // 읽기 실패: 항목은 큐에 그대로 남는다(다음 앱 복귀 때 다시 시도).
+    }
+  }, [api, askSendWithoutFolder, sendPendingShare]);
+
+  /** 게스트 → 로그인 이어가기가 끝났을 때: 새 계정 세션으로 바꾸고 이관 숫자를 알린다. */
+  const finishLink = useCallback(
+    (result: GuestLinkResult) => {
+      // 이어가기 전 세션(게스트)의 id — 공유 확장 큐 항목이 이 계정으로 쌓여 있다(6차 점검 G).
+      const guestId = auth.status === 'signedIn' ? auth.session.user.id : null;
+      startupCurrent.current = false;
+      setAuth({ status: 'signedIn', session: result.session });
+      setAuthNotice(null);
+      setAdFree(Boolean(result.session.user.ad_free));
+      setRevision((value) => value + 1);
+      setLinkLoginOpen(false);
+      setAccountOpen(false);
+      if (guestId) void migrateGuestPendingShares(guestId, result.session.user.id);
+      Alert.alert('장소를 이어왔어요', linkMessage(result.linked));
+    },
+    [auth, migrateGuestPendingShares],
+  );
+
+  const handleLinkApple = useCallback(async (): Promise<string | null> => {
+    try {
+      const result = await linkWithApple(api, storage, apple);
+      if (result) finishLink(result);
+      return null;
+    } catch (error) {
+      return toUserMessage(error);
+    }
+  }, [api, apple, finishLink, storage]);
+
+  const handleLinkGoogle = useCallback(async (): Promise<string | null> => {
+    try {
+      const result = await linkWithGoogle(api, storage, google);
+      if (result) finishLink(result);
+      return null;
+    } catch (error) {
+      return toUserMessage(error);
+    }
+  }, [api, finishLink, google, storage]);
+
+  const handleLinkKakao = useCallback(async (): Promise<string | null> => {
+    try {
+      const result = await linkWithKakao(api, storage, kakao);
+      if (result) finishLink(result);
+      return null;
+    } catch (error) {
+      return toUserMessage(error);
+    }
+  }, [api, finishLink, kakao, storage]);
+
+  const handleLinkNaver = useCallback(async (): Promise<string | null> => {
+    try {
+      const result = await linkWithNaver(api, storage, naver);
+      if (result) finishLink(result);
+      return null;
+    } catch (error) {
+      return toUserMessage(error);
+    }
+  }, [api, finishLink, naver, storage]);
+
   /** 로그인 전(계정 정보 없는) 공유: 자동으로 보내지 않고 한 번 물어본다. */
   const askImportLegacyShares = useCallback((items: PendingShare[]) => {
     if (items.length === 0) return;
@@ -784,6 +819,12 @@ function Root() {
     void warmAdFreeAccountToken();
   }, [api, ownerId, signedIn]);
 
+  // 캡처 화면이 닫히거나 언마운트되면 보관해 둔 재시도를 버린다(6차 점검 D).
+  // 뒤로가기·강제 언마운트처럼 onClose를 거치지 않는 닫힘도 여기서 정리된다.
+  useEffect(() => {
+    if (!captureOpen) clearCaptureRetry(pendingCaptureRetry);
+  }, [captureOpen]);
+
   // 3차 점검 #6: 시작 때 한 번 실패한 AdMob 초기화를 한도 시트를 열 때 다시 시도한다.
   // 그래야 이 세션 내내 보상형 광고 버튼이 사라지는 일이 없다(버튼이 없으면 재시도 경로도 없다).
   useEffect(() => {
@@ -823,8 +864,7 @@ function Root() {
     setQuotaMessage(outcome.message);
     if (outcome.ok) {
       setQuotaSheetOpen(false);
-      const captureRetry = pendingCaptureRetry.current;
-      pendingCaptureRetry.current = null;
+      const captureRetry = takeCaptureRetry(pendingCaptureRetry);
       if (captureRetry) captureRetry();
       else await share.retry();
     }
@@ -1512,12 +1552,16 @@ function Root() {
             <CaptureBatchScreen
               api={api}
               tagVocabulary={meta?.tags ?? []}
-              onClose={() => setCaptureOpen(false)}
+              onClose={() => {
+                // 닫힌 캡처는 이후 광고 보상 재시도를 가로채지 않는다(6차 점검 D).
+                clearCaptureRetry(pendingCaptureRetry);
+                setCaptureOpen(false);
+              }}
               onSaved={() => setRevision((value) => value + 1)}
               onOpenPlace={(id) => void openSavedPlaceById(id)}
               onQuotaReached={(retry) => {
                 // 광고를 보고 오면 막혔던 캡처 '읽기'를 그대로 다시 돌린다(F4).
-                pendingCaptureRetry.current = retry;
+                rememberCaptureRetry(pendingCaptureRetry, retry);
                 setQuotaSheetOpen(true);
                 void refreshQuota();
               }}
@@ -1832,7 +1876,11 @@ function Root() {
         priceLabel={meta?.monetization?.ad_free.price_label ?? AD_FREE_PRICE_LABEL}
         rewardedAvailable={ADMOB_ENABLED && adsReady && isAdsAvailable()}
         message={quotaMessage}
-        onClose={() => setQuotaSheetOpen(false)}
+        onClose={() => {
+          // 시트를 그냥 닫았으면 보관해 둔 캡처 재시도도 함께 버린다(6차 점검 D).
+          clearCaptureRetry(pendingCaptureRetry);
+          setQuotaSheetOpen(false);
+        }}
         onWatchAd={() => void handleWatchRewardedQuota()}
         onBuyAdFree={openAdFreeFromQuota}
       />

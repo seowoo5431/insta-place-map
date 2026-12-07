@@ -57,11 +57,16 @@ test('addPlacePhoto·deletePlacePhoto: 사진 본문과 경로', async () => {
   assert.equal(calls[0]?.url, 'http://127.0.0.1:8000/api/places/pl_1/photos');
   assert.equal(
     calls[0]?.init.body,
-    JSON.stringify({ data_base64: 'AAAA', mime: 'image/png', caption: null, width: 10, height: 20 }),
+    JSON.stringify({ data_base64: 'AAAA', mime: 'image/png', caption: null, width: 10, height: 20, kind: null }),
+  );
+  await api.addPlacePhoto('pl_1', { data_base64: 'BBBB', mime: 'image/jpeg', kind: 'visit' });
+  assert.equal(
+    calls[1]?.init.body,
+    JSON.stringify({ data_base64: 'BBBB', mime: 'image/jpeg', caption: null, width: null, height: null, kind: 'visit' }),
   );
   await api.deletePlacePhoto('pl_1', 'ph_1');
-  assert.equal(calls[1]?.url, 'http://127.0.0.1:8000/api/places/pl_1/photos/ph_1');
-  assert.equal(calls[1]?.init.method, 'DELETE');
+  assert.equal(calls[2]?.url, 'http://127.0.0.1:8000/api/places/pl_1/photos/ph_1');
+  assert.equal(calls[2]?.init.method, 'DELETE');
 });
 
 test('planRoute: 동선 계산 요청 본문', async () => {

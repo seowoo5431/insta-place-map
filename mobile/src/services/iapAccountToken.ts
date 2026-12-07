@@ -85,10 +85,16 @@ export function purchaseApplyDecision(input: {
   receiptToken: string | null;
   accountToken: string | null;
   explicit: boolean;
+  /** 결제가 일어난 스토어. Android 구매 토큰에는 appAccountToken 이 없다(6차 점검 F). */
+  platform?: 'ios' | 'android' | 'other' | null;
 }): PurchaseApplyDecision {
   const receiptToken = normalizeAppAccountToken(input.receiptToken);
   const accountToken = normalizeAppAccountToken(input.accountToken);
   if (!receiptToken) {
+    // Android(Play Billing) 구매 토큰은 JWS가 아니라 appAccountToken 을 꺼낼 수 없다.
+    // Play 구매는 기기의 Play 계정에 묶여 있고 서버가 Play Developer API로 검증하므로,
+    // 시트가 닫힌 뒤 늦게 온 결제라도 적용하고 acknowledge 해야 3일 뒤 자동 환불되지 않는다.
+    if (input.platform === 'android') return 'apply';
     return input.explicit ? 'apply' : 'skip_unknown';
   }
   if (!accountToken) return 'skip_mismatch';

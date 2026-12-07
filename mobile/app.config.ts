@@ -141,7 +141,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       CFBundleAllowMixedLocalizations: true,
       CFBundleDisplayName: '땅콩',
       ITSAppUsesNonExemptEncryption: false,
-      LSApplicationQueriesSchemes: ['instagram', 'instagram-stories', 'kakaomap', 'nmap'],
+      LSApplicationQueriesSchemes: ['instagram', 'instagram-stories', 'kakaomap', 'nmap', 'tmap'],
       // 근처 알림(issue #12): 저장한 장소 반경에 들어오면 알려 주기 위한 위치 권한 문구.
       // 실제 동작과 맞춘다(2차 점검 H8): 주변 장소·발견 피드를 찾을 때 좌표를 서버로 보내지만
       // 서버는 저장하지 않고 로그 좌표도 가린다. 근처 알림 반경 판단은 기기에서만 한다.

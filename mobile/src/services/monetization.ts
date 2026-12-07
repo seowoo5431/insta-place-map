@@ -35,6 +35,29 @@ export function resetStoreReceiptProvider(): void {
 
 export const STORE_PURCHASE_UNAVAILABLE = '스토어 결제가 아직 연결되지 않았어요. 결제는 진행되지 않았습니다.';
 
+/**
+ * 다른 계정에서 시작한 결제를 지금 계정에 붙이지 않을 때의 안내(6차 점검 E).
+ * 결제 자체는 스토어에 남아 있으므로 "실패"가 아니라 "그 계정으로 로그인하면 적용된다"고 말한다.
+ */
+export const OTHER_ACCOUNT_PURCHASE_MESSAGE =
+  '다른 계정에서 시작한 결제예요. 결제한 계정으로 로그인하면 적용돼요.';
+
+/**
+ * 영수증이 `null`로 돌아왔을 때 이유를 문장으로 주는 함수.
+ * 스토어 어댑터(iap.ts)가 계정 불일치·토큰 확인 실패를 구분해 등록한다.
+ */
+export type PurchaseDeclineProvider = () => string | null;
+
+let purchaseDeclineProvider: PurchaseDeclineProvider | null = null;
+
+export function setPurchaseDeclineProvider(provider: PurchaseDeclineProvider | null): void {
+  purchaseDeclineProvider = provider;
+}
+
+export function resetPurchaseDeclineProvider(): void {
+  purchaseDeclineProvider = null;
+}
+
 export function isStorePurchaseAvailable(): boolean {
   return storeReceiptProvider !== null;
 }
@@ -69,6 +92,9 @@ export async function requestAdFreePurchase(
 ): Promise<AdFreeVerifyResponse> {
   const receipt = await loadStoreReceipt(provider);
   if (!receipt) {
+    // 계정 불일치처럼 "결제는 남아 있지만 지금 계정에 붙이지 않은" 경우는 구분해 안내한다(E).
+    const decline = purchaseDeclineProvider?.() ?? null;
+    if (decline) throw new Error(decline);
     throw new Error('결제를 완료하지 못했어요. 다시 시도해 주세요.');
   }
   return api.verifyAdFreePurchase({ provider, receipt, productId });

@@ -857,6 +857,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
           caption: payload.caption ?? null,
           width: payload.width ?? null,
           height: payload.height ?? null,
+          kind: payload.kind ?? null,
         },
         signal: opts?.signal,
       }),

@@ -13,7 +13,13 @@ import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 import * as Iap from 'expo-iap';
 
-import { AD_FREE_PRODUCT_ID, setStoreReceiptProvider, type PurchaseProvider } from './monetization';
+import {
+  AD_FREE_PRODUCT_ID,
+  OTHER_ACCOUNT_PURCHASE_MESSAGE,
+  setPurchaseDeclineProvider,
+  setStoreReceiptProvider,
+  type PurchaseProvider,
+} from './monetization';
 import {
   normalizeAppAccountToken,
   purchaseApplyDecision,
@@ -34,6 +40,14 @@ let purchaseResolver: ((value: string | null) => void) | null = null;
 let lateHandler: ((receipt: string) => void) | null = null;
 let listenerAttached = false;
 let lastReconcileAt = 0;
+/** 결제 시트가 기다리는 결제를 '다른 계정 것'이라 붙이지 않았을 때의 안내(6차 점검 E). */
+let lastDeclineMessage: string | null = null;
+/** 지금 실행 플랫폼. Android 구매 토큰에는 appAccountToken 이 없어 따로 판단한다(6차 점검 F). */
+function purchasePlatform(): 'ios' | 'android' | 'other' {
+  if (Platform.OS === 'ios') return 'ios';
+  if (Platform.OS === 'android') return 'android';
+  return 'other';
+}
 const RECONCILE_MIN_GAP_MS = 30_000;
 
 /**
@@ -152,11 +166,13 @@ function handlePurchase(purchase: Purchase): void {
       receiptToken,
       accountToken: mine,
       explicit: Boolean(settleSheet),
+      platform: purchasePlatform(),
     });
     if (decision !== 'apply') {
       // 다른 계정이 시작한 결제이거나, 누구 것인지 알 수 없는 예전 결제다. 적용하지도,
       // 트랜잭션을 마무리하지도 않는다(그 계정으로 로그인하면 그때 한 번 적용된다).
       if (settleSheet) {
+        lastDeclineMessage = decision === 'skip_mismatch' ? OTHER_ACCOUNT_PURCHASE_MESSAGE : null;
         if (purchaseResolver === settleSheet) purchaseResolver = null;
         settleSheet(null);
       }
@@ -196,6 +212,8 @@ export async function initializeIap(): Promise<boolean> {
         initialized = true;
         attachPurchaseListener();
         setStoreReceiptProvider(async (provider: PurchaseProvider) => purchaseAdFree(provider));
+        // 영수증이 null로 돌아온 이유(다른 계정 결제)를 구매 시트가 구분해 보여 준다(E).
+        setPurchaseDeclineProvider(() => lastDeclineMessage);
       }
     } catch {
       available = false;
@@ -213,6 +231,8 @@ async function purchaseAdFree(provider: PurchaseProvider): Promise<string | null
   attachPurchaseListener();
   // iOS 결제는 이 계정의 appAccountToken 으로 시작한다(Apple이 거래에 함께 서명한다).
   const token = provider === 'apple' ? await ensureAccountToken() : null;
+  // 새 결제를 시작하면 지난 결제의 '다른 계정' 안내는 지운다.
+  lastDeclineMessage = null;
   return new Promise<string | null>((resolve) => {
     let settled = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -270,6 +290,7 @@ export async function reconcilePendingAdFreePurchase(): Promise<boolean> {
     receiptToken: purchaseAccountToken(found, receipt),
     accountToken: await ensureAccountToken(),
     explicit: false,
+    platform: purchasePlatform(),
   });
   if (decision !== 'apply') return false;
   pendingPurchase = found;

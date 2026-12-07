@@ -65,3 +65,12 @@ test('purchaseApplyDecision: 예전 결제는 직접 요청할 때만 적용한�
   assert.equal(purchaseApplyDecision({ receiptToken: null, accountToken: TOKEN_A, explicit: false }), 'skip_unknown');
   assert.equal(purchaseApplyDecision({ receiptToken: null, accountToken: TOKEN_A, explicit: true }), 'apply');
 });
+
+test('purchaseApplyDecision: Android 구매 토큰은 appAccountToken 없이도 적용한다(6차 F)', () => {
+  // Play 구매 토큰은 JWS 가 아니라 appAccountToken 을 꺼낼 수 없다. 기기의 Play 계정에
+  // 묶인 결제이므로, 시트가 닫힌 뒤 늦게 도착해도 적용해 3일 뒤 자동 환불을 막는다.
+  assert.equal(purchaseApplyDecision({ receiptToken: null, accountToken: null, explicit: false, platform: 'android' }), 'apply');
+  assert.equal(purchaseApplyDecision({ receiptToken: null, accountToken: TOKEN_A, explicit: false, platform: 'android' }), 'apply');
+  // iOS 는 기존 규칙을 유지한다(모르는 결제는 자동 적용하지 않는다).
+  assert.equal(purchaseApplyDecision({ receiptToken: null, accountToken: TOKEN_A, explicit: false, platform: 'ios' }), 'skip_unknown');
+});

@@ -5,10 +5,13 @@ import { createApiClient, type RequestInitLike } from '../api/client';
 import {
   AD_FREE_PRODUCT_ID,
   formatKrw,
+  OTHER_ACCOUNT_PURCHASE_MESSAGE,
   loadStoreReceipt,
   purchaseProviderForPlatform,
   requestAdFreePurchase,
+  resetPurchaseDeclineProvider,
   resetStoreReceiptProvider,
+  setPurchaseDeclineProvider,
   setStoreReceiptProvider,
   shouldShowAds,
 } from './monetization';
@@ -98,4 +101,26 @@ test('스토어 연결이 없으면 가짜 영수증을 만들지 않고 서버 
   setStoreReceiptProvider(async (provider) => `store-${provider}`);
   assert.equal(await loadStoreReceipt('google'), 'store-google');
   resetStoreReceiptProvider();
+});
+
+test('requestAdFreePurchase: 다른 계정에서 시작한 결제는 구분된 안내를 낸다(6차 E)', async () => {
+  const { api, calls } = clientWith({});
+  setStoreReceiptProvider(async () => null);
+  setPurchaseDeclineProvider(() => OTHER_ACCOUNT_PURCHASE_MESSAGE);
+  await assert.rejects(() => requestAdFreePurchase(api, 'apple'), /다른 계정에서 시작한 결제/);
+  assert.equal(calls.length, 0, '서버 검증을 부르지 않는다');
+  resetPurchaseDeclineProvider();
+});
+
+test('requestAdFreePurchase: 이유가 없으면 기존 안내를 유지한다', async () => {
+  const { api } = clientWith({});
+  setStoreReceiptProvider(async () => null);
+  setPurchaseDeclineProvider(() => null);
+  await assert.rejects(() => requestAdFreePurchase(api, 'apple'), /결제를 완료하지 못했어요/);
+  resetPurchaseDeclineProvider();
+});
+
+test('OTHER_ACCOUNT_PURCHASE_MESSAGE: 로그인하면 적용된다고 안내한다', () => {
+  assert.match(OTHER_ACCOUNT_PURCHASE_MESSAGE, /다른 계정/);
+  assert.match(OTHER_ACCOUNT_PURCHASE_MESSAGE, /로그인/);
 });

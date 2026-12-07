@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { resolvePendingFolder, splitPendingShares, type PendingShareLike } from './pendingShareQueue';
+import { promoteGuestShares, resolvePendingFolder, splitPendingShares, type PendingShareLike } from './pendingShareQueue';
 
 function item(overrides: Partial<PendingShareLike>): PendingShareLike {
   return {
@@ -48,4 +48,27 @@ test('같은 계정이면 큐 순서를 지켜 보낸다', () => {
     item({ idempotency_key: '2', account_id: 'g_a' }),
   ];
   assert.deepEqual(splitPendingShares(queued, 'g_a').mine.map((row) => row.idempotency_key), ['1', '2']);
+});
+
+test('이어가기: 게스트 계정으로 쌓인 대기 링크를 새 계정으로 옮겨 보낼 수 있다(6차 G)', () => {
+  const queued = [
+    item({ idempotency_key: 'g1', account_id: 'g_guest' }),
+    item({ idempotency_key: 'g2', account_id: 'g_guest', collection_id: 'cl_1' }),
+    // 다른 계정·로그인 전 항목은 건드리지 않는다.
+    item({ idempotency_key: 'b1', account_id: 'g_other' }),
+    item({ idempotency_key: 'old1' }),
+  ];
+  const promoted = promoteGuestShares(queued, 'g_guest', 'us_new');
+  assert.deepEqual(promoted.map((row) => row.idempotency_key), ['g1', 'g2']);
+  assert.deepEqual(promoted.map((row) => row.account_id), ['us_new', 'us_new']);
+  assert.equal(promoted[1]?.collection_id, 'cl_1', '폴더 선택은 그대로 남는다');
+  // 큐 원본은 그대로다(읽기 전용).
+  assert.equal(queued[0]?.account_id, 'g_guest');
+});
+
+test('이어가기: 게스트 id 를 모르거나 같은 계정이면 옮길 것이 없다', () => {
+  const queued = [item({ idempotency_key: 'g1', account_id: 'g_guest' })];
+  assert.equal(promoteGuestShares(queued, null, 'us_new').length, 0);
+  assert.equal(promoteGuestShares(queued, 'g_guest', null).length, 0);
+  assert.equal(promoteGuestShares(queued, 'us_new', 'us_new').length, 0);
 });
