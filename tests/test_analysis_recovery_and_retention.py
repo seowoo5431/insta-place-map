@@ -116,6 +116,39 @@ def test_job_that_keeps_failing_stops_and_user_can_retry(client, account):
     assert _job(client, headers, job_id)["status"] == "queued"
 
 
+def test_transient_db_failure_recovers_without_restart_and_keeps_one_pin(client, account, monkeypatch):
+    """분석은 끝났지만 결과·실패 상태를 쓰는 연결이 끊긴 뒤에도 재시작 없이 복구된다."""
+    headers, owner = account
+    job_id = _create(client, headers, url=SAMPLE_URL)
+    monkeypatch.setattr(jobs.geocode, "search_places", _fake_search(MATCHED))
+    monkeypatch.setattr(jobs.extractor, "match_shared_place", lambda *a, **k: MATCHED)
+
+    real_get_conn = jobs.db.get_conn
+    calls = {"n": 0}
+
+    def flaky():
+        calls["n"] += 1
+        # 1번: 작업 점유, 2번: 결과 저장, 3번: 실패 상태 저장 — 뒤의 두 연결이 끊긴다.
+        if calls["n"] in (2, 3):
+            raise RuntimeError("connection lost")
+        return real_get_conn()
+
+    monkeypatch.setattr(jobs.db, "get_conn", flaky)
+    with pytest.raises(RuntimeError):
+        jobs._run_job(job_id)
+    assert _job(client, headers, job_id)["status"] == "running"
+
+    # 연결이 돌아왔고 잠시 뒤 워커가 오래 멈춘 작업을 살린다(서버 재시작 없음).
+    monkeypatch.setattr(jobs.db, "get_conn", real_get_conn)
+    _backdate(job_id, seconds=120, attempts=1)
+    assert jobs.recover_stale_running(stale_seconds=60) == {"requeued": 1, "failed": 0}
+    assert jobs.run_one() is True
+
+    assert _job(client, headers, job_id)["status"] == "succeeded"
+    pins = [p for p in db.list_places(limit=200, owner_id=owner) if p.get("source_url") == SAMPLE_URL]
+    assert len(pins) == 1
+
+
 def test_recovery_does_not_duplicate_the_saved_pin(client, account, monkeypatch):
     """상태를 못 써서 같은 작업이 다시 돌아도 자동 저장 핀은 하나만 남는다."""
     headers, owner = account
