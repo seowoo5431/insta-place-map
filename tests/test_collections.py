@@ -141,11 +141,15 @@ def test_public_view_without_login_and_no_identifiers(client, login, bearer):
     for identifier in ("owner_id", "us_", "owner@example.com", "서우", "display_name"):
         assert identifier not in dumped, identifier
 
-    # 한 번 더 열면 열람 수가 오른다.
-    assert client.get(f"/api/collections/{slug}").json()["view_count"] == 2
+    # 같은 기기(같은 viewer_key)가 다시 열어도 하루 한 번만 센다(앱의 30초 폴링으로 부풀지 않게).
+    again = client.get(f"/api/collections/{slug}", params={"viewer_key": "v_first"}).json()
+    assert again["view_count"] == 2
+    assert client.get(f"/api/collections/{slug}", params={"viewer_key": "v_first"}).json()["view_count"] == 2
+    # 다른 사람이 열면 한 번 더 센다.
+    assert client.get(f"/api/collections/{slug}", params={"viewer_key": "v_second"}).json()["view_count"] == 3
 
     # 소유자가 자기 링크를 미리 볼 때는 열람 수를 올리지 않는다.
-    assert client.get(f"/api/collections/{slug}", headers=headers).json()["view_count"] == 2
+    assert client.get(f"/api/collections/{slug}", headers=headers).json()["view_count"] == 3
     # 담긴 상태는 요청자마다 다르다.
     assert client.get(f"/api/collections/{slug}", headers=headers).json()["items"][0]["already_saved"] is True
     assert place["id"]

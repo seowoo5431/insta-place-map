@@ -1011,6 +1011,9 @@ RATE_LIMIT_PER_BUCKET = {
     # 사용자가 준 링크를 서버가 대신 여는 경로(SSRF·자원 고갈 방지, 2차 보안 점검 C1).
     "place_extract": 10,
     "analysis_job": 10,
+    # 공개 지도에 남기는 반응(링크만 아는 비로그인 사용자도 쓸 수 있다). 양적 스팸을 막는다.
+    "pin_like": 30,
+    "pin_comment": 5,
 }
 # 외부 API 보호용 서버 전체 한도. 사용자별 한도와 별도 버킷이라 여러 사용자가 정상적으로
 # 쓰는 시간에도 한 사람이 키를 고갈시키는 일만 막는다(사용자별 값의 40배, 최소 120).
@@ -1026,6 +1029,8 @@ RATE_LIMIT_LABELS = {
     "multi_extract": "여러 장소 찾기",
     "place_extract": "링크 분석",
     "analysis_job": "링크 분석",
+    "pin_like": "좋아요",
+    "pin_comment": "코멘트",
 }
 _rate_events: dict[str, list[float]] = {}
 # 요청 하나의 클라이언트 IP. 미인증 요청의 한도 키로만 쓴다(로그·응답에는 남기지 않는다).
@@ -2794,6 +2799,19 @@ def list_collections(
     return {"items": items, "total": len(items)}
 
 
+def _viewer_count_key(viewer_key: str | None) -> str:
+    """열람 수를 사람 단위로 하루 한 번만 세기 위한 키.
+
+    앱이 보낸 기기 키(viewer_key)를 그대로 쓰고, 없으면(웹 브라우저) IP를 해시해 쓴다.
+    IP 원문은 저장하지 않는다.
+    """
+    text = (viewer_key or "").strip()
+    if text:
+        return f"k:{text}"
+    digest = hashlib.sha256((_request_ip.get() or "unknown").encode()).hexdigest()[:24]
+    return f"ip:{digest}"
+
+
 @app.get("/api/collections/{slug}", tags=["share"])
 def get_collection(
     slug: str,
@@ -2801,15 +2819,20 @@ def get_collection(
     ctx: Annotated[auth.AuthContext, Depends(optional_auth_context)],
     viewer_key: str | None = Query(default=None, max_length=80, description="비로그인 열람자의 기기 키"),
 ) -> dict[str, Any]:
-    """공유된 지도 열람(비로그인 가능). 공유자가 허용한 장소 정보만 나간다."""
+    """공유된 지도 열람(비로그인 가능). 공유자가 허용한 장소 정보만 나간다.
+
+    '열람' 수는 같은 사람이 하루에 한 번만 오른다(앱이 켜 둔 동안의 폴링 제외).
+    """
     collection = db.get_shared_collection(slug)
     if collection is None:
         raise api_error(404, "share_not_found", SHARE_NOT_FOUND_MESSAGE)
     places = db.collection_places(collection)
     # 소유자가 자기 링크를 미리 볼 때는 열람 수를 올리지 않는다.
     if ctx.owner_id != collection.get("owner_id"):
-        db.increment_shared_collection(slug, "view_count")
-        collection["view_count"] += 1
+        # 같은 사람이 같은 날 다시 열어도(앱의 30초 폴링 포함) 한 번만 센다.
+        counted = db.count_shared_view(f"c:{slug}", _viewer_count_key(viewer_key))
+        if counted is not None:
+            collection["view_count"] = counted
     return {
         **_collection_summary(collection, str(request.base_url)),
         "items": _collection_items(collection, places, ctx.owner_id, viewer_key),
@@ -2985,14 +3008,16 @@ def get_shared_place(
     slug: str,
     request: Request,
     ctx: Annotated[auth.AuthContext, Depends(optional_auth_context)],
+    viewer_key: str | None = Query(default=None, max_length=80, description="비로그인 열람자의 기기 키"),
 ) -> dict[str, Any]:
-    """공유 장소 열람(로그인 없이). 남의 링크를 열면 열람 수만 올린다."""
+    """공유 장소 열람(로그인 없이). 남의 링크를 열면 열람 수만 올린다(사람당 하루 한 번)."""
     share = db.get_place_share(slug)
     if share is None:
         raise api_error(404, "share_not_found", SHARE_NOT_FOUND_MESSAGE)
     if ctx.owner_id != share.get("owner_id"):
-        db.increment_place_share(slug)
-        share["view_count"] = int(share.get("view_count") or 0) + 1
+        counted = db.count_shared_view(f"p:{slug}", _viewer_count_key(viewer_key))
+        if counted is not None:
+            share["view_count"] = counted
     return _place_share_view(share, str(request.base_url))
 
 
@@ -3457,6 +3482,7 @@ def like_shared_place(
     ctx: Annotated[auth.AuthContext, Depends(optional_auth_context)],
 ) -> dict[str, Any]:
     """핀에 하트를 누른다(본문이 없으면 토글). 같은 사람이 여러 번 눌러도 하나로 센다."""
+    _rate_limit("pin_like", owner_id=ctx.owner_id)
     _shared_collection_for_pin(slug, place_id)
     liker = db.liker_key(ctx.owner_id, payload.viewer_key)
     if liker is None:
@@ -3475,6 +3501,7 @@ def comment_shared_place(
 
     욕설·광고·스팸으로 보이는 글은 받지 않는다(App Store 1.2). 남의 글은 신고로 가린다.
     """
+    _rate_limit("pin_comment", owner_id=ctx.owner_id)
     _shared_collection_for_pin(slug, place_id)
     allowed, reason = content_filter.review_comment(payload.body)
     if not allowed:

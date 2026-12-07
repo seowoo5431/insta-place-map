@@ -280,6 +280,16 @@ CREATE INDEX IF NOT EXISTS idx_places_created ON places(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_places_canonical ON places(canonical_place_key);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_shared_slug ON shared_collections(slug);
 CREATE INDEX IF NOT EXISTS idx_shared_owner ON shared_collections(owner_id, created_at DESC);
+-- 같은 열람자가 같은 날 같은 공유 링크를 여러 번 열어도 '열람'은 한 번만 센다(앱 폴링으로 부풀지 않게).
+-- target 은 'c:<slug>'(공유 지도) · 'p:<slug>'(장소 하나 공유)처럼 종류를 붙여 섞이지 않게 한다.
+CREATE TABLE IF NOT EXISTS shared_view_days (
+    target     TEXT NOT NULL,
+    viewer_key TEXT NOT NULL,
+    day        TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (target, viewer_key, day)
+);
+CREATE INDEX IF NOT EXISTS idx_shared_views_day ON shared_view_days(day);
 CREATE INDEX IF NOT EXISTS idx_photos_place ON place_photos(place_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_pin_likes_place ON pin_likes(collection_slug, place_id);
 CREATE INDEX IF NOT EXISTS idx_pin_comments ON pin_comments(collection_slug, place_id, created_at);
@@ -462,6 +472,14 @@ CREATE TABLE IF NOT EXISTS shared_collections (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_shared_slug ON shared_collections(slug);
 CREATE INDEX IF NOT EXISTS idx_shared_owner ON shared_collections(owner_id, created_at DESC);
+CREATE TABLE IF NOT EXISTS shared_view_days (
+    target     TEXT NOT NULL,
+    viewer_key TEXT NOT NULL,
+    day        TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (target, viewer_key, day)
+);
+CREATE INDEX IF NOT EXISTS idx_shared_views_day ON shared_view_days(day);
 
 CREATE TABLE IF NOT EXISTS geocode_cache (
     key        TEXT PRIMARY KEY,
@@ -3174,6 +3192,32 @@ def list_shared_collections(owner_id: str | None = None, limit: int = 50) -> lis
     return [_row_to_collection(row) for row in rows]
 
 
+def count_shared_view(target: str, viewer_key: str, day: str | None = None) -> int | None:
+    """같은 열람자가 하루에 한 번만 '열람'으로 세고, 그때 오른 view_count를 돌려준다.
+
+    앱이 공유 지도를 켜 둔 동안 30초마다 다시 부르는 폴링으로 열람 수가 부풀지 않게 한다.
+    이미 오늘 센 열람이면 None(카운트 없음)이다. viewer_key는 기기에서 만든 임의 문자열이며
+    계정·IP와는 관계없다. target 에는 종류를 붙인 키('c:<slug>'·'p:<slug>')를 넣는다.
+    """
+    day = day or datetime.now(KST).strftime("%Y-%m-%d")
+    scope, _, slug = target.partition(":")
+    with get_conn() as conn:
+        inserted = conn.execute(
+            """INSERT INTO shared_view_days (target, viewer_key, day, created_at)
+               VALUES (?, ?, ?, ?) ON CONFLICT (target, viewer_key, day) DO NOTHING""",
+            (target, viewer_key, day, _now()),
+        ).rowcount
+        if not inserted:
+            return None  # 오늘 이미 센 열람이다.
+        if scope == "p":
+            conn.execute("UPDATE place_shares SET view_count = view_count + 1 WHERE slug = ?", (slug,))
+            row = conn.execute("SELECT view_count FROM place_shares WHERE slug = ?", (slug,)).fetchone()
+        else:
+            conn.execute("UPDATE shared_collections SET view_count = view_count + 1 WHERE slug = ?", (slug,))
+            row = conn.execute("SELECT view_count FROM shared_collections WHERE slug = ?", (slug,)).fetchone()
+    return None if row is None else int(row["view_count"] or 0)
+
+
 def delete_shared_collection(slug: str, owner_id: str | None = None) -> bool:
     """소유자만 폐기할 수 있다. 폐기한 링크는 곧바로 404가 된다."""
     owner_clause, owner_params = _owner_where(owner_id)
@@ -3186,6 +3230,7 @@ def delete_shared_collection(slug: str, owner_id: str | None = None) -> bool:
             # 링크가 사라지면 핀별 좋아요·코멘트도 함께 지운다(주인 없는 반응을 남기지 않는다).
             conn.execute("DELETE FROM pin_likes WHERE collection_slug = ?", (slug,))
             conn.execute("DELETE FROM pin_comments WHERE collection_slug = ?", (slug,))
+            conn.execute("DELETE FROM shared_view_days WHERE target = ?", (f"c:{slug}",))
         conn.commit()
         return deleted
 
