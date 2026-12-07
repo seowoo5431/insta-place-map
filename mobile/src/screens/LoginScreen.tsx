@@ -80,7 +80,7 @@ function ProviderMark({ provider }: { provider: 'kakao' | 'naver' | 'apple' | 'g
  * - **Apple**: iOS 에서만 노출(App Store 4.8 — 다른 로그인을 제공하면 Apple 로그인이 필수).
  * - **Google**: 딥링크로 받은 idToken 을 서버가 JWKS 로 검증.
  * - **둘러보기(1초 시작)**: `POST /api/auth/guest`. 닉네임·약관 화면 없이 바로 지도로 들어간다.
- *   초대 링크로 왔으면 가입과 동시에 추천 혜택·파티 참여까지 뒤에서 처리한다.
+ *   초대 링크로 왔어도 따로 할 일 없이 바로 지도로 들어간다.
  * - 하단에 개인정보 처리방침·이용약관·고객센터(서버의 `/privacy`·`/terms`·`/support`).
  *
  * 캐릭터는 이 **브랜드 화면(로그인·스플래시)** 에서만 쓴다. 로그인 뒤 앱 안 화면은
@@ -331,7 +331,7 @@ export function LoginScreen({
                 </>
               )}
             </PressableScale>
-            <Text style={styles.guestHint}>게스트로도 저장·공유·파티가 모두 돼요. 나중에 로그인하면 그대로 이어져요.</Text>
+            <Text style={styles.guestHint}>게스트로도 저장·공유가 모두 돼요. 나중에 로그인하면 그대로 이어져요.</Text>
           </>
         ) : null}
 

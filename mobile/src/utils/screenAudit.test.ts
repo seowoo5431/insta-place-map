@@ -11,8 +11,8 @@ import ts from 'typescript';
  *
  * - 2026-12-02 에 `PressableScale` 의 JSX 안에 `//` 주석이 그대로 문자열로 들어가
  *   화면 터치가 먹히지 않았다. 같은 실수를 타입 검사가 잡지 못하므로 소스로 확인한다.
- * - 파티 화면은 한 화면에 네이티브 Modal 이 겹쳐 터치를 삼키던 문제를 화면 안 오버레이로
- *   바꿨다. 다시 Modal 을 넣지 않았는지도 함께 본다.
+ * - 한 화면에 네이티브 Modal 이 겹쳐 터치를 삼키지 않도록, 전체화면은 화면 안 오버레이로
+ *   그린다. 다시 Modal 을 넣지 않았는지도 함께 본다.
  */
 const SRC = fileURLToPath(new URL('..', import.meta.url));
 
@@ -55,10 +55,4 @@ function strayText(file: string): string[] {
 test('모든 .tsx: <Text> 밖으로 새어 나온 문자열이 없다', () => {
   const offenders = tsxFiles(SRC).flatMap(strayText);
   assert.deepEqual(offenders, [], offenders.join('\n'));
-});
-
-test('PartyScreen: 네이티브 Modal 을 쓰지 않는다(화면 안 오버레이)', () => {
-  const source = readFileSync(path.join(SRC, 'screens', 'PartyScreen.tsx'), 'utf8');
-  assert.equal(source.includes('<Modal'), false, 'PartyScreen 에 <Modal> 이 다시 들어갔다');
-  assert.equal(/^\s+Modal,$/m.test(source), false, 'PartyScreen 이 Modal 을 import 한다');
 });

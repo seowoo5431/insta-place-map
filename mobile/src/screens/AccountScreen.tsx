@@ -1,16 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Animated,
   Modal,
   Platform,
   Pressable,
   ScrollView,
-  Share,
   StyleSheet,
   Switch,
-  TextInput,
   View,
 } from 'react-native';
 import { AppText as Text } from '../components/AppText';
@@ -19,16 +16,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { toUserMessage } from '../api/client';
 import type { ApiClient } from '../api/client';
-import type { AuthUser, MeResponse, PlaceStats, ReferralSummary } from '../api/types';
+import type { AuthUser, MeResponse, PlaceStats } from '../api/types';
 import { LegalLinks } from '../components/LegalLinks';
 import { PressableScale } from '../components/PressableScale';
 import { hapticLight } from '../services/haptics';
 import { useMotionSettings } from '../hooks/useMotionSettings';
 import { useSheetAnimation } from '../hooks/useSheetAnimation';
 import { providerLabel } from '../services/authProviders';
-import { loadClipboardWriter } from '../services/clipboardNative';
-import { writeClipboard } from '../utils/clipboard';
-import { referralShareText } from '../utils/party';
 import { badgesFor, topBadge } from '../utils/badges';
 import { confirmAction } from '../utils/confirmAction';
 import { radius, shadow, spacing, touchSize, typography } from '../theme';
@@ -61,15 +55,13 @@ export interface AccountScreenProps {
   onDeleteAccount: () => Promise<string | null>;
   /** 서버에서 읽은 최신 계정 정보(광고 제거 등 앱 상태를 맞출 때). */
   onUserLoaded?: (me: MeResponse) => void;
-  /** 나의 기록/리캡 화면(#19). */
-  onOpenRecap?: () => void;
 }
 
 /**
  * 앱 사용법, 화면 모션, 계정 관리를 모아 둔 설정 화면.
  *
- * 카드를 흩어 놓는 대신 **한 덩어리의 그룹**으로 묶는다: 내 정보(프로필·통계) →
- * 추천코드(복사·공유·친구 코드 등록) → 앱(광고 제거) → 약관 → 계정(로그아웃·삭제).
+ * 카드를 흩어 놓는 대신 **한 덩어리의 그룹**으로 묶는다: 앱 사용(사용법·알림·모션·밝기) →
+ * 내 정보(프로필·통계·도장) → 앱(광고 제거) → 약관 → 계정(로그아웃·삭제).
  * 모든 행은 같은 높이(54px 이상)·같은 좌우 여백·헤어라인 구분선을 쓴다.
  * 삭제는 되돌릴 수 없어 확인 다이얼로그를 한 번 거친 뒤에만 `DELETE /api/auth/me` 를 부른다.
  */
@@ -90,7 +82,6 @@ export function AccountScreen({
   onDeleteAccount,
   onUserLoaded,
   onLinkAccount,
-  onOpenRecap,
 }: AccountScreenProps) {
   const insets = useSafeAreaInsets();
   const colors = useThemeColors();
@@ -101,12 +92,6 @@ export function AccountScreen({
   const [signingOut, setSigningOut] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // 내 추천코드(레퍼럴): 계정 화면에서 바로 복사·공유하고, 친구 코드를 넣을 수 있다(백업 입력).
-  const [referral, setReferral] = useState<ReferralSummary | null>(null);
-  const [friendOpen, setFriendOpen] = useState(false);
-  const [friendCode, setFriendCode] = useState('');
-  const [referralBusy, setReferralBusy] = useState(false);
-  const [referralNotice, setReferralNotice] = useState<string | null>(null);
   const { rendered, backdropStyle, sheetStyle, panHandlers } = useSheetAnimation(visible, { onClose });
 
   useEffect(() => {
@@ -121,12 +106,6 @@ export function AccountScreen({
         onUserLoaded?.(response);
       })
       .catch(() => undefined); // 401 은 클라이언트 훅이 로그인 화면으로 돌린다.
-    void api
-      .referralMe()
-      .then((response) => {
-        if (!cancelled) setReferral(response);
-      })
-      .catch(() => undefined);
     return () => {
       cancelled = true;
     };
@@ -187,8 +166,8 @@ export function AccountScreen({
     if (deleting || signingOut) return;
     const detail =
       stats && stats.total > 0
-        ? `저장한 장소 ${stats.total}곳, 사진, 폴더, 만든 공유 링크, 파티와 분석 기록까지 계정과 함께 지워지고 되돌릴 수 없어요.`
-        : '계정 정보, 사진, 폴더, 공유 링크, 파티와 분석 기록이 함께 지워지고 되돌릴 수 없어요.';
+        ? `저장한 장소 ${stats.total}곳, 사진, 폴더, 만든 공유 링크, 분석 기록까지 계정과 함께 지워지고 되돌릴 수 없어요.`
+        : '계정 정보, 사진, 폴더, 공유 링크, 분석 기록이 함께 지워지고 되돌릴 수 없어요.';
     if (Platform.OS === 'web') {
       // 웹 미리보기에는 네이티브 Alert 이 없어 브라우저 확인창으로 같은 확인을 받는다.
       const confirmFn = (globalThis as { confirm?: (message: string) => boolean }).confirm;
@@ -218,39 +197,6 @@ export function AccountScreen({
       onConfirm: () => void signOut(),
     });
   }, [currentUser?.provider, deleting, signOut, signingOut]);
-
-  const copyReferral = useCallback(async () => {
-    if (!referral) return;
-    const ok = await writeClipboard(loadClipboardWriter, referral.code);
-    if (ok) hapticLight('success');
-    setReferralNotice(ok ? '추천코드를 복사했어요.' : '복사하지 못했어요. 코드를 길게 눌러 주세요.');
-  }, [referral]);
-
-  const shareReferral = useCallback(async () => {
-    if (!referral) return;
-    try {
-      await Share.share({ message: referralShareText(referral.code), title: '땅콩 추천코드' });
-    } catch (e) {
-      setReferralNotice(toUserMessage(e));
-    }
-  }, [referral]);
-
-  const applyFriendCode = useCallback(async () => {
-    if (referralBusy || !friendCode.trim()) return;
-    setReferralBusy(true);
-    setReferralNotice(null);
-    try {
-      const result = await api.applyReferral(friendCode.trim());
-      setReferral(result);
-      setFriendCode('');
-      setFriendOpen(false);
-      setReferralNotice(result.message);
-    } catch (e) {
-      setReferralNotice(toUserMessage(e));
-    } finally {
-      setReferralBusy(false);
-    }
-  }, [api, friendCode, referralBusy]);
 
   const initial = (currentUser?.display_name ?? currentUser?.email ?? '나').trim().slice(0, 1) || '나';
   const busy = signingOut || deleting;
@@ -388,21 +334,6 @@ export function AccountScreen({
               </View>
             ) : null}
 
-            {onOpenRecap ? (
-              <View style={styles.groupWrap}>
-                <View style={styles.group}>
-                  <SettingsRow
-                    icon="sparkles-outline"
-                    title="나의 기록"
-                    value="리캡 보기"
-                    chevron
-                    onPress={onOpenRecap}
-                    disabled={busy}
-                  />
-                </View>
-              </View>
-            ) : null}
-
             {stats ? (
               <View style={styles.groupWrap}>
                 <Text style={styles.groupTitle}>도장 깨기</Text>
@@ -421,78 +352,6 @@ export function AccountScreen({
                       : `또 갈래요 ${stats.love ?? 0} · 괜찮아요 ${stats.ok ?? 0} · 아쉬워요 ${stats.skip ?? 0}`}
                   </Text>
                 </View>
-              </View>
-            ) : null}
-
-            {/* ── 추천코드 ───────────────────────────────────────── */}
-            {referral ? (
-              <View style={styles.groupWrap}>
-                <Text style={styles.groupTitle}>추천코드</Text>
-                <View style={styles.group}>
-                  <SettingsRow
-                    icon="gift-outline"
-                    title="내 추천코드"
-                    value={referral.code}
-                    actionIcon="copy-outline"
-                    onPress={() => void copyReferral()}
-                  />
-                  <View style={styles.separator} />
-                  <SettingsRow
-                    icon="paper-plane-outline"
-                    title="친구에게 보내기"
-                    chevron
-                    onPress={() => void shareReferral()}
-                  />
-                  <View style={styles.separator} />
-                  <SettingsRow
-                    icon="person-add-outline"
-                    title={referral.applied_code ? '친구 코드 등록됨' : '친구 코드 등록'}
-                    value={referral.applied_code ?? undefined}
-                    chevron={!referral.applied_code}
-                    onPress={() => {
-                      if (referral.applied_code) return;
-                      setReferralNotice(null);
-                      setFriendOpen((open) => !open);
-                    }}
-                    disabled={Boolean(referral.applied_code)}
-                  />
-                  {friendOpen && !referral.applied_code ? (
-                    <View style={styles.inlineForm}>
-                      <TextInput
-                        value={friendCode}
-                        onChangeText={setFriendCode}
-                        placeholder="PN-AB3K"
-                        placeholderTextColor={colors.inkFaint}
-                        autoCapitalize="characters"
-                        autoCorrect={false}
-                        maxLength={20}
-                        returnKeyType="go"
-                        onSubmitEditing={() => void applyFriendCode()}
-                        style={styles.inlineInput}
-                        accessibilityLabel="친구 추천코드"
-                      />
-                      <PressableScale
-                        accessibilityRole="button"
-                        accessibilityLabel="친구 추천코드 적용"
-                        accessibilityState={{ busy: referralBusy, disabled: referralBusy || !friendCode.trim() }}
-                        disabled={referralBusy || !friendCode.trim()}
-                        onPress={() => void applyFriendCode()}
-                        style={[styles.inlineButton, referralBusy || !friendCode.trim() ? styles.inactive : null]}
-                      >
-                        {referralBusy ? (
-                          <ActivityIndicator size="small" color={colors.onPrimary} />
-                        ) : (
-                          <Text style={styles.inlineButtonText}>적용</Text>
-                        )}
-                      </PressableScale>
-                    </View>
-                  ) : null}
-                </View>
-                <Text style={styles.groupFootnote}>
-                  친구 1명 = 7일 패스
-                  {referral.reward.status === 'active' ? ' · 지금 사용 중' : ''} · 함께한 친구 {referral.invited_count}명
-                </Text>
-                {referralNotice ? <Text style={styles.groupNotice}>{referralNotice}</Text> : null}
               </View>
             ) : null}
 
@@ -572,7 +431,7 @@ export function AccountScreen({
                 />
               </View>
               <Text style={styles.groupFootnote}>
-                계정, 저장한 장소와 사진, 폴더, 만든 공유 링크, 파티, 공유 시트 분석 기록이 모두 삭제되고 되돌릴 수
+                계정, 저장한 장소와 사진, 폴더, 만든 공유 링크, 공유 시트 분석 기록이 모두 삭제되고 되돌릴 수
                 없어요. 다른 사람이 이미 자기 지도에 담아 간 사본은 그 사람의 것이 되어 남아요. 앱을 지우는 것만으로는
                 서버의 계정이 남아 있어요.
               </Text>

@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /**
- * 4단계 항목이 실제 화면·설정에 붙어 있는지 확인한다(#31·#33·#34·#37·#40·#41·#42·#43·#52·#53·#21).
+ * 4단계 항목이 실제 화면·설정에 붙어 있는지 확인한다(#31·#33·#34·#37·#40·#41·#42·#43·#21).
+ * 위젯·라이브 활동(#52·#53)은 2026-12-07 단순화에서 걷어 냈다.
  *
  * 숫자·계산은 각자의 단위 테스트가 맡고, 여기서는 "그 부품이 화면에 연결됐는가"만 본다.
  * 연결이 끊기면(import 삭제·컴포넌트 교체) 여기서 먼저 실패한다.
@@ -115,36 +116,6 @@ test('#43 밝기 설정은 앱·지도·설정에 연결돼 있고, 기기 설�
   assert.match(home, /makeStyles\(colors\)/);
   // 기기 다크 모드를 읽을 수 있게 앱 설정이 automatic 이어야 한다.
   assert.match(readRoot('app.config.ts'), /userInterfaceStyle: 'automatic'/);
-});
-
-test('#52 위젯 데이터·퀵캡처가 앱에 연결돼 있다', () => {
-  const app = read('../App.tsx');
-  assert.match(app, /syncWidgetSnapshot/);
-  assert.match(app, /clearWidgetSnapshot/);
-  assert.match(app, /parseQuickCaptureDeepLink/);
-  const bridge = read('services/widgetBridge.ts');
-  assert.match(bridge, /requireOptionalNativeModule/);
-  assert.match(bridge, /TtangkongWidget/);
-  // 네이티브 준비물(플러그인·모듈·위젯 원본)이 저장소에 있다.
-  assert.ok(existsSync(path.join(ROOT, 'plugins/ttangkong-native/withTtangkongNative.cjs')));
-  assert.ok(existsSync(path.join(ROOT, 'plugins/ttangkong-native/ios/TtangkongWidget.swift')));
-  assert.ok(existsSync(path.join(ROOT, 'modules/ttangkong-widget/ios/TtangkongWidgetModule.swift')));
-  assert.match(readRoot('app.config.ts'), /withTtangkongNative/);
-  assert.match(readRoot('app.config.ts'), /widget: \{/);
-});
-
-test('#53 라이브 활동은 코스·파티에서 시작할 수 있고, 없으면 조용히 안내한다', () => {
-  assert.match(read('screens/RoutePlannerScreen.tsx'), /startLiveActivity/);
-  assert.match(read('screens/PartyScreen.tsx'), /startLiveActivity/);
-  const service = read('services/liveActivity.ts');
-  assert.match(service, /TtangkongLiveActivity/);
-  assert.match(service, /'unsupported'/);
-  assert.ok(existsSync(path.join(ROOT, 'plugins/ttangkong-native/ios/TtangkongLiveActivity.swift')));
-  assert.ok(existsSync(path.join(ROOT, 'modules/ttangkong-widget/ios/TtangkongLiveActivityModule.swift')));
-  // iOS 선언(App Group·라이브 활동)은 플러그인이 넣는다.
-  const pluginSource = readRoot('plugins/ttangkong-native/withTtangkongNative.cjs');
-  assert.match(pluginSource, /NSSupportsLiveActivities/);
-  assert.match(pluginSource, /application-groups/);
 });
 
 test('#21 스토리 공유는 카드 이미지를 실제 파일로 붙이고, 안 되면 링크로 물러선다', () => {

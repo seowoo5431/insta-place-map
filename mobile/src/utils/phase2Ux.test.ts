@@ -23,13 +23,7 @@ import {
   writeViewState,
   VIEW_STATE_VERSION,
 } from '../services/viewState';
-import {
-  avoidQuietHours,
-  nextFridayEvening,
-  nextSaturdayEleven,
-  planSmartReminders,
-  staleUnvisitedPlaces,
-} from '../services/smartReminder';
+import { staleUnvisitedPlaces } from '../services/smartReminder';
 import { sortPlaces } from './nearSort';
 import { decideSave } from './saveFlow';
 
@@ -183,43 +177,6 @@ test('#51 2주 넘게 안 간 곳만 고르고, 시드·방문한 곳·좌표 �
   assert.deepEqual(stale.map((item) => item.id), ['old']);
 });
 
-test('#51 금요일 저녁·토요일 11시·파티 D-1을 예약하고, 조용한 시간은 9시로 미룬다', () => {
-  const now = new Date('2026-12-06T15:00:00+09:00'); // 일요일
-  assert.equal(nextFridayEvening(now).getDate(), 11);
-  assert.equal(nextSaturdayEleven(now).getDate(), 12);
-  assert.equal(nextSaturdayEleven(now).getHours(), 11);
-
-  const quiet = avoidQuietHours(new Date('2026-12-07T23:10:00+09:00'), {
-    enabled: true, quietStartMinute: 22 * 60, quietEndMinute: 9 * 60,
-  });
-  assert.equal(quiet.getDate(), 8);
-  assert.equal(quiet.getHours(), 9);
-
-  const plans = planSmartReminders({
-    places: [place({ id: 'old', created_at: '2026-11-01T10:00:00+09:00' })],
-    parties: [{ code: 'k7m2q9', title: '금요일 모임', meet_date: '2026-12-09' }],
-    now,
-  });
-  // 가까운 시각 순으로: 파티 D-1(9일 09:00) → 금요일 저녁(11일) → 토요일(12일).
-  assert.deepEqual(plans.map((plan) => plan.kind), ['party', 'weekend', 'unvisited']);
-  const unvisitedPlan = plans.find((plan) => plan.kind === 'unvisited');
-  assert.match(unvisitedPlan?.url ?? '', /pinmap:\/\/p\/old/);
-  const partyPlan = plans.find((plan) => plan.kind === 'party');
-  assert.equal(partyPlan?.triggerAt.getDate(), 8);
-  assert.equal(partyPlan?.triggerAt.getHours(), 9);
-
-  // 이미 예약한 키는 다시 만들지 않는다.
-  const again = planSmartReminders({
-    places: [place({ id: 'old', created_at: '2026-11-01T10:00:00+09:00' })],
-    now,
-    sentKeys: [unvisitedPlan!.key],
-  });
-  assert.ok(!again.some((plan) => plan.kind === 'unvisited'));
-
-  assert.deepEqual(planSmartReminders({ places: [place({})], now, settings: { enabled: false } }), []);
-  assert.equal(planSmartReminders({ places: [], now }).length, 0);
-});
-
 // --------------------------------------------------------------------------- //
 // #46 정렬 · #8 위치 없이 저장
 // --------------------------------------------------------------------------- //
@@ -260,7 +217,6 @@ test('#5·#6·#8·#9·#11·#16·#27·#44·#45·#46·#47·#51 이 실제 화면�
   assert.match(home, /SortSheet/);
   assert.match(home, /SelectionBar/);
   assert.match(home, /batchDeletePlaces/);
-  assert.match(home, /InviteCard/);
   assert.match(home, /NearbySavedSheet/);
   assert.match(home, /CustomPinSheet/);
   assert.match(home, /staleUnvisitedPlaces/);
@@ -272,7 +228,6 @@ test('#5·#6·#8·#9·#11·#16·#27·#44·#45·#46·#47·#51 이 실제 화면�
   const app = read('../App.tsx');
   assert.match(app, /readViewState/);
   assert.match(app, /writeViewState/);
-  assert.match(app, /refreshSmartReminders/);
   assert.match(app, /<AppDialog/);
 
   const share = read('screens/ShareConfirmScreen.tsx');
@@ -286,7 +241,7 @@ test('#5·#6·#8·#9·#11·#16·#27·#44·#45·#46·#47·#51 이 실제 화면�
 
 test('#36 시스템 알림창은 앱 안 카드로 모으고, 남은 Alert 는 폴백뿐이다', () => {
   const files = [
-    'components/NearbyDiscoveryCard.tsx', 'components/PlaceMap.tsx', 'screens/SharedMapScreen.tsx',
+    'components/PlaceMap.tsx', 'screens/SharedMapScreen.tsx',
     'screens/AccountScreen.tsx', 'screens/HomeScreen.tsx', 'screens/PlaceDetailScreen.tsx',
   ];
   const offenders = files.filter((file) => read(file).includes('Alert.alert('));

@@ -5,6 +5,10 @@
 - 브랜드 바탕(흰 구글·노란 카카오) 위 글자·아이콘은 테마 토큰이 아니라 고정 어두운 색.
 - 색을 안 준 글자·다크에서 흰 면이 남는 배지·겹침·이모지 넘침을 고친다.
 - 화면 글자는 상한이 있는 `AppText` 를 쓰고, 화면 헤더 제목은 한 크기(토큰 title)다.
+
+2026-12-07 쏙핀식 단순화로 파티·탐색·랭킹·추천·캡처·리캡·테마·리마인더·코스 화면을
+걷어 내, 그 화면만 보던 검사는 지웠다. 남은 화면(지도·폴더·상세·공유·분석함·설정)에
+같은 규칙이 그대로 적용된다.
 */
 
 import test from 'node:test';
@@ -51,34 +55,14 @@ test('로그인 제목은 32px에 맞는 줄 높이를 쓴다', () => {
   assert.match(screen('LoginScreen'), /title: \{[^}]*fontSize: 32[^}]*lineHeight: 40/);
 });
 
-test('색을 지정하지 않던 순번과 다크에서 흰 면이 남던 배지를 고쳤다', () => {
-  assert.match(screen('PartyScreen'), /planOrder: \{[^}]*color: colors\.inkSoft/);
+test('다크에서 흰 면이 남던 배지를 고쳤다', () => {
   assert.match(screen('ShareConfirmScreen'), /foundMark: \{ backgroundColor: colors\.mintSoft \}/);
-  const ranking = screen('RankingScreen');
-  assert.doesNotMatch(ranking, /#E9EEF5|#F4EBE1/);
-  assert.match(ranking, /rankBadge2: \{ backgroundColor: colors\.surfaceMuted \}/);
-  assert.match(ranking, /rankBadge3: \{ backgroundColor: colors\.peanutSoft \}/);
-});
-
-test('Explore 카드 이름이 담기(+) 버튼 밑으로 들어가지 않는다', () => {
-  assert.match(screen('ExploreScreen'), /placeCardBody: \{[^}]*paddingRight: 34/);
-});
-
-test('CaptureBatch 헤더 높이를 재서 본문 여백을 맞춘다(고정 72px 아님)', () => {
-  const source = screen('CaptureBatchScreen');
-  assert.match(source, /const \[headerHeight, setHeaderHeight\]/);
-  assert.match(source, /onLayout=\{\(event\) => \{[\s\S]{0,120}setHeaderHeight/);
-  assert.match(source, /paddingTop: headerHeight \+ 8/);
-  assert.doesNotMatch(source, /paddingTop: insets\.top \+ 72/);
 });
 
 test('이모지 배지는 글자 배율을 따라 커지지 않는다', () => {
   const board = component('FolderBoard');
   assert.match(board, /placeholderEmoji\}[^>]*allowFontScaling=\{false\}/);
   assert.match(board, /emojiBadgeText\}[^>]*allowFontScaling=\{false\}/);
-  assert.match(screen('PartyScreen'), /themeEmoji[^>]*allowFontScaling=\{false\}/);
-  assert.match(screen('ExploreScreen'), /themeEmoji[^>]*allowFontScaling=\{false\}/);
-  assert.match(screen('RecapScreen'), /badgeEmoji[^>]*allowFontScaling=\{false\}/);
 });
 
 test('하단 광고 바 버튼은 큰 글씨에서 줄어들거나 한 줄로 줄어든다', () => {
@@ -89,10 +73,9 @@ test('하단 광고 바 버튼은 큰 글씨에서 줄어들거나 한 줄로 �
 
 test('모든 화면의 글자는 상한이 있는 AppText 를 쓴다', () => {
   const screens = [
-    'PartyScreen', 'RoutePlannerScreen', 'ShareConfirmScreen', 'ExploreScreen', 'CaptureBatchScreen',
-    'RecapScreen', 'SharedMapScreen', 'ShareMapScreen', 'RankingScreen', 'SharedPlaceScreen',
-    'SharedFolderScreen', 'FoldersScreen', 'ReminderSettingsScreen', 'AnalysisInboxScreen',
-    'ThemeScreen', 'RecommendationScreen', 'LoginScreen',
+    'ShareConfirmScreen', 'SharedMapScreen', 'ShareMapScreen', 'SharedPlaceScreen',
+    'SharedFolderScreen', 'FoldersScreen', 'AnalysisInboxScreen',
+    'LoginScreen', 'HomeScreen', 'PlaceDetailScreen', 'AccountScreen',
   ];
   for (const name of screens) {
     const source = screen(name);
@@ -103,32 +86,14 @@ test('모든 화면의 글자는 상한이 있는 AppText 를 쓴다', () => {
 
 test('화면 헤더 제목은 한 크기(토큰 title)이고 상한 display 를 쓴다', () => {
   // 헤더 제목 스타일(headerTitle)은 모두 토큰 title(21/700)이다.
-  for (const name of ['PlaceDetailScreen', 'SharedPlaceScreen', 'SharedMapScreen', 'PartyScreen']) {
+  for (const name of ['PlaceDetailScreen', 'SharedPlaceScreen', 'SharedMapScreen']) {
     assert.match(screen(name), /headerTitle: \{ \.\.\.typography\.title/, name);
   }
   // 헤더 Text 에는 상한(display 1.3배)을 건다 — 제목이 1.6배로 커지면 헤더 줄을 넘는다.
   const headers: Record<string, RegExp> = {
-    ExploreScreen: /accessibilityRole="header" style=\{styles\.title\} kind="display"/,
-    RecapScreen: /accessibilityRole="header" style=\{styles\.title\} kind="display"/,
-    RankingScreen: /accessibilityRole="header" style=\{styles\.title\} kind="display"/,
-    RecommendationScreen: /accessibilityRole="header" style=\{styles\.title\} kind="display"/,
-    ThemeScreen: /style=\{styles\.title\} kind="display"/,
     PlaceDetailScreen: /styles\.headerTitle[^>]*kind="display"/,
     SharedPlaceScreen: /styles\.headerTitle[^>]*kind="display"/,
     SharedMapScreen: /styles\.headerTitle[^>]*kind="display"/,
-    RoutePlannerScreen: /style=\{styles\.title\} kind="display"/,
-    PartyScreen: /styles\.headerTitle[^>]*kind="display"/,
   };
   for (const [name, pattern] of Object.entries(headers)) assert.match(screen(name), pattern, name);
-  // 화면 제목 스타일은 같은 토큰을 쓴다(헤더가 16·17·27px로 갈리지 않는다).
-  for (const name of ['ExploreScreen', 'RecapScreen', 'ThemeScreen', 'RankingScreen', 'RecommendationScreen']) {
-    assert.match(screen(name), /^ {2}title: \{ \.\.\.typography\.title/m, name);
-  }
-});
-
-test('RoutePlanner 는 자체 타입 스케일 대신 앱 토큰을 쓴다', () => {
-  const source = screen('RoutePlannerScreen');
-  assert.match(source, /const type = typography;/);
-  assert.doesNotMatch(source, /fontSize: 21, lineHeight: 29, letterSpacing: -0\.25/);
-  assert.doesNotMatch(source, /labelStyle=\{styles\.buttonLabel\}/);
 });

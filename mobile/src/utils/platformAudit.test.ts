@@ -30,11 +30,3 @@ test('지도 키가 없으면 가짜 키를 넣지 않는다', async () => {
     if (before !== undefined) process.env.EXPO_PUBLIC_NAVER_MAP_CLIENT_ID = before;
   }
 });
-
-test('파티 테마 카드는 PressableScale의 바깥 터치 영역에 열 배치를 적용한다', async () => {
-  const { readFile } = await import('node:fs/promises');
-  const source = await readFile(new URL('../screens/PartyScreen.tsx', import.meta.url), 'utf8');
-  assert.ok(/containerStyle=\{styles\.themeCardContainer\}/.test(source), '터치 영역에 테마 카드 열 배치가 없다');
-  assert.ok(/themeCardContainer:\s*\{[^}]*width:\s*'47%'/.test(source), '터치 영역에 2열 너비가 없다');
-  assert.ok(!/themeCard:\s*\{[^}]*flexBasis:/.test(source), '안쪽 시각 요소에 열 배치가 남았다');
-});

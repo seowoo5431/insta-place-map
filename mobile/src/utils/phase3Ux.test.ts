@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import type { PartyDetail, Place } from '../api/types';
+import type { Place } from '../api/types';
 import { milestoneForSave, nextMilestone } from './milestones';
 import { badgesFor, topBadge } from './badges';
 import { shareCardMessage, storyPlan, storyResultMessage } from '../services/shareCard';
@@ -17,7 +17,6 @@ import {
   menuMinPrice,
   parseMenuPrice,
 } from './menuSearch';
-import { partyChangeNotice, partyWatchState, PARTY_POLL_INTERVAL_MS } from './party';
 
 const SRC = fileURLToPath(new URL('..', import.meta.url));
 
@@ -162,94 +161,9 @@ test('#55 메뉴 가격을 읽고, 가격 칩으로 거르고, 검색어에 걸�
 });
 
 // --------------------------------------------------------------------------- //
-// #23 파티 실시간
-// --------------------------------------------------------------------------- //
-function partyItem(id: string, name: string, voteCount: number, addedBy: string) {
-  return {
-    id,
-    place_id: null,
-    name,
-    region: '성수동',
-    address: null,
-    category: '카페' as const,
-    lat: 37.5,
-    lng: 127,
-    note: null,
-    added_by_name: addedBy,
-    mine: false,
-    has_coords: true,
-    vote_count: voteCount,
-    voted_by_me: false,
-    rank: 1,
-    created_at: '2026-12-01T10:00:00+09:00',
-  };
-}
-
-test('#23 파티 지문이 바뀌면 누가 무엇을 했는지 한 줄로 알려 준다', () => {
-  const party = (overrides: Partial<PartyDetail>): PartyDetail =>
-    ({
-      id: 'pt_1',
-      invite_code: 'ab12cd',
-      title: '금요일 모임',
-      theme: '친구',
-      memo: null,
-      meet_date: '2026-12-11',
-      end_date: null,
-      created_at: '2026-12-01T10:00:00+09:00',
-      member_count: 2,
-      place_count: 1,
-      is_member: true,
-      deep_link: 'pinmap://party/ab12cd',
-      share_text: '',
-      cover_photo: null,
-      photo_count: 0,
-      top_place: null,
-      viewer: { authenticated: true, is_member: true, can_vote: true },
-      members: [
-        { name: '나', joined_at: '2026-12-01', is_owner: true, is_me: true, match: null },
-        { name: '민지', joined_at: '2026-12-01', is_owner: false, is_me: false, match: null },
-      ],
-      items: [partyItem('pi_1', '카페', 1, '나')],
-      photos: [],
-      match: null,
-      revision: 'v1',
-      ...overrides,
-    }) as PartyDetail;
-
-  assert.equal(PARTY_POLL_INTERVAL_MS, 30_000);
-  const before = partyWatchState(party({}));
-  assert.equal(partyChangeNotice(before, before), null);
-
-  const addedState = partyWatchState(
-    party({
-      items: [partyItem('pi_1', '카페', 1, '나'), partyItem('pi_2', '술집', 0, '민지')],
-      revision: 'v2',
-    }),
-  );
-  assert.equal(partyChangeNotice(before, addedState), '민지가 1곳 추가했어요');
-
-  const voteState = partyWatchState(
-    party({ items: [partyItem('pi_1', '카페', 2, '나')], revision: 'v3' }),
-  );
-  assert.equal(partyChangeNotice(before, voteState), '투표 결과가 바뀌었어요');
-
-  const memberState = partyWatchState(
-    party({
-      members: [
-        { member_id: 'pm_me', name: '나', joined_at: '2026-12-01', is_owner: true, is_me: true, match: null },
-        { member_id: 'pm_minji', name: '민지', joined_at: '2026-12-01', is_owner: false, is_me: false, match: null },
-        { member_id: 'pm_seowoo', name: '서우', joined_at: '2026-12-02', is_owner: false, is_me: false, match: null },
-      ],
-      revision: 'v4',
-    }),
-  );
-  assert.match(partyChangeNotice(before, memberState) ?? '', /새 멤버/);
-});
-
-// --------------------------------------------------------------------------- //
 // 화면 연결
 // --------------------------------------------------------------------------- //
-test('#18·#19·#20·#21·#23·#24·#25·#26·#28·#29·#48·#50·#54·#55 가 실제 화면에 붙어 있다', () => {
+test('#18·#20·#21·#28·#55 가 실제 화면에 붙어 있다', () => {
   const placeDetail = read('screens/PlaceDetailScreen.tsx');
   assert.match(placeDetail, /SharePlaceSheet/);
   assert.match(placeDetail, /이곳 공유하기/);
@@ -258,36 +172,6 @@ test('#18·#19·#20·#21·#23·#24·#25·#26·#28·#29·#48·#50·#54·#55 가 �
   assert.match(sheet, /shareToStory/);
   assert.match(sheet, /include_visits/);
   assert.match(sheet, /story_url/);
-
-  const explore = read('screens/ExploreScreen.tsx');
-  assert.match(explore, /api\.discover/);
-  assert.match(explore, /onOpenCourse/);
-  assert.match(explore, /onOpenTheme/);
-  assert.match(explore, /친구 지도/);
-  assert.match(explore, /또 갈래요 취향/);
-  assert.match(explore, /요즘 많이 담긴 곳/);
-
-  const app = read('../App.tsx');
-  assert.match(app, /RecapScreen/);
-  assert.match(app, /ThemeScreen/);
-  assert.match(app, /onOpenCourse/);
-  assert.match(app, /initialTab=\{routeInitialTab\}/);
-  assert.match(app, /onOpenRecap/);
-
-  const account = read('screens/AccountScreen.tsx');
-  assert.match(account, /나의 기록/);
-  assert.match(account, /badgesFor/);
-
-  const recap = read('screens/RecapScreen.tsx');
-  assert.match(recap, /api\.records/);
-  assert.match(recap, /배지/);
-  assert.match(recap, /자주 간 동네/);
-  assert.match(recap, /월별 방문/);
-
-  const party = read('screens/PartyScreen.tsx');
-  assert.match(party, /PARTY_POLL_INTERVAL_MS/);
-  assert.match(party, /partyCalendarUrl/);
-  assert.match(party, /캘린더에 추가/);
 
   const shared = read('screens/SharedMapScreen.tsx');
   assert.match(shared, /followCollection/);
@@ -303,10 +187,11 @@ test('#18·#19·#20·#21·#23·#24·#25·#26·#28·#29·#48·#50·#54·#55 가 �
 
   const home = read('screens/HomeScreen.tsx');
   assert.match(home, /PRICE_FILTERS/);
-  assert.match(home, /onOpenCourse/);
+  assert.match(home, /staleUnvisitedPlaces/);
 
-  const route = read('screens/RoutePlannerScreen.tsx');
-  assert.match(route, /initialTab/);
+  const account = read('screens/AccountScreen.tsx');
+  assert.match(account, /badgesFor/);
+  assert.match(account, /도장 깨기/);
 
   const card = read('components/PlaceCard.tsx');
   assert.match(card, /menu_matches/);

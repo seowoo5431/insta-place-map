@@ -10,15 +10,12 @@ import type { Camera } from '@mj-studio/react-native-naver-map';
 
 import { api } from './src/api';
 import { toUserMessage } from './src/api/client';
-import { clearRetiredVisitReminders } from './src/services/visitReminderNative';
-import { toReminderPlace } from './src/services/nearbyReminder';
 import type { AiQuota, MeResponse, Place, PublicAuthConfig } from './src/api/types';
 import { AdBannerSlot } from './src/components/AdBannerSlot';
 import { AppText as Text } from './src/components/AppText';
 import { EdgeSwipeBack } from './src/components/EdgeSwipeBack';
 import { AdFreeSheet } from './src/components/AdFreeSheet';
 import { AiQuotaSheet } from './src/components/AiQuotaSheet';
-import { clearCaptureRetry, rememberCaptureRetry, takeCaptureRetry } from './src/utils/captureRetry';
 import { OnboardingGuide } from './src/components/OnboardingGuide';
 import { PasteLinkSheet } from './src/components/PasteLinkSheet';
 import { PlaceFolderSheet } from './src/components/PlaceFolderSheet';
@@ -29,27 +26,17 @@ import { useMeta } from './src/hooks/useMeta';
 import { usePlaces } from './src/hooks/usePlaces';
 import { useShareReceiver } from './src/hooks/useShareReceiver';
 import { AccountScreen } from './src/screens/AccountScreen';
-import { ExploreScreen } from './src/screens/ExploreScreen';
 import { AnalysisInboxScreen } from './src/screens/AnalysisInboxScreen';
-import { CaptureBatchScreen } from './src/screens/CaptureBatchScreen';
 import { FoldersScreen } from './src/screens/FoldersScreen';
 import { SharedFolderScreen } from './src/screens/SharedFolderScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
 import { LoginScreen } from './src/screens/LoginScreen';
 import { PlaceDetailScreen } from './src/screens/PlaceDetailScreen';
-import { RankingScreen } from './src/screens/RankingScreen';
-import { RecommendationScreen } from './src/screens/RecommendationScreen';
-import { RecapScreen } from './src/screens/RecapScreen';
-import { ThemeScreen } from './src/screens/ThemeScreen';
-import { PartyScreen } from './src/screens/PartyScreen';
 import { Snackbar, type SnackbarTone } from './src/components/Snackbar';
 import { AppDialog } from './src/components/AppDialog';
 import { registerToastHandler } from './src/services/appFeedback';
 import { readViewState, writeViewState, type SavedViewState } from './src/services/viewState';
-import { clearSmartReminders, refreshSmartReminders } from './src/services/smartReminderNative';
 import { DELETE_UNDO_MS, deleteRestoredNotice, deletedNotice } from './src/utils/userCopy';
-import { RoutePlannerScreen, type RoutePlannerDraft } from './src/screens/RoutePlannerScreen';
-import { ReminderSettingsScreen } from './src/screens/ReminderSettingsScreen';
 import { ShareConfirmScreen } from './src/screens/ShareConfirmScreen';
 import { ShareMapScreen } from './src/screens/ShareMapScreen';
 import { SharedMapScreen } from './src/screens/SharedMapScreen';
@@ -64,15 +51,12 @@ import { AD_FREE_PRICE_LABEL, AD_FREE_PRODUCT_ID, isStorePurchaseAvailable, purc
 import { watchRewardedForQuota } from './src/services/aiQuota';
 import { initializeAds, isAdsAvailable, showRewardedAd } from './src/services/adsNative';
 import { clearPendingAdFreePurchase, finalizeAdFreePurchase, initializeIap, reconcilePendingAdFreePurchase, restoreAdFreeReceipt, setAdFreeAccountTokenSource, setLateAdFreePurchaseHandler, warmAdFreeAccountToken } from './src/services/iap';
-import { parseCollectionDeepLink, parseFolderDeepLink, parseInviteDeepLink, parsePlaceDeepLink, parseSharedPlaceDeepLink } from './src/utils/deepLink';
-import { parseQuickCaptureDeepLink } from './src/utils/quickCapture';
-import { clearWidgetSnapshot, peekPendingShares, removePendingShares, syncWidgetSnapshot, type PendingShare } from './src/services/widgetBridge';
+import { parseCollectionDeepLink, parseFolderDeepLink, parseSharedPlaceDeepLink } from './src/utils/deepLink';
+import { peekPendingShares, removePendingShares, type PendingShare } from './src/services/shareQueue';
 import { itemsWithFolder, itemsWithoutFolder, promoteGuestShares, resolvePendingFolder, splitPendingShares } from './src/services/pendingShareQueue';
 import { clearPlaceCache } from './src/services/placeCache';
-import { clearPendingInvite, loadPendingInvite, savePendingInvite } from './src/services/pendingInvite';
 import { parseSharedIntent } from './src/utils/shareInput';
 import { confirmAction } from './src/utils/confirmAction';
-import { getNearbyReminderService } from './src/services/nearbyReminderNative';
 import { authSessionStorageKey, clearIosShareCredential, createAuthStorage, type AuthStorage, type StoredSession } from './src/services/authStorage';
 import {
   deleteAccount,
@@ -103,7 +87,7 @@ import { preventNativeSplashAutoHide } from './src/services/splashScreen';
 // 네이티브 스플래시(흰 바탕 + 땅콩)를 JS 첫 화면(SplashIntro)이 그려질 때까지 붙잡아 둔다.
 preventNativeSplashAutoHide();
 
-type Tab = 'home' | 'saved' | 'explore' | 'rankings' | 'recommend';
+type Tab = 'home' | 'saved';
 
 /** 앱 시작 → 세션 복원 → (로그인 화면 | 탭 화면) (issue #4). */
 type AuthState =
@@ -155,25 +139,6 @@ function Root() {
   // 직접 붙여넣기 입력 비우기 신호: 저장이 끝났을 때만 올린다(추출 실패·닫기로는 비우지 않는다).
   const [pasteClearSignal, setPasteClearSignal] = useState(0);
   const [shareMapOpen, setShareMapOpen] = useState(false);
-  // 동선 짜기(핀맵 보완): 저장한 곳 2곳 이상으로 코스를 만든다.
-  const [routeOpen, setRouteOpen] = useState(false);
-  // AI 코스 입구(#54)로 열면 'ai' 탭부터 보여 준다.
-  const [routeInitialTab, setRouteInitialTab] = useState<'mine' | 'ai'>('mine');
-  const [routePlaces, setRoutePlaces] = useState<Place[]>([]);
-  // 나의 기록(#19) · 테마 지도(#29).
-  const [recapOpen, setRecapOpen] = useState(false);
-  const [themeId, setThemeId] = useState<string | null>(null);
-  const routeDraft = useRef<RoutePlannerDraft | null>(null);
-  const rememberRouteDraft = useCallback((draft: RoutePlannerDraft | null) => { routeDraft.current = draft; }, []);
-  // 파티(모임): 초대 코드로 같이 고르고 투표한다.
-  const [partyOpen, setPartyOpen] = useState(false);
-  const [partyCode, setPartyCode] = useState<string | null>(null);
-  // 초대 링크로 들어왔을 때 로그인 화면에 보여 줄 한 줄.
-  const [inviteNotice, setInviteNotice] = useState<string | null>(null);
-  // 초대(추천코드·파티)는 로그인 뒤 한 번만 뒤에서 처리한다.
-  const inviteSettled = useRef(false);
-  // 캡처로 담기(Central Save + 피드맵): 스크린샷 최대 10장을 한 번에.
-  const [captureOpen, setCaptureOpen] = useState(false);
   // 계정 시트를 닫은 **뒤에** 광고 제거 시트를 연다(iOS 에서 Modal 을 같은 프레임에
   // 갈아끼우면 빈 모달 창이 남아 터치를 삼키는 문제).
   const [afterSettings, setAfterSettings] = useState<"adFree" | "guide" | "link" | null>(null);
@@ -181,9 +146,6 @@ function Root() {
   const [linkLoginOpen, setLinkLoginOpen] = useState(false);
   // 공유 지도에서 비로그인 열람자를 구분하는 기기 키.
   const [viewerKey, setViewerKey] = useState<string | null>(null);
-  const [remindersOpen, setRemindersOpen] = useState(false);
-  // '내 주변'을 열 때 처음 보여 줄 면(주변 행사 입구, #15).
-  const [remindersKind, setRemindersKind] = useState<'food' | 'events'>('food');
   // 한 줄 안내(스낵바): 성공·실패·되돌리기(#39). 시스템 알림창 대신 앱 톤으로.
   const [snackbar, setSnackbar] = useState<{ id: number; message: string; tone: SnackbarTone; actionLabel?: string; onAction?: () => void } | null>(null);
   const [foldersOpen, setFoldersOpen] = useState(false);
@@ -192,8 +154,6 @@ function Root() {
   const [sharedSlug, setSharedSlug] = useState<string | null>(null);
   // 공유된 장소 하나(pinmap://p/{slug}) — 링크로 들어온 사람에게 그 장소만 보여 준다.
   const [sharedPlaceSlug, setSharedPlaceSlug] = useState<string | null>(null);
-  const [remindersEnabled, setRemindersEnabled] = useState(false);
-  const [pendingNotificationUrl, setPendingNotificationUrl] = useState<string | null>(null);
   // 광고 제거(issue #13): 로그인 계정의 `ad_free`를 읽고, 구매가 끝나면 슬롯이 즉시 사라진다.
   const [adFree, setAdFree] = useState(false);
   // AdMob 초기화가 실제로 끝났는지. 끝나기 전에는 배너·보상형 광고를 요청하지 않는다.
@@ -205,8 +165,6 @@ function Root() {
   const [quotaRewarding, setQuotaRewarding] = useState(false);
   const [quotaMessage, setQuotaMessage] = useState<string | null>(null);
   const quotaHandledRef = useRef<string | null>(null);
-  // 캡처 화면에서 한도에 막힌 '읽기'를 보관했다가, 광고 보상 뒤 자동으로 다시 돌린다(2차 점검 F4).
-  const pendingCaptureRetry = useRef<(() => void) | null>(null);
   // 공유 확장이 오프라인·로그아웃 때 보관한 링크를 로그인 상태에서 이어서 보낸다(2차 점검 F3).
   // 동시에 두 번 돌지 않게 진행 중인 드레인을 기억한다(3차 점검 #3).
   const pendingDrain = useRef<Promise<void> | null>(null);
@@ -263,11 +221,7 @@ function Root() {
   }, []);
   const openSharedResultOnMap = useCallback((place: Place) => {
     setAnalysisInboxOpen(false);
-    setRouteOpen(false);
-    setCaptureOpen(false);
-    setPartyOpen(false);
     setShareMapOpen(false);
-    setRemindersOpen(false);
     setFoldersOpen(false);
     setFolderPlace(null);
     setSharedSlug(null);
@@ -310,7 +264,6 @@ function Root() {
     () => createGoogleOAuthSignIn({ clientId: googleId, redirectUri: AUTH_REDIRECT_URIS.google, pendingStore: pendingOAuth }),
     [googleId, pendingOAuth],
   );
-  const reminders = useMemo(() => getNearbyReminderService(), []);
 
   // 공유 핀 좋아요는 계정 없이도 구분해야 해서, 기기 키를 한 번만 만들어 둔다.
   useEffect(() => {
@@ -322,16 +275,16 @@ function Root() {
       cancelled = true;
     };
   }, []);
-  // 안드로이드 기기 뒤로가기: 전체화면(상세·공유·동선·캡처·공유 지도·알림)은 각 화면이
-  // `useAndroidBack` 으로 스스로 닫는다. 여기서는 홈이 아닌 탭에서 홈 탭으로만 돌리고,
-  // 홈에서는 기본 동작(앱 나가기)을 그대로 둔다.
+  // 안드로이드 기기 뒤로가기: 전체화면(상세·공유·공유 지도)은 각 화면이
+  // `useAndroidBack` 으로 스스로 닫는다. 여기서는 저장 탭에서 지도 탭으로만 돌리고,
+  // 지도 탭에서는 기본 동작(앱 나가기)을 그대로 둔다.
   const tabRef = useRef<Tab>(tab);
   tabRef.current = tab;
   useEffect(() => {
     if (Platform.OS !== 'android') return undefined;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
       if (tabRef.current === 'home') return false;
-      setTab(tabRef.current === 'rankings' || tabRef.current === 'recommend' ? 'explore' : 'home');
+      setTab('home');
       return true;
     });
     return () => subscription.remove();
@@ -357,7 +310,8 @@ function Root() {
       setInitialFilters(saved);
       filtersRef.current = { status: saved.status, category: saved.category, tag: saved.tag, sort: saved.sort };
       if (saved.camera) mapCamera.current = saved.camera;
-      setTab(saved.tab);
+      // 이제 지도·폴더 두 탭만 있다(예전 저장본의 다른 탭은 지도로).
+      setTab(saved.tab === 'saved' ? 'saved' : 'home');
       if (saved.tab === 'saved') setSavedTabVisited(true);
     }).catch(() => undefined);
     return () => { active = false; };
@@ -380,14 +334,6 @@ function Root() {
     }).catch(() => undefined);
   }, [ownerId]);
   useEffect(() => { setFolderPlace(null); }, [ownerId]);
-  useEffect(() => {
-    if (!sessionReady) return;
-    void clearRetiredVisitReminders().catch(() => undefined);
-    if (!ownerId) {
-      setRemindersEnabled(false);
-      void reminders.setEnabled(false).catch(() => undefined);
-    }
-  }, [ownerId, reminders, sessionReady]);
 
   // 앱 시작 시 키체인의 토큰을 복원하고 `GET /api/auth/me` 로 서버 기준 유효성을 확인한다.
   // Expo Go 등에서 키체인/네트워크가 지연되더라도 스플래시에 갇히지 않게 2.5초 제한을 둔다.
@@ -461,9 +407,6 @@ function Root() {
         setSavedFolderId(null);
         setSavedFolderOpen(false);
         setSavedTabVisited(false);
-        setRouteOpen(false);
-        setRoutePlaces([]);
-        routeDraft.current = null;
         setAnalysisInboxOpen(false);
         setAdFree(false);
       });
@@ -553,13 +496,8 @@ function Root() {
   const resetToAnonymous = useCallback((notice: string | null) => {
     startupCurrent.current = false;
     const owner = auth.status === 'signedIn' ? auth.session.user.id : null;
-    // 위젯에 남은 이름이 다음 사람에게 보이지 않게 지운다(#52).
-    void clearWidgetSnapshot(api.baseUrl, owner);
-    // 공유 기기에서 이전 사용자의 장소 이름 알림·지오펜스·캐시가 남지 않게 지운다(2차 점검 F7).
+    // 공유 기기에서 이전 사용자의 장소 이름 알림·캐시가 남지 않게 지운다(2차 점검 F7).
     if (owner) void clearPlaceCache(AsyncStorage, api.baseUrl, owner);
-    void getNearbyReminderService().stopGeofencing();
-    void clearSmartReminders();
-    clearCaptureRetry(pendingCaptureRetry);
     setAccountOpen(false);
     setLinkLoginOpen(false);
     setAdFree(false);
@@ -574,14 +512,6 @@ function Root() {
     setAnalysisInboxOpen(false);
     setPasteOpen(false);
     setShareMapOpen(false);
-    setRemindersOpen(false);
-    setRouteOpen(false);
-    setRoutePlaces([]);
-    routeDraft.current = null;
-    setCaptureOpen(false);
-    setPartyOpen(false);
-    setPartyCode(null);
-    inviteSettled.current = false;
     setSharedSlug(null);
     setSharedFolderCode(null);
     setFoldersOpen(false);
@@ -828,12 +758,6 @@ function Root() {
     void warmAdFreeAccountToken();
   }, [api, ownerId, signedIn]);
 
-  // 캡처 화면이 닫히거나 언마운트되면 보관해 둔 재시도를 버린다(6차 점검 D).
-  // 뒤로가기·강제 언마운트처럼 onClose를 거치지 않는 닫힘도 여기서 정리된다.
-  useEffect(() => {
-    if (!captureOpen) clearCaptureRetry(pendingCaptureRetry);
-  }, [captureOpen]);
-
   // 3차 점검 #6: 시작 때 한 번 실패한 AdMob 초기화를 한도 시트를 열 때 다시 시도한다.
   // 그래야 이 세션 내내 보상형 광고 버튼이 사라지는 일이 없다(버튼이 없으면 재시도 경로도 없다).
   useEffect(() => {
@@ -873,9 +797,7 @@ function Root() {
     setQuotaMessage(outcome.message);
     if (outcome.ok) {
       setQuotaSheetOpen(false);
-      const captureRetry = takeCaptureRetry(pendingCaptureRetry);
-      if (captureRetry) captureRetry();
-      else await share.retry();
+      await share.retry();
     }
   }, [api, quotaRewarding, share]);
 
@@ -927,107 +849,15 @@ function Root() {
     }
   }, [api, refreshQuota]);
 
-  // 근처 알림(issue #12): 설정을 읽고, 알림을 누르면 그 장소 상세를 연다.
-  useEffect(() => {
-    let cancelled = false;
-    void reminders.init().then(() => {
-      if (!cancelled) setRemindersEnabled(reminders.getSettings().enabled);
-    });
-    const unsubscribe = reminders.onNotificationResponse((url) => setPendingNotificationUrl(url));
-    return () => {
-      cancelled = true;
-      unsubscribe();
-    };
-  }, [reminders]);
-
-  // 알림으로 앱이 켜져도 세션 복원 전에는 인증 API를 호출하지 않는다.
-  const dismissShare = share.dismiss;
-  useEffect(() => {
-    if (!signedIn || !pendingNotificationUrl) return undefined;
-    const parsed = parsePlaceDeepLink(pendingNotificationUrl);
-    if (!parsed) { setPendingNotificationUrl(null); return undefined; }
-    let active = true;
-    void api.getPlace(parsed.placeId).then((place) => {
-      if (!active) return;
-      dismissShare();
-      setCaptureOpen(false);
-      setPartyOpen(false);
-      setShareMapOpen(false);
-      setRemindersOpen(false);
-      setSharedSlug(null);
-      setSharedFolderCode(null);
-      setPasteOpen(false);
-      setAccountOpen(false);
-      setAfterSettings(null);
-      setAdFreeOpen(false);
-      setSelected(place);
-      setTab('home');
-      setPendingNotificationUrl(null);
-    }).catch((error) => {
-      if (!active) return;
-      setPendingNotificationUrl(null);
-      Alert.alert('장소를 열지 못했어요', toUserMessage(error));
-    });
-    return () => { active = false; };
-  }, [api, dismissShare, pendingNotificationUrl, signedIn]);
-
-  // 저장 장소가 바뀌거나 앱으로 돌아오면 최신 위치에 가까운 장소를 다시 고른다.
-  useEffect(() => {
-    if (!remindersEnabled || !signedIn) return;
-    let cancelled = false;
-    let places: ReturnType<typeof toReminderPlace>[] | null = null;
-    const sync = () => {
-      if (cancelled || !places) return;
-      void reminders.syncGeofences(places).then(() => {
-        if (!cancelled) setRemindersEnabled(reminders.getSettings().enabled);
-      }).catch(() => undefined);
-    };
-    void api.listPlaces({ limit: 500 }).then((response) => {
-      places = response.items.map(toReminderPlace);
-      sync();
-    }).catch(() => undefined);
-    const subscription = AppState.addEventListener('change', (next) => { if (next === 'active') sync(); });
-    return () => {
-      cancelled = true;
-      subscription.remove();
-    };
-  }, [api, reminders, remindersEnabled, revision, signedIn]);
-
   // 공유 링크로 들어오면 지도나 폴더 미리보기를 연다.
-  const incomingUrl = Linking.useURL();
   useEffect(() => {
     let active = true;
     const open = (url: string | null) => {
       if (!active || handleFolderLink(url)) return;
-      // 위젯의 '담기'·'캡처' 버튼(#52). 로그인 전이면 상태만 남겨 두고, 로그인 뒤에 이어서 연다.
-      const quick = parseQuickCaptureDeepLink(url);
-      if (quick) {
-        setShareMapOpen(false);
-        setSharedSlug(null);
-        setSharedFolderCode(null);
-        setSelected(null);
-        setTab('home');
-        if (quick.kind === 'capture') {
-          setCaptureOpen(true);
-        } else if (quick.text) {
-          setQuickCapture(quick);
-        } else {
-          setAddSearchQuery(null);
-          setPasteOpen(true);
-        }
-        return;
-      }
       // 공유된 장소 하나(/p/{slug} → pinmap://p/{slug}): 그 장소 미리보기를 연다.
       const sharedPlace = parseSharedPlaceDeepLink(url);
       if (sharedPlace) {
         openSharedPlace(sharedPlace.slug);
-        return;
-      }
-      // 홈 위젯에서 저장한 장소를 누르면 `pinmap://p/{place.id}`(`pl_...`)로 온다.
-      // 슬러그 문자집합과 겹치지 않는 id라 위 공유 장소 해석이 실패하고, 예전에는 앱만 열렸다.
-      // 알림과 같은 경로로 장소 상세를 연다(5차 점검 F4).
-      if (parsePlaceDeepLink(url)) {
-        setPendingNotificationUrl(url);
         return;
       }
       const parsed = parseCollectionDeepLink(url);
@@ -1089,83 +919,6 @@ function Root() {
     };
   }, [handleFolderLink, openSharedPlace, pendingOAuth, storage]);
 
-  // 위젯·퀵캡처 딥링크(#52): 위젯이 넘긴 링크·문장을 담기 흐름으로 넘긴다.
-  const [quickCapture, setQuickCapture] = useState<{ kind: 'link' | 'capture'; text: string | null } | null>(null);
-  // 위젯이 함께 넘긴 링크·문장: 로그인된 상태에서 담기 시트를 닫고 바로 추출을 시작한다.
-  useEffect(() => {
-    if (!signedIn || !quickCapture) return;
-    const text = quickCapture.text;
-    setQuickCapture(null);
-    if (!text) return;
-    setPasteOpen(false);
-    setSelected(null);
-    void share.openPayload(parseSharedIntent({ text, webUrl: text }));
-    // share 는 매 렌더 새 객체라 의존성에 넣지 않는다(리스너 중복 등록 방지).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [quickCapture, signedIn]);
-
-  // 위젯 데이터(#52): 저장·삭제·로그인 때마다 최근 4곳·개수를 다시 써 둔다. 위젯이 없으면 저장만.
-  useEffect(() => {
-    if (!sessionReady) return;
-    const visited = basePlaces.places.filter((place) => place.visited ?? place.status === 'visited').length;
-    void syncWidgetSnapshot({
-      baseUrl: api.baseUrl,
-      ownerId,
-      places: basePlaces.places,
-      total: basePlaces.matched ?? basePlaces.places.length,
-      visited,
-      signature: String(revision),
-    }).catch(() => undefined);
-  }, [api.baseUrl, basePlaces.matched, basePlaces.places, ownerId, revision, sessionReady]);
-
-  // 초대 링크(pinmap://party/{code}?ref=PN-AB3K, https://…/join?ref=…)는 로그인 전에 잡아 둔다.
-  useEffect(() => {
-    const invite = parseInviteDeepLink(incomingUrl);
-    if (!invite) return;
-    void savePendingInvite(AsyncStorage, {
-      partyCode: invite.party?.code,
-      referralCode: invite.referral?.code,
-    });
-    setInviteNotice(
-      invite.party
-        ? '초대받은 파티가 있어요. 1초 만에 들어가 함께 골라요!'
-        : '친구 추천코드가 도착했어요. 시작하면 둘 다 7일 패스!',
-    );
-    if (signedIn) {
-      inviteSettled.current = false;
-      setPartyCode(invite.party?.code ?? null);
-      setPartyOpen(true);
-    }
-  }, [incomingUrl, signedIn]);
-
-  // 로그인 직후(1초 진입): 초대 링크가 있으면 추천 적용·파티 참여를 뒤에서 조용히 끝낸다.
-  useEffect(() => {
-    if (!signedIn || inviteSettled.current) return;
-    inviteSettled.current = true;
-    void (async () => {
-      const pending = await loadPendingInvite(AsyncStorage);
-      if (!pending) return;
-      if (pending.referralCode) {
-        try {
-          await api.applyReferral(pending.referralCode);
-        } catch {
-          /* 이미 적용했거나 없는 코드 — 로그인은 그대로 둔다. */
-        }
-      }
-      if (pending.partyCode) {
-        try {
-          await api.joinParty(pending.partyCode);
-        } catch {
-          /* 파티가 사라졌어도 지도는 열린다. */
-        }
-        setPartyCode(pending.partyCode);
-        setPartyOpen(true);
-      }
-      await clearPendingInvite(AsyncStorage);
-      setInviteNotice(null);
-    })();
-  }, [api, signedIn]);
-
   const closeShare = useCallback(() => {
     share.dismiss();
   }, [share]);
@@ -1217,17 +970,6 @@ function Root() {
     setRevision((value) => value + 1);
     showSavedOnMap(place);
   }, [showSavedOnMap]);
-
-  /** 캡처 일괄 담기에서 "이미 있던 곳"을 지도에서 연다(서버에서 장소를 받아 핀을 세운다). */
-  const openSavedPlaceById = useCallback(async (id: string) => {
-    try {
-      const place = await api.getPlace(id);
-      setCaptureOpen(false);
-      showSavedOnMap(place);
-    } catch {
-      // 목록에서 지워진 곳이면 조용히 무시한다(화면은 그대로).
-    }
-  }, [api, showSavedOnMap]);
 
   // 한 줄 안내(스낵바). 같은 문구가 연달아 와도 다시 보이도록 id 를 올린다.
   const snackbarTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1293,25 +1035,6 @@ function Root() {
     if (!sessionReady || !ownerId) return;
     persistViewState({ tab });
   }, [ownerId, persistViewState, sessionReady, tab]);
-
-  // 스마트 리마인더(#51): 2주 넘은 안 간 곳·주말·파티 D-1을 기기 로컬 알림으로 예약한다.
-  useEffect(() => {
-    if (!sessionReady || !ownerId) return undefined;
-    let active = true;
-    const timer = setTimeout(() => {
-      void api.listParties()
-        .then((result) => (active ? result.items : []))
-        .catch(() => [])
-        .then((items) => {
-          if (!active) return;
-          void refreshSmartReminders({
-            places: basePlaces.places,
-            parties: items.map((party) => ({ code: party.invite_code, title: party.title ?? null, meet_date: party.meet_date ?? null })),
-          }).catch(() => undefined);
-        });
-    }, 4000);
-    return () => { active = false; clearTimeout(timer); };
-  }, [ownerId, sessionReady, revision, basePlaces.places]);
 
   /** 목록·지도에서 즉시 숨긴다(서버 삭제는 되돌리기 시간이 지난 뒤). */
   const hidePlaceEverywhere = useCallback((id: string) => {
@@ -1385,7 +1108,7 @@ function Root() {
             apple={apple}
             google={google}
             providers={meta?.auth_providers ?? publicAuth?.providers ?? null}
-            notice={inviteNotice ?? authNotice}
+            notice={authNotice}
             onKakao={handleKakao}
             onNaver={handleNaver}
             onApple={handleApple}
@@ -1426,13 +1149,7 @@ function Root() {
     !sharedSlug &&
     !sharedPlaceSlug &&
     !sharedFolderCode &&
-    !foldersOpen &&
-    !remindersOpen &&
-    !routeOpen &&
-    !captureOpen &&
-    !partyOpen &&
-    !recapOpen &&
-    !themeId;
+    !foldersOpen;
 
   const placeDetail = selected ? (
     <EdgeSwipeBack onBack={() => setSelected(null)}>
@@ -1471,17 +1188,6 @@ function Root() {
       onShareMap={() => setShareMapOpen(true)}
       onOpenFolders={() => setFoldersOpen(true)}
       onOpenPlaceFolders={setFolderPlace}
-      onOpenRoute={(places) => { routeDraft.current = null; setRouteInitialTab('mine'); setRoutePlaces(places); setRouteOpen(true); }}
-      onOpenCourse={() => { routeDraft.current = null; setRouteInitialTab('ai'); setRoutePlaces([]); setRouteOpen(true); }}
-      onResumeRoute={routeDraft.current ? () => {
-        setRoutePlaces(routeDraft.current?.places.filter((place) => !deletedPlaceIds.has(place.id)) ?? []);
-        setRouteOpen(true);
-      } : undefined}
-      onOpenExplore={() => setTab('explore')}
-      onOpenParty={() => { setPartyCode(null); setPartyOpen(true); }}
-      onOpenCapture={() => setCaptureOpen(true)}
-      onOpenNearbyEvents={() => { setRemindersKind('events'); setRemindersOpen(true); }}
-      onOpenSettings={() => setAccountOpen(true)}
       focusPlaceId={inSaved ? null : mapFocusId}
       focusPlace={inSaved ? null : mapFocusPlace}
       rememberedCamera={inSaved ? undefined : mapCamera.current}
@@ -1563,64 +1269,6 @@ function Root() {
             />
           </ScreenEnter>
         </EdgeSwipeBack>
-      ) : captureOpen ? (
-        <EdgeSwipeBack onBack={() => setCaptureOpen(false)}>
-          <ScreenEnter variant="push">
-            <CaptureBatchScreen
-              api={api}
-              tagVocabulary={meta?.tags ?? []}
-              onClose={() => {
-                // 닫힌 캡처는 이후 광고 보상 재시도를 가로채지 않는다(6차 점검 D).
-                clearCaptureRetry(pendingCaptureRetry);
-                setCaptureOpen(false);
-              }}
-              onSaved={() => setRevision((value) => value + 1)}
-              onOpenPlace={(id) => void openSavedPlaceById(id)}
-              onQuotaReached={(retry) => {
-                // 광고를 보고 오면 막혔던 캡처 '읽기'를 그대로 다시 돌린다(F4).
-                rememberCaptureRetry(pendingCaptureRetry, retry);
-                setQuotaSheetOpen(true);
-                void refreshQuota();
-              }}
-            />
-          </ScreenEnter>
-        </EdgeSwipeBack>
-      ) : routeOpen ? (
-        <>
-          <EdgeSwipeBack onBack={() => setRouteOpen(false)} enabled={!selected}>
-            <ScreenEnter variant="push" style={selected ? styles.hiddenScreen : undefined}>
-              <RoutePlannerScreen
-                api={api}
-                revision={revision}
-                initialPlaces={routePlaces}
-                draft={routeDraft.current}
-                initialTab={routeInitialTab}
-                onDraftChange={rememberRouteDraft}
-                active={!selected && !share.isActive}
-                onClose={() => setRouteOpen(false)}
-                onSaved={() => setRevision((value) => value + 1)}
-                onOpenPlace={setSelected}
-              />
-            </ScreenEnter>
-          </EdgeSwipeBack>
-        </>
-      ) : partyOpen ? (
-        <EdgeSwipeBack onBack={() => { setPartyOpen(false); setPartyCode(null); }}>
-          <ScreenEnter variant="push">
-            <PartyScreen
-              api={api}
-              active={!share.isActive}
-              initialCode={partyCode}
-              viewerKey={viewerKey}
-              onClose={() => {
-                setPartyOpen(false);
-                setPartyCode(null);
-                setRevision((value) => value + 1);
-              }}
-              onChanged={() => setRevision((value) => value + 1)}
-            />
-          </ScreenEnter>
-        </EdgeSwipeBack>
       ) : shareMapOpen ? (
         <EdgeSwipeBack onBack={() => setShareMapOpen(false)}>
           <ScreenEnter variant="push">
@@ -1633,27 +1281,6 @@ function Root() {
                 setSharedSlug(slug);
               }}
               onChanged={() => setRevision((value) => value + 1)}
-            />
-          </ScreenEnter>
-        </EdgeSwipeBack>
-      ) : remindersOpen ? (
-        <EdgeSwipeBack onBack={() => setRemindersOpen(false)}>
-          <ScreenEnter variant="push">
-            <ReminderSettingsScreen
-              api={api}
-              reminders={reminders}
-              initialKind={remindersKind}
-              onSaved={() => setRevision((value) => value + 1)}
-              onClose={() => {
-                setRemindersOpen(false);
-                setRemindersKind('food');
-                setRemindersEnabled(reminders.getSettings().enabled);
-                setRevision((value) => value + 1);
-              }}
-              onSelectPlace={(place) => {
-                setRemindersOpen(false);
-                setSelected(place);
-              }}
             />
           </ScreenEnter>
         </EdgeSwipeBack>
@@ -1683,70 +1310,7 @@ function Root() {
             />
           </ScreenEnter>
         </EdgeSwipeBack>
-      ) : recapOpen ? (
-        <EdgeSwipeBack onBack={() => setRecapOpen(false)}>
-          <ScreenEnter variant="push">
-            <RecapScreen
-              api={api}
-              onClose={() => setRecapOpen(false)}
-              onSelectPlace={setSelected}
-            />
-          </ScreenEnter>
-        </EdgeSwipeBack>
-      ) : themeId ? (
-        <EdgeSwipeBack onBack={() => setThemeId(null)}>
-          <ScreenEnter variant="push" replayKey={`theme:${themeId}`}>
-            <ThemeScreen
-              api={api}
-              themeId={themeId}
-              onClose={() => setThemeId(null)}
-              onSelectPlace={setSelected}
-              onSaved={() => setRevision((value) => value + 1)}
-              onToast={(message) => showSnackbar(message, { tone: 'info' })}
-            />
-          </ScreenEnter>
-        </EdgeSwipeBack>
-      ) : tab === 'home' || tab === 'saved' ? null : (
-        <View style={styles.tabContent}>
-          <ScreenEnter variant="rise" replayKey={tab}>
-            {tab === 'explore' ? (
-              <ExploreScreen
-                api={api}
-                revision={revision}
-                onClose={() => setTab('home')}
-                onNearby={() => setRemindersOpen(true)}
-                onRankings={() => setTab('rankings')}
-                onRecommendations={() => setTab('recommend')}
-                onOpenCourse={() => { routeDraft.current = null; setRouteInitialTab('ai'); setRoutePlaces([]); setRouteOpen(true); }}
-                onOpenTheme={(id) => setThemeId(id)}
-                onOpenCollection={(slug) => setSharedSlug(slug)}
-                onSelectPlace={setSelected}
-                onToast={(message) => showSnackbar(message, { tone: 'info' })}
-                onSaved={() => setRevision((value) => value + 1)}
-              />
-            ) : tab === 'rankings' ? (
-              <RankingScreen
-                api={api}
-                meta={meta}
-                revision={revision}
-                onBack={() => setTab('explore')}
-                onSelectPlace={setSelected}
-                onSaved={() => setRevision((value) => value + 1)}
-              />
-            ) : (
-              <RecommendationScreen
-                api={api}
-                meta={meta}
-                revision={revision}
-                onBack={() => setTab('explore')}
-                onSelectPlace={setSelected}
-                adFree={adFree}
-                onOpenAdFree={() => setAdFreeOpen(true)}
-              />
-            )}
-          </ScreenEnter>
-        </View>
-      )}
+      ) : null}
       </View>
 
       {showTabs && ADMOB_ENABLED ? (
@@ -1755,34 +1319,30 @@ function Root() {
 
       {showTabs ? (
         <View style={[styles.tabBar, { paddingBottom: insets.bottom + spacing.sm }]}>
-          {(
-            [
-              { key: 'home', label: '지도', icon: 'map-outline', activeIcon: 'map' },
-              { key: 'saved', label: '저장', icon: 'bookmark-outline', activeIcon: 'bookmark' },
-            ] as const
-          ).map((item) => {
-            const on = tab === item.key;
-            return (
-              <PressableScale
-                key={item.key}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: on }}
-                onPress={() => {
-                  if (on) return;
-                  if (item.key === 'saved') setSavedTabVisited(true);
-                  hapticLight('select');
-                  setTab(item.key);
-                }}
-                containerStyle={styles.tabSlot}
-                style={styles.tabItem}
-              >
-                <View style={[styles.tabIcon, on && styles.tabIconOn]}>
-                  <Ionicons name={on ? item.activeIcon : item.icon} size={21} color={on ? colors.accentDark : colors.inkFaint} />
-                </View>
-                <Text kind="tight" style={[styles.tabLabel, on ? styles.tabLabelOn : null]}>{item.label}</Text>
-              </PressableScale>
-            );
-          })}
+          {/* 쏙핀처럼 네 칸: 지도 · 폴더 · 담기(강조) · 내 정보. */}
+          <TabButton
+            label="지도"
+            icon="map-outline"
+            activeIcon="map"
+            on={tab === 'home'}
+            onPress={() => {
+              if (tab === 'home') return;
+              hapticLight('select');
+              setTab('home');
+            }}
+          />
+          <TabButton
+            label="폴더"
+            icon="folder-outline"
+            activeIcon="folder"
+            on={tab === 'saved'}
+            onPress={() => {
+              if (tab === 'saved') return;
+              hapticLight('select');
+              setSavedTabVisited(true);
+              setTab('saved');
+            }}
+          />
           {/* 담기: 앱의 주 행동 — 한 화면에 하나뿐인 강조 버튼 (탭이 아닌 플로팅 액션). */}
           <PressableScale
             accessibilityRole="button"
@@ -1796,6 +1356,13 @@ function Root() {
             </View>
             <Text kind="tight" style={styles.addTabLabel}>담기</Text>
           </PressableScale>
+          <TabButton
+            label="내 정보"
+            icon="person-outline"
+            activeIcon="person"
+            on={accountOpen}
+            onPress={() => { hapticLight('select'); setAccountOpen(true); }}
+          />
         </View>
       ) : null}
       </View>
@@ -1847,7 +1414,6 @@ function Root() {
         onSubmit={handlePasted}
         clearSignal={pasteClearSignal}
         initialSearchQuery={addSearchQuery}
-        onOpenCapture={() => setCaptureOpen(true)}
         api={api}
         onPlaceSaved={handleSearchSaved}
       />
@@ -1869,7 +1435,6 @@ function Root() {
       </Modal>
       <AccountScreen
         visible={accountOpen}
-        onOpenRecap={() => { setAccountOpen(false); setRecapOpen(true); }}
         api={api}
         user={auth.session.user}
         adFree={adFree}
@@ -1894,8 +1459,6 @@ function Root() {
         rewardedAvailable={ADMOB_ENABLED && adsReady && isAdsAvailable()}
         message={quotaMessage}
         onClose={() => {
-          // 시트를 그냥 닫았으면 보관해 둔 캡처 재시도도 함께 버린다(6차 점검 D).
-          clearCaptureRetry(pendingCaptureRetry);
           setQuotaSheetOpen(false);
         }}
         onWatchAd={() => void handleWatchRewardedQuota()}
@@ -1958,6 +1521,38 @@ export default function App() {
 function ThemedStatusBar() {
   const { scheme } = useTheme();
   return <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />;
+}
+
+/** 하단 탭 한 칸 — 아이콘 알약 + 짧은 이름(지도·폴더·내 정보). */
+function TabButton({
+  label,
+  icon,
+  activeIcon,
+  on,
+  onPress,
+}: {
+  label: string;
+  icon: keyof typeof Ionicons.glyphMap;
+  activeIcon: keyof typeof Ionicons.glyphMap;
+  on: boolean;
+  onPress: () => void;
+}) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
+  return (
+    <PressableScale
+      accessibilityRole="tab"
+      accessibilityState={{ selected: on }}
+      onPress={onPress}
+      containerStyle={styles.tabSlot}
+      style={styles.tabItem}
+    >
+      <View style={[styles.tabIcon, on && styles.tabIconOn]}>
+        <Ionicons name={on ? activeIcon : icon} size={21} color={on ? colors.accentDark : colors.inkFaint} />
+      </View>
+      <Text kind="tight" style={[styles.tabLabel, on ? styles.tabLabelOn : null]}>{label}</Text>
+    </PressableScale>
+  );
 }
 
 const makeStyles = (colors: ThemeColors) => StyleSheet.create({

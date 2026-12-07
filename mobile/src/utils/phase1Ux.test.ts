@@ -5,11 +5,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /**
- * 1단계 UX·품질 개편 14항목이 실제 화면·흐름에 이어져 있는지 확인하는 구조 검사.
+ * 1단계 UX·품질 개편 항목이 실제 화면·흐름에 이어져 있는지 확인하는 구조 검사.
  *
  * #1 오프라인 캐시 · #2 지도 200곳 상한 · #3 검색 3곳 제한 · #4 키보드 · #10 삭제 되돌리기
- * #12 당겨서 새로고침 · #14 파티 입구 · #15 주변 행사·캡처 입구 · #17 개발자 말투
- * #30 썸네일 · #32 매장 사진 · #38 로딩 통일 · #39 오류 통일 · #49 핫플 시드
+ * #12 당겨서 새로고침 · #17 개발자 말투 · #30 썸네일 · #32 매장 사진
+ * #38 로딩 통일 · #39 오류 통일
+ *
+ * 2026-12-07 쏙핀식 단순화에서 파티·둘러보기·주변 행사·캡처·추천 화면을 걷어 내,
+ * 그 화면을 보던 검사는 남은 화면(지도·폴더·공유 지도)으로 범위를 좁혔다.
  */
 const SRC = fileURLToPath(new URL('..', import.meta.url));
 
@@ -63,37 +66,16 @@ test('#10 삭제 되돌리기: 화면에서 바로 숨기고 5초 스낵바로 �
   assert.match(detail, /onRequestDelete/);
 });
 
-test('#12 새로고침: 파티·공유 지도·공유 폴더·폴더·추천·공유 링크에 당겨서 새로고침', () => {
+test('#12 새로고침: 공유 지도·공유 폴더·폴더·공유 링크에 당겨서 새로고침', () => {
   for (const file of [
-    'screens/PartyScreen.tsx',
     'screens/SharedMapScreen.tsx',
     'screens/SharedFolderScreen.tsx',
     'screens/FoldersScreen.tsx',
-    'screens/RecommendationScreen.tsx',
     'screens/ShareMapScreen.tsx',
   ]) {
     assert.match(read(file), /RefreshControl/, file);
   }
   assert.match(read('screens/SharedMapScreen.tsx'), /30_000/);
-});
-
-test('#14 파티 입구: 저장 탭과 지도 시트에서 내 파티를 연다', () => {
-  const home = read('screens/HomeScreen.tsx');
-  assert.match(home, /onOpenParty/);
-  assert.match(home, /함께 고르기/);
-  const app = read('../App.tsx');
-  assert.match(app, /onOpenParty=\{/);
-  assert.match(app, /setPartyOpen\(true\)/);
-});
-
-test('#15 주변 행사·캡처 입구가 지도·저장 탭에 바로 보인다', () => {
-  const home = read('screens/HomeScreen.tsx');
-  assert.match(home, /주변 행사/);
-  assert.match(home, /onOpenNearbyEvents/);
-  assert.match(home, /캡처로 담기/);
-  assert.match(home, /onOpenCapture/);
-  const reminders = read('screens/ReminderSettingsScreen.tsx');
-  assert.match(reminders, /initialKind/);
 });
 
 test('#17 문구: 기술적인 타임아웃 문장을 그대로 보여 주지 않는다', () => {
@@ -123,18 +105,9 @@ test('#32 매장 사진: 웹뷰 대신 서버 이미지 프록시를 먼저 쓴�
 test('#38·#39 로딩·오류: 같은 부품으로 통일한다', () => {
   assert.match(read('components/LoadingBlock.tsx'), /LOADING_COPY/);
   assert.match(read('components/ErrorNotice.tsx'), /ERROR_COPY/);
-  for (const file of ['screens/RankingScreen.tsx', 'screens/RecommendationScreen.tsx', 'screens/SharedMapScreen.tsx', 'screens/PartyScreen.tsx']) {
+  for (const file of ['screens/HomeScreen.tsx', 'screens/SharedMapScreen.tsx']) {
     const text = read(file);
     assert.match(text, /ListLoading/, file);
     assert.match(text, /ErrorNotice/, file);
   }
-});
-
-test('#49 핫플 시드: 순위가 비면 서버 후보를 보여 주고 그 사실을 밝힌다', () => {
-  const ranking = read('screens/RankingScreen.tsx');
-  assert.match(ranking, /data\.seeded/);
-  assert.match(ranking, /seededMessage/);
-  const types = read('api/types.ts');
-  assert.match(types, /seeded\?: boolean/);
-  assert.match(types, /seed\?: boolean/);
 });

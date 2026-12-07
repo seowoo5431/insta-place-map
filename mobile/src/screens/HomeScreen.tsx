@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type Dispatch, type SetStateAction } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Animated,
   FlatList,
   Keyboard,
@@ -25,7 +24,7 @@ import { Ionicons } from '@expo/vector-icons';
 import type { Camera } from '@mj-studio/react-native-naver-map';
 
 import { toUserMessage, type ApiClient } from '../api/client';
-import type { Category, MapFolder, MapFolderItem, MapSymbolResult, MapSymbolTap, MenuItem, MetaResponse, NearbyPlace, OpeningHours, Place, PlacePayload, PlaceSearchItem, PlaceStatus, ReferralSummary } from '../api/types';
+import type { Category, MapFolder, MapFolderItem, MapSymbolResult, MapSymbolTap, MenuItem, MetaResponse, NearbyPlace, OpeningHours, Place, PlacePayload, PlaceSearchItem, PlaceStatus } from '../api/types';
 import { categoryIcon, PlaceCard } from '../components/PlaceCard';
 import { Button } from '../components/Button';
 import { OpeningHoursBadge } from '../components/OpeningHoursBadge';
@@ -46,7 +45,6 @@ import { VenuePhoto } from '../components/VenuePhoto';
 import { FolderBoard } from '../components/FolderBoard';
 import { GlassSurface } from '../components/GlassSurface';
 import { CustomPinSheet } from '../components/CustomPinSheet';
-import { InviteCard } from '../components/InviteCard';
 import { SortSheet } from '../components/SortSheet';
 import { PRICE_FILTERS, matchesPriceFilter } from '../utils/menuSearch';
 import { SelectionBar } from '../components/SelectionBar';
@@ -66,7 +64,6 @@ import { openWithRouteProvider, rememberRouteProvider, type RouteProvider } from
 import { PHOTO_CARD_WIDTH, PHOTO_THUMB_WIDTH, photoUri, primaryPhoto } from '../utils/photos';
 import { categoryForSearchItem, searchItemDistanceLabel, searchItemRegion, searchItemToPayload, searchSummary, searchResultNumber, SEARCH_HINTS } from '../utils/placeSearch';
 import { findDuplicatePlace, placeKeyFromUrl } from '../utils/duplicatePlace';
-import { ROUTE_MAX_STOPS, canPlanRoute } from '../utils/routePlan';
 import { SORT_LABELS, distanceBadge, mapCenter, sortPlaces, type LatLng, type PlaceSort } from '../utils/nearSort';
 import { listOriginFor, searchOriginFor } from '../utils/searchOrigin';
 import {
@@ -81,9 +78,6 @@ import {
   type SheetMode,
 } from '../utils/homeSheet';
 import { getCurrentLocation } from '../services/currentLocation';
-import { loadClipboardWriter } from '../services/clipboardNative';
-import { writeClipboard } from '../utils/clipboard';
-import { referralShareText } from '../utils/party';
 import { hapticLight } from '../services/haptics';
 import { showToast } from '../services/appFeedback';
 import { clearRecentActivity, readRecentPlaces, readRecentSearches, rememberPlaceViewed, rememberSearch, type RecentPlace } from '../services/recentActivity';
@@ -110,20 +104,6 @@ export interface HomeScreenProps {
   onShareMap: () => void;
   onOpenFolders: () => void;
   onOpenPlaceFolders: (place: Place) => void;
-  onOpenExplore: () => void;
-  /** 함께 고르기(파티) 목록·새 파티(#14). */
-  onOpenParty: () => void;
-  /** 캡처로 담기(#15). */
-  onOpenCapture: () => void;
-  /** 주변 행사(#15). */
-  onOpenNearbyEvents: () => void;
-  /** 저장한 곳 2곳 이상으로 동선 짜기(핀맵 보완). */
-  onOpenRoute: (places: Place[]) => void;
-  /** AI 코스 추천(#54): 지도·저장 화면에서 바로 연다. */
-  onOpenCourse?: () => void;
-  onResumeRoute?: () => void;
-  /** 계정 관리·로그아웃·계정 삭제(issue #4). */
-  onOpenSettings: () => void;
   focusPlaceId?: string | null;
   focusPlace?: Place | null;
   rememberedCamera?: Camera;
@@ -176,14 +156,6 @@ export function HomeScreen({
   onShareMap,
   onOpenFolders,
   onOpenPlaceFolders,
-  onOpenExplore,
-  onOpenParty,
-  onOpenCapture,
-  onOpenNearbyEvents,
-  onOpenRoute,
-  onOpenCourse,
-  onResumeRoute,
-  onOpenSettings,
   focusPlaceId = null,
   focusPlace = null,
   rememberedCamera,
@@ -269,14 +241,10 @@ export function HomeScreen({
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
   const [bulkFolderOpen, setBulkFolderOpen] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
-  // ── 추천코드 카드(#27) · 2주 넘은 안 간 곳(#51) ──
-  const [referral, setReferral] = useState<ReferralSummary | null>(null);
-  const [inviteDismissed, setInviteDismissed] = useState(true);
+  // ── 2주 넘은 안 간 곳(#51) ──
   const [reminderDismissed, setReminderDismissed] = useState(false);
   // 키보드가 결과를 가리지 않게 검색 시트 높이를 키운다(#4).
   const keyboardHeight = useKeyboardHeight();
-  const [routePicking, setRoutePicking] = useState(false);
-  const [routeSelection, setRouteSelection] = useState<Place[]>([]);
   // 검색은 텍스트를 넣기 전부터 검색 화면(쏙핀처럼)을 연다. 담기 시트 안에서는 기존 목록을 그대로 둔다.
   const showMapSearch = !startInSaved && mapSearching;
   // 지도 중심(마지막 카메라)은 화면마다 바뀌므로 ref로 들고 있다가 검색할 때만 꺼낸다.
@@ -349,43 +317,6 @@ export function HomeScreen({
     if (!sessionOwner) return;
     void clearRecentActivity(AsyncStorage, api.baseUrl, sessionOwner).catch(() => undefined);
   }, [api.baseUrl, sessionOwner]);
-
-  // 초대 카드(#27): 저장 탭 위에 띄우되, 닫으면 30일 동안 조용히.
-  useEffect(() => {
-    if (!sessionOwner) { setReferral(null); setInviteDismissed(true); return undefined; }
-    let active = true;
-    void AsyncStorage.getItem(`pinmap.inviteCard.dismissed.v1:${sessionOwner}`).then((raw) => {
-      if (!active) return;
-      const at = raw ? Date.parse(raw) : Number.NaN;
-      setInviteDismissed(Number.isFinite(at) && Date.now() - at < 30 * 24 * 60 * 60 * 1000);
-    }).catch(() => undefined);
-    void api.referralMe().then((summary) => { if (active) setReferral(summary); }).catch(() => undefined);
-    return () => { active = false; };
-  }, [api, sessionOwner]);
-
-  const dismissInvite = useCallback(() => {
-    setInviteDismissed(true);
-    if (!sessionOwner) return;
-    void AsyncStorage.setItem(
-      `pinmap.inviteCard.dismissed.v1:${sessionOwner}`, new Date().toISOString(),
-    ).catch(() => undefined);
-  }, [sessionOwner]);
-
-  const shareInvite = useCallback(async () => {
-    if (!referral) return;
-    try {
-      await Share.share({ message: referralShareText(referral.code), title: '땅콩 추천코드' });
-    } catch {
-      // 공유 시트를 그냥 닫은 경우.
-    }
-  }, [referral]);
-
-  const copyInviteCode = useCallback(async () => {
-    if (!referral) return;
-    const writer = loadClipboardWriter();
-    const ok = await writeClipboard(() => writer, referral.code);
-    showToast(ok ? '추천코드를 복사했어요' : '복사하지 못했어요. 코드를 길게 눌러 주세요.', { tone: ok ? 'success' : 'error' });
-  }, [referral]);
 
   // 2주 넘게 안 가 본 곳(#51): 저장 탭 위 한 줄 카드. 닫으면 일주일 조용히.
   useEffect(() => {
@@ -919,13 +850,10 @@ export function HomeScreen({
     setSavedFolderOpen(false);
     setFolderId(null);
     setQuery('');
-    setRoutePicking(false);
-    setRouteSelection([]);
   };
 
   useAndroidBack(() => {
     if (startInSaved) {
-      if (routePicking) { setRoutePicking(false); setRouteSelection([]); return true; }
       if (!savedFolderOpen) {
         if (!searchText) return false;
         setQuery('');
@@ -1010,8 +938,6 @@ export function HomeScreen({
       on: subCategoryFilter === item.name,
       apply: () => setSubCategoryFilter(subCategoryFilter === item.name ? null : item.name),
     })),
-    // 필터가 아니라 입구(#15): 지도 위에서 바로 주변 행사를 연다.
-    { key: 'nearby-events', label: '주변 행사', on: false, apply: onOpenNearbyEvents },
   ];
 
   /** 시트 단계를 바꾼다(같은 단계면 아무 일도 없다). */
@@ -1110,7 +1036,6 @@ export function HomeScreen({
       lat: item.lat, lng: item.lng, placeKey: placeKeyFromUrl(item.kakao_place_url || item.place_url) });
     return !match || match.reason === 'name_nearby';
   });
-  const selectedRouteIds = new Set(routeSelection.map(({ id }) => id));
 
   const handledFocus = useRef<string | null>(null);
   useEffect(() => {
@@ -1198,7 +1123,7 @@ export function HomeScreen({
             <Ionicons name="share-outline" size={22} color={colors.ink} />
           </PressableScale>
         </> : <>
-          <Text accessibilityRole="header" style={styles.feedBrand}>저장</Text>
+          <Text accessibilityRole="header" style={styles.feedBrand}>폴더</Text>
           <PressableScale accessibilityRole="button" accessibilityLabel={analysisResultCount ? `분석 결과, 새 결과 ${analysisResultCount}건` : '분석 결과'}
             onPress={onOpenAnalysis} style={styles.savedInbox}>
             <Ionicons name="file-tray-outline" size={18} color={colors.inkSoft} />
@@ -1221,14 +1146,7 @@ export function HomeScreen({
         <View style={[styles.savedActions, { paddingHorizontal: gutter }]}>
           <Button label={locating ? '위치 확인 중' : `정렬 · ${SORT_LABELS[sort]}`} icon={sort === 'near' ? 'navigate-outline' : 'swap-vertical-outline'}
             variant="ghost" size="sm" disabled={locating} onPress={() => setSortOpen(true)} />
-          {onOpenCourse ? <Button label="AI 코스" icon="sparkles-outline" variant="ghost" size="sm" onPress={onOpenCourse} /> : null}
-          <Button label={routePicking ? '선택 취소' : '동선'} icon={routePicking ? 'close' : 'git-branch-outline'} variant="ghost" size="sm"
-            onPress={() => { setRouteSelection([]); setRoutePicking(!routePicking); }} />
-          {!routePicking && onResumeRoute ? <Button label="동선 이어서" variant="ghost" size="sm" onPress={onResumeRoute} /> : null}
-          {routePicking ? <Button label={routeSelection.length ? `동선 만들기 · ${routeSelection.length}곳` : '동선 만들기'} size="sm"
-            disabled={!canPlanRoute(routeSelection.length)} onPress={() => { setRoutePicking(false); onOpenRoute(routeSelection); }} /> : null}
         </View>
-        {routePicking ? <Text style={styles.locationNote}>방문할 장소를 2~{ROUTE_MAX_STOPS}곳 골라 주세요.</Text> : null}
         {sort === 'near' && locationNote ? <Text style={styles.locationNote}>{locationNote}</Text> : null}
       </> : null}
       {savedFolderOpen || searchText ? (
@@ -1239,10 +1157,6 @@ export function HomeScreen({
           onEndReached={!folderId && hasMore && !moreError && !loading && !loadingMore ? loadMore : undefined}
           onEndReachedThreshold={0.35}
           ListHeaderComponent={<>
-            {!inviteDismissed && referral ? (
-              <InviteCard code={referral.code} invitedCount={referral.invited_count}
-                onShare={() => void shareInvite()} onCopy={() => void copyInviteCode()} onDismiss={dismissInvite} />
-            ) : null}
             {!reminderDismissed && stalePlaces.length > 0 ? (
               <View style={styles.smartCard} accessibilityLiveRegion="polite">
                 <View style={styles.smartText}>
@@ -1278,20 +1192,16 @@ export function HomeScreen({
             const picked = selectedIds.has(place.id);
             return (
             <View style={[styles.savedRow, picked ? styles.savedRowPicked : null]}>
-              <PressableScale accessibilityRole={routePicking || selectionMode ? 'checkbox' : 'button'}
-                accessibilityLabel={routePicking ? place.name : selectionMode ? `${place.name}${picked ? ', 선택됨' : ''}` : `${place.name} 상세 보기`}
-                accessibilityHint={!routePicking && !selectionMode ? '길게 누르면 여러 곳을 한 번에 고를 수 있어요' : undefined}
-                accessibilityState={routePicking ? { checked: selectedRouteIds.has(place.id), disabled: !place.has_coords || (!selectedRouteIds.has(place.id) && routeSelection.length >= ROUTE_MAX_STOPS) } : selectionMode ? { checked: picked } : undefined}
-                disabled={routePicking && (!place.has_coords || (!selectedRouteIds.has(place.id) && routeSelection.length >= ROUTE_MAX_STOPS))}
+              <PressableScale accessibilityRole={selectionMode ? 'checkbox' : 'button'}
+                accessibilityLabel={selectionMode ? `${place.name}${picked ? ', 선택됨' : ''}` : `${place.name} 상세 보기`}
+                accessibilityHint={!selectionMode ? '길게 누르면 여러 곳을 한 번에 고를 수 있어요' : undefined}
+                accessibilityState={selectionMode ? { checked: picked } : undefined}
                 containerStyle={styles.peekBody} style={styles.savedPlace}
-                onLongPress={routePicking ? undefined : () => startSelection(place.id)}
+                onLongPress={selectionMode ? undefined : () => startSelection(place.id)}
                 delayLongPress={320}
                 onPress={() => {
                   if (selectionMode) { toggleSelected(place.id); return; }
-                  if (!routePicking) { onSelectPlace(place); return; }
-                  setRouteSelection((current) => current.some((item) => item.id === place.id)
-                    ? current.filter((item) => item.id !== place.id)
-                    : current.length < ROUTE_MAX_STOPS ? [...current, place] : current);
+                  onSelectPlace(place);
                 }}>
                 {selectionMode ? <Ionicons name={picked ? 'checkbox' : 'square-outline'}
                   size={22} color={picked ? colors.peanutDeep : colors.inkFaint} /> : null}
@@ -1300,10 +1210,8 @@ export function HomeScreen({
                   <Text style={styles.feedTileName} numberOfLines={1}>{place.name}</Text>
                   <Text style={styles.feedHint} numberOfLines={1}>{place.address || [place.region, place.category].filter(Boolean).join(' · ')}</Text>
                 </View>
-                {routePicking ? <Ionicons name={selectedRouteIds.has(place.id) ? 'checkbox' : 'square-outline'}
-                  size={22} color={selectedRouteIds.has(place.id) ? colors.peanutDeep : colors.inkFaint} /> : null}
               </PressableScale>
-              {!routePicking && !selectionMode && place.has_coords ? (
+              {!selectionMode && place.has_coords ? (
                 <PressableScale accessibilityRole="button" accessibilityLabel={`${place.name} 지도에서 보기`} style={styles.feedIcon}
                   onPress={() => onShowPlaceOnMap(place)}>
                   <Ionicons name="location-outline" size={22} color={colors.peanutDeep} />
@@ -1315,10 +1223,6 @@ export function HomeScreen({
       ) : (
         <ScrollView key="folders" keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.savedContent, { paddingHorizontal: gutter }]}
           refreshControl={<RefreshControl refreshing={foldersLoading} onRefresh={() => setFoldersRetry((value) => value + 1)} />}>
-          {!inviteDismissed && referral ? (
-            <InviteCard code={referral.code} invitedCount={referral.invited_count}
-              onShare={() => void shareInvite()} onCopy={() => void copyInviteCode()} onDismiss={dismissInvite} />
-          ) : null}
           {!reminderDismissed && stalePlaces.length > 0 ? (
             <View style={styles.smartCard} accessibilityLiveRegion="polite">
               <View style={styles.smartText}>
@@ -1365,31 +1269,6 @@ export function HomeScreen({
               <Ionicons name="bookmark-outline" size={16} color={colors.inkSoft} />
               <Text style={styles.savedUtilityText}>전체 장소</Text>
               <Text style={styles.feedHint}>{total}곳</Text>
-            </PressableScale>
-            <PressableScale accessibilityRole="button" accessibilityLabel={onResumeRoute ? '동선 이어서' : '동선 짜기'}
-              onPress={onResumeRoute ?? (() => onOpenRoute([]))} style={styles.savedUtility}>
-              <Ionicons name="git-branch-outline" size={16} color={colors.inkSoft} />
-              <Text style={styles.savedUtilityText}>{onResumeRoute ? '동선 이어서' : '동선 짜기'}</Text>
-            </PressableScale>
-            {/* AI 코스 입구(#54): 저장 탭에서 한 줄로 코스를 받는다. */}
-            {onOpenCourse ? (
-              <PressableScale accessibilityRole="button" accessibilityLabel="AI 코스 추천" accessibilityHint="한 줄로 코스 2~3개를 받아요"
-                onPress={onOpenCourse} style={styles.savedUtility}>
-                <Ionicons name="sparkles-outline" size={16} color={colors.coralDark} />
-                <Text style={styles.savedUtilityText}>AI 코스</Text>
-              </PressableScale>
-            ) : null}
-            {/* 파티 입구(#14): 초대 링크가 없어도 내 파티를 열고 새 파티를 만들 수 있다. */}
-            <PressableScale accessibilityRole="button" accessibilityLabel="함께 고르기, 내 파티 보기" accessibilityHint="친구와 함께 후보를 모으고 투표해요"
-              onPress={onOpenParty} style={styles.savedUtility}>
-              <Ionicons name="people-outline" size={16} color={colors.inkSoft} />
-              <Text style={styles.savedUtilityText}>함께 고르기</Text>
-            </PressableScale>
-            {/* 캡처 입구(#15): 스크린샷 1~10장을 한 번에 담는다. */}
-            <PressableScale accessibilityRole="button" accessibilityLabel="캡처로 담기" accessibilityHint="스크린샷에서 장소를 찾아 한 번에 담아요"
-              onPress={onOpenCapture} style={styles.savedUtility}>
-              <Ionicons name="camera-outline" size={16} color={colors.inkSoft} />
-              <Text style={styles.savedUtilityText}>캡처로 담기</Text>
             </PressableScale>
           </View>
         </ScrollView>
@@ -1501,11 +1380,7 @@ export function HomeScreen({
               <PressableScale accessibilityRole="button" accessibilityLabel="검색 닫기" onPress={exitMapSearch} style={styles.pillCancel}>
                 <Text style={styles.pillCancelText}>취소</Text>
               </PressableScale>
-            ) : (
-              <PressableScale accessibilityRole="button" accessibilityLabel="설정" onPress={onOpenSettings} style={[styles.pillIcon, styles.settingsIcon]}>
-                <Ionicons name="settings-outline" size={20} color={colors.inkSoft} />
-              </PressableScale>
-            )}
+            ) : null}
           </View>
         </GlassSurface>
 
@@ -1721,14 +1596,6 @@ export function HomeScreen({
             <PressableScale accessibilityRole="button" accessibilityLabel="이 주변 저장 장소 보기" onPress={openNearby} style={styles.mapUtility}>
               <Ionicons name="navigate-circle-outline" size={16} color={colors.inkFaint} />
               <Text kind="tight" style={styles.savedUtilityText}>주변</Text>
-            </PressableScale>
-            <PressableScale accessibilityRole="button" accessibilityLabel="함께 고르기" onPress={onOpenParty} style={styles.mapUtility}>
-              <Ionicons name="people-outline" size={16} color={colors.inkFaint} />
-              <Text kind="tight" style={styles.savedUtilityText}>함께</Text>
-            </PressableScale>
-            <PressableScale accessibilityRole="button" onPress={onOpenExplore} style={styles.mapUtility}>
-              <Ionicons name="compass-outline" size={16} color={colors.inkFaint} />
-              <Text kind="tight" style={styles.savedUtilityText}>둘러보기</Text>
             </PressableScale>
           </View> : null}
         </View>
@@ -2326,7 +2193,6 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  settingsIcon: { borderRadius: radius.sm },
   chipScroll: { width: '100%', flexGrow: 0 },
   chipRow: { paddingHorizontal: spacing.xs },
   chip: { minHeight: touchSize, justifyContent: 'center' },

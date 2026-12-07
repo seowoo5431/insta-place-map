@@ -70,7 +70,7 @@ test('시트는 닫힐 때 역재생하고, 핸들에 스와이프 닫기를 붙
 
 test('전체화면 서브 뷰는 iOS 가장자리 스와이프 뒤로가기를 쓴다', () => {
   const root = readFileSync(path.join(MOBILE, 'App.tsx'), 'utf8');
-  assert.ok((root.match(/<EdgeSwipeBack /g) ?? []).length >= 10, '스와이프 래퍼가 빠진 화면이 있다');
+  assert.ok((root.match(/<EdgeSwipeBack /g) ?? []).length >= 7, '스와이프 래퍼가 빠진 화면이 있다');
   assert.match(root, /<EdgeSwipeBack onBack=\{closeShare\}>/);
 });
 
@@ -91,12 +91,6 @@ test('누르는 반응(PressableScale)은 기본으로 가벼운 진동을 준�
   assert.match(pressable, /hapticLight\(hapticKind, hapticOn\)/);
   // 화면 모션을 꺼 두면 진동도 울리지 않는다.
   assert.match(pressable, /const hapticOn = haptic \?\? motionOn/);
-});
-
-test('탐색 화면 카드는 흰 바탕 위에서 경계가 보이는 면을 쓴다', () => {
-  const explore = readFileSync(path.join(SRC, 'screens', 'ExploreScreen.tsx'), 'utf8');
-  assert.match(explore, /surfaces\.raised/);
-  assert.equal(/row:\s*\{[^}]*backgroundColor: colors\.surface/.test(explore), false);
 });
 
 test('홈 빈 상태는 아이콘·안내·첫 담기 버튼을 갖고, 불러오는 동안은 스켈레톤을 쓴다', () => {

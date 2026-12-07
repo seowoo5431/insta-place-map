@@ -152,13 +152,10 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       CFBundleDisplayName: '땅콩',
       ITSAppUsesNonExemptEncryption: false,
       LSApplicationQueriesSchemes: ['instagram', 'instagram-stories', 'kakaomap', 'nmap', 'tmap'],
-      // 근처 알림(issue #12): 저장한 장소 반경에 들어오면 알려 주기 위한 위치 권한 문구.
-      // 실제 동작과 맞춘다(2차 점검 H8): 주변 장소·발견 피드를 찾을 때 좌표를 서버로 보내지만
-      // 서버는 저장하지 않고 로그 좌표도 가린다. 근처 알림 반경 판단은 기기에서만 한다.
+      // 지도에서 내 위치를 보여 주고 '이 주변 저장'을 찾을 때만 쓰는 권한 문구.
+      // 좌표는 주변 검색 요청에만 실리고 서버는 저장하지 않는다.
       NSLocationWhenInUseUsageDescription:
-        '주변 맛집·행사를 찾을 때 현재 위치를 땅콩 서버로 보내 검색해요. 서버에는 저장하지 않아요.',
-      NSLocationAlwaysAndWhenInUseUsageDescription:
-        '앱을 쓰지 않을 때도 저장한 장소 근처에 도착하면 알려드리기 위해 위치를 사용해요. 근처 알림 판단은 기기에서만 하고, 주변 검색 때만 좌표를 서버로 보내며 서버에는 저장하지 않아요.',
+        '지도에서 내 위치를 보여 주고 주변 장소를 찾을 때 위치를 사용해요. 서버에는 저장하지 않아요.',
     },
   },
   android: {
@@ -229,13 +226,12 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     [
       'expo-location',
       {
-        // iOS 권한 문구(한국어)와 배경 위치 모드(UIBackgroundModes: location).
+        // 지도에서 내 위치를 보여 주고 '이 주변 저장'을 찾을 때만 쓴다.
+        // 근처 지오펜스 알림을 걷어 내(2026-12-07 단순화) **배경 위치는 쓰지 않는다**.
         locationWhenInUsePermission:
-          '주변 맛집·행사를 찾을 때 현재 위치를 땅콩 서버로 보내 검색해요. 서버에는 저장하지 않아요.',
-        locationAlwaysAndWhenInUsePermission:
-          '앱을 쓰지 않을 때도 저장한 장소 근처에서 알려드리기 위해 위치를 사용해요. 근처 알림 판단은 기기에서만 하고, 주변 검색 때만 좌표를 서버로 보내며 서버에는 저장하지 않아요.',
-        isIosBackgroundLocationEnabled: true,
-        isAndroidBackgroundLocationEnabled: true,
+          '지도에서 내 위치를 보여 주고 주변 장소를 찾을 때 위치를 사용해요. 서버에는 저장하지 않아요.',
+        isIosBackgroundLocationEnabled: false,
+        isAndroidBackgroundLocationEnabled: false,
         isAndroidForegroundServiceEnabled: false,
       },
     ],

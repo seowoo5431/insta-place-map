@@ -49,22 +49,8 @@ test('IAP: 성공했을 때만 initialized 를 세우고, 동시 호출은 하�
   assert.match(body, /if \(available\) \{\s*initialized = true;/);
 });
 
-test('PartyScreen: 캘린더는 멤버용 서명 주소를 우선 쓰고, 공유 문구가 없어도 안전하다', () => {
-  const text = read('screens/PartyScreen.tsx');
-  assert.match(text, /party\.calendar_url \|\| api\.partyCalendarUrl/);
-  assert.match(text, /party\.share_text \?\? party\.title/);
-});
-
 test('공유된 장소 딥링크 화면이 붙어 있다', () => {
   const app = readFileSync(`${SRC}../App.tsx`, 'utf8');
   assert.match(app, /parseSharedPlaceDeepLink/);
   assert.match(app, /<SharedPlaceScreen/);
-});
-
-test('라이브 활동은 네이티브 결과를 정직하게 옮긴다', () => {
-  const service = read('services/liveActivity.ts');
-  assert.match(service, /liveActivityResultOf\(result\)/);
-  const swift = readFileSync(`${SRC}../modules/ttangkong-widget/ios/TtangkongLiveActivityModule.swift`, 'utf8');
-  assert.doesNotMatch(swift, /try\? Activity\.request/);
-  assert.match(swift, /return "unavailable"/);
 });
