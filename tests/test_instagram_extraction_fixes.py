@@ -228,16 +228,14 @@ def test_full_address_fills_region_and_removes_warning(caption, region):
 # 4. 계정 표시명
 # --------------------------------------------------------------------------- #
 def test_account_display_name_is_used_when_caption_has_only_a_menu():
+    caption = (
+        "9월_ 무화과 홀케이크\n\n잘 익은 달콤한 무화과를 가득 담고, 부드러운 바닐라 크림에\n"
+        "📍예약문의 : 프로필링크의 카카오톡채널"
+    )
     result = _extract(
         url="https://www.instagram.com/p/DdD0aCNGa9m/",
-        fetcher=_fetcher({
-            "og:title": 'Instagram의 경동양과점님 : "9월_ 무화과 홀케이크"',
-            "og:description": (
-                '12 likes, 0 comments - kyungdong_bakery - September 3, 2026: "'
-                "9월_ 무화과 홀케이크\\n\\n잘 익은 달콤한 무화과를 가득 담고, 부드러운 바닐라 크림에\\n"
-                '📍예약문의 : 프로필링크의 카카오톡채널"'
-            ),
-        }),
+        text=caption,
+        fetcher=_fetcher({"og:title": 'Instagram의 경동양과점님 : "9월_ 무화과 홀케이크"'}),
     )
     draft = result["draft"]
     assert draft["name"] == "경동양과점"
@@ -249,10 +247,8 @@ def test_account_display_name_is_used_when_caption_has_only_a_menu():
 def test_account_name_is_not_used_when_caption_has_a_marker_name():
     result = _extract(
         url="https://www.instagram.com/p/DdD0aCNGa9m/",
-        fetcher=_fetcher({
-            "og:title": 'Instagram의 경동양과점님 : "…"',
-            "og:description": '1 likes, 0 comments - a - January 1, 2026: "📍성수동 어니언 성수\\n팡도르 7,000원"',
-        }),
+        text="📍성수동 어니언 성수\n팡도르 7,000원",
+        fetcher=_fetcher({"og:title": 'Instagram의 경동양과점님 : "…"'}),
     )
     assert result["draft"]["name"] == "어니언 성수"
 
@@ -260,10 +256,8 @@ def test_account_name_is_not_used_when_caption_has_a_marker_name():
 def test_account_name_completes_a_truncated_hashtag_name():
     result = _extract(
         url="https://www.instagram.com/p/CTt4CEjFKW6/",
-        fetcher=_fetcher({
-            "og:title": 'Instagram의 카페물결님 : "외부에서 잘 보이지 않다보니…"',
-            "og:description": '1 likes, 0 comments - wave - January 1, 2021: "물결이 어디있는지 문의하시는 분들이 계세요.\\n#카페물결 #산지등대 #제주항카페"',
-        }),
+        text=CAPTION_J,
+        fetcher=_fetcher({"og:title": 'Instagram의 카페물결님 : "외부에서 잘 보이지 않다보니…"'}),
     )
     assert result["draft"]["name"] == "카페물결"
 
@@ -290,15 +284,16 @@ def test_name_only_search_in_a_broad_region_is_not_exact(monkeypatch):
     assert "coords" in result["needs_review"]
 
 
-def test_address_search_keeps_exact():
-    def searcher(query, limit=5, **_):
-        return {"items": [{
+def test_address_search_keeps_exact(monkeypatch):
+    def search(query, limit=5, **_):
+        return {"provider": "kakao", "items": [{
             "name": "키릴 파티스리", "lat": 37.55, "lng": 126.85, "precision": "exact",
             "road_address": "서울 강서구 공항대로53길 23", "address": "서울 강서구 등촌동 1-1",
             "place_url": "https://place.map.kakao.com/9",
         }]}
 
-    result = _extract(text=CAPTION_A, searcher=searcher)
+    monkeypatch.setattr(geocode, "search_places", search)
+    result = _extract(text=CAPTION_A)
     assert result["draft"]["coord_accuracy"] == "exact"
 
 
