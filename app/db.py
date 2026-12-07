@@ -102,12 +102,22 @@ CREATE TABLE IF NOT EXISTS collections (
     user_id     TEXT,
     title       TEXT NOT NULL,
     emoji       TEXT,
+    color       TEXT,
     share_code  TEXT,
     created_at  TEXT NOT NULL,
     updated_at  TEXT NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_collections_share ON collections(share_code);
 CREATE INDEX IF NOT EXISTS idx_collections_user ON collections(user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS collection_members (
+    collection_id TEXT NOT NULL,
+    user_id       TEXT NOT NULL,
+    role          TEXT NOT NULL DEFAULT 'editor',
+    joined_at     TEXT NOT NULL,
+    PRIMARY KEY (collection_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_collection_members_user ON collection_members(user_id, joined_at DESC);
 
 CREATE TABLE IF NOT EXISTS collection_places (
     collection_id TEXT NOT NULL,
@@ -159,6 +169,7 @@ CREATE TABLE IF NOT EXISTS place_photos (
     id          TEXT PRIMARY KEY,
     place_id    TEXT NOT NULL,
     owner_id    TEXT,
+    kind        TEXT NOT NULL DEFAULT 'place',
     mime        TEXT NOT NULL,
     caption     TEXT,
     width       INTEGER,
@@ -337,6 +348,16 @@ PIN_COMMENT_COLUMN_MIGRATIONS: dict[str, dict[str, str]] = {
     "hidden": {"sqlite": "INTEGER NOT NULL DEFAULT 0", "postgres": "INTEGER NOT NULL DEFAULT 0"},
 }
 
+# 폴더(컬렉션)에 나중에 추가된 컬럼 — 지도 핀 색.
+COLLECTION_COLUMN_MIGRATIONS: dict[str, dict[str, str]] = {
+    "color": {"sqlite": "TEXT", "postgres": "TEXT"},
+}
+
+# 장소 사진 표에 나중에 추가된 컬럼 — 일반 사진('place')과 방문 사진('visit').
+PHOTO_COLUMN_MIGRATIONS: dict[str, dict[str, str]] = {
+    "kind": {"sqlite": "TEXT NOT NULL DEFAULT 'place'", "postgres": "TEXT NOT NULL DEFAULT 'place'"},
+}
+
 # PostgreSQL 배포용 DDL. `docs/migrations/001_init_postgres.sql`과 같은 내용이며
 # `tests/test_db.py::test_postgres_schema_matches_migration_file`이 두 벌이 어긋나지 않게 지킨다.
 POSTGRES_SCHEMA = """
@@ -399,12 +420,22 @@ CREATE TABLE IF NOT EXISTS collections (
     user_id     TEXT,
     title       TEXT NOT NULL,
     emoji       TEXT,
+    color       TEXT,
     share_code  TEXT,
     created_at  TEXT NOT NULL,
     updated_at  TEXT NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_collections_share ON collections(share_code);
 CREATE INDEX IF NOT EXISTS idx_collections_user ON collections(user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS collection_members (
+    collection_id TEXT NOT NULL,
+    user_id       TEXT NOT NULL,
+    role          TEXT NOT NULL DEFAULT 'editor',
+    joined_at     TEXT NOT NULL,
+    PRIMARY KEY (collection_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_collection_members_user ON collection_members(user_id, joined_at DESC);
 
 CREATE TABLE IF NOT EXISTS collection_places (
     collection_id TEXT NOT NULL,
@@ -471,6 +502,7 @@ CREATE TABLE IF NOT EXISTS place_photos (
     id          TEXT PRIMARY KEY,
     place_id    TEXT NOT NULL,
     owner_id    TEXT,
+    kind        TEXT NOT NULL DEFAULT 'place',
     mime        TEXT NOT NULL,
     caption     TEXT,
     width       INTEGER,
@@ -480,6 +512,7 @@ CREATE TABLE IF NOT EXISTS place_photos (
     created_at  TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_photos_place ON place_photos(place_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_photos_kind ON place_photos(place_id, kind, created_at);
 
 CREATE TABLE IF NOT EXISTS pin_likes (
     collection_slug TEXT NOT NULL,
@@ -874,6 +907,12 @@ def _migrate(conn: Connection) -> None:
             if column not in existing_users:
                 conn.execute(f"ALTER TABLE users ADD COLUMN {column} {ddl[conn.dialect]}")
 
+    existing_collections = _existing_columns(conn, "collections")
+    if existing_collections is not None:
+        for column, ddl in COLLECTION_COLUMN_MIGRATIONS.items():
+            if column not in existing_collections:
+                conn.execute(f"ALTER TABLE collections ADD COLUMN {column} {ddl[conn.dialect]}")
+
     existing_shared = _existing_columns(conn, "shared_collections")
     if existing_shared is not None:
         for column, ddl in SHARED_COLLECTION_COLUMN_MIGRATIONS.items():
@@ -885,6 +924,12 @@ def _migrate(conn: Connection) -> None:
         for column, ddl in PIN_COMMENT_COLUMN_MIGRATIONS.items():
             if column not in existing_comments:
                 conn.execute(f"ALTER TABLE pin_comments ADD COLUMN {column} {ddl[conn.dialect]}")
+
+    existing_photos = _existing_columns(conn, "place_photos")
+    if existing_photos is not None:
+        for column, ddl in PHOTO_COLUMN_MIGRATIONS.items():
+            if column not in existing_photos:
+                conn.execute(f"ALTER TABLE place_photos ADD COLUMN {column} {ddl[conn.dialect]}")
 
     existing_parties = _existing_columns(conn, "parties")
     if existing_parties is not None:
@@ -1323,6 +1368,13 @@ def delete_user(user_id: str) -> dict[str, int]:
         folders = conn.execute("DELETE FROM collections WHERE user_id = ? RETURNING id", (user_id,)).fetchall()
         for folder in folders:
             conn.execute("DELETE FROM collection_places WHERE collection_id = ?", (folder["id"],))
+        # 폴더 공동 편집: 내가 만든 폴더의 멤버십과 내가 참여한 멤버십을 함께 지운다.
+        if _table_exists(conn, "collection_members"):
+            conn.execute(
+                "DELETE FROM collection_members WHERE user_id = ? OR collection_id IN "
+                "(SELECT id FROM collections WHERE user_id = ?)",
+                (user_id, user_id),
+            )
         # 장소 1곳 공유(#20)는 링크가 살아 있으면 남은 장소 정보가 계속 노출된다. 계정과 함께 폐기한다.
         conn.execute("DELETE FROM place_shares WHERE owner_id = ?", (user_id,))
         # 친구 따라가기(#25)도 양쪽에서 지운다(남은 계정의 목록에 유령이 남지 않게).
@@ -2074,7 +2126,7 @@ def total_places() -> int:
 # 익명 아웃바운드 클릭 카운터 (issue #13)
 # 길찾기·제휴 링크 클릭 수만 센다. 누가 눌렀는지는 저장하지 않는다(개인 식별자 없음).
 # --------------------------------------------------------------------------- #
-OUTBOUND_EVENT_TYPES = ("kakao_route", "naver_route", "affiliate_booking")
+OUTBOUND_EVENT_TYPES = ("kakao_route", "naver_route", "tmap_route", "affiliate_booking")
 
 
 def record_outbound(place_id: str, event_type: str) -> int:
@@ -2408,7 +2460,8 @@ PHOTO_MAX_BYTES = 2_000_000
 PHOTO_MIME_TYPES = ("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif")
 PHOTO_CAPTION_MAX = 40
 
-PHOTO_COLUMNS = "id, place_id, mime, caption, width, height, byte_size, created_at"
+PHOTO_COLUMNS = "id, place_id, kind, mime, caption, width, height, byte_size, created_at"
+PHOTO_KINDS = ("place", "visit")
 
 
 def make_photo_id() -> str:
@@ -2536,6 +2589,7 @@ def photo_view(photo: dict[str, Any], *, ttl: int | None = None) -> dict[str, An
         "url": f"/api/photos/{photo['id']}?{ticket}",
         # 목록 카드·핀용 작은 사진. 상세·사진 보기는 원본(url)을 쓴다.
         "thumb_url": f"/api/photos/{photo['id']}?w=200&{ticket}",
+        "kind": photo.get("kind") or "place",
         "caption": photo.get("caption"),
         "width": photo.get("width"),
         "height": photo.get("height"),
@@ -2544,17 +2598,22 @@ def photo_view(photo: dict[str, Any], *, ttl: int | None = None) -> dict[str, An
     }
 
 
-def photos_for_places(place_ids: Iterable[str]) -> dict[str, list[dict[str, Any]]]:
-    """여러 장소의 사진을 한 번에 읽어 `{place_id: [photo, …]}`로 묶는다(목록 N+1 방지)."""
+def photos_for_places(
+    place_ids: Iterable[str], kind: str = "place"
+) -> dict[str, list[dict[str, Any]]]:
+    """여러 장소의 사진을 한 번에 읽어 `{place_id: [photo, …]}`로 묶는다(목록 N+1 방지).
+
+    기본은 일반 사진(kind='place')만이다. 방문 사진은 `kind='visit'`으로 따로 읽는다.
+    """
     ids = [str(place_id) for place_id in dict.fromkeys(place_ids)]
     if not ids:
         return {}
     placeholders = ", ".join("?" for _ in ids)
     with get_conn() as conn:
         rows = conn.execute(
-            f"SELECT {PHOTO_COLUMNS} FROM place_photos WHERE place_id IN ({placeholders}) "
+            f"SELECT {PHOTO_COLUMNS} FROM place_photos WHERE place_id IN ({placeholders}) AND kind = ? "
             f"ORDER BY created_at ASC, id ASC",
-            ids,
+            [*ids, kind],
         ).fetchall()
     grouped: dict[str, list[dict[str, Any]]] = {}
     for row in rows:
@@ -2562,9 +2621,16 @@ def photos_for_places(place_ids: Iterable[str]) -> dict[str, list[dict[str, Any]
     return grouped
 
 
-def count_place_photos(place_id: str) -> int:
+def visit_photos_for_places(place_ids: Iterable[str]) -> dict[str, list[dict[str, Any]]]:
+    """여러 장소의 방문 사진(kind='visit')을 한 번에 읽는다."""
+    return photos_for_places(place_ids, kind="visit")
+
+
+def count_place_photos(place_id: str, kind: str = "place") -> int:
     with get_conn() as conn:
-        row = conn.execute("SELECT COUNT(*) AS n FROM place_photos WHERE place_id = ?", (place_id,)).fetchone()
+        row = conn.execute(
+            "SELECT COUNT(*) AS n FROM place_photos WHERE place_id = ? AND kind = ?", (place_id, kind),
+        ).fetchone()
     return int(row["n"] or 0)
 
 
@@ -2578,25 +2644,29 @@ def add_place_photo(
     width: int | None = None,
     height: int | None = None,
     byte_size: int | None = None,
+    kind: str = "place",
 ) -> dict[str, Any] | None:
     """장소 사진을 저장한다. 장소가 내 범위에 없으면 `None`(호출부가 404).
 
     장수 제한은 여기서 다시 확인한다(라우트 검증과 별개로 동시 요청에도 5장을 넘기지 않게).
+    일반 사진('place')과 방문 사진('visit')은 장수를 따로 센다.
     """
+    if kind not in PHOTO_KINDS:
+        raise ValueError("photo_kind")
     if get_place(place_id, owner_id=owner_id) is None:
         return None
-    if count_place_photos(place_id) >= PHOTO_MAX_PER_PLACE:
+    if count_place_photos(place_id, kind) >= PHOTO_MAX_PER_PLACE:
         raise ValueError("photo_limit")
     photo_id = make_photo_id()
     size = int(byte_size or max(0, len(data_base64) * 3 // 4))
     with get_conn() as conn:
         conn.execute(
             """
-            INSERT INTO place_photos (id, place_id, owner_id, mime, caption, width, height, byte_size,
+            INSERT INTO place_photos (id, place_id, owner_id, kind, mime, caption, width, height, byte_size,
                                       data_base64, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (photo_id, place_id, owner_id, mime, caption, width, height, size, data_base64, _now()),
+            (photo_id, place_id, owner_id, kind, mime, caption, width, height, size, data_base64, _now()),
         )
         conn.commit()
         row = conn.execute(f"SELECT {PHOTO_COLUMNS} FROM place_photos WHERE id = ?", (photo_id,)).fetchone()
@@ -2607,7 +2677,7 @@ def get_place_photo(photo_id: str) -> dict[str, Any] | None:
     """사진 원본(서빙용). id를 모르면 열 수 없다."""
     with get_conn() as conn:
         row = conn.execute(
-            "SELECT id, place_id, owner_id, mime, caption, data_base64 FROM place_photos WHERE id = ?",
+            "SELECT id, place_id, owner_id, kind, mime, caption, data_base64 FROM place_photos WHERE id = ?",
             (photo_id,),
         ).fetchone()
     return dict(row) if row else None
@@ -2639,12 +2709,46 @@ def make_share_slug(length: int = SHARE_SLUG_LENGTH) -> str:
 
 
 # collections는 사용자 폴더이고 shared_collections는 기존 전체 지도·코스 공유다.
-def _folder_row(conn: Connection, collection_id: str, user_id: str | None, *, lock: bool = False):
-    owner, params = _owner_where(user_id, "user_id")
+def _folder_row(
+    conn: Connection, collection_id: str, user_id: str | None, *, lock: bool = False, member: bool = False
+):
+    """내 폴더 행. `member=True`면 초대받아 함께 편집하는 폴더도 포함한다."""
     suffix = " FOR UPDATE" if lock and conn.dialect == "postgres" else ""
+    if member and user_id is not None:
+        return conn.execute(
+            "SELECT * FROM collections WHERE id = ? AND (user_id = ? OR id IN "
+            "(SELECT collection_id FROM collection_members WHERE user_id = ?))" + suffix,
+            (collection_id, user_id, user_id),
+        ).fetchone()
+    owner, params = _owner_where(user_id, "user_id")
     return conn.execute(
         f"SELECT * FROM collections WHERE id = ? AND {owner}{suffix}", [collection_id, *params],
     ).fetchone()
+
+
+def folder_role(collection_id: str, user_id: str | None) -> str | None:
+    """폴더에서의 내 역할: 'owner' | 'editor' | None(권한 없음)."""
+    if user_id is None:
+        return None
+    with get_conn() as conn:
+        row = conn.execute("SELECT user_id FROM collections WHERE id = ?", (collection_id,)).fetchone()
+        if row is None:
+            return None
+        if row["user_id"] == user_id:
+            return "owner"
+        member = conn.execute(
+            "SELECT role FROM collection_members WHERE collection_id = ? AND user_id = ?",
+            (collection_id, user_id),
+        ).fetchone()
+    return (member["role"] or "editor") if member else None
+
+
+def collection_member_count(collection_id: str) -> int:
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT COUNT(*) AS n FROM collection_members WHERE collection_id = ?", (collection_id,),
+        ).fetchone()
+    return int(row["n"] or 0)
 
 
 def _begin_folder_write(conn: Connection) -> None:
@@ -2654,17 +2758,18 @@ def _begin_folder_write(conn: Connection) -> None:
 
 def create_collection(
     user_id: str | None, title: str, emoji: str | None = None, *, place_ids: list[str] | None = None,
+    color: str | None = None,
 ) -> dict[str, Any]:
     now = _now()
     folder = {"id": f"fd_{uuid.uuid4().hex[:8]}", "user_id": user_id, "title": title,
-              "emoji": emoji, "share_code": None, "created_at": now, "updated_at": now}
+              "emoji": emoji, "color": color, "share_code": None, "created_at": now, "updated_at": now}
     with get_conn() as conn:
         _begin_folder_write(conn)
         if user_id is not None and conn.dialect == "postgres":
             conn.execute("SELECT id FROM users WHERE id = ? FOR UPDATE", (user_id,))
         conn.execute(
-            "INSERT INTO collections (id, user_id, title, emoji, created_at, updated_at) "
-            "VALUES (:id, :user_id, :title, :emoji, :created_at, :updated_at)", folder,
+            "INSERT INTO collections (id, user_id, title, emoji, color, created_at, updated_at) "
+            "VALUES (:id, :user_id, :title, :emoji, :color, :created_at, :updated_at)", folder,
         )
         if place_ids:
             _add_folder_places(conn, folder["id"], place_ids, user_id)
@@ -2673,33 +2778,50 @@ def create_collection(
 
 
 def get_collection(collection_id: str, user_id: str | None = None) -> dict[str, Any] | None:
+    """폴더 하나. 함께 편집하는 사람도 볼 수 있다."""
     with get_conn() as conn:
-        row = _folder_row(conn, collection_id, user_id)
+        row = _folder_row(conn, collection_id, user_id, member=True)
     return dict(row) if row else None
 
 
 def list_collections(user_id: str | None, limit: int = 100) -> list[dict[str, Any]]:
-    owner, params = _owner_where(user_id, "user_id")
+    """내가 만든 폴더 + 초대받아 함께 편집하는 폴더(최신 순)."""
+    if user_id is None:
+        owner, params = _owner_where(user_id, "user_id")
+        sql, values = f"SELECT * FROM collections WHERE {owner}", params
+    else:
+        sql = (
+            "SELECT * FROM collections WHERE user_id = ? OR id IN "
+            "(SELECT collection_id FROM collection_members WHERE user_id = ?)"
+        )
+        values = [user_id, user_id]
     with get_conn() as conn:
         rows = conn.execute(
-            f"SELECT * FROM collections WHERE {owner} ORDER BY created_at DESC, id DESC LIMIT ?", [*params, limit],
+            f"{sql} ORDER BY created_at DESC, id DESC LIMIT ?", [*values, limit],
         ).fetchall()
     return [dict(row) for row in rows]
 
 
 def update_collection(collection_id: str, changes: dict[str, Any], user_id: str | None) -> dict[str, Any] | None:
-    fields = {key: value for key, value in changes.items() if key in {"title", "emoji", "share_code"}}
+    """폴더 수정. 함께 편집하는 사람은 이름·이모지·색을 바꿀 수 있고,
+    공유 코드는 주인만 바꿀 수 있다.
+    """
+    role = folder_role(collection_id, user_id)
+    if role is None:
+        return None
+    allowed = {"title", "emoji", "color"}
+    if role == "owner":
+        allowed.add("share_code")
+    fields = {key: value for key, value in changes.items() if key in allowed}
     if not fields:
         return get_collection(collection_id, user_id)
     fields["updated_at"] = _now()
-    owner, params = _owner_where(user_id, "user_id")
     assignments = ", ".join(f"{key} = ?" for key in fields)
     with get_conn() as conn:
-        cur = conn.execute(
-            f"UPDATE collections SET {assignments} WHERE id = ? AND {owner}",
-            [*fields.values(), collection_id, *params],
+        conn.execute(
+            f"UPDATE collections SET {assignments} WHERE id = ?", [*fields.values(), collection_id],
         )
-        row = _folder_row(conn, collection_id, user_id) if cur.rowcount else None
+        row = _folder_row(conn, collection_id, user_id, member=True)
     return dict(row) if row else None
 
 
@@ -2710,6 +2832,8 @@ def delete_collection(collection_id: str, user_id: str | None) -> bool:
         if not cur.rowcount:
             return False
         conn.execute("DELETE FROM collection_places WHERE collection_id = ?", (collection_id,))
+        if _table_exists(conn, "collection_members"):
+            conn.execute("DELETE FROM collection_members WHERE collection_id = ?", (collection_id,))
     return True
 
 
@@ -2738,7 +2862,7 @@ def collection_place_ids(collection_id: str) -> list[str]:
 def collection_add_places(collection_id: str, place_ids: list[str], user_id: str | None) -> int | None:
     with get_conn() as conn:
         _begin_folder_write(conn)
-        if not _folder_row(conn, collection_id, user_id, lock=True):
+        if not _folder_row(conn, collection_id, user_id, lock=True, member=True):
             return None
         return _add_folder_places(conn, collection_id, place_ids, user_id)
 
@@ -2778,7 +2902,7 @@ def _add_folder_places(conn: Connection, collection_id: str, place_ids: list[str
 def collection_remove_place(collection_id: str, place_id: str, user_id: str | None) -> bool:
     with get_conn() as conn:
         _begin_folder_write(conn)
-        if not _folder_row(conn, collection_id, user_id, lock=True):
+        if not _folder_row(conn, collection_id, user_id, lock=True, member=True):
             return False
         cur = conn.execute(
             "DELETE FROM collection_places WHERE collection_id = ? AND place_id = ?", (collection_id, place_id),
@@ -2851,10 +2975,82 @@ def leave_collection(collection_id: str, user_id: str) -> str | None:
         return "left" if cur.rowcount else "absent"
 
 
+def folders_for_places(
+    place_ids: Iterable[str], user_id: str | None,
+) -> dict[str, dict[str, Any]]:
+    """장소마다 내가 볼 수 있는 폴더 중 첫 폴더의 id·색·이름. 지도 핀 색에 쓴다."""
+    ids = [str(place_id) for place_id in dict.fromkeys(place_ids)]
+    if not ids:
+        return {}
+    marks = ", ".join("?" for _ in ids)
+    if user_id is None:
+        scope, params = "c.user_id IS NULL", []
+    else:
+        scope = (
+            "(c.user_id = ? OR c.id IN (SELECT collection_id FROM collection_members WHERE user_id = ?))"
+        )
+        params = [user_id, user_id]
+    with get_conn() as conn:
+        rows = conn.execute(
+            f"SELECT cp.place_id, c.id, c.title, c.color FROM collection_places cp "
+            f"JOIN collections c ON c.id = cp.collection_id "
+            f"WHERE cp.place_id IN ({marks}) AND {scope} ORDER BY c.created_at ASC, c.id ASC",
+            [*ids, *params],
+        ).fetchall()
+    found: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        found.setdefault(row["place_id"], {
+            "id": row["id"], "title": row["title"], "color": row["color"],
+        })
+    return found
+
+
 def get_collection_by_share_code(code: str) -> dict[str, Any] | None:
     with get_conn() as conn:
         row = conn.execute("SELECT * FROM collections WHERE share_code = ?", (code.lower(),)).fetchone()
     return dict(row) if row else None
+
+
+def join_shared_folder(code: str, user_id: str) -> tuple[dict[str, Any], str] | None:
+    """초대 코드로 공동 편집에 참여한다. 주인이면 그대로 'owner'로 돌려준다(멱등)."""
+    with get_conn() as conn:
+        _begin_folder_write(conn)
+        folder = conn.execute(
+            "SELECT * FROM collections WHERE share_code = ?", (code.lower(),),
+        ).fetchone()
+        if folder is None:
+            return None
+        if folder["user_id"] == user_id:
+            return dict(folder), "owner"
+        now = _now()
+        conn.execute(
+            "INSERT INTO collection_members (collection_id, user_id, role, joined_at) "
+            "VALUES (?, ?, 'editor', ?) ON CONFLICT (collection_id, user_id) DO NOTHING",
+            (folder["id"], user_id, now),
+        )
+        conn.execute("UPDATE collections SET updated_at = ? WHERE id = ?", (now, folder["id"]))
+        row = _folder_row(conn, folder["id"], user_id, member=True)
+    return (dict(row), "editor") if row else None
+
+
+def leave_shared_folder(code: str, user_id: str) -> str | None:
+    """공동 편집에서 나간다. 폴더가 없으면 `None`, 참여 중이 아니면 'absent'."""
+    with get_conn() as conn:
+        _begin_folder_write(conn)
+        folder = conn.execute(
+            "SELECT id, user_id FROM collections WHERE share_code = ?", (code.lower(),),
+        ).fetchone()
+        if folder is None:
+            return None
+        if folder["user_id"] == user_id:
+            return "owner"
+        cur = conn.execute(
+            "DELETE FROM collection_members WHERE collection_id = ? AND user_id = ?",
+            (folder["id"], user_id),
+        )
+        if cur.rowcount:
+            conn.execute("UPDATE collections SET updated_at = ? WHERE id = ?", (_now(), folder["id"]))
+    return "left" if cur.rowcount else "absent"
 
 
 def import_shared_folder(code: str, owner_id: str) -> dict[str, Any] | None:
@@ -3647,10 +3843,12 @@ def party_photos(party_ids: Iterable[str], limit_per_party: int = PARTY_PHOTO_LI
         rows = conn.execute(
             f"""
             SELECT pp.party_id AS party_id,
-                   ph.id, ph.place_id, ph.mime, ph.caption, ph.width, ph.height, ph.byte_size, ph.created_at
+                   ph.id, ph.place_id, ph.kind, ph.mime, ph.caption,
+                   ph.width, ph.height, ph.byte_size, ph.created_at
             FROM party_places pp
             JOIN place_photos ph ON ph.place_id = pp.place_id
             WHERE pp.party_id IN ({placeholders}) AND pp.place_id IS NOT NULL
+              AND (ph.kind IS NULL OR ph.kind = 'place')
             ORDER BY pp.party_id, pp.created_at DESC, ph.created_at DESC, ph.id DESC
             """,
             ids,
@@ -3673,6 +3871,7 @@ def party_photo_count(party_id: str) -> int:
             FROM party_places pp
             JOIN place_photos ph ON ph.place_id = pp.place_id
             WHERE pp.party_id = ? AND pp.place_id IS NOT NULL
+              AND (ph.kind IS NULL OR ph.kind = 'place')
             """,
             (party_id,),
         ).fetchone()
@@ -4426,7 +4625,8 @@ CREATE TABLE IF NOT EXISTS place_analysis_jobs (
     id TEXT PRIMARY KEY, owner_id TEXT, owner_scope TEXT NOT NULL, input_key TEXT NOT NULL,
     idempotency_key TEXT NOT NULL, url TEXT, text TEXT, status TEXT NOT NULL,
     attempts INTEGER NOT NULL DEFAULT 0, result_json TEXT, error_code TEXT, error_message TEXT,
-    saved_place_id TEXT, manual_save INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+    saved_place_id TEXT, manual_save INTEGER NOT NULL DEFAULT 0, folder_id TEXT,
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
     UNIQUE(owner_scope, input_key), UNIQUE(owner_scope, idempotency_key)
 );
 CREATE INDEX IF NOT EXISTS idx_place_analysis_jobs_owner_created ON place_analysis_jobs(owner_scope, created_at DESC);
@@ -4445,6 +4645,9 @@ def _init_analysis_jobs(conn: Connection) -> None:
     if columns is not None and "manual_save" not in columns:
         guard = " IF NOT EXISTS" if conn.dialect == "postgres" else ""
         conn.execute(f"ALTER TABLE place_analysis_jobs ADD COLUMN{guard} manual_save INTEGER NOT NULL DEFAULT 0")
+    if columns is not None and "folder_id" not in columns:
+        guard = " IF NOT EXISTS" if conn.dialect == "postgres" else ""
+        conn.execute(f"ALTER TABLE place_analysis_jobs ADD COLUMN{guard} folder_id TEXT")
 # --------------------------------------------------------------------------- #
 # AI 분석 일일 사용량 (수익화: 하루 무료 5회 + 보상형 광고 보너스)
 # - 세는 단위는 한국 시간 하루(`YYYY-MM-DD`)다. 일반 지도 링크·직접 검색은 세지 않는다.

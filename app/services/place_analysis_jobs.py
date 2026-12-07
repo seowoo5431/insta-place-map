@@ -52,8 +52,14 @@ def normalize_text(value: str | None) -> str | None:
     return text or None
 
 
-def _key(url: str | None, text: str | None) -> str:
+def _raw_key(url: str | None, text: str | None) -> str:
     return hashlib.sha256(f"{url or ''}\x00{text or ''}".encode()).hexdigest()
+
+
+def _key(url: str | None, text: str | None) -> str:
+    if url and extractor.detect_source_platform(url) == "instagram":
+        url = extractor.normalize_instagram_url(url)
+    return _raw_key(url, text)
 
 
 def _row(row: Any) -> dict[str, Any]:
@@ -70,28 +76,54 @@ def _row(row: Any) -> dict[str, Any]:
     return item
 
 
-def _reuse(conn: Any, row: Any, manual_save: bool) -> tuple[dict[str, Any], bool]:
-    if manual_save and not row["manual_save"]:
-        row = conn.execute("UPDATE place_analysis_jobs SET manual_save=1 WHERE id=? RETURNING *", (row["id"],)).fetchone()
-    return _row(row), True
+def _reuse(conn: Any, row: Any, manual_save: bool, folder_id: str | None = None) -> tuple[dict[str, Any], bool]:
+    """이미 접수한 링크는 다시 쓰되, 이번에 고른 폴더가 있으면 그 폴더를 기억한다.
+
+    이미 분석이 끝난 작업이면 다시 돌리지 않으므로, 그때는 저장된 장소를 고른 폴더에
+    직접 담아 준다(폴더 선택이 조용히 무시되던 5차 점검 F9).
+    """
+    if (manual_save and not row["manual_save"]) or folder_id:
+        row = conn.execute(
+            "UPDATE place_analysis_jobs SET manual_save=?, folder_id=COALESCE(?, folder_id) WHERE id=? RETURNING *",
+            (int(bool(manual_save or row["manual_save"])), folder_id, row["id"]),
+        ).fetchone()
+        # 폴더 추가는 다른 연결을 쓰므로, 이 연결의 쓰기 트랜잭션을 먼저 끝낸다.
+        conn.commit()
+    saved_place_id = row["saved_place_id"]
+    owner_id = row["owner_id"]
+    item = _row(row)
+    if folder_id and saved_place_id:
+        try:
+            db.collection_add_places(folder_id, [saved_place_id], owner_id)
+        except Exception:  # 권한이 없거나 폴더가 지워졌으면 조용히 건너뛴다.
+            LOGGER.debug("reused job folder attach failed", exc_info=True)
+    return item, True
 
 
-def create(owner_id: str | None, url: str | None, text: str | None, idempotency_key: str, *, manual_save: bool = False) -> tuple[dict[str, Any], bool]:
+def create(
+    owner_id: str | None, url: str | None, text: str | None, idempotency_key: str, *,
+    manual_save: bool = False, folder_id: str | None = None,
+) -> tuple[dict[str, Any], bool]:
     url, text = normalize_url(url), normalize_text(text)
     scope, input_key, now = _scope(owner_id), _key(url, text), _now()
     with db.get_conn() as conn:
-        existing = conn.execute("SELECT * FROM place_analysis_jobs WHERE owner_scope = ? AND input_key = ?", (scope, input_key)).fetchone()
+        # 이전에 접수된 링크는 정규화 전 키로도 다시 찾는다.
+        existing = conn.execute(
+            """SELECT * FROM place_analysis_jobs WHERE owner_scope=? AND input_key IN (?, ?)
+               ORDER BY CASE WHEN input_key=? THEN 0 ELSE 1 END LIMIT 1""",
+            (scope, input_key, _raw_key(url, text), input_key),
+        ).fetchone()
         if existing:
-            return _reuse(conn, existing, manual_save)
+            return _reuse(conn, existing, manual_save, folder_id)
         existing = conn.execute("SELECT * FROM place_analysis_jobs WHERE owner_scope = ? AND idempotency_key = ?", (scope, idempotency_key)).fetchone()
         if existing:
-            return _reuse(conn, existing, manual_save)
+            return _reuse(conn, existing, manual_save, folder_id)
         job_id = f"paj_{uuid.uuid4().hex}"
         try:
             conn.execute("""INSERT INTO place_analysis_jobs
-                (id, owner_id, owner_scope, input_key, idempotency_key, url, text, manual_save, status, attempts, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'queued', 0, ?, ?)""",
-                (job_id, owner_id, scope, input_key, idempotency_key, url, text, int(manual_save), now, now))
+                (id, owner_id, owner_scope, input_key, idempotency_key, url, text, manual_save, folder_id, status, attempts, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', 0, ?, ?)""",
+                (job_id, owner_id, scope, input_key, idempotency_key, url, text, int(manual_save), folder_id, now, now))
             conn.commit()
         except Exception:
             conn.rollback()
@@ -252,6 +284,12 @@ def _run_job(job_id: str) -> bool:
                 saved_id = place["id"]
                 result["saved"] = {key: value for key, value in place.items() if key != "owner_id"}
             conn.execute("UPDATE place_analysis_jobs SET result_json=?, saved_place_id=? WHERE id=?", (json.dumps(result, ensure_ascii=False), saved_id, job_id))
+        # 자동 저장도 공유 시트에서 고른 폴더에 담는다(권한이 없으면 조용히 건너뛴다).
+        if saved_id and row["folder_id"]:
+            try:
+                db.collection_add_places(row["folder_id"], [saved_id], row["owner_id"])
+            except Exception:
+                pass
     except Exception as exc:
         error_code = "analysis_failed"
         error_message = str(exc)[:500] or "Analysis failed."

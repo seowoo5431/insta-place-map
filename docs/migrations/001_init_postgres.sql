@@ -83,12 +83,22 @@ CREATE TABLE IF NOT EXISTS collections (
     user_id     TEXT,
     title       TEXT NOT NULL,
     emoji       TEXT,
+    color       TEXT,
     share_code  TEXT,
     created_at  TEXT NOT NULL,
     updated_at  TEXT NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_collections_share ON collections(share_code);
 CREATE INDEX IF NOT EXISTS idx_collections_user ON collections(user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS collection_members (
+    collection_id TEXT NOT NULL,
+    user_id       TEXT NOT NULL,
+    role          TEXT NOT NULL DEFAULT 'editor',
+    joined_at     TEXT NOT NULL,
+    PRIMARY KEY (collection_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_collection_members_user ON collection_members(user_id, joined_at DESC);
 
 CREATE TABLE IF NOT EXISTS collection_places (
     collection_id TEXT NOT NULL,
@@ -156,6 +166,7 @@ CREATE TABLE IF NOT EXISTS place_photos (
     id          TEXT PRIMARY KEY,
     place_id    TEXT NOT NULL,
     owner_id    TEXT,
+    kind        TEXT NOT NULL DEFAULT 'place',
     mime        TEXT NOT NULL,
     caption     TEXT,
     width       INTEGER,
@@ -165,6 +176,7 @@ CREATE TABLE IF NOT EXISTS place_photos (
     created_at  TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_photos_place ON place_photos(place_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_photos_kind ON place_photos(place_id, kind, created_at);
 
 CREATE TABLE IF NOT EXISTS pin_likes (
     collection_slug TEXT NOT NULL,

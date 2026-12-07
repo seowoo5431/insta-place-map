@@ -43,6 +43,7 @@ def render_folder_page(folder: dict[str, Any], items: list[dict[str, Any]], base
     <header><span>{SITE_NAME} 공유 폴더</span><h1>{escape(title)}</h1><p>{len(items)}곳</p></header>
     <ul>{cards}</ul>
     <a class="app-link" href="pinmap://f/{code}">땅콩에서 열기</a>
+    <p class="place-meta">앱에서 열면 친구·연인과 이 폴더를 함께 담을 수 있어요.</p>
   </main>
 </body>
 </html>"""
