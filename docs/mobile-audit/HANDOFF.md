@@ -1,13 +1,17 @@
-# 2026-12-07 인수인계 (7차 점검 · UI/타이포 · 인스타 주소 · 공유 확장)
+# 2026-12-07 인수인계 (쏙핀식 단순화 — 핵심 4종 + 광고·계정만)
 
-- **인스타 주소 추출**: 층·호를 뺀 주소 비교(`예시로 78 2층`↔`예시로 78`), 새 `og:description`
-  접두사(`82 likes, 10 comments - 아이디 - 날짜: "…"`) 제거, `서울특별시`·시·도 생략·`가좌2동` 지번 인식,
-  상호가 없으면 캡션 주소로 상호를 찾는다(같은 주소의 다른 상호는 후보로). 짧은 문장·구분선·계정 소개 줄은 이름이 아니다.
-- **지도 중심 검색**: `'가까운 순'`에서만 GPS, 다른 정렬은 지도 중심(영역 가운데). 지도 중심이 없으면 좌표 없이 검색.
-- **분석 알림**: 서버 푸시·앱 로컬 알림 모두 저장 완료 / 분석 실패 / 후보 준비 / 추가 정보 필요로 구분.
-- **iOS 공유 확장**: 폴더 선택·완료 화면 없이 접수(또는 기기 큐) 후 바로 닫고 `UNUserNotificationCenter` 배너만 띄운다.
-- **테마·글씨**: 기본 화이트(`DEFAULT_THEME_MODE='light'`), 구글·카카오 버튼 글자 고정색,
-  화면 글자는 `AppText`(상한), 헤더 제목은 토큰 `title` 하나, 32px 제목 줄 높이 40.
-- **UI 마감**: Explore 카드 `+` 겹침, CaptureBatch 헤더 높이 측정, 이모지 배지 고정 크기, 광고 바 버튼 축소, 배지 대비.
-- 서버 공유 열람 수는 `(대상, 기기 키, 날짜)` 하루 1회, 공개 코멘트·좋아요에 레이트리밋.
-- 테스트: 백엔드 208건(추출·분석·공유·약관), 모바일 750건 + 네이티브 플러그인 24건. 운영 배포 없음.
+서우 님 확정: 링크·검색 저장 / 내 지도 / 폴더·공동 초대 / 다녀왔어요 네 가지와
+광고·4,900원 인앱결제·로그인만 남긴다. `handoff/pickle-20261205` 기준.
+
+- **뺀 화면**: PartyScreen, ExploreScreen, RankingScreen, RecommendationScreen(추천코드·7일 패스),
+  RoutePlannerScreen(AI 코스·동선), CaptureBatchScreen, RecapScreen, ThemeScreen, ReminderSettingsScreen(주변 행사·근처 알림).
+- **뺀 진입점**: 저장 탭의 동선/AI 코스/함께 고르기/캡처, 지도 시트의 함께·둘러보기, 주변 행사 칩,
+  검색 알약의 설정 톱니(내 정보 탭으로 이동), 설정의 추천코드·나의 기록, 파티·추천 초대 딥링크.
+- **하단 탭 4칸**: 지도 · 폴더 · 담기(가운데 강조) · 내 정보. 저장 탭 이름을 '폴더'로 바꾸고 폴더 보드를 첫 화면에 둔다.
+- **정리한 코드**: 위젯 스냅숏·라이브 활동 JS 삭제, 공유 확장 대기 큐는 `services/shareQueue.ts`로 분리,
+  `utils/{party,partyBack,calendar,routePlan,captureBatch,captureClose,captureRetry,widgetSnapshot,liveActivityPlan}`,
+  `services/{nearbyReminder,nearbyReminderNative,smartReminderNative,visitReminderNative,notificationPermission,pendingInvite}` 삭제.
+- **권한**: 근처 지오펜스 알림을 걷어 내 iOS/Android 배경 위치(Always)를 끄고, 지도 '내 위치'용 사용 중 권한만 남긴다.
+- **남긴 것**: 2주 넘게 안 간 곳 앱 내 카드(기기 알림 없음), 이 주변 저장, 다녀왔어요 도장·사진·메모, 공유 지도·폴더 초대.
+- **테스트**: 모바일 642건(삭제 화면 검사 정리 + `simplifiedNav.test.ts` 계약 검사 추가), handoff-config 10, 네이티브 플러그인 24,
+  `expo export --platform ios` 통과. 서버·배포·TestFlight/EAS는 건드리지 않았다.
