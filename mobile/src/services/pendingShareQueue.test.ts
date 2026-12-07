@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { promoteGuestShares, resolvePendingFolder, splitPendingShares, type PendingShareLike } from './pendingShareQueue';
+import { itemsWithFolder, itemsWithoutFolder, promoteGuestShares, resolvePendingFolder, splitPendingShares, type PendingShareLike } from './pendingShareQueue';
 
 function item(overrides: Partial<PendingShareLike>): PendingShareLike {
   return {
@@ -40,6 +40,23 @@ test('사라진 폴더는 링크를 버리지 않고 "폴더 없이" 담되 사�
   assert.deepEqual(resolvePendingFolder(row, new Set(['cl_1'])), { folderId: null, missing: true });
   // 폴더를 고르지 않은 공유는 그대로 통과한다.
   assert.deepEqual(resolvePendingFolder(item({}), new Set()), { folderId: null, missing: false });
+});
+
+test('폴더 목록을 못 읽었을 때(null)는 "없어졌다"고 단정하지 않고 고른 폴더를 유지한다', () => {
+  const row = item({ account_id: 'g_a', collection_id: 'cl_1' });
+  // 오프라인·서버 오류로 목록 조회가 실패하면 사용자가 고른 폴더를 그대로 보낸다(묻지 않는다).
+  assert.deepEqual(resolvePendingFolder(row, null), { folderId: 'cl_1', missing: false });
+  assert.deepEqual(resolvePendingFolder(item({}), null), { folderId: null, missing: false });
+});
+
+test('폴더를 고르지 않은 링크는 폴더 목록을 기다리지 않고 바로 보낼 수 있다', () => {
+  const queued = [
+    item({ idempotency_key: 'no-folder' }),
+    item({ idempotency_key: 'with-folder', collection_id: 'cl_1' }),
+    item({ idempotency_key: 'blank-folder', collection_id: '   ' }),
+  ];
+  assert.deepEqual(itemsWithoutFolder(queued).map((row) => row.idempotency_key), ['no-folder', 'blank-folder']);
+  assert.deepEqual(itemsWithFolder(queued).map((row) => row.idempotency_key), ['with-folder']);
 });
 
 test('같은 계정이면 큐 순서를 지켜 보낸다', () => {

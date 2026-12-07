@@ -67,7 +67,7 @@ import { clearPendingAdFreePurchase, finalizeAdFreePurchase, initializeIap, reco
 import { parseCollectionDeepLink, parseFolderDeepLink, parseInviteDeepLink, parsePlaceDeepLink, parseSharedPlaceDeepLink } from './src/utils/deepLink';
 import { parseQuickCaptureDeepLink } from './src/utils/quickCapture';
 import { clearWidgetSnapshot, peekPendingShares, removePendingShares, syncWidgetSnapshot, type PendingShare } from './src/services/widgetBridge';
-import { promoteGuestShares, resolvePendingFolder, splitPendingShares } from './src/services/pendingShareQueue';
+import { itemsWithFolder, itemsWithoutFolder, promoteGuestShares, resolvePendingFolder, splitPendingShares } from './src/services/pendingShareQueue';
 import { clearPlaceCache } from './src/services/placeCache';
 import { clearPendingInvite, loadPendingInvite, savePendingInvite } from './src/services/pendingInvite';
 import { parseSharedIntent } from './src/utils/shareInput';
@@ -659,6 +659,32 @@ function Root() {
   }, [sendPendingShare]);
 
   /**
+   * 공유 큐 항목을 서버로 보낸다.
+   *
+   * - 폴더를 고르지 않은 링크는 **폴더 목록 조회를 기다리지 않고 바로** 보낸다.
+   *   (공유가 끊긴 뒤 앱을 열었을 때, 폴더 목록이 늦거나 실패해도 분석 재시도가 늦지 않게)
+   * - 폴더 목록 조회가 실패하면(`null`) "폴더가 없어졌어요"라고 단정하지 않고 공유할 때
+   *   고른 폴더를 그대로 유지해 보낸다(서버가 폴더를 못 찾으면 폴더 없이 담는다).
+   * - 목록을 읽었는데 그 폴더만 진짜 사라졌으면 지금처럼 폴더 없이 담을지 물어본다.
+   */
+  const sendQueuedShares = useCallback(async (items: PendingShare[]) => {
+    for (const item of itemsWithoutFolder(items)) await sendPendingShare(item, null);
+    const needFolder = itemsWithFolder(items);
+    if (needFolder.length === 0) return;
+    const folderIds = await api.listFolders()
+      .then((response) => new Set(response.items.map((folder) => folder.id)))
+      .catch(() => null);
+    for (const item of needFolder) {
+      const resolved = resolvePendingFolder(item, folderIds);
+      if (resolved.missing) {
+        askSendWithoutFolder(item);
+        continue;
+      }
+      await sendPendingShare(item, resolved.folderId);
+    }
+  }, [api, askSendWithoutFolder, sendPendingShare]);
+
+  /**
    * 게스트 → 로그인 '이어가기' 성공: 게스트 계정으로 쌓인 대기 링크를 새 계정으로 보낸다(6차 점검 G).
    *
    * 서버는 게스트 장소를 새 계정으로 옮겼지만, 공유 확장 큐 항목에는 옛 게스트 id가 남아
@@ -670,21 +696,11 @@ function Root() {
       const queued = await peekPendingShares();
       const targets = promoteGuestShares(queued, guestAccountId, newAccountId);
       if (targets.length === 0) return;
-      const folderIds = await api.listFolders()
-        .then((response) => new Set(response.items.map((folder) => folder.id)))
-        .catch(() => null);
-      for (const item of targets) {
-        const resolved = resolvePendingFolder(item, folderIds ?? new Set());
-        if (resolved.missing) {
-          askSendWithoutFolder(item);
-          continue;
-        }
-        await sendPendingShare(item, resolved.folderId);
-      }
+      await sendQueuedShares(targets);
     } catch {
       // 읽기 실패: 항목은 큐에 그대로 남는다(다음 앱 복귀 때 다시 시도).
     }
-  }, [api, askSendWithoutFolder, sendPendingShare]);
+  }, [sendQueuedShares]);
 
   /** 게스트 → 로그인 이어가기가 끝났을 때: 새 계정 세션으로 바꾸고 이관 숫자를 알린다. */
   const finishLink = useCallback(
@@ -769,18 +785,8 @@ function Root() {
       const queued = await peekPendingShares();
       if (queued.length === 0) return;
       const { mine, legacy } = splitPendingShares(queued, accountId);
-      // 폴더 목록은 한 번만 읽는다(실패하면 '폴더 없이' 로 처리하되 사용자에게 알린다).
-      const folderIds = await api.listFolders()
-        .then((response) => new Set(response.items.map((folder) => folder.id)))
-        .catch(() => null);
-      for (const item of mine) {
-        const resolved = resolvePendingFolder(item, folderIds ?? new Set());
-        if (resolved.missing) {
-          askSendWithoutFolder(item);
-          continue;
-        }
-        await sendPendingShare(item, resolved.folderId);
-      }
+      // 폴더를 고르지 않은 링크는 폴더 목록을 기다리지 않고 바로 분석을 다시 시작한다.
+      await sendQueuedShares(mine);
       if (legacy.length > 0 && !legacySharesAsked.current) {
         legacySharesAsked.current = true;
         askImportLegacyShares(legacy);
@@ -788,7 +794,7 @@ function Root() {
     })().finally(() => {
       pendingDrain.current = null;
     });
-  }, [api, askImportLegacyShares, askSendWithoutFolder, auth, sendPendingShare]);
+  }, [askImportLegacyShares, auth, sendQueuedShares]);
 
   // 로그인 직후 한 번, 그리고 앱으로 다시 돌아올 때마다 큐를 확인한다.
   useEffect(() => {

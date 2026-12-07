@@ -67,12 +67,27 @@ export function promoteGuestShares<T extends PendingShareLike>(
 /**
  * 저장된 폴더가 아직 그 계정에 있는지 확인한다.
  * 폴더가 사라졌으면 링크를 버리지 않고 **폴더 없이** 담은 뒤, 저장 화면에서 다시 고르게 한다.
+ *
+ * `folderIds`가 `null`이면 폴더 목록을 **못 읽은** 것이다(오프라인·서버 오류). 이때는
+ * "폴더가 없어졌다"고 단정하지 않고 공유할 때 고른 폴더를 그대로 둔다 — 목록을 못 받았다는
+ * 이유로 사용자가 고른 폴더를 잃거나 '폴더가 없어졌어요' 묻는 창을 띄우면 안 된다.
  */
 export function resolvePendingFolder(
   item: PendingShareLike,
-  folderIds: ReadonlySet<string>,
+  folderIds: ReadonlySet<string> | null,
 ): { folderId: string | null; missing: boolean } {
   const stored = (item.collection_id ?? '').trim();
   if (!stored) return { folderId: null, missing: false };
+  if (folderIds === null) return { folderId: stored, missing: false };
   return folderIds.has(stored) ? { folderId: stored, missing: false } : { folderId: null, missing: true };
+}
+
+/** 폴더를 고르지 않은 항목 — 폴더 목록 조회를 기다리지 않고 바로 보낼 수 있다. */
+export function itemsWithoutFolder<T extends PendingShareLike>(items: readonly T[]): T[] {
+  return items.filter((item) => !(item.collection_id ?? '').trim());
+}
+
+/** 폴더를 고른 항목 — 보낼 때 폴더 목록을 확인해야 한다. */
+export function itemsWithFolder<T extends PendingShareLike>(items: readonly T[]): T[] {
+  return items.filter((item) => Boolean((item.collection_id ?? '').trim()));
 }
