@@ -159,3 +159,70 @@ def test_app_resend_upgrades_a_job_created_without_manual_save(client, login, mo
     job = client.get(f"/api/place-analysis-jobs/{job_id}", headers=headers).json()["job"]
     assert job["saved_place_id"] is None
     assert _places(client, headers)["total"] == 0
+
+
+def test_share_retry_after_the_app_opens_keeps_one_inbox_entry_and_no_pin(client, login, monkeypatch):
+    """공유가 끊겼다가 앱을 열어 같은 링크를 다시 보내도 분석함은 한 건, 핀은 저장 전 0개.
+
+    아이폰에서 공유가 끊기면 앱은 복귀·재실행마다 공유 큐를 다시 보낸다(App.tsx).
+    그때마다 새 분석 기록이 쌓이거나, 확실한 장소라는 이유로 핀이 저절로 생기면 안 된다.
+    """
+    from app.services import place_analysis_jobs
+
+    session = login()
+    headers = _auth(session["access_token"])
+    extension = _extension_headers(client, lambda: session)
+    _confident_extract(monkeypatch)
+
+    shared = client.post(
+        "/api/place-analysis-jobs/ios-share",
+        headers=extension,
+        json={"url": LINK, "idempotency_key": "broke-1"},
+    )
+    assert shared.status_code == 202, shared.text
+    job_id = shared.json()["job_id"]
+
+    # 앱 복귀·재실행: 같은 링크를 큐에서 두 번 다시 보낸다(같은 idempotency_key, 수동 저장).
+    for _ in range(2):
+        resent = client.post(
+            "/api/place-analysis-jobs",
+            headers=headers,
+            json={"url": LINK, "text": None, "idempotency_key": "broke-1", "manual_save": True},
+        )
+        assert resent.status_code == 200, resent.text
+        assert resent.json()["duplicate"] is True
+        assert resent.json()["job"]["id"] == job_id
+
+    # 추적 파라미터만 다른 같은 링크를 새 키로 보내도 새 기록이 생기지 않는다.
+    tracking = client.post(
+        "/api/place-analysis-jobs",
+        headers=headers,
+        json={"url": f"{LINK}?igsh=dup", "text": None, "idempotency_key": "broke-2", "manual_save": True},
+    )
+    assert tracking.status_code == 200, tracking.text
+    assert tracking.json()["job"]["id"] == job_id
+
+    inbox = client.get("/api/place-analysis-jobs", headers=headers).json()
+    assert inbox["total"] == 1, [job["id"] for job in inbox["items"]]
+
+    # 분석이 끝나도 사용자가 '저장'을 누르기 전에는 핀이 없다.
+    assert place_analysis_jobs._run_job(job_id)
+    job = client.get(f"/api/place-analysis-jobs/{job_id}", headers=headers).json()["job"]
+    assert job["status"] == "succeeded"
+    assert job["saved_place_id"] is None
+    assert _places(client, headers)["total"] == 0
+
+    saved = client.post(
+        f"/api/place-analysis-jobs/{job_id}/save",
+        headers=headers,
+        json={
+            "name": "성심당 본점", "address": "대전 중구 대종로480번길 15", "region": "대전 중구",
+            "category": "카페", "lat": 36.327, "lng": 127.427, "coord_accuracy": "exact",
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    assert _places(client, headers)["total"] == 1
+    # 저장한 뒤에도 분석함은 여전히 한 건(같은 작업에 saved_place_id 만 붙는다).
+    after = client.get("/api/place-analysis-jobs", headers=headers).json()
+    assert after["total"] == 1
+    assert after["items"][0]["saved_place_id"] == saved.json()["place"]["id"]
