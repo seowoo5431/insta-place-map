@@ -52,21 +52,17 @@ public final class TtangkongLiveActivityModule: Module {
     guard ActivityAuthorizationInfo().areActivitiesEnabled else { return "disabled" }
     // 이미 떠 있는 카드가 있으면 새로 만들지 않고 내용만 바꾼다(중복 카드 방지).
     for activity in Activity<TtangkongActivityAttributes>.activities {
-      await activity.update(
-        ActivityContent(
-          state: .init(subtitle: plan.subtitle, detail: plan.detail),
-          staleDate: nil
-        )
-      )
+      await activity.update(Self.content(of: plan))
       return "already"
     }
     do {
       _ = try Activity.request(
-        attributes: .init(kind: plan.kind, title: plan.title, deepLink: plan.deepLink),
-        content: .init(
-          state: .init(subtitle: plan.subtitle, detail: plan.detail),
-          staleDate: nil
-        )
+        attributes: TtangkongActivityAttributes(
+          kind: plan.kind,
+          title: plan.title,
+          deepLink: plan.deepLink
+        ),
+        content: Self.content(of: plan)
       )
       return "started"
     } catch {
@@ -84,12 +80,7 @@ public final class TtangkongLiveActivityModule: Module {
     }
     var updated = 0
     for activity in Activity<TtangkongActivityAttributes>.activities {
-      await activity.update(
-        ActivityContent(
-          state: .init(subtitle: plan.subtitle, detail: plan.detail),
-          staleDate: nil
-        )
-      )
+      await activity.update(Self.content(of: plan))
       updated += 1
     }
     return updated > 0 ? "started" : "unavailable"
@@ -102,5 +93,15 @@ public final class TtangkongLiveActivityModule: Module {
     for activity in Activity<TtangkongActivityAttributes>.activities {
       await activity.end(nil, dismissalPolicy: .immediate)
     }
+  }
+
+  /// 카드에 넣을 내용. `ActivityContent(state:staleDate:)` 의 `.init` 추론이 흐려지지 않게
+  /// 타입을 드러내서 만든다(2026-12-07 빌드: "reference to member 'init' cannot be resolved
+  /// without a contextual type").
+  private static func content(of plan: TtangkongActivityPlan) -> ActivityContent<TtangkongActivityAttributes> {
+    ActivityContent<TtangkongActivityAttributes>(
+      state: TtangkongActivityAttributes.ContentState(subtitle: plan.subtitle, detail: plan.detail),
+      staleDate: nil
+    )
   }
 }
