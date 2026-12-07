@@ -176,7 +176,6 @@ CREATE TABLE IF NOT EXISTS place_photos (
     created_at  TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_photos_place ON place_photos(place_id, created_at);
-CREATE INDEX IF NOT EXISTS idx_photos_kind ON place_photos(place_id, kind, created_at);
 
 CREATE TABLE IF NOT EXISTS pin_likes (
     collection_slug TEXT NOT NULL,
