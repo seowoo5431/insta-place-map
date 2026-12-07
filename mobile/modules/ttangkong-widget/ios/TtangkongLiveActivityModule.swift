@@ -20,8 +20,11 @@ import Foundation
  * closure"). 그래서 SDK 58 의 2.0 방식인 `@ExpoModule` + `@JS` 로 옮겼다 — 이 매크로는 `Function(...)`
  * DSL 을 거치지 않고 JSI 에 직접 바인딩하므로 위 문제를 피한다. JS 쪽 이름과 Promise 동작은 그대로다
  * (`async` 함수는 JS 에서 Promise 로 보인다).
+ *
+ * `Hashable`: iOS 26 SDK 의 `ActivityContent<Attributes>` 가 Attributes 에 Hashable 을 요구한다
+ * (2026-12-07 빌드 오류). 확장 쪽 같은 이름의 struct 와 저장 프로퍼티 모양은 그대로다.
  */
-struct TtangkongActivityAttributes: ActivityAttributes {
+struct TtangkongActivityAttributes: ActivityAttributes, Hashable {
   public struct ContentState: Codable, Hashable {
     var subtitle: String
     var detail: String
