@@ -62,7 +62,7 @@ import { planFeedback } from '../utils/feedback';
 import { SAVE_LABELS } from '../utils/savePath';
 import { summaryToNote } from '../utils/aiSummary';
 import { looksLikeMultiPlace, multiPlaceSourceText } from '../utils/multiPlace';
-import { batchFolderMessage, folderRetryLabel, saveBatchToFolder, type BatchSaveState } from '../utils/saveBatchFolder';
+import { batchFailedMessage, batchFolderMessage, batchPartialMessage, folderRetryLabel, pickFailedItems, saveBatchToFolder, type BatchSaveState } from '../utils/saveBatchFolder';
 import { confirmAction } from '../utils/confirmAction';
 import { useAndroidBack } from '../hooks/useAndroidBack';
 import { milestoneForSave, type SaveMilestone } from '../utils/milestones';
@@ -869,11 +869,14 @@ export function ShareConfirmScreen({
   /** 체크한 장소만 한 번에 담는다(고른 폴더에 함께 넣는다). */
   const saveMulti = useCallback(async () => {
     if (!multiItems || multiBusy) return;
-    const picked = multiItems.filter((_, index) => multiSelected[index]);
-    if (!picked.length) {
+    const pickedIndexes = multiItems.map((_, index) => index).filter((index) => multiSelected[index]);
+    if (!pickedIndexes.length) {
       setMultiError('담을 장소를 하나 이상 골라 주세요.');
       return;
     }
+    const picked = pickedIndexes
+      .map((index) => multiItems[index])
+      .filter((item): item is MultiExtractItem => Boolean(item));
     setMultiBusy(true);
     setMultiError(null);
     try {
@@ -901,6 +904,23 @@ export function ShareConfirmScreen({
         setMultiError(toUserMessage(outcome.error));
         return;
       }
+      if (outcome.status === 'failed') {
+        // 모두 실패: 성공 알림·진동 없이 카드를 그대로 두고 다시 시도하게 한다.
+        setMultiSaved(outcome.state);
+        setMultiError(batchFailedMessage(outcome.state));
+        return;
+      }
+      if (outcome.status === 'partial') {
+        // 일부만 저장: 실패한 카드만 남기고 나머지는 목록에서 뺀다.
+        const failedItems = pickFailedItems(multiItems, pickedIndexes, outcome.state.failedIndexes);
+        if (failedItems.length > 0) {
+          setMultiItems(failedItems);
+          setMultiSelected(Object.fromEntries(failedItems.map((_, index) => [index, true])));
+        }
+        setMultiSaved({ ...outcome.state, failedIndexes: failedItems.map((_, index) => index) });
+        setMultiError(batchPartialMessage(outcome.state));
+        return;
+      }
       if (outcome.status === 'folder-failed') {
         setMultiSaved(outcome.state);
         setMultiError(batchFolderMessage(outcome.state));
@@ -908,7 +928,7 @@ export function ShareConfirmScreen({
       }
       void haptic('success');
       say(
-        `${outcome.state.createdCount || outcome.state.placeIds.length}곳을 담았어요${chosenFolder ? ` · ${chosenFolder.title}` : ''}` +
+        `${outcome.state.createdCount || outcome.state.savedIds.length}곳을 담았어요${chosenFolder ? ` · ${chosenFolder.title}` : ''}` +
           (outcome.state.skippedCount ? ` (${outcome.state.skippedCount}곳은 이미 있어요)` : ''),
         'info',
       );
@@ -1087,7 +1107,9 @@ export function ShareConfirmScreen({
             <View style={styles.card}>
               <View style={styles.sectionHead}>
                 <Text style={styles.sectionTitle}>여러 곳이 보여요</Text>
-                <Text style={styles.sectionHint}>담을 곳만 체크해 주세요.</Text>
+                <Text style={styles.sectionHint}>
+                  {multiSaved?.failedCount ? '저장하지 못한 곳만 남겼어요. 다시 시도해 주세요.' : '담을 곳만 체크해 주세요.'}
+                </Text>
               </View>
               {multiItems.map((item, index) => {
                 const on = Boolean(multiSelected[index]);
