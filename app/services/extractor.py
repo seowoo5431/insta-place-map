@@ -152,7 +152,9 @@ _SIDO = (
     "(?:서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주)"
     "(?:특별시|광역시|특별자치시|특별자치도|도|시)?"
 )
-_DISTRICT_PART = r"(?:\s+[가-힣]{1,10}(?:시|군|구)){0,3}"
+# 시·도 아래 행정구역: `성남시`·`강서구`뿐 아니라 `구좌읍`·`표선면`처럼 읍·면이 낀 주소도
+# 한 덩어리로 읽는다(7차 추출 보완 1).
+_DISTRICT_PART = r"(?:\s+[가-힣]{1,10}(?:시|군|구|읍|면)){0,3}"
 ADDRESS_PATTERNS = [
     # 도로명 + 층: "서울 성동구 성수이로 78 2층"
     re.compile(
@@ -178,8 +180,8 @@ NAME_CONFIDENCE: dict[str, float] = {
     "blog_title": 0.78, "video_title": 0.72, "ai": 0.88,
     "marker": 0.95, "label": 0.9, "bracket": 0.85, "quote": 0.8,
     "region_first": 0.72, "first_line": 0.55, "hashtag": 0.45, "fallback": 0.2,
-    # 캡션 주소로 지도 검색해 찾은 상호(상호가 없이 주소만 적힌 게시물).
-    "address_search": 0.7,
+    # 본문에 상호가 없을 때 인스타 계정 표시명(og:title)에서 가져온 후보(7차 추출 보완 4).
+    "account": 0.5,
 }
 
 
@@ -1709,7 +1711,69 @@ def _region_from_text(text: str, name: str | None = None) -> str | None:
         for district, _pos in geocode.find_districts(name):
             return district
     found = geocode.find_districts(text)
-    return found[0][0] if found else None
+    if found:
+        return found[0][0]
+    # 상권 사전에 없는 광역 지명만 있는 본문(`부산돼지국밥대전`)은 시·도로 채운다.
+    return geocode.find_sido(text)
+
+
+# 시·도 단위 이름. 주소 없이 이 이름만으로 찾은 좌표는 '정확'으로 보지 않는다.
+BROAD_REGION_NAMES = {
+    "서울", "부산", "대구", "인천", "광주", "대전", "울산", "세종",
+    "경기", "강원", "충북", "충남", "전북", "전남", "경북", "경남", "제주",
+}
+
+
+def _broad_region(region: str | None) -> bool:
+    return not region or region in BROAD_REGION_NAMES or region.endswith("시")
+
+
+_MULTI_PLACE_HEADLINE = re.compile(
+    r"TOP\s*\d+|\d{1,2}\s*(?:곳|군데)|모음|모아\s*봤|모아\s*놓|총정리|리스트|BEST\s*\d*", re.I
+)
+# `수변최고돼지국밥 (민락동)` 처럼 상호 뒤에 동네를 붙인 목록 줄.
+_STORE_LINE_WITH_DISTRICT = re.compile(r"\([가-힣]{2,8}(?:동|읍|면|가)\)\s*$")
+
+
+def _looks_like_multi_place(text: str) -> bool:
+    """한 게시물에 여러 장소를 나열했는지(TOP3·모음) 가늘히 본다.
+
+    머리글만으로는 단정하지 않고, 동네를 두 곳 이상 말하거나 `상호 (동네)` 줄이
+    두 개 이상일 때만 여러 곳으로 본다(7차 추출 보완 5).
+    """
+    if not text or not _MULTI_PLACE_HEADLINE.search(text):
+        return False
+    districts = {name for name, _pos in geocode.find_districts(text)}
+    store_lines = sum(1 for line in text.splitlines() if _STORE_LINE_WITH_DISTRICT.search(line.strip()))
+    return len(districts) >= 2 or store_lines >= 2
+
+
+_ACCOUNT_TITLE = re.compile(r"^Instagram의\s+(.+)$", re.I)
+# 메뉴·기간을 첫 줄에 둔 게시물(`9월_ 무화과 홀케이크`)의 헤드라인.
+_MENU_HEADLINE = re.compile(r"\d{1,2}\s*월|_|\d[\d,]*\s*원")
+
+
+def _instagram_account_name(title: str | None) -> str | None:
+    """인스타 `og:title`이 계정 표시명뿐일 때(`Instagram의 경동양과점님`) 상호 후보다.
+
+    본문에 상호가 없고 메뉴·후기만 있는 게시물에서 첫 줄을 상호로 쓰지 않도록,
+    계정 표시명을 낮은 신뢰도(0.5) 후보로 함께 내린다(7차 추출 보완 4).
+    """
+    text = _squash(html.unescape(title or ""))
+    if not text:
+        return None
+    # `…님 : "캡션"` 꼬리를 뗀다.
+    text = re.split(r"\s*[:：]\s*[\"“]", text, maxsplit=1)[0]
+    match = _ACCOUNT_TITLE.match(text)
+    if not match:
+        return None
+    candidate = re.sub(r"님$", "", match.group(1).strip()).strip(" ‘’'\"|·")
+    candidate = _valid_name(candidate)
+    if not candidate or _looks_like_sentence(candidate):
+        return None
+    if "|" in candidate or _ends_with_generic_word(candidate):
+        return None
+    return candidate
 
 
 def _category_from(text: str) -> tuple[str, float]:
@@ -1912,19 +1976,29 @@ LABEL_ADDRESS_PATTERN = re.compile(r"(?:주소|위치|오시는\s*길|주소지)
 LABEL_STOP_WORDS = re.compile(r"(?:영업|전화|연락|문의|휴무|주차|예약|메뉴|가격|시간|☎|T\.)")
 
 
+# `댓글로 2026`처럼 문장 조각을 도로명으로 읽지 않게 하는 흔한 단어(7차 추출 보완 5).
+ROAD_NAME_STOPWORDS = {
+    "댓글로", "바로", "서로", "따로", "우리", "이런", "그런", "저런", "하러", "오러", "가러",
+    "이러", "저러", "모두", "다시", "빨리", "많이", "같이", "제대로",
+}
+
+
 def _loose_address(text: str) -> str | None:
     """시·도가 빠진 도로명/지번 주소도 받는다. `성수이로 78 2층`, `성수동2가 272-1`.
 
     "을지로2가"·"성수동 3번 출구"처럼 주소가 아닌 숫자를 붙잡지 않도록 뒤를 막는다.
+    다만 `해맞이해안로 486 월정에비뉴`처럼 다음 단어가 `월`로 시작하면 486을 48로
+    자르지 않는다. `월`·`년` 같은 글자는 뒤에 한글이 이어지면 단위가 아니라 단어의
+    첫 글자이기 때문이다(7차 추출 보완 1).
     """
-    tail = r"(?!\s*(?:가|번|층|개|명|분|시|일|월|년|호선))"
+    tail = r"(?!\d)(?!\s*(?:가|번|층|개|명|분|시|일|년|월|호선)(?![가-힣]))"
     road = re.search(
         rf"((?:[가-힣]{{2,10}}(?:구|시|군)\s+)?[가-힣]{{1,10}}[가-힣0-9]{{0,6}}(?:로|길)\s*\d{{1,5}}(?:-\d{{1,5}})?{tail}(?:\s*\d{{1,3}}층)?)",
         text or "",
     )
     if road:
         value = _squash(road.group(1)).strip(" ,")
-        if len(value) >= 5:
+        if len(value) >= 5 and value.split()[0] not in ROAD_NAME_STOPWORDS:
             return value
     lot = re.search(
         rf"([가-힣]{{2,10}}\d{{0,2}}(?:동|읍|면|리)\s*(?:\d{{1,4}}가\s*)?\d{{1,5}}(?:-\d{{1,5}})?{tail})",
@@ -2255,6 +2329,9 @@ def extract_place(
     if not name and hint_name:
         name, name_source, region_hint = hint_name, hint_source or "fallback", hint_region
 
+    # 본문에 상호가 없을 때를 대비해 인스타 계정 표시명을 후보로 기억해 둔다(7차 추출 보완 4).
+    account_name = _instagram_account_name(meta.get("og:title")) if platform == "instagram" else None
+
     # 지도 링크: 이름을 먼저 알아야 검색으로 확정할 수 있다.
     if platform in ("kakao_map", "naver_map"):
         hint_name = _valid_name(reference["name_hint"]) if reference.get("name_hint") else None
@@ -2310,6 +2387,13 @@ def extract_place(
         if hashtag_name:
             name, name_source = hashtag_name, "hashtag"
             region_hint = region_hint or (hashtag_hints.get("regions") or [None])[0]
+    # 첫 줄이 메뉴·기간 헤드라인이고 본문에 상호가 없으면 계정 표시명을 쓴다.
+    # 해시태그가 지역만 붙인 짧은 이름(`물결`)을 내면, 계정 표시명(`카페물결`)이 더 정확하다.
+    if account_name and name and name != account_name and name_source in {"first_line", "hashtag", "region_first", "quote"}:
+        if (name_source == "first_line" and _MENU_HEADLINE.search(name)) or (
+            name in account_name and len(account_name) <= 15
+        ):
+            name, name_source = account_name, "account"
     if not name:
         name = "이름 미확인"
         name_source = "fallback"
@@ -2323,8 +2407,7 @@ def extract_place(
     if not region and json_ld and json_ld.get("region"):
         region = json_ld["region"]
     if not region and resolved and resolved.get("address"):
-        found = geocode.find_districts(str(resolved.get("address")))
-        region = found[0][0] if found else None
+        region = geocode.region_from_address(str(resolved.get("address")))
     region = normalize_region(region) if region else None
 
     # --- 주소 ---
@@ -2337,8 +2420,10 @@ def extract_place(
         address = resolved.get("road_address") or resolved.get("address")
     address = _squash(address).strip(" ,") if address else None
     if not region and address:
-        found = geocode.find_districts(address)
-        region = normalize_region(found[0][0]) if found else None
+        region = normalize_region(geocode.region_from_address(address))
+    elif address and _broad_region(region):
+        # 본문에서 얻은 지역이 시·도뿐이면(`서울`) 주소의 구·시로 좁힌다.
+        region = normalize_region(geocode.region_from_address(address)) or region
 
     # --- 상호가 불확실하고 캡션에 주소가 있으면 그 주소로 장소를 찾는다 ---
     # 인스타 캡션은 `📍` 없이 주소만 적는 경우가 많다. 이름을 문장에서 짐작하는 대신
@@ -2385,14 +2470,16 @@ def extract_place(
     lat: float | None = None
     lng: float | None = None
     accuracy: str | None = None
+    coord_source: str | None = None
     if not naver_target and reference.get("lat") is not None and reference.get("lng") is not None:
-        lat, lng, accuracy = float(reference["lat"]), float(reference["lng"]), "exact"
+        lat, lng, accuracy, coord_source = float(reference["lat"]), float(reference["lng"]), "exact", "link"
     elif resolved and resolved.get("lat") is not None:
-        lat, lng, accuracy = float(resolved["lat"]), float(resolved["lng"]), "exact"
+        lat, lng, accuracy, coord_source = float(resolved["lat"]), float(resolved["lng"]), "exact", "resolved"
     elif json_ld and json_ld.get("lat") is not None:
-        lat, lng, accuracy = float(json_ld["lat"]), float(json_ld["lng"]), "exact"
+        lat, lng, accuracy, coord_source = float(json_ld["lat"]), float(json_ld["lng"]), "exact", "json_ld"
     if lat is None and not naver_target:
         lat, lng, accuracy = geocode.geocode(name, region, address, allow_network=allow_network)
+        coord_source = "geocode"
 
     # --- 장소 키: 지도 링크의 id를 저장해 랭킹 집계(#3)와 이어진다 ---
     provider_place_id = None if naver_target else reference.get("canonical_place_key")
@@ -2491,8 +2578,7 @@ def extract_place(
                 address = ai_matched.get("road_address") or ai_matched.get("address") or address
                 provider_place_id = ai_extractor.place_key(ai_matched.get("place_url")) or provider_place_id
                 if not region and address:
-                    found = geocode.find_districts(str(address))
-                    region = normalize_region(found[0][0]) if found else region
+                    region = normalize_region(geocode.region_from_address(str(address))) or region
             ai_summary = build_ai_summary(
                 place_text, name=name, region=region, category=category, menus=menus, summary=summary
             )
@@ -2505,6 +2591,20 @@ def extract_place(
 
     if name == "이름 미확인":
         seek_text = True
+
+    # 주소 없이 넓은 지역(시·도)만으로 찾은 좌표는 같은 이름의 다른 지점일 수 있다.
+    # 12건 실서버 검증에서 `카페물결`+`제주` 검색이 10.9km 떨어진 다른 가게를 exact 로
+    # 표시했다. 그런 좌표를 정확하다고 보여 주지 않는다(7차 추출 보완 5).
+    if accuracy == "exact" and not address and coord_source == "geocode" and _broad_region(region):
+        accuracy = "approx"
+
+    # --- 여러 곳을 나열한 게시물(TOP3·모음) ---
+    cited_addresses = {"".join(value.split()) for line in place_text.splitlines() if (value := _address_from(line))}
+    multiple_addresses = len(cited_addresses) > 1
+    multiple_places = multiple_addresses or _looks_like_multi_place(place_text)
+    if multiple_places and accuracy == "exact":
+        # 핀 하나가 여러 장소를 가리킬 수 없으니 대표 좌표를 '정확'으로 보여 주지 않는다.
+        accuracy = "approx"
 
     # --- 신뢰도 ---
     name_conf, confidence = _confidence_score(
@@ -2523,10 +2623,10 @@ def extract_place(
         needs_review.append("name")
     if not region:
         needs_review.append("region")
-    cited_addresses = {"".join(value.split()) for line in place_text.splitlines() if (value := _address_from(line))}
-    multiple_addresses = len(cited_addresses) > 1
     if not address or multiple_addresses:
         needs_review.append("address")
+    if multiple_places and "name" not in needs_review:
+        needs_review.append("name")
     if not menus:
         needs_review.append("menus")
     if accuracy != "exact":
@@ -2546,6 +2646,8 @@ def extract_place(
         warnings.append("가게명을 확신하기 어려워요. 초안을 확인하고 고쳐 주세요.")
     if not region:
         warnings.append("지역을 찾지 못했어요. 동네를 직접 골라 주세요.")
+    if multiple_places:
+        warnings.append("여러 곳이 담긴 글이에요. 한 곳씩 저장하거나 ‘여러 곳 담기’로 나눠 담아 주세요.")
     # 부분 성공(로그인 벽·본문 차단)이면 캡션 붙여넣기를 한 번 더 권한다.
     if not seek_text and platform in ("instagram", "youtube", "naver_blog") and fetched_source.endswith(
         ("blocked", "partial", "failed")
@@ -2649,6 +2751,8 @@ def extract_place(
             "category_detail": category_detail,
             "candidate_count": len(candidates),
             "multiple_addresses": multiple_addresses,
+            "multiple_places": multiple_places,
+            "coord_source": coord_source,
             **({"location_review_reason": location_review_reason} if location_review_reason else {}),
             "oembed_used": bool(oembed and oembed.get("ok")),
             "youtube_channel": (oembed or {}).get("author_name"),

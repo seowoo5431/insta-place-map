@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import binascii
+import contextlib
 import hashlib
+import logging
 import os
 import time
 import uuid
@@ -111,6 +114,36 @@ _bearer = HTTPBearer(
     description="`POST /api/auth/apple|google|kakao|naver|guest` 에서 받은 access_token",
 )
 
+LOGGER = logging.getLogger(__name__)
+# 보관 기한이 지난 분석 기록(링크·캡션·푸시 알림)을 지우는 주기(초). 기본 6시간.
+ANALYSIS_CLEANUP_INTERVAL_SECONDS = max(
+    60, int(os.getenv("PINMAP_ANALYSIS_CLEANUP_SECONDS", str(6 * 3600)))
+)
+
+
+def run_analysis_cleanup_once() -> int:
+    """보관 기한이 지난 분석 기록을 한 번 정리한다(시작 시·주기 작업 공용).
+
+    진행 중(`queued`·`running`)인 작업과 사용자가 저장한 장소(핀)는 지우지 않는다.
+    """
+    return db.purge_stale_analysis_jobs()
+
+
+def _analysis_cleanup_tick() -> int | None:
+    """정리 한 번. 실패해도 예외 내용(링크·캡션)을 로그에 남기지 않고 None을 돌려준다."""
+    try:
+        return run_analysis_cleanup_once()
+    except Exception:  # noqa: BLE001 - 정리 실패가 서버를 멈추지 않게 한다.
+        LOGGER.warning("analysis retention cleanup failed; retrying next cycle")
+        return None
+
+
+async def _analysis_cleanup_loop() -> None:
+    """서버가 계속 켜져 있어도 보관 기한이 지난 기록을 주기적으로 지운다."""
+    while True:
+        await asyncio.sleep(ANALYSIS_CLEANUP_INTERVAL_SECONDS)
+        _analysis_cleanup_tick()
+
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
@@ -119,9 +152,11 @@ async def lifespan(_: FastAPI):
     db.init_db()
     # 오래된 공유 시트 분석 작업(붙여넣은 글·URL·결과)은 보관 기한이 지나면 지운다.
     try:
-        db.purge_stale_analysis_jobs()
+        run_analysis_cleanup_once()
     except Exception:  # noqa: BLE001 - 정리 실패로 서버를 못 띄우지 않는다
         pass
+    # 서버가 계속 켜져 있어도 기한 지난 기록이 남지 않도록 주기적으로 정리한다.
+    cleanup_task = asyncio.create_task(_analysis_cleanup_loop())
     # 운영에 Apple·Google 인앱결제 키가 있으면 광고 제거 영수증 검증기를 연결한다.
     app_store.install()
     play_store.install()
@@ -129,6 +164,9 @@ async def lifespan(_: FastAPI):
     try:
         yield
     finally:
+        cleanup_task.cancel()
+        with contextlib.suppress(asyncio.CancelledError, Exception):
+            await cleanup_task
         place_analysis_jobs.stop_worker()
 
 

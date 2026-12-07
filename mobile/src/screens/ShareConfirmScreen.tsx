@@ -62,6 +62,7 @@ import { planFeedback } from '../utils/feedback';
 import { SAVE_LABELS } from '../utils/savePath';
 import { summaryToNote } from '../utils/aiSummary';
 import { looksLikeMultiPlace, multiPlaceSourceText } from '../utils/multiPlace';
+import { batchFolderMessage, folderRetryLabel, saveBatchToFolder, type BatchSaveState } from '../utils/saveBatchFolder';
 import { confirmAction } from '../utils/confirmAction';
 import { useAndroidBack } from '../hooks/useAndroidBack';
 import { milestoneForSave, type SaveMilestone } from '../utils/milestones';
@@ -171,6 +172,8 @@ export function ShareConfirmScreen({
   const [multiSelected, setMultiSelected] = useState<Record<number, boolean>>({});
   const [multiBusy, setMultiBusy] = useState(false);
   const [multiError, setMultiError] = useState<string | null>(null);
+  // 핀 저장은 끝났고 폴더 담기만 실패한 상태(재시도 때 핀을 다시 만들지 않는다).
+  const [multiSaved, setMultiSaved] = useState<BatchSaveState | null>(null);
   const [manualRequested, setManualEntry] = useState(false);
   const manualEntry = !captionOpen && (failed || manualRequested);
   const searchGeneration = useRef(0);
@@ -855,6 +858,7 @@ export function ShareConfirmScreen({
       }
       setMultiItems(response.items);
       setMultiSelected(Object.fromEntries(response.items.map((_, index) => [index, true])));
+      setMultiSaved(null);
     } catch (error) {
       setMultiError(toUserMessage(error));
     } finally {
@@ -886,16 +890,29 @@ export function ShareConfirmScreen({
         return;
       }
       const payloads = built.flatMap((item) => (item.ok ? [item.payload] : []));
-      const response = await api.createPlacesBatch(payloads.map((place) => ({ place })), { skipExisting: true });
-      if (chosenFolderId && response.created.length) {
-        await api.addFolderPlaces(chosenFolderId, response.created.map((place) => place.id));
+      // 핀 저장과 폴더 담기를 나눈다. 폴더 담기만 실패하면 저장된 핀을 유지하고
+      // 같은 버튼으로 폴더 담기만 다시 시도한다(7차 점검 · 서우 님 제보).
+      const outcome = await saveBatchToFolder(api, payloads.map((place) => ({ place })), {
+        folderId: chosenFolderId,
+        folderTitle: chosenFolder?.title ?? null,
+        previous: multiSaved,
+      });
+      if (outcome.status === 'save-failed') {
+        setMultiError(toUserMessage(outcome.error));
+        return;
+      }
+      if (outcome.status === 'folder-failed') {
+        setMultiSaved(outcome.state);
+        setMultiError(batchFolderMessage(outcome.state));
+        return;
       }
       void haptic('success');
       say(
-        `${response.count}곳을 담았어요${chosenFolder ? ` · ${chosenFolder.title}` : ''}` +
-          (response.skipped_count ? ` (${response.skipped_count}곳은 이미 있어요)` : ''),
+        `${outcome.state.createdCount || outcome.state.placeIds.length}곳을 담았어요${chosenFolder ? ` · ${chosenFolder.title}` : ''}` +
+          (outcome.state.skippedCount ? ` (${outcome.state.skippedCount}곳은 이미 있어요)` : ''),
         'info',
       );
+      setMultiSaved(null);
       setMultiItems(null);
       onChanged?.();
     } catch (error) {
@@ -903,7 +920,7 @@ export function ShareConfirmScreen({
     } finally {
       setMultiBusy(false);
     }
-  }, [api, chosenFolder, chosenFolderId, multiBusy, multiItems, multiSelected, onChanged, payloadUrl, platform, say, state.payload]);
+  }, [api, chosenFolder, chosenFolderId, multiBusy, multiItems, multiSaved, multiSelected, onChanged, payloadUrl, platform, say, state.payload]);
 
   const sourceText = payloadUrl ?? state.payload?.caption.slice(0, 120) ?? '공유한 내용';
   const compactReview = state.stage === 'ready' && showDraft && !savedPlace && !editReview && !manualEntry && !captionOpen
@@ -1077,7 +1094,11 @@ export function ShareConfirmScreen({
                 return (
                   <PressableScale key={`${item.draft.name}:${index}`} accessibilityRole="checkbox"
                     accessibilityState={{ checked: on }} accessibilityLabel={item.draft.name}
-                    onPress={() => setMultiSelected((current) => ({ ...current, [index]: !on }))}
+                    onPress={() => {
+                      // 체크를 바꾸면 "저장된 핀" 목록도 달라지므로 폴더 재시도 상태를 버린다.
+                      setMultiSaved(null);
+                      setMultiSelected((current) => ({ ...current, [index]: !on }));
+                    }}
                     style={[styles.multiRow, on ? styles.multiRowOn : null]}>
                     <Ionicons name={on ? 'checkbox' : 'square-outline'} size={21}
                       color={on ? colors.peanutDeep : colors.inkFaint} />
@@ -1091,9 +1112,10 @@ export function ShareConfirmScreen({
                 );
               })}
               {multiError ? <Text accessibilityLiveRegion="polite" style={styles.errorInline}>{multiError}</Text> : null}
-              <Button label={`선택한 ${Object.values(multiSelected).filter(Boolean).length}곳 담기`}
+              <Button label={multiSaved ? folderRetryLabel(multiSaved) : `선택한 ${Object.values(multiSelected).filter(Boolean).length}곳 담기`}
                 loading={multiBusy} onPress={() => void saveMulti()} />
-              <Button label="취소" variant="ghost" size="sm" disabled={multiBusy} onPress={() => setMultiItems(null)} />
+              <Button label="취소" variant="ghost" size="sm" disabled={multiBusy}
+                onPress={() => { setMultiItems(null); setMultiSaved(null); setMultiError(null); }} />
             </View>
           ) : (
             <View style={styles.multiTrigger}>

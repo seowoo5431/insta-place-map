@@ -2082,23 +2082,24 @@ ANALYSIS_JOB_TTL_DAYS = 7
 
 
 def purge_stale_analysis_jobs(days: int = ANALYSIS_JOB_TTL_DAYS) -> int:
-    """오래된 공유 시트 분석 작업(붙여넣은 글·URL·결과)과 푸시 기록을 지운다(2차 점검 H1).
+    """오래된 분석 작업(붙여넣은 글·URL·결과)과 푸시 기록을 지운다(2차 점검 H1).
 
-    계정이 남아 있어도 결과 보관을 무기한 두지 않는다. 서버 시작 때 한 번, 그리고 새 작업을
-    받을 때 가끔 부른다.
+    서버 시작 때와 주기 작업에서 부른다. 진행 중(`queued`·`running`)인 작업은 기한이
+    지났어도 건드리지 않고, 사용자가 저장한 장소(핀)는 이 작업과 무관하게 그대로 남는다.
     """
     try:
         span = max(1, int(days))
     except (TypeError, ValueError):
         span = ANALYSIS_JOB_TTL_DAYS
     cutoff = (datetime.now(KST) - timedelta(days=span)).isoformat(timespec="seconds")
+    stale_filter = "created_at < ? AND status NOT IN ('queued', 'running')"
     with get_conn() as conn:
         conn.execute(
             "DELETE FROM analysis_push_deliveries WHERE job_id IN "
-            "(SELECT id FROM place_analysis_jobs WHERE created_at < ?)",
+            f"(SELECT id FROM place_analysis_jobs WHERE {stale_filter})",
             (cutoff,),
         )
-        cur = conn.execute("DELETE FROM place_analysis_jobs WHERE created_at < ?", (cutoff,))
+        cur = conn.execute(f"DELETE FROM place_analysis_jobs WHERE {stale_filter}", (cutoff,))
         conn.commit()
         return cur.rowcount or 0
 
