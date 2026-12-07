@@ -122,7 +122,7 @@ ANALYSIS_CLEANUP_INTERVAL_SECONDS = max(
 
 
 def run_analysis_cleanup_once() -> int:
-    """보관 기한이 지난 분석 기록을 한 번 정리한다(시작 시·주기 작업 공용).
+    """보관 기한이 지난 분석 기록을 한 번 정리한다(주기 작업·테스트 공용).
 
     진행 중(`queued`·`running`)인 작업과 사용자가 저장한 장소(핀)는 지우지 않는다.
     """
@@ -138,11 +138,29 @@ def _analysis_cleanup_tick() -> int | None:
         return None
 
 
+async def _analysis_cleanup_once_offloaded() -> int | None:
+    """정리 한 번을 **이벤트 루프 밖(작업 스레드)** 에서 돌린다.
+
+    `db.purge_stale_analysis_jobs()`는 SQLite/DB 를 오래 집는 동기 함수다. 이벤트 루프에서
+    그대로 부르면 정리가 끝날 때까지 지도·추출·health 를 비롯한 모든 요청이 멈춘다.
+    """
+    return await asyncio.to_thread(_analysis_cleanup_tick)
+
+
 async def _analysis_cleanup_loop() -> None:
-    """서버가 계속 켜져 있어도 보관 기한이 지난 기록을 주기적으로 지운다."""
+    """서버가 계속 켜져 있어도 보관 기한이 지난 기록을 주기적으로 지운다.
+
+    시작할 때 한 번은 lifespan 이 정리하므로, 여기서는 주기마다 한 번씩(스레드에서) 지운다.
+    정리 한 번이 실패해도 루프는 살아 다음 주기에 다시 시도한다.
+    """
     while True:
         await asyncio.sleep(ANALYSIS_CLEANUP_INTERVAL_SECONDS)
-        _analysis_cleanup_tick()
+        try:
+            await _analysis_cleanup_once_offloaded()
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001 - 정리 루프가 죽으면 기한 지난 기록이 영원히 남는다.
+            LOGGER.warning("analysis retention cleanup loop failed; retrying next cycle")
 
 
 @asynccontextmanager
@@ -151,11 +169,9 @@ async def lifespan(_: FastAPI):
     privacy.install_access_log_filter()
     db.init_db()
     # 오래된 공유 시트 분석 작업(붙여넣은 글·URL·결과)은 보관 기한이 지나면 지운다.
-    try:
-        run_analysis_cleanup_once()
-    except Exception:  # noqa: BLE001 - 정리 실패로 서버를 못 띄우지 않는다
-        pass
-    # 서버가 계속 켜져 있어도 기한 지난 기록이 남지 않도록 주기적으로 정리한다.
+    # 동기 함수라 **작업 스레드**에서 돌려 이벤트 루프를 붙잡지 않는다. 정리가 끝난 뒤에
+    # 요청을 받기 시작하므로(같은 정리를 주기 작업과 겹쳐 돌리지 않는다) 시작 상태도 예측 가능하다.
+    await _analysis_cleanup_once_offloaded()
     cleanup_task = asyncio.create_task(_analysis_cleanup_loop())
     # 운영에 Apple·Google 인앱결제 키가 있으면 광고 제거 영수증 검증기를 연결한다.
     app_store.install()

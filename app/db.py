@@ -1932,12 +1932,27 @@ def _address_slug(text: str | None) -> str:
     return "".join(kept).strip("-")
 
 
+def _provider_place_key(data: dict[str, Any]) -> str | None:
+    """저장하려는 장소의 **장소 id** 근거(`kakao:…`/`naver:…`)만 골라 돌려준다.
+
+    - 분석 작업이 넘긴 `canonical_place_key`(= `provider_place_id`)를 먼저 본다.
+    - 없으면 받은 `source_url`이 카카오·네이버 **지도 장소 링크**일 때 그 id를 읽는다.
+      같은 영상·게시물 링크는 장소 id가 아니므로 여기서 걸리지 않는다.
+    """
+    explicit = (data.get("canonical_place_key") or "").strip()
+    if explicit.startswith(("kakao:", "naver:")):
+        return explicit
+    derived = canonical_place_key(
+        data.get("name"), data.get("region"), data.get("address"), data.get("source_url")
+    ) or ""
+    return derived if derived.startswith(("kakao:", "naver:")) else None
+
+
 def _duplicate_place_row(conn: Connection, data: dict[str, Any], owner_id: str | None) -> Any:
     """`find_duplicate_place`의 판단을 이미 열린 연결 안에서 한다(저장 트랜잭션과 함께)."""
     name = _slug(data.get("name"))
     address = _address_slug(data.get("address"))
-    key = (data.get("canonical_place_key") or "").strip()
-    source_url = (data.get("source_url") or "").strip()
+    provider_key = _provider_place_key(data)
     lat, lng = data.get("lat"), data.get("lng")
     coords_exact = data.get("coord_accuracy") in ("exact", "manual")
     owner_clause, owner_params = _owner_where(owner_id)
@@ -1949,10 +1964,11 @@ def _duplicate_place_row(conn: Connection, data: dict[str, Any], owner_id: str |
     nearest: tuple[float, Any] | None = None
     for row in rows:
         place = _row_to_place(row)
-        if key.startswith(("kakao:", "naver:")) and place.get("canonical_place_key") == key:
+        # 1) 같은 장소 id면 같은 가게다(링크 표기가 달라도 id가 같으면 붙는다).
+        if provider_key and (place.get("canonical_place_key") or "").strip() == provider_key:
             return row
-        if source_url and (place.get("source_url") or "").strip() == source_url:
-            return row
+        # `source_url`은 원본 링크로 그대로 남기지만, 같은 영상·게시물 링크라는 것만으로
+        # 같은 가게라고 보지 않는다. 한 영상에 서로 다른 가게가 여럿 나올 수 있기 때문이다.
         if name and _slug(place.get("name")) != name:
             continue
         if address and _address_slug(place.get("address")) == address:
@@ -1976,12 +1992,13 @@ def find_duplicate_place(data: dict[str, Any], owner_id: str | None = None) -> d
     """이 사용자가 이미 저장한 같은 가게를 찾는다(링크·검색·일괄 저장 공통).
 
     근거가 강한 순서로 본다.
-    1. 지도 링크의 장소 id(`kakao:`/`naver:`)가 같다.
-    2. `source_url`이 같다(같은 게시물을 다시 공유).
-    3. 이름과 주소가 같다(공백·기호 차이는 무시).
-    4. 이름이 같고 좌표가 `DUPLICATE_RADIUS_M` 안이다(주소 표기가 달라도 같은 자리).
+    1. 장소 id(`kakao:`/`naver:`, `provider_place_id`)가 같다.
+    2. 이름과 주소가 같다(공백·기호 차이는 무시).
+    3. 이름이 같고 좌표가 `DUPLICATE_RADIUS_M` 안이다(주소 표기가 달라도 같은 자리).
 
     이름만 같은 다른 지점(예: 성수점·연남점)은 주소도 좌표도 다르므로 걸리지 않는다.
+    `source_url`(원본 영상·게시물 링크)은 장소를 가리키는 근거로 쓰지 않는다. 한 영상에서
+    서로 다른 가게 두 곳을 담을 수 있어서, 링크가 같다는 것만으로는 같은 가게가 아니다.
     """
     with get_conn() as conn:
         row = _duplicate_place_row(conn, data, owner_id)

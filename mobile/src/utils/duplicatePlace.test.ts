@@ -43,23 +43,33 @@ function place(overrides: Partial<Place> = {}): Place {
   };
 }
 
-test('findDuplicatePlace: 같은 링크(추적 파라미터 무시)는 가장 강한 근거', () => {
+test('findDuplicatePlace: 같은 링크만으로는 중복이 아니다(한 영상에 서로 다른 가게)', () => {
+  // 한 릴스에서 두 번째 가게를 골랐을 때, 첫 가게를 '이미 저장한 곳'으로 접으면 안 된다.
+  assert.equal(
+    findDuplicatePlace([place()], {
+      name: '다른 이름',
+      address: null,
+      lat: null,
+      lng: null,
+    }),
+    null,
+  );
+});
+
+test('findDuplicatePlace: 링크가 같고 이름 + 주소도 같으면 중복', () => {
   const match = findDuplicatePlace([place()], {
-    sourceUrl: 'https://m.instagram.com/reels/ABC?igsh=zzz',
-    name: '다른 이름',
-    address: null,
+    name: '어니언 성수',
+    address: '서울 성동구 아차산로9길 8',
     lat: null,
     lng: null,
   });
   assert.ok(match);
-  assert.equal(match.reason, 'source_url');
-  assert.equal(match.place.id, 'p1');
-  assert.match(describeDuplicate(match), /같은 링크/);
+  assert.equal(match.reason, 'name_address');
+  assert.match(describeDuplicate(match), /이름·주소/);
 });
 
 test('findDuplicatePlace: 이름 + 주소가 같으면 중복', () => {
   const match = findDuplicatePlace([place({ source_url: null })], {
-    sourceUrl: null,
     name: '어니언 성수',
     address: '서울 성동구 아차산로9길 8',
     lat: null,
@@ -72,7 +82,6 @@ test('findDuplicatePlace: 이름 + 주소가 같으면 중복', () => {
 test('findDuplicatePlace: 주소 표기가 달라도 이름 + 150m 안이면 중복', () => {
   const nearby = place({ source_url: null, address: '서울 성동구 성수동2가 315-54' });
   const match = findDuplicatePlace([nearby], {
-    sourceUrl: null,
     name: '어니언성수',
     address: '아차산로9길 8',
     lat: 37.5448,
@@ -86,7 +95,6 @@ test('findDuplicatePlace: 주소 표기가 달라도 이름 + 150m 안이면 중
 test('findDuplicatePlace: 이름이 다르거나 멀면 중복이 아니다', () => {
   assert.equal(
     findDuplicatePlace([place({ source_url: null })], {
-      sourceUrl: null,
       name: '다른 카페',
       address: null,
       lat: 37.5445,
@@ -96,7 +104,6 @@ test('findDuplicatePlace: 이름이 다르거나 멀면 중복이 아니다', ()
   );
   assert.equal(
     findDuplicatePlace([place({ source_url: null, lat: 37.6, lng: 127.1 })], {
-      sourceUrl: null,
       name: '어니언 성수',
       address: null,
       lat: 37.5445,
@@ -105,7 +112,7 @@ test('findDuplicatePlace: 이름이 다르거나 멀면 중복이 아니다', ()
     null,
   );
   assert.equal(
-    findDuplicatePlace([], { sourceUrl: null, name: '어니언 성수', address: null, lat: null, lng: null }),
+    findDuplicatePlace([], { name: '어니언 성수', address: null, lat: null, lng: null }),
     null,
   );
 });
