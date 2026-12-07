@@ -145,7 +145,11 @@ NAME_LABEL_PATTERNS = [
 ]
 LABEL_REGION_PATTERN = re.compile(r"(?:위치|지역|동네|장소)\s*[:：]\s*([^\n|]{2,30})", re.M)
 QUOTED_PATTERN = re.compile(r"['\"“”‘’]([^'\"“”‘’\n]{2,24})['\"“”‘’]")
-_SIDO = "서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주"
+# 시·도 약칭과 정식 명칭을 모두 받는다: 서울 · 서울시 · 서울특별시 · 경기 · 경기도 · 제주특별자치도.
+_SIDO = (
+    "(?:서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주)"
+    "(?:특별시|광역시|특별자치시|특별자치도|도|시)?"
+)
 _DISTRICT_PART = r"(?:\s+[가-힣]{1,10}(?:시|군|구)){0,3}"
 ADDRESS_PATTERNS = [
     # 도로명 + 층: "서울 성동구 성수이로 78 2층"
@@ -154,8 +158,8 @@ ADDRESS_PATTERNS = [
     ),
     # 도로명 주소: "서울 성동구 성수이로 78", "경기 성남시 분당구 판교역로 235"
     re.compile(rf"((?:{_SIDO}){_DISTRICT_PART}\s+[가-힣0-9]{{2,15}}(?:로|길)\s*\d{{1,5}}(?:-\d{{1,5}})?)"),
-    # 지번 주소: "서울 마포구 연남동 123-4"
-    re.compile(rf"((?:{_SIDO}){_DISTRICT_PART}\s+[가-힣]{{1,10}}(?:동|읍|면)\s*(?:\d{{1,4}}가\s*)?\d{{1,5}}(?:-\d{{1,5}})?)(?![\d가])"),
+    # 지번 주소: "서울 마포구 연남동 123-4", "인천 서구 가좌2동 30-48"
+    re.compile(rf"((?:{_SIDO}){_DISTRICT_PART}\s+[가-힣]{{1,10}}\d{{0,2}}(?:동|읍|면)\s*(?:\d{{1,4}}가\s*)?\d{{1,5}}(?:-\d{{1,5}})?)(?![\d가])"),
 ]
 PRICE_PATTERN = re.compile(
     r"([가-힣A-Za-z0-9][가-힣A-Za-z0-9 \t·&+()]{0,18}?)[ \t]*[:·\-]?[ \t]*"
@@ -172,6 +176,8 @@ NAME_CONFIDENCE: dict[str, float] = {
     "blog_title": 0.78, "video_title": 0.72, "ai": 0.88,
     "marker": 0.95, "label": 0.9, "bracket": 0.85, "quote": 0.8,
     "region_first": 0.72, "first_line": 0.55, "hashtag": 0.45, "fallback": 0.2,
+    # 캡션 주소로 지도 검색해 찾은 상호(상호가 없이 주소만 적힌 게시물).
+    "address_search": 0.7,
 }
 
 
@@ -917,6 +923,10 @@ def fetch_youtube_oembed(video_url: str) -> dict[str, Any]:
     }
 
 
+# `82 likes, 10 comments - …` / `1,234 likes, 56 comments - …` (인스타 og:description 2026-12 형식)
+_LIKES_PREFIX = re.compile(r"^\s*[\d.,]+\s*[KkMm]?\s+likes?\b", re.I)
+
+
 def _caption_from_description(description: str) -> str:
     """인스타 `og:description` 에서 `on Instagram: "캡션"` 껍데기를 벗긴다.
 
@@ -930,6 +940,12 @@ def _caption_from_description(description: str) -> str:
     marker = re.search(r"on\s+Instagram\b[^\n]{0,80}?[:：]\s*", text, re.I)
     if marker:
         text = text[marker.end():]
+    elif _LIKES_PREFIX.match(text):
+        # 2026-12 인스타 형식: `82 likes, 10 comments - 아이디 - July 16, 2022: "캡션"`.
+        # 메타 접두사가 첫 줄에 남으면 첫 줄의 `📍상호`를 못 읽는다.
+        cut = re.search(r'[:：]\s*["“”`]', text)
+        if cut:
+            text = text[cut.end():]
     else:
         loose = re.search(r"on\s+Instagram\b\s*[-–—|]?\s*", text, re.I)
         if loose:
@@ -1181,13 +1197,64 @@ def _name_similarity(left: str, right: str) -> float:
 PlaceSearcher = Callable[..., dict[str, Any]]
 
 
+# 주소 비교에서 무시하는 부분: 층·호·동·지하 표기와 괄호 설명.
+# 캡션은 `…14길 14 2층`, 지도는 `…14길 14`처럼 같은 건물을 다르게 적는다.
+_ADDRESS_NOISE = re.compile(r"\s*(?:지하\s*)?\d{1,3}\s*층|[Bb]\s*\d{1,2}|\d{1,4}\s*호|\s*\([^)]*\)")
+
+
+_SIDO_ALIAS = re.compile(r"(서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주)(?:특별시|광역시|특별자치시|특별자치도|도|시)")
+
+
+def _address_key(value: str) -> str:
+    """층·호·괄호·시·도 표기 차이를 지우고 공백 없이 붙인 주소(비교용)."""
+    text = _SIDO_ALIAS.sub(r"\1", value or "")
+    return "".join(_ADDRESS_NOISE.sub(" ", text).split())
+
+
 def matches_place_address(address: str, match: dict[str, Any]) -> bool:
-    """도로명·지번 주소의 공백 차이만 허용해 다른 건물 번호와 구분한다."""
-    normalized = "".join(address.split())
-    return bool(normalized) and any(
-        normalized == "".join(str(match.get(field) or "").split())
-        for field in ("road_address", "address")
-    )
+    """층·호·괄호 차이를 허용해 같은 건물인지 본다(다른 건물 번호는 구분한다)."""
+    target = _address_key(address)
+    if not target:
+        return False
+    for field in ("road_address", "address"):
+        other = _address_key(str(match.get(field) or ""))
+        if not other:
+            continue
+        if target == other:
+            return True
+        # 캡션에 시·도·구가 빠진 같은 도로명(`성수이로 78`)만 뒤에서 붙여 본다.
+        # 짧은 조각(`예시로 1` vs `예시로 10`)이 다른 건물 번호를 삼키지 않게 길이를 본다.
+        if len(target) >= 6 and other.endswith(target):
+            return True
+        if len(other) >= 6 and target.endswith(other):
+            return True
+    return False
+
+
+def place_from_address(
+    address: str, searcher: PlaceSearcher | None = None
+) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
+    """캡션에 적힌 주소로 상호를 찾는다. (찾은 장소, 다른 후보들).
+
+    카카오는 주소로도 상호를 돌려준다(같은 주소의 상가·업체). 주소 문서 자체는
+    `place_url`이 없으므로, 실제 상호(place_url 있음)만 받는다.
+    """
+    if not address:
+        return None, []
+    search = searcher or geocode.search_places
+    try:
+        result = search(address, limit=5) or {}
+    except Exception:  # noqa: BLE001 - 검색 실패는 초안을 막지 않는다.
+        return None, []
+    venues = [
+        item
+        for item in result.get("items") or []
+        if item.get("place_url") and item.get("lat") is not None and item.get("lng") is not None
+        and matches_place_address(address, item)
+    ]
+    if not venues:
+        return None, []
+    return venues[0], venues[1:3]
 
 
 def match_shared_place(
@@ -1344,7 +1411,8 @@ def _looks_like_sentence(line: str) -> bool:
         return True
     if stripped.endswith((".", "!", "?", "~", "…")):
         return True
-    if any(stripped.endswith(end) for end in SENTENCE_END) and len(stripped) > 8:
+    # "진짜 맛있었어요"(8자) 같은 짧은 문장도 상호가 아니다(오프바이원).
+    if any(stripped.endswith(end) for end in SENTENCE_END) and len(stripped) > 6:
         return True
     return False
 
@@ -1357,6 +1425,9 @@ def _valid_name(candidate: str | None) -> str | None:
     # "카페 어니언" 처럼 업종 단어가 이름의 일부인 경우가 많아, 너무 길 때만 떼어 낸다.
     if len(name) > 12:
         name = re.sub(r"\s*(?:카페|식당|맛집)$", "", name).strip()
+    # 구분선(`—————`)·이모지만 있는 줄은 상호가 아니다(인스타 캡션 구분선).
+    if not re.search(r"[0-9A-Za-z가-힣]", name):
+        return None
     if not 2 <= len(name) <= 30:
         return None
     if name.count(" ") > 5:
@@ -1548,6 +1619,13 @@ def _name_after_region(text: str) -> tuple[str | None, str | None]:
     return None, None
 
 
+# 여러 지역·주제를 나열한 계정 소개 줄(상호가 아니다).
+_BIO_LINE = re.compile(
+    r"(?:[•·/|]|,\s*).*(?:맛집|핫플|노포|데이트코스|카페투어|맛스타그램)|"
+    r"(?:맛집|핫플|노포|데이트코스)\s*(?:[•·/|]|,)"
+)
+
+
 def _ends_with_generic_word(line: str) -> bool:
     """`성수 맛집`·`카페`처럼 업종·수식어로 끝나는 줄은 가게명이 아니다(`카페 노티드`는 통과)."""
     words = (line or "").split()
@@ -1564,6 +1642,9 @@ def _name_from_first_line(text: str) -> str | None:
         if _looks_like_sentence(line) or _looks_like_intro(line):
             continue
         if _ends_with_generic_word(line):
+            continue
+        # 계정 소개 줄(`서울•인천•경기 맛집/핫플/노포/데이트코스`)은 상호가 아니다.
+        if _BIO_LINE.search(line):
             continue
         # 주소만 있는 줄(예: 마커에 주소만 적힌 경우)은 가게명이 아니다.
         if _address_from(line) or _loose_address(line):
@@ -1844,7 +1925,7 @@ def _loose_address(text: str) -> str | None:
         if len(value) >= 5:
             return value
     lot = re.search(
-        rf"([가-힣]{{2,10}}(?:동|읍|면|리)\s*(?:\d{{1,4}}가\s*)?\d{{1,5}}(?:-\d{{1,5}})?{tail})",
+        rf"([가-힣]{{2,10}}\d{{0,2}}(?:동|읍|면|리)\s*(?:\d{{1,4}}가\s*)?\d{{1,5}}(?:-\d{{1,5}})?{tail})",
         text or "",
     )
     if lot:
@@ -1894,7 +1975,11 @@ def _address_split(text: str) -> tuple[str, str | None]:
 
 
 def _address_from(text: str) -> str | None:
-    return _full_address(text) or _labeled_address(text)
+    """정식 주소 → 라벨 주소 → 시·도가 빠진 주소 순으로 찾는다.
+
+    인스타 캡션은 `성수이로 78 2층`처럼 시·도를 생략하는 경우가 흔하다.
+    """
+    return _full_address(text) or _labeled_address(text) or _loose_address(text)
 
 
 def _station_from(text: str) -> dict[str, str | None]:
@@ -2218,6 +2303,16 @@ def extract_place(
         found = geocode.find_districts(address)
         region = normalize_region(found[0][0]) if found else None
 
+    # --- 상호가 불확실하고 캡션에 주소가 있으면 그 주소로 장소를 찾는다 ---
+    # 인스타 캡션은 `📍` 없이 주소만 적는 경우가 많다. 이름을 문장에서 짐작하는 대신
+    # 주소(같은 건물)로 지도 검색을 한 번 해 상호·좌표를 가져온다.
+    address_candidates: list[dict[str, Any]] = []
+    if address and NAME_CONFIDENCE.get(name_source, 0.0) < 0.6:
+        address_place, address_candidates = place_from_address(address, searcher)
+        address_name = _valid_name(str(address_place.get("name"))) if address_place else None
+        if address_place and address_name:
+            name, name_source, resolved = address_name, "address_search", address_place
+
     # --- 카테고리(표준 5종) + 세부 업종(술집·베이커리·브런치·전시·팝업) ---
     # 해시태그의 "맛집/카페"는 뭉뚱그린 말이라 본문·제목만으로 먼저 판단한다.
     category, category_conf = _category_from(HASHTAG_PATTERN.sub(" ", raw_text))
@@ -2385,7 +2480,8 @@ def extract_place(
     )
 
     needs_review: list[str] = []
-    if name_conf < 0.6:
+    # 주소로 상호를 찾았는데 같은 주소에 다른 상호가 있으면 앱에서 고르게 한다.
+    if name_conf < 0.6 or (name_source == "address_search" and address_candidates):
         needs_review.append("name")
     if not region:
         needs_review.append("region")
@@ -2432,6 +2528,17 @@ def extract_place(
         for item in all_candidates
         if not _same_place_name(item["name"], name, region)
     ][:3]
+    # 같은 주소에서 찾은 다른 상호도 고를 수 있게 후보로 올린다(주소로 이름을 찾은 경우).
+    for item in address_candidates:
+        extra = str(item.get("name") or "").strip()
+        if extra and not _same_place_name(extra, name, region) and all(extra != row["name"] for row in candidates):
+            candidates.append({
+                "name": extra,
+                "region": item.get("region") or region,
+                "source": "address",
+                "confidence": 0.6,
+            })
+    candidates = candidates[:3]
 
     source_photo_url = None
     if is_public_post_reference(source_url, platform):
