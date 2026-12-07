@@ -227,26 +227,71 @@ def district_coords(region: str | None) -> tuple[float, float] | None:
     return None
 
 
+def _district_hit(text: str, name: str) -> tuple[int, bool] | None:
+    """이름이 처음 나오는 자리와, 그 자리가 단어 경계인지 돌려준다.
+
+    `부산돼지국밥대전`처럼 다른 낱말에 붙어 나온 `대전`은 앞 글자가 한글이라 경계가
+    아니고, 그 낱말이 다른 시·도(`부산`)로 시작하면 아예 버린다(7차 추출 보완 2).
+    앞에 공백·#·괄호가 있으면 경계(강한 후보)다.
+    """
+    start = 0
+    weak: int | None = None
+    while True:
+        idx = text.find(name, start)
+        if idx < 0:
+            break
+        if idx == 0 or not text[idx - 1].isalnum():
+            return idx, True
+        if weak is None and not _starts_with_other_sido(text, idx):
+            weak = idx
+        start = idx + 1
+    return (weak, False) if weak is not None else None
+
+
+def _starts_with_other_sido(text: str, idx: int) -> bool:
+    """`idx` 앞의 하글 낱말이 다른 시·도 이름으로 시작하는지.
+
+    `부산돼지국밥대전`의 `대전`처럼 붙어 쓰기 호칭 안의 지명을 버릴 때 쓴다.
+    """
+    prefix = re.search(r"[가-힣]+$", text[:idx])
+    token = prefix.group(0) if prefix else ""
+    return any(token.startswith(sido) for sido in SIDO_NAMES if token != sido)
+
+
+def find_sido(text: str) -> str | None:
+    """텍스트에서 단어 경계에 나온 시·도 이름을 찾는다(상권 사전에 없는 광역 지명용)."""
+    for sido in SIDO_NAMES:
+        hit = _district_hit(text or "", sido)
+        if hit and hit[1]:
+            return sido
+    return None
+
+
 def find_districts(text: str) -> list[tuple[str, int]]:
-    """텍스트에서 상권명을 찾아 (정식명, 등장 위치) 목록을 돌려준다."""
-    found: list[tuple[str, int]] = []
+    """텍스트에서 상권명을 찾아 (정식명, 등장 위치) 목록을 돌려준다.
+
+    단어 경계에서 나온 이름을 먼저, 다른 낱말에 붙어 나온 이름을 뒤에 둔다.
+    그래서 `부산돼지국밥대전`은 부산으로 읽고, `#성수카페`·`성수동 어니언`은 그대로 읽는다.
+    """
+    found: list[tuple[str, int, bool]] = []
     seen: set[str] = set()
     for name in DISTRICT_NAMES:
         if name in STOPWORDS:
             continue
-        idx = text.find(name)
-        if idx >= 0 and name not in seen:
-            found.append((name, idx))
+        hit = _district_hit(text, name)
+        if hit and name not in seen:
+            found.append((name, hit[0], hit[1]))
             seen.add(name)
     for alias, canonical in ALIASES.items():
         if canonical in seen:
             continue
-        idx = text.find(alias)
-        if idx >= 0 and alias not in seen:
+        hit = _district_hit(text, alias)
+        if hit and alias not in seen:
             # "해운대" 처럼 정식명과 같은 경우는 이미 위에서 걸러졌다.
-            found.append((canonical, idx))
+            found.append((canonical, hit[0], hit[1]))
             seen.add(canonical)
-    return sorted(found, key=lambda item: item[1])
+    found.sort(key=lambda item: (0 if item[2] else 1, item[1]))
+    return [(name, idx) for name, idx, _strong in found]
 
 
 # --------------------------------------------------------------------------- #
@@ -1028,3 +1073,31 @@ def normalize_region(raw: str) -> str | None:
     if value in DISTRICTS:
         return value
     return ALIASES.get(value, value)
+
+
+_SIDO_LEVEL = {
+    "서울", "부산", "대구", "인천", "광주", "대전", "울산", "세종",
+    "경기", "강원", "충북", "충남", "전북", "전남", "경북", "경남", "제주",
+}
+# 긴 이름부터 본다(앞에서 짧은 이름이 먼저 걸리지 않게).
+SIDO_NAMES = tuple(sorted(_SIDO_LEVEL, key=len, reverse=True))
+_ADMIN_PART = re.compile(
+    r"(?:^|\s)([가-힣]{1,10}(?:특별시|광역시|특별자치시|특별자치도|시|군|구|읍|면))(?=\s|$)"
+)
+
+
+def region_from_address(address: str | None) -> str | None:
+    """주소에서 동네(region)를 채운다. 상권 사전에 없는 `강서구`·`서구`도 구/시 이름을 쓴다.
+
+    내장 사전(127곳)에 없어서 `지역을 찾지 못했어요` 경고가 뜨던 주소를 살린다
+    (7차 추출 보완 3). 시·도 이름만 남으면 동네로 쓰지 않는다.
+    """
+    text = " ".join((address or "").split())
+    if not text:
+        return None
+    found = find_districts(text)
+    if found:
+        return found[0][0]
+    parts = [match.group(1) for match in _ADMIN_PART.finditer(text)]
+    parts = [part for part in parts if re.sub(r"(?:특별시|광역시|특별자치시|특별자치도|도)$", "", part) not in _SIDO_LEVEL]
+    return parts[-1] if parts else None

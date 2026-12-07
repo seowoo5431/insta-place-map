@@ -6,13 +6,16 @@ import json
 import logging
 import os
 import threading
+import time
 import uuid
+from datetime import datetime, timedelta
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 from pydantic import ValidationError
 
 from .. import db
+from ..db import KST
 from ..models import PlaceCreate
 from . import ai_extractor, analysis_push, billing, extractor, geocode
 
@@ -21,6 +24,16 @@ _STOP = threading.Event()
 _WAKE = threading.Event()
 # 작업 하나가 실패해도 워커가 잠깐 쉬었다가 다음 작업으로 넘어가게 한다(스레드를 죽이지 않는다).
 _ERROR_PAUSE_SECONDS = 1.0
+
+# 오래 멈춘 `running` 작업 복구 기준(초). 분석은 보통 수십 초 안에 끝난다.
+STALE_RUNNING_SECONDS = int(os.getenv("PINMAP_ANALYSIS_STALE_SECONDS", "900"))
+# 같은 작업을 이만큼 재시도해도 끝나지 않으면 사용자가 다시 시도할 수 있는 실패 상태로 둔다.
+MAX_ANALYSIS_ATTEMPTS = int(os.getenv("PINMAP_ANALYSIS_MAX_ATTEMPTS", "3"))
+_RECOVERY_INTERVAL_SECONDS = float(os.getenv("PINMAP_ANALYSIS_RECOVERY_SECONDS", "60"))
+
+# 지금 이 프로세스가 처리 중인 작업 id. `updated_at`이 늦게 갱신돼도 복구 대상에서 뺀다.
+_CURRENT_JOB: str | None = None
+_LAST_RECOVERY_AT = 0.0
 
 LOGGER = logging.getLogger(__name__)
 
@@ -176,7 +189,7 @@ def retry(job_id: str, owner_id: str | None, text: str | None = None) -> dict[st
         if duplicate:
             return _reuse(conn, duplicate, manual_save)[0]
         try:
-            conn.execute("""UPDATE place_analysis_jobs SET text=?, input_key=?, status='queued', result_json=NULL,
+            conn.execute("""UPDATE place_analysis_jobs SET text=?, input_key=?, status='queued', attempts=0, result_json=NULL,
                 error_code=NULL, error_message=NULL, updated_at=? WHERE id=? AND owner_scope=?
                 AND status=? AND attempts=? AND saved_place_id IS NULL""",
                 (new_text, input_key, _now(), job_id, scope, job["status"], job["attempts"]))
@@ -251,12 +264,22 @@ def _verify_link_location(result: dict[str, Any]) -> None:
 
 
 def _run_job(job_id: str) -> bool:
+    """queued 작업 하나를 점유해 처리한다. 처리 중인 id는 오래 멈춘 작업 복구에서 뺀다."""
+    global _CURRENT_JOB
     with db.get_conn() as conn:
         claimed = conn.execute("UPDATE place_analysis_jobs SET status='running', attempts=attempts+1, updated_at=? WHERE id=? AND status='queued'", (_now(), job_id))
         conn.commit()
         if not claimed.rowcount:
             return False
         row = conn.execute("SELECT * FROM place_analysis_jobs WHERE id=?", (job_id,)).fetchone()
+    _CURRENT_JOB = job_id
+    try:
+        return _process_claimed_job(job_id, row)
+    finally:
+        _CURRENT_JOB = None
+
+
+def _process_claimed_job(job_id: str, row: Any) -> bool:
     try:
         owner = db.get_user(row["owner_id"]) if row["owner_id"] else None
         # 수익화: 실제 OpenAI 호출 직전에 일일 한도를 확인·차감한다(규칙만으로 끝나면 세지 않는다).
@@ -323,12 +346,64 @@ def recover_running() -> None:
         conn.commit()
 
 
+def recover_stale_running(*, stale_seconds: int | None = None, current_job: str | None = None) -> dict[str, int]:
+    """오래 멈춘 `running` 작업만 다시 `queued`로 돌리거나(재시도 초과 시) 실패로 내린다.
+
+    DB 연결이 끊겨 결과·실패 상태를 둘 다 못 쓴 작업은 서버를 다시 띄우기 전까지
+    `running`으로 남았다. 지금 처리 중인 작업(`current_job`)과 최근에 갱신된 작업은
+    건드리지 않아, 처리 중인 작업이 중복 실행되지 않는다.
+    """
+    global _LAST_RECOVERY_AT
+    span = max(1, int(STALE_RUNNING_SECONDS if stale_seconds is None else stale_seconds))
+    cutoff = (datetime.now(KST) - timedelta(seconds=span)).isoformat(timespec="seconds")
+    requeued = failed = 0
+    try:
+        with db.get_conn() as conn:
+            rows = conn.execute(
+                "SELECT id, attempts FROM place_analysis_jobs WHERE status='running' AND updated_at < ?",
+                (cutoff,),
+            ).fetchall()
+            for row in rows:
+                if current_job and row["id"] == current_job:
+                    continue
+                if int(row["attempts"] or 0) >= MAX_ANALYSIS_ATTEMPTS:
+                    changed = conn.execute(
+                        "UPDATE place_analysis_jobs SET status='failed', error_code='analysis_timeout', "
+                        "error_message=?, updated_at=? WHERE id=? AND status='running'",
+                        ("분석이 끝나지 않았어요. 다시 시도해 주세요.", _now(), row["id"]),
+                    )
+                    failed += int(changed.rowcount or 0)
+                else:
+                    changed = conn.execute(
+                        "UPDATE place_analysis_jobs SET status='queued', updated_at=? "
+                        "WHERE id=? AND status='running'",
+                        (_now(), row["id"]),
+                    )
+                    requeued += int(changed.rowcount or 0)
+            conn.commit()
+    except Exception:
+        # 복구 실패로 워커를 죽이지 않는다. 다음 주기에 다시 시도한다.
+        LOGGER.warning("stale analysis job recovery failed", exc_info=True)
+    _LAST_RECOVERY_AT = time.monotonic()
+    if requeued:
+        _WAKE.set()
+    return {"requeued": requeued, "failed": failed}
+
+
+def _maybe_recover_stale() -> None:
+    """워커 루프에서 일정 간격으로만 오래 멈춘 작업을 살린다(매초 DB를 읽지 않게)."""
+    if time.monotonic() - _LAST_RECOVERY_AT < _RECOVERY_INTERVAL_SECONDS:
+        return
+    recover_stale_running(current_job=_CURRENT_JOB)
+
+
 def _worker() -> None:
     # 한 번의 예외(DB 연결 끊김·SQLite lock·푸시 오류)가 데몬 스레드를 영구히 죽이면,
     # 그 뒤 공유한 링크는 영원히 `queued`로 남는다(5차 점검 F1). 루프 전체를 보호하고
     # 실패하면 잠깐 쉬었다가 다음 작업으로 넘어간다.
     while not _STOP.is_set():
         try:
+            _maybe_recover_stale()
             analyzed = run_one()
             delivered = analysis_push.deliver_one()
         except Exception:
