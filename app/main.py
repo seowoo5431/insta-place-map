@@ -2422,6 +2422,20 @@ def claim_rewarded_ai_quota(ctx: Annotated[auth.AuthContext, Depends(auth_contex
     }
 
 
+@app.get("/api/billing/app-account-token", tags=["monetization"])
+def get_app_account_token(ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, Any]:
+    """이 계정의 StoreKit appAccountToken(UUID)을 준다. 없으면 만들어 저장한다.
+
+    앱은 광고 제거를 살 때 이 값을 StoreKit 구매 요청에 넣어(App Store 결제를 이 계정에 묶는다).
+    그래야 같은 기기에서 계정을 바꿔도 다른 계정이 이 결제의 혜택을 받지 않는다.
+    """
+    user = require_user(ctx)
+    token = db.ensure_app_account_token(user["id"])
+    if not token:
+        raise api_error(401, "unauthorized", "계정을 찾을 수 없어요. 다시 로그인해 주세요.")
+    return {"app_account_token": token}
+
+
 @app.post("/api/billing/ad-free/verify", tags=["monetization"])
 def verify_ad_free_purchase(
     payload: AdFreeVerifyRequest, ctx: Annotated[auth.AuthContext, Depends(auth_context)]
@@ -2430,6 +2444,10 @@ def verify_ad_free_purchase(
 
     - 검증 전에는 `ad_free`가 바뀌지 않는다. 실패는 400/503으로 돌려준다.
     - 검증 성공 뒤 같은 요청을 다시 보내도 결과는 같다(멱등).
+    - 영수증에 `appAccountToken`이 있으면 이 계정의 값과 같은지 본다. 다르면 결제를 시작한
+      계정의 결제이므로 409 `account_token_mismatch`로 거절한다(다른 계정에 혜택이 붙지 않는다).
+    - `appAccountToken`이 없는 예전 결제는 이 사람이 직접 '구매 복원'을 눌렀을 때만
+      (앱이 자동으로 붙이지 않고) 이 경로로 와서 적용된다.
     """
     user = require_user(ctx)
     try:
@@ -2441,6 +2459,14 @@ def verify_ad_free_purchase(
             if transaction_id:
                 db.revoke_ad_free(user["id"], str(transaction_id))
         raise
+    # 결제를 시작한 계정과 지금 요청한 계정이 다르면 혜택을 주지 않는다(계정 전환 뒤 늦게 끝난 결제).
+    account_token = verified.get("app_account_token")
+    if account_token and db.app_account_token(user["id"]) != account_token:
+        raise api_error(
+            409,
+            "account_token_mismatch",
+            "다른 계정에서 시작한 결제예요. 결제를 시작한 계정으로 로그인하면 그 계정에 적용할 수 있어요.",
+        )
     # 같은 영수증을 다른 계정에 다시 붙이지 못하게 거래 id를 한 계정에 묶는다(같은 계정 재시도는 통과).
     transaction_id = verified.get("transaction_id")
     if transaction_id and payload.provider in {"apple", "google"}:
