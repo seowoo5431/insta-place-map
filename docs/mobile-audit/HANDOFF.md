@@ -1,3 +1,26 @@
+# 2026-12-08 인수인계 (속도 최적화 · 안드로이드 배경 위치 제거 · 예전 알림 정리)
+
+서우 님 승인(실서버 병목 진단 REPORT 기준)으로 서버 최적화(`main` PR #76, 실서버 반영)와
+앱 속도·권한 정리를 `handoff/pickle-20261205`에 반영했다.
+
+- **세션 확인**: `services/session.ts` 상한 2초 → **8초**(App 의 2.5초 폴백도 10초로).
+  실서버 `/api/auth/me`가 4.4초일 때 매 실행마다 끊기고 "지연" 안내가 뜨던 것을 없앤다.
+- **리렌더 감소**: `HomeScreen`을 `memo`로 내보내고, App 이 넘기는 함수 10개를 `useCallback`으로
+  고정, `usePlaces`가 같은 결과 객체를 돌려주게 했다. `revision`마다 `/api/meta`를 다시 받던 것도
+  제거(장소 수는 목록에서 계산). 지도 idle 개수 요청은 디바운스 650→900ms, 화면이 안 보일 때 스킵.
+- **안드로이드 권한**: `ACCESS_BACKGROUND_LOCATION`을 `blockedPermissions`에 넣어 어떤 라이브러리가
+  요청해도 최종 매니페스트에서 제거(`tools:node="remove"`). `expo prebuild --platform android`로
+  생성한 `AndroidManifest.xml`에 배경 위치 선언이 없고 `ACCESS_FINE/COARSE_LOCATION`만 있음을 확인.
+  prebuild 산출물(`android/`)은 커밋하지 않았다.
+- **업데이트 사용자 정리**: `services/legacyCleanup.ts`(순수) + `legacyCleanupNative.ts`(기기 연결).
+  첫 실행에서 예전 지오펜스 태스크(`pinmap-nearby-geofence`)·백그라운드 위치 갱신·지오펜스 대상
+  저장값·`smart:*` 스마트 알림·`smart-reminders` 채널만 정리한다. **분석 결과 알림
+  (`place-analysis-*`)·`place-analysis-results` 채널은 절대 건드리지 않는다.** 마커로 한 번만,
+  실패하면 다음 실행에서 다시 시도.
+- **테스트**: 모바일 658건(레거시 정리 8건·세션 상한 1건 추가), handoff-config 12, 네이티브 24,
+  `tsc --noEmit`, `expo export --platform ios` 통과. 운영 배포·TestFlight 는 GitHub Actions
+  결제 한도 문제로 이번에 시작하지 못했다(별도 보고).
+
 # 2026-12-08 인수인계 (UI·오류 전수 점검 24건)
 
 서우 님 요청("유아이랑 오류가 엄청 많은거같아 50개 오류 뽑아서 검토하고 수정해")으로

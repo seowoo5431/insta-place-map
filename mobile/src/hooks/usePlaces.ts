@@ -164,14 +164,17 @@ export function usePlaces(api: ApiClient, filter: PlaceFilter, revision: number,
   const nextOffset = current?.nextOffset ?? null;
   const reload = useCallback(() => { void load(0); }, [load]);
   const loadMore = useCallback(() => { if (nextOffset !== null) void load(nextOffset); }, [load, nextOffset]);
-  return {
-    places: current?.places ?? EMPTY_PLACES,
-    loading: enabled && (current?.loading ?? true),
-    error: current?.error ?? null,
-    reload, loadMore,
-    hasMore: nextOffset !== null,
-    loadingMore: current?.loadingMore ?? false,
-    moreError: current?.moreError ?? null,
-    matched: current?.matched ?? null,
-  };
+  const places = current?.places ?? EMPTY_PLACES;
+  const loading = enabled && (current?.loading ?? true);
+  const error = current?.error ?? null;
+  const hasMore = nextOffset !== null;
+  const loadingMore = current?.loadingMore ?? false;
+  const moreError = current?.moreError ?? null;
+  const matched = current?.matched ?? null;
+  // App 이 이 값을 그대로 HomeScreen 에 넘긴다. 매 렌더마다 새 객체를 만들면 화면이
+  // `memo`여도 항상 다시 그려지므로, 값이 실제로 바뀔 때만 새 객체를 만든다(2026-12-08).
+  return useMemo(
+    () => ({ places, loading, error, reload, loadMore, hasMore, loadingMore, moreError, matched }),
+    [places, loading, error, reload, loadMore, hasMore, loadingMore, moreError, matched],
+  );
 }

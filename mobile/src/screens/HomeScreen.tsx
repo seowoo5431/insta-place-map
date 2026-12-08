@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type Dispatch, type SetStateAction } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type Dispatch, type SetStateAction } from 'react';
 import {
   ActivityIndicator,
   Animated,
@@ -142,7 +142,7 @@ const CATEGORY_FILTERS: { key: Category; label: string }[] = [
   { key: '기타', label: '기타' },
 ];
 
-export function HomeScreen({
+function HomeScreenView({
   api,
   meta,
   revision,
@@ -334,9 +334,12 @@ export function HomeScreen({
     return () => { active = false; };
   }, [sessionOwner]);
 
-  // 이 지역 재검색(#6): 지도가 멈추면 그 영역의 저장 장소 수를 조용히 센다(650ms 디바운스).
+  // 이 지역 재검색(#6): 지도가 멈추면 그 영역의 저장 장소 수를 조용히 센다.
+  // - 디바운스 650ms → 900ms: 손가락을 떼고 지도가 멈춘 뒤 마지막 영역에서 한 번만 묻는다.
+  // - 이 화면이 보이지 않을 때(다른 탭·상세 화면)는 세지 않는다.
+  // - 같은 영역은 `rememberBounds`가 같은 객체를 돌려주므로 다시 부르지 않는다.
   useEffect(() => {
-    if (!mapBounds || bboxFilter || showMapSearch || folderId || !sessionOwner) { setAreaCount(null); return undefined; }
+    if (!mapBounds || bboxFilter || showMapSearch || folderId || !sessionOwner || !active) { setAreaCount(null); return undefined; }
     const controller = new AbortController();
     const timer = setTimeout(() => {
       void api.countPlacesInBounds(mapBounds, { signal: controller.signal })
@@ -344,9 +347,9 @@ export function HomeScreen({
           if (!controller.signal.aborted) setAreaCount({ matched: result.matched, region: result.region_label });
         })
         .catch(() => undefined);
-    }, 650);
+    }, 900);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [api, bboxFilter, folderId, mapBounds, sessionOwner, showMapSearch]);
+  }, [active, api, bboxFilter, folderId, mapBounds, sessionOwner, showMapSearch]);
 
   // 마지막 화면 상태 복원(#16): 저장본이 늦게 도착하면 한 번만 화면 값에 적용한다.
   const appliedInitialView = useRef(false);
@@ -846,7 +849,13 @@ export function HomeScreen({
   const focusedOutsideList = preview && !deletedPlaceIds.has(preview.id) && focusedPreviewId.current === preview.id && !places.some((place) => place.id === preview.id) ? preview : null;
   const pinned = useMemo(() => (focusedOutsideList ? [...places, focusedOutsideList] : places).filter((place) => place.has_coords), [focusedOutsideList, places]);
   const unpinned = places.filter((place) => !place.has_coords);
-  const total = meta?.stats.total ?? places.length;
+  // 전체 장소 수: 필터 없이 목록을 끝까지 받아 왔으면(200곳 한도 안) 받아 온 수가 정확하다.
+  // 저장·삭제 뒤 App 이 `/api/meta`를 다시 부르지 않아도 숫자가 바로 맞는다(2026-12-08).
+  const filteredView = Boolean(
+    searchText || status || category || tag || regionFilter || subCategoryFilter
+    || priceFilter || openNow || bboxFilter || folderId,
+  );
+  const total = filteredView || hasMore ? (meta?.stats.total ?? places.length) : places.length;
   const expanded = sheetShowsList(sheet);
   const minimal = sheetIsMinimal(sheet);
 
@@ -1922,6 +1931,16 @@ export function HomeScreen({
     </View>
   );
 }
+
+/**
+ * 지도·목록 화면.
+ *
+ * App 은 스낵바·탭 전환·핀 선택 때마다 다시 그려진다. 예전에는 이 화면이 `memo`가 아니어서
+ * 그때마다 지도 핀과 목록이 통째로 재렌더됐다(핀 탭 반응이 무거워지는 원인).
+ * App 이 넘기는 함수는 `useCallback`으로 고정했고, `basePlaces`도 `usePlaces`가 같은 객체를
+ * 돌려주므로 실제로 바뀐 값이 있을 때만 다시 그린다(2026-12-08).
+ */
+export const HomeScreen = memo(HomeScreenView);
 
 function PeekPlaceImage({ place, baseUrl }: { place: Place; baseUrl: string }) {
   const colors = useThemeColors();

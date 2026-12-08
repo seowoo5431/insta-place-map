@@ -3,8 +3,15 @@ import type { ApiClient } from '../api/client';
 import type { MeResponse } from '../api/types';
 import type { AuthStorage, StoredSession } from './authStorage';
 
-/** `/me` 확인이 콜드 스타트에 막혀도 앱 시작을 붙잡지 않는 상한. */
-export const DEFAULT_SESSION_VERIFICATION_TIMEOUT_MS = 2_000;
+/**
+ * `/me` 확인이 콜드 스타트·모바일 네트워크 변동에 막혀도 앱 시작을 붙잡지 않는 상한.
+ *
+ * 2026-12-08 이전에는 2초였다. 당시 실서버 `/api/auth/me`가 4.4초라 **매 실행마다** 2초에
+ * 요청을 끊고 "서버 확인이 지연돼…" 안내를 띄웠다(끊은 요청도 서버에서는 계속 돌아
+ * 뒤따르는 목록 요청과 자원을 다퉜다). 서버가 빨라졌지만(진단 후 측정 0.2~0.6초대)
+ * 지하철·LTE 전환처럼 네트워크가 흔들릴 때 불필요한 안내가 뜨지 않게 8초로 둔다.
+ */
+export const DEFAULT_SESSION_VERIFICATION_TIMEOUT_MS = 8_000;
 
 /**
  * 복원을 시작한 화면/인증 세대가 아직 유효한지 확인한다.
@@ -14,7 +21,7 @@ export const DEFAULT_SESSION_VERIFICATION_TIMEOUT_MS = 2_000;
  */
 export interface RestoreSessionOptions {
   isCurrent?: () => boolean;
-  /** `/api/auth/me` 확인의 최대 대기 시간. 기본 2초. */
+  /** `/api/auth/me` 확인의 최대 대기 시간. 기본 8초. */
   verificationTimeoutMs?: number;
 }
 

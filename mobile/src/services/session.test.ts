@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { createApiClient, type FetchLike, type HttpResponseLike, type RequestInitLike } from '../api/client';
 import { AUTH_SESSION_KEY, createAuthStorage, createMemorySecureStore } from './authStorage';
-import { restoreSession } from './session';
+import { DEFAULT_SESSION_VERIFICATION_TIMEOUT_MS, restoreSession } from './session';
 
 const USER = {
   id: 'u_1',
@@ -185,4 +185,11 @@ test('복원: 제한 시간보다 먼저 확정된 401은 캐시 로그인이 �
   assert.equal(result.status, 'anonymous');
   assert.equal(result.cleared, true);
   assert.equal(result.timedOut, false);
+});
+
+
+test('기본 세션 확인 상한은 8초 — 서버가 조금 느려도 매번 지연 안내를 띄우지 않는다', () => {
+  // 2026-12-08 이전에는 2초였고, 실서버 /api/auth/me(4.4초)가 매 실행마다 끊겼다.
+  assert.ok(DEFAULT_SESSION_VERIFICATION_TIMEOUT_MS >= 8_000);
+  assert.ok(DEFAULT_SESSION_VERIFICATION_TIMEOUT_MS <= 10_000);
 });

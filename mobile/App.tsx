@@ -83,11 +83,20 @@ import { hasSeenOnboarding, markOnboardingSeen } from './src/services/onboarding
 import { getViewerKey } from './src/services/viewerKey';
 import { hasUnreadAnalysisResult } from './src/services/analysisQueue';
 import { preventNativeSplashAutoHide } from './src/services/splashScreen';
+import { runLegacyCleanupOnce } from './src/services/legacyCleanupNative';
 
 // 네이티브 스플래시(흰 바탕 + 땅콩)를 JS 첫 화면(SplashIntro)이 그려질 때까지 붙잡아 둔다.
 preventNativeSplashAutoHide();
 
 type Tab = 'home' | 'saved';
+
+/** 홈이 `onFiltersChange`로 돌려주는 마지막 화면 상태(기기에 저장). */
+type HomeFilters = {
+  status: SavedViewState['status'];
+  category: SavedViewState['category'];
+  tag: string | null;
+  sort: SavedViewState['sort'];
+};
 
 /** 앱 시작 → 세션 복원 → (로그인 화면 | 탭 화면) (issue #4). */
 type AuthState =
@@ -104,7 +113,7 @@ function Root() {
   const [introDone, setIntroDone] = useState(false);
   const startupCurrent = useRef(true);
   const sessionOwner = auth.status === 'signedIn' ? auth.session.user.id : null;
-  const { meta, reload: reloadMeta } = useMeta(api, sessionOwner);
+  const { meta } = useMeta(api, sessionOwner);
   const [publicAuth, setPublicAuth] = useState<PublicAuthConfig | null>(null);
   const isAnonymous = auth.status === 'anonymous';
   useEffect(() => {
@@ -123,7 +132,9 @@ function Root() {
   const viewRestored = useRef<string | null>(null);
   const [revision, setRevision] = useState(0);
   const basePlaces = usePlaces(api, { tag: null, status: null, category: null, q: '' }, revision, Boolean(sessionOwner), sessionOwner);
-  useEffect(() => { if (revision > 0) reloadMeta(); }, [revision, reloadMeta]);
+  // 2026-12-08: 저장·삭제마다 `/api/meta`를 통째로 다시 받지 않는다. meta 는 태그·카테고리·
+  // 상태 목록처럼 하루 단위로만 바뀌고, 장소 수는 홈이 목록에서 바로 계산한다(아래 total).
+  // 예전에는 저장할 때마다 목록·사진·폴더 다음에 meta(원격 DB 접속 2회)까지 연달아 불렀다.
   const [deletedPlaceIds, setDeletedPlaceIds] = useState<ReadonlySet<string>>(() => new Set());
   const [selected, setSelected] = useState<Place | null>(null);
   const [mapFocusId, setMapFocusId] = useState<string | null>(null);
@@ -265,6 +276,12 @@ function Root() {
     [googleId, pendingOAuth],
   );
 
+  // 예전 버전(2026-12-07 단순화 이전)에서 켜 둔 근처 감시·스마트 알림만 첫 실행에서 정리한다.
+  // 지금 쓰는 분석 결과 알림·채널과 지도 '내 위치' 권한은 건드리지 않는다(services/legacyCleanup.ts).
+  useEffect(() => {
+    void runLegacyCleanupOnce();
+  }, []);
+
   // 공유 핀 좋아요는 계정 없이도 구분해야 해서, 기기 키를 한 번만 만들어 둔다.
   useEffect(() => {
     let cancelled = false;
@@ -352,7 +369,9 @@ function Root() {
       startupCurrent.current = false;
       api.setAccessToken(null);
       finish({ status: 'anonymous' });
-    }, 2500);
+      // 세션 확인 자체가 8초에서 끊기므로(services/session.ts) 이 폴백은 그보다 여유를 둔다.
+      // 2.5초였을 때는 서버가 조금만 느려도 저장된 로그인을 버리고 로그아웃 화면을 띄웠다.
+    }, 10_000);
     void restoreSession(api, storage, { isCurrent: () => !cancelled && !settled && startupCurrent.current })
       .then((result) => {
         clearTimeout(fallbackTimer);
@@ -999,10 +1018,10 @@ function Root() {
     setPasteOpen(true);
   }, [clearPasteInput, share]);
 
-  const openAdd = (searchQuery: string | null = null) => {
+  const openAdd = useCallback((searchQuery: string | null = null) => {
     setAddSearchQuery(searchQuery);
     setPasteOpen(true);
-  };
+  }, []);
 
   const handlePasted = useCallback(
     (input: { url: string; text: string }) => {
@@ -1224,7 +1243,38 @@ function Root() {
     </EdgeSwipeBack>
   ) : null;
 
-  const renderHome = (inSaved: boolean, visible: boolean) => (
+  // 저장 탭·지도 탭 각각의 HomeScreen 에 넘기는 함수는 한 번만 만들어 재사용한다.
+  // (인라인 화살표를 넘기면 HomeScreen 이 memo 여도 매 렌더마다 새 props 로 다시 그린다.)
+  const handleStartLink = useCallback(() => openAdd(null), [openAdd]);
+  const handleShareMap = useCallback(() => setShareMapOpen(true), []);
+  const handleOpenFolders = useCallback(() => setFoldersOpen(true), []);
+  const { refreshResults } = share;
+  const handleOpenAnalysis = useCallback(() => {
+    setAnalysisInboxOpen(true);
+    void refreshResults();
+  }, [refreshResults]);
+  const handleRememberCamera = useCallback((camera: Camera) => {
+    mapCamera.current = camera;
+    persistViewState({ camera });
+  }, [persistViewState]);
+  const handleFocusHandled = useCallback(() => {
+    setMapFocusId(null);
+    setMapFocusPlace(null);
+  }, []);
+  const handleMapPlaceSaved = useCallback(() => setRevision((value) => value + 1), []);
+  const handleFiltersChange = useCallback((filters: HomeFilters) => {
+    filtersRef.current = filters;
+    persistViewState();
+  }, [persistViewState]);
+  const handleShowPlaceOnMapHome = useCallback((place: Place) => {
+    showSavedOnMap(place);
+  }, [showSavedOnMap]);
+  const handleShowPlaceOnMapSaved = useCallback((place: Place) => {
+    setMapFolderId(savedFolderId);
+    showSavedOnMap(place);
+  }, [savedFolderId, showSavedOnMap]);
+
+  const homeScreen = (inSaved: boolean, visible: boolean) => (
     <HomeScreen
       api={api}
       meta={meta}
@@ -1235,32 +1285,26 @@ function Root() {
       active={visible && !selected && !share.isActive}
       onSelectPlace={setSelected}
       onSearchToAdd={openAdd}
-      onStartLink={() => openAdd(null)}
-      onShareMap={() => setShareMapOpen(true)}
-      onOpenFolders={() => setFoldersOpen(true)}
+      onStartLink={handleStartLink}
+      onShareMap={handleShareMap}
+      onOpenFolders={handleOpenFolders}
       onOpenPlaceFolders={setFolderPlace}
       focusPlaceId={inSaved ? null : mapFocusId}
       focusPlace={inSaved ? null : mapFocusPlace}
       rememberedCamera={inSaved ? undefined : mapCamera.current}
-      onRememberCamera={(camera) => { mapCamera.current = camera; persistViewState({ camera }); }}
-      onFocusHandled={() => { setMapFocusId(null); setMapFocusPlace(null); }}
+      onRememberCamera={handleRememberCamera}
+      onFocusHandled={handleFocusHandled}
       startInSaved={inSaved}
       folderId={inSaved ? savedFolderId : mapFolderId}
       onFolderChange={inSaved ? setSavedFolderId : setMapFolderId}
       savedFolderOpen={savedFolderOpen}
       onSavedFolderOpenChange={setSavedFolderOpen}
       analysisResultCount={analysisResultCount}
-      onOpenAnalysis={() => { setAnalysisInboxOpen(true); void share.refreshResults(); }}
-      onShowPlaceOnMap={(place) => {
-        if (inSaved) setMapFolderId(savedFolderId);
-        showSavedOnMap(place);
-      }}
-      onMapPlaceSaved={() => setRevision((value) => value + 1)}
+      onOpenAnalysis={handleOpenAnalysis}
+      onShowPlaceOnMap={inSaved ? handleShowPlaceOnMapSaved : handleShowPlaceOnMapHome}
+      onMapPlaceSaved={handleMapPlaceSaved}
       initialFilters={initialFilters}
-      onFiltersChange={(filters) => {
-        filtersRef.current = filters;
-        persistViewState();
-      }}
+      onFiltersChange={handleFiltersChange}
     />
   );
 
@@ -1276,13 +1320,13 @@ function Root() {
         pointerEvents={showTabs && tab === 'home' ? 'auto' : 'none'}
         accessibilityElementsHidden={!showTabs || tab !== 'home'}
         importantForAccessibility={showTabs && tab === 'home' ? 'auto' : 'no-hide-descendants'}>
-        {renderHome(false, showTabs && tab === 'home')}
+        {homeScreen(false, showTabs && tab === 'home')}
       </View>
       {savedTabVisited || tab === 'saved' ? (
         <View style={[styles.tabContent, (!showTabs || tab !== 'saved') && styles.hiddenScreen]}
           accessibilityElementsHidden={!showTabs || tab !== 'saved'}
           importantForAccessibility={showTabs && tab === 'saved' ? 'auto' : 'no-hide-descendants'}>
-          {renderHome(true, showTabs && tab === 'saved')}
+          {homeScreen(true, showTabs && tab === 'saved')}
         </View>
       ) : null}
       {sharedPlaceSlug ? (

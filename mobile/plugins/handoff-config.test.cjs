@@ -67,9 +67,14 @@ test('위치 권한은 사용 중(When In Use)만 쓰고 Always 문구를 남기
   assert.equal(plist.NSFaceIDUsageDescription, undefined);
 });
 
-test('Android 는 배경 위치 권한을 요구하지 않는다', () => {
-  const permissions = load().android.permissions;
+test('Android 는 배경 위치 권한을 요구하지 않고, 요청돼도 막는다', () => {
+  const android = load().android;
+  const permissions = android.permissions;
   assert.ok(permissions.includes('ACCESS_FINE_LOCATION'));
+  assert.ok(permissions.includes('ACCESS_COARSE_LOCATION'));
   assert.ok(permissions.includes('POST_NOTIFICATIONS'));
+  // 선언하지 않고,
   assert.equal(permissions.includes('ACCESS_BACKGROUND_LOCATION'), false);
+  // 라이브러리가 넣으려 해도 blockedPermissions 가 APK 에서 빼도록 한다.
+  assert.ok(android.blockedPermissions.includes('android.permission.ACCESS_BACKGROUND_LOCATION'));
 });

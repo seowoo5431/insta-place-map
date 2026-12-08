@@ -176,6 +176,9 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     ],
     blockedPermissions: [
       'android.permission.RECORD_AUDIO',
+      // 배경 위치는 쓰지 않는다(지도 '내 위치'는 사용 중 권한). 라이브러리가 요청해도 APK 에
+      // 들어가지 않게 막아, 매니페스트에 ACCESS_BACKGROUND_LOCATION 이 남지 않도록 한다.
+      'android.permission.ACCESS_BACKGROUND_LOCATION',
       // 앱에 '다른 앱 위에 표시' 기능이 없다. Expo 기본 템플릿이 넣는 민감 권한이라 뺀다(4차 점검 #3).
       'android.permission.SYSTEM_ALERT_WINDOW',
     ],
