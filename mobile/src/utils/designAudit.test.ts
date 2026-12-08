@@ -36,21 +36,32 @@ test('앱 안 화면에는 캐릭터를 그리지 않는다(스플래시 전용)
   assert.equal(existsSync(path.join(SRC, 'components', 'PeanutSavedMotion.tsx')), false);
 });
 
-test('캐릭터 그림은 스플래시 한 곳에서만 참조한다', () => {
-  const referencing = sources().filter((file) => readFileSync(file, 'utf8').includes('SPLASH_CHARACTER'));
+test('캐릭터 그림은 한 곳(PeanutImage)만 들고 있고, 그리는 곳은 첫 화면과 로그인 히어로뿐이다', () => {
+  const owning = sources().filter((file) => /assets\/peanut-character\.png/.test(readFileSync(file, 'utf8')));
+  assert.deepEqual(owning.map((file) => path.relative(SRC, file)), ['components/PeanutImage.tsx']);
+  const drawing = sources().filter((file) => /from '\.\.?\/(components\/)?PeanutImage'/.test(readFileSync(file, 'utf8')));
   assert.deepEqual(
-    referencing.map((file) => path.relative(SRC, file)).sort(),
-    ['components/splash/SplashIntro.tsx', 'components/splash/peanutSplashArt.ts'],
+    drawing.map((file) => path.relative(SRC, file)).sort(),
+    ['components/splash/SplashIntro.tsx', 'screens/LoginScreen.tsx'],
   );
 });
 
-test('앱 아이콘은 그대로 두고, 네이티브 스플래시만 새로 붙인다', async () => {
+test('앱 아이콘은 1안 그림으로, 네이티브 스플래시는 같은 노란 바탕이다', async () => {
   const config = readFileSync(path.join(MOBILE, 'app.config.ts'), 'utf8');
   assert.match(config, /icon: '\.\/assets\/icon\.png'/);
   assert.equal(existsSync(path.join(MOBILE, 'assets', 'icon.png')), true, '앱 아이콘이 사라졌다');
+  assert.equal(existsSync(path.join(MOBILE, 'assets', 'adaptive-icon.png')), true, '안드로이드 아이콘이 사라졌다');
+  assert.equal(existsSync(path.join(MOBILE, 'assets', 'peanut-character.png')), true, '캐릭터 그림이 없다');
   assert.match(config, /'expo-splash-screen'/);
   assert.match(config, /image: '\.\/assets\/splash-icon\.png'/);
-  assert.match(config, /backgroundColor: '#FFFFFF'/);
+  // 첫 프레임이 어긋나지 않도록 네이티브 스플래시와 JS 스플래시가 같은 바탕색·같은 원 크기를 쓴다.
+  const art = readFileSync(path.join(SRC, 'components', 'splash', 'peanutSplashArt.ts'), 'utf8');
+  const background = /SPLASH_BACKGROUND = '(#[0-9A-Fa-f]{6})'/.exec(art)?.[1] ?? '';
+  const circle = /SPLASH_CIRCLE_SIZE = (\d+)/.exec(art)?.[1] ?? '';
+  assert.ok(background, 'JS 스플래시 바탕색이 없다');
+  assert.ok(circle, 'JS 스플래시 원 크기가 없다');
+  assert.ok(config.includes(`backgroundColor: '${background}'`), '네이티브 스플래시 바탕색이 JS와 다르다');
+  assert.match(config, new RegExp(`imageWidth: ${circle},`));
   assert.equal(existsSync(path.join(MOBILE, 'assets', 'splash-icon.png')), true, '스플래시 그림이 없다');
 });
 

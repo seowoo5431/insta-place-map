@@ -1,15 +1,18 @@
-import {  useCallback, useEffect, useState, useMemo } from 'react';
-import { ActivityIndicator, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { useCallback, useEffect, useState, useMemo, useRef } from 'react';
+import { ActivityIndicator, Animated, Easing, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../components/AppText';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { AuthProviders } from '../api/types';
 import { LegalLinks } from '../components/LegalLinks';
-import { PeanutLottie } from '../components/PeanutLottie';
+import { PeanutImage } from '../components/PeanutImage';
 import { PressableScale } from '../components/PressableScale';
+import { useMotionSettings } from '../hooks/useMotionSettings';
 import type { AppleSignInAdapter, GoogleSignInAdapter, OAuthSignInAdapter } from '../services/authProviders';
 import { GOOGLE_UNAVAILABLE_MESSAGE } from '../services/authProviders';
+import { LOGIN_BADGE, LOGIN_HERO_PADDING_TOP, LOGIN_PEANUT_HEIGHT, LOGIN_TAGLINE, SPLASH_TITLE } from '../components/splash/peanutSplashArt';
+import { loginRevealTotalMs, revealWindow } from '../components/splash/splashTiming';
 import { radius, spacing, typography } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
@@ -20,6 +23,15 @@ const brand = {
   naver: '#03C75A',
   apple: '#191F28',
 } as const;
+
+/**
+ * 첫 화면 인트로(스플래시)와 로그인 화면의 이음새.
+ *
+ * - `playing`: 인트로가 화면을 덮고 있다. 로그인 화면은 내용을 숨긴 채 기다린다.
+ * - `revealing`: 땅콩이가 히어로 자리로 내려앉기 시작했다. 배지·제목·버튼이 시차를 두고 뜬다.
+ * - `landed`: 인트로가 끝났다(또는 인트로 없이 바로 연 화면). 모든 내용을 그대로 보여 준다.
+ */
+export type LoginIntroPhase = 'playing' | 'revealing' | 'landed';
 
 export interface LoginScreenProps {
   /** 각 로그인 시도. 성공하면 `null`, 실패하면 화면에 보여 줄 메시지. */
@@ -38,6 +50,8 @@ export interface LoginScreenProps {
   providers?: AuthProviders | null;
   /** 만료·삭제 안내처럼 위쪽에 한 줄로 보여 줄 문장. */
   notice?: string | null;
+  /** 첫 화면 인트로의 진행 상태(기본 `landed` — 인트로 없이 바로 열 때). */
+  introPhase?: LoginIntroPhase;
   /**
    * `link`: 이미 게스트로 쓰던 사람이 로그인해 저장한 장소를 이어가는 화면.
    * 둘러보기 버튼을 숨기고, 닫기(X)와 이어가기 문구를 쓴다.
@@ -70,10 +84,13 @@ function ProviderMark({ provider }: { provider: 'kakao' | 'naver' | 'apple' | 'g
 }
 
 /**
- * 로그인 화면 (issue #4 · 4종 소셜 로그인 · 2026-12-06 비주얼 v2).
+ * 로그인 화면 (issue #4 · 4종 소셜 로그인 · 2026-12-08 비주얼 v3).
  *
  * 10~30대 한국 사용자에게 익숙한 **화이트 미니멀 + 브랜드 컬러 필 버튼** 구성이다.
- * 히어로에는 땅콩 Lottie 가 작게 살아 움직이고, 한 줄 카피가 무엇을 해 주는 앱인지 말한다.
+ * 맨 위에는 1안 땅콩이가 앉아 있고, 그 아래로 배지(`인스타 맛집 내 지도`) → `땅콩` →
+ * 한 줄 설명이 이어진다. 첫 실행에서는 이 화면이 **스플래시에서 이어지는 장면**이라
+ * (`introPhase`) 배지·제목·버튼이 시차를 두고 떠오른다 — 인트로가 땅콩이를 이 자리에
+ * 내려놓으면 그 자리에서 나머지가 나타난다.
  *
  * - **카카오**: `pinmap://auth/kakao` 딥링크로 인가 코드를 받아 서버가 카카오 API 로 검증.
  * - **네이버**: `pinmap://auth/naver` 딥링크로 인가 코드를 받아 서버가 네이버 API 로 검증.
@@ -101,6 +118,7 @@ export function LoginScreen({
   google = null,
   providers = null,
   notice = null,
+  introPhase = 'landed',
   mode = 'signIn',
   onClose,
 }: LoginScreenProps) {
@@ -109,12 +127,58 @@ export function LoginScreen({
   const linking = mode === 'link';
   const startWord = linking ? '이어가기' : '시작하기';
   const insets = useSafeAreaInsets();
+  const { animated } = useMotionSettings();
   const [busy, setBusy] = useState<Busy>(null);
   const [error, setError] = useState<string | null>(null);
   const [kakaoAvailable, setKakaoAvailable] = useState(false);
   const [naverAvailable, setNaverAvailable] = useState(false);
   const [appleAvailable, setAppleAvailable] = useState(Platform.OS === 'ios');
   const [googleAvailable, setGoogleAvailable] = useState(false);
+
+  // 첫 화면 인트로와 이어지는 등장: 0 → 1 마스터 시계 하나로 요소마다 시차를 만든다.
+  const revealClock = useRef(new Animated.Value(introPhase === 'landed' ? 1 : 0)).current;
+
+  useEffect(() => {
+    if (introPhase === 'landed') {
+      revealClock.setValue(1);
+      return undefined;
+    }
+    if (introPhase !== 'revealing') return undefined;
+    if (!animated) {
+      revealClock.setValue(1);
+      return undefined;
+    }
+    const run = Animated.timing(revealClock, {
+      toValue: 1,
+      duration: loginRevealTotalMs(),
+      easing: Easing.linear,
+      useNativeDriver: true,
+    });
+    run.start();
+    return () => run.stop();
+  }, [animated, introPhase, revealClock]);
+
+  const reveal = useMemo(() => {
+    const step = (index: number) => {
+      const [start, end] = revealWindow(index);
+      return {
+        opacity: revealClock.interpolate({ inputRange: [start, end], outputRange: [0, 1], extrapolate: 'clamp' }),
+        transform: [
+          { translateY: revealClock.interpolate({ inputRange: [start, end], outputRange: [12, 0], extrapolate: 'clamp' }) },
+        ],
+      } as const;
+    };
+    return {
+      badge: step(0),
+      title: step(1),
+      subtitle: step(2),
+      kakao: step(3),
+      naver: step(4),
+      apple: step(5),
+      google: step(6),
+      guest: step(7),
+    };
+  }, [revealClock]);
 
   // 서버에 키가 설정되지 않았으면(providers가 false) 앱에 client id가 있어도 안내로 끝낸다.
   useEffect(() => {
@@ -191,7 +255,7 @@ export function LoginScreen({
   }, [googleAvailable, onGoogle, run]);
 
   return (
-    <View style={[styles.screen, { paddingTop: insets.top + spacing.lg }]}>
+    <View style={[styles.screen, { paddingTop: insets.top + LOGIN_HERO_PADDING_TOP }]}>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         {linking && onClose ? (
           <View style={styles.linkHeader}>
@@ -201,19 +265,27 @@ export function LoginScreen({
           </View>
         ) : null}
 
-        <View style={[styles.hero, linking ? styles.heroCompact : null]}>
-          <PeanutLottie
-            size={linking ? 84 : 112}
-            fallback={<View style={{ width: linking ? 84 : 112, height: linking ? 84 : 112 }} />}
-            accessibilityLabel="땅콩 캐릭터"
-          />
-          <Text accessibilityRole="header" style={styles.title}>{linking ? '내 장소 이어가기' : '땅콩'}</Text>
+        <View style={styles.hero}>
+          <View style={[styles.peanutSlot, linking ? styles.peanutSlotCompact : null]}>
+            {/* 첫 실행에서는 땅콩이가 스플래시에서 이 자리로 내려앉으므로, 인트로가 끝난 뒤에 그린다. */}
+            {linking || introPhase === 'landed' ? (
+              <PeanutImage height={linking ? 84 : LOGIN_PEANUT_HEIGHT} accessibilityLabel="땅콩 캐릭터" />
+            ) : null}
+          </View>
           {linking ? (
-            <Text style={styles.linkHint}>게스트로 담은 장소·폴더·사진이 로그인 계정으로 그대로 옮겨져요.</Text>
+            <>
+              <Text accessibilityRole="header" style={styles.title}>내 장소 이어가기</Text>
+              <Text style={styles.linkHint}>게스트로 담은 장소·폴더·사진이 로그인 계정으로 그대로 옮겨져요.</Text>
+            </>
           ) : (
             <>
-              <Text style={styles.tagline}>보고 지나친 맛집, 링크 한 번에 내 지도로</Text>
-              <Text style={styles.subline}>인스타·유튜브에서 본 곳, 까먹기 전에 1초 만에 쏙</Text>
+              <Animated.View style={[styles.badge, reveal.badge]}>
+                <Text style={styles.badgeText}>{LOGIN_BADGE}</Text>
+              </Animated.View>
+              <Animated.Text accessibilityRole="header" style={[styles.title, reveal.title]}>
+                {SPLASH_TITLE}
+              </Animated.Text>
+              <Animated.Text style={[styles.tagline, reveal.subtitle]}>{LOGIN_TAGLINE}</Animated.Text>
             </>
           )}
         </View>
@@ -225,80 +297,91 @@ export function LoginScreen({
           </View>
         ) : null}
 
+        {/* 설명과 버튼 사이를 띄워 버튼을 엄지 닿는 아래쪽에 둔다(갈 곳이 분명한 화면). */}
+        <View style={styles.spacer} />
+
         <View style={styles.actions}>
-          {kakaoAvailable ? <PressableScale
-            accessibilityRole="button"
-            accessibilityLabel="카카오로 시작하기"
-            accessibilityState={{ busy: busy === 'kakao', disabled: busy !== null }}
-            disabled={busy !== null}
-            onPress={pressKakao}
-            style={[styles.kakaoButton, busy ? styles.inactive : null]}
-          >
-            {busy === 'kakao' ? (
-              <ActivityIndicator size="small" color={colors.ink} />
-            ) : (
-              <>
-                <ProviderMark provider="kakao" />
-                <Text style={styles.kakaoText}>{`카카오로 ${startWord}`}</Text>
-              </>
-            )}
-          </PressableScale> : null}
-
-          {naverAvailable ? <PressableScale
-            accessibilityRole="button"
-            accessibilityLabel="네이버로 시작하기"
-            accessibilityState={{ busy: busy === 'naver', disabled: busy !== null }}
-            disabled={busy !== null}
-            onPress={pressNaver}
-            style={[styles.naverButton, busy ? styles.inactive : null]}
-          >
-            {busy === 'naver' ? (
-              <ActivityIndicator size="small" color={colors.white} />
-            ) : (
-              <>
-                <ProviderMark provider="naver" />
-                <Text style={styles.naverText}>{`네이버로 ${startWord}`}</Text>
-              </>
-            )}
-          </PressableScale> : null}
-
-          {appleAvailable ? (
+          {kakaoAvailable ? <Animated.View style={reveal.kakao}>
             <PressableScale
               accessibilityRole="button"
-              accessibilityLabel="Apple로 로그인"
-              accessibilityState={{ busy: busy === 'apple', disabled: busy !== null }}
+              accessibilityLabel="카카오로 시작하기"
+              accessibilityState={{ busy: busy === 'kakao', disabled: busy !== null }}
               disabled={busy !== null}
-              onPress={() => void run('apple', onApple)}
-              style={[styles.appleButton, busy ? styles.inactive : null]}
+              onPress={pressKakao}
+              style={[styles.kakaoButton, busy ? styles.inactive : null]}
             >
-              {busy === 'apple' ? (
-                <ActivityIndicator size="small" color={colors.white} />
+              {busy === 'kakao' ? (
+                <ActivityIndicator size="small" color={colors.ink} />
               ) : (
                 <>
-                  <ProviderMark provider="apple" />
-                  <Text style={styles.appleText}>{linking ? 'Apple로 이어가기' : 'Apple로 로그인'}</Text>
+                  <ProviderMark provider="kakao" />
+                  <Text style={styles.kakaoText}>{`카카오로 ${startWord}`}</Text>
                 </>
               )}
             </PressableScale>
+          </Animated.View> : null}
+
+          {naverAvailable ? <Animated.View style={reveal.naver}>
+            <PressableScale
+              accessibilityRole="button"
+              accessibilityLabel="네이버로 시작하기"
+              accessibilityState={{ busy: busy === 'naver', disabled: busy !== null }}
+              disabled={busy !== null}
+              onPress={pressNaver}
+              style={[styles.naverButton, busy ? styles.inactive : null]}
+            >
+              {busy === 'naver' ? (
+                <ActivityIndicator size="small" color={colors.white} />
+              ) : (
+                <>
+                  <ProviderMark provider="naver" />
+                  <Text style={styles.naverText}>{`네이버로 ${startWord}`}</Text>
+                </>
+              )}
+            </PressableScale>
+          </Animated.View> : null}
+
+          {appleAvailable ? (
+            <Animated.View style={reveal.apple}>
+              <PressableScale
+                accessibilityRole="button"
+                accessibilityLabel="Apple로 로그인"
+                accessibilityState={{ busy: busy === 'apple', disabled: busy !== null }}
+                disabled={busy !== null}
+                onPress={() => void run('apple', onApple)}
+                style={[styles.appleButton, busy ? styles.inactive : null]}
+              >
+                {busy === 'apple' ? (
+                  <ActivityIndicator size="small" color={colors.white} />
+                ) : (
+                  <>
+                    <ProviderMark provider="apple" />
+                    <Text style={styles.appleText}>{linking ? 'Apple로 이어가기' : 'Apple로 로그인'}</Text>
+                  </>
+                )}
+              </PressableScale>
+            </Animated.View>
           ) : null}
 
-          {googleAvailable ? <PressableScale
-            accessibilityRole="button"
-            accessibilityLabel="Google로 로그인"
-            accessibilityState={{ busy: busy === 'google', disabled: busy !== null }}
-            disabled={busy !== null}
-            onPress={pressGoogle}
-            style={[styles.googleButton, busy ? styles.inactive : null]}
-          >
-            {busy === 'google' ? (
-              <ActivityIndicator size="small" color={colors.ink} />
-            ) : (
-              <>
-                <ProviderMark provider="google" />
-                <Text style={styles.googleText}>{linking ? 'Google로 이어가기' : 'Google로 로그인'}</Text>
-              </>
-            )}
-          </PressableScale> : null}
+          {googleAvailable ? <Animated.View style={reveal.google}>
+            <PressableScale
+              accessibilityRole="button"
+              accessibilityLabel="Google로 로그인"
+              accessibilityState={{ busy: busy === 'google', disabled: busy !== null }}
+              disabled={busy !== null}
+              onPress={pressGoogle}
+              style={[styles.googleButton, busy ? styles.inactive : null]}
+            >
+              {busy === 'google' ? (
+                <ActivityIndicator size="small" color={colors.ink} />
+              ) : (
+                <>
+                  <ProviderMark provider="google" />
+                  <Text style={styles.googleText}>{linking ? 'Google로 이어가기' : 'Google로 로그인'}</Text>
+                </>
+              )}
+            </PressableScale>
+          </Animated.View> : null}
         </View>
 
         {error ? (
@@ -308,31 +391,26 @@ export function LoginScreen({
         ) : null}
 
         {!linking && onGuest ? (
-          <>
-            <View style={styles.divider} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-              <View style={styles.dividerLine} />
-              <Text style={styles.dividerText}>또는</Text>
-              <View style={styles.dividerLine} />
-            </View>
+          <Animated.View style={reveal.guest}>
             <PressableScale
               accessibilityRole="button"
-              accessibilityLabel="로그인 없이 바로 둘러보기"
+              accessibilityLabel="로그인 없이 둘러보기"
               accessibilityState={{ busy: busy === 'guest', disabled: busy !== null }}
               disabled={busy !== null}
               onPress={() => void run('guest', onGuest)}
-              style={[styles.guestButton, busy ? styles.inactive : null]}
+              style={styles.guestButton}
             >
               {busy === 'guest' ? (
-                <ActivityIndicator size="small" color={colors.ink} />
+                <ActivityIndicator size="small" color={colors.inkSoft} />
               ) : (
                 <>
-                  <Text style={styles.guestText}>로그인 없이 바로 둘러보기</Text>
-                  <Ionicons name="arrow-forward" size={16} color={colors.ink} />
+                  <Text style={styles.guestText}>둘러보기</Text>
+                  <Ionicons name="arrow-forward" size={14} color={colors.inkFaint} />
                 </>
               )}
             </PressableScale>
             <Text style={styles.guestHint}>게스트로도 저장·공유가 모두 돼요. 나중에 로그인하면 그대로 이어져요.</Text>
-          </>
+          </Animated.View>
         ) : null}
 
         <View style={styles.footer}>
@@ -350,28 +428,32 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     flexGrow: 1,
     paddingHorizontal: spacing.xl,
     paddingBottom: spacing.xl,
-    gap: spacing.md,
   },
   linkHeader: { flexDirection: 'row', justifyContent: 'flex-end', paddingTop: spacing.xs },
   closeButton: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
-  hero: { alignItems: 'center', paddingTop: spacing.lg, paddingBottom: spacing.sm, gap: 4 },
-  heroCompact: { paddingTop: spacing.xs },
-  title: { ...typography.display, fontSize: 32, lineHeight: 40, color: colors.ink, letterSpacing: -1.4, marginTop: 2 },
-  tagline: {
-    ...typography.subtitle,
-    color: colors.ink,
-    textAlign: 'center',
-    lineHeight: 23,
-    marginTop: 6,
-    letterSpacing: -0.4,
+  hero: { alignItems: 'center' },
+  peanutSlot: { height: LOGIN_PEANUT_HEIGHT, alignItems: 'center', justifyContent: 'center' },
+  peanutSlotCompact: { height: 84 },
+  badge: {
+    marginTop: spacing.lg,
+    minHeight: 24,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.pill,
+    backgroundColor: colors.peanutSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  subline: { ...typography.small, color: colors.inkFaint, textAlign: 'center', lineHeight: 19, letterSpacing: -0.2 },
+  badgeText: { ...typography.micro, fontSize: 12, fontWeight: '600', color: colors.accent },
+  title: { ...typography.display, fontSize: 32, lineHeight: 40, color: colors.ink, letterSpacing: -1.4, marginTop: spacing.sm },
+  tagline: { ...typography.small, color: colors.inkFaint, textAlign: 'center', lineHeight: 19, letterSpacing: -0.2, marginTop: 2 },
   linkHint: { ...typography.small, color: colors.inkSoft, textAlign: 'center', marginTop: 6, lineHeight: 20 },
-  actions: { gap: spacing.sm, marginTop: spacing.xs },
+  spacer: { flexGrow: 1, minHeight: spacing.xl },
+  actions: { gap: spacing.sm, marginTop: spacing.md },
   notice: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+    marginTop: spacing.md,
     padding: spacing.md,
     borderRadius: radius.md,
     backgroundColor: colors.surfaceMuted,
@@ -432,25 +514,22 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   pressed: { opacity: 0.85 },
   inactive: { opacity: 0.55 },
   errorBox: {
+    marginTop: spacing.sm,
     padding: spacing.md,
     borderRadius: radius.md,
     backgroundColor: colors.dangerSoft,
   },
   errorText: { ...typography.small, color: colors.danger, lineHeight: 18 },
-  divider: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: spacing.xs },
-  dividerLine: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: colors.line },
-  dividerText: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
   guestButton: {
-    minHeight: 50,
-    borderRadius: radius.pill,
-    backgroundColor: colors.surfaceMuted,
+    minHeight: 44,
+    marginTop: spacing.xs,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: spacing.xs,
   },
-  guestText: { ...typography.subtitle, fontSize: 15, color: colors.ink, fontWeight: '600' },
-  guestHint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', textAlign: 'center', lineHeight: 17 },
-  footer: { marginTop: 'auto', alignItems: 'center', gap: 2, paddingTop: spacing.md },
+  guestText: { ...typography.small, color: colors.inkFaint, fontWeight: '500' },
+  guestHint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', textAlign: 'center', lineHeight: 17, marginTop: spacing.xs },
+  footer: { marginTop: spacing.lg, alignItems: 'center', gap: 2, paddingTop: spacing.md },
   footerText: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', textAlign: 'center', lineHeight: 16 },
 });

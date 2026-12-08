@@ -22,6 +22,7 @@ import { PlaceFolderSheet } from './src/components/PlaceFolderSheet';
 import { PressableScale } from './src/components/PressableScale';
 import { ScreenEnter } from './src/components/ScreenEnter';
 import { SplashIntro } from './src/components/splash/SplashIntro';
+import type { LoginIntroPhase } from './src/screens/LoginScreen';
 import { useMeta } from './src/hooks/useMeta';
 import { usePlaces } from './src/hooks/usePlaces';
 import { useShareReceiver } from './src/hooks/useShareReceiver';
@@ -111,6 +112,8 @@ function Root() {
   const [auth, setAuth] = useState<AuthState>({ status: 'booting' });
   // 첫 화면 인트로(브랜드 스플래시)가 끝났는가. 끝나면 화면에서 벗긴다.
   const [introDone, setIntroDone] = useState(false);
+  // 인트로와 로그인 화면의 이음새(playing → revealing → landed).
+  const [introPhase, setIntroPhase] = useState<LoginIntroPhase>('playing');
   const startupCurrent = useRef(true);
   const sessionOwner = auth.status === 'signedIn' ? auth.session.user.id : null;
   const { meta } = useMeta(api, sessionOwner);
@@ -1163,9 +1166,19 @@ function Root() {
     setRevision((value) => value + 1);
   }, [hidePlaceEverywhere]);
 
-  // 인트로는 준비(세션 복원)가 끝나면 최소 인사 시간을 채운 뒤 부드럽게 사라진다.
+  // 인트로는 준비(세션 복원)가 끝나면 최소 인사 시간을 채운 뒤 부드럽게 넘어간다.
+  // - 로그인 상태: 땅콩이가 로그인 히어로 자리로 내려앉고(onMorph) 배지·버튼이 뜬다.
+  // - 이미 로그인: 한 번 톡 튄 뒤 지도로 페이드.
   const splash = introDone ? null : (
-    <SplashIntro leaving={auth.status !== 'booting'} onFinish={() => setIntroDone(true)} />
+    <SplashIntro
+      leaving={auth.status !== 'booting'}
+      destination={auth.status === 'signedIn' ? 'home' : 'login'}
+      onMorph={() => setIntroPhase('revealing')}
+      onFinish={() => {
+        setIntroPhase('landed');
+        setIntroDone(true);
+      }}
+    />
   );
 
   if (auth.status !== 'signedIn') {
@@ -1179,6 +1192,7 @@ function Root() {
             google={google}
             providers={meta?.auth_providers ?? publicAuth?.providers ?? null}
             notice={authNotice}
+            introPhase={introPhase}
             onKakao={handleKakao}
             onNaver={handleNaver}
             onApple={handleApple}

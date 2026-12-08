@@ -1,257 +1,245 @@
 import { useEffect, useRef } from 'react';
-import {
-  Animated,
-  Easing,
-  Image,
-  StyleSheet,
-  Text,
-  View,
-  useWindowDimensions,
-} from 'react-native';
+import { Animated, Easing, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useMotionSettings } from '../../hooks/useMotionSettings';
 import { hideNativeSplash } from '../../services/splashScreen';
-import { colors, spacing, typography } from '../../theme';
-import { PeanutLottie } from '../PeanutLottie';
-import { SPLASH_CHARACTER, SPLASH_TITLE } from './peanutSplashArt';
+import { PeanutImage } from '../PeanutImage';
 import {
-  SPLASH_BREATHE_LIFT,
-  SPLASH_ENTER_OFFSET,
-  SPLASH_ENTER_SCALE,
-  SPLASH_HOP_LIFT,
-  SPLASH_HOP_SCALE,
-  SPLASH_TIMING,
-  splashMinimumDuration,
-} from './splashTiming';
+  LOGIN_PEANUT_HEIGHT,
+  SPLASH_BACKGROUND,
+  SPLASH_CIRCLE_COLOR,
+  SPLASH_CIRCLE_SIZE,
+  SPLASH_PEANUT_HEIGHT,
+  heroPeanutCenterY,
+} from './peanutSplashArt';
+import { SPLASH_TIMING, splashMinimumDuration } from './splashTiming';
 
 /**
  * 앱이 켜질 때의 첫 화면(브랜드 인트로).
  *
- * 카카오뱅크처럼 **순백 바탕 위에서 땅콩이가 아래에서 통통 튀어 오르며 인사하고,
- * 아래에 '땅콩' 타이틀이 따라 나타난다.** 준비가 끝나면 화면 전체가 부드럽게 사라지며
- * 로그인 화면이나 지도로 넘어간다.
+ * **따뜻한 노란 바탕(#FFCF48) 가운데의 옅은 크림 원 위에서 1안 땅콩이가 톡 나타난다.**
+ * 세션 확인이 끝나면 두 갈래로 갈린다.
  *
- * 인사하는 그림은 **Lottie 벡터 애니메이션**(`assets/lottie/peanut-mascot.json`)이 맡는다 —
- * 안에서 가볍게 들썩이고 눈을 깜빡이며 지도 핀이 톡 튀어나온다. Lottie 모듈이 없는 환경
- * (node 테스트·웹 번들)에서는 `splash-peanut.png` 로 조용히 물러선다.
+ * - `login`: 땅콩이가 로그인 화면 맨 위 자리로 작아지며 내려앉고, 그동안 노란 바탕이
+ *   순백으로 바뀐다. 로그인 화면은 이 순간(`onMorph`)부터 배지·제목·버튼을 시차를 두고
+ *   띄운다. 두 화면이 같은 치수(`peanutSplashArt`)를 보므로 내려앉은 자리와 로그인
+ *   히어로의 자리가 정확히 겹친다 — 인트로를 벗길 때 그림이 튀지 않는다.
+ * - `home`: 이미 로그인된 사람은 로그인 화면을 거치지 않는다. 땅콩이가 한 번 톡 튄 뒤
+ *   화면 전체가 부드럽게 사라지며 지도 위로 넘어간다.
  *
- * - 네이티브 스플래시와 같은 그림·같은 자리에 그리므로, 앱이 켜질 때 흰 화면이 번쩍이지 않는다.
- * - 화면 모션을 꺼 두면 그림과 타이틀을 처음부터 정지 상태로 보여 주고, 넘어갈 때만 짧게 사라진다.
- * - 이 인트로는 **장식**이다. 인사가 끝나기 전에 준비가 끝나도 최소 시간만 채우고 넘어간다.
+ * 모든 움직임은 `Animated` + `useNativeDriver`(opacity·transform)로만 만들었다. JS 가
+ * 바쁜 첫 순간에도 60fps 로 흐르고, Lottie 같은 별도 렌더러를 쓰지 않는다.
+ * 화면 모션을 꺼 둔 사용자에게는 인사 없이 같은 그림만 보여 주고 바로 넘긴다.
  */
+export type SplashDestination = 'login' | 'home';
+
 export interface SplashIntroProps {
-  /** 준비가 끝나 화면을 넘길 준비가 되었는가. */
+  /** 세션 확인이 끝나 넘어갈 준비가 되었는가. */
   leaving: boolean;
-  /** 인트로가 완전히 사라진 뒤 호출된다(이때 첫 화면에서 인트로를 벗긴다). */
+  /** 어디로 이어지는 인트로인가. */
+  destination: SplashDestination;
+  /** 땅콩이가 로그인 히어로 자리로 내려앉기 시작하는 순간. */
+  onMorph?: () => void;
+  /** 인트로가 완전히 끝나 화면에서 벗길 수 있는 순간. */
   onFinish: () => void;
 }
 
-export function SplashIntro({ leaving, onFinish }: SplashIntroProps) {
-  const { width } = useWindowDimensions();
+export function SplashIntro({ leaving, destination, onMorph, onFinish }: SplashIntroProps) {
+  const { width, height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const { animated } = useMotionSettings();
-  const enter = useRef(new Animated.Value(0)).current;
+
+  const pop = useRef(new Animated.Value(0)).current;
+  const travel = useRef(new Animated.Value(0)).current;
+  const circleOut = useRef(new Animated.Value(0)).current;
+  const background = useRef(new Animated.Value(0)).current;
   const hop = useRef(new Animated.Value(0)).current;
-  const title = useRef(new Animated.Value(0)).current;
-  const breathe = useRef(new Animated.Value(0)).current;
   const exit = useRef(new Animated.Value(0)).current;
+
   const startedAt = useRef(Date.now());
   const finished = useRef(false);
+  const morphFired = useRef(false);
   const onFinishRef = useRef(onFinish);
+  const onMorphRef = useRef(onMorph);
   onFinishRef.current = onFinish;
+  onMorphRef.current = onMorph;
 
-  // 네이티브 스플래시를 걷고, 같은 그림에서 인사를 시작한다.
+  const finish = () => {
+    if (finished.current) return;
+    finished.current = true;
+    onFinishRef.current();
+  };
+
+  // 네이티브 스플래시(같은 그림·같은 노란 바탕)를 걷고, 같은 프레임에서 인사를 시작한다.
   useEffect(() => {
     hideNativeSplash();
     if (!animated) {
-      // 동작 줄이기: 인사 없이 제자리에 둔다(그림과 타이틀은 그대로 보인다).
-      enter.setValue(1);
-      title.setValue(1);
-      hop.setValue(0);
-      breathe.setValue(0);
-      return;
+      pop.setValue(1);
+      return undefined;
     }
-
-    let cancelled = false;
-    let loop: Animated.CompositeAnimation | null = null;
-    const intro = Animated.parallel([
-      Animated.timing(enter, {
-        toValue: 1,
-        duration: SPLASH_TIMING.rise,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      }),
-      Animated.sequence([
-        Animated.delay(SPLASH_TIMING.titleDelay),
-        Animated.timing(title, {
-          toValue: 1,
-          duration: SPLASH_TIMING.titleReveal,
-          easing: Easing.out(Easing.cubic),
-          useNativeDriver: true,
-        }),
-      ]),
-      Animated.sequence([
-        Animated.delay(SPLASH_TIMING.rise),
-        Animated.timing(hop, {
-          toValue: 1,
-          duration: SPLASH_TIMING.hop / 2,
-          easing: Easing.out(Easing.quad),
-          useNativeDriver: true,
-        }),
-        Animated.timing(hop, {
-          toValue: 0,
-          duration: SPLASH_TIMING.hop / 2,
-          easing: Easing.in(Easing.quad),
-          useNativeDriver: true,
-        }),
-      ]),
-    ]);
-    intro.start(({ finished: played }) => {
-      if (cancelled || !played) return;
-      // 인사가 끝난 뒤에는 숨쉬듯 아주 가볍게 떠 있다(넘어갈 때까지).
-      loop = Animated.loop(
-        Animated.sequence([
-          Animated.timing(breathe, {
-            toValue: 1,
-            duration: SPLASH_TIMING.breathe,
-            easing: Easing.inOut(Easing.ease),
-            useNativeDriver: true,
-          }),
-          Animated.timing(breathe, {
-            toValue: 0,
-            duration: SPLASH_TIMING.breathe,
-            easing: Easing.inOut(Easing.ease),
-            useNativeDriver: true,
-          }),
-        ]),
-      );
-      loop.start();
+    const intro = Animated.timing(pop, {
+      toValue: 1,
+      duration: SPLASH_TIMING.pop,
+      easing: Easing.out(Easing.back(1.4)),
+      useNativeDriver: true,
     });
+    intro.start();
+    return () => intro.stop();
+  }, [animated, pop]);
 
-    return () => {
-      cancelled = true;
-      intro.stop();
-      loop?.stop();
-    };
-  }, [animated, breathe, enter, hop, title]);
-
-  // 준비가 끝나면(최소 시간을 채운 뒤) 사라지며 첫 화면으로 넘긴다.
+  // 준비가 끝나면 최소 인사 시간을 채운 뒤, 갈 곳에 맞는 몸짓으로 넘긴다.
   useEffect(() => {
     if (!leaving) return undefined;
     const elapsed = Date.now() - startedAt.current;
     const wait = Math.max(0, splashMinimumDuration() - elapsed);
+
     const timer = setTimeout(() => {
       if (finished.current) return;
       if (!animated) {
-        finished.current = true;
-        onFinishRef.current();
+        finish();
         return;
       }
-      Animated.timing(exit, {
-        toValue: 1,
-        duration: SPLASH_TIMING.exit,
-        easing: Easing.in(Easing.quad),
-        useNativeDriver: true,
-      }).start(({ finished: done }) => {
-        if (!done || finished.current) return;
-        finished.current = true;
-        onFinishRef.current();
+
+      if (destination === 'home') {
+        // 한 번 톡 튄 뒤 화면 전체가 사라진다.
+        const greeting = Animated.sequence([
+          Animated.timing(hop, {
+            toValue: 1,
+            duration: SPLASH_TIMING.hop / 2,
+            easing: Easing.out(Easing.quad),
+            useNativeDriver: true,
+          }),
+          Animated.timing(hop, {
+            toValue: 0,
+            duration: SPLASH_TIMING.hop / 2,
+            easing: Easing.in(Easing.quad),
+            useNativeDriver: true,
+          }),
+        ]);
+        greeting.start(({ finished: played }) => {
+          if (!played || finished.current) return;
+          Animated.timing(exit, {
+            toValue: 1,
+            duration: SPLASH_TIMING.exit,
+            easing: Easing.out(Easing.quad),
+            useNativeDriver: true,
+          }).start(() => finish());
+        });
+        return;
+      }
+
+      // 로그인 화면으로: 땅콩이가 히어로 자리로 내려앉는다.
+      if (!morphFired.current) {
+        morphFired.current = true;
+        onMorphRef.current?.();
+      }
+      Animated.parallel([
+        Animated.timing(travel, {
+          toValue: 1,
+          duration: SPLASH_TIMING.morph,
+          easing: Easing.bezier(0.22, 0.72, 0.2, 1),
+          useNativeDriver: true,
+        }),
+        Animated.timing(circleOut, {
+          toValue: 1,
+          duration: SPLASH_TIMING.circle,
+          easing: Easing.out(Easing.quad),
+          useNativeDriver: true,
+        }),
+        Animated.sequence([
+          Animated.delay(SPLASH_TIMING.backgroundDelay),
+          Animated.timing(background, {
+            toValue: 1,
+            duration: SPLASH_TIMING.background,
+            easing: Easing.inOut(Easing.quad),
+            useNativeDriver: true,
+          }),
+        ]),
+      ]).start(({ finished: played }) => {
+        if (played) finish();
       });
     }, wait);
+
     return () => clearTimeout(timer);
-  }, [animated, exit, leaving]);
+  }, [animated, background, circleOut, destination, hop, leaving, travel, exit]);
 
-  // 캐릭터 크기: 세로 화면에서 화면 폭의 42%(최대 232px). 그림은 440:600 비율이다.
-  const characterHeight = Math.min(232, Math.round(width * 0.42));
-  const characterWidth = Math.round(characterHeight * (440 / 600));
-  // Lottie 캔버스는 정사각(300×300)이라 캐릭터 자리의 짧은 쪽을 쓴다.
-  const lottieSize = characterWidth;
-  const fallbackImage = (
-    <Image
-      source={SPLASH_CHARACTER}
-      resizeMode="contain"
-      accessibilityIgnoresInvertColors
-      style={{ width: characterWidth, height: characterHeight }}
-    />
-  );
-
-  const translateY = Animated.add(
-    Animated.add(
-      Animated.add(
-        enter.interpolate({ inputRange: [0, 1], outputRange: [SPLASH_ENTER_OFFSET, 0] }),
-        hop.interpolate({ inputRange: [0, 1], outputRange: [0, -SPLASH_HOP_LIFT] }),
-      ),
-      breathe.interpolate({ inputRange: [0, 1], outputRange: [0, -SPLASH_BREATHE_LIFT] }),
-    ),
-    exit.interpolate({ inputRange: [0, 1], outputRange: [0, -14] }),
-  );
-  const scale = Animated.multiply(
-    Animated.multiply(
-      enter.interpolate({ inputRange: [0, 0.72, 1], outputRange: [SPLASH_ENTER_SCALE, 1.02, 1] }),
-      hop.interpolate({ inputRange: [0, 1], outputRange: [1, SPLASH_HOP_SCALE] }),
-    ),
-    exit.interpolate({ inputRange: [0, 1], outputRange: [1, 1.04] }),
-  );
+  const popScale = pop.interpolate({ inputRange: [0, 0.72, 1], outputRange: [0.9, 1.03, 1] });
+  const hopScale = hop.interpolate({ inputRange: [0, 1], outputRange: [1, 1.04] });
+  const hopLift = hop.interpolate({ inputRange: [0, 1], outputRange: [0, -14] });
+  // 스플래시 중심 → 로그인 히어로 자리까지의 거리.
+  const travelDistance = heroPeanutCenterY(insets.top) - height / 2;
+  const travelY = travel.interpolate({ inputRange: [0, 1], outputRange: [0, travelDistance] });
+  const travelScale = travel.interpolate({
+    inputRange: [0, 1],
+    outputRange: [1, LOGIN_PEANUT_HEIGHT / SPLASH_PEANUT_HEIGHT],
+  });
+  const exitOpacity = exit.interpolate({ inputRange: [0, 1], outputRange: [1, 0] });
 
   return (
     <Animated.View
-      pointerEvents="auto"
+      pointerEvents="none"
       accessible={false}
       importantForAccessibility="no-hide-descendants"
-      style={[styles.screen, { opacity: exit.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }) }]}
+      style={[styles.screen, { opacity: exitOpacity }]}
     >
-      <View style={styles.center}>
-        {animated ? (
-          <Animated.View
-            style={[styles.character, { width: characterWidth, height: characterHeight }, {
-              opacity: enter,
-              transform: [{ translateY }, { scale }],
-            }]}
-          >
-            <PeanutLottie
-              size={lottieSize}
-              fallback={fallbackImage}
-              accessibilityLabel="땅콩 캐릭터"
-            />
-          </Animated.View>
-        ) : (
-          <View style={[styles.character, { width: characterWidth, height: characterHeight }]}>
-            <PeanutLottie size={lottieSize} fallback={fallbackImage} />
-          </View>
-        )}
-        {animated ? (
-          <Animated.Text
-            accessibilityRole="header"
-            style={[styles.title, {
-              opacity: title,
-              transform: [{ translateY: title.interpolate({ inputRange: [0, 1], outputRange: [10, 0] }) }],
-            }]}
-          >
-            {SPLASH_TITLE}
-          </Animated.Text>
-        ) : (
-          <Text accessibilityRole="header" style={styles.title}>{SPLASH_TITLE}</Text>
-        )}
-      </View>
+      <Animated.View style={[styles.background, { opacity: background.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }) }]} />
+      <Animated.View
+        style={[
+          styles.circle,
+          {
+            left: (width - SPLASH_CIRCLE_SIZE) / 2,
+            top: (height - SPLASH_CIRCLE_SIZE) / 2,
+            opacity: circleOut.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }),
+            transform: [
+              { scale: Animated.multiply(popScale, circleOut.interpolate({ inputRange: [0, 1], outputRange: [1, 0.86] })) },
+            ],
+          },
+        ]}
+      />
+      <Animated.View
+        style={[
+          styles.peanut,
+          {
+            left: (width - Math.round(SPLASH_PEANUT_HEIGHT * 0.586)) / 2,
+            top: (height - SPLASH_PEANUT_HEIGHT) / 2,
+            transform: [
+              { translateY: Animated.add(travelY, hopLift) },
+              { scale: Animated.multiply(Animated.multiply(popScale, travelScale), hopScale) },
+            ],
+          },
+        ]}
+      >
+        <PeanutImage height={SPLASH_PEANUT_HEIGHT} />
+      </Animated.View>
     </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
   screen: {
-    position: 'absolute', top: 0, right: 0, bottom: 0, left: 0,
-    backgroundColor: colors.bg,
-    alignItems: 'center',
-    justifyContent: 'center',
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
     zIndex: 100,
     elevation: 100,
   },
-  center: { alignItems: 'center', justifyContent: 'center', gap: spacing.xl },
-  character: { backgroundColor: 'transparent', alignItems: 'center', justifyContent: 'center' },
-  title: {
-    ...typography.display,
-    fontSize: 32,
-    letterSpacing: -1.2,
-    color: colors.ink,
-    textAlign: 'center',
+  background: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: SPLASH_BACKGROUND,
   },
+  circle: {
+    position: 'absolute',
+    width: SPLASH_CIRCLE_SIZE,
+    height: SPLASH_CIRCLE_SIZE,
+    borderRadius: SPLASH_CIRCLE_SIZE / 2,
+    backgroundColor: SPLASH_CIRCLE_COLOR,
+  },
+  peanut: { position: 'absolute' },
 });
