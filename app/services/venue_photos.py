@@ -17,6 +17,7 @@ import httpx
 
 from .. import auth
 from ..http_retry import get_with_retry, post_with_retry
+from . import places_budget
 from .geo import distance_meters
 
 SEARCH_URL = "https://places.googleapis.com/v1/places:searchText"
@@ -78,6 +79,28 @@ def fill_enabled() -> bool:
     키를 지우지 않고 잠시 멈추고 싶을 때(비용 점검·장애) 쓰는 스위치다. 기본은 켜짐.
     """
     return os.environ.get("PINMAP_VENUE_PHOTO_FILL", "1").strip().lower() not in {"0", "false", "off", "no"}
+
+
+_TRUTHY = {"1", "true", "yes", "on"}
+
+
+def allowed_owners() -> set[str]:
+    """자동 채우기를 허용한 테스트 계정(소유자 id) 목록. 쉼표로 구분한다."""
+    raw = os.environ.get("PINMAP_VENUE_PHOTO_OWNERS", "")
+    return {part.strip() for part in raw.split(",") if part.strip()}
+
+
+def lookup_allowed(owner_id: str | None) -> bool:
+    """이 계정이 구글에 사진을 **새로 확인**해도 되는지.
+
+    사진 채우기는 아직 테스트 단계라 허용한 계정에서만 돈다(`PINMAP_VENUE_PHOTO_OWNERS`).
+    목록이 비어 있으면 아무도 자동으로 부르지 않는다 — 이미 확인해 둔 지점 id가 있는
+    장소의 사진은 그대로 보여 준다(제공처 호출 0회). 개발·테스트에서 전체를 열려면
+    `PINMAP_VENUE_PHOTO_ALLOW_ALL=1`을 쓴다.
+    """
+    if os.environ.get("PINMAP_VENUE_PHOTO_ALLOW_ALL", "").strip().lower() in _TRUTHY:
+        return True
+    return bool(owner_id) and owner_id in allowed_owners()
 
 
 def _link_signature(place_id: str, expires: str) -> str:
@@ -161,6 +184,14 @@ class PhotoLookup:
     status_code: int | None = None
 
 
+def _note_http_status(bucket: str, status_code: int) -> None:
+    """제공처 응답 코드 → 쿨다운. 429와 5xx만 일시 오류로 본다(4xx는 설정·키 문제)."""
+    if status_code == 429 or status_code >= 500:
+        places_budget.note_transient_error(bucket)
+    elif 200 <= status_code < 300:
+        places_budget.note_success(bucket)
+
+
 def _match_candidates(
     name: str, address: str, key: str, *, coordinates: tuple[float, float] | None = None,
     fields: str = _FIELDS, timeout: float = 2.0,
@@ -178,6 +209,10 @@ def _match_candidates(
         fields += ",places.location"
         lat, lng = coordinates
         query["locationBias"] = {"circle": {"center": {"latitude": lat, "longitude": lng}, "radius": 250.0}}
+    # 하루 상한·일시 오류 쿨다운은 검색·상세·다운로드를 따로 센다(places_budget).
+    blocked = places_budget.consume(places_budget.BUCKET_SEARCH)
+    if blocked:
+        return blocked, None, None
     try:
         response = post_with_retry(
             SEARCH_URL,
@@ -186,11 +221,15 @@ def _match_candidates(
             timeout=timeout,
         )
         if response.status_code != 200:
+            _note_http_status(places_budget.BUCKET_SEARCH, response.status_code)
             return "provider_http_error", None, response.status_code
+        places_budget.note_success(places_budget.BUCKET_SEARCH)
         payload = response.json()
     except httpx.TimeoutException:
+        places_budget.note_transient_error(places_budget.BUCKET_SEARCH)
         return "provider_timeout", None, None
     except httpx.TransportError:
+        places_budget.note_transient_error(places_budget.BUCKET_SEARCH)
         return "provider_connection_error", None, None
     except ValueError:
         return "invalid_response", None, None
@@ -247,6 +286,13 @@ def lookup_photo(
         return PhotoLookup(reason, status_code=status_code)
     photos = candidate.get("photos")
     if isinstance(photos, list) and photos:
+        # 검색 응답에 이미 사진 이름·출처가 들어 있으면 상세를 한 번 더 부르지 않게 남겨 둔다.
+        # 출처가 비어 있는 응답은 남기지 않는다(상세에서 작성자·사진 링크를 받아 와야 한다).
+        first = photos[0] if isinstance(photos[0], dict) else None
+        name = first.get("name") if isinstance(first, dict) else None
+        attribution = _attribution_from_photo(first) if isinstance(first, dict) else None
+        if attribution and isinstance(name, str) and _PHOTO_NAME.fullmatch(name):
+            _remember_photo(candidate["id"], name, attribution)
         return PhotoLookup("matched", candidate["id"])
     return PhotoLookup("no_photos")
 
@@ -322,6 +368,11 @@ _image_cache_bytes = 0
 _image_lock = threading.Lock()
 
 
+# 사진 이름·출처를 못 받은 장소도 10분 기억해, 목록을 스크롤할 때마다 상세를 다시 부르지 않는다.
+_IMAGE_MISS_TTL_SECONDS = 10 * 60
+_image_misses: dict[tuple[str, int], float] = {}
+
+
 def _image_cache_get(key: tuple[str, int]) -> tuple[bytes, str] | None:
     global _image_cache_bytes
     with _image_lock:
@@ -355,94 +406,175 @@ def clear_image_cache() -> None:
     global _image_cache_bytes
     with _image_lock:
         _image_cache.clear()
+        _image_misses.clear()
         _image_cache_bytes = 0
     # 사진 이름·출처 캐시도 함께 비운다(테스트·키 교체 뒤 예전 답이 남지 않게).
     with _attribution_lock:
         _attribution_cache.clear()
 
 
-# 사진 출처 표시(구글 약관): 사진마다 작성자 이름과 사진 페이지 주소를 함께 보여 줘야 한다.
-# 사진 이름과 출처는 한 번 받아 6시간 들고 있는다(상세를 다시 열어도 제공처를 부르지 않게).
+# 사진 출처 표시(구글 약관): 사진마다 작성자 이름과 **사진 페이지**를 함께 보여 줘야 한다.
+# 사진 이름·출처는 6시간, 실패는 10분 동안 들고 있는다(상세를 다시 열 때마다 제공처를
+# 부르지 않게). 작성자 프로필 주소와 사진 페이지 주소는 뜻이 다르므로 절대 바꿔 쓰지 않는다.
 _ATTRIBUTION_TTL_SECONDS = 6 * 60 * 60
-_attribution_cache: dict[str, tuple[float, dict[str, Any] | None]] = {}
+_ATTRIBUTION_MISS_TTL_SECONDS = 10 * 60
+_PHOTO_NAME = re.compile(r"places/[^/]+/photos/[^/]+")
+_attribution_cache: dict[str, tuple[float, dict[str, Any] | None, float]] = {}
 _attribution_lock = threading.Lock()
 
 
-def _attribution_from_photo(photo: dict[str, Any]) -> dict[str, str] | None:
-    """사진 객체에서 작성자 표시(`authorAttributions[0]`)를 꺼낸다.
+def _https_link(value: Any) -> str | None:
+    """구글이 주는 주소를 앱이 열 수 있는 https 로 맞춘다. https 가 아니면 버린다."""
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if text.startswith("//"):
+        text = f"https:{text}"
+    return text[:500] if text.startswith("https://") else None
 
-    구글 Places API (New)는 사진마다 `authorAttributions: [{displayName, uri, photoUri}]`를 준다.
-    없으면 `None` — 앱은 출처 줄을 그리지 않는다.
+
+def _attribution_from_photo(photo: dict[str, Any]) -> dict[str, str] | None:
+    """사진 객체에서 출처를 꺼낸다 — 작성자 이름·작성자 프로필·**실제 사진 링크**.
+
+    구글 Places API (New)의 `Photo` 는 `authorAttributions: [{displayName, uri, photoUri}]` 와
+    `googleMapsUri` 를 준다. 세 주소는 뜻이 다르다.
+
+    - `authorAttributions[].uri`: 작성자의 구글 지도 **프로필** 주소.
+    - `authorAttributions[].photoUri`: 작성자의 **프로필 사진 이미지** 주소(사진 페이지가 아니다).
+    - `Photo.googleMapsUri`: 이 사진을 구글 지도에서 보는 주소 — 이 기능의 **실제 사진 링크**.
+
+    그래서 사진 링크는 `googleMapsUri` 하나만 쓴다. 없으면 링크 없이 이름만 돌려주고,
+    작성자 프로필 주소를 사진 링크 자리에 대신 넣지 않는다.
     """
     attributions = photo.get("authorAttributions")
-    if not isinstance(attributions, list) or not attributions:
-        return None
-    first = attributions[0] if isinstance(attributions[0], dict) else None
-    if not isinstance(first, dict):
-        return None
+    first = attributions[0] if isinstance(attributions, list) and attributions else None
+    first = first if isinstance(first, dict) else {}
     display_name = first.get("displayName")
-    uri = first.get("uri") or first.get("photoUri")
-    if not isinstance(display_name, str) or not display_name.strip():
-        return None
-    attribution = {"display_name": display_name.strip()[:120]}
-    # 구글은 `//maps.google.com/…` 처럼 프로토콜 없는 주소를 준다 — 앱이 열 수 있게 https 로 맞춘다.
-    if isinstance(uri, str):
-        normalized = f"https:{uri}" if uri.startswith("//") else uri
-        if normalized.startswith("https://"):
-            attribution["uri"] = normalized[:500]
-    return attribution
+    attribution: dict[str, str] = {}
+    if isinstance(display_name, str) and display_name.strip():
+        attribution["display_name"] = display_name.strip()[:120]
+    author_uri = _https_link(first.get("uri"))
+    if author_uri:
+        attribution["author_uri"] = author_uri
+    photo_uri = _https_link(photo.get("googleMapsUri"))
+    if photo_uri:
+        attribution["photo_uri"] = photo_uri
+    return attribution or None
+
+
+def _remember_photo(provider_id: str, name: str | None, attribution: dict[str, str] | None) -> None:
+    """사진 이름·출처를 6시간 기억한다(검색 응답에서 이미 받았거나 상세를 받았을 때)."""
+    with _attribution_lock:
+        _attribution_cache[provider_id] = (
+            time.time(), {"name": name, "attribution": attribution}, _ATTRIBUTION_TTL_SECONDS,
+        )
+        while len(_attribution_cache) > 256:
+            _attribution_cache.pop(next(iter(_attribution_cache)))
+
+
+def _remember_photo_miss(provider_id: str) -> None:
+    """사진 정보를 못 받았다는 사실을 10분 기억한다(장애 중 매 요청마다 다시 부르지 않게)."""
+    with _attribution_lock:
+        _attribution_cache[provider_id] = (time.time(), None, _ATTRIBUTION_MISS_TTL_SECONDS)
+
+
+def _cached_photo(provider_id: str) -> tuple[bool, dict[str, Any] | None]:
+    """(캐시에 있었는지, 값). 만료된 값은 지운다."""
+    with _attribution_lock:
+        entry = _attribution_cache.get(provider_id)
+        if entry is None:
+            return False, None
+        stored_at, value, ttl = entry
+        if time.time() - stored_at > ttl:
+            _attribution_cache.pop(provider_id, None)
+            return False, None
+        return True, value
 
 
 def _first_photo(provider_id: str, key: str) -> dict[str, Any] | None:
-    """구글 장소의 첫 사진 객체(이름·출처). 없거나 실패하면 `None`. 6시간 캐시."""
-    with _attribution_lock:
-        cached = _attribution_cache.get(provider_id)
-        if cached is not None and time.time() - cached[0] <= _ATTRIBUTION_TTL_SECONDS:
-            return cached[1]
+    """구글 장소의 첫 사진 객체(이름·출처). 없거나 실패하면 `None`. 6시간 캐시.
+
+    실패는 10분만 기억하고, 상세(DETAILS) 하루 예산과 쿨다운을 따로 지킨다.
+    """
+    hit, cached = _cached_photo(provider_id)
+    if hit:
+        return cached
+    blocked = places_budget.consume(places_budget.BUCKET_DETAILS)
+    if blocked:
+        _LOG.info("venue_photo_image reason=%s", blocked)
+        return None
     try:
         response = get_with_retry(
             DETAILS_URL.format(place_id=provider_id),
-            headers={"X-Goog-Api-Key": key, "X-Goog-FieldMask": "photos"},
+            headers={
+                "X-Goog-Api-Key": key,
+                # 사진 이름·출처(작성자·사진 페이지)만 받는다.
+                "X-Goog-FieldMask": "photos.name,photos.googleMapsUri,photos.authorAttributions",
+            },
             timeout=3.0,
         )
         if response.status_code != 200:
+            _note_http_status(places_budget.BUCKET_DETAILS, response.status_code)
             _LOG.info("venue_photo_image reason=details_http http=%s", response.status_code)
+            _remember_photo_miss(provider_id)
             return None
+        places_budget.note_success(places_budget.BUCKET_DETAILS)
         payload = response.json()
     except (httpx.HTTPError, ValueError):
+        places_budget.note_transient_error(places_budget.BUCKET_DETAILS)
         _LOG.info("venue_photo_image reason=details_error")
+        _remember_photo_miss(provider_id)
         return None
     photos = payload.get("photos") if isinstance(payload, dict) else None
     if not isinstance(photos, list) or not photos:
+        _remember_photo_miss(provider_id)
         return None
     photo = photos[0] if isinstance(photos[0], dict) else None
     name = photo.get("name") if isinstance(photo, dict) else None
-    if not isinstance(name, str) or not re.fullmatch(r"places/[^/]+/photos/[^/]+", name):
+    if not isinstance(name, str) or not _PHOTO_NAME.fullmatch(name):
+        _remember_photo_miss(provider_id)
         return None
     found = {"name": name, "attribution": _attribution_from_photo(photo)}
-    with _attribution_lock:
-        _attribution_cache[provider_id] = (time.time(), found)
-        while len(_attribution_cache) > 256:
-            _attribution_cache.pop(next(iter(_attribution_cache)))
+    _remember_photo(provider_id, name, found["attribution"])
     return found
 
 
 def first_photo_name(provider_id: str, key: str) -> str | None:
     """구글 장소의 첫 사진 이름(`places/…/photos/…`). 없거나 실패하면 `None`."""
     photo = _first_photo(provider_id, key)
-    return photo["name"] if photo else None
+    name = photo.get("name") if photo else None
+    return name if isinstance(name, str) and name else None
 
 
 def photo_attribution(provider_id: str, key: str) -> dict[str, str] | None:
-    """첫 사진의 출처 표시(작성자 이름·사진 페이지). 없으면 `None`."""
+    """첫 사진의 출처(작성자 이름·작성자 프로필·실제 사진 링크). 없으면 `None`."""
     photo = _first_photo(provider_id, key)
     return photo.get("attribution") if photo else None
 
 
+def _image_miss_recent(key: tuple[str, int]) -> bool:
+    with _image_lock:
+        stored_at = _image_misses.get(key)
+        if stored_at is None:
+            return False
+        if time.time() - stored_at > _IMAGE_MISS_TTL_SECONDS:
+            _image_misses.pop(key, None)
+            return False
+        return True
+
+
+def _remember_image_miss(key: tuple[str, int]) -> None:
+    with _image_lock:
+        _image_misses[key] = time.time()
+        while len(_image_misses) > IMAGE_CACHE_MAX_ITEMS * 2:
+            _image_misses.pop(next(iter(_image_misses)))
+
+
 def photo_image(provider_id: str, key: str, max_width: int = 800) -> tuple[bytes, str] | None:
-    """장소 사진 바이트와 MIME. 24시간 메모리 캐시.
+    """장소 사진 바이트와 MIME. 7일 메모리 캐시.
 
     가게 이름·주소·키는 로그에 남기지 않는다(이미 있는 사진 조회와 같은 규칙).
+    사진 다운로드(MEDIA) 예산·쿨다운을 따로 지키고, 실패는 10분 기억해 다시 부르지 않는다.
     """
     width = max(80, min(int(max_width), IMAGE_MAX_WIDTH))
     # 사진 이름을 찾는 호출까지 아끼려고 장소 id 기준으로 먼저 캐시를 본다.
@@ -450,8 +582,14 @@ def photo_image(provider_id: str, key: str, max_width: int = 800) -> tuple[bytes
     cached = _image_cache_get(cache_key)
     if cached is not None:
         return cached
+    if _image_miss_recent(cache_key):
+        return None
     name = first_photo_name(provider_id, key)
     if not name:
+        return None
+    blocked = places_budget.consume(places_budget.BUCKET_MEDIA)
+    if blocked:
+        _LOG.info("venue_photo_image reason=%s", blocked)
         return None
     try:
         response = get_with_retry(
@@ -463,14 +601,20 @@ def photo_image(provider_id: str, key: str, max_width: int = 800) -> tuple[bytes
             follow_redirects=True,
         )
     except httpx.HTTPError:
+        places_budget.note_transient_error(places_budget.BUCKET_MEDIA)
         _LOG.info("venue_photo_image reason=media_error")
+        _remember_image_miss(cache_key)
         return None
     if response.status_code != 200:
+        _note_http_status(places_budget.BUCKET_MEDIA, response.status_code)
         _LOG.info("venue_photo_image reason=media_http http=%s", response.status_code)
+        _remember_image_miss(cache_key)
         return None
+    places_budget.note_success(places_budget.BUCKET_MEDIA)
     data = response.content
     mime = (response.headers.get("content-type") or "").split(";")[0].strip().lower()
     if not data or not mime.startswith("image/"):
+        _remember_image_miss(cache_key)
         return None
     _image_cache_put(cache_key, data, mime)
     return data, mime

@@ -33,6 +33,8 @@ def _enable(monkeypatch, key: str = "test-places-key") -> list[str]:
     monkeypatch.setenv("GOOGLE_PLACES_API_KEY", key)
     monkeypatch.delenv("GOOGLE_PLACES_SERVER_KEY", raising=False)
     monkeypatch.setenv("PINMAP_VENUE_PHOTO_FILL", "1")
+    # 자동 채우기는 허용된 계정에서만 돈다 — 테스트는 이 파일 전체를 허용한다.
+    monkeypatch.setenv("PINMAP_VENUE_PHOTO_ALLOW_ALL", "1")
     calls: list[dict] = []
 
     def search(url, *, json, headers, **_):
@@ -56,6 +58,7 @@ def _enable(monkeypatch, key: str = "test-places-key") -> list[str]:
                 "displayName": "레시피제과",
                 "uri": "//maps.google.com/contrib/review/1",
             }],
+            "googleMapsUri": "https://maps.google.com/?cid=987654321",
         }]})
 
     monkeypatch.setattr(httpx, "get", details)
@@ -149,8 +152,10 @@ def test_save_fills_photo_once_and_list_serves_it(client, monkeypatch):
     # 구글 약관: 사진과 함께 작성자 이름·사진 페이지(출처)를 보여 준다.
     assert detail["attribution"] == {
         "display_name": "레시피제과",
-        # 구글이 주는 프로토콜 없는 주소는 https 로 맞춰 앱이 바로 열 수 있게 한다.
-        "uri": "https://maps.google.com/contrib/review/1",
+        # 작성자 프로필 주소는 사진 링크가 아니다 — 따로 내려 준다.
+        "author_uri": "https://maps.google.com/contrib/review/1",
+        # 실제 사진 링크는 Photo.googleMapsUri 하나뿐이다.
+        "photo_uri": "https://maps.google.com/?cid=987654321",
     }
     # 개인 장소 정보라 기기·프록시 캐시에 남기지 않는다.
     assert detail_response.headers["cache-control"] == "private, no-store"
@@ -178,6 +183,7 @@ def test_no_photo_answer_is_not_asked_again_for_a_month(client, monkeypatch):
     monkeypatch.delenv("GEOCODE_PROVIDER", raising=False)
     monkeypatch.setenv("GOOGLE_PLACES_API_KEY", "test-places-key")
     monkeypatch.setenv("PINMAP_VENUE_PHOTO_FILL", "1")
+    monkeypatch.setenv("PINMAP_VENUE_PHOTO_ALLOW_ALL", "1")
     calls: list[str] = []
 
     def search(url, **_):

@@ -508,7 +508,9 @@ curl "http://127.0.0.1:8000/api/recommendations?mood=sweet&limit=2"
 
 공개 게시물에서 그 플랫폼의 이미지 CDN 주소를 확인하면 추출 초안과 `Place`의 `source_photo_url`로 전달한다. `photos`는 사용자가 올린 사진이고, 게시물 사진은 두 필드가 섞이지 않도록 별도로 전달한다. `POST /api/places/{id}/source-photo`로 이전에 저장한 본인 장소의 게시물 사진을 조회하고 보강할 수 있다. 결과는 `{"source_photo_url": null}` 또는 검증한 HTTPS 주소이며, 대상 장소가 없으면 404다. 공유 게시물 메뉴는 캡션이나 공개 본문에서 이름과 가격이 함께 확인된 항목만 반환한다.
 
-`GET /api/places/{id}/venue-photo`는 본인 지도에 저장한 장소의 매장 사진을 Google Places에서 조회한다. 상호와 주소로 지점 하나가 확인되고 사진이 있을 때 `{"photo_path": "/venue-photos/서명된경로", "attribution": {"display_name": "작성자", "uri": "https://maps.google.com/…"}}`를 반환한다(`attribution`은 사진이 없거나 제공처가 작성자 정보를 주지 않으면 `null`). 응답은 장소별 개인 정보라 `Cache-Control: private, no-store`다. 상호·도로명 건물번호가 같고 정확 좌표가 35m 이내면 한쪽에만 붙은 건물명이나 1층 표기도 허용한다. 완전히 일치한 주소를 먼저 사용한다.
+`GET /api/places/{id}/venue-photo`는 본인 지도에 저장한 장소의 매장 사진을 Google Places에서 조회한다. 상호와 주소로 지점 하나가 확인되고 사진이 있을 때 `{"photo_path": "/venue-photos/서명된경로", "attribution": {"display_name": "작성자", "author_uri": "https://maps.google.com/…", "photo_uri": "https://maps.google.com/…"}}`를 반환한다(`attribution`은 사진이 없거나 제공처가 작성자 정보를 주지 않으면 `null`). 응답은 장소별 개인 정보라 `Cache-Control: private, no-store`다. 상호·도로명 건물번호가 같고 정확 좌표가 35m 이내면 한쪽에만 붙은 건물명이나 1층 표기도 허용한다. 완전히 일치한 주소를 먼저 사용한다.
+
+`attribution`의 두 주소는 뜻이 다르므로 섞어 쓰지 않는다. `author_uri`는 **작성자의 구글 지도 프로필** 주소이고, `photo_uri`는 `Photo.googleMapsUri`(**그 사진을 구글 지도에서 보는 주소**)다. `Photo.authorAttributions[].photoUri`는 작성자의 프로필 사진 이미지 주소라 사진 링크가 아니다. 사진 페이지 주소를 못 받으면 `photo_uri`를 빼고 이름만 주며, 작성자 프로필 주소를 사진 링크 자리에 대신 넣지 않는다. 앱은 이름과 `photo_uri`가 있을 때만 `사진: 작성자 · Google`을 링크로 그리고, 없으면 `사진: Google` 텍스트만 보여 준다.
 
 목록·상세 응답의 `Place.venue_photo_path`는 같은 서명 경로이며, 확인해 둔 지점이 없으면 `null`이다. **목록은 제공처를 부르지 않는다** — 아래 백그라운드 채우기가 남긴 지점 id로 경로만 만든다. 앱은 직접 올린 사진(`photos`)이나 게시물 썸네일(`source_photo_url`)이 없을 때 이 사진을 카드 썸네일·상세 대표로 쓰고, 구글 사진에는 출처(`Google`) 표시를 붙인다.
 
@@ -528,7 +530,7 @@ curl "http://127.0.0.1:8000/api/recommendations?mood=sweet&limit=2"
 
 상호 끝의 `점` 표기 차이와 도로명 주소 뒤에 붙은 법정동 표기 차이는 지점이 하나일 때만 허용한다. 건물번호, 건물동, 층, 호는 지점 구분에 사용한다.
 
-`GET /api/places/map-symbol?q=장소명&lat=37.587&lng=127.001`은 누른 지점의 이름과 좌표를 [소상공인시장진흥공단 상가정보](https://www.data.go.kr/data/15083033/fileData.do)와 [건강보험심사평가원 병의원·약국 자료](https://www.data.go.kr/data/15051059/fileData.do)의 2026년 3분기 자료와 대조한다. 좌표 100m 이내에서 이름이 일치하는 주소가 하나일 때 `place`에 공개 자료의 이름·주소·좌표·업종·`source_url`과 확인된 전화번호·메뉴를 반환한다. 자료에 전화번호가 있는 병의원·약국은 저장 장소 응답에도 선택 항목 `phone`을 포함한다. 이미 내 지도에 있으면 `saved`에 기존 장소를 담는다. 미확인·동명이점이면 `place`와 `saved`는 `null`이다. `include_photo=true`는 미저장 장소의 매장 사진을 따로 확인하고 `photo_path`에 서명된 사진 경로를 돌려준다. 기본 조회는 Google 사진 검색을 호출하지 않는다.
+`GET /api/places/map-symbol?q=장소명&lat=37.587&lng=127.001`은 누른 지점의 이름과 좌표를 [소상공인시장진흥공단 상가정보](https://www.data.go.kr/data/15083033/fileData.do)와 [건강보험심사평가원 병의원·약국 자료](https://www.data.go.kr/data/15051059/fileData.do)의 2026년 3분기 자료와 대조한다. 좌표 100m 이내에서 이름이 일치하는 주소가 하나일 때 `place`에 공개 자료의 이름·주소·좌표·업종·`source_url`과 확인된 전화번호·메뉴를 반환한다. 자료에 전화번호가 있는 병의원·약국은 저장 장소 응답에도 선택 항목 `phone`을 포함한다. 이미 내 지도에 있으면 `saved`에 기존 장소를 담는다. 미확인·동명이점이면 `place`와 `saved`는 `null`이다. `include_photo=true`는 미저장 장소의 매장 사진을 따로 확인하고 `photo_path`에 서명된 사진 경로를, `attribution`에 위와 같은 출처(작성자 이름·`author_uri`·`photo_uri`)를 돌려준다. 기본 조회는 Google 사진 검색을 호출하지 않는다.
 
 `POST /api/places/map-symbol`은 로그인·게스트 사용자에게 `q`, `lat`, `lng`, 카드에 표시한 `name`과 `address`를 받아 지점을 다시 확인한다. 지점이 달라졌거나 확인되지 않으면 409를 반환한다. 확인한 장소를 저장하면 `{"place": Place, "created": true}`를 반환하고, 같은 장소에 대한 재요청은 기존 장소와 `created: false`를 반환한다.
 
@@ -546,6 +548,10 @@ curl "http://127.0.0.1:8000/api/recommendations?mood=sweet&limit=2"
 - **목록·상세를 열 때**: 사진이 없는 장소를 응답 뒤 백그라운드에서 요청당 최대 3곳까지 채운다. 바로 옆(다음 새로고침)부터 카드에 사진이 붙는다.
 - **이미 사진이 있는 장소는 부르지 않는다**: 직접 올린 사진(`place_photos`)이나 게시물 썸네일(`source_photo_url`)이 있으면 호출 0회. 샘플·주소 없는 장소도 뺀다.
 - **사진이 없다고 확인한 곳은 한 달간 다시 부르지 않는다**: `places.venue_photo_checked_at`으로 재조회를 막는다. 일시 오류(타임아웃·429·5xx)에는 이 값을 남기지 않아 다음에 곧 다시 시도한다.
+- **테스트 계정에서만 자동으로 채운다**: `PINMAP_VENUE_PHOTO_OWNERS`(소유자 id, 쉼표 구분)에 있는 계정만 저장·목록·상세 뒤 자동 채우기와 `include_photo`/`venue-photo`의 조회 시 자동 확인을 한다. 목록이 비면 아무도 자동으로 부르지 않는다(이미 확인해 둔 지점 id의 사진은 그대로 보여 준다). 개발·테스트에서 전체를 열려면 `PINMAP_VENUE_PHOTO_ALLOW_ALL=1`. 로그인 전(owner IS NULL) 장소도 같은 규칙이다.
+- **하루 호출 상한을 검색·상세·사진 다운로드로 따로 센다**(서버 전체, UTC 자정에 초기화, 프로세스 메모리): `PINMAP_PLACES_SEARCH_DAILY_CAP`·`PINMAP_PLACES_DETAILS_DAILY_CAP`·`PINMAP_PLACES_MEDIA_DAILY_CAP`(기본 300, `0`이면 그 호출을 아예 하지 않는다). 재시도는 논리 호출 1회로 세므로 실패가 이어질 때 실제 요청은 최대 1회 더 늘 수 있다.
+- **일시 오류 뒤 쿨다운**: 429·5xx·타임아웃·연결 실패가 나면 그 버킷을 `PINMAP_PLACES_COOLDOWN_SECONDS`(기본 60초) 동안 닫고, 실패가 이어지면 2배씩 `PINMAP_PLACES_COOLDOWN_MAX_SECONDS`(기본 900초)까지 늘린다. 성공하면 바로 푼다. 새로고침할 때마다 같은 오류를 다시 부르지 않는다.
+- **사진이 없어도 나머지는 그대로**: 상한·비허용 계정·쿨다운·제공처 오류에서는 `photo_path`·`attribution`만 `null`이고 지도 조회·장소 저장·목록은 정상 동작한다. 사진 조회 사용자 한도(429)도 사진만 건너뛴다.
 - **사진 바이트는 저장하지 않는다**: 지점 id만 남기고(구글 약관상 허용), 이미지는 `/venue-photos/{token}/image`가 7일 메모리 캐시로 프록시한다(사진 임시 보관 30일 이내).
 - 채우기를 잠시 멈추려면 `PINMAP_VENUE_PHOTO_FILL=0`(키는 그대로 둔 채 끈다). 테스트는 이 값을 기본 0으로 둔다.
 - 비용 기준: 지점 확인 1회 = Text Search(Pro) 1콜(1,000건당 약 $32, 월 5,000건 무료). 사진 표시는 Place Photos(Enterprise) 1콜(1,000건당 $7, 월 1,000건 무료)이며 7일 캐시로 한 장소·폭당 7일에 한 번만 받는다. 장소 하나당 평생 1회(사진 없음 확인 시 30일에 1회)이고, 목록·상세에서 반복 호출하지 않는다. 무료 한도(Text Search Pro 월 5,000건·Place Photos 월 1,000건)로 보면, 장소 1,000곳을 처음 채우는 달은 지점 확인 1,000콜·사진 1,000콜 모두 한도 안이라 $0이고, 그 뒤에는 새로 저장한 장소와 7일이 지난 사진만 과금된다.
@@ -638,6 +644,13 @@ AI 호출은 실패·타임아웃(8초)해도 규칙 결과를 그대로 돌려�
 | `PINMAP_ALLOW_DEV_TOKENS` | `false` | 개발용 identity token(HS256) 허용. **운영에서는 끈다** |
 | `GOOGLE_PLACES_API_KEY` | – | 매장 사진·영업시간용 Places API (New) 서버 키. 예전 이름 `GOOGLE_PLACES_SERVER_KEY`도 인정. 없으면 조용히 건너뛴다 |
 | `PINMAP_VENUE_PHOTO_FILL` | `1` | `0`이면 매장 사진 백그라운드 채우기를 키는 그대로 둔 채 멈춘다 |
+| `PINMAP_VENUE_PHOTO_OWNERS` | – | 매장 사진을 자동으로 채울 테스트 계정(소유자 id, 쉼표 구분). 비면 아무도 자동 채우기·조회 시 자동 확인을 하지 않는다 |
+| `PINMAP_VENUE_PHOTO_ALLOW_ALL` | `false` | `1`이면 모든 계정에 자동 채우기를 연다(개발·테스트 전용) |
+| `PINMAP_PLACES_SEARCH_DAILY_CAP` | `300` | 구글 Places 검색(Text Search) 하루 상한(서버 전체). `0`이면 호출하지 않는다 |
+| `PINMAP_PLACES_DETAILS_DAILY_CAP` | `300` | 구글 Places 상세(사진 출처) 하루 상한. `0`이면 호출하지 않는다 |
+| `PINMAP_PLACES_MEDIA_DAILY_CAP` | `300` | 구글 사진 다운로드(Photo Media) 하루 상한. `0`이면 호출하지 않는다 |
+| `PINMAP_PLACES_COOLDOWN_SECONDS` | `60` | 429·5xx·타임아웃 뒤 그 호출을 쉬는 시간(초) |
+| `PINMAP_PLACES_COOLDOWN_MAX_SECONDS` | `900` | 실패가 이어질 때 쿨다운이 늘어나는 최대치(초) |
 
 설정 여부는 `GET /api/meta.auth_providers`(`{apple, google, kakao, naver}`)로 앱에 알려 준다.
 **키 값 자체는 응답에 나가지 않는다.**
