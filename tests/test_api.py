@@ -39,6 +39,7 @@ def test_map_symbol_previews_exact_location_and_saves_only_on_request(client, lo
     menu_source = {"label": "공개 메뉴", "url": venue_menus.SOURCE_URL, "as_of": "2026-09-30"}
     monkeypatch.setattr(venue_menus, "public_menu", lambda place: (menu, menu_source) if place.get("address") == address else None)
     monkeypatch.setattr(venue_photos, "lookup_key", lambda: "test-photo-key")
+    monkeypatch.setenv("PINMAP_VENUE_PHOTO_ALLOW_ALL", "1")
     searches = []
 
     def photo(name, matched_address, key, *, coordinates):
@@ -72,7 +73,9 @@ def test_map_symbol_previews_exact_location_and_saves_only_on_request(client, lo
 
     payload = {**tap, "name": place["name"], "address": address}
     update(insert, ("혜화순대국밥", name, address + " 2층", "한식", "", "shops", 37.587, 127.001))
-    assert client.get(base, params=tap, headers=headers).json() == {"place": None, "saved": None, "photo_path": None}
+    assert client.get(base, params=tap, headers=headers).json() == {
+        "place": None, "saved": None, "photo_path": None, "attribution": None,
+    }
     assert client.post(base, json=payload, headers=headers).status_code == 409
     update("DELETE FROM venues WHERE address=?", (address + " 2층",))
     assert client.post(base, json={**payload, "address": address + "0"}, headers=headers).status_code == 409
@@ -238,6 +241,7 @@ def test_venue_photo_requires_one_matching_store(client, monkeypatch, google_nam
     assert client.get("/api/places/missing/venue-photo").status_code == 404
 
     monkeypatch.setattr(venue_photos, "lookup_key", lambda: "test-server-key")
+    monkeypatch.setenv("PINMAP_VENUE_PHOTO_ALLOW_ALL", "1")
     monkeypatch.setenv("GOOGLE_PLACES_WIDGET_KEY", "test-browser-key")
     candidate = {
         "id": "ChIJ_test",
@@ -323,6 +327,7 @@ def test_venue_photo_uses_exact_coordinates_for_building_notes(client, monkeypat
     from app.services import venue_photos
 
     monkeypatch.setattr(venue_photos, "lookup_key", lambda: "test-server-key")
+    monkeypatch.setenv("PINMAP_VENUE_PHOTO_ALLOW_ALL", "1")
     name = "검증 카페 한빛역점"
     address = "대전 유성구 북유성대로 303"
     saved = client.post("/api/places", json={"name": name, "address": address, "lat": 36.4000, "lng": 127.3500,
@@ -357,6 +362,7 @@ def test_venue_photo_only_uses_google(client, monkeypatch, google_configured):
     saved = client.post("/api/places", json={"name": "검증 카페", "address": "대전 대덕구 계족로489번길 84"}).json()
     monkeypatch.setattr(tour_api, "service_key", lambda: pytest.fail("매장 사진에서 관광공사를 호출했어요."))
     monkeypatch.setattr(venue_photos, "lookup_key", lambda: "test-google" if google_configured else "")
+    monkeypatch.setenv("PINMAP_VENUE_PHOTO_ALLOW_ALL", "1")
     monkeypatch.setenv("GOOGLE_PLACES_WIDGET_KEY", "test-browser-key")
     calls = []
 

@@ -93,6 +93,7 @@ from .services import (
     party_match,
     photo_thumbs,
     place_analysis_jobs,
+    places_budget,
     play_store,
     public_venues,
     ranking_seed,
@@ -1030,7 +1031,7 @@ def list_places(
         }
         if offset is not None:
             result["next_offset"] = start + limit if len(ordered_items) > start + limit else None
-        _schedule_venue_photo_fill(background, page, photos)
+        _schedule_venue_photo_fill(background, page, photos, ctx.owner_id)
         return result
 
     if sort == "near":
@@ -1078,7 +1079,7 @@ def list_places(
         }
         if offset is not None:
             result["next_offset"] = start + limit if len(ordered) > start + limit else None
-        _schedule_venue_photo_fill(background, items, photos)
+        _schedule_venue_photo_fill(background, items, photos, ctx.owner_id)
         return result
 
     start = offset or 0
@@ -1111,7 +1112,7 @@ def list_places(
     }
     if offset is not None:
         result["next_offset"] = start + limit if more else None
-    _schedule_venue_photo_fill(background, items, photos)
+    _schedule_venue_photo_fill(background, items, photos, ctx.owner_id)
     return result
 
 
@@ -1306,8 +1307,9 @@ def _require_safe_url(url: str | None) -> None:
 
 
 def reset_rate_limits() -> None:
-    """테스트·재기동 시 한도 카운터를 비운다."""
+    """테스트·재기동 시 한도 카운터와 구글 Places 예산 카운터를 비운다."""
     _rate_events.clear()
+    places_budget.reset()
 
 
 @app.get("/api/places/search")
@@ -1372,15 +1374,20 @@ def get_map_symbol(
         response.headers["Cache-Control"] = "private, no-store"
     data = _map_symbol_data(q, lat, lng, ctx.owner_id)
     if data is None:
-        return {"place": None, "saved": None, "photo_path": None}
+        return {"place": None, "saved": None, "photo_path": None, "attribution": None}
     saved = db.find_confirmed_place(data)
     fields = ("name", "address", "region", "category", "provider_category", "lat", "lng", "phone", "source_url")
     preview = {field: data[field] for field in fields}
     menu = venue_menus.public_menu(data)
     preview["menus"], preview["menu_source"] = menu if menu else ([], None)
+    # 지도에서 바로 연 장소 카드도 사진과 **출처(작성자·사진 링크)**를 같이 보여 준다.
+    photo_path, provider_id = (None, None)
+    if include_photo and not saved:
+        photo_path, provider_id = _venue_photo_lookup(data, ctx.owner_id)
     result = {
         "place": preview, "saved": place_view(saved) if saved else None,
-        "photo_path": _venue_photo_path(data, ctx.owner_id) if include_photo and not saved else None,
+        "photo_path": photo_path,
+        "attribution": _venue_photo_attribution(provider_id) if photo_path else None,
     }
     if include_menu:
         result["venue_menu"] = _live_venue_menu(data, ctx.owner_id)
@@ -1486,10 +1493,10 @@ def create_place(
         if duplicate is not None:
             response.status_code = 200
             # 이미 저장한 장소라도 사진이 없으면 채운다(응답 뒤 백그라운드).
-            _schedule_venue_photo_fill(background, [duplicate])
+            _schedule_venue_photo_fill(background, [duplicate], owner_id=ctx.owner_id)
             return {**place_view(duplicate), "duplicate": True}
     saved = db.create_place(data, owner_id=ctx.owner_id)
-    _schedule_venue_photo_fill(background, [saved])
+    _schedule_venue_photo_fill(background, [saved], owner_id=ctx.owner_id)
     return {**place_view(saved), "duplicate": False}
 
 
@@ -1502,7 +1509,7 @@ def get_place(
         raise api_error(404, "not_found", "저장된 장소를 찾을 수 없습니다.")
     folder = db.folders_for_places([place_id], ctx.owner_id).get(place_id)
     # 상세를 열었을 때도 사진이 없으면 한 번 채워 둔다(응답 뒤 백그라운드).
-    _schedule_venue_photo_fill(background, [place])
+    _schedule_venue_photo_fill(background, [place], owner_id=ctx.owner_id)
     return place_view(place, folder=folder)
 
 
@@ -1518,38 +1525,57 @@ def refresh_place_source_photo(place_id: str, ctx: Annotated[auth.AuthContext, D
     return {"source_photo_url": photo}
 
 
-def _venue_photo_path(place: dict[str, Any], owner_id: str | None = None) -> str | None:
-    """장소의 구글 매장 사진 경로(서명 토큰). 없으면 `None`.
+def _venue_photo_lookup(place: dict[str, Any], owner_id: str | None = None) -> tuple[str | None, str | None]:
+    """(사진 경로, 구글 지점 id). 사진이 없거나 부르면 안 되면 `(None, None)`.
 
     1) 이미 확인해 둔 지점 id가 있으면 그대로 서명한다 — 제공처 호출 0회.
-    2) 없을 때만, 대표 사진이 없고 재조회 시기가 된 장소에 한 번 물어보고 결과를 남긴다.
-       (사진 없음으로 확인된 곳은 한 달간 다시 부르지 않는다.)
+    2) 없을 때만, 허용된 테스트 계정에 한해 대표 사진이 없고 재조회 시기가 된 장소를
+       한 번 물어보고 결과를 남긴다(사진 없음은 한 달, 일시 오류는 쿨다운 뒤).
     """
     provider_place_id = place.get("venue_photo_place_id")
     if provider_place_id:
-        return venue_photos.photo_path(provider_place_id)
+        return venue_photos.photo_path(str(provider_place_id)), str(provider_place_id)
     google_key = venue_photos.lookup_key()
     address = (place.get("address") or "").strip()
     if not google_key or not address:
-        return None
+        return None, None
+    # 자동 채우기·조회 시 채우기는 허용된 테스트 계정에서만 돈다(비용·쿼터 보호).
+    if not venue_photos.lookup_allowed(owner_id):
+        return None, None
     # 지도 미저장 후보(`map-symbol`)는 DB 행이 아니라 id·사진 수가 없다.
     place_id = place.get("id")
     photo_count = db.count_place_photos(place_id) if place_id else 0
     if not venue_photos.needs_lookup(place, photo_count):
-        return None
+        return None, None
     if not venue_photos.retry_due(place.get("venue_photo_checked_at")):
-        return None
-    _rate_limit("venue_photo", owner_id=owner_id)
+        return None, None
+    try:
+        _rate_limit("venue_photo", owner_id=owner_id)
+    except HTTPException:
+        # 사진 조회 한도에 걸려도 지도 카드·장소 저장은 그대로 동작해야 한다(사진만 쉼다).
+        return None, None
     lat, lng = place.get("lat"), place.get("lng")
     coordinates = (lat, lng) if place.get("coord_accuracy") == "exact" and lat is not None and lng is not None else None
     provider_place_id = venue_photos.photo_place_id(
         place["name"], address, google_key, coordinates=coordinates,
     )
     if not provider_place_id:
-        return None
+        return None, None
     if place_id:
         db.save_venue_photo(place_id, provider_place_id)
-    return venue_photos.photo_path(provider_place_id)
+    return venue_photos.photo_path(provider_place_id), provider_place_id
+
+
+def _venue_photo_path(place: dict[str, Any], owner_id: str | None = None) -> str | None:
+    return _venue_photo_lookup(place, owner_id)[0]
+
+
+def _venue_photo_attribution(provider_id: str | None) -> dict[str, str] | None:
+    """사진 출처(작성자 이름·작성자 프로필·실제 사진 링크). 키가 없으면 `None`."""
+    if not provider_id:
+        return None
+    key = venue_photos.lookup_key()
+    return venue_photos.photo_attribution(str(provider_id), key) if key else None
 
 
 # --------------------------------------------------------------------------- #
@@ -1573,9 +1599,11 @@ def _venue_photo_coordinates(place: dict[str, Any]) -> tuple[float, float] | Non
     return None
 
 
-def _fill_venue_photos(place_ids: list[str]) -> None:
+def _fill_venue_photos(place_ids: list[str], owner_id: str | None = None) -> None:
     """사진 없는 장소의 구글 지점을 백그라운드에서 한 번만 확인한다.
 
+    소유자 범위를 그대로 넘긴다. `get_place`는 소유자를 주지 않으면 로그인 전(owner IS NULL)
+    장소만 돌려주므로, 로그인 사용자의 장소는 `owner_id`가 없으면 하나도 채우지 못한다.
     어떤 오류가 나도 조용히 넘어간다(사진은 있으면 좋은 것이지 저장을 막는 조건이 아니다).
     가게 이름·주소·키는 로그에 남기지 않는다.
     """
@@ -1591,7 +1619,7 @@ def _fill_venue_photos(place_ids: list[str]) -> None:
                 _venue_photo_inflight.discard(place_id)
             continue
         try:
-            place = db.get_place(place_id)
+            place = db.get_place(place_id, owner_id=owner_id)
             if not place:
                 continue
             if not venue_photos.needs_lookup(place, db.count_place_photos(place_id)):
@@ -1618,9 +1646,16 @@ def _schedule_venue_photo_fill(
     background: BackgroundTasks | None,
     places: list[dict[str, Any]],
     photos: dict[str, list[dict[str, Any]]] | None = None,
+    owner_id: str | None = None,
 ) -> None:
-    """사진이 필요한 장소 몇 곳을 백그라운드 작업으로 넘긴다. 키가 없거나 채우기를 끄면 아무 일도 안 한다."""
+    """사진이 필요한 장소 몇 곳을 백그라운드 작업으로 넘긴다.
+
+    키가 없거나 채우기를 끄면, 그리고 **허용된 테스트 계정이 아니면** 아무 일도 안 한다
+    (모든 사용자에게 무제한으로 구글을 부르지 않게 — `PINMAP_VENUE_PHOTO_OWNERS`).
+    """
     if background is None or not venue_photos.lookup_key() or not venue_photos.fill_enabled():
+        return
+    if not venue_photos.lookup_allowed(owner_id):
         return
     targets: list[str] = []
     with _venue_photo_inflight_lock:
@@ -1637,7 +1672,7 @@ def _schedule_venue_photo_fill(
             _venue_photo_inflight.add(place_id)
             targets.append(place_id)
     if targets:
-        background.add_task(_fill_venue_photos, targets)
+        background.add_task(_fill_venue_photos, targets, owner_id)
 
 
 @app.get("/api/places/{place_id}/venue-photo")
@@ -1655,14 +1690,8 @@ def get_venue_photo(
     if not place:
         raise api_error(404, "not_found", "저장된 장소를 찾을 수 없습니다.")
     response.headers["Cache-Control"] = "private, no-store"
-    path = _venue_photo_path(place, ctx.owner_id)
-    attribution = None
-    provider_id = place.get("venue_photo_place_id")
-    if path and provider_id:
-        key = venue_photos.lookup_key()
-        if key:
-            attribution = venue_photos.photo_attribution(str(provider_id), key)
-    return {"photo_path": path, "attribution": attribution}
+    path, provider_id = _venue_photo_lookup(place, ctx.owner_id)
+    return {"photo_path": path, "attribution": _venue_photo_attribution(provider_id) if path else None}
 
 
 def _live_venue_menu(place: dict[str, Any], owner_id: str | None = None) -> dict[str, Any] | None:
