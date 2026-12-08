@@ -10,6 +10,7 @@ import { PressableScale } from './PressableScale';
 import { radius, spacing, typography } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
+import { venuePhotoCreditLabel, venuePhotoCreditText, venuePhotoLink } from '../utils/venuePhotoCredit';
 
 // 사진 모듈이 들어가기 전 개발 클라이언트에서도 핀을 계속 열 수 있게 한다.
 const WebView = TurboModuleRegistry.get('RNCWebViewModule')
@@ -61,11 +62,11 @@ export function VenuePhoto({ api, placeId, symbol, place, fallback }: {
     const controller = new AbortController();
     const unavailable = () => setPhoto({ key, uri: null, attribution: null });
     const timer = setTimeout(() => { unavailable(); controller.abort(); }, LOAD_TIMEOUT_MS);
-    // 출처 표시는 장소를 아는 상세 조회에서만 온다(지도 심볼은 서버가 경로만 준다).
+    // 출처는 장소 상세 조회와 지도 카드 조회가 모두 돌려준다(작성자 이름·실제 사진 링크).
     const request = current.kind === 'symbol'
       ? api.getMapSymbol(current.symbol, { includePhoto: true, signal: controller.signal }).then((result) =>
         result.place?.name === current.name && result.place.address === current.address
-          ? { path: result.photo_path, attribution: null }
+          ? { path: result.photo_path, attribution: result.attribution ?? null }
           : null)
       : api.getVenuePhoto(current.placeId, { signal: controller.signal }).then((result) => ({
         path: result.photo_path,
@@ -86,28 +87,25 @@ export function VenuePhoto({ api, placeId, symbol, place, fallback }: {
 
   if (photo?.key !== key || !photo.uri) return fallback ?? null;
   const attribution = photo.attribution;
+  // 실제 사진 링크(`photo_uri`)만 연다. 작성자 프로필(`author_uri`)은 사진 링크가 아니다.
+  const creditUrl = venuePhotoLink(attribution);
 
   // 출처 한 줄: 사진과 함께 늘 보여 준다(작성자 이름 · Google, 누르면 사진 페이지).
-  // 서버가 작성자 정보를 못 받아 왔을 때도 'Google' 표기는 남긴다.
+  // 서버가 작성자·사진 링크를 못 받았을 때도 'Google' 표기는 남긴다.
   const credit = (
     <PressableScale
-      accessibilityRole={attribution?.uri ? 'link' : 'text'}
-      accessibilityLabel={attribution
-        ? `사진 출처 ${attribution.display_name}, 구글에서 보기`
-        : '사진 출처 구글'}
-      disabled={!attribution?.uri}
+      accessibilityRole={creditUrl ? 'link' : 'text'}
+      accessibilityLabel={venuePhotoCreditLabel(attribution)}
+      disabled={!creditUrl}
       onPress={() => {
-        // 구글은 `//maps.google.com/…` 처럼 프로토콜 없이 줄 때가 있어 https 로 맞춰 연다.
-        const target = attribution?.uri;
-        const url = target?.startsWith('//') ? `https:${target}` : target;
-        if (url && url.startsWith('https://')) void Linking.openURL(url).catch(() => undefined);
+        if (creditUrl) void Linking.openURL(creditUrl).catch(() => undefined);
       }}
       style={styles.credit}
     >
       <Text style={styles.creditText} numberOfLines={1}>
-        {attribution ? `사진: ${attribution.display_name} · Google` : '사진: Google'}
+        {venuePhotoCreditText(attribution)}
       </Text>
-      {attribution?.uri ? <Ionicons name="open-outline" size={11} color={colors.inkFaint} /> : null}
+      {creditUrl ? <Ionicons name="open-outline" size={11} color={colors.inkFaint} /> : null}
     </PressableScale>
   );
 

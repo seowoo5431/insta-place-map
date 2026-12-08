@@ -85,11 +85,17 @@ export interface PlacePhoto {
 /**
  * 매장(구글) 사진의 출처 표시. 구글 약관이 사진마다 작성자 이름과 사진 페이지를
  * 함께 보여 주도록 요구한다(`자료 제공: Google`, 작성자 이름).
+ *
+ * `author_uri`(작성자 프로필)와 `photo_uri`(그 사진의 구글 지도 주소)는 서로 다른 값이다.
+ * 사진을 누르면 열 주소는 `photo_uri` 하나뿐이며, 없을 때 작성자 프로필로 대신 열지 않는다.
  */
 export interface VenuePhotoAttribution {
-  display_name: string;
-  /** 사진이 올라온 구글 지도 페이지(없을 수 있다). */
-  uri?: string;
+  /** 사진을 올린 사람 이름. 제공처가 주지 않으면 없을 수 있다. */
+  display_name?: string;
+  /** 작성자의 구글 지도 프로필 주소 — 사진 링크가 아니다. */
+  author_uri?: string;
+  /** 그 사진을 구글 지도에서 보는 주소 — 실제 사진 링크. */
+  photo_uri?: string;
 }
 
 /** AI 핵심 요약의 불릿 한 줄. `key`는 menu·mood·tip. */
@@ -399,6 +405,8 @@ export interface MapSymbolResult {
   place: MapSymbolPlace | null;
   saved: Place | null;
   photo_path: string | null;
+  /** 지도에서 바로 연 카드의 사진 출처(작성자·사진 링크). 서버가 모르면 없거나 `null`. */
+  attribution?: VenuePhotoAttribution | null;
   venue_menu?: VenueMenu | null;
 }
 

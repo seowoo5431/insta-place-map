@@ -108,9 +108,14 @@ test('#32 매장 사진: 웹뷰 대신 서버 이미지 프록시를 먼저 쓰�
   assert.match(venue, /function PhotoWidget/);
   // 구글 Places 약관: 사진마다 작성자 이름·사진 페이지를 붙인다.
   assert.match(venue, /attribution/);
-  assert.match(venue, /사진: /);
+  assert.match(venue, /venuePhotoCreditText/);
+  assert.match(venue, /venuePhotoLink/);
   assert.match(venue, /Google/);
   assert.match(venue, /openURL/);
+  // 출처 문구·링크 규칙은 순수 함수로 빼 두었다(작성자 프로필을 사진 링크로 쓰지 않는다).
+  const credit = read('utils/venuePhotoCredit.ts');
+  assert.match(credit, /사진: /);
+  assert.match(credit, /photo_uri/);
   // 서버도 출처를 내려 준다.
   assert.match(read('api/client.ts'), /attribution/);
   assert.match(read('api/types.ts'), /VenuePhotoAttribution/);
