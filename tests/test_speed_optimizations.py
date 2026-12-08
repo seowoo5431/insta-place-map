@@ -147,7 +147,9 @@ def test_pool_sizes_are_bounded_for_free_plan(fake_postgres):
     pool = _FakePool.instances[0]
     assert pool.kwargs["min_size"] >= 1
     assert 2 <= pool.kwargs["max_size"] <= 10
-    assert pool.kwargs["check"] is _FakePool.check_connection
+    # 체크아웃마다 `SELECT 1` 을 보내지 않고, 오래 놀았을 때만 검사한다(2차 속도 개선).
+    assert pool.kwargs["check"] is db._check_connection_if_stale
+    assert db._check_connection_if_stale is not _FakePool.check_connection
 
 
 def test_close_pool_closes_every_connection(fake_postgres):
@@ -169,7 +171,7 @@ def test_pool_falls_back_to_direct_connection_without_psycopg_pool(monkeypatch):
             super().__init__("direct")
             opened.append("direct")
 
-    def _connect(url, row_factory=None, connect_timeout=None):
+    def _connect(url, row_factory=None, connect_timeout=None, prepare_threshold=None):
         assert url == "postgresql://direct/db"
         assert connect_timeout == db._CONNECT_TIMEOUT_SECONDS
         return _Direct()

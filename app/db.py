@@ -12,6 +12,8 @@ MVP 단계에서는 별도 ORM 없이 표준 `sqlite3`만 사용했는데, 이�
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import hashlib
 import json
 import logging
@@ -820,6 +822,19 @@ def _pg_statements(script: str) -> list[str]:
     return [stmt.strip() for stmt in script.split(";") if stmt.strip()]
 
 
+# 읽기만 하는 문장 머리(대소문자 무시). `WITH` 는 쓰기일 수도 있어 넣지 않는다(보수적).
+_READ_ONLY_SQL = ("SELECT", "PRAGMA", "SHOW", "VALUES", "EXPLAIN")
+
+
+def _is_write_sql(sql: str) -> bool:
+    """이 문장이 데이터를 바꿀 수 있는지(모르면 쓰기로 본다).
+
+    블록을 나갈 때 COMMIT 을 보낼지 정하는 데만 쓴다. 읽기를 쓰기로 잘못 보면 왕복이 한 번 더
+    나갈 뿐이고, 쓰기를 읽기로 잘못 보면 조용한 미커밋이 생기므로 모르는 것은 쓰기로 둔다.
+    """
+    return not sql.lstrip().upper().startswith(_READ_ONLY_SQL)
+
+
 class Connection:
     """sqlite3.Connection과 psycopg.Connection을 같은 모양으로 감싼다.
 
@@ -832,18 +847,100 @@ class Connection:
     운영에서 모든 요청이 TypeError 로 500이 되었다 — 2026-12-08 수정.)
     깨진 연결은 닫아 두면 풀이 트랜잭션 상태 UNKNOWN 을 보고 버리고 새 연결을 만든다
     (psycopg_pool `_return_connection`).
+
+    요청 스코프(`shared=True`)로 빌린 연결은 `close()`·블록 종료로 풀에 돌아가지 않는다.
+    HTTP 요청 하나가 커넥션 1개를 끝까지 쓰고, 반납은 요청이 끝날 때
+    `RequestScope.finish()`가 한 번만 한다(2026-12-08 2차 속도 개선).
     """
 
-    def __init__(self, raw: Any, kind: str, pool: Any = None) -> None:
+    def __init__(self, raw: Any, kind: str, pool: Any = None, *, shared: bool = False) -> None:
         self._raw = raw
         self.dialect = kind
         self._pool = pool
+        # 요청 스코프 연결인지. True 면 블록이 끝나도 풀에 돌려주지 않는다.
+        self._shared = shared
+        # 커밋·롤백이 실패한 연결. 요청이 끝날 때 풀에 돌려주지 않고 버린다.
+        self._broken = False
+        # 이 체크아웃에서 **성공한** 문장 수. 첫 문장이 끊긴 연결로 실패했을 때만 재시도한다.
+        self._done = 0
+        # 이 연결로 아직 커밋하지 않은 쓰기가 있는지(요청 스코프에서 읽기 블록의 COMMIT 왕복을 없앤다).
+        self._dirty = False
 
     # -- 커서 ------------------------------------------------------------- #
     def execute(self, sql: str, params: Any = ()) -> Any:
+        try:
+            return self._execute_once(sql, params)
+        except Exception as exc:  # noqa: BLE001 - 연결이 끊겼는지 보고 한 번만 다시 시도한다.
+            if not self._recoverable(sql, exc) or not self._reconnect():
+                raise
+            return self._execute_once(sql, params)
+
+    def _execute_once(self, sql: str, params: Any = ()) -> Any:
         if self.dialect == "postgres":
-            return self._raw.execute(_pg_sql(sql, params), params or None)
-        return self._raw.execute(sql, params)
+            cursor = self._raw.execute(_pg_sql(sql, params), params or None)
+        else:
+            cursor = self._raw.execute(sql, params)
+        self._done += 1
+        if _is_write_sql(sql):
+            self._dirty = True
+        return cursor
+
+    def _needs_commit(self) -> bool:
+        """이 블록을 나가면서 COMMIT 을 **보내야 하는지**.
+
+        요청 스코프에서는 읽기만 한 블록의 COMMIT 을 요청 끝으로 미룬다(왕복 1회 = 실서버 190ms).
+        읽기 트랜잭션은 커밋할 내용이 없으므로 결과가 달라지지 않고, 쓰기가 있으면 바로 커밋한다.
+        오류로 깨진 트랜잭션(INERROR/UNKNOWN)은 반드시 정리해야 하므로 커밋한다.
+        """
+        if not self._shared or self._dirty:
+            return True
+        if self.dialect == "sqlite":
+            return bool(getattr(self._raw, "in_transaction", False))
+        try:
+            status = self._raw.info.transaction_status
+        except Exception:  # noqa: BLE001 - 상태를 못 읽으면 안전하게 커밋한다.
+            return True
+        # 0=IDLE, 1=ACTIVE, 2=INTRANS, 3=INERROR, 4=UNKNOWN (psycopg.pq.TransactionStatus)
+        return status in (3, 4)
+
+    def _recoverable(self, sql: str, exc: Exception) -> bool:
+        """끊긴 연결로 **첫 읽기**가 실패한 경우에만 다시 시도한다.
+
+        쓰기는 첫 문장이어도 다시 보내지 않는다(서버가 이미 반영했는데 응답만 잃었을 수 있다).
+        요청 중간에 끊긴 뒤의 문장도 다시 보내지 않는다 — 그 실패는 호출부가 판단한다.
+        """
+        if self._done or self._pool is None:
+            return False
+        first = sql.lstrip().upper()
+        if not first.startswith(("SELECT", "PRAGMA", "SHOW", "VALUES")):
+            return False
+        if self.dialect == "postgres":
+            try:
+                import psycopg
+            except ModuleNotFoundError:  # pragma: no cover - postgres 경로에는 항상 있다.
+                return False
+            return isinstance(exc, (psycopg.OperationalError, psycopg.InterfaceError))
+        return isinstance(exc, sqlite3.OperationalError)
+
+    def _reconnect(self) -> bool:
+        """끊긴 연결을 풀에 돌려주고(풀이 버린다) 새 연결로 바꾼다."""
+        pool = self._pool
+        if pool is None:
+            return False
+        old = self._raw
+        try:
+            old.close()
+        except Exception:  # noqa: BLE001 - 이미 닫힌 연결.
+            pass
+        try:
+            pool.putconn(old)
+            fresh = pool.getconn(timeout=_POOL_GET_TIMEOUT_SECONDS)
+        except Exception:  # noqa: BLE001 - 다시 빌리지 못하면 원래 오류를 그대로 알린다.
+            return False
+        self._raw = fresh
+        self._done = 0
+        self._broken = False
+        return True
 
     def executescript(self, script: str) -> None:
         if self.dialect == "postgres":
@@ -859,6 +956,9 @@ class Connection:
         self._raw.rollback()
 
     def close(self) -> None:
+        if self._shared:
+            # 요청 스코프 연결은 요청이 끝날 때 한 번만 반납한다(중간 close 는 무시).
+            return
         self._release()
 
     def _release(self, *, discard: bool = False) -> None:
@@ -868,6 +968,11 @@ class Connection:
         if pool is None:
             raw.close()
             return
+        # 빌려줄 때 '얼마나 놀았는지'로 검사 여부를 정한다(_check_connection_if_stale).
+        try:
+            raw._pinmap_released_at = time.monotonic()  # type: ignore[attr-defined]
+        except Exception:  # noqa: BLE001 - 속성을 못 붙여도 동작에는 지장이 없다.
+            pass
         if discard or bool(getattr(raw, "closed", False)) or bool(getattr(raw, "broken", False)):
             # 손상된 연결은 닫기만 한다. 풀이 반환 때 UNKNOWN 상태를 보고 새 연결로 교체한다.
             try:
@@ -887,16 +992,38 @@ class Connection:
         return self
 
     def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+        if exc_type is None and not self._needs_commit():
+            # 읽기만 한 블록(요청 스코프): 요청이 끝날 때 한 번만 커밋한다.
+            return
         try:
             if exc_type is None:
                 self._raw.commit()
+                self._dirty = False
             else:
                 self._raw.rollback()
+                self._dirty = False
         except Exception:
             # 커밋·롤백이 실패한 연결은 풀에 남기지 않는다(다음 요청이 같은 오류를 맞지 않게).
-            self._release(discard=True)
+            self._broken = True
+            if not self._shared:
+                self._release(discard=True)
             raise
-        self._release()
+        if not self._shared:
+            self._release()
+
+    def _finish_scope(self, *, failed: bool) -> None:
+        """요청 스코프 연결의 마무리: 남은 트랜잭션을 정리하고 **한 번만** 풀에 반납한다."""
+        try:
+            if failed:
+                self._raw.rollback()
+            else:
+                self._raw.commit()
+            self._dirty = False
+        except Exception:  # noqa: BLE001 - 요청이 이미 실패했다면 반납만 제대로 하면 된다.
+            self._broken = True
+        finally:
+            self._shared = False
+            self._release(discard=self._broken)
 
 
 # --------------------------------------------------------------------------- #
@@ -910,6 +1037,8 @@ _POOL_URL: str | None = None
 _POOL_ERROR_AT = 0.0
 # 풀에서 빌리는 데 기다릴 최대 시간(초). 넘으면 새 연결을 더 열지 않고 실패로 알린다.
 _POOL_GET_TIMEOUT_SECONDS = float(os.getenv("PINMAP_DB_POOL_GET_TIMEOUT_SECONDS", "5") or 5)
+# 빌려줄 연결을 검사(SELECT 1)할 유휴 시간(초). 이보다 최근에 쓴 연결은 그대로 넘긴다.
+_POOL_STALE_CHECK_SECONDS = float(os.getenv("PINMAP_DB_POOL_STALE_CHECK_SECONDS", "30") or 30)
 # 풀을 못 만들었을 때 다시 시도하기까지 쉬는 시간(초).
 _POOL_ERROR_RETRY_SECONDS = 30.0
 # 직접 연결(풀이 없거나 고장 났을 때)의 연결 타임아웃(libpq connect_timeout).
@@ -945,6 +1074,41 @@ def _env_int(name: str, default: int) -> int:
     return value if value > 0 else default
 
 
+def _check_connection_if_stale(raw: Any) -> None:
+    """빌려줄 연결이 **오래 놀았을 때만** 살아 있는지 확인한다.
+
+    `psycopg_pool` 기본 `check_connection` 은 체크아웃마다 `SELECT 1` 을 보낸다. Render(싱가포르)와
+    Supabase(서울) 사이에서는 그 빈 쿼리 한 번이 **왕복 1회(실서버 190ms)** 라, 요청마다 붙던
+    비용이 컸다. 최근에 쓴 연결은 검사 없이 그대로 넘겨 웜 요청의 추가 왕복을 0회로 두고,
+    `_POOL_STALE_CHECK_SECONDS`(기본 30초)보다 오래 놀았거나 한 번도 쓴 적 없는 연결만 검사해
+    서버·네트워크가 끊은 연결을 걸러 낸다(검사에 실패하면 풀이 버리고 새로 연다).
+    """
+    released = getattr(raw, "_pinmap_released_at", None)
+    if released is not None and time.monotonic() - released < _POOL_STALE_CHECK_SECONDS:
+        return
+    from psycopg_pool import ConnectionPool
+
+    ConnectionPool.check_connection(raw)
+
+
+def _prepare_threshold() -> int | None:
+    """자동 prepared statement 임계값(psycopg 기본 5). `PINMAP_DB_PREPARE_THRESHOLD=off` 면 끈다.
+
+    PgBouncer 트랜잭션 모드처럼 세션 상태가 유지되지 않는 풀러를 쓰면 prepared statement
+    이름이 엇갈릴 수 있어 끄고 쓰는 편이 안전하다. 테스트(PGlite)도 이 값을 `off`로 둔다.
+    """
+    raw = (os.environ.get("PINMAP_DB_PREPARE_THRESHOLD") or "").strip().lower()
+    if not raw:
+        return 5
+    if raw in {"off", "none", "disable", "disabled"}:
+        return None
+    try:
+        value = int(raw)
+    except ValueError:
+        return 5
+    return value if value >= 0 else None
+
+
 def _get_pool(url: str) -> Any:
     """이 URL용 커넥션 풀(없으면 만들고, 못 만들면 None → 제한된 직접 연결)."""
     global _POOL, _POOL_URL, _POOL_ERROR_AT
@@ -970,9 +1134,10 @@ def _get_pool(url: str) -> Any:
                 max_idle=float(_env_int("PINMAP_DB_POOL_MAX_IDLE_SECONDS", 180)),
                 # 풀에서 빌리는 데 기다릴 최대 시간(요청 하나가 오래 붙잡히지 않게).
                 timeout=_POOL_GET_TIMEOUT_SECONDS,
-                # 빌려줄 때 살아 있는지 확인한다(끊긴 연결은 풀이 버리고 새로 연다).
-                check=ConnectionPool.check_connection,
-                kwargs={"row_factory": dict_row},
+                # 빌려줄 때 살아 있는지 확인한다. 단, **오래 놀았을 때만** 검사해
+                # 웜 요청의 추가 왕복(SELECT 1, 실서버 190ms)을 없앤다.
+                check=_check_connection_if_stale,
+                kwargs={"row_factory": dict_row, "prepare_threshold": _prepare_threshold()},
                 name="pinmap-db-pool",
                 open=True,
             )
@@ -1031,7 +1196,83 @@ def _warn_pool_failure(exc: Exception) -> None:
     LOGGER.warning("db pool checkout failed; falling back to a direct connection: %r", exc)
 
 
+# HTTP 요청 하나가 빌린 커넥션 1개를 끝까지 재사용하는 자리. 요청 밖에서는 None(기존 동작).
+_REQUEST_SCOPE: contextvars.ContextVar[Any] = contextvars.ContextVar("pinmap_request_scope", default=None)
+
+
+class RequestScope:
+    """한 HTTP 요청 안의 DB 사용을 커넥션 하나로 묶는다.
+
+    - 첫 `get_conn()` 에서 **한 번만** 풀에서 빌리고, 그 뒤 요청 안의 모든 블록이 같은 연결을 쓴다.
+      (`/api/auth/me` 3회, `GET /api/places` 4회, `POST /api/places` 4회 → 모두 1회)
+    - 각 `with get_conn()` 블록의 커밋·예외 롤백은 그대로 유지된다(공유 연결이라
+      아직 커밋 안 한 변경이 롤백될 수 있다는 점만 다르다).
+    - 요청이 끝나면 `finish()` 가 남은 트랜잭션을 정리하고 풀에 **한 번만** 반납한다.
+    """
+
+    def __init__(self) -> None:
+        self._conn: Connection | None = None
+        self._lock = threading.Lock()
+
+    def connection(self) -> Connection:
+        conn = self._conn
+        if conn is not None:
+            return conn
+        with self._lock:
+            if self._conn is None:
+                self._conn = _open_conn(shared=True)
+            return self._conn
+
+    def finish(self, *, failed: bool = False) -> None:
+        with self._lock:
+            conn, self._conn = self._conn, None
+        if conn is not None:
+            conn._finish_scope(failed=failed)
+
+
+def open_request_scope() -> Any:
+    """미들웨어가 요청 시작에 부른다. 돌려받은 토큰을 `close_request_scope` 에 넘긴다."""
+    return _REQUEST_SCOPE.set(RequestScope())
+
+
+def close_request_scope(token: Any, *, failed: bool = False) -> None:
+    """요청이 끝났다: 커밋(실패한 요청은 롤백)하고 연결을 한 번만 돌려준다."""
+    scope = _REQUEST_SCOPE.get()
+    try:
+        if scope is not None:
+            scope.finish(failed=failed)
+    finally:
+        _REQUEST_SCOPE.reset(token)
+
+
+@contextlib.contextmanager
+def request_scope() -> Any:
+    """HTTP 요청과 같은 스코프를 감싸는 컨텍스트(테스트·스크립트용)."""
+    token = open_request_scope()
+    failed = False
+    try:
+        yield _REQUEST_SCOPE.get()
+    except BaseException:
+        failed = True
+        raise
+    finally:
+        close_request_scope(token, failed=failed)
+
+
 def get_conn() -> Connection:
+    """이 요청이 쓸 연결. **HTTP 요청 안에서는 같은 연결 1개를 끝까지 재사용한다.**
+
+    예전에는 `/api/auth/me`·`GET /api/places`·`POST /api/places` 같은 한 요청이 `get_conn()` 을
+    3~5번 부를 때마다 풀 체크아웃·커밋·반납이 반복됐다(원격 DB라 체크아웃마다 왕복 비용).
+    요청 밖(백그라운드 워커·`init_db`·테스트)에서는 예전처럼 부를 때마다 독립 연결을 준다.
+    """
+    scope = _REQUEST_SCOPE.get()
+    if scope is not None:
+        return scope.connection()
+    return _open_conn()
+
+
+def _open_conn(*, shared: bool = False) -> Connection:
     url = database_url()
     if url:
         try:
@@ -1050,7 +1291,9 @@ def get_conn() -> Connection:
                 PoolTimeout = ()  # type: ignore[assignment]
             try:
                 # 풀에 자리가 없으면 기다린다(기본 5초). 넘으면 **새 연결을 열지 않고** 실패한다.
-                return Connection(pool.getconn(timeout=_POOL_GET_TIMEOUT_SECONDS), "postgres", pool)
+                return Connection(
+                    pool.getconn(timeout=_POOL_GET_TIMEOUT_SECONDS), "postgres", pool, shared=shared
+                )
             except PoolTimeout as exc:
                 LOGGER.warning("db pool exhausted; rejecting the request instead of opening more connections")
                 raise DatabaseBusy("지금 접속이 몰려 잠시 기다려야 해요. 잠시 뒤 다시 시도해 주세요.") from exc
@@ -1058,19 +1301,27 @@ def get_conn() -> Connection:
                 _warn_pool_failure(exc)
         # psycopg_pool 이 없는 환경: 동시에 여는 직접 연결 수를 상한 안에서만 허용한다.
         if not _DIRECT_SLOTS.acquire(blocking=False):
-            raise DatabaseBusy("지금 접속이 몰려 잠시 기다려야 해요. 잠시 뒤 다시 시도해 주세요.")
+            raise DatabaseBusy("지금 접속이 몰려 잠시 기다려야 해요.잠시 뒤 다시 시도해 주세요.")
         try:
-            raw = psycopg.connect(url, row_factory=dict_row, connect_timeout=_CONNECT_TIMEOUT_SECONDS)
+            raw = psycopg.connect(
+                url,
+                row_factory=dict_row,
+                connect_timeout=_CONNECT_TIMEOUT_SECONDS,
+                prepare_threshold=_prepare_threshold(),
+            )
         except Exception:
             _DIRECT_SLOTS.release()
             raise
-        return Connection(raw, "postgres", _DirectSlot())
+        return Connection(raw, "postgres", _DirectSlot(), shared=shared)
 
     path = db_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    raw = sqlite3.connect(str(path), timeout=10)
+    # 요청 스코프 연결은 스레드풀 작업 스레드에서 만들어져 요청이 끝날 때 이벤트 루프
+    # 스레드(미들웨어)에서 반납된다. 한 요청 안에서는 항상 순서대로 쓰이므로
+    # `check_same_thread=False` 로 두어도 안전하다(SQLite 기본 fmutex 로 문장 단위 직렬화).
+    raw = sqlite3.connect(str(path), timeout=10, check_same_thread=not shared)
     raw.row_factory = sqlite3.Row
-    return Connection(raw, "sqlite")
+    return Connection(raw, "sqlite", shared=shared)
 
 
 def _existing_columns(conn: Connection, table: str) -> set[str] | None:
@@ -1936,7 +2187,7 @@ def _insert(conn: Connection, data: dict[str, Any], commit: bool = True) -> dict
         "created_at": data.get("created_at") or now,
         "updated_at": now,
     }
-    conn.execute(
+    row = conn.execute(
         """
         INSERT INTO places (id, owner_id, canonical_place_key, name, region, address, category, sub_category, menus,
                             summary, ai_summary, tags, note, rating, status, visited, visited_at, lat, lng, coord_accuracy,
@@ -1944,14 +2195,13 @@ def _insert(conn: Connection, data: dict[str, Any], commit: bool = True) -> dict
         VALUES (:id, :owner_id, :canonical_place_key, :name, :region, :address, :category, :sub_category, :menus,
                 :summary, :ai_summary, :tags, :note, :rating, :status, :visited, :visited_at, :lat, :lng, :coord_accuracy,
                 :source_url, :source_photo_url, :source_text, :station, :source_platform, :is_sample, :created_at, :updated_at)
+        RETURNING *
         """,
         payload,
-    )
+    ).fetchone()
     if commit:
         conn.commit()
-    row = conn.execute("SELECT * FROM places WHERE id = ?", (payload["id"],)).fetchone()
     return _row_to_place(row)
-
 
 def _places_where(
     *,
@@ -2004,6 +2254,52 @@ def _places_where(
     return where, params
 
 
+def _places_select(
+    *,
+    count_total: bool = False,
+    tag: str | None = None,
+    status: str | None = None,
+    category: str | None = None,
+    sub_category: str | None = None,
+    region: str | None = None,
+    q: str | None = None,
+    sort: str = "recent",
+    limit: int | None = 200,
+    owner_id: str | None = None,
+    include_samples: bool = True,
+    offset: int = 0,
+    bbox: tuple[float, float, float, float] | None = None,
+) -> tuple[str, list[Any]]:
+    """목록 SQL 한 벌. `count_total`이면 `COUNT(*) OVER()`를 함께 골라 개수를 왕복 없이 얻는다."""
+    where, params = _places_where(
+        tag=tag, status=status, category=category, sub_category=sub_category,
+        region=region, q=q, owner_id=owner_id, include_samples=include_samples, bbox=bbox,
+    )
+
+    order = {
+        "rating": "rating DESC, created_at DESC",
+        "name": "name COLLATE NOCASE ASC",
+        "recent": "created_at DESC",
+    }.get(sort, "created_at DESC")
+    if dialect() == "postgres":
+        order = order.replace(" COLLATE NOCASE", "")
+
+    # `COUNT(*) OVER()`는 LIMIT 전 결과 전체를 세므로, 목록과 전체 개수를 한 번에 준다.
+    columns = "*, COUNT(*) OVER() AS _matched" if count_total else "*"
+    sql = f"SELECT {columns} FROM places"
+    if where:
+        sql += " WHERE " + " AND ".join(where)
+    sql += f" ORDER BY {order}"
+    if limit is not None:
+        sql += " LIMIT ? OFFSET ?"
+        params.extend([int(limit), max(0, int(offset))])
+    elif offset:
+        # 목록 전체가 필요할 때(가까운 순 정렬)도 offset 은 지킨다.
+        sql += " LIMIT -1 OFFSET ?" if dialect() != "postgres" else " OFFSET ?"
+        params.append(max(0, int(offset)))
+    return sql, params
+
+
 def list_places(
     tag: str | None = None,
     status: str | None = None,
@@ -2018,33 +2314,50 @@ def list_places(
     offset: int = 0,
     bbox: tuple[float, float, float, float] | None = None,
 ) -> list[dict[str, Any]]:
-    where, params = _places_where(
+    sql, params = _places_select(
         tag=tag, status=status, category=category, sub_category=sub_category,
-        region=region, q=q, owner_id=owner_id, include_samples=include_samples, bbox=bbox,
+        region=region, q=q, sort=sort, limit=limit, owner_id=owner_id,
+        include_samples=include_samples, offset=offset, bbox=bbox,
     )
-
-    order = {
-        "rating": "rating DESC, created_at DESC",
-        "name": "name COLLATE NOCASE ASC",
-        "recent": "created_at DESC",
-    }.get(sort, "created_at DESC")
-    if dialect() == "postgres":
-        order = order.replace(" COLLATE NOCASE", "")
-
-    sql = "SELECT * FROM places"
-    if where:
-        sql += " WHERE " + " AND ".join(where)
-    sql += f" ORDER BY {order}"
-    if limit is not None:
-        sql += " LIMIT ? OFFSET ?"
-        params.extend([int(limit), max(0, int(offset))])
-    elif offset:
-        # 목록 전체가 필요할 때(가까운 순 정렬)도 offset 은 지킨다.
-        sql += " LIMIT -1 OFFSET ?" if dialect() != "postgres" else " OFFSET ?"
-        params.append(max(0, int(offset)))
     with get_conn() as conn:
         rows = conn.execute(sql, params).fetchall()
     return [_row_to_place(row) for row in rows]
+
+
+def list_places_with_count(
+    tag: str | None = None,
+    status: str | None = None,
+    category: str | None = None,
+    sub_category: str | None = None,
+    region: str | None = None,
+    q: str | None = None,
+    sort: str = "recent",
+    limit: int | None = 200,
+    owner_id: str | None = None,
+    include_samples: bool = True,
+    offset: int = 0,
+    bbox: tuple[float, float, float, float] | None = None,
+) -> tuple[list[dict[str, Any]], int | None]:
+    """페이지 목록과 `matched`(전체 개수)를 **한 번의 왕복**으로 읽는다.
+
+    지도 배지·필터·페이지 목록은 지금까지 `list_places` + `count_places`로 왕복이 두 번이었다
+    (실서버 190ms × 2). 빈 페이지(offset 이 끝을 넘음)면 개수를 알 수 없어 `None`을 주고,
+    호출부가 필요할 때만 `count_places`로 한 번 더 센다.
+    """
+    sql, params = _places_select(
+        count_total=True, tag=tag, status=status, category=category, sub_category=sub_category,
+        region=region, q=q, sort=sort, limit=limit, owner_id=owner_id,
+        include_samples=include_samples, offset=offset, bbox=bbox,
+    )
+    with get_conn() as conn:
+        rows = conn.execute(sql, params).fetchall()
+    items: list[dict[str, Any]] = []
+    matched: int | None = None
+    for row in rows:
+        item = _row_to_place(row)
+        matched = int(item.pop("_matched", 0) or 0)
+        items.append(item)
+    return items, matched
 
 
 _COUNT_FILTERS = ("tag", "status", "category", "sub_category", "region", "q", "owner_id", "include_samples", "bbox")
@@ -2367,23 +2680,69 @@ def purge_stale_analysis_jobs(days: int = ANALYSIS_JOB_TTL_DAYS) -> int:
         return cur.rowcount or 0
 
 
-def stats(owner_id: str | None = None) -> dict[str, int]:
-    owner_clause, owner_params = _owner_where(owner_id)
-    with get_conn() as conn:
-        row = conn.execute(
-            f"""
-            SELECT COUNT(*) AS total,
+# 장소 집계(내 통계) 한 벌. `stats()` 와 `me_overview()` 가 같은 SQL 을 쓴다.
+_STATS_SELECT = """COUNT(*) AS total,
                    SUM(CASE WHEN status = 'before' THEN 1 ELSE 0 END) AS before,
                    SUM(CASE WHEN status = 'visited' THEN 1 ELSE 0 END) AS visited,
                    SUM(CASE WHEN visited AND visit_verdict = 'love' THEN 1 ELSE 0 END) AS love,
                    SUM(CASE WHEN visited AND visit_verdict = 'ok' THEN 1 ELSE 0 END) AS ok,
                    SUM(CASE WHEN visited AND visit_verdict = 'skip' THEN 1 ELSE 0 END) AS skip,
-                   SUM(CASE WHEN is_sample = 1 THEN 1 ELSE 0 END) AS samples
-            FROM places WHERE {owner_clause}
-            """,
+                   SUM(CASE WHEN is_sample = 1 THEN 1 ELSE 0 END) AS samples"""
+_STATS_KEYS = ("total", "before", "visited", "samples", "love", "ok", "skip")
+
+
+def _row_value(row: Any, key: str, default: Any = None) -> Any:
+    """dict_row(dict)·sqlite3.Row 어느 쪽에서도 없는 키를 안전하게 읽는다."""
+    if row is None:
+        return default
+    try:
+        return row[key]
+    except (KeyError, IndexError):
+        return default
+
+
+def _stats_dict(row: Any) -> dict[str, int]:
+    return {key: int(_row_value(row, key) or 0) for key in _STATS_KEYS}
+
+
+def stats(owner_id: str | None = None) -> dict[str, int]:
+    owner_clause, owner_params = _owner_where(owner_id)
+    with get_conn() as conn:
+        row = conn.execute(
+            f"SELECT {_STATS_SELECT} FROM places WHERE {owner_clause}",
             owner_params,
         ).fetchone()
-    return {key: int(row[key] or 0) for key in ("total", "before", "visited", "samples", "love", "ok", "skip")}
+    return _stats_dict(row)
+
+
+def me_overview(owner_id: str | None, day: str) -> tuple[dict[str, int], dict[str, Any]]:
+    """`/api/auth/me` 가 쓰는 통계·오늘 AI 사용량을 **한 번의 왕복**으로 읽는다.
+
+    예전에는 `stats()` 와 `get_ai_usage()` 가 각각 연결·질의를 한 번씩 썼다(원격 DB 왕복 2회,
+    실서버 190ms × 2). 한 문장에서 집계와 사용량을 함께 골라 왕복을 1회로 줄인다.
+    """
+    owner_clause, owner_params = _owner_where(owner_id)
+    with get_conn() as conn:
+        row = conn.execute(
+            f"""
+            SELECT s.*,
+                   a.used AS ai_used,
+                   a.rewarded_count AS ai_rewarded_count,
+                   a.last_reward_at AS ai_last_reward_at
+            FROM (SELECT {_STATS_SELECT} FROM places WHERE {owner_clause}) AS s
+            LEFT JOIN (SELECT used, rewarded_count, last_reward_at
+                       FROM ai_daily_usage WHERE user_id = ? AND day = ?) AS a ON 1 = 1
+            """,
+            [*owner_params, owner_id, day],
+        ).fetchone()
+    last_reward = _row_value(row, "ai_last_reward_at")
+    usage = {
+        "day": day,
+        "used": int(_row_value(row, "ai_used") or 0),
+        "rewarded_count": int(_row_value(row, "ai_rewarded_count") or 0),
+        "last_reward_at": int(last_reward) if last_reward is not None else None,
+    }
+    return _stats_dict(row), usage
 
 
 def total_places() -> int:

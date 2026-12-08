@@ -82,11 +82,9 @@ def test_connection_returns_to_pool_after_an_error():
 
 def test_broken_connection_is_replaced_in_the_pool():
     """끊긴 연결은 풀에 남지 않고 새 연결로 교체된다(깨진 연결 재사용 없음)."""
-    from psycopg_pool import ConnectionPool
-
-    # 풀이 끊긴 연결을 거르도록 check 콜백이 걸려 있는지 먼저 확인한다.
+    # 풀이 끊긴 연결을 거르는 콜백(유휴 시간 기반)을 걸어 두었는지 먼저 확인한다.
     db.get_conn().close()
-    assert db._POOL._check is ConnectionPool.check_connection
+    assert db._POOL._check is db._check_connection_if_stale
 
     conn = db.get_conn()
     old_raw = conn._raw
@@ -113,3 +111,5 @@ def test_pool_exhaustion_rejects_instead_of_opening_more_connections():
     # 돌려준 뒤에는 다시 정상으로 회복된다.
     with db.get_conn() as conn:
         assert _ping(conn) == 1
+
+

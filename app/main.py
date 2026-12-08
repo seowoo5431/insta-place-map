@@ -695,10 +695,12 @@ def get_me(ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str,
     if view is not None:
         # 내부 계산용 값은 응답에 내보내지 않는다.
         view.pop("referral_reward_until", None)
+    # 통계와 오늘 AI 사용량은 한 문장으로 읽는다(왕복 2 → 1).
+    stats_view, usage = db.me_overview(ctx.owner_id, db.ai_usage_day())
     return {
         "user": view,
-        "stats": db.stats(owner_id=ctx.owner_id),
-        "ai_quota": billing.ai_quota(internal),
+        "stats": stats_view,
+        "ai_quota": billing.ai_quota(internal, usage=usage),
     }
 
 
@@ -936,18 +938,19 @@ def list_places(
     # `matched`(페이지와 무관한 전체 개수)는 지도 배지·필터·페이지 이동에만 쓴다. 홈 기본 목록처럼
     # 필요 없는 화면에서는 세지 않는다(요청당 원격 DB 조회 1회 절약). 앱은 `matched`가 없으면
     # `total`로 대체한다(mobile/src/hooks/usePlaces.ts).
+    # 가격·메뉴 필터는 파이썬에서 거르므로 그 결과 길이가 곧 `matched`다(COUNT 조회를 겹쳐 하지 않는다).
+    filtering_in_python = price_active or menu_only
     needs_matched = bool(
         count_only
         or offset is not None
         or bounds is not None
-        or price_active
-        or menu_only
         or limit < 200
         or any((tag, status, category, sub_category, region, q))
     )
-    matched = db.count_places(**base) if needs_matched else None
+    # DB 목록 자체에 필요한 개수는 세지 않고, 목록을 읽을 때 같은 문장에서 함께 센다(왕복 2 → 1).
+    matched = db.count_places(**base) if (count_only and not filtering_in_python) else None
     filtered_items: list[dict[str, Any]] | None = None
-    if price_active or menu_only:
+    if filtering_in_python:
         filtered_items = db.list_places(**base, sort="recent", limit=None)
         if price_active:
             filtered_items = menu_search.filter_places(
@@ -1026,10 +1029,17 @@ def list_places(
             )
         # 정렬은 파이썬에서 한다(좌표가 없는 곳은 맨 뒤).
         start = offset or 0
-        items = db.list_places(
-            **base, sort="recent",
-            limit=None if offset is not None else 500,
-        )
+        if needs_matched:
+            items, counted = db.list_places_with_count(
+                **base, sort="recent",
+                limit=None if offset is not None else 500,
+            )
+            matched = counted if counted is not None else db.count_places(**base)
+        else:
+            items = db.list_places(
+                **base, sort="recent",
+                limit=None if offset is not None else 500,
+            )
         measured = [
             (geo.distance_meters(lat, lng, item["lat"], item["lng"]), item)
             for item in items
@@ -1060,10 +1070,13 @@ def list_places(
         return result
 
     start = offset or 0
-    items = db.list_places(
-        **base, sort=sort,
-        limit=limit + 1 if offset is not None else limit, offset=start,
-    )
+    page_limit = limit + 1 if offset is not None else limit
+    if needs_matched:
+        # 목록과 전체 개수를 한 번의 왕복으로 읽는다(COUNT(*) OVER()).
+        items, counted = db.list_places_with_count(**base, sort=sort, limit=page_limit, offset=start)
+        matched = counted if counted is not None else db.count_places(**base)
+    else:
+        items = db.list_places(**base, sort=sort, limit=page_limit, offset=start)
     more = len(items) > limit
     items = items[:limit]
     photos = db.photos_for_places([item["id"] for item in items])
@@ -1131,6 +1144,26 @@ RATE_LIMIT_LABELS = {
 _rate_events: dict[str, list[float]] = {}
 # 요청 하나의 클라이언트 IP. 미인증 요청의 한도 키로만 쓴다(로그·응답에는 남기지 않는다).
 _request_ip: ContextVar[str] = ContextVar("request_ip", default="")
+
+
+@app.middleware("http")
+async def _request_scoped_db(request: Request, call_next: Any) -> Any:
+    """한 HTTP 요청의 DB 사용을 커넥션 하나로 묶는다(2차 속도 개선).
+
+    요청마다 `get_conn()` 이 풀 체크아웃·커밋·반납을 되풀이하던 것을, 첫 사용에서 한 번만
+    빌리고 요청이 끝날 때 한 번만 반납한다. DB를 안 쓰는 요청(`/api/health`·정적 파일)은
+    연결을 아예 열지 않는다. 요청 밖(백그라운드 워커·lifespan·테스트)은 기존처럼 독립 연결이다.
+    """
+    token = db.open_request_scope()
+    failed = False
+    try:
+        response = await call_next(request)
+    except BaseException:
+        failed = True
+        raise
+    finally:
+        db.close_request_scope(token, failed=failed)
+    return response
 
 
 @app.middleware("http")
