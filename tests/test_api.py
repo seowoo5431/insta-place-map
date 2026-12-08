@@ -652,10 +652,15 @@ def test_public_auth_config_only_returns_public_oauth_identifiers(client, monkey
 
 
 def test_health(client):
+    # 기본 헬스체크는 DB를 건드리지 않는다(Docker HEALTHCHECK 가 30초마다 접속을 잡지 않게).
     body = client.get("/api/health").json()
     assert body["status"] == "ok"
     assert body["version"] == "0.1.0"
-    assert body["places"] >= 4  # 샘플 시드
+    assert "places" not in body
+    # 진단용(?db=1)은 저장 수와 연결 모드를 함께 준다.
+    detail = client.get("/api/health?db=1").json()
+    assert detail["places"] >= 4  # 샘플 시드
+    assert detail["db_pool"]["mode"] in {"pool", "direct"}
 
 
 def test_seed_data_is_marked_as_sample(client):

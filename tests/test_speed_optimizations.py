@@ -39,8 +39,17 @@ class _RawConnection:
         self.closed = True
 
 
+class _PoolTimeout(Exception):
+    """psycopg_pool.PoolTimeout 대역."""
+
+
 class _FakePool:
-    """psycopg_pool.ConnectionPool 대역: 빌려준 연결을 그대로 돌려준다."""
+    """psycopg_pool.ConnectionPool 대역.
+
+    **실제 라이브러리와 같은 시그니처만 둔다**: `getconn(timeout=None)`, `putconn(conn)`.
+    (예전 대역이 `putconn(conn, discard=…)`를 받아 줘서 운영에서만 터지는 TypeError 를
+    놓쳤다 — 2026-12-08. 이제 인자가 다르면 여기서 바로 깨진다.)
+    """
 
     instances: list[_FakePool] = []
 
@@ -48,19 +57,24 @@ class _FakePool:
         self.kwargs = kwargs
         self.raw = _RawConnection()
         self.getconn_calls = 0
-        self.putconn_calls: list[tuple[_RawConnection, bool]] = []
+        self.putconn_calls: list[_RawConnection] = []
         self.closed = False
+        self.last_timeout = None
         _FakePool.instances.append(self)
 
-    def getconn(self):
+    def getconn(self, timeout=None):
         self.getconn_calls += 1
+        self.last_timeout = timeout
         return self.raw
 
-    def putconn(self, raw, discard: bool = False) -> None:
-        self.putconn_calls.append((raw, discard))
+    def putconn(self, conn) -> None:
+        self.putconn_calls.append(conn)
 
     def close(self) -> None:
         self.closed = True
+
+    def get_stats(self):
+        return {"pool_size": 1, "pool_available": 1}
 
     @staticmethod
     def check_connection(_conn) -> None:  # 실제 풀의 check 콜백 자리
@@ -80,6 +94,7 @@ def fake_postgres(monkeypatch):
     psycopg.connect = _connect
     pool_module = types.ModuleType("psycopg_pool")
     pool_module.ConnectionPool = _FakePool
+    pool_module.PoolTimeout = _PoolTimeout
 
     monkeypatch.setitem(sys.modules, "psycopg", psycopg)
     monkeypatch.setitem(sys.modules, "psycopg.rows", rows)
@@ -104,7 +119,6 @@ def test_connection_pool_reuses_one_remote_connection(fake_postgres):
     # 두 번 빌렸지만 새 연결을 열지 않았다(psycopg.connect 대역이 불리면 실패한다).
     assert pool.getconn_calls == 2
     assert len(pool.putconn_calls) == 2
-    assert all(discard is False for _, discard in pool.putconn_calls)
     assert pool.raw.commits == 2
     assert pool.raw.closed is False
 
@@ -116,14 +130,16 @@ def test_pool_returns_connection_after_failure_and_rolls_back(fake_postgres):
 
     pool = _FakePool.instances[0]
     assert pool.raw.rollbacks == 1
-    assert pool.putconn_calls == [(pool.raw, False)]
+    assert pool.putconn_calls == [pool.raw]
 
 
-def test_broken_connection_is_discarded_not_reused(fake_postgres):
+def test_broken_connection_is_closed_before_return(fake_postgres):
+    """깨진 연결은 닫아서 돌려준다 → psycopg_pool 이 UNKNOWN 상태를 보고 새 연결로 교체한다."""
     with db.get_conn() as conn:
         conn._raw.broken = True  # DB가 끊긴 연결처럼 표시
     pool = _FakePool.instances[0]
-    assert pool.putconn_calls == [(pool.raw, True)]
+    assert pool.putconn_calls == [pool.raw]
+    assert pool.raw.closed is True
 
 
 def test_pool_sizes_are_bounded_for_free_plan(fake_postgres):
@@ -153,8 +169,9 @@ def test_pool_falls_back_to_direct_connection_without_psycopg_pool(monkeypatch):
             super().__init__("direct")
             opened.append("direct")
 
-    def _connect(url, row_factory=None):
+    def _connect(url, row_factory=None, connect_timeout=None):
         assert url == "postgresql://direct/db"
+        assert connect_timeout == db._CONNECT_TIMEOUT_SECONDS
         return _Direct()
 
     psycopg = types.ModuleType("psycopg")
@@ -165,7 +182,8 @@ def test_pool_falls_back_to_direct_connection_without_psycopg_pool(monkeypatch):
 
     monkeypatch.setitem(sys.modules, "psycopg", psycopg)
     monkeypatch.setitem(sys.modules, "psycopg.rows", rows)
-    monkeypatch.delitem(sys.modules, "psycopg_pool", raising=False)
+    # psycopg_pool 이 설치돼 있으면 import 가 실제 라이브러리로 가므로, 없는 것처럼 막는다.
+    monkeypatch.setitem(sys.modules, "psycopg_pool", None)
     monkeypatch.setenv("DATABASE_URL", "postgresql://direct/db")
     db.close_pool()
     try:
@@ -287,3 +305,60 @@ def test_idle_worker_polling_is_at_least_five_seconds():
     from app.services import place_analysis_jobs
 
     assert place_analysis_jobs._IDLE_POLL_SECONDS >= 5
+
+
+def test_pool_checkout_has_a_bounded_wait(fake_postgres):
+    """풀이 비었을 때 오래 붙들지 않는다(기본 5초, 설정 가능)."""
+    db.get_conn().close()
+    pool = _FakePool.instances[0]
+    assert pool.last_timeout == db._POOL_GET_TIMEOUT_SECONDS
+    assert pool.last_timeout <= 10
+
+
+def test_health_stays_db_free(client, login, bearer, monkeypatch):
+    """Docker HEALTHCHECK(30초)·Render 헬스체크가 DB 접속을 잡지 않는다."""
+    headers = bearer(login("apple", "speed-health")["access_token"])
+
+    calls = _count_connections(monkeypatch)
+    body = client.get("/api/health", headers=headers).json()
+    assert len(calls) == 0
+    assert body["status"] == "ok"
+    assert "places" not in body
+
+    calls.clear()
+    detail = client.get("/api/health?db=1", headers=headers).json()
+    assert len(calls) == 1
+    assert detail["places"] >= 0
+    assert detail["db_pool"]["mode"] in {"pool", "direct"}
+
+
+def test_pool_timeout_rejects_instead_of_opening_more_connections(fake_postgres, monkeypatch):
+    """풀에 자리가 없으면 직접 연결을 더 열지 않고 DatabaseBusy(503)로 실패한다."""
+    from psycopg_pool import PoolTimeout as FakePoolTimeout  # 대역 모듈
+
+    class _TimeoutPool(_FakePool):
+        def getconn(self, timeout=None):
+            self.getconn_calls += 1
+            raise FakePoolTimeout("pool exhausted")
+
+    pool = _TimeoutPool()
+    monkeypatch.setattr(db, "_get_pool", lambda url: pool)
+    with pytest.raises(db.DatabaseBusy):
+        db.get_conn()
+    # 직접 연결(psycopg.connect 대역)은 불리지 않았다 — 새 연결을 열지 않았다는 뜻이다.
+    assert pool.getconn_calls == 1
+
+
+def test_db_busy_is_reported_as_503_with_retry_after(client, login, bearer, monkeypatch):
+    """풀이 잠시 비었을 때 500 스택 대신 503 + Retry-After 로 알린다."""
+    headers = bearer(login("apple", "speed-busy")["access_token"])
+
+    def boom(**_kwargs):
+        raise db.DatabaseBusy("지금 접속이 몰려 잠시 기다려야 해요.")
+
+    monkeypatch.setattr(db, "total_places", boom)
+    response = client.get("/api/health?db=1", headers=headers)
+    assert response.status_code == 503
+    body = response.json()
+    assert body["error"]["code"] == "db_busy"
+    assert response.headers.get("retry-after") == "2"

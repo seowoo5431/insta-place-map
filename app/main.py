@@ -270,6 +270,16 @@ async def _auth_error_handler(request: Request, exc: auth.AuthError) -> JSONResp
     )
 
 
+@app.exception_handler(db.DatabaseBusy)
+async def _db_busy_handler(request: Request, exc: db.DatabaseBusy) -> JSONResponse:
+    """커넥션 풀이 잠시 비었을 때: 500 대신 503 + Retry-After 로 알린다(새 연결을 더 열지 않는다)."""
+    return JSONResponse(
+        status_code=503,
+        content={"error": {"code": "db_busy", "message": str(exc) or "잠시 뒤 다시 시도해 주세요."}},
+        headers={"Retry-After": "2"},
+    )
+
+
 @app.exception_handler(billing.BillingError)
 async def _billing_error_handler(request: Request, exc: billing.BillingError) -> JSONResponse:
     return JSONResponse(
@@ -399,11 +409,20 @@ def _folder_map(places: list[dict[str, Any]], owner_id: str | None) -> dict[str,
 # 상태/메타
 # --------------------------------------------------------------------------- #
 @app.get("/api/health")
-def health() -> dict[str, Any]:
-    return {
-        "status": "ok", "version": __version__, "places": db.total_places(), "db": db.backend_label(),
+def health(db_check: bool = Query(default=False, alias="db", description="저장 수·연결 모드까지 확인")) -> dict[str, Any]:
+    """헬스체크. 기본은 **DB를 건드리지 않는다**(Docker HEALTHCHECK·Render 30초·5초 주기).
+
+    예전에는 매 호출마다 `SELECT COUNT(*)`을 원격 DB로 보내 30초마다 접속을 하나씩 썼다.
+    저장 수·연결 모드까지 보는 진단은 `?db=1` 로 요청한다(운영 점검·배포 확인용).
+    """
+    body: dict[str, Any] = {
+        "status": "ok", "version": __version__, "db": db.backend_label(),
         "menu_catalog": venue_menus.catalog_status(),
     }
+    if db_check:
+        body["places"] = db.total_places()
+        body["db_pool"] = db.pool_status()
+    return body
 
 
 @app.get("/api/meta")

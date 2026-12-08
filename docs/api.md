@@ -120,9 +120,24 @@ Content-Type: `application/json; charset=utf-8`
 
 ## 1. `GET /api/health`
 
+Docker `HEALTHCHECK`·Render 헬스체크가 5~30초마다 부르는 경로라 **기본 응답은 DB를 건드리지 않는다**.
+
 ```json
-{ "status": "ok", "version": "0.1.0", "places": 4, "db": "places.db" }
+{ "status": "ok", "version": "0.1.0", "db": "places.db", "menu_catalog": { "…": "…" } }
 ```
+
+저장 수와 커넥션 풀 상태까지 보는 진단은 `?db=1`로 요청한다(운영 점검·배포 확인용, 요청 1회당 DB 접속 1회).
+
+```json
+{
+  "status": "ok", "version": "0.1.0", "db": "postgres",
+  "places": 4,
+  "db_pool": { "mode": "pool", "min_size": 1, "max_size": 5, "size": 1, "available": 1 }
+}
+```
+
+커넥션 풀이 잠시 비면(`PINMAP_DB_POOL_GET_TIMEOUT_SECONDS`, 기본 5초) 새 연결을 더 열지 않고
+`503 db_busy` + `Retry-After: 2`로 답한다.
 
 ## 2. `GET /api/meta`
 
