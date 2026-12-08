@@ -22,6 +22,9 @@ def _prepare_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, filename: str 
     monkeypatch.setenv("GEOCODE_PROVIDER", "offline")
     monkeypatch.setenv("GEOCODE_CACHE_TTL", "0")
     monkeypatch.setenv("PLACE_SEARCH_RATE_LIMIT", "600")
+    # 구글 매장 사진 채우기(백그라운드)는 테스트에서 기본으로 끈다 — 네트워크 없이 돈다.
+    # 켜는 테스트는 `PINMAP_VENUE_PHOTO_FILL=1`과 httpx 대역을 함께 등록한다.
+    monkeypatch.setenv("PINMAP_VENUE_PHOTO_FILL", "0")
     # 랭킹 표본 가드 기본값(3명)을 테스트 환경에서는 끈다(익명 저장만 있는 테스트 DB 포함).
     # 가드 자체는 tests/test_rankings.py 에서 3명 기준으로 따로 검증한다.
     monkeypatch.setenv("PINMAP_RANKING_MIN_USERS", "0")

@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Image,
   Linking,
   Platform,
   Pressable,
@@ -26,6 +27,7 @@ import { categoryIcon } from '../components/PlaceCard';
 import { SourcePostCard } from '../components/SourcePostCard';
 import { TagEditor } from '../components/TagEditor';
 import { colors, radius, spacing, typography } from '../theme';
+import { PHOTO_DETAIL_WIDTH, leadPhotoCandidates } from '../utils/photos';
 import { formatPrice } from '../utils/shareInput';
 import { summaryToNote } from '../utils/aiSummary';
 import { openRouteLink, routeLinksFor } from '../utils/mapLinks';
@@ -76,6 +78,10 @@ export function PlaceDetailScreen({
   const [message, setMessage] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [photos, setPhotos] = useState<PlacePhoto[]>(place.photos ?? []);
+  // 대표 사진 후보(직접 올린 사진 → 게시물 썸네일 → 구글). 앞 사진이 깨지면 다음 후보로 넘어간다.
+  const heroPhotos = leadPhotoCandidates(api.baseUrl, place.photos, place.source_photo_url, place.venue_photo_path, { width: PHOTO_DETAIL_WIDTH });
+  const [heroSkipped, setHeroSkipped] = useState(0);
+  const heroPhoto = heroPhotos[Math.min(heroSkipped, heroPhotos.length)] ?? null;
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoMessage, setPhotoMessage] = useState<string | null>(null);
   const [categoryOpen, setCategoryOpen] = useState(false);
@@ -375,9 +381,22 @@ export function PlaceDetailScreen({
 
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + 110 }]}>
         <View style={styles.hero}>
-          <View style={styles.categoryMark}>
-            <Ionicons name={categoryIcon(place.category)} size={20} color={colors.inkSoft} />
-          </View>
+          {heroPhoto ? (
+            // 직접 올린 사진이 없을 때: 게시물 썸네일 → 서버가 확인해 둔 구글 매장 사진 순.
+            <View style={styles.heroPhotoWrap}>
+              <Image
+                source={{ uri: heroPhoto.uri }}
+                style={styles.heroPhoto}
+                onError={() => setHeroSkipped((value) => value + 1)}
+                accessibilityLabel={`${place.name} 매장 사진${heroPhoto.credit === 'google' ? '(출처: Google)' : ''}`}
+              />
+              {heroPhoto.credit === 'google' ? <Text style={styles.heroPhotoCredit}>Google</Text> : null}
+            </View>
+          ) : (
+            <View style={styles.categoryMark}>
+              <Ionicons name={categoryIcon(place.category)} size={20} color={colors.inkSoft} />
+            </View>
+          )}
           <View style={styles.heroText}>
             <Text style={styles.name}>{place.name}</Text>
             {/* 카테고리 칩: 누르면 6종 중 하나로 바로 바꾼다(핀맵 리뷰 보완). */}
@@ -674,6 +693,21 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  heroPhoto: { width: 44, height: 44, borderRadius: 14, backgroundColor: colors.surface },
+  heroPhotoWrap: { width: 44, height: 44 },
+  heroPhotoCredit: {
+    ...typography.micro,
+    position: 'absolute',
+    right: 1,
+    bottom: 1,
+    paddingHorizontal: 3,
+    borderRadius: 4,
+    overflow: 'hidden',
+    color: colors.inkSoft,
+    backgroundColor: colors.card,
+    fontSize: 8,
+    lineHeight: 11,
   },
   heroText: { flex: 1, gap: 2 },
   name: { ...typography.title, color: colors.ink },

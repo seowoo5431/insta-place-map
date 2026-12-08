@@ -70,6 +70,8 @@ CREATE TABLE IF NOT EXISTS places (
     station             TEXT,
     source_platform     TEXT,
     is_sample           INTEGER NOT NULL DEFAULT 0,
+    venue_photo_place_id TEXT,
+    venue_photo_checked_at TEXT,
     created_at          TEXT NOT NULL,
     updated_at          TEXT NOT NULL
 );

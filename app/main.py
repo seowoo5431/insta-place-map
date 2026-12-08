@@ -9,6 +9,7 @@ import contextlib
 import hashlib
 import logging
 import os
+import threading
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -19,7 +20,7 @@ from pathlib import Path
 from typing import Annotated, Any
 from urllib.parse import urlencode
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
@@ -353,6 +354,10 @@ def public_place_view(place: dict[str, Any]) -> dict[str, Any]:
     return view
 
 
+# 응답에 그대로 내보내지 않는 내부 컬럼(소유자·구글 사진 확인 상태). 필요하면 파생 필드로만 준다.
+_PLACE_INTERNAL_COLUMNS = frozenset({"owner_id", "venue_photo_place_id", "venue_photo_checked_at"})
+
+
 def place_view(
     place: dict[str, Any],
     photos: list[dict[str, Any]] | None = None,
@@ -366,7 +371,7 @@ def place_view(
     `visit_photos`를 `[]`로 넘기면 방문 사진 조회를 건너뛴다(목록 N+1 방지).
     `folder`를 넘기면 지도 핀 색에 쓸 폴더 정보를 붙인다.
     """
-    view = {key: value for key, value in place.items() if key != "owner_id"}
+    view = {key: value for key, value in place.items() if key not in _PLACE_INTERNAL_COLUMNS}
     view["menus"] = extractor.stored_post_menus(place)
     if not view["menus"]:
         public_menu = venue_menus.public_menu(place)
@@ -393,6 +398,10 @@ def place_view(
     )
     view["visit_photos"] = visits
     view["visit_photo_count"] = len(visits)
+    # 구글 매장 사진: 이미 확인해 둔 지점 id가 있을 때만 서명 경로를 만든다(제공처 호출 0회).
+    # 목록 응답에도 그대로 실려 카드가 바로 그린다. 사진 바이트는 저장하지 않고 프록시한다.
+    provider_place_id = place.get("venue_photo_place_id")
+    view["venue_photo_path"] = venue_photos.photo_path(provider_place_id) if provider_place_id else None
     if folder:
         view["folder_id"] = folder.get("id")
         view["folder_title"] = folder.get("title")
@@ -883,6 +892,7 @@ def _region_label(items: list[dict[str, Any]]) -> str | None:
 
 @app.get("/api/places")
 def list_places(
+    background: BackgroundTasks,
     ctx: Annotated[auth.AuthContext, Depends(auth_context)],
     tag: str | None = Query(default=None),
     status: str | None = Query(default=None),
@@ -1020,6 +1030,7 @@ def list_places(
         }
         if offset is not None:
             result["next_offset"] = start + limit if len(ordered_items) > start + limit else None
+        _schedule_venue_photo_fill(background, page, photos)
         return result
 
     if sort == "near":
@@ -1067,6 +1078,7 @@ def list_places(
         }
         if offset is not None:
             result["next_offset"] = start + limit if len(ordered) > start + limit else None
+        _schedule_venue_photo_fill(background, items, photos)
         return result
 
     start = offset or 0
@@ -1099,6 +1111,7 @@ def list_places(
     }
     if offset is not None:
         result["next_offset"] = start + limit if more else None
+    _schedule_venue_photo_fill(background, items, photos)
     return result
 
 
@@ -1454,7 +1467,8 @@ def nearby_places(
 
 @app.post("/api/places", status_code=201, responses={200: {"description": "이미 저장한 장소"}})
 def create_place(
-    payload: PlaceCreate, response: Response, ctx: Annotated[auth.AuthContext, Depends(auth_context)],
+    payload: PlaceCreate, response: Response, background: BackgroundTasks,
+    ctx: Annotated[auth.AuthContext, Depends(auth_context)],
     allow_duplicate: bool = False,
     skip_geocode: bool = Query(default=False, description="좌표가 없을 때 지오코딩하지 않는다(위치 미정 저장, #8)"),
 ) -> dict[str, Any]:
@@ -1471,16 +1485,24 @@ def create_place(
         duplicate = db.find_duplicate_place(data, owner_id=ctx.owner_id)
         if duplicate is not None:
             response.status_code = 200
+            # 이미 저장한 장소라도 사진이 없으면 채운다(응답 뒤 백그라운드).
+            _schedule_venue_photo_fill(background, [duplicate])
             return {**place_view(duplicate), "duplicate": True}
-    return {**place_view(db.create_place(data, owner_id=ctx.owner_id)), "duplicate": False}
+    saved = db.create_place(data, owner_id=ctx.owner_id)
+    _schedule_venue_photo_fill(background, [saved])
+    return {**place_view(saved), "duplicate": False}
 
 
 @app.get("/api/places/{place_id}")
-def get_place(place_id: str, ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, Any]:
+def get_place(
+    place_id: str, background: BackgroundTasks, ctx: Annotated[auth.AuthContext, Depends(auth_context)],
+) -> dict[str, Any]:
     place = db.get_place(place_id, owner_id=ctx.owner_id)
     if not place:
         raise api_error(404, "not_found", "저장된 장소를 찾을 수 없습니다.")
     folder = db.folders_for_places([place_id], ctx.owner_id).get(place_id)
+    # 상세를 열었을 때도 사진이 없으면 한 번 채워 둔다(응답 뒤 백그라운드).
+    _schedule_venue_photo_fill(background, [place])
     return place_view(place, folder=folder)
 
 
@@ -1497,23 +1519,150 @@ def refresh_place_source_photo(place_id: str, ctx: Annotated[auth.AuthContext, D
 
 
 def _venue_photo_path(place: dict[str, Any], owner_id: str | None = None) -> str | None:
+    """장소의 구글 매장 사진 경로(서명 토큰). 없으면 `None`.
+
+    1) 이미 확인해 둔 지점 id가 있으면 그대로 서명한다 — 제공처 호출 0회.
+    2) 없을 때만, 대표 사진이 없고 재조회 시기가 된 장소에 한 번 물어보고 결과를 남긴다.
+       (사진 없음으로 확인된 곳은 한 달간 다시 부르지 않는다.)
+    """
+    provider_place_id = place.get("venue_photo_place_id")
+    if provider_place_id:
+        return venue_photos.photo_path(provider_place_id)
     google_key = venue_photos.lookup_key()
     address = (place.get("address") or "").strip()
-    if not google_key or not address or place.get("is_sample"):
+    if not google_key or not address:
+        return None
+    # 지도 미저장 후보(`map-symbol`)는 DB 행이 아니라 id·사진 수가 없다.
+    place_id = place.get("id")
+    photo_count = db.count_place_photos(place_id) if place_id else 0
+    if not venue_photos.needs_lookup(place, photo_count):
+        return None
+    if not venue_photos.retry_due(place.get("venue_photo_checked_at")):
         return None
     _rate_limit("venue_photo", owner_id=owner_id)
     lat, lng = place.get("lat"), place.get("lng")
     coordinates = (lat, lng) if place.get("coord_accuracy") == "exact" and lat is not None and lng is not None else None
-    google_id = venue_photos.photo_place_id(place["name"], address, google_key, coordinates=coordinates)
-    return venue_photos.photo_path(google_id) if google_id else None
+    provider_place_id = venue_photos.photo_place_id(
+        place["name"], address, google_key, coordinates=coordinates,
+    )
+    if not provider_place_id:
+        return None
+    if place_id:
+        db.save_venue_photo(place_id, provider_place_id)
+    return venue_photos.photo_path(provider_place_id)
+
+
+# --------------------------------------------------------------------------- #
+# 매장 사진 채우기(백그라운드)
+# --------------------------------------------------------------------------- #
+# 장소를 저장하거나 목록을 열 때 사진 없는 곳의 구글 지점을 미리 확인해 둔다. 응답을 보낸
+# 뒤에 돌기 때문에 저장·목록 속도에 영향이 없고, 결과(place id)를 DB에 남기므로 같은 장소를
+# 두 번 부르지 않는다. 한 번 요청에 몇 곳만 처리해 제공처 호출이 몰리지 않게 한다.
+# (예전에 저장한 장소도 앱을 열 때마다 12곳씩 채워져 몇 번이면 다 채워진다.)
+_VENUE_PHOTO_FILL_PER_REQUEST = 12
+# 한 작업이 제공처 응답을 기다리며 오래 붙잡히지 않도록 전체 시간 상한을 둔다.
+_VENUE_PHOTO_FILL_SECONDS = 20.0
+_venue_photo_inflight: set[str] = set()
+_venue_photo_inflight_lock = threading.Lock()
+
+
+def _venue_photo_coordinates(place: dict[str, Any]) -> tuple[float, float] | None:
+    lat, lng = place.get("lat"), place.get("lng")
+    if place.get("coord_accuracy") == "exact" and lat is not None and lng is not None:
+        return lat, lng
+    return None
+
+
+def _fill_venue_photos(place_ids: list[str]) -> None:
+    """사진 없는 장소의 구글 지점을 백그라운드에서 한 번만 확인한다.
+
+    어떤 오류가 나도 조용히 넘어간다(사진은 있으면 좋은 것이지 저장을 막는 조건이 아니다).
+    가게 이름·주소·키는 로그에 남기지 않는다.
+    """
+    key = venue_photos.lookup_key()
+    if not key:
+        with _venue_photo_inflight_lock:
+            _venue_photo_inflight.difference_update(place_ids)
+        return
+    deadline = time.monotonic() + _VENUE_PHOTO_FILL_SECONDS
+    for place_id in place_ids:
+        if time.monotonic() >= deadline:
+            with _venue_photo_inflight_lock:
+                _venue_photo_inflight.discard(place_id)
+            continue
+        try:
+            place = db.get_place(place_id)
+            if not place:
+                continue
+            if not venue_photos.needs_lookup(place, db.count_place_photos(place_id)):
+                continue
+            if not venue_photos.retry_due(place.get("venue_photo_checked_at")):
+                continue
+            result = venue_photos.lookup_photo(
+                place["name"], (place.get("address") or "").strip(), key,
+                coordinates=_venue_photo_coordinates(place),
+                timeout=venue_photos.SEARCH_TIMEOUT_SECONDS,
+            )
+            if result.place_id:
+                db.save_venue_photo(place_id, result.place_id)
+            elif venue_photos.cache_miss(result):
+                db.save_venue_photo(place_id, None)
+        except Exception:  # noqa: BLE001 - 백그라운드 작업은 장소 저장·목록 응답에 영향을 주지 않는다
+            LOGGER.warning("venue_photo_fill_failed")
+        finally:
+            with _venue_photo_inflight_lock:
+                _venue_photo_inflight.discard(place_id)
+
+
+def _schedule_venue_photo_fill(
+    background: BackgroundTasks | None,
+    places: list[dict[str, Any]],
+    photos: dict[str, list[dict[str, Any]]] | None = None,
+) -> None:
+    """사진이 필요한 장소 몇 곳을 백그라운드 작업으로 넘긴다. 키가 없거나 채우기를 끄면 아무 일도 안 한다."""
+    if background is None or not venue_photos.lookup_key() or not venue_photos.fill_enabled():
+        return
+    targets: list[str] = []
+    with _venue_photo_inflight_lock:
+        for place in places:
+            if len(targets) >= _VENUE_PHOTO_FILL_PER_REQUEST:
+                break
+            place_id = place.get("id")
+            if not place_id or place_id in _venue_photo_inflight:
+                continue
+            if not venue_photos.needs_lookup(place, len((photos or {}).get(place_id, []))):
+                continue
+            if not venue_photos.retry_due(place.get("venue_photo_checked_at")):
+                continue
+            _venue_photo_inflight.add(place_id)
+            targets.append(place_id)
+    if targets:
+        background.add_task(_fill_venue_photos, targets)
 
 
 @app.get("/api/places/{place_id}/venue-photo")
-def get_venue_photo(place_id: str, ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, str | None]:
+def get_venue_photo(
+    place_id: str,
+    ctx: Annotated[auth.AuthContext, Depends(auth_context)],
+    response: Response,
+) -> dict[str, Any]:
+    """매장 사진 주소와 **출처 표시**.
+
+    구글 Places 사진은 약관상 작성자 이름(과 사진 페이지)을 함께 보여 줘야 한다. 사진이 없는
+    장소는 `photo_path`·`attribution` 모두 `None` — 앱은 사진 자리를 비운다.
+    """
     place = db.get_place(place_id, owner_id=ctx.owner_id)
     if not place:
         raise api_error(404, "not_found", "저장된 장소를 찾을 수 없습니다.")
-    return {"photo_path": _venue_photo_path(place, ctx.owner_id)}
+    response.headers["Cache-Control"] = "private, no-store"
+    path = _venue_photo_path(place, ctx.owner_id)
+    attribution = None
+    provider_id = place.get("venue_photo_place_id")
+    if path and provider_id:
+        key = venue_photos.lookup_key()
+        if key:
+            attribution = venue_photos.photo_attribution(str(provider_id), key)
+    return {"photo_path": path, "attribution": attribution}
 
 
 def _live_venue_menu(place: dict[str, Any], owner_id: str | None = None) -> dict[str, Any] | None:
@@ -1811,6 +1960,11 @@ def add_place_photo(
     }
 
 
+# 개인 사진(직접 올린 사진·방문 사진)은 남의 기기에 남지 않게 캐시를 금지한다.
+# 사진 주소에는 서명이 붙지만, 공유 기기·계정 전환 뒤 이전 사진이 디스크 캐시에서 보이면 안 된다.
+_PRIVATE_PHOTO_CACHE = "private, no-store"
+
+
 @app.get("/api/photos/{photo_id}", tags=["photos"])
 def get_place_photo(
     photo_id: str,
@@ -1847,12 +2001,12 @@ def get_place_photo(
         return Response(
             content=thumb.data,
             media_type=thumb.mime,
-            headers={"Cache-Control": "private, max-age=31536000, immutable"},
+            headers={"Cache-Control": _PRIVATE_PHOTO_CACHE},
         )
     return Response(
         content=raw,
         media_type=photo["mime"],
-        headers={"Cache-Control": "private, max-age=31536000, immutable"},
+        headers={"Cache-Control": _PRIVATE_PHOTO_CACHE},
     )
 
 

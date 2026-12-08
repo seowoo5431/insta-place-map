@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -5,7 +6,7 @@ import type { Place } from '../api/types';
 import { PressableScale } from './PressableScale';
 import { colors, radius, spacing, typography } from '../theme';
 import { formatPrice } from '../utils/shareInput';
-import { cardMemo, photoUri, primaryPhoto } from '../utils/photos';
+import { PHOTO_LIST_WIDTH, cardMemo, leadPhotoCandidates } from '../utils/photos';
 import { distanceBadge } from '../utils/nearSort';
 
 /** 카테고리는 이모지 대신 얇은 선 아이콘 한 개로 표시한다. */
@@ -32,7 +33,11 @@ export interface PlaceCardProps {
 export function PlaceCard({ place, onPress, baseUrl = '' }: PlaceCardProps) {
   const menus = place.menus.slice(0, 2);
   const priceLead = menus.find((menu) => menu.price !== null)?.price ?? null;
-  const photo = primaryPhoto(place.photos);
+  // 직접 올린 사진 → 게시물 썸네일 → 서버가 확인해 둔 구글 매장 사진 순. 앞 사진이 깨지면
+  // (인스타 CDN 만료 등) 다음 후보로 넘어간다. 구글 경로는 앱이 추가 요청 없이 그린다.
+  const thumbs = leadPhotoCandidates(baseUrl, place.photos, place.source_photo_url, place.venue_photo_path, { width: PHOTO_LIST_WIDTH });
+  const [skipped, setSkipped] = useState(0);
+  const thumb = thumbs[Math.min(skipped, thumbs.length)] ?? null;
   // 메모 > AI 요약 한 줄 > 소개 순으로 카드에 보여 준다(왜 저장했는지가 먼저).
   const memo = cardMemo(place.note, place.ai_summary?.headline ?? place.summary);
   const distance = distanceBadge(place);
@@ -45,12 +50,19 @@ export function PlaceCard({ place, onPress, baseUrl = '' }: PlaceCardProps) {
       style={styles.card}
     >
       <View style={styles.head}>
-        {photo && baseUrl ? (
-          <Image
-            source={{ uri: photoUri(baseUrl, photo) }}
-            style={styles.thumb}
-            accessibilityLabel={photo.caption || `${place.name} 사진`}
-          />
+        {thumb ? (
+          <View style={styles.thumbWrap}>
+            <Image
+              source={{ uri: thumb.uri }}
+              style={styles.thumb}
+              onError={() => setSkipped((value) => value + 1)}
+              accessibilityLabel={`${place.name} 사진`}
+            />
+            {thumb.credit === 'google' ? (
+              // 구글 사진은 출처를 밝혀야 한다(작은 표시).
+              <Text style={styles.photoCredit}>Google</Text>
+            ) : null}
+          </View>
         ) : (
           <View style={styles.categoryMark}>
             <Ionicons name={categoryIcon(place.category)} size={16} color={colors.inkSoft} />
@@ -125,6 +137,20 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   thumb: { width: 44, height: 44, borderRadius: 12, backgroundColor: colors.surfaceMuted },
+  thumbWrap: { width: 44, height: 44 },
+  photoCredit: {
+    ...typography.micro,
+    position: 'absolute',
+    right: 2,
+    bottom: 2,
+    paddingHorizontal: 3,
+    borderRadius: 4,
+    overflow: 'hidden',
+    color: colors.inkSoft,
+    backgroundColor: colors.card,
+    fontSize: 8,
+    lineHeight: 11,
+  },
   headText: { flex: 1, gap: 2 },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   name: { ...typography.heading, color: colors.ink, flexShrink: 1 },
