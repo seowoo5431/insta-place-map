@@ -247,7 +247,9 @@ def postgres_shim(tmp_path, monkeypatch):
 
     sqlite_file = tmp_path / "pg_shim.db"
 
-    def connect(url: str, row_factory=None):
+    def connect(url: str, row_factory=None, connect_timeout=None):
+        # 직접 연결 폴백도 짧은 연결 타임아웃을 준다(libpq connect_timeout).
+        assert connect_timeout is not None
         raw = sqlite3.connect(str(sqlite_file), check_same_thread=False)
         raw.row_factory = sqlite3.Row
         return _ShimConnection(raw)

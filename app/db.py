@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import re
 import secrets
@@ -822,9 +823,15 @@ def _pg_statements(script: str) -> list[str]:
 class Connection:
     """sqlite3.Connection과 psycopg.Connection을 같은 모양으로 감싼다.
 
-    PostgreSQL 커넥션 풀에서 빌린 연결(`pool`)은 `close()`할 때 닫지 않고 풀에 돌려준다.
+    PostgreSQL 커넥션 풀에서 빌린 연결(`pool`)은 `close()`해도 닫지 않고 풀에 돌려준다.
     요청마다 원격 DB에 TLS 핸드셰이크·SCRAM 인증을 새로 하던 비용(실서버 실측 ~845ms)을
-    없애는 것이 목적이다. 실패한 연결은 풀에 돌려주지 않고 버린다(깨진 연결 재사용 방지).
+    없애는 것이 목적이다.
+
+    반환은 `psycopg_pool` 공식 방식을 따른다: **인자 없이 `pool.putconn(conn)`** 만 호출한다.
+    (예전 코드는 `putconn(conn, discard=…)`를 썻는데 그 인자는 실제 라이브러리에 없어
+    운영에서 모든 요청이 TypeError 로 500이 되었다 — 2026-12-08 수정.)
+    깨진 연결은 닫아 두면 풀이 트랜잭션 상태 UNKNOWN 을 보고 버리고 새 연결을 만든다
+    (psycopg_pool `_return_connection`).
     """
 
     def __init__(self, raw: Any, kind: str, pool: Any = None) -> None:
@@ -855,17 +862,23 @@ class Connection:
         self._release()
 
     def _release(self, *, discard: bool = False) -> None:
-        """연결을 닫거나(로컬) 풀에 돌려준다."""
+        """연결을 닫거나(SQLite) 풀에 돌려준다."""
         pool, self._pool = self._pool, None
+        raw = self._raw
         if pool is None:
-            self._raw.close()
+            raw.close()
             return
-        broken = discard or bool(getattr(self._raw, "closed", False)) or bool(getattr(self._raw, "broken", False))
+        if discard or bool(getattr(raw, "closed", False)) or bool(getattr(raw, "broken", False)):
+            # 손상된 연결은 닫기만 한다. 풀이 반환 때 UNKNOWN 상태를 보고 새 연결로 교체한다.
+            try:
+                raw.close()
+            except Exception:  # noqa: BLE001 - 이미 닫힌 연결.
+                pass
         try:
-            pool.putconn(self._raw, discard=broken)
+            pool.putconn(raw)
         except Exception:  # noqa: BLE001 - 풀 반납 실패가 요청 결과를 뒤집지 않게 한다.
             try:
-                self._raw.close()
+                raw.close()
             except Exception:  # noqa: BLE001 - 이미 닫힌 연결.
                 pass
 
@@ -894,6 +907,34 @@ class Connection:
 _POOL_LOCK = threading.Lock()
 _POOL: Any = None
 _POOL_URL: str | None = None
+_POOL_ERROR_AT = 0.0
+# 풀에서 빌리는 데 기다릴 최대 시간(초). 넘으면 새 연결을 더 열지 않고 실패로 알린다.
+_POOL_GET_TIMEOUT_SECONDS = float(os.getenv("PINMAP_DB_POOL_GET_TIMEOUT_SECONDS", "5") or 5)
+# 풀을 못 만들었을 때 다시 시도하기까지 쉬는 시간(초).
+_POOL_ERROR_RETRY_SECONDS = 30.0
+# 직접 연결(풀이 없거나 고장 났을 때)의 연결 타임아웃(libpq connect_timeout).
+_CONNECT_TIMEOUT_SECONDS = 10
+# psycopg_pool 이 없는 환경(최소 설치)에서만 쓰는 동시 직접 연결 상한.
+_DIRECT_MAX_CONCURRENT = 4
+_DIRECT_SLOTS = threading.BoundedSemaphore(_DIRECT_MAX_CONCURRENT)
+
+
+class DatabaseBusy(RuntimeError):
+    """DB 연결이 잠시 모자란 상태. 새 연결을 더 만들지 않고 요청을 실패시킨다(503)."""
+
+
+class _DirectSlot:
+    """풀이 없을 때 쓴 직접 연결의 자리를 돌려준다(닫기 + 동시 연결 상한 해제)."""
+
+    def putconn(self, raw: Any) -> None:
+        try:
+            raw.close()
+        except Exception:  # noqa: BLE001 - 이미 닫힌 연결.
+            pass
+        finally:
+            _DIRECT_SLOTS.release()
+
+LOGGER = logging.getLogger(__name__)
 
 
 def _env_int(name: str, default: int) -> int:
@@ -905,17 +946,20 @@ def _env_int(name: str, default: int) -> int:
 
 
 def _get_pool(url: str) -> Any:
-    """이 URL용 커넥션 풀(없으면 만들고, 실패하면 None → 직접 연결로 폴백)."""
-    global _POOL, _POOL_URL
+    """이 URL용 커넥션 풀(없으면 만들고, 못 만들면 None → 제한된 직접 연결)."""
+    global _POOL, _POOL_URL, _POOL_ERROR_AT
     with _POOL_LOCK:
         if _POOL is not None and _POOL_URL == url:
             return _POOL
         if _POOL is not None:
             _close_pool_locked()
+        if time.monotonic() - _POOL_ERROR_AT < _POOL_ERROR_RETRY_SECONDS:
+            # 방금 풀을 못 만들었다. 요청마다 다시 시도해 느려지지 않게 잠시 쉰다.
+            return None
         try:
             from psycopg.rows import dict_row
             from psycopg_pool import ConnectionPool
-        except ModuleNotFoundError:
+        except ImportError:  # psycopg_pool 미설치(최소 설치) 또는 설치 손상
             return None
         try:
             pool = ConnectionPool(
@@ -924,14 +968,17 @@ def _get_pool(url: str) -> Any:
                 max_size=_env_int("PINMAP_DB_POOL_MAX_SIZE", 5),
                 # 놀고 있는 연결은 몇 분 뒤 닫아 DB 쪽 유휴 정리와 부딪히지 않게 한다.
                 max_idle=float(_env_int("PINMAP_DB_POOL_MAX_IDLE_SECONDS", 180)),
-                timeout=float(_env_int("PINMAP_DB_POOL_TIMEOUT_SECONDS", 15)),
+                # 풀에서 빌리는 데 기다릴 최대 시간(요청 하나가 오래 붙잡히지 않게).
+                timeout=_POOL_GET_TIMEOUT_SECONDS,
                 # 빌려줄 때 살아 있는지 확인한다(끊긴 연결은 풀이 버리고 새로 연다).
                 check=ConnectionPool.check_connection,
                 kwargs={"row_factory": dict_row},
                 name="pinmap-db-pool",
                 open=True,
             )
-        except Exception:  # noqa: BLE001 - 풀을 못 만들면 예전 경로로 계속 동작한다.
+        except Exception:  # noqa: BLE001 - 풀을 못 만들면 직접 연결로 계속 동작한다.
+            _POOL_ERROR_AT = time.monotonic()
+            LOGGER.warning("db pool creation failed; using direct connections", exc_info=True)
             return None
         _POOL, _POOL_URL = pool, url
         return pool
@@ -953,6 +1000,37 @@ def close_pool() -> None:
         _close_pool_locked()
 
 
+def pool_status() -> dict[str, Any]:
+    """지금 연결이 풀에서 나오는지(진단용·비밀 없음). `GET /api/health?db=1` 이 쓴다."""
+    pool = _POOL
+    if pool is None:
+        return {"mode": "direct", "min_size": None, "max_size": None, "size": 0, "available": 0}
+    try:
+        stats = pool.get_stats()
+    except Exception:  # noqa: BLE001 - 통계를 못 읽어도 상태는 알려 준다.
+        stats = {}
+    return {
+        "mode": "pool",
+        "min_size": pool.min_size,
+        "max_size": pool.max_size,
+        "size": int(stats.get("pool_size") or 0),
+        "available": int(stats.get("pool_available") or 0),
+    }
+
+
+_LAST_POOL_WARNING = 0.0
+
+
+def _warn_pool_failure(exc: Exception) -> None:
+    """풀 사용 실패를 60초에 한 번만 남긴다(로그가 요쳥마다 부풀지 않게)."""
+    global _LAST_POOL_WARNING
+    now = time.monotonic()
+    if now - _LAST_POOL_WARNING < 60:
+        return
+    _LAST_POOL_WARNING = now
+    LOGGER.warning("db pool checkout failed; falling back to a direct connection: %r", exc)
+
+
 def get_conn() -> Connection:
     url = database_url()
     if url:
@@ -967,10 +1045,26 @@ def get_conn() -> Connection:
         pool = _get_pool(url)
         if pool is not None:
             try:
-                return Connection(pool.getconn(), "postgres", pool)
-            except Exception:  # noqa: BLE001 - 풀 고갈·기상 실패는 직접 연결로 물러선다.
-                pass
-        return Connection(psycopg.connect(url, row_factory=dict_row), "postgres")
+                from psycopg_pool import PoolTimeout
+            except ImportError:  # pragma: no cover - 풀이 있으면 항상 있다.
+                PoolTimeout = ()  # type: ignore[assignment]
+            try:
+                # 풀에 자리가 없으면 기다린다(기본 5초). 넘으면 **새 연결을 열지 않고** 실패한다.
+                return Connection(pool.getconn(timeout=_POOL_GET_TIMEOUT_SECONDS), "postgres", pool)
+            except PoolTimeout as exc:
+                LOGGER.warning("db pool exhausted; rejecting the request instead of opening more connections")
+                raise DatabaseBusy("지금 접속이 몰려 잠시 기다려야 해요. 잠시 뒤 다시 시도해 주세요.") from exc
+            except Exception as exc:  # noqa: BLE001 - 풀 자체 고장이면 제한된 직접 연결로만 물러선다.
+                _warn_pool_failure(exc)
+        # psycopg_pool 이 없는 환경: 동시에 여는 직접 연결 수를 상한 안에서만 허용한다.
+        if not _DIRECT_SLOTS.acquire(blocking=False):
+            raise DatabaseBusy("지금 접속이 몰려 잠시 기다려야 해요. 잠시 뒤 다시 시도해 주세요.")
+        try:
+            raw = psycopg.connect(url, row_factory=dict_row, connect_timeout=_CONNECT_TIMEOUT_SECONDS)
+        except Exception:
+            _DIRECT_SLOTS.release()
+            raise
+        return Connection(raw, "postgres", _DirectSlot())
 
     path = db_path()
     path.parent.mkdir(parents=True, exist_ok=True)
