@@ -54,7 +54,7 @@ def _enable(monkeypatch, key: str = "test-places-key") -> list[str]:
             "name": "places/ChIJ_fill/photos/one",
             "authorAttributions": [{
                 "displayName": "레시피제과",
-                "uri": "https://maps.google.com/contrib/review/1",
+                "uri": "//maps.google.com/contrib/review/1",
             }],
         }]})
 
@@ -149,6 +149,7 @@ def test_save_fills_photo_once_and_list_serves_it(client, monkeypatch):
     # 구글 약관: 사진과 함께 작성자 이름·사진 페이지(출처)를 보여 준다.
     assert detail["attribution"] == {
         "display_name": "레시피제과",
+        # 구글이 주는 프로토콜 없는 주소는 https 로 맞춰 앱이 바로 열 수 있게 한다.
         "uri": "https://maps.google.com/contrib/review/1",
     }
     # 개인 장소 정보라 기기·프록시 캐시에 남기지 않는다.

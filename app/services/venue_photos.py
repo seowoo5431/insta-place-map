@@ -385,8 +385,11 @@ def _attribution_from_photo(photo: dict[str, Any]) -> dict[str, str] | None:
     if not isinstance(display_name, str) or not display_name.strip():
         return None
     attribution = {"display_name": display_name.strip()[:120]}
-    if isinstance(uri, str) and uri.startswith("https://"):
-        attribution["uri"] = uri[:500]
+    # 구글은 `//maps.google.com/…` 처럼 프로토콜 없는 주소를 준다 — 앱이 열 수 있게 https 로 맞춘다.
+    if isinstance(uri, str):
+        normalized = f"https:{uri}" if uri.startswith("//") else uri
+        if normalized.startswith("https://"):
+            attribution["uri"] = normalized[:500]
     return attribution
 
 
