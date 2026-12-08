@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Constants from 'expo-constants';
 import {
   ActivityIndicator,
   Animated,
@@ -24,6 +25,9 @@ import { PressableScale } from './PressableScale';
 import { useSheetAnimation } from '../hooks/useSheetAnimation';
 import { confirmAction } from '../utils/confirmAction';
 import { colors, radius, spacing, typography } from '../theme';
+import { canUseNativeMap, hasUsableCoordinates, MAP_SETUP_NOTICE } from '../utils/mapAvailability';
+import { locationDraftChanged } from '../utils/locationFix';
+import { readCoordinate } from '../utils/saveFlow';
 
 export interface LocationFixSheetProps {
   visible: boolean;
@@ -62,6 +66,11 @@ export function LocationFixSheet({ visible, api, place, onClose, onSaved }: Loca
   const [address, setAddress] = useState(place.address ?? '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [latText, setLatText] = useState('');
+  const [lngText, setLngText] = useState('');
+  const mapRef = useRef<MapView | null>(null);
+  const extra = Constants.expoConfig?.extra as { googleMapsApiKey?: string } | undefined;
+  const useNativeMap = canUseNativeMap(Platform.OS, extra?.googleMapsApiKey);
 
   // 시트를 열 때마다 지금 저장된 값에서 시작한다.
   useEffect(() => {
@@ -71,20 +80,21 @@ export function LocationFixSheet({ visible, api, place, onClose, onSaved }: Loca
     setSearchMessage(null);
     setName(place.name);
     setAddress(place.address ?? '');
+    setLatText(place.lat === null ? '' : String(place.lat));
+    setLngText(place.lng === null ? '' : String(place.lng));
     setError(null);
     setPending(
-      place.lat !== null && place.lng !== null
+      hasUsableCoordinates(place)
         ? { lat: place.lat, lng: place.lng, address: place.address, name: null }
         : null,
     );
   }, [place.address, place.id, place.lat, place.lng, place.name, visible]);
 
   // 핀을 옮겼거나 이름을 고쳤는지. 바뀐 게 있으면 닫을 때 한 번 묻는다.
-  const dirty = useMemo(() => {
-    const moved = pending ? pending.lat !== place.lat || pending.lng !== place.lng : false;
-    const renamed = name.trim() !== (place.name ?? '').trim();
-    return moved || renamed;
-  }, [name, pending, place.lat, place.lng, place.name]);
+  const dirty = useMemo(
+    () => locationDraftChanged(place, { name, address, latText, lngText }),
+    [address, latText, lngText, name, place],
+  );
 
   const requestClose = useCallback(() => {
     if (!dirty) {
@@ -93,7 +103,7 @@ export function LocationFixSheet({ visible, api, place, onClose, onSaved }: Loca
     }
     confirmAction({
       title: '바꾼 위치를 버릴까요?',
-      message: '옮긴 핀과 고친 이름이 저장되지 않아요.',
+      message: '고친 위치·이름·주소가 저장되지 않아요.',
       confirmLabel: '나가기',
       onConfirm: onClose,
     });
@@ -120,17 +130,38 @@ export function LocationFixSheet({ visible, api, place, onClose, onSaved }: Loca
   }, [api, query, searching]);
 
   const chooseResult = useCallback((item: PlaceSearchItem) => {
-    if (item.lat === null || item.lng === null) {
+    if (!hasUsableCoordinates(item)) {
       setSearchMessage('이 후보는 좌표가 없어 위치로 쓸 수 없어요.');
       return;
     }
     setPending({ lat: item.lat, lng: item.lng, address: item.road_address ?? item.address ?? null, name: item.name });
     setName(item.name);
     setAddress(item.road_address ?? item.address ?? '');
+    setLatText(String(item.lat));
+    setLngText(String(item.lng));
+    mapRef.current?.animateToRegion({ latitude: item.lat, longitude: item.lng, latitudeDelta: DEFAULT_DELTA, longitudeDelta: DEFAULT_DELTA }, 200);
     setResults([]);
     setQuery('');
     setSearchMessage('지도에서 위치를 한 번 더 확인해 주세요.');
   }, []);
+
+  const movePin = useCallback((lat: number, lng: number) => {
+    setPending((current) => ({ lat, lng, address: current?.address ?? null, name: current?.name ?? null }));
+    setLatText(String(lat));
+    setLngText(String(lng));
+  }, []);
+
+  const changeCoordinate = useCallback((field: 'lat' | 'lng', value: string) => {
+    const nextLat = field === 'lat' ? value : latText;
+    const nextLng = field === 'lng' ? value : lngText;
+    setLatText(nextLat);
+    setLngText(nextLng);
+    const reading = readCoordinate(nextLat, nextLng);
+    setPending((current) => reading.state === 'ok'
+      ? { lat: reading.lat as number, lng: reading.lng as number, address: current?.address ?? null, name: current?.name ?? null }
+      : null);
+    setError(reading.message);
+  }, [latText, lngText]);
 
   const save = useCallback(async () => {
     if (saving) return;
@@ -227,9 +258,10 @@ export function LocationFixSheet({ visible, api, place, onClose, onSaved }: Loca
               </View>
             ) : null}
 
-            {pending ? (
+            {pending && useNativeMap ? (
               <View style={styles.mapWrap}>
                 <MapView
+                  ref={mapRef}
                   style={styles.map}
                   initialRegion={{
                     latitude: pending.lat,
@@ -238,28 +270,12 @@ export function LocationFixSheet({ visible, api, place, onClose, onSaved }: Loca
                     longitudeDelta: DEFAULT_DELTA,
                   }}
                   toolbarEnabled={false}
-                  onPress={(event) =>
-                    setPending((current) =>
-                      current
-                        ? { ...current, lat: event.nativeEvent.coordinate.latitude, lng: event.nativeEvent.coordinate.longitude }
-                        : current,
-                    )
-                  }
+                  onPress={(event) => movePin(event.nativeEvent.coordinate.latitude, event.nativeEvent.coordinate.longitude)}
                 >
                   <Marker
                     coordinate={{ latitude: pending.lat, longitude: pending.lng }}
                     draggable
-                    onDragEnd={(event) =>
-                      setPending((current) =>
-                        current
-                          ? {
-                              ...current,
-                              lat: event.nativeEvent.coordinate.latitude,
-                              lng: event.nativeEvent.coordinate.longitude,
-                            }
-                          : current,
-                      )
-                    }
+                    onDragEnd={(event) => movePin(event.nativeEvent.coordinate.latitude, event.nativeEvent.coordinate.longitude)}
                   />
                 </MapView>
                 <View style={styles.mapHint}>
@@ -273,10 +289,16 @@ export function LocationFixSheet({ visible, api, place, onClose, onSaved }: Loca
             ) : (
               <View style={styles.emptyMap}>
                 <Ionicons name="map-outline" size={20} color={colors.inkFaint} />
-                <Text style={styles.emptyMapText}>위 후보를 고르거나 검색하면 지도가 열려요.</Text>
+                <Text style={styles.emptyMapText}>{useNativeMap ? '위 후보를 고르거나 검색하면 지도가 열려요.' : MAP_SETUP_NOTICE}</Text>
               </View>
             )}
 
+            {!useNativeMap ? (
+              <>
+                <Field label="위도" value={latText} onChangeText={(value) => changeCoordinate('lat', value)} placeholder="예: 37.5665" maxLength={24} />
+                <Field label="경도" value={lngText} onChangeText={(value) => changeCoordinate('lng', value)} placeholder="예: 126.9780" maxLength={24} />
+              </>
+            ) : null}
             <Field label="가게명" value={name} onChangeText={setName} maxLength={60} />
             <Field label="주소" value={address} onChangeText={setAddress} maxLength={120} placeholder="서울 성동구 아차산로9길 8" />
 

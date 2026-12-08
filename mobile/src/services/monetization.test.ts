@@ -88,11 +88,13 @@ test('requestAdFreePurchase: 검증 실패는 오류로 전해진다', async () 
   await assert.rejects(() => requestAdFreePurchase(api, 'apple'), /영수증 검증이 아직 연결되지 않았어요/);
 });
 
-test('loadStoreReceipt: 개발용 기본 영수증을 주고, 갈아 끼운 뒤에는 그 값을 쓴다', async () => {
+test('스토어 연결이 없으면 가짜 영수증을 만들지 않고 서버 요청도 하지 않는다', async () => {
   resetStoreReceiptProvider();
-  const devReceipt = await loadStoreReceipt('test');
-  assert.ok(devReceipt && devReceipt.startsWith('dev-receipt-test-'));
-
+  const { api, calls } = clientWith({ ad_free: true });
+  for (const provider of ['apple', 'google', 'test'] as const) {
+    await assert.rejects(() => requestAdFreePurchase(api, provider), /스토어 결제가 아직 연결되지 않았어요/);
+  }
+  assert.equal(calls.length, 0);
   setStoreReceiptProvider(async (provider) => `store-${provider}`);
   assert.equal(await loadStoreReceipt('google'), 'store-google');
   resetStoreReceiptProvider();

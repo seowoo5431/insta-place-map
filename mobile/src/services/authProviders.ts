@@ -11,6 +11,7 @@
  * - 모든 어댑터가 "사용자가 취소"를 `null` 로 돌려준다(오류로 다루지 않는다).
  */
 
+import type { PendingOAuthStore } from './pendingOAuth';
 import {
   buildAuthorizeUrl,
   isAuthCancelled,
@@ -218,6 +219,8 @@ export interface OAuthFlowOptions {
   timeoutMs?: number;
   /** 테스트·호스트용 대체 모듈. 없으면 실제 expo-linking 을 지연 로드한다. */
   linking?: LinkingLike;
+  /** 콜드 스타트 복원용. state만 키체인에 보관하고 콜백에서 한 번 소비한다. */
+  pendingStore?: PendingOAuthStore;
 }
 
 const DEFAULT_AUTH_TIMEOUT_MS = 5 * 60 * 1000;
@@ -266,13 +269,17 @@ function beginAuthFlow(provider: SocialProvider, options: OAuthFlowOptions): Pro
       settled = true;
       if (timer) clearTimeout(timer);
       subscription.remove();
-      resolve({ redirect, state, redirectUri });
+      void Promise.resolve(options.pendingStore?.clear()).then(
+        () => resolve({ redirect, state, redirectUri }),
+        () => reject(new AuthFlowError('로그인 요청 정리에 실패했어요. 다시 시도해 주세요.')),
+      );
     };
     const fail = (error: unknown): void => {
       if (settled) return;
       settled = true;
       if (timer) clearTimeout(timer);
       subscription.remove();
+      void options.pendingStore?.clear().catch(() => undefined);
       reject(
         error instanceof Error
           ? error
@@ -288,7 +295,11 @@ function beginAuthFlow(provider: SocialProvider, options: OAuthFlowOptions): Pro
     timer = setTimeout(() => finish(null), timeoutMs);
 
     void Promise.resolve()
-      .then(() => linking.openURL(authorizeUrl))
+      .then(async () => {
+        await options.pendingStore?.save({ provider, state, redirectUri, createdAt: Date.now() });
+        if (!settled) return linking.openURL(authorizeUrl);
+        return null;
+      })
       .catch(fail);
   });
 }

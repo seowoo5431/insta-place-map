@@ -392,7 +392,8 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         retryAfterSec: retryAfter !== null && Number.isFinite(retryAfter) ? retryAfter : null,
         fields: errorBody.error?.fields ?? null,
       });
-      if (error.isUnauthorized && onUnauthorized) {
+      // 인증 없이 시작한 요청이나 이전 세대의 응답이 새 로그인을 지우면 안 된다.
+      if (error.isUnauthorized && onUnauthorized && token && token === currentToken() && !external?.aborted) {
         // 훅에서 난 오류가 원래 응답 오류를 가리지 않게 한다.
         try {
           onUnauthorized(error);

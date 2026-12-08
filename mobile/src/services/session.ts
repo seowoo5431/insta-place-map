@@ -3,65 +3,136 @@ import type { ApiClient } from '../api/client';
 import type { MeResponse } from '../api/types';
 import type { AuthStorage, StoredSession } from './authStorage';
 
+/** `/me` 확인이 콜드 스타트에 막혀도 앱 시작을 붙잡지 않는 상한. */
+export const DEFAULT_SESSION_VERIFICATION_TIMEOUT_MS = 2_000;
+
 /**
- * 앱 시작 시 세션 복원 (issue #4).
+ * 복원을 시작한 화면/인증 세대가 아직 유효한지 확인한다.
  *
- * 1. 키체인에서 토큰·사용자 정보를 읽는다(없거나 만료면 로그인 화면).
- * 2. 클라이언트에 토큰을 꽂고 `GET /api/auth/me` 로 **서버 기준** 유효성을 확인한다.
- * 3. 401(만료·삭제된 계정)이면 저장본을 지우고 로그인 화면으로 돌린다.
- * 4. 네트워크 오류면 로그아웃시키지 않는다. 저장된 세션으로 계속 쓰고 `offline` 으로 알린다
- *    (잠깐 지하철에 들어갔다고 로그인이 풀리면 안 된다).
+ * 새 로그인, 시작 폴백, unmount 때 `isCurrent`가 false가 되도록 호출부가 소유한다.
+ * false가 된 복원은 토큰·저장소를 더 바꾸지 않고 `cancelled` 결과를 돌려준다.
  */
+export interface RestoreSessionOptions {
+  isCurrent?: () => boolean;
+  /** `/api/auth/me` 확인의 최대 대기 시간. 기본 2초. */
+  verificationTimeoutMs?: number;
+}
+
+/** 앱 시작 시 세션 복원 결과. */
 export interface RestoreResult {
   status: 'authenticated' | 'anonymous';
   session: StoredSession | null;
   me: MeResponse | null;
   /** 만료·401 로 저장본을 지웠는지. */
   cleared: boolean;
-  /** 서버 확인 없이 저장본으로 복원했는지(네트워크 오류). */
+  /** 서버 확인 없이 저장본으로 복원했는지(네트워크 오류 또는 시간 초과). */
   offline: boolean;
   /** 로그인 화면이나 홈에 한 줄로 보여 줄 안내. */
   message: string | null;
+  /** 호출부가 이미 새 인증 상태로 넘어가 이 결과를 무시해야 하는지. */
+  cancelled: boolean;
+  /** `/me`가 상한 안에 끝나지 않아 캐시 세션을 사용했는지. */
+  timedOut: boolean;
 }
 
-export async function restoreSession(api: ApiClient, storage: AuthStorage): Promise<RestoreResult> {
+function cancelledResult(): RestoreResult {
+  return {
+    status: 'anonymous', session: null, me: null, cleared: false, offline: false, message: null, cancelled: true, timedOut: false,
+  };
+}
+
+function isCurrent(options: RestoreSessionOptions): boolean {
+  try {
+    return options.isCurrent?.() !== false;
+  } catch {
+    return false;
+  }
+}
+
+function verificationTimeout(options: RestoreSessionOptions): number {
+  const value = options.verificationTimeoutMs ?? DEFAULT_SESSION_VERIFICATION_TIMEOUT_MS;
+  return Number.isFinite(value) && value >= 0 ? value : DEFAULT_SESSION_VERIFICATION_TIMEOUT_MS;
+}
+
+type Verification =
+  | { kind: 'success'; me: MeResponse }
+  | { kind: 'error'; error: unknown }
+  | { kind: 'timeout' };
+
+async function verifySession(api: ApiClient, timeoutMs: number): Promise<Verification> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const verification = api.getMe({ signal: controller.signal }).then<Verification, Verification>(
+    (me) => ({ kind: 'success', me }),
+    (error: unknown) => ({ kind: 'error', error }),
+  );
+  const timeout = new Promise<Verification>((resolve) => {
+    timer = setTimeout(() => resolve({ kind: 'timeout' }), timeoutMs);
+  });
+
+  const result = await Promise.race([verification, timeout]);
+  if (timer !== null) clearTimeout(timer);
+  if (result.kind === 'timeout') controller.abort();
+  return result;
+}
+
+/**
+ * 앱 시작 시 세션 복원.
+ *
+ * 기존 두 인자 호출은 그대로 지원한다. 복원 화면이 2.5초 폴백하거나 새 로그인이 시작되면
+ * `isCurrent`가 false를 반환하게 하고, 그 `cancelled` 결과는 호출부가 상태에 반영하지 않는다.
+ */
+export async function restoreSession(
+  api: ApiClient,
+  storage: AuthStorage,
+  options: RestoreSessionOptions = {},
+): Promise<RestoreResult> {
   const session = await storage.load();
+  if (!isCurrent(options)) return cancelledResult();
+
   if (!session) {
     api.setAccessToken(null);
-    return { status: 'anonymous', session: null, me: null, cleared: false, offline: false, message: null };
+    return { status: 'anonymous', session: null, me: null, cleared: false, offline: false, message: null, cancelled: false, timedOut: false };
   }
 
   api.setAccessToken(session.access_token);
-  try {
-    const me = await api.getMe();
+  const verification = await verifySession(api, verificationTimeout(options));
+  if (!isCurrent(options)) return cancelledResult();
+
+  if (verification.kind === 'timeout') {
+    return {
+      status: 'authenticated', session, me: null, cleared: false, offline: true,
+      message: '서버 확인이 지연돼 저장된 로그인으로 계속할게요.', cancelled: false, timedOut: true,
+    };
+  }
+
+  if (verification.kind === 'success') {
     let stored = session;
+    // 이름·광고 제거 상태처럼 서버에서 바뀌는 값은 저장본도 맞춰 둔다.
+    // `await` 직전과 직후 모두 현재 세대를 확인해 늦은 응답이 후속 변경을 만들지 않는다.
+    if (!isCurrent(options)) return cancelledResult();
     try {
-      // 이름·광고 제거 상태처럼 서버에서 바뀌는 값은 저장본도 맞춰 둔다.
-      stored = await storage.save({ ...session, user: me.user });
+      stored = await storage.save({ ...session, user: verification.me.user });
     } catch {
       stored = session;
     }
-    return { status: 'authenticated', session: stored, me, cleared: false, offline: false, message: null };
-  } catch (error) {
-    if (error instanceof ApiError && error.isUnauthorized) {
-      await storage.clear();
-      api.setAccessToken(null);
-      return {
-        status: 'anonymous',
-        session: null,
-        me: null,
-        cleared: true,
-        offline: false,
-        message: error.message || '로그인이 만료됐어요. 다시 로그인해 주세요.',
-      };
-    }
+    if (!isCurrent(options)) return cancelledResult();
+    return { status: 'authenticated', session: stored, me: verification.me, cleared: false, offline: false, message: null, cancelled: false, timedOut: false };
+  }
+
+  const error = verification.error;
+  if (error instanceof ApiError && error.isUnauthorized) {
+    if (!isCurrent(options)) return cancelledResult();
+    await storage.clear();
+    if (!isCurrent(options)) return cancelledResult();
+    api.setAccessToken(null);
     return {
-      status: 'authenticated',
-      session,
-      me: null,
-      cleared: false,
-      offline: true,
-      message: '네트워크에 연결하지 못했어요. 저장된 로그인으로 계속 사용할게요.',
+      status: 'anonymous', session: null, me: null, cleared: true, offline: false,
+      message: error.message || '로그인이 만료됐어요. 다시 로그인해 주세요.', cancelled: false, timedOut: false,
     };
   }
+  return {
+    status: 'authenticated', session, me: null, cleared: false, offline: true,
+    message: '네트워크에 연결하지 못했어요. 저장된 로그인으로 계속 사용할게요.', cancelled: false, timedOut: false,
+  };
 }

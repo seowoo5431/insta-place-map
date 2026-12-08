@@ -37,15 +37,17 @@ import { SharedMapScreen } from './src/screens/SharedMapScreen';
 import { characterSize, colors, shadow, spacing, typography } from './src/theme';
 import { MotionSettingsProvider, useMotionSettings } from './src/hooks/useMotionSettings';
 import { ADMOB_ENABLED, AUTH_REDIRECT_URIS, GOOGLE_CLIENT_ID, KAKAO_CLIENT_ID, NAVER_CLIENT_ID } from './src/config';
-import { AD_FREE_PRICE_LABEL, purchaseProviderForPlatform, requestAdFreePurchase } from './src/services/monetization';
+import { AD_FREE_PRICE_LABEL, isStorePurchaseAvailable, purchaseProviderForPlatform, requestAdFreePurchase } from './src/services/monetization';
 import { parseCollectionDeepLink, parseFolderDeepLink, parseInviteDeepLink, parsePlaceDeepLink } from './src/utils/deepLink';
 import { clearPendingInvite, loadPendingInvite, savePendingInvite } from './src/services/pendingInvite';
 import { parseSharedIntent } from './src/utils/shareInput';
 import { getNearbyReminderService } from './src/services/nearbyReminderNative';
 import { createAuthStorage, type AuthStorage, type StoredSession } from './src/services/authStorage';
-import { deleteAccount, deletionMessage, signInWithApple, signInWithGoogle, signInWithGuest, signInWithKakao, signInWithNaver, signOut } from './src/services/authActions';
+import { deleteAccount, deletionMessage, resumeSocialSignIn, signInWithApple, signInWithGoogle, signInWithGuest, signInWithKakao, signInWithNaver, signOut } from './src/services/authActions';
 import { createExpoAppleSignIn, createGoogleOAuthSignIn, createOAuthSignIn } from './src/services/authProviders';
 import { restoreSession } from './src/services/session';
+import { createPendingOAuthStore } from './src/services/pendingOAuth';
+import { parseAuthRedirect } from './src/services/oauthRedirect';
 import { hasSeenOnboarding, markOnboardingSeen } from './src/services/onboarding';
 import { getViewerKey } from './src/services/viewerKey';
 
@@ -60,7 +62,9 @@ type AuthState =
 function Root() {
   const insets = useSafeAreaInsets();
   const motion = useMotionSettings();
-  const { meta } = useMeta(api);
+  const [auth, setAuth] = useState<AuthState>({ status: 'booting' });
+  const startupCurrent = useRef(true);
+  const { meta } = useMeta(api, auth.status === 'signedIn' ? auth.session.user.id : null);
   const [tab, setTab] = useState<Tab>('home');
   const [revision, setRevision] = useState(0);
   const [selected, setSelected] = useState<Place | null>(null);
@@ -89,11 +93,11 @@ function Root() {
   const [sharedFolderCode, setSharedFolderCode] = useState<string | null>(null);
   const [sharedSlug, setSharedSlug] = useState<string | null>(null);
   const [remindersEnabled, setRemindersEnabled] = useState(false);
+  const [pendingNotificationUrl, setPendingNotificationUrl] = useState<string | null>(null);
   // 광고 제거(issue #13): 로그인 계정의 `ad_free`를 읽고, 구매가 끝나면 슬롯이 즉시 사라진다.
   const [adFree, setAdFree] = useState(false);
   const [adFreeOpen, setAdFreeOpen] = useState(false);
   // 계정(issue #4): 로그인 세션·계정 시트·로그인 화면 안내.
-  const [auth, setAuth] = useState<AuthState>({ status: 'booting' });
   const [accountOpen, setAccountOpen] = useState(false);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   // 첫 사용 3컷 온보딩: 앱을 처음 열었을 때 홈 위에만 띄운다(공유 지도에는 띄우지 않는다).
@@ -117,20 +121,21 @@ function Root() {
 
   const share = useShareReceiver(api, handleFolderLink);
   const storage = useMemo<AuthStorage>(() => createAuthStorage(), []);
+  const pendingOAuth = useMemo(() => createPendingOAuthStore(), []);
   const apple = useMemo(() => createExpoAppleSignIn(), []);
   // 카카오·네이버: 인가 URL → 시스템 브라우저 → `pinmap://auth/{provider}` 딥링크(새 네이티브 모듈 없음).
   const kakao = useMemo(
-    () => createOAuthSignIn('kakao', { clientId: KAKAO_CLIENT_ID, redirectUri: AUTH_REDIRECT_URIS.kakao }),
-    [],
+    () => createOAuthSignIn('kakao', { clientId: KAKAO_CLIENT_ID, redirectUri: AUTH_REDIRECT_URIS.kakao, pendingStore: pendingOAuth }),
+    [pendingOAuth],
   );
   const naver = useMemo(
-    () => createOAuthSignIn('naver', { clientId: NAVER_CLIENT_ID, redirectUri: AUTH_REDIRECT_URIS.naver }),
-    [],
+    () => createOAuthSignIn('naver', { clientId: NAVER_CLIENT_ID, redirectUri: AUTH_REDIRECT_URIS.naver, pendingStore: pendingOAuth }),
+    [pendingOAuth],
   );
   // Google 은 딥링크가 돌려준 idToken 을 그대로 서버(`/api/auth/google`)가 검증한다.
   const google = useMemo(
-    () => createGoogleOAuthSignIn({ clientId: GOOGLE_CLIENT_ID, redirectUri: AUTH_REDIRECT_URIS.google }),
-    [],
+    () => createGoogleOAuthSignIn({ clientId: GOOGLE_CLIENT_ID, redirectUri: AUTH_REDIRECT_URIS.google, pendingStore: pendingOAuth }),
+    [pendingOAuth],
   );
   const reminders = useMemo(() => getNearbyReminderService(), []);
 
@@ -166,6 +171,7 @@ function Root() {
   useEffect(() => {
     let cancelled = false;
     let settled = false;
+    startupCurrent.current = true;
     const finish = (next: AuthState, notice?: string | null) => {
       if (cancelled || settled) return;
       settled = true;
@@ -173,11 +179,15 @@ function Root() {
       if (notice) setAuthNotice(notice);
     };
     const fallbackTimer = setTimeout(() => {
+      if (!startupCurrent.current) return;
+      startupCurrent.current = false;
+      api.setAccessToken(null);
       finish({ status: 'anonymous' });
     }, 2500);
-    void restoreSession(api, storage)
+    void restoreSession(api, storage, { isCurrent: () => !cancelled && !settled && startupCurrent.current })
       .then((result) => {
         clearTimeout(fallbackTimer);
+        if (result.cancelled || cancelled || settled || !startupCurrent.current) return;
         if (result.status === 'authenticated' && result.session) {
           api.setAccessToken(result.session.access_token);
           setAdFree(Boolean(result.session.user.ad_free));
@@ -192,6 +202,7 @@ function Root() {
       });
     return () => {
       cancelled = true;
+      startupCurrent.current = false;
       clearTimeout(fallbackTimer);
     };
   }, [storage]);
@@ -211,7 +222,10 @@ function Root() {
   // 어느 요청이든 401(만료·삭제된 계정)이면 저장본을 지우고 로그인 화면으로 안전하게 넘긴다.
   useEffect(() => {
     api.setUnauthorizedHandler(() => {
+      startupCurrent.current = false;
+      const rejectedToken = api.getAccessToken();
       void storage.clear().finally(() => {
+        if (api.getAccessToken() !== rejectedToken) return;
         api.setAccessToken(null);
         setAuth((current) => (current.status === 'signedIn' ? { status: 'anonymous' } : current));
         setAccountOpen(false);
@@ -222,6 +236,8 @@ function Root() {
   }, [storage]);
 
   const handleApple = useCallback(async (): Promise<string | null> => {
+    startupCurrent.current = false;
+    api.setAccessToken(null);
     try {
       const session = await signInWithApple(api, storage, apple);
       if (!session) return null; // 사용자가 로그인 창을 닫음
@@ -236,6 +252,8 @@ function Root() {
   }, [api, apple, storage]);
 
   const handleKakao = useCallback(async (): Promise<string | null> => {
+    startupCurrent.current = false;
+    api.setAccessToken(null);
     try {
       const session = await signInWithKakao(api, storage, kakao);
       if (!session) return null; // 사용자가 로그인 창을 닫음
@@ -250,6 +268,8 @@ function Root() {
   }, [api, kakao, storage]);
 
   const handleNaver = useCallback(async (): Promise<string | null> => {
+    startupCurrent.current = false;
+    api.setAccessToken(null);
     try {
       const session = await signInWithNaver(api, storage, naver);
       if (!session) return null;
@@ -264,6 +284,8 @@ function Root() {
   }, [api, naver, storage]);
 
   const handleGoogle = useCallback(async (): Promise<string | null> => {
+    startupCurrent.current = false;
+    api.setAccessToken(null);
     try {
       const session = await signInWithGoogle(api, storage, google);
       if (!session) return null;
@@ -278,6 +300,8 @@ function Root() {
   }, [api, google, storage]);
 
   const handleGuest = useCallback(async (): Promise<string | null> => {
+    startupCurrent.current = false;
+    api.setAccessToken(null);
     try {
       const session = await signInWithGuest(api, storage);
       setAuth({ status: 'signedIn', session });
@@ -291,6 +315,7 @@ function Root() {
   }, [api, storage]);
 
   const resetToAnonymous = useCallback((notice: string | null) => {
+    startupCurrent.current = false;
     setAccountOpen(false);
     setAdFree(false);
     setSelected(null);
@@ -346,25 +371,30 @@ function Root() {
     void reminders.init().then(() => {
       if (!cancelled) setRemindersEnabled(reminders.getSettings().enabled);
     });
-    const unsubscribe = reminders.onNotificationResponse((url) => {
-      const parsed = parsePlaceDeepLink(url);
-      if (!parsed) return;
-      void api
-        .getPlace(parsed.placeId)
-        .then((place) => {
-          setRemindersOpen(false);
-          setSharedSlug(null);
-          setSharedFolderCode(null);
-          setSelected(place);
-          setTab('home');
-        })
-        .catch(() => undefined);
-    });
+    const unsubscribe = reminders.onNotificationResponse((url) => setPendingNotificationUrl(url));
     return () => {
       cancelled = true;
       unsubscribe();
     };
   }, [reminders]);
+
+  // 알림으로 앱이 켜져도 세션 복원 전에는 인증 API를 호출하지 않는다.
+  useEffect(() => {
+    if (!signedIn || !pendingNotificationUrl) return undefined;
+    const parsed = parsePlaceDeepLink(pendingNotificationUrl);
+    if (!parsed) { setPendingNotificationUrl(null); return undefined; }
+    let active = true;
+    void api.getPlace(parsed.placeId).then((place) => {
+      if (!active) return;
+      setRemindersOpen(false);
+      setSharedSlug(null);
+      setSharedFolderCode(null);
+      setSelected(place);
+      setTab('home');
+      setPendingNotificationUrl(null);
+    }).catch(() => { if (active) setPendingNotificationUrl(null); });
+    return () => { active = false; };
+  }, [pendingNotificationUrl, signedIn]);
 
   // 저장 장소가 바뀌면 지오펜스를 다시 등록한다(꺼져 있거나 로그인 전이면 아무 것도 하지 않는다).
   useEffect(() => {
@@ -373,6 +403,7 @@ function Root() {
     void api
       .listPlaces({ limit: 500 })
       .then((response) => (cancelled ? undefined : reminders.syncGeofences(response.items)))
+      .then(() => { if (!cancelled) setRemindersEnabled(reminders.getSettings().enabled); })
       .catch(() => undefined);
     return () => {
       cancelled = true;
@@ -392,13 +423,57 @@ function Root() {
       setSelected(null);
       setShareMapOpen(false);
     };
-    void Linking.getInitialURL().then(open).catch(() => undefined);
+    const controller = new AbortController();
+    let resumeCurrent = true;
+    let restoringExisting = false;
+    let resumeTimer: ReturnType<typeof setTimeout> | undefined;
+    const restoreExisting = async (notice: string | null) => {
+      if (!active || restoringExisting) return;
+      restoringExisting = true;
+      resumeCurrent = false;
+      controller.abort();
+      if (resumeTimer) clearTimeout(resumeTimer);
+      const result = await restoreSession(api, storage, { isCurrent: () => active });
+      if (!active || result.cancelled) return;
+      setAdFree(result.session?.user.ad_free ?? false);
+      setAuth(result.session ? { status: 'signedIn', session: result.session } : { status: 'anonymous' });
+      setAuthNotice(notice ?? result.message);
+    };
+    void Linking.getInitialURL().then(async (url) => {
+      if (!active) return;
+      if (!url || !parseAuthRedirect(url)) { open(url); return; }
+      startupCurrent.current = false;
+      api.setAccessToken(null);
+      setAuth({ status: 'booting' });
+      resumeTimer = setTimeout(() => {
+        void restoreExisting('로그인 응답 확인이 지연됐어요. 다시 시도해 주세요.');
+      }, 15_000);
+      try {
+        const session = await resumeSocialSignIn(api, storage, pendingOAuth, url, {
+          isCurrent: () => active && resumeCurrent,
+          signal: controller.signal,
+        });
+        if (!active || !resumeCurrent) return;
+        if (!session) { await restoreExisting(null); return; }
+        resumeCurrent = false;
+        if (resumeTimer) clearTimeout(resumeTimer);
+        setAdFree(session.user.ad_free);
+        setAuth({ status: 'signedIn', session });
+        setAuthNotice(null);
+        setRevision((value) => value + 1);
+      } catch (error) {
+        await restoreExisting(toUserMessage(error));
+      }
+    }).catch(() => undefined);
     const subscription = Linking.addEventListener('url', (event) => open(event.url));
     return () => {
       active = false;
+      resumeCurrent = false;
+      controller.abort();
+      if (resumeTimer) clearTimeout(resumeTimer);
       subscription.remove();
     };
-  }, [handleFolderLink]);
+  }, [handleFolderLink, pendingOAuth, storage]);
 
   // 초대 링크(pinmap://party/{code}?ref=PN-AB3K, https://…/join?ref=…)는 로그인 전에 잡아 둔다.
   useEffect(() => {
@@ -798,6 +873,7 @@ function Root() {
         adFree={adFree}
         priceLabel={meta?.monetization?.ad_free.price_label ?? AD_FREE_PRICE_LABEL}
         testMode={meta?.monetization?.ad_free.test_mode ?? false}
+        purchaseAvailable={isStorePurchaseAvailable()}
         onClose={() => setAdFreeOpen(false)}
         onPurchase={purchaseAdFree}
       />
