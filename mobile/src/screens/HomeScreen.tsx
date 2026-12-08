@@ -29,7 +29,7 @@ import { useMotionPreference } from '../hooks/useMotionPreference';
 import { useAndroidBack } from '../hooks/useAndroidBack';
 import { characterSize, colors, radius, shadow, spacing, touchSize, typography } from '../theme';
 import { openRouteLink, routeLinksFor } from '../utils/mapLinks';
-import { cardMemo, leadPhoto } from '../utils/photos';
+import { PHOTO_LIST_WIDTH, cardMemo, leadPhoto } from '../utils/photos';
 import { SORT_LABELS, distanceBadge, mapCenter, sortByDistance, type LatLng, type PlaceSort } from '../utils/nearSort';
 import {
   SHEET_SWIPE_THRESHOLD,
@@ -777,7 +777,7 @@ function PinPreviewCard({
   onDetail: () => void;
   onRoute: () => void;
 }) {
-  const photo = leadPhoto(baseUrl, place.photos, place.source_photo_url, place.venue_photo_path);
+  const photo = leadPhoto(baseUrl, place.photos, place.source_photo_url, place.venue_photo_path, { width: PHOTO_LIST_WIDTH });
   const memo = cardMemo(place.note, place.summary);
   const canRoute = Boolean(place.route_links ?? routeLinksFor(place));
 

@@ -1608,11 +1608,28 @@ def _schedule_venue_photo_fill(
 
 
 @app.get("/api/places/{place_id}/venue-photo")
-def get_venue_photo(place_id: str, ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, str | None]:
+def get_venue_photo(
+    place_id: str,
+    ctx: Annotated[auth.AuthContext, Depends(auth_context)],
+    response: Response,
+) -> dict[str, Any]:
+    """매장 사진 주소와 **출처 표시**.
+
+    구글 Places 사진은 약관상 작성자 이름(과 사진 페이지)을 함께 보여 줘야 한다. 사진이 없는
+    장소는 `photo_path`·`attribution` 모두 `None` — 앱은 사진 자리를 비운다.
+    """
     place = db.get_place(place_id, owner_id=ctx.owner_id)
     if not place:
         raise api_error(404, "not_found", "저장된 장소를 찾을 수 없습니다.")
-    return {"photo_path": _venue_photo_path(place, ctx.owner_id)}
+    response.headers["Cache-Control"] = "private, no-store"
+    path = _venue_photo_path(place, ctx.owner_id)
+    attribution = None
+    provider_id = place.get("venue_photo_place_id")
+    if path and provider_id:
+        key = venue_photos.lookup_key()
+        if key:
+            attribution = venue_photos.photo_attribution(str(provider_id), key)
+    return {"photo_path": path, "attribution": attribution}
 
 
 def _live_venue_menu(place: dict[str, Any], owner_id: str | None = None) -> dict[str, Any] | None:
@@ -1910,6 +1927,11 @@ def add_place_photo(
     }
 
 
+# 개인 사진(직접 올린 사진·방문 사진)은 남의 기기에 남지 않게 캐시를 금지한다.
+# 사진 주소에는 서명이 붙지만, 공유 기기·계정 전환 뒤 이전 사진이 디스크 캐시에서 보이면 안 된다.
+_PRIVATE_PHOTO_CACHE = "private, no-store"
+
+
 @app.get("/api/photos/{photo_id}", tags=["photos"])
 def get_place_photo(
     photo_id: str,
@@ -1946,12 +1968,12 @@ def get_place_photo(
         return Response(
             content=thumb.data,
             media_type=thumb.mime,
-            headers={"Cache-Control": "private, max-age=31536000, immutable"},
+            headers={"Cache-Control": _PRIVATE_PHOTO_CACHE},
         )
     return Response(
         content=raw,
         media_type=photo["mime"],
-        headers={"Cache-Control": "private, max-age=31536000, immutable"},
+        headers={"Cache-Control": _PRIVATE_PHOTO_CACHE},
     )
 
 

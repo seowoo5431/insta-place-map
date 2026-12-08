@@ -356,10 +356,46 @@ def clear_image_cache() -> None:
     with _image_lock:
         _image_cache.clear()
         _image_cache_bytes = 0
+    # 사진 이름·출처 캐시도 함께 비운다(테스트·키 교체 뒤 예전 답이 남지 않게).
+    with _attribution_lock:
+        _attribution_cache.clear()
 
 
-def first_photo_name(provider_id: str, key: str) -> str | None:
-    """구글 장소의 첫 사진 이름(`places/…/photos/…`). 없거나 실패하면 `None`."""
+# 사진 출처 표시(구글 약관): 사진마다 작성자 이름과 사진 페이지 주소를 함께 보여 줘야 한다.
+# 사진 이름과 출처는 한 번 받아 6시간 들고 있는다(상세를 다시 열어도 제공처를 부르지 않게).
+_ATTRIBUTION_TTL_SECONDS = 6 * 60 * 60
+_attribution_cache: dict[str, tuple[float, dict[str, Any] | None]] = {}
+_attribution_lock = threading.Lock()
+
+
+def _attribution_from_photo(photo: dict[str, Any]) -> dict[str, str] | None:
+    """사진 객체에서 작성자 표시(`authorAttributions[0]`)를 꺼낸다.
+
+    구글 Places API (New)는 사진마다 `authorAttributions: [{displayName, uri, photoUri}]`를 준다.
+    없으면 `None` — 앱은 출처 줄을 그리지 않는다.
+    """
+    attributions = photo.get("authorAttributions")
+    if not isinstance(attributions, list) or not attributions:
+        return None
+    first = attributions[0] if isinstance(attributions[0], dict) else None
+    if not isinstance(first, dict):
+        return None
+    display_name = first.get("displayName")
+    uri = first.get("uri") or first.get("photoUri")
+    if not isinstance(display_name, str) or not display_name.strip():
+        return None
+    attribution = {"display_name": display_name.strip()[:120]}
+    if isinstance(uri, str) and uri.startswith("https://"):
+        attribution["uri"] = uri[:500]
+    return attribution
+
+
+def _first_photo(provider_id: str, key: str) -> dict[str, Any] | None:
+    """구글 장소의 첫 사진 객체(이름·출처). 없거나 실패하면 `None`. 6시간 캐시."""
+    with _attribution_lock:
+        cached = _attribution_cache.get(provider_id)
+        if cached is not None and time.time() - cached[0] <= _ATTRIBUTION_TTL_SECONDS:
+            return cached[1]
     try:
         response = get_with_retry(
             DETAILS_URL.format(place_id=provider_id),
@@ -376,10 +412,28 @@ def first_photo_name(provider_id: str, key: str) -> str | None:
     photos = payload.get("photos") if isinstance(payload, dict) else None
     if not isinstance(photos, list) or not photos:
         return None
-    name = photos[0].get("name") if isinstance(photos[0], dict) else None
+    photo = photos[0] if isinstance(photos[0], dict) else None
+    name = photo.get("name") if isinstance(photo, dict) else None
     if not isinstance(name, str) or not re.fullmatch(r"places/[^/]+/photos/[^/]+", name):
         return None
-    return name
+    found = {"name": name, "attribution": _attribution_from_photo(photo)}
+    with _attribution_lock:
+        _attribution_cache[provider_id] = (time.time(), found)
+        while len(_attribution_cache) > 256:
+            _attribution_cache.pop(next(iter(_attribution_cache)))
+    return found
+
+
+def first_photo_name(provider_id: str, key: str) -> str | None:
+    """구글 장소의 첫 사진 이름(`places/…/photos/…`). 없거나 실패하면 `None`."""
+    photo = _first_photo(provider_id, key)
+    return photo["name"] if photo else None
+
+
+def photo_attribution(provider_id: str, key: str) -> dict[str, str] | None:
+    """첫 사진의 출처 표시(작성자 이름·사진 페이지). 없으면 `None`."""
+    photo = _first_photo(provider_id, key)
+    return photo.get("attribution") if photo else None
 
 
 def photo_image(provider_id: str, key: str, max_width: int = 800) -> tuple[bytes, str] | None:

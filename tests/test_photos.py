@@ -38,6 +38,11 @@ def test_upload_list_and_fetch_photo(client):
 
     fetched = client.get(photo["url"])
     assert fetched.status_code == 200
+    # 개인 사진은 기기·프록시 캐시에 남기지 않는다(계정 전환 뒤 이전 사진이 보이면 안 된다).
+    assert fetched.headers["cache-control"] == "private, no-store"
+    thumb = client.get(photo["url"], params={"w": "300"})
+    assert thumb.status_code == 200
+    assert thumb.headers["cache-control"] == "private, no-store"
     assert fetched.headers["content-type"].startswith("image/png")
     assert fetched.content == base64.b64decode(PNG_B64)
 

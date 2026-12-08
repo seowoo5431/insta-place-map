@@ -497,11 +497,13 @@ curl "http://127.0.0.1:8000/api/recommendations?mood=sweet&limit=2"
 
 공개 게시물에서 그 플랫폼의 이미지 CDN 주소를 확인하면 추출 초안과 `Place`의 `source_photo_url`로 전달한다. `photos`는 사용자가 올린 사진이고, 게시물 사진은 두 필드가 섞이지 않도록 별도로 전달한다. `POST /api/places/{id}/source-photo`로 이전에 저장한 본인 장소의 게시물 사진을 조회하고 보강할 수 있다. 결과는 `{"source_photo_url": null}` 또는 검증한 HTTPS 주소이며, 대상 장소가 없으면 404다. 공유 게시물 메뉴는 캡션이나 공개 본문에서 이름과 가격이 함께 확인된 항목만 반환한다.
 
-`GET /api/places/{id}/venue-photo`는 본인 지도에 저장한 장소의 매장 사진을 Google Places에서 조회한다. 상호와 주소로 지점 하나가 확인되고 사진이 있을 때 `{"photo_path": "/venue-photos/서명된경로"}`를 반환한다. 상호·도로명 건물번호가 같고 정확 좌표가 35m 이내면 한쪽에만 붙은 건물명이나 1층 표기도 허용한다. 완전히 일치한 주소를 먼저 사용한다.
+`GET /api/places/{id}/venue-photo`는 본인 지도에 저장한 장소의 매장 사진을 Google Places에서 조회한다. 상호와 주소로 지점 하나가 확인되고 사진이 있을 때 `{"photo_path": "/venue-photos/서명된경로", "attribution": {"display_name": "작성자", "uri": "https://maps.google.com/…"}}`를 반환한다(`attribution`은 사진이 없거나 제공처가 작성자 정보를 주지 않으면 `null`). 응답은 장소별 개인 정보라 `Cache-Control: private, no-store`다. 상호·도로명 건물번호가 같고 정확 좌표가 35m 이내면 한쪽에만 붙은 건물명이나 1층 표기도 허용한다. 완전히 일치한 주소를 먼저 사용한다.
 
 목록·상세 응답의 `Place.venue_photo_path`는 같은 서명 경로이며, 확인해 둔 지점이 없으면 `null`이다. **목록은 제공처를 부르지 않는다** — 아래 백그라운드 채우기가 남긴 지점 id로 경로만 만든다. 앱은 직접 올린 사진(`photos`)이나 게시물 썸네일(`source_photo_url`)이 없을 때 이 사진을 카드 썸네일·상세 대표로 쓰고, 구글 사진에는 출처(`Google`) 표시를 붙인다.
 
 `GET /api/places/{id}/opening-hours`는 같은 방식으로 확실한 지점 하나의 영업시간을 조회한다. 응답은 `{"opening_hours": {...} | null}`이며, 키가 없거나 상호·주소가 모호하면 `null`이다(앱은 배지를 그리지 않는다). `opening_hours`에는 `business_status`(`OPERATIONAL | CLOSED_TEMPORARILY | CLOSED_PERMANENTLY`), `open_now`, `utc_offset_minutes`(현지 시각 계산용, 기본 540), `periods`(정규 영업시간; `open_day` 0=일요일, `open_minute` 자정 기준 분, 닫는 시각이 없으면 24시간), `current_periods`, `weekday_descriptions`, `source`, `fetched_at`이 들어간다. 결과는 6시간 캐시한다.
+
+`GET /api/photos/{id}`(직접 올린 사진·방문 사진)는 원본과 썸네일(`?w=300`·`?w=900`) 모두 `Cache-Control: private, no-store`로 내려 기기·프록시 캐시에 남기지 않는다(계정 전환 뒤 이전 사진이 보이면 안 된다). 앱도 이 주소는 `expo-image` `cachePolicy="none"`으로 그리고, 로그아웃·세션 만료 때 메모리·디스크 캐시를 비운다.
 
 `GET /venue-photos/{token}/image?w=800`은 같은 토큰으로 **사진 바이트**를 바로 준다. 앱은 웹뷰 위젯 대신 이 주소를
 일반 이미지로 그린다(앱·OS 캐시 사용, `Cache-Control: private, max-age=600`). 서버는 장소의 첫 사진을 7일 동안 메모리에

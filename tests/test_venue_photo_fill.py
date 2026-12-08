@@ -46,6 +46,19 @@ def _enable(monkeypatch, key: str = "test-places-key") -> list[str]:
         }]})
 
     monkeypatch.setattr(httpx, "post", search)
+
+    # 상세의 출처 표시 조회(사진 정보)도 대역으로 바꾼다 — 테스트가 실제 구글을 부르지 않게.
+    def details(url, *, headers, **_):
+        assert url == venue_photos.DETAILS_URL.format(place_id="ChIJ_fill")
+        return httpx.Response(200, json={"photos": [{
+            "name": "places/ChIJ_fill/photos/one",
+            "authorAttributions": [{
+                "displayName": "레시피제과",
+                "uri": "https://maps.google.com/contrib/review/1",
+            }],
+        }]})
+
+    monkeypatch.setattr(httpx, "get", details)
     return calls
 
 
@@ -128,10 +141,18 @@ def test_save_fills_photo_once_and_list_serves_it(client, monkeypatch):
     assert client.get("/api/places").status_code == 200
     assert len(calls) == 1
 
-    # 상세의 사진 조회도 같은 id를 써서 다시 부르지 않는다.
-    detail = client.get(f"/api/places/{saved['id']}/venue-photo").json()
+    # 상세의 사진 조회도 같은 id를 써서 다시 부르지 않는다(사진 검색 호출은 그대로 1회).
+    detail_response = client.get(f"/api/places/{saved['id']}/venue-photo")
+    detail = detail_response.json()
     assert detail["photo_path"].startswith("/venue-photos/ChIJ_fill_")
     assert len(calls) == 1
+    # 구글 약관: 사진과 함께 작성자 이름·사진 페이지(출처)를 보여 준다.
+    assert detail["attribution"] == {
+        "display_name": "레시피제과",
+        "uri": "https://maps.google.com/contrib/review/1",
+    }
+    # 개인 장소 정보라 기기·프록시 캐시에 남기지 않는다.
+    assert detail_response.headers["cache-control"] == "private, no-store"
 
 
 def test_list_fills_a_few_places_per_request_only(client, monkeypatch):

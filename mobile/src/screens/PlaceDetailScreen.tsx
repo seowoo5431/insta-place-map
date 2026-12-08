@@ -27,7 +27,7 @@ import { categoryIcon } from '../components/PlaceCard';
 import { SourcePostCard } from '../components/SourcePostCard';
 import { TagEditor } from '../components/TagEditor';
 import { colors, radius, spacing, typography } from '../theme';
-import { leadPhotoCandidates } from '../utils/photos';
+import { PHOTO_DETAIL_WIDTH, leadPhotoCandidates } from '../utils/photos';
 import { formatPrice } from '../utils/shareInput';
 import { summaryToNote } from '../utils/aiSummary';
 import { openRouteLink, routeLinksFor } from '../utils/mapLinks';
@@ -79,7 +79,7 @@ export function PlaceDetailScreen({
   const [saved, setSaved] = useState(false);
   const [photos, setPhotos] = useState<PlacePhoto[]>(place.photos ?? []);
   // 대표 사진 후보(직접 올린 사진 → 게시물 썸네일 → 구글). 앞 사진이 깨지면 다음 후보로 넘어간다.
-  const heroPhotos = leadPhotoCandidates(api.baseUrl, place.photos, place.source_photo_url, place.venue_photo_path);
+  const heroPhotos = leadPhotoCandidates(api.baseUrl, place.photos, place.source_photo_url, place.venue_photo_path, { width: PHOTO_DETAIL_WIDTH });
   const [heroSkipped, setHeroSkipped] = useState(0);
   const heroPhoto = heroPhotos[Math.min(heroSkipped, heroPhotos.length)] ?? null;
   const [photoBusy, setPhotoBusy] = useState(false);

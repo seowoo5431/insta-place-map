@@ -6,7 +6,7 @@ import type { Place } from '../api/types';
 import { PressableScale } from './PressableScale';
 import { colors, radius, spacing, typography } from '../theme';
 import { formatPrice } from '../utils/shareInput';
-import { cardMemo, leadPhotoCandidates } from '../utils/photos';
+import { PHOTO_LIST_WIDTH, cardMemo, leadPhotoCandidates } from '../utils/photos';
 import { distanceBadge } from '../utils/nearSort';
 
 /** 카테고리는 이모지 대신 얇은 선 아이콘 한 개로 표시한다. */
@@ -35,7 +35,7 @@ export function PlaceCard({ place, onPress, baseUrl = '' }: PlaceCardProps) {
   const priceLead = menus.find((menu) => menu.price !== null)?.price ?? null;
   // 직접 올린 사진 → 게시물 썸네일 → 서버가 확인해 둔 구글 매장 사진 순. 앞 사진이 깨지면
   // (인스타 CDN 만료 등) 다음 후보로 넘어간다. 구글 경로는 앱이 추가 요청 없이 그린다.
-  const thumbs = leadPhotoCandidates(baseUrl, place.photos, place.source_photo_url, place.venue_photo_path);
+  const thumbs = leadPhotoCandidates(baseUrl, place.photos, place.source_photo_url, place.venue_photo_path, { width: PHOTO_LIST_WIDTH });
   const [skipped, setSkipped] = useState(0);
   const thumb = thumbs[Math.min(skipped, thumbs.length)] ?? null;
   // 메모 > AI 요약 한 줄 > 소개 순으로 카드에 보여 준다(왜 저장했는지가 먼저).

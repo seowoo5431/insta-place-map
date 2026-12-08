@@ -234,7 +234,7 @@ def test_venue_photo_requires_one_matching_store(client, monkeypatch, google_nam
     address = "대전 대덕구 계족로489번길 84"
     saved = client.post("/api/places", json={"name": "레시피 중리점", "address": address + address_suffix}).json()
     path = f"/api/places/{saved['id']}/venue-photo"
-    assert client.get(path).json() == {"photo_path": None}
+    assert client.get(path).json() == {"photo_path": None, "attribution": None}
     assert client.get("/api/places/missing/venue-photo").status_code == 404
 
     monkeypatch.setattr(venue_photos, "lookup_key", lambda: "test-server-key")
@@ -366,7 +366,7 @@ def test_venue_photo_only_uses_google(client, monkeypatch, google_configured):
 
     monkeypatch.setattr(httpx, "post", search)
     response = client.get(f"/api/places/{saved['id']}/venue-photo")
-    assert response.json() == {"photo_path": None}
+    assert response.json() == {"photo_path": None, "attribution": None}
     assert calls == ([venue_photos.SEARCH_URL] if google_configured else [])
 
     old_link = venue_photos.photo_path("kto-3-obsolete")
