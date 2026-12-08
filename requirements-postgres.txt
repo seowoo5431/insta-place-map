@@ -1,3 +1,5 @@
-# PostgreSQL 배포용 (DATABASE_URL=postgresql://...)
 -r requirements.txt
 psycopg[binary]>=3.2,<4.0
+# 요청마다 원격 DB에 새로 접속하던 것을 커넥션 풀로 재사용한다(app/db.py get_conn).
+# 없으면 예전처럼 그때그때 연결하므로 설치가 안 된 환경도 그대로 동작한다.
+psycopg-pool>=3.2,<4.0

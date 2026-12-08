@@ -898,6 +898,9 @@ class AuthContext:
     """요청 하나의 인증 결과. 로그인 전이면 `user`가 None이고 소유자 범위도 None(로컬 체험)."""
 
     user: dict[str, Any] | None = None
+    # 내부 전용: 추천 패스(7일) 만료값. 응답 뷰(`user`)에는 넣지 않고, `/api/auth/me` 같은
+    # 곳에서 같은 값을 두 번 다시 조회하지 않게 요청에 실어 둔다.
+    referral_reward_until: str | None = None
 
     @property
     def owner_id(self) -> str | None:
@@ -907,6 +910,12 @@ class AuthContext:
     def authenticated(self) -> bool:
         return self.user is not None
 
+    def user_with_internal(self) -> dict[str, Any] | None:
+        """내부 계산용 사용자(추천 패스 값 포함). 응답에 그대로 쓰지 않는다."""
+        if self.user is None:
+            return None
+        return {**self.user, "referral_reward_until": self.referral_reward_until}
+
 
 def authenticate(token: str | None) -> AuthContext:
     token = (token or "").strip()
@@ -915,7 +924,7 @@ def authenticate(token: str | None) -> AuthContext:
             raise AuthError("unauthorized", "로그인이 필요해요. 먼저 로그인해 주세요.")
         return AuthContext()
     claims = decode_access_token(token)
-    user = db.get_user(claims["sub"])
+    user, referral_until = db.get_user_with_referral(claims["sub"])
     if not user:
         raise AuthError("unauthorized", "계정을 찾을 수 없어요. 다시 로그인해 주세요.")
-    return AuthContext(user=user)
+    return AuthContext(user=user, referral_reward_until=referral_until)

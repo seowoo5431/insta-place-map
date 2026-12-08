@@ -18,6 +18,7 @@ import os
 import re
 import secrets
 import sqlite3
+import threading
 import time
 import unicodedata
 import uuid
@@ -819,11 +820,17 @@ def _pg_statements(script: str) -> list[str]:
 
 
 class Connection:
-    """sqlite3.Connection과 psycopg.Connection을 같은 모양으로 감싼다."""
+    """sqlite3.Connection과 psycopg.Connection을 같은 모양으로 감싼다.
 
-    def __init__(self, raw: Any, kind: str) -> None:
+    PostgreSQL 커넥션 풀에서 빌린 연결(`pool`)은 `close()`할 때 닫지 않고 풀에 돌려준다.
+    요청마다 원격 DB에 TLS 핸드셰이크·SCRAM 인증을 새로 하던 비용(실서버 실측 ~845ms)을
+    없애는 것이 목적이다. 실패한 연결은 풀에 돌려주지 않고 버린다(깨진 연결 재사용 방지).
+    """
+
+    def __init__(self, raw: Any, kind: str, pool: Any = None) -> None:
         self._raw = raw
         self.dialect = kind
+        self._pool = pool
 
     # -- 커서 ------------------------------------------------------------- #
     def execute(self, sql: str, params: Any = ()) -> Any:
@@ -845,7 +852,22 @@ class Connection:
         self._raw.rollback()
 
     def close(self) -> None:
-        self._raw.close()
+        self._release()
+
+    def _release(self, *, discard: bool = False) -> None:
+        """연결을 닫거나(로컬) 풀에 돌려준다."""
+        pool, self._pool = self._pool, None
+        if pool is None:
+            self._raw.close()
+            return
+        broken = discard or bool(getattr(self._raw, "closed", False)) or bool(getattr(self._raw, "broken", False))
+        try:
+            pool.putconn(self._raw, discard=broken)
+        except Exception:  # noqa: BLE001 - 풀 반납 실패가 요청 결과를 뒤집지 않게 한다.
+            try:
+                self._raw.close()
+            except Exception:  # noqa: BLE001 - 이미 닫힌 연결.
+                pass
 
     # -- 트랜잭션 --------------------------------------------------------- #
     def __enter__(self) -> Connection:
@@ -857,8 +879,78 @@ class Connection:
                 self._raw.commit()
             else:
                 self._raw.rollback()
-        finally:
-            self._raw.close()
+        except Exception:
+            # 커밋·롤백이 실패한 연결은 풀에 남기지 않는다(다음 요청이 같은 오류를 맞지 않게).
+            self._release(discard=True)
+            raise
+        self._release()
+
+
+# --------------------------------------------------------------------------- #
+# PostgreSQL 커넥션 풀
+# --------------------------------------------------------------------------- #
+# 요청마다 `psycopg.connect`로 원격 Supabase(서울)에 새로 붙던 것을 풀로 바꾼다.
+# `psycopg_pool`이 설치되지 않은 환경(테스트·SQLite)은 예전처럼 그때그때 연결한다.
+_POOL_LOCK = threading.Lock()
+_POOL: Any = None
+_POOL_URL: str | None = None
+
+
+def _env_int(name: str, default: int) -> int:
+    try:
+        value = int((os.environ.get(name) or "").strip())
+    except ValueError:
+        return default
+    return value if value > 0 else default
+
+
+def _get_pool(url: str) -> Any:
+    """이 URL용 커넥션 풀(없으면 만들고, 실패하면 None → 직접 연결로 폴백)."""
+    global _POOL, _POOL_URL
+    with _POOL_LOCK:
+        if _POOL is not None and _POOL_URL == url:
+            return _POOL
+        if _POOL is not None:
+            _close_pool_locked()
+        try:
+            from psycopg.rows import dict_row
+            from psycopg_pool import ConnectionPool
+        except ModuleNotFoundError:
+            return None
+        try:
+            pool = ConnectionPool(
+                conninfo=url,
+                min_size=_env_int("PINMAP_DB_POOL_MIN_SIZE", 1),
+                max_size=_env_int("PINMAP_DB_POOL_MAX_SIZE", 5),
+                # 놀고 있는 연결은 몇 분 뒤 닫아 DB 쪽 유휴 정리와 부딪히지 않게 한다.
+                max_idle=float(_env_int("PINMAP_DB_POOL_MAX_IDLE_SECONDS", 180)),
+                timeout=float(_env_int("PINMAP_DB_POOL_TIMEOUT_SECONDS", 15)),
+                # 빌려줄 때 살아 있는지 확인한다(끊긴 연결은 풀이 버리고 새로 연다).
+                check=ConnectionPool.check_connection,
+                kwargs={"row_factory": dict_row},
+                name="pinmap-db-pool",
+                open=True,
+            )
+        except Exception:  # noqa: BLE001 - 풀을 못 만들면 예전 경로로 계속 동작한다.
+            return None
+        _POOL, _POOL_URL = pool, url
+        return pool
+
+
+def _close_pool_locked() -> None:
+    global _POOL, _POOL_URL
+    pool, _POOL, _POOL_URL = _POOL, None, None
+    if pool is not None:
+        try:
+            pool.close()
+        except Exception:  # noqa: BLE001 - 종료 중 풀 정리 실패는 무시한다.
+            pass
+
+
+def close_pool() -> None:
+    """앱 종료 시 풀의 연결을 모두 닫는다(lifespan 종료)."""
+    with _POOL_LOCK:
+        _close_pool_locked()
 
 
 def get_conn() -> Connection:
@@ -872,6 +964,12 @@ def get_conn() -> Connection:
                 "DATABASE_URL이 설정되었지만 psycopg가 없습니다. "
                 "`pip install -r requirements-postgres.txt`로 설치해 주세요."
             ) from exc
+        pool = _get_pool(url)
+        if pool is not None:
+            try:
+                return Connection(pool.getconn(), "postgres", pool)
+            except Exception:  # noqa: BLE001 - 풀 고갈·기상 실패는 직접 연결로 물러선다.
+                pass
         return Connection(psycopg.connect(url, row_factory=dict_row), "postgres")
 
     path = db_path()
@@ -978,6 +1076,7 @@ def _backfill_canonical_keys(conn: Connection) -> None:
 
 
 def init_db(seed: bool = True) -> None:
+    global _CACHE_TABLE_READY
     with get_conn() as conn:
         conn.executescript(POSTGRES_SCHEMA if conn.dialect == "postgres" else SCHEMA_TABLES)
         if conn.dialect == "postgres":
@@ -996,10 +1095,30 @@ def init_db(seed: bool = True) -> None:
             if count == 0:
                 for sample in SAMPLE_PLACES:
                     _insert(conn, {**sample, "is_sample": 1}, commit=False)
+    # 지오코딩 캐시 테이블은 시작할 때 이미 만들었다. 아래 ensure_cache_table()이 매 호출마다
+    # `CREATE TABLE IF NOT EXISTS`를 새 연결로 돌리지 않게 여기서 표시해 둔다.
+    _CACHE_TABLE_READY = _cache_scope()
+
+
+_CACHE_TABLE_READY: str | None = None
+
+
+def _cache_scope() -> str:
+    """캐시 테이블을 보장한 DB의 식별자(테스트가 DB를 바꾸면 다시 만든다)."""
+    return database_url() or str(db_path())
 
 
 def ensure_cache_table() -> None:
-    """init_db 없이 지오코딩 캐시만 쓰는 경로(단위 테스트)를 위한 보장."""
+    """지오코딩 캐시 테이블을 보장한다(프로세스당 DB별 한 번만 실행).
+
+    `init_db` 없이 지오코딩 캐시만 쓰는 경로(단위 테스트)를 위한 보장이다. 예전에는
+    캐시 조회·저장 때마다 `CREATE TABLE IF NOT EXISTS`를 새 연결로 돌려 추출 1건에
+    원격 접속이 수회 더 붙었다.
+    """
+    global _CACHE_TABLE_READY
+    scope = _cache_scope()
+    if _CACHE_TABLE_READY == scope:
+        return
     with get_conn() as conn:
         if conn.dialect == "postgres":
             conn.execute(
@@ -1012,6 +1131,7 @@ def ensure_cache_table() -> None:
             )
         else:
             conn.executescript(CACHE_SCHEMA)
+    _CACHE_TABLE_READY = scope
 
 
 def geocode_cache_get(key: str) -> dict[str, Any] | None:
@@ -1049,6 +1169,8 @@ def geocode_cache_clear() -> int:
 
 def reset_db() -> None:
     """테스트용: 파일(또는 테이블)을 지우고 다시 만든다."""
+    global _CACHE_TABLE_READY
+    _CACHE_TABLE_READY = None
     if database_url():
         with get_conn() as conn:
             for table in (
@@ -1157,6 +1279,20 @@ def get_user(user_id: str) -> dict[str, Any] | None:
     with get_conn() as conn:
         row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
     return _user_view(row) if row else None
+
+
+def get_user_with_referral(user_id: str) -> tuple[dict[str, Any] | None, str | None]:
+    """사용자 뷰와 **내부 전용** 추천 패스 만료값을 한 번의 조회로 돌려준다.
+
+    응답 뷰(`_user_view`)에는 이 컬럼을 넣지 않는다. 서버 안에서 7일 패스 혜택과
+    AI 한도를 계산할 때만 쓰고, 요청마다 `SELECT referral_reward_until …`을 다시
+    돌리던 왕복(실서버 ~0.85초)을 없앤다.
+    """
+    with get_conn() as conn:
+        row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+    if not row:
+        return None, None
+    return _user_view(row), dict(row).get("referral_reward_until")
 
 
 def get_user_by_provider(provider: str, provider_sub: str) -> dict[str, Any] | None:
