@@ -1,3 +1,27 @@
+# 2026-12-09 인수인계 (빌드 1200 시작 크래시 진단 — 오류를 화면에 남긴다)
+
+TestFlight `0.2.0 (1200)`(커밋 `56734a6`)이 시작 **1.33초** 만에 `SIGABRT` 로 죽었다. 애플 로그에는
+expo-updates `ErrorRecovery.crash()` 스택만 있고 진짜 예외 메시지·JS 스택이 없어 원인을 볼 수 없었다.
+빌드 1201 은 **앱을 죽이지 않고 오류를 화면에 남기는** 진단 빌드다(운영 `main`·Render 는 그대로).
+
+- `services/crashReport.ts`: 던져진 값 → `{id, at, kind(render|global), fatal, message, stack,
+  componentStack, appVersion, build, platform}`. `formatCrashReport`(복사용 전문) · `parseCrashReport`
+  (깨진 저장본은 null) · 구독/게시(`publishCrash`·`subscribeCrash`). RN import 없음 → node 테스트.
+- `services/crashLogNative.ts`: AsyncStorage `pinmap.crashReport.v1` 저장/로드/삭제(실패는 조용히).
+- `services/globalErrorHandler.ts`: `index.ts` 에서 **`registerRootComponent` 앞에** 설치.
+  `ErrorUtils.setGlobalHandler` 로 기록·저장·게시하고 **이전 핸들러로 넘기지 않는다**(넘기면 RN/expo-updates
+  가 `RCTFatal` → `SIGABRT` 로 죽인다). `__DEV__` 에서만 이전 핸들러를 한 번 더 불러 빨간 창을 유지.
+- `components/AppErrorBoundary.tsx`: 렌더 오류용. `getDerivedStateFromError` 로 즉시 기록(반복 렌더 방지),
+  `componentDidCatch` 에서 컴포넌트 스택을 붙여 저장·게시. `App()` 안에서 `<Root />` 를 감싼다.
+- `components/CrashScreen.tsx`: **흰 배경·큰 글씨**로 전문 + `오류 내용 복사`(expo-clipboard) + `닫고 계속 쓰기`.
+  테마·모션·아이콘 부품을 쓰지 않는다(그 부품이 깨져도 떠야 한다).
+- `components/CrashOverlayHost.tsx`: 전역 예외를 즉시 얹고, 이번 실행 기록이 없으면 **지난 실행에 남은 기록**을
+  한 번 보여 준다(앱이 화면 전에 죽었을 때). 닫으면 저장본을 지운다.
+- **expo-updates**: OTA 는 발행 0건이라 이 빌드만 `PINMAP_UPDATES_DISABLED=true`(EAS production env)로
+  `updates.enabled=false` → `StartupProcedure`/`ErrorRecovery` 가 예외를 감싸지 않는다(애플 로그에 원래
+  메시지가 남는다). 공유 확장·AdMob·로그인 env 는 손대지 않았다. 빌드 뒤 이 env 는 지운다.
+- 테스트: typecheck · 677(node, `crashReport.test.ts` 6개 추가) · `expo export --platform ios` 성공.
+
 # 2026-12-08 인수인계 (쏙핀식 매장카드 — 목록 가로 카드 · 사진 오버레이 카드)
 
 서우 님 요청으로 장소 카드·상세 UI를 쏙핀(`s1`·`s2`) 스타일로 바꿨다.

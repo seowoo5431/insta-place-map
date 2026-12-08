@@ -12,6 +12,8 @@ import { api } from './src/api';
 import { toUserMessage } from './src/api/client';
 import type { AiQuota, MeResponse, Place, PublicAuthConfig } from './src/api/types';
 import { AdBannerSlot } from './src/components/AdBannerSlot';
+import { AppErrorBoundary } from './src/components/AppErrorBoundary';
+import { CrashOverlayHost } from './src/components/CrashOverlayHost';
 import { AppText as Text } from './src/components/AppText';
 import { EdgeSwipeBack } from './src/components/EdgeSwipeBack';
 import { AdFreeSheet } from './src/components/AdFreeSheet';
@@ -1626,7 +1628,13 @@ export default function App() {
         <ThemeProvider>
           <MotionSettingsProvider>
             <ThemedStatusBar />
-            <Root />
+            {/* 진단(2026-12-09): 첫 화면을 그리다 난 오류도 앱을 죽이지 않고
+                흰 진단 화면(오류 전문·복사 버튼)으로 보여 준다. */}
+            <AppErrorBoundary>
+              <Root />
+            </AppErrorBoundary>
+            {/* 전역 예외·지난 실행에 남은 오류를 같은 진단 화면으로 얹는다. */}
+            <CrashOverlayHost />
           </MotionSettingsProvider>
         </ThemeProvider>
       </ShareIntentProvider>
