@@ -78,6 +78,15 @@ services:
       - key: KAKAO_CLIENT_SECRET
         sync: false
 
+      # --- 매장 사진 채우기(Google Places, 선택) ------------------------------
+      # 서버 키 하나로 사진·영업시간을 조회한다. 없으면 조용히 건너뛴다(오류 없음).
+      # 예전 이름 GOOGLE_PLACES_SERVER_KEY 로 넣어 두었어도 그대로 동작한다.
+      - key: GOOGLE_PLACES_API_KEY
+        sync: false
+      # 0이면 사진 채우기(응답 뒤 백그라운드)를 키는 그대로 둔 채 멈춘다. 기본 켜짐.
+      - key: PINMAP_VENUE_PHOTO_FILL
+        value: "1"
+
       # --- 랭킹·레이트리밋 ----------------------------------------------------
       - key: PINMAP_RANKING_MIN_USERS
         value: "3" # 표본 3명 미만이면 랭킹을 비워 둔다

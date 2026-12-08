@@ -10,6 +10,7 @@ import threading
 import time
 import unicodedata
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 import httpx
@@ -22,6 +23,11 @@ SEARCH_URL = "https://places.googleapis.com/v1/places:searchText"
 PLACE_ID_PATTERN = r"[A-Za-z0-9_-]{1,300}"
 _PHOTO_TOKEN_MAX_LENGTH = 300
 PHOTO_LINK_TTL_SECONDS = 600
+# 사진이 없다고 확인된 장소는 한 달에 한 번만 다시 본다. 구글에 나중에 사진이 올라오는
+# 가게도 있어 영구히 포기하지는 않되, 앱을 열 때마다 같은 곳을 다시 부르지는 않는다.
+NO_PHOTO_RETRY_SECONDS = 30 * 24 * 60 * 60
+# 장소 저장·목록 응답을 늦추지 않도록 짧게 끊는다(넘으면 사진 없이 넘어간다).
+SEARCH_TIMEOUT_SECONDS = 3.0
 _FIELDS = "places.id,places.displayName,places.formattedAddress,places.photos,places.businessStatus"
 _ROAD_ADDRESS = re.compile(r"^(.+?\s[가-힣0-9·.-]+(?:로|길)\s*\d{1,5}(?:-\d{1,5})?)(?=$|[\s,(])[\s,]*(.*)$")
 _BUILDING_NOTE = re.compile(r"(?:(?:(?!지하|\d\s*(?:층|호|동))[가-힣A-Za-z0-9·.\-\s])+(?:빌딩|타워|센터|프라자|플라자|상가|건물|몰)(?:\s+1층)?|1층)")
@@ -47,13 +53,31 @@ _PROVINCES = {
 
 
 def lookup_key() -> str:
-    if os.environ.get("GEOCODE_PROVIDER") == "offline" or not browser_key():
+    """서버가 Places API (New)를 부를 때 쓰는 키. 없으면 빈 값 — 호출부는 조용히 건너뛴다.
+
+    `GOOGLE_PLACES_API_KEY`를 먼저 보고, 예전 이름 `GOOGLE_PLACES_SERVER_KEY`도 받는다(운영
+    환경변수를 새로 넣지 않아도 되게). 사진은 서버가 바이트로 프록시하므로 브라우저 키는
+    예전 위젯 페이지(`/venue-photos/{token}`)에서만 쓴다.
+    """
+    if os.environ.get("GEOCODE_PROVIDER") == "offline":
         return ""
-    return os.environ.get("GOOGLE_PLACES_SERVER_KEY", "").strip()
+    for name in ("GOOGLE_PLACES_API_KEY", "GOOGLE_PLACES_SERVER_KEY"):
+        key = os.environ.get(name, "").strip()
+        if key:
+            return key
+    return ""
 
 
 def browser_key() -> str:
     return os.environ.get("GOOGLE_PLACES_WIDGET_KEY", "").strip()
+
+
+def fill_enabled() -> bool:
+    """저장·목록 뒤 백그라운드로 사진을 채울지. `PINMAP_VENUE_PHOTO_FILL=0`이면 끈다.
+
+    키를 지우지 않고 잠시 멈추고 싶을 때(비용 점검·장애) 쓰는 스위치다. 기본은 켜짐.
+    """
+    return os.environ.get("PINMAP_VENUE_PHOTO_FILL", "1").strip().lower() not in {"0", "false", "off", "no"}
 
 
 def _link_signature(place_id: str, expires: str) -> str:
@@ -139,7 +163,7 @@ class PhotoLookup:
 
 def _match_candidates(
     name: str, address: str, key: str, *, coordinates: tuple[float, float] | None = None,
-    fields: str = _FIELDS,
+    fields: str = _FIELDS, timeout: float = 2.0,
 ) -> tuple[str, dict[str, Any] | None, int | None]:
     """주소·상호가 일치하는 장소 하나를 고른다. 사진·영업시간 조회가 같은 판단을 쓴다.
 
@@ -159,7 +183,7 @@ def _match_candidates(
             SEARCH_URL,
             headers={"X-Goog-Api-Key": key, "X-Goog-FieldMask": fields},
             json=query,
-            timeout=2.0,
+            timeout=timeout,
         )
         if response.status_code != 200:
             return "provider_http_error", None, response.status_code
@@ -211,9 +235,14 @@ def _match_candidates(
     return "matched", next(iter(matches.values())), None
 
 
-def lookup_photo(name: str, address: str, key: str, *, coordinates: tuple[float, float] | None = None) -> PhotoLookup:
+def lookup_photo(
+    name: str, address: str, key: str, *, coordinates: tuple[float, float] | None = None,
+    timeout: float = 2.0,
+) -> PhotoLookup:
     """주소와 상호가 모두 일치하고 모호하지 않은 지점만 선택한다."""
-    reason, candidate, status_code = _match_candidates(name, address, key, coordinates=coordinates)
+    reason, candidate, status_code = _match_candidates(
+        name, address, key, coordinates=coordinates, timeout=timeout,
+    )
     if candidate is None:
         return PhotoLookup(reason, status_code=status_code)
     photos = candidate.get("photos")
@@ -222,12 +251,54 @@ def lookup_photo(name: str, address: str, key: str, *, coordinates: tuple[float,
     return PhotoLookup("no_photos")
 
 
-def photo_place_id(name: str, address: str, key: str, *, coordinates: tuple[float, float] | None = None) -> str | None:
-    result = lookup_photo(name, address, key, coordinates=coordinates)
+def photo_place_id(
+    name: str, address: str, key: str, *, coordinates: tuple[float, float] | None = None,
+    timeout: float = 2.0,
+) -> str | None:
+    result = lookup_photo(name, address, key, coordinates=coordinates, timeout=timeout)
     if not result.place_id:
         # 운영 로그에 결과만 기록한다. 가게 이름, 주소, 인증 키는 남기지 않는다.
         _LOG.info("venue_photo_lookup reason=%s http=%s", result.reason, result.status_code or "-")
     return result.place_id
+
+
+# --------------------------------------------------------------------------- #
+# 언제 구글을 부를지 (비용을 아끼는 조건)
+# --------------------------------------------------------------------------- #
+# 이미 대표 사진이 있는 장소는 부르지 않는다(인스타 썸네일·직접 올린 사진).
+# 사진이 없다고 확인한 장소도 한 달은 다시 부르지 않는다. 이 판단은 장소 저장·목록·상세가
+# 모두 같은 함수를 쓴다.
+_MISS_REASONS = frozenset({"no_match", "no_photos", "ambiguous_match", "invalid_place"})
+
+
+def has_own_photo(place: dict[str, Any], photo_count: int = 0) -> bool:
+    """인스타·유튜브 썸네일이나 직접 올린 사진이 이미 있는지."""
+    return bool((place.get("source_photo_url") or "").strip()) or photo_count > 0
+
+
+def needs_lookup(place: dict[str, Any], photo_count: int = 0) -> bool:
+    """구글에 사진을 물어볼 만한 장소인지. 샘플·주소 없음·이미 사진 있음이면 False."""
+    if place.get("is_sample") or place.get("venue_photo_place_id"):
+        return False
+    if not (place.get("address") or "").strip():
+        return False
+    return not has_own_photo(place, photo_count)
+
+
+def retry_due(checked_at: str | None, *, now: float | None = None) -> bool:
+    """마지막으로 '사진 없음'을 확인한 지 한 달이 지났는지. 확인한 적이 없으면 True."""
+    if not checked_at:
+        return True
+    try:
+        checked = datetime.fromisoformat(str(checked_at)).timestamp()
+    except (TypeError, ValueError):
+        return True
+    return (time.time() if now is None else now) - checked >= NO_PHOTO_RETRY_SECONDS
+
+
+def cache_miss(result: PhotoLookup) -> bool:
+    """사진이 없다는 답을 저장해 둘지. 일시 오류(타임아웃·한도 초과)는 바로 다시 시도한다."""
+    return result.reason in _MISS_REASONS
 
 
 # --------------------------------------------------------------------------- #
@@ -239,7 +310,10 @@ def photo_place_id(name: str, address: str, key: str, *, coordinates: tuple[floa
 DETAILS_URL = "https://places.googleapis.com/v1/places/{place_id}"
 MEDIA_URL = "https://places.googleapis.com/v1/{name}/media"
 IMAGE_MAX_WIDTH = 1200
-IMAGE_CACHE_TTL_SECONDS = 24 * 60 * 60
+# 사진 바이트는 메모리에만 담는다(DB·디스크 저장 없음). 장소마다·폭마다 한 번씩만 받도록
+# 7일 동안 들고 있는다 — 구글 약관이 사진 임시 보관을 30일로 제한하므로 그 안에서 고른 값이고,
+# Place Photos 호출(Enterprise SKU, 1,000건당 $7)을 7분의 1로 줄인다.
+IMAGE_CACHE_TTL_SECONDS = 7 * 24 * 60 * 60
 IMAGE_CACHE_MAX_ITEMS = 48
 IMAGE_CACHE_MAX_BYTES = 12 * 1024 * 1024
 

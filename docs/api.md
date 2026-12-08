@@ -499,11 +499,13 @@ curl "http://127.0.0.1:8000/api/recommendations?mood=sweet&limit=2"
 
 `GET /api/places/{id}/venue-photo`는 본인 지도에 저장한 장소의 매장 사진을 Google Places에서 조회한다. 상호와 주소로 지점 하나가 확인되고 사진이 있을 때 `{"photo_path": "/venue-photos/서명된경로"}`를 반환한다. 상호·도로명 건물번호가 같고 정확 좌표가 35m 이내면 한쪽에만 붙은 건물명이나 1층 표기도 허용한다. 완전히 일치한 주소를 먼저 사용한다.
 
+목록·상세 응답의 `Place.venue_photo_path`는 같은 서명 경로이며, 확인해 둔 지점이 없으면 `null`이다. **목록은 제공처를 부르지 않는다** — 아래 백그라운드 채우기가 남긴 지점 id로 경로만 만든다. 앱은 직접 올린 사진(`photos`)이나 게시물 썸네일(`source_photo_url`)이 없을 때 이 사진을 카드 썸네일·상세 대표로 쓰고, 구글 사진에는 출처(`Google`) 표시를 붙인다.
+
 `GET /api/places/{id}/opening-hours`는 같은 방식으로 확실한 지점 하나의 영업시간을 조회한다. 응답은 `{"opening_hours": {...} | null}`이며, 키가 없거나 상호·주소가 모호하면 `null`이다(앱은 배지를 그리지 않는다). `opening_hours`에는 `business_status`(`OPERATIONAL | CLOSED_TEMPORARILY | CLOSED_PERMANENTLY`), `open_now`, `utc_offset_minutes`(현지 시각 계산용, 기본 540), `periods`(정규 영업시간; `open_day` 0=일요일, `open_minute` 자정 기준 분, 닫는 시각이 없으면 24시간), `current_periods`, `weekday_descriptions`, `source`, `fetched_at`이 들어간다. 결과는 6시간 캐시한다.
 
 `GET /venue-photos/{token}/image?w=800`은 같은 토큰으로 **사진 바이트**를 바로 준다. 앱은 웹뷰 위젯 대신 이 주소를
-일반 이미지로 그린다(앱·OS 캐시 사용, `Cache-Control: private, max-age=600`). 서버는 장소의 첫 사진을 24시간 메모리에
-담아 두고, 제공처가 실패하면 404로 답한다(앱은 기존 웹뷰 표시로 한 번 더 시도한다). 사진은 저장 장소의 DB에 복사하지 않는다.
+일반 이미지로 그린다(앱·OS 캐시 사용, `Cache-Control: private, max-age=600`). 서버는 장소의 첫 사진을 7일 동안 메모리에
+담아 두고(구글 약관의 사진 보관 30일 이내), 제공처가 실패하면 404로 답한다(앱은 기존 웹뷰 표시로 한 번 더 시도한다). 사진은 저장 장소의 DB에 복사하지 않는다.
 
 연결할 사진이 없거나 지점이 모호하면 `{"photo_path": null}`을 반환한다. 지도 지점의 `include_photo=true`도 같은 규칙을 쓴다. 저장 장소가 없거나 다른 사용자의 장소면 404다. 모바일은 같은 API 서버의 `photo_path`를 열어 사진과 필수 출처를 표시한다. 경로는 발급 후 10분간 쓸 수 있다. 사진은 저장 장소의 DB에 복사하지 않는다.
 
@@ -523,7 +525,17 @@ curl "http://127.0.0.1:8000/api/recommendations?mood=sweet&limit=2"
 
 분기 자료를 갱신할 때는 [공공데이터포털의 최신 CSV](https://www.data.go.kr/data/15172358/fileData.do)에서 외식업의 `구분`, `업소명`, `주소`, `착한가격메뉴 품목1~4`, `착한가격메뉴 가격1~4` 열만 UTF-8 CSV로 남긴 뒤 gzip으로 압축한다. `app/resources/fair_price_menus_YYYYMMDD.csv.gz`와 서비스의 `SNAPSHOT_DATE`를 같은 기준일로 교체한다.
 
-서버 키 `GOOGLE_PLACES_SERVER_KEY`는 Places API (New)로 제한하고, 브라우저 키 `GOOGLE_PLACES_WIDGET_KEY`는 운영 서비스 도메인과 Maps JavaScript API·Places UI Kit로 제한한다. 두 키가 모두 있어야 자동 사진을 조회한다.
+서버 키는 `GOOGLE_PLACES_API_KEY`(예전 이름 `GOOGLE_PLACES_SERVER_KEY`도 인식)에 넣고 Places API (New)로 제한한다. 사진은 서버가 바이트로 프록시하므로 브라우저 키는 예전 위젯 페이지(`GET /venue-photos/{token}`)에만 필요하다(운영 도메인·Maps JavaScript API·Places UI Kit로 제한, `GOOGLE_PLACES_WIDGET_KEY`). 키가 없거나 `GEOCODE_PROVIDER=offline`이면 사진 조회를 조용히 건너뛴다(오류 없음).
+
+### 매장 사진 채우기(비용·저장 속도)
+
+- **저장할 때 1회**: `POST /api/places` 응답을 보낸 **뒤** 백그라운드에서 상호·주소로 지점을 확인해 지점 id만 `places.venue_photo_place_id`에 남긴다. 저장 응답 시간은 늘지 않고, 제공처 오류·한도 초과·타임아웃(3초)이 나도 저장은 절대 실패하지 않는다.
+- **목록·상세를 열 때**: 사진이 없는 장소를 응답 뒤 백그라운드에서 요청당 최대 3곳까지 채운다. 바로 옆(다음 새로고침)부터 카드에 사진이 붙는다.
+- **이미 사진이 있는 장소는 부르지 않는다**: 직접 올린 사진(`place_photos`)이나 게시물 썸네일(`source_photo_url`)이 있으면 호출 0회. 샘플·주소 없는 장소도 뺀다.
+- **사진이 없다고 확인한 곳은 한 달간 다시 부르지 않는다**: `places.venue_photo_checked_at`으로 재조회를 막는다. 일시 오류(타임아웃·429·5xx)에는 이 값을 남기지 않아 다음에 곧 다시 시도한다.
+- **사진 바이트는 저장하지 않는다**: 지점 id만 남기고(구글 약관상 허용), 이미지는 `/venue-photos/{token}/image`가 7일 메모리 캐시로 프록시한다(사진 임시 보관 30일 이내).
+- 채우기를 잠시 멈추려면 `PINMAP_VENUE_PHOTO_FILL=0`(키는 그대로 둔 채 끈다). 테스트는 이 값을 기본 0으로 둔다.
+- 비용 기준: 지점 확인 1회 = Text Search(Pro) 1콜(1,000건당 약 $32, 월 5,000건 무료). 사진 표시는 Place Photos(Enterprise) 1콜(1,000건당 $7, 월 1,000건 무료)이며 7일 캐시로 한 장소·폭당 7일에 한 번만 받는다. 장소 하나당 평생 1회(사진 없음 확인 시 30일에 1회)이고, 목록·상세에서 반복 호출하지 않는다. 무료 한도(Text Search Pro 월 5,000건·Place Photos 월 1,000건)로 보면, 장소 1,000곳을 처음 채우는 달은 지점 확인 1,000콜·사진 1,000콜 모두 한도 안이라 $0이고, 그 뒤에는 새로 저장한 장소와 7일이 지난 사진만 과금된다.
 
 `POST /api/place-analysis-jobs`로 링크를 접수하고 `GET /api/place-analysis-jobs/{id}`로 결과를 조회한다. 지도 제공자가 이름·주소·정확한 좌표를 확인한 단일 장소만 자동 저장한다. `manual_save: true` 요청은 사용자 확인 뒤에 저장한다.
 
@@ -611,6 +623,8 @@ AI 호출은 실패·타임아웃(8초)해도 규칙 결과를 그대로 돌려�
 | `NAVER_CLIENT_SECRET` | – | 네이버 Client Secret(`NAVER_CLIENT_ID`와 **둘 다** 있어야 동작) |
 | `PINMAP_ALLOW_GUEST_LOGIN` | `true` | 게스트(체험) 로그인 허용 |
 | `PINMAP_ALLOW_DEV_TOKENS` | `false` | 개발용 identity token(HS256) 허용. **운영에서는 끈다** |
+| `GOOGLE_PLACES_API_KEY` | – | 매장 사진·영업시간용 Places API (New) 서버 키. 예전 이름 `GOOGLE_PLACES_SERVER_KEY`도 인정. 없으면 조용히 건너뛴다 |
+| `PINMAP_VENUE_PHOTO_FILL` | `1` | `0`이면 매장 사진 백그라운드 채우기를 키는 그대로 둔 채 멈춘다 |
 
 설정 여부는 `GET /api/meta.auth_providers`(`{apple, google, kakao, naver}`)로 앱에 알려 준다.
 **키 값 자체는 응답에 나가지 않는다.**

@@ -96,6 +96,8 @@ CREATE TABLE IF NOT EXISTS places (
     station             TEXT,
     source_platform     TEXT,
     is_sample           INTEGER NOT NULL DEFAULT 0,
+    venue_photo_place_id TEXT,
+    venue_photo_checked_at TEXT,
     created_at          TEXT NOT NULL,
     updated_at          TEXT NOT NULL
 );
@@ -327,6 +329,10 @@ COLUMN_MIGRATIONS: dict[str, str] = {
     "ai_summary": "TEXT",
     # 세부 업종(베이커리·브런치·전시·팝업 등). 카테고리 5종 아래의 칩 필터에 쓴다.
     "sub_category": "TEXT",
+    # 구글 Places 사진: 상호·주소가 확인된 지점의 place id만 둔다(사진 바이트는 저장하지 않음).
+    # 사진이 없다고 확인된 장소는 id가 비고 `venue_photo_checked_at`만 채워 재조회를 막는다.
+    "venue_photo_place_id": "TEXT",
+    "venue_photo_checked_at": "TEXT",
 }
 
 # 파티 표에 나중에 추가된 컬럼(테마: 데이트·친구·가족·회사·여행·기타).
@@ -419,6 +425,8 @@ CREATE TABLE IF NOT EXISTS places (
     station             TEXT,
     source_platform     TEXT,
     is_sample           INTEGER NOT NULL DEFAULT 0,
+    venue_photo_place_id TEXT,
+    venue_photo_checked_at TEXT,
     created_at          TEXT NOT NULL,
     updated_at          TEXT NOT NULL
 );
@@ -2245,6 +2253,20 @@ def save_source_photo(place_id: str, owner_id: str | None, source_url: str, phot
         return bool(updated.rowcount)
 
 
+def save_venue_photo(place_id: str, provider_place_id: str | None) -> bool:
+    """구글 사진 조회 결과를 장소에 남긴다(사진 바이트가 아니라 place id만).
+
+    사진이 없거나 지점이 모호하면 id는 비우고 확인 시각만 채운다 — 한 달 동안 다시 부르지
+    않기 위해서다. 일시 오류에는 이 함수를 부르지 않아 다음에 곧 다시 시도한다.
+    """
+    with get_conn() as conn:
+        updated = conn.execute(
+            "UPDATE places SET venue_photo_place_id=?, venue_photo_checked_at=? WHERE id=?",
+            [provider_place_id, _now(), place_id],
+        )
+        return bool(updated.rowcount)
+
+
 def update_place(place_id: str, changes: dict[str, Any], owner_id: str | None = None) -> dict[str, Any] | None:
     allowed = {
         "name", "region", "address", "category", "sub_category", "menus", "summary", "ai_summary", "tags",
@@ -2254,6 +2276,10 @@ def update_place(place_id: str, changes: dict[str, Any], owner_id: str | None = 
     fields = {k: v for k, v in changes.items() if k in allowed}
     if "source_url" in fields:
         fields["source_photo_url"] = None
+    # 상호·주소가 바뀌면 예전에 확인한 구글 지점이 같은 가게인지 보장할 수 없다. 다시 찾게 한다.
+    if any(key in fields for key in ("name", "address")):
+        fields["venue_photo_place_id"] = None
+        fields["venue_photo_checked_at"] = None
     if not fields:
         return get_place(place_id, owner_id=owner_id)
     for key in ("menus", "tags"):
