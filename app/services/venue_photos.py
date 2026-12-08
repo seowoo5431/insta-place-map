@@ -455,6 +455,9 @@ def photo_image(provider_id: str, key: str, max_width: int = 800) -> tuple[bytes
             MEDIA_URL.format(name=name),
             params={"maxWidthPx": width, "key": key},
             timeout=6.0,
+            # 구글 사진 미디어는 302 로 실제 이미지 주소(googleusercontent)로 넘긴다.
+            # 리디렉션을 따라가지 않으면 사진이 늘 404 로 보인다(실서버에서 확인).
+            follow_redirects=True,
         )
     except httpx.HTTPError:
         _LOG.info("venue_photo_image reason=media_error")

@@ -41,6 +41,10 @@ def _client(monkeypatch, calls: list[tuple[str, dict]] | None = None, *, details
         if url == venue_photos.MEDIA_URL.format(name="places/ChIJ_image/photos/one"):
             if media_status != 200:
                 return _Response(media_status)
+            # 구글은 사진 미디어를 302 로 실제 주소로 넘긴다 — 리디렉션을 따라가지 않으면
+            # 앱은 늘 404 를 본다(실서버에서 확인). 따라갈 때만 이미지 바이트를 준다.
+            if not kwargs.get("follow_redirects"):
+                return _Response(302, headers={"location": "https://lh3.googleusercontent.com/x"})
             return _Response(200, content=b"\xff\xd8\xffJPEGDATA", headers={"content-type": "image/jpeg; charset=binary"})
         if url == venue_photos.DETAILS_URL.format(place_id="ChIJ_image"):
             if details_status != 200:
