@@ -1,4 +1,4 @@
-import {  useEffect, useRef, useState, type ReactElement, useMemo } from 'react';
+import {  useEffect, useRef, useState, type ReactElement, type ReactNode, useMemo } from 'react';
 import { Image } from 'expo-image';
 import { Linking, StyleSheet, TurboModuleRegistry, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -36,8 +36,12 @@ type PhotoTarget =
  * 구글 Places 사진은 **약관상 출처를 같이 보여 줘야 한다**(작성자 이름·사진 페이지). 서버가
  * `authorAttributions` 를 함께 내려 주고, 이 컴포넌트는 사진 아래에 한 줄로 붙인다.
  */
-export function VenuePhoto({ api, placeId, symbol, place, fallback }: {
+export function VenuePhoto({ api, placeId, symbol, place, fallback, height, overlay }: {
   api: ApiClient; fallback?: ReactElement | null;
+  /** 사진 높이(px). 넘기면 카드 사진처럼 크게 그린다. */
+  height?: number;
+  /** 사진 위에 얹을 것(쏙핀식 이름·카테고리·주소 오버레이). 출처 줄은 사진 아래에 그대로 남는다. */
+  overlay?: ReactNode;
 } & PhotoTarget) {
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
@@ -113,11 +117,11 @@ export function VenuePhoto({ api, placeId, symbol, place, fallback }: {
   if (!imageFailed) {
     return (
       <>
-      <View style={styles.frame}>
+      <View style={[styles.frame, height ? { height } : null]}>
         <Image
           key={photo.uri}
           source={{ uri: `${photo.uri}/image?w=${IMAGE_WIDTH}` }}
-          style={styles.image}
+          style={[styles.image, height ? { height } : null]}
           contentFit="cover"
           // 한 번 받은 매장 사진은 메모리·디스크 캐시에 남겨 시트를 다시 열어도 기다리지 않는다.
           cachePolicy="memory-disk"
@@ -125,6 +129,7 @@ export function VenuePhoto({ api, placeId, symbol, place, fallback }: {
           accessibilityLabel={place?.name ? `${place.name} 매장 사진` : '매장 사진'}
           onError={() => setImageFailed(true)}
         />
+        {overlay}
       </View>
       {credit}
       </>

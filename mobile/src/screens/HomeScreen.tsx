@@ -42,6 +42,7 @@ import { ListLoading } from '../components/LoadingBlock';
 import { useKeyboardHeight } from '../hooks/useKeyboardHeight';
 import { Stagger } from '../components/Stagger';
 import { VenuePhoto } from '../components/VenuePhoto';
+import { PLACE_HERO_COMPACT_HEIGHT, PhotoScrim, PlaceCover, PlaceHeroOverlay } from '../components/PlaceHero';
 import { FolderBoard } from '../components/FolderBoard';
 import { GlassSurface } from '../components/GlassSurface';
 import { CustomPinSheet } from '../components/CustomPinSheet';
@@ -1503,6 +1504,7 @@ function HomeScreenView({
               ? symbolPlace.address || symbolPlace.region || undefined
               : symbol?.error ?? (symbol?.result ? '장소 정보를 확인하지 못했어요.' : '장소 정보 확인 중')}
             expanded={previewExpanded} saved={Boolean(savedPreview)}
+            hero={Boolean(savedPreview || symbolPlace)}
             page={savedPreview ? previewPager : null}
             onPrev={() => swipePreview('prev')} onNext={() => swipePreview('next')}
             onToggle={savedPreview || symbolPlace ? () => setPlaceCardExpanded(!previewExpanded) : undefined}
@@ -1962,8 +1964,10 @@ function PeekPlaceImage({ place, baseUrl }: { place: Place; baseUrl: string }) {
   );
 }
 
-function PreviewHeader({ name, subtitle, expanded, saved, page, onPrev, onNext, onToggle, onClose }: {
+function PreviewHeader({ name, subtitle, expanded, saved, hero, page, onPrev, onNext, onToggle, onClose }: {
   name: string; subtitle?: string; expanded: boolean; saved: boolean;
+  /** 펼친 본문이 사진 카드(이름·카테고리·주소)를 보여 주는가. 그러면 펼친 동안 헤더 글자는 숨긴다. */
+  hero?: boolean;
   /** 근처 장소 몇 번째인지(스와이프 안내). 1곳뿐이면 그리지 않는다. */
   page?: { index: number; total: number } | null;
   onPrev?: () => void; onNext?: () => void;
@@ -1981,7 +1985,13 @@ function PreviewHeader({ name, subtitle, expanded, saved, page, onPrev, onNext, 
   </View>;
   return (
     <View style={styles.previewHeader}>
-      {onToggle ? <PressableScale accessibilityRole="button" accessibilityState={{ expanded }}
+      {hero && expanded && onToggle ? (
+        <PressableScale accessibilityRole="button" accessibilityState={{ expanded: true }}
+          accessibilityLabel="장소 정보 접기" onPress={onToggle} style={styles.previewCollapse}>
+          <Ionicons name="chevron-down" size={15} color={colors.inkSoft} />
+          <Text kind="tight" style={styles.previewCollapseText}>접기</Text>
+        </PressableScale>
+      ) : onToggle ? <PressableScale accessibilityRole="button" accessibilityState={{ expanded }}
         accessibilityLabel={[name, subtitle, saved ? '저장한 장소' : null, expanded ? '장소 정보 접기' : '장소 정보 더 보기'].filter(Boolean).join(', ')}
         onPress={onToggle} containerStyle={styles.peekBody} style={styles.previewHeadlineButton}>
         {heading}
@@ -2059,9 +2069,13 @@ function MapSymbolCard({ api, place, tap }: {
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const venueMenu = useVenueMenu(api, place, tap);
   const category = place.provider_category?.split('>').at(-1)?.trim();
+  const heroOverlay = (
+    <PlaceHeroOverlay name={place.name} category={place.category} address={place.address} compact />
+  );
   return (
     <View style={styles.preview}>
-      <VenuePhoto api={api} symbol={tap} place={place} />
+      <VenuePhoto api={api} symbol={tap} place={place} height={PLACE_HERO_COMPACT_HEIGHT} overlay={heroOverlay}
+        fallback={<PlaceCover place={place} height={PLACE_HERO_COMPACT_HEIGHT} overlay={heroOverlay} />} />
       {category ? <Text style={styles.previewMeta}>{category}</Text> : null}
       <PreviewMenus menus={venueMenu?.menus ?? place.menus} />
       {place.phone ? <PreviewPhone phone={place.phone} /> : null}
@@ -2109,6 +2123,11 @@ function PinPreviewCard({
   };
   const phone = useConfirmedPlacePhone(api, place);
   const venueMenu = useVenueMenu(api, place);
+  // 쏙핀식 사진 카드: 사진 위에 이름·카테고리 칩·주소를 얹는다(지도에서 고른 장소).
+  const heroOverlay = (
+    <PlaceHeroOverlay name={place.name} category={place.category}
+      address={place.address || place.region} saved compact />
+  );
 
   return (
     <View style={styles.preview}>
@@ -2135,6 +2154,8 @@ function PinPreviewCard({
               </PressableScale>
             ))}
           </ScrollView>
+          <PhotoScrim />
+          {heroOverlay}
           {photos.length > 1 ? (
             <PressableScale accessibilityRole="button" accessibilityLabel={`사진 ${currentPage + 1} / ${photos.length}, 다음 사진 보기`}
               containerStyle={styles.galleryBadge} style={styles.galleryCount}
@@ -2149,8 +2170,12 @@ function PinPreviewCard({
           ) : null}
         </View>
       ) : place.address && !place.is_sample ? (
-        <VenuePhoto key={JSON.stringify([place.name, place.address])} api={api} placeId={place.id} />
-      ) : null}
+        <VenuePhoto key={JSON.stringify([place.name, place.address])} api={api} placeId={place.id}
+          height={heroHeight} overlay={heroOverlay}
+          fallback={<PlaceCover place={place} height={heroHeight} overlay={heroOverlay} />} />
+      ) : (
+        <PlaceCover place={place} height={heroHeight} overlay={heroOverlay} />
+      )}
       <PhotoViewer
         visible={viewerOpen}
         photos={viewerPhotos}
@@ -2444,11 +2469,11 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   previewPhoto: { height: '100%' },
   previewPhotoFailed: { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceMuted },
   galleryScroll: { width: '100%' },
-  galleryBadge: { position: 'absolute', bottom: spacing.sm, right: spacing.sm, minWidth: touchSize, minHeight: touchSize, justifyContent: 'flex-end' },
+  galleryBadge: { position: 'absolute', top: spacing.sm, right: spacing.sm, minWidth: touchSize, minHeight: touchSize, alignItems: 'flex-end', justifyContent: 'flex-start' },
   galleryCount: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs,
     backgroundColor: colors.primary, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs, borderRadius: radius.pill },
   galleryCountText: { ...typography.micro, color: colors.onPrimary },
-  previewHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  previewHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 46 },
   // 좌우 스와이프 안내(‹ 3/12 ›). 카드를 넘겨도 같은 자리에서 몇 번째인지 보인다.
   previewPager: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 2 },
   previewPagerArrow: { width: 32, height: touchSize, alignItems: 'center', justifyContent: 'center' },
@@ -2457,6 +2482,12 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     width: touchSize, height: touchSize, borderRadius: touchSize / 2,
     alignItems: 'center', justifyContent: 'center',
   },
+  previewCollapse: {
+    flexDirection: 'row', alignItems: 'center', gap: 3,
+    paddingHorizontal: spacing.sm, height: 32, borderRadius: radius.pill,
+    backgroundColor: colors.surfaceMuted,
+  },
+  previewCollapseText: { ...typography.micro, color: colors.inkSoft },
   previewBody: { flex: 1, minWidth: 0, gap: 3 },
   previewHeadlineButton: { minHeight: touchSize, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   previewNameRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },

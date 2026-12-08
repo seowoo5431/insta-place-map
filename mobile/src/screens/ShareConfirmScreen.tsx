@@ -24,6 +24,9 @@ import { SourceBadge, sourcePlatformIcon } from '../components/SourceBadge';
 import { SourcePostCard } from '../components/SourcePostCard';
 import { AISummaryCard } from '../components/AISummaryCard';
 import { TagEditor } from '../components/TagEditor';
+import { AppImage } from '../components/AppImage';
+import { VenuePhoto } from '../components/VenuePhoto';
+import { PhotoScrim, PlaceCover, PlaceHeroOverlay, PLACE_HERO_HEIGHT } from '../components/PlaceHero';
 import { folderColorValue, layout, radius, spacing, touchSize, typography } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
@@ -69,6 +72,7 @@ import { useAndroidBack } from '../hooks/useAndroidBack';
 import { milestoneForSave, type SaveMilestone } from '../utils/milestones';
 import { QUICK_TAGS, toggleQuickTag } from '../utils/tags';
 import { PhotoPickError, loadExpoImagePicker, pickPlacePhoto, type PickedPhoto } from '../services/photoPicker';
+import { PHOTO_DETAIL_WIDTH, photoUri, primaryPhoto } from '../utils/photos';
 import {
   elapsedLabel,
   extractPhase,
@@ -955,6 +959,24 @@ export function ShareConfirmScreen({
   const failedLookup = failed && !savedPlace;
   const showFooterActions = !failedLookup || (hasRecoveryLocation && !captionOpen);
 
+  // 쏙핀식 사진 카드(2026-12-08): 저장 확인도 사진 위에 이름·카테고리 칩·주소를 얹어 보여 준다.
+  // 저장 전에는 공유한 게시물 사진, 저장 뒤에는 내가 올린 사진 → 구글 매장 사진 순으로 쓴다.
+  const savedOwnPhoto = primaryPhoto(savedPlace?.photos);
+  const savedPhoto = savedPlace && savedOwnPhoto
+    ? photoUri(api.baseUrl, savedOwnPhoto, { width: PHOTO_DETAIL_WIDTH })
+    : null;
+  const draftPhotoRaw = (state.extract?.draft.source_photo_url ?? '').trim();
+  const draftPhoto = /^https?:\/\//i.test(draftPhotoRaw) ? draftPhotoRaw : null;
+  const savedOverlay = savedPlace ? (
+    <PlaceHeroOverlay name={savedPlace.name} category={savedPlace.category}
+      address={savedPlace.address || savedPlace.region} saved />
+  ) : null;
+  const draftOverlay = (
+    <PlaceHeroOverlay name={values.name.trim()} category={values.category}
+      address={values.address || values.region} />
+  );
+  const showDraftHero = !savedPlace && !failedLookup && state.stage === 'ready' && Boolean(values.name.trim());
+
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -989,13 +1011,25 @@ export function ShareConfirmScreen({
                 <Text style={styles.savedTitle}>
                   {state.extract?.auto_save === 'existing' ? '이미 담은 장소예요' : '내 지도에 담았어요'}
                 </Text>
-                <Text style={styles.savedName}>{savedPlace.name}</Text>
                 {savedFolderName ? <Text style={styles.savedMeta}>{savedFolderName} 폴더</Text> : null}
-                <Text style={styles.savedMeta}>
-                  {[savedPlace.region, savedPlace.address].filter(Boolean).join(' · ') || '위치 확인됨'}
-                </Text>
               </View>
             </FadeView>
+            {/* 저장 확인 카드: 사진 위에 이름·카테고리 칩·주소를 얹는다. */}
+            {savedPhoto ? (
+              <View style={styles.shareHero}>
+                <AppImage uri={savedPhoto} style={styles.shareHeroPhoto} contentFit="cover"
+                  tintSeed={savedOwnPhoto?.id ?? savedPlace.id}
+                  accessibilityLabel={`${savedPlace.name} 사진`}
+                  fallback={<View style={styles.shareHeroFallback}>
+                    <Ionicons name="image-outline" size={40} color={colors.inkFaint} />
+                  </View>} />
+                <PhotoScrim />
+                {savedOverlay}
+              </View>
+            ) : (
+              <VenuePhoto api={api} placeId={savedPlace.id} height={PLACE_HERO_HEIGHT} overlay={savedOverlay}
+                fallback={<PlaceCover place={savedPlace} height={PLACE_HERO_HEIGHT} overlay={savedOverlay} />} />
+            )}
             {milestone ? (
               <View style={styles.milestone} accessibilityLiveRegion="polite">
                 <Text style={styles.milestoneBadge}>{milestone.badge}</Text>
@@ -1057,6 +1091,24 @@ export function ShareConfirmScreen({
               <Button key={folder.id} label={folder.title} size="sm" variant="secondary" disabled={folderBusy}
                 onPress={() => void chooseSavedFolder(folder)} />
             ))}
+          </View>
+        ) : null}
+
+        {/* 저장 전 확인도 사진 카드로: 공유한 게시물 사진 위에 뽑은 이름·카테고리·주소. */}
+        {showDraftHero ? (
+          <View style={styles.shareHero}>
+            {draftPhoto ? (
+              <AppImage uri={draftPhoto} style={styles.shareHeroPhoto} contentFit="cover"
+                tintSeed={state.extract?.draft.source_url ?? draftPhoto}
+                accessibilityLabel={`${values.name} 사진`}
+                fallback={<View style={styles.shareHeroFallback}>
+                  <Ionicons name="image-outline" size={40} color={colors.inkFaint} />
+                </View>} />
+            ) : (
+              <PlaceCover place={{ category: values.category }} style={StyleSheet.absoluteFill} />
+            )}
+            <PhotoScrim />
+            {draftOverlay}
           </View>
         ) : null}
 
@@ -1888,6 +1940,14 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   confidenceRow: { gap: 2, paddingHorizontal: spacing.xs },
   confidenceLabel: { ...typography.micro, color: colors.inkSoft },
   savedCard: { backgroundColor: colors.mintSoft, overflow: 'hidden' },
+  shareHero: {
+    height: PLACE_HERO_HEIGHT,
+    borderRadius: radius.lg,
+    overflow: 'hidden',
+    backgroundColor: colors.surfaceMuted,
+  },
+  shareHeroPhoto: { width: '100%', height: '100%' },
+  shareHeroFallback: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   savedMark: {
     width: 38,
     height: 38,

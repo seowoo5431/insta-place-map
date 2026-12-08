@@ -2,10 +2,10 @@ import {  useCallback, useEffect, useRef, useState, useMemo } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Animated,
   Linking,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   View,
 } from 'react-native';
@@ -29,6 +29,7 @@ import { categoryIcon } from '../components/PlaceCard';
 import { SourcePostCard } from '../components/SourcePostCard';
 import { PublicPlaceSource, showOriginalPost } from '../components/PublicPlaceSource';
 import { VenuePhoto } from '../components/VenuePhoto';
+import { PLACE_HERO_HEIGHT, PlaceCover, PlaceHeroOverlay } from '../components/PlaceHero';
 import { TagEditor } from '../components/TagEditor';
 import { radius, spacing, typography } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
@@ -477,6 +478,27 @@ export function PlaceDetailScreen({
 
   useAndroidBack(requestBack, active);
 
+  // 사진 카드가 이름을 보여 주므로, 헤더 제목은 사진을 지나 스크롤했을 때 살짝 나타난다
+  // (같은 이름이 위아래로 두 번 보이지 않게).
+  const scrollY = useRef(new Animated.Value(0)).current;
+  const titleOpacity = scrollY.interpolate({
+    inputRange: [PLACE_HERO_HEIGHT - 70, PLACE_HERO_HEIGHT - 10],
+    outputRange: [0, 1],
+    extrapolate: 'clamp',
+  });
+  const heroAddress = place.address || [place.region, place.station].filter(Boolean).join(' · ') || null;
+  const heroOverlay = (
+    <PlaceHeroOverlay
+      name={place.name}
+      category={place.category}
+      address={heroAddress}
+      saved={!place.is_sample}
+      onPressCategory={readOnly ? undefined : () => setCategoryOpen((open) => !open)}
+      categoryExpanded={categoryOpen}
+      categoryBusy={categorySaving}
+    />
+  );
+
   return (
     <View style={styles.screen}>
       <View style={[styles.header, { paddingTop: insets.top + spacing.sm }]}>
@@ -486,9 +508,11 @@ export function PlaceDetailScreen({
             <Ionicons name="chevron-back" size={22} color={colors.ink} />
           </PressableScale>
         </View>
-        <Text style={styles.headerTitle} kind="display" numberOfLines={1}>
-          {place.name}
-        </Text>
+        <Animated.View style={[styles.headerTitleWrap, { opacity: titleOpacity }]}>
+          <Text style={styles.headerTitle} kind="display" numberOfLines={1}>
+            {place.name}
+          </Text>
+        </Animated.View>
         <View style={[styles.headerSide, styles.headerActions]}>
           {!place.is_sample ? (
             <PressableScale hitSlop={8} accessibilityRole="button" accessibilityLabel="이곳 공유하기" onPress={() => setShareOpen(true)} style={styles.shareButton}>
@@ -503,41 +527,22 @@ export function PlaceDetailScreen({
         </View>
       </View>
 
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + 110 }]}>
-        {place.address && !place.is_sample ? (
-          <VenuePhoto key={JSON.stringify([place.name, place.address])} api={api} placeId={place.id} />
-        ) : null}
-        <View style={styles.hero}>
-          <View style={styles.categoryMark}>
-            <Ionicons name={categoryIcon(place.category)} size={20} color={colors.inkSoft} />
-          </View>
-          <View style={styles.heroText}>
-            <Text style={styles.name}>{place.name}</Text>
-            {/* 카테고리 칩: 누르면 6종 중 하나로 바로 바꾼다(핀맵 리뷰 보완). */}
-            <View style={styles.metaRow}>
-              <PressableScale hitSlop={8}
-                accessibilityRole="button"
-                accessibilityLabel={`카테고리 ${place.category}, 눌러서 바꾸기`}
-                accessibilityState={{ expanded: categoryOpen }}
-                onPress={() => { if (!readOnly) setCategoryOpen((open) => !open); }}
-                style={styles.categoryChip}
-              >
-                <Ionicons name={categoryIcon(place.category)} size={12} color={colors.inkSoft} />
-                <Text style={styles.categoryChipText}>{place.category}</Text>
-                {categorySaving ? (
-                  <ActivityIndicator size="small" color={colors.inkFaint} />
-                ) : (
-                  <Ionicons name={categoryOpen ? 'chevron-up' : 'chevron-down'} size={11} color={colors.inkFaint} />
-                )}
-              </PressableScale>
-              <Text style={styles.meta} numberOfLines={2}>
-                {place.address || [place.region, place.station].filter(Boolean).join(' · ') || '주소 정보 없음'}
-              </Text>
-            </View>
-            {!place.is_sample ? <OpeningHoursBadge api={api} placeId={place.id} detailed style={styles.hoursBadge} /> : null}
-          </View>
-          {place.is_sample ? <Text style={styles.sample}>샘플</Text> : null}
+      <Animated.ScrollView keyboardShouldPersistTaps="handled"
+        contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + 110 }]}
+        onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: true })}
+        scrollEventThrottle={16}>
+        {/* 쏙핀식 사진 카드: 큰 사진 위에 이름·카테고리 칩·주소를 얹는다. 사진이 없으면 아이콘 카드. */}
+        <View style={styles.heroCard}>
+          {place.address && !place.is_sample ? (
+            <VenuePhoto key={JSON.stringify([place.name, place.address])} api={api} placeId={place.id}
+              height={PLACE_HERO_HEIGHT} overlay={heroOverlay}
+              fallback={<PlaceCover place={place} height={PLACE_HERO_HEIGHT} overlay={heroOverlay} />} />
+          ) : (
+            <PlaceCover place={place} height={PLACE_HERO_HEIGHT} overlay={heroOverlay} />
+          )}
+          {place.is_sample ? <Text style={styles.sampleFloating}>샘플</Text> : null}
         </View>
+        {!place.is_sample ? <OpeningHoursBadge api={api} placeId={place.id} detailed style={styles.hoursBadge} /> : null}
 
         {categoryOpen ? (
           <View style={styles.categoryPicker} accessibilityLabel="카테고리 고르기">
@@ -783,7 +788,7 @@ export function PlaceDetailScreen({
           </Pressable>
         ) : null}
 
-      </ScrollView>
+      </Animated.ScrollView>
 
       <LocationFixSheet
         visible={locationOpen}
@@ -826,38 +831,22 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   shareButton: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.card },
   headerTitle: { ...typography.title, color: colors.ink, flex: 1, textAlign: 'center' },
   body: { padding: spacing.lg, gap: spacing.md },
-  hero: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-    backgroundColor: colors.card,
-    borderRadius: radius.lg,
-    padding: spacing.lg,
-  },
-  categoryMark: {
-    width: 44,
-    height: 44,
-    borderRadius: 14,
-    backgroundColor: colors.surface,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  heroText: { flex: 1, gap: 2 },
-  name: { ...typography.title, color: colors.ink },
-  meta: { ...typography.small, color: colors.inkSoft },
-  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
-  hoursBadge: { marginTop: spacing.xs },
-  categoryChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    paddingHorizontal: 8,
+  heroCard: { borderRadius: radius.lg, overflow: 'hidden' },
+  // 사진 위 오버레이가 이름을 보여 주므로 헤더 제목은 스크롤하면 생긴다.
+  headerTitleWrap: { flex: 1, justifyContent: 'center' },
+  sampleFloating: {
+    ...typography.micro,
+    position: 'absolute',
+    top: spacing.sm,
+    right: spacing.sm,
+    color: colors.white,
+    backgroundColor: 'rgba(10,14,20,0.55)',
+    paddingHorizontal: 7,
     paddingVertical: 3,
-    borderRadius: radius.pill,
-    backgroundColor: colors.surface,
-    minHeight: 24,
+    borderRadius: radius.sm,
+    overflow: 'hidden',
   },
-  categoryChipText: { ...typography.micro, color: colors.inkSoft, fontWeight: '700' },
+  hoursBadge: { marginTop: -spacing.xs },
   categoryPicker: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -880,15 +869,6 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   categoryOptionText: { ...typography.small, color: colors.inkSoft, fontWeight: '600' },
   categoryOptionTextOn: { color: colors.onPrimary, fontWeight: '700' },
   locationHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
-  sample: {
-    ...typography.micro,
-    color: colors.inkSoft,
-    backgroundColor: colors.surfaceMuted,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: radius.sm,
-    overflow: 'hidden',
-  },
   tagRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 5 },
   tag: {
     ...typography.micro,

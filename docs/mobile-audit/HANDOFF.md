@@ -1,3 +1,27 @@
+# 2026-12-08 인수인계 (쏙핀식 매장카드 — 목록 가로 카드 · 사진 오버레이 카드)
+
+서우 님 요청으로 장소 카드·상세 UI를 쏙핀(`s1`·`s2`) 스타일로 바꿨다.
+TestFlight 빌드·main 머지·운영 배포는 하지 않았다.
+
+- **공통 부품** `components/PlaceHero.tsx`: `PhotoScrim`(네이티브 모듈 없이 얇은 띠 14장으로
+  만드는 하단 다크 그라데이션), `PlaceHeroOverlay`(이름 27 · 카테고리 칩 · 주소), `PlaceCover`
+  (사진이 없을 때 폴더 색을 옅게 깐 바탕 + 카테고리 아이콘). `PLACE_HERO_HEIGHT=232`,
+  `PLACE_HERO_COMPACT_HEIGHT=188`.
+- **목록·지도 시트 카드** `PlaceCard`: 폴더 색 세로 막대(3px, 카드 끝까지) + 62px 둥근 사진
+  (r16) + 이름/카테고리·세부업종·지역/주소 + 메모 또는 메뉴 강조 한 줄. 사진이 없거나 실패하면
+  같은 자리에 카테고리 아이콘 타일. 폴더 색은 `place.folder_color`(FOLDER_COLOR_VALUES).
+- **상세** `PlaceDetailScreen`: 첫 화면을 232px 사진 카드로 바꾸고 이름·카테고리 칩(누르면 종전처럼
+  6종 변경)·주소를 사진 위에 얹었다. 헤더 제목은 사진을 지나 스크롤하면 나타난다(이름 중복 방지,
+  `Animated.ScrollView` + opacity). 영업 상태·길찾기·기록·사진/메모는 그대로.
+- **지도 시트** `HomeScreen`: 펼친 카드(`PinPreviewCard`)·지도에서 바로 연 카드(`MapSymbolCard`)에
+  같은 사진 오버레이를 넣고, 펼친 동안 헤더 글자는 `접기` 알약으로 바꿨다. 사진 장 수 배지는
+  오버레이와 겹치지 않게 오른쪽 위로 옮겼다.
+- **저장 확인** `ShareConfirmScreen`: 저장 전에는 공유한 게시물 사진, 저장 뒤에는 내 사진 →
+  구글 매장 사진 순으로 사진 카드를 보여 주고 이름·카테고리·주소를 얹었다.
+- **유지**: `VenuePhoto` 에 `height`·`overlay` 만 추가했고 `사진: 작성자 · Google` 출처 줄과
+  `photo_uri` 링크 규칙(`author_uri` 오용 금지)은 그대로. `AppImage` 의 `/api/photos/` 비캐시도 그대로.
+- 테스트: typecheck · 671 · handoff-config 12 · native-plugin 24 통과, `expo export --platform ios` 성공.
+
 # 2026-12-08 인수인계 (1안 아이콘 · 노란 60fps 스플래시 · 사진 캐시·해상도)
 
 - **에셋**: 1안 땅콩(`peanut-icon-refined-v1`)에서 바깥 흰 배경만 지운 투명 PNG

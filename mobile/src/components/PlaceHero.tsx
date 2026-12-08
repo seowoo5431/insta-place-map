@@ -1,0 +1,194 @@
+import { useMemo, type ReactNode } from 'react';
+import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+
+import type { Place } from '../api/types';
+import { AppText as Text } from './AppText';
+import { PressableScale } from './PressableScale';
+import { categoryIcon } from './PlaceCard';
+import { folderColorValue, radius, spacing, typography } from '../theme';
+import { useThemeColors } from '../hooks/useTheme';
+import type { ThemeColors } from '../theme/dark';
+
+/**
+ * 쏙핀식 사진 카드(2026-12-08).
+ *
+ * 큰 사진 위에 아래에서 위로 짙어지는 다크 그라데이션을 깔고, 그 안에 가게 이름·카테고리 칩·
+ * 주소를 얹는다. 사진(내 사진·게시물 썸네일·구글 매장 사진)이 없거나 아직 오는 중이면
+ * 깨진 회색 상자 대신 폴더 색을 옅게 깐 바탕 + 카테고리 아이콘으로 같은 카드를 그린다.
+ *
+ * 그라데이션은 네이티브 모듈 없이 얇은 띠를 겹쳐 만든다(새 의존성·재빌드 없이 어디서나 동작).
+ */
+export const PLACE_HERO_HEIGHT = 232;
+/** 지도 시트 카드처럼 좁은 자리의 사진 높이. */
+export const PLACE_HERO_COMPACT_HEIGHT = 188;
+
+/** 사진 아래쪽에 까는 다크 그라데이션. 아래로 갈수록 짙어진다. */
+export function PhotoScrim({ maxOpacity = 0.78, heightRatio = 0.68, style }: {
+  maxOpacity?: number;
+  /** 사진 높이에서 그라데이션이 차지하는 비율(0~1). */
+  heightRatio?: number;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const bands = 14;
+  return (
+    <View pointerEvents="none"
+      style={[scrimStyle.container, { height: `${Math.round(heightRatio * 100)}%` }, style]}>
+      {Array.from({ length: bands }, (_, index) => {
+        const t = (index + 1) / bands;
+        // 아래로 갈수록 급해지는 곡선 — 사진 위쪽은 그대로 보이고 글자 자리만 어두워진다.
+        const opacity = maxOpacity * Math.pow(t, 1.7);
+        return (
+          <View key={index} style={{ flex: 1, backgroundColor: `rgba(10,14,20,${opacity.toFixed(3)})` }} />
+        );
+      })}
+    </View>
+  );
+}
+
+export interface PlaceHeroOverlayProps {
+  name: string;
+  category?: string | null;
+  address?: string | null;
+  /** 이미 내 지도에 담은 장소(북마크 표시). */
+  saved?: boolean;
+  /** 있으면 카테고리 칩을 눌러 바꿀 수 있다(상세 화면). */
+  onPressCategory?: () => void;
+  categoryExpanded?: boolean;
+  categoryBusy?: boolean;
+  /** 지도 시트처럼 좁은 카드용 크기. */
+  compact?: boolean;
+  style?: StyleProp<ViewStyle>;
+}
+
+/** 사진 위 하단 오버레이: 이름 · 카테고리 칩 · 주소. */
+export function PlaceHeroOverlay({
+  name,
+  category,
+  address,
+  saved,
+  onPressCategory,
+  categoryExpanded,
+  categoryBusy,
+  compact,
+  style,
+}: PlaceHeroOverlayProps) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
+  const chip = (
+    <>
+      <Ionicons name={categoryIcon(category)} size={12} color={colors.white} />
+      <Text kind="tight" style={styles.chipText}>{category}</Text>
+      {categoryBusy ? (
+        <Ionicons name="ellipsis-horizontal" size={11} color={colors.white} />
+      ) : onPressCategory ? (
+        <Ionicons name={categoryExpanded ? 'chevron-up' : 'chevron-down'} size={11} color="rgba(255,255,255,0.8)" />
+      ) : null}
+    </>
+  );
+  return (
+    <View pointerEvents="box-none" style={[styles.overlay, style]}>
+      <View style={styles.nameRow}>
+        <Text kind="display" numberOfLines={2}
+          style={[styles.name, compact ? styles.nameCompact : null]}>{name}</Text>
+        {saved ? <Ionicons name="bookmark" size={14} color={colors.white} /> : null}
+      </View>
+      {category ? (
+        onPressCategory ? (
+          <PressableScale accessibilityRole="button"
+            accessibilityLabel={`카테고리 ${category}, 눌러서 바꾸기`}
+            accessibilityState={{ expanded: Boolean(categoryExpanded), busy: Boolean(categoryBusy) }}
+            onPress={onPressCategory}
+            hitSlop={8}
+            style={styles.chipRow}>
+            <View style={styles.chip}>{chip}</View>
+          </PressableScale>
+        ) : (
+          <View style={styles.chipRow}>
+            <View style={styles.chip}>{chip}</View>
+          </View>
+        )
+      ) : null}
+      {address ? (
+        <View style={styles.addressRow}>
+          <Ionicons name="location" size={12} color="rgba(255,255,255,0.86)" />
+          <Text kind="tight" numberOfLines={1} style={styles.address}>{address}</Text>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+/** 사진이 없을 때의 카드 바탕. 폴더 색을 옅게 깔고 카테고리 아이콘 하나만 둔다. */
+export function PlaceCover({ place, height, overlay, style }: {
+  place: Pick<Place, 'category'> & { folder_color?: Place['folder_color'] };
+  height?: number;
+  overlay?: ReactNode;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
+  const folder = folderColorValue(place.folder_color);
+  return (
+    <View style={[styles.cover, { height, backgroundColor: folder ? `${folder}26` : colors.surfaceMuted }, style]}>
+      <View style={styles.coverMark}>
+        <Ionicons name={categoryIcon(place.category)} size={46} color={colors.inkFaint} />
+      </View>
+      <PhotoScrim maxOpacity={0.62} heightRatio={0.8} />
+      {overlay}
+    </View>
+  );
+}
+
+const scrimStyle = StyleSheet.create({
+  container: { position: 'absolute', left: 0, right: 0, bottom: 0, overflow: 'hidden' },
+});
+
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
+  overlay: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    paddingHorizontal: spacing.md,
+    paddingBottom: spacing.md,
+    gap: 6,
+  },
+  nameRow: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.xs },
+  name: {
+    ...typography.display,
+    color: colors.white,
+    flexShrink: 1,
+    textShadowColor: 'rgba(0,0,0,0.35)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 6,
+  },
+  nameCompact: { ...typography.title },
+  chipRow: { flexDirection: 'row', minHeight: 22 },
+  chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
+    backgroundColor: 'rgba(255,255,255,0.22)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.38)',
+    alignSelf: 'flex-start',
+  },
+  chipText: { ...typography.micro, color: colors.white, fontWeight: '700' },
+  addressRow: { flexDirection: 'row', alignItems: 'center', gap: 3 },
+  address: { ...typography.small, color: 'rgba(255,255,255,0.9)', fontWeight: '500', flexShrink: 1 },
+  cover: { borderRadius: radius.lg, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+  coverMark: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    opacity: 0.55,
+  },
+});
