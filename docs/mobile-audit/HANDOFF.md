@@ -1,3 +1,20 @@
+# 2026-12-08 인수인계 (1안 아이콘 · 노란 60fps 스플래시 · 사진 캐시·해상도)
+
+- **에셋**: 1안 땅콩(`peanut-icon-refined-v1`)에서 바깥 흰 배경만 지운 투명 PNG
+  `mobile/assets/peanut-character.png`(1000px)를 만들고 `icon.png`(1024·흰 바탕 720px),
+  `adaptive-icon.png`(전경 640px), `splash-icon.png`(크림 원 1024 + 땅콩 768), `favicon.png` 교체.
+- **첫 화면**: 노란 바탕 `#FFCF48` + 크림 원 210 + 땅콩 158 → 로그인 히어로(땅콩 112,
+  안전영역+40)로 내려앉으며 바탕이 순백으로. 네이티브 스플래시도 같은 바탕색·같은 원 크기
+  (`imageWidth: 210`)라 첫 프레임이 어긋나지 않는다. 이미 로그인된 사람은 톡 튄 뒤 지도로 페이드.
+- **로그인**: 배지(인스타 맛집 내 지도) → 땅콩 → `링크만 공유하면 지도에 쏙 저장돼요` →
+  카카오/네이버/Apple/Google → 둘러보기(글자 링크). 등장은 마스터 시계 하나(stagger 80ms).
+  두 화면이 `components/splash/peanutSplashArt.ts` 치수를 같이 본다.
+- **Lottie 제거**: `peanut-mascot.json`·`PeanutLottie.tsx`·`lottie-react-native` 삭제.
+- **사진**: 모든 사진 화면을 `AppImage`(expo-image, memory-disk)로, 매장 사진도 expo-image.
+  `PHOTO_LIST_WIDTH=300`(목록·카드·핀) / `PHOTO_DETAIL_WIDTH=900`(상세·크게 보기).
+- 테스트: 모바일·네이티브 플러그인·handoff-config 전부 통과,
+  `expo export --platform ios` 성공. 운영 배포·TestFlight 빌드 없음.
+
 # 2026-12-08 인수인계 (속도 최적화 · 안드로이드 배경 위치 제거 · 예전 알림 정리)
 
 서우 님 승인(실서버 병목 진단 REPORT 기준)으로 서버 최적화(`main` PR #76, 실서버 반영)와
