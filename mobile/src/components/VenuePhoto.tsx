@@ -1,10 +1,13 @@
 import {  useEffect, useRef, useState, type ReactElement, useMemo } from 'react';
 import { Image } from 'expo-image';
 import { Linking, StyleSheet, TurboModuleRegistry, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 
 import type { ApiClient } from '../api/client';
-import type { MapSymbolPlace, MapSymbolTap } from '../api/types';
-import { radius } from '../theme';
+import type { MapSymbolPlace, MapSymbolTap, VenuePhotoAttribution } from '../api/types';
+import { AppText as Text } from './AppText';
+import { PressableScale } from './PressableScale';
+import { radius, spacing, typography } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 
@@ -26,8 +29,11 @@ type PhotoTarget =
  *
  * 예전에는 카드마다 WebView 로 위젯 HTML 을 띄워, 사진이 뜰 때까지 12초 동안 빈 자리였고
  * 스크롤마다 위젯이 다시 로드됐다. 지금은 서버(`/venue-photos/{token}/image`)가 사진 바이트를
- * 바로 주고 앱은 일반 `Image` 로 그린다(OS 캐시·디코딩). 이미지가 없거나 프록시가 실패하면
+ * 바로 주고 앱은 `expo-image`(메모리·디스크 캐시)로 그린다. 이미지가 없거나 프록시가 실패하면
  * 예전 웹뷰 표시를 그대로 폴백으로 쓴다.
+ *
+ * 구글 Places 사진은 **약관상 출처를 같이 보여 줘야 한다**(작성자 이름·사진 페이지). 서버가
+ * `authorAttributions` 를 함께 내려 주고, 이 컴포넌트는 사진 아래에 한 줄로 붙인다.
  */
 export function VenuePhoto({ api, placeId, symbol, place, fallback }: {
   api: ApiClient; fallback?: ReactElement | null;
@@ -41,7 +47,11 @@ export function VenuePhoto({ api, placeId, symbol, place, fallback }: {
   target.current = symbol && place
     ? { kind: 'symbol', symbol, name: place.name, address: place.address }
     : placeId ? { kind: 'place', placeId } : null;
-  const [photo, setPhoto] = useState<{ key: string; uri: string | null } | null>(null);
+  const [photo, setPhoto] = useState<{
+    key: string;
+    uri: string | null;
+    attribution: VenuePhotoAttribution | null;
+  } | null>(null);
   const [imageFailed, setImageFailed] = useState(false);
 
   useEffect(() => {
@@ -49,16 +59,23 @@ export function VenuePhoto({ api, placeId, symbol, place, fallback }: {
     const current = target.current;
     if (!current) return undefined;
     const controller = new AbortController();
-    const unavailable = () => setPhoto({ key, uri: null });
+    const unavailable = () => setPhoto({ key, uri: null, attribution: null });
     const timer = setTimeout(() => { unavailable(); controller.abort(); }, LOAD_TIMEOUT_MS);
+    // 출처 표시는 장소를 아는 상세 조회에서만 온다(지도 심볼은 서버가 경로만 준다).
     const request = current.kind === 'symbol'
       ? api.getMapSymbol(current.symbol, { includePhoto: true, signal: controller.signal }).then((result) =>
-        result.place?.name === current.name && result.place.address === current.address ? result.photo_path : null)
-      : api.getVenuePhoto(current.placeId, { signal: controller.signal }).then((result) => result.photo_path);
-    void request.then((path) => {
+        result.place?.name === current.name && result.place.address === current.address
+          ? { path: result.photo_path, attribution: null }
+          : null)
+      : api.getVenuePhoto(current.placeId, { signal: controller.signal }).then((result) => ({
+        path: result.photo_path,
+        attribution: result.attribution ?? null,
+      }));
+    void request.then((found) => {
       if (controller.signal.aborted) return;
-      if (path && /^\/venue-photos\/[A-Za-z0-9_-]{1,300}$/.test(path)) setPhoto({ key, uri: `${api.baseUrl}${path}` });
-      else unavailable();
+      if (found?.path && /^\/venue-photos\/[A-Za-z0-9_-]{1,300}$/.test(found.path)) {
+        setPhoto({ key, uri: `${api.baseUrl}${found.path}`, attribution: found.attribution });
+      } else unavailable();
     }).catch(() => { if (!controller.signal.aborted) unavailable(); }).finally(() => clearTimeout(timer));
     return () => { clearTimeout(timer); controller.abort(); };
   }, [api, key]);
@@ -68,10 +85,34 @@ export function VenuePhoto({ api, placeId, symbol, place, fallback }: {
   }, [key]);
 
   if (photo?.key !== key || !photo.uri) return fallback ?? null;
+  const attribution = photo.attribution;
+
+  // 출처 한 줄: 사진과 함께 늘 보여 준다(작성자 이름 · Google, 누르면 사진 페이지).
+  // 서버가 작성자 정보를 못 받아 왔을 때도 'Google' 표기는 남긴다.
+  const credit = (
+    <PressableScale
+      accessibilityRole={attribution?.uri ? 'link' : 'text'}
+      accessibilityLabel={attribution
+        ? `사진 출처 ${attribution.display_name}, 구글에서 보기`
+        : '사진 출처 구글'}
+      disabled={!attribution?.uri}
+      onPress={() => {
+        const target = attribution?.uri;
+        if (target && target.startsWith('https://')) void Linking.openURL(target).catch(() => undefined);
+      }}
+      style={styles.credit}
+    >
+      <Text style={styles.creditText} numberOfLines={1}>
+        {attribution ? `사진: ${attribution.display_name} · Google` : '사진: Google'}
+      </Text>
+      {attribution?.uri ? <Ionicons name="open-outline" size={11} color={colors.inkFaint} /> : null}
+    </PressableScale>
+  );
 
   // 1순위: 서버가 준 사진 바이트를 일반 이미지로(빠르고 캐시된다).
   if (!imageFailed) {
     return (
+      <>
       <View style={styles.frame}>
         <Image
           key={photo.uri}
@@ -85,6 +126,8 @@ export function VenuePhoto({ api, placeId, symbol, place, fallback }: {
           onError={() => setImageFailed(true)}
         />
       </View>
+      {credit}
+      </>
     );
   }
   // 2순위: 예전 웹뷰 위젯(서버가 사진을 못 주거나 이미지 로드가 실패했을 때만).
@@ -151,6 +194,15 @@ function PhotoWidget({ uri, fallback }: { uri: string; fallback?: ReactElement |
 
 const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   frame: { overflow: 'hidden', borderRadius: radius.lg, backgroundColor: colors.surfaceMuted },
+  credit: {
+    minHeight: 20,
+    marginTop: spacing.xs,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 3,
+  },
+  creditText: { ...typography.micro, fontWeight: '400', color: colors.inkFaint },
   image: { width: '100%', height: IMAGE_HEIGHT },
   pending: { position: 'absolute', left: 0, right: 0, top: 0, height: 1, opacity: 0, overflow: 'hidden' },
 });

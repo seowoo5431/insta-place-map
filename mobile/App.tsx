@@ -84,6 +84,7 @@ import { hasSeenOnboarding, markOnboardingSeen } from './src/services/onboarding
 import { getViewerKey } from './src/services/viewerKey';
 import { hasUnreadAnalysisResult } from './src/services/analysisQueue';
 import { preventNativeSplashAutoHide } from './src/services/splashScreen';
+import { clearPhotoCaches } from './src/services/imageCache';
 import { runLegacyCleanupOnce } from './src/services/legacyCleanupNative';
 
 // 네이티브 스플래시(흰 바탕 + 땅콩)를 JS 첫 화면(SplashIntro)이 그려질 때까지 붙잡아 둔다.
@@ -431,6 +432,8 @@ function Root() {
         setSavedTabVisited(false);
         setAnalysisInboxOpen(false);
         setAdFree(false);
+        // 만료·삭제로 세션이 끊긴 경우에도 이전 계정의 사진이 캐시에 남지 않게 한다.
+        void clearPhotoCaches();
       });
     });
     return () => api.setUnauthorizedHandler(null);
@@ -540,6 +543,8 @@ function Root() {
     setTab('home');
     setAuthNotice(notice);
     setAuth({ status: 'anonymous' });
+    // 내 사진·공유 사진은 기기 캐시에 남기지 않는다 — 다음 계정으로 넘어가기 전에 지운다.
+    void clearPhotoCaches();
   }, []);
 
   const handleSignOut = useCallback(async () => {

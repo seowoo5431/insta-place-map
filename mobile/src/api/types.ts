@@ -82,6 +82,16 @@ export interface PlacePhoto {
   created_at: string;
 }
 
+/**
+ * 매장(구글) 사진의 출처 표시. 구글 약관이 사진마다 작성자 이름과 사진 페이지를
+ * 함께 보여 주도록 요구한다(`자료 제공: Google`, 작성자 이름).
+ */
+export interface VenuePhotoAttribution {
+  display_name: string;
+  /** 사진이 올라온 구글 지도 페이지(없을 수 있다). */
+  uri?: string;
+}
+
 /** AI 핵심 요약의 불릿 한 줄. `key`는 menu·mood·tip. */
 export interface AISummaryBullet {
   key: string;

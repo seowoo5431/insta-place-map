@@ -30,7 +30,7 @@ export const SPLASH_BACKGROUND = '#FFCF48';
 /** 스플래시·로그인에서만 쓰는 브랜드 문구. */
 export const SPLASH_TITLE = '땅콩';
 export const LOGIN_BADGE = '인스타 맛집 내 지도';
-export const LOGIN_TAGLINE = '링크만 공유하면 지도에 쏙 저장돼요';
+export const LOGIN_TAGLINE = '링크를 공유하고, 장소를 확인해 저장해요';
 
 /** 안전 영역 위쪽 여백을 받아, 땅콩이 중심의 y(px)를 구한다. */
 export function heroPeanutCenterY(insetTop: number): number {

@@ -12,6 +12,11 @@
 - **Lottie 제거**: `peanut-mascot.json`·`PeanutLottie.tsx`·`lottie-react-native` 삭제.
 - **사진**: 모든 사진 화면을 `AppImage`(expo-image, memory-disk)로, 매장 사진도 expo-image.
   `PHOTO_LIST_WIDTH=300`(목록·카드·핀) / `PHOTO_DETAIL_WIDTH=900`(상세·크게 보기).
+- **사진 캐시(개인정보)**: 인증·공유 서명이 필요한 사진(`/api/photos/`)은 `cachePolicy="none"`으로
+  캐시하지 않고, 로그아웃·계정 삭제·세션 만료(401) 때 `clearPhotoCaches()`로 메모리·디스크를 비운다.
+- **매장 사진 출처**: 서버가 내려 주는 작성자(`attribution`)·사진 페이지를 사진 아래 한 줄로
+  붙이고, 누르면 구글 사진 페이지가 열린다. 서버가 못 주면 `사진: Google`만 남긴다.
+- **로그인 문구**: `링크를 공유하고, 장소를 확인해 저장해요`(공유만으로 핀이 생기지 않는 흐름).
 - 테스트: 모바일·네이티브 플러그인·handoff-config 전부 통과,
   `expo export --platform ios` 성공. 운영 배포·TestFlight 빌드 없음.
 

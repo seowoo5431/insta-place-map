@@ -100,12 +100,20 @@ test('#30 썸네일: 목록·카드·핀은 300px 이하, 상세·사진 보기�
   assert.ok(!detail.includes('PHOTO_LIST_WIDTH'), '상세 사진은 목록용 썸네일을 쓰면 안 된다');
 });
 
-test('#32 매장 사진: 웹뷰 대신 서버 이미지 프록시를 먼저 쓴다', () => {
+test('#32 매장 사진: 웹뷰 대신 서버 이미지 프록시를 먼저 쓰고, 구글 출처를 함께 보여 준다', () => {
   const venue = read('components/VenuePhoto.tsx');
   assert.match(venue, /\/image\?w=/);
   assert.match(venue, /onError=\{\(\) => setImageFailed\(true\)\}/);
   // 플백(웹뷰)은 남겨 둔다: 프록시가 실패해도 사진이 보이게.
   assert.match(venue, /function PhotoWidget/);
+  // 구글 Places 약관: 사진마다 작성자 이름·사진 페이지를 붙인다.
+  assert.match(venue, /attribution/);
+  assert.match(venue, /사진: /);
+  assert.match(venue, /Google/);
+  assert.match(venue, /openURL/);
+  // 서버도 출처를 내려 준다.
+  assert.match(read('api/client.ts'), /attribution/);
+  assert.match(read('api/types.ts'), /VenuePhotoAttribution/);
 });
 
 test('#38·#39 로딩·오류: 같은 부품으로 통일한다', () => {

@@ -65,6 +65,14 @@ test('앱 아이콘은 1안 그림으로, 네이티브 스플래시는 같은 �
   assert.equal(existsSync(path.join(MOBILE, 'assets', 'splash-icon.png')), true, '스플래시 그림이 없다');
 });
 
+test('로그인 첫 화면 문구는 저장 흐름과 맞는다(공유만으로 핀이 생기지 않는다)', () => {
+  const art = readFileSync(path.join(SRC, 'components', 'splash', 'peanutSplashArt.ts'), 'utf8');
+  assert.match(art, /LOGIN_TAGLINE = '링크를 공유하고, 장소를 확인해 저장해요'/);
+  assert.match(readFileSync(path.join(SRC, 'screens', 'LoginScreen.tsx'), 'utf8'), /LOGIN_TAGLINE/);
+  // 예전 문구(공유만 하면 저장된다는 인상)는 남기지 않는다.
+  assert.ok(!art.includes('지도에 쏙 저장돼요'), '공유만으로 저장되는 것처럼 읽히는 문구가 남아 있다');
+});
+
 test('시트는 닫힐 때 역재생하고, 핸들에 스와이프 닫기를 붙인다', () => {
   const hook = readFileSync(path.join(SRC, 'hooks', 'useSheetAnimation.ts'), 'utf8');
   assert.match(hook, /motion\.sheetClose/);

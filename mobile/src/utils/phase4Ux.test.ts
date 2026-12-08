@@ -26,7 +26,10 @@ test('#31 사진은 공통 AppImage(페이드·자리표시자·캐시)로 그�
   const image = read('components/AppImage.tsx');
   assert.match(image, /expo-image/);
   assert.match(image, /placeholderTint/);
-  assert.match(image, /cachePolicy="memory-disk"/);
+  // 공개 사진은 캐시하고, 인증·공유 토큰이 필요한 내 사진(/api/photos/)은 캐시하지 않는다.
+  assert.match(image, /'memory-disk'/);
+  assert.match(image, /isPrivatePhotoUri/);
+  assert.match(image, /'none'/);
   assert.match(image, /transition=/);
   for (const file of ['components/PlaceCard.tsx', 'screens/HomeScreen.tsx', 'components/PhotoMemoField.tsx']) {
     assert.match(read(file), /AppImage/, `${file} 가 AppImage 를 쓰지 않는다`);
@@ -54,6 +57,16 @@ test('#31-b 사진을 그리는 화면은 모두 AppImage(expo-image)로 그린�
   const venue = read('components/VenuePhoto.tsx');
   assert.match(venue, /from 'expo-image'/);
   assert.match(venue, /cachePolicy="memory-disk"/);
+});
+
+test('#31-c 내 사진 캐시: 로그아웃·계정 전환·세션 만료 때 기기 사진 캐시를 지운다', () => {
+  const service = read('services/imageCache.ts');
+  assert.match(service, /clearMemoryCache/);
+  assert.match(service, /clearDiskCache/);
+  const root = readRoot('App.tsx');
+  // 로그아웃(계정 삭제 포함)과 401(세션 만료) 두 출구 모두에서 지운다.
+  assert.ok((root.match(/clearPhotoCaches\(\)/g) ?? []).length >= 2, '로그아웃·세션 만료에서 사진 캐시를 지우지 않는다');
+  assert.match(root, /from '\.\/src\/services\/imageCache'/);
 });
 
 test('#33 지도는 보이는 핀만 그리고, 마커 키는 선택 상태로 바뀌지 않는다', () => {
