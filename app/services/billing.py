@@ -159,11 +159,13 @@ def next_reset_at(now: datetime | None = None) -> datetime:
     return tomorrow.replace(hour=0, minute=0, second=0, microsecond=0)
 
 
-def ai_quota(user: dict[str, Any] | None, *, now: datetime | None = None) -> dict[str, Any]:
+def ai_quota(user: dict[str, Any] | None, *, now: datetime | None = None, usage: dict[str, Any] | None = None) -> dict[str, Any]:
     """이 사용자의 오늘 AI 분석 한도 상태.
 
     - 로그인 전(익명) 요청은 세지 않는다(`authenticated=False`, `unlimited=True`).
     - `ad_free` 계정은 무제한이지만 `used`는 통계용으로 남는다.
+    - `usage` 를 넘기면 오늘 사용량을 다시 조회하지 않는다(`/api/auth/me` 가 통계와 함께
+      한 번의 왕복으로 읽어 넘긴다).
     """
     current = now or now_kst()
     reset = next_reset_at(current)
@@ -192,7 +194,7 @@ def ai_quota(user: dict[str, Any] | None, *, now: datetime | None = None) -> dic
     ad_free = bool(user.get("ad_free"))
     # 추천코드 7일 패스: 광고 제거와 같은 혜택(광고 없음 + AI 무제한)을 실제로 준다(F5).
     pass_active = db.referral_pass_active(user)
-    usage = db.get_ai_usage(user["id"], current.date().isoformat())
+    usage = usage if usage is not None else db.get_ai_usage(user["id"], current.date().isoformat())
     unlimited = ad_free or pass_active or not quota_enabled()
     limit = None if unlimited else free_daily_limit() + reward_bonus() * usage["rewarded_count"]
     remaining = None if limit is None else max(0, limit - usage["used"])
