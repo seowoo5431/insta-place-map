@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import type { FolderColor, FolderRole, PlacePhoto } from '../api/types';
@@ -7,6 +7,7 @@ import { folderColorValue, radius, spacing, typography } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { collageAspect, collageLayout, folderCollagePhotos, splitBoardColumns } from '../utils/folderBoard';
+import { AppImage } from './AppImage';
 import { PressableScale } from './PressableScale';
 
 /**
@@ -86,19 +87,19 @@ function FolderBoardTile({ card, index, baseUrl, aspect, onPress }: {
       <View style={[styles.collage, { aspectRatio: 1 / aspect, backgroundColor: tint }]}>
         {layout === 'trio' ? (
           <View style={styles.trio}>
-            <Image source={{ uri: photos[0] }} style={styles.trioMain} accessible={false} />
+            <AppImage uri={photos[0] ?? ''} style={styles.trioMain} />
             <View style={styles.trioSide}>
-              <Image source={{ uri: photos[1] }} style={styles.trioSmall} accessible={false} />
-              <Image source={{ uri: photos[2] }} style={styles.trioSmall} accessible={false} />
+              <AppImage uri={photos[1] ?? ''} style={styles.trioSmall} />
+              <AppImage uri={photos[2] ?? ''} style={styles.trioSmall} />
             </View>
           </View>
         ) : layout === 'duo' ? (
           <View style={styles.row}>
-            <Image source={{ uri: photos[0] }} style={styles.half} accessible={false} />
-            <Image source={{ uri: photos[1] }} style={styles.half} accessible={false} />
+            <AppImage uri={photos[0] ?? ''} style={styles.half} />
+            <AppImage uri={photos[1] ?? ''} style={styles.half} />
           </View>
         ) : layout === 'single' ? (
-          <Image source={{ uri: photos[0] }} style={styles.fill} accessibilityLabel={`${card.title} 사진`} />
+          <AppImage uri={photos[0] ?? ''} style={styles.fill} accessibilityLabel={`${card.title} 사진`} />
         ) : (
           <View style={styles.placeholder} accessibilityLabel={`${card.title} 사진 없음`}>
             <View style={styles.placeholderWash} />

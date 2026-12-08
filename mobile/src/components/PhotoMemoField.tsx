@@ -12,7 +12,7 @@ import { PressableScale } from './PressableScale';
 import { radius, spacing, typography } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
-import { canAddPhoto, pendingPhotoUri, photoUri } from '../utils/photos';
+import { PHOTO_DETAIL_WIDTH, PHOTO_LIST_WIDTH, canAddPhoto, pendingPhotoUri, photoUri } from '../utils/photos';
 
 export interface PhotoMemoFieldProps {
   /** 서버에 저장된 사진. */
@@ -75,7 +75,7 @@ export function PhotoMemoField({
     const gallery: ViewerPhoto[] = [
       ...photos.map((photo) => ({
         id: photo.id,
-        uri: photoUri(baseUrl, photo),
+        uri: photoUri(baseUrl, photo, { width: PHOTO_DETAIL_WIDTH }),
         caption: photo.caption,
         kind: photo.kind,
         created_at: photo.created_at,
@@ -107,7 +107,7 @@ export function PhotoMemoField({
       {(!largePhotos || savedCount + pending.length > 0) ? <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
         {photos.map((photo) => (
           <View key={photo.id} style={[styles.thumbWrap, largePhotos ? photoSize : null]}>
-            <SavedPhoto uri={photoUri(baseUrl, photo)} label={photo.caption || '장소 사진'} large={largePhotos}
+            <SavedPhoto uri={photoUri(baseUrl, photo, { width: largePhotos ? PHOTO_DETAIL_WIDTH : PHOTO_LIST_WIDTH })} label={photo.caption || '장소 사진'} large={largePhotos}
               seed={photo.id} onOpen={() => openViewer(photo.id)} />
             {onRemoveSaved ? (
               <PressableScale

@@ -36,6 +36,26 @@ test('#31 사진은 공통 AppImage(페이드·자리표시자·캐시)로 그�
   assert.match(readRoot('app.config.ts'), /'expo-image'/);
 });
 
+test('#31-b 사진을 그리는 화면은 모두 AppImage(expo-image)로 그린다', () => {
+  for (const file of [
+    'components/MapPin.tsx',
+    'components/FolderBoard.tsx',
+    'components/PhotoMemoField.tsx',
+    'components/PhotoViewer.tsx',
+    'screens/SharedFolderScreen.tsx',
+    'screens/SharedMapScreen.tsx',
+    'screens/SharedPlaceScreen.tsx',
+  ]) {
+    const text = read(file);
+    assert.match(text, /AppImage/, `${file} 가 AppImage 를 쓰지 않는다`);
+    assert.ok(!/<Image[\s>]/.test(text), `${file} 에 기본 Image 가 남아 있다(캐시가 없다)`);
+  }
+  // 매장(구글) 사진도 expo-image 로 그려 캐시에 남긴다.
+  const venue = read('components/VenuePhoto.tsx');
+  assert.match(venue, /from 'expo-image'/);
+  assert.match(venue, /cachePolicy="memory-disk"/);
+});
+
 test('#33 지도는 보이는 핀만 그리고, 마커 키는 선택 상태로 바뀌지 않는다', () => {
   const map = read('components/PlaceMap.tsx');
   assert.match(map, /cullPins/);

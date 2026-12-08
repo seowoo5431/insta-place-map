@@ -11,7 +11,7 @@ import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { visitDateLabel } from '../utils/visitRecord';
 import { formatPrice } from '../utils/shareInput';
-import { PHOTO_THUMB_WIDTH, cardMemo, photoUri, primaryPhoto } from '../utils/photos';
+import { PHOTO_LIST_WIDTH, cardMemo, photoUri, primaryPhoto } from '../utils/photos';
 import { distanceBadge } from '../utils/nearSort';
 import { formatMenuPrice } from '../utils/menuSearch';
 
@@ -56,7 +56,7 @@ export function PlaceCard({ place, onPress, baseUrl = '' }: PlaceCardProps) {
       <View style={styles.head}>
         {photo && baseUrl ? (
           <AppImage
-            uri={photoUri(baseUrl, photo, { width: PHOTO_THUMB_WIDTH })}
+            uri={photoUri(baseUrl, photo, { width: PHOTO_LIST_WIDTH })}
             style={styles.thumb}
             tintSeed={photo.id ?? place.id}
             accessibilityLabel={photo.caption || `${place.name} 사진`}

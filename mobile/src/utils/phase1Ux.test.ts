@@ -86,12 +86,18 @@ test('#17 문구: 기술적인 타임아웃 문장을 그대로 보여 주지 �
   assert.match(client, /friendlyErrorFor/);
 });
 
-test('#30 썸네일: 카드·핀은 작은 사진을, 상세는 원본을 쓴다', () => {
-  assert.match(read('utils/photos.ts'), /PHOTO_THUMB_WIDTH/);
-  assert.match(read('components/PlaceCard.tsx'), /PHOTO_THUMB_WIDTH/);
-  assert.match(read('components/PlaceMap.tsx'), /PHOTO_THUMB_WIDTH/);
+test('#30 썸네일: 목록·카드·핀은 300px 이하, 상세·사진 보기는 800px 이상을 쓴다', () => {
+  const photos = read('utils/photos.ts');
+  assert.match(photos, /PHOTO_LIST_WIDTH = 300/);
+  assert.match(photos, /PHOTO_PIN_WIDTH = 200/);
+  assert.match(photos, /PHOTO_DETAIL_WIDTH = 900/);
+  assert.match(read('components/PlaceCard.tsx'), /PHOTO_LIST_WIDTH/);
+  assert.match(read('components/PlaceMap.tsx'), /PHOTO_PIN_WIDTH/);
+  // 상세 시트·사진 크게 보기는 고해상도를 쓴다(원본 그대로 받지 않는다).
+  assert.match(read('components/PhotoMemoField.tsx'), /PHOTO_DETAIL_WIDTH/);
+  assert.match(read('screens/HomeScreen.tsx'), /PHOTO_DETAIL_WIDTH/);
   const detail = read('screens/PlaceDetailScreen.tsx');
-  assert.ok(!detail.includes('PHOTO_THUMB_WIDTH'), '상세 사진은 원본을 써야 한다');
+  assert.ok(!detail.includes('PHOTO_LIST_WIDTH'), '상세 사진은 목록용 썸네일을 쓰면 안 된다');
 });
 
 test('#32 매장 사진: 웹뷰 대신 서버 이미지 프록시를 먼저 쓴다', () => {

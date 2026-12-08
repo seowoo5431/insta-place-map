@@ -25,7 +25,7 @@ import {
 import { MapPin } from './MapPin';
 import { MapSkeleton } from './MapSkeleton';
 import { pinDisplayFor, photoPinIds, type PinDisplay } from '../utils/photoPins';
-import { PHOTO_THUMB_WIDTH, photoUri, primaryPhoto } from '../utils/photos';
+import { PHOTO_PIN_WIDTH, photoUri, primaryPhoto } from '../utils/photos';
 import { PressableScale } from './PressableScale';
 import { SchematicMap } from './SchematicMap';
 import { hasUsableCoordinates, MAP_SETUP_NOTICE } from '../utils/mapAvailability';
@@ -308,7 +308,7 @@ export function PlaceMap<T extends MapPinPlace>({
   const pinPhoto = useCallback(
     (place: T): string | null => {
       const photo = primaryPhoto(place.photos);
-      return photo && photoBaseUrl ? photoUri(photoBaseUrl, photo, { width: PHOTO_THUMB_WIDTH }) : null;
+      return photo && photoBaseUrl ? photoUri(photoBaseUrl, photo, { width: PHOTO_PIN_WIDTH }) : null;
     },
     [photoBaseUrl],
   );

@@ -1,7 +1,8 @@
-import { Image, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import type { PlaceStatus } from '../api/types';
+import { AppImage } from './AppImage';
 import { colors, radius, shadow, typography } from '../theme';
 
 /**
@@ -131,9 +132,10 @@ export function MapPin({
           ]}
         >
           {withPhoto ? (
-            <Image
-              source={{ uri: photoUri as string }}
+            <AppImage
+              uri={photoUri as string}
               style={styles.photo}
+              tintSeed={photoUri}
               accessibilityLabel={`${name || '장소'} 사진`}
             />
           ) : display === 'dot' ? (

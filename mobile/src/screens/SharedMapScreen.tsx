@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, RefreshControl, Alert, FlatList, Image, StyleSheet, TextInput, View } from 'react-native';
+import { ActivityIndicator, RefreshControl, Alert, FlatList, StyleSheet, TextInput, View } from 'react-native';
 import { AppText as Text } from '../components/AppText';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -10,6 +10,7 @@ import type { SharedCollection, SharedCollectionPlace, PlacePinComment } from '.
 import { categoryIcon } from '../components/PlaceCard';
 import { ErrorNotice } from '../components/ErrorNotice';
 import { ListLoading } from '../components/LoadingBlock';
+import { AppImage } from '../components/AppImage';
 import { PressableScale } from '../components/PressableScale';
 import { hapticLight } from '../services/haptics';
 import {
@@ -24,7 +25,7 @@ import type { ThemeColors } from '../theme/dark';
 import { confirmAction } from '../utils/confirmAction';
 import { requestInAppChoice } from '../services/appFeedback';
 import { useAndroidBack } from '../hooks/useAndroidBack';
-import { PHOTO_CARD_WIDTH, photoUri, primaryPhoto } from '../utils/photos';
+import { PHOTO_LIST_WIDTH, photoUri, primaryPhoto } from '../utils/photos';
 
 export interface SharedMapScreenProps {
   api: ApiClient;
@@ -436,8 +437,8 @@ function SharedPlaceRow({ item, api, busy, blocked, onLike, onComment, onDeleteC
     <View style={styles.row}>
       <View style={styles.rowMedia}>
         {photo ? (
-          <Image
-            source={{ uri: photoUri(api.baseUrl, photo, { width: PHOTO_CARD_WIDTH }) }}
+          <AppImage
+            uri={photoUri(api.baseUrl, photo, { width: PHOTO_LIST_WIDTH })}
             style={styles.rowPhoto}
             accessibilityLabel={photo.caption || `${item.name} 사진`}
           />

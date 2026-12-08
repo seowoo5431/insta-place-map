@@ -16,7 +16,7 @@ import { radius, spacing, typography } from '../theme';
 import { useAndroidBack } from '../hooks/useAndroidBack';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
-import { PHOTO_CARD_WIDTH, photoUri } from '../utils/photos';
+import { PHOTO_DETAIL_WIDTH, photoUri } from '../utils/photos';
 
 /**
  * 공유된 장소 하나(`pinmap://p/{slug}`, `https://…/p/{slug}`) 화면.
@@ -136,7 +136,7 @@ export function SharedPlaceScreen({ api, slug, onClose, onImported }: Props) {
               {photos.map((id) => (
                 <AppImage
                   key={id}
-                  uri={photoUri(api.baseUrl, { url: `/api/photos/${id}` }, { width: PHOTO_CARD_WIDTH })}
+                  uri={photoUri(api.baseUrl, { url: `/api/photos/${id}` }, { width: PHOTO_DETAIL_WIDTH })}
                   style={styles.photo}
                   tintSeed={id}
                   accessibilityLabel={`${share.name} 사진`}

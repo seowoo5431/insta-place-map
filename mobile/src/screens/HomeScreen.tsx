@@ -61,7 +61,7 @@ import { useThemeColors } from '../hooks/useTheme';
 import { naverPlaceLink, openRouteLink, routeLinksFor } from '../utils/mapLinks';
 import { formatPrice, pricedVenueMenus } from '../utils/shareInput';
 import { openWithRouteProvider, rememberRouteProvider, type RouteProvider } from '../services/routePreference';
-import { PHOTO_CARD_WIDTH, PHOTO_THUMB_WIDTH, photoUri, primaryPhoto } from '../utils/photos';
+import { PHOTO_DETAIL_WIDTH, PHOTO_LIST_WIDTH, photoUri, primaryPhoto } from '../utils/photos';
 import { categoryForSearchItem, searchItemDistanceLabel, searchItemRegion, searchItemToPayload, searchSummary, searchResultNumber, SEARCH_HINTS } from '../utils/placeSearch';
 import { findDuplicatePlace, placeKeyFromUrl } from '../utils/duplicatePlace';
 import { SORT_LABELS, distanceBadge, mapCenter, sortPlaces, type LatLng, type PlaceSort } from '../utils/nearSort';
@@ -1949,7 +1949,7 @@ function PeekPlaceImage({ place, baseUrl }: { place: Place; baseUrl: string }) {
   if (photo && baseUrl) {
     return (
       <AppImage
-        uri={photoUri(baseUrl, photo, { width: PHOTO_THUMB_WIDTH })}
+        uri={photoUri(baseUrl, photo, { width: PHOTO_LIST_WIDTH })}
         style={styles.peekPhoto}
         tintSeed={photo.id ?? place.id}
       />
@@ -2092,10 +2092,10 @@ function PinPreviewCard({
   // 전체화면 사진 보기(#42): 카드 사진을 누르면 원본으로 연다.
   const [viewerOpen, setViewerOpen] = useState(false);
   const [viewerIndex, setViewerIndex] = useState(0);
-  const photos = (place.photos ?? []).map((photo) => ({ ...photo, uri: photoUri(api.baseUrl, photo, { width: PHOTO_CARD_WIDTH }) }));
+  const photos = (place.photos ?? []).map((photo) => ({ ...photo, uri: photoUri(api.baseUrl, photo, { width: PHOTO_DETAIL_WIDTH }) }));
   const viewerPhotos: ViewerPhoto[] = photos.map((photo) => ({
     id: photo.id,
-    uri: photoUri(api.baseUrl, photo),
+    uri: photoUri(api.baseUrl, photo, { width: PHOTO_DETAIL_WIDTH }),
     caption: photo.caption,
     kind: photo.kind,
     created_at: photo.created_at,

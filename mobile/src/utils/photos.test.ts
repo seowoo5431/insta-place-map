@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { PHOTO_THUMB_WIDTH, canAddPhoto, cardMemo, pendingPhotoUri, photoUri, primaryPhoto, remainingPhotoSlots } from './photos';
+import { PHOTO_DETAIL_WIDTH, PHOTO_LIST_WIDTH, canAddPhoto, cardMemo, pendingPhotoUri, photoUri, primaryPhoto, remainingPhotoSlots } from './photos';
 
 const photo = (id: string) => ({
   id,
@@ -45,8 +45,14 @@ test('cardMemo: 메모가 우선, 없으면 요약을 한 줄로 쓴다', () => 
 
 test('photoUri: 폭을 주면 우리 사진에만 ?w= 를 붙인다(카드 썸네일)', () => {
   assert.equal(
-    photoUri('https://pinmap-api.onrender.com', { url: '/api/photos/ph_1' }, { width: PHOTO_THUMB_WIDTH }),
-    'https://pinmap-api.onrender.com/api/photos/ph_1?w=200',
+    photoUri('https://pinmap-api.onrender.com', { url: '/api/photos/ph_1' }, { width: PHOTO_LIST_WIDTH }),
+    'https://pinmap-api.onrender.com/api/photos/ph_1?w=300',
+  );
+  // 상세는 원본 대신 800px 이상 썸네일을 쓴다(전송량·디코딩 비용을 줄인다).
+  assert.ok(PHOTO_DETAIL_WIDTH >= 800, `상세 사진이 작다: ${PHOTO_DETAIL_WIDTH}px`);
+  assert.equal(
+    photoUri('https://pinmap-api.onrender.com', { url: '/api/photos/ph_1' }, { width: PHOTO_DETAIL_WIDTH }),
+    'https://pinmap-api.onrender.com/api/photos/ph_1?w=900',
   );
   assert.equal(
     photoUri('https://x.dev', { url: '/api/photos/ph_1?x=1' }, { width: 400 }),

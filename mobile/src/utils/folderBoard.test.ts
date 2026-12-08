@@ -42,7 +42,7 @@ test('3장이 안 되면 같은 장소의 다음 사진으로 채운다', () => 
 test('서버 주소가 있으면 사진을 절대 주소로 만든다', () => {
   assert.deepEqual(
     folderCollagePhotos([{ photos: [{ url: '/api/photos/ph_1' }] }], 'https://api.example.com/'),
-    ['https://api.example.com/api/photos/ph_1'],
+    ['https://api.example.com/api/photos/ph_1?w=300'],
   );
   assert.deepEqual(folderCollagePhotos([{ photos: [{ url: 'https://cdn.example.com/a.jpg' }] }], 'https://api.example.com'),
     ['https://cdn.example.com/a.jpg']);

@@ -1,5 +1,6 @@
 import {  useEffect, useRef, useState, type ReactElement, useMemo } from 'react';
-import { Image, Linking, StyleSheet, TurboModuleRegistry, View } from 'react-native';
+import { Image } from 'expo-image';
+import { Linking, StyleSheet, TurboModuleRegistry, View } from 'react-native';
 
 import type { ApiClient } from '../api/client';
 import type { MapSymbolPlace, MapSymbolTap } from '../api/types';
@@ -76,7 +77,10 @@ export function VenuePhoto({ api, placeId, symbol, place, fallback }: {
           key={photo.uri}
           source={{ uri: `${photo.uri}/image?w=${IMAGE_WIDTH}` }}
           style={styles.image}
-          resizeMode="cover"
+          contentFit="cover"
+          // 한 번 받은 매장 사진은 메모리·디스크 캐시에 남겨 시트를 다시 열어도 기다리지 않는다.
+          cachePolicy="memory-disk"
+          transition={120}
           accessibilityLabel={place?.name ? `${place.name} 매장 사진` : '매장 사진'}
           onError={() => setImageFailed(true)}
         />

@@ -7,7 +7,7 @@
  */
 
 import type { PlacePhoto } from '../api/types';
-import { photoUri } from './photos';
+import { PHOTO_LIST_WIDTH, photoUri } from './photos';
 
 export type CollageLayout = 'empty' | 'single' | 'duo' | 'trio';
 
@@ -45,7 +45,7 @@ export function folderCollagePhotos(
     });
   }
   return [...firstPass, ...rest].slice(0, max).map((photo) =>
-    baseUrl ? photoUri(baseUrl, photo) : photo.url,
+    baseUrl ? photoUri(baseUrl, photo, { width: PHOTO_LIST_WIDTH }) : photo.url,
   );
 }
 

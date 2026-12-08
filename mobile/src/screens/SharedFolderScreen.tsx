@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Image, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../components/AppText';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
 import { ApiError, toUserMessage, type ApiClient } from '../api/client';
 import type { SharedFolder } from '../api/types';
+import { AppImage } from '../components/AppImage';
 import { Button } from '../components/Button';
 import { categoryIcon } from '../components/PlaceCard';
 import { ErrorNotice } from '../components/ErrorNotice';
@@ -17,7 +18,7 @@ import { hapticLight } from '../services/haptics';
 import { radius, spacing, typography } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
-import { PHOTO_CARD_WIDTH, photoUri } from '../utils/photos';
+import { PHOTO_LIST_WIDTH, photoUri } from '../utils/photos';
 
 interface Props {
   api: ApiClient;
@@ -161,7 +162,7 @@ export function SharedFolderScreen({ api, code, onClose, onImported }: Props) {
                   onPress={() => setSelectedId(selected ? null : item.id)}>
                   <View style={styles.cardHead}>
                     {photo ? (
-                      <Image source={{ uri: photoUri(api.baseUrl, photo, { width: PHOTO_CARD_WIDTH }) }} style={styles.photo}
+                      <AppImage uri={photoUri(api.baseUrl, photo, { width: PHOTO_LIST_WIDTH })} style={styles.photo}
                         accessibilityLabel={`${item.name} 사진`} />
                     ) : <Ionicons name={categoryIcon(item.category)} size={22} color={colors.inkSoft} />}
                     <View style={styles.cardTitle}>

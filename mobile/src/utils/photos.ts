@@ -4,10 +4,18 @@ import type { PlacePhoto } from '../api/types';
 import type { PickedPhoto } from '../services/photoPicker';
 import { MAX_PHOTOS_PER_PLACE } from '../services/photoPicker';
 
-/** 카드·핀 썸네일 폭(px). 44px 카드도 레티나 2~3배까지 감당한다. */
-export const PHOTO_THUMB_WIDTH = 200;
-/** 미리보기 카드·공유 목록 사진 폭(px). 상세·사진 보기는 원본. */
-export const PHOTO_CARD_WIDTH = 400;
+/**
+ * 목록·카드(피드)·공유 목록의 사진 폭(px).
+ * 화면에 44~120px 로 그려져도 레티나 2~3배를 감당하고, 원본(수백 KB) 대신 수십 KB로 내려온다.
+ */
+export const PHOTO_LIST_WIDTH = 300;
+/** 지도 핀의 아주 작은 사진(30~34px). 핀이 수십 개 그려지는 화면이라 목록보다 조금 작게 받는다. */
+export const PHOTO_PIN_WIDTH = 200;
+/**
+ * 상세 시트·사진 크게 보기(px).
+ * 화면 폭을 꽉 채우므로 800px 이상으로 받는다 — 원본을 그대로 받으면 느리고 데이터도 크다.
+ */
+export const PHOTO_DETAIL_WIDTH = 900;
 
 /**
  * 서버가 준 상대 주소(`/api/photos/…`)를 기기에서 열 수 있는 절대 주소로 만든다.
