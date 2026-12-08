@@ -30,6 +30,44 @@ export function primaryPhoto<T extends Pick<PlacePhoto, 'url'>>(photos: T[] | un
   return photos && photos.length > 0 ? (photos[0] ?? null) : null;
 }
 
+/** 카드·상세에 그릴 사진 한 장과 출처 표시. 구글 사진은 `credit: 'google'`(출처 표기 필요). */
+export interface LeadPhoto {
+  uri: string;
+  credit: 'google' | null;
+}
+
+/**
+ * 대표 사진 후보를 우선순위대로 만든다.
+ *
+ * 1) 직접 올린 사진(내 기록) 2) 인스타·유튜브 게시물 썸네일 3) 서버가 상호·주소로 확인해 둔
+ * 구글 매장 사진. 게시물 썸네일은 외부 CDN 주소라 만료될 수 있어, 화면은 앞 후보가 실패하면
+ * 다음 후보로 넘어간다(`leadPhoto`는 첫 후보).
+ */
+export function leadPhotoCandidates(
+  baseUrl: string,
+  photos: Pick<PlacePhoto, 'url'>[] | undefined | null,
+  sourcePhotoUrl: string | null | undefined,
+  venuePhotoPath: string | null | undefined,
+): LeadPhoto[] {
+  if (!baseUrl) return [];
+  const candidates: LeadPhoto[] = [];
+  const own = primaryPhoto(photos);
+  if (own) candidates.push({ uri: photoUri(baseUrl, own), credit: null });
+  const source = (sourcePhotoUrl || '').trim();
+  if (/^https:\/\//i.test(source)) candidates.push({ uri: source, credit: null });
+  if (venuePhotoPath) candidates.push({ uri: photoUri(baseUrl, { url: venuePhotoPath }), credit: 'google' });
+  return candidates;
+}
+
+export function leadPhoto(
+  baseUrl: string,
+  photos: Pick<PlacePhoto, 'url'>[] | undefined | null,
+  sourcePhotoUrl: string | null | undefined,
+  venuePhotoPath: string | null | undefined,
+): LeadPhoto | null {
+  return leadPhotoCandidates(baseUrl, photos, sourcePhotoUrl, venuePhotoPath)[0] ?? null;
+}
+
 /**
  * 카드에 보여 줄 한줄 메모. 서버 `note`가 없으면 요약을 한 줄로 줄여 대신 쓴다.
  * (목록에서 "왜 저장했는지"가 바로 보이게 하는 것이 목적이다.)

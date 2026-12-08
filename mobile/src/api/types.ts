@@ -105,6 +105,8 @@ export interface Place extends VisitFields {
   lng: number | null;
   coord_accuracy: CoordAccuracy | null;
   source_url: string | null;
+  /** 저장한 게시물(인스타·유튜브 등)의 썸네일 주소. 직접 올린 사진이 없을 때 카드 대표로 쓴다. */
+  source_photo_url?: string | null;
   source_text: string | null;
   station: string | null;
   source_platform: SourcePlatform | null;
@@ -120,6 +122,12 @@ export interface Place extends VisitFields {
   /** 음식·분위기 사진(핀맵 보완). 카드 썸네일·상세 갤러리에 쓴다. */
   photos?: PlacePhoto[];
   photo_count?: number;
+  /**
+   * 구글 Places 매장 사진의 서명 경로(`/venue-photos/…`). 서버가 상호·주소가 일치하는
+   * 지점을 확인해 둔 장소에만 붙는다. 직접 올린 사진·게시물 썸네일이 없을 때 카드·상세가
+   * 이 사진을 대신 쓴다(경로는 발급 후 10분, 이미지는 서버가 프록시).
+   */
+  venue_photo_path?: string | null;
   /** `sort=near` 응답에만 붙는다(직선 거리). */
   distance_m?: number | null;
   distance_label?: string | null;

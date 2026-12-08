@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { canAddPhoto, cardMemo, pendingPhotoUri, photoUri, primaryPhoto, remainingPhotoSlots } from './photos';
+import { canAddPhoto, cardMemo, leadPhoto, leadPhotoCandidates, pendingPhotoUri, photoUri, primaryPhoto, remainingPhotoSlots } from './photos';
 
 const photo = (id: string) => ({
   id,
@@ -41,4 +41,39 @@ test('cardMemo: 메모가 우선, 없으면 요약을 한 줄로 쓴다', () => 
   assert.equal(cardMemo('웨이팅 20분', '성수동 카페'), '웨이팅 20분');
   assert.equal(cardMemo('  ', '성수동 카페'), '성수동 카페');
   assert.equal(cardMemo(null, null), null);
+});
+
+test('leadPhoto: 직접 올린 사진 → 게시물 썸네일 → 구글 매장 사진 순', () => {
+  const base = 'https://pinmap-api.onrender.com';
+  // 직접 올린 사진이 있으면 그것부터.
+  assert.deepEqual(leadPhoto(base, [photo('ph_1')], 'https://cdn.instagram.com/a.jpg', '/venue-photos/ChIJ_x_1_sig'), {
+    uri: 'https://pinmap-api.onrender.com/api/photos/ph_1',
+    credit: null,
+  });
+  // 인스타 게시물 썸네일은 외부 주소 그대로 쓴다(직접 올린 사진이 없을 때).
+  assert.deepEqual(leadPhoto(base, [], 'https://cdn.instagram.com/a.jpg', '/venue-photos/ChIJ_x_1_sig'), {
+    uri: 'https://cdn.instagram.com/a.jpg',
+    credit: null,
+  });
+  // 둘 다 없으면 구글 매장 사진 + 출처 표시.
+  assert.deepEqual(leadPhoto(base, undefined, null, '/venue-photos/ChIJ_x_1_sig'), {
+    uri: 'https://pinmap-api.onrender.com/venue-photos/ChIJ_x_1_sig',
+    credit: 'google',
+  });
+  assert.equal(leadPhoto(base, undefined, undefined, null), null);
+  // 서버 주소가 없으면 그리지 않는다(상대 주소를 쓸 수 없다).
+  assert.equal(leadPhoto('', [photo('ph_1')], null, '/venue-photos/ChIJ_x_1_sig'), null);
+});
+
+test('leadPhotoCandidates: 앞 사진이 깨지면 다음 후보로 넘어갈 수 있다', () => {
+  const base = 'https://pinmap-api.onrender.com';
+  const list = leadPhotoCandidates(
+    base,
+    [],
+    'https://cdn.instagram.com/a.jpg',
+    '/venue-photos/ChIJ_x_1_sig',
+  );
+  assert.deepEqual(list.map((item) => item.credit), [null, 'google']);
+  // http 주소는 외부 썸네일로 쓰지 않는다(앱은 https만 연다).
+  assert.equal(leadPhotoCandidates(base, [], 'http://cdn.example.com/a.jpg', null).length, 0);
 });

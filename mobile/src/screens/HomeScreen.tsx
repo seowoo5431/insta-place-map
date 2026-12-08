@@ -29,7 +29,7 @@ import { useMotionPreference } from '../hooks/useMotionPreference';
 import { useAndroidBack } from '../hooks/useAndroidBack';
 import { characterSize, colors, radius, shadow, spacing, touchSize, typography } from '../theme';
 import { openRouteLink, routeLinksFor } from '../utils/mapLinks';
-import { cardMemo, photoUri, primaryPhoto } from '../utils/photos';
+import { cardMemo, leadPhoto } from '../utils/photos';
 import { SORT_LABELS, distanceBadge, mapCenter, sortByDistance, type LatLng, type PlaceSort } from '../utils/nearSort';
 import {
   SHEET_SWIPE_THRESHOLD,
@@ -777,18 +777,18 @@ function PinPreviewCard({
   onDetail: () => void;
   onRoute: () => void;
 }) {
-  const photo = primaryPhoto(place.photos);
+  const photo = leadPhoto(baseUrl, place.photos, place.source_photo_url, place.venue_photo_path);
   const memo = cardMemo(place.note, place.summary);
   const canRoute = Boolean(place.route_links ?? routeLinksFor(place));
 
   return (
     <FadeView style={styles.preview} rise={6}>
       <View style={styles.previewHead}>
-        {photo && baseUrl ? (
+        {photo ? (
           <Image
-            source={{ uri: photoUri(baseUrl, photo) }}
+            source={{ uri: photo.uri }}
             style={styles.previewPhoto}
-            accessibilityLabel={photo.caption || `${place.name} 사진`}
+            accessibilityLabel={`${place.name} 사진`}
           />
         ) : (
           <View style={styles.previewMark}>
