@@ -97,8 +97,10 @@ export function VenuePhoto({ api, placeId, symbol, place, fallback }: {
         : '사진 출처 구글'}
       disabled={!attribution?.uri}
       onPress={() => {
+        // 구글은 `//maps.google.com/…` 처럼 프로토콜 없이 줄 때가 있어 https 로 맞춰 연다.
         const target = attribution?.uri;
-        if (target && target.startsWith('https://')) void Linking.openURL(target).catch(() => undefined);
+        const url = target?.startsWith('//') ? `https:${target}` : target;
+        if (url && url.startsWith('https://')) void Linking.openURL(url).catch(() => undefined);
       }}
       style={styles.credit}
     >
