@@ -136,10 +136,12 @@ export function VenuePhoto({ api, placeId, symbol, place, fallback, height, over
     );
   }
   // 2순위: 예전 웹뷰 위젯(서버가 사진을 못 주거나 이미지 로드가 실패했을 때만).
-  return <PhotoWidget key={photo.uri} uri={photo.uri} fallback={fallback} />;
+  return <PhotoWidget key={photo.uri} uri={photo.uri} fallback={fallback} overlay={overlay} />;
 }
 
-function PhotoWidget({ uri, fallback }: { uri: string; fallback?: ReactElement | null }) {
+function PhotoWidget({ uri, fallback, overlay }: {
+  uri: string; fallback?: ReactElement | null; overlay?: ReactNode;
+}) {
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const origin = new URL(uri).origin;
@@ -192,6 +194,7 @@ function PhotoWidget({ uri, fallback }: { uri: string; fallback?: ReactElement |
             if (Number.isInteger(nextHeight) && nextHeight > 0 && nextHeight <= 720) setHeight(nextHeight);
           }}
         />
+        {overlay}
       </View>
     </>
   );
