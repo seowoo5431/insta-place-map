@@ -38,7 +38,7 @@ export function CrashOverlayHost() {
     return () => { active = false; };
   }, []);
 
-  const report = live ?? restored;
+  const report = live && live.kind === 'global' ? live : restored;
   if (!report) return null;
 
   const close = () => {
@@ -51,6 +51,10 @@ export function CrashOverlayHost() {
     setRestored(null);
     void clearCrashReport();
   };
+
+  // 렌더 오류는 `AppErrorBoundary` 가 자기 자리에서 같은 화면을 띄운다. 여기서 또 얹으면
+  // 화면이 두 장 겹쳐 '닫기'를 눌러도 같은 화면이 다시 보인다. 그래서 전역 예외와
+  // 지난 실행에 남은 기록만 이 자리에서 보여 준다.
 
   return (
     <CrashScreen

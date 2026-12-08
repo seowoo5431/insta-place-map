@@ -11,8 +11,8 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 
 import { CrashScreen } from './CrashScreen';
-import { createCrashReport, publishCrash, type CrashReport } from '../services/crashReport';
-import { saveCrashReport } from '../services/crashLogNative';
+import { clearLatestCrash, createCrashReport, publishCrash, type CrashReport } from '../services/crashReport';
+import { clearCrashReport, saveCrashReport } from '../services/crashLogNative';
 import { readAppInfo } from '../services/appInfo';
 
 interface AppErrorBoundaryProps {
@@ -51,7 +51,17 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
   override render(): ReactNode {
     const { report } = this.state;
     if (report) {
-      return <CrashScreen report={report} onClose={() => this.setState({ report: null })} />;
+      return (
+        <CrashScreen
+          report={report}
+          onClose={() => {
+            // 닫으면 기록도 지운다 — 다음 실행에서 '지난 실행 오류'로 또 뜨지 않게.
+            clearLatestCrash();
+            void clearCrashReport();
+            this.setState({ report: null });
+          }}
+        />
+      );
     }
     return this.props.children;
   }
