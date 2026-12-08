@@ -24,6 +24,11 @@ _STOP = threading.Event()
 _WAKE = threading.Event()
 # 작업 하나가 실패해도 워커가 잠깐 쉬었다가 다음 작업으로 넘어가게 한다(스레드를 죽이지 않는다).
 _ERROR_PAUSE_SECONDS = 1.0
+# 일이 없을 때 DB를 다시 읽는 주기(초). 예전에는 1초마다 `place_analysis_jobs`와
+# `analysis_push`를 따로 조회해 유휴 상태에서도 원격 DB 접속이 초당 2회씩 붙었다
+# (실서버 실측 접속 1회 ~845ms, 0.1 CPU 를 계속 차지). 새 작업은 `_WAKE.set()`으로
+# 즉시 깨우므로 체감 지연은 늘지 않는다.
+_IDLE_POLL_SECONDS = max(1.0, float(os.getenv("PINMAP_ANALYSIS_IDLE_POLL_SECONDS", "5")))
 
 # 오래 멈춘 `running` 작업 복구 기준(초). 분석은 보통 수십 초 안에 끝난다.
 STALE_RUNNING_SECONDS = int(os.getenv("PINMAP_ANALYSIS_STALE_SECONDS", "900"))
@@ -412,8 +417,14 @@ def _worker() -> None:
             _WAKE.clear()
             continue
         if not analyzed and not delivered:
-            _WAKE.wait(1)
+            # 다음 작업이 들어오면 `_WAKE.set()`이 즉시 깨운다(폴링은 안전망).
+            _WAKE.wait(_IDLE_POLL_SECONDS)
             _WAKE.clear()
+
+
+def wake_worker() -> None:
+    """새 작업·푸시 알림이 들어왔을 때 유휴 워커를 바로 깨운다."""
+    _WAKE.set()
 
 
 def start_worker() -> None:

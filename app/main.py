@@ -184,6 +184,8 @@ async def lifespan(_: FastAPI):
         with contextlib.suppress(asyncio.CancelledError, Exception):
             await cleanup_task
         place_analysis_jobs.stop_worker()
+        # 요청이 끝나면 커넥션 풀을 닫아 DB 쪽 유휴 연결을 남기지 않는다.
+        db.close_pool()
 
 
 app = FastAPI(
@@ -666,10 +668,18 @@ def auth_callback(provider: str, request: Request) -> RedirectResponse:
 @app.get("/api/auth/me", tags=["auth"])
 def get_me(ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, Any]:
     user = require_user(ctx)
+    # 추천 패스 만료값은 인증 단계에서 이미 한 번 읽었다(ctx.referral_reward_until).
+    # 예전에는 `with_pass_benefits`와 `ai_quota`가 이 컬럼을 각각 다시 조회해 원격 DB
+    # 왕복이 두 번 붙었다(요청당 접속 5회 → 3회).
+    internal = {**user, "referral_reward_until": ctx.referral_reward_until}
+    view = db.with_pass_benefits(internal)
+    if view is not None:
+        # 내부 계산용 값은 응답에 내보내지 않는다.
+        view.pop("referral_reward_until", None)
     return {
-        "user": db.with_pass_benefits(user),
+        "user": view,
         "stats": db.stats(owner_id=ctx.owner_id),
-        "ai_quota": billing.ai_quota(user),
+        "ai_quota": billing.ai_quota(internal),
     }
 
 
@@ -904,7 +914,19 @@ def list_places(
     price_active = price_max is not None or price_min is not None
     if price_label:
         filters["price"] = price_label
-    matched = db.count_places(**base)
+    # `matched`(페이지와 무관한 전체 개수)는 지도 배지·필터·페이지 이동에만 쓴다. 홈 기본 목록처럼
+    # 필요 없는 화면에서는 세지 않는다(요청당 원격 DB 조회 1회 절약). 앱은 `matched`가 없으면
+    # `total`로 대체한다(mobile/src/hooks/usePlaces.ts).
+    needs_matched = bool(
+        count_only
+        or offset is not None
+        or bounds is not None
+        or price_active
+        or menu_only
+        or limit < 200
+        or any((tag, status, category, sub_category, region, q))
+    )
+    matched = db.count_places(**base) if needs_matched else None
     filtered_items: list[dict[str, Any]] | None = None
     if price_active or menu_only:
         filtered_items = db.list_places(**base, sort="recent", limit=None)
@@ -915,6 +937,7 @@ def list_places(
         if menu_only and q:
             filtered_items = [item for item in filtered_items if menu_search.matching_menus(item, q, limit=1)]
         matched = len(filtered_items)
+
     region_label: str | None = None
 
     if count_only:
@@ -1872,6 +1895,8 @@ def create_ios_share(payload: PlaceAnalysisJobCreate, credentials: Annotated[HTT
     )
     if push_token := claims.get("push"):
         analysis_push.enqueue(job["id"], key, push_token)
+        # 유휴 워커는 몇 초 쉬었다 깨므로, 푸시 알림 예약이 들어오면 바로 깨워 보낸다.
+        place_analysis_jobs.wake_worker()
     return JSONResponse({"job_id": job["id"]}, status_code=200 if duplicate else 202)
 
 

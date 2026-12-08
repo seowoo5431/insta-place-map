@@ -199,6 +199,9 @@ curl "http://127.0.0.1:8000/api/places?sort=near&lat=37.5445&lng=127.0557"
 
 `matched`는 페이지와 무관한 전체 개수다(지도 배지 "성수동 12곳"). `region_label`은 `bbox` 안 장소들의 가장 흔한 동네이고, `bbox`가 없으면 `null`이다.
 
+속도 최적화(2026-12-08): 홈 기본 목록처럼 개수가 필요 없는 요청(필터·`bbox`·`offset`·`count_only`·`limit<200` 없음)은
+`matched`를 세지 않고 `null`로 준다(요청당 원격 DB 조회 1회 절약). 앱은 `matched ?? total`로 대체한다.
+
 ### 새 엔드포인트(2단계)
 
 - `POST /api/places/hours` — `{"place_ids": [...]}`(최대 60). 여러 곳의 영업시간을 한 번에 준다("지금 영업 중" 필터). 6시간 캐시를 재사용하고, Google 키가 없으면 `{"available": false, "items": {}}`. 내 장소만 조회한다.
