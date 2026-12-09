@@ -1,3 +1,24 @@
+# 2026-12-09 인수인계 (빌드 1200/1201 시작 크래시 — 원인 확정·수정)
+
+서우 님이 1201 진단 빌드의 흰 화면에서 원인을 복사해 보냈다: `Rendered more hooks than during the
+previous render.` · 스택 `updateCallback` → `Root`(`mobile/App.tsx`). 원인은 1201 코드가 아니라
+`77c20fd` 에서 생긴 배치 문제였다 — `Root` 의 `if (auth.status !== 'signedIn') return …`(로그인 전 화면)
+**아래**에 `useCallback` 10개를 두어, 첫 렌더(부팅·로그인 전)와 다음 렌더(세션 복원 후 홈)의 훅 개수가
+달라졌다(10개 차이 → React 가 즉시 throw → expo-updates 가 SIGABRT 로 바꿈).
+
+- `App.tsx` `Root`: `handleStartLink`…`handleShowPlaceOnMapSaved` 10개를 조기 return **위**로 옮겼다.
+  이제 Root 는 부팅·로그인 전·로그인 후 어느 경로로 렌더해도 같은 훅을 같은 순서로 부른다.
+- `src/utils/hooksOrder.test.ts`(신규): react-hooks/rules-of-hooks 를 소스에서 검사한다(typescript AST).
+  ① 조기 return 뒤 훅 ② if·삼항·&&·반복·try 안 훅 ③ 콜백(`map(() => useState())`) 안 훅 ④ 컴포넌트/훅이
+  아닌 함수 안 훅. 검사기 자체 검증 + `App.tsx` + `src/**`(185개 파일) 전수 → 위반 0. 고치기 전 코드로는
+  같은 검사가 10건을 잡는다(회귀 확인). 렌더러(react-test-renderer)를 새로 들이지 않았다.
+- `services/crashReport.ts` + `CrashOverlayHost`: 지난 실행에 남은 진단 기록은 **지금 설치된 빌드에서 난 것일
+  때만** 띄운다(`isLeftoverFromCurrentBuild`). 1201 이 남긴 훅 오류 기록이 1202 에서 "또 죽었다"로 보이지 않게.
+  지금 빌드를 알 수 없으면 지우지 않고 보여 준다(진짜 크래시를 놓치지 않게).
+- 안전망(`AppErrorBoundary`·`CrashScreen`·전역 핸들러)은 그대로 둔다. `PINMAP_UPDATES_DISABLED` 는 쓰지
+  않는다(이 빌드는 평소처럼 OTA 켜짐).
+- 검증: `npm run typecheck` · `npm test` 682개 · `test:native-plugin` 24개 · `expo export --platform ios` 통과.
+
 # 2026-12-09 인수인계 (빌드 1200 시작 크래시 진단 — 오류를 화면에 남긴다)
 
 TestFlight `0.2.0 (1200)`(커밋 `56734a6`)이 시작 **1.33초** 만에 `SIGABRT` 로 죽었다. 애플 로그에는

@@ -115,6 +115,18 @@ export function formatCrashReport(report: CrashReport): string {
   return lines.join('\n');
 }
 
+/**
+ * 지난 실행에서 기기에 남은 기록을 지금 화면에 띄울지.
+ *
+ * 2026-12-09: 1201 진단 빌드에서 남긴 기록(훅 개수 오류)을 고친 1202 에서 그대로 띄우면
+ * "또 죽었다"로 오해하게 된다. 그래서 **지금 설치된 빌드에서 난 기록만** 띄운다.
+ * (지금 빌드를 알 수 없으면 지우지 않고 보여 준다 — 진짜 크래시를 놓치지 않게.)
+ */
+export function isLeftoverFromCurrentBuild(report: Pick<CrashReport, 'build'>, currentBuild: string | null): boolean {
+  if (!currentBuild) return true;
+  return report.build === currentBuild;
+}
+
 /** 저장해 둔 문자열을 기록으로 되살린다. 모양이 깨졌으면 null(앱을 막지 않는다). */
 export function parseCrashReport(raw: string | null | undefined): CrashReport | null {
   if (!raw) return null;

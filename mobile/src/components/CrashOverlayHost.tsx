@@ -11,11 +11,16 @@ import { useEffect, useState } from 'react';
 import { CrashScreen } from './CrashScreen';
 import {
   clearLatestCrash,
+  isLeftoverFromCurrentBuild,
   latestCrash,
   subscribeCrash,
   type CrashReport,
 } from '../services/crashReport';
 import { clearCrashReport, loadCrashReport } from '../services/crashLogNative';
+import { readAppInfo } from '../services/appInfo';
+
+// 설치된 빌드 번호(앱 첫 줄에서 한 번만 읽는다).
+const CURRENT_BUILD = readAppInfo().build;
 
 export function CrashOverlayHost() {
   const [live, setLive] = useState<CrashReport | null>(() => latestCrash());
@@ -33,6 +38,11 @@ export function CrashOverlayHost() {
       if (!active || !saved) return;
       // 방금 난 오류가 있으면 그것을 보여 준다(지난 기록은 '닫기'로 지워진다).
       if (latestCrash()) return;
+      // 예전 빌드에서 남은 기록이면 지운다 — 고친 빌드에서 지난 크래시를 다시 띄우지 않는다.
+      if (!isLeftoverFromCurrentBuild(saved, CURRENT_BUILD)) {
+        void clearCrashReport();
+        return;
+      }
       setRestored(saved);
     });
     return () => { active = false; };

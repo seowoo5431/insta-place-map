@@ -1173,6 +1173,43 @@ function Root() {
     setRevision((value) => value + 1);
   }, [hidePlaceEverywhere]);
 
+  // ── 훅은 반드시 여기서 끝난다(아래 조기 return 보다 위) ────────────────────
+  // 2026-12-09 TestFlight 1200 크래시: `if (auth.status !== 'signedIn') return` 아래에
+  // useCallback 10개를 두었더니, 첫 렌더(부팅/로그인 전)보다 다음 렌더(세션 복원 후)에
+  // 훅이 10개 더 호출되어 `Rendered more hooks than during the previous render.` 로 죽었다.
+  // Root 는 화면(부팅·로그인·홈)을 return 으로 고르므로, 그 return 보다 위에서 모든 훅을 부른다.
+  // (src/utils/hooksOrder.test.ts 가 이 규칙을 전체 코드에 대해 검사한다.)
+  // 저장 탭·지도 탭 각각의 HomeScreen 에 넘기는 함수는 한 번만 만들어 재사용한다.
+  // (인라인 화살표를 넘기면 HomeScreen 이 memo 여도 매 렌더마다 새 props 로 다시 그린다.)
+  const handleStartLink = useCallback(() => openAdd(null), [openAdd]);
+  const handleShareMap = useCallback(() => setShareMapOpen(true), []);
+  const handleOpenFolders = useCallback(() => setFoldersOpen(true), []);
+  const { refreshResults } = share;
+  const handleOpenAnalysis = useCallback(() => {
+    setAnalysisInboxOpen(true);
+    void refreshResults();
+  }, [refreshResults]);
+  const handleRememberCamera = useCallback((camera: Camera) => {
+    mapCamera.current = camera;
+    persistViewState({ camera });
+  }, [persistViewState]);
+  const handleFocusHandled = useCallback(() => {
+    setMapFocusId(null);
+    setMapFocusPlace(null);
+  }, []);
+  const handleMapPlaceSaved = useCallback(() => setRevision((value) => value + 1), []);
+  const handleFiltersChange = useCallback((filters: HomeFilters) => {
+    filtersRef.current = filters;
+    persistViewState();
+  }, [persistViewState]);
+  const handleShowPlaceOnMapHome = useCallback((place: Place) => {
+    showSavedOnMap(place);
+  }, [showSavedOnMap]);
+  const handleShowPlaceOnMapSaved = useCallback((place: Place) => {
+    setMapFolderId(savedFolderId);
+    showSavedOnMap(place);
+  }, [savedFolderId, showSavedOnMap]);
+
   // 인트로는 준비(세션 복원)가 끝나면 최소 인사 시간을 채운 뒤 부드럽게 넘어간다.
   // - 로그인 상태: 땅콩이가 로그인 히어로 자리로 내려앉고(onMorph) 배지·버튼이 뜬다.
   // - 이미 로그인: 한 번 톡 튄 뒤 지도로 페이드.
@@ -1263,37 +1300,6 @@ function Root() {
       </ScreenEnter>
     </EdgeSwipeBack>
   ) : null;
-
-  // 저장 탭·지도 탭 각각의 HomeScreen 에 넘기는 함수는 한 번만 만들어 재사용한다.
-  // (인라인 화살표를 넘기면 HomeScreen 이 memo 여도 매 렌더마다 새 props 로 다시 그린다.)
-  const handleStartLink = useCallback(() => openAdd(null), [openAdd]);
-  const handleShareMap = useCallback(() => setShareMapOpen(true), []);
-  const handleOpenFolders = useCallback(() => setFoldersOpen(true), []);
-  const { refreshResults } = share;
-  const handleOpenAnalysis = useCallback(() => {
-    setAnalysisInboxOpen(true);
-    void refreshResults();
-  }, [refreshResults]);
-  const handleRememberCamera = useCallback((camera: Camera) => {
-    mapCamera.current = camera;
-    persistViewState({ camera });
-  }, [persistViewState]);
-  const handleFocusHandled = useCallback(() => {
-    setMapFocusId(null);
-    setMapFocusPlace(null);
-  }, []);
-  const handleMapPlaceSaved = useCallback(() => setRevision((value) => value + 1), []);
-  const handleFiltersChange = useCallback((filters: HomeFilters) => {
-    filtersRef.current = filters;
-    persistViewState();
-  }, [persistViewState]);
-  const handleShowPlaceOnMapHome = useCallback((place: Place) => {
-    showSavedOnMap(place);
-  }, [showSavedOnMap]);
-  const handleShowPlaceOnMapSaved = useCallback((place: Place) => {
-    setMapFolderId(savedFolderId);
-    showSavedOnMap(place);
-  }, [savedFolderId, showSavedOnMap]);
 
   const homeScreen = (inSaved: boolean, visible: boolean) => (
     <HomeScreen

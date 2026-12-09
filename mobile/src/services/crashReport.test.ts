@@ -6,6 +6,7 @@ import {
   createCrashReport,
   describeThrown,
   formatCrashReport,
+  isLeftoverFromCurrentBuild,
   latestCrash,
   parseCrashReport,
   publishCrash,
@@ -100,4 +101,16 @@ test('구독한 화면이 새 기록을 받는다(구독 해제 뒤에는 받지
   assert.equal(calls, 1);
   clearLatestCrash();
   assert.equal(latestCrash(), null);
+});
+
+/**
+ * 1201 진단 빌드가 남긴 기록(훅 개수 오류)을 고친 1202 에서 다시 띄우면
+ * "또 죽었다"로 오해한다. 지금 설치된 빌드에서 난 기록만 띄운다.
+ */
+test('지난 실행 기록은 지금 빌드에서 난 것일 때 보여 준다', () => {
+  assert.equal(isLeftoverFromCurrentBuild({ build: '1201' }, '1202'), false);
+  assert.equal(isLeftoverFromCurrentBuild({ build: '1202' }, '1202'), true);
+  // 지금 빌드를 알 수 없으면(값이 '?') 잃지 않고 보여 준다.
+  assert.equal(isLeftoverFromCurrentBuild({ build: '1201' }, null), true);
+  assert.equal(isLeftoverFromCurrentBuild({ build: null }, '1202'), false);
 });
