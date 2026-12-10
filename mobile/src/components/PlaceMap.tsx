@@ -610,7 +610,9 @@ export function PlaceMap<T extends MapPinPlace>({
 }
 
 const styles = StyleSheet.create({
-  wrapper: { flex: 1, borderRadius: radius.lg, overflow: 'hidden' },
+  // 전체화면 지도는 네 모서리를 깎지 않는다. 예전에는 둥근 모서리로 잘라 모서리에
+  // 바탕색 회색 쐐기가 남았다(2026-12-09 B-3). 둥글게 쓰는 화면은 바깥 틀이 자운다.
+  wrapper: { flex: 1 },
   map: { flex: 1 },
   mapSetupNotice: { position: 'absolute', zIndex: 2, left: spacing.md, right: spacing.md, flexDirection: 'row', gap: 6, padding: spacing.md, borderRadius: radius.md, ...shadow.card },
   mapSetupText: { ...typography.small, color: '#4E5968', flex: 1, lineHeight: 20 },

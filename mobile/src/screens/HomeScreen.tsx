@@ -68,9 +68,11 @@ import { findDuplicatePlace, placeKeyFromUrl } from '../utils/duplicatePlace';
 import { SORT_LABELS, distanceBadge, mapCenter, sortPlaces, type LatLng, type PlaceSort } from '../utils/nearSort';
 import { listOriginFor, searchOriginFor } from '../utils/searchOrigin';
 import {
+  SHEET_OPEN_PERCENT,
   SHEET_SWIPE_THRESHOLD,
   mapControlsBottom,
   searchSheetHeight,
+  searchSheetKeyboardOverlap,
   nextSheetForSwipe,
   nextSheetForTap,
   sheetIsMinimal,
@@ -181,6 +183,8 @@ function HomeScreenView({
   const gutter = screenWidth < layout.narrowWidth ? spacing.md : spacing.screen;
   const mapInset = Math.max(gutter, (screenWidth - layout.contentMaxWidth) / 2);
   const [mapHeight, setMapHeight] = useState(0);
+  // 검색바·필터 칩이 차지하는 세로 높이. 시트가 그 아래에서 시작하게 한다(2026-12-09 A-1).
+  const [topBarHeight, setTopBarHeight] = useState(0);
   const motion = useMotionSettings();
   const motionOn = motion.animated;
   // 저장 성공 폭죽: 지도 위에서 한 번만 터진다(모션을 끄면 그리지 않는다).
@@ -246,8 +250,16 @@ function HomeScreenView({
   const [reminderDismissed, setReminderDismissed] = useState(false);
   // 키보드가 결과를 가리지 않게 검색 시트 높이를 키운다(#4).
   const keyboardHeight = useKeyboardHeight();
+  // 시트가 실제로 들어가는 컨테이너는 화면이 아니라 탭바·광고배너 위까지다.
+  const sheetContainerHeight = mapHeight || screenHeight;
+  const searchKeyboardOverlap = searchSheetKeyboardOverlap({
+    screenHeight, containerHeight: sheetContainerHeight, keyboardHeight,
+  });
   // 검색은 텍스트를 넣기 전부터 검색 화면(쏙핀처럼)을 연다. 담기 시트 안에서는 기존 목록을 그대로 둔다.
   const showMapSearch = !startInSaved && mapSearching;
+  // 드래그·탭 처리(useCallback/useMemo)가 최신 검색 상태를 보게 하는 ref.
+  const mapSearchingRef = useRef(mapSearching);
+  mapSearchingRef.current = mapSearching;
   // 지도 중심(마지막 카메라)은 화면마다 바뀌므로 ref로 들고 있다가 검색할 때만 꺼낸다.
   const cameraRef = useRef<Camera | undefined>(rememberedCamera);
   useEffect(() => {
@@ -859,6 +871,20 @@ function HomeScreenView({
   const total = filteredView || hasMore ? (meta?.stats.total ?? places.length) : places.length;
   const expanded = sheetShowsList(sheet);
   const minimal = sheetIsMinimal(sheet);
+  /** 지도 도구 버튼(내 위치·지점 저장)이 놓이는 바닥 여백. */
+  const mapControlsInset = hasPreview
+    ? Math.round(previewHeight || 130) + spacing.sm
+    : mapControlsBottom(sheet, 0);
+  /** 펼친 시트가 지도를 덮는 높이(컨테이너 대비 SHEET_OPEN_PERCENT%). */
+  const openSheetTop = Math.round((mapHeight || screenHeight) * (SHEET_OPEN_PERCENT / 100));
+  /**
+   * '이 지역 다시 찾기' 알약의 바닥 여백. 도구 버튼(42px) 위에 띄운다.
+   * 펼친 시트는 버튼을 숨기므로 시트 윗변 위에 둔다(예전에는 카드 높이에 도구 여백을
+   * 한 번 더 더해 화면 가운데쯤에 떼 떠 있었다 — 2026-12-09 B-2).
+   */
+  const areaPillBottom = sheet === 'open' && !hasPreview
+    ? openSheetTop + spacing.sm
+    : mapControlsInset + 42 + spacing.sm;
 
   /**
    * 안드로이드 뒤로가기: 앱을 끄기 전에 홈 안에서 열린 것부터 닫는다.
@@ -1078,8 +1104,12 @@ function HomeScreenView({
     onFocusHandled?.();
   }, [closeSymbol, deletedPlaceIds, focusPlace, focusPlaceId, onFocusHandled, places]);
 
-  /** 손잡이·헤더 탭: open → peek → min → peek … 로 접고 편다. */
+  /** 손잡이·헤더 탭: open → peek → min → peek … 로 접고 편다. 검색 중에는 결과가 사라지지 않게 편 채로 둔다. */
   const toggleSheet = useCallback(() => {
+    if (mapSearchingRef.current) {
+      changeSheet('open');
+      return;
+    }
     changeSheet(nextSheetForTap(sheetRef.current));
   }, [changeSheet]);
 
@@ -1118,6 +1148,12 @@ function HomeScreenView({
           }
         },
         onPanResponderRelease: (_event, gesture) => {
+          // 검색 중에는 목록이 접혀 0px이 되지 않게 항상 펼친 상태(open)로 둔다.
+          if (mapSearchingRef.current) {
+            changeSheet('open');
+            settleSheet();
+            return;
+          }
           const next = nextSheetForSwipe(sheetRef.current, gesture.dy, SHEET_SWIPE_THRESHOLD);
           if (next !== sheetRef.current) changeSheet(next);
           else settleSheet();
@@ -1345,7 +1381,7 @@ function HomeScreenView({
         selectedId={savedPreview?.id ?? null}
         focusOnPinChange={false}
         showZoomControls={false}
-        showMapControls={!previewExpanded}
+        showMapControls={!previewExpanded && sheet !== 'open'}
         photoBaseUrl={api.baseUrl}
         bottomInset={hasPreview ? Math.round(previewHeight) : 0}
         autoFitKey={`${status ?? 'all'}:${category ?? 'all'}:${tag ?? ''}:${folderId ?? ''}:${openNow ? 'open' : 'all'}:${priceFilter ?? 'all'}:${regionFilter ?? 'all'}:${subCategoryFilter ?? 'all'}`}
@@ -1354,7 +1390,7 @@ function HomeScreenView({
         onRegionIdle={rememberBounds}
         onPickPoint={() => { hapticLight('select'); setPickPointMode((current) => !current); }}
         pickingPoint={pickPointMode}
-        controlsBottom={hasPreview ? (previewHeight || 130) + spacing.sm : mapControlsBottom(sheet, 0)}
+        controlsBottom={mapControlsInset}
         onPressBackground={(point) => {
           // 지점 고르기 모드(#7): 다음 탭 좌표로 바로 저장 시트를 연다.
           if (pickPointMode && Number.isFinite(point.latitude) && Number.isFinite(point.longitude)) {
@@ -1374,7 +1410,11 @@ function HomeScreenView({
         }}
       />
 
-      <View style={[styles.topLayer, { paddingTop: insets.top + spacing.sm, left: mapInset, right: mapInset }]} pointerEvents="box-none">
+      <View
+        style={[styles.topLayer, { paddingTop: insets.top + spacing.sm, left: mapInset, right: mapInset }]}
+        pointerEvents="box-none"
+        onLayout={(event) => setTopBarHeight(Math.round(event.nativeEvent.layout.height))}
+      >
         <GlassSurface cornerRadius={radius.md} style={styles.searchGlass}>
           <View style={styles.searchPill}>
             <PressableScale accessibilityRole="button" accessibilityLabel={mapSearching ? '장소 검색 닫기' : '장소 검색 열기'}
@@ -1473,7 +1513,7 @@ function HomeScreenView({
 
       {/* 이 지역 재검색(#6): 지도를 옮긴 뒤 그 영역의 저장 장소를 다시 찾는다. */}
       {(areaCount && areaCount.matched > 0) || bboxFilter ? (
-        <View style={[styles.areaWrap, { bottom: (hasPreview ? previewHeight : 0) + mapControlsBottom(sheet, 0) + 10 }]} pointerEvents="box-none">
+        <View style={[styles.areaWrap, { bottom: areaPillBottom }]} pointerEvents="box-none">
           <PressableScale
             accessibilityRole="button"
             accessibilityLabel={bboxFilter ? '이 지역 필터 해제' : `${areaLabel ?? '이 지역'} 다시 찾기`}
@@ -1580,12 +1620,14 @@ function HomeScreenView({
           expanded ? styles.sheetOpen : null,
           expanded && showMapSearch
             ? {
+                // 시트가 들어가는 컨테이너(탭바·배너 위) 기준으로 잡고, 검색바·칩 아래에서 시작한다.
                 height: searchSheetHeight({
-                  screenHeight, topInset: insets.top, keyboardHeight,
+                  screenHeight, containerHeight: sheetContainerHeight,
+                  topBarHeight, topInset: insets.top, keyboardHeight,
                   short: screenHeight < layout.shortHeight,
                 }),
-                // 키보드가 덮는 만큼 아래를 비워 결과가 가려지지 않게 한다.
-                paddingBottom: keyboardHeight,
+                // 키보드에 실제로 가려지는 만큼만 아래를 비운다(탭바·배너 높이를 이중으로 빼지 않게).
+                paddingBottom: searchKeyboardOverlap,
               }
             : null,
           minimal ? styles.sheetMin : null,
@@ -2226,7 +2268,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   inboxDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.accent },
   feedIcon: { width: touchSize, height: touchSize, alignItems: 'center', justifyContent: 'center' },
   feedSearchWrap: { width: '100%', maxWidth: layout.contentMaxWidth, alignSelf: 'center' },
-  feedSearch: { minHeight: 46, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, borderRadius: radius.lg, backgroundColor: colors.surfaceMuted },
+  // 검색줄: 안쪽 44px 지우기 버튼이 위아래로 너무 빡빡하지 않게 52px 로 둔다(2026-12-09 E-2).
+  feedSearch: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, borderRadius: radius.lg, backgroundColor: colors.surfaceMuted },
   feedHint: { ...typography.small, color: colors.inkSoft },
   feedTileName: { ...typography.body, fontWeight: '600', color: colors.ink },
   savedActions: { width: '100%', maxWidth: layout.contentMaxWidth, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.xs },

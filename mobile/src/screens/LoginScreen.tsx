@@ -256,7 +256,8 @@ export function LoginScreen({
 
   return (
     <View style={[styles.screen, { paddingTop: insets.top + LOGIN_HERO_PADDING_TOP }]}>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView keyboardShouldPersistTaps="handled"
+        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + spacing.xl }]} showsVerticalScrollIndicator={false}>
         {linking && onClose ? (
           <View style={styles.linkHeader}>
             <PressableScale accessibilityRole="button" accessibilityLabel="로그인하지 않고 돌아가기" onPress={onClose} style={styles.closeButton}>

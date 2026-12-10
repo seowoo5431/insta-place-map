@@ -110,7 +110,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     borderColor: colors.line,
     backgroundColor: colors.surface,
   },
-  pin: { position: 'absolute', alignSelf: 'center', top: '50%', marginTop: -30 },
+  // 핀(22px) 을 고리(68px) 정중앙에 둔다. 예전 -30 은 핀이 고리보다 19px 위에 떠 있었다(2026-12-09 E-1).
+  pin: { position: 'absolute', alignSelf: 'center', top: '50%', marginTop: -11 },
   pinHighlight: { transform: [{ scale: 1.15 }] },
   labelChip: {
     position: 'absolute',

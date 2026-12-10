@@ -528,11 +528,13 @@ export function PlaceDetailScreen({
       </View>
 
       <Animated.ScrollView keyboardShouldPersistTaps="handled"
-        contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + 110 }]}
+        contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + spacing.xxl }]}
         onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: true })}
         scrollEventThrottle={16}>
-        {/* 쏙핀식 사진 카드: 큰 사진 위에 이름·카테고리 칩·주소를 얹는다. 사진이 없으면 아이콘 카드. */}
-        <View style={styles.heroCard}>
+        {/* 쏙핀식 사진 카드: 큰 사진 위에 이름·카테고리 칩·주소를 얹는다. 사진이 없으면 아이콘 카드.
+            사진 프레임(VenuePhoto·PlaceCover)이 스스로 둥글게 자르므로, 카드가 사진 출처 줄까지
+            잘라 내지 않도록 여기서는 모서리를 깎지 않는다(2026-12-09 C-1). */}
+        <View>
           {place.address && !place.is_sample ? (
             <VenuePhoto key={JSON.stringify([place.name, place.address])} api={api} placeId={place.id}
               height={PLACE_HERO_HEIGHT} overlay={heroOverlay}
@@ -831,7 +833,6 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   shareButton: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.card },
   headerTitle: { ...typography.title, color: colors.ink, flex: 1, textAlign: 'center' },
   body: { padding: spacing.lg, gap: spacing.md },
-  heroCard: { borderRadius: radius.lg, overflow: 'hidden' },
   // 사진 위 오버레이가 이름을 보여 주므로 헤더 제목은 스크롤하면 생긴다.
   headerTitleWrap: { flex: 1, justifyContent: 'center' },
   sampleFloating: {

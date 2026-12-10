@@ -310,7 +310,8 @@ export function PasteLinkSheet({
               </PressableScale>
             </View>
 
-            {api && initialSearchQuery !== null ? (
+            {/* 하단 '담기' 탭에서도 '링크로 담기 ↔ 직접 검색'을 오갈 수 있게 항상 탭을 보여 준다(A-3). */}
+            {api ? (
               <SegmentedControl
                 options={ADD_PLACE_TABS}
                 value={tab}

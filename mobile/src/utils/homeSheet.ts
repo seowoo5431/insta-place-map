@@ -105,25 +105,60 @@ export function mapControlsBottom(mode: SheetMode, safeBottom: number): number {
 /**
  * 검색 중 시트 높이(px). 키보드가 결과를 가리지 않게 시트를 키보드만큼 올린다(#4).
  *
- * - 시트는 화면 아래에 붙어 있으므로, 키보드가 덮는 만큼 높이를 더해야 보이는 내용이 줄지 않는다.
- * - 화면 위쪽(상태바·헤더)은 남긴다. 아무리 커도 `screenHeight - topInset - 12` 를 넘지 않는다.
+ * - 높이 기준은 **화면(screenHeight)이 아니라 시트가 실제로 들어가는 컨테이너(containerHeight)** 다.
+ *   시트는 화면 끝이 아니라 탭바·광고배너 위에 붙으므로, 화면 기준으로 재면 시트가 제자리보다
+ *   커져 검색창·필터 칩을 덮는다(2026-12-09 A-1).
+ * - 키보드는 시트 컨테이너 **아래**를 먼저 덮는다(탭바·배너 높이만큼). 시트가 실제로 잃는 부분은
+ *   `keyboardHeight - (screenHeight - containerHeight)` (overlap) 뿐이므로 그만큼만 키운다.
+ * - 시트 윗변은 검색바·필터 칩(`topBarHeight`) 아래에서 멈춘다. 넘으면 윗변이 잘리거나 검색창을 덮는다.
  * - 키보드가 없으면 검색 시 기본 높이(짧은 화면 65% / 보통 74%)를 쓴다.
  */
 export function searchSheetHeight({
   screenHeight,
+  containerHeight,
+  topBarHeight = 0,
   topInset = 0,
   keyboardHeight = 0,
   short = false,
 }: {
   screenHeight: number;
+  /** 시트가 들어가는 컨테이너 높이(지도 화면 실측). 없으면 화면 높이로 본 옛 계산. */
+  containerHeight?: number;
+  /** 검색바·필터 칩이 차지하는 위쪽 높이(실측). 0이면 topInset 기준 옛 계산. */
+  topBarHeight?: number;
   topInset?: number;
   keyboardHeight?: number;
   short?: boolean;
 }): number {
-  const height = Number.isFinite(screenHeight) ? Math.max(0, screenHeight) : 0;
+  const screen = Number.isFinite(screenHeight) ? Math.max(0, screenHeight) : 0;
+  const container = Number.isFinite(containerHeight) ? Math.max(0, containerHeight as number) : screen;
+  const bars = Number.isFinite(topBarHeight) ? Math.max(0, topBarHeight) : 0;
   const top = Number.isFinite(topInset) ? Math.max(0, topInset) : 0;
   const keyboard = Number.isFinite(keyboardHeight) ? Math.max(0, keyboardHeight) : 0;
-  const base = Math.round(height * (short ? 0.65 : 0.74));
-  const ceiling = Math.max(0, height - top - 12);
-  return Math.min(ceiling, base + keyboard);
+  const base = Math.round(container * (short ? 0.65 : 0.74));
+  const overlap = Math.max(0, keyboard - Math.max(0, screen - container));
+  // 검색바·필터 칩 아래에서 시작하고, 아래로 8px은 띄운다.
+  const ceiling = Math.max(0, container - (bars > 0 ? bars + 8 : top + 12));
+  return Math.min(ceiling, base + overlap);
+}
+
+/**
+ * 키보드에 실제로 가려지는 시트 높이(px). 시트 아래 `paddingBottom` 으로 쓴다.
+ *
+ * 시트는 화면 아래에 붙지 않고 탭바·광고배너 위에 붙으므로, 키보드가 덮는 만큼을 전부 비우면
+ * 그 사이(탭바·배너 높이)만큼 내용이 이중으로 비어 버린다.
+ */
+export function searchSheetKeyboardOverlap({
+  screenHeight,
+  containerHeight,
+  keyboardHeight = 0,
+}: {
+  screenHeight: number;
+  containerHeight: number;
+  keyboardHeight?: number;
+}): number {
+  const screen = Number.isFinite(screenHeight) ? Math.max(0, screenHeight) : 0;
+  const container = Number.isFinite(containerHeight) ? Math.max(0, containerHeight) : screen;
+  const keyboard = Number.isFinite(keyboardHeight) ? Math.max(0, keyboardHeight) : 0;
+  return Math.max(0, keyboard - Math.max(0, screen - container));
 }

@@ -1,3 +1,26 @@
+# 2026-12-10 인수인계 (UI·검색창 11건 — 시트가 검색창을 덮던 문제 등)
+
+`🔍 땅콩 UI·검색창 전체 점검` 보고(11건)대로 `fdd6395` 위에서 고쳤다. 화면 배치는 실기기 픽셀을
+볼 수 없어, 바뀐 자리를 숫자·구조로 고정하는 회귀 검사를 같이 넣었다(`uiFixRound20261209.test.ts`).
+
+- **A-1(심각)**: 검색 시트가 검색창·필터 칩을 덮던 것. 시트 높이를 화면(844)이 아니라 **시트 컨테이너**
+  (탭바·배너 위 실측 `mapHeight`) 기준으로 잡고, 윗변은 검색바+칩 실측 높이(`topBarHeight`) 아래에서 멈춘다.
+  키보드는 `keyboardHeight - (screenHeight - mapHeight)`(overlap) 만큼만 `paddingBottom`·높이에 더한다
+  — 예전엔 `paddingBottom: keyboardHeight` 라 탭바·배너 높이(193px)만큼을 이중으로 비웠다.
+- **A-2**: 검색 중 손잡이 탭·드래그가 목록을 0px로 접던 것. 검색 모드에서는 `open` 고정(`mapSearchingRef`).
+- **A-3**: 하단 '담기' 탭에서도 '링크로 담기 ↔ 직접 검색' 탭이 항상 보인다(`api` 만 있으면).
+- **B-1**: 펼친 시트가 지도 도구 버튼 3개를 가리던 것 → `showMapControls={!previewExpanded && sheet !== 'open'}`.
+- **B-2**: '이 지역 다시 찾기' 알약이 카드 높이 + 도구 여백을 이중 가산해 떠 있던 것 → 도구 버튼(42px) 위,
+  펼친 시트에서는 시트 윗변(62%) 위로 계산 한 곳(`areaPillBottom`)에서 처리.
+- **B-3**: 전체화면 지도 `wrapper` 의 `borderRadius`/`overflow:'hidden'` 제거(모서리 회색 쐐기). 둥근 카드로
+  쓰는 공유 폴더 화면은 바깥 틀이 자른다.
+- **C-1**: 상세 사진 출처 줄이 카드 둥근 모서리에 물리던 것 → `heroCard` 클리핑 제거(사진 프레임이 스스로 자른다).
+- **C-2**: 상세 하단 `insets.bottom + 110` → `insets.bottom + 32`(고정 하단 바 없음).
+- **D-1**: 로그인 법적 링크가 홈 인디케이터에 붙던 것 → `insets.bottom + 24`.
+- **E-1**: 미니지도 핀 `marginTop: -30` → `-11`(68px 고리 정중앙).
+- **E-2**: 폴더 탭 검색줄 46px → 52px(안쪽 44px 지우기 버튼 위아래 4px).
+- 검증: `npm run typecheck` · `npm test` 693개(신규 11건) · `expo export --platform ios` 통과.
+
 # 2026-12-09 인수인계 (빌드 1200/1201 시작 크래시 — 원인 확정·수정)
 
 서우 님이 1201 진단 빌드의 흰 화면에서 원인을 복사해 보냈다: `Rendered more hooks than during the
