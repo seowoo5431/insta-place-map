@@ -26,7 +26,7 @@ import { useSheetAnimation } from '../hooks/useSheetAnimation';
 import { providerLabel } from '../services/authProviders';
 import { badgesFor, topBadge } from '../utils/badges';
 import { confirmAction } from '../utils/confirmAction';
-import { radius, shadow, spacing, touchSize, typography } from '../theme';
+import { opacity, radius, shadow, spacing, touchSize, typography } from '../theme';
 import { useTheme, useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { THEME_MODE_OPTIONS } from '../services/themePreference';
@@ -597,7 +597,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   stamp: { padding: spacing.lg, gap: spacing.sm },
   stampText: { ...typography.small, color: colors.ink },
   stampTrack: { height: 8, borderRadius: radius.pill, backgroundColor: colors.surfaceMuted, overflow: 'hidden' },
-  stampFill: { height: '100%', backgroundColor: colors.peanutDeep },
+  stampFill: { height: '100%', backgroundColor: colors.accent },
   statsRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: spacing.md },
   stat: { flex: 1, alignItems: 'center', gap: 2 },
   statValue: { ...typography.title, color: colors.ink },
@@ -608,7 +608,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   statsFailedText: { ...typography.micro, color: colors.inkSoft, fontWeight: '400', lineHeight: 16 },
   badgeStrip: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingHorizontal: spacing.lg, paddingBottom: spacing.md },
   badgePill: { backgroundColor: colors.peanutSoft, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },
-  badgePillText: { ...typography.micro, color: colors.peanutDeep, fontWeight: '800' },
+  badgePillText: { ...typography.micro, color: colors.accent, fontWeight: '800' },
   themeRow: { flexDirection: 'row', gap: spacing.sm, paddingHorizontal: spacing.md, paddingBottom: spacing.md },
   themeChoice: {
     flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center',
@@ -664,5 +664,5 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   inlineButtonText: { ...typography.small, color: colors.onPrimary, fontWeight: '700' },
   errorBox: { padding: spacing.md, borderRadius: radius.md, backgroundColor: colors.dangerSoft },
   errorText: { ...typography.small, color: colors.danger, lineHeight: 18 },
-  inactive: { opacity: 0.5 },
+  inactive: { opacity: opacity.disabled },
 });

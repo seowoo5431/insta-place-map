@@ -4,7 +4,7 @@ import { AppText as Text } from './AppText';
 import { Ionicons } from '@expo/vector-icons';
 
 import { PressableScale } from './PressableScale';
-import { radius, spacing, typography } from '../theme';
+import { opacity, radius, spacing, typography } from '../theme';
 import type { ThemeColors } from '../theme/dark';
 import { useThemeColors } from '../hooks/useTheme';
 
@@ -92,5 +92,5 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   content: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   label: { ...typography.subtitle, fontWeight: '700' },
   labelSmall: { fontSize: 13, fontWeight: '700' },
-  inactive: { opacity: 0.45 },
+  inactive: { opacity: opacity.disabled },
 });

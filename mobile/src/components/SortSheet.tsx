@@ -52,10 +52,10 @@ export function SortSheet({ visible, sort, locating = false, locationNote, onSel
               onPress={() => onSelect(option.key)}
               style={[styles.row, on ? styles.rowOn : null]}
             >
-              <Ionicons name={option.icon} size={19} color={on ? colors.accentDark : colors.inkSoft} />
+              <Ionicons name={option.icon} size={19} color={on ? colors.accentIcon : colors.inkSoft} />
               <Text style={[styles.rowText, on ? styles.rowTextOn : null]}>{SORT_LABELS[option.key]}</Text>
               {locating && option.key === 'near' ? <ActivityIndicator size="small" color={colors.accent} /> : null}
-              {on ? <Ionicons name="checkmark" size={19} color={colors.peanutDeep} /> : null}
+              {on ? <Ionicons name="checkmark" size={19} color={colors.accentIcon} /> : null}
             </PressableScale>
           );
         })}
@@ -66,7 +66,7 @@ export function SortSheet({ visible, sort, locating = false, locationNote, onSel
 }
 
 const makeStyles = (colors: ThemeColors) => StyleSheet.create({
-  backdrop: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, backgroundColor: 'rgba(17, 20, 24, 0.28)' },
+  backdrop: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, backgroundColor: colors.overlay },
   sheet: {
     position: 'absolute', left: 0, right: 0, bottom: 0,
     backgroundColor: colors.surface, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl,

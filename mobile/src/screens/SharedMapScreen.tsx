@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, RefreshControl, Alert, FlatList, StyleSheet, TextInput, View } from 'react-native';
+import { ActivityIndicator, RefreshControl, FlatList, StyleSheet, TextInput, View } from 'react-native';
 import { AppText as Text } from '../components/AppText';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -221,11 +221,13 @@ export function SharedMapScreen({ api, slug, viewerKey = null, onClose, onImport
         });
         return;
       }
-      Alert.alert('코멘트', message, [
-        { text: '신고하기', style: 'destructive', onPress: () => void reportComment(item, target) },
-        { text: '이 작성자 코멘트 숨기기', onPress: () => void hideAuthor(target) },
-        { text: '취소', style: 'cancel' },
-      ]);
+      // 카드 호스트가 없을 때(테스트·웹 미리보기)는 시스템 알림창 대신 신고 한 갈래만 확인한다(A-3).
+      confirmAction({
+        title: '코멘트',
+        message,
+        confirmLabel: '신고하기',
+        onConfirm: () => void reportComment(item, target),
+      });
     },
     [hideAuthor, reportComment],
   );

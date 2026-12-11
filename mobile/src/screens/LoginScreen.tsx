@@ -13,7 +13,7 @@ import type { AppleSignInAdapter, GoogleSignInAdapter, OAuthSignInAdapter } from
 import { GOOGLE_UNAVAILABLE_MESSAGE } from '../services/authProviders';
 import { LOGIN_BADGE, LOGIN_HERO_PADDING_TOP, LOGIN_PEANUT_HEIGHT, LOGIN_TAGLINE, SPLASH_TITLE } from '../components/splash/peanutSplashArt';
 import { loginRevealTotalMs, revealWindow } from '../components/splash/splashTiming';
-import { radius, spacing, typography } from '../theme';
+import { opacity, radius, spacing, typography } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 
@@ -513,7 +513,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   googleText: { ...typography.subtitle, fontSize: 16, color: BRAND_ON_LIGHT },
   pressed: { opacity: 0.85 },
-  inactive: { opacity: 0.55 },
+  inactive: { opacity: opacity.disabled },
   errorBox: {
     marginTop: spacing.sm,
     padding: spacing.md,

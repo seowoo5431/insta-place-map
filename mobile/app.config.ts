@@ -123,8 +123,12 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   version: '0.2.0',
   scheme: 'pinmap',
   orientation: 'portrait',
-  // 밝기(#43): 기기 다크 모드를 읽어 지도·시트 팔레트를 바꾼다. 앱 설정에서 자동/밝게/어둡게.
-  userInterfaceStyle: 'automatic',
+  // 밝기(#43): 기본은 **항상 흰 화면**이고, 어둡게/자동은 앱 설정에서 고른다(2026-12-07).
+  // 네이티브 레이어(키보드·알림·스위치)는 ThemeProvider 가 Appearance.setColorScheme 으로 맞춘다.
+  // 여기서 'automatic' 으로 두면 폰 다크 모드일 때 JS 는 흰데 네이티브만 까매졌다(2026-12-11 A-1).
+  userInterfaceStyle: 'light',
+  // 첫 프레임·모달 전환 뒤에 비치는 루트 윈도 바탕도 흰색으로 고정한다(A-2).
+  backgroundColor: '#FFFFFF',
   icon: './assets/icon.png',
   ios: {
     bundleIdentifier: IOS_BUNDLE_ID,

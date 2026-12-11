@@ -3,7 +3,7 @@ import { ActivityIndicator, Animated, Modal, Pressable, StyleSheet, Text, View }
 import { Ionicons } from '@expo/vector-icons';
 
 import { AD_FREE_PRICE_LABEL, STORE_PURCHASE_UNAVAILABLE } from '../services/monetization';
-import { radius, shadow, spacing, typography } from '../theme';
+import { opacity, radius, shadow, spacing, typography } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { LegalLinks } from './LegalLinks';
@@ -89,7 +89,7 @@ export function AdFreeSheet({
       <Animated.View style={[styles.sheet, shadow.floating, sheetStyle]}>
         <View style={styles.handle} {...panHandlers} />
         <View style={styles.badge}>
-          <Ionicons name="sparkles" size={22} color={colors.peanutDeep} />
+          <Ionicons name="sparkles" size={22} color={colors.accentIcon} />
         </View>
         <Text style={styles.title}>평생 광고 제거</Text>
         <Text style={styles.price}>{priceLabel} · 한 번 결제</Text>
@@ -182,7 +182,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   buyText: { ...typography.subtitle, color: colors.onPrimary, fontWeight: '700' },
   pressed: { opacity: 0.85 },
-  disabled: { opacity: 0.6 },
+  disabled: { opacity: opacity.disabled },
   applied: {
     marginTop: spacing.sm,
     flexDirection: 'row',

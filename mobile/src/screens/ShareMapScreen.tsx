@@ -12,7 +12,7 @@ import { useAndroidBack } from '../hooks/useAndroidBack';
 import { ErrorNotice } from '../components/ErrorNotice';
 import { PressableScale } from '../components/PressableScale';
 import { hapticLight } from '../services/haptics';
-import { radius, spacing, typography } from '../theme';
+import { opacity, radius, spacing, typography } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 
@@ -180,7 +180,7 @@ export function ShareMapScreen({ api, meta, onClose, onOpenCollection, onChanged
 
       {notice ? (
         <View style={styles.notice}>
-          <Ionicons name="information-circle" size={14} color={colors.accentDark} />
+          <Ionicons name="information-circle" size={14} color={colors.accentIcon} />
           <Text style={styles.noticeText}>{notice}</Text>
         </View>
       ) : null}
@@ -434,7 +434,10 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     paddingVertical: 12,
     fontSize: 15,
     color: colors.ink,
-    backgroundColor: colors.card,
+    // 카드(#F6F7F9) 안에서 입력칸이 보이도록 한 단계 밝은 면 + 헤어라인을 준다(C-1).
+    backgroundColor: colors.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.lineStrong,
   },
   chipRow: { gap: 6, paddingVertical: 2, paddingRight: spacing.lg },
   chip: {
@@ -466,7 +469,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.primary,
     alignItems: 'center',
   },
-  primaryButtonOff: { opacity: 0.55 },
+  primaryButtonOff: { opacity: opacity.disabled },
   primaryText: { ...typography.subtitle, color: colors.onPrimary, fontWeight: '700' },
   emptyHint: { ...typography.small, color: colors.inkFaint, marginTop: spacing.sm, textAlign: 'center' },
   resultCard: { borderColor: colors.mintSoft, backgroundColor: colors.mintSoft },

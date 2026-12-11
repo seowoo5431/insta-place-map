@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
-import { radius, shadow, spacing, touchSize, typography } from '../theme';
+import { opacity, radius, shadow, spacing, touchSize, typography } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { PressableScale } from './PressableScale';
@@ -92,5 +92,5 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   deleteAction: { backgroundColor: colors.dangerSoft },
   actionText: { ...typography.small, color: colors.ink, fontWeight: '700' },
   deleteText: { color: colors.danger },
-  disabled: { opacity: 0.45 },
+  disabled: { opacity: opacity.disabled },
 });

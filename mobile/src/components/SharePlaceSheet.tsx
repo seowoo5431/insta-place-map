@@ -1,7 +1,6 @@
 import {  useCallback, useEffect, useState, useMemo } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Image,
   Linking,
   Pressable,
@@ -23,6 +22,7 @@ import { loadClipboardWriter } from '../services/clipboardNative';
 import { shareToStory, storyResultMessage } from '../services/shareCard';
 import { remoteShareMessage, shareRemoteImage } from '../services/shareFile';
 import { writeClipboard } from '../utils/clipboard';
+import { confirmAction } from '../utils/confirmAction';
 import { hapticLight } from '../services/haptics';
 import { radius, shadow, spacing, typography } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
@@ -92,28 +92,27 @@ export function SharePlaceSheet({
 
   const revoke = useCallback(() => {
     if (!share) return;
-    Alert.alert('공유 링크를 폐기할까요?', '이 주소로는 더 이상 이 장소를 볼 수 없어요.', [
-      { text: '취소', style: 'cancel' },
-      {
-        text: '폐기',
-        style: 'destructive',
-        onPress: () => {
-          void (async () => {
-            setBusy(true);
-            try {
-              await api.deleteSharedPlace(share.slug);
-              setShare(null);
-              hapticLight('success');
-              onToast?.('공유 링크를 폐기했어요.', 'success');
-            } catch (err) {
-              onToast?.(toUserMessage(err), 'error');
-            } finally {
-              setBusy(false);
-            }
-          })();
-        },
+    // 앱 안 확인 카드로 묻는다 — 시스템 알림창은 폰 다크 모드에서 검게 떠 앱 톤을 깨뜨렸다(A-3).
+    confirmAction({
+      title: '공유 링크를 폐기할까요?',
+      message: '이 주소로는 더 이상 이 장소를 볼 수 없어요.',
+      confirmLabel: '폐기',
+      onConfirm: () => {
+        void (async () => {
+          setBusy(true);
+          try {
+            await api.deleteSharedPlace(share.slug);
+            setShare(null);
+            hapticLight('success');
+            onToast?.('공유 링크를 폐기했어요.', 'success');
+          } catch (err) {
+            onToast?.(toUserMessage(err), 'error');
+          } finally {
+            setBusy(false);
+          }
+        })();
       },
-    ]);
+    });
   }, [api, onToast, share]);
 
   const copy = useCallback(async () => {
@@ -317,7 +316,7 @@ export function SharePlaceSheet({
 
 const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   overlay: { ...StyleSheet.absoluteFill, zIndex: 30, justifyContent: 'flex-end' },
-  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(17,20,24,0.32)' },
+  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: colors.overlay },
   sheet: {
     backgroundColor: colors.bg,
     borderTopLeftRadius: radius.xl,

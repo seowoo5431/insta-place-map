@@ -1267,7 +1267,7 @@ function HomeScreenView({
                   onSelectPlace(place);
                 }}>
                 {selectionMode ? <Ionicons name={picked ? 'checkbox' : 'square-outline'}
-                  size={22} color={picked ? colors.peanutDeep : colors.inkFaint} /> : null}
+                  size={22} color={picked ? colors.accent : colors.inkFaint} /> : null}
                 <PeekPlaceImage place={place} baseUrl={api.baseUrl} />
                 <View style={styles.peekBody}>
                   <Text style={styles.feedTileName} numberOfLines={1}>{place.name}</Text>
@@ -1277,7 +1277,7 @@ function HomeScreenView({
               {!selectionMode && place.has_coords ? (
                 <PressableScale accessibilityRole="button" accessibilityLabel={`${place.name} 지도에서 보기`} style={styles.feedIcon}
                   onPress={() => onShowPlaceOnMap(place)}>
-                  <Ionicons name="location-outline" size={22} color={colors.peanutDeep} />
+                  <Ionicons name="location-outline" size={22} color={colors.accentIcon} />
                 </PressableScale>
               ) : null}
             </View>
@@ -1523,7 +1523,7 @@ function HomeScreenView({
             }}
             style={styles.areaPill}
           >
-            <Ionicons name={bboxFilter ? 'close' : 'refresh'} size={15} color={colors.accentDark} />
+            <Ionicons name={bboxFilter ? 'close' : 'refresh'} size={15} color={colors.accentIcon} />
             <Text style={styles.areaText}>
               {bboxFilter
                 ? `이 지역 ${places.length}곳 보는 중 · 해제`
@@ -1658,12 +1658,12 @@ function HomeScreenView({
           </PressableScale>
           {!showMapSearch ? <View style={styles.sheetActions}>
             <PressableScale accessibilityRole="button" accessibilityLabel="정렬 바꾸기" onPress={() => setSortOpen(true)} style={styles.mapUtility}>
-              <Ionicons name="swap-vertical-outline" size={16} color={sort !== 'recent' ? colors.accentDark : colors.inkFaint} />
+              <Ionicons name="swap-vertical-outline" size={16} color={sort !== 'recent' ? colors.accentIcon : colors.inkFaint} />
               <Text kind="tight" style={[styles.savedUtilityText, sort !== 'recent' && styles.chipTextOn]} numberOfLines={1}>{SORT_LABELS[sort]}</Text>
             </PressableScale>
             <PressableScale accessibilityRole="button" accessibilityState={{ expanded: mapFoldersOpen }}
               onPress={() => { setMapFoldersOpen(!mapFoldersOpen); if (!mapFoldersOpen) changeSheet('open'); }} style={styles.mapUtility}>
-              <Ionicons name="folder-outline" size={16} color={folderId ? colors.accentDark : colors.inkFaint} />
+              <Ionicons name="folder-outline" size={16} color={folderId ? colors.accentIcon : colors.inkFaint} />
               <Text kind="tight" style={[styles.savedUtilityText, folderId && styles.chipTextOn]} numberOfLines={1}>{folders.find((item) => item.id === folderId)?.title ?? '폴더'}</Text>
             </PressableScale>
             <PressableScale accessibilityRole="button" accessibilityLabel="이 주변 저장 장소 보기" onPress={openNearby} style={styles.mapUtility}>
@@ -1692,11 +1692,11 @@ function HomeScreenView({
                 accessibilityLabel={`${item.title}, 장소 ${item.place_count}곳`} onPress={() => chooseMapFolder(item.id)}
                 style={styles.folderRow}>
                 <Ionicons name={item.id ? 'folder-outline' : 'bookmark-outline'}
-                  color={folderColorValue((item as { color?: string | null }).color) ?? colors.peanutDeep} size={20} />
+                  color={folderColorValue((item as { color?: string | null }).color) ?? colors.accent} size={20} />
                 <Text style={styles.folderTitle}>{item.title}</Text>
                 {(item as { role?: string | null }).role === 'editor' ? <Text style={styles.coeditBadge}>함께</Text> : null}
                 <Text style={styles.feedHint}>{item.place_count}곳</Text>
-                {folderId === item.id ? <Ionicons name="checkmark" color={colors.peanutDeep} size={19} /> : null}
+                {folderId === item.id ? <Ionicons name="checkmark" color={colors.accentIcon} size={19} /> : null}
               </PressableScale>
             ))}
             {foldersError ? <Button label="폴더 다시 불러오기" onPress={() => setFoldersRetry((value) => value + 1)} variant="secondary" size="sm" /> : null}
@@ -1741,7 +1741,7 @@ function HomeScreenView({
                           <PressableScale key={`viewed:${item.id}`} accessibilityRole="button" accessibilityLabel={`최근 본 ${item.name}`}
                             onPress={() => openRecentPlace(item)} style={styles.resultRow}>
                             <View style={styles.resultMark}>
-                              <Ionicons name={categoryIcon(item.category)} size={18} color={colors.peanutDeep} />
+                              <Ionicons name={categoryIcon(item.category)} size={18} color={colors.accentIcon} />
                             </View>
                             <View style={styles.resultBody}>
                               <Text style={styles.resultName} numberOfLines={1}>{item.name}</Text>
@@ -1789,7 +1789,7 @@ function HomeScreenView({
                     <Text kind="tight" style={styles.moreMatchesText}>
                       {showAllMatches ? '접기' : `내 지도에서 ${fetched.length - 3}곳 더 보기`}
                     </Text>
-                    <Ionicons name={showAllMatches ? 'chevron-up' : 'chevron-down'} size={14} color={colors.accentDark} />
+                    <Ionicons name={showAllMatches ? 'chevron-up' : 'chevron-down'} size={14} color={colors.accentIcon} />
                   </PressableScale>
                 ) : null}
 
@@ -1805,14 +1805,14 @@ function HomeScreenView({
                         disabled={!searchItemToPayload(item)} onPress={() => openSearchItem(item)} style={styles.resultRow}>
                         <Text style={styles.resultNumber}>{searchResultNumber(index)}</Text>
                         <View style={styles.resultMark}>
-                          <Ionicons name={categoryIcon(category)} color={colors.peanutDeep} size={18} />
+                          <Ionicons name={categoryIcon(category)} color={colors.accentIcon} size={18} />
                         </View>
                         <View style={styles.resultBody}>
                           <Text style={styles.resultName} numberOfLines={1}>{item.name}</Text>
                           <Text style={styles.resultMeta} numberOfLines={1}>{[category, region].filter(Boolean).join(' · ')}</Text>
                         </View>
                         {distance ? <Text style={styles.resultDistance}>{distance}</Text> : null}
-                        <Ionicons name="add-circle" size={22} color={colors.accent} />
+                        <Ionicons name="add-circle" size={22} color={colors.accentIcon} />
                       </PressableScale>
                     );
                   })}
@@ -2021,7 +2021,7 @@ function PreviewHeader({ name, subtitle, expanded, saved, hero, page, onPrev, on
   const heading = <View style={styles.previewBody} accessibilityLiveRegion={onToggle ? 'none' : 'polite'}>
     <View style={styles.previewNameRow}>
       <Text style={styles.previewName} numberOfLines={2}>{name}</Text>
-      {saved ? <Ionicons name="bookmark" size={13} color={colors.peanutDeep} /> : null}
+      {saved ? <Ionicons name="bookmark" size={13} color={colors.accentIcon} /> : null}
     </View>
     {subtitle ? <Text style={styles.previewMeta} numberOfLines={2}>{subtitle}</Text> : null}
   </View>;
@@ -2373,7 +2373,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   sheetTitleWrap: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: touchSize },
   sheetTitle: { ...typography.heading, color: colors.ink },
-  sheetCount: { ...typography.micro, minWidth: 21, textAlign: 'center', color: colors.peanutDeep, backgroundColor: colors.peanutSoft, borderRadius: radius.pill, paddingHorizontal: spacing.xs, paddingVertical: 2 },
+  sheetCount: { ...typography.micro, minWidth: 21, textAlign: 'center', color: colors.accent, backgroundColor: colors.peanutSoft, borderRadius: radius.pill, paddingHorizontal: spacing.xs, paddingVertical: 2 },
   sheetActions: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: spacing.xs },
   mapUtility: { minHeight: touchSize, flexDirection: 'row', alignItems: 'center', gap: spacing.xs, maxWidth: 120, paddingHorizontal: spacing.xs },
   searchSectionTitle: { ...typography.subtitle, color: colors.ink, marginTop: spacing.sm },

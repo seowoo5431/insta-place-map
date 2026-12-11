@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, AppState, BackHandler, Modal, Platform, StyleSheet, View } from 'react-native';
+import { AppState, BackHandler, Modal, Platform, StyleSheet, View } from 'react-native';
 import * as Linking from 'expo-linking';
 import { StatusBar } from 'expo-status-bar';
 import { ShareIntentProvider } from 'expo-share-intent';
@@ -37,7 +37,7 @@ import { LoginScreen } from './src/screens/LoginScreen';
 import { PlaceDetailScreen } from './src/screens/PlaceDetailScreen';
 import { Snackbar, type SnackbarTone } from './src/components/Snackbar';
 import { AppDialog } from './src/components/AppDialog';
-import { registerToastHandler } from './src/services/appFeedback';
+import { registerToastHandler, showToast } from './src/services/appFeedback';
 import { readViewState, writeViewState, type SavedViewState } from './src/services/viewState';
 import { DELETE_UNDO_MS, deleteRestoredNotice, deletedNotice } from './src/utils/userCopy';
 import { ShareConfirmScreen } from './src/screens/ShareConfirmScreen';
@@ -89,7 +89,7 @@ import { preventNativeSplashAutoHide } from './src/services/splashScreen';
 import { clearPhotoCaches } from './src/services/imageCache';
 import { runLegacyCleanupOnce } from './src/services/legacyCleanupNative';
 
-// 네이티브 스플래시(흰 바탕 + 땅콩)를 JS 첫 화면(SplashIntro)이 그려질 때까지 붙잡아 둔다.
+// 네이티브 스플래시(노란 바탕 #FFCF48 + 땅콩)를 JS 첫 화면(SplashIntro)이 그려질 때까지 붙잡아 둔다.
 preventNativeSplashAutoHide();
 
 type Tab = 'home' | 'saved';
@@ -674,7 +674,8 @@ function Root() {
       setLinkLoginOpen(false);
       setAccountOpen(false);
       if (guestId) void migrateGuestPendingShares(guestId, result.session.user.id);
-      Alert.alert('장소를 이어왔어요', linkMessage(result.linked));
+      // 성공 안내는 시스템 알림창 대신 한 줄 스낵바로(A-3).
+      showToast(linkMessage(result.linked), { tone: 'success' });
     },
     [auth, migrateGuestPendingShares],
   );
@@ -1679,7 +1680,7 @@ function TabButton({
       style={styles.tabItem}
     >
       <View style={[styles.tabIcon, on && styles.tabIconOn]}>
-        <Ionicons name={on ? activeIcon : icon} size={21} color={on ? colors.accentDark : colors.inkFaint} />
+        <Ionicons name={on ? activeIcon : icon} size={21} color={on ? colors.accentIcon : colors.inkFaint} />
       </View>
       <Text kind="tight" style={[styles.tabLabel, on ? styles.tabLabelOn : null]}>{label}</Text>
     </PressableScale>

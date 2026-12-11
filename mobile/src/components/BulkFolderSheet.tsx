@@ -89,7 +89,7 @@ export function BulkFolderSheet({ visible, api, placeIds, onClose, onDone }: Bul
                 onPress={() => void add(folder)}
                 style={styles.row}
               >
-                <Ionicons name="folder-outline" size={20} color={folderColorValue(folder.color) ?? colors.peanutDeep} />
+                <Ionicons name="folder-outline" size={20} color={folderColorValue(folder.color) ?? colors.accentIcon} />
                 <Text style={styles.rowTitle} numberOfLines={1}>{folder.title}</Text>
                 <Text style={styles.rowMeta}>{folder.place_count}곳</Text>
                 {busy === folder.id ? <ActivityIndicator size="small" color={colors.accent} /> : null}
@@ -107,7 +107,7 @@ export function BulkFolderSheet({ visible, api, placeIds, onClose, onDone }: Bul
 }
 
 const makeStyles = (colors: ThemeColors) => StyleSheet.create({
-  backdrop: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, backgroundColor: 'rgba(17, 20, 24, 0.28)' },
+  backdrop: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, backgroundColor: colors.overlay },
   sheet: {
     position: 'absolute', left: 0, right: 0, bottom: 0,
     backgroundColor: colors.surface, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl,

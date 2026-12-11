@@ -1,7 +1,6 @@
 import {  useCallback, useEffect, useRef, useState, useMemo } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Animated,
   Linking,
   Platform,
@@ -448,7 +447,7 @@ export function PlaceDetailScreen({
       return;
     }
     if (Platform.OS === 'web') {
-      // 웹 미리보기에는 3버튼 Alert 이 없어 브라우저 확인창으로 같은 뜻을 전한다.
+      // 웹 미리보기에는 3버튼 카드가 없어 확인창으로 같은 뜻을 전한다.
       confirmAction({
         title: '저장하지 않고 나갈까요?',
         message: '저장하지 않은 기록이 사라져요.',
@@ -469,11 +468,15 @@ export function PlaceDetailScreen({
       });
       return;
     }
-    Alert.alert('저장하지 않고 나갈까요?', '저장하지 않은 기록이 사라져요.', [
-      { text: '계속 편집', style: 'cancel' },
-      { text: '저장하고 나가기', onPress: () => void saveAndLeave() },
-      { text: '그냥 나가기', style: 'destructive', onPress: onBack },
-    ]);
+    // 앱 안 선택 카드 호스트가 없을 때(테스트·웹 미리보기)는 시스템 알림창 대신
+    // 저장 쪽 한 갈래만 확인한다 — 기록을 말없이 버리지 않는 것이 목적이다(A-3).
+    confirmAction({
+      title: '저장하지 않고 나갈까요?',
+      message: '저장하지 않은 기록이 사라져요.',
+      confirmLabel: '저장하고 나가기',
+      destructive: false,
+      onConfirm: () => void saveAndLeave(),
+    });
   }, [dirty, onBack, saveAndLeave]);
 
   useAndroidBack(requestBack, active);
@@ -696,7 +699,7 @@ export function PlaceDetailScreen({
                     <Ionicons
                       name={value <= rating ? 'star' : 'star-outline'}
                       size={26}
-                      color={value <= rating ? colors.warn : colors.inkFaint}
+                      color={value <= rating ? colors.accentIcon : colors.inkFaint}
                     />
                   </PressableScale>
                 ))}
@@ -896,7 +899,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   verdictChipOn: { backgroundColor: colors.peanutSoft },
   verdictText: { ...typography.small, color: colors.inkSoft, fontWeight: '600' },
-  verdictTextOn: { color: colors.peanutDeep, fontWeight: '800' },
+  verdictTextOn: { color: colors.accent, fontWeight: '800' },
   visitDateRow: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.sm },
   visitDateField: { flex: 1 },
   sourceSection: { gap: spacing.xs },

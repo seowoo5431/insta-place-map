@@ -6,7 +6,7 @@ import * as Location from 'expo-location';
 import { Ionicons } from '@expo/vector-icons';
 
 import type { MapSymbolTap, Place, PlacePhoto } from '../api/types';
-import { useThemeColors } from '../hooks/useTheme';
+import { useTheme } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { folderColorValue, radius, shadow, spacing, typography } from '../theme';
 import { useMotionSettings } from '../hooks/useMotionSettings';
@@ -168,7 +168,7 @@ function ClusterMarkerInner({ Marker, cluster, colors, onPress }: { Marker: Mark
       onTap={onPress}
     >
       <View collapsable={false} style={styles.clusterSnapshot}>
-        <View style={[styles.cluster, { backgroundColor: colors.primary, borderColor: colors.surface }]}>
+        <View style={[styles.cluster, { backgroundColor: colors.inkSoft, borderColor: colors.surface }]}>
           <Text style={[styles.clusterText, { color: colors.onPrimary }]}>{clusterLabel(cluster.count)}</Text>
         </View>
       </View>
@@ -210,7 +210,7 @@ export function PlaceMap<T extends MapPinPlace>({
   photoBaseUrl = '',
   autoFitKey,
 }: PlaceMapProps<T>) {
-  const colors = useThemeColors();
+  const { colors, scheme } = useTheme();
   const mapRef = useRef<NaverMapViewRef | null>(null);
   const [initialCamera] = useState(rememberedCamera);
   // 동작 줄이기·사용자 토글이 켜져 있으면 지도 이동은 애니메이션 없이 즉시 끝낸다.
@@ -495,6 +495,8 @@ export function PlaceMap<T extends MapPinPlace>({
         style={styles.map}
         initialCamera={initialCamera}
         initialRegion={naverBounds(region)}
+        // 밤 테마에서는 지도 자체도 야간 팔레트로 — 시트·버튼만 검고 지도만 대낮이던 문제(A-5).
+        isNightModeEnabled={scheme === 'dark'}
         mapPadding={{ bottom: bottomInset ?? 0 }}
         onInitialized={() => setMapReady(true)}
         isShowCompass={false}
@@ -574,7 +576,7 @@ export function PlaceMap<T extends MapPinPlace>({
           accessibilityRole="button"
           accessibilityLabel="전체 핀 보기"
           onPress={fitAll}
-          style={[styles.control, { backgroundColor: colors.surface }]}
+          style={[styles.control, { backgroundColor: colors.surface, borderColor: colors.lineStrong }]}
         >
           <Ionicons name="scan-outline" size={19} color={colors.ink} />
         </PressableScale>
@@ -585,8 +587,7 @@ export function PlaceMap<T extends MapPinPlace>({
             accessibilityLabel={pickingPoint ? '지점 고르기 취소' : '지도에서 지점 골라 저장'}
             accessibilityState={{ selected: pickingPoint }}
             onPress={onPickPoint}
-            style={[styles.control, { backgroundColor: pickingPoint ? colors.ink : colors.surface },
-              pickingPoint ? { borderColor: colors.ink } : null]}
+            style={[styles.control, { backgroundColor: pickingPoint ? colors.ink : colors.surface, borderColor: pickingPoint ? colors.ink : colors.lineStrong }]}
           >
             <Ionicons name={pickingPoint ? 'close' : 'pin-outline'} size={19} color={pickingPoint ? colors.onPrimary : colors.ink} />
           </PressableScale>
@@ -596,7 +597,7 @@ export function PlaceMap<T extends MapPinPlace>({
           accessibilityLabel={here ? '내 위치로 이동(지도에 현재 위치 표시 중)' : '내 위치로 이동'}
           accessibilityState={{ busy: locating, selected: Boolean(here) }}
           onPress={() => void goToMe()}
-          style={[styles.control, { backgroundColor: colors.surface }, here ? styles.controlActive : null]}
+          style={[styles.control, { backgroundColor: colors.surface, borderColor: colors.lineStrong }, here ? styles.controlActive : null]}
         >
           {locating ? (
             <ActivityIndicator size="small" color={colors.ink} />
@@ -615,12 +616,14 @@ const styles = StyleSheet.create({
   wrapper: { flex: 1 },
   map: { flex: 1 },
   mapSetupNotice: { position: 'absolute', zIndex: 2, left: spacing.md, right: spacing.md, flexDirection: 'row', gap: 6, padding: spacing.md, borderRadius: radius.md, ...shadow.card },
-  mapSetupText: { ...typography.small, color: '#4E5968', flex: 1, lineHeight: 20 },
+  mapSetupText: { ...typography.small, flex: 1, lineHeight: 20 },
   controls: { position: 'absolute', right: spacing.screen, alignItems: 'flex-end', gap: spacing.sm },
   control: {
     width: 42,
     height: 42,
     borderRadius: 21,
+    // 밝은 지도 위에서 흰 원의 경계가 사라지지 않게 얇은 링을 둘러 둔다(B-6).
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
     ...shadow.card,
@@ -637,7 +640,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     ...shadow.card,
   },
-  noticeText: { ...typography.micro, color: '#4E5968', fontWeight: '400', lineHeight: 16 },
+  noticeText: { ...typography.micro, fontWeight: '400', lineHeight: 16 },
   pinSnapshot: {
     width: 34,
     height: PIN_SNAPSHOT_HEIGHT,
@@ -655,10 +658,10 @@ const styles = StyleSheet.create({
     height: 38,
     paddingHorizontal: 9,
     borderRadius: 19,
-    borderWidth: 2.5,
+    borderWidth: 2,
     alignItems: 'center',
     justifyContent: 'center',
-    ...shadow.floating,
+    ...shadow.card,
   },
   clusterText: { ...typography.small, fontWeight: '800', fontSize: 12 },
 });

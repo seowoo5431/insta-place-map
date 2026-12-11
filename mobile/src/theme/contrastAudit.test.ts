@@ -116,7 +116,7 @@ test('스타일 안의 배경/글자 대비는 낮·밤 모두 WCAG AA(4.5:1)를
 const STRUCTURAL: [string, RegExp, string][] = [
   ['components/Snackbar.tsx', /text:\s*\{[^}]*color:\s*colors\.onPrimary/, '토스트 글자는 반전 바탕(ink) 위에서 onPrimary 를 쓴다'],
   ['components/Snackbar.tsx', /bar:\s*\{[\s\S]{0,400}backgroundColor:\s*colors\.ink/, '토스트 바탕은 ink (밤에는 밝아진다)'],
-  ['screens/ShareMapScreen.tsx', /input:\s*\{[\s\S]{0,400}backgroundColor:\s*colors\.card/, '입력창 바탕은 테마 면(card)'],
+  ['screens/ShareMapScreen.tsx', /input:\s*\{[\s\S]{0,400}backgroundColor:\s*colors\.surface/, '입력창은 카드 위에서 보이도록 surface + 헤어라인'],
   ['screens/SharedMapScreen.tsx', /emptyButtonText:\s*\{[^}]*color:\s*colors\.onPrimary/, 'primary 채움 위 글자는 onPrimary'],
   ['screens/SharedMapScreen.tsx', /ctaText:\s*\{[^}]*color:\s*colors\.onPrimary/, 'coralDark 채움 위 글자는 onPrimary'],
   ['screens/HomeScreen.tsx', /galleryCountText:\s*\{[^}]*color:\s*colors\.onPrimary/, '사진 개수 배지 숫자는 onPrimary'],

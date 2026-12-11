@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from 'react';
+import { createContext, useContext, useMemo, type ReactNode } from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -6,8 +6,8 @@ import type { Place } from '../api/types';
 import { AppText as Text } from './AppText';
 import { PressableScale } from './PressableScale';
 import { categoryIcon } from './PlaceCard';
-import { folderColorValue, radius, spacing, typography } from '../theme';
-import { useThemeColors } from '../hooks/useTheme';
+import { folderColorValue, radius, spacing, typography, withAlpha } from '../theme';
+import { useTheme, useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 
 /**
@@ -30,7 +30,8 @@ export function PhotoScrim({ maxOpacity = 0.78, heightRatio = 0.68, style }: {
   heightRatio?: number;
   style?: StyleProp<ViewStyle>;
 }) {
-  const bands = 14;
+  // 띠를 촘촘히(36개) 겹쳐 줄무늬가 보이지 않게 한다(2026-12-11 C-4).
+  const bands = 36;
   return (
     <View pointerEvents="none"
       style={[scrimStyle.container, { height: `${Math.round(heightRatio * 100)}%` }, style]}>
@@ -46,6 +47,35 @@ export function PhotoScrim({ maxOpacity = 0.78, heightRatio = 0.68, style }: {
   );
 }
 
+/**
+ * 사진이 없는 카드(PlaceCover) 아래쪽에 까는 워시.
+ *
+ * 낮에는 흰색, 밤에는 바탕색으로 아래를 덮어, 그 위에 놓는 **잉크 글자**가 두 테마 모두에서
+ * 읽히게 한다. 사진 위에 쓰는 `PhotoScrim`(검정)과 달리 테마를 따른다(2026-12-11 B-1).
+ */
+export function CoverWash({ maxOpacity = 0.72, heightRatio = 0.86 }: {
+  maxOpacity?: number;
+  heightRatio?: number;
+}) {
+  const { colors } = useTheme();
+  const bands = 28;
+  return (
+    <View pointerEvents="none" style={[scrimStyle.container, { height: `${Math.round(heightRatio * 100)}%` }]}>
+      {Array.from({ length: bands }, (_, index) => {
+        const t = (index + 1) / bands;
+        const opacity = maxOpacity * Math.pow(t, 1.3);
+        return (
+          <View key={index} style={{ flex: 1, backgroundColor: withAlpha(colors.bg, Number(opacity.toFixed(3))) }} />
+        );
+      })}
+    </View>
+  );
+}
+
+/** 오버레이가 얹힌 바탕: 사진(흰 글자) 또는 사진 없는 카드(잉크 글자). */
+type HeroOverlayTone = 'photo' | 'wash';
+const HeroOverlayToneContext = createContext<HeroOverlayTone>('photo');
+
 export interface PlaceHeroOverlayProps {
   name: string;
   category?: string | null;
@@ -58,6 +88,8 @@ export interface PlaceHeroOverlayProps {
   categoryBusy?: boolean;
   /** 지도 시트처럼 좁은 카드용 크기. */
   compact?: boolean;
+  /** 사진 위에서는 white, 사진 없는 카드에서는 잉크 글자. 보통은 PlaceCover 가 정한다. */
+  tone?: HeroOverlayTone;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -71,18 +103,23 @@ export function PlaceHeroOverlay({
   categoryExpanded,
   categoryBusy,
   compact,
+  tone,
   style,
 }: PlaceHeroOverlayProps) {
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
+  const inheritedTone = useContext(HeroOverlayToneContext);
+  const wash = (tone ?? inheritedTone) === 'wash';
+  const inkSoft = wash ? colors.inkSoft : 'rgba(255,255,255,0.86)';
   const chip = (
     <>
-      <Ionicons name={categoryIcon(category)} size={12} color={colors.white} />
-      <Text kind="tight" style={styles.chipText}>{category}</Text>
+      <Ionicons name={categoryIcon(category)} size={12} color={wash ? colors.inkSoft : colors.white} />
+      <Text kind="tight" style={[styles.chipText, wash ? styles.chipTextOnWash : null]}>{category}</Text>
       {categoryBusy ? (
-        <Ionicons name="ellipsis-horizontal" size={11} color={colors.white} />
+        <Ionicons name="ellipsis-horizontal" size={11} color={wash ? colors.inkSoft : colors.white} />
       ) : onPressCategory ? (
-        <Ionicons name={categoryExpanded ? 'chevron-up' : 'chevron-down'} size={11} color="rgba(255,255,255,0.8)" />
+        <Ionicons name={categoryExpanded ? 'chevron-up' : 'chevron-down'} size={11}
+          color={wash ? colors.inkSoft : 'rgba(255,255,255,0.8)'} />
       ) : null}
     </>
   );
@@ -90,8 +127,8 @@ export function PlaceHeroOverlay({
     <View pointerEvents="box-none" style={[styles.overlay, style]}>
       <View style={styles.nameRow}>
         <Text kind="display" numberOfLines={2}
-          style={[styles.name, compact ? styles.nameCompact : null]}>{name}</Text>
-        {saved ? <Ionicons name="bookmark" size={14} color={colors.white} /> : null}
+          style={[styles.name, wash ? styles.nameOnWash : null, compact ? styles.nameCompact : null]}>{name}</Text>
+        {saved ? <Ionicons name="bookmark" size={14} color={inkSoft} /> : null}
       </View>
       {category ? (
         onPressCategory ? (
@@ -101,18 +138,18 @@ export function PlaceHeroOverlay({
             onPress={onPressCategory}
             hitSlop={8}
             style={styles.chipRow}>
-            <View style={styles.chip}>{chip}</View>
+            <View style={[styles.chip, wash ? styles.chipOnWash : null]}>{chip}</View>
           </PressableScale>
         ) : (
           <View style={styles.chipRow}>
-            <View style={styles.chip}>{chip}</View>
+            <View style={[styles.chip, wash ? styles.chipOnWash : null]}>{chip}</View>
           </View>
         )
       ) : null}
       {address ? (
         <View style={styles.addressRow}>
-          <Ionicons name="location" size={12} color="rgba(255,255,255,0.86)" />
-          <Text kind="tight" numberOfLines={1} style={styles.address}>{address}</Text>
+          <Ionicons name="location" size={12} color={inkSoft} />
+          <Text kind="tight" numberOfLines={1} style={[styles.address, wash ? styles.addressOnWash : null]}>{address}</Text>
         </View>
       ) : null}
     </View>
@@ -130,12 +167,13 @@ export function PlaceCover({ place, height, overlay, style }: {
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const folder = folderColorValue(place.folder_color);
   return (
-    <View style={[styles.cover, { height, backgroundColor: folder ? `${folder}26` : colors.surfaceMuted }, style]}>
+    <View style={[styles.cover, { height, backgroundColor: folder ? withAlpha(folder, 0.15) : colors.surfaceMuted }, style]}>
       <View style={styles.coverMark}>
         <Ionicons name={categoryIcon(place.category)} size={46} color={colors.inkFaint} />
       </View>
-      <PhotoScrim maxOpacity={0.62} heightRatio={0.8} />
-      {overlay}
+      {/* 검정 스크림 대신 테마 워시: 연한 바탕 위에서도 잉크 글자가 읽힌다(B-1). */}
+      <CoverWash />
+      <HeroOverlayToneContext.Provider value="wash">{overlay}</HeroOverlayToneContext.Provider>
     </View>
   );
 }
@@ -164,6 +202,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     textShadowRadius: 6,
   },
   nameCompact: { ...typography.title },
+  // 사진 없는 카드: 잉크 글자 + 아래 워시로 밝은 바탕에서도 읽힌다(대비 1.4:1 → 12:1 이상).
+  nameOnWash: { color: colors.ink, textShadowColor: 'transparent', textShadowRadius: 0 },
   chipRow: { flexDirection: 'row', minHeight: 22 },
   chip: {
     flexDirection: 'row',
@@ -177,9 +217,16 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.38)',
     alignSelf: 'flex-start',
   },
+  /** 워시 바탕 위 칩: 반투명 흰 면 + 헤어라인. 밤에는 surface 가 어두워 그대로 읽힌다. */
+  chipOnWash: {
+    backgroundColor: withAlpha(colors.surface, 0.82),
+    borderColor: colors.lineStrong,
+  },
   chipText: { ...typography.micro, color: colors.white, fontWeight: '700' },
+  chipTextOnWash: { color: colors.ink },
   addressRow: { flexDirection: 'row', alignItems: 'center', gap: 3 },
   address: { ...typography.small, color: 'rgba(255,255,255,0.9)', fontWeight: '500', flexShrink: 1 },
+  addressOnWash: { color: colors.inkSoft },
   cover: { borderRadius: radius.lg, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   coverMark: {
     position: 'absolute',

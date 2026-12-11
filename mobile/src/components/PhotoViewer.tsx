@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import { AppText as Text } from './AppText';
 import { Ionicons } from '@expo/vector-icons';
+import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppImage } from './AppImage';
@@ -117,6 +118,8 @@ export function PhotoViewer({ visible, photos, initialIndex = 0, onClose, filePr
   return (
     <Modal visible transparent animationType={animated ? 'fade' : 'none'} statusBarTranslucent onRequestClose={onClose}>
       <View style={styles.root} accessibilityViewIsModal>
+        {/* 검정 배경에서는 상태 표시줄 글자도 밝게 — 기본 테마의 검은 시계·배터리가 사라지던 문제(C-2). */}
+        <StatusBar style="light" />
         <FlatList
           ref={list}
           data={safePhotos}

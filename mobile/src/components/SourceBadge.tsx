@@ -45,7 +45,7 @@ export function SourceBadge({ platform }: { platform: string | null | undefined 
   if (!label) return null;
   return (
     <View style={styles.badge}>
-      <Ionicons name={sourcePlatformIcon(platform)} size={11} color={colors.accentDark} />
+      <Ionicons name={sourcePlatformIcon(platform)} size={11} color={colors.accentIcon} />
       <Text style={styles.text}>{label}</Text>
     </View>
   );
@@ -61,5 +61,5 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     borderRadius: radius.pill,
     backgroundColor: colors.peanutSoft,
   },
-  text: { ...typography.micro, color: colors.peanutDeep, fontWeight: '700' },
+  text: { ...typography.micro, color: colors.accent, fontWeight: '700' },
 });

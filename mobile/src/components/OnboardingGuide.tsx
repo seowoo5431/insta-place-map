@@ -36,7 +36,7 @@ function ShareArt() {
       </View>
       <Ionicons name="arrow-forward" size={15} color={colors.inkFaint} />
       <View style={[styles.artChip, styles.artChipOn]}>
-        <Ionicons name="bookmark" size={18} color={colors.accentDark} />
+        <Ionicons name="bookmark" size={18} color={colors.accentIcon} />
         <Text style={[styles.artChipText, styles.artChipTextOn]}>땅콩</Text>
       </View>
     </View>
@@ -60,7 +60,7 @@ function SaveArt() {
         <View style={[styles.saveBar, styles.saveBarNarrow]} />
       </View>
       <View style={[styles.artChip, styles.artChipOn]}>
-        <Ionicons name="pin" size={15} color={colors.accentDark} />
+        <Ionicons name="pin" size={15} color={colors.accentIcon} />
         <Text style={[styles.artChipText, styles.artChipTextOn]}>지도에 저장</Text>
       </View>
     </View>
@@ -74,13 +74,13 @@ function MapArt() {
   return (
     <View style={styles.mapArt} accessible={false} importantForAccessibility="no-hide-descendants">
       <View style={styles.mapGrid}>
-        <Ionicons name="location" size={20} color={colors.accentDark} style={styles.mapPinA} />
+        <Ionicons name="location" size={20} color={colors.accentIcon} style={styles.mapPinA} />
         <Ionicons name="location" size={16} color={colors.inkFaint} style={styles.mapPinB} />
         <Ionicons name="location" size={16} color={colors.inkFaint} style={styles.mapPinC} />
       </View>
       <View style={styles.folderChips}>
         <View style={[styles.artChip, styles.artChipOn]}>
-          <Ionicons name="folder" size={14} color={colors.accentDark} />
+          <Ionicons name="folder" size={14} color={colors.accentIcon} />
           <Text style={[styles.artChipText, styles.artChipTextOn]}>데이트</Text>
         </View>
         <View style={styles.artChip}>

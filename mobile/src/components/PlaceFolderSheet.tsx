@@ -148,10 +148,10 @@ export function PlaceFolderSheet({ api, place, onClose, onChanged }: Props) {
                 <PressableScale key={folder.id} accessibilityRole="checkbox" accessibilityLabel={folder.title}
                   accessibilityState={{ checked, disabled: busy }} disabled={busy}
                   onPress={() => toggle(folder.id)} style={[styles.row, checked && styles.checkedRow]}>
-                  <Ionicons name="folder-outline" size={20} color={colors.peanutDeep} />
+                  <Ionicons name="folder-outline" size={20} color={colors.accentIcon} />
                   <Text style={styles.folderName}>{folder.title}</Text>
                   <Ionicons name={checked ? 'checkmark-circle' : 'ellipse-outline'} size={21}
-                    color={checked ? colors.peanutDeep : colors.inkSoft} />
+                    color={checked ? colors.accent : colors.inkSoft} />
                 </PressableScale>
               );
             })}

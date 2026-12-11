@@ -147,8 +147,8 @@ test('#43 밝기 설정은 앱·지도·설정에 연결돼 있고, 기기 설�
   assert.match(account, /theme\.setMode/);
   const home = read('screens/HomeScreen.tsx');
   assert.match(home, /makeStyles\(colors\)/);
-  // 기기 다크 모드를 읽을 수 있게 앱 설정이 automatic 이어야 한다.
-  assert.match(readRoot('app.config.ts'), /userInterfaceStyle: 'automatic'/);
+  // 폰 다크 모드와 무관하게 앱 기본은 밝게 — 네이티브(키보드·알림)도 ThemeProvider 가 맞춘다.
+  assert.match(readRoot('app.config.ts'), /userInterfaceStyle: 'light'/);
 });
 
 test('#21 스토리 공유는 카드 이미지를 실제 파일로 붙이고, 안 되면 링크로 물러선다', () => {

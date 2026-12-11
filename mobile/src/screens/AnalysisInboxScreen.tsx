@@ -143,7 +143,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   resultSaved: { backgroundColor: colors.mintSoft },
   resultFailed: { backgroundColor: colors.dangerSoft },
   rowTop: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs, alignItems: 'center' },
-  unreadDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.peanutDeep },
+  unreadDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.accent },
   metadata: { ...typography.micro, color: colors.inkFaint, flexShrink: 1, marginLeft: spacing.xs },
   status: { ...typography.micro, color: colors.accentDark },
   saved: { color: colors.mintDeep },

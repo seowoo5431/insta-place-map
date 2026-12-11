@@ -24,7 +24,7 @@ export const darkColors: ThemeColors = {
   surface: '#12161C',
   /** 카드·입력·섹션 바탕(바탕보다 한 단계 밝게) */
   card: '#1A1F27',
-  /** 눌린 영역·보조 바탕 */
+  /** 카드(#1A1F27)보다 한 단계 가라앉은 눌린 면 */
   surfaceMuted: '#171C23',
   /** 한 단계 더 가라앉은 바탕(빈 상태·강조 블록) */
   surfaceWarm: '#1F242C',
@@ -39,10 +39,11 @@ export const darkColors: ThemeColors = {
   peanut: '#F5A623',
   peanutSoft: '#2B2213',
   onPeanut: '#0E1116',
-  peanutDeep: '#FFC65C',
   accent: '#FFC65C',
   accentSoft: '#2B2213',
   accentDark: '#FFC65C',
+  /** 아이콘·별점 전용 앰버 — 밤에는 더 밝게 올린다(글자에는 쓰지 않는다). */
+  accentIcon: '#FFC65C',
   coral: '#FF7A63',
   coralSoft: '#2C1A17',
   coralDark: '#FFA694',

@@ -117,7 +117,7 @@ function FolderBoardTile({ card, index, baseUrl, aspect, onPress }: {
       <View style={styles.meta}>
         <View style={styles.titleRow}>
           {card.bookmark ? (
-            <Ionicons name="bookmark" size={12} color={colors.peanutDeep} />
+            <Ionicons name="bookmark" size={12} color={colors.accentIcon} />
           ) : (
             <View style={[styles.dot, { backgroundColor: tint }]} />
           )}
@@ -145,12 +145,14 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   trioSide: { flex: 1, gap: 2 },
   trioSmall: { flex: 1, width: '100%', backgroundColor: colors.surfaceMuted },
   placeholder: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  // 사진이 없을 때 폴더 색을 흰색으로 덮어 옅은 색감 블록으로 만든다.
-  placeholderWash: { ...StyleSheet.absoluteFill, backgroundColor: colors.white, opacity: 0.78 },
+  // 사진이 없을 때 폴더 색을 바탕색(낮 흰색·밤 차콜)으로 덮어 옅은 색감 블록으로 만든다.
+  // 흰색을 고정하면 밤 보드에서 타일만 새하얗게 발광했다(A-5).
+  placeholderWash: { ...StyleSheet.absoluteFill, backgroundColor: colors.bg, opacity: 0.78 },
   placeholderEmoji: { fontSize: 34 },
   emojiBadge: {
     position: 'absolute', top: 6, left: 6, width: 24, height: 24, borderRadius: 12,
-    backgroundColor: 'rgba(255, 255, 255, 0.86)', alignItems: 'center', justifyContent: 'center',
+    backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line,
+    alignItems: 'center', justifyContent: 'center',
   },
   emojiBadgeText: { fontSize: 13 },
   meta: { paddingHorizontal: 10, paddingVertical: 8, gap: 2 },

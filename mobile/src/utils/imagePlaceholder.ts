@@ -19,6 +19,21 @@ export const IMAGE_PLACEHOLDER_TINTS = [
   '#EEECFB',
 ] as const;
 
+/**
+ * 밤 자리표시자 색. 어두운 카드 면 계열이라 사진이 뜨기 전 밝은 블록이 번쩍이지 않는다.
+ * (2026-12-11 A-5 — 실제 사진 자리에는 `AppImage` 가 테마에 맞는 쪽을 고른다.)
+ */
+export const DARK_IMAGE_PLACEHOLDER_TINTS = [
+  '#1A1F27',
+  '#171C23',
+  '#2B2213',
+  '#12261F',
+  '#2C1A17',
+  '#1E1B33',
+] as const;
+
+export type PlaceholderScheme = 'light' | 'dark';
+
 /** 도착 전 자리표시자에서 사진으로 넘어가는 시간(ms). */
 export const IMAGE_FADE_MS = 180;
 
@@ -31,10 +46,11 @@ export function stableHash(seed: string): number {
   return Math.abs(hash);
 }
 
-/** 사진·장소 id 로 자리표시자 색을 고른다. 없으면 기본 회색. */
-export function placeholderTint(seed: string | null | undefined): string {
-  if (!seed) return IMAGE_PLACEHOLDER_TINTS[0];
-  return IMAGE_PLACEHOLDER_TINTS[stableHash(seed) % IMAGE_PLACEHOLDER_TINTS.length] as string;
+/** 사진·장소 id 로 자리표시자 색을 고른다. 없으면 그 테마의 기본 색. */
+export function placeholderTint(seed: string | null | undefined, scheme: PlaceholderScheme = 'light'): string {
+  const tints: readonly string[] = scheme === 'dark' ? DARK_IMAGE_PLACEHOLDER_TINTS : IMAGE_PLACEHOLDER_TINTS;
+  if (!seed) return tints[0] as string;
+  return tints[stableHash(seed) % tints.length] as string;
 }
 
 /** 모션 설정에 따른 페이드 시간. 꺼져 있으면 0(바로 나타난다). */

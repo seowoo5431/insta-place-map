@@ -43,7 +43,7 @@ test('theme: 글자 대비가 WCAG AA를 넘는다', () => {
     ['작은 안내 글자(라이트그레이 면)', colors.inkFaint, colors.card],
     ['강조 글자', colors.accent, colors.surface],
     ['강조 글자(라이트그레이 면)', colors.accent, colors.card],
-    ['강조 글자(연한 앰버 바탕)', colors.peanutDeep, colors.peanutSoft],
+    ['강조 글자(연한 앰버 바탕)', colors.accent, colors.peanutSoft],
     ['주 행동 버튼 글자', colors.onPrimary, colors.primary],
     ['주 행동 버튼 글자(흰 바탕 대비)', colors.primary, colors.surface],
     ['채움 버튼 글자', colors.onPeanut, colors.peanut],

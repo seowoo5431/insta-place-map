@@ -5,7 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import type { AiQuota } from '../api/types';
 import { formatResetAt, quotaLimitTitle, quotaSummary, rewardButtonLabel, REWARDED_UNAVAILABLE_MESSAGE } from '../services/aiQuota';
 import { AD_FREE_PRICE_LABEL } from '../services/monetization';
-import { radius, shadow, spacing, typography } from '../theme';
+import { opacity, radius, shadow, spacing, typography } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { PressableScale } from './PressableScale';
@@ -62,7 +62,7 @@ export function AiQuotaSheet({
       <Animated.View style={[styles.sheet, shadow.floating, sheetStyle]}>
         <View style={styles.handle} {...panHandlers} />
         <View style={styles.badge}>
-          <Ionicons name="sparkles" size={22} color={colors.accent} />
+          <Ionicons name="sparkles" size={22} color={colors.accentIcon} />
         </View>
         <Text style={styles.title}>{quotaLimitTitle(quota)}</Text>
         <Text style={styles.body}>{quotaSummary(quota)}</Text>
@@ -160,7 +160,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     justifyContent: 'center',
   },
   buyText: { ...typography.subtitle, color: colors.mintDeep, fontWeight: '700' },
-  disabled: { opacity: 0.6 },
+  disabled: { opacity: opacity.disabled },
   notice: { ...typography.small, color: colors.danger, textAlign: 'center' },
   footnote: { ...typography.micro, color: colors.inkFaint, textAlign: 'center', fontWeight: '400' },
   cancel: { alignItems: 'center', paddingVertical: spacing.sm },

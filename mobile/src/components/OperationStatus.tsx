@@ -21,7 +21,7 @@ export interface OperationStatusProps {
  * 진행 중에는 표식이 **계속 움직인다**(스피너). 표식과 제목 옆에 스피너를 두 번 두지 않는다.
  */
 function phaseIcon(phase: Exclude<OperationPhase, 'working' | 'saving'>, colors: ThemeColors): { name: keyof typeof Ionicons.glyphMap; color: string } {
-  if (phase === 'ready') return { name: 'eye-outline', color: colors.accent };
+  if (phase === 'ready') return { name: 'eye-outline', color: colors.accentIcon };
   if (phase === 'saved') return { name: 'checkmark', color: colors.mintDeep };
   if (phase === 'error') return { name: 'alert-circle-outline', color: colors.danger };
   return { name: 'link-outline', color: colors.inkSoft };

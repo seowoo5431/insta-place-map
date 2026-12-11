@@ -347,7 +347,7 @@ export function PasteLinkSheet({
                   disabled={pasteBusy}
                   style={styles.pasteLink}
                 >
-                  <Ionicons name="clipboard-outline" size={14} color={colors.accent} />
+                  <Ionicons name="clipboard-outline" size={14} color={colors.accentIcon} />
                   <Text style={styles.pasteLinkText}>붙여넣기</Text>
                 </Pressable>
               </View>
@@ -427,7 +427,7 @@ export function PasteLinkSheet({
                 </FadeView>
               ) : (
                 <PressableScale accessibilityRole="button" onPress={() => setCaptionOpen(true)} style={styles.captionToggle}>
-                  <Ionicons name="add" size={16} color={colors.accent} />
+                  <Ionicons name="add" size={16} color={colors.accentIcon} />
                   <Text style={styles.captionToggleText}>캡션도 넣기</Text>
                 </PressableScale>
               )}

@@ -52,7 +52,7 @@ test('#43 야간 글자 대비가 WCAG AA를 넘는다', () => {
     ['작은 안내(카드)', darkColors.inkFaint, darkColors.card],
     ['작은 안내(눌린 면)', darkColors.inkFaint, darkColors.surfaceMuted],
     ['강조 글자', darkColors.accentDark, darkColors.surface],
-    ['강조 글자(연한 앰버)', darkColors.peanutDeep, darkColors.peanutSoft],
+    ['강조 글자(연한 앰버)', darkColors.accent, darkColors.peanutSoft],
     ['주 행동 버튼 글자', darkColors.onPrimary, darkColors.primary],
     ['채움 버튼 글자', darkColors.onPeanut, darkColors.peanut],
     ['성공 글자', darkColors.mintDeep, darkColors.mintSoft],

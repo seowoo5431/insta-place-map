@@ -216,5 +216,5 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   cardTitle: { flex: 1, gap: spacing.xs },
   photo: { width: 44, height: 44, borderRadius: radius.md },
   footer: { padding: spacing.screen, gap: spacing.sm, borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.surfaceMuted },
-  saved: { ...typography.small, color: colors.peanutDeep, fontWeight: '700' },
+  saved: { ...typography.small, color: colors.accent, fontWeight: '700' },
 });

@@ -34,7 +34,7 @@ const ICON: Record<SnackbarTone, keyof typeof Ionicons.glyphMap> = {
 function iconColor(tone: SnackbarTone, colors: ThemeColors): string {
   if (tone === 'success') return colors.mintDeep;
   if (tone === 'error') return colors.danger;
-  return colors.peanutDeep;
+  return colors.accent;
 }
 
 /**
@@ -72,7 +72,7 @@ export function Snackbar({
             hitSlop={8}
             style={styles.action}
           >
-            <Text style={[styles.actionText, scheme === 'dark' ? { color: colors.peanutDeep } : null]}>{actionLabel}</Text>
+            <Text style={[styles.actionText, scheme === 'dark' ? { color: colors.accent } : null]}>{actionLabel}</Text>
           </PressableScale>
         ) : null}
       </FadeView>

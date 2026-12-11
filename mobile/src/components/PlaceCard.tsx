@@ -99,13 +99,13 @@ export function PlaceCard({ place, onPress, baseUrl = '' }: PlaceCardProps) {
       {distance ? (
         <View style={styles.trailing} accessibilityLabel={`거리 ${distance}`}>
           <View style={styles.distance}>
-            <Ionicons name="navigate" size={10} color={colors.peanutDeep} />
+            <Ionicons name="navigate" size={10} color={colors.accentIcon} />
             <Text kind="tight" style={styles.distanceText}>{distance}</Text>
           </View>
         </View>
       ) : place.rating > 0 ? (
         <View style={styles.trailing} accessibilityLabel={`별점 ${place.rating}`}>
-          <Ionicons name="star" size={12} color={colors.warn} />
+          <Ionicons name="star" size={12} color={colors.accentIcon} />
           <Text kind="tight" style={styles.ratingText}>{place.rating}</Text>
         </View>
       ) : null}
@@ -150,7 +150,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   meta: { ...typography.small, color: colors.inkSoft },
   address: { ...typography.small, fontSize: 12, lineHeight: 17, color: colors.inkFaint, fontWeight: '400' },
-  menuMatch: { ...typography.micro, color: colors.peanutDeep, fontWeight: '800' },
+  menuMatch: { ...typography.micro, color: colors.accent, fontWeight: '800' },
   memo: { ...typography.small, fontSize: 12, lineHeight: 17, color: colors.inkSoft, fontWeight: '400' },
   trailing: { alignItems: 'center', justifyContent: 'center', gap: 2 },
   distance: {
@@ -162,6 +162,6 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     borderRadius: radius.pill,
     backgroundColor: colors.peanutSoft,
   },
-  distanceText: { ...typography.micro, color: colors.peanutDeep, fontWeight: '700' },
+  distanceText: { ...typography.micro, color: colors.accent, fontWeight: '700' },
   ratingText: { ...typography.micro, color: colors.inkSoft },
 });

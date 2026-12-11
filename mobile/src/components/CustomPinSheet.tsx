@@ -148,7 +148,7 @@ export function CustomPinSheet({ visible, api, point, hint, onClose, onSaved }: 
 }
 
 const makeStyles = (colors: ThemeColors) => StyleSheet.create({
-  backdrop: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, backgroundColor: 'rgba(17, 20, 24, 0.28)' },
+  backdrop: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, backgroundColor: colors.overlay },
   keyboard: { flex: 1, justifyContent: 'flex-end' },
   sheet: {
     backgroundColor: colors.surface,

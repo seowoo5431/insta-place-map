@@ -252,7 +252,7 @@ export function PlaceSearchPanel({ api, onCommitted, onClose, disabled = false, 
                 {busy ? (
                   <ActivityIndicator size="small" color={colors.accent} />
                 ) : (
-                  <Ionicons name="add-circle" size={22} color={colors.accent} />
+                  <Ionicons name="add-circle" size={22} color={colors.accentIcon} />
                 )}
               </PressableScale>
             );

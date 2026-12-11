@@ -64,7 +64,7 @@ export function NearbySavedSheet({
 
         {error ? (
           <PressableScale accessibilityRole="button" onPress={onRetry} style={styles.retry}>
-            <Ionicons name="refresh" size={16} color={colors.accentDark} />
+            <Ionicons name="refresh" size={16} color={colors.accentIcon} />
             <Text style={styles.retryText}>다시 찾기</Text>
           </PressableScale>
         ) : null}
@@ -83,7 +83,7 @@ export function NearbySavedSheet({
               style={styles.row}
             >
               <View style={styles.mark}>
-                <Ionicons name="location-outline" size={18} color={colors.peanutDeep} />
+                <Ionicons name="location-outline" size={18} color={colors.accentIcon} />
               </View>
               <View style={styles.rowBody}>
                 <Text style={styles.rowName} numberOfLines={1}>{place.name}</Text>
@@ -105,7 +105,7 @@ export function NearbySavedSheet({
 }
 
 const makeStyles = (colors: ThemeColors) => StyleSheet.create({
-  backdrop: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, backgroundColor: 'rgba(17, 20, 24, 0.28)' },
+  backdrop: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, backgroundColor: colors.overlay },
   sheet: {
     position: 'absolute', left: 0, right: 0, bottom: 0,
     backgroundColor: colors.surface, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl,

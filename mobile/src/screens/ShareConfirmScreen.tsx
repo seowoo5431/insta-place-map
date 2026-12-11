@@ -1098,23 +1098,26 @@ export function ShareConfirmScreen({
         {showDraftHero ? (
           <View style={styles.shareHero}>
             {draftPhoto ? (
-              <AppImage uri={draftPhoto} style={styles.shareHeroPhoto} contentFit="cover"
-                tintSeed={state.extract?.draft.source_url ?? draftPhoto}
-                accessibilityLabel={`${values.name} 사진`}
-                fallback={<View style={styles.shareHeroFallback}>
-                  <Ionicons name="image-outline" size={40} color={colors.inkFaint} />
-                </View>} />
+              <>
+                <AppImage uri={draftPhoto} style={styles.shareHeroPhoto} contentFit="cover"
+                  tintSeed={state.extract?.draft.source_url ?? draftPhoto}
+                  accessibilityLabel={`${values.name} 사진`}
+                  fallback={<View style={styles.shareHeroFallback}>
+                    <Ionicons name="image-outline" size={40} color={colors.inkFaint} />
+                  </View>} />
+                <PhotoScrim />
+                {draftOverlay}
+              </>
             ) : (
-              <PlaceCover place={{ category: values.category }} style={StyleSheet.absoluteFill} />
+              // 사진이 없으면 사진 없는 카드(잉크 글자) 톤으로 — 검정 스크림 위 흰 글자가 사라지지 않게.
+              <PlaceCover place={{ category: values.category }} style={StyleSheet.absoluteFill} overlay={draftOverlay} />
             )}
-            <PhotoScrim />
-            {draftOverlay}
           </View>
         ) : null}
 
         {!compactReview && !failedLookup && !savedPlace && state.stage !== 'extracting' ? <View style={styles.card}>
           <View style={styles.sourceRow}>
-            <Ionicons name={sourcePlatformIcon(platform)} size={16} color={colors.accent} />
+            <Ionicons name={sourcePlatformIcon(platform)} size={16} color={colors.accentIcon} />
             <Text style={styles.sourceText} numberOfLines={2}>
               {sourceText}
             </Text>
@@ -1181,7 +1184,7 @@ export function ShareConfirmScreen({
                     }}
                     style={[styles.multiRow, on ? styles.multiRowOn : null]}>
                     <Ionicons name={on ? 'checkbox' : 'square-outline'} size={21}
-                      color={on ? colors.peanutDeep : colors.inkFaint} />
+                      color={on ? colors.accent : colors.inkFaint} />
                     <View style={styles.multiText}>
                       <Text style={styles.multiName} numberOfLines={1}>{item.draft.name}</Text>
                       <Text style={styles.multiMeta} numberOfLines={1}>
@@ -1259,7 +1262,7 @@ export function ShareConfirmScreen({
                   </View>
                   {on ? (
                     <Pop trigger={`${selectedOptionKey}`} animated={candidateFeedback.animated}>
-                      <Ionicons name="checkmark-circle" size={20} color={colors.peanutDeep} />
+                      <Ionicons name="checkmark-circle" size={20} color={colors.accentIcon} />
                     </Pop>
                   ) : null}
                 </PressableScale>
@@ -1293,7 +1296,7 @@ export function ShareConfirmScreen({
                 </View>
                 {option.key === selectedOptionKey ? (
                   <Pop trigger={option.key} animated={candidateFeedback.animated}>
-                    <Ionicons name="checkmark-circle" size={20} color={colors.peanutDeep} />
+                    <Ionicons name="checkmark-circle" size={20} color={colors.accentIcon} />
                   </Pop>
                 ) : null}
               </PressableScale>
@@ -1847,7 +1850,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   folderChipOn: { backgroundColor: colors.peanutSoft },
   folderChipText: { ...typography.small, color: colors.inkSoft, fontWeight: '600', flexShrink: 1 },
-  folderChipTextOn: { color: colors.peanutDeep, fontWeight: '800' },
+  folderChipTextOn: { color: colors.accent, fontWeight: '800' },
   folderDot: { width: 8, height: 8, borderRadius: 4 },
   multiTrigger: { gap: spacing.xs },
   multiRow: {
@@ -1978,7 +1981,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   milestoneBadge: {
     ...typography.micro,
-    color: colors.peanutDeep,
+    color: colors.accent,
     fontWeight: '800',
     backgroundColor: colors.card,
     paddingHorizontal: 8,
@@ -1986,7 +1989,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     borderRadius: radius.pill,
     overflow: 'hidden',
   },
-  milestoneText: { ...typography.small, color: colors.peanutDeep, fontWeight: '700', flex: 1, minWidth: 160 },
+  milestoneText: { ...typography.small, color: colors.accent, fontWeight: '700', flex: 1, minWidth: 160 },
   quickTags: { gap: spacing.sm, paddingTop: spacing.xs },
   quickTitle: { ...typography.small, color: colors.inkSoft, fontWeight: '600' },
   quickRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
@@ -1996,7 +1999,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   quickChipOn: { backgroundColor: colors.peanutSoft, borderColor: colors.peanut },
   quickChipText: { ...typography.micro, color: colors.inkSoft, fontWeight: '700' },
-  quickChipTextOn: { color: colors.peanutDeep },
+  quickChipTextOn: { color: colors.accent },
   footer: {
     width: '100%', maxWidth: layout.contentMaxWidth, alignSelf: 'center',
     paddingTop: spacing.md,

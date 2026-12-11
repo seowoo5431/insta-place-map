@@ -4,8 +4,9 @@
  * 원칙
  * - 바탕은 순백(#FFFFFF), 카드·입력·섹션은 쿨 라이트그레이(#F6F7F9). 색을 얹지 않고
  *   여백과 글자 계층으로 나눈다(무채색 85% + 포인트 15%).
- * - 포인트는 앰버(#F59E0B) 한 색. 글자·아이콘으로 쓸 때는 진한 허니(#9E5F00)를 써서
- *   흰 바탕에서도 읽히게 한다(앰버 원색 위 흰 글자는 대비가 낮아 쓰지 않는다).
+ * - 포인트는 앰버 한 색이지만, 쓰는 자리에 따라 역할을 나눈다(2026-12-11 색감 점검 B-3).
+ *   · 글자: 진한 허니(#9E5F00) — 흰 바탕에서 읽혀야 한다(앰버 원색 위 흰 글자는 쓰지 않는다).
+ *   · 아이콘·별점: 앰버 원색(#F5A623) — 글자가 아니라 형태라 브랜드 노랑을 그대로 보여 준다.
  * - 채움 버튼은 딥 차콜(#191F28) + 흰 글자. 앰버는 배지·선택 상태·캐릭터에만 좁게 쓴다.
  * - 테두리는 남용하지 않는다. 카드는 테두리 없이 #F6F7F9 면으로, 구분선이 꼭 필요할 때만
  *   1px #ECEEF2 헤어라인을 쓴다.
@@ -17,6 +18,7 @@
 export const palette = {
   white: '#FFFFFF',
   mist: '#F6F7F9',
+  mistSoft: '#EFF1F4',
   mistDeep: '#F2F4F6',
   hairline: '#ECEEF2',
   hairlineStrong: '#E5E8EB',
@@ -24,6 +26,8 @@ export const palette = {
   slate: '#4E5968',
   slateLight: '#626C7A',
   peanut: '#F59E0B',
+  /** 아이콘·별점 전용 앰버(글자에는 쓰지 않는다). */
+  amberIcon: '#F5A623',
   peanutSoft: '#FFF7E6',
   honey: '#9E5F00',
   honeyDeep: '#7A4A00',
@@ -39,7 +43,8 @@ export const palette = {
   roseSoft: '#FDECEA',
   grape: '#5A4BC7',
   grapeSoft: '#EEECFB',
-  overlay: 'rgba(25, 31, 40, 0.32)',
+  /** 시트·대화상자 뒤 딤. 화면마다 다른 농도를 쓰지 않고 이 값 하나를 쓴다. */
+  overlay: 'rgba(17, 20, 24, 0.32)',
 } as const;
 
 /**
@@ -53,8 +58,8 @@ export const colors = {
   surface: palette.white,
   /** 카드·입력·섹션 바탕(쿨 라이트그레이) */
   card: palette.mist,
-  /** 눌린 영역·보조 바탕 */
-  surfaceMuted: palette.mist,
+  /** 눌린 영역·보조 바탕 — 카드(#F6F7F9)보다 한 단계 가라앉아 계층이 보인다. */
+  surfaceMuted: palette.mistSoft,
   /** 한 단계 더 가라앉은 바탕(빈 상태·강조 블록) */
   surfaceWarm: palette.mistDeep,
   ink: palette.ink,
@@ -71,21 +76,24 @@ export const colors = {
   peanutSoft: palette.peanutSoft,
   /** 앰버 위에 얹는 글자 */
   onPeanut: palette.ink,
-  /** 밝은 바탕 위 작은 강조 글자(진한 허니) */
-  peanutDeep: palette.honey,
-  /** 강조 아이콘·작은 글자 */
+  /** 밝은 바탕 위 작은 강조 글자(진한 허니). 글자에는 이것만 쓴다. */
   accent: palette.honey,
   accentSoft: palette.peanutSoft,
+  /** 눌린·더 진한 강조 글자 */
   accentDark: palette.honeyDeep,
+  /** 아이콘·별점·글리프 전용 앰버. 글자색으로 쓰지 않는다. */
+  accentIcon: palette.amberIcon,
   /** 코랄: 점·핀·작은 장식. 글자로는 coralDark 만 쓴다. */
   coral: palette.coral,
   coralSoft: palette.coralSoft,
   coralDark: palette.coralDeep,
+  /** 성공: 면은 mintSoft, 아이콘은 mint, 글자는 mintDeep. */
   mint: palette.mint,
   mintSoft: palette.mintSoft,
   mintDeep: palette.mintDeep,
   warn: palette.amber,
   warnSoft: palette.amberSoft,
+  /** 오류: 글자·아이콘은 danger, 연한 바탕은 dangerSoft. */
   danger: palette.rose,
   dangerSoft: palette.roseSoft,
   grape: palette.grape,
@@ -188,24 +196,25 @@ export const characterSize = {
 } as const;
 
 /**
- * 흰 바탕 위에서도 경계가 보이는 카드 한 벌.
- *
- * 순백 바탕에 흰 카드(#FFF on #FFF)를 얹으면 경계가 사라진다. 그래서 카드는
- * 쿨그레이 면(#F6F7F9) + 1px 헤어라인 테두리 + 아주 얕은 그림자를 함께 쓴다.
- * 모서리는 카드 기본값(radius.lg)을 따르고, 줄 모양이면 `outline` 만 얹는다.
+ * 비활성·눌린 상태의 투명도. 화면마다 0.4~0.6 으로 달랐던 값을 한 곳으로 모은다(2026-12-11 C-3).
+ * - `disabled`: 누를 수 없는 버튼·칩.
+ * - `pressed`: 누르는 동안만 잠깐.
  */
-export const surfaces = {
-  raised: {
-    backgroundColor: colors.card,
-    borderWidth: 1,
-    borderColor: colors.line,
-    borderRadius: radius.lg,
-    ...shadow.card,
-  },
-  /** 면 없이 테두리만으로 나눌 때(목록 구획). */
-  outline: {
-    borderWidth: 1,
-    borderColor: colors.lineStrong,
-    borderRadius: radius.lg,
-  },
+export const opacity = {
+  disabled: 0.45,
+  pressed: 0.6,
 } as const;
+
+/**
+ * `#RRGGBB` + 알파(0~1) → `rgba(r, g, b, a)`.
+ * 테마 바탕색을 그라데이션 띠·반투명 면으로 쓸 때 화면마다 hex 를 다시 쓰지 않게 한다.
+ * 잘못된 값은 그대로 돌려준다(화면이 깨지기보다 색이 진해지는 편이 낫다).
+ */
+export function withAlpha(hex: string, alpha: number): string {
+  const match = /^#([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!match || !match[1]) return hex;
+  const raw = match[1];
+  const [r, g, b] = [0, 2, 4].map((offset) => Number.parseInt(raw.slice(offset, offset + 2), 16));
+  const value = Math.min(1, Math.max(0, alpha));
+  return `rgba(${r}, ${g}, ${b}, ${Number(value.toFixed(3))})`;
+}

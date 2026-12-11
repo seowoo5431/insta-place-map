@@ -53,7 +53,7 @@ export function ErrorNotice({
           hitSlop={8}
           style={styles.retry}
         >
-          <Ionicons name="refresh" size={14} color={colors.accentDark} />
+          <Ionicons name="refresh" size={14} color={colors.accentIcon} />
           <Text style={styles.retryText}>{retryLabel}</Text>
         </PressableScale>
       ) : null}

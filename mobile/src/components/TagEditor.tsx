@@ -3,7 +3,7 @@ import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import { PressableScale } from './PressableScale';
-import { radius, spacing, touchSize, typography } from '../theme';
+import { opacity, radius, spacing, touchSize, typography } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { MAX_TAGS, normalizeTag, suggestTags } from '../utils/tags';
@@ -58,7 +58,7 @@ export function TagEditor({ vocabulary, selected, onChange, hint, max = MAX_TAGS
             style={styles.chipOn}
           >
             <Text style={styles.chipOnText}>{tag}</Text>
-            <Ionicons name="close" size={12} color={colors.peanutDeep} />
+            <Ionicons name="close" size={12} color={colors.accentIcon} />
           </PressableScale>
         ))}
         {selected.length === 0 ? <Text style={styles.emptyText}>아직 고른 태그가 없어요</Text> : null}
@@ -124,7 +124,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     borderRadius: radius.pill,
     backgroundColor: colors.peanutSoft,
   },
-  chipOnText: { ...typography.small, color: colors.peanutDeep, fontWeight: '700' },
+  chipOnText: { ...typography.small, color: colors.accent, fontWeight: '700' },
   inputRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   input: {
     flex: 1,
@@ -143,7 +143,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  addButtonOff: { opacity: 0.4 },
+  addButtonOff: { opacity: opacity.disabled },
   hint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
   suggestRow: { gap: 6, paddingRight: spacing.md },
   chip: {
@@ -154,6 +154,6 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     minHeight: touchSize - 8,
     justifyContent: 'center',
   },
-  chipOff: { opacity: 0.4 },
+  chipOff: { opacity: opacity.disabled },
   chipText: { ...typography.small, color: colors.inkSoft, fontWeight: '600' },
 });

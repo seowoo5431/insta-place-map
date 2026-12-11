@@ -74,7 +74,7 @@ export function SourcePostCard({
           <Ionicons
             name={target.icon as keyof typeof Ionicons.glyphMap}
             size={compact ? 16 : 19}
-            color={colors.accentDark}
+            color={colors.accentIcon}
           />
         </View>
         <View style={styles.texts}>

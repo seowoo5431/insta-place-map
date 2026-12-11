@@ -106,7 +106,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     padding: spacing.lg,
-    backgroundColor: 'rgba(17, 20, 24, 0.34)',
+    backgroundColor: colors.overlay,
   },
   card: {
     width: '100%',

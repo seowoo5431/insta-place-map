@@ -33,7 +33,7 @@ export function AISummaryCard({ summary, onSaveAsNote, noteSaved = false, style 
     <View style={[styles.card, style]}>
       <View style={styles.head}>
         <View style={styles.badge}>
-          <Ionicons name="sparkles" size={12} color={colors.peanutDeep} />
+          <Ionicons name="sparkles" size={12} color={colors.accentIcon} />
           <Text style={styles.badgeText}>{AI_SUMMARY_LABEL}</Text>
         </View>
         {onSaveAsNote ? (
@@ -96,7 +96,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     borderRadius: radius.pill,
     backgroundColor: colors.peanutSoft,
   },
-  badgeText: { ...typography.micro, color: colors.peanutDeep, fontWeight: '700' },
+  badgeText: { ...typography.micro, color: colors.accent, fontWeight: '700' },
   noteButton: {
     flexDirection: 'row',
     alignItems: 'center',
