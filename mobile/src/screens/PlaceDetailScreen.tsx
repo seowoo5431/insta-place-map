@@ -11,6 +11,7 @@ import {
 import { AppText as Text } from '../components/AppText';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { Image } from 'expo-image';
 
 import type { ApiClient } from '../api/client';
 import { toUserMessage } from '../api/client';
@@ -33,7 +34,8 @@ import { TagEditor } from '../components/TagEditor';
 import { radius, spacing, typography } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
-import { formatPrice, pricedVenueMenus } from '../utils/shareInput';
+import { formatPrice } from '../utils/shareInput';
+import { venueMenuRows } from '../utils/venueMenu';
 import { naverPlaceLink, openRouteLink, routeLinksFor } from '../utils/mapLinks';
 import { openWithRouteProvider, rememberRouteProvider, type RouteProvider } from '../services/routePreference';
 import { PhotoPickError, loadExpoImagePicker, pickPlacePhoto } from '../services/photoPicker';
@@ -140,7 +142,7 @@ export function PlaceDetailScreen({
       visitVerdict !== (place.visit_verdict ?? null) || visitDate !== visitDateText(place.visited_at)));
   const venueMenu = useVenueMenu(api, place, undefined, active);
   const food = ['맛집', '카페', '술집'].includes(place.category);
-  const menus = pricedVenueMenus(venueMenu?.menus ?? place.menus);
+  const menus = venueMenuRows(venueMenu?.menus ?? place.menus);
   // 서버가 준 길찾기 링크를 우선 쓰고, 없으면 좌표·이름으로 만든다(랭킹 카드 등).
   const routeLinks = place.route_links ?? routeLinksFor(place);
 
@@ -539,7 +541,7 @@ export function PlaceDetailScreen({
             잘라 내지 않도록 여기서는 모서리를 깎지 않는다(2026-12-09 C-1). */}
         <View>
           {place.address && !place.is_sample ? (
-            <VenuePhoto key={JSON.stringify([place.name, place.address])} api={api} placeId={place.id}
+            <VenuePhoto key={JSON.stringify([place.name, place.address])} api={api} placeId={place.id} gallery
               height={PLACE_HERO_HEIGHT} overlay={heroOverlay}
               fallback={<PlaceCover place={place} height={PLACE_HERO_HEIGHT} overlay={heroOverlay} />} />
           ) : (
@@ -643,8 +645,19 @@ export function PlaceDetailScreen({
             <Text accessibilityRole="header" style={styles.sectionTitle}>{venueMenu || place.menu_source ? '메뉴' : '저장된 메뉴'}</Text>
             {menus.map((menu, index) => (
               <View key={`${menu.name}-${index}`} style={styles.menuRow}>
-                <Text style={styles.menuName}>{menu.name}</Text>
-                <Text style={styles.menuPrice}>{formatPrice(menu.price)}</Text>
+                {menu.image ? (
+                  <Image source={{ uri: menu.image }} style={styles.menuThumb} contentFit="cover"
+                    cachePolicy="memory-disk" accessibilityIgnoresInvertColors />
+                ) : null}
+                <View style={styles.menuText}>
+                  <View style={styles.menuLine}>
+                    <Text style={styles.menuName}>{menu.name}</Text>
+                    <Text style={styles.menuPrice}>{formatPrice(menu.price)}</Text>
+                  </View>
+                  {menu.description ? (
+                    <Text style={styles.menuDescription} numberOfLines={2}>{menu.description}</Text>
+                  ) : null}
+                </View>
               </View>
             ))}
           </View>
@@ -921,9 +934,13 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   statusTextOn: { color: colors.mint },
   error: { ...typography.micro, color: colors.danger },
   savedFeedback: { ...typography.small, color: colors.mintDeep },
-  menuRow: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.sm },
+  menuRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
+  menuLine: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.sm },
+  menuText: { flex: 1, gap: 2 },
+  menuThumb: { width: 44, height: 44, borderRadius: radius.sm, backgroundColor: colors.surfaceMuted },
   menuName: { ...typography.body, color: colors.ink, flex: 1 },
   menuPrice: { ...typography.small, color: colors.inkSoft },
+  menuDescription: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
   coord: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
   routeRow: { flexDirection: 'row', gap: spacing.sm },
   routeSlot: { flex: 1 },

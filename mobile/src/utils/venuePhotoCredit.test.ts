@@ -55,6 +55,14 @@ test('프로토콜 없는 구글 주소는 https 로 맞추고, https 가 아니
   assert.equal(venuePhotoHttpsUrl('  '), null);
 });
 
+test('네이버 사진은 제공처를 한 번만 쓰고 가게 상세로 연결한다', () => {
+  const naver = { provider: 'naver' as const, display_name: '네이버 플레이스', photo_uri: 'https://m.place.naver.com/restaurant/16054749/home' };
+  assert.equal(venuePhotoCreditText(naver), '사진: 네이버 플레이스');
+  assert.equal(venuePhotoLink(naver), 'https://m.place.naver.com/restaurant/16054749/home');
+  assert.equal(venuePhotoCreditLabel(naver), '사진 출처 네이버 플레이스, 네이버 플레이스에서 보기');
+  assert.equal(venuePhotoCreditText({ provider: 'naver' }), '사진: 네이버 플레이스');
+});
+
 test('화면 읽기 설명은 링크가 있을 때만 사진 보기를 붙인다', () => {
   assert.equal(
     venuePhotoCreditLabel({ display_name: '작성자', photo_uri: 'https://maps.google.com/?cid=1' }),

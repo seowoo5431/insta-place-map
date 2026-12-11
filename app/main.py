@@ -7,8 +7,10 @@ import base64
 import binascii
 import contextlib
 import hashlib
+import json
 import logging
 import os
+import threading
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -88,6 +90,7 @@ from .services import (
     map_links,
     menu_search,
     multi_place,
+    naver_place,
     nearby_events,
     party_match,
     photo_thumbs,
@@ -1055,6 +1058,7 @@ RATE_LIMIT_PER_BUCKET = {
     "venue_menu": 30,
     "venue_hours": 30,
     "venue_hours_batch": 20,
+    "venue_naver": 30,
     "multi_extract": 5,
     # 사용자가 준 링크를 서버가 대신 여는 경로(SSRF·자원 고갈 방지, 2차 보안 점검 C1).
     "place_extract": 10,
@@ -1074,6 +1078,7 @@ RATE_LIMIT_LABELS = {
     "venue_menu": "메뉴 조회",
     "venue_hours": "영업시간 조회",
     "venue_hours_batch": "영업시간 조회",
+    "venue_naver": "가게 정보 조회",
     "multi_extract": "여러 장소 찾기",
     "place_extract": "링크 분석",
     "analysis_job": "링크 분석",
@@ -1439,7 +1444,70 @@ def refresh_place_source_photo(place_id: str, ctx: Annotated[auth.AuthContext, D
     return {"source_photo_url": photo}
 
 
-def _venue_photo_path(place: dict[str, Any], owner_id: str | None = None) -> str | None:
+# --------------------------------------------------------------------------- #
+# 가게 자료(사진·메뉴·영업시간): 네이버 플레이스 → Google Places → 공공데이터 순서
+# --------------------------------------------------------------------------- #
+# 네이버는 가게 한 곳의 사진·메뉴·영업시간을 한 응답에 주지만 요청을 반복하면 429로 막는다.
+# 그래서 **가게를 처음 열 때 한 번만** 받고 구역별로 DB에 담는다(사진·메뉴 14일, 영업시간 1일).
+# 상세 화면은 사진·메뉴·영업시간을 동시에 부른다. 세 요청이 각자 네이버를 부르면 같은 가게를
+# 3번 조회하고 429 위험만 커진다. 한 가게는 한 번만 받도록 잠그고, 기다린 요청은 캐시를 다시 읽는다.
+_NAVER_RESOLVE_LOCK = threading.Lock()
+
+
+def _naver_venue(place: dict[str, Any], owner_id: str | None = None) -> dict[str, dict[str, Any]] | None:
+    """저장한 가게의 네이버 자료. 캐시에 있으면 제공처를 부르지 않는다."""
+    if not naver_place.enabled() or place.get("is_sample"):
+        return None
+    keys = {section: db.venue_cache_key(place, section) for section in db.VENUE_CACHE_SECTIONS}
+
+    def fresh() -> dict[str, dict[str, Any]]:
+        found: dict[str, dict[str, Any]] = {}
+        for section, key in keys.items():
+            row = db.venue_cache_get(key, db.VENUE_CACHE_TTL_SECONDS[section])
+            if row and row.get("payload"):
+                try:
+                    found[section] = json.loads(row["payload"])
+                except ValueError:
+                    continue
+        return found
+
+    cached = fresh()
+    if len(cached) == len(keys):
+        return cached
+    if db.venue_cache_cooling_down(keys["photos"]):
+        return cached or None
+    with _NAVER_RESOLVE_LOCK:
+        # 기다리는 동안 다른 요청이 받아 담았을 수 있다.
+        cached = fresh()
+        if len(cached) == len(keys):
+            return cached
+        if db.venue_cache_cooling_down(keys["photos"]):
+            return cached or None
+        _rate_limit("venue_naver", owner_id=owner_id)
+        venue = naver_place.resolve(place)
+    if venue is None:
+        reason = naver_place.last_reason()
+        for key in keys.values():
+            db.venue_cache_fail(key, "naver", reason)
+        return cached or None
+    place_id = str(venue.get("place_id") or "")
+    for section, key in keys.items():
+        payload = venue.get(section)
+        if not payload:
+            continue
+        text = json.dumps(payload, ensure_ascii=False)
+        db.venue_cache_put(key, "naver", place_id, text)
+        # 예전 앱이 쓰는 사진 프록시(`/venue-photos/naver-{id}/image`)가 장소 키 없이 찾도록
+        # 네이버 id로도 사진 한 줄을 남긴다.
+        if section == "photos" and place_id:
+            alias = f"naver:{place_id}:photos"
+            if alias != key:
+                db.venue_cache_put(alias, "naver", place_id, text)
+    return {section: value for section, value in venue.items() if section in keys and value} or None
+
+
+def _google_photo_path(place: dict[str, Any], owner_id: str | None = None) -> str | None:
+    """Google Places 사진 1장 경로(현행 유지). 키가 없거나 실패하면 None."""
     google_key = venue_photos.lookup_key()
     address = (place.get("address") or "").strip()
     if not google_key or not address or place.get("is_sample"):
@@ -1451,6 +1519,87 @@ def _venue_photo_path(place: dict[str, Any], owner_id: str | None = None) -> str
     return venue_photos.photo_path(google_id) if google_id else None
 
 
+def _naver_photo_path(place: dict[str, Any], owner_id: str | None = None) -> str | None:
+    """네이버 사진 1장을 예전 `/venue-photo` 경로로. 사진이 없으면 None."""
+    photos = (_naver_venue(place, owner_id) or {}).get("photos") or {}
+    place_id = photos.get("place_id")
+    if not photos.get("items") or not isinstance(place_id, str) or not place_id.isdigit():
+        return None
+    return venue_photos.photo_path(f"naver-{place_id}")
+
+
+def _naver_photo_url(naver_id: str) -> str | None:
+    """네이버 장소 사진 첫 장(썸네일) 주소. DB 캐시 → 상세 1회."""
+    if not naver_id.isdigit():
+        return None
+    key = f"naver:{naver_id}:photos"
+    row = db.venue_cache_get(key, db.VENUE_CACHE_TTL_SECONDS["photos"])
+    if row and row.get("payload"):
+        try:
+            payload = json.loads(row["payload"])
+        except ValueError:
+            payload = None
+        items = payload.get("items") if isinstance(payload, dict) else None
+        if isinstance(items, list) and items and isinstance(items[0], dict):
+            return items[0].get("url")
+    if not naver_place.enabled():
+        return None
+    venue = naver_place.detail(naver_id)
+    photos = (venue or {}).get("photos") or {}
+    if photos.get("items"):
+        db.venue_cache_put(key, "naver", naver_id, json.dumps(photos, ensure_ascii=False))
+        return photos["items"][0].get("url")
+    return None
+
+
+def _venue_photo_path(place: dict[str, Any], owner_id: str | None = None) -> str | None:
+    """매장 사진 1장 경로. 네이버 우선, 없으면 Google Places."""
+    if not (place.get("address") or "").strip() or place.get("is_sample"):
+        return None
+    return _naver_photo_path(place, owner_id) or _google_photo_path(place, owner_id)
+
+
+def _venue_photos(place: dict[str, Any], owner_id: str | None = None) -> dict[str, Any] | None:
+    """사진 여러 장(최대 6). 네이버는 썸네일 주소를 그대로 주고, 구글은 서명 경로 1장만 준다."""
+    photos = (_naver_venue(place, owner_id) or {}).get("photos") or {}
+    items = [item for item in photos.get("items") or [] if isinstance(item, dict) and item.get("url")]
+    if items:
+        return {
+            "photos": [
+                {key: item[key] for key in ("url", "width", "height") if item.get(key) is not None}
+                for item in items
+            ],
+            "total": photos.get("total"),
+            "source": "naver_place",
+            "attribution": {
+                "provider": "naver",
+                "display_name": "네이버 플레이스",
+                "photo_uri": photos.get("source_url"),
+            },
+        }
+    path = _google_photo_path(place, owner_id)
+    if not path:
+        return None
+    return {
+        "photos": [{"url": path}],
+        "total": 1,
+        "source": "google_places",
+        "attribution": {"provider": "google"},
+    }
+
+
+@app.get("/api/places/{place_id}/venue-photos")
+def get_venue_photos(
+    place_id: str, ctx: Annotated[auth.AuthContext, Depends(auth_context)], response: Response,
+) -> dict[str, Any]:
+    """상세 사진 갤러리(최대 6장). 네이버 → Google. 없으면 `null` — 앱은 기존 사진 자리를 쓴다."""
+    place = db.get_place(place_id, owner_id=ctx.owner_id)
+    if not place:
+        raise api_error(404, "not_found", "저장된 장소를 찾을 수 없습니다.")
+    response.headers["Cache-Control"] = "private, no-store"
+    return {"venue_photos": _venue_photos(place, ctx.owner_id)}
+
+
 @app.get("/api/places/{place_id}/venue-photo")
 def get_venue_photo(place_id: str, ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, str | None]:
     place = db.get_place(place_id, owner_id=ctx.owner_id)
@@ -1460,6 +1609,26 @@ def get_venue_photo(place_id: str, ctx: Annotated[auth.AuthContext, Depends(auth
 
 
 def _live_venue_menu(place: dict[str, Any], owner_id: str | None = None) -> dict[str, Any] | None:
+    """저장한 가게의 '살아 있는' 메뉴: 네이버 플레이스 → 헤이유미.
+
+    착한가격업소(공공데이터) 메뉴는 `place_view`가 장소 자체(`menus`)에 먼저 붙인다. 여기서는
+    그 뒤에 붙일 수 있는, 실시간으로 확인한 메뉴만 다룬다(앱은 있으면 이것을 먼저 보여 준다).
+    """
+    if venue_menus.can_lookup_live_menu(place):
+        menus = (_naver_venue(place, owner_id) or {}).get("menus") or {}
+        items = [item for item in menus.get("items") or [] if isinstance(item, dict) and item.get("price")]
+        if items:
+            return {
+                "menus": [
+                    {key: item[key] for key in ("name", "price", "price_text", "description", "image") if item.get(key) is not None}
+                    for item in items
+                ],
+                "menu_source": {
+                    "label": "네이버 플레이스",
+                    "url": menus.get("source_url") or "",
+                    "as_of": naver_place.menu_as_of(menus.get("updated_at")),
+                },
+            }
     key = venue_menus.heyyumi_key()
     if not key or not venue_menus.can_lookup_live_menu(place):
         return None
@@ -1493,6 +1662,10 @@ def get_opening_hours(
     if not place:
         raise api_error(404, "not_found", "저장된 장소를 찾을 수 없습니다.")
     response.headers["Cache-Control"] = "private, no-store"
+    # 네이버가 브레이크타임·라스트오더·정기휴무까지 주므로 먼저 본다. 없으면 Google.
+    naver = naver_place.opening_hours((_naver_venue(place, ctx.owner_id) or {}).get("hours"), fetched_at=db.timestamp())
+    if naver:
+        return {"opening_hours": naver}
     key = venue_hours.lookup_key()
     if not key:
         return {"opening_hours": None}
@@ -1560,11 +1733,15 @@ def render_venue_photo_image(token: str, w: str | None = Query(default=None, max
     - 실패하면 404 — 앱은 기존 웹뷰 표시로 한 번 더 시도한다.
     """
     provider_id = venue_photos.verified_photo_place_id(token)
-    key = venue_photos.lookup_key()
-    if not provider_id or not key:
-        raise api_error(404, "not_found", "매장 사진을 찾을 수 없습니다.")
     width = photo_thumbs.parse_width(w) or 800
-    image = venue_photos.photo_image(provider_id, key, width)
+    if provider_id and provider_id.startswith("naver-"):
+        # 네이버 사진은 640px 썸네일을 그대로 프록시한다(원본 2.3MB → 70KB).
+        url = _naver_photo_url(provider_id.removeprefix("naver-"))
+        image = naver_place.thumbnail_image(url, width) if url else None
+    elif provider_id and venue_photos.lookup_key():
+        image = venue_photos.photo_image(provider_id, venue_photos.lookup_key(), width)
+    else:
+        image = None
     if image is None:
         raise api_error(404, "not_found", "매장 사진을 찾을 수 없습니다.")
     data, mime = image

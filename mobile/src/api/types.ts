@@ -30,6 +30,12 @@ export type SourcePlatform =
 export interface MenuItem {
   name: string;
   price: number | null;
+  /** 가게가 쓴 메뉴 설명(네이버 플레이스). 없으면 없다. */
+  description?: string | null;
+  /** 메뉴 사진(640px 썸네일 주소). */
+  image?: string | null;
+  /** 가격 표기 원문("2,600원"). 가격이 숫자로 읽히지 않을 때만 이것으로 보여 준다. */
+  price_text?: string | null;
 }
 
 export interface PriceRange {
@@ -90,12 +96,29 @@ export interface PlacePhoto {
  * 사진을 누르면 열 주소는 `photo_uri` 하나뿐이며, 없을 때 작성자 프로필로 대신 열지 않는다.
  */
 export interface VenuePhotoAttribution {
-  /** 사진을 올린 사람 이름. 제공처가 주지 않으면 없을 수 있다. */
+  /** 사진 제공처. 없으면 예전 응답이라 Google로 본다. */
+  provider?: 'google' | 'naver';
+  /** 사진을 올린 사람 이름. 제공처가 주지 않으면 없을 수 있다(네이버는 "네이버 플레이스"). */
   display_name?: string;
   /** 작성자의 구글 지도 프로필 주소 — 사진 링크가 아니다. */
   author_uri?: string;
-  /** 그 사진을 구글 지도에서 보는 주소 — 실제 사진 링크. */
+  /** 그 사진을 제공처에서 보는 주소 — 실제 링크. 네이버는 가게 상세 페이지다. */
   photo_uri?: string;
+}
+
+/** 상세 갤러리 사진 한 장. `url`이 `/`로 시작하면 서버 경로다(API 주소를 앞에 붙인다). */
+export interface VenuePhotoItem {
+  url: string;
+  width?: number;
+  height?: number;
+}
+
+/** 매장 사진 갤러리(최대 6장). 네이버 → 구글 순서로 서버가 고른다. */
+export interface VenuePhotos {
+  photos: VenuePhotoItem[];
+  total: number | null;
+  source: 'naver_place' | 'google_places';
+  attribution: VenuePhotoAttribution;
 }
 
 /** AI 핵심 요약의 불릿 한 줄. `key`는 menu·mood·tip. */
@@ -198,7 +221,7 @@ export interface OpeningHoursPeriod {
 export type BusinessStatus = 'OPERATIONAL' | 'CLOSED_TEMPORARILY' | 'CLOSED_PERMANENTLY';
 
 export interface OpeningHours {
-  source: 'google_places';
+  source: 'google_places' | 'naver_place';
   fetched_at: string;
   business_status: BusinessStatus | null;
   /** 조회 시점 제공처 판단(앱은 periods로 직접 계산하고 이 값은 보조로 쓴다). */

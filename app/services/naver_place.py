@@ -1,0 +1,628 @@
+"""네이버 플레이스에서 가게 사진·메뉴·영업시간을 읽는다.
+
+상세 화면은 원래 Google Places 사진 1장과 착한가격업소·헤이유미 메뉴만 보여 줬다. 구글에
+사진·메뉴가 없는 동네 가게는 사진 자리가 비고 메뉴가 없었다. 네이버 플레이스 모바일 페이지는
+가게 한 곳의 **사진(가게 공식 + 방문자)·메뉴(가격·설명·메뉴 사진)·영업시간(브레이크타임·
+라스트오더·정기휴무)** 을 한 번의 응답(HTML 안 `window.__APOLLO_STATE__`)에 담고 있다
+(2026-12-12 실측: 가게 10곳 10/10 성공).
+
+운영 규칙 — 이 모듈은 요청을 아주 적게 내는 쪽으로 짜여 있다:
+- 요청은 **사용자가 저장한 가게를 처음 열 때 한 번**만 나간다. 결과는 DB(`venue_cache`)에
+  14일(영업시간 1일) 담고, 그 뒤로는 캐시만 읽는다.
+- 429를 받으면 프로세스 전체가 10분간 요청을 멈춘다(같은 IP로 더 두드리지 않는다).
+- 로그에는 결과(reason)만 남긴다. 가게 이름·주소·사진 주소는 남기지 않는다.
+
+주의: 네이버는 `m.place.naver.com/robots.txt`에서 자동 수집을 전면 금지하고, 브라우저가 아닌
+요청은 429로 돌려준다. 이 경로를 쓰기로 한 것은 서우 님의 결정(2026-12-12, "전부 적용")이며,
+막히면 앱은 조용히 지금까지의 Google 경로로 돌아간다.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+import time
+import unicodedata
+from datetime import date
+from typing import Any
+from urllib.parse import quote, urlsplit
+
+import httpx
+
+from ..http_retry import get_with_retry
+from .geo import distance_meters
+from .venue_photos import same_venue_name, venue_address_key
+
+MOBILE_UA = (
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 "
+    "(KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+)
+SEARCH_URL = "https://m.place.naver.com/place/list"
+DETAIL_URL = "https://m.place.naver.com/{place_type}/{place_id}/home"
+TIMEOUT_SECONDS = 4.0
+RETRY_ATTEMPTS = 2  # 첫 시도 + 1회. 429는 `http_retry` 정책대로 다시 보내지 않는다.
+BLOCK_COOLDOWN_SECONDS = 10 * 60
+PHOTO_LIMIT = 6
+THUMBNAIL_URL = "https://search.pstatic.net/common/?src={src}&type=f640_480"
+IMAGE_MAX_WIDTH = 1200
+IMAGE_CACHE_TTL_SECONDS = 24 * 60 * 60
+IMAGE_CACHE_MAX_ITEMS = 48
+_IMAGE_CACHE_MAX_BYTES = 12 * 1024 * 1024
+_HEADERS = {
+    "User-Agent": MOBILE_UA,
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "ko-KR,ko;q=0.9",
+    "Referer": "https://m.place.naver.com/",
+}
+# 사진 원본은 모두 네이버 이미지 서버에 있다. 다른 호스트가 오면 사진으로 쓰지 않는다.
+_PHOTO_HOSTS = {
+    "ldb-phinf.pstatic.net",
+    "pup-review-phinf.pstatic.net",
+    "blogfiles.pstatic.net",
+    "phinf.pstatic.net",
+    "clip-service-phinf.pstatic.net",
+    "search.pstatic.net",
+}
+_NAVER_SOURCE = re.compile(r"place\.naver\.com/(?:restaurant|place|cafe|bar|hairshop|attraction|accommodation)/(\d{4,})")
+_ROAD_ADDRESS = re.compile(r"^(.+?\s[가-힣A-Za-z0-9·.\-]+(?:로|길)\s*\d{1,5}(?:-\d{1,5})?)")
+_DAY_INDEX = {"일": 0, "월": 1, "화": 2, "수": 3, "목": 4, "금": 5, "토": 6}
+_DAY_FULL = ("일요일", "월요일", "화요일", "수요일", "목요일", "금요일", "토요일")
+_PRICE = re.compile(r"[0-9]{1,3}(?:,[0-9]{3})*|[0-9]{1,7}", flags=re.ASCII)
+_LOG = logging.getLogger("uvicorn.error.naver_place")
+
+_blocked_until = 0.0
+_last_reason = "disabled"
+_image_cache: dict[tuple[str, int], tuple[float, bytes, str]] = {}
+_image_cache_bytes = 0
+
+
+def enabled() -> bool:
+    """네이버 경로를 쓸지. 오프라인(테스트)이나 끄기 설정이면 요청을 내지 않는다."""
+    if os.environ.get("GEOCODE_PROVIDER") == "offline":
+        return False
+    return os.environ.get("NAVER_PLACE_ENABLED", "1").strip().lower() not in {"0", "false", "off", "no"}
+
+
+def last_reason() -> str:
+    """마지막 실패 이유(캐시의 `fail_reason`·로그용). 가게 이름은 담지 않는다."""
+    return _last_reason
+
+
+def blocked() -> bool:
+    return time.monotonic() < _blocked_until
+
+
+def reset_block() -> None:
+    """테스트·운영 점검용: 429로 멈춘 상태를 푼다."""
+    global _blocked_until
+    _blocked_until = 0.0
+
+
+def _compact(text: str) -> str:
+    return re.sub(r"\s+", "", unicodedata.normalize("NFKC", text)).casefold()
+
+
+def _clean(text: object, limit: int = 400) -> str | None:
+    if not isinstance(text, str):
+        return None
+    value = " ".join(text.split())
+    return value[:limit] if value else None
+
+
+def _number(value: object) -> float | int | None:
+    if type(value) in {int, float}:
+        return value
+    if isinstance(value, str):
+        try:
+            return float(value.replace(",", ""))
+        except ValueError:
+            return None
+    return None
+
+
+def _positive_int(value: object) -> int | None:
+    number = _number(value)
+    if number is None or number <= 0:
+        return None
+    return int(number)
+
+
+def _minute(value: object) -> int | None:
+    """`"11:30"` → 자정 기준 분(690). `"24:00"`은 1440."""
+    if not isinstance(value, str):
+        return None
+    match = re.fullmatch(r"(\d{1,2}):(\d{2})", value.strip())
+    if not match:
+        return None
+    hour, minute = int(match[1]), int(match[2])
+    if not 0 <= hour <= 24 or not 0 <= minute <= 59 or (hour == 24 and minute):
+        return None
+    return hour * 60 + minute
+
+
+def _clock(minute: int | None) -> str:
+    if minute is None:
+        return ""
+    return f"{minute // 60:02d}:{minute % 60:02d}"
+
+
+def _price(text: object) -> int | None:
+    """`"9,200원"` → 9200. `"시가"`·`"변동"`처럼 숫자가 없으면 None."""
+    if not isinstance(text, str):
+        return None
+    value = unicodedata.normalize("NFKC", text).strip().removesuffix("원").strip()
+    if not _PRICE.fullmatch(value):
+        return None
+    price = int(value.replace(",", ""))
+    return price if 0 < price <= 1_000_000 else None
+
+
+def thumbnail(url: object) -> str | None:
+    """네이버 사진 원본 → `search.pstatic.net` 640px 썸네일(원본 2.3MB → 70KB).
+
+    원본은 Referer 없이도 열리지만 크다. 썸네일 주소는 네이버 이미지 서버 호스트일 때만 만든다.
+    """
+    if not isinstance(url, str):
+        return None
+    target = url.strip()
+    parts = urlsplit(target)
+    if parts.scheme != "https" or (parts.hostname or "") not in _PHOTO_HOSTS:
+        return None
+    # 이미 썸네일 주소면 그대로 쓴다(두 번 감싸면 깨진 주소가 된다).
+    if parts.hostname == "search.pstatic.net":
+        return target if "src=" in (parts.query or "") else None
+    return THUMBNAIL_URL.format(src=quote(target, safe=""))
+
+
+def _fetch(url: str, params: dict[str, Any] | None = None) -> tuple[int, str] | None:
+    """HTML 한 장. 429면 프로세스 전체를 잠시 멈추고 `None`."""
+    global _blocked_until, _last_reason
+    if blocked():
+        _last_reason = "blocked"
+        return None
+    try:
+        response = get_with_retry(
+            url, params=params, headers=_HEADERS, timeout=TIMEOUT_SECONDS, attempts=RETRY_ATTEMPTS,
+        )
+    except httpx.TransportError:
+        _last_reason = "transport_error"
+        return None
+    if response.status_code == 429:
+        _blocked_until = time.monotonic() + BLOCK_COOLDOWN_SECONDS
+        _last_reason = "throttled"
+        _LOG.info("naver_place reason=throttled cooldown=%s", BLOCK_COOLDOWN_SECONDS)
+        return None
+    if response.status_code != 200:
+        _last_reason = f"http_{response.status_code}"
+        return None
+    _last_reason = "ok"
+    return response.status_code, response.text
+
+
+def _state(html: str) -> dict[str, Any]:
+    """HTML 안 `window.__APOLLO_STATE__ = {...};` JSON을 그대로 읽는다."""
+    marker = html.find("window.__APOLLO_STATE__")
+    if marker < 0:
+        return {}
+    brace = html.find("{", marker)
+    if brace < 0:
+        return {}
+    try:
+        value, _end = json.JSONDecoder().raw_decode(html[brace:])
+    except ValueError:
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def _ref(state: dict[str, Any], entry: object) -> dict[str, Any]:
+    """Apollo 참조(`{"__ref": …}`)나 인라인 객체를 같은 모양으로 돌려준다."""
+    if isinstance(entry, dict):
+        key = entry.get("__ref")
+        if isinstance(key, str):
+            target = state.get(key)
+            return target if isinstance(target, dict) else {}
+        return entry
+    return {}
+
+
+def _detail_state(state: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """(placeDetail, PlaceDetailBase). 상세 GraphQL 결과가 없으면 빈 dict."""
+    root = state.get("ROOT_QUERY")
+    if not isinstance(root, dict):
+        return {}, {}
+    key = next((name for name in root if name.startswith("placeDetail(")), None)
+    detail = root.get(key) if key else None
+    base = next((value for name, value in state.items() if name.startswith("PlaceDetailBase:")), {})
+    return (detail if isinstance(detail, dict) else {}), (base if isinstance(base, dict) else {})
+
+
+# --------------------------------------------------------------------------- #
+# 가게 id 찾기 (이름 + 주소 + 좌표 → 네이버 placeId)
+# --------------------------------------------------------------------------- #
+def _road_key(address: str) -> str:
+    """도로명+건물번호만 남긴 비교 키. `1층`·법정동 표기·시·도 표기 차이를 없앤다."""
+    text = re.sub(r"^대한민국[,\s]+", "", unicodedata.normalize("NFKC", address or "").strip())
+    match = _ROAD_ADDRESS.match(text)
+    return venue_address_key(match[1]) if match else ""
+
+
+def _coordinates(place: dict[str, Any]) -> tuple[float, float] | None:
+    lat, lng = place.get("lat"), place.get("lng")
+    if type(lat) in {int, float} and type(lng) in {int, float} and -90 <= lat <= 90 and -180 <= lng <= 180:
+        return float(lat), float(lng)
+    return None
+
+
+def known_place_id(place: dict[str, Any]) -> str | None:
+    """이미 네이버 장소로 저장한 가게는 조회 없이 바로 상세로 간다."""
+    key = place.get("canonical_place_key")
+    if isinstance(key, str) and key.startswith("naver:") and key[6:].isdigit():
+        return key[6:]
+    source = place.get("source_url")
+    if isinstance(source, str):
+        match = _NAVER_SOURCE.search(source)
+        if match:
+            return match[1]
+    return None
+
+
+def search_candidates(name: str, coordinates: tuple[float, float]) -> list[dict[str, Any]]:
+    """`/place/list` 결과(최대 100건)를 정규화한 목록. 실패하면 빈 목록."""
+    lat, lng = coordinates
+    result = _fetch(SEARCH_URL, {"query": name, "x": f"{lng:.7f}", "y": f"{lat:.7f}"})
+    if result is None:
+        return []
+    state = _state(result[1])
+    return [
+        value for key, value in state.items()
+        if key.startswith("PlaceListBusinessesItem") and isinstance(value, dict)
+    ]
+
+
+def _name_matches(saved: str, candidate: str) -> bool:
+    """상호 비교. 주소가 같은 후보에서만 쓰므로 지점 표기 정도의 차이는 받아 준다.
+
+    예: 저장 "성심당" ↔ 네이버 "성심당 본점"(같은 도로명 주소). 서로 다른 가게 이름이
+    한쪽의 앞부분일 뿐이면(`성심당` ↔ `성심당 시루케익 전문점`) 주소가 달라 후보에서 빠진다.
+    """
+    if same_venue_name(saved, candidate):
+        return True
+    a, b = _compact(saved), _compact(candidate)
+    if not a or not b or a == b:
+        return bool(a and a == b)
+    short, long = (a, b) if len(a) <= len(b) else (b, a)
+    # 남는 말이 "본점"·"대전역점" 같은 지점 표기일 때만. "성심당 우동야"처럼 다른 가게면 붙이지 않는다.
+    rest = long[len(short):] if long.startswith(short) else ""
+    return len(short) >= 2 and bool(re.fullmatch(r"[가-힣0-9a-z]{0,10}점", rest))
+
+
+def find_place_id(place: dict[str, Any]) -> str | None:
+    """상호·도로명 주소가 모두 맞는 한 곳만 고른다(모호하면 None). 좌표가 없으면 검색이 빈다."""
+    global _last_reason
+    name = " ".join(str(place.get("name") or "").split())
+    address = str(place.get("address") or "").strip()
+    coordinates = _coordinates(place)
+    if not name or not address or coordinates is None:
+        _last_reason = "no_coordinates"
+        return None
+    saved_key = _road_key(address)
+    if not saved_key:
+        _last_reason = "no_road_address"
+        return None
+    matches: dict[str, dict[str, Any]] = {}
+    for candidate in search_candidates(name, coordinates):
+        place_id = str(candidate.get("id") or "")
+        display = candidate.get("name")
+        if not place_id.isdigit() or not isinstance(display, str) or not _name_matches(name, display):
+            continue
+        candidate_address = candidate.get("fullAddress") or candidate.get("roadAddress") or candidate.get("address")
+        if not isinstance(candidate_address, str) or _road_key(candidate_address) != saved_key:
+            continue
+        cand_lat, cand_lng = _number(candidate.get("y")), _number(candidate.get("x"))
+        if type(cand_lat) in {int, float} and type(cand_lng) in {int, float} and distance_meters(
+            coordinates[0], coordinates[1], cand_lat, cand_lng,
+        ) > 400:
+            continue
+        matches[place_id] = candidate
+    if len(matches) == 1:
+        return next(iter(matches))
+    _last_reason = "ambiguous_match" if matches else "no_match"
+    return None
+
+
+# --------------------------------------------------------------------------- #
+# 상세 → 정규화(사진·메뉴·영업시간)
+# --------------------------------------------------------------------------- #
+def _photos(detail: dict[str, Any], state: dict[str, Any]) -> dict[str, Any]:
+    photos: list[dict[str, Any]] = []
+    seen: set[str] = set()
+
+    def add(url: object, *, source: object = None, width: object = None, height: object = None) -> None:
+        if len(photos) >= PHOTO_LIMIT:
+            return
+        thumb = thumbnail(url)
+        if thumb is None or thumb in seen:
+            return
+        seen.add(thumb)
+        item: dict[str, Any] = {"url": thumb, "source": source if isinstance(source, str) else None}
+        size = (_positive_int(width), _positive_int(height))
+        if size[0] and size[1]:
+            item["width"], item["height"] = size
+        photos.append(item)
+
+    top = detail.get("topPhotos") if isinstance(detail.get("topPhotos"), dict) else {}
+    items = [_ref(state, entry) for entry in top.get("items") or []]
+    # 가게가 직접 올린 사진(business)을 먼저. 영상(clip)은 한 장의 사진이 아니라 뺀다.
+    items.sort(key=lambda item: 0 if item.get("mediaSource") == "business" else 1)
+    for item in items:
+        if item.get("mediaFormat") not in {None, "image"}:
+            continue
+        add(item.get("originalUrl"), source=item.get("mediaSource"), width=item.get("width"), height=item.get("height"))
+    if not photos:
+        images = detail.get("images") if isinstance(detail.get("images"), dict) else {}
+        for entry in images.get("images") or []:
+            item = _ref(state, entry)
+            add(item.get("origin"), source="place", width=item.get("width"), height=item.get("height"))
+    for entry in detail.get("menuImages") or []:
+        item = _ref(state, entry)
+        add(item.get("imageUrl"), source="menu")
+    total = _positive_int(top.get("total")) or _positive_int(
+        (detail.get("images") or {}).get("total") if isinstance(detail.get("images"), dict) else None,
+    )
+    return {"items": photos, "total": total}
+
+
+def _menus(detail: dict[str, Any], state: dict[str, Any]) -> dict[str, Any]:
+    block = detail.get("placeMenus") if isinstance(detail.get("placeMenus"), dict) else {}
+    menus: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for entry in block.get("items") or []:
+        item = _ref(state, entry)
+        name = _clean(item.get("name"), 60)
+        if not name:
+            continue
+        key = _compact(name)
+        if key in seen:
+            continue
+        seen.add(key)
+        price_info = item.get("price") if isinstance(item.get("price"), dict) else {}
+        price_text = _clean(price_info.get("displayText"), 20)
+        menus.append({
+            "name": name,
+            "price": _price(price_text),
+            "price_text": price_text,
+            "description": _clean(item.get("description"), 200),
+            "image": thumbnail(item.get("thumbnailUrl")),
+        })
+    return {
+        "items": menus,
+        "updated_at": _clean(block.get("updatedAt"), 20),
+        "total": _positive_int(block.get("menuCount")),
+    }
+
+
+def _hours(detail: dict[str, Any]) -> dict[str, Any] | None:
+    rows: list[dict[str, Any]] = []
+    status_label: str | None = None
+    for group in detail.get("newBusinessHours") or []:
+        if not isinstance(group, dict):
+            continue
+        description = group.get("businessStatusDescription")
+        if isinstance(description, dict) and status_label is None:
+            status_label = _clean(description.get("description"), 40)
+        rows.extend(row for row in group.get("businessHours") or [] if isinstance(row, dict))
+    if not rows:
+        return None
+
+    periods: list[dict[str, Any]] = []
+    breaks: dict[str, list[list[int]]] = {}
+    last_order: dict[str, list[str]] = {}
+    notes: dict[str, str] = {}
+    day_windows: dict[int, list[tuple[int, int]]] = {}
+    for row in rows:
+        day = _DAY_INDEX.get(str(row.get("day") or "").strip())
+        if day is None:
+            continue
+        note = _clean(row.get("description"), 60)
+        if note:
+            notes[str(day)] = note
+        times = [
+            item.get("time") for item in row.get("lastOrderTimes") or []
+            if isinstance(item, dict) and isinstance(item.get("time"), str)
+        ]
+        if times:
+            last_order[str(day)] = times[:2]
+        hours_rows: list[list[int]] = []
+        for item in row.get("breakHours") or []:
+            if not isinstance(item, dict):
+                continue
+            start, end = _minute(item.get("start")), _minute(item.get("end"))
+            if start is not None and end is not None and end > start:
+                hours_rows.append([start, end])
+        if hours_rows:
+            breaks[str(day)] = hours_rows
+        working = row.get("businessHours") if isinstance(row.get("businessHours"), dict) else {}
+        start, end = _minute(working.get("start")), _minute(working.get("end"))
+        if start is None or end is None or end == start:
+            continue
+        # 자정을 넘기는 영업(18:00–02:00)은 닫는 요일을 다음 날로 둔다.
+        close_day = (day + 1) % 7 if end < start else day
+        periods.append({"open_day": day, "open_minute": start, "close_day": close_day, "close_minute": end})
+        day_windows.setdefault(day, []).append((start, end))
+
+    if not periods:
+        return None
+    descriptions: list[str] = []
+    for day in (1, 2, 3, 4, 5, 6, 0):
+        windows = day_windows.get(day)
+        if not windows:
+            descriptions.append(notes.get(str(day)) or "휴무")
+            continue
+        text = ", ".join(f"{_clock(start)}–{_clock(end)}" for start, end in windows)
+        extras: list[str] = []
+        day_breaks = breaks.get(str(day))
+        if day_breaks:
+            extras.append("브레이크 " + ", ".join(f"{_clock(start)}–{_clock(end)}" for start, end in day_breaks))
+        if last_order.get(str(day)):
+            extras.append("라스트오더 " + ", ".join(last_order[str(day)]))
+        descriptions.append(f"{text} ({', '.join(extras)})" if extras else text)
+    return {
+        "periods": periods,
+        "weekday_descriptions": descriptions,
+        "breaks": breaks,
+        "last_order": last_order,
+        "status_label": status_label,
+    }
+
+
+def _normalize(place_id: str, detail: dict[str, Any], base: dict[str, Any], state: dict[str, Any]) -> dict[str, Any]:
+    coordinate = base.get("coordinate") if isinstance(base.get("coordinate"), dict) else {}
+    latitude, longitude = _number(coordinate.get("y")), _number(coordinate.get("x"))
+    rating = _number(base.get("visitorReviewsScore"))
+    review_count = _positive_int(base.get("visitorReviewsTotal"))
+    source_url = DETAIL_URL.format(place_type="restaurant", place_id=place_id)
+    photos = _photos(detail, state)
+    photos["place_id"] = place_id
+    photos["source_url"] = source_url
+    menus = _menus(detail, state)
+    menus["source_url"] = source_url
+    hours = _hours(detail)
+    return {
+        "place_id": place_id,
+        "name": _clean(base.get("name"), 80),
+        "category": _clean(base.get("category"), 40),
+        "road_address": _clean(base.get("roadAddress"), 200),
+        "address": _clean(base.get("address"), 200),
+        "latitude": float(latitude) if type(latitude) in {int, float} and -90 <= latitude <= 90 else None,
+        "longitude": float(longitude) if type(longitude) in {int, float} and -180 <= longitude <= 180 else None,
+        "phone": _clean(base.get("phone"), 30),
+        "rating": float(rating) if type(rating) in {int, float} and 0 < rating <= 5 else None,
+        "review_count": int(review_count) if review_count else None,
+        "description": _clean(detail.get("description"), 300),
+        "source_url": source_url,
+        "photos": photos,
+        "menus": menus,
+        "hours": hours,
+    }
+
+
+def detail(place_id: str, *, place_type: str = "restaurant") -> dict[str, Any] | None:
+    """네이버 상세 1회 → 정규화한 가게 자료. 없거나 막히면 `None`."""
+    global _last_reason
+    if not place_id.isdigit():
+        _last_reason = "invalid_place_id"
+        return None
+    for current in dict.fromkeys((place_type, "restaurant", "place")):
+        result = _fetch(DETAIL_URL.format(place_type=current, place_id=place_id))
+        if result is None:
+            return None
+        state = _state(result[1])
+        parsed, base = _detail_state(state)
+        if parsed:
+            return _normalize(place_id, parsed, base, state)
+    _last_reason = "no_place_detail"
+    _LOG.info("naver_place reason=no_place_detail")
+    return None
+
+
+def resolve(place: dict[str, Any]) -> dict[str, Any] | None:
+    """저장한 가게 → 네이버 자료. 이미 네이버 장소면 검색 없이 상세만 읽는다."""
+    global _last_reason
+    if not enabled():
+        _last_reason = "disabled"
+        return None
+    place_id = known_place_id(place)
+    if place_id is None:
+        place_id = find_place_id(place)
+    if place_id is None:
+        _LOG.info("naver_place reason=%s", _last_reason)
+        return None
+    venue = detail(place_id)
+    if venue is None:
+        _LOG.info("naver_place reason=%s", _last_reason)
+    return venue
+
+
+def menu_as_of(value: object) -> str:
+    """네이버 메뉴 갱신일(`26.11.22`) → ISO 날짜. 못 읽으면 오늘."""
+    match = re.fullmatch(r"(\d{2})\.(\d{2})\.(\d{2})", str(value or "").strip())
+    if not match:
+        return date.today().isoformat()
+    year, month, day = (int(part) for part in match.groups())
+    return f"20{year:02d}-{month:02d}-{day:02d}"
+
+
+def opening_hours(hours: dict[str, Any] | None, *, fetched_at: str) -> dict[str, Any] | None:
+    """네이버 영업시간 → 앱이 쓰는 `opening_hours` 모양(Google 경로와 같은 필드)."""
+    if not isinstance(hours, dict) or not hours.get("periods"):
+        return None
+    return {
+        "source": "naver_place",
+        "fetched_at": fetched_at,
+        "business_status": None,
+        "open_now": None,
+        "utc_offset_minutes": 540,
+        "periods": hours["periods"],
+        "current_periods": None,
+        "weekday_descriptions": hours.get("weekday_descriptions"),
+    }
+
+
+# --------------------------------------------------------------------------- #
+# 사진 바이트(예전 앱이 쓰는 `/venue-photos/{token}/image` 경로)
+# --------------------------------------------------------------------------- #
+def _image_cache_get(key: tuple[str, int]) -> tuple[bytes, str] | None:
+    entry = _image_cache.get(key)
+    if entry is None:
+        return None
+    stored_at, data, mime = entry
+    if time.time() - stored_at > IMAGE_CACHE_TTL_SECONDS:
+        _image_cache.pop(key, None)
+        return None
+    return data, mime
+
+
+def _image_cache_put(key: tuple[str, int], data: bytes, mime: str) -> None:
+    global _image_cache_bytes
+    previous = _image_cache.get(key)
+    if previous is not None:
+        _image_cache_bytes -= len(previous[1])
+    _image_cache[key] = (time.time(), data, mime)
+    _image_cache_bytes += len(data)
+    while _image_cache and (len(_image_cache) > IMAGE_CACHE_MAX_ITEMS or _image_cache_bytes > _IMAGE_CACHE_MAX_BYTES):
+        oldest = next(iter(_image_cache))
+        _image_cache_bytes -= len(_image_cache.pop(oldest)[1])
+
+
+def clear_image_cache() -> None:
+    global _image_cache_bytes
+    _image_cache.clear()
+    _image_cache_bytes = 0
+
+
+def thumbnail_image(url: str, max_width: int = 800) -> tuple[bytes, str] | None:
+    """네이버 사진(썸네일 주소) 바이트와 MIME. 24시간 메모리 캐시."""
+    safe = thumbnail(url)
+    if safe is None:
+        return None
+    width = max(80, min(int(max_width), IMAGE_MAX_WIDTH))
+    # 썸네일 종류는 f640_480 하나라 폭은 캐시 키에만 쓰고 주소는 그대로 쓴다.
+    cached = _image_cache_get((safe, width))
+    if cached is not None:
+        return cached
+    try:
+        response = get_with_retry(safe, headers={"User-Agent": MOBILE_UA}, timeout=TIMEOUT_SECONDS, attempts=RETRY_ATTEMPTS)
+    except httpx.TransportError:
+        _LOG.info("naver_place_image reason=transport_error")
+        return None
+    if response.status_code != 200:
+        _LOG.info("naver_place_image reason=http_%s", response.status_code)
+        return None
+    data = response.content
+    mime = (response.headers.get("content-type") or "").split(";")[0].strip().lower()
+    if not data or not mime.startswith("image/"):
+        return None
+    _image_cache_put((safe, width), data, mime)
+    return data, mime
