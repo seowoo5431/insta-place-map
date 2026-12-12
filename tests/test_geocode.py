@@ -501,3 +501,78 @@ def test_cached_search_is_reranked_for_a_new_map_center(http, monkeypatch):
     assert near_seongsu["items"][0]["road_address"] == "서울 성동구 아차산로9길 8"
     assert near_euljiro["items"][0]["road_address"] == "서울 중구 을지로 5"
     assert near_seongsu["items"][0]["distance"] < near_seongsu["items"][1]["distance"]
+
+
+def test_decomposed_hangul_query_is_normalized_before_search(http, monkeypatch):
+    """자모 분리(NFD)로 들어온 검색어도 NFC로 맞춰 보낸다.
+
+    실서버 재현(2026-12-12): `레시피제과`를 NFC로 보내면 카카오가 6건을 주지만,
+    같은 글자를 NFD로 보내면 카카오가 0건을 주고 폴백(네이버·Nominatim)도 키 인증에
+    실패해 사용자에게는 "아무것도 안 뜸"이 된다.
+    """
+    import unicodedata
+
+    monkeypatch.setenv("GEOCODE_PROVIDER", "kakao")
+    monkeypatch.setenv("KAKAO_REST_API_KEY", "test-kakao-key")
+    http.routes[geocode.KAKAO_KEYWORD_URL] = KAKAO_KEYWORD_FIXTURE
+
+    decomposed = unicodedata.normalize("NFD", "어니언 성수")
+    assert decomposed != "어니언 성수"
+
+    result = geocode.search_places(decomposed, limit=5)
+
+    assert result["provider"] == "kakao"
+    assert result["query"] == "어니언 성수"  # 응답도 완성형으로 돌려준다
+    assert [item["name"] for item in result["items"]][0] == "어니언 성수"
+    assert http.calls[0]["params"]["query"] == "어니언 성수"  # type: ignore[index]
+
+
+def test_cache_key_unifies_nfc_and_nfd_queries(http, monkeypatch):
+    """같은 글자면 자모 분리 여부와 상관없이 같은 캐시를 쓴다(외부 호출 1회)."""
+    import unicodedata
+
+    monkeypatch.setenv("GEOCODE_PROVIDER", "kakao")
+    monkeypatch.setenv("KAKAO_REST_API_KEY", "test-kakao-key")
+    http.routes[geocode.KAKAO_KEYWORD_URL] = KAKAO_KEYWORD_FIXTURE
+
+    first = geocode.search_places("어니언 성수", limit=5)
+    second = geocode.search_places(unicodedata.normalize("NFD", "어니언 성수"), limit=5)
+
+    assert first["cached"] is False
+    assert second["cached"] is True
+    assert len(http.calls) == 1
+
+
+def test_cached_search_respects_the_requested_limit(http, monkeypatch):
+    """캐시에 5건이 있어도 앱이 1건을 요청하면 1건만 준다(예전에는 캐시 전체를 줬다)."""
+    monkeypatch.setenv("GEOCODE_PROVIDER", "kakao")
+    monkeypatch.setenv("KAKAO_REST_API_KEY", "test-kakao-key")
+    http.routes[geocode.KAKAO_KEYWORD_URL] = KAKAO_KEYWORD_FIXTURE
+
+    first = geocode.search_places("어니언 성수", limit=5)
+    assert len(first["items"]) == 2
+
+    cached = geocode.cached_search("어니언 성수", limit=1)
+    assert cached is not None and cached["cached"] is True
+    assert len(cached["items"]) == 1
+
+
+def test_zero_result_warnings_lead_with_the_next_step(http, monkeypatch):
+    """결과 0건이면 첫 경고가 사용자가 할 일(동네를 함께 넣기)이어야 한다.
+
+    앱은 `warnings[0]`을 그대로 보여 주므로, 프로바이더 사정("네이버 지역 검색을 쓰지
+    못했어요(키 인증 실패)")이 먼저 나오면 사용자는 무엇을 해야 할지 알 수 없다.
+    """
+    monkeypatch.setenv("GEOCODE_PROVIDER", "kakao")
+    monkeypatch.setenv("KAKAO_REST_API_KEY", "test-kakao-key")
+    monkeypatch.setenv("NAVER_CLIENT_ID", "test-naver-id")
+    monkeypatch.setenv("NAVER_CLIENT_SECRET", "test-naver-secret")
+    http.routes[geocode.KAKAO_KEYWORD_URL] = {"documents": []}
+    http.routes[geocode.NAVER_LOCAL_URL] = geocode.ProviderError("auth")
+    http.routes[geocode.NOMINATIM_URL] = []
+
+    result = geocode.search_places("레시피제", limit=5)
+
+    assert result["items"] == []
+    assert result["warnings"][0] == "장소 후보를 찾지 못했어요. 가게명에 동네를 함께 넣어 다시 찾아보세요."
+    assert any("네이버" in warning for warning in result["warnings"])

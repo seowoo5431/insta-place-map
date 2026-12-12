@@ -21,6 +21,7 @@ import json
 import os
 import re
 import time
+import unicodedata
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -769,8 +770,18 @@ def cache_ttl() -> float:
         return DEFAULT_CACHE_TTL
 
 
+def clean_query(query: str | None) -> str:
+    """외부로 보내고 캐시 키로 쓰는 검색어.
+
+    iOS·안드로이드 자판·붙여넣기에서 한글이 **자모 분리(NFD)** 로 들어오면
+    같은 글자인데도 카카오 키워드 검색이 0건을 준다(실서버 재현: `레시피제과` NFC 6건 /
+    NFD 0건). 그래서 어떤 형태로 들어와도 NFC(완성형)로 맞춘 뒤 쓴다.
+    """
+    return unicodedata.normalize("NFC", (query or "").strip())
+
+
 def normalize_query(query: str | None) -> str:
-    return re.sub(r"\s+", " ", (query or "").strip()).lower()
+    return re.sub(r"\s+", " ", clean_query(query)).lower()
 
 
 def _cache_key(chain_names: str, query: str) -> str:
@@ -917,6 +928,7 @@ def _region_for(item: PlaceCandidate) -> str | None:
 def cached_search(
     query: str | None,
     *,
+    limit: int = 5,
     setting: str | None = None,
     allow_network: bool | None = None,
     origin: tuple[float, float] | None = None,
@@ -926,7 +938,7 @@ def cached_search(
     레이트리밋이 캐시 히트를 세지 않도록, 라우트가 네트워크 호출 전에 먼저 물어본다.
     돌려주는 모양은 `search_places`와 같고 `cached=True`다.
     """
-    text = (query or "").strip()
+    text = clean_query(query)
     if not text or allow_network is False:
         return None
     chain = build_chain(setting)
@@ -944,7 +956,7 @@ def cached_search(
     return {
         "query": text,
         **cached,
-        "items": _rank(list(cached.get("items") or []), text, origin),
+        "items": _rank(list(cached.get("items") or []), text, origin)[: max(1, int(limit))],
         "cached": True,
     }
 
@@ -963,7 +975,7 @@ def search_places(
     `origin=(lat, lng)`은 내 위치나 지금 보고 있는 지도 중심이다. 거리 계산과
     정렬에만 쓰고 응답에는 거리(`distance`, m)만 돌려준다(좌표 자체는 돌려주지 않는다).
     """
-    text = (query or "").strip()
+    text = clean_query(query)
     if not text:
         return {"query": "", "provider": None, "items": [], "warnings": ["검색어를 입력해 주세요."], "cached": False}
     if allow_network is False:
@@ -982,7 +994,11 @@ def search_places(
         cached = _cache_read(key)
         if cached:
             # 캐시는 검색어로만 나눈다. 정렬은 지금 보고 있는 위치 기준으로 다시 한다.
-            return {"query": text, **cached, "items": _rank(list(cached.get("items") or []), text, origin)}
+            return {
+                "query": text,
+                **cached,
+                "items": _rank(list(cached.get("items") or []), text, origin)[:limit],
+            }
 
     warnings: list[str] = []
     for provider in chain:
@@ -1016,7 +1032,9 @@ def search_places(
         "query": text,
         "provider": None,
         "items": [],
-        "warnings": list(dict.fromkeys(warnings)),
+        # 앱은 첫 경고 한 줄을 그대로 보여 준다(`searchSummary`). 프로바이더 사정
+        # ("네이버 지역 검색을 쓰지 못했어요(키 인증 실패)")보다 사용자가 할 일을 앞에 둔다.
+        "warnings": list(dict.fromkeys([warnings[-1], *warnings[:-1]])),
         "cached": False,
     }
 

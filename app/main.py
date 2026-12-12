@@ -1337,7 +1337,7 @@ def search_places(
         raise api_error(400, "empty_query", "찾을 가게명이나 주소를 입력해 주세요.")
     origin = (lat, lng) if lat is not None and lng is not None else None
     # 캐시에 있는 검색은 외부 API를 쓰지 않으므로 한도에 세지 않는다.
-    cached = geocode.cached_search(query, origin=origin)
+    cached = geocode.cached_search(query, limit=limit, origin=origin)
     if cached is not None:
         return {**cached, "providers": geocode.provider_status()}
     _rate_limit("place_search", owner_id=ctx.owner_id)

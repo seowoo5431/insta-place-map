@@ -944,6 +944,54 @@ def test_places_search_uses_kakao_when_configured(client, monkeypatch):
     assert body["providers"]["configured"]["kakao"] is True
 
 
+def test_places_search_accepts_decomposed_hangul_and_keeps_limit_on_cache(client, monkeypatch):
+    """앱이 자모 분리(NFD)로 보내도 결과가 나오고, 캐시에 걸린 뒤에도 limit을 지킨다."""
+    import unicodedata
+
+    from app.services import geocode
+
+    monkeypatch.setenv("GEOCODE_PROVIDER", "kakao")
+    monkeypatch.setenv("KAKAO_REST_API_KEY", "test-kakao-key")
+    monkeypatch.setenv("GEOCODE_CACHE_TTL", "3600")
+    geocode.clear_cache()
+
+    sent: list[dict] = []
+
+    def fake_http(url, *, params, headers, timeout=3.0):
+        sent.append(dict(params))
+        return {
+            "documents": [
+                {
+                    "place_name": "레시피", "x": "127.4281496", "y": "36.3556183",
+                    "address_name": "대전 대덕구 중리동 245-21",
+                    "road_address_name": "대전 대덕구 계족로489번길 84",
+                    "phone": "042-621-0035", "place_url": "http://place.map.kakao.com/14918439",
+                    "category_name": "음식점 > 간식 > 제과,베이커리",
+                },
+                {
+                    "place_name": "스윗레시피", "x": "128.2093221", "y": "37.1433904",
+                    "address_name": "충북 제천시 의림동 9-12",
+                    "road_address_name": "충북 제천시 숭문로 115-1",
+                    "category_name": "음식점 > 간식 > 제과,베이커리",
+                },
+            ]
+        }
+
+    monkeypatch.setattr(geocode, "_http_get_json", fake_http)
+    decomposed = unicodedata.normalize("NFD", "레시피제과")
+
+    first = client.get("/api/places/search", params={"q": decomposed, "limit": 2})
+    assert first.status_code == 200
+    body = first.json()
+    assert body["query"] == "레시피제과"
+    assert [item["name"] for item in body["items"]] == ["레시피", "스윗레시피"]
+    assert sent and sent[0]["query"] == "레시피제과"  # 외부에도 완성형으로 나간다
+
+    again = client.get("/api/places/search", params={"q": decomposed, "limit": 1}).json()
+    assert again["cached"] is True
+    assert len(again["items"]) == 1
+
+
 def test_places_search_with_map_center_returns_distance(client, monkeypatch):
     """`lat`·`lng`(내 위치·지도 중심)를 주면 이름 순서는 그대로 두고 거리만 채운다."""
     from app.services import geocode
