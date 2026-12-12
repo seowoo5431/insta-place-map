@@ -313,19 +313,48 @@ def _name_matches(saved: str, candidate: str) -> bool:
     return len(short) >= 2 and bool(re.fullmatch(r"[가-힣0-9a-z]{0,10}점", rest))
 
 
-def _address_matches(saved: str, candidate: str) -> bool:
-    """저장한 주소와 네이버 후보 주소가 같은 곳인지.
+# 시·도 긴 이름 → 짧은 이름(주소 비교에서 같은 곳으로 접는다).
+_PROVINCE_LONG = {
+    "서울특별시": "서울", "부산광역시": "부산", "대구광역시": "대구", "인천광역시": "인천",
+    "광주광역시": "광주", "대전광역시": "대전", "울산광역시": "울산", "세종특별자치시": "세종",
+    "경기도": "경기", "강원특별자치도": "강원", "강원도": "강원",
+    "충청북도": "충북", "충청남도": "충남", "전북특별자치도": "전북", "전라북도": "전북",
+    "전라남도": "전남", "경상북도": "경북", "경상남도": "경남", "제주특별자치도": "제주",
+}
+# 층·호 표기는 주소 비교에서 의미가 없다(`…84 1층` ↔ `…84`).
+_FLOOR_NOISE = re.compile(r"(?:지하\s*)?\d{1,3}\s*층|\d{1,4}\s*호")
+_ROAD_NUMBER = re.compile(r"(?:로|길)\s*\d")
+_PAREN = re.compile(r"\([^)]*\)")
 
-    - 띄어쓰기·문장부호만 다른 표기(`계족로 489번길 84` ↔ `계족로489번길 84`)는 같은 주소다.
-    - 도로명+건물번호가 같으면 뒤에 `1층`·`2층` 같은 층 표기가 붙어도 인정한다.
+
+def _address_signature(address: str) -> str:
+    """주소 비교용 서명: 시·도 이름을 짧게, 층·호·괄호·띄어쓰기를 지운다.
+
+    `대전 대덕구 계족로 489번길 84` 와 `대전광역시 대덕구 계족로489번길 84 1층` 은
+    같은 가게다(2026-12-12 실서버에서 두 표기가 갈려 사진·메뉴가 비던 원인).
     """
-    saved_compact = _compact(saved)
-    if not saved_compact:
+    text = unicodedata.normalize("NFKC", address or "")
+    text = _PAREN.sub("", _FLOOR_NOISE.sub("", text))
+    text = re.sub(r"\s+", "", text).casefold()
+    for long_name, short_name in _PROVINCE_LONG.items():
+        if text.startswith(long_name):
+            text = short_name + text[len(long_name):]
+            break
+    return text
+
+
+def _address_matches(saved: str, candidate: str) -> bool:
+    """저장한 주소와 네이버 후보 주소가 같은 곳인지(띄어쓰기·층·시도 표기 무시)."""
+    left, right = _address_signature(saved), _address_signature(candidate)
+    if not left or not right:
         return False
-    if saved_compact == _compact(candidate):
+    if left == right:
         return True
-    saved_road, candidate_road = _road_key(saved), _road_key(candidate)
-    return bool(saved_road) and saved_road == candidate_road
+    short, long = (left, right) if len(left) <= len(right) else (right, left)
+    if not long.startswith(short):
+        return False
+    # 남는 말이 번길·번지 숫자 정도일 때만 같은 주소로 본다(도로명 뒤 건물번호가 더 있을 때).
+    return bool(re.fullmatch(r"(?:번길|번지)?\d{0,5}", long[len(short):]))
 
 
 def _candidate_address(candidate: dict[str, Any]) -> str:
@@ -374,7 +403,7 @@ def find_place_id(place: dict[str, Any]) -> str | None:
         return None
     # 저장한 주소가 도로명 주소면, 주소가 맞는 후보가 없을 때 다른 지점을 붙이지 않는다.
     # (같은 이름이 100m 안에 있다는 것만으로 고르면 옆 건물 다른 지점의 사진이 붙는다.)
-    if _road_key(address):
+    if _ROAD_NUMBER.search(_address_signature(address)):
         _last_reason = "no_match"
         return None
     # 지번·부분 표기이거나 주소가 없는 저장만 이름 + 좌표(100m)로 한 곳을 고른다.
