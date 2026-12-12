@@ -380,7 +380,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   colorChoice: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   colorChoiceOn: { borderWidth: 3, borderColor: colors.ink },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
-  place: { borderRadius: radius.lg, backgroundColor: colors.card, overflow: 'hidden' },
+  // 장소 줄(PlaceCard)이 스스로 헤어라인을 그리므로 회색 상자를 두지 않는다.
+  place: { overflow: 'hidden' },
   editorHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   overlay: { ...StyleSheet.absoluteFill, justifyContent: 'flex-end' },
   backdrop: { ...StyleSheet.absoluteFill, backgroundColor: colors.overlay },
