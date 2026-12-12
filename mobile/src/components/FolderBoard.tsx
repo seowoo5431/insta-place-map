@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { AppText as Text } from './AppText';
 import { Ionicons } from '@expo/vector-icons';
 
 import type { FolderColor, FolderRole, PlacePhoto } from '../api/types';
@@ -11,11 +12,12 @@ import { AppImage } from './AppImage';
 import { PressableScale } from './PressableScale';
 
 /**
- * 폴더 보드 — 핀터레스트처럼 두 열로 흘러 내리는 사진 카드(2026-12-05 서우 님 선택 2번).
+ * 폴더 보드 — 쏙핀의 'SSOK 목록' 카드(2026-12-12 개편).
  *
- * 카드마다 담긴 장소의 대표 사진을 최대 3장 콜라주로 얹고, 아래에 이름·색 점·장소 수·
- * '함께' 배지를 둔다. 사진이 없으면 폴더 색을 옅게 깐 블록에 이모지(없으면 폴더 아이콘)를
- * 가운데 둬서 사진 카드와 같은 무게로 보이게 한다.
+ * [폴더 사진 콜라주] 아래에 [색 점 + 이름] / [담긴 곳 한 줄] / [N개 장소 + 함께·공유 칩]을 둔다.
+ * 2026-12-05 에 고른 두 열 보드는 그대로 두되, 회색 상자 대신 **흰 카드 + 헤어라인 테두리**로 바꿔
+ * 쏙핀 목록처럼 정돈된 인상을 냈다. 사진이 없으면 폴더 색을 옅게 깐 블록에 이모지(없으면 아이콘)를
+ * 가운데 두어 사진 카드와 같은 무게로 보이게 한다.
  *
  * 두 열은 flex 로 반씩 나누고 카드마다 사진 비율을 조금씩 다르게 해서, 높이가 어긋난
  * 보드처럼 보인다(같은 높이의 격자보다 핀터레스트에 가깝다).
@@ -28,17 +30,30 @@ export interface FolderBoardCard {
   place_count: number;
   role?: FolderRole | null;
   /** 폴더 상세·목록 응답의 items(장소별 photos). */
-  items?: { photos?: Pick<PlacePhoto, 'url'>[] | null }[];
+  items?: { name?: string | null; photos?: Pick<PlacePhoto, 'url'>[] | null }[] | null;
   /** 카드가 사진 목록을 직접 줄 때(공유 폴더 화면 등). */
   photos?: Pick<PlacePhoto, 'url'>[] | null;
   /** 전체 장소처럼 폴더가 아닌 카드. 색 점 대신 북마크 아이콘을 쓴다. */
   bookmark?: boolean;
 }
 
-export function FolderBoard({ items, baseUrl = '', onPress, label }: {
+/** 담긴 장소 이름 두 개로 한 줄 부제를 만든다(쏙핀의 '꼭 가보고 싶은 장소' 자리). */
+export function folderCardSubtitle(card: FolderBoardCard): string | null {
+  const names = (card.items ?? [])
+    .map((item) => item.name?.trim())
+    .filter((name): name is string => Boolean(name));
+  if (!names.length) return null;
+  const head = names.slice(0, 2).join(' · ');
+  const rest = card.place_count - Math.min(names.length, 2);
+  return rest > 0 ? `${head} 외 ${rest}곳` : head;
+}
+
+export function FolderBoard({ items, baseUrl = '', onPress, onShare, label }: {
   items: FolderBoardCard[];
   baseUrl?: string;
   onPress: (card: FolderBoardCard) => void;
+  /** 공유 칩을 그릴 때만 준다(공유 링크를 만들 수 있는 화면). */
+  onShare?: (card: FolderBoardCard) => void;
   label?: string;
 }) {
   const colors = useThemeColors();
@@ -50,7 +65,8 @@ export function FolderBoard({ items, baseUrl = '', onPress, label }: {
         <View key={columnIndex === 0 ? 'left' : 'right'} style={styles.column}>
           {column.map(({ card, index }) => (
             <FolderBoardTile key={card.id} card={card} index={index} baseUrl={baseUrl}
-              aspect={collageAspect(index)} onPress={() => onPress(card)} />
+              aspect={collageAspect(index)} onPress={() => onPress(card)}
+              onShare={onShare ? () => onShare(card) : undefined} />
           ))}
         </View>
       ))}
@@ -58,12 +74,13 @@ export function FolderBoard({ items, baseUrl = '', onPress, label }: {
   );
 }
 
-function FolderBoardTile({ card, index, baseUrl, aspect, onPress }: {
+function FolderBoardTile({ card, index, baseUrl, aspect, onPress, onShare }: {
   card: FolderBoardCard;
   index: number;
   baseUrl: string;
   aspect: number;
   onPress: () => void;
+  onShare?: () => void;
 }) {
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
@@ -74,68 +91,92 @@ function FolderBoardTile({ card, index, baseUrl, aspect, onPress }: {
       : `${baseUrl.replace(/\/+$/, '')}${photo.url.startsWith('/') ? '' : '/'}${photo.url}`))
     : folderCollagePhotos(card.items, baseUrl);
   const layout = collageLayout(photos.length);
-  const countLabel = `${card.place_count}곳`;
+  const countLabel = `${card.place_count}개 장소`;
   const memberLabel = card.role === 'editor' ? '함께 담는 폴더' : null;
+  const subtitle = folderCardSubtitle(card);
 
   return (
-    <PressableScale
-      accessibilityRole="button"
-      accessibilityLabel={[card.title, countLabel, memberLabel].filter(Boolean).join(', ')}
-      onPress={onPress}
-      style={styles.card}
-    >
-      <View style={[styles.collage, { aspectRatio: 1 / aspect, backgroundColor: tint }]}>
-        {layout === 'trio' ? (
-          <View style={styles.trio}>
-            <AppImage uri={photos[0] ?? ''} style={styles.trioMain} />
-            <View style={styles.trioSide}>
-              <AppImage uri={photos[1] ?? ''} style={styles.trioSmall} />
-              <AppImage uri={photos[2] ?? ''} style={styles.trioSmall} />
+    <View style={styles.card}>
+      <PressableScale
+        accessibilityRole="button"
+        accessibilityLabel={[card.title, countLabel, memberLabel, subtitle].filter(Boolean).join(', ')}
+        onPress={onPress}
+      >
+        <View style={[styles.collage, { aspectRatio: 1 / aspect, backgroundColor: tint }]}>
+          {layout === 'trio' ? (
+            <View style={styles.trio}>
+              <AppImage uri={photos[0] ?? ''} style={styles.trioMain} />
+              <View style={styles.trioSide}>
+                <AppImage uri={photos[1] ?? ''} style={styles.trioSmall} />
+                <AppImage uri={photos[2] ?? ''} style={styles.trioSmall} />
+              </View>
             </View>
+          ) : layout === 'duo' ? (
+            <View style={styles.row}>
+              <AppImage uri={photos[0] ?? ''} style={styles.half} />
+              <AppImage uri={photos[1] ?? ''} style={styles.half} />
+            </View>
+          ) : layout === 'single' ? (
+            <AppImage uri={photos[0] ?? ''} style={styles.fill} accessibilityLabel={`${card.title} 사진`} />
+          ) : (
+            <View style={styles.placeholder} accessibilityLabel={`${card.title} 사진 없음`}>
+              <View style={styles.placeholderWash} />
+              {card.emoji
+                ? <Text style={styles.placeholderEmoji} accessible={false} allowFontScaling={false}>{card.emoji}</Text>
+                : <Ionicons name={card.bookmark ? 'bookmark' : 'folder-open-outline'} size={28} color={colors.inkFaint} />}
+            </View>
+          )}
+          {card.emoji && layout !== 'empty' ? (
+            <View style={styles.emojiBadge} pointerEvents="none">
+              <Text style={styles.emojiBadgeText} allowFontScaling={false}>{card.emoji}</Text>
+            </View>
+          ) : null}
+        </View>
+
+        <View style={styles.meta}>
+          <View style={styles.titleRow}>
+            {card.bookmark ? (
+              <Ionicons name="bookmark" size={12} color={colors.accentIcon} />
+            ) : (
+              <View style={[styles.dot, { backgroundColor: tint }]} />
+            )}
+            <Text style={styles.title} numberOfLines={1}>{card.title}</Text>
           </View>
-        ) : layout === 'duo' ? (
-          <View style={styles.row}>
-            <AppImage uri={photos[0] ?? ''} style={styles.half} />
-            <AppImage uri={photos[1] ?? ''} style={styles.half} />
-          </View>
-        ) : layout === 'single' ? (
-          <AppImage uri={photos[0] ?? ''} style={styles.fill} accessibilityLabel={`${card.title} 사진`} />
-        ) : (
-          <View style={styles.placeholder} accessibilityLabel={`${card.title} 사진 없음`}>
-            <View style={styles.placeholderWash} />
-            {card.emoji
-              ? <Text style={styles.placeholderEmoji} accessible={false} allowFontScaling={false}>{card.emoji}</Text>
-              : <Ionicons name={card.bookmark ? 'bookmark' : 'folder-open-outline'} size={28} color={colors.inkFaint} />}
-          </View>
-        )}
-        {card.emoji && layout !== 'empty' ? (
-          <View style={styles.emojiBadge} pointerEvents="none">
-            <Text style={styles.emojiBadgeText} allowFontScaling={false}>{card.emoji}</Text>
-          </View>
+          {subtitle ? <Text style={styles.subtitle} numberOfLines={1}>{subtitle}</Text> : null}
+        </View>
+      </PressableScale>
+
+      <View style={styles.footerRow}>
+        <Text kind="tight" style={styles.count}>{countLabel}</Text>
+        {memberLabel ? <Text kind="tight" style={styles.badge}>함께</Text> : null}
+        {onShare ? (
+          <PressableScale
+            accessibilityRole="button"
+            accessibilityLabel={`${card.title} 폴더 공유`}
+            onPress={onShare}
+            hitSlop={6}
+            style={styles.shareChip}
+          >
+            <Ionicons name="paper-plane-outline" size={11} color={colors.accentDark} />
+            <Text kind="tight" style={styles.shareText}>공유</Text>
+          </PressableScale>
         ) : null}
       </View>
-      <View style={styles.meta}>
-        <View style={styles.titleRow}>
-          {card.bookmark ? (
-            <Ionicons name="bookmark" size={12} color={colors.accentIcon} />
-          ) : (
-            <View style={[styles.dot, { backgroundColor: tint }]} />
-          )}
-          <Text style={styles.title} numberOfLines={1}>{card.title}</Text>
-        </View>
-        <View style={styles.subRow}>
-          <Text style={styles.count}>{countLabel}</Text>
-          {memberLabel ? <Text style={styles.badge}>함께</Text> : null}
-        </View>
-      </View>
-    </PressableScale>
+    </View>
   );
 }
 
 const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   board: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md },
   column: { flex: 1, minWidth: 0, gap: spacing.md },
-  card: { borderRadius: radius.md, backgroundColor: colors.card, overflow: 'hidden' },
+  // 쏙핀 'SSOK 목록' 카드: 흰 면 + 헤어라인 테두리 + 둥근 모서리.
+  card: {
+    borderRadius: radius.lg,
+    backgroundColor: colors.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.line,
+    overflow: 'hidden',
+  },
   collage: { width: '100%', overflow: 'hidden' },
   fill: { width: '100%', height: '100%' },
   row: { flexDirection: 'row', gap: 2, flex: 1 },
@@ -155,14 +196,26 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     alignItems: 'center', justifyContent: 'center',
   },
   emojiBadgeText: { fontSize: 13 },
-  meta: { paddingHorizontal: 10, paddingVertical: 8, gap: 2 },
+  meta: { paddingHorizontal: 10, paddingTop: 8, gap: 2 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   dot: { width: 8, height: 8, borderRadius: 4 },
-  title: { ...typography.small, color: colors.ink, fontWeight: '600', flexShrink: 1 },
-  subRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingLeft: 14 },
-  count: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
+  title: { ...typography.small, color: colors.ink, fontWeight: '700', flexShrink: 1 },
+  subtitle: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', paddingLeft: 14 },
+  footerRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingBottom: 9, paddingTop: 4 },
+  count: { ...typography.micro, color: colors.inkSoft, fontWeight: '600' },
   badge: {
     ...typography.micro, color: colors.accentDark, backgroundColor: colors.accentSoft,
     paddingHorizontal: 6, paddingVertical: 1, borderRadius: radius.sm, overflow: 'hidden', fontWeight: '700',
   },
+  shareChip: {
+    marginLeft: 'auto',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: radius.pill,
+    backgroundColor: colors.accentSoft,
+  },
+  shareText: { ...typography.micro, color: colors.accentDark, fontWeight: '700' },
 });

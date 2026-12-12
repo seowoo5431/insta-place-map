@@ -31,7 +31,7 @@ import { PublicPlaceSource, showOriginalPost } from '../components/PublicPlaceSo
 import { VenuePhoto } from '../components/VenuePhoto';
 import { PLACE_HERO_HEIGHT, PlaceCover, PlaceHeroOverlay } from '../components/PlaceHero';
 import { TagEditor } from '../components/TagEditor';
-import { radius, spacing, typography } from '../theme';
+import { opacity, radius, shadow, spacing, typography } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { formatPrice } from '../utils/shareInput';
@@ -45,6 +45,12 @@ import { normalizeVisitDate, todayVisitDate, visitDateError, visitDateText } fro
 import { useAndroidBack } from '../hooks/useAndroidBack';
 import { useConfirmedPlacePhone } from '../hooks/useConfirmedPlacePhone';
 import { useVenueMenu } from '../hooks/useVenueMenu';
+
+/**
+ * 쏙핀식 하단 액션 바(48px 버튼 + 위아래 여백)가 가리지 않도록 스크롤 끝에 비워 두는 높이.
+ * 예전 110px 처럼 손으로 고른 숫자가 아니라, 바 높이에서 계산해 잡는다.
+ */
+const ACTION_BAR_CLEARANCE = 48 + 28 + 16;
 
 /** 원탭으로 바꿀 수 있는 6종 카테고리(핀맵 보완). */
 const CATEGORIES: Category[] = ['맛집', '카페', '술집', '쇼핑', '숙소', '기타'];
@@ -533,7 +539,7 @@ export function PlaceDetailScreen({
       </View>
 
       <Animated.ScrollView keyboardShouldPersistTaps="handled"
-        contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + spacing.xxl }]}
+        contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + ACTION_BAR_CLEARANCE }]}
         onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: true })}
         scrollEventThrottle={16}>
         {/* 쏙핀식 사진 카드: 큰 사진 위에 이름·카테고리 칩·주소를 얹는다. 사진이 없으면 아이콘 카드.
@@ -827,6 +833,30 @@ export function PlaceDetailScreen({
         onClose={() => setShareOpen(false)}
         onToast={(message, tone) => showToast(message, { tone })}
       />
+
+      {/* 쏙핀식 하단 액션 바: 담기 · 길찾기 · 공유를 스크롤과 상관없이 손 닿는 곳에 둔다. */}
+      {!place.is_sample ? (
+        <View style={[styles.actionBar, { paddingBottom: insets.bottom + spacing.sm }]}>
+          {readOnly ? null : (
+            <PressableScale accessibilityRole="button" accessibilityLabel="폴더에 담기"
+              onPress={onOpenPlaceFolders} style={styles.actionIcon}>
+              <Ionicons name="folder-outline" size={20} color={colors.ink} />
+            </PressableScale>
+          )}
+          <PressableScale accessibilityRole="button" accessibilityLabel="길찾기"
+            accessibilityState={{ disabled: !routeLinks }}
+            disabled={!routeLinks}
+            onPress={() => { if (routeLinks) void openWithRouteProvider(openRoute); }}
+            style={[styles.actionPrimary, !routeLinks ? styles.actionPrimaryOff : null]}>
+            <Ionicons name="navigate" size={17} color={colors.onPrimary} />
+            <Text kind="tight" style={styles.actionPrimaryText}>길찾기</Text>
+          </PressableScale>
+          <PressableScale accessibilityRole="button" accessibilityLabel="이곳 공유하기"
+            onPress={() => setShareOpen(true)} style={styles.actionIcon}>
+            <Ionicons name="share-outline" size={20} color={colors.ink} />
+          </PressableScale>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -849,6 +879,42 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   shareButton: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.card },
   headerTitle: { ...typography.title, color: colors.ink, flex: 1, textAlign: 'center' },
   body: { padding: spacing.lg, gap: spacing.md },
+  // 하단 액션 바(쏙핀): 화면 끝에 붙고 위쪽만 헤어라인으로 나뉜다.
+  actionBar: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.screen,
+    paddingTop: spacing.sm + 2,
+    backgroundColor: colors.surface,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.line,
+    ...shadow.floating,
+  },
+  actionIcon: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surfaceMuted,
+  },
+  actionPrimary: {
+    flex: 1,
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderRadius: radius.pill,
+    backgroundColor: colors.primary,
+  },
+  actionPrimaryOff: { opacity: opacity.disabled },
+  actionPrimaryText: { ...typography.subtitle, color: colors.onPrimary, fontWeight: '700' },
   // 사진 위 오버레이가 이름을 보여 주므로 헤더 제목은 스크롤하면 생긴다.
   headerTitleWrap: { flex: 1, justifyContent: 'center' },
   sampleFloating: {
@@ -897,8 +963,11 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     overflow: 'hidden',
     fontWeight: '600',
   },
+  // 쏙핀식 카드: 회색 면 대신 흰 면 + 헤어라인 테두리(사진·메뉴·기록이 같은 결로 놓인다).
   card: {
-    backgroundColor: colors.card,
+    backgroundColor: colors.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.line,
     borderRadius: radius.lg,
     padding: spacing.screen,
     gap: spacing.md,
@@ -908,7 +977,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   verdictRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   verdictChip: {
     minHeight: 38, paddingHorizontal: 14, paddingVertical: 8, borderRadius: radius.pill,
-    backgroundColor: colors.surface, justifyContent: 'center',
+    backgroundColor: colors.surfaceMuted, justifyContent: 'center',
   },
   verdictChipOn: { backgroundColor: colors.peanutSoft },
   verdictText: { ...typography.small, color: colors.inkSoft, fontWeight: '600' },
@@ -927,7 +996,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: radius.pill,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.surfaceMuted,
   },
   statusChipOn: { backgroundColor: colors.mintSoft },
   statusText: { ...typography.small, color: colors.inkSoft, fontWeight: '600' },

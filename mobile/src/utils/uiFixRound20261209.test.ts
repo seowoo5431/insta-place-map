@@ -85,7 +85,9 @@ test('C-1·C-2: 상세 사진 출처 줄을 카드가 자르지 않고, 하단 �
   const detail = read('screens/PlaceDetailScreen.tsx');
   assert.doesNotMatch(detail, /heroCard: \{ borderRadius[^}]*overflow: 'hidden'/);
   assert.doesNotMatch(detail, /insets\.bottom \+ 110/);
-  assert.match(detail, /paddingBottom: insets\.bottom \+ spacing\.xxl/);
+  // 2026-12-12 쏙핀식 하단 액션 바가 생겨, 스크롤 끝 여백은 바 높이에서 계산한 상수로 비운다.
+  assert.match(detail, /const ACTION_BAR_CLEARANCE = 48 \+ 28 \+ 16/);
+  assert.match(detail, /paddingBottom: insets\.bottom \+ ACTION_BAR_CLEARANCE/);
 });
 
 test('D-1: 로그인 화면 법적 링크는 홈 인디케이터 위로 띄운다', () => {

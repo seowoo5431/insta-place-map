@@ -6,7 +6,7 @@ import { Ionicons } from '@expo/vector-icons';
 import type { Place } from '../api/types';
 import { AppImage } from './AppImage';
 import { PressableScale } from './PressableScale';
-import { folderColorValue, radius, spacing, typography } from '../theme';
+import { folderColorValue, spacing, typography } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { formatPrice } from '../utils/shareInput';
@@ -36,11 +36,13 @@ export interface PlaceCardProps {
 }
 
 /**
- * 목록·지도 하단 시트의 장소 카드(쏙핀식, 2026-12-08).
+ * 목록·지도 하단 시트의 장소 카드(쏙핀식, 2026-12-12 개편).
  *
- * [폴더 색 세로 막대] [둥근 사각형 사진] [이름 / 카테고리 / 주소] 한 줄 가로 카드.
+ * 쏙핀의 목록처럼 **회색 카드 상자를 걷어 내고 흰 바탕 위의 줄**로 그린다.
+ * [폴더 색 세로 막대] [둥근 사각형 사진] [이름 / 카테고리·지역 / 주소] [거리] 를 한 줄에 두고,
+ * 줄 사이는 1px 헤어라인으로만 나눈다(카드가 많아도 화면이 답답해지지 않는다).
  * 사진이 없으면 같은 자리에 카테고리 아이콘 타일을 둬서 목록이 흔들리거나 깨지지 않는다.
- * 한줄 메모와 메뉴 검색 강조는 카드를 키우지 않도록 주소 아래 한 줄로만 남긴다.
+ * 한줄 메모와 메뉴 검색 강조는 줄을 키우지 않도록 주소 아래 한 줄로만 남긴다.
  */
 export function PlaceCard({ place, onPress, baseUrl = '' }: PlaceCardProps) {
   const colors = useThemeColors();
@@ -114,16 +116,16 @@ export function PlaceCard({ place, onPress, baseUrl = '' }: PlaceCardProps) {
 }
 
 const makeStyles = (colors: ThemeColors) => StyleSheet.create({
-  // 테두리 없는 라이트그레이 면 한 장. 그림자도 쓰지 않는다.
+  // 쏙핀식 목록 줄: 흰 바탕 + 아래 헤어라인 하나. 그림자·상자 없음.
   card: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.card,
-    borderRadius: radius.md,
-    overflow: 'hidden',
-    paddingRight: spacing.md,
+    backgroundColor: colors.surface,
+    paddingRight: spacing.sm,
     paddingVertical: 10,
     gap: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.line,
   },
   // 폴더 색 세로 막대: 카드 왼쪽 끝에서 위아래로 꽉 찬다(어느 폴더에 담았는지 한눈에).
   folderBar: { width: 3, alignSelf: 'stretch' },
@@ -153,15 +155,13 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   menuMatch: { ...typography.micro, color: colors.accent, fontWeight: '800' },
   memo: { ...typography.small, fontSize: 12, lineHeight: 17, color: colors.inkSoft, fontWeight: '400' },
   trailing: { alignItems: 'center', justifyContent: 'center', gap: 2 },
+  // 거리: 쏙핀처럼 오른쪽 끝에 회색 글자만(색 알약을 두지 않아 이름이 먼저 읽힌다).
   distance: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 2,
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-    borderRadius: radius.pill,
-    backgroundColor: colors.peanutSoft,
+    paddingHorizontal: 2,
   },
-  distanceText: { ...typography.micro, color: colors.accent, fontWeight: '700' },
+  distanceText: { ...typography.micro, color: colors.inkFaint, fontWeight: '600' },
   ratingText: { ...typography.micro, color: colors.inkSoft },
 });

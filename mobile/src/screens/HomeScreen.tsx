@@ -39,6 +39,7 @@ import { PublicPlaceSource, showOriginalPost } from '../components/PublicPlaceSo
 import { Confetti } from '../components/Confetti';
 import { ErrorNotice } from '../components/ErrorNotice';
 import { ListLoading } from '../components/LoadingBlock';
+import { SsokSheetHeader } from '../components/SsokSheetHeader';
 import { useKeyboardHeight } from '../hooks/useKeyboardHeight';
 import { Stagger } from '../components/Stagger';
 import { VenuePhoto } from '../components/VenuePhoto';
@@ -218,6 +219,8 @@ function HomeScreenView({
   const [publicSearch, setPublicSearch] = useState<{ query: string; items: PlaceSearchItem[]; message: string | null; error: boolean } | null>(null);
   const [searchRetry, setSearchRetry] = useState(0);
   const [mapFoldersOpen, setMapFoldersOpen] = useState(false);
+  // 시트 머리말 `···`: 정렬·폴더·주변 같은 보조 기능은 접어 두고 필요할 때만 펼친다(쏙핀).
+  const [sheetMenuOpen, setSheetMenuOpen] = useState(false);
   // 검색 결과 '내 지도에 있는 곳' 3곳 제한 → '모두 보기'(#3).
   const [showAllMatches, setShowAllMatches] = useState(false);
   // ── 2단계: 최근 검색·최근 본 장소(#5) ──
@@ -871,6 +874,14 @@ function HomeScreenView({
   const total = filteredView || hasMore ? (meta?.stats.total ?? places.length) : places.length;
   const expanded = sheetShowsList(sheet);
   const minimal = sheetIsMinimal(sheet);
+  /** 시트 머리말(쏙핀식): 지금 보는 폴더의 색 점·이름·장소 수를 한 줄로 보여 준다. */
+  const mapFolder = folderId ? folders.find((item) => item.id === folderId) ?? null : null;
+  const sheetDot = showMapSearch ? colors.accentIcon : folderColorValue(mapFolder?.color) ?? colors.accentIcon;
+  const sheetSubtitle = showMapSearch
+    ? '가게 이름이나 지역으로 찾아보세요'
+    : mapFolder
+      ? `${SORT_LABELS[sort]} · 함께 담는 폴더`
+      : `${SORT_LABELS[sort]} · 내가 저장한 땅콩 장소`;
   /** 지도 도구 버튼(내 위치·지점 저장)이 놓이는 바닥 여백. */
   const mapControlsInset = hasPreview
     ? Math.round(previewHeight || 130) + spacing.sm
@@ -1215,7 +1226,7 @@ function HomeScreenView({
       {savedFolderOpen || searchText ? (
         <FlatList key="places" data={places} keyExtractor={(place) => place.id}
           keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
-          contentContainerStyle={[styles.savedContent, { paddingHorizontal: gutter }, selectionMode ? styles.savedContentSelecting : null]}
+          contentContainerStyle={[styles.savedContent, styles.savedContentRows, { paddingHorizontal: gutter }, selectionMode ? styles.savedContentSelecting : null]}
           refreshControl={<RefreshControl refreshing={loading && places.length > 0} onRefresh={reload} />}
           onEndReached={!folderId && hasMore && !moreError && !loading && !loadingMore ? loadMore : undefined}
           onEndReachedThreshold={0.35}
@@ -1302,7 +1313,10 @@ function HomeScreenView({
             </View>
           ) : null}
           <View style={styles.collectionHeading}>
-            <Text accessibilityRole="header" style={styles.collectionTitle}>내 폴더</Text>
+            <View style={styles.collectionText}>
+              <Text accessibilityRole="header" style={styles.collectionTitle}>내 폴더</Text>
+              <Text style={styles.collectionSub}>SSOK 목록 · {folders.length}개 폴더 · {total}개 장소</Text>
+            </View>
             <PressableScale accessibilityRole="button" accessibilityLabel="폴더 관리" onPress={onOpenFolders} style={styles.savedUtility}>
               <Text style={styles.savedUtilityText}>폴더 관리</Text>
             </PressableScale>
@@ -1454,7 +1468,7 @@ function HomeScreenView({
           </View>
         </GlassSurface>
 
-        <GlassSurface cornerRadius={radius.md} sheen={false} style={styles.chipGlass}>
+        <View style={styles.chipGlass}>
           <ScrollView keyboardShouldPersistTaps="handled"
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -1475,7 +1489,7 @@ function HomeScreenView({
                 style={styles.chip}
               >
                 <View style={[styles.chipPill, chip.on && styles.chipOn]}>
-                  <Text style={[styles.chipText, chip.on && styles.chipTextOn]}>{chip.label}</Text>
+                  <Text style={[styles.chipText, chip.on && styles.chipPillTextOn]}>{chip.label}</Text>
                 </View>
               </PressableScale>
             ))}
@@ -1496,13 +1510,13 @@ function HomeScreenView({
                     style={styles.chip}
                   >
                     <View style={[styles.chipPill, on && styles.chipOn]}>
-                      <Text style={[styles.chipText, on && styles.chipTextOn]}>#{item}</Text>
+                      <Text style={[styles.chipText, on && styles.chipPillTextOn]}>#{item}</Text>
                     </View>
                   </PressableScale>
                 );
             })}
           </ScrollView>
-        </GlassSurface>
+        </View>
       </View>
 
       {error ? (
@@ -1647,30 +1661,39 @@ function HomeScreenView({
         </View>
 
         <View style={styles.sheetHead} {...panResponder.panHandlers}>
-          <PressableScale accessibilityRole="button" accessibilityLabel={sheetToggleLabel(sheet)}
-            onPress={toggleSheet} style={styles.sheetTitleWrap}>
-            <Text style={styles.sheetTitle}>{showMapSearch ? '장소 검색' : '담은 곳'}</Text>
-            {!showMapSearch ? <Text kind="tight" style={styles.sheetCount}>{places.length}</Text> : null}
-            {showMapSearch && resolvedPublicSearch && searchText.length > 1 ? (
-              <Text kind="tight" style={styles.sheetCount}>{newSearchItems?.length ?? 0}</Text>
-            ) : null}
-            <Ionicons name={expanded ? 'chevron-down' : 'chevron-up'} size={16} color={colors.inkFaint} />
-          </PressableScale>
-          {!showMapSearch ? <View style={styles.sheetActions}>
-            <PressableScale accessibilityRole="button" accessibilityLabel="정렬 바꾸기" onPress={() => setSortOpen(true)} style={styles.mapUtility}>
-              <Ionicons name="swap-vertical-outline" size={16} color={sort !== 'recent' ? colors.accentIcon : colors.inkFaint} />
-              <Text kind="tight" style={[styles.savedUtilityText, sort !== 'recent' && styles.chipTextOn]} numberOfLines={1}>{SORT_LABELS[sort]}</Text>
-            </PressableScale>
-            <PressableScale accessibilityRole="button" accessibilityState={{ expanded: mapFoldersOpen }}
-              onPress={() => { setMapFoldersOpen(!mapFoldersOpen); if (!mapFoldersOpen) changeSheet('open'); }} style={styles.mapUtility}>
-              <Ionicons name="folder-outline" size={16} color={folderId ? colors.accentIcon : colors.inkFaint} />
-              <Text kind="tight" style={[styles.savedUtilityText, folderId && styles.chipTextOn]} numberOfLines={1}>{folders.find((item) => item.id === folderId)?.title ?? '폴더'}</Text>
-            </PressableScale>
-            <PressableScale accessibilityRole="button" accessibilityLabel="이 주변 저장 장소 보기" onPress={openNearby} style={styles.mapUtility}>
-              <Ionicons name="navigate-circle-outline" size={16} color={colors.inkFaint} />
-              <Text kind="tight" style={styles.savedUtilityText}>주변</Text>
-            </PressableScale>
-          </View> : null}
+          <SsokSheetHeader
+            dotColor={sheetDot}
+            title={showMapSearch ? '장소 검색' : mapFolder?.title ?? '담은 곳'}
+            count={showMapSearch
+              ? (resolvedPublicSearch && searchText.length > 1 ? newSearchItems?.length ?? 0 : null)
+              : places.length}
+            subtitle={minimal ? null : sheetSubtitle}
+            moreOpen={sheetMenuOpen}
+            moreLabel={sheetMenuOpen ? '목록 메뉴 닫기' : '정렬·폴더·주변 열기'}
+            onMore={showMapSearch || minimal ? undefined : () => { hapticLight('select'); setSheetMenuOpen((open) => !open); }}
+            onClose={showMapSearch ? exitMapSearch : () => changeSheet('min')}
+            closeLabel={showMapSearch ? '검색 닫기' : '지도만 크게 보기'}
+            closeIcon={showMapSearch ? 'close' : 'chevron-down'}
+          />
+          {!minimal && !showMapSearch && sheetMenuOpen ? (
+            <View style={styles.sheetActions}>
+              <PressableScale accessibilityRole="button" accessibilityLabel="정렬 바꾸기"
+                onPress={() => { setSheetMenuOpen(false); setSortOpen(true); }} style={styles.sheetActionChip}>
+                <Ionicons name="swap-vertical-outline" size={15} color={sort !== 'recent' ? colors.accentIcon : colors.inkSoft} />
+                <Text kind="tight" style={[styles.sheetActionText, sort !== 'recent' && styles.chipTextOn]} numberOfLines={1}>{SORT_LABELS[sort]}</Text>
+              </PressableScale>
+              <PressableScale accessibilityRole="button" accessibilityState={{ expanded: mapFoldersOpen }}
+                onPress={() => { setMapFoldersOpen(!mapFoldersOpen); if (!mapFoldersOpen) changeSheet('open'); }} style={styles.sheetActionChip}>
+                <Ionicons name="folder-outline" size={15} color={folderId ? colors.accentIcon : colors.inkSoft} />
+                <Text kind="tight" style={[styles.sheetActionText, folderId && styles.chipTextOn]} numberOfLines={1}>{mapFolder?.title ?? '폴더'}</Text>
+              </PressableScale>
+              <PressableScale accessibilityRole="button" accessibilityLabel="이 주변 저장 장소 보기"
+                onPress={() => { setSheetMenuOpen(false); openNearby(); }} style={styles.sheetActionChip}>
+                <Ionicons name="navigate-circle-outline" size={15} color={colors.inkSoft} />
+                <Text kind="tight" style={styles.sheetActionText}>주변</Text>
+              </PressableScale>
+            </View>
+          ) : null}
         </View>
         {tag ? (
           <PressableScale
@@ -1877,7 +1900,7 @@ function HomeScreenView({
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="on-drag"
             style={styles.listScroll}
-            contentContainerStyle={styles.listContent}
+            contentContainerStyle={[styles.listContent, styles.listContentRows]}
             showsVerticalScrollIndicator={false}
             refreshControl={<RefreshControl refreshing={loading && places.length > 0} onRefresh={reload} />}
             initialNumToRender={6}
@@ -2260,7 +2283,9 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   folderTitle: { ...typography.subtitle, color: colors.ink, flex: 1 },
   collectionHeading: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  collectionText: { flex: 1, gap: 1 },
   collectionTitle: { ...typography.heading, color: colors.ink },
+  collectionSub: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
   collectionUtilities: { flexDirection: 'row', flexWrap: 'wrap', columnGap: spacing.xl, marginTop: spacing.xs },
   savedUtility: { minHeight: touchSize, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   savedUtilityText: { ...typography.small, color: colors.inkSoft, flexShrink: 1 },
@@ -2274,9 +2299,11 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   feedTileName: { ...typography.body, fontWeight: '600', color: colors.ink },
   savedActions: { width: '100%', maxWidth: layout.contentMaxWidth, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.xs },
   savedContent: { width: '100%', maxWidth: layout.contentMaxWidth, alignSelf: 'center', paddingVertical: spacing.md, gap: spacing.sm },
+  savedContentRows: { gap: 0 },
   // 다중 선택 바(약 96px)가 마지막 줄을 가리지 않게 아래를 비운다.
   savedContentSelecting: { paddingBottom: 108 },
-  savedRow: { flexDirection: 'row', alignItems: 'center', borderRadius: radius.lg, backgroundColor: colors.surfaceMuted },
+  // 저장 탭 목록도 쏙핀처럼 흰 줄 + 헤어라인(회색 카드 상자를 벗긴다).
+  savedRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.surface, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
   savedPlace: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.sm, minHeight: 60 },
   screen: { flex: 1, backgroundColor: colors.surfaceMuted, overflow: 'hidden' },
   topLayer: {
@@ -2294,6 +2321,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     paddingRight: 4,
   },
   searchGlass: { borderRadius: radius.md },
+  // 칩 줄은 유리 면 없이 지도 위에 알약만 띄운다(쏙핀 지도와 같은 결).
   chipGlass: { alignSelf: 'stretch' },
   searchInput: { ...typography.body, flex: 1, minWidth: 0, color: colors.ink, padding: 0 },
   pillIcon: {
@@ -2306,9 +2334,21 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   chipScroll: { width: '100%', flexGrow: 0 },
   chipRow: { paddingHorizontal: spacing.xs },
   chip: { minHeight: touchSize, justifyContent: 'center' },
-  chipPill: { minHeight: 30, justifyContent: 'center', paddingHorizontal: 9, paddingVertical: spacing.xs, borderRadius: radius.sm },
-  chipOn: { backgroundColor: colors.peanutSoft },
+  // 쏙핀 필터 칩: 흰 알약 + 헤어라인, 고른 칩만 잉크 면으로 반전(‘지금 영업 중’ 같은 상태가 한눈에).
+  chipPill: {
+    minHeight: 32,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.md,
+    paddingVertical: 5,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.line,
+    ...shadow.card,
+  },
+  chipOn: { backgroundColor: colors.ink, borderColor: colors.ink },
   chipText: { ...typography.small, color: colors.inkSoft },
+  chipPillTextOn: { color: colors.onPrimary, fontWeight: '700' },
   chipTextOn: { color: colors.accentDark, fontWeight: '600' },
   locationNote: {
     ...typography.micro,
@@ -2363,18 +2403,26 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   sheetMin: { paddingTop: 0 },
   handleArea: { alignItems: 'center', justifyContent: 'center', minHeight: 24, paddingVertical: 8 },
   handle: { width: 40, height: 4, borderRadius: 2, backgroundColor: colors.lineStrong },
+  // 쏙핀식 머리말: 제목·부제를 세로로 두고, 보조 기능은 `···` 로 접어 아래에 펄친다.
   sheetHead: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
+    gap: spacing.xs,
     paddingHorizontal: spacing.screen,
     paddingBottom: 0,
   },
-  sheetTitleWrap: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: touchSize },
-  sheetTitle: { ...typography.heading, color: colors.ink },
-  sheetCount: { ...typography.micro, minWidth: 21, textAlign: 'center', color: colors.accent, backgroundColor: colors.peanutSoft, borderRadius: radius.pill, paddingHorizontal: spacing.xs, paddingVertical: 2 },
-  sheetActions: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: spacing.xs },
+  sheetActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs, paddingBottom: spacing.xs },
+  // 보조 기능 칩: 흰 면 + 헤어라인 테두리의 작은 알약(쏙핀 필터 칩).
+  sheetActionChip: {
+    minHeight: 34,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.line,
+  },
+  sheetActionText: { ...typography.micro, color: colors.inkSoft, fontWeight: '600' },
   mapUtility: { minHeight: touchSize, flexDirection: 'row', alignItems: 'center', gap: spacing.xs, maxWidth: 120, paddingHorizontal: spacing.xs },
   searchSectionTitle: { ...typography.subtitle, color: colors.ink, marginTop: spacing.sm },
   // 검색어를 넣기 전의 검색 화면: 무엇을 넣으면 되는지 예시 칩으로 바로 보여 준다.
@@ -2468,6 +2516,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   emptyCtaSecondText: { ...typography.small, color: colors.ink, fontWeight: '700' },
   listScroll: { flex: 1 },
   listContent: { paddingHorizontal: spacing.screen, paddingBottom: spacing.lg, gap: spacing.md },
+  // 장소 줄(PlaceCard)은 스스로 아래 헤어라인을 그리므로 줄 사이 간격을 두지 않는다.
+  listContentRows: { gap: 0 },
   footerNote: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', textAlign: 'center', marginTop: spacing.sm },
   peekRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, paddingBottom: spacing.sm },
   peekSlot: { flex: 1 },

@@ -982,14 +982,16 @@ export function ShareConfirmScreen({
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       style={styles.screen}
     >
+      {/* 쏙핀식 머리말: 왼쪽 ✕ · 가운데 제목 · 오른쪽 빈 자리(제목이 정확히 가운데 온다). */}
       <View style={[styles.header, { paddingTop: insets.top + spacing.sm, paddingHorizontal: gutter }]}>
-        <View style={styles.headerText}>
-          <Text accessibilityRole="header" style={[styles.title, shortScreen && styles.titleCompact]}>{failedLookup ? '장소를 저장하지 못했어요' : '공유 분석 결과'}</Text>
-          {!failedLookup ? <Text style={styles.subtitle}>{describeShareSource(state.payload)}</Text> : null}
-        </View>
         <PressableScale accessibilityRole="button" accessibilityLabel="닫기" onPress={requestClose} style={styles.close}>
           <Ionicons name="close" size={20} color={colors.inkSoft} />
         </PressableScale>
+        <View style={styles.headerText}>
+          <Text accessibilityRole="header" style={[styles.title, shortScreen && styles.titleCompact]}>{failedLookup ? '장소를 저장하지 못했어요' : '장소 저장하기'}</Text>
+          {!failedLookup ? <Text style={styles.subtitle}>{describeShareSource(state.payload)}</Text> : null}
+        </View>
+        <View style={styles.closeSpacer} />
       </View>
 
       <ScrollView
@@ -1827,10 +1829,12 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     paddingBottom: spacing.sm,
     backgroundColor: colors.bg,
   },
-  headerText: { flex: 1, gap: 2 },
-  title: { ...typography.title, color: colors.ink },
+  headerText: { flex: 1, gap: 2, alignItems: 'center' },
+  title: { ...typography.title, color: colors.ink, textAlign: 'center' },
   titleCompact: { ...typography.heading },
-  subtitle: { ...typography.small, color: colors.inkSoft },
+  subtitle: { ...typography.small, color: colors.inkSoft, textAlign: 'center' },
+  // 오른쪽 ✕ 자리와 같은 폭의 빈 칸(제목 중심을 잡는다).
+  closeSpacer: { width: touchSize, height: touchSize },
   close: { width: touchSize, height: touchSize, alignItems: 'center', justifyContent: 'center', borderRadius: radius.pill, backgroundColor: colors.surfaceMuted },
   body: { width: '100%', maxWidth: layout.contentMaxWidth, alignSelf: 'center', paddingTop: spacing.sm, gap: spacing.md },
   card: {

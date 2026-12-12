@@ -185,8 +185,11 @@ export function FoldersScreen({ api, onClose, onSelectPlace, onOpenSharedFolder,
         <PressableScale accessibilityRole="button" accessibilityLabel="뒤로" style={styles.back} onPress={close}>
           <Ionicons name="chevron-back" size={24} color={colors.ink} />
         </PressableScale>
-        <Text style={styles.title}>내 폴더</Text>
-        <Button label="+ 새 폴더" variant="secondary" disabled={busy} onPress={() => openEditor()} />
+        <View style={styles.headerText}>
+          <Text accessibilityRole="header" style={styles.title}>내 폴더</Text>
+          <Text style={styles.headerSub}>SSOK 목록 · {folders.length}개 폴더 · {folders.reduce((sum, folder) => sum + folder.place_count, 0)}개 장소</Text>
+        </View>
+        <Button label="새 폴더" icon="add" variant="secondary" size="sm" disabled={busy} onPress={() => openEditor()} />
       </View>
 
       <ScrollView keyboardShouldPersistTaps="handled"
@@ -232,6 +235,10 @@ export function FoldersScreen({ api, onClose, onSelectPlace, onOpenSharedFolder,
             onPress={(card) => {
               hapticLight('select');
               setExpandedId(card.id);
+            }}
+            onShare={(card) => {
+              const target = folders.find((folder) => folder.id === card.id);
+              if (target) share(target);
             }}
           />
         ) : null}
@@ -355,7 +362,9 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.surface },
   header: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md },
   back: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  title: { ...typography.title, color: colors.ink, flex: 1 },
+  headerText: { flex: 1, gap: 1 },
+  title: { ...typography.title, color: colors.ink },
+  headerSub: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
   heading: { ...typography.heading, color: colors.ink, flexShrink: 1 },
   body: { ...typography.small, color: colors.inkSoft },
   error: { ...typography.small, color: colors.danger },
