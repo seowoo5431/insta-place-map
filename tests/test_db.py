@@ -303,6 +303,15 @@ def test_postgres_code_path_crud_and_rankings(postgres_shim):
     db.venue_cache_fail("naver:78:hours", "naver", "no_place_detail")
     assert db.venue_cache_cooling_down("naver:78:hours")
 
+    # 빈 메뉴로 담긴 캐시는 시작할 때 비운다(사진·영업시간 캐시는 남긴다).
+    db.venue_cache_put("naver:79:menus", "naver", "79", '{"items": [], "updated_at": null, "total": null}')
+    db.venue_cache_put("naver:79:photos", "naver", "79", '{"items": [{"url": "https://search.pstatic.net/y"}]}')
+    db.venue_cache_put("naver:80:menus", "naver", "80", '{"items": [{"name": "커피", "price": 4000}], "updated_at": null, "total": 1}')
+    assert db.venue_cache_clear_empty_menus() >= 1
+    assert db.venue_cache_get("naver:79:menus", db.VENUE_CACHE_TTL_SECONDS["menus"]) is None
+    assert db.venue_cache_get("naver:80:menus", db.VENUE_CACHE_TTL_SECONDS["menus"]) is not None
+    assert db.venue_cache_get("naver:79:photos", db.VENUE_CACHE_TTL_SECONDS["photos"]) is not None
+
     stamped = db.update_place(place["id"], {"visited": True, "visit_verdict": "ok"}, user["id"])
     assert stamped["visited"] is True and stamped["visit_verdict"] == "ok"
     folder = db.create_collection(user["id"], "PG 폴더", place_ids=[place["id"]])

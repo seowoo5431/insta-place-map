@@ -30,6 +30,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from .services.categories import group_from_category
 from .services.geo import distance_meters
 
 KST = timezone(timedelta(hours=9))
@@ -1448,6 +1449,27 @@ def _migrate_categories(conn: Connection) -> None:
         conn.execute("UPDATE places SET category = ? WHERE category = ?", (new, old))
 
 
+def _reclassify_venue_places(conn: Connection) -> None:
+    """`기타`로 저장된 장소를 지금의 업종 접기 규칙으로 다시 분류한다.
+
+    지도 핀으로 담은 가게는 `sub_category`(공공 상가데이터 `상권업종소분류명`, 예:
+    `백반/한정식`)로 카테고리를 정한다. 예전에는 `백반/한정식`이 `기타`로 접혔고, 앱은
+    `맛집·카페·술집`일 때만 네이버 메뉴를 물어보므로 그 가게의 메뉴가 늘 비어 보였다
+    (2026-12-13 `운탄 중리점`). 업종을 다시 접어 `기타`가 아니면 카테고리를 고친다.
+
+    이미 `기타`이고 다시 접어도 `기타`인 행(진짜 기타·병원 등)은 그대로 둔다. 고친 행은
+    카테고리가 `기타`가 아니게 되므로 다음 시작에는 대상이 아니다(멱등).
+    """
+    rows = conn.execute(
+        "SELECT id, sub_category FROM places "
+        "WHERE category = '기타' AND sub_category IS NOT NULL AND sub_category <> ''"
+    ).fetchall()
+    for row in rows:
+        group = group_from_category(row["sub_category"])
+        if group != "기타":
+            conn.execute("UPDATE places SET category = ? WHERE id = ?", (group, row["id"]))
+
+
 def _backfill_canonical_keys(conn: Connection) -> None:
     """기존 행(마이그레이션 전에 저장된 장소)에 정규화 키를 채운다."""
     rows = conn.execute(
@@ -1472,6 +1494,7 @@ def init_db(seed: bool = True) -> None:
             _migrate(conn)
             conn.executescript(SCHEMA_INDEXES)
         _migrate_categories(conn)
+        _reclassify_venue_places(conn)
         _backfill_canonical_keys(conn)
         _init_analysis_jobs(conn)
         if seed:
@@ -1693,6 +1716,22 @@ def venue_cache_clear_failures() -> int:
         removed = cur.rowcount if cur.rowcount and cur.rowcount > 0 else 0
         conn.commit()
     return kept + removed
+
+
+def venue_cache_clear_empty_menus() -> int:
+    """메뉴가 0건으로 담긴 캐시를 지운다(배포 직후 한 번).
+
+    네이버가 잠깐 막히거나(429) 메뉴를 못 읽던 시점에 상세를 받으면 빈 메뉴가 그대로 담기고,
+    TTL(14일) 동안 그 가게는 늘 메뉴가 비어 보인다. 사진·영업시간 캐시는 그대로 두고 메뉴
+    줄만 지워, 다음에 열 때 한 번 다시 받게 한다(앱·서버 수정이 바로 적용된다).
+    """
+    ensure_cache_table()
+    with get_conn() as conn:
+        cur = conn.execute(
+            "DELETE FROM venue_cache WHERE key LIKE '%:menus' AND payload LIKE '%\"items\": []%'"
+        )
+        conn.commit()
+        return cur.rowcount if cur.rowcount and cur.rowcount > 0 else 0
 
 
 def venue_cache_clear() -> int:

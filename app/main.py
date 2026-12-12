@@ -180,6 +180,14 @@ async def lifespan(_: FastAPI):
             LOGGER.info("venue_cache_failures_cleared count=%s", cleared)
     except Exception:  # noqa: BLE001 - 캐시 정리 실패가 서버를 멈추지 않게 한다.
         LOGGER.warning("venue_cache failures cleanup failed")
+    # 예전에 빈 메뉴로 담긴 캐시도 배포 직후 비운다. 그대로 두면 그 가게는 14일 동안 메뉴가
+    # 비어 보인다(사진·영업시간 캐시는 남긴다).
+    try:
+        cleared_menus = await asyncio.to_thread(db.venue_cache_clear_empty_menus)
+        if cleared_menus:
+            LOGGER.info("venue_cache_empty_menus_cleared count=%s", cleared_menus)
+    except Exception:  # noqa: BLE001 - 캐시 정리 실패가 서버를 멈추지 않게 한다
+        LOGGER.warning("venue_cache empty menus cleanup failed")
     # 오래된 공유 시트 분석 작업(붙여넣은 글·URL·결과)은 보관 기한이 지나면 지운다.
     # 동기 함수라 **작업 스레드**에서 돌려 이벤트 루프를 붙잡지 않는다. 정리가 끝난 뒤에
     # 요청을 받기 시작하므로(같은 정리를 주기 작업과 겹쳐 돌리지 않는다) 시작 상태도 예측 가능하다.
