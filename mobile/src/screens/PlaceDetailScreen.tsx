@@ -525,11 +525,7 @@ export function PlaceDetailScreen({
           </Text>
         </Animated.View>
         <View style={[styles.headerSide, styles.headerActions]}>
-          {!place.is_sample ? (
-            <PressableScale hitSlop={8} accessibilityRole="button" accessibilityLabel="이곳 공유하기" onPress={() => setShareOpen(true)} style={styles.shareButton}>
-              <Ionicons name="share-outline" size={19} color={colors.inkSoft} />
-            </PressableScale>
-          ) : null}
+          {/* 공유는 하단 액션 바로 옮겼다(헤더에 같은 버튼을 두 번 두지 않는다). */}
           {readOnly ? <View style={styles.headerSpacer} /> : (
             <PressableScale hitSlop={8} accessibilityRole="button" accessibilityLabel="삭제" onPress={confirmDelete} style={styles.back}>
               {deleting ? <ActivityIndicator size="small" color={colors.danger} /> : <Ionicons name="trash-outline" size={19} color={colors.danger} />}
