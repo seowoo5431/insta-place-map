@@ -66,6 +66,8 @@ _PHOTO_HOSTS = {
     "search.pstatic.net",
 }
 _NAVER_SOURCE = re.compile(r"place\.naver\.com/(?:restaurant|place|cafe|bar|hairshop|attraction|accommodation)/(\d{4,})")
+_MATCH_RADIUS_M = 400
+_SAME_VENUE_RADIUS_M = 100
 _ROAD_ADDRESS = re.compile(r"^(.+?\s[가-힣A-Za-z0-9·.\-]+(?:로|길)\s*\d{1,5}(?:-\d{1,5})?)")
 _DAY_INDEX = {"일": 0, "월": 1, "화": 2, "수": 3, "목": 4, "금": 5, "토": 6}
 _DAY_FULL = ("일요일", "월요일", "화요일", "수요일", "목요일", "금요일", "토요일")
@@ -255,6 +257,19 @@ def _coordinates(place: dict[str, Any]) -> tuple[float, float] | None:
     return None
 
 
+def can_lookup(place: dict[str, Any]) -> bool:
+    """사진·메뉴를 네이버에서 찾아볼 수 있는 장소인지: 이름 + (좌표 또는 주소).
+
+    링크에서 담아 주소가 비어 있어도 좌표가 있으면 찾아본다(그전에는 주소가 없으면
+    사진·메뉴를 아예 묻지 않아 상세 화면이 조용히 비었다).
+    """
+    if not enabled() or place.get("is_sample"):
+        return False
+    if not str(place.get("name") or "").strip():
+        return False
+    return _coordinates(place) is not None or bool(str(place.get("address") or "").strip())
+
+
 def known_place_id(place: dict[str, Any]) -> str | None:
     """이미 네이버 장소로 저장한 가게는 조회 없이 바로 상세로 간다."""
     key = place.get("canonical_place_key")
@@ -298,37 +313,78 @@ def _name_matches(saved: str, candidate: str) -> bool:
     return len(short) >= 2 and bool(re.fullmatch(r"[가-힣0-9a-z]{0,10}점", rest))
 
 
+def _address_matches(saved: str, candidate: str) -> bool:
+    """저장한 주소와 네이버 후보 주소가 같은 곳인지.
+
+    - 띄어쓰기·문장부호만 다른 표기(`계족로 489번길 84` ↔ `계족로489번길 84`)는 같은 주소다.
+    - 도로명+건물번호가 같으면 뒤에 `1층`·`2층` 같은 층 표기가 붙어도 인정한다.
+    """
+    saved_compact = _compact(saved)
+    if not saved_compact:
+        return False
+    if saved_compact == _compact(candidate):
+        return True
+    saved_road, candidate_road = _road_key(saved), _road_key(candidate)
+    return bool(saved_road) and saved_road == candidate_road
+
+
+def _candidate_address(candidate: dict[str, Any]) -> str:
+    value = candidate.get("fullAddress") or candidate.get("roadAddress") or candidate.get("address")
+    return value if isinstance(value, str) else ""
+
+
 def find_place_id(place: dict[str, Any]) -> str | None:
-    """상호·도로명 주소가 모두 맞는 한 곳만 고른다(모호하면 None). 좌표가 없으면 검색이 빈다."""
+    """상호가 맞는 네이버 장소 한 곳을 고른다(모호하면 None). 좌표가 없으면 검색이 빈다.
+
+    주소는 두 단계로 본다.
+    1) 저장한 주소와 **같은 주소**인 후보(띄어쓰기·층 표기 차이는 무시).
+    2) 1)이 없으면 **같은 이름이 100m 안에 한 곳뿐**일 때 그 후보.
+       링크에서 담아 주소가 지번·부분 표기이거나 아예 없는 장소도 사진·메뉴를 보여 주기 위해서다.
+       (예전에는 도로명 주소가 없으면 곧바로 포기해 사진·메뉴가 조용히 비었다.)
+    """
     global _last_reason
     name = " ".join(str(place.get("name") or "").split())
     address = str(place.get("address") or "").strip()
     coordinates = _coordinates(place)
-    if not name or not address or coordinates is None:
+    if not name or coordinates is None:
         _last_reason = "no_coordinates"
         return None
-    saved_key = _road_key(address)
-    if not saved_key:
-        _last_reason = "no_road_address"
-        return None
-    matches: dict[str, dict[str, Any]] = {}
+
+    candidates: list[tuple[dict[str, Any], bool, float | None]] = []
     for candidate in search_candidates(name, coordinates):
         place_id = str(candidate.get("id") or "")
         display = candidate.get("name")
         if not place_id.isdigit() or not isinstance(display, str) or not _name_matches(name, display):
             continue
-        candidate_address = candidate.get("fullAddress") or candidate.get("roadAddress") or candidate.get("address")
-        if not isinstance(candidate_address, str) or _road_key(candidate_address) != saved_key:
-            continue
         cand_lat, cand_lng = _number(candidate.get("y")), _number(candidate.get("x"))
-        if type(cand_lat) in {int, float} and type(cand_lng) in {int, float} and distance_meters(
-            coordinates[0], coordinates[1], cand_lat, cand_lng,
-        ) > 400:
+        has_coords = type(cand_lat) in {int, float} and type(cand_lng) in {int, float}
+        distance = (
+            distance_meters(coordinates[0], coordinates[1], cand_lat, cand_lng) if has_coords else None
+        )
+        if distance is not None and distance > _MATCH_RADIUS_M:
             continue
-        matches[place_id] = candidate
-    if len(matches) == 1:
-        return next(iter(matches))
-    _last_reason = "ambiguous_match" if matches else "no_match"
+        same_address = bool(address) and _address_matches(address, _candidate_address(candidate))
+        candidates.append((candidate, same_address, distance))
+
+    by_address = [item for item in candidates if item[1]]
+    if len(by_address) == 1:
+        return str(by_address[0][0]["id"])
+    if len(by_address) > 1:
+        _last_reason = "ambiguous_match"
+        return None
+    # 저장한 주소가 도로명 주소면, 주소가 맞는 후보가 없을 때 다른 지점을 붙이지 않는다.
+    # (같은 이름이 100m 안에 있다는 것만으로 고르면 옆 건물 다른 지점의 사진이 붙는다.)
+    if _road_key(address):
+        _last_reason = "no_match"
+        return None
+    # 지번·부분 표기이거나 주소가 없는 저장만 이름 + 좌표(100m)로 한 곳을 고른다.
+    near = [
+        item for item in candidates
+        if item[2] is not None and item[2] <= _SAME_VENUE_RADIUS_M
+    ]
+    if len(near) == 1:
+        return str(near[0][0]["id"])
+    _last_reason = "ambiguous_match" if near else "no_match"
     return None
 
 

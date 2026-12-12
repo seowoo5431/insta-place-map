@@ -386,3 +386,75 @@ def test_naver_image_proxy_serves_thumbnail(client, naver_on, monkeypatch):
     assert response.status_code == 200
     assert response.content == b"\xff\xd8thumb"
     assert requested == [url]
+
+
+def test_find_place_id_tolerates_spacing_in_the_road_address(monkeypatch):
+    """`계족로 489번길 84`처럼 띄어 쓴 저장 주소도 같은 가게로 본다(2026-12-12 실서버 재현)."""
+    candidate = {
+        "id": "16054749",
+        "name": "레시피제과",
+        "fullAddress": "대전 대덕구 계족로489번길 84",
+        "x": "127.428109",
+        "y": "36.35558",
+    }
+    monkeypatch.setattr(naver_place, "_fetch", lambda url, params=None: (200, _html(_list_state(candidate))))
+    place = {"name": "레시피제과", "address": "대전 대덕구 계족로 489번길 84", "lat": 36.35558, "lng": 127.428109}
+
+    assert naver_place.find_place_id(place) == "16054749"
+
+
+def test_find_place_id_uses_name_and_coordinates_for_a_jibeon_address(monkeypatch):
+    """지번 주소로 저장한 가게도 같은 이름이 100m 안에 한 곳뿐이면 찾는다.
+
+    예전에는 도로명 주소가 없으면 곧바로 포기해(`no_road_address`) 사진·메뉴가 조용히 비었다.
+    """
+    candidate = {
+        "id": "16054749",
+        "name": "레시피제과",
+        "fullAddress": "대전 대덕구 계족로489번길 84",
+        "x": "127.428109",
+        "y": "36.35558",
+    }
+    monkeypatch.setattr(naver_place, "_fetch", lambda url, params=None: (200, _html(_list_state(candidate))))
+    place = {"name": "레시피제과", "address": "대전 대덕구 중리동 245-21", "lat": 36.35558, "lng": 127.428109}
+
+    assert naver_place.find_place_id(place) == "16054749"
+
+
+def test_find_place_id_uses_coordinates_when_the_address_is_empty(monkeypatch):
+    """주소 없이 링크로 담은 장소도 이름 + 좌표로 찾는다."""
+    candidate = {
+        "id": "16054749",
+        "name": "레시피제과",
+        "fullAddress": "대전 대덕구 계족로489번길 84",
+        "x": "127.428109",
+        "y": "36.35558",
+    }
+    monkeypatch.setattr(naver_place, "_fetch", lambda url, params=None: (200, _html(_list_state(candidate))))
+    place = {"name": "레시피제과", "address": "", "lat": 36.35558, "lng": 127.428109}
+
+    assert naver_place.find_place_id(place) == "16054749"
+
+
+def test_find_place_id_does_not_guess_from_far_away_same_name(monkeypatch):
+    """이름이 같아도 100m 밖이면(주소를 모를 때도) 고르지 않는다."""
+    far = {
+        "id": "999",
+        "name": "레시피제과",
+        "fullAddress": "대전 대덕구 계족로489번길 500",
+        "x": "127.433100",
+        "y": "36.359900",
+    }
+    monkeypatch.setattr(naver_place, "_fetch", lambda url, params=None: (200, _html(_list_state(far))))
+    place = {"name": "레시피제과", "address": "", "lat": 36.35558, "lng": 127.428109}
+
+    assert naver_place.find_place_id(place) is None
+    assert naver_place.last_reason() == "no_match"
+
+
+def test_can_lookup_allows_places_without_an_address():
+    """주소가 없어도 이름 + 좌표가 있으면 네이버에 물어본다."""
+    assert naver_place.can_lookup({"name": "레시피제과", "lat": 36.35558, "lng": 127.428109}) is True
+    assert naver_place.can_lookup({"name": "레시피제과", "address": "대전 대덕구 계족로489번길 84"}) is True
+    assert naver_place.can_lookup({"name": "", "lat": 36.35558, "lng": 127.428109}) is False
+    assert naver_place.can_lookup({"name": "레시피제과"}) is False
