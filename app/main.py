@@ -1337,7 +1337,7 @@ def search_places(
         raise api_error(400, "empty_query", "찾을 가게명이나 주소를 입력해 주세요.")
     origin = (lat, lng) if lat is not None and lng is not None else None
     # 캐시에 있는 검색은 외부 API를 쓰지 않으므로 한도에 세지 않는다.
-    cached = geocode.cached_search(query, origin=origin)
+    cached = geocode.cached_search(query, limit=limit, origin=origin)
     if cached is not None:
         return {**cached, "providers": geocode.provider_status()}
     _rate_limit("place_search", owner_id=ctx.owner_id)
@@ -1669,7 +1669,8 @@ def _venue_photo_lookup(place: dict[str, Any], owner_id: str | None = None) -> t
        허용된 테스트 계정에 한해 대표 사진이 없고 재조회 시기가 된 장소를 한 번 물어본다
        (사진 없음은 한 달, 일시 오류는 쿨다운 뒤).
     """
-    if (place.get("address") or "").strip():
+    # 네이버는 주소가 없어도 이름 + 좌표로 찾아본다(링크로 담은 장소).
+    if naver_place.can_lookup(place):
         naver_path, naver_provider = _naver_photo(place, owner_id)
         if naver_path:
             return naver_path, naver_provider
@@ -1862,7 +1863,7 @@ def _live_venue_menu(place: dict[str, Any], owner_id: str | None = None) -> dict
     착한가격업소(공공데이터) 메뉴는 `place_view`가 장소 자체(`menus`)에 먼저 붙인다. 여기서는
     그 뒤에 붙일 수 있는, 실시간으로 확인한 메뉴만 다룬다(앱은 있으면 이것을 먼저 보여 준다).
     """
-    if venue_menus.can_lookup_live_menu(place):
+    if venue_menus.can_lookup_live_menu(place) or naver_place.can_lookup(place):
         menus = (_naver_venue(place, owner_id) or {}).get("menus") or {}
         items = [item for item in menus.get("items") or [] if isinstance(item, dict) and item.get("price")]
         if items:
