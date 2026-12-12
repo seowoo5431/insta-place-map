@@ -2,33 +2,64 @@ import { useEffect, useState } from 'react';
 
 import type { ApiClient } from '../api/client';
 import type { MapSymbolTap, Place, VenueMenu } from '../api/types';
+import {
+  cachedSymbolMenu, cachedVenueMenu, fetchPlaceVenueMenu, fetchSymbolVenueMenu, menuEligible, symbolMenuKey,
+} from '../services/venueInfo';
+import { hydrateVenueInfo, subscribeVenueInfo } from '../services/venueInfoCache';
 
 type MenuPlace = Pick<Place, 'name' | 'address' | 'category'> & Partial<Pick<Place, 'id' | 'is_sample'>>;
 
+/**
+ * 실시간 메뉴(네이버 플레이스 → 헤이유미).
+ *
+ * 2026-12-13: 핀을 누르면 메뉴가 1~4초 늦게 뜨던 것을 고친다. 백그라운드 프리페치가 담아 둔
+ * 값을 **첫 렌더에서 동기적으로** 꺼내고(메뉴는 7일), 없을 때만 서버를 부른다. 같은 가게의
+ * 요청은 겹치지 않는다(`services/venueInfo` 의 in-flight 공유). 지도 이름표(저장 안 된 곳)도
+ * 이름·좌표로 같은 캐시 줄을 쓴다.
+ */
 export function useVenueMenu(api: ApiClient, place: MenuPlace | null | undefined, symbol?: MapSymbolTap, active = true) {
+  hydrateVenueInfo();
   const { id, name, address, category, is_sample } = place ?? {};
   const { caption, latitude, longitude } = symbol ?? {};
-  const eligible = active && !is_sample && (category === '맛집' || category === '카페' || category === '술집');
-  const key = JSON.stringify([api.baseUrl, id, name, address, caption, latitude, longitude]);
-  const [result, setResult] = useState<{ key: string; menu: VenueMenu | null } | null>(null);
+  const eligible = active && !is_sample && menuEligible({ category });
+  const hasSymbol = Boolean(caption && latitude != null && longitude != null && name && address);
+  const symbolKey = hasSymbol && caption && latitude != null && longitude != null
+    ? symbolMenuKey({ caption, latitude, longitude }, name ?? '', address ?? '')
+    : null;
+
+  const initial = (): VenueMenu | null => {
+    if (!eligible) return null;
+    if (id) return cachedVenueMenu(id);
+    if (symbolKey) return cachedSymbolMenu(symbolKey);
+    return null;
+  };
+  const [menu, setMenu] = useState<VenueMenu | null>(initial);
 
   useEffect(() => {
     // 주소가 없어도 저장된 장소 id가 있으면 서버가 좌표로 찾아본다(링크로 담은 장소).
-    if (!eligible || !name || (!address && !id)) return;
-    const controller = new AbortController();
-    const signal = controller.signal;
-    const request = id ? api.getVenueMenu(id, { signal }).then((value) => value.venue_menu)
-      : caption && latitude != null && longitude != null && address
-        ? api.getMapSymbol({ caption, latitude, longitude }, { includeMenu: true, signal }).then((value) =>
-          value.place?.name === name && value.place.address === address ? value.venue_menu : null)
-        : null;
-    void request?.then((menu) => {
-      if (!signal.aborted) setResult({ key, menu: menu ?? null });
-    }).catch(() => {
-      if (!signal.aborted) setResult({ key, menu: null });
-    });
-    return () => controller.abort();
-  }, [api, eligible, key, id, name, address, caption, latitude, longitude]);
+    if (!eligible || !name || (!address && !id)) {
+      setMenu(null);
+      return undefined;
+    }
+    let alive = true;
+    const request = id
+      ? fetchPlaceVenueMenu(api, { id, category: category as Place['category'], is_sample: Boolean(is_sample) })
+      : symbolKey && symbol
+        ? fetchSymbolVenueMenu(api, { name, address: address ?? '', category: category as Place['category'] }, symbol)
+        : Promise.resolve(null);
+    void request
+      .then((next) => { if (alive) setMenu(next); })
+      .catch(() => undefined);
+    return () => { alive = false; };
+  }, [api, address, category, eligible, id, is_sample, name, symbol, symbolKey]);
 
-  return eligible && result?.key === key ? result.menu : null;
+  useEffect(() => {
+    if (!eligible) return undefined;
+    return subscribeVenueInfo(() => {
+      const next = id ? cachedVenueMenu(id) : symbolKey ? cachedSymbolMenu(symbolKey) : null;
+      if (next) setMenu(next);
+    });
+  }, [eligible, id, symbolKey]);
+
+  return menu;
 }

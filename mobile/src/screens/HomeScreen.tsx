@@ -12,8 +12,6 @@ import {
   Share,
   StyleSheet,
   TextInput,
-  type NativeScrollEvent,
-  type NativeSyntheticEvent,
   useWindowDimensions,
   View,
 } from 'react-native';
@@ -43,7 +41,11 @@ import { SsokSheetHeader } from '../components/SsokSheetHeader';
 import { useKeyboardHeight } from '../hooks/useKeyboardHeight';
 import { Stagger } from '../components/Stagger';
 import { VenuePhoto } from '../components/VenuePhoto';
-import { PLACE_HERO_COMPACT_HEIGHT, PhotoScrim, PlaceCover, PlaceHeroOverlay } from '../components/PlaceHero';
+import { venuePhotoUri } from '../utils/venuePhotoGallery';
+import { useVenuePhotos } from '../hooks/useVenuePhotos';
+import { readSymbolResult, writeSymbolResult } from '../services/symbolResultCache';
+import { scheduleVenueWarmup } from '../services/venueWarmup';
+import { PLACE_HERO_COMPACT_HEIGHT, PlaceCover, PlaceHeroOverlay } from '../components/PlaceHero';
 import { FolderBoard } from '../components/FolderBoard';
 import { GlassSurface } from '../components/GlassSurface';
 import { CustomPinSheet } from '../components/CustomPinSheet';
@@ -65,6 +67,7 @@ import { naverPlaceLink, openRouteLink, routeLinksFor } from '../utils/mapLinks'
 import { formatPrice, pricedVenueMenus } from '../utils/shareInput';
 import { openWithRouteProvider, rememberRouteProvider, type RouteProvider } from '../services/routePreference';
 import { PHOTO_DETAIL_WIDTH, PHOTO_LIST_WIDTH, photoUri, primaryPhoto } from '../utils/photos';
+import { COMPACT_PHOTO_LIMIT, COMPACT_PHOTO_WIDTH, placeGalleryUris } from '../utils/placeGallery';
 import { categoryForSearchItem, searchItemDistanceLabel, searchItemRegion, searchItemToPayload, searchSummary, searchResultNumber, SEARCH_HINTS } from '../utils/placeSearch';
 import { findDuplicatePlace, placeKeyFromUrl } from '../utils/duplicatePlace';
 import { SORT_LABELS, distanceBadge, mapCenter, sortPlaces, type LatLng, type PlaceSort } from '../utils/nearSort';
@@ -593,7 +596,9 @@ function HomeScreenView({
     setPreview(null);
     setPreviewExpanded(false);
     setPreviewClosing(false);
-    setSymbol({ tap });
+    // 2026-12-13: 같은 이름표를 다시 눌렀으면 방금 받은 이름·사진을 캐시에서 **바로** 쓴다.
+    const cached = readSymbolResult(tap);
+    setSymbol(cached ? { tap, result: cached } : { tap });
   };
 
   const openSearchItem = (item: PlaceSearchItem) => {
@@ -616,17 +621,20 @@ function HomeScreenView({
   };
 
   useEffect(() => {
-    if (!symbolTap || symbol?.payload) return;
+    if (!symbolTap || symbol?.payload || symbol?.result) return;
     const controller = new AbortController();
-    void api.getMapSymbol(symbolTap, { signal: controller.signal }).then((result) => {
-      if (!controller.signal.aborted && activeSymbol.current === symbolTap) setSymbol({ tap: symbolTap, result });
+    // 카드에 사진이 바로 뜨도록 사진까지 함께 받는다(2026-12-13). 받은 결과는 10분 캐시한다.
+    void api.getMapSymbol(symbolTap, { includePhoto: true, signal: controller.signal }).then((result) => {
+      if (controller.signal.aborted || activeSymbol.current !== symbolTap) return;
+      writeSymbolResult(symbolTap, result);
+      setSymbol({ tap: symbolTap, result });
     }).catch((error: unknown) => {
       if (!controller.signal.aborted && activeSymbol.current === symbolTap) {
         setSymbol({ tap: symbolTap, error: toUserMessage(error) });
       }
     });
     return () => controller.abort();
-  }, [api, symbol?.payload, symbolTap]);
+  }, [api, symbol?.payload, symbol?.result, symbolTap]);
 
   useEffect(() => {
     if (!active) closeSymbol();
@@ -796,6 +804,13 @@ function HomeScreenView({
       && (!openNow || Boolean(hoursById[place.id] && describeOpeningHours(hoursById[place.id] as OpeningHours).openNow)));
     return sortPlaces(visible, sort, sort === 'near' ? (origin ?? mapCenter(visible)) : null);
   }, [category, deletedPlaceIds, fetched, folder, folderId, hoursById, openNow, origin, priceFilter, query, regionFilter, sort, status, subCategoryFilter, tag]);
+
+  // 저장 장소의 사진·메뉴·영업시간을 뒤에서 미리 받아 둔다(2026-12-13 "핀 눌렀을 때 0.001초").
+  // 목록이 (다시) 올 때마다 부르지만 이미 줄 선 장소·이미 데운 장소는 건너뛴다(services/venueWarmup).
+  useEffect(() => {
+    if (!sessionOwner || basePlaces.places.length === 0) return;
+    scheduleVenueWarmup(api, basePlaces.places);
+  }, [api, basePlaces.places, sessionOwner]);
 
   /** 최근 본 장소 카드: 지금 목록에 있으면 카드를, 없으면 서버에서 한 번 읽어 상세로 연다. */
   const openRecentPlace = useCallback((item: RecentPlace) => {
@@ -1608,6 +1623,11 @@ function HomeScreenView({
               onDetail={() => onSelectPlace(savedPreview)}
               onExpand={() => setPlaceCardExpanded(true)}
               onClose={requestPreviewClose} />
+          ) : symbolPlace && symbol && !previewExpanded ? (
+            <CompactSymbolCard place={symbolPlace} tap={symbol.tap} api={api}
+              photoPath={symbol.result?.photo_path ?? null}
+              onExpand={() => setPlaceCardExpanded(true)}
+              onClose={requestPreviewClose} />
           ) : (
           <PreviewHeader name={savedPreview?.name ?? symbolPlace?.name ?? symbol?.tap.caption ?? ''}
             subtitle={savedPreview ? savedPreview.address || savedPreview.region || undefined : symbolPlace
@@ -2100,11 +2120,59 @@ function PeekPlaceImage({ place, baseUrl, size = 36 }: { place: Place; baseUrl: 
 }
 
 /**
- * 작은 미리보기 카드 (2026-12-12 서우 님: "핀눌렀을때 지도아래작은카드부터먼저뜨게").
+ * 작은 카드의 사진 줄(2026-12-13 서우 님: "쏙핀처럼 사진이 뜨게", "사진 5장 볼 수 있게").
  *
- * 핀을 누르면 지도를 크게 가리지 않도록 사진 썸네일 한 장 + 이름 + 카테고리·영업 상태 한 줄 +
- * 짧은 주소 + `∧`(펼치기)·`✕`(닫기)만 한 줄에 담는다. 카드 본문을 누르면 전체 상세로 바로 가고,
- * `∧`나 손가락으로 올리면 사진·메뉴·영업시간이 달린 기존 카드로 펼쳐진다(다녀왔어요·길찾기는 펼친 뒤).
+ * 핀을 한 번 누르면 쏙핀 하단 카드처럼 사진이 **가로로** 먼저 보인다(최대 5장). 사진을 누르면
+ * 전체화면으로 크게 보고, 좌우로 넘겨 나머지를 이어 본다. 카드 본문(이름·주소)을 누르면 상세로 간다.
+ */
+function CompactPhotoStrip({ uris, name }: { uris: string[]; name: string }) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
+  const [viewer, setViewer] = useState<number | null>(null);
+  const shots = uris.slice(0, COMPACT_PHOTO_LIMIT);
+  const viewerPhotos: ViewerPhoto[] = useMemo(
+    () => shots.map((uri, index) => ({ id: `pin-${index}`, uri, caption: name })),
+    [name, shots],
+  );
+  if (!shots.length) return null;
+  return (
+    <View style={styles.compactStripWrap}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false}
+        directionalLockEnabled nestedScrollEnabled
+        contentContainerStyle={styles.compactStrip}
+        accessibilityLabel={`${name} 사진 ${shots.length}장`}>
+        {shots.map((uri, index) => (
+          <PressableScale key={uri} accessibilityRole="button"
+            accessibilityLabel={`${name} 사진 ${index + 1}/${shots.length}, 크게 보기`}
+            onPress={() => setViewer(index)}
+            containerStyle={styles.compactShot} style={styles.compactShotInner}>
+            <AppImage uri={uri} style={styles.compactShotImage} tintSeed={`${name}-${index}`} />
+          </PressableScale>
+        ))}
+      </ScrollView>
+      {shots.length > 1 ? (
+        <View style={styles.compactStripBadge} pointerEvents="none">
+          <Ionicons name="images-outline" size={11} color={colors.onPrimary} />
+          <Text kind="tight" style={styles.compactStripBadgeText}>{shots.length}</Text>
+        </View>
+      ) : null}
+      <PhotoViewer visible={viewer !== null} photos={viewerPhotos} initialIndex={viewer ?? 0}
+        onClose={() => setViewer(null)} filePrefix="ttangkong-pin" />
+    </View>
+  );
+}
+
+/**
+ * 작은 미리보기 카드 (2026-12-12 서우 님: "핀눌렀을때 지도아래작은카드부터먼저뜨게",
+ * 2026-12-13: "쏙핀처럼 사진이 뜨게", "사진 5장", "핀 눌렀을 때 0.001초").
+ *
+ * 핀을 누르면 지도를 크게 가리키지 않으면서도 사진이 먼저 보이도록, 사진 띠(최대 5장) + 이름 +
+ * 카테고리·영업 상태 한 줄 + 짧은 주소 + `∧`(펼치기)·`✕`(닫기)를 담는다.
+ *
+ * 사진·영업시간은 `useVenuePhotos`·`useOpeningHours` 가 **첫 렌더에서 캐시로** 꺼내므로
+ * (백그라운드 프리페치가 미리 받아 둔다) 핀을 누르는 순간 바로 뜬다. 캐시에 없을 때만
+ * 서버에서 받아 오고, 오는 즉시 채운다. 카드 본문을 누르면 전체 상세, `∧`는 펼치기,
+ * `✕`는 닫기(쏙핀 하단 카드와 같은 결).
  */
 function CompactPreviewCard({ place, api, page, onDetail, onExpand, onClose }: {
   place: Place; api: ApiClient;
@@ -2114,8 +2182,14 @@ function CompactPreviewCard({ place, api, page, onDetail, onExpand, onClose }: {
 }) {
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
-  // 영업 상태는 상세 카드와 같은 캐시(useOpeningHours)를 써서 두 번 부르지 않는다.
+  // 영업 상태·매장 사진은 상세 카드와 같은 캐시를 써서 두 번 부르지 않는다.
   const hours = useOpeningHours(api, place.is_sample ? null : place.id);
+  const venue = useVenuePhotos(api, place.is_sample ? null : place.id);
+  const shots = useMemo(
+    () => placeGalleryUris({ photos: place.photos, venueUrls: venue.urls, baseUrl: api.baseUrl,
+      photoWidth: PHOTO_LIST_WIDTH, venueWidth: COMPACT_PHOTO_WIDTH, limit: COMPACT_PHOTO_LIMIT }),
+    [api.baseUrl, place.photos, venue.urls],
+  );
   const opening = hours ? describeOpeningHours(hours) : null;
   const openingLabel = opening && opening.kind !== 'unknown' && opening.label ? opening.label : null;
   const meta = [place.category, openingLabel].filter(Boolean).join(' · ');
@@ -2124,16 +2198,17 @@ function CompactPreviewCard({ place, api, page, onDetail, onExpand, onClose }: {
   const pager = page && page.total > 1 ? page : null;
   return (
     <View style={styles.compactCard}>
-      <PressableScale
-        accessibilityRole="button"
-        accessibilityLabel={[place.name, meta, address, '전체 상세 열기'].filter(Boolean).join(', ')}
-        accessibilityHint="누르면 전체 상세가 열리고, 좌우로 넘기면 다음 장소를 봐요"
-        onPress={onDetail}
-        containerStyle={styles.compactHit}
-        style={styles.compactRow}
-      >
-        <PeekPlaceImage place={place} baseUrl={api.baseUrl} size={56} />
-        <View style={styles.compactBody}>
+      <CompactPhotoStrip uris={shots} name={place.name} />
+      <View style={styles.compactRow}>
+        {shots.length ? null : <PeekPlaceImage place={place} baseUrl={api.baseUrl} size={56} />}
+        <PressableScale
+          accessibilityRole="button"
+          accessibilityLabel={[place.name, meta, address, '전체 상세 열기'].filter(Boolean).join(', ')}
+          accessibilityHint="누르면 전체 상세가 열리고, 좌우로 넘기면 다음 장소를 봐요"
+          onPress={onDetail}
+          containerStyle={styles.compactHit}
+          style={styles.compactBody}
+        >
           <View style={styles.previewNameRow}>
             <Text style={styles.compactName} numberOfLines={1}>{place.name}</Text>
             {visited ? <Ionicons name="checkmark-circle" size={13} color={colors.accentIcon} /> : null}
@@ -2141,17 +2216,79 @@ function CompactPreviewCard({ place, api, page, onDetail, onExpand, onClose }: {
           </View>
           {meta ? <Text style={styles.compactMeta} numberOfLines={1}>{meta}</Text> : null}
           {address ? <Text style={styles.compactAddress} numberOfLines={1}>{address}</Text> : null}
+        </PressableScale>
+        <View style={styles.compactActions}>
+          <PressableScale accessibilityRole="button" accessibilityLabel="장소 카드 펼치기"
+            accessibilityHint="사진·메뉴·영업시간을 봐요" onPress={onExpand} hitSlop={4} style={styles.compactAction}>
+            <Ionicons name="chevron-up" size={19} color={colors.inkSoft} />
+          </PressableScale>
+          <PressableScale accessibilityRole="button" accessibilityLabel="장소 카드 닫기"
+            onPress={onClose} hitSlop={4} style={styles.compactAction}>
+            <Ionicons name="close" size={19} color={colors.ink} />
+          </PressableScale>
         </View>
-      </PressableScale>
-      <View style={styles.compactActions}>
-        <PressableScale accessibilityRole="button" accessibilityLabel="장소 카드 펼치기"
-          accessibilityHint="사진·메뉴·영업시간을 봐요" onPress={onExpand} hitSlop={4} style={styles.compactAction}>
-          <Ionicons name="chevron-up" size={19} color={colors.inkSoft} />
+      </View>
+    </View>
+  );
+}
+
+/**
+ * 저장 안 된 지도 이름표의 작은 미리보기 카드(2026-12-13).
+ *
+ * 서우 님: "핀 한 번 눌렀을 때 쏙핀처럼 사진이 뜨게". 저장 전 이름표를 눌러도 서버가 준
+ * 매장 사진(1장)이 카드에 바로 뜨고, 본문을 누르면 펼쳐서 사진·메뉴를 본다.
+ * 사진이 없으면 사진 줄 없이 이름·주소만 있는 지금까지의 모양 그대로 깔끔하게 둔다.
+ */
+function CompactSymbolCard({ place, tap, api, photoPath, onExpand, onClose }: {
+  place: NonNullable<MapSymbolResult['place']>;
+  tap: MapSymbolTap;
+  api: ApiClient;
+  photoPath: string | null;
+  onExpand: () => void;
+  onClose: () => void;
+}) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
+  const shots = useMemo(() => {
+    const uri = venuePhotoUri(photoPath, api.baseUrl, COMPACT_PHOTO_WIDTH);
+    return uri ? [uri] : [];
+  }, [api.baseUrl, photoPath]);
+  const category = place.provider_category?.split('>').at(-1)?.trim() || place.category;
+  const meta = [category, place.region].filter(Boolean).join(' · ');
+  const address = place.address || place.region || '';
+  return (
+    <View style={styles.compactCard}>
+      <CompactPhotoStrip uris={shots} name={place.name} />
+      <View style={styles.compactRow}>
+        {shots.length ? null : (
+          <View style={styles.peekMark}>
+            <Ionicons name={categoryIcon(place.category)} size={24} color={colors.inkSoft} />
+          </View>
+        )}
+        <PressableScale
+          accessibilityRole="button"
+          accessibilityLabel={[place.name, meta, address, '장소 정보 더 보기'].filter(Boolean).join(', ')}
+          accessibilityHint="누르면 사진·메뉴·영업시간이 펼쳐져요"
+          onPress={onExpand}
+          containerStyle={styles.compactHit}
+          style={styles.compactBody}
+        >
+          <View style={styles.previewNameRow}>
+            <Text style={styles.compactName} numberOfLines={1}>{place.name}</Text>
+          </View>
+          {meta ? <Text style={styles.compactMeta} numberOfLines={1}>{meta}</Text> : null}
+          {address ? <Text style={styles.compactAddress} numberOfLines={1}>{address}</Text> : null}
         </PressableScale>
-        <PressableScale accessibilityRole="button" accessibilityLabel="장소 카드 닫기"
-          onPress={onClose} hitSlop={4} style={styles.compactAction}>
-          <Ionicons name="close" size={19} color={colors.ink} />
-        </PressableScale>
+        <View style={styles.compactActions}>
+          <PressableScale accessibilityRole="button" accessibilityLabel="장소 카드 펼치기"
+            accessibilityHint="사진·메뉴·영업시간을 봐요" onPress={onExpand} hitSlop={4} style={styles.compactAction}>
+            <Ionicons name="chevron-up" size={19} color={colors.inkSoft} />
+          </PressableScale>
+          <PressableScale accessibilityRole="button" accessibilityLabel="장소 카드 닫기"
+            onPress={onClose} hitSlop={4} style={styles.compactAction}>
+            <Ionicons name="close" size={19} color={colors.ink} />
+          </PressableScale>
+        </View>
       </View>
     </View>
   );
@@ -2292,28 +2429,7 @@ function PinPreviewCard({
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const { height, width } = useWindowDimensions();
-  const [galleryWidth, setGalleryWidth] = useState(0);
-  const [galleryPage, setGalleryPage] = useState(0);
-  const gallery = useRef<ComponentRef<typeof ScrollView>>(null);
-  const { animated: motionOn } = useMotionSettings();
-  // 전체화면 사진 보기(#42): 카드 사진을 누르면 원본으로 연다.
-  const [viewerOpen, setViewerOpen] = useState(false);
-  const [viewerIndex, setViewerIndex] = useState(0);
-  const photos = (place.photos ?? []).map((photo) => ({ ...photo, uri: photoUri(api.baseUrl, photo, { width: PHOTO_DETAIL_WIDTH }) }));
-  const viewerPhotos: ViewerPhoto[] = photos.map((photo) => ({
-    id: photo.id,
-    uri: photoUri(api.baseUrl, photo, { width: PHOTO_DETAIL_WIDTH }),
-    caption: photo.caption,
-    kind: photo.kind,
-    created_at: photo.created_at,
-  }));
   const heroHeight = Math.min(216, Math.round(width * 0.56), Math.max(114, Math.round(height * 0.25)));
-  const slideWidth = galleryWidth || width - spacing.md * 2;
-  const currentPage = Math.min(Math.max(0, photos.length - 1), Math.max(0, galleryPage));
-  const readGalleryPage = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const { contentOffset, layoutMeasurement } = event.nativeEvent;
-    if (layoutMeasurement.width > 0) setGalleryPage(Math.round(contentOffset.x / layoutMeasurement.width));
-  };
   const phone = useConfirmedPlacePhone(api, place);
   const venueMenu = useVenueMenu(api, place);
   // 쏙핀식 사진 카드: 사진 위에 이름·카테고리 칩·주소를 얹는다(지도에서 고른 장소).
@@ -2321,61 +2437,22 @@ function PinPreviewCard({
     <PlaceHeroOverlay name={place.name} category={place.category}
       address={place.address || place.region} saved compact />
   );
+  // 내가 올린 사진을 매장 사진(네이버·구글) 앞에 이어 붙여 5~6장을 한 번에 넘겨 본다(2026-12-13
+  // "사진도 한 장밖에 안 보임"). 사진 주소는 VenuePhoto 가 갤러리에서 그대로 그린다.
+  const ownPhotos = useMemo(
+    () => (place.photos ?? []).map((photo) => photoUri(api.baseUrl, photo, { width: PHOTO_DETAIL_WIDTH })),
+    [api.baseUrl, place.photos],
+  );
 
   return (
     <View style={styles.preview}>
-      {photos.length ? (
-        <View style={[styles.previewHero, { height: heroHeight }]}>
-          <ScrollView ref={gallery} horizontal pagingEnabled nestedScrollEnabled directionalLockEnabled
-            showsHorizontalScrollIndicator={false} style={styles.galleryScroll}
-            onLayout={(event) => setGalleryWidth(event.nativeEvent.layout.width)}
-            onScroll={readGalleryPage} onMomentumScrollEnd={readGalleryPage}
-            scrollEventThrottle={32}>
-            {photos.map((photo, index) => (
-              <PressableScale key={photo.id} accessibilityRole="button"
-                accessibilityLabel={`${photo.caption || `${place.name} 사진 ${index + 1}`}, 크게 보기`}
-                onPress={() => { setViewerIndex(index); setViewerOpen(true); }}
-                containerStyle={{ width: slideWidth, height: '100%' }}>
-                <AppImage uri={photo.uri}
-                  style={[styles.previewPhoto, { width: slideWidth }]}
-                  tintSeed={photo.id}
-                  contentFit="cover"
-                  fallback={<View style={[styles.previewPhoto, { width: slideWidth }, styles.previewPhotoFailed]}>
-                    <Ionicons name="image-outline" size={22} color={colors.inkFaint} />
-                  </View>}
-                />
-              </PressableScale>
-            ))}
-          </ScrollView>
-          <PhotoScrim />
-          {heroOverlay}
-          {photos.length > 1 ? (
-            <PressableScale accessibilityRole="button" accessibilityLabel={`사진 ${currentPage + 1} / ${photos.length}, 다음 사진 보기`}
-              containerStyle={styles.galleryBadge} style={styles.galleryCount}
-              onPress={() => {
-                const next = (currentPage + 1) % photos.length;
-                setGalleryPage(next);
-                gallery.current?.scrollTo({ x: next * slideWidth, animated: motionOn });
-              }}>
-              <Ionicons name="images-outline" size={13} color={colors.onPrimary} />
-              <Text kind="tight" style={styles.galleryCountText}>{currentPage + 1} / {photos.length}</Text>
-            </PressableScale>
-          ) : null}
-        </View>
-      ) : place.address && !place.is_sample ? (
-        <VenuePhoto key={JSON.stringify([place.name, place.address])} api={api} placeId={place.id} gallery
+      {!place.is_sample ? (
+        <VenuePhoto key={place.id} api={api} placeId={place.id} gallery extraUris={ownPhotos}
           height={heroHeight} overlay={heroOverlay}
           fallback={<PlaceCover place={place} height={heroHeight} overlay={heroOverlay} />} />
       ) : (
         <PlaceCover place={place} height={heroHeight} overlay={heroOverlay} />
       )}
-      <PhotoViewer
-        visible={viewerOpen}
-        photos={viewerPhotos}
-        initialIndex={viewerIndex}
-        onClose={() => setViewerOpen(false)}
-        filePrefix="ttangkong-place"
-      />
       <View style={styles.previewDetails}>
           {!place.is_sample ? <OpeningHoursBadge api={api} placeId={place.id} /> : null}
           <PreviewMenus menus={venueMenu?.menus ?? place.menus ?? []} />
@@ -2702,9 +2779,20 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   galleryCountText: { ...typography.micro, color: colors.onPrimary },
   previewHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 46 },
   // 작은 미리보기 카드(핀을 누르면 처음 뜨는 모양): 썸네일 한 장 + 이름·상태·주소 + 펼치기·닫기.
-  compactCard: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  // 작은 카드: 사진 띠(위) + 이름·카테고리·주소(아래). 쏙핀 하단 카드처럼 사진이 먼저 보인다.
+  compactCard: { gap: spacing.xs },
   compactHit: { flex: 1, minWidth: 0 },
   compactRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: touchSize + 12 },
+  compactStripWrap: { position: 'relative' },
+  compactStrip: { gap: 6, paddingRight: spacing.xs },
+  compactShot: { width: 104, height: 100 },
+  compactShotInner: { flex: 1, borderRadius: radius.md, overflow: 'hidden', backgroundColor: colors.surfaceMuted },
+  compactShotImage: { width: '100%', height: '100%' },
+  compactStripBadge: {
+    position: 'absolute', right: spacing.sm, bottom: spacing.sm, flexDirection: 'row', alignItems: 'center', gap: 3,
+    paddingHorizontal: 7, paddingVertical: 2, borderRadius: radius.sm, backgroundColor: 'rgba(0,0,0,0.45)',
+  },
+  compactStripBadgeText: { ...typography.micro, fontWeight: '600', color: colors.onPrimary },
   compactBody: { flex: 1, minWidth: 0, gap: 2 },
   compactName: { ...typography.subtitle, color: colors.ink, flexShrink: 1 },
   compactMeta: { ...typography.micro, color: colors.inkSoft, fontWeight: '600' },

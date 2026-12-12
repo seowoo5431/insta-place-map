@@ -99,5 +99,6 @@ test('상세 화면과 지도에서 펼친 카드 모두 여러 장 갤러리를
 
   const home = read('/screens/HomeScreen.tsx');
   const card = home.slice(home.indexOf('function PinPreviewCard'), home.indexOf('const makeStyles'));
-  assert.match(card, /<VenuePhoto key=\{JSON\.stringify\(\[place\.name, place\.address\]\)\} api=\{api\} placeId=\{place\.id\}\s+gallery/);
+  // 2026-12-13: 펼친 카드도 내 사진(extraUris)을 매장 사진 앞에 이어 5~6장을 넘겨 본다.
+  assert.match(card, /<VenuePhoto key=\{place\.id\} api=\{api\} placeId=\{place\.id\} gallery extraUris=\{ownPhotos\}/);
 });

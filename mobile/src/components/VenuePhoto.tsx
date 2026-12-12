@@ -12,6 +12,8 @@ import { radius, spacing, typography } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { venuePhotoCreditLabel, venuePhotoCreditText, venuePhotoLink } from '../utils/venuePhotoCredit';
+import { fetchVenuePhotos } from '../services/venueInfo';
+import { PLACE_GALLERY_LIMIT } from '../utils/placeGallery';
 import {
   VENUE_PHOTO_FRAME_WIDTH,
   venueGalleryUris,
@@ -42,7 +44,7 @@ type PhotoTarget =
  * 구글 Places 사진은 **약관상 출처를 같이 보여 줘야 한다**(작성자 이름·사진 페이지). 서버가
  * `authorAttributions` 를 함께 내려 주고, 이 컴포넌트는 사진 아래에 한 줄로 붙인다.
  */
-export function VenuePhoto({ api, placeId, symbol, place, fallback, height, overlay, gallery }: {
+export function VenuePhoto({ api, placeId, symbol, place, fallback, height, overlay, gallery, extraUris }: {
   api: ApiClient; fallback?: ReactElement | null;
   /** 사진 높이(px). 넘기면 카드 사진처럼 크게 그린다. */
   height?: number;
@@ -53,6 +55,11 @@ export function VenuePhoto({ api, placeId, symbol, place, fallback, height, over
    * 사진이 한 장뿐이거나 목록을 못 받으면 지금까지의 한 장 표시 그대로 그린다.
    */
   gallery?: boolean;
+  /**
+   * 갤러리 앞에 함께 보여 줄 사진(내가 올린 사진 등 이미 완성된 이미지 주소).
+   * 2026-12-13: 매장 사진만 보여 주던 갤러리에 내 사진까지 이어 붙여 5~6장을 한 번에 넘겨 본다.
+   */
+  extraUris?: string[];
 } & PhotoTarget) {
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
@@ -106,17 +113,17 @@ export function VenuePhoto({ api, placeId, symbol, place, fallback, height, over
   const [viewer, setViewer] = useState<{ uris: string[]; index: number } | null>(null);
   useEffect(() => {
     if (!gallery || !placeId) return undefined;
-    const controller = new AbortController();
-    void api.getVenuePhotos(placeId, { signal: controller.signal })
-      .then((result) => {
-        if (controller.signal.aborted) return;
-        const photos = result.venue_photos?.photos ?? [];
+    let alive = true;
+    // 사진은 작은 카드·프리페치와 같은 캐시에서 온다(이미 받아 두었으면 네트워크를 기다리지 않는다).
+    void fetchVenuePhotos(api, placeId)
+      .then((set) => {
+        if (!alive) return;
         // 네이버 썸네일은 절대 주소, 구글은 서버 서명 경로다 — 그림은 `/image?w=` 로 받는다.
-        const uris = venueGalleryUris(photos.map((item) => item.url), api.baseUrl);
-        setShots({ key, uris, attribution: result.venue_photos?.attribution ?? null });
+        const uris = venueGalleryUris(set.urls, api.baseUrl);
+        setShots({ key, uris, attribution: set.attribution });
       })
-      .catch(() => { if (!controller.signal.aborted) setShots({ key, uris: [], attribution: null }); });
-    return () => controller.abort();
+      .catch(() => { if (alive) setShots({ key, uris: [], attribution: null }); });
+    return () => { alive = false; };
   }, [api, gallery, key, placeId]);
 
   useEffect(() => {
@@ -124,7 +131,19 @@ export function VenuePhoto({ api, placeId, symbol, place, fallback, height, over
     setIndex(0);
   }, [key]);
 
-  const galleryShots = gallery && shots?.key === key && shots.uris.length > 0 ? shots : null;
+  // 내 사진(extraUris)을 앞에, 매장 사진을 뒤에 — 최대 6장.
+  const galleryShots = (() => {
+    if (!gallery) return null;
+    const venueUris = shots?.key === key ? shots.uris : [];
+    const merged: string[] = [];
+    for (const uri of [...(extraUris ?? []), ...venueUris]) {
+      if (!uri || merged.includes(uri)) continue;
+      merged.push(uri);
+      if (merged.length >= PLACE_GALLERY_LIMIT) break;
+    }
+    if (!merged.length) return null;
+    return { key, uris: merged, attribution: venueUris.length ? (shots?.attribution ?? null) : null };
+  })();
 
   /** 사진을 눌렀을 때: 그 자리부터 전체화면 사진 보기를 연다. */
   const openViewer = (uris: string[], position: number) => {
@@ -148,6 +167,7 @@ export function VenuePhoto({ api, placeId, symbol, place, fallback, height, over
       <Gallery
         uris={galleryShots.uris}
         attribution={galleryShots.attribution}
+        credit={Boolean(galleryShots.attribution)}
         name={place?.name}
         height={height}
         overlay={overlay}
@@ -223,9 +243,11 @@ export function VenuePhoto({ api, placeId, symbol, place, fallback, height, over
  * 사진 갤러리: 옆으로 넘겨 본다(최대 6장). 출처는 한 줄로 사진 아래에 붙이고,
  * 오른쪽 위에 현재 장수를 보여 준다. 네이버 썸네일은 앱이 직접 받아 OS 캐시에 남긴다.
  */
-function Gallery({ uris, attribution, name, height, overlay, index, setIndex, frameWidth, setFrameWidth, onPress }: {
+function Gallery({ uris, attribution, credit = true, name, height, overlay, index, setIndex, frameWidth, setFrameWidth, onPress }: {
   uris: string[];
   attribution: VenuePhotoAttribution | null;
+  /** 사진 아래 출처 줄을 그릴지. 내 사진만 있는 갤러리에서는 그리지 않는다. */
+  credit?: boolean;
   name?: string;
   height?: number;
   overlay?: ReactNode;
@@ -284,16 +306,18 @@ function Gallery({ uris, attribution, name, height, overlay, index, setIndex, fr
           </View>
         ) : null}
       </View>
-      <PressableScale
-        accessibilityRole={creditUrl ? 'link' : 'text'}
-        accessibilityLabel={venuePhotoCreditLabel(attribution)}
-        disabled={!creditUrl}
-        onPress={() => { if (creditUrl) void Linking.openURL(creditUrl).catch(() => undefined); }}
-        style={styles.credit}
-      >
-        <Text style={styles.creditText} numberOfLines={1}>{venuePhotoCreditText(attribution)}</Text>
-        {creditUrl ? <Ionicons name="open-outline" size={11} color={colors.inkFaint} /> : null}
-      </PressableScale>
+      {credit ? (
+        <PressableScale
+          accessibilityRole={creditUrl ? 'link' : 'text'}
+          accessibilityLabel={venuePhotoCreditLabel(attribution)}
+          disabled={!creditUrl}
+          onPress={() => { if (creditUrl) void Linking.openURL(creditUrl).catch(() => undefined); }}
+          style={styles.credit}
+        >
+          <Text style={styles.creditText} numberOfLines={1}>{venuePhotoCreditText(attribution)}</Text>
+          {creditUrl ? <Ionicons name="open-outline" size={11} color={colors.inkFaint} /> : null}
+        </PressableScale>
+      ) : null}
     </>
   );
 }

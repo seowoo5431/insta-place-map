@@ -38,6 +38,7 @@ import { PlaceDetailScreen } from './src/screens/PlaceDetailScreen';
 import { Snackbar, type SnackbarTone } from './src/components/Snackbar';
 import { AppDialog } from './src/components/AppDialog';
 import { registerToastHandler, showToast } from './src/services/appFeedback';
+import { hydrateVenueInfo } from './src/services/venueInfoCache';
 import { readViewState, writeViewState, type SavedViewState } from './src/services/viewState';
 import { DELETE_UNDO_MS, deleteRestoredNotice, deletedNotice } from './src/utils/userCopy';
 import { ShareConfirmScreen } from './src/screens/ShareConfirmScreen';
@@ -122,6 +123,11 @@ function Root() {
   const { meta } = useMeta(api, sessionOwner);
   const [publicAuth, setPublicAuth] = useState<PublicAuthConfig | null>(null);
   const isAnonymous = auth.status === 'anonymous';
+  // 사진·메뉴·영업시간 캐시를 기기 저장소에서 메모리로 한 번 올린다(2026-12-13).
+  // 앱을 껐다 켜도 첫 핀부터 사진·메뉴가 네트워크 응답 전에 바로 뜬다.
+  useEffect(() => {
+    void hydrateVenueInfo();
+  }, []);
   useEffect(() => {
     if (!isAnonymous) return;
     const controller = new AbortController();

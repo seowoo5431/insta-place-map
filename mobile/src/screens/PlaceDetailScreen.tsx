@@ -29,6 +29,7 @@ import { categoryIcon } from '../components/PlaceCard';
 import { SourcePostCard } from '../components/SourcePostCard';
 import { PublicPlaceSource, showOriginalPost } from '../components/PublicPlaceSource';
 import { VenuePhoto } from '../components/VenuePhoto';
+import { PHOTO_DETAIL_WIDTH, photoUri } from '../utils/photos';
 import { PLACE_HERO_HEIGHT, PlaceCover, PlaceHeroOverlay } from '../components/PlaceHero';
 import { TagEditor } from '../components/TagEditor';
 import { opacity, radius, shadow, spacing, typography } from '../theme';
@@ -498,6 +499,11 @@ export function PlaceDetailScreen({
     extrapolate: 'clamp',
   });
   const heroAddress = place.address || [place.region, place.station].filter(Boolean).join(' · ') || null;
+  // 내가 올린 사진도 큰 사진 갤러리 앞에 세운다(2026-12-13 "사진 5장"). 매장 사진과 이어 최대 6장.
+  const heroExtraUris = useMemo(
+    () => photos.map((photo) => photoUri(api.baseUrl, photo, { width: PHOTO_DETAIL_WIDTH })),
+    [api.baseUrl, photos],
+  );
   const heroOverlay = (
     <PlaceHeroOverlay
       name={place.name}
@@ -545,6 +551,7 @@ export function PlaceDetailScreen({
           {/* 주소가 없어도 저장된 장소면 서버가 좌표로 사진을 찾아본다(링크로 담은 장소). */}
           {!place.is_sample ? (
             <VenuePhoto key={JSON.stringify([place.name, place.address])} api={api} placeId={place.id} gallery
+              extraUris={heroExtraUris}
               height={PLACE_HERO_HEIGHT} overlay={heroOverlay}
               fallback={<PlaceCover place={place} height={PLACE_HERO_HEIGHT} overlay={heroOverlay} />} />
           ) : (

@@ -8,34 +8,40 @@ import { radius, spacing, typography } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { describeOpeningHours, weekdayRows } from '../utils/openingHours';
+import { cachedOpeningHours, fetchOpeningHours } from '../services/venueInfo';
+import { hydrateVenueInfo, subscribeVenueInfo } from '../services/venueInfoCache';
 import { PressableScale } from './PressableScale';
 
-type HoursApi = Pick<ApiClient, 'getOpeningHours'>;
+type HoursApi = Pick<ApiClient, 'baseUrl' | 'getOpeningHours'>;
 
-/** 같은 장소를 미리보기→상세로 옮겨 다녀도 Google을 다시 부르지 않게 한다(서버도 6시간 캐시). */
-const cache = new Map<string, OpeningHours | null>();
-
+/**
+ * 영업시간도 사진·메뉴와 같은 캐시를 쓴다(2026-12-13).
+ *
+ * 예전에는 이 파일 안의 `Map` 하나뿐이라 앱을 끄면 사라졌고, 핀을 누른 뒤에야 서버를 불렀다.
+ * 지금은 백그라운드 프리페치가 담아 둔 값을 첫 렌더에서 동기적으로 꺼내(12시간) 즉시 배지를
+ * 그리고, 없을 때만 서버를 부른다. 영업 중/닫음 문구는 받은 요일별 시간으로 그때그때 계산한다.
+ */
 export function useOpeningHours(api: HoursApi, placeId: string | null | undefined): OpeningHours | null | undefined {
+  hydrateVenueInfo();
   const [hours, setHours] = useState<OpeningHours | null | undefined>(() =>
-    placeId && cache.has(placeId) ? cache.get(placeId) : undefined,
+    placeId ? cachedOpeningHours(placeId) : undefined,
   );
 
   useEffect(() => {
     if (!placeId) {
       setHours(null);
-      return;
+      return undefined;
     }
-    if (cache.has(placeId)) {
-      setHours(cache.get(placeId) ?? null);
-      return;
+    const cached = cachedOpeningHours(placeId);
+    if (cached) {
+      setHours(cached);
+      return undefined;
     }
     let active = true;
     setHours(undefined);
-    void api
-      .getOpeningHours(placeId)
-      .then((response) => {
-        cache.set(placeId, response.opening_hours);
-        if (active) setHours(response.opening_hours);
+    void fetchOpeningHours(api, placeId)
+      .then((next) => {
+        if (active) setHours(next);
       })
       .catch(() => {
         // 영업시간은 덤 정보라 실패해도 저장·길찾기 흐름을 막지 않는다.
@@ -45,6 +51,15 @@ export function useOpeningHours(api: HoursApi, placeId: string | null | undefine
       active = false;
     };
   }, [api, placeId]);
+
+  // 앱 시작 시 저장소에서 올라온 값·프리페치가 담은 값을 바로 반영한다.
+  useEffect(() => {
+    if (!placeId) return undefined;
+    return subscribeVenueInfo(() => {
+      const cached = cachedOpeningHours(placeId);
+      if (cached) setHours(cached);
+    });
+  }, [placeId]);
 
   return hours;
 }
