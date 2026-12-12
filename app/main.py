@@ -417,10 +417,10 @@ def place_view(
     )
     view["visit_photos"] = visits
     view["visit_photo_count"] = len(visits)
-    # 구글 매장 사진: 이미 확인해 둔 지점 id가 있을 때만 서명 경로를 만든다(제공처 호출 0회).
-    # 목록 응답에도 그대로 실려 카드가 바로 그린다. 사진 바이트는 저장하지 않고 프록시한다.
-    provider_place_id = place.get("venue_photo_place_id")
-    view["venue_photo_path"] = venue_photos.photo_path(provider_place_id) if provider_place_id else None
+    # 매장 사진은 **네이버 플레이스만** 쓴다(2026-12-13). 예전에 확인해 둔 구글 지점 id
+    # (`venue_photo_place_id`)로는 더 이상 사진 경로를 만들지 않는다. 네이버 사진은
+    # `/api/places/{id}/venue-photos`(갤러리)·`/venue-photo`(한 장)로 받는다.
+    view["venue_photo_path"] = None
     if folder:
         view["folder_id"] = folder.get("id")
         view["folder_title"] = folder.get("title")
@@ -1049,7 +1049,7 @@ def list_places(
         }
         if offset is not None:
             result["next_offset"] = start + limit if len(ordered_items) > start + limit else None
-        _schedule_venue_photo_fill(background, page, photos, ctx.owner_id)
+        _schedule_naver_prefetch(background, page, ctx.owner_id)
         return result
 
     if sort == "near":
@@ -1097,7 +1097,7 @@ def list_places(
         }
         if offset is not None:
             result["next_offset"] = start + limit if len(ordered) > start + limit else None
-        _schedule_venue_photo_fill(background, items, photos, ctx.owner_id)
+        _schedule_naver_prefetch(background, items, ctx.owner_id)
         return result
 
     start = offset or 0
@@ -1130,7 +1130,7 @@ def list_places(
     }
     if offset is not None:
         result["next_offset"] = start + limit if more else None
-    _schedule_venue_photo_fill(background, items, photos, ctx.owner_id)
+    _schedule_naver_prefetch(background, items, ctx.owner_id)
     return result
 
 
@@ -1513,12 +1513,10 @@ def create_place(
         duplicate = db.find_duplicate_place(data, owner_id=ctx.owner_id)
         if duplicate is not None:
             response.status_code = 200
-            # 이미 저장한 장소라도 사진이 없으면 채운다(응답 뒤 백그라운드).
-            _schedule_venue_photo_fill(background, [duplicate], owner_id=ctx.owner_id)
+            # 이미 저장한 장소라도 사진·메뉴가 비어 있으면 네이버에서 한 번 채운다(응답 뒤).
             _schedule_naver_prefetch(background, [duplicate], ctx.owner_id)
             return {**place_view(duplicate), "duplicate": True}
     saved = db.create_place(data, owner_id=ctx.owner_id)
-    _schedule_venue_photo_fill(background, [saved], owner_id=ctx.owner_id)
     # 사진·메뉴·영업시간을 저장할 때 미리 받아 둔다(상세를 처음 열 때 기다리지 않게).
     _schedule_naver_prefetch(background, [saved], ctx.owner_id)
     return {**place_view(saved), "duplicate": False}
@@ -1532,8 +1530,8 @@ def get_place(
     if not place:
         raise api_error(404, "not_found", "저장된 장소를 찾을 수 없습니다.")
     folder = db.folders_for_places([place_id], ctx.owner_id).get(place_id)
-    # 상세를 열었을 때도 사진이 없으면 한 번 채워 둔다(응답 뒤 백그라운드).
-    _schedule_venue_photo_fill(background, [place], owner_id=ctx.owner_id)
+    # 상세를 열었을 때도 사진·메뉴가 비어 있으면 네이버에서 한 번 받아 둔다(응답 뒤 백그라운드).
+    _schedule_naver_prefetch(background, [place], ctx.owner_id)
     return place_view(place, folder=folder)
 
 
@@ -1550,7 +1548,7 @@ def refresh_place_source_photo(place_id: str, ctx: Annotated[auth.AuthContext, D
 
 
 # --------------------------------------------------------------------------- #
-# 가게 자료(사진·메뉴·영업시간): 네이버 플레이스 → Google Places → 공공데이터 순서
+# 가게 자료: 사진·메뉴는 **네이버 플레이스만**, 영업시간은 네이버 → Google Places
 # --------------------------------------------------------------------------- #
 # 네이버는 가게 한 곳의 사진·메뉴·영업시간을 한 응답에 주지만 요청을 반복하면 429로 막는다.
 # 그래서 **가게를 처음 열 때 한 번만** 받고 구역별로 DB(venue_cache)에 담는다(사진·메뉴 14일,
@@ -1582,20 +1580,30 @@ def _naver_resolve_lock(key: str) -> threading.Lock:
 
 
 def _naver_venue(place: dict[str, Any], owner_id: str | None = None) -> dict[str, dict[str, Any]] | None:
-    """저장한 가게의 네이버 자료. 캐시에 있으면 제공처를 부르지 않는다."""
+    """저장한 가게의 네이버 플레이스 자료(사진·메뉴·영업시간). 캐시에 있으면 제공처를 부르지 않는다.
+
+    세 구역을 **한 번의 DB 질의**(`db.venue_cache_get_many`)로 읽고, 방금 읽은 줄은 프로세스
+    메모리에 잠깐 담아 다시 DB도 읽지 않는다(상세·프리페치는 세 구역을 동시에·연달아 부른다 —
+    예전에는 히트인데도 0.9초). 저장된 구역은 **네이버(`source="naver"`) 자료만** 쓴다.
+    """
     if not naver_place.enabled() or place.get("is_sample"):
         return None
     keys = {section: db.venue_cache_key(place, section) for section in db.VENUE_CACHE_SECTIONS}
 
     def fresh() -> dict[str, dict[str, Any]]:
+        rows = db.venue_cache_get_many({
+            key: db.VENUE_CACHE_TTL_SECONDS[section] for section, key in keys.items()
+        })
         found: dict[str, dict[str, Any]] = {}
         for section, key in keys.items():
-            row = db.venue_cache_get(key, db.VENUE_CACHE_TTL_SECONDS[section])
-            if row and row.get("payload"):
-                try:
-                    found[section] = json.loads(row["payload"])
-                except ValueError:
-                    continue
+            row = rows.get(key)
+            # 네이버가 담은 줄만 쓴다(예전 구글·다른 경로가 같은 키에 남아 있어도 무시).
+            if not row or row.get("source") != "naver" or not row.get("payload"):
+                continue
+            try:
+                found[section] = json.loads(row["payload"])
+            except ValueError:
+                continue
         return found
 
     cached = fresh()
@@ -1603,6 +1611,8 @@ def _naver_venue(place: dict[str, Any], owner_id: str | None = None) -> dict[str
         return cached
     if db.venue_cache_cooling_down(keys["photos"]):
         return cached or None
+    # **잠금 안에서 캐시에 담을 때까지** 끝낸다. 예전에는 잠금을 풀고 담아서, 기다리던 요청이
+    # 빈 캐시를 보고 같은 가게를 한 번 더 긁었다(사진·메뉴·영업시간 동시 호출 → 네이버 2회).
     with _naver_resolve_lock(keys["photos"]):
         # 기다리는 동안 다른 요청이 받아 담았을 수 있다.
         cached = fresh()
@@ -1622,28 +1632,31 @@ def _naver_venue(place: dict[str, Any], owner_id: str | None = None) -> dict[str
             lookup = {**place, "canonical_place_key": f"naver:{known}"}
         with _NAVER_FETCH_SEMAPHORE:
             venue = naver_place.resolve(lookup)
-    if venue is None:
-        reason = naver_place.last_reason()
-        for key in keys.values():
-            db.venue_cache_fail(key, "naver", reason)
-        return cached or None
-    place_id = str(venue.get("place_id") or "")
-    for section, key in keys.items():
-        payload = venue.get(section)
-        if payload is None and section == "hours":
-            # 네이버에 영업시간이 없는 가게(스타벅스·편의점 등)도 "없음"을 담아 둔다.
-            # 그러지 않으면 캐시가 영원히 불완전해 열 때마다 네이버를 다시 긁었다(6.2초 → 0.9초).
-            payload = {"absent": True}
-        if not payload:
-            continue
-        text = json.dumps(payload, ensure_ascii=False)
-        db.venue_cache_put(key, "naver", place_id, text)
-        # 예전 앱이 쓰는 사진 프록시(`/venue-photos/naver-{id}/image`)가 장소 키 없이 찾도록
-        # 네이버 id로도 사진 한 줄을 남긴다.
-        if section == "photos" and place_id:
-            alias = f"naver:{place_id}:photos"
-            if alias != key:
-                db.venue_cache_put(alias, "naver", place_id, text)
+        if venue is None:
+            reason = naver_place.last_reason()
+            for key in keys.values():
+                db.venue_cache_fail(key, "naver", reason)
+            return cached or None
+        place_id = str(venue.get("place_id") or "")
+        entries: list[tuple[str, str, str | None, str]] = []
+        for section, key in keys.items():
+            payload = venue.get(section)
+            if payload is None and section == "hours":
+                # 네이버에 영업시간이 없는 가게(스타벅스·편의점 등)도 "없음"을 담아 둔다.
+                # 그러지 않으면 캐시가 영원히 불완전해 열 때마다 네이버를 다시 긁었다(6.2초 → 0.9초).
+                payload = {"absent": True}
+            if not payload:
+                continue
+            text = json.dumps(payload, ensure_ascii=False)
+            entries.append((key, "naver", place_id, text))
+            # 예전 앱이 쓰는 사진 프록시(`/venue-photos/naver-{id}/image`)가 장소 키 없이 찾도록
+            # 네이버 id로도 사진 한 줄을 남긴다.
+            if section == "photos" and place_id:
+                alias = f"naver:{place_id}:photos"
+                if alias != key:
+                    entries.append((alias, "naver", place_id, text))
+        # 네 줄을 한 번의 왕복으로 담는다(줄마다 커밋하면 원격 DB 왕복이 4번이었다).
+        db.venue_cache_put_many(entries)
     return {section: value for section, value in venue.items() if section in keys and value} or None
 
 
@@ -1727,198 +1740,57 @@ def _naver_photo_url(naver_id: str) -> str | None:
 
 
 def _venue_photos(place: dict[str, Any], owner_id: str | None = None) -> dict[str, Any] | None:
-    """사진 여러 장(최대 6). 네이버는 썸네일 주소를 그대로 주고, 구글은 서명 경로 1장만 준다."""
+    """사진 여러 장(최대 6). **네이버 플레이스 사진만** 쓴다(2026-12-13 서우 님 결정).
+
+    네이버에 사진이 없으면 `None` — 예전처럼 Google Places 사진으로 넘어가지 않는다.
+    앱은 `venue_photos: null`을 받으면 사진 자리를 비운다(응답 스키마는 그대로).
+    """
     photos = (_naver_venue(place, owner_id) or {}).get("photos") or {}
     items = [item for item in photos.get("items") or [] if isinstance(item, dict) and item.get("url")]
-    if items:
-        return {
-            "photos": [
-                {key: item[key] for key in ("url", "width", "height") if item.get(key) is not None}
-                for item in items
-            ],
-            "total": photos.get("total"),
-            "source": "naver_place",
-            "attribution": {
-                "provider": "naver",
-                "display_name": "네이버 플레이스",
-                "photo_uri": photos.get("source_url"),
-            },
-        }
-    path, _provider = _venue_photo_lookup(place, owner_id)
-    if not path:
+    if not items:
         return None
     return {
-        "photos": [{"url": path}],
-        "total": 1,
-        "source": "google_places",
-        "attribution": {"provider": "google"},
+        "photos": [
+            {key: item[key] for key in ("url", "width", "height") if item.get(key) is not None}
+            for item in items
+        ],
+        "total": photos.get("total"),
+        "source": "naver_place",
+        "attribution": {
+            "provider": "naver",
+            "display_name": "네이버 플레이스",
+            "photo_uri": photos.get("source_url"),
+        },
     }
 
 
 def _venue_photo_lookup(place: dict[str, Any], owner_id: str | None = None) -> tuple[str | None, str | None]:
-    """(사진 경로, 장소 id). 사진이 없거나 부르면 안 되면 `(None, None)`.
+    """(사진 경로, `naver-{id}`). 사진이 없거나 부를 수 없으면 `(None, None)`.
 
-    1) 네이버 플레이스 사진이 있으면 그것을 `/venue-photos/naver-{id}`로 서명한다(캐시 우선).
-    2) 없으면 지금까지의 Google Places 경로:
-       이미 확인해 둔 지점 id가 있으면 그대로 서명하고 — 제공처 호출 0회 — 없을 때만
-       허용된 테스트 계정에 한해 대표 사진이 없고 재조회 시기가 된 장소를 한 번 물어본다
-       (사진 없음은 한 달, 일시 오류는 쿨다운 뒤).
+    **네이버 플레이스 사진만** 서명한다(구글 Places 폴백 없음 — 2026-12-13 서우 님 결정).
+    네이버에 사진이 없는 가게는 `photo_path: null`로 답하고 앱은 사진 자리를 비운다.
     """
     # 네이버는 주소가 없어도 이름 + 좌표로 찾아본다(링크로 담은 장소).
-    if naver_place.can_lookup(place):
-        naver_path, naver_provider = _naver_photo(place, owner_id)
-        if naver_path:
-            return naver_path, naver_provider
-    provider_place_id = place.get("venue_photo_place_id")
-    if provider_place_id:
-        return venue_photos.photo_path(str(provider_place_id)), str(provider_place_id)
-    google_key = venue_photos.lookup_key()
-    address = (place.get("address") or "").strip()
-    if not google_key or not address:
+    if not naver_place.can_lookup(place):
         return None, None
-    # 자동 채우기·조회 시 채우기는 허용된 테스트 계정에서만 돈다(비용·쿼터 보호).
-    if not venue_photos.lookup_allowed(owner_id):
-        return None, None
-    # 지도 미저장 후보(`map-symbol`)는 DB 행이 아니라 id·사진 수가 없다.
-    place_id = place.get("id")
-    photo_count = db.count_place_photos(place_id) if place_id else 0
-    if not venue_photos.needs_lookup(place, photo_count):
-        return None, None
-    if not venue_photos.retry_due(place.get("venue_photo_checked_at")):
-        return None, None
-    try:
-        _rate_limit("venue_photo", owner_id=owner_id)
-    except HTTPException:
-        # 사진 조회 한도에 걸려도 지도 카드·장소 저장은 그대로 동작해야 한다(사진만 쉼다).
-        return None, None
-    lat, lng = place.get("lat"), place.get("lng")
-    coordinates = (lat, lng) if place.get("coord_accuracy") == "exact" and lat is not None and lng is not None else None
-    provider_place_id = venue_photos.photo_place_id(
-        place["name"], address, google_key, coordinates=coordinates,
-    )
-    if not provider_place_id:
-        return None, None
-    if place_id:
-        db.save_venue_photo(place_id, provider_place_id)
-    return venue_photos.photo_path(provider_place_id), provider_place_id
-
-
-def _venue_photo_path(place: dict[str, Any], owner_id: str | None = None) -> str | None:
-    return _venue_photo_lookup(place, owner_id)[0]
+    return _naver_photo(place, owner_id)
 
 
 def _venue_photo_attribution(provider_id: str | None) -> dict[str, str] | None:
-    """사진 출처(네이버는 장소 페이지, 구글은 작성자 이름·프로필·사진 링크). 키가 없으면 `None`."""
-    if not provider_id:
+    """사진 출처(네이버 플레이스 장소 페이지). 키가 없으면 `None`.
+
+    사진·메뉴는 **네이버 플레이스만** 쓰므로 출처도 하나다(2026-12-13 서우 님 결정).
+    """
+    if not provider_id or not provider_id.startswith("naver-"):
         return None
-    if provider_id.startswith("naver-"):
-        naver_id = provider_id.removeprefix("naver-")
-        if not naver_id.isdigit():
-            return None
-        return {
-            "provider": "naver",
-            "display_name": "네이버 플레이스",
-            "photo_uri": f"https://m.place.naver.com/restaurant/{naver_id}/home",
-        }
-    key = venue_photos.lookup_key()
-    return venue_photos.photo_attribution(str(provider_id), key) if key else None
-
-
-# --------------------------------------------------------------------------- #
-# 매장 사진 채우기(백그라운드)
-# --------------------------------------------------------------------------- #
-# 장소를 저장하거나 목록을 열 때 사진 없는 곳의 구글 지점을 미리 확인해 둔다. 응답을 보낸
-# 뒤에 돌기 때문에 저장·목록 속도에 영향이 없고, 결과(place id)를 DB에 남기므로 같은 장소를
-# 두 번 부르지 않는다. 한 번 요청에 몇 곳만 처리해 제공처 호출이 몰리지 않게 한다.
-# (예전에 저장한 장소도 앱을 열 때마다 12곳씩 채워져 몇 번이면 다 채워진다.)
-_VENUE_PHOTO_FILL_PER_REQUEST = 12
-# 한 작업이 제공처 응답을 기다리며 오래 붙잡히지 않도록 전체 시간 상한을 둔다.
-_VENUE_PHOTO_FILL_SECONDS = 20.0
-_venue_photo_inflight: set[str] = set()
-_venue_photo_inflight_lock = threading.Lock()
-
-
-def _venue_photo_coordinates(place: dict[str, Any]) -> tuple[float, float] | None:
-    lat, lng = place.get("lat"), place.get("lng")
-    if place.get("coord_accuracy") == "exact" and lat is not None and lng is not None:
-        return lat, lng
-    return None
-
-
-def _fill_venue_photos(place_ids: list[str], owner_id: str | None = None) -> None:
-    """사진 없는 장소의 구글 지점을 백그라운드에서 한 번만 확인한다.
-
-    소유자 범위를 그대로 넘긴다. `get_place`는 소유자를 주지 않으면 로그인 전(owner IS NULL)
-    장소만 돌려주므로, 로그인 사용자의 장소는 `owner_id`가 없으면 하나도 채우지 못한다.
-    어떤 오류가 나도 조용히 넘어간다(사진은 있으면 좋은 것이지 저장을 막는 조건이 아니다).
-    가게 이름·주소·키는 로그에 남기지 않는다.
-    """
-    key = venue_photos.lookup_key()
-    if not key:
-        with _venue_photo_inflight_lock:
-            _venue_photo_inflight.difference_update(place_ids)
-        return
-    deadline = time.monotonic() + _VENUE_PHOTO_FILL_SECONDS
-    for place_id in place_ids:
-        if time.monotonic() >= deadline:
-            with _venue_photo_inflight_lock:
-                _venue_photo_inflight.discard(place_id)
-            continue
-        try:
-            place = db.get_place(place_id, owner_id=owner_id)
-            if not place:
-                continue
-            if not venue_photos.needs_lookup(place, db.count_place_photos(place_id)):
-                continue
-            if not venue_photos.retry_due(place.get("venue_photo_checked_at")):
-                continue
-            result = venue_photos.lookup_photo(
-                place["name"], (place.get("address") or "").strip(), key,
-                coordinates=_venue_photo_coordinates(place),
-                timeout=venue_photos.SEARCH_TIMEOUT_SECONDS,
-            )
-            if result.place_id:
-                db.save_venue_photo(place_id, result.place_id)
-            elif venue_photos.cache_miss(result):
-                db.save_venue_photo(place_id, None)
-        except Exception:  # noqa: BLE001 - 백그라운드 작업은 장소 저장·목록 응답에 영향을 주지 않는다
-            LOGGER.warning("venue_photo_fill_failed")
-        finally:
-            with _venue_photo_inflight_lock:
-                _venue_photo_inflight.discard(place_id)
-
-
-def _schedule_venue_photo_fill(
-    background: BackgroundTasks | None,
-    places: list[dict[str, Any]],
-    photos: dict[str, list[dict[str, Any]]] | None = None,
-    owner_id: str | None = None,
-) -> None:
-    """사진이 필요한 장소 몇 곳을 백그라운드 작업으로 넘긴다.
-
-    키가 없거나 채우기를 끄면, 그리고 **허용된 테스트 계정이 아니면** 아무 일도 안 한다
-    (모든 사용자에게 무제한으로 구글을 부르지 않게 — `PINMAP_VENUE_PHOTO_OWNERS`).
-    """
-    if background is None or not venue_photos.lookup_key() or not venue_photos.fill_enabled():
-        return
-    if not venue_photos.lookup_allowed(owner_id):
-        return
-    targets: list[str] = []
-    with _venue_photo_inflight_lock:
-        for place in places:
-            if len(targets) >= _VENUE_PHOTO_FILL_PER_REQUEST:
-                break
-            place_id = place.get("id")
-            if not place_id or place_id in _venue_photo_inflight:
-                continue
-            if not venue_photos.needs_lookup(place, len((photos or {}).get(place_id, []))):
-                continue
-            if not venue_photos.retry_due(place.get("venue_photo_checked_at")):
-                continue
-            _venue_photo_inflight.add(place_id)
-            targets.append(place_id)
-    if targets:
-        background.add_task(_fill_venue_photos, targets, owner_id)
+    naver_id = provider_id.removeprefix("naver-")
+    if not naver_id.isdigit():
+        return None
+    return {
+        "provider": "naver",
+        "display_name": "네이버 플레이스",
+        "photo_uri": f"https://m.place.naver.com/restaurant/{naver_id}/home",
+    }
 
 
 @app.get("/api/places/{place_id}/venue-photo")
@@ -1927,10 +1799,10 @@ def get_venue_photo(
     ctx: Annotated[auth.AuthContext, Depends(auth_context)],
     response: Response,
 ) -> dict[str, Any]:
-    """매장 사진 주소와 **출처 표시**.
+    """매장 사진 주소(한 장)와 **출처 표시**.
 
-    구글 Places 사진은 약관상 작성자 이름(과 사진 페이지)을 함께 보여 줘야 한다. 사진이 없는
-    장소는 `photo_path`·`attribution` 모두 `None` — 앱은 사진 자리를 비운다.
+    **네이버 플레이스 사진만** 준다(2026-12-13 서우 님 결정). 네이버에 사진이 없는 장소는
+    `photo_path`·`attribution` 모두 `None` — 앱은 사진 자리를 비운다.
     """
     place = db.get_place(place_id, owner_id=ctx.owner_id)
     if not place:
@@ -1944,7 +1816,7 @@ def get_venue_photo(
 def get_venue_photos(
     place_id: str, ctx: Annotated[auth.AuthContext, Depends(auth_context)], response: Response,
 ) -> dict[str, Any]:
-    """상세 사진 갤러리(최대 6장). 네이버 → Google. 없으면 `null` — 앱은 기존 사진 자리를 쓴다."""
+    """상세 사진 갤러리(최대 6장). **네이버 플레이스만** — 없으면 `null`(앱은 사진 자리를 비운다)."""
     place = db.get_place(place_id, owner_id=ctx.owner_id)
     if not place:
         raise api_error(404, "not_found", "저장된 장소를 찾을 수 없습니다.")
@@ -1953,32 +1825,29 @@ def get_venue_photos(
 
 
 def _live_venue_menu(place: dict[str, Any], owner_id: str | None = None) -> dict[str, Any] | None:
-    """저장한 가게의 '살아 있는' 메뉴: 네이버 플레이스 → 헤이유미.
+    """저장한 가게의 '살아 있는' 메뉴 — **네이버 플레이스만**(2026-12-13 서우 님 결정).
 
-    착한가격업소(공공데이터) 메뉴는 `place_view`가 장소 자체(`menus`)에 먼저 붙인다. 여기서는
-    그 뒤에 붙일 수 있는, 실시간으로 확인한 메뉴만 다룬다(앱은 있으면 이것을 먼저 보여 준다).
+    예전에는 네이버에 메뉴가 없으면 헤이유미를 불렀다. 이제는 네이버 플레이스에 메뉴가 없으면
+    `None`을 준다(앱은 메뉴 자리를 비운다). 착한가격업소(공공데이터) 메뉴는 `place_view`가
+    장소 자체(`menus`)에 먼저 붙이므로 여기서는 다루지 않는다.
     """
-    if venue_menus.can_lookup_live_menu(place) or naver_place.can_lookup(place):
-        menus = (_naver_venue(place, owner_id) or {}).get("menus") or {}
-        items = [item for item in menus.get("items") or [] if isinstance(item, dict) and item.get("price")]
-        if items:
-            return {
-                "menus": [
-                    {key: item[key] for key in ("name", "price", "price_text", "description", "image") if item.get(key) is not None}
-                    for item in items
-                ],
-                "menu_source": {
-                    "label": "네이버 플레이스",
-                    "url": menus.get("source_url") or "",
-                    "as_of": naver_place.menu_as_of(menus.get("updated_at")),
-                },
-            }
-    key = venue_menus.heyyumi_key()
-    if not key or not venue_menus.can_lookup_live_menu(place):
+    if not naver_place.can_lookup(place):
         return None
-    _rate_limit("venue_menu", owner_id=owner_id)
-    result = venue_menus.heyyumi_menu(place, key)
-    return {"menus": result[0], "menu_source": result[1]} if result else None
+    menus = (_naver_venue(place, owner_id) or {}).get("menus") or {}
+    items = [item for item in menus.get("items") or [] if isinstance(item, dict) and item.get("price")]
+    if not items:
+        return None
+    return {
+        "menus": [
+            {key: item[key] for key in ("name", "price", "price_text", "description", "image") if item.get(key) is not None}
+            for item in items
+        ],
+        "menu_source": {
+            "label": "네이버 플레이스",
+            "url": menus.get("source_url") or "",
+            "as_of": naver_place.menu_as_of(menus.get("updated_at")),
+        },
+    }
 
 
 @app.get("/api/places/{place_id}/venue-menu")

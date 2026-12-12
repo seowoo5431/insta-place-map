@@ -925,6 +925,33 @@ class Connection:
             self._dirty = True
         return cursor
 
+    def executemany(self, sql: str, seq: Any) -> Any:
+        """여러 행을 한 번에 보낸다(원격 DB 왕복을 줄인다 — 가게 자료 4줄 저장 등)."""
+        rows = list(seq)
+        if not rows:
+            return None
+        try:
+            return self._executemany_once(sql, rows)
+        except Exception as exc:  # noqa: BLE001 - execute 와 같은 규칙으로 한 번만 다시 시도한다.
+            if not self._recoverable(sql, exc) or not self._reconnect():
+                raise
+            return self._executemany_once(sql, rows)
+
+    def _executemany_once(self, sql: str, rows: list[Any]) -> Any:
+        statement = _pg_sql(sql, rows[0]) if self.dialect == "postgres" else sql
+        runner = getattr(self._raw, "executemany", None)
+        if runner is not None:
+            cursor = runner(statement, rows)
+        else:
+            # `executemany` 가 없는 연결(테스트 대역)은 한 줄씩 보낸다.
+            cursor = None
+            for row in rows:
+                cursor = self._raw.execute(statement, row)
+        self._done += 1
+        if _is_write_sql(sql):
+            self._dirty = True
+        return cursor
+
     def _needs_commit(self) -> bool:
         """이 블록을 나가면서 COMMIT 을 **보내야 하는지**.
 
@@ -1618,48 +1645,174 @@ def _cache_age_seconds(value: object) -> float | None:
     return (datetime.now(KST) - seen).total_seconds()
 
 
+# 같은 가게의 사진·메뉴·영업시간은 상세 화면이 동시에(그리고 앱이 프리페치로 연달아) 부른다.
+# 서버(싱가포르)와 DB(서울)가 멀어 한 번 질의에 ~190ms 가 걸리는데, 구역 3개를 매번 DB에서
+# 읽으면 **히트인데도 0.9초**(2026-12-13 실서버 실측)가 걸렸다. 그래서 방금 읽은 줄을 프로세스
+# 메모리에 잠깐(기본 60초) 담아 두고, 그 사이 같은 가게는 DB를 다시 읽지 않는다.
+# 담아 둔 자료를 바꾸는 경로(put·fail·clear)는 메모리도 같이 지운다.
+VENUE_CACHE_MEMO_SECONDS = 60.0
+_VENUE_CACHE_MEMO_MAX = 512
+_venue_cache_memo: dict[str, tuple[float, dict[str, Any]]] = {}
+_venue_cache_memo_lock = threading.Lock()
+
+
+def _venue_memo_seconds() -> float:
+    """메모리 캐시 유지 시간(초). `0`이면 끈다(테스트는 끄고 돈다)."""
+    raw = os.environ.get("PINMAP_VENUE_MEMO_SECONDS")
+    if raw is None or not raw.strip():
+        return VENUE_CACHE_MEMO_SECONDS
+    try:
+        return max(0.0, float(raw))
+    except ValueError:
+        return VENUE_CACHE_MEMO_SECONDS
+
+
+def _venue_memo_get(key: str) -> dict[str, Any] | None:
+    ttl = _venue_memo_seconds()
+    if ttl <= 0:
+        return None
+    with _venue_cache_memo_lock:
+        item = _venue_cache_memo.get(key)
+        if item is None:
+            return None
+        stored_at, row = item
+        if time.monotonic() - stored_at > ttl:
+            _venue_cache_memo.pop(key, None)
+            return None
+        return row
+
+
+def _venue_memo_put(key: str, row: dict[str, Any]) -> None:
+    if _venue_memo_seconds() <= 0 or not row.get("payload"):
+        return
+    with _venue_cache_memo_lock:
+        if len(_venue_cache_memo) >= _VENUE_CACHE_MEMO_MAX and key not in _venue_cache_memo:
+            # 가장 오래 담아 둔 것부터 버린다(메모리 상한).
+            for name in list(_venue_cache_memo)[: _VENUE_CACHE_MEMO_MAX // 4]:
+                _venue_cache_memo.pop(name, None)
+        _venue_cache_memo[key] = (time.monotonic(), row)
+
+
+def _venue_memo_drop(*keys: str) -> None:
+    if not keys:
+        return
+    with _venue_cache_memo_lock:
+        for key in keys:
+            _venue_cache_memo.pop(key, None)
+
+
+def reset_venue_cache_memo() -> None:
+    """메모리에 담아 둔 가게 자료를 비운다(테스트·점검용)."""
+    with _venue_cache_memo_lock:
+        _venue_cache_memo.clear()
+
+
+def _venue_row_fresh(row: dict[str, Any], ttl_seconds: int | None) -> bool:
+    if ttl_seconds is None:
+        return True
+    age = _cache_age_seconds(row.get("fetched_at"))
+    return age is not None and age <= ttl_seconds
+
+
 def venue_cache_get(key: str, ttl_seconds: int | None = None) -> dict[str, Any] | None:
     """캐시 한 줄. `ttl_seconds`를 주면 그보다 오래된 행은 없는 것으로 본다(행은 남긴다)."""
-    ensure_cache_table()
-    with get_conn() as conn:
-        row = conn.execute(
-            "SELECT key, source, place_id, payload, fetched_at, failed_at, fail_reason FROM venue_cache WHERE key = ?",
-            (key,),
-        ).fetchone()
-    if not row:
-        return None
-    result = dict(row)
-    if ttl_seconds is not None:
-        age = _cache_age_seconds(result.get("fetched_at"))
-        if age is None or age > ttl_seconds:
+    result = _venue_memo_get(key)
+    if result is None:
+        ensure_cache_table()
+        with get_conn() as conn:
+            row = conn.execute(
+                "SELECT key, source, place_id, payload, fetched_at, failed_at, fail_reason FROM venue_cache WHERE key = ?",
+                (key,),
+            ).fetchone()
+        if not row:
             return None
-    return result
+        result = dict(row)
+        _venue_memo_put(key, result)
+    return result if _venue_row_fresh(result, ttl_seconds) else None
+
+
+def venue_cache_get_many(keys: dict[str, int]) -> dict[str, dict[str, Any]]:
+    """구역 여러 개를 **한 번의 질의**로 읽는다(`keys`는 `{키: TTL 초}`).
+
+    상세 화면은 사진·메뉴·영업시간을 동시에 부르고, 앱은 저장한 가게를 프리페치한다.
+    구역마다 `venue_cache_get`을 부르면 왕복이 3번이라 히트인데도 0.9초가 걸렸다.
+    없는 구역·TTL이 지난 구역·`failed_at`만 남은 구역은 결과에서 뺀다(메모리 캐시 우선).
+    """
+    if not keys:
+        return {}
+    found: dict[str, dict[str, Any]] = {}
+    missing: list[str] = []
+    for key in keys:
+        row = _venue_memo_get(key)
+        if row is None:
+            missing.append(key)
+        elif _venue_row_fresh(row, keys[key]):
+            found[key] = row
+    if missing:
+        ensure_cache_table()
+        placeholders = ", ".join("?" for _ in missing)
+        with get_conn() as conn:
+            rows = conn.execute(
+                f"SELECT key, source, place_id, payload, fetched_at, failed_at, fail_reason FROM venue_cache WHERE key IN ({placeholders})",
+                tuple(missing),
+            ).fetchall()
+        for row in rows:
+            item = dict(row)
+            if not _venue_row_fresh(item, keys.get(item["key"])):
+                continue
+            _venue_memo_put(item["key"], item)
+            if item.get("payload"):
+                found[item["key"]] = item
+    return found
+
+
+_VENUE_CACHE_UPSERT = """
+    INSERT INTO venue_cache (key, source, place_id, payload, fetched_at, failed_at, fail_reason)
+    VALUES (?, ?, ?, ?, ?, NULL, NULL)
+    ON CONFLICT(key) DO UPDATE SET
+        source = excluded.source,
+        place_id = excluded.place_id,
+        payload = excluded.payload,
+        fetched_at = excluded.fetched_at,
+        failed_at = NULL,
+        fail_reason = NULL
+    """
 
 
 def venue_cache_put(key: str, source: str, place_id: str | None, payload: str) -> None:
     """자료를 담는다. 이전 실패 기록은 지운다(같은 가게를 6시간 막아 두지 않게)."""
+    venue_cache_put_many([(key, source, place_id, payload)])
+
+
+def venue_cache_put_many(entries: Iterable[tuple[str, str, str | None, str]]) -> None:
+    """여러 구역을 **한 번의 왕복**으로 담는다.
+
+    가게 한 곳을 선반입하면 사진·메뉴·영업시간(+사진 별칭) 4줄을 쓰는데, 줄마다 따로 커밋하면
+    원격 DB(서울) 왕복이 4번이었다. 상세 화면이 이 저장을 기다리는 동안 잠금도 오래 잡혔다.
+    """
+    rows = list(entries)
+    if not rows:
+        return
     ensure_cache_table()
+    fetched_at = _now()
     with get_conn() as conn:
-        conn.execute(
-            """
-            INSERT INTO venue_cache (key, source, place_id, payload, fetched_at, failed_at, fail_reason)
-            VALUES (?, ?, ?, ?, ?, NULL, NULL)
-            ON CONFLICT(key) DO UPDATE SET
-                source = excluded.source,
-                place_id = excluded.place_id,
-                payload = excluded.payload,
-                fetched_at = excluded.fetched_at,
-                failed_at = NULL,
-                fail_reason = NULL
-            """,
-            (key, source, place_id, payload, _now()),
+        conn.executemany(
+            _VENUE_CACHE_UPSERT,
+            [(key, source, place_id, payload, fetched_at) for key, source, place_id, payload in rows],
         )
         conn.commit()
+    # DB에 담긴 뒤에 메모리에도 담는다(쓰기가 실패한 줄을 메모리에서 먼저 보여 주지 않게).
+    for key, source, place_id, payload in rows:
+        _venue_memo_put(key, {
+            "key": key, "source": source, "place_id": place_id, "payload": payload,
+            "fetched_at": fetched_at, "failed_at": None, "fail_reason": None,
+        })
 
 
 def venue_cache_fail(key: str, source: str, reason: str) -> None:
     """제공처가 답하지 못했다. 담아 둔 자료는 지우지 않고 실패 시각만 남긴다."""
     ensure_cache_table()
+    _venue_memo_drop(key)
     with get_conn() as conn:
         conn.execute(
             """
@@ -1705,6 +1858,7 @@ def venue_cache_clear_failures() -> int:
     적용되도록 시작할 때 비운다. 지운/풀어 준 행 수를 돌려준다.
     """
     ensure_cache_table()
+    reset_venue_cache_memo()
     with get_conn() as conn:
         cur = conn.execute(
             "UPDATE venue_cache SET failed_at = NULL, fail_reason = NULL WHERE failed_at IS NOT NULL AND payload <> ''"
@@ -1726,6 +1880,7 @@ def venue_cache_clear_empty_menus() -> int:
     줄만 지워, 다음에 열 때 한 번 다시 받게 한다(앱·서버 수정이 바로 적용된다).
     """
     ensure_cache_table()
+    reset_venue_cache_memo()
     with get_conn() as conn:
         cur = conn.execute(
             "DELETE FROM venue_cache WHERE key LIKE '%:menus' AND payload LIKE '%\"items\": []%'"
@@ -1736,6 +1891,7 @@ def venue_cache_clear_empty_menus() -> int:
 
 def venue_cache_clear() -> int:
     ensure_cache_table()
+    reset_venue_cache_memo()
     with get_conn() as conn:
         cur = conn.execute("DELETE FROM venue_cache")
         conn.commit()

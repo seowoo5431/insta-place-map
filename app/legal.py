@@ -487,7 +487,7 @@ def render_support_page(base_url: str) -> str:
 
 <div class="faq">
   <h3>메뉴와 가격은 어디서 가져오나요?</h3>
-  <p>매장 메뉴와 가격에는 <a href="https://heyyumi.ai/">헤이유미</a>에서 실시간으로 조회한 정보가 포함될 수 있습니다. 착한가격업소 메뉴는 <a href="https://www.data.go.kr/data/15172358/fileData.do">행정안전부 공개 자료</a>에서 가져옵니다.</p>
+  <p>매장 사진·메뉴와 가격은 <a href="https://m.place.naver.com/">네이버 플레이스</a>에서 확인한 정보를 씁니다. 착한가격업소 메뉴는 <a href="https://www.data.go.kr/data/15172358/fileData.do">행정안전부 공개 자료</a>에서 가져옵니다.</p>
 </div>
 
 <h2 id="delete">3. 계정 삭제</h2>

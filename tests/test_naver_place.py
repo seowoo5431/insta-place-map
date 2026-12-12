@@ -295,29 +295,34 @@ def test_venue_photo_single_path_prefers_naver(client, naver_on, monkeypatch):
     assert path and path.startswith("/venue-photos/naver-16054749_")
 
 
-def test_venue_photo_falls_back_to_google_when_naver_has_nothing(client, naver_on, monkeypatch):
+def test_venue_photo_returns_null_when_naver_has_nothing(client, naver_on, monkeypatch):
+    """네이버에 사진이 없으면 구글 폴백 없이 `null`을 준다(2026-12-13 서우 님 결정)."""
     from app.services import venue_photos
 
-    # 구글 자동 조회는 허용된 계정·켜진 채우기에서만 돈다(실서버와 같은 조건으로 맞춘다).
+    # 구글 키를 다 켜 두고 대역까지 걸어 둔다 — 폴백이 되살아나면 바로 실패한다.
     monkeypatch.setenv("PINMAP_VENUE_PHOTO_ALLOW_ALL", "1")
+    monkeypatch.setenv("GOOGLE_PLACES_API_KEY", "test-photo-key")
     monkeypatch.setattr(naver_place, "resolve", lambda place: None)
-    monkeypatch.setattr(venue_photos, "lookup_key", lambda: "test-photo-key")
-    monkeypatch.setattr(venue_photos, "photo_place_id", lambda *args, **kwargs: "ChIJ_google")
+
+    def forbidden(*_args, **_kwargs):
+        raise AssertionError("구글 Places를 불렀어요 — 이제 네이버 플레이스만 씁니다.")
+
+    monkeypatch.setattr(venue_photos, "photo_place_id", forbidden)
     saved = client.post("/api/places", json=PLACE).json()
 
-    path = client.get(f"/api/places/{saved['id']}/venue-photo").json()["photo_path"]
-    assert path and path.startswith("/venue-photos/ChIJ_google_")
-    # 네이버 실패는 6시간 기억해 다시 부르지 않는다.
+    assert client.get(f"/api/places/{saved['id']}/venue-photo").json() == {
+        "photo_path": None, "attribution": None,
+    }
+    assert client.get(f"/api/places/{saved['id']}/venue-photos").json() == {"venue_photos": None}
+    # 네이버 실패는 기억해 다시 부르지 않는다.
     key = db.venue_cache_key(db.get_place(saved["id"]), "photos")
     assert db.venue_cache_cooling_down(key)
 
 
 def test_venue_menu_uses_naver_and_labels_source(client, naver_on, monkeypatch):
-    from app.services import venue_menus
 
     venue = _venue(monkeypatch)
     monkeypatch.setattr(naver_place, "resolve", lambda place: venue)
-    monkeypatch.setattr(venue_menus, "heyyumi_key", lambda: "test-key")
     saved = client.post("/api/places", json=PLACE).json()
 
     menu = client.get(f"/api/places/{saved['id']}/venue-menu").json()["venue_menu"]
@@ -635,3 +640,124 @@ def test_failure_cleanup_at_startup_keeps_cached_payload():
     assert kept and kept["failed_at"] is None and json.loads(kept["payload"])["items"]
     assert db.venue_cache_get("kakao:602:photos") is None
     assert not db.venue_cache_cooling_down("kakao:601:photos")
+
+
+# --------------------------------------------------------------------------- #
+# 속도: 저장 선반입이 세 구역을 한 번에, 동시 요청은 네이버 한 번만, 히트는 DB도 안 읽는다
+# --------------------------------------------------------------------------- #
+def test_prefetch_fills_photos_menus_and_hours_in_one_naver_call(client, naver_on, monkeypatch):
+    """저장 선반입 한 번이 사진·메뉴·영업시간을 **함께** `venue_cache`에 채운다(2026-12-13)."""
+    venue = _venue(monkeypatch)
+    calls: list[str] = []
+    monkeypatch.setattr(naver_place, "resolve", lambda place: calls.append("resolve") or venue)
+
+    saved = client.post("/api/places", json=PLACE).json()
+    assert calls == ["resolve"]
+
+    place = db.get_place(saved["id"])
+    rows = db.venue_cache_get_many({
+        db.venue_cache_key(place, section): db.VENUE_CACHE_TTL_SECONDS[section]
+        for section in db.VENUE_CACHE_SECTIONS
+    })
+    assert set(rows) == {db.venue_cache_key(place, section) for section in db.VENUE_CACHE_SECTIONS}
+    assert all(row["source"] == "naver" for row in rows.values())
+
+    def boom(place):  # 상세를 열 때는 세 구역 모두 이미 캐시에 있다.
+        raise AssertionError("선반입이 끝났는데 네이버를 다시 불렀다")
+
+    monkeypatch.setattr(naver_place, "resolve", boom)
+    assert client.get(f"/api/places/{saved['id']}/venue-photos").json()["venue_photos"]["source"] == "naver_place"
+    assert client.get(f"/api/places/{saved['id']}/venue-menu").json()["venue_menu"]["menu_source"]["label"] == "네이버 플레이스"
+    assert client.get(f"/api/places/{saved['id']}/opening-hours").json()["opening_hours"]["source"] == "naver_place"
+
+
+def test_three_venue_endpoints_share_one_naver_fetch(client, naver_on, monkeypatch):
+    """사진·메뉴·영업시간을 동시에 불러도 네이버는 **한 번만** 긁고 나머지는 기다려 캐시를 쓴다."""
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    venue = _venue(monkeypatch)
+    calls: list[str] = []
+    started = threading.Event()
+
+    def resolve(place):
+        calls.append("resolve")
+        started.set()
+        # 첫 요청이 네이버를 읽는 동안 나머지 둘이 잠금 앞에서 기다리게 한다.
+        time.sleep(0.2)
+        return venue
+
+    monkeypatch.setattr(naver_place, "resolve", resolve)
+    saved = client.post("/api/places", json=PLACE).json()
+    # 선반입이 담아 둔 줄을 비워 세 요청이 캐시 미스에서 경쟁하게 만든다.
+    db.venue_cache_clear()
+    calls.clear()
+
+    paths = ("venue-photos", "venue-menu", "opening-hours")
+    with ThreadPoolExecutor(max_workers=len(paths)) as pool:
+        responses = list(pool.map(lambda path: client.get(f"/api/places/{saved['id']}/{path}"), paths))
+
+    assert started.is_set()
+    assert [response.status_code for response in responses] == [200, 200, 200]
+    assert calls == ["resolve"]
+    assert responses[0].json()["venue_photos"]["source"] == "naver_place"
+    assert responses[1].json()["venue_menu"]["menu_source"]["label"] == "네이버 플레이스"
+    assert responses[2].json()["opening_hours"]["source"] == "naver_place"
+
+
+def test_venue_cache_get_many_reads_three_sections_in_one_query(monkeypatch):
+    """캐시 히트는 구역 3개를 한 번의 DB 질의로 읽는다(왕복 3번 → 1번)."""
+    monkeypatch.setenv("PINMAP_VENUE_MEMO_SECONDS", "0")
+    keys = {"kakao:701:photos": 100, "kakao:701:menus": 100, "kakao:701:hours": 100}
+    for key in keys:
+        db.venue_cache_put(key, "naver", "701", '{"items": []}')
+    db.reset_venue_cache_memo()
+
+    statements: list[str] = []
+    real_get_conn = db.get_conn
+
+    class Counting:
+        def __init__(self, inner):
+            self._inner = inner
+
+        def __enter__(self):
+            self._inner.__enter__()
+            return self
+
+        def __exit__(self, *exc):
+            return self._inner.__exit__(*exc)
+
+        def __getattr__(self, name):
+            return getattr(self._inner, name)
+
+        def execute(self, sql, params=()):
+            statements.append(sql)
+            return self._inner.execute(sql, params)
+
+    monkeypatch.setattr(db, "get_conn", lambda: Counting(real_get_conn()))
+    rows = db.venue_cache_get_many(keys)
+
+    assert set(rows) == set(keys)
+    assert len(statements) == 1, statements
+    assert statements[0].count("?") == 3
+
+
+def test_venue_cache_memo_answers_without_db_for_a_minute(monkeypatch):
+    """방금 읽은 줄은 서버 메모리에 60초 담아 DB도 다시 읽지 않는다(히트 0.9초 → 0.2초대)."""
+    monkeypatch.setenv("PINMAP_VENUE_MEMO_SECONDS", "60")
+    key = "kakao:702:photos"
+    db.venue_cache_put(key, "naver", "702", '{"items": [{"url": "https://search.pstatic.net/x"}]}')
+
+    first = db.venue_cache_get_many({key: 100})
+    assert first[key]["payload"]
+
+    # DB에서 줄을 지워도(메모리 캐시는 그대로) 같은 줄로 답한다.
+    with db.get_conn() as conn:
+        conn.execute("DELETE FROM venue_cache WHERE key = ?", (key,))
+        conn.commit()
+    again = db.venue_cache_get_many({key: 100})
+    assert again[key]["payload"] == first[key]["payload"]
+
+    # 캐시를 비우는 경로는 메모리도 같이 지운다.
+    db.venue_cache_clear()
+    assert db.venue_cache_get_many({key: 100}) == {}
