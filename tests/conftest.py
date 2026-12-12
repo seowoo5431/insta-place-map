@@ -46,6 +46,9 @@ def _prepare_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, filename: str 
     # 소셜 로그인(카카오·네이버) 키는 테스트마다 명시적으로 켠다.
     for name in ("KAKAO_REST_API_KEY", "KAKAO_CLIENT_SECRET", "NAVER_CLIENT_ID", "NAVER_CLIENT_SECRET"):
         monkeypatch.delenv(name, raising=False)
+    # 네이버 플레이스(가게 사진·메뉴·영업시간)는 테스트에서 기본으로 끈다 — 네트워크 없이 돈다.
+    # 켜는 테스트는 `NAVER_PLACE_ENABLED=1`이나 `naver_place.enabled` 대역을 직접 넣는다.
+    monkeypatch.setenv("NAVER_PLACE_ENABLED", "0")
 
 
 @pytest.fixture(autouse=True)

@@ -276,6 +276,15 @@ CREATE TABLE IF NOT EXISTS follows (
     created_at  TEXT NOT NULL,
     PRIMARY KEY (follower_id, followee_id)
 );
+CREATE TABLE IF NOT EXISTS venue_cache (
+    key         TEXT PRIMARY KEY,
+    source      TEXT NOT NULL,
+    place_id    TEXT,
+    payload     TEXT NOT NULL,
+    fetched_at  TEXT NOT NULL,
+    failed_at   TEXT,
+    fail_reason TEXT
+);
 """
 
 SCHEMA_INDEXES = """
@@ -317,6 +326,19 @@ CREATE TABLE IF NOT EXISTS geocode_cache (
     query      TEXT NOT NULL,
     payload    TEXT NOT NULL,
     fetched_at TEXT NOT NULL
+);
+"""
+
+# 외부 제공처(네이버 플레이스)에서 받은 가게 자료 캐시. `key`는 `{장소키}:{구역}`이다.
+VENUE_CACHE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS venue_cache (
+    key         TEXT PRIMARY KEY,
+    source      TEXT NOT NULL,
+    place_id    TEXT,
+    payload     TEXT NOT NULL,
+    fetched_at  TEXT NOT NULL,
+    failed_at   TEXT,
+    fail_reason TEXT
 );
 """
 
@@ -652,6 +674,15 @@ CREATE TABLE IF NOT EXISTS follows (
     PRIMARY KEY (follower_id, followee_id)
 );
 CREATE INDEX IF NOT EXISTS idx_follows_followee ON follows(followee_id, created_at DESC);
+CREATE TABLE IF NOT EXISTS venue_cache (
+    key         TEXT PRIMARY KEY,
+    source      TEXT NOT NULL,
+    place_id    TEXT,
+    payload     TEXT NOT NULL,
+    fetched_at  TEXT NOT NULL,
+    failed_at   TEXT,
+    fail_reason TEXT
+);
 """
 
 SAMPLE_PLACES: list[dict[str, Any]] = [
@@ -1462,7 +1493,7 @@ def _cache_scope() -> str:
 
 
 def ensure_cache_table() -> None:
-    """지오코딩 캐시 테이블을 보장한다(프로세스당 DB별 한 번만 실행).
+    """지오코딩·가게 자료 캐시 테이블을 보장한다(프로세스당 DB별 한 번만 실행).
 
     `init_db` 없이 지오코딩 캐시만 쓰는 경로(단위 테스트)를 위한 보장이다. 예전에는
     캐시 조회·저장 때마다 `CREATE TABLE IF NOT EXISTS`를 새 연결로 돌려 추출 1건에
@@ -1482,8 +1513,17 @@ def ensure_cache_table() -> None:
                 )
                 """
             )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS venue_cache (
+                    key TEXT PRIMARY KEY, source TEXT NOT NULL, place_id TEXT, payload TEXT NOT NULL,
+                    fetched_at TEXT NOT NULL, failed_at TEXT, fail_reason TEXT
+                )
+                """
+            )
         else:
             conn.executescript(CACHE_SCHEMA)
+            conn.executescript(VENUE_CACHE_SCHEMA)
     _CACHE_TABLE_READY = scope
 
 
@@ -1520,6 +1560,112 @@ def geocode_cache_clear() -> int:
         return cur.rowcount
 
 
+# --------------------------------------------------------------------------- #
+# 가게 자료 캐시(네이버 플레이스): 사진·메뉴 14일, 영업시간 1일, 실패 6시간
+# --------------------------------------------------------------------------- #
+# `key`는 `{정규화 장소 키}:{구역}`이다(예: `naver:16054749:photos`). 구역마다 TTL이 달라
+# 한 줄에 한 구역만 담는다. 실패는 `failed_at`에 남겨 6시간 동안 같은 가게를 다시 부르지 않는다.
+VENUE_CACHE_TTL_SECONDS = {"photos": 14 * 24 * 60 * 60, "menus": 14 * 24 * 60 * 60, "hours": 24 * 60 * 60}
+VENUE_CACHE_FAIL_COOLDOWN_SECONDS = 6 * 60 * 60
+VENUE_CACHE_SECTIONS = ("photos", "menus", "hours")
+
+
+def venue_cache_key(place: dict[str, Any], section: str) -> str:
+    """장소와 구역 → 캐시 키. 정규화 키가 없으면 장소 id로 대신한다."""
+    canonical = place.get("canonical_place_key") or canonical_place_key(
+        place.get("name"), place.get("region"), place.get("address"), place.get("source_url"),
+    )
+    base = canonical or f"place:{place.get('id') or ''}"
+    return f"{base}:{section}"
+
+
+def _cache_age_seconds(value: object) -> float | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        seen = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    if seen.tzinfo is None:
+        seen = seen.replace(tzinfo=KST)
+    return (datetime.now(KST) - seen).total_seconds()
+
+
+def venue_cache_get(key: str, ttl_seconds: int | None = None) -> dict[str, Any] | None:
+    """캐시 한 줄. `ttl_seconds`를 주면 그보다 오래된 행은 없는 것으로 본다(행은 남긴다)."""
+    ensure_cache_table()
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT key, source, place_id, payload, fetched_at, failed_at, fail_reason FROM venue_cache WHERE key = ?",
+            (key,),
+        ).fetchone()
+    if not row:
+        return None
+    result = dict(row)
+    if ttl_seconds is not None:
+        age = _cache_age_seconds(result.get("fetched_at"))
+        if age is None or age > ttl_seconds:
+            return None
+    return result
+
+
+def venue_cache_put(key: str, source: str, place_id: str | None, payload: str) -> None:
+    """자료를 담는다. 이전 실패 기록은 지운다(같은 가게를 6시간 막아 두지 않게)."""
+    ensure_cache_table()
+    with get_conn() as conn:
+        conn.execute(
+            """
+            INSERT INTO venue_cache (key, source, place_id, payload, fetched_at, failed_at, fail_reason)
+            VALUES (?, ?, ?, ?, ?, NULL, NULL)
+            ON CONFLICT(key) DO UPDATE SET
+                source = excluded.source,
+                place_id = excluded.place_id,
+                payload = excluded.payload,
+                fetched_at = excluded.fetched_at,
+                failed_at = NULL,
+                fail_reason = NULL
+            """,
+            (key, source, place_id, payload, _now()),
+        )
+        conn.commit()
+
+
+def venue_cache_fail(key: str, source: str, reason: str) -> None:
+    """제공처가 답하지 못했다. 담아 둔 자료는 지우지 않고 실패 시각만 남긴다."""
+    ensure_cache_table()
+    with get_conn() as conn:
+        conn.execute(
+            """
+            INSERT INTO venue_cache (key, source, place_id, payload, fetched_at, failed_at, fail_reason)
+            VALUES (?, ?, NULL, '', ?, ?, ?)
+            ON CONFLICT(key) DO UPDATE SET
+                failed_at = excluded.failed_at,
+                fail_reason = excluded.fail_reason
+            """,
+            (key, source, _now(), _now(), reason[:80]),
+        )
+        conn.commit()
+
+
+def venue_cache_cooling_down(key: str, cooldown_seconds: int = VENUE_CACHE_FAIL_COOLDOWN_SECONDS) -> bool:
+    """최근 실패한 가게인지(그동안 제공처를 다시 부르지 않는다)."""
+    ensure_cache_table()
+    with get_conn() as conn:
+        row = conn.execute("SELECT failed_at FROM venue_cache WHERE key = ?", (key,)).fetchone()
+    if not row or not row["failed_at"]:
+        return False
+    age = _cache_age_seconds(row["failed_at"])
+    return age is not None and age <= cooldown_seconds
+
+
+def venue_cache_clear() -> int:
+    ensure_cache_table()
+    with get_conn() as conn:
+        cur = conn.execute("DELETE FROM venue_cache")
+        conn.commit()
+        return cur.rowcount
+
+
 def reset_db() -> None:
     """테스트용: 파일(또는 테이블)을 지우고 다시 만든다."""
     global _CACHE_TABLE_READY
@@ -1544,6 +1690,7 @@ def reset_db() -> None:
                 "party_places",
                 "party_members",
                 "parties",
+                "venue_cache",
             ):
                 conn.execute(f"DROP TABLE IF EXISTS {table}")
         init_db()

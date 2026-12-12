@@ -508,23 +508,27 @@ curl "http://127.0.0.1:8000/api/recommendations?mood=sweet&limit=2"
 
 공개 게시물에서 그 플랫폼의 이미지 CDN 주소를 확인하면 추출 초안과 `Place`의 `source_photo_url`로 전달한다. `photos`는 사용자가 올린 사진이고, 게시물 사진은 두 필드가 섞이지 않도록 별도로 전달한다. `POST /api/places/{id}/source-photo`로 이전에 저장한 본인 장소의 게시물 사진을 조회하고 보강할 수 있다. 결과는 `{"source_photo_url": null}` 또는 검증한 HTTPS 주소이며, 대상 장소가 없으면 404다. 공유 게시물 메뉴는 캡션이나 공개 본문에서 이름과 가격이 함께 확인된 항목만 반환한다.
 
-`GET /api/places/{id}/venue-photo`는 본인 지도에 저장한 장소의 매장 사진을 Google Places에서 조회한다. 상호와 주소로 지점 하나가 확인되고 사진이 있을 때 `{"photo_path": "/venue-photos/서명된경로", "attribution": {"display_name": "작성자", "author_uri": "https://maps.google.com/…", "photo_uri": "https://maps.google.com/…"}}`를 반환한다(`attribution`은 사진이 없거나 제공처가 작성자 정보를 주지 않으면 `null`). 응답은 장소별 개인 정보라 `Cache-Control: private, no-store`다. 상호·도로명 건물번호가 같고 정확 좌표가 35m 이내면 한쪽에만 붙은 건물명이나 1층 표기도 허용한다. 완전히 일치한 주소를 먼저 사용한다.
+`GET /api/places/{id}/venue-photo`는 본인 지도에 저장한 장소의 매장 사진 **1장**을 돌려준다. **네이버 플레이스 사진이 있으면 먼저** 그것을 `/venue-photos/naver-{placeId}` 토큰으로 주고, 없으면 지금까지처럼 Google Places에서 조회한다. 상호와 주소로 지점 하나가 확인되고 사진이 있을 때 `{"photo_path": "/venue-photos/서명된경로", "attribution": {"display_name": "작성자", "author_uri": "https://maps.google.com/…", "photo_uri": "https://maps.google.com/…"}}`를 반환한다(`attribution`은 사진이 없거나 제공처가 작성자 정보를 주지 않으면 `null`). 네이버 사진의 `attribution`은 `{"provider": "naver", "display_name": "네이버 플레이스", "photo_uri": "https://m.place.naver.com/restaurant/{placeId}/home"}`이다. 응답은 장소별 개인 정보라 `Cache-Control: private, no-store`다. 상호·도로명 건물번호가 같고 정확 좌표가 35m 이내면 한쪽에만 붙은 건물명이나 1층 표기도 허용한다. 완전히 일치한 주소를 먼저 사용한다.
+
+`GET /api/places/{id}/venue-photos`는 상세 갤러리용 **사진 여러 장(최대 6)** 을 준다. 응답은 `{"venue_photos": {"photos": [{"url": "https://search.pstatic.net/common/?src=…&type=f640_480", "width": 3610, "height": 3610}], "total": 54, "source": "naver_place", "attribution": {"provider": "naver", "display_name": "네이버 플레이스", "photo_uri": "https://m.place.naver.com/restaurant/16054749/home"}} | null}`이다. 네이버는 가게가 올린 사진(`business`)을 먼저 두고 방문자 사진을 이어 붙이며, 영상은 넣지 않는다. 사진 주소는 네이버 이미지 서버의 640px 썸네일이라 앱이 서버를 거치지 않고 바로 받는다(원본 2.3MB → 70KB). 네이버에 사진이 없으면 구글 사진 1장을 `{"url": "/venue-photos/서명된경로", "source": "google_places"}`로 준다(앞에 `/`가 있으면 앱이 API 주소를 붙인다). 사진이 없으면 `null`이다.
+
+네이버 자료는 **가게를 처음 열 때 한 번만** 받아 `venue_cache`에 담는다(사진·메뉴 14일, 영업시간 1일, 실패는 6시간 재시도하지 않음). 사진·메뉴·영업시간을 동시에 부르는 상세 화면은 잠금으로 한 번만 조회한다. 429를 받으면 서버가 10분간 네이버를 부르지 않고, `NAVER_PLACE_ENABLED=0`이면 곧바로 구글·공공데이터 경로로 돌아간다.
 
 `attribution`의 두 주소는 뜻이 다르므로 섞어 쓰지 않는다. `author_uri`는 **작성자의 구글 지도 프로필** 주소이고, `photo_uri`는 `Photo.googleMapsUri`(**그 사진을 구글 지도에서 보는 주소**)다. `Photo.authorAttributions[].photoUri`는 작성자의 프로필 사진 이미지 주소라 사진 링크가 아니다. 사진 페이지 주소를 못 받으면 `photo_uri`를 빼고 이름만 주며, 작성자 프로필 주소를 사진 링크 자리에 대신 넣지 않는다. 앱은 이름과 `photo_uri`가 있을 때만 `사진: 작성자 · Google`을 링크로 그리고, 없으면 `사진: Google` 텍스트만 보여 준다.
 
 목록·상세 응답의 `Place.venue_photo_path`는 같은 서명 경로이며, 확인해 둔 지점이 없으면 `null`이다. **목록은 제공처를 부르지 않는다** — 아래 백그라운드 채우기가 남긴 지점 id로 경로만 만든다. 앱은 직접 올린 사진(`photos`)이나 게시물 썸네일(`source_photo_url`)이 없을 때 이 사진을 카드 썸네일·상세 대표로 쓰고, 구글 사진에는 출처(`Google`) 표시를 붙인다.
 
-`GET /api/places/{id}/opening-hours`는 같은 방식으로 확실한 지점 하나의 영업시간을 조회한다. 응답은 `{"opening_hours": {...} | null}`이며, 키가 없거나 상호·주소가 모호하면 `null`이다(앱은 배지를 그리지 않는다). `opening_hours`에는 `business_status`(`OPERATIONAL | CLOSED_TEMPORARILY | CLOSED_PERMANENTLY`), `open_now`, `utc_offset_minutes`(현지 시각 계산용, 기본 540), `periods`(정규 영업시간; `open_day` 0=일요일, `open_minute` 자정 기준 분, 닫는 시각이 없으면 24시간), `current_periods`, `weekday_descriptions`, `source`, `fetched_at`이 들어간다. 결과는 6시간 캐시한다.
+`GET /api/places/{id}/opening-hours`는 확실한 지점 하나의 영업시간을 **네이버 플레이스 → Google Places** 순서로 조회한다. 응답은 `{"opening_hours": {...} | null}`이며, 어느 쪽에도 정보가 없거나 상호·주소가 모호하면 `null`이다(앱은 배지를 그리지 않는다). `opening_hours`에는 `business_status`(`OPERATIONAL | CLOSED_TEMPORARILY | CLOSED_PERMANENTLY`), `open_now`, `utc_offset_minutes`(현지 시각 계산용, 기본 540), `periods`(정규 영업시간; `open_day` 0=일요일, `open_minute` 자정 기준 분, 닫는 시각이 없으면 24시간), `current_periods`, `weekday_descriptions`, `source`(`naver_place` | `google_places`), `fetched_at`이 들어간다. 네이버는 브레이크타임·라스트오더·정기휴무까지 주므로 `weekday_descriptions`가 `"10:30–21:30 (브레이크 15:00–17:00, 라스트오더 14:30)"`, 휴무일은 `"정기휴무 (매주 월요일)"`처럼 온다. 네이버 결과는 DB에 1일, 구글 결과는 프로세스에 6시간 캐시한다.
 
 `GET /api/photos/{id}`(직접 올린 사진·방문 사진)는 원본과 썸네일(`?w=300`·`?w=900`) 모두 `Cache-Control: private, no-store`로 내려 기기·프록시 캐시에 남기지 않는다(계정 전환 뒤 이전 사진이 보이면 안 된다). 앱도 이 주소는 `expo-image` `cachePolicy="none"`으로 그리고, 로그아웃·세션 만료 때 메모리·디스크 캐시를 비운다.
 
-`GET /venue-photos/{token}/image?w=800`은 같은 토큰으로 **사진 바이트**를 바로 준다. 앱은 웹뷰 위젯 대신 이 주소를
+`GET /venue-photos/{token}/image?w=800`은 같은 토큰으로 **사진 바이트**를 바로 준다. 토큰이 `naver-…`이면 네이버 640px 썸네일을, 아니면 구글 장소 사진을 받아 준다. 앱은 웹뷰 위젯 대신 이 주소를
 일반 이미지로 그린다(앱·OS 캐시 사용, `Cache-Control: private, max-age=600`). 서버는 장소의 첫 사진을 7일 동안 메모리에
 담아 두고(구글 약관의 사진 보관 30일 이내), 제공처가 실패하면 404로 답한다(앱은 기존 웹뷰 표시로 한 번 더 시도한다). 사진은 저장 장소의 DB에 복사하지 않는다.
 
 연결할 사진이 없거나 지점이 모호하면 `{"photo_path": null}`을 반환한다. 지도 지점의 `include_photo=true`도 같은 규칙을 쓴다. 저장 장소가 없거나 다른 사용자의 장소면 404다. 모바일은 같은 API 서버의 `photo_path`를 열어 사진과 필수 출처를 표시한다. 경로는 발급 후 10분간 쓸 수 있다. 사진은 저장 장소의 DB에 복사하지 않는다.
 
-`GET /api/places/{id}/venue-menu`는 본인 지도에서 카페·맛집·술집의 메뉴를 열 때만 헤이유미를 조회한다. 운영 서버에 `HEYYUMI_API_KEY`를 등록해야 한다. 상호와 도로명 주소로 지점이 하나일 때만 사용한다. 정확 좌표가 있으면 제공처 좌표와 150m 이내여야 한다. 도로명 건물번호·층·호수를 대조하며, 저장 주소에 층이 생략됐을 때는 같은 번지의 1층 표기를 허용한다. 확인일이 90일을 넘은 매장, 폐업 가능성이 있는 매장, 가격이 없거나 모호하거나 충돌하는 메뉴는 제외한다.
+`GET /api/places/{id}/venue-menu`는 본인 지도에서 카페·맛집·술집의 메뉴를 열 때만 제공처를 조회한다. 순서는 **네이버 플레이스 → 헤이유미**이고, 가격이 있는 메뉴만 보낸다(네이버는 `name`·`price`·`price_text`·`description`·`image`를 주고 설명·메뉴 사진이 붙는다. `menu_source.label`은 `네이버 플레이스`, `as_of`는 네이버 메뉴 갱신일). 운영 서버에 `HEYYUMI_API_KEY`를 등록해야 한다. 상호와 도로명 주소로 지점이 하나일 때만 사용한다. 정확 좌표가 있으면 제공처 좌표와 150m 이내여야 한다. 도로명 건물번호·층·호수를 대조하며, 저장 주소에 층이 생략됐을 때는 같은 번지의 1층 표기를 허용한다. 확인일이 90일을 넘은 매장, 폐업 가능성이 있는 매장, 가격이 없거나 모호하거나 충돌하는 메뉴는 제외한다.
 
 응답은 `{"venue_menu": {"menus": [{"name": "쌀소금빵", "price": 2600}], "menu_source": {"label": "헤이유미", "url": "https://heyyumi.ai/places/매장ID", "as_of": "2026-10-29"}}}` 또는 `{"venue_menu": null}`이다. `as_of`는 제공처의 매장 확인일이다. 다른 사용자의 장소는 404다. API 키가 없거나 외부 조회가 실패하면 앱은 기존 저장 메뉴와 공공 메뉴를 계속 표시한다. 응답은 캐시하지 않고 메뉴·가격을 DB에 저장하지 않는다. `GET /api/places/map-symbol`에 `include_menu=true`를 붙이면 확인된 지도 지점에 한해 같은 `venue_menu`를 요청한다.
 
@@ -610,6 +614,8 @@ curl "http://127.0.0.1:8000/api/recommendations?mood=sweet&limit=2"
 | `NOMINATIM_MIN_INTERVAL` | `1.0` | Nominatim 최소 호출 간격(초) |
 | `OPENAI_API_KEY` | – | 선택. 있으면 애매한 추출만 `gpt-6-luna`로 보완하고 캡처를 비전으로 읽는다. 없으면 규칙 추출만(0원) |
 | `OPENAI_MODEL` | `gpt-6-luna` | AI 보완·비전에 쓰는 모델 이름 |
+| `NAVER_PLACE_ENABLED` | `1` | `0`이면 네이버 플레이스 사진·메뉴·영업시간 조회를 끄고 Google·공공데이터만 쓴다(장애·차단 시 킬 스위치) |
+| `NAVER_PLACE_RATE_LIMIT` | `30` | 사용자별 네이버 가게 조회 분당 한도(캐시 미스일 때만 센다) |
 
 키를 설정하지 않으면 어떤 요청도 카카오·네이버로 나가지 않고 기존 근사 좌표로 동작한다.
 `OPENAI_API_KEY`가 없어도 AI 관련 요청은 나가지 않으며, 있어도 규칙 결과가 확실하면

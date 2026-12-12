@@ -296,6 +296,13 @@ def test_postgres_code_path_crud_and_rankings(postgres_shim):
     assert items[0]["save_count"] == 2
     assert items[0]["user_count"] == 1
 
+    # 가게 자료 캐시(네이버)도 두 방언에서 같은 방식으로 동작한다.
+    db.venue_cache_put("naver:77:photos", "naver", "77", '{"items": [{"url": "https://search.pstatic.net/x"}]}')
+    cached = db.venue_cache_get("naver:77:photos", db.VENUE_CACHE_TTL_SECONDS["photos"])
+    assert cached and cached["place_id"] == "77" and cached["source"] == "naver"
+    db.venue_cache_fail("naver:78:hours", "naver", "no_place_detail")
+    assert db.venue_cache_cooling_down("naver:78:hours")
+
     stamped = db.update_place(place["id"], {"visited": True, "visit_verdict": "ok"}, user["id"])
     assert stamped["visited"] is True and stamped["visit_verdict"] == "ok"
     folder = db.create_collection(user["id"], "PG 폴더", place_ids=[place["id"]])
