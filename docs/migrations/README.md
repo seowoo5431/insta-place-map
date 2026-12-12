@@ -26,6 +26,7 @@ psql "$DATABASE_URL" -f docs/migrations/011_ssokpin_ux.sql             # 방문 
 psql "$DATABASE_URL" -f docs/migrations/012_apple_revoke_and_reports.sql # Apple 토큰 회수 · 코멘트 신고/자동 숨김
 psql "$DATABASE_URL" -f docs/migrations/013_ai_daily_quota.sql         # AI 일일 무료 한도 · 보상형 광고 횟수
 psql "$DATABASE_URL" -f docs/migrations/016_venue_photo_place_id.sql   # 구글 매장 사진 지점 id · 확인 시각
+psql "$DATABASE_URL" -f docs/migrations/017_venue_cache.sql            # 네이버 플레이스 사진·메뉴·영업시간 캐시
 ```
 
 ## 2. 데이터 승계

@@ -298,3 +298,14 @@ CREATE TABLE IF NOT EXISTS follows (
     PRIMARY KEY (follower_id, followee_id)
 );
 CREATE INDEX IF NOT EXISTS idx_follows_followee ON follows(followee_id, created_at DESC);
+
+-- 네이버 플레이스 사진·메뉴·영업시간 캐시(구역마다 한 줄). TTL은 app/db.py가 판단한다.
+CREATE TABLE IF NOT EXISTS venue_cache (
+    key         TEXT PRIMARY KEY,
+    source      TEXT NOT NULL,
+    place_id    TEXT,
+    payload     TEXT NOT NULL,
+    fetched_at  TEXT NOT NULL,
+    failed_at   TEXT,
+    fail_reason TEXT
+);
