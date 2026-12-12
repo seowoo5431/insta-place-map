@@ -1817,8 +1817,13 @@ function HomeScreenView({
                 ) : null}
 
                 <Text accessibilityRole="header" style={styles.searchSectionTitle}>새 장소</Text>
-                {!resolvedPublicSearch ? <ActivityIndicator accessibilityLabel="새 장소 찾는 중" color={colors.accent} />
-                  : newSearchItems?.map((item, index) => {
+                {/* 결과가 오기 전에 빈 화면만 보이지 않게, 스피너 옆에 '찾는 중'을 글자로 둔다. */}
+                {!resolvedPublicSearch ? (
+                  <View style={styles.searchingRow}>
+                    <ActivityIndicator accessibilityLabel="새 장소 찾는 중" color={colors.accent} />
+                    <Text style={styles.feedHint}>새 장소 찾는 중…</Text>
+                  </View>
+                ) : newSearchItems?.map((item, index) => {
                     const category = categoryForSearchItem(item);
                     const region = searchItemRegion(item);
                     const distance = searchItemDistanceLabel(item);
@@ -1842,6 +1847,13 @@ function HomeScreenView({
                 {resolvedPublicSearch?.message ? <Text style={styles.feedHint}>{!resolvedPublicSearch.error && !resolvedPublicSearch.items.length && fetched.length
                   ? '새 장소를 찾지 못했어요.' : resolvedPublicSearch.message}</Text> : null}
                 {resolvedPublicSearch?.items.length && !newSearchItems?.length ? <Text style={styles.feedHint}>모두 저장된 장소예요.</Text> : null}
+                {/* 결과 0건: 회색 한 줄만 남기지 않고 바로 다시 찾을 수 있게 한다. */}
+                {resolvedPublicSearch && !resolvedPublicSearch.error && !resolvedPublicSearch.items.length ? (
+                  <View style={styles.searchEmptyActions}>
+                    <Button label="다시 찾기" size="sm" variant="secondary"
+                      onPress={() => { setPublicSearch(null); setSearchRetry((value) => value + 1); }} />
+                  </View>
+                ) : null}
               </>
             )}
             {resolvedPublicSearch?.error ? <ErrorNotice message={resolvedPublicSearch.message ?? '새 장소를 찾지 못했어요.'}
@@ -2425,6 +2437,9 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   sheetActionText: { ...typography.micro, color: colors.inkSoft, fontWeight: '600' },
   mapUtility: { minHeight: touchSize, flexDirection: 'row', alignItems: 'center', gap: spacing.xs, maxWidth: 120, paddingHorizontal: spacing.xs },
   searchSectionTitle: { ...typography.subtitle, color: colors.ink, marginTop: spacing.sm },
+  // 결과를 기다리는 동안 스피너만 두면 화면이 빈 것처럼 보인다(2026-12-12 제보).
+  searchingRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.sm },
+  searchEmptyActions: { flexDirection: 'row', gap: spacing.xs, marginTop: spacing.xs },
   // 검색어를 넣기 전의 검색 화면: 무엇을 넣으면 되는지 예시 칩으로 바로 보여 준다.
   searchHintBox: { gap: spacing.xs, paddingVertical: spacing.sm },
   searchGuideTitle: { ...typography.heading, color: colors.ink },

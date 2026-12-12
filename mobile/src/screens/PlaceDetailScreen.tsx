@@ -542,7 +542,8 @@ export function PlaceDetailScreen({
             사진 프레임(VenuePhoto·PlaceCover)이 스스로 둥글게 자르므로, 카드가 사진 출처 줄까지
             잘라 내지 않도록 여기서는 모서리를 깎지 않는다(2026-12-09 C-1). */}
         <View>
-          {place.address && !place.is_sample ? (
+          {/* 주소가 없어도 저장된 장소면 서버가 좌표로 사진을 찾아본다(링크로 담은 장소). */}
+          {!place.is_sample ? (
             <VenuePhoto key={JSON.stringify([place.name, place.address])} api={api} placeId={place.id} gallery
               height={PLACE_HERO_HEIGHT} overlay={heroOverlay}
               fallback={<PlaceCover place={place} height={PLACE_HERO_HEIGHT} overlay={heroOverlay} />} />

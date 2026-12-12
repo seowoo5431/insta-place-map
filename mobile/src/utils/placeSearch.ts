@@ -25,6 +25,18 @@ export function confirmedPlacePhone(place: Pick<Place, 'name' | 'address'>, item
  * 바꾸는 규칙은 여기 한 곳에 둔다(테스트에서 react-native 없이 그대로 검사한다).
  */
 
+/**
+ * 검색어 정리: 자모 분리(NFD)로 들어온 한글을 완성형(NFC)으로 맞추고 앞뒤 공백을 지운다.
+ *
+ * iOS·안드로이드 자판이나 붙여넣기가 자모를 풀어서(NFD) 주면 같은 글자인데도
+ * 카카오 키워드 검색이 0건을 준다(실서버 재현 2026-12-12: `레시피제과` NFC 6건 /
+ * NFD 0건). 서버(`app/services/geocode.py` clean_query)도 같은 규칙을 쓰므로,
+ * 앱에서 먼저 맞춰 보내면 같은 글자가 다른 질의·다른 캐시로 갈라지지 않는다.
+ */
+export function normalizeSearchText(value: string | null | undefined): string {
+  return (value ?? '').normalize('NFC').trim();
+}
+
 /** 담기 시트의 두 갈래. 문구가 바뀌면 테스트도 같이 깨지게 한 곳에 둔다. */
 export const ADD_PLACE_TABS = [
   { key: 'link' as const, label: '링크로 담기' },

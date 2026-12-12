@@ -12,7 +12,10 @@ import { haptic } from '../services/haptics';
 import { radius, shadow, spacing, touchSize, typography } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
-import { SEARCH_LABELS, categoryForSearchItem, searchItemDistanceLabel, searchItemRegion, searchItemSubtitle, searchItemToPayload, searchSummary, searchResultNumber } from '../utils/placeSearch';
+import {
+  SEARCH_LABELS, categoryForSearchItem, normalizeSearchText, searchItemDistanceLabel, searchItemRegion,
+  searchItemSubtitle, searchItemToPayload, searchSummary, searchResultNumber,
+} from '../utils/placeSearch';
 import { categoryIcon } from './PlaceCard';
 
 export interface PlaceSearchPanelProps {
@@ -60,7 +63,8 @@ export function PlaceSearchPanel({ api, onCommitted, onClose, disabled = false, 
           : phase === 'idle' ? 'idle' : 'ready';
 
   const runSearch = useCallback(async () => {
-    const text = query.trim();
+    // 자모 분리(NFD)로 들어온 한글도 완성형으로 맞춰 찾는다(서버·API 클라이언트와 같은 규칙).
+    const text = normalizeSearchText(query);
     if (!text) {
       setMessage(SEARCH_LABELS.empty);
       return;

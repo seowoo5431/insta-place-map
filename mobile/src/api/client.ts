@@ -91,6 +91,7 @@ import type {
   VenueMenu,
 } from './types';
 import { ERROR_COPY, friendlyErrorFor } from '../utils/userCopy';
+import { normalizeSearchText } from '../utils/placeSearch';
 
 /** fetch 를 그대로 쓰지 않고 최소한의 모양만 의존한다(테스트에서 가짜 구현 주입). */
 export interface HttpResponseLike {
@@ -602,7 +603,8 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
           category: query.category,
           sub_category: query.sub_category,
           region: query.region,
-          q: query.q,
+          // 한글이 자모 분리(NFD)로 와도 완성형(NFC)으로 보낸다(내 지도 검색·검색 결과와 같은 규칙).
+          q: query.q ? normalizeSearchText(query.q) : query.q,
           sort: query.sort,
           lat: query.sort === 'near' ? query.lat : null,
           lng: query.sort === 'near' ? query.lng : null,
@@ -758,7 +760,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       }),
     searchPlaces: (q, limit = 5, opts) =>
       request<PlaceSearchResponse>(
-        `/api/places/search${buildQuery({ q, limit, lat: opts?.origin?.lat, lng: opts?.origin?.lng })}`,
+        `/api/places/search${buildQuery({ q: normalizeSearchText(q), limit, lat: opts?.origin?.lat, lng: opts?.origin?.lng })}`,
         { signal: opts?.signal },
       ),
     getMapSymbol: ({ caption, latitude, longitude }, opts) =>

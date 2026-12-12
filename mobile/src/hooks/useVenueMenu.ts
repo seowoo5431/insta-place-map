@@ -13,11 +13,12 @@ export function useVenueMenu(api: ApiClient, place: MenuPlace | null | undefined
   const [result, setResult] = useState<{ key: string; menu: VenueMenu | null } | null>(null);
 
   useEffect(() => {
-    if (!eligible || !address || !name) return;
+    // 주소가 없어도 저장된 장소 id가 있으면 서버가 좌표로 찾아본다(링크로 담은 장소).
+    if (!eligible || !name || (!address && !id)) return;
     const controller = new AbortController();
     const signal = controller.signal;
     const request = id ? api.getVenueMenu(id, { signal }).then((value) => value.venue_menu)
-      : caption && latitude != null && longitude != null
+      : caption && latitude != null && longitude != null && address
         ? api.getMapSymbol({ caption, latitude, longitude }, { includeMenu: true, signal }).then((value) =>
           value.place?.name === name && value.place.address === address ? value.venue_menu : null)
         : null;
