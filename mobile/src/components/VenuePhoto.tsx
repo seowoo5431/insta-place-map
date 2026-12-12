@@ -6,11 +6,17 @@ import { Ionicons } from '@expo/vector-icons';
 import type { ApiClient } from '../api/client';
 import type { MapSymbolPlace, MapSymbolTap, VenuePhotoAttribution } from '../api/types';
 import { AppText as Text } from './AppText';
+import { PhotoViewer, type ViewerPhoto } from './PhotoViewer';
 import { PressableScale } from './PressableScale';
 import { radius, spacing, typography } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { venuePhotoCreditLabel, venuePhotoCreditText, venuePhotoLink } from '../utils/venuePhotoCredit';
+import {
+  VENUE_PHOTO_FRAME_WIDTH,
+  venueGalleryUris,
+  venueViewerPhotos,
+} from '../utils/venuePhotoGallery';
 
 // 사진 모듈이 들어가기 전 개발 클라이언트에서도 핀을 계속 열 수 있게 한다.
 const WebView = TurboModuleRegistry.get('RNCWebViewModule')
@@ -18,7 +24,7 @@ const WebView = TurboModuleRegistry.get('RNCWebViewModule')
   : null;
 const LOAD_TIMEOUT_MS = 12_000;
 // 웹뷰 위젯 대신 서버가 프록시한 이미지를 바로 그린다(#32). 실패하면 예전 웹뷰로 한 번 더.
-const IMAGE_WIDTH = 800;
+const IMAGE_WIDTH = VENUE_PHOTO_FRAME_WIDTH;
 const IMAGE_HEIGHT = 176;
 
 type PhotoTarget =
@@ -96,6 +102,8 @@ export function VenuePhoto({ api, placeId, symbol, place, fallback, height, over
   const [shots, setShots] = useState<{ key: string; uris: string[]; attribution: VenuePhotoAttribution | null } | null>(null);
   const [index, setIndex] = useState(0);
   const [frameWidth, setFrameWidth] = useState(0);
+  // 전체화면 사진 보기(2026-12-12): 사진을 누르면 원본으로 크게 연다.
+  const [viewer, setViewer] = useState<{ uris: string[]; index: number } | null>(null);
   useEffect(() => {
     if (!gallery || !placeId) return undefined;
     const controller = new AbortController();
@@ -103,11 +111,8 @@ export function VenuePhoto({ api, placeId, symbol, place, fallback, height, over
       .then((result) => {
         if (controller.signal.aborted) return;
         const photos = result.venue_photos?.photos ?? [];
-        const uris = photos
-          .map((item) => (typeof item.url === 'string' ? item.url.trim() : ''))
-          .filter(Boolean)
-          // 네이버 썸네일은 절대 주소, 구글은 서버 서명 경로다.
-          .map((url) => (url.startsWith('http') ? url : `${api.baseUrl}${url}`));
+        // 네이버 썸네일은 절대 주소, 구글은 서버 서명 경로다 — 그림은 `/image?w=` 로 받는다.
+        const uris = venueGalleryUris(photos.map((item) => item.url), api.baseUrl);
         setShots({ key, uris, attribution: result.venue_photos?.attribution ?? null });
       })
       .catch(() => { if (!controller.signal.aborted) setShots({ key, uris: [], attribution: null }); });
@@ -121,18 +126,39 @@ export function VenuePhoto({ api, placeId, symbol, place, fallback, height, over
 
   const galleryShots = gallery && shots?.key === key && shots.uris.length > 0 ? shots : null;
 
-  if (galleryShots) return (
-    <Gallery
-      uris={galleryShots.uris}
-      attribution={galleryShots.attribution}
-      name={place?.name}
-      height={height}
-      overlay={overlay}
-      index={index}
-      setIndex={setIndex}
-      frameWidth={frameWidth}
-      setFrameWidth={setFrameWidth}
+  /** 사진을 눌렀을 때: 그 자리부터 전체화면 사진 보기를 연다. */
+  const openViewer = (uris: string[], position: number) => {
+    if (!uris.length) return;
+    setViewer({ uris, index: Math.min(Math.max(0, Math.round(position)), uris.length - 1) });
+  };
+  // 사진 보기 항목은 지금 보고 있는 목록(갤러리)으로 만든다 — 좌우로 넘겨 계속 본다.
+  const viewerPhotos: ViewerPhoto[] = venueViewerPhotos(viewer?.uris ?? [], place?.name);
+  const viewerNode = (
+    <PhotoViewer
+      visible={Boolean(viewer)}
+      photos={viewerPhotos}
+      initialIndex={viewer?.index ?? 0}
+      onClose={() => setViewer(null)}
+      filePrefix="ttangkong-venue"
     />
+  );
+
+  if (galleryShots) return (
+    <>
+      <Gallery
+        uris={galleryShots.uris}
+        attribution={galleryShots.attribution}
+        name={place?.name}
+        height={height}
+        overlay={overlay}
+        index={index}
+        setIndex={setIndex}
+        frameWidth={frameWidth}
+        setFrameWidth={setFrameWidth}
+        onPress={(position) => openViewer(galleryShots.uris, position)}
+      />
+      {viewerNode}
+    </>
   );
 
   if (photo?.key !== key || !photo.uri) return fallback ?? null;
@@ -161,23 +187,31 @@ export function VenuePhoto({ api, placeId, symbol, place, fallback, height, over
 
   // 1순위: 서버가 준 사진 바이트를 일반 이미지로(빠르고 캐시된다).
   if (!imageFailed) {
+    const singleUri = `${photo.uri}/image?w=${IMAGE_WIDTH}`;
     return (
       <>
       <View style={[styles.frame, height ? { height } : null]}>
-        <Image
-          key={photo.uri}
-          source={{ uri: `${photo.uri}/image?w=${IMAGE_WIDTH}` }}
-          style={[styles.image, height ? { height } : null]}
-          contentFit="cover"
-          // 한 번 받은 매장 사진은 메모리·디스크 캐시에 남겨 시트를 다시 열어도 기다리지 않는다.
-          cachePolicy="memory-disk"
-          transition={120}
-          accessibilityLabel={place?.name ? `${place.name} 매장 사진` : '매장 사진'}
-          onError={() => setImageFailed(true)}
-        />
+        {/* 사진을 누르면 전체화면으로 크게 본다(출처 줄은 이 프레임 밖이라 그대로 링크를 연다). */}
+        <PressableScale accessibilityRole="button"
+          accessibilityLabel={place?.name ? `${place.name} 매장 사진, 크게 보기` : '매장 사진, 크게 보기'}
+          onPress={() => openViewer([singleUri], 0)}
+          containerStyle={styles.imagePress}>
+          <Image
+            key={photo.uri}
+            source={{ uri: singleUri }}
+            style={[styles.image, height ? { height } : null]}
+            contentFit="cover"
+            // 한 번 받은 매장 사진은 메모리·디스크 캐시에 남겨 시트를 다시 열어도 기다리지 않는다.
+            cachePolicy="memory-disk"
+            transition={120}
+            accessibilityLabel={place?.name ? `${place.name} 매장 사진` : '매장 사진'}
+            onError={() => setImageFailed(true)}
+          />
+        </PressableScale>
         {overlay}
       </View>
       {credit}
+      {viewerNode}
       </>
     );
   }
@@ -189,7 +223,7 @@ export function VenuePhoto({ api, placeId, symbol, place, fallback, height, over
  * 사진 갤러리: 옆으로 넘겨 본다(최대 6장). 출처는 한 줄로 사진 아래에 붙이고,
  * 오른쪽 위에 현재 장수를 보여 준다. 네이버 썸네일은 앱이 직접 받아 OS 캐시에 남긴다.
  */
-function Gallery({ uris, attribution, name, height, overlay, index, setIndex, frameWidth, setFrameWidth }: {
+function Gallery({ uris, attribution, name, height, overlay, index, setIndex, frameWidth, setFrameWidth, onPress }: {
   uris: string[];
   attribution: VenuePhotoAttribution | null;
   name?: string;
@@ -199,6 +233,8 @@ function Gallery({ uris, attribution, name, height, overlay, index, setIndex, fr
   setIndex: (value: number) => void;
   frameWidth: number;
   setFrameWidth: (value: number) => void;
+  /** 사진 하나를 눌렀을 때(그 자리부터 크게 보기). */
+  onPress: (position: number) => void;
 }) {
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
@@ -214,6 +250,10 @@ function Gallery({ uris, attribution, name, height, overlay, index, setIndex, fr
           <ScrollView
             horizontal
             pagingEnabled
+            // 세로로 접고 펴는 카드(PlacePreviewSheet) 안에서도 가로 넘김만 받는다.
+            directionalLockEnabled
+            nestedScrollEnabled
+            keyboardShouldPersistTaps="handled"
             showsHorizontalScrollIndicator={false}
             onMomentumScrollEnd={(event) => {
               const next = Math.round(event.nativeEvent.contentOffset.x / Math.max(1, frameWidth));
@@ -221,15 +261,19 @@ function Gallery({ uris, attribution, name, height, overlay, index, setIndex, fr
             }}
           >
             {uris.map((uri, position) => (
-              <Image
-                key={uri}
-                source={{ uri }}
-                style={{ width: frameWidth, height: shotHeight }}
-                contentFit="cover"
-                cachePolicy="memory-disk"
-                transition={120}
-                accessibilityLabel={name ? `${name} 매장 사진 ${position + 1}/${uris.length}` : `매장 사진 ${position + 1}/${uris.length}`}
-              />
+              <PressableScale key={uri} accessibilityRole="button"
+                accessibilityLabel={name ? `${name} 매장 사진 ${position + 1}/${uris.length}, 크게 보기` : `매장 사진 ${position + 1}/${uris.length}, 크게 보기`}
+                onPress={() => onPress(position)}
+                containerStyle={{ width: frameWidth, height: shotHeight }}>
+                <Image
+                  source={{ uri }}
+                  style={{ width: frameWidth, height: shotHeight }}
+                  contentFit="cover"
+                  cachePolicy="memory-disk"
+                  transition={120}
+                  accessibilityLabel={name ? `${name} 매장 사진 ${position + 1}/${uris.length}` : `매장 사진 ${position + 1}/${uris.length}`}
+                />
+              </PressableScale>
             ))}
           </ScrollView>
         ) : null}
@@ -327,6 +371,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   creditText: { ...typography.micro, fontWeight: '400', color: colors.inkFaint },
   image: { width: '100%', height: IMAGE_HEIGHT },
+  imagePress: { width: '100%' },
   counter: {
     position: 'absolute',
     top: spacing.sm,

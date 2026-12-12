@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import { venueMenuRows } from './venueMenu';
+import { venuePhotoUri } from './venuePhotoGallery';
 
 /**
  * 네이버 플레이스 메뉴 연동 검사.
@@ -55,6 +56,10 @@ test('상세 화면이 메뉴 설명과 사진을 그리고, 사진 갤러리를
   assert.match(detail, /<VenuePhoto[\s\S]{0,200}?gallery/);
   const photo = read('/components/VenuePhoto.tsx');
   assert.match(photo, /getVenuePhotos\(/);
-  // 네이버 썸네일은 절대 주소 그대로, 서버 경로는 API 주소를 붙인다.
-  assert.match(photo, /startsWith\('http'\)/);
+  // 네이버 썸네일은 절대 주소 그대로, 서버 경로는 API 주소를 붙이고 이미지 경로를 만든다.
+  // (2026-12-12: 주소 계산을 `venuePhotoGallery` 로 모아 갤러리·확대 보기가 같은 규칙을 쓴다.)
+  assert.match(photo, /venueGalleryUris\(photos\.map\(\(item\) => item\.url\), api\.baseUrl\)/);
+  // 네이버 썸네일 같은 절대 주소는 그대로 둔다.
+  const naver = 'https://search.pstatic.net/x.jpg';
+  assert.equal(venuePhotoUri(naver, 'https://pinmap-api.onrender.com'), naver);
 });

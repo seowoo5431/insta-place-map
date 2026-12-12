@@ -49,6 +49,7 @@ import { GlassSurface } from '../components/GlassSurface';
 import { CustomPinSheet } from '../components/CustomPinSheet';
 import { SortSheet } from '../components/SortSheet';
 import { PRICE_FILTERS, matchesPriceFilter } from '../utils/menuSearch';
+import { sameMapPlace, shouldDismissPreview, type MapPoint, type MapTapKind } from '../utils/mapPreviewTap';
 import { SelectionBar } from '../components/SelectionBar';
 import { BulkFolderSheet } from '../components/BulkFolderSheet';
 import { NearbySavedSheet } from '../components/NearbySavedSheet';
@@ -518,7 +519,14 @@ function HomeScreenView({
     hapticLight('select');
     setPreviewExpanded(expanded);
   }, []);
-  const requestPreviewClose = useCallback(() => { setPreviewClosing(true); }, []);
+
+  /** 닫힘 애니메이션이 끝나기를 기다리지 않고도 카드를 확실히 지우는 안전장치(아래 requestPreviewClose). */
+  const closeFallback = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearCloseFallback = useCallback(() => {
+    if (!closeFallback.current) return;
+    clearTimeout(closeFallback.current);
+    closeFallback.current = null;
+  }, []);
 
   const closeSymbol = useCallback(() => {
     activeSymbol.current = null;
@@ -526,6 +534,7 @@ function HomeScreenView({
   }, []);
 
   const closePreview = useCallback(() => {
+    clearCloseFallback();
     focusedPreviewId.current = null;
     dragOffset.current = 0;
     sheetOffset.stopAnimation();
@@ -533,9 +542,44 @@ function HomeScreenView({
     setPreview(null);
     closeSymbol();
     setPreviewClosing(false);
-  }, [closeSymbol, sheetOffset]);
+  }, [clearCloseFallback, closeSymbol, sheetOffset]);
+
+  /**
+   * 카드 닫기 요청. 시트는 닫힘 애니메이션이 끝나면 `onDismissed` 로 실제로 카드를 지운다.
+   * 애니메이션이 끝 신호를 주지 않는 경우(제스처 도중 닫힘·모션 설정 전환 등)에도 카드가 화면에
+   * 남지 않게, 짧게 기다렸다가 한 번 더 확실히 지운다(2026-12-12 "지도 눌렀을때 카드가
+   * 안내려가는 오류").
+   */
+  const requestPreviewClose = useCallback(() => {
+    setPreviewClosing(true);
+    clearCloseFallback();
+    closeFallback.current = setTimeout(() => {
+      closeFallback.current = null;
+      closePreview();
+    }, 700);
+  }, [clearCloseFallback, closePreview]);
+
+  /**
+   * 지도 탭(빈 곳·이름표)이 떠 있는 카드를 내려야 하는지 보고, 내린다.
+   * - 빈 곳: 언제나 내린다(펼친 카드도 한 번에).
+   * - 이름표: 지금 카드에 떠 있는 장소일 때만 내린다 — 핀 이름표를 살짝 눌렸을 때
+   *   같은 카드가 다시 열려 "안 내려가는" 것처럼 보이던 문제를 없앤다.
+   * - 지도를 끌거나 줄인 것은 탭이 아니라 여기로 오지 않는다.
+   */
+  const previewPoint = savedPreview?.lat != null && savedPreview?.lng != null
+    ? { name: savedPreview.name, latitude: savedPreview.lat, longitude: savedPreview.lng }
+    : symbol?.tap
+      ? { name: symbol.tap.caption, latitude: symbol.tap.latitude, longitude: symbol.tap.longitude }
+      : null;
+  const dismissPreviewOnMapTap = useCallback((kind: MapTapKind, tapped?: MapPoint | null) => {
+    const sameAsPreview = kind === 'symbol' && tapped ? sameMapPlace(previewPoint, tapped) : false;
+    if (!shouldDismissPreview(kind, { hasPreview, sameAsPreview })) return false;
+    requestPreviewClose();
+    return true;
+  }, [hasPreview, previewPoint, requestPreviewClose]);
 
   const openSymbol = (event: MapSymbolTap) => {
+    clearCloseFallback();
     const caption = event.caption.trim().slice(0, 80);
     if (!caption || !Number.isFinite(event.latitude) || !Number.isFinite(event.longitude)) return;
     const previous = activeSymbol.current;
@@ -1031,6 +1075,7 @@ function HomeScreenView({
   };
 
   const openSavedPreview = (place: Place, fromSearch = false, fromMap = false) => {
+    clearCloseFallback();
     Keyboard.dismiss();
     // 검색 결과에서 고른 경우에만 그 검색어를 최근 검색에 남긴다(#5).
     if (fromSearch && searchText) rememberQuery(searchText);
@@ -1403,7 +1448,12 @@ function HomeScreenView({
         bottomInset={hasPreview ? Math.round(previewHeight) : 0}
         autoFitKey={`${status ?? 'all'}:${category ?? 'all'}:${tag ?? ''}:${folderId ?? ''}:${openNow ? 'open' : 'all'}:${priceFilter ?? 'all'}:${regionFilter ?? 'all'}:${subCategoryFilter ?? 'all'}`}
         onSelect={(place) => openSavedPreview(place, false, true)}
-        onTapSymbol={active ? (event) => { changeSheet('min'); openSymbol(event); } : undefined}
+        onTapSymbol={active ? (event) => {
+          // 카드가 떠 있는 장소의 이름표를 눌렀다면 내린다(핀 둘레를 누르면 이름표 탭이 된다).
+          if (dismissPreviewOnMapTap('symbol', event)) return;
+          changeSheet('min');
+          openSymbol(event);
+        } : undefined}
         onRegionIdle={rememberBounds}
         onPickPoint={() => { hapticLight('select'); setPickPointMode((current) => !current); }}
         pickingPoint={pickPointMode}
@@ -1417,11 +1467,7 @@ function HomeScreenView({
           }
           if (mapFoldersOpen) { setMapFoldersOpen(false); return; }
           // 지도 빈 곳 탭: 떠 있던 핀 미리보기 카드를 먼저 닫고, 없으면 시트를 접는다.
-          if (hasPreview) {
-            if (previewExpanded) setPlaceCardExpanded(false);
-            else requestPreviewClose();
-            return;
-          }
+          if (dismissPreviewOnMapTap('background')) return;
           if (mapSearching) { exitMapSearch(); return; }
           if (sheet !== 'min') changeSheet('min');
         }}
@@ -2317,7 +2363,7 @@ function PinPreviewCard({
           ) : null}
         </View>
       ) : place.address && !place.is_sample ? (
-        <VenuePhoto key={JSON.stringify([place.name, place.address])} api={api} placeId={place.id}
+        <VenuePhoto key={JSON.stringify([place.name, place.address])} api={api} placeId={place.id} gallery
           height={heroHeight} overlay={heroOverlay}
           fallback={<PlaceCover place={place} height={heroHeight} overlay={heroOverlay} />} />
       ) : (
