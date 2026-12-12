@@ -70,6 +70,103 @@ def test_legacy_rows_are_migrated_to_new_categories(tmp_path, monkeypatch):
     assert Path(path).exists()
 
 
+def test_public_venue_food_categories_are_restaurants():
+    """공공 상가데이터 음식점 업종은 `맛집`으로 접힌다.
+
+    `기타`로 접히면 앱이 네이버 메뉴를 묻지 않아(`맛집·카페·술집`만 묻는다) 메뉴가 늘
+    비어 보인다(2026-12-13 `운탄 중리점` = `백반/한정식`).
+    """
+    from app.services.categories import group_from_category
+
+    for raw in (
+        "백반/한정식", "국수/칼국수", "김밥/만두", "돈까스/회/일식", "육류,고기",
+        "찜/탕", "구이", "족발/보쌈", "냉면", "초밥/롤", "파스타", "양꼬치",
+    ):
+        assert group_from_category(raw) == "맛집", raw
+    # 음식점이 아닌 공공 자료(병원·약국·미용실)는 그대로 `기타`.
+    for raw in ("병원", "치과의원", "한의원", "약국", "미용실", "노래방"):
+        assert group_from_category(raw) == "기타", raw
+
+
+def test_saved_placeholder_category_is_reclassified_on_start(tmp_path, monkeypatch):
+    """예전에 `기타`로 저장된 음식점은 시작할 때 업종으로 다시 분류된다(멱등)."""
+    path = tmp_path / "venue-category.db"
+    monkeypatch.setenv("INSTA_PLACE_DB", str(path))
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    conn = sqlite3.connect(str(path))
+    conn.executescript(
+        """
+        CREATE TABLE places (
+            id TEXT PRIMARY KEY, name TEXT NOT NULL, region TEXT, address TEXT,
+            category TEXT NOT NULL DEFAULT '기타', sub_category TEXT,
+            menus TEXT NOT NULL DEFAULT '[]', summary TEXT,
+            tags TEXT NOT NULL DEFAULT '[]', note TEXT, rating INTEGER NOT NULL DEFAULT 0,
+            status TEXT NOT NULL DEFAULT 'before', lat REAL, lng REAL, coord_accuracy TEXT,
+            source_url TEXT, source_text TEXT, is_sample INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+        );
+        """
+    )
+    rows = (
+        ("pl_food", "운탄 중리점", "기타", "백반/한정식"),
+        ("pl_hospital", "혜화병원", "기타", "병원"),
+        ("pl_empty", "업종 모르는 곳", "기타", None),
+        ("pl_cafe", "카페 온도", "카페", "백반/한정식"),  # 사용자가 고른 값은 건드리지 않는다
+    )
+    for place_id, name, category, sub_category in rows:
+        conn.execute(
+            "INSERT INTO places (id, name, category, sub_category, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (place_id, name, category, sub_category, "2026-12-01T10:00:00+09:00", "2026-12-01T10:00:00+09:00"),
+        )
+    conn.commit()
+    conn.close()
+
+    db.init_db(seed=False)
+    db.init_db(seed=False)  # 두 번 돌려도 그대로(멱등)
+
+    with db.get_conn() as conn:
+        categories = {row["id"]: row["category"] for row in conn.execute("SELECT id, category FROM places")}
+    assert categories == {
+        "pl_food": "맛집",
+        "pl_hospital": "기타",
+        "pl_empty": "기타",
+        "pl_cafe": "카페",
+    }
+
+
+def test_map_symbol_save_keeps_restaurant_category(client, login, bearer, monkeypatch, tmp_path):
+    """지도 핀으로 담은 음식점은 `맛집`으로 저장된다.
+
+    앱(`useVenueMenu`)은 `맛집·카페·술집`일 때만 네이버 메뉴를 부른다. 공공 상가데이터의
+    `백반/한정식`이 `기타`로 저장되면 메뉴가 영영 비어 보인다(2026-12-13 `운탄 중리점`).
+    """
+    import sqlite3
+    from contextlib import closing
+
+    filename = tmp_path / "venues.sqlite"
+    monkeypatch.setenv("PUBLIC_VENUES_PATH", str(filename))
+    with closing(sqlite3.connect(filename)) as conn, conn:
+        conn.execute(
+            "CREATE TABLE venues (name_key TEXT, name TEXT, address TEXT, category TEXT, "
+            "phone TEXT, source TEXT, lat REAL, lng REAL)"
+        )
+        conn.execute(
+            "INSERT INTO venues VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            ("운탄중리", "운탄 중리점", "대전광역시 대덕구 중리로 18", "백반/한정식", "", "shops", 36.3605, 127.4255),
+        )
+    headers = bearer(login()["access_token"])
+    payload = {
+        "q": "운탄 중리점", "lat": 36.3605, "lng": 127.4255,
+        "name": "운탄 중리점", "address": "대전광역시 대덕구 중리로 18",
+    }
+    reply = client.post("/api/places/map-symbol", json=payload, headers=headers)
+    assert reply.status_code == 200, reply.text
+    place = reply.json()["place"]
+    assert place["category"] == "맛집"
+    assert place["sub_category"] == "백반/한정식"
+
+
 def test_extractor_classifies_new_categories(client):
     shopping = client.post("/api/places/extract", json={"text": "📍한남동 편집샵 무신사 스탠다드\n쇼핑하기 좋은 소품샵"}).json()
     assert shopping["draft"]["category"] == "쇼핑"
