@@ -452,7 +452,11 @@ def test_find_place_id_does_not_guess_from_far_away_same_name(monkeypatch):
     assert naver_place.last_reason() == "no_match"
 
 
-def test_can_lookup_allows_places_without_an_address():
+def test_can_lookup_allows_places_without_an_address(monkeypatch):
+    # conftest 는 테스트를 오프라인(GEOCODE_PROVIDER=offline)으로 돌린다. 이 검사는
+    # 운영 설정(auto)에서의 판단이라 명시적으로 켠다.
+    monkeypatch.setenv("GEOCODE_PROVIDER", "auto")
+    monkeypatch.delenv("NAVER_PLACE_ENABLED", raising=False)
     """주소가 없어도 이름 + 좌표가 있으면 네이버에 물어본다."""
     assert naver_place.can_lookup({"name": "레시피제과", "lat": 36.35558, "lng": 127.428109}) is True
     assert naver_place.can_lookup({"name": "레시피제과", "address": "대전 대덕구 계족로489번길 84"}) is True
