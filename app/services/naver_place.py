@@ -243,11 +243,55 @@ def _detail_state(state: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]
 # --------------------------------------------------------------------------- #
 # 가게 id 찾기 (이름 + 주소 + 좌표 → 네이버 placeId)
 # --------------------------------------------------------------------------- #
-def _road_key(address: str) -> str:
-    """도로명+건물번호만 남긴 비교 키. `1층`·법정동 표기·시·도 표기 차이를 없앤다."""
+def _building_key(address: str) -> str:
+    """도로명+건물번호만 남긴 비교 키. 뒤에 붙은 건물명·층·호는 버린다.
+
+    네이버는 같은 건물을 `대전광역시 서구 대덕대로 243 광신빌딩 1층`처럼 등록하는데,
+    카카오는 `대전 서구 대덕대로 243`으로 준다. 건물번호까지만 보면 같은 곳이다
+    (2026‑12‑12 실서버에서 이 차이 때문에 사진·메뉴가 비던 곳 5~6곳).
+    """
     text = re.sub(r"^대한민국[,\s]+", "", unicodedata.normalize("NFKC", address or "").strip())
     match = _ROAD_ADDRESS.match(text)
     return venue_address_key(match[1]) if match else ""
+
+
+# 지점 표기 — 상호 비교에서 지워도 되는 꼬리말(다른 가게 이름을 붙이지 않게 명시한 것만).
+_BRANCH_TAIL = re.compile(r"(?:본점|지점|별관|본관|신관|직영점|직영|분점|제?\d+호점)$")
+# 저장 이름이 후보 이름의 앞부분일 때 허용하는 꼬리말(예: `성심당` ↔ `성심당 본점`).
+_BRANCH_REST = re.compile(r"(?:[가-힣0-9a-z]{0,10}점|별관|본관|신관|직영점|직영|분점|제?\d+호점)")
+# 검색어를 짧게 만들 때 지우는 지점 표기(`성심당 DCC점` → `성심당`). 질의에만 쓴다.
+_QUERY_BRANCH = re.compile(r"(?:본점|지점|별관|본관|신관|직영점|직영|분점|제?\d+호점|[가-힣A-Za-z0-9]{1,10}점)$")
+_QUERY_SYMBOLS = re.compile(r"[&·,/\\+|_'\"()\[\]]+")
+
+
+def _strip_branch(name: str) -> str:
+    """상호 끝의 지점 표기를 지운 기본 상호(`원조태평소국밥본점` → `원조태평소국밥`)."""
+    stripped = _BRANCH_TAIL.sub("", name)
+    return stripped if len(stripped) >= 3 else name
+
+
+def _search_queries(name: str) -> list[str]:
+    """검색 질의 후보(첫 번째가 저장 이름 그대로, 그다음이 짧게 바꾼 것).
+
+    네이버는 `원조태평소국밥 본점`처럼 지점명이 붙은 질의에 **0건**을 돌려주는 때가 있다
+    (2026‑12‑12 실측). 그래서 지점명 제거 → 특수문자 정리 → 핵심 상호 순으로 한두 번만
+    더 물어본다(성공하면 더 묻지 않는다).
+    """
+    base = " ".join((name or "").split())
+    queries: list[str] = [base] if base else []
+
+    def add(value: str) -> None:
+        value = " ".join(value.split())
+        if len(value) >= 2 and value not in queries:
+            queries.append(value)
+
+    if base and " " in base:
+        add(_QUERY_BRANCH.sub("", base))
+    cleaned = _QUERY_SYMBOLS.sub(" ", queries[-1] if queries else base)
+    add(cleaned)
+    if cleaned:
+        add(cleaned.split(" ")[0])
+    return queries[:3]
 
 
 def _coordinates(place: dict[str, Any]) -> tuple[float, float] | None:
@@ -308,9 +352,15 @@ def _name_matches(saved: str, candidate: str) -> bool:
     if not a or not b or a == b:
         return bool(a and a == b)
     short, long = (a, b) if len(a) <= len(b) else (b, a)
-    # 남는 말이 "본점"·"대전역점" 같은 지점 표기일 때만. "성심당 우동야"처럼 다른 가게면 붙이지 않는다.
+    # 남는 말이 "본점"·"대전역점"·"별관" 같은 지점 표기일 때만. "성심당 우동야"처럼 다른
+    # 가게면 붙이지 않는다(같은 건물에 있는 다른 가게).
     rest = long[len(short):] if long.startswith(short) else ""
-    return len(short) >= 2 and bool(re.fullmatch(r"[가-힣0-9a-z]{0,10}점", rest))
+    if len(short) >= 2 and _BRANCH_REST.fullmatch(rest):
+        return True
+    # 지점 표기를 지운 기본 상호가 같으면 같은 가게(`원조태평소국밥 본점` ↔ `원조태평소국밥별관`).
+    # `전문점`·`우동야`처럼 업종·다른 메뉴 이름은 지우지 않으므로 다른 가게에 붙지 않는다.
+    base_a, base_b = _strip_branch(a), _strip_branch(b)
+    return base_a == base_b and len(base_a) >= 3 and (base_a != a or base_b != b)
 
 
 # 시·도 긴 이름 → 짧은 이름(주소 비교에서 같은 곳으로 접는다).
@@ -344,17 +394,24 @@ def _address_signature(address: str) -> str:
 
 
 def _address_matches(saved: str, candidate: str) -> bool:
-    """저장한 주소와 네이버 후보 주소가 같은 곳인지(띄어쓰기·층·시도 표기 무시)."""
+    """저장한 주소와 네이버 후보 주소가 같은 곳인지(띄어쓰기·층·건물명·시도 표기 무시).
+
+    1) 서명이 같거나 한쪽이 다른 쪽의 앞부분 + 번길·번지 숫자면 같은 주소.
+    2) 아니면 **도로명 + 건물번호**까지만 비교한다. 네이버가 뒤에 `광신빌딩 1층`,
+       `1,2층`, `수정빌딩 4층`, `지상 1층`, `대전역사 2F`를 붙여도 같은 건물이다.
+       건물번호가 다르면(`계족로489번길 84` ↔ `90`) 여전히 다른 곳으로 본다.
+    """
     left, right = _address_signature(saved), _address_signature(candidate)
-    if not left or not right:
-        return False
-    if left == right:
-        return True
-    short, long = (left, right) if len(left) <= len(right) else (right, left)
-    if not long.startswith(short):
-        return False
-    # 남는 말이 번길·번지 숫자 정도일 때만 같은 주소로 본다(도로명 뒤 건물번호가 더 있을 때).
-    return bool(re.fullmatch(r"(?:번길|번지)?\d{0,5}", long[len(short):]))
+    if left and right:
+        if left == right:
+            return True
+        short, long = (left, right) if len(left) <= len(right) else (right, left)
+        # 남는 말이 번길·번지 숫자일 때만 같은 주소로 본다(저장 주소에 번길이 빠졌을 때).
+        # 건물번호만 다른 곳(`대덕대로 243` ↔ `2430`)은 같은 주소가 아니다.
+        if long.startswith(short) and re.fullmatch(r"(?:번길|번지)\d{0,5}", long[len(short):]):
+            return True
+    saved_key, candidate_key = _building_key(saved), _building_key(candidate)
+    return bool(saved_key) and saved_key == candidate_key
 
 
 def _candidate_address(candidate: dict[str, Any]) -> str:
@@ -366,10 +423,12 @@ def find_place_id(place: dict[str, Any]) -> str | None:
     """상호가 맞는 네이버 장소 한 곳을 고른다(모호하면 None). 좌표가 없으면 검색이 빈다.
 
     주소는 두 단계로 본다.
-    1) 저장한 주소와 **같은 주소**인 후보(띄어쓰기·층 표기 차이는 무시).
+    1) 저장한 주소와 **같은 주소**인 후보(띄어쓰기·층·건물명 표기 차이는 무시).
     2) 1)이 없으면 **같은 이름이 100m 안에 한 곳뿐**일 때 그 후보.
        링크에서 담아 주소가 지번·부분 표기이거나 아예 없는 장소도 사진·메뉴를 보여 주기 위해서다.
        (예전에는 도로명 주소가 없으면 곧바로 포기해 사진·메뉴가 조용히 비었다.)
+    저장 이름 그대로의 질의가 아무것도 못 고르면 `_search_queries`의 짧은 질의로 한두 번 더
+    물어본다(네이버가 지점명이 붙은 질의에 0건을 돌려주는 때가 있다).
     """
     global _last_reason
     name = " ".join(str(place.get("name") or "").split())
@@ -379,11 +438,27 @@ def find_place_id(place: dict[str, Any]) -> str | None:
         _last_reason = "no_coordinates"
         return None
 
+    chosen, reason = _pick_from_query(name, name, address, coordinates)
+    if chosen is not None:
+        return chosen
+    # 질의를 짧게 바꿔 한두 번만 더 물어본다(`원조태평소국밥 본점` → `원조태평소국밥`).
+    for query in _search_queries(name)[1:]:
+        chosen, reason = _pick_from_query(query, name, address, coordinates)
+        if chosen is not None:
+            return chosen
+    _last_reason = reason
+    return None
+
+
+def _pick_from_query(
+    query: str, saved_name: str, address: str, coordinates: tuple[float, float],
+) -> tuple[str | None, str]:
+    """질의 한 번으로 (고른 네이버 id, 이유). 후보를 고르지 못하면 id는 `None`."""
     candidates: list[tuple[dict[str, Any], bool, float | None]] = []
-    for candidate in search_candidates(name, coordinates):
+    for candidate in search_candidates(query, coordinates):
         place_id = str(candidate.get("id") or "")
         display = candidate.get("name")
-        if not place_id.isdigit() or not isinstance(display, str) or not _name_matches(name, display):
+        if not place_id.isdigit() or not isinstance(display, str) or not _name_matches(saved_name, display):
             continue
         cand_lat, cand_lng = _number(candidate.get("y")), _number(candidate.get("x"))
         has_coords = type(cand_lat) in {int, float} and type(cand_lng) in {int, float}
@@ -397,24 +472,21 @@ def find_place_id(place: dict[str, Any]) -> str | None:
 
     by_address = [item for item in candidates if item[1]]
     if len(by_address) == 1:
-        return str(by_address[0][0]["id"])
+        return str(by_address[0][0]["id"]), "matched"
     if len(by_address) > 1:
-        _last_reason = "ambiguous_match"
-        return None
+        return None, "ambiguous_match"
     # 저장한 주소가 도로명 주소면, 주소가 맞는 후보가 없을 때 다른 지점을 붙이지 않는다.
     # (같은 이름이 100m 안에 있다는 것만으로 고르면 옆 건물 다른 지점의 사진이 붙는다.)
     if _ROAD_NUMBER.search(_address_signature(address)):
-        _last_reason = "no_match"
-        return None
+        return None, "no_match"
     # 지번·부분 표기이거나 주소가 없는 저장만 이름 + 좌표(100m)로 한 곳을 고른다.
     near = [
         item for item in candidates
         if item[2] is not None and item[2] <= _SAME_VENUE_RADIUS_M
     ]
     if len(near) == 1:
-        return str(near[0][0]["id"])
-    _last_reason = "ambiguous_match" if near else "no_match"
-    return None
+        return str(near[0][0]["id"]), "matched"
+    return None, "ambiguous_match" if near else "no_match"
 
 
 # --------------------------------------------------------------------------- #
@@ -640,8 +712,11 @@ def menu_as_of(value: object) -> str:
 
 
 def opening_hours(hours: dict[str, Any] | None, *, fetched_at: str) -> dict[str, Any] | None:
-    """네이버 영업시간 → 앱이 쓰는 `opening_hours` 모양(Google 경로와 같은 필드)."""
-    if not isinstance(hours, dict) or not hours.get("periods"):
+    """네이버 영업시간 → 앱이 쓰는 `opening_hours` 모양(Google 경로와 같은 필드).
+
+    `{"absent": True}`는 "네이버에 영업시간이 없음"을 캐시에 담아 둔 표식이다(배지 없음).
+    """
+    if not isinstance(hours, dict) or hours.get("absent") or not hours.get("periods"):
         return None
     return {
         "source": "naver_place",

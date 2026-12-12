@@ -172,6 +172,14 @@ async def lifespan(_: FastAPI):
     auth.validate_config()
     privacy.install_access_log_filter()
     db.init_db()
+    # 배포 직후, 코드가 고쳐지기 전에 남은 네이버 실패 기록(매칭 실패 등)을 지운다.
+    # 지우지 않으면 이미 실패한 가게는 쿨다운(최대 6시간) 동안 새 코드로도 사진이 0이다.
+    try:
+        cleared = await asyncio.to_thread(db.venue_cache_clear_failures)
+        if cleared:
+            LOGGER.info("venue_cache_failures_cleared count=%s", cleared)
+    except Exception:  # noqa: BLE001 - 캐시 정리 실패가 서버를 멈추지 않게 한다.
+        LOGGER.warning("venue_cache failures cleanup failed")
     # 오래된 공유 시트 분석 작업(붙여넣은 글·URL·결과)은 보관 기한이 지나면 지운다.
     # 동기 함수라 **작업 스레드**에서 돌려 이벤트 루프를 붙잡지 않는다. 정리가 끝난 뒤에
     # 요청을 받기 시작하므로(같은 정리를 주기 작업과 겹쳐 돌리지 않는다) 시작 상태도 예측 가능하다.
@@ -1499,9 +1507,12 @@ def create_place(
             response.status_code = 200
             # 이미 저장한 장소라도 사진이 없으면 채운다(응답 뒤 백그라운드).
             _schedule_venue_photo_fill(background, [duplicate], owner_id=ctx.owner_id)
+            _schedule_naver_prefetch(background, [duplicate], ctx.owner_id)
             return {**place_view(duplicate), "duplicate": True}
     saved = db.create_place(data, owner_id=ctx.owner_id)
     _schedule_venue_photo_fill(background, [saved], owner_id=ctx.owner_id)
+    # 사진·메뉴·영업시간을 저장할 때 미리 받아 둔다(상세를 처음 열 때 기다리지 않게).
+    _schedule_naver_prefetch(background, [saved], ctx.owner_id)
     return {**place_view(saved), "duplicate": False}
 
 
@@ -1536,9 +1547,30 @@ def refresh_place_source_photo(place_id: str, ctx: Annotated[auth.AuthContext, D
 # 네이버는 가게 한 곳의 사진·메뉴·영업시간을 한 응답에 주지만 요청을 반복하면 429로 막는다.
 # 그래서 **가게를 처음 열 때 한 번만** 받고 구역별로 DB(venue_cache)에 담는다(사진·메뉴 14일,
 # 영업시간 1일). 상세 화면은 사진·메뉴·영업시간을 동시에 부른다. 세 요청이 각자 네이버를
-# 부르면 같은 가게를 3번 조회하고 429 위험만 커진다. 한 가게는 한 번만 받도록 잠그고,
-# 기다린 요청은 캐시를 다시 읽는다. 막히면(킬 스위치·429) 조용히 Google 경로로 돌아간다.
-_NAVER_RESOLVE_LOCK = threading.Lock()
+# 부르면 같은 가게를 3번 조회하고 429 위험만 커진다. 한 가게는 한 번만 받도록 **가게별로**
+# 잠그고, 기다린 요청은 캐시를 다시 읽는다. 서로 다른 가게는 동시에 2곳까지만 받는다
+# (예전에는 전역 락 하나여서 다른 가게끼리도 줄을 섰다 — 동시에 열면 10.4초).
+_NAVER_RESOLVE_LOCKS: dict[str, threading.Lock] = {}
+_NAVER_RESOLVE_LOCKS_GUARD = threading.Lock()
+_NAVER_RESOLVE_LOCKS_MAX = 256
+_NAVER_FETCH_SEMAPHORE = threading.Semaphore(2)
+
+
+def _naver_resolve_lock(key: str) -> threading.Lock:
+    """가게(캐시 키)별 락. 256개를 넘으면 잠기지 않은 것부터 버린다(메모리 상한)."""
+    with _NAVER_RESOLVE_LOCKS_GUARD:
+        lock = _NAVER_RESOLVE_LOCKS.get(key)
+        if lock is not None:
+            return lock
+        if len(_NAVER_RESOLVE_LOCKS) >= _NAVER_RESOLVE_LOCKS_MAX:
+            for name in list(_NAVER_RESOLVE_LOCKS)[:64]:
+                candidate = _NAVER_RESOLVE_LOCKS.get(name)
+                if candidate is not None and not candidate.locked():
+                    _NAVER_RESOLVE_LOCKS.pop(name, None)
+                    break
+        lock = threading.Lock()
+        _NAVER_RESOLVE_LOCKS[key] = lock
+        return lock
 
 
 def _naver_venue(place: dict[str, Any], owner_id: str | None = None) -> dict[str, dict[str, Any]] | None:
@@ -1563,7 +1595,7 @@ def _naver_venue(place: dict[str, Any], owner_id: str | None = None) -> dict[str
         return cached
     if db.venue_cache_cooling_down(keys["photos"]):
         return cached or None
-    with _NAVER_RESOLVE_LOCK:
+    with _naver_resolve_lock(keys["photos"]):
         # 기다리는 동안 다른 요청이 받아 담았을 수 있다.
         cached = fresh()
         if len(cached) == len(keys):
@@ -1575,7 +1607,13 @@ def _naver_venue(place: dict[str, Any], owner_id: str | None = None) -> dict[str
         except HTTPException:
             # 가게 정보 한도에 걸려도 장소 저장·목록·지도는 그대로 동작해야 한다.
             return cached or None
-        venue = naver_place.resolve(place)
+        # 사진 캐시에 네이버 장소 id가 있으면 검색을 건너뛰고 상세만 읽는다(2요청 → 1요청).
+        lookup = place
+        known = str((cached.get("photos") or {}).get("place_id") or "")
+        if known.isdigit() and naver_place.known_place_id(place) is None:
+            lookup = {**place, "canonical_place_key": f"naver:{known}"}
+        with _NAVER_FETCH_SEMAPHORE:
+            venue = naver_place.resolve(lookup)
     if venue is None:
         reason = naver_place.last_reason()
         for key in keys.values():
@@ -1584,6 +1622,10 @@ def _naver_venue(place: dict[str, Any], owner_id: str | None = None) -> dict[str
     place_id = str(venue.get("place_id") or "")
     for section, key in keys.items():
         payload = venue.get(section)
+        if payload is None and section == "hours":
+            # 네이버에 영업시간이 없는 가게(스타벅스·편의점 등)도 "없음"을 담아 둔다.
+            # 그러지 않으면 캐시가 영원히 불완전해 열 때마다 네이버를 다시 긁었다(6.2초 → 0.9초).
+            payload = {"absent": True}
         if not payload:
             continue
         text = json.dumps(payload, ensure_ascii=False)
@@ -1595,6 +1637,51 @@ def _naver_venue(place: dict[str, Any], owner_id: str | None = None) -> dict[str
             if alias != key:
                 db.venue_cache_put(alias, "naver", place_id, text)
     return {section: value for section, value in venue.items() if section in keys and value} or None
+
+
+# 저장 직후 네이버 사진·메뉴·영업시간을 미리 받아 두는 백그라운드 작업.
+# 상세를 처음 열 때마다 3.1~3.8초 걸리던 것이 캐시 히트(0.9초)로 바뀐다.
+_NAVER_PREFETCH_PER_REQUEST = 3
+_NAVER_PREFETCH_SECONDS = 8.0
+
+
+def _prefetch_naver_venues(place_ids: list[str], owner_id: str | None = None) -> None:
+    """저장한 가게 몇 곳의 네이버 자료를 미리 담는다. 응답이 나간 뒤에 돈다.
+
+    네이버가 막혔거나(429·킬 스위치) 이름·좌표가 없으면 조용히 건너뛴다. 오류가 나도
+    저장 응답에 영향을 주지 않는다. 가게 이름·주소는 로그에 남기지 않는다.
+    """
+    deadline = time.monotonic() + _NAVER_PREFETCH_SECONDS
+    for place_id in place_ids:
+        if time.monotonic() >= deadline or naver_place.blocked():
+            return
+        try:
+            place = db.get_place(place_id, owner_id=owner_id)
+            if not place or not naver_place.can_lookup(place):
+                continue
+            _naver_venue(place, owner_id)
+        except Exception:  # noqa: BLE001 - 백그라운드 작업은 저장·응답에 영향을 주지 않는다
+            LOGGER.warning("naver_prefetch_failed")
+
+
+def _schedule_naver_prefetch(
+    background: BackgroundTasks | None,
+    places: list[dict[str, Any]],
+    owner_id: str | None = None,
+) -> None:
+    """저장한 장소 몇 곳을 네이버 선반입 백그라운드로 넘긴다."""
+    if background is None or not naver_place.enabled():
+        return
+    targets: list[str] = []
+    for place in places:
+        place_id = place.get("id")
+        if not place_id or not naver_place.can_lookup(place):
+            continue
+        targets.append(place_id)
+        if len(targets) >= _NAVER_PREFETCH_PER_REQUEST:
+            break
+    if targets:
+        background.add_task(_prefetch_naver_venues, targets, owner_id)
 
 
 def _naver_photo(place: dict[str, Any], owner_id: str | None = None) -> tuple[str | None, str | None]:
@@ -2503,7 +2590,8 @@ ame_hint`만 쓴다(오프라인 폴백).
 
 @app.post("/api/places/batch", status_code=201, tags=["captures"])
 def create_places_batch(
-    payload: BatchCreateRequest, ctx: Annotated[auth.AuthContext, Depends(auth_context)]
+    payload: BatchCreateRequest, background: BackgroundTasks,
+    ctx: Annotated[auth.AuthContext, Depends(auth_context)],
 ) -> dict[str, Any]:
     """후보 여러 곳을 한 번에 내 지도에 담는다(최대 10곳).
 
@@ -2559,6 +2647,8 @@ def create_places_batch(
         except ValueError as exc:
             failed.append({"index": index, "code": "photo_limit", "message": str(exc)})
 
+    # 저장한 곳의 사진·메뉴·영업시간을 응답 뒤 백그라운드로 미리 받아 둔다.
+    _schedule_naver_prefetch(background, created, ctx.owner_id)
     return {
         "created": created,
         "skipped": skipped,

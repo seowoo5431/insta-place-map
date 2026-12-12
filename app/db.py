@@ -1566,7 +1566,11 @@ def geocode_cache_clear() -> int:
 # `key`는 `{정규화 장소 키}:{구역}`이다(예: `naver:16054749:photos`). 구역마다 TTL이 달라
 # 한 줄에 한 구역만 담는다. 실패는 `failed_at`에 남겨 6시간 동안 같은 가게를 다시 부르지 않는다.
 VENUE_CACHE_TTL_SECONDS = {"photos": 14 * 24 * 60 * 60, "menus": 14 * 24 * 60 * 60, "hours": 24 * 60 * 60}
+# 429·차단은 같은 IP를 더 두드리지 않도록 길게(6시간) 잠근다.
 VENUE_CACHE_FAIL_COOLDOWN_SECONDS = 6 * 60 * 60
+# 매칭 실패(`no_match`·`ambiguous_match`)는 코드가 고쳐지면 바로 다시 해 볼 수 있게 30분만.
+VENUE_CACHE_MATCH_FAIL_COOLDOWN_SECONDS = 30 * 60
+VENUE_CACHE_LONG_FAIL_REASONS = frozenset({"throttled", "blocked"})
 VENUE_CACHE_SECTIONS = ("photos", "menus", "hours")
 
 
@@ -1647,15 +1651,48 @@ def venue_cache_fail(key: str, source: str, reason: str) -> None:
         conn.commit()
 
 
-def venue_cache_cooling_down(key: str, cooldown_seconds: int = VENUE_CACHE_FAIL_COOLDOWN_SECONDS) -> bool:
-    """최근 실패한 가게인지(그동안 제공처를 다시 부르지 않는다)."""
+def venue_cache_cooling_down(key: str, cooldown_seconds: int | None = None) -> bool:
+    """최근 실패한 가게인지(그동안 제공처를 다시 부르지 않는다).
+
+    `cooldown_seconds`를 주지 않으면 실패 이유로 정한다 — 429·차단은 6시간, 그 밖의
+    실패(같은 가게를 못 찾음 등)는 30분이다. 예전에는 모두 6시간이라 매칭 코드를 고쳐
+    배포해도 이미 실패한 가게는 반나절 동안 그대로 사진이 0이었다.
+    """
     ensure_cache_table()
     with get_conn() as conn:
-        row = conn.execute("SELECT failed_at FROM venue_cache WHERE key = ?", (key,)).fetchone()
+        row = conn.execute("SELECT failed_at, fail_reason FROM venue_cache WHERE key = ?", (key,)).fetchone()
     if not row or not row["failed_at"]:
         return False
+    if cooldown_seconds is None:
+        reason = str(row["fail_reason"] or "")
+        cooldown_seconds = (
+            VENUE_CACHE_FAIL_COOLDOWN_SECONDS
+            if reason in VENUE_CACHE_LONG_FAIL_REASONS
+            else VENUE_CACHE_MATCH_FAIL_COOLDOWN_SECONDS
+        )
     age = _cache_age_seconds(row["failed_at"])
     return age is not None and age <= cooldown_seconds
+
+
+def venue_cache_clear_failures() -> int:
+    """실패 기록을 지운다(배포 직후 한 번). 담아 둔 자료(payload)는 그대로 둔다.
+
+    실패는 가게별·계정 공용(`canonical_place_key`)으로 남아, 한 번 실패한 가게는 매칭
+    코드를 고쳐 배포해도 쿨다운(최대 6시간) 동안 다시 시도하지 않는다. 새 코드가 바로
+    적용되도록 시작할 때 비운다. 지운/풀어 준 행 수를 돌려준다.
+    """
+    ensure_cache_table()
+    with get_conn() as conn:
+        cur = conn.execute(
+            "UPDATE venue_cache SET failed_at = NULL, fail_reason = NULL WHERE failed_at IS NOT NULL AND payload <> ''"
+        )
+        kept = cur.rowcount if cur.rowcount and cur.rowcount > 0 else 0
+        cur = conn.execute(
+            "DELETE FROM venue_cache WHERE failed_at IS NOT NULL AND (payload IS NULL OR payload = '')"
+        )
+        removed = cur.rowcount if cur.rowcount and cur.rowcount > 0 else 0
+        conn.commit()
+    return kept + removed
 
 
 def venue_cache_clear() -> int:
