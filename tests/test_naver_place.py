@@ -462,3 +462,175 @@ def test_can_lookup_allows_places_without_an_address(monkeypatch):
     assert naver_place.can_lookup({"name": "레시피제과", "address": "대전 대덕구 계족로489번길 84"}) is True
     assert naver_place.can_lookup({"name": "", "lat": 36.35558, "lng": 127.428109}) is False
     assert naver_place.can_lookup({"name": "레시피제과"}) is False
+
+
+# --------------------------------------------------------------------------- #
+# 2026-12-12 실서버 재현 → 수정: 건물명·층 주소, 지점명 검색어, 영업시간 없음, 실패 쿨다운
+# --------------------------------------------------------------------------- #
+def test_find_place_id_accepts_building_name_and_floor_suffix(monkeypatch):
+    """네이버 주소 뒤에 `광신빌딩 1층`이 붙어도 같은 건물(도로명+건물번호)로 고른다.
+
+    2026-12-12 실서버에서 투썸플레이스 대전둔산대로점이 이 차이 때문에 `no_match`였다.
+    """
+    same_building = {
+        "id": "19876543",
+        "name": "투썸플레이스 대전둔산대로점",
+        "fullAddress": "대전광역시 서구 대덕대로 243 광신빌딩 1층",
+        "x": "127.3831", "y": "36.3512",
+    }
+    next_building = {**same_building, "id": "999", "fullAddress": "대전광역시 서구 대덕대로 245"}
+    monkeypatch.setattr(
+        naver_place, "_fetch",
+        lambda url, params=None: (200, _html(_list_state(next_building, same_building))),
+    )
+    place = {
+        "name": "투썸플레이스 대전둔산대로점", "address": "대전 서구 대덕대로 243",
+        "lat": 36.3512, "lng": 127.3831,
+    }
+    assert naver_place.find_place_id(place) == "19876543"
+
+
+def test_address_matches_ignores_building_and_floor_but_not_the_number():
+    # 네이버가 뒤에 붙이는 건물명·층 표기(실서버 9곳 중 6곳의 원인).
+    assert naver_place._address_matches("대전 서구 대덕대로 243", "대전광역시 서구 대덕대로 243 광신빌딩 1층")
+    assert naver_place._address_matches("대전 서구 계룡로 548", "대전광역시 서구 계룡로 548 1,2층")
+    assert naver_place._address_matches("대전 서구 대덕대로185번길 27", "대전광역시 서구 대덕대로185번길 27 수정빌딩 4층")
+    assert naver_place._address_matches("대전 유성구 농대로 6-1", "대전광역시 유성구 농대로 6-1 지상 1층")
+    assert naver_place._address_matches("대전 동구 중앙로 215", "대전광역시 동구 중앙로 215 대전역사 2F")
+    # 건물번호가 다르면 다른 곳이다(다른 지점 사진을 붙이지 않는다).
+    assert not naver_place._address_matches("대전 대덕구 계족로489번길 84", "대전광역시 대덕구 계족로489번길 90")
+    assert not naver_place._address_matches("대전 서구 대덕대로 243", "대전광역시 서구 대덕대로 2430")
+    assert not naver_place._address_matches("대전 서구 대덕대로 243", "대전광역시 서구 대덕대로 243-1")
+
+
+def test_find_place_id_retries_without_the_branch_name(monkeypatch):
+    """`원조태평소국밥 본점`은 네이버 검색이 0건 → `원조태평소국밥`으로 한 번 더 묻는다."""
+    queries: list[str] = []
+    branch = {
+        "id": "13579246",
+        "name": "원조태평소국밥별관",
+        "fullAddress": "대전광역시 중구 태평로 116-1",
+        "x": "127.4011", "y": "36.3232",
+    }
+
+    def fake_fetch(url, params=None):
+        if url == naver_place.SEARCH_URL:
+            queries.append(params["query"])
+            # 저장 이름 그대로의 질의는 0건(실측), 짧은 질의는 결과가 있다.
+            return 200, _html(_list_state(branch) if params["query"] == "원조태평소국밥" else {})
+        return 200, _html(_detail_state())
+
+    monkeypatch.setattr(naver_place, "_fetch", fake_fetch)
+    place = {"name": "원조태평소국밥 본점", "address": "대전 중구 태평로 116-1", "lat": 36.3232, "lng": 127.4011}
+
+    assert naver_place.find_place_id(place) == "13579246"
+    assert queries == ["원조태평소국밥 본점", "원조태평소국밥"]
+    assert naver_place._name_matches("원조태평소국밥 본점", "원조태평소국밥별관") is True
+
+
+def test_search_queries_shorten_branch_and_symbols():
+    assert naver_place._search_queries("원조태평소국밥 본점") == ["원조태평소국밥 본점", "원조태평소국밥"]
+    assert naver_place._search_queries("모즈토리 둔산점")[1] == "모즈토리"
+    # `&`가 든 이름은 그대로는 0건이라 특수문자를 띄어 쓴 질의도 함께 본다.
+    assert "비스트로 에노테카 퍼블릭" in naver_place._search_queries("비스트로&에노테카 퍼블릭")
+    # 한 단어 이름은 지점 표기로 오해해 자르지 않는다(`서울양복점`).
+    assert naver_place._search_queries("서울양복점") == ["서울양복점"]
+
+
+def test_find_place_id_refuses_a_sibling_branch_at_another_building(monkeypatch):
+    """같은 이름의 다른 지점(건물번호가 다름)은 고르지 않는다(회귀)."""
+    sibling = {
+        "id": "777",
+        "name": "레시피제과 중리점",
+        "fullAddress": "대전광역시 대덕구 계족로489번길 90",
+        "x": "127.428500", "y": "36.355700",
+    }
+    monkeypatch.setattr(naver_place, "_fetch", lambda url, params=None: (200, _html(_list_state(sibling))))
+    place = {"name": "레시피제과", "address": "대전 대덕구 계족로489번길 84", "lat": 36.35558, "lng": 127.428109}
+
+    assert naver_place.find_place_id(place) is None
+    assert naver_place.last_reason() == "no_match"
+
+
+def test_venue_hours_absent_is_cached_complete(client, naver_on, monkeypatch):
+    """영업시간이 없는 가게(스타벅스·편의점)도 캐시가 '완결'이 되고 다시 긁지 않는다."""
+    venue = _venue(monkeypatch)
+    venue["hours"] = None  # 네이버가 영업시간을 주지 않는 가게
+    calls: list[str] = []
+
+    def resolve(place):
+        calls.append("resolve")
+        return venue
+
+    monkeypatch.setattr(naver_place, "resolve", resolve)
+    saved = client.post("/api/places", json=PLACE).json()
+
+    assert client.get(f"/api/places/{saved['id']}/opening-hours").json()["opening_hours"] is None
+    key = db.venue_cache_key(db.get_place(saved["id"]), "hours")
+    row = db.venue_cache_get(key, db.VENUE_CACHE_TTL_SECONDS["hours"])
+    assert row and json.loads(row["payload"]) == {"absent": True}
+
+    after_first = len(calls)
+    assert client.get(f"/api/places/{saved['id']}/opening-hours").json()["opening_hours"] is None
+    # 사진·메뉴는 그대로 나오고, 세 구역이 다 찼으므로 두 번째는 제공처를 부르지 않는다.
+    assert client.get(f"/api/places/{saved['id']}/venue-photos").json()["venue_photos"]["source"] == "naver_place"
+    assert len(calls) == after_first
+
+
+def test_saving_a_place_prefetches_naver_venue(client, naver_on, monkeypatch):
+    """저장하면 응답 뒤 백그라운드로 사진·메뉴·영업시간을 미리 받아 둔다(첫 진입 3.3초 → 0.9초)."""
+    venue = _venue(monkeypatch)
+    calls: list[str] = []
+
+    def resolve(place):
+        calls.append(str(place.get("name")))
+        return venue
+
+    monkeypatch.setattr(naver_place, "resolve", resolve)
+    saved = client.post("/api/places", json=PLACE).json()
+    assert calls == ["레시피제과"]  # 저장 응답 뒤 선반입 한 번
+
+    def boom(place):  # 상세를 열 때는 이미 캐시에 있어 제공처를 부르지 않는다.
+        raise AssertionError("선반입이 끝났는데 네이버를 다시 불렀다")
+
+    monkeypatch.setattr(naver_place, "resolve", boom)
+    body = client.get(f"/api/places/{saved['id']}/venue-photos").json()["venue_photos"]
+    assert body["source"] == "naver_place" and len(body["photos"]) == 2
+    menu = client.get(f"/api/places/{saved['id']}/venue-menu").json()["venue_menu"]
+    assert menu["menus"][0]["price"] == 2600
+
+
+def test_naver_locks_are_per_place():
+    from app.main import _naver_resolve_lock
+
+    assert _naver_resolve_lock("kakao:1:photos") is _naver_resolve_lock("kakao:1:photos")
+    assert _naver_resolve_lock("kakao:1:photos") is not _naver_resolve_lock("kakao:2:photos")
+
+
+def test_match_failure_cooldown_is_short_and_throttle_stays_long():
+    """매칭 실패는 30분만 잠그고, 429·차단은 6시간 그대로 둔다(코드를 고치면 바로 회복)."""
+    db.venue_cache_fail("kakao:501:photos", "naver", "no_match")
+    db.venue_cache_fail("kakao:502:photos", "naver", "throttled")
+    assert db.venue_cache_cooling_down("kakao:501:photos")
+    assert db.venue_cache_cooling_down("kakao:502:photos")
+
+    old = time.strftime("%Y-%m-%dT%H:%M:%S+09:00", time.localtime(time.time() - 31 * 60))
+    with db.get_conn() as conn:
+        conn.execute("UPDATE venue_cache SET failed_at = ? WHERE key IN (?, ?)", (old, "kakao:501:photos", "kakao:502:photos"))
+        conn.commit()
+    assert not db.venue_cache_cooling_down("kakao:501:photos")  # 31분 지나면 다시 시도
+    assert db.venue_cache_cooling_down("kakao:502:photos")  # 429는 아직 잠금
+
+
+def test_failure_cleanup_at_startup_keeps_cached_payload():
+    """배포 직후 실패 기록은 지우고, 이미 받아 둔 사진·메뉴는 그대로 둔다."""
+    db.venue_cache_put("kakao:601:photos", "naver", "601", '{"items": [{"url": "https://search.pstatic.net/x"}]}')
+    db.venue_cache_fail("kakao:601:photos", "naver", "no_match")
+    db.venue_cache_fail("kakao:602:photos", "naver", "no_match")
+
+    db.venue_cache_clear_failures()
+
+    kept = db.venue_cache_get("kakao:601:photos")
+    assert kept and kept["failed_at"] is None and json.loads(kept["payload"])["items"]
+    assert db.venue_cache_get("kakao:602:photos") is None
+    assert not db.venue_cache_cooling_down("kakao:601:photos")
