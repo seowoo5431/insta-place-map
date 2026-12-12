@@ -1675,16 +1675,19 @@ def _prefetch_naver_venues(place_ids: list[str], owner_id: str | None = None) ->
     저장 응답에 영향을 주지 않는다. 가게 이름·주소는 로그에 남기지 않는다.
     """
     deadline = time.monotonic() + _NAVER_PREFETCH_SECONDS
-    for place_id in place_ids:
-        if time.monotonic() >= deadline or naver_place.blocked():
-            return
-        try:
-            place = db.get_place(place_id, owner_id=owner_id)
-            if not place or not naver_place.can_lookup(place):
-                continue
-            _naver_venue(place, owner_id)
-        except Exception:  # noqa: BLE001 - 백그라운드 작업은 저장·응답에 영향을 주지 않는다
-            LOGGER.warning("naver_prefetch_failed")
+    # 응답 뒤에 도는 작업이라 요청 스코프가 이미 끝났다. 선반입 한 번이 쓸 연결을 **하나**로 묶고
+    # 끝나면 반납한다(블록마다 빌리면 원격 왕복이 늘고, 반납을 빠뜨리면 풀 연결이 샌다).
+    with db.request_scope():
+        for place_id in place_ids:
+            if time.monotonic() >= deadline or naver_place.blocked():
+                return
+            try:
+                place = db.get_place(place_id, owner_id=owner_id)
+                if not place or not naver_place.can_lookup(place):
+                    continue
+                _naver_venue(place, owner_id)
+            except Exception:  # noqa: BLE001 - 백그라운드 작업은 저장·응답에 영향을 주지 않는다
+                LOGGER.warning("naver_prefetch_failed")
 
 
 def _schedule_naver_prefetch(

@@ -201,3 +201,41 @@ def test_list_places_with_count_matches_count_places(client, login, bearer):
     empty, unmatched = db.list_places_with_count(owner_id=user_id, limit=5, offset=50)
     assert empty == []
     assert unmatched is None
+
+
+def test_finished_scope_in_a_background_context_does_not_borrow_shared_conn(monkeypatch, tmp_path):
+    """요청이 끝난 뒤(응답 뒤 백그라운드 작업)에는 요청 스코프 연결을 다시 빌리지 않는다.
+
+    FastAPI `BackgroundTasks` 는 요청 문맥(ContextVar)을 물려받아 이미 `finish()` 된 스코프를
+    계속 본다. 그 상태에서 `get_conn()` 이 스코프 연결을 새로 빌리면(shared) 아무도 반납하지
+    않아 **풀 연결이 하나씩 샌다** — 2026-12-13 실서버에서 5개가 새어 전면 503이 났다.
+    """
+    import contextvars
+
+    monkeypatch.setenv("INSTA_PLACE_DB", str(tmp_path / "background.db"))
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    db.reset_db()
+
+    token = db.open_request_scope()
+    scope = db._REQUEST_SCOPE.get()
+    # 백그라운드 작업이 물려받는 문맥(= 요청 시작 시점의 복사본)
+    background_context = contextvars.copy_context()
+    db.close_request_scope(token)
+    assert scope.closed
+
+    opened: list[bool] = []
+    real_open = db._open_conn
+
+    def spy(*args, **kwargs):
+        opened.append(bool(kwargs.get("shared")))
+        return real_open(*args, **kwargs)
+
+    monkeypatch.setattr(db, "_open_conn", spy)
+
+    def in_background() -> None:
+        with db.get_conn() as conn:
+            conn.execute("SELECT 1").fetchone()
+
+    background_context.run(in_background)
+    # 요청 스코프(shared=True)가 아니라 블록마다 독립 연결(shared=False)을 써야 한다.
+    assert opened == [False]
