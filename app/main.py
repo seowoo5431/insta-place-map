@@ -446,6 +446,8 @@ def health(db_check: bool = Query(default=False, alias="db", description="저장
     body: dict[str, Any] = {
         "status": "ok", "version": __version__, "db": db.backend_label(),
         "menu_catalog": venue_menus.catalog_status(),
+        # 연결 풀 상태는 프로세스 안에서만 세므로 DB를 부르지 않는다(장애 때도 보인다).
+        "db_pool": db.pool_status(),
     }
     if db_check:
         body["places"] = db.total_places()
