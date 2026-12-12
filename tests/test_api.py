@@ -38,15 +38,16 @@ def test_map_symbol_previews_exact_location_and_saves_only_on_request(client, lo
     menu = [{"name": "순대국밥", "price": 10000}]
     menu_source = {"label": "공개 메뉴", "url": venue_menus.SOURCE_URL, "as_of": "2026-09-30"}
     monkeypatch.setattr(venue_menus, "public_menu", lambda place: (menu, menu_source) if place.get("address") == address else None)
+    # 매장 사진·메뉴는 **네이버 플레이스만** 쓴다(2026-12-13). 구글 키를 다 켜 두고 대역까지
+    # 걸어 두어, 폴백이 되살아나면 이 테스트가 바로 실패하게 한다.
     monkeypatch.setattr(venue_photos, "lookup_key", lambda: "test-photo-key")
     monkeypatch.setenv("PINMAP_VENUE_PHOTO_ALLOW_ALL", "1")
-    searches = []
 
-    def photo(name, matched_address, key, *, coordinates):
-        searches.append((name, matched_address, key, coordinates))
-        return "ChIJ_test"
+    def photo(*args, **kwargs):
+        raise AssertionError("구글 사진 검색을 불렀어요 — 이제 네이버 플레이스만 씁니다.")
 
     monkeypatch.setattr(venue_photos, "photo_place_id", photo)
+    searches: list[object] = []
     headers = bearer(login()["access_token"])
     base = "/api/places/map-symbol"
     tap = {"q": "혜화순대국밥", "lat": 37.587, "lng": 127.001}
@@ -60,14 +61,12 @@ def test_map_symbol_previews_exact_location_and_saves_only_on_request(client, lo
     assert "venue_menu" not in result
     assert client.get("/api/places", headers=headers).json()["total"] == 0
 
-    assert client.get(base, params={**tap, "include_photo": True}, headers=headers).json()["photo_path"].startswith("/venue-photos/")
-    assert searches == [(name, address, "test-photo-key", (tap["lat"], tap["lng"]))]
-    live_menu = [{"name": "맑은국밥", "price": 12000}]
-    live_source = {"label": "헤이유미", "url": "https://heyyumi.ai/places/123", "as_of": "2026-12-05"}
-    monkeypatch.setattr(venue_menus, "heyyumi_key", lambda: "test-key")
-    monkeypatch.setattr(venue_menus, "heyyumi_menu", lambda data, key: (live_menu, live_source))
+    # 사진도 메뉴도 네이버 플레이스에서만 온다(네이버가 꺼진 테스트 환경에서는 둘 다 null).
+    photo_card = client.get(base, params={**tap, "include_photo": True}, headers=headers).json()
+    assert photo_card["photo_path"] is None and photo_card["attribution"] is None
+    assert searches == []
     with_menu = client.get(base, params={**tap, "include_menu": True}, headers=headers)
-    assert with_menu.json()["venue_menu"] == {"menus": live_menu, "menu_source": live_source}
+    assert with_menu.json()["venue_menu"] is None
     assert with_menu.json()["place"]["menus"] == menu
     assert with_menu.headers["Cache-Control"] == "private, no-store"
 
@@ -154,134 +153,63 @@ def test_saved_place_receives_only_unambiguous_public_menu(client, monkeypatch, 
     assert "menu_source" not in client.get(path).json()
 
 
-@pytest.mark.parametrize("case", ["match", "match_floor", "disabled", "wrong_floor", "wrong_address", "ambiguous", "wrong_coordinates", "closed", "older", "no_date", "quota"])
-def test_live_venue_menu_at_the_same_store(client, monkeypatch, case):
+def test_live_venue_menu_is_naver_only(client, monkeypatch):
+    """메뉴는 네이버 플레이스만 — 헤이유미 같은 외부 메뉴 조회는 하지 않는다(2026-12-13)."""
     import httpx
-
-    from app.services import venue_menus
 
     address = "대전 대덕구 계족로489번길 84"
     saved = client.post("/api/places", json={
-        "name": "레시피", "address": address + (" (1층)" if case == "match_floor" else ""), "category": "카페",
+        "name": "레시피", "address": address, "category": "카페",
         "lat": 36.35558, "lng": 127.428109, "coord_accuracy": "exact",
     }).json()
     path = f"/api/places/{saved['id']}/venue-menu"
     assert client.get(path).json() == {"venue_menu": None}
     assert client.get("/api/places/missing/venue-menu").status_code == 404
-    today = datetime.now(timezone(timedelta(hours=9)))
-    seen_at = today - timedelta(days=91) if case == "older" else today
-    candidate = {
-        "id": "14918439", "name": "레시피제과",
-        "address": {"road": "대전광역시 대덕구 계족로489번길 84 1층"},
-        "possiblyClosed": case == "closed", "lastSeenAt": None if case == "no_date" else seen_at.isoformat(),
-        "location": {"lat": 36.36058 if case == "wrong_coordinates" else 36.35558, "lng": 127.428109},
-        "placeUrl": "https://heyyumi.ai/en/places/14918439",
-        "menu": [
-            {"name": "쌀소금빵", "price": "2,600원"},
-            {"name": "초코테린느바게트", "price": 9800},
-            {"name": "계절 메뉴", "price": "시가"},
-            {"name": "옵션", "price": "1000~2000원"},
-            {"name": "커피", "price": "5,000원"},
-            {"name": "커피", "price": "6,000원"},
-        ],
-    }
-    if case == "wrong_floor":
-        candidate["address"]["road"] = address + " (2층)"
-    if case == "wrong_address":
-        candidate["address"]["road"] = address + "-1"
-    candidates = [candidate]
-    if case == "ambiguous":
-        candidates.append({**candidate, "id": "578"})
-    calls = []
 
-    def search(url, *, params, headers, **_):
-        calls.append(url)
-        assert url == venue_menus.HEYYUMI_URL
-        assert params == {"keyword": "레시피", "fields": "core,menu", "page_size": 20}
-        assert headers == {"Authorization": "Bearer heyyumi-test"}
-        return httpx.Response(429 if case == "quota" else 200, json={"success": True, "data": candidates})
+    def forbidden(*_args, **_kwargs):
+        raise AssertionError("네이버 말고 다른 메뉴 제공처를 불렀어요.")
 
-    if case != "disabled":
-        monkeypatch.setattr(venue_menus, "heyyumi_key", lambda: "heyyumi-test")
-    monkeypatch.setattr(httpx, "get", search)
+    monkeypatch.setattr(httpx, "get", forbidden)
+    monkeypatch.setattr(httpx, "post", forbidden)
     response = client.get(path)
+    assert response.json() == {"venue_menu": None}
     assert response.headers["Cache-Control"] == "private, no-store"
-    result = response.json()["venue_menu"]
-    if case in {"match", "match_floor"}:
-        assert result == {
-            "menus": [{"name": "쌀소금빵", "price": 2600}, {"name": "초코테린느바게트", "price": 9800}],
-            "menu_source": {"label": "헤이유미", "url": candidate["placeUrl"], "as_of": today.date().isoformat()},
-        }
-    else:
-        assert result is None
-    assert len(calls) == (0 if case == "disabled" else 1)
     assert client.get(f"/api/places/{saved['id']}").json()["menus"] == []
 
 
-@pytest.mark.parametrize(("google_name", "address_suffix", "ambiguous", "has_photos", "expected"), [
-    ("레시피 중리점", "", False, True, True),
-    ("레시피 중리", "", False, True, True),
-    ("레시피 대전", "", False, True, False),
-    ("레시피 중리", "", True, True, False),
-    ("레시피 중리점", "", False, False, False),
-    ("레시피 중리점", ", (중리동)", False, True, True),
-    ("레시피 중리점", " (101동)", False, True, False),
-    ("레시피 중리점", " (2층)", False, True, False),
-    ("레시피 중리점", "-1 (중리동)", False, True, False),
-])
-def test_venue_photo_requires_one_matching_store(client, monkeypatch, google_name, address_suffix, ambiguous, has_photos, expected):
+@pytest.mark.parametrize("google_key", ["", "test-server-key"])
+def test_venue_photo_is_naver_only(client, monkeypatch, google_key):
+    """`/venue-photo`·`/venue-photos`는 네이버 플레이스 사진만 준다(2026-12-13).
+
+    구글 키를 넣어 두고 검색 대역이 불리면 실패하므로, 폴백이 되살아나면 바로 잡힌다.
+    """
     import httpx
 
     from app.services import venue_photos
 
     address = "대전 대덕구 계족로489번길 84"
-    saved = client.post("/api/places", json={"name": "레시피 중리점", "address": address + address_suffix}).json()
-    path = f"/api/places/{saved['id']}/venue-photo"
-    assert client.get(path).json() == {"photo_path": None, "attribution": None}
-    assert client.get("/api/places/missing/venue-photo").status_code == 404
-
-    monkeypatch.setattr(venue_photos, "lookup_key", lambda: "test-server-key")
+    saved = client.post("/api/places", json={
+        "name": "레시피 중리점", "address": address, "category": "카페",
+    }).json()
+    monkeypatch.setattr(venue_photos, "lookup_key", lambda: google_key)
     monkeypatch.setenv("PINMAP_VENUE_PHOTO_ALLOW_ALL", "1")
     monkeypatch.setenv("GOOGLE_PLACES_WIDGET_KEY", "test-browser-key")
-    candidate = {
-        "id": "ChIJ_test",
-        "displayName": {"text": google_name},
-        "formattedAddress": "대한민국 대전광역시 대덕구 계족로489번길 84 34393",
-        "businessStatus": "OPERATIONAL",
-        "photos": [{"name": "places/ChIJ_test/photos/example"}] if has_photos else [],
+
+    def forbidden(*_args, **_kwargs):
+        raise AssertionError("구글 Places를 불렀어요 — 이제 네이버 플레이스만 씁니다.")
+
+    monkeypatch.setattr(httpx, "post", forbidden)
+    monkeypatch.setattr(httpx, "get", forbidden)
+
+    assert client.get(f"/api/places/{saved['id']}/venue-photo").json() == {
+        "photo_path": None, "attribution": None,
     }
-    wrong_address = {**candidate, "id": "ChIJ_other", "formattedAddress": "대한민국 대전광역시 대덕구 계족로489번길 48"}
-
-    def search(url, *, json, headers, **_):
-        assert url == venue_photos.SEARCH_URL
-        query_suffix = {", (중리동)": "", "-1 (중리동)": "-1"}.get(address_suffix, address_suffix)
-        assert json["textQuery"] == "레시피 중리점 " + address + query_suffix
-        assert headers["X-Goog-Api-Key"] == "test-server-key"
-        results = [wrong_address, candidate]
-        if ambiguous:
-            results.append({**candidate, "id": "ChIJ_duplicate", "displayName": {"text": "레시피 중리점"}})
-        return httpx.Response(200, json={"places": results})
-
-    monkeypatch.setattr(httpx, "post", search)
-    photo_path = client.get(path).json()["photo_path"]
-    assert bool(photo_path) is expected
-    if expected:
-        assert photo_path.startswith("/venue-photos/ChIJ_test_")
-        gallery = client.get(photo_path)
-        assert gallery.status_code == 200
-        assert 'place="ChIJ_test"' in gallery.text
-        assert '<gmp-place-details-compact orientation="vertical">' in gallery.text
-        assert "<gmp-place-media>" in gallery.text
-        assert "gmp-place-attribution" in gallery.text
-        assert "test-browser-key" in gallery.text
-        assert "test-server-key" not in gallery.text
-        assert client.get(photo_path.replace("ChIJ_test", "ChIJ_other")).status_code == 404
-        photo_token = photo_path.rsplit("/", 1)[1]
-        expires = int(photo_token.rsplit("_", 2)[1])
-        monkeypatch.setattr(venue_photos.time, "time", lambda: expires + 1)
-        assert client.get(photo_path).status_code == 404
-    assert client.get("/venue-photos/ChIJ_test").status_code == 404
-    assert client.get("/venue-photos/invalid%3C").status_code == 404
+    assert client.get(f"/api/places/{saved['id']}/venue-photos").json() == {"venue_photos": None}
+    detail = client.get(f"/api/places/{saved['id']}").json()
+    assert detail["venue_photo_path"] is None
+    assert client.get("/api/places/missing/venue-photo").status_code == 404
+    # 예전 구글 사진 서명 토큰은 더 이상 발급되지 않는다(목록·상세 어디에도 경로가 없다).
+    assert "venue_photo_place_id" not in detail
 
 
 @pytest.mark.parametrize(("google_name", "different_address", "expected"), [
@@ -320,18 +248,20 @@ def test_venue_photo_recovers_short_saved_name(monkeypatch, google_name, differe
     ("-1 검증프라자", 36.4001, "exact", False, False),
     ("0 검증프라자", 36.4001, "exact", False, False),
 ])
-def test_venue_photo_uses_exact_coordinates_for_building_notes(client, monkeypatch, suffix, candidate_lat, accuracy,
-                                                             competing_floor, expected):
+def test_venue_photo_uses_exact_coordinates_for_building_notes(monkeypatch, suffix, candidate_lat, accuracy,
+                                                              competing_floor, expected):
+    """구글 Places 지점 확인 규칙(모듈 단위).
+
+    API는 2026-12-13부터 구글 사진 폴백을 쓰지 않지만, `venue_photos` 규칙 자체는 남아 있으므로
+    정확 좌표·층·동 표기 대조를 여기서 직접 확인한다.
+    """
     import httpx
 
     from app.services import venue_photos
 
-    monkeypatch.setattr(venue_photos, "lookup_key", lambda: "test-server-key")
-    monkeypatch.setenv("PINMAP_VENUE_PHOTO_ALLOW_ALL", "1")
     name = "검증 카페 한빛역점"
     address = "대전 유성구 북유성대로 303"
-    saved = client.post("/api/places", json={"name": name, "address": address, "lat": 36.4000, "lng": 127.3500,
-                                              "coord_accuracy": accuracy}).json()
+    coordinates = (36.4000, 127.3500) if accuracy == "exact" else None
     calls = []
 
     def search(url, *, json, headers, **_):
@@ -347,36 +277,9 @@ def test_venue_photo_uses_exact_coordinates_for_building_notes(client, monkeypat
         return httpx.Response(200, json={"places": candidates})
 
     monkeypatch.setattr(httpx, "post", search)
-    result = client.get(f"/api/places/{saved['id']}/venue-photo")
-    assert result.status_code == 200
-    assert bool(result.json()["photo_path"]) is expected
+    found = venue_photos.photo_place_id(name, address, "test-server-key", coordinates=coordinates)
+    assert bool(found) is expected
     assert calls == [venue_photos.SEARCH_URL]
-
-
-@pytest.mark.parametrize("google_configured", [False, True])
-def test_venue_photo_only_uses_google(client, monkeypatch, google_configured):
-    import httpx
-
-    from app.services import tour_api, venue_photos
-
-    saved = client.post("/api/places", json={"name": "검증 카페", "address": "대전 대덕구 계족로489번길 84"}).json()
-    monkeypatch.setattr(tour_api, "service_key", lambda: pytest.fail("매장 사진에서 관광공사를 호출했어요."))
-    monkeypatch.setattr(venue_photos, "lookup_key", lambda: "test-google" if google_configured else "")
-    monkeypatch.setenv("PINMAP_VENUE_PHOTO_ALLOW_ALL", "1")
-    monkeypatch.setenv("GOOGLE_PLACES_WIDGET_KEY", "test-browser-key")
-    calls = []
-
-    def search(url, **_):
-        calls.append(url)
-        return httpx.Response(429, json={})
-
-    monkeypatch.setattr(httpx, "post", search)
-    response = client.get(f"/api/places/{saved['id']}/venue-photo")
-    assert response.json() == {"photo_path": None, "attribution": None}
-    assert calls == ([venue_photos.SEARCH_URL] if google_configured else [])
-
-    old_link = venue_photos.photo_path("kto-3-obsolete")
-    assert client.get(old_link).status_code == 404
 
 
 def test_ios_extension_receipt_and_failure_push(client, monkeypatch):

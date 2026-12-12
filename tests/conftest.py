@@ -22,6 +22,9 @@ def _prepare_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, filename: str 
     monkeypatch.setenv("GEOCODE_PROVIDER", "offline")
     monkeypatch.setenv("GEOCODE_CACHE_TTL", "0")
     monkeypatch.setenv("PLACE_SEARCH_RATE_LIMIT", "600")
+    # 가게 자료 메모리 캐시는 테스트에서 기본으로 끈다 — 테스트마다 새 DB를 쓰므로 프로세스
+    # 메모리에 남은 줄이 다른 테스트로 새면 안 된다. 켜는 테스트가 직접 값을 넣는다.
+    monkeypatch.setenv("PINMAP_VENUE_MEMO_SECONDS", "0")
     # 구글 매장 사진 채우기(백그라운드)는 테스트에서 기본으로 끈다 — 네트워크 없이 돈다.
     # 켜는 테스트는 `PINMAP_VENUE_PHOTO_FILL=1`과 httpx 대역을 함께 등록한다.
     monkeypatch.setenv("PINMAP_VENUE_PHOTO_FILL", "0")
@@ -65,12 +68,14 @@ def _reset_auth_hooks():
 
 @pytest.fixture(autouse=True)
 def _reset_venue_photo_state():
-    """사진 캐시·구글 Places 예산 카운터가 테스트 사이에 새지 않게 매번 비운다."""
+    """사진 캐시·가게 자료 메모리 캐시·구글 Places 예산 카운터가 테스트 사이에 새지 않게 비운다."""
     from app.services import places_budget, venue_photos
 
+    db.reset_venue_cache_memo()
     venue_photos.clear_image_cache()
     places_budget.reset()
     yield
+    db.reset_venue_cache_memo()
     venue_photos.clear_image_cache()
     places_budget.reset()
 
