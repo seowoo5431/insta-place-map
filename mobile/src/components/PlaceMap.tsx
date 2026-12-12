@@ -22,9 +22,10 @@ import {
   type PinCluster,
   type PinPoint,
 } from '../utils/mapCluster';
-import { MapPin } from './MapPin';
+import { MapPin, PIN_ANCHOR, PIN_MARKER_BOX } from './MapPin';
 import { MapSkeleton } from './MapSkeleton';
 import { pinDisplayFor, photoPinIds, type PinDisplay } from '../utils/photoPins';
+import { pinMarkerSize } from '../utils/pinGeometry';
 import { PHOTO_PIN_WIDTH, photoUri, primaryPhoto } from '../utils/photos';
 import { PressableScale } from './PressableScale';
 import { SchematicMap } from './SchematicMap';
@@ -50,13 +51,7 @@ const MY_LOCATION_STEP_M = 25;
 /** 핀을 눌렀을 때 당겨 볼 범위(현재 범위의 절반, 0.004~0.02도). */
 const FOCUS_MIN_DELTA = 0.004;
 const FOCUS_MAX_DELTA = 0.02;
-const PIN_SNAPSHOT_HEIGHT = 34;
-/** 줌 단계별 마커 스냅숏 크기(점은 작게, 사진 핀은 크게). */
-const MARKER_SIZES: Record<PinDisplay, { width: number; height: number }> = {
-  dot: { width: 26, height: 26 },
-  icon: { width: 34, height: PIN_SNAPSHOT_HEIGHT },
-  photo: { width: 44, height: 44 },
-};
+/** 줌 단계별 마커 스냅숏 크기는 `pinGeometry` 한 곳에서 온다(핀 크기와 어긋나지 않게). */
 const CLUSTER_SNAPSHOT_WIDTH = 64;
 const CLUSTER_SNAPSHOT_HEIGHT = 44;
 
@@ -117,7 +112,7 @@ function PinMarkerInner<T extends MapPinPlace>({
   colors: ThemeColors;
   onSelect: (place: T) => void;
 }) {
-  const size = MARKER_SIZES[mode];
+  const size = pinMarkerSize(mode);
   return (
     <Marker
       latitude={place.lat as number}
@@ -125,10 +120,11 @@ function PinMarkerInner<T extends MapPinPlace>({
       width={size.width}
       height={size.height}
       // 멀리서(점)는 이름표를 숨겨 지도를 깔끔하게 두고, 선택한 핀만 이름을 보여 준다.
-      caption={{ text: mode === 'dot' && !active ? '' : place.name, align: 'Top', color: active ? colors.accentDark : colors.ink, haloColor: colors.surface, textSize: active ? 13 : 11, requestedWidth: 110, offset: 3 }}
+      caption={{ text: mode === 'dot' && !active ? '' : place.name, align: 'Top', color: colors.ink, haloColor: colors.surface, textSize: active ? 13 : 11, requestedWidth: 110, offset: 3 }}
       isHideCollidedCaptions={!active}
       zIndex={active ? 10 : 0}
-      anchor={{ x: 0.5, y: 1 }}
+      // 핀(동그라미)의 아래 끝이 좌표를 가리킨다 — 도식 지도와 같은 기준(꼬리 없음).
+      anchor={PIN_ANCHOR}
       alpha={dimmed ? 0.72 : 1}
       onTap={() => onSelect(place)}
     >
@@ -530,7 +526,7 @@ export function PlaceMap<T extends MapPinPlace>({
         }}
       >
         {searchPin ? <naver.NaverMapMarkerOverlay latitude={searchPin.latitude} longitude={searchPin.longitude}
-          width={34} height={PIN_SNAPSHOT_HEIGHT} anchor={{ x: 0.5, y: 1 }} zIndex={11}
+          width={PIN_MARKER_BOX.icon} height={PIN_MARKER_BOX.icon} anchor={PIN_ANCHOR} zIndex={11}
           caption={{ text: searchPin.caption, align: 'Top', color: colors.accentDark, haloColor: colors.surface, textSize: 13, requestedWidth: 110, offset: 3 }}>
           <View collapsable={false} style={styles.pinSnapshot}>
             <MapPin label={searchPin.caption} status="before" active showLabel={false} />
@@ -642,8 +638,8 @@ const styles = StyleSheet.create({
   },
   noticeText: { ...typography.micro, fontWeight: '400', lineHeight: 16 },
   pinSnapshot: {
-    width: 34,
-    height: PIN_SNAPSHOT_HEIGHT,
+    width: PIN_MARKER_BOX.icon,
+    height: PIN_MARKER_BOX.icon,
     alignItems: 'center',
     justifyContent: 'flex-end',
   },

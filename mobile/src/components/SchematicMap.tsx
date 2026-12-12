@@ -5,7 +5,7 @@ import type { MapPinPlace } from './PlaceMap';
 import { folderColorValue, radius, spacing, typography } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
-import { MapPin, MAP_PIN_MAX_WIDTH, PIN_TIP_OFFSETS } from './MapPin';
+import { MapPin, MAP_PIN_MAX_WIDTH, PIN_WITH_LABEL_HEIGHT } from './MapPin';
 import { hasUsableCoordinates } from '../utils/mapAvailability';
 import { fitRegionToPoints } from '../utils/mapCluster';
 import { PHOTO_PIN_WIDTH, photoUri, primaryPhoto } from '../utils/photos';
@@ -25,7 +25,7 @@ export interface SchematicMapProps<T extends MapPinPlace> {
  * (웹 MVP 가 타일이 막혔을 때 쓰는 도식 지도와 같은 역할)
  *
  * 바탕·격자선은 화이트 미니멀 토큰(#F6F7F9 / #ECEEF2)을 쓰고,
- * 핀은 네이티브 지도와 같은 `MapPin` 을 쓴다(꼬리 끝이 좌표를 가리킨다).
+ * 핀은 네이티브 지도와 같은 `MapPin` 을 쓴다(핀의 아래 끝이 좌표를 가리킨다).
  */
 export function SchematicMap<T extends MapPinPlace>({ places, onSelect, selectedId = null, onPressBackground, photoBaseUrl }: SchematicMapProps<T>) {
   const colors = useThemeColors();
@@ -74,7 +74,7 @@ export function SchematicMap<T extends MapPinPlace>({ places, onSelect, selected
             onPress={() => onSelect(place)}
             style={[
               styles.pin,
-              { left: `${12 + left * 74}%`, top: `${10 + top * 74}%`, transform: [{ translateX: -MAP_PIN_MAX_WIDTH / 2 }, { translateY: -PIN_TIP_OFFSETS[mode] }] },
+              { left: `${12 + left * 74}%`, top: `${10 + top * 74}%`, transform: [{ translateX: -MAP_PIN_MAX_WIDTH / 2 }, { translateY: -PIN_WITH_LABEL_HEIGHT }] },
             ]}
           >
             <MapPin label={place.name} status={place.visited ? 'visited' : (place.status ?? 'before')}
@@ -100,8 +100,11 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   pin: {
     position: 'absolute',
     width: MAP_PIN_MAX_WIDTH,
+    height: PIN_WITH_LABEL_HEIGHT,
     alignItems: 'center',
-    // 꼬리 끝(핀의 아래 끝)이 좌표에 오도록 왼쪽 절반·아래 높이만큼 당긴다(단계별 높이는 PIN_TIP_OFFSETS).
+    // 핀(동그라미)의 아래 끝이 좌표에 오도록 왼쪽 절반·전체 높이만큼 당긴다.
+    // 높이를 고정해 두어 이름표 유무·핀 단계(점·아이콘·사진)와 상관없이 아래 끝이 같다.
+    justifyContent: 'flex-end',
   },
   note: {
     position: 'absolute',
