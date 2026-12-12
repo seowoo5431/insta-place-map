@@ -1280,6 +1280,10 @@ class RequestScope:
     def __init__(self) -> None:
         self._conn: Connection | None = None
         self._lock = threading.Lock()
+        # 요청이 끝났는지. **응답 뒤에 도는 백그라운드 작업(FastAPI BackgroundTasks)** 은 요청
+        # 문맥을 물려받아 이 객체를 계속 보는데, 이미 반납한 연결을 다시 빌리면(shared) 아무도
+        # 반납하지 않아 풀 연결이 하나씩 새어 나간다(2026-12-13 실서버 5개 소진 → 전면 503).
+        self.closed = False
 
     def connection(self) -> Connection:
         conn = self._conn
@@ -1292,6 +1296,7 @@ class RequestScope:
 
     def finish(self, *, failed: bool = False) -> None:
         with self._lock:
+            self.closed = True
             conn, self._conn = self._conn, None
         if conn is not None:
             conn._finish_scope(failed=failed)
@@ -1334,7 +1339,9 @@ def get_conn() -> Connection:
     요청 밖(백그라운드 워커·`init_db`·테스트)에서는 예전처럼 부를 때마다 독립 연결을 준다.
     """
     scope = _REQUEST_SCOPE.get()
-    if scope is not None:
+    # 이미 끝난 요청의 문맥(응답 뒤 백그라운드 작업)에서는 요청 스코프를 쓰지 않는다 —
+    # 쓰면 반납되지 않는 연결이 새어 나간다. 그때는 예전처럼 블록마다 독립 연결을 쓴다.
+    if scope is not None and not scope.closed:
         return scope.connection()
     return _open_conn()
 
