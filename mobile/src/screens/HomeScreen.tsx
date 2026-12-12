@@ -27,7 +27,7 @@ import { toUserMessage, type ApiClient } from '../api/client';
 import type { Category, MapFolder, MapFolderItem, MapSymbolResult, MapSymbolTap, MenuItem, MetaResponse, NearbyPlace, OpeningHours, Place, PlacePayload, PlaceSearchItem, PlaceStatus } from '../api/types';
 import { categoryIcon, PlaceCard } from '../components/PlaceCard';
 import { Button } from '../components/Button';
-import { OpeningHoursBadge } from '../components/OpeningHoursBadge';
+import { OpeningHoursBadge, useOpeningHours } from '../components/OpeningHoursBadge';
 import { PlaceMap } from '../components/PlaceMap';
 import { AppImage } from '../components/AppImage';
 import { PhotoViewer, type ViewerPhoto } from '../components/PhotoViewer';
@@ -1030,11 +1030,14 @@ function HomeScreenView({
     changeSheet('min');
   };
 
-  const openSavedPreview = (place: Place, fromSearch = false) => {
+  const openSavedPreview = (place: Place, fromSearch = false, fromMap = false) => {
     Keyboard.dismiss();
     // 검색 결과에서 고른 경우에만 그 검색어를 최근 검색에 남긴다(#5).
     if (fromSearch && searchText) rememberQuery(searchText);
     if (!fromSearch) { setMapSearching(false); setQuery(''); }
+    // 지도에서 핀을 눌렀다면 목록 시트를 최소로 내린다. 작은 카드가 지도와 같이 보이고,
+    // 카드를 닫았을 때도 목록이 다시 덮지 않는다(검색 결과에서 고른 경우는 결과를 지킨다).
+    if (fromMap) changeSheet('min');
     rememberViewed(place);
     if (!place.has_coords) { onSelectPlace(place); return; }
     if (savedPreview?.id !== place.id) hapticLight('select');
@@ -1399,8 +1402,8 @@ function HomeScreenView({
         photoBaseUrl={api.baseUrl}
         bottomInset={hasPreview ? Math.round(previewHeight) : 0}
         autoFitKey={`${status ?? 'all'}:${category ?? 'all'}:${tag ?? ''}:${folderId ?? ''}:${openNow ? 'open' : 'all'}:${priceFilter ?? 'all'}:${regionFilter ?? 'all'}:${subCategoryFilter ?? 'all'}`}
-        onSelect={openSavedPreview}
-        onTapSymbol={active ? openSymbol : undefined}
+        onSelect={(place) => openSavedPreview(place, false, true)}
+        onTapSymbol={active ? (event) => { changeSheet('min'); openSymbol(event); } : undefined}
         onRegionIdle={rememberBounds}
         onPickPoint={() => { hapticLight('select'); setPickPointMode((current) => !current); }}
         pickingPoint={pickPointMode}
@@ -1553,7 +1556,14 @@ function HomeScreenView({
           expanded={previewExpanded} closing={previewClosing} onExpandedChange={setPlaceCardExpanded}
           onCloseRequest={requestPreviewClose} onDismissed={closePreview} onHeightSettled={setPreviewHeight}
           onSwipe={savedPreview && previewPager && previewPager.total > 1 ? swipePreview : undefined}
-          header={<PreviewHeader name={savedPreview?.name ?? symbolPlace?.name ?? symbol?.tap.caption ?? ''}
+          keepFooterCollapsed={!savedPreview}
+          header={savedPreview && !previewExpanded ? (
+            <CompactPreviewCard place={savedPreview} api={api} page={previewPager}
+              onDetail={() => onSelectPlace(savedPreview)}
+              onExpand={() => setPlaceCardExpanded(true)}
+              onClose={requestPreviewClose} />
+          ) : (
+          <PreviewHeader name={savedPreview?.name ?? symbolPlace?.name ?? symbol?.tap.caption ?? ''}
             subtitle={savedPreview ? savedPreview.address || savedPreview.region || undefined : symbolPlace
               ? symbolPlace.address || symbolPlace.region || undefined
               : symbol?.error ?? (symbol?.result ? '장소 정보를 확인하지 못했어요.' : '장소 정보 확인 중')}
@@ -1562,7 +1572,7 @@ function HomeScreenView({
             page={savedPreview ? previewPager : null}
             onPrev={() => swipePreview('prev')} onNext={() => swipePreview('next')}
             onToggle={savedPreview || symbolPlace ? () => setPlaceCardExpanded(!previewExpanded) : undefined}
-            onClose={requestPreviewClose} />}
+            onClose={requestPreviewClose} />)}
           details={savedPreview ? (
             <PinPreviewCard place={savedPreview} api={api}
               onDetail={() => onSelectPlace(savedPreview)} onFolders={() => onOpenPlaceFolders(savedPreview)} />
@@ -2021,22 +2031,82 @@ function HomeScreenView({
  */
 export const HomeScreen = memo(HomeScreenView);
 
-function PeekPlaceImage({ place, baseUrl }: { place: Place; baseUrl: string }) {
+function PeekPlaceImage({ place, baseUrl, size = 36 }: { place: Place; baseUrl: string; size?: number }) {
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const photo = primaryPhoto(place.photos);
+  // 목록 줄(36px)과 작은 미리보기 카드(56px)가 같은 사진을 다른 크기로 쓴다.
+  const box = { width: size, height: size, borderRadius: Math.round(size * 0.26) };
   if (photo && baseUrl) {
     return (
       <AppImage
         uri={photoUri(baseUrl, photo, { width: PHOTO_LIST_WIDTH })}
-        style={styles.peekPhoto}
+        style={[styles.peekPhoto, box]}
         tintSeed={photo.id ?? place.id}
       />
     );
   }
   return (
-    <View style={styles.peekMark}>
-      <Ionicons name={categoryIcon(place.category)} size={15} color={colors.inkSoft} />
+    <View style={[styles.peekMark, box]}>
+      <Ionicons name={categoryIcon(place.category)} size={Math.round(size * 0.42)} color={colors.inkSoft} />
+    </View>
+  );
+}
+
+/**
+ * 작은 미리보기 카드 (2026-12-12 서우 님: "핀눌렀을때 지도아래작은카드부터먼저뜨게").
+ *
+ * 핀을 누르면 지도를 크게 가리지 않도록 사진 썸네일 한 장 + 이름 + 카테고리·영업 상태 한 줄 +
+ * 짧은 주소 + `∧`(펼치기)·`✕`(닫기)만 한 줄에 담는다. 카드 본문을 누르면 전체 상세로 바로 가고,
+ * `∧`나 손가락으로 올리면 사진·메뉴·영업시간이 달린 기존 카드로 펼쳐진다(다녀왔어요·길찾기는 펼친 뒤).
+ */
+function CompactPreviewCard({ place, api, page, onDetail, onExpand, onClose }: {
+  place: Place; api: ApiClient;
+  /** 근처 저장 장소 몇 번째인지. 1곳뿐이면 그리지 않는다. */
+  page?: { index: number; total: number } | null;
+  onDetail: () => void; onExpand: () => void; onClose: () => void;
+}) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
+  // 영업 상태는 상세 카드와 같은 캐시(useOpeningHours)를 써서 두 번 부르지 않는다.
+  const hours = useOpeningHours(api, place.is_sample ? null : place.id);
+  const opening = hours ? describeOpeningHours(hours) : null;
+  const openingLabel = opening && opening.kind !== 'unknown' && opening.label ? opening.label : null;
+  const meta = [place.category, openingLabel].filter(Boolean).join(' · ');
+  const address = place.address || place.region || '';
+  const visited = Boolean(place.visited ?? place.status === 'visited');
+  const pager = page && page.total > 1 ? page : null;
+  return (
+    <View style={styles.compactCard}>
+      <PressableScale
+        accessibilityRole="button"
+        accessibilityLabel={[place.name, meta, address, '전체 상세 열기'].filter(Boolean).join(', ')}
+        accessibilityHint="누르면 전체 상세가 열리고, 좌우로 넘기면 다음 장소를 봐요"
+        onPress={onDetail}
+        containerStyle={styles.compactHit}
+        style={styles.compactRow}
+      >
+        <PeekPlaceImage place={place} baseUrl={api.baseUrl} size={56} />
+        <View style={styles.compactBody}>
+          <View style={styles.previewNameRow}>
+            <Text style={styles.compactName} numberOfLines={1}>{place.name}</Text>
+            {visited ? <Ionicons name="checkmark-circle" size={13} color={colors.accentIcon} /> : null}
+            {pager ? <Text style={styles.compactPagerText}>{pager.index + 1}/{pager.total}</Text> : null}
+          </View>
+          {meta ? <Text style={styles.compactMeta} numberOfLines={1}>{meta}</Text> : null}
+          {address ? <Text style={styles.compactAddress} numberOfLines={1}>{address}</Text> : null}
+        </View>
+      </PressableScale>
+      <View style={styles.compactActions}>
+        <PressableScale accessibilityRole="button" accessibilityLabel="장소 카드 펼치기"
+          accessibilityHint="사진·메뉴·영업시간을 봐요" onPress={onExpand} hitSlop={4} style={styles.compactAction}>
+          <Ionicons name="chevron-up" size={19} color={colors.inkSoft} />
+        </PressableScale>
+        <PressableScale accessibilityRole="button" accessibilityLabel="장소 카드 닫기"
+          onPress={onClose} hitSlop={4} style={styles.compactAction}>
+          <Ionicons name="close" size={19} color={colors.ink} />
+        </PressableScale>
+      </View>
     </View>
   );
 }
@@ -2585,6 +2655,17 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.primary, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs, borderRadius: radius.pill },
   galleryCountText: { ...typography.micro, color: colors.onPrimary },
   previewHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 46 },
+  // 작은 미리보기 카드(핀을 누르면 처음 뜨는 모양): 썸네일 한 장 + 이름·상태·주소 + 펼치기·닫기.
+  compactCard: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  compactHit: { flex: 1, minWidth: 0 },
+  compactRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: touchSize + 12 },
+  compactBody: { flex: 1, minWidth: 0, gap: 2 },
+  compactName: { ...typography.subtitle, color: colors.ink, flexShrink: 1 },
+  compactMeta: { ...typography.micro, color: colors.inkSoft, fontWeight: '600' },
+  compactAddress: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
+  compactPagerText: { ...typography.micro, color: colors.inkFaint, marginLeft: 'auto' },
+  compactActions: { flexDirection: 'row', alignItems: 'center' },
+  compactAction: { width: 36, minHeight: touchSize, alignItems: 'center', justifyContent: 'center' },
   // 좌우 스와이프 안내(‹ 3/12 ›). 카드를 넘겨도 같은 자리에서 몇 번째인지 보인다.
   previewPager: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 2 },
   previewPagerArrow: { width: 32, height: touchSize, alignItems: 'center', justifyContent: 'center' },

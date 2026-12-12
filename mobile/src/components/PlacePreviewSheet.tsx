@@ -23,10 +23,17 @@ interface Props {
    * 골라 카드와 지도 선택 핀을 함께 바꾼다. 없으면 스와이프를 받지 않는다.
    */
   onSwipe?: (direction: 'next' | 'prev') => void;
+  /**
+   * 접힌(작은 카드) 상태에서도 푸터를 보여 줄지.
+   * - `false`(저장한 장소): 작은 카드에는 사진·이름·주소·닫기만 두고, 다녀왔어요·길찾기는 펼쳤을 때만
+   *   보여 준다. 푸터는 그대로 마운트해 두고 아래로 밀어 숨기므로 접고 펼 때 튀지 않는다.
+   * - `true`(지도에서 찍은 지점): 담기 버튼이 유일한 행동이라 접힌 상태에서도 그대로 둔다.
+   */
+  keepFooterCollapsed?: boolean;
 }
 
 export function PlacePreviewSheet({ availableHeight, expanded, closing, header, details, footer, onExpandedChange,
-  onCloseRequest, onDismissed, onHeightSettled, onSwipe }: Props) {
+  onCloseRequest, onDismissed, onHeightSettled, onSwipe, keepFooterCollapsed = true }: Props) {
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const { animated } = useMotionSettings();
@@ -41,7 +48,10 @@ export function PlacePreviewSheet({ availableHeight, expanded, closing, header, 
   const releaseVelocity = useRef(0);
   const scrollY = useRef(0);
   const reportedHeight = useRef(false);
-  const compactHeight = Math.min(availableHeight, (headerHeight || 76) + (footer ? footerHeight || 64 : spacing.sm));
+  const footerInCompact = Boolean(footer) && keepFooterCollapsed;
+  const compactHeight = Math.min(availableHeight, (headerHeight || 76) + (footerInCompact ? footerHeight || 64 : spacing.sm));
+  // 접힌 동안 푸터를 아래로 밀어 숨긴다(마운트는 유지해 펼 때 바로 제자리에 온다).
+  const footerHidden = Boolean(footer) && !keepFooterCollapsed && !expanded;
   const fullHeight = Math.min(availableHeight, Math.max(availableHeight * 0.72, compactHeight + 88));
   const travel = Math.max(1, fullHeight - compactHeight);
   const hideProgress = 1 + (compactHeight + spacing.lg) / travel;
@@ -134,7 +144,12 @@ export function PlacePreviewSheet({ availableHeight, expanded, closing, header, 
   }, [animated, closing, onSwipe, swipeX]);
 
   const panelOffset = progress.interpolate({ inputRange: [0, 1, hideProgress], outputRange: [0, travel, fullHeight + spacing.lg], extrapolate: 'clamp' });
-  const footerOffset = progress.interpolate({ inputRange: [0, 1, hideProgress], outputRange: [0, 0, footerHeight + spacing.lg], extrapolate: 'clamp' });
+  // 펼친 자리(progress 0)에서는 0, 접힌 자리(1)에서는 푸터 높이만큼 내려 화면 밖으로 보낸다.
+  // 접고 펴는 스프링과 같이 움직이므로 도중에 튀지 않는다.
+  const footerRest = keepFooterCollapsed ? 0 : footerHeight + spacing.sm;
+  const footerOffset = progress.interpolate({
+    inputRange: [0, 1, hideProgress], outputRange: [0, footerRest, footerHeight + spacing.lg], extrapolate: 'clamp',
+  });
 
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents={closing ? 'none' : 'box-none'}
@@ -157,6 +172,7 @@ export function PlacePreviewSheet({ availableHeight, expanded, closing, header, 
         </ScrollView> : null}
       </Animated.View>
       {footer ? <Animated.View onLayout={(event) => setFooterHeight(Math.ceil(event.nativeEvent.layout.height))}
+        accessibilityElementsHidden={footerHidden} importantForAccessibility={footerHidden ? 'no-hide-descendants' : 'auto'}
         style={[styles.footer, { transform: [{ translateY: footerOffset }] }]}>{footer}</Animated.View> : null}
     </View>
   );
