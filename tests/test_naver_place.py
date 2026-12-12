@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import time
+from datetime import datetime, timedelta
 
 import httpx
 import pytest
@@ -614,7 +615,7 @@ def test_match_failure_cooldown_is_short_and_throttle_stays_long():
     assert db.venue_cache_cooling_down("kakao:501:photos")
     assert db.venue_cache_cooling_down("kakao:502:photos")
 
-    old = time.strftime("%Y-%m-%dT%H:%M:%S+09:00", time.localtime(time.time() - 31 * 60))
+    old = (datetime.now(db.KST) - timedelta(minutes=31)).isoformat(timespec="seconds")
     with db.get_conn() as conn:
         conn.execute("UPDATE venue_cache SET failed_at = ? WHERE key IN (?, ?)", (old, "kakao:501:photos", "kakao:502:photos"))
         conn.commit()
