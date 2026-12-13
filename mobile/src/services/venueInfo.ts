@@ -274,6 +274,13 @@ export function symbolMenuKey(tap: MapSymbolTap, name: string, address: string):
   return `symbol:${tap.caption}|${tap.latitude.toFixed(4)}|${tap.longitude.toFixed(4)}|${name}|${address}`;
 }
 
+/** 이름표의 이름이 카드의 이름과 같은지(공백·대소문자만 무시). */
+export function samePlaceName(left: string | null | undefined, right: string | null | undefined): boolean {
+  const compact = (value: string | null | undefined) => (value ?? '').replace(/\s+/g, '').toLowerCase();
+  const a = compact(left);
+  return Boolean(a) && a === compact(right);
+}
+
 export function cachedSymbolMenu(keyValue: string): VenueMenu | null {
   return readVenueInfo<VenueMenu>('menu', keyValue);
 }
@@ -294,7 +301,10 @@ export function fetchSymbolVenueMenu(
     { includeMenu: true },
   )
     .then((result) => {
-      const menu = result.place?.name === place.name && result.place.address === place.address
+      // 이름이 같은 이름표면 받아들인다. 주소는 카카오·공공자료·네이버가 표기를 달리 적을 수
+      // 있어(예: `마실` ↔ 네이버 `마실`의 도로명주소) 주소까지 같기를 요구하면 사진·메뉴가
+      // 조용히 빠진다(2026-12-13 이름표 네이버 폴백).
+      const menu = result.place && samePlaceName(result.place.name, place.name)
         ? result.venue_menu ?? null
         : null;
       if (menu && (menu.menus?.length ?? 0) > 0) writeVenueInfo('menu', cacheKey, menu);

@@ -80,7 +80,7 @@ test('주소가 없는 지도 이름표도 이름·좌표로 메뉴를 받는다
     getMapSymbol: async (passed: unknown, options: unknown) => {
       asks.push({ passed, options });
       return {
-        place: { name: '채반한정식', address: '', region: null, category: '맛집', provider_category: '한정식',
+        place: { name: '채반한정식', address: '대전 서구 둔산로137번길 32 3층', region: null, category: '맛집', provider_category: '한정식',
           lat: 36.351, lng: 127.386, phone: null, source_url: null, menus: [], menu_source: null },
         saved: null, photo_path: null, attribution: null, venue_menu: bundle().venue_menu,
       } as MapSymbolResult;

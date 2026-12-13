@@ -12,7 +12,7 @@ import { radius, spacing, typography } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { venuePhotoCreditLabel, venuePhotoCreditText, venuePhotoLink } from '../utils/venuePhotoCredit';
-import { fetchVenuePhotos } from '../services/venueInfo';
+import { fetchVenuePhotos, samePlaceName } from '../services/venueInfo';
 import { PLACE_GALLERY_LIMIT } from '../utils/placeGallery';
 import {
   VENUE_PHOTO_FRAME_WIDTH,
@@ -89,7 +89,7 @@ export function VenuePhoto({ api, placeId, symbol, place, fallback, height, over
     // 출처는 장소 상세 조회와 지도 카드 조회가 모두 돌려준다(작성자 이름·실제 사진 링크).
     const request = current.kind === 'symbol'
       ? api.getMapSymbol(current.symbol, { includePhoto: true, signal: controller.signal }).then((result) =>
-        result.place?.name === current.name && result.place.address === current.address
+        result.place && samePlaceName(result.place.name, current.name)
           ? { path: result.photo_path, attribution: result.attribution ?? null }
           : null)
       : api.getVenuePhoto(current.placeId, { signal: controller.signal }).then((result) => ({
