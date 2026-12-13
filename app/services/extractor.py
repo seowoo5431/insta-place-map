@@ -4278,9 +4278,13 @@ def extract_place(
         and not name_conflict
         and name and name != "이름 미확인"
     ):
+        # 같은 가게인지 비교할 때는 AI·지도가 바꿔 놓은 이름이 아니라 작성자가 캡션에 적은
+        # 이름을 쓴다. `또와순대국 5호점`(캡션) → 지도 검색이 `영종또와 순대국 5호점`으로 바꾼
+        # 뒤에도 같은 주소의 공식명(`또와돌솥밥순대국 5호점`)을 찾을 수 있어야 한다.
+        caption_name = explicit_name or name
         official_place, official_others = place_from_address(
-            address, searcher, place_text=place_text, name=name,
-            name_cited=_name_confirmed(name, place_text, explicit_name),
+            address, searcher, place_text=place_text, name=caption_name,
+            name_cited=_name_confirmed(caption_name, place_text, explicit_name),
         )
         address_candidates = address_candidates or official_others
         official_name = _valid_name(str(official_place.get("name") or ""), min_len=1) if official_place else None
