@@ -245,3 +245,25 @@ def test_single_place_with_name_and_address_markers_is_not_multiple():
 
     assert result["signals"]["multiple_places"] is False
     assert result["draft"]["name"] == "낙원역"
+
+
+def test_price_floor_and_lot_numbers_are_not_addresses():
+    """`세트로 31,000원`·`샤로수길 2층`·`(지번: …)`은 다른 주소가 아니다(표본 #92·#36·#44).
+
+    예전에는 이 숫자들을 번지로 읽어 한 곳짜리 글에 “여러 곳” 경고를 띄웠다.
+    """
+    price = _extract(
+        "상호명: #천객가\n위치: 경기 부천시 원미구 상동로117번길 31 1층 105호\n"
+        "세트로 31,000원에 두 메뉴 다 즐길 수 있습니다!\n#부천상동맛집"
+    )
+    floor = _extract("🔎 매장 :후추스시\n▫ 주소 :서울 관악구 관악로14길 87 2층\n서울대입구 샤로수길 2층에 숨겨진 찮맛집")
+    lot = _extract(
+        "🍑#예커피 🍑\n서울 구로구 고척로21나길 63\n( 지번: 서울 구로구 개봉동 56-10 )\n카이막 12,000원"
+    )
+
+    for result in (price, floor, lot):
+        assert result["signals"]["multiple_places"] is False
+        assert not any("여러 곳" in warning for warning in result["warnings"])
+    assert price["draft"]["name"] == "천객가"
+    assert floor["draft"]["name"] == "후추스시"
+    assert lot["draft"]["name"] == "예커피"
