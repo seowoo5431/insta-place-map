@@ -546,64 +546,12 @@ curl "http://127.0.0.1:8000/api/recommendations?mood=sweet&limit=2"
 
 서버 키는 `GOOGLE_PLACES_API_KEY`(예전 이름 `GOOGLE_PLACES_SERVER_KEY`도 인식)에 넣고 Places API (New)로 제한한다. 사진은 서버가 바이트로 프록시하므로 브라우저 키는 예전 위젯 페이지(`GET /venue-photos/{token}`)에만 필요하다(운영 도메인·Maps JavaScript API·Places UI Kit로 제한, `GOOGLE_PLACES_WIDGET_KEY`). 키가 없거나 `GEOCODE_PROVIDER=offline`이면 사진 조회를 조용히 건너뛴다(오류 없음).
 
-### 매장 사진 채우기(비용·저장 속도)
+### 매장 사진: 구글 Places 채우기는 쓰지 않는다 (레거시)
 
-- **저장할 때 1회**: `POST /api/places` 응답을 보낸 **뒤** 백그라운드에서 상호·주소로 지점을 확인해 지점 id만 `places.venue_photo_place_id`에 남긴다. 저장 응답 시간은 늘지 않고, 제공처 오류·한도 초과·타임아웃(3초)이 나도 저장은 절대 실패하지 않는다.
-- **목록·상세를 열 때**: 사진이 없는 장소를 응답 뒤 백그라운드에서 요청당 최대 3곳까지 채운다. 바로 옆(다음 새로고침)부터 카드에 사진이 붙는다.
-- **이미 사진이 있는 장소는 부르지 않는다**: 직접 올린 사진(`place_photos`)이나 게시물 썸네일(`source_photo_url`)이 있으면 호출 0회. 샘플·주소 없는 장소도 뺀다.
-- **사진이 없다고 확인한 곳은 한 달간 다시 부르지 않는다**: `places.venue_photo_checked_at`으로 재조회를 막는다. 일시 오류(타임아웃·429·5xx)에는 이 값을 남기지 않아 다음에 곧 다시 시도한다.
-- **테스트 계정에서만 자동으로 채운다**: `PINMAP_VENUE_PHOTO_OWNERS`(소유자 id, 쉼표 구분)에 있는 계정만 저장·목록·상세 뒤 자동 채우기와 `include_photo`/`venue-photo`의 조회 시 자동 확인을 한다. 목록이 비면 아무도 자동으로 부르지 않는다(이미 확인해 둔 지점 id의 사진은 그대로 보여 준다). 개발·테스트에서 전체를 열려면 `PINMAP_VENUE_PHOTO_ALLOW_ALL=1`. 로그인 전(owner IS NULL) 장소도 같은 규칙이다.
-- **하루 호출 상한을 검색·상세·사진 다운로드로 따로 센다**(서버 전체, UTC 자정에 초기화, 프로세스 메모리): `PINMAP_PLACES_SEARCH_DAILY_CAP`·`PINMAP_PLACES_DETAILS_DAILY_CAP`·`PINMAP_PLACES_MEDIA_DAILY_CAP`(기본 300, `0`이면 그 호출을 아예 하지 않는다). 재시도는 논리 호출 1회로 세므로 실패가 이어질 때 실제 요청은 최대 1회 더 늘 수 있다.
-- **일시 오류 뒤 쿨다운**: 429·5xx·타임아웃·연결 실패가 나면 그 버킷을 `PINMAP_PLACES_COOLDOWN_SECONDS`(기본 60초) 동안 닫고, 실패가 이어지면 2배씩 `PINMAP_PLACES_COOLDOWN_MAX_SECONDS`(기본 900초)까지 늘린다. 성공하면 바로 푼다. 새로고침할 때마다 같은 오류를 다시 부르지 않는다.
-- **사진이 없어도 나머지는 그대로**: 상한·비허용 계정·쿨다운·제공처 오류에서는 `photo_path`·`attribution`만 `null`이고 지도 조회·장소 저장·목록은 정상 동작한다. 사진 조회 사용자 한도(429)도 사진만 건너뛴다.
-- **사진 바이트는 저장하지 않는다**: 지점 id만 남기고(구글 약관상 허용), 이미지는 `/venue-photos/{token}/image`가 7일 메모리 캐시로 프록시한다(사진 임시 보관 30일 이내).
-- 채우기를 잠시 멈추려면 `PINMAP_VENUE_PHOTO_FILL=0`(키는 그대로 둔 채 끈다). 테스트는 이 값을 기본 0으로 둔다.
-- 비용 기준: 지점 확인 1회 = Text Search(Pro) 1콜(1,000건당 약 $32, 월 5,000건 무료). 사진 표시는 Place Photos(Enterprise) 1콜(1,000건당 $7, 월 1,000건 무료)이며 7일 캐시로 한 장소·폭당 7일에 한 번만 받는다. 장소 하나당 평생 1회(사진 없음 확인 시 30일에 1회)이고, 목록·상세에서 반복 호출하지 않는다. 무료 한도(Text Search Pro 월 5,000건·Place Photos 월 1,000건)로 보면, 장소 1,000곳을 처음 채우는 달은 지점 확인 1,000콜·사진 1,000콜 모두 한도 안이라 $0이고, 그 뒤에는 새로 저장한 장소와 7일이 지난 사진만 과금된다.
+2026-12-13부터 **사진·메뉴는 네이버 플레이스만** 쓴다. 저장·목록·상세의 구글 사진 자동 채우기(`_fill_venue_photos`)는 없앴고, 응답 뒤에는 네이버 선반입(`_prefetch_naver_venues`)만 돈다(사진·메뉴·영업시간을 한 번의 네이버 응답으로 함께 담는다).
 
-`POST /api/place-analysis-jobs`로 링크를 접수하고 `GET /api/place-analysis-jobs/{id}`로 결과를 조회한다. 지도 제공자가 이름·주소·정확한 좌표를 확인한 단일 장소만 자동 저장한다. `manual_save: true` 요청은 사용자 확인 뒤에 저장한다.
+`app/services/venue_photos.py`와 `places_budget`(하루 상한·오류 쿨다운)은 **예전에 발급한 서명 토큰·웹뷰 경로**(`GET /venue-photos/{token}`, `/image`)를 위해 남아 있다. 아래 `GOOGLE_PLACES_*`·`PINMAP_VENUE_PHOTO_*`·`PINMAP_PLACES_*` 환경변수도 그 경로에만 영향을 준다(새 사진·메뉴 조회에는 쓰이지 않는다).
 
-- `POST /api/place-analysis-jobs/ios-share/registration`은 로그인된 iOS 앱에서 `{"push_token": "ExpoPushToken[…]"}` 또는 `{"push_token": null}`을 받고 `{"credential": "…"}`을 돌려준다. 공유 전용 토큰은 30일 동안 유효하고 일반 API에서는 사용할 수 없다.
-- `POST /api/place-analysis-jobs/ios-share`는 공유 전용 Bearer 토큰과 `url`, `text`, `idempotency_key`를 받는다. 신규 접수는 202, 중복은 200이고 본문은 `{"job_id": "paj_…"}`이다. 알림은 기기의 Expo 토큰이 있을 때 대기열에 기록되며, 저장 여부에 따라 다른 문구를 보낸다. 알림에는 공유 문구와 장소명이 들어가지 않는다.
-  - iOS 공유 접수는 **항상 수동 저장**이다(`manual_save: true` 고정). 장소를 확실히 찾았어도 공유 시트에서 '저장'을 누르기 전에는 핀이 생기지 않고, 앱이 큐를 다시 보낼 때도 `manual_save: true`를 보낸다.
-
-- `result.signals.location_review_reason`은 게시물 주소나 동네가 지도 검색과 충돌하면 `address_conflict`, 지도 장소 ID가 충돌하면 `map_conflict`, 이름이 비슷한 지도 후보가 여러 곳이면 `multiple_matches`다. 분석 작업은 이 경우와 게시물 주소가 여럿인 경우를 `seek_text: true`로 남겨 직접 확인한다.
-
-- 자동 저장 결과에는 `saved_place_id`와 `result.saved`(장소), `result.auto_save`가 있다. `created`는 새로 담았고 `existing`은 같은 사용자에게 이미 담긴 장소를 연결했다는 뜻이다.
-- `signals.auto_save_match`는 링크의 장소 ID가 지도 검색 결과와 일치하거나, AI가 읽은 상호가 지도 검색 결과 한 곳과 높은 유사도로 일치했음을 표시한다.
-- 위치를 찾지 못하면 `saved_place_id`는 비어 있고 `result.seek_text`가 `true`다. 후보 확인이 가능한 경우에는 초안을 반환한다. 처리 오류는 작업의 `status: "failed"`로 표시한다.
-- 검토 결과의 `POST /api/place-analysis-jobs/{id}/save`는 기존 저장 장소가 있으면 같은 ID를 돌려준다. 수동 저장과 자동 저장이 겹쳐도 같은 작업에서 핀을 두 개 만들지 않는다.
-- `POST /api/place-analysis-jobs/{id}/retry`에서 바꾼 캡션과 링크로 같은 사용자가 이미 접수한 작업이 있으면 그 작업을 반환한다. 이때 `job.id`는 요청에 사용한 ID와 다를 수 있다.
-
-## 12. 추출 휴리스틱 요약 (유지보수용)
-
-| 필드 | 근거 |
-|---|---|
-| 가게명 | `📍/📌/🏠/🗺️/▪️/•/▶` 마커 줄(주소가 같이 있으면 분리) → 출처 제목·JSON-LD → `상호명:`·`업체명:` 라벨 → `[지역] 이름` → 따옴표 이름 → 지역명으로 시작하는 줄 → 첫 줄 → 해시태그 상호(`#대전성심당` → `성심당`) → 실패 시 `이름 미확인` |
-| AI 보완 | 위 규칙 결과가 `이름 미확인`·`confidence < 0.75`·`exact` 좌표 없음 중 하나면, `OPENAI_API_KEY`가 있을 때만 `gpt-6-luna`에 `{name, region, category, menus, summary, tags}`를 한 번 묻고(8초, `json_object`) 읽은 `name + region`으로 로컬 검색을 한 번 더 돌려 좌표를 맞춘다. 확실하면 호출하지 않는다(0원) |
-| 지역 | 130여 개 상권 사전(서울·수도권·전국) + `성수`→`성수동` 별칭. 본문에 없으면 `위치:` 라벨과 해시태그(`#성수카페`→`성수동`)에서 보충 |
-| 카테고리 | 키워드 점수(바 → 디저트 → 카페 → 식당 순 우선). 해시태그의 업종 단어는 본문이 비었을 때만 보조로 쓴다 |
-| 세부 업종 | 술집·베이커리·브런치·디저트·전시·팝업. `category` 6종은 늘리지 않고 `category_detail`로만 내린다 |
-| 메뉴 | `이름 12,000원` 패턴(1,000~300,000원), `메뉴:`/`대표메뉴:`/`시그니처:` 라벨 아래 나열(라벨이 있으면 `7,000`처럼 `원`을 뺀 가격도 허용), 최대 5개 |
-| 태그 | 해시태그 + 본문 키워드 → 표준 태그 사전(최대 5개) |
-| 한줄 소개 | 10~80자 문장 중 가장 정보량 많은 것(주소·가격 문장 제외) |
-| 좌표 | 카카오 → 네이버 → Nominatim(3초 타임아웃, 초당 1회) → 내장 상권 좌표(`approx`) |
-| 가까운 역 | `성수역`·`2호선 성수역 3번 출구` 패턴. `지역`·`번역`·`판교역로` 같은 오탐은 제외 |
-| 가격대 | 메뉴 가격에서 `min`·`max`·`avg`·`label`(예: `7,000~9,000원`) 계산 |
-
-## 13. 지오코딩 프로바이더 설정
-
-`GEOCODE_PROVIDER`로 체인을 고른다(기본 `auto`).
-
-| 값 | 동작 |
-|---|---|
-| `auto` | 키가 있는 순서대로 카카오 → 네이버 → Nominatim → 오프라인 사전 |
-| `kakao` | 카카오를 먼저 시도하고 실패하면 나머지 체인으로 폴백 |
-| `naver` | 네이버를 먼저 시도하고 실패하면 나머지 체인으로 폴백 |
-| `nominatim` | OSM Nominatim을 먼저 시도 |
-| `offline` | 외부 요청 없이 내장 상권 사전만 사용(테스트·CI 기본) |
-
-| 환경변수 | 기본 | 설명 |
-|---|---|---|
 | `KAKAO_REST_API_KEY` | – | 카카오 developers REST API 키. `Authorization: KakaoAK …`로만 서버가 사용 |
 | `NAVER_CLIENT_ID` / `NAVER_CLIENT_SECRET` | – | 네이버 developers 지역 검색 키 |
 | `GEOCODE_CACHE_TTL` | `604800` | 지오코딩 캐시 TTL(초). `0`이면 캐시 비활성 |
@@ -649,7 +597,7 @@ AI 호출은 실패·타임아웃(8초)해도 규칙 결과를 그대로 돌려�
 | `PINMAP_ALLOW_GUEST_LOGIN` | `true` | 게스트(체험) 로그인 허용 |
 | `PINMAP_ALLOW_DEV_TOKENS` | `false` | 개발용 identity token(HS256) 허용. **운영에서는 끈다** |
 | `GOOGLE_PLACES_API_KEY` | – | 매장 사진·영업시간용 Places API (New) 서버 키. 예전 이름 `GOOGLE_PLACES_SERVER_KEY`도 인정. 없으면 조용히 건너뛴다 |
-| `PINMAP_VENUE_PHOTO_FILL` | `1` | `0`이면 매장 사진 백그라운드 채우기를 키는 그대로 둔 채 멈춘다 |
+| `PINMAP_VENUE_PHOTO_FILL` | `1` | (레거시) 예전 구글 사진 채우기 스위치 — 새 사진·메뉴는 네이버 플레이스만 쓴다 |
 | `PINMAP_VENUE_PHOTO_OWNERS` | – | 매장 사진을 자동으로 채울 테스트 계정(소유자 id, 쉼표 구분). 비면 아무도 자동 채우기·조회 시 자동 확인을 하지 않는다 |
 | `PINMAP_VENUE_PHOTO_ALLOW_ALL` | `false` | `1`이면 모든 계정에 자동 채우기를 연다(개발·테스트 전용) |
 | `PINMAP_PLACES_SEARCH_DAILY_CAP` | `300` | 구글 Places 검색(Text Search) 하루 상한(서버 전체). `0`이면 호출하지 않는다 |
