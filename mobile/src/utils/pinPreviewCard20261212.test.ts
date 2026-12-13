@@ -80,10 +80,13 @@ test('작은 카드의 글자는 낮·밤 모두 4.5:1 이상이다', () => {
 test('접힌 작은 카드에서는 다녀왔어요·길찾기 푸터를 밀어 숨긴다', () => {
   const sheet = read('components/PlacePreviewSheet.tsx');
   const home = read('screens/HomeScreen.tsx');
-  // 저장한 장소만 keepFooterCollapsed=false — 작은 카드 높이에서 푸터를 뺀다.
-  assert.match(home, /keepFooterCollapsed=\{!savedPreview\}/);
+  // 2026-12-13: 저장한 장소·지도 이름표 모두 접힌 상태에서는 푸터를 쓰지 않는다.
+  // (이름표 카드의 담기 버튼은 카드 안으로 옴 — `previewSheetLayout20261213.test.ts` 가 잠근다.)
+  assert.match(home, /keepFooterCollapsed=\{false\}/);
   assert.match(sheet, /const footerInCompact = Boolean\(footer\) && keepFooterCollapsed/);
-  assert.match(sheet, /const compactHeight = Math\.min\(availableHeight, \(headerHeight \|\| 76\) \+ \(footerInCompact \? footerHeight \|\| 64 : spacing\.sm\)\)/);
+  // 높이 계산은 `previewSheetSizing` 한 곳(모든 수치를 검사해 머리말 높이를 확보한다).
+  assert.match(sheet, /previewSheetSizing\(\{/);
+  assert.match(sheet, /const compactHeight = sizing\.compactHeight/);
   // 푸터는 마운트해 둔 채 아래로 밀어 화면 밖에 두고(펼 때 튀지 않게), 접힌 동안 접근성에서도 숨긴다.
   assert.match(sheet, /const footerRest = keepFooterCollapsed \? 0 : footerHeight \+ spacing\.sm/);
   assert.match(sheet, /outputRange: \[0, footerRest, footerHeight \+ spacing\.lg\]/);

@@ -73,6 +73,22 @@ test('앱 프라이버시 매니페스트에 UserDefaults(CA92.1)가 선언돼 �
   assert.match(config, /CA92\.1/);
 });
 
+test('공유 확장은 링크가 여러 개여도 게시물 하나를 골라 받는다(2026-12-13)', () => {
+  const swift = readFileSync(join(__dirname, 'ShareViewController.swift'), 'utf8');
+  // 예전에는 `webLinks.count == 1` 만 받아, 인스타가 같은 게시물을 URL·본문·og:url 로
+  // 여러 번 보내면 "게시물 링크를 하나씩 공유해 주세요"로 끝났다.
+  assert.doesNotMatch(swift, /webLinks\.count == 1/);
+  assert.match(swift, /Self\.pickLink\(links\)/);
+  // 추적 파라미터를 지워 같은 게시물을 하나로 본다.
+  assert.match(swift, /private static func canonicalKey\(_ url: URL\) -> String/);
+  assert.match(swift, /for prefix in \["www\.", "m\."\]/);
+  // 여럿이면 인스타·유튜브·지도 링크를 고른다.
+  assert.match(swift, /private static func pickLink\(_ links: \[URL\]\) -> URL\?/);
+  assert.match(swift, /"instagram\.com", "instagr\.am"/);
+  // 서버가 느릴 때(콜드 스타트) 6초에 끊기지 않게 여유를 둔다.
+  assert.match(swift, /timeoutInterval: 10/);
+});
+
 test('공유 확장은 폴더 선택·완료 화면 없이 바로 닫고 상단 알림만 띄운다(2026-12-07)', () => {
   const swift = readFileSync(join(__dirname, 'ShareViewController.swift'), 'utf8');
   // 폴더 선택 UI 와 전체 화면 완료 창이 사라졌다.

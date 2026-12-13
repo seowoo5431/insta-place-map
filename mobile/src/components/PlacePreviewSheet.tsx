@@ -6,6 +6,7 @@ import { radius, shadow, spacing } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { placeSheetSwipe } from '../utils/homeSheet';
+import { previewSheetSizing } from '../utils/previewSheetLayout';
 
 interface Props {
   availableHeight: number;
@@ -28,12 +29,15 @@ interface Props {
    * - `false`(저장한 장소): 작은 카드에는 사진·이름·주소·닫기만 두고, 다녀왔어요·길찾기는 펼쳤을 때만
    *   보여 준다. 푸터는 그대로 마운트해 두고 아래로 밀어 숨기므로 접고 펼 때 튀지 않는다.
    * - `true`(지도에서 찍은 지점): 담기 버튼이 유일한 행동이라 접힌 상태에서도 그대로 둔다.
+   *   다만 2026-12-13 부터 지도 이름표(저장 안 된 곳)의 담기·길찾기 버튼은 **작은 카드 안**으로
+   *   옮겼다. 그래서 이 값은 사실상 쓰지 않고, 켜 두더라도 접힌 시트가 버튼만 남지 않게
+   *   머리말 높이를 항상 확보한다(`previewSheetSizing`).
    */
   keepFooterCollapsed?: boolean;
 }
 
 export function PlacePreviewSheet({ availableHeight, expanded, closing, header, details, footer, onExpandedChange,
-  onCloseRequest, onDismissed, onHeightSettled, onSwipe, keepFooterCollapsed = true }: Props) {
+  onCloseRequest, onDismissed, onHeightSettled, onSwipe, keepFooterCollapsed = false }: Props) {
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const { animated } = useMotionSettings();
@@ -49,12 +53,22 @@ export function PlacePreviewSheet({ availableHeight, expanded, closing, header, 
   const scrollY = useRef(0);
   const reportedHeight = useRef(false);
   const footerInCompact = Boolean(footer) && keepFooterCollapsed;
-  const compactHeight = Math.min(availableHeight, (headerHeight || 76) + (footerInCompact ? footerHeight || 64 : spacing.sm));
+  // 2026-12-13: 시트 높이는 `previewSheetLayout.ts` 한 곳에서 계산한다.
+  // 측정값이 0·NaN 이거나 컨테이너가 비정상으로 작아도 **머리말(이름·사진)이 들어가는 높이**를
+  // 항상 확보해, 푸터(버튼)만 덩그러니 남는 화면이 나오지 않는다.
+  const sizing = previewSheetSizing({
+    availableHeight,
+    headerHeight,
+    footerHeight,
+    footerInCompact,
+    fallbackAvailableHeight: 480,
+  });
+  const compactHeight = sizing.compactHeight;
+  const fullHeight = sizing.fullHeight;
+  const travel = sizing.travel;
+  const hideProgress = sizing.hideProgress;
   // 접힌 동안 푸터를 아래로 밀어 숨긴다(마운트는 유지해 펼 때 바로 제자리에 온다).
   const footerHidden = Boolean(footer) && !keepFooterCollapsed && !expanded;
-  const fullHeight = Math.min(availableHeight, Math.max(availableHeight * 0.72, compactHeight + 88));
-  const travel = Math.max(1, fullHeight - compactHeight);
-  const hideProgress = 1 + (compactHeight + spacing.lg) / travel;
   const measured = headerHeight > 0 && (!footer || footerHeight > 0);
   const canExpand = Boolean(details);
 

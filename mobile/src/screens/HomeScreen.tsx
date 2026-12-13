@@ -1613,11 +1613,14 @@ function HomeScreenView({
 
       {/* 하단 시트: 3단계(min·peek·open). 드래그·탭·지도 빈 곳 탭으로 접고 편다. */}
       {hasPreview ? (
-        <PlacePreviewSheet key={previewId} availableHeight={mapHeight || Math.max(180, screenHeight - 76)}
+        <PlacePreviewSheet key={previewId}
+          availableHeight={mapHeight > 200 ? mapHeight : Math.max(320, screenHeight - 76)}
           expanded={previewExpanded} closing={previewClosing} onExpandedChange={setPlaceCardExpanded}
           onCloseRequest={requestPreviewClose} onDismissed={closePreview} onHeightSettled={setPreviewHeight}
           onSwipe={savedPreview && previewPager && previewPager.total > 1 ? swipePreview : undefined}
-          keepFooterCollapsed={!savedPreview}
+          // 2026-12-13: 접힌 시트에 푸터(버튼)만 남던 오류. 버튼은 작은 카드 안에 두고
+          // 푸터는 펼쳤을 때만 내려온다(그래서 헤더가 잘리거나 푸터만 떠 있을 수 없다).
+          keepFooterCollapsed={false}
           header={savedPreview && !previewExpanded ? (
             <CompactPreviewCard place={savedPreview} api={api} page={previewPager}
               onDetail={() => onSelectPlace(savedPreview)}
@@ -1626,6 +1629,9 @@ function HomeScreenView({
           ) : symbolPlace && symbol && !previewExpanded ? (
             <CompactSymbolCard place={symbolPlace} tap={symbol.tap} api={api}
               photoPath={symbol.result?.photo_path ?? null}
+              saving={symbolSaving} error={symbol?.saveError ?? null}
+              onSaveMap={() => void saveSymbol('map')} onSaveFolder={() => void saveSymbol('folder')}
+              onDirections={() => void openDirections(symbolPlace)}
               onExpand={() => setPlaceCardExpanded(true)}
               onClose={requestPreviewClose} />
           ) : (
@@ -2238,12 +2244,21 @@ function CompactPreviewCard({ place, api, page, onDetail, onExpand, onClose }: {
  * 서우 님: "핀 한 번 눌렀을 때 쏙핀처럼 사진이 뜨게". 저장 전 이름표를 눌러도 서버가 준
  * 매장 사진(1장)이 카드에 바로 뜨고, 본문을 누르면 펼쳐서 사진·메뉴를 본다.
  * 사진이 없으면 사진 줄 없이 이름·주소만 있는 지금까지의 모양 그대로 깔끔하게 둔다.
+ *
+ * 2026-12-13 오류 수정: 예전에는 담기·폴더·길찾기 버튼이 시트 **푸터**에 따로 있어서,
+ * 시트 높이 계산이 어긋나면 이름·사진 없이 **버튼만** 남았다. 이제 버튼은 이름·주소와
+ * 같은 카드 안에 들어간다 — 카드가 뜨면 버튼도 같이 뜨고, 카드가 없으면 버튼도 없다.
  */
-function CompactSymbolCard({ place, tap, api, photoPath, onExpand, onClose }: {
+function CompactSymbolCard({ place, tap, api, photoPath, saving, error, onSaveMap, onSaveFolder, onDirections, onExpand, onClose }: {
   place: NonNullable<MapSymbolResult['place']>;
   tap: MapSymbolTap;
   api: ApiClient;
   photoPath: string | null;
+  saving: boolean;
+  error: string | null;
+  onSaveMap: () => void;
+  onSaveFolder: () => void;
+  onDirections: () => void;
   onExpand: () => void;
   onClose: () => void;
 }) {
@@ -2290,6 +2305,35 @@ function CompactSymbolCard({ place, tap, api, photoPath, onExpand, onClose }: {
           </PressableScale>
         </View>
       </View>
+      {/* 담기 버튼은 이 카드 안에 있다 — 카드 없이 버튼만 뜨는 일이 없도록(2026-12-13). */}
+      <CompactSymbolActions saving={saving} error={error} onSaveMap={onSaveMap}
+        onSaveFolder={onSaveFolder} onDirections={onDirections} />
+    </View>
+  );
+}
+
+/** 이름표 카드 안의 담기·폴더·길찾기 버튼(2026-12-13 오류 수정으로 카드 안에 들어왔다). */
+function CompactSymbolActions({ saving, error, onSaveMap, onSaveFolder, onDirections }: {
+  saving: boolean; error: string | null;
+  onSaveMap: () => void; onSaveFolder: () => void; onDirections: () => void;
+}) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
+  return (
+    <View style={styles.compactActionBlock}>
+      <Button label="내 지도에 담기" icon="bookmark-outline" fullWidth loading={saving}
+        disabled={saving} onPress={onSaveMap} />
+      <View style={styles.symbolActions}>
+        <View style={styles.symbolAction}>
+          <Button label="폴더 골라 담기" icon="folder-outline" variant="secondary" size="sm" fullWidth
+            disabled={saving} onPress={onSaveFolder} />
+        </View>
+        <View style={styles.symbolAction}>
+          <Button label="길찾기" icon="navigate-outline" variant="ghost" size="sm" fullWidth
+            disabled={saving} onPress={onDirections} />
+        </View>
+      </View>
+      {error ? <Text style={styles.previewError} accessibilityLiveRegion="polite">{error}</Text> : null}
     </View>
   );
 }
@@ -2799,6 +2843,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   compactAddress: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
   compactPagerText: { ...typography.micro, color: colors.inkFaint, marginLeft: 'auto' },
   compactActions: { flexDirection: 'row', alignItems: 'center' },
+  // 이름표 카드 안의 버튼 묶음(2026-12-13).
+  compactActionBlock: { gap: spacing.xs, paddingTop: 2 },
   compactAction: { width: 36, minHeight: touchSize, alignItems: 'center', justifyContent: 'center' },
   // 좌우 스와이프 안내(‹ 3/12 ›). 카드를 넘겨도 같은 자리에서 몇 번째인지 보인다.
   previewPager: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 2 },

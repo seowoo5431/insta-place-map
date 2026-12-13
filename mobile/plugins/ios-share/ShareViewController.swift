@@ -60,7 +60,7 @@ final class ShareViewController: UIViewController {
       close()
       return
     }
-    var request = URLRequest(url: url, timeoutInterval: 6)
+    var request = URLRequest(url: url, timeoutInterval: 10)
     request.httpMethod = "POST"
     request.setValue("Bearer \(access.credential)", forHTTPHeaderField: "Authorization")
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -218,8 +218,13 @@ final class ShareViewController: UIViewController {
     if links.isEmpty, let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) {
       links = detector.matches(in: caption, range: NSRange(caption.startIndex..., in: caption)).compactMap(\.url)
     }
-    let webLinks = Set(links.filter { ["https", "http"].contains($0.scheme?.lowercased() ?? "") })
-    guard webLinks.count == 1, let link = webLinks.first, link.absoluteString.utf16.count <= 2000 else { return nil }
+    // 2026-12-13 서우 님: "인스타공유도 못받아먹어".
+    // 예전에는 공유 시트가 준 웹 링크가 **정확히 1개**가 아니면 실패했다. 그런데 인스타그램은
+    // 같은 게시물을 ① URL 첨부(`?igsh=…`) ② 본문 텍스트의 짧은 주소 ③ 웹페이지의 `og:url`
+    // 세 갈래로 함께 보내, 추적 파라미터만 달라도 2~3개로 세어져 "게시물 링크를 하나씩"으로 끝났다.
+    // 이제 추적 파라미터·`m.`·끝 슬래시를 지워 같은 게시물을 하나로 보고, 그래도 여럿이면
+    // 게시물·지도 링크를 고른다.
+    guard let link = Self.pickLink(links) else { return nil }
     let text = caption.replacingOccurrences(of: link.absoluteString, with: "").trimmingCharacters(in: .whitespacesAndNewlines)
     return SharedContent(
       url: link.absoluteString,
@@ -227,5 +232,44 @@ final class ShareViewController: UIViewController {
       idempotency_key: receipt,
       folder_id: nil
     )
+  }
+
+  /// 공유 시트가 준 링크 중 **하나를 고른다**(2026-12-13).
+  ///
+  /// - 같은 게시물로 보이는 링크(추적 쿼리·호스트 `m.`·끝 슬래시만 다름)는 하나로 친다.
+  /// - 그래도 여럿이면 인스타·유튜브·지도처럼 장소가 있을 만한 링크를 고른다.
+  /// - 서로 다른 링크뿐이면 nil(사용자에게 '하나씩 공유해 주세요'로 알린다).
+  private static func pickLink(_ links: [URL]) -> URL? {
+    let web = links.filter {
+      ["https", "http"].contains($0.scheme?.lowercased() ?? "") && $0.absoluteString.utf16.count <= 2000
+    }
+    guard !web.isEmpty else { return nil }
+    var seen = Set<String>()
+    var unique: [URL] = []
+    for link in web {
+      let key = canonicalKey(link)
+      if seen.insert(key).inserted { unique.append(link) }
+    }
+    if unique.count == 1 { return unique[0] }
+    let hosts = [
+      "instagram.com", "instagr.am", "youtube.com", "youtu.be", "tiktok.com",
+      "naver.me", "naver.com", "kakao.com", "kko.to", "goo.gl", "maps.app.goo.gl",
+    ]
+    let placeLink = unique.first { link in
+      let candidate = (link.host ?? "").lowercased() + link.path.lowercased()
+      return hosts.contains { candidate.contains($0) || link.absoluteString.lowercased().contains($0) }
+    }
+    return placeLink
+  }
+
+  /// 추적 파라미터·`www.`/`m.`·끝 슬래시만 다른 링크를 같은 게시물로 보기 위한 열쇠.
+  private static func canonicalKey(_ url: URL) -> String {
+    var host = (url.host ?? "").lowercased()
+    for prefix in ["www.", "m."] where host.hasPrefix(prefix) {
+      host = String(host.dropFirst(prefix.count))
+    }
+    var path = url.path
+    if path.count > 1, path.hasSuffix("/") { path = String(path.dropLast()) }
+    return host + path
   }
 }
