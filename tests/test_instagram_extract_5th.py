@@ -147,6 +147,40 @@ def test_same_store_with_inserted_word_in_brand():
     )
 
 
+def test_official_name_compares_against_caption_name_not_ai_name():
+    """AI·지도가 이름을 바꿔도 같은 주소의 공식명은 캡션 이름과 비교해 찾는다."""
+    caption = "📍또와순대국 5호점\n📍인천 중구 영종대로162번길 20\n📍09:00-21:00"
+    candidates = [
+        {"name": "참들뼈해장국 영종본점", "road_address": "인천 영종구 영종대로162번길 20",
+         "lat": 37.49, "lng": 126.49, "place_url": "http://place.map.kakao.com/1",
+         "address": "인천 영종구 운서동 3090"},
+        {"name": "또와돌솥밥순대국 5호점", "road_address": "인천 영종구 영종대로162번길 20",
+         "lat": 37.49, "lng": 126.49, "place_url": "http://place.map.kakao.com/1799845908",
+         "address": "인천 영종구 운서동 3090-1"},
+    ]
+
+    def searcher(query=None, limit=5, **_):
+        if query and "영종대로162번길 20" in query:
+            return {"items": candidates}
+        if query and "또와순대국" in query:
+            return {"items": [{"name": "영종또와 순대국 5호점", "road_address": "인천 영종구 영종대로162번길 20",
+                               "lat": 37.49, "lng": 126.49, "place_url": "http://place.map.kakao.com/1799845908",
+                               "address": "인천 영종구 운서동 3090-1", "ambiguous": True}]}
+        return {"items": []}
+
+    def fetch(_url: str, *, follow_redirects: bool = True) -> dict:
+        return {"ok": False, "meta": {}, "html": "", "reason": "thin_meta"}
+
+    def oembed(_url: str) -> dict:
+        return {"ok": True, "title": caption, "thumbnail_url": None}
+
+    result = extractor.extract_place(
+        url="https://www.instagram.com/reel/AAA/", text="", fetcher=fetch,
+        searcher=searcher, instagram_oembed_fetcher=oembed, allow_ai=False,
+    )
+    assert result["draft"]["name"] == "또와돌솥밥순대국 5호점"
+
+
 def test_other_brand_at_same_address_is_not_same_store():
     item = {"road_address": "대전 유성구 월드컵대로275번길 49", "lat": 36.3, "lng": 127.3}
     assert (

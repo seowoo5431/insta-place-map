@@ -3991,6 +3991,10 @@ def extract_place(
     # 이름 근거도 0.5로 낮춰 AI가 다시 읽게 한다(실서버 100건에서 AI 답이 표지에
     # 문혀 오답이 된 25건의 직접 원인).
     name_conf, weak_name = _name_strength(name, name_source, place_text)
+    # 지도 검색·AI가 이름을 바꾸기 전의 캡션 이름을 기억해 둔다. 의심 후보(숫자가 든
+    # `또와순대국 5호점`)는 AI를 막지 않으려고 `explicit_name`에서 빼지만, 같은 주소의
+    # 공식명을 고를 때는 캡션에 적힌 이 이름과 비교해야 한다.
+    caption_name_hint = name if name != "이름 미확인" else None
     if weak_name and explicit_source in {"marker", "bracket"}:
         explicit_name, explicit_source = None, None
 
@@ -4281,7 +4285,7 @@ def extract_place(
         # 같은 가게인지 비교할 때는 AI·지도가 바꿔 놓은 이름이 아니라 작성자가 캡션에 적은
         # 이름을 쓴다. `또와순대국 5호점`(캡션) → 지도 검색이 `영종또와 순대국 5호점`으로 바꾼
         # 뒤에도 같은 주소의 공식명(`또와돌솥밥순대국 5호점`)을 찾을 수 있어야 한다.
-        caption_name = explicit_name or name
+        caption_name = explicit_name or caption_name_hint or name
         official_place, official_others = place_from_address(
             address, searcher, place_text=place_text, name=caption_name,
             name_cited=_name_confirmed(caption_name, place_text, explicit_name),
