@@ -346,21 +346,90 @@ def _name_matches(saved: str, candidate: str) -> bool:
     예: 저장 "성심당" ↔ 네이버 "성심당 본점"(같은 도로명 주소). 서로 다른 가게 이름이
     한쪽의 앞부분일 뿐이면(`성심당` ↔ `성심당 시루케익 전문점`) 주소가 달라 후보에서 빠진다.
     """
+    return _name_score(saved, candidate) > 0
+
+
+# 상호 비교에서 흔한 꼬리말·머리말(지역·업종). 이 말만 남는다면 같은 가게로 본다.
+_GENERIC_WORDS = frozenset({
+    "본점", "지점", "분점", "직영점", "직영", "전문점", "별관", "본관", "신관", "호점", "점",
+    "식당", "분식", "제과", "제과점", "베이커리", "카페", "커피", "맛집", "숍",
+})
+_REGION_WORDS = (
+    "대전광역시", "서울특별시", "부산광역시", "대구광역시", "광주광역시", "인천광역시", "울산광역시",
+    "대전", "서울", "부산", "대구", "광주", "인천", "울산", "세종",
+)
+
+
+def _name_tokens(name: str) -> list[str]:
+    """상호를 낱말로 나누고 흔한 꼬리말·머리말을 지운 핵심 낱말.
+
+    `맛대맛 중리점` → [`맛대맛`], `대전 중리동 맛집 맛대맛` → [`맛대맛`],
+    `오토오아시스 대전중리점` → [`오토오아시스`, `중리`].
+    2글자 이하 낱말은 남기되, 판정에서는 "핵심 낱말"(3글자 이상)이 더 중요하다.
+    """
+    words = [
+        word for word in re.split(r"[\s&·,/\\+|_'\"()\[\]]+", unicodedata.normalize("NFKC", name or ""))
+        if word
+    ]
+    cleaned: list[str] = []
+    for word in words:
+        # 지점 표기·지역 이름이 한 낱말에 붙어 있는 경우(`대전중리점`)를 떼어 낸다.
+        word = word.removesuffix("점") if len(word) > 2 else word
+        for region in _REGION_WORDS:
+            if word.startswith(region) and len(word) > len(region):
+                word = word[len(region):]
+                break
+        if word.endswith(("동", "읍", "면", "리")) and len(word) <= 4:
+            continue
+        if word and word not in _GENERIC_WORDS:
+            cleaned.append(word)
+    return cleaned
+
+
+def _name_score(saved: str, candidate: str) -> int:
+    """두 상호가 같은 가게 이름인 정도: 4 같음, 3 꼬리말만 다름, 2 핵심 낱말이 같음, 0 다름.
+
+    네이버 이름은 매장주가 직접 쓴 소개말이 섞이기도 한다(실측: `대전 중리동 맛집 맛대맛`).
+    그래서 글자 그대로 비교하는 것 말고 **낱말 단위**로도 본다. 다만 남는 낱말이 다른 가게
+    이름이면(`성심당` ↔ `성심당 시루케익 전문점`) 같은 가게로 보지 않는다.
+    """
     if same_venue_name(saved, candidate):
-        return True
+        return 4
     a, b = _compact(saved), _compact(candidate)
-    if not a or not b or a == b:
-        return bool(a and a == b)
+    if not a or not b:
+        return 0
+    if a == b:
+        return 4
     short, long = (a, b) if len(a) <= len(b) else (b, a)
     # 남는 말이 "본점"·"대전역점"·"별관" 같은 지점 표기일 때만. "성심당 우동야"처럼 다른
     # 가게면 붙이지 않는다(같은 건물에 있는 다른 가게).
     rest = long[len(short):] if long.startswith(short) else ""
     if len(short) >= 2 and _BRANCH_REST.fullmatch(rest):
-        return True
+        return 3
     # 지점 표기를 지운 기본 상호가 같으면 같은 가게(`원조태평소국밥 본점` ↔ `원조태평소국밥별관`).
     # `전문점`·`우동야`처럼 업종·다른 메뉴 이름은 지우지 않으므로 다른 가게에 붙지 않는다.
     base_a, base_b = _strip_branch(a), _strip_branch(b)
-    return base_a == base_b and len(base_a) >= 3 and (base_a != a or base_b != b)
+    if base_a == base_b and len(base_a) >= 3 and (base_a != a or base_b != b):
+        return 4
+    # 낱말 단위: 한쪽 낱말이 모두 다른 쪽에 들어 있고, 남는 낱말이 2글자 이하이거나 흔한 말일 때.
+    tokens_a, tokens_b = _name_tokens(saved), _name_tokens(candidate)
+    if not tokens_a or not tokens_b:
+        return 0
+    short_tokens, long_tokens = (tokens_a, tokens_b) if len(a) <= len(b) else (tokens_b, tokens_a)
+    core = [token for token in short_tokens if len(_compact(token)) >= 3]
+    if not core:
+        return 0
+    other = _compact(" ".join(long_tokens))
+    if not all(_compact(token) in other for token in core):
+        return 0
+    leftover = [token for token in long_tokens if not any(_compact(token) in _compact(part) for part in short_tokens)]
+    if all(len(_compact(token)) <= 2 for token in leftover):
+        return 2
+    # 낱말 순서만 바뀐 같은 이름(`성심당 롯데백화점 대전점` ↔ `성심당롯데대전점 백화점`).
+    # 글자 짜임새가 완전히 같아야 하므로 짧은 이름에는 쓰지 않는다.
+    if len(a) >= 5 and sorted(a) == sorted(b):
+        return 2
+    return 0
 
 
 # 시·도 긴 이름 → 짧은 이름(주소 비교에서 같은 곳으로 접는다).
@@ -453,12 +522,20 @@ def find_place_id(place: dict[str, Any]) -> str | None:
 def _pick_from_query(
     query: str, saved_name: str, address: str, coordinates: tuple[float, float],
 ) -> tuple[str | None, str]:
-    """질의 한 번으로 (고른 네이버 id, 이유). 후보를 고르지 못하면 id는 `None`."""
-    candidates: list[tuple[dict[str, Any], bool, float | None]] = []
+    """질의 한 번으로 (고른 네이버 id, 이유). 후보를 고르지 못하면 id는 `None`.
+
+    같은 주소에 여러 후보가 있으면 **이름이 더 잘 맞는 쪽**을 고른다. 예전에는 이름이 조금만
+    맞아도 모두 후보로 두고 하나뿐일 때만 골라서, 큰 병원처럼 건물 안에 딸린 시설(`…신관`,
+    `…푸드코트점`)이 같이 검색되면 아무것도 고르지 못했다(2026-12-13 실측).
+    """
+    candidates: list[tuple[dict[str, Any], bool, float | None, int]] = []
     for candidate in search_candidates(query, coordinates):
         place_id = str(candidate.get("id") or "")
         display = candidate.get("name")
-        if not place_id.isdigit() or not isinstance(display, str) or not _name_matches(saved_name, display):
+        if not place_id.isdigit() or not isinstance(display, str):
+            continue
+        score = _name_score(saved_name, display)
+        if not score:
             continue
         cand_lat, cand_lng = _number(candidate.get("y")), _number(candidate.get("x"))
         has_coords = type(cand_lat) in {int, float} and type(cand_lng) in {int, float}
@@ -468,12 +545,28 @@ def _pick_from_query(
         if distance is not None and distance > _MATCH_RADIUS_M:
             continue
         same_address = bool(address) and _address_matches(address, _candidate_address(candidate))
-        candidates.append((candidate, same_address, distance))
+        candidates.append((candidate, same_address, distance, score))
 
     by_address = [item for item in candidates if item[1]]
-    if len(by_address) == 1:
-        return str(by_address[0][0]["id"]), "matched"
-    if len(by_address) > 1:
+    if by_address:
+        best = max(item[3] for item in by_address)
+        top = [item for item in by_address if item[3] == best]
+        # 같은 주소·같은 정도로 맞는 후보가 여럿이면(큰 병원 건물 안 시설) 이름이 저장한 이름과
+        # 가장 가까운 곳 → 짧은 곳 → 가까운 곳 순으로 고른다.
+        saved_compact = _compact(saved_name)
+
+        def rank(item: tuple[dict[str, Any], bool, float | None, int]) -> tuple[Any, ...]:
+            compact = _compact(str(item[0].get("name") or ""))
+            return (
+                compact != saved_compact,
+                max(0, len(compact) - len(saved_compact)),
+                item[2] is None,
+                item[2] if item[2] is not None else 0.0,
+            )
+
+        top.sort(key=rank)
+        if len(top) == 1 or rank(top[0]) < rank(top[1]):
+            return str(top[0][0]["id"]), "matched"
         return None, "ambiguous_match"
     # 저장한 주소가 도로명 주소면, 주소가 맞는 후보가 없을 때 다른 지점을 붙이지 않는다.
     # (같은 이름이 100m 안에 있다는 것만으로 고르면 옆 건물 다른 지점의 사진이 붙는다.)
