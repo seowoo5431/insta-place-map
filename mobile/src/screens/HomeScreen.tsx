@@ -2192,9 +2192,10 @@ function CompactPreviewCard({ place, api, page, onDetail, onExpand, onClose }: {
   const hours = useOpeningHours(api, place.is_sample ? null : place.id);
   const venue = useVenuePhotos(api, place.is_sample ? null : place.id);
   const shots = useMemo(
-    () => placeGalleryUris({ photos: place.photos, venueUrls: venue.urls, baseUrl: api.baseUrl,
-      photoWidth: PHOTO_LIST_WIDTH, venueWidth: COMPACT_PHOTO_WIDTH, limit: COMPACT_PHOTO_LIMIT }),
-    [api.baseUrl, place.photos, venue.urls],
+    () => placeGalleryUris({ photos: place.photos, venueUrls: venue.urls, venueThumbs: venue.thumbs,
+      baseUrl: api.baseUrl, photoWidth: PHOTO_LIST_WIDTH, venueWidth: COMPACT_PHOTO_WIDTH,
+      limit: COMPACT_PHOTO_LIMIT }),
+    [api.baseUrl, place.photos, venue.thumbs, venue.urls],
   );
   const opening = hours ? describeOpeningHours(hours) : null;
   const openingLabel = opening && opening.kind !== 'unknown' && opening.label ? opening.label : null;

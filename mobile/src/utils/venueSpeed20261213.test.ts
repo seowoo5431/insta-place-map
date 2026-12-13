@@ -124,9 +124,11 @@ test('저장 장소 목록이 로드되면 사진·메뉴·영업시간을 뒤�
 
   const warm = read('services/venueWarmup.ts');
   assert.match(warm, /Image\.prefetch\(uri, \{ cachePolicy: 'memory-disk' \}\)/);
-  assert.match(warm, /const PLACE_GAP_MS = 2400;/);
-  assert.match(warm, /const CONCURRENCY = 2;/);
+  // 2026-12-13: 한 곳씩 세 요청(2.4초 간격) 대신 **한 요청으로 여러 곳**(`venue-bundles`)을 받는다.
+  assert.match(warm, /prewarmVenueBundles\(api, batch\.map\(\(place\) => place\.id\)\)/);
+  assert.match(warm, /const BATCH_SIZE = 20;/);
   assert.match(warm, /RATE_LIMIT_PAUSE_MS/);
+  // 예전 서버(번들 경로 404)일 때만 한 곳씩 받는 길로 되돌아간다.
   assert.match(warm, /fetchVenuePhotos\(api, place\.id\)/);
   assert.match(warm, /fetchPlaceVenueMenu\(api, place\)/);
   assert.match(warm, /fetchOpeningHours\(api, place\.id\)/);

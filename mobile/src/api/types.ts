@@ -111,6 +111,8 @@ export interface VenuePhotoItem {
   url: string;
   width?: number;
   height?: number;
+  /** 카드·미리보기용 400px 썸네일(네이버). 있으면 작은 자리는 이 주소로 그린다(124KB → 70KB). */
+  thumb?: string;
 }
 
 /** 매장 사진 갤러리(최대 6장). 네이버 → 구글 순서로 서버가 고른다. */
@@ -235,6 +237,32 @@ export interface OpeningHours {
 
 export interface OpeningHoursResponse {
   opening_hours: OpeningHours | null;
+}
+
+/**
+ * 상세 한 번에 받는 가게 자료(2026-12-13 초스피드).
+ *
+ * 예전에는 사진·메뉴·영업시간을 세 요청으로 받아 요청마다 인증·장소 조회로 서버 DB를
+ * 왕복했다(히트인데도 0.9초). 이제 한 요청으로 받는다.
+ * `ready`가 false면 서버가 아직 세 구역을 다 받지 못한 것 — `pending`에 어느 구역인지 온다.
+ */
+export interface VenueBundle {
+  place_id: string;
+  venue_photos: VenuePhotos | null;
+  venue_menu: VenueMenu | null;
+  opening_hours: OpeningHours | null;
+  /** 카드 한 장용 서명 경로(`/venue-photos/{token}`). 없으면 null. */
+  photo_path: string | null;
+  attribution: VenuePhotoAttribution | null;
+  ready: boolean;
+  pending: string[];
+}
+
+/** 지도 선반입 응답: 한 요청에 여러 곳의 가게 자료. */
+export interface VenueBundlesResponse {
+  items: Record<string, VenueBundle>;
+  /** 아직 서버 캐시에 없어 백그라운드로 채우는 중인 장소 id. */
+  pending: string[];
 }
 
 /** 클릭 카운터가 세는 아웃바운드 링크 유형. */

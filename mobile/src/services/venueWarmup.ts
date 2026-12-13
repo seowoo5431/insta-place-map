@@ -3,16 +3,20 @@
  *
  * 서우 님: "핀이나 가게 클릭했을때 0.001초만에 볼 수 있게".
  * 예전에는 핀을 누른 뒤에야 `/venue-photos`·`/venue-menu`·`/opening-hours` 를 불러
- * 사진·메뉴가 1~4초 늦게 떴다. 이제 저장 장소 목록이 로드되면(또는 새 장소가 담기면)
- * 조용히 미리 받아 `services/venueInfoCache` 에 담고, 사진 상위 5장은 `Image.prefetch` 로
- * 디스크 캐시까지 데워 둔다. 그러면 핀을 누르는 순간 네트워크를 기다리지 않는다.
+ * 사진·메뉴가 1~4초 늦게 떴다. 이제
+ *
+ * 1. 목록이 로드되면 **한 요청**으로 여러 곳의 가게 자료를 미리 받아(`/api/places/venue-bundles`)
+ *    `services/venueInfoCache` 에 담고,
+ * 2. 사진 상위 5장은 `Image.prefetch` 로 디스크 캐시까지 데워 둔다.
+ *
+ * 그래서 핀을 누르는 순간 네트워크를 기다리지 않는다. 서버가 한 요청에 즉시 주는 곳은 캐시에
+ * 있는 곳이고, 아직 없는 곳은 서버가 응답 뒤 백그라운드로 6곳까지 채운다(`pending`). 남은 곳은
+ * 이 큐가 조금씩 다시 물어본다.
  *
  * 서버 예절:
- * - 네이버 플레이스 조회는 한 사람당 분당 30회(`venue_naver`)다. 한 장소를 2.4초 간격으로
- *   처리해 분당 25곳 아래로 묶고(동시 2곳), 한도(429)에 걸리면 1분 쉬었다가 한 번만 더 한다.
- * - 한 장소의 사진 응답 하나로 서버가 메뉴·영업시간까지 같이 받아 담으므로(가게 캐시),
- *   세 요청을 함께 보내도 네이버를 세 번 긁지 않는다.
- * - 이미 담아 둔 구역은 다시 부르지 않는다(사진·메뉴 7일, 영업시간 12시간).
+ * - 배치 한 번에 20곳(서버 상한 40곳), 배치 사이 1.2초 — 네이버를 긁는 것은 서버가 정한
+ *   한도(`venue_naver` 분당 30회)·6곳 상한 안에서만 일어난다.
+ * - 한도(429)에 걸리면 1분 쉬었다가 한 번만 더 한다.
  */
 
 import { Image } from 'expo-image';
@@ -21,7 +25,8 @@ import { ApiError, type ApiClient } from '../api/client';
 import type { Place } from '../api/types';
 import { venueGalleryUris } from '../utils/venuePhotoGallery';
 import {
-  fetchOpeningHours, fetchPlaceVenueMenu, fetchVenuePhotos, menuEligible, type VenuePhotoSet,
+  cachedVenuePhotos, fetchOpeningHours, fetchPlaceVenueMenu, fetchVenuePhotos, menuEligible,
+  prewarmVenueBundles, type VenuePhotoSet,
 } from './venueInfo';
 import { hasVenueInfo } from './venueInfoCache';
 
@@ -29,24 +34,24 @@ import { hasVenueInfo } from './venueInfoCache';
 const PREFETCH_PHOTO_WIDTH = 400;
 /** 미리 데워 둘 사진 장수(서버 최대 6장, 화면은 5장까지). */
 const PREFETCH_PHOTO_COUNT = 5;
-/** 한 장소를 시작하는 최소 간격(ms) — 분당 25곳. */
-const PLACE_GAP_MS = 2400;
-/** 동시에 처리할 장소 수. */
-const CONCURRENCY = 2;
-/** 한도에 걸렸을 때 쉬는 시간. */
-const RATE_LIMIT_PAUSE_MS = 60_000;
+/** 배치 한 번에 물어볼 장소 수. */
+const BATCH_SIZE = 20;
+/** 배치 사이 최소 간격(ms). */
+const BATCH_GAP_MS = 1200;
 /** 한 번에 큐에 넣는 최대 장소 수. */
 const MAX_QUEUE = 240;
-/** 한 장소를 다시 시도하는 최대 횟수(한도에 걸린 경우). */
-const MAX_ATTEMPTS = 2;
+/** 한도에 걸렸을 때 쉬는 시간. */
+const RATE_LIMIT_PAUSE_MS = 60_000;
+/** 한 장소를 다시 시도하는 최대 횟수(한도·아직 서버 캐시에 없음). */
+const MAX_ATTEMPTS = 3;
 
 const queue: Place[] = [];
 const queued = new Set<string>();
 const attempts = new Map<string, number>();
-let running = 0;
-let lastStartAt = 0;
+let lastBatchAt = 0;
 let pausedUntil = 0;
 let timer: ReturnType<typeof setTimeout> | null = null;
+let running = false;
 let activeApi: ApiClient | null = null;
 
 function isRateLimited(error: unknown): boolean {
@@ -70,7 +75,8 @@ async function prefetchPhotos(set: VenuePhotoSet, baseUrl: string): Promise<void
   }
 }
 
-async function warmPlace(api: ApiClient, place: Place): Promise<void> {
+/** 아직 서버 캐시에 없는 한 곳을 그 자리에서 받아 둔다(개별 요청 하나). */
+async function warmOne(api: ApiClient, place: Place): Promise<void> {
   const jobs: Promise<unknown>[] = [];
   if (!hasVenueInfo('photos', place.id)) {
     jobs.push(fetchVenuePhotos(api, place.id).then((set) => prefetchPhotos(set, api.baseUrl)));
@@ -83,46 +89,91 @@ async function warmPlace(api: ApiClient, place: Place): Promise<void> {
   }
   if (!jobs.length) return;
   const results = await Promise.allSettled(jobs);
-  const limited = results.some((result) => result.status === 'rejected' && isRateLimited(result.reason));
-  if (!limited) return;
-  // 한도에 걸렸다면 잠깐 쉬고, 이 장소는 한 번만 다시 줄 세운다.
-  pausedUntil = Date.now() + RATE_LIMIT_PAUSE_MS;
-  const tried = (attempts.get(place.id) ?? 0) + 1;
-  attempts.set(place.id, tried);
-  if (tried < MAX_ATTEMPTS && !queued.has(place.id) && queue.length < MAX_QUEUE) {
-    queue.push(place);
-    queued.add(place.id);
+  if (results.some((result) => result.status === 'rejected' && isRateLimited(result.reason))) {
+    throw new ApiError('rate limited', { status: 429, code: 'rate_limited' });
   }
 }
 
+/** 다음 배치를 처리한다. 큐가 비면 조용히 쉰다. */
 function pump(): void {
-  if (!activeApi || timer) return;
-  while (running < CONCURRENCY && queue.length) {
-    const now = Date.now();
-    const wait = Math.max(pausedUntil - now, lastStartAt + PLACE_GAP_MS - now, 0);
-    if (wait > 0) {
-      timer = setTimeout(() => {
-        timer = null;
-        pump();
-      }, wait);
+  if (!activeApi || timer || running) return;
+  const api = activeApi;
+  const batch: Place[] = [];
+  while (queue.length && batch.length < BATCH_SIZE) {
+    const place = queue.shift();
+    if (!place) break;
+    queued.delete(place.id);
+    if (alreadyWarm(place)) continue;
+    batch.push(place);
+  }
+  if (!batch.length) {
+    activeApi = queue.length ? activeApi : null;
+    return;
+  }
+  const now = Date.now();
+  const wait = Math.max(pausedUntil - now, lastBatchAt + BATCH_GAP_MS - now, 0);
+  if (wait > 0) {
+    // 배치를 아직 시작하지 않았으므로 큐 맨 앞으로 되돌린다.
+    queue.unshift(...batch);
+    for (const place of batch) queued.add(place.id);
+    timer = setTimeout(() => {
+      timer = null;
+      pump();
+    }, wait);
+    return;
+  }
+  running = true;
+  lastBatchAt = now;
+  void runBatch(api, batch).finally(() => {
+    running = false;
+    if (!queue.length) activeApi = null;
+    else pump();
+  });
+}
+
+async function runBatch(api: ApiClient, batch: Place[]): Promise<void> {
+  try {
+    const { warmed, pending } = await prewarmVenueBundles(api, batch.map((place) => place.id));
+    // 받아 온 곳의 사진은 기기 디스크 캐시까지 데운다.
+    for (const placeId of warmed) {
+      const set = cachedVenuePhotos(placeId);
+      if (set) void prefetchPhotos(set, api.baseUrl);
+    }
+    // 아직 덜 찬 곳(사진·메뉴·영업시간)은 조금씩 다시 물어본다. 서버가 채우는 중(`pending`)인 곳도
+    // 여기 들어와 다음 배치에서 한 번 더 확인한다.
+    for (const place of batch) {
+      if (alreadyWarm(place)) {
+        attempts.delete(place.id);
+        continue;
+      }
+      const tried = (attempts.get(place.id) ?? 0) + 1;
+      attempts.set(place.id, tried);
+      if (tried > MAX_ATTEMPTS || queued.has(place.id) || queue.length >= MAX_QUEUE) continue;
+      queue.push(place);
+      queued.add(place.id);
+    }
+  } catch (error) {
+    if (isRateLimited(error)) {
+      pausedUntil = Date.now() + RATE_LIMIT_PAUSE_MS;
+      // 한도에 걸린 배치는 잠시 뒤 한 번만 다시 줄 세운다.
+      for (const place of batch) {
+        const tried = (attempts.get(place.id) ?? 0) + 1;
+        attempts.set(place.id, tried);
+        if (tried > MAX_ATTEMPTS || queued.has(place.id) || queue.length >= MAX_QUEUE) continue;
+        queue.push(place);
+        queued.add(place.id);
+      }
       return;
     }
-    const place = queue.shift();
-    if (!place) return;
-    queued.delete(place.id);
-    attempts.delete(place.id);
-    if (alreadyWarm(place)) continue;
-    const api = activeApi;
-    lastStartAt = now;
-    running += 1;
-    void warmPlace(api, place).catch(() => undefined).finally(() => {
-      running -= 1;
-      pump();
-    });
-  }
-  if (!queue.length && !running) {
-    // 다 비었으면 다음 목록이 올 때까지 조용히 쉰다.
-    activeApi = null;
+    // 예전 서버(번들 경로 없음) 등 — 한 곳씩 받는 예전 길로 마저 데운다.
+    for (const place of batch) {
+      try {
+        await warmOne(api, place);
+        attempts.delete(place.id);
+      } catch (inner) {
+        if (isRateLimited(inner)) pausedUntil = Date.now() + RATE_LIMIT_PAUSE_MS;
+      }
+    }
   }
 }
 
@@ -147,9 +198,9 @@ export function resetVenueWarmup(): void {
   queue.length = 0;
   queued.clear();
   attempts.clear();
-  running = 0;
-  lastStartAt = 0;
+  lastBatchAt = 0;
   pausedUntil = 0;
+  running = false;
   activeApi = null;
   if (timer) clearTimeout(timer);
   timer = null;
@@ -157,5 +208,5 @@ export function resetVenueWarmup(): void {
 
 /** 테스트용: 지금 큐에 남은 장소 수. */
 export function venueWarmupPending(): number {
-  return queue.length + running;
+  return queue.length + (running ? 1 : 0);
 }

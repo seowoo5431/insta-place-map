@@ -27,6 +27,12 @@ export interface PlaceGalleryInput {
   photos?: PlacePhoto[] | null;
   /** 서버가 준 매장 사진 주소(네이버 절대 주소·구글 서명 경로). */
   venueUrls?: string[] | null;
+  /**
+   * `venueUrls`와 같은 순서의 **카드용 400px 썸네일**(2026-12-13).
+   * 네이버가 만들어 주는 작은 썸네일이 있으면 작은 카드는 이것을 쓴다(124KB → 70KB).
+   * 없는 자리는 원래 주소로 그린다.
+   */
+  venueThumbs?: string[] | null;
   baseUrl: string;
   /** 내 사진을 받을 폭(px). */
   photoWidth?: number;
@@ -37,7 +43,8 @@ export interface PlaceGalleryInput {
 
 /** 카드·갤러리에 그릴 사진 주소(중복 없이, 최대 `limit` 장). */
 export function placeGalleryUris({
-  photos, venueUrls, baseUrl, photoWidth = PHOTO_LIST_WIDTH, venueWidth = 400, limit = COMPACT_PHOTO_LIMIT,
+  photos, venueUrls, venueThumbs, baseUrl, photoWidth = PHOTO_LIST_WIDTH, venueWidth = 400,
+  limit = COMPACT_PHOTO_LIMIT,
 }: PlaceGalleryInput): string[] {
   const uris: string[] = [];
   const seen = new Set<string>();
@@ -49,6 +56,13 @@ export function placeGalleryUris({
   for (const photo of photos ?? []) {
     if (photo?.url) push(photoUri(baseUrl, photo, { width: photoWidth }));
   }
-  for (const uri of venueGalleryUris(venueUrls ?? [], baseUrl, venueWidth)) push(uri);
+  const urls = venueUrls ?? [];
+  const thumbs = venueThumbs ?? [];
+  urls.forEach((url, index) => {
+    // 작은 카드(400px 이하)는 서버가 준 작은 썸네일이 있으면 그것을 쓴다.
+    const preferred = venueWidth <= COMPACT_PHOTO_WIDTH && thumbs[index] ? thumbs[index] : url;
+    const uri = venueGalleryUris([preferred], baseUrl, venueWidth)[0];
+    if (uri) push(uri);
+  });
   return uris;
 }

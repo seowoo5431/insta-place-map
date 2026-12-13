@@ -89,6 +89,8 @@ import type {
   SocialLoginInput,
   UpdatePartyPayload,
   VenueMenu,
+  VenueBundle,
+  VenueBundlesResponse,
 } from './types';
 import { ERROR_COPY, friendlyErrorFor } from '../utils/userCopy';
 import { normalizeSearchText } from '../utils/placeSearch';
@@ -275,6 +277,10 @@ export interface ApiClient {
   getVenueMenu(id: string, options?: RequestOptions): Promise<{ venue_menu: VenueMenu | null }>;
   /** 오늘 영업 중/휴무·주간 영업시간. 정보가 없으면 `opening_hours: null`. */
   getOpeningHours(id: string, options?: RequestOptions): Promise<OpeningHoursResponse>;
+  /** 사진·메뉴·영업시간을 **한 요청**으로(2026-12-13 초스피드). `ready`가 false면 서버가 아직 채우는 중. */
+  getVenueBundle(id: string, options?: RequestOptions): Promise<VenueBundle>;
+  /** 지도에 보이는 핀 여러 곳의 가게 자료를 한 요청으로 미리 받아 둔다(최대 40곳, 서버가 6곳까지 채움). */
+  prewarmVenues(placeIds: string[], options?: RequestOptions): Promise<VenueBundlesResponse>;
   refreshPlaceSourcePhoto(id: string, options?: RequestOptions): Promise<{ source_photo_url: string | null }>;
   updatePlace(id: string, patch: PlacePatch, options?: RequestOptions): Promise<Place>;
   deletePlace(id: string, options?: RequestOptions): Promise<{ deleted: boolean; id: string }>;
@@ -671,6 +677,14 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     getOpeningHours: (id, opts) => request<OpeningHoursResponse>(
       `/api/places/${encodeURIComponent(id)}/opening-hours`, { signal: opts?.signal },
     ),
+    getVenueBundle: (id, opts) => request<VenueBundle>(
+      `/api/places/${encodeURIComponent(id)}/venue-bundle`, { signal: opts?.signal },
+    ),
+    prewarmVenues: (placeIds, opts) => request<VenueBundlesResponse>('/api/places/venue-bundles', {
+      method: 'POST',
+      body: { place_ids: placeIds.slice(0, 40) },
+      signal: opts?.signal,
+    }),
     refreshPlaceSourcePhoto: (id, opts) => request<{ source_photo_url: string | null }>(
       `/api/places/${encodeURIComponent(id)}/source-photo`, { method: 'POST', signal: opts?.signal },
     ),

@@ -12,7 +12,8 @@ import { cachedOpeningHours, fetchOpeningHours } from '../services/venueInfo';
 import { hydrateVenueInfo, subscribeVenueInfo } from '../services/venueInfoCache';
 import { PressableScale } from './PressableScale';
 
-type HoursApi = Pick<ApiClient, 'baseUrl' | 'getOpeningHours'>;
+// 영업시간은 이제 상세 묶음(`/venue-bundle`) 한 요청으로 함께 온다. 예전 서버면 개별 요청으로 되돌아간다.
+type HoursApi = Pick<ApiClient, 'baseUrl' | 'getOpeningHours' | 'getVenueBundle'>;
 
 /**
  * 영업시간도 사진·메뉴와 같은 캐시를 쓴다(2026-12-13).
