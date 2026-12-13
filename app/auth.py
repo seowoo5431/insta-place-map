@@ -20,6 +20,7 @@ import hashlib
 import hmac
 import json
 import os
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -917,6 +918,71 @@ class AuthContext:
         return {**self.user, "referral_reward_until": self.referral_reward_until}
 
 
+# --------------------------------------------------------------------------- #
+# 요청마다 한 번씩 계정을 DB에서 읽던 비용을 줄이는 짧은 메모리 캐시(2026-12-13)
+# --------------------------------------------------------------------------- #
+# 서버(싱가포르)와 DB(서울)가 멀어 계정 조회 한 번이 0.2초 안팎이다. 상세 화면은 사진·
+# 메뉴·영업시간을 세 번 부르고, 지도는 목록·프리페치를 여러 번 부르므로 같은 계정을
+# 요청마다 다시 읽는 비용이 화면 지연의 큰 부분이었다.
+#
+# 캐시는 **토큰 문자열 기준**으로 아주 짧게(기본 15초)만 둔다.
+# - 계정 삭제·이름 변경은 `invalidate_user_cache()`로 즉시 지운다(삭제 뒤 401 확인이 늦지 않게).
+# - 만료된 토큰은 `decode_access_token`이 먼저 거절하므로 캐시에 남은 값이 만료를 늘리지 않는다.
+# - `PINMAP_AUTH_CACHE_SECONDS=0`(테스트 기본)이면 캐시를 쓰지 않는다.
+AUTH_CACHE_SECONDS = 15.0
+_AUTH_CACHE_MAX = 4096
+_AUTH_CACHE: dict[str, tuple[float, dict[str, Any], str | None]] = {}
+_AUTH_CACHE_LOCK = threading.Lock()
+
+
+def _auth_cache_seconds() -> float:
+    raw = os.environ.get("PINMAP_AUTH_CACHE_SECONDS")
+    if raw is None or not raw.strip():
+        return AUTH_CACHE_SECONDS
+    try:
+        return max(0.0, float(raw))
+    except ValueError:
+        return AUTH_CACHE_SECONDS
+
+
+def _auth_cache_get(token: str) -> tuple[dict[str, Any], str | None] | None:
+    ttl = _auth_cache_seconds()
+    if ttl <= 0:
+        return None
+    with _AUTH_CACHE_LOCK:
+        item = _AUTH_CACHE.get(token)
+        if item is None:
+            return None
+        stored_at, user, referral_until = item
+        if time.monotonic() - stored_at > ttl:
+            _AUTH_CACHE.pop(token, None)
+            return None
+        return user, referral_until
+
+
+def _auth_cache_put(token: str, user: dict[str, Any], referral_until: str | None) -> None:
+    if _auth_cache_seconds() <= 0:
+        return
+    with _AUTH_CACHE_LOCK:
+        if len(_AUTH_CACHE) >= _AUTH_CACHE_MAX and token not in _AUTH_CACHE:
+            for name in list(_AUTH_CACHE)[: _AUTH_CACHE_MAX // 4]:
+                _AUTH_CACHE.pop(name, None)
+        _AUTH_CACHE[token] = (time.monotonic(), user, referral_until)
+
+
+def invalidate_user_cache(user_id: str | None = None) -> None:
+    """계정 정보를 바꾼 직후 캐시를 비운다(계정 삭제·이름 변경·차단).
+
+    `user_id`를 주면 그 계정의 토큰만 지우고, 없으면 전부 지운다.
+    """
+    with _AUTH_CACHE_LOCK:
+        if not user_id:
+            _AUTH_CACHE.clear()
+            return
+        for name in [name for name, item in _AUTH_CACHE.items() if item[1].get("id") == user_id]:
+            _AUTH_CACHE.pop(name, None)
+
+
 def authenticate(token: str | None) -> AuthContext:
     token = (token or "").strip()
     if not token:
@@ -924,7 +990,11 @@ def authenticate(token: str | None) -> AuthContext:
             raise AuthError("unauthorized", "로그인이 필요해요. 먼저 로그인해 주세요.")
         return AuthContext()
     claims = decode_access_token(token)
+    cached = _auth_cache_get(token)
+    if cached is not None and cached[0].get("id") == claims["sub"]:
+        return AuthContext(user=cached[0], referral_reward_until=cached[1])
     user, referral_until = db.get_user_with_referral(claims["sub"])
     if not user:
         raise AuthError("unauthorized", "계정을 찾을 수 없어요. 다시 로그인해 주세요.")
+    _auth_cache_put(token, user, referral_until)
     return AuthContext(user=user, referral_reward_until=referral_until)

@@ -122,6 +122,17 @@ def is_cached(place: dict[str, Any]) -> bool:
     return bool(cached and time.monotonic() - cached[0] < CACHE_TTL_SECONDS)
 
 
+def cached(place: dict[str, Any]) -> dict[str, Any] | None:
+    """제공처를 부르지 않고 **이미 받아 둔** 영업시간만 준다(지도 선반입·목록 묶음용).
+
+    값이 없는 가게는 `None` — 선반입이 Google 한도를 써 버리지 않게 한다.
+    """
+    cached = _CACHE.get(_cache_key(place))
+    if cached and time.monotonic() - cached[0] < CACHE_TTL_SECONDS:
+        return cached[1]
+    return None
+
+
 def lookup_hours(place: dict[str, Any], key: str) -> dict[str, Any] | None:
     """저장한 장소 → 영업시간. 확실한 한 지점이 아니면 `None`(앱은 배지를 숨긴다)."""
     name = (place.get("name") or "").strip()

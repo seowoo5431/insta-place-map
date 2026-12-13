@@ -485,6 +485,8 @@ def meta(ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, A
 # --------------------------------------------------------------------------- #
 def _login_result(user: dict[str, Any], **extra: Any) -> dict[str, Any]:
     """토큰 + 사용자. 초대 혜택·파티 참여 결과는 있을 때만 덧붙인다."""
+    # 로그인하면서 이름·플랜이 바뀌었을 수 있다. 이 계정 토큰의 인증 캐시를 비운다.
+    auth.invalidate_user_cache(user["id"])
     return {
         **auth.create_access_token(user["id"], provider=user["provider"]),
         "user": db.with_pass_benefits(user),
@@ -763,6 +765,8 @@ def delete_account(ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> d
     user = require_user(ctx)
     apple = _revoke_apple_before_delete(user)
     deleted = db.delete_user(user["id"])
+    # 삭제한 계정의 토큰이 인증 캐시(15초)에 남아 있지 않게 즉시 비운다(삭제 뒤 바로 401).
+    auth.invalidate_user_cache(user["id"])
     return {"deleted": True, "user_id": user["id"], **apple, **deleted}
 
 
@@ -1581,6 +1585,23 @@ def _naver_resolve_lock(key: str) -> threading.Lock:
         return lock
 
 
+def _venue_from_rows(keys: dict[str, str], rows: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """캐시 줄(사진·메뉴·영업시간) → 구역별 payload. **네이버가 담은 줄만** 쓴다.
+
+    예전 구글·다른 경로가 같은 키에 남아 있어도 무시한다(2026-12-13 네이버 전용 결정).
+    """
+    found: dict[str, dict[str, Any]] = {}
+    for section, key in keys.items():
+        row = rows.get(key)
+        if not row or row.get("source") != "naver" or not row.get("payload"):
+            continue
+        try:
+            found[section] = json.loads(row["payload"])
+        except ValueError:
+            continue
+    return found
+
+
 def _naver_venue(place: dict[str, Any], owner_id: str | None = None) -> dict[str, dict[str, Any]] | None:
     """저장한 가게의 네이버 플레이스 자료(사진·메뉴·영업시간). 캐시에 있으면 제공처를 부르지 않는다.
 
@@ -1596,17 +1617,7 @@ def _naver_venue(place: dict[str, Any], owner_id: str | None = None) -> dict[str
         rows = db.venue_cache_get_many({
             key: db.VENUE_CACHE_TTL_SECONDS[section] for section, key in keys.items()
         })
-        found: dict[str, dict[str, Any]] = {}
-        for section, key in keys.items():
-            row = rows.get(key)
-            # 네이버가 담은 줄만 쓴다(예전 구글·다른 경로가 같은 키에 남아 있어도 무시).
-            if not row or row.get("source") != "naver" or not row.get("payload"):
-                continue
-            try:
-                found[section] = json.loads(row["payload"])
-            except ValueError:
-                continue
-        return found
+        return _venue_from_rows(keys, rows)
 
     cached = fresh()
     if len(cached) == len(keys):
@@ -1710,13 +1721,190 @@ def _schedule_naver_prefetch(
         background.add_task(_prefetch_naver_venues, targets, owner_id)
 
 
+# --------------------------------------------------------------------------- #
+# 상세 묶음(사진·메뉴·영업시간)과 지도 선반입 (2026-12-13 초스피드)
+# --------------------------------------------------------------------------- #
+# 상세 화면은 사진·메뉴·영업시간을 세 요청으로 부른다. 요청마다 인증·장소 조회가 DB 왕복
+# (서울)을 타서 히트인데도 0.9초 안팎이 걸렸다. 한 번에 돌려주는 `venue-bundle`을 두고,
+# 지도는 핀을 누르기 전에 **한 요청**으로 여러 곳을 미리 받아 둔다(`venue-bundles`).
+#
+# 장소 행도 잠깐(기본 45초) 메모리에 담는다. 이름·주소를 고치면 즉시 지운다.
+_PLACE_MEMO_SECONDS = 45.0
+_PLACE_MEMO_MAX = 2048
+_PLACE_MEMO: dict[tuple[str, str | None], tuple[float, dict[str, Any]]] = {}
+_PLACE_MEMO_LOCK = threading.Lock()
+
+
+def _place_memo_seconds() -> float:
+    raw = os.environ.get("PINMAP_PLACE_MEMO_SECONDS")
+    if raw is None or not raw.strip():
+        return _PLACE_MEMO_SECONDS
+    try:
+        return max(0.0, float(raw))
+    except ValueError:
+        return _PLACE_MEMO_SECONDS
+
+
+def _place_memo_get(place_id: str, owner_id: str | None) -> dict[str, Any] | None:
+    if _place_memo_seconds() <= 0:
+        return None
+    with _PLACE_MEMO_LOCK:
+        item = _PLACE_MEMO.get((place_id, owner_id))
+        if item is None:
+            return None
+        stored_at, place = item
+        if time.monotonic() - stored_at > _place_memo_seconds():
+            _PLACE_MEMO.pop((place_id, owner_id), None)
+            return None
+        return place
+
+
+def _place_memo_put(place: dict[str, Any], owner_id: str | None) -> None:
+    if _place_memo_seconds() <= 0 or not place.get("id"):
+        return
+    with _PLACE_MEMO_LOCK:
+        if len(_PLACE_MEMO) >= _PLACE_MEMO_MAX and (place["id"], owner_id) not in _PLACE_MEMO:
+            for name in list(_PLACE_MEMO)[: _PLACE_MEMO_MAX // 4]:
+                _PLACE_MEMO.pop(name, None)
+        _PLACE_MEMO[(place["id"], owner_id)] = (time.monotonic(), place)
+
+
+def forget_place_memo(place_id: str | None = None) -> None:
+    """장소를 고치거나 지웠을 때 메모리에 담은 행을 버린다(다른 계정 행 포함)."""
+    with _PLACE_MEMO_LOCK:
+        if not place_id:
+            _PLACE_MEMO.clear()
+            return
+        for name in [name for name in _PLACE_MEMO if name[0] == place_id]:
+            _PLACE_MEMO.pop(name, None)
+
+
+def _place_for(ctx_owner: str | None, place_id: str) -> dict[str, Any] | None:
+    """상세·묶음용 장소 조회. 45초 메모리 캐시를 먼저 본다(수정·삭제 시 즉시 비운다)."""
+    cached = _place_memo_get(place_id, ctx_owner)
+    if cached is not None:
+        return cached
+    place = db.get_place(place_id, owner_id=ctx_owner)
+    if place:
+        _place_memo_put(place, ctx_owner)
+    return place
+
+
+def _hours_view(
+    place: dict[str, Any],
+    venue: dict[str, dict[str, Any]],
+    owner_id: str | None,
+    *,
+    allow_google: bool,
+) -> dict[str, Any] | None:
+    """영업시간: 네이버(브레이크타임·라스트오더) → Google Places(6시간 캐시).
+
+    `allow_google=False`(선반입·목록)면 제공처를 부르지 않고 **이미 받아 둔 값**만 준다.
+    한도에 걸린 경우에는 묶음 전체를 실패시키지 않고 영업시간만 비운다.
+    """
+    naver_hours = naver_place.opening_hours(venue.get("hours"), fetched_at=db.timestamp())
+    if naver_hours:
+        return naver_hours
+    key = venue_hours.lookup_key()
+    if not key:
+        return None
+    if not allow_google:
+        return venue_hours.cached(place)
+    try:
+        # 6시간 캐시에 있는 장소는 제공처를 부르지 않으므로 한도에 세지 않는다.
+        if not venue_hours.is_cached(place):
+            _rate_limit("venue_hours", default_limit=30, owner_id=owner_id)
+    except HTTPException:
+        return venue_hours.cached(place)
+    return venue_hours.lookup_hours(place, key)
+
+
+_VENUE_SECTION_ORDER = ("photos", "menus", "hours")
+
+
+def _bundle_from(place: dict[str, Any], venue: dict[str, dict[str, Any]], owner_id: str | None, *, allow_google: bool) -> dict[str, Any]:
+    """가게 자료 구역들 → 상세 화면이 한 번에 쓰는 묶음.
+
+    `ready`는 세 구역을 **모두 받아 두었는지**(더 기다릴 필요가 없는지)다. 앱은 `ready=false`면
+    선반입 응답을 기다리거나 한 번 더 물어본다.
+    """
+    photos_payload = venue.get("photos") or {}
+    photo_path, provider_id = _photo_path_from(photos_payload)
+    menu = _menu_view(venue.get("menus") or {}) if naver_place.can_lookup(place) else None
+    bundle = {
+        "place_id": place.get("id"),
+        "venue_photos": _photos_view(photos_payload),
+        "venue_menu": menu,
+        "opening_hours": _hours_view(place, venue, owner_id, allow_google=allow_google),
+        "photo_path": photo_path,
+        "attribution": _venue_photo_attribution(provider_id) if photo_path else None,
+    }
+    bundle["ready"] = all(section in venue for section in db.VENUE_CACHE_SECTIONS)
+    bundle["pending"] = [section for section in db.VENUE_CACHE_SECTIONS if section not in venue]
+    return bundle
+
+
+def _venue_bundle(place: dict[str, Any], owner_id: str | None) -> dict[str, Any]:
+    """가게 한 곳의 사진·메뉴·영업시간을 **한 번에** 준다(캐시가 없으면 네이버 1회)."""
+    venue = _naver_venue(place, owner_id) or {}
+    return _bundle_from(place, venue, owner_id, allow_google=True)
+
+
+# 지도 선반입: 한 요청에 담을 수 있는 곳·그 요청이 미리 데울 곳·쓸 수 있는 시간(초).
+_VENUE_BUNDLE_MAX = 40
+_VENUE_BUNDLE_WARM_PER_REQUEST = 6
+_VENUE_BUNDLE_WARM_SECONDS = 6.0
+
+
+def _warm_venue_bundles(place_ids: list[str], owner_id: str | None) -> None:
+    """응답이 나간 뒤 캐시에 없는 가게 몇 곳을 미리 받아 둔다(지도 선반입).
+
+    선반입 한 번이 쓸 연결을 **하나**로 묶고 끝나면 반납한다(직전 503 교훈 — 풀 누수 금지).
+    네이버가 막혔거나 한도에 걸리면 조용히 멈춘다.
+    """
+    if not place_ids or not naver_place.enabled():
+        return
+    deadline = time.monotonic() + _VENUE_BUNDLE_WARM_SECONDS
+    with db.request_scope():
+        for place_id in place_ids:
+            if time.monotonic() >= deadline or naver_place.blocked():
+                return
+            try:
+                place = db.get_place(place_id, owner_id=owner_id)
+                if not place or not naver_place.can_lookup(place):
+                    continue
+                _naver_venue(place, owner_id)
+            except Exception:  # noqa: BLE001 - 백그라운드 작업은 응답에 영향을 주지 않는다
+                LOGGER.warning("venue_bundle_warm_failed")
+                return
+
+
+def _cached_venue_rows(places: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """여러 가게의 세 구역을 **한 번의 질의**로 읽는다(키: 장소 id)."""
+    keys: dict[str, int] = {}
+    per_place: dict[str, dict[str, str]] = {}
+    for place in places:
+        section_keys = {}
+        for section in db.VENUE_CACHE_SECTIONS:
+            key = db.venue_cache_key(place, section)
+            section_keys[section] = key
+            keys[key] = db.VENUE_CACHE_TTL_SECONDS[section]
+        per_place[str(place.get("id"))] = section_keys
+    rows = db.venue_cache_get_many(keys)
+    return {place_id: _venue_from_rows(section_keys, rows) for place_id, section_keys in per_place.items()}
+
+
 def _naver_photo(place: dict[str, Any], owner_id: str | None = None) -> tuple[str | None, str | None]:
     """네이버 사진 1장을 예전 `/venue-photo` 경로로. (사진 경로, `naver-{id}`). 없으면 `(None, None)`."""
-    photos = (_naver_venue(place, owner_id) or {}).get("photos") or {}
-    place_id = photos.get("place_id")
-    if not photos.get("items") or not isinstance(place_id, str) or not place_id.isdigit():
+    return _photo_path_from((_naver_venue(place, owner_id) or {}).get("photos") or {})
+
+
+def _photo_path_from(photos: dict[str, Any]) -> tuple[str | None, str | None]:
+    """사진 구역(payload) → (서명 경로, `naver-{id}`). 사진이 없으면 `(None, None)`."""
+    naver_id = photos.get("place_id")
+    if not photos.get("items") or not isinstance(naver_id, str) or not naver_id.isdigit():
         return None, None
-    provider_id = f"naver-{place_id}"
+    provider_id = f"naver-{naver_id}"
     return venue_photos.photo_path(provider_id), provider_id
 
 
@@ -1744,21 +1932,25 @@ def _naver_photo_url(naver_id: str) -> str | None:
     return None
 
 
-def _venue_photos(place: dict[str, Any], owner_id: str | None = None) -> dict[str, Any] | None:
-    """사진 여러 장(최대 6). **네이버 플레이스 사진만** 쓴다(2026-12-13 서우 님 결정).
+def _photos_view(photos: dict[str, Any]) -> dict[str, Any] | None:
+    """사진 구역(payload) → 앱이 그리는 갤러리(최대 6장). 사진이 없으면 `None`.
 
-    네이버에 사진이 없으면 `None` — 예전처럼 Google Places 사진으로 넘어가지 않는다.
-    앱은 `venue_photos: null`을 받으면 사진 자리를 비운다(응답 스키마는 그대로).
+    **네이버 플레이스 사진만** 쓴다(2026-12-13 서우 님 결정). 사진이 없으면 `None` — 앱은
+    사진 자리를 비운다(응답 스키마는 그대로).
     """
-    photos = (_naver_venue(place, owner_id) or {}).get("photos") or {}
     items = [item for item in photos.get("items") or [] if isinstance(item, dict) and item.get("url")]
     if not items:
         return None
+    cards: list[dict[str, Any]] = []
+    for item in items:
+        card = {key: item[key] for key in ("url", "width", "height") if item.get(key) is not None}
+        # 카드·미리보기는 400px 썸네일로 받는다(124KB → 70KB). 갤러리는 원래 url 그대로.
+        thumb = naver_place.thumbnail_sized(item["url"], 400)
+        if thumb and thumb != item["url"]:
+            card["thumb"] = thumb
+        cards.append(card)
     return {
-        "photos": [
-            {key: item[key] for key in ("url", "width", "height") if item.get(key) is not None}
-            for item in items
-        ],
+        "photos": cards,
         "total": photos.get("total"),
         "source": "naver_place",
         "attribution": {
@@ -1767,6 +1959,11 @@ def _venue_photos(place: dict[str, Any], owner_id: str | None = None) -> dict[st
             "photo_uri": photos.get("source_url"),
         },
     }
+
+
+def _venue_photos(place: dict[str, Any], owner_id: str | None = None) -> dict[str, Any] | None:
+    """사진 여러 장(최대 6). **네이버 플레이스 사진만** 쓴다(2026-12-13 서우 님 결정)."""
+    return _photos_view((_naver_venue(place, owner_id) or {}).get("photos") or {})
 
 
 def _venue_photo_lookup(place: dict[str, Any], owner_id: str | None = None) -> tuple[str | None, str | None]:
@@ -1809,7 +2006,7 @@ def get_venue_photo(
     **네이버 플레이스 사진만** 준다(2026-12-13 서우 님 결정). 네이버에 사진이 없는 장소는
     `photo_path`·`attribution` 모두 `None` — 앱은 사진 자리를 비운다.
     """
-    place = db.get_place(place_id, owner_id=ctx.owner_id)
+    place = _place_for(ctx.owner_id, place_id)
     if not place:
         raise api_error(404, "not_found", "저장된 장소를 찾을 수 없습니다.")
     response.headers["Cache-Control"] = "private, no-store"
@@ -1822,7 +2019,7 @@ def get_venue_photos(
     place_id: str, ctx: Annotated[auth.AuthContext, Depends(auth_context)], response: Response,
 ) -> dict[str, Any]:
     """상세 사진 갤러리(최대 6장). **네이버 플레이스만** — 없으면 `null`(앱은 사진 자리를 비운다)."""
-    place = db.get_place(place_id, owner_id=ctx.owner_id)
+    place = _place_for(ctx.owner_id, place_id)
     if not place:
         raise api_error(404, "not_found", "저장된 장소를 찾을 수 없습니다.")
     response.headers["Cache-Control"] = "private, no-store"
@@ -1838,7 +2035,11 @@ def _live_venue_menu(place: dict[str, Any], owner_id: str | None = None) -> dict
     """
     if not naver_place.can_lookup(place):
         return None
-    menus = (_naver_venue(place, owner_id) or {}).get("menus") or {}
+    return _menu_view((_naver_venue(place, owner_id) or {}).get("menus") or {})
+
+
+def _menu_view(menus: dict[str, Any]) -> dict[str, Any] | None:
+    """메뉴 구역(payload) → 앱이 그리는 메뉴. 가격 있는 항목이 없으면 `None`."""
     items = [item for item in menus.get("items") or [] if isinstance(item, dict) and item.get("price")]
     if not items:
         return None
@@ -1855,11 +2056,68 @@ def _live_venue_menu(place: dict[str, Any], owner_id: str | None = None) -> dict
     }
 
 
+@app.get("/api/places/{place_id}/venue-bundle")
+def get_venue_bundle(
+    place_id: str, ctx: Annotated[auth.AuthContext, Depends(auth_context)], response: Response,
+) -> dict[str, Any]:
+    """상세 화면이 쓰는 사진·메뉴·영업시간을 **한 요청**에 준다(2026-12-13 초스피드).
+
+    예전에는 앱이 세 요청을 동시에 보내고, 요청마다 인증·장소 조회가 원격 DB 왕복을 탔다
+    (히트인데도 0.9초). 이제 한 번에 돌려주고, 캐시에 없을 때만 네이버를 한 번 부른다.
+    응답 모양은 기존 세 엔드포인트의 필드 이름을 그대로 담는다(사진 `venue_photos`,
+    메뉴 `venue_menu`, 영업시간 `opening_hours`, 카드 사진 `photo_path`).
+    """
+    place = _place_for(ctx.owner_id, place_id)
+    if not place:
+        raise api_error(404, "not_found", "저장된 장소를 찾을 수 없습니다.")
+    response.headers["Cache-Control"] = "private, no-store"
+    return _venue_bundle(place, ctx.owner_id)
+
+
+class VenueBundleRequest(PlaceIdsRequest):
+    """지도 선반입 요청. `PlaceIdsRequest`와 같고 최대 60곳(서버는 40곳까지만 처리)."""
+
+
+@app.post("/api/places/venue-bundles")
+def venue_bundles(
+    payload: VenueBundleRequest,
+    ctx: Annotated[auth.AuthContext, Depends(auth_context)],
+    response: Response,
+    background: BackgroundTasks,
+) -> dict[str, Any]:
+    """지도에 보이는 저장 장소들의 사진·메뉴·영업시간을 **한 요청**으로 준다.
+
+    - 이미 받아 둔 곳은 바로 돌려준다(장소·캐시를 각각 한 번의 질의로 읽는다).
+    - 아직 없는 곳은 `pending`에 넣고, 응답이 나간 뒤 백그라운드에서 몇 곳만 미리 받아 둔다
+      (요청 하나가 네이버를 여럿 긁지 않게 6곳·6초 상한, `venue_naver` 한도·차단 상태를 그대로 따른다).
+    - 제공처(Google)를 부르지 않는다 — 영업시간은 이미 받아 둔 값만 준다.
+    """
+    response.headers["Cache-Control"] = "private, no-store"
+    ids = list(dict.fromkeys(place_id for place_id in payload.place_ids if place_id))[:_VENUE_BUNDLE_MAX]
+    if not ids:
+        return {"items": {}, "pending": []}
+    places = db.get_places(ids, owner_id=ctx.owner_id)
+    rows_by_place = _cached_venue_rows(list(places.values()))
+    items: dict[str, Any] = {}
+    pending: list[str] = []
+    for place_id in ids:
+        place = places.get(place_id)
+        if place is None:
+            continue
+        venue = rows_by_place.get(place_id) or {}
+        items[place_id] = _bundle_from(place, venue, ctx.owner_id, allow_google=False)
+        if not items[place_id]["ready"] and naver_place.can_lookup(place):
+            pending.append(place_id)
+    if pending and naver_place.enabled() and not naver_place.blocked():
+        background.add_task(_warm_venue_bundles, pending[:_VENUE_BUNDLE_WARM_PER_REQUEST], ctx.owner_id)
+    return {"items": items, "pending": pending}
+
+
 @app.get("/api/places/{place_id}/venue-menu")
 def get_venue_menu(
     place_id: str, ctx: Annotated[auth.AuthContext, Depends(auth_context)], response: Response,
 ) -> dict[str, Any]:
-    place = db.get_place(place_id, owner_id=ctx.owner_id)
+    place = _place_for(ctx.owner_id, place_id)
     if not place:
         raise api_error(404, "not_found", "저장된 장소를 찾을 수 없습니다.")
     response.headers["Cache-Control"] = "private, no-store"
@@ -1876,7 +2134,7 @@ def get_opening_hours(
     사진과 같이 오프라인 모드면 `opening_hours: null` — 앱은 배지를 그리지 않는다.
     결과는 6시간 캐시해 상세 화면을 다시 열어도 제공처를 반복 호출하지 않는다.
     """
-    place = db.get_place(place_id, owner_id=ctx.owner_id)
+    place = _place_for(ctx.owner_id, place_id)
     if not place:
         raise api_error(404, "not_found", "저장된 장소를 찾을 수 없습니다.")
     response.headers["Cache-Control"] = "private, no-store"
@@ -1990,6 +2248,8 @@ def patch_place(
     updated = db.update_place(place_id, changes, owner_id=ctx.owner_id)
     if not updated:
         raise api_error(404, "not_found", "저장된 장소를 찾을 수 없습니다.")
+    # 이름·주소·좌표가 바뀌면 네이버 조회 결과도 달라진다. 메모리에 담은 행을 바로 버린다.
+    forget_place_memo(place_id)
     return place_view(updated)
 
 
@@ -2222,6 +2482,7 @@ def delete_place_photo(
 def delete_place(place_id: str, ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, Any]:
     if not db.delete_place(place_id, owner_id=ctx.owner_id):
         raise api_error(404, "not_found", "저장된 장소를 찾을 수 없습니다.")
+    forget_place_memo(place_id)
     return {"deleted": True, "id": place_id}
 
 
@@ -2237,6 +2498,8 @@ def batch_delete_places(
             deleted.append(place_id)
         else:
             missing.append(place_id)
+    for place_id in deleted:
+        forget_place_memo(place_id)
     return {"deleted": deleted, "missing": missing, "count": len(deleted)}
 
 

@@ -2778,6 +2778,32 @@ def get_place(place_id: str, owner_id: str | None = None) -> dict[str, Any] | No
     return _row_to_place(row) if row else None
 
 
+def get_places(place_ids: Iterable[str], owner_id: str | None = None) -> dict[str, dict[str, Any]]:
+    """여러 장소를 **한 번의 질의**로 읽는다({장소 id: 장소}). 없는 id·다른 사람 장소는 빠진다.
+
+    지도 선반입은 핀 여러 곳을 한 요청으로 처리한다. 장소마다 `get_place`를 부르면 원격
+    DB(서울) 왕복이 핀 수만큼 붙어, 20곳이면 4초가 넘었다.
+    """
+    ids = list(dict.fromkeys(pid for pid in place_ids if pid))
+    if not ids:
+        return {}
+    owner_clause, owner_params = _owner_where(owner_id)
+    found: dict[str, dict[str, Any]] = {}
+    # SQLite·Postgres 모두 파라미터 상한이 있어 200개씩 나눠 읽는다.
+    for start in range(0, len(ids), 200):
+        chunk = ids[start:start + 200]
+        placeholders = ", ".join("?" for _ in chunk)
+        with get_conn() as conn:
+            rows = conn.execute(
+                f"SELECT * FROM places WHERE id IN ({placeholders}) AND {owner_clause}",
+                [*chunk, *owner_params],
+            ).fetchall()
+        for row in rows:
+            place = _row_to_place(row)
+            found[place["id"]] = place
+    return found
+
+
 def create_place(data: dict[str, Any], owner_id: str | None = None) -> dict[str, Any]:
     payload = {**data, "owner_id": owner_id}
     with get_conn() as conn:

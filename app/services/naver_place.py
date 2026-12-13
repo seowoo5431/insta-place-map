@@ -23,6 +23,7 @@ import json
 import logging
 import os
 import re
+import threading
 import time
 import unicodedata
 from datetime import date
@@ -46,6 +47,10 @@ RETRY_ATTEMPTS = 2  # 첫 시도 + 1회. 429는 `http_retry` 정책대로 다시
 BLOCK_COOLDOWN_SECONDS = 10 * 60
 PHOTO_LIMIT = 6
 THUMBNAIL_URL = "https://search.pstatic.net/common/?src={src}&type=f640_480"
+# 네이버 이미지 서버가 실제로 만들어 주는 썸네일 종류(2026-12-13 실측). 그 밖의 값(f400_320·
+# f200_160·w400 등)은 404다. 작은 카드는 작은 것을 받아 바이트를 줄인다.
+THUMB_TYPES = ((120, "f120_120"), (180, "f180_180"), (320, "f320_240"), (400, "f400_300"), (10**9, "f640_480"))
+CARD_THUMB_TYPE = "f400_300"
 IMAGE_MAX_WIDTH = 1200
 IMAGE_CACHE_TTL_SECONDS = 24 * 60 * 60
 IMAGE_CACHE_MAX_ITEMS = 48
@@ -78,6 +83,43 @@ _blocked_until = 0.0
 _last_reason = "disabled"
 _image_cache: dict[tuple[str, int], tuple[float, bytes, str]] = {}
 _image_cache_bytes = 0
+_keepalive_lock = threading.Lock()
+_keepalive_client: Any = None
+
+
+def _client() -> Any | None:
+    """네이버로 나가는 요청의 연결을 재사용하는 `httpx.Client`(없으면 `None`).
+
+    예전에는 요청마다 `httpx.get`으로 새 TLS 연결을 맺었다. 검색 → 상세 두 번이면 왕복마다
+    핸드셰이크가 붙어 cold 진입이 3초를 넘겼다. 연결을 60초 재사용해 그 비용을 없앤다.
+    `NAVER_PLACE_KEEPALIVE=0`이면 예전처럼 요청마다 새 연결(문제 생길 때 바로 되돌리는 스위치).
+    """
+    global _keepalive_client
+    if os.environ.get("NAVER_PLACE_KEEPALIVE", "1").strip().lower() in {"0", "false", "off", "no"}:
+        return None
+    with _keepalive_lock:
+        if _keepalive_client is None:
+            try:
+                _keepalive_client = httpx.Client(
+                    timeout=TIMEOUT_SECONDS,
+                    follow_redirects=True,
+                    limits=httpx.Limits(max_connections=4, max_keepalive_connections=4, keepalive_expiry=60.0),
+                )
+            except Exception:  # noqa: BLE001 - 연결 풀이 없으면 예전처럼 요청마다 새 연결
+                return None
+        return _keepalive_client
+
+
+def close_client() -> None:
+    """테스트·앱 종료 시 연결 풀을 닫는다."""
+    global _keepalive_client
+    with _keepalive_lock:
+        client, _keepalive_client = _keepalive_client, None
+    if client is not None:
+        try:
+            client.close()
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def enabled() -> bool:
@@ -178,6 +220,30 @@ def thumbnail(url: object) -> str | None:
     return THUMBNAIL_URL.format(src=quote(target, safe=""))
 
 
+def thumb_type(max_width: int) -> str:
+    """요청 폭(px)에 맞는 네이버 썸네일 종류. 서버가 만들어 주는 값 중 가장 작은 것을 고른다."""
+    for limit, name in THUMB_TYPES:
+        if max_width <= limit:
+            return name
+    return THUMB_TYPES[-1][1]
+
+
+def thumbnail_sized(url: object, max_width: int) -> str | None:
+    """썸네일 주소의 `type`을 요청 폭에 맞춰 바꿔 준다(작은 카드는 작은 이미지로).
+
+    `search.pstatic.net` 썸네일 주소가 아니면 `thumbnail()`과 같다.
+    """
+    base = thumbnail(url)
+    if base is None or max_width >= 640:
+        return base
+    parts = urlsplit(base)
+    if parts.hostname != "search.pstatic.net":
+        return base
+    query = [part for part in (parts.query or "").split("&") if part and not part.startswith("type=")]
+    query.append(f"type={thumb_type(max_width)}")
+    return f"{parts.scheme}://{parts.netloc}{parts.path}?{'&'.join(query)}"
+
+
 def _fetch(url: str, params: dict[str, Any] | None = None) -> tuple[int, str] | None:
     """HTML 한 장. 429면 프로세스 전체를 잠시 멈추고 `None`."""
     global _blocked_until, _last_reason
@@ -187,6 +253,7 @@ def _fetch(url: str, params: dict[str, Any] | None = None) -> tuple[int, str] | 
     try:
         response = get_with_retry(
             url, params=params, headers=_HEADERS, timeout=TIMEOUT_SECONDS, attempts=RETRY_ATTEMPTS,
+            client=_client(),
         )
     except httpx.TransportError:
         _last_reason = "transport_error"
@@ -856,17 +923,23 @@ def clear_image_cache() -> None:
 
 
 def thumbnail_image(url: str, max_width: int = 800) -> tuple[bytes, str] | None:
-    """네이버 사진(썸네일 주소) 바이트와 MIME. 24시간 메모리 캐시."""
-    safe = thumbnail(url)
+    """네이버 사진(썸네일 주소) 바이트와 MIME. 24시간 메모리 캐시.
+
+    요청 폭이 작으면(카드 400px 등) 네이버가 만들어 주는 작은 썸네일을 받는다
+    (f640_480 124KB → f400_300 70KB). 폭이 640 이상이면 원래 썸네일 그대로다.
+    """
+    safe = thumbnail_sized(url, max_width)
     if safe is None:
         return None
     width = max(80, min(int(max_width), IMAGE_MAX_WIDTH))
-    # 썸네일 종류는 f640_480 하나라 폭은 캐시 키에만 쓰고 주소는 그대로 쓴다.
     cached = _image_cache_get((safe, width))
     if cached is not None:
         return cached
     try:
-        response = get_with_retry(safe, headers={"User-Agent": MOBILE_UA}, timeout=TIMEOUT_SECONDS, attempts=RETRY_ATTEMPTS)
+        response = get_with_retry(
+            safe, headers={"User-Agent": MOBILE_UA}, timeout=TIMEOUT_SECONDS, attempts=RETRY_ATTEMPTS,
+            client=_client(),
+        )
     except httpx.TransportError:
         _LOG.info("naver_place_image reason=transport_error")
         return None

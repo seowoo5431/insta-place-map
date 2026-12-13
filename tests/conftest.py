@@ -52,6 +52,11 @@ def _prepare_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, filename: str 
     # 네이버 플레이스(가게 사진·메뉴·영업시간)는 테스트에서 기본으로 끈다 — 네트워크 없이 돈다.
     # 켜는 테스트는 `NAVER_PLACE_ENABLED=1`이나 `naver_place.enabled` 대역을 직접 넣는다.
     monkeypatch.setenv("NAVER_PLACE_ENABLED", "0")
+    # 빠른 길(2026-12-13): 인증·장소 행을 요청 사이에 짧게 담아 두는 메모리 캐시는 테스트에서 끈다.
+    # 직접 고친 행이 다음 요청에 바로 보여야 하는 테스트가 캐시에 가려지지 않게 한다.
+    # 캐시 자체는 `tests/test_venue_bundle.py`가 켜서 따로 검사한다.
+    monkeypatch.setenv("PINMAP_AUTH_CACHE_SECONDS", "0")
+    monkeypatch.setenv("PINMAP_PLACE_MEMO_SECONDS", "0")
 
 
 @pytest.fixture(autouse=True)
