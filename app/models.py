@@ -139,7 +139,8 @@ class MapSymbolSave(BaseModel):
     lat: float = Field(ge=-90, le=90)
     lng: float = Field(ge=-180, le=180)
     name: str = Field(min_length=1, max_length=60)
-    address: str = Field(min_length=1, max_length=120)
+    # 네이버에서 찾은 가게는 주소가 비어 있을 수 있다(지도 이름표만 있는 곳) — 좌표로 확인한다.
+    address: str = Field(default="", max_length=120)
 
 
 class PlaceUpdate(BaseModel):

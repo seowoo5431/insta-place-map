@@ -340,9 +340,11 @@ def _strip_branch(name: str) -> str:
 def _search_queries(name: str) -> list[str]:
     """검색 질의 후보(첫 번째가 저장 이름 그대로, 그다음이 짧게 바꾼 것).
 
-    네이버는 `원조태평소국밥 본점`처럼 지점명이 붙은 질의에 **0건**을 돌려주는 때가 있다
-    (2026‑12‑12 실측). 그래서 지점명 제거 → 특수문자 정리 → 핵심 상호 순으로 한두 번만
-    더 물어본다(성공하면 더 묻지 않는다).
+    네이버는 `원조태평소국밥 본점`처럼 지점명이 붙은 질의에 **0건**을 돌려주는 때가 있고,
+    공공 상가데이터의 영업신고 상호는 브랜드 뒤에 메뉴를 붙여 길게 적는다
+    (`찜의정석돼지김치찜` — 네이버는 `찜의정석`으로만 찾아 준다, 2026-12-13 실측). 그래서
+    지점명 제거 → 특수문자 정리 → 핵심 상호 → **띄어쓰기 없는 긴 상호의 앞부분** 순으로
+    몇 번만 더 물어본다(성공하면 더 묻지 않는다).
     """
     base = " ".join((name or "").split())
     queries: list[str] = [base] if base else []
@@ -358,7 +360,14 @@ def _search_queries(name: str) -> list[str]:
     add(cleaned)
     if cleaned:
         add(cleaned.split(" ")[0])
-    return queries[:3]
+    # 브랜드+메뉴를 붙여 쓴 긴 상호(`찜의정석돼지김치찜`). 앞에서부터 6·4글자로 줄여 본다.
+    # 후보는 주소·좌표로 다시 걸러 내므로(`_pick_from_query`) 짧은 질의가 곧 오매칭은 아니다.
+    compact = cleaned.replace(" ", "")
+    if base and " " not in base and len(compact) >= 6:
+        for size in (6, 4):
+            if len(compact) > size:
+                add(compact[:size])
+    return queries[:5]
 
 
 def _coordinates(place: dict[str, Any]) -> tuple[float, float] | None:
@@ -478,6 +487,14 @@ def _name_score(saved: str, candidate: str) -> int:
     base_a, base_b = _strip_branch(a), _strip_branch(b)
     if base_a == base_b and len(base_a) >= 3 and (base_a != a or base_b != b):
         return 4
+    # 짧은 쪽이 긴 쪽의 **띄어쓰기 없는 앞부분**이면 같은 브랜드다(공공 상가데이터는
+    # `찜의정석돼지김치찜`처럼 브랜드 뒤에 메뉴를 붙여 적고, 네이버는 `찜의정석`으로 적는다).
+    # 띄어 쓴 다른 낱말이 붙으면(`성심당 우동야`) 다른 가게일 수 있어 붙이지 않는다.
+    raw_a, raw_b = " ".join(saved.split()), " ".join(candidate.split())
+    raw_short, raw_long = (raw_a, raw_b) if len(a) <= len(b) else (raw_b, raw_a)
+    rest_raw = raw_long[len(raw_short):]
+    if len(_compact(raw_short)) >= 3 and raw_long.startswith(raw_short) and rest_raw and " " not in rest_raw:
+        return 2
     # 낱말 단위: 한쪽 낱말이 모두 다른 쪽에 들어 있고, 남는 낱말이 2글자 이하이거나 흔한 말일 때.
     tokens_a, tokens_b = _name_tokens(saved), _name_tokens(candidate)
     if not tokens_a or not tokens_b:
@@ -842,6 +859,23 @@ def detail(place_id: str, *, place_type: str = "restaurant") -> dict[str, Any] |
     _last_reason = "no_place_detail"
     _LOG.info("naver_place reason=no_place_detail")
     return None
+
+
+def lookup_label(caption: str, latitude: float, longitude: float) -> dict[str, Any] | None:
+    """지도 이름표(상호) + 좌표 → 네이버 가게(사진·메뉴·영업시간 포함). 없으면 `None`.
+
+    지도에서 이름표를 눌렀는데 공공 상가데이터에 그 가게가 없으면, 화면에는 이름·주소만
+    있고 사진·메뉴가 통째로 비었다(2026-12-13 실서버: 대전 이름표 1,523곳 중 27%가 그랬다).
+    지도 이름표는 대개 네이버 지도의 상호와 같으므로, **이름 + 좌표**로 네이버에서 바로 찾는다
+    (주소가 없어도 100m 안에 같은 이름이 한 곳뿐이면 고른다 — `find_place_id`).
+    """
+    place = {"name": " ".join((caption or "").split()), "address": "", "lat": latitude, "lng": longitude}
+    if not can_lookup(place):
+        return None
+    place_id = find_place_id(place)
+    if place_id is None:
+        return None
+    return detail(place_id)
 
 
 def resolve(place: dict[str, Any]) -> dict[str, Any] | None:

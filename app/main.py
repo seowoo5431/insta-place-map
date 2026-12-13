@@ -1366,11 +1366,138 @@ def search_places(
     return {**geocode.search_places(query, limit=limit, origin=origin), "providers": geocode.provider_status()}
 
 
-def _map_symbol_data(q: str, lat: float, lng: float, owner_id: str | None) -> dict[str, Any] | None:
-    _rate_limit("place_search", owner_id=owner_id)
-    item = public_venues.find(q, lat, lng)
-    if not item:
+# 지도 이름표 조회 결과를 잠깐(10분) 메모리에 담는다. 같은 이름표를 잇달아 누를 때(GET→POST,
+# 카드 펼치기) 네이버를 다시 부르지 않고, 저장 확인이 카드와 다른 답을 받을 일도 없다.
+_SYMBOL_MEMO_SECONDS = 10 * 60.0
+_SYMBOL_MEMO_MAX = 512
+_SYMBOL_MEMO: dict[tuple[str, str, str], tuple[float, dict[str, Any]]] = {}
+_SYMBOL_MEMO_LOCK = threading.Lock()
+
+
+def _symbol_memo_seconds() -> float:
+    """이름표 메모 유지 시간(초). `0`이면 끈다(테스트는 끄고 돈다)."""
+    raw = os.environ.get("PINMAP_SYMBOL_MEMO_SECONDS")
+    if raw is None or not raw.strip():
+        return _SYMBOL_MEMO_SECONDS
+    try:
+        return max(0.0, float(raw))
+    except ValueError:
+        return _SYMBOL_MEMO_SECONDS
+
+
+def reset_symbol_memo() -> None:
+    """이름표 메모를 비운다(테스트·장소 자료를 직접 고쳤을 때)."""
+    with _SYMBOL_MEMO_LOCK:
+        _SYMBOL_MEMO.clear()
+
+
+def _symbol_memo_key(q: str, lat: float, lng: float) -> tuple[str, str, str]:
+    """이름표 메모 키 — 상호(공백 정리) + 좌표(약 11m 격자)."""
+    return (" ".join((q or "").split()).casefold(), f"{lat:.4f}", f"{lng:.4f}")
+
+
+def _symbol_memo_get(q: str, lat: float, lng: float) -> dict[str, Any] | None:
+    if _symbol_memo_seconds() <= 0:
         return None
+    key = _symbol_memo_key(q, lat, lng)
+    with _SYMBOL_MEMO_LOCK:
+        item = _SYMBOL_MEMO.get(key)
+        if item is None:
+            return None
+        stored_at, data = item
+        if time.monotonic() - stored_at > _SYMBOL_MEMO_SECONDS:
+            _SYMBOL_MEMO.pop(key, None)
+            return None
+        return data
+
+
+def _symbol_memo_put(q: str, lat: float, lng: float, data: dict[str, Any]) -> None:
+    if _symbol_memo_seconds() <= 0:
+        return
+    key = _symbol_memo_key(q, lat, lng)
+    with _SYMBOL_MEMO_LOCK:
+        if len(_SYMBOL_MEMO) >= _SYMBOL_MEMO_MAX and key not in _SYMBOL_MEMO:
+            for name in list(_SYMBOL_MEMO)[: _SYMBOL_MEMO_MAX // 4]:
+                _SYMBOL_MEMO.pop(name, None)
+        _SYMBOL_MEMO[key] = (time.monotonic(), data)
+
+
+def _map_symbol_data(q: str, lat: float, lng: float, owner_id: str | None) -> dict[str, Any] | None:
+    """지도 이름표(상호 + 탭 좌표) → 장소 자료. **공공자료에 없으면 네이버에서 바로 찾는다.**
+
+    예전에는 공공 상가데이터에서 못 찾으면 `None`을 돌려줬고, 앱은 이름표 카드에
+    "장소 정보를 확인하지 못했어요"만 보여 주었다 — 네이버에는 사진·메뉴가 있어도 몸통이 없었다
+    (2026-12-13 실서버: 대전 이름표 1,523곳 중 27%가 이 경우). 그래서
+    1) 공공자료(상공인 상가·심평원)에서 같은 이름·좌표의 기록을 찾고,
+    2) **지도 이름표는 네이버 지도의 상호와 같으므로** 이름 + 좌표로 네이버를 먼저 찾는다.
+    네이버에서 찾으면 그 가게의 이름·주소·업종·전화·사진·메뉴를 그대로 쓰고, 결과를
+    `venue_cache`에도 담아 카드를 열 때 다시 긁지 않는다.
+
+    같은 이름표를 잇달아 누르거나 GET→POST로 두 번 불러도 네이버를 다시 부르지 않게
+    10분 동안 결과를 메모리에 담는다(저장 확인과 카드 내용이 엇갈리지 않는 효과도 있다).
+    """
+    _rate_limit("place_search", owner_id=owner_id)
+    cached = _symbol_memo_get(q, lat, lng)
+    if cached is not None:
+        return cached
+    item = public_venues.find(q, lat, lng)
+    venue = None
+    if naver_place.enabled() and not naver_place.blocked():
+        try:
+            with _NAVER_FETCH_SEMAPHORE:
+                venue = naver_place.lookup_label(q, lat, lng)
+        except Exception:  # noqa: BLE001 - 이름표 조회가 실패해도 공공자료 폴백은 계속한다
+            LOGGER.warning("map_symbol_naver_failed")
+            venue = None
+    data = _symbol_data(venue, item, q, lat, lng, owner_id)
+    if data is not None:
+        _symbol_memo_put(q, lat, lng, data)
+    return data
+
+
+def _symbol_data(
+    venue: dict[str, Any] | None,
+    item: dict[str, Any] | None,
+    q: str,
+    lat: float,
+    lng: float,
+    owner_id: str | None,
+) -> dict[str, Any] | None:
+    """(네이버 가게, 공공자료 기록) → 장소 자료. 둘 다 없으면 `None`.
+
+    네이버에서 찾은 가게를 우선한다 — 앱이 보여 줄 사진·메뉴가 그 가게 것이기 때문이다.
+    공공자료만 찾았으면 지금까지처럼 그 기록(영업신고 상호·주소·전화)으로 만든다.
+    """
+    if venue is None and item is None:
+        return None
+    if venue is not None:
+        naver_id = str(venue.get("place_id") or "")
+        raw_category = venue.get("category") or (item or {}).get("category") or ""
+        address = (
+            str(venue.get("road_address") or venue.get("address") or (item or {}).get("address") or "").strip()
+        )
+        data = PlaceCreate(
+            name=(str(venue.get("name") or q).strip() or q)[:60],
+            address=address[:120] or None,
+            category=categories.group_from_category(raw_category),
+            sub_category=(str(raw_category).split(">")[-1].strip()[:40] or None),
+            lat=venue.get("latitude") if venue.get("latitude") is not None else lat,
+            lng=venue.get("longitude") if venue.get("longitude") is not None else lng,
+            coord_accuracy="exact",
+            source_url=venue.get("source_url"),
+            source_platform="naver_map",
+        ).model_dump()
+        # 저장된 뒤 사진·메뉴·영업시간을 이 네이버 id로 바로 찾게 한다(검색 1회를 아깐다).
+        data["canonical_place_key"] = f"naver:{naver_id}" if naver_id.isdigit() else None
+        data["phone"] = public_venues.verified_phone(venue.get("phone")) or public_venues.verified_phone(
+            (item or {}).get("phone")
+        )
+        keys = {section: db.venue_cache_key(data, section) for section in db.VENUE_CACHE_SECTIONS}
+        _store_venue_sections(keys, venue)
+        return {
+            **data, "owner_id": owner_id,
+            "provider_category": str(raw_category) or None,
+        }
     data = PlaceCreate(
         name=item["name"][:60], address=item["address"][:120],
         category=categories.group_from_category(item["category"]),
@@ -1425,10 +1552,30 @@ def get_map_symbol(
 def save_map_symbol(payload: MapSymbolSave, ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, Any]:
     owner = require_user(ctx)
     data = _map_symbol_data(payload.q, payload.lat, payload.lng, owner["id"])
-    if data is None or (data["name"], data["address"]) != (payload.name, payload.address):
+    if data is None or not _same_symbol_target(data, payload):
         raise api_error(409, "map_symbol_changed", "장소를 다시 눌러 지점과 주소를 확인해 주세요.")
     place, status = db.save_map_symbol_place(data)
     return {"place": place_view(place), "created": status == "created"}
+
+
+def _same_symbol_target(data: dict[str, Any], payload: MapSymbolSave) -> bool:
+    """카드에 보인 장소와 지금 다시 찾은 장소가 같은 곳인지.
+
+    이름·주소가 글자 그대로(공백만 무시) 같아야 한다 — 앱이 보여 준 주소와 서버가 다시 찾은
+    주소가 다르면 사용자가 누른 가게가 바뀐 것일 수 있어 저장하지 않는다(409, 다시 눌러 확인).
+    주소가 비어 있는 곳(지도 이름표만 있는 가게)은 이름과 좌표 60m 안으로 본다.
+    """
+    compact = lambda value: "".join(str(value or "").split()).casefold()  # noqa: E731
+    if compact(data.get("name")) != compact(payload.name):
+        return False
+    saved_address = compact(data.get("address"))
+    seen_address = compact(payload.address)
+    if saved_address or seen_address:
+        return saved_address == seen_address
+    lat, lng = data.get("lat"), data.get("lng")
+    if lat is None or lng is None:
+        return True
+    return geo.distance_meters(lat, lng, payload.lat, payload.lng) <= 60
 
 
 # --------------------------------------------------------------------------- #
@@ -1585,6 +1732,34 @@ def _naver_resolve_lock(key: str) -> threading.Lock:
         return lock
 
 
+def _store_venue_sections(keys: dict[str, str], venue: dict[str, Any]) -> None:
+    """네이버 정규화 결과 → DB 캐시(사진·메뉴·영업시간). 한 번의 왕복으로 담는다.
+
+    지도 이름표에서 바로 찾은 가게(2026-12-13 폴백)도 이 함수로 담아 두므로, 카드를 열거나
+    나중에 저장해 상세를 열어도 네이버를 다시 부르지 않는다.
+    """
+    place_id = str(venue.get("place_id") or "")
+    entries: list[tuple[str, str, str | None, str]] = []
+    for section, key in keys.items():
+        payload = venue.get(section)
+        if payload is None and section == "hours":
+            # 네이버에 영업시간이 없는 가게(스타벅스·편의점 등)도 "없음"을 담아 둔다.
+            # 그러지 않으면 캐시가 영원히 불완전해 열 때마다 네이버를 다시 긁었다(6.2초 → 0.9초).
+            payload = {"absent": True}
+        if not payload:
+            continue
+        text = json.dumps(payload, ensure_ascii=False)
+        entries.append((key, "naver", place_id, text))
+        # 예전 앱이 쓰는 사진 프록시(`/venue-photos/naver-{id}/image`)가 장소 키 없이 찾도록
+        # 네이버 id로도 사진 한 줄을 남긴다.
+        if section == "photos" and place_id:
+            alias = f"naver:{place_id}:photos"
+            if alias != key:
+                entries.append((alias, "naver", place_id, text))
+    # 네 줄을 한 번의 왕복으로 담는다(줄마다 커밋하면 원격 DB 왕복이 4번이었다).
+    db.venue_cache_put_many(entries)
+
+
 def _venue_from_rows(keys: dict[str, str], rows: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
     """캐시 줄(사진·메뉴·영업시간) → 구역별 payload. **네이버가 담은 줄만** 쓴다.
 
@@ -1650,26 +1825,7 @@ def _naver_venue(place: dict[str, Any], owner_id: str | None = None) -> dict[str
             for key in keys.values():
                 db.venue_cache_fail(key, "naver", reason)
             return cached or None
-        place_id = str(venue.get("place_id") or "")
-        entries: list[tuple[str, str, str | None, str]] = []
-        for section, key in keys.items():
-            payload = venue.get(section)
-            if payload is None and section == "hours":
-                # 네이버에 영업시간이 없는 가게(스타벅스·편의점 등)도 "없음"을 담아 둔다.
-                # 그러지 않으면 캐시가 영원히 불완전해 열 때마다 네이버를 다시 긁었다(6.2초 → 0.9초).
-                payload = {"absent": True}
-            if not payload:
-                continue
-            text = json.dumps(payload, ensure_ascii=False)
-            entries.append((key, "naver", place_id, text))
-            # 예전 앱이 쓰는 사진 프록시(`/venue-photos/naver-{id}/image`)가 장소 키 없이 찾도록
-            # 네이버 id로도 사진 한 줄을 남긴다.
-            if section == "photos" and place_id:
-                alias = f"naver:{place_id}:photos"
-                if alias != key:
-                    entries.append((alias, "naver", place_id, text))
-        # 네 줄을 한 번의 왕복으로 담는다(줄마다 커밋하면 원격 DB 왕복이 4번이었다).
-        db.venue_cache_put_many(entries)
+        _store_venue_sections(keys, venue)
     return {section: value for section, value in venue.items() if section in keys and value} or None
 
 
