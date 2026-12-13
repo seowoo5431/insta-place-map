@@ -48,18 +48,59 @@ CATEGORIES = ("맛집", "카페", "술집", "쇼핑", "숙소", "기타")
 # 모델이 카테고리를 업종 단어로 답해도 6종 중 하나로 접는다(extractor의 표준과 같다).
 # 빵집·제과 어휘는 categories.py·extractor와 같게 맞춘다(5차 점검 F6).
 CATEGORY_ALIASES: dict[str, str] = {
-    "식당": "맛집", "음식점": "맛집", "레스토랑": "맛집", "한식": "맛집", "일식": "맛집", "중식": "맛집",
-    "양식": "맛집", "분식": "맛집", "고기": "맛집", "국밥": "맛집", "파스타": "맛집",
-    "커피": "카페", "디저트": "카페", "베이커리": "카페", "빵집": "카페", "빵": "카페",
-    "제과": "카페", "제과점": "카페", "브런치": "카페",
-    "바": "술집", "술집": "술집", "이자카야": "술집", "와인바": "술집", "칵테일바": "술집", "포차": "술집",
-    "편집샵": "쇼핑", "소품샵": "쇼핑", "마켓": "쇼핑", "매장": "쇼핑",
-    "호텔": "숙소", "펜션": "숙소", "게스트하우스": "숙소", "리조트": "숙소", "모텔": "숙소",
+    "식당": "맛집",
+    "음식점": "맛집",
+    "레스토랑": "맛집",
+    "한식": "맛집",
+    "일식": "맛집",
+    "중식": "맛집",
+    "양식": "맛집",
+    "분식": "맛집",
+    "고기": "맛집",
+    "국밥": "맛집",
+    "파스타": "맛집",
+    "커피": "카페",
+    "디저트": "카페",
+    "베이커리": "카페",
+    "빵집": "카페",
+    "빵": "카페",
+    "제과": "카페",
+    "제과점": "카페",
+    "브런치": "카페",
+    "바": "술집",
+    "술집": "술집",
+    "이자카야": "술집",
+    "와인바": "술집",
+    "칵테일바": "술집",
+    "포차": "술집",
+    "편집샵": "쇼핑",
+    "소품샵": "쇼핑",
+    "마켓": "쇼핑",
+    "매장": "쇼핑",
+    "호텔": "숙소",
+    "펜션": "숙소",
+    "게스트하우스": "숙소",
+    "리조트": "숙소",
+    "모텔": "숙소",
 }
 
 ALLOWED_TAGS = (
-    "혼밥", "데이트", "디저트", "가성비", "분위기", "조용한", "야경", "웨이팅",
-    "사진맛집", "커피", "브런치", "술집", "노포", "루프탑", "야식", "건강식",
+    "혼밥",
+    "데이트",
+    "디저트",
+    "가성비",
+    "분위기",
+    "조용한",
+    "야경",
+    "웨이팅",
+    "사진맛집",
+    "커피",
+    "브런치",
+    "술집",
+    "노포",
+    "루프탑",
+    "야식",
+    "건강식",
 )
 
 SYSTEM_PROMPT = (
@@ -71,7 +112,9 @@ SYSTEM_PROMPT = (
     '{"name": string|null, "region": string|null, "address": string|null, '
     '"category": "맛집"|"카페"|"술집"|"쇼핑"|"숙소"|"기타", '
     '"menus": [{"name": string, "price": number|null}], "summary": string|null, "tags": [string]}\n'
-    "- name: 게시물이 소개하는 실제 가게 상호명. 확실하지 않거나 없으면 null. 여러 장소에 우선순위가 없으면 null.\n"
+    "- name: 게시물이 소개하는 실제 가게 상호명. 캡션에 적힌 표기를 그대로 쓴다(영문과 한글을 바꾸지 않는다). "
+    "여러 곳을 나열한 글에서는 주소(📍)나 상호가 붙은 곳이 하나뿐이면 그곳을 쓰고, 우선순위를 알 수 없으면 null. "
+    "건물·아울렛 이름, 메뉴 이름, 행사·체험 이름은 상호가 아니다. 확실하지 않거나 없으면 null.\n"
     "- region: 동네 이름(예: 성수동, 연남동). 없으면 null.\n"
     "- address: 게시물에 적힌 건물 번호까지의 주소를 그대로 옮긴다. 보이지 않으면 null.\n"
     "- category: 하나만 고른다.\n"
@@ -213,7 +256,7 @@ def _load_json_object(text: str | None) -> dict[str, Any] | None:
         if start < 0 or end <= start:
             return None
         try:
-            data = json.loads(cleaned[start: end + 1])
+            data = json.loads(cleaned[start : end + 1])
         except json.JSONDecodeError:
             return None
     return data if isinstance(data, dict) else None
@@ -229,14 +272,24 @@ def extract_fields(
     name: str | None = None,
     region: str | None = None,
     category: str | None = None,
+    candidates: list[str] | None = None,
     timeout: float = TIMEOUT_SECONDS,
     tag_vocab: Iterable[str] | None = None,
 ) -> dict[str, Any] | None:
-    """캡션·본문에서 상호·주소·메뉴와 나머지 장소 정보를 읽는다. 실패면 `None`."""
+    """캡션·본문에서 상호·주소·메뉴와 나머지 장소 정보를 읽는다. 실패면 `None`.
+
+    `candidates`는 규칙 추출기가 본 상호 후보들이다. 답이 아니라 참고로 주어서
+    모델이 여러 곳 글에서 어느 줄이 상호인지 판단하는 데 쓰게 한다.
+    """
     body = (text or "").strip()
     if not body:
         return None
-    user = f"[규칙으로 먼저 읽은 값] {_profile_line(name, region, category)}\n[본문]\n{body[:MAX_TEXT_CHARS]}"
+    lines = [f"[규칙으로 먼저 읽은 값] {_profile_line(name, region, category)}"]
+    cleaned = [item for item in (candidates or []) if item and item != name][:5]
+    if cleaned:
+        lines.append("[본문에서 뽑은 상호 후보(정답이 아닐 수 있음)] " + " / ".join(cleaned))
+    lines.append("[본문]")
+    user = "\n".join(lines) + f"\n{body[:MAX_TEXT_CHARS]}"
     content = _post_chat(
         [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": user}],
         timeout=timeout,
@@ -434,22 +487,31 @@ def match_place(
     items = [
         item
         for item in result.get("items") or []
-        if item.get("lat") is not None and item.get("lng") is not None and item.get("precision") == "exact"
+        if item.get("lat") is not None
+        and item.get("lng") is not None
+        and item.get("precision") == "exact"
         and (accept is None or accept(item))
     ]
     if not items:
         return None
     scored = sorted(
         ((_name_similarity(name or "", str(item.get("name") or "")), item) for item in items),
-        key=lambda pair: pair[0], reverse=True,
+        key=lambda pair: pair[0],
+        reverse=True,
     )
     score, best = scored[0]
     if name and score < 0.45:
         return None
     best_key = place_key(best.get("place_url"))
-    ambiguous = any(other_score >= score - 0.10 and place_key(other.get("place_url")) != best_key
-                    for other_score, other in scored[1:])
-    return {**best, "ambiguous": ambiguous, "verified_for_auto_save": bool(name and score >= 0.85 and best_key and not ambiguous)}
+    ambiguous = any(
+        other_score >= score - 0.10 and place_key(other.get("place_url")) != best_key
+        for other_score, other in scored[1:]
+    )
+    return {
+        **best,
+        "ambiguous": ambiguous,
+        "verified_for_auto_save": bool(name and score >= 0.85 and best_key and not ambiguous),
+    }
 
 
 def merge_into_draft(

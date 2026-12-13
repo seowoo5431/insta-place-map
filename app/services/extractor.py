@@ -56,11 +56,56 @@ CATEGORY_RULES: list[tuple[str, list[str]]] = [
     # `포차`는 술집에만 둔다(맛집과 양쪽에서 세면 술집이 두 배로 세어지던 5차 점검 F6).
     ("술집", ["바", "술집", "와인", "칵테일", "이자카야", "호프", "맥주", "위스키", "하이볼", "포차", "주점"]),
     # 빵집·제과 어휘를 categories.py·ai_extractor와 같게 맞춘다(F6).
-    ("카페", ["카페", "커피", "라떼", "에스프레소", "아메리카노", "브런치", "로스터리", "coffee",
-            "디저트", "케이크", "빙수", "베이커리", "빵집", "빵", "제과", "제과점", "도넛", "마카롱",
-            "아이스크림", "쿠키", "타르트", "젤라또"]),
-    ("맛집", ["식당", "맛집", "파스타", "국밥", "고기", "스시", "초밥", "라멘", "우동", "냉면",
-            "갈비", "삼겹", "찌개", "덮밥", "정식", "스키야키", "쌀국수", "분식"]),
+    (
+        "카페",
+        [
+            "카페",
+            "커피",
+            "라떼",
+            "에스프레소",
+            "아메리카노",
+            "브런치",
+            "로스터리",
+            "coffee",
+            "디저트",
+            "케이크",
+            "빙수",
+            "베이커리",
+            "빵집",
+            "빵",
+            "제과",
+            "제과점",
+            "도넛",
+            "마카롱",
+            "아이스크림",
+            "쿠키",
+            "타르트",
+            "젤라또",
+        ],
+    ),
+    (
+        "맛집",
+        [
+            "식당",
+            "맛집",
+            "파스타",
+            "국밥",
+            "고기",
+            "스시",
+            "초밥",
+            "라멘",
+            "우동",
+            "냉면",
+            "갈비",
+            "삼겹",
+            "찌개",
+            "덮밥",
+            "정식",
+            "스키야키",
+            "쌀국수",
+            "분식",
+        ],
+    ),
     ("쇼핑", ["쇼핑", "편집샵", "편집숍", "소품샵", "플리마켓", "마켓", "백화점", "아울렛", "빈티지", "문구"]),
     ("숙소", ["숙소", "호텔", "게스트하우스", "펜션", "리조트", "에어비앤비", "모텔", "민박"]),
 ]
@@ -103,8 +148,15 @@ HASHTAG_NOISE_WORDS = (
 )
 
 EMOJI_PATTERN = re.compile(
-    "[" "\U0001F300-\U0001FAFF" "\U00002600-\U000027BF" "\U0001F000-\U0001F2FF" "\U0001F1E6-\U0001F1FF"
-    "\U00002B00-\U00002BFF" "\U0000FE0F" "\U0000200D" "]+"
+    "["
+    "\U0001f300-\U0001faff"
+    "\U00002600-\U000027bf"
+    "\U0001f000-\U0001f2ff"
+    "\U0001f1e6-\U0001f1ff"
+    "\U00002b00-\U00002bff"
+    "\U0000fe0f"
+    "\U0000200d"
+    "]+"
 )
 # 캡션에서 가게 소개 줄을 여는 표식. 📍·🏠·📌·🗺️·▪️·•·▶ 모두 같은 역할이라 한 표로 본다.
 # 다만 세기가 다르다: `📍`·`🏠`는 장소를 가리키는 표지, `①`·`1️⃣`은 목록 항목 머리,
@@ -141,9 +193,7 @@ STATION_BLACKLIST = {
     "지하철역", "기차역", "버스역", "환승역", "정류장",
 }
 
-LABEL_AFTER = (
-    r"(?:주소|위치|지역|오시는\s*길|영업|영업시간|전화|연락처|문의|메뉴|가격|주차|예약|휴무|인스타|사이트|지도|홈페이지)"
-)
+LABEL_AFTER = r"(?:주소|위치|지역|오시는\s*길|영업|영업시간|전화|연락처|문의|메뉴|가격|주차|예약|휴무|인스타|사이트|지도|홈페이지)"
 NAME_LABEL_PATTERNS = [
     re.compile(
         rf"(?:상호명|상호|가게\s*이름|가게명|매장명|업체명|장소명|이름|매장)\s*[:：\-]\s*(.+?)"
@@ -195,6 +245,8 @@ NAME_CONFIDENCE: dict[str, float] = {
     "header": 0.75,
     # 캡션 주소로 지도 검색해 찾은 상호(상호가 없이 주소만 적힌 게시물).
     "address_search": 0.7,
+    # 주소가 적힌 줄의 주소 뒤에 붙은 상호(`광주 서구 마륵동 619-4 오리온`).
+    "address_tail": 0.68,
     # 본문에 상호가 없을 때 인스타 계정 표시명(og:title)에서 가져온 후보(7차 추출 보완 4).
     "account": 0.5,
 }
@@ -796,7 +848,11 @@ def public_post_photo(value: str | None, platform: str) -> str | None:
         return None
     if not parts.path or re.search(r"(?:avatar|profile_image|default_avatar|logo)", parts.path, re.I):
         return None
-    return value if any(host == root or host.endswith(f".{root}") for root in _POST_IMAGE_DOMAINS.get(platform, ())) else None
+    return (
+        value
+        if any(host == root or host.endswith(f".{root}") for root in _POST_IMAGE_DOMAINS.get(platform, ()))
+        else None
+    )
 
 
 def is_public_post_reference(url: str | None, platform: str) -> bool:
@@ -1283,6 +1339,35 @@ def _name_similarity(left: str, right: str) -> float:
     return difflib.SequenceMatcher(None, _squash(left).lower(), _squash(right).lower()).ratio()
 
 
+def _map_name_preferred(
+    caption_name: str | None, map_name: str | None, address: str | None, matched: dict[str, Any]
+) -> bool:
+    """지도 검색이 찾은 공식 상호를 캐션 이름 대신 쓸지.
+
+    같은 가게의 표기만 다를 때(`CAP`↔`캡`), 지점·분점이 붙은 공식명(`백송한우 대전점`),
+    오타·은어(`금나연손칼국수`↔`금나연손수제비`)를 지도가 바로잡는다. 다른 건물·다른
+    가게로 덮어쓰지 않도록 이름이 충분히 비슷하거나, 캡션 주소가 지도 주소와 같을 때만 받는다.
+    """
+    if not map_name:
+        return False
+    if not caption_name or caption_name == "이름 미확인":
+        return True
+    left = re.sub(r"\s+", "", caption_name)
+    right = re.sub(r"\s+", "", map_name)
+    if left == right or (len(left) >= 2 and left in right) or (len(right) >= 2 and right in left):
+        return True
+    if _name_similarity(caption_name, map_name) >= 0.55:
+        return True
+    # 한글↔영문 표기 차이(CAP↔캡·POVEN↔포븐)는 글자가 겹치지 않아 유사도로 잡히지 않는다.
+    # 캡션에 적힌 주소가 지도 후보의 주소와 같을 때만 같은 가게로 본다.
+    if address and matches_place_address(address, matched):
+        caption_latin = bool(re.fullmatch(r"[A-Za-z0-9 .&'\-]+", caption_name))
+        map_latin = bool(re.fullmatch(r"[A-Za-z0-9 .&'\-]+", map_name))
+        if caption_latin != map_latin:
+            return True
+    return False
+
+
 def _same_caption_name(caption_name: str, map_name: str) -> bool:
     """캡션 상호와 지도 검색 이름이 같은 가게인가(`천객가` vs `코코호도 상동점`은 다름)."""
     left = _squash(caption_name).lower()
@@ -1632,9 +1717,33 @@ def _valid_name(candidate: str | None) -> str | None:
         return None
     if ":" in name or "：" in name:
         return None
-    generic = {"instagram", "인스타그램", "오늘의맛집", "youtube", "유튜브", "tiktok", "틱톡", "facebook",
-               "페이스북", "threads", "스레드", "twitter", "트위터", "contact", "contact-contact", "지하철", "구글지도",
-               "googlemaps", "seoul", "seongsu", "seongsudong", "hongdae", "itaewon", "busan", "jeju"}
+    generic = {
+        "instagram",
+        "인스타그램",
+        "오늘의맛집",
+        "youtube",
+        "유튜브",
+        "tiktok",
+        "틱톡",
+        "facebook",
+        "페이스북",
+        "threads",
+        "스레드",
+        "twitter",
+        "트위터",
+        "contact",
+        "contact-contact",
+        "지하철",
+        "구글지도",
+        "googlemaps",
+        "seoul",
+        "seongsu",
+        "seongsudong",
+        "hongdae",
+        "itaewon",
+        "busan",
+        "jeju",
+    }
     compact = re.sub(r"\s+", "", name).lower()
     if compact in generic or name in MARKER_BODY_STOPWORDS or _known_region(name) or re.fullmatch(_SIDO, name):
         return None
@@ -1668,8 +1777,32 @@ NAME_JUNK_TAILS = (
     "빌딩", "프라자", "플라자", "타워", "아파트", "상가", "오피스텔", "맨션", "백화점", "몰",
     "마트", "주차장", "지층", "시장",
     # 이용권·시간·목록 안내
-    "사용기간", "사용", "기간", "있음", "없음", "가능", "불가", "인스타", "운영시간",
-    "영업시간", "브레이크타임", "라스트오더", "정기휴일", "휴무일", "단체석", "인원", "수용",
+    "사용기간",
+    "사용",
+    "기간",
+    "있음",
+    "없음",
+    "가능",
+    "불가",
+    "인스타",
+    "운영시간",
+    "영업시간",
+    "브레이크타임",
+    "라스트오더",
+    "정기휴일",
+    "휴무일",
+    "단체석",
+    "인원",
+    "수용",
+    # 식사 조건·시간대 표기(`평일점심(고기무제한80분)`·`주말 디너`)
+    "점심",
+    "저녁",
+    "디너",
+    "런치",
+    "평일",
+    "주말",
+    "공휴일",
+    "모듬",
 )
 # 앞뒤가 붙어 통째로 오는 홍보성 표기(토큰 전체가 이 말일 때만 버린다).
 NAME_JUNK_EXACT = {"내돈내산", "내돈내산맛집", "먹킷", "협찬", "광고", "이벤트", "당첨자발표"}
@@ -1712,7 +1845,14 @@ NAME_NOISE_PATTERNS = (
 
 
 # 행정구역 이름 한 조각(시·도, 시·군·구, 읍·면·동).
-_ADMIN_AREA = re.compile(r"(?:(?:서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주)(?:특별시|광역시|특별자치시|특별자치도|도|시)?|[가-힣]{1,10}(?:시|군|구|읍|면|동|리|가))")
+_ADMIN_AREA = re.compile(
+    r"(?:(?:서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주)(?:특별시|광역시|특별자치시|특별자치도|도|시)?|[가-힣]{1,10}(?:시|군|구|읍|면|동|리|가))"
+)
+# 여러 낱말 이름에서 쓰는 행정구역 조각. `리`·`가`는 상호 끝에도 흔해(`만찬코다리`) 뺀다.
+_ADMIN_AREA_NO_RI = re.compile(
+    r"(?:(?:서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주)"
+    r"(?:특별시|광역시|특별자치시|특별자치도|도|시)?|[가-힣]{1,10}(?:시|군|구|읍|면|동))"
+)
 
 
 def _pure_region_name(name: str) -> bool:
@@ -1725,7 +1865,12 @@ def _pure_region_name(name: str) -> bool:
         # `정자동`·`상무지구`처럼 행정구역 꼬리만 붙은 짧은 한 낱말도 동네 이름이다.
         # `오뜨르베이커리`·`스토리`처럼 `리`로 끝나는 상호가 많아 `리`는 보지 않는다.
         return bool(re.fullmatch(r"[가-힣]{2,4}(?:동|읍|면|지구)", tokens[0]))
-    return len(tokens) >= 2 and all(_ADMIN_AREA.fullmatch(token) for token in tokens)
+    # 여러 낱말일 때 `리`·`가` 꼬리는 행정구역으로 보지 않는다 — `만찬코다리`·`광주1가`
+    # 처럼 상호가 `리`로 끝나면 `봉선동 만찬코다리` 같은 정상 이름이 통째로 버려졌다.
+    return len(tokens) >= 2 and all(
+        token in AREA_NAME_TOKENS or _known_region(token) or bool(_ADMIN_AREA_NO_RI.fullmatch(token))
+        for token in tokens
+    )
 
 
 # `광산구 월곡동 510-1`에서 주소를 떼고 남은 `광산구`·`월곡동` 같은 행정구역 한 낱말.
@@ -1746,7 +1891,8 @@ def _region_token_only(name: str) -> bool:
     if text.endswith(("집", "점", "리")):
         return False
     if re.fullmatch(r"[가-힣]{2,4}(?:읍|면|구|군)", text):
-        return True
+        # `독구`·`모구`처럼 짧은 상호도 `구`로 끝난다. 사전에 있는 지역 이름만 지역으로 본다.
+        return len(text) >= 3 or text in AREA_NAME_TOKENS or bool(_known_region(text))
     return bool(re.fullmatch(r"[가-힣]{2,4}시", text)) and text[:-1] in AREA_NAME_TOKENS
 
 
@@ -1800,14 +1946,21 @@ def _name_noise(name: str) -> str | None:
     # `주소`·`위치`·`메뉴`처럼 라벨만 남은 값.
     if text in MARKER_BODY_STOPWORDS:
         return "label"
+    # `가까운 매장 검색`·`매장 안내`처럼 안내문만 남은 값.
+    if "검색" in text or re.search(r"매장\s*(?:검색|안내|정보)$", text):
+        return "junk_word"
+    # `S101, S102호`·`A동 201`처럼 영문+숫자 호실 조각만 남은 값.
+    if re.fullmatch(r"(?:[A-Za-z]\s*\d{1,4}\s*[,·/]?\s*)+", text):
+        return "address"
     # `광주본점`·`수완본점`·`봉선점`처럼 상호 없이 지점·지역만 남은 값.
     if _branch_fragment(text) or _branch_only(text):
         return "branch"
     # `길 11`·`번길 22`처럼 도로명 꼬리만 남은 값.
     if re.fullmatch(r"(?:길|번길|대로|로)\s*\d+(?:-\d+)?", text):
         return "address"
-    # `맛있음`·`맛있다`처럼 음식 칭찬으로 끝나는 줄(문장이지 상호가 아니다).
-    if re.search(r"맛있(?:음|다|어|네|고|는|던)", text):
+    # `맛있음`·`맛있다`처럼 음식 칭찬으로 **끝나는** 줄은 문장이지 상호가 아니다.
+    # `더맛있는족발보쌈`처럼 상호 안에 들어간 `맛있는`은 건드리지 않는다.
+    if re.search(r"맛있(?:음|다|어|네|고|는|던)\s*[!~.😋🤤]*$", text):
         return "junk_word"
     # `전남 구례군 산동면`처럼 행정구역 이름만 늘어선 값(상호가 아니다).
     if _pure_region_name(text) or _region_token_only(text):
@@ -1871,7 +2024,9 @@ def _branch_only(name: str) -> bool:
         return not head
     if not _branch_only_head(head):
         return False
-    return _area_token(base)
+    if _area_token(base) or _known_region(f"{base}동") or _known_region(f"{base}읍"):
+        return True
+    return False
 
 
 def _branch_only_head(tokens: list[str]) -> bool:
@@ -1962,10 +2117,13 @@ def _plausible_name(candidate: str | None, *, max_words: int | None = None) -> s
     if not name:
         return None
     # `동명동 “송경솥밥”`·`[성수] '어니언'`처럼 지역 표기 뒤 따옴표로 감싼 상호.
-    quoted = re.search(r"[“”\"']([^“”\"']{2,24})[“”\"']", name)
+    # 다만 `성시경의 ‘먹을텐데’에도`처럼 관형격 조사 뒤에 온 인용은 상호가 아니다.
+    quoted = re.search(r"[“”\"'‘’]([^“”\"'‘’]{2,24})[“”\"'‘’]", name)
     quoted_name = _valid_name(quoted.group(1)) if quoted else None
     if quoted_name and quoted_name != name:
-        name = quoted_name
+        before = _squash(name[: quoted.start()])
+        if not (before.endswith("의") and len(before) >= 3):
+            name = quoted_name
     if NAME_SEPARATOR.search(name) or (max_words is not None and len(name.split()) > max_words):
         name = _first_name_segment(name)
     if max_words is not None and len(name.split()) > max_words:
@@ -2027,10 +2185,32 @@ GENERIC_HASHTAG_TAILS = frozenset({
     "포차", "디저트", "베이커리", "브런치", "분식", "노래방", "사우나", "모임", "선물", "크리스마스",
 })
 # 해시태그 앞뒤에 붙는 시·도·시·군·동네 이름.
-REGION_STRIP_TOKENS = tuple(sorted({
-    "서울", "부산", "대구", "인천", "광주", "대전", "울산", "세종", "경기", "강원",
-    "충북", "충남", "전북", "전남", "경북", "경남", "제주", *AREA_NAME_TOKENS,
-}, key=len, reverse=True))
+REGION_STRIP_TOKENS = tuple(
+    sorted(
+        {
+            "서울",
+            "부산",
+            "대구",
+            "인천",
+            "광주",
+            "대전",
+            "울산",
+            "세종",
+            "경기",
+            "강원",
+            "충북",
+            "충남",
+            "전북",
+            "전남",
+            "경북",
+            "경남",
+            "제주",
+            *AREA_NAME_TOKENS,
+        },
+        key=len,
+        reverse=True,
+    )
+)
 
 
 def _hashtag_fragment(name: str) -> bool:
@@ -2205,7 +2385,12 @@ def _marker_lines(text: str) -> list[tuple[int, int, str]]:
             rank, body = 1, NUMBER_MARKER_PATTERN.sub("", line)
         elif LIST_MARKER_PATTERN.match(line):
             rank, body = 2, LIST_MARKER_PATTERN.sub("", line)
-        if rank == 3:
+        elif EMOJI_PATTERN.match(line):
+            # `🍜 원보`·`🤍 야끼니꾸 카나야`·`👉🏻 샤브올데이`처럼 이모지로 가게 줄을 여는 표기.
+            # 표지·번호·불릿 다음의 마지막 후보로 둔다(이모지는 문장 줄에도 흔하다).
+            stripped = _squash(EMOJI_PATTERN.sub("", line))
+            rank, body = (3, stripped) if 0 < len(stripped) <= 40 else (3, "")
+        if rank == 3 and not body:
             continue
         body = _squash(_clean_emoji(body))
         if body:
@@ -2214,9 +2399,34 @@ def _marker_lines(text: str) -> list[tuple[int, int, str]]:
     return lines
 
 
-def _marker_bodies(text: str) -> list[str]:
-    """마커로 시작하는 줄의 본문만 세기 순으로 모은다."""
-    return [body for _rank, _index, body in _marker_lines(text)]
+# 이모지로 시작하는 줄이 상호일 때의 모양. 문장·메뉴 설명을 걸러 낸다.
+_EMOJI_VERB_TAIL = re.compile(
+    r"(?:하는|되는|있는|없는|보는|먹는|가는|오는|는|한|된|던|임|함|음|세요|해요|입니다|합니다)$"
+)
+
+
+def _emoji_body_ok(name: str) -> bool:
+    """이모지로 시작한 줄에서 뽑은 후보가 상호로 볼 만한가.
+
+    `🍜 원보`·`🤍 야끼니꾸 카나야`는 받고, `🍓이렇게 예쁘데?`·`😳 눈내리는 시간` 같은
+    문장·수식구는 버린다. 이모지 줄은 표지·번호·불릿이 없을 때만 쓰는 마지막 후보라
+    확실한 모양일 때만 이름으로 삼는다.
+    """
+    tokens = (name or "").split()
+    if not 1 <= len(tokens) <= 3:
+        return False
+    if _looks_like_sentence(name) or _looks_like_intro(name):
+        return False
+    if any(_EMOJI_VERB_TAIL.search(token) for token in tokens[:-1]):
+        return False
+    if len(tokens) >= 2 and _EMOJI_VERB_TAIL.search(tokens[0]):
+        return False
+    return True
+
+
+def _marker_bodies(text: str) -> list[tuple[int, str]]:
+    """마커로 시작하는 줄의 (세기, 본문)을 세기 순으로 모은다."""
+    return [(rank, body) for rank, _index, body in _marker_lines(text)]
 
 
 def _known_region(value: str | None) -> str | None:
@@ -2229,6 +2439,76 @@ def _known_region(value: str | None) -> str | None:
     return None
 
 
+def _name_after_address(text: str, address: str | None) -> str | None:
+    """한 줄에서 주소 뒤에 붙은 상호(`📍전남 나주시 상야1길 21 킹덤프라자 b동 202호 재간댁삼겹살`).
+
+    인스타 캡션은 `📍` 한 줄에 주소와 상호를 같이 쓰는 경우가 많다. 주소 뒤에
+    건물·층·호 표기를 지나 남은 마지막 낱말들을 상호로 본다(10,000건 오답 278건이
+    주소가 있는 줄에 기대 상호를 갖고 있었다).
+    """
+    if not address or not text:
+        return None
+    index = text.find(address)
+    if index < 0:
+        return None
+    tail = _squash(text[index + len(address) :])
+    if not tail:
+        return None
+    # 주소 뒤에 붙은 `번지`·`지하`·`앞` 같은 잔여물을 건너뛰고 상호만 본다.
+    tail = re.sub(r"^\s*(?:번지|지번|지하|지상|건물|일대|인근|근처)\s*", "", tail)
+    tag = _first_tag_name(tail)
+    if tag and not re.sub(r"#\S+", "", tail).strip(" -·/,)"):
+        return _plausible_name(tag, max_words=3)
+    picked: list[str] = []
+    for token in reversed(tail.split()):
+        if _is_building_unit(token):
+            break
+        picked.insert(0, token)
+        if len(picked) >= 3:
+            break
+    if not picked:
+        return None
+    name = _plausible_name(" ".join(picked), max_words=3)
+    if not name or _landmark_only(name) or _ADDRESS_TAIL_WORD.search(name) or _TAIL_SENTENCE.search(name):
+        return None
+    if _looks_like_sentence(name):
+        return None
+    if re.fullmatch(r"[\d\s:.,~-]+", name):
+        return None
+    # 주소 조각을 상호로 올리지 않는다(`가 40-160`·`송파동 51-10`·`지번 85-3`).
+    if re.search(r"\d+\s*-\s*\d+", name) or re.match(r"^(?:가|번지|지번|동)\s*\d", name):
+        return None
+    return name
+
+
+# 주소 뒤에 오는 위치 설명(`일광역 바로 앞`·`입구 연결`·`골목 안`)은 상호가 아니다.
+_ADDRESS_TAIL_WORD = re.compile(
+    r"(?:앞|뒤|옆|건너편|맞은편|입구|출구|골목|근처|주변|방면|연결|도보|오거리|사거리|안쪽|직진|주차)"
+    r"|에서\s*\d+\s*분"
+)
+# 주소 뒤에 오는 문장 조각(`만원대에`·`차, 2차 한잔하러`·`먹으면 1접시 공짜`)은 상호가 아니다.
+_TAIL_SENTENCE = re.compile(
+    r"(?:에|에요|어요|해요|합니다|입니다|하러|공짜|수준|오른쪽|왼쪽|하면|하면|으로|에서|부터|까지)$"
+    r"|만원|\d+\s*접시|한\s*잔"
+)
+
+
+# 층·호·동·건물 이름 표기(`b동`·`202호`·`1층`·`킹덤프라자`).
+_BUILDING_UNIT = re.compile(r"^[A-Za-z]?\d{1,4}(?:\s*(?:호|동|층|F))?$|^(?:지하|지상|본관|신관)$")
+_BUILDING_WORD = re.compile(r"(?:빌딩|프라자|플라자|타워|아파트|상가|오피스텔|맨션|백화점|몰|주차장)($|\s)")
+
+
+def _is_building_unit(token: str) -> bool:
+    value = (token or "").strip()
+    if not value:
+        return True
+    if _BUILDING_UNIT.fullmatch(value):
+        return True
+    if _BUILDING_WORD.search(value):
+        return True
+    return bool(re.fullmatch(r"[가-힣A-Za-z]{0,6}\s*(?:\d{1,4}\s*)?(?:층|호|동)", value))
+
+
 def _marker_places(text: str) -> Iterator[tuple[str | None, str | None, str | None]]:
     """📍 같은 마커로 시작하는 줄에서 (가게명, 지역, 주소).
 
@@ -2236,8 +2516,9 @@ def _marker_places(text: str) -> Iterator[tuple[str | None, str | None, str | No
     `📍성수동 어니언 성수 | 서울 성동구 성수이로 78 2층` 같은 표기를 받는다.
     """
     address_hint: str | None = None
-    for raw in _marker_bodies(text):
+    for rank, raw in _marker_bodies(text):
         body = raw
+        emoji_line = rank == 3
         # 계정 핸들은 이름 후보에서 뺀다. 핸들이 있는 줄은 계정 소개·크레딧 줄이라
         # 괄호 앞을 이름으로 집는 추측은 하지 않는다(`- 마용중클립(@…) ※팔로우※`).
         had_mention = bool(MENTION_PATTERN.search(body))
@@ -2261,6 +2542,7 @@ def _marker_places(text: str) -> Iterator[tuple[str | None, str | None, str | No
         rest, found_address = _address_split(body)
         if found_address:
             address_hint = address_hint or found_address
+        tail_name = _name_after_address(body, found_address) if found_address else None
         body = _squash(rest)
 
         bracket = re.match(r"^\[([^\]]{1,12})\]\s*(.+)$", body)
@@ -2272,8 +2554,24 @@ def _marker_places(text: str) -> Iterator[tuple[str | None, str | None, str | No
         for district, _pos in geocode.find_districts(body):
             if body.startswith(district):
                 region_hint = region_hint or normalize_region(district)
-                body = body[len(district):].strip(" -·/|,")
+                body = body[len(district) :].strip(" -·/|,")
+                # 사전 이름이 `하남`인데 글은 `하남동 메종드프렛즐`이면 `동`이 남는다.
+                body = re.sub(r"^(?:동|읍|면|가)\s+", "", body)
                 break
+        # `🏡용봉동 독구`·`🏡하남동 메종드프렛즐`처럼 상권 사전에 없는 동네 이름이 앞에 붙은 줄.
+        # 동네 이름 + 나머지가 아니라 한 덩어리로 상호다운 줄(`명동 돈까스`)은 건드리지 않는다.
+        if not region_hint:
+            lead = re.match(r"^([가-힣]{2,6}(?:동|읍|면|가))\s+(.+)$", body)
+            if lead and (
+                _pure_region_name(lead.group(1))
+                or lead.group(1) in AREA_NAME_TOKENS
+                or lead.group(1) in geocode.DISTRICTS
+            ):
+                rest_body = lead.group(2)
+                known_area = lead.group(1) in AREA_NAME_TOKENS or lead.group(1) in geocode.DISTRICTS
+                if _plausible_name(rest_body, max_words=3) and (known_area or not _plausible_name(body, max_words=3)):
+                    region_hint = normalize_region(lead.group(1))
+                    body = rest_body
         # `오라이 (논현점)`·`서울 … 204호` 처럼 이름 뒤에 붙은 괄호·층·호 조각을 뗀다.
         body = re.sub(r"[\(\[]\s*[^\)\]]{0,20}\s*[\)\]]", " ", body)  # (주차불가) 같은 메모
         body = _strip_address_tail(_squash(body).strip(" -·/|,"))
@@ -2286,6 +2584,18 @@ def _marker_places(text: str) -> Iterator[tuple[str | None, str | None, str | No
                 yield tag_name, region_hint, address_hint
             continue
         name = _plausible_name(body, max_words=3)
+        if name and emoji_line and not _emoji_body_ok(name):
+            name = None
+        if (
+            name
+            and tag_name
+            and any(word in name for word in ("카페", "식당", "맛집", "디저트", "베이커리", "술집"))
+            and len(name.split()) >= 2
+        ):
+            # `📌첨단 고양이카페 #냥스테이`처럼 동네+업종만 남은 줄은 줄 끝 `#상호`가 이름이다.
+            name = tag_name
+        if not name:
+            name = tail_name
         if name:
             yield name, region_hint, address_hint
         else:
@@ -2306,6 +2616,27 @@ def _marker_places(text: str) -> Iterator[tuple[str | None, str | None, str | No
 
 def _name_from_marker(text: str) -> tuple[str | None, str | None, str | None]:
     return next(_marker_places(text))
+
+
+def _name_from_address_line(text: str) -> str | None:
+    """주소가 적힌 줄에서 주소 뒤에 붙은 상어(`위치` 줄 `광주 서구 마륵동 619-4 오리온`).
+
+    주소만 적힌 줄인데 글쓴이가 같은 줄 끝에 상호를 붙여 쓰는 경우가 많다.
+    표지·라벨이 없을 때만 쓴다(다른 후보가 있으면 그쪽이 더 확실하다).
+    """
+    for raw_line in (text or "").splitlines():
+        line = _squash(_clean_emoji(raw_line))
+        if not line or len(line) < 10:
+            continue
+        if not re.search(r"(?:로|길)\s*\d|[가-힣]동\s*\d+(-\d+)?", line):
+            continue
+        address = _address_from(line)
+        if not address:
+            continue
+        name = _name_after_address(line, address)
+        if name:
+            return name
+    return None
 
 
 def _name_from_label(text: str) -> str | None:
@@ -2530,6 +2861,7 @@ def _collect_name_candidates(
     for marker_name, marker_region, _marker_address in _marker_places(raw_text):
         add(marker_name, marker_region, "marker", 0.95)
     add(_name_from_label(body), None, "label", 0.9)
+    add(_name_from_address_line(body), None, "address_tail", 0.68)
     bracket_name, bracket_region = _name_from_bracket(body)
     add(bracket_name, bracket_region, "bracket", 0.85)
     add(_name_from_quote(body), None, "quote", 0.8)
@@ -3037,9 +3369,7 @@ def extract_place(
                 source_url = normalize_source_url(final_url)
                 reference = _merge_reference(reference, place_reference(final_url))
         ok = bool(fetch_result.get("ok"))
-        description = (
-            meta.get("og:description") or meta.get("twitter:description") or meta.get("description") or ""
-        )
+        description = meta.get("og:description") or meta.get("twitter:description") or meta.get("description") or ""
         title = meta.get("og:title") or meta.get("title") or ""
         json_ld = parse_json_ld(page)
 
@@ -3105,7 +3435,11 @@ def extract_place(
             social_text = _caption_from_description(description) if post_available and description else ""
             if platform == "tiktok":
                 social_text = re.sub(r"^[^\n]{0,100}?\bon TikTok\s*[:：]\s*", "", social_text, flags=re.I)
-            if re.match(r"^(?:watch the latest (?:videos?|posts?)|log in or sign up|join (?:tiktok|facebook)\b)", social_text, re.I):
+            if re.match(
+                r"^(?:watch the latest (?:videos?|posts?)|log in or sign up|join (?:tiktok|facebook)\b)",
+                social_text,
+                re.I,
+            ):
                 social_text = ""
             if social_text:
                 raw_text = (raw_text + "\n" + social_text).strip()
@@ -3184,6 +3518,13 @@ def extract_place(
     # 본문에 📍·🏠·▪️ 같은 명시적 마커가 있으면 제목보다 그 줄을 믿는다(캡션·영상 설명·블로그 공통).
     marker_name, marker_region, marker_address = _name_from_marker(place_text)
     address_hint = marker_address
+    # 첫 줄 등에 적힌 `@동네, 상호` 머리줄(협찬 글이 흔히 쓰는 표기)은 표지보다 먼저 본다.
+    # `@운암동, 국일현방` 아래 `- 주소ㅣ광주 북구 대자로 54` 같은 불릿이 이름으로 올라오던 자리다.
+    if not name:
+        header_name, header_region = _name_from_handle_header(place_text)
+        if header_name:
+            name, name_source = header_name, "header"
+            region_hint = region_hint or header_region
     if not name and marker_name:
         name, name_source = marker_name, "marker"
         region_hint = marker_region
@@ -3197,12 +3538,7 @@ def extract_place(
             region_hint = region_hint or pin_region
             explicit_name, explicit_source = pin_name, "marker"
 
-    # 첫 줄 등에 적힌 `@동네, 상호` 머리줄(협찬 글이 흔히 쓰는 표기).
-    if not name:
-        header_name, header_region = _name_from_handle_header(place_text)
-        if header_name:
-            name, name_source = header_name, "header"
-            region_hint = region_hint or header_region
+    # 첫 줄 등에 적힌 `@동네, 상호` 머리줄은 위에서 이미 본다(표지보다 먼저).
 
     if not name and hint_name:
         name, name_source, region_hint = hint_name, hint_source or "fallback", hint_region
@@ -3223,6 +3559,10 @@ def extract_place(
         if not resolved and name and not reference.get("canonical_place_key"):
             warnings.append("지도 링크의 장소를 검색으로 확정하지 못했어요. 이름과 주소를 확인해 주세요.")
 
+    if not name:
+        address_tail_name = _name_from_address_line(place_text)
+        if address_tail_name:
+            name, name_source = address_tail_name, "address_tail"
     if not name:
         name, bracket_region = _name_from_bracket(place_text)
         if name:
@@ -3251,13 +3591,18 @@ def extract_place(
     # `연남동 필쑤 고기집 ,,`보다 `#숲길정육점`(#26), `만드는데 40시간…`보다 `#예커피`(#44).
     if name_source in {"first_line", "region_first", "quote"}:
         # 태그를 줄이지 않은 `#상호`를 먼저 본다(`#윤멘` > `#츠케멘맛집`).
-        tag_name = ((hashtag_hints.get("tag_names") or hashtag_hints.get("names") or [None])[0])
+        tag_name = (hashtag_hints.get("tag_names") or hashtag_hints.get("names") or [None])[0]
         if tag_name and not _same_place_name(tag_name, name, region_hint):
             name, name_source = tag_name, "hashtag"
             region_hint = region_hint or (hashtag_hints.get("regions") or [None])[0]
     # 첫 줄이 메뉴·기간 헤드라인이고 본문에 상호가 없으면 계정 표시명을 쓴다.
     # 해시태그가 지역만 붙인 짧은 이름(`물결`)을 내면, 계정 표시명(`카페물결`)이 더 정확하다.
-    if account_name and name and name != account_name and name_source in {"first_line", "hashtag", "region_first", "quote"}:
+    if (
+        account_name
+        and name
+        and name != account_name
+        and name_source in {"first_line", "hashtag", "region_first", "quote"}
+    ):
         if (name_source == "first_line" and _MENU_HEADLINE.search(name)) or (
             name in account_name and len(account_name) <= 15
         ):
@@ -3407,24 +3752,37 @@ def extract_place(
     ai_verified = False
     location_review_reason = None
     ai_model: str | None = None
-    if allow_ai is not False and ai_extractor.available(allow_network) and ai_extractor.needs_refinement(
-        name=name,
-        confidence=rule_confidence,
-        accuracy=accuracy,
-        text=place_text,
-        # 전체 confidence가 높아도 이름 근거가 약하면(첫 줄·해시태그) AI에 넘긴다.
-        name_confidence=name_conf,
+    if (
+        allow_ai is not False
+        and ai_extractor.available(allow_network)
+        and ai_extractor.needs_refinement(
+            name=name,
+            confidence=rule_confidence,
+            accuracy=accuracy,
+            text=place_text,
+            # 전체 confidence가 높아도 이름 근거가 약하면(첫 줄·해시태그) AI에 넘긴다.
+            name_confidence=name_conf,
+        )
     ):
         ai_attempted = True
         if before_ai is not None:
             before_ai()
         # 의심 표지 이름을 AI 힌트로 넘기면 모델이 그 말을 그대로 답할 수 있다. 근거가
         # 약할 때는 이름 없이 본문만 주고 다시 읽게 한다.
+        # 규칙 후보들은 '정답'이 아니라 '참고'로 따로 넘긴다(모델이 1번 줄 이름을 그대로
+        # 되풀이하던 실서버 오답 21·49를 줄이기 위해).
+        ai_candidates = [name] + [
+            item["name"]
+            for item in _collect_name_candidates(
+                place_text, raw_text, hashtag_hints, (hint_name, hint_region, hint_source)
+            )
+        ]
         fields = ai_extractor.extract_fields(
             place_text,
             name=None if weak_name else name,
             region=region,
             category=category,
+            candidates=ai_candidates,
             tag_vocab=TAG_VOCAB,
         )
         if fields:
@@ -3434,9 +3792,8 @@ def extract_place(
                 # 캡션에 작성자가 명시한 상호와 AI가 다른 이름을 내면 캡션 것을 남긴다.
                 # 같은 이유(오매칭 덮어쓰기 금지)로 지도 검색에도 같은 규칙을 뒀다(②).
                 # 다만 `📍`·괄호로 줍은 의심스러운 표지 이름은 AI를 막지 않는다.
-                if (
-                    _caption_name_blocks_ai(explicit_name, explicit_source, place_text)
-                    and not _same_caption_name(explicit_name or "", ai_name)
+                if _caption_name_blocks_ai(explicit_name, explicit_source, place_text) and not _same_caption_name(
+                    explicit_name or "", ai_name
                 ):
                     name_conflict = True
                 else:
@@ -3467,6 +3824,16 @@ def extract_place(
                 elif reference.get("canonical_place_key") and matched_key != reference["canonical_place_key"]:
                     location_review_reason = "map_conflict"
             if ai_matched and not location_review_reason:
+                # 지도 검색이 찾은 **공식 상호**가 지금 이름과 같은 가게면 그 표기를 쓴다.
+                # `CAP`→`캡`, `금나연손칼구수`→`금나연손수제비`, `유성백송`→`백송한우 …`처럼
+                # 표기·지점·한영 차이를 지도가 바로잡는다(실서버 오답 21·80·82).
+                map_name_value = _valid_name(str(ai_matched.get("name") or ""))
+                if (
+                    map_name_value
+                    and map_name_value != name
+                    and _map_name_preferred(name, map_name_value, address, ai_matched)
+                ):
+                    name, name_source = map_name_value, "map_search"
                 # AI가 보완한 상호와 지역은 게시물과 지도 양쪽에서 확인한다.
                 evidence = re.sub(r"[#@][^\s#@]+", "", place_text)
                 normalized_name = re.sub(r"\s+", "", name).casefold()
@@ -3567,8 +3934,10 @@ def extract_place(
     if multiple_places:
         warnings.append("여러 곳이 담긴 글이에요. 한 곳씩 저장하거나 ‘여러 곳 담기’로 나눠 담아 주세요.")
     # 부분 성공(로그인 벽·본문 차단)이면 캡션 붙여넣기를 한 번 더 권한다.
-    if not seek_text and platform in ("instagram", "youtube", "naver_blog") and fetched_source.endswith(
-        ("blocked", "partial", "failed")
+    if (
+        not seek_text
+        and platform in ("instagram", "youtube", "naver_blog")
+        and fetched_source.endswith(("blocked", "partial", "failed"))
     ):
         warnings.append("캡션(본문)도 같이 붙여넣으면 더 정확해요.")
 
