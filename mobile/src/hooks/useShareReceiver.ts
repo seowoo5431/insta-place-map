@@ -13,6 +13,7 @@ import { AnalysisQueue, PendingAnalysisShares, analysisPayloadKey, parseAnalysis
 import { createAnalysisBackground, returnAfterAndroidShare, watchNativeAnalysisReview } from '../services/analysisBackgroundNative';
 import { storeIosShareCredential } from '../services/authStorage';
 import { getAnalysisAlertPermission, requestAnalysisAlertPermission, notifyAnalysisResult, type AnalysisAlertPermission } from '../services/analysisNotificationsNative';
+import { scheduleVenueWarmup } from '../services/venueWarmup';
 
 export type ShareStage = 'idle' | 'extracting' | 'ready' | 'needs_caption' | 'canceled' | 'error';
 export interface ShareReceiverState {
@@ -351,8 +352,17 @@ export function useShareReceiver(api: ApiClient, onFolderLink?: (url: string | n
   }, [fallback.payload, fallback.reviewId, openPayload, openReview, retrySelected, selectedId]);
   const cancelExtract = useCallback(() => { if (selectedId) { background.cancelJob(selectedId); void queue.cancel(selectedId).catch((error) => setInboxError(toUserMessage(error))); } }, [background, queue, selectedId]);
   const dismiss = useCallback(() => { visibleRef.current = false; background.setContext(enabled, null, appStateRef.current === 'active'); setVisible(false); setFallback(INITIAL); }, [background, enabled]);
-  const saveDraft = useCallback((payload: PlacePayload) => selectedId ? queue.save(selectedId, payload) : api.createPlace(payload), [api, queue, selectedId]);
-  const markSaved = useCallback(async (place: Place) => { if (selectedId) await queue.markSaved(selectedId, place); }, [queue, selectedId]);
+  // 저장이 끝나면 그 가게의 사진·메뉴·영업시간을 **그 자리에서** 미리 받아 둔다(2026-12-13).
+  // 그러지 않으면 저장된 카드가 사진을 부를 때 네이버를 처음 긁어 1~3초 빈 화면이 보였다.
+  const saveDraft = useCallback(async (payload: PlacePayload) => {
+    const place = selectedId ? await queue.save(selectedId, payload) : await api.createPlace(payload);
+    scheduleVenueWarmup(api, [place]);
+    return place;
+  }, [api, queue, selectedId]);
+  const markSaved = useCallback(async (place: Place) => {
+    scheduleVenueWarmup(api, [place]);
+    if (selectedId) await queue.markSaved(selectedId, place);
+  }, [api, queue, selectedId]);
   const forgetSaved = useCallback(async () => { if (selectedId) await queue.forgetSaved(selectedId); }, [queue, selectedId]);
   return { ...state, isActive: enabled && visible && state.stage !== 'idle', jobs, inboxError, alertPermission, openPayload, openReview, refreshResults, retryWithCaption, retry, cancelExtract, dismiss, saveDraft, markSaved, forgetSaved, requestResultAlerts };
 }

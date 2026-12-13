@@ -45,6 +45,9 @@ import {
   isNameConfirmed,
   recoverySearchQuery,
   shareLocationReviewMessage,
+  isInstagramBlocked,
+  INSTAGRAM_BLOCKED_MESSAGE,
+  INSTAGRAM_BLOCKED_PLACEHOLDER,
   singleLocatedCandidate,
   needsCaptionForExtract,
   type DraftFormValues,
@@ -159,6 +162,9 @@ export function ShareConfirmScreen({
   const motion = useMotionSettings();
   const failed = state.needsCaption || state.stage === 'error';
   const reviewMessage = shareLocationReviewMessage(state.extract, failed, state.stage === 'error' ? state.message : null);
+  // 인스타가 로그인 벽·비공개·삭제로 본문을 막은 글(2026-12-13). 이때는 무엇을 못 읽었는지와
+  // "가게 이름만 넣으면 담아 준다"는 다음 행동을 함께 보여 준다.
+  const blockedInstagram = failed && isInstagramBlocked(state.extract);
   const baseline = useMemo(() => formValuesFromDraft(failed ? null : state.extract?.draft), [failed, state.extract]);
   const [values, setValues] = useState<DraftFormValues>(baseline);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
@@ -1275,15 +1281,23 @@ export function ShareConfirmScreen({
 
         {manualEntry && !savedPlace ? (
           <View style={styles.card}>
-            {failed && reviewMessage ? <Text style={styles.sectionHint}>{reviewMessage}</Text> : null}
+            {blockedInstagram ? (
+              <View style={styles.blockedNotice}>
+                <Ionicons name="lock-closed-outline" size={18} color={colors.inkSoft} accessible={false} />
+                <Text style={styles.blockedNoticeText}>{INSTAGRAM_BLOCKED_MESSAGE}</Text>
+              </View>
+            ) : failed && reviewMessage ? (
+              <Text style={styles.sectionHint}>{reviewMessage}</Text>
+            ) : null}
             {searching || saving || searchMessage ? <OperationStatus kind="search"
               phase={saving ? 'saving' : searching ? 'working' : searchMessage && searchItems === null ? 'error' : 'ready'}
               detail={!saving && !searching ? searchMessage ?? undefined : undefined} compact /> : null}
             <View style={styles.searchRow}>
               <TextInput value={searchQuery} onChangeText={editSearchQuery}
-                placeholder="가게명이나 주소로 검색" placeholderTextColor={colors.inkFaint}
-                style={styles.searchInput} autoCorrect={false}
-                returnKeyType="search" onSubmitEditing={() => void searchPlace(searchQuery)} accessibilityLabel="직접 장소 검색어" />
+                placeholder={blockedInstagram ? INSTAGRAM_BLOCKED_PLACEHOLDER : '가게명이나 주소로 검색'}
+                placeholderTextColor={colors.inkFaint}
+                style={styles.searchInput} autoCorrect={false} autoFocus={blockedInstagram}
+                returnKeyType="search" onSubmitEditing={() => void searchPlace(searchQuery)} accessibilityLabel={blockedInstagram ? '가게 이름으로 찾기' : '직접 장소 검색어'} />
               <Button label="찾기" onPress={() => void searchPlace(searchQuery)} loading={searching} size="sm" disabled={!searchQuery.trim()} />
             </View>
             {options.filter((option) => option.origin === 'search').map((option) => (
@@ -1844,6 +1858,12 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     gap: spacing.md,
   },
   sectionHead: { gap: 2 },
+  // 인스타가 본문을 막았을 때의 안내(잠금 아이콘 + 다음 행동).
+  blockedNotice: {
+    flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm,
+    padding: spacing.md, borderRadius: radius.md, backgroundColor: colors.surface,
+  },
+  blockedNoticeText: { ...typography.small, color: colors.ink, fontWeight: '600', flex: 1, lineHeight: 20 },
   coreHeadRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   sectionTitle: { ...typography.subtitle, color: colors.ink, fontWeight: '600' },
   sectionHint: { ...typography.small, color: colors.inkFaint, fontWeight: '400' },

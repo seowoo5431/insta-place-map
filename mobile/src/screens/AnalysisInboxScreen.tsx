@@ -8,7 +8,7 @@ import { PressableScale } from '../components/PressableScale';
 import { useAndroidBack } from '../hooks/useAndroidBack';
 import { hasUnreadAnalysisResult, type AnalysisReview } from '../services/analysisQueue';
 import type { AnalysisAlertPermission } from '../services/analysisNotificationsNative';
-import { analysisReceivedTime, publicShareTitle, shareLocationReviewMessage, SOURCE_PLATFORM_LABELS } from '../utils/shareInput';
+import { analysisReceivedTime, publicShareTitle, shareLocationReviewMessage, isInstagramBlocked, INSTAGRAM_BLOCKED_SHORT, SOURCE_PLATFORM_LABELS } from '../utils/shareInput';
 import { layout, radius, spacing, typography } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
@@ -80,13 +80,16 @@ export function AnalysisInboxScreen({ jobs, error, alertPermission, onOpen, onCl
           const working = job.status === 'queued' || job.status === 'extracting';
           const saved = job.status === 'saved';
           const failed = job.status === 'error' || job.status === 'needs_caption';
-          const label = working ? '찾는 중' : saved ? '저장됨' : failed ? '저장하지 못함' : job.status === 'canceled' ? '취소됨' : '확인하고 저장';
+          // 인스타가 본문을 막은 글은 '저장하지 못함'이 아니라 가게 이름만 넣으면 되는 상태다.
+          const blocked = !saved && !working && isInstagramBlocked(job.result);
+          const label = working ? '찾는 중' : saved ? '저장됨' : blocked ? '가게 이름으로 찾기' : failed ? '저장하지 못함' : job.status === 'canceled' ? '취소됨' : '확인하고 저장';
           const unread = hasUnreadAnalysisResult(job);
           const received = [SOURCE_PLATFORM_LABELS[job.payload.platform] ?? '공유 링크', analysisReceivedTime(job.createdAt)].filter(Boolean).join(' · ');
           const title = job.savedPlace?.name || job.result?.saved?.name || publicShareTitle(job.result?.signals?.og_title)
             || (job.status === 'ready' ? job.result?.draft.name : undefined);
           const name = title || received;
           const summary = saved ? job.savedPlace?.address || job.result?.draft.address || '지도에서 보기'
+            : blocked ? INSTAGRAM_BLOCKED_SHORT
             : shareLocationReviewMessage(job.result, failed, job.status === 'error' ? job.message : null) ?? job.result?.draft.address;
           return (
             <PressableScale key={job.id} onPress={() => onOpen(job.id)} accessibilityRole="button"
@@ -95,7 +98,7 @@ export function AnalysisInboxScreen({ jobs, error, alertPermission, onOpen, onCl
               <View style={[styles.resultIcon, saved ? styles.resultSaved : failed ? styles.resultFailed : null]}>
                 {working ? <ActivityIndicator size="small" color={colors.accent} /> : <Ionicons
                   name={saved ? 'checkmark' : failed ? 'search-outline' : job.status === 'canceled' ? 'close' : 'location-outline'}
-                  size={20} color={saved ? colors.mintDeep : failed ? colors.danger : colors.accentDark} />}
+                  size={20} color={saved ? colors.mintDeep : blocked ? colors.inkSoft : failed ? colors.danger : colors.accentDark} />}
               </View>
               <View style={styles.resultBody}>
                 <View style={styles.rowTop}>
@@ -103,7 +106,7 @@ export function AnalysisInboxScreen({ jobs, error, alertPermission, onOpen, onCl
                   <Text style={styles.placeName} numberOfLines={1}>{name}</Text>
                 </View>
                 <View style={styles.rowTop}>
-                  <Text style={[styles.status, saved ? styles.saved : failed ? styles.failed : null]}>{label}</Text>
+                  <Text style={[styles.status, saved ? styles.saved : failed && !blocked ? styles.failed : null]}>{label}</Text>
                   {title ? <Text style={styles.metadata} numberOfLines={1}>{received}</Text> : null}
                 </View>
                 {summary ? <Text style={styles.hint} numberOfLines={1}>{summary}</Text> : null}

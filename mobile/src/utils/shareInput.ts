@@ -2,6 +2,23 @@ import type { AISummary, Category, CoordAccuracy, DraftPlace, ExtractResponse, M
 
 const RECOVERY_NAME_SOURCES = new Set(['marker', 'label', 'json_ld', 'map_link', 'map_page', 'region_first', 'map_search']);
 
+/**
+ * 인스타그램이 로그인 벽·비공개·삭제 글로 본문을 막았을 때의 안내(2026-12-13).
+ * 예전에는 "게시물 설명을 충분히 읽지 못했어요"라는 막막한 문장만 떴다. 인스타 공유는 이 경우가
+ * 흔하니, 무엇이 막혔는지 말하고 **가게 이름만 넣으면 이어서 담을 수 있다**는 다음 행동을 준다.
+ */
+export const INSTAGRAM_BLOCKED_MESSAGE = '인스타에서 글 내용을 막아 뒀어요. 가게 이름만 입력하면 바로 찾아 담아 드릴게요!';
+/** 차단된 인스타 글에서 가게 이름을 넣는 칸의 안내. */
+export const INSTAGRAM_BLOCKED_PLACEHOLDER = '가게 이름만 입력해 보세요';
+/** 분석 결과함(한 줄 목록)에 쓰는 짧은 차단 안내. */
+export const INSTAGRAM_BLOCKED_SHORT = '인스타가 내용을 막았어요 · 가게 이름으로 찾기';
+/** 차단 문구를 띄울 상황인지(인스타 링크인데 본문을 못 읽었다). */
+export function isInstagramBlocked(
+  extract: Pick<ExtractResponse, 'signals'> | null | undefined,
+): boolean {
+  return extract?.signals?.fetched_source === 'instagram_blocked';
+}
+
 export function shareLocationReviewMessage(extract: Pick<ExtractResponse, 'draft' | 'candidates' | 'signals'> | null, failed: boolean, error?: string | null): string | null {
   const signals = extract?.signals;
   if (signals?.location_review_reason === 'address_conflict') return '게시물 주소와 지도 주소가 달라요. 실제 주소를 확인해 주세요.';
@@ -10,6 +27,8 @@ export function shareLocationReviewMessage(extract: Pick<ExtractResponse, 'draft
   if (signals?.multiple_addresses || extract?.candidates?.length) return '게시물에서 장소 후보가 여러 곳 발견됐어요. 원하는 곳의 주소를 확인해 주세요.';
   if (!failed) return null;
   if (error) return error;
+  // 인스타가 막은 글은 '설명을 못 읽었다'가 아니라 **무엇이 막혔는지**와 다음 길을 알려 준다.
+  if (isInstagramBlocked(extract)) return INSTAGRAM_BLOCKED_MESSAGE;
   if (signals && (/_(blocked|partial)$/.test(signals.fetched_source) || (signals.has_url && !signals.text_length))) {
     return '게시물 설명을 충분히 읽지 못했어요. 설명을 추가하거나 가게를 검색해 주세요.';
   }
