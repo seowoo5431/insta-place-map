@@ -172,6 +172,32 @@ def test_blocked_instagram_draft_without_a_name_is_not_warmed(client, login, nav
     assert calls == []  # 이름이 없으니 긁지 않는다
 
 
+def test_only_two_warms_run_at_once(client, login, naver_on, monkeypatch):
+    """공유가 한꺼번에 몰려도 선반입 스레드는 둘까지만 DB 연결을 쓴다(풀 5 보호)."""
+    session = login()
+    headers = {"Authorization": f"Bearer {session['access_token']}"}
+    owner = session["user"]["id"]
+    job = _create_text_job(client, headers, "warm-slot-1")
+    monkeypatch.setattr(naver_place, "resolve", lambda place: (calls.append("resolve"), _venue())[1])
+    calls: list[str] = []
+    # 두 자리를 미리 잡아 둔다 — 새 선반입은 자리가 없어 건너뛰고, 예전처럼 네이버를 긁지 않는다.
+    assert app_main._VENUE_WARM_SLOTS.acquire(blocking=False)
+    assert app_main._VENUE_WARM_SLOTS.acquire(blocking=False)
+    try:
+        saved = client.post(f"/api/place-analysis-jobs/{job['id']}/save", headers=headers, json=_place_payload())
+        assert saved.status_code == 200
+        assert calls == []
+        assert _warmed(saved.json()["place"]["id"], owner) == {
+            "photos": False, "menus": False, "hours": False,
+        }
+    finally:
+        app_main._VENUE_WARM_SLOTS.release()
+        app_main._VENUE_WARM_SLOTS.release()
+    # 자리가 나면 다음 저장은 정상으로 선반입한다.
+    client.post(f"/api/place-analysis-jobs/{job['id']}/save", headers=headers, json={**_place_payload(), "name": "성심당"})
+    assert calls == ["resolve"]
+
+
 def test_a_failed_warm_never_breaks_saving(client, login, naver_on, monkeypatch):
     """선반입이 터져도 저장 응답은 그대로 성공한다(부가 작업이 본 작업을 막지 않는다)."""
     session = login()

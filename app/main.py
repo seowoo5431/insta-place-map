@@ -2046,6 +2046,12 @@ def _spawn_venue_warm(target: Any, *args: Any) -> None:
     threading.Thread(target=target, args=args, name="pinmap-venue-warmup", daemon=True).start()
 
 
+# 선반입 스레드는 자기 DB 연결(요청 스코프 하나)을 쓴다. 분석 작업·공유가 한꺼번에 몰릴 때
+# 스레드가 제한 없이 늘면 풀(5)을 다 먹을 수 있어, 동시에 두 개만 돌린다(네이버 동시 호출도 2).
+# 자리가 없으면 이번 선반입은 건너뛴다 — 앱이 상세를 열 때 그 요청이 채운다.
+_VENUE_WARM_SLOTS = threading.BoundedSemaphore(2)
+
+
 def _warm_analysis_place(seed: dict[str, Any], owner_id: str | None) -> None:
     """분석으로 장소가 정해졌거나 저장됐을 때 그 가게의 네이버 자료를 미리 받아 둔다.
 
@@ -2062,16 +2068,22 @@ def _warm_analysis_place(seed: dict[str, Any], owner_id: str | None) -> None:
 
 def _run_analysis_place_warm(seed: dict[str, Any], owner_id: str | None) -> None:
     """선반입 본체(스레드 안에서 돈다). 저장된 행을 먼저 쓰고, 없으면 넘겨받은 초안을 쓴다."""
-    with db.request_scope():
-        try:
-            place = db.get_place(str(seed["id"]), owner_id=owner_id) if seed.get("id") else None
-            if place is None and seed.get("name"):
-                place = seed
-            if not place:
-                return
-            _naver_venue(place, owner_id)
-        except Exception:  # noqa: BLE001 - 선반입은 부가 작업이다(저장·분석 결과에 영향 없음)
-            LOGGER.warning("analysis_venue_warm_failed")
+    # 동시에 두 개만 돈다. 자리가 없으면 이번 선반입은 건너뛴다 — 앱이 상세를 열 때 그 요청이 채운다.
+    if not _VENUE_WARM_SLOTS.acquire(blocking=False):
+        return
+    try:
+        with db.request_scope():
+            try:
+                place = db.get_place(str(seed["id"]), owner_id=owner_id) if seed.get("id") else None
+                if place is None and seed.get("name"):
+                    place = seed
+                if not place:
+                    return
+                _naver_venue(place, owner_id)
+            except Exception:  # noqa: BLE001 - 선반입은 부가 작업이다(저장·분석 결과에 영향 없음)
+                LOGGER.warning("analysis_venue_warm_failed")
+    finally:
+        _VENUE_WARM_SLOTS.release()
 
 
 # 분석 워커가 장소를 저장·확정하면 위 선반입을 부른다(순환 import 없이 등록만 한다).
