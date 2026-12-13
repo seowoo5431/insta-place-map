@@ -137,6 +137,30 @@ def test_bundle_batch_returns_cached_and_warms_the_rest(client, naver_on, monkey
     assert after["items"][cold["id"]]["ready"] is True
 
 
+def test_bundle_batch_keeps_place_rows_for_the_next_tap(client, naver_on, monkeypatch):
+    """배치가 읽은 장소 행을 메모리에 담아, 곧바로 핀을 눌러도 장소 조회를 다시 하지 않는다."""
+    monkeypatch.setenv("PINMAP_PLACE_MEMO_SECONDS", "60")
+    app_main.forget_place_memo()
+    monkeypatch.setattr(app_main, "_schedule_naver_prefetch", lambda *args, **kwargs: None)
+    monkeypatch.setattr(naver_place, "resolve", lambda place: _venue_payload())
+    saved = client.post("/api/places", json=PLACE).json()
+    client.post("/api/places/venue-bundles", json={"place_ids": [saved["id"]]})
+
+    owner = login_owner(client)
+    assert app_main._place_memo_get(saved["id"], owner) is not None
+    # 배치 뒤 번들을 열어도 장소 조회(DB)를 다시 하지 않는다.
+    calls: list[str] = []
+    original = db.get_place
+
+    def counting(place_id, owner_id=None):
+        calls.append(place_id)
+        return original(place_id, owner_id=owner_id)
+
+    monkeypatch.setattr(db, "get_place", counting)
+    assert client.get(f"/api/places/{saved['id']}/venue-bundle").status_code == 200
+    assert calls == []
+
+
 def test_bundle_batch_never_calls_google_for_hours(client, naver_on, monkeypatch):
     from app.services import venue_hours
 
