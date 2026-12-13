@@ -43,15 +43,22 @@ def _request_with_retry(method: str, url: str, *, attempts: int | None = None, *
 
     전송 오류가 재시도 후에도 남으면 그 예외를 그대로 올리고, 5xx만 남으면 마지막 응답을
     돌려준다. 그 밖의 예외·응답은 재시도 없이 즉시 전달한다(4xx 포함).
+
+    `client`를 주면 그 `httpx.Client`(연결 재사용)로 보낸다. 네이버 플레이스처럼 요청을 여러 번
+    연달아 내는 곳은 keep-alive 연결로 TLS 핸드셰이크를 아끼고, 나머지는 예전처럼 `httpx.get`을 쓴다.
     """
     import httpx
     from tenacity import Retrying, retry_if_exception_type, stop_after_attempt, wait_exponential_jitter
 
-    # `httpx.get`/`httpx.post`를 직접 부른다(테스트가 이 이름을 대역으로 바꿔 끼운다).
-    sender = getattr(httpx, method.lower())
+    client = kwargs.pop("client", None)
 
     def send() -> Any:
-        response = sender(url, **kwargs)
+        if client is not None:
+            response = client.request(method.upper(), url, **kwargs)
+        else:
+            # `httpx.get`/`httpx.post`를 직접 부른다(테스트가 이 이름을 대역으로 바꿔 끼운다).
+            sender = getattr(httpx, method.lower())
+            response = sender(url, **kwargs)
         if is_retryable_status(response.status_code):
             raise TransientStatusError(response)
         return response
