@@ -36,9 +36,17 @@ export interface VenueBundleResult {
   ready: boolean;
 }
 
-/** 먹는 곳(메뉴가 있는 곳)인가 — 메뉴 조회는 이런 곳만 부른다. */
+/**
+ * 메뉴를 물어볼 만한 곳인가.
+ *
+ * 2026-12-13: 예전에는 `맛집·카페·술집`일 때만 메뉴를 받았다. 그런데 지도 이름표로 담은 동네
+ * 백반집이 `기타`로 저장되거나(업종 문자열이 낯설 때) 공유·붙여넣기로 담은 가게가 `기타`이면
+ * 메뉴를 아예 묻지 않아, 사진은 떠도 메뉴가 늘 비어 보였다(서우 님: "한정식 백반 이러면서
+ * 안 나오는 곳 겁나 많은데"). 메뉴는 사진과 **같은 `/venue-bundle` 요청**에 실려 오므로
+ * 업종과 상관없이 물어도 추가 요청이 없다. 서버가 메뉴를 모르면 `null`로 답한다.
+ */
 export function menuEligible(place: { category?: string | null } | null | undefined): boolean {
-  return place?.category === '맛집' || place?.category === '카페' || place?.category === '술집';
+  return Boolean(place);
 }
 
 function isRateLimited(error: unknown): boolean {
@@ -273,8 +281,9 @@ export function cachedSymbolMenu(keyValue: string): VenueMenu | null {
 export function fetchSymbolVenueMenu(
   api: ApiClient, place: Pick<Place, 'name' | 'address' | 'category'>, tap: MapSymbolTap,
 ): Promise<VenueMenu | null> {
-  if (!place.name || !place.address || !menuEligible(place)) return Promise.resolve(null);
-  const cacheKey = symbolMenuKey(tap, place.name, place.address);
+  // 주소가 비어 있어도(네이버가 주소를 안 준 이름표) 이름·좌표로 서버가 찾아 준다.
+  if (!place.name || !menuEligible(place)) return Promise.resolve(null);
+  const cacheKey = symbolMenuKey(tap, place.name, place.address ?? '');
   const cached = cachedSymbolMenu(cacheKey);
   if (cached) return Promise.resolve(cached);
   const requestKey = `${api.baseUrl}|menu|${cacheKey}`;

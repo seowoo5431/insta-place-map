@@ -22,7 +22,8 @@ export function useVenueMenu(api: ApiClient, place: MenuPlace | null | undefined
   const { id, name, address, category, is_sample } = place ?? {};
   const { caption, latitude, longitude } = symbol ?? {};
   const eligible = active && !is_sample && menuEligible({ category });
-  const hasSymbol = Boolean(caption && latitude != null && longitude != null && name && address);
+  // 주소가 비어 있어도 서버가 이름·좌표로 찾아 주므로 이름표 메뉴는 이름만 있으면 물어본다.
+  const hasSymbol = Boolean(caption && latitude != null && longitude != null && name);
   const symbolKey = hasSymbol && caption && latitude != null && longitude != null
     ? symbolMenuKey({ caption, latitude, longitude }, name ?? '', address ?? '')
     : null;
@@ -37,7 +38,7 @@ export function useVenueMenu(api: ApiClient, place: MenuPlace | null | undefined
 
   useEffect(() => {
     // 주소가 없어도 저장된 장소 id가 있으면 서버가 좌표로 찾아본다(링크로 담은 장소).
-    if (!eligible || !name || (!address && !id)) {
+    if (!eligible || !name || (!address && !id && !symbolKey)) {
       setMenu(null);
       return undefined;
     }

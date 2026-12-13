@@ -42,8 +42,12 @@ const BATCH_GAP_MS = 1200;
 const MAX_QUEUE = 240;
 /** 한도에 걸렸을 때 쉬는 시간. */
 const RATE_LIMIT_PAUSE_MS = 60_000;
-/** 한 장소를 다시 시도하는 최대 횟수(한도·아직 서버 캐시에 없음). */
-const MAX_ATTEMPTS = 3;
+/** 한 장소를 다시 시도하는 최대 횟수(한도·아직 서버 캐시에 없음).
+ * 2026-12-13: 3회로는 저장 장소가 많을 때(배치 20곳 중 서버가 응답 뒤 6곳씩 채움) 뒤쪽
+ * 장소가 이번 세션에 안 채워져 사진·메뉴가 빈 채로 남았다. 앱을 다시 켜지 않아도 채워지게
+ * 5회로 늘린다(배치 사이 1.2초, 화면을 열어 둔 동안만).
+ */
+const MAX_ATTEMPTS = 5;
 
 const queue: Place[] = [];
 const queued = new Set<string>();
