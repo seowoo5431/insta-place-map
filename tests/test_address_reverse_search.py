@@ -178,3 +178,20 @@ def test_address_only_post_with_two_shops_keeps_fallback():
     result = _extract(caption, [PLACE, other])
     assert result["draft"]["name"] == "이름 미확인", result["draft"]["name"]
     assert "name" in result["needs_review"]
+
+
+def test_marker_name_gets_official_branch_name():
+    """표지와 해시태그로 확인된 이름도 같은 주소의 공식 지점명으로 보강한다."""
+    branch = _place("부부더상록 상무점", "광주 서구 상무중앙로78번길 5-6", group="카페")
+    caption = "📍부부더상록\n광주 서구 상무중앙로78번길 5-6\n#부부더상록 #광주카페"
+    result = _extract(caption, [branch])
+    assert result["draft"]["name"] == "부부더상록 상무점", result["draft"]["name"]
+    assert result["signals"]["name_source"] == "address_search"
+
+
+def test_label_name_with_hashtag_is_not_replaced_by_address_shop():
+    """`상호명: #천객가`처럼 라벨에 해시태그로 적은 상호는 주소 검색이 덮지 않는다."""
+    other = _place("코코호도 상동점", "경기 부천시 원미구 상동로117번길 31")
+    caption = "상호명: #천객가\n위치: 경기 부천시 원미구 상동로117번길 31 1층 105호\n#부천상동맛집"
+    result = _extract(caption, [other])
+    assert result["draft"]["name"] == "천객가", result["draft"]["name"]

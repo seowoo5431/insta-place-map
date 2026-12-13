@@ -1579,6 +1579,7 @@ def place_from_address(
     *,
     place_text: str | None = None,
     name: str | None = None,
+    name_cited: bool | None = None,
 ) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
     """캡션에 적힌 주소로 같은 건물의 상호를 찾는다. (채택할 장소, 다른 후보들)
 
@@ -1611,7 +1612,8 @@ def place_from_address(
     others = lambda skip: [item for item in places if item is not skip][:3]  # noqa: E731
 
     text = place_text or ""
-    if name and name != "이름 미확인" and _name_cited_in_text(name, text):
+    cited = _name_cited_in_text(name, text) if name_cited is None else name_cited
+    if name and name != "이름 미확인" and cited:
         same = [
             item for item in places
             if _address_same_store(name, str(item.get("name") or ""), address, item)
@@ -1673,6 +1675,18 @@ def _name_cited_in_text(name: str | None, text: str | None) -> bool:
         if compact and target in compact:
             return True
     return False
+
+
+def _name_confirmed(name: str | None, text: str | None, explicit_name: str | None) -> bool:
+    """본문이 이 상호를 확인하는가. 작성자가 `상호명:`·`매장:`으로 밝힌 이름도 확인으로 본다.
+
+    `상호명: #천객가`처럼 해시태그로만 적힌 라벨은 `_name_cited_in_text`가 해시태그를
+    지우면 사라진다. 그 이름을 같은 주소의 다른 가게로 덮지 않도록 라벨도 확인으로 센다.
+    """
+    if _name_cited_in_text(name, text):
+        return True
+    return bool(name and explicit_name and _squash(name) == _squash(explicit_name))
+
 
 
 def match_shared_place(
@@ -3871,7 +3885,8 @@ def extract_place(
     if address and name_conf < 0.6:
         address_probed = True
         address_place, address_candidates = place_from_address(
-            address, searcher, place_text=place_text, name=name
+            address, searcher, place_text=place_text, name=name,
+            name_cited=_name_confirmed(name, place_text, explicit_name),
         )
         address_name = _valid_name(str(address_place.get("name"))) if address_place else None
         if address_place and address_name:
@@ -4113,11 +4128,10 @@ def extract_place(
         and not address_probed
         and not name_conflict
         and name and name != "이름 미확인"
-        # 작성자가 `상호명:`·`매장:`으로 직접 밝힌 상호는 주소 검색이 덮지 않는다.
-        and not _caption_name_blocks_ai(explicit_name, explicit_source, place_text)
     ):
         official_place, official_others = place_from_address(
-            address, searcher, place_text=place_text, name=name
+            address, searcher, place_text=place_text, name=name,
+            name_cited=_name_confirmed(name, place_text, explicit_name),
         )
         address_candidates = address_candidates or official_others
         official_name = _valid_name(str(official_place.get("name") or ""), min_len=1) if official_place else None
