@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import type { ApiClient } from '../api/client';
 import type { MapSymbolResult, VenueBundle } from '../api/types';
 import {
-  cachedVenueMenu, fetchPlaceVenueMenu, fetchSymbolVenueMenu, menuEligible, resetVenueInfoNegatives,
-  symbolMenuKey,
+  applyVenueBundle, cachedVenueMenu, fetchPlaceVenueMenu, fetchSymbolVenueMenu, menuEligible,
+  resetVenueInfoNegatives, symbolMenuKey,
 } from '../services/venueInfo';
 import { resetVenueInfoCache, setVenueInfoStorage } from '../services/venueInfoCache';
 
@@ -69,6 +69,36 @@ test('기타로 저장된 가게도 사진과 같은 번들 한 요청으로 메
   assert.equal(menu?.menus[0]?.name, '한정식');
   assert.deepEqual(calls, ['bundle:pl_gita']);
   assert.equal(cachedVenueMenu('pl_gita')?.menus.length, 1);
+});
+
+test('기기에 사진만 담겨 있어도(예전 앱에서 메뉴를 안 물었던 가게) 메뉴는 한 번 더 받는다', async () => {
+  prepare();
+  // 예전 앱은 `기타` 업종의 메뉴를 묻지 않아 사진만 담겼다.
+  applyVenueBundle('pl_old', {
+    place_id: 'pl_old',
+    venue_photos: {
+      photos: [{ url: 'https://search.pstatic.net/common/?src=a.jpg' }],
+      total: 1, source: 'naver_place',
+      attribution: { provider: 'naver', display_name: '네이버 플레이스' },
+    },
+    venue_menu: null,
+    opening_hours: null,
+    photo_path: null,
+    attribution: null,
+    ready: false,
+    pending: ['menus'],
+  });
+  const calls: string[] = [];
+  const api = {
+    baseUrl: 'https://api.example.com',
+    getVenueBundle: async (id: string) => { calls.push(`bundle:${id}`); return { ...bundle(), place_id: id }; },
+  } as unknown as ApiClient;
+  const menu = await fetchPlaceVenueMenu(api, { id: 'pl_old', category: '기타', is_sample: false });
+  assert.equal(menu?.menus[0]?.name, '한정식');
+  assert.deepEqual(calls, ['bundle:pl_old']);
+  // 한 번 담고 나면 다시 묻지 않는다.
+  await fetchPlaceVenueMenu(api, { id: 'pl_old', category: '기타', is_sample: false });
+  assert.deepEqual(calls, ['bundle:pl_old']);
 });
 
 test('주소가 없는 지도 이름표도 이름·좌표로 메뉴를 받는다', async () => {

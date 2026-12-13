@@ -135,12 +135,17 @@ function cachedBundle(placeId: string): VenueBundleResult | null {
 /**
  * 가게 한 곳의 사진·메뉴·영업시간을 **한 요청**으로 받아 캐시에 담는다.
  * 같은 장소를 동시에 여러 훅이 불러도 요청은 하나(in-flight 공유)다.
+ *
+ * `requireMenu`: 메뉴를 기다리는 호출(메뉴 훅·선반입)은 기기에 사진·영업시간만 담겨 있으면
+ * 캐시로 끝내지 않고 한 번 더 받는다. 예전 앱은 `기타` 업종의 메뉴를 묻지 않아 사진·영업시간만
+ * 담아 두었으므로, 그대로 두면 앱을 업데이트해도 그 가게들의 메뉴가 7일 동안 비어 보인다
+ * (2026-12-13). 서버는 이 요청을 DB 캐시로 답해 네이버를 다시 부르지 않는다.
  */
 export function fetchVenueBundle(
-  api: Pick<ApiClient, 'baseUrl' | 'getVenueBundle'>, placeId: string,
+  api: Pick<ApiClient, 'baseUrl' | 'getVenueBundle'>, placeId: string, options?: { requireMenu?: boolean },
 ): Promise<VenueBundleResult> {
   const cached = cachedBundle(placeId);
-  if (cached) return Promise.resolve(cached);
+  if (cached && (!options?.requireMenu || cached.menu)) return Promise.resolve(cached);
   const requestKey = `${api.baseUrl}|bundle|${placeId}`;
   const pending = bundleInflight.get(requestKey);
   if (pending) return pending;
@@ -243,7 +248,7 @@ export function fetchPlaceVenueMenu(
   const pending = menuInflight.get(requestKey);
   if (pending) return pending;
   if (recentlyEmpty(requestKey)) return Promise.resolve(null);
-  const request = fetchVenueBundle(api, place.id)
+  const request = fetchVenueBundle(api, place.id, { requireMenu: true })
     .then((bundle) => bundle.menu)
     .catch((error: unknown) => {
       if (isMissingRoute(error)) return fetchVenueMenuLegacy(api, place.id as string);
