@@ -35,6 +35,7 @@ import { SharedFolderScreen } from './src/screens/SharedFolderScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
 import { LoginScreen } from './src/screens/LoginScreen';
 import { PlaceDetailScreen } from './src/screens/PlaceDetailScreen';
+import { RouteScreen } from './src/screens/RouteScreen';
 import { Snackbar, type SnackbarTone } from './src/components/Snackbar';
 import { AppDialog } from './src/components/AppDialog';
 import { registerToastHandler, showToast } from './src/services/appFeedback';
@@ -172,6 +173,8 @@ function Root() {
   // 한 줄 안내(스낵바): 성공·실패·되돌리기(#39). 시스템 알림창 대신 앱 톤으로.
   const [snackbar, setSnackbar] = useState<{ id: number; message: string; tone: SnackbarTone; actionLabel?: string; onAction?: () => void } | null>(null);
   const [foldersOpen, setFoldersOpen] = useState(false);
+  // 동선(2026-12-15): 지도·폴더에서 넘긴 장소들로 짜는 화면. 탭 위를 덮는 전체 화면이다.
+  const [routeOpen, setRouteOpen] = useState<{ title: string; places: Place[] } | null>(null);
   const [folderPlace, setFolderPlace] = useState<Place | null>(null);
   const [sharedFolderCode, setSharedFolderCode] = useState<string | null>(null);
   const [sharedSlug, setSharedSlug] = useState<string | null>(null);
@@ -1191,6 +1194,11 @@ function Root() {
   const handleStartLink = useCallback(() => openAdd(null), [openAdd]);
   const handleShareMap = useCallback(() => setShareMapOpen(true), []);
   const handleOpenFolders = useCallback(() => setFoldersOpen(true), []);
+  /** 지도·폴더 화면에서 동선 화면을 연다(목록은 이미 받은 것을 그대로 넘긴다). */
+  const handleOpenRoute = useCallback((places: Place[], title: string) => {
+    setRouteOpen({ title, places });
+  }, []);
+  const handleCloseRoute = useCallback(() => setRouteOpen(null), []);
   const { refreshResults } = share;
   const handleOpenAnalysis = useCallback(() => {
     setAnalysisInboxOpen(true);
@@ -1284,6 +1292,7 @@ function Root() {
     !sharedSlug &&
     !sharedPlaceSlug &&
     !sharedFolderCode &&
+    !routeOpen &&
     !foldersOpen;
 
   const placeDetail = selected ? (
@@ -1322,6 +1331,7 @@ function Root() {
       onStartLink={handleStartLink}
       onShareMap={handleShareMap}
       onOpenFolders={handleOpenFolders}
+      onOpenRoute={handleOpenRoute}
       onOpenPlaceFolders={setFolderPlace}
       focusPlaceId={inSaved ? null : mapFocusId}
       focusPlace={inSaved ? null : mapFocusPlace}
@@ -1363,7 +1373,18 @@ function Root() {
           {homeScreen(true, showTabs && tab === 'saved')}
         </View>
       ) : null}
-      {sharedPlaceSlug ? (
+      {routeOpen ? (
+        <EdgeSwipeBack onBack={handleCloseRoute}>
+          <ScreenEnter variant="push">
+            <RouteScreen
+              api={api}
+              title={routeOpen.title}
+              places={routeOpen.places}
+              onClose={handleCloseRoute}
+            />
+          </ScreenEnter>
+        </EdgeSwipeBack>
+      ) : sharedPlaceSlug ? (
         <EdgeSwipeBack onBack={() => setSharedPlaceSlug(null)}>
           <ScreenEnter variant="push" replayKey={`shared-place:${sharedPlaceSlug}`}>
             <SharedPlaceScreen
@@ -1421,6 +1442,7 @@ function Root() {
               onClose={() => setFoldersOpen(false)}
               onSelectPlace={setSelected}
               onOpenSharedFolder={openSharedFolder}
+              onOpenRoute={handleOpenRoute}
               onChanged={() => setRevision((value) => value + 1)}
             />
           </ScreenEnter>

@@ -27,6 +27,8 @@ interface Props {
   onClose: () => void;
   onSelectPlace: (place: Place) => void;
   onOpenSharedFolder: (code: string) => void;
+  /** 폴더 장소들로 동선 화면을 연다(2026-12-15). */
+  onOpenRoute: (places: Place[], title: string) => void;
   onChanged: () => void;
 }
 
@@ -37,7 +39,7 @@ interface Props {
  * 그 폴더의 장소와 공유·수정·삭제가 한 장에 모인 시트가 올라온다(예전에는 카드가
  * 그 자리에서 펼쳐졌는데, 두 열 보드에서는 펼침이 흐름을 끊어 시트로 옮겼다).
  */
-export function FoldersScreen({ api, onClose, onSelectPlace, onOpenSharedFolder, onChanged }: Props) {
+export function FoldersScreen({ api, onClose, onSelectPlace, onOpenSharedFolder, onOpenRoute, onChanged }: Props) {
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const insets = useSafeAreaInsets();
@@ -279,6 +281,10 @@ export function FoldersScreen({ api, onClose, onSelectPlace, onOpenSharedFolder,
 
             {memberFolder ? (
               <View style={styles.actions}>
+                {places && places.length >= 2 ? (
+                  <Button label="동선" icon="navigate-circle-outline" variant="secondary" disabled={busy}
+                    onPress={() => onOpenRoute(places, memberFolder.title)} />
+                ) : null}
                 {memberFolder.is_owner !== false && memberFolder.role !== 'editor' ? (
                   <Button label="공유" variant="secondary" disabled={busy} onPress={() => share(memberFolder)} />
                 ) : null}

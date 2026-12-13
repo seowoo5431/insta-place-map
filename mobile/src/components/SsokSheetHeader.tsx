@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { AppText as Text } from './AppText';
 import { Ionicons } from '@expo/vector-icons';
@@ -18,6 +18,8 @@ export interface SsokSheetHeaderProps {
   subtitle?: string | null;
   /** 오른쪽 `···` — 정렬·폴더·주변 같은 보조 기능을 연다. 없으면 그리지 않는다. */
   onMore?: () => void;
+  /** `···` 왼쪽에 놓는 작은 버튼(예: 홈 시트의 `동선`). 없으면 그리지 않는다. */
+  action?: ReactNode;
   moreOpen?: boolean;
   moreLabel?: string;
   /** 오른쪽 동그란 닫기/접기 버튼. 쏙핀처럼 시트를 접는 자리다. */
@@ -41,6 +43,7 @@ export function SsokSheetHeader({
   count = null,
   subtitle = null,
   onMore,
+  action,
   moreOpen = false,
   moreLabel = '목록 메뉴',
   onClose,
@@ -58,6 +61,7 @@ export function SsokSheetHeader({
           <Text kind="tight" style={styles.count}>{count}</Text>
         ) : null}
         <View style={styles.spacer} />
+        {action ?? null}
         {onMore ? (
           <PressableScale
             accessibilityRole="button"

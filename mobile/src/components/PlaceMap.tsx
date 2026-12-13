@@ -54,9 +54,33 @@ const FOCUS_MAX_DELTA = 0.02;
 /** 줌 단계별 마커 스냅숏 크기는 `pinGeometry` 한 곳에서 온다(핀 크기와 어긋나지 않게). */
 const CLUSTER_SNAPSHOT_WIDTH = 64;
 const CLUSTER_SNAPSHOT_HEIGHT = 44;
+/** 번호 핀 스냅숏 상자(px). 배지 30 + 이름표·그림자 여백. */
+const ROUTE_BADGE_BOX = 36;
 
 export type MapPinPlace = Pick<Place, 'id' | 'name' | 'lat' | 'lng' | 'category'> &
   Partial<Pick<Place, 'visited' | 'status' | 'folder_color'>> & { photos?: Pick<PlacePhoto, 'url'>[] };
+
+/** 동선 모드에서 지도에 찍는 번호 핀(순서대로 넘긴다). */
+export interface RouteMapStop {
+  id: string;
+  latitude: number;
+  longitude: number;
+  /** 지도에 이름표로 쓰는 가게 이름(`2번`은 번호 배지가 대신한다). */
+  name: string;
+}
+
+/**
+ * 동선 모드(2026-12-15).
+ *
+ * 넘기면 지도가 **번호 핀 + 경로선**만 그린다(저장 핀·클러스터는 숨긴다). 번호는 넘긴 순서
+ * 그대로 1,2,3… 이고, 선은 흰 테두리를 깐 앰버 실선이라 밝은 지도에서도 또렷하다.
+ */
+export interface PlaceMapRoute {
+  stops: RouteMapStop[];
+  /** 지금 보고 있는 경유지 id(그 번호만 앰버로 반전). */
+  activeId?: string | null;
+  onPressStop?: (id: string) => void;
+}
 
 export interface PlaceMapProps<T extends MapPinPlace = Place> {
   places: T[];
@@ -89,6 +113,8 @@ export interface PlaceMapProps<T extends MapPinPlace = Place> {
    * 필터 문자열을 그대로 넘기면 된다 — 같은 값이면 다시 움직이지 않는다.
    */
   autoFitKey?: string;
+  /** 동선 모드. 넘기면 번호 핀·경로선만 그린다. */
+  route?: PlaceMapRoute | null;
 }
 
 function PinMarkerInner<T extends MapPinPlace>({
@@ -173,6 +199,45 @@ function ClusterMarkerInner({ Marker, cluster, colors, onPress }: { Marker: Mark
 }
 const ClusterMarker = memo(ClusterMarkerInner);
 
+/** 동선 번호 핀 — 흰 링을 두른 원 안에 순서 숫자. 지금 보는 곳은 앰버로 반전한다. */
+function RouteBadgeInner({
+  Marker,
+  stop,
+  index,
+  active,
+  colors,
+  onPress,
+}: {
+  Marker: MarkerComponent;
+  stop: RouteMapStop;
+  index: number;
+  active: boolean;
+  colors: ThemeColors;
+  onPress: (id: string) => void;
+}) {
+  return (
+    <Marker
+      latitude={stop.latitude}
+      longitude={stop.longitude}
+      width={ROUTE_BADGE_BOX}
+      height={ROUTE_BADGE_BOX}
+      anchor={{ x: 0.5, y: 0.5 }}
+      zIndex={active ? 12 : 6}
+      caption={{ text: stop.name, align: 'Bottom', color: colors.ink, haloColor: colors.surface, textSize: 11, requestedWidth: 110, offset: 2 }}
+      onTap={() => onPress(stop.id)}
+    >
+      <View collapsable={false} accessible accessibilityRole="button"
+        accessibilityLabel={`${index + 1}번 ${stop.name}`}
+        style={styles.routeBadgeSnapshot}>
+        <View style={[styles.routeBadge, { backgroundColor: active ? colors.accentIcon : colors.ink, borderColor: colors.surface }]}>
+          <Text style={[styles.routeBadgeText, { color: active ? colors.onPeanut : colors.onPrimary }]}>{index + 1}</Text>
+        </View>
+      </View>
+    </Marker>
+  );
+}
+const RouteBadge = memo(RouteBadgeInner);
+
 /**
  * 네이버 지도를 열 수 없으면 도식 지도에 저장 핀을 표시한다.
  *
@@ -205,6 +270,7 @@ export function PlaceMap<T extends MapPinPlace>({
   onRememberCamera,
   photoBaseUrl = '',
   autoFitKey,
+  route = null,
 }: PlaceMapProps<T>) {
   const { colors, scheme } = useTheme();
   const mapRef = useRef<NaverMapViewRef | null>(null);
@@ -213,6 +279,11 @@ export function PlaceMap<T extends MapPinPlace>({
   const { animated: motionOn } = useMotionSettings();
   const duration = useCallback((ms: number) => (motionOn ? ms : 0), [motionOn]);
   const pinned = useMemo(() => places.filter(hasUsableCoordinates), [places]);
+  /** 동선 모드인가 — 저장 핀·클러스터를 숨기고 번호 핀·경로선만 그린다. */
+  const routeStops = useMemo(() => (route ? route.stops.filter((stop) => Number.isFinite(stop.latitude) && Number.isFinite(stop.longitude)) : []), [route]);
+  const routeMode = Boolean(route);
+  /** 동선이 바뀔 때마다(순서·구성) 새로 맞춘다. */
+  const routeFitKey = routeMode ? routeStops.map((stop) => stop.id).join('>') : null;
   const naver = useNaverMap();
   const [locating, setLocating] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -242,8 +313,7 @@ export function PlaceMap<T extends MapPinPlace>({
     [pinned],
   );
 
-  /** 지도에 그릴 현재 위치 점(좌표가 바뀔 때만 새로 만든다). */
-  const myLocationOverlay = useMemo(
+  /** 지도에 그릴 현재 위치 점(좌표가 바뀔 때만 새로 만든다). */  const myLocationOverlay = useMemo(
     () => here
       ? {
           isVisible: true,
@@ -309,10 +379,27 @@ export function PlaceMap<T extends MapPinPlace>({
     [photoBaseUrl],
   );
 
+  // 동선이 바뀌면(순서·구성) 번호 핀이 모두 들어오게 맞춘다. 화면을 열 때도 한 번.
+  const lastRouteFit = useRef<string | null>(null);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!mapReady || !map || !routeFitKey) return;
+    if (lastRouteFit.current === routeFitKey) return;
+    lastRouteFit.current = routeFitKey;
+    const fit = fitRegionToPoints(
+      routeStops.map((stop) => ({ id: stop.id, latitude: stop.latitude, longitude: stop.longitude })),
+      { padding: 1.9, minDelta: 0.01, singleDelta: 0.008 },
+    );
+    if (fit) map.animateRegionTo({ ...naverBounds(fit), duration: 0 });
+  }, [mapReady, routeFitKey, routeStops]);
+
   const fitAll = useCallback(() => {
     if (!mapRef.current) return;
-    mapRef.current.animateRegionTo({ ...naverBounds(fitRegionToPoints(points, { padding: 1.6, minDelta: 0.02 }) ?? SEOUL), duration: duration(320) });
-  }, [duration, points]);
+    const fitPoints = routeMode
+      ? routeStops.map((stop) => ({ id: stop.id, latitude: stop.latitude, longitude: stop.longitude }))
+      : points;
+    mapRef.current.animateRegionTo({ ...naverBounds(fitRegionToPoints(fitPoints, { padding: 1.6, minDelta: 0.02 }) ?? SEOUL), duration: duration(320) });
+  }, [duration, points, routeMode, routeStops]);
 
   // 카테고리·상태 필터가 바뀌면 보이는 핀이 화면에 쏙 들어오게 맞춘다.
   const lastFitKey = useRef(initialCamera ? autoFitKey : undefined);
@@ -532,7 +619,44 @@ export function PlaceMap<T extends MapPinPlace>({
             <MapPin label={searchPin.caption} status="before" active showLabel={false} />
           </View>
         </naver.NaverMapMarkerOverlay> : null}
-        {clustered.singles.map((point) => {
+        {/* 동선 경로선: 흰 테두리를 먼저 깔고 그 위에 앰버 실선을 그린다(밝은 지도에서도 또렷). */}
+        {routeStops.length >= 2 ? (
+          <naver.NaverMapPolylineOverlay
+            coords={routeStops.map((stop) => ({ latitude: stop.latitude, longitude: stop.longitude }))}
+            width={8}
+            color={colors.surface}
+            capType="Round"
+            joinType="Round"
+          />
+        ) : null}
+        {routeStops.length >= 2 ? (
+          <naver.NaverMapPolylineOverlay
+            coords={routeStops.map((stop) => ({ latitude: stop.latitude, longitude: stop.longitude }))}
+            width={4}
+            color={colors.accentIcon}
+            capType="Round"
+            joinType="Round"
+          />
+        ) : null}
+        {routeMode
+          ? routeStops.map((stop, index) => (
+              <RouteBadge
+                Marker={naver.NaverMapMarkerOverlay}
+                key={`route:${stop.id}`}
+                stop={stop}
+                index={index}
+                active={route?.activeId === stop.id}
+                colors={colors}
+                onPress={(id) => {
+                  if (route?.onPressStop) route.onPressStop(id);
+                  else {
+                    const place = byId.get(id);
+                    if (place) onSelect(place);
+                  }
+                }}
+              />
+            ))
+          : clustered.singles.map((point) => {
           const place = byId.get(point.id);
           if (!place) return null;
           const active = selectedId === place.id;
@@ -552,9 +676,11 @@ export function PlaceMap<T extends MapPinPlace>({
             />
           );
         })}
-        {clustered.clusters.map((cluster) => (
-          <ClusterMarker Marker={naver.NaverMapMarkerOverlay} key={cluster.id} cluster={cluster} colors={colors} onPress={() => openCluster(cluster)} />
-        ))}
+        {routeMode
+          ? null
+          : clustered.clusters.map((cluster) => (
+              <ClusterMarker Marker={naver.NaverMapMarkerOverlay} key={cluster.id} cluster={cluster} colors={colors} onPress={() => openCluster(cluster)} />
+            ))}
       </naver.NaverMapView>
 
       {/* 첫 로딩(#40): 지도가 준비되기 전 흰 화면 대신 지도 스켈레톤. */}
@@ -660,4 +786,21 @@ const styles = StyleSheet.create({
     ...shadow.card,
   },
   clusterText: { ...typography.small, fontWeight: '800', fontSize: 12 },
+  routeBadgeSnapshot: {
+    width: ROUTE_BADGE_BOX,
+    height: ROUTE_BADGE_BOX,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  /** 동선 번호 배지 — 흰 링 + 진한 원 + 굵은 숫자(Pinterest 동선 카드의 번호). */
+  routeBadge: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...shadow.card,
+  },
+  routeBadgeText: { ...typography.small, fontWeight: '800', fontSize: 13, lineHeight: 16 },
 });
