@@ -6,12 +6,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { AuthProviders } from '../api/types';
 import { LegalLinks } from '../components/LegalLinks';
-import { PeanutImage } from '../components/PeanutImage';
 import { PressableScale } from '../components/PressableScale';
 import { useMotionSettings } from '../hooks/useMotionSettings';
 import type { AppleSignInAdapter, GoogleSignInAdapter, OAuthSignInAdapter } from '../services/authProviders';
 import { GOOGLE_UNAVAILABLE_MESSAGE } from '../services/authProviders';
-import { LOGIN_BADGE, LOGIN_HERO_PADDING_TOP, LOGIN_PEANUT_HEIGHT, LOGIN_TAGLINE, SPLASH_TITLE } from '../components/splash/peanutSplashArt';
+import { LOGIN_BADGE, LOGIN_HERO_PADDING_TOP, LOGIN_TAGLINE, SPLASH_TITLE } from '../components/splash/loginArt';
 import { loginRevealTotalMs, revealWindow } from '../components/splash/splashTiming';
 import { opacity, radius, spacing, typography } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
@@ -87,10 +86,9 @@ function ProviderMark({ provider }: { provider: 'kakao' | 'naver' | 'apple' | 'g
  * 로그인 화면 (issue #4 · 4종 소셜 로그인 · 2026-12-08 비주얼 v3).
  *
  * 10~30대 한국 사용자에게 익숙한 **화이트 미니멀 + 브랜드 컬러 필 버튼** 구성이다.
- * 맨 위에는 1안 땅콩이가 앉아 있고, 그 아래로 배지(`인스타 맛집 내 지도`) → `땅콩` →
- * 한 줄 설명이 이어진다. 첫 실행에서는 이 화면이 **스플래시에서 이어지는 장면**이라
- * (`introPhase`) 배지·제목·버튼이 시차를 두고 떠오른다 — 인트로가 땅콩이를 이 자리에
- * 내려놓으면 그 자리에서 나머지가 나타난다.
+ * 맨 위에 배지(`인스타 맛집 내 지도`) → `땅콩` → 한 줄 설명이 이어진다. 첫 실행에서는
+ * 이 화면이 **흰 첫 화면에서 이어지는 장면**이라(`introPhase`) 배지·제목·버튼이 시차를
+ * 두고 떠오른다 — 흰 화면이 걷히는 자리에서 나머지가 나타난다.
  *
  * - **카카오**: `pinmap://auth/kakao` 딥링크로 인가 코드를 받아 서버가 카카오 API 로 검증.
  * - **네이버**: `pinmap://auth/naver` 딥링크로 인가 코드를 받아 서버가 네이버 API 로 검증.
@@ -100,8 +98,8 @@ function ProviderMark({ provider }: { provider: 'kakao' | 'naver' | 'apple' | 'g
  *   초대 링크로 왔어도 따로 할 일 없이 바로 지도로 들어간다.
  * - 하단에 개인정보 처리방침·이용약관·고객센터(서버의 `/privacy`·`/terms`·`/support`).
  *
- * 캐릭터는 이 **브랜드 화면(로그인·스플래시)** 에서만 쓴다. 로그인 뒤 앱 안 화면은
- * 캐릭터 없이 깔끔하게 둔다(designAudit, 2026-12-05 결정).
+ * 2026-12-14 서우 님 요청으로 **앱을 켤 때 땅콩 캐릭터는 어디에도 나오지 않는다**(첫 화면·
+ * 로그인 모두). 브랜드는 문구와 앱 아이콘으로만 보여 준다(designAudit).
  *
  * 어댑터가 없거나 서버에 키가 없으면 버튼은 그대로 두되 눌렀을 때 안내 문장을 보여 준다
  * (가짜 로그인으로 넘어가지 않게).
@@ -267,12 +265,6 @@ export function LoginScreen({
         ) : null}
 
         <View style={styles.hero}>
-          <View style={[styles.peanutSlot, linking ? styles.peanutSlotCompact : null]}>
-            {/* 첫 실행에서는 땅콩이가 스플래시에서 이 자리로 내려앉으므로, 인트로가 끝난 뒤에 그린다. */}
-            {linking || introPhase === 'landed' ? (
-              <PeanutImage height={linking ? 84 : LOGIN_PEANUT_HEIGHT} accessibilityLabel="땅콩 캐릭터" />
-            ) : null}
-          </View>
           {linking ? (
             <>
               <Text accessibilityRole="header" style={styles.title}>내 장소 이어가기</Text>
@@ -433,8 +425,6 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   linkHeader: { flexDirection: 'row', justifyContent: 'flex-end', paddingTop: spacing.xs },
   closeButton: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   hero: { alignItems: 'center' },
-  peanutSlot: { height: LOGIN_PEANUT_HEIGHT, alignItems: 'center', justifyContent: 'center' },
-  peanutSlotCompact: { height: 84 },
   badge: {
     marginTop: spacing.lg,
     minHeight: 24,

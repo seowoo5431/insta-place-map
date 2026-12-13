@@ -8,36 +8,28 @@ import {
   loginRevealTotalMs,
   revealStartMs,
   revealWindow,
-  splashHomeGreetingDuration,
   splashMinimumDuration,
 } from './splashTiming';
 
 /**
- * 첫 화면 인트로 박자(v3 · 2026-12-08).
- * "땅콩이가 톡 나타나 로그인 자리로 내려앉고, 그 뒤로 버튼이 차례로 떠오른다"를 숫자로 고정한다.
+ * 첫 화면 인트로 박자(2026-12-14 · 캐릭터 없는 순백 첫 화면).
+ * "흰 화면이 잠깐 머물다 걷히고, 그 아래에서 배지·제목·버튼이 차례로 떠오른다"를 숫자로 고정한다.
  */
 
-test('인트로: 노란 화면에서 최소 인사를 채운다(0.6~0.9초)', () => {
+test('인트로: 흰 첫 화면은 길지 않게, 그러나 빈 화면처럼 보이지 않게 머문다(0.15~0.5초)', () => {
   const minimum = splashMinimumDuration();
-  assert.ok(minimum >= 600, `인사가 잘린다: ${minimum}ms`);
-  assert.ok(minimum <= 900, `첫 화면이 늘어진다: ${minimum}ms`);
-  assert.ok(SPLASH_TIMING.pop >= 120 && SPLASH_TIMING.pop <= 300);
+  assert.ok(minimum >= 150, `첫 화면이 너무 짧아 번쩍인다: ${minimum}ms`);
+  assert.ok(minimum <= 500, `첫 화면이 늘어진다: ${minimum}ms`);
+  assert.equal(minimum, SPLASH_TIMING.hold);
 });
 
-test('인트로: 지도로 바로 가는 사람은 1초 안에 인사가 끝난다', () => {
-  assert.ok(splashHomeGreetingDuration() <= 1000, `${splashHomeGreetingDuration()}ms`);
-  assert.ok(SPLASH_TIMING.hop >= 120 && SPLASH_TIMING.hop <= 320);
+test('인트로: 흰 화면은 넘어갈 때 300ms 안에 짧게 사라진다', () => {
+  assert.equal(SPLASH_EXIT_DURATION, SPLASH_TIMING.fade);
+  assert.ok(SPLASH_TIMING.fade >= 120 && SPLASH_TIMING.fade <= 300, `${SPLASH_TIMING.fade}ms`);
 });
 
-test('인트로: 넘어갈 때는 300ms 안에 짧게 사라진다', () => {
-  assert.equal(SPLASH_EXIT_DURATION, SPLASH_TIMING.exit);
-  assert.ok(SPLASH_TIMING.exit >= 150 && SPLASH_TIMING.exit <= 300);
-});
-
-test('로그인: 땅콩이가 내려앉는 시간이 배경 전환보다 길다(그림이 먼저 도착한다)', () => {
-  assert.ok(SPLASH_TIMING.morph >= 300 && SPLASH_TIMING.morph <= 500);
-  assert.ok(SPLASH_TIMING.morph > SPLASH_TIMING.background);
-  assert.ok(SPLASH_TIMING.circle < SPLASH_TIMING.morph);
+test('인트로: 흰 화면 전체 시간(머묾 + 걷힘)이 0.8초를 넘지 않는다', () => {
+  assert.ok(splashMinimumDuration() + SPLASH_TIMING.fade <= 800, `${splashMinimumDuration() + SPLASH_TIMING.fade}ms`);
 });
 
 test('로그인: 요소가 한 번에 뜨지 않고 시차를 두고 차례로 뜬다', () => {
@@ -63,7 +55,7 @@ test('로그인: 등장 구간이 0~1 안에 있고 앞 요소보다 늦게 시�
   }
 });
 
-test('로그인: 인트로를 벗긴 뒤에도 버튼 등장이 이어진다(2초 안)', () => {
+test('로그인: 인트로를 벗긴 뒤에도 버튼 등장이 이어진다(1.2초 안)', () => {
   const totalAfterMorph = loginRevealTotalMs();
   assert.ok(totalAfterMorph <= 1200, `${totalAfterMorph}ms`);
   assert.ok(SPLASH_TIMING.revealDelay >= 60 && SPLASH_TIMING.revealDelay <= 200);

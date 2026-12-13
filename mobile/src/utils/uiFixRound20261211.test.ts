@@ -149,7 +149,7 @@ test('C-4·C-5: 사진 스크림은 촘촘하고, 스플래시 주석이 실제 
   const config = readFileSync(path.join(MOBILE, 'app.config.ts'), 'utf8');
   const splash = /backgroundColor: '(#[0-9A-F]{6})'/.exec(config.split("'expo-splash-screen'")[1] ?? '')?.[1];
   assert.ok(splash, '스플래시 바탕색을 찾지 못했다');
-  assert.ok(readFileSync(path.join(MOBILE, 'App.tsx'), 'utf8').includes(`노란 바탕 ${splash}`), '스플래시 주석이 실제 바탕색과 다르다');
+  assert.ok(readFileSync(path.join(MOBILE, 'App.tsx'), 'utf8').includes(`흰 바탕 ${splash}`), '스플래시 주석이 실제 바탕색과 다르다');
 });
 
 test('withAlpha: 테마 바탕색을 그라데이션 띠의 rgba 로 바꾼다', () => {

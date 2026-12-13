@@ -91,7 +91,7 @@ import { preventNativeSplashAutoHide } from './src/services/splashScreen';
 import { clearPhotoCaches } from './src/services/imageCache';
 import { runLegacyCleanupOnce } from './src/services/legacyCleanupNative';
 
-// 네이티브 스플래시(노란 바탕 #FFCF48 + 땅콩)를 JS 첫 화면(SplashIntro)이 그려질 때까지 붙잡아 둔다.
+// 네이티브 스플래시(흰 바탕 #FFFFFF, 그림 없음)를 JS 첫 화면(SplashIntro)이 그려질 때까지 붙잡아 둔다.
 preventNativeSplashAutoHide();
 
 type Tab = 'home' | 'saved';
@@ -1225,13 +1225,12 @@ function Root() {
     showSavedOnMap(place);
   }, [savedFolderId, showSavedOnMap]);
 
-  // 인트로는 준비(세션 복원)가 끝나면 최소 인사 시간을 채운 뒤 부드럽게 넘어간다.
-  // - 로그인 상태: 땅콩이가 로그인 히어로 자리로 내려앉고(onMorph) 배지·버튼이 뜬다.
-  // - 이미 로그인: 한 번 톡 튄 뒤 지도로 페이드.
+  // 인트로는 준비(세션 복원)가 끝나면 최소 시간을 채운 뒤 부드럽게 넘어간다(2026-12-14 캐릭터 없음).
+  // - 로그인 상태: 흰 화면이 걷히며(onMorph) 그 아래에서 배지·버튼이 뜬다.
+  // - 이미 로그인: 흰 화면이 그대로 걷히며 지도로 넘어간다.
   const splash = introDone ? null : (
     <SplashIntro
       leaving={auth.status !== 'booting'}
-      destination={auth.status === 'signedIn' ? 'home' : 'login'}
       onMorph={() => setIntroPhase('revealing')}
       onFinish={() => {
         setIntroPhase('landed');

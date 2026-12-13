@@ -210,16 +210,11 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   plugins: [
     ['expo-dev-client', { launchMode: 'most-recent' }],
     [
-      // 첫 화면(네이티브 스플래시): 노란 바탕 가운데 옅은 크림 원 위의 땅콩이 1안.
-      // JS 의 SplashIntro 가 같은 그림·같은 자리·같은 바탕색에서 인사 모션을 이어 받는다.
-      // (앱 안 다른 화면에는 캐릭터를 두지 않는다 — 캐릭터는 이 첫 화면과 로그인 히어로에만 나온다.)
+      // 첫 화면(네이티브 스플래시): 앱 아이콘과 같은 순백 바탕. 그림(캐릭터)은 넣지 않는다
+      // (2026-12-14 서우 님 요청). JS 의 SplashIntro 가 같은 바탕색으로 시작해 첫 프레임이 번쩍이지 않는다.
       'expo-splash-screen',
       {
-        image: './assets/splash-icon.png',
-        // 크림 원 지름(px). JS 스플래시의 SPLASH_CIRCLE_SIZE 와 같아야 첫 프레임이 어긋나지 않는다.
-        imageWidth: 210,
-        resizeMode: 'contain',
-        backgroundColor: '#FFCF48',
+        backgroundColor: '#FFFFFF',
       },
     ],
     './plugins/analysis-background/withAnalysisBackground.cjs',
