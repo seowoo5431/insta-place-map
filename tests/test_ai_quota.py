@@ -44,7 +44,7 @@ def openai(monkeypatch):
     calls: list[str] = []
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
 
-    def fake_fields(text, *, name=None, region=None, category=None, timeout=0, tag_vocab=None):
+    def fake_fields(text, *, name=None, region=None, category=None, candidates=None, timeout=0, tag_vocab=None):
         calls.append(text or "")
         return dict(AI_FIELDS)
 

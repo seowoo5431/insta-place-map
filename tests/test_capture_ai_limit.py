@@ -45,7 +45,7 @@ def vision(monkeypatch):
         calls.append(mime)
         return {"name": "성심당", "region": "은행동", "category": "카페"}
 
-    def fake_fields(text, *, name=None, region=None, category=None, timeout=0, tag_vocab=None):
+    def fake_fields(text, *, name=None, region=None, category=None, candidates=None, timeout=0, tag_vocab=None):
         calls.append("text")
         return {"name": "성심당", "region": "은행동", "category": "카페"}
 
