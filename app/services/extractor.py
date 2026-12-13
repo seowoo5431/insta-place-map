@@ -1622,6 +1622,8 @@ def _hashtag_hints(hashtags: list[str]) -> dict[str, Any]:
         # 한국어 지명 휴리스틱에 맞지 않는 태그를 잘라 다른 상호로 바꾸지 않는다.
         if not re.fullmatch(r"[0-9A-Za-z가-힣_]+", raw):
             continue
+        if " " not in raw and "_" in raw and _series_tag(raw):
+            continue  # `#부산언니_울산` 같은 계정 시리즈 태그
         tag = raw.replace("_", "")
         if len(tag) < 2:
             continue
@@ -1788,7 +1790,7 @@ NAME_JUNK_TAILS = (
     "휴무", "무휴", "영업", "예약", "주차", "문의", "안내", "가능", "불가", "필수", "제공",
     "증정", "할인", "리필", "서비스", "이벤트", "쿠폰", "무료", "포장", "배달", "단체",
     "웨이팅", "인원", "가격", "메뉴", "결제", "현금", "카드", "이용", "입장", "방문", "오픈",
-    "런칭", "협업", "내역", "계정", "유의사항", "주의사항", "참가신청", "공지",
+    "런칭", "협업", "내역", "계정", "유의사항", "주의사항", "참가신청", "공지", "신규", "리뉴얼",
     # 홍보·이벤트
     "참여", "방법", "모집", "신청", "응모", "당첨", "당첨자", "발표", "경품", "체험단",
     "맛있", "맛집", "맛스타", "추천", "모음", "정리", "꿀팁", "주의", "소개", "정보", "후기",
@@ -2265,6 +2267,8 @@ def _tag_candidate(tag: str | None) -> str | None:
     """`#필앳홈스테이크하우스` 같은 해시태그 하나를 상호 후보로 볼 수 있는지."""
     if not tag:
         return None
+    if "_" in tag and _series_tag(tag):
+        return None
     token = tag.replace("_", "").strip()
     if not 2 <= len(token) <= 22 or " " in token:
         return None
@@ -2275,10 +2279,31 @@ def _tag_candidate(tag: str | None) -> str | None:
     return _plausible_name(token)
 
 
+def _series_tag(tag: str) -> bool:
+    """계정·시리즈 태그인가(`#부산언니_울산`·`#공유니동해`처럼 지역 이름을 붙인 계정 태그).
+
+    같은 글에서 `#부산언니_해운대`·`#부산언니_지역명`처럼 앞머리를 공유하면 상호가 아니라
+    계정 이름이다(실서버 신규 100건 32·95가 이 태그를 가게명으로 썼다).
+    """
+    if "_" in (tag or ""):
+        head, _, tail = (tag or "").partition("_")
+        if tail and _area_token(tail) and len(head) >= 2:
+            return True
+    return False
+
+
 def _first_tag_name(line: str) -> str | None:
     """한 줄 안의 `#상호` 중 상호다운 첫 토큰."""
-    for match in HASHTAG_PATTERN.finditer(line or ""):
-        name = _tag_candidate(match.group(1))
+    tags = [match.group(1) for match in HASHTAG_PATTERN.finditer(line or "")]
+    heads: dict[str, int] = {}
+    for tag in tags:
+        head = tag.split("_")[0]
+        heads[head] = heads.get(head, 0) + 1
+    for tag in tags:
+        # `#부산언니_울산`·`#부산언니_지역명`처럼 같은 앞머리를 공유하는 태그는 계정 시리즈다.
+        if "_" in tag and (heads.get(tag.split("_")[0], 0) >= 2 or _series_tag(tag)):
+            continue
+        name = _tag_candidate(tag)
         if name:
             return name
     return None
