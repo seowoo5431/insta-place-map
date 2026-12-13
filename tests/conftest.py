@@ -57,6 +57,9 @@ def _prepare_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, filename: str 
     # 캐시 자체는 `tests/test_venue_bundle.py`가 켜서 따로 검사한다.
     monkeypatch.setenv("PINMAP_AUTH_CACHE_SECONDS", "0")
     monkeypatch.setenv("PINMAP_PLACE_MEMO_SECONDS", "0")
+    # 지도 이름표 조회 메모(10분)도 테스트에서는 끈다 — 공공자료를 고친 뒤의 응답을 메모가
+    # 가리지 않게 한다. 켜는 테스트는 값을 직접 넣는다.
+    monkeypatch.setenv("PINMAP_SYMBOL_MEMO_SECONDS", "0")
 
 
 @pytest.fixture(autouse=True)
@@ -74,9 +77,11 @@ def _reset_auth_hooks():
 @pytest.fixture(autouse=True)
 def _reset_venue_photo_state():
     """사진 캐시·가게 자료 메모리 캐시·구글 Places 예산 카운터가 테스트 사이에 새지 않게 비운다."""
+    from app import main as main_module
     from app.services import places_budget, venue_photos
 
     db.reset_venue_cache_memo()
+    main_module.reset_symbol_memo()
     venue_photos.clear_image_cache()
     places_budget.reset()
     yield
