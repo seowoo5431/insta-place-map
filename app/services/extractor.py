@@ -1459,11 +1459,44 @@ _ADDRESS_NOISE = re.compile(r"\s*(?:지하\s*)?\d{1,3}\s*층|[Bb]\s*\d{1,2}|\d{1
 
 _SIDO_ALIAS = re.compile(r"(서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주)(?:특별시|광역시|특별자치시|특별자치도|도|시)")
 
+# 전남·광주 통합 특별시(2026) 표기. 카카오 주소는 `전남광주통합특별시 광산구 …`,
+# 캡션은 `광주 광산구 …`·`전남 담양군 …`처럼 적어 같은 건물인데도 키가 달라졌다.
+_MERGED_SIDO = re.compile(r"(?:전남광주|광주전남)통합특별시")
+_SIDO_NAMES = ("서울", "부산", "대구", "인천", "광주", "대전", "울산", "세종", "경기",
+               "강원", "충북", "충남", "전북", "전남", "경북", "경남", "제주")
+
 
 def _address_key(value: str) -> str:
     """층·호·괄호·시·도 표기 차이를 지우고 공백 없이 붙인 주소(비교용)."""
-    text = _SIDO_ALIAS.sub(r"\1", value or "")
+    text = _MERGED_SIDO.sub(" ", value or "")
+    text = _SIDO_ALIAS.sub(r"\1", text)
     return "".join(_ADDRESS_NOISE.sub(" ", text).split())
+
+
+def _address_province(value: str) -> str | None:
+    """주소 앞의 시·도(통합 특별시는 `광주전남`). 없으면 None."""
+    compact = "".join((value or "").split())
+    if _MERGED_SIDO.match(compact):
+        return "광주전남"
+    for name in _SIDO_NAMES:
+        if compact.startswith(name):
+            return name
+    return None
+
+
+def _provinces_compatible(left: str | None, right: str | None) -> bool:
+    """두 주소의 시·도가 같은 곳인가(한쪽이 없으면 비교하지 않는다)."""
+    if not left or not right or left == right:
+        return True
+    return {left, right} <= {"광주전남", "광주", "전남"}
+
+
+def _common_suffix(left: str, right: str) -> str:
+    """두 문자열의 공통 꼬리(짧은 쪽 길이까지)."""
+    size = 0
+    while size < min(len(left), len(right)) and left[-1 - size] == right[-1 - size]:
+        size += 1
+    return left[-size:] if size else ""
 
 
 def matches_place_address(address: str, match: dict[str, Any]) -> bool:
@@ -1471,8 +1504,10 @@ def matches_place_address(address: str, match: dict[str, Any]) -> bool:
     target = _address_key(address)
     if not target:
         return False
+    target_province = _address_province(address)
     for field in ("road_address", "address"):
-        other = _address_key(str(match.get(field) or ""))
+        raw_other = str(match.get(field) or "")
+        other = _address_key(raw_other)
         if not other:
             continue
         if target == other:
@@ -1483,22 +1518,85 @@ def matches_place_address(address: str, match: dict[str, Any]) -> bool:
             return True
         if len(other) >= 6 and target.endswith(other):
             return True
+        # 행정구역 이름이 바뀐 같은 도로·번지(인천 `중구`→`영종구`, `서구`→`검단구`).
+        # 시·도가 같거나 한쪽에 없을 때만, 도로명을 품은 긴 꼬리(8자 이상)로 확인한다.
+        if not _provinces_compatible(target_province, _address_province(raw_other)):
+            continue
+        suffix = _common_suffix(target, other)
+        if len(suffix) >= 8 and ("로" in suffix or "길" in suffix):
+            return True
     return False
 
 
+# 주소로 찾은 후보 중 상호로 볼 업종(음식점·카페·술집·숙소). 부동산·학원·약국·주차장은 뺀다.
+ADDRESS_PLACE_GROUPS = frozenset({"맛집", "카페", "술집", "숙소"})
+
+# 주소 역검색의 키워드에서 빼는 흔한 말(가게 이름에 잘 안 들어가면서 여러 글에 나온다).
+_ADDRESS_KEYWORD_STOP = frozenset({
+    "맛집", "카페", "식당", "술집", "디저트", "핫플", "신상", "추천", "리뷰", "후기", "데이트",
+    "여행", "코스", "분위기", "주차", "영업", "시간", "메뉴", "가격", "예약", "웨이팅", "오늘",
+    "여기", "진짜", "정말", "너무", "완전", "맛있", "사진", "광고", "협찬", "내돈내산", "방문",
+    "정보", "기본", "세트", "포장", "배달", "댓글", "이벤트", "당첨", "팔로우", "좋아요", "공유",
+})
+
+
+def _place_group(item: dict[str, Any]) -> str:
+    """검색 후보의 표준 카테고리(`category_group`, 없으면 업종 문자열에서)."""
+    group = str(item.get("category_group") or "").strip()
+    if group:
+        return group
+    mapped, _confidence = _category_from(str(item.get("category") or ""))
+    return mapped
+
+
+def _address_keywords(text: str, address: str | None = None) -> list[str]:
+    """주소 역검색 후보와 본문을 잇는 낱말 — 해시태그와 3글자 이상 한글 낱말.
+
+    주소 줄에서 나온 낱말(`시청로`)은 건물 안 여러 가게 이름에 다 들어가므로 뺀다.
+    """
+    if not text:
+        return []
+    address_key = _address_key(address or "")
+    tags = re.findall(r"#([가-힣A-Za-z0-9_]{2,20})", text)
+    words = re.findall(r"[가-힣]{3,10}", HASHTAG_PATTERN.sub(" ", text))
+    found: list[str] = []
+    for token in tags + words:
+        value = token.strip()
+        key = re.sub(r"[^가-힣0-9a-z]", "", value.lower())
+        if len(key) < 3 or value in _ADDRESS_KEYWORD_STOP or key in found:
+            continue
+        if value in geocode.DISTRICT_NAMES or value in geocode.ALIASES:
+            continue
+        if value.endswith(("로", "길")) or (address_key and key in address_key):
+            continue
+        found.append(key)
+    return found
+
+
 def place_from_address(
-    address: str, searcher: PlaceSearcher | None = None
+    address: str,
+    searcher: PlaceSearcher | None = None,
+    *,
+    place_text: str | None = None,
+    name: str | None = None,
 ) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
-    """캡션에 적힌 주소로 상호를 찾는다. (찾은 장소, 다른 후보들).
+    """캡션에 적힌 주소로 같은 건물의 상호를 찾는다. (채택할 장소, 다른 후보들)
 
     카카오는 주소로도 상호를 돌려준다(같은 주소의 상가·업체). 주소 문서 자체는
-    `place_url`이 없으므로, 실제 상호(place_url 있음)만 받는다.
+    `place_url`이 없으므로 실제 상호(place_url 있음)만 받는다.
+
+    같은 건물의 **다른 업체를 오탐하지 않도록** 확실할 때만 채택한다.
+    - 본문이 상호를 확인하면(`name`이 본문에 있음): 그 상호와 같은 가게로 보이는 후보가
+      하나뿐일 때 그 공식 표기를 쓴다(`오징어청춘 상무지구점`→`오징어청춘 광주상무점`).
+    - 본문에 상호가 없으면: 음식점·카페·술집·숙소 후보가 하나뿐이거나, 여럿이면 본문
+      키워드(해시태그·메뉴 낱말)와 맞는 후보가 하나뿐일 때만 채택한다.
+    - 모호하면 `(None, 후보들)` — 이름을 덮어쓰지 않고 고를 후보만 남긴다.
     """
     if not address:
         return None, []
     search = searcher or geocode.search_places
     try:
-        result = search(address, limit=5) or {}
+        result = search(address, limit=10) or {}
     except Exception:  # noqa: BLE001 - 검색 실패는 초안을 막지 않는다.
         return None, []
     venues = [
@@ -1509,7 +1607,72 @@ def place_from_address(
     ]
     if not venues:
         return None, []
-    return venues[0], venues[1:3]
+    places = [item for item in venues if _place_group(item) in ADDRESS_PLACE_GROUPS] or venues
+    others = lambda skip: [item for item in places if item is not skip][:3]  # noqa: E731
+
+    text = place_text or ""
+    if name and name != "이름 미확인" and _name_cited_in_text(name, text):
+        same = [
+            item for item in places
+            if _address_same_store(name, str(item.get("name") or ""), address, item)
+        ]
+        if len(same) == 1:
+            chosen = same[0]
+            return chosen, others(chosen)
+        return None, others(None)
+
+    if len(places) == 1:
+        return places[0], []
+    keywords = _address_keywords(text, address)
+    if keywords:
+        # 본문 낱말은 상호의 **앞부분**에 와야 한다(`오징어청춘`→`오징어청춘 광주상무점`).
+        # 중간에 걸리는 낱말(`나주혁신도시점`)은 지점 이름 조각이라 다른 가게를 고를 수 있다.
+        matched = [
+            item for item in places
+            if any(
+                re.sub(r"[^가-힣0-9a-z]", "", str(item.get("name") or "").lower()).startswith(keyword)
+                for keyword in keywords
+            )
+        ]
+        if len(matched) == 1:
+            chosen = matched[0]
+            return chosen, others(chosen)
+    return None, places[:3]
+
+
+def _address_same_store(name: str, candidate_name: str, address: str, item: dict[str, Any]) -> bool:
+    """같은 주소의 후보가 같은 가게로 볼 만큼 이름이 붙는가(주소 역검색 전용).
+
+    `_map_name_preferred`(지도 검색이 찾은 장소의 표기 교정)보다 엄격하다. 한 건물에
+    가게가 여럿인 주소(`돈 나주혁신도시점`/`굴뚝막창 나주혁신도시점`)에서 지점 이름 조각만
+    겹치는 다른 브랜드로 날아가지 않게 유사도 기준을 0.8로 올리고, 상호 앞머리가 같거나
+    한글이 영문으로만 적힌 표기 차이(캡↔CAP)일 때만 같은 가게로 본다.
+    """
+    left = _squash(name or "").lower()
+    right = _squash(candidate_name or "").lower()
+    if not left or not right:
+        return False
+    if left in right or right in left:
+        return True
+    head = re.split(r"[\s\-·&]", left)[0]
+    if len(head) >= 3 and right.startswith(head):
+        return True
+    if _name_similarity(left, right) >= 0.8:
+        return True
+    return _latin_name(left) != _latin_name(right) and matches_place_address(address, item)
+
+
+def _name_cited_in_text(name: str | None, text: str | None) -> bool:
+    """이 상호가 본문(해시태그·멘션 제외)에 그대로 적혀 있는가."""
+    target = re.sub(r"[^가-힣0-9a-z]", "", (name or "").lower())
+    if not target or not text:
+        return False
+    body = re.sub(r"[#@][^\s#@]+", "", text)
+    for line in body.splitlines():
+        compact = re.sub(r"[^가-힣0-9a-z]", "", line.lower())
+        if compact and target in compact:
+            return True
+    return False
 
 
 def match_shared_place(
@@ -3701,16 +3864,20 @@ def extract_place(
     # 주소(같은 건물)로 지도 검색을 한 번 해 상호·좌표를 가져온다.
     address_candidates: list[dict[str, Any]] = []
     name_conflict = False
+    address_probed = False
     # 캡션에 상호로 볼 수 있는 토큰(라벨·괄호·📍 태그, 없으면 `#상호` 태그).
     caption_token = explicit_name or (hashtag_hints.get("tag_names") or [None])[0]
     caption_token_source = explicit_source if explicit_name else ("hashtag" if caption_token else None)
     if address and name_conf < 0.6:
-        address_place, address_candidates = place_from_address(address, searcher)
+        address_probed = True
+        address_place, address_candidates = place_from_address(
+            address, searcher, place_text=place_text, name=name
+        )
         address_name = _valid_name(str(address_place.get("name"))) if address_place else None
         if address_place and address_name:
-            # 캡션에 작성자가 명시한 상호가 있으면 지도 검색 이름이 그 토큰과
-            # 일치할 때만 채택한다. 불일치면 상호는 캡션 것을 남기고 좌표·주소만
-            # 지도에서 받는다(같은 건물의 다른 업체명으로 덮어쓰던 #52·#92·#97).
+            # 캡션에 작성자가 명시한 상호(라벨·확인된 표지)나 해시태그 상호가 있으면
+            # 지도 검색 이름이 그 토큰과 일치할 때만 채택한다. 불일치면 상호는 캡션 것을
+            # 남기고 좌표·주소만 지도에서 받는다(같은 건물의 다른 업체명으로 덮어쓰던 #52·#92·#97).
             # 같은 건물에서 지도가 돌려준 이름이 표기만 다른 같은 가게면(`CAP`↔`캡`) 그 표기를 쓴다.
             if (
                 caption_token
@@ -3935,6 +4102,41 @@ def extract_place(
         ):
             name, name_source = map_name_value, "map_search"
 
+    # --- 같은 주소의 공식 상호로 표기·지점 보강 (인스타) ---
+    # 본문이 상호를 확인했는데 지도 공식명이 지점·표기만 다르거나(`오징어청춘 상무지구점`
+    # →`오징어청춘 광주상무점`, `No Words`→`노워즈 경주점`), 본문에 상호가 없어 지도만
+    # 아는 경우, 같은 건물에서 같은 가게로 보이는 후보가 **하나뿐일 때만** 그 이름을 쓴다.
+    # 여러 곳이면 `place_from_address`가 None을 내 이름을 덮지 않는다(오탐 0건 기준).
+    if (
+        platform == "instagram"
+        and address
+        and not address_probed
+        and not name_conflict
+        and name and name != "이름 미확인"
+        # 작성자가 `상호명:`·`매장:`으로 직접 밝힌 상호는 주소 검색이 덮지 않는다.
+        and not _caption_name_blocks_ai(explicit_name, explicit_source, place_text)
+    ):
+        official_place, official_others = place_from_address(
+            address, searcher, place_text=place_text, name=name
+        )
+        address_candidates = address_candidates or official_others
+        official_name = _valid_name(str(official_place.get("name") or ""), min_len=1) if official_place else None
+        if official_name and _squash(official_name) != _squash(name):
+            name, name_source = official_name, "address_search"
+            resolved = official_place
+            if official_place.get("lat") is not None and official_place.get("lng") is not None:
+                lat, lng, accuracy = float(official_place["lat"]), float(official_place["lng"]), "exact"
+                coord_source = "resolved"
+            official_address = str(official_place.get("road_address") or official_place.get("address") or "").strip()
+            if official_address:
+                address = _squash(official_address)
+                if not region:
+                    region = normalize_region(geocode.region_from_address(address)) or region
+            provider_place_id = (
+                place_reference(str(official_place.get("place_url") or "")).get("canonical_place_key")
+                or provider_place_id
+            )
+
     if name == "이름 미확인":
         seek_text = True
 
@@ -3974,7 +4176,16 @@ def extract_place(
 
     needs_review: list[str] = []
     # 주소로 상호를 찾았는데 같은 주소에 다른 상호가 있으면 앱에서 고르게 한다.
-    if name_conf < 0.6 or name_conflict or (name_source == "address_search" and address_candidates):
+    # 본문이 그 상호를 확인한 경우(공식 표기 보강)에는 고르게 하지 않는다.
+    if (
+        name_conf < 0.6
+        or name_conflict
+        or (
+            name_source == "address_search"
+            and address_candidates
+            and not _name_cited_in_text(name, place_text)
+        )
+    ):
         needs_review.append("name")
     if not region:
         needs_review.append("region")

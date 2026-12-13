@@ -111,7 +111,7 @@ def test_address_only_caption_finds_name_by_address_not_sentence():
 
     def searcher(query, limit=5, **_):
         calls.append(query)
-        return {"items": [VINEYARD, {**VINEYARD, "name": "오토김밥 성수점", "place_url": "https://place.map.kakao.com/2"}]}
+        return {"items": [VINEYARD]}
 
     result = _extract(
         text="오늘 다녀온 곳 🥐\n서울 성동구 성수이로14길 14 2층\n진짜 맛있었어요\n#성수카페 #성수동맛집",
@@ -123,6 +123,21 @@ def test_address_only_caption_finds_name_by_address_not_sentence():
     assert result["signals"]["name_source"] == "address_search"
     assert draft["coord_accuracy"] == "exact"
     assert any(call.startswith("서울 성동구 성수이로14길 14") for call in calls)
+
+
+def test_two_shops_at_one_address_are_left_as_candidates():
+    """같은 주소의 가게가 둘이면 상호를 강제로 고르지 않는다(같은 건물 오탐 방지)."""
+
+    def searcher(query, limit=5, **_):
+        return {"items": [VINEYARD, {**VINEYARD, "name": "오토김밥 성수점", "place_url": "https://place.map.kakao.com/2"}]}
+
+    result = _extract(
+        text="오늘 다녀온 곳 🥐\n서울 성동구 성수이로14길 14 2층\n진짜 맛있었어요\n#성수카페 #성수동맛집",
+        searcher=searcher,
+    )
+    draft = result["draft"]
+    assert draft["name"] == "이름 미확인", draft["name"]
+    assert result["signals"]["name_source"] != "address_search"
     # 같은 주소의 다른 상호는 고를 수 있는 후보로 남는다.
     names = [item["name"] for item in result["candidates"]]
     assert "오토김밥 성수점" in names
