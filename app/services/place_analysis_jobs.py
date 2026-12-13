@@ -42,6 +42,61 @@ _LAST_RECOVERY_AT = 0.0
 
 LOGGER = logging.getLogger(__name__)
 
+# --------------------------------------------------------------------------- #
+# 장소가 정해지면 사진·메뉴·영업시간을 미리 받아 두는 곳(2026-12-13)
+# --------------------------------------------------------------------------- #
+# 공유한 인스타 글이 분석으로 장소를 찾아내거나(자동 저장·수동 저장), 사용자가 카드에서
+# 저장을 누르면, 그 장소의 네이버 사진·메뉴·영업시간을 **응답 뒤 백그라운드로** 미리 채워
+# 둔다. 그러면 앱을 열어 카드를 보거나 핀을 누르는 순간 상세가 기다림 없이 뜬다.
+#
+# 이 모듈은 워커 스레드에서 도므로 FastAPI `BackgroundTasks` 를 쓸 수 없다(요청이 이미 끝났다).
+# 그래서 실제 선반입 함수는 `app.main` 이 자기 것을 여기에 **등록**하고, 이 모듈은 등록된 것만
+# 부른다 — 이 모듈이 main 을 import 하면 순환 import 가 된다.
+_VenueWarmer = Any  # (seed: dict, owner_id: str | None) -> None
+_venue_warmers: list[_VenueWarmer] = []
+
+
+def register_venue_warmer(warmer: _VenueWarmer) -> None:
+    """장소가 정해졌을 때 사진·메뉴·영업시간을 미리 받을 함수를 등록한다(main 이 한 번 부른다)."""
+    if warmer not in _venue_warmers:
+        _venue_warmers.append(warmer)
+
+
+def venue_seed(draft: dict[str, Any] | None, saved: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    """선반입에 넘길 장소 모양. 저장된 행이 있으면 그것을, 없으면 **초안**을 쓴다.
+
+    초안은 저장 전이라 `id` 가 없다. 캐시 키는 이름·지역·주소로 만들므로(`db.venue_cache_key`)
+    사용자가 이름·주소를 고치지 않고 저장하면 저장된 장소와 같은 키가 되어 그대로 재사용된다.
+    이름이 없거나(`이름 미확인`) 좌표가 없으면 어느 가게인지 알 수 없어 넘기지 않는다.
+    """
+    if saved and saved.get("id"):
+        return dict(saved)
+    source = draft or {}
+    name = str(source.get("name") or "").strip()
+    if not name or name == "이름 미확인" or source.get("lat") is None or source.get("lng") is None:
+        return None
+    return {
+        "name": name,
+        "region": source.get("region"),
+        "address": source.get("address"),
+        "lat": source.get("lat"),
+        "lng": source.get("lng"),
+        "source_url": source.get("source_url"),
+        "canonical_place_key": source.get("canonical_place_key"),
+        "category": source.get("category"),
+    }
+
+
+def _warm_venue(seed: dict[str, Any] | None, owner_id: str | None) -> None:
+    """등록된 선반입 함수에 넘긴다. 없거나 실패해도 분석 결과·저장에는 영향을 주지 않는다."""
+    if not seed or not _venue_warmers:
+        return
+    for warmer in list(_venue_warmers):
+        try:
+            warmer(seed, owner_id)
+        except Exception:  # noqa: BLE001 - 선반입은 부가 작업이다
+            LOGGER.warning("venue_warm_dispatch_failed")
+
 
 def _now() -> str:
     return db.timestamp()
@@ -322,6 +377,13 @@ def _process_claimed_job(job_id: str, row: Any) -> bool:
                 db.collection_add_places(row["folder_id"], [saved_id], row["owner_id"])
             except Exception:
                 pass
+        # 사진·메뉴·영업시간 선반입(2026-12-13): 저장까지 끝난 곳, 또는 저장 전이라도 어느
+        # 가게인지 확정된 초안을 응답 뒤 백그라운드로 데워 둔다. 앱을 열어 카드를 보거나
+        # 핀을 누르는 순간 상세가 기다림 없이 뜬다(등록된 선반입 함수가 없으면 그냥 넘어간다).
+        seed = venue_seed(result.get("draft"), result.get("saved"))
+        if saved_id:
+            seed = {**(seed or {}), "id": saved_id}
+        _warm_venue(seed, row["owner_id"])
     except Exception as exc:
         error_code = "analysis_failed"
         error_message = str(exc)[:500] or "Analysis failed."
@@ -445,4 +507,11 @@ def stop_worker() -> None:
 
 
 def save(job_id: str, owner_id: str | None, data: dict[str, Any]) -> tuple[dict[str, Any], bool] | None:
-    return db.save_confirmed_analysis_place(job_id, owner_id, data)
+    saved = db.save_confirmed_analysis_place(job_id, owner_id, data)
+    if saved:
+        place, _created = saved
+        # 저장 직후 그 가게의 사진·메뉴·영업시간을 미리 받아 둔다(2026-12-13). 앱은 저장 응답을
+        # 받자마자 저장된 카드의 사진을 부르므로, 응답 뒤 백그라운드로 채워 두면 다음 화면부터
+        # 네이버를 기다리지 않는다(캐시 키는 저장된 행에서 만들므로 그대로 재사용된다).
+        _warm_venue(dict(place), owner_id)
+    return saved
