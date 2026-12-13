@@ -1339,8 +1339,18 @@ def _name_similarity(left: str, right: str) -> float:
     return difflib.SequenceMatcher(None, _squash(left).lower(), _squash(right).lower()).ratio()
 
 
+def _latin_name(name: str | None) -> bool:
+    """영문·숫자로만 적힌 상호인가(`CAP`·`POVEN`). 한글 표기와 잇는 데 쓴다."""
+    value = (name or "").strip()
+    return bool(value) and bool(re.fullmatch(r"[A-Za-z0-9 .&'\-]+", value)) and bool(re.search(r"[A-Za-z]", value))
+
+
 def _map_name_preferred(
-    caption_name: str | None, map_name: str | None, address: str | None, matched: dict[str, Any]
+    caption_name: str | None,
+    map_name: str | None,
+    address: str | None,
+    matched: dict[str, Any],
+    text: str | None = None,
 ) -> bool:
     """지도 검색이 찾은 공식 상호를 캐션 이름 대신 쓸지.
 
@@ -1358,6 +1368,18 @@ def _map_name_preferred(
         return True
     if _name_similarity(caption_name, map_name) >= 0.55:
         return True
+    # 캡션 본문·해시태그가 지도 상호를 그대로 확인해 주면(`#백송한우` ↔ `백송한우 대전점`)
+    # 공식 표기를 쓴다. 지도 검색은 이미 그(또는 같은 건물) 장소를 찾은 뒤다.
+    if text:
+        compact_text = re.sub(r"\s+", "", text)
+        compact_map = re.sub(r"\s+", "", map_name)
+        if len(compact_map) >= 3 and compact_map in compact_text:
+            return True
+        # 지도 이름의 한 토막(`백송한우 대전점`의 `백송한우`)을 캡션이 그대로 쓰고 있으면 같은 곳이다.
+        for token in map_name.split():
+            compact_token = re.sub(r"\s+", "", token)
+            if len(compact_token) >= 3 and not _area_token(compact_token) and compact_token in compact_text:
+                return True
     # 한글↔영문 표기 차이(CAP↔캡·POVEN↔포븐)는 글자가 겹치지 않아 유사도로 잡히지 않는다.
     # 캡션에 적힌 주소가 지도 후보의 주소와 같을 때만 같은 가게로 본다.
     if address and matches_place_address(address, matched):
@@ -1498,7 +1520,9 @@ def match_shared_place(
         matched = ai_extractor.match_place(
             name, address, searcher=searcher, accept=lambda item: matches_place_address(address, item)
         )
-        if matched and matched.get("verified_for_auto_save"):
+        if matched:
+            # 주소가 같은 후보는 이름 유사도가 조금 낮아도(표기 차이) 이긴다.
+            # `verified_for_auto_save`는 그대로 두어 자동 저장 여부는 바꾸지 않는다.
             return matched
     return ai_extractor.match_place(name, region, searcher=searcher)
 
@@ -1688,7 +1712,7 @@ def _looks_like_sentence(line: str) -> bool:
     return False
 
 
-def _valid_name(candidate: str | None) -> str | None:
+def _valid_name(candidate: str | None, *, min_len: int = 2) -> str | None:
     if not candidate:
         return None
     # `상호명: #천객가`·`📍#커피콩` 처럼 해시태그로 적은 상호는 `#`을 떼고 이름만 쓴다.
@@ -1708,7 +1732,7 @@ def _valid_name(candidate: str | None) -> str | None:
     # 구분선(`—————`)·이모지만 있는 줄은 상호가 아니다(인스타 캡션 구분선).
     if not re.search(r"[0-9A-Za-z가-힣]", name):
         return None
-    if not 2 <= len(name) <= 30:
+    if not min_len <= len(name) <= 30:
         return None
     if name.count(" ") > 5:
         return None
@@ -1764,7 +1788,7 @@ NAME_JUNK_TAILS = (
     "휴무", "무휴", "영업", "예약", "주차", "문의", "안내", "가능", "불가", "필수", "제공",
     "증정", "할인", "리필", "서비스", "이벤트", "쿠폰", "무료", "포장", "배달", "단체",
     "웨이팅", "인원", "가격", "메뉴", "결제", "현금", "카드", "이용", "입장", "방문", "오픈",
-    "런칭", "협업", "내역", "계정",
+    "런칭", "협업", "내역", "계정", "유의사항", "주의사항", "참가신청", "공지",
     # 홍보·이벤트
     "참여", "방법", "모집", "신청", "응모", "당첨", "당첨자", "발표", "경품", "체험단",
     "맛있", "맛집", "맛스타", "추천", "모음", "정리", "꿀팁", "주의", "소개", "정보", "후기",
@@ -3662,7 +3686,12 @@ def extract_place(
             # 캡션에 작성자가 명시한 상호가 있으면 지도 검색 이름이 그 토큰과
             # 일치할 때만 채택한다. 불일치면 상호는 캡션 것을 남기고 좌표·주소만
             # 지도에서 받는다(같은 건물의 다른 업체명으로 덮어쓰던 #52·#92·#97).
-            if caption_token and not _same_caption_name(caption_token, address_name):
+            # 같은 건물에서 지도가 돌려준 이름이 표기만 다른 같은 가게면(`CAP`↔`캡`) 그 표기를 쓴다.
+            if (
+                caption_token
+                and not _same_caption_name(caption_token, address_name)
+                and not _map_name_preferred(caption_token, address_name, address, address_place, place_text)
+            ):
                 name, name_source = caption_token, caption_token_source or name_source
                 resolved = address_place
                 name_conflict = True
@@ -3814,6 +3843,12 @@ def extract_place(
                 summary = fields["summary"]
             tags = fields.get("tags") or tags
             ai_matched = match_shared_place(name, region, address, searcher=searcher)
+            if ai_matched is None and address and _latin_name(name):
+                # 한글↔영문 표기(`CAP`↔`캡`)는 이름 유사도로 잇지 못한다. 캡션 주소로
+                # 같은 건물을 한 번 더 보고, 주소가 같으면 그 공식 표기를 쓴다.
+                address_place_now, _others = place_from_address(address, searcher)
+                if address_place_now:
+                    ai_matched = {**address_place_now, "verified_for_auto_save": False, "ambiguous": False}
             if ai_matched:
                 ai_address_matches = not address or matches_place_address(address, ai_matched)
                 matched_key = ai_extractor.place_key(ai_matched.get("place_url"))
@@ -3824,16 +3859,6 @@ def extract_place(
                 elif reference.get("canonical_place_key") and matched_key != reference["canonical_place_key"]:
                     location_review_reason = "map_conflict"
             if ai_matched and not location_review_reason:
-                # 지도 검색이 찾은 **공식 상호**가 지금 이름과 같은 가게면 그 표기를 쓴다.
-                # `CAP`→`캡`, `금나연손칼구수`→`금나연손수제비`, `유성백송`→`백송한우 …`처럼
-                # 표기·지점·한영 차이를 지도가 바로잡는다(실서버 오답 21·80·82).
-                map_name_value = _valid_name(str(ai_matched.get("name") or ""))
-                if (
-                    map_name_value
-                    and map_name_value != name
-                    and _map_name_preferred(name, map_name_value, address, ai_matched)
-                ):
-                    name, name_source = map_name_value, "map_search"
                 # AI가 보완한 상호와 지역은 게시물과 지도 양쪽에서 확인한다.
                 evidence = re.sub(r"[#@][^\s#@]+", "", place_text)
                 normalized_name = re.sub(r"\s+", "", name).casefold()
@@ -3864,6 +3889,20 @@ def extract_place(
                 warnings = [warning for warning in warnings if "붙여넣" not in warning]
                 if ai_verified:
                     seek_text = False
+
+    # --- 지도가 찾은 공식 상호로 표기 맞추기 ---
+    # 같은 가게인데 표기만 다를 때(`CAP`↔`캡`, `금나연손칼국수`↔`금나연손수제비`,
+    # `유성백송`↔`백송한우 대전점`) 지도 이름을 쓴다. AI가 찾은 장소와 주소 검색이
+    # 찾은 장소를 함께 본다(주소가 같은데 유사도가 낮아 버려지던 자리).
+    map_place = ai_matched or resolved
+    if map_place and name and name != "이름 미확인":
+        map_name_value = _valid_name(str(map_place.get("name") or ""), min_len=1)
+        if (
+            map_name_value
+            and map_name_value != name
+            and _map_name_preferred(name, map_name_value, address, map_place, place_text)
+        ):
+            name, name_source = map_name_value, "map_search"
 
     if name == "이름 미확인":
         seek_text = True
