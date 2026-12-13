@@ -820,6 +820,10 @@ def refresh_public_post_photo(url: str, platform: str) -> str | None:
     if platform == "youtube" and (video_id := youtube_video_id(url)):
         oembed = fetch_youtube_oembed(f"https://www.youtube.com/watch?v={video_id}")
         return public_post_photo(oembed.get("thumbnail_url"), platform) if oembed.get("ok") else None
+    if platform == "instagram":
+        # 로그인 벽이 돌아와도 oEmbed 는 열린다(2026-12-13).
+        oembed = fetch_instagram_oembed(url)
+        return public_post_photo(oembed.get("thumbnail_url"), platform) if oembed.get("ok") else None
     return None
 
 
@@ -860,8 +864,11 @@ def fetch_page_meta(url: str, *, follow_redirects: bool = True) -> dict[str, Any
     login_wall = (
         "loginform" in page.lower()
         or "log in to instagram" in page.lower()
+        or "로그인하여 친구" in page
+        or "다시 방문해주셔서 감사합니다" in page
         or "로그인" in title and "인스타그램" in title and not description
         or "instagram" in title.lower() and "• instagram" in title.lower() and not description
+        or _looks_like_login_wall(description)
     )
     thin = len(description) < 20
     if resp.status_code >= 400:
@@ -886,7 +893,70 @@ def fetch_page_meta(url: str, *, follow_redirects: bool = True) -> dict[str, Any
 
 
 YOUTUBE_OEMBED_URL = "https://www.youtube.com/oembed"
+# 인스타 공개 oEmbed. 로그인 없이 열리고, 게시물 캡션(`title`)·작성자·썸네일을 준다.
+# 2026-12-13: 인스타그램이 서버(데이터센터 IP)에 **로그인 벽**을 돌려주기 시작해
+# og:title/og:description 이 비었다. 그래서 공유한 릴스를 읽어도 장소를 못 찾았다
+# (서우 님: "인스타공유도 못받아먹어").
+INSTAGRAM_OEMBED_URL = "https://www.instagram.com/api/v1/oembed/"
 OEmbedFetcher = Callable[[str], dict[str, Any]]
+
+
+def _looks_like_login_wall(text: str | None) -> bool:
+    """인스타·페북의 로그인 벽 안내문인가(그 문장을 캡션으로 쓰면 안 된다)."""
+    value = (text or "").strip().lower()
+    if not value:
+        return False
+    markers = (
+        "로그인하여 친구", "다시 방문해주셔서 감사합니다", "로그인하고 둘러보기",
+        "log in to instagram", "login to instagram", "see photos and videos from",
+        "instagram에 로그인", "인스타그램에 로그인",
+    )
+    return any(marker in value for marker in markers)
+
+
+def fetch_instagram_oembed(post_url: str) -> dict[str, Any]:
+    """인스타 공개 oEmbed 로 캡션을 받는다(로그인벽 대신).
+
+    유튜브 oEmbed 와 같은 규칙(무료·키 불필요, 4xx 는 재시도하지 않음)을 따른다.
+    `title` 에는 게시물 캡션이 **줄바꿈 그대로** 들어 있다 — 인스타 주소의
+    `📍 상호명 / 📌 위치` 줄을 그대로 읽을 수 있다.
+    """
+    query = urlencode({"url": post_url})
+    try:
+        from ..http_retry import get_with_retry
+
+        resp = get_with_retry(
+            f"{INSTAGRAM_OEMBED_URL}?{query}",
+            headers={
+                "Accept": "application/json",
+                "Accept-Language": "ko-KR,ko;q=0.9",
+                "User-Agent": (
+                    "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) "
+                    "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+                ),
+            },
+            timeout=6.0,
+            follow_redirects=True,
+        )
+    except Exception as exc:  # noqa: BLE001 - 네트워크 실패는 정상 흐름의 일부
+        return {"ok": False, "reason": "network", "detail": str(exc)[:120]}
+    if resp.status_code >= 400:
+        return {"ok": False, "reason": "http", "status": resp.status_code}
+    try:
+        data = resp.json()
+    except ValueError:
+        return {"ok": False, "reason": "bad_json"}
+    if not isinstance(data, dict):
+        return {"ok": False, "reason": "bad_json"}
+    caption = html.unescape(str(data.get("title") or "")).strip()
+    if not caption or _looks_like_login_wall(caption):
+        return {"ok": False, "reason": "empty"}
+    return {
+        "ok": True,
+        "title": caption,
+        "author_name": _squash(html.unescape(str(data.get("author_name") or ""))) or None,
+        "thumbnail_url": data.get("thumbnail_url"),
+    }
 
 
 def fetch_youtube_oembed(video_url: str) -> dict[str, Any]:
@@ -2135,6 +2205,7 @@ def extract_place(
     allow_network: bool | None = None,
     searcher: PlaceSearcher | None = None,
     oembed_fetcher: OEmbedFetcher | None = None,
+    instagram_oembed_fetcher: OEmbedFetcher | None = None,
     allow_ai: bool | None = None,
     before_ai: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
@@ -2158,6 +2229,9 @@ def extract_place(
         allow_network is not False and geocode.provider_setting() != "offline"
     )
     oembed_fetcher = oembed_fetcher or fetch_youtube_oembed
+    instagram_oembed = instagram_oembed_fetcher or fetch_instagram_oembed
+    # 인스타 oEmbed 도 같은 규칙으로 허용 여부를 따진다(직접 주입했거나 네트워크가 허용된 설정).
+    instagram_oembed_allowed = oembed_allowed or instagram_oembed_fetcher is not None
     warnings: list[str] = []
 
     raw_url = (url or "").strip() or None
@@ -2204,14 +2278,25 @@ def extract_place(
             if full_caption:
                 raw_text = (raw_text + "\n" + full_caption).strip()
                 fetched_source = "instagram_structured"
-            elif ok and description:
+            elif ok and description and not _looks_like_login_wall(description):
                 raw_text = (raw_text + "\n" + _caption_from_description(description)).strip()
                 fetched_source = "instagram_og"
             else:
-                fetched_source = "instagram_blocked"
-                warnings.append(
-                    "인스타그램이 로그인 벽으로 응답해 캡션을 읽지 못했어요. 캡션을 붙여넣으면 정확도가 크게 올라가요."
-                )
+                # 로그인 벽·빈 메타: 공개 oEmbed 로 캡션을 보충한다(2026-12-13).
+                # 인스타가 데이터센터 IP 에 로그인 벽을 돌려줘도 oEmbed 는 열린다.
+                caption = ""
+                if instagram_oembed_allowed:
+                    oembed = instagram_oembed(source_url or raw_url) or {}
+                    if oembed.get("ok"):
+                        caption = str(oembed.get("title") or "").strip()
+                if caption:
+                    raw_text = (raw_text + "\n" + caption).strip()
+                    fetched_source = "instagram_oembed"
+                else:
+                    fetched_source = "instagram_blocked"
+                    warnings.append(
+                        "인스타그램이 로그인 벽으로 답해 캡션을 읽지 못했어요. 캡션을 붙여넣으면 정확도가 크게 올라가요."
+                    )
         elif platform == "youtube":
             video_text = _youtube_text(title, page, description)
             # HTML 메타가 비었거나 제한(로그인·봇 차단)이면 공식 oEmbed로 제목을 보충한다.
@@ -2650,6 +2735,9 @@ def extract_place(
                                                is_public_post_reference(final_url or source_url, platform)):
             source_photo_url = public_post_photo(meta.get("og:image"), platform)
         if platform == "youtube" and oembed and oembed.get("ok"):
+            source_photo_url = source_photo_url or public_post_photo(oembed.get("thumbnail_url"), platform)
+        # 인스타 oEmbed 로 읽은 경우 썸네일도 그 게시물 사진이다(2026-12-13).
+        if platform == "instagram" and fetched_source == "instagram_oembed" and oembed:
             source_photo_url = source_photo_url or public_post_photo(oembed.get("thumbnail_url"), platform)
 
     draft = {
