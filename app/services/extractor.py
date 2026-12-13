@@ -2369,7 +2369,11 @@ def _loose_address(text: str) -> str | None:
     자르지 않는다. `월`·`년` 같은 글자는 뒤에 한글이 이어지면 단위가 아니라 단어의
     첫 글자이기 때문이다(7차 추출 보완 1).
     """
-    tail = r"(?!\d)(?!\s*(?:가|번|층|개|명|분|시|일|년|월|호선)(?![가-힣]))"
+    # 가격(`세트로 31,000원`)·수량(`2층에`·`62가지`·`1년을`) 뒤의 숫자를 번지로 보지 않는다.
+    tail = (
+        r"(?!\d)(?![층호원개년월가지])(?!\s*[,.]\s*\d)"
+        r"(?!\s*(?:원|가|번|층|개|명|분|시|일|년|월|호선)(?![가-힣]))"
+    )
     road = re.search(
         rf"((?:[가-힣]{{2,10}}(?:구|시|군)\s+)?[가-힣]{{1,10}}[가-힣0-9]{{0,6}}(?:로|길)\s*\d{{1,5}}(?:-\d{{1,5}})?{tail}(?:\s*\d{{1,3}}층)?)",
         text or "",
@@ -3016,7 +3020,12 @@ def extract_place(
         accuracy = "approx"
 
     # --- 여러 곳을 나열한 게시물(TOP3·모음) ---
-    cited_addresses = {"".join(value.split()) for line in place_text.splitlines() if (value := _address_from(line))}
+    cited_addresses = {
+        "".join(value.split())
+        for line in place_text.splitlines()
+        # `(지번: …)`은 같은 곳의 다른 표기라 다른 장소로 세지 않는다.
+        if "지번" not in line and (value := _address_from(line))
+    }
     multiple_addresses = len(cited_addresses) > 1
     multiple_places = multiple_addresses or _looks_like_multi_place(place_text) or _multiple_marker_places(place_text)
     if multiple_places and accuracy == "exact":
