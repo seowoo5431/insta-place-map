@@ -209,3 +209,23 @@ def test_ai_receives_rule_candidates(monkeypatch):
     result = _extract(caption, allow_ai=True)
     assert result["signals"]["ai_attempted"] is True
     assert "다다미 군자" in seen["candidates"]
+
+
+# --------------------------------------------------------------------------- #
+# 8) 계정 시리즈 태그(`#부산언니_울산`)는 가게명이 아니다
+# --------------------------------------------------------------------------- #
+def test_account_series_hashtags_are_not_names():
+    caption = (
+        "전국 맵짱들 다 집합해~\n울산 #서생공주칼국수\n\n"
+        "🌡️울산 #서생공주칼국수\n📍울산 울주군 서생면 연산3길 16\n"
+        "🏷#부산언니_울산 | #부산언니_지역명 검색해봐 !\n"
+    )
+    name, _source = _name(caption)
+    assert name == "서생공주칼국수"
+    assert extractor._series_tag("부산언니_울산") is True
+    assert extractor._series_tag("숲길정육점") is False
+
+
+def test_notice_line_is_not_name():
+    assert extractor._name_noise("유의사항") == "junk_word"
+    assert extractor._name_noise("신규/리뉴얼 오픈") is not None
