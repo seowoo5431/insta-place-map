@@ -54,8 +54,34 @@ const FOCUS_MAX_DELTA = 0.02;
 /** 줌 단계별 마커 스냅숏 크기는 `pinGeometry` 한 곳에서 온다(핀 크기와 어긋나지 않게). */
 const CLUSTER_SNAPSHOT_WIDTH = 64;
 const CLUSTER_SNAPSHOT_HEIGHT = 44;
-/** 번호 핀 스냅숏 상자(px). 배지 30 + 이름표·그림자 여백. */
+/** 번호 핀 상자(px). 배지 30 + 그림자 여백. */
 const ROUTE_BADGE_BOX = 36;
+
+/**
+ * 번호 배지 그림(숫자를 구워 넣은 PNG, 3x) — `scripts/render_route_badges.py` 가 그린다.
+ *
+ * 1215 실기기에서 지도에 **까만 원만 보이고 숫자가 사라졌다**(IMG_9815). iOS 네이버 지도
+ * SDK 는 마커의 자식 View 를 삽입되는 순간 `CALayer renderInContext` 로 한 번만 캡처해
+ * 아이콘으로 쓰는데, 그 캡처에서 원(배경·테두리)은 남고 그 위의 숫자 글자만 빠졌다.
+ * 라이브러리도 커스텀 마커에는 View 대신 `image` 를 권한다. 그래서 숫자는 View 가 아니라
+ * **그림 자체**로 넘긴다 — SDK 가 그림을 아이콘으로 그리므로 캡처 문제와 무관하다.
+ */
+const ROUTE_BADGES: readonly number[] = [
+  require('../../assets/route-badge/badge-1.png'),
+  require('../../assets/route-badge/badge-2.png'),
+  require('../../assets/route-badge/badge-3.png'),
+  require('../../assets/route-badge/badge-4.png'),
+  require('../../assets/route-badge/badge-5.png'),
+  require('../../assets/route-badge/badge-6.png'),
+];
+const ROUTE_BADGES_ACTIVE: readonly number[] = [
+  require('../../assets/route-badge/badge-active-1.png'),
+  require('../../assets/route-badge/badge-active-2.png'),
+  require('../../assets/route-badge/badge-active-3.png'),
+  require('../../assets/route-badge/badge-active-4.png'),
+  require('../../assets/route-badge/badge-active-5.png'),
+  require('../../assets/route-badge/badge-active-6.png'),
+];
 
 export type MapPinPlace = Pick<Place, 'id' | 'name' | 'lat' | 'lng' | 'category'> &
   Partial<Pick<Place, 'visited' | 'status' | 'folder_color'>> & { photos?: Pick<PlacePhoto, 'url'>[] };
@@ -199,7 +225,12 @@ function ClusterMarkerInner({ Marker, cluster, colors, onPress }: { Marker: Mark
 }
 const ClusterMarker = memo(ClusterMarkerInner);
 
-/** 동선 번호 핀 — 흰 링을 두른 원 안에 순서 숫자. 지금 보는 곳은 앰버로 반전한다. */
+/**
+ * 동선 번호 핀 — 흰 링을 두른 원 안에 순서 숫자. 지금 보는 곳은 앰버로 반전한다.
+ *
+ * 자식 View 대신 그림(PNG)을 `image` 로 넘긴다. iOS 는 자식 View 를 삽입 순간 한 번만
+ * 캡처해서 Text(숫자)를 놓치기 때문이다 — 위 `ROUTE_BADGES` 주석 참고.
+ */
 function RouteBadgeInner({
   Marker,
   stop,
@@ -215,6 +246,8 @@ function RouteBadgeInner({
   colors: ThemeColors;
   onPress: (id: string) => void;
 }) {
+  const badges = active ? ROUTE_BADGES_ACTIVE : ROUTE_BADGES;
+  const badge = badges[Math.min(index, badges.length - 1)];
   return (
     <Marker
       latitude={stop.latitude}
@@ -223,17 +256,10 @@ function RouteBadgeInner({
       height={ROUTE_BADGE_BOX}
       anchor={{ x: 0.5, y: 0.5 }}
       zIndex={active ? 12 : 6}
+      image={badge}
       caption={{ text: stop.name, align: 'Bottom', color: colors.ink, haloColor: colors.surface, textSize: 11, requestedWidth: 110, offset: 2 }}
       onTap={() => onPress(stop.id)}
-    >
-      <View collapsable={false} accessible accessibilityRole="button"
-        accessibilityLabel={`${index + 1}번 ${stop.name}`}
-        style={styles.routeBadgeSnapshot}>
-        <View style={[styles.routeBadge, { backgroundColor: active ? colors.accentIcon : colors.ink, borderColor: colors.surface }]}>
-          <Text style={[styles.routeBadgeText, { color: active ? colors.onPeanut : colors.onPrimary }]}>{index + 1}</Text>
-        </View>
-      </View>
-    </Marker>
+    />
   );
 }
 const RouteBadge = memo(RouteBadgeInner);
@@ -786,21 +812,4 @@ const styles = StyleSheet.create({
     ...shadow.card,
   },
   clusterText: { ...typography.small, fontWeight: '800', fontSize: 12 },
-  routeBadgeSnapshot: {
-    width: ROUTE_BADGE_BOX,
-    height: ROUTE_BADGE_BOX,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  /** 동선 번호 배지 — 흰 링 + 진한 원 + 굵은 숫자(Pinterest 동선 카드의 번호). */
-  routeBadge: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    borderWidth: 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-    ...shadow.card,
-  },
-  routeBadgeText: { ...typography.small, fontWeight: '800', fontSize: 13, lineHeight: 16 },
 });

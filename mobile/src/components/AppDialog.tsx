@@ -78,6 +78,7 @@ export function AppDialog() {
                 accessibilityRole="button"
                 accessibilityLabel={request.cancelLabel}
                 onPress={() => answerConfirm(false)}
+                containerStyle={styles.buttonSlot}
                 style={[styles.button, styles.cancel]}
               >
                 <Text style={styles.cancelText}>{request.cancelLabel}</Text>
@@ -86,6 +87,7 @@ export function AppDialog() {
                 accessibilityRole="button"
                 accessibilityLabel={request.confirmLabel}
                 onPress={() => answerConfirm(true)}
+                containerStyle={styles.buttonSlot}
                 style={[styles.button, request.destructive ? styles.destructive : styles.confirm]}
               >
                 <Text style={[styles.confirmText, request.destructive ? styles.destructiveText : null]}>
@@ -120,6 +122,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   title: { ...typography.heading, color: colors.ink },
   message: { ...typography.body, color: colors.inkSoft, lineHeight: 21 },
   actions: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.md },
+  buttonSlot: { flex: 1 },
   button: { flex: 1, minHeight: 48, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' },
   cancel: { backgroundColor: colors.surfaceMuted },
   cancelText: { ...typography.subtitle, color: colors.inkSoft },

@@ -152,7 +152,7 @@ export function RouteScreen({ api, title, places, onClose }: RouteScreenProps) {
   );
   const lastStop = edit.stops[edit.stops.length - 1] ?? null;
 
-  const sheetMax = Math.round(Math.min(430, height * 0.52));
+  const sheetMax = Math.round(Math.min(480, height * 0.56));
   const active = edit.stops.length >= 2;
 
   return (
@@ -178,6 +178,7 @@ export function RouteScreen({ api, title, places, onClose }: RouteScreenProps) {
           <Text style={styles.headerTitle}>동선</Text>
           <Text style={styles.headerSub} numberOfLines={1}>{title}</Text>
         </View>
+        <View style={styles.headerSpacer} />
         <Text kind="tight" style={styles.headerCount}>{edit.stops.length}곳</Text>
       </View>
 
@@ -269,6 +270,7 @@ export function RouteScreen({ api, title, places, onClose }: RouteScreenProps) {
               loadOthers();
               setPickerOpen(true);
             }}
+            containerStyle={styles.footerSlot}
             style={[styles.footerButton, styles.footerPrimary]}
           >
             <Ionicons name="add" size={18} color={colors.onPrimary} />
@@ -282,6 +284,7 @@ export function RouteScreen({ api, title, places, onClose }: RouteScreenProps) {
               hapticLight('tap');
               dispatch({ type: 'optimize' });
             }}
+            containerStyle={styles.footerSlot}
             style={[styles.footerButton, styles.footerSecondary, !active ? styles.footerOff : null]}
           >
             <Ionicons name="shuffle" size={17} color={colors.ink} />
@@ -330,23 +333,27 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     ...shadow.card,
   },
   headerText: {
-    flex: 1,
+    flexShrink: 1,
+    maxWidth: '72%',
     paddingHorizontal: spacing.md,
-    paddingVertical: 6,
+    paddingVertical: 7,
     borderRadius: radius.pill,
     backgroundColor: colors.surface,
     ...shadow.card,
   },
+  /** 제목 알약은 글자 폭만큼만 · 남는 자리는 비우고 곳 수를 오른쪽 끝으로 보낸다. */
+  headerSpacer: { flex: 1 },
   headerTitle: { ...typography.subtitle, fontWeight: '700', color: colors.ink },
   headerSub: { ...typography.micro, fontWeight: '400', color: colors.inkFaint },
   headerCount: {
-    ...typography.micro,
+    fontSize: 13,
     fontWeight: '700',
+    lineHeight: 18,
     color: colors.ink,
     backgroundColor: colors.surface,
     borderRadius: radius.pill,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
     overflow: 'hidden',
     ...shadow.card,
   },
@@ -383,6 +390,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   emptyTitle: { ...typography.subtitle, color: colors.ink },
   emptyBody: { ...typography.small, color: colors.inkSoft },
   footer: { flexDirection: 'row', gap: spacing.sm, paddingTop: spacing.sm, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
+  /** 두 버튼이 50:50 으로 꽉 차게 — 폭은 바깥 Pressable(containerStyle)이 정한다. */
+  footerSlot: { flex: 1 },
   footerButton: {
     flex: 1,
     flexDirection: 'row',

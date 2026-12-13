@@ -90,6 +90,7 @@ export function RouteTimeline({
                 accessibilityRole="button"
                 accessibilityLabel={`${index + 1}번 ${stop.name}, 지도에서 보기`}
                 onPress={() => onFocus(stop.id)}
+                containerStyle={styles.bodyContainer}
                 style={styles.body}
               >
                 <View style={styles.thumb}>
@@ -149,7 +150,7 @@ function IconButton({
       onPress={onPress}
       style={[styles.iconButton, disabled ? styles.iconButtonOff : null]}
     >
-      <Ionicons name={icon} size={15} color={disabled ? colors.lineStrong : colors.inkSoft} />
+      <Ionicons name={icon} size={16} color={disabled ? colors.lineStrong : colors.inkSoft} />
     </PressableScale>
   );
 }
@@ -197,6 +198,12 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: 'transparent',
   },
   stopRowActive: { backgroundColor: colors.card },
+  /**
+   * 카드 몸통은 **바깥 Pressable** 이 남은 폭을 다 차지해야 한다.
+   * PressableScale 은 `style` 을 안쪽 Animated.View 에 넣기 때문에, `flex: 1` 을 style 에만
+   * 주면 바깥 래퍼가 글자 폭만큼 줄어 이름·카테고리가 0px 로 찌그러진다(1215 제보).
+   */
+  bodyContainer: { flex: 1, minWidth: 0 },
   body: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 },
   thumb: {
     width: THUMB,
@@ -223,12 +230,12 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     lineHeight: 13,
   },
   meta: { ...typography.micro, fontWeight: '400', color: colors.inkFaint, flexShrink: 1, lineHeight: 15 },
-  actions: { gap: 3 },
-  actionRow: { flexDirection: 'row', gap: 3 },
+  actions: { gap: 4, paddingLeft: 2 },
+  actionRow: { flexDirection: 'row', gap: 4 },
   iconButton: {
     width: 30,
-    height: 26,
-    borderRadius: 8,
+    height: 28,
+    borderRadius: 9,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.surface,

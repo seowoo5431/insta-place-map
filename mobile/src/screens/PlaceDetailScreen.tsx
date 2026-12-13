@@ -851,6 +851,7 @@ export function PlaceDetailScreen({
             accessibilityState={{ disabled: !routeLinks }}
             disabled={!routeLinks}
             onPress={() => { if (routeLinks) void openWithRouteProvider(openRoute); }}
+            containerStyle={styles.actionPrimarySlot}
             style={[styles.actionPrimary, !routeLinks ? styles.actionPrimaryOff : null]}>
             <Ionicons name="navigate" size={17} color={colors.onPrimary} />
             <Text kind="tight" style={styles.actionPrimaryText}>길찾기</Text>
@@ -907,6 +908,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: colors.surfaceMuted,
   },
+  /** 남는 폭은 바깥 Pressable 이 차지한다(style 은 안쪽 View 로 간다). */
+  actionPrimarySlot: { flex: 1 },
   actionPrimary: {
     flex: 1,
     minHeight: 48,

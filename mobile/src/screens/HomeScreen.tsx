@@ -1663,6 +1663,7 @@ function HomeScreenView({
                   accessibilityState={{ selected: Boolean(savedPreview.visited ?? savedPreview.status === 'visited'), busy: visitBusy === savedPreview.id }}
                   disabled={visitBusy === savedPreview.id}
                   onPress={() => void toggleVisited(savedPreview)}
+                  containerStyle={styles.previewButtonSlot}
                   style={[styles.stampButton, (savedPreview.visited ?? savedPreview.status === 'visited') ? styles.stampButtonOn : null]}
                 >
                   {visitBusy === savedPreview.id ? (
@@ -1680,7 +1681,7 @@ function HomeScreenView({
                 </PressableScale>
                 {(savedPreview.route_links ?? routeLinksFor(savedPreview)) ? (
                   <PressableScale accessibilityRole="button" accessibilityLabel={`${savedPreview.name} 길찾기`}
-                    onPress={() => void openDirections(savedPreview)} style={[styles.previewButton, styles.previewButtonFlex]}>
+                    onPress={() => void openDirections(savedPreview)} containerStyle={styles.previewButtonSlot} style={[styles.previewButton, styles.previewButtonFlex]}>
                     <Ionicons name="navigate-outline" size={18} color={colors.onPrimary} />
                     <Text style={styles.previewButtonText}>길찾기</Text>
                   </PressableScale>
@@ -2904,6 +2905,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   previewButtonText: { ...typography.subtitle, color: colors.onPrimary },
   previewButtonFlex: { flex: 1 },
+  /** 버튼 폭은 바깥 Pressable 이 정한다(PressableScale 의 style 은 안쪽 View 로 간다). */
+  previewButtonSlot: { flex: 1 },
   previewFooterRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   stampButton: {
     flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,

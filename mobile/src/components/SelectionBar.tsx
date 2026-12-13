@@ -40,6 +40,7 @@ export function SelectionBar({ count, busy = false, onMoveToFolder, onDelete, on
           accessibilityState={{ disabled: busy || count === 0 }}
           disabled={busy || count === 0}
           onPress={onMoveToFolder}
+          containerStyle={styles.actionSlot}
           style={[styles.action, busy || count === 0 ? styles.disabled : null]}
         >
           <Ionicons name="folder-outline" size={18} color={colors.ink} />
@@ -51,6 +52,7 @@ export function SelectionBar({ count, busy = false, onMoveToFolder, onDelete, on
           accessibilityState={{ disabled: busy || count === 0 }}
           disabled={busy || count === 0}
           onPress={onDelete}
+          containerStyle={styles.actionSlot}
           style={[styles.action, styles.deleteAction, busy || count === 0 ? styles.disabled : null]}
         >
           <Ionicons name="trash-outline" size={18} color={colors.danger} />
@@ -79,6 +81,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   count: { ...typography.subtitle, color: colors.ink, fontWeight: '700' },
   spacer: { flex: 1 },
   actions: { flexDirection: 'row', gap: spacing.sm },
+  /** 폭은 바깥 Pressable(containerStyle)이 정한다 — style 에만 flex 를 주면 글자 폭만큼 줄어든다. */
+  actionSlot: { flex: 1 },
   action: {
     flex: 1,
     minHeight: touchSize,

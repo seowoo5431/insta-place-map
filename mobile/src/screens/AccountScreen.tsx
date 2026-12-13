@@ -277,6 +277,7 @@ export function AccountScreen({
                         accessibilityState={{ selected: on }}
                         accessibilityLabel={`${option.label}, ${option.description}`}
                         onPress={() => { hapticLight('select'); theme.setMode(option.value); }}
+                        containerStyle={styles.themeChoiceSlot}
                         style={[styles.themeChoice, on ? styles.themeChoiceOn : null]}
                       >
                         <Text style={[styles.themeChoiceText, on ? styles.themeChoiceTextOn : null]}>{option.label}</Text>
@@ -610,6 +611,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   badgePill: { backgroundColor: colors.peanutSoft, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },
   badgePillText: { ...typography.micro, color: colors.accent, fontWeight: '800' },
   themeRow: { flexDirection: 'row', gap: spacing.sm, paddingHorizontal: spacing.md, paddingBottom: spacing.md },
+  themeChoiceSlot: { flex: 1 },
   themeChoice: {
     flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center',
     borderRadius: radius.sm, backgroundColor: colors.surfaceMuted,
