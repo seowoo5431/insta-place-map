@@ -41,6 +41,7 @@ function extract(signals: Partial<ExtractResponse['signals']>, draft: Partial<Ex
     confidence: 0.1,
     warnings: ['캡션이 없어요. 게시물 설명을 붙여넣어 주세요.'],
     seek_text: true,
+    saved: null,
   } as ExtractResponse;
 }
 
