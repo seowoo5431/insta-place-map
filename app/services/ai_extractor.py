@@ -474,6 +474,7 @@ def match_place(
     searcher: Any = None,
     limit: int = 5,
     accept: Callable[[dict[str, Any]], bool] | None = None,
+    min_similarity: float = 0.45,
 ) -> dict[str, Any] | None:
     """AI가 읽은 `name + region`으로 로컬 검색 → `exact` 좌표 후보 하나."""
     query = " ".join(part for part in (name, region) if part).strip()
@@ -500,7 +501,7 @@ def match_place(
         reverse=True,
     )
     score, best = scored[0]
-    if name and score < 0.45:
+    if name and score < min_similarity:
         return None
     best_key = place_key(best.get("place_url"))
     ambiguous = any(

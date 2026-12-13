@@ -3844,11 +3844,17 @@ def extract_place(
             tags = fields.get("tags") or tags
             ai_matched = match_shared_place(name, region, address, searcher=searcher)
             if ai_matched is None and address and _latin_name(name):
-                # 한글↔영문 표기(`CAP`↔`캡`)는 이름 유사도로 잇지 못한다. 캡션 주소로
-                # 같은 건물을 한 번 더 보고, 주소가 같으면 그 공식 표기를 쓴다.
-                address_place_now, _others = place_from_address(address, searcher)
-                if address_place_now:
-                    ai_matched = {**address_place_now, "verified_for_auto_save": False, "ambiguous": False}
+                # 한글↔영문 표기(`CAP`↔`캡`)는 이름 유사도로 잇지 못한다. 이름+주소로 같은
+                # 건물을 한 번 더 찾아보고, 주소가 같으면 그 공식 표기를 쓴다.
+                address_hit = ai_extractor.match_place(
+                    name,
+                    address,
+                    searcher=searcher,
+                    accept=lambda item: matches_place_address(address, item),
+                    min_similarity=0.0,
+                )
+                if address_hit:
+                    ai_matched = {**address_hit, "verified_for_auto_save": False, "ambiguous": False}
             if ai_matched:
                 ai_address_matches = not address or matches_place_address(address, ai_matched)
                 matched_key = ai_extractor.place_key(ai_matched.get("place_url"))
