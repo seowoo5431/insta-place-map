@@ -25,6 +25,8 @@ import {
 import { MapPin, PIN_ANCHOR, PIN_MARKER_BOX } from './MapPin';
 import { MapSkeleton } from './MapSkeleton';
 import { pinDisplayFor, photoPinIds, type PinDisplay } from '../utils/photoPins';
+import { CLUSTER_BADGE_BOX, CLUSTER_BADGE_COLORS, clusterBadgeFontSize } from '../utils/clusterBadge';
+import { CAMERA_LIVE_MS, viewportChanged, viewportFromRegion, type MapViewport } from '../utils/mapViewport';
 import { pinMarkerSize } from '../utils/pinGeometry';
 import { PHOTO_PIN_WIDTH, photoUri, primaryPhoto } from '../utils/photos';
 import { PressableScale } from './PressableScale';
@@ -51,9 +53,6 @@ const MY_LOCATION_STEP_M = 25;
 /** 핀을 눌렀을 때 당겨 볼 범위(현재 범위의 절반, 0.004~0.02도). */
 const FOCUS_MIN_DELTA = 0.004;
 const FOCUS_MAX_DELTA = 0.02;
-/** 줌 단계별 마커 스냅숏 크기는 `pinGeometry` 한 곳에서 온다(핀 크기와 어긋나지 않게). */
-const CLUSTER_SNAPSHOT_WIDTH = 64;
-const CLUSTER_SNAPSHOT_HEIGHT = 44;
 /** 번호 핀 상자(px). 배지 30 + 그림자 여백. */
 const ROUTE_BADGE_BOX = 36;
 
@@ -74,6 +73,18 @@ const ROUTE_BADGES: readonly number[] = [
   require('../../assets/route-badge/badge-5.png'),
   require('../../assets/route-badge/badge-6.png'),
 ];
+/**
+ * 클러스터 배지의 원(낮·밤). 숫자는 넣지 않는다 — SDK 네이티브 caption 이 그린다.
+ *
+ * 위 `ROUTE_BADGES` 와 같은 이유다: iOS 는 마커 자식 View 를 삽입 순간 한 번만 캡처해
+ * Text(숫자)를 놓친다. 그래서 **원은 그림(`image`)** 으로 넘기고 **숫자는 네이티브 캡션**으로
+ * 그려, 캡처 단계가 숫자를 건드리지 않게 했다(개수마다 PNG 를 만들 필요도 없다).
+ */
+const CLUSTER_BADGES = {
+  light: require('../../assets/cluster-badge/cluster-light.png'),
+  dark: require('../../assets/cluster-badge/cluster-dark.png'),
+} as const;
+
 const ROUTE_BADGES_ACTIVE: readonly number[] = [
   require('../../assets/route-badge/badge-active-1.png'),
   require('../../assets/route-badge/badge-active-2.png'),
@@ -202,25 +213,35 @@ function PinMarkerInner<T extends MapPinPlace>({
  */
 const PinMarker = memo(PinMarkerInner) as typeof PinMarkerInner;
 
-/** 가까이 모인 핀을 대신하는 숫자 배지(`+3`). 누르면 그 일대로 당겨 본다. */
+/** 가까이 모인 핀을 대신하는 숫자 배지(`2`, `3`, `12`). 누르면 그 묶음이 펼쳐지는 줌으로 간다. */
 type MarkerComponent = NonNullable<ReturnType<typeof useNaverMap>>['NaverMapMarkerOverlay'];
 
-function ClusterMarkerInner({ Marker, cluster, colors, onPress }: { Marker: MarkerComponent; cluster: PinCluster; colors: ThemeColors; onPress: () => void }) {
+function ClusterMarkerInner({
+  Marker,
+  cluster,
+  scheme,
+  onPress,
+}: {
+  Marker: MarkerComponent;
+  cluster: PinCluster;
+  scheme: 'light' | 'dark';
+  onPress: () => void;
+}) {
+  const label = clusterLabel(cluster.count);
+  const badge = CLUSTER_BADGE_COLORS[scheme];
   return (
     <Marker
       latitude={cluster.latitude}
       longitude={cluster.longitude}
-      width={CLUSTER_SNAPSHOT_WIDTH}
-      height={CLUSTER_SNAPSHOT_HEIGHT}
+      width={CLUSTER_BADGE_BOX}
+      height={CLUSTER_BADGE_BOX}
       anchor={{ x: 0.5, y: 0.5 }}
+      zIndex={5}
+      image={CLUSTER_BADGES[scheme]}
+      // 숫자는 SDK 가 직접 글자로 그린다(캡처 없음). 가운데 정렬로 원 한가운데에 얹는다.
+      caption={{ text: label, align: 'Center', color: badge.text, haloColor: 'transparent', textSize: clusterBadgeFontSize(cluster.count), requestedWidth: 0 }}
       onTap={onPress}
-    >
-      <View collapsable={false} style={styles.clusterSnapshot}>
-        <View style={[styles.cluster, { backgroundColor: colors.inkSoft, borderColor: colors.surface }]}>
-          <Text style={[styles.clusterText, { color: colors.onPrimary }]}>{clusterLabel(cluster.count)}</Text>
-        </View>
-      </View>
-    </Marker>
+    />
   );
 }
 const ClusterMarker = memo(ClusterMarkerInner);
@@ -272,7 +293,10 @@ const RouteBadge = memo(RouteBadgeInner);
  *
  * - 네이버 지도에는 이름과 업종 핀을 표시한다. 멀리서는 폴더 색 점만, 확대하면
  *   대표 사진이 있는 곳은 둥근 사진 썸네일(포토 핀)로 바뀐다.
- * - 멀리서 보면 가까운 핀을 `+N` 배지로 묶고, 누르면 그 일대로 부드럽게 줌인한다.
+ * - 멀리서 보면 가까운 핀을 **묶인 개수**(`2`, `12`) 배지로 묶고, 누르면 그 묶음이 펼쳐지는
+ *   줌으로 부드럽게 당긴다(2026-12-14 쏙핀 스타일 개편).
+ * - 지도를 줄였다 늘리는 동안에도 `onCameraChanged` 로 뷰포트를 따라가(2%·3px + 100ms 스로틀)
+ *   클러스터·핀 단계가 손가락에 즉시 반응한다.
  * - 클러스터 반경은 **화면 픽셀** 기준이다(#34). 가로로 넓은 기기·가로 화면에서도 겹치지 않는다.
  * - 지도에 그리는 핀은 지금 보이는 영역 근처만이다(#33). 5,000곳을 저장해도 그릴 핀 수가 일정하다.
  * - 지도가 처음 열리는 동안에는 흰 화면 대신 지도 스켈레톤을 보여 준다(#40).
@@ -327,12 +351,61 @@ export function PlaceMap<T extends MapPinPlace>({
   const gone = useRef(false);
   /** 지도가 그려지는 화면 크기(px). 픽셀 클러스터링(#34)과 컬링에 쓴다. */
   const [mapSize, setMapSize] = useState<MapScreenSize>({ width: 0, height: 0 });
-  const [viewport, setViewport] = useState({
+  /**
+   * 지도 카메라(중심 + 폭). SDK 이벤트의 `region` 은 남서쪽 모서리라 `viewportFromRegion` 으로
+   * 중심으로 옮겨서 넣는다(`utils/mapViewport` 주석).
+   */
+  const [viewport, setViewport] = useState<MapViewport>({
     latitude: SEOUL.latitude,
     longitude: SEOUL.longitude,
     latitudeDelta: SEOUL.latitudeDelta,
     longitudeDelta: SEOUL.longitudeDelta,
   });
+
+  /**
+   * 핀치 줌·드래그 중에도 클러스터·핀 단계가 따라오게 뷰포트를 조금씩 갱신한다.
+   * 예전에는 `onCameraIdle`(손을 뗀 뒤)에서만 갱신해, 손가락이 움직이는 동안 지도만 움직였다.
+   * 매 프레임 리렌더하지 않게 두 겹으로 막는다 — `viewportChanged`(2%·3px) + `CAMERA_LIVE_MS` 스로틀.
+   */
+  const commitViewport = useCallback((region: { latitude: number; longitude: number; latitudeDelta: number; longitudeDelta: number }) => {
+    const next = viewportFromRegion(region);
+    if (!next) return;
+    setViewport((current) => (viewportChanged(current, next, { screen: mapSize }) ? next : current));
+  }, [mapSize]);
+
+  const livePushAt = useRef(0);
+  const liveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const liveQueued = useRef<{ latitude: number; longitude: number; latitudeDelta: number; longitudeDelta: number } | null>(null);
+  const stopLivePush = useCallback(() => {
+    if (liveTimer.current) {
+      clearTimeout(liveTimer.current);
+      liveTimer.current = null;
+    }
+    liveQueued.current = null;
+  }, []);
+  /** 카메라가 움직이는 동안: 스로틀 간격을 지켜 뷰포트를 갱신한다(마지막 값은 타이머가 따라간다). */
+  const pushLiveCamera = useCallback((region: { latitude: number; longitude: number; latitudeDelta: number; longitudeDelta: number }) => {
+    const now = Date.now();
+    const wait = CAMERA_LIVE_MS - (now - livePushAt.current);
+    if (wait <= 0) {
+      livePushAt.current = now;
+      liveQueued.current = null;
+      commitViewport(region);
+      return;
+    }
+    liveQueued.current = region;
+    if (liveTimer.current) return;
+    liveTimer.current = setTimeout(() => {
+      liveTimer.current = null;
+      const queued = liveQueued.current;
+      liveQueued.current = null;
+      if (!queued) return;
+      livePushAt.current = Date.now();
+      commitViewport(queued);
+    }, wait);
+  }, [commitViewport]);
+  // 화면을 닫을 때 남은 타이머를 끈다(없어진 화면에 setState 하지 않게).
+  useEffect(() => stopLivePush, [stopLivePush]);
 
   const points = useMemo<PinPoint[]>(
     () => pinned.map((place) => ({ id: place.id, latitude: place.lat as number, longitude: place.lng as number })),
@@ -530,8 +603,15 @@ export function PlaceMap<T extends MapPinPlace>({
   }, [followMe]);
 
   const openCluster = useCallback((cluster: PinCluster) => {
-    mapRef.current?.animateRegionTo({ ...naverBounds(clusterZoomRegion(cluster, viewport)), duration: duration(360) });
-  }, [duration, viewport]);
+    // 묶인 핀 좌표를 함께 넘겨, 한 번 탭에 그 묶음이 화면에 펼쳐지도록 맞춘다.
+    const members: PinPoint[] = [];
+    for (const id of cluster.memberIds) {
+      const place = byId.get(id);
+      if (!place || place.lat == null || place.lng == null) continue;
+      members.push({ id: place.id, latitude: place.lat, longitude: place.lng });
+    }
+    mapRef.current?.animateRegionTo({ ...naverBounds(clusterZoomRegion(cluster, viewport, members)), duration: duration(360) });
+  }, [byId, duration, viewport]);
 
   /** 내 위치로 이동. 권한이 없으면 조용히 한 줄 안내만 남긴다(지도는 그대로). */
   const goToMe = useCallback(async () => {
@@ -617,24 +697,30 @@ export function PlaceMap<T extends MapPinPlace>({
         locationOverlay={myLocationOverlay}
         onTapMap={(tap) => onPressBackground?.({ latitude: tap.latitude, longitude: tap.longitude })}
         onTapSymbol={onTapSymbol}
-        onCameraIdle={({ region: next, ...camera }) => {
+        onCameraChanged={({ region }) => pushLiveCamera(region)}
+        onCameraIdle={({ region, ...camera }) => {
+          // 손을 떼면 그 자리에서 바로 맞춘다(대기 중인 스로틀 값은 버린다).
+          stopLivePush();
+          livePushAt.current = Date.now();
           movedAt.current = true;
           onRememberCamera?.(camera);
-          onRegionIdle?.({
-            west: Math.max(-180, next.longitude - next.longitudeDelta / 2),
-            south: Math.max(-90, next.latitude - next.latitudeDelta / 2),
-            east: Math.min(180, next.longitude + next.longitudeDelta / 2),
-            north: Math.min(90, next.latitude + next.latitudeDelta / 2),
-          });
+          const next = viewportFromRegion(region);
+          if (next) {
+            onRegionIdle?.({
+              west: Math.max(-180, next.longitude - next.longitudeDelta / 2),
+              south: Math.max(-90, next.latitude - next.latitudeDelta / 2),
+              east: Math.min(180, next.longitude + next.longitudeDelta / 2),
+              north: Math.min(90, next.latitude + next.latitudeDelta / 2),
+            });
+          }
           setViewport((current) => {
+            if (!next) return current;
             const same =
               Math.abs(current.latitude - next.latitude) < 1e-7 &&
               Math.abs(current.longitude - next.longitude) < 1e-7 &&
               Math.abs(current.latitudeDelta - next.latitudeDelta) < 1e-6 &&
               Math.abs(current.longitudeDelta - next.longitudeDelta) < 1e-6;
-            return same
-              ? current
-              : { latitude: next.latitude, longitude: next.longitude, latitudeDelta: next.latitudeDelta, longitudeDelta: next.longitudeDelta };
+            return same ? current : next;
           });
         }}
       >
@@ -705,7 +791,7 @@ export function PlaceMap<T extends MapPinPlace>({
         {routeMode
           ? null
           : clustered.clusters.map((cluster) => (
-              <ClusterMarker Marker={naver.NaverMapMarkerOverlay} key={cluster.id} cluster={cluster} colors={colors} onPress={() => openCluster(cluster)} />
+              <ClusterMarker Marker={naver.NaverMapMarkerOverlay} key={cluster.id} cluster={cluster} scheme={scheme} onPress={() => openCluster(cluster)} />
             ))}
       </naver.NaverMapView>
 
@@ -795,21 +881,4 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'flex-end',
   },
-  clusterSnapshot: {
-    width: CLUSTER_SNAPSHOT_WIDTH,
-    height: CLUSTER_SNAPSHOT_HEIGHT,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  cluster: {
-    minWidth: 38,
-    height: 38,
-    paddingHorizontal: 9,
-    borderRadius: 19,
-    borderWidth: 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-    ...shadow.card,
-  },
-  clusterText: { ...typography.small, fontWeight: '800', fontSize: 12 },
 });

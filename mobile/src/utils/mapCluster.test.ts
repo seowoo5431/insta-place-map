@@ -26,17 +26,29 @@ const near = (id: string, dLat: number, dLng: number): PinPoint => ({
   longitude: DAEGU.longitude + dLng,
 });
 
-test('가까운 핀 3개는 하나의 +2 배지로 묶인다', () => {
+test('가까운 핀 3개는 하나의 배지로 묶이고, 배지에는 실제 개수(3)가 적힌다', () => {
   const points = [near('a', 0, 0), near('b', 0.0004, 0.0003), near('c', -0.0003, 0.0005), near('d', 0.02, 0.02)];
   const result = clusterPins(points, { latitudeDelta: 0.08 });
   assert.equal(result.clusters.length, 1);
   assert.equal(result.clusters[0]?.count, 3);
   assert.deepEqual(result.clusters[0]?.memberIds, ['a', 'b', 'c']);
-  assert.equal(clusterLabel(result.clusters[0]?.count ?? 0), '+2');
+  // 2026-12-14: 쏙핀처럼 숨은 수(+2)가 아니라 묶인 전체 수(3)를 보여 준다.
+  assert.equal(clusterLabel(result.clusters[0]?.count ?? 0), '3');
   assert.deepEqual(
     result.singles.map((point) => point.id),
     ['d'],
   );
+});
+
+test('배지 글자는 2개부터 자릿수 그대로다(2, 3, 12 …)', () => {
+  assert.equal(clusterLabel(2), '2');
+  assert.equal(clusterLabel(3), '3');
+  assert.equal(clusterLabel(12), '12');
+  assert.equal(clusterLabel(123), '123');
+  // 반올림·비정상 값도 배지가 비지 않는다(최소 2 — 하나짜리는 배지로 만들지 않는다).
+  assert.equal(clusterLabel(1), '2');
+  assert.equal(clusterLabel(4.6), '5');
+  assert.equal(clusterLabel(Number.NaN), '2');
 });
 
 test('멀리 떨어진 핀은 묶지 않는다', () => {
@@ -53,6 +65,16 @@ test('확대하면(작은 latitudeDelta) 클러스터링을 끈다', () => {
   const zoomed = clusterPins(points, { latitudeDelta: CLUSTER_MIN_DELTA / 2 });
   assert.equal(zoomed.clusters.length, 0);
   assert.equal(zoomed.singles.length, 2);
+});
+
+test('2026-12-14: 묶음은 골목·블록 줌(0.007)까지만 유지된다', () => {
+  // 세로 844px·0.0075도 → 0.99m/px. 30m 떨어진 쌍은 30px → 여전히 묶인다.
+  const pair = [near('a', 0, 0), near('b', 0.00027, 0)];
+  const screen = { width: 390, height: 844 };
+  const block = clusterPins(pair, { latitudeDelta: CLUSTER_MIN_DELTA + 0.0005, longitudeDelta: 0.006, screen });
+  assert.equal(block.clusters.length, 1, '블록 줌에서는 아직 묶는다');
+  const alley = clusterPins(pair, { latitudeDelta: CLUSTER_MIN_DELTA - 0.0005, longitudeDelta: 0.006, screen });
+  assert.equal(alley.clusters.length, 0, '골목 줌으로 들어가면 풀린다');
 });
 
 test('선택한 핀(focusId)은 배지에 숨기지 않는다', () => {
@@ -74,7 +96,30 @@ test('반경은 줌 레벨에 비례하고, 거리 계산은 위도 보정을 �
   assert.ok(meters > 80 && meters < 100, `1/1000도 경도 ≈ 88m (계산 ${meters})`);
 });
 
-test('클러스터 탭은 현재 범위의 45%로 당겨 본다(최소 0.003도)', () => {
+test('클러스터 탭은 그 묶음이 펼쳐지는 줌으로 간다(멤버를 주면)', () => {
+  // DAEGU 기준 0.004도(약 445m) 폭으로 흩어진 세 곳.
+  const members = [near('a', 0, 0), near('b', 0.004, 0.002), near('c', -0.001, 0.003)];
+  const current = { latitudeDelta: 0.09, longitudeDelta: 0.07 };
+  const region = clusterZoomRegion({ latitude: DAEGU.latitude, longitude: DAEGU.longitude }, current, members);
+  // 한 번에 풀려야 한다 — 결과 줌은 클러스터링이 꺼지는 값(0.007)보다 좁다.
+  assert.ok(region.latitudeDelta < CLUSTER_MIN_DELTA, `결과 ${region.latitudeDelta} < ${CLUSTER_MIN_DELTA}`);
+  assert.ok(region.longitudeDelta < CLUSTER_MIN_DELTA);
+  // 세 곳이 모두 결과 범위 안에 들어온다(여백 포함).
+  for (const member of members) {
+    assert.ok(member.latitude >= region.latitude - region.latitudeDelta / 2 - 1e-9);
+    assert.ok(member.latitude <= region.latitude + region.latitudeDelta / 2 + 1e-9);
+    assert.ok(member.longitude >= region.longitude - region.longitudeDelta / 2 - 1e-9);
+    assert.ok(member.longitude <= region.longitude + region.longitudeDelta / 2 + 1e-9);
+  }
+  // 확대하지는 않는다(이미 더 가까이 보고 있으면 그대로).
+  const tight = clusterZoomRegion({ latitude: DAEGU.latitude, longitude: DAEGU.longitude }, { latitudeDelta: 0.003, longitudeDelta: 0.003 }, members);
+  assert.ok(tight.latitudeDelta <= 0.003 + 1e-9);
+  // 거의 같은 자리(같은 건물)의 두 곳은 최소 폭(0.0025도)까지만 당긴다.
+  const same = clusterZoomRegion({ latitude: DAEGU.latitude, longitude: DAEGU.longitude }, current, [near('a', 0, 0), near('b', 0.00001, 0)]);
+  assert.equal(same.latitudeDelta, 0.0025);
+});
+
+test('클러스터 탭은 현재 범위의 45%로 당겨 본다(최소 0.003도) — 멤버를 모를 때', () => {
   const region = clusterZoomRegion({ latitude: 37.5, longitude: 127 }, { latitudeDelta: 0.08, longitudeDelta: 0.06 });
   assert.equal(region.latitude, 37.5);
   assert.ok(Math.abs(region.latitudeDelta - 0.036) < 1e-9);
@@ -101,10 +146,10 @@ const NARROW = { width: 320, height: 844 };
 const view = (screen: { width: number; height: number }, latitudeDelta = 0.04, longitudeDelta = 0.06) =>
   ({ screen, latitudeDelta, longitudeDelta });
 
-test('#34 두 핀이 화면에서 44px 안이면 묶이고, 멀면 묶지 않는다', () => {
-  // 세로 844px에 0.04도(4.45km) → 5.28m/px. 가로 390px에 0.06도(약 5.4km) → 17.1m/px.
-  // 0.0088도 경도 ≈ 794m → 390px 화면에서 46px(따로), 320px 화면에서 38px(묶임).
-  const points = [near('a', 0, 0), near('b', 0, 0.0088)];
+test('#34 두 핀이 화면에서 54px 안이면 묶이고, 멀면 묶지 않는다', () => {
+  // 세로 844px에 0.04도(4.45km) → 5.28m/px. 가로 390px에 0.06도 → 17.1m/px.
+  // 0.011도 경도 ≈ 992m → 390px 화면에서 58px(따로), 320px 화면에서 48px(묶임).
+  const points = [near('a', 0, 0), near('b', 0, 0.011)];
   const portrait = clusterPins(points, { ...view(PORTRAIT), cellPx: CLUSTER_CELL_PX });
   assert.equal(portrait.clusters.length, 0);
   const narrow = clusterPins(points, { ...view(NARROW), cellPx: CLUSTER_CELL_PX });
@@ -117,8 +162,8 @@ test('#34 가로·세로 범위를 모두 반영하고, 예전(세로만) 계산
   const pair = [near('a', 0, 0), near('b', 0, 0.008)];
   assert.equal(clusterPins(pair, { ...view(PORTRAIT) }).clusters.length, 1); // 42px
   assert.equal(clusterPins(pair, { ...view({ width: 844, height: 390 }) }).clusters.length, 0); // 91px
-  // 세로: 844px에 0.04도면 44px ≈ 5.2% 범위. 예전 반경(10%)이면 묶였을 0.0025도(52px) 쌍이 이제는 따로다.
-  const vertical = [near('a', 0, 0), near('b', 0.0025, 0)];
+  // 세로: 844px에 0.04도면 54px ≈ 6.4% 범위. 예전 반경(10%)이면 묶였을 0.003도(63px) 쌍이 이제는 따로다.
+  const vertical = [near('a', 0, 0), near('b', 0.003, 0)];
   assert.equal(clusterPins(vertical, { ...view(PORTRAIT) }).clusters.length, 0);
   assert.equal(clusterPins(vertical, { latitudeDelta: 0.04 }).clusters.length, 1);
 });

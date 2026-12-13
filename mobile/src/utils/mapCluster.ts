@@ -1,18 +1,26 @@
 /**
  * 지도 핀 클러스터·뷰포트 계산(순수 함수).
  *
- * 줌 레벨이 넓을 때 가까이 모인 핀을 하나의 숫자 배지(`+3`)로 묶는다.
- * 지도를 확대해 반경이 작아지면 자연히 다시 흩어진다. 화면·마커와 분리해 node 테스트로 고정한다.
+ * 줌 레벨이 넓을 때 가까이 모인 핀을 하나의 숫자 배지로 묶는다(2026-12-14 개편: `+3` 이 아니라
+ * **묶인 실제 개수** `3`). 지도를 확대해 반경이 작아지면 자연히 다시 흩어진다.
+ * 화면·마커와 분리해 node 테스트로 고정한다.
  *
  * - 클러스터 반경은 **화면 픽셀**로 정한다(#34). 지도에 그려지는 화면 크기와 가로·세로 범위를
- *   함께 받아, 두 핀이 화면에서 `cellPx`(기본 44px) 안에 있으면 묶는다. 예전에는 세로 범위
+ *   함께 받아, 두 핀이 화면에서 `cellPx`(기본 54px) 안에 있으면 묶는다. 예전에는 세로 범위
  *   (`latitudeDelta`)만 보고 반경을 정해서, 가로로 넓은 기기·가로 화면에서 핀이 겹쳤다.
  *   화면 크기를 넘기지 않으면 예전 방식(세로 범위의 10%)으로 계산한다.
  * - 같은 반경 안에서 **모든 멤버**가 서로 가까울 때만 묶어, 여러 동네를 한 덩어리로 삼키지 않는다.
  * - `focusId`(선택한 핀)는 절대 묶지 않는다. 선택한 핀이 배지 속으로 사라지면 안 된다.
  * - `CLUSTER_MIN_DELTA`보다 확대되면 클러스터링을 끈다(핀 하나하나가 읽히는 줌).
  * - `cullPins`는 지금 보이는 영역(여백 포함) 밖의 핀을 그리지 않게 걸러 낸다(#33).
+ *
+ * `cellPx`(54)는 핀 지름과 손가락을 함께 본 값이다 — 중간 줌의 아이콘 핀 28px 두 개가
+ * 붙지 않으려면 중심 간격이 28px보다 커야 하고, 배지도 손가락(44px)보다 작으면 안 된다.
+ * `CLUSTER_MIN_DELTA`(0.007)는 골목·블록(가로 700m 안팎)까지 확대하면 묶음을 풀어,
+ * 동네 단위에서 사진 핀이 하나씩 읽히게 한다.
  */
+
+import { clusterBadgeCount } from './clusterBadge';
 
 export interface PinPoint {
   id: string;
@@ -57,10 +65,10 @@ export interface ClusterOptions {
   radiusRatio?: number;
 }
 
-export const CLUSTER_MIN_DELTA = 0.012;
+export const CLUSTER_MIN_DELTA = 0.007;
 export const CLUSTER_RADIUS_RATIO = 0.1;
-/** 화면에서 이 거리(px) 안의 핀을 한 배지로 묶는다. 손가락 지름(약 44px)과 같은 기준. */
-export const CLUSTER_CELL_PX = 44;
+/** 화면에서 이 거리(px) 안의 핀을 한 배지로 묶는다. 배지(40px)가 서로 붙지 않고 손가락(44px)보다 큰 기준. */
+export const CLUSTER_CELL_PX = 54;
 /** 지구 둘레 기준 1도당 위도 거리(m). */
 const METERS_PER_DEGREE = 111_320;
 
@@ -112,16 +120,40 @@ export function pixelDistance(
   return Math.sqrt(dx * dx + dy * dy);
 }
 
-/** 클러스터 배지 글자: 숨은 핀 수(`+3`). 2개를 묶으면 `+1`. */
+/** 클러스터 배지 글자: 묶인 **실제 개수**(`2`, `3`, `12`). 쏙핀과 같은 표기. */
 export function clusterLabel(count: number): string {
-  return `+${Math.max(1, Math.round(count) - 1)}`;
+  return String(clusterBadgeCount(count));
 }
 
-/** 묶인 핀을 풀어 볼 때 이동할 영역. 현재 범위의 45%로 당겨 본다(최소 0.003도). */
+/**
+ * 묶인 핀을 풀어 볼 때 이동할 영역.
+ *
+ * `members`(묶인 핀 좌표)를 주면 그 묶음이 **화면에 펼쳐지는** 영역으로 간다 — 한 번 탭에
+ * 묶음이 풀리고(클러스터링이 꺼지는 줌), 핀이 화면을 가득 채우지 않게 여백을 둔다.
+ * 주지 않으면 예전처럼 현재 범위의 45%로 당겨 본다(최소 0.003도).
+ */
 export function clusterZoomRegion(
   cluster: Pick<PinCluster, 'latitude' | 'longitude'>,
   current: { latitudeDelta: number; longitudeDelta: number },
+  members?: Pick<PinPoint, 'latitude' | 'longitude'>[],
 ): { latitude: number; longitude: number; latitudeDelta: number; longitudeDelta: number } {
+  if (members && members.length >= 2) {
+    const fit = fitRegionToPoints(
+      members.map((member, index) => ({ id: String(index), latitude: member.latitude, longitude: member.longitude })),
+      { padding: 1.15, minDelta: 0.0025, singleDelta: 0.0025 },
+    );
+    if (fit) {
+      // 한 번에 묶음이 풀리도록 클러스터링이 꺼지는 줌보다 넓히지 않는다(멀리서 눌러도 바로 펼쳐진다).
+      const maxLat = Math.min(current.latitudeDelta, CLUSTER_MIN_DELTA * 0.95);
+      const maxLng = Math.min(current.longitudeDelta, CLUSTER_MIN_DELTA * 0.95);
+      return {
+        latitude: fit.latitude,
+        longitude: fit.longitude,
+        latitudeDelta: Math.max(0.0025, Math.min(fit.latitudeDelta, maxLat)),
+        longitudeDelta: Math.max(0.0025, Math.min(fit.longitudeDelta, maxLng)),
+      };
+    }
+  }
   return {
     latitude: cluster.latitude,
     longitude: cluster.longitude,
