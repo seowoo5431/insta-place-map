@@ -84,10 +84,16 @@ def test_public_venue_food_categories_are_restaurants():
         # 실서버 공공 상가데이터에서 실제로 본 업종(2026-12-13 표본).
         "중국집", "경양식", "냉면/밀면", "일식 회/초밥", "곱창 전골/구이",
         "돼지고기 구이/찜", "마라탕/훠궈", "베트남식 전문", "치킨",
+        # 전국 상가데이터 소분류 247종 전수 확인(2026-12-13)에서 남아 있던 `버거`.
+        "버거",
     ):
         assert group_from_category(raw) == "맛집", raw
     assert group_from_category("빵/도넛") == "카페"
     assert group_from_category("요리 주점") == "술집"
+    # 고기·반찬을 파는 소매점은 `쇼핑`(식당 이름이 붙으면 위 `맛집`이 먼저 걸린다).
+    assert group_from_category("정육점") == "쇼핑"
+    assert group_from_category("반찬/식료품 소매업") == "쇼핑"
+    assert group_from_category("정육식당") == "맛집"
     # 음식점이 아닌 공공 자료(병원·약국·미용실)는 그대로 `기타`.
     for raw in ("병원", "일반병원", "종합병원", "치과의원", "한의원", "약국", "미용실", "노래방", "만화방"):
         assert group_from_category(raw) == "기타", raw
