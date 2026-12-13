@@ -2169,7 +2169,11 @@ def _name_from_first_line(text: str) -> str | None:
 
 
 def _same_place_name(candidate: str, name: str | None, region: str | None) -> bool:
-    """지역만 붙은 같은 이름(`성수동 어니언 성수` vs `어니언 성수`)을 후보에서 걸러 낸다."""
+    """지역만 붙은 같은 이름(`성수동 어니언 성수` vs `어니언 성수`)을 후보에서 걸러 낸다.
+
+    한쪽이 다른 쪽을 품는 경우(`테스트 카페 156e80` vs `테스트 카페`)도 같은 곳으로 본다.
+    이런 후보가 남으면 앱이 '다른 후보'로 보여 주고 자동 저장도 막힌다.
+    """
     if not name:
         return False
     left = _squash(candidate).replace(" ", "")
@@ -2177,6 +2181,8 @@ def _same_place_name(candidate: str, name: str | None, region: str | None) -> bo
     if left == right:
         return True
     if region and left == _squash(f"{region} {name}").replace(" ", ""):
+        return True
+    if len(left) >= 3 and len(right) >= 3 and (left in right or right in left):
         return True
     return False
 
