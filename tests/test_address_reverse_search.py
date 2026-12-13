@@ -195,3 +195,12 @@ def test_label_name_with_hashtag_is_not_replaced_by_address_shop():
     caption = "상호명: #천객가\n위치: 경기 부천시 원미구 상동로117번길 31 1층 105호\n#부천상동맛집"
     result = _extract(caption, [other])
     assert result["draft"]["name"] == "천객가", result["draft"]["name"]
+
+
+def test_region_account_hashtag_does_not_block_address_shop():
+    """`#광주톡톡`처럼 지역+계정 태그는 주소로 찾은 가게 이름(`츄룹`)을 막지 않는다."""
+    shop = _place("츄룹", "광주 동구 문화전당로35번길 3", group="카페")
+    caption = "광주 젤라또 맛집 모음\n츄룹\n📍광주 동구 문화전당로35번길 3 1층\n#광주톡톡 #젤라또맛집"
+    result = _extract(caption, [shop])
+    assert result["draft"]["name"] == "츄룹", result["draft"]["name"]
+    assert result["signals"]["name_source"] == "address_search"

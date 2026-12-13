@@ -1677,6 +1677,20 @@ def _name_cited_in_text(name: str | None, text: str | None) -> bool:
     return False
 
 
+def _hashtag_account_tag(tag: str) -> bool:
+    """`#광주톡톡`처럼 지역명 뒤에 계정 이름 조각만 붙은 태그인가.
+
+    이런 태그는 가게 상호가 아니라 계정·시리즈 표시다. 주소로 확인한 같은 건물의 가게
+    이름을 이 태그로 덮지 않는다(실서버 `#광주톡톡`이 `츄룹`을 덮어쓴 자리).
+    """
+    compact = re.sub(r"[^가-힣0-9a-z]", "", (tag or "").lower())
+    for name in _SIDO_NAMES:
+        if compact.startswith(name):
+            return len(compact) - len(name) <= 3
+    region, tail = _region_from_hashtag(compact)
+    return bool(region) and len(tail) <= 3
+
+
 def _name_confirmed(name: str | None, text: str | None, explicit_name: str | None) -> bool:
     """본문이 이 상호를 확인하는가. 작성자가 `상호명:`·`매장:`으로 밝힌 이름도 확인으로 본다.
 
@@ -3896,6 +3910,7 @@ def extract_place(
             # 같은 건물에서 지도가 돌려준 이름이 표기만 다른 같은 가게면(`CAP`↔`캡`) 그 표기를 쓴다.
             if (
                 caption_token
+                and not (caption_token_source == "hashtag" and _hashtag_account_tag(caption_token))
                 and not _same_caption_name(caption_token, address_name)
                 and not _map_name_preferred(caption_token, address_name, address, address_place, place_text)
             ):
