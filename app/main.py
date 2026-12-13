@@ -1439,7 +1439,10 @@ def _map_symbol_data(q: str, lat: float, lng: float, owner_id: str | None) -> di
     _rate_limit("place_search", owner_id=owner_id)
     cached = _symbol_memo_get(q, lat, lng)
     if cached is not None:
-        return cached
+        # 메모에는 **계정 정보 없이** 담는다. 다른 사용자가 같은 이름표를 누를 수 있으므로
+        # `owner_id`는 항상 지금 요청의 것으로 붙인다(예전에 메모 값을 그대로 쓰면 저장이
+        # 먼저 누른 사람 계정으로 들어갔다).
+        return {**cached, "owner_id": owner_id}
     item = public_venues.find(q, lat, lng)
     venue = None
     if naver_place.enabled() and not naver_place.blocked():
@@ -1449,10 +1452,11 @@ def _map_symbol_data(q: str, lat: float, lng: float, owner_id: str | None) -> di
         except Exception:  # noqa: BLE001 - 이름표 조회가 실패해도 공공자료 폴백은 계속한다
             LOGGER.warning("map_symbol_naver_failed")
             venue = None
-    data = _symbol_data(venue, item, q, lat, lng, owner_id)
-    if data is not None:
-        _symbol_memo_put(q, lat, lng, data)
-    return data
+    data = _symbol_data(venue, item, q, lat, lng)
+    if data is None:
+        return None
+    _symbol_memo_put(q, lat, lng, data)
+    return {**data, "owner_id": owner_id}
 
 
 def _symbol_data(
@@ -1461,7 +1465,6 @@ def _symbol_data(
     q: str,
     lat: float,
     lng: float,
-    owner_id: str | None,
 ) -> dict[str, Any] | None:
     """(네이버 가게, 공공자료 기록) → 장소 자료. 둘 다 없으면 `None`.
 
@@ -1495,7 +1498,7 @@ def _symbol_data(
         keys = {section: db.venue_cache_key(data, section) for section in db.VENUE_CACHE_SECTIONS}
         _store_venue_sections(keys, venue)
         return {
-            **data, "owner_id": owner_id,
+            **data,
             "provider_category": str(raw_category) or None,
         }
     data = PlaceCreate(
@@ -1507,7 +1510,7 @@ def _symbol_data(
         source_url=public_venues.SOURCES[item["source"]], source_platform="web",
     ).model_dump()
     return {
-        **data, "owner_id": owner_id,
+        **data,
         "canonical_place_key": None,
         "provider_category": item.get("category"),
         "phone": public_venues.verified_phone(item["phone"]),

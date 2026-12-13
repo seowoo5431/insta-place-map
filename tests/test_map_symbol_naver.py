@@ -167,6 +167,20 @@ def test_saving_naver_symbol_keeps_category_and_naver_id(client, login, bearer, 
     assert again.status_code == 200 and again.json()["created"] is False
 
 
+def test_symbol_memo_does_not_carry_another_users_owner(client, login, bearer, naver_on, monkeypatch, tmp_path):
+    """10분 메모를 다른 사용자가 써도 저장은 **지금 사용자** 계정으로 된다."""
+    monkeypatch.setenv("PUBLIC_VENUES_PATH", str(tmp_path / "none.sqlite"))
+    monkeypatch.setenv("PINMAP_SYMBOL_MEMO_SECONDS", "600")
+    first = _hdr(login, bearer)
+    second = _hdr(login, bearer)
+    tap = {"q": "담온식당", "lat": 36.3523, "lng": 127.3871}
+    assert client.get("/api/places/map-symbol", params=tap, headers=first).json()["place"]
+    reply = client.post("/api/places/map-symbol", json={**tap, "name": "담온식당", "address": ADDRESS}, headers=second)
+    assert reply.status_code == 200, reply.text
+    assert client.get("/api/places", headers=second).json()["total"] == 1
+    assert client.get("/api/places", headers=first).json()["total"] == 0
+
+
 def test_saving_symbol_with_changed_address_is_rejected(client, login, bearer, naver_on, monkeypatch, tmp_path):
     monkeypatch.setenv("PUBLIC_VENUES_PATH", str(tmp_path / "none.sqlite"))
     reply = client.post("/api/places/map-symbol", json={
