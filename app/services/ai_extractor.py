@@ -36,6 +36,8 @@ OPENAI_URL = "https://api.openai.com/v1/chat/completions"
 DEFAULT_MODEL = "gpt-6-luna"
 TIMEOUT_SECONDS = 8.0
 CONFIDENCE_FLOOR = 0.75
+# 이름 하나의 근거가 이보다 약하면(첫 줄·해시태그·계정명) 전체 confidence와 별개로 AI에 넘긴다.
+NAME_EVIDENCE_FLOOR = 0.6
 MAX_MENUS = 5
 MAX_TEXT_CHARS = 4000
 MAX_TAGS = 4
@@ -119,14 +121,27 @@ def available(allow_network: bool | None = None) -> bool:
 
 
 def needs_refinement(
-    *, name: str | None, confidence: float, accuracy: str | None, text: str | None
+    *,
+    name: str | None,
+    confidence: float,
+    accuracy: str | None,
+    text: str | None,
+    name_confidence: float | None = None,
 ) -> bool:
-    """규칙 결과가 애매한가. 확실하면(`exact` + `confidence >= 0.75`) AI를 부르지 않는다."""
+    """규칙 결과가 애매한가. 확실하면(`exact` + `confidence >= 0.75`) AI를 부르지 않는다.
+
+    `name_confidence`는 **이름 하나의 근거 세기**다(추출기가 근거별 신뢰도를 넘긴다).
+    전체 confidence는 지역·메뉴·카테고리가 잡혀 있으면 높게 나오기 때문에, 이름이
+    첫 줄·해시태그 같은 약한 근거에서 나온 경우까지 AI로 넘긴다(100건 전수 테스트 §4·§8):
+    실측 AI 이름 정확도 49/50이 규칙 첫 줄 추출보다 높았다.
+    """
     if not (text or "").strip():
         return False
     if not name or name == UNKNOWN_NAME:
         return True
     if confidence < CONFIDENCE_FLOOR:
+        return True
+    if name_confidence is not None and name_confidence < NAME_EVIDENCE_FLOOR:
         return True
     return accuracy != "exact"
 
