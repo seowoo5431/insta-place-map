@@ -2038,6 +2038,46 @@ def _warm_venue_bundles(place_ids: list[str], owner_id: str | None) -> None:
                 return
 
 
+def _spawn_venue_warm(target: Any, *args: Any) -> None:
+    """선반입을 **별도 스레드**로 띄운다(분석 워커·저장 응답을 막지 않는다).
+
+    테스트는 이 함수를 '그 자리에서 실행'으로 바꿔 결과를 기다릴 수 있다.
+    """
+    threading.Thread(target=target, args=args, name="pinmap-venue-warmup", daemon=True).start()
+
+
+def _warm_analysis_place(seed: dict[str, Any], owner_id: str | None) -> None:
+    """분석으로 장소가 정해졌거나 저장됐을 때 그 가게의 네이버 자료를 미리 받아 둔다.
+
+    `place_analysis_jobs` 는 워커 스레드에서 도므로 요청 스코프가 없다. 그래서 선반입은
+    **자기 연결 하나**를 여는 `db.request_scope()` 안에서 돈다 — `venue-bundles` 선반입과
+    같은 방식이라 연결이 새지 않는다(직전 503 `db_busy` 교훈). 실패는 조용히 넘긴다.
+    """
+    if not naver_place.enabled() or not seed:
+        return
+    if not (seed.get("id") or seed.get("name")):
+        return
+    _spawn_venue_warm(_run_analysis_place_warm, dict(seed), owner_id)
+
+
+def _run_analysis_place_warm(seed: dict[str, Any], owner_id: str | None) -> None:
+    """선반입 본체(스레드 안에서 돈다). 저장된 행을 먼저 쓰고, 없으면 넘겨받은 초안을 쓴다."""
+    with db.request_scope():
+        try:
+            place = db.get_place(str(seed["id"]), owner_id=owner_id) if seed.get("id") else None
+            if place is None and seed.get("name"):
+                place = seed
+            if not place:
+                return
+            _naver_venue(place, owner_id)
+        except Exception:  # noqa: BLE001 - 선반입은 부가 작업이다(저장·분석 결과에 영향 없음)
+            LOGGER.warning("analysis_venue_warm_failed")
+
+
+# 분석 워커가 장소를 저장·확정하면 위 선반입을 부른다(순환 import 없이 등록만 한다).
+place_analysis_jobs.register_venue_warmer(_warm_analysis_place)
+
+
 def _cached_venue_rows(places: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     """여러 가게의 세 구역을 **한 번의 질의**로 읽는다(키: 장소 id)."""
     keys: dict[str, int] = {}
