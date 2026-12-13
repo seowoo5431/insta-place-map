@@ -1406,6 +1406,52 @@ def _same_caption_name(caption_name: str, map_name: str) -> bool:
     return len(left_tokens & right_tokens) >= 1 and max(len(t) for t in left_tokens) >= 3
 
 
+# 영문 상호 옆에 와도 한글 표기가 아닌 낱말(조사·동사·흔한 수식).
+KOREAN_STOPWORDS = frozenset({
+    "에서", "으로", "부터", "까지", "그리고", "함께", "소개", "소개해", "다녀온", "방문",
+    "위치", "주소", "영업", "매일", "오늘", "이번", "여기", "저기", "우리", "정말", "진짜",
+    "바로", "다시", "너무", "완전", "제일", "가장", "그냥", "이제", "아직", "많이", "조금",
+})
+
+
+def _korean_alias(name: str | None, text: str | None) -> str | None:
+    """영문으로만 적힌 상호 옆에 한글 표기가 있으면 한글을 쓴다(`mijo 미조`·`#캡 #CAP`).
+
+    캡션은 상호를 `영문 한글` 또는 `한글 #영문`으로 같이 적는다. 영문만 남기면 지도·검색에서
+    같은 가게를 찾지 못해(`미조` ↔ `mijo`) 이름이 어긋난다. 이름 줄에서 영문 바로 뒤에 온
+    한글 낱말, 이미 해시태그로 적힌 앞 낱말만 본다(문장 속 조사·동사는 건드리지 않는다).
+    지도·검색이 쓰는 표기이므로 한 글자 상호(`캡`)도 받는다.
+    """
+    if not name or not _latin_name(name) or not text:
+        return None
+    token = _squash(name)
+    pattern = re.compile(rf"(?<![0-9A-Za-z_.@#]){re.escape(token)}(?![0-9A-Za-z_.])", re.IGNORECASE)
+    for line in (text or "").splitlines():
+        words = _squash(line).split()
+        for index, word in enumerate(words):
+            if not pattern.fullmatch(word.lstrip("#")):
+                continue
+            pairs: list[str | None] = [
+                words[index + 1] if index + 1 < len(words) else None,
+                words[index - 1].lstrip("#") if index > 0 and words[index - 1].startswith("#") else None,
+            ]
+            for candidate in pairs:
+                if not candidate or not re.fullmatch(r"[가-힣]{1,12}", candidate):
+                    continue
+                if candidate in KOREAN_STOPWORDS:
+                    continue
+                if _generic_name_only(candidate) or _area_token(candidate) or _known_region(candidate):
+                    continue
+                if _name_noise(candidate) or _looks_like_intro(candidate):
+                    continue
+                if len(candidate) < 2:
+                    return candidate
+                value = _plausible_name(candidate, max_words=1)
+                if value and not _hashtag_fragment(value):
+                    return value
+    return None
+
+
 def _caption_name_blocks_ai(name: str | None, source: str | None, text: str) -> bool:
     """캡션에서 읽은 이름이 AI 답을 막을 만큼 확실한가.
 
@@ -1660,6 +1706,11 @@ def _address_same_store(name: str, candidate_name: str, address: str, item: dict
     if len(head) >= 3 and right.startswith(head):
         return True
     if _name_similarity(left, right) >= 0.8:
+        return True
+    # 브랜드 이름 사이에 설명 말이 끼어든 같은 가게(`또와순대국 5호점` ↔
+    # `또와돌솥밥순대국 5호점`)는 앞머리와 꼬리가 함께 겹친다. 같은 주소 후보 중
+    # 하나일 때만 부르므로 다른 건물의 다른 가게로 날아가지 않는다.
+    if len(left) >= 4 and len(right) >= 4 and right.startswith(left[:2]) and right.endswith(left[-2:]):
         return True
     return _latin_name(left) != _latin_name(right) and matches_place_address(address, item)
 
@@ -2023,13 +2074,23 @@ NAME_JUNK_TAILS = (
 )
 # 앞뒤가 붙어 통째로 오는 홍보성 표기(토큰 전체가 이 말일 때만 버린다).
 NAME_JUNK_EXACT = {"내돈내산", "내돈내산맛집", "먹킷", "협찬", "광고", "이벤트", "당첨자발표"}
+# 줄 전체가 위치 설명일 때만(`📍좌측`) 상호가 아니다. 이름 안에 섞인 같은 말(`골목 안쪽 해삼멍게말미잘`)은
+# 이름을 살린다.
+NAME_JUNK_WHOLE = frozenset({
+    "좌측", "우측", "정면", "안쪽", "바깥", "입구", "출구", "계단", "엘리베이터", "화장실",
+})
 # `~2026년 5월 25일 까지`·`오늘부터` 같은 기간 표기.
 NAME_JUNK_DATE = re.compile(r"\d{4}\s*년|\d{1,2}\s*월\s*\d{1,2}\s*일|(?:까지|부터)\s*[!~.]*$")
 # `3만원 - 3팀`·`평일점심 ₩25,9000`·`12명까지` 처럼 가격·인원·이용권 줄.
 # `3만원`은 `\d[\d,]*원`에 걸리지 않아(만원) 상호로 올라오던 자리다(10,000건 표지 오답).
-NAME_JUNK_PRICE = re.compile(r"₩|\d[\d,]*\s*원|\d+\s*만\s*원|\d+\s*(?:팀|명|인분)|\d+\s*시간\s*(?:제한|이용)")
+NAME_JUNK_PRICE = re.compile(
+    r"₩|\d[\d,]*\s*원|\d+\s*만\s*원|\d+\s*(?:팀|명|인분)|\d+\s*시간\s*(?:제한|이용)"
+    # `무드의 크리스마스 48,000`처럼 쉼표로 자릿수를 끊은 숫자도 값이다(메뉴·가격 줄).
+    r"|\d{1,3}(?:,\d{3})+"
+)
 # `101동1층 101`·`B1F`·`번길 22` 같은 건물·층 표기.
-NAME_JUNK_PLACE_UNIT = re.compile(r"\d+\s*동|\d+\s*층|\d+\s*호|^[A-Za-z]?\d{1,2}\s*F$|^번길")
+# `5호점`·`3호점`은 지점 이름이지 호실(`202호`)이 아니다.
+NAME_JUNK_PLACE_UNIT = re.compile(r"\d+\s*동|\d+\s*층|\d+\s*호(?!\s*점)|^[A-Za-z]?\d{1,2}\s*F$|^번길")
 
 
 INTRO_WORDS = (
@@ -2163,6 +2224,11 @@ def _name_noise(name: str) -> str | None:
     # `주소`·`위치`·`메뉴`처럼 라벨만 남은 값.
     if text in MARKER_BODY_STOPWORDS:
         return "label"
+    if text in NAME_JUNK_WHOLE:
+        return "junk_word"
+    # `B1, 엘리베이터 우측`처럼 위치 설명으로 **끝나는** 줄은 상호가 아니다.
+    if " " in text and text.split()[-1].strip(",.") in NAME_JUNK_WHOLE:
+        return "junk_word"
     # `가까운 매장 검색`·`매장 안내`처럼 안내문만 남은 값.
     if "검색" in text or re.search(r"매장\s*(?:검색|안내|정보)$", text):
         return "junk_word"
@@ -2201,7 +2267,28 @@ def _name_noise(name: str) -> str | None:
         for tail in NAME_JUNK_TAILS:
             if bare == tail or bare.endswith(tail):
                 return "junk_word"
+        # 조사가 붙은 말(`실내 분위기에`·`오늘은`)도 같은 안내·문장 꼬리로 본다.
+        core = _strip_particle(bare)
+        if core != bare:
+            for tail in NAME_JUNK_TAILS:
+                if core == tail or core.endswith(tail):
+                    return "junk_word"
     return None
+
+
+# 상호 뒤에 붙는 조사. 상호 자체가 이 글자로 끝나는 경우는 드물어 꼬리 판정에만 쓴다.
+_PARTICLES = ("에서", "부터", "까지", "처럼", "보다", "으로", "에게", "에는", "에도", "에", "은", "는", "이", "가", "을", "를", "의", "로", "와", "과", "도", "만")
+
+
+def _strip_particle(token: str) -> str:
+    """`분위기에`→`분위기`, `오늘은`→`오늘`. 세 글자 이상일 때만 조사를 뗀다."""
+    value = (token or "").strip()
+    if len(value) < 3:
+        return value
+    for particle in _PARTICLES:
+        if value.endswith(particle) and len(value) - len(particle) >= 2:
+            return value[: -len(particle)]
+    return value
 
 
 def _branch_fragment(name: str) -> bool:
@@ -2692,6 +2779,15 @@ def _name_after_address(text: str, address: str | None) -> str | None:
     if index < 0:
         return None
     tail = _squash(text[index + len(address) :])
+    # 주소 줄 끝에 붙은 마침표·따옴표·괄호는 상호가 아니다(`주소 : 광주 북구 … 1층 차즈카".`).
+    # 남겨 두면 `_looks_like_sentence`가 문장으로 보고 이름을 버린다(10,000건 오답).
+    tail = tail.strip(" \t-–—:·,;")
+    for _ in range(2):
+        tail = tail.strip(" \t")
+        if tail and tail[-1] in "\"'“”‘’.,;:)]}>»":
+            tail = tail[:-1]
+        else:
+            break
     if not tail:
         return None
     # 주소 뒤에 붙은 `번지`·`지하`·`앞` 같은 잔여물을 건너뛰고 상호만 본다.
@@ -2734,7 +2830,11 @@ _TAIL_SENTENCE = re.compile(
 
 
 # 층·호·동·건물 이름 표기(`b동`·`202호`·`1층`·`킹덤프라자`).
-_BUILDING_UNIT = re.compile(r"^[A-Za-z]?\d{1,4}(?:\s*(?:호|동|층|F))?$|^(?:지하|지상|본관|신관)$")
+# `1층~3층`·`~2층`처럼 층 범위로 적은 표기도 층 표기라서 상호로 세지 않는다.
+_BUILDING_UNIT = re.compile(
+    r"^[~≈∼]?[A-Za-z]?\d{1,4}(?:\s*(?:호|동|층|F))?(?:\s*[~≈∼]\s*\d{1,4}(?:\s*(?:호|동|층|F))?)?$"
+    r"|^(?:지하|지상|본관|신관)$"
+)
 _BUILDING_WORD = re.compile(r"(?:빌딩|프라자|플라자|타워|아파트|상가|오피스텔|맨션|백화점|몰|주차장)($|\s)")
 
 
@@ -2747,6 +2847,36 @@ def _is_building_unit(token: str) -> bool:
     if _BUILDING_WORD.search(value):
         return True
     return bool(re.fullmatch(r"[가-힣A-Za-z]{0,6}\s*(?:\d{1,4}\s*)?(?:층|호|동)", value))
+
+
+def _whole_line_tag_name(body: str) -> str | None:
+    """줄 전체가 해시태그 하나뿐일 때(`🍴#한이식당`·`📍#수산물회백화점`) 그 태그를 상호로 본다.
+
+    작성자가 표지 옆에 상호만 해시태그로 단 자리다. `#광주맛집`처럼 지역+업종인 태그는
+    여전히 거른다. 업종 말로 끝나는 상호(`한이식당`·`마실계절맛집`·`수산물회백화점`)를
+    일반 태그로 오해해 놓치던 자리라, 이 자리에서만 업종 꼬리를 허용한다.
+    """
+    tags = HASHTAG_PATTERN.findall(body or "")
+    if len(tags) != 1:
+        return None
+    rest = _squash(HASHTAG_PATTERN.sub(" ", body or ""))
+    if rest:
+        return None
+    tag = tags[0].replace("_", "")
+    if not 3 <= len(tag) <= 22:
+        return None
+    if _known_region(tag) or _region_like(tag) or _pure_region_name(tag):
+        return None
+    head = tag
+    for tail in ("백화점", "베이커리", "디저트", "식당", "카페", "맛집", "술집", "분식", "국밥", "정육", "마트"):
+        if tag.endswith(tail) and len(tag) > len(tail) + 1:
+            head = tag[: -len(tail)]
+            break
+    if len(head) < 2 or _known_region(head) or _area_token(head) or _pure_region_name(head):
+        return None
+    if head in GENERIC_NAME_WORDS or _hashtag_fragment(head) and head == tag:
+        return None
+    return _valid_name(tag)
 
 
 def _marker_places(text: str) -> Iterator[tuple[str | None, str | None, str | None]]:
@@ -2765,6 +2895,8 @@ def _marker_places(text: str) -> Iterator[tuple[str | None, str | None, str | No
         body = MENTION_PATTERN.sub(" ", body)
         body = _squash(body)
         # 줄에 붙은 `#상호`는 후보로만 쓴다(지역·업종 태그는 `_tag_candidate`가 거른다).
+        # 줄 전체가 태그 하나뿐이면 작성자가 상호를 그렇게 적은 자리라 그 태그를 쓴다.
+        tag_only_name = _whole_line_tag_name(body)
         tag_name = _first_tag_name(body)
         body = _squash(HASHTAG_PATTERN.sub(" ", body))
         # 따옴표로 감싼 이름: `📍'카페 할아버지공장' 성수`
@@ -2836,6 +2968,8 @@ def _marker_places(text: str) -> Iterator[tuple[str | None, str | None, str | No
             name = tag_name
         if not name:
             name = tail_name
+        if not name:
+            name = tag_only_name
         if name:
             yield name, region_hint, address_hint
         else:
@@ -4165,6 +4299,12 @@ def extract_place(
                 place_reference(str(official_place.get("place_url") or "")).get("canonical_place_key")
                 or provider_place_id
             )
+
+    # 영문으로만 적힌 이름은 캡션의 한글 표기로 바꾼다(`mijo`→`미조`, `CAP`→`캡`).
+    if platform == "instagram" and name and name != "이름 미확인":
+        alias = _korean_alias(name, place_text)
+        if alias:
+            name, name_source = alias, name_source or "marker"
 
     if name == "이름 미확인":
         seek_text = True
