@@ -3197,6 +3197,24 @@ def total_places() -> int:
 OUTBOUND_EVENT_TYPES = ("kakao_route", "naver_route", "tmap_route", "affiliate_booking")
 
 
+# 클릭 누적 UPSERT.
+#
+# `count = count + 1` 로 쓰면 **PostgreSQL 에서 500** 이 난다: `ON CONFLICT ... DO UPDATE`
+# 안에서는 기존 행과 `excluded` 가 동시에 보여 `count` 가 어느 쪽인지 모호하다
+# (`AmbiguousColumn: column reference "count" is ambiguous`). 운영은 PostgreSQL 이라
+# 길찾기 버튼을 누를 때마다 이 요청이 500 이었다(2026-12-13 실서버 E2E 로 발견).
+# 같은 파일의 다른 UPSERT(`used = ai_daily_usage.used + 1`)처럼 테이블 이름으로 한정한다.
+# SQLite 는 모호하지 않아 단위 테스트로는 안 잡히므로, `tests/test_outbound_postgres_sql.py` 가
+# 이 문장 모양을 지킨다.
+_OUTBOUND_UPSERT = """
+    INSERT INTO outbound_clicks (place_id, event_type, count, updated_at)
+    VALUES (?, ?, 1, ?)
+    ON CONFLICT (place_id, event_type) DO UPDATE SET
+        count = outbound_clicks.count + 1,
+        updated_at = excluded.updated_at
+    """
+
+
 def record_outbound(place_id: str, event_type: str) -> int:
     """장소·유형별 클릭을 1 늘리고 누적 수를 돌려준다. 장소가 없으면 `0`(호출부가 404)."""
     if event_type not in OUTBOUND_EVENT_TYPES:
@@ -3204,16 +3222,7 @@ def record_outbound(place_id: str, event_type: str) -> int:
     with get_conn() as conn:
         if conn.execute("SELECT 1 FROM places WHERE id = ?", (place_id,)).fetchone() is None:
             return 0
-        conn.execute(
-            """
-            INSERT INTO outbound_clicks (place_id, event_type, count, updated_at)
-            VALUES (?, ?, 1, ?)
-            ON CONFLICT(place_id, event_type) DO UPDATE SET
-                count = count + 1,
-                updated_at = excluded.updated_at
-            """,
-            (place_id, event_type, _now()),
-        )
+        conn.execute(_OUTBOUND_UPSERT, (place_id, event_type, _now()))
         row = conn.execute(
             "SELECT count FROM outbound_clicks WHERE place_id = ? AND event_type = ?",
             (place_id, event_type),
