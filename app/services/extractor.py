@@ -4578,6 +4578,12 @@ def extract_place(
         # 곳에서 집어왔다). 동네 안에서 찾은 결과는 그대로 쓴다.
         if hints and accuracy == "exact" and not address:
             center = geocode.district_coords(region) if region else None
+            if center is None:
+                # 지역이 아직 없을 때(해시태그만 있는 글)는 힌트가 가리키는 동네를 기준으로 본다.
+                for hint in hints:
+                    center = geocode.district_coords(hint)
+                    if center:
+                        break
             if center and _distance_km(lat, lng, center[0], center[1]) > 15.0:
                 lat, lng, accuracy = center[0], center[1], "approx"
 
