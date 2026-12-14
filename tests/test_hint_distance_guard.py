@@ -29,6 +29,17 @@ def test_far_coordinate_from_name_only_search_becomes_approx(monkeypatch):
     assert (round(draft["lat"], 4), round(draft["lng"], 4)) == (35.157, 129.056)
 
 
+def test_hashtag_only_post_uses_hint_center_for_the_guard(monkeypatch):
+    # `#땀땀서면`처럼 해시태그만 있고 지역이 없어도 힌트(`서면`) 중심으로 먼 좌표를 막는다.
+    monkeypatch.setattr(
+        extractor.geocode, "geocode", lambda name=None, region=None, address=None, allow_network=None: (37.5365, 127.0021, "exact")
+    )
+    draft = _extract(text="#땀땀서면")["draft"]
+    assert draft["name"] == "땀땀"
+    assert draft["coord_accuracy"] == "approx"
+    assert (round(draft["lat"], 2), round(draft["lng"], 2)) == (35.16, 129.06)
+
+
 def test_nearby_coordinate_from_name_search_is_kept(monkeypatch):
     # 동네 안에서 찾은 결과는 그대로 exact로 둔다(성수 0.1km).
     monkeypatch.setattr(

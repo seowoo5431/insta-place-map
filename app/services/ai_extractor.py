@@ -506,6 +506,28 @@ def _hint_matches(item: dict[str, Any], stems: list[str]) -> bool:
     return bool(candidate) and any(stem in candidate for stem in stems)
 
 
+def _sido_of(value: str | None) -> str | None:
+    """값이 가리키는 시·도(`울산 남구 삼산중로` → `울산`). 없으면 None.
+
+    `전남광주통합특별시` 주소는 `광주`로 본다(통합 표기라 `find_sido`가 `전남`을 뽑는다).
+    """
+    text = value or ""
+    if "전남광주" in text:
+        return "광주"
+    return geocode.find_sido(text)
+
+
+def _same_city(item: dict[str, Any], region_sido: str | None) -> bool:
+    """후보가 글의 시·도와 같은 동네인가(`삼산`이 울산인데 인천 삼산점을 집어오던 것).
+
+    주소가 없거나 시·도를 못 읽으면 막지 않는다(기존 동작 유지).
+    """
+    if not region_sido:
+        return True
+    item_sido = _sido_of(str(item.get("road_address") or item.get("address") or ""))
+    return item_sido is None or item_sido == region_sido
+
+
 def _match_score(name: str, candidate: str, *, hinted: bool = False) -> float:
     """상호 유사도. 힌트가 붙은 후보는 브랜드로 시작하면 같은 가게로 본다.
 
@@ -539,6 +561,7 @@ def match_place(
     후보가 하나도 없으면 `None`을 돌려 이름을 바꾸지 않는다.
     """
     stems = hint_stems(hints)
+    region_sido = _sido_of(region) if stems else None
     if not name and stems:
         return None
     if not name and not region:
@@ -574,6 +597,7 @@ def match_place(
             and item.get("precision") == "exact"
             and (accept is None or accept(item))
             and (not stems or _hint_matches(item, stems))
+            and _same_city(item, region_sido)
         ]
         if not items:
             continue
