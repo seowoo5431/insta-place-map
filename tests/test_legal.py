@@ -57,6 +57,16 @@ def test_privacy_policy_has_required_app_store_content(client):
     # 계정·데이터 즉시 삭제 경로
     assert "DELETE /api/auth/me" in body
     assert "공유 링크" in body and "함께 삭제" in body
+    # 사진(앨범)은 실제로 서버에 저장된다 — '수집하지 않는다'라고 쓰지 않는다.
+    assert "앨범(사진첩)" in body and "장소 사진으로 서버에 저장" in body
+    assert "사진·카메라" not in body  # 2026-12-14: 옛 모순 문구 제거
+    # 광고는 AdMob 으로 게재하고, 맞춤 광고 추적은 하지 않는다.
+    assert "광고 식별자" in body
+    assert "맞춤 광고를 위한 추적" in body
+    # 위치는 앱을 쓰는 동안('사용 중')에만 — 옛 '근처 알림/항상 허용'은 없다.
+    assert "'사용 중'" in body
+    assert "근처 알림" not in body
+    assert "지오펜스" not in body
     # 문의처
     assert legal.CONTACT_EMAIL in body
     # 시행일
@@ -87,7 +97,12 @@ def test_support_page_has_how_to_faq_and_account_deletion(client):
     body = client.get("/support").text
     assert "이렇게 써요" in body
     assert "자주 묻는 질문" in body
-    assert "근처 알림이 오지 않아요" in body
+    # 실제 기능(지도·폴더·공동 폴더·맛집 동선·파티·사진)만 쓴다 — 뺀 기능은 쓰지 않는다.
+    assert "동선과 파티" in body
+    assert "앨범" in body
+    assert "기분으로 고르기" not in body
+    assert "근처 알림이 오지 않아요" not in body
+    assert "위치 권한을 '사용 중'만 허용해도 되나요" in body
     # 사진·메뉴 출처는 네이버 플레이스다(2026-12-13 — 헤이유미 폴백 제거).
     assert 'href="https://m.place.naver.com/">네이버 플레이스</a>' in body
     assert "계정 삭제" in body and "DELETE /api/auth/me" in body
