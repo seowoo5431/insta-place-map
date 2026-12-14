@@ -23,6 +23,15 @@ export interface RestoreSessionOptions {
   isCurrent?: () => boolean;
   /** `/api/auth/me` 확인의 최대 대기 시간. 기본 8초. */
   verificationTimeoutMs?: number;
+  /**
+   * 저장본을 읽자마자(서버 확인 **전**) 한 번 부른다 — 2026-12-14.
+   *
+   * 실서버 실측에서 `/api/auth/me` 한 번이 0.5초라, 앱을 켤 때마다 그만큼 흰 화면에서
+   * 기다렸다(그 뒤에 지도 목록을 또 0.7초). 저장본의 토큰이 아직 살아 있으면 지도를 먼저
+   * 그려 주고, 확인 결과는 뒤이어 도착해 상태를 바로잡는다(401이면 그때 로그인 화면).
+   * 만료가 1분 안쪽인 토큰은 부르지 않는다(곧 끊길 로그인으로 지도를 그리지 않게).
+   */
+  onStoredSession?: (session: StoredSession) => void;
 }
 
 /** 앱 시작 시 세션 복원 결과. */
@@ -100,6 +109,18 @@ export async function restoreSession(
   if (!session) {
     api.setAccessToken(null);
     return { status: 'anonymous', session: null, me: null, cleared: false, offline: false, message: null, cancelled: false, timedOut: false };
+  }
+
+  // 저장본이 아직 살아 있으면 서버 확인을 기다리지 않고 알린다(지도를 먼저 그린다).
+  const expiresAt = session.expires_at;
+  const stillFresh = expiresAt === null || expiresAt - Date.now() > 60_000;
+  if (stillFresh && options.onStoredSession) {
+    api.setAccessToken(session.access_token);
+    try {
+      options.onStoredSession(session);
+    } catch {
+      // 화면 쪽 콜백이 실패해도 복원은 그대로 이어간다.
+    }
   }
 
   api.setAccessToken(session.access_token);
