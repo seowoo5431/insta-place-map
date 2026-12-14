@@ -113,6 +113,8 @@ export interface HomeScreenProps {
   onOpenFolders: () => void;
   /** 이 목록(폴더·지도 목록)의 장소들로 동선 화면을 연다(2026-12-15). */
   onOpenRoute: (places: Place[], title: string) => void;
+  /** 파티 목록을 연다(2026-12-14) — 시트 머리말 `동선` 옆의 `파티` 버튼. */
+  onOpenParty: () => void;
   onOpenPlaceFolders: (place: Place) => void;
   focusPlaceId?: string | null;
   focusPlace?: Place | null;
@@ -166,6 +168,7 @@ function HomeScreenView({
   onShareMap,
   onOpenFolders,
   onOpenRoute,
+  onOpenParty,
   onOpenPlaceFolders,
   focusPlaceId = null,
   focusPlace = null,
@@ -1756,20 +1759,39 @@ function HomeScreenView({
             subtitle={minimal ? null : sheetSubtitle}
             moreOpen={sheetMenuOpen}
             moreLabel={sheetMenuOpen ? '목록 메뉴 닫기' : '정렬·폴더·주변 열기'}
-            action={!showMapSearch && places.length >= 2 ? (
-              <PressableScale
-                accessibilityRole="button"
-                accessibilityLabel={`${mapFolder?.title ?? '지금 목록'} ${places.length}곳으로 동선 짜기`}
-                onPress={() => {
-                  hapticLight('tap');
-                  onOpenRoute(places, mapFolder?.title ?? '담은 곳');
-                }}
-                hitSlop={6}
-                style={styles.routePill}
-              >
-                <Ionicons name="navigate-circle-outline" size={15} color={colors.onPrimary} />
-                <Text kind="tight" style={styles.routePillText}>동선</Text>
-              </PressableScale>
+            action={!showMapSearch ? (
+              // 2026-12-14: 쏙핀과 다른 축 — `파티`(같이 고르기)·`동선`(순서 짜기)을 제목 옆에 나란히.
+              // 채움은 동선 하나만 쓰고, 파티는 흰 알약+헤어라인으로 무게를 낮춘다(터치 44px).
+              <View style={styles.headActions}>
+                <PressableScale
+                  accessibilityRole="button"
+                  accessibilityLabel="파티 — 함께 맛집 고르기"
+                  onPress={() => {
+                    hapticLight('tap');
+                    onOpenParty();
+                  }}
+                  hitSlop={8}
+                  style={styles.partyPill}
+                >
+                  <Ionicons name="people-outline" size={14} color={colors.ink} />
+                  <Text kind="tight" style={styles.partyPillText}>파티</Text>
+                </PressableScale>
+                {places.length >= 2 ? (
+                  <PressableScale
+                    accessibilityRole="button"
+                    accessibilityLabel={`${mapFolder?.title ?? '지금 목록'} ${places.length}곳으로 동선 짜기`}
+                    onPress={() => {
+                      hapticLight('tap');
+                      onOpenRoute(places, mapFolder?.title ?? '담은 곳');
+                    }}
+                    hitSlop={6}
+                    style={styles.routePill}
+                  >
+                    <Ionicons name="navigate-circle-outline" size={15} color={colors.onPrimary} />
+                    <Text kind="tight" style={styles.routePillText}>동선</Text>
+                  </PressableScale>
+                ) : null}
+              </View>
             ) : undefined}
             onMore={showMapSearch || minimal ? undefined : () => { hapticLight('select'); setSheetMenuOpen((open) => !open); }}
             onClose={showMapSearch ? exitMapSearch : () => changeSheet('min')}
@@ -2692,7 +2714,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     borderColor: colors.line,
   },
   sheetActionText: { ...typography.micro, color: colors.inkSoft, fontWeight: '600' },
-  // 동선 진입 알약: 시트 머리말 오른쪽(제목 옆). 늘 보이되 작고 진한 한 색만 쓴다.
+  // 동선·파티 진입 알약: 시트 머리말 오른쪽(제목 옆). 늘 보이되 작고 진한 한 색만 쓴다.
+  headActions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   routePill: {
     height: 30,
     flexDirection: 'row',
@@ -2703,6 +2726,19 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.primary,
   },
   routePillText: { ...typography.micro, color: colors.onPrimary, fontWeight: '700' },
+  // 파티: 흰 알약 + 헤어라인(동선보다 한 단계 낮은 무게) — 둘이 나란히 있어도 시끄럽지 않다.
+  partyPill: {
+    height: 30,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 9,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.lineStrong,
+  },
+  partyPillText: { ...typography.micro, color: colors.ink, fontWeight: '700' },
   mapUtility: { minHeight: touchSize, flexDirection: 'row', alignItems: 'center', gap: spacing.xs, maxWidth: 120, paddingHorizontal: spacing.xs },
   searchSectionTitle: { ...typography.subtitle, color: colors.ink, marginTop: spacing.sm },
   // 결과를 기다리는 동안 스피너만 두면 화면이 빈 것처럼 보인다(2026-12-12 제보).

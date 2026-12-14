@@ -36,6 +36,8 @@ import { HomeScreen } from './src/screens/HomeScreen';
 import { LoginScreen } from './src/screens/LoginScreen';
 import { PlaceDetailScreen } from './src/screens/PlaceDetailScreen';
 import { RouteScreen } from './src/screens/RouteScreen';
+import { PartyListScreen } from './src/screens/PartyListScreen';
+import { PartyRoomScreen } from './src/screens/PartyRoomScreen';
 import { Snackbar, type SnackbarTone } from './src/components/Snackbar';
 import { AppDialog } from './src/components/AppDialog';
 import { registerToastHandler, showToast } from './src/services/appFeedback';
@@ -56,7 +58,7 @@ import { AD_FREE_PRICE_LABEL, AD_FREE_PRODUCT_ID, isStorePurchaseAvailable, purc
 import { watchRewardedForQuota } from './src/services/aiQuota';
 import { initializeAds, isAdsAvailable, showRewardedAd } from './src/services/adsNative';
 import { clearPendingAdFreePurchase, finalizeAdFreePurchase, initializeIap, reconcilePendingAdFreePurchase, restoreAdFreeReceipt, setAdFreeAccountTokenSource, setLateAdFreePurchaseHandler, warmAdFreeAccountToken } from './src/services/iap';
-import { parseCollectionDeepLink, parseFolderDeepLink, parseInviteDeepLink, parsePlaceDeepLink, parseSharedPlaceDeepLink } from './src/utils/deepLink';
+import { parseCollectionDeepLink, parseFolderDeepLink, parseInviteDeepLink, parsePartyDeepLink, parsePlaceDeepLink, parseSharedPlaceDeepLink } from './src/utils/deepLink';
 import { peekPendingShares, removePendingShares, type PendingShare } from './src/services/shareQueue';
 import { itemsWithFolder, itemsWithoutFolder, promoteGuestShares, resolvePendingFolder, splitPendingShares } from './src/services/pendingShareQueue';
 import { clearPlaceCache } from './src/services/placeCache';
@@ -175,6 +177,11 @@ function Root() {
   const [foldersOpen, setFoldersOpen] = useState(false);
   // 동선(2026-12-15): 지도·폴더에서 넘긴 장소들로 짜는 화면. 탭 위를 덮는 전체 화면이다.
   const [routeOpen, setRouteOpen] = useState<{ title: string; places: Place[] } | null>(null);
+  // 파티(2026-12-14): 목록 → 방. 딥링크(pinmap://party/{code})로 오면 방부터 열고 뒤로 가면 목록.
+  const [partyListOpen, setPartyListOpen] = useState(false);
+  const [partyCode, setPartyCode] = useState<string | null>(null);
+  // 나가기·담기·투표 뒤 목록 카드의 명수·곳 수를 다시 읽게 하는 신호.
+  const [partyRefresh, setPartyRefresh] = useState(0);
   const [folderPlace, setFolderPlace] = useState<Place | null>(null);
   const [sharedFolderCode, setSharedFolderCode] = useState<string | null>(null);
   const [sharedSlug, setSharedSlug] = useState<string | null>(null);
@@ -442,6 +449,8 @@ function Root() {
         setSavedFolderOpen(false);
         setSavedTabVisited(false);
         setAnalysisInboxOpen(false);
+        setPartyListOpen(false);
+        setPartyCode(null);
         setAdFree(false);
         // 만료·삭제로 세션이 끊긴 경우에도 이전 계정의 사진이 캐시에 남지 않게 한다.
         void clearPhotoCaches();
@@ -551,6 +560,9 @@ function Root() {
     setSharedSlug(null);
     setSharedFolderCode(null);
     setFoldersOpen(false);
+    setPartyListOpen(false);
+    setPartyCode(null);
+    setRouteOpen(null);
     setTab('home');
     setAuthNotice(notice);
     setAuth({ status: 'anonymous' });
@@ -942,9 +954,25 @@ function Root() {
         openPlaceById(placeLink.placeId);
         return;
       }
-      // 뺀 기능(파티·추천코드)의 초대 링크: 앱이 조용히 홈만 열지 않게 한 줄로 알린다.
+      // 파티 초대 링크(`pinmap://party/{code}`, `…/party/{code}`): 그 파티 방을 바로 연다(2026-12-14).
+      // 참여하지 않은 사람이면 방이 미리보기로 뜨고, 아래 `파티 참여하기` 한 번으로 들어간다.
+      const partyLink = parsePartyDeepLink(url);
+      if (partyLink) {
+        setSelected(null);
+        setShareMapOpen(false);
+        setSharedSlug(null);
+        setSharedFolderCode(null);
+        setSharedPlaceSlug(null);
+        setFoldersOpen(false);
+        setRouteOpen(null);
+        setPartyListOpen(true);
+        setPartyCode(partyLink.code);
+        setTab('home');
+        return;
+      }
+      // 예전 추천코드 초대만 담긴 링크: 앱이 조용히 홈만 열지 않게 한 줄로 알린다.
       if (parseInviteDeepLink(url)) {
-        showSnackbarRef.current('이 초대 링크는 더 이상 쓸 수 없어요. 링크로 장소를 담는 기능만 남겼어요.', { tone: 'info' });
+        showSnackbarRef.current('추천코드 초대는 지금 쓰지 않아요.', { tone: 'info' });
         return;
       }
       const parsed = parseCollectionDeepLink(url);
@@ -1199,6 +1227,32 @@ function Root() {
     setRouteOpen({ title, places });
   }, []);
   const handleCloseRoute = useCallback(() => setRouteOpen(null), []);
+  // 파티(2026-12-14): 지도 시트 `파티` → 목록 → 방. 방에서 동선을 열면 방은 뒤에 남아 있다.
+  const handleOpenParty = useCallback(() => {
+    setPartyListOpen(true);
+    setPartyCode(null);
+  }, []);
+  const handleOpenPartyRoom = useCallback((code: string) => {
+    setPartyListOpen(true);
+    setPartyCode(code);
+  }, []);
+  const handleClosePartyRoom = useCallback(() => {
+    setPartyCode(null);
+    setPartyRefresh((value) => value + 1);
+  }, []);
+  const handleClosePartyList = useCallback(() => {
+    setPartyListOpen(false);
+    setPartyCode(null);
+    setPartyRefresh((value) => value + 1);
+  }, []);
+  const handlePartyGone = useCallback(() => {
+    // 나가거나 지웠다: 목록 카드의 명수·곳 수를 다시 읽는다.
+    setPartyCode(null);
+    setPartyRefresh((value) => value + 1);
+  }, []);
+  const handlePartyNotice = useCallback((message: string, tone: SnackbarTone = 'info') => {
+    showSnackbar(message, { tone });
+  }, [showSnackbar]);
   const { refreshResults } = share;
   const handleOpenAnalysis = useCallback(() => {
     setAnalysisInboxOpen(true);
@@ -1292,6 +1346,8 @@ function Root() {
     !sharedPlaceSlug &&
     !sharedFolderCode &&
     !routeOpen &&
+    !partyListOpen &&
+    !partyCode &&
     !foldersOpen;
 
   const placeDetail = selected ? (
@@ -1331,6 +1387,7 @@ function Root() {
       onShareMap={handleShareMap}
       onOpenFolders={handleOpenFolders}
       onOpenRoute={handleOpenRoute}
+      onOpenParty={handleOpenParty}
       onOpenPlaceFolders={setFolderPlace}
       focusPlaceId={inSaved ? null : mapFocusId}
       focusPlace={inSaved ? null : mapFocusPlace}
@@ -1380,6 +1437,33 @@ function Root() {
               title={routeOpen.title}
               places={routeOpen.places}
               onClose={handleCloseRoute}
+            />
+          </ScreenEnter>
+        </EdgeSwipeBack>
+      ) : partyCode ? (
+        <EdgeSwipeBack onBack={handleClosePartyRoom}>
+          <ScreenEnter variant="push" replayKey={`party:${partyCode}`}>
+            <PartyRoomScreen
+              key={partyCode}
+              api={api}
+              code={partyCode}
+              myPlaces={basePlaces.places}
+              onClose={handleClosePartyRoom}
+              onOpenRoute={handleOpenRoute}
+              onNotice={handlePartyNotice}
+              onGone={handlePartyGone}
+            />
+          </ScreenEnter>
+        </EdgeSwipeBack>
+      ) : partyListOpen ? (
+        <EdgeSwipeBack onBack={handleClosePartyList}>
+          <ScreenEnter variant="push">
+            <PartyListScreen
+              api={api}
+              refreshKey={partyRefresh}
+              onClose={handleClosePartyList}
+              onOpenRoom={handleOpenPartyRoom}
+              onNotice={handlePartyNotice}
             />
           </ScreenEnter>
         </EdgeSwipeBack>
@@ -1641,7 +1725,8 @@ function Root() {
           tone={snackbar.tone}
           // 탭 바가 보일 때는 그 위로 띄운다. 예전에는 bottom:0 이라 스낵바가
           // 탭 바·‘담기’ 버튼을 덮어 2.6~5초 동안 눌리지 않았다.
-          bottomOffset={showTabs ? 51 + spacing.md + (ADMOB_ENABLED && !adFree ? 96 : 0) : 0}
+          // 파티 화면은 하단 고정 버튼(담기·동선) 위로 띄운다.
+          bottomOffset={showTabs ? 51 + spacing.md + (ADMOB_ENABLED && !adFree ? 96 : 0) : partyCode || partyListOpen ? 76 : 0}
           actionLabel={snackbar.actionLabel ?? null}
           onAction={snackbar.actionLabel && snackbar.onAction ? () => {
             const action = snackbar.onAction;
