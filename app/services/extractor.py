@@ -17,6 +17,7 @@ from __future__ import annotations
 import difflib
 import html
 import json
+import math
 import re
 from collections.abc import Callable, Iterator
 from typing import Any
@@ -3700,6 +3701,16 @@ def _broad_region(region: str | None) -> bool:
     return not region or region in BROAD_REGION_NAMES or region.endswith("시")
 
 
+def _distance_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
+    """두 좌표 사이 거리(km). 힌트 동네와 동떨어진 좌표를 걸러 낼 때만 쓴다."""
+    radius = 6371.0
+    phi1, phi2 = math.radians(lat1), math.radians(lat2)
+    dphi = math.radians(lat2 - lat1)
+    dlambda = math.radians(lng2 - lng1)
+    a = math.sin(dphi / 2) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(dlambda / 2) ** 2
+    return 2 * radius * math.asin(math.sqrt(a))
+
+
 _MULTI_PLACE_HEADLINE = re.compile(
     r"TOP\s*\d+|\d{1,2}\s*(?:곳|군데)|모음|모아\s*봤|모아\s*놓|총정리|리스트|BEST\s*\d*", re.I
 )
@@ -4562,6 +4573,13 @@ def extract_place(
     if lat is None:
         lat, lng, accuracy = geocode.geocode(name, region, address, allow_network=allow_network)
         coord_source = "geocode"
+        # 지점 힌트가 있는데 힌트를 담은 후보를 못 찾았다면, 이름만으로 찾은 **다른 동네**의
+        # 가게를 '정확'으로 붙이지 않는다(`#땀땀서면`이 서울의 같은 이름 가게를 322km 떨어진
+        # 곳에서 집어왔다). 동네 안에서 찾은 결과는 그대로 쓴다.
+        if hints and accuracy == "exact" and not address:
+            center = geocode.district_coords(region) if region else None
+            if center and _distance_km(lat, lng, center[0], center[1]) > 15.0:
+                lat, lng, accuracy = center[0], center[1], "approx"
 
     # --- 장소 키: 지도 링크의 id를 저장해 랭킹 집계(#3)와 이어진다 ---
     provider_place_id = reference.get("canonical_place_key")
