@@ -223,6 +223,9 @@ def test_hint_stems_compare_branch_and_area_words():
     # 지점 번호는 통째로만 본다(`2호`로 줄이면 `12호점`과 섞인다).
     assert ai_extractor.hint_stems(["2호점"]) == ["2호점"]
     assert ai_extractor.hint_stems(None) == []
+    # 상권을 뜻하는 `지구`도 떼어 본다(`상무지구` → `상무` — 스타벅스 상무역점·광주상무DT점).
+    assert ai_extractor.hint_stems(["상무지구"]) == ["상무지구", "상무"]
+    assert ai_extractor.hint_stems(["수완지구"]) == ["수완지구", "수완"]
 
 
 # --------------------------------------------------------------------------- #

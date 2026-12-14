@@ -476,7 +476,8 @@ def hint_stems(hints: Iterable[str] | None) -> list[str]:
     """지점 힌트(`대전역`·`대전역점`·`2호점`·`성수동`)를 후보 이름과 견줄 조각으로 바꾼다.
 
     `대전역점`은 `대전역`도 함께 본다(지도 이름이 `성심당 대전역점`이어도, `대전역`만
-    담아도 같은 지점이다). 동네 이름의 `동`·`읍`·`면` 꼬리도 떼어 본다.
+    담아도 같은 지점이다). 동네 이름의 `동`·`읍`·`면` 꼬리와 상권을 뜻하는 `지구`
+    (`상무지구`→`상무`)도 떼어 본다.
     """
     stems: list[str] = []
     for hint in hints or []:
@@ -490,7 +491,7 @@ def hint_stems(hints: Iterable[str] | None) -> list[str]:
             branch_stem = ""
         if len(branch_stem) >= 2 and branch_stem != text:
             variants.append(branch_stem)
-        area_stem = re.sub(r"(?:동|읍|면|리)$", "", text)
+        area_stem = re.sub(r"(?:동|읍|면|리|지구)$", "", text)
         if len(area_stem) >= 2 and area_stem != text:
             variants.append(area_stem)
         for variant in variants:
