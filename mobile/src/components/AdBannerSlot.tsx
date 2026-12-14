@@ -17,8 +17,11 @@ export interface AdBannerSlotProps {
   ready?: boolean;
   /** 광고 제거를 구매한 계정이면 슬롯 자체를 그리지 않는다. */
   adFree: boolean;
-  /** '✨ 평생 광고 제거' 구매 시트를 연다. */
-  onUpgrade: () => void;
+  /**
+   * '✨ 평생 광고 제거' 구매 시트를 연다.
+   * 없으면(무료 출시 빌드·상품 미승인) '광고 제거' 입구와 가격을 **그리지 않는다**.
+   */
+  onUpgrade?: () => void;
 }
 
 /**
@@ -27,7 +30,8 @@ export interface AdBannerSlotProps {
  * - `adFree`면 아무 것도 그리지 않는다(결제 직후 바로 사라진다).
  * - `enabled`면 AdMob 배너가 들어갈 자리를 `광고` 배지와 함께 둔다.
  *   (SDK를 붙이기 전에는 안내 문구만 있는 자리로 두어 화면이 흔들리지 않게 한다.)
- * - 기본값(`enabled=false`)에서는 광고 대신 조용한 클린 모드 안내와 구매 버튼만 보여 준다.
+ * - 기본값(`enabled=false`)에서는 광고 대신 조용한 클린 모드 안내를 보여 준다.
+ * - `onUpgrade`가 없으면(무료 출시 빌드·상품 미승인) '광고 제거' 입구를 그리지 않는다.
  */
 export function AdBannerSlot({ enabled, ready = false, adFree, onUpgrade }: AdBannerSlotProps) {
   const colors = useThemeColors();
@@ -41,9 +45,11 @@ export function AdBannerSlot({ enabled, ready = false, adFree, onUpgrade }: AdBa
       <View style={styles.adSlot} accessibilityLabel="광고">
         <View style={styles.adMetaRow}>
           <Text style={styles.adBadge}>광고</Text>
-          <PressableScale accessibilityRole="button" onPress={onUpgrade} style={styles.adUpgrade}>
-            <Text style={styles.adUpgradeText}>광고 제거</Text>
-          </PressableScale>
+          {onUpgrade ? (
+            <PressableScale accessibilityRole="button" onPress={onUpgrade} style={styles.adUpgrade}>
+              <Text style={styles.adUpgradeText}>광고 제거</Text>
+            </PressableScale>
+          ) : null}
         </View>
         {/* 자리만 미리 차지해 화면이 흔들리지 않게 한다. ‘광고 영역’ 같은 빈 상자 문구는 두지 않는다. */}
         <View style={styles.adPlaceholder} accessible={false} />
@@ -58,11 +64,13 @@ export function AdBannerSlot({ enabled, ready = false, adFree, onUpgrade }: AdBa
         <Text style={styles.cleanTitle}>광고 없는 클린 모드</Text>
         <Text style={styles.cleanBody}>지금은 광고를 보여 주지 않아요</Text>
       </View>
-      <PressableScale accessibilityRole="button" onPress={onUpgrade} style={styles.cleanButton}>
-        <Text style={styles.cleanButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
-          평생 광고 제거 {AD_FREE_PRICE_LABEL}
-        </Text>
-      </PressableScale>
+      {onUpgrade ? (
+        <PressableScale accessibilityRole="button" onPress={onUpgrade} style={styles.cleanButton}>
+          <Text style={styles.cleanButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+            평생 광고 제거 {AD_FREE_PRICE_LABEL}
+          </Text>
+        </PressableScale>
+      ) : null}
     </View>
   );
 }

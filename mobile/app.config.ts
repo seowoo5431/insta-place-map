@@ -59,6 +59,11 @@ const easProjectIdFromEnv = process.env.EAS_PROJECT_ID?.trim() || undefined;
 // OTA 는 기본 켜짐. 심사 대응용으로 잠시 끄려면 PINMAP_UPDATES_DISABLED=true 로 빌드한다.
 const updatesEnabled = !reviewBuild && process.env.PINMAP_UPDATES_DISABLED !== 'true';
 
+// '광고 제거(4,900원)' 유료 판매 노출. 무료 출시 빌드에서는 **꺼진 것이 기본**이다.
+// (사업자등록증 미제출로 유료 결제가 막혀 있어, 구매 버튼이 죽은 버튼으로 보이면 App Store 리젝 사유다.)
+// 켜려면 PINMAP_AD_FREE_SALE=on 으로 빌드한다.
+const AD_FREE_SALE_ENABLED = ['on', 'true', '1'].includes((envText('PINMAP_AD_FREE_SALE') ?? '').toLowerCase());
+
 // --------------------------------------------------------------------------- #
 // 소셜 로그인(카카오·네이버·구글) — 앱에 들어가는 **공개** 클라이언트 id 만 쓴다.
 // 시크릿(카카오 Client Secret, 네이버 Client Secret)은 서버 env 에만 둔다.
@@ -318,6 +323,10 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     // 광고 슬롯(issue #13): 2026-12-06 서우 님 결정으로 **켜진 것이 기본**이다.
     // ('광고 제거' 4,900원 인앱결제가 실제 광고와 맞물리게) 끄려면 PINMAP_ADMOB_ENABLED=false 로 빌드한다.
     admobEnabled: process.env.PINMAP_ADMOB_ENABLED !== 'false',
+    // '광고 제거' 유료 판매(4,900원): 2026-12-14 **무료 출시** 빌드에서는 꺼진 것이 기본이다.
+    // (사업자등록증 미제출로 유료 결제가 막혀 있고, 작동하지 않는 구매 버튼은 App Store 리젝 사유다.)
+    // 유료 앱 계약·상품 승인이 끝나면 PINMAP_AD_FREE_SALE=on 으로 빌드해 켠다.
+    adFreeSaleEnabled: AD_FREE_SALE_ENABLED,
     // 광고 단위 ID(공개 값). 비어 있으면 앱이 Google 테스트 ID 로 폴백한다.
     admob: {
       appIdIos: admobIosAppId,

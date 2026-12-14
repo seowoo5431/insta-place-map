@@ -8,8 +8,11 @@ import type { ThemeColors } from '../theme/dark';
 import { PressableScale } from './PressableScale';
 
 export interface AdMobBannerProps {
-  /** `광고 제거` 구매 시트를 연다. */
-  onUpgrade: () => void;
+  /**
+   * `광고 제거` 구매 시트를 연다.
+   * 없으면(무료 출시 빌드·상품 미승인) '광고 제거' 글자를 아예 그리지 않는다.
+   */
+  onUpgrade?: () => void;
 }
 
 /**
@@ -34,11 +37,13 @@ export function AdMobBanner({ onUpgrade }: AdMobBannerProps) {
   if (!ads || failed || !canRequestAds()) {
     return (
       <View style={styles.bar}>
-        <View style={[styles.metaRow, styles.metaRowEnd]}>
-          <PressableScale accessibilityRole="button" onPress={onUpgrade} style={styles.upgrade}>
-            <Text style={styles.upgradeText}>광고 제거</Text>
-          </PressableScale>
-        </View>
+        {onUpgrade ? (
+          <View style={[styles.metaRow, styles.metaRowEnd]}>
+            <PressableScale accessibilityRole="button" onPress={onUpgrade} style={styles.upgrade}>
+              <Text style={styles.upgradeText}>광고 제거</Text>
+            </PressableScale>
+          </View>
+        ) : null}
       </View>
     );
   }
@@ -47,9 +52,11 @@ export function AdMobBanner({ onUpgrade }: AdMobBannerProps) {
     <View style={styles.bar} accessibilityLabel="광고">
       <View style={styles.metaRow}>
         <Text style={styles.badge}>광고</Text>
-        <PressableScale accessibilityRole="button" onPress={onUpgrade} style={styles.upgrade}>
-          <Text style={styles.upgradeText}>광고 제거</Text>
-        </PressableScale>
+        {onUpgrade ? (
+          <PressableScale accessibilityRole="button" onPress={onUpgrade} style={styles.upgrade}>
+            <Text style={styles.upgradeText}>광고 제거</Text>
+          </PressableScale>
+        ) : null}
       </View>
       <View style={styles.bannerWrap}>
         <BannerAd

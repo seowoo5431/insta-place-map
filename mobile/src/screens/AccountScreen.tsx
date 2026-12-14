@@ -30,6 +30,7 @@ import { opacity, radius, shadow, spacing, touchSize, typography } from '../them
 import { useTheme, useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { THEME_MODE_OPTIONS } from '../services/themePreference';
+import { adFreeRowState } from '../services/adFreeSale';
 
 export interface AccountScreenProps {
   visible: boolean;
@@ -40,6 +41,11 @@ export interface AccountScreenProps {
   adFree: boolean;
   /** 광고 제거 가격 문구(`4,900원`). */
   priceLabel: string;
+  /**
+   * '광고 제거' 유료 판매를 화면에 그려도 되는지(무료 출시 빌드에서는 false).
+   * false 면 구매 줄·가격·구매 복원을 아예 그리지 않는다(App Store 는 작동하지 않는 구매 버튼을 리젝한다).
+   */
+  adFreeSaleVisible?: boolean;
   onClose: () => void;
   onOpenAdFree: () => void;
   /** 새 기기에서 이미 산 광고 제거를 복원한다(성공 `null`, 실패 메시지). */
@@ -72,6 +78,7 @@ export function AccountScreen({
   user,
   adFree,
   priceLabel,
+  adFreeSaleVisible = false,
   onClose,
   onOpenAdFree,
   onRestorePurchases,
@@ -134,6 +141,8 @@ export function AccountScreen({
   const stats: PlaceStats | null = me?.stats ?? null;
   const stampProgress = stats?.total ? Math.min(100, Math.round(100 * stats.visited / stats.total)) : 0;
   const isAdFree = Boolean(currentUser?.ad_free ?? adFree);
+  // '광고 제거' 줄의 상태 — 판매 중이 아니면 산 계정에게만 '적용됨'을 조용히 보여 준다.
+  const adFreeRow = adFreeRowState(adFreeSaleVisible, isAdFree);
   // AI 분석 무료 한도(me.ai_quota). 광고 제거 계정은 '무제한'.
   const quota = me?.ai_quota ?? null;
   const [restoring, setRestoring] = useState(false);
@@ -386,22 +395,27 @@ export function AccountScreen({
             <View style={styles.groupWrap}>
               <Text style={styles.groupTitle}>앱</Text>
               <View style={styles.group}>
+                {/* 판매 중이 아니면 '광고 제거' 구매 줄과 복원을 아예 그리지 않는다(무료 출시 빌드). */}
                 <SettingsRow
                   icon="sparkles-outline"
                   title="AI 분석 무료"
                   value={quotaText ?? '하루 5회'}
-                  chevron
-                  onPress={onOpenAdFree}
+                  chevron={adFreeSaleVisible}
+                  onPress={adFreeSaleVisible ? onOpenAdFree : undefined}
                 />
-                <View style={styles.separator} />
-                <SettingsRow
-                  icon={isAdFree ? 'sparkles' : 'sparkles-outline'}
-                  title="광고 제거"
-                  value={isAdFree ? '적용됨 · 평생' : `${priceLabel} · 한 번 결제`}
-                  chevron
-                  onPress={onOpenAdFree}
-                />
-                {onRestorePurchases && !isAdFree ? (
+                {adFreeRow !== 'hidden' ? (
+                  <>
+                    <View style={styles.separator} />
+                    <SettingsRow
+                      icon={isAdFree ? 'sparkles' : 'sparkles-outline'}
+                      title="광고 제거"
+                      value={isAdFree ? '적용됨 · 평생' : `${priceLabel} · 한 번 결제`}
+                      chevron={adFreeRow === 'buy'}
+                      onPress={adFreeRow === 'buy' ? onOpenAdFree : undefined}
+                    />
+                  </>
+                ) : null}
+                {onRestorePurchases && adFreeRow === 'buy' ? (
                   <>
                     <View style={styles.separator} />
                     <SettingsRow
@@ -415,7 +429,9 @@ export function AccountScreen({
                 ) : null}
               </View>
               <Text style={styles.groupFootnote}>
-                AI 분석은 하루 5회까지 무료예요. 광고를 보면 +5회, 광고 제거를 사면 무제한이에요. 지도 링크·직접 검색은 무제한이에요.
+                {adFreeSaleVisible
+                  ? 'AI 분석은 하루 5회까지 무료예요. 광고를 보면 +5회, 광고 제거를 사면 무제한이에요. 지도 링크·직접 검색은 무제한이에요.'
+                  : 'AI 분석은 하루 5회까지 무료예요. 광고를 보면 +5회 더 쓸 수 있어요. 지도 링크·직접 검색은 무제한이에요.'}
               </Text>
               {restoreNotice ? <Text style={styles.groupNotice}>{restoreNotice}</Text> : null}
             </View>
@@ -485,7 +501,8 @@ function SettingsRow({
   icon?: keyof typeof Ionicons.glyphMap;
   title: string;
   value?: string;
-  onPress: () => void;
+  /** 없으면 누를 수 없는 정보 줄로 그린다(예: 판매를 잠시 닫은 뒤의 '적용됨' 상태). */
+  onPress?: () => void;
   chevron?: boolean;
   actionIcon?: keyof typeof Ionicons.glyphMap;
   danger?: boolean;
@@ -494,15 +511,8 @@ function SettingsRow({
 }) {
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
-  return (
-    <PressableScale
-      accessibilityRole="button"
-      accessibilityLabel={value ? `${title} ${value}` : title}
-      accessibilityState={{ disabled, busy }}
-      disabled={disabled}
-      onPress={onPress}
-      style={[styles.row, disabled ? styles.inactive : null]}
-    >
+  const content = (
+    <>
       {icon ? <Ionicons name={icon} size={18} color={danger ? colors.danger : colors.inkSoft} /> : null}
       <Text style={[styles.rowTitle, danger ? styles.rowTitleDanger : null]} numberOfLines={1}>
         {title}
@@ -519,6 +529,26 @@ function SettingsRow({
       ) : chevron ? (
         <Ionicons name="chevron-forward" size={16} color={colors.inkFaint} />
       ) : null}
+    </>
+  );
+  // 누를 일이 없는 줄(판매 중지 상태의 '적용됨')은 버튼이 아니라 글자 줄로만 그린다.
+  if (!onPress) {
+    return (
+      <View style={styles.row} accessible accessibilityLabel={value ? `${title} ${value}` : title}>
+        {content}
+      </View>
+    );
+  }
+  return (
+    <PressableScale
+      accessibilityRole="button"
+      accessibilityLabel={value ? `${title} ${value}` : title}
+      accessibilityState={{ disabled, busy }}
+      disabled={disabled}
+      onPress={onPress}
+      style={[styles.row, disabled ? styles.inactive : null]}
+    >
+      {content}
     </PressableScale>
   );
 }

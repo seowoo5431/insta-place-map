@@ -53,8 +53,9 @@ import type { ThemeColors } from './src/theme/dark';
 import { ThemeProvider, useTheme } from './src/hooks/useTheme';
 import { hapticLight } from './src/services/haptics';
 import { MotionSettingsProvider } from './src/hooks/useMotionSettings';
-import { ADMOB_ENABLED, AUTH_REDIRECT_URIS, GOOGLE_CLIENT_ID, KAKAO_CLIENT_ID, NAVER_CLIENT_ID } from './src/config';
+import { ADMOB_ENABLED, AD_FREE_SALE_ENABLED, AUTH_REDIRECT_URIS, GOOGLE_CLIENT_ID, KAKAO_CLIENT_ID, NAVER_CLIENT_ID } from './src/config';
 import { AD_FREE_PRICE_LABEL, AD_FREE_PRODUCT_ID, isStorePurchaseAvailable, purchaseProviderForPlatform, requestAdFreePurchase } from './src/services/monetization';
+import { canSellAdFree, showsAdFreeUpsell, type AdFreeSaleState } from './src/services/adFreeSale';
 import { watchRewardedForQuota } from './src/services/aiQuota';
 import { initializeAds, isAdsAvailable, showRewardedAd } from './src/services/adsNative';
 import { clearPendingAdFreePurchase, finalizeAdFreePurchase, initializeIap, reconcilePendingAdFreePurchase, restoreAdFreeReceipt, setAdFreeAccountTokenSource, setLateAdFreePurchaseHandler, warmAdFreeAccountToken } from './src/services/iap';
@@ -203,6 +204,17 @@ function Root() {
   const pendingDrain = useRef<Promise<void> | null>(null);
   // 스토어 결제 어댑터(광고 제거)가 준비됐는지. Expo Go·웹에서는 끝까지 false.
   const [iapReady, setIapReady] = useState(isStorePurchaseAvailable());
+  // ── '광고 제거(4,900원)' 판매 노출 (2026-12-14 무료 출시) ─────────────────
+  // 빌드 스위치가 꺼져 있거나(무료 출시 빌드), 스토어가 상품을 돌려주지 않으면(미승인·비활성)
+  // 구매 버튼·가격 안내를 **화면에 그리지 않는다**. App Store 는 작동하지 않는 구매 버튼을
+  // 리젝 사유로 잡는다. 켜는 법: 사업자등록·유료 계약·상품 승인 뒤 `PINMAP_AD_FREE_SALE=on`.
+  const adFreeSale: AdFreeSaleState = {
+    enabled: AD_FREE_SALE_ENABLED,
+    storeReady: iapReady || isStorePurchaseAvailable(),
+    adFree,
+  };
+  const adFreeCanSell = canSellAdFree(adFreeSale);
+  const adFreeUpsell = showsAdFreeUpsell(adFreeSale);
   // 계정(issue #4): 로그인 세션·계정 시트·로그인 화면 안내.
   const [accountOpen, setAccountOpen] = useState(false);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
@@ -854,9 +866,11 @@ function Root() {
 
   /** 한도 시트에서 '광고 제거'를 고르면 구매 시트로 넘긴다(iOS Modal 겹침을 피해 한 박자 늦게). */
   const openAdFreeFromQuota = useCallback(() => {
+    // 판매 중이 아니면(무료 출시 빌드) 구매 시트로 가지 않는다.
+    if (!adFreeCanSell) return;
     setQuotaSheetOpen(false);
     setTimeout(() => setAdFreeOpen(true), 240);
-  }, []);
+  }, [adFreeCanSell]);
 
   const purchaseAdFree = useCallback(async (): Promise<string | null> => {
     try {
@@ -1319,12 +1333,14 @@ function Root() {
 
   const finishSettingsNavigation = () => {
     setAfterSettings(null);
-    if (afterSettings === 'adFree') setAdFreeOpen(true);
+    if (afterSettings === 'adFree' && adFreeCanSell) setAdFreeOpen(true);
     if (afterSettings === 'guide') setGuideOpen(true);
     if (afterSettings === 'link') setLinkLoginOpen(true);
   };
 
   const openFromSettings = (screen: 'adFree' | 'guide' | 'link') => {
+    // 판매 중이 아닌 '광고 제거' 시트는 열지 않는다(무료 출시 빌드).
+    if (screen === 'adFree' && !adFreeCanSell) return;
     setAccountOpen(false);
     if (Platform.OS === 'ios') {
       setAfterSettings(screen);
@@ -1548,7 +1564,13 @@ function Root() {
       </View>
 
       {showTabs && ADMOB_ENABLED ? (
-        <AdBannerSlot enabled={ADMOB_ENABLED} ready={adsReady} adFree={adFree} onUpgrade={() => setAdFreeOpen(true)} />
+        <AdBannerSlot
+          enabled={ADMOB_ENABLED}
+          ready={adsReady}
+          adFree={adFree}
+          // 판매 중이 아니면 '광고 제거' 입구를 그리지 않는다(무료 출시 빌드).
+          onUpgrade={adFreeUpsell ? () => setAdFreeOpen(true) : undefined}
+        />
       ) : null}
 
       {showTabs ? (
@@ -1673,10 +1695,11 @@ function Root() {
         user={auth.session.user}
         adFree={adFree}
         priceLabel={meta?.monetization?.ad_free.price_label ?? AD_FREE_PRICE_LABEL}
+        adFreeSaleVisible={adFreeCanSell}
         onClose={() => setAccountOpen(false)}
         onDismiss={finishSettingsNavigation}
         onOpenAdFree={() => openFromSettings('adFree')}
-        onRestorePurchases={iapReady ? restorePurchases : undefined}
+        onRestorePurchases={adFreeCanSell ? restorePurchases : undefined}
         onOpenGuide={() => openFromSettings('guide')}
         onLinkAccount={() => openFromSettings('link')}
         onEnableAnalysisAlerts={() => { void share.requestResultAlerts(); }}
@@ -1691,6 +1714,8 @@ function Root() {
         rewarding={quotaRewarding}
         priceLabel={meta?.monetization?.ad_free.price_label ?? AD_FREE_PRICE_LABEL}
         rewardedAvailable={ADMOB_ENABLED && adsReady && isAdsAvailable()}
+        // 판매 중이 아니면 '평생 광고 제거' 권유와 구매 버튼을 그리지 않는다(무료 출시 빌드).
+        adFreeAvailable={adFreeUpsell}
         message={quotaMessage}
         onClose={() => {
           setQuotaSheetOpen(false);
@@ -1699,14 +1724,15 @@ function Root() {
         onBuyAdFree={openAdFreeFromQuota}
       />
       <AdFreeSheet
-        visible={adFreeOpen}
+        // 판매 중이 아니면 구매 시트 자체를 그리지 않는다(무료 출시 빌드).
+        visible={adFreeOpen && adFreeCanSell}
         adFree={adFree}
         priceLabel={meta?.monetization?.ad_free.price_label ?? AD_FREE_PRICE_LABEL}
         testMode={meta?.monetization?.ad_free.test_mode ?? false}
-        purchaseAvailable={iapReady || isStorePurchaseAvailable()}
+        purchaseAvailable={adFreeCanSell}
         onClose={() => setAdFreeOpen(false)}
         onPurchase={purchaseAdFree}
-        onRestore={iapReady ? restorePurchases : undefined}
+        onRestore={adFreeCanSell ? restorePurchases : undefined}
       />
       <OnboardingGuide
         visible={guideOpen && showTabs && !share.isActive && !pasteOpen && !accountOpen && !selected && !folderPlace}
