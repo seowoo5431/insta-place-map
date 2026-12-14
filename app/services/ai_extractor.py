@@ -467,6 +467,59 @@ def place_key(place_url: str | None) -> str | None:
     return None
 
 
+def _compact(value: str | None) -> str:
+    """지점 힌트 비교용 — 공백·기호를 지운 소문자 문자열."""
+    return re.sub(r"[^가-힣0-9a-z]", "", (value or "").lower())
+
+
+def hint_stems(hints: Iterable[str] | None) -> list[str]:
+    """지점 힌트(`대전역`·`대전역점`·`2호점`·`성수동`)를 후보 이름과 견줄 조각으로 바꾼다.
+
+    `대전역점`은 `대전역`도 함께 본다(지도 이름이 `성심당 대전역점`이어도, `대전역`만
+    담아도 같은 지점이다). 동네 이름의 `동`·`읍`·`면` 꼬리도 떼어 본다.
+    """
+    stems: list[str] = []
+    for hint in hints or []:
+        text = _compact(hint)
+        if len(text) < 2:
+            continue
+        variants = [text]
+        branch_stem = re.sub(r"점$", "", text)
+        if re.fullmatch(r"\d+(?:호)?", branch_stem):
+            # `2호`만 보면 `12호점`과 섞인다 — 지점 번호는 통째로(`2호점`)만 본다.
+            branch_stem = ""
+        if len(branch_stem) >= 2 and branch_stem != text:
+            variants.append(branch_stem)
+        area_stem = re.sub(r"(?:동|읍|면|리)$", "", text)
+        if len(area_stem) >= 2 and area_stem != text:
+            variants.append(area_stem)
+        for variant in variants:
+            if variant not in stems:
+                stems.append(variant)
+    return stems
+
+
+def _hint_matches(item: dict[str, Any], stems: list[str]) -> bool:
+    """검색 후보의 이름이 지점 힌트를 담고 있는가(다른 지점·본점을 걸러 낸다)."""
+    candidate = _compact(str(item.get("name") or ""))
+    return bool(candidate) and any(stem in candidate for stem in stems)
+
+
+def _match_score(name: str, candidate: str, *, hinted: bool = False) -> float:
+    """상호 유사도. 힌트가 붙은 후보는 브랜드로 시작하면 같은 가게로 본다.
+
+    `bd버거` ↔ `bd버거 성수역연무장길 점심저녁`처럼 네이버 상호에 소개말이 길게
+    붙으면 글자 유사도가 낮아 진짜 지점이 떨어진다. 지점 힌트가 이미 맞았을 때만
+    앞머리 일치를 인정한다(힌트 없는 기존 경로는 그대로).
+    """
+    score = _name_similarity(name, candidate)
+    if hinted:
+        head, target = _compact(name), _compact(candidate)
+        if head and target.startswith(head):
+            score = max(score, 0.6)
+    return score
+
+
 def match_place(
     name: str | None,
     region: str | None,
@@ -475,44 +528,73 @@ def match_place(
     limit: int = 5,
     accept: Callable[[dict[str, Any]], bool] | None = None,
     min_similarity: float = 0.45,
+    hints: Iterable[str] | None = None,
 ) -> dict[str, Any] | None:
-    """AI가 읽은 `name + region`으로 로컬 검색 → `exact` 좌표 후보 하나."""
-    query = " ".join(part for part in (name, region) if part).strip()
-    if not query:
+    """AI가 읽은 `name + region`으로 로컬 검색 → `exact` 좌표 후보 하나.
+
+    `hints`(캡션·해시태그가 가리키는 역·동네·호점)가 있으면 질의에 힌트를 붙이고,
+    **힌트를 담지 않은 후보는 버린다**. 다지점 브랜드에서 이름만 같은 본점·다른 지점으로
+    덮어쓰던 자리다(`성심당` + `대전역` → `성심당 대전역점`, 본점 아님). 힌트가 붙은
+    후보가 하나도 없으면 `None`을 돌려 이름을 바꾸지 않는다.
+    """
+    stems = hint_stems(hints)
+    if not name and stems:
+        return None
+    if not name and not region:
+        return None
+    queries: list[str] = []
+    if stems:
+        compact_name = _compact(name)
+        for hint in hints or []:
+            token = re.sub(r"\s+", "", hint or "")
+            if len(token) < 2 or _compact(token) in compact_name:
+                continue  # 이름이 이미 지점을 담고 있다
+            query = f"{name} {token}".strip()
+            if query not in queries:
+                queries.append(query)
+        queries = queries[:2]
+        queries.append(" ".join(part for part in (name, region) if part).strip())
+    else:
+        queries.append(" ".join(part for part in (name, region) if part).strip())
+    queries = [query for query in dict.fromkeys(queries) if query]
+    if not queries:
         return None
     searcher = searcher or geocode.search_places
-    try:
-        result = searcher(query, limit=limit) or {}
-    except Exception:  # noqa: BLE001 - 검색 실패는 초안을 막지 않는다
-        return None
-    items = [
-        item
-        for item in result.get("items") or []
-        if item.get("lat") is not None
-        and item.get("lng") is not None
-        and item.get("precision") == "exact"
-        and (accept is None or accept(item))
-    ]
-    if not items:
-        return None
-    scored = sorted(
-        ((_name_similarity(name or "", str(item.get("name") or "")), item) for item in items),
-        key=lambda pair: pair[0],
-        reverse=True,
-    )
-    score, best = scored[0]
-    if name and score < min_similarity:
-        return None
-    best_key = place_key(best.get("place_url"))
-    ambiguous = any(
-        other_score >= score - 0.10 and place_key(other.get("place_url")) != best_key
-        for other_score, other in scored[1:]
-    )
-    return {
-        **best,
-        "ambiguous": ambiguous,
-        "verified_for_auto_save": bool(name and score >= 0.85 and best_key and not ambiguous),
-    }
+    for query in queries:
+        try:
+            result = searcher(query, limit=limit) or {}
+        except Exception:  # noqa: BLE001 - 검색 실패는 초안을 막지 않는다
+            return None
+        items = [
+            item
+            for item in result.get("items") or []
+            if item.get("lat") is not None
+            and item.get("lng") is not None
+            and item.get("precision") == "exact"
+            and (accept is None or accept(item))
+            and (not stems or _hint_matches(item, stems))
+        ]
+        if not items:
+            continue
+        scored = sorted(
+            ((_match_score(name or "", str(item.get("name") or ""), hinted=bool(stems)), item) for item in items),
+            key=lambda pair: pair[0],
+            reverse=True,
+        )
+        score, best = scored[0]
+        if name and score < min_similarity:
+            continue
+        best_key = place_key(best.get("place_url"))
+        ambiguous = any(
+            other_score >= score - 0.10 and place_key(other.get("place_url")) != best_key
+            for other_score, other in scored[1:]
+        )
+        return {
+            **best,
+            "ambiguous": ambiguous,
+            "verified_for_auto_save": bool(name and score >= 0.85 and best_key and not ambiguous),
+        }
+    return None
 
 
 def merge_into_draft(
