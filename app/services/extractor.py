@@ -2084,16 +2084,17 @@ def _hint_branch_tokens(value: str, *, compact_name: str = "", bounded: bool = T
 
 
 def _neighborhood_hint(value: str | None) -> str | None:
-    """동네 이름 표기를 후보 이름과 견줄 낱말로(`성수동`→`성수`, `부산 서면`→`서면`)."""
-    text = (value or "").strip()
-    if not text:
+    """동네 이름 표기를 후보 이름과 견줄 낱말로(`성수동`→`성수`, `부산 서면`→`서면`).
+
+    동네 사전(`_known_region`)에 있거나 잘 알려진 맛집 동네만 받는다. 낱말 끝을 보고
+    `면`·`동`을 무작정 떼면 `서면`이 `서`가 된다.
+    """
+    text = _strip_hint_particle((value or "").strip())
+    if len(text) < 2 or len(text) > 6:
         return None
-    text = _strip_hint_particle(text)
-    if text.endswith(("동", "읍", "면", "리")) and len(text) >= 3:
-        return text[:-1]
     if text in _HINT_AREA_WORDS:
         return text
-    if _area_token(text) and not _broad_region(text) and not text.endswith(("구", "시", "군")):
+    if _known_region(text) and not _broad_region(text):
         return text
     return None
 
