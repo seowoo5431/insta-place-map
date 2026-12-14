@@ -970,15 +970,69 @@ def _auth_cache_put(token: str, user: dict[str, Any], referral_until: str | None
         _AUTH_CACHE[token] = (time.monotonic(), user, referral_until)
 
 
+# --------------------------------------------------------------------------- #
+# 계정 행 메모(2026-12-14)
+# --------------------------------------------------------------------------- #
+# 토큰 캐시와 별개로 **계정 id 기준**으로 계정 행을 아주 짧게 담는다.
+#
+# 왜 필요한가: 실서버 실측(2026-12-14)에서 토큰이 같아도 요청마다 계정 조회(`users`)를 다시
+# 하면 요청마다 약 0.29초가 붙었다(`/api/auth/me` 0.50초, 계정이 지워진 토큰도 0.50초 —
+# 계정 조회 한 번이 그대로 값). 토큰 캐시(`PINMAP_AUTH_CACHE_SECONDS`)가 꺼진 환경에서도
+# 같은 계정의 연속 요청(지도 → 상세 → 폴더)이 이득을 보도록 계정 id 로도 담는다.
+#
+# - 만료는 15초(토큰 캐시와 같다). 계정 삭제·이름 변경은 `invalidate_user_cache()`가 지운다.
+# - `PINMAP_USER_MEMO_SECONDS=0` 이면 끈다(테스트 기본값).
+USER_MEMO_SECONDS = 15.0
+_USER_MEMO_MAX = 4096
+_USER_MEMO: dict[str, tuple[float, dict[str, Any], str | None]] = {}
+
+
+def _user_memo_seconds() -> float:
+    raw = os.environ.get("PINMAP_USER_MEMO_SECONDS")
+    if raw is None or not raw.strip():
+        return USER_MEMO_SECONDS
+    try:
+        return max(0.0, float(raw))
+    except ValueError:
+        return USER_MEMO_SECONDS
+
+
+def _user_memo_get(user_id: str) -> tuple[dict[str, Any], str | None] | None:
+    ttl = _user_memo_seconds()
+    if ttl <= 0:
+        return None
+    with _AUTH_CACHE_LOCK:
+        item = _USER_MEMO.get(user_id)
+        if item is None:
+            return None
+        stored_at, user, referral_until = item
+        if time.monotonic() - stored_at > ttl:
+            _USER_MEMO.pop(user_id, None)
+            return None
+        return user, referral_until
+
+
+def _user_memo_put(user_id: str, user: dict[str, Any], referral_until: str | None) -> None:
+    if _user_memo_seconds() <= 0:
+        return
+    with _AUTH_CACHE_LOCK:
+        if len(_USER_MEMO) >= _USER_MEMO_MAX and user_id not in _USER_MEMO:
+            for name in list(_USER_MEMO)[: _USER_MEMO_MAX // 4]:
+                _USER_MEMO.pop(name, None)
+        _USER_MEMO[user_id] = (time.monotonic(), user, referral_until)
+
+
 def invalidate_user_cache(user_id: str | None = None) -> None:
     """계정 정보를 바꾼 직후 캐시를 비운다(계정 삭제·이름 변경·차단).
 
-    `user_id`를 주면 그 계정의 토큰만 지우고, 없으면 전부 지운다.
+    `user_id`를 주면 그 계정의 토큰·계정 메모만 지우고, 없으면 전부 지운다.
     """
     with _AUTH_CACHE_LOCK:
         if not user_id:
             _AUTH_CACHE.clear()
+            _USER_MEMO.clear()
             return
+        _USER_MEMO.pop(user_id, None)
         for name in [name for name, item in _AUTH_CACHE.items() if item[1].get("id") == user_id]:
             _AUTH_CACHE.pop(name, None)
 
@@ -993,8 +1047,14 @@ def authenticate(token: str | None) -> AuthContext:
     cached = _auth_cache_get(token)
     if cached is not None and cached[0].get("id") == claims["sub"]:
         return AuthContext(user=cached[0], referral_reward_until=cached[1])
+    memo = _user_memo_get(claims["sub"])
+    if memo is not None:
+        # 토큰 캐시가 꺼진 환경에서도 계정 조회 왕복을 건너뛴다.
+        _auth_cache_put(token, memo[0], memo[1])
+        return AuthContext(user=memo[0], referral_reward_until=memo[1])
     user, referral_until = db.get_user_with_referral(claims["sub"])
     if not user:
         raise AuthError("unauthorized", "계정을 찾을 수 없어요. 다시 로그인해 주세요.")
     _auth_cache_put(token, user, referral_until)
+    _user_memo_put(user["id"], user, referral_until)
     return AuthContext(user=user, referral_reward_until=referral_until)

@@ -56,6 +56,8 @@ def _prepare_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, filename: str 
     # 직접 고친 행이 다음 요청에 바로 보여야 하는 테스트가 캐시에 가려지지 않게 한다.
     # 캐시 자체는 `tests/test_venue_bundle.py`가 켜서 따로 검사한다.
     monkeypatch.setenv("PINMAP_AUTH_CACHE_SECONDS", "0")
+    # 계정 행 메모(2026-12-14, 계정 id 기준 15초)도 테스트에서는 끈다 — 위와 같은 이유다.
+    monkeypatch.setenv("PINMAP_USER_MEMO_SECONDS", "0")
     monkeypatch.setenv("PINMAP_PLACE_MEMO_SECONDS", "0")
     # 지도 이름표 조회 메모(10분)도 테스트에서는 끈다 — 공공자료를 고친 뒤의 응답을 메모가
     # 가리지 않게 한다. 켜는 테스트는 값을 직접 넣는다.
@@ -67,10 +69,13 @@ def _reset_auth_hooks():
     """검증 훅·JWKS 캐시는 테스트 사이에 새지 않게 매번 비운다."""
     auth.reset_identity_verifiers()
     auth.clear_jwks_cache()
+    # 계정 행 메모(2026-12-14)도 테스트 사이에 새지 않게 비운다.
+    auth.invalidate_user_cache()
     billing.reset_receipt_verifiers()
     yield
     auth.reset_identity_verifiers()
     auth.clear_jwks_cache()
+    auth.invalidate_user_cache()
     billing.reset_receipt_verifiers()
 
 

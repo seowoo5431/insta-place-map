@@ -2840,29 +2840,34 @@ def save_map_symbol_place(data: dict[str, Any]) -> tuple[dict[str, Any], str]:
         return save_automatic_place(conn, data)
 
 
-def save_confirmed_analysis_place(job_id: str, owner_id: str | None, data: dict[str, Any]) -> tuple[dict[str, Any], bool] | None:
-    """작업 행과 장소를 한 트랜잭션에서 쓰므로 자동 저장과 확인 저장이 겹쳐도 한 곳만 남는다."""
+def save_confirmed_analysis_place(job_id: str, owner_id: str | None, data: dict[str, Any]) -> tuple[dict[str, Any], bool, dict[str, Any]] | None:
+    """작업 행과 장소를 한 트랜잭션에서 쓰므로 자동 저장과 확인 저장이 겹쳐도 한 곳만 남는다.
+
+    세 번째 값은 저장 뒤의 작업 행(`RETURNING *`)이다 — 호출부가 폴더를 확인하려고 작업을
+    다시 조회하던 원격 DB 왕복(실서버 0.19초)을 없앤다.
+    """
     with get_conn() as conn:
         scope = owner_id or ""
         job = conn.execute(
-            "UPDATE place_analysis_jobs SET updated_at=updated_at WHERE id=? AND owner_scope=? RETURNING saved_place_id",
+            "UPDATE place_analysis_jobs SET updated_at=updated_at WHERE id=? AND owner_scope=? RETURNING *",
             (job_id, scope),
         ).fetchone()
         if job is None:
             return None
+        job_view = dict(job)
         if job["saved_place_id"]:
             owner, params = _owner_where(owner_id)
             row = conn.execute(f"SELECT * FROM places WHERE id=? AND {owner}", [job["saved_place_id"], *params]).fetchone()
             if row:
-                return _row_to_place(row), False
+                return _row_to_place(row), False, job_view
         duplicate = _duplicate_place_row(conn, {**data, "owner_id": owner_id}, owner_id)
         if duplicate is not None:
             place = _row_to_place(duplicate)
             conn.execute("UPDATE place_analysis_jobs SET saved_place_id=?, updated_at=? WHERE id=?", (place["id"], _now(), job_id))
-            return place, False
+            return place, False, {**job_view, "saved_place_id": place["id"]}
         place = _insert(conn, {**data, "owner_id": owner_id}, commit=False)
         conn.execute("UPDATE place_analysis_jobs SET saved_place_id=?, updated_at=? WHERE id=?", (place["id"], _now(), job_id))
-        return place, True
+        return place, True, {**job_view, "saved_place_id": place["id"]}
 
 
 def find_place_by_key(key: str | None, owner_id: str | None = None) -> dict[str, Any] | None:
@@ -2881,6 +2886,9 @@ def find_place_by_key(key: str | None, owner_id: str | None = None) -> dict[str,
 
 # 같은 가게로 보는 좌표 반경. 골목 안 다른 지점은 따로 남기고, 표기만 다른 같은 자리는 묶는다.
 DUPLICATE_RADIUS_M = 120
+
+# 중복 판정에 필요한 열만(원문·AI 요약·메뉴 JSON은 빼서 전송량을 줄인다).
+_DUPLICATE_SCAN_COLUMNS = "id, name, address, region, lat, lng, coord_accuracy, canonical_place_key"
 
 
 def _address_slug(text: str | None) -> str:
@@ -2912,7 +2920,12 @@ def _provider_place_key(data: dict[str, Any]) -> str | None:
 
 
 def _duplicate_place_row(conn: Connection, data: dict[str, Any], owner_id: str | None) -> Any:
-    """`find_duplicate_place`의 판단을 이미 열린 연결 안에서 한다(저장 트랜잭션과 함께)."""
+    """`find_duplicate_place`의 판단을 이미 열린 연결 안에서 한다(저장 트랜잭션과 함께).
+
+    2026-12-14: 비교에 쓰는 열만 읽는다. 예전에는 `SELECT *`로 내 장소 전부(원문·AI 요약·메뉴
+    JSON 포함)를 받아 와, 저장할 때마다 수백 KB를 원격 DB에서 실어 날랐다(장소가 늘수록 저장이
+    느려졌다). 같은 가게를 찾았을 때만 그 한 줄을 통째로 다시 읽어 돌려준다.
+    """
     name = _slug(data.get("name"))
     address = _address_slug(data.get("address"))
     provider_key = _provider_place_key(data)
@@ -2920,35 +2933,40 @@ def _duplicate_place_row(conn: Connection, data: dict[str, Any], owner_id: str |
     coords_exact = data.get("coord_accuracy") in ("exact", "manual")
     owner_clause, owner_params = _owner_where(owner_id)
     rows = conn.execute(
-        f"SELECT * FROM places WHERE {owner_clause} AND is_sample = 0"
+        f"SELECT {_DUPLICATE_SCAN_COLUMNS} FROM places WHERE {owner_clause} AND is_sample = 0"
         " ORDER BY created_at, id",
         owner_params,
     ).fetchall()
-    nearest: tuple[float, Any] | None = None
+    nearest: tuple[float, str] | None = None
     for row in rows:
-        place = _row_to_place(row)
+        item = dict(row)
         # 1) 같은 장소 id면 같은 가게다(링크 표기가 달라도 id가 같으면 붙는다).
-        if provider_key and (place.get("canonical_place_key") or "").strip() == provider_key:
-            return row
+        if provider_key and (item.get("canonical_place_key") or "").strip() == provider_key:
+            return _full_place_row(conn, item["id"])
         # `source_url`은 원본 링크로 그대로 남기지만, 같은 영상·게시물 링크라는 것만으로
         # 같은 가게라고 보지 않는다. 한 영상에 서로 다른 가게가 여럿 나올 수 있기 때문이다.
-        if name and _slug(place.get("name")) != name:
+        if name and _slug(item.get("name")) != name:
             continue
-        if address and _address_slug(place.get("address")) == address:
-            return row
+        if address and _address_slug(item.get("address")) == address:
+            return _full_place_row(conn, item["id"])
         # 주소도 좌표도 없는 캡처·메모 저장은 이름과 동네로만 같은 곳을 가른다.
-        if name and not address and not _address_slug(place.get("address")) \
-                and _slug(place.get("region")) == _slug(data.get("region")):
-            return row
-        place_lat, place_lng = place.get("lat"), place.get("lng")
+        if name and not address and not _address_slug(item.get("address")) \
+                and _slug(item.get("region")) == _slug(data.get("region")):
+            return _full_place_row(conn, item["id"])
+        place_lat, place_lng = item.get("lat"), item.get("lng")
         if not coords_exact or lat is None or lng is None or place_lat is None or place_lng is None:
             continue
-        if place.get("coord_accuracy") not in ("exact", "manual"):
+        if item.get("coord_accuracy") not in ("exact", "manual"):
             continue
         distance = distance_meters(lat, lng, place_lat, place_lng)
         if distance <= DUPLICATE_RADIUS_M and (nearest is None or distance < nearest[0]):
-            nearest = (distance, row)
-    return nearest[1] if nearest else None
+            nearest = (distance, item["id"])
+    return _full_place_row(conn, nearest[1]) if nearest else None
+
+
+def _full_place_row(conn: Connection, place_id: str) -> Any:
+    """중복으로 판정된 장소의 전체 행(응답에 쓰는 필드까지)."""
+    return conn.execute("SELECT * FROM places WHERE id = ?", (place_id,)).fetchone()
 
 
 def find_duplicate_place(data: dict[str, Any], owner_id: str | None = None) -> dict[str, Any] | None:
@@ -3703,6 +3721,33 @@ def visit_photos_for_places(place_ids: Iterable[str]) -> dict[str, list[dict[str
     return photos_for_places(place_ids, kind="visit")
 
 
+def photos_for_places_both(
+    place_ids: Iterable[str],
+) -> tuple[dict[str, list[dict[str, Any]]], dict[str, list[dict[str, Any]]]]:
+    """한 장소(또는 여러 장소)의 **일반 사진과 방문 사진을 한 번의 질의**로 읽는다.
+
+    `place_view` 는 사진과 방문 사진을 따로 불러 원격 DB 왕복이 2번이었다(장소 하나를
+    돌려주는 저장·상세 응답에서 요청당 약 0.19초). 종류(`kind`)는 행에 따라 가른다.
+    """
+    ids = [str(place_id) for place_id in dict.fromkeys(place_ids)]
+    if not ids:
+        return {}, {}
+    placeholders = ", ".join("?" for _ in ids)
+    with get_conn() as conn:
+        rows = conn.execute(
+            f"SELECT {PHOTO_COLUMNS} FROM place_photos WHERE place_id IN ({placeholders}) "
+            f"ORDER BY created_at ASC, id ASC",
+            ids,
+        ).fetchall()
+    places_photos: dict[str, list[dict[str, Any]]] = {}
+    visits: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        item = dict(row)
+        bucket = visits if item.get("kind") == "visit" else places_photos
+        bucket.setdefault(item["place_id"], []).append(photo_view(item))
+    return places_photos, visits
+
+
 def count_place_photos(place_id: str, kind: str = "place") -> int:
     with get_conn() as conn:
         row = conn.execute(
@@ -3826,6 +3871,61 @@ def collection_member_count(collection_id: str) -> int:
             "SELECT COUNT(*) AS n FROM collection_members WHERE collection_id = ?", (collection_id,),
         ).fetchone()
     return int(row["n"] or 0)
+
+
+def collections_overview(
+    collection_ids: list[str], viewer_id: str | None, *, preview_size: int = 3,
+) -> dict[str, Any]:
+    """폴더 여러 개의 역할·장소·대표 사진·멤버 수를 **한 번씩의 질의**로 모은다.
+
+    예전에는 `GET /api/folders` 가 폴더마다 역할(1)·장소(1)·사진(1)·멤버 수(1)를 따로
+    조회해, 폴더 4개에 원격 DB 왕복이 13번(실서버 1.7~2.3초)이었다. 이제 폴더 수와 상관없이
+    5번이다(목록 1 + 역할 1 + 멤버 수 1 + 장소 1 + 사진 1).
+
+    돌려주는 모양:
+    `{"roles": {id: "owner"|"editor"|None}, "places": {id: [place, …]},`
+    `"photos": {place_id: [photo, …]}, "member_counts": {id: n}}`
+    """
+    empty = {"roles": {}, "places": {}, "photos": {}, "member_counts": {}}
+    ids = [str(cid) for cid in dict.fromkeys(collection_ids) if cid]
+    if not ids:
+        return empty
+    placeholders = ", ".join("?" for _ in ids)
+    roles: dict[str, str | None] = {}
+    member_counts: dict[str, int] = {cid: 0 for cid in ids}
+    with get_conn() as conn:
+        if viewer_id is not None:
+            for row in conn.execute(
+                f"SELECT collection_id, role FROM collection_members WHERE user_id = ? "
+                f"AND collection_id IN ({placeholders})",
+                [viewer_id, *ids],
+            ).fetchall():
+                roles[row["collection_id"]] = row["role"] or "editor"
+        for row in conn.execute(
+            f"SELECT collection_id, COUNT(*) AS n FROM collection_members "
+            f"WHERE collection_id IN ({placeholders}) GROUP BY collection_id",
+            ids,
+        ).fetchall():
+            member_counts[row["collection_id"]] = int(row["n"] or 0)
+        place_rows = conn.execute(
+            f"SELECT cp.collection_id AS folder_id, p.* FROM collection_places cp "
+            f"JOIN places p ON p.id = cp.place_id WHERE cp.collection_id IN ({placeholders}) "
+            f"ORDER BY cp.collection_id, cp.position, cp.place_id",
+            ids,
+        ).fetchall()
+    places: dict[str, list[dict[str, Any]]] = {cid: [] for cid in ids}
+    for row in place_rows:
+        item = dict(row)
+        folder_id = item.pop("folder_id")
+        places.setdefault(folder_id, []).append(_row_to_place(item))
+    # 대표 사진은 앞 `preview_size`곳만 필요하다(목록 카드는 3장 콜라주).
+    wanted = [
+        place["id"]
+        for folder_id in ids
+        for place in places.get(folder_id, [])[:preview_size]
+    ]
+    photos = photos_for_places(wanted) if wanted else {}
+    return {"roles": roles, "places": places, "photos": photos, "member_counts": member_counts}
 
 
 def _begin_folder_write(conn: Connection) -> None:
