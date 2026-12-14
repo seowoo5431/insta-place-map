@@ -1759,9 +1759,10 @@ function HomeScreenView({
             subtitle={minimal ? null : sheetSubtitle}
             moreOpen={sheetMenuOpen}
             moreLabel={sheetMenuOpen ? '목록 메뉴 닫기' : '정렬·폴더·주변 열기'}
-            action={!showMapSearch ? (
-              // 2026-12-14: 쏙핀과 다른 축 — `파티`(같이 고르기)·`동선`(순서 짜기)을 제목 옆에 나란히.
-              // 채움은 동선 하나만 쓰고, 파티는 흰 알약+헤어라인으로 무게를 낮춘다(터치 44px).
+            footer={!showMapSearch ? (
+              // 2026-12-14: 쏙핀과 다른 축 — `파티`(같이 고르기)·`동선`(순서 짜기).
+              // 375pt에서 제목이 잘리지 않게 첫 줄(`···`·`✕` 옆)이 아니라 부제와 같은 둘째 줄에
+              // 오른쪽으로 붙인다. 채움은 동선 하나만 쓰고 파티는 흰 알약+헤어라인(터치 44px).
               <View style={styles.headActions}>
                 <PressableScale
                   accessibilityRole="button"
@@ -1770,7 +1771,7 @@ function HomeScreenView({
                     hapticLight('tap');
                     onOpenParty();
                   }}
-                  hitSlop={8}
+                  hitSlop={7}
                   style={styles.partyPill}
                 >
                   <Ionicons name="people-outline" size={14} color={colors.ink} />
@@ -2714,25 +2715,25 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     borderColor: colors.line,
   },
   sheetActionText: { ...typography.micro, color: colors.inkSoft, fontWeight: '600' },
-  // 동선·파티 진입 알약: 시트 머리말 오른쪽(제목 옆). 늘 보이되 작고 진한 한 색만 쓴다.
-  headActions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  // 동선·파티 진입 알약: 부제와 같은 둘째 줄의 오른쪽. 32pt 알약 + hitSlop 으로 터치 44px 이상.
+  headActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   routePill: {
-    height: 30,
+    height: 32,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 10,
+    gap: 5,
+    paddingHorizontal: 12,
     borderRadius: radius.pill,
     backgroundColor: colors.primary,
   },
   routePillText: { ...typography.micro, color: colors.onPrimary, fontWeight: '700' },
   // 파티: 흰 알약 + 헤어라인(동선보다 한 단계 낮은 무게) — 둘이 나란히 있어도 시끄럽지 않다.
   partyPill: {
-    height: 30,
+    height: 32,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 9,
+    gap: 5,
+    paddingHorizontal: 11,
     borderRadius: radius.pill,
     backgroundColor: colors.surface,
     borderWidth: StyleSheet.hairlineWidth,

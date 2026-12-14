@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   Animated,
   Easing,
   KeyboardAvoidingView,
@@ -130,6 +129,7 @@ export function PartyAddSheet({ places, already, baseUrl, onAdd, onClose }: Part
               },
             ]}
           >
+            <View style={styles.handle} accessibilityElementsHidden importantForAccessibility="no" />
             <View style={styles.header}>
               <View style={styles.titleBox}>
                 <Text accessibilityRole="header" style={styles.title}>내 맛집 담기</Text>
@@ -227,12 +227,6 @@ export function PartyAddSheet({ places, already, baseUrl, onAdd, onClose }: Part
                 onPress={() => void submit()}
                 fullWidth
               />
-              {busy ? (
-                <View style={styles.busyRow}>
-                  <ActivityIndicator size="small" color={colors.inkFaint} />
-                  <Text style={styles.busyText}>파티에 올리는 중이에요</Text>
-                </View>
-              ) : null}
             </View>
           </Animated.View>
         </KeyboardAvoidingView>
@@ -246,12 +240,21 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   backdrop: { ...StyleSheet.absoluteFill, backgroundColor: colors.overlay },
   sheet: {
     paddingHorizontal: spacing.screen,
-    paddingTop: spacing.lg,
+    paddingTop: spacing.sm,
     gap: spacing.sm,
     backgroundColor: colors.surface,
     borderTopLeftRadius: radius.xl,
     borderTopRightRadius: radius.xl,
     ...shadow.floating,
+  },
+  // 손잡이: 시트를 끌어 내릴 수 있다는 신호(쏙핀·토스와 같은 한 줄).
+  handle: {
+    alignSelf: 'center',
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: colors.lineStrong,
+    marginBottom: spacing.xs,
   },
   header: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   titleBox: { flex: 1, gap: 2 },
@@ -301,7 +304,5 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   rowName: { ...typography.body, fontWeight: '600', color: colors.ink },
   rowMeta: { ...typography.micro, fontWeight: '400', color: colors.inkFaint },
   saved: { ...typography.micro, color: colors.accent, fontWeight: '700' },
-  footer: { paddingTop: spacing.xs, gap: spacing.xs },
-  busyRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs },
-  busyText: { ...typography.micro, fontWeight: '400', color: colors.inkFaint },
+  footer: { paddingTop: spacing.xs },
 });

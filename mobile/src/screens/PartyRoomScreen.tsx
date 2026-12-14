@@ -17,11 +17,14 @@ import { useAndroidBack } from '../hooks/useAndroidBack';
 import { useThemeColors } from '../hooks/useTheme';
 import { hapticLight } from '../services/haptics';
 import { loadClipboardWriter } from '../services/clipboardNative';
+import { cachedPartyPhoto, cachedPlacePhoto, resolvePartyPhoto } from '../services/partyPhotos';
+import { prewarmVenueBundles } from '../services/venueInfo';
 import { writeClipboard } from '../utils/clipboard';
 import { confirmAction } from '../utils/confirmAction';
 import { radius, shadow, spacing, touchSize, typography } from '../theme';
 import type { ThemeColors } from '../theme/dark';
 import { PHOTO_LIST_WIDTH, photoUri, primaryPhoto } from '../utils/photos';
+import { partyPhotoKey, partyPhotoSignature, partyPhotoTargets, type PartyPhotoTarget } from '../utils/partyPhoto';
 import {
   canPlanPartyRoute,
   mergePartyItems,
@@ -61,11 +64,13 @@ export interface PartyRoomScreenProps {
  * 파티 방(2026-12-14).
  *
  * 한눈에 끝나는 한 화면: 위에는 이름·초대, 가운데는 **멤버가 담은 맛집 한 줄 목록**,
- * 아래 고정 버튼 두 개(`내 맛집 담기` · `이걸로 동선 짜기`).
+ * 아래 고정 버튼 두 개(`맛집 담기` · `동선 짜기`).
  *
  * - ❤️ 는 누르는 **즉시** 화면에 반영하고(낙관적 UI) 서버 응답으로 조용히 맞춘다.
- * - `내 맛집 담기`는 이미 받아 둔 내 장소에서 체크 → 올리는 순간 목록에 먼저 붙는다.
- * - `이걸로 동선 짜기`는 득표 상위 곳을 `RouteScreen`에 그대로 넘긴다(서버 왕복 없이 0ms).
+ * - 사진: 내가 담은 곳은 내 장소 사진에서 바로, 남이 담은 곳은 이름+좌표로 한 번씩 찾아
+ *   채운다(`services/partyPhotos`). 못 찾으면 카테고리 아이콘으로 남는다.
+ * - `맛집 담기`는 이미 받아 둔 내 장소에서 체크 → 올리는 순간 목록에 먼저 붙는다.
+ * - `동선 짜기`는 득표 상위 곳을 `RouteScreen`에 그대로 넘긴다(서버 왕복 없이 0ms).
  */
 export function PartyRoomScreen({ api, code, myPlaces, onClose, onOpenRoute, onNotice, onGone }: PartyRoomScreenProps) {
   const colors = useThemeColors();
@@ -265,6 +270,82 @@ export function PartyRoomScreen({ api, code, myPlaces, onClose, onOpenRoute, onN
     return map;
   }, [myPlaces]);
 
+  /** 이미 사진을 아는 내 장소 id — 이 줄은 사진을 더 물어볼 필요가 없다. */
+  const ownedPhotoIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const place of myPlaces) if (primaryPhoto(place.photos)) ids.add(place.id);
+    return ids;
+  }, [myPlaces]);
+
+  const photoTargets = useMemo(
+    () => partyPhotoTargets(items, { hasPhoto: ownedPhotoIds }),
+    [items, ownedPhotoIds],
+  );
+  // 후보가 그대로면(❤️ 한 번 누른 것만으로는) 사진을 다시 묻지 않는다.
+  const photoSignature = useMemo(() => partyPhotoSignature(photoTargets), [photoTargets]);
+  const photoTargetsRef = useRef(photoTargets);
+  photoTargetsRef.current = photoTargets;
+  /** 열쇠(`place:`·`geo:`) → 그려 쓸 사진 주소. */
+  const [storePhotos, setStorePhotos] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    const targets = photoTargetsRef.current;
+    if (targets.length === 0) return undefined;
+    let alive = true;
+    const remember = (entries: Array<[string, string | null]>) => {
+      if (!alive) return;
+      setStorePhotos((current) => {
+        let next: Record<string, string> | null = null;
+        for (const [key, uri] of entries) {
+          if (!uri || current[key]) continue;
+          next = next ?? { ...current };
+          next[key] = uri;
+        }
+        return next ?? current;
+      });
+    };
+    // 이미 받아 둔 사진은 첫 렌더에서 바로.
+    remember(targets.map((target) => [target.key, cachedPartyPhoto(target.key)] as [string, string | null]));
+
+    const placeTargets = targets.filter(
+      (target): target is Extract<PartyPhotoTarget, { kind: 'place' }> => target.kind === 'place',
+    );
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    if (placeTargets.length > 0) {
+      // 내 장소 사진: **한 요청**(venue-bundles)으로 미리 받고, 서버가 백그라운드에서 채우면
+      // 잠시 뒤 캐시만 다시 읽는다(추가 요청 0회).
+      const readCache = () => remember(
+        placeTargets.map((target) => [target.key, cachedPlacePhoto(api.baseUrl, target.placeId)]),
+      );
+      void prewarmVenueBundles(api, placeTargets.map((target) => target.placeId))
+        .then(({ pending }) => {
+          if (!alive) return;
+          readCache();
+          if (pending.length > 0) timer = setTimeout(readCache, 1800);
+        })
+        .catch(() => undefined);
+    }
+
+    // 남이 담은 곳: 이름+좌표로 지도 이름표를 물어 네이버 플레이스 사진을 받는다(두 줄씩).
+    const geoTargets = targets.filter(
+      (target): target is Extract<PartyPhotoTarget, { kind: 'geo' }> => target.kind === 'geo',
+    );
+    void Promise.all([0, 1].map(async (lane) => {
+      for (let index = lane; index < geoTargets.length; index += 2) {
+        const target = geoTargets[index];
+        if (!target) continue;
+        const uri = await resolvePartyPhoto(api, target);
+        if (!alive) return;
+        if (uri) remember([[target.key, uri]]);
+      }
+    }));
+
+    return () => {
+      alive = false;
+      if (timer) clearTimeout(timer);
+    };
+  }, [api, photoSignature]);
+
   const memberIds = useMemo(() => partyPlaceIds(items), [items]);
 
   const headerHint = party
@@ -293,8 +374,8 @@ export function PartyRoomScreen({ api, code, myPlaces, onClose, onOpenRoute, onN
             hitSlop={6}
             style={styles.sharePill}
           >
-            <Ionicons name="share-outline" size={15} color={colors.onPrimary} />
-            <Text kind="tight" style={styles.sharePillText}>초대</Text>
+            <Ionicons name="share-outline" size={14} color={colors.ink} />
+            <Text kind="tight" style={styles.sharePillText} numberOfLines={1}>초대</Text>
           </PressableScale>
         ) : null}
         {party && isMember ? (
@@ -374,26 +455,32 @@ export function PartyRoomScreen({ api, code, myPlaces, onClose, onOpenRoute, onN
             {items.length === 0 ? (
               <View style={styles.empty}>
                 <Text style={styles.stateTitle}>아직 담긴 곳이 없어요</Text>
-                <Text style={styles.stateBody}>아래 ‘내 맛집 담기’로 첫 가게를 올려 보세요.</Text>
+                <Text style={styles.stateBody}>아래 ‘맛집 담기’로 첫 가게를 올려 보세요.</Text>
               </View>
             ) : (
               <Text style={styles.sectionHint}>{partyRoomHint(party)}</Text>
             )}
             {items.map((item) => {
               const own = item.place_id ? photoById.get(item.place_id) : undefined;
-              const photo = primaryPhoto(own?.photos);
+              const ownPhoto = primaryPhoto(own?.photos);
+              const key = partyPhotoKey(item);
+              const stored = key ? storePhotos[key] : undefined;
+              const photo = ownPhoto
+                ? photoUri(api.baseUrl, ownPhoto, { width: PHOTO_LIST_WIDTH })
+                : stored ?? null;
               const voted = item.voted_by_me;
               return (
                 <View key={item.id} style={[styles.row, item.pending ? styles.rowPending : null]}>
                   {photo ? (
                     <AppImage
-                      uri={photoUri(api.baseUrl, photo, { width: PHOTO_LIST_WIDTH })}
+                      uri={photo}
                       style={styles.thumb}
+                      tintSeed={item.id}
                       accessibilityLabel={`${item.name} 사진`}
                     />
                   ) : (
                     <View style={[styles.thumb, styles.thumbIcon]}>
-                      <Ionicons name={categoryIcon(item.category)} size={20} color={colors.inkSoft} />
+                      <Ionicons name={categoryIcon(item.category)} size={19} color={colors.inkFaint} />
                     </View>
                   )}
                   <View style={styles.rowText}>
@@ -428,7 +515,7 @@ export function PartyRoomScreen({ api, code, myPlaces, onClose, onOpenRoute, onN
               <>
                 <View style={styles.footerSlot}>
                   <Button
-                    label="내 맛집 담기"
+                    label="맛집 담기"
                     icon="add"
                     variant="secondary"
                     onPress={() => {
@@ -440,7 +527,7 @@ export function PartyRoomScreen({ api, code, myPlaces, onClose, onOpenRoute, onN
                 </View>
                 <View style={styles.footerSlot}>
                   <Button
-                    label="이걸로 동선 짜기"
+                    label="동선 짜기"
                     icon="navigate"
                     disabled={!canPlanPartyRoute(items)}
                     onPress={startRoute}
@@ -482,21 +569,30 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   title: { ...typography.title, color: colors.ink },
   hint: { ...typography.micro, fontWeight: '400', color: colors.inkFaint },
   sharePill: {
-    minHeight: 34,
+    height: 32,
+    minWidth: 62,
+    // 제목이 길어도 `초대` 글자가 절대 줄어들지 않게 폭을 고정한다.
+    flexShrink: 0,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 12,
+    justifyContent: 'center',
+    gap: 5,
+    paddingHorizontal: 11,
     borderRadius: radius.pill,
-    backgroundColor: colors.primary,
+    backgroundColor: colors.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.lineStrong,
   },
-  sharePillText: { ...typography.micro, color: colors.onPrimary, fontWeight: '700' },
+  sharePillText: { ...typography.micro, color: colors.ink, fontWeight: '700' },
   menu: {
     marginHorizontal: spacing.screen,
     marginBottom: spacing.sm,
     borderRadius: radius.md,
-    backgroundColor: colors.card,
+    backgroundColor: colors.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.line,
     overflow: 'hidden',
+    ...shadow.card,
   },
   menuRow: {
     minHeight: touchSize,
@@ -527,14 +623,14 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.accentSoft,
   },
   previewText: { flex: 1, ...typography.small, color: colors.accentDark },
-  content: { paddingHorizontal: spacing.screen, paddingBottom: spacing.xl, gap: spacing.xs },
-  sectionHint: { ...typography.micro, fontWeight: '400', color: colors.inkFaint, paddingVertical: spacing.xs },
+  content: { paddingHorizontal: spacing.screen, paddingBottom: spacing.xl, gap: spacing.sm },
+  sectionHint: { ...typography.small, fontSize: 12, lineHeight: 17, fontWeight: '400', color: colors.inkFaint, paddingVertical: spacing.xs },
   empty: { paddingVertical: spacing.xxl, alignItems: 'center', gap: spacing.xs },
   state: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.xs, padding: spacing.screen },
   stateTitle: { ...typography.subtitle, color: colors.ink },
   stateBody: { ...typography.small, color: colors.inkSoft, textAlign: 'center' },
   row: {
-    minHeight: 68,
+    minHeight: 64,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
@@ -543,14 +639,14 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.card,
   },
   rowPending: { opacity: 0.6 },
-  thumb: { width: 52, height: 52, borderRadius: radius.sm, backgroundColor: colors.surfaceMuted },
+  thumb: { width: 48, height: 48, borderRadius: radius.sm, backgroundColor: colors.surfaceMuted },
   thumbIcon: { alignItems: 'center', justifyContent: 'center' },
   rowText: { flex: 1, gap: 2 },
   rowName: { ...typography.body, fontWeight: '600', color: colors.ink },
-  rowMeta: { ...typography.micro, fontWeight: '400', color: colors.inkFaint },
+  rowMeta: { ...typography.small, fontSize: 12, lineHeight: 17, fontWeight: '400', color: colors.inkFaint },
   vote: {
-    minWidth: 54,
-    height: touchSize,
+    minWidth: 50,
+    height: 34,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',

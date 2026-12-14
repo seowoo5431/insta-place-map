@@ -240,25 +240,30 @@ test('지도 시트 머리말: `동선` 옆에 `파티` 알약 하나만 더 있
   assert.match(home, /style={styles\.routePill}/);
   // 두 알약은 같은 줄(headActions)에서 동선·파티 순서로 선다.
   assert.match(home, /<View style=\{styles\.headActions\}>[\s\S]*partyPill[\s\S]*routePill/);
-  assert.match(home, /headActions: \{ flexDirection: 'row', alignItems: 'center', gap: 4 \}/);
+  // 2026-12-14: 375pt에서 폴더 이름이 잘리지 않게 알약은 **둘째 줄**(footer)에 붙는다.
+  assert.match(home, /footer=\{!showMapSearch \? \(/);
+  assert.match(home, /headActions: \{ flexDirection: 'row', alignItems: 'center', gap: spacing\.sm \}/);
   // 파티는 흰 알약(눌리기 쉬운 hitSlop) — 채움은 동선 하나만 쓴다.
   assert.match(home, /accessibilityLabel="파티 — 함께 맛집 고르기"/);
-  assert.match(home, /hitSlop=\{8\}/);
+  assert.match(home, /hitSlop=\{7\}/);
 });
 
 test('파티 방: 한눈에 보는 목록 + 하단 고정 버튼 두 개(담기·동선)', () => {
   const room = read('screens/PartyRoomScreen.tsx');
-  assert.match(room, /label="내 맛집 담기"/);
-  assert.match(room, /label="이걸로 동선 짜기"/);
+  // 2026-12-14: 375pt에서 두 버튼이 50:50 으로 들어가게 글자를 줄였다(`내 맛집 담기`·
+  // `이걸로 동선 짜기`는 아이콘+글자가 163pt를 넘어 잘렸다). 뜻은 아이콘과 화면 문장이 맡는다.
+  assert.match(room, /label="맛집 담기"/);
+  assert.match(room, /label="동선 짜기"/);
   // 두 버튼이 50:50 으로 꽉 차게 — 폭은 바깥 View(footerSlot)가 정한다.
-  assert.match(room, /<View style=\{styles\.footerSlot\}>[\s\S]*?label="내 맛집 담기"/);
-  assert.match(room, /<View style=\{styles\.footerSlot\}>[\s\S]*?label="이걸로 동선 짜기"/);
+  assert.match(room, /<View style=\{styles\.footerSlot\}>[\s\S]*?label="맛집 담기"/);
+  assert.match(room, /<View style=\{styles\.footerSlot\}>[\s\S]*?label="동선 짜기"/);
   assert.match(room, /footerSlot: \{ flex: 1 \}/);
   // 참여 전에는 담기·동선 대신 `파티 참여하기` 하나만.
   assert.match(room, /label="파티 참여하기"/);
-  // ❤️ 버튼은 44px 터치 영역.
-  assert.match(room, /vote: \{\s*minWidth: 54,\s*height: touchSize/);
-  // 목록 줄은 사진(내 장소) 또는 카테고리 아이콘 + 이름 + 누가 담았는지 + 득표.
+  // ❤️ 버튼은 34pt 알약 + hitSlop 6 = 터치 46px.
+  assert.match(room, /vote: \{\s*minWidth: 50,\s*height: 34/);
+  assert.match(room, /hitSlop=\{6\}/);
+  // 목록 줄은 사진(내 장소·남의 가게) 또는 카테고리 아이콘 + 이름 + 누가 담았는지 + 득표.
   assert.match(room, /partyItemMeta\(item\)/);
   assert.match(room, /partyVoteLabel\(item\)/);
 });

@@ -101,7 +101,8 @@ test('지도 컨트롤 여백: 시트를 접을수록 지도를 더 쓴다', () 
   assert.ok(mapControlsBottom('min', 20) < mapControlsBottom('peek', 20));
   assert.ok(mapControlsBottom('peek', 20) < mapControlsBottom('open', 20));
   assert.equal(mapControlsBottom('peek', 20), 210);
-  assert.equal(mapControlsBottom('min', Number.NaN), 92);
+  // 2026-12-14: 머리말 둘째 줄(부제 + 파티·동선 알약)만큼 접힌 시트가 높아졌다.
+  assert.equal(mapControlsBottom('min', Number.NaN), 124);
 });
 
 test('searchSheetHeight: 키보드가 뜨면 그만큼 시트를 올려 결과를 가리지 않는다', () => {

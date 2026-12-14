@@ -99,7 +99,8 @@ export function mapControlsBottom(mode: SheetMode, safeBottom: number): number {
   const base = Number.isFinite(safeBottom) ? Math.max(0, safeBottom) : 0;
   if (mode === 'open') return base + 260;
   if (mode === 'peek') return base + 190;
-  return base + 92;
+  // 2026-12-14: 시트 머리말 둘째 줄(부제 + 파티·동선 알약)이 생겨 접힌 시트가 32px 높아졌다.
+  return base + 124;
 }
 
 /**

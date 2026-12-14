@@ -150,9 +150,19 @@ export function PartyListScreen({ api, onClose, onOpenRoom, onNotice, refreshKey
 
       {composer ? (
         <View style={styles.composer}>
-          <Text style={styles.composerTitle}>
-            {composer === 'create' ? '새 파티' : '코드로 참여'}
-          </Text>
+          <View style={styles.composerHead}>
+            <Text style={styles.composerTitle}>
+              {composer === 'create' ? '새 파티' : '코드로 참여'}
+            </Text>
+            <PressableScale
+              accessibilityRole="button"
+              accessibilityLabel="입력 닫기"
+              onPress={() => { hapticLight('select'); setComposer(null); setFormError(null); }}
+              style={styles.composerClose}
+            >
+              <Ionicons name="close" size={18} color={colors.inkSoft} />
+            </PressableScale>
+          </View>
           <View style={styles.inputRow}>
             <TextInput
               value={composer === 'create' ? name : code}
@@ -171,22 +181,15 @@ export function PartyListScreen({ api, onClose, onOpenRoom, onNotice, refreshKey
               returnKeyType="done"
               onSubmitEditing={() => void (composer === 'create' ? createParty() : joinParty())}
             />
+            <Button
+              label={composer === 'create' ? '만들기' : '참여'}
+              size="sm"
+              loading={busy === composer}
+              disabled={busy !== null || (composer === 'create' ? name.trim().length === 0 : code.trim().length === 0)}
+              onPress={() => void (composer === 'create' ? createParty() : joinParty())}
+            />
           </View>
           {formError ? <Text accessibilityLiveRegion="polite" style={styles.error}>{formError}</Text> : null}
-          <View style={styles.composerActions}>
-            <View style={styles.composerSlot}>
-              <Button label="취소" variant="secondary" onPress={() => { setComposer(null); setFormError(null); }} fullWidth />
-            </View>
-            <View style={styles.composerSlot}>
-              <Button
-                label={composer === 'create' ? '만들기' : '참여하기'}
-                loading={busy === composer}
-                disabled={busy !== null || (composer === 'create' ? name.trim().length === 0 : code.trim().length === 0)}
-                onPress={() => void (composer === 'create' ? createParty() : joinParty())}
-                fullWidth
-              />
-            </View>
-          </View>
         </View>
       ) : null}
 
@@ -257,27 +260,31 @@ export function PartyListScreen({ api, onClose, onOpenRoom, onNotice, refreshKey
       )}
 
       <View style={[styles.footer, { paddingBottom: insets.bottom + spacing.sm }]}>
-        <Button
-          label="새 파티"
-          icon="add"
-          onPress={() => {
-            hapticLight('select');
-            setComposer('create');
-            setFormError(null);
-          }}
-          fullWidth
-        />
-        <Button
-          label="코드로 참여"
-          icon="key-outline"
-          variant="secondary"
-          onPress={() => {
-            hapticLight('select');
-            setComposer('join');
-            setFormError(null);
-          }}
-          fullWidth
-        />
+        <View style={styles.footerSlot}>
+          <Button
+            label="새 파티"
+            icon="add"
+            onPress={() => {
+              hapticLight('select');
+              setComposer('create');
+              setFormError(null);
+            }}
+            fullWidth
+          />
+        </View>
+        <View style={styles.footerSlot}>
+          <Button
+            label="코드로 참여"
+            icon="key-outline"
+            variant="secondary"
+            onPress={() => {
+              hapticLight('select');
+              setComposer('join');
+              setFormError(null);
+            }}
+            fullWidth
+          />
+        </View>
       </View>
     </View>
   );
@@ -304,51 +311,59 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   composer: {
     marginHorizontal: spacing.screen,
     marginBottom: spacing.sm,
-    padding: spacing.md,
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.xs,
+    paddingBottom: spacing.md,
     gap: spacing.sm,
     borderRadius: radius.lg,
-    backgroundColor: colors.card,
+    backgroundColor: colors.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.line,
+    ...shadow.card,
   },
-  composerTitle: { ...typography.subtitle, color: colors.ink },
-  inputRow: { flexDirection: 'row' },
+  composerHead: { minHeight: touchSize, flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  composerTitle: { flex: 1, ...typography.subtitle, color: colors.ink },
+  composerClose: { width: touchSize, height: touchSize, alignItems: 'center', justifyContent: 'center' },
+  inputRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   input: {
     flex: 1,
     minHeight: touchSize,
     paddingHorizontal: spacing.md,
     borderRadius: radius.md,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.card,
     ...typography.body,
     color: colors.ink,
   },
-  composerActions: { flexDirection: 'row', gap: spacing.sm },
-  composerSlot: { flex: 1 },
   error: { ...typography.small, color: colors.danger },
   state: { flex: 1, justifyContent: 'center', padding: spacing.screen },
-  content: { paddingHorizontal: spacing.screen, paddingTop: spacing.xs, gap: spacing.sm },
+  content: { paddingHorizontal: spacing.screen, paddingTop: spacing.xs, gap: spacing.md },
   empty: { paddingVertical: spacing.xxl, alignItems: 'center', gap: spacing.sm },
   emptyTitle: { ...typography.subtitle, color: colors.ink },
   emptyBody: { ...typography.small, color: colors.inkSoft, textAlign: 'center', lineHeight: 20 },
   card: {
-    minHeight: 72,
+    minHeight: 76,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
-    padding: spacing.md,
+    padding: spacing.sm,
+    paddingRight: spacing.md,
     borderRadius: radius.lg,
     backgroundColor: colors.card,
   },
-  cover: { width: 48, height: 48, borderRadius: radius.md, backgroundColor: colors.surfaceMuted },
+  cover: { width: 56, height: 56, borderRadius: radius.md, backgroundColor: colors.surfaceMuted },
   coverIcon: { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.peanutSoft },
   cardText: { flex: 1, gap: 3 },
   cardTitle: { ...typography.subtitle, color: colors.ink },
-  cardMeta: { ...typography.micro, fontWeight: '400', color: colors.inkFaint },
+  cardMeta: { ...typography.small, fontSize: 12, lineHeight: 17, fontWeight: '400', color: colors.inkFaint },
   footer: {
+    flexDirection: 'row',
+    gap: spacing.sm,
     paddingHorizontal: spacing.screen,
     paddingTop: spacing.sm,
-    gap: spacing.sm,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.line,
     backgroundColor: colors.surface,
     ...shadow.card,
   },
+  footerSlot: { flex: 1 },
 });
