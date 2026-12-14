@@ -73,7 +73,9 @@ _PHOTO_HOSTS = {
 _NAVER_SOURCE = re.compile(r"place\.naver\.com/(?:restaurant|place|cafe|bar|hairshop|attraction|accommodation)/(\d{4,})")
 _MATCH_RADIUS_M = 400
 _SAME_VENUE_RADIUS_M = 100
-_ROAD_ADDRESS = re.compile(r"^(.+?\s[가-힣A-Za-z0-9·.\-]+(?:로|길)\s*\d{1,5}(?:-\d{1,5})?)")
+# 주소 어디에 있든 **도로명 + 건물번호**만 집는다. 앞에 붙은 시·도·시·군·구 표기가
+# `광주 서구 …` / `전남광주통합특별시 서구 …`처럼 달라도 같은 건물로 비교하기 위해서다.
+_ROAD_PART = re.compile(r"([가-힣A-Za-z0-9·.\-]+(?:로|길)\s*\d{1,5}(?:-\d{1,5})?)")
 _DAY_INDEX = {"일": 0, "월": 1, "화": 2, "수": 3, "목": 4, "금": 5, "토": 6}
 _DAY_FULL = ("일요일", "월요일", "화요일", "수요일", "목요일", "금요일", "토요일")
 _PRICE = re.compile(r"[0-9]{1,3}(?:,[0-9]{3})*|[0-9]{1,7}", flags=re.ASCII)
@@ -311,14 +313,15 @@ def _detail_state(state: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]
 # 가게 id 찾기 (이름 + 주소 + 좌표 → 네이버 placeId)
 # --------------------------------------------------------------------------- #
 def _building_key(address: str) -> str:
-    """도로명+건물번호만 남긴 비교 키. 뒤에 붙은 건물명·층·호는 버린다.
+    """도로명+건물번호만 남긴 비교 키. 앞의 시·도·시·군·구 표기와 뒤의 건물명·층·호는 버린다.
 
     네이버는 같은 건물을 `대전광역시 서구 대덕대로 243 광신빌딩 1층`처럼 등록하는데,
     카카오는 `대전 서구 대덕대로 243`으로 준다. 건물번호까지만 보면 같은 곳이다
-    (2026‑12‑12 실서버에서 이 차이 때문에 사진·메뉴가 비던 곳 5~6곳).
+    (2026‑12‑12 실서버에서 이 차이 때문에 사진·메뉴가 비던 곳 5~6곳). 시·도 이름도
+    비교에서 뺀다 — 네이버가 행정 통합 이름(`전남광주통합특별시`)으로 적고 저장 주소는
+    `광주`로 적으면, 같은 도로·건물번호인데도 키가 갈렸다(2026‑12‑14 실서버 실측).
     """
-    text = re.sub(r"^대한민국[,\s]+", "", unicodedata.normalize("NFKC", address or "").strip())
-    match = _ROAD_ADDRESS.match(text)
+    match = _ROAD_PART.search(_without_province(address))
     return venue_address_key(match[1]) if match else ""
 
 
@@ -337,14 +340,25 @@ def _strip_branch(name: str) -> str:
     return stripped if len(stripped) >= 3 else name
 
 
-def _search_queries(name: str) -> list[str]:
+def _drop_region(word: str) -> str:
+    """낱말 앞에 붙은 지역 이름을 뗀다(`광주화정점` → `화정점`). 검색 질의에만 쓴다."""
+    for region in _REGION_WORDS:
+        if word.startswith(region) and len(word) > len(region):
+            return word[len(region):]
+    return word
+
+
+def _search_queries(name: str, address: str = "") -> list[str]:
     """검색 질의 후보(첫 번째가 저장 이름 그대로, 그다음이 짧게 바꾼 것).
 
     네이버는 `원조태평소국밥 본점`처럼 지점명이 붙은 질의에 **0건**을 돌려주는 때가 있고,
     공공 상가데이터의 영업신고 상호는 브랜드 뒤에 메뉴를 붙여 길게 적는다
     (`찜의정석돼지김치찜` — 네이버는 `찜의정석`으로만 찾아 준다, 2026-12-13 실측). 그래서
     지점명 제거 → 특수문자 정리 → 핵심 상호 → **띄어쓰기 없는 긴 상호의 앞부분** 순으로
-    몇 번만 더 물어본다(성공하면 더 묻지 않는다).
+    몇 번만 더 물어본다(성공하면 더 묻지 않는다). 주소가 있으면 마지막에 **상호 + 도로명**과
+    **지역 이름을 뺀 상호**도 물어본다 — 동·구가 상호에 섞여 들어온 글이나(`대전 중리동 맛집 …`)
+    지점명이 붙은 질의에 0건이 오는 때를 건너뛰기 위해서다. 후보는 어느 질의든 주소·좌표·
+    이름으로 다시 걸러 내므로(`_pick_from_query`) 질의를 바꾼다고 다른 가게가 붙지 않는다.
     """
     base = " ".join((name or "").split())
     queries: list[str] = [base] if base else []
@@ -367,7 +381,22 @@ def _search_queries(name: str) -> list[str]:
         for size in (6, 4):
             if len(compact) > size:
                 add(compact[:size])
-    return queries[:5]
+    if base and " " in base:
+        # 지역 이름이 상호에 섞인 글(`댄싱컵 광주화정점` → `댄싱컵 화정점`)은 지역을 뺀 상호로 한 번 더.
+        core = _strip_branch(base)
+        regionless = " ".join(
+            _drop_region(word) for word in core.split()
+            if word not in _REGION_WORDS and not _PROVINCE_TOKEN.fullmatch(word)
+        )
+        if regionless and regionless != core:
+            add(regionless)
+    if base and address:
+        road = _road_name(address)
+        # "싸인 상무대로916번길"처럼 상호+도로명으로 물으면 같은 이름의 다른 지점이
+        # 100건 섞여 오는 흔한 상호(`싸인`·`퀴비`)도 한 곳으로 좁혀진다.
+        if road:
+            add(f"{_strip_branch(cleaned) if cleaned else base} {road}")
+    return queries[:6]
 
 
 def _coordinates(place: dict[str, Any]) -> tuple[float, float] | None:
@@ -524,6 +553,37 @@ _PROVINCE_LONG = {
     "충청북도": "충북", "충청남도": "충남", "전북특별자치도": "전북", "전라북도": "전북",
     "전라남도": "전남", "경상북도": "경북", "경상남도": "경남", "제주특별자치도": "제주",
 }
+# 시·도 표기는 주소 비교에서 통째로 뺀다. 저장 주소는 `광주`, 네이버는 `전남광주통합특별시`처럼
+# 같은 곳을 다른 이름으로 적고(2026‑12‑14 실서버 실측), 행정 통합 이름은 목록에 넣어 두면
+# 또 바뀐다. `_PROVINCE_TOKEN`은 목록에 없는 새 시·도 이름(`…특별시`·`…광역시`·`…도`)도 잡는다.
+_SHORT_PROVINCES = frozenset(_PROVINCE_LONG.values())
+_PROVINCE_TOKEN = re.compile(r"[가-힣]{2,12}(?:특별시|광역시|특별자치시|특별자치도|도)$")
+
+
+def _without_province(address: str) -> str:
+    """주소 앞의 시·도 낱말을 뗀 나머지(`전남광주통합특별시 서구 풍금로 25` → `서구 풍금로 25`).
+
+    시·도가 없는 주소(`동계천로 143-5 1층`)는 그대로 둔다.
+    """
+    text = re.sub(r"^대한민국[,\s]+", "", unicodedata.normalize("NFKC", address or "").strip())
+    province, space, rest = text.partition(" ")
+    if space and province and (province in _SHORT_PROVINCES or _PROVINCE_TOKEN.fullmatch(province)):
+        return rest
+    return text
+
+
+def _road_name(address: str) -> str:
+    """주소에서 도로명만(`상무대로916번길 8` → `상무대로916번길`). 없으면 빈 문자열."""
+    match = _ROAD_PART.search(_without_province(address))
+    return re.sub(r"\s*\d{1,5}(?:-\d{1,5})?$", "", match[1]).strip() if match else ""
+
+
+def _districts(address: str) -> set[str]:
+    """주소의 시·군·구 낱말(`전남광주통합특별시 서구 풍금로 25` → `{서구}`)."""
+    return {
+        word for word in _without_province(address).split()
+        if len(word) >= 2 and word.endswith(("시", "군", "구"))
+    }
 # 층·호 표기는 주소 비교에서 의미가 없다(`…84 1층` ↔ `…84`).
 _FLOOR_NOISE = re.compile(r"(?:지하\s*)?\d{1,3}\s*층|\d{1,4}\s*호")
 _ROAD_NUMBER = re.compile(r"(?:로|길)\s*\d")
@@ -536,7 +596,7 @@ def _address_signature(address: str) -> str:
     `대전 대덕구 계족로 489번길 84` 와 `대전광역시 대덕구 계족로489번길 84 1층` 은
     같은 가게다(2026-12-12 실서버에서 두 표기가 갈려 사진·메뉴가 비던 원인).
     """
-    text = unicodedata.normalize("NFKC", address or "")
+    text = _without_province(address)
     text = _PAREN.sub("", _FLOOR_NOISE.sub("", text))
     text = re.sub(r"\s+", "", text).casefold()
     for long_name, short_name in _PROVINCE_LONG.items():
@@ -553,6 +613,8 @@ def _address_matches(saved: str, candidate: str) -> bool:
     2) 아니면 **도로명 + 건물번호**까지만 비교한다. 네이버가 뒤에 `광신빌딩 1층`,
        `1,2층`, `수정빌딩 4층`, `지상 1층`, `대전역사 2F`를 붙여도 같은 건물이다.
        건물번호가 다르면(`계족로489번길 84` ↔ `90`) 여전히 다른 곳으로 본다.
+       도로명이 같아도 시·군·구가 둘 다 적혀 있는데 서로 다르면 다른 곳이다(같은 도로명이
+       다른 구에도 있다) — 좌표가 400m 안이어도 다른 동네일 수 있어 이 확인을 남긴다.
     """
     left, right = _address_signature(saved), _address_signature(candidate)
     if left and right:
@@ -564,7 +626,10 @@ def _address_matches(saved: str, candidate: str) -> bool:
         if long.startswith(short) and re.fullmatch(r"(?:번길|번지)\d{0,5}", long[len(short):]):
             return True
     saved_key, candidate_key = _building_key(saved), _building_key(candidate)
-    return bool(saved_key) and saved_key == candidate_key
+    if not saved_key or saved_key != candidate_key:
+        return False
+    saved_districts, candidate_districts = _districts(saved), _districts(candidate)
+    return not (saved_districts and candidate_districts and not saved_districts & candidate_districts)
 
 
 def _candidate_address(candidate: dict[str, Any]) -> str:
@@ -594,8 +659,11 @@ def find_place_id(place: dict[str, Any]) -> str | None:
     chosen, reason = _pick_from_query(name, name, address, coordinates)
     if chosen is not None:
         return chosen
-    # 질의를 짧게 바꿔 한두 번만 더 물어본다(`원조태평소국밥 본점` → `원조태평소국밥`).
-    for query in _search_queries(name)[1:]:
+    # 질의를 짧게·다르게 바꿔 몇 번만 더 물어본다(`원조태평소국밥 본점` → `원조태평소국밥`,
+    # `싸인` → `싸인 상무대로916번길`). 429로 멈춘 상태면 더 두드리지 않는다.
+    for query in _search_queries(name, address)[1:]:
+        if blocked():
+            break
         chosen, reason = _pick_from_query(query, name, address, coordinates)
         if chosen is not None:
             return chosen
