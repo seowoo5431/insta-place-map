@@ -3563,6 +3563,8 @@ def verify_ad_free_purchase(
     updated = db.set_ad_free(user["id"], True)
     if updated is None:
         raise api_error(401, "unauthorized", "계정을 찾을 수 없어요. 다시 로그인해 주세요.")
+    # 광고 제거 상태를 바꿨으니 계정 메모도 바로 비운다(15초 동안 옛 상태로 보이지 않게).
+    auth.invalidate_user_cache(user["id"])
     # 계정에 적용한 **뒤**에 스토어 거래를 승인한다(Google Play). 적용하지 못한 결제는 위에서
     # 거절되어 승인되지 않으므로, 그 계정으로 로그인하면 같은 결제를 다시 받을 수 있다.
     acknowledged = (
