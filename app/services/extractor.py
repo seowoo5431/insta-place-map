@@ -1346,20 +1346,47 @@ def _latin_name(name: str | None) -> bool:
     return bool(value) and bool(re.fullmatch(r"[A-Za-z0-9 .&'\-]+", value)) and bool(re.search(r"[A-Za-z]", value))
 
 
+def _hints_mismatch_branch(
+    caption_name: str | None, map_name: str | None, hints: list[str] | None
+) -> bool:
+    """지점 힌트가 있는데 지도 이름이 **다른 지점**을 가리키는가.
+
+    캡션·해시태그가 `대전역`을 가리키는데 지도 이름이 `성심당 본점`이면 같은 브랜드의
+    다른 지점이다. 이때는 이름·좌표를 본점으로 덮지 않는다(힌트가 붙은 후보를 찾지
+    못했으면 이름을 그대로 두는 편이 안전하다).
+    """
+    stems = ai_extractor.hint_stems(hints)
+    if not stems or not map_name:
+        return False
+    compact_map = re.sub(r"\s+", "", map_name).lower()
+    if any(stem in compact_map for stem in stems):
+        return False
+    caption = re.sub(r"\s+", "", caption_name or "").lower()
+    if not caption:
+        return False
+    # 캡션 상호를 그대로 잇는 같은 브랜드의 다른 지점일 때만 막는다(다른 가게는 기존 규칙이 막는다).
+    return bool(compact_map.startswith(caption) or _name_similarity(caption_name or "", map_name) >= 0.55)
+
+
 def _map_name_preferred(
     caption_name: str | None,
     map_name: str | None,
     address: str | None,
     matched: dict[str, Any],
     text: str | None = None,
+    hints: list[str] | None = None,
 ) -> bool:
     """지도 검색이 찾은 공식 상호를 캐션 이름 대신 쓸지.
 
     같은 가게의 표기만 다를 때(`CAP`↔`캡`), 지점·분점이 붙은 공식명(`백송한우 대전점`),
     오타·은어(`금나연손칼국수`↔`금나연손수제비`)를 지도가 바로잡는다. 다른 건물·다른
     가게로 덮어쓰지 않도록 이름이 충분히 비슷하거나, 캡션 주소가 지도 주소와 같을 때만 받는다.
+    `hints`(지점·역·동네·호점)가 있으면 그 힌트를 담지 않은 같은 브랜드의 다른 지점
+    (`성심당` → `성심당 본점`)으로 덮지 않는다.
     """
     if not map_name:
+        return False
+    if _hints_mismatch_branch(caption_name, map_name, hints):
         return False
     if not caption_name or caption_name == "이름 미확인":
         return True
@@ -1756,9 +1783,17 @@ def _name_confirmed(name: str | None, text: str | None, explicit_name: str | Non
 
 
 def match_shared_place(
-    name: str, region: str | None, address: str | None, *, searcher: PlaceSearcher | None = None
+    name: str,
+    region: str | None,
+    address: str | None,
+    *,
+    searcher: PlaceSearcher | None = None,
+    hints: list[str] | None = None,
 ) -> dict[str, Any] | None:
-    """게시물에 적힌 주소가 있으면 같은 주소의 검색 결과만 먼저 비교한다."""
+    """게시물에 적힌 주소가 있으면 같은 주소의 검색 결과만 먼저 비교한다.
+
+    주소가 없고 지점 힌트(`대전역`·`안국`·`2호점`)가 있으면 그 힌트를 담은 후보만 받는다.
+    """
     if address:
         matched = ai_extractor.match_place(
             name, address, searcher=searcher, accept=lambda item: matches_place_address(address, item)
@@ -1767,7 +1802,7 @@ def match_shared_place(
             # 주소가 같은 후보는 이름 유사도가 조금 낮아도(표기 차이) 이긴다.
             # `verified_for_auto_save`는 그대로 두어 자동 저장 여부는 바꾸지 않는다.
             return matched
-    return ai_extractor.match_place(name, region, searcher=searcher)
+    return ai_extractor.match_place(name, region, searcher=searcher, hints=hints)
 
 
 def _confirm_place(
@@ -1961,6 +1996,176 @@ def _hashtag_hints(hashtags: list[str]) -> dict[str, Any]:
         "tag_names": tag_names[:3],
         "tags": [token for _category, token in categories],
     }
+
+
+# 캡션의 `역` 낱말 중 역 이름이 아닌 것(지역·번역·교육…).
+_HINT_STATION_BLOCK_WORDS = frozenset({
+    "지역", "무역", "번역", "교육", "광역", "전역", "하역", "본역", "업역", "구역", "영역",
+    "수역", "해역", "용역", "면역", "사역", "부역", "노역", "동역", "서역", "반역", "내역", "조역",
+})
+# `자유무역`·`자동번역`처럼 다른 낱말 뒤에 붙어 역 이름처럼 보이는 합성어 꼬리.
+_HINT_STATION_BLOCK_SUFFIXES = ("지역", "무역", "번역", "교육")
+# `#안국맛집`처럼 맛집 이름에 흔히 붙는 동네 낱말. 지점 힌트로만 쓰고 상호 추출에는
+# 쓰지 않는다(추출 규칙을 건드리면 기존 정확도가 흔들린다).
+_HINT_AREA_WORDS = frozenset({
+    "안국", "서촌", "익선", "북촌", "삼청", "한남", "이태원", "경리단", "망원", "연남", "연희",
+    "합정", "상수", "홍대", "신사", "압구정", "청담", "성수", "서울숲", "을지로", "광화문",
+    "명동", "건대", "대학로", "노량진", "서면", "전포", "광안리", "해운대", "남포동", "동성로",
+    "둔산", "봉선", "상무", "수완", "중리", "충장로", "시청", "정자", "판교", "일산", "분당",
+})
+# 역 이름·지점 이름 뒤에 붙는 조사(`대전역에서`·`안국역 3번 출구`).
+_HINT_PARTICLES = (
+    "에서", "에게", "으로", "부터", "까지", "은", "는", "이", "가", "을", "를",
+    "도", "만", "과", "와", "의", "에", "로", "앞", "뒤", "근처", "부근", "쪽", "방면", "출구",
+)
+
+
+def _strip_hint_particle(word: str) -> str:
+    """낱말 끝의 조사를 뗀다(`성수에서` → `성수`)."""
+    for particle in _HINT_PARTICLES:
+        if len(word) > len(particle) + 1 and word.endswith(particle):
+            return word[: -len(particle)]
+    return word
+
+
+def _hint_station_tokens(value: str, *, bounded: bool) -> list[str]:
+    """글 안의 역 이름(`대전역`·`성수역`). 지역·번역 같은 낱말은 뺀다.
+
+    `bounded=True`는 문장용이다. 낱말 왼쪽 경계를 요구해 `오늘대전역`처럼 붙여 쓴
+    수식어를 역 이름에 끌어들이지 않고, 오른쪽은 조사까지 받는다(`대전역에서`).
+    """
+    found: list[str] = []
+    pattern = r"(?<![가-힣])([가-힣]{2,6}역)" if bounded else r"([가-힣]{1,6}역)"
+    for match in re.finditer(pattern, value or ""):
+        token = match.group(1)
+        if len(token) < 3:
+            continue
+        if bounded and not _HINT_PARTICLES_AFTER.match((value or "")[match.end():]):
+            continue
+        if text_is_blocked_station(token):
+            continue
+        if token not in found:
+            found.append(token)
+    return found
+
+
+_HINT_PARTICLES_AFTER = re.compile(
+    r"^(?=$|[\s,.:;!?~\)\]\"'…·]|에서|에게|으로|부터|까지|은|는|이|가|을|를|도|만|과|와|의|에|로|앞|뒤|근처|부근|쪽|방면|출구)"
+)
+
+
+def text_is_blocked_station(token: str) -> bool:
+    """역처럼 생겼지만 역 이름이 아닌 낱말인가(`지역`·`자유무역`)."""
+    if token in _HINT_STATION_BLOCK_WORDS:
+        return True
+    return len(token) <= 5 and any(token.endswith(suffix) for suffix in _HINT_STATION_BLOCK_SUFFIXES)
+
+
+def _hint_branch_tokens(value: str, *, compact_name: str = "", bounded: bool = True) -> list[str]:
+    """지점 표기(`대전역점`·`안국점`·`2호점`) 중 동네·역·번호가 붙은 것."""
+    found: list[str] = []
+    pattern = r"(?<![가-힣0-9])([가-힣0-9]{2,8}점)" if bounded else r"([가-힣0-9]{2,8}점)"
+    for match in re.finditer(pattern, value or ""):
+        token = match.group(1)
+        if compact_name and token.startswith(compact_name) and len(token) - len(compact_name) >= 2:
+            token = token[len(compact_name):]
+        stem = token[:-1]
+        if re.fullmatch(r"\d{1,2}호", stem):
+            pass
+        elif stem.endswith("역"):
+            # `대전역점`은 역 이름(`대전역`)으로 기억한다(지도 이름이 `대전역점`이어도 견줄 수 있다).
+            token = stem
+        elif not (_area_token(stem) or stem in _HINT_AREA_WORDS):
+            continue
+        if len(token) < 2 or token in found:
+            continue
+        found.append(token)
+    return found
+
+
+def _neighborhood_hint(value: str | None) -> str | None:
+    """동네 이름 표기를 후보 이름과 견줄 낱말로(`성수동`→`성수`, `부산 서면`→`서면`)."""
+    text = (value or "").strip()
+    if not text:
+        return None
+    text = _strip_hint_particle(text)
+    if text.endswith(("동", "읍", "면", "리")) and len(text) >= 3:
+        return text[:-1]
+    if text in _HINT_AREA_WORDS:
+        return text
+    if _area_token(text) and not _broad_region(text) and not text.endswith(("구", "시", "군")):
+        return text
+    return None
+
+
+def _place_hints(
+    text: str | None,
+    hashtags: list[str] | None,
+    name: str | None = None,
+    region: str | None = None,
+) -> list[str]:
+    """캡션·해시태그가 가리키는 **지점·역·동네·호점 힌트**를 버리지 않고 모은다.
+
+    `#성심당대전역맛집 #대전여행` → `['대전역']` / `#블루보틀성수` → `['성수']` /
+    `교촌치킨 둔산2호점` → `['2호점']`. 상호(`성심당`)는 이름 쪽에서 뽑고, 여기서는
+    "어느 지점인가"를 가리키는 말만 모아 지도 검색 질의·후보 점수에 쓴다.
+    상호가 이미 담고 있는 힌트도 남긴다(다른 지점 후보를 걸러 내는 데 쓴다).
+    """
+    hints: list[str] = []
+
+    def add(token: str | None) -> None:
+        value = re.sub(r"\s+", "", token or "").strip(".,·-_/")
+        if len(value) < 2 or value in hints:
+            return
+        for existing in hints:
+            if value in existing:
+                return  # 더 구체적인 표기(`대전역점`)가 이미 있다
+        hints[:] = [existing for existing in hints if existing not in value]
+        hints.append(value)
+
+    compact_name = re.sub(r"\s+", "", name or "")
+    tags = [(tag or "").replace("_", "") for tag in hashtags or []]
+    # 1) 해시태그: 상호 뒤에 붙은 꼬리(`성심당대전역맛집` → `대전역`)와 호점 표기.
+    for tag in tags:
+        if compact_name and tag == compact_name:
+            for token in re.findall(r"\d{1,2}호점", tag):
+                add(token)
+            continue
+        if compact_name and tag.startswith(compact_name) and len(tag) > len(compact_name):
+            scope = tag[len(compact_name):]
+        else:
+            scope = tag
+        for token in _hint_station_tokens(scope, bounded=False):
+            add(token)
+        for token in _hint_branch_tokens(scope, bounded=False):
+            add(token)
+        for token in re.findall(r"\d{1,2}호점", tag):
+            add(token)
+        # `#땀땀서면`·`#블루보틀성수`·`#서면맛집`처럼 동네 이름이 앞이나 뒤에 붙은 태그
+        for size in range(min(6, len(scope)), 1, -1):
+            candidate = _neighborhood_hint(scope[:size])
+            if candidate:
+                add(candidate)
+                break
+    body = HASHTAG_PATTERN.sub(" ", text or "")
+    # 2) 문장: 역 이름·호점·동네+지점 표기.
+    for token in _hint_station_tokens(body, bounded=True):
+        add(token)
+    for token in re.findall(r"\d{1,2}호점", body):
+        add(token)
+    for token in _hint_branch_tokens(body, compact_name=compact_name, bounded=True):
+        add(token)
+    # 3) 동네 낱말(`성수에서`·`연남동`). 시·도·구 이름은 지점을 가르지 못하므로 뺀다.
+    for word in re.findall(r"[가-힣]{2,6}", body):
+        candidate = _neighborhood_hint(word)
+        if candidate and candidate not in compact_name:
+            add(candidate)
+    # 4) 이미 뽑은 지역이 동네 단위면(`성수동`·`부산 서면`) 그것도 힌트다.
+    for part in re.split(r"\s+", region or ""):
+        candidate = _neighborhood_hint(part)
+        if candidate:
+            add(candidate)
+    return hints
 
 
 def _looks_like_sentence(line: str) -> bool:
@@ -4138,6 +4343,8 @@ def extract_place(
     # 캡션에 상호로 볼 수 있는 토큰(라벨·괄호·📍 태그, 없으면 `#상호` 태그).
     caption_token = explicit_name or (hashtag_hints.get("tag_names") or [None])[0]
     caption_token_source = explicit_source if explicit_name else ("hashtag" if caption_token else None)
+    # 캡션·해시태그가 가리키는 지점·역·동네·호점 힌트(지도 검색 질의·후보 점수·덮어쓰기 방지에 쓴다).
+    hints = _place_hints(place_text, hashtags, name, region) if name and name != "이름 미확인" else []
     if address and name_conf < 0.6:
         address_probed = True
         address_place, address_candidates = place_from_address(
@@ -4154,13 +4361,40 @@ def extract_place(
                 caption_token
                 and not (caption_token_source == "hashtag" and _hashtag_account_tag(caption_token))
                 and not _same_caption_name(caption_token, address_name)
-                and not _map_name_preferred(caption_token, address_name, address, address_place, place_text)
+                and not _map_name_preferred(caption_token, address_name, address, address_place, place_text, hints=hints)
             ):
                 name, name_source = caption_token, caption_token_source or name_source
                 resolved = address_place
                 name_conflict = True
             else:
                 name, name_source, resolved = address_name, "address_search", address_place
+
+    # --- 지점 힌트(역·동네·호점)로 같은 브랜드의 **맞는 지점**을 지도에서 확정한다 ---
+    # `#성심당대전역맛집`처럼 해시태그에서 상호만 뽑고 지점 힌트를 버리면, 지도 검색이
+    # `성심당`만 보고 `성심당 본점`을 골라 저장한다(본점 좌표·사진). 캡션·해시태그에
+    # `대전역`·`안국`·`2호점` 같은 힌트가 있으면 질의에 붙이고, 그 힌트를 담은 후보만
+    # 받는다(힌트가 붙은 후보가 없으면 이름을 바꾸지 않는다). AI가 없어도 같은 규칙으로
+    # 동작하도록 AI 단계 앞에서 한 번만 본다 — 지도 검색은 이미 하던 한 번과 같다.
+    if (
+        hints
+        and allow_network is not False
+        and platform not in ("kakao_map", "naver_map")
+        and not address
+        and not name_conflict
+        and not (resolved and resolved.get("lat") is not None)
+    ):
+        hinted_place = ai_extractor.match_place(
+            name, region, searcher=searcher, hints=hints, min_similarity=0.4
+        )
+        hinted_name = _valid_name(str(hinted_place.get("name") or ""), min_len=1) if hinted_place else None
+        if hinted_place:
+            resolved = hinted_place
+            if (
+                hinted_name
+                and hinted_name != name
+                and _map_name_preferred(name, hinted_name, None, hinted_place, place_text, hints=hints)
+            ):
+                name, name_source = hinted_name, "map_search"
 
     # --- 카테고리(표준 5종) + 세부 업종(술집·베이커리·브런치·전시·팝업) ---
     # 해시태그의 "맛집/카페"는 뭉뚱그린 말이라 본문·제목만으로 먼저 판단한다.
@@ -4306,7 +4540,7 @@ def extract_place(
             if fields.get("summary"):
                 summary = fields["summary"]
             tags = fields.get("tags") or tags
-            ai_matched = match_shared_place(name, region, address, searcher=searcher)
+            ai_matched = match_shared_place(name, region, address, searcher=searcher, hints=hints)
             if ai_matched is None and address and _latin_name(name):
                 # 한글↔영문 표기(`CAP`↔`캡`)는 이름 유사도로 잇지 못한다. 이름+주소로 같은
                 # 건물을 한 번 더 찾아보고, 주소가 같으면 그 공식 표기를 쓴다.
@@ -4370,7 +4604,7 @@ def extract_place(
         if (
             map_name_value
             and map_name_value != name
-            and _map_name_preferred(name, map_name_value, address, map_place, place_text)
+            and _map_name_preferred(name, map_name_value, address, map_place, place_text, hints=hints)
         ):
             name, name_source = map_name_value, "map_search"
 
