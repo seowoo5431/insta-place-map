@@ -22,7 +22,7 @@ from collections.abc import Callable, Iterator
 from typing import Any
 from urllib.parse import parse_qsl, unquote, unquote_plus, urlencode, urlsplit, urlunsplit
 
-from . import ai_extractor, geocode
+from . import ai_extractor, area_lexicon, geocode
 from .ai_summary import build_ai_summary
 from .geocode import normalize_region
 
@@ -1982,6 +1982,32 @@ def _hashtag_hints(hashtags: list[str]) -> dict[str, Any]:
         if name not in names:
             names.append(name)
     region_category = None
+    # 상호+동네만 붙은 태그(`#땀땀서면`·`#카페온화연남`)는 통째로 지역 표기·불용어로 보여
+    # 위 규칙에서 버려지고, 이름이 `이름 미확인`이 된다. 꼬리 동네를 떼어 상호만 살린다.
+    # 태그 자체가 이미 상호인 경우(`#성수족발`)에는 손대지 않는다.
+    for raw in hashtags:
+        compact = (raw or "").replace("_", "")
+        if len(compact) < 4 or _tag_candidate(compact):
+            continue
+        split = _split_tag_name_area(compact)
+        if not split:
+            continue
+        head = split[0]
+        # 같은 앞머리를 쓰는 태그가 둘 이상이면(`#밍그래광주`·`#밍그래동명동`) 계정 시리즈다.
+        # 이때 앞머리는 가게 이름이 아니라 계정 이름이다.
+        if sum(1 for tag in [t.replace("_", "") for t in hashtags] if tag.startswith(head)) >= 2:
+            continue
+        if head in names:
+            continue
+        # 같은 태그에서 앞말(업종어)만 떼어 만든 이름(`#카페온화연남` → `온화연남`)은
+        # 동네가 꼬리에 남아 있다. 동네까지 뗀 상호(`카페온화`)가 지도 검색에 낫다.
+        derived = [name for name in names if compact.endswith(name) and name != compact]
+        if derived:
+            for old in derived:
+                names[names.index(old)] = head
+            tag_names = [item for item in tag_names if item not in derived]
+        if head not in names:
+            names.append(head)
     if categories:
         order = [category for category, _words in CATEGORY_RULES] + ["기타"]
         counts: dict[str, int] = {}
@@ -2007,12 +2033,13 @@ _HINT_STATION_BLOCK_WORDS = frozenset({
 _HINT_STATION_BLOCK_SUFFIXES = ("지역", "무역", "번역", "교육")
 # `#안국맛집`처럼 맛집 이름에 흔히 붙는 동네 낱말. 지점 힌트로만 쓰고 상호 추출에는
 # 쓰지 않는다(추출 규칙을 건드리면 기존 정확도가 흔들린다).
+# 전국 상권 이름은 `area_lexicon.AREA_HINT_WORDS`에 권역별로 모아 두었다.
 _HINT_AREA_WORDS = frozenset({
     "안국", "서촌", "익선", "북촌", "삼청", "한남", "이태원", "경리단", "망원", "연남", "연희",
     "합정", "상수", "홍대", "신사", "압구정", "청담", "성수", "서울숲", "을지로", "광화문",
     "명동", "건대", "대학로", "노량진", "서면", "전포", "광안리", "해운대", "남포동", "동성로",
     "둔산", "봉선", "상무", "수완", "중리", "충장로", "시청", "정자", "판교", "일산", "분당",
-})
+}) | area_lexicon.AREA_HINT_WORDS
 # 역 이름·지점 이름 뒤에 붙는 조사(`대전역에서`·`안국역 3번 출구`).
 _HINT_PARTICLES = (
     "에서", "에게", "으로", "부터", "까지", "은", "는", "이", "가", "을", "를",
@@ -2075,7 +2102,7 @@ def _hint_branch_tokens(value: str, *, compact_name: str = "", bounded: bool = T
         elif stem.endswith("역"):
             # `대전역점`은 역 이름(`대전역`)으로 기억한다(지도 이름이 `대전역점`이어도 견줄 수 있다).
             token = stem
-        elif not (_area_token(stem) or stem in _HINT_AREA_WORDS):
+        elif not (_area_token(stem) or _neighborhood_hint(stem)):
             continue
         if len(token) < 2 or token in found:
             continue
@@ -2084,19 +2111,65 @@ def _hint_branch_tokens(value: str, *, compact_name: str = "", bounded: bool = T
 
 
 def _neighborhood_hint(value: str | None) -> str | None:
-    """동네 이름 표기를 후보 이름과 견줄 낱말로(`성수동`→`성수`, `부산 서면`→`서면`).
+    """동네 이름 표기를 후보 이름과 견줄 낱말로(`성수동`->`성수`, `부산 서면`->`서면`).
 
-    동네 사전(`_known_region`)에 있거나 잘 알려진 맛집 동네만 받는다. 낱말 끝을 보고
-    `면`·`동`을 무작정 떼면 `서면`이 `서`가 된다.
+    전국을 같은 규칙으로 본다(2026-12-14 전국 확장).
+    1. 상권 사전(`_HINT_AREA_WORDS`·`geocode.DISTRICTS`)에 있는 이름 — `성수`·`연남`·`서면`.
+    2. 전국 법정동 사전(`area_lexicon.LEGAL_DONGS`)의 `동`·`읍`·`면` 이름 — `봉명동`·
+       `동명동`·`금산읍`. 사전에 없는 `카이센동`·`이우동`은 동네가 아니다(상호·메뉴).
+    3. `~리단길`처럼 상권 이름에만 붙는 꼬리 — `황리단길`·`객리단길`.
+    시·도 이름은 지점을 가르지 못하므로 넣지 않는다(`대전`·`경기`).
+
+    낱말 끝을 보고 `면`·`동`을 무작정 떼지 않는다 — `서면`이 `서`가 되고, `성수동`은
+    `성수`로 견줘야 `블루보틀 성수`와 맞는다(`ai_extractor.hint_stems`가 꼬리를 뗐다).
+    조사를 떼기 전 표기를 먼저 본다 — `동성로`·`충장로`처럼 `로`로 끝나는 상권 이름을
+    `동성`·`충장`으로 깎지 않는다.
     """
-    text = _strip_hint_particle((value or "").strip())
+    for candidate in _hint_spellings(value):
+        result = _area_name(candidate)
+        if result:
+            return result
+    return None
+
+
+def _hint_spellings(value: str | None) -> list[str]:
+    """캡션 낱말의 표기 변형 — 조사를 떼기 전(`동성로`)과 떼어 낸(`동성로에서`->`동성로`)."""
+    text = (value or "").strip()
+    if not text:
+        return []
+    stripped = _strip_hint_particle(text)
+    return [text] if stripped == text else [text, stripped]
+
+
+def _area_name(text: str) -> str | None:
+    """한 표기가 동네·상권 이름인지 본다(`_neighborhood_hint`의 본체)."""
     if len(text) < 2 or len(text) > 6:
         return None
     if text in _HINT_AREA_WORDS:
         return text
     if _known_region(text) and not _broad_region(text):
         return text
+    if not re.fullmatch(r"[가-힣]{2,6}", text):
+        return None
+    if text in area_lexicon.NOT_AREA_WORDS or text in area_lexicon.DONG_FALSE_FRIENDS:
+        return None
+    if text in area_lexicon.LEGAL_DONGS:
+        return text
+    for tail in area_lexicon.STREET_HINT_TAILS:
+        # `황리단길`·`객리단길` — 앞이 한 글자여도 상권 이름이다. `카페황리단길`처럼
+        # 앞에 다른 말이 붙으면 상권 이름이 아니다.
+        if text.endswith(tail) and 1 <= len(text) - len(tail) <= 2:
+            return text
     return None
+
+
+def _curated_area_hint(value: str | None) -> str | None:
+    """동네 이름인지만 본다 — `_neighborhood_hint`와 같은 기준이다.
+
+    이름을 고르는 자리(해시태그 `상호+동네` 분리)와 힌트를 모으는 자리가 같은 사전을
+    써야 `#땀땀서면`에서 뽑은 상호(`땀땀`)와 힌트(`서면`)가 어긋나지 않는다.
+    """
+    return _neighborhood_hint(value)
 
 
 def _place_hints(
@@ -2142,9 +2215,15 @@ def _place_hints(
             add(token)
         for token in re.findall(r"\d{1,2}호점", tag):
             add(token)
-        # `#땀땀서면`·`#블루보틀성수`·`#서면맛집`처럼 동네 이름이 앞이나 뒤에 붙은 태그
+        # `#땀땀서면`·`#블루보틀성수`·`#서면맛집`처럼 동네 이름이 앞에 붙은 태그와,
+        # `#카페온화연남`처럼 뒤에 붙은 태그를 모두 본다.
         for size in range(min(6, len(scope)), 1, -1):
             candidate = _neighborhood_hint(scope[:size])
+            if candidate:
+                add(candidate)
+                break
+        for size in range(min(6, len(scope)), 1, -1):
+            candidate = _neighborhood_hint(scope[-size:])
             if candidate:
                 add(candidate)
                 break
@@ -2865,6 +2944,47 @@ def _tag_candidate(tag: str | None) -> str | None:
     if _known_region(token) or _region_like(token) or _hashtag_fragment(token):
         return None
     return _plausible_name(token)
+
+
+def _split_tag_name_area(tag: str) -> tuple[str, str] | None:
+    """`#땀땀서면`·`#카페온화연남`처럼 **상호+동네만** 붙은 해시태그를 (상호, 동네)로 가른다.
+
+    작성자가 상호 뒤에 동네를 붙여 쓴 태그는 통째로는 지역 표기로 보여 이름이
+    `이름 미확인`이 된다(직전 검증 §6-1). 꼬리 동네만 떼어 상호를 살리고, 동네는
+    `_place_hints`가 같은 태그에서 지점 힌트로 가져간다.
+
+    아무 태그나 가르지 않는다.
+    - 태그 자체가 이미 상호면 여기까지 오지 않는다(`#성수족발`·`#제주은희네해장국`).
+    - 동네가 **꼬리에** 있을 때만 가른다. `#성수동카페`·`#연남맛집`처럼 앞에 있거나
+      동네만 남는 태그는 상호가 없다.
+    - 남는 앞부분이 지역·일반어·안내문이면 가르지 않는다(`#맛집서면`·`#카페연남`).
+    """
+    text = re.sub(r"\s+", "", tag or "")
+    if not 4 <= len(text) <= 16:
+        return None
+    # 태그 자체가 이미 상호로 쓰이면 가르지 않는다(`#노티드한남`·`#성수족발`).
+    if _tag_candidate(text):
+        return None
+    for cut in range(len(text) - 2, 1, -1):
+        area, head = text[cut:], text[:cut]
+        hint = _curated_area_hint(area)
+        if not hint or len(head) < 2:
+            continue
+        # 앞부분이 상호다운지: 지역·일반어·안내문이면 안 된다. `카페`·`베이커리`가 붙어
+        # 있어도(`카페온화`) 뒤에 상호가 더 있으면 받는다 — 딱 그 낱말만 남으면 버린다.
+        if head in HASHTAG_NOISE_WORDS or head in GENERIC_NAME_WORDS or head in GENERIC_HASHTAG_TAILS:
+            continue
+        if head in area_lexicon.NOT_AREA_WORDS:
+            continue
+        if _area_token(head) or _hashtag_fragment(head) or _branch_fragment(head):
+            continue
+        if _name_noise(head) or not re.search(r"[가-힣]", head) or _looks_like_sentence(head):
+            continue
+        name = _valid_name(head)
+        if not name:
+            continue
+        return name, hint
+    return None
 
 
 def _series_tag(tag: str) -> bool:
