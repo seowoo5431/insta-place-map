@@ -1860,6 +1860,9 @@ def _hashtag_hints(hashtags: list[str]) -> dict[str, Any]:
     names: list[str] = []
     # 태그를 줄이지 않고 그대로 쓴 상호 후보(`#숲길정육점`·`#윤멘`).
     tag_names: list[str] = []
+    # 상호와 동네·불용어가 붙은 태그에서 꼬리만 떼어 낸 상호(`#bd버거성수역점심저녁` → `bd버거`).
+    # 다른 태그에서 상호가 나오면 그쪽을 먼저 쓰도록 맨 뒤에 붙인다.
+    tail_names: list[str] = []
     for raw in hashtags:
         # 한국어 지명 휴리스틱에 맞지 않는 태그를 잘라 다른 상호로 바꾸지 않는다.
         if not re.fullmatch(r"[0-9A-Za-z가-힣_]+", raw):
@@ -1869,6 +1872,21 @@ def _hashtag_hints(hashtags: list[str]) -> dict[str, Any]:
         tag = raw.replace("_", "")
         if len(tag) < 2:
             continue
+        # 태그 하나에 상호와 동네·상황 말이 붙어 있으면(`#bd버거성수역점심저녁`) 꼬리를 뗀
+        # 순수 상호를 따로 남긴다. 이런 태그는 통째로는 상호가 아니라 아래 이름 규칙에서
+        # 버려지므로, 다른 이름 후보보다 **뒤에** 쓰도록 `tail_names`에 모아 둔다.
+        core = _strip_hashtag_tail(tag, need_noise=True, need_area=True)
+        if core != tag and len(core) >= 3 and core not in tail_names:
+            pure = _valid_name(core)
+            if (
+                pure
+                and pure not in names
+                and not _name_noise(pure)
+                and not _hashtag_fragment(pure)
+                and not _known_region(pure)
+                and not _region_like(pure)
+            ):
+                tail_names.append(pure)
         region, rest = _region_from_hashtag(tag)
         if region and region not in regions:
             regions.append(region)
@@ -1924,6 +1942,9 @@ def _hashtag_hints(hashtags: list[str]) -> dict[str, Any]:
                 kept.append(name)
         names = kept
         tag_names = [item for item in tag_names if item in names]
+    for name in tail_names:
+        if name not in names:
+            names.append(name)
     region_category = None
     if categories:
         order = [category for category, _words in CATEGORY_RULES] + ["기타"]
@@ -2515,6 +2536,88 @@ REGION_STRIP_TOKENS = tuple(
         reverse=True,
     )
 )
+
+
+# 해시태그 끝에 붙는 시각·상황 말(`#bd버거성수역점심저녁`). HASHTAG_NOISE_WORDS와 함께 본다.
+HASHTAG_TAIL_WORDS = tuple(
+    sorted(
+        {*HASHTAG_NOISE_WORDS, "점심", "저녁", "런치", "디너", "브런치", "야식", "핫플", "데이트"},
+        key=len,
+        reverse=True,
+    )
+)
+# 동네 이름 뒤에 오는 역·거리 이름(`성수역`, `연무장길`). 동네 이름 뒤에서만 본다.
+HASHTAG_STREET_TAIL = re.compile(r"^[가-힣]{0,7}(?:번길|번지|거리|대로|길|로|역|동|가|읍|면|리)")
+
+
+# 해시태그 꼬리에서 뗄 지역 이름 — 시·도·시·군과 상권 사전의 동네 이름(`성수`·`이문`·`서면`).
+HASHTAG_TAIL_REGIONS = tuple(
+    sorted(
+        {
+            *REGION_STRIP_TOKENS,
+            *geocode.ALIASES,
+            *(name.replace(" ", "") for name in geocode.DISTRICT_NAMES),
+            *(name.split()[-1] for name in geocode.DISTRICT_NAMES),
+            *(name.split()[-1].removesuffix("동") for name in geocode.DISTRICT_NAMES),
+        },
+        key=len,
+        reverse=True,
+    )
+)
+
+
+def _is_hashtag_tail(text: str, *, need_noise: bool = False, need_area: bool = False) -> bool:
+    """상호 뒤에 붙은 해시태그 꼬리가 동네·거리·불용어뿐인가.
+
+    `need_noise=True`면 꼬리에 맛집·점심 같은 **불용어가 하나는 있어야** 인정한다. 동네
+    이름만 붙은 태그(`#대연동신통영`)는 가게 이름의 일부일 수 있어 그대로 둔다.
+    `need_area=True`면 동네·거리 이름이 하나는 있어야 한다(`#가성비맛집` 같은 태그의
+    `가성비`가 상호가 되지 않게).
+    """
+    rest = text
+    after_area = False
+    used_noise = False
+    used_area = False
+    while rest:
+        if after_area:
+            match = HASHTAG_STREET_TAIL.match(rest)
+            if match:
+                rest = rest[match.end():]
+                after_area = False
+                used_area = True
+                continue
+        for word in HASHTAG_TAIL_WORDS:
+            if rest.startswith(word):
+                rest = rest[len(word):]
+                after_area = False
+                used_noise = True
+                break
+        else:
+            for region in HASHTAG_TAIL_REGIONS:
+                if len(region) >= 2 and rest.startswith(region):
+                    rest = rest[len(region):]
+                    after_area = True
+                    used_area = True
+                    break
+            else:
+                return False
+    if need_noise and not used_noise:
+        return False
+    return used_area or not need_area
+
+
+def _strip_hashtag_tail(tag: str, *, need_noise: bool = False, need_area: bool = False) -> str:
+    """해시태그 뒤에 붙은 동네·불용어를 떼어 낸 순수 상호.
+
+    작성자가 상호와 동네·상황 말을 붙여 쓴 태그(`#bd버거성수역점심저녁`·`#성심당대전역맛집`)는
+    통째로는 가게 이름이 아니어서 네이버에서 0건이 된다(2026-12-14 실서버). 떼어 낼 것이
+    없으면 태그 그대로 돌려준다.
+    """
+    text = re.sub(r"\s+", "", tag or "")
+    for size in range(2, len(text)):
+        if _is_hashtag_tail(text[size:], need_noise=need_noise, need_area=need_area):
+            return text[:size]
+    return tag
 
 
 def _hashtag_fragment(name: str) -> bool:

@@ -33,6 +33,7 @@ from urllib.parse import quote, urlsplit
 import httpx
 
 from ..http_retry import get_with_retry
+from . import geocode
 from .geo import distance_meters
 from .venue_photos import same_venue_name, venue_address_key
 
@@ -326,7 +327,9 @@ def _building_key(address: str) -> str:
 
 
 # 지점 표기 — 상호 비교에서 지워도 되는 꼬리말(다른 가게 이름을 붙이지 않게 명시한 것만).
-_BRANCH_TAIL = re.compile(r"(?:본점|지점|별관|본관|신관|직영점|직영|분점|제?\d+호점)$")
+# `반점`은 중식당 이름 끝에 오는 말(`윤차이 이문반점`)이지만 네이버는 같은 가게를 `이문본점`으로
+# 적는다(2026‑12‑14 실서버). 두 글자 상호(`홍콩반점`)는 `_strip_branch`의 길이 조건이 지켜 준다.
+_BRANCH_TAIL = re.compile(r"(?:본점|지점|별관|본관|신관|직영점|직영|분점|반점|제?\d+호점)$")
 # 저장 이름이 후보 이름의 앞부분일 때 허용하는 꼬리말(예: `성심당` ↔ `성심당 본점`).
 _BRANCH_REST = re.compile(r"(?:[가-힣0-9a-z]{0,10}점|별관|본관|신관|직영점|직영|분점|제?\d+호점)")
 # 검색어를 짧게 만들 때 지우는 지점 표기(`성심당 DCC점` → `성심당`). 질의에만 쓴다.
@@ -390,6 +393,12 @@ def _search_queries(name: str, address: str = "") -> list[str]:
         )
         if regionless and regionless != core:
             add(regionless)
+    # 해시태그 하나가 통째로 이름이 된 글(`bd버거성수역점심저녁`·`bd버거맛집`)은 뒤에 붙은 동네·
+    # 불용어를 떼어 낸 순수 상호로 한 번 더 물어본다(2026‑12‑14 실서버: 네이버 검색이 `bd버거`
+    # 로만 가게를 찾아 주었다).
+    pure = _strip_place_tail(base)
+    if pure != base and len(pure) >= 3 and not _is_place_tail(pure):
+        add(pure)
     if base and address:
         road = _road_name(address)
         # "싸인 상무대로916번길"처럼 상호+도로명으로 물으면 같은 이름의 다른 지점이
@@ -465,6 +474,79 @@ _REGION_WORDS = (
 )
 
 
+# 상호 뒤에 이어 붙은 소개말·동네·거리 이름. 네이버 이름은 매장주가 쓴 소개말을 그대로 담기도
+# 한다(`bd버거 성수역연무장길 점심저녁`). 해시태그 하나에 상호와 동네·불용어가 뭉쳐 있을 때도
+# (`#bd버거성수역점심저녁`) 이 말들을 떼어 내야 순수 상호로 찾을 수 있다(2026‑12‑14 실서버).
+_TAG_TAIL_WORDS = (
+    "맛스타그램", "카페투어", "브이로그", "브런치", "웨이팅", "가성비", "인스타그램",
+    "점심", "저녁", "런치", "디너", "야식", "맛집", "핫플", "데이트", "추천", "투어", "술집",
+    "야경", "존맛", "인스타",
+)
+# 동네 이름 뒤에 오는 거리·역 이름(`성수역`, `연무장길`). 동네 이름 뒤에서만 떼어 낸다 —
+# 아무 글자나 거리 이름으로 보면 상호 끝 글자까지 먹힌다(`성심당대전역` → `성심`).
+_STREET_TAIL = re.compile(r"^[가-힣]{0,7}(?:번길|번지|거리|대로|길|로|역|동|가|읍|면|리)")
+_AREA_TAIL_WORDS: tuple[str, ...] | None = None
+
+
+def _area_tail_words() -> tuple[str, ...]:
+    """꼬리에서 떼어 낼 동네·지역 이름(긴 말부터). 첫 호출 때 한 번만 만든다."""
+    global _AREA_TAIL_WORDS
+    if _AREA_TAIL_WORDS is None:
+        words: set[str] = set(_REGION_WORDS) | set(_SHORT_PROVINCES) | set(_PROVINCE_LONG)
+        words.update(geocode.ALIASES)
+        for name in geocode.DISTRICT_NAMES:
+            compact = name.replace(" ", "")
+            words.add(compact)
+            words.add(compact.removesuffix("동"))
+        _AREA_TAIL_WORDS = tuple(sorted(words, key=len, reverse=True))
+    return _AREA_TAIL_WORDS
+
+
+def _is_place_tail(text: str) -> bool:
+    """상호 뒤에 붙은 말이 동네·거리·소개말뿐인가(`성수역연무장길점심저녁` → True).
+
+    이름 안에 상호일 수 있는 글자가 하나라도 남으면 False다(`우동야`·`역삼점`). 그래야
+    `성심당` ↔ `성심당 우동야`(같은 건물 다른 가게)를 붙이지 않는다.
+    """
+    rest = text
+    after_area = False
+    while rest:
+        if after_area:
+            match = _STREET_TAIL.match(rest)
+            if match:
+                rest = rest[match.end():]
+                after_area = False
+                continue
+        for word in _TAG_TAIL_WORDS:
+            if rest.startswith(word):
+                rest = rest[len(word):]
+                after_area = False
+                break
+        else:
+            for word in _area_tail_words():
+                if len(word) >= 2 and rest.startswith(word):
+                    rest = rest[len(word):]
+                    after_area = True
+                    break
+            else:
+                return False
+    return True
+
+
+def _strip_place_tail(name: str) -> str:
+    """상호 뒤에 이어 붙은 동네·거리·소개말을 떼어 낸 순수 상호.
+
+    `bd버거성수역점심저녁` → `bd버거`, `성심당대전역맛집` → `성심당`. 떼어 낼 것이 없으면
+    이름 그대로 돌려준다.
+    """
+    compact = _compact(name)
+    for size in range(2, len(compact)):
+        head, tail = compact[:size], compact[size:]
+        if _is_place_tail(tail):
+            return head
+    return name
+
+
 def _name_tokens(name: str) -> list[str]:
     """상호를 낱말로 나누고 흔한 꼬리말·머리말을 지운 핵심 낱말.
 
@@ -506,6 +588,16 @@ def _name_score(saved: str, candidate: str) -> int:
     if a == b:
         return 4
     short, long = (a, b) if len(a) <= len(b) else (b, a)
+    # 짧은 이름이 긴 이름의 앞부분이고 남는 말이 동네·거리·소개말뿐이면 같은 가게다
+    # (`bd버거` ↔ `bd버거 성수역연무장길 점심저녁`). 남는 말에 상호일 수 있는 글자가 있으면
+    # (`성심당` ↔ `성심당 우동야`) 붙이지 않는다.
+    if len(short) >= 3 and long.startswith(short) and _is_place_tail(long[len(short):]):
+        return 4
+    # 양쪽에 해시태그 꼬리(동네·소개말)가 붙어 이름이 서로 다른 경우(`bd버거성수역점심저녁` ↔
+    # `bd버거 성수역연무장길 점심저녁`). 꼬리를 떼어 낸 순수 상호가 같으면 같은 가게다.
+    pure_a, pure_b = _compact(_strip_place_tail(saved)), _compact(_strip_place_tail(candidate))
+    if len(pure_a) >= 3 and pure_a == pure_b and (pure_a != a or pure_b != b):
+        return 4
     # 남는 말이 "본점"·"대전역점"·"별관" 같은 지점 표기일 때만. "성심당 우동야"처럼 다른
     # 가게면 붙이지 않는다(같은 건물에 있는 다른 가게).
     rest = long[len(short):] if long.startswith(short) else ""
@@ -637,6 +729,63 @@ def _candidate_address(candidate: dict[str, Any]) -> str:
     return value if isinstance(value, str) else ""
 
 
+# 지점 번호(`1호점`·`제2호점`). 같은 번호의 지점은 같은 가게로 볼 수 있는 단서다.
+_BRANCH_NUMBER = re.compile(r"제?(\d{1,3})\s*호점$")
+
+
+def _branch_parts(name: str) -> tuple[str, int | None]:
+    """상호에서 지점 표기를 띤 핵심과 지점 번호(`차백도 부산1호점` → (`차백도부산`, 1))."""
+    text = _compact(name)
+    number = None
+    match = _BRANCH_NUMBER.search(text)
+    if match:
+        number = int(match[1])
+        text = text[: match.start()]
+    return (_BRANCH_TAIL.sub("", text) or text), number
+
+
+def _same_branch_number(saved: str, candidate: str) -> bool:
+    """두 이름의 지점 번호가 **둘 다 있고 같을** 때만 True(`…1호점` ↔ `…서면1호점`)."""
+    saved_number = _branch_parts(saved)[1]
+    return saved_number is not None and saved_number == _branch_parts(candidate)[1]
+
+
+def _variant_name_score(
+    saved: str,
+    candidate: str,
+    *,
+    same_address: bool,
+    distance: float | None,
+    context: str,
+    category: str,
+) -> int:
+    """지점명·수식어만 다른 같은 가게인 정도(3). 확실한 단서가 있을 때만 붙인다.
+
+    - 같은 번호의 지점인데 동네 이름이 더 붙은 이름: `차백도 부산1호점` ↔ `차백도 부산서면1호점`.
+      더 붙은 동네 이름이 저장한 지역·주소에 있어야 한다(다른 동네 지점을 붙이지 않는다).
+    - 업종·메뉴 수식어가 뒤에 붙은 이름: `남도항아리` ↔ `남도항아리보쌈`. 같은 주소이거나
+      100m 안이고, 수식어가 후보 업종이나 저장 지역에 있어야 한다.
+    """
+    core_saved, _ = _branch_parts(saved)
+    core_candidate, _ = _branch_parts(candidate)
+    if not core_saved or not core_candidate or core_saved == core_candidate:
+        return 0
+    short, long = (
+        (core_saved, core_candidate) if len(core_saved) <= len(core_candidate) else (core_candidate, core_saved)
+    )
+    if len(short) < 2 or not long.startswith(short):
+        return 0
+    extra = long[len(short):]
+    if len(extra) < 2:
+        return 0
+    if _same_branch_number(saved, candidate) and extra in context:
+        return 3
+    near = same_address or (distance is not None and distance <= _SAME_VENUE_RADIUS_M)
+    if near and (extra in context or extra in _compact(category)):
+        return 3
+    return 0
+
+
 def find_place_id(place: dict[str, Any]) -> str | None:
     """상호가 맞는 네이버 장소 한 곳을 고른다(모호하면 None). 좌표가 없으면 검색이 빈다.
 
@@ -645,18 +794,22 @@ def find_place_id(place: dict[str, Any]) -> str | None:
     2) 1)이 없으면 **같은 이름이 100m 안에 한 곳뿐**일 때 그 후보.
        링크에서 담아 주소가 지번·부분 표기이거나 아예 없는 장소도 사진·메뉴를 보여 주기 위해서다.
        (예전에는 도로명 주소가 없으면 곧바로 포기해 사진·메뉴가 조용히 비었다.)
+    이름은 지점명·수식어 차이를 조금 받아 준다(`_variant_name_score`): 같은 번호의 지점인데
+    동네 이름이 더 붙었거나(`부산1호점` ↔ `부산서면1호점`), 업종·메뉴 수식어가 붙은 정도
+    (`남도항아리` ↔ `남도항아리보쌈`)다. 그때도 400m 안에 그 가게 하나뿐일 때만 고른다.
     저장 이름 그대로의 질의가 아무것도 못 고르면 `_search_queries`의 짧은 질의로 한두 번 더
     물어본다(네이버가 지점명이 붙은 질의에 0건을 돌려주는 때가 있다).
     """
     global _last_reason
     name = " ".join(str(place.get("name") or "").split())
     address = str(place.get("address") or "").strip()
+    region = " ".join(str(place.get("region") or "").split())
     coordinates = _coordinates(place)
     if not name or coordinates is None:
         _last_reason = "no_coordinates"
         return None
 
-    chosen, reason = _pick_from_query(name, name, address, coordinates)
+    chosen, reason = _pick_from_query(name, name, address, coordinates, region)
     if chosen is not None:
         return chosen
     # 질의를 짧게·다르게 바꿔 몇 번만 더 물어본다(`원조태평소국밥 본점` → `원조태평소국밥`,
@@ -664,7 +817,7 @@ def find_place_id(place: dict[str, Any]) -> str | None:
     for query in _search_queries(name, address)[1:]:
         if blocked():
             break
-        chosen, reason = _pick_from_query(query, name, address, coordinates)
+        chosen, reason = _pick_from_query(query, name, address, coordinates, region)
         if chosen is not None:
             return chosen
     _last_reason = reason
@@ -672,7 +825,7 @@ def find_place_id(place: dict[str, Any]) -> str | None:
 
 
 def _pick_from_query(
-    query: str, saved_name: str, address: str, coordinates: tuple[float, float],
+    query: str, saved_name: str, address: str, coordinates: tuple[float, float], region: str = "",
 ) -> tuple[str | None, str]:
     """질의 한 번으로 (고른 네이버 id, 이유). 후보를 고르지 못하면 id는 `None`.
 
@@ -681,13 +834,12 @@ def _pick_from_query(
     `…푸드코트점`)이 같이 검색되면 아무것도 고르지 못했다(2026-12-13 실측).
     """
     candidates: list[tuple[dict[str, Any], bool, float | None, int]] = []
+    # 지점명·수식어 판정에 쓰는 단서 — 저장한 지역과 주소에 적힌 동네 이름.
+    context = _compact(region) + _compact(_without_province(address))
     for candidate in search_candidates(query, coordinates):
         place_id = str(candidate.get("id") or "")
         display = candidate.get("name")
         if not place_id.isdigit() or not isinstance(display, str):
-            continue
-        score = _name_score(saved_name, display)
-        if not score:
             continue
         cand_lat, cand_lng = _number(candidate.get("y")), _number(candidate.get("x"))
         has_coords = type(cand_lat) in {int, float} and type(cand_lng) in {int, float}
@@ -697,6 +849,15 @@ def _pick_from_query(
         if distance is not None and distance > _MATCH_RADIUS_M:
             continue
         same_address = bool(address) and _address_matches(address, _candidate_address(candidate))
+        score = _name_score(saved_name, display)
+        if not score:
+            score = _variant_name_score(
+                saved_name, display,
+                same_address=same_address, distance=distance, context=context,
+                category=str(candidate.get("category") or ""),
+            )
+        if not score:
+            continue
         candidates.append((candidate, same_address, distance, score))
 
     by_address = [item for item in candidates if item[1]]
@@ -731,7 +892,19 @@ def _pick_from_query(
     ]
     if len(near) == 1:
         return str(near[0][0]["id"]), "matched"
-    return None, "ambiguous_match" if near else "no_match"
+    # 이름이 사실상 같은데(동네·소개말만 더 붙은 `bd버거` ↔ `bd버거 성수역연무장길 점심저녁`)
+    # 좌표가 400m 안에 그 하나뿐이면 고른다. 링크에서 담은 좌표는 동네 중심으로 찍히기도 한다.
+    same_name = [item for item in candidates if item[3] == 4 and item[2] is not None]
+    if len(same_name) == 1:
+        return str(same_name[0][0]["id"]), "matched"
+    # 같은 번호의 지점이 하나뿐이면( `부산1호점` ↔ `부산서면1호점` ) 그 지점으로 본다.
+    branch_like = [
+        item for item in candidates
+        if item[2] is not None and _same_branch_number(saved_name, str(item[0].get("name") or ""))
+    ]
+    if len(branch_like) == 1:
+        return str(branch_like[0][0]["id"]), "matched"
+    return None, "ambiguous_match" if near or same_name or branch_like else "no_match"
 
 
 # --------------------------------------------------------------------------- #
