@@ -3,7 +3,7 @@ import { ActivityIndicator, Animated, Modal, Pressable, StyleSheet, Text, View }
 import { Ionicons } from '@expo/vector-icons';
 
 import type { AiQuota } from '../api/types';
-import { formatResetAt, quotaLimitTitle, quotaSummary, rewardButtonLabel, REWARDED_UNAVAILABLE_MESSAGE } from '../services/aiQuota';
+import { formatResetAt, quotaLimitTitle, quotaSummary, rewardButtonLabel, REWARDED_UNAVAILABLE_MESSAGE, REWARDED_UNAVAILABLE_MESSAGE_NO_SALE } from '../services/aiQuota';
 import { AD_FREE_PRICE_LABEL } from '../services/monetization';
 import { opacity, radius, shadow, spacing, typography } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
@@ -19,6 +19,11 @@ export interface AiQuotaSheetProps {
   rewarding?: boolean;
   /** 광고 제거 구매 시트로 넘어가는 중(이 시트는 닫힌다). */
   priceLabel?: string;
+  /**
+   * '평생 광고 제거' 권유·구매 버튼을 그려도 되는지(무료 출시 빌드에서는 false).
+   * false 면 광고 보상 길만 남긴다 — 작동하지 않는 구매 버튼을 두지 않는다.
+   */
+  adFreeAvailable?: boolean;
   /** 광고를 볼 수 있는 환경인지(Expo Go·웹이면 false). */
   rewardedAvailable?: boolean;
   /** 서버·광고 오류 문구. */
@@ -32,7 +37,8 @@ export interface AiQuotaSheetProps {
  * "오늘 무료 AI 분석 5회를 다 썼어요" 시트.
  *
  * 두 가지 길만 보여 준다: **광고 보고 +5회** 또는 **평생 광고 제거(무제한)**.
- * 광고 SDK가 없는 환경(Expo Go·웹)에서는 보상 버튼 대신 안내만 두고, 결제로 이끈다.
+ * 광고 SDK가 없는 환경(Expo Go·웹)에서는 보상 버튼 대신 안내만 둔다.
+ * 판매를 닫은 기간(무료 출시 빌드·상품 미승인)에는 광고 제거 권유를 아예 그리지 않는다.
  */
 export function AiQuotaSheet({
   visible,
@@ -40,6 +46,7 @@ export function AiQuotaSheet({
   rewarding = false,
   priceLabel = AD_FREE_PRICE_LABEL,
   rewardedAvailable = true,
+  adFreeAvailable = false,
   message,
   onClose,
   onWatchAd,
@@ -75,10 +82,13 @@ export function AiQuotaSheet({
               {rewardedAvailable ? '광고를 끝까지 보면 오늘 +5회' : '광고는 TestFlight·스토어 앱에서 볼 수 있어요'}
             </Text>
           </View>
-          <View style={styles.benefitRow}>
-            <Ionicons name="infinite" size={16} color={colors.mint} />
-            <Text style={styles.benefitText}>평생 광고 제거({priceLabel})를 사면 AI 분석 무제한</Text>
-          </View>
+          {/* 판매 중이 아니면 '평생 광고 제거' 권유를 그리지 않는다(무료 출시 빌드). */}
+          {adFreeAvailable ? (
+            <View style={styles.benefitRow}>
+              <Ionicons name="infinite" size={16} color={colors.mint} />
+              <Text style={styles.benefitText}>평생 광고 제거({priceLabel})를 사면 AI 분석 무제한</Text>
+            </View>
+          ) : null}
         </View>
 
         {/* 광고가 꺼졌거나 초기화 전이면 '광고 보기' 버튼을 아예 보여 주지 않는다(아래 안내만). */}
@@ -98,12 +108,18 @@ export function AiQuotaSheet({
           </PressableScale>
         ) : null}
 
-        <PressableScale accessibilityRole="button" onPress={onBuyAdFree} style={styles.buyButton}>
-          <Text style={styles.buyText}>✨ 평생 광고 제거 {priceLabel}</Text>
-        </PressableScale>
+        {adFreeAvailable ? (
+          <PressableScale accessibilityRole="button" onPress={onBuyAdFree} style={styles.buyButton}>
+            <Text style={styles.buyText}>✨ 평생 광고 제거 {priceLabel}</Text>
+          </PressableScale>
+        ) : null}
 
         {message ? <Text style={styles.notice}>{message}</Text> : null}
-        {!rewardedAvailable ? <Text style={styles.footnote}>{REWARDED_UNAVAILABLE_MESSAGE}</Text> : null}
+        {!rewardedAvailable ? (
+          <Text style={styles.footnote}>
+            {adFreeAvailable ? REWARDED_UNAVAILABLE_MESSAGE : REWARDED_UNAVAILABLE_MESSAGE_NO_SALE}
+          </Text>
+        ) : null}
 
         <Pressable accessibilityRole="button" onPress={close} style={styles.cancel} disabled={rewarding}>
           <Text style={styles.cancelText}>나중에 할게요</Text>

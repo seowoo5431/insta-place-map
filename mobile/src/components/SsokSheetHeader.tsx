@@ -18,8 +18,13 @@ export interface SsokSheetHeaderProps {
   subtitle?: string | null;
   /** 오른쪽 `···` — 정렬·폴더·주변 같은 보조 기능을 연다. 없으면 그리지 않는다. */
   onMore?: () => void;
-  /** `···` 왼쪽에 놓는 작은 버튼(예: 홈 시트의 `동선`). 없으면 그리지 않는다. */
-  action?: ReactNode;
+  /**
+   * 둘째 줄 오른쪽에 놓는 보조 진입(예: 홈 시트의 `파티`·`동선` 알약). 없으면 그리지 않는다.
+   *
+   * 2026-12-14: 알약을 첫 줄(`action`)에 두면 375pt 폭에서 `제목 + 개수 + 알약 둘 + ··· + ✕`가
+   * 한 줄에 몰려 폴더 이름이 76pt로 잘렸다. 알약을 부제와 같은 둘째 줄로 내려 제목이 온전히 보이게 한다.
+   */
+  footer?: ReactNode;
   moreOpen?: boolean;
   moreLabel?: string;
   /** 오른쪽 동그란 닫기/접기 버튼. 쏙핀처럼 시트를 접는 자리다. */
@@ -32,6 +37,7 @@ export interface SsokSheetHeaderProps {
  * 지도 하단 시트의 쏙핀식 머리말.
  *
  * [폴더 색 점] [폴더 이름] [N]  ···  ✕
+ * [부제 한 줄]                    [보조 알약]
  * 제목 아래 한 줄에 지금 보고 있는 목록의 상태(정렬·설명)를 둔다.
  * 쏙핀은 이 자리에 폴더 이름과 장소 수, 그리고 `···`·`✕` 동그란 버튼만 두고,
  * 정렬·폴더·주변 같은 보조 기능은 `···` 안으로 접는다(지도가 최대한 넓게 보이도록).
@@ -43,7 +49,7 @@ export function SsokSheetHeader({
   count = null,
   subtitle = null,
   onMore,
-  action,
+  footer,
   moreOpen = false,
   moreLabel = '목록 메뉴',
   onClose,
@@ -61,7 +67,6 @@ export function SsokSheetHeader({
           <Text kind="tight" style={styles.count}>{count}</Text>
         ) : null}
         <View style={styles.spacer} />
-        {action ?? null}
         {onMore ? (
           <PressableScale
             accessibilityRole="button"
@@ -84,7 +89,16 @@ export function SsokSheetHeader({
           <Ionicons name={closeIcon} size={18} color={colors.inkSoft} />
         </PressableScale>
       </View>
-      {subtitle ? <Text style={styles.subtitle} numberOfLines={1}>{subtitle}</Text> : null}
+      {subtitle || footer ? (
+        <View style={styles.subRow}>
+          {subtitle ? (
+            <Text style={styles.subtitle} numberOfLines={1}>{subtitle}</Text>
+          ) : (
+            <View style={styles.subtitleFill} />
+          )}
+          {footer ?? null}
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -120,5 +134,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     borderColor: colors.line,
   },
   roundOn: { backgroundColor: colors.surfaceMuted, borderColor: colors.lineStrong },
-  subtitle: { ...typography.small, fontSize: 12, lineHeight: 17, color: colors.inkFaint, paddingLeft: 14 },
+  // 둘째 줄: 부제는 왼쪽에서 말줄임, 보조 알약은 오른쪽에 붙인다(제목 줄은 비워 둔다).
+  subRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 32, paddingLeft: 14 },
+  subtitle: { flex: 1, ...typography.small, fontSize: 12, lineHeight: 17, color: colors.inkFaint },
+  subtitleFill: { flex: 1 },
 });

@@ -2,7 +2,8 @@ import {  useState, useMemo } from 'react';
 import { ActivityIndicator, Animated, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
-import { AD_FREE_PRICE_LABEL, STORE_PURCHASE_UNAVAILABLE } from '../services/monetization';
+import { AD_FREE_PRICE_LABEL } from '../services/monetization';
+import { AD_FREE_NOT_ON_SALE_MESSAGE } from '../services/adFreeSale';
 import { opacity, radius, shadow, spacing, typography } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
@@ -32,6 +33,9 @@ export interface AdFreeSheetProps {
  *
  * 결제는 스토어가 하고, 이 시트는 결과만 기다린다. 성공하면 `adFree`가 바뀌면서
  * 하단 광고 슬롯이 즉시 사라진다. 실패하면 서버가 준 문장을 그대로 보여 준다.
+ *
+ * 판매 중이 아닐 때(`purchaseAvailable=false`, 무료 출시 빌드·상품 미승인)에는 가격도
+ * 구매 버튼도 그리지 않는다 — 눌러도 아무 일이 없는 버튼은 App Store 리젝 사유다.
  */
 export function AdFreeSheet({
   visible,
@@ -92,7 +96,9 @@ export function AdFreeSheet({
           <Ionicons name="sparkles" size={22} color={colors.accentIcon} />
         </View>
         <Text style={styles.title}>평생 광고 제거</Text>
-        <Text style={styles.price}>{priceLabel} · 한 번 결제</Text>
+        <Text style={styles.price}>
+          {purchaseAvailable || adFree ? `${priceLabel} · 한 번 결제` : AD_FREE_NOT_ON_SALE_MESSAGE}
+        </Text>
 
         <View style={styles.benefits}>
           {['하단 광고 배너를 없애요', '한 번 결제로 평생 적용돼요', '내 계정에 바로 적용돼요'].map((line) => (
@@ -108,24 +114,23 @@ export function AdFreeSheet({
             <Ionicons name="checkmark-done" size={18} color={colors.mint} />
             <Text style={styles.appliedText}>이미 광고 제거를 구매했어요</Text>
           </View>
-        ) : (
+        ) : purchaseAvailable ? (
           <PressableScale
             accessibilityRole="button"
-            accessibilityState={{ busy: purchasing, disabled: purchasing || !purchaseAvailable }}
+            accessibilityState={{ busy: purchasing, disabled: purchasing }}
             onPress={() => void buy()}
-            disabled={purchasing || !purchaseAvailable}
-            style={[styles.buyButton, purchasing || !purchaseAvailable ? styles.disabled : null]}
+            disabled={purchasing}
+            style={[styles.buyButton, purchasing ? styles.disabled : null]}
           >
             {purchasing ? (
               <ActivityIndicator size="small" color={colors.onPrimary} />
             ) : (
-              <Text style={styles.buyText}>{purchaseAvailable ? '구매하고 광고 없애기' : '스토어 결제 준비 중'}</Text>
+              <Text style={styles.buyText}>구매하고 광고 없애기</Text>
             )}
           </PressableScale>
-        )}
+        ) : null}
 
         {message ? <Text style={styles.error}>{message}</Text> : null}
-        {!purchaseAvailable && !adFree ? <Text style={styles.testNote}>{STORE_PURCHASE_UNAVAILABLE}</Text> : null}
         {testMode && purchaseAvailable && !adFree ? <Text style={styles.testNote}>개발용 테스트 결제 환경입니다. 실제 결제와 구분해 주세요.</Text> : null}
         {onRestore && !adFree ? (
           <Pressable accessibilityRole="button" onPress={() => void restore()} disabled={purchasing || restoring} style={styles.restore}>

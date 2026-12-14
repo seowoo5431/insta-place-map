@@ -4,6 +4,8 @@ import { Platform } from 'react-native';
 type ExtraConfig = {
   apiBaseUrl?: string;
   admobEnabled?: boolean;
+  /** '광고 제거(4,900원)' 유료 판매 노출 스위치. 무료 출시 빌드에서는 false. */
+  adFreeSaleEnabled?: boolean;
   /** 소셜 로그인 클라이언트 id(공개 값). 없으면 그 로그인 버튼은 "아직 준비 중" 안내만 보여 준다. */
   kakaoClientId?: string;
   naverClientId?: string;
@@ -55,6 +57,17 @@ export const API_BASE_URL: string = resolveBaseUrl().replace(/\/+$/, '');
 
 /** AdMob 광고 슬롯 사용 여부(`PINMAP_ADMOB_ENABLED=true`, 기본 false). false면 '광고 없는 클린 모드' 안내만 보인다. */
 export const ADMOB_ENABLED: boolean = (Constants.expoConfig?.extra as ExtraConfig | undefined)?.admobEnabled === true;
+
+/**
+ * '광고 제거(4,900원)' 유료 판매 노출 스위치(`PINMAP_AD_FREE_SALE=on`, 기본 **off**).
+ *
+ * 2026-12-14 무료+광고 출시 빌드에서는 꺼 둔다: 사업자등록증 미제출로 유료 결제가 막혀 있어
+ * 구매 버튼이 '스토어 결제 준비 중'으로만 보이고, 그런 죽은 버튼은 App Store 리젝 사유다.
+ * 유료 앱 계약·상품 승인이 끝나면 `PINMAP_AD_FREE_SALE=on` 으로만 다시 빌드하면 켜진다.
+ * (스위치가 켜져 있어도 스토어가 상품을 안 주면 화면은 여전히 숨긴다 — `services/adFreeSale.ts`.)
+ */
+export const AD_FREE_SALE_ENABLED: boolean =
+  (Constants.expoConfig?.extra as ExtraConfig | undefined)?.adFreeSaleEnabled === true;
 
 export const APP_GROUP_IDENTIFIER = 'group.com.seowoo.pinmap';
 export const APP_SCHEME = 'pinmap';

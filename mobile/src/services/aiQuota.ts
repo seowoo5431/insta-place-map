@@ -13,6 +13,12 @@ export const AI_QUOTA_LIMIT_CODE = 'ai_daily_limit_reached';
 
 export const REWARDED_UNAVAILABLE_MESSAGE =
   '지금은 광고를 볼 수 없어요. TestFlight·스토어 앱에서 광고를 보거나, 평생 광고 제거를 사면 AI 분석을 무제한으로 쓸 수 있어요.';
+/**
+ * 광고 제거를 팔지 않는 빌드(무료 출시)에서 같은 상황에 쓰는 문장.
+ * 팔지 않는 상품을 권하면 "작동하지 않는 구매 안내"가 되므로 문장에서 뺀다.
+ */
+export const REWARDED_UNAVAILABLE_MESSAGE_NO_SALE =
+  '지금은 광고를 볼 수 없어요. 앱을 다시 열거나 잠시 뒤에 한 번 더 시도해 주세요.';
 export const REWARDED_NOT_COMPLETED_MESSAGE = '광고를 끝까지 봐야 5회가 채워져요. 다시 시도해 주세요.';
 
 export type WatchAdResult = 'rewarded' | 'dismissed' | 'unavailable' | 'error';

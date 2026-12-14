@@ -103,10 +103,12 @@ test('계정 통계를 못 읽으면 스피너 대신 안내와 재시도를 보
   assert.match(account, /다시 불러오기/);
 });
 
-test('위젯 담기 링크와 뺀 기능의 초대 링크를 앱이 처리한다', () => {
+test('위젯 담기 링크와 초대 링크를 앱이 처리한다', () => {
   const app = readFileSync(`${SRC}../App.tsx`, 'utf8');
   assert.match(app, /\(\?:add\|capture\)/);
+  // 2026-12-14: 파티 초대 링크는 그 방을 바로 연다(추천코드만 남은 예전 링크는 한 줄 안내).
+  assert.match(app, /parsePartyDeepLink\(url\)/);
   assert.match(app, /parseInviteDeepLink/);
-  assert.match(app, /이 초대 링크는 더 이상 쓸 수 없어요/);
+  assert.match(app, /추천코드 초대는 지금 쓰지 않아요/);
   assert.match(app, /parsePlaceDeepLink/);
 });

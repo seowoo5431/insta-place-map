@@ -36,6 +36,8 @@ import { HomeScreen } from './src/screens/HomeScreen';
 import { LoginScreen } from './src/screens/LoginScreen';
 import { PlaceDetailScreen } from './src/screens/PlaceDetailScreen';
 import { RouteScreen } from './src/screens/RouteScreen';
+import { PartyListScreen } from './src/screens/PartyListScreen';
+import { PartyRoomScreen } from './src/screens/PartyRoomScreen';
 import { Snackbar, type SnackbarTone } from './src/components/Snackbar';
 import { AppDialog } from './src/components/AppDialog';
 import { registerToastHandler, showToast } from './src/services/appFeedback';
@@ -51,12 +53,13 @@ import type { ThemeColors } from './src/theme/dark';
 import { ThemeProvider, useTheme } from './src/hooks/useTheme';
 import { hapticLight } from './src/services/haptics';
 import { MotionSettingsProvider } from './src/hooks/useMotionSettings';
-import { ADMOB_ENABLED, AUTH_REDIRECT_URIS, GOOGLE_CLIENT_ID, KAKAO_CLIENT_ID, NAVER_CLIENT_ID } from './src/config';
+import { ADMOB_ENABLED, AD_FREE_SALE_ENABLED, AUTH_REDIRECT_URIS, GOOGLE_CLIENT_ID, KAKAO_CLIENT_ID, NAVER_CLIENT_ID } from './src/config';
 import { AD_FREE_PRICE_LABEL, AD_FREE_PRODUCT_ID, isStorePurchaseAvailable, purchaseProviderForPlatform, requestAdFreePurchase } from './src/services/monetization';
+import { canSellAdFree, showsAdFreeUpsell, type AdFreeSaleState } from './src/services/adFreeSale';
 import { watchRewardedForQuota } from './src/services/aiQuota';
 import { initializeAds, isAdsAvailable, showRewardedAd } from './src/services/adsNative';
 import { clearPendingAdFreePurchase, finalizeAdFreePurchase, initializeIap, reconcilePendingAdFreePurchase, restoreAdFreeReceipt, setAdFreeAccountTokenSource, setLateAdFreePurchaseHandler, warmAdFreeAccountToken } from './src/services/iap';
-import { parseCollectionDeepLink, parseFolderDeepLink, parseInviteDeepLink, parsePlaceDeepLink, parseSharedPlaceDeepLink } from './src/utils/deepLink';
+import { parseCollectionDeepLink, parseFolderDeepLink, parseInviteDeepLink, parsePartyDeepLink, parsePlaceDeepLink, parseSharedPlaceDeepLink } from './src/utils/deepLink';
 import { peekPendingShares, removePendingShares, type PendingShare } from './src/services/shareQueue';
 import { itemsWithFolder, itemsWithoutFolder, promoteGuestShares, resolvePendingFolder, splitPendingShares } from './src/services/pendingShareQueue';
 import { clearPlaceCache } from './src/services/placeCache';
@@ -175,6 +178,11 @@ function Root() {
   const [foldersOpen, setFoldersOpen] = useState(false);
   // 동선(2026-12-15): 지도·폴더에서 넘긴 장소들로 짜는 화면. 탭 위를 덮는 전체 화면이다.
   const [routeOpen, setRouteOpen] = useState<{ title: string; places: Place[] } | null>(null);
+  // 파티(2026-12-14): 목록 → 방. 딥링크(pinmap://party/{code})로 오면 방부터 열고 뒤로 가면 목록.
+  const [partyListOpen, setPartyListOpen] = useState(false);
+  const [partyCode, setPartyCode] = useState<string | null>(null);
+  // 나가기·담기·투표 뒤 목록 카드의 명수·곳 수를 다시 읽게 하는 신호.
+  const [partyRefresh, setPartyRefresh] = useState(0);
   const [folderPlace, setFolderPlace] = useState<Place | null>(null);
   const [sharedFolderCode, setSharedFolderCode] = useState<string | null>(null);
   const [sharedSlug, setSharedSlug] = useState<string | null>(null);
@@ -196,6 +204,17 @@ function Root() {
   const pendingDrain = useRef<Promise<void> | null>(null);
   // 스토어 결제 어댑터(광고 제거)가 준비됐는지. Expo Go·웹에서는 끝까지 false.
   const [iapReady, setIapReady] = useState(isStorePurchaseAvailable());
+  // ── '광고 제거(4,900원)' 판매 노출 (2026-12-14 무료 출시) ─────────────────
+  // 빌드 스위치가 꺼져 있거나(무료 출시 빌드), 스토어가 상품을 돌려주지 않으면(미승인·비활성)
+  // 구매 버튼·가격 안내를 **화면에 그리지 않는다**. App Store 는 작동하지 않는 구매 버튼을
+  // 리젝 사유로 잡는다. 켜는 법: 사업자등록·유료 계약·상품 승인 뒤 `PINMAP_AD_FREE_SALE=on`.
+  const adFreeSale: AdFreeSaleState = {
+    enabled: AD_FREE_SALE_ENABLED,
+    storeReady: iapReady || isStorePurchaseAvailable(),
+    adFree,
+  };
+  const adFreeCanSell = canSellAdFree(adFreeSale);
+  const adFreeUpsell = showsAdFreeUpsell(adFreeSale);
   // 계정(issue #4): 로그인 세션·계정 시트·로그인 화면 안내.
   const [accountOpen, setAccountOpen] = useState(false);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
@@ -452,6 +471,8 @@ function Root() {
         setSavedFolderOpen(false);
         setSavedTabVisited(false);
         setAnalysisInboxOpen(false);
+        setPartyListOpen(false);
+        setPartyCode(null);
         setAdFree(false);
         // 만료·삭제로 세션이 끊긴 경우에도 이전 계정의 사진이 캐시에 남지 않게 한다.
         void clearPhotoCaches();
@@ -561,6 +582,9 @@ function Root() {
     setSharedSlug(null);
     setSharedFolderCode(null);
     setFoldersOpen(false);
+    setPartyListOpen(false);
+    setPartyCode(null);
+    setRouteOpen(null);
     setTab('home');
     setAuthNotice(notice);
     setAuth({ status: 'anonymous' });
@@ -852,9 +876,11 @@ function Root() {
 
   /** 한도 시트에서 '광고 제거'를 고르면 구매 시트로 넘긴다(iOS Modal 겹침을 피해 한 박자 늦게). */
   const openAdFreeFromQuota = useCallback(() => {
+    // 판매 중이 아니면(무료 출시 빌드) 구매 시트로 가지 않는다.
+    if (!adFreeCanSell) return;
     setQuotaSheetOpen(false);
     setTimeout(() => setAdFreeOpen(true), 240);
-  }, []);
+  }, [adFreeCanSell]);
 
   const purchaseAdFree = useCallback(async (): Promise<string | null> => {
     try {
@@ -952,9 +978,25 @@ function Root() {
         openPlaceById(placeLink.placeId);
         return;
       }
-      // 뺀 기능(파티·추천코드)의 초대 링크: 앱이 조용히 홈만 열지 않게 한 줄로 알린다.
+      // 파티 초대 링크(`pinmap://party/{code}`, `…/party/{code}`): 그 파티 방을 바로 연다(2026-12-14).
+      // 참여하지 않은 사람이면 방이 미리보기로 뜨고, 아래 `파티 참여하기` 한 번으로 들어간다.
+      const partyLink = parsePartyDeepLink(url);
+      if (partyLink) {
+        setSelected(null);
+        setShareMapOpen(false);
+        setSharedSlug(null);
+        setSharedFolderCode(null);
+        setSharedPlaceSlug(null);
+        setFoldersOpen(false);
+        setRouteOpen(null);
+        setPartyListOpen(true);
+        setPartyCode(partyLink.code);
+        setTab('home');
+        return;
+      }
+      // 예전 추천코드 초대만 담긴 링크: 앱이 조용히 홈만 열지 않게 한 줄로 알린다.
       if (parseInviteDeepLink(url)) {
-        showSnackbarRef.current('이 초대 링크는 더 이상 쓸 수 없어요. 링크로 장소를 담는 기능만 남겼어요.', { tone: 'info' });
+        showSnackbarRef.current('추천코드 초대는 지금 쓰지 않아요.', { tone: 'info' });
         return;
       }
       const parsed = parseCollectionDeepLink(url);
@@ -1209,6 +1251,32 @@ function Root() {
     setRouteOpen({ title, places });
   }, []);
   const handleCloseRoute = useCallback(() => setRouteOpen(null), []);
+  // 파티(2026-12-14): 지도 시트 `파티` → 목록 → 방. 방에서 동선을 열면 방은 뒤에 남아 있다.
+  const handleOpenParty = useCallback(() => {
+    setPartyListOpen(true);
+    setPartyCode(null);
+  }, []);
+  const handleOpenPartyRoom = useCallback((code: string) => {
+    setPartyListOpen(true);
+    setPartyCode(code);
+  }, []);
+  const handleClosePartyRoom = useCallback(() => {
+    setPartyCode(null);
+    setPartyRefresh((value) => value + 1);
+  }, []);
+  const handleClosePartyList = useCallback(() => {
+    setPartyListOpen(false);
+    setPartyCode(null);
+    setPartyRefresh((value) => value + 1);
+  }, []);
+  const handlePartyGone = useCallback(() => {
+    // 나가거나 지웠다: 목록 카드의 명수·곳 수를 다시 읽는다.
+    setPartyCode(null);
+    setPartyRefresh((value) => value + 1);
+  }, []);
+  const handlePartyNotice = useCallback((message: string, tone: SnackbarTone = 'info') => {
+    showSnackbar(message, { tone });
+  }, [showSnackbar]);
   const { refreshResults } = share;
   const handleOpenAnalysis = useCallback(() => {
     setAnalysisInboxOpen(true);
@@ -1275,12 +1343,14 @@ function Root() {
 
   const finishSettingsNavigation = () => {
     setAfterSettings(null);
-    if (afterSettings === 'adFree') setAdFreeOpen(true);
+    if (afterSettings === 'adFree' && adFreeCanSell) setAdFreeOpen(true);
     if (afterSettings === 'guide') setGuideOpen(true);
     if (afterSettings === 'link') setLinkLoginOpen(true);
   };
 
   const openFromSettings = (screen: 'adFree' | 'guide' | 'link') => {
+    // 판매 중이 아닌 '광고 제거' 시트는 열지 않는다(무료 출시 빌드).
+    if (screen === 'adFree' && !adFreeCanSell) return;
     setAccountOpen(false);
     if (Platform.OS === 'ios') {
       setAfterSettings(screen);
@@ -1302,6 +1372,8 @@ function Root() {
     !sharedPlaceSlug &&
     !sharedFolderCode &&
     !routeOpen &&
+    !partyListOpen &&
+    !partyCode &&
     !foldersOpen;
 
   const placeDetail = selected ? (
@@ -1341,6 +1413,7 @@ function Root() {
       onShareMap={handleShareMap}
       onOpenFolders={handleOpenFolders}
       onOpenRoute={handleOpenRoute}
+      onOpenParty={handleOpenParty}
       onOpenPlaceFolders={setFolderPlace}
       focusPlaceId={inSaved ? null : mapFocusId}
       focusPlace={inSaved ? null : mapFocusPlace}
@@ -1390,6 +1463,33 @@ function Root() {
               title={routeOpen.title}
               places={routeOpen.places}
               onClose={handleCloseRoute}
+            />
+          </ScreenEnter>
+        </EdgeSwipeBack>
+      ) : partyCode ? (
+        <EdgeSwipeBack onBack={handleClosePartyRoom}>
+          <ScreenEnter variant="push" replayKey={`party:${partyCode}`}>
+            <PartyRoomScreen
+              key={partyCode}
+              api={api}
+              code={partyCode}
+              myPlaces={basePlaces.places}
+              onClose={handleClosePartyRoom}
+              onOpenRoute={handleOpenRoute}
+              onNotice={handlePartyNotice}
+              onGone={handlePartyGone}
+            />
+          </ScreenEnter>
+        </EdgeSwipeBack>
+      ) : partyListOpen ? (
+        <EdgeSwipeBack onBack={handleClosePartyList}>
+          <ScreenEnter variant="push">
+            <PartyListScreen
+              api={api}
+              refreshKey={partyRefresh}
+              onClose={handleClosePartyList}
+              onOpenRoom={handleOpenPartyRoom}
+              onNotice={handlePartyNotice}
             />
           </ScreenEnter>
         </EdgeSwipeBack>
@@ -1474,7 +1574,13 @@ function Root() {
       </View>
 
       {showTabs && ADMOB_ENABLED ? (
-        <AdBannerSlot enabled={ADMOB_ENABLED} ready={adsReady} adFree={adFree} onUpgrade={() => setAdFreeOpen(true)} />
+        <AdBannerSlot
+          enabled={ADMOB_ENABLED}
+          ready={adsReady}
+          adFree={adFree}
+          // 판매 중이 아니면 '광고 제거' 입구를 그리지 않는다(무료 출시 빌드).
+          onUpgrade={adFreeUpsell ? () => setAdFreeOpen(true) : undefined}
+        />
       ) : null}
 
       {showTabs ? (
@@ -1599,10 +1705,11 @@ function Root() {
         user={auth.session.user}
         adFree={adFree}
         priceLabel={meta?.monetization?.ad_free.price_label ?? AD_FREE_PRICE_LABEL}
+        adFreeSaleVisible={adFreeCanSell}
         onClose={() => setAccountOpen(false)}
         onDismiss={finishSettingsNavigation}
         onOpenAdFree={() => openFromSettings('adFree')}
-        onRestorePurchases={iapReady ? restorePurchases : undefined}
+        onRestorePurchases={adFreeCanSell ? restorePurchases : undefined}
         onOpenGuide={() => openFromSettings('guide')}
         onLinkAccount={() => openFromSettings('link')}
         onEnableAnalysisAlerts={() => { void share.requestResultAlerts(); }}
@@ -1617,6 +1724,8 @@ function Root() {
         rewarding={quotaRewarding}
         priceLabel={meta?.monetization?.ad_free.price_label ?? AD_FREE_PRICE_LABEL}
         rewardedAvailable={ADMOB_ENABLED && adsReady && isAdsAvailable()}
+        // 판매 중이 아니면 '평생 광고 제거' 권유와 구매 버튼을 그리지 않는다(무료 출시 빌드).
+        adFreeAvailable={adFreeUpsell}
         message={quotaMessage}
         onClose={() => {
           setQuotaSheetOpen(false);
@@ -1625,14 +1734,15 @@ function Root() {
         onBuyAdFree={openAdFreeFromQuota}
       />
       <AdFreeSheet
-        visible={adFreeOpen}
+        // 판매 중이 아니면 구매 시트 자체를 그리지 않는다(무료 출시 빌드).
+        visible={adFreeOpen && adFreeCanSell}
         adFree={adFree}
         priceLabel={meta?.monetization?.ad_free.price_label ?? AD_FREE_PRICE_LABEL}
         testMode={meta?.monetization?.ad_free.test_mode ?? false}
-        purchaseAvailable={iapReady || isStorePurchaseAvailable()}
+        purchaseAvailable={adFreeCanSell}
         onClose={() => setAdFreeOpen(false)}
         onPurchase={purchaseAdFree}
-        onRestore={iapReady ? restorePurchases : undefined}
+        onRestore={adFreeCanSell ? restorePurchases : undefined}
       />
       <OnboardingGuide
         visible={guideOpen && showTabs && !share.isActive && !pasteOpen && !accountOpen && !selected && !folderPlace}
@@ -1651,7 +1761,8 @@ function Root() {
           tone={snackbar.tone}
           // 탭 바가 보일 때는 그 위로 띄운다. 예전에는 bottom:0 이라 스낵바가
           // 탭 바·‘담기’ 버튼을 덮어 2.6~5초 동안 눌리지 않았다.
-          bottomOffset={showTabs ? 51 + spacing.md + (ADMOB_ENABLED && !adFree ? 96 : 0) : 0}
+          // 파티 화면은 하단 고정 버튼(담기·동선) 위로 띄운다.
+          bottomOffset={showTabs ? 51 + spacing.md + (ADMOB_ENABLED && !adFree ? 96 : 0) : partyCode || partyListOpen ? 76 : 0}
           actionLabel={snackbar.actionLabel ?? null}
           onAction={snackbar.actionLabel && snackbar.onAction ? () => {
             const action = snackbar.onAction;

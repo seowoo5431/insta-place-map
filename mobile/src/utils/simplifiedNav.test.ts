@@ -8,6 +8,8 @@
  * 화면 파일이 몰래 돌아오거나, 지도·폴더·설정에 그 입구가 다시 붙으면 여기서 먼저 실패한다.
  *
  * 2026-12-15: 동선만은 서우 님이 다시 요청해 돌아왔다(작은 알약 입구 하나 + `RouteScreen`).
+ * 2026-12-14: 파티도 같은 원칙으로 돌아왔다 — 시트 머리말의 작은 알약 하나 +
+ *   단순한 두 화면(`PartyListScreen`·`PartyRoomScreen`). 예전 `PartyScreen`(1,843줄)은 없다.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -44,12 +46,13 @@ test('하단 탭은 지도·폴더·담기·내 정보 네 칸뿐이다', () => 
   assert.doesNotMatch(source, /setTab\('explore'\)/);
 });
 
-test('지도·폴더 화면에 파티·둘러보기·캡처·AI 코스·주변 행사 입구가 없다', () => {
+test('지도·폴더 화면에 둘러보기·캡처·AI 코스·주변 행사 입구가 없다', () => {
   const home = read('screens/HomeScreen.tsx');
   for (const copy of ['함께 고르기', '둘러보기', '캡처로 담기', 'AI 코스', '주변 행사', '내 추천코드']) {
     assert.ok(!home.includes(copy), `HomeScreen 에 '${copy}' 입구가 남아 있다`);
   }
-  assert.ok(!/onOpenParty|onOpenExplore|onOpenCapture|onOpenCourse|onOpenNearbyEvents/.test(home));
+  // 2026-12-14: 파티는 시트 머리말의 알약 하나로만 돌아왔다(다른 옛 입구는 그대로 없다).
+  assert.ok(!/onOpenExplore|onOpenCapture|onOpenCourse|onOpenNearbyEvents/.test(home));
 });
 
 /**
@@ -110,7 +113,8 @@ test('화면 목록은 남긴 화면만 갖는다', () => {
   const screens = readdirSync(path.join(SRC, 'screens')).filter((name) => name.endsWith('.tsx')).sort();
   assert.deepEqual(screens, [
     'AccountScreen.tsx', 'AnalysisInboxScreen.tsx', 'FoldersScreen.tsx', 'HomeScreen.tsx',
-    'LoginScreen.tsx', 'PlaceDetailScreen.tsx', 'RouteScreen.tsx', 'ShareConfirmScreen.tsx', 'ShareMapScreen.tsx',
+    'LoginScreen.tsx', 'PartyListScreen.tsx', 'PartyRoomScreen.tsx', 'PlaceDetailScreen.tsx',
+    'RouteScreen.tsx', 'ShareConfirmScreen.tsx', 'ShareMapScreen.tsx',
     'SharedFolderScreen.tsx', 'SharedMapScreen.tsx', 'SharedPlaceScreen.tsx',
   ]);
 });
