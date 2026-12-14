@@ -1618,15 +1618,17 @@ def geocode_cache_clear() -> int:
 
 
 # --------------------------------------------------------------------------- #
-# 가게 자료 캐시(네이버 플레이스): 사진·메뉴 14일, 영업시간 1일, 실패 6시간
+# 가게 자료 캐시(네이버 플레이스): 사진·메뉴 14일, 영업시간 1일, 매칭 실패 10분·차단 6시간
 # --------------------------------------------------------------------------- #
 # `key`는 `{정규화 장소 키}:{구역}`이다(예: `naver:16054749:photos`). 구역마다 TTL이 달라
-# 한 줄에 한 구역만 담는다. 실패는 `failed_at`에 남겨 6시간 동안 같은 가게를 다시 부르지 않는다.
+# 한 줄에 한 구역만 담는다. 실패는 `failed_at`에 남겨 다시 부르지 않을 기간을 정한다
+# (매칭 실패 10분, 429·차단 6시간 — `venue_cache_cooling_down`).
 VENUE_CACHE_TTL_SECONDS = {"photos": 14 * 24 * 60 * 60, "menus": 14 * 24 * 60 * 60, "hours": 24 * 60 * 60}
 # 429·차단은 같은 IP를 더 두드리지 않도록 길게(6시간) 잠근다.
 VENUE_CACHE_FAIL_COOLDOWN_SECONDS = 6 * 60 * 60
-# 매칭 실패(`no_match`·`ambiguous_match`)는 코드가 고쳐지면 바로 다시 해 볼 수 있게 30분만.
-VENUE_CACHE_MATCH_FAIL_COOLDOWN_SECONDS = 30 * 60
+# 매칭 실패(`no_match`·`ambiguous_match`·`no_road_address` 등)는 10분만 막는다. 표기 차이·
+# 일시 장애로 한 번 빚나간 가게가 길게 묶이면 앱에서는 그동안 계속 빈 카드다(예전 30분).
+VENUE_CACHE_MATCH_FAIL_COOLDOWN_SECONDS = 10 * 60
 VENUE_CACHE_LONG_FAIL_REASONS = frozenset({"throttled", "blocked"})
 VENUE_CACHE_SECTIONS = ("photos", "menus", "hours")
 
@@ -1787,7 +1789,7 @@ _VENUE_CACHE_UPSERT = """
 
 
 def venue_cache_put(key: str, source: str, place_id: str | None, payload: str) -> None:
-    """자료를 담는다. 이전 실패 기록은 지운다(같은 가게를 6시간 막아 두지 않게)."""
+    """자료를 담는다. 이전 실패 기록은 지운다(같은 가게를 쿨다운 동안 막아 두지 않게)."""
     venue_cache_put_many([(key, source, place_id, payload)])
 
 
@@ -1838,8 +1840,9 @@ def venue_cache_cooling_down(key: str, cooldown_seconds: int | None = None) -> b
     """최근 실패한 가게인지(그동안 제공처를 다시 부르지 않는다).
 
     `cooldown_seconds`를 주지 않으면 실패 이유로 정한다 — 429·차단은 6시간, 그 밖의
-    실패(같은 가게를 못 찾음 등)는 30분이다. 예전에는 모두 6시간이라 매칭 코드를 고쳐
-    배포해도 이미 실패한 가게는 반나절 동안 그대로 사진이 0이었다.
+    실패(같은 가게를 못 찾음 등)는 10분이다. 예전에는 모두 6시간이라 매칭 코드를 고쳐
+    배포해도 이미 실패한 가게는 반나절 동안 그대로 사진이 0이었다. 표기 차이처럼 금방
+    다시 해 볼 수 있는 실패까지 30분을 묶어 두지 않도록 10분으로 줄였다.
     """
     ensure_cache_table()
     with get_conn() as conn:
