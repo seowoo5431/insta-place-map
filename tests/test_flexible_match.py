@@ -203,3 +203,103 @@ def test_extractor_draft_name_comes_from_pure_hashtag_name():
     )
     assert result["draft"]["name"] == "bd버거"
     assert result["signals"]["name_source"] == "hashtag"
+
+
+# --------------------------------------------------------------------------- #
+# 대규모 추가 검증(2026-12-14) — 이름 끝 표기·건물 이름·`&`·지점 번호
+# --------------------------------------------------------------------------- #
+SIMSIMDANG_MAIN = {
+    "id": "11871325",
+    "name": "성심당 본점",
+    "fullAddress": "대전광역시 중구 대종로480번길 15",
+    "x": "127.4273419",
+    "y": "36.3276671",
+    "category": "베이커리",
+}
+SIMSIMDANG_STATION = {
+    "id": "36731468",
+    "name": "성심당 대전역점",
+    "fullAddress": "대전광역시 동구 중앙로 215 대전역사 2F",
+    "x": "127.4335969",
+    "y": "36.3321587",
+    "category": "베이커리",
+}
+
+
+def test_hashtag_noise_tail_and_branch_point_are_the_same_shop():
+    # 해시태그 하나가 이름이 된 글(`#성심당대전역맛집`)과 네이버 정식 상호(`성심당 대전역점`).
+    assert naver_place._name_score("성심당대전역맛집", "성심당 대전역점") == 4
+    # 좌표가 본점이면 대전역점으로 붙이지 않는다(900m 떨어진 다른 지점).
+    assert naver_place._name_score("성심당대전역맛집", "성심당 본점") == 0
+    # 다른 가게 이름이 남으면 여전히 다르다(같은 건물의 다른 가게).
+    assert naver_place._name_score("성심당", "성심당 우동야") == 0
+    assert naver_place._name_score("성심당", "성심당 케익부띠끄") == 0
+
+
+def test_building_name_extra_is_accepted_only_nearby():
+    # 인스타가 동네 이름만 적은 지점 이름(`파리바게뜨 둔산점`) ↔ 네이버 `파리바게뜨 둔산타임월드점`.
+    assert naver_place._variant_name_score(
+        "파리바게뜨 둔산점", "파리바게뜨 둔산타임월드점",
+        same_address=False, distance=0.0, context="대전서구", category="베이커리",
+    ) == 3
+    # 100m 밖이면 붙이지 않는다.
+    assert naver_place._variant_name_score(
+        "파리바게뜨 둔산점", "파리바게뜨 둔산타임월드점",
+        same_address=False, distance=380.0, context="대전서구", category="베이커리",
+    ) == 0
+    # 건물 이름이 아닌 꼬리(`대전둔산3동점`)는 붙이지 않는다.
+    assert naver_place._variant_name_score(
+        "파리바게뜨 둔산점", "파리바게뜨 대전둔산3동점",
+        same_address=False, distance=80.0, context="대전서구", category="베이커리",
+    ) == 0
+
+
+def test_ampersand_menu_segment_is_ignored():
+    # 네이버는 같은 가게를 브랜드 뒤에 메뉴를 붙여 적는다(`본 죽&비빔밥 …`).
+    assert naver_place._name_score("본죽 대전둔산점", "본 죽&비빔밥 대전둔산점") == 4
+    # 다른 지점(을지점)은 `&`를 떼어도 다르다.
+    assert naver_place._name_score("본죽 대전둔산점", "본 죽&비빔밥 대전둔산을지점") == 0
+
+
+def test_different_branch_numbers_never_match():
+    # 1호점과 2호점은 번호를 지운 상호가 같아도 다른 가게다.
+    assert naver_place._name_score("교촌치킨 둔산1호점", "교촌치킨 둔산2호점") == 0
+    assert naver_place._variant_name_score(
+        "교촌치킨 둔산1호점", "교촌치킨 둔산2호점",
+        same_address=False, distance=10.0, context="대전서구둔산로", category="치킨,닭강정",
+    ) == 0
+
+
+def test_find_place_id_accepts_hashtag_name_at_right_station(monkeypatch):
+    # 직전에 0장이던 케이스 — 실제 대전역 좌표를 주면 대전역점 사진이 붙는다.
+    _stub(monkeypatch, SIMSIMDANG_STATION)
+    place = {
+        "name": "성심당대전역맛집", "region": "대전 동구", "address": "",
+        "lat": 36.3321587, "lng": 127.4335969,
+    }
+    assert naver_place.find_place_id(place) == "36731468"
+
+
+def test_find_place_id_keeps_main_store_unattached_for_station_name(monkeypatch):
+    # 이름은 대전역점인데 좌표가 본점이면 한 곳으로 좁혀지지 않아 붙이지 않는다.
+    _stub(monkeypatch, SIMSIMDANG_MAIN)
+    place = {
+        "name": "성심당대전역맛집", "region": "대전", "address": "",
+        "lat": 36.3275, "lng": 127.4270,
+    }
+    assert naver_place.find_place_id(place) is None
+
+
+def test_extractor_ignores_pilgrimage_and_shortform_tags():
+    # `#빵지순례`·`#숏츠` 같은 취미·영상 태그가 상호가 되지 않는다(같은 글의 `#성심당대전역맛집`이 이름).
+    assert extractor._hashtag_hints(["성심당대전역맛집", "대전여행", "빵지순례"])["names"] == ["성심당"]
+    assert extractor._hashtag_hints(["릴스", "숏츠", "reels"])["names"] == []
+    # 실제 상호(`#성심당우동야`)는 그대로 남는다.
+    assert extractor._hashtag_hints(["성심당우동야", "대전맛집"])["names"] == ["성심당우동야"]
+    result = extractor.extract_place(
+        text="대전역 근처 빵집\n#성심당대전역맛집 #빵지순례",
+        allow_network=False,
+        searcher=lambda query, limit=5, **_: {"items": []},
+    )
+    assert result["draft"]["name"] == "성심당"
+    assert result["signals"]["name_source"] == "hashtag"

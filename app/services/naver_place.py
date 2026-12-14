@@ -485,6 +485,14 @@ _TAG_TAIL_WORDS = (
 # 동네 이름 뒤에 오는 거리·역 이름(`성수역`, `연무장길`). 동네 이름 뒤에서만 떼어 낸다 —
 # 아무 글자나 거리 이름으로 보면 상호 끝 글자까지 먹힌다(`성심당대전역` → `성심`).
 _STREET_TAIL = re.compile(r"^[가-힣]{0,7}(?:번길|번지|거리|대로|길|로|역|동|가|읍|면|리)")
+# 상호 뒤에 붙은 **건물·시설 이름**(`파리바게뜨 둔산점` ↔ `파리바게뜨 둔산타임월드점`).
+# 지점명을 동네 이름만으로 적은 글도 네이버의 정식 상호로 찾기 위해서다. 건물 이름이
+# 한 낱말로 끝날 때만 받아 준다 — 아무 글자나 받으면 다른 지점(`둔산3동점`)이 붙는다.
+_BUILDING_TAIL = (
+    "타워", "빌딩", "몰", "플라자", "프라자", "스퀘어", "백화점", "아울렛", "센터",
+    "월드", "시티", "파크", "랜드", "마트", "스토어", "타운", "역사", "아파트", "캠퍼스",
+    "터미널", "호텔", "프리미엄", "직영",
+)
 _AREA_TAIL_WORDS: tuple[str, ...] | None = None
 
 
@@ -547,6 +555,39 @@ def _strip_place_tail(name: str) -> str:
     return name
 
 
+def _strip_name_marks(name: str) -> str:
+    """이름 끝의 소개말(`맛집`·`점심`…)과 지점 표기 `점`만 떼어 낸 모양.
+
+    해시태그 하나가 통째로 이름이 된 글(`성심당대전역맛집`)을 네이버의 정식 상호
+    (`성심당 대전역점`)와 같은 가게로 보기 위해서다. 이 두 가지만 떼므로 다른 가게
+    이름이 남으면(`성심당` ↔ `성심당 우동야`) 여전히 다르다.
+    """
+    text = _compact(name)
+    changed = True
+    while changed and len(text) > 3:
+        changed = False
+        for word in _TAG_TAIL_WORDS:
+            if text.endswith(word) and len(text) - len(word) >= 3:
+                text = text[: -len(word)]
+                changed = True
+                break
+        else:
+            if text.endswith("점"):
+                text = text[:-1]
+                changed = True
+    return text
+
+
+def _without_ampersand(name: str) -> str:
+    """`&`로 이어 붙인 업종·메뉴 낱말을 뗀 이름(`본 죽&비빔밥 대전둔산점` → `본 죽 대전둔산점`).
+
+    네이버 상호는 같은 가게를 브랜드 뒤에 메뉴를 붙여 적는다(실측). 붙인 말을 뗀 이름이
+    저장 이름과 같을 때만 같은 가게로 보므로 다른 가게가 붙지 않는다.
+    """
+    dropped = re.sub(r"&\S*", "", name)
+    return " ".join(dropped.split()) or name
+
+
 def _name_tokens(name: str) -> list[str]:
     """상호를 낱말로 나누고 흔한 꼬리말·머리말을 지운 핵심 낱말.
 
@@ -582,6 +623,11 @@ def _name_score(saved: str, candidate: str) -> int:
     """
     if same_venue_name(saved, candidate):
         return 4
+    # 지점 번호가 둘 다 있고 서로 다르면 다른 지점이다(`교촌치킨 둔산1호점` ↔ `…둔산2호점`).
+    # 번호를 지운 상호가 같다는 이유로 다른 지점 사진을 붙이지 않게 여기서 먼저 끊는다.
+    number_a, number_b = _branch_parts(saved)[1], _branch_parts(candidate)[1]
+    if number_a is not None and number_b is not None and number_a != number_b:
+        return 0
     a, b = _compact(saved), _compact(candidate)
     if not a or not b:
         return 0
@@ -597,6 +643,15 @@ def _name_score(saved: str, candidate: str) -> int:
     # `bd버거 성수역연무장길 점심저녁`). 꼬리를 떼어 낸 순수 상호가 같으면 같은 가게다.
     pure_a, pure_b = _compact(_strip_place_tail(saved)), _compact(_strip_place_tail(candidate))
     if len(pure_a) >= 3 and pure_a == pure_b and (pure_a != a or pure_b != b):
+        return 4
+    # 이름 끝의 소개말·지점 `점`만 다른 경우(`성심당대전역맛집` ↔ `성심당 대전역점`). 좌표·주소로
+    # 한 곳이 정해졌을 때 이 한 글자들 때문에 사진이 비지 않게 한다.
+    mark_a, mark_b = _strip_name_marks(saved), _strip_name_marks(candidate)
+    if len(mark_a) >= 3 and mark_a == mark_b and (mark_a != a or mark_b != b):
+        return 4
+    # `&`로 이어 붙인 업종·메뉴 낱말만 다른 경우(`본죽 대전둔산점` ↔ `본 죽&비빔밥 대전둔산점`).
+    amp_a, amp_b = _compact(_without_ampersand(saved)), _compact(_without_ampersand(candidate))
+    if len(amp_a) >= 3 and amp_a == amp_b and (amp_a != a or amp_b != b):
         return 4
     # 남는 말이 "본점"·"대전역점"·"별관" 같은 지점 표기일 때만. "성심당 우동야"처럼 다른
     # 가게면 붙이지 않는다(같은 건물에 있는 다른 가게).
@@ -744,6 +799,12 @@ def _branch_parts(name: str) -> tuple[str, int | None]:
     return (_BRANCH_TAIL.sub("", text) or text), number
 
 
+def _is_building_extra(extra: str) -> bool:
+    """이름 끝에 더 붙은 말이 건물·시설 이름인가(`타임월드점` → True, `3동점` → False)."""
+    text = extra[:-1] if extra.endswith("점") else extra
+    return len(text) >= 2 and text.endswith(_BUILDING_TAIL)
+
+
 def _same_branch_number(saved: str, candidate: str) -> bool:
     """두 이름의 지점 번호가 **둘 다 있고 같을** 때만 True(`…1호점` ↔ `…서면1호점`)."""
     saved_number = _branch_parts(saved)[1]
@@ -768,6 +829,9 @@ def _variant_name_score(
     """
     core_saved, _ = _branch_parts(saved)
     core_candidate, _ = _branch_parts(candidate)
+    # 지점 `점`·소개말이 붙은 차이(`파리바게뜨 둔산점` ↔ `파리바게뜨 둔산타임월드점`)를
+    # 비교할 수 있게 끝의 표기만 떼어 낸다.
+    core_saved, core_candidate = _strip_name_marks(core_saved), _strip_name_marks(core_candidate)
     if not core_saved or not core_candidate or core_saved == core_candidate:
         return 0
     short, long = (
@@ -782,6 +846,10 @@ def _variant_name_score(
         return 3
     near = same_address or (distance is not None and distance <= _SAME_VENUE_RADIUS_M)
     if near and (extra in context or extra in _compact(category)):
+        return 3
+    # 지점명을 동네 이름만 적어 네이버의 건물 이름이 더 붙은 이름(`파리바게뜨 둔산점` ↔
+    # `파리바게뜨 둔산타임월드점`). 100m 안에 그 가게 하나뿐일 때만이다.
+    if near and _is_building_extra(extra):
         return 3
     return 0
 
