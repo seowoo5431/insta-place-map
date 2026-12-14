@@ -387,7 +387,17 @@ function Root() {
       // 세션 확인 자체가 8초에서 끊기므로(services/session.ts) 이 폴백은 그보다 여유를 둔다.
       // 2.5초였을 때는 서버가 조금만 느려도 저장된 로그인을 버리고 로그아웃 화면을 띄웠다.
     }, 10_000);
-    void restoreSession(api, storage, { isCurrent: () => !cancelled && !settled && startupCurrent.current })
+    void restoreSession(api, storage, {
+      isCurrent: () => !cancelled && !settled && startupCurrent.current,
+      // 저장본 토큰이 살아 있으면 서버 확인(0.5초)을 기다리지 않고 지도를 먼저 그린다.
+      // 확인이 401로 끝나면 아래 `finish(anonymous)` 가 로그인 화면으로 바로잡는다.
+      onStoredSession: (stored) => {
+        if (cancelled || settled || !startupCurrent.current) return;
+        api.setAccessToken(stored.access_token);
+        setAdFree(Boolean(stored.user.ad_free));
+        setAuth({ status: 'signedIn', session: stored });
+      },
+    })
       .then((result) => {
         clearTimeout(fallbackTimer);
         if (result.cancelled || cancelled || settled || !startupCurrent.current) return;

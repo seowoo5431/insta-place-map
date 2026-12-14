@@ -193,3 +193,42 @@ test('기본 세션 확인 상한은 8초 — 서버가 조금 느려도 매번 
   assert.ok(DEFAULT_SESSION_VERIFICATION_TIMEOUT_MS >= 8_000);
   assert.ok(DEFAULT_SESSION_VERIFICATION_TIMEOUT_MS <= 10_000);
 });
+
+test('복원: 저장본이 살아 있으면 서버 확인 전에 onStoredSession 으로 먼저 알린다(지도를 먼저 그린다)', async () => {
+  const { storage } = seedSession(Date.now() + 7 * 24 * 60 * 60 * 1000);
+  const pending = deferred<HttpResponseLike>();
+  const { api, calls } = setup(() => pending.promise);
+  const seen: string[] = [];
+
+  const restoring = restoreSession(api, storage, {
+    onStoredSession: (stored) => seen.push(`${stored.user.id}:${api.getAccessToken() ?? ''}`),
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  // 서버 응답이 오기 전에 이미 알렸다.
+  assert.deepEqual(seen, [`u_1:stored.token.value`]);
+  assert.equal(calls.length, 1, '확인 요청은 그대로 나간다');
+
+  pending.resolve(jsonResponse({ user: { ...USER, display_name: '서버 이름' }, stats: { total: 0, before: 0, visited: 0, samples: 0 } }));
+  const result = await restoring;
+  assert.equal(result.status, 'authenticated');
+  assert.equal(result.session?.user.display_name, '서버 이름');
+  assert.equal(seen.length, 1, '한 번만 알린다');
+});
+
+test('복원: 저장본 만료가 1분 안쪽이면 먼저 그리지 않는다(곧 끊길 로그인으로 지도를 열지 않게)', async () => {
+  const { storage } = seedSession(Date.now() + 30_000);
+  const { api } = setup(jsonResponse({ user: USER, stats: { total: 0, before: 0, visited: 0, samples: 0 } }));
+  const seen: string[] = [];
+  await restoreSession(api, storage, { onStoredSession: (stored) => seen.push(stored.user.id) });
+  assert.deepEqual(seen, []);
+});
+
+test('복원: 확인이 401이면 먼저 그린 화면을 로그인으로 되돌릴 수 있게 anonymous 를 돌려준다', async () => {
+  const { storage } = seedSession(Date.now() + 7 * 24 * 60 * 60 * 1000);
+  const { api } = setup(jsonResponse({ error: { code: 'token_expired', message: '만료' } }, 401));
+  const seen: string[] = [];
+  const result = await restoreSession(api, storage, { onStoredSession: (stored) => seen.push(stored.user.id) });
+  assert.deepEqual(seen, ['u_1']);
+  assert.equal(result.status, 'anonymous');
+  assert.equal(result.cleared, true);
+});
