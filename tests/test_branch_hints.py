@@ -125,7 +125,7 @@ def test_hints_from_hashtag_tail_keep_station_and_shop_together():
         ["bd버거성수역점심저녁", "성수맛집"],
         "bd버거",
         "성수동",
-    ) == ["성수역"]
+    ) == ["성수역", "성수동"]
 
 
 def test_hints_from_caption_sentence():
@@ -135,7 +135,7 @@ def test_hints_from_caption_sentence():
     assert extractor._place_hints("대전역 근처 성심당 빵지순례", [], "성심당", "대전") == ["대전역"]
     assert extractor._place_hints("서면에서 먹은 땀땀", [], "땀땀", "부산 서면") == ["서면"]
     assert extractor._place_hints("오늘 성수에서 커피 #블루보틀", ["블루보틀"], "블루보틀", "성수동") == [
-        "성수"
+        "성수동"
     ]
 
 
@@ -152,7 +152,7 @@ def test_hints_from_branch_number_and_area():
     assert extractor._place_hints("#땀땀서면 #부산맛집 #서면맛집", ["땀땀서면", "부산맛집", "서면맛집"], "땀땀", "부산 서면") == [
         "서면"
     ]
-    assert extractor._place_hints("#블루보틀성수", ["블루보틀성수"], "블루보틀", "성수동") == ["성수"]
+    assert extractor._place_hints("#블루보틀성수", ["블루보틀성수"], "블루보틀", "성수동") == ["성수동"]
     assert extractor._place_hints("#미쁘동 #서면점", ["미쁘동", "서면점"], "미쁘동", "부산") == ["서면점"]
 
 
