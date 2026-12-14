@@ -180,23 +180,27 @@ def create(
     url, text = normalize_url(url), normalize_text(text)
     scope, input_key, now = _scope(owner_id), _key(url, text), _now()
     with db.get_conn() as conn:
-        # 이전에 접수된 링크는 정규화 전 키로도 다시 찾는다.
+        # 이미 접수한 링크인지 **한 번의 질의**로 본다(예전에는 입력 키·idempotency 키를
+        # 따로 물어 공유 접수에 원격 DB 왕복이 두 번 더 붙었다 — 실서버 2026-12-14 실측).
+        # 입력 키가 같은 작업을 먼저 고른다(정규화 전 키도 같은 게시물로 본다).
+        raw_key = _raw_key(url, text)
         existing = conn.execute(
-            """SELECT * FROM place_analysis_jobs WHERE owner_scope=? AND input_key IN (?, ?)
-               ORDER BY CASE WHEN input_key=? THEN 0 ELSE 1 END LIMIT 1""",
-            (scope, input_key, _raw_key(url, text), input_key),
+            """SELECT * FROM place_analysis_jobs WHERE owner_scope = ?
+               AND (input_key IN (?, ?) OR idempotency_key = ?)
+               ORDER BY CASE WHEN input_key = ? THEN 0 WHEN input_key = ? THEN 1 ELSE 2 END LIMIT 1""",
+            (scope, input_key, raw_key, idempotency_key, input_key, raw_key),
         ).fetchone()
         if existing:
             return _reuse(conn, existing, manual_save, folder_id)
-        existing = conn.execute("SELECT * FROM place_analysis_jobs WHERE owner_scope = ? AND idempotency_key = ?", (scope, idempotency_key)).fetchone()
-        if existing:
-            return _reuse(conn, existing, manual_save, folder_id)
         job_id = f"paj_{uuid.uuid4().hex}"
+        row = None
         try:
-            conn.execute("""INSERT INTO place_analysis_jobs
+            # 넣은 행을 그대로 돌려받아, 응답에 쓸 값을 다시 조회하지 않는다(왕복 1회 절약).
+            row = conn.execute("""INSERT INTO place_analysis_jobs
                 (id, owner_id, owner_scope, input_key, idempotency_key, url, text, manual_save, folder_id, status, attempts, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', 0, ?, ?)""",
-                (job_id, owner_id, scope, input_key, idempotency_key, url, text, int(manual_save), folder_id, now, now))
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', 0, ?, ?) RETURNING *""",
+                (job_id, owner_id, scope, input_key, idempotency_key, url, text, int(manual_save), folder_id, now, now),
+            ).fetchone()
             conn.commit()
         except Exception:
             conn.rollback()
@@ -204,7 +208,6 @@ def create(
             if row:
                 return _reuse(conn, row, manual_save)
             raise
-        row = conn.execute("SELECT * FROM place_analysis_jobs WHERE id = ?", (job_id,)).fetchone()
     _WAKE.set()
     return _row(row), False
 
@@ -506,10 +509,13 @@ def stop_worker() -> None:
     _WAKE.set()
 
 
-def save(job_id: str, owner_id: str | None, data: dict[str, Any]) -> tuple[dict[str, Any], bool] | None:
+def save(
+    job_id: str, owner_id: str | None, data: dict[str, Any],
+) -> tuple[dict[str, Any], bool, dict[str, Any]] | None:
+    """분석 결과를 장소로 저장한다(작업 행, 장소, 저장 뒤 작업 행)."""
     saved = db.save_confirmed_analysis_place(job_id, owner_id, data)
     if saved:
-        place, _created = saved
+        place, _created, _job = saved
         # 저장 직후 그 가게의 사진·메뉴·영업시간을 미리 받아 둔다(2026-12-13). 앱은 저장 응답을
         # 받자마자 저장된 카드의 사진을 부르므로, 응답 뒤 백그라운드로 채워 두면 다음 화면부터
         # 네이버를 기다리지 않는다(캐시 키는 저장된 행에서 만들므로 그대로 재사용된다).

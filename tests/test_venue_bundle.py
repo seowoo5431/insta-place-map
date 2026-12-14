@@ -231,3 +231,73 @@ def test_thumbnail_sized_uses_smaller_naver_type():
     original = "https://ldb-phinf.pstatic.net/2026/a.jpg"
     assert naver_place.thumbnail_sized(original, 400).endswith("type=f400_300")
     assert naver_place.thumbnail_sized(original, 800).endswith("type=f640_480")
+
+
+def test_user_memo_skips_db_even_when_token_cache_is_off(client, monkeypatch):
+    """계정 행 메모(2026-12-14): 토큰 캐시가 꺼진 운영에서도 두 번째 요청은 계정을 다시 읽지 않는다.
+
+    실서버 실측에서 토큰이 같아도 요청마다 `users` 조회가 붙어 0.29초가 더 들었다
+    (Render 대시보드에서 토큰 캐시를 끈 상태). 계정 id 기준 메모가 그 왕복을 없앤다.
+    """
+    from app.main import reset_rate_limits
+
+    reset_rate_limits()
+    monkeypatch.setenv("PINMAP_AUTH_CACHE_SECONDS", "0")
+    monkeypatch.setenv("PINMAP_USER_MEMO_SECONDS", "30")
+    login = client.post("/api/auth/guest", json={"display_name": "메모"}).json()
+    headers = {"Authorization": f"Bearer {login['access_token']}"}
+    calls: list[str] = []
+
+    original = db.get_user_with_referral
+
+    def counting(user_id):
+        calls.append(user_id)
+        return original(user_id)
+
+    monkeypatch.setattr(db, "get_user_with_referral", counting)
+    assert client.get("/api/meta", headers=headers).status_code == 200
+    assert client.get("/api/places", headers=headers).status_code == 200
+    assert client.get("/api/folders", headers=headers).status_code == 200
+    # 첫 요청에서 한 번만 계정을 읽는다(토큰 캐시는 꺼져 있다).
+    assert len(calls) == 1
+
+    # 다른 토큰(같은 계정)으로 와도 계정 id 메모를 쓴다.
+    assert client.get("/api/auth/me", headers=headers).status_code == 200
+    assert len(calls) == 1
+
+    # 계정을 지우면 메모도 비워 바로 401(삭제 확인이 15초 늦지 않게).
+    assert client.delete("/api/auth/me", headers=headers).status_code == 200
+    assert client.get("/api/auth/me", headers=headers).status_code == 401
+
+
+def test_folder_list_reads_each_table_once(client, monkeypatch):
+    """폴더 목록(2026-12-14): 폴더 수만큼 DB를 되풀이하지 않는다.
+
+    예전에는 폴더마다 역할·장소·사진·멤버 수를 따로 조회해 폴더 4개에 원격 왕복이 13번
+    (실서버 1.7~2.3초)이었다. 이제 폴더 수와 상관없이 한 번씩만 묻는다.
+    """
+    from app import main as main_module
+
+    folders = [client.post("/api/folders", json={"title": f"폴더{i}"}).json() for i in range(4)]
+    places = [client.post("/api/places", json={**PLACE, "name": f"가게{i}", "address": f"대전 대덕구 {i}로"}).json()
+              for i in range(3)]
+    client.post(f"/api/folders/{folders[0]['id']}/places", json={"place_id": places[0]["id"]})
+
+    calls: list[str] = []
+    original = main_module.db.folder_role
+
+    def counting(collection_id, user_id):
+        calls.append(collection_id)
+        return original(collection_id, user_id)
+
+    monkeypatch.setattr(main_module.db, "folder_role", counting)
+    body = client.get("/api/folders").json()
+    assert body["total"] == 4
+    # 폴더마다 역할을 다시 묻지 않는다(`collections_overview`가 한 번에 모은다).
+    assert calls == []
+    first = next(item for item in body["items"] if item["id"] == folders[0]["id"])
+    assert first["place_count"] == 1
+    assert first["is_owner"] is True
+    assert [item["name"] for item in first["items"]] == ["가게0"]
+    assert first["preview_photos"] == []
+    assert first["member_count"] == 0

@@ -407,14 +407,20 @@ def place_view(
     # 제휴 예약 링크. 설정이 없으면 None → 기존 source_url만 보여 준다.
     view["affiliate"] = affiliate.place_affiliate(place)
     # 음식·분위기 사진(핀맵 보완). 카드·상세에서 썸네일로 바로 보여 준다.
-    attached = photos if photos is not None else db.photos_for_places([place["id"]]).get(place["id"], [])
+    # 사진과 방문 사진을 따로 묻으면 원격 DB 왕복이 두 번이라, 둘 다 없을 때는 **한 번에** 읽는다.
+    if photos is None and visit_photos is None:
+        attached_map, visits_map = db.photos_for_places_both([place["id"]])
+        attached = attached_map.get(place["id"], [])
+        visits = visits_map.get(place["id"], [])
+    else:
+        attached = photos if photos is not None else db.photos_for_places([place["id"]]).get(place["id"], [])
+        visits = (
+            visit_photos
+            if visit_photos is not None
+            else db.visit_photos_for_places([place["id"]]).get(place["id"], [])
+        )
     view["photos"] = attached
     view["photo_count"] = len(attached)
-    visits = (
-        visit_photos
-        if visit_photos is not None
-        else db.visit_photos_for_places([place["id"]]).get(place["id"], [])
-    )
     view["visit_photos"] = visits
     view["visit_photo_count"] = len(visits)
     # 매장 사진은 **네이버 플레이스만** 쓴다(2026-12-13). 예전에 확인해 둔 구글 지점 id
@@ -2823,13 +2829,14 @@ def save_place_analysis_job(job_id: str, payload: PlaceCreate, ctx: Annotated[au
     saved = place_analysis_jobs.save(job_id, ctx.owner_id, payload.model_dump())
     if not saved:
         raise api_error(404, "not_found", "분석 작업을 찾을 수 없습니다.")
-    place, created = saved
+    place, created, job_row = saved
     # 공유 시트에서 고른 폴더가 있으면 저장 직후 그 폴더에 담는다(권한이 없으면 조용히 건너뛴다).
+    # 저장할 때 받은 작업 행(`job_row`)을 쓰므로 작업을 다시 조회하지 않는다(원격 왕복 1회 절약).
     folder = None
-    job = place_analysis_jobs.get(job_id, ctx.owner_id)
-    if job and job.get("folder_id"):
-        if db.collection_add_places(job["folder_id"], [place["id"]], ctx.owner_id):
-            folder = db.get_collection(job["folder_id"], ctx.owner_id)
+    folder_id = job_row.get("folder_id")
+    if folder_id:
+        if db.collection_add_places(folder_id, [place["id"]], ctx.owner_id):
+            folder = db.get_collection(folder_id, ctx.owner_id)
     return {
         "place": place_view(place), "created": created,
         **({"folder": {"id": folder["id"], "title": folder["title"], "color": folder["color"]}} if folder else {}),
@@ -3556,6 +3563,8 @@ def verify_ad_free_purchase(
     updated = db.set_ad_free(user["id"], True)
     if updated is None:
         raise api_error(401, "unauthorized", "계정을 찾을 수 없어요. 다시 로그인해 주세요.")
+    # 광고 제거 상태를 바꿨으니 계정 메모도 바로 비운다(15초 동안 옛 상태로 보이지 않게).
+    auth.invalidate_user_cache(user["id"])
     # 계정에 적용한 **뒤**에 스토어 거래를 승인한다(Google Play). 적용하지 못한 결제는 위에서
     # 거절되어 승인되지 않으므로, 그 계정으로 로그인하면 같은 결제를 다시 받을 수 있다.
     acknowledged = (
@@ -4173,12 +4182,37 @@ def _folder_place_view(
 
 def _folder_view(
     folder: dict[str, Any], request: Request, *, preview: bool = False, viewer_id: str | None = None,
+    batch: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    """폴더 하나의 응답 모양.
+
+    `batch`(`db.collections_overview` 결과)를 넘기면 역할·장소·사진·멤버 수를 다시 묻지 않는다
+    — `GET /api/folders` 가 폴더마다 원격 DB 를 되풀이하던 것을 없애기 위해서다.
+    """
     viewer_id = folder.get("user_id") if viewer_id is None else viewer_id
-    role = db.folder_role(folder["id"], viewer_id) or ("owner" if folder.get("user_id") == viewer_id else None)
-    places = db.collection_place_rows(folder["id"])
+    if batch is not None:
+        role = ("owner" if folder.get("user_id") == viewer_id
+                else batch.get("roles", {}).get(folder["id"]))
+        places = batch.get("places", {}).get(folder["id"], [])
+        photos_all = batch.get("photos", {})
+        member_count = batch.get("member_counts", {}).get(folder["id"], 0)
+    else:
+        # 내가 만든 폴더는 이미 내 것이다 — 역할 확인 질의를 건너뛴다(왕복 1회).
+        role = ("owner" if folder.get("user_id") == viewer_id
+                else db.folder_role(folder["id"], viewer_id))
+        places = db.collection_place_rows(folder["id"])
+        photos_all = None
+        member_count = None
     shown = places[:3] if preview else places
-    photos = db.photos_for_places(place["id"] for place in shown)
+    # 목록 카드(preview)는 일반 사진만 필요하다. 펼친 폴더는 아래에서 사진·방문 사진을 한 번에 읽는다.
+    if preview or photos_all is not None:
+        photos = (
+            {place["id"]: photos_all.get(place["id"], []) for place in shown}
+            if photos_all is not None
+            else db.photos_for_places(place["id"] for place in shown)
+        )
+    else:
+        photos = {}
     if preview:
         items = [
             {**{key: place[key] for key in ("id", "name", "category", "region", "lat", "lng")},
@@ -4187,7 +4221,11 @@ def _folder_view(
             for place in shown
         ]
     else:
-        visits = db.visit_photos_for_places(place["id"] for place in shown)
+        # 폴더를 펼질 때는 사진·방문 사진을 한 번에 읽는다(원격 DB 왕복 2 → 1).
+        if photos_all is None:
+            photos, visits = db.photos_for_places_both(place["id"] for place in shown)
+        else:
+            visits = db.visit_photos_for_places(place["id"] for place in shown)
         items = [
             _folder_place_view(place, photos.get(place["id"], []), visits.get(place["id"], []), folder, viewer_id)
             for place in shown
@@ -4212,16 +4250,59 @@ def _folder_view(
         "place_ids": [place["id"] for place in places],
         "role": role,
         "is_owner": role == "owner",
-        "member_count": db.collection_member_count(folder["id"]),
+        "member_count": member_count if member_count is not None else db.collection_member_count(folder["id"]),
+        "items": items,
+    }
+
+
+def _folder_preview_view(
+    folder: dict[str, Any], request: Request, *, viewer_id: str | None, batch: dict[str, Any],
+) -> dict[str, Any]:
+    """목록용 폴더 카드 하나(`GET /api/folders`) — 묶어 읽은 `batch` 만 쓴다."""
+    role = ("owner" if folder.get("user_id") == viewer_id
+            else batch.get("roles", {}).get(folder["id"]))
+    places = batch.get("places", {}).get(folder["id"], [])
+    shown = places[:3]
+    photos_all = batch.get("photos", {})
+    photos = {place["id"]: photos_all.get(place["id"], []) for place in shown}
+    items = [
+        {**{key: place[key] for key in ("id", "name", "category", "region", "lat", "lng")},
+         "photos": [db.public_photo_view(photo) for photo in photos.get(place["id"], [])]
+                   if place.get("owner_id") != viewer_id else photos.get(place["id"], [])}
+        for place in shown
+    ]
+    # 폴더 카드 콜라주용 대표 사진(장소마다 첫 사진을 먼저, 모자라면 같은 장소의 다음 사진으로).
+    def _folder_photo_public(place: dict[str, Any], photo: dict[str, Any]) -> dict[str, Any]:
+        return photo if place.get("owner_id") == viewer_id else db.public_photo_view(photo)
+
+    first_photos = [
+        _folder_photo_public(place, photos[place["id"]][0]) for place in shown if photos.get(place["id"])
+    ]
+    rest_photos = [
+        _folder_photo_public(place, photo) for place in shown for photo in photos.get(place["id"], [])[1:]
+    ]
+    preview_photos = (first_photos + rest_photos)[:3]
+    return {
+        **{key: folder[key] for key in ("id", "title", "emoji", "color", "created_at", "updated_at")},
+        **_folder_links(folder, request),
+        "preview_photos": preview_photos,
+        "place_count": len(places),
+        "place_ids": [place["id"] for place in places],
+        "role": role,
+        "is_owner": role == "owner",
+        "member_count": batch.get("member_counts", {}).get(folder["id"], 0),
         "items": items,
     }
 
 
 @app.get("/api/folders", tags=["folders"])
 def list_folders(request: Request, ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, Any]:
+    """내 폴더 목록. 폴더마다 DB 를 되풀이하지 않고 한 번씩만 묻는다(`db.collections_overview`)."""
+    folders = db.list_collections(ctx.owner_id)
+    batch = db.collections_overview([folder["id"] for folder in folders], ctx.owner_id)
     items = [
-        _folder_view(folder, request, preview=True, viewer_id=ctx.owner_id)
-        for folder in db.list_collections(ctx.owner_id)
+        _folder_preview_view(folder, request, viewer_id=ctx.owner_id, batch=batch)
+        for folder in folders
     ]
     return {"items": items, "total": len(items)}
 
