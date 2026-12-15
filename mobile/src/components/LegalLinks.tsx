@@ -16,6 +16,8 @@ export interface LegalLinksProps {
   note?: string;
   /** 보여 줄 문서와 순서. 기본은 개인정보 처리방침 · 이용약관 · 고객 지원. */
   pages?: LegalPage[];
+  /** 위 여백을 없앤다(카드 없이 다른 줄 바로 아래에 붙일 때 — 내 정보 화면). */
+  compact?: boolean;
 }
 
 const DEFAULT_PAGES: LegalPage[] = ['privacy', 'terms', 'support'];
@@ -27,7 +29,7 @@ const DEFAULT_PAGES: LegalPage[] = ['privacy', 'terms', 'support'];
  * **서버가 그리는 같은 문서**로 연다(스토어에 넣는 URL과 앱에서 여는 URL이 같다).
  * 페이지를 못 열어도 앱은 그대로 동작한다(조용히 무시).
  */
-export function LegalLinks({ baseUrl = API_BASE_URL, note, pages = DEFAULT_PAGES }: LegalLinksProps) {
+export function LegalLinks({ baseUrl = API_BASE_URL, note, pages = DEFAULT_PAGES, compact = false }: LegalLinksProps) {
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const open = (page: LegalPage) => {
@@ -35,7 +37,7 @@ export function LegalLinks({ baseUrl = API_BASE_URL, note, pages = DEFAULT_PAGES
   };
 
   return (
-    <View style={styles.wrap}>
+    <View style={[styles.wrap, compact ? styles.wrapCompact : null]}>
       {note ? <Text style={styles.note}>{note}</Text> : null}
       <View style={styles.row}>
         {pages.map((page) => (
@@ -56,6 +58,7 @@ export function LegalLinks({ baseUrl = API_BASE_URL, note, pages = DEFAULT_PAGES
 
 const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   wrap: { alignItems: 'center', gap: spacing.xs, marginTop: spacing.md },
+  wrapCompact: { marginTop: 0 },
   note: { ...typography.small, fontSize: 12, color: colors.inkFaint, textAlign: 'center', lineHeight: 17 },
   row: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', gap: spacing.sm },
   link: { paddingVertical: spacing.xs, paddingHorizontal: spacing.sm, borderRadius: 999 },

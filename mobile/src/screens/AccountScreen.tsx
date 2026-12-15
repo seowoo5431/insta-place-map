@@ -66,12 +66,15 @@ export interface AccountScreenProps {
 }
 
 /**
- * 앱 사용법, 화면 모션, 계정 관리를 모아 둔 설정 화면.
+ * 내 정보(설정) 화면.
  *
- * 카드를 흩어 놓는 대신 **한 덩어리의 그룹**으로 묶는다: 앱 사용(사용법·알림·모션·밝기) →
- * 내 정보(프로필·통계·도장) → 앱(광고 제거) → 약관 → 계정(로그아웃·삭제).
- * 모든 행은 같은 높이(54px 이상)·같은 좌우 여백·헤어라인 구분선을 쓴다.
- * 삭제는 되돌릴 수 없어 확인 다이얼로그를 한 번 거친 뒤에만 `DELETE /api/auth/me` 를 부른다.
+ * 2026-12-15 개편: **내 정보를 맨 위로** 올리고, 두꺼운 '도장 깨기' 카드와 섹션마다 길게 붙던
+ * 설명 문구를 걷어냈다. 화면은 네 덩어리만 남는다 — ① 프로필 + 3칸 통계(+한 줄 도장 막대)
+ * ② 앱·이용 설정(AI 분석 무료·사용법·알림·화면 밝기·모션) ③ 약관 ④ 계정(로그아웃·삭제).
+ * 긴 안내가 필요하면 그 줄을 눌렀을 때 뜨는 시트·확인 카드가 맡는다(삭제 경고도 확인 카드 안에 있다).
+ *
+ * 모든 행은 같은 높이(54px 이상)·같은 좌우 여백·헤어라인 구분선을 쓴다. 삭제는 되돌릴 수 없어
+ * 확인 다이얼로그를 한 번 거친 뒤에만 `DELETE /api/auth/me` 를 부른다.
  */
 export function AccountScreen({
   visible,
@@ -141,6 +144,10 @@ export function AccountScreen({
   const currentUser = me?.user ?? user;
   const stats: PlaceStats | null = me?.stats ?? null;
   const stampProgress = stats?.total ? Math.min(100, Math.round(100 * stats.visited / stats.total)) : 0;
+  // 뱃지는 한 줄에 하나만 — 프로필 옆에 조용히 얹는다(목록으로 늘어놓지 않는다).
+  const badge = stats
+    ? topBadge(badgesFor({ saved: stats.total, visited: stats.visited, love: stats.love ?? 0 }))
+    : null;
   const isAdFree = Boolean(currentUser?.ad_free ?? adFree);
   // '광고 제거' 줄의 상태 — 판매 중이 아니면 산 계정에게만 '적용됨'을 조용히 보여 준다.
   const adFreeRow = adFreeRowState(adFreeSaleVisible, isAdFree);
@@ -239,10 +246,10 @@ export function AccountScreen({
         <Animated.View style={[styles.sheet, shadow.floating, sheetStyle, { paddingBottom: insets.bottom + spacing.lg }]}>
           <View style={styles.handle} {...panHandlers} />
           <View style={styles.header}>
-            <Text style={styles.headerTitle}>설정</Text>
+            <Text style={styles.headerTitle}>내 정보</Text>
             <PressableScale
               accessibilityRole="button"
-              accessibilityLabel="설정 닫기"
+              accessibilityLabel="내 정보 닫기"
               onPress={onClose}
               style={styles.closeButton}
             >
@@ -251,64 +258,24 @@ export function AccountScreen({
           </View>
 
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-            <View style={styles.groupWrap}>
-              <Text style={styles.groupTitle}>앱 사용</Text>
-              <View style={styles.group}>
-                <SettingsRow icon="help-circle-outline" title="사용법" chevron onPress={onOpenGuide} />
-                {onEnableAnalysisAlerts ? <>
-                  <View style={styles.separator} />
-                  <SettingsRow icon="notifications-outline" title="공유 결과 알림" value={analysisAlertsEnabled ? '켜짐' : '켜기'}
-                    disabled={analysisAlertsEnabled} onPress={onEnableAnalysisAlerts} />
-                </> : null}
-                <View style={styles.separator} />
-                <View style={styles.row}>
-                  <Ionicons name="sparkles-outline" size={19} color={colors.inkSoft} />
-                  <Text style={styles.rowTitle}>화면 모션</Text>
-                  <Switch
-                    accessibilityLabel={motion.systemReduceMotion ? '화면 모션, 기기의 동작 줄이기가 켜져 있어요' : '화면 모션'}
-                    value={motion.animated}
-                    disabled={!motion.ready || motion.systemReduceMotion}
-                    onValueChange={motion.toggle}
-                  />
-                </View>
-                {/* 밝기(#43): 자동(기기 설정)·밝게·어둡게. 지도·시트 팔레트가 바로 바뀐다. */}
-                <View style={styles.separator} />
-                <View style={styles.row}>
-                  <Ionicons name={theme.scheme === 'dark' ? 'moon' : 'sunny-outline'} size={19} color={colors.inkSoft} />
-                  <Text style={styles.rowTitle}>화면 밝기</Text>
-                </View>
-                <View style={styles.themeRow} accessibilityRole="radiogroup" accessibilityLabel="화면 밝기 고르기">
-                  {THEME_MODE_OPTIONS.map((option) => {
-                    const on = theme.mode === option.value;
-                    return (
-                      <PressableScale
-                        key={option.value}
-                        accessibilityRole="radio"
-                        accessibilityState={{ selected: on }}
-                        accessibilityLabel={`${option.label}, ${option.description}`}
-                        onPress={() => { hapticLight('select'); theme.setMode(option.value); }}
-                        containerStyle={styles.themeChoiceSlot}
-                        style={[styles.themeChoice, on ? styles.themeChoiceOn : null]}
-                      >
-                        <Text style={[styles.themeChoiceText, on ? styles.themeChoiceTextOn : null]}>{option.label}</Text>
-                      </PressableScale>
-                    );
-                  })}
-                </View>
-              </View>
-            </View>
-            <Text style={styles.groupTitle}>내 계정</Text>
-
-            {/* ── 내 정보 ─────────────────────────────────────────── */}
+            {/* ── 프로필 + 핵심 통계 (맨 위) ─────────────────────── */}
             <View style={styles.group}>
               <View style={styles.profile}>
                 <View style={styles.avatar}>
                   <Text style={styles.avatarText}>{initial}</Text>
                 </View>
                 <View style={styles.profileText}>
-                  <Text style={styles.profileName} numberOfLines={1}>
-                    {currentUser?.display_name || '이름 없음'}
-                  </Text>
+                  {/* 이름 줄에 뱃지 하나만 — 이메일은 아랫줄 전체를 쓴다(잘리지 않게). */}
+                  <View style={styles.nameRow}>
+                    <Text style={styles.profileName} numberOfLines={1}>
+                      {currentUser?.display_name || (currentUser?.provider === 'guest' ? '게스트' : '이름 없음')}
+                    </Text>
+                    {badge ? (
+                      <View style={styles.badgePill}>
+                        <Text style={styles.badgePillText}>{badge.emoji} {badge.label}</Text>
+                      </View>
+                    ) : null}
+                  </View>
                   <Text style={styles.profileMeta} numberOfLines={1}>
                     {providerLabel(currentUser?.provider)}
                     {currentUser?.email ? ` · ${currentUser.email}` : ''}
@@ -317,13 +284,31 @@ export function AccountScreen({
               </View>
               <View style={styles.separator} />
               {stats ? (
-                <View style={styles.statsRow}>
-                  <Stat label="저장" value={stats.total} />
-                  <View style={styles.statDivider} />
-                  <Stat label="가고 싶은 곳" value={stats.before} />
-                  <View style={styles.statDivider} />
-                  <Stat label="다녀온 곳" value={stats.visited} />
-                </View>
+                <>
+                  <View style={styles.statsRow}>
+                    <Stat label="저장" value={stats.total} />
+                    <View style={styles.statDivider} />
+                    <Stat label="가고 싶은 곳" value={stats.before} />
+                    <View style={styles.statDivider} />
+                    <Stat label="다녀온 곳" value={stats.visited} />
+                  </View>
+                  <View style={styles.separator} />
+                  {/* 도장 깨기 — 두꺼운 카드 대신 한 줄(이름 · 막대 · 숫자). */}
+                  <View style={styles.stampRow}>
+                    <Text style={styles.stampLabel}>도장 깨기</Text>
+                    <View
+                      accessibilityRole="progressbar"
+                      accessibilityLabel={`도장 깨기 ${stats.visited} / ${stats.total}`}
+                      accessibilityValue={{ min: 0, max: 100, now: stampProgress }}
+                      style={styles.stampTrack}
+                    >
+                      <View style={[styles.stampFill, { width: `${stampProgress}%` }]} />
+                    </View>
+                    <Text style={styles.stampValue}>
+                      {stats.visited} / {stats.total}
+                    </Text>
+                  </View>
+                </>
               ) : meError ? (
                 <View style={styles.statsFailed}>
                   <Text style={styles.statsFailedText} accessibilityLiveRegion="polite">
@@ -337,64 +322,24 @@ export function AccountScreen({
                   <ActivityIndicator size="small" color={colors.accent} />
                 </View>
               )}
-              {stats && topBadge(badgesFor({ saved: stats.total, visited: stats.visited, love: stats.love ?? 0 })) ? (
-                <View style={styles.badgeStrip}>
-                  {badgesFor({ saved: stats.total, visited: stats.visited, love: stats.love ?? 0 })
-                    .filter((badge) => badge.earned)
-                    .slice(-3)
-                    .map((badge) => (
-                      <View key={badge.id} style={styles.badgePill}>
-                        <Text style={styles.badgePillText}>{badge.emoji} {badge.label}</Text>
-                      </View>
-                    ))}
-                </View>
-              ) : null}
             </View>
 
+            {/* ── 게스트: 계정 이어가기 (한 줄) ──────────────────── */}
             {currentUser?.provider === 'guest' && onLinkAccount ? (
-              <View style={styles.groupWrap}>
-                <Text style={styles.groupTitle}>계정 이어가기</Text>
-                <View style={styles.group}>
-                  <SettingsRow
-                    icon="log-in-outline"
-                    title="로그인하고 내 장소 이어가기"
-                    value="그대로 옮겨요"
-                    chevron
-                    onPress={onLinkAccount}
-                    disabled={busy}
-                  />
-                </View>
-                <Text style={styles.groupFootnote}>
-                  지금 담은 장소·폴더·사진·메모·다녀온 기록이 로그인 계정으로 그대로 옮겨져요. 옮긴 뒤에는 다른
-                  기기에서도 같은 지도를 볼 수 있어요.
-                </Text>
+              <View style={styles.group}>
+                <SettingsRow
+                  icon="log-in-outline"
+                  title="로그인하고 내 장소 이어가기"
+                  chevron
+                  onPress={onLinkAccount}
+                  disabled={busy}
+                />
               </View>
             ) : null}
 
-            {stats ? (
-              <View style={styles.groupWrap}>
-                <Text style={styles.groupTitle}>도장 깨기</Text>
-                <View style={[styles.group, styles.stamp]}>
-                  <Text style={styles.stampText}>다녀온 곳 {stats.visited} / 전체 {stats.total}</Text>
-                  <View
-                    accessibilityRole="progressbar"
-                    accessibilityValue={{ min: 0, max: 100, now: stampProgress }}
-                    style={styles.stampTrack}
-                  >
-                    <View style={[styles.stampFill, { width: `${stampProgress}%` }]} />
-                  </View>
-                  <Text style={styles.stampText}>
-                    {stats.total === 0
-                      ? '첫 도장을 찍어 보세요'
-                      : `또 갈래요 ${stats.love ?? 0} · 괜찮아요 ${stats.ok ?? 0} · 아쉬워요 ${stats.skip ?? 0}`}
-                  </Text>
-                </View>
-              </View>
-            ) : null}
-
-            {/* ── 앱 ────────────────────────────────────────────── */}
+            {/* ── 앱·이용 설정 ───────────────────────────────────── */}
             <View style={styles.groupWrap}>
-              <Text style={styles.groupTitle}>앱</Text>
+              <Text style={styles.groupTitle}>앱·이용 설정</Text>
               <View style={styles.group}>
                 {/* 판매 중이 아니면 '광고 제거' 구매 줄과 복원을 아예 그리지 않는다(무료 출시 빌드). */}
                 <SettingsRow
@@ -404,6 +349,59 @@ export function AccountScreen({
                   chevron={adFreeSaleVisible}
                   onPress={adFreeSaleVisible ? onOpenAdFree : undefined}
                 />
+                <View style={styles.separator} />
+                <SettingsRow icon="help-circle-outline" title="사용법" chevron onPress={onOpenGuide} />
+                {onEnableAnalysisAlerts ? (
+                  <>
+                    <View style={styles.separator} />
+                    <SettingsRow
+                      icon="notifications-outline"
+                      title="공유 결과 알림"
+                      value={analysisAlertsEnabled ? '켜짐' : '켜기'}
+                      disabled={analysisAlertsEnabled}
+                      onPress={onEnableAnalysisAlerts}
+                    />
+                  </>
+                ) : null}
+                {/* 밝기(#43): 자동(기기 설정)·밝게·어둡게. 지도·시트 팔레트가 바로 바뀐다.
+                    긴 설명 대신 지금 고른 값이 한 줄 안에 그대로 보이는 3칸 토글. */}
+                <View style={styles.separator} />
+                <View style={styles.row}>
+                  <Ionicons name={theme.scheme === 'dark' ? 'moon' : 'sunny-outline'} size={19} color={colors.inkSoft} />
+                  <Text style={styles.rowTitle}>화면 밝기</Text>
+                  <View style={styles.segments} accessibilityRole="radiogroup" accessibilityLabel="화면 밝기 고르기">
+                    {THEME_MODE_OPTIONS.map((option) => {
+                      const on = theme.mode === option.value;
+                      return (
+                        <PressableScale
+                          key={option.value}
+                          accessibilityRole="radio"
+                          accessibilityState={{ selected: on }}
+                          accessibilityLabel={`${option.label}, ${option.description}`}
+                          hitSlop={8}
+                          onPress={() => { hapticLight('select'); theme.setMode(option.value); }}
+                          style={[styles.segment, on ? styles.segmentOn : null]}
+                        >
+                          <Text style={[styles.segmentText, on ? styles.segmentTextOn : null]}>{option.label}</Text>
+                        </PressableScale>
+                      );
+                    })}
+                  </View>
+                </View>
+                <View style={styles.separator} />
+                <View style={styles.row}>
+                  <Ionicons name="sparkles-outline" size={19} color={colors.inkSoft} />
+                  <Text style={styles.rowTitle}>화면 모션</Text>
+                  <Switch
+                    accessibilityLabel={motion.systemReduceMotion ? '화면 모션, 기기의 동작 줄이기가 켜져 있어요' : '화면 모션'}
+                    value={motion.animated}
+                    disabled={!motion.ready || motion.systemReduceMotion}
+                    onValueChange={motion.toggle}
+                    trackColor={{ false: colors.lineStrong, true: colors.peanut }}
+                    thumbColor={colors.white}
+                    ios_backgroundColor={colors.lineStrong}
+                  />
+                </View>
                 {adFreeRow !== 'hidden' ? (
                   <>
                     <View style={styles.separator} />
@@ -429,19 +427,14 @@ export function AccountScreen({
                   </>
                 ) : null}
               </View>
-              <Text style={styles.groupFootnote}>
-                {adFreeSaleVisible
-                  ? 'AI 분석은 하루 5회까지 무료예요. 광고를 보면 +5회, 광고 제거를 사면 무제한이에요. 지도 링크·직접 검색은 무제한이에요.'
-                  : 'AI 분석은 하루 5회까지 무료예요. 광고를 보면 +5회 더 쓸 수 있어요. 지도 링크·직접 검색은 무제한이에요.'}
-              </Text>
               {restoreNotice ? <Text style={styles.groupNotice}>{restoreNotice}</Text> : null}
             </View>
 
-            {/* ── 약관·정책 ─────────────────────────────────────── */}
+            {/* ── 약관·정책: 카드 없이 한 줄 링크 ──────────────── */}
             <View style={styles.groupWrap}>
               <Text style={styles.groupTitle}>약관·정책</Text>
-              <View style={[styles.group, styles.legalGroup]}>
-                <LegalLinks pages={['privacy', 'terms', 'support']} />
+              <View style={styles.legalRow}>
+                <LegalLinks pages={['privacy', 'terms', 'support']} compact />
               </View>
             </View>
 
@@ -452,19 +445,17 @@ export function AccountScreen({
             ) : null}
 
             {/* ── 계정 ──────────────────────────────────────────── */}
-            <View style={styles.group}>
-              <SettingsRow
-                icon="log-out-outline"
-                title="로그아웃"
-                busy={signingOut}
-                onPress={confirmSignOut}
-                disabled={busy}
-              />
-            </View>
-
             <View style={styles.groupWrap}>
-              <Text style={styles.groupTitle}>계정 삭제</Text>
+              <Text style={styles.groupTitle}>계정</Text>
               <View style={styles.group}>
+                <SettingsRow
+                  icon="log-out-outline"
+                  title="로그아웃"
+                  busy={signingOut}
+                  onPress={confirmSignOut}
+                  disabled={busy}
+                />
+                <View style={styles.separator} />
                 <SettingsRow
                   icon="trash-outline"
                   title="계정 및 모든 데이터 삭제"
@@ -474,11 +465,6 @@ export function AccountScreen({
                   disabled={busy}
                 />
               </View>
-              <Text style={styles.groupFootnote}>
-                계정, 저장한 장소와 사진, 폴더, 만든 공유 링크, 공유 시트 분석 기록이 모두 삭제되고 되돌릴 수
-                없어요. 다른 사람이 이미 자기 지도에 담아 간 사본은 그 사람의 것이 되어 남아요. 앱을 지우는 것만으로는
-                서버의 계정이 남아 있어요.
-              </Text>
             </View>
           </ScrollView>
         </Animated.View>
@@ -571,7 +557,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: colors.overlay, justifyContent: 'flex-end' },
   backdropFill: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
   sheet: {
-    maxHeight: '90%',
+    maxHeight: '96%',
     backgroundColor: colors.bg,
     borderTopLeftRadius: radius.xl,
     borderTopRightRadius: radius.xl,
@@ -594,7 +580,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: colors.surfaceMuted,
   },
-  content: { paddingHorizontal: spacing.screen, gap: spacing.xl, paddingBottom: spacing.lg },
+  content: { paddingHorizontal: spacing.screen, gap: spacing.lg, paddingBottom: spacing.lg },
 
   // iOS 설정식 그룹: 옅은 회색 면 + 같은 높이의 흰 행 + 헤어라인 구분선.
   groupWrap: { gap: spacing.xs },
@@ -617,86 +603,77 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     padding: spacing.lg,
   },
   avatar: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+    width: 52,
+    height: 52,
+    borderRadius: 26,
     backgroundColor: colors.accentSoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
   avatarText: { ...typography.title, color: colors.accentDark },
-  profileText: { flex: 1, gap: 2 },
-  profileName: { ...typography.subtitle, color: colors.ink },
-  profileMeta: { ...typography.small, color: colors.inkSoft },
-  stamp: { padding: spacing.lg, gap: spacing.sm },
-  stampText: { ...typography.small, color: colors.ink },
-  stampTrack: { height: 8, borderRadius: radius.pill, backgroundColor: colors.surfaceMuted, overflow: 'hidden' },
-  stampFill: { height: '100%', backgroundColor: colors.accent },
+  profileText: { flex: 1, gap: 3 },
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs + 2 },
+  profileName: { ...typography.heading, fontWeight: '700', color: colors.ink, flexShrink: 1 },
+  profileMeta: { ...typography.small, fontSize: 12, color: colors.inkSoft, fontWeight: '400' },
   statsRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: spacing.md },
-  stat: { flex: 1, alignItems: 'center', gap: 2 },
+  stat: { flex: 1, alignItems: 'center', gap: 1 },
   statValue: { ...typography.title, color: colors.ink },
   statLabel: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
   statDivider: { width: StyleSheet.hairlineWidth, alignSelf: 'stretch', backgroundColor: colors.line },
   statsLoading: { alignItems: 'center', paddingVertical: spacing.lg },
   statsFailed: { gap: spacing.sm, paddingHorizontal: spacing.lg, paddingVertical: spacing.md, alignItems: 'flex-start' },
   statsFailedText: { ...typography.micro, color: colors.inkSoft, fontWeight: '400', lineHeight: 16 },
-  badgeStrip: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingHorizontal: spacing.lg, paddingBottom: spacing.md },
-  badgePill: { backgroundColor: colors.peanutSoft, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },
-  badgePillText: { ...typography.micro, color: colors.accent, fontWeight: '800' },
-  themeRow: { flexDirection: 'row', gap: spacing.sm, paddingHorizontal: spacing.md, paddingBottom: spacing.md },
-  themeChoiceSlot: { flex: 1 },
-  themeChoice: {
-    flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center',
-    borderRadius: radius.sm, backgroundColor: colors.surfaceMuted,
+  // 도장 깨기 한 줄: 이름 · 얇은 막대 · 숫자.
+  stampRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
   },
-  themeChoiceOn: { backgroundColor: colors.peanutSoft },
-  themeChoiceText: { ...typography.small, color: colors.inkSoft },
-  themeChoiceTextOn: { color: colors.accentDark, fontWeight: '700' },
+  stampLabel: { ...typography.micro, color: colors.inkFaint, fontWeight: '500' },
+  stampTrack: { flex: 1, height: 4, borderRadius: radius.pill, backgroundColor: colors.lineStrong, overflow: 'hidden' },
+  stampFill: { height: '100%', borderRadius: radius.pill, backgroundColor: colors.peanut },
+  stampValue: { ...typography.micro, color: colors.inkSoft, fontWeight: '700' },
+  badgePill: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.pill,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+  },
+  badgePillText: { ...typography.micro, color: colors.accentDark, fontWeight: '700' },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    minHeight: 54,
+    minHeight: 48,
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.sm,
   },
   rowTitle: { ...typography.subtitle, color: colors.ink, flex: 1 },
   rowTitleDanger: { color: colors.danger },
   rowValue: { ...typography.small, color: colors.inkSoft, maxWidth: '48%', textAlign: 'right' },
-  legalGroup: { paddingVertical: spacing.md, paddingHorizontal: spacing.sm },
-  groupFootnote: {
-    ...typography.micro,
-    color: colors.inkFaint,
-    fontWeight: '400',
-    lineHeight: 17,
-    paddingHorizontal: spacing.xs,
-  },
-  groupNotice: { ...typography.micro, color: colors.mintDeep, paddingHorizontal: spacing.xs },
-  inlineForm: {
+  // 화면 밝기 3칸 토글 — 지금 고른 칸만 흰 알약으로 떠 보인다(한 줄 30px).
+  segments: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.sm,
-    paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.md,
+    gap: 2,
+    padding: 2,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surfaceMuted,
   },
-  inlineInput: {
-    flex: 1,
-    minHeight: touchSize,
-    borderRadius: radius.md,
-    paddingHorizontal: spacing.md,
-    fontSize: 15,
-    color: colors.ink,
-    backgroundColor: colors.surface,
-  },
-  inlineButton: {
-    minHeight: touchSize,
-    paddingHorizontal: spacing.lg,
-    borderRadius: radius.md,
-    backgroundColor: colors.primary,
+  segment: {
+    minHeight: 26,
+    paddingHorizontal: 10,
     alignItems: 'center',
     justifyContent: 'center',
+    borderRadius: radius.pill,
   },
-  inlineButtonText: { ...typography.small, color: colors.onPrimary, fontWeight: '700' },
+  segmentOn: { backgroundColor: colors.surface, ...shadow.card },
+  segmentText: { ...typography.micro, fontSize: 12, color: colors.inkSoft, fontWeight: '500' },
+  segmentTextOn: { color: colors.ink, fontWeight: '700' },
+  groupNotice: { ...typography.micro, color: colors.mintDeep, paddingHorizontal: spacing.xs },
+  legalRow: { alignItems: 'center', paddingVertical: spacing.xs },
   errorBox: { padding: spacing.md, borderRadius: radius.md, backgroundColor: colors.dangerSoft },
   errorText: { ...typography.small, color: colors.danger, lineHeight: 18 },
   inactive: { opacity: opacity.disabled },

@@ -69,9 +69,11 @@ test('내 정보 설정 화면은 판매 중이 아니면 구매·복원 줄을 
   assert.match(account, /\{adFreeRow !== 'hidden' \? \(/);
   // 구매 복원은 판매 중이고 아직 안 산 계정에서만 보인다.
   assert.match(account, /\{onRestorePurchases && adFreeRow === 'buy' \? \(/);
-  // 판매를 닫았을 때의 안내에는 '광고 제거를 사면' 이 남지 않는다.
-  assert.match(account, /adFreeSaleVisible\n\s*\? 'AI 분석은 하루 5회까지 무료예요\. 광고를 보면 \+5회, 광고 제거를 사면 무제한이에요/);
-  assert.match(account, /: 'AI 분석은 하루 5회까지 무료예요\. 광고를 보면 \+5회 더 쓸 수 있어요/);
+  // 2026-12-15 미니멀 개편: 긴 하단 설명은 화면에서 걷어냈다. 그래서 판매를 닫았을 때
+  // '광고 제거를 사면' 같은 판매 문구가 설정 화면 어디에도 남지 않는다.
+  assert.doesNotMatch(account, /광고 제거를 사면/);
+  // AI 분석 한도는 줄 오른쪽 값(오늘 X/5회 · 무제한) 하나로만 알린다.
+  assert.match(account, /value=\{quotaText \?\? '하루 5회'\}/);
 });
 
 test('한도 시트·광고 슬롯도 판매 중이 아니면 광고 제거 입구를 그리지 않는다', () => {
