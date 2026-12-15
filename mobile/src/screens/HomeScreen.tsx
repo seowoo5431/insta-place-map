@@ -52,6 +52,8 @@ import { PLACE_HERO_COMPACT_HEIGHT, PlaceCover, PlaceHeroOverlay } from '../comp
 import { FolderBoard } from '../components/FolderBoard';
 import { GlassSurface } from '../components/GlassSurface';
 import { CustomPinSheet } from '../components/CustomPinSheet';
+import { PICK_POINT_BANNER, pinPickTarget, type PinPickTarget } from '../utils/pinPick';
+import { NO_CHIP_FILTERS, chipOn, normalizeChipFilters, toggleChip, type ChipFilters, type ChipSelection } from '../utils/filterChips';
 import { SortSheet } from '../components/SortSheet';
 import { PRICE_FILTERS, matchesPriceFilter } from '../utils/menuSearch';
 import { sameMapPlace, shouldDismissPreview, type MapPoint, type MapTapKind } from '../utils/mapPreviewTap';
@@ -248,11 +250,16 @@ function HomeScreenView({
   const [areaCount, setAreaCount] = useState<{ matched: number; region: string | null } | null>(null);
   // ── 임의 지점 저장(#7) ──
   const [pickPointMode, setPickPointMode] = useState(false);
-  const [customPoint, setCustomPoint] = useState<{ latitude: number; longitude: number } | null>(null);
+  // 이름표(가게·건물)를 눌러 열면 그 이름을 함께 들고 온다. 빈 곳이면 name 은 null(2026-12-15).
+  const [customPoint, setCustomPoint] = useState<PinPickTarget | null>(null);
   // ── 메뉴 가격 칩(#55) ──
   const [priceFilter, setPriceFilter] = useState<string | null>(null);
   // ── 지금 영업 중(#44) ──
   const [openNow, setOpenNow] = useState(false);
+  // 칩 묶음의 최신 값. 영업시간 확인처럼 기다리는 뒤에도 단일 선택(칩 하나)을 지키게 한다.
+  const chipFiltersRef = useRef<ChipFilters>(NO_CHIP_FILTERS);
+  // 다른 칩을 내리고 '지금 영업 중'으로 넘어올 때, 목록이 새 기준으로 바뀐 뒤 영업시간을 확인한다.
+  const [openNowPending, setOpenNowPending] = useState(false);
   const [hoursBusy, setHoursBusy] = useState(false);
   const [hoursById, setHoursById] = useState<Record<string, OpeningHours | null>>({});
   // ── 이 주변 저장(#47) ──
@@ -388,9 +395,13 @@ function HomeScreenView({
   useEffect(() => {
     if (appliedInitialView.current || !initialFilters || !sessionOwner) return;
     appliedInitialView.current = true;
-    setStatus(initialFilters.status);
-    setCategory(initialFilters.category);
-    setTag(initialFilters.tag);
+    // 예전에 저장된 화면 상태가 칩을 둘 이상 켜고 있었으면 하나만 남긴다(2026-12-15, 단일 선택).
+    const restored = normalizeChipFilters({
+      ...NO_CHIP_FILTERS, status: initialFilters.status, category: initialFilters.category, tag: initialFilters.tag,
+    });
+    setStatus(restored.status);
+    setCategory(restored.category);
+    setTag(restored.tag);
     setSort(initialFilters.sort);
   }, [initialFilters, sessionOwner]);
 
@@ -870,6 +881,9 @@ function HomeScreenView({
         showToast('영업시간을 확인한 곳이 없어요.', { tone: 'info' });
         return;
       }
+      // 확인하는 사이 다른 칩을 골랐다면 켜지 않는다(칩은 한 번에 하나만 켜진다, 2026-12-15).
+      const latest = chipFiltersRef.current;
+      if (latest.status || latest.category || latest.tag || latest.price || latest.region || latest.sub) return;
       setOpenNow(true);
     } catch (failure) {
       showToast(toUserMessage(failure), { tone: 'error' });
@@ -1050,40 +1064,82 @@ function HomeScreenView({
     return { regions: top(regions, regionFilter), subs: top(subs, subCategoryFilter) };
   }, [fetched, regionFilter, subCategoryFilter]);
 
+  // 지도 위 필터 칩(2026-12-15): 한 번에 **한 칩만** 켜지고, 켜진 칩을 다시 누르면 꺼진다(클릭 취소).
+  // '전체' 칩은 언제나 모든 칩을 끈다. 판정·토글 계산은 utils/filterChips 가 맡는다.
+  const chipFilters: ChipFilters = useMemo(() => ({
+    status, category, tag, openNow, price: priceFilter, region: regionFilter, sub: subCategoryFilter,
+  }), [status, category, tag, openNow, priceFilter, regionFilter, subCategoryFilter]);
+  chipFiltersRef.current = chipFilters;
+
+  /** 계산된 칩 묶음만 화면 상태에 반영한다(바뀐 칸만 건드린다). */
+  const applyChipFilters = useCallback((next: ChipFilters) => {
+    const current = chipFiltersRef.current;
+    // 다음 탭이 같은 렌더 안에서 이어져도 어긋나지 않게 ref 를 먼저 맞춘다.
+    chipFiltersRef.current = next;
+    if (next.status !== current.status) setStatus(next.status);
+    if (next.category !== current.category) setCategory(next.category);
+    if (next.tag !== current.tag) setTag(next.tag);
+    if (next.openNow !== current.openNow) setOpenNow(next.openNow);
+    if (next.price !== current.price) setPriceFilter(next.price);
+    if (next.region !== current.region) setRegionFilter(next.region);
+    if (next.sub !== current.sub) setSubCategoryFilter(next.sub);
+  }, []);
+
+  /** 칩을 눌렀을 때: 단일 선택 · 클릭 취소 · '전체' 초기화를 한 곳에서 처리한다. */
+  const pressChip = useCallback((selection: ChipSelection) => {
+    const current = chipFiltersRef.current;
+    const next = toggleChip(current, selection);
+    if (next.openNow && !current.openNow) {
+      // '지금 영업 중'은 영업시간을 먼저 확인해야 켜진다. 그동안 다른 칩은 내려 둔다.
+      // 목록이 새 기준으로 바뀐 뒤에 확인하도록 한 박자 미룬다(아래 효과).
+      applyChipFilters({ ...next, openNow: false });
+      setOpenNowPending(true);
+      return;
+    }
+    applyChipFilters(next);
+  }, [applyChipFilters]);
+
+  // '지금 영업 중' 준비: 다른 칩을 내린 뒤 목록이 자리를 잡으면 영업시간을 확인해 켠다.
+  useEffect(() => {
+    if (!openNowPending) return;
+    if (placesLoading || places.length === 0) return;
+    setOpenNowPending(false);
+    void toggleOpenNow();
+  }, [openNowPending, places.length, placesLoading, toggleOpenNow]);
+
   const chips = [
     ...statusChips.map((chip) => ({
       key: `status:${chip.key ?? 'all'}`,
       label: chip.label,
-      // 다른 칩(카테고리·태그)과 함께 걸린다. "안 간 곳"은 한 번 누르면 빠르게 켜고 끄는 토글이다.
-      on: status === chip.key,
-      apply: () => setStatus(chip.key),
+      // 칩은 한 번에 하나만 켜진다. 켜진 칩을 다시 누르면 꺼져 '전체'로 돌아간다(2026-12-15).
+      selection: { kind: 'status', key: chip.key } as ChipSelection,
     })),
     ...CATEGORY_FILTERS.map((item) => ({
       key: `category:${item.key}`,
       label: item.label,
-      on: category === item.key,
-      apply: () => setCategory(category === item.key ? null : item.key),
+      selection: { kind: 'category', key: item.key } as ChipSelection,
     })),
     // 지금 영업 중(#44): 서버가 목록 단위로 영업시간을 배치 계산한 값으로 거른다.
-    { key: 'open-now', label: hoursBusy ? '영업 중 확인 중' : '지금 영업 중', on: openNow, apply: () => { void toggleOpenNow(); } },
+    {
+      key: 'open-now',
+      label: hoursBusy ? '영업 중 확인 중' : '지금 영업 중',
+      selection: { kind: 'openNow' } as ChipSelection,
+    },
     // 메뉴 가격(#55): 저장된 메뉴 값으로 거른다(메뉴가 없으면 빠진다).
     ...PRICE_FILTERS.map((item) => ({
       key: `price:${item.key}`,
       label: item.label,
-      on: priceFilter === item.key,
-      apply: () => setPriceFilter(priceFilter === item.key ? null : item.key),
+      selection: { kind: 'price', key: item.key } as ChipSelection,
     })),
     ...chipCounts.regions.map((item) => ({
       key: `region:${item.name}`,
       label: item.name,
-      on: regionFilter === item.name,
-      apply: () => setRegionFilter(regionFilter === item.name ? null : item.name),
+      selection: { kind: 'region', key: item.name } as ChipSelection,
     })),
     ...chipCounts.subs.map((item) => ({
       key: `sub:${item.name}`,
       label: item.name,
-      on: subCategoryFilter === item.name,
-      apply: () => setSubCategoryFilter(subCategoryFilter === item.name ? null : item.name),
+      selection: { kind: 'sub', key: item.name } as ChipSelection,
     })),
   ];
 
@@ -1445,7 +1501,7 @@ function HomeScreenView({
                 <Text style={styles.feedHint} numberOfLines={1}>‘{stalePlaces[0]?.name ?? '담아 둔 곳'}’부터 이번 주말에 가 볼까요?</Text>
               </View>
               <PressableScale accessibilityRole="button" accessibilityLabel="안 간 곳 보기"
-                onPress={() => { setStatus('before'); setSavedFolderOpen(true); dismissReminder(); }} style={styles.smartAction}>
+                onPress={() => { pressChip({ kind: 'status', key: 'before' }); setSavedFolderOpen(true); dismissReminder(); }} style={styles.smartAction}>
                 <Text kind="tight" style={styles.smartActionText}>안 간 곳 보기</Text>
               </PressableScale>
               <PressableScale accessibilityRole="button" accessibilityLabel="이 안내 닫기" onPress={dismissReminder} hitSlop={10} style={styles.smartClose}>
@@ -1542,20 +1598,43 @@ function HomeScreenView({
         autoFitKey={`${status ?? 'all'}:${category ?? 'all'}:${tag ?? ''}:${folderId ?? ''}:${openNow ? 'open' : 'all'}:${priceFilter ?? 'all'}:${regionFilter ?? 'all'}:${subCategoryFilter ?? 'all'}`}
         onSelect={(place) => openSavedPreview(place, false, true)}
         onTapSymbol={active ? (event) => {
+          // 지점 고르기(#7): 가게·건물 이름표 위를 눌러도 그 자리를 그대로 담는다(2026-12-15).
+          // 이름표 이름은 시트의 이름 칸에 미리 채워 주고, 사용자가 고칠 수 있다.
+          if (pickPointMode) {
+            const target = pinPickTarget(event);
+            if (!target) return;
+            hapticLight('select');
+            setPickPointMode(false);
+            setCustomPoint(target);
+            return;
+          }
           // 카드가 떠 있는 장소의 이름표를 눌렀다면 내린다(핀 둘레를 누르면 이름표 탭이 된다).
           if (dismissPreviewOnMapTap('symbol', event)) return;
           changeSheet('min');
           openSymbol(event);
         } : undefined}
         onRegionIdle={rememberBounds}
-        onPickPoint={() => { hapticLight('select'); setPickPointMode((current) => !current); }}
+        onPickPoint={() => {
+          hapticLight('select');
+          if (pickPointMode) {
+            setPickPointMode(false);
+            return;
+          }
+          // 켤 때는 떠 있던 카드·목록을 내려 지도가 온전히 보이게 한다(안내 배너와 겹치지 않게).
+          closePreview();
+          changeSheet('min');
+          setPickPointMode(true);
+        }}
         pickingPoint={pickPointMode}
         controlsBottom={mapControlsInset}
         onPressBackground={(point) => {
-          // 지점 고르기 모드(#7): 다음 탭 좌표로 바로 저장 시트를 연다.
-          if (pickPointMode && Number.isFinite(point.latitude) && Number.isFinite(point.longitude)) {
-            setPickPointMode(false);
-            setCustomPoint(point);
+          // 지점 고르기 모드(#7): 다음 탭 좌표로 바로 저장 시트를 연다(빈 곳이면 이름은 비어 있다).
+          if (pickPointMode) {
+            const target = pinPickTarget(point);
+            if (target) {
+              setPickPointMode(false);
+              setCustomPoint(target);
+            }
             return;
           }
           if (mapFoldersOpen) { setMapFoldersOpen(false); return; }
@@ -1571,7 +1650,8 @@ function HomeScreenView({
         pointerEvents="box-none"
         onLayout={(event) => setTopBarHeight(Math.round(event.nativeEvent.layout.height))}
       >
-        <GlassSurface cornerRadius={radius.md} style={styles.searchGlass}>
+        {/* 검색창은 단색 카드(variant='solid'): 반투명이면 뒤 지도 색이 비쳐 면이 갈라져 보였다(2026-12-15). */}
+        <GlassSurface cornerRadius={radius.md} variant="solid" style={styles.searchGlass}>
           <View style={styles.searchPill}>
             <PressableScale accessibilityRole="button" accessibilityLabel={mapSearching ? '장소 검색 닫기' : '장소 검색 열기'}
               onPress={mapSearching ? exitMapSearch : () => mapSearchInput.current?.focus()} style={styles.pillIcon}>
@@ -1617,26 +1697,29 @@ function HomeScreenView({
             contentContainerStyle={styles.chipRow}
             style={styles.chipScroll}
           >
-            {chips.map((chip) => (
+            {chips.map((chip) => {
+              const on = chipOn(chipFilters, chip.selection);
+              return (
               <PressableScale
                 key={chip.key}
                 accessibilityRole="button"
-                accessibilityState={{ selected: chip.on }}
+                accessibilityState={{ selected: on }}
                 onPress={() => {
                   if (mapSearching) exitMapSearch();
                   hapticLight('select');
-                  chip.apply();
+                  pressChip(chip.selection);
                 }}
                 hitSlop={{ top: 4, bottom: 4 }}
                 style={styles.chip}
               >
-                <View style={[styles.chipPill, chip.on && styles.chipOn]}>
-                  <Text style={[styles.chipText, chip.on && styles.chipPillTextOn]}>{chip.label}</Text>
+                <View style={[styles.chipPill, on && styles.chipOn]}>
+                  <Text style={[styles.chipText, on && styles.chipPillTextOn]}>{chip.label}</Text>
                 </View>
               </PressableScale>
-            ))}
+              );
+            })}
             {tagChips.map((item) => {
-                const on = tag === item;
+                const on = chipOn(chipFilters, { kind: 'tag', key: item });
                 return (
                   <PressableScale
                     key={`tag:${item}`}
@@ -1646,7 +1729,7 @@ function HomeScreenView({
                     onPress={() => {
                       if (mapSearching) exitMapSearch();
                       hapticLight('select');
-                      setTag(on ? null : item);
+                      pressChip({ kind: 'tag', key: item });
                     }}
                     hitSlop={{ top: 4, bottom: 4 }}
                     style={styles.chip}
@@ -1660,6 +1743,30 @@ function HomeScreenView({
           </ScrollView>
         </View>
       </View>
+
+      {/* 지점 고르기 안내(2026-12-15): 켜면 지도 위에 바로 떠서 버튼이 눌렸음을 분명히 알린다. */}
+      {pickPointMode ? (
+        <View
+          style={[styles.pickBannerWrap, { top: (topBarHeight || insets.top + 84) + spacing.xs, left: mapInset, right: mapInset }]}
+          pointerEvents="box-none"
+        >
+          <View style={styles.pickBanner} accessibilityLiveRegion="polite">
+            <Ionicons name="pin" size={18} color={colors.onPrimary} />
+            <View style={styles.pickBannerText}>
+              <Text style={styles.pickBannerTitle}>{PICK_POINT_BANNER.title}</Text>
+              <Text style={styles.pickBannerHint} numberOfLines={1}>{PICK_POINT_BANNER.hint}</Text>
+            </View>
+            <PressableScale
+              accessibilityRole="button"
+              accessibilityLabel="지점 고르기 취소"
+              onPress={() => { hapticLight('select'); setPickPointMode(false); }}
+              style={styles.pickBannerCancel}
+            >
+              <Text style={styles.pickBannerCancelText}>{PICK_POINT_BANNER.cancel}</Text>
+            </PressableScale>
+          </View>
+        </View>
+      ) : null}
 
       {error ? (
         <View style={[styles.errorFloat, { top: insets.top + 126 }]}>
@@ -1796,7 +1903,7 @@ function HomeScreenView({
               <PreviewNaverLink place={{ name: symbol.tap.caption }} />
               {/* 검색에 없는 지점도 이름 한 줄로 저장할 수 있게(#7). */}
               <Button label="이 지점에 내 장소 저장" icon="pin-outline" variant="secondary" fullWidth
-                onPress={() => setCustomPoint({ latitude: symbol.tap.latitude, longitude: symbol.tap.longitude })} />
+                onPress={() => { const target = pinPickTarget(symbol.tap); if (target) setCustomPoint(target); }} />
             </View>
           ) : null}
         />
@@ -2188,11 +2295,13 @@ function HomeScreenView({
         visible={Boolean(customPoint)}
         api={api}
         point={customPoint}
+        initialName={customPoint?.name ?? null}
         onClose={() => setCustomPoint(null)}
-        onSaved={(place) => {
+        onSaved={(place, notice) => {
           setCustomPoint(null);
           setPickPointMode(false);
-          showToast(`‘${place.name}’을 담았어요`, { tone: 'success' });
+          // 사진을 못 올렸으면 그 사실을 알린다(장소는 이미 담겼다).
+          showToast(notice ?? `‘${place.name}’을 담았어요`, { tone: notice ? 'info' : 'success' });
           setBurst((value) => value + 1);
           onMapPlaceSaved();
         }}
@@ -2699,6 +2808,31 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     paddingRight: 4,
   },
   searchGlass: { borderRadius: radius.md },
+  // 지점 고르기 안내(2026-12-15): 검색바·칩 줄 바로 아래에 붙는 잉크색 띠.
+  pickBannerWrap: { position: 'absolute', paddingTop: spacing.xs },
+  pickBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingLeft: spacing.md,
+    paddingRight: spacing.xs,
+    paddingVertical: 9,
+    borderRadius: radius.md,
+    backgroundColor: colors.ink,
+    ...shadow.card,
+  },
+  pickBannerText: { flex: 1, minWidth: 0, gap: 1 },
+  pickBannerTitle: { ...typography.small, color: colors.onPrimary, fontWeight: '700' },
+  pickBannerHint: { ...typography.micro, color: colors.onPrimary, fontWeight: '400', opacity: 0.72 },
+  pickBannerCancel: {
+    minHeight: 32,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.accent,
+  },
+  pickBannerCancelText: { ...typography.small, color: colors.onPeanut, fontWeight: '700' },
   // 칩 줄은 유리 면 없이 지도 위에 알약만 띄운다(쏙핀 지도와 같은 결).
   chipGlass: { alignSelf: 'stretch' },
   searchInput: { ...typography.body, flex: 1, minWidth: 0, color: colors.ink, padding: 0 },

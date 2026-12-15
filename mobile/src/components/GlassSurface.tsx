@@ -44,27 +44,43 @@ export interface GlassSurfaceProps {
   cornerRadius?: number;
   /** 위쪽 하이라이트를 그릴지. 아주 작은 면(칩)에는 끄면 깔끔하다. */
   sheen?: boolean;
+  /**
+   * `'solid'` = 뒤가 비치지 않는 단색 카드(2026-12-15).
+   *
+   * 지도 위 검색창은 반투명이면 뒤의 도로·건물 색이 그대로 비쳐 면이 두 색으로 갈라져
+   * 보였다(서우 님 제보). 검색창처럼 **글자가 길게 들어가는 면**은 단색으로 둔다.
+   * 낮에는 흰 카드, 밤에는 차콜 카드 — 지도가 비치지 않고 칩 알약과 같은 결이 된다.
+   */
+  variant?: 'glass' | 'solid';
 }
 
-export function GlassSurface({ children, style, cornerRadius = 14, sheen = true }: GlassSurfaceProps) {
+export function GlassSurface({ children, style, cornerRadius = 14, sheen = true, variant = 'glass' }: GlassSurfaceProps) {
   const colors = useThemeColors();
   const { scheme } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const dark = scheme === 'dark';
+  const solid = variant === 'solid';
   return (
     <View
       style={[
         styles.glass,
-        {
-          borderRadius: cornerRadius,
-          // 밤에는 지도가 비치는 어두운 유리. 낮의 흰 유리와 같은 겹 구조를 유지한다.
-          backgroundColor: dark ? GLASS_BACKGROUND_DARK : GLASS_BACKGROUND,
-          borderColor: dark ? GLASS_BORDER_DARK : GLASS_BORDER,
-        },
+        solid
+          ? {
+              borderRadius: cornerRadius,
+              // 뒤가 비치지 않는 단색 면(테마의 카드 색) + 헤어라인 경계.
+              backgroundColor: colors.surface,
+              borderColor: colors.line,
+            }
+          : {
+              borderRadius: cornerRadius,
+              // 밤에는 지도가 비치는 어두운 유리. 낮의 흰 유리와 같은 겹 구조를 유지한다.
+              backgroundColor: dark ? GLASS_BACKGROUND_DARK : GLASS_BACKGROUND,
+              borderColor: dark ? GLASS_BORDER_DARK : GLASS_BORDER,
+            },
         style,
       ]}
     >
-      {sheen ? (
+      {sheen && !solid ? (
         <>
           {/* 위쪽 1/3을 아주 옅게 밝혀 유리에 빛이 스친 느낌을 준다. */}
           <View pointerEvents="none" style={[styles.sheen, dark ? styles.sheenDark : null]} />

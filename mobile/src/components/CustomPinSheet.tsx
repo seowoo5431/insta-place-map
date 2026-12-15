@@ -1,5 +1,17 @@
 import {  useEffect, useRef, useState, type ComponentRef, useMemo } from 'react';
-import { Animated, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Animated,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -7,9 +19,13 @@ import { toUserMessage, type ApiClient } from '../api/client';
 import type { Place } from '../api/types';
 import { useSheetAnimation } from '../hooks/useSheetAnimation';
 import { hapticLight } from '../services/haptics';
+import { PhotoPickError, loadExpoImagePicker, pickPlacePhoto, type PickedPhoto } from '../services/photoPicker';
 import { radius, shadow, spacing, typography } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
+import { canAddPhoto, pendingPhotoUri } from '../utils/photos';
+import { pinInitialName, pinPhotoNotice, uploadPickedPhotos } from '../utils/pinPick';
+import { AppImage } from './AppImage';
 import { Button } from './Button';
 import { PressableScale } from './PressableScale';
 import { AppDialogLayer } from './AppDialog';
@@ -25,8 +41,16 @@ export interface CustomPinSheetProps {
   point: CustomPinPoint | null;
   /** 지도에서 찍은 지점의 대략적인 위치 설명(주소를 모르면 null). */
   hint?: string | null;
+  /**
+   * 이름 칸에 미리 채울 이름(2026-12-15).
+   *
+   * 지도에서 가게·건물 **이름표를 눌러** 이 시트를 열면 그 이름이 들어 있어 한 번에 담을 수 있고,
+   * 빈 곳을 눌렀으면 비어 있다. 언제든 고칠 수 있다.
+   */
+  initialName?: string | null;
+  /** 장소와 함께 남길 사진을 못 올렸으면 그 안내 문장(모두 올렸으면 null). */
+  onSaved: (place: Place, notice?: string | null) => void;
   onClose: () => void;
-  onSaved: (place: Place) => void;
 }
 
 /**
@@ -34,26 +58,60 @@ export interface CustomPinSheetProps {
  *
  * 검색·장소 정보가 없는 좌표(팝업, 비밀 스팟, 친구 집)도 이름 한 줄로 저장한다.
  * 좌표는 지도에서 누른 그대로(`coord_accuracy: 'manual'`)이고, 나만 보는 내 지도에만 남는다.
+ *
+ * 2026-12-15: 이름(필수) + 메모(선택)에 **사진(선택)** 칸을 더했다. 사진은 장소를 만든 뒤
+ * `api.addPlacePhoto`로 차례로 올리고, 일부만 실패하면 장소는 그대로 두고 안내만 남긴다.
  */
-export function CustomPinSheet({ visible, api, point, hint, onClose, onSaved }: CustomPinSheetProps) {
+export function CustomPinSheet({ visible, api, point, hint, initialName, onClose, onSaved }: CustomPinSheetProps) {
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const { bottom } = useSafeAreaInsets();
   const { rendered, backdropStyle, sheetStyle, panHandlers } = useSheetAnimation(visible, { onClose });
   const [name, setName] = useState('');
   const [memo, setMemo] = useState('');
+  // 아직 올리지 않은 사진(저장할 때 장소에 붙인다). 장소당 한도는 앱 공통 5장.
+  const [photos, setPhotos] = useState<PickedPhoto[]>([]);
+  const [picking, setPicking] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
 
+  // 열릴 때마다 칸을 새로 시작한다(이름표를 눌러 왔으면 그 이름으로). 닫히면 고른 사진도 지운다.
   useEffect(() => {
-    if (!visible) return;
-    setName('');
+    if (!visible) {
+      setName('');
+      setMemo('');
+      setPhotos([]);
+      setPicking(false);
+      setError(null);
+      return;
+    }
+    setName(pinInitialName(initialName));
     setMemo('');
+    setPhotos([]);
+    setPicking(false);
     setError(null);
-    const timer = setTimeout(() => inputRef.current?.focus(), 220);
+    // 이름표에서 온 이름은 지우지 않고 그대로 둔다 — 바로 '저장'만 누르면 되게.
+    const timer = setTimeout(() => {
+      if (!pinInitialName(initialName)) inputRef.current?.focus();
+    }, 220);
     return () => clearTimeout(timer);
-  }, [visible, point?.latitude, point?.longitude]);
+  }, [visible, point?.latitude, point?.longitude, initialName]);
+
+  /** 앨범에서 사진 한 장을 골라 붙인다(아직 서버에 올리지 않는다). */
+  const addPhoto = async () => {
+    if (picking || saving) return;
+    setPicking(true);
+    setError(null);
+    try {
+      const picked = await pickPlacePhoto(loadExpoImagePicker());
+      if (picked) setPhotos((current) => (canAddPhoto(0, current.length) ? [...current, picked] : current));
+    } catch (failure) {
+      setError(failure instanceof PhotoPickError ? failure.message : toUserMessage(failure));
+    } finally {
+      setPicking(false);
+    }
+  };
 
   const save = async () => {
     if (!point || saving) return;
@@ -73,8 +131,26 @@ export function CustomPinSheet({ visible, api, point, hint, onClose, onSaved }: 
         lng: point.longitude,
         coord_accuracy: 'manual',
       });
+      // 사진은 장소가 생긴 뒤에 붙인다(사진 API가 장소 id를 받는다).
+      const upload = photos.length
+        ? await uploadPickedPhotos(photos, async (picked) => {
+            const result = await api.addPlacePhoto(place.id, {
+              data_base64: picked.base64,
+              mime: picked.mime,
+              width: picked.width,
+              height: picked.height,
+            });
+            return result.photos ?? [];
+          })
+        : null;
       hapticLight('success');
-      onSaved(place);
+      setPhotos([]);
+      onSaved(
+        upload && upload.photos.length
+          ? { ...place, photos: upload.photos, photo_count: upload.photos.length }
+          : place,
+        upload ? pinPhotoNotice(upload.failed, upload.uploaded) : null,
+      );
     } catch (failure) {
       setError(toUserMessage(failure));
     } finally {
@@ -131,17 +207,69 @@ export function CustomPinSheet({ visible, api, point, hint, onClose, onSaved }: 
             style={[styles.input, styles.memo]}
           />
 
+          {/* 사진(선택): 장소를 담으면서 사진도 한 장 이상 붙일 수 있다. */}
+          <View style={styles.photoHead}>
+            <Text style={styles.photoLabel}>사진 (선택)</Text>
+            <Text style={styles.photoCount}>{photos.length}/5</Text>
+          </View>
+          <ScrollView
+            horizontal
+            keyboardShouldPersistTaps="handled"
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.photoRow}
+          >
+            {photos.map((photo, index) => (
+              <View key={`pin-photo-${index}`} style={styles.photoSlot}>
+                <AppImage
+                  uri={pendingPhotoUri(photo)}
+                  style={styles.photoThumb}
+                  tintSeed={`pin-photo-${index}`}
+                  accessibilityLabel="올릴 사진"
+                />
+                <Text style={styles.photoBadge}>저장 전</Text>
+                <PressableScale
+                  accessibilityRole="button"
+                  accessibilityLabel={`${index + 1}번째 사진 빼기`}
+                  onPress={() => setPhotos((current) => current.filter((_, i) => i !== index))}
+                  hitSlop={{ top: 10, right: 10, bottom: 10, left: 10 }}
+                  containerStyle={styles.photoRemovePosition}
+                  style={styles.photoRemove}
+                >
+                  <Ionicons name="close" size={12} color={colors.white} />
+                </PressableScale>
+              </View>
+            ))}
+            {canAddPhoto(0, photos.length) ? (
+              <PressableScale
+                accessibilityRole="button"
+                accessibilityLabel="사진 고르기"
+                onPress={() => void addPhoto()}
+                disabled={picking || saving}
+                style={styles.photoAdd}
+              >
+                {picking ? (
+                  <ActivityIndicator size="small" color={colors.inkSoft} />
+                ) : (
+                  <>
+                    <Ionicons name="camera-outline" size={20} color={colors.inkSoft} />
+                    <Text style={styles.photoAddText}>사진</Text>
+                  </>
+                )}
+              </PressableScale>
+            ) : null}
+          </ScrollView>
+
           {error ? <Text style={styles.error} accessibilityLiveRegion="polite">{error}</Text> : null}
 
           <Button
-            label="이 지점에 저장"
+            label={photos.length ? `사진 ${photos.length}장과 함께 저장` : '이 지점에 저장'}
             icon="bookmark-outline"
             fullWidth
             loading={saving}
-            disabled={saving || !name.trim()}
+            disabled={saving || picking || !name.trim()}
             onPress={() => void save()}
           />
-          <Text style={styles.hint}>검색에 없는 곳도 이름만 있으면 담을 수 있어요. 나중에 상세에서 위치를 고칠 수 있어요.</Text>
+          <Text style={styles.hint}>검색에 없는 곳도 이름만 있으면 담을 수 있어요. 사진·메모는 나중에 상세에서도 고칠 수 있어요.</Text>
         </Animated.View>
       </KeyboardAvoidingView>
       {/* 모달 안 오버레이 호스트: 이 창이 떠 있는 동안 확인 카드·한 줄 안내를 여기서 그린다(2026-12-15). */}
@@ -176,6 +304,29 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     paddingHorizontal: spacing.md, ...typography.body, color: colors.ink,
   },
   memo: { minHeight: 44 },
+  photoHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  photoLabel: { ...typography.small, color: colors.inkSoft, fontWeight: '700' },
+  photoCount: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
+  photoRow: { flexDirection: 'row', gap: spacing.sm, paddingVertical: 2, paddingRight: spacing.sm },
+  photoSlot: { width: 72, height: 72 },
+  photoThumb: { width: 72, height: 72, borderRadius: radius.md, backgroundColor: colors.surfaceMuted },
+  photoBadge: {
+    position: 'absolute', left: 5, bottom: 5,
+    ...typography.micro, fontSize: 9, color: colors.ink,
+    backgroundColor: colors.surface, paddingHorizontal: 5, paddingVertical: 1,
+    borderRadius: 6, overflow: 'hidden',
+  },
+  photoRemovePosition: { position: 'absolute', top: 4, right: 4 },
+  photoRemove: {
+    width: 22, height: 22, borderRadius: 11,
+    backgroundColor: 'rgba(25,31,40,0.72)', alignItems: 'center', justifyContent: 'center',
+  },
+  photoAdd: {
+    width: 72, height: 72, borderRadius: radius.md,
+    backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line,
+    alignItems: 'center', justifyContent: 'center', gap: 3,
+  },
+  photoAddText: { ...typography.micro, color: colors.inkSoft, fontWeight: '600' },
   error: { ...typography.small, color: colors.danger },
   hint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', lineHeight: 16 },
 });
