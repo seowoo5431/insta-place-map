@@ -35,8 +35,7 @@
     "production": {
       "channel": "production",
       "env": {
-        "EXPO_PUBLIC_API_BASE_URL": "https://pinmap-api.onrender.com",
-        "PINMAP_IOS_BUILD_NUMBER": "1220"
+        "EXPO_PUBLIC_API_BASE_URL": "https://pinmap-api.onrender.com"
       },
       "ios": {
         "resourceClass": "m-medium"
