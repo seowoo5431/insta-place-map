@@ -117,6 +117,9 @@ test('지점 고르기를 켜면 안내 배너가 뜨고, 이름표 탭도 저�
   assert.match(home, /pinPickTarget\(point\)/);
   // 시트에는 이름표 이름이 미리 채워진다.
   assert.match(home, /initialName=\{customPoint\?\.name \?\? null\}/);
+  // 다른 탭으로 가거나 검색을 열면 지점 고르기를 끝낸다(염뚱한 탭으로 담기지 않게).
+  assert.match(home, /if \(!active\) setPickPointMode\(false\)/);
+  assert.match(home, /onFocus=\{\(\) => \{ setPickPointMode\(false\);/);
 });
 
 test('저장 시트에 사진(선택) 칸이 있고, 저장하면 장소에 사진을 붙인다', () => {

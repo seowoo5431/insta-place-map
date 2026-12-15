@@ -668,6 +668,11 @@ function HomeScreenView({
   useEffect(() => {
     if (!active) closeSymbol();
   }, [active, closeSymbol]);
+  // 다른 탭으로 가거나 화면이 가려지면 지점 고르기를 끝낸다(돌아왔을 때 지도 탭이 저장 모드로
+  // 남아 있으면 엉뚱한 곳을 담게 된다).
+  useEffect(() => {
+    if (!active) setPickPointMode(false);
+  }, [active]);
   // 화면이 가려지면(탭 전환·상세 열기) 다중 선택을 끝낸다.
   useEffect(() => {
     if (!active) setSelectedIds(new Set());
@@ -1660,7 +1665,7 @@ function HomeScreenView({
             <TextInput
               ref={mapSearchInput}
               value={query}
-              onFocus={() => { closePreview(); setMapFoldersOpen(false); setMapSearching(true); changeSheet('open'); }}
+              onFocus={() => { setPickPointMode(false); closePreview(); setMapFoldersOpen(false); setMapSearching(true); changeSheet('open'); }}
               onChangeText={(value) => {
                 setQuery(value);
                 setMapSearching(true);
