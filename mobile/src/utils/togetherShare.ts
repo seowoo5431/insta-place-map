@@ -1,0 +1,105 @@
+/**
+ * '같이 가자' 1탭 공유 — 중간 확인 시트 없이 공유 링크를 받아 바로 공유 시트를 연다.
+ *
+ * 예전에는 상세의 '이곳 공유하기'가 `SharePlaceSheet`(범위 설정·링크 폐기·스토리 공유)를
+ * 먼저 열었다. 친구에게 한 번 보내려는 사람에게는 단계가 하나 더 많은 셈이라, 쏙핀처럼
+ * **한 번 누르면 끝**으로 바꾼다. 서버는 같은 공개 범위로 다시 부르면 기존 링크를 그대로
+ * 돌려주므로(`db.create_place_share`) 링크가 매번 달라지지 않는다.
+ *
+ * 이 파일은 react-native 를 쓰지 않는다(단위 테스트가 그대로 부른다). 공유 시트를 여는 일은
+ * `services/togetherShare` 가 맡는다.
+ */
+
+/** 공유 문구의 첫 줄. */
+export const TOGETHER_SHARE_HEAD = '여기 같이 가자! 🥜';
+
+export interface TogetherSharePlace {
+  id: string;
+  name: string;
+  region?: string | null;
+}
+
+/** 서버가 돌려주는 공유 링크에서 문구에 쓰는 부분만. */
+export interface TogetherShareLink {
+  share_url: string;
+  name?: string | null;
+  region?: string | null;
+}
+
+/** 공유 시트에 넘기는 한 벌. */
+export interface TogetherSharePayload {
+  title: string;
+  message: string;
+  url: string;
+}
+
+/**
+ * `"여기 같이 가자! 🥜"` / `"{이름} · {동네}"` / `"{공유 링크}"` 세 줄.
+ * 동네(지역)가 없으면 이름만, 이름도 없으면 서버가 준 이름을 쓴다.
+ */
+export function togetherShareMessage(
+  place: TogetherSharePlace,
+  link: TogetherShareLink,
+): string {
+  const name = (link.name || place.name || '').trim();
+  const region = (link.region ?? place.region ?? '').trim();
+  const middle = name && region ? `${name} · ${region}` : name || region;
+  return [TOGETHER_SHARE_HEAD, middle, link.share_url].filter((line) => Boolean(line)).join('\n');
+}
+
+export function togetherShareTitle(place: TogetherSharePlace): string {
+  const name = (place.name || '').trim();
+  return name ? `${name} 같이 가자` : '같이 가자';
+}
+
+export interface TogetherShareDeps {
+  /** 공유 링크를 확보한다(서버가 같은 범위의 기존 링크를 재사용한다). */
+  ensureLink: () => Promise<TogetherShareLink>;
+  /** 네이티브 공유 시트를 연다. 사용자가 닫으면 `ok: false, dismissed: true`. */
+  openSheet: (payload: TogetherSharePayload) => Promise<{ ok: boolean; dismissed?: boolean }>;
+  describeError?: (error: unknown) => string;
+}
+
+export type TogetherShareResult =
+  | { status: 'shared' }
+  | { status: 'dismissed' }
+  | { status: 'busy' }
+  | { status: 'failed'; message: string };
+
+const LINK_FAILURE = '공유 링크를 만들지 못했어요. 잠시 뒤 다시 시도해 주세요.';
+const SHEET_FAILURE = '공유 창을 열지 못했어요. 잠시 뒤 다시 시도해 주세요.';
+
+/**
+ * 링크 확보 → 공유 시트. 어느 단계에서 멈춰도 던지지 않고 결과로 알려 준다.
+ * 사용자가 공유 시트를 그냥 닫은 것은 실패가 아니다(`dismissed`).
+ */
+export async function runTogetherShare(
+  place: TogetherSharePlace,
+  deps: TogetherShareDeps,
+): Promise<TogetherShareResult> {
+  const describe = deps.describeError ?? ((error: unknown) => (
+    error instanceof Error && error.message ? error.message : SHEET_FAILURE
+  ));
+
+  let link: TogetherShareLink;
+  try {
+    link = await deps.ensureLink();
+  } catch (error) {
+    return { status: 'failed', message: describe(error) || LINK_FAILURE };
+  }
+  if (!link || !link.share_url) {
+    return { status: 'failed', message: LINK_FAILURE };
+  }
+
+  try {
+    const opened = await deps.openSheet({
+      title: togetherShareTitle(place),
+      message: togetherShareMessage(place, link),
+      url: link.share_url,
+    });
+    if (opened.ok) return { status: 'shared' };
+    return opened.dismissed ? { status: 'dismissed' } : { status: 'failed', message: SHEET_FAILURE };
+  } catch (error) {
+    return { status: 'failed', message: describe(error) || SHEET_FAILURE };
+  }
+}

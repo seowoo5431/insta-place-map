@@ -40,6 +40,9 @@ import { venueMenuRows } from '../utils/venueMenu';
 import { naverPlaceLink, openRouteLink, routeLinksFor } from '../utils/mapLinks';
 import { openWithRouteProvider, rememberRouteProvider, type RouteProvider } from '../services/routePreference';
 import { PhotoPickError, loadExpoImagePicker, pickPlacePhoto } from '../services/photoPicker';
+import { offerVisitPhoto, uploadVisitPhotoFromLibrary } from '../services/visitPhotoFlow';
+import { sharePlaceTogether } from '../services/togetherShare';
+import { VISIT_PHOTO_NOTICES, visitPhotoRoomLeft, withVisitPhotos } from '../utils/visitPhotoPrompt';
 import { confirmAction } from '../utils/confirmAction';
 import { requestInAppChoice, showToast } from '../services/appFeedback';
 import { normalizeVisitDate, todayVisitDate, visitDateError, visitDateText } from '../utils/visitRecord';
@@ -129,6 +132,10 @@ export function PlaceDetailScreen({
   const [visitPhotos, setVisitPhotos] = useState<PlacePhoto[]>(place.visit_photos ?? []);
   const [visitPhotoBusy, setVisitPhotoBusy] = useState(false);
   const [visitPhotoMessage, setVisitPhotoMessage] = useState<string | null>(null);
+  // 도장을 찍은 직후 사진을 묻는 중인지(연타로 두 번 묻지 않게).
+  const visitPhotoPromptRef = useRef(false);
+  // '같이 가자': 링크를 받아 공유 창을 여는 동안 버튼을 잠근다.
+  const [shareBusy, setShareBusy] = useState(false);
   const phone = useConfirmedPlacePhone(api, place);
   const [photoMessage, setPhotoMessage] = useState<string | null>(null);
   const [categoryOpen, setCategoryOpen] = useState(false);
@@ -181,6 +188,22 @@ export function PlaceDetailScreen({
     void Linking.openURL(url).catch(() => setMessage('링크를 열지 못했어요.'));
   }, [api, place.affiliate, place.id]);
 
+  /**
+   * '같이 가자' 1탭 공유 — 중간 확인 시트 없이 공유 링크를 받아 공유 창을 바로 연다.
+   * 범위 설정(메모·방문 배지)과 링크 폐기는 버튼을 길게 누를 때 여는 기존 시트에 그대로 있다.
+   */
+  const shareTogether = useCallback(async () => {
+    if (shareBusy) return;
+    setShareBusy(true);
+    setMessage(null);
+    try {
+      const result = await sharePlaceTogether(api, place);
+      if (result.status === 'failed') setMessage(result.message);
+    } finally {
+      setShareBusy(false);
+    }
+  }, [api, place, shareBusy]);
+
   const save = useCallback(async (): Promise<boolean> => {
     if (saving) return false;
     const dateError = visitDateError(visitDate, visited);
@@ -213,9 +236,97 @@ export function PlaceDetailScreen({
     }
   }, [api, note, onUpdated, place.id, place.rating, rating, saving, status, visitDate, visitNote, visitVerdict, visited, wasVisited]);
 
+  /** 방문 사진 목록을 상세 화면과 부모(지도·목록)에 함께 반영한다. */
+  const applyVisitPhotos = useCallback((photos: PlacePhoto[]) => {
+    setVisitPhotos(photos);
+    onUpdated(withVisitPhotos(place, photos));
+  }, [onUpdated, place]);
+
+  /**
+   * 다녀왔어요 기록 사진(kind='visit') 한 장을 올린다. 일반 사진(`addPhoto`)과 장수를 따로
+   * 세고, 서버 응답의 `visit_photos`를 그대로 반영한다.
+   * `ask`가 true면 앨범을 열기 전에 '방문 사진을 남길까요?' 카드로 한 번 묻는다.
+   */
+  const uploadVisitPhoto = useCallback(async (ask: boolean): Promise<PlacePhoto[] | null> => {
+    if (visitPhotoBusy) return null;
+    setVisitPhotoBusy(true);
+    setVisitPhotoMessage(null);
+    try {
+      const result = ask
+        ? await offerVisitPhoto(api, place.id)
+        : await uploadVisitPhotoFromLibrary(api, place.id);
+      if (result.status === 'added') {
+        applyVisitPhotos(result.photos);
+        return result.photos;
+      }
+      if (result.status === 'failed') setVisitPhotoMessage(result.message);
+      return null;
+    } finally {
+      setVisitPhotoBusy(false);
+    }
+  }, [api, applyVisitPhotos, place.id, visitPhotoBusy]);
+
+  /** '방문 사진' 칸의 추가 버튼: 이미 마음먹었으니 묻지 않고 앨범을 연다. */
+  const addVisitPhoto = useCallback(() => uploadVisitPhoto(false), [uploadVisitPhoto]);
+
+  const deleteVisitPhoto = useCallback(
+    async (photo: PlacePhoto) => {
+      if (visitPhotoBusy) return;
+      setVisitPhotoBusy(true);
+      setVisitPhotoMessage(null);
+      try {
+        const result = await api.deletePlacePhoto(place.id, photo.id);
+        applyVisitPhotos(result.visit_photos ?? []);
+      } catch (error) {
+        setVisitPhotoMessage(toUserMessage(error));
+      } finally {
+        setVisitPhotoBusy(false);
+      }
+    },
+    [api, applyVisitPhotos, place.id, visitPhotoBusy],
+  );
+
+  const removeVisitPhoto = useCallback(
+    (photo: PlacePhoto) => {
+      if (visitPhotoBusy) return;
+      confirmAction({
+        title: '이 방문 사진을 지울까요?',
+        message: '되돌릴 수 없어요. 다시 보여 주려면 사진을 새로 올려야 해요.',
+        confirmLabel: '지우기',
+        onConfirm: () => void deleteVisitPhoto(photo),
+      });
+    },
+    [deleteVisitPhoto, visitPhotoBusy],
+  );
+
+  /**
+   * '다녀왔어요' 칩으로 도장을 **새로 찍은 직후** 방문 사진도 바로 남길지 한 번 묻는다.
+   *
+   * 카드는 앱 공용 확인 카드(`requestInAppConfirm`)라 이 화면 위에서 그대로 뜨고(모달 위 확인
+   * 카드 문제는 `2bd11dc`의 오버레이 호스트가 맡는다), '사진 추가'를 고르면 앨범이 바로 열린다.
+   */
+  const offerVisitPhotoAfterStamp = useCallback(async () => {
+    if (readOnly || visitPhotoPromptRef.current) return;
+    if (!visitPhotoRoomLeft(visitPhotos.length)) {
+      setVisitPhotoMessage(VISIT_PHOTO_NOTICES.full);
+      return;
+    }
+    visitPhotoPromptRef.current = true;
+    try {
+      const photos = await uploadVisitPhoto(true);
+      if (photos) {
+        hapticLight('success');
+        setMessage(VISIT_PHOTO_NOTICES.added);
+      }
+    } finally {
+      visitPhotoPromptRef.current = false;
+    }
+  }, [readOnly, uploadVisitPhoto, visitPhotos.length]);
+
   /**
    * '다녀왔어요' 칩 원탭: 방문 상태만 바로 저장한다(적던 메모·별점은 건드리지 않는다).
    * 성공하면 부모에 알려 지도 핀·목록도 같이 바뀌고, 실패하면 원래 상태로 되돌린다.
+   * 도장을 새로 찍었을 때만 방문 사진을 권한다.
    */
   const toggleVisitedNow = useCallback(async () => {
     if (readOnly || stampBusy || saving) return;
@@ -225,6 +336,7 @@ export function PlaceDetailScreen({
     if (next && !visitDate) setVisitDate(nextDate);
     setStampBusy(true);
     setMessage(null);
+    let stamped = false;
     try {
       const updated = await api.updatePlace(place.id, {
         visited: next,
@@ -234,6 +346,7 @@ export function PlaceDetailScreen({
       onUpdated(updated);
       hapticLight(next ? 'success' : 'select');
       setMessage(next ? '다녀왔어요 도장을 찍었어요' : '도장을 지웠어요');
+      stamped = next;
     } catch (error) {
       setVisited(!next);
       if (!next) setVisitDate(todayVisitDate());
@@ -241,7 +354,9 @@ export function PlaceDetailScreen({
     } finally {
       setStampBusy(false);
     }
-  }, [api, onUpdated, place.id, readOnly, saving, stampBusy, visitDate, visited]);
+    // 도장을 지울 때(next === false)는 묻지 않는다.
+    if (stamped) void offerVisitPhotoAfterStamp();
+  }, [api, offerVisitPhotoAfterStamp, onUpdated, place.id, saving, stampBusy, visitDate, visited, readOnly]);
 
   /** 저장하고 바로 나가기(뒤로 가기 확인창의 '저장하고 나가기'). */
   const saveAndLeave = useCallback(async () => {
@@ -366,63 +481,6 @@ export function PlaceDetailScreen({
       });
     },
     [deletePhoto, photoBusy],
-  );
-
-  /** 방문 사진 한 장을 골라 바로 올린다(일반 사진과 따로 센다). */
-  const addVisitPhoto = useCallback(async () => {
-    if (visitPhotoBusy) return;
-    setVisitPhotoBusy(true);
-    setVisitPhotoMessage(null);
-    try {
-      const picked = await pickPlacePhoto(loadExpoImagePicker());
-      if (!picked) return;
-      const result = await api.addPlacePhoto(place.id, {
-        data_base64: picked.base64,
-        mime: picked.mime,
-        width: picked.width,
-        height: picked.height,
-        kind: 'visit',
-      });
-      const next = result.visit_photos ?? [];
-      setVisitPhotos(next);
-      onUpdated({ ...place, visit_photos: next, visit_photo_count: next.length });
-    } catch (error) {
-      setVisitPhotoMessage(error instanceof PhotoPickError ? error.message : toUserMessage(error));
-    } finally {
-      setVisitPhotoBusy(false);
-    }
-  }, [api, onUpdated, place, visitPhotoBusy]);
-
-  const deleteVisitPhoto = useCallback(
-    async (photo: PlacePhoto) => {
-      if (visitPhotoBusy) return;
-      setVisitPhotoBusy(true);
-      setVisitPhotoMessage(null);
-      try {
-        const result = await api.deletePlacePhoto(place.id, photo.id);
-        const next = result.visit_photos ?? [];
-        setVisitPhotos(next);
-        onUpdated({ ...place, visit_photos: next, visit_photo_count: next.length });
-      } catch (error) {
-        setVisitPhotoMessage(toUserMessage(error));
-      } finally {
-        setVisitPhotoBusy(false);
-      }
-    },
-    [api, onUpdated, place, visitPhotoBusy],
-  );
-
-  const removeVisitPhoto = useCallback(
-    (photo: PlacePhoto) => {
-      if (visitPhotoBusy) return;
-      confirmAction({
-        title: '이 방문 사진을 지울까요?',
-        message: '되돌릴 수 없어요. 다시 보여 주려면 사진을 새로 올려야 해요.',
-        confirmLabel: '지우기',
-        onConfirm: () => void deleteVisitPhoto(photo),
-      });
-    },
-    [deleteVisitPhoto, visitPhotoBusy],
   );
 
   const confirmDelete = useCallback(() => {
@@ -857,8 +915,16 @@ export function PlaceDetailScreen({
             <Text kind="tight" style={styles.actionPrimaryText}>길찾기</Text>
           </PressableScale>
           <PressableScale accessibilityRole="button" accessibilityLabel="이곳 공유하기"
-            onPress={() => setShareOpen(true)} style={styles.actionIcon}>
-            <Ionicons name="share-outline" size={20} color={colors.ink} />
+            accessibilityHint="누르면 같이 가자 공유 창이 바로 열려요. 길게 누르면 공유 설정이 열려요."
+            accessibilityState={{ busy: shareBusy }}
+            disabled={shareBusy}
+            onPress={() => void shareTogether()} onLongPress={() => setShareOpen(true)}
+            style={styles.actionIcon}>
+            {shareBusy ? (
+              <ActivityIndicator size="small" color={colors.ink} />
+            ) : (
+              <Ionicons name="paper-plane-outline" size={20} color={colors.ink} />
+            )}
           </PressableScale>
         </View>
       ) : null}

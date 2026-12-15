@@ -44,6 +44,9 @@ import { VenuePhoto } from '../components/VenuePhoto';
 import { venuePhotoUri } from '../utils/venuePhotoGallery';
 import { useVenuePhotos } from '../hooks/useVenuePhotos';
 import { readSymbolResult, writeSymbolResult } from '../services/symbolResultCache';
+import { offerVisitPhoto } from '../services/visitPhotoFlow';
+import { sharePlaceTogether } from '../services/togetherShare';
+import { VISIT_PHOTO_NOTICES, shouldAskVisitPhoto, visitPhotoCount, visitPhotoRoomLeft, withVisitPhotos } from '../utils/visitPhotoPrompt';
 import { scheduleVenueWarmup } from '../services/venueWarmup';
 import { PLACE_HERO_COMPACT_HEIGHT, PlaceCover, PlaceHeroOverlay } from '../components/PlaceHero';
 import { FolderBoard } from '../components/FolderBoard';
@@ -514,6 +517,10 @@ function HomeScreenView({
   // 미리보기 카드의 '다녀왔어요' 원탭 도장: 누르는 즉시 서버에 저장한다.
   const [visitBusy, setVisitBusy] = useState<string | null>(null);
   const [visitNotice, setVisitNotice] = useState<string | null>(null);
+  // 도장을 찍은 직후 방문 사진을 묻고 올리는 동안 true — 연타로 두 번 묻지 않게 한다.
+  const visitPhotoBusy = useRef(false);
+  // '같이 가자': 링크를 받아 공유 창을 여는 동안 그 카드의 버튼만 잠근다.
+  const [shareBusy, setShareBusy] = useState<string | null>(null);
   const focusedPreviewId = useRef<string | null>(null);
   const [symbol, setSymbol] = useState<SymbolSelection | null>(null);
   const activeSymbol = useRef<MapSymbolTap | null>(null);
@@ -1132,26 +1139,72 @@ function HomeScreenView({
   };
 
   /**
+   * 도장을 막 찍은 카드에 방문 사진을 바로 붙이는 길. 상세 화면까지 들어가지 않아도 그
+   * 자리에서 한 장 고를 수 있다(사진은 `kind='visit'`으로 서버 `place_photos`에 저장된다).
+   */
+  const offerVisitPhotoToCard = useCallback(async (place: Place) => {
+    if (visitPhotoBusy.current) return;
+    if (!visitPhotoRoomLeft(visitPhotoCount(place))) {
+      setVisitNotice(VISIT_PHOTO_NOTICES.full);
+      return;
+    }
+    visitPhotoBusy.current = true;
+    try {
+      const result = await offerVisitPhoto(api, place.id);
+      if (result.status === 'failed') {
+        setVisitNotice(result.message);
+        return;
+      }
+      if (result.status !== 'added') return;
+      // 카드가 그새 다른 장소로 넘어갔으면 건드리지 않는다.
+      setPreview((prev) => (prev && prev.id === place.id ? withVisitPhotos(prev, result.photos) : prev));
+      hapticLight('success');
+      setVisitNotice(VISIT_PHOTO_NOTICES.added);
+      onMapPlaceSaved();
+    } finally {
+      visitPhotoBusy.current = false;
+    }
+  }, [api, onMapPlaceSaved]);
+
+  /** 카드의 '같이 가자': 공유 링크를 받아 곧바로 공유 창을 연다(중간 확인 시트 없음). */
+  const shareTogether = useCallback(async (place: Place) => {
+    if (shareBusy === place.id) return;
+    setShareBusy(place.id);
+    setVisitNotice(null);
+    try {
+      const result = await sharePlaceTogether(api, place);
+      if (result.status === 'failed') setVisitNotice(result.message);
+    } finally {
+      setShareBusy(null);
+    }
+  }, [api, shareBusy]);
+
+  /**
    * '다녀왔어요' 원탭 도장. 카드에서 한 번 누르면 바로 서버에 저장하고(다시 누르면 해제),
-   * 성공 진동과 한 줄 안내를 준다. 다음 목록 새로고침은 부모(revision)가 맡는다.
+   * 성공 진동과 한 줄 안내를 준다. 새로 찍었을 때는 그 자리에서 방문 사진도 권한다.
+   * 다음 목록 새로고침은 부모(revision)가 맡는다.
    */
   const toggleVisited = useCallback(async (place: Place) => {
     if (visitBusy === place.id) return;
     const next = !(place.visited ?? place.status === 'visited');
     setVisitBusy(place.id);
     setVisitNotice(null);
+    let stamped: Place | null = null;
     try {
       const updated = await api.updatePlace(place.id, { visited: next });
       setPreview(updated);
       hapticLight(next ? 'success' : 'select');
       setVisitNotice(next ? '다녀왔어요 도장을 찍었어요' : '도장을 지웠어요');
       onMapPlaceSaved();
+      if (shouldAskVisitPhoto(next)) stamped = updated;
     } catch (err) {
       setVisitNotice(toUserMessage(err));
     } finally {
       setVisitBusy(null);
     }
-  }, [api, onMapPlaceSaved, visitBusy]);
+    // 도장을 지울 때(next === false)는 묻지 않는다 — 새로 찍은 순간에만 사진을 권한다.
+    if (stamped) void offerVisitPhotoToCard(stamped);
+  }, [api, offerVisitPhotoToCard, onMapPlaceSaved, visitBusy]);
 
   useEffect(() => {
     if (!visitNotice) return;
@@ -1708,6 +1761,20 @@ function HomeScreenView({
                     <Text style={styles.previewButtonText}>길찾기</Text>
                   </PressableScale>
                 ) : null}
+                {/* '같이 가자': 중간 시트 없이 공유 링크를 받아 공유 창을 바로 연다. */}
+                <PressableScale accessibilityRole="button" accessibilityLabel={`${savedPreview.name} 같이 가자`}
+                  accessibilityHint="누르면 공유 링크와 함께 공유 창이 바로 열려요."
+                  accessibilityState={{ busy: shareBusy === savedPreview.id }}
+                  disabled={shareBusy === savedPreview.id}
+                  onPress={() => void shareTogether(savedPreview)}
+                  containerStyle={styles.previewButtonSlot} style={styles.togetherButton}>
+                  {shareBusy === savedPreview.id ? (
+                    <ActivityIndicator size="small" color={colors.ink} />
+                  ) : (
+                    <Ionicons name="paper-plane-outline" size={17} color={colors.ink} />
+                  )}
+                  <Text style={styles.togetherButtonText}>같이 가자</Text>
+                </PressableScale>
               </View>
               {visitNotice ? <Text style={styles.visitNotice} accessibilityLiveRegion="polite">{visitNotice}</Text> : null}
             </>
@@ -2971,6 +3038,13 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   stampButtonOn: { backgroundColor: colors.accentDark },
   stampButtonText: { ...typography.subtitle, color: colors.accentDark },
   stampButtonTextOn: { color: colors.onPrimary },
+  /** '같이 가자'(1탭 공유): 도장·길찾기 옆에서 무겁지 않게 흰 바탕 + 헤어라인. */
+  togetherButton: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
+    minHeight: 48, borderRadius: radius.md, backgroundColor: colors.card,
+    borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line,
+  },
+  togetherButtonText: { ...typography.subtitle, color: colors.ink },
   visitNotice: { ...typography.micro, color: colors.inkSoft, fontWeight: '400', textAlign: 'center' },
   previewDetails: { paddingTop: spacing.xs, gap: spacing.sm },
   previewDetailRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: touchSize, paddingVertical: spacing.xs },
