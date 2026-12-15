@@ -851,7 +851,9 @@ const styles = StyleSheet.create({
   map: { flex: 1 },
   mapSetupNotice: { position: 'absolute', zIndex: 2, left: spacing.md, right: spacing.md, flexDirection: 'row', gap: 6, padding: spacing.md, borderRadius: radius.md, ...shadow.card },
   mapSetupText: { ...typography.small, flex: 1, lineHeight: 20 },
-  controls: { position: 'absolute', right: spacing.screen, alignItems: 'flex-end', gap: spacing.sm },
+  // zIndex: 네이버 지도는 네이티브 뷰라, 같은 부모의 뒤 형제가 지도 위에 오지 못하는 기기가 있다.
+  // 도구 버튼은 언제나 지도 위에 있어야 하므로 합성 레이어 순서를 숫자로 고정한다(2026-12-15).
+  controls: { position: 'absolute', right: spacing.screen, alignItems: 'flex-end', gap: spacing.sm, zIndex: 3 },
   control: {
     width: 42,
     height: 42,

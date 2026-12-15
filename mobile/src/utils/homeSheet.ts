@@ -127,6 +127,32 @@ export interface AreaPillInput {
 }
 
 /**
+ * 지도 도구 버튼(전체 핀 보기·지점 골라 저장·내 위치)을 지도 위에 띄울지 (2026-12-15).
+ *
+ * **`sheet` 상태만으로 숨기면 안 된다.** 목록 시트(`open`)는 미리보기 카드가 뜨면 아예 그려지지
+ * 않으므로(`HomeScreen` 은 `hasPreview ? 카드 : 목록 시트`), 카드가 목록·검색에서 열린 경우
+ * `sheet` 는 `open` 인 채로 남는다. 그때까지 `sheet !== 'open'` 으로 숨기던 탓에, 목록에서 가게를
+ * 눌러 카드가 뜬 흔한 상태에서 오른쪽 도구 버튼 3개가 **화면에 아예 없었다**
+ * (실기기 `0.2.0 (1218)` 스크린숏 — 알약 위치로 보아 카드 높이는 정상, 조건문만 거짓).
+ *
+ * 그래서 지금 지도를 실제로 덮고 있는 것만 본다:
+ * - 카드를 펼쳤으면(expanded) 시트가 화면 대부분을 덮으므로 숨긴다.
+ * - 카드가 떠 있으면(작은 카드) 그 위는 지도이므로 보여 준다 — `sheet` 와 무관.
+ * - 카드가 없을 때만 목록이 펼쳐진(`open`) 상태를 본다(그때는 목록 시트가 지도를 덮는다).
+ */
+export function mapControlsVisible({
+  hasPreview, previewExpanded, sheet,
+}: {
+  hasPreview: boolean;
+  previewExpanded: boolean;
+  sheet: SheetMode;
+}): boolean {
+  if (previewExpanded) return false;
+  if (hasPreview) return true;
+  return sheet !== 'open';
+}
+
+/**
  * '이 지역 다시 찾기' 알약의 **바닥 여백**(px). 늘 지금 올라와 있는 시트(또는 미리보기 카드)의
  * 윗변에 `AREA_PILL_GAP` 만큼만 띄워 붙인다 — 상태(min·peek·open·미리보기)마다 따로 계산하지 않는다.
  *

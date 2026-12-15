@@ -9,6 +9,7 @@ import {
   collapseSheet,
   expandSheet,
   mapControlsBottom,
+  mapControlsVisible,
   nextSheetForSwipe,
   nextSheetForTap,
   placeSheetSwipe,
@@ -105,6 +106,29 @@ test('지도 컨트롤 여백: 시트를 접을수록 지도를 더 쓴다', () 
   assert.equal(mapControlsBottom('peek', 20), 210);
   // 2026-12-14: 머리말 둘째 줄(부제 + 파티·동선 알약)만큼 접힌 시트가 높아졌다.
   assert.equal(mapControlsBottom('min', Number.NaN), 124);
+});
+
+/**
+ * 지도 도구 버튼 노출(2026-12-15).
+ *
+ * 실기기 `0.2.0 (1218)` 스크린숏: 목록에서 가게를 눌러 미리보기 카드가 뜬 화면에서 오른쪽
+ * 도구 버튼 3개(전체 핀 보기·지점 골라 저장·내 위치)가 아예 보이지 않았다. 알약이 카드 윗변에서
+ * 58px 떠 있던 것으로 보아 `previewHeight`(카드 높이)는 정상이었고, `sheet !== 'open'` 조건만
+ * 거짓이 되어 버튼을 그리지 않은 것이었다 — 카드가 뜨면 목록 시트는 그려지지 않는데도
+ * `sheet` 는 `open` 인 채로 남기 때문이다.
+ */
+test('지도 도구 버튼: 카드가 떠 있으면 시트 상태와 상관없이 지도 위에 남는다', () => {
+  // 카드가 목록·검색에서 열리면 sheet 는 open 인 채로 남는다 — 그래도 보여야 한다.
+  assert.equal(mapControlsVisible({ hasPreview: true, previewExpanded: false, sheet: 'open' }), true);
+  assert.equal(mapControlsVisible({ hasPreview: true, previewExpanded: false, sheet: 'min' }), true);
+  assert.equal(mapControlsVisible({ hasPreview: true, previewExpanded: false, sheet: 'peek' }), true);
+  // 펼친 카드는 화면을 덮으므로 숨긴다.
+  assert.equal(mapControlsVisible({ hasPreview: true, previewExpanded: true, sheet: 'min' }), false);
+  assert.equal(mapControlsVisible({ hasPreview: true, previewExpanded: true, sheet: 'open' }), false);
+  // 카드가 없을 때는 목록 시트가 실제로 지도를 덮는 open 에서만 숨긴다.
+  assert.equal(mapControlsVisible({ hasPreview: false, previewExpanded: false, sheet: 'open' }), false);
+  assert.equal(mapControlsVisible({ hasPreview: false, previewExpanded: false, sheet: 'peek' }), true);
+  assert.equal(mapControlsVisible({ hasPreview: false, previewExpanded: false, sheet: 'min' }), true);
 });
 
 /**

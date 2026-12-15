@@ -78,6 +78,7 @@ import {
   SHEET_SWIPE_THRESHOLD,
   areaPillBottom,
   mapControlsBottom,
+  mapControlsVisible,
   searchSheetHeight,
   searchSheetKeyboardOverlap,
   nextSheetForSwipe,
@@ -1482,7 +1483,7 @@ function HomeScreenView({
         selectedId={savedPreview?.id ?? null}
         focusOnPinChange={false}
         showZoomControls={false}
-        showMapControls={!previewExpanded && sheet !== 'open'}
+        showMapControls={mapControlsVisible({ hasPreview, previewExpanded, sheet })}
         photoBaseUrl={api.baseUrl}
         bottomInset={hasPreview ? Math.round(previewHeight) : 0}
         autoFitKey={`${status ?? 'all'}:${category ?? 'all'}:${tag ?? ''}:${folderId ?? ''}:${openNow ? 'open' : 'all'}:${priceFilter ?? 'all'}:${regionFilter ?? 'all'}:${subCategoryFilter ?? 'all'}`}
