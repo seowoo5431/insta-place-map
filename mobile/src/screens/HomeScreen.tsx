@@ -75,6 +75,7 @@ import { listOriginFor, searchOriginFor } from '../utils/searchOrigin';
 import {
   SHEET_OPEN_PERCENT,
   SHEET_SWIPE_THRESHOLD,
+  areaPillBottom,
   mapControlsBottom,
   searchSheetHeight,
   searchSheetKeyboardOverlap,
@@ -523,6 +524,8 @@ function HomeScreenView({
   const [previewExpanded, setPreviewExpanded] = useState(false);
   const [previewClosing, setPreviewClosing] = useState(false);
   const [previewHeight, setPreviewHeight] = useState(0);
+  /** 하단 시트가 지금 실제로 차지하는 높이(px). '이 지역 다시 찾기' 알약을 시트 윗변에 붙이는 데 쓴다. */
+  const [sheetHeight, setSheetHeight] = useState(0);
   const previewId = symbolTap ? `${symbolTap.caption}:${symbolTap.latitude}:${symbolTap.longitude}` : preview?.id;
   const setPlaceCardExpanded = useCallback((expanded: boolean) => {
     hapticLight('select');
@@ -954,13 +957,16 @@ function HomeScreenView({
   /** 펼친 시트가 지도를 덮는 높이(컨테이너 대비 SHEET_OPEN_PERCENT%). */
   const openSheetTop = Math.round((mapHeight || screenHeight) * (SHEET_OPEN_PERCENT / 100));
   /**
-   * '이 지역 다시 찾기' 알약의 바닥 여백. 도구 버튼(42px) 위에 띄운다.
-   * 펼친 시트는 버튼을 숨기므로 시트 윗변 위에 둔다(예전에는 카드 높이에 도구 여백을
-   * 한 번 더 더해 화면 가운데쯤에 떼 떠 있었다 — 2026-12-09 B-2).
+   * '이 지역 다시 찾기' 알약의 바닥 여백(px).
+   *
+   * 2026-12-15: 예전에는 여기에 지도 도구 버튼 높이(42px)와 여백을 한 번 더 더해서, 미리보기 카드가
+   * 떠 있을 때 알약이 시트 윗변에서 58px 위에 붕 떠 있었다(실기기 `0.2.0 (1218)` 스크린숏). 알약은
+   * 가로 정중앙, 도구 버튼은 오른쪽 끝이라 가로로 겹치지 않으므로, 이제는 지금 올라와 있는 시트
+   * (또는 미리보기 카드)의 **윗변 + 12px** 에만 붙인다.
    */
-  const areaPillBottom = sheet === 'open' && !hasPreview
-    ? openSheetTop + spacing.sm
-    : mapControlsInset + 42 + spacing.sm;
+  const areaPillBottomPx = areaPillBottom({
+    mode: sheet, hasPreview, previewHeight, sheetHeight, openSheetTop,
+  });
 
   /**
    * 안드로이드 뒤로가기: 앱을 끄기 전에 홈 안에서 열린 것부터 닫는다.
@@ -1204,6 +1210,8 @@ function HomeScreenView({
 
   const positionSheet = (height: number) => {
     if (height <= 0) return;
+    // 알약이 시트 윗변에 붙을 수 있게 실측 높이를 남긴다(같은 값이면 리렌더 없음).
+    setSheetHeight((current) => (current === height ? current : height));
     const previous = sheetLayout.current;
     sheetLayout.current = { mode: sheet, height };
     if (!previous || previous.mode === sheet) return;
@@ -1597,7 +1605,7 @@ function HomeScreenView({
 
       {/* 이 지역 재검색(#6): 지도를 옮긴 뒤 그 영역의 저장 장소를 다시 찾는다. */}
       {(areaCount && areaCount.matched > 0) || bboxFilter ? (
-        <View style={[styles.areaWrap, { bottom: areaPillBottom }]} pointerEvents="box-none">
+        <View style={[styles.areaWrap, { bottom: areaPillBottomPx }]} pointerEvents="box-none">
           <PressableScale
             accessibilityRole="button"
             accessibilityLabel={bboxFilter ? '이 지역 필터 해제' : `${areaLabel ?? '이 지역'} 다시 찾기`}
