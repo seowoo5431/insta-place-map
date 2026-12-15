@@ -27,6 +27,7 @@ import { hapticLight } from '../services/haptics';
 import { radius, shadow, spacing, touchSize, typography } from '../theme';
 import type { ThemeColors } from '../theme/dark';
 import { PHOTO_LIST_WIDTH, photoUri, primaryPhoto } from '../utils/photos';
+import { AppDialogLayer } from './AppDialog';
 
 export interface PartyAddSheetProps {
   /** 내가 저장한 장소(이미 받아 둔 목록 — 새 요청 없이 바로 뜬다). */
@@ -231,6 +232,8 @@ export function PartyAddSheet({ places, already, baseUrl, onAdd, onClose }: Part
           </Animated.View>
         </KeyboardAvoidingView>
       </View>
+      {/* 모달 안 오버레이 호스트: 이 창이 떠 있는 동안 확인 카드·한 줄 안내를 여기서 그린다(2026-12-15). */}
+      <AppDialogLayer />
     </Modal>
   );
 }

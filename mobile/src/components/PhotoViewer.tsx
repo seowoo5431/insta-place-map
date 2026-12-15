@@ -24,6 +24,7 @@ import { hapticLight } from '../services/haptics';
 import { showToast } from '../services/appFeedback';
 import { remoteShareMessage, shareRemoteImage } from '../services/shareFile';
 import { radius, spacing, typography } from '../theme';
+import { AppDialogLayer } from './AppDialog';
 import {
   VIEWER_CLOSE_DRAG,
   clampZoom,
@@ -164,6 +165,8 @@ export function PhotoViewer({ visible, photos, initialIndex = 0, onClose, filePr
           <Text style={styles.hint} numberOfLines={1}>두 손가락으로 확대 · 아래로 밀어 닫기</Text>
         </View>
       </View>
+      {/* 모달 안 오버레이 호스트: 이 창이 떠 있는 동안 확인 카드·한 줄 안내를 여기서 그린다(2026-12-15). */}
+      <AppDialogLayer />
     </Modal>
   );
 }

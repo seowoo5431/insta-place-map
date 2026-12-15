@@ -9,6 +9,7 @@ import { radius, shadow, spacing, typography } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { PressableScale } from './PressableScale';
+import { AppDialogLayer } from './AppDialog';
 
 export interface SortSheetProps {
   visible: boolean;
@@ -61,6 +62,8 @@ export function SortSheet({ visible, sort, locating = false, locationNote, onSel
         })}
         {locationNote ? <Text style={styles.note}>{locationNote}</Text> : null}
       </Animated.View>
+      {/* 모달 안 오버레이 호스트: 이 창이 떠 있는 동안 확인 카드·한 줄 안내를 여기서 그린다(2026-12-15). */}
+      {rendered ? <AppDialogLayer /> : null}
     </Modal>
   );
 }

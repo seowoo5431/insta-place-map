@@ -30,6 +30,7 @@ import type { ThemeColors } from '../theme/dark';
 import { hasUsableCoordinates, MAP_SETUP_NOTICE } from '../utils/mapAvailability';
 import { locationDraftChanged } from '../utils/locationFix';
 import { readCoordinate } from '../utils/saveFlow';
+import { AppDialogLayer } from './AppDialog';
 
 export interface LocationFixSheetProps {
   visible: boolean;
@@ -310,6 +311,8 @@ export function LocationFixSheet({ visible, covered = false, api, place, onClose
           </ScrollView>
         </Animated.View>
       </KeyboardAvoidingView>
+      {/* 모달 안 오버레이 호스트: 이 창이 떠 있는 동안 확인 카드·한 줄 안내를 여기서 그린다(2026-12-15). */}
+      {rendered ? <AppDialogLayer /> : null}
     </Modal>
   );
 }

@@ -39,8 +39,9 @@ import { RouteScreen } from './src/screens/RouteScreen';
 import { PartyListScreen } from './src/screens/PartyListScreen';
 import { PartyRoomScreen } from './src/screens/PartyRoomScreen';
 import { Snackbar, type SnackbarTone } from './src/components/Snackbar';
-import { AppDialog } from './src/components/AppDialog';
-import { registerToastHandler, showToast } from './src/services/appFeedback';
+import { AppDialog, AppDialogLayer } from './src/components/AppDialog';
+import { useHostToast, useModalOverlayOpen } from './src/hooks/useOverlayHost';
+import { dismissToast, showToast } from './src/services/appFeedback';
 import { hydrateVenueInfo } from './src/services/venueInfoCache';
 import { readViewState, writeViewState, type SavedViewState } from './src/services/viewState';
 import { DELETE_UNDO_MS, deleteRestoredNotice, deletedNotice } from './src/utils/userCopy';
@@ -174,7 +175,10 @@ function Root() {
   // 공유 지도에서 비로그인 열람자를 구분하는 기기 키.
   const [viewerKey, setViewerKey] = useState<string | null>(null);
   // 한 줄 안내(스낵바): 성공·실패·되돌리기(#39). 시스템 알림창 대신 앱 톤으로.
-  const [snackbar, setSnackbar] = useState<{ id: number; message: string; tone: SnackbarTone; actionLabel?: string; onAction?: () => void } | null>(null);
+  // 안내는 `services/appFeedback` 한 곳에 두고, 루트 스낵바와 모달 안 레이어가 같은 것을 본다
+  // (모달이 떠 있으면 루트에 그린 스낵바는 모달 창 뒤로 가려진다, 2026-12-15).
+  const snackbar = useHostToast();
+  const modalOverlayOpen = useModalOverlayOpen();
   const [foldersOpen, setFoldersOpen] = useState(false);
   // 동선(2026-12-15): 지도·폴더에서 넘긴 장소들로 짜는 화면. 탭 위를 덮는 전체 화면이다.
   const [routeOpen, setRouteOpen] = useState<{ title: string; places: Place[] } | null>(null);
@@ -1110,32 +1114,17 @@ function Root() {
     showSavedOnMap(place);
   }, [showSavedOnMap]);
 
-  // 한 줄 안내(스낵바). 같은 문구가 연달아 와도 다시 보이도록 id 를 올린다.
-  const snackbarTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // 한 줄 안내(스낵바). 같은 문구가 연달아 와도 다시 보이도록 id 를 새로 주고, 시간이 지나면 내려간다.
   const showSnackbar = useCallback(
     (
       message: string,
       options: { tone?: SnackbarTone; actionLabel?: string; onAction?: () => void; durationMs?: number } = {},
     ) => {
-      if (snackbarTimer.current) clearTimeout(snackbarTimer.current);
-      const id = Date.now();
-      setSnackbar({
-        id, message, tone: options.tone ?? 'info',
-        actionLabel: options.actionLabel, onAction: options.onAction,
-      });
-      snackbarTimer.current = setTimeout(() => {
-        setSnackbar((current) => (current?.id === id ? null : current));
-      }, options.durationMs ?? 2600);
+      showToast(message, options);
     },
     [],
   );
   showSnackbarRef.current = showSnackbar;
-  useEffect(() => () => {
-    if (snackbarTimer.current) clearTimeout(snackbarTimer.current);
-  }, []);
-
-  // 어느 화면에서든 부르는 한 줄 안내(#36)를 이 스낵바로 모은다.
-  useEffect(() => registerToastHandler((message, options) => showSnackbar(message, options)), [showSnackbar]);
 
   // 결제 시트(120초)가 닫힌 뒤 늦게 도착한 결제도 서버 확인 뒤 마무리한다(5차 점검 F10).
   // 예전에는 그 결제를 아무도 받지 않아 사용자는 실패로 보지만 결제는 남았다.
@@ -1698,6 +1687,8 @@ function Root() {
           onGoogle={handleLinkGoogle}
           onClose={() => setLinkLoginOpen(false)}
         />
+        {/* 모달 안 오버레이 호스트: 이 창이 떠 있는 동안 확인 카드·한 줄 안내를 여기서 그린다(2026-12-15). */}
+        <AppDialogLayer />
       </Modal>
       <AccountScreen
         visible={accountOpen}
@@ -1754,7 +1745,8 @@ function Root() {
       />
       {/* 앱 안 확인 카드(#36): 시스템 알림창 대신 흰 카드로 한 번 묻는다. */}
       <AppDialog />
-      {snackbar ? (
+      {/* 모달이 떠 있으면 루트 스낵바는 그 창 뒤로 가려진다. 그때는 모달 안 AppDialogLayer 가 그린다. */}
+      {snackbar && !modalOverlayOpen ? (
         <Snackbar
           key={snackbar.id}
           message={snackbar.message}
@@ -1766,7 +1758,7 @@ function Root() {
           actionLabel={snackbar.actionLabel ?? null}
           onAction={snackbar.actionLabel && snackbar.onAction ? () => {
             const action = snackbar.onAction;
-            setSnackbar(null);
+            dismissToast(snackbar.id);
             action?.();
           } : null}
         />

@@ -39,6 +39,7 @@ import { checkLinkInput, classifyClipboardText, CAPTION_EXAMPLE, SUPPORTED_SOURC
 import { clipboardErrorMessage, readClipboard, type ClipboardReader } from '../utils/clipboard';
 import { SAVE_LABELS } from '../utils/savePath';
 import type { KeyValueStore } from '../services/motionPreference';
+import { AppDialogLayer } from './AppDialog';
 
 export interface PasteLinkSheetProps {
   visible: boolean;
@@ -456,6 +457,8 @@ export function PasteLinkSheet({
           </Animated.View>
         </KeyboardAvoidingView>
       </View>
+      {/* 모달 안 오버레이 호스트: 이 창이 떠 있는 동안 확인 카드·한 줄 안내를 여기서 그린다(2026-12-15). */}
+      {rendered ? <AppDialogLayer /> : null}
     </Modal>
   );
 }
