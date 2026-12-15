@@ -78,6 +78,9 @@ test('B-1·B-2: 펼친 시트는 지도 도구 버튼을 숨기고, 알약은 �
   assert.doesNotMatch(home, /mapControlsInset \+ 42/);
   // 시트가 실제로 차지하는 높이를 onLayout 으로 남겨 알약 계산에 넘긴다.
   assert.match(home, /setSheetHeight\(\(current\) => \(current === height \? current : height\)\)/);
+  // 검색 시트가 키보드만큼 올라와도 알약이 검색바·칩 줄을 덮지 않는다.
+  assert.match(home, /const areaPillCeiling = mapHeight > 0 && topBarHeight > 0/);
+  assert.match(home, /bottom: areaPillBottomOffset/);
 });
 
 test('B-3: 전체화면 지도는 모서리를 깎지 않는다', () => {

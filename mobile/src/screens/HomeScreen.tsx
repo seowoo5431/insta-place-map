@@ -73,6 +73,7 @@ import { findDuplicatePlace, placeKeyFromUrl } from '../utils/duplicatePlace';
 import { SORT_LABELS, distanceBadge, mapCenter, sortPlaces, type LatLng, type PlaceSort } from '../utils/nearSort';
 import { listOriginFor, searchOriginFor } from '../utils/searchOrigin';
 import {
+  AREA_PILL_GAP,
   SHEET_OPEN_PERCENT,
   SHEET_SWIPE_THRESHOLD,
   areaPillBottom,
@@ -967,6 +968,15 @@ function HomeScreenView({
   const areaPillBottomPx = areaPillBottom({
     mode: sheet, hasPreview, previewHeight, sheetHeight, openSheetTop,
   });
+  /**
+   * 알약이 화면 위쪽으로 너무 올라가지 않게 막는다.
+   * 검색 중에는 시트가 키보드만큼 올라와 윗변이 검색바·필터 칩 바로 아래까지 오는데, 그때도 알약이
+   * 칩 줄을 덮지 않도록 검색바 아래에서 멈춘다(알약 높이 38px + 여백 12px).
+   */
+  const areaPillCeiling = mapHeight > 0 && topBarHeight > 0
+    ? Math.max(AREA_PILL_GAP, mapHeight - topBarHeight - 38 - spacing.md)
+    : Number.POSITIVE_INFINITY;
+  const areaPillBottomOffset = Math.min(areaPillBottomPx, areaPillCeiling);
 
   /**
    * 안드로이드 뒤로가기: 앱을 끄기 전에 홈 안에서 열린 것부터 닫는다.
@@ -1605,7 +1615,7 @@ function HomeScreenView({
 
       {/* 이 지역 재검색(#6): 지도를 옮긴 뒤 그 영역의 저장 장소를 다시 찾는다. */}
       {(areaCount && areaCount.matched > 0) || bboxFilter ? (
-        <View style={[styles.areaWrap, { bottom: areaPillBottomPx }]} pointerEvents="box-none">
+        <View style={[styles.areaWrap, { bottom: areaPillBottomOffset }]} pointerEvents="box-none">
           <PressableScale
             accessibilityRole="button"
             accessibilityLabel={bboxFilter ? '이 지역 필터 해제' : `${areaLabel ?? '이 지역'} 다시 찾기`}
