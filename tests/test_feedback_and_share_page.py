@@ -167,3 +167,29 @@ def test_share_page_map_links_are_quoted():
     assert kakao.endswith(",37.5445000,127.0557000")
     # 좌표가 없으면 이름 검색으로 물러선다.
     assert share_page.kakao_map_url("성수 팡도르", None, None).startswith("https://map.kakao.com/link/search/")
+
+
+def test_share_page_uses_cached_naver_photo_without_calling_provider(client, login, bearer, monkeypatch):
+    """링크를 여는 사람마다 네이버를 새로 부르지 않는다 — 캐시에 담긴 사진만 쓴다."""
+    import json
+
+    headers = bearer(login("apple", "share-page-cache")["access_token"])
+    place = _create(
+        client,
+        headers,
+        name="연남 카페", region="연남동", category="카페",
+        lat=37.5620, lng=126.9250, coord_accuracy="manual",
+    )
+    key = db.venue_cache_key(db.get_place_any_owner(place["id"]), "photos")
+    db.venue_cache_put(
+        key,
+        "naver",
+        "naver-123456",
+        json.dumps({"items": [{"url": "https://search.pstatic.net/common/?src=cafe.jpg"}], "total": 1}),
+    )
+    share = client.post(f"/api/places/{place['id']}/share", json={}, headers=headers).json()
+    page = client.get(f"/p/{share['slug']}")
+    assert page.status_code == 200
+    # 앱 카드용 썸네일 크기로 바뀌어 들어간다(`&type=f400_300`).
+    assert "search.pstatic.net/common/?src=cafe.jpg" in page.text
+    assert 'class="hero hero-empty"' not in page.text

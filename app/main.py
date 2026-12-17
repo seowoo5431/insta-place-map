@@ -4086,7 +4086,8 @@ def _share_page_photo_url(share: dict[str, Any], base_url: str, user_photo_id: s
     if not place:
         return None
     try:
-        if naver_place.enabled() and not place.get("is_sample"):
+        # 캐시에 이미 담긴 줄은 제공처 설정과 무관하게 쓴다(앱이 상세를 열 때 받아 둔 사진).
+        if not place.get("is_sample"):
             key = db.venue_cache_key(place, "photos")
             rows = db.venue_cache_get_many({key: db.VENUE_CACHE_TTL_SECONDS["photos"]})
             cached = _photos_view(_venue_from_rows({"photos": key}, rows).get("photos") or {})
