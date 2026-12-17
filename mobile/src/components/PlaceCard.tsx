@@ -1,9 +1,9 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { AppText as Text } from './AppText';
 import { Ionicons } from '@expo/vector-icons';
 
-import type { Place } from '../api/types';
+import type { Place, PlacePhoto } from '../api/types';
 import { AppImage } from './AppImage';
 import { PressableScale } from './PressableScale';
 import { folderColorValue, spacing, typography } from '../theme';
@@ -11,6 +11,10 @@ import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { formatPrice } from '../utils/shareInput';
 import { PHOTO_LIST_WIDTH, cardMemo, photoUri, primaryPhoto } from '../utils/photos';
+import { venuePhotoUri } from '../utils/venuePhotoGallery';
+import { cachedVenuePhotos } from '../services/venueInfo';
+import { subscribeVenueInfo } from '../services/venueInfoCache';
+import type { ApiClient } from '../api/client';
 import { distanceBadge } from '../utils/nearSort';
 import { formatMenuPrice } from '../utils/menuSearch';
 
@@ -33,6 +37,13 @@ export interface PlaceCardProps {
   onPress: () => void;
   /** 사진 상대 주소(`/api/photos/…`)를 절대 주소로 만들 때 쓰는 서버 주소. */
   baseUrl?: string;
+  /**
+   * 가게 대표 사진(네이버 플레이스)을 함께 그릴 클라이언트.
+   *
+   * 2026-12-17 실기기: 내가 올린 사진이 없는 가게는 목록이 전부 기본 아이콘이었다. 상세·동선과
+   * 같은 경로(`useVenuePhotos`)로 가게 사진을 받아 카드에도 그린다(없으면 지금처럼 아이콘).
+   */
+  api?: ApiClient | null;
 }
 
 /**
@@ -44,7 +55,7 @@ export interface PlaceCardProps {
  * 사진이 없으면 같은 자리에 카테고리 아이콘 타일을 둬서 목록이 흔들리거나 깨지지 않는다.
  * 한줄 메모와 메뉴 검색 강조는 줄을 키우지 않도록 주소 아래 한 줄로만 남긴다.
  */
-export function PlaceCard({ place, onPress, baseUrl = '' }: PlaceCardProps) {
+export function PlaceCard({ place, onPress, baseUrl = '', api = null }: PlaceCardProps) {
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const photo = primaryPhoto(place.photos);
@@ -69,19 +80,7 @@ export function PlaceCard({ place, onPress, baseUrl = '' }: PlaceCardProps) {
       style={styles.card}
     >
       <View style={[styles.folderBar, { backgroundColor: folderColor }]} accessibilityElementsHidden importantForAccessibility="no" />
-      {photo && baseUrl ? (
-        <AppImage
-          uri={photoUri(baseUrl, photo, { width: PHOTO_LIST_WIDTH })}
-          style={styles.thumb}
-          tintSeed={photo.id ?? place.id}
-          accessibilityLabel={photo.caption || `${place.name} 사진`}
-          fallback={<View style={styles.thumbFill}><Ionicons name={categoryIcon(place.category)} size={22} color={colors.inkFaint} /></View>}
-        />
-      ) : (
-        <View style={[styles.thumb, styles.thumbMark]}>
-          <Ionicons name={categoryIcon(place.category)} size={22} color={colors.inkSoft} />
-        </View>
-      )}
+      <PlaceCardThumb place={place} photo={photo} baseUrl={baseUrl} api={api} styles={styles} />
       <View style={styles.body}>
         <View style={styles.nameRow}>
           <Text style={styles.name} numberOfLines={1}>{place.name}</Text>
@@ -112,6 +111,47 @@ export function PlaceCard({ place, onPress, baseUrl = '' }: PlaceCardProps) {
         </View>
       ) : null}
     </PressableScale>
+  );
+}
+
+/**
+ * 카드 왼쪽 사진 한 칸: 내 사진 → 가게 대표 사진(네이버) → 카테고리 아이콘 순.
+ * 사진이 늦게 와도 카드 높이가 흔들리지 않게 자리(62px)는 늘 같다.
+ */
+function PlaceCardThumb({ place, photo, baseUrl, api, styles }: {
+  place: Place;
+  photo: Pick<PlacePhoto, 'id' | 'url' | 'caption'> | null;
+  baseUrl: string;
+  api?: ApiClient | null;
+  styles: ReturnType<typeof makeStyles>;
+}) {
+  const colors = useThemeColors();
+  const own = photo && baseUrl ? photoUri(baseUrl, photo, { width: PHOTO_LIST_WIDTH }) : null;
+  // 목록은 수십 줄이라 줄마다 요청을 내면 네이버 한도(분당 30회)에 걸린다. **이미 받아 둔 사진만**
+  // 쓰고, 홈이 백그라운드에서 받아 캐시에 담으면(venueWarmup) 그때 다시 그린다.
+  const [venueUri, setVenueUri] = useState<string | null>(() => venuePhotoUri(cachedVenuePhotos(place.id)?.urls[0], baseUrl, 240));
+  useEffect(() => {
+    if (own || !api) return undefined;
+    const sync = () => setVenueUri(venuePhotoUri(cachedVenuePhotos(place.id)?.urls[0], baseUrl, 240));
+    sync();
+    return subscribeVenueInfo(sync);
+  }, [api, baseUrl, own, place.id]);
+  const uri = own ?? venueUri;
+  if (uri) {
+    return (
+      <AppImage
+        uri={uri}
+        style={styles.thumb}
+        tintSeed={photo?.id ?? place.id}
+        accessibilityLabel={photo?.caption || `${place.name} 사진`}
+        fallback={<View style={styles.thumbFill}><Ionicons name={categoryIcon(place.category)} size={22} color={colors.inkFaint} /></View>}
+      />
+    );
+  }
+  return (
+    <View style={[styles.thumb, styles.thumbMark]}>
+      <Ionicons name={categoryIcon(place.category)} size={22} color={colors.inkSoft} />
+    </View>
   );
 }
 

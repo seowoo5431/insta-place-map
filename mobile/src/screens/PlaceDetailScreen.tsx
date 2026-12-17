@@ -59,13 +59,6 @@ const ACTION_BAR_CLEARANCE = 48 + 28 + 16;
 /** 원탭으로 바꿀 수 있는 6종 카테고리(핀맵 보완). */
 const CATEGORIES: Category[] = ['맛집', '카페', '술집', '쇼핑', '숙소', '기타'];
 
-/** 원터치 길찾기 버튼(앱이 없으면 서버가 준 스토어·웹 주소로 넘어간다). */
-const ROUTE_PROVIDERS: { provider: 'naver' | 'kakao' | 'tmap'; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
-  { provider: 'naver', label: '네이버', icon: 'map-outline' },
-  { provider: 'kakao', label: '카카오', icon: 'map' },
-  { provider: 'tmap', label: '티맵', icon: 'navigate' },
-];
-
 const VERDICT_OPTIONS: { value: VisitVerdict; label: string }[] = [
   { value: 'love', label: '또 갈래요' },
   { value: 'ok', label: '괜찮아요' },
@@ -639,25 +632,8 @@ export function PlaceDetailScreen({
           </View>
         ) : null}
 
-        {/* 원터치 길찾기: 지도 앱 세 가지를 나란히 두고 한 번에 연다(없으면 스토어·웹). */}
-        {routeLinks ? (
-          <View style={styles.routeRow} accessibilityLabel="길찾기 앱 고르기">
-            {ROUTE_PROVIDERS.map((item) => {
-              const link = routeLinks[item.provider];
-              if (!link) return null;
-              return (
-                <PressableScale key={item.provider} accessibilityRole="button"
-                  accessibilityLabel={`${item.label}로 길찾기`}
-                  onPress={() => void openRoute(item.provider)}
-                  containerStyle={styles.routeSlot} style={[styles.routeButton, styles.routePrimary]}>
-                  <Ionicons name={item.icon} size={17} color={colors.onPrimary} />
-                  <Text style={[styles.routeText, styles.routePrimaryText]}>{item.label}</Text>
-                </PressableScale>
-              );
-            })}
-          </View>
-        ) : null}
-        {routeLinks ? <Text style={styles.routeHint}>앱이 없으면 스토어나 웹 지도로 열려요.</Text> : null}
+        {/* 2026-12-17: 지도 앱 세 버튼은 하단 고정 바의 `길찾기`(같은 앱 고르기)와 같은 일을 했다.
+            한 화면에 같은 기능을 두 번 두지 않는다 — 고르는 창은 하단 `길찾기` 하나만 연다. */}
 
         <View style={styles.routeRow}>
           {phone ? (
@@ -681,6 +657,8 @@ export function PlaceDetailScreen({
           </PressableScale>
         </View>
 
+        {routeLinks ? <Text style={styles.routeHint}>앱이 없으면 스토어나 웹 지도로 열려요.</Text> : null}
+
         {/* 원본 게시물은 상세 위쪽에 두어 한눈에 다시 열 수 있게 한다. */}
         <PublicPlaceSource url={place.source_url} />
         {place.source_url && showOriginalPost(place.source_url, place.source_platform) ? (
@@ -690,7 +668,7 @@ export function PlaceDetailScreen({
           </View>
         ) : null}
 
-        {readOnly ? null : <Button label="폴더에 담기" icon="folder-outline" variant="secondary" onPress={onOpenPlaceFolders} />}
+        {/* 폴더에 담기는 하단 고정 바의 폴더 버튼 하나뿐이다(2026-12-17 중복 제거). */}
 
         <View style={styles.card}>
           <PhotoMemoField
@@ -787,15 +765,17 @@ export function PlaceDetailScreen({
                 <Text style={styles.ratingHint}>{rating > 0 ? `${rating}점` : '아직 평가 전'}</Text>
               </View>
 
+              {/* 입력칸과 `오늘` 버튼의 **아랫선을 맞춘다**(2026-12-17 IMG_9842: 버튼이 힌트 줄
+                  아래로 붕 떠 있었다). 힌트는 줄 밖으로 빼 같은 줄 높이에 영향을 주지 않게 한다. */}
               <View style={styles.visitDateRow}>
                 <View style={styles.visitDateField}>
                   <Field label="방문 날짜" value={visitDate} onChangeText={setVisitDate}
-                    placeholder="2026-12-05" maxLength={10} editable={!saving && !readOnly}
-                    hint="비워 두면 오늘로 저장해요." />
+                    placeholder="2026-12-05" maxLength={10} editable={!saving && !readOnly} />
                 </View>
                 <Button label="오늘" size="sm" variant="secondary" disabled={saving || readOnly}
                   onPress={() => setVisitDate(todayVisitDate())} />
               </View>
+              <Text style={styles.visitDateHint}>비워 두면 오늘로 저장해요.</Text>
               <PhotoMemoField
                 photos={visitPhotos}
                 baseUrl={api.baseUrl}
@@ -1057,8 +1037,10 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   verdictTextOn: { color: colors.accent, fontWeight: '800' },
   visitDateRow: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.sm },
   visitDateField: { flex: 1 },
+  visitDateHint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', marginTop: -spacing.xs },
   sourceSection: { gap: spacing.xs },
-  routeHint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
+  // 2026-12-17 IMG_9842: 밤 배경에서 거의 안 보이던 안내 줄. 잉크에 한 단계 가까운 색으로 올린다.
+  routeHint: { ...typography.small, fontSize: 12, lineHeight: 17, color: colors.inkSoft, fontWeight: '400' },
   ratingHint: { ...typography.micro, color: colors.inkFaint, marginLeft: 4, fontWeight: '400' },
   statusChip: {
     minHeight: 44,

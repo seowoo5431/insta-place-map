@@ -53,7 +53,7 @@ export function PhotoScrim({ maxOpacity = 0.78, heightRatio = 0.68, style }: {
  * 낮에는 흰색, 밤에는 바탕색으로 아래를 덮어, 그 위에 놓는 **잉크 글자**가 두 테마 모두에서
  * 읽히게 한다. 사진 위에 쓰는 `PhotoScrim`(검정)과 달리 테마를 따른다(2026-12-11 B-1).
  */
-export function CoverWash({ maxOpacity = 0.72, heightRatio = 0.86 }: {
+export function CoverWash({ maxOpacity = 0.5, heightRatio = 0.82 }: {
   maxOpacity?: number;
   heightRatio?: number;
 }) {
@@ -166,8 +166,10 @@ export function PlaceCover({ place, height, overlay, style }: {
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const folder = folderColorValue(place.folder_color);
+  // 2026-12-17 IMG_9841/9842: 사진이 없는 가게는 카드 면이 바탕과 같은 색이라 경계가 사라져
+  // 이름·주소만 허공에 떠 보였다. 한 단계 다른 면(`card`)과 헤어라인으로 카드임을 남긴다.
   return (
-    <View style={[styles.cover, { height, backgroundColor: folder ? withAlpha(folder, 0.15) : colors.surfaceMuted }, style]}>
+    <View style={[styles.cover, { height, backgroundColor: folder ? withAlpha(folder, 0.15) : colors.card }, style]}>
       <View style={styles.coverMark}>
         <Ionicons name={categoryIcon(place.category)} size={46} color={colors.inkFaint} />
       </View>
@@ -227,7 +229,14 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   addressRow: { flexDirection: 'row', alignItems: 'center', gap: 3 },
   address: { ...typography.small, color: 'rgba(255,255,255,0.9)', fontWeight: '500', flexShrink: 1 },
   addressOnWash: { color: colors.inkSoft },
-  cover: { borderRadius: radius.lg, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+  cover: {
+    borderRadius: radius.lg,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.line,
+  },
   coverMark: {
     position: 'absolute',
     left: 0,

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   DEFAULT_THEME_MODE,
+  THEME_MIGRATION_KEY,
   THEME_MODE_OPTIONS,
   THEME_STORAGE_KEY,
   clearThemeMode,
@@ -70,6 +71,25 @@ test('#43 설정은 기기에 저장되고, 읽기·쓰기 실패에도 앱은 �
   };
   assert.deepEqual(await loadThemeMode(broken), { mode: 'light', stored: false });
   assert.equal(await saveThemeMode(broken, 'dark'), false);
+});
+
+test('예전 기본값(자동)이 남아 있으면 기본 화이트로 한 번만 옮긴다', async () => {
+  // 2026-12-07 이전 빌드의 기본값. 폰이 다크면 앱 전체가 검게 떠 기본 화이트가 깨져 보였다.
+  const store = memoryStore({ [THEME_STORAGE_KEY]: 'system' });
+  assert.deepEqual(await loadThemeMode(store), { mode: 'light', stored: true });
+  assert.equal(store.data.get(THEME_STORAGE_KEY), 'light');
+  assert.equal(store.data.get(THEME_MIGRATION_KEY), '1');
+  // 옮긴 뒤에는 다시 되돌리지 않는다.
+  assert.deepEqual(await loadThemeMode(store), { mode: 'light', stored: true });
+});
+
+test('설정에서 직접 고른 자동·어둡게는 그대로 지킨다', async () => {
+  const store = memoryStore();
+  assert.equal(await saveThemeMode(store, 'system'), true);
+  assert.deepEqual(await loadThemeMode(store), { mode: 'system', stored: true });
+
+  const dark = memoryStore({ [THEME_STORAGE_KEY]: 'dark' });
+  assert.deepEqual(await loadThemeMode(dark), { mode: 'dark', stored: true });
 });
 
 test('#43 설정 화면에는 자동·밝게·어둡게 세 가지가 있고, 지금 값을 보여 준다', () => {

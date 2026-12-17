@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ComponentRef } from 'react';
 import { Linking, Platform, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -74,6 +74,23 @@ export function RouteScreen({ api, title, places, onClose }: RouteScreenProps) {
   const [extraLoading, setExtraLoading] = useState(false);
   const [sheetHeight, setSheetHeight] = useState(0);
   const extraRequested = useRef(false);
+  const listRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
+  const stopCount = useRef(0);
+
+  /**
+   * 목록을 위로 되감는다 (2026-12-17 IMG_9838).
+   *
+   * 1번 장소를 빼면 목록이 **보던 스크롤 자리에 그대로** 남아 1번이 화면 위로 숨었다. 그래서
+   * 남은 번호가 `2, 3, 4`처럼 보이고 "번호가 다시 매겨지지 않는다"고 느껴졌다(번호는 원래
+   * 자리 순서 1·2·3 이다). 순서가 바뀌면 목록을 맨 위로 올려 1번부터 보이게 한다.
+   */
+  useEffect(() => {
+    const previous = stopCount.current;
+    stopCount.current = edit.stops.length;
+    if (edit.stops.length < previous) {
+      listRef.current?.scrollTo({ y: 0, animated: true });
+    }
+  }, [edit.stops.length]);
 
   const { legs, totalMeters } = useMemo(() => routeMetrics(edit.stops), [edit.stops]);
 
@@ -223,13 +240,14 @@ export function RouteScreen({ api, title, places, onClose }: RouteScreenProps) {
             <Text style={styles.emptyBody}>아래 ‘가게 추가’로 담으면 바로 순서를 짜 드려요.</Text>
           </View>
         ) : (
-          <ScrollView style={styles.list} contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false}>
+          <ScrollView ref={listRef} style={styles.list} contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false}>
             <RouteTimeline
               stops={edit.stops}
               legs={legs}
               mode={mode}
               activeId={focusedId}
               baseUrl={api.baseUrl}
+              api={api}
               onFocus={(id) => {
                 hapticLight('select');
                 setFocusedId((current) => (current === id ? null : id));

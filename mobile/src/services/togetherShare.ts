@@ -20,9 +20,15 @@ export function isTogetherShareBusy(placeId: string): boolean {
   return inFlight.has(placeId);
 }
 
-/** 공유 시트를 연다. 사용자가 그냥 닫으면 `dismissed`. */
-async function openShareSheet(payload: { title: string; message: string; url: string }): Promise<{ ok: boolean; dismissed?: boolean }> {
-  const result = await Share.share({ title: payload.title, message: payload.message, url: payload.url });
+/**
+ * 공유 시트를 연다. 사용자가 그냥 닫으면 `dismissed`.
+ *
+ * 2026-12-17 실기기: `message` 에 이미 공유 링크가 들어 있는데 `url` 로도 같이 넘겨서,
+ * iOS 카카오톡이 **같은 링크 미리보기 카드를 두 번** 붙였다(IMG_9840). 한 벌만 넘긴다 —
+ * `message` 안의 주소를 카톡이 그대로 미리보기로 만든다.
+ */
+async function openShareSheet(payload: { title: string; message: string }): Promise<{ ok: boolean; dismissed?: boolean }> {
+  const result = await Share.share({ title: payload.title, message: payload.message });
   if (result.action === Share.dismissedAction) return { ok: false, dismissed: true };
   return { ok: true };
 }

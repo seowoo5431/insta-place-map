@@ -92,8 +92,17 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     borderRadius: radius.sm,
     overflow: 'hidden',
   },
+  /**
+   * 입력칸은 **바탕보다 한 단계 가라앉은 면 + 헤어라인 테두리**로 그린다(2026-12-17).
+   * 예전에는 `surface`(흰색) 위에 `surface`(흰색)이라, 흰 시트·흰 카드 안에서는 입력칸이
+   * 아예 보이지 않았다(`폴더 이름` 아래가 빈 자리처럼 보이던 제보 IMG_9843). 밤 팔레트에서도
+   * 같은 역할 이름이 어두운 면·옅은 테두리로 바뀌어 그대로 읽힌다.
+   */
   input: {
-    backgroundColor: colors.surface,
+    minHeight: 48,
+    backgroundColor: colors.surfaceMuted,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.lineStrong,
     borderRadius: radius.md,
     paddingHorizontal: spacing.lg,
     paddingVertical: 14,

@@ -2,6 +2,7 @@ import {  useEffect, useRef, useState, type ComponentRef, useMemo } from 'react'
 import {
   ActivityIndicator,
   Animated,
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -11,6 +12,7 @@ import {
   Text,
   TextInput,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -65,7 +67,25 @@ export interface CustomPinSheetProps {
 export function CustomPinSheet({ visible, api, point, hint, initialName, onClose, onSaved }: CustomPinSheetProps) {
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
-  const { bottom } = useSafeAreaInsets();
+  const { bottom, top } = useSafeAreaInsets();
+  /** 키보드가 올라온 뒤 시트가 쓸 수 있는 최대 높이. 노치·상태바 아래로는 올라가지 않는다. */
+  const { height: windowHeight } = useWindowDimensions();
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+  useEffect(() => {
+    const show = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', (event) =>
+      setKeyboardHeight(Math.max(0, Math.round(event.endCoordinates.height))));
+    const hide = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide', () =>
+      setKeyboardHeight(0));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
+  /**
+   * 시트가 차지할 수 있는 높이. 키보드가 올라오면 그만큼 줄이고, 남는 내용은 시트 안에서
+   * 스크롤한다 — 예전에는 시트가 화면 위로 밀려 첫 입력칸이 상태바 뒤로 잘렸다(IMG_9835).
+   */
+  const sheetMaxHeight = Math.max(320, windowHeight - keyboardHeight - top - spacing.md);
   const { rendered, backdropStyle, sheetStyle, panHandlers } = useSheetAnimation(visible, { onClose });
   const [name, setName] = useState('');
   const [memo, setMemo] = useState('');
@@ -168,7 +188,17 @@ export function CustomPinSheet({ visible, api, point, hint, initialName, onClose
         style={styles.keyboard}
         pointerEvents="box-none"
       >
-        <Animated.View style={[styles.sheet, shadow.floating, { paddingBottom: bottom + spacing.lg }, sheetStyle]}>
+        <Animated.View
+          style={[
+            styles.sheet,
+            shadow.floating,
+            // 2026-12-17 IMG_9835: 키보드가 올라오면 시트가 화면 위로 밀려 첫 입력칸이 상태바·노치
+            // 뒤로 잘렸다. 화면 높이에서 안전 여백을 뺀 만큼만 차지하고, 넘치는 내용은 시트 안에서
+            // 스크롤한다. 위쪽 여백은 노치 아래에서 시작해 제목이 가려지지 않는다.
+            { paddingBottom: bottom + spacing.lg, maxHeight: sheetMaxHeight },
+            sheetStyle,
+          ]}
+        >
           <View style={styles.handle} {...panHandlers} />
           <View style={styles.head}>
             <View style={styles.mark}>
@@ -185,6 +215,12 @@ export function CustomPinSheet({ visible, api, point, hint, initialName, onClose
             </PressableScale>
           </View>
 
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+            style={styles.bodyScroll}
+            contentContainerStyle={styles.body}
+          >
           <TextInput
             ref={inputRef}
             value={name}
@@ -260,6 +296,7 @@ export function CustomPinSheet({ visible, api, point, hint, initialName, onClose
           </ScrollView>
 
           {error ? <Text style={styles.error} accessibilityLiveRegion="polite">{error}</Text> : null}
+          </ScrollView>
 
           <Button
             label={photos.length ? `사진 ${photos.length}장과 함께 저장` : '이 지점에 저장'}
@@ -299,6 +336,9 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   title: { ...typography.heading, color: colors.ink },
   subtitle: { ...typography.micro, color: colors.inkSoft, fontWeight: '400' },
   close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  /** 시트 안에서 스크롤되는 부분(이름·메모·사진). 버튼·힌트는 시트 아래에 고정한다. */
+  bodyScroll: { flexShrink: 1 },
+  body: { gap: spacing.sm, paddingBottom: spacing.xs },
   input: {
     minHeight: 48, borderRadius: radius.md, backgroundColor: colors.surfaceMuted,
     paddingHorizontal: spacing.md, ...typography.body, color: colors.ink,

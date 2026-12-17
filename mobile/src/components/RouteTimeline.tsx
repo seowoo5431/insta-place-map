@@ -2,6 +2,9 @@ import { useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
+import type { ApiClient } from '../api/client';
+import { useVenuePhotos } from '../hooks/useVenuePhotos';
+import { venuePhotoUri } from '../utils/venuePhotoGallery';
 import type { RouteLeg, RoutePlace, RouteTravelMode } from '../utils/routePlanner';
 import { routeLegLabel } from '../utils/routePlanner';
 import { primaryPhoto, photoUri } from '../utils/photos';
@@ -19,6 +22,8 @@ export interface RouteTimelineProps {
   mode: RouteTravelMode;
   activeId: string | null;
   baseUrl: string;
+  /** 가게 사진(네이버 플레이스)을 불러올 클라이언트. 없으면 내 사진만 쓴다. */
+  api?: ApiClient | null;
   onFocus: (id: string) => void;
   onMoveUp: (id: string) => void;
   onMoveDown: (id: string) => void;
@@ -45,6 +50,7 @@ export function RouteTimeline({
   mode,
   activeId,
   baseUrl,
+  api,
   onFocus,
   onMoveUp,
   onMoveDown,
@@ -93,14 +99,8 @@ export function RouteTimeline({
                 containerStyle={styles.bodyContainer}
                 style={styles.body}
               >
-                <View style={styles.thumb}>
-                  {photo ? (
-                    <AppImage uri={photoUri(baseUrl, photo, { width: 120 })} tintSeed={stop.id}
-                      accessibilityLabel={`${stop.name} 사진`} style={styles.thumbImage} />
-                  ) : (
-                    <Ionicons name={categoryIcon(stop.category)} size={20} color={colors.inkFaint} />
-                  )}
-                </View>
+                <RouteThumb stop={stop} photo={photo ? photoUri(baseUrl, photo, { width: 120 }) : null}
+                  baseUrl={baseUrl} api={api} />
                 <View style={styles.texts}>
                   <Text style={styles.name} numberOfLines={1}>{stop.name}</Text>
                   <View style={styles.metaRow}>
@@ -126,6 +126,36 @@ export function RouteTimeline({
           </View>
         );
       })}
+    </View>
+  );
+}
+
+/**
+ * 동선 카드 왼쪽 썸네일.
+ *
+ * 2026-12-17 실기기: 동선 목록이 전부 기본 아이콘(포크·컵)만 보였다. 동선에 담기는 목록 응답에는
+ * 내가 올린 사진만 들어 있어서, 대부분 가게는 늘 사진이 비었다. 상세 화면과 **같은 경로**
+ * (`useVenuePhotos`: 캐시 → `/venue-bundles`)로 가게 대표 사진을 받아 그린다.
+ */
+function RouteThumb({ stop, photo, baseUrl, api }: {
+  stop: RoutePlace;
+  photo: string | null;
+  baseUrl: string;
+  api?: ApiClient | null;
+}) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
+  const venue = useVenuePhotos(api ?? null, photo ? null : stop.id);
+  const venueUri = photo ? null : venuePhotoUri(venue.urls[0], baseUrl, THUMB);
+  const uri = photo ?? venueUri;
+  return (
+    <View style={styles.thumb}>
+      {uri ? (
+        <AppImage uri={uri} tintSeed={stop.id}
+          accessibilityLabel={`${stop.name} 사진`} style={styles.thumbImage} />
+      ) : (
+        <Ionicons name={categoryIcon(stop.category)} size={20} color={colors.inkFaint} />
+      )}
     </View>
   );
 }

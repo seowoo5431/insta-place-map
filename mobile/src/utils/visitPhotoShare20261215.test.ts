@@ -201,7 +201,7 @@ test('동네가 없으면 이름만, 이름도 없으면 서버 이름을 쓴다
 // 4) '같이 가자' 흐름: 링크 → 공유 창
 // --------------------------------------------------------------------------- //
 test('링크를 받아 곧바로 공유 창을 연다(중간 시트 없음)', async () => {
-  const sheets: { title: string; message: string; url: string }[] = [];
+  const sheets: { title: string; message: string }[] = [];
   const result = await runTogetherShare(
     { id: 'p1', name: '레시피제과', region: '대전 동구' },
     {
@@ -210,10 +210,10 @@ test('링크를 받아 곧바로 공유 창을 연다(중간 시트 없음)', as
     },
   );
   assert.deepEqual(result, { status: 'shared' });
+  // url 은 넘기지 않는다 — message 안의 주소가 곧 링크다(2026-12-17 카톡 중복 카드 수정).
   assert.deepEqual(sheets, [{
     title: '레시피제과 같이 가자',
     message: `${TOGETHER_SHARE_HEAD}\n레시피제과 · 대전 동구\nhttps://pinmap.app/s/abc234`,
-    url: 'https://pinmap.app/s/abc234',
   }]);
 });
 
@@ -300,6 +300,8 @@ test("'같이 가자'는 카드·상세 모두 1탭 공유로 연결된다", () 
 
   const service = read('services/togetherShare.ts');
   assert.match(service, /api\.sharePlace\(place\.id\)/);
-  assert.match(service, /Share\.share\(\{ title: payload\.title, message: payload\.message, url: payload\.url \}\)/);
+  // 같은 링크를 `message` 와 `url` 양쪽으로 보내면 카톡이 미리보기 카드를 두 장 붙인다.
+  assert.match(service, /Share\.share\(\{ title: payload\.title, message: payload\.message \}\)/);
+  assert.equal(service.includes('url: payload.url'), false);
   assert.match(service, /inFlight/);
 });

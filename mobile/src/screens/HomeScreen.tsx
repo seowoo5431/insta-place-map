@@ -2257,7 +2257,7 @@ function HomeScreenView({
               <Text style={styles.footerNote}>좌표가 없는 {unpinned.length}곳은 목록에만 보여요.</Text>
             ) : undefined}
             renderItem={({ item: place }) => (
-              <PlaceCard place={place} baseUrl={api.baseUrl} onPress={() => openSavedPreview(place)} />
+              <PlaceCard place={place} baseUrl={api.baseUrl} api={api} onPress={() => openSavedPreview(place)} />
             )}
           />
         ) : (

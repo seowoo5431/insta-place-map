@@ -120,9 +120,9 @@ export function ShareMapScreen({ api, meta, onClose, onOpenCollection, onChanged
 
   const shareLink = useCallback(async (collection: SharedCollectionSummary) => {
     try {
+      // `url` 은 넘기지 않는다 — message 안의 주소로 카톡이 미리보기 카드를 한 장만 만든다.
       await Share.share({
         message: `${collection.title} · ${collection.place_count}곳\n${collection.share_url}\n\n땅콩에서 통째로 내 지도에 담을 수 있어요 🥜`,
-        url: collection.share_url,
         title: collection.title,
       });
     } catch (err) {

@@ -278,7 +278,10 @@ function RouteBadgeInner({
       anchor={{ x: 0.5, y: 0.5 }}
       zIndex={active ? 12 : 6}
       image={badge}
-      caption={{ text: stop.name, align: 'Bottom', color: colors.ink, haloColor: colors.surface, textSize: 11, requestedWidth: 110, offset: 2 }}
+      caption={{ text: stop.name, align: 'Bottom', color: colors.ink, haloColor: colors.surface, textSize: 11, requestedWidth: 96, offset: 2 }}
+      // 2026-12-17 IMG_9837: 가까운 핀들의 이름표가 겹쳐 읽히지 않았다. SDK 가 겹치는 이름표를
+      // 숨기게 하고(선택한 핀은 늘 보인다), 폭도 조금 줄여 겹칠 자리를 덜 만든다.
+      isHideCollidedCaptions={!active}
       onTap={() => onPress(stop.id)}
     />
   );
@@ -361,6 +364,13 @@ export function PlaceMap<T extends MapPinPlace>({
     latitudeDelta: SEOUL.latitudeDelta,
     longitudeDelta: SEOUL.longitudeDelta,
   });
+
+  /**
+   * 지금 지도의 줌 단계(SDK 값). 우리가 그리는 `+`/`-` 버튼이 이 값에서 한 단계씩 움직인다.
+   * 2026-12-17 IMG_9837: SDK 기본 버튼은 밤 테마에서 흰 네모로 떠 화면만 튀었다(테마를 못 따라감).
+   * 그래서 SDK 버튼을 끄고 앱 팔레트로 그린다.
+   */
+  const [zoomLevel, setZoomLevel] = useState<number | null>(null);
 
   /**
    * 핀치 줌·드래그 중에도 클러스터·핀 단계가 따라오게 뷰포트를 조금씩 갱신한다.
@@ -491,6 +501,22 @@ export function PlaceMap<T extends MapPinPlace>({
     );
     if (fit) map.animateRegionTo({ ...naverBounds(fit), duration: 0 });
   }, [mapReady, routeFitKey, routeStops]);
+
+  /** 줌 한 단계. 지도 SDK 줌 범위(6~21)를 지킨다. */
+  const zoomBy = useCallback((delta: number) => {
+    const map = mapRef.current;
+    if (!map) return;
+    const current = zoomLevel ?? 14;
+    const next = Math.min(21, Math.max(6, current + delta));
+    if (next === current) return;
+    setZoomLevel(next);
+    map.animateCameraTo({
+      latitude: viewport.latitude,
+      longitude: viewport.longitude,
+      zoom: next,
+      duration: duration(180),
+    });
+  }, [duration, viewport.latitude, viewport.longitude, zoomLevel]);
 
   const fitAll = useCallback(() => {
     if (!mapRef.current) return;
@@ -689,7 +715,7 @@ export function PlaceMap<T extends MapPinPlace>({
         mapPadding={{ bottom: bottomInset ?? 0 }}
         onInitialized={() => setMapReady(true)}
         isShowCompass={false}
-        isShowZoomControls={showZoomControls}
+        isShowZoomControls={false}
         // 앱의 '내 위치' 버튼 하나로만 위치를 다룬다(네이버 SDK 버튼과 겹치지 않게).
         isShowLocationButton={false}
         isTiltGesturesEnabled={false}
@@ -703,6 +729,7 @@ export function PlaceMap<T extends MapPinPlace>({
           stopLivePush();
           livePushAt.current = Date.now();
           movedAt.current = true;
+          if (typeof camera.zoom === 'number') setZoomLevel(camera.zoom);
           onRememberCamera?.(camera);
           const next = viewportFromRegion(region);
           if (next) {
@@ -798,6 +825,33 @@ export function PlaceMap<T extends MapPinPlace>({
       {/* 첫 로딩(#40): 지도가 준비되기 전 흰 화면 대신 지도 스켈레톤. */}
       <MapSkeleton visible={!mapReady} />
 
+      {showZoomControls ? (
+        <View
+          style={[styles.zoomControls, { bottom: controlsBottom + (showMapControls ? 156 : 0), backgroundColor: colors.surface, borderColor: colors.lineStrong }]}
+          pointerEvents="box-none"
+        >
+          <PressableScale
+            accessibilityRole="button"
+            accessibilityLabel="지도 확대"
+            hitSlop={6}
+            onPress={() => zoomBy(1)}
+            style={styles.zoomButton}
+          >
+            <Ionicons name="add" size={20} color={colors.ink} />
+          </PressableScale>
+          <View style={[styles.zoomDivider, { backgroundColor: colors.line }]} />
+          <PressableScale
+            accessibilityRole="button"
+            accessibilityLabel="지도 축소"
+            hitSlop={6}
+            onPress={() => zoomBy(-1)}
+            style={styles.zoomButton}
+          >
+            <Ionicons name="remove" size={20} color={colors.ink} />
+          </PressableScale>
+        </View>
+      ) : null}
+
       {showMapControls ? <View style={[styles.controls, { bottom: controlsBottom }]} pointerEvents="box-none">
         {notice ? (
           <View style={[styles.notice, { backgroundColor: colors.surface }]}>
@@ -854,6 +908,19 @@ const styles = StyleSheet.create({
   // zIndex: 네이버 지도는 네이티브 뷰라, 같은 부모의 뒤 형제가 지도 위에 오지 못하는 기기가 있다.
   // 도구 버튼은 언제나 지도 위에 있어야 하므로 합성 레이어 순서를 숫자로 고정한다(2026-12-15).
   controls: { position: 'absolute', right: spacing.screen, alignItems: 'flex-end', gap: spacing.sm, zIndex: 3 },
+  /** 테마를 따르는 `+`/`-` 한 묶음(밤에는 어두운 면 + 옅은 테두리). */
+  zoomControls: {
+    position: 'absolute',
+    right: spacing.screen,
+    zIndex: 3,
+    width: 44,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    overflow: 'hidden',
+    ...shadow.card,
+  },
+  zoomButton: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  zoomDivider: { height: StyleSheet.hairlineWidth, marginHorizontal: 8 },
   control: {
     width: 42,
     height: 42,

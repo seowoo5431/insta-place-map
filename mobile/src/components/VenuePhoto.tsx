@@ -17,6 +17,7 @@ import { PLACE_GALLERY_LIMIT } from '../utils/placeGallery';
 import {
   VENUE_PHOTO_FRAME_WIDTH,
   venueGalleryUris,
+  venuePhotoUri,
   venueViewerPhotos,
 } from '../utils/venuePhotoGallery';
 
@@ -98,9 +99,11 @@ export function VenuePhoto({ api, placeId, symbol, place, fallback, height, over
       }));
     void request.then((found) => {
       if (controller.signal.aborted) return;
-      if (found?.path && /^\/venue-photos\/[A-Za-z0-9_-]{1,300}$/.test(found.path)) {
-        setPhoto({ key, uri: `${api.baseUrl}${found.path}`, attribution: found.attribution });
-      } else unavailable();
+      // 서명 경로(`/venue-photos/{token}`)와 **원본 게시물 썸네일(https://…)** 둘 다 받는다.
+      // 2026-12-17: 네이버에서 찾지 못한 가게는 서버가 원본 게시물 사진 주소를 그대로 준다.
+      const uri = venuePhotoUri(found?.path, api.baseUrl, IMAGE_WIDTH);
+      if (uri) setPhoto({ key, uri, attribution: found?.attribution ?? null });
+      else unavailable();
     }).catch(() => { if (!controller.signal.aborted) unavailable(); }).finally(() => clearTimeout(timer));
     return () => { clearTimeout(timer); controller.abort(); };
   }, [api, gallery, key, placeId]);

@@ -126,7 +126,8 @@ export function SharePlaceSheet({
     if (!share) return;
     setBusy(true);
     try {
-      await Share.share({ message: `${share.name}\n땅콩에서 저장한 곳이에요.\n${share.share_url}`, url: share.share_url, title: share.name });
+      // `url` 은 넘기지 않는다 — message 안의 주소로 카톡이 미리보기 카드를 한 장만 만든다.
+      await Share.share({ message: `${share.name}\n땅콩에서 저장한 곳이에요.\n${share.share_url}`, title: share.name });
     } catch (err) {
       onToast?.(toUserMessage(err), 'error');
     } finally {

@@ -26,11 +26,15 @@ export interface TogetherShareLink {
   region?: string | null;
 }
 
-/** 공유 시트에 넘기는 한 벌. */
+/**
+ * 공유 시트에 넘기는 한 벌.
+ *
+ * `url` 은 두지 않는다 — `message` 마지막 줄이 곧 그 링크다. 둘 다 넘기면 iOS 카카오톡이
+ * 같은 미리보기 카드를 두 번 붙인다(2026-12-17 IMG_9840).
+ */
 export interface TogetherSharePayload {
   title: string;
   message: string;
-  url: string;
 }
 
 /**
@@ -95,7 +99,6 @@ export async function runTogetherShare(
     const opened = await deps.openSheet({
       title: togetherShareTitle(place),
       message: togetherShareMessage(place, link),
-      url: link.share_url,
     });
     if (opened.ok) return { status: 'shared' };
     return opened.dismissed ? { status: 'dismissed' } : { status: 'failed', message: SHEET_FAILURE };
