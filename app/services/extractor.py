@@ -3799,12 +3799,205 @@ def _looks_like_multi_place(text: str) -> bool:
 
     머리글만으로는 단정하지 않고, 동네를 두 곳 이상 말하거나 `상호 (동네)` 줄이
     두 개 이상일 때만 여러 곳으로 본다(7차 추출 보완 5).
+
+    11차 B(2026-12-18): 실측 #2(`대전 맛집 5개 소개합니다` + `1.토미야 … 5.버거베이트`)처럼
+    `N개` 머리글에 번호 목록(`1.이름`, 띄어쓰기 없음)이 붙은 글과, `🐓 상호` 줄 아래
+    `📍 주소` 줄이 이어지는 여행·모음 글(#14)을 놓쳐 1곳만 뽑고 다중 경고조차 없었다.
+    번호 목록·`N곳/N개` 머리글·이모지+주소 줄·동네 두 곳 이상을 함께 본다.
     """
-    if not text or not _MULTI_PLACE_HEADLINE.search(text):
+    if not text:
         return False
-    districts = {name for name, _pos in geocode.find_districts(text)}
+    if len(_emoji_address_place_names(text)) >= 2:
+        return True
+    numbered = _numbered_place_lines(text)
+    areas = _distinct_area_names(text)
     store_lines = sum(1 for line in text.splitlines() if _STORE_LINE_WITH_DISTRICT.search(line.strip()))
-    return len(districts) >= 2 or store_lines >= 2
+    count_phrase = _multi_place_count_phrase(text)
+    if len(numbered) >= 2 and (len(areas) >= 2 or count_phrase >= 2 or store_lines >= 2):
+        return True
+    if (_MULTI_PLACE_HEADLINE.search(text) or count_phrase >= 2) and (len(areas) >= 2 or store_lines >= 2):
+        return True
+    return False
+
+
+# `대전 맛집 5개 소개합니다`·`제주 맛집 9곳` 같은 머리글의 개수. 금액(`5,000원`)은 빼려고
+# 뒤에 `원`이 붙는 경우를 걸러 낸다.
+_MULTI_PLACE_COUNT = re.compile(r"(\d{1,2})\s*(?:곳|군데|개)(?!\s*(?:원|당|\s*[0-9,]+\s*원))")
+# `1.토미야`·`2) 피제리아`·`① 숯골원냉면`처럼 번호로 시작하는 짧은 상호 줄.
+_NUMBERED_PLACE_LINE = re.compile(r"^\s*(?:\d{1,2}\s*[.)]|[①-⑳❶-❿➀-➓])\s*(\S.{0,39})$")
+# 목록의 상호 줄 아래 주소 줄에 오는 표지(핀·태그·불릿).
+_ADDRESS_LINE_MARKER = re.compile(
+    rf"^\s*(?:[{PIN_MARKER_SYMBOLS}🏷▪▫•·▶►➤]|[-–—]\s*)\s*"
+)
+_NUMBERED_NOISE = ("준비물", "재료", "만드는", "방법", "주차", "예약", "영업", "가격", "할인", "이벤트")
+
+
+def _numbered_place_lines(text: str) -> list[str]:
+    """`1.상호` 번호 목록에서 상호처럼 짧은 줄만 고른다(문장·가격·안내 줄은 뺀다)."""
+    names: list[str] = []
+    for raw in (text or "").splitlines():
+        line = _squash(raw)
+        match = _NUMBERED_PLACE_LINE.match(line)
+        if not match:
+            continue
+        body = _clean_emoji(match.group(1)).strip(" -·/,;")
+        if not (2 <= len(body) <= 24):
+            continue
+        if _looks_like_sentence(body) or _address_from(body):
+            continue
+        if re.search(r"\d[\d,]*\s*원", body) or len(body.split()) > 4:
+            continue
+        if body in NAME_JUNK_WHOLE or any(word in body for word in _NUMBERED_NOISE):
+            continue
+        if body not in names:
+            names.append(body)
+    return names
+
+
+def _emoji_address_place_names(text: str) -> list[str]:
+    """`🐓 상호` 다음 줄 `📍 주소`가 이어지는 목록에서 상호만 고른다(#14).
+
+    마지막 `📸 최자로드` 뒤에는 주소가 없어(`-`) 자동으로 빠진다.
+    """
+    lines = [
+        re.sub(r"^\d{1,2}:\d{2}(?::\d{2})?\s*", "", _squash(raw))
+        for raw in (text or "").splitlines()
+    ]
+    lines = [line for line in lines if line]
+    names: list[str] = []
+    for index in range(len(lines) - 1):
+        name_line, next_line = lines[index], lines[index + 1]
+        if not _ADDRESS_LINE_MARKER.match(next_line):
+            continue
+        address_body = _ADDRESS_LINE_MARKER.sub("", next_line)
+        if not _address_from(address_body):
+            continue
+        candidate = _clean_emoji(name_line).strip(" -·/,;")
+        if not (2 <= len(candidate) <= 24) or _looks_like_sentence(candidate) or _address_from(candidate):
+            continue
+        if candidate.startswith("#") or candidate in NAME_JUNK_WHOLE:
+            continue
+        if candidate not in names:
+            names.append(candidate)
+    return names
+
+
+def _distinct_area_names(text: str) -> set[str]:
+    """본문에 나온 동네·법정동 이름 집합(상권 사전 + 전국 법정동)."""
+    areas = {name for name, _pos in geocode.find_districts(text or "")}
+    for token in re.findall(r"[가-힣]{2,6}(?:동|읍|면)", text or ""):
+        if token in area_lexicon.LEGAL_DONGS or token in geocode.DISTRICTS:
+            areas.add(token)
+    return areas
+
+
+def _multi_place_count_phrase(text: str) -> int:
+    counts = [int(match.group(1)) for match in _MULTI_PLACE_COUNT.finditer(text or "")]
+    counts = [count for count in counts if 2 <= count <= 30]
+    return max(counts) if counts else 0
+
+
+def _multi_place_names(text: str) -> list[str]:
+    """여러 곳 글에서 상호 후보를 글 순서대로 모은다(이모지+주소 목록 → 번호 목록)."""
+    names: list[str] = []
+    for candidate in [*_emoji_address_place_names(text), *_numbered_place_lines(text)]:
+        if candidate and candidate not in names:
+            names.append(candidate)
+    return names
+
+
+# --- 비장소 게시물 가드 (11차 A, 2026-12-18) ---
+# 실측 #8(에그타르트 만드는 과정): 캡션에 `빵만드는 영상`이 있고 주소가 없는데도
+# 해시태그 `#몽스베이커리 #분당맛집`으로 이름·지역·exact 좌표가 만들어져, 확인 없이 저장하면
+# 가장 위험한 오인(장소 아닌데 장소로 저장)이 될 수 있었다. 레시피·제작 과정·제품 홍보
+# 신호가 있고 명시 주소·지도 매칭이 없으면 해시태그만으로 확정하지 않는다.
+_RECIPE_PROCESS_SIGNAL = re.compile(
+    r"레시피|빵\s*만드는|만드는\s*(?:법|과정|영상|방법)|만들기\s*(?:과정|영상)?|만드는\s*중|"
+    r"홈\s*베이킹|베이킹\s*(?:영상|과정|레시피|클래스)|반죽\s*(?:과정|영상)?|재료\s*(?:준비|소개|목록)|"
+    r"오븐에?\s*굽|굽는\s*(?:법|과정|영상)|제조\s*(?:과정|영상|법)|조리\s*(?:과정|법|영상)|"
+    r"how\s*to\s*make|\brecipe\b|\bno[- ]?bake|\bbaking\b",
+    re.I,
+)
+_PRODUCT_PROMO_SIGNAL = re.compile(
+    r"신제품|신상\s*(?:출시|품목)|제품\s*(?:소개|홍보|출시)|출시\s*(?:기념|예정)|한정\s*판매|"
+    r"판매\s*(?:시작|개시)|구매\s*(?:처|문의)|택배\s*(?:발송|주문)|협찬|광고|제공\s*받|"
+    r"증정|할인\s*(?:코드|쿠폰)|쿠폰\s*코드|프로모션\s*코드|\bpromo\s*code\b",
+    re.I,
+)
+NON_PLACE_WARNING = "레시피·제품 소개 게시물이에요. 가게로 저장할 곳인지 확인해 주세요."
+
+
+def _non_place_signal(text: str | None) -> str | None:
+    """레시피·제작 과정(`recipe`)이나 제품 홍보(`promo`) 신호. 없으면 None.
+
+    레시피 신호는 해시태그를 뗀 본문에서만 본다("#불닭볶음면레시피" 같은 메뉴 태그가
+    정상 식당 게시물을 레시피 글로 오인하지 않게).
+    """
+    value = text or ""
+    if not value:
+        return None
+    caption = HASHTAG_PATTERN.sub(" ", value)
+    if _RECIPE_PROCESS_SIGNAL.search(caption):
+        return "recipe"
+    if _PRODUCT_PROMO_SIGNAL.search(value):
+        return "promo"
+    return None
+
+
+def _address_region_compatible(
+    guess: str | None,
+    address: str | None,
+    address_region: str | None,
+    *,
+    lat: float | None = None,
+    lng: float | None = None,
+) -> bool:
+    """캡션·해시태그의 지역 추정이 검증된 주소의 행정구역과 충돌하는가(11차 C).
+
+    시·도 이름(`대전`)이 주소 안에 있거나, `중리동`·`봉명동` 같은 법정동이거나,
+    같은 구·동이면 충돌이 아니다. 상권 사전의 동네 이름(`성수동`·`광안리`)은 좌표로
+    확인한다 — 검증된 좌표에서 15km 안이면 같은 동네이고(광안리 ↔ 부산 수영구),
+    멀면 충돌이다(성수동 ↔ 대전 대덕구). 그 밖에 서로 다른 동네를 가리키면 충돌로 본다.
+    """
+    if not guess:
+        return True
+    value = normalize_region(guess) or guess
+    if not address_region:
+        return True
+    if value == address_region:
+        return True
+    body = address or ""
+    if value in body:
+        return True
+    if value in area_lexicon.LEGAL_DONGS:
+        return True
+    guess_core = re.sub(r"(?:동|읍|면|가)$", "", value)
+    region_core = re.sub(r"(?:구|시|군|동|읍|면)$", "", address_region)
+    if guess_core == region_core:
+        return True
+    if value in geocode.DISTRICTS:
+        if lat is not None and lng is not None:
+            center = geocode.district_coords(value)
+            if center and _distance_km(lat, lng, center[0], center[1]) <= 15.0:
+                return True
+            if center:
+                return False
+        # 좌표가 없어 거리를 확인하지 못하면(오프라인 등) 충돌로 단정하지 않는다 — 주소 라벨을 쓴다.
+        return True
+    if re.search(r"(?:구|시|군)$", value):
+        # 구·시급 행정구역이 주소와 다르면 충돌이다.
+        return False
+    # 사전에 없는 동네 별칭은 충돌로 단정하지 않는다.
+    return True
+
+
+def _specific_neighborhood(value: str | None) -> bool:
+    """시·도보다 좁은 동네 라벨 후보인가(`연남동`·`성수동`). `대전`·`제주시`는 아니다."""
+    if not value or _broad_region(value):
+        return False
+    if value in area_lexicon.LEGAL_DONGS:
+        return True
+    return bool(re.search(r"(?:동|읍|면|가)$", value)) and value in geocode.DISTRICTS
 
 
 def _category_from(text: str) -> tuple[str, float]:
@@ -4501,6 +4694,19 @@ def extract_place(
     if not region and resolved and resolved.get("address"):
         region = geocode.region_from_address(str(resolved.get("address")))
     region = normalize_region(region) if region else None
+    # 11차 C: 캡션·해시태그가 추정한 지역(이름 안의 브랜드 낱말은 뺀다). 나중에 검증된 주소의
+    # 행정구역과 충돌하면 이 라벨을 숨긴다.
+    caption_region_guesses: list[str] = []
+    for guess in (
+        region_hint,
+        _region_from_text(body),
+        _region_from_label(raw_text),
+        *(hashtag_hints.get("regions") or []),
+        (json_ld or {}).get("region"),
+    ):
+        normalized = normalize_region(guess) if guess else None
+        if normalized and normalized not in caption_region_guesses:
+            caption_region_guesses.append(normalized)
 
     # --- 주소 ---
     address = address_hint or _address_from(body)
@@ -4859,6 +5065,33 @@ def extract_place(
                 or provider_place_id
             )
 
+    # --- 지역 라벨은 검증된 주소의 행정구역에서 파생한다 (11차 C) ---
+    # 실측 #6(`왕가장충동왕족발`, 주소 대전 대덕구)은 상호 안의 `장충동`이, #9(`광주서울곱창 대전봉명점`,
+    # 주소 대전 유성구)은 AI가 고른 `명동`이 라벨을 덮어 썼다. 주소가 있으면 그 주소의 구·시를 쓰고,
+    # 캡션·해시태그 추정과 충돌하면 라벨을 숨긴다(라벨 오류 0건).
+    region_hidden = False
+    if address:
+        address_region = normalize_region(geocode.region_from_address(address))
+        if address_region:
+            conflict = any(
+                not _address_region_compatible(guess, address, address_region, lat=lat, lng=lng)
+                for guess in caption_region_guesses
+            )
+            if conflict:
+                region = None
+                region_hidden = True
+            else:
+                # 주소의 구·시가 기본 라벨이다. 캡션이·해시태그가 추정한 동네가 충돌하지 않고
+                # 더 구체적인 법정동이면(연남동 vs 마포구) 그 동네를 유지한다.
+                specific = next(
+                    (
+                        guess for guess in caption_region_guesses
+                        if _specific_neighborhood(guess) and guess != address_region
+                    ),
+                    None,
+                )
+                region = specific or address_region
+
     # 영문으로만 적힌 이름은 캡션의 한글 표기로 바꾼다(`mijo`→`미조`, `CAP`→`캡`).
     if platform == "instagram" and name and name != "이름 미확인":
         alias = _korean_alias(name, place_text)
@@ -4882,7 +5115,26 @@ def extract_place(
         if "지번" not in line and (value := _address_from(line))
     }
     multiple_addresses = len(cited_addresses) > 1
-    multiple_places = multiple_addresses or _looks_like_multi_place(place_text) or _multiple_marker_places(place_text)
+    multiple_names = _multi_place_names(place_text)
+    multiple_places = (
+        multiple_addresses
+        or _looks_like_multi_place(place_text)
+        or _multiple_marker_places(place_text)
+    )
+    # 게시물이 말하는 장소 수(번호 목록·이모지+주소 목록·N곳/N개 머리글·주소 목록 중 가장 큰 값).
+    multiple_place_count = 0
+    if multiple_places:
+        multiple_place_count = max(
+            multiple_place_count,
+            len(cited_addresses),
+            len(multiple_names),
+            _multi_place_count_phrase(place_text),
+        )
+        if multiple_places and not multiple_place_count:
+            multiple_place_count = max(2, 1 + sum(
+                1 for item in _collect_name_candidates(body, place_text, hashtag_hints, (hint_name, hint_region, hint_source))
+                if not _same_place_name(item["name"], name, region)
+            ))
     if multiple_places and accuracy == "exact":
         # 핃 하나가 여러 장소를 가리킬 수 없으니 대표 좌표를 '정확'으로 보여 주지 않는다.
         accuracy = "approx"
@@ -4938,10 +5190,33 @@ def extract_place(
                 location_review_reason = location_review_reason or "overseas_signal"
                 warnings.append(overseas.OVERSEAS_COORD_WARNING)
 
+    # --- 비장소 게시물 가드 (11차 A) ---
+    # 레시피·제작 과정·제품 홍보 글인데 명시 주소·지도 매칭이 없으면 해시태그만으로
+    # 확정 상호명·exact 좌표를 만들지 않는다(실측 #8 `몽스 에그타르트`).
+    non_place_guard = False
+    non_place_signal: str | None = None
+    non_place_kind = _non_place_signal(place_text) if not address else None
+    map_corroborated = bool(
+        (ai_matched and (ai_matched.get("road_address") or ai_matched.get("address")))
+        or (resolved and (resolved.get("road_address") or resolved.get("address") or resolved.get("lat") is not None))
+        or (json_ld and json_ld.get("address"))
+    )
+    if non_place_kind and not address and not map_corroborated and name != "이름 미확인":
+        non_place_guard = True
+        non_place_signal = non_place_kind
+        if coord_source == "geocode" or accuracy == "exact":
+            lat, lng, accuracy = None, None, None
+            coord_source = "non_place_blocked"
+        provider_place_id = None
+        location_review_reason = location_review_reason or "non_place_content"
+
     # --- 신뢰도 ---
     # AI·지도 검색이 이름을 바꿨을 수 있으니 근거 세기를 다시 계산한다(바뀌지 않았다면
     # 의심 후보 0.5가 그대로 남아 검토 플래그가 붙는다).
     name_conf, weak_name = _name_strength(name, name_source, place_text)
+    if non_place_guard:
+        # 해시태그·AI만으로 만든 이름을 확정으로 보여 주지 않는다.
+        name_conf = min(name_conf, 0.5)
     name_conf, confidence = _confidence_score(
         name_source=name_source,
         region=region,
@@ -4959,6 +5234,7 @@ def extract_place(
     if (
         name_conf < 0.6
         or name_conflict
+        or non_place_guard
         or (
             name_source == "address_search"
             and address_candidates
@@ -4966,7 +5242,7 @@ def extract_place(
         )
     ):
         needs_review.append("name")
-    if not region:
+    if not region and not region_hidden:
         needs_review.append("region")
     if not address or multiple_addresses:
         needs_review.append("address")
@@ -4989,10 +5265,17 @@ def extract_place(
 
     if name_conf < 0.6:
         warnings.append("가게명을 확신하기 어려워요. 초안을 확인하고 고쳐 주세요.")
-    if not region:
+    if not region and not region_hidden:
         warnings.append("지역을 찾지 못했어요. 동네를 직접 골라 주세요.")
     if multiple_places:
-        warnings.append("여러 곳이 담긴 글이에요. 한 곳씩 저장하거나 ‘여러 곳 담기’로 나눠 담아 주세요.")
+        if multiple_place_count > 1:
+            warnings.append(
+                f"여러 곳({multiple_place_count}곳)이 담긴 글이에요. 한 곳씩 저장하거나 ‘여러 곳 담기’로 나눠 담아 주세요."
+            )
+        else:
+            warnings.append("여러 곳이 담긴 글이에요. 한 곳씩 저장하거나 ‘여러 곳 담기’로 나눠 담아 주세요.")
+    if non_place_guard:
+        warnings.append(NON_PLACE_WARNING)
     # 부분 성공(로그인 벽·본문 차단)이면 캡션 붙여넣기를 한 번 더 권한다.
     if (
         not seek_text
@@ -5002,30 +5285,54 @@ def extract_place(
         warnings.append("캡션(본문)도 같이 붙여넣으면 더 정확해요.")
 
     # --- 다른 후보: 모호할 때만 상위 후보를 함께 내린다 ---
+    # 11차 B: 여러 곳 글은 후보 3개 제한을 풀어 목록 전체(최대 12곳)를 체크리스트로 내린다.
+    candidate_limit = 12 if multiple_places else 3
     all_candidates = _collect_name_candidates(
         body, place_text, hashtag_hints, (hint_name, hint_region, hint_source)
     )
-    candidates = [
-        {
-            "name": item["name"],
-            "region": item.get("region"),
-            "source": item["source"],
-            "confidence": item["confidence"],
-        }
-        for item in all_candidates
-        if not _same_place_name(item["name"], name, region)
-    ][:3]
+    candidates: list[dict[str, Any]] = []
+    if multiple_places and multiple_names:
+        # 번호·이모지+주소 목록에서 읽은 상호를 먼저 내린다(해시태그 단어 같은 잡음 제외).
+        for multi_name in multiple_names:
+            if not multi_name or _same_place_name(multi_name, name, region):
+                continue
+            if any(_same_place_name(multi_name, row["name"], row.get("region")) for row in candidates):
+                continue
+            candidates.append({
+                "name": multi_name,
+                "region": None,
+                "source": "multi",
+                "confidence": 0.7,
+            })
+            if len(candidates) >= candidate_limit:
+                break
+    else:
+        candidates = [
+            {
+                "name": item["name"],
+                "region": item.get("region"),
+                "source": item["source"],
+                "confidence": item["confidence"],
+            }
+            for item in all_candidates
+            if not _same_place_name(item["name"], name, region)
+        ][:candidate_limit]
     # 같은 주소에서 찾은 다른 상호도 고를 수 있게 후보로 올린다(주소로 이름을 찾은 경우).
     for item in address_candidates:
         extra = str(item.get("name") or "").strip()
-        if extra and not _same_place_name(extra, name, region) and all(extra != row["name"] for row in candidates):
+        if (
+            extra
+            and len(candidates) < candidate_limit
+            and not _same_place_name(extra, name, region)
+            and all(extra != row["name"] for row in candidates)
+        ):
             candidates.append({
                 "name": extra,
                 "region": item.get("region") or region,
                 "source": "address",
                 "confidence": 0.6,
             })
-    candidates = candidates[:3]
+    candidates = candidates[:candidate_limit]
 
     source_photo_url = None
     if is_public_post_reference(source_url, platform):
@@ -5092,8 +5399,10 @@ def extract_place(
             "ai_model": ai_model,
             **({"overseas_signal": overseas_signal} if overseas_signal else {}),
             **({"overseas_city_hint": overseas_city_hint} if overseas_city_hint else {}),
+            **({"non_place_guard": True, "non_place_signal": non_place_signal} if non_place_guard else {}),
+            **({"region_label_hidden": True} if region_hidden else {}),
             "ai_matched_place": bool(ai_matched),
-            "auto_save_match": bool(
+            "auto_save_match": False if (non_place_guard or multiple_places) else bool(
                 ai_verified if ai_matched else (
                     resolved and resolved.get("precision") == "exact" and reference.get("canonical_place_key")
                     and reference["canonical_place_key"] == place_reference(str(resolved.get("place_url") or "")).get("canonical_place_key")
@@ -5105,6 +5414,7 @@ def extract_place(
             "category_detail": category_detail,
             "candidate_count": len(candidates),
             "multiple_addresses": multiple_addresses,
+            "multiple_place_count": multiple_place_count,
             **({"location_review_reason": location_review_reason} if location_review_reason else {}),
             "oembed_used": bool(oembed and oembed.get("ok")),
             "youtube_channel": (oembed or {}).get("author_name"),
