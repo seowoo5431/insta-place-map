@@ -3966,7 +3966,7 @@ def _naver_share_photo_bytes(place_id: str) -> bytes | None:
     한 장 받아 온다. 호스트는 네이버 이미지 서버만 허용하고, 2.5초 안에 오지 않으면 기본 카드로
     물러선다(크롤러가 기다리게 하지 않는다).
     """
-    place = db.get_place(place_id)
+    place = db.get_place_any_owner(place_id)
     if not place:
         return None
     photos = _venue_photos(place) or {}
