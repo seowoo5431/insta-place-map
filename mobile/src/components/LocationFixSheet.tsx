@@ -30,6 +30,7 @@ import type { ThemeColors } from '../theme/dark';
 import { hasUsableCoordinates, MAP_SETUP_NOTICE } from '../utils/mapAvailability';
 import { locationDraftChanged } from '../utils/locationFix';
 import { readCoordinate } from '../utils/saveFlow';
+import { getCurrentLocation } from '../services/currentLocation';
 import { AppDialogLayer } from './AppDialog';
 
 export interface LocationFixSheetProps {
@@ -50,6 +51,8 @@ interface PendingLocation {
 }
 
 const DEFAULT_DELTA = 0.012;
+/** 좌표도 현재 위치도 없을 때 지도를 여는 중심(서울시청). 빈 화면보다 낫다. */
+const DEFAULT_CENTER = { lat: 37.5665, lng: 126.978 };
 
 /**
  * 잘못된 위치·주소 직접 수정 (핀맵 리뷰 불만 1순위).
@@ -74,6 +77,11 @@ export function LocationFixSheet({ visible, covered = false, api, place, onClose
   const [error, setError] = useState<string | null>(null);
   const [latText, setLatText] = useState('');
   const [lngText, setLngText] = useState('');
+  /**
+   * 5차 C(5): 좌표가 없는 장소는 시트를 열자마자 지도부터 보여 준다.
+   * 핀이 없으므로 중심만 잡아 두고(현재 위치 → 없으면 서울시청), 사용자가 지도를 눌러 찍는다.
+   */
+  const [mapCenter, setMapCenter] = useState<{ lat: number; lng: number } | null>(null);
   const mapRef = useRef<NaverMapViewRef | null>(null);
   const naver = useNaverMap();
 
@@ -88,12 +96,36 @@ export function LocationFixSheet({ visible, covered = false, api, place, onClose
     setLatText(place.lat === null ? '' : String(place.lat));
     setLngText(place.lng === null ? '' : String(place.lng));
     setError(null);
-    setPending(
-      hasUsableCoordinates(place)
-        ? { lat: place.lat, lng: place.lng, address: place.address, name: null }
-        : null,
-    );
+    if (hasUsableCoordinates(place)) {
+      setPending({ lat: place.lat, lng: place.lng, address: place.address, name: null });
+      setMapCenter({ lat: place.lat, lng: place.lng });
+      return undefined;
+    }
+    // 좌표가 없으면 지도(동네·현재 위치 중심)부터 연다 — 검색을 한 번 더 시키지 않는다.
+    setPending(null);
+    setMapCenter(null);
+    let cancelled = false;
+    void getCurrentLocation().then(({ location }) => {
+      if (!cancelled) setMapCenter(location ?? DEFAULT_CENTER);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [place.address, place.id, place.lat, place.lng, place.name, visible]);
+
+  // 중심을 나중에 찾았으면 지도를 그쪽으로 옮긴다(핀을 찍기 전에는 마커 없음).
+  useEffect(() => {
+    if (pending || !mapCenter) return;
+    mapRef.current?.animateRegionTo({
+      ...naverBounds({
+        latitude: mapCenter.lat,
+        longitude: mapCenter.lng,
+        latitudeDelta: DEFAULT_DELTA,
+        longitudeDelta: DEFAULT_DELTA,
+      }),
+      duration: 200,
+    });
+  }, [mapCenter, pending]);
 
   // 핀을 옮겼거나 이름을 고쳤는지. 바뀐 게 있으면 닫을 때 한 번 묻는다.
   const dirty = useMemo(
@@ -266,34 +298,40 @@ export function LocationFixSheet({ visible, covered = false, api, place, onClose
               </View>
             ) : null}
 
-            {pending && naver ? (
+            {naver && (pending || mapCenter) ? (
               <View style={styles.mapWrap}>
                 <naver.NaverMapView
                   locale="ko"
                   ref={mapRef}
                   style={styles.map}
                   initialRegion={naverBounds({
-                    latitude: pending.lat,
-                    longitude: pending.lng,
+                    latitude: (pending ?? mapCenter ?? DEFAULT_CENTER).lat,
+                    longitude: (pending ?? mapCenter ?? DEFAULT_CENTER).lng,
                     latitudeDelta: DEFAULT_DELTA,
                     longitudeDelta: DEFAULT_DELTA,
                   })}
                   onTapMap={({ latitude, longitude }) => movePin(latitude, longitude)}
                 >
-                  <naver.NaverMapMarkerOverlay latitude={pending.lat} longitude={pending.lng} />
+                  {pending ? <naver.NaverMapMarkerOverlay latitude={pending.lat} longitude={pending.lng} /> : null}
                 </naver.NaverMapView>
                 <View style={styles.mapHint}>
                   <Ionicons name="hand-left-outline" size={13} color={colors.inkSoft} />
-                  <Text style={styles.mapHintText}>지도를 눌러 핀 위치를 맞춰 주세요.</Text>
+                  <Text style={styles.mapHintText}>
+                    {pending ? '지도를 눌러 핀 위치를 맞춰 주세요.' : '지도를 눌러 이 가게의 위치를 찍어 주세요.'}
+                  </Text>
                 </View>
                 <Text style={styles.coord}>
-                  현재 고른 좌표 {pending.lat.toFixed(6)}, {pending.lng.toFixed(6)}
+                  {pending
+                    ? `현재 고른 좌표 ${pending.lat.toFixed(6)}, ${pending.lng.toFixed(6)}`
+                    : '아직 핀이 없어요. 지도를 누르면 그 자리에 핀이 생겨요.'}
                 </Text>
               </View>
             ) : (
               <View style={styles.emptyMap}>
                 <Ionicons name="map-outline" size={20} color={colors.inkFaint} />
-                <Text style={styles.emptyMapText}>{naver ? '위 후보를 고르거나 검색하면 지도가 열려요.' : MAP_SETUP_NOTICE}</Text>
+                <Text style={styles.emptyMapText}>
+                  {naver ? '지도 중심을 찾는 중이에요. 조금만 기다려 주세요.' : MAP_SETUP_NOTICE}
+                </Text>
               </View>
             )}
 

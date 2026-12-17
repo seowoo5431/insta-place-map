@@ -265,7 +265,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   close: { minHeight: touchSize, minWidth: touchSize, alignItems: 'flex-end', justifyContent: 'center' },
   pager: { flex: 1 },
   pagerContent: { alignItems: 'stretch' },
-  page: { justifyContent: 'center', paddingHorizontal: spacing.screen, paddingTop: spacing.sm },
+  page: { justifyContent: 'flex-start', paddingHorizontal: spacing.screen, paddingTop: spacing.xs },
   pageInner: { width: '100%', maxWidth: layout.contentMaxWidth, alignSelf: 'center', gap: spacing.lg },
   stepNo: { ...typography.micro, color: colors.accentDark, fontWeight: '800', letterSpacing: 0.4 },
   title: { ...typography.display, color: colors.ink, marginTop: spacing.sm },

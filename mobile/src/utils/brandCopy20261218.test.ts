@@ -20,7 +20,7 @@ test('온보딩 머리말은 구름이 4차 확정(안 1) 문구 그대로다', 
   assert.equal(GUIDE_INTRO.headline, '가까운 곳부터, 같이 갈 곳');
   assert.equal(
     GUIDE_INTRO.body,
-    '인스타에서 본 맛집·카페를 저장하고, 이번 주에 같이 갈 곳으로',
+    '인스타에서 본 맛집·카페를 저장하고, 이번 주에 같이 갈 곳으로 정해요',
   );
   // 해외를 약속하지 않는다(D-4: 해외 링크는 좌표를 확정하지 않는다).
   assert.equal(/해외|일본|도쿄|오사카/.test(GUIDE_INTRO.headline + GUIDE_INTRO.body), false);
@@ -39,5 +39,8 @@ test('공유 카드 첫 줄은 구름이 4차 확정(안 2) 문구 그대로다'
     { id: 'pl_test', name: '어니언 성수', region: '성수동' },
     { share_url: 'https://pinmap.app/s/abc123', name: '어니언 성수', region: '성수동' },
   );
-  assert.equal(message, '이번 주말, 여기 어때?\n어니언 성수 · 성수동\nhttps://pinmap.app/s/abc123');
+  assert.equal(
+    message,
+    '이번 주말, 여기 어때?\n어니언 성수 · 성수동\n땅콩에서 보낸 지도예요. 링크를 누르면 열려요.\nhttps://pinmap.app/s/abc123',
+  );
 });

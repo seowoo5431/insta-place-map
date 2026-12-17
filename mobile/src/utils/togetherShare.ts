@@ -19,6 +19,15 @@
  */
 export const TOGETHER_SHARE_HEAD = '이번 주말, 여기 어때?';
 
+/**
+ * 링크 바로 앞에 붙는 한 줄 (5차 F).
+ *
+ * 링크가 `pinmap-api.onrender.com` 처럼 낯선 주소로 보여 "누가 보낸 건지"가 약했다(구름이 캐프처 피드백).
+ * 커스텀 도메인은 서우 님 결정이라 그 전까지는 문구로 땅콩에서 보낸 것임을 분명히 한다.
+ * 링크는 계속 **마지막 줄**이다 — 카카오톡 미리보기 카드가 두 번 붙지 않게(iOS 2026-12-17).
+ */
+export const TOGETHER_SHARE_NOTE = '땅콩에서 보낸 지도예요. 링크를 누르면 열려요.';
+
 export interface TogetherSharePlace {
   id: string;
   name: string;
@@ -44,7 +53,7 @@ export interface TogetherSharePayload {
 }
 
 /**
- * `"이번 주말, 여기 어때?"` / `"{이름} · {동네}"` / `"{공유 링크}"` 세 줄.
+ * `"이번 주말, 여기 어때?"` / `"{이름} · {동네}"` / `"땅콩에서 보낸 지도예요."` / `"{공유 링크}"` 네 줄.
  * 동네(지역)가 없으면 이름만, 이름도 없으면 서버가 준 이름을 쓴다.
  */
 export function togetherShareMessage(
@@ -54,7 +63,9 @@ export function togetherShareMessage(
   const name = (link.name || place.name || '').trim();
   const region = (link.region ?? place.region ?? '').trim();
   const middle = name && region ? `${name} · ${region}` : name || region;
-  return [TOGETHER_SHARE_HEAD, middle, link.share_url].filter((line) => Boolean(line)).join('\n');
+  return [TOGETHER_SHARE_HEAD, middle, TOGETHER_SHARE_NOTE, link.share_url]
+    .filter((line) => Boolean(line))
+    .join('\n');
 }
 
 export function togetherShareTitle(place: TogetherSharePlace): string {

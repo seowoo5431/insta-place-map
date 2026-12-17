@@ -19,6 +19,7 @@ import {
 } from './visitPhotoPrompt';
 import {
   TOGETHER_SHARE_HEAD,
+  TOGETHER_SHARE_NOTE,
   runTogetherShare,
   togetherShareMessage,
   togetherShareTitle,
@@ -177,14 +178,18 @@ test('공유 문구는 세 줄이다 — 같이 가자 / 이름·동네 / 링크
     { id: 'p1', name: '레시피제과', region: '대전 동구' },
     { share_url: 'https://pinmap.app/s/abc234' },
   );
-  assert.equal(message, `${TOGETHER_SHARE_HEAD}\n레시피제과 · 대전 동구\nhttps://pinmap.app/s/abc234`);
-  assert.equal(message.split('\n').length, 3);
+  assert.equal(
+    message,
+    `${TOGETHER_SHARE_HEAD}\n레시피제과 · 대전 동구\n${TOGETHER_SHARE_NOTE}\nhttps://pinmap.app/s/abc234`,
+  );
+  // 5차 F: 링크 앞에 '땅콩에서 보낸' 한 줄이 늘고, 링크는 계속 마지막 줄이다.
+  assert.equal(message.split('\n').length, 4);
 });
 
 test('동네가 없으면 이름만, 이름도 없으면 서버 이름을 쓴다', () => {
   assert.equal(
     togetherShareMessage({ id: 'p1', name: '운탄 중리점' }, { share_url: 'https://pinmap.app/s/x' }),
-    `${TOGETHER_SHARE_HEAD}\n운탄 중리점\nhttps://pinmap.app/s/x`,
+    `${TOGETHER_SHARE_HEAD}\n운탄 중리점\n${TOGETHER_SHARE_NOTE}\nhttps://pinmap.app/s/x`,
   );
   // 서버가 준 동네가 있으면 장소 객체보다 우선한다.
   assert.equal(
@@ -192,7 +197,7 @@ test('동네가 없으면 이름만, 이름도 없으면 서버 이름을 쓴다
       { id: 'p1', name: '옛 이름', region: '서구' },
       { share_url: 'https://pinmap.app/s/y', name: '새 이름', region: '유성구' },
     ),
-    `${TOGETHER_SHARE_HEAD}\n새 이름 · 유성구\nhttps://pinmap.app/s/y`,
+    `${TOGETHER_SHARE_HEAD}\n새 이름 · 유성구\n${TOGETHER_SHARE_NOTE}\nhttps://pinmap.app/s/y`,
   );
   assert.equal(togetherShareTitle({ id: 'p1', name: '레시피제과' }), '레시피제과 같이 가자');
 });
@@ -213,7 +218,7 @@ test('링크를 받아 곧바로 공유 창을 연다(중간 시트 없음)', as
   // url 은 넘기지 않는다 — message 안의 주소가 곧 링크다(2026-12-17 카톡 중복 카드 수정).
   assert.deepEqual(sheets, [{
     title: '레시피제과 같이 가자',
-    message: `${TOGETHER_SHARE_HEAD}\n레시피제과 · 대전 동구\nhttps://pinmap.app/s/abc234`,
+    message: `${TOGETHER_SHARE_HEAD}\n레시피제과 · 대전 동구\n${TOGETHER_SHARE_NOTE}\nhttps://pinmap.app/s/abc234`,
   }]);
 });
 

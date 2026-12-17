@@ -958,6 +958,15 @@ function HomeScreenView({
   const focusedOutsideList = preview && !deletedPlaceIds.has(preview.id) && focusedPreviewId.current === preview.id && !places.some((place) => place.id === preview.id) ? preview : null;
   const pinned = useMemo(() => (focusedOutsideList ? [...places, focusedOutsideList] : places).filter((place) => place.has_coords), [focusedOutsideList, places]);
   const unpinned = places.filter((place) => !place.has_coords);
+  /**
+   * 5차 C(3): 지도에서 좌표 없는 장소는 목록을 펼쳐 맨 아래 문장을 읽어야만 알 수 있었다.
+   * `좌표 없는 곳 N` 알약을 누르면 그 장소만 목록에 보여 준다(알약은 N>0 일 때만 뜬다).
+   */
+  const [unpinnedOnly, setUnpinnedOnly] = useState(false);
+  const listedPlaces = unpinnedOnly ? unpinned : places;
+  useEffect(() => {
+    if (unpinnedOnly && unpinned.length === 0) setUnpinnedOnly(false);
+  }, [unpinned.length, unpinnedOnly]);
   // 전체 장소 수: 필터 없이 목록을 끝까지 받아 왔으면(200곳 한도 안) 받아 온 수가 정확하다.
   // 저장·삭제 뒤 App 이 `/api/meta`를 다시 부르지 않아도 숫자가 바로 맞는다(2026-12-08).
   const filteredView = Boolean(
@@ -1679,6 +1688,10 @@ function HomeScreenView({
         onLayout={(event) => setTopBarHeight(Math.round(event.nativeEvent.layout.height))}
       >
         {/* 검색창은 단색 카드(variant='solid'): 반투명이면 뒤 지도 색이 비쳐 면이 갈라져 보였다(2026-12-15). */}
+        {/* 5차 F: 저장한 곳이 0개인데 검색창이 맨 위에 있으면 쓸모가 없어 보인다(구름이).
+            정말 비었고(로딩·검색·필터 없음) 검색 중도 아닐 때만 숨긴다 — 첫 장소는 아래 빈 화면의
+            `첫 장소 담기` 로 담는다. 새 장소 검색은 담기 시트에서 이어진다. */}
+        {places.length === 0 && !loading && !query && !mapSearching && !hasFilters && !error ? null : (
         <GlassSurface cornerRadius={radius.md} variant="solid" style={styles.searchGlass}>
           <View style={styles.searchPill}>
             <PressableScale accessibilityRole="button" accessibilityLabel={mapSearching ? '장소 검색 닫기' : '장소 검색 열기'}
@@ -1717,6 +1730,7 @@ function HomeScreenView({
             ) : null}
           </View>
         </GlassSurface>
+        )}
 
         <View style={styles.chipGlass}>
           <ScrollView keyboardShouldPersistTaps="handled"
@@ -1762,6 +1776,29 @@ function HomeScreenView({
                   />
                 );
             })}
+            {/* 5차 C(3): 좌표가 없어 핀이 안 찍힌 곳을 지도 화면에서 바로 알 수 있게 한다. */}
+            {unpinned.length > 0 ? (
+              <StatePill
+                key="unpinned"
+                label={`좌표 없는 곳 ${unpinned.length}`}
+                on={unpinnedOnly}
+                accessibilityLabel={
+                  unpinnedOnly
+                    ? `좌표 없는 곳 ${unpinned.length}곳만 보는 중 · 누르면 전체 보기`
+                    : `좌표가 없어 지도에 핀이 없는 곳 ${unpinned.length}곳 보기`
+                }
+                onPress={() => {
+                  hapticLight('select');
+                  if (mapSearching) exitMapSearch();
+                  setUnpinnedOnly((on) => !on);
+                  if (sheet !== 'open') changeSheet('open');
+                }}
+                hitSlop={{ top: 4, bottom: 4 }}
+                style={styles.chip}
+                faceStyle={styles.chipFace}
+                textStyle={styles.chipText}
+              />
+            ) : null}
           </ScrollView>
         </View>
       </View>
@@ -2263,7 +2300,7 @@ function HomeScreenView({
           // 큰 목록은 FlatList 로 그린다(#33): 5,000곳을 저장해도 화면에 보이는 카드만 만든다.
           <FlatList
             key="map-places"
-            data={places}
+            data={listedPlaces}
             keyExtractor={(place) => place.id}
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="on-drag"
@@ -2285,6 +2322,11 @@ function HomeScreenView({
                     <Text accessibilityLiveRegion="polite" style={styles.footerNote}>검색 결과 {places.length}곳</Text>
                   </FadeView>
                 ) : null}
+                {unpinnedOnly ? (
+                  <Text accessibilityLiveRegion="polite" style={styles.footerNote}>
+                    좌표가 없어 지도에 핀이 없는 {unpinned.length}곳만 보는 중이에요. 눌러서 위치를 정하면 지도에 남아요.
+                  </Text>
+                ) : null}
               </>
             }
             ListFooterComponent={unpinned.length > 0 ? (
@@ -2296,7 +2338,7 @@ function HomeScreenView({
           />
         ) : (
           <View style={styles.peekRow}>
-            {places.slice(0, 2).map((place, index) => (
+            {listedPlaces.slice(0, 2).map((place, index) => (
               <Stagger key={place.id} index={index} step={40} style={styles.peekSlot}>
                 <PressableScale
                   accessibilityRole="button"

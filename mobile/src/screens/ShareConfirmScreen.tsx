@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AppText as Text } from '../components/AppText';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -66,6 +67,7 @@ import { attachNotice, decideSave, readCoordinate, undoNotice } from '../utils/s
 import { fieldEvidence, reviewSummary, type EvidenceState } from '../utils/evidence';
 import { planFeedback } from '../utils/feedback';
 import { SAVE_LABELS } from '../utils/savePath';
+import { reviewNoteFrom, savePlaceReviewNote } from '../services/placeReviewNotes';
 import { summaryToNote } from '../utils/aiSummary';
 import { looksLikeMultiPlace, multiPlaceSourceText } from '../utils/multiPlace';
 import { batchFailedMessage, batchFolderMessage, batchPartialMessage, folderRetryLabel, pickFailedItems, saveBatchToFolder, type BatchSaveState } from '../utils/saveBatchFolder';
@@ -751,6 +753,13 @@ export function ShareConfirmScreen({
       }
       guard.succeed(key);
       setSavedPlace(place);
+      // 5차 C-1: 서버가 확신하지 못한 이유를 기기에 남긴다 — 상세 상단에서 "왜 위치가 없는지"를 보여 준다.
+      // 서버 스키마는 그대로다(장소 id별 AsyncStorage 한 칸).
+      void savePlaceReviewNote(
+        AsyncStorage,
+        place.id,
+        reviewNoteFrom(state.extract, { hasCoords: place.has_coords }),
+      );
       // 저장이 실제로 끝난 순간에만 울린다(실패·중복 차단에는 진동 없음).
       void haptic('success');
       onSavedCommitted?.(place);
@@ -1516,9 +1525,25 @@ export function ShareConfirmScreen({
               {payloadUrl ? (
                 <SourcePostCard url={payloadUrl} platform={platform} tone="white" compact />
               ) : (
-                <Text style={styles.sectionHint}>원본 링크 없이 캡션만으로 만든 초안이에요</Text>
+                <Text style={styles.sectionHint}>원본 링크 없이 캡션만으로 만든 초안이라</Text>
               )}
             </View>
+
+            {/* 5차 C: 서버 경고문은 접힌 `세부 정보` 안에만 있어서, 저장 화면에서는 왜 위치가 비었는지
+                알 수 없었다. 접힌 상태에서도 읽히게 카드 바로 아래에 같은 문장을 보여 준다. */}
+            {!detailsOpen && !manualEntry && state.extract?.warnings.length ? (
+              <View style={styles.warningsInline} accessibilityLiveRegion="polite">
+                <Ionicons name="information-circle-outline" size={15} color={colors.warn} />
+                <View style={styles.warningsInlineText}>
+                  {state.extract.warnings.slice(0, 2).map((warning) => (
+                    <Text key={warning} style={styles.warning}>{warning}</Text>
+                  ))}
+                  {state.extract.warnings.length > 2 ? (
+                    <Text style={styles.warning}>외 {state.extract.warnings.length - 2}개 — 세부 정보에서 모두 볼 수 있어요.</Text>
+                  ) : null}
+                </View>
+              </View>
+            ) : null}
 
             {/* AI 핵심 요약(Central Save): 추천 메뉴·분위기·방문 팁 + 메모로 저장 */}
             {!manualEntry && state.extract?.draft.ai_summary ? (
@@ -1972,6 +1997,11 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   categoryText: { ...typography.small, color: colors.inkSoft, fontWeight: '600' },
   categoryTextOn: { color: colors.onPrimary, fontWeight: '600' },
   warningsBox: { gap: 2 },
+  warningsInline: {
+    flexDirection: 'row', alignItems: 'flex-start', gap: spacing.xs,
+    paddingHorizontal: spacing.sm, paddingVertical: spacing.xs,
+  },
+  warningsInlineText: { flex: 1, gap: 2 },
   warning: { ...typography.micro, color: colors.warn, fontWeight: '400', lineHeight: 16 },
   confidenceRow: { gap: 2, paddingHorizontal: spacing.xs },
   confidenceLabel: { ...typography.micro, color: colors.inkSoft },

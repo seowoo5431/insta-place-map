@@ -7,6 +7,7 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AppText as Text } from '../components/AppText';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -37,6 +38,11 @@ import { opacity, radius, shadow, spacing, typography } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { formatPrice } from '../utils/shareInput';
+import {
+  clearPlaceReviewNote,
+  readPlaceReviewNote,
+  type PlaceReviewNote,
+} from '../services/placeReviewNotes';
 import { venueMenuRows } from '../utils/venueMenu';
 import { naverPlaceLink, openRouteLink, routeLinksFor } from '../utils/mapLinks';
 import { openWithRouteProvider, rememberRouteProvider, type RouteProvider } from '../services/routePreference';
@@ -149,6 +155,26 @@ export function PlaceDetailScreen({
   const [categorySaving, setCategorySaving] = useState(false);
   const [locationOpen, setLocationOpen] = useState(false);
   const [managementOpen, setManagementOpen] = useState(false);
+  /**
+   * 5차 C-1: 저장할 때 남긴 "확인 필요" 이유(기기 저장, 서버 스키마 밖).
+   * 좌표가 없는 장소는 이 이유를 상세 상단에 보여 주고 바로 `위치 정하기` 로 이어진다.
+   */
+  const [reviewNote, setReviewNote] = useState<PlaceReviewNote | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    if (place.has_coords) {
+      // 위치를 정했으면 이유는 더 이상 필요 없다.
+      setReviewNote(null);
+      void clearPlaceReviewNote(AsyncStorage, place.id);
+      return undefined;
+    }
+    void readPlaceReviewNote(AsyncStorage, place.id).then((note) => {
+      if (!cancelled) setReviewNote(note);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [place.has_coords, place.id]);
   // 자유 태그(Central Save): 상세에서 바로 추가·삭제하고 그때마다 저장한다.
   const [tags, setTags] = useState<string[]>(place.tags);
   const [tagSaving, setTagSaving] = useState(false);
@@ -626,6 +652,23 @@ export function PlaceDetailScreen({
         </View>
         {!place.is_sample ? <OpeningHoursBadge api={api} placeId={place.id} detailed style={styles.hoursBadge} /> : null}
 
+        {/* 5차 C(2): 핀이 없는 장소는 이유도 없이 사라진 것처럼 보였다. 상세 상단에서
+            "지도에 핀이 없어요" 한 줄과, 저장할 때 남긴 이유(있으면) + 바로 `위치 정하기` 를 둔다. */}
+        {place.has_coords ? null : (
+          <View style={styles.coordBanner}>
+            <View style={styles.coordBannerHead}>
+              <Ionicons name="location-outline" size={16} color={colors.warn} />
+              <Text style={styles.coordBannerTitle}>지도에 핀이 없어요</Text>
+            </View>
+            <Text style={styles.coordBannerBody}>
+              {reviewNote?.message ?? '위치를 정하면 지도에 남아요.'}
+            </Text>
+            {readOnly ? null : (
+              <Button label="위치 정하기" icon="map-outline" size="sm" onPress={() => setLocationOpen(true)} />
+            )}
+          </View>
+        )}
+
         {categoryOpen ? (
           <View style={styles.categoryPicker} accessibilityLabel="카테고리 고르기">
             {CATEGORIES.map((item) => {
@@ -1050,6 +1093,20 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     gap: spacing.md,
   },
   sectionTitle: { ...typography.subtitle, color: colors.ink },
+  // 5차 C: 핀이 없는 장소의 이유 배너(상세 상단). 경고색은 글자·아이콘에만 쓴다.
+  coordBanner: {
+    marginTop: spacing.sm,
+    gap: spacing.xs,
+    backgroundColor: colors.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.line,
+    borderRadius: radius.lg,
+    paddingHorizontal: spacing.screen,
+    paddingVertical: spacing.md,
+  },
+  coordBannerHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  coordBannerTitle: { ...typography.subtitle, color: colors.ink, flex: 1 },
+  coordBannerBody: { ...typography.small, color: colors.inkSoft, fontWeight: '400', lineHeight: 19 },
   verdictRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   verdictChip: { minHeight: 38, justifyContent: 'center' },
   verdictPillFace: { minHeight: 34, paddingHorizontal: 14, paddingVertical: 8 },

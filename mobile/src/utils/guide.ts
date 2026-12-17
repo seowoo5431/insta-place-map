@@ -23,7 +23,7 @@ export const GUIDE_INTRO = {
   /** 화면 맨 위 한 줄. 브랜드 약속이라 단계 제목과 섞지 않는다. */
   headline: '가까운 곳부터, 같이 갈 곳',
   /** 무엇을 하면 되는지 한 줄. */
-  body: '인스타에서 본 맛집·카페를 저장하고, 이번 주에 같이 갈 곳으로',
+  body: '인스타에서 본 맛집·카페를 저장하고, 이번 주에 같이 갈 곳으로 정해요',
 } as const;
 
 export type GuideStepKey = 'share' | 'save' | 'map';
