@@ -19,7 +19,7 @@ from datetime import date
 from html import escape
 from pathlib import Path
 from typing import Annotated, Any
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -29,6 +29,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__, auth, db, folder_page, invite_page, legal, privacy, share_page
+from .http_retry import get_with_retry
 from .models import (
     PARTY_THEMES,
     AdFreeVerifyRequest,
@@ -2178,9 +2179,38 @@ def _photos_view(photos: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
+def _source_photo_url(place: dict[str, Any]) -> str | None:
+    """원본 게시물(인스타·유튜브) 썸네일 주소. https 주소만 쓴다.
+
+    2026-12-17 서우 님: "사진이 안 뜨는 곳이 있으면 안 된다". 네이버 플레이스에서 찾지 못한
+    가게(지점명 표기가 달라 매칭 실패, 좌표가 동네 중심으로만 찍힘 등)는 사진이 아예 비어
+    기본 아이콘만 보였다. 그런 가게는 담을 때 받아 둔 **원본 게시물 썸네일**이라도 보여 준다.
+    주소가 만료되면 앱은 다시 기본 아이콘으로 돌아갈 뿐이고, 저장·길찾기는 그대로 동작한다.
+    """
+    value = str(place.get("source_photo_url") or "").strip()
+    return value if value.startswith("https://") and len(value) <= 2048 else None
+
+
+def _source_photo_view(place: dict[str, Any]) -> dict[str, Any] | None:
+    """원본 게시물 썸네일 한 장짜리 사진 구역. 없으면 `None`."""
+    url = _source_photo_url(place)
+    if not url:
+        return None
+    return {
+        "photos": [{"url": url}],
+        "total": 1,
+        "source": "source_post",
+        "attribution": None,
+    }
+
+
 def _venue_photos(place: dict[str, Any], owner_id: str | None = None) -> dict[str, Any] | None:
-    """사진 여러 장(최대 6). **네이버 플레이스 사진만** 쓴다(2026-12-13 서우 님 결정)."""
-    return _photos_view((_naver_venue(place, owner_id) or {}).get("photos") or {})
+    """사진 여러 장(최대 6). **네이버 플레이스 사진만** 쓴다(2026-12-13 서우 님 결정).
+
+    네이버에서 찾지 못하면(매칭 실패·사진 없음) 담을 때 받아 둔 원본 게시물 썸네일로 물러선다
+    (2026-12-17). 둘 다 없으면 `None` — 앱은 카테고리 아이콘을 그린다.
+    """
+    return _photos_view((_naver_venue(place, owner_id) or {}).get("photos") or {}) or _source_photo_view(place)
 
 
 def _venue_photo_lookup(place: dict[str, Any], owner_id: str | None = None) -> tuple[str | None, str | None]:
@@ -2191,8 +2221,12 @@ def _venue_photo_lookup(place: dict[str, Any], owner_id: str | None = None) -> t
     """
     # 네이버는 주소가 없어도 이름 + 좌표로 찾아본다(링크로 담은 장소).
     if not naver_place.can_lookup(place):
-        return None, None
-    return _naver_photo(place, owner_id)
+        return _source_photo_url(place), None
+    path, provider_id = _naver_photo(place, owner_id)
+    if path:
+        return path, provider_id
+    # 네이버에서 찾지 못한 가게는 원본 게시물 썸네일로 물러선다(2026-12-17).
+    return _source_photo_url(place), None
 
 
 def _venue_photo_attribution(provider_id: str | None) -> dict[str, str] | None:
@@ -3924,18 +3958,54 @@ def _place_share_view(share: dict[str, Any], base_url: str) -> dict[str, Any]:
     }
 
 
+def _naver_share_photo_bytes(place_id: str) -> bytes | None:
+    """네이버 플레이스 사진 첫 장의 바이트. 카톡 미리보기 카드 배경으로 쓴다(2026-12-17).
+
+    예전에는 **내가 올린 사진**만 카드 배경으로 썼다. 그래서 사진을 올린 적 없는 가게의 카톡
+    미리보기는 늘 기본 땅콩 동그라미였다(IMG_9840). 상세 화면이 쓰는 것과 같은 네이버 사진을
+    한 장 받아 온다. 호스트는 네이버 이미지 서버만 허용하고, 2.5초 안에 오지 않으면 기본 카드로
+    물러선다(크롤러가 기다리게 하지 않는다).
+    """
+    place = db.get_place(place_id)
+    if not place:
+        return None
+    photos = _venue_photos(place) or {}
+    items = photos.get("photos") or []
+    url = str((items[0] or {}).get("url") or "") if items else ""
+    if not url.startswith("https://"):
+        return None
+    host = (urlsplit(url).hostname or "").lower()
+    if host not in naver_place._PHOTO_HOSTS:  # noqa: SLF001 - 같은 모듈의 허용 목록을 그대로 쓴다
+        return None
+    try:
+        response = get_with_retry(url, headers={"User-Agent": naver_place.MOBILE_UA}, timeout=2.5, attempts=1)
+    except Exception:
+        return None
+    if response.status_code != 200:
+        return None
+    content_type = response.headers.get("content-type", "")
+    if not content_type.startswith("image/") or len(response.content) > 4 * 1024 * 1024:
+        return None
+    return response.content
+
+
 def _share_photo_bytes(place_id: str | None) -> bytes | None:
-    """OG 카드 배경으로 쓸 대표 사진(첫 장). 없으면 None → 기본 카드."""
+    """OG 카드 배경으로 쓸 대표 사진(첫 장). 없으면 None → 기본 카드.
+
+    내가 올린 사진 → 네이버 플레이스 사진 → 원본 게시물 썸네일 순으로 물러선다.
+    """
     if not place_id:
         return None
     try:
         photos = db.photos_for_places([place_id]).get(place_id) or []
-        if not photos:
-            return None
-        photo = db.get_place_photo(photos[0]["id"])
-        if not photo:
-            return None
-        return base64.b64decode(photo["data_base64"])
+        if photos:
+            photo = db.get_place_photo(photos[0]["id"])
+            if photo:
+                return base64.b64decode(photo["data_base64"])
+    except Exception:
+        pass
+    try:
+        return _naver_share_photo_bytes(place_id)
     except Exception:
         return None
 
