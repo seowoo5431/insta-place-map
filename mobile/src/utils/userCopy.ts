@@ -22,6 +22,14 @@ export const LOADING_COPY = {
 
 export const ERROR_COPY = {
   network: '인터넷 연결이 잠깐 끊겼어요. 연결을 확인하고 다시 시도해 주세요.',
+  /**
+   * 연결은 살아 있는데(서버에 닿는 확인 요청은 응답) 그 요청만 실패한 경우.
+   *
+   * 2026-12-18 AI 테스터(소라): 폴더 이름 저장이 `인터넷 연결이 잠깐 끊겼어요`로 실패했는데
+   * 와이파이는 켜져 있었고 같은 버튼을 다시 누르면 저장됐다. 사용자 잘못이 아닌 실패에
+   * '연결을 확인하라'고 하면 사람이 필요 없는 일을 하게 된다.
+   */
+  transient: '연결이 잠깐 흔들렸어요. 다시 시도해 주세요.',
   timeout: '연결이 느려서 잠시 기다렸어요. 다시 시도해 주세요.',
   server: '잠시 문제가 생겼어요. 조금 뒤 다시 시도해 주세요.',
   offlineHint: '오프라인에서도 저장한 곳은 볼 수 있어요.',
@@ -32,6 +40,7 @@ export const ERROR_COPY = {
 /** 실패한 요청의 코드·상태를 사용자 문장으로 바꾼다. 모르는 실패는 `null`(호출부가 서버 문장을 쓴다). */
 export function friendlyErrorFor(code: string, status = 0): string | null {
   if (code === 'network_error') return ERROR_COPY.network;
+  if (code === 'transient_network') return ERROR_COPY.transient;
   if (code === 'timeout') return ERROR_COPY.timeout;
   if (code === 'invalid_response') return ERROR_COPY.server;
   if (code.startsWith('http_5') || (status >= 500 && status <= 599)) return ERROR_COPY.server;

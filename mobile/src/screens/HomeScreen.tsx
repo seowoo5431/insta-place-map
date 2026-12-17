@@ -101,6 +101,7 @@ import { staleUnvisitedPlaces } from '../services/smartReminder';
 import { describeOpeningHours } from '../utils/openingHours';
 import { confirmAction } from '../utils/confirmAction';
 import { previewPage, swipePreviewId } from '../utils/previewSwipe';
+import { routeEntryAccessibilityLabel, routeEntryHint, routeEntryLabel, routeEntryReady } from '../utils/routeEntry';
 
 export interface HomeScreenProps {
   api: ApiClient;
@@ -117,7 +118,11 @@ export interface HomeScreenProps {
   onStartLink: () => void;
   /** 내 지도 공유하기(issue #11). */
   onShareMap: () => void;
-  onOpenFolders: () => void;
+  /**
+   * 폴더 관리 화면을 연다. `create: true` 면 빈 관리 화면 대신 폴더 만들기 폼을 바로 띄운다
+   * (2026-12-18 AI 테스터 소라: '첫 폴더 만들기'가 빈 화면을 한 번 더 거쳤다).
+   */
+  onOpenFolders: (options?: { create?: boolean }) => void;
   /** 이 목록(폴더·지도 목록)의 장소들로 동선 화면을 연다(2026-12-15). */
   onOpenRoute: (places: Place[], title: string) => void;
   /** 파티 목록을 연다(2026-12-14) — 시트 머리말 `동선` 옆의 `파티` 버튼. */
@@ -971,9 +976,12 @@ function HomeScreenView({
       ? `${SORT_LABELS[sort]} · 함께 담는 폴더`
       : `${SORT_LABELS[sort]} · 내가 저장한 땅콩 장소`;
   /** 지도 도구 버튼(내 위치·지점 저장)이 놓이는 바닥 여백. */
+  // 2026-12-18 AI 테스터(소라·큰 글씨): 시트 높이를 상태별 상수(124·190·260)로만 잡아서,
+  // 글씨가 커져 시트가 높아지면 오른쪽 도구 버튼이 시트 마리말의 `지도만 크게 보기`(✕)를 덮었다.
+  // 실측 시트 높이(onLayout)를 넘지 않게 둔다 — 시트가 작으면 기존 상수를 그대로 쓴다.
   const mapControlsInset = hasPreview
     ? Math.round(previewHeight || 130) + spacing.sm
-    : mapControlsBottom(sheet, 0);
+    : Math.max(mapControlsBottom(sheet, 0), Math.round(sheetHeight) + spacing.sm);
   /** 펼친 시트가 지도를 덮는 높이(컨테이너 대비 SHEET_OPEN_PERCENT%). */
   const openSheetTop = Math.round((mapHeight || screenHeight) * (SHEET_OPEN_PERCENT / 100));
   /**
@@ -1511,7 +1519,7 @@ function HomeScreenView({
               <Text accessibilityRole="header" style={styles.collectionTitle}>내 폴더</Text>
               <Text style={styles.collectionSub}>테마별 모음 · {folders.length}개 폴더 · 전체 {total}곳</Text>
             </View>
-            <PressableScale accessibilityRole="button" accessibilityLabel="폴더 관리" onPress={onOpenFolders} style={styles.savedUtility}>
+            <PressableScale accessibilityRole="button" accessibilityLabel="폴더 관리" onPress={() => onOpenFolders()} style={styles.savedUtility}>
               <Text style={styles.savedUtilityText}>폴더 관리</Text>
             </PressableScale>
           </View>
@@ -1533,7 +1541,9 @@ function HomeScreenView({
           {!foldersLoading && !foldersError && !folders.length ? (
             <View style={styles.emptyBox}>
               <Text style={styles.feedHint}>아직 만든 폴더가 없어요.</Text>
-              <Button label="첫 폴더 만들기" size="sm" variant="secondary" icon="add" onPress={onOpenFolders} />
+              {/* 2026-12-18 AI 테스터(소라): '첫 폴더 만들기'가 빈 '내 폴더' 화면을 한 번 더 거쳤다.
+                  이 버튼은 폴더 생성 폼을 바로 연다(폴더 관리 화면은 '폴더 관리'가 맡는다). */}
+              <Button label="첫 폴더 만들기" size="sm" variant="secondary" icon="add" onPress={() => onOpenFolders({ create: true })} />
             </View>
           ) : null}
           <View style={styles.collectionUtilities}>
@@ -1543,6 +1553,24 @@ function HomeScreenView({
               <Ionicons name="bookmark-outline" size={16} color={colors.inkSoft} />
               <Text style={styles.savedUtilityText}>전체 장소 보기</Text>
               <Text style={styles.feedHint}>{total}곳</Text>
+              <Ionicons name="chevron-forward" size={14} color={colors.inkFaint} />
+            </PressableScale>
+            {/* 2026-12-18 AI 테스터(민지): 폴더 탭에는 동선 입구가 아예 없었다.
+                담은 곳 전체로 바로 동선을 짜고, 2곳이 안 되면 무엇이 모자란지 알려 준다. */}
+            <PressableScale accessibilityRole="button"
+              accessibilityLabel={routeEntryAccessibilityLabel('전체 장소', places.length)}
+              onPress={() => {
+                Keyboard.dismiss();
+                hapticLight('select');
+                if (!routeEntryReady(places.length)) {
+                  showToast(routeEntryHint(places.length), { tone: 'info' });
+                  return;
+                }
+                onOpenRoute(places, '전체 장소');
+              }}
+              style={styles.savedUtility}>
+              <Ionicons name="navigate-circle-outline" size={16} color={colors.inkSoft} />
+              <Text style={styles.savedUtilityText}>담은 곳으로 동선 짜기</Text>
               <Ionicons name="chevron-forward" size={14} color={colors.inkFaint} />
             </PressableScale>
           </View>
@@ -1964,21 +1992,28 @@ function HomeScreenView({
                   <Ionicons name="people-outline" size={14} color={colors.ink} />
                   <Text kind="tight" style={styles.partyPillText}>파티</Text>
                 </PressableScale>
-                {places.length >= 2 ? (
-                  <PressableScale
-                    accessibilityRole="button"
-                    accessibilityLabel={`${mapFolder?.title ?? '지금 목록'} ${places.length}곳으로 동선 짜기`}
-                    onPress={() => {
-                      hapticLight('tap');
-                      onOpenRoute(places, mapFolder?.title ?? '담은 곳');
-                    }}
-                    hitSlop={6}
-                    style={styles.routePill}
-                  >
-                    <Ionicons name="navigate-circle-outline" size={15} color={colors.onPrimary} />
-                    <Text kind="tight" style={styles.routePillText}>동선</Text>
-                  </PressableScale>
-                ) : null}
+                {/* 2026-12-18 AI 테스터(민지): 담은 곳이 2곳이 안 되면 알약이 통째로 사라져
+                    동선 입구가 화면 어디에도 없었다(튜토리얼은 동선을 약속하는데). 입구는 늘 두고,
+                    아직 못 짤 때는 무엇이 모자란지 한 줄로 알려 준다 — 동선 자체는 2곳부터다. */}
+                <PressableScale
+                  accessibilityRole="button"
+                  accessibilityLabel={routeEntryAccessibilityLabel(mapFolder?.title ?? '담은 곳', places.length)}
+                  onPress={() => {
+                    hapticLight('tap');
+                    if (!routeEntryReady(places.length)) {
+                      showToast(routeEntryHint(places.length), { tone: 'info' });
+                      return;
+                    }
+                    onOpenRoute(places, mapFolder?.title ?? '담은 곳');
+                  }}
+                  hitSlop={6}
+                  style={styles.routePill}
+                >
+                  <Ionicons name="navigate-circle-outline" size={15} color={colors.onPrimary} />
+                  <Text kind="tight" style={styles.routePillText}>
+                    {routeEntryLabel(places.length)}
+                  </Text>
+                </PressableScale>
               </View>
             ) : undefined}
             onMore={showMapSearch || minimal ? undefined : () => { hapticLight('select'); setSheetMenuOpen((open) => !open); }}

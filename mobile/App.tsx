@@ -181,6 +181,8 @@ function Root() {
   const snackbar = useHostToast();
   const modalOverlayOpen = useModalOverlayOpen();
   const [foldersOpen, setFoldersOpen] = useState(false);
+  /** 폴더 화면을 열 때 '만들기 폼부터' 인지(2026-12-18 AI 테스터 소라). */
+  const [foldersStartCreating, setFoldersStartCreating] = useState(false);
   // 동선(2026-12-15): 지도·폴더에서 넘긴 장소들로 짜는 화면. 탭 위를 덮는 전체 화면이다.
   const [routeOpen, setRouteOpen] = useState<{ title: string; places: Place[] } | null>(null);
   // 파티(2026-12-14): 목록 → 방. 딥링크(pinmap://party/{code})로 오면 방부터 열고 뒤로 가면 목록.
@@ -1256,7 +1258,14 @@ function Root() {
   // (인라인 화살표를 넘기면 HomeScreen 이 memo 여도 매 렌더마다 새 props 로 다시 그린다.)
   const handleStartLink = useCallback(() => openAdd(null), [openAdd]);
   const handleShareMap = useCallback(() => setShareMapOpen(true), []);
-  const handleOpenFolders = useCallback(() => setFoldersOpen(true), []);
+  const handleOpenFolders = useCallback((options?: { create?: boolean }) => {
+    setFoldersStartCreating(Boolean(options?.create));
+    setFoldersOpen(true);
+  }, []);
+  const handleCloseFolders = useCallback(() => {
+    setFoldersOpen(false);
+    setFoldersStartCreating(false);
+  }, []);
   /** 지도·폴더 화면에서 동선 화면을 연다(목록은 이미 받은 것을 그대로 넘긴다). */
   const handleOpenRoute = useCallback((places: Place[], title: string) => {
     setRouteOpen({ title, places });
@@ -1557,11 +1566,12 @@ function Root() {
           </ScreenEnter>
         </EdgeSwipeBack>
       ) : foldersOpen ? (
-        <EdgeSwipeBack onBack={() => setFoldersOpen(false)}>
+        <EdgeSwipeBack onBack={handleCloseFolders}>
           <ScreenEnter variant="push">
             <FoldersScreen
               api={api}
-              onClose={() => setFoldersOpen(false)}
+              onClose={handleCloseFolders}
+              startCreating={foldersStartCreating}
               onSelectPlace={setSelected}
               onOpenSharedFolder={openSharedFolder}
               onOpenRoute={handleOpenRoute}

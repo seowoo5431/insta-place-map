@@ -130,6 +130,19 @@ export function PlaceDetailScreen({
   const visitPhotoPromptRef = useRef(false);
   // '같이 가자': 링크를 받아 공유 창을 여는 동안 버튼을 잠근다.
   const [shareBusy, setShareBusy] = useState(false);
+  // 하단 액션 바가 실제로 차지하는 높이(실측). 큰 글씨에서는 바가 커져 고정 여백(92px)을 넘어섰다.
+  const [actionBarHeight, setActionBarHeight] = useState(0);
+  /**
+   * 스크롤 끝에 비워 둘 높이 추가분.
+   *
+   * 2026-12-18 AI 테스터(소라·큰 글씨): 메모 칸과 `장소 관리` 가 하단 바(길찾기 등)에 가려
+   * 끝까지 스크롤해도 읽을 수 없었다. 바 높이를 재서, 고정값(ACTION_BAR_CLEARANCE)보다
+   * 바가 크면 그만큼 더 비운다.
+   */
+  const actionBarExtra = Math.max(
+    0,
+    Math.round(actionBarHeight) - (insets.bottom + ACTION_BAR_CLEARANCE - spacing.sm),
+  );
   const phone = useConfirmedPlacePhone(api, place);
   const [photoMessage, setPhotoMessage] = useState<string | null>(null);
   const [categoryOpen, setCategoryOpen] = useState(false);
@@ -593,7 +606,7 @@ export function PlaceDetailScreen({
       </View>
 
       <Animated.ScrollView keyboardShouldPersistTaps="handled"
-        contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + ACTION_BAR_CLEARANCE }]}
+        contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + ACTION_BAR_CLEARANCE + actionBarExtra }]}
         onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: true })}
         scrollEventThrottle={16}>
         {/* 쏙핀식 사진 카드: 큰 사진 위에 이름·카테고리 칩·주소를 얹는다. 사진이 없으면 아이콘 카드.
@@ -868,7 +881,11 @@ export function PlaceDetailScreen({
 
       {/* 쏙핀식 하단 액션 바: 담기 · 길찾기 · 공유를 스크롤과 상관없이 손 닿는 곳에 둔다. */}
       {!place.is_sample ? (
-        <View style={[styles.actionBar, { paddingBottom: insets.bottom + spacing.sm }]}>
+        <View style={[styles.actionBar, { paddingBottom: insets.bottom + spacing.sm }]}
+          onLayout={(event) => {
+            const height = Math.round(event.nativeEvent.layout.height);
+            setActionBarHeight((current) => (current === height ? current : height));
+          }}>
           {readOnly ? null : (
             <PressableScale accessibilityRole="button" accessibilityLabel="폴더에 담기"
               onPress={onOpenPlaceFolders} style={styles.actionIcon}>
@@ -884,16 +901,21 @@ export function PlaceDetailScreen({
             <Ionicons name="navigate" size={17} color={colors.onPrimary} />
             <Text kind="tight" style={styles.actionPrimaryText}>길찾기</Text>
           </PressableScale>
-          <PressableScale accessibilityRole="button" accessibilityLabel="이곳 공유하기"
+          {/* 2026-12-18 AI 테스터(소라): 종이비행기 아이콘만 있어서 '같이 가자'를 못 찾았다.
+              아이콘 옆에 이름을 붙여, 처음 보는 사람도 누르기 전에 무엇인지 알게 한다. */}
+          <PressableScale accessibilityRole="button" accessibilityLabel="같이 가자 — 이곳 공유하기"
             accessibilityHint="누르면 같이 가자 공유 창이 바로 열려요. 길게 누르면 공유 설정이 열려요."
             accessibilityState={{ busy: shareBusy }}
             disabled={shareBusy}
             onPress={() => void shareTogether()} onLongPress={() => setShareOpen(true)}
-            style={styles.actionIcon}>
+            style={styles.actionShare}>
             {shareBusy ? (
               <ActivityIndicator size="small" color={colors.ink} />
             ) : (
-              <Ionicons name="paper-plane-outline" size={20} color={colors.ink} />
+              <>
+                <Ionicons name="paper-plane-outline" size={18} color={colors.ink} />
+                <Text kind="tight" style={styles.actionShareText}>같이 가자</Text>
+              </>
             )}
           </PressableScale>
         </View>
@@ -945,7 +967,19 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.surfaceMuted,
   },
   /** 남는 폭은 바깥 Pressable 이 차지한다(style 은 안쪽 View 로 간다). */
-  actionPrimarySlot: { flex: 1 },
+  actionPrimarySlot: { flex: 1, minWidth: 0 },
+  // '같이 가자'는 아이콘 옆에 이름을 붙인 알약 — 공유가 숨어 있던 문제(2026-12-18).
+  actionShare: {
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 14,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surfaceMuted,
+  },
+  actionShareText: { ...typography.small, color: colors.ink, fontWeight: '700' },
   actionPrimary: {
     flex: 1,
     minHeight: 48,

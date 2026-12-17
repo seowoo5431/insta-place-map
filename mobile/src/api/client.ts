@@ -177,6 +177,10 @@ const DEFAULT_TIMEOUT_MS = 25_000;
 // 캡처는 10장까지 보낼 수 있고 서버가 장당 비전 읽기(최대 8초)를 한다. 25초로는
 // 4장부터 이미 늦어 실패 화면이 떴다(5차 점검 F2). 이 요청만 넉넉히 기다린다.
 const CAPTURE_TIMEOUT_MS = 60_000;
+/** 연결이 끊긴 것인지 확인하기까지, 첫 실패 뒤 다시 보내기 전에 쉬는 시간(ms). */
+const NETWORK_RETRY_DELAY_MS = 350;
+/** 첫 실패가 이보다 빨리 났으면 '잠깐 흔들림'으로 보고 한 번 더 보낸다(느린 실패는 오프라인으로 본다). */
+const NETWORK_RETRY_WINDOW_MS = 2_500;
 
 export class ApiError extends Error {
   readonly status: number;
@@ -207,7 +211,7 @@ export class ApiError extends Error {
   }
 
   get isNetworkError(): boolean {
-    return this.code === 'network_error' || this.code === 'timeout';
+    return this.code === 'network_error' || this.code === 'transient_network' || this.code === 'timeout';
   }
 
   get isRateLimited(): boolean {
@@ -543,19 +547,10 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       timeoutMs?: number;
     } = {},
   ): Promise<T> {
-    const controller = new AbortController();
-    let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      controller.abort();
-    }, init.timeoutMs ?? timeoutMs);
-
+    const method = init.method ?? 'GET';
+    const url = `${baseUrl}${path}`;
     const external = init.signal;
-    const forwardAbort = () => controller.abort();
-    if (external) {
-      if (external.aborted) controller.abort();
-      else external.addEventListener('abort', forwardAbort);
-    }
+    const requestTimeout = init.timeoutMs ?? timeoutMs;
 
     const headers: Record<string, string> = { Accept: 'application/json', ...(init.headers ?? {}) };
     const token = currentToken();
@@ -563,22 +558,91 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     const body = init.body === undefined ? undefined : JSON.stringify(init.body);
     if (body !== undefined) headers['Content-Type'] = 'application/json';
 
-    let response: HttpResponseLike;
-    try {
-      response = await doFetch(`${baseUrl}${path}`, { method: init.method ?? 'GET', headers, body, signal: controller.signal });
-    } catch (cause) {
-      if (timedOut) {
-        // 시간은 숫자로 말하지 않는다. 사용자는 기다린 사실과 다음 행동만 알면 된다.
-        throw new ApiError(ERROR_COPY.timeout, { code: 'timeout', cause });
+    /** 요청 한 번. 연결 단계에서 실패하면 network_error·timeout·aborted 로 바꿔 던진다. */
+    async function attempt(target: string, override?: { method: string; body?: string }): Promise<HttpResponseLike> {
+      const controller = new AbortController();
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, requestTimeout);
+      const forwardAbort = () => controller.abort();
+      if (external) {
+        if (external.aborted) controller.abort();
+        else external.addEventListener('abort', forwardAbort);
       }
-      if (external?.aborted) throw new ApiError('요청을 취소했어요.', { code: 'aborted', cause });
-      throw new ApiError(`인터넷 연결이 잠깐 끊겼어요. 입력한 내용은 그대로 두었어요. 연결을 확인하고 다시 시도해 주세요.`, {
-        code: 'network_error',
-        cause,
-      });
-    } finally {
-      clearTimeout(timer);
-      external?.removeEventListener('abort', forwardAbort);
+      try {
+        return await doFetch(target, {
+          method: override?.method ?? method,
+          headers,
+          body: override ? override.body : body,
+          signal: controller.signal,
+        });
+      } catch (cause) {
+        if (timedOut) {
+          // 시간은 숫자로 말하지 않는다. 사용자는 기다린 사실과 다음 행동만 알면 된다.
+          throw new ApiError(ERROR_COPY.timeout, { code: 'timeout', cause });
+        }
+        if (external?.aborted) throw new ApiError('요청을 취소했어요.', { code: 'aborted', cause });
+        throw new ApiError(`인터넷 연결이 잠깐 끊겼어요. 입력한 내용은 그대로 두었어요. 연결을 확인하고 다시 시도해 주세요.`, {
+          code: 'network_error',
+          cause,
+        });
+      } finally {
+        clearTimeout(timer);
+        external?.removeEventListener('abort', forwardAbort);
+      }
+    }
+
+    /**
+     * 연결이 살아 있는지만 짧게 확인한다(상태 코드는 보지 않는다 — 응답이 오면 길은 뚫린 것).
+     *
+     * 같은 서버에 물으므로 '서버가 죽음'과 '기기가 오프라인'은 둘 다 실패로 나온다. 그래서
+     * 이 확인은 **실패를 오프라인으로 몰지 않기 위한** 용도로만 쓴다: 응답이 오면 사용자 잘못이 아니다.
+     */
+    async function reachable(): Promise<boolean> {
+      try {
+        await attempt(`${baseUrl}/api/health`, { method: 'GET' });
+        return true;
+      } catch {
+        return false;
+      }
+    }
+
+    /**
+     * 연결 단계 실패를 사용자 문장으로 바꾼다 (2026-12-18 AI 테스터 소라).
+     *
+     * 소라는 온라인인데 폴더 이름 저장이 "인터넷 연결이 잠깐 끊겼어요"로 실패했고, 같은 버튼을
+     * 다시 누르면 저장됐다. 한 번의 잠깐 실패를 사용자 잘못(오프라인)으로 돌린 셈이다.
+     *  - 서버에 닿지 않았고 확인 요청마저 실패하면 → 지금 문구 그대로(연결 확인 안내).
+     *  - 확인 요청이 응답하면 → '인터넷이 끊겼다'가 아니라 '연결이 잠깐 흔들렸다'로 말한다.
+     */
+    async function networkFailure(error: unknown): Promise<unknown> {
+      if (!(error instanceof ApiError) || error.code !== 'network_error') return error;
+      if (path === '/api/health') return error;
+      if (await reachable()) {
+        return new ApiError(ERROR_COPY.transient, { code: 'transient_network', cause: error });
+      }
+      return error;
+    }
+
+    let response: HttpResponseLike;
+    const startedAt = Date.now();
+    try {
+      response = await attempt(url);
+    } catch (first) {
+      // 본문을 다시 보내도 같은 결과인 요청만 한 번 더 시도한다(POST 는 두 번 저장될 수 있다).
+      const safeToRetry = method === 'GET' || method === 'HEAD' || method === 'PUT' || method === 'PATCH' || method === 'DELETE';
+      const failedFast = Date.now() - startedAt < NETWORK_RETRY_WINDOW_MS;
+      if (!(safeToRetry && failedFast && first instanceof ApiError && first.code === 'network_error')) {
+        throw await networkFailure(first);
+      }
+      await new Promise((resolve) => setTimeout(resolve, NETWORK_RETRY_DELAY_MS));
+      try {
+        response = await attempt(url);
+      } catch (second) {
+        throw await networkFailure(second);
+      }
     }
 
     const raw = await response.text().catch(() => '');

@@ -108,7 +108,7 @@ test('상세는 쏙핀식 하단 액션 바(담기·길찾기·공유)를 둔다
   assert.match(detail, /actionBar: \{[\s\S]{0,300}position: 'absolute'/);
   assert.match(detail, /accessibilityLabel="폴더에 담기"/);
   assert.match(detail, /accessibilityLabel="길찾기"/);
-  assert.match(detail, /accessibilityLabel="이곳 공유하기"/);
+  assert.match(detail, /accessibilityLabel="같이 가자 — 이곳 공유하기"/);
   // 스크롤 끝 여백은 바 높이에서 계산한다(손으로 고른 110px 금지).
   assert.match(detail, /const ACTION_BAR_CLEARANCE = 48 \+ 28 \+ 16/);
 });

@@ -30,6 +30,29 @@ interface Props {
   /** 폴더 장소들로 동선 화면을 연다(2026-12-15). */
   onOpenRoute: (places: Place[], title: string) => void;
   onChanged: () => void;
+  /**
+   * 열자마자 '새 폴더' 만들기 폼을 띄운다(2026-12-18 AI 테스터 소라).
+   *
+   * 폴더 탭의 `첫 폴더 만들기` 가 빈 `내 폴더` 화면을 한 번 더 거친 뒤에야 폼을 열어,
+   * "만들기 버튼을 두 번 눌러야 한다"는 지적을 받았다. 이제 그 버튼은 폼을 바로 연다.
+   */
+  startCreating?: boolean;
+}
+
+interface FolderEditor {
+  id: string | null;
+  title: string;
+  emoji: string | null;
+  color: FolderColor | null;
+}
+
+/** 새 폴더의 기본 대표 색 — 팔레트의 첫 색(땅콩). */
+const DEFAULT_FOLDER_COLOR: FolderColor = FOLDER_COLOR_ORDER[0] ?? 'peanut';
+
+function blankEditor(): FolderEditor {
+  // 2026-12-18 AI 테스터(소라): 새 폴더·이름 수정 화면에서 아무 색도 선택되지 않아 보였다.
+  // 팔레트 첫 색을 미리 골라 두어 '지금 이 색으로 만든다'가 눈에 보이게 한다.
+  return { id: null, title: '', emoji: null, color: DEFAULT_FOLDER_COLOR };
 }
 
 /**
@@ -39,7 +62,7 @@ interface Props {
  * 그 폴더의 장소와 공유·수정·삭제가 한 장에 모인 시트가 올라온다(예전에는 카드가
  * 그 자리에서 펼쳐졌는데, 두 열 보드에서는 펼침이 흐름을 끊어 시트로 옮겼다).
  */
-export function FoldersScreen({ api, onClose, onSelectPlace, onOpenSharedFolder, onOpenRoute, onChanged }: Props) {
+export function FoldersScreen({ api, onClose, onSelectPlace, onOpenSharedFolder, onOpenRoute, onChanged, startCreating = false }: Props) {
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const insets = useSafeAreaInsets();
@@ -53,7 +76,7 @@ export function FoldersScreen({ api, onClose, onSelectPlace, onOpenSharedFolder,
   const pending = useRef(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [editor, setEditor] = useState<{ id: string | null; title: string; emoji: string | null; color: FolderColor | null } | null>(null);
+  const [editor, setEditor] = useState<FolderEditor | null>(() => (startCreating ? blankEditor() : null));
   const [editorError, setEditorError] = useState<string | null>(null);
   const [code, setCode] = useState('');
   const [codeError, setCodeError] = useState<string | null>(null);
@@ -100,7 +123,9 @@ export function FoldersScreen({ api, onClose, onSelectPlace, onOpenSharedFolder,
 
   function openEditor(folder?: MapFolder<MapFolderItem>) {
     setEditorError(null);
-    setEditor({ id: folder?.id ?? null, title: folder?.title ?? '', emoji: folder?.emoji ?? null, color: folder?.color ?? null });
+    setEditor(folder
+      ? { id: folder.id, title: folder.title, emoji: folder.emoji ?? null, color: folder.color ?? null }
+      : blankEditor());
   }
 
   function replaceFolder(folder: MapFolder) {
@@ -132,10 +157,14 @@ export function FoldersScreen({ api, onClose, onSelectPlace, onOpenSharedFolder,
   function save() {
     if (!editor?.title.trim()) return;
     const body = { title: editor.title.trim(), emoji: editor.emoji, color: editor.color };
+    const renaming = Boolean(editor.id);
     void perform(async () => {
       replaceFolder(editor.id ? await api.updateFolder(editor.id, body) : await api.createFolder(body));
       hapticLight('success');
       setEditor(null);
+      // 2026-12-18 AI 테스터(소라): 이름을 저장해도 아래 폴더 시트(공유·수정·삭제)가 그대로 열려 있어
+      // 탭 바를 덮고 지도 탭이 눌리지 않았다. 수정 저장이 끝나면 시트도 함께 닫는다.
+      if (renaming) setExpandedId(null);
     }, true);
   }
 
@@ -347,7 +376,7 @@ export function FoldersScreen({ api, onClose, onSelectPlace, onOpenSharedFolder,
               </View>
               <Field label="폴더 이름" value={editor.title} maxLength={40} editable={!busy} error={editorError}
                 onChangeText={(title) => { setEditor({ ...editor, title }); setEditorError(null); }} placeholder="폴더 이름 입력" />
-              <Text style={styles.body}>대표 색</Text>
+              <Text style={styles.body}>대표 색{editor.color ? ` · ${FOLDER_COLOR_LABELS[editor.color]}` : ''}</Text>
               <View style={styles.colorRow} accessibilityLabel="폴더 대표 색 고르기">
                 {FOLDER_COLOR_ORDER.map((color) => {
                   const on = editor.color === color;

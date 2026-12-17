@@ -291,8 +291,10 @@ test("'같이 가자'는 카드·상세 모두 1탭 공유로 연결된다", () 
   assert.match(home, /sharePlaceTogether\(api, place\)/);
 
   const detail = read('screens/PlaceDetailScreen.tsx');
-  // 기존 테스트(sokpinUi20261212·phase3Ux)가 accessibilityLabel 을 찾는다 — 그대로 둔다.
-  assert.match(detail, /accessibilityLabel="이곳 공유하기"/);
+  // 기존 테스트(sokpinUi20261212·phase3Ux)가 공유 버튼 라벨을 찾는다 — 2026-12-18 AI 테스터(소라)가
+  // 종이비행기만으로는 못 찾았다고 해, 눈에 보이는 이름(`같이 가자`)을 붙이고 라벨도 그에 맞딘다.
+  assert.match(detail, /accessibilityLabel="같이 가자 — 이곳 공유하기"/);
+  assert.match(detail, />같이 가자<\/Text>/);
   assert.match(detail, /onPress=\{\(\) => void shareTogether\(\)\}/);
   // 범위 설정·링크 폐기는 길게 눌러 기존 시트에서 연다(기능을 잃지 않는다).
   assert.match(detail, /onLongPress=\{\(\) => setShareOpen\(true\)\}/);

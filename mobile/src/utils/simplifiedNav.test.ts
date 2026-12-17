@@ -62,8 +62,12 @@ test('지도·폴더 화면에 둘러보기·캡처·AI 코스·주변 행사 �
  */
 test('동선은 시트 머리말의 작은 입구 하나로만 돌아왔다', () => {
   const home = read('screens/HomeScreen.tsx');
-  assert.equal(home.match(/onOpenRoute/g)?.length, 3, 'HomeScreen 의 동선 입구는 prop 선언·구조 분해·호출 각 한 번뿐이어야 한다');
+  // 2026-12-18 AI 테스터(민지): 시트 머리말의 알약이 담은 곳 2곳 미만에서는 통째로 숨겨져
+  // 동선 입구가 화면 어디에도 없었다. 입구는 늘 두고, 폴더 탭 보조 줄에 한 곳 더 둔다.
+  // 그래서 호출은 prop 선언·구조 분해 + 두 자리(시트 머리말 알약·폴더 탭) = 4번이다.
+  assert.equal(home.match(/onOpenRoute/g)?.length, 4, 'HomeScreen 의 동선 입구는 시트 알약 하나와 폴더 탭 한 곳뿐이어야 한다');
   assert.match(home, /style={styles\.routePill}/);
+  assert.match(home, /담은 곳으로 동선 짜기/);
   assert.match(app(), /<RouteScreen/);
 });
 
