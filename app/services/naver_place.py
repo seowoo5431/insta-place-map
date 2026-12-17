@@ -836,7 +836,7 @@ def _same_brand_with_extra_word(saved: str, candidate: str) -> bool:
         return False
     if len(cores_a) != len(cores_b):
         return False
-    differs = [(x, y) for x, y in zip(cores_a, cores_b) if x != y]
+    differs = [(x, y) for x, y in zip(cores_a, cores_b, strict=True) if x != y]
     if len(differs) != 1:
         return False
     first, second = differs[0]
