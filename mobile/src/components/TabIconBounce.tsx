@@ -1,0 +1,72 @@
+import { useEffect, useRef } from 'react';
+import { Animated, Easing, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
+
+import { motion, spring } from '../theme';
+import { useMotionSettings } from '../hooks/useMotionSettings';
+
+/**
+ * 하단 탭 아이콘의 활성 반응.
+ *
+ * - 탭이 켜지는 순간 아이콘이 살짝 작아졌다가 스프링으로 튀어 오른다(`spring.bounce`).
+ *   화면이 바뀌는 것과 동시에 아이콘이 '톡' 하고 반응해 눌렀다는 것을 손끝 다음으로 알린다.
+ * - 뒤에 깔리는 알약(선택 표시)은 `motion.transition` 동안 부드럽게 나타났다 사라진다.
+ *   모션을 꺼 두면 알약만 즉시 켜지고 아이콘은 움직이지 않는다.
+ * - `style` 은 알약과 아이콘이 함께 쓰는 칸 크기다(예: 54×29 알약).
+ */
+export interface TabIconBounceProps {
+  active: boolean;
+  children: React.ReactNode;
+  /** 아이콘 뒤 알약 색. 없으면 알약을 그리지 않는다. */
+  pillColor?: string;
+  /** 칸 크기·모서리. 알약과 아이콘 중심이 이 칸을 함께 쓴다. */
+  style?: StyleProp<ViewStyle>;
+}
+
+export function TabIconBounce({ active, children, pillColor, style }: TabIconBounceProps) {
+  const { animated } = useMotionSettings();
+  const bounce = useRef(new Animated.Value(1)).current;
+  const pill = useRef(new Animated.Value(active ? 1 : 0)).current;
+
+  useEffect(() => {
+    if (!animated) {
+      bounce.setValue(1);
+      pill.setValue(active ? 1 : 0);
+      return undefined;
+    }
+    const fade = Animated.timing(pill, {
+      toValue: active ? 1 : 0,
+      duration: motion.transition,
+      easing: Easing.out(Easing.quad),
+      useNativeDriver: true,
+    });
+    fade.start();
+    if (!active) {
+      bounce.setValue(1);
+      return () => fade.stop();
+    }
+    bounce.setValue(0.84);
+    const pop = Animated.spring(bounce, { toValue: 1, ...spring.bounce, useNativeDriver: true });
+    pop.start();
+    return () => {
+      fade.stop();
+      pop.stop();
+    };
+  }, [active, animated, bounce, pill]);
+
+  return (
+    <Animated.View style={[styles.slot, style]}>
+      {pillColor ? (
+        <Animated.View
+          pointerEvents="none"
+          style={[StyleSheet.absoluteFill, styles.pill, { backgroundColor: pillColor, opacity: pill }]}
+        />
+      ) : null}
+      <Animated.View style={{ transform: [{ scale: bounce }] }}>{children}</Animated.View>
+    </Animated.View>
+  );
+}
+
+const styles = StyleSheet.create({
+  slot: { alignItems: 'center', justifyContent: 'center' },
+  pill: { borderRadius: 15 },
+});

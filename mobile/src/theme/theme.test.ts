@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { characterSize, colors, motion, palette, radius, spacing, typography } from './tokens';
+import { characterSize, colors, motion, palette, pressScale, radius, spacing, spring, typography } from './tokens';
 
 /**
  * 디자인 토큰 회귀 검사.
@@ -78,11 +78,21 @@ test('theme: 화면 전환 모션은 150~250ms 안에 끝난다', () => {
     assert.ok(motion[name] >= 150, `${name} 이 150ms 보다 짧다`);
     assert.ok(motion[name] <= 250, `${name} 이 250ms 보다 길다`);
   }
-  // 누르는 반응은 즉답이어야 한다.
+  // 누르는 반응은 즉답이어야 한다(눌림 70ms, 예전 이름 tap 90ms).
+  assert.ok(motion.press <= 90);
   assert.ok(motion.tap <= 120);
-  // 저장 축하는 1.5초를 넘지 않는다.
-  assert.ok(motion.confettiDuration <= 1500);
-  assert.ok(motion.confettiParticles <= motion.confettiMaxParticles);
+  // 상태 전환(칩·토글)은 진입 모션보다 짧게 — 손을 떼고 나서 기다리면 굼떠 보인다.
+  assert.ok(motion.chip > motion.press && motion.chip <= motion.transition + 20);
+  // 스프링은 흔들리지 않게 감쇠를 충분히 준다(damping 이 낮으면 장난감처럼 튄다).
+  for (const name of ['press', 'sheet', 'bounce', 'settle'] as const) {
+    assert.ok(spring[name].damping >= 9, `${name} 스프링이 너무 잘 튄다`);
+    assert.ok(spring[name].stiffness >= 200, `${name} 스프링이 너무 무디다`);
+  }
+  // 눌림 비율은 0.96~0.985 사이만 쓴다 — 더 줄이면 카드가 흔들려 보인다.
+  for (const name of ['chip', 'button', 'card'] as const) {
+    assert.ok(pressScale[name] >= 0.95 && pressScale[name] <= 0.99, `${name} ${pressScale[name]}`);
+  }
+  assert.ok(pressScale.card > pressScale.button && pressScale.button > pressScale.chip);
 });
 
 test('theme: 카드 면과 헤어라인이 바탕에서 조용히 구분된다', () => {

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, PanResponder } from 'react-native';
 
-import { motion } from '../theme';
+import { motion, spring } from '../theme';
 import { useMotionSettings } from '../hooks/useMotionSettings';
 import { hapticLight } from '../services/haptics';
 import { shouldDismissSheet, shouldStartSheetDrag } from '../utils/sheetDismiss';
@@ -48,10 +48,10 @@ export function useSheetAnimation(visible: boolean, options: SheetAnimationOptio
         return undefined;
       }
       progress.setValue(0);
-      const animation = Animated.timing(progress, {
+      // 여는 것은 스프링: 아래에서 올라와 흔들림 없이 '무게감 있게' 앉는다(2026-12-17 손맛).
+      const animation = Animated.spring(progress, {
         toValue: 1,
-        duration: motion.sheet,
-        easing: Easing.out(Easing.cubic),
+        ...spring.sheet,
         useNativeDriver: true,
       });
       animation.start();
@@ -79,8 +79,7 @@ export function useSheetAnimation(visible: boolean, options: SheetAnimationOptio
   const settleBack = useCallback(() => {
     Animated.spring(drag, {
       toValue: 0,
-      friction: 7,
-      tension: 140,
+      ...spring.settle,
       useNativeDriver: true,
     }).start();
   }, [drag]);

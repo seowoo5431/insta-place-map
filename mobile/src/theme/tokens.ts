@@ -154,6 +154,18 @@ export const shadow = {
     shadowRadius: 4,
     elevation: 1,
   },
+  /**
+   * 지도 위에 떠 있는 작은 알약(검색바·필터 칩·도구 버튼)의 아주 얕은 그늘.
+   * 2026-12-17 손맛·모션 개편: `card` 는 흰 바탕 위 카드용이라 지도 위에서는 윤곽이 약했다.
+   * 면은 그대로 두고 그늘만 한 단계 넓게 퍼뜨려 '떠 있는' 느낌만 준다.
+   */
+  floatSoft: {
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.06,
+    shadowRadius: 16,
+    elevation: 3,
+  },
   floating: {
     shadowColor: '#0F172A',
     shadowOffset: { width: 0, height: 8 },
@@ -172,23 +184,54 @@ export const shadow = {
 
 /**
  * 모션 길이(ms).
- * - `tap`: 누르는 순간의 반응. 즉답이어야 해서 90ms.
+ * - `press`: 버튼이 눌려 들어가는 시간. 손끝에 닿는 즉답(70ms).
+ * - `tap`: 예전 이름(`press` 의 90ms). 호출부 호환을 위해 남긴다.
  * - `transition`·`sheet`·`fade`: 화면·시트 진입. 모두 150~250ms 안.
- * - `confettiDuration`: 저장 성공 축하. 1.5초 안에 스스로 끝난다.
+ * - `chip`: 필터 칩·토글의 켜짐/꺼짐 색 전환. 손을 뗀 뒤에도 이어져 '스윽' 바뀐다.
+ * - `pop`: 탭 아이콘·체크 표시가 작게 튀는 시간(스프링이 실제로 멈추는 느낌값).
+ * - `success`: 저장 완료 표시.
+ *
+ * 2026-12-17: 장난감 같은 폭죽을 없애고, 눌림·상태 전환·시트 이동의 결만 남겼다.
  */
 export const motion = {
+  press: 70,
   tap: 90,
   fade: 150,
   transition: 180,
+  chip: 170,
   sheet: 220,
   /** 시트가 닫히는 역재생 길이(ms). 여는 것보다 조금 빠르게 끝나 손에서 떨어진 느낌을 준다. */
   sheetClose: 190,
   success: 260,
-  confettiDuration: 1200,
-  confettiParticles: 18,
-  confettiMaxParticles: 24,
+  pop: 320,
   stagger: 18,
 } as const;
+
+/**
+ * 스프링 값. `Animated.spring` 에 그대로 펼쳐 넣는다.
+ *
+ * - `press`: 손을 뗀 뒤 제자리로 돌아오는 결. 살짝 지나쳤다 멈춰 '쫀득한' 느낌을 준다.
+ * - `sheet`: 시트가 올라와 멈출 때. 흔들림 없이 무게감 있게 앉힌다.
+ * - `bounce`: 탭 아이콘·체크 표시가 작게 튀었다 앉는 결.
+ * - `settle`: 끌어 놓은 것을 놓았을 때 부드럽게 붙는 결.
+ */
+export const spring = {
+  press: { damping: 14, stiffness: 340, mass: 0.7 },
+  sheet: { damping: 26, stiffness: 320, mass: 0.92 },
+  bounce: { damping: 9, stiffness: 300, mass: 0.7 },
+  settle: { damping: 22, stiffness: 260, mass: 0.9 },
+} as const;
+
+/**
+ * 누를 때 줄어드는 비율. 요소가 클수록 덜 줄여야 자연스럽다(카드를 0.96으로 줄이면 흔들려 보인다).
+ * 0.96~0.985 사이만 쓴다.
+ */
+export const pressScale = {
+  chip: 0.955,
+  button: 0.97,
+  card: 0.985,
+} as const;
+export type PressIntensity = keyof typeof pressScale;
 
 /** 캐릭터가 움직일 때 쓰는 크기 기본값. */
 export const characterSize = {

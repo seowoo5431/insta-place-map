@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Modal, Pressable, StyleSheet, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Animated, Modal, Pressable, StyleSheet, View } from 'react-native';
 import { AppText as Text } from './AppText';
 
 import {
@@ -16,7 +16,7 @@ import { useHostToast, useOverlayHost } from '../hooks/useOverlayHost';
 import { useMotionSettings } from '../hooks/useMotionSettings';
 import { Snackbar } from './Snackbar';
 import type { SnackbarTone } from './Snackbar';
-import { radius, shadow, spacing, typography } from '../theme';
+import { radius, shadow, spacing, spring, typography } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { PressableScale } from './PressableScale';
@@ -127,7 +127,7 @@ function DialogBody({ request, choice }: { request: PendingConfirm | null; choic
       <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button" accessibilityLabel="닫기"
         onPress={() => dismissPending(choice)} />
       {choice ? (
-        <View style={styles.card} accessibilityRole="alert" accessibilityViewIsModal accessibilityLiveRegion="polite">
+        <DialogEnter style={styles.card} accessibilityRole="alert" accessibilityViewIsModal accessibilityLiveRegion="polite">
           <Text accessibilityRole="header" style={styles.title}>{choice.title}</Text>
           {choice.message ? <Text style={styles.message}>{choice.message}</Text> : null}
           <View style={styles.choiceList}>
@@ -146,9 +146,9 @@ function DialogBody({ request, choice }: { request: PendingConfirm | null; choic
               <Text style={styles.cancelText}>취소</Text>
             </PressableScale>
           </View>
-        </View>
+        </DialogEnter>
       ) : request ? (
-        <View style={styles.card} accessibilityRole="alert" accessibilityViewIsModal accessibilityLiveRegion="polite">
+        <DialogEnter style={styles.card} accessibilityRole="alert" accessibilityViewIsModal accessibilityLiveRegion="polite">
           <Text accessibilityRole="header" style={styles.title}>{request.title}</Text>
           {request.message ? <Text style={styles.message}>{request.message}</Text> : null}
           <View style={styles.actions}>
@@ -173,9 +173,36 @@ function DialogBody({ request, choice }: { request: PendingConfirm | null; choic
               </Text>
             </PressableScale>
           </View>
-        </View>
+        </DialogEnter>
       ) : null}
     </View>
+  );
+}
+
+/**
+ * 확인 카드가 뜰 때의 짧은 등장(2026-12-17 손맛).
+ *
+ * 딤 위에서 카드가 0.94 → 1 로 살짝 커지며 나타나 '툭' 하고 튀어나오지 않는다.
+ * 모션을 꺼 두면 첫 프레임부터 그대로 보인다(확인·취소 동작은 언제나 그대로).
+ */
+function DialogEnter({ style, children, ...rest }: React.ComponentProps<typeof Animated.View>) {
+  const { animated } = useMotionSettings();
+  const progress = useRef(new Animated.Value(animated ? 0 : 1)).current;
+  useEffect(() => {
+    if (!animated) {
+      progress.setValue(1);
+      return undefined;
+    }
+    progress.setValue(0);
+    const animation = Animated.spring(progress, { toValue: 1, ...spring.sheet, useNativeDriver: true });
+    animation.start();
+    return () => animation.stop();
+  }, [animated, progress]);
+  const scale = progress.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1] });
+  return (
+    <Animated.View {...rest} style={[style, { opacity: progress, transform: [{ scale }] }]}>
+      {children}
+    </Animated.View>
   );
 }
 

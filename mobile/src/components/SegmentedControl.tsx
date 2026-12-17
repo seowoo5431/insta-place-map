@@ -1,10 +1,11 @@
-import { useMemo } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Animated, StyleSheet, View } from 'react-native';
 import { AppText as Text } from './AppText';
 
 import { PressableScale } from './PressableScale';
-import { radius, spacing, typography } from '../theme';
+import { radius, spacing, spring, typography } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
+import { useMotionSettings } from '../hooks/useMotionSettings';
 import type { ThemeColors } from '../theme/dark';
 
 export interface SegmentOption<K extends string> {
@@ -20,11 +21,19 @@ export interface SegmentedControlProps<K extends string> {
   accessibilityLabel?: string;
 }
 
+/** 바탕 안쪽 여백(2)과 칸 사이 간격(2) — 흰 thumb 위치를 같은 값으로 계산한다. */
+const TRACK_PADDING = 2;
+const SEGMENT_GAP = 2;
+
 /**
  * iOS 스타일 세그먼트 컨트롤.
  *
  * 홈·동선 화면의 알약형 2분할과 달리, 파티 상세처럼 **3개 이상**을 한 줄에 놓을 때 쓴다.
  * 바탕은 옅은 회색 면, 선택된 칸만 흰 면 + 얕은 그림자로 떠 보이게 한다(iOS 기본 모양).
+ *
+ * 2026-12-17 손맛 개편: 흰 thumb 이 칸 사이를 **스프링으로 미끄러진다**(iOS 기본 세그먼트처럼).
+ * 예전에는 칸이 즉시 반전돼 어느 쪽으로 옮겼는지 눈이 따라가지 못했다.
+ * 모션을 꺼 두면 thumb 이 곧바로 그 칸으로 간다(선택 자체는 언제나 그대로).
  * 각 칸은 44px 터치 높이를 확보한다.
  */
 export function SegmentedControl<K extends string>({
@@ -34,9 +43,48 @@ export function SegmentedControl<K extends string>({
   accessibilityLabel,
 }: SegmentedControlProps<K>) {
   const colors = useThemeColors();
+  const { animated } = useMotionSettings();
   const styles = useMemo(() => makeStyles(colors), [colors]);
+  const index = Math.max(0, options.findIndex((option) => option.key === value));
+  const [trackWidth, setTrackWidth] = useState(0);
+  const thumb = useRef(new Animated.Value(index)).current;
+  const mounted = useRef(false);
+
+  useEffect(() => {
+    if (!mounted.current) {
+      mounted.current = true;
+      thumb.setValue(index);
+      return undefined;
+    }
+    if (!animated) {
+      thumb.setValue(index);
+      return undefined;
+    }
+    const animation = Animated.spring(thumb, { toValue: index, ...spring.settle, useNativeDriver: true });
+    animation.start();
+    return () => animation.stop();
+  }, [animated, index, thumb]);
+
+  const slotWidth = trackWidth > 0
+    ? Math.max(0, (trackWidth - TRACK_PADDING * 2 - SEGMENT_GAP * (options.length - 1)) / Math.max(1, options.length))
+    : 0;
+  const translateX = Animated.multiply(thumb, slotWidth + SEGMENT_GAP);
+
   return (
-    <View style={styles.track} accessibilityRole="tablist" accessibilityLabel={accessibilityLabel}>
+    <View
+      style={styles.track}
+      accessibilityRole="tablist"
+      accessibilityLabel={accessibilityLabel}
+      onLayout={(event) => setTrackWidth(Math.round(event.nativeEvent.layout.width))}
+    >
+      {slotWidth > 0 ? (
+        <Animated.View
+          pointerEvents="none"
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          style={[styles.thumb, { width: slotWidth, transform: [{ translateX }] }]}
+        />
+      ) : null}
       {options.map((option) => {
         const on = option.key === value;
         return (
@@ -46,10 +94,12 @@ export function SegmentedControl<K extends string>({
             accessibilityRole="tab"
             accessibilityState={{ selected: on }}
             accessibilityLabel={option.label}
+            hapticKind="select"
+            intensity="chip"
             onPress={() => {
               if (!on) onChange(option.key);
             }}
-            style={[styles.segment, on ? styles.segmentOn : null]}
+            style={styles.segment}
           >
             <Text kind="tight" style={[styles.label, on ? styles.labelOn : null]} numberOfLines={1}>
               {option.label}
@@ -64,10 +114,26 @@ export function SegmentedControl<K extends string>({
 const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   track: {
     flexDirection: 'row',
-    padding: 2,
+    padding: TRACK_PADDING,
     borderRadius: radius.md,
     backgroundColor: colors.surfaceMuted,
-    gap: 2,
+    gap: SEGMENT_GAP,
+  },
+  // 흰 thumb: 선택 칸 뒤에서 미끄러진다. 칸 자체는 투명해 thumb 이 비쳐 보인다.
+  thumb: {
+    position: 'absolute',
+    top: TRACK_PADDING,
+    bottom: TRACK_PADDING,
+    left: TRACK_PADDING,
+    borderRadius: radius.sm,
+    backgroundColor: colors.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.line,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.06,
+    shadowRadius: 3,
+    elevation: 1,
   },
   segmentSlot: { flex: 1 },
   segment: {
@@ -77,15 +143,6 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     borderRadius: radius.sm,
     paddingHorizontal: spacing.xs,
   },
-  // 선택 칸: 흰 면 + 헤어라인. iOS 세그먼트의 '떠 있는' 느낌만, 그림자는 아주 얕게.
-  segmentOn: {
-    backgroundColor: colors.surface,
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.08,
-    shadowRadius: 2,
-    elevation: 1,
-  },
-  label: { ...typography.body, color: colors.inkSoft, fontWeight: '600' },
+  label: { ...typography.small, color: colors.inkSoft, fontWeight: '600' },
   labelOn: { color: colors.ink, fontWeight: '700' },
 });
