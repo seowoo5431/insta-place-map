@@ -15,6 +15,8 @@ import json
 from typing import Any
 from urllib.parse import quote
 
+from .services import share_interest
+
 SITE_NAME = "땅콩"
 SITE_TAGLINE = "링크 한 번으로 통째로 내 지도에"
 OG_IMAGE_PATH = "/static/og-share.png"
@@ -125,8 +127,11 @@ def render_share_page(
     base_url: str,
     include_notes: bool,
     image_url: str | None = None,
+    ref: str = "",
 ) -> str:
     slug = str(collection["slug"])
+    target = share_interest.target_for("m", slug)
+    ref = share_interest.normalize_ref(ref) or share_interest.ref_for(target)
     title = og_title(collection, len(items))
     description = og_description(collection, items)
     page_url = share_url(base_url, slug)
@@ -306,8 +311,7 @@ def render_share_page(
 <body>
   <main class="page">
     <div class="topbar">
-      <span class="brand"><img src="{html.escape(icon_url)}" alt="" />{SITE_NAME}</span>
-      <span class="top-chip">친구가 보낸 지도 ❤️</span>
+      {share_interest.render_brand_header(icon_url, chip="친구가 보낸 지도 ❤️")}
     </div>
 
     <section class="hero">
@@ -317,6 +321,10 @@ def render_share_page(
       {f'<p class="intro">{intro}</p>' if intro else ''}
       {proof}
     </section>
+
+    <div class="interest-wrap" style="margin:14px 0 0;">
+      {share_interest.render_interest_cta(target, ref)}
+    </div>
 
     <div class="section-head">
       <h2>담긴 장소 {len(items)}곳</h2>
@@ -329,7 +337,7 @@ def render_share_page(
       <button type="button" class="btn" id="btnClone">🥜 땅콩에 통째로 내 지도에 담기 ({len(items)}곳)</button>
       <div class="cta-row">
         <button type="button" class="btn-secondary" id="btnCopy">링크 복사</button>
-        <a class="app-link" href="pinmap://m/{html.escape(slug)}">앱에서 열기</a>
+        <a class="app-link" href="pinmap://m/{html.escape(slug)}{html.escape(share_interest.query_ref(ref))}">앱에서 열기</a>
       </div>
       <p class="status" id="cloneStatus" role="status" aria-live="polite"></p>
       <p class="status freshness" id="freshNote" role="status" aria-live="polite" hidden></p>
@@ -340,7 +348,7 @@ def render_share_page(
   <script>
     (function () {{
       var slug = {_js_string(slug)};
-      var pageUrl = {_js_string(page_url)};
+      var pageUrl = {_js_string(share_interest.with_ref(page_url, ref))};
       var defaultLabel = {_js_string(f"🥜 땅콩에 통째로 내 지도에 담기 ({len(items)}곳)")};
       var button = document.getElementById('btnClone');
       var status = document.getElementById('cloneStatus');
@@ -475,6 +483,7 @@ def render_share_page(
       }});
     }})();
   </script>
+  {share_interest.interest_script()}
 </body>
 </html>
 """
@@ -519,6 +528,7 @@ def render_place_page(
     *,
     base_url: str,
     photo_url: str | None = None,
+    ref: str = "",
 ) -> str:
     """장소 1곳 공유 페이지(#20·2026-12-17 개편).
 
@@ -529,6 +539,8 @@ def render_place_page(
     계정 정보(누가 공유했는지)는 넣지 않는다 — 링크를 아는 사람만 보는 공개 정보뿐이다.
     """
     slug = str(share["slug"])
+    target = share_interest.target_for("p", slug)
+    ref = share_interest.normalize_ref(ref) or share_interest.ref_for(target)
     name = str(share.get("name") or "공유된 장소")
     page_url = place_url(base_url, slug)
     image_url = place_card_url(base_url, slug)
@@ -646,7 +658,7 @@ def render_place_page(
 </head>
 <body>
   <div class="page">
-    <div class="brand"><img src="{html.escape(icon_url)}" alt="" />{SITE_NAME}</div>
+    {share_interest.render_brand_header(icon_url, chip="공유된 장소")}
 
     <article class="card">
       {photo}
@@ -664,8 +676,9 @@ def render_place_page(
     {f'<section class="section note">📝 {note}</section>' if note else ''}
 
     <div class="cta">
-      <a class="primary" href="pinmap://p/{html.escape(slug)}">🥜 땅콩 앱으로 보기</a>
+      <a class="primary" href="pinmap://p/{html.escape(slug)}{html.escape(share_interest.query_ref(ref))}">🥜 땅콩 앱으로 보기</a>
       <p class="cta-hint">마음에 드는 곳은 내 땅콩 지도에 담아 두세요</p>
+      <div style="margin-top:10px;">{share_interest.render_interest_cta(target, ref)}</div>
     </div>
 
     <div class="maps">
@@ -673,6 +686,7 @@ def render_place_page(
       <a class="map" href="{html.escape(kakao_url)}" rel="noopener">💬 카카오 지도</a>
     </div>
   </div>
+  {share_interest.interest_script()}
 </body>
 </html>
 """

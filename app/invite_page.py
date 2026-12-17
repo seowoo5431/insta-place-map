@@ -13,16 +13,28 @@ from __future__ import annotations
 import html
 from typing import Any
 
+from .services import share_interest
+
 SITE_NAME = "땅콩"
 SITE_TAGLINE = "내가 원하는 땅에 콩! 땅콩으로 나의 지도를 완성해 봐요"
 ICON_PATH = "/static/icon.png"
 OG_IMAGE_PATH = "/static/og-share.png"
 
 
-def _page(title: str, description: str, body: str, *, base_url: str, deep_link: str) -> str:
+def _page(
+    title: str,
+    description: str,
+    body: str,
+    *,
+    base_url: str,
+    deep_link: str,
+    header: str = "",
+    script: str = "",
+) -> str:
     safe_title = html.escape(title)
     safe_description = html.escape(description)
     base = base_url.rstrip("/")
+    header = header or share_interest.render_brand_header(f"{base}{ICON_PATH}")
     return f"""<!doctype html>
 <html lang="ko">
 <head>
@@ -60,6 +72,7 @@ def _page(title: str, description: str, body: str, *, base_url: str, deep_link: 
 </head>
 <body>
 <main>
+{header}
   <div class="peanut">🥜</div>
 {body}
   <footer>{SITE_TAGLINE}</footer>
@@ -70,6 +83,7 @@ def _page(title: str, description: str, body: str, *, base_url: str, deep_link: 
     setTimeout(function () {{ window.location.href = {_js(deep_link)}; }}, 300);
   }});
 </script>
+{script}
 </body>
 </html>"""
 
@@ -88,8 +102,12 @@ def referral_url(base_url: str, code: str) -> str:
     return f"{base_url.rstrip('/')}/join?ref={code}"
 
 
-def render_party_page(party: dict[str, Any], items: list[dict[str, Any]], base_url: str) -> str:
+def render_party_page(
+    party: dict[str, Any], items: list[dict[str, Any]], base_url: str, *, ref: str = ""
+) -> str:
     code = str(party["invite_code"])
+    target = share_interest.target_for("party", code)
+    ref = share_interest.normalize_ref(ref) or share_interest.ref_for(target)
     title = str(party.get("title") or "파티 초대")
     member_count = int(party.get("member_count") or 0)
     description = f"초대 코드 {code} · {member_count}명이 함께 고르는 중"
@@ -103,14 +121,16 @@ def render_party_page(party: dict[str, Any], items: list[dict[str, Any]], base_u
   <div class="code">{html.escape(code)}</div>
   <p class="hint">{member_count}명 참여 · 후보 {len(items)}곳</p>
   {f'<ul class="list">{rows}</ul>' if rows else ''}
-  <a class="cta" href="pinmap://party/{html.escape(code)}">땅콩 앱으로 열기</a>
-  <p class="hint">앱이 없다면 땅콩을 설치한 뒤 초대 코드 <b>{html.escape(code)}</b>를 넣어 주세요.</p>"""
+  <a class="cta" href="pinmap://party/{html.escape(code)}{html.escape(share_interest.query_ref(ref))}">땅콩 앱으로 열기</a>
+  <p class="hint">앱이 없다면 땅콩을 설치한 뒤 초대 코드 <b>{html.escape(code)}</b>를 넣어 주세요.</p>
+  <div style="margin-top:14px;text-align:left;">{share_interest.render_interest_cta(target, ref)}</div>"""
     return _page(
         f"{title} · 땅콩 파티 초대",
         description,
         body,
         base_url=base_url,
-        deep_link=f"pinmap://party/{code}",
+        deep_link=f"pinmap://party/{code}{share_interest.query_ref(ref)}",
+        script=share_interest.interest_script(),
     )
 
 

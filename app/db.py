@@ -296,6 +296,17 @@ CREATE TABLE IF NOT EXISTS feedback (
     platform    TEXT,
     created_at  TEXT NOT NULL
 );
+-- 공유·초대 웹의 관심 클릭(D-1). 개인정보 없이 (종류, 공유물, ref, 채널, 날짜)별 횟수만 센다.
+CREATE TABLE IF NOT EXISTS share_interest_events (
+    kind       TEXT NOT NULL,
+    target     TEXT NOT NULL DEFAULT '',
+    ref        TEXT NOT NULL DEFAULT '',
+    channel    TEXT NOT NULL DEFAULT 'web',
+    day        TEXT NOT NULL,
+    count      INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (kind, target, ref, channel, day)
+);
 """
 
 SCHEMA_INDEXES = """
@@ -707,6 +718,19 @@ CREATE TABLE IF NOT EXISTS feedback (
     created_at  TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_feedback_created ON feedback(created_at DESC);
+
+-- 공유·초대 웹의 관심 클릭(D-1). 개인정보 없이 (종류, 공유물, ref, 채널, 날짜)별 횟수만 센다.
+CREATE TABLE IF NOT EXISTS share_interest_events (
+    kind       TEXT NOT NULL,
+    target     TEXT NOT NULL DEFAULT '',
+    ref        TEXT NOT NULL DEFAULT '',
+    channel    TEXT NOT NULL DEFAULT 'web',
+    day        TEXT NOT NULL,
+    count      INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (kind, target, ref, channel, day)
+);
+CREATE INDEX IF NOT EXISTS idx_share_interest_day ON share_interest_events(day, kind);
 """
 
 SAMPLE_PLACES: list[dict[str, Any]] = [
@@ -3315,6 +3339,78 @@ def clear_outbound_clicks() -> None:
     """테스트용: 카운터를 비운다."""
     with get_conn() as conn:
         conn.execute("DELETE FROM outbound_clicks")
+
+
+# --------------------------------------------------------------------------- #
+# 공유·초대 웹 관심 클릭 (D-1, 개인정보 없음)
+# --------------------------------------------------------------------------- #
+_SHARE_INTEREST_UPSERT = """
+    INSERT INTO share_interest_events (kind, target, ref, channel, day, count, updated_at)
+    VALUES (?, ?, ?, ?, ?, 1, ?)
+    ON CONFLICT (kind, target, ref, channel, day) DO UPDATE SET
+        count = share_interest_events.count + 1,
+        updated_at = excluded.updated_at
+    """
+
+
+def record_share_interest(
+    kind: str,
+    target: str,
+    ref: str = "",
+    channel: str = "web",
+    day: str | None = None,
+) -> int:
+    """관심 클릭을 1 늘리고 **그 날·그 공유물의 누적 수**를 돌려준다.
+
+    누가 눌렀는지는 저장하지 않는다. (종류, 공유물, ref, 채널, 날짜) 한 줄의 count만 쓴다.
+    """
+    from .services.share_interest import EVENT_KINDS
+
+    if kind not in EVENT_KINDS:
+        raise ValueError(f"지원하지 않는 이벤트: {kind}")
+    today = day or _now()[:10]
+    with get_conn() as conn:
+        conn.execute(
+            _SHARE_INTEREST_UPSERT,
+            (kind, target or "", ref or "", channel or "web", today, _now()),
+        )
+        row = conn.execute(
+            "SELECT count FROM share_interest_events "
+            "WHERE kind = ? AND target = ? AND ref = ? AND channel = ? AND day = ?",
+            (kind, target or "", ref or "", channel or "web", today),
+        ).fetchone()
+        conn.commit()
+    return int(row["count"] or 0) if row else 0
+
+
+def share_interest_totals(days: int = 7, *, kind: str | None = None) -> dict[str, Any]:
+    """최근 `days`일 관심 클릭 합계(운영 지표). 공유물·ref 단위 목록은 돌려주지 않는다."""
+    since = (datetime.now(KST) - timedelta(days=max(1, days) - 1)).strftime("%Y-%m-%d")
+    query = (
+        "SELECT kind, channel, SUM(count) AS total FROM share_interest_events "
+        "WHERE day >= ?"
+    )
+    params: list[Any] = [since]
+    if kind:
+        query += " AND kind = ?"
+        params.append(kind)
+    query += " GROUP BY kind, channel"
+    with get_conn() as conn:
+        rows = conn.execute(query, tuple(params)).fetchall()
+    totals: dict[str, int] = {}
+    by_channel: dict[str, int] = {}
+    for row in rows:
+        total = int(row["total"] or 0)
+        totals[str(row["kind"])] = totals.get(str(row["kind"]), 0) + total
+        channel = str(row["channel"] or "web")
+        by_channel[channel] = by_channel.get(channel, 0) + total
+    return {"since": since, "days": max(1, days), "totals": totals, "by_channel": by_channel}
+
+
+def clear_share_interest() -> None:
+    """테스트용: 관심 클릭 카운터를 비운다."""
+    with get_conn() as conn:
+        conn.execute("DELETE FROM share_interest_events")
 
 
 # --------------------------------------------------------------------------- #

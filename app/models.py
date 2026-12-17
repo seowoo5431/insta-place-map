@@ -349,6 +349,32 @@ class OutboundEventRequest(BaseModel):
     type: Literal["kakao_route", "naver_route", "tmap_route", "affiliate_booking"]
 
 
+class ShareInterestEventRequest(BaseModel):
+    """공유·초대 웹의 '출시 알림 신청'·설치 클릭 익명 카운터(D-1, 2026-12-18).
+
+    웹 버튼은 `interest`·`install_click`만 보낸다. `target`은 `m:<slug>` 꼴, `ref`는 공유물을
+    가리키는 짧은 문자열이다. 개인 식별자(이메일·기기 id)는 받지 않는다.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    kind: Literal["interest", "install_click"] = "interest"
+    target: str | None = Field(default=None, max_length=64)
+    ref: str | None = Field(default=None, max_length=64)
+
+
+class AppOpenEventRequest(BaseModel):
+    """앱 첫 실행 어트리뷰션(다음 빌드에서 연결). 오늘은 엔드포인트 모양만 정해 둔다.
+
+    앱이 공유 링크의 `ref`를 알고 첫 실행 때 한 번 보내면, 웹 유입 → 설치를 한 줄로 이어 본다.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    ref: str = Field(min_length=1, max_length=64)
+    platform: Literal["ios", "android", "web"] = "ios"
+
+
 class AdFreeVerifyRequest(BaseModel):
     """광고 제거 1회 결제 영수증(issue #13). `test`는 개발용 테스트 결제다."""
 
