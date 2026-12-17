@@ -16,6 +16,11 @@ import { PressableScale } from './PressableScale';
 interface OnboardingGuideProps {
   visible: boolean;
   onClose: () => void;
+  /**
+   * 닫히는 이유. `try_link`(마지막 장에서 '복사한 링크로 담아보기'), `later`(나중에 할게요),
+   * `close`(X·안드로이드 뒤로가기). 처음 한 번 뜬 안내일 때만 앱이 온보딩 퍼널로 센다.
+   */
+  onExit?: (reason: 'try_link' | 'later' | 'close') => void;
   onTryLink: () => void;
 }
 
@@ -119,7 +124,7 @@ function StepArt({ kind }: { kind: GuideStepKey }) {
  *
  * 캐릭터는 쓰지 않고 카드·아이콘만 쓴다(스플래시 전용 규칙). 넘김은 스와이프와 `다음` 둘 다 된다.
  */
-export function OnboardingGuide({ visible, onClose, onTryLink }: OnboardingGuideProps) {
+export function OnboardingGuide({ visible, onClose, onTryLink, onExit }: OnboardingGuideProps) {
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const insets = useSafeAreaInsets();
@@ -130,8 +135,13 @@ export function OnboardingGuide({ visible, onClose, onTryLink }: OnboardingGuide
   const last = GUIDE_STEPS.length - 1;
   const onLast = index >= last;
 
+  const closeWith = (reason: 'try_link' | 'later' | 'close') => {
+    onExit?.(reason);
+    onClose();
+  };
+
   // 안드로이드 뒤로가기: 안내를 닫는다.
-  useAndroidBack(onClose, visible);
+  useAndroidBack(() => closeWith('close'), visible);
 
   // 다시 열면 늘 1단계부터 — 지난번에 보던 장이 남아 있으면 처음 보는 사람이 헷갈린다.
   useEffect(() => {
@@ -143,7 +153,7 @@ export function OnboardingGuide({ visible, onClose, onTryLink }: OnboardingGuide
   /** 안내를 닫고 바로 링크 담기를 연다. 안내는 네이티브 Modal 이 아니라 화면 안 오버레이라
    *  모달이 겹쳐 멈추는 일이 없다(App 의 설정 → 사용법 경로 포함). */
   const closeAndTryLink = () => {
-    onClose();
+    closeWith('try_link');
     onTryLink();
   };
 
@@ -169,7 +179,7 @@ export function OnboardingGuide({ visible, onClose, onTryLink }: OnboardingGuide
     >
       <View style={styles.top}>
         <Text accessibilityRole="header" style={styles.brand}>사용 방법</Text>
-        <PressableScale accessibilityRole="button" accessibilityLabel="사용 방법 닫기" onPress={onClose} style={styles.close}>
+        <PressableScale accessibilityRole="button" accessibilityLabel="사용 방법 닫기" onPress={() => closeWith('close')} style={styles.close}>
           <Ionicons name="close" size={22} color={colors.ink} />
         </PressableScale>
       </View>
@@ -218,14 +228,14 @@ export function OnboardingGuide({ visible, onClose, onTryLink }: OnboardingGuide
         {onLast ? (
           <>
             <Button label="복사한 링크로 담아보기" icon="add" fullWidth onPress={closeAndTryLink} />
-            <PressableScale accessibilityRole="button" accessibilityLabel="나중에 하기" onPress={onClose} style={styles.later}>
+            <PressableScale accessibilityRole="button" accessibilityLabel="나중에 하기" onPress={() => closeWith('later')} style={styles.later}>
               <Text style={styles.laterText}>나중에 할게요</Text>
             </PressableScale>
           </>
         ) : (
           <>
             <Button label="다음" fullWidth onPress={() => goTo(index + 1)} />
-            <PressableScale accessibilityRole="button" accessibilityLabel="나중에 하기" onPress={onClose} style={styles.later}>
+            <PressableScale accessibilityRole="button" accessibilityLabel="나중에 하기" onPress={() => closeWith('later')} style={styles.later}>
               <Text style={styles.laterText}>나중에 할게요</Text>
             </PressableScale>
           </>

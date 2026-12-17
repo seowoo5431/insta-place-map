@@ -26,6 +26,8 @@ import type {
   FolderImportResponse,
   FolderJoinResponse,
   MultiExtractResponse,
+  FeedbackPayload,
+  FeedbackResponse,
   FolderCreatePayload,
   FolderUpdatePayload,
   CloneCollectionResponse,
@@ -92,8 +94,19 @@ import type {
   VenueBundle,
   VenueBundlesResponse,
 } from './types';
+import { track, trackOnce } from '../services/analytics';
 import { ERROR_COPY, friendlyErrorFor } from '../utils/userCopy';
 import { normalizeSearchText } from '../utils/placeSearch';
+
+/**
+ * 분석(PostHog)용 짧은 실패 사유.
+ * 오류 메시지 전문·링크·검색어는 **절대 싣지 않는다** — 상태 코드만 짧게 남긴다.
+ */
+function failureReason(error: unknown): string {
+  const status = (error as { status?: unknown } | null)?.status;
+  if (typeof status === 'number' && status > 0) return `http_${status}`;
+  return 'network';
+}
 
 /** fetch 를 그대로 쓰지 않고 최소한의 모양만 의존한다(테스트에서 가짜 구현 주입). */
 export interface HttpResponseLike {
@@ -340,6 +353,8 @@ export interface ApiClient {
   unfollowCollection(slug: string, options?: RequestOptions): Promise<{ following: boolean; removed: boolean }>;
   /** 파티 약속을 캘린더에 추가하는 주소(.ics, #24). 브라우저로 열면 캘린더 앱이 뜬다. */
   partyCalendarUrl(code: string): string;
+  /** 앱 '의견 보내기' — 한 줄 피드백을 서버에 쌓는다(로그인 전에도 보낼 수 있다). */
+  sendFeedback(payload: FeedbackPayload, options?: RequestOptions): Promise<FeedbackResponse>;
   extractPlace(input: ExtractInput, options?: RequestOptions): Promise<ExtractResponse>;
   startPlaceAnalysis(input: StartPlaceAnalysisInput, options?: RequestOptions): Promise<PlaceAnalysisResponse>;
   listPlaceAnalyses(options?: RequestOptions): Promise<PlaceAnalysisListResponse>;
@@ -619,15 +634,54 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     },
     health: (opts) => request<HealthResponse>('/api/health', { signal: opts?.signal }),
     meta: (opts) => request<MetaResponse>('/api/meta', { signal: opts?.signal }),
-    startPlaceAnalysis: (input, opts) => request<PlaceAnalysisResponse>('/api/place-analysis-jobs', { method: 'POST', body: input, signal: opts?.signal }),
-    listPlaceAnalyses: (opts) => request<PlaceAnalysisListResponse>('/api/place-analysis-jobs', { signal: opts?.signal }),
+    startPlaceAnalysis: (input, opts) => {
+      // 온보딩 이후 퍼널의 첫 칸: 링크를 넣고 분석을 시작했다.
+      track('extract_started', { mode: 'analysis' });
+      return request<PlaceAnalysisResponse>('/api/place-analysis-jobs', { method: 'POST', body: input, signal: opts?.signal });
+    },
+    listPlaceAnalyses: (opts) =>
+      // 목록 폴링도 성공·실패를 한 번만 센다(상세 폴링과 같은 열쇠를 쓴다).
+      request<PlaceAnalysisListResponse>('/api/place-analysis-jobs', { signal: opts?.signal }).then((response) => {
+        for (const job of response.items ?? []) {
+          if (job.status === 'succeeded') trackOnce(`extract-ok:${job.id}`, 'extract_succeeded', { mode: 'analysis' });
+          if (job.status === 'failed') {
+            trackOnce(`extract-failed:${job.id}`, 'extract_failed', {
+              mode: 'analysis',
+              reason: job.error?.code ? String(job.error.code).slice(0, 40) : 'failed',
+            });
+          }
+        }
+        return response;
+      }),
     registerIosShare: (pushToken, opts) => request<{ credential: string }>('/api/place-analysis-jobs/ios-share/registration', {
       method: 'POST', body: { push_token: pushToken }, signal: opts?.signal,
     }),
-    getPlaceAnalysis: (id, opts) => request<PlaceAnalysisResponse>(`/api/place-analysis-jobs/${encodeURIComponent(id)}`, { signal: opts?.signal }),
+    getPlaceAnalysis: (id, opts) =>
+      // 폴링 응답이 여러 번 와도 성공·실패는 작업(job)마다 한 번만 센다.
+      request<PlaceAnalysisResponse>(`/api/place-analysis-jobs/${encodeURIComponent(id)}`, { signal: opts?.signal }).then(
+        (response) => {
+          const job = response.job;
+          if (job.status === 'succeeded') trackOnce(`extract-ok:${job.id}`, 'extract_succeeded', { mode: 'analysis' });
+          if (job.status === 'failed') {
+            trackOnce(`extract-failed:${job.id}`, 'extract_failed', {
+              mode: 'analysis',
+              reason: job.error?.code ? String(job.error.code).slice(0, 40) : 'failed',
+            });
+          }
+          return response;
+        },
+      ),
     retryPlaceAnalysis: (id, text, opts) => request<PlaceAnalysisResponse>(`/api/place-analysis-jobs/${encodeURIComponent(id)}/retry`, { method: 'POST', body: text === undefined ? {} : { text }, signal: opts?.signal }),
     cancelPlaceAnalysis: (id, opts) => request<PlaceAnalysisResponse>(`/api/place-analysis-jobs/${encodeURIComponent(id)}/cancel`, { method: 'POST', signal: opts?.signal }),
-    savePlaceAnalysis: (id, payload, opts) => request<PlaceAnalysisSaveResponse>(`/api/place-analysis-jobs/${encodeURIComponent(id)}/save`, { method: 'POST', body: payload, signal: opts?.signal }),
+    savePlaceAnalysis: (id, payload, opts) =>
+      request<PlaceAnalysisSaveResponse>(`/api/place-analysis-jobs/${encodeURIComponent(id)}/save`, {
+        method: 'POST',
+        body: payload,
+        signal: opts?.signal,
+      }).then((response) => {
+        track('place_saved', { source: 'analysis' });
+        return response;
+      }),
     listPlaces: (query = {}, opts) =>
       request<ListPlacesResponse>(
         `/api/places${buildQuery({
@@ -690,7 +744,10 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
           skip_geocode: opts?.skipGeocode ? 'true' : undefined,
         })}`,
         { method: 'POST', body: payload, signal: opts?.signal },
-      ),
+      ).then((place) => {
+        track('place_saved', { source: 'direct' });
+        return place;
+      }),
     getPlace: (id, opts) => request<Place>(`/api/places/${encodeURIComponent(id)}`, { signal: opts?.signal }),
     getVenuePhoto: (id, opts) => request<{ photo_path: string | null; attribution?: VenuePhotoAttribution | null }>(
       `/api/places/${encodeURIComponent(id)}/venue-photo`, { signal: opts?.signal },
@@ -726,6 +783,10 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       method: 'POST',
       body: { include_notes: opts?.include_notes ?? false, include_visits: opts?.include_visits ?? false },
       signal: opts?.signal,
+    }).then((share) => {
+      // '같이 가자' 1탭 공유: 링크를 받아 공유 창을 열었다(링크·가게 이름은 싣지 않는다).
+      track('together_shared');
+      return share;
     }),
     getSharedPlace: (slug, opts) => request<PlaceShare>(`/api/shared-places/${encodeURIComponent(slug)}`, { signal: opts?.signal }),
     deleteSharedPlace: (slug, opts) => request<{ deleted: boolean; slug: string }>(
@@ -753,16 +814,39 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       `/api/collections/${encodeURIComponent(slug)}/follow`, { method: 'DELETE', signal: opts?.signal },
     ),
     partyCalendarUrl: (code) => `${baseUrl}/api/parties/${encodeURIComponent(code)}/calendar.ics`,
+    sendFeedback: (payload, opts) =>
+      request<FeedbackResponse>('/api/feedback', {
+        method: 'POST',
+        body: {
+          category: payload.category,
+          message: payload.message,
+          app_version: payload.app_version ?? null,
+          build: payload.build ?? null,
+          platform: payload.platform ?? null,
+        },
+        signal: opts?.signal,
+      }),
     nearbyEvents: (lat, lng, opts) =>
       request<NearbyEventsResponse>('/api/discover/nearby-events', {
         method: 'POST', body: { lat, lng }, signal: opts?.signal,
       }),
-    extractPlace: (input, opts) =>
-      request<ExtractResponse>('/api/places/extract', {
+    extractPlace: (input, opts) => {
+      track('extract_started', { mode: 'link' });
+      return request<ExtractResponse>('/api/places/extract', {
         method: 'POST',
         body: { url: input.url ?? null, text: input.text ?? null, save: input.save ?? false },
         signal: opts?.signal,
-      }),
+      }).then(
+        (response) => {
+          track('extract_succeeded', { mode: 'link' });
+          return response;
+        },
+        (error: unknown) => {
+          track('extract_failed', { mode: 'link', reason: failureReason(error) });
+          throw error;
+        },
+      );
+    },
     extractCaptures: (input, opts) =>
       request<CaptureExtractResponse>('/api/places/extract-captures', {
         method: 'POST',
@@ -835,8 +919,11 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     createFolder: (body) => request('/api/folders', { method: 'POST', body }),
     updateFolder: (id, body) => request(folderPath(id), { method: 'PATCH', body }),
     deleteFolder: (id) => request(folderPath(id), { method: 'DELETE' }),
-    addFolderPlaces: (id, places) => request(`${folderPath(id)}/places`, {
+    addFolderPlaces: (id, places) => request<MapFolder<Place>>(`${folderPath(id)}/places`, {
       method: 'POST', body: Array.isArray(places) ? { place_ids: places } : places,
+    }).then((folder) => {
+      track('folder_added', { count: Array.isArray(places) ? places.length : 1 });
+      return folder;
     }),
     removeFolderPlace: (id, placeId) => request(`${folderPath(id)}/places/${encodeURIComponent(placeId)}`, {
       method: 'DELETE',
@@ -848,7 +935,19 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     joinSharedFolder: (code) => request(`${sharedFolderPath(code)}/join`, { method: 'POST' }),
     leaveSharedFolder: (code) => request(`${sharedFolderPath(code)}/join`, { method: 'DELETE' }),
     leaveFolder: (id) => request(`${folderPath(id)}/leave`, { method: 'DELETE' }),
-    extractMany: (body) => request<MultiExtractResponse>('/api/places/extract-many', { method: 'POST', body }),
+    extractMany: (body) => {
+      track('extract_started', { mode: 'multi' });
+      return request<MultiExtractResponse>('/api/places/extract-many', { method: 'POST', body }).then(
+        (response) => {
+          track('extract_succeeded', { mode: 'multi', count: Array.isArray(response.items) ? response.items.length : 0 });
+          return response;
+        },
+        (error: unknown) => {
+          track('extract_failed', { mode: 'multi', reason: failureReason(error) });
+          throw error;
+        },
+      );
+    },
     createCollection: (payload, opts) =>
       request<SharedCollection>('/api/collections', {
         method: 'POST',
@@ -936,6 +1035,9 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
           return_to_start: input.returnToStart ?? false,
         },
         signal: opts?.signal,
+      }).then((plan) => {
+        track('route_created', { stops: Array.isArray(input.placeIds) ? input.placeIds.length : 0 });
+        return plan;
       }),
     recommendCourses: (input, opts) =>
       request<CourseRecommendResponse>('/api/courses/recommend', {

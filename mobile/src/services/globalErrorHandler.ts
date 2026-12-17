@@ -18,6 +18,7 @@
 import { createCrashReport, publishCrash } from './crashReport';
 import { saveCrashReport } from './crashLogNative';
 import { readAppInfo } from './appInfo';
+import { reportError } from './errorMonitoring';
 
 type GlobalErrorHandler = (error: unknown, isFatal?: boolean) => void;
 
@@ -45,6 +46,8 @@ export function installGlobalErrorHandler(): void {
     });
     publishCrash(report);
     void saveCrashReport(report);
+    // 기기 기록과 함께 서버(Sentry, DSN 이 있을 때만)로도 보낸다.
+    reportError(error, { kind: 'global', fatal: Boolean(isFatal), ...readAppInfo() });
     // 개발 중에는 원래처럼 빨간 오류창·콘솔 로그를 본다. 배포 빌드에서는 넘기지 않는다(죽지 않게).
     if (typeof __DEV__ !== 'undefined' && __DEV__ && previous) previous(error, isFatal);
   });

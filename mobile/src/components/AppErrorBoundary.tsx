@@ -14,6 +14,7 @@ import { CrashScreen } from './CrashScreen';
 import { clearLatestCrash, createCrashReport, publishCrash, type CrashReport } from '../services/crashReport';
 import { clearCrashReport, saveCrashReport } from '../services/crashLogNative';
 import { readAppInfo } from '../services/appInfo';
+import { reportError } from '../services/errorMonitoring';
 
 interface AppErrorBoundaryProps {
   children: ReactNode;
@@ -46,6 +47,8 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
     this.setState({ report });
     publishCrash(report);
     void saveCrashReport(report);
+    // 기기(AsyncStorage) 기록과 함께 서버(Sentry, DSN 이 있을 때만)로도 보낸다.
+    reportError(error, { kind: 'render', fatal: true, componentStack: report.componentStack, ...readAppInfo() });
   }
 
   override render(): ReactNode {

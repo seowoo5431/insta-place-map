@@ -1755,3 +1755,23 @@ export interface DiscoverFeedResponse {
   friend_count: number;
   generated_at: string;
 }
+
+// --------------------------------------------------------------------------- //
+// 앱 '의견 보내기'(2026-12-17) — 버그 제보 · 기능 제안 · 기타 한 줄
+// --------------------------------------------------------------------------- //
+export type FeedbackCategory = 'bug' | 'idea' | 'etc';
+
+export interface FeedbackPayload {
+  category: FeedbackCategory;
+  message: string;
+  /** 앱 버전·빌드·플랫폼은 서버가 '어느 빌드에서 왔는지'만 알게 함께 보낸다. */
+  app_version?: string | null;
+  build?: string | null;
+  platform?: string | null;
+}
+
+export interface FeedbackResponse {
+  ok: boolean;
+  id: string;
+  created_at: string;
+}

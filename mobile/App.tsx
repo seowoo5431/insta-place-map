@@ -43,6 +43,7 @@ import { Snackbar, type SnackbarTone } from './src/components/Snackbar';
 import { AppDialog, AppDialogLayer } from './src/components/AppDialog';
 import { useHostToast, useModalOverlayOpen } from './src/hooks/useOverlayHost';
 import { dismissToast, showToast } from './src/services/appFeedback';
+import { identify as identifyAnalytics, track } from './src/services/analytics';
 import { hydrateVenueInfo } from './src/services/venueInfoCache';
 import { readViewState, writeViewState, type SavedViewState } from './src/services/viewState';
 import { DELETE_UNDO_MS, deleteRestoredNotice, deletedNotice } from './src/utils/userCopy';
@@ -224,6 +225,8 @@ function Root() {
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   // 첫 사용 안내는 인증이 끝난 뒤에만 열린다.
   const [guideOpen, setGuideOpen] = useState(false);
+  // 사용 방법이 '처음 한 번' 안내로 자동으로 열린 것인지(설정에서 다시 연 것은 온보딩이 아니다).
+  const guideOnboarding = useRef(false);
   const guideAccount = auth.status === 'signedIn' && auth.session.user.provider !== 'guest' ? sessionOwner : null;
   const openSharedFolder = useCallback((code: string) => {
     setFoldersOpen(false);
@@ -449,7 +452,10 @@ function Root() {
     if (!sessionOwner) return;
     let cancelled = false;
     void hasSeenOnboarding(AsyncStorage, guideAccount).then((seen) => {
-      if (!cancelled && !seen) setGuideOpen(true);
+      if (!cancelled && !seen) {
+        guideOnboarding.current = true;
+        setGuideOpen(true);
+      }
     });
     return () => {
       cancelled = true;
@@ -491,6 +497,7 @@ function Root() {
     try {
       const session = await signInWithApple(api, storage, apple);
       if (!session) return null; // 사용자가 로그인 창을 닫음
+      track('login_apple');
       setAuth({ status: 'signedIn', session });
       setAuthNotice(null);
       setAdFree(Boolean(session.user.ad_free));
@@ -507,6 +514,7 @@ function Root() {
     try {
       const session = await signInWithKakao(api, storage, kakao);
       if (!session) return null; // 사용자가 로그인 창을 닫음
+      track('login_kakao');
       setAuth({ status: 'signedIn', session });
       setAuthNotice(null);
       setAdFree(Boolean(session.user.ad_free));
@@ -523,6 +531,7 @@ function Root() {
     try {
       const session = await signInWithNaver(api, storage, naver);
       if (!session) return null;
+      track('login_naver');
       setAuth({ status: 'signedIn', session });
       setAuthNotice(null);
       setAdFree(Boolean(session.user.ad_free));
@@ -539,6 +548,7 @@ function Root() {
     try {
       const session = await signInWithGoogle(api, storage, google);
       if (!session) return null;
+      track('login_google');
       setAuth({ status: 'signedIn', session });
       setAuthNotice(null);
       setAdFree(Boolean(session.user.ad_free));
@@ -554,6 +564,7 @@ function Root() {
     api.setAccessToken(null);
     try {
       const session = await signInWithGuest(api, storage);
+      track('login_guest');
       setAuth({ status: 'signedIn', session });
       setAuthNotice(null);
       setAdFree(Boolean(session.user.ad_free));
@@ -563,6 +574,12 @@ function Root() {
       return toUserMessage(error);
     }
   }, [api, storage]);
+
+  // 로그인한 사람은 계정 id 로, 로그아웃하면 임의의 설치 id 로 분석을 이어 센다.
+  // (이름·이메일은 보내지 않는다 — services/analytics.ts 참고.)
+  useEffect(() => {
+    identifyAnalytics(auth.status === 'signedIn' ? auth.session.user.id : null);
+  }, [auth]);
 
   const resetToAnonymous = useCallback((notice: string | null) => {
     startupCurrent.current = false;
@@ -1345,6 +1362,8 @@ function Root() {
   const openFromSettings = (screen: 'adFree' | 'guide' | 'link') => {
     // 판매 중이 아닌 '광고 제거' 시트는 열지 않는다(무료 출시 빌드).
     if (screen === 'adFree' && !adFreeCanSell) return;
+    // 설정에서 연 사용법은 '처음 안내'가 아니다(온보딩 퍼널을 다시 세지 않는다).
+    if (screen === 'guide') guideOnboarding.current = false;
     setAccountOpen(false);
     if (Platform.OS === 'ios') {
       setAfterSettings(screen);
@@ -1745,8 +1764,15 @@ function Root() {
           guideClosedAt.current = 0;
           openAdd();
         }}
+        onExit={(reason) => {
+          // 처음 한 번 뜬 안내만 온보딩 퍼널로 센다(설정에서 다시 연 '사용법'은 제외).
+          if (!guideOnboarding.current) return;
+          if (reason === 'try_link') track('onboarding_completed');
+          else track('onboarding_skipped', { reason });
+        }}
         onClose={() => {
           guideClosedAt.current = Date.now();
+          guideOnboarding.current = false;
           setGuideOpen(false);
           void markOnboardingSeen(AsyncStorage, { accountId: guideAccount });
         }}

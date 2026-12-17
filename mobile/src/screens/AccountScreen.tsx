@@ -2,12 +2,14 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Animated,
+  KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Switch,
+  TextInput,
   View,
 } from 'react-native';
 import { AppText as Text } from '../components/AppText';
@@ -16,7 +18,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { toUserMessage } from '../api/client';
 import type { ApiClient } from '../api/client';
-import type { AuthUser, MeResponse, PlaceStats } from '../api/types';
+import type { AuthUser, FeedbackCategory, MeResponse, PlaceStats } from '../api/types';
 import { Button } from '../components/Button';
 import { LegalLinks } from '../components/LegalLinks';
 import { PressableScale } from '../components/PressableScale';
@@ -32,6 +34,8 @@ import type { ThemeColors } from '../theme/dark';
 import { THEME_MODE_OPTIONS } from '../services/themePreference';
 import { adFreeRowState } from '../services/adFreeSale';
 import { AppDialogLayer } from '../components/AppDialog';
+import { readAppInfo } from '../services/appInfo';
+import { FEEDBACK_CATEGORY_OPTIONS, feedbackErrorMessage, isFeedbackSendable } from '../utils/feedbackSheet';
 
 export interface AccountScreenProps {
   visible: boolean;
@@ -155,6 +159,14 @@ export function AccountScreen({
   const quota = me?.ai_quota ?? null;
   const [restoring, setRestoring] = useState(false);
   const [restoreNotice, setRestoreNotice] = useState<string | null>(null);
+  // '의견 보내기'(2026-12-17): 버그 제보·기능 제안·기타 한 줄. 계정 모달 안 오버레이로 띄운다
+  // (RN Modal 을 또 겹치지 않는다 — iOS 에서 두 번째 모달이 안 뜨는 사례가 있었다).
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [feedbackCategory, setFeedbackCategory] = useState<FeedbackCategory>('bug');
+  const [feedbackText, setFeedbackText] = useState('');
+  const [feedbackSending, setFeedbackSending] = useState(false);
+  const [feedbackError, setFeedbackError] = useState<string | null>(null);
+  const [feedbackNotice, setFeedbackNotice] = useState<string | null>(null);
   const restore = useCallback(async () => {
     if (!onRestorePurchases || restoring) return;
     setRestoring(true);
@@ -166,6 +178,30 @@ export function AccountScreen({
       setRestoring(false);
     }
   }, [onRestorePurchases, restoring]);
+  const sendFeedback = useCallback(async () => {
+    if (!isFeedbackSendable(feedbackText) || feedbackSending) return;
+    setFeedbackSending(true);
+    setFeedbackError(null);
+    try {
+      hapticLight('select');
+      const info = readAppInfo();
+      await api.sendFeedback({
+        category: feedbackCategory,
+        message: feedbackText.trim(),
+        app_version: info.appVersion,
+        build: info.build,
+        platform: info.platform,
+      });
+      setFeedbackText('');
+      setFeedbackOpen(false);
+      setFeedbackNotice('의견을 보냈어요. 다음 업데이트에 반영할게요.');
+    } catch (err) {
+      setFeedbackError(feedbackErrorMessage(err, toUserMessage));
+    } finally {
+      setFeedbackSending(false);
+    }
+  }, [api, feedbackCategory, feedbackSending, feedbackText]);
+
   const quotaText = !quota
     ? undefined
     : quota.unlimited
@@ -351,6 +387,19 @@ export function AccountScreen({
                 />
                 <View style={styles.separator} />
                 <SettingsRow icon="help-circle-outline" title="사용법" chevron onPress={onOpenGuide} />
+                <View style={styles.separator} />
+                {/* 한 줄 의견 — 구글폼 없이 앱 안에서 바로 쌓인다. */}
+                <SettingsRow
+                  icon="chatbubble-ellipses-outline"
+                  title="의견 보내기"
+                  value="버그·제안 한 줄"
+                  chevron
+                  onPress={() => {
+                    setFeedbackError(null);
+                    setFeedbackNotice(null);
+                    setFeedbackOpen(true);
+                  }}
+                />
                 {onEnableAnalysisAlerts ? (
                   <>
                     <View style={styles.separator} />
@@ -428,6 +477,9 @@ export function AccountScreen({
                 ) : null}
               </View>
               {restoreNotice ? <Text style={styles.groupNotice}>{restoreNotice}</Text> : null}
+              {feedbackNotice ? (
+                <Text style={styles.groupNotice} accessibilityLiveRegion="polite">{feedbackNotice}</Text>
+              ) : null}
             </View>
 
             {/* ── 약관·정책: 카드 없이 한 줄 링크 ──────────────── */}
@@ -469,6 +521,72 @@ export function AccountScreen({
           </ScrollView>
         </Animated.View>
       </View>
+      {/* '의견 보내기' — 계정 모달 위에 흰 카드로 얹는다(모달을 겹치지 않는다). */}
+      {rendered && feedbackOpen ? (
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={StyleSheet.absoluteFill}
+        >
+          <View style={styles.feedbackBackdrop}>
+            <Pressable style={StyleSheet.absoluteFill} accessibilityLabel="의견 보내기 닫기" onPress={() => setFeedbackOpen(false)} />
+            <View style={[styles.feedbackCard, shadow.floating, { paddingBottom: insets.bottom + spacing.lg }]}>
+              <View style={styles.feedbackHeader}>
+                <Text style={styles.headerTitle}>의견 보내기</Text>
+                <PressableScale
+                  accessibilityRole="button"
+                  accessibilityLabel="의견 보내기 닫기"
+                  onPress={() => setFeedbackOpen(false)}
+                  style={styles.closeButton}
+                >
+                  <Ionicons name="close" size={20} color={colors.inkSoft} />
+                </PressableScale>
+              </View>
+              <Text style={styles.feedbackHint}>한 줄이면 충분해요. 다음 업데이트에 반영할게요.</Text>
+              <View style={styles.feedbackChips} accessibilityRole="radiogroup" accessibilityLabel="의견 종류 고르기">
+                {FEEDBACK_CATEGORY_OPTIONS.map((option) => {
+                  const on = feedbackCategory === option.value;
+                  return (
+                    <PressableScale
+                      key={option.value}
+                      accessibilityRole="radio"
+                      accessibilityState={{ selected: on }}
+                      accessibilityLabel={option.label}
+                      onPress={() => { hapticLight('select'); setFeedbackCategory(option.value); }}
+                      containerStyle={styles.feedbackChipSlot}
+                      style={[styles.feedbackChip, on ? styles.feedbackChipOn : null]}
+                    >
+                      <Text style={[styles.feedbackChipText, on ? styles.feedbackChipTextOn : null]}>{option.label}</Text>
+                    </PressableScale>
+                  );
+                })}
+              </View>
+              <TextInput
+                value={feedbackText}
+                onChangeText={setFeedbackText}
+                placeholder="예: 사진이 안 떠요 / 폴더 색을 더 늘려 주세요"
+                placeholderTextColor={colors.inkFaint}
+                style={styles.feedbackInput}
+                multiline
+                maxLength={1000}
+                textAlignVertical="top"
+                accessibilityLabel="의견 내용"
+                editable={!feedbackSending}
+              />
+              {feedbackError ? (
+                <Text style={styles.statsFailedText} accessibilityLiveRegion="polite">{feedbackError}</Text>
+              ) : null}
+              <Button
+                label={feedbackSending ? '보내는 중…' : '보내기'}
+                fullWidth
+                loading={feedbackSending}
+                disabled={!isFeedbackSendable(feedbackText) || feedbackSending}
+                onPress={() => void sendFeedback()}
+              />
+              <Text style={styles.feedbackFoot}>이름·이메일은 함께 보내지 않아요. 앱 버전만 같이 남겨요.</Text>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      ) : null}
       {/* 모달 안 오버레이 호스트: 이 창이 떠 있는 동안 확인 카드·한 줄 안내를 여기서 그린다(2026-12-15). */}
       {rendered ? <AppDialogLayer /> : null}
     </Modal>
@@ -677,4 +795,43 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   errorBox: { padding: spacing.md, borderRadius: radius.md, backgroundColor: colors.dangerSoft },
   errorText: { ...typography.small, color: colors.danger, lineHeight: 18 },
   inactive: { opacity: opacity.disabled },
+  // '의견 보내기' 오버레이 — 계정 모달 위에 흰 카드.
+  feedbackBackdrop: { flex: 1, backgroundColor: colors.overlay, justifyContent: 'flex-end' },
+  feedbackCard: {
+    backgroundColor: colors.bg,
+    borderTopLeftRadius: radius.xl,
+    borderTopRightRadius: radius.xl,
+    paddingTop: spacing.md,
+    paddingHorizontal: spacing.screen,
+    gap: spacing.md,
+  },
+  feedbackHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  feedbackHint: { ...typography.small, color: colors.inkSoft, fontWeight: '400' },
+  feedbackChips: { flexDirection: 'row', gap: spacing.xs + 2 },
+  // 폭은 바깥 래퍼(containerStyle)가 정한다 — PressableScale 규칙(routeUiFix20261213.test).
+  feedbackChipSlot: { flex: 1 },
+  feedbackChip: {
+    minHeight: 42,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radius.md,
+    backgroundColor: colors.surfaceMuted,
+  },
+  feedbackChipOn: { backgroundColor: colors.peanut },
+  feedbackChipText: { ...typography.small, color: colors.inkSoft, fontWeight: '600' },
+  feedbackChipTextOn: { color: colors.white, fontWeight: '700' },
+  feedbackInput: {
+    minHeight: 96,
+    maxHeight: 160,
+    borderRadius: radius.md,
+    backgroundColor: colors.surfaceMuted,
+    padding: spacing.md,
+    ...typography.body,
+    color: colors.ink,
+  },
+  feedbackFoot: { ...typography.micro, color: colors.inkFaint, textAlign: 'center', fontWeight: '400' },
 });
