@@ -124,7 +124,7 @@ export function createExpoAppleSignIn(): AppleSignInAdapter {
         });
         const identityToken = (credential.identityToken ?? '').trim();
         if (!identityToken) {
-          throw new AuthProviderUnavailableError('Apple 로그인에서 토큰을 받지 못했어요. 다시 시도해 주세요.');
+          throw new AuthProviderUnavailableError('Apple 로그인에서 로그인 정보를 받지 못했어요. 다시 시도해 주세요.');
         }
         const name = [credential.fullName?.givenName, credential.fullName?.familyName]
           .map((part) => (part ?? '').trim())
@@ -366,7 +366,7 @@ export function createGoogleOAuthSignIn(options: OAuthFlowOptions): GoogleSignIn
       }
       const idToken = (redirect.idToken ?? '').trim();
       if (!idToken) {
-        throw new AuthFlowError('Google 로그인에서 토큰을 받지 못했어요. 다시 시도해 주세요.');
+        throw new AuthFlowError('Google 로그인에서 로그인 정보를 받지 못했어요. 다시 시도해 주세요.');
       }
       return { idToken, displayName: null, email: null };
     },

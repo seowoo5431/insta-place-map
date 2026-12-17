@@ -48,7 +48,7 @@ export function CoordinatePreviewMap({
       <View style={[styles.canvas, styles.empty, { height }]} accessibilityLabel="위치 미확인">
         <Ionicons name="location-outline" size={20} color={colors.inkFaint} />
         <Text style={styles.emptyTitle}>위치를 아직 몰라요</Text>
-        <Text style={styles.emptyHint}>후보 위치를 다시 찾거나 좌표를 직접 넣어 주세요.</Text>
+        <Text style={styles.emptyHint}>후보 위치를 다시 찾거나 위치를 직접 넣어 주세요.</Text>
         {emptyAction}
       </View>
     );

@@ -78,7 +78,7 @@ export function decideSave(input: {
     solutions.push(
       invalidCoords
         ? (coords.message ?? '위도·경도를 확인해 주세요.')
-        : '후보 위치 다시 찾기로 위치를 고르거나, 세부 정보에서 좌표를 직접 입력해 주세요.',
+        : '후보 위치 다시 찾기로 위치를 고르거나, 세부 정보에서 위치를 직접 입력해 주세요.',
     );
   }
 

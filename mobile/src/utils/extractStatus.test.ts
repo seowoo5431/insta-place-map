@@ -26,7 +26,7 @@ test('extractPhase: 12초가 지나야 slow 로 바뀐다', () => {
 
 test('느린 응답 안내: 기다리는 이유와 다른 길을 함께 알려 준다', () => {
   const title = extractPhaseTitle('slow');
-  assert.match(title, /외부 링크 정보를 확인하거나 서버를 깨우고 있어요/);
+  assert.match(title, /외부 링크 정보를 확인하거나 연결을 준비하고 있어요/);
   const detail = extractPhaseDetail('slow');
   assert.match(detail, /취소/);
   assert.match(detail, /캡션/);

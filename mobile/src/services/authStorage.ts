@@ -115,7 +115,7 @@ export function toStoredSession(
   now: number = Date.now(),
 ): StoredSession {
   const accessToken = String(session.access_token ?? '').trim();
-  if (!accessToken) throw new Error('로그인 토큰이 비어 있어요.');
+  if (!accessToken) throw new Error('로그인 정보가 비어 있어요.');
   const user = normalizeUser(session.user);
   if (!user) throw new Error('로그인 응답에 사용자 정보가 없어요.');
   const explicitExpiry = (session as Partial<StoredSession>).expires_at;

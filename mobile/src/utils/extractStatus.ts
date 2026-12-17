@@ -30,7 +30,7 @@ export function extractPhaseTitle(phase: ExtractPhase): string {
     case 'checking':
       return '외부 링크 정보를 확인하고 있어요';
     case 'slow':
-      return '외부 링크 정보를 확인하거나 서버를 깨우고 있어요';
+      return '외부 링크 정보를 확인하거나 연결을 준비하고 있어요';
   }
 }
 

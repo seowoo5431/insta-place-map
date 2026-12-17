@@ -24,7 +24,7 @@ test('evidenceLabel: 색이 아니라 글자로 알려 준다', () => {
 });
 
 test('reviewSummary: 확인이 필요한 항목을 한국어 이름으로 요약한다', () => {
-  assert.equal(reviewSummary(['address', 'coords']), '확인 필요 2곳 · 주소, 좌표');
+  assert.equal(reviewSummary(['address', 'coords']), '확인 필요 2곳 · 주소, 위치');
   assert.equal(reviewSummary([]), null);
   assert.equal(reviewSummary(null), null);
   assert.equal(REVIEW_FIELD_LABELS.menus, '대표 메뉴');

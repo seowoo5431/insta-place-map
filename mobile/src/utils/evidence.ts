@@ -12,7 +12,7 @@ export const REVIEW_FIELD_LABELS: Record<string, string> = {
   region: '동네',
   address: '주소',
   menus: '대표 메뉴',
-  coords: '좌표',
+  coords: '위치',
 };
 
 /**

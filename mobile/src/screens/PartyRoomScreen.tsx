@@ -197,11 +197,11 @@ export function PartyRoomScreen({ api, code, myPlaces, onClose, onOpenRoute, onN
     if (!party) return;
     const places = partyRoutePlaces(items);
     if (places.length < 2 || !canPlanPartyRoute(items)) {
-      onNotice('좌표가 있는 곳이 2곳 이상이어야 동선을 짤 수 있어요', 'info');
+      onNotice('위치가 있는 곳이 2곳 이상이어야 동선을 짤 수 있어요', 'info');
       return;
     }
     const skipped = partyRouteSkipped(items);
-    if (skipped > 0) onNotice(`좌표가 없는 ${skipped}곳은 동선에서 뺐어요`, 'info');
+    if (skipped > 0) onNotice(`위치가 없는 ${skipped}곳은 동선에서 뺐어요`, 'info');
     hapticLight('tap');
     onOpenRoute(places, partyRouteTitle(party.title));
   }, [items, onNotice, onOpenRoute, party]);

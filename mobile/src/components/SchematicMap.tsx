@@ -35,7 +35,7 @@ export function SchematicMap<T extends MapPinPlace>({ places, onSelect, selected
   if (pinned.length === 0) {
     return (
       <View style={styles.empty}>
-        <Text style={styles.emptyText}>좌표가 있는 장소가 아직 없어요.</Text>
+        <Text style={styles.emptyText}>위치를 정한 장소가 아직 없어요.</Text>
       </View>
     );
   }

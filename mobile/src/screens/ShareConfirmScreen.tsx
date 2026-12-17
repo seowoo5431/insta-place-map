@@ -69,8 +69,10 @@ import {
   MENU_PLACEHOLDER,
   categoryDetailText,
   editedReviewFields,
+  inlineWarningsVisible,
   keepsCategoryDetail,
   menuFieldHint,
+  nameSourceSuffix,
   searchNoticeText,
   type SearchNotice,
 } from '../utils/copyConsistency20261218';
@@ -475,7 +477,7 @@ export function ShareConfirmScreen({
       name: item.name, region: item.region ?? null, address: item.road_address || item.address || null,
       lat: item.lat, lng: item.lng, precision: item.precision,
     }), category: categoryForSearchItem(item) }));
-    say(item.precision === 'approx' ? '동네 중심 좌표로 채웠어요.' : '후보 위치의 좌표로 채웠어요.');
+    say(item.precision === 'approx' ? '동네 중심 위치로 채웠어요.' : '후보 위치로 채웠어요.');
   }, [say]);
 
   const lookupPlace = useCallback(
@@ -495,9 +497,9 @@ export function ShareConfirmScreen({
         else if (first) setSearchNotice({ text: '주소를 확인한 뒤 검색 결과에서 장소를 골라 주세요.', auto: false });
         else if (data.items.length > 1) setSearchNotice({ text: '동명이점이 여러 곳이에요. 주소를 보고 한 곳을 골라 주세요.', auto: false });
         else if (data.items.length === 0) {
-          setSearchNotice({ text: '후보를 찾지 못했어요. 동네 이름을 함께 넣거나 좌표를 직접 입력해 주세요.', auto: false });
+          setSearchNotice({ text: '후보를 찾지 못했어요. 동네 이름을 함께 넣거나 위치를 직접 입력해 주세요.', auto: false });
         } else {
-          setSearchNotice({ text: data.warnings[0] ?? '좌표가 있는 후보가 없어요.', auto: false });
+          setSearchNotice({ text: data.warnings[0] ?? '위치를 찾은 후보가 없어요.', auto: false });
         }
       } catch (error) {
         if (generation !== searchGeneration.current) return;
@@ -1489,7 +1491,7 @@ export function ShareConfirmScreen({
                 {reviewSummary([...review]) ? (
                   <Text style={styles.sectionHint}>{reviewSummary([...review])} — 배지를 눌러 확인하지 않아도, 항목 옆 배지로 알려 드려요.</Text>
                 ) : (
-                  <Text style={styles.sectionHint}>{manualEntry ? '직접 고른 장소예요. 이름과 지도 위치를 확인한 뒤 저장해 주세요.' : '서버가 링크에서 찾은 내용이에요. 저장 전에 한 번만 확인해 주세요.'}</Text>
+                  <Text style={styles.sectionHint}>{manualEntry ? '직접 고른 장소예요. 이름과 지도 위치를 확인한 뒤 저장해 주세요.' : 'AI가 링크에서 찾은 내용이에요. 저장 전에 한 번만 확인해 주세요.'}</Text>
                 )}
               </View>
 
@@ -1574,7 +1576,7 @@ export function ShareConfirmScreen({
               {!manualEntry && searchMessage ? <Text style={styles.sectionHint}>{searchMessage}</Text> : null}
               {coords.state === 'none' ? (
                 <Text style={styles.locationWarn}>
-                  위치를 확인해야 저장할 수 있어요. 후보를 고르거나 세부 정보에서 좌표를 직접 넣어 주세요.
+                  위치를 확인해야 저장할 수 있어요. 후보를 고르거나 세부 정보에서 위치를 직접 넣어 주세요.
                 </Text>
               ) : null}
 
@@ -1586,8 +1588,10 @@ export function ShareConfirmScreen({
             </View>
 
             {/* 5차 C: 서버 경고문은 접힌 `세부 정보` 안에만 있어서, 저장 화면에서는 왜 위치가 비었는지
-                알 수 없었다. 접힌 상태에서도 읽히게 카드 바로 아래에 같은 문장을 보여 준다. */}
-            {!detailsOpen && !manualEntry && state.extract?.warnings.length ? (
+                알 수 없었다. 접힌 상태에서도 읽히게 카드 바로 아래에 같은 문장을 보여 준다.
+                8차 C A-6 후속: 사용자가 관련 칸을 직접 고치면 그 경고는 접힌 화면에서 빼고
+                펼친 상세 영역에만 남긴다(고친 값 옆에 경고가 그대로 서 있지 않게). */}
+            {state.extract?.warnings.length && inlineWarningsVisible(detailsOpen, manualEntry, state.extract.warnings, baseline, values) ? (
               <View style={styles.warningsInline} accessibilityLiveRegion="polite">
                 <Ionicons name="information-circle-outline" size={15} color={colors.warn} />
                 <View style={styles.warningsInlineText}>
@@ -1684,7 +1688,7 @@ export function ShareConfirmScreen({
                 <View style={styles.flex1}>
                   <Text style={styles.sectionTitle}>세부 정보 · 메모 편집</Text>
                   <Text style={styles.sectionHint}>
-                    카테고리·대표 메뉴·한줄 소개·메모·태그·좌표 직접 입력
+                    카테고리·대표 메뉴·한줄 소개·메모·태그·위치 직접 입력
                   </Text>
                 </View>
                 <Ionicons name={detailsOpen ? 'chevron-up' : 'chevron-down'} size={18} color={colors.inkSoft} />
@@ -1804,12 +1808,12 @@ export function ShareConfirmScreen({
                   ) : null}
                   <Text style={styles.sectionHint}>
                     {values.coordAccuracy === 'exact'
-                      ? '상호 단위 좌표를 찾았어요.'
+                      ? '가게 위치를 찾았어요.'
                       : values.coordAccuracy === 'approx'
-                        ? '동네 중심 좌표예요. “위치 다시 찾기”로 보정할 수 있어요.'
+                        ? '동네 중심 위치예요. “위치 다시 찾기”로 보정할 수 있어요.'
                         : values.latText || values.lngText
-                          ? '직접 입력한 좌표예요.'
-                          : '좌표가 없으면 저장할 수 없어요. 검색하거나 직접 입력해 주세요.'}
+                          ? '직접 입력한 위치예요.'
+                          : '위치가 없으면 저장할 수 없어요. 검색하거나 직접 입력해 주세요.'}
                   </Text>
                 </View>
               ) : null}
@@ -1827,13 +1831,13 @@ export function ShareConfirmScreen({
 
             {detailsOpen && !manualEntry && state.extract ? <View style={styles.confidenceRow}>
               <Text style={styles.confidenceLabel}>
-                서버 정확도 {confidencePercent}%
-                {state.extract?.signals?.name_source ? ` · 이름 근거 ${state.extract.signals.name_source}` : ''}
+                AI 확인 정도 {confidencePercent}%
+                {nameSourceSuffix(state.extract?.signals?.name_source)}
               </Text>
               <Text style={styles.sectionHint}>
                 {review.size > 0
                   ? `확인 필요 ${review.size}곳은 색과 글자로 함께 표시했어요. 고친 값은 그대로 저장돼요.`
-                  : '서버가 모든 항목의 근거를 찾았어요.'}
+                  : 'AI가 모든 항목을 확인했어요.'}
               </Text>
             </View> : null}
           </>
@@ -1902,7 +1906,7 @@ export function ShareConfirmScreen({
         {!savedPlace && showDraft && coords.state !== 'ok' ? (
           <>
             <Text style={styles.footerHint}>
-              위치가 확인되면 저장 버튼이 “내 지도에 저장”으로 바뀌어요. 위 후보에서 고르거나 세부 정보에 좌표를 넣어 주세요.
+              위치가 확인되면 저장 버튼이 “내 지도에 저장”으로 바뀌어요. 위 후보에서 고르거나 세부 정보에 위치를 넣어 주세요.
             </Text>
             {coords.state === 'none' && !duplicate && values.name.trim() && !(manualEntry && failed && !hasRecoveryLocation) ? (
               <Button

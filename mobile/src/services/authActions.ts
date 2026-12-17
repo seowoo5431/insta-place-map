@@ -219,7 +219,7 @@ export async function resumeSocialSignIn(
   }
   if (pending.provider === 'google') {
     const idToken = redirect.idToken;
-    if (!idToken) throw new Error('Google 로그인에서 토큰을 받지 못했어요. 다시 시도해 주세요.');
+    if (!idToken) throw new Error('Google 로그인에서 로그인 정보를 받지 못했어요. 다시 시도해 주세요.');
     const response = await api.loginGoogle(idToken, { signal: options.signal });
     return options.isCurrent?.() === false ? null : finishLogin(api, storage, response);
   }

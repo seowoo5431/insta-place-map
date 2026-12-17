@@ -28,7 +28,7 @@ test('시나리오 · 위치 미확인 저장 차단: 좌표가 없으면 저장
   assert.match(decision.message, /위치를 확인/);
   const guide = decision.solutions.join(' ');
   assert.match(guide, /후보 위치/);
-  assert.match(guide, /좌표를 직접/);
+  assert.match(guide, /위치를 직접/);
 });
 
 test('시나리오 · 이름 누락도 저장 전에 막는다', () => {

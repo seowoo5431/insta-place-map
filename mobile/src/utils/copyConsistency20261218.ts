@@ -88,10 +88,89 @@ export function coordinateCaption(accuracy: CoordAccuracy | null | undefined): s
     case 'approx':
       return '동네 중심에 표시돼요';
     case 'manual':
-      return '직접 넣은 좌표에 표시돼요';
+      return '직접 넣은 위치에 표시돼요';
     default:
-      return '좌표로 표시한 위치예요';
+      return '표시한 위치예요';
   }
+}
+
+/**
+ * 8차 C — `signals.name_source` 는 서버 내부 값(`caption`, `map_search`, `address_search` …)이다.
+ * 그대로 화면에 적으면 사용자는 `이름 근거 caption` 같은 개발 용어를 보게 된다.
+ * 사람이 읽는 말로 바꾼다(구름이 8차 C: `이름은 게시물 글에서 찾았어요` 식).
+ */
+export function nameSourceText(source: string | null | undefined): string | null {
+  switch ((source ?? '').trim()) {
+    case 'caption':
+    case 'text':
+    case 'marker':
+    case 'label':
+    case 'bracket':
+    case 'quote':
+    case 'region_first':
+    case 'first_line':
+    case 'hashtag':
+    case 'account':
+      return '이름은 게시물 글에서 찾았어요';
+    case 'map_search':
+    case 'map_page':
+    case 'map_link':
+    case 'address_search':
+      return '이름은 지도에서 찾았어요';
+    case 'json_ld':
+      return '이름은 게시물 정보에서 찾았어요';
+    case 'blog_title':
+    case 'video_title':
+      return '이름은 게시물 제목에서 찾았어요';
+    case 'ai':
+      return '이름은 AI가 찾았어요';
+    default:
+      return null;
+  }
+}
+
+/** "AI 확인 정도" 줄에 붙는 이름 출처 문장. 없으면 빈 문자열. */
+export function nameSourceSuffix(source: string | null | undefined): string {
+  const text = nameSourceText(source);
+  return text ? ` · ${text}` : '';
+}
+
+/** 사용자가 고쳤는지 비교할 수 있는 칸(서버 경고문이 가리키는 칸). */
+export interface WarningEditableFields {
+  name: string;
+  region: string;
+  address: string;
+  latText: string;
+  lngText: string;
+  menusText: string;
+}
+
+/**
+ * 8차 C A-6 후속 — 접힌 저장 확인 화면의 서버 경고문을 계속 보여 줄지.
+ *
+ * 서버 경고문("게시물 주소와 지도 주소가 달라요" 등)은 서버 초안을 기준으로 한 기록이다.
+ * 사용자가 관련 칸(상호명·동네·주소·위치·대표 메뉴)을 직접 고치면 그 문장은 지금 값 옆에
+ * 서 있지 않아야 한다(고친 값 옆에 경고가 그대로 서 있으면 다시 모순으로 읽힌다).
+ * 접힌 화면에서는 숨기고, 펼친 상세 영역(`warningsBox`)에서만 기록으로 남긴다.
+ */
+export function inlineWarningsVisible(
+  detailsOpen: boolean,
+  manualEntry: boolean,
+  warnings: string[] | null | undefined,
+  baseline: WarningEditableFields | null | undefined,
+  values: WarningEditableFields,
+): boolean {
+  if (detailsOpen || manualEntry) return false;
+  if (!warnings || warnings.length === 0) return false;
+  if (!baseline) return true;
+  const same = (a: string, b: string) => a.trim() === b.trim();
+  const edited = !same(baseline.name, values.name)
+    || !same(baseline.region, values.region)
+    || !same(baseline.address, values.address)
+    || !same(baseline.latText, values.latText)
+    || !same(baseline.lngText, values.lngText)
+    || !same(baseline.menusText, values.menusText);
+  return !edited;
 }
 
 /** 값 비교에 쓰는 칸(초안과 지금 폼). */

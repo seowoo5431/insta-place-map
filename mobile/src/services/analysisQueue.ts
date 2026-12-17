@@ -50,7 +50,7 @@ export function parseAnalysisReviewLink(url: string | null | undefined): string 
 
 function readableError(error: unknown): string {
   if (error instanceof ApiError && [404, 405, 501, 503].includes(error.status ?? 0)) {
-    return '분석 서버 연결을 확인해 주세요. 받은 링크와 글은 그대로 두었어요.';
+    return 'AI 분석 연결을 확인해 주세요. 받은 링크와 글은 그대로 두었어요.';
   }
   return toUserMessage(error);
 }

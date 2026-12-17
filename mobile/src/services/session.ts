@@ -130,7 +130,7 @@ export async function restoreSession(
   if (verification.kind === 'timeout') {
     return {
       status: 'authenticated', session, me: null, cleared: false, offline: true,
-      message: '서버 확인이 지연돼 저장된 로그인으로 계속할게요.', cancelled: false, timedOut: true,
+      message: '연결 확인이 지연돼 저장된 로그인으로 계속할게요.', cancelled: false, timedOut: true,
     };
   }
 

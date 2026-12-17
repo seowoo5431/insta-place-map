@@ -129,7 +129,8 @@ export function OnboardingGuide({ visible, onClose, onTryLink, onExit }: Onboard
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const insets = useSafeAreaInsets();
   const { animated } = useMotionSettings();
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
+  const tight = height < layout.shortHeight;
   const pager = useRef<ComponentRef<typeof ScrollView> | null>(null);
   const [index, setIndex] = useState(0);
   const last = GUIDE_STEPS.length - 1;
@@ -200,15 +201,21 @@ export function OnboardingGuide({ visible, onClose, onTryLink, onExit }: Onboard
       >
         {GUIDE_STEPS.map((step, stepIndex) => (
           <View key={step.key} style={[styles.page, { width }]}>
-            <View style={styles.pageInner}>
+            <View style={[styles.pageInner, tight ? styles.pageInnerTight : null]}>
               <FadeView animated={animated} rise={8} replayKey={step.key}>
                 <Text style={styles.stepNo}>{stepIndex + 1} / {GUIDE_STEPS.length}</Text>
                 {/* 2026-12-17 AI 테스터(현식·지은): 제목이 `찾/아요`, 본문이 `져요.` 처럼 어절 중간에서
                     끊겼다. iOS 한국어 줄바꿈은 hangul-word(어절 단위)로 두어 낱말을 쪼개지 않는다. */}
-                <Text accessibilityRole="header" lineBreakStrategyIOS="hangul-word" style={styles.title}>{step.title}</Text>
-                <Text lineBreakStrategyIOS="hangul-word" style={styles.body}>{step.body}</Text>
+                {/* 8차 B: 제목·설명 칸의 최소 높이를 세 단계 모두 같게 잡아, 제목이 한 줄인 2·3단계에서도
+                    1단계와 같은 자리에서 시작한다(단계를 넘길 때 제목이 위아래로 뛰지 않는다). */}
+                <View style={styles.titleSlot}>
+                  <Text accessibilityRole="header" lineBreakStrategyIOS="hangul-word" style={styles.title}>{step.title}</Text>
+                </View>
+                <View style={styles.bodySlot}>
+                  <Text lineBreakStrategyIOS="hangul-word" style={styles.body}>{step.body}</Text>
+                </View>
               </FadeView>
-              <FadeView animated={animated} delay={60} rise={8} style={styles.artCard} replayKey={step.key}>
+              <FadeView animated={animated} delay={60} rise={8} style={[styles.artCard, tight ? styles.artCardTight : null]} replayKey={step.key}>
                 <StepArt kind={step.key} />
               </FadeView>
               {step.key === 'share' ? (
@@ -216,7 +223,7 @@ export function OnboardingGuide({ visible, onClose, onTryLink, onExit }: Onboard
                   <Ionicons name="information-circle-outline" size={15} color={colors.inkFaint} />
                   <Text style={styles.tipText}>{guideShareHint(Platform.OS)}</Text>
                 </View>
-              ) : null}
+              ) : <View style={styles.tipSlot} />}
             </View>
           </View>
         ))}
@@ -265,18 +272,30 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   close: { minHeight: touchSize, minWidth: touchSize, alignItems: 'flex-end', justifyContent: 'center' },
   pager: { flex: 1 },
   pagerContent: { alignItems: 'stretch' },
-  page: { justifyContent: 'flex-start', paddingHorizontal: spacing.screen, paddingTop: spacing.xs },
+  // 8차 B: 페이지가 페이저 높이를 그대로 채우고, 제목·설명·시각 카드 그룹을
+  // 헤더와 하단(점 표시·버튼) 사이 공간의 세로 가운데에 둔다.
+  page: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: spacing.screen, paddingVertical: spacing.md },
   pageInner: { width: '100%', maxWidth: layout.contentMaxWidth, alignSelf: 'center', gap: spacing.lg },
+  pageInnerTight: { gap: spacing.md },
   stepNo: { ...typography.micro, color: colors.accentDark, fontWeight: '800', letterSpacing: 0.4 },
-  title: { ...typography.display, color: colors.ink, marginTop: spacing.sm },
-  body: { ...typography.body, color: colors.inkSoft, marginTop: spacing.sm, lineHeight: 22 },
+  // 세 단계 모두 같은 최소 높이 — 1단계 제목(두 줄)과 같은 자리에서 제목이 시작한다.
+  // paddingTop(8)을 포함한 높이: 제목 두 줄 68 + 8 = 76, 설명 두 줄 44 + 8 = 52.
+  titleSlot: { minHeight: 76, paddingTop: spacing.sm },
+  title: { ...typography.display, color: colors.ink },
+  bodySlot: { minHeight: 52, paddingTop: spacing.sm },
+  body: { ...typography.body, color: colors.inkSoft, lineHeight: 22 },
+  // 8차 B: 시각 카드는 내부 여백을 키우고 높이를 세 단계 같게 두어 빈 느낌을 줄인다.
   artCard: {
-    padding: spacing.lg,
+    minHeight: 196,
+    justifyContent: 'center',
+    paddingVertical: spacing.xxl,
+    paddingHorizontal: spacing.lg,
     borderRadius: radius.xl,
     backgroundColor: colors.card,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.line,
   },
+  artCardTight: { minHeight: 152, paddingVertical: spacing.xl },
   artRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.xs },
   artChip: {
     minHeight: 34,
@@ -323,6 +342,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   mapPinC: { marginTop: 12 },
   folderChips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
   tip: { flexDirection: 'row', alignItems: 'flex-start', gap: 6, paddingHorizontal: spacing.xs },
+  // 1단계에만 있는 팁 한 줄의 자리를 2·3단계에도 빈 칸으로 잡아 세 단계의 그룹 높이를 맞춘다.
+  tipSlot: { minHeight: 16 },
   tipText: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', flex: 1, lineHeight: 16 },
   dots: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: spacing.md },
   dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.lineStrong },

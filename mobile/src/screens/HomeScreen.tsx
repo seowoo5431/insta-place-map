@@ -1794,12 +1794,12 @@ function HomeScreenView({
             {unpinned.length > 0 ? (
               <StatePill
                 key="unpinned"
-                label={`좌표 없는 곳 ${unpinned.length}`}
+                label={`위치 없는 곳 ${unpinned.length}`}
                 on={unpinnedOnly}
                 accessibilityLabel={
                   unpinnedOnly
-                    ? `좌표 없는 곳 ${unpinned.length}곳만 보는 중 · 누르면 전체 보기`
-                    : `좌표가 없어 지도에 핀이 없는 곳 ${unpinned.length}곳 보기`
+                    ? `위치 없는 곳 ${unpinned.length}곳만 보는 중 · 누르면 전체 보기`
+                    : `위치가 없어 지도에 핀이 없는 곳 ${unpinned.length}곳 보기`
                 }
                 onPress={() => {
                   hapticLight('select');
@@ -2300,7 +2300,7 @@ function HomeScreenView({
             ) : null}
           </View>
         ) : places.length === 0 ? (
-          <View style={styles.emptyBox}>
+          <View style={[styles.emptyBox, styles.mapEmptyBox]}>
             <View style={styles.emptyMark}>
               <Ionicons name="map-outline" size={24} color={colors.inkSoft} accessible={false} />
             </View>
@@ -2339,13 +2339,13 @@ function HomeScreenView({
                 ) : null}
                 {unpinnedOnly ? (
                   <Text accessibilityLiveRegion="polite" style={styles.footerNote}>
-                    좌표가 없어 지도에 핀이 없는 {unpinned.length}곳만 보는 중이에요. 눌러서 위치를 정하면 지도에 남아요.
+                    위치가 없어 지도에 핀이 없는 {unpinned.length}곳만 보는 중이에요. 눌러서 위치를 정하면 지도에 남아요.
                   </Text>
                 ) : null}
               </>
             }
             ListFooterComponent={unpinned.length > 0 ? (
-              <Text style={styles.footerNote}>좌표가 없는 {unpinned.length}곳은 목록에만 보여요.</Text>
+              <Text style={styles.footerNote}>위치가 없는 {unpinned.length}곳은 목록에만 보여요.</Text>
             ) : undefined}
             renderItem={({ item: place }) => (
               <PlaceCard place={place} baseUrl={api.baseUrl} api={api} onPress={() => openSavedPreview(place)} />
@@ -3130,6 +3130,9 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   loadingText: { ...typography.small, color: colors.inkFaint },
   emptyBox: { alignItems: 'center', gap: spacing.md, paddingVertical: spacing.xl, minHeight: 120 },
+  // 8차 C: 지도 시트의 빈 상태는 목록 컨테이너 밖이라 좌우 여백이 없어 글자가 화면 양끝에 닿았다.
+  // 다른 emptyBox 는 이미 좌우 패딩이 있는 목록 안에 있으므로 이 자리만 따로 패딩을 준다.
+  mapEmptyBox: { alignSelf: 'stretch', paddingHorizontal: spacing.xl },
   emptyTitle: { ...typography.subtitle, color: colors.ink },
   emptyBody: { ...typography.small, color: colors.inkSoft, textAlign: 'center' },
   emptyCta: {

@@ -170,7 +170,7 @@ export function LocationFixSheet({ visible, covered = false, api, place, onClose
 
   const chooseResult = useCallback((item: PlaceSearchItem) => {
     if (!hasUsableCoordinates(item)) {
-      setSearchMessage('이 후보는 좌표가 없어 위치로 쓸 수 없어요.');
+      setSearchMessage('이 후보는 위치가 없어 고를 수 없어요.');
       return;
     }
     setPending({ lat: item.lat, lng: item.lng, address: item.road_address ?? item.address ?? null, name: item.name });
@@ -322,7 +322,7 @@ export function LocationFixSheet({ visible, covered = false, api, place, onClose
                 </View>
                 <Text style={styles.coord}>
                   {pending
-                    ? `현재 고른 좌표 ${pending.lat.toFixed(6)}, ${pending.lng.toFixed(6)}`
+                    ? `현재 고른 위치 ${pending.lat.toFixed(6)}, ${pending.lng.toFixed(6)}`
                     : '아직 핀이 없어요. 지도를 누르면 그 자리에 핀이 생겨요.'}
                 </Text>
               </View>

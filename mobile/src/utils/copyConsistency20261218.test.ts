@@ -117,8 +117,8 @@ test('배지: 상호명·동네를 고치면 그 칸 배지만 빠지고, 공백
 test('미니 지도: 원시 좌표 숫자 대신 사람이 읽는 말을 쓴다', () => {
   assert.equal(coordinateCaption('exact'), '가게 위치에 표시돼요');
   assert.equal(coordinateCaption('approx'), '동네 중심에 표시돼요');
-  assert.equal(coordinateCaption('manual'), '직접 넣은 좌표에 표시돼요');
-  assert.equal(coordinateCaption(null), '좌표로 표시한 위치예요');
+  assert.equal(coordinateCaption('manual'), '직접 넣은 위치에 표시돼요');
+  assert.equal(coordinateCaption(null), '표시한 위치예요');
   for (const value of [coordinateCaption('exact'), coordinateCaption('approx'), coordinateCaption('manual')]) {
     assert.equal(/\d/.test(value), false, `좌표 숫자가 남아 있다: ${value}`);
   }
