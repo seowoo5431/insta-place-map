@@ -207,6 +207,32 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * 우리가 쓴 안내 문장인가(그대로 보여 줄 수 있는가).
+ *
+ * 2026-12-17 AI 테스터 제보: iOS 키체인 오류
+ * (`Calling the 'setValueWithKeyAsync' function has failed …`) 같은 **네이티브 원문**이
+ * 화면 빨간 오류 박스에 그대로 떴다. 사용자에게 기술 원문은 정보가 아니라 소음이다.
+ * 그래서 한글이 들어 있고, 스택·함수 호출·파일 경로 같은 기술 흔적이 없는 짧은 문장만
+ * 그대로 쓰고 나머지는 사람 말로 감싼다.
+ */
+export function isUserFacingMessage(message: string): boolean {
+  const text = (message || '').trim();
+  if (!text || text.length > 140) return false;
+  if (!/[가-힣]/.test(text)) return false;
+  if (/[\r\n\t]/.test(text)) return false;
+  if (/(?:Error|Exception|undefined|null|at .+:\d|Keychain|TurboModule|NativeModule|setValue|getValue)/i.test(text)) {
+    return false;
+  }
+  // `foo(` 처럼 코드 호출 모양이 섞이면 기술 문장으로 본다.
+  if (/[A-Za-z_][A-Za-z0-9_]*\(/.test(text)) return false;
+  if (/\.(?:tsx?|jsx?|m|mm|swift|java|kt):\d/.test(text)) return false;
+  return true;
+}
+
+/** 기술 원문을 감싼 기본 안내(사용자가 다음에 할 일만 말한다). */
+export const GENERIC_ERROR_MESSAGE = '잠시 후 다시 시도해 주세요. 계속되면 앱을 다시 열어 주세요.';
+
 /** 화면에 그대로 보여 줄 수 있는 한 문장으로 바꾼다. */
 export function toUserMessage(error: unknown): string {
   if (error instanceof ApiError) {
@@ -216,8 +242,9 @@ export function toUserMessage(error: unknown): string {
     // 연결·시간초과·서버 오류는 코드의 기술 문장 대신 사람 말을 쓴다.
     return friendlyErrorFor(error.code, error.status) ?? error.message;
   }
-  if (error instanceof Error && error.message) return error.message;
-  return '알 수 없는 오류가 발생했어요. 조금 뒤 다시 시도해 주세요.';
+  if (error instanceof Error && isUserFacingMessage(error.message)) return error.message;
+  if (typeof error === 'string' && isUserFacingMessage(error)) return error.trim();
+  return GENERIC_ERROR_MESSAGE;
 }
 
 function buildQuery(params: Record<string, unknown>): string {

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { ApiError, createApiClient, toUserMessage, type HttpResponseLike, type RequestInitLike } from './client';
+import { ApiError, createApiClient, isUserFacingMessage, toUserMessage, type HttpResponseLike, type RequestInitLike } from './client';
 
 function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}): HttpResponseLike {
   return {
@@ -253,8 +253,27 @@ test('깨진 JSON: invalid_response', async () => {  const { api } = clientWith(
 });
 
 test('toUserMessage: ApiError 가 아니어도 한 문장으로', () => {
-  assert.equal(toUserMessage(new Error('boom')), 'boom');
-  assert.match(toUserMessage('???'), /알 수 없는 오류/);
+  // 우리가 쓴 한국어 안내는 그대로 보여 준다.
+  assert.equal(toUserMessage(new Error('사진을 올리지 못했어요.')), '사진을 올리지 못했어요.');
+  assert.equal(toUserMessage('잠시 뒤 다시 시도해 주세요.'), '잠시 뒤 다시 시도해 주세요.');
+  // 기술 원문·모르는 값은 사람 말로 감싼다(2026-12-17 AI 테스터: 키체인 원문 노출).
+  assert.match(toUserMessage('???'), /다시 시도/);
+  assert.match(toUserMessage(new Error('boom')), /다시 시도/);
+});
+
+test('toUserMessage: 네이티브·JS 원문은 화면에 그대로 내보내지 않는다', () => {
+  const native = new Error(
+    "Calling the 'setValueWithKeyAsync' function has failed (at ExpoModulesCore/SecureStore.swift:87)\n→ Caused by: The user name or passphrase you entered is not correct.",
+  );
+  const message = toUserMessage(native);
+  assert.match(message, /다시 시도/);
+  assert.equal(message.includes('setValueWithKeyAsync'), false);
+  assert.equal(message.includes('SecureStore'), false);
+
+  const js = new Error('TypeError: undefined is not an object (evaluating \'a.b\')');
+  assert.equal(toUserMessage(js).includes('TypeError'), false);
+  assert.equal(isUserFacingMessage(js.message), false);
+  assert.equal(isUserFacingMessage('장소를 저장했어요'), true);
 });
 
 // --------------------------------------------------------------------------- //
