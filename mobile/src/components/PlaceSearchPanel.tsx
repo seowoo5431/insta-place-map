@@ -1,5 +1,5 @@
 import {  useCallback, useRef, useState, useMemo } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import { toUserMessage, type ApiClient } from '../api/client';
@@ -176,10 +176,11 @@ export function PlaceSearchPanel({ api, onCommitted, onClose, disabled = false, 
             editable={!disabled}
           />
           {query ? (
-            <Pressable
+            <PressableScale
               accessibilityRole="button"
               accessibilityLabel="검색어 지우기"
               hitSlop={8}
+              intensity="chip"
               onPress={() => {
                 setQuery('');
                 setItems([]);
@@ -189,7 +190,7 @@ export function PlaceSearchPanel({ api, onCommitted, onClose, disabled = false, 
               style={styles.clear}
             >
               <Ionicons name="close-circle" size={17} color={colors.inkFaint} />
-            </Pressable>
+            </PressableScale>
           ) : null}
         </View>
         <PressableScale

@@ -34,7 +34,7 @@ import { PressableScale } from '../components/PressableScale';
 import { FadeView } from '../components/FadeView';
 import { SourcePostCard } from '../components/SourcePostCard';
 import { PublicPlaceSource, showOriginalPost } from '../components/PublicPlaceSource';
-import { Confetti } from '../components/Confetti';
+import { StatePill } from '../components/StatePill';
 import { ErrorNotice } from '../components/ErrorNotice';
 import { ListLoading } from '../components/LoadingBlock';
 import { SsokSheetHeader } from '../components/SsokSheetHeader';
@@ -100,7 +100,6 @@ import { clearRecentActivity, readRecentPlaces, readRecentSearches, rememberPlac
 import { staleUnvisitedPlaces } from '../services/smartReminder';
 import { describeOpeningHours } from '../utils/openingHours';
 import { confirmAction } from '../utils/confirmAction';
-import { planFeedback } from '../utils/feedback';
 import { previewPage, swipePreviewId } from '../utils/previewSwipe';
 
 export interface HomeScreenProps {
@@ -206,15 +205,6 @@ function HomeScreenView({
   const [topBarHeight, setTopBarHeight] = useState(0);
   const motion = useMotionSettings();
   const motionOn = motion.animated;
-  // 저장 성공 폭죽: 지도 위에서 한 번만 터진다(모션을 끄면 그리지 않는다).
-  const [burst, setBurst] = useState(0);
-  const saveConfetti = useMemo(
-    () => planFeedback('save', {
-      userEnabled: motion.ready && motion.userEnabled,
-      systemReduceMotion: motion.systemReduceMotion,
-    }).confetti,
-    [motion.ready, motion.systemReduceMotion, motion.userEnabled],
-  );
   const sheetOffset = useRef(new Animated.Value(0)).current;
   const sheetLayout = useRef<{ mode: SheetMode; height: number } | null>(null);
   const dragOffset = useRef(0);
@@ -476,6 +466,8 @@ function HomeScreenView({
   const removeSelected = useCallback(() => {
     const ids = [...selectedIds];
     if (!ids.length || bulkBusy) return;
+    // 되돌릴 수 없는 일은 손끝에 먼저 알린다(경고 진동).
+    hapticLight('warning');
     confirmAction({
       title: `${ids.length}곳을 지울까요?`,
       message: '내 지도에서 지웁니다. 한 번에 여러 곳이라 되돌릴 수 없어요.',
@@ -484,6 +476,7 @@ function HomeScreenView({
         setBulkBusy(true);
         void api.batchDeletePlaces(ids)
           .then((result) => {
+            hapticLight('success');
             showToast(`${result.count}곳을 지웠어요`, { tone: 'success' });
             setSelectedIds(new Set());
             onMapPlaceSaved();
@@ -702,7 +695,6 @@ function HomeScreenView({
         showToast('이미 내 지도에 있는 곳이에요. 저장된 장소로 이동할게요.', { tone: 'info' });
       } else {
         hapticLight('success');
-        setBurst((value) => value + 1);
       }
       if (activeSymbol.current === symbolTap) {
         closeSymbol();
@@ -1601,7 +1593,7 @@ function HomeScreenView({
         photoBaseUrl={api.baseUrl}
         bottomInset={hasPreview ? Math.round(previewHeight) : 0}
         autoFitKey={`${status ?? 'all'}:${category ?? 'all'}:${tag ?? ''}:${folderId ?? ''}:${openNow ? 'open' : 'all'}:${priceFilter ?? 'all'}:${regionFilter ?? 'all'}:${subCategoryFilter ?? 'all'}`}
-        onSelect={(place) => openSavedPreview(place, false, true)}
+        onSelect={(place) => { hapticLight('select'); openSavedPreview(place, false, true); }}
         onTapSymbol={active ? (event) => {
           // 지점 고르기(#7): 가게·건물 이름표 위를 눌러도 그 자리를 그대로 담는다(2026-12-15).
           // 이름표 이름은 시트의 이름 칸에 미리 채워 주고, 사용자가 고칠 수 있다.
@@ -1615,6 +1607,8 @@ function HomeScreenView({
           }
           // 카드가 떠 있는 장소의 이름표를 눌렀다면 내린다(핀 둘레를 누르면 이름표 탭이 된다).
           if (dismissPreviewOnMapTap('symbol', event)) return;
+          // 핀을 눌렀다는 손끝 반응은 자료를 기다리지 않고 바로 준다(2026-12-17 손맛).
+          hapticLight('select');
           changeSheet('min');
           openSymbol(event);
         } : undefined}
@@ -1705,44 +1699,38 @@ function HomeScreenView({
             {chips.map((chip) => {
               const on = chipOn(chipFilters, chip.selection);
               return (
-              <PressableScale
+              <StatePill
                 key={chip.key}
-                accessibilityRole="button"
-                accessibilityState={{ selected: on }}
+                label={chip.label}
+                on={on}
                 onPress={() => {
                   if (mapSearching) exitMapSearch();
-                  hapticLight('select');
                   pressChip(chip.selection);
                 }}
                 hitSlop={{ top: 4, bottom: 4 }}
                 style={styles.chip}
-              >
-                <View style={[styles.chipPill, on && styles.chipOn]}>
-                  <Text style={[styles.chipText, on && styles.chipPillTextOn]}>{chip.label}</Text>
-                </View>
-              </PressableScale>
+                faceStyle={styles.chipFace}
+                textStyle={styles.chipText}
+              />
               );
             })}
             {tagChips.map((item) => {
                 const on = chipOn(chipFilters, { kind: 'tag', key: item });
                 return (
-                  <PressableScale
+                  <StatePill
                     key={`tag:${item}`}
-                    accessibilityRole="button"
+                    label={`#${item}`}
+                    on={on}
                     accessibilityLabel={`${item} 태그로 찾기`}
-                    accessibilityState={{ selected: on }}
                     onPress={() => {
                       if (mapSearching) exitMapSearch();
-                      hapticLight('select');
                       pressChip({ kind: 'tag', key: item });
                     }}
                     hitSlop={{ top: 4, bottom: 4 }}
                     style={styles.chip}
-                  >
-                    <View style={[styles.chipPill, on && styles.chipOn]}>
-                      <Text style={[styles.chipText, on && styles.chipPillTextOn]}>#{item}</Text>
-                    </View>
-                  </PressableScale>
+                    faceStyle={styles.chipFace}
+                    textStyle={styles.chipText}
+                  />
                 );
             })}
           </ScrollView>
@@ -2307,7 +2295,7 @@ function HomeScreenView({
           setPickPointMode(false);
           // 사진을 못 올렸으면 그 사실을 알린다(장소는 이미 담겼다).
           showToast(notice ?? `‘${place.name}’을 담았어요`, { tone: notice ? 'info' : 'success' });
-          setBurst((value) => value + 1);
+          hapticLight('success');
           onMapPlaceSaved();
         }}
       />
@@ -2330,7 +2318,6 @@ function HomeScreenView({
         onSelect={(next) => void applySort(next)}
         onClose={() => setSortOpen(false)}
       />
-      {burst ? <Confetti burstKey={burst} plan={saveConfetti} /> : null}
     </View>
   );
 }
@@ -2812,7 +2799,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     paddingLeft: 6,
     paddingRight: 4,
   },
-  searchGlass: { borderRadius: radius.md },
+  // 2026-12-17 손맛·모션: 지도 위에 떠 있는 면은 `floatSoft` 그늘 하나로 통일한다(카드 그늘은 흰 바탕용).
+  searchGlass: { borderRadius: radius.md, ...shadow.floatSoft },
   // 지점 고르기 안내(2026-12-15): 검색바·칩 줄 바로 아래에 붙는 잉크색 띠.
   pickBannerWrap: { position: 'absolute', paddingTop: spacing.xs },
   pickBanner: {
@@ -2824,7 +2812,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     paddingVertical: 9,
     borderRadius: radius.md,
     backgroundColor: colors.ink,
-    ...shadow.card,
+    ...shadow.floatSoft,
   },
   pickBannerText: { flex: 1, minWidth: 0, gap: 1 },
   pickBannerTitle: { ...typography.small, color: colors.onPrimary, fontWeight: '700' },
@@ -2849,23 +2837,17 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     justifyContent: 'center',
   },
   chipScroll: { width: '100%', flexGrow: 0 },
-  chipRow: { paddingHorizontal: spacing.xs },
+  // 칩 사이 8px — 알약이 붙어 보이지 않게(2026-12-17 손맛·여백 정리).
+  chipRow: { paddingHorizontal: spacing.xs, gap: spacing.sm },
   chip: { minHeight: touchSize, justifyContent: 'center' },
-  // 쏙핀 필터 칩: 흰 알약 + 헤어라인, 고른 칩만 잉크 면으로 반전(‘지금 영업 중’ 같은 상태가 한눈에).
-  chipPill: {
+  // 쏙핀 필터 칩: 흰 알약 + 헤어라인, 고른 칩만 잉크 면으로 부드럽게 반전된다(StatePill 이 색을 이어 그린다).
+  chipFace: {
     minHeight: 32,
-    justifyContent: 'center',
-    paddingHorizontal: spacing.md,
     paddingVertical: 5,
-    borderRadius: radius.pill,
-    backgroundColor: colors.surface,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.line,
-    ...shadow.card,
+    paddingHorizontal: spacing.md,
+    ...shadow.floatSoft,
   },
-  chipOn: { backgroundColor: colors.ink, borderColor: colors.ink },
-  chipText: { ...typography.small, color: colors.inkSoft },
-  chipPillTextOn: { color: colors.onPrimary, fontWeight: '700' },
+  chipText: { ...typography.small },
   chipTextOn: { color: colors.accentDark, fontWeight: '600' },
   locationNote: {
     ...typography.micro,
@@ -2912,6 +2894,9 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.surface,
     borderTopLeftRadius: radius.xl,
     borderTopRightRadius: radius.xl,
+    // 흰 바탕 위 흰 시트: 그늘만으로는 윤곽이 약해 헤어라인 한 줄을 더한다(2026-12-17).
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.line,
     paddingTop: 0,
     ...shadow.floating,
   },
@@ -3208,7 +3193,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 38,
     paddingHorizontal: spacing.md, borderRadius: radius.pill,
     backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.accentSoft,
-    ...shadow.card,
+    ...shadow.floatSoft,
   },
   areaText: { ...typography.small, color: colors.accentDark, fontWeight: '700' },
   // 여러 곳 한 번에(#11): 고른 줄은 옅은 앰버로 표시.

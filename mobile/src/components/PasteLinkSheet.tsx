@@ -341,16 +341,17 @@ export function PasteLinkSheet({
             >
               <View style={styles.labelRow}>
                 <Text style={styles.label}>링크</Text>
-                <Pressable
+                <PressableScale
                   accessibilityRole="button"
                   accessibilityLabel="클립보드의 링크 붙여넣기"
                   onPress={() => void pasteUrl()}
                   disabled={pasteBusy}
+                  intensity="chip"
                   style={styles.pasteLink}
                 >
                   <Ionicons name="clipboard-outline" size={14} color={colors.accentIcon} />
                   <Text style={styles.pasteLinkText}>붙여넣기</Text>
-                </Pressable>
+                </PressableScale>
               </View>
               <TextInput
                 value={url}
@@ -393,22 +394,24 @@ export function PasteLinkSheet({
                   <View style={styles.labelRow}>
                     <Text style={styles.label}>캡션 (선택)</Text>
                     <View style={styles.labelActions}>
-                      <Pressable
+                      <PressableScale
                         accessibilityRole="button"
                         accessibilityLabel="클립보드의 캡션 붙여넣기"
                         onPress={() => void pasteCaption()}
+                        intensity="chip"
                         style={styles.pasteLink}
                       >
                         <Text style={styles.pasteLinkText}>붙여넣기</Text>
-                      </Pressable>
-                      <Pressable
+                      </PressableScale>
+                      <PressableScale
                         accessibilityRole="button"
                         accessibilityLabel="캡션 칸 접기"
                         onPress={() => setCaptionOpen(false)}
+                        intensity="chip"
                         style={styles.pasteLink}
                       >
                         <Text style={styles.pasteLinkText}>접기</Text>
-                      </Pressable>
+                      </PressableScale>
                     </View>
                   </View>
                   <TextInput

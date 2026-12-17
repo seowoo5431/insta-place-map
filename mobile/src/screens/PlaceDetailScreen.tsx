@@ -4,7 +4,6 @@ import {
   Animated,
   Linking,
   Platform,
-  Pressable,
   StyleSheet,
   View,
 } from 'react-native';
@@ -24,6 +23,8 @@ import { OpeningHoursBadge } from '../components/OpeningHoursBadge';
 import { PhotoMemoField } from '../components/PhotoMemoField';
 import { SharePlaceSheet } from '../components/SharePlaceSheet';
 import { PressableScale } from '../components/PressableScale';
+import { StatePill } from '../components/StatePill';
+import { StarRating } from '../components/StarRating';
 import { hapticLight } from '../services/haptics';
 import { categoryIcon } from '../components/PlaceCard';
 import { SourcePostCard } from '../components/SourcePostCard';
@@ -584,7 +585,7 @@ export function PlaceDetailScreen({
         <View style={[styles.headerSide, styles.headerActions]}>
           {/* 공유는 하단 액션 바로 옮겼다(헤더에 같은 버튼을 두 번 두지 않는다). */}
           {readOnly ? <View style={styles.headerSpacer} /> : (
-            <PressableScale hitSlop={8} accessibilityRole="button" accessibilityLabel="삭제" onPress={confirmDelete} style={styles.back}>
+            <PressableScale hitSlop={8} accessibilityRole="button" accessibilityLabel="삭제" hapticKind="warning" onPress={confirmDelete} style={styles.back}>
               {deleting ? <ActivityIndicator size="small" color={colors.danger} /> : <Ionicons name="trash-outline" size={19} color={colors.danger} />}
             </PressableScale>
           )}
@@ -715,55 +716,42 @@ export function PlaceDetailScreen({
 
         <View style={styles.card}>
           <Text style={styles.sectionTitle}>내 기록</Text>
-          <PressableScale
-            accessibilityRole="button"
-            accessibilityState={{ selected: visited, disabled: saving || readOnly || stampBusy, busy: stampBusy }}
-            accessibilityLabel={visited ? '다녀왔어요 도장 해제' : '다녀왔어요 도장 찍기'}
+          <StatePill
+            label={visited ? '다녀옴' : '다녀왔어요'}
+            on={visited}
+            tone="mint"
+            busy={stampBusy}
             disabled={saving || readOnly || stampBusy}
+            accessibilityLabel={visited ? '다녀왔어요 도장 해제' : '다녀왔어요 도장 찍기'}
             onPress={() => void toggleVisitedNow()}
-            style={[styles.statusChip, visited ? styles.statusChipOn : null]}
-          >
-            {stampBusy ? (
-              <ActivityIndicator size="small" color={visited ? colors.onPrimary : colors.accentDark} />
-            ) : (
-              <Text style={[styles.statusText, visited ? styles.statusTextOn : null]}>{visited ? '다녀옴' : '다녀왔어요'}</Text>
-            )}
-          </PressableScale>
+            style={styles.statusChip}
+            faceStyle={styles.statusPillFace}
+            textStyle={styles.statusText}
+          />
           {visited ? (
             <FadeView rise={3}>
               <View style={styles.verdictRow} accessibilityLabel="다녀온 느낌 고르기">
                 {VERDICT_OPTIONS.map((option) => {
                   const on = visitVerdict === option.value;
                   return (
-                    <PressableScale key={option.value} accessibilityRole="button"
-                      accessibilityState={{ selected: on, disabled: saving || readOnly }} disabled={saving || readOnly}
+                    <StatePill key={option.value}
+                      label={option.label}
+                      on={on}
+                      tone="honey"
+                      disabled={saving || readOnly}
                       onPress={() => setVisitVerdict(on ? null : option.value)}
-                      style={[styles.verdictChip, on ? styles.verdictChipOn : null]}>
-                      <Text style={[styles.verdictText, on ? styles.verdictTextOn : null]}>{option.label}</Text>
-                    </PressableScale>
+                      style={styles.verdictChip}
+                      faceStyle={styles.verdictPillFace}
+                      textStyle={styles.verdictText}
+                    />
                   );
                 })}
               </View>
-              <View style={styles.stars}>
-                {[1, 2, 3, 4, 5].map((value) => (
-                  <PressableScale
-                    key={value}
-                    accessibilityRole="button"
-                    accessibilityLabel={`별점 ${value}`}
-                    accessibilityState={{ selected: value === rating, disabled: saving || readOnly }}
-                    disabled={saving || readOnly}
-                    onPress={() => setRating(rating === value ? 0 : value)}
-                    hitSlop={{ top: 8, bottom: 8 }}
-                  >
-                    <Ionicons
-                      name={value <= rating ? 'star' : 'star-outline'}
-                      size={26}
-                      color={value <= rating ? colors.accentIcon : colors.inkFaint}
-                    />
-                  </PressableScale>
-                ))}
-                <Text style={styles.ratingHint}>{rating > 0 ? `${rating}점` : '아직 평가 전'}</Text>
-              </View>
+              <StarRating
+                value={rating}
+                onChange={setRating}
+                disabled={saving || readOnly}
+              />
 
               {/* 입력칸과 `오늘` 버튼의 **아랫선을 맞춘다**(2026-12-17 IMG_9842: 버튼이 힌트 줄
                   아래로 붕 떠 있었다). 힌트는 줄 밖으로 빼 같은 줄 높이에 영향을 주지 않게 한다. */}
@@ -843,16 +831,17 @@ export function PlaceDetailScreen({
         </View>
 
         {place.affiliate ? (
-          <Pressable
+          <PressableScale
             accessibilityRole="link"
             accessibilityLabel={`${place.affiliate.provider_label} 제휴 링크 열기`}
             onPress={openAffiliate}
-            style={({ pressed }) => [styles.affiliateRow, pressed ? styles.routePressed : null]}
+            intensity="card"
+            style={styles.affiliateRow}
           >
             <Text style={styles.affiliateText}>{place.affiliate.label}</Text>
             <Text style={styles.affiliateBadge}>{place.affiliate.disclosure}</Text>
             <Ionicons name="open-outline" size={14} color={colors.inkFaint} />
-          </Pressable>
+          </PressableScale>
         ) : null}
 
       </Animated.ScrollView>
@@ -1027,35 +1016,20 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     gap: spacing.md,
   },
   sectionTitle: { ...typography.subtitle, color: colors.ink },
-  stars: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   verdictRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  verdictChip: {
-    minHeight: 38, paddingHorizontal: 14, paddingVertical: 8, borderRadius: radius.pill,
-    backgroundColor: colors.surfaceMuted, justifyContent: 'center',
-  },
-  verdictChipOn: { backgroundColor: colors.peanutSoft },
-  verdictText: { ...typography.small, color: colors.inkSoft, fontWeight: '600' },
-  verdictTextOn: { color: colors.accent, fontWeight: '800' },
+  verdictChip: { minHeight: 38, justifyContent: 'center' },
+  verdictPillFace: { minHeight: 34, paddingHorizontal: 14, paddingVertical: 8 },
+  verdictText: { ...typography.small, fontWeight: '600' },
   visitDateRow: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.sm },
   visitDateField: { flex: 1 },
   visitDateHint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', marginTop: -spacing.xs },
   sourceSection: { gap: spacing.xs },
   // 2026-12-17 IMG_9842: 밤 배경에서 거의 안 보이던 안내 줄. 잉크에 한 단계 가까운 색으로 올린다.
   routeHint: { ...typography.small, fontSize: 12, lineHeight: 17, color: colors.inkSoft, fontWeight: '400' },
-  ratingHint: { ...typography.micro, color: colors.inkFaint, marginLeft: 4, fontWeight: '400' },
-  statusChip: {
-    minHeight: 44,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: radius.pill,
-    backgroundColor: colors.surfaceMuted,
-  },
-  statusChipOn: { backgroundColor: colors.mintSoft },
-  statusText: { ...typography.small, color: colors.inkSoft, fontWeight: '600' },
+  // 다녀옴 칩: 터치 영역만 잡고 면은 StatePill 이 켜짐/꺼짐 색을 이어 그린다(2026-12-17).
+  statusChip: { minHeight: 44, justifyContent: 'center' },
+  statusPillFace: { minHeight: 36, paddingHorizontal: 14, paddingVertical: 7 },
+  statusText: { ...typography.small, fontWeight: '600' },
   statusTextOn: { color: colors.mint },
   error: { ...typography.micro, color: colors.danger },
   savedFeedback: { ...typography.small, color: colors.mintDeep },

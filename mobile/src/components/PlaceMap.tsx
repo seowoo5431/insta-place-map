@@ -917,7 +917,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     borderWidth: 1,
     overflow: 'hidden',
-    ...shadow.card,
+    ...shadow.floatSoft,
   },
   zoomButton: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   zoomDivider: { height: StyleSheet.hairlineWidth, marginHorizontal: 8 },
@@ -929,7 +929,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    ...shadow.card,
+    ...shadow.floatSoft,
   },
   /** 현재 위치가 지도에 찍혀 있으면 버튼도 켜진 모양으로 둔다. */
   controlActive: {
@@ -941,7 +941,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingVertical: 8,
     borderRadius: radius.md,
-    ...shadow.card,
+    ...shadow.floatSoft,
   },
   noticeText: { ...typography.micro, fontWeight: '400', lineHeight: 16 },
   pinSnapshot: {

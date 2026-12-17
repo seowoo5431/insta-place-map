@@ -90,23 +90,34 @@ test('전체화면 서브 뷰는 iOS 가장자리 스와이프 뒤로가기를 �
   assert.match(root, /<EdgeSwipeBack onBack=\{closeShare\}>/);
 });
 
-test('저장 성공에는 폭죽과 성공 진동이 붙는다', () => {
+test('저장 성공에는 장식 없이 성공 진동과 체크 표시만 붙는다', () => {
   const share = readFileSync(path.join(SRC, 'screens', 'ShareConfirmScreen.tsx'), 'utf8');
-  assert.match(share, /<Confetti burstKey=\{savedPlace\.id\}/);
+  // 2026-12-17 서우 님 요청: "조잡한 작은 폭죽 효과는 필요 없고".
+  assert.match(share, /<Pop trigger=\{savedPlace\.id\} animated=\{saveFeedback\.celebrate\}/);
   assert.match(share, /planFeedback\('save'/);
   assert.match(share, /haptic\('success'\)/);
 
   const home = readFileSync(path.join(SRC, 'screens', 'HomeScreen.tsx'), 'utf8');
   assert.match(home, /hapticLight\('success'\)/);
-  assert.match(home, /<Confetti burstKey=\{burst\}/);
 });
 
-test('누르는 반응(PressableScale)은 기본으로 가벼운 진동을 준다', () => {
+test('앱 어디에도 폭죽·파티클 장식이 남아 있지 않다', () => {
+  const offenders = sources().filter((file) => /Confetti|confetti/i.test(readFileSync(file, 'utf8')));
+  assert.deepEqual(offenders.map((file) => path.relative(SRC, file)), [], '폭죽 장식이 다시 들어왔다');
+  assert.equal(existsSync(path.join(SRC, 'components', 'Confetti.tsx')), false, '폭죽 컴포넌트 파일이 남아 있다');
+});
+
+test('누르는 반응(PressableScale)은 기본으로 가벼운 진동을 주고 스프링으로 돌아온다', () => {
   const pressable = readFileSync(path.join(SRC, 'components', 'PressableScale.tsx'), 'utf8');
   assert.match(pressable, /haptic\?: boolean/);
   assert.match(pressable, /hapticLight\(hapticKind, hapticOn\)/);
   // 화면 모션을 꺼 두면 진동도 울리지 않는다.
   assert.match(pressable, /const hapticOn = haptic \?\? motionOn/);
+  // 손을 떼면 스프링으로 살짝 튀며 제자리로(쫀득한 복귀). 누를 때는 즉답.
+  assert.match(pressable, /Animated\.spring\(press, \{[\s\S]{0,120}spring\.press/);
+  assert.match(pressable, /duration: motion\.press/);
+  // 큰 카드는 덜 줄어든다(요소 크기에 맞춘 세기).
+  assert.match(pressable, /pressScale\[intensity\]/);
 });
 
 test('홈 빈 상태는 아이콘·안내·첫 담기 버튼을 갖고, 불러오는 동안은 스켈레톤을 쓴다', () => {

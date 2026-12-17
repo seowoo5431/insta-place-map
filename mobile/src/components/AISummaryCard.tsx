@@ -1,7 +1,8 @@
 import { useMemo } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
+import { PressableScale } from './PressableScale';
 import type { AISummary } from '../api/types';
 import { radius, spacing, typography } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
@@ -37,10 +38,12 @@ export function AISummaryCard({ summary, onSaveAsNote, noteSaved = false, style 
           <Text style={styles.badgeText}>{AI_SUMMARY_LABEL}</Text>
         </View>
         {onSaveAsNote ? (
-          <Pressable hitSlop={8}
+          <PressableScale hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel={noteSaved ? '메모에 저장됨' : 'AI 요약을 한줄 메모로 저장'}
             onPress={onSaveAsNote}
+            hapticKind={noteSaved ? 'select' : 'tap'}
+            intensity="chip"
             style={[styles.noteButton, noteSaved ? styles.noteButtonOn : null]}
           >
             <Ionicons
@@ -51,7 +54,7 @@ export function AISummaryCard({ summary, onSaveAsNote, noteSaved = false, style 
             <Text style={[styles.noteButtonText, noteSaved ? styles.noteButtonTextOn : null]}>
               {noteSaved ? '메모에 넣었어요' : '메모로 저장'}
             </Text>
-          </Pressable>
+          </PressableScale>
         ) : null}
       </View>
 

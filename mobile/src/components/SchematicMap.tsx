@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { PressableScale } from './PressableScale';
 import type { MapPinPlace } from './PlaceMap';
 import { folderColorValue, radius, spacing, typography } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
@@ -65,12 +66,14 @@ export function SchematicMap<T extends MapPinPlace>({ places, onSelect, selected
         const photo = primaryPhoto(place.photos);
         const mode = photo && photoBaseUrl ? 'photo' : 'icon';
         return (
-          <Pressable
+          <PressableScale
             key={place.id}
             accessibilityRole="button"
             accessibilityLabel={place.name}
             accessibilityState={{ selected: active }}
             hitSlop={8}
+            hapticKind="select"
+            intensity="chip"
             onPress={() => onSelect(place)}
             style={[
               styles.pin,
@@ -80,7 +83,7 @@ export function SchematicMap<T extends MapPinPlace>({ places, onSelect, selected
             <MapPin label={place.name} status={place.visited ? 'visited' : (place.status ?? 'before')}
               category={place.category} color={folderColorValue(place.folder_color)} active={active}
               mode={mode} photoUri={photo && photoBaseUrl ? photoUri(photoBaseUrl, photo, { width: PHOTO_PIN_WIDTH }) : null} />
-          </Pressable>
+          </PressableScale>
         );
       })}
       <Text style={styles.note}>오프라인 도식 지도 · 핀 {pinned.length}곳</Text>

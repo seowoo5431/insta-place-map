@@ -86,6 +86,7 @@ export function RouteTimeline({
                   accessibilityState={{ selected: start }}
                   hitSlop={6}
                   onPress={() => onSetStart(stop.id)}
+                  intensity="chip"
                   style={[styles.badge, start ? styles.badgeStart : null]}
                 >
                   <Text style={[styles.badgeText, start ? styles.badgeTextStart : null]}>{index + 1}</Text>
@@ -96,6 +97,8 @@ export function RouteTimeline({
                 accessibilityRole="button"
                 accessibilityLabel={`${index + 1}번 ${stop.name}, 지도에서 보기`}
                 onPress={() => onFocus(stop.id)}
+                intensity="card"
+                hapticKind="soft"
                 containerStyle={styles.bodyContainer}
                 style={styles.body}
               >
@@ -178,6 +181,7 @@ function IconButton({
       disabled={disabled}
       hitSlop={6}
       onPress={onPress}
+      intensity="chip"
       style={[styles.iconButton, disabled ? styles.iconButtonOff : null]}
     >
       <Ionicons name={icon} size={16} color={disabled ? colors.lineStrong : colors.inkSoft} />

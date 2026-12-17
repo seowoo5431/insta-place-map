@@ -103,7 +103,10 @@ test('B-1: 사진 없는 카드 이름은 잉크 글자로, 밝은/어두운 바
 
 test('B-2·B-3: 별점·아이콘은 브랜드 앰버, 글자는 진한 허니를 유지한다', () => {
   assert.match(read('components/PlaceCard.tsx'), /name="star" size=\{12\} color=\{colors\.accentIcon\}/);
-  assert.match(read('screens/PlaceDetailScreen.tsx'), /value <= rating \? colors\.accentIcon/);
+  // 2026-12-17 별점은 공통 StarRating 이 그린다(채운 별만 아이콘 앰버).
+  assert.match(read('components/StarRating.tsx'), /color=\{filled \? filledColor : emptyColor\}/);
+  assert.match(read('components/StarRating.tsx'), /filledColor=\{colors\.accentIcon\}/);
+  assert.match(read('screens/PlaceDetailScreen.tsx'), /<StarRating/);
   // 글자용 강조는 그대로 진한 허니(흰 바탕 4.5:1 이상).
   assert.ok(contrast(light.accent, light.surface) >= 4.5);
   // 아이콘 앰버는 갈색 글자색과 다른 값이며, 브랜드 노랑 계열이다.

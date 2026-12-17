@@ -99,9 +99,9 @@ export function BulkFolderSheet({ visible, api, placeIds, onClose, onDone }: Bul
           </ScrollView>
         )}
         {error ? <Text style={styles.error} accessibilityLiveRegion="polite">{error}</Text> : null}
-        <Pressable accessibilityRole="button" accessibilityLabel="닫기" onPress={onClose} style={styles.close}>
+        <PressableScale accessibilityRole="button" accessibilityLabel="닫기" onPress={onClose} style={styles.close}>
           <Text style={styles.closeText}>닫기</Text>
-        </Pressable>
+        </PressableScale>
       </Animated.View>
       {/* 모달 안 오버레이 호스트: 이 창이 떠 있는 동안 확인 카드·한 줄 안내를 여기서 그린다(2026-12-15). */}
       {rendered ? <AppDialogLayer /> : null}

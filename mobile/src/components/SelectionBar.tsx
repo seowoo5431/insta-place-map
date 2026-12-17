@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import { opacity, radius, shadow, spacing, touchSize, typography } from '../theme';
@@ -27,9 +27,9 @@ export function SelectionBar({ count, busy = false, onMoveToFolder, onDelete, on
   return (
     <View style={styles.wrap} accessibilityRole="toolbar" accessibilityLabel={`${count}곳 선택`}>
       <View style={styles.head}>
-        <Pressable accessibilityRole="button" accessibilityLabel="선택 취소" onPress={onCancel} style={styles.cancel}>
+        <PressableScale accessibilityRole="button" accessibilityLabel="선택 취소" onPress={onCancel} intensity="chip" style={styles.cancel}>
           <Ionicons name="close" size={18} color={colors.inkSoft} />
-        </Pressable>
+        </PressableScale>
         <Text style={styles.count}>{count}곳 선택</Text>
         <View style={styles.spacer} />
       </View>

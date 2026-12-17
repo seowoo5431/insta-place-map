@@ -22,6 +22,7 @@ import { OnboardingGuide } from './src/components/OnboardingGuide';
 import { PasteLinkSheet } from './src/components/PasteLinkSheet';
 import { PlaceFolderSheet } from './src/components/PlaceFolderSheet';
 import { PressableScale } from './src/components/PressableScale';
+import { TabIconBounce } from './src/components/TabIconBounce';
 import { ScreenEnter } from './src/components/ScreenEnter';
 import { SplashIntro } from './src/components/splash/SplashIntro';
 import type { LoginIntroPhase } from './src/screens/LoginScreen';
@@ -52,7 +53,6 @@ import { SharedPlaceScreen } from './src/screens/SharedPlaceScreen';
 import { shadow, spacing, typography } from './src/theme';
 import type { ThemeColors } from './src/theme/dark';
 import { ThemeProvider, useTheme } from './src/hooks/useTheme';
-import { hapticLight } from './src/services/haptics';
 import { MotionSettingsProvider } from './src/hooks/useMotionSettings';
 import { ADMOB_ENABLED, AD_FREE_SALE_ENABLED, AUTH_REDIRECT_URIS, GOOGLE_CLIENT_ID, KAKAO_CLIENT_ID, NAVER_CLIENT_ID } from './src/config';
 import { AD_FREE_PRICE_LABEL, AD_FREE_PRODUCT_ID, isStorePurchaseAvailable, purchaseProviderForPlatform, requestAdFreePurchase } from './src/services/monetization';
@@ -1582,7 +1582,6 @@ function Root() {
             on={tab === 'home'}
             onPress={() => {
               if (tab === 'home') return;
-              hapticLight('select');
               setTab('home');
             }}
           />
@@ -1593,7 +1592,6 @@ function Root() {
             on={tab === 'saved'}
             onPress={() => {
               if (tab === 'saved') return;
-              hapticLight('select');
               setSavedTabVisited(true);
               setTab('saved');
             }}
@@ -1602,7 +1600,7 @@ function Root() {
           <PressableScale
             accessibilityRole="button"
             accessibilityLabel="땅콩 담기"
-            onPress={() => { hapticLight('tap'); openAdd(); }}
+            onPress={() => openAdd()}
             containerStyle={styles.tabSlot}
             style={styles.addTab}
           >
@@ -1616,7 +1614,7 @@ function Root() {
             icon="person-outline"
             activeIcon="person"
             on={accountOpen}
-            onPress={() => { hapticLight('select'); setAccountOpen(true); }}
+            onPress={() => setAccountOpen(true)}
           />
         </View>
       ) : null}
@@ -1816,12 +1814,14 @@ function TabButton({
       accessibilityRole="tab"
       accessibilityState={{ selected: on }}
       onPress={onPress}
+      hapticKind="select"
       containerStyle={styles.tabSlot}
       style={styles.tabItem}
     >
-      <View style={[styles.tabIcon, on && styles.tabIconOn]}>
+      {/* 켜질 때 알약이 부드럽게 차오르고 아이콘이 스프링으로 톡 튄다(2026-12-17). */}
+      <TabIconBounce active={on} pillColor={colors.peanutSoft} style={styles.tabIcon}>
         <Ionicons name={on ? activeIcon : icon} size={21} color={on ? colors.accentIcon : colors.inkFaint} />
-      </View>
+      </TabIconBounce>
       <Text kind="tight" style={[styles.tabLabel, on ? styles.tabLabelOn : null]}>{label}</Text>
     </PressableScale>
   );
@@ -1841,8 +1841,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   tabSlot: { flex: 1 },
   tabItem: { alignItems: 'center', gap: 3, minHeight: 51, justifyContent: 'center' },
-  tabIcon: { width: 54, height: 29, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
-  tabIconOn: { backgroundColor: colors.peanutSoft },
+  tabIcon: { width: 54, height: 29, borderRadius: 15 },
   tabLabel: { ...typography.micro, color: colors.inkFaint },
   tabLabelOn: { color: colors.accentDark, fontWeight: '700' },
   addTab: { alignItems: 'center', gap: 2, minHeight: 48, justifyContent: 'center' },

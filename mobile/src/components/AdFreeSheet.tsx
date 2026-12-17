@@ -134,16 +134,16 @@ export function AdFreeSheet({
         {message ? <Text style={styles.error}>{message}</Text> : null}
         {testMode && purchaseAvailable && !adFree ? <Text style={styles.testNote}>개발용 테스트 결제 환경입니다. 실제 결제와 구분해 주세요.</Text> : null}
         {onRestore && !adFree ? (
-          <Pressable accessibilityRole="button" onPress={() => void restore()} disabled={purchasing || restoring} style={styles.restore}>
+          <PressableScale accessibilityRole="button" onPress={() => void restore()} disabled={purchasing || restoring} style={styles.restore}>
             <Text style={styles.restoreText}>{restoring ? '구매 확인 중…' : '이미 산 적 있으면 구매 복원'}</Text>
-          </Pressable>
+          </PressableScale>
         ) : null}
 
         <LegalLinks pages={['terms', 'privacy']} note="결제·환불은 App Store·Google Play 정책을 따릅니다." />
 
-        <Pressable accessibilityRole="button" onPress={close} style={styles.cancel}>
+        <PressableScale accessibilityRole="button" onPress={close} style={styles.cancel}>
           <Text style={styles.cancelText}>닫기</Text>
-        </Pressable>
+        </PressableScale>
       </Animated.View>
       {/* 모달 안 오버레이 호스트: 이 창이 떠 있는 동안 확인 카드·한 줄 안내를 여기서 그린다(2026-12-15). */}
       {rendered ? <AppDialogLayer /> : null}

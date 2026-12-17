@@ -122,9 +122,9 @@ export function AiQuotaSheet({
           </Text>
         ) : null}
 
-        <Pressable accessibilityRole="button" onPress={close} style={styles.cancel} disabled={rewarding}>
+        <PressableScale accessibilityRole="button" onPress={close} style={styles.cancel} disabled={rewarding}>
           <Text style={styles.cancelText}>나중에 할게요</Text>
-        </Pressable>
+        </PressableScale>
       </Animated.View>
       {/* 모달 안 오버레이 호스트: 이 창이 떠 있는 동안 확인 카드·한 줄 안내를 여기서 그린다(2026-12-15). */}
       {rendered ? <AppDialogLayer /> : null}

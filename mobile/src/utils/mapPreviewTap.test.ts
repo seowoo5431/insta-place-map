@@ -64,7 +64,7 @@ test('홈 지도는 빈 곳·이름표 탭을 같은 규칙으로 카드 닫기�
   // 빈 곳 탭.
   assert.match(home, /if \(dismissPreviewOnMapTap\('background'\)\) return;/);
   // 이름표 탭: 지금 카드의 장소면 닫고, 아니면 그 장소 카드를 연다.
-  assert.match(home, /if \(dismissPreviewOnMapTap\('symbol', event\)\) return;\s*changeSheet\('min'\);\s*openSymbol\(event\);/);
+  assert.match(home, /if \(dismissPreviewOnMapTap\('symbol', event\)\) return;[\s\S]{0,240}?changeSheet\('min'\);[\s\S]{0,80}?openSymbol\(event\);/);
   // 펼친 카드도 한 번에 내린다(예전에는 첫 탭이 접기만 해서 "안 내려간다"로 보였다).
   const start = home.indexOf('onPressBackground={(point) => {');
   const background = start >= 0 ? home.slice(start, start + 900) : '';

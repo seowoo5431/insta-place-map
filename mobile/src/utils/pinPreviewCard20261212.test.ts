@@ -99,9 +99,10 @@ test('지도에서 핀을 누르면 목록 시트를 최소로 내린다', () =>
   assert.match(home, /const openSavedPreview = \(place: Place, fromSearch = false, fromMap = false\) =>/);
   assert.match(home, /if \(fromMap\) changeSheet\('min'\)/);
   // 지도 핀·지점 탭은 fromMap=true 로 부른다(검색 결과에서 고른 경우는 결과를 지킨다).
-  assert.match(home, /onSelect=\{\(place\) => openSavedPreview\(place, false, true\)\}/);
+  // 2026-12-17: 핀을 누른 손끝 반응(선택 진동)만 앞에 붙고 호출 규칙은 그대로다.
+  assert.match(home, /onSelect=\{\(place\) => \{\s*hapticLight\('select'\);\s*openSavedPreview\(place, false, true\);\s*\}\}/);
   // 이름표 탭: 카드가 떠 있는 같은 장소면 내리고(2026-12-12), 다른 곳이면 그 장소 카드를 연다.
-  assert.match(home, /if \(dismissPreviewOnMapTap\('symbol', event\)\) return;\s*changeSheet\('min'\);\s*openSymbol\(event\);/);
+  assert.match(home, /if \(dismissPreviewOnMapTap\('symbol', event\)\) return;[\s\S]{0,240}?changeSheet\('min'\);[\s\S]{0,80}?openSymbol\(event\);/);
 });
 
 test('펼치면 기존 큰 카드(사진·메뉴·영업시간)가 그대로 이어진다', () => {

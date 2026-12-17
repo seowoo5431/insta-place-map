@@ -77,6 +77,8 @@ export function PlaceCard({ place, onPress, baseUrl = '', api = null }: PlaceCar
       accessibilityLabel={[place.name, place.category, place.address || place.region, visited ? '다녀온 곳' : null]
         .filter(Boolean).join(', ')}
       onPress={onPress}
+      intensity="card"
+      hapticKind="soft"
       style={styles.card}
     >
       <View style={[styles.folderBar, { backgroundColor: folderColor }]} accessibilityElementsHidden importantForAccessibility="no" />

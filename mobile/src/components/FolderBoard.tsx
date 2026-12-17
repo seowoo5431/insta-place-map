@@ -101,6 +101,8 @@ function FolderBoardTile({ card, index, baseUrl, aspect, onPress, onShare }: {
         accessibilityRole="button"
         accessibilityLabel={[card.title, countLabel, memberLabel, subtitle].filter(Boolean).join(', ')}
         onPress={onPress}
+        intensity="card"
+        hapticKind="soft"
       >
         <View style={[styles.collage, { aspectRatio: 1 / aspect, backgroundColor: tint }]}>
           {layout === 'trio' ? (
@@ -155,6 +157,7 @@ function FolderBoardTile({ card, index, baseUrl, aspect, onPress, onShare }: {
             accessibilityLabel={`${card.title} 폴더 공유`}
             onPress={onShare}
             hitSlop={6}
+            intensity="chip"
             style={styles.shareChip}
           >
             <Ionicons name="paper-plane-outline" size={11} color={colors.accentDark} />

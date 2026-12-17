@@ -19,7 +19,6 @@ import { PressableScale } from '../components/PressableScale';
 import { EvidenceBadge } from '../components/EvidenceBadge';
 import { Field } from '../components/Field';
 import { PhotoMemoField } from '../components/PhotoMemoField';
-import { Confetti } from '../components/Confetti';
 import { SourceBadge, sourcePlatformIcon } from '../components/SourceBadge';
 import { SourcePostCard } from '../components/SourcePostCard';
 import { AISummaryCard } from '../components/AISummaryCard';
@@ -272,7 +271,8 @@ export function ShareConfirmScreen({
     userEnabled: motion.ready && motion.userEnabled,
     systemReduceMotion: motion.systemReduceMotion,
   });
-  // 저장 성공: 폭죽 한 번 + 손끝 진동. 모션을 꺼 두면 폭죽은 그리지 않는다(저장은 그대로).
+  // 저장 성공(2026-12-17): 폭죽 대신 체크 표시가 스프링으로 작게 튄다 + 손끝 진동.
+  // 모션을 꺼 두면 체크는 그대로 보이고 크기만 움직이지 않는다(저장은 언제나 그대로).
   const saveFeedback = planFeedback('save', {
     userEnabled: motion.ready && motion.userEnabled,
     systemReduceMotion: motion.systemReduceMotion,
@@ -1009,12 +1009,13 @@ export function ShareConfirmScreen({
         {/* 저장 완료는 글과 지도 핀으로 확인한다. */}
         {savedPlace ? (
           <View style={[styles.card, styles.savedCard]} accessibilityLiveRegion="polite">
-            {/* 저장 성공 폭죽: 카드 위에서 한 번만 터지고 입력은 가로채지 않는다. */}
-            <Confetti burstKey={savedPlace.id} plan={saveFeedback.confetti} />
             <FadeView replayKey={savedPlace.id} rise={0} style={styles.savedTop}>
-              <View style={styles.savedMark}>
-                <Ionicons name="checkmark" size={20} color={colors.onPrimary} />
-              </View>
+              {/* 저장 완료 표시: 장식(폭죽) 없이 체크만 스프링으로 톡 튄다. */}
+              <Pop trigger={savedPlace.id} animated={saveFeedback.celebrate}>
+                <View style={styles.savedMark}>
+                  <Ionicons name="checkmark" size={20} color={colors.onPrimary} />
+                </View>
+              </Pop>
               <View style={styles.savedText}>
                 <Text style={styles.savedTitle}>
                   {state.extract?.auto_save === 'existing' ? '이미 담은 장소예요' : '내 지도에 담았어요'}

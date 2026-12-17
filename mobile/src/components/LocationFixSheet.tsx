@@ -225,7 +225,7 @@ export function LocationFixSheet({ visible, covered = false, api, place, onClose
                 onSubmitEditing={() => void search()}
                 accessibilityLabel="위치 검색어"
               />
-              <Pressable
+              <PressableScale
                 accessibilityRole="button"
                 accessibilityLabel="위치 검색"
                 onPress={() => void search()}
@@ -236,19 +236,20 @@ export function LocationFixSheet({ visible, covered = false, api, place, onClose
                 ) : (
                   <Ionicons name="search" size={18} color={colors.onPrimary} />
                 )}
-              </Pressable>
+              </PressableScale>
             </View>
             {searchMessage ? <Text style={styles.hint}>{searchMessage}</Text> : null}
 
             {results.length > 0 ? (
               <View style={styles.resultList}>
                 {results.map((item, index) => (
-                  <Pressable
+                  <PressableScale
                     key={`${item.name}-${index}`}
                     accessibilityRole="button"
                     accessibilityLabel={`${item.name} 위치로 고르기`}
                     onPress={() => chooseResult(item)}
-                    style={({ pressed }) => [styles.resultRow, pressed ? styles.resultPressed : null]}
+                    intensity="card"
+                    style={styles.resultRow}
                   >
                     <Ionicons name="location-outline" size={16} color={colors.inkSoft} />
                     <View style={styles.resultText}>
@@ -260,7 +261,7 @@ export function LocationFixSheet({ visible, covered = false, api, place, onClose
                       </Text>
                     </View>
                     <Text style={styles.resultSource}>{item.source}</Text>
-                  </Pressable>
+                  </PressableScale>
                 ))}
               </View>
             ) : null}

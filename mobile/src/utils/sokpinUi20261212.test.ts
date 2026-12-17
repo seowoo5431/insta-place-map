@@ -61,11 +61,17 @@ test('지도 시트 머리말은 쏙핀처럼 색 점·개수 배지·····�
 });
 
 test('필터 칩은 흰 알약 + 헤어라인, 고른 칩만 잉크 면으로 반전한다', () => {
-  const home = read('screens/HomeScreen.tsx');
-  assert.match(home, /chipPill: \{[\s\S]{0,400}backgroundColor: colors\.surface,[\s\S]{0,200}borderColor: colors\.line/);
-  assert.match(home, /chipOn: \{ backgroundColor: colors\.ink, borderColor: colors\.ink \}/);
+  // 2026-12-17 손맛 개편: 칩 면은 StatePill 이 켜짐/꺼짐 색을 이어 그린다(면·경계·글자).
+  const pill = read('components/StatePill.tsx');
+  assert.match(pill, /offFace: colors\.surface,/);
+  assert.match(pill, /onFace: colors\.ink,/);
+  assert.match(pill, /offBorder: colors\.line,/);
+  assert.match(pill, /onBorder: colors\.ink,/);
   // 반전 칩 글자는 채움 위 글자 토큰(낮 흰색·밤 차콜)을 쓴다.
-  assert.match(home, /chipPillTextOn: \{ color: colors\.onPrimary/);
+  assert.match(pill, /onText: colors\.onPrimary,/);
+  // 지도 화면은 그 칩을 그대로 쓴다(면을 화면에서 다시 칠하지 않는다).
+  const home = read('screens/HomeScreen.tsx');
+  assert.match(home, /<StatePill[\s\S]{0,400}on=\{on\}/);
   // 두 테마 모두 4.5:1 이상.
   for (const palette of [light, darkColors]) {
     const ratio = contrast(palette.onPrimary, palette.ink);
