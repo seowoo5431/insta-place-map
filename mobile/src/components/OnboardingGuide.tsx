@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ComponentRef } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { Platform, ScrollView, StyleSheet, Text, View, useWindowDimensions, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -132,6 +132,13 @@ export function OnboardingGuide({ visible, onClose, onTryLink }: OnboardingGuide
 
   // 안드로이드 뒤로가기: 안내를 닫는다.
   useAndroidBack(onClose, visible);
+
+  // 다시 열면 늘 1단계부터 — 지난번에 보던 장이 남아 있으면 처음 보는 사람이 헷갈린다.
+  useEffect(() => {
+    if (!visible) return;
+    setIndex(0);
+    pager.current?.scrollTo({ x: 0, animated: false });
+  }, [visible]);
 
   /** 안내를 닫고 바로 링크 담기를 연다. 안내는 네이티브 Modal 이 아니라 화면 안 오버레이라
    *  모달이 겹쳐 멈추는 일이 없다(App 의 설정 → 사용법 경로 포함). */
