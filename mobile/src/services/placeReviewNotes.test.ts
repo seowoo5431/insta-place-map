@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import type { ExtractResponse } from '../api/types';
 import {
   REVIEW_NOTE_PREFIX,
+  applyPlaceReviewFix,
   clearPlaceReviewNote,
   parseReviewNote,
   readPlaceReviewNote,
@@ -114,4 +115,72 @@ test('저장 실패해도 예외를 던지지 않는다', async () => {
   await savePlaceReviewNote(broken, 'p-1', note);
   assert.equal(await readPlaceReviewNote(broken, 'p-1'), null);
   await clearPlaceReviewNote(broken, 'p-1');
+});
+
+// 6차 B: 이유의 수명 — 위치를 정하거나 이름을 확정하면 남지 않는다.
+test('reviewNoteFrom: 사용자가 저장 전에 고친 이름은 이유에서 뺀다', () => {
+  const note = reviewNoteFrom(extract({ needs_review: ['name', 'menus'], warnings: [], signals: {} }), {
+    hasCoords: true,
+    confirmedFields: ['name'],
+  });
+  assert.deepEqual(note?.fields, ['menus']);
+  assert.equal(note?.message, null);
+});
+
+test('applyPlaceReviewFix: 좌표가 생기면 이유를 통째로 지운다', async () => {
+  const storage = memoryStorage();
+  const note = reviewNoteFrom(extract({ needs_review: [], warnings: [], signals: {} }), { hasCoords: false });
+  assert.ok(note && note.fields.includes('coords'));
+  await savePlaceReviewNote(storage, 'p-1', note);
+  const left = await applyPlaceReviewFix(storage, 'p-1', { hasCoords: true });
+  assert.equal(left, null);
+  assert.equal(await readPlaceReviewNote(storage, 'p-1'), null);
+  assert.equal(storage.data[reviewNoteKey('p-1')], undefined);
+});
+
+test('applyPlaceReviewFix: 이름을 확정하면 name 만 빠지고 남는 이유는 유지된다', async () => {
+  const storage = memoryStorage();
+  const note = reviewNoteFrom(
+    extract({ needs_review: ['name', 'address'], warnings: [], signals: {} }),
+    { hasCoords: true },
+  );
+  await savePlaceReviewNote(storage, 'p-1', note);
+  const left = await applyPlaceReviewFix(storage, 'p-1', { nameConfirmed: true });
+  assert.deepEqual(left?.fields, ['address']);
+  assert.match(left?.message ?? '', /주소를 찾지 못했어요/);
+  assert.deepEqual(await readPlaceReviewNote(storage, 'p-1'), left);
+});
+
+test('applyPlaceReviewFix: 이름이 유일한 이유였으면 노트를 지운다', async () => {
+  const storage = memoryStorage();
+  await savePlaceReviewNote(storage, 'p-1', reviewNoteFrom(
+    extract({ needs_review: ['name'], warnings: [], signals: {} }),
+    { hasCoords: true },
+  ));
+  const left = await applyPlaceReviewFix(storage, 'p-1', { nameConfirmed: true });
+  assert.equal(left, null);
+  assert.equal(await readPlaceReviewNote(storage, 'p-1'), null);
+});
+
+test('applyPlaceReviewFix: 메뉴 미확인 기록은 이유가 풀린 뒤에도 데이터로 남는다(표시만 조용)', async () => {
+  const storage = memoryStorage();
+  await savePlaceReviewNote(storage, 'p-1', reviewNoteFrom(
+    extract({ needs_review: ['name', 'menus'], warnings: [], signals: {} }),
+    { hasCoords: true },
+  ));
+  const left = await applyPlaceReviewFix(storage, 'p-1', { nameConfirmed: true });
+  assert.deepEqual(left?.fields, ['menus']);
+  assert.equal(left?.message, null);
+});
+
+test('applyPlaceReviewFix: 고칠 이유가 없으면 그대로 두고, 깨진 값·없는 장소는 조용히 지나간다', async () => {
+  const storage = memoryStorage();
+  const note = reviewNoteFrom(extract({ needs_review: ['address'], warnings: [], signals: {} }), {
+    hasCoords: true,
+  });
+  await savePlaceReviewNote(storage, 'p-1', note);
+  assert.deepEqual(await applyPlaceReviewFix(storage, 'p-1', {}), note);
+  assert.equal(await applyPlaceReviewFix(storage, 'p-2', { hasCoords: true }), null);
+  storage.data[reviewNoteKey('p-1')] = '{';
+  assert.equal(await applyPlaceReviewFix(storage, 'p-1', { nameConfirmed: true }), null);
 });

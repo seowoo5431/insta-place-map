@@ -60,10 +60,12 @@ function uniqueWarnings(warnings: string[] | null | undefined): string[] {
  */
 export function reviewNoteFrom(
   extract: Pick<ExtractResponse, 'needs_review' | 'warnings' | 'signals'> | null | undefined,
-  options: { hasCoords: boolean; now?: Date },
+  options: { hasCoords: boolean; now?: Date; confirmedFields?: string[] },
 ): PlaceReviewNote | null {
+  // 사용자가 저장 전에 직접 고친 항목(이름 등)은 확인이 끝난 것이라 이유에서 뺀다(6차 B).
+  const confirmed = new Set((options.confirmedFields ?? []).filter(Boolean));
   const fields = [...new Set([...(extract?.needs_review ?? []), ...(options.hasCoords ? [] : ['coords'])])]
-    .filter((field) => Boolean(field));
+    .filter((field) => Boolean(field) && !confirmed.has(field));
   const warnings = uniqueWarnings(extract?.warnings);
   const message = reviewNoteMessage(fields, warnings);
   if (fields.length === 0 && !message) return null;
@@ -139,6 +141,44 @@ export async function readPlaceReviewNote(
   } catch {
     return null;
   }
+}
+
+/**
+ * 사용자가 이유를 풀었을 때 노트를 줄인다 (6차 B).
+ *
+ * - 위치를 정해 좌표가 생기면 이유 자체가 필요 없으므로 노트를 통째로 지운다.
+ * - 이름을 확정·수정하면 `name` 만 뺀다. 남는 이유가 없으면 노트를 지운다.
+ */
+export function pruneReviewNote(
+  note: PlaceReviewNote,
+  fix: { hasCoords?: boolean; nameConfirmed?: boolean },
+): PlaceReviewNote | null {
+  if (fix.hasCoords) return null;
+  if (!fix.nameConfirmed || !note.fields.includes('name')) return note;
+  const fields = note.fields.filter((field) => field !== 'name');
+  const message = reviewNoteMessage(fields, note.warnings);
+  if (fields.length === 0 && !message) return null;
+  return { ...note, fields, message };
+}
+
+/** 기기에 남은 이유를 실제로 고친 뒤 호출한다. 남은 이유(없으면 null)를 돌려준다. */
+export async function applyPlaceReviewFix(
+  storage: ReviewNoteStorage,
+  placeId: string,
+  fix: { hasCoords?: boolean; nameConfirmed?: boolean },
+): Promise<PlaceReviewNote | null> {
+  const note = await readPlaceReviewNote(storage, placeId);
+  if (!note) {
+    if (fix.hasCoords) await clearPlaceReviewNote(storage, placeId);
+    return null;
+  }
+  const next = pruneReviewNote(note, fix);
+  if (!next) {
+    await clearPlaceReviewNote(storage, placeId);
+    return null;
+  }
+  if (next !== note) await savePlaceReviewNote(storage, placeId, next);
+  return next;
 }
 
 export async function clearPlaceReviewNote(storage: ReviewNoteStorage, placeId: string): Promise<void> {

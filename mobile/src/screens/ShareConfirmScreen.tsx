@@ -64,7 +64,7 @@ import {
   type DuplicateMatch,
 } from '../utils/duplicatePlace';
 import { attachNotice, decideSave, readCoordinate, undoNotice } from '../utils/saveFlow';
-import { fieldEvidence, reviewSummary, type EvidenceState } from '../utils/evidence';
+import { displayReviewFields, fieldEvidence, reviewSummary, type EvidenceState } from '../utils/evidence';
 import { planFeedback } from '../utils/feedback';
 import { SAVE_LABELS } from '../utils/savePath';
 import { reviewNoteFrom, savePlaceReviewNote } from '../services/placeReviewNotes';
@@ -342,7 +342,12 @@ export function ShareConfirmScreen({
     return () => clearInterval(timer);
   }, [state.extractingSince, state.stage]);
 
-  const review = useMemo(() => new Set(state.extract?.needs_review ?? []), [state.extract]);
+  // 6차 A: 메뉴를 못 읽은 것은 확인 배지에서 빼고, 메뉴 칸의 조용한 문구로만 알린다.
+  const review = useMemo(() => new Set(displayReviewFields(state.extract?.needs_review)), [state.extract]);
+  const menusUnread = useMemo(
+    () => (state.extract?.needs_review ?? []).includes('menus'),
+    [state.extract],
+  );
   const isReview = useCallback((field: string) => REVIEW_FIELDS.has(field) && review.has(field), [review]);
   const evidenceFor = useCallback(
     (field: string, hasValue: boolean): EvidenceState => fieldEvidence(hasValue, isReview(field)),
@@ -700,6 +705,8 @@ export function ShareConfirmScreen({
       say('위치 없이 저장해요. 상세 화면에서 나중에 위치를 정할 수 있어요.', 'info');
     }
 
+    const nameConfirmedByUser = Boolean(values.name.trim())
+      && values.name.trim() !== (state.extract?.draft.name ?? '').trim();
     const attempt = guard.tryStart(key);
     if (attempt === 'duplicate') {
       say('이미 저장한 장소예요. 목록에서 확인해 주세요.', 'warn');
@@ -758,7 +765,11 @@ export function ShareConfirmScreen({
       void savePlaceReviewNote(
         AsyncStorage,
         place.id,
-        reviewNoteFrom(state.extract, { hasCoords: place.has_coords }),
+        reviewNoteFrom(state.extract, {
+          hasCoords: place.has_coords,
+          // 사용자가 이름을 고쳐 저장했으면 "이름 확인" 이유는 이미 풀린 것이다(6차 B).
+          confirmedFields: nameConfirmedByUser ? ['name'] : [],
+        }),
       );
       // 저장이 실제로 끝난 순간에만 울린다(실패·중복 차단에는 진동 없음).
       void haptic('success');
@@ -1679,9 +1690,11 @@ export function ShareConfirmScreen({
                     onChangeText={(text) => update('menusText', text)}
                     placeholder={'팡도르 7,000원\n아메리카노 6,000원'}
                     multiline
-                    needsReview={isReview('menus')}
-                    evidence={evidenceFor('menus', values.menusText.trim().length > 0)}
-                    hint="이름과 가격을 띄어 쓰면 가격까지 저장돼요"
+                    hint={
+                      !values.menusText.trim() && menusUnread
+                        ? '메뉴 정보를 찾지 못했어요. 비워 두어도 저장되고, 상세에서 나중에 채울 수 있어요.'
+                        : '이름과 가격을 띄어 쓰면 가격까지 저장돼요'
+                    }
                   />
                   <PhotoMemoField
                     photos={[]}

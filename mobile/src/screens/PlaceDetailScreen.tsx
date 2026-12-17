@@ -39,6 +39,7 @@ import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { formatPrice } from '../utils/shareInput';
 import {
+  applyPlaceReviewFix,
   clearPlaceReviewNote,
   readPlaceReviewNote,
   type PlaceReviewNote,
@@ -910,6 +911,12 @@ export function PlaceDetailScreen({
         onClose={() => setLocationOpen(false)}
         onSaved={(updated) => {
           setLocationOpen(false);
+          // 6차 B: 위치를 정했으면 "지도에 핀이 없어요" 이유를 그 자리에서 지운다.
+          // 이름을 고쳤으면 "이름 확인" 이유도 함께 풀린다(상세의 위치 수정 시트가 이름도 받는다).
+          void applyPlaceReviewFix(AsyncStorage, updated.id, {
+            hasCoords: updated.has_coords,
+            nameConfirmed: updated.name.trim() !== place.name.trim(),
+          }).then((next) => setReviewNote(next));
           onUpdated(updated);
         }}
       />
