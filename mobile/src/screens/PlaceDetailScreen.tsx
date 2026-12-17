@@ -1055,7 +1055,6 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     borderRadius: radius.md,
     backgroundColor: colors.surface,
   },
-  routePressed: { opacity: 0.8 },
   routeText: { ...typography.small, color: colors.ink, fontWeight: '600' },
   routePrimary: { backgroundColor: colors.primary },
   routeSecondary: { backgroundColor: colors.surface },

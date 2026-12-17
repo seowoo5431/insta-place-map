@@ -371,7 +371,6 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     paddingVertical: spacing.sm,
     minHeight: 48,
   },
-  resultPressed: { backgroundColor: colors.surfaceMuted },
   resultText: { flex: 1, minWidth: 0 },
   resultName: { ...typography.small, color: colors.ink, fontWeight: '700' },
   resultAddress: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
