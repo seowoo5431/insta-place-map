@@ -11,6 +11,9 @@
     기존 기기 기록(AsyncStorage, 흰 오류 화면)은 그대로 남는다 — Sentry 는 **한 겹 더**다.
   - 한 실행에 20건까지만 보낸다(오류 폭주로 요금·네트워크를 쓰지 않게). 실패는 조용히 버린다.
 - 넣는 곳: 빌드 환경변수(로컬 `.env`, EAS 프로필 `env`, GitHub Actions 빌드 env).
+  **2026-12-17 지금은 `mobile/eas.json` 의 세 프로필(production·preview·development) `env` 에
+  값이 들어 있어 TestFlight·EAS 빌드에 따로 넣을 것이 없다.** 로컬 실행만 `.env.local` 에 적는다.
+  (`EXPO_PUBLIC_API_BASE_URL` 처럼 공개 값이라 저장소에 두고 함께 관리한다.)
 
 ```
 EXPO_PUBLIC_SENTRY_DSN=https://<public-key>@o<org>.ingest.sentry.io/<project-id>
@@ -27,6 +30,7 @@ EXPO_PUBLIC_SENTRY_DSN=https://<public-key>@o<org>.ingest.sentry.io/<project-id>
 - 코드: `mobile/src/services/analytics.ts`
   - `EXPO_PUBLIC_POSTHOG_KEY` 가 있을 때만 켜진다. `POST {host}/capture/` 로 `fetch` 한 번.
   - `EXPO_PUBLIC_POSTHOG_HOST` 기본값은 `https://us.i.posthog.com`(EU 리전이면 바꾼다).
+  - 두 값 모두 `mobile/eas.json` 프로필 `env` 에 들어 있다(Sentry 와 같다).
 
 ```
 EXPO_PUBLIC_POSTHOG_KEY=phc_...

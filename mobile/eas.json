@@ -9,7 +9,10 @@
       "distribution": "internal",
       "channel": "development",
       "env": {
-        "EXPO_PUBLIC_API_BASE_URL": "https://pinmap-api.onrender.com"
+        "EXPO_PUBLIC_API_BASE_URL": "https://pinmap-api.onrender.com",
+        "EXPO_PUBLIC_SENTRY_DSN": "https://c750baf215cc564dd25fa80a9ea2aad5@o4512617453453312.ingest.us.sentry.io/4512617455878144",
+        "EXPO_PUBLIC_POSTHOG_KEY": "phc_DjHFmKt26cDgdbyEb5zDheNP8NgvPL53Ee2oA4Sghipa",
+        "EXPO_PUBLIC_POSTHOG_HOST": "https://us.i.posthog.com"
       },
       "ios": {
         "simulator": false,
@@ -23,7 +26,10 @@
       "distribution": "internal",
       "channel": "preview",
       "env": {
-        "EXPO_PUBLIC_API_BASE_URL": "https://pinmap-api.onrender.com"
+        "EXPO_PUBLIC_API_BASE_URL": "https://pinmap-api.onrender.com",
+        "EXPO_PUBLIC_SENTRY_DSN": "https://c750baf215cc564dd25fa80a9ea2aad5@o4512617453453312.ingest.us.sentry.io/4512617455878144",
+        "EXPO_PUBLIC_POSTHOG_KEY": "phc_DjHFmKt26cDgdbyEb5zDheNP8NgvPL53Ee2oA4Sghipa",
+        "EXPO_PUBLIC_POSTHOG_HOST": "https://us.i.posthog.com"
       },
       "ios": {
         "simulator": false
@@ -35,7 +41,10 @@
     "production": {
       "channel": "production",
       "env": {
-        "EXPO_PUBLIC_API_BASE_URL": "https://pinmap-api.onrender.com"
+        "EXPO_PUBLIC_API_BASE_URL": "https://pinmap-api.onrender.com",
+        "EXPO_PUBLIC_SENTRY_DSN": "https://c750baf215cc564dd25fa80a9ea2aad5@o4512617453453312.ingest.us.sentry.io/4512617455878144",
+        "EXPO_PUBLIC_POSTHOG_KEY": "phc_DjHFmKt26cDgdbyEb5zDheNP8NgvPL53Ee2oA4Sghipa",
+        "EXPO_PUBLIC_POSTHOG_HOST": "https://us.i.posthog.com"
       },
       "ios": {
         "resourceClass": "m-medium"
