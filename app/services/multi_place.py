@@ -29,6 +29,44 @@ HASHTAG_ONLY = re.compile(r"^(?:#[^\s#]+[\s,]*)+$")
 SENTENCE_END = re.compile(r"(?:다|요|죠|네요|합니다|해요|였어요|같아요)\s*[.!~]*$")
 # 목록에 섞인 안내문(웨이팅·주차·영업시간 등)은 장소 이름이 아니다.
 NOISE = re.compile(r"웨이팅|주차|영업|휴무|예약|가격|할인|이벤트|오픈|배달|포장|전화|주소")
+# `🐓 골목식당` 다음 줄 `📍 제주 제주시 중앙로 63-9` 꼴 목록(11차 B, 실측 #14).
+ADDRESS_LINE_MARKER = re.compile(
+    r"^\s*(?:[📍📌🏠🏡🗺📚🔖🚩⛳🏷▪▫•·▶►➤]|[-–—]\s*)\s*"
+)
+EMOJI_PREFIX = re.compile(
+    "["
+    "\U0001f300-\U0001faff\U00002600-\U000027bf\U0001f000-\U0001f2ff"
+    "\U0001f1e6-\U0001f1ff\U00002b00-\U00002bff\U0000fe0f\U0000200d"
+    "]+"
+)
+
+
+def _address_pair_blocks(text: str) -> list[str]:
+    """`이모지+상호` 줄 바로 뒤에 `📍 주소` 줄이 오는 목록을 덩어리로 묶는다.
+
+    실측 #14(제주 맛집 9곳)는 번호·불릿 없이 `🐓 골목식당 / 📍 주소`가 반복되던 글이다.
+    예전에는 주소 줄만 덩어리로 잡혀 이름이 하나도 추출되지 않았다(0곳).
+    """
+    lines = [re.sub(r"^\d{1,2}:\d{2}(?::\d{2})?\s*", "", line).strip() for line in (text or "").splitlines()]
+    lines = [line for line in lines if line]
+    blocks: list[str] = []
+    index = 0
+    while index < len(lines) - 1:
+        name_line, next_line = lines[index], lines[index + 1]
+        if ADDRESS_LINE_MARKER.match(next_line) and extractor._address_from(ADDRESS_LINE_MARKER.sub("", next_line)):
+            name = re.sub(r"\s+", " ", EMOJI_PREFIX.sub("", name_line)).strip(" -·/,;")
+            if (
+                2 <= len(name) <= 30
+                and not URL.search(name)
+                and not HASHTAG_ONLY.match(name)
+                and not SENTENCE_END.search(name)
+                and not extractor._address_from(name)
+            ):
+                blocks.append(f"{name}\n{next_line}")
+                index += 2
+                continue
+        index += 1
+    return blocks
 
 
 def _clean(line: str) -> str:
@@ -84,6 +122,9 @@ def _is_address(line: str) -> bool:
 
 def split_blocks(text: str, limit: int = MAX_PLACES) -> list[str]:
     """글을 장소 덩어리로 나눈다. 번호·불릿이 없으면 상권명이 있는 짧은 줄만 쓴다."""
+    paired = _address_pair_blocks(text)
+    if len(paired) >= 2:
+        return paired[:limit]
     entries = [(BULLET.match(raw), _clean(raw)) for raw in (text or "").splitlines() if raw.strip()]
     entries = [(mark, line) for mark, line in entries if line]
     bullet_mode = any(mark for mark, _line in entries)
@@ -122,10 +163,16 @@ def split_blocks(text: str, limit: int = MAX_PLACES) -> list[str]:
 
 
 def extract_many(url: str | None, text: str | None, limit: int = MAX_PLACES) -> dict[str, Any]:
-    """여러 장소 후보를 만든다. 후보가 2곳 미만이면 빈 목록과 이유를 돌려준다."""
+    """여러 장소 후보를 만든다. 후보가 2곳 미만이면 빈 목록과 이유를 돌려준다.
+
+    11차 B: 요청한 limit 안에서만 보여 주되, 글에 있는 전체 장소 수(`total`)와
+    아직 보여 주지 못한 수(`remaining`)를 함께 내려 부분 저장 상태를 알 수 있게 한다.
+    """
     source_url = (url or "").strip() or None
     platform = extractor.detect_source_platform(source_url) if source_url else "none"
-    blocks = split_blocks(text or "", limit)
+    all_blocks = split_blocks(text or "", limit=max(100, limit))
+    total_blocks = len(all_blocks)
+    blocks = all_blocks[:limit]
     items: list[dict[str, Any]] = []
     seen: set[str] = set()
     for block in blocks:
@@ -135,6 +182,18 @@ def extract_many(url: str | None, text: str | None, limit: int = MAX_PLACES) -> 
             continue
         draft = result.get("draft") or {}
         name = (draft.get("name") or "").strip()
+        needs_review = list(result.get("needs_review") or [])
+        if (not name or name == "이름 미확인") and block:
+            # `숯골원냉면`처럼 `면`으로 끝나는 5글자 상호는 추출기가 동네 이름으로 오해해
+            # 이름을 비웠다. 목록의 머리 줄을 작성자가 적은 상호로 보고 확인 필요 후보로 올린다.
+            head = _clean(block.splitlines()[0])
+            if _usable(head) and not _district_only(head):
+                draft["name"] = head
+                draft["name_source"] = "first_line"
+                draft["source_text"] = block
+                name = head
+                if "name" not in needs_review:
+                    needs_review.append("name")
         if not name or name == "이름 미확인" or NOISE.search(name):
             continue
         key = f"{name.casefold()}|{(draft.get('region') or '').strip()}"
@@ -148,14 +207,19 @@ def extract_many(url: str | None, text: str | None, limit: int = MAX_PLACES) -> 
             "draft": draft,
             "confidence": result.get("confidence") or 0,
             "warnings": result.get("warnings") or [],
-            "needs_review": result.get("needs_review") or [],
+            "needs_review": needs_review,
         })
     reason = None
     if len(items) < 2:
         reason = "single"
+    total = max(total_blocks, len(items))
+    remaining = max(0, total - len(items))
     return {
         "items": items,
         "count": len(items),
+        "total": total,
+        "remaining": remaining,
+        "truncated": remaining > 0,
         "reason": reason,
         "source_platform": platform,
         "source_url": source_url,

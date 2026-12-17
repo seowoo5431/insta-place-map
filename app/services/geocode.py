@@ -1109,13 +1109,20 @@ def region_from_address(address: str | None) -> str | None:
 
     내장 사전(127곳)에 없어서 `지역을 찾지 못했어요` 경고가 뜨던 주소를 살린다
     (7차 추출 보완 3). 시·도 이름만 남으면 동네로 쓰지 않는다.
+
+    11차 C(2026-12-18): 상권 사전의 동네(성수동 등)가 있으면 그대로 쓰고, 찾은 것이
+    시·도 이름뿐(`대전`·`제주`)이면 주소의 구·시(대덕구·유성구)를 우선한다. 도로명·건물
+    주소를 근거로 지역 라벨을 만들 때 시·도보다 작은 행정구역이 맞기 때문이다(주소·좌표는
+    맞는데 라벨만 `장충동`·`명동`처럼 틀리던 실측 #6·#9).
     """
     text = " ".join((address or "").split())
     if not text:
         return None
     found = find_districts(text)
-    if found:
-        return found[0][0]
     parts = [match.group(1) for match in _ADMIN_PART.finditer(text)]
     parts = [part for part in parts if re.sub(r"(?:특별시|광역시|특별자치시|특별자치도|도)$", "", part) not in _SIDO_LEVEL]
-    return parts[-1] if parts else None
+    if found and found[0][0] not in _SIDO_LEVEL:
+        return found[0][0]
+    if parts:
+        return parts[-1]
+    return found[0][0] if found else None

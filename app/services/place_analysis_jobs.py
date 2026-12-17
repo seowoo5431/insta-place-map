@@ -351,7 +351,12 @@ def _process_claimed_job(job_id: str, row: Any) -> bool:
         with ai_usage.collect(row["owner_id"], endpoint="analysis_job"):
             result = extractor.extract_place(url=row["url"], text=row["text"], before_ai=gate)
         draft = result["draft"]
-        if draft.get("lat") is None and draft.get("region"):
+        # 11차 A: 비장소 게시물 가드가 좌표를 비운 경우에는 다시 채우지 않는다.
+        if (
+            draft.get("lat") is None
+            and draft.get("region")
+            and not (result.get("signals") or {}).get("non_place_guard")
+        ):
             lat, lng, accuracy = geocode.geocode(draft.get("name"), draft.get("region"), draft.get("address"))
             if lat is not None:
                 draft.update({"lat": lat, "lng": lng, "coord_accuracy": accuracy})
