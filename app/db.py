@@ -2781,6 +2781,21 @@ def get_place(place_id: str, owner_id: str | None = None) -> dict[str, Any] | No
     return _row_to_place(row) if row else None
 
 
+def get_place_any_owner(place_id: str) -> dict[str, Any] | None:
+    """소유자와 무관하게 장소 하나를 읽는다.
+
+    공개 공유 링크(카톡 미리보기 카드 `/og/place/{slug}/card.png` 등)는 소유자를 모르는 채로
+    열리므로 `owner_id` 범위를 걸 수 없다. `get_place(place_id)` 는 기본값이 `owner_id IS NULL`
+    (로그인 전 범위)이라 로그인한 사용자의 장소에는 늘 `None` 이었다(2026-12-17).
+    이 함수는 **이미 공개된 장소**(공유 링크가 있는 곳)에만 쓴다.
+    """
+    if not place_id:
+        return None
+    with get_conn() as conn:
+        row = conn.execute("SELECT * FROM places WHERE id = ?", (place_id,)).fetchone()
+    return _row_to_place(row) if row else None
+
+
 def get_places(place_ids: Iterable[str], owner_id: str | None = None) -> dict[str, dict[str, Any]]:
     """여러 장소를 **한 번의 질의**로 읽는다({장소 id: 장소}). 없는 id·다른 사람 장소는 빠진다.
 
