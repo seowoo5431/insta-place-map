@@ -1419,6 +1419,56 @@ def _map_name_preferred(
     return False
 
 
+def _name_tokens(name: str | None) -> set[str]:
+    return {token for token in re.split(r"[\s\-·&/]", _squash(name or "").lower()) if token}
+
+
+def _name_unrelated(original: str | None, candidate: str | None, text: str | None = None) -> bool:
+    """새 이름이 원본과 '전혀 다른 가게'인가(5차 B, 2026-12-18).
+
+    `꼬꼬랜드` → `CAFE AZ`처럼 같은 주소의 다른 업소 이름으로 조용히 바뀌면 사진·메뉴까지
+    그 가게 것으로 붙는다. 글자 포함·유사도·토큰이 하나도 겹치지 않고, 새 이름이 본문에 적혀
+    있지도 않으면 다른 가게로 본다. 본문에 적힌 이름은 작성자가 쓴 표기라 덮어쓸 근거로
+    인정한다(`CAP`↔`캡`: `#캡 #CAP`이 본문에 있다).
+    """
+    left = _squash(original or "").lower()
+    right = _squash(candidate or "").lower()
+    if not left or not right:
+        return False
+    if left in right or right in left:
+        return False
+    if _name_similarity(left, right) >= 0.34:
+        return False
+    if {token for token in (_name_tokens(original) & _name_tokens(candidate)) if len(token) >= 2}:
+        return False
+    if text and _name_cited_in_text(candidate, text):
+        return False
+    # 영문 이름 → 한글 공식명(`No Words`→`노워즈 경주점`, `CAP`→`캡`)은 표기 차이다.
+    # 지도가 한글 공식명을 주는 쪽은 그대로 받는다. 반대(한글→영문)는 다른 가게일 수 있어
+    # `꼬꼬랜드`→`CAFE AZ`처럼 막는다.
+    if _latin_name(original) and not _latin_name(candidate):
+        return False
+    return True
+
+
+def _name_overwrite_blocked(
+    original: str | None, candidate: str | None, text: str | None, original_conf: float
+) -> bool:
+    """원본 이름(링크·캡션에서 읽은 이름)을 전혀 다른 이름으로 덮지 않는다(5차 B).
+
+    원본 근거가 충분하고(`상호명:`·괄호·📍 처럼 0.7 이상) 새 이름이 전혀 다른 가게면
+    원본을 남긴다. 남길 때는 호출부가 `name_conflict`를 세워 `needs_review`에 `name`을 넣는다.
+    첫 줄·해시태그에서 온 약한 이름(0.55 이하)은 AI·지도가 고칠 수 있게 그대로 둔다.
+    """
+    if not original or original == "이름 미확인" or not candidate:
+        return False
+    if _squash(original) == _squash(candidate):
+        return False
+    if not _name_unrelated(original, candidate, text):
+        return False
+    return original_conf >= 0.7
+
+
 def _same_caption_name(caption_name: str, map_name: str) -> bool:
     """캡션 상호와 지도 검색 이름이 같은 가게인가(`천객가` vs `코코호도 상동점`은 다름)."""
     left = _squash(caption_name).lower()
@@ -4436,6 +4486,7 @@ def extract_place(
     # `또와순대국 5호점`)는 AI를 막지 않으려고 `explicit_name`에서 빼지만, 같은 주소의
     # 공식명을 고를 때는 캡션에 적힌 이 이름과 비교해야 한다.
     caption_name_hint = name if name != "이름 미확인" else None
+    caption_name_source = name_source if caption_name_hint else None
     if weak_name and explicit_source in {"marker", "bracket"}:
         explicit_name, explicit_source = None, None
 
@@ -4526,7 +4577,10 @@ def extract_place(
                 and hinted_name != name
                 and _map_name_preferred(name, hinted_name, None, hinted_place, place_text, hints=hints)
             ):
-                name, name_source = hinted_name, "map_search"
+                if _name_overwrite_blocked(name, hinted_name, place_text, name_conf):
+                    name_conflict = True
+                else:
+                    name, name_source = hinted_name, "map_search"
 
     # --- 카테고리(표준 5종) + 세부 업종(술집·베이커리·브런치·전시·팝업) ---
     # 해시태그의 "맛집/카페"는 뭉뚱그린 말이라 본문·제목만으로 먼저 판단한다.
@@ -4668,6 +4722,10 @@ def extract_place(
                     explicit_name or "", ai_name
                 ):
                     name_conflict = True
+                elif _name_overwrite_blocked(caption_name_hint or name, ai_name, place_text, name_conf):
+                    # 5차 B: AI가 전혀 다른 가게 이름을 내면 원본(캡션) 이름을 남기고 확인 필요로 표시한다.
+                    name, name_source = caption_name_hint or name, caption_name_source or name_source
+                    name_conflict = True
                 else:
                     name, name_source = ai_name, "ai"
             if fields.get("region"):
@@ -4751,7 +4809,12 @@ def extract_place(
             and map_name_value != name
             and _map_name_preferred(name, map_name_value, address, map_place, place_text, hints=hints)
         ):
-            name, name_source = map_name_value, "map_search"
+            original_conf = max(name_conf, NAME_CONFIDENCE.get(name_source, 0.0))
+            if _name_overwrite_blocked(name, map_name_value, place_text, original_conf):
+                # 5차 B: 같은 주소의 다른 업소 이름(`꼬꼬랜드`→`CAFE AZ`)으로 바뀌지 않게 이름을 남긴다.
+                name_conflict = True
+            else:
+                name, name_source = map_name_value, "map_search"
 
     # --- 같은 주소의 공식 상호로 표기·지점 보강 (인스타) ---
     # 본문이 상호를 확인했는데 지도 공식명이 지점·표기만 다르거나(`오징어청춘 상무지구점`
@@ -4775,7 +4838,12 @@ def extract_place(
         )
         address_candidates = address_candidates or official_others
         official_name = _valid_name(str(official_place.get("name") or ""), min_len=1) if official_place else None
-        if official_name and _squash(official_name) != _squash(name):
+        if official_name and _squash(official_name) != _squash(name) and _name_overwrite_blocked(
+            name, official_name, place_text, max(name_conf, NAME_CONFIDENCE.get(name_source, 0.0))
+        ):
+            # 5차 B: 같은 주소의 다른 업소 이름으로 덮지 않는다.
+            name_conflict = True
+        elif official_name and _squash(official_name) != _squash(name):
             name, name_source = official_name, "address_search"
             resolved = official_place
             if official_place.get("lat") is not None and official_place.get("lng") is not None:
@@ -4819,26 +4887,56 @@ def extract_place(
         # 핃 하나가 여러 장소를 가리킬 수 없으니 대표 좌표를 '정확'으로 보여 주지 않는다.
         accuracy = "approx"
 
-    # --- 해외 오배치 안전장치(3차 A) ---
-    # 캡션에 도쿄·시부야 같은 해외 신호가 있는데 지도 검색이 같은 이름의 국내 가게를
-    # 찾아왔다면 좌표를 확정하지 않는다(D-4: 시부야점 → 서울 성수, exact 오표시).
-    # 이름·메뉴처럼 캡션에서 읽은 값은 그대로 두고 좌표만 비운다.
+    # --- 해외 오배치 안전장치(3차 A → 5차 A) ---
+    # 캡션에 시부야·도톤보리 같은 **강한** 해외 신호가 있는데 지도 검색이 같은 이름의 국내
+    # 가게를 찾아왔다면 좌표를 확정하지 않는다(D-4: 시부야점 → 서울 성수, exact 오표시).
+    # 5차 A: 도시 이름(뉴욕·도쿄·파리…)만 걸린 경우는 국내 주소로 확인되면 좌표를 유지하고
+    # 신뢰도만 감점한다(`뉴욕베이글마켓`·`성수온실` 오탐). 이름·메뉴는 그대로 둔다.
     overseas_signal = None
+    overseas_city_hint = None
     if lat is not None and accuracy is not None:
-        candidate_signal = overseas.detect(place_text)
-        if candidate_signal and overseas.in_korea(lat, lng):
-            overseas_signal = candidate_signal
-            lat, lng, accuracy = None, None, None
-            # 지도 검색이 찾은 다른 가게의 주소·지역·id도 함께 비운다.
-            if address and not overseas.detect(address):
-                address = None
-            if region and not overseas.detect(region):
-                region = None
-            provider_place_id = None
-            resolved = None
-            coord_source = "overseas_blocked"
-            location_review_reason = location_review_reason or "overseas_signal"
-            warnings.append(overseas.OVERSEAS_COORD_WARNING)
+        candidate = overseas.classify(place_text)
+        if candidate and overseas.in_korea(lat, lng):
+            candidate_signal, signal_kind = candidate
+            # 초안에 주소가 없어도 지도 검색이 같은 이름으로 국내 주소를 찾아왔으면 그게
+            # 확인 근거다(`런던베이글뮤지엄 안국점` → 서울 종로구 계동길 57).
+            map_address = address
+            if not map_address:
+                for found_place in (ai_matched, resolved):
+                    if found_place:
+                        map_address = (
+                            str(found_place.get("road_address") or found_place.get("address") or "").strip()
+                            or None
+                        )
+                    if map_address:
+                        break
+            draft_view = {
+                "lat": lat, "lng": lng, "address": map_address, "region": region, "name": name,
+            }
+            if signal_kind == "city":
+                # 도시 이름만으로는 좌표를 비우지 않는다(5차 A). 국내 주소로 확인되면 그대로,
+                # 확인되지 않으면 핀은 살리고 `exact`를 `approx`로 낮뙤다(감점).
+                overseas_city_hint = candidate_signal
+                if overseas.domestic_confirmed(draft_view, place_text):
+                    if not address and map_address:
+                        address = map_address
+                        if not region:
+                            region = normalize_region(geocode.region_from_address(address)) or region
+                elif accuracy == "exact":
+                    accuracy = "approx"
+            else:
+                overseas_signal = candidate_signal
+                lat, lng, accuracy = None, None, None
+                # 지도 검색이 찾은 다른 가게의 주소·지역·id도 함께 비운다.
+                if address and not overseas.detect(address):
+                    address = None
+                if region and not overseas.detect(region):
+                    region = None
+                provider_place_id = None
+                resolved = None
+                coord_source = "overseas_blocked"
+                location_review_reason = location_review_reason or "overseas_signal"
+                warnings.append(overseas.OVERSEAS_COORD_WARNING)
 
     # --- 신뢰도 ---
     # AI·지도 검색이 이름을 바꿨을 수 있으니 근거 세기를 다시 계산한다(바뀌지 않았다면
@@ -4993,6 +5091,7 @@ def extract_place(
             "ai_used": ai_used,
             "ai_model": ai_model,
             **({"overseas_signal": overseas_signal} if overseas_signal else {}),
+            **({"overseas_city_hint": overseas_city_hint} if overseas_city_hint else {}),
             "ai_matched_place": bool(ai_matched),
             "auto_save_match": bool(
                 ai_verified if ai_matched else (
