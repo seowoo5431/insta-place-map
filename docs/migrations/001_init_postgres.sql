@@ -309,3 +309,17 @@ CREATE TABLE IF NOT EXISTS venue_cache (
     failed_at   TEXT,
     fail_reason TEXT
 );
+
+-- 앱 '의견 보내기'로 들어온 한 줄 피드백(버그 제보·기능 제안·기타).
+--   user_id 는 남기되 계정을 지우면 NULL 로 끊는다(누가 썼는지 계속 남기지 않는다).
+CREATE TABLE IF NOT EXISTS feedback (
+    id          TEXT PRIMARY KEY,
+    user_id     TEXT,
+    category    TEXT NOT NULL,
+    message     TEXT NOT NULL,
+    app_version TEXT,
+    build       TEXT,
+    platform    TEXT,
+    created_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_feedback_created ON feedback(created_at DESC);

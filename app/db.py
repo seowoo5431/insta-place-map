@@ -286,6 +286,16 @@ CREATE TABLE IF NOT EXISTS venue_cache (
     failed_at   TEXT,
     fail_reason TEXT
 );
+CREATE TABLE IF NOT EXISTS feedback (
+    id          TEXT PRIMARY KEY,
+    user_id     TEXT,
+    category    TEXT NOT NULL,
+    message     TEXT NOT NULL,
+    app_version TEXT,
+    build       TEXT,
+    platform    TEXT,
+    created_at  TEXT NOT NULL
+);
 """
 
 SCHEMA_INDEXES = """
@@ -318,6 +328,7 @@ CREATE INDEX IF NOT EXISTS idx_party_places_party ON party_places(party_id, crea
 CREATE INDEX IF NOT EXISTS idx_party_votes_item ON party_votes(party_id, item_id);
 CREATE INDEX IF NOT EXISTS idx_place_shares_owner ON place_shares(owner_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_follows_followee ON follows(followee_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_feedback_created ON feedback(created_at DESC);
 """
 
 CACHE_SCHEMA = """
@@ -684,6 +695,18 @@ CREATE TABLE IF NOT EXISTS venue_cache (
     failed_at   TEXT,
     fail_reason TEXT
 );
+
+CREATE TABLE IF NOT EXISTS feedback (
+    id          TEXT PRIMARY KEY,
+    user_id     TEXT,
+    category    TEXT NOT NULL,
+    message     TEXT NOT NULL,
+    app_version TEXT,
+    build       TEXT,
+    platform    TEXT,
+    created_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_feedback_created ON feedback(created_at DESC);
 """
 
 SAMPLE_PLACES: list[dict[str, Any]] = [
@@ -2274,6 +2297,9 @@ def delete_user(user_id: str) -> dict[str, int]:
             )
         # 장소 1곳 공유(#20)는 링크가 살아 있으면 남은 장소 정보가 계속 노출된다. 계정과 함께 폐기한다.
         conn.execute("DELETE FROM place_shares WHERE owner_id = ?", (user_id,))
+        # 피드백 글은 제품 개선에 계속 쓰되, 누가 썼는지(계정 id)는 함께 지운다.
+        if _table_exists(conn, "feedback"):
+            conn.execute("UPDATE feedback SET user_id = NULL WHERE user_id = ?", (user_id,))
         # 친구 따라가기(#25)도 양쪽에서 지운다(남은 계정의 목록에 유령이 남지 않게).
         conn.execute("DELETE FROM follows WHERE follower_id = ? OR followee_id = ?", (user_id, user_id))
         places_deleted = conn.execute("DELETE FROM places WHERE owner_id = ?", (user_id,)).rowcount or 0
@@ -5597,6 +5623,59 @@ def list_place_share_ids(owner_id: str | None) -> set[str]:
             f"SELECT place_id FROM place_shares WHERE {owner_clause}", owner_params
         ).fetchall()
     return {str(row["place_id"]) for row in rows if row["place_id"]}
+
+
+# --------------------------------------------------------------------------- #
+# 앱 '의견 보내기' — 버그 제보·기능 제안·기타 한 줄 피드백(2026-12-17)
+# - 별도 구글폼 없이 앱 안에서 바로 쌓는다. 로그인 전(게스트)에도 보낼 수 있다.
+# - 누가 썼는지는 `user_id`로만 남기고, 계정을 지우면 NULL로 끊는다(이름·이메일은 저장하지 않는다).
+# --------------------------------------------------------------------------- #
+FEEDBACK_CATEGORIES = ("bug", "idea", "etc")
+FEEDBACK_MESSAGE_MAX = 1000
+FEEDBACK_APP_VERSION_MAX = 20
+FEEDBACK_PLATFORM_MAX = 20
+
+
+def create_feedback(
+    *,
+    category: str,
+    message: str,
+    user_id: str | None = None,
+    app_version: str | None = None,
+    build: str | None = None,
+    platform: str | None = None,
+) -> dict[str, Any]:
+    """피드백 한 건을 저장한다. 값 검증은 호출부(API)가 먼저 한다."""
+    item = {
+        "id": f"fb_{uuid.uuid4().hex[:10]}",
+        "user_id": user_id or None,
+        "category": str(category)[:20],
+        "message": str(message).strip()[:FEEDBACK_MESSAGE_MAX],
+        "app_version": (str(app_version)[:FEEDBACK_APP_VERSION_MAX] if app_version else None),
+        "build": (str(build)[:FEEDBACK_APP_VERSION_MAX] if build else None),
+        "platform": (str(platform)[:FEEDBACK_PLATFORM_MAX] if platform else None),
+        "created_at": _now(),
+    }
+    with get_conn() as conn:
+        conn.execute(
+            "INSERT INTO feedback (id, user_id, category, message, app_version, build, platform, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                item["id"], item["user_id"], item["category"], item["message"],
+                item["app_version"], item["build"], item["platform"], item["created_at"],
+            ),
+        )
+    return item
+
+
+def list_feedback(limit: int = 50) -> list[dict[str, Any]]:
+    """최근 피드백(운영 확인·테스트용). 앱 응답에는 쓰지 않는다."""
+    size = max(1, min(int(limit or 50), 200))
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT * FROM feedback ORDER BY created_at DESC LIMIT ?", (size,)
+        ).fetchall()
+    return [dict(row) for row in rows]
 
 
 # --------------------------------------------------------------------------- #

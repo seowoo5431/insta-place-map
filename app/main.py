@@ -38,6 +38,7 @@ from .models import (
     CaptureExtractRequest,
     CourseRecommendRequest,
     ExtractRequest,
+    FeedbackCreate,
     FolderCreate,
     FolderPlaces,
     FolderUpdate,
@@ -1170,6 +1171,8 @@ RATE_LIMIT_PER_BUCKET = {
     # 공개 지도에 남기는 반응(링크만 아는 비로그인 사용자도 쓸 수 있다). 양적 스팸을 막는다.
     "pin_like": 30,
     "pin_comment": 5,
+    # 앱 '의견 보내기'. 연달아 누르는 스팸만 막고 정상 사용은 넉넉히 둔다.
+    "feedback": 10,
 }
 # 외부 API 보호용 서버 전체 한도. 사용자별 한도와 별도 버킷이라 여러 사용자가 정상적으로
 # 쓰는 시간에도 한 사람이 키를 고갈시키는 일만 막는다(사용자별 값의 40배, 최소 120).
@@ -1188,6 +1191,7 @@ RATE_LIMIT_LABELS = {
     "analysis_job": "링크 분석",
     "pin_like": "좋아요",
     "pin_comment": "코멘트",
+    "feedback": "의견 보내기",
 }
 _rate_events: dict[str, list[float]] = {}
 # 요청 하나의 클라이언트 IP. 미인증 요청의 한도 키로만 쓴다(로그·응답에는 남기지 않는다).
@@ -4068,17 +4072,51 @@ def delete_shared_place(slug: str, ctx: Annotated[auth.AuthContext, Depends(auth
     return {"deleted": True, "slug": slug}
 
 
+def _share_page_photo_url(share: dict[str, Any], base_url: str, user_photo_id: str | None) -> str | None:
+    """공유 웹페이지(아이폰 히어로)에 쓸 가게 사진 한 장.
+
+    내가 올린 사진 → **캐시에 담긴** 네이버 플레이스 사진 → 원본 게시물 썸네일 순서다.
+    링크를 여는 사람마다 네이버를 새로 부르지는 않는다(캐시만 읽는다 — 페이지가 늦어지지 않게).
+    사진이 하나도 없으면 `None`이고 페이지는 땅콩 그림 자리로 그린다.
+    """
+    if user_photo_id:
+        return share_page.absolute_url(base_url, f"/api/photos/{user_photo_id}?w=800")
+    place_id = share.get("place_id")
+    place = db.get_place_any_owner(place_id) if place_id else None
+    if not place:
+        return None
+    try:
+        # 캐시에 이미 담긴 줄은 제공처 설정과 무관하게 쓴다(앱이 상세를 열 때 받아 둔 사진).
+        if not place.get("is_sample"):
+            key = db.venue_cache_key(place, "photos")
+            rows = db.venue_cache_get_many({key: db.VENUE_CACHE_TTL_SECONDS["photos"]})
+            cached = _photos_view(_venue_from_rows({"photos": key}, rows).get("photos") or {})
+            if cached:
+                first = cached["photos"][0] if cached.get("photos") else None
+                if first:
+                    return str(first.get("thumb") or first.get("url") or "") or None
+    except Exception:
+        pass
+    return _source_photo_url(place)
+
+
 @app.get("/p/{slug}", include_in_schema=False, response_class=HTMLResponse)
 def shared_place_page(slug: str, request: Request):
-    """장소 1곳 공유 웹 페이지. 카톡·인스타 미리보기에 그 장소 카드가 뜬다."""
+    """장소 1곳 공유 웹 페이지. 카톡·인스타 미리보기에 그 장소 카드가 뜬다.
+
+    2026-12-17: 앱이 없는 친구도 판단할 수 있게 사진·카테고리·주소·지도 버튼을 흰 카드로 정리했다.
+    """
     share = db.get_place_share(slug)
     if share is None:
         return HTMLResponse(share_page.render_missing_page(str(request.base_url)), status_code=404)
     db.increment_place_share(slug)
     photos = db.photos_for_places([share["place_id"]]).get(share["place_id"], []) if share.get("place_id") else []
+    base_url = str(request.base_url)
     return HTMLResponse(
         share_page.render_place_page(
-            share, base_url=str(request.base_url), photo_ids=[photo["id"] for photo in photos[:1]]
+            share,
+            base_url=base_url,
+            photo_url=_share_page_photo_url(share, base_url, photos[0]["id"] if photos else None),
         )
     )
 
@@ -5235,6 +5273,29 @@ def apply_referral(
         raise api_error(status, exc.code, exc.message) from exc
     refreshed = db.get_user(user["id"])
     return {"user": refreshed or user, **result}
+
+
+# --------------------------------------------------------------------------- #
+# 앱 '의견 보내기' (2026-12-17)
+# - 별도 구글폼 없이 앱 안에서 버그 제보·기능 제안·기타를 한 줄로 받아 DB에 쌓는다.
+# - 로그인 전(게스트·만료 토큰)에도 보낼 수 있어야 해서 `optional_auth_context`를 쓴다.
+# --------------------------------------------------------------------------- #
+@app.post("/api/feedback", status_code=201, tags=["feedback"])
+def send_feedback(
+    payload: FeedbackCreate,
+    ctx: Annotated[auth.AuthContext, Depends(optional_auth_context)],
+) -> dict[str, Any]:
+    """앱이 보낸 한 줄 피드백을 저장한다(응답에는 저장 id만 돌려준다)."""
+    _rate_limit("feedback", 10, owner_id=ctx.owner_id)
+    item = db.create_feedback(
+        category=payload.category,
+        message=payload.message,
+        user_id=ctx.owner_id,
+        app_version=payload.app_version,
+        build=payload.build,
+        platform=payload.platform,
+    )
+    return {"ok": True, "id": item["id"], "created_at": item["created_at"]}
 
 
 # --------------------------------------------------------------------------- #
