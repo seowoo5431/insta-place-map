@@ -26,7 +26,7 @@ import re
 from collections.abc import Callable, Iterable
 from typing import Any
 
-from . import geocode
+from . import ai_usage, geocode
 
 OPENAI_URL = "https://api.openai.com/v1/chat/completions"
 # `gpt-4o-mini`는 2027-01-14 종료 예정이고, OpenAI가 안내한 대체 모델이 `gpt-6-luna`다.
@@ -192,11 +192,14 @@ def needs_refinement(
 # --------------------------------------------------------------------------- #
 # OpenAI 호출 (실패는 전부 `None`)
 # --------------------------------------------------------------------------- #
-def _post_chat(messages: list[dict[str, Any]], *, timeout: float = TIMEOUT_SECONDS) -> str | None:
+def _post_chat(
+    messages: list[dict[str, Any]], *, timeout: float = TIMEOUT_SECONDS, images: int = 0
+) -> str | None:
     """chat/completions 한 번 호출 → 답변 문자열. 어떤 실패든 `None`.
 
     재시도는 하지 않는다(`attempts=1`). AI 보완은 덤이라 8초 예산을 넘기지 않는 편이 낫고,
     실패하면 규칙 결과가 그대로 쓰인다.
+    응답의 `usage` 숫자만 계정별 일일 계측(3차 C)에 넘긴다 — 프롬프트·응답 본문은 넘기지 않는다.
     """
     key = api_key()
     if not key:
@@ -234,6 +237,7 @@ def _post_chat(messages: list[dict[str, Any]], *, timeout: float = TIMEOUT_SECON
         return None
     if not isinstance(data, dict):
         return None
+    ai_usage.record_response(model, data.get("usage"), images=images)
     choices = data.get("choices")
     if not isinstance(choices, list) or not choices:
         return None
@@ -321,7 +325,7 @@ def extract_fields_from_image(
             ],
         },
     ]
-    content = _post_chat(messages, timeout=timeout)
+    content = _post_chat(messages, timeout=timeout, images=1)
     payload = _load_json_object(content)
     return fields_from_payload(payload, tag_vocab=tag_vocab) if payload else None
 

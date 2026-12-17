@@ -574,6 +574,9 @@ curl "http://127.0.0.1:8000/api/recommendations?mood=sweet&limit=2"
 | `OPENAI_MODEL` | `gpt-6-luna` | AI 보완·비전에 쓰는 모델 이름 |
 | `NAVER_PLACE_ENABLED` | `1` | `0`이면 네이버 플레이스 사진·메뉴·영업시간 조회를 끄고 Google·공공데이터만 쓴다(장애·차단 시 킬 스위치) |
 | `NAVER_PLACE_RATE_LIMIT` | `30` | 사용자별 네이버 가게 조회 분당 한도(캐시 미스일 때만 센다) |
+| `EXTRACT_CAPTURES_RATE_LIMIT` | `10` | 사용자별 `/api/places/extract-captures` 분당 한도(배치 단위, 하루 차감과 별개) |
+| `POSTHOG_PROJECT_API_KEY` | – | 있으면 서버가 하루 AI 사용량 집계 이벤트를 PostHog로 보낸다(없으면 no-op) |
+| `POSTHOG_HOST` | `https://us.i.posthog.com` | PostHog 수집 주소 |
 
 키를 설정하지 않으면 어떤 요청도 카카오·네이버로 나가지 않고 기존 근사 좌표로 동작한다.
 `OPENAI_API_KEY`가 없어도 AI 관련 요청은 나가지 않으며, 있어도 규칙 결과가 확실하면
@@ -1317,6 +1320,12 @@ curl "http://127.0.0.1:8000/api/places/nearby?lat=37.5445&lng=127.0557&radius_m=
 ```
 
 - `captures`는 1~10장(`422`). 한 장 2MB 이하, JPEG·PNG·WEBP·HEIC만(`400 unsupported_photo`·`413 photo_too_large`).
+- **분당 10회**(`EXTRACT_CAPTURES_RATE_LIMIT`, 배치 요청 단위). 넘으면 `429 rate_limited`와 `Retry-After`.
+  한 배치는 비전 읽기 5병렬로 16초 안팎(최악 80초)이라 정상 사용자는 1분에 3~4회를 넘기기 어렵다.
+  이 한도는 요청 빈도만 막고 **하루 차감(`used`) 방식은 바꾸지 않는다**.
+- 캡션에 도쿄·시부야 같은 **해외 신호**가 있는데 지도 검색이 국내 좌표만 찾으면 좌표를 비우고
+  `coord_accuracy: null`, `needs_review`에 `coords`를 넣는다(검증 안 된 좌표를 `exact`로 보이지 않는다).
+  이름·메뉴처럼 캡션에서 읽은 값은 그대로 둔다. 해외 지오코딩은 아직 하지 않는다.
 - `text_hint`가 없고 `OPENAI_API_KEY`가 있으면 캡처 이미지를 `gpt-6-luna` **비전 입력**으로 보내
   화면 속 상호명·동네·카테고리·핵심 메뉴를 JSON으로 읽고, 읽은 `name + region`으로 카카오 로컬 검색을
   한 번 더 돌려 실제 좌표(`exact`)까지 맞춘다(`provider: openai_vision`, `text_source: vision`).

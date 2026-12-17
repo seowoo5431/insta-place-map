@@ -159,6 +159,14 @@ CREATE TABLE IF NOT EXISTS ai_daily_usage (
     used            INTEGER NOT NULL DEFAULT 0,
     rewarded_count  INTEGER NOT NULL DEFAULT 0,
     last_reward_at  INTEGER,
+    -- 3차 C(2026-12-18): 계정별 일일 AI 호출·추정 원가. 프롬프트·이미지·응답 본문은 없다.
+    ai_calls           INTEGER NOT NULL DEFAULT 0,
+    ai_images          INTEGER NOT NULL DEFAULT 0,
+    tokens_in          INTEGER NOT NULL DEFAULT 0,
+    tokens_out         INTEGER NOT NULL DEFAULT 0,
+    est_cost_microusd  INTEGER NOT NULL DEFAULT 0,
+    endpoints          TEXT,
+    models             TEXT,
     updated_at      TEXT NOT NULL,
     PRIMARY KEY (user_id, day)
 );

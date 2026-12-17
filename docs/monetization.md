@@ -103,6 +103,14 @@ export PINMAP_YEOGI_PARTNER_URL='https://www.yeogi.com/domestic-accommodations?k
   사용자·기기·IP 식별자는 저장하지 않는다.
 - 광고 노출·클릭 측정은 AdMob 대시보드에서 집계하며, 핀맵 서버로 개인 식별자를 보내지 않는다.
 - 계정을 지우면 그 계정의 장소와 함께 클릭 카운터도 지운다.
+- AI 호출 계측(3차 C, 2026-12-18): `ai_daily_usage`에 계정·하루 단위로 **숫자만** 더한다
+  (`ai_calls`, `ai_images`, `tokens_in`, `tokens_out`, `est_cost_microusd`). 엔드포인트 라벨과
+  모델 이름별 호출 수만 JSON(`endpoints`·`models`)으로 남기고, 프롬프트·이미지·응답 본문은
+  저장하지 않는다. 원가 추정은 `gpt-6-luna` 입력 $0.10·출력 $0.50/1M 기준이며
+  `AI_PRICE_IN_USD_PER_MTOK`·`AI_PRICE_OUT_USD_PER_MTOK`로 바꿀 수 있다.
+  `POSTHOG_PROJECT_API_KEY`(또는 `EXPO_PUBLIC_POSTHOG_KEY`)가 있으면 같은 값을
+  `server_ai_usage_daily` 이벤트로 **요청을 막지 않는 스레드**에서 보낸다(없으면 no-op).
+  이 값은 한도 계산에 쓰지 않는다 — 차감 방식·공정사용 상한은 서우 님 결정 대기다.
 
 ## 6. App Store 심사 체크리스트
 

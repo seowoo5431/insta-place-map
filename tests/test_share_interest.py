@@ -149,6 +149,11 @@ def test_folder_and_party_pages_show_value_line_and_cta(client, login, bearer):
     body = client.get(f"/f/{share['share_code']}").text
     assert "저장한 곳을 같이 가는 계획으로" in body
     assert "출시 알림 신청" in body
+    # 구름이 3차 확인 요청: `/f/{code}`에도 ref가 실제로 붙는지(상단 문구·버튼과 함께).
+    code = share["share_code"]
+    assert f'data-ref="f-{code}"' in body
+    assert f'data-target="f:{code}"' in body
+    assert f"pinmap://f/{code}?ref=f-{code}" in body
 
     party = client.post("/api/parties", json={"title": "도쿄 여행", "theme": "여행"}, headers=headers).json()
     page = client.get(f"/party/{party['invite_code']}").text

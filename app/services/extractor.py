@@ -23,7 +23,7 @@ from collections.abc import Callable, Iterator
 from typing import Any
 from urllib.parse import parse_qsl, unquote, unquote_plus, urlencode, urlsplit, urlunsplit
 
-from . import ai_extractor, area_lexicon, geocode
+from . import ai_extractor, area_lexicon, geocode, overseas
 from .ai_summary import build_ai_summary
 from .geocode import normalize_region
 
@@ -4819,6 +4819,27 @@ def extract_place(
         # 핃 하나가 여러 장소를 가리킬 수 없으니 대표 좌표를 '정확'으로 보여 주지 않는다.
         accuracy = "approx"
 
+    # --- 해외 오배치 안전장치(3차 A) ---
+    # 캡션에 도쿄·시부야 같은 해외 신호가 있는데 지도 검색이 같은 이름의 국내 가게를
+    # 찾아왔다면 좌표를 확정하지 않는다(D-4: 시부야점 → 서울 성수, exact 오표시).
+    # 이름·메뉴처럼 캡션에서 읽은 값은 그대로 두고 좌표만 비운다.
+    overseas_signal = None
+    if lat is not None and accuracy is not None:
+        candidate_signal = overseas.detect(place_text)
+        if candidate_signal and overseas.in_korea(lat, lng):
+            overseas_signal = candidate_signal
+            lat, lng, accuracy = None, None, None
+            # 지도 검색이 찾은 다른 가게의 주소·지역·id도 함께 비운다.
+            if address and not overseas.detect(address):
+                address = None
+            if region and not overseas.detect(region):
+                region = None
+            provider_place_id = None
+            resolved = None
+            coord_source = "overseas_blocked"
+            location_review_reason = location_review_reason or "overseas_signal"
+            warnings.append(overseas.OVERSEAS_COORD_WARNING)
+
     # --- 신뢰도 ---
     # AI·지도 검색이 이름을 바꿨을 수 있으니 근거 세기를 다시 계산한다(바뀌지 않았다면
     # 의심 후보 0.5가 그대로 남아 검토 플래그가 붙는다).
@@ -4971,6 +4992,7 @@ def extract_place(
             "ai_attempted": ai_attempted,
             "ai_used": ai_used,
             "ai_model": ai_model,
+            **({"overseas_signal": overseas_signal} if overseas_signal else {}),
             "ai_matched_place": bool(ai_matched),
             "auto_save_match": bool(
                 ai_verified if ai_matched else (

@@ -162,6 +162,14 @@ CREATE TABLE IF NOT EXISTS ai_daily_usage (
     used            INTEGER NOT NULL DEFAULT 0,
     rewarded_count  INTEGER NOT NULL DEFAULT 0,
     last_reward_at  INTEGER,
+    -- 3차 C(2026-12-18): 계정별 일일 AI 호출·추정 원가. 프롬프트·이미지·응답 본문은 없다.
+    ai_calls           INTEGER NOT NULL DEFAULT 0,
+    ai_images          INTEGER NOT NULL DEFAULT 0,
+    tokens_in          INTEGER NOT NULL DEFAULT 0,
+    tokens_out         INTEGER NOT NULL DEFAULT 0,
+    est_cost_microusd  INTEGER NOT NULL DEFAULT 0,
+    endpoints          TEXT,
+    models             TEXT,
     updated_at      TEXT NOT NULL,
     PRIMARY KEY (user_id, day)
 );
@@ -393,6 +401,18 @@ SHARED_COLLECTION_COLUMN_MIGRATIONS: dict[str, dict[str, str]] = {
     "include_visits": {"sqlite": "INTEGER NOT NULL DEFAULT 0", "postgres": "INTEGER NOT NULL DEFAULT 0"},
 }
 
+# AI 일일 사용 표에 나중에 추가된 컬럼(3차 C, 2026-12-18): 호출·이미지·토큰·추정 원가.
+# 동작을 바꾸지 않는 계측용 값이라 모두 0에서 시작한다(프롬프트·본문 저장 없음).
+AI_DAILY_COLUMN_MIGRATIONS: dict[str, str] = {
+    "ai_calls": "INTEGER NOT NULL DEFAULT 0",
+    "ai_images": "INTEGER NOT NULL DEFAULT 0",
+    "tokens_in": "INTEGER NOT NULL DEFAULT 0",
+    "tokens_out": "INTEGER NOT NULL DEFAULT 0",
+    "est_cost_microusd": "INTEGER NOT NULL DEFAULT 0",
+    "endpoints": "TEXT",
+    "models": "TEXT",
+}
+
 # 사용자 표에 나중에 추가된 컬럼(issue #13: 광고 제거 1회 결제).
 USER_COLUMN_MIGRATIONS: dict[str, dict[str, str]] = {
     "ad_free": {"sqlite": "INTEGER NOT NULL DEFAULT 0", "postgres": "BOOLEAN NOT NULL DEFAULT FALSE"},
@@ -561,6 +581,14 @@ CREATE TABLE IF NOT EXISTS ai_daily_usage (
     used            INTEGER NOT NULL DEFAULT 0,
     rewarded_count  INTEGER NOT NULL DEFAULT 0,
     last_reward_at  INTEGER,
+    -- 3차 C(2026-12-18): 계정별 일일 AI 호출·추정 원가. 프롬프트·이미지·응답 본문은 없다.
+    ai_calls           INTEGER NOT NULL DEFAULT 0,
+    ai_images          INTEGER NOT NULL DEFAULT 0,
+    tokens_in          INTEGER NOT NULL DEFAULT 0,
+    tokens_out         INTEGER NOT NULL DEFAULT 0,
+    est_cost_microusd  INTEGER NOT NULL DEFAULT 0,
+    endpoints          TEXT,
+    models             TEXT,
     updated_at      TEXT NOT NULL,
     PRIMARY KEY (user_id, day)
 );
@@ -1513,6 +1541,12 @@ def _migrate(conn: Connection) -> None:
                 conn.execute(f"ALTER TABLE place_photos ADD COLUMN {column} {ddl[conn.dialect]}")
         # kind 컬럼을 쓰는 인덱스는 컬럼 마이그레이션 **뒤에** 만든다(기존 DB에서 실패하지 않게).
         conn.execute("CREATE INDEX IF NOT EXISTS idx_photos_kind ON place_photos(place_id, kind, created_at)")
+
+    existing_ai = _existing_columns(conn, "ai_daily_usage")
+    if existing_ai is not None:
+        for column, ddl in AI_DAILY_COLUMN_MIGRATIONS.items():
+            if column not in existing_ai:
+                conn.execute(f"ALTER TABLE ai_daily_usage ADD COLUMN {column} {ddl}")
 
     existing_parties = _existing_columns(conn, "parties")
     if existing_parties is not None:
@@ -6107,6 +6141,84 @@ def increment_ai_usage(user_id: str, day: str | None = None) -> int:
             "SELECT used FROM ai_daily_usage WHERE user_id = ? AND day = ?", (user_id, day)
         ).fetchone()
     return int(row["used"]) if row else 1
+
+
+def _merge_label_counts(raw: Any, extra: dict[str, int] | None) -> str:
+    """`{"a": 1}` JSON에 새 라벨 횟수를 더해 문자열로 돌려준다(라벨만, 본문 없음)."""
+    counts: dict[str, int] = {}
+    if raw:
+        try:
+            loaded = json.loads(str(raw))
+        except (TypeError, ValueError):
+            loaded = None
+        if isinstance(loaded, dict):
+            counts = {str(key): int(value) for key, value in loaded.items()}
+    for key, value in (extra or {}).items():
+        if value:
+            counts[str(key)] = counts.get(str(key), 0) + int(value)
+    return json.dumps(counts, ensure_ascii=False, sort_keys=True) if counts else ""
+
+
+def add_ai_usage_metrics(
+    user_id: str,
+    *,
+    day: str | None = None,
+    ai_calls: int = 0,
+    ai_images: int = 0,
+    tokens_in: int = 0,
+    tokens_out: int = 0,
+    est_cost_microusd: int = 0,
+    endpoints: dict[str, int] | None = None,
+    models: dict[str, int] | None = None,
+) -> dict[str, Any]:
+    """그날의 AI 호출·이미지·토큰·추정 원가를 더하고, 더한 뒤의 하루 합계를 돌려준다.
+
+    계측 전용이다(한도 계산에는 쓰지 않는다). 저장하는 것은 숫자와 엔드포인트·모델 라벨뿐이고
+    프롬프트·이미지·응답 본문을 받는 인자는 없다. 라벨은 JSON으로 합쳐 둔다.
+    """
+    day = day or ai_usage_day()
+    now = _now()
+    with get_conn() as conn:
+        conn.execute(
+            """INSERT INTO ai_daily_usage (user_id, day, used, rewarded_count, updated_at)
+               VALUES (?, ?, 0, 0, ?)
+               ON CONFLICT(user_id, day) DO NOTHING""",
+            (user_id, day, now),
+        )
+        row = conn.execute(
+            "SELECT endpoints, models FROM ai_daily_usage WHERE user_id = ? AND day = ?",
+            (user_id, day),
+        ).fetchone()
+        merged_endpoints = _merge_label_counts(row["endpoints"] if row else None, endpoints)
+        merged_models = _merge_label_counts(row["models"] if row else None, models)
+        conn.execute(
+            """UPDATE ai_daily_usage
+               SET ai_calls = ai_calls + ?, ai_images = ai_images + ?,
+                   tokens_in = tokens_in + ?, tokens_out = tokens_out + ?,
+                   est_cost_microusd = est_cost_microusd + ?,
+                   endpoints = ?, models = ?, updated_at = ?
+               WHERE user_id = ? AND day = ?""",
+            (
+                max(0, int(ai_calls)), max(0, int(ai_images)),
+                max(0, int(tokens_in)), max(0, int(tokens_out)),
+                max(0, int(est_cost_microusd)), merged_endpoints, merged_models, now,
+                user_id, day,
+            ),
+        )
+        conn.commit()
+        totals = conn.execute(
+            """SELECT ai_calls, ai_images, tokens_in, tokens_out, est_cost_microusd
+               FROM ai_daily_usage WHERE user_id = ? AND day = ?""",
+            (user_id, day),
+        ).fetchone()
+    return {
+        "day": day,
+        "ai_calls": int(totals["ai_calls"]) if totals else 0,
+        "ai_images": int(totals["ai_images"]) if totals else 0,
+        "tokens_in": int(totals["tokens_in"]) if totals else 0,
+        "tokens_out": int(totals["tokens_out"]) if totals else 0,
+        "est_cost_microusd": int(totals["est_cost_microusd"]) if totals else 0,
+    }
 
 
 def add_ai_reward(
