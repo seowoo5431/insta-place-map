@@ -22,9 +22,10 @@ import os
 import shutil
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from typing import Any
 
-from . import ai_extractor, ai_summary, extractor
+from . import ai_extractor, ai_summary, extractor, overseas
 
 LOGGER = logging.getLogger(__name__)
 
@@ -168,6 +169,7 @@ def extract_capture_batch(
     engine: str | None = None,
     before_ai: Callable[[], None] | None = None,
     max_workers: int | None = None,
+    usage: Any = None,
 ) -> CaptureBatchItems:
     """캡처 여러 장을 병렬로 읽는다(입력 순서 유지).
 
@@ -178,6 +180,9 @@ def extract_capture_batch(
     (붙인 글자·상호명만으로) 다시 읽어 카드를 채우고, 결과 목록의 `ai_limit`에 한도 신호를
     담아 돌려준다. 앱은 이 신호로 기존 `AiQuotaSheet`(광고 보고 +5회 / 광고 제거)를 띄운다.
     AI가 필요 없는 캡처는 한도와 상관없이 그대로 읽힌다.
+
+    `usage`(ai_usage.UsageCollector)를 넘기면 병렬로 도는 각 캡처 스레드의 OpenAI 호출을
+    그 수집기에 모은다(3차 C). 컨텍스트는 스레드로 자동 전파되지 않아 워커마다 켠다.
     """
     jobs = list(captures)
     if not jobs:
@@ -185,15 +190,17 @@ def extract_capture_batch(
     workers = max(1, min(len(jobs), max_workers or CAPTURE_MAX_WORKERS))
 
     def read(job: dict[str, Any]) -> dict[str, Any] | BaseException:
-        try:
-            return _extract_one(job, engine, before_ai)
-        except Exception as exc:  # 한도만 따로 걷어 낸다(나머지 오류는 _extract_one이 카드로 바꾼다).
-            if is_ai_limit_error(exc):
-                return exc
-            raise
+        with (usage.activate() if usage is not None else nullcontext()):
+            try:
+                return _extract_one(job, engine, before_ai)
+            except Exception as exc:  # 한도만 따로 걷어 낸다(나머지 오류는 _extract_one이 카드로 바꾼다).
+                if is_ai_limit_error(exc):
+                    return exc
+                raise
 
     def read_without_ai(job: dict[str, Any]) -> dict[str, Any]:
-        return _extract_one(job, engine, None, allow_ai=False)
+        with (usage.activate() if usage is not None else nullcontext()):
+            return _extract_one(job, engine, None, allow_ai=False)
 
     with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="pinmap-capture") as pool:
         outcomes = list(pool.map(read, jobs))
@@ -313,6 +320,9 @@ def extract_capture(
         if not vision_fields.get("name"):
             # 동네·메뉴만 읽었으면 상호명은 앱에서 채우게 비워 둔다.
             draft["name"] = None
+    # 해외 오배치 안전장치(3차 A): 비전이 읽은 이름·지역으로 지도 검색을 한 뒤에도
+    # 해외 신호 + 국내 좌표 조합이면 좌표를 확정하지 않는다.
+    overseas_signal = overseas.guard_draft(draft, hint_text, name_hint)
     name = draft.get("name")
     needs_review = list(built.get("needs_review") or [])
     warnings = list(built.get("warnings") or [])
@@ -342,6 +352,11 @@ def extract_capture(
         if OCR_UNAVAILABLE_HINT not in warnings:
             warnings = [OCR_UNAVAILABLE_HINT]
 
+    if overseas_signal:
+        if "coords" not in needs_review:
+            needs_review = [*needs_review, "coords"]
+        if overseas.OVERSEAS_COORD_WARNING not in warnings:
+            warnings = [*warnings, overseas.OVERSEAS_COORD_WARNING]
     return {
         "index": index,
         "draft": draft,

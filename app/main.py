@@ -79,6 +79,7 @@ from .models import (
 )
 from .services import (
     affiliate,
+    ai_usage,
     analysis_push,
     app_store,
     billing,
@@ -96,6 +97,7 @@ from .services import (
     multi_place,
     naver_place,
     nearby_events,
+    overseas,
     party_match,
     photo_thumbs,
     place_analysis_jobs,
@@ -1171,6 +1173,10 @@ RATE_LIMIT_PER_BUCKET = {
     # 사용자가 준 링크를 서버가 대신 여는 경로(SSRF·자원 고갈 방지, 2차 보안 점검 C1).
     "place_extract": 10,
     "analysis_job": 10,
+    # 캡처 10장 배치(3차 B). 한 장이 아니라 '배치'를 센다. 한 배치는 비전 읽기 5병렬로
+    # 16초 안팎(최악 80초)이라 정상 사용자는 1분에 3~4회를 넘기기 어렵다. 재시도·두 기기
+    # 사용을 감안해 2~3배 여유를 둔 10회/분 — 링크 분석(`place_extract`)과 같은 값이다.
+    "extract_captures": 10,
     # 공개 지도에 남기는 반응(링크만 아는 비로그인 사용자도 쓸 수 있다). 양적 스팸을 막는다.
     "pin_like": 30,
     "pin_comment": 5,
@@ -1192,6 +1198,7 @@ RATE_LIMIT_LABELS = {
     "multi_extract": "여러 장소 찾기",
     "place_extract": "링크 분석",
     "analysis_job": "링크 분석",
+    "extract_captures": "캡처로 담기",
     "pin_like": "좋아요",
     "pin_comment": "코멘트",
     "feedback": "의견 보내기",
@@ -1677,6 +1684,8 @@ def create_place(
             data.update({"lat": lat, "lng": lng, "coord_accuracy": data.get("coord_accuracy") or accuracy})
     if data.get("coord_accuracy") is None and data.get("lat") is not None:
         data["coord_accuracy"] = "approx"
+    # 해외 오배치 안전장치(3차 A): 초안이 들고 온 국내 좌표가 해외 장소의 것이면 저장하지 않는다.
+    overseas.guard_draft(data, data.get("name"), data.get("region"), data.get("address"))
     # 링크·검색 저장도 같은 가게를 두 번 쌓지 않는다. 사용자가 "새 장소로 따로 저장"을
     # 고른 경우에만 allow_duplicate=true 로 이 검사를 건너뛴다.
     if not allow_duplicate:
@@ -2896,7 +2905,9 @@ def extract_place(payload: ExtractRequest, ctx: Annotated[auth.AuthContext, Depe
     _rate_limit("place_extract", owner_id=ctx.owner_id)
 
     # 수익화: OpenAI 분석을 실제로 부를 때만 하루 무료 횟수를 센다(규칙만으로 끝나면 무제한).
-    result = extractor.extract_place(url=url, text=text, before_ai=billing.ai_gate(ctx.user))
+    # 3차 C: 같은 호출의 usage(토큰) 숫자를 계정·하루 칸에 더한다(본문은 저장하지 않는다).
+    with ai_usage.collect((ctx.user or {}).get("id"), endpoint="places/extract"):
+        result = extractor.extract_place(url=url, text=text, before_ai=billing.ai_gate(ctx.user))
     draft = result["draft"]
 
     # 좌표가 없고 지역을 알면 한 번 더 시도(오프라인 사전)
@@ -2905,6 +2916,8 @@ def extract_place(payload: ExtractRequest, ctx: Annotated[auth.AuthContext, Depe
         if lat is not None:
             draft.update({"lat": lat, "lng": lng, "coord_accuracy": accuracy})
 
+    # 해외 오배치 안전장치(3차 A): 위 재시도가 국내 좌표를 다시 붙였을 수 있으므로 한 번 더 본다.
+    overseas.guard_result(result, text, url)
     result["draft"] = draft
     result["saved"] = None
 
@@ -2955,6 +2968,9 @@ ame_hint`만 쓴다(오프라인 폴백).
       그것도 없으면 "상호명을 넣어 주세요" 후보를 준다(앱의 일괄 확인 카드가 채운다).
     - 이미지는 검증(형식·2MB)만 하고 응답에 되돌려주지 않는다. 앱이 들고 있다가 저장할 때 사진으로 붙인다.
     """
+    # 라우트 분당 한도(3차 B). ad_free 계정의 '무제한'은 AI를 실제로 부르는 양을 막지
+    # 않으므로, 하루 차감 방식은 그대로 두고 요청 빈도만 다른 AI 엔드포인트와 같게 막는다.
+    _rate_limit("extract_captures", owner_id=ctx.owner_id)
     engine = capture.ocr_engine()
     # 캡처 여러 장은 한 번의 분석으로 본다(AI를 여러 번 불러도 무료 횟수는 1회).
     # 장당 8초까지 걸리는 비전 읽기를 한 장씩 줄 세우면 앱 타임아웃을 넘기므로 병렬로 읽는다(F2).
@@ -2971,7 +2987,8 @@ ame_hint`만 쓴다(오프라인 폴백).
             "text_hint": image.text_hint,
             "name_hint": image.name_hint,
         })
-    items = capture.extract_capture_batch(jobs, engine=engine, before_ai=ai_gate)
+    with ai_usage.collect((ctx.user or {}).get("id"), endpoint="places/extract-captures") as usage:
+        items = capture.extract_capture_batch(jobs, engine=engine, before_ai=ai_gate, usage=usage)
     for item, image, mime in zip(items, payload.captures, mimes, strict=True):
         item["photo"] = {"mime": mime, "width": image.width, "height": image.height}
 
@@ -3020,6 +3037,7 @@ def create_places_batch(
                     data.update({"lat": lat, "lng": lng, "coord_accuracy": data.get("coord_accuracy") or accuracy})
             if data.get("coord_accuracy") is None and data.get("lat") is not None:
                 data["coord_accuracy"] = "approx"
+            overseas.guard_draft(data, data.get("name"), data.get("region"), data.get("address"))
 
             if payload.skip_existing:
                 existing = db.find_duplicate_place({**data, "owner_id": ctx.owner_id}, owner_id=ctx.owner_id)

@@ -17,7 +17,7 @@ from pydantic import ValidationError
 from .. import db
 from ..db import KST
 from ..models import PlaceCreate
-from . import ai_extractor, analysis_push, billing, extractor, geocode
+from . import ai_extractor, ai_usage, analysis_push, billing, extractor, geocode, overseas
 
 _WORKER: threading.Thread | None = None
 _STOP = threading.Event()
@@ -347,7 +347,9 @@ def _process_claimed_job(job_id: str, row: Any) -> bool:
         owner = db.get_user(row["owner_id"]) if row["owner_id"] else None
         # 수익화: 실제 OpenAI 호출 직전에 일일 한도를 확인·차감한다(규칙만으로 끝나면 세지 않는다).
         gate = billing.ai_gate(owner)
-        result = extractor.extract_place(url=row["url"], text=row["text"], before_ai=gate)
+        # 3차 C: 분석 작업의 OpenAI usage도 계정·하루 칸에 더한다.
+        with ai_usage.collect(row["owner_id"], endpoint="analysis_job"):
+            result = extractor.extract_place(url=row["url"], text=row["text"], before_ai=gate)
         draft = result["draft"]
         if draft.get("lat") is None and draft.get("region"):
             lat, lng, accuracy = geocode.geocode(draft.get("name"), draft.get("region"), draft.get("address"))
@@ -357,6 +359,8 @@ def _process_claimed_job(job_id: str, row: Any) -> bool:
         result["saved"] = None
         if row["owner_id"] and row["url"]:
             _verify_link_location(result)
+        # 해외 오배치 안전장치(3차 A): 재지오코딩·링크 위치 검증이 국내 좌표를 붙였을 수 있다.
+        overseas.guard_result(result, row["text"])
         signals = result.get("signals") or {}
         if row["url"] and (signals.get("location_review_reason") or signals.get("multiple_addresses") or
             draft.get("lat") is None or draft.get("lng") is None or (

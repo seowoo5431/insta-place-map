@@ -252,7 +252,12 @@ def test_usage_row_has_no_personal_content(client, login, openai):
     _extract(client, session)
     with db.get_conn() as conn:
         row = conn.execute("SELECT * FROM ai_daily_usage WHERE user_id = ?", (session["user"]["id"],)).fetchone()
-    assert set(dict(row)) == {"user_id", "day", "used", "rewarded_count", "last_reward_at", "updated_at"}
+    # 3차 C(2026-12-18): 호출·토큰·추정 원가는 숫자로, 엔드포인트·모델은 라벨만 둔다.
+    # 프롬프트·이미지·응답 본문을 담는 칸은 없다.
+    assert set(dict(row)) == {
+        "user_id", "day", "used", "rewarded_count", "last_reward_at", "updated_at",
+        "ai_calls", "ai_images", "tokens_in", "tokens_out", "est_cost_microusd", "endpoints", "models",
+    }
 
 
 def test_account_delete_removes_usage(client, login, openai):
