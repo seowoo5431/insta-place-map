@@ -136,7 +136,8 @@ export function PlaceHeroOverlay({
             accessibilityLabel={`카테고리 ${category}, 눌러서 바꾸기`}
             accessibilityState={{ expanded: Boolean(categoryExpanded), busy: Boolean(categoryBusy) }}
             onPress={onPressCategory}
-            hitSlop={8}
+            /* 9차 B: 칩 높이 22px + hitSlop 8 = 38pt — 위아래 11pt 로 44pt 를 채운다. */
+            hitSlop={{ top: 11, bottom: 11, left: 8, right: 8 }}
             style={styles.chipRow}>
             <View style={[styles.chip, wash ? styles.chipOnWash : null]}>{chip}</View>
           </PressableScale>

@@ -99,7 +99,9 @@ export function PhotoMemoField({
       <View style={styles.head}>
         <Text style={styles.label}>{label ?? (largePhotos ? '내 사진' : '사진')}</Text>
         {largePhotos && addable ? (
-          <PressableScale accessibilityRole="button" accessibilityLabel="사진 추가" onPress={onAdd} disabled={picking} style={styles.addInline}>
+          <PressableScale accessibilityRole="button" accessibilityLabel="사진 추가" onPress={onAdd} disabled={picking}
+            /* 9차 B: 보이는 높이 36px — 위아래 hitSlop 으로 44pt 터치 영역을 채운다. */
+            hitSlop={{ top: 4, bottom: 4 }} style={styles.addInline}>
             {picking ? <ActivityIndicator size="small" color={colors.inkSoft} /> : <Text style={styles.addText}>사진 추가</Text>}
           </PressableScale>
         ) : !largePhotos ? <Text style={styles.count}>{savedCount + pending.length}/5</Text> : null}

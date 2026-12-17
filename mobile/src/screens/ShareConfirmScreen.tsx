@@ -92,6 +92,13 @@ import {
   elapsedLabel,
   extractPhase,
 } from '../utils/extractStatus';
+import {
+  WARNINGS_ORIGIN_NOTE,
+  coordinateBadgePair,
+  coordinateEntryOpen,
+  coordinateNeedsAttention,
+  coordinateSummary,
+} from '../utils/coordinateEntry20261218';
 
 export interface ShareConfirmScreenProps {
   api: ApiClient;
@@ -210,6 +217,9 @@ export function ShareConfirmScreen({
   // "후보를 찾지 못했어요"가 주소·좌표가 확정된 뒤에도 남아 '확인됨'을 스스로 부정했다.
   const [searchNotice, setSearchNotice] = useState<SearchNotice | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  // 9차 D: 위도·경도 숫자칸은 기본 접힘. 위치 확인이 필요할 때만 자동으로 펼친다.
+  // null = 사용자가 아직 고르지 않음(상태에 따라 자동), true/false = 직접 펼침·접음.
+  const [coordEntryToggled, setCoordEntryToggled] = useState<boolean | null>(null);
   const [editReview, setEditReview] = useState(false);
   const [existingPlaces, setExistingPlaces] = useState<Place[] | null>(null);
   const [duplicateDismissed, setDuplicateDismissed] = useState(false);
@@ -316,6 +326,7 @@ export function ShareConfirmScreen({
     setAttachedPlace(null);
     setSelectedOptionKey(null);
     setDetailsOpen(false);
+    setCoordEntryToggled(null);
     setRecoveryOptionsOpen(false);
     setPendingPhotos([]);
     setPhotoNotice(null);
@@ -371,6 +382,12 @@ export function ShareConfirmScreen({
     (field: string, hasValue: boolean): EvidenceState => fieldEvidence(hasValue, isReview(field)),
     [isReview],
   );
+  // 9차 D: 위도·경도는 한 쌍 — 두 칸이 같은 배지(같은 아이콘·같은 글자)를 쓴다.
+  const coordBadges = coordinateBadgePair(values.latText, values.lngText, isReview('coords'));
+  const coordEntryExpanded = coordinateEntryOpen({
+    needsAttention: coordinateNeedsAttention(values.latText, values.lngText, isReview('coords')),
+    userToggled: coordEntryToggled,
+  });
   const vocab = tagVocabulary.length > 0 ? tagVocabulary : (state.extract?.draft.tags ?? []);
   const payloadUrl = state.payload?.url ?? null;
   const platform = state.extract?.source_platform ?? state.payload?.platform ?? null;
@@ -531,7 +548,7 @@ export function ShareConfirmScreen({
       const data = await api.searchPlaces(query, 5);
       if (generation !== searchGeneration.current) return;
       setSearchItems(data.items);
-      if (data.items.length === 0) setSearchNotice({ text: '후보를 찾지 못했어요. 동네 이름을 함께 넣어 보세요.', auto });
+      if (data.items.length === 0) setSearchNotice({ text: '후보를 찾지 못했어요. 동네 이름을 함께 넣거나, 세부 정보에서 위치를 직접 입력해 보세요.', auto });
       else if (data.warnings.length > 0) {
         const warning = data.warnings[0];
         if (warning) setSearchNotice({ text: warning, auto });
@@ -738,6 +755,8 @@ export function ShareConfirmScreen({
       say(decision.message, 'warn');
       if (decision.blockers.includes('location')) {
         setDetailsOpen(true);
+        // 위치 때문에 막혔으면 숫자칸도 펼쳐 둔다 — 접힌 채로 두면 어디를 고칠지 볼 수 없다(9차 A·D).
+        setCoordEntryToggled(true);
         setSearchNotice({ text: decision.solutions[decision.solutions.length - 1] ?? '', auto: false });
       }
       return;
@@ -1774,46 +1793,65 @@ export function ShareConfirmScreen({
                     hint={`${values.tags.length}/${MAX_TAGS} · 사전에 없는 말도 그대로 저장돼요`}
                   />
 
-                  <View style={styles.row2}>
-                    <View style={styles.flex1}>
-                      <Field
-                        label="위도"
-                        value={values.latText}
-                        onChangeText={(text) => {
-                          update('latText', text);
-                          update('coordAccuracy', 'manual');
-                        }}
-                        placeholder="37.5445"
-                        keyboardType="numbers-and-punctuation"
-                        needsReview={isReview('coords')}
-                        evidence={evidenceFor('coords', values.latText.trim().length > 0)}
-                      />
-                    </View>
-                    <View style={styles.flex1}>
-                      <Field
-                        label="경도"
-                        value={values.lngText}
-                        onChangeText={(text) => {
-                          update('lngText', text);
-                          update('coordAccuracy', 'manual');
-                        }}
-                        placeholder="127.0557"
-                        keyboardType="numbers-and-punctuation"
-                        needsReview={isReview('coords')}
-                      />
-                    </View>
-                  </View>
-                  {fieldErrors.coords || coords.message ? (
-                    <Text style={styles.errorInline}>{fieldErrors.coords ?? coords.message}</Text>
+                  {/* 9차 D: 위도·경도 숫자칸은 기본 접힘. 위치 확인이 필요할 때만 자동으로 펼친다. */}
+                  <PressableScale
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: coordEntryExpanded }}
+                    accessibilityLabel={coordEntryExpanded ? '위치 직접 입력 접기' : '위치 직접 입력 펼치기'}
+                    onPress={() => setCoordEntryToggled(!coordEntryExpanded)}
+                    style={styles.coordToggle}
+                  >
+                    <Ionicons name="navigate-outline" size={16} color={colors.inkSoft} />
+                    <Text style={styles.coordToggleText}>위치 직접 입력</Text>
+                    <Ionicons name={coordEntryExpanded ? 'chevron-up' : 'chevron-down'} size={16} color={colors.inkSoft} />
+                  </PressableScale>
+                  {coordEntryExpanded ? (
+                    <>
+                      <View style={styles.row2}>
+                        <View style={styles.flex1}>
+                          <Field
+                            label="위도"
+                            value={values.latText}
+                            onChangeText={(text) => {
+                              update('latText', text);
+                              update('coordAccuracy', 'manual');
+                            }}
+                            placeholder="37.5445"
+                            keyboardType="numbers-and-punctuation"
+                            needsReview={isReview('coords')}
+                            evidence={coordBadges.lat}
+                          />
+                        </View>
+                        <View style={styles.flex1}>
+                          <Field
+                            label="경도"
+                            value={values.lngText}
+                            onChangeText={(text) => {
+                              update('lngText', text);
+                              update('coordAccuracy', 'manual');
+                            }}
+                            placeholder="127.0557"
+                            keyboardType="numbers-and-punctuation"
+                            needsReview={isReview('coords')}
+                            evidence={coordBadges.lng}
+                          />
+                        </View>
+                      </View>
+                      {fieldErrors.coords || coords.message ? (
+                        <Text style={styles.errorInline}>{fieldErrors.coords ?? coords.message}</Text>
+                      ) : null}
+                    </>
                   ) : null}
                   <Text style={styles.sectionHint}>
-                    {values.coordAccuracy === 'exact'
-                      ? '가게 위치를 찾았어요.'
-                      : values.coordAccuracy === 'approx'
-                        ? '동네 중심 위치예요. “위치 다시 찾기”로 보정할 수 있어요.'
-                        : values.latText || values.lngText
-                          ? '직접 입력한 위치예요.'
-                          : '위치가 없으면 저장할 수 없어요. 검색하거나 직접 입력해 주세요.'}
+                    {coordEntryExpanded
+                      ? values.coordAccuracy === 'exact'
+                        ? '가게 위치를 찾았어요.'
+                        : values.coordAccuracy === 'approx'
+                          ? '동네 중심 위치예요. “위치 다시 찾기”로 보정할 수 있어요.'
+                          : values.latText || values.lngText
+                            ? '직접 입력한 위치예요.'
+                            : '위치가 없으면 저장할 수 없어요. 검색하거나 직접 입력해 주세요.'
+                      : coordinateSummary(values.latText, values.lngText, values.coordAccuracy)}
                   </Text>
                 </View>
               ) : null}
@@ -1821,6 +1859,8 @@ export function ShareConfirmScreen({
 
             {detailsOpen && state.extract?.warnings.length ? (
               <View style={styles.warningsBox}>
+                {/* 9차 D: 이 목록은 지금 값에 대한 지시가 아니라 AI 초안 때의 기록이다. */}
+                <Text style={styles.warningsNote}>{WARNINGS_ORIGIN_NOTE}</Text>
                 {state.extract.warnings.map((warning) => (
                   <Text key={warning} style={styles.warning}>
                     · {warning}
@@ -2061,6 +2101,18 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   categoryText: { ...typography.small, color: colors.inkSoft, fontWeight: '600' },
   categoryTextOn: { color: colors.onPrimary, fontWeight: '600' },
   warningsBox: { gap: 2 },
+  // 9차 D: 기록의 성격을 밝히는 한 줄 — 경고 색을 쓰지 않아 경고문과 구분된다.
+  warningsNote: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', lineHeight: 16, marginBottom: 2 },
+  coordToggle: {
+    minHeight: touchSize,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    paddingHorizontal: spacing.sm,
+    borderRadius: radius.md,
+    backgroundColor: colors.surfaceMuted,
+  },
+  coordToggleText: { ...typography.small, color: colors.inkSoft, fontWeight: '600', flex: 1 },
   warningsInline: {
     flexDirection: 'row', alignItems: 'flex-start', gap: spacing.xs,
     paddingHorizontal: spacing.sm, paddingVertical: spacing.xs,

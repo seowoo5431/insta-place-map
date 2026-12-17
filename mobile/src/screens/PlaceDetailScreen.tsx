@@ -34,7 +34,7 @@ import { VenuePhoto } from '../components/VenuePhoto';
 import { PHOTO_DETAIL_WIDTH, photoUri } from '../utils/photos';
 import { PLACE_HERO_HEIGHT, PlaceCover, PlaceHeroOverlay } from '../components/PlaceHero';
 import { TagEditor } from '../components/TagEditor';
-import { opacity, radius, shadow, spacing, typography } from '../theme';
+import { opacity, radius, shadow, spacing, touchSize, typography } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { formatPrice } from '../utils/shareInput';
@@ -1078,7 +1078,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   categoryOptionOn: { backgroundColor: colors.primary },
   categoryOptionText: { ...typography.small, color: colors.inkSoft, fontWeight: '600' },
   categoryOptionTextOn: { color: colors.onPrimary, fontWeight: '700' },
-  locationHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
+  // 9차 B: 제목+화살표만 있어 누를 수 있는 줄이 22px 였다 — 터치 영역을 44pt 로 올린다(보이는 모양 그대로).
+  locationHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, minHeight: touchSize },
   tagRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 5 },
   tag: {
     ...typography.micro,

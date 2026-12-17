@@ -24,25 +24,54 @@ interface OnboardingGuideProps {
   onTryLink: () => void;
 }
 
-/** 1단계: 게시물 → 공유 → 땅콩. 한 줄로 이어지는 흐름을 그림으로 보여 준다. */
+/**
+ * 1단계: 게시물 → 공유 → 땅콩.
+ *
+ * 9차 D(구름이): 칩 한 줄만 있어 카드 안이 비어 보였다. 실제 화면 조각처럼 **공유 시트 모양**을
+ * 그린다 — 위에는 게시물 카드 조각, 아래는 아래에서 올라온 공유 시트(앱 아이콘 줄, 땅콩만 강조).
+ * 새 기능을 약속하지 않고 지금 흐름(다른 앱에서 공유 → 땅콩)만 그대로 보여 준다.
+ */
 function ShareArt() {
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   return (
-    <View style={styles.artRow} accessible={false} importantForAccessibility="no-hide-descendants">
-      <View style={styles.artChip}>
-        <Ionicons name="logo-instagram" size={18} color={colors.inkSoft} />
-        <Text style={styles.artChipText}>게시물</Text>
+    <View style={styles.shareArt} accessible={false} importantForAccessibility="no-hide-descendants">
+      <View style={styles.postMock}>
+        <View style={styles.postMockHead}>
+          <View style={styles.postMockAvatar} />
+          <View style={styles.postMockBars}>
+            <View style={[styles.mockBar, styles.mockBarWide]} />
+            <View style={[styles.mockBar, styles.mockBarNarrow]} />
+          </View>
+          <Ionicons name="logo-instagram" size={15} color={colors.inkFaint} />
+        </View>
+        <View style={styles.postMockPhoto}>
+          <Ionicons name="image-outline" size={18} color={colors.inkFaint} />
+        </View>
       </View>
-      <Ionicons name="arrow-forward" size={15} color={colors.inkFaint} />
-      <View style={styles.artChip}>
-        <Ionicons name="share-outline" size={18} color={colors.inkSoft} />
-        <Text style={styles.artChipText}>공유</Text>
-      </View>
-      <Ionicons name="arrow-forward" size={15} color={colors.inkFaint} />
-      <View style={[styles.artChip, styles.artChipOn]}>
-        <Ionicons name="bookmark" size={18} color={colors.accentIcon} />
-        <Text style={[styles.artChipText, styles.artChipTextOn]}>땅콩</Text>
+
+      <View style={styles.shareSheetMock}>
+        <View style={styles.sheetGrip} />
+        <View style={styles.shareSheetRow}>
+          <View style={styles.shareSheetIcon}>
+            <Ionicons name="ellipsis-horizontal" size={15} color={colors.inkSoft} />
+          </View>
+          <View style={styles.shareSheetIcon}>
+            <Ionicons name="link-outline" size={15} color={colors.inkSoft} />
+          </View>
+          <View style={[styles.shareSheetIcon, styles.shareSheetIconOn]}>
+            <Ionicons name="bookmark" size={15} color={colors.accentIcon} />
+          </View>
+          <View style={styles.shareSheetIcon}>
+            <Ionicons name="paper-plane-outline" size={15} color={colors.inkSoft} />
+          </View>
+        </View>
+        <View style={styles.shareSheetLabels}>
+          <Text style={styles.shareSheetLabel}>공유</Text>
+          <Text style={styles.shareSheetLabel}>복사</Text>
+          <Text style={[styles.shareSheetLabel, styles.shareSheetLabelOn]}>땅콩</Text>
+          <Text style={styles.shareSheetLabel}>보내기</Text>
+        </View>
       </View>
     </View>
   );
@@ -57,6 +86,7 @@ function FindArt() {
       <View style={styles.findLink}>
         <Ionicons name="link-outline" size={16} color={colors.inkSoft} />
         <Text style={styles.findLinkText} numberOfLines={1}>instagram.com/reel/…</Text>
+        <Ionicons name="close-circle" size={14} color={colors.inkFaint} />
       </View>
       <Ionicons name="arrow-down" size={14} color={colors.inkFaint} />
       <View style={styles.findCard}>
@@ -69,7 +99,13 @@ function FindArt() {
         <View style={styles.saveBars}>
           <View style={[styles.saveBar, styles.saveBarWide]} />
           <View style={[styles.saveBar, styles.saveBarNarrow]} />
+          <View style={styles.saveAddressRow}>
+            <Ionicons name="location" size={10} color={colors.inkFaint} />
+            <View style={[styles.saveBar, styles.saveBarAddress]} />
+          </View>
         </View>
+      </View>
+      <View style={styles.findBadgeRow}>
         <View style={[styles.artChip, styles.artChipOn]}>
           <Ionicons name="sparkles" size={13} color={colors.accentIcon} />
           <Text style={[styles.artChipText, styles.artChipTextOn]}>자동 확인</Text>
@@ -86,9 +122,20 @@ function MapArt() {
   return (
     <View style={styles.mapArt} accessible={false} importantForAccessibility="no-hide-descendants">
       <View style={styles.mapGrid}>
-        <Ionicons name="location" size={20} color={colors.accentIcon} style={styles.mapPinA} />
-        <Ionicons name="location" size={16} color={colors.inkFaint} style={styles.mapPinB} />
-        <Ionicons name="location" size={16} color={colors.inkFaint} style={styles.mapPinC} />
+        {/* 9차 D: 빈 사각형이 아니라 지도처럼 보이게 — 길(헤어라인) 위에 핀 셋. */}
+        <View style={[styles.mapRoad, styles.mapRoadH1]} />
+        <View style={[styles.mapRoad, styles.mapRoadH2]} />
+        <View style={[styles.mapRoad, styles.mapRoadV1]} />
+        <View style={[styles.mapRoad, styles.mapRoadV2]} />
+        <View style={styles.mapPinWrapA}>
+          <Ionicons name="location" size={20} color={colors.accentIcon} />
+        </View>
+        <View style={styles.mapPinWrapB}>
+          <Ionicons name="location" size={16} color={colors.inkFaint} />
+        </View>
+        <View style={styles.mapPinWrapC}>
+          <Ionicons name="location" size={16} color={colors.inkFaint} />
+        </View>
       </View>
       <View style={styles.folderChips}>
         <View style={[styles.artChip, styles.artChipOn]}>
@@ -201,6 +248,14 @@ export function OnboardingGuide({ visible, onClose, onTryLink, onExit }: Onboard
       >
         {GUIDE_STEPS.map((step, stepIndex) => (
           <View key={step.key} style={[styles.page, { width }]}>
+           {/* 9차 B: 기기 글씨를 최대로 키우면 시각 카드와 팁 줄이 아래 버튼 뒤로 잘려
+               끝까지 볼 수 없었다. 페이지 안을 세로 스크롤로 두어 큰 글씨에서도 다 읽힌다
+               (보통 글씨에서는 내용이 짧아 스크롤이 생기지 않는다). */}
+           <ScrollView
+             style={styles.pageScroll}
+             contentContainerStyle={styles.pageScrollContent}
+             showsVerticalScrollIndicator={false}
+           >
             <View style={[styles.pageInner, tight ? styles.pageInnerTight : null]}>
               <FadeView animated={animated} rise={8} replayKey={step.key}>
                 <Text style={styles.stepNo}>{stepIndex + 1} / {GUIDE_STEPS.length}</Text>
@@ -225,6 +280,7 @@ export function OnboardingGuide({ visible, onClose, onTryLink, onExit }: Onboard
                 </View>
               ) : <View style={styles.tipSlot} />}
             </View>
+           </ScrollView>
           </View>
         ))}
       </ScrollView>
@@ -275,6 +331,9 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   // 8차 B: 페이지가 페이저 높이를 그대로 채우고, 제목·설명·시각 카드 그룹을
   // 헤더와 하단(점 표시·버튼) 사이 공간의 세로 가운데에 둔다.
   page: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: spacing.screen, paddingVertical: spacing.md },
+  // 9차 B: 큰 글씨에서 내용이 잘리지 않게 페이지 안을 세로로 스크롤한다.
+  pageScroll: { flexGrow: 1, flexShrink: 1 },
+  pageScrollContent: { flexGrow: 1, justifyContent: 'center' },
   pageInner: { width: '100%', maxWidth: layout.contentMaxWidth, alignSelf: 'center', gap: spacing.lg },
   pageInnerTight: { gap: spacing.md },
   stepNo: { ...typography.micro, color: colors.accentDark, fontWeight: '800', letterSpacing: 0.4 },
@@ -307,6 +366,50 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   artChipOn: { backgroundColor: colors.accentSoft },
   artChipText: { ...typography.micro, color: colors.inkSoft, fontWeight: '600' },
   artChipTextOn: { color: colors.accentDark },
+  // 9차 D 1단계: 게시물 카드 조각 위로 공유 시트가 올라온 모양.
+  shareArt: { gap: spacing.sm },
+  postMock: {
+    borderRadius: radius.md,
+    backgroundColor: colors.surface,
+    padding: spacing.sm,
+    gap: spacing.sm,
+  },
+  postMockHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  postMockAvatar: { width: 18, height: 18, borderRadius: 9, backgroundColor: colors.lineStrong },
+  postMockBars: { flex: 1, gap: 4 },
+  postMockPhoto: {
+    height: 44,
+    borderRadius: radius.sm,
+    backgroundColor: colors.surfaceMuted,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  mockBar: { height: 6, borderRadius: 3, backgroundColor: colors.lineStrong },
+  mockBarWide: { width: '62%' },
+  mockBarNarrow: { width: '38%' },
+  shareSheetMock: {
+    borderRadius: radius.md,
+    borderTopLeftRadius: radius.lg,
+    borderTopRightRadius: radius.lg,
+    backgroundColor: colors.card,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.line,
+    paddingTop: 6,
+    paddingBottom: spacing.sm,
+    paddingHorizontal: spacing.sm,
+    gap: spacing.xs,
+  },
+  sheetGrip: { alignSelf: 'center', width: 30, height: 4, borderRadius: 2, backgroundColor: colors.lineStrong },
+  shareSheetRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: spacing.sm },
+  shareSheetIcon: {
+    width: 34, height: 34, borderRadius: radius.sm,
+    alignItems: 'center', justifyContent: 'center',
+    backgroundColor: colors.surface,
+  },
+  shareSheetIconOn: { backgroundColor: colors.accentSoft },
+  shareSheetLabels: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 2 },
+  shareSheetLabel: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', width: 56, textAlign: 'center' },
+  shareSheetLabelOn: { color: colors.accentDark, fontWeight: '700' },
+  // 9차 D 2단계: 링크 → 찾은 장소 카드.
   findArt: { gap: spacing.sm },
   findLink: {
     flexDirection: 'row', alignItems: 'center', gap: 6,
@@ -329,17 +432,25 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   saveBar: { height: 7, borderRadius: 4, backgroundColor: colors.lineStrong },
   saveBarWide: { width: '78%' },
   saveBarNarrow: { width: '48%' },
+  saveAddressRow: { flexDirection: 'row', alignItems: 'center', gap: 3 },
+  saveBarAddress: { width: '42%' },
+  findBadgeRow: { flexDirection: 'row', justifyContent: 'flex-end' },
+  // 9차 D 3단계: 지도(길 헤어라인) 위 핀 + 폴더·동선·공유 칩.
   mapArt: { gap: spacing.sm },
   mapGrid: {
-    height: 60,
+    height: 96,
     borderRadius: radius.md,
     backgroundColor: colors.surface,
-    flexDirection: 'row', alignItems: 'center',
-    paddingHorizontal: spacing.md,
+    overflow: 'hidden',
   },
-  mapPinA: { marginRight: spacing.xl },
-  mapPinB: { marginRight: spacing.lg, marginTop: -10 },
-  mapPinC: { marginTop: 12 },
+  mapRoad: { position: 'absolute', backgroundColor: colors.line },
+  mapRoadH1: { left: 0, right: 0, top: 34, height: StyleSheet.hairlineWidth },
+  mapRoadH2: { left: 0, right: 0, top: 66, height: StyleSheet.hairlineWidth },
+  mapRoadV1: { top: 0, bottom: 0, left: 96, width: StyleSheet.hairlineWidth },
+  mapRoadV2: { top: 0, bottom: 0, left: 224, width: StyleSheet.hairlineWidth },
+  mapPinWrapA: { position: 'absolute', left: 132, top: 26 },
+  mapPinWrapB: { position: 'absolute', left: 62, top: 52 },
+  mapPinWrapC: { position: 'absolute', left: 252, top: 46 },
   folderChips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
   tip: { flexDirection: 'row', alignItems: 'flex-start', gap: 6, paddingHorizontal: spacing.xs },
   // 1단계에만 있는 팁 한 줄의 자리를 2·3단계에도 빈 칸으로 잡아 세 단계의 그룹 높이를 맞춘다.
