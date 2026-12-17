@@ -827,7 +827,8 @@ export function PlaceDetailScreen({
             {readOnly ? null : (
               <Button label="위치 수정" icon="create-outline" variant="ghost" onPress={() => setLocationOpen(true)} />
             )}
-            {routeLinks ? <Button label="길찾기 앱 변경" variant="ghost" onPress={() => void openWithRouteProvider(openRoute, true)} /> : null}
+            {/* 하단 '길찾기'와 다른 일이다 — 다음부터 열 기본 지도 앱을 고른다(2026-12-17 이름을 분명히). */}
+            {routeLinks ? <Button label="기본 지도 앱 바꾸기" variant="ghost" onPress={() => void openWithRouteProvider(openRoute, true)} /> : null}
             {readOnly ? null : (
               <>
                 <View style={styles.locationHead}>
