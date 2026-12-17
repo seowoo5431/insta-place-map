@@ -105,7 +105,22 @@ function FindArt() {
           </View>
         </View>
       </View>
+      {/* 10차 E1(구름이): 카드 아래 절반이 비어 보였다. 링크 → 찾은 값 → 확인의 흐름이
+          한눈에 이어지도록, AI가 채우는 세 값을 칩 세 개로 늘어놓고 마지막에 `자동 확인`을 둔다.
+          새 기능을 약속하지 않고 지금 저장 카드가 채우는 값(이름·주소·메뉴)만 보여 준다. */}
       <View style={styles.findBadgeRow}>
+        <View style={styles.artChip}>
+          <Ionicons name="checkmark" size={12} color={colors.inkSoft} />
+          <Text style={styles.artChipText}>이름</Text>
+        </View>
+        <View style={styles.artChip}>
+          <Ionicons name="checkmark" size={12} color={colors.inkSoft} />
+          <Text style={styles.artChipText}>주소</Text>
+        </View>
+        <View style={styles.artChip}>
+          <Ionicons name="checkmark" size={12} color={colors.inkSoft} />
+          <Text style={styles.artChipText}>메뉴</Text>
+        </View>
         <View style={[styles.artChip, styles.artChipOn]}>
           <Ionicons name="sparkles" size={13} color={colors.accentIcon} />
           <Text style={[styles.artChipText, styles.artChipTextOn]}>자동 확인</Text>
@@ -417,11 +432,14 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     borderRadius: radius.md, backgroundColor: colors.surface,
   },
   findLinkText: { ...typography.micro, color: colors.inkSoft, flex: 1 },
-  findCard: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  findCard: {
+    flexDirection: 'row', alignItems: 'center', gap: spacing.sm,
+    padding: spacing.sm, borderRadius: radius.md, backgroundColor: colors.surface,
+  },
   saveArt: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   saveThumb: {
     width: 42, height: 42, borderRadius: radius.sm,
-    alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface,
+    alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceMuted,
   },
   saveCheck: {
     position: 'absolute', right: -4, bottom: -4,
@@ -434,7 +452,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   saveBarNarrow: { width: '48%' },
   saveAddressRow: { flexDirection: 'row', alignItems: 'center', gap: 3 },
   saveBarAddress: { width: '42%' },
-  findBadgeRow: { flexDirection: 'row', justifyContent: 'flex-end' },
+  findBadgeRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.xs },
   // 9차 D 3단계: 지도(길 헤어라인) 위 핀 + 폴더·동선·공유 칩.
   mapArt: { gap: spacing.sm },
   mapGrid: {

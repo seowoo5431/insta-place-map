@@ -1,0 +1,46 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+
+/**
+ * 10차 E 회귀 — 온보딩 2단계 카드 채우기, 저장 확인 경고 문구 간격·대비,
+ * 사진 없는 카드 아이콘이 큰 글씨에서 이름과 겹치지 않게.
+ *
+ * 화면은 실제 컴포넌트를 react-native-web 으로 캡처해 눈으로 확인하고(work/10차/캡처),
+ * 여기서는 그때 고친 값이 다시 느슨해지지 않게 소스로 고정한다.
+ */
+const SRC = fileURLToPath(new URL('..', import.meta.url));
+const read = (rel: string) => readFileSync(path.join(SRC, rel), 'utf8');
+
+// ── E1. 온보딩 2단계: 링크 → 찾은 값 → 확인 흐름이 한눈에 ──────────────────
+test('10차 E1: 2단계 카드가 AI가 채우는 값(이름·주소·메뉴)과 자동 확인을 함께 보여 준다', () => {
+  const guide = read('components/OnboardingGuide.tsx');
+  for (const label of ['이름', '주소', '메뉴', '자동 확인']) {
+    assert.ok(guide.includes(`>${label}<`), `2단계 카드에 ${label} 칩이 없다`);
+  }
+  // 카드가 바탕과 같은 색이면 다시 '빈 절반'처럼 보인다 — 면을 준다.
+  assert.match(guide, /findCard:\s*\{[\s\S]*?backgroundColor: colors\.surface/);
+  // 썸네일은 카드 면 위에서 보여야 한다(같은 색이면 사라진다).
+  assert.match(guide, /saveThumb:\s*\{[\s\S]*?backgroundColor: colors\.surfaceMuted/);
+});
+
+// ── E2. 저장 확인 경고: 간격을 넓히고 글자를 키운다 ────────────────────────
+test('10차 E2: 경고 항목 사이를 띄우고 글자를 11 → 12.5 로 올린다', () => {
+  const screen = read('screens/ShareConfirmScreen.tsx');
+  assert.match(screen, /warningsBox:\s*\{\s*gap:\s*7/);
+  assert.match(screen, /warning:\s*\{\s*fontSize:\s*12\.5/);
+  // 기록 성격 한 줄은 그대로 남는다(경고와 구분되는 안내).
+  assert.match(screen, /warningsNote:/);
+  assert.ok(screen.includes('WARNINGS_ORIGIN_NOTE'));
+  assert.match(read('utils/coordinateEntry20261218.ts'), /AI가 처음 읽은 내용을 기준으로 남긴 기록이에요/);
+});
+
+// ── E3. 큰 글씨에서 카드 아이콘이 이름과 겹치지 않게 ──────────────────────
+test('10차 E3: 사진 없는 카드의 가운데 아이콘은 위 절반에만 둔다', () => {
+  const hero = read('components/PlaceHero.tsx');
+  assert.match(hero, /coverMark:\s*\{[\s\S]*?bottom:\s*'50%'/);
+  // 이름은 편집 표시(밑줄·테두리)가 아니라 그냥 글자다 — 겹쳐 보이던 것은 이 아이콘이다.
+  assert.ok(!/textDecorationLine/.test(hero));
+});

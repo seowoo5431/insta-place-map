@@ -238,12 +238,15 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.line,
   },
+  // 10차 E3(구름이): 큰 글씨에서 사진 없는 카드의 가운데 아이콘이 아래 이름 글자와 겹쳐
+  // 밑줄·회색 상자처럼 보였다(편집 표시가 아니라 이 아이콘이다). 아이콘을 카드 위쪽 절반에만
+  // 두어 아래 오버레이(이름·카테고리·주소)가 커져도 겹치지 않게 한다.
   coverMark: {
     position: 'absolute',
     left: 0,
     right: 0,
     top: 0,
-    bottom: 0,
+    bottom: '50%',
     alignItems: 'center',
     justifyContent: 'center',
     opacity: 0.55,

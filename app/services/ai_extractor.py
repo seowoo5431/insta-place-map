@@ -51,6 +51,9 @@ CATEGORY_ALIASES: dict[str, str] = {
     "커피": "카페", "디저트": "카페", "베이커리": "카페", "빵집": "카페", "빵": "카페",
     "제과": "카페", "제과점": "카페", "브런치": "카페",
     "바": "술집", "술집": "술집", "이자카야": "술집", "와인바": "술집", "칵테일바": "술집", "포차": "술집",
+    # 10차 C: 술집 39.6% 의 오답이 `맛집`으로 접혔다. 술을 파는 곳을 가리키는 단어를 더 둔다.
+    "호프": "술집", "주점": "술집", "펍": "술집", "사케바": "술집", "하이볼": "술집",
+    "생맥": "술집", "야장": "술집", "안주": "술집", "칵테일": "술집",
     "편집샵": "쇼핑", "소품샵": "쇼핑", "마켓": "쇼핑", "매장": "쇼핑",
     "호텔": "숙소", "펜션": "숙소", "게스트하우스": "숙소", "리조트": "숙소", "모텔": "숙소",
 }
@@ -67,12 +70,18 @@ SYSTEM_PROMPT = (
     "광고·협찬 고지, 팔로우·구독 요청, 쿠폰·이벤트, 계정명과 해시태그는 장소 근거로 쓰지 않는다. "
     "반드시 아래 키만 가진 JSON 객체 하나로 답한다.\n"
     '{"name": string|null, "region": string|null, "address": string|null, '
+    '"handle": string|null, '
     '"category": "맛집"|"카페"|"술집"|"쇼핑"|"숙소"|"기타", '
     '"menus": [{"name": string, "price": number|null}], "summary": string|null, "tags": [string]}\n'
     "- name: 게시물이 소개하는 실제 가게 상호명. 확실하지 않거나 없으면 null. 여러 장소에 우선순위가 없으면 null.\n"
-    "- region: 동네 이름(예: 성수동, 연남동). 없으면 null.\n"
-    "- address: 게시물에 적힌 건물 번호까지의 주소를 그대로 옮긴다. 보이지 않으면 null.\n"
-    "- category: 하나만 고른다.\n"
+    "- region: 동네 이름(예: 성수동, 연남동). **시·도(서울, 대전)나 구 이름보다 가장 작은 단위**를 쓴다. "
+    "화면·글에 동 이름(예: 은행동, 성수동)이 보이면 그것을 쓰고, 동이 없을 때만 구(마포구)를 쓴다. 없으면 null.\n"
+    "- address: 게시물에 적힌 건물 번호까지의 주소를 그대로 옮긴다. 보이지 않으면 null. "
+    "지도 검색으로 추측하지 말고 **화면·글에 보이는 글자만** 옮긴다.\n"
+    "- handle: 화면 위쪽 계정 아이디(@ 뒤). 보이지 않으면 null. 상호명 근거로 쓰지 말고 그대로 옮기기만 한다.\n"
+    "- category: 하나만 고른다. **술집**: 주류를 파는 곳(소주·맥주·생맥·하이볼·사케·와인·칵테일), "
+    "간판·글이 바·포차·이자카야·호프·주점·펍·야장·술집이면 술집이다. 안주·고기 위주여도 술을 함께 파는 "
+    "가게가 그렇게 소개되면 맛집이 아니라 술집으로 고른다.\n"
     "- menus: 본문·화면에 나온 대표 메뉴와 가격(원). 가격이 없으면 price는 null. 최대 5개.\n"
     "- summary: 본문에 있는 메뉴·분위기·방문 정보 중 유용한 사실을 40자 이내 한 문장으로 쓴다. 없으면 null.\n"
     f"- tags: 다음 중에서만 최대 {MAX_TAGS}개: {', '.join(ALLOWED_TAGS)}."
@@ -273,6 +282,18 @@ def _clean_name(value: Any) -> str | None:
     return name
 
 
+def _clean_handle(value: Any) -> str | None:
+    """화면에서 읽은 계정 핸들. `@`를 붙여 둔 채 40자까지만 남긴다(이름 근거로 쓰지 않는다)."""
+    if value is None:
+        return None
+    text = re.sub(r"\s+", "", str(value)).strip().lstrip("@")
+    if not text:
+        return None
+    if not re.fullmatch(r"[0-9A-Za-z._\-가-힣]{1,40}", text):
+        return None
+    return f"@{text}"
+
+
 def _clean_region(value: Any) -> str | None:
     if value is None:
         return None
@@ -369,6 +390,7 @@ def fields_from_payload(payload: dict[str, Any], *, tag_vocab: Iterable[str] | N
         "name": _clean_name(payload.get("name")),
         "region": _clean_region(payload.get("region")),
         "address": str(payload["address"]).strip()[:160] if isinstance(payload.get("address"), str) else None,
+        "handle": _clean_handle(payload.get("handle")),
         "category": _clean_category(payload.get("category")),
         "menus": _clean_menus(payload.get("menus")),
         "summary": _clean_summary(payload.get("summary")),
@@ -437,6 +459,44 @@ def match_place(
     return {**best, "ambiguous": ambiguous, "verified_for_auto_save": bool(name and score >= 0.85 and best_key and not ambiguous)}
 
 
+ROAD_NAME = re.compile(r"[가-힣0-9]+(?:대로|로|길)(?:\d+길)?")
+JIBUN = re.compile(r"([가-힣]{2,10}동)\s*(\d+(?:-\d+)?)")
+
+def _address_parts(address: str | None) -> tuple[str | None, str | None, str | None, str | None]:
+    """주소 → (도로명, 번지, 동, 지번). 없으면 None."""
+    text = str(address or "")
+    road = ROAD_NAME.search(text)
+    dong = JIBUN.search(text)
+    if road:
+        after = text[road.end():].strip().split()
+        number = after[0] if after and re.fullmatch(r"\d+(?:-\d+)?", after[0]) else None
+        return road.group(0), number, None, None
+    if dong:
+        return None, None, dong.group(1), dong.group(2)
+    return None, None, None, None
+
+
+def addresses_agree(left: str | None, right: str | None) -> bool | None:
+    """이미지에서 읽은 주소와 지도 검색 주소가 **같은 곳**인가.
+
+    비교할 수 없을 때(한쪽이 도로명, 다른 쪽이 지번)는 `None` — 모르는 것을 '틀렸다'로
+    취급하지 않는다. 10차 B: 이름만 같은 다른 지점 주소가 붙는 것을 막는 데 쓴다.
+    """
+    if not left or not right:
+        return None
+    l_road, l_num, l_dong, l_jibun = _address_parts(left)
+    r_road, r_num, r_dong, r_jibun = _address_parts(right)
+    if l_road and r_road:
+        return l_road.replace(" ", "") == r_road.replace(" ", "") and (l_num or "") == (r_num or "")
+    if l_dong and r_dong:
+        return l_dong == r_dong and l_jibun == r_jibun
+    if l_road and r_jibun:
+        return None
+    if l_jibun and r_road:
+        return None
+    return l_road == r_road and l_num == r_num if (l_road or l_num) else None
+
+
 def merge_into_draft(
     draft: dict[str, Any],
     fields: dict[str, Any],
@@ -448,7 +508,14 @@ def merge_into_draft(
     applied: list[str] = []
     if fields.get("name"):
         draft["name"] = fields["name"]
+        draft["name_source"] = "image"
         applied.append("name")
+    # 10차 B: **화면에 적힌 주소를 먼저** 넣는다. 지도 검색 주소는 아래에서 이 값과
+    # 같은 곳일 때만 그대로 쓰고, 다르면 후보로만 남긴다(다른 지점 주소가 덮어쓰던 문제).
+    if fields.get("address"):
+        draft["address"] = fields["address"]
+        draft["address_source"] = "image"
+        applied.append("address")
     if fields.get("region"):
         draft["region"] = fields["region"]
         applied.append("region")
@@ -473,7 +540,16 @@ def merge_into_draft(
         draft["coord_accuracy"] = "exact"
         address = matched.get("road_address") or matched.get("address")
         if address:
-            draft["address"] = address
+            current = draft.get("address")
+            if current and addresses_agree(current, str(address)) is False:
+                # 이미지 주소와 다른 곳 — 이름만 같고 동네 근거가 없다. 확정하지 않고 후보로 둔다.
+                draft["address_candidate"] = address
+                applied.append("address_candidate")
+            elif current:
+                draft["address_source"] = "image+search"
+            else:
+                draft["address"] = address
+                draft["address_source"] = "search"
         key = place_key(matched.get("place_url"))
         if key:
             draft["provider_place_id"] = key

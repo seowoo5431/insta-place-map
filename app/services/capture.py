@@ -24,7 +24,7 @@ from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
-from . import ai_extractor, ai_summary, extractor
+from . import ai_extractor, ai_summary, extractor, handle_names
 
 LOGGER = logging.getLogger(__name__)
 
@@ -42,6 +42,10 @@ OCR_UNAVAILABLE_HINT = (
 AI_LIMIT_HINT = (
     "오늘 무료 AI 읽기 횟수를 다 써서 이 캡처는 AI로 읽지 못했어요. 상호명을 넣으면 사진과 함께 저장돼요."
 )
+# 10차 A: 이름을 본문이 아니라 계정 핸들에서 읽었다. 확정하지 않고 한 번 보게 한다.
+HANDLE_CANDIDATE_HINT = "계정 아이디에서 읽은 이름 후보예요. 맞는지 한 번 확인해 주세요."
+# 10차 B: 이미지에 적힌 주소와 지도 검색 주소가 달라, 검색 주소를 후보로만 두었다.
+ADDRESS_CANDIDATE_HINT = "지도에서 찾은 주소가 사진에 적힌 주소와 달라요. 저장 전에 확인해 주세요."
 
 
 def is_ai_limit_error(exc: BaseException) -> bool:
@@ -307,16 +311,23 @@ def extract_capture(
         before_ai=before_ai,
     )
     draft = built["draft"]
+    # 10차 A: 본문에서 이름을 못 읽었을 때만 핸들에서 **후보**를 채운다(확정 아님 — needs_review).
+    handle_read = False
     if vision_fields:
         matched = ai_extractor.match_place(vision_fields.get("name"), vision_fields.get("region"))
         ai_extractor.merge_into_draft(draft, vision_fields, matched=matched, tag_vocab=extractor.TAG_VOCAB)
         if not vision_fields.get("name"):
-            # 동네·메뉴만 읽었으면 상호명은 앱에서 채우게 비워 둔다.
+            # 동네·메뉴만 읽었으면 상호명은 핸들 후보가 있으면 그것으로, 없으면 앱에서 채우게 비워 둔다.
             draft["name"] = None
+            if handle_names.apply_handle_candidate(draft, vision_fields.get("handle")):
+                handle_read = True
     name = draft.get("name")
     needs_review = list(built.get("needs_review") or [])
     warnings = list(built.get("warnings") or [])
 
+    if handle_read:
+        warnings = list(dict.fromkeys([*warnings, HANDLE_CANDIDATE_HINT]))
+    name = draft.get("name")
     if name and name != "이름 미확인":
         draft["ai_summary"] = draft.get("ai_summary") or ai_summary.build_ai_summary(
             hint_text,
@@ -342,6 +353,15 @@ def extract_capture(
         if OCR_UNAVAILABLE_HINT not in warnings:
             warnings = [OCR_UNAVAILABLE_HINT]
 
+    # 10차 A·B: 확정하지 않은 값은 `확인 필요`로 내린다.
+    if handle_read:
+        needs_review = list(dict.fromkeys([*needs_review, "name"]))
+    if draft.get("address_candidate") or draft.get("address_source") == "search":
+        # 이미지에 주소가 없거나, 지도 검색 주소가 이미지 주소와 다르다.
+        needs_review = list(dict.fromkeys([*needs_review, "address"]))
+        if draft.get("address_candidate"):
+            warnings = list(dict.fromkeys([*warnings, ADDRESS_CANDIDATE_HINT]))
+
     return {
         "index": index,
         "draft": draft,
@@ -352,4 +372,7 @@ def extract_capture(
         "text_read": hint_text,
         "text_source": source,
         "has_name": bool(draft.get("name")),
+        "name_source": draft.get("name_source"),
+        "address_source": draft.get("address_source"),
+        "address_candidate": draft.get("address_candidate"),
     }

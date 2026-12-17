@@ -2100,9 +2100,11 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   categoryChipOn: { backgroundColor: colors.primary },
   categoryText: { ...typography.small, color: colors.inkSoft, fontWeight: '600' },
   categoryTextOn: { color: colors.onPrimary, fontWeight: '600' },
-  warningsBox: { gap: 2 },
+  // 10차 E2(구름이): 노란 작은 글씨가 줄줄이 붙어 읽기 어려웠다. 항목 사이를 띄우고(2→7),
+  // 글자를 micro(11)에서 12.5 로 올려 경고 색 대비를 그대로 두고도 읽히게 한다.
+  warningsBox: { gap: 7, marginTop: 2 },
   // 9차 D: 기록의 성격을 밝히는 한 줄 — 경고 색을 쓰지 않아 경고문과 구분된다.
-  warningsNote: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', lineHeight: 16, marginBottom: 2 },
+  warningsNote: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', lineHeight: 16, marginBottom: 4 },
   coordToggle: {
     minHeight: touchSize,
     flexDirection: 'row',
@@ -2117,8 +2119,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     flexDirection: 'row', alignItems: 'flex-start', gap: spacing.xs,
     paddingHorizontal: spacing.sm, paddingVertical: spacing.xs,
   },
-  warningsInlineText: { flex: 1, gap: 2 },
-  warning: { ...typography.micro, color: colors.warn, fontWeight: '400', lineHeight: 16 },
+  warningsInlineText: { flex: 1, gap: 4 },
+  warning: { fontSize: 12.5, color: colors.warn, fontWeight: '500', lineHeight: 19 },
   confidenceRow: { gap: 2, paddingHorizontal: spacing.xs },
   confidenceLabel: { ...typography.micro, color: colors.inkSoft },
   savedCard: { backgroundColor: colors.mintSoft, overflow: 'hidden' },
