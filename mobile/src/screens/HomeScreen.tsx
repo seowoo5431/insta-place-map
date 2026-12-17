@@ -1509,7 +1509,7 @@ function HomeScreenView({
           <View style={styles.collectionHeading}>
             <View style={styles.collectionText}>
               <Text accessibilityRole="header" style={styles.collectionTitle}>내 폴더</Text>
-              <Text style={styles.collectionSub}>SSOK 목록 · {folders.length}개 폴더 · {total}개 장소</Text>
+              <Text style={styles.collectionSub}>테마별 모음 · {folders.length}개 폴더 · 전체 {total}곳</Text>
             </View>
             <PressableScale accessibilityRole="button" accessibilityLabel="폴더 관리" onPress={onOpenFolders} style={styles.savedUtility}>
               <Text style={styles.savedUtilityText}>폴더 관리</Text>
@@ -1541,8 +1541,9 @@ function HomeScreenView({
               onPress={() => { Keyboard.dismiss(); setQuery(''); setFolderId(null); setSavedFolderOpen(true); hapticLight('select'); }}
               style={styles.savedUtility}>
               <Ionicons name="bookmark-outline" size={16} color={colors.inkSoft} />
-              <Text style={styles.savedUtilityText}>전체 장소</Text>
+              <Text style={styles.savedUtilityText}>전체 장소 보기</Text>
               <Text style={styles.feedHint}>{total}곳</Text>
+              <Ionicons name="chevron-forward" size={14} color={colors.inkFaint} />
             </PressableScale>
           </View>
         </ScrollView>
@@ -2170,7 +2171,17 @@ function HomeScreenView({
               retryLabel="새 장소 다시 찾기"
               onRetry={() => { setPublicSearch(null); setSearchRetry((value) => value + 1); }} /> : null}
           </ScrollView>
-        ) : minimal ? null : loading && places.length === 0 ? (
+        ) : minimal ? (
+          // 2026-12-17 AI 테스터(민지): 접힌 시트가 `담은 곳 0` 만 보여 주고 어떻게 담는지 안내가 없었다.
+          // 폴더 탭처럼 빈 상태를 한 줄로 알려 주되, 접힌 높이를 키우지 않게 짧게 둔다.
+          places.length === 0 && !searchText && !hasFilters ? (
+            <View style={styles.minimalEmpty} accessibilityLiveRegion="polite">
+              <Text style={styles.minimalEmptyText}>
+                아직 담은 곳이 없어요. 아래 + 를 누르거나, 인스타·유튜브에서 공유할 때 땅콩을 골라 보세요.
+              </Text>
+            </View>
+          ) : null
+        ) : loading && places.length === 0 ? (
           <View style={styles.loadingBox}>
             <ListLoading rows={3} compact />
           </View>
@@ -2903,7 +2914,12 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   sheetOpen: { height: '62%' },
   // 지도만 크게: 본문을 접고 손잡이와 저장 개수만 남긴다.
   sheetMin: { paddingTop: 0 },
-  handleArea: { alignItems: 'center', justifyContent: 'center', minHeight: 24, paddingVertical: 8 },
+  // 접힌(최소) 시트의 빈 상태 한 줄.
+  minimalEmpty: { paddingHorizontal: spacing.screen, paddingBottom: spacing.md },
+  minimalEmptyText: { ...typography.small, color: colors.inkSoft, fontWeight: '400' },
+  // 2026-12-17 AI 테스터(지은·현식·민지·소라): 손잡이 터치 영역이 24pt 로 얇아 한 손으로 잡기 어려웠다.
+  // 시야 높이는 44pt 로 넓히고(바는 그대로 가운데), 그 안에서 당기기·펼치기를 받는다.
+  handleArea: { alignItems: 'center', justifyContent: 'center', minHeight: 44 },
   handle: { width: 40, height: 4, borderRadius: 2, backgroundColor: colors.lineStrong },
   // 쏙핀식 머리말: 제목·부제를 세로로 두고, 보조 기능은 `···` 로 접어 아래에 펄친다.
   sheetHead: {
@@ -3134,7 +3150,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   previewCollapse: {
     flexDirection: 'row', alignItems: 'center', gap: 3,
-    paddingHorizontal: spacing.sm, height: 32, borderRadius: radius.pill,
+    // 2026-12-17 AI 테스터(현식): 32pt 로 손가락 목표보다 작았다. 높이만 44pt 로 올린다.
+    paddingHorizontal: spacing.sm, height: 44, borderRadius: radius.pill,
     backgroundColor: colors.surfaceMuted,
   },
   previewCollapseText: { ...typography.micro, color: colors.inkSoft },

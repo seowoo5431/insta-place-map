@@ -301,7 +301,7 @@ export function LoginScreen({
               accessibilityState={{ busy: busy === 'kakao', disabled: busy !== null }}
               disabled={busy !== null}
               onPress={pressKakao}
-              style={[styles.kakaoButton, busy ? styles.inactive : null]}
+              style={[styles.kakaoButton, busy && busy !== 'guest' ? styles.inactive : null]}
             >
               {busy === 'kakao' ? (
                 <ActivityIndicator size="small" color={colors.ink} />
@@ -321,7 +321,7 @@ export function LoginScreen({
               accessibilityState={{ busy: busy === 'naver', disabled: busy !== null }}
               disabled={busy !== null}
               onPress={pressNaver}
-              style={[styles.naverButton, busy ? styles.inactive : null]}
+              style={[styles.naverButton, busy && busy !== 'guest' ? styles.inactive : null]}
             >
               {busy === 'naver' ? (
                 <ActivityIndicator size="small" color={colors.white} />
@@ -342,7 +342,7 @@ export function LoginScreen({
                 accessibilityState={{ busy: busy === 'apple', disabled: busy !== null }}
                 disabled={busy !== null}
                 onPress={() => void run('apple', onApple)}
-                style={[styles.appleButton, busy ? styles.inactive : null]}
+                style={[styles.appleButton, busy && busy !== 'guest' ? styles.inactive : null]}
               >
                 {busy === 'apple' ? (
                   <ActivityIndicator size="small" color={colors.white} />
@@ -363,7 +363,7 @@ export function LoginScreen({
               accessibilityState={{ busy: busy === 'google', disabled: busy !== null }}
               disabled={busy !== null}
               onPress={pressGoogle}
-              style={[styles.googleButton, busy ? styles.inactive : null]}
+              style={[styles.googleButton, busy && busy !== 'guest' ? styles.inactive : null]}
             >
               {busy === 'google' ? (
                 <ActivityIndicator size="small" color={colors.ink} />
@@ -387,14 +387,20 @@ export function LoginScreen({
           <Animated.View style={reveal.guest}>
             <PressableScale
               accessibilityRole="button"
-              accessibilityLabel="로그인 없이 둘러보기"
+              accessibilityLabel="둘러보기"
+              accessibilityHint="로그인 없이 바로 시작해요"
               accessibilityState={{ busy: busy === 'guest', disabled: busy !== null }}
               disabled={busy !== null}
               onPress={() => void run('guest', onGuest)}
               style={styles.guestButton}
             >
               {busy === 'guest' ? (
-                <ActivityIndicator size="small" color={colors.inkSoft} />
+                // 2026-12-17 AI 테스터(민지): 게스트 진입 때 화면 전체가 반쯤 회색으로 굳은 채
+                // 스피너만 돌아 '멈춘 화면'처럼 보였다. 누른 버튼 자리에서 무엇을 하는지 글로 알린다.
+                <>
+                  <ActivityIndicator size="small" color={colors.inkSoft} />
+                  <Text style={styles.guestText}>지도 여는 중…</Text>
+                </>
               ) : (
                 <>
                   <Text style={styles.guestText}>둘러보기</Text>

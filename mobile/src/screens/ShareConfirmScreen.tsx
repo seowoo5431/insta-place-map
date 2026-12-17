@@ -1073,6 +1073,7 @@ export function ShareConfirmScreen({
                       accessibilityLabel={`태그 ${tag}${on ? ' 빼기' : ' 더하기'}`}
                       disabled={quickBusy === tag}
                       onPress={() => void toggleTag(tag)}
+                      hitSlop={{ top: 8, bottom: 8 }}
                       style={[styles.quickChip, on ? styles.quickChipOn : null]}
                     >
                       <Text style={[styles.quickChipText, on ? styles.quickChipTextOn : null]}>{tag}</Text>
@@ -1080,20 +1081,6 @@ export function ShareConfirmScreen({
                   );
                 })}
               </View>
-            </View>
-            <View style={styles.savedActions}>
-              <Button label="폴더에 담기" onPress={() => void chooseSavedFolder()} size="sm" variant="ghost" icon="folder-open-outline" disabled={folderBusy} />
-              {state.extract?.auto_save !== 'existing' ? <Button
-                label={undoing ? '되돌리는 중' : '방금 저장 되돌리기'}
-                onPress={() => void undo()}
-                size="sm"
-                variant="secondary"
-                icon="arrow-undo-outline"
-                loading={undoing}
-              /> : null}
-              {onContinue ? (
-                <Button label="계속 저장하기" onPress={onContinue} size="sm" variant="ghost" icon="add" />
-              ) : null}
             </View>
             {savedFolders?.length === 0 ? <Text style={styles.savedMeta}>추가할 수 있는 폴더가 없어요.</Text> : null}
             {savedFolders?.map((folder) => (
@@ -1784,31 +1771,52 @@ export function ShareConfirmScreen({
           </FadeView>
         ) : null}
         {showFooterActions ? (
-          <Button
-            label={
-              savedPlace
-                ? '지도에서 보기'
-                : state.stage === 'extracting'
-                  ? '닫고 나중에 확인'
-                  : !state.extract && !manualEntry
-                    ? '캡션으로 초안 만들기'
-                    : coords.state !== 'ok' || (failed && values.coordAccuracy !== 'exact')
-                      ? '위치를 먼저 확인'
-                      : duplicate
-                        ? '이미 저장한 장소'
-                        : SAVE_LABELS.save
-            }
-            onPress={() => {
-              if (savedPlace) onSaved(savedPlace);
-              else if (state.stage === 'extracting') onDismiss();
-              else void save();
-            }}
-            fullWidth
-            variant="honey"
-            loading={saving}
-            disabled={searching || (manualEntry && failed && !hasRecoveryLocation)}
-            icon={savedPlace ? 'map-outline' : state.stage === 'extracting' ? 'file-tray-outline' : coords.state !== 'ok' ? 'location-outline' : 'pin'}
-          />
+          <>
+            {/* 2026-12-17 AI 테스터(지은): 저장 완료 화면에서 '폴더에 담기·되돌리기·계속 저장하기'가
+                긴 스크롤 아래에 묻혀 있고, 그 자리를 누르면 고정된 '지도에서 보기'가 눌렸다.
+                같은 행동을 고정 푸터에 옮겨 스크롤과 무관하게 늘 보이고 늘 눌리게 한다. */}
+            {savedPlace ? (
+              <View style={styles.footerActions}>
+                <Button label="폴더에 담기" onPress={() => void chooseSavedFolder()} size="sm" variant="ghost" icon="folder-open-outline" disabled={folderBusy} />
+                {state.extract?.auto_save !== 'existing' ? <Button
+                  label={undoing ? '되돌리는 중' : '방금 저장 되돌리기'}
+                  onPress={() => void undo()}
+                  size="sm"
+                  variant="secondary"
+                  icon="arrow-undo-outline"
+                  loading={undoing}
+                /> : null}
+                {onContinue ? (
+                  <Button label="계속 저장하기" onPress={onContinue} size="sm" variant="ghost" icon="add" />
+                ) : null}
+              </View>
+            ) : null}
+            <Button
+              label={
+                savedPlace
+                  ? '지도에서 보기'
+                  : state.stage === 'extracting'
+                    ? '닫고 나중에 확인'
+                    : !state.extract && !manualEntry
+                      ? '캡션으로 초안 만들기'
+                      : coords.state !== 'ok' || (failed && values.coordAccuracy !== 'exact')
+                        ? '위치를 먼저 확인'
+                        : duplicate
+                          ? '이미 저장한 장소'
+                          : SAVE_LABELS.save
+              }
+              onPress={() => {
+                if (savedPlace) onSaved(savedPlace);
+                else if (state.stage === 'extracting') onDismiss();
+                else void save();
+              }}
+              fullWidth
+              variant="honey"
+              loading={saving}
+              disabled={searching || (manualEntry && failed && !hasRecoveryLocation)}
+              icon={savedPlace ? 'map-outline' : state.stage === 'extracting' ? 'file-tray-outline' : coords.state !== 'ok' ? 'location-outline' : 'pin'}
+            />
+          </>
         ) : null}
         {!savedPlace && showDraft && coords.state !== 'ok' ? (
           <>
@@ -1992,7 +2000,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   savedTitle: { ...typography.title, color: colors.mintDeep },
   savedName: { ...typography.subtitle, color: colors.ink },
   savedMeta: { ...typography.small, color: colors.inkSoft },
-  savedActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  // 저장 완료 뒤 고정 푸터의 보조 행동 줄(폴더에 담기·되돌리기·계속 저장하기).
+  footerActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs, justifyContent: 'center' },
   savedSource: { marginTop: -4 },
   milestone: {
     flexDirection: 'row',

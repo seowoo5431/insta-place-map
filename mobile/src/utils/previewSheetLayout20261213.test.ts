@@ -55,8 +55,9 @@ test('측정된 머리말(사진 띠 + 이름 줄)은 잘리지 않고 그대로
     fallbackAvailableHeight: 480,
   });
   assert.ok(sizing.compactHeight >= 178, `접힌 높이 ${sizing.compactHeight}`);
-  // 접힌 상태에서 푸터를 쓰지 않으므로 머리말 + 숨 쉴 여백(8)만큼만 차지한다(그 위로 펼친다).
-  assert.equal(sizing.compactHeight, 178 + 8);
+  // 접힌 상태에서 푸터를 쓰지 않으므로 머리말 + 숨 쉼 여백(24)만큼만 차지한다(그 위로 펼친다).
+  // 2026-12-17 AI 테스터(현식, XXXL): 8px 여백에서는 주소 마지막 줄이 시트 밑변에 붙어 잘렸다.
+  assert.equal(sizing.compactHeight, 178 + 24);
   assert.ok(sizing.fullHeight > sizing.compactHeight);
 });
 

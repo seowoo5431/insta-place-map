@@ -188,8 +188,10 @@ export function OnboardingGuide({ visible, onClose, onTryLink }: OnboardingGuide
             <View style={styles.pageInner}>
               <FadeView animated={animated} rise={8} replayKey={step.key}>
                 <Text style={styles.stepNo}>{stepIndex + 1} / {GUIDE_STEPS.length}</Text>
-                <Text accessibilityRole="header" style={styles.title}>{step.title}</Text>
-                <Text style={styles.body}>{step.body}</Text>
+                {/* 2026-12-17 AI 테스터(현식·지은): 제목이 `찾/아요`, 본문이 `져요.` 처럼 어절 중간에서
+                    끊겼다. iOS 한국어 줄바꿈은 hangul-word(어절 단위)로 두어 낱말을 쪼개지 않는다. */}
+                <Text accessibilityRole="header" lineBreakStrategyIOS="hangul-word" style={styles.title}>{step.title}</Text>
+                <Text lineBreakStrategyIOS="hangul-word" style={styles.body}>{step.body}</Text>
               </FadeView>
               <FadeView animated={animated} delay={60} rise={8} style={styles.artCard} replayKey={step.key}>
                 <StepArt kind={step.key} />

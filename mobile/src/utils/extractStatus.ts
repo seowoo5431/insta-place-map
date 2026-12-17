@@ -3,9 +3,12 @@
  *
  * 서버는 아직 단계별 진행률을 주지 않는다. 그래서 화면에는 **퍼센트·남은 시간을 만들지 않고**,
  * 실제로 흐른 시간만으로 "지금 무엇을 하고 있는지"를 솔직하게 적는다.
- * 3.5초가 지나면 기다리는 이유와 다른 길(취소·다시 시도·캡션 직접 입력)을 함께 보여 준다.
+ *
+ * 2026-12-17 AI 테스터(지은): 예전에는 3.5초에 '시간이 조금 더 걸리고 있어요'가 떠서, 정상
+ * 속도(6~7초)로 끝나는 링크에서도 불안하게 만들었다. 경고는 12초로 미루고, 그 사이에는
+ * '지금 무엇을 하는지'만 조용히 보여 준다.
  */
-export const EXTRACT_SLOW_MS = 3500;
+export const EXTRACT_SLOW_MS = 12000;
 
 export type ExtractPhase = 'starting' | 'checking' | 'slow';
 
@@ -38,7 +41,7 @@ export function extractPhaseDetail(phase: ExtractPhase): string {
     case 'checking':
       return '인스타·유튜브·블로그 페이지의 제목과 본문을 읽는 중이에요.';
     case 'slow':
-      return `보통 ${Math.round(EXTRACT_SLOW_MS / 1000)}초 안에 끝나요. 기다리지 않으려면 취소하고 캡션으로 직접 입력할 수 있어요.`;
+      return `아직 확인 중이에요. 보통 10초 안에 끝나요. 기다리지 않으려면 취소하고 캡션으로 직접 입력할 수 있어요.`;
   }
 }
 

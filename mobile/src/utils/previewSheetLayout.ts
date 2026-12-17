@@ -38,6 +38,8 @@ export interface PreviewSheetInput {
   extraRoom?: number;
   /** 펼친 시트가 컨테이너에서 차지하는 비율. */
   openRatio?: number;
+  /** 접힌 시트 아래에 늘 남겨 둘 여백(px). 마지막 줄이 시트 밑변에 붙어 잘리지 않게. */
+  compactBottomRoom?: number;
 }
 
 export interface PreviewSheetSizing {
@@ -67,7 +69,13 @@ export function previewSheetSizing(input: PreviewSheetInput): PreviewSheetSizing
   // 측정 전(0)에는 최소 높이를 쓴다. 측정된 값이 있으면 그대로 믿되, 최소값 아래로는 내리지 않는다
   // (한 줄짜리 머리말이라도 손잡이·닫기 버튼이 들어가야 한다).
   const header = measuredHeader > 0 ? Math.max(measuredHeader, minHeader) : minHeader;
-  const footer = input.footerInCompact ? safeHeight(input.footerHeight, safeHeight(input.fallbackFooterHeight, 64)) : 8;
+  // 접힌 상태에서 푸터를 쓰지 않을 때도 **숨 쉴 여백**을 넉넉히 둔다.
+  // 2026-12-17 AI 테스터(현식, XXXL): 접힌 카드의 주소 마지막 줄이 시트 밑변에 붙어
+  // 아래 절반이 잘렸다(지도 화면은 overflow hidden 이라 광고 자리에서 뚝 끊겨 보였다).
+  // 머리말 측정값은 사진·영업시간이 늦게 붙는 순간에 따라 몇 px 흔들리므로,
+  // 8px 대신 24px 을 늘 비워 두어 한 줄(≈24px)이 통째로 들어가게 한다.
+  const bottomRoom = safeHeight(input.compactBottomRoom, 24);
+  const footer = input.footerInCompact ? safeHeight(input.footerHeight, safeHeight(input.fallbackFooterHeight, 64)) : bottomRoom;
   const minCompact = safeHeight(input.minCompactHeight, 120);
   const extraRoom = safeHeight(input.extraRoom, 88);
   const openRatio = typeof input.openRatio === 'number' && input.openRatio > 0.2 && input.openRatio <= 1

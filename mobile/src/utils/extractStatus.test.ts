@@ -10,12 +10,16 @@ import {
   isSlowExtract,
 } from './extractStatus';
 
-test('extractPhase: 3.5초가 지나야 slow 로 바뀐다', () => {
+test('extractPhase: 12초가 지나야 slow 로 바뀐다', () => {
+  // 2026-12-17 AI 테스터(지은): 정상 속도(6~7초)에서도 3.5초 만에 경고가 떠 불안했다.
+  // 경고는 12초로 미룬다(그 전에는 무엇을 하는지만 조용히 보여 준다).
   assert.equal(extractPhase(0), 'starting');
   assert.equal(extractPhase(1199), 'starting');
   assert.equal(extractPhase(1200), 'checking');
-  assert.equal(extractPhase(3499), 'checking');
-  assert.equal(extractPhase(3500), 'slow');
+  assert.equal(extractPhase(6999), 'checking');
+  assert.equal(extractPhase(11999), 'checking');
+  assert.equal(extractPhase(12000), 'slow');
+  assert.equal(EXTRACT_SLOW_MS >= 12000, true);
   assert.equal(isSlowExtract(EXTRACT_SLOW_MS), true);
   assert.equal(isSlowExtract(-100), false);
 });

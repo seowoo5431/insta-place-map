@@ -189,7 +189,14 @@ export function FoldersScreen({ api, onClose, onSelectPlace, onOpenSharedFolder,
         </PressableScale>
         <View style={styles.headerText}>
           <Text accessibilityRole="header" style={styles.title}>내 폴더</Text>
-          <Text style={styles.headerSub}>SSOK 목록 · {folders.length}개 폴더 · {folders.reduce((sum, folder) => sum + folder.place_count, 0)}개 장소</Text>
+          {/* 2026-12-17 AI 테스터(현식·지은): 쏙핀에서 온 내부 이름 `SSOK 목록`이 그대로 남아 있었고,
+              여기 숫자(폴더에 담긴 곳)가 폴더 탭의 `전체 N곳`과 달라(0개 vs 1개) 모순처럼 읽혔다.
+              부제는 우리 말로 바꾸고, 숫자는 '폴더에 담긴 곳'으로 밝혀 뜻을 맞춘다. */}
+          <Text style={styles.headerSub}>
+            {folders.length
+              ? `테마별 모음 · ${folders.length}개 폴더 · 폴더에 담긴 곳 ${folders.reduce((sum, folder) => sum + (folder.place_count ?? 0), 0)}곳`
+              : '테마별 모음 · 아직 만든 폴더가 없어요'}
+          </Text>
         </View>
         <Button label="새 폴더" icon="add" variant="secondary" size="sm" disabled={busy} onPress={() => openEditor()} />
       </View>

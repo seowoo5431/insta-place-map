@@ -389,7 +389,8 @@ function PhotoWidget({ uri, fallback, overlay }: {
 const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   frame: { overflow: 'hidden', borderRadius: radius.lg, backgroundColor: colors.surfaceMuted },
   credit: {
-    minHeight: 20,
+    // 2026-12-17 AI 테스터(현식): 사진 출처 링크가 24pt 로 너무 얇았다(44pt 목표).
+    minHeight: 44,
     marginTop: spacing.xs,
     flexDirection: 'row',
     alignItems: 'center',

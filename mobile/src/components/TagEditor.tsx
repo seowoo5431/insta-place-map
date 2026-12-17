@@ -55,6 +55,7 @@ export function TagEditor({ vocabulary, selected, onChange, hint, max = MAX_TAGS
             accessibilityRole="button"
             accessibilityLabel={`${tag} 태그 빼기`}
             onPress={() => toggle(tag)}
+            hitSlop={{ top: 8, bottom: 8 }}
             style={styles.chipOn}
           >
             <Text style={styles.chipOnText}>{tag}</Text>
@@ -100,6 +101,7 @@ export function TagEditor({ vocabulary, selected, onChange, hint, max = MAX_TAGS
               accessibilityState={{ disabled: full }}
               onPress={() => toggle(tag)}
               disabled={full}
+              hitSlop={{ top: 8, bottom: 8 }}
               style={[styles.chip, full ? styles.chipOff : null]}
             >
               <Text style={styles.chipText}>+ {tag}</Text>

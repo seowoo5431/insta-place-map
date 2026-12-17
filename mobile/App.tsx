@@ -1094,7 +1094,12 @@ function Root() {
     setPasteOpen(true);
   }, [clearPasteInput, share]);
 
+  /** 사용 방법을 닫은 시각. 닫히는 순간의 두 번째 탭이 아래 '담기' 버튼에 떨어져 시트가 스스로 열리던 제보(2026-12-17). */
+  const guideClosedAt = useRef(0);
   const openAdd = useCallback((searchQuery: string | null = null) => {
+    // 사용 방법을 방금 닫았다면(400ms) 아래 탭바로 떨어진 같은 탭을 무시한다.
+    // 안내에서 '복사한 링크로 담아보기'를 누른 길은 아래에서 시각을 지워 지나간다.
+    if (Date.now() - guideClosedAt.current < 400) return;
     setAddSearchQuery(searchQuery);
     setPasteOpen(true);
   }, []);
@@ -1426,8 +1431,8 @@ function Root() {
   return (
     <View style={styles.root}>
       <View style={styles.tabContent}
-        accessibilityElementsHidden={share.isActive || Boolean(selected)}
-        importantForAccessibility={share.isActive || selected ? 'no-hide-descendants' : 'auto'}
+        accessibilityElementsHidden={share.isActive || Boolean(selected) || guideOpen}
+        importantForAccessibility={share.isActive || selected || guideOpen ? 'no-hide-descendants' : 'auto'}
         pointerEvents={share.isActive || selected ? 'none' : 'auto'}>
       <View style={styles.tabContent}>
       {/* 탭이나 전체 화면을 오갈 때 기본 화면의 지도와 목록 위치를 유지한다. */}
@@ -1735,8 +1740,13 @@ function Root() {
       />
       <OnboardingGuide
         visible={guideOpen && showTabs && !share.isActive && !pasteOpen && !accountOpen && !selected && !folderPlace}
-        onTryLink={() => openAdd()}
+        onTryLink={() => {
+          // 안내에서 바로 이어지는 길은 막지 않는다(onClose 가 찍은 시각을 지운다).
+          guideClosedAt.current = 0;
+          openAdd();
+        }}
         onClose={() => {
+          guideClosedAt.current = Date.now();
           setGuideOpen(false);
           void markOnboardingSeen(AsyncStorage, { accountId: guideAccount });
         }}

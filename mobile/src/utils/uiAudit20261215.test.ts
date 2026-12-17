@@ -55,8 +55,8 @@ test('지도 도구 버튼은 세 개 모두 한 자리(엄지 닿는 오른쪽 
   assert.match(map, /accessibilityLabel=\{here \? '내 위치로 이동\(지도에 현재 위치 표시 중\)' : '내 위치로 이동'\}/);
   // 네이버 지도(네이티브 뷰) 위에 오도록 합성 순서를 숫자로 고정한다.
   assert.match(map, /controls: \{ position: 'absolute', right: spacing\.screen, alignItems: 'flex-end', gap: spacing\.sm, zIndex: 3 \}/);
-  // 버튼 하나의 크기는 42px 원 — 손가락이 닿는 최소 크기 안(터치 hitSlop 6 으로 54px).
-  assert.match(map, /width: 42,\n\s*height: 42,\n\s*borderRadius: 21,/);
+  // 버튼 하나의 크기는 44px 원 — 애플 손가락 목표(44pt) 이상(2026-12-17 AI 테스터: 42pt 지적).
+  assert.match(map, /width: 44,\n\s*height: 44,\n\s*borderRadius: 22,/);
 });
 
 test('미리보기 카드가 떠 있으면 도구 버튼은 카드 윗변 위에 놓인다(카드에 가리지 않는다)', () => {

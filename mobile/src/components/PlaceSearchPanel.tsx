@@ -231,6 +231,9 @@ export function PlaceSearchPanel({ api, onCommitted, onClose, disabled = false, 
             const category = categoryForSearchItem(item);
             const region = searchItemRegion(item);
             const distance = searchItemDistanceLabel(item);
+            // 2026-12-17 AI 테스터(현식): 같은 이름의 지점이 `쇼핑 · 광장시장` 처럼만 보여 어떤 곳인지
+            // 가릴 수 없었다(주소는 접근성 라벨에만 있었다). 주소를 화면에도 한 줄로 보여 준다.
+            const address = (item.road_address || item.address || '').trim();
             return (
               <PressableScale
                 key={key}
@@ -252,6 +255,9 @@ export function PlaceSearchPanel({ api, onCommitted, onClose, disabled = false, 
                   <Text style={styles.rowMeta} numberOfLines={1}>
                     {[category, region].filter(Boolean).join(' · ')}
                   </Text>
+                  {address && address !== region ? (
+                    <Text style={styles.rowAddress} numberOfLines={1}>{address}</Text>
+                  ) : null}
                 </View>
                 {distance ? <Text style={styles.rowDistance}>{distance}</Text> : null}
                 {busy ? (
@@ -306,7 +312,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   searchButtonBusy: { opacity: 0.7 },
   searchButtonText: { ...typography.micro, color: colors.onPrimary, fontWeight: '700' },
   list: { maxHeight: 320 },
-  listContent: { gap: spacing.xs, paddingBottom: spacing.xs },
+  // 마지막 줄이 홈 인디케이터에 붙지 않게 아래를 조금 더 비운다.
+  listContent: { gap: spacing.xs, paddingBottom: spacing.md },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -331,6 +338,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   rowDistance: { ...typography.micro, color: colors.inkFaint, fontWeight: '500' },
   rowName: { ...typography.subtitle, color: colors.ink },
   rowMeta: { ...typography.micro, color: colors.inkSoft, fontWeight: '500' },
+  rowAddress: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
   hint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', textAlign: 'center', marginTop: spacing.xs },
   stateBox: {
     minHeight: 120,

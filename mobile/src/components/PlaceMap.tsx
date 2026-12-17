@@ -551,6 +551,30 @@ export function PlaceMap<T extends MapPinPlace>({
     map.animateRegionTo({ ...naverBounds(fit), duration: duration(380) });
   }, [autoFitKey, duration, mapReady, points, searchPin, selectedId]);
 
+  /**
+   * 첫 지도는 서울이 아니라 **지금 있는 곳**에서 연다(2026-12-17 AI 테스터 민지·소라).
+   *
+   * 예전에는 저장한 곳도 없고 마지막 지도 위치도 없으면 늘 서울역(37.5563, 126.97)에서
+   * 시작해, 대전에서 앱을 연 사람도 서울 지도를 먼저 봤다. 위치 권한이 이미 허용돼 있으면
+   * (앱은 열 때 권한을 묻지 않고 점만 찍는다) 한 번만 내 위치로 카메라를 옮긴다.
+   * - 저장한 장소가 있으면 그쪽이 우선이다(아래 자동 맞춤이 그린다).
+   * - 마지막으로 보던 위치 복원본이 있으면 그것이 우선이다.
+   * - 사용자가 이미 지도를 움직였거나 한 번 옮겼으면 다시 건드리지 않는다.
+   */
+  const centeredOnMe = useRef(false);
+  useEffect(() => {
+    if (!mapReady || centeredOnMe.current || !here) return;
+    if (initialCamera || rememberedCamera || points.length > 0 || movedAt.current) return;
+    centeredOnMe.current = true;
+    lastFitKey.current = autoFitKey;
+    mapRef.current?.animateCameraTo({
+      latitude: here.latitude,
+      longitude: here.longitude,
+      zoom: 14,
+      duration: duration(320),
+    });
+  }, [autoFitKey, duration, here, initialCamera, mapReady, points.length, rememberedCamera]);
+
   const viewportReady = bottomInset !== 0;
   const lastSearchPin = useRef<MapSymbolTap | undefined>(undefined);
   const lastSelection = useRef<string | null>(null);
@@ -708,6 +732,8 @@ export function PlaceMap<T extends MapPinPlace>({
         locale="ko"
         ref={mapRef}
         style={styles.map}
+        // 2026-12-17 AI 테스터(민지): 한국어 화면의 지도가 접근성 트리에서 영어 `Map` 으로 읽혔다.
+        accessibilityLabel="지도"
         initialCamera={initialCamera}
         initialRegion={naverBounds(region)}
         // 밤 테마에서는 지도 자체도 야간 팔레트로 — 시트·버튼만 검고 지도만 대낮이던 문제(A-5).
@@ -922,9 +948,10 @@ const styles = StyleSheet.create({
   zoomButton: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   zoomDivider: { height: StyleSheet.hairlineWidth, marginHorizontal: 8 },
   control: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
+    // 2026-12-17 AI 테스터(현식·지은·민지·소라): 42pt 라 손가락 목표(44pt)보다 작았다.
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     // 밝은 지도 위에서 흰 원의 경계가 사라지지 않게 얇은 링을 둘러 둔다(B-6).
     borderWidth: 1,
     alignItems: 'center',
