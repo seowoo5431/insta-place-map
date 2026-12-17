@@ -16,6 +16,7 @@ import { Ionicons } from '@expo/vector-icons';
 
 import type { ApiClient } from '../api/client';
 import { toUserMessage } from '../api/client';
+import { shareUrlWithRef } from '../utils/shareRef';
 import type { Place, PlaceShare } from '../api/types';
 import { PressableScale } from '../components/PressableScale';
 import { loadClipboardWriter } from '../services/clipboardNative';
@@ -117,7 +118,7 @@ export function SharePlaceSheet({
 
   const copy = useCallback(async () => {
     if (!share) return;
-    const ok = await writeClipboard(loadClipboardWriter, share.share_url);
+    const ok = await writeClipboard(loadClipboardWriter, shareUrlWithRef(share));
     hapticLight(ok ? 'success' : 'tap');
     onToast?.(ok ? '링크를 복사했어요' : '복사하지 못했어요. 주소를 길게 눌러 복사해 주세요.', ok ? 'success' : 'error');
   }, [onToast, share]);
@@ -127,7 +128,7 @@ export function SharePlaceSheet({
     setBusy(true);
     try {
       // `url` 은 넘기지 않는다 — message 안의 주소로 카톡이 미리보기 카드를 한 장만 만든다.
-      await Share.share({ message: `${share.name}\n땅콩에서 저장한 곳이에요.\n${share.share_url}`, title: share.name });
+      await Share.share({ message: `${share.name}\n땅콩에서 저장한 곳이에요.\n${shareUrlWithRef(share)}`, title: share.name });
     } catch (err) {
       onToast?.(toUserMessage(err), 'error');
     } finally {
@@ -168,7 +169,7 @@ export function SharePlaceSheet({
         {
           title: share.name,
           subtitle: [share.region, share.category].filter(Boolean).join(' · '),
-          shareUrl: share.share_url,
+          shareUrl: shareUrlWithRef(share),
           storyUrl: share.story_url,
         },
       );
@@ -256,7 +257,7 @@ export function SharePlaceSheet({
                 </View>
               </View>
 
-              <Text selectable style={styles.url}>{share.share_url}</Text>
+              <Text selectable style={styles.url}>{shareUrlWithRef(share)}</Text>
 
               <View style={styles.primaryRow}>
                 <PressableScale accessibilityRole="button" accessibilityLabel="링크 공유하기" disabled={busy}

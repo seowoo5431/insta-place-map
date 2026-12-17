@@ -121,19 +121,26 @@ export function partyInviteText(
   party: Pick<PartySummary, 'title' | 'invite_code' | 'deep_link'> & {
     share_text?: string | null;
     share_url?: string | null;
+    share_url_ref?: string | null;
   },
 ): string {
   const served = (party.share_text ?? '').trim();
-  if (served) return served;
-  const link = partyInviteLink(party);
+  const base = (party.share_url ?? '').trim();
+  const withRef = (party.share_url_ref ?? '').trim();
+  // 서버 문구를 먼저 쓰되, ref가 붙은 주소가 있으면 그 주소로 바꾼다(D, 2026-12-18).
+  if (served) return base && withRef && base !== withRef ? served.split(base).join(withRef) : served;
+  const link = withRef || partyInviteLink(party);
   return `${party.title} 같이 고르자! 🥜\n${link}\n초대 코드 ${party.invite_code}`;
 }
 
 /** 초대 링크(카톡 미리보기가 뜨는 웹 주소 우선, 없으면 앱 딥링크). */
 export function partyInviteLink(
-  party: Pick<PartySummary, 'invite_code' | 'deep_link'> & { share_url?: string | null },
+  party: Pick<PartySummary, 'invite_code' | 'deep_link'> & {
+    share_url?: string | null;
+    share_url_ref?: string | null;
+  },
 ): string {
-  const web = (party.share_url ?? '').trim();
+  const web = (party.share_url_ref ?? '').trim() || (party.share_url ?? '').trim();
   if (web) return web;
   const deep = (party.deep_link ?? '').trim();
   return deep || `pinmap://party/${party.invite_code}`;

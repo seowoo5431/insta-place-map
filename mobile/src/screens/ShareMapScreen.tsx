@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
 import type { ApiClient } from '../api/client';
+import { shareUrlWithRef } from '../utils/shareRef';
 import { toUserMessage } from '../api/client';
 import type { MetaResponse, Place, SharedCollection, SharedCollectionSummary } from '../api/types';
 import { confirmAction } from '../utils/confirmAction';
@@ -122,7 +123,7 @@ export function ShareMapScreen({ api, meta, onClose, onOpenCollection, onChanged
     try {
       // `url` 은 넘기지 않는다 — message 안의 주소로 카톡이 미리보기 카드를 한 장만 만든다.
       await Share.share({
-        message: `${collection.title} · ${collection.place_count}곳\n${collection.share_url}\n\n땅콩에서 통째로 내 지도에 담을 수 있어요 🥜`,
+        message: `${collection.title} · ${collection.place_count}곳\n${shareUrlWithRef(collection)}\n\n땅콩에서 통째로 내 지도에 담을 수 있어요 🥜`,
         title: collection.title,
       });
     } catch (err) {
@@ -309,7 +310,7 @@ export function ShareMapScreen({ api, meta, onClose, onOpenCollection, onChanged
               <Text style={styles.resultTitle}>{result.title}</Text>
             </View>
             <Text selectable style={styles.resultUrl}>
-              {result.share_url}
+              {shareUrlWithRef(result)}
             </Text>
             <Text style={styles.resultHint}>
               {result.place_count}곳이 담겼어요. 카카오톡·문자에 붙이면 미리보기가 뜨고, 받은 사람은 한 번에

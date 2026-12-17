@@ -27,6 +27,7 @@ import type {
   FolderJoinResponse,
   MultiExtractResponse,
   FeedbackPayload,
+  FirstOpenAttributionResponse,
   FeedbackResponse,
   FolderCreatePayload,
   FolderUpdatePayload,
@@ -519,6 +520,14 @@ export interface ApiClient {
   getAiQuota(options?: RequestOptions): Promise<AiQuotaResponse>;
   /** 보상형 광고를 본 뒤 오늘 AI 분석 +5회를 받는다. */
   claimRewardedQuota(options?: RequestOptions): Promise<RewardedQuotaResponse>;
+  /**
+   * 앱 첫 실행 어트리뷰션(D, 2026-12-18). 공유 링크의 `ref`를 한 번 보낸다.
+   * 서버에는 (ref, 플랫폼, 날짜)별 횟수만 쌓이고 계정·기기 id는 저장되지 않는다.
+   */
+  reportFirstOpen(
+    input: { ref: string; platform: 'ios' | 'android' | 'web' },
+    options?: RequestOptions,
+  ): Promise<FirstOpenAttributionResponse>;
 }
 
 export function createApiClient(options: ApiClientOptions): ApiClient {
@@ -1317,6 +1326,9 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       request<AppAccountTokenResponse>('/api/billing/app-account-token', { signal: opts?.signal }),
     claimRewardedQuota: (opts) =>
       request<RewardedQuotaResponse>('/api/billing/rewarded-quota', { method: 'POST', signal: opts?.signal }),
+    reportFirstOpen: (input, opts) => request<FirstOpenAttributionResponse>('/api/attribution/first-open', {
+      method: 'POST', body: input, signal: opts?.signal,
+    }),
   };
 }
 

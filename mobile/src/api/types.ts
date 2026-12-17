@@ -934,8 +934,13 @@ export interface SharedCollection {
   url: string;
   /** 카카오톡·문자로 보낼 절대 주소. */
   share_url: string;
+  /** 공유 링크에 ref id를 붙인 주소(서버가 준다). 옛 서버면 없다. */
+  share_url_ref?: string;
+  ref?: string;
   /** 앱 딥링크(`pinmap://m/{slug}`). */
   deep_link: string;
+  /** 딥링크에 `?ref=`를 붙인 값(서버가 준다). 옛 서버면 없다. */
+  deep_link_ref?: string;
   /** 이 지도를 만든 사람을 따라가는 중인지(#25). */
   following?: boolean;
   /** 내가 만든 지도인지. */
@@ -1311,6 +1316,9 @@ export interface PartySummary {
   deep_link: string;
   /** 카톡 미리보기가 뜨는 웹 초대 페이지(서버가 host 기준으로 만든다). */
   share_url?: string | null;
+  /** 초대 링크에 ref id를 붙인 주소(서버가 준다). */
+  share_url_ref?: string | null;
+  ref?: string | null;
   /** 카톡·문자에 그대로 붙이는 초대 문구(웹 주소 포함). */
   share_text: string;
   /** 추억: 후보 장소에 붙은 사진(새 업로드 없이 기존 사진 재사용). */
@@ -1441,6 +1449,14 @@ export interface ReferralApplyResponse extends ReferralSummary {
   user: AuthUser;
 }
 
+/** 앱 첫 실행 어트리뷰션 — 공유 링크 ref를 한 번 보낸 결과(횟수만 센다). */
+export interface FirstOpenAttributionResponse {
+  recorded: boolean;
+  kind: 'app_open';
+  ref: string;
+  count: number;
+}
+
 /** 로그인 응답에 함께 오는 초대 처리 결과(실패해도 로그인은 성공). */
 export interface LoginReferralResult {
   applied: boolean;
@@ -1486,6 +1502,8 @@ export interface MapFolder<Item = Place> {
   updated_at: string;
   share_code: string | null;
   share_url: string | null;
+  /** 공유 링크에 ref id를 붙인 주소(서버가 준다). 옛 서버면 없다. */
+  share_url_ref?: string | null;
   deep_link: string | null;
   /** 'owner' 내가 만든 폴더 · 'editor' 초대받아 함께 편집하는 폴더. */
   role?: FolderRole;
@@ -1540,6 +1558,9 @@ export interface FolderJoinResponse extends SharedFolder {
 export interface FolderShare {
   share_code: string;
   share_url: string;
+  /** 공유 링크에 ref id를 붙인 주소(서버가 준다). 옛 서버면 없다. */
+  share_url_ref?: string | null;
+  ref?: string | null;
   deep_link: string;
   share_text: string;
   /** 같은 링크로 친구·연인이 함께 담는다는 안내. */
@@ -1599,7 +1620,13 @@ export interface PlaceShare {
   slug: string;
   url: string;
   share_url: string;
+  /** 공유 링크에 실을 ref id를 붙인 주소(서버가 준다). 옛 서버면 없다. */
+  share_url_ref?: string;
+  /** 이 공유물의 ref id(`p-<slug>` 등). */
+  ref?: string;
   deep_link: string;
+  /** 딥링크에 `?ref=`를 붙인 값(서버가 준다). 옛 서버면 없다. */
+  deep_link_ref?: string;
   /** 카카오톡 미리보기 카드(1200×630). */
   card_url: string;
   /** 인스타 스토리 카드(1080×1920, #21). */

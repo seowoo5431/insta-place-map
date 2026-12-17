@@ -90,6 +90,7 @@ import { restoreSession } from './src/services/session';
 import { createPendingOAuthStore } from './src/services/pendingOAuth';
 import { parseAuthRedirect } from './src/services/oauthRedirect';
 import { hasSeenOnboarding, markOnboardingSeen } from './src/services/onboarding';
+import { platformForAttribution, rememberAttributionRef, reportFirstOpen } from './src/services/attribution';
 import { getViewerKey } from './src/services/viewerKey';
 import { hasUnreadAnalysisResult } from './src/services/analysisQueue';
 import { preventNativeSplashAutoHide } from './src/services/splashScreen';
@@ -133,6 +134,18 @@ function Root() {
   // 앱을 껐다 켜도 첫 핀부터 사진·메뉴가 네트워크 응답 전에 바로 뜬다.
   useEffect(() => {
     void hydrateVenueInfo();
+  }, []);
+  // 첫 실행 어트리뷰션(D, 2026-12-18): 공유 링크의 ref(또는 기본 ref)를 설치당 한 번 서버에 알린다.
+  // 서버에는 (ref, 플랫폼, 날짜) 횟수만 쌓이고 계정·기기 id는 남지 않는다.
+  useEffect(() => {
+    void (async () => {
+      try {
+        await rememberAttributionRef(await Linking.getInitialURL());
+      } catch {
+        // 초기 링크를 못 읽어도 기본 ref로 보고한다.
+      }
+      await reportFirstOpen(api, { platform: platformForAttribution(Platform.OS) });
+    })();
   }, []);
   useEffect(() => {
     if (!isAnonymous) return;
@@ -981,6 +994,8 @@ function Root() {
   useEffect(() => {
     let active = true;
     const open = (url: string | null) => {
+      // 공유 링크로 들어오면 그 ref를 기억해 둔다(첫 실행 보고가 늦어도 잃지 않게).
+      void rememberAttributionRef(url);
       if (!active || handleFolderLink(url)) return;
       // 홈 위젯의 `pinmap://add`(+예전 capture): 담기 시트를 연다.
       // (위젯 타깃을 켜면 이 링크로 들어오는데, 단순화 때 처리를 지워 눌러도 홈만 열렸다.)

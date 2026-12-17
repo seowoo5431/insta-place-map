@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
 import { toUserMessage, type ApiClient } from '../api/client';
+import { textWithShareRef } from '../utils/shareRef';
 import type { FolderColor, MapFolder, MapFolderItem, Place } from '../api/types';
 import { Button } from '../components/Button';
 import { Field } from '../components/Field';
@@ -186,12 +187,13 @@ export function FoldersScreen({ api, onClose, onSelectPlace, onOpenSharedFolder,
     void perform(async () => {
       const result = await api.shareFolder(folder.id);
       setFolders((items) => items.map((item) => item.id === folder.id
-        ? { ...item, share_code: result.share_code, share_url: result.share_url, deep_link: result.deep_link }
+        ? { ...item, share_code: result.share_code, share_url: result.share_url_ref || result.share_url, share_url_ref: result.share_url_ref || null, deep_link: result.deep_link }
         : item));
-      const copied = await writeClipboard(loadClipboardWriter, result.join_text ?? result.share_text);
+      const message = textWithShareRef(result.join_text ?? result.share_text, result);
+      const copied = await writeClipboard(loadClipboardWriter, message);
       hapticLight('success');
       if (copied) setNotice('공유 링크를 복사했어요. 받은 친구는 같은 폴더에 함께 담을 수 있어요.');
-      await Share.share({ message: result.join_text ?? result.share_text });
+      await Share.share({ message });
     });
   }
 
