@@ -1534,6 +1534,49 @@ curl "http://127.0.0.1:8000/api/places/nearby?lat=37.5445&lng=127.0557&radius_m=
 `code`+`redirect_uri`·`access_token`)을 함께 보내면 **한 호출로** user 생성·토큰 발급·혜택·파티 참여가 끝난다.
 닉네임·약관 화면을 따로 두지 않기 위한 문이다(응답은 14.6과 같고 `referral`·`party`가 붙는다).
 
+## 15-11. 공유·초대 웹 관심 클릭·ref 계측 (D-1, 2026-12-18)
+
+앱이 출시되기 전에는 공유 링크를 받은 사람이 누를 것이 '앱에서 열기'뿐이었다. 그래서 공유·초대 웹
+(`/m`·`/p`·`/f`·`/party`)에 **`🥜 출시 알림 신청`** 버튼을 두고 클릭만 센다. 이메일·전화번호·기기 id를
+받지 않으므로 개인정보 처리방침의 수집 항목이 늘지 않는다.
+
+- `PINMAP_APP_STORE_URL`(예: `https://apps.apple.com/kr/app/id6842753859`)을 넣으면 같은 버튼이
+  **설치 링크**(`install_click`)로 바뀐다. 출시 당일 환경변수만 채우면 된다.
+- ref id는 공유물을 가리키는 짧은 문자열이다: `m-<slug>`·`p-<slug>`·`f-<code>`·`party-<code>`.
+  링크(`?ref=`)와 딥링크(`pinmap://m/<slug>?ref=m-<slug>`)에 실려 다니고, API 응답의 새 필드
+  `ref`·`share_url_ref`·`deep_link_ref`로도 나간다(기존 `share_url`·`deep_link`는 그대로).
+- 상단에는 `땅콩 · 저장한 곳을 같이 가는 계획으로`를 고정한다(D-7).
+
+### `POST /api/share/interest`
+
+```json
+{ "kind": "interest", "target": "m:ab12cd34", "ref": "m-ab12cd34" }
+```
+
+```json
+{ "recorded": true, "kind": "interest", "target": "m:ab12cd34", "ref": "m-ab12cd34", "count": 3 }
+```
+
+로그인 없이 부를 수 있다(IP당 분당 60회). `kind`는 `interest`\|`install_click`이고, `target`은
+`m:`\|`p:`\|`f:`\|`party:` + 키다(형식이 틀리면 `web`으로 센다). `count`는 그 날·그 공유물의 누적 수다.
+
+### `POST /api/attribution/first-open`
+
+```json
+{ "ref": "m-ab12cd34", "platform": "ios" }
+```
+
+앱 첫 실행 어트리뷰션(다음 빌드에서 앱이 부를 자리). 지금은 서버 뼈대만 있고 `app_open`은 0으로 남는다.
+기기 id·계정을 받지 않고 `ref`·플랫폼만 센다. `ref` 형식이 틀리면 `400 invalid_ref`.
+
+### `GET /api/share/interest/summary?days=7`
+
+```json
+{ "summary": { "since": "2026-12-12", "days": 7, "totals": { "interest": 12 }, "by_channel": { "web": 12 } }, "app_store_url": null }
+```
+
+최근 1~90일 합계만 준다(공유물·방문자 단위 목록은 주지 않는다). 로그인 없이 볼 수 있다.
+
 ## 16. 저장소 전환 (SQLite ↔ PostgreSQL)
 
 | 환경변수 | 기본 | 설명 |

@@ -323,3 +323,16 @@ CREATE TABLE IF NOT EXISTS feedback (
     created_at  TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_feedback_created ON feedback(created_at DESC);
+
+-- 공유·초대 웹의 관심 클릭(D-1, 2026-12-18). 개인정보 없이 (종류, 공유물, ref, 채널, 날짜)별 횟수만 센다.
+CREATE TABLE IF NOT EXISTS share_interest_events (
+    kind       TEXT NOT NULL,
+    target     TEXT NOT NULL DEFAULT '',
+    ref        TEXT NOT NULL DEFAULT '',
+    channel    TEXT NOT NULL DEFAULT 'web',
+    day        TEXT NOT NULL,
+    count      INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (kind, target, ref, channel, day)
+);
+CREATE INDEX IF NOT EXISTS idx_share_interest_day ON share_interest_events(day, kind);

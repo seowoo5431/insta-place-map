@@ -34,6 +34,7 @@ from .models import (
     PARTY_THEMES,
     AdFreeVerifyRequest,
     AppleLoginRequest,
+    AppOpenEventRequest,
     BatchCreateRequest,
     CaptureExtractRequest,
     CourseRecommendRequest,
@@ -73,6 +74,7 @@ from .models import (
     RoutePlanRequest,
     SharedCollectionCreate,
     ShareExtensionRegistration,
+    ShareInterestEventRequest,
     runnable_input,
 )
 from .services import (
@@ -104,6 +106,7 @@ from .services import (
     recommender,
     route_planner,
     share_cards,
+    share_interest,
     tour_api,
     url_safety,
     venue_hours,
@@ -3493,6 +3496,50 @@ def record_place_outbound(
     return {"recorded": True, "type": payload.type, "count": count}
 
 
+# --------------------------------------------------------------------------- #
+# 공유·초대 웹 관심 클릭 (D-1, 2026-12-18): 이메일을 받지 않고 클릭만 센다
+# --------------------------------------------------------------------------- #
+@app.post("/api/share/interest", tags=["growth"])
+def record_share_interest(payload: ShareInterestEventRequest) -> dict[str, Any]:
+    """공유·초대 웹의 '출시 알림 신청'·설치 클릭을 익명으로 센다.
+
+    - 받는 것은 `kind`·`target`·`ref`뿐이다. 이메일·전화번호·기기 id를 받지 않으므로
+      개인정보 처리방침의 수집 항목이 늘지 않는다.
+    - 로그인 없이 부를 수 있다(공유 링크를 받은 사람). IP별 분당 한도만 둔다.
+    - 응답의 `count`는 그 날·그 공유물의 누적 클릭 수다(누가 눌렀는지는 저장하지 않는다).
+    """
+    _rate_limit("share_interest", default_limit=60)
+    target = share_interest.normalize_target(payload.target)
+    ref = share_interest.normalize_ref(payload.ref) or share_interest.ref_for(target)
+    count = db.record_share_interest(payload.kind, target, ref, channel="web")
+    return {"recorded": True, "kind": payload.kind, "target": target, "ref": ref, "count": count}
+
+
+@app.post("/api/attribution/first-open", tags=["growth"])
+def record_app_first_open(payload: AppOpenEventRequest) -> dict[str, Any]:
+    """앱 첫 실행 때 공유 링크의 `ref`를 한 번 보낸다(다음 빌드에서 앱이 부를 자리).
+
+    오늘은 **서버 뼈대만** 둔다 — 앱이 아직 부르지 않아 `app_open`은 0으로 남는다.
+    기기 id·계정을 받지 않고 `ref`·플랫폼만 세므로 웹 유입과 같은 카운터에 쌓인다.
+    """
+    _rate_limit("share_interest", default_limit=60)
+    ref = share_interest.normalize_ref(payload.ref)
+    if not ref:
+        raise api_error(400, "invalid_ref", "ref 형식이 맞지 않아요.")
+    count = db.record_share_interest("app_open", "app", ref, channel=payload.platform)
+    return {"recorded": True, "kind": "app_open", "ref": ref, "count": count}
+
+
+@app.get("/api/share/interest/summary", tags=["growth"])
+def share_interest_summary(days: int = 7) -> dict[str, Any]:
+    """최근 `days`일 관심 클릭 합계(1~90일). 공유물·방문자 단위 값은 돌려주지 않는다."""
+    window = max(1, min(90, days))
+    return {
+        "summary": db.share_interest_totals(window),
+        "app_store_url": share_interest.app_store_url() or None,
+    }
+
+
 @app.get("/api/billing/quota", tags=["monetization"])
 def get_ai_quota(ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, Any]:
     """오늘의 AI 분석 한도 상태(무료 횟수·남은 횟수·리셋 시각·광고 보상 횟수).
@@ -3710,11 +3757,16 @@ def shared_place_view(
 def _share_links(collection: dict[str, Any], base_url: str) -> dict[str, Any]:
     """공유 코드 + 상대/절대 주소. 응답 어디에도 소유자 식별자는 넣지 않는다."""
     slug = collection["slug"]
+    ref = share_interest.ref_for(share_interest.target_for("m", str(slug)))
     return {
         "slug": slug,
         "url": f"/m/{slug}",
         "share_url": share_page.share_url(base_url, slug),
+        # 다음 빌드용(추가 필드): 공유 링크에 붙일 ref id. 지금 `share_url`은 그대로 둔다.
+        "share_url_ref": share_interest.with_ref(share_page.share_url(base_url, slug), ref),
+        "ref": ref,
         "deep_link": f"pinmap://m/{slug}",
+        "deep_link_ref": f"pinmap://m/{slug}{share_interest.query_ref(ref)}",
     }
 
 
@@ -3929,11 +3981,16 @@ def _place_share_view(share: dict[str, Any], base_url: str) -> dict[str, Any]:
     """공유 장소 하나. 계정 id·다른 장소·방문 기록(허용 전)은 나가지 않는다."""
     slug = str(share["slug"])
     photos = db.photos_for_places([share["place_id"]]).get(share["place_id"], []) if share.get("place_id") else []
+    ref = share_interest.ref_for(share_interest.target_for("p", slug))
     return {
         "slug": slug,
         "url": f"/p/{slug}",
         "share_url": share_page.place_url(base_url, slug),
+        # 다음 빌드용(추가 필드): 공유 링크에 붙일 ref id. 지금 `share_url`은 그대로 둔다.
+        "share_url_ref": share_interest.with_ref(share_page.place_url(base_url, slug), ref),
+        "ref": ref,
         "deep_link": f"pinmap://p/{slug}",
+        "deep_link_ref": f"pinmap://p/{slug}{share_interest.query_ref(ref)}",
         "card_url": share_page.place_card_url(base_url, slug),
         "story_url": share_page.place_story_url(base_url, slug),
         "name": share["name"],
@@ -4101,10 +4158,11 @@ def _share_page_photo_url(share: dict[str, Any], base_url: str, user_photo_id: s
 
 
 @app.get("/p/{slug}", include_in_schema=False, response_class=HTMLResponse)
-def shared_place_page(slug: str, request: Request):
+def shared_place_page(slug: str, request: Request, ref: str | None = None):
     """장소 1곳 공유 웹 페이지. 카톡·인스타 미리보기에 그 장소 카드가 뜬다.
 
     2026-12-17: 앱이 없는 친구도 판단할 수 있게 사진·카테고리·주소·지도 버튼을 흰 카드로 정리했다.
+    2026-12-18: 상단에 이름+한 줄 가치를 고정하고, 출시 전에는 '출시 알림 신청' 클릭만 센다(D-1·D-7).
     """
     share = db.get_place_share(slug)
     if share is None:
@@ -4117,6 +4175,7 @@ def shared_place_page(slug: str, request: Request):
             share,
             base_url=base_url,
             photo_url=_share_page_photo_url(share, base_url, photos[0]["id"] if photos else None),
+            ref=ref or "",
         )
     )
 
@@ -4255,9 +4314,13 @@ def _require_folder(folder: dict[str, Any] | None) -> dict[str, Any]:
 
 def _folder_links(folder: dict[str, Any], request: Request) -> dict[str, Any]:
     code = folder["share_code"]
+    ref = share_interest.ref_for(share_interest.target_for("f", str(code))) if code else ""
+    base = str(request.base_url).rstrip('/')
     return {
         "share_code": code,
-        "share_url": f"{str(request.base_url).rstrip('/')}/f/{code}" if code else None,
+        "share_url": f"{base}/f/{code}" if code else None,
+        "share_url_ref": share_interest.with_ref(f"{base}/f/{code}", ref) if code else None,
+        "ref": ref or None,
         "deep_link": f"pinmap://f/{code}" if code else None,
     }
 
@@ -4602,12 +4665,16 @@ def import_shared_folder(
 
 
 @app.get("/f/{code}", response_class=HTMLResponse, include_in_schema=False)
-def folder_landing(code: str, request: Request) -> HTMLResponse:
+def folder_landing(code: str, request: Request, ref: str | None = None) -> HTMLResponse:
     folder = db.get_collection_by_share_code(code)
     base_url = str(request.base_url)
     if folder is None:
         return HTMLResponse(share_page.render_missing_page(base_url), status_code=404)
-    return HTMLResponse(folder_page.render_folder_page(folder, _shared_folder_items(folder["id"]), base_url))
+    return HTMLResponse(
+        folder_page.render_folder_page(
+            folder, _shared_folder_items(folder["id"]), base_url, ref=ref or ""
+        )
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -4818,6 +4885,9 @@ def _party_summary(
     }
     if base:
         summary["share_url"] = f"{base}/party/{party['invite_code']}"
+        party_ref = share_interest.ref_for(share_interest.target_for("party", str(party["invite_code"])))
+        summary["ref"] = party_ref
+        summary["share_url_ref"] = share_interest.with_ref(summary["share_url"], party_ref)
     return summary
 
 
@@ -5328,7 +5398,7 @@ def share(url: str | None = None, text: str | None = None, title: str | None = N
 
 
 @app.get("/m/{slug}", include_in_schema=False, response_class=HTMLResponse)
-def shared_map_page(slug: str, request: Request):
+def shared_map_page(slug: str, request: Request, ref: str | None = None):
     """카카오톡·인스타 미리보기용 공유 페이지. 서버가 OG 메타 태그를 채워 내려준다."""
     collection = db.get_shared_collection(slug)
     if collection is None:
@@ -5345,12 +5415,13 @@ def shared_map_page(slug: str, request: Request):
         include_notes=collection["include_notes"],
         # 코스마다 다른 미리보기 카드(#22). 그리지 못하면 정적 카드로 물러선다.
         image_url=share_page.collection_card_url(base_url, slug),
+        ref=ref or "",
     )
     return HTMLResponse(html_body)
 
 
 @app.get("/party/{code}", include_in_schema=False, response_class=HTMLResponse)
-def party_invite_page(code: str, request: Request):
+def party_invite_page(code: str, request: Request, ref: str | None = None):
     """파티 초대 웹 페이지. 카톡 미리보기에 파티 이름·초대 코드가 뜨고, 앱 딥링크로 이어진다."""
     party = db.get_party_by_code(code)
     if party is None:
@@ -5361,7 +5432,9 @@ def party_invite_page(code: str, request: Request):
             status_code=404,
         )
     items = db.party_items(party["id"])
-    return HTMLResponse(invite_page.render_party_page(party, items, str(request.base_url)))
+    return HTMLResponse(
+        invite_page.render_party_page(party, items, str(request.base_url), ref=ref or "")
+    )
 
 
 @app.get("/join", include_in_schema=False, response_class=HTMLResponse)

@@ -209,7 +209,7 @@ def test_share_page_has_open_graph_meta(client, login, bearer):
     assert 'property="og:type" content="website"' in html
     # 페이지 안에 "통째로 담기" 버튼과 앱 딥링크가 있다.
     assert "통째로 내 지도에 담기" in html
-    assert f'href="pinmap://m/{body["slug"]}"' in html
+    assert f'href="pinmap://m/{body["slug"]}?ref=m-{body["slug"]}"' in html  # D-1: 딥링크에 ref id
     # 셰어의 계정 정보는 페이지 어디에도 없다.
     assert "owner_id" not in html and "us_" not in html
 
