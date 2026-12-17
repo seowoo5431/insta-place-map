@@ -8,7 +8,7 @@ import { useMotionSettings } from '../hooks/useMotionSettings';
 import { layout, radius, spacing, touchSize, typography } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
-import { GUIDE_STEPS, guideShareHint, type GuideStepKey } from '../utils/guide';
+import { GUIDE_INTRO, GUIDE_STEPS, guideShareHint, type GuideStepKey } from '../utils/guide';
 import { Button } from './Button';
 import { FadeView } from './FadeView';
 import { PressableScale } from './PressableScale';
@@ -178,7 +178,12 @@ export function OnboardingGuide({ visible, onClose, onTryLink, onExit }: Onboard
       accessibilityViewIsModal
     >
       <View style={styles.top}>
-        <Text accessibilityRole="header" style={styles.brand}>사용 방법</Text>
+        {/* 2026-12-18 구름이 4차 E 확정 문구(안 1). 예전 머리말 `사용 방법` 은 위 micro 라벨로 남긴다. */}
+        <View style={styles.topCopy}>
+          <Text style={styles.kicker}>사용 방법</Text>
+          <Text accessibilityRole="header" lineBreakStrategyIOS="hangul-word" style={styles.brand}>{GUIDE_INTRO.headline}</Text>
+          <Text lineBreakStrategyIOS="hangul-word" style={styles.intro}>{GUIDE_INTRO.body}</Text>
+        </View>
         <PressableScale accessibilityRole="button" accessibilityLabel="사용 방법 닫기" onPress={() => closeWith('close')} style={styles.close}>
           <Ionicons name="close" size={22} color={colors.ink} />
         </PressableScale>
@@ -250,9 +255,13 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   overlay: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 60, elevation: 60 },
   top: {
     width: '100%', maxWidth: layout.contentMaxWidth, alignSelf: 'center', paddingHorizontal: spacing.screen,
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 54,
+    flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', minHeight: 54,
+    paddingTop: spacing.sm, gap: spacing.sm,
   },
-  brand: { ...typography.heading, color: colors.ink },
+  topCopy: { flex: 1, minWidth: 0, gap: 2 },
+  kicker: { ...typography.micro, color: colors.inkFaint, fontWeight: '700', letterSpacing: 0.4 },
+  brand: { ...typography.title, color: colors.ink },
+  intro: { ...typography.small, color: colors.inkSoft }, 
   close: { minHeight: touchSize, minWidth: touchSize, alignItems: 'flex-end', justifyContent: 'center' },
   pager: { flex: 1 },
   pagerContent: { alignItems: 'stretch' },

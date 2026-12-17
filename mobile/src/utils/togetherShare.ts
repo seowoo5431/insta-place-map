@@ -10,8 +10,14 @@
  * `services/togetherShare` 가 맡는다.
  */
 
-/** 공유 문구의 첫 줄. */
-export const TOGETHER_SHARE_HEAD = '여기 같이 가자! 🥜';
+/**
+ * 공유 문구의 첫 줄.
+ *
+ * 2026-12-18 구름이(이곤듀) 4차 결정 E: 공유 카드는 **안 2** 문구로 확정 — `이번 주말, 여기 어때?`.
+ * 예전 `여기 같이 가자! 🥜` 대신 쓴다. 서버가 만드는 공유 웹 상단 문구(SITE_VALUE_LINE)는
+ * 구름이 2차 결정값이라 그대로 둔다.
+ */
+export const TOGETHER_SHARE_HEAD = '이번 주말, 여기 어때?';
 
 export interface TogetherSharePlace {
   id: string;
@@ -38,7 +44,7 @@ export interface TogetherSharePayload {
 }
 
 /**
- * `"여기 같이 가자! 🥜"` / `"{이름} · {동네}"` / `"{공유 링크}"` 세 줄.
+ * `"이번 주말, 여기 어때?"` / `"{이름} · {동네}"` / `"{공유 링크}"` 세 줄.
  * 동네(지역)가 없으면 이름만, 이름도 없으면 서버가 준 이름을 쓴다.
  */
 export function togetherShareMessage(
