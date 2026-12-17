@@ -493,6 +493,14 @@ _BUILDING_TAIL = (
     "월드", "시티", "파크", "랜드", "마트", "스토어", "타운", "역사", "아파트", "캠퍼스",
     "터미널", "호텔", "프리미엄", "직영",
 )
+# 브랜드 뒤에 업종 낱말을 붙여 적은 이름(`BBQ` ↔ `BBQ치킨`). 같은 도로명 주소에서만 쓴다.
+_BRAND_TAIL_WORDS = frozenset({
+    "치킨", "커피", "카페", "피자", "버거", "분식", "호프", "주점", "술집", "국밥", "식당",
+    "한식", "중식", "일식", "양식", "제과", "베이커리", "디저트", "떡집", "마라탕", "곱창",
+    "삼겹살", "고기", "반점", "돈까스", "냉면", "칼국수", "쌀국수", "김밥", "토스트", "샌드위치",
+})
+# 저장할 때 흔히 쓰는 일반 지점 표기. 네이버는 여기에 동네 이름을 덧붙인다(`본점` ↔ `연남본점`).
+_GENERIC_BRANCHES = frozenset({"본점", "지점", "분점", "직영점", "직영", "전문점", "호점"})
 _AREA_TAIL_WORDS: tuple[str, ...] | None = None
 
 
@@ -689,6 +697,15 @@ def _name_score(saved: str, candidate: str) -> int:
     # 글자 짜임새가 완전히 같아야 하므로 짧은 이름에는 쓰지 않는다.
     if len(a) >= 5 and sorted(a) == sorted(b):
         return 2
+    # 아래 두 판정은 **같은 도로명 주소의 후보**에만 쓰인다(find_place_id 가 주소를 먼저 맞춘다).
+    # 그래서 이름 한 낱말 차이를 조금 넓게 받아도 다른 가게가 붙지 않는다.
+    #
+    # 1) 브랜드 뒤에 업종 낱말을 붙인 이름(`BBQ 패밀리타운점` ↔ `BBQ치킨 패밀리타운점`).
+    # 2) 저장 쪽이 일반 지점 표기일 때 네이버가 동네를 덧붙인 이름(`삼국정 본점` ↔ `삼국정 연남본점`).
+    if _same_brand_with_extra_word(saved, candidate):
+        return 3
+    if _same_core_with_named_branch(saved, candidate):
+        return 3
     return 0
 
 
@@ -797,6 +814,55 @@ def _branch_parts(name: str) -> tuple[str, int | None]:
         number = int(match[1])
         text = text[: match.start()]
     return (_BRANCH_TAIL.sub("", text) or text), number
+
+
+def _raw_name_parts(name: str) -> tuple[list[str], list[str]]:
+    """상호를 (핵심 낱말들, 지점 표기 낱말들)로 나눈다. 지점 표기는 `점`으로 끝나는 낱말이다."""
+    words = [word for word in unicodedata.normalize("NFKC", name or "").split() if word]
+    branches = [_compact(word) for word in words if _compact(word).endswith("점") and len(_compact(word)) <= 12]
+    cores = [_compact(word) for word in words if _compact(word) not in set(branches)]
+    return cores, branches
+
+
+def _same_brand_with_extra_word(saved: str, candidate: str) -> bool:
+    """지점 표기는 같고 브랜드 낱말 하나에만 업종 말이 붙은 이름인가.
+
+    `BBQ 패밀리타운점` ↔ `BBQ치킨 패밀리타운점`. 지점 이름이 다르면(`…패밀리타운점` ↔ `…강남점`)
+    이 규칙을 쓰지 않는다 — 다른 지점일 수 있다.
+    """
+    cores_a, branches_a = _raw_name_parts(saved)
+    cores_b, branches_b = _raw_name_parts(candidate)
+    if not cores_a or not cores_b or branches_a != branches_b:
+        return False
+    if len(cores_a) != len(cores_b):
+        return False
+    differs = [(x, y) for x, y in zip(cores_a, cores_b) if x != y]
+    if len(differs) != 1:
+        return False
+    first, second = differs[0]
+    short, long = (first, second) if len(first) < len(second) else (second, first)
+    if len(short) < 2 or not long.startswith(short):
+        return False
+    return long[len(short):] in _BRAND_TAIL_WORDS
+
+
+def _same_core_with_named_branch(saved: str, candidate: str) -> bool:
+    """핵심 낱말은 같고, 저장한 지점 표기를 네이버가 동네 이름으로 늘여 쓴 이름인가.
+
+    `삼국정 본점` ↔ `삼국정 연남본점`. 저장한 지점 표기가 일반 표기(본점·지점…)이고 후보 지점이
+    그 표기로 끝날 때만 받아 준다(`본점` ↔ `2호점`처럼 번호가 다르면 붙이지 않는다).
+    """
+    cores_a, branches_a = _raw_name_parts(saved)
+    cores_b, branches_b = _raw_name_parts(candidate)
+    if not cores_a or cores_a != cores_b:
+        return False
+    if len(branches_a) > 1 or len(branches_b) > 1:
+        return False
+    branch_a = branches_a[0] if branches_a else None
+    branch_b = branches_b[0] if branches_b else None
+    if branch_a is None or branch_b is None or branch_a == branch_b or branch_a not in _GENERIC_BRANCHES:
+        return False
+    return branch_b.endswith(branch_a) and len(branch_b) > len(branch_a)
 
 
 def _is_building_extra(extra: str) -> bool:
