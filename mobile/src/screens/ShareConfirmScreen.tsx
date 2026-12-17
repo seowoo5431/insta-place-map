@@ -65,6 +65,15 @@ import {
 } from '../utils/duplicatePlace';
 import { attachNotice, decideSave, readCoordinate, undoNotice } from '../utils/saveFlow';
 import { displayReviewFields, fieldEvidence, reviewSummary, type EvidenceState } from '../utils/evidence';
+import {
+  MENU_PLACEHOLDER,
+  categoryDetailText,
+  editedReviewFields,
+  keepsCategoryDetail,
+  menuFieldHint,
+  searchNoticeText,
+  type SearchNotice,
+} from '../utils/copyConsistency20261218';
 import { planFeedback } from '../utils/feedback';
 import { SAVE_LABELS } from '../utils/savePath';
 import { reviewNoteFrom, savePlaceReviewNote } from '../services/placeReviewNotes';
@@ -195,7 +204,9 @@ export function ShareConfirmScreen({
   const [searchQuery, setSearchQuery] = useState('');
   const [searching, setSearching] = useState(false);
   const [searchItems, setSearchItems] = useState<PlaceSearchItem[] | null>(null);
-  const [searchMessage, setSearchMessage] = useState<string | null>(null);
+  // 7차 A: 검색 안내는 "앱이 스스로 돌린 검색"인지 함께 기억해야 한다. 초안 기준으로 자동 검색한
+  // "후보를 찾지 못했어요"가 주소·좌표가 확정된 뒤에도 남아 '확인됨'을 스스로 부정했다.
+  const [searchNotice, setSearchNotice] = useState<SearchNotice | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [editReview, setEditReview] = useState(false);
   const [existingPlaces, setExistingPlaces] = useState<Place[] | null>(null);
@@ -292,7 +303,7 @@ export function ShareConfirmScreen({
       ? recoverySearchQuery(state.extract)
       : [name === '이름 미확인' ? null : name, region].filter(Boolean).join(' '));
     setSearchItems(null);
-    setSearchMessage(null);
+    setSearchNotice(null);
     setSavedPlace(state.savedPlace ?? null);
     setSavedFolders(null);
     setSavedFolderName(null);
@@ -342,8 +353,13 @@ export function ShareConfirmScreen({
     return () => clearInterval(timer);
   }, [state.extractingSince, state.stage]);
 
+  const coords = readCoordinate(values.latText, values.lngText);
   // 6차 A: 메뉴를 못 읽은 것은 확인 배지에서 빼고, 메뉴 칸의 조용한 문구로만 알린다.
-  const review = useMemo(() => new Set(displayReviewFields(state.extract?.needs_review)), [state.extract]);
+  // 7차 A(전수): 사용자가 직접 고친 칸은 서버가 "확인 필요"라고 했어도 배지에서 뺀다.
+  const review = useMemo(
+    () => new Set(displayReviewFields(editedReviewFields(state.extract?.needs_review, baseline, values, coords.state === 'ok'))),
+    [state.extract, baseline, values, coords.state],
+  );
   const menusUnread = useMemo(
     () => (state.extract?.needs_review ?? []).includes('menus'),
     [state.extract],
@@ -354,7 +370,6 @@ export function ShareConfirmScreen({
     [isReview],
   );
   const vocab = tagVocabulary.length > 0 ? tagVocabulary : (state.extract?.draft.tags ?? []);
-  const coords = readCoordinate(values.latText, values.lngText);
   const payloadUrl = state.payload?.url ?? null;
   const platform = state.extract?.source_platform ?? state.payload?.platform ?? null;
   // 여러 곳이 적힌 글인지 먼저 가늠해 '여러 곳 담기'를 필요할 때만 보여 준다.
@@ -366,6 +381,15 @@ export function ShareConfirmScreen({
   const captionNudge = needsCaptionForExtract(state.extract) && !state.needsCaption;
   const hasRecoveryLocation = selectedOptionKey?.startsWith('search-') && values.coordAccuracy === 'exact';
   const showDraft = Boolean((state.extract && !failed) || (manualEntry && (!failed || hasRecoveryLocation)));
+  // 7차 A: 자동 검색의 "후보를 찾지 못했어요"는 주소·좌표가 확정되면 숨긴다.
+  const searchMessage = useMemo(
+    () => searchNoticeText(searchNotice, {
+      coordsOk: coords.state === 'ok',
+      address: values.address,
+      addressNeedsReview: isReview('address'),
+    }),
+    [searchNotice, coords.state, values.address, isReview],
+  );
 
   const chooseSavedFolder = async (folder?: MapFolder<MapFolderItem>) => {
     if (folderBusy || !savedPlace) return;
@@ -413,6 +437,19 @@ export function ShareConfirmScreen({
 
   const update = useCallback(<K extends keyof DraftFormValues>(key: K, value: DraftFormValues[K]) => {
     setValues((prev) => ({ ...prev, [key]: value }));
+    // 7차 A 전수 확인: 값을 고쳤는데 그 칸의 빨간 오류·검색 안내가 그대로 남아 있으면
+    // "방금 고친 값"과 "예전 상태의 문장"이 한 화면에서 어긋난다. 고친 칸의 문장만 지운다.
+    const cleared = key === 'latText' || key === 'lngText' ? ['coords'] : [String(key)];
+    setFieldErrors((prev) => {
+      if (!cleared.some((field) => field in prev)) return prev;
+      const next = { ...prev };
+      for (const field of cleared) delete next[field as keyof FieldErrors];
+      return next;
+    });
+    if (key === 'name' || key === 'region' || key === 'address' || key === 'latText' || key === 'lngText') {
+      // 검색 안내는 그때의 검색어에 대한 답이다. 이름·주소·좌표를 고치면 더 이상 그 값에 대한 답이 아니다.
+      setSearchNotice(null);
+    }
     say(null);
   }, [say]);
 
@@ -448,24 +485,24 @@ export function ShareConfirmScreen({
       const generation = ++searchGeneration.current;
       setSearching(true);
       setSearchItems(null);
-      setSearchMessage(null);
+      setSearchNotice(null);
       try {
         const data = await api.searchPlaces(query, 5);
         if (generation !== searchGeneration.current) return;
         setSearchItems(data.items);
         const first = singleLocatedCandidate(data.items);
         if (first && !failed) applyCandidate(first);
-        else if (first) setSearchMessage('주소를 확인한 뒤 검색 결과에서 장소를 골라 주세요.');
-        else if (data.items.length > 1) setSearchMessage('동명이점이 여러 곳이에요. 주소를 보고 한 곳을 골라 주세요.');
+        else if (first) setSearchNotice({ text: '주소를 확인한 뒤 검색 결과에서 장소를 골라 주세요.', auto: false });
+        else if (data.items.length > 1) setSearchNotice({ text: '동명이점이 여러 곳이에요. 주소를 보고 한 곳을 골라 주세요.', auto: false });
         else if (data.items.length === 0) {
-          setSearchMessage('후보를 찾지 못했어요. 동네 이름을 함께 넣거나 좌표를 직접 입력해 주세요.');
+          setSearchNotice({ text: '후보를 찾지 못했어요. 동네 이름을 함께 넣거나 좌표를 직접 입력해 주세요.', auto: false });
         } else {
-          setSearchMessage(data.warnings[0] ?? '좌표가 있는 후보가 없어요.');
+          setSearchNotice({ text: data.warnings[0] ?? '좌표가 있는 후보가 없어요.', auto: false });
         }
       } catch (error) {
         if (generation !== searchGeneration.current) return;
         setSearchItems(null);
-        setSearchMessage(toUserMessage(error));
+        setSearchNotice({ text: toUserMessage(error), auto: false });
       } finally {
         if (generation === searchGeneration.current) setSearching(false);
       }
@@ -473,27 +510,34 @@ export function ShareConfirmScreen({
     [api, applyCandidate, failed],
   );
 
-  const searchPlace = useCallback(async (text: string) => {
+  /**
+   * 장소 검색. `auto` 는 앱이 초안을 보고 스스로 돌린 검색이라는 뜻이다(7차 A).
+   * 자동 검색의 "후보를 찾지 못했어요"는 주소·좌표가 확정되면 화면에서 사라진다.
+   */
+  const searchPlace = useCallback(async (text: string, auto = false) => {
     const query = text.trim();
     if (!query) {
-      setSearchMessage('가게명이나 주소를 입력해 주세요.');
+      setSearchNotice({ text: '가게명이나 주소를 입력해 주세요.', auto });
       return;
     }
     const generation = ++searchGeneration.current;
     setSearching(true);
     setSearchItems(null);
     setSelectedOptionKey((key) => key?.startsWith('search-') ? null : key);
-    setSearchMessage(null);
+    setSearchNotice(null);
     try {
       const data = await api.searchPlaces(query, 5);
       if (generation !== searchGeneration.current) return;
       setSearchItems(data.items);
-      if (data.items.length === 0) setSearchMessage('후보를 찾지 못했어요. 동네 이름을 함께 넣어 보세요.');
-      else if (data.warnings.length > 0) setSearchMessage(data.warnings[0] ?? null);
+      if (data.items.length === 0) setSearchNotice({ text: '후보를 찾지 못했어요. 동네 이름을 함께 넣어 보세요.', auto });
+      else if (data.warnings.length > 0) {
+        const warning = data.warnings[0];
+        if (warning) setSearchNotice({ text: warning, auto });
+      }
     } catch (error) {
       if (generation !== searchGeneration.current) return;
       setSearchItems(null);
-      setSearchMessage(toUserMessage(error));
+      setSearchNotice({ text: toUserMessage(error), auto });
     } finally {
       if (generation === searchGeneration.current) setSearching(false);
     }
@@ -502,14 +546,14 @@ export function ShareConfirmScreen({
   useEffect(() => {
     // 실패했거나 이름이 확실하지 않으면 주소로 먼저 찾아 본다(문장을 검색어로 쓰지 않는다).
     const query = failed || !isNameConfirmed(state.extract) ? recoverySearchQuery(state.extract) : '';
-    if (query) void searchPlace(query);
+    if (query) void searchPlace(query, true);
   }, [failed, searchPlace, state.extract]);
 
   const editSearchQuery = (query: string) => {
     searchGeneration.current += 1;
     setSearching(false);
     setSearchItems(null);
-    setSearchMessage(null);
+    setSearchNotice(null);
     setSelectedOptionKey((key) => key?.startsWith('search-') ? null : key);
     setSearchQuery(query);
   };
@@ -692,7 +736,7 @@ export function ShareConfirmScreen({
       say(decision.message, 'warn');
       if (decision.blockers.includes('location')) {
         setDetailsOpen(true);
-        setSearchMessage(decision.solutions[decision.solutions.length - 1] ?? null);
+        setSearchNotice({ text: decision.solutions[decision.solutions.length - 1] ?? '', auto: false });
       }
       return;
     }
@@ -723,7 +767,8 @@ export function ShareConfirmScreen({
       sourcePlatform: state.extract?.source_platform ?? state.payload?.platform ?? null,
       aiSummary: failed || ambiguous ? null : state.extract?.draft.ai_summary ?? null,
       // 세부 업종(베이커리·브런치 등)은 초안에 있으면 함께 저장한다(#45).
-      subCategory: failed || ambiguous ? null : state.extract?.draft.category_detail ?? null,
+      // 7차 A: 사용자가 카테고리를 초안과 다르게 골랐으면 그 세부 업종은 더 이상 이 장소를 설명하지 않는다.
+      subCategory: failed || ambiguous ? null : (keepsCategoryDetail(state.extract?.draft.category, chosen.category, state.extract?.draft.category_detail) ? state.extract?.draft.category_detail ?? null : null),
     });
     if (!built.ok) {
       guard.fail(key);
@@ -1496,7 +1541,7 @@ export function ShareConfirmScreen({
                   <Button
                     label="후보 위치 다시 찾기"
                     onPress={() => {
-                      setSearchMessage('가게명으로 검색해 위치를 골라 주세요.');
+                      setSearchNotice({ text: '가게명으로 검색해 위치를 골라 주세요.', auto: false });
                       void searchPlace(searchQuery);
                     }}
                     size="sm"
@@ -1664,8 +1709,10 @@ export function ShareConfirmScreen({
                       );
                     })}
                   </View>
-                  {state.extract?.draft.category_detail ? (
-                    <Text style={styles.sectionHint}>세부 업종: {state.extract.draft.category_detail}</Text>
+                  {categoryDetailText(state.extract?.draft.category, values.category, state.extract?.draft.category_detail) ? (
+                    <Text style={styles.sectionHint}>
+                      {categoryDetailText(state.extract?.draft.category, values.category, state.extract?.draft.category_detail)}
+                    </Text>
                   ) : null}
 
                   <Field
@@ -1688,13 +1735,9 @@ export function ShareConfirmScreen({
                     label="대표 메뉴 (한 줄에 하나)"
                     value={values.menusText}
                     onChangeText={(text) => update('menusText', text)}
-                    placeholder={'팡도르 7,000원\n아메리카노 6,000원'}
+                    placeholder={MENU_PLACEHOLDER}
                     multiline
-                    hint={
-                      !values.menusText.trim() && menusUnread
-                        ? '메뉴 정보를 찾지 못했어요. 비워 두어도 저장되고, 상세에서 나중에 채울 수 있어요.'
-                        : '이름과 가격을 띄어 쓰면 가격까지 저장돼요'
-                    }
+                    hint={menuFieldHint(values.menusText, menusUnread)}
                   />
                   <PhotoMemoField
                     photos={[]}
@@ -1963,6 +2006,10 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   searchRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   searchInput: {
     flex: 1,
+    // 7차 B: 웹(react-native-web)은 flex 항목의 기본 min-width 가 auto 라, 입력칸이 자기 글자 폭
+    // 아래로 줄지 않아 같은 줄의 `위치 다시 찾기` 버튼을 화면 밖으로 밀어냈다(카드 안쪽 318px 중
+    // 406px). 네이티브 Yoga 는 min-width:auto 가 없어 원래 줄지만, 양쪽에서 같게 보이도록 0 으로 둔다.
+    minWidth: 0,
     borderRadius: radius.md,
     paddingHorizontal: spacing.lg,
     paddingVertical: 12,

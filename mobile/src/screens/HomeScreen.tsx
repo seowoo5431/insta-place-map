@@ -102,6 +102,7 @@ import { describeOpeningHours } from '../utils/openingHours';
 import { confirmAction } from '../utils/confirmAction';
 import { previewPage, swipePreviewId } from '../utils/previewSwipe';
 import { routeEntryAccessibilityLabel, routeEntryHint, routeEntryLabel, routeEntryReady } from '../utils/routeEntry';
+import { showMapChrome as shouldShowMapChrome } from '../utils/copyConsistency20261218';
 
 export interface HomeScreenProps {
   api: ApiClient;
@@ -1121,6 +1122,18 @@ function HomeScreenView({
     void toggleOpenNow();
   }, [openNowPending, places.length, placesLoading, toggleOpenNow]);
 
+  // 7차 D: 저장한 곳이 정말 0곳이면 검색창과 필터 칩 줄을 함께 숨긴다.
+  // 5차 F 에서는 검색창만 숨겨서, 아무것도 없는 지도 위에 고를 것이 없는 칩(전체·안 간 곳·다녀온·맛집·카페)이
+  // 그대로 남아 있었다. 두 줄이 같은 규칙을 쓰도록 한 곳에서 판정한다.
+  const showMapChrome = shouldShowMapChrome({
+    placeCount: places.length,
+    loading,
+    query,
+    mapSearching,
+    hasFilters,
+    error: Boolean(error),
+  });
+
   const chips = [
     ...statusChips.map((chip) => ({
       key: `status:${chip.key ?? 'all'}`,
@@ -1691,7 +1704,7 @@ function HomeScreenView({
         {/* 5차 F: 저장한 곳이 0개인데 검색창이 맨 위에 있으면 쓸모가 없어 보인다(구름이).
             정말 비었고(로딩·검색·필터 없음) 검색 중도 아닐 때만 숨긴다 — 첫 장소는 아래 빈 화면의
             `첫 장소 담기` 로 담는다. 새 장소 검색은 담기 시트에서 이어진다. */}
-        {places.length === 0 && !loading && !query && !mapSearching && !hasFilters && !error ? null : (
+        {!showMapChrome ? null : (
         <GlassSurface cornerRadius={radius.md} variant="solid" style={styles.searchGlass}>
           <View style={styles.searchPill}>
             <PressableScale accessibilityRole="button" accessibilityLabel={mapSearching ? '장소 검색 닫기' : '장소 검색 열기'}
@@ -1732,6 +1745,7 @@ function HomeScreenView({
         </GlassSurface>
         )}
 
+        {!showMapChrome ? null : (
         <View style={styles.chipGlass}>
           <ScrollView keyboardShouldPersistTaps="handled"
             horizontal
@@ -1801,6 +1815,7 @@ function HomeScreenView({
             ) : null}
           </ScrollView>
         </View>
+        )}
       </View>
 
       {/* 지점 고르기 안내(2026-12-15): 켜면 지도 위에 바로 떠서 버튼이 눌렸음을 분명히 알린다. */}

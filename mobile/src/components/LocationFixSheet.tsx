@@ -384,6 +384,9 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   searchRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   searchInput: {
     flex: 1,
+    // 7차 B: 웹(react-native-web)은 flex 항목 기본 min-width:auto 때문에 입력칸이 줄지 않아
+    // 같은 줄의 버튼을 밀어낸다. 네이티브에는 영향이 없고, 웹에서도 줄 안에서 끝난다.
+    minWidth: 0,
     minHeight: 48,
     paddingHorizontal: spacing.md,
     borderRadius: radius.md,

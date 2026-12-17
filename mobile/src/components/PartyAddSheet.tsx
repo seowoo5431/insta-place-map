@@ -273,7 +273,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     borderRadius: radius.md,
     backgroundColor: colors.card,
   },
-  searchInput: { flex: 1, ...typography.body, color: colors.ink, paddingVertical: spacing.sm },
+  searchInput: { flex: 1, minWidth: 0, ...typography.body, color: colors.ink, paddingVertical: spacing.sm },
   list: { flexGrow: 0 },
   listContent: { paddingVertical: spacing.xs, gap: spacing.xs },
   empty: { paddingVertical: spacing.xl, alignItems: 'center', gap: spacing.xs },

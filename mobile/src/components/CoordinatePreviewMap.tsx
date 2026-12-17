@@ -4,6 +4,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import type { CoordAccuracy } from '../api/types';
+import { coordinateCaption } from '../utils/copyConsistency20261218';
 import { radius, spacing, typography } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
@@ -28,16 +29,7 @@ export interface CoordinatePreviewMapProps {
 }
 
 export function accuracyText(accuracy: CoordAccuracy | null | undefined): string {
-  switch (accuracy) {
-    case 'exact':
-      return '상호 단위 좌표';
-    case 'approx':
-      return '동네 중심 좌표';
-    case 'manual':
-      return '직접 입력한 좌표';
-    default:
-      return '좌표 있음';
-  }
+  return coordinateCaption(accuracy);
 }
 
 export function CoordinatePreviewMap({
@@ -63,7 +55,7 @@ export function CoordinatePreviewMap({
   }
 
   return (
-    <View style={[styles.canvas, { height }]} accessibilityLabel={`미니 지도 미리보기 ${lat.toFixed(5)}, ${lng.toFixed(5)}`}>
+    <View style={[styles.canvas, { height }]} accessibilityLabel={`미니 지도 미리보기 ${label ?? ''} ${coordinateCaption(accuracy)}`}>
       <View style={styles.gridH} />
       <View style={styles.gridV} />
       <View style={styles.ring} />
@@ -77,9 +69,7 @@ export function CoordinatePreviewMap({
           </Text>
         </View>
       ) : null}
-      <Text style={styles.meta}>
-        {accuracyText(accuracy)} · {lat.toFixed(5)}, {lng.toFixed(5)}
-      </Text>
+      <Text style={styles.meta}>{accuracyText(accuracy)}</Text>
     </View>
   );
 }
