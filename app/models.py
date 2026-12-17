@@ -615,6 +615,42 @@ class PinCommentCreate(BaseModel):
         return text
 
 
+class FeedbackCreate(BaseModel):
+    """앱 '의견 보내기' 한 줄 피드백(2026-12-17).
+
+    - `category`: 버그 제보(`bug`) · 기능 제안(`idea`) · 기타(`etc`).
+    - 로그인 전에도 보낼 수 있다. 이름·이메일은 받지 않고, 어느 빌드에서 보냈는지만 함께 남긴다.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    category: Literal["bug", "idea", "etc"] = "etc"
+    message: str = Field(min_length=1, max_length=1000)
+    app_version: str | None = Field(default=None, max_length=20)
+    build: str | None = Field(default=None, max_length=20)
+    platform: str | None = Field(default=None, max_length=20)
+
+    @field_validator("message", mode="before")
+    @classmethod
+    def _trim_message(cls, value: Any) -> Any:
+        return value.strip() if isinstance(value, str) else value
+
+    @field_validator("message")
+    @classmethod
+    def _message_not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("남길 의견을 한 줄 적어 주세요.")
+        return value.strip()
+
+    @field_validator("app_version", "build", "platform", mode="before")
+    @classmethod
+    def _trim_optional(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            text = value.strip()
+            return text or None
+        return value
+
+
 def runnable_input(url: str | None, text: str | None) -> bool:
     """빈 요청은 라우트에서 400 empty_input으로 돌려준다."""
     return bool((url or "").strip() or (text or "").strip())

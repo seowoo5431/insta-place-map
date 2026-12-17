@@ -13,6 +13,7 @@ from __future__ import annotations
 import html
 import json
 from typing import Any
+from urllib.parse import quote
 
 SITE_NAME = "땅콩"
 SITE_TAGLINE = "링크 한 번으로 통째로 내 지도에"
@@ -491,14 +492,55 @@ def _place_meta(share: dict[str, Any]) -> str:
     )
 
 
-def render_place_page(share: dict[str, Any], *, base_url: str, photo_ids: list[str] | None = None) -> str:
-    """장소 1곳 공유 페이지(#20). 앱이 없어도 이름·위치·메뉴를 보고, 앱으로 열 수 있다."""
+def naver_map_url(name: str, lat: Any = None, lng: Any = None) -> str:
+    """네이버 지도에서 이 가게를 연다(앱이 있으면 앱으로 넘어간다).
+
+    이름으로 찾는 주소를 쓴다. 좌표만으로 여는 `/p?c=경도,위도` 주소는 가게 이름·핀이 없어
+    받은 사람이 어느 집인지 다시 찾아야 했다. 검색 결과 첫 줄이 곧 그 가게다.
+    """
+    label = quote((name or "").strip() or "땅콩", safe="")
+    return f"https://map.naver.com/p/search/{label}"
+
+
+def kakao_map_url(name: str, lat: Any = None, lng: Any = None) -> str:
+    """카카오 지도에서 이 가게를 연다. 좌표가 있으면 그 자리에 이름 핀을 찍는다."""
+    label = quote((name or "").strip(), safe="")
+    try:
+        lat_f, lng_f = float(lat), float(lng)
+    except (TypeError, ValueError):
+        lat_f = lng_f = None
+    if lat_f is not None and lng_f is not None and label:
+        return f"https://map.kakao.com/link/map/{label},{lat_f:.7f},{lng_f:.7f}"
+    return f"https://map.kakao.com/link/search/{label or quote('땅콩', safe='')}"
+
+
+def render_place_page(
+    share: dict[str, Any],
+    *,
+    base_url: str,
+    photo_url: str | None = None,
+) -> str:
+    """장소 1곳 공유 페이지(#20·2026-12-17 개편).
+
+    카톡으로 받은 링크를 **앱이 없는 친구**가 열어도 한 화면에서 판단할 수 있게 한다:
+    가게 사진 → 이름·카테고리·주소 → 메뉴·메모 → '땅콩 앱으로 보기' → 네이버/카카오 지도.
+
+    디자인은 앱과 같은 흰 바탕 + 얇은 테두리 카드다(그림자·색은 최소로).
+    계정 정보(누가 공유했는지)는 넣지 않는다 — 링크를 아는 사람만 보는 공개 정보뿐이다.
+    """
     slug = str(share["slug"])
     name = str(share.get("name") or "공유된 장소")
     page_url = place_url(base_url, slug)
     image_url = place_card_url(base_url, slug)
     icon_url = absolute_url(base_url, ICON_PATH)
     meta = _place_meta(share)
+    category = str(share.get("category") or "").strip()
+    address = str(share.get("address") or "").strip()
+    category_chip = (
+        f'<span class="chip">{CATEGORY_EMOJI.get(category, "📍")} {html.escape(category)}</span>'
+        if category
+        else ""
+    )
     menus = "".join(
         f'<li><span>{html.escape(str(menu.get("name") or ""))}</span>'
         + (f'<b>{int(menu["price"]):,}원</b>' if isinstance(menu.get("price"), int) else "")
@@ -513,19 +555,21 @@ def render_place_page(share: dict[str, Any], *, base_url: str, photo_ids: list[s
     # 캡션에서 뽑은 요약은 공유자가 '메모 포함'을 켰을 때만 보여 준다(2차 점검 C4).
     summary = html.escape(str(share.get("summary") or "")).strip() if share.get("include_notes") else ""
     note = html.escape(str(share.get("note") or "")).strip() if share.get("include_notes") else ""
-    photo_id = photo_ids[0] if photo_ids else None
     photo = (
-        f'<img class="hero-img" src="{html.escape(absolute_url(base_url, f"/api/photos/{photo_id}?w=800"))}" alt="" />'
-        if photo_id
-        else '<div class="hero-img hero-empty" aria-hidden="true"></div>'
+        f'<img class="hero" src="{html.escape(photo_url)}" alt="{html.escape(name)}" loading="lazy" />'
+        if photo_url
+        else '<div class="hero hero-empty" aria-hidden="true"><span>🥜</span></div>'
     )
-    maps = ""
-    lat, lng = share.get("lat"), share.get("lng")
-    if lat is not None and lng is not None:
-        maps = (
-            f'<a class="ghost" href="https://map.kakao.com/link/map/{html.escape(name)}, {lat}, {lng}" '
-            'rel="noopener">지도에서 보기</a>'
-        )
+    naver_url = naver_map_url(name, share.get("lat"), share.get("lng"))
+    kakao_url = kakao_map_url(name, share.get("lat"), share.get("lng"))
+    address_row = (
+        f'<a class="addr" href="{html.escape(naver_url)}" rel="noopener">'
+        f'<span class="addr-icon" aria-hidden="true">📍</span>'
+        f'<span class="addr-text">{html.escape(address)}</span>'
+        f'<span class="addr-go" aria-hidden="true">›</span></a>'
+        if address
+        else ""
+    )
     return f"""<!doctype html>
 <html lang="ko">
 <head>
@@ -547,49 +591,87 @@ def render_place_page(share: dict[str, Any], *, base_url: str, photo_ids: list[s
   <meta name="twitter:title" content="{html.escape(name)}" />
   <meta name="twitter:image" content="{html.escape(image_url)}" />
   <link rel="icon" href="{html.escape(icon_url)}" />
+  <link rel="apple-touch-icon" href="{html.escape(absolute_url(base_url, APPLE_TOUCH_ICON_PATH))}" />
   <style>
-    :root {{ --ink: #17181C; --ink-2: #4B5058; --muted: #858B94; --line: #EAECEF; --peanut: #E08E45;
-      --peanut-soft: #FFF4E8; --coral: #FF6B57; --coral-soft: #FFEFEC; }}
-    * {{ box-sizing: border-box; }}
-    body {{ margin: 0; background: #FFFFFF; color: var(--ink); line-height: 1.55;
-      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Malgun Gothic", sans-serif; }}
-    .page {{ max-width: 560px; margin: 0 auto; padding: 16px 18px 96px; }}
-    .brand {{ display: inline-flex; align-items: center; gap: 8px; font-weight: 800; font-size: 17px; }}
-    .brand img {{ width: 28px; height: 28px; border-radius: 8px; }}
-    .hero-img {{ width: 100%; height: 220px; object-fit: cover; border-radius: 20px; margin: 14px 0 18px; }}
-    .hero-empty {{ background: linear-gradient(135deg, #FFF4E8, #FFEFEC); }}
-    h1 {{ font-size: 24px; margin: 0 0 6px; letter-spacing: -0.02em; }}
-    .meta {{ color: var(--muted); font-size: 13.5px; margin: 0 0 14px; }}
-    .summary {{ font-size: 15px; color: var(--ink-2); margin: 0 0 14px; }}
-    .tags {{ display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }}
-    .tag {{ background: var(--peanut-soft); color: #C4732C; font-size: 12px; font-weight: 700; padding: 5px 10px; border-radius: 999px; }}
-    .card {{ background: #F5F6F8; border-radius: 18px; padding: 16px 18px; margin-bottom: 14px; }}
-    .card h2 {{ font-size: 13px; color: var(--muted); margin: 0 0 8px; font-weight: 700; }}
-    ul {{ list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }}
-    li {{ display: flex; justify-content: space-between; font-size: 14.5px; }}
-    .note {{ background: var(--coral-soft); border-radius: 14px; padding: 12px 14px; font-size: 14px; color: #5a2a22; }}
-    .actions {{ display: flex; gap: 10px; margin-top: 18px; }}
-    a.primary, a.ghost {{ flex: 1; text-align: center; text-decoration: none; padding: 14px; border-radius: 14px; font-weight: 800; font-size: 15px; }}
-    a.primary {{ background: var(--coral); color: #fff; }}
-    a.ghost {{ background: #F5F6F8; color: var(--ink); }}
-    .hint {{ color: var(--muted); font-size: 12px; margin-top: 12px; text-align: center; }}
+    :root {{ --ink: #17181C; --ink-2: #4B5058; --muted: #858B94; --line: #EDEFF2; --paper: #FFFFFF;
+      --peanut: #E08E45; --peanut-soft: #FFF4E8; --peanut-ink: #B4692A; --coral: #FF6B57; --coral-soft: #FFEFEC; }}
+    * {{ box-sizing: border-box; -webkit-tap-highlight-color: transparent; }}
+    body {{ margin: 0; background: #F7F8FA; color: var(--ink); line-height: 1.55;
+      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Malgun Gothic", sans-serif;
+      -webkit-font-smoothing: antialiased; }}
+    .page {{ max-width: 520px; margin: 0 auto; padding: 18px 16px 28px; }}
+    .brand {{ display: inline-flex; align-items: center; gap: 8px; font-weight: 800; font-size: 17px;
+      letter-spacing: -0.01em; padding: 2px 2px 12px; }}
+    .brand img {{ width: 26px; height: 26px; border-radius: 8px; }}
+    .card {{ background: var(--paper); border: 1px solid var(--line); border-radius: 22px; overflow: hidden;
+      box-shadow: 0 1px 2px rgba(23, 24, 28, 0.04), 0 10px 24px rgba(23, 24, 28, 0.05); }}
+    .hero {{ display: block; width: 100%; height: 216px; object-fit: cover; background: #F1F2F4; }}
+    .hero-empty {{ display: grid; place-items: center; font-size: 44px;
+      background: linear-gradient(135deg, #FFF7EF, #FFF0EC); }}
+    .body {{ padding: 18px 18px 20px; }}
+    .chips {{ display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }}
+    .chip {{ background: var(--peanut-soft); color: var(--peanut-ink); font-size: 12px; font-weight: 800;
+      padding: 5px 10px; border-radius: 999px; }}
+    h1 {{ font-size: 23px; line-height: 1.3; margin: 0 0 6px; letter-spacing: -0.02em; }}
+    .meta {{ color: var(--muted); font-size: 13.5px; margin: 0; }}
+    .summary {{ font-size: 14.5px; color: var(--ink-2); margin: 14px 0 0; }}
+    .addr {{ display: flex; align-items: center; gap: 9px; margin-top: 14px; padding: 12px 13px;
+      background: #FAFBFC; border: 1px solid var(--line); border-radius: 14px;
+      text-decoration: none; color: var(--ink-2); font-size: 14px; }}
+    .addr-icon {{ font-size: 15px; }}
+    .addr-text {{ flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }}
+    .addr-go {{ color: var(--muted); font-size: 18px; line-height: 1; }}
+    .section {{ background: var(--paper); border: 1px solid var(--line); border-radius: 20px;
+      padding: 16px 18px; margin-top: 12px; }}
+    .section h2 {{ font-size: 12.5px; letter-spacing: 0.02em; color: var(--muted); margin: 0 0 10px; font-weight: 800; }}
+    ul {{ list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }}
+    li {{ display: flex; justify-content: space-between; gap: 12px; font-size: 14.5px; }}
+    li b {{ font-weight: 700; white-space: nowrap; }}
+    .tags {{ display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }}
+    .tag {{ background: var(--paper); border: 1px solid var(--line); color: var(--ink-2);
+      font-size: 12.5px; font-weight: 700; padding: 6px 11px; border-radius: 999px; }}
+    .note {{ background: var(--coral-soft); border-color: #FFE1DB; color: #6B2F26; font-size: 14px; }}
+    .cta {{ margin-top: 16px; }}
+    .primary {{ display: flex; align-items: center; justify-content: center; gap: 8px;
+      text-decoration: none; padding: 16px; border-radius: 16px; font-weight: 800; font-size: 16px;
+      background: var(--coral); color: #fff; box-shadow: 0 8px 18px rgba(255, 107, 87, 0.25); }}
+    .primary:active {{ transform: translateY(1px); }}
+    .cta-hint {{ text-align: center; color: var(--muted); font-size: 12px; margin: 10px 0 0; }}
+    .maps {{ display: flex; gap: 10px; margin-top: 12px; }}
+    .map {{ flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px;
+      text-decoration: none; padding: 14px; border-radius: 16px; font-weight: 800; font-size: 14.5px;
+      background: var(--paper); color: var(--ink); border: 1px solid var(--line); }}
+    .map:active {{ background: #FAFBFC; }}
   </style>
 </head>
 <body>
   <div class="page">
     <div class="brand"><img src="{html.escape(icon_url)}" alt="" />{SITE_NAME}</div>
-    {photo}
-    <h1>{html.escape(name)}</h1>
-    <p class="meta">{html.escape(meta)}</p>
-    {f'<p class="summary">{summary}</p>' if summary else ''}
+
+    <article class="card">
+      {photo}
+      <div class="body">
+        {f'<div class="chips">{category_chip}</div>' if category_chip else ''}
+        <h1>{html.escape(name)}</h1>
+        <p class="meta">{html.escape(meta)}</p>
+        {f'<p class="summary">{summary}</p>' if summary else ''}
+        {address_row}
+      </div>
+    </article>
+
     {f'<div class="tags">{tags}</div>' if tags else ''}
-    {f'<div class="card"><h2>메뉴</h2><ul>{menus}</ul></div>' if menus else ''}
-    {f'<div class="note">📝 {note}</div>' if note else ''}
-    <div class="actions">
-      <a class="primary" href="pinmap://p/{html.escape(slug)}">땅콩에서 열기</a>
-      {maps}
+    {f'<section class="section"><h2>메뉴</h2><ul>{menus}</ul></section>' if menus else ''}
+    {f'<section class="section note">📝 {note}</section>' if note else ''}
+
+    <div class="cta">
+      <a class="primary" href="pinmap://p/{html.escape(slug)}">🥜 땅콩 앱으로 보기</a>
+      <p class="cta-hint">마음에 드는 곳은 내 땅콩 지도에 담아 두세요</p>
     </div>
-    <p class="hint">마음에 드는 곳은 내 땅콩 지도에 담아 두세요</p>
+
+    <div class="maps">
+      <a class="map" href="{html.escape(naver_url)}" rel="noopener">🗺️ 네이버 지도</a>
+      <a class="map" href="{html.escape(kakao_url)}" rel="noopener">💬 카카오 지도</a>
+    </div>
   </div>
 </body>
 </html>

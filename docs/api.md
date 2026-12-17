@@ -1588,7 +1588,7 @@ curl "http://127.0.0.1:8000/api/places/nearby?lat=37.5445&lng=127.0557&radius_m=
 | POST | `/api/places/{id}/share` | 내 장소 하나를 링크로 만든다 `{include_notes?, include_visits?}` → 201. 같은 공개 범위로 다시 부르면 같은 링크. 응답은 `PlaceShare`. |
 | GET | `/api/shared-places/{slug}` | 로그인 없이 공유 장소 열람. 남의 링크를 열면 `view_count`가 오른다. |
 | DELETE | `/api/shared-places/{slug}` | 소유자만 폐기. 지운 링크는 곧바로 404. |
-| GET | `/p/{slug}` | 공유 장소 웹 페이지(OG 메타 포함). |
+| GET | `/p/{slug}` | 공유 장소 웹 페이지(OG 메타 포함). 흰 카드로 사진·카테고리·주소·메뉴와 **네이버/카카오 지도** 버튼, `pinmap://p/{slug}`('땅콩 앱으로 보기')를 보여 준다(2026-12-17). |
 | GET | `/og/place/{slug}/card.png` | 1200×630 동적 OG 카드(PNG). 그리지 못하면 `/static/og-share.png`로 307. |
 | GET | `/og/place/{slug}/story.png` | 1080×1920 인스타 스토리 카드(PNG). |
 | GET | `/og/collection/{slug}/card.png` | 공유 코스의 동적 OG 카드. `/m/{slug}`의 `og:image`가 이 주소다. |
@@ -1596,6 +1596,20 @@ curl "http://127.0.0.1:8000/api/places/nearby?lat=37.5445&lng=127.0557&radius_m=
 `PlaceShare`는 `slug, url(/p/…), share_url, deep_link(pinmap://p/…), card_url, story_url, name, region, address, category, summary, tags, menus, lat, lng, has_coords, coord_label, note, rating, visited, visit_verdict, include_notes, include_visits, place_count, view_count, created_at, photo_ids`를 준다.
 메모·별점은 `include_notes`, 방문 기록(`visited`·`visit_verdict`)은 `include_visits`를 켰을 때만 값이 있다(기본 비공개). 계정 id는 어느 응답에도 없다.
 공유 장소는 **만든 시점의 이름·좌표·메뉴를 떠 둔다**. 나중에 내 장소 이름을 바꿔도 보낸 카드는 바뀌지 않는다.
+
+### 앱 '의견 보내기' — `POST /api/feedback` → 201
+
+앱 안에서 보낸 한 줄 피드백(버그 제보·기능 제안·기타)을 DB에 쌓는다(별도 구글폼 없이).
+
+```json
+{ "category": "bug", "message": "사진이 안 떠요", "app_version": "0.2.0", "build": "1217", "platform": "ios" }
+```
+
+- `category`: `bug` · `idea` · `etc`(기본 `etc`). 그 밖의 값은 `422`.
+- `message`: 앞뒤 공백을 떼고 1~1000자. 빈 값은 `422`.
+- 로그인 전에도 보낼 수 있다(토큰이 없거나 만료돼도 익명으로 저장). 같은 네트워크에서 분당 10건까지(`FEEDBACK_RATE_LIMIT`).
+- 응답: `{"ok": true, "id": "fb_…", "created_at": "…"}` — 이름·이메일·계정 id는 응답에 넣지 않는다.
+- `user_id`는 서버에만 남고, 계정을 지우면 NULL로 끊는다(글은 제품 개선에 남기고 작성자 연결만 제거).
 
 ### 나의 기록 (#19)
 
