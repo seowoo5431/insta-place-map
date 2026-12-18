@@ -243,7 +243,27 @@ def test_extract_place_saves_the_hinted_branch():
     assert draft["lat"] == 36.3321587 and draft["lng"] == 127.4335969
     assert draft["coord_accuracy"] == "exact"
     assert draft["provider_place_id"] == "kakao:36731468"
+    assert draft["address"] == SIMSIMDANG_STATION["fullAddress"]
+    assert result["signals"]["auto_save_match"] is False
     assert result["signals"]["name_source"] == "map_search"
+
+
+def test_extract_place_keeps_hinted_address_empty_when_two_branches_match():
+    another = {
+        **SIMSIMDANG_STATION,
+        "id": "9000000123",
+        "fullAddress": "대전광역시 동구 중앙로 217",
+        "x": "127.4340000",
+        "y": "36.3330000",
+    }
+    result = extractor.extract_place(
+        text="#성심당대전역맛집 #대전여행 #빵지순례",
+        allow_network=True,
+        allow_ai=False,
+        searcher=_searcher([SIMSIMDANG_STATION, another]),
+    )
+    assert result["draft"]["address"] is None
+    assert result["signals"]["auto_save_match"] is False
 
 
 def test_extract_place_without_hint_does_not_add_a_map_search():

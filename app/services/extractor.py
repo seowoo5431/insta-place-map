@@ -4932,6 +4932,7 @@ def extract_place(
     # `대전역`·`안국`·`2호점` 같은 힌트가 있으면 질의에 붙이고, 그 힌트를 담은 후보만
     # 받는다(힌트가 붙은 후보가 없으면 이름을 바꾸지 않는다). AI가 없어도 같은 규칙으로
     # 동작하도록 AI 단계 앞에서 한 번만 본다 — 지도 검색은 이미 하던 한 번과 같다.
+    hinted_place: dict[str, Any] | None = None
     if (
         hints
         and allow_network is not False
@@ -5239,6 +5240,25 @@ def extract_place(
                 place_reference(str(official_place.get("place_url") or "")).get("canonical_place_key")
                 or provider_place_id
             )
+
+    # 지점 힌트 검색은 첫 주소 추출보다 늦다. 이미 선택한 지점의 주소만 보완한다.
+    # 주소를 근거로 다시 검색하거나, 모호한 다른 지점의 주소를 붙이지 않는다.
+    if (
+        not address
+        and hinted_place is not None
+        and resolved is hinted_place
+        and coord_source == "resolved"
+        and accuracy == "exact"
+        and not name_conflict
+        and hinted_place.get("ambiguous") is False
+        and provider_place_id
+        and provider_place_id == place_reference(str(hinted_place.get("place_url") or "")).get("canonical_place_key")
+        and name
+        and _name_similarity(name, str(hinted_place.get("name") or "")) == 1.0
+    ):
+        hinted_address = hinted_place.get("road_address") or hinted_place.get("address")
+        if hinted_address:
+            address = _squash(str(hinted_address)).strip(" ,") or None
 
     # --- 지역 라벨은 검증된 주소의 행정구역에서 파생한다 (11차 C) ---
     # 실측 #6(`왕가장충동왕족발`, 주소 대전 대덕구)은 상호 안의 `장충동`이, #9(`광주서울곱창 대전봉명점`,
