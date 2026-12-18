@@ -1,0 +1,32 @@
+name: QA 38 tooling
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/check38*.mjs'
+      - 'scripts/score38*.mjs'
+      - '.github/workflows/qa38.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/check38*.mjs'
+      - 'scripts/score38*.mjs'
+      - '.github/workflows/qa38.yml'
+permissions:
+  contents: read
+jobs:
+  fixtures:
+    name: Offline QA fixtures
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - name: Test schema, deduplication and scoring rules
+        run: node --test scripts/check38.test.mjs scripts/score38.test.mjs
+      - name: Record scope
+        run: echo 'Synthetic offline fixtures only. No real posts or physical devices were tested.' >> "$GITHUB_STEP_SUMMARY"
