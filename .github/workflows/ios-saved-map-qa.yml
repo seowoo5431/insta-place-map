@@ -192,7 +192,7 @@ jobs:
           plutil -lint LinkConsent.xcodeproj/project.pbxproj
           xcodebuild -list -project LinkConsent.xcodeproj > project-list.log 2>&1 || { cat project-list.log; exit 1; }
           grep -q 'LinkConsentUITests' project-list.log
-      - name: Build unsigned iOS Simulator app
+      - name: Build iOS Simulator app with local ad hoc signing
         run: |
           set -euo pipefail
           export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8
@@ -201,7 +201,7 @@ jobs:
           scheme="$(basename "$ws" .xcworkspace)"
           xcodebuild -workspace "$ws" -scheme "$scheme" -configuration Release -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath "$RUNNER_TEMP/sim-build" CODE_SIGNING_ALLOWED=NO build \
+            -derivedDataPath "$RUNNER_TEMP/sim-build" CODE_SIGN_IDENTITY="-" DEVELOPMENT_TEAM="" build \
             > "$RUNNER_TEMP/sim-build.log" 2>&1 || { grep -nEi 'error[: ]|failed|not found|missing|could not|unsupported' "$RUNNER_TEMP/sim-build.log" | tail -n 100 || true; tail -n 45 "$RUNNER_TEMP/sim-build.log"; exit 1; }
       - name: Install on a fresh hosted iPhone simulator
         run: |
@@ -210,6 +210,11 @@ jobs:
           test -n "$STAGED"
           id=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$STAGED/Info.plist")
           test "$id" = "$SIM_APP_ID"
+          test "$id" = "com.seowoo.pinmap.simcheck"
+          test ! -e "$STAGED/embedded.mobileprovision"
+          codesign --verify "$STAGED"
+          codesign -dv "$STAGED" 2>&1 | grep -qx 'Signature=adhoc'
+          echo 'QA_SIM_ADHOC_VERIFIED'
           xcrun simctl list devices available -j > "$RUNNER_TEMP/sim.json"
           UDID="$(python3 -c 'import json,sys; r=json.load(open(sys.argv[1]))["devices"]; print(next(d["udid"] for k in sorted(r,reverse=True) if ".iOS-" in k for d in r[k] if d.get("isAvailable") and d["name"].startswith("iPhone")))' "$RUNNER_TEMP/sim.json")"
           xcrun simctl boot "$UDID"
