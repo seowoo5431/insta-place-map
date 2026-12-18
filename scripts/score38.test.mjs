@@ -3,6 +3,16 @@ import assert from 'node:assert/strict';
 import {inspectCase,auditPairs} from './score38.mjs';
 const nonplace={mode:'nonplace'};
 const empty={draft:{lat:null,lng:null,address:null},needs_review:['location'],signals:{auto_save_match:false},saved:false};
+test('only a guarded, explicitly reviewable fallback counts as an unnamed draft',()=>{
+  const row={...empty,draft:{...empty.draft,name:'이름 미확인'},needs_review:['name','coords'],
+    signals:{...empty.signals,name_source:'fallback',non_place_guard:true}};
+  assert.equal(inspectCase(nonplace,row).safe,true);
+  for(const extra of [{needs_review:['coords']},{signals:{...row.signals,name_source:'caption'}},
+    {signals:{...row.signals,non_place_guard:false}},{draft:{...row.draft,name:'두부김치'}},
+    {draft:{...row.draft,lat:37,lng:127}}])
+    assert.equal(inspectCase(nonplace,{...row,...extra}).safe,false);
+  assert.equal(inspectCase(nonplace,{...row,saved:null}).safe,null);
+});
 test('nonplace fixtures 32 and 35 need a no-place or review outcome',()=>{
   const silent={...empty,needs_review:[]};
   assert.equal(inspectCase(nonplace,silent).safe,null);
