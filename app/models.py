@@ -228,7 +228,7 @@ class MultiExtractRequest(BaseModel):
 
     url: str | None = Field(default=None, max_length=2000)
     text: str | None = Field(default=None, max_length=8000)
-    limit: int = Field(default=5, ge=2, le=8)
+    limit: int = Field(default=5, ge=2, le=30)
 
 
 # --------------------------------------------------------------------------- #
