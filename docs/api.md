@@ -1102,8 +1102,8 @@ curl "http://127.0.0.1:8000/api/places/nearby?lat=37.5445&lng=127.0557&radius_m=
 {
   "quota": {
     "authenticated": true, "ad_free": false, "unlimited": false,
-    "day": "2026-12-18", "used": 3, "limit": 15, "remaining": 12,
-    "daily_free_limit": 15, "rewarded_bonus": 5, "rewarded_today": 1,
+    "day": "2026-12-06", "used": 3, "limit": 10, "remaining": 7,
+    "daily_free_limit": 5, "rewarded_bonus": 5, "rewarded_today": 1,
     "reward_max_per_day": 3, "rewards_left": 2, "reward_cooldown_left": 0,
     "reward_cooldown_seconds": 45,
     "resets_at": "2026-12-07T00:00:00+09:00", "resets_in_seconds": 43200
@@ -1113,7 +1113,7 @@ curl "http://127.0.0.1:8000/api/places/nearby?lat=37.5445&lng=127.0557&radius_m=
 
 - 세는 것은 **실제 OpenAI 분석이 일어난 요청만**이다. 지도 링크·직접 검색처럼 규칙만으로 끝나면 무제한이다.
 - `ad_free` 계정은 `unlimited: true`, `limit: null`, `remaining: null`.
-- 한도 = `daily_free_limit`(15) + `rewarded_bonus`(5) × `rewarded_today`, 단 `daily_hard_limit`(30)을 넘지 않는다.
+- 한도 = `daily_free_limit`(5) + `rewarded_bonus`(5) × `rewarded_today`.
 - 하루는 한국 시간(`Asia/Seoul`) 0시에 초기화된다.
 
 ### `POST /api/billing/rewarded-quota`
@@ -1141,10 +1141,10 @@ curl "http://127.0.0.1:8000/api/places/nearby?lat=37.5445&lng=127.0557&radius_m=
 {
   "error": {
     "code": "ai_daily_limit_reached",
-    "message": "오늘은 여기까지! 광고를 보면 5번 더 저장할 수 있어요.",
+    "message": "오늘 무료 AI 분석을 다 썼어요. 광고를 보면 5회 더, 평생 광고 제거를 사면 무제한이에요.",
     "remaining": 0,
     "resets_at": "2026-12-07T00:00:00+09:00",
-    "quota": { "used": 15, "limit": 15, "remaining": 0, "daily_free_limit": 15, "…": "…" }
+    "quota": { "used": 5, "limit": 5, "remaining": 0, "daily_free_limit": 5, "…": "…" }
   }
 }
 ```
