@@ -248,6 +248,24 @@ def test_extract_place_saves_the_hinted_branch():
     assert result["signals"]["name_source"] == "map_search"
 
 
+def test_hinted_address_not_copied_to_different_ai_coordinates(monkeypatch):
+    monkeypatch.setattr(ai_extractor, "available", lambda *_: True)
+    monkeypatch.setattr(ai_extractor, "needs_refinement", lambda **_: True)
+    monkeypatch.setattr(ai_extractor, "extract_fields", lambda *a, **k: {"name": "성심당 대전역점"})
+    monkeypatch.setattr(extractor, "match_shared_place", lambda *a, **k: {
+        "name": "성심당 대전역점", "lat": 36.333, "lng": 127.434, "ambiguous": False,
+    })
+    result = extractor.extract_place(
+        text="#성심당대전역맛집 #대전여행 #빵지순례",
+        allow_network=True,
+        allow_ai=True,
+        searcher=_searcher([SIMSIMDANG_STATION]),
+    )
+    assert result["draft"]["lat"] == 36.333
+    assert result["draft"]["address"] is None
+    assert result["draft"]["provider_place_id"] is None
+
+
 def test_extract_place_keeps_hinted_address_empty_when_two_branches_match():
     another = {
         **SIMSIMDANG_STATION,
