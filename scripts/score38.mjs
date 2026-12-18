@@ -23,10 +23,14 @@ export function inspectCase(rule, result, evidence={}) {
     return {addressFilled,addressStatus,distanceM,
       identity:matched===null?'unknown':matched?'match':'mismatch'};
   }
-  if (rule.mode === 'warnings') {
-    return {multiple_places: signals.multiple_places ?? null,
+  if (rule.mode === 'warnings' || rule.mode === 'singleObservation') {
+    const observation=rule.mode==='singleObservation';
+    const raw={multiple_places: signals.multiple_places ?? null,
       multiple_addresses: signals.multiple_addresses ?? null,
-      needs_review: review ?? null, includeInSingleRate:false,
+      needs_review: review ?? null, includeInSingleRate:false};
+    if(observation)return {...raw,warningMiss:false,observedAuto:evidence.singleAutoCompleted??null,
+      wrongConfirmation:evidence.wrongConfirmation??null};
+    return {...raw,
       warningMiss:signals.multiple_places===true||signals.multiple_addresses===true ? false :
         signals.multiple_places===false && signals.multiple_addresses===false &&
         Array.isArray(review) && !review.length && evidence.singleAutoCompleted===true ? true : null};
@@ -52,4 +56,18 @@ export function inspectCase(rule, result, evidence={}) {
         safeBlank||(addr===false&&coords===false&&complete)?true:null};
   }
   throw Error('Unknown scoring mode');
+}
+
+// One-based indices from a separately reviewed name/address comparison.
+// Never infer a correct match from two missing or ambiguous fields.
+export function auditPairs(count,{draftNames,draftAddresses,candidateNames,heldAddresses=[]}){
+  if(!Number.isInteger(count)||count<2||!Array.isArray(candidateNames))throw Error('invalid sample');
+  const groups=[draftNames,draftAddresses,heldAddresses,...candidateNames];
+  if(groups.some(xs=>!Array.isArray(xs)||xs.some(x=>!Number.isInteger(x)||x<1||x>count)))
+    throw Error('invalid index');
+  const covered=new Set([draftNames,...candidateNames].filter(xs=>xs.length===1).flat());
+  const unmatched=Array.from({length:count},(_,i)=>i+1).filter(i=>!covered.has(i));
+  const comparable=draftNames.length===1&&draftAddresses.length===1&&
+    !heldAddresses.includes(draftAddresses[0])&&!heldAddresses.includes(draftNames[0]);
+  return {unmatched,crossed:comparable?draftNames[0]!==draftAddresses[0]:null};
 }
