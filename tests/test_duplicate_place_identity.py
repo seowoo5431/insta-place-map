@@ -10,9 +10,13 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from threading import Barrier
+from unittest.mock import Mock
 
 import pytest
+
+from app import db
 
 VIDEO_URL = "https://www.instagram.com/reel/dup-fix-video/"
 
@@ -54,6 +58,25 @@ def _saved_places(client, headers) -> list[dict]:
 
 def _saved_count(client, headers) -> int:
     return client.get("/api/places", headers=headers, params={"count_only": "true"}).json()["matched"]
+
+
+def test_missing_postgres_owner_stops_before_lookup(monkeypatch):
+    conn = Mock(dialect="postgres")
+    conn.execute.return_value.fetchone.return_value = None
+    monkeypatch.setattr(db, "get_conn", lambda: nullcontext(conn))
+    with pytest.raises(db.PlaceOwnerMissing):
+        db.create_place_once(PLACE_A, "missing")
+    conn.execute.assert_called_once_with("SELECT id FROM users WHERE id = ? FOR UPDATE", ("missing",))
+
+
+def test_missing_owner_does_not_create_an_anonymous_pin(client, login, bearer, monkeypatch):
+    headers = bearer(login()["access_token"])
+    monkeypatch.setattr(db, "create_place_once", Mock(side_effect=db.PlaceOwnerMissing))
+    response = client.post("/api/places", headers=headers, json=PLACE_A)
+    assert response.status_code == 401
+    result = _batch(client, headers, [PLACE_A], skip_existing=True)
+    assert result["failed"][0]["code"] == "unauthorized"
+    assert result["count"] == _saved_count(client, headers) == 0
 
 
 @pytest.mark.parametrize("paths", [("single", "single"), ("batch", "batch"), ("single", "batch")])

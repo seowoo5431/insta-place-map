@@ -3071,6 +3071,10 @@ def _full_place_row(conn: Connection, place_id: str) -> Any:
     return conn.execute("SELECT * FROM places WHERE id = ?", (place_id,)).fetchone()
 
 
+class PlaceOwnerMissing(Exception):
+    """인증 후 저장 전에 소유자 행이 사라졌다."""
+
+
 def create_place_once(data: dict[str, Any], owner_id: str | None) -> tuple[dict[str, Any], bool]:
     """동일 사용자 저장을 직렬화하고 (장소, 기존 항목 여부)를 반환한다."""
     payload = {**data, "owner_id": owner_id}
@@ -3081,7 +3085,9 @@ def create_place_once(data: dict[str, Any], owner_id: str | None) -> tuple[dict[
             # 로그인 전 로컬 체험은 잠글 사용자 행이 없다.
             conn.execute("SELECT pg_advisory_xact_lock(hashtext('places:anonymous'))").fetchone()
         else:
-            conn.execute("SELECT id FROM users WHERE id = ? FOR UPDATE", (owner_id,)).fetchone()
+            owner = conn.execute("SELECT id FROM users WHERE id = ? FOR UPDATE", (owner_id,)).fetchone()
+            if owner is None:
+                raise PlaceOwnerMissing
         row = _duplicate_place_row(conn, payload, owner_id)
         if row is not None:
             return _row_to_place(row), True

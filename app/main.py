@@ -1670,6 +1670,13 @@ def nearby_places(
     }
 
 
+def _create_place_once(data: dict[str, Any], owner_id: str | None) -> tuple[dict[str, Any], bool]:
+    try:
+        return db.create_place_once(data, owner_id=owner_id)
+    except db.PlaceOwnerMissing as exc:
+        raise api_error(401, "unauthorized", "저장할 계정을 확인할 수 없어요. 다시 로그인해 주세요.") from exc
+
+
 @app.post("/api/places", status_code=201, responses={200: {"description": "이미 저장한 장소"}})
 def create_place(
     payload: PlaceCreate, response: Response, background: BackgroundTasks,
@@ -1691,7 +1698,7 @@ def create_place(
     if allow_duplicate:
         saved, duplicate = db.create_place(data, owner_id=ctx.owner_id), False
     else:
-        saved, duplicate = db.create_place_once(data, owner_id=ctx.owner_id)
+        saved, duplicate = _create_place_once(data, owner_id=ctx.owner_id)
         if duplicate:
             response.status_code = 200
     # 사진·메뉴·영업시간을 저장할 때 미리 받아 둔다(상세를 처음 열 때 기다리지 않게).
@@ -3044,7 +3051,7 @@ def create_places_batch(
             overseas.guard_draft(data, data.get("name"), data.get("region"), data.get("address"))
 
             if payload.skip_existing:
-                place, duplicate = db.create_place_once(data, owner_id=ctx.owner_id)
+                place, duplicate = _create_place_once(data, owner_id=ctx.owner_id)
                 if duplicate:
                     skipped.append({"index": index, "place_id": place["id"], "name": place["name"]})
                     continue
