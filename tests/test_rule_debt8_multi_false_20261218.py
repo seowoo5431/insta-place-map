@@ -39,7 +39,11 @@ def _extract(text: str) -> dict:
 # --------------------------------------------------------------------------- #
 def test_address_inside_prose_is_not_a_cited_address():
     """`오도로 10피스…`에서 걸린 `오도로 10`은 주소로 적은 줄이 아니다."""
-    assert extractor._address_from("오도로 10피스에 4만원망원동 인생 참치초밥집🍣") == "오도로 10"
+    for menu in ("오도로 10피스", "오도로 10 피스", "오도로 10피스에 4만원", "오도로 10피스에 4만원망원동 인생 참치초밥집🍣"):
+        assert extractor._address_from(menu) is None
+        assert extractor._cited_address(menu) is None
+    assert extractor._address_from("오도로 10피스\n성수이로 78") == "성수이로 78"
+    assert extractor._address_from("성수이로 78 피스빌딩") == "성수이로 78"
     assert extractor._cited_address("오도로 10피스에 4만원망원동 인생 참치초밥집🍣") is None
 
 
