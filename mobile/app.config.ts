@@ -29,7 +29,11 @@ const runNumber = Number.parseInt(String(process.env.GITHUB_RUN_NUMBER || '').tr
 // 재실행(re-run)은 GITHUB_RUN_NUMBER 가 같고 ATTEMPT 만 올라간다. 시도 번호까지 넣어
 // 같은 실행 번호로 다시 돌려도 CFBundleVersion 이 겹치지 않게 한다(2차 점검 B2).
 const runAttempt = Number.parseInt(String(process.env.GITHUB_RUN_ATTEMPT || '').trim(), 10);
+// TEMP(2026-12-18, 0.2.0 (1225)): 이번 빌드만 번호를 고정한다 — 빌드가 끝나면 이 줄을 지운다.
+// (실행 번호로 만들면 다른 번호가 되므로, 약속한 1225로 맞추기 위한 임시값이다.)
+const IOS_BUILD_NUMBER_OVERRIDE: string | null = '1225';
 const IOS_BUILD_NUMBER =
+  IOS_BUILD_NUMBER_OVERRIDE ??
   envText('PINMAP_IOS_BUILD_NUMBER') ??
   // 1000 + 실행 번호×10 + 시도 번호: 이미 올라간 빌드(19)보다 항상 크고, 실행·재실행마다 다르다.
   (Number.isFinite(runNumber) && runNumber > 0
