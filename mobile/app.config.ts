@@ -265,7 +265,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       // 장소 사진(핀맵 보완): 앨범에서 고른 사진을 장소에 붙인다. 카메라·마이크는 쓰지 않는다.
       'expo-image-picker',
       {
-        photosPermission: '저장한 장소에 음식·분위기 사진을 붙이기 위해 사진첩을 열어요. 사진은 내 지도에만 저장돼요.',
+        photosPermission: '저장한 장소에 음식·분위기 사진을 붙이기 위해 사진첩을 열어요. 고른 사진은 서버에 저장되고, 그 장소를 공유한 지도·폴더·공유 페이지에서도 함께 보여요.',
         cameraPermission: false,
         microphonePermission: false,
       },
