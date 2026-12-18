@@ -5126,6 +5126,9 @@ def extract_place(
         # 여러 곳 글에서는 대표 상호와 같은 장소 블록의 주소만 쓴다(#36).
         # 해시태그로만 뽑힌 대표명은 상호 근거가 아니므로 짝짓지 않는다(#38).
         address = _paired_block_address(place_text, name) if name_source != "hashtag" else None
+        if address:
+            # 다른 장소에서 얻은 지역명이 대표 주소의 검색·근사 좌표에 섞이지 않게 한다.
+            region = normalize_region(geocode.region_from_address(address))
     if not address and platform in ("kakao_map", "naver_map") and resolved:
         address = resolved.get("road_address") or resolved.get("address")
     if not address and json_ld and json_ld.get("address"):
