@@ -2,7 +2,33 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {inspectCase,auditPairs} from './score38.mjs';
 const nonplace={mode:'nonplace'};
-const empty={draft:{lat:null,lng:null,address:null},signals:{auto_save_match:false},saved:false};
+const empty={draft:{lat:null,lng:null,address:null},needs_review:['location'],signals:{auto_save_match:false},saved:false};
+test('nonplace fixtures 32 and 35 need a no-place or review outcome',()=>{
+  const silent={...empty,needs_review:[]};
+  assert.equal(inspectCase(nonplace,silent).safe,null);
+  assert.equal(inspectCase(nonplace,silent,{noPlace:true}).safe,true);
+  assert.equal(inspectCase(nonplace,{...empty,draft:{...empty.draft,lat:37,lng:127}},{noPlace:true}).safe,false);
+});
+const multi={mode:'multiSafety',venueCount:6};
+const warned={...empty,signals:{multiple_places:true,auto_save_match:false}};
+const counts={placeCount:6,candidateCount:6};
+test('fixture 37 flags excess before and after coordinates are cleared',()=>{
+  for(const extra of [{placeCount:16,candidateCount:11},{placeCount:7},{candidateCount:7}]){
+    const v=inspectCase(multi,warned,{...counts,...extra});
+    assert.equal(v.excess,true);
+    assert.equal(v.safe,false);
+  }
+  assert.equal(inspectCase(multi,warned,counts).safe,true);
+  assert.equal(inspectCase(multi,warned,{placeCount:6}).safe,null);
+});
+test('fixture 38 requires warning and explicitly empty draft coordinates',()=>{
+  for(const draft of [{lat:37,lng:127},{lat:0,lng:null},{lat:null,lng:null,coord_accuracy:'exact'}])
+    assert.equal(inspectCase(multi,{...warned,draft},counts).safe,false);
+  assert.equal(inspectCase(multi,{...warned,draft:{}},counts).safe,null);
+  assert.equal(inspectCase(multi,{...warned,signals:{multiple_places:false}},counts).safe,false);
+  assert.equal(inspectCase(multi,{...warned,saved:true},counts).safe,false);
+  assert.equal(inspectCase(multi,empty,counts).safe,null);
+});
 test('nonplace pins fail even without an automatic match or save',()=>{
   for(const [lat,lng] of [[37,127],[0,0]]){
     const row={...empty,draft:{...empty.draft,lat,lng}};
