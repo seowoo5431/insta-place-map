@@ -14,6 +14,15 @@
 
 여러 곳 글에서 상호와 주소의 짝이 불확실하면(블록 주소 없음·둘 이상·상호 블록 못 찾음)
 주소·좌표·장소 키를 비우고 확인 필요로 내린다. 다중 경고와 `auto_save_match=false`는 유지한다.
+
+널 검토 2건(2026-12-18)과 니오 경계 제안 4건도 고정한다.
+- 검토 ①(#38형): 해시태그에서 뽑힌 대표명이 블록 상호 줄과 연결되지 않으면 블록 끝
+  해시태그를 상호 근거로 쓰지 않고 주소·좌표·장소 키를 비운다.
+- 검토 ②(널 4줄 합성): `📍상호 / 지번: 주소` 아래 다른 상호의 도로명 주소가 와도
+  지번 주소는 자기 블록에, 다른 상호 주소는 다른 블록에 둔다. 같은 매장의 도로명+지번
+  병기(`( 지번: … )`)는 한 곳으로 유지한다.
+- 경계: 상호와 주소 사이 설명 줄 2줄 이상, 층만 있는 줄(`3층`), 지번 병기 짝,
+  상호 줄 없이 해시태그만 남은 블록.
 """
 
 from __future__ import annotations
@@ -205,3 +214,264 @@ def test_single_place_post_keeps_address_without_block_guard():
     assert signals["multiple_places"] is False
     assert signals["coord_source"] != "block_uncertain"
     assert "address" not in result["needs_review"]
+
+
+# --------------------------------------------------------------------------- #
+# 5. 널 검토 ①: 해시태그 대표명이 블록 상호와 연결되지 않으면 주소·좌표·키를 비운다 (#38형)
+# --------------------------------------------------------------------------- #
+# #38 공개 캡션 구조를 그대로 본뜬 합성 캡션(실제 상호·주소 아님):
+# 번호 상호 → 설명 줄 → 📍 주소, 맨 끝 해시태그가 마지막 블록 안에 붙어 있다.
+CAPTION_38_STYLE = (
+    "부산 맛집 2곳\n\n"
+    "1.달빛횟집\n\n"
+    "바다가 보이는 포구의 작은 횟집\n\n"
+    "📍 부산광역시 기장군 일광면 달빛리 51-1\n\n"
+    "2.구름식당\n\n"
+    "다대기 풀면서 속까지 확 풀리는 해운대 원탑 대구탕\n\n"
+    "📍 부산광역시 해운대구 구름로8번길 78\n\n"
+    "*순서는 무관합니다.\n\n"
+    "#최자맛집 #구름로드"
+)
+
+
+def test_38_style_hashtag_name_is_not_paired_to_another_block_address():
+    result = _extract(CAPTION_38_STYLE)
+    draft, signals = result["draft"], result["signals"]
+
+    # 대표명은 해시태그에서 뽑힌 `구름로드`로, 어느 블록 상호(달빛횟집·구름식당)와도 다르다.
+    assert draft["name"] == "구름로드"
+    assert signals["name_source"] == "hashtag"
+    # 수정 전에는 마지막 블록 끝의 `#구름로드`를 상호 근거로 삼아 마지막 블록 주소가 붙었다.
+    assert draft["address"] is None
+    assert draft["lat"] is None and draft["lng"] is None
+    assert draft["coord_accuracy"] is None
+    assert draft["provider_place_id"] is None
+    assert draft["canonical_place_key"] is None
+    assert signals["provider_place_id"] is None
+    assert signals["canonical_place_key"] is None
+    assert signals["coord_source"] == "block_uncertain"
+    assert signals["location_review_reason"] == "multiple_place_block_uncertain"
+    _assert_multi_warning_and_no_auto(result)
+    assert {"name", "address", "coords"}.issubset(set(result["needs_review"]))
+
+
+def test_block_tags_are_not_name_evidence_but_block_header_is():
+    # 블록을 연 상호 줄은 상호 근거다. 블록 끝 해시태그에만 있는 이름은 근거가 아니다.
+    assert extractor._paired_block_address(CAPTION_38_STYLE, "달빛횟집") == (
+        "부산광역시 기장군 일광면 달빛리 51-1"
+    )
+    assert extractor._paired_block_address(CAPTION_38_STYLE, "구름식당") == (
+        "부산광역시 해운대구 구름로8번길 78"
+    )
+    assert extractor._paired_block_address(CAPTION_38_STYLE, "구름로드") is None
+
+
+def test_hashtag_only_tail_without_name_line_is_not_paired():
+    caption = (
+        "서울 카페 2곳\n\n"
+        "1.달빛카페\n서울 종로구 달빛로1길 40-37\n\n"
+        "2.구름베이커리\n서울 마포구 구름로 71-12\n\n"
+        "*순서는 무관합니다.\n\n"
+        "#서울카페 #구름로드"
+    )
+    blocks = extractor._place_blocks(caption)
+    assert [header for _text, _addresses, header in blocks] == ["달빛카페", "구름베이커리"]
+    assert "#구름로드" in blocks[-1][0]  # 해시태그만 마지막 블록 안에 있고 상호 줄은 없다
+
+    result = _extract(caption)
+    draft, signals = result["draft"], result["signals"]
+    assert draft["name"] == "구름로드"
+    assert draft["address"] is None
+    assert draft["lat"] is None and draft["lng"] is None
+    assert draft["provider_place_id"] is None
+    assert signals["coord_source"] == "block_uncertain"
+    assert signals["location_review_reason"] == "multiple_place_block_uncertain"
+    _assert_multi_warning_and_no_auto(result)
+
+
+# --------------------------------------------------------------------------- #
+# 6. 널 검토 ②: 지번 표기는 같은 매장 병기와 다른 블록 주소를 구별한다
+# --------------------------------------------------------------------------- #
+NULL_CASE2_CAPTION = (
+    "📍달빛카페\n"
+    "지번: 서울 종로구 달빛동 123-4\n"
+    "📍구름카페\n"
+    "서울 강남구 가상로 23 2층"
+)
+
+
+def test_lot_label_under_pin_is_paired_with_its_own_shop_not_next_shop():
+    result = _extract(NULL_CASE2_CAPTION)
+    draft, signals = result["draft"], result["signals"]
+
+    assert draft["name"] == "달빛카페"
+    # 수정 전에는 다음 상호 `구름카페`의 도로명 주소가 달빛카페에 붙고 다중으로도 보지 않았다.
+    assert draft["address"] == "서울 종로구 달빛동 123-4"
+    assert draft["address"] != "서울 강남구 가상로 23 2층"
+    assert draft["region"] == "종로구"
+    _assert_multi_warning_and_no_auto(result)
+    assert signals["multiple_addresses"] is True
+    assert signals["multiple_place_count"] == 2
+    assert {"name", "address", "coords"}.issubset(set(result["needs_review"]))
+
+
+def test_lot_notation_pair_same_store_kept_single_and_other_shop_separated():
+    # (a) 한 매장의 도로명+지번 병기: 한 곳으로 유지하고 도로명 주소를 쓴다(#28형).
+    same_store = (
+        "📍달빛카페\n"
+        "서울 종로구 달빛로1길 40-37\n"
+        "( 지번: 서울 종로구 달빛동 123-4 )"
+    )
+    result = _extract(same_store)
+    draft, signals = result["draft"], result["signals"]
+    assert draft["name"] == "달빛카페"
+    assert draft["address"] == "서울 종로구 달빛로1길 40-37"
+    assert signals["multiple_places"] is False
+    assert signals["multiple_addresses"] is False
+    assert not any("여러 곳" in warning for warning in result["warnings"])
+    assert "address" not in result["needs_review"]
+
+    # (b) 널 ② 4줄: 상호 표지 아래 지번만 있는 블록은 다른 매장 주소와 섞지 않는다.
+    other_shop = _extract(NULL_CASE2_CAPTION)
+    assert other_shop["draft"]["address"] == "서울 종로구 달빛동 123-4"
+    assert other_shop["signals"]["multiple_places"] is True
+
+
+# --------------------------------------------------------------------------- #
+# 7. 경계 사례(니오 제안): 설명 줄 여러 개·떨어진 층 줄도 같은 블록을 깨지 않는다
+# --------------------------------------------------------------------------- #
+def test_two_description_lines_between_name_and_address_keep_same_block():
+    caption = (
+        "서울 카페 2곳\n\n"
+        "1️⃣ 달빛카페\n"
+        "분위기 좋은 카페\n"
+        "영업시간 10:00-22:00\n"
+        "📍 서울 종로구 달빛로1길 40-37\n\n"
+        "2️⃣ 구름베이커리\n"
+        "📍 서울 마포구 구름로 71-12"
+    )
+    result = _extract(caption)
+    draft, signals = result["draft"], result["signals"]
+
+    assert draft["name"] == "달빛카페"
+    assert draft["address"] == "서울 종로구 달빛로1길 40-37"
+    assert draft["address"] != "서울 마포구 구름로 71-12"
+    _assert_multi_warning_and_no_auto(result)
+    assert signals["coord_source"] != "block_uncertain"
+
+
+@pytest.mark.parametrize("floor_line", ["3층", "📍3층"])
+def test_floor_only_line_does_not_start_new_block_or_attach_to_next_shop(floor_line):
+    caption = (
+        "서울 카페 2곳\n"
+        "1️⃣ 달빛카페\n"
+        f"{floor_line}\n"
+        "• 서울 종로구 달빛로1길 40-37\n"
+        "2️⃣ 구름베이커리\n"
+        "• 서울 마포구 구름로 71-12"
+    )
+    blocks = extractor._place_blocks(caption)
+    assert [header for _text, _addresses, header in blocks] == ["달빛카페", "구름베이커리"]
+
+    result = _extract(caption)
+    draft = result["draft"]
+    assert draft["name"] == "달빛카페"
+    assert draft["address"] == "서울 종로구 달빛로1길 40-37"
+    assert draft["address"] != "서울 마포구 구름로 71-12"
+    _assert_multi_warning_and_no_auto(result)
+
+
+# --------------------------------------------------------------------------- #
+# 8. 구름이 17:13 최종 기준: 해시태그 상호 금지·지번 양방향·층 표기 보존
+# --------------------------------------------------------------------------- #
+def test_hashtag_only_name_is_not_paired_even_if_it_matches_a_block_header():
+    caption = (
+        "서울 카페 2곳\n\n"
+        "1.달빛카페\n\n서울 종로구 달빛로1길 40-37\n\n"
+        "2.구름다방\n\n서울 마포구 구름로 71-12\n\n"
+        "#구름다방 #카페투어"
+    )
+    # 이름이 블록 상호 줄과 글자까지 같아도, 해시태그만으로 뽑힌 이름은 상호 근거가 아니다.
+    assert extractor._paired_block_address(caption, "구름다방") == "서울 마포구 구름로 71-12"
+    result = _extract(caption)
+    draft, signals = result["draft"], result["signals"]
+
+    assert draft["name"] == "구름다방"
+    assert signals["name_source"] == "hashtag"
+    assert draft["address"] is None
+    assert draft["lat"] is None and draft["lng"] is None
+    assert draft["coord_accuracy"] is None
+    assert draft["provider_place_id"] is None
+    assert draft["canonical_place_key"] is None
+    assert signals["coord_source"] == "block_uncertain"
+    assert signals["location_review_reason"] == "multiple_place_block_uncertain"
+    _assert_multi_warning_and_no_auto(result)
+    assert {"name", "address", "coords"}.issubset(set(result["needs_review"]))
+
+
+@pytest.mark.parametrize(
+    "first, second",
+    [
+        (("달빛카페", "지번: 서울 종로구 달빛동 123-4"), ("구름카페", "서울 강남구 가상로 23 2층")),
+        (("달빛카페", "서울 종로구 달빛로1길 40-37"), ("구름카페", "지번: 서울 강남구 구름동 23-4")),
+        (("구름카페", "서울 강남구 가상로 23 2층"), ("달빛카페", "지번: 서울 종로구 달빛동 123-4")),
+        (("구름카페", "지번: 서울 강남구 구름동 23-4"), ("달빛카페", "서울 종로구 달빛로1길 40-37")),
+    ],
+)
+def test_lot_label_and_road_address_between_two_shops_warn_and_never_mix(first, second):
+    # 지번 표기 위치·두 상호 순서를 모두 뒤집어도(양방향) 다중 경고를 켜고 섞지 않는다.
+    caption = f"📍{first[0]}\n{first[1]}\n📍{second[0]}\n{second[1]}"
+    result = _extract(caption)
+    draft, signals = result["draft"], result["signals"]
+
+    assert draft["name"] == first[0]
+    expected_address = first[1].removeprefix("지번: ")
+    other_address = second[1].removeprefix("지번: ")
+    assert draft["address"] == expected_address
+    assert draft["address"] != other_address
+    _assert_multi_warning_and_no_auto(result)
+    assert signals["multiple_addresses"] is True
+    assert signals["multiple_place_count"] == 2
+    assert {"name", "address", "coords"}.issubset(set(result["needs_review"]))
+
+
+def test_floor_line_directly_after_address_is_kept_on_that_address():
+    caption = (
+        "서울 카페 2곳\n"
+        "1️⃣ 달빛카페\n"
+        "• 서울 종로구 달빛로1길 40-37\n"
+        "3층\n"
+        "2️⃣ 구름베이커리\n"
+        "• 서울 마포구 구름로 71-12"
+    )
+    result = _extract(caption)
+    draft = result["draft"]
+
+    assert draft["name"] == "달빛카페"
+    # 같은 블록에서 주소 바로 다음 줄에 독립으로 적은 층은 그 주소에 이어 보존한다.
+    assert draft["address"] == "서울 종로구 달빛로1길 40-37 3층"
+    assert extractor._paired_block_address(caption, "구름베이커리") == "서울 마포구 구름로 71-12"
+    _assert_multi_warning_and_no_auto(result)
+
+
+@pytest.mark.parametrize(
+    "caption, first_address, second_address",
+    [
+        (
+            "서울 카페 2곳\n1️⃣ 달빛카페\n• 서울 종로구 달빛로1길 40-37\n분위기 설명입니다\n3층\n"
+            "2️⃣ 구름베이커리\n• 서울 마포구 구름로 71-12",
+            "서울 종로구 달빛로1길 40-37",
+            "서울 마포구 구름로 71-12",
+        ),
+        (
+            "서울 카페 2곳\n1️⃣ 달빛카페\n• 서울 종로구 달빛로1길 40-37\n"
+            "2️⃣ 구름베이커리\n3층\n• 서울 마포구 구름로 71-12",
+            "서울 종로구 달빛로1길 40-37",
+            "서울 마포구 구름로 71-12",
+        ),
+    ],
+)
+def test_ambiguous_floor_line_is_not_attached_to_any_address(caption, first_address, second_address):
+    # 소속이 분명하지 않은 층 표기는 어느 주소에도, 다음 상호에도 붙이지 않는다.
+    assert extractor._paired_block_address(caption, "달빛카페") == first_address
+    assert extractor._paired_block_address(caption, "구름베이커리") == second_address

@@ -4041,6 +4041,10 @@ def _multi_place_names(text: str) -> list[str]:
 _ADDRESS_REST_NOISE = re.compile(r"[\s,·/()\[\]{}<>'\"~!?+:;*※\-]+")
 
 
+# 주소 뒤에 건물명·상가·층·호가 이어 붙은 주소 줄을 주소 줄로 보는 표지.
+_ADDRESS_SUFFIX_HINT = re.compile(r"(?:지하\s*)?\d{1,3}\s*(?:층|호)|상가|빌딩|타워|아파트|오피스텔|프라자")
+
+
 def _address_only_line(body: str) -> str | None:
     """줄이 주소만 적은 줄이면 그 주소를, 상호·설명이 붙어 있으면 None."""
     address = _cited_address(body)
@@ -4048,7 +4052,13 @@ def _address_only_line(body: str) -> str | None:
         return None
     rest = _squash(body.replace(address, " "))
     rest = re.sub(r"[\(\[][^\)\]]*[\)\]]", " ", rest)  # 주소 뒤 괄호 메모
-    return address if len(_ADDRESS_REST_NOISE.sub("", rest)) <= 2 else None
+    if len(_ADDRESS_REST_NOISE.sub("", rest)) <= 2:
+        return address
+    # `… 78 해운대메트로하이츠 상가 1층 7호`처럼 주소 뒤에 건물명·층·호가 붙은 줄도
+    # 주소 줄이다. 이런 줄을 새 블록으로 열면 앞 상호 블록이 자기 주소를 잃는다(#38).
+    if len(rest) <= 30 and _ADDRESS_SUFFIX_HINT.search(rest) and not _looks_like_sentence(rest):
+        return address
+    return None
 
 
 def _english_address_only_line(body: str) -> bool:
@@ -4084,11 +4094,36 @@ def _block_line(text_line: str) -> tuple[int, str, bool]:
     return 3, _squash(_clean_emoji(line)), False
 
 
-def _place_blocks(text: str) -> list[tuple[str, list[str]]]:
-    """여러 곳 글을 장소 블록(상호 줄부터 다음 상호 줄 전까지)으로 나눈다.
+# 블록 대표 상호 줄 앞에 붙은 번호(`1.동백횟집`·`① …`·`1️⃣ …`)를 떼는 데 쓴다.
+_BLOCK_HEADER_NUMBER = re.compile(r"^(?:\d{1,2}\s*[.)]|[①-⑳❶-❿➀-➓]|[0-9]\ufe0f?\u20e3)\s*")
 
-    돌려주는 것은 (블록 원문, 블록 안에서 주소로 적은 줄의 주소 목록). 주소만 적은 줄과
-    영문 병기 주소 줄·계정 핸들 줄은 새 블록을 시작하지 않는다.
+
+def _block_header_name(body: str) -> str:
+    """블록을 연 줄에서 번호를 뗀 대표 상호 줄."""
+    return _squash(_BLOCK_HEADER_NUMBER.sub("", body or ""))
+
+
+# `3층`·`지하 1층 2호`처럼 층·호만 적은 줄. 상호 줄도 주소 줄도 아니라 블록을 열지 않는다.
+_FLOOR_ONLY_LINE = re.compile(r"^(?:지하\s*)?\d{1,3}\s*(?:층|호)(?:\s+\d{1,3}\s*호)?$")
+
+
+def _name_like_block_line(body: str) -> bool:
+    """다음 줄이 주소일 때 새 블록을 열 자격이 있는 짧은 상호 줄인지 본다.
+
+    #38 `1.동백횟집 / 파도소리 들리는 … / 📍 부산광역시 …`처럼 상호와 주소 사이에
+    설명문·영업시간·층 표시가 있어도 그 줄이 새 블록을 열어 상호 블록이 주소를 잃지 않게
+    한다. 상호다운 줄인지는 표지 이름에 쓰는 `_plausible_name` 기준을 그대로 따른다.
+    """
+    if not body or body.startswith("#") or _FLOOR_ONLY_LINE.fullmatch(body):
+        return False
+    return bool(_plausible_name(body, max_words=4))
+
+
+def _place_block_spans(text: str) -> list[tuple[int, int, str]]:
+    """장소 블록의 (시작 줄, 끝 줄, 대표 상호 줄) 목록.
+
+    블록은 상호 줄에서 시작해 다음 상호 줄 전까지다. 주소만 적은 줄과 영문 병기 주소 줄·
+    계정 핸들 줄은 새 블록을 시작하지 않는다.
     """
     lines = (text or "").splitlines()
     entries: list[tuple[int, str, bool]] = []
@@ -4100,51 +4135,130 @@ def _place_blocks(text: str) -> list[tuple[str, list[str]]]:
         if body:
             entries.append((index, body, marked))
 
-    starts: list[int] = []
+    starts: list[tuple[int, str]] = []
     for position, (index, body, marked) in enumerate(entries):
         if _mention_only(body) or _address_only_line(body) or _english_address_only_line(body):
             continue
+        if _FLOOR_ONLY_LINE.fullmatch(body):
+            continue  # `📍3층`·`• 2층` 같은 층·호 줄은 새 블록이 아니다
         if not marked:
             inline = _cited_address(body)
             numbered = bool(_NUMBERED_PLACE_LINE.match(body))
             next_is_address = (
                 position + 1 < len(entries) and bool(_address_only_line(entries[position + 1][1]))
             )
-            if not (inline or numbered or next_is_address):
+            if not (inline or numbered or (next_is_address and _name_like_block_line(body))):
                 continue
-        starts.append(index)
+        starts.append((index, _block_header_name(body)))
 
-    blocks: list[tuple[str, list[str]]] = []
-    for order, start in enumerate(starts):
-        end = starts[order + 1] if order + 1 < len(starts) else len(lines)
-        block_addresses: list[str] = []
-        seen: set[str] = set()
-        for raw in lines[start:end]:
-            line = re.sub(r"^\d{1,2}:\d{2}(?::\d{2})?\s*", "", _squash(raw))
-            if not line:
-                continue
-            _rank, body, _marked = _block_line(line)
-            address = _cited_address(body) if body else None
-            if not address:
-                continue
-            key = _address_key(address)
-            if key and key not in seen:
-                seen.add(key)
-                block_addresses.append(address)
-        blocks.append(("\n".join(lines[start:end]), block_addresses))
+    spans: list[tuple[int, int, str]] = []
+    for order, (start, header) in enumerate(starts):
+        end = starts[order + 1][0] if order + 1 < len(starts) else len(lines)
+        spans.append((start, end, header))
+    return spans
+
+
+def _block_cited_addresses(lines: list[str], start: int, end: int) -> list[str]:
+    """블록 안에서 주소로 적은 줄의 주소 목록.
+
+    같은 블록에 도로명 주소와 함께 적은 `지번: …`은 같은 매장의 다른 표기라 도로명 주소
+    하나로 합친다(#28 예커피). 지번만 적은 블록은 그 지번 주소가 이 장소의 주소다.
+
+    주소 바로 다음 줄에 독립으로 적은 층·호(`3층`)는 그 주소에 이어 붙여 보존한다.
+    주소 앞이나 설명 뒤처럼 소속이 분명하지 않으면 어느 주소에도 붙이지 않는다(P1).
+    """
+    entries: list[list] = []  # [주소, 지번 표기 여부]
+    seen: set[str] = set()
+    previous_was_address = False
+    for raw in lines[start:end]:
+        line = re.sub(r"^\d{1,2}:\d{2}(?::\d{2})?\s*", "", _squash(raw))
+        if not line:
+            continue
+        _rank, body, _marked = _block_line(line)
+        if not body:
+            previous_was_address = False
+            continue
+        if _FLOOR_ONLY_LINE.fullmatch(body):
+            # 같은 블록에서 주소 바로 뒤에 붙은 층·호만 그 주소에 연결한다.
+            if previous_was_address and entries and not entries[-1][0].endswith(f" {body}"):
+                entries[-1][0] = f"{entries[-1][0]} {body}"
+            previous_was_address = False
+            continue
+        address = _cited_address(body)
+        if not address:
+            previous_was_address = False
+            continue
+        key = _address_key(address)
+        if not key or key in seen:
+            previous_was_address = True
+            continue
+        seen.add(key)
+        entries.append([address, "지번" in body])
+        previous_was_address = True
+    primary = [address for address, is_lot in entries if not is_lot]
+    lot_only = [address for address, is_lot in entries if is_lot]
+    return primary or lot_only
+
+
+def _place_blocks(text: str) -> list[tuple[str, list[str], str]]:
+    """여러 곳 글을 장소 블록으로 나눈다.
+
+    돌려주는 것은 (블록 원문, 블록의 주소 목록, 블록을 연 대표 상호 줄). 주소만 적은 줄과
+    영문 병기 주소 줄·계정 핸들 줄은 새 블록을 시작하지 않는다.
+    """
+    lines = (text or "").splitlines()
+    blocks: list[tuple[str, list[str], str]] = []
+    for start, end, header in _place_block_spans(text):
+        blocks.append((
+            "\n".join(lines[start:end]),
+            _block_cited_addresses(lines, start, end),
+            header,
+        ))
     return blocks
 
 
+def _cited_address_set(text: str) -> set[str]:
+    """여러 곳 글 판정에 셀, 주소로 적은 줄들의 주소 집합(공백 제거).
+
+    `지번: …` 표기 자체를 버리지 않는다. 한 장소 블록 안에서 도로명 주소와 함께 병기된
+    지번(`( 지번: … )`)만 같은 매장의 다른 표기로 보고 한 주소로 합치고, 📍상호 아래에
+    지번만 적힌 블록은 그 지번을 따로 센다(지번 합성 사례).
+    """
+    lines = (text or "").splitlines()
+    spans = _place_block_spans(text)
+    values: set[str] = set()
+    covered: set[int] = set()
+    for start, end, _header in spans:
+        covered.update(range(start, end))
+        for address in _block_cited_addresses(lines, start, end):
+            values.add("".join(address.split()))
+    for index, raw in enumerate(lines):
+        if index in covered:
+            continue
+        line = _squash(raw)
+        if "지번" in line:
+            continue
+        address = _cited_address(line)
+        if address:
+            values.add("".join(address.split()))
+    return values
+
+
 def _paired_block_address(text: str, name: str | None) -> str | None:
-    """대표 상호와 같은 장소 블록의 주소 하나. 블록을 못 찾거나 주소가 0·2개 이상이면 None."""
+    """대표 상호와 같은 장소 블록의 주소 하나. 블록을 못 찾거나 주소가 0·2개 이상이면 None.
+
+    상호 근거는 블록을 연 대표 상호 줄만 본다. 블록 끝에 붙은 해시태그(`#부산로드`)나
+    설명문까지 상호로 인정하면 어느 장소도 아닌 대표명이 마지막 블록 주소와 붙는다(#38).
+    """
     if not text or not name or name == "이름 미확인":
         return None
     key = re.sub(r"\s+", "", name).casefold()
     if len(key) < 2:
         return None
     matches: list[list[str]] = []
-    for block_text, block_addresses in _place_blocks(text):
-        if key in re.sub(r"\s+", "", block_text).casefold():
+    for _block_text, block_addresses, header in _place_blocks(text):
+        header_key = re.sub(r"\s+", "", header).casefold()
+        if header_key and key in header_key:
             matches.append(block_addresses)
     if len(matches) != 1 or len(matches[0]) != 1:
         return None
@@ -4831,12 +4945,8 @@ def extract_place(
     hashtag_hints = _hashtag_hints(hashtags)
 
     # 여러 곳 글 판정은 상호·주소 짝짓기와 뒤쪽 신호 계산에 모두 쓰이므로 먼저 한 번만 계산한다.
-    cited_addresses = {
-        "".join(value.split())
-        for line in place_text.splitlines()
-        # `(지번: …)`은 같은 곳의 다른 표기라 다른 장소로 세지 않는다.
-        if "지번" not in line and (value := _cited_address(line))
-    }
+    # `지번: …`은 같은 매장 병기(한 블록)일 때만 합치고, 다른 블록의 지번 주소는 따로 센다.
+    cited_addresses = _cited_address_set(place_text)
     multiple_addresses = len(cited_addresses) > 1
     multiple_names = _multi_place_names(place_text)
     multiple_places = (
@@ -5014,7 +5124,8 @@ def extract_place(
     address = address_hint or _address_from(body)
     if multiple_places:
         # 여러 곳 글에서는 대표 상호와 같은 장소 블록의 주소만 쓴다(#36).
-        address = _paired_block_address(place_text, name)
+        # 해시태그로만 뽑힌 대표명은 상호 근거가 아니므로 짝짓지 않는다(#38).
+        address = _paired_block_address(place_text, name) if name_source != "hashtag" else None
     if not address and platform in ("kakao_map", "naver_map") and resolved:
         address = resolved.get("road_address") or resolved.get("address")
     if not address and json_ld and json_ld.get("address"):
@@ -5399,7 +5510,8 @@ def extract_place(
 
     if multiple_places:
         # AI·지도가 상호를 바꾼 뒤에도 다른 블록의 주소가 섞이지 않게 한 번 더 맞춘다.
-        paired_address = _paired_block_address(place_text, name)
+        # 해시태그만으로 뽑힌 이름(name_source=hashtag)은 상호 근거로 인정하지 않는다.
+        paired_address = _paired_block_address(place_text, name) if name_source != "hashtag" else None
         block_uncertain = paired_address is None
         if paired_address is None:
             address = None
