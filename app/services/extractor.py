@@ -4361,7 +4361,9 @@ def _block_cited_addresses(lines: list[str], start: int, end: int) -> list[str]:
         if not body:
             previous_was_address = False
             continue
-        if _FLOOR_ONLY_LINE.fullmatch(body):
+        if _FLOOR_ONLY_LINE.fullmatch(body) or (
+            not _marked and body == line and re.fullmatch(r"B[1-9]|[1-9]\d?F", body)
+        ):
             # 같은 블록에서 주소 바로 뒤에 붙은 층·호만 그 주소에 연결한다.
             if previous_was_address and entries and not entries[-1][0].endswith(f" {body}"):
                 entries[-1][0] = f"{entries[-1][0]} {body}"
