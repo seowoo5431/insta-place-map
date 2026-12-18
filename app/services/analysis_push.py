@@ -13,41 +13,51 @@ from ..http_retry import post_with_retry
 
 LOGGER = logging.getLogger(__name__)
 
-# 분석 알림은 앱의 결과 상태와 같은 네 가지로 나눈다.
-# - saved: 장소를 지도에 담았다(saved_place_id 있음)
-# - ready: 장소 후보를 찾았다(초안·후보가 있고 저장 버튼을 기다린다. iOS 공유의 수동 저장 포함)
-# - needs_more_info: 장소를 확정하려면 캡션·가게 이름 같은 정보가 더 필요하다(seek_text)
-# - failed: 분석 자체가 실패했다(status='failed')
-# 상태별로 알림을 눌렀을 때 여는 분석 화면의 딥링크는 예전과 똑같이 둔다.
+# 12차 C(S2): 알림은 **두 종류만** 보낸다 — 저장 완료 / 확인 필요.
+# 예전에는 saved·ready·needs_more_info·failed 네 문구를 따로 보내 알림이 잦았다.
+# 실패·추가 정보 필요·후보 준비는 모두 '확인 필요' 하나로 모으고, 결과함에서 구분해 보여 준다.
 PUSH_COPY: dict[str, tuple[str, str]] = {
-    'saved': ('장소를 담았어요', '땅콩에서 저장한 장소를 확인해 보세요.'),
-    'ready': ('장소 후보를 찾았어요', '땅콩에서 확인하고 내 지도에 저장해 보세요.'),
-    'needs_more_info': ('조금 더 알려 주세요', '캡션이나 가게 이름을 함께 보내 주세요.'),
-    'failed': ('장소를 저장하지 못했어요', '링크를 다시 확인하거나 가게를 직접 검색해 보세요.'),
+    'saved': ('{name} 담았어요', '잘못 담았으면 알림을 눌러 되돌릴 수 있어요.'),
+    'needs_review': ('확인해 주세요', '공유한 링크에서 찾은 장소를 땅콩에서 확인해 주세요.'),
 }
+# 제목에 이름이 길게 들어가지 않게 자른다.
+NAME_IN_PUSH_MAX = 16
+
+
+def _with_object_particle(name: str) -> str:
+    """`어니언 성수` → `어니언 성수를` (받침 유무에 맞는 목적격 조사)."""
+    if not name:
+        return name
+    last = name[-1]
+    if '가' <= last <= '힣':
+        return name + ('을' if (ord(last) - 0xAC00) % 28 else '를')
+    return name + '을'
 
 
 def result_state(status: str, saved_place_id: str | None, result: dict[str, Any] | None) -> str:
-    """알림 하나가 알릴 결과 상태를 정한다(앱의 결과함 상태와 같은 순서).
+    """알림 종류를 정한다 — `saved`(저장 완료) 또는 `needs_review`(확인 필요) 둘뿐이다.
 
-    저장 완료 → 실제 실패 → 후보 준비 → 추가 정보 필요 순으로 본다. 후보가 여럿이거나
-    (수동 저장으로) 아직 저장 버튼을 누르지 않은 작업은 실패가 아니라 '후보 준비'다.
+    저장 완료만 성공 알림이고, 실패·추가 정보 필요·후보 준비는 모두 사용자가 한 번
+    봐야 하는 '확인 필요'다. 취소된 작업은 호출부에서 걸러진다.
     """
     if saved_place_id:
         return 'saved'
-    if status == 'failed':
-        return 'failed'
-    if result and result.get('candidates'):
-        return 'ready'
-    if result and result.get('seek_text'):
-        return 'needs_more_info'
-    # 분석은 끝났고 초안이 있는데 아직 저장 전(manual_save)인 경우도 후보 준비다.
-    return 'ready'
+    return 'needs_review'
 
 
 def notification_copy(status: str, saved_place_id: str | None, result: dict[str, Any] | None) -> tuple[str, str]:
-    """상태에 맞는 (제목, 본문)."""
-    return PUSH_COPY[result_state(status, saved_place_id, result)]
+    """상태에 맞는 (제목, 본문). 저장 완료에는 장소명을 넣는다(C S3: 알림에 장소명+되돌리기)."""
+    state = result_state(status, saved_place_id, result)
+    title, body = PUSH_COPY[state]
+    name = ''
+    if state == 'saved' and isinstance(result, dict):
+        draft = result.get('draft') if isinstance(result.get('draft'), dict) else {}
+        saved = result.get('auto_save') or result.get('saved') or {}
+        raw = (saved.get('name') if isinstance(saved, dict) else None) or draft.get('name') or ''
+        name = str(raw).strip()[:NAME_IN_PUSH_MAX]
+    if state != 'saved':
+        return title, body
+    return (title.format(name=_with_object_particle(name)) if name else '장소를 담았어요', body)
 
 
 def _parsed_result(raw: Any) -> dict[str, Any] | None:

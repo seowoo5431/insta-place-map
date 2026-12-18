@@ -17,7 +17,7 @@
 주의: 여기서는 결제 금액을 다시 계산하지 않는다. 상품 ID와 영수증이 스토어에서 확인되면
 그 상품의 가격(스토어 설정값)으로 결제된 것이다.
 
-## 2) AI 분석 일일 무료 한도(기본 5회) + 보상형 광고(+5회)
+## 2) AI 분석 일일 무료 한도(기본 15회) + 보상형 광고(+5회)
 
 - 세는 것은 **실제 OpenAI 호출이 일어난 분석만**이다. 지도 링크·직접 검색처럼 규칙만으로
   끝나는 요청은 무제한이다. 호출부(`app/main.py`·`place_analysis_jobs`)가 AI를 부르기 직전에
@@ -27,6 +27,9 @@
 - `ad_free` 계정은 무제한이다(횟수는 통계용으로만 남긴다).
 - 보상형 광고를 끝까지 본 뒤 앱이 `POST /api/billing/rewarded-quota`를 부르면 그날 한도에
   +5회가 붙는다. 어뷰징을 줄이려고 하루 상한(기본 3회)과 쿨다운(기본 45초)을 둔다.
+- 2026-12-18 서우 님 승인(구름이 검토): 무료 한도 5회→**15회**, 광고 보상은 그대로,
+  어떤 경로로도 하루 **30회**를 넘지 못한다(악용 방지 상한, `AI_DAILY_HARD_LIMIT`).
+  15 + 5×3 = 30 이라 정상 사용자는 상한에 닿지 않고, 환경변수를 잘못 크게 잡아도 30에서 막힌다.
   (광고 시청 사실 자체는 아직 서버가 확인하지 않는다 — AdMob SSV 연결은 `docs/monetization.md` 참고.)
 """
 
@@ -45,10 +48,13 @@ AD_FREE_PRICE_KRW = 4900
 AD_FREE_PRICE_LABEL = "4,900원"
 
 # AI 분석 하루 무료 횟수와 보상형 광고 설정(환경변수로 조정, 잘못된 값은 기본값).
-AI_FREE_DAILY_LIMIT = 5
+# 2026-12-18: 무료 5회 → 15회(구름이 손해율 검토·서우 님 승인).
+AI_FREE_DAILY_LIMIT = 15
 AI_REWARD_BONUS = 5
 AI_REWARD_MAX_PER_DAY = 3
 AI_REWARD_COOLDOWN_SECONDS = 45
+# 악용 방지 상한: 무료+보상 보너스를 모두 더해도 하루 30회를 넘지 않는다.
+AI_DAILY_HARD_LIMIT = 30
 
 KST = timezone(timedelta(hours=9))
 
@@ -77,7 +83,7 @@ class AIQuotaExceeded(BillingError):
         super().__init__(
             429,
             "ai_daily_limit_reached",
-            "오늘 무료 AI 분석을 다 썼어요. 광고를 보면 5회 더, 평생 광고 제거를 사면 무제한이에요.",
+            "오늘은 여기까지! 광고를 보면 5번 더 저장할 수 있어요.",
             extra={
                 "remaining": quota.get("remaining", 0),
                 "resets_at": quota.get("resets_at"),
@@ -135,6 +141,11 @@ def free_daily_limit() -> int:
     return _env_int("PINMAP_AI_FREE_DAILY_LIMIT", AI_FREE_DAILY_LIMIT)
 
 
+def hard_daily_limit() -> int:
+    """악용 방지 상한(기본 30회). 무료 한도·보상 보너스를 더해도 이 값을 넘지 않는다."""
+    return _env_int("PINMAP_AI_DAILY_HARD_LIMIT", AI_DAILY_HARD_LIMIT, minimum=1)
+
+
 def reward_bonus() -> int:
     return _env_int("PINMAP_AI_REWARD_BONUS", AI_REWARD_BONUS)
 
@@ -174,6 +185,7 @@ def ai_quota(user: dict[str, Any] | None, *, now: datetime | None = None, usage:
         "rewarded_bonus": reward_bonus(),
         "reward_max_per_day": reward_max_per_day(),
         "reward_cooldown_seconds": reward_cooldown_seconds(),
+        "daily_hard_limit": hard_daily_limit(),
         "resets_at": reset.isoformat(timespec="seconds"),
         "resets_in_seconds": max(0, int((reset - current).total_seconds())),
     }
@@ -196,7 +208,11 @@ def ai_quota(user: dict[str, Any] | None, *, now: datetime | None = None, usage:
     pass_active = db.referral_pass_active(user)
     usage = usage if usage is not None else db.get_ai_usage(user["id"], current.date().isoformat())
     unlimited = ad_free or pass_active or not quota_enabled()
-    limit = None if unlimited else free_daily_limit() + reward_bonus() * usage["rewarded_count"]
+    limit = (
+        None
+        if unlimited
+        else min(free_daily_limit() + reward_bonus() * usage["rewarded_count"], hard_daily_limit())
+    )
     remaining = None if limit is None else max(0, limit - usage["used"])
     cooldown_left = 0
     if usage["last_reward_at"] is not None:
@@ -226,6 +242,7 @@ def quota_policy() -> dict[str, Any]:
         "rewarded_bonus": reward_bonus(),
         "reward_max_per_day": reward_max_per_day(),
         "reward_cooldown_seconds": reward_cooldown_seconds(),
+        "daily_hard_limit": hard_daily_limit(),
         "enabled": quota_enabled(),
     }
 

@@ -315,7 +315,8 @@ def test_ios_extension_receipt_and_failure_push(client, monkeypatch):
     monkeypatch.setattr(analysis_push, "post_with_retry", send)
     assert analysis_push.deliver_one()
     assert not analysis_push.deliver_one()
-    assert [item["title"] for item in pushes] == ["장소를 저장하지 못했어요"]
+    # 12차 C S2: 푸시는 저장 완료 / 확인 필요 두 종류뿐 — 실패도 '확인 필요'로 모은다.
+    assert [item["title"] for item in pushes] == ["확인해 주세요"]
     assert pushes[0]["data"]["url"] == f"pinmap://analysis/{job_id}"
 
 

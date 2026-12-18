@@ -626,6 +626,46 @@ def match_place(
     return None
 
 
+# 주소 비교용: 도로명(성수이로 78) / 지번(성수동2가 315-12).
+ROAD_NAME = re.compile(r"[가-힣0-9]+(?:대로|로|길)(?:\d+길)?")
+JIBUN = re.compile(r"([가-힣]{2,10}동)\s*(\d+(?:-\d+)?)")
+
+
+def _address_parts(address: str | None) -> tuple[str | None, str | None, str | None, str | None]:
+    """주소 → (도로명, 번지, 동, 지번). 없으면 None."""
+    text = str(address or "")
+    road = ROAD_NAME.search(text)
+    dong = JIBUN.search(text)
+    if road:
+        after = text[road.end() :].strip().split()
+        number = after[0] if after and re.fullmatch(r"\d+(?:-\d+)?", after[0]) else None
+        return road.group(0), number, None, None
+    if dong:
+        return None, None, dong.group(1), dong.group(2)
+    return None, None, None, None
+
+
+def addresses_agree(left: str | None, right: str | None) -> bool | None:
+    """이미지에서 읽은 주소와 지도 검색 주소가 **같은 곳**인가.
+
+    비교할 수 없을 때(한쪽이 도로명, 다른 쪽이 지번)는 `None` — 모르는 것을 '틀렸다'로
+    취급하지 않는다. 10차 B / 12차 B: 이름만 같은 다른 지점 주소가 덮어쓰는 것을 막는 데 쓴다.
+    """
+    if not left or not right:
+        return None
+    l_road, l_num, l_dong, l_jibun = _address_parts(left)
+    r_road, r_num, r_dong, r_jibun = _address_parts(right)
+    if l_road and r_road:
+        return l_road.replace(" ", "") == r_road.replace(" ", "") and (l_num or "") == (r_num or "")
+    if l_dong and r_dong:
+        return l_dong == r_dong and l_jibun == r_jibun
+    if l_road and r_jibun:
+        return None
+    if l_jibun and r_road:
+        return None
+    return l_road == r_road and l_num == r_num if (l_road or l_num) else None
+
+
 def merge_into_draft(
     draft: dict[str, Any],
     fields: dict[str, Any],
@@ -655,6 +695,12 @@ def merge_into_draft(
         merged = list(dict.fromkeys([*tags, *(draft.get("tags") or [])]))
         draft["tags"] = merged[:5]
         applied.append("tags")
+    # 12차 B: 비전이 읽은 주소가 초안에 없으면(본문 파싱이 놓쳤으면) 그것을 먼저 넣는다.
+    # 지도 검색 주소는 아래에서 같은 곳일 때만 채우고, 다르면 `address_candidate`로만 남긴다.
+    if fields.get("address") and not draft.get("address"):
+        draft["address"] = str(fields["address"])
+        draft["address_source"] = "image"
+        applied.append("address")
 
     if matched:
         draft["lat"] = matched.get("lat")
@@ -662,7 +708,18 @@ def merge_into_draft(
         draft["coord_accuracy"] = "exact"
         address = matched.get("road_address") or matched.get("address")
         if address:
-            draft["address"] = address
+            # 10차 B/12차 B: **이미지(화면)에서 읽은 주소를 지도 검색 주소가 덮어쓰지 않는다.**
+            # 이름만 같고 동네 근거가 없는 다른 지점 주소가 붙던 원인(19건 중 실제 오답 15건)이었다.
+            # 다르면 원래 주소를 그대로 두고 검색 주소는 `address_candidate` 후보로만 남긴다.
+            current = draft.get("address")
+            if current and addresses_agree(current, str(address)) is False:
+                draft["address_candidate"] = address
+                applied.append("address_candidate")
+            elif current:
+                draft["address_source"] = "image+search"
+            else:
+                draft["address"] = address
+                draft["address_source"] = "search"
         key = place_key(matched.get("place_url"))
         if key:
             draft["provider_place_id"] = key
@@ -686,6 +743,10 @@ def fields_to_text(fields: dict[str, Any]) -> str:
         lines.append(f"📍{region}")
     if fields.get("summary"):
         lines.append(str(fields["summary"]))
+    # 12차 B: 화면에서 읽은 주소를 초안까지 가져간다. 이 줄이 없으면 지도 검색 주소만 남아
+    # "사진에 적힌 주소"를 사용자가 고를 수 없었다(10차 B 가드가 비전 경로에서 비어 있던 이유).
+    if fields.get("address"):
+        lines.append(str(fields["address"]))
     menus = fields.get("menus") or []
     if menus:
         parts = []

@@ -43,6 +43,8 @@ OCR_UNAVAILABLE_HINT = (
 AI_LIMIT_HINT = (
     "오늘 무료 AI 읽기 횟수를 다 써서 이 캡처는 AI로 읽지 못했어요. 상호명을 넣으면 사진과 함께 저장돼요."
 )
+# 12차 B(10차 B): 이미지에 적힌 주소와 지도 검색 주소가 달라, 검색 주소를 후보로만 두었다.
+ADDRESS_CANDIDATE_HINT = "지도에서 찾은 주소가 사진에 적힌 주소와 달라요. 맞는 쪽을 골라 주세요."
 
 
 def is_ai_limit_error(exc: BaseException) -> bool:
@@ -357,6 +359,13 @@ def extract_capture(
             needs_review = [*needs_review, "coords"]
         if overseas.OVERSEAS_COORD_WARNING not in warnings:
             warnings = [*warnings, overseas.OVERSEAS_COORD_WARNING]
+    # 12차 B: 지도 검색 주소가 사진 주소와 달라 후보로만 남긴 경우에는, 주소가 채워져 있어도
+    # '확인 필요'로 내린다(위 `filled` 필터가 지워 버리면 사용자는 다른 지점 주소를 그대로 저장하게 된다).
+    if draft.get("address_candidate") or draft.get("address_source") == "search":
+        if "address" not in needs_review:
+            needs_review = [*needs_review, "address"]
+        if draft.get("address_candidate") and ADDRESS_CANDIDATE_HINT not in warnings:
+            warnings = [*warnings, ADDRESS_CANDIDATE_HINT]
     return {
         "index": index,
         "draft": draft,
@@ -367,4 +376,6 @@ def extract_capture(
         "text_read": hint_text,
         "text_source": source,
         "has_name": bool(draft.get("name")),
+        "address_source": draft.get("address_source"),
+        "address_candidate": draft.get("address_candidate"),
     }
