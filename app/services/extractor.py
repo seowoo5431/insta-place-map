@@ -224,7 +224,7 @@ ADDRESS_PATTERNS = [
     # 도로명 주소: "서울 성동구 성수이로 78", "경기 성남시 분당구 판교역로 235"
     re.compile(rf"((?:{_SIDO}){_DISTRICT_PART}\s+[가-힣0-9]{{2,15}}(?:로|길)\s*\d{{1,5}}(?:-\d{{1,5}})?)"),
     # 지번 주소: "서울 마포구 연남동 123-4", "인천 서구 가좌2동 30-48"
-    re.compile(rf"((?:{_SIDO}){_DISTRICT_PART}\s+[가-힣]{{1,10}}\d{{0,2}}(?:동|읍|면)\s*(?:\d{{1,4}}가\s*)?\d{{1,5}}(?:-\d{{1,5}})?)(?![\d가])"),
+    re.compile(rf"((?:{_SIDO}){_DISTRICT_PART}\s+[가-힣]{{1,10}}\d{{0,2}}(?:동|읍|면|리)\s*(?:\d{{1,4}}가\s*)?\d{{1,5}}(?:-\d{{1,5}})?)(?![\d가])"),
 ]
 PRICE_PATTERN = re.compile(
     r"([가-힣A-Za-z0-9][가-힣A-Za-z0-9 \t·&+()]{0,18}?)[ \t]*[:·\-]?[ \t]*"
@@ -4032,6 +4032,125 @@ def _multi_place_names(text: str) -> list[str]:
     return names
 
 
+# --- 여러 곳 글의 상호·주소 같은 블록 짝짓기 (13차 #36, 2026-12-18) ---
+# 38건 재측정 #36에서 `1️⃣ 푸드떼` 아래에 1번 주소가 아니라 3번째 장소(`… 71 3층`) 주소가
+# 대표 초안에 붙었다. `_full_address`가 글 순서가 아니라 ADDRESS_PATTERNS 순서대로 찾아
+# `층`이 붙은 뒤쪽 주소를 먼저 고른 데다, 대표 상호가 어느 장소 블록에 속하는지 보지 않았기
+# 때문이다. 여러 곳 글이면 상호와 주소를 같은 블록 안에서만 짝짓고, 블록 주소가 없거나
+# 둘 이상이면 주소를 비워 `확인 필요`로 내린다.
+_ADDRESS_REST_NOISE = re.compile(r"[\s,·/()\[\]{}<>'\"~!?+:;*※\-]+")
+
+
+def _address_only_line(body: str) -> str | None:
+    """줄이 주소만 적은 줄이면 그 주소를, 상호·설명이 붙어 있으면 None."""
+    address = _cited_address(body)
+    if not address:
+        return None
+    rest = _squash(body.replace(address, " "))
+    rest = re.sub(r"[\(\[][^\)\]]*[\)\]]", " ", rest)  # 주소 뒤 괄호 메모
+    return address if len(_ADDRESS_REST_NOISE.sub("", rest)) <= 2 else None
+
+
+def _english_address_only_line(body: str) -> bool:
+    """`40-37, Yulgok-ro 1-gil, Jongno-gu, Seoul` 같은 영문 병기 주소 줄."""
+    value = _squash(body)
+    if not value or not re.fullmatch(r"[0-9A-Za-z\s,.'&/#\-()]+", value):
+        return False
+    return bool(re.match(r"^\d", value) and "," in value and re.search(r"[A-Za-z]", value))
+
+
+def _mention_only(body: str) -> bool:
+    if not MENTION_PATTERN.search(body):
+        return False
+    return not _squash(MENTION_PATTERN.sub(" ", body)).strip(" -·/|,")
+
+
+def _block_line(text_line: str) -> tuple[int, str, bool]:
+    """블록 나누기용으로 줄 앞 표지를 떼고 (세기, 본문, 표지 여부)를 돌려준다."""
+    line = _squash(text_line)
+    line = re.sub(r"^\d{1,2}:\d{2}(?::\d{2})?\s*", "", line)
+    if not line:
+        return 3, "", False
+    if PIN_MARKER_PATTERN.match(line):
+        return 0, _squash(_clean_emoji(PIN_MARKER_PATTERN.sub("", line))), True
+    if NUMBER_MARKER_PATTERN.match(line):
+        return 1, _squash(_clean_emoji(NUMBER_MARKER_PATTERN.sub("", line))), True
+    if LIST_MARKER_PATTERN.match(line):
+        return 2, _squash(_clean_emoji(LIST_MARKER_PATTERN.sub("", line))), True
+    if EMOJI_PATTERN.match(line):
+        stripped = _squash(EMOJI_PATTERN.sub("", line))
+        body = _squash(_clean_emoji(stripped)) if 0 < len(stripped) <= 40 else ""
+        return 3, body, bool(body)
+    return 3, _squash(_clean_emoji(line)), False
+
+
+def _place_blocks(text: str) -> list[tuple[str, list[str]]]:
+    """여러 곳 글을 장소 블록(상호 줄부터 다음 상호 줄 전까지)으로 나눈다.
+
+    돌려주는 것은 (블록 원문, 블록 안에서 주소로 적은 줄의 주소 목록). 주소만 적은 줄과
+    영문 병기 주소 줄·계정 핸들 줄은 새 블록을 시작하지 않는다.
+    """
+    lines = (text or "").splitlines()
+    entries: list[tuple[int, str, bool]] = []
+    for index, raw in enumerate(lines):
+        line = re.sub(r"^\d{1,2}:\d{2}(?::\d{2})?\s*", "", _squash(raw))
+        if not line:
+            continue
+        _rank, body, marked = _block_line(line)
+        if body:
+            entries.append((index, body, marked))
+
+    starts: list[int] = []
+    for position, (index, body, marked) in enumerate(entries):
+        if _mention_only(body) or _address_only_line(body) or _english_address_only_line(body):
+            continue
+        if not marked:
+            inline = _cited_address(body)
+            numbered = bool(_NUMBERED_PLACE_LINE.match(body))
+            next_is_address = (
+                position + 1 < len(entries) and bool(_address_only_line(entries[position + 1][1]))
+            )
+            if not (inline or numbered or next_is_address):
+                continue
+        starts.append(index)
+
+    blocks: list[tuple[str, list[str]]] = []
+    for order, start in enumerate(starts):
+        end = starts[order + 1] if order + 1 < len(starts) else len(lines)
+        block_addresses: list[str] = []
+        seen: set[str] = set()
+        for raw in lines[start:end]:
+            line = re.sub(r"^\d{1,2}:\d{2}(?::\d{2})?\s*", "", _squash(raw))
+            if not line:
+                continue
+            _rank, body, _marked = _block_line(line)
+            address = _cited_address(body) if body else None
+            if not address:
+                continue
+            key = _address_key(address)
+            if key and key not in seen:
+                seen.add(key)
+                block_addresses.append(address)
+        blocks.append(("\n".join(lines[start:end]), block_addresses))
+    return blocks
+
+
+def _paired_block_address(text: str, name: str | None) -> str | None:
+    """대표 상호와 같은 장소 블록의 주소 하나. 블록을 못 찾거나 주소가 0·2개 이상이면 None."""
+    if not text or not name or name == "이름 미확인":
+        return None
+    key = re.sub(r"\s+", "", name).casefold()
+    if len(key) < 2:
+        return None
+    matches: list[list[str]] = []
+    for block_text, block_addresses in _place_blocks(text):
+        if key in re.sub(r"\s+", "", block_text).casefold():
+            matches.append(block_addresses)
+    if len(matches) != 1 or len(matches[0]) != 1:
+        return None
+    return matches[0][0]
+
+
 # --- 비장소 게시물 가드 (11차 A, 2026-12-18) ---
 # 실측 #8(에그타르트 만드는 과정): 캡션에 `빵만드는 영상`이 있고 주소가 없는데도
 # 해시태그 `#몽스베이커리 #분당맛집`으로 이름·지역·exact 좌표가 만들어져, 확인 없이 저장하면
@@ -4711,6 +4830,21 @@ def extract_place(
     hashtags = _hashtags(raw_text)
     hashtag_hints = _hashtag_hints(hashtags)
 
+    # 여러 곳 글 판정은 상호·주소 짝짓기와 뒤쪽 신호 계산에 모두 쓰이므로 먼저 한 번만 계산한다.
+    cited_addresses = {
+        "".join(value.split())
+        for line in place_text.splitlines()
+        # `(지번: …)`은 같은 곳의 다른 표기라 다른 장소로 세지 않는다.
+        if "지번" not in line and (value := _cited_address(line))
+    }
+    multiple_addresses = len(cited_addresses) > 1
+    multiple_names = _multi_place_names(place_text)
+    multiple_places = (
+        multiple_addresses
+        or _looks_like_multi_place(place_text)
+        or _multiple_marker_places(place_text)
+    )
+
     # --- 가게명 ---
     hint_name, hint_region, hint_source = _platform_name_hint(platform, meta, json_ld, None)
     name: str | None = None
@@ -4878,6 +5012,9 @@ def extract_place(
 
     # --- 주소 ---
     address = address_hint or _address_from(body)
+    if multiple_places:
+        # 여러 곳 글에서는 대표 상호와 같은 장소 블록의 주소만 쓴다(#36).
+        address = _paired_block_address(place_text, name)
     if not address and platform in ("kakao_map", "naver_map") and resolved:
         address = resolved.get("road_address") or resolved.get("address")
     if not address and json_ld and json_ld.get("address"):
@@ -5260,6 +5397,28 @@ def extract_place(
         if hinted_address:
             address = _squash(str(hinted_address)).strip(" ,") or None
 
+    if multiple_places:
+        # AI·지도가 상호를 바꾼 뒤에도 다른 블록의 주소가 섞이지 않게 한 번 더 맞춘다.
+        paired_address = _paired_block_address(place_text, name)
+        block_uncertain = paired_address is None
+        if paired_address is None:
+            address = None
+        elif address is None:
+            address = paired_address
+        elif not matches_place_address(address, {"road_address": paired_address, "address": paired_address}):
+            # 다른 블록에서 얻은 주소·좌표·장소 키는 믿을 수 없다.
+            address = paired_address
+            block_uncertain = True
+        if block_uncertain:
+            # 어느 블록의 장소인지 확정할 수 없으면 주소만이 아니라 좌표·장소 키도 비워
+            # 자동 저장·핀 표시로 이어지지 않게 한다(확인 필요).
+            lat, lng, accuracy = None, None, None
+            coord_source = "block_uncertain"
+            provider_place_id = None
+            resolved = None
+            ai_matched = None
+            location_review_reason = location_review_reason or "multiple_place_block_uncertain"
+
     # --- 지역 라벨은 검증된 주소의 행정구역에서 파생한다 (11차 C) ---
     # 실측 #6(`왕가장충동왕족발`, 주소 대전 대덕구)은 상호 안의 `장충동`이, #9(`광주서울곱창 대전봉명점`,
     # 주소 대전 유성구)은 AI가 고른 `명동`이 라벨을 덮어 썼다. 주소가 있으면 그 주소의 구·시를 쓰고,
@@ -5305,19 +5464,7 @@ def extract_place(
     # --- 여러 곳을 나열한 게시물(TOP3·모음) ---
     # 주소로 적은 줄만 센다(`_cited_address`). 문장 속에서 우연히 걸린 주소까지 세면
     # 한 곳뿐인 글이 여러 곳으로 오인되어 exact 좌표가 approx로 떨어진다(12차 #8).
-    cited_addresses = {
-        "".join(value.split())
-        for line in place_text.splitlines()
-        # `(지번: …)`은 같은 곳의 다른 표기라 다른 장소로 세지 않는다.
-        if "지번" not in line and (value := _cited_address(line))
-    }
-    multiple_addresses = len(cited_addresses) > 1
-    multiple_names = _multi_place_names(place_text)
-    multiple_places = (
-        multiple_addresses
-        or _looks_like_multi_place(place_text)
-        or _multiple_marker_places(place_text)
-    )
+    # (판정 자체는 앞쪽 상호·주소 짝짓기를 위해 이미 계산해 두었다.)
     # 게시물이 말하는 장소 수(번호 목록·이모지+주소 목록·N곳/N개 머리글·주소 목록 중 가장 큰 값).
     multiple_place_count = 0
     if multiple_places:
