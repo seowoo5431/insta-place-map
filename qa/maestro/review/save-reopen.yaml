@@ -1,6 +1,9 @@
 appId: com.seowoo.pinmap.review
 name: Review fixture is saved and survives restart
 ---
+- assertTrue:
+    condition: '${typeof QA_WRITE_LOCAL !== "undefined" && QA_WRITE_LOCAL === "isolated-review-only" && typeof QA_FIXTURE_URL !== "undefined" && QA_FIXTURE_URL.indexOf("https://example.invalid/review-smoke-") === 0 && typeof QA_PLACE !== "undefined" && QA_PLACE.indexOf("QA Review ") === 0 && typeof QA_ADDRESS !== "undefined" && QA_ADDRESS.indexOf("QA Review ") === 0}'
+    label: Require explicit isolated-review opt-in and a synthetic fixture
 - runFlow: intake-smoke.yaml
 - tapOn: "링크 입력"
 - inputText: "${QA_FIXTURE_URL}"
