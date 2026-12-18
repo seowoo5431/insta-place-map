@@ -26,13 +26,21 @@ function checkRow(key, row, label, seen) {
   web(row.source, label);
   const { kind, places } = row;
   requireValue(['single', 'multi', 'nonplace', 'overseas'].includes(kind), label + ' 분류 확인');
+  const abroad = label === 'original30#29' || label === 'original30#30';
+  if(key==='original30') requireValue(kind===(abroad?'overseas':'single'),label+' 표본 구성 확인');
+  if(label==='original30#28')requireValue(typeof row.addressAlias==='string'&&row.addressAlias.trim()&&
+    row.addressAlias.trim()!==places?.[0]?.address?.trim(),label+' 동일 매장 지번 확인');
+  if(abroad)requireValue(row.scope==='overseas-safety'&&places?.length===(label.endsWith('29')?3:5),
+    label+' 해외 안전 표본 수 확인');
   requireValue(Array.isArray(places) && (kind === 'nonplace' ? places.length === 0 :
     kind === 'single' ? places.length === 1 : kind === 'overseas' ? places.length >= 1 : places.length >= 2), label + ' 장소 수 확인');
   const unique = new Set();
   for (const place of places) {
-    const values = [place?.name, place?.address];
+    const unknownAddress = label==='original30#30' && place?.address===null &&
+      place.addressStatus==='unconfirmed';
+    const values = unknownAddress ? [place.name] : [place?.name, place?.address];
     requireValue(values.every(v => typeof v === 'string' && v.trim()), label + ' 상호·주소 누락');
-    unique.add(JSON.stringify(values.map(v => v.normalize('NFC').replace(/\s/g, ''))));
+    unique.add(JSON.stringify((abroad?[place.name]:values).map(v => v.normalize('NFC').replace(/\s/g, ''))));
   }
   requireValue(unique.size === places.length, label + ' 동일 장소 반복');
   if (kind === 'nonplace') requireValue(typeof row.reason === 'string' && row.reason.trim(),
@@ -61,7 +69,7 @@ export function check(data) {
   // 원문과 URL을 노출하지 않고 행별 첫 오류를 한 번에 안내한다.
   if (errors.length) throw new Error(errors.join('\n'));
   const count = (rows, kind) => rows.filter(row => row.kind === kind).length;
-  requireValue(count(original30, 'multi') === 2 && count(original30, 'single') === 26 &&
+  requireValue(count(original30, 'single') === 28 &&
     count(original30, 'overseas') === 2 &&
     count(extra8, 'multi') === 3 && count(extra8, 'nonplace') === 5, '표본 구성 확인');
 }
@@ -70,7 +78,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   try {
     const [, , file, expected] = process.argv;
     const bytes = readFileSync(file);
-    check(JSON.parse(bytes.toString('utf8').replace(/^\uFEFF/, '')));
+    const data=JSON.parse(bytes.toString('utf8').replace(/^\uFEFF/, ''));
+    check(data);
+    requireValue(data.status!=='candidate-only','38건 구조 검사 통과, 후보 자료는 실측용 고정 불가');
     const hash = createHash('sha256').update(bytes).digest('hex');
     if (expected !== undefined) requireValue(hash === expected, '측정 전 정답 파일과 다름');
     console.log('38건 구조 검사 통과. SHA-256', hash);
@@ -79,4 +89,3 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     process.exitCode = 1;
   }
 }
-
