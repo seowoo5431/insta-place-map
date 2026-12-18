@@ -61,6 +61,7 @@ def _address_pair_blocks(text: str) -> list[str]:
                 and not HASHTAG_ONLY.match(name)
                 and not SENTENCE_END.search(name)
                 and not extractor._address_from(name)
+                and not extractor._is_event_place_name(name)
             ):
                 blocks.append(f"{name}\n{next_line}")
                 index += 2
@@ -150,7 +151,7 @@ def split_blocks(text: str, limit: int = MAX_PLACES) -> list[str]:
     result: list[str] = []
     for block in blocks:
         head, tail = _split_head(block[0])
-        if not _usable(head):
+        if not _usable(head) or extractor._is_event_place_name(head):
             continue
         # 주소만 있는 줄(상호명 없음)은 건너뛴다.
         if len(block) == 1 and not tail and _is_address(head) and not _district(head):
@@ -200,7 +201,7 @@ def extract_many(url: str | None, text: str | None, limit: int = MAX_PLACES) -> 
                 name = head
                 if "name" not in needs_review:
                     needs_review.append("name")
-        if not name or name == "이름 미확인" or NOISE.search(name):
+        if not name or name == "이름 미확인" or NOISE.search(name) or extractor._is_event_place_name(name):
             head = _clean((block or "").splitlines()[0]) if block else ""
             if head and not NOISE.search(head) and not HASHTAG_ONLY.match(head) and not URL.search(head):
                 unreadable.append({"label": head[:40], "reason": "no_place"})
