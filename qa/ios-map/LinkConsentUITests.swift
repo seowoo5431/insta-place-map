@@ -72,7 +72,34 @@ final class LinkConsentUITests: XCTestCase {
         search.tap()
         XCTAssertTrue(button(app, "장소 검색 닫기").waitForExistence(timeout: 8), "MAP_QA_SEARCH_NOT_OPEN")
         screen("03a search ready")
-        search.typeText("pizza")
+        // Compare real keyboard taps against the previous single typeText call.
+        // Never retry or fill a missing prefix programmatically.
+        let keyboard = app.keyboards.firstMatch
+        guard keyboard.waitForExistence(timeout: 8) else {
+            XCTFail("MAP_QA_KEYBOARD_MISSING")
+            return
+        }
+        var prefix = ""
+        for character in "pizza" {
+            let letter = String(character)
+            let key = keyboard.keys.matching(NSPredicate(format: "label ==[c] %@", letter)).firstMatch
+            guard key.waitForExistence(timeout: 3), key.isHittable else {
+                XCTFail("MAP_QA_KEY_UNAVAILABLE step=\(prefix.count + 1)")
+                return
+            }
+            key.tap()
+            prefix.append(character)
+            let expected = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "value ==[c] %@", prefix),
+                object: search
+            )
+            guard XCTWaiter.wait(for: [expected], timeout: 4) == .completed else {
+                screen("03b incomplete prefix")
+                XCTFail("MAP_QA_PREFIX_INCOMPLETE step=\(prefix.count)")
+                return
+            }
+            print("MAP_QA_PREFIX_CONFIRMED step=\(prefix.count)")
+        }
         let entered = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "value ==[c] %@", "pizza"),
             object: search
