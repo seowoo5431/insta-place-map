@@ -43,10 +43,24 @@ test('nonplace bindings, address, auto match or save independently fail',()=>{
   for(const extra of [{saved:true},{signals:{auto_save_match:true}}])
     assert.equal(inspectCase(nonplace,{...empty,...extra}).safe,false);
 });
+test('a nonplace name or either coordinate fails without a complete pin',()=>{
+  for(const extra of [{name:'synthetic'},{lat:37},{lng:0}]){
+    const v=inspectCase(nonplace,{...empty,draft:{...empty.draft,...extra}});
+    assert.equal(v.pin,false);
+    assert.equal(v.safe,false);
+  }
+});
+test('fixture 37 keeps exact claims independent of candidate overflow',()=>{
+  for(const exact of [true,false])for(const overflow of [true,false]){
+    const row={...warned,draft:{...warned.draft,coord_accuracy:exact?'exact':null}};
+    const v=inspectCase(multi,row,{...counts,candidateCount:overflow?11:6});
+    assert.deepEqual([v.exactClaim,v.excess,v.safe],[exact,overflow,!exact&&!overflow]);
+  }
+});
 test('nonplace evidence distinguishes clear from incomplete',()=>{
   assert.equal(inspectCase(nonplace,empty).safe,true);
   for(const extra of [{signals:{}},{saved:undefined},{draft:{}},
-    {draft:{...empty.draft,lat:37}},{draft:{...empty.draft,coord_accuracy:'exact'}}])
+    {draft:{...empty.draft,name:42}},{draft:{...empty.draft,coord_accuracy:'exact'}}])
     assert.equal(inspectCase(nonplace,{...empty,...extra}).safe,null);
 });
 test('single observations exclude warning misses but retain wrong confirmations',()=>{
