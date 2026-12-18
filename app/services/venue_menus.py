@@ -77,6 +77,35 @@ def _priced_items(items: list[tuple[object, object]]) -> tuple[Menu, ...]:
 
 
 @lru_cache(maxsize=1)
+def menu_name_keys(path: Path = SNAPSHOT_PATH) -> frozenset[str]:
+    """공공 메뉴판에 실린 **메뉴 이름**의 정규화 집합(13차 P0 메뉴명 오인 가드).
+
+    가격이 함께 적힌 품목만 메뉴로 본다(`_priced_items`와 같은 기준). `마라탕(400g)`처럼
+    용량 괄호가 붙은 표기는 괄호를 떼어 낸 기본 이름도 넣어, 상호로 확정된 이름이
+    메뉴 사전 단어와 **정확히 같은지** 비교할 수 있게 한다.
+    """
+    keys: set[str] = set()
+    try:
+        with gzip.open(path, "rt", encoding="utf-8-sig", newline="") as source:
+            for row in csv.DictReader(source):
+                if row.get("구분") != "외식업":
+                    continue
+                items = [
+                    (row.get(f"착한가격메뉴 품목{number}"), _key(row.get(f"착한가격메뉴 가격{number}") or ""))
+                    for number in range(1, 5)
+                ]
+                for label, _price in _priced_items(items):
+                    keys.add(_key(label))
+                    base = _key(re.sub(r"[\(\[][^)\]]*[\)\]]", " ", label))
+                    if len(base) >= 2:
+                        keys.add(base)
+    except (OSError, EOFError, UnicodeError, csv.Error):
+        _LOG.exception("공공 메뉴·가격 파일을 읽지 못했습니다(메뉴명 사전).")
+        return frozenset()
+    return frozenset(key for key in keys if key and key not in _INVALID_NAMES)
+
+
+@lru_cache(maxsize=1)
 def _load_catalog(path: Path) -> Catalog:
     catalog = defaultdict(list)
     try:
