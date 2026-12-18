@@ -71,6 +71,34 @@ jobs:
           s=s.replace("infoPlist: {", "infoPlist: {\n      NSAppTransportSecurity: { NSAllowsLocalNetworking: true, NSExceptionDomains: { '127.0.0.1': { NSExceptionAllowsInsecureHTTPLoads: true } } },", 1)
           config.write_text(s.replace(old_id,"const IOS_BUNDLE_ID = 'com.seowoo.pinmap.simcheck';")
                              .replace("group.com.seowoo.pinmap", "group.com.seowoo.pinmap.simcheck"))
+          # Only the disposable simulator checkout gets these labels. Never display exception data.
+          if local != "http://127.0.0.1:8767" or os.environ.get("SIM_APP_ID") != "com.seowoo.pinmap.simcheck":
+              raise SystemExit("Unexpected guest diagnostic target")
+          def patch_once(file, old, new):
+              p = Path(file)
+              text = p.read_text()
+              if text.count(old) != 1:
+                  raise SystemExit(f"Guest QA marker mismatch in {p}")
+              p.write_text(text.replace(old, new))
+          
+          actions = "src/services/authActions.ts"
+          storage = "src/services/authStorage.ts"
+          patch_once(actions, "await api.loginGuest(displayName);",
+                     "await api.loginGuest(displayName).catch(() => { throw new Error('QA_GUEST_RESPONSE'); });")
+          patch_once(storage, "const stored = toStoredSession(session, now());",
+                     "const stored = (() => { try { return toStoredSession(session, now()); } catch { throw new Error('QA_GUEST_FORMAT'); } })();")
+          patch_once(storage, "await secureStore().setItemAsync(key, JSON.stringify(stored));",
+                     "try { await secureStore().setItemAsync(key, JSON.stringify(stored)); } catch { throw new Error('QA_GUEST_STORE'); }")
+          app = Path("App.tsx").read_text()
+          start = app.index("const handleGuest = useCallback(")
+          guest = app[start:app.index("}, [api, storage]);", start)]
+          marker = "return toUserMessage(error);"
+          if guest.count(marker) != 1:
+              raise SystemExit("Review guest error handler")
+          labels = ("QA_GUEST_RESPONSE", "QA_GUEST_FORMAT", "QA_GUEST_STORE")
+          cases = " ".join(f"case '{tag}': return '{tag}';" for tag in labels)
+          patch_once("App.tsx", guest, guest.replace(marker,
+              "switch (error instanceof Error ? error.message : '') { " + cases + " default: return 'QA_GUEST_OTHER'; }"))
           PY
       - name: Install locked dependencies and generate a local native project
         run: |
