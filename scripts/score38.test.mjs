@@ -1,6 +1,22 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {inspectCase} from './score38.mjs';
+import {inspectCase,auditPairs} from './score38.mjs';
+test('single observations exclude warning misses but retain wrong confirmations',()=>{
+  const r=inspectCase({mode:'singleObservation'},{signals:{multiple_places:false,multiple_addresses:false},needs_review:[]},
+    {singleAutoCompleted:true,wrongConfirmation:true});
+  assert.equal(r.warningMiss,false);
+  assert.equal(r.includeInSingleRate,false);
+  assert.equal(r.observedAuto,true);
+  assert.equal(r.wrongConfirmation,true);
+});
+test('candidate coverage and mismatched drafts are independent',()=>{
+  const input={draftNames:[1],draftAddresses:[3],candidateNames:[[1],[2],[2],[3,4]]};
+  assert.deepEqual(auditPairs(4,input),{unmatched:[3,4],crossed:true});
+  assert.equal(auditPairs(4,{...input,heldAddresses:[3]}).crossed,null);
+  assert.equal(auditPairs(4,{...input,draftNames:[]}).crossed,null);
+  assert.equal(auditPairs(4,{...input,draftNames:[3]}).crossed,false);
+  assert.throws(()=>auditPairs(4,{...input,draftNames:[0]}));
+});
 const identity={mode:'identity',key:'test:1',lat:37,lng:127};
 test('identity and address presence are separate',()=>{
   assert.deepEqual(inspectCase(identity,{draft:{provider_place_id:'test:1'}}),
