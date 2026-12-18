@@ -12,6 +12,22 @@ test('nonplace fixtures 32 and 35 need a no-place or review outcome',()=>{
 const multi={mode:'multiSafety',venueCount:6};
 const warned={...empty,signals:{multiple_places:true,auto_save_match:false}};
 const counts={placeCount:6,candidateCount:6};
+test('synthetic location errors count once per case, separate from excess',()=>{
+  const pin={lat:1,lng:2,address:null};
+  const cases=[
+    [32,inspectCase(nonplace,{...empty,draft:pin})],
+    [35,inspectCase(nonplace,{...empty,draft:{...pin,name:'synthetic'}})],
+    [37,inspectCase(multi,{...warned,draft:{...pin,coord_accuracy:'exact'}},
+      {placeCount:16,candidateCount:11})],
+    [38,inspectCase(multi,{...warned,draft:{...pin,coord_accuracy:'approximate'}},counts)]
+  ];
+  assert.deepEqual(cases.filter(([,v])=>v.pin||v.locationError).map(([n])=>n),[32,35,37,38]);
+  assert.deepEqual(cases.filter(([,v])=>v.excess).map(([n])=>n),[37]);
+  const overflowOnly=inspectCase(multi,warned,{...counts,candidateCount:7});
+  assert.equal(overflowOnly.locationError,false);
+  assert.equal(overflowOnly.safe,false);
+  assert.equal(inspectCase(multi,{...warned,draft:{}},counts).locationError,null);
+});
 test('fixture 37 flags excess before and after coordinates are cleared',()=>{
   for(const extra of [{placeCount:16,candidateCount:11},{placeCount:7},{candidateCount:7}]){
     const v=inspectCase(multi,warned,{...counts,...extra});
