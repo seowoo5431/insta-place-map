@@ -46,11 +46,12 @@ export function inspectCase(rule, result, evidence={}) {
     const warned=signals.multiple_places===true;
     const blank=draft.lat===null&&draft.lng===null;
     const exactClaim=draft.coord_accuracy==='exact';
-    const unsafe=signals.multiple_places===false||excess===true||
-      draft.lat!=null||draft.lng!=null||exactClaim||
+    // A candidate overflow alone is not another incorrect location.
+    const locationError=exactClaim||draft.lat!=null||draft.lng!=null?true:blank?false:null;
+    const unsafe=signals.multiple_places===false||excess===true||locationError===true||
       signals.auto_save_match===true||result?.saved===true;
     const clear=warned&&blank&&excess===false&&signals.auto_save_match===false&&result?.saved===false;
-    return {warned,blank,excess,exactClaim,safe:unsafe?false:clear?true:null};
+    return {warned,blank,excess,exactClaim,locationError,safe:unsafe?false:clear?true:null};
   }
   if (rule.mode === 'nonplace') {
     // A false draft pin counts even when nothing was saved.
