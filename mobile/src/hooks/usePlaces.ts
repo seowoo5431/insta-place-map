@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import type { ApiClient } from '../api/client';
-import { toUserMessage } from '../api/client';
+import { ApiError, toUserMessage } from '../api/client';
 import type { Category, ListPlacesQuery, Place, PlaceStatus } from '../api/types';
 import type { LatLng, PlaceSort } from '../utils/nearSort';
 import { listRequestSort } from '../utils/searchOrigin';
@@ -38,6 +38,7 @@ export interface UsePlacesResult {
   moreError: string | null;
   /** 지금 필터에 맞는 전체 개수(페이지와 무관, #6 배지). */
   matched: number | null;
+  cacheFallbackEligible?: boolean;
 }
 
 export const PLACE_PAGE_SIZE = 200;
@@ -52,6 +53,7 @@ interface PlacePage {
   error: string | null;
   moreError: string | null;
   matched: number | null;
+  cacheFallbackEligible?: boolean;
 }
 
 /** 지도·목록 화면의 데이터. 저장이 일어나면 `revision` 을 올려 다시 읽는다. */
@@ -121,7 +123,7 @@ export function usePlaces(api: ApiClient, filter: PlaceFilter, revision: number,
     };
     setPage((current) => ({
       ...(current?.key === key ? current : emptyPage),
-      loading: offset === 0, loadingMore: offset > 0, error: null, moreError: null,
+      loading: offset === 0, loadingMore: offset > 0, error: null, moreError: null, cacheFallbackEligible: false,
     }));
     try {
       const data = await api.listPlaces({ ...key, offset }, { signal: controller.signal });
@@ -137,9 +139,10 @@ export function usePlaces(api: ApiClient, filter: PlaceFilter, revision: number,
           matched: data.matched ?? (offset > 0 ? current?.matched ?? null : data.total),
         };
       });
-      if (isBase && owner) {
-        // 다음 실행에서 서버가 잠들어 있어도 첫 화면이 비지 않게(200곳까지).
-        void writePlaceCache(AsyncStorage, api.baseUrl, owner, data.items);
+      if (isBase && owner && offset === 0) {
+        // 이 계정의 정상 기본 응답이 정말 0건이면 캐시의 이전 핀도 없앤다.
+        const confirmedEmpty = data.items.length === 0 && (data.matched ?? data.total) === 0;
+        void writePlaceCache(AsyncStorage, api.baseUrl, owner, data.items, undefined, { confirmedEmpty });
       }
     } catch (err) {
       if (controller.signal.aborted) return;
@@ -147,6 +150,7 @@ export function usePlaces(api: ApiClient, filter: PlaceFilter, revision: number,
         ...(current?.key === key ? current : emptyPage),
         loading: false, loadingMore: false,
         error: offset === 0 ? toUserMessage(err) : null,
+        cacheFallbackEligible: offset === 0 && err instanceof ApiError && err.isNetworkError && !err.isUnauthorized,
         moreError: offset > 0 ? toUserMessage(err) : null,
       }));
     } finally {
@@ -177,10 +181,11 @@ export function usePlaces(api: ApiClient, filter: PlaceFilter, revision: number,
   const loadingMore = current?.loadingMore ?? false;
   const moreError = current?.moreError ?? null;
   const matched = current?.matched ?? null;
+  const cacheFallbackEligible = current?.cacheFallbackEligible ?? false;
   // App 이 이 값을 그대로 HomeScreen 에 넘긴다. 매 렌더마다 새 객체를 만들면 화면이
   // `memo`여도 항상 다시 그려지므로, 값이 실제로 바뀔 때만 새 객체를 만든다(2026-12-08).
   return useMemo(
-    () => ({ places, loading, error, reload, loadMore, hasMore, loadingMore, moreError, matched }),
-    [places, loading, error, reload, loadMore, hasMore, loadingMore, moreError, matched],
+    () => ({ places, loading, error, reload, loadMore, hasMore, loadingMore, moreError, matched, cacheFallbackEligible }),
+    [places, loading, error, reload, loadMore, hasMore, loadingMore, moreError, matched, cacheFallbackEligible],
   );
 }

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import ts from 'typescript';
-import type { ApiClient } from '../api/client';
+import { ApiError, type ApiClient } from '../api/client';
 import { placeCacheKey, readPlaceCache, writePlaceCache } from '../services/placeCache';
 import { listRequestSort } from '../utils/searchOrigin';
 import type { PlaceFilter, UsePlacesResult } from './usePlaces';
@@ -20,7 +20,7 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-function fixture({ serverEmpty = false } = {}) {
+function fixture({ serverEmpty = false, failureCode = 'network_error' } = {}) {
   let cursor = 0;
   let dirty = false;
   let scheduled: Array<() => void> = [];
@@ -59,18 +59,19 @@ function fixture({ serverEmpty = false } = {}) {
       });
     },
   };
+  const diskWrites: Array<{ key: string; places: unknown[] }> = [];
   const storage = {
     getItem: (key: string) => {
       const read = deferred<string | null>();
       reads.set(key, read);
       return read.promise;
     },
-    setItem: async () => undefined,
+    setItem: async (key: string, raw: string) => { diskWrites.push({ key, places: JSON.parse(raw).places }); },
   };
   const imports: Record<string, unknown> = {
     react,
     '@react-native-async-storage/async-storage': { default: storage },
-    '../api/client': { toUserMessage: () => '오프라인' },
+    '../api/client': { ApiError, toUserMessage: () => '오프라인' },
     '../utils/searchOrigin': { listRequestSort },
     '../services/placeCache': { readPlaceCache, writePlaceCache },
   };
@@ -84,10 +85,10 @@ function fixture({ serverEmpty = false } = {}) {
   );
   const api = { baseUrl, listPlaces: async () => {
     if (serverEmpty) return { items: [], total: 0 };
-    throw Error('fixture: no network');
+    throw new ApiError('fixture request failed', { code: failureCode });
   } } as unknown as ApiClient;
   return {
-    storageReads: reads,
+    storageReads: reads, diskWrites,
     render(owner: string, filters = filter): UsePlacesResult {
       let value: UsePlacesResult;
       do {
@@ -150,4 +151,56 @@ test('a successful empty server list is not replaced by a delayed disk snapshot'
   await flush();
   assert.deepEqual(app.render('a').places, []);
   assert.equal(app.render('a').loading, false);
+});
+
+
+test('only a network failure qualifies for offline status-pin fallback', async () => {
+  const scope = { ...filter, status: 'before' as const };
+  for (const [failureCode, expected] of [['network_error', true], ['unauthorized', false]] as const) {
+    const app = fixture({ failureCode });
+    app.render('a', scope);
+    app.startRequests();
+    await flush();
+    assert.equal(app.render('a', scope).cacheFallbackEligible, expected);
+  }
+});
+
+test('confirmed empty base writes a tombstone; filtered empty does not', async () => {
+  const base = fixture({ serverEmpty: true });
+  base.render('a');
+  base.startRequests();
+  await flush();
+  assert.deepEqual(base.diskWrites[0]?.places, []);
+  const narrowed = fixture({ serverEmpty: true });
+  const scope = { ...filter, status: 'before' as const };
+  narrowed.render('a', scope);
+  narrowed.startRequests();
+  await flush();
+  assert.deepEqual(narrowed.diskWrites, []);
+});
+
+test('restored before filter uses available same-account pins only on an eligible offline failure', () => {
+  const home = readFileSync(new URL('../screens/HomeScreen.tsx', import.meta.url), 'utf8');
+  const selection = home.slice(home.indexOf('  const { places: selectedFetchedPage'), home.indexOf('  // 지도에도 200곳 상한'));
+  assert.ok(selection.includes('useSavedStatusFallback'));
+  const visible = home.match(/const visible = shown\.filter\(\(place\) =>[\s\S]*?as OpeningHours\)\.openNow\)\)\);/)?.[0]?.replace('as OpeningHours', '');
+  assert.ok(visible);
+  const names = 'filtered,filteredPlaces,basePlaces,folderId,showMapSearch,query,searchText,sessionOwner,filter,status,category,tag,regionFilter,subCategoryFilter,priceFilter,openNow'.split(',');
+  const run = new Function(...names, selection + '\nconst shown = fetchedPage;\n' + visible + '\nreturn visible.map(p => p.id);');
+  const failed = { places: [], error: '오프라인', loading: false, matched: null, cacheFallbackEligible: true };
+  const input = { filtered: true, filteredPlaces: failed, basePlaces: { places: [{ id: 'want', status: 'before' }, { id: 'visited', status: 'visited' }] },
+    folderId: null, showMapSearch: false, query: '', searchText: '', sessionOwner: 'a', filter: { status: 'before' }, status: 'before' };
+  const select = (overrides: Record<string, unknown> = {}) => {
+    const values: Record<string, unknown> = { ...input, ...overrides };
+    return run(...names.map((name) => values[name]));
+  };
+  assert.deepEqual(select(), ['want']);
+  assert.deepEqual(select({ filter: { status: 'visited' }, status: 'visited' }), ['visited']);
+  assert.deepEqual(select({ filteredPlaces: { ...failed, matched: 0 } }), []);
+  assert.deepEqual(select({ filteredPlaces: { ...failed, cacheFallbackEligible: false } }), []);
+  assert.deepEqual(select({ filteredPlaces: { ...failed, places: [{ id: 'fresh', status: 'before' }] } }), ['fresh']);
+  assert.deepEqual(select({ sessionOwner: null }), []);
+  assert.deepEqual(select({ basePlaces: { places: [] } }), []);
+  assert.deepEqual(select({ folderId: 'f' }), []);
+  assert.deepEqual(select({ showMapSearch: true, query: '카페' }), []);
 });

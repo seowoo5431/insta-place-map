@@ -806,8 +806,17 @@ function HomeScreenView({
   const filtered = Boolean(filter.tag || filter.status || filter.category || filter.subCategory
     || filter.region || filter.bbox || filter.priceFilter || searchText || (filter.sort === 'near' && filter.origin));
   const filteredPlaces = usePlaces(api, filter, revision, Boolean(sessionOwner) && filtered && !folderId, sessionOwner);
-  const { places: fetchedPage, loading: placesLoading, error: placesError, reload: reloadPlaces,
+  const { places: selectedFetchedPage, loading: placesLoading, error: placesError, reload: reloadPlaces,
     loadMore, hasMore, loadingMore, moreError } = filtered ? filteredPlaces : basePlaces;
+  // 오프라인에서 복원된 방문 상태 칩만, 같은 계정의 기본 목록으로 이어서 보여 준다.
+  // 빈 정상 응답, 검색/폴더/영업시간 등 서버 기준이 필요한 경우는 과거 캐시로 대체하지 않는다.
+  const useSavedStatusFallback = Boolean(sessionOwner && filtered && filteredPlaces.cacheFallbackEligible
+    && !placesLoading && filteredPlaces.matched === null && !selectedFetchedPage.length
+    && !folderId && !showMapSearch && !query && !searchText && !openNow
+    && (filter.status === 'before' || filter.status === 'visited')
+    && !filter.tag && !filter.category && !filter.subCategory && !filter.region
+    && !filter.bbox && !filter.priceFilter && !filter.origin);
+  const fetchedPage = useSavedStatusFallback ? basePlaces.places : selectedFetchedPage;
   // 지도에도 200곳 상한을 두지 않는다(#2). 다음 페이지는 아래 효과가 뒤에서 이어 받는다.
   const fetched = useMemo(
     () => (deletedPlaceIds.size ? fetchedPage.filter((place) => !deletedPlaceIds.has(place.id)) : fetchedPage),
