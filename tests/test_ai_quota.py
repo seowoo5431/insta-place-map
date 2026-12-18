@@ -1,4 +1,4 @@
-"""수익화: AI 분석 하루 무료 5회 + 보상형 광고(+5회) 한도(15회 상향은 결정 대기).
+"""수익화: AI 분석 하루 무료 15회 + 보상형 광고(+5회), 악용 상한 30회.
 
 - 실제 OpenAI 호출이 일어난 분석만 센다(지도 링크·직접 검색·확실한 캡션은 무제한).
 - 한도를 넘으면 429 `ai_daily_limit_reached`에 남은 횟수·리셋 시각을 담는다.
@@ -214,7 +214,7 @@ def test_analysis_job_fails_with_limit_code(client, login, openai, monkeypatch):
     job = client.get(f"/api/place-analysis-jobs/{job_id}", headers=headers).json()["job"]
     assert job["status"] == "failed"
     assert job["error"]["code"] == "ai_daily_limit_reached"
-    assert "무료 AI 분석" in job["error"]["message"]
+    assert "오늘은 여기까지" in job["error"]["message"]
 
     # 보상을 받은 뒤 같은 작업을 재시도하면 다시 돈다.
     assert client.post("/api/billing/rewarded-quota", headers=headers).status_code == 200
@@ -311,9 +311,10 @@ def test_existing_database_gets_usage_table(tmp_path, monkeypatch):
 def test_meta_exposes_quota_policy(client):
     body = client.get("/api/meta").json()
     policy = body["monetization"]["ai_quota"]
-    assert policy["daily_free_limit"] == 5
+    assert policy["daily_free_limit"] == 15
     assert policy["rewarded_bonus"] == 5
     assert policy["reward_max_per_day"] == 3
+    assert policy["daily_hard_limit"] == 30
     assert policy["enabled"] is True
 
 
