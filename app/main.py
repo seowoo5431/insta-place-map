@@ -2916,6 +2916,7 @@ def extract_place(payload: ExtractRequest, ctx: Annotated[auth.AuthContext, Depe
         draft.get("lat") is None
         and draft.get("region")
         and not (result.get("signals") or {}).get("non_place_guard")
+        and (result.get("signals") or {}).get("coord_source") != "block_uncertain"
     ):
         lat, lng, accuracy = geocode.geocode(draft.get("name"), draft.get("region"), draft.get("address"))
         if lat is not None:

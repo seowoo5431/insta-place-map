@@ -348,6 +348,8 @@ def _verify_link_location(result: dict[str, Any]) -> None:
     """AI가 이미 확인하지 않은 단일 상호도 지도 검색 결과와 맞춰 본다."""
     draft = result["draft"]
     signals = result.get("signals") or {}
+    if signals.get("coord_source") == "block_uncertain":
+        return
     review = set(result.get("needs_review") or [])
     if (signals.get("auto_save_match") or signals.get("multiple_addresses") or signals.get("ai_matched_place") or signals.get("is_map") or result.get("seek_text") or result.get("candidates") or "name" in review
             or not draft.get("name") or not (draft.get("region") or draft.get("address"))):
@@ -410,6 +412,7 @@ def _process_claimed_job(job_id: str, row: Any) -> bool:
             draft.get("lat") is None
             and draft.get("region")
             and not (result.get("signals") or {}).get("non_place_guard")
+            and (result.get("signals") or {}).get("coord_source") != "block_uncertain"
         ):
             lat, lng, accuracy = geocode.geocode(draft.get("name"), draft.get("region"), draft.get("address"))
             if lat is not None:
