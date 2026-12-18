@@ -42,3 +42,20 @@ for (const [title, change, reason] of [
     assert.throws(() => check(sample), reason);
   });
 }
+
+test('여러 행의 누락과 수량 오류를 원문 노출 없이 함께 보고', () => {
+  const d = structuredClone(fixture);
+  d.original30[26].places.pop();
+  d.original30[28].source = 'private-value';
+  d.extra8.pop();
+  assert.throws(() => check(d), {
+    message: 'original30#27 장소 수 확인\noriginal30#29 출처 URL 확인\nextra8 수량 확인'
+  });
+});
+
+test('배열 누락과 빈 행도 함께 보고', () => {
+  const d = structuredClone(fixture);
+  delete d.previous14;
+  d.extra8[4] = null;
+  assert.throws(() => check(d), /previous14 수량 확인\nextra8#5 출처 URL 확인/);
+});
