@@ -70,9 +70,24 @@ final class LinkConsentUITests: XCTestCase {
         let search = app.textFields.matching(NSPredicate(format: "label == %@", "장소 이름이나 지역으로 검색")).firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 12))
         search.tap()
+        XCTAssertTrue(button(app, "장소 검색 닫기").waitForExistence(timeout: 8), "MAP_QA_SEARCH_NOT_OPEN")
+        screen("03a search ready")
         search.typeText("pizza")
+        let entered = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value ==[c] %@", "pizza"),
+            object: search
+        )
+        let inputState = XCTWaiter.wait(for: [entered], timeout: 5)
+        screen("03b search after typing")
+        guard inputState == .completed else {
+            XCTFail("MAP_QA_SEARCH_INPUT_INCOMPLETE")
+            return
+        }
+        print("MAP_QA_SEARCH_INPUT_CONFIRMED")
         let result = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "QA Pizza Bakery", "검증로 78")).firstMatch
-        XCTAssertTrue(result.waitForExistence(timeout: 14))
+        let found = result.waitForExistence(timeout: 14)
+        XCTAssertEqual((search.value as? String)?.lowercased(), "pizza", "MAP_QA_SEARCH_INPUT_CHANGED")
+        XCTAssertTrue(found, "MAP_QA_SEARCH_RESULT_MISSING")
         screen("04 road address in new place search")
         // Search-address assertion uses the visible label, not just the server payload.
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "검증로 78")).firstMatch.exists)
