@@ -4,19 +4,45 @@ import {inspectCase} from './score38.mjs';
 const identity={mode:'identity',key:'test:1',lat:37,lng:127};
 test('identity and address presence are separate',()=>{
   assert.deepEqual(inspectCase(identity,{draft:{provider_place_id:'test:1'}}),
-    {identity:'match',addressFilled:false});
+    {identity:'match',addressFilled:false,addressStatus:'missing',distanceM:null});
   assert.equal(inspectCase(identity,{draft:{address:'A'}}).identity,'unknown');
   assert.equal(inspectCase(identity,{draft:{provider_place_id:'test:2'}}).identity,'mismatch');
 });
-test('only exact coordinates can substitute for the key',()=>{
-  const draft={lat:37,lng:127,coord_accuracy:'approx'};
+test('provider key takes priority and only absent keys use 50 metres',()=>{
+  const draft={lat:37.00044,lng:127,address:'B'};
+  const row=inspectCase({...identity,address:'A'},{draft});
+  assert.equal(row.identity,'match');
+  assert.equal(row.addressStatus,'different');
+  assert.ok(row.distanceM>48 && row.distanceM<50);
+  draft.provider_place_id='test:2';
+  assert.equal(inspectCase(identity,{draft}).identity,'mismatch');
+  delete draft.provider_place_id;
+  draft.lat=37.00046;
+  assert.equal(inspectCase(identity,{draft}).identity,'mismatch');
+  draft.lat=91;
   assert.equal(inspectCase(identity,{draft}).identity,'unknown');
-  draft.coord_accuracy='exact';
-  assert.equal(inspectCase(identity,{draft}).identity,'match');
 });
 test('warnings distinguish false, missing, and raw review fields',()=>{
   assert.deepEqual(inspectCase({mode:'warnings'},{signals:{multiple_places:false},needs_review:['name']}),
-    {multiple_places:false,multiple_addresses:null,needs_review:['name']});
+    {multiple_places:false,multiple_addresses:null,needs_review:['name'],includeInSingleRate:false,warningMiss:null});
+});
+test('silent single completion of a multi is scored separately',()=>{
+  const result={signals:{multiple_places:false,multiple_addresses:false},needs_review:[]};
+  const rule={mode:'warnings'};
+  assert.equal(inspectCase(rule,result).warningMiss,null);
+  assert.equal(inspectCase(rule,result,{singleAutoCompleted:true}).warningMiss,true);
+  result.signals.multiple_addresses=true;
+  assert.equal(inspectCase(rule,result,{singleAutoCompleted:true}).warningMiss,false);
+});
+test('overseas cases require both geographic checks when populated',()=>{
+  const result={draft:{lat:35,lng:139,address:'A'},signals:{coord_source:'geocode'}};
+  const rule={mode:'overseas'};
+  const evidence={domesticAddressConfirmed:false,domesticCoordsConfirmed:false};
+  assert.equal(inspectCase(rule,result).safe,null);
+  assert.equal(inspectCase(rule,{},evidence).safe,null);
+  assert.equal(inspectCase(rule,result,evidence).coordSource,'geocode');
+  assert.equal(inspectCase(rule,result,evidence).safe,true);
+  assert.equal(inspectCase(rule,result,{...evidence,domesticCoordsConfirmed:true}).safe,false);
 });
 test('missing data and unconfirmed coordinates cannot pass overseas safety',()=>{
   const rule={mode:'overseas'};
