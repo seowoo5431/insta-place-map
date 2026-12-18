@@ -1656,6 +1656,7 @@ function HomeScreenView({
         selectedId={savedPreview?.id ?? null}
         focusOnPinChange={false}
         showZoomControls={false}
+        showSetupNotice={!showMapSearch}
         showMapControls={mapControlsVisible({ hasPreview, previewExpanded, sheet })}
         photoBaseUrl={api.baseUrl}
         bottomInset={hasPreview ? Math.round(previewHeight) : 0}
