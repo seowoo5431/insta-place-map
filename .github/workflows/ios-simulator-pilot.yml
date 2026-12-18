@@ -1,4 +1,4 @@
-name: iOS simulator pilot (no hardware)
+name: iOS simulator motion probe (no hardware)
 on:
   pull_request:
     branches: [main]
@@ -8,7 +8,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ios-simulator-pilot-${{ github.ref }}
+  group: ios-simulator-motion-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   pilot:
@@ -53,6 +53,95 @@ jobs:
           config.write_text(s.replace(old_id,"const IOS_BUNDLE_ID = 'com.seowoo.pinmap.simcheck';")
                              .replace("group.com.seowoo.pinmap", "group.com.seowoo.pinmap.simcheck"))
           PY
+      - name: Mount isolated native motion probe in this runner only
+        run: |
+          set -euo pipefail
+          cat > App.tsx <<'PROBE'
+          import { useEffect, useState } from 'react';
+          import { ScrollView, StyleSheet, Text, View } from 'react-native';
+          import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+          import { Confetti } from './src/components/Confetti';
+          import { PeanutCharacter, type PeanutState } from './src/components/PeanutCharacter';
+          import { PressableScale } from './src/components/PressableScale';
+          import { ScreenEnter } from './src/components/ScreenEnter';
+          
+          const cases: ReadonlyArray<{ label: string; state: PeanutState }> = [
+            { label: '대기·깜빡임·춤', state: 'idle' },
+            { label: '찾는 중', state: 'searching' },
+            { label: '저장 축하', state: 'planting' },
+            { label: '오류', state: 'calm_error' },
+          ];
+          
+          function MotionSamples() {
+            const [replay, setReplay] = useState(0);
+            const [presses, setPresses] = useState([0, 0]);
+          
+            useEffect(() => {
+              const timer = setTimeout(() => setReplay(1), 4500);
+              return () => clearTimeout(timer);
+            }, []);
+          
+            return (
+              <SafeAreaView style={styles.fill}>
+                <ScrollView contentContainerStyle={styles.wrap}>
+                  <Text style={styles.title}>땅콩 모션 검사</Text>
+                  <Text>왼쪽: 켜짐 / 오른쪽: 꺼짐</Text>
+                  {cases.map(({ label, state }) => (
+                    <View key={state} style={styles.row}>
+                      <Text style={styles.label}>{label}</Text>
+                      {[true, false].map((enabled) => (
+                        <View key={String(enabled)} style={styles.cell}>
+                          <PeanutCharacter state={state} size={64} animated={enabled} dance={state === 'idle'}
+                            accessibilityLabel={label + (enabled ? ' 켜짐' : ' 꺼짐')} />
+                        </View>
+                      ))}
+                    </View>
+                  ))}
+                  {(['fade', 'rise', 'push'] as const).map((variant) => (
+                    <View key={variant} style={styles.row}>
+                      {[true, false].map((enabled) => (
+                        <View key={String(enabled)} style={styles.sample}>
+                          <ScreenEnter variant={variant} animated={enabled} replayKey={replay}>
+                            <Text>{variant} / {enabled ? '켬' : '끔'}</Text>
+                          </ScreenEnter>
+                        </View>
+                      ))}
+                    </View>
+                  ))}
+                  <View style={styles.row}>
+                    {[true, false].map((enabled, index) => (
+                      <View key={String(enabled)} style={styles.sample}>
+                        <Confetti burstKey={replay} plan={{ enabled, particles: 12 }} />
+                        <PressableScale animated={enabled} accessibilityRole="button"
+                          onPress={() => {
+                            setPresses((old) => old.map((n, i) => i === index ? n + 1 : n));
+                            setReplay((n) => n + 1);
+                          }}>
+                          <Text>누름 {enabled ? '켬' : '끔'}: {presses[index]}</Text>
+                        </PressableScale>
+                      </View>
+                    ))}
+                  </View>
+                </ScrollView>
+              </SafeAreaView>
+            );
+          }
+          
+          // Test runner can temporarily copy this to mobile/App.tsx. No API, user-data, or release code.
+          export default function NativeMotionProbe() {
+            return <SafeAreaProvider><MotionSamples /></SafeAreaProvider>;
+          }
+          
+          const styles = StyleSheet.create({
+            fill: { flex: 1, backgroundColor: '#fff' },
+            wrap: { paddingHorizontal: 14, paddingBottom: 20, gap: 6 },
+            row: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+            title: { fontSize: 22, fontWeight: '700' },
+            label: { flex: 1 },
+            cell: { flex: 1, alignItems: 'center', minHeight: 74, backgroundColor: '#f7f8f7' },
+            sample: { flex: 1, minHeight: 38, justifyContent: 'center', backgroundColor: '#f4f8f4', padding: 4 },
+          });
+          PROBE
       - name: Install locked dependencies and generate a local native project
         run: |
           set -euo pipefail
@@ -95,104 +184,40 @@ jobs:
           xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/ttangkong-simulator-preview.png"
           printf 'SIM_UDID=%s\n' "$UDID" >> "$GITHUB_ENV"
           printf '%s\n' 'Simulator process started and was still present after eight seconds. Screenshot attached.' >> "$GITHUB_STEP_SUMMARY"
-      - name: Receive two synthetic share links using the installed app
+      - name: Record original character and transition components
         run: |
           set -euo pipefail
-          work="$RUNNER_TEMP/ios-share-probe"
-          mkdir -p "$work"
-          cd "$work"
-          cat > fixture.py <<'PY'
-          import json
-          from http.server import BaseHTTPRequestHandler, HTTPServer
+          python3 - <<'PY'
+          import os, signal, subprocess, time
           from pathlib import Path
-
-          class Handler(BaseHTTPRequestHandler):
-              def reply(self, code, body):
-                  raw = json.dumps(body).encode('utf-8')
-                  self.send_response(code)
-                  self.send_header('Content-Type', 'application/json')
-                  self.send_header('Content-Length', str(len(raw)))
-                  self.end_headers()
-                  self.wfile.write(raw)
-
-              def do_GET(self):
-                  self.reply(200 if self.path == '/health' else 404, {})
-
-              def do_POST(self):
-                  if self.path == '/api/places':
-                      Path('unexpected-save').touch()
-                      self.reply(405, {})
-                      return
-                  if self.path != '/api/places/extract':
-                      self.reply(404, {})
-                      return
-                  n = int(self.headers.get('Content-Length', 0))
-                  if not 1 <= n <= 2048:
-                      self.reply(400, {})
-                      return
-                  body = json.loads(self.rfile.read(n))
-                  with Path('requests.ndjson').open('a', encoding='utf-8') as out:
-                      print(json.dumps({'url': body.get('url'), 'text': body.get('text')},
-                                       ensure_ascii=False), file=out)
-                  self.reply(200, {
-                      'draft': {'name': '', 'menus': [], 'tags': [], 'notes': []},
-                      'confidence': 0, 'warnings': [], 'signals': {}, 'needs_review': [],
-                      'seek_text': True, 'saved': None,
-                  })
-
-          HTTPServer(('127.0.0.1', 8767), Handler).serve_forever()
-          PY
-          cat > check.py <<'PY'
-          import json, sys, time
-          from pathlib import Path
-          from urllib.parse import urlencode
-
-          def expected(name):
-              return {'url': f'https://www.instagram.com/reel/QAOffline{name}/',
-                      'text': f'{name} 서울 테스트로 12 & 2층 + 입구 옆\n두 번째 줄'}
-
-          if sys.argv[1] == 'link':
-              req = expected(sys.argv[2])
-              req['url'] += '?igsh=synthetic&utm_medium=share'
-              print('pinmap://share?' + urlencode(req))
-              raise SystemExit
-          wanted = [expected(n) for n in sys.argv[1:]]
-          log = Path('requests.ndjson')
-          rows = []
-          for _ in range(45):
-              rows = [json.loads(line) for line in log.read_text(encoding='utf-8').splitlines()] if log.exists() else []
-              if Path('unexpected-save').exists():
-                  raise SystemExit('Unexpected save request')
-              if len(rows) >= len(wanted):
-                  break
+          udid, app = os.environ["SIM_UDID"], os.environ["SIM_APP_ID"]
+          out = Path(os.environ["RUNNER_TEMP"]) / "ttangkong-motion.mp4"
+          sim = ["xcrun", "simctl"]
+          subprocess.run([*sim, "terminate", udid, app], check=True)
+          proc = subprocess.Popen([*sim, "io", udid, "recordVideo", "--codec=h264", str(out)])
+          try:
               time.sleep(1)
-          if rows != wanted:
-              raise SystemExit(f'Expected {wanted!r}, got {rows!r}')
-          print(f'Observed {len(rows)} exact extraction request(s); no save request')
+              subprocess.run([*sim, "launch", udid, app], check=True, timeout=25)
+              time.sleep(9)
+          finally:
+              if proc.poll() is None:
+                  proc.send_signal(signal.SIGINT)
+              try:
+                  proc.wait(timeout=35)
+              except subprocess.TimeoutExpired:
+                  proc.kill()
+                  raise
+          if not out.is_file() or out.stat().st_size < 30_000:
+              raise SystemExit("Missing or implausibly small motion recording")
           PY
-          python3 fixture.py > fixture.log 2>&1 &
-          pid=$!
-          trap 'kill "$pid" 2>/dev/null || true' EXIT
-          for i in $(seq 1 20); do
-            if curl -fsS http://127.0.0.1:8767/health >/dev/null 2>&1; then break; fi
-            sleep 1
-          done
-          curl -fsS http://127.0.0.1:8767/health >/dev/null
-          xcrun simctl openurl "$SIM_UDID" "$(python3 check.py link Warm)"
-          python3 check.py Warm
-          xcrun simctl terminate "$SIM_UDID" "$SIM_APP_ID"
-          xcrun simctl openurl "$SIM_UDID" "$(python3 check.py link Cold)"
-          python3 check.py Warm Cold
-          sleep 5
-          python3 check.py Warm Cold
-          printf '%s\n' 'Warm and cold synthetic deep links reached extraction with exact caption and canonical URL. No save request observed. No Instagram app, Share Extension, logged-in UI, real device or live API tested.' >> "$GITHUB_STEP_SUMMARY"
-      - name: Save the simulator launch screenshot
+          printf '%s\n' 'Captured an isolated component probe, not the production app flows. Touch, sign-in, save and real-device behavior are not covered.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Save motion recording and screenshot
         if: success()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: ttangkong-ios-simulator-launch
+          name: ttangkong-ios-motion
           path: |
             ${{ runner.temp }}/ttangkong-simulator-preview.png
-            ${{ runner.temp }}/ios-share-probe/requests.ndjson
+            ${{ runner.temp }}/ttangkong-motion.mp4
           if-no-files-found: error
           retention-days: 3
