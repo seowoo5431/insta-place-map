@@ -330,9 +330,9 @@ function Root() {
   }), []);
   const pendingOAuth = useMemo(() => createPendingOAuthStore(), []);
   const apple = useMemo(() => createExpoAppleSignIn(), []);
-  const kakaoId = KAKAO_CLIENT_ID ?? publicAuth?.client_ids.kakao ?? null;
-  const naverId = NAVER_CLIENT_ID ?? publicAuth?.client_ids.naver ?? null;
-  const googleId = GOOGLE_CLIENT_ID ?? publicAuth?.client_ids.google ?? null;
+  const kakaoId = KAKAO_CLIENT_ID ?? publicAuth?.client_ids?.kakao ?? null;
+  const naverId = NAVER_CLIENT_ID ?? publicAuth?.client_ids?.naver ?? null;
+  const googleId = GOOGLE_CLIENT_ID ?? publicAuth?.client_ids?.google ?? null;
   // 카카오·네이버: 인가 URL → 시스템 브라우저 → `pinmap://auth/{provider}` 딥링크(새 네이티브 모듈 없음).
   const kakao = useMemo(
     () => createOAuthSignIn('kakao', { clientId: kakaoId, redirectUri: AUTH_REDIRECT_URIS.kakao, pendingStore: pendingOAuth }),
