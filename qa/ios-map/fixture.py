@@ -39,6 +39,12 @@ class Handler(BaseHTTPRequestHandler):
         u = urlsplit(self.path)
         path = u.path.rstrip("/")
         q = {k:v[0] for k,v in parse_qs(u.query).items()}
+        if path.startswith("/qa-search/"):
+            parts = path.split("/")
+            if len(parts) != 4 or parts[2] not in ("input", "state") or parts[3] not in ("empty", "one", "other", "full"):
+                return self.reply({}, 400)
+            self.record("qa-search-" + parts[2], tag=parts[3])
+            return self.reply({"ok": True})
         if path == "/health":
             return self.reply({"ok": True})
         if path == "/api/auth/config":
