@@ -19,6 +19,7 @@ import html
 import json
 import math
 import re
+import unicodedata
 from collections.abc import Callable, Iterator
 from typing import Any
 from urllib.parse import parse_qsl, unquote, unquote_plus, urlencode, urlsplit, urlunsplit
@@ -240,6 +241,8 @@ NAME_CONFIDENCE: dict[str, float] = {
     "json_ld": 0.92, "map_search": 0.95, "map_page": 0.85, "map_link": 0.6,
     "blog_title": 0.78, "video_title": 0.72, "ai": 0.88,
     "marker": 0.95, "label": 0.9, "bracket": 0.85, "quote": 0.8,
+    # 메뉴명 오인 가드가 캡션의 다른 상호 후보로 바꾼 이름(확인 필요로 내린다).
+    "menu_guard": 0.55,
     # 첫 줄 문장 끝에 붙은 `#상호`(작성자가 단 가게 태그).
     "headline_tag": 0.8,
     "region_first": 0.72, "first_line": 0.55, "hashtag": 0.45, "fallback": 0.2,
@@ -3691,6 +3694,113 @@ def _is_road_only_name(name: str | None, address: str | None) -> bool:
     return bool(road and road.group(0).replace(" ", "") == compact)
 
 
+# --- 메뉴명 오인 가드 (13차 P0, 구름이 승인 2026-12-18) ---
+# 12차 #21(`용용선생 마라도원`) 릴스: 캡션 마지막 줄
+# `✔️직화마라탕 19,900원 / 버터깐풍기 16,900원`이 표지(✔️)로 시작해, 표지 줄을 믿는
+# 규칙(신뢰도 0.95)이 **메뉴 이름**을 상호로 확정했다. 이름이 메뉴·레시피 사전 단어와
+# 정확히 같고 메뉴 문맥(가격 붙은 줄·대표 메뉴 목록)에서만 나오면 상호 확정을 취소한다.
+# 반대로 캡션 상호와 지도 상호가 같고 주소까지 맞으면 실제 상호가 메뉴명인 가게다.
+MENU_NAME_WARNING = "가게 이름이 메뉴로 보여요. 이 이름이 맞는지 확인해 주세요."
+_MENU_PRICE_LINE = re.compile(r"\d[\d,]*\s*(?:원|₩|won|KRW)", re.I)
+
+
+def _menu_key(value: Any) -> str:
+    """메뉴·상호 비교용 키: 공백·괄호·구두점을 지우고 소문자로 맞춘다."""
+    text = unicodedata.normalize("NFKC", str(value or "")).casefold()
+    return re.sub(r"[\s()\[\]{}·,./\-~'\"\u2018\u2019\u201c\u201d]", "", text)
+
+
+def _menu_dictionary_names() -> frozenset[str]:
+    """공공 메뉴판 스냅숏의 메뉴 이름 집합(지연 로딩·캐시)."""
+    from . import venue_menus
+
+    return venue_menus.menu_name_keys()
+
+
+def _menu_context(name: str | None, text: str | None, menus: list[dict[str, Any]] | None) -> str | None:
+    """이 이름이 **메뉴로 쓰인** 근거. 없으면 `None`.
+
+    - `caption_menu`: 캡션에서 가격과 함께 읽어 낸 대표 메뉴 목록에 같은 이름이 있다.
+    - `price_line`: 이름이 가격이 붙은 줄에 있다(`직화마라탕 19,900원`).
+    - `menu_dictionary`: 이름이 공공 메뉴판의 메뉴 이름과 같고, 캡션에 가격 줄이 둘 이상이다.
+    """
+    key = _menu_key(name)
+    if len(key) < 2:
+        return None
+    for menu in menus or []:
+        if isinstance(menu, dict) and _menu_key(menu.get("name")) == key:
+            return "caption_menu"
+    price_lines = 0
+    matched_price_line = False
+    for line in str(text or "").splitlines():
+        if not _MENU_PRICE_LINE.search(line):
+            continue
+        price_lines += 1
+        if key in _menu_key(line):
+            matched_price_line = True
+    if matched_price_line:
+        return "price_line"
+    if price_lines >= 2 and key in _menu_dictionary_names():
+        return "menu_dictionary"
+    return None
+
+
+def _menu_name_review(
+    name: str | None,
+    name_source: str,
+    *,
+    text: str | None,
+    menus: list[dict[str, Any]] | None,
+    candidates: list[dict[str, Any]],
+    resolved: dict[str, Any] | None,
+    address: str | None,
+) -> dict[str, Any] | None:
+    """확정된 상호가 메뉴명 오인인지 판정한다(13차 P0).
+
+    취소 대상이면 `{"kind": ..., "alternative": str|None}`을, 아니면 `None`을 돌려준다.
+    `alternative`는 캡션의 **다른 상호 후보**(메뉴 이름이 아닌 것)다. 있으면 그 이름으로
+    바꾸되 `확인 필요`로 내리고, 없으면 이름은 그대로 두고 확정만 취소한다.
+    """
+    if not name or name == "이름 미확인":
+        return None
+    kind = _menu_context(name, text, menus)
+    if not kind:
+        return None
+    # 실제 상호가 메뉴명인 가게: 캡션 상호와 지도 상호가 같고 주소까지 맞으면 확정 유지.
+    map_name = str((resolved or {}).get("name") or "")
+    if (
+        resolved
+        and address
+        and map_name
+        and _name_similarity(name, map_name) >= 0.85
+        and matches_place_address(address, resolved)
+    ):
+        return None
+    key = _menu_key(name)
+    # 대체 후보는 근거가 더 나은 것부터 고른다. `first_line`은 "투도우펀 토핑이 출시됨"
+    # 같은 문장 조각이 올라오는 자리라, 캡션 다른 곳에서 읽은 상호(표지·라벨·해시태그)를 먼저 본다.
+    source_rank = {
+        "label": 0, "marker": 1, "bracket": 2, "account": 3, "platform_hint": 4,
+        "hashtag": 5, "address_tail": 6, "address": 7, "region_first": 8,
+        "quote": 9, "first_line": 10,
+    }
+    ordered = sorted(candidates, key=lambda item: source_rank.get(str(item.get("source") or ""), 11))
+    alternative = next(
+        (
+            str(item.get("name"))
+            for item in ordered
+            if item.get("source") != name_source
+            and _menu_key(item.get("name")) != key
+            and len(_menu_key(item.get("name"))) >= 2
+            and not _looks_like_sentence(str(item.get("name") or ""))
+            and not re.search(r"\d", str(item.get("name") or ""))
+            and not _menu_context(str(item.get("name") or ""), text, menus)
+        ),
+        None,
+    )
+    return {"kind": kind, "alternative": alternative}
+
+
 def _name_strength(name: str | None, source: str, text: str) -> tuple[float, bool]:
     """(이름 근거의 세기, 의심 후보 여부).
 
@@ -5230,11 +5340,37 @@ def extract_place(
     # 주소 안의 같은 도로명이면 거리 이름을 상호로 읽은 오탐이므로 이름을 비운다.
     if _is_road_only_name(name, address):
         name, name_source = "이름 미확인", "fallback"
+    # --- 메뉴명 오인 가드 (13차 P0) ---
+    # 상호로 확정된 이름이 메뉴·레시피 사전 단어와 같고 메뉴 문맥에서만 나오면 확정을 취소한다.
+    all_candidates = _collect_name_candidates(
+        body, place_text, hashtag_hints, (hint_name, hint_region, hint_source)
+    )
+    menu_guard: dict[str, Any] | None = None
+    menu_guard_from: str | None = None
+    if name and name != "이름 미확인" and not non_place_guard:
+        menu_guard = _menu_name_review(
+            name,
+            name_source,
+            text=place_text,
+            menus=menus,
+            candidates=all_candidates,
+            resolved=resolved,
+            address=address,
+        )
+        if menu_guard:
+            menu_guard_from = name
+            alternative = menu_guard.get("alternative")
+            if alternative:
+                # 캡션의 다른 상호 후보가 있으면 그 이름으로 바꾸되 확정은 하지 않는다.
+                name, name_source = str(alternative), "menu_guard"
     # AI·지도 검색이 이름을 바꿨을 수 있으니 근거 세기를 다시 계산한다(바뀌지 않았다면
     # 의심 후보 0.5가 그대로 남아 검토 플래그가 붙는다).
     name_conf, weak_name = _name_strength(name, name_source, place_text)
     if non_place_guard:
         # 해시태그·AI만으로 만든 이름을 확정으로 보여 주지 않는다.
+        name_conf = min(name_conf, 0.5)
+    if menu_guard:
+        # 메뉴명이 상호로 올라온 이름은 확정으로 보지 않는다(자동 저장·자동 확정 금지).
         name_conf = min(name_conf, 0.5)
     name_conf, confidence = _confidence_score(
         name_source=name_source,
@@ -5254,6 +5390,7 @@ def extract_place(
         name_conf < 0.6
         or name_conflict
         or non_place_guard
+        or menu_guard
         or (
             name_source == "address_search"
             and address_candidates
@@ -5295,6 +5432,8 @@ def extract_place(
             warnings.append("여러 곳이 담긴 글이에요. 한 곳씩 저장하거나 ‘여러 곳 담기’로 나눠 담아 주세요.")
     if non_place_guard:
         warnings.append(NON_PLACE_WARNING)
+    if menu_guard and MENU_NAME_WARNING not in warnings:
+        warnings.append(MENU_NAME_WARNING)
     # 부분 성공(로그인 벽·본문 차단)이면 캡션 붙여넣기를 한 번 더 권한다.
     if (
         not seek_text
@@ -5306,9 +5445,14 @@ def extract_place(
     # --- 다른 후보: 모호할 때만 상위 후보를 함께 내린다 ---
     # 11차 B: 여러 곳 글은 후보 3개 제한을 풀어 목록 전체(최대 12곳)를 체크리스트로 내린다.
     candidate_limit = 12 if multiple_places else 3
-    all_candidates = _collect_name_candidates(
-        body, place_text, hashtag_hints, (hint_name, hint_region, hint_source)
-    )
+    if menu_guard:
+        # 메뉴 줄에서 올라온 이름을 다시 후보로 보여 주지 않는다(같은 오인을 고르게 된다).
+        all_candidates = [
+            item for item in all_candidates
+            if not _menu_context(str(item.get("name") or ""), place_text, menus)
+            and not _looks_like_sentence(str(item.get("name") or ""))
+            and not re.search(r"\d", str(item.get("name") or ""))
+        ]
     candidates: list[dict[str, Any]] = []
     if multiple_places and multiple_names:
         # 번호·이모지+주소 목록에서 읽은 상호를 먼저 내린다(해시태그 단어 같은 잡음 제외).
@@ -5444,6 +5588,7 @@ def extract_place(
             "canonical_place_key": provider_place_id,
             "resolved_provider": (resolved or {}).get("source"),
             "confidence_breakdown": confidence_breakdown,
+            **({"menu_name_guard": menu_guard["kind"], "menu_name_replaced_from": menu_guard_from} if menu_guard else {}),
         },
         "needs_review": needs_review,
         "seek_text": seek_text,
