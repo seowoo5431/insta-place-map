@@ -119,14 +119,12 @@ test('저장 확인 화면: 접힌 경고문은 inlineWarningsVisible 판정을 
 });
 
 // ── B. 온보딩 여백 재배치 ───────────────────────────────────────────────
-test('온보딩: 그룹을 세로 가운데에 두고 세 단계의 제목 시작 높이가 같다', () => {
+test('온보딩: 작은 화면과 큰 글자에서도 내용과 버튼을 세로로 읽고 누를 수 있다', () => {
   const guide = readFileSync(path.join(SRC, 'components', 'OnboardingGuide.tsx'), 'utf8');
-  assert.match(guide, /page: \{ flexGrow: 1, justifyContent: 'center', paddingHorizontal: spacing\.screen, paddingVertical: spacing\.md \}/);
-  assert.match(guide, /titleSlot: \{ minHeight: 76, paddingTop: spacing\.sm \}/);
-  assert.match(guide, /bodySlot: \{ minHeight: 52, paddingTop: spacing\.sm \}/);
-  assert.match(guide, /artCard: \{\s*minHeight: 196,\s*justifyContent: 'center',\s*paddingVertical: spacing\.xxl,/);
-  assert.match(guide, /artCardTight: \{ minHeight: 152, paddingVertical: spacing\.xl \}/);
-  assert.match(guide, /tipSlot: \{ minHeight: 16 \}/);
+  assert.match(guide, /<ScrollView[\s\S]*GUIDE_STEPS\.map[\s\S]*styles\.footer[\s\S]*<\/ScrollView>/);
+  assert.match(guide, /rowCopy: \{ flex: 1, minWidth: 0/);
+  assert.match(guide, /minHeight: touchSize/);
+  assert.doesNotMatch(guide, /numberOfLines|allowFontScaling=\{false\}/);
 });
 
 // ── C-1. 빈 상태 안내문 좌우 여백 ───────────────────────────────────────

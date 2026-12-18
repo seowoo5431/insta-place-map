@@ -72,3 +72,13 @@ test('안내(OnboardingGuide)는 닫히는 이유를 앱에 알려 준다', asyn
   assert.match(guide, /closeWith\('later'\)/);
   assert.match(guide, /closeWith\('close'\)/);
 });
+
+
+test('내 정보: 접수 배너와 결과 권한은 알림 행 아래에서 독립적으로 조작한다', async () => {
+  const account = await source('src/screens/AccountScreen.tsx');
+  const group = account.slice(account.indexOf('title="알림"'), account.indexOf('{/* 밝기'));
+  assert.match(group, /expanded=\{notificationsOpen\}/);
+  assert.match(group, /notificationsOpen \? \(/);
+  assert.match(group, /공유 접수 배너[\s\S]*onValueChange=\{onToggleAcceptedBanner\}/);
+  assert.match(group, /공유 결과 알림[\s\S]*onEnableAnalysisAlerts\(\)[\s\S]*Linking\.openSettings/);
+});

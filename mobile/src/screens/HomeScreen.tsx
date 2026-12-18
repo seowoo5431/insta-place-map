@@ -82,6 +82,7 @@ import {
   SHEET_OPEN_PERCENT,
   SHEET_SWIPE_THRESHOLD,
   areaPillBottom,
+  showAreaSearchPill,
   mapControlsBottom,
   mapControlsVisible,
   searchSheetHeight,
@@ -369,23 +370,6 @@ function HomeScreenView({
     return () => { active = false; };
   }, [sessionOwner]);
 
-  // 이 지역 재검색(#6): 지도가 멈추면 그 영역의 저장 장소 수를 조용히 센다.
-  // - 디바운스 650ms → 900ms: 손가락을 떼고 지도가 멈춘 뒤 마지막 영역에서 한 번만 묻는다.
-  // - 이 화면이 보이지 않을 때(다른 탭·상세 화면)는 세지 않는다.
-  // - 같은 영역은 `rememberBounds`가 같은 객체를 돌려주므로 다시 부르지 않는다.
-  useEffect(() => {
-    if (!mapBounds || bboxFilter || showMapSearch || folderId || !sessionOwner || !active) { setAreaCount(null); return undefined; }
-    const controller = new AbortController();
-    const timer = setTimeout(() => {
-      void api.countPlacesInBounds(mapBounds, { signal: controller.signal })
-        .then((result) => {
-          if (!controller.signal.aborted) setAreaCount({ matched: result.matched, region: result.region_label });
-        })
-        .catch(() => undefined);
-    }, 900);
-    return () => { clearTimeout(timer); controller.abort(); };
-  }, [active, api, bboxFilter, folderId, mapBounds, sessionOwner, showMapSearch]);
-
   // 마지막 화면 상태 복원(#16): 저장본이 늦게 도착하면 한 번만 화면 값에 적용한다.
   const appliedInitialView = useRef(false);
   useEffect(() => {
@@ -540,6 +524,25 @@ function HomeScreenView({
   const savedPreview = preview ?? symbol?.result?.saved ?? null;
   const symbolPlace = symbol?.result?.place ?? null;
   const hasPreview = Boolean(savedPreview || symbol);
+  // 이 지역 재검색(#6): 지도가 멈추면 그 영역의 저장 장소 수를 조용히 센다.
+  // - 디바운스 650ms → 900ms: 손가락을 떼고 지도가 멈춘 뒤 마지막 영역에서 한 번만 묻는다.
+  // - 이 화면이 보이지 않을 때(다른 탭·상세 화면)는 세지 않는다.
+  // - 같은 영역은 `rememberBounds`가 같은 객체를 돌려주므로 다시 부르지 않는다.
+  useEffect(() => {
+    if (!mapBounds || bboxFilter || showMapSearch || folderId || !sessionOwner || !active || hasPreview) { setAreaCount(null); return undefined; }
+    setAreaCount(null);
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      void api.countPlacesInBounds(mapBounds, { signal: controller.signal })
+        .then((result) => {
+          if (!controller.signal.aborted) setAreaCount({ matched: result.matched, region: result.region_label });
+        })
+        .catch(() => undefined);
+    }, 900);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [active, api, bboxFilter, folderId, hasPreview, mapBounds, sessionOwner, showMapSearch]);
+
+
   const [previewExpanded, setPreviewExpanded] = useState(false);
   const [previewClosing, setPreviewClosing] = useState(false);
   const [previewHeight, setPreviewHeight] = useState(0);
@@ -1849,7 +1852,7 @@ function HomeScreenView({
       ) : null}
 
       {/* 이 지역 재검색(#6): 지도를 옮긴 뒤 그 영역의 저장 장소를 다시 찾는다. */}
-      {(areaCount && areaCount.matched > 0) || bboxFilter ? (
+      {showAreaSearchPill({ hasPreview, showMapSearch, active, folderId, bboxFilter, count: areaCount?.matched }) ? (
         <View style={[styles.areaWrap, { bottom: areaPillBottomOffset }]} pointerEvents="box-none">
           <PressableScale
             accessibilityRole="button"
@@ -1907,7 +1910,8 @@ function HomeScreenView({
           details={savedPreview ? (
             <PinPreviewCard place={savedPreview} api={api}
               onDetail={() => onSelectPlace(savedPreview)} onFolders={() => onOpenPlaceFolders(savedPreview)} />
-          ) : symbolPlace && symbol ? <MapSymbolCard api={api} place={symbolPlace} tap={symbol.tap} /> : null}
+          ) : symbolPlace && symbol ? <MapSymbolCard api={api} place={symbolPlace} tap={symbol.tap}
+            photoPath={symbol.result?.photo_path} attribution={symbol.result?.attribution} /> : null}
           footer={savedPreview ? (
             <>
               <View style={styles.previewFooterRow}>
@@ -2769,8 +2773,9 @@ function PreviewNaverLink({ place }: { place: Parameters<typeof naverPlaceLink>[
   );
 }
 
-function MapSymbolCard({ api, place, tap }: {
+function MapSymbolCard({ api, place, tap, photoPath, attribution }: {
   api: ApiClient; place: NonNullable<MapSymbolResult['place']>; tap: MapSymbolTap;
+  photoPath?: string | null; attribution?: MapSymbolResult['attribution'];
 }) {
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
@@ -2782,6 +2787,7 @@ function MapSymbolCard({ api, place, tap }: {
   return (
     <View style={styles.preview}>
       <VenuePhoto api={api} symbol={tap} place={place} height={PLACE_HERO_COMPACT_HEIGHT} overlay={heroOverlay}
+        prefetchedPhoto={photoPath ? { path: photoPath, attribution: attribution ?? null } : undefined}
         fallback={<PlaceCover place={place} height={PLACE_HERO_COMPACT_HEIGHT} overlay={heroOverlay} />} />
       {category ? <Text style={styles.previewMeta}>{category}</Text> : null}
       <PreviewMenus menus={venueMenu?.menus ?? place.menus} />

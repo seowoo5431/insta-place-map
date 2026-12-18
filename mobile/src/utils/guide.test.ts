@@ -2,16 +2,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { GUIDE_STEPS, guideShareHint } from './guide';
+import { SAVE_LABELS } from './savePath';
 
-test('사용법은 쏙핀처럼 공유 → 저장 → 지도 세 단계다(12차: 2단계는 행동 중심 문장)', () => {
+test('사용법은 쏙핀처럼 공유 → 확인 → 수동 저장 순서다', () => {
   assert.equal(GUIDE_STEPS.length, 3);
+  assert.equal(GUIDE_STEPS[2]?.title, SAVE_LABELS.save);
+  assert.match(GUIDE_STEPS[1]?.body ?? '', /가게 이름과 주소가 맞는지/);
   assert.deepEqual(
     GUIDE_STEPS.map((step) => step.key),
     ['share', 'save', 'map'],
   );
   assert.deepEqual(
     GUIDE_STEPS.map((step) => step.title),
-    ['SNS에서 공유하고 땅콩을 골라요', '링크를 보내고, 확인하고, 담아요', '지도·폴더에 쏙, 동선·공유까지'],
+    ['공유하기', '장소 확인하기', '내 지도에 저장'],
   );
 });
 
