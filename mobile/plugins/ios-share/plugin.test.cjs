@@ -109,6 +109,10 @@ test('공유 확장은 폴더 선택·완료 화면 없이 바로 닫고 상단 
   assert.match(swift, /dequeue\(payload\.url\)/);
   // 창은 접수 직후 스스로 닫는다(별도 '닫기' 버튼을 기다리지 않는다).
   assert.match(swift, /private func close\(\) \{\n    extensionContext\?\.completeRequest/);
-  assert.match(swift, /await notify\(title: "땅콩에서 장소를 찾고 있어요", body: "분석이 끝나면 알려드릴게요\."\)/);
+  // 12차에 인자(onlyWhenEnabled)가 붙어 여러 줄 호출이 됐다 — 문구는 그대로 확인한다.
+  assert.match(
+    swift,
+    /await notify\(\s*title: "땅콩에서 장소를 찾고 있어요",\s*body: "분석이 끝나면 알려드릴게요\.",/
+  );
   assert.doesNotMatch(swift, /closeButton/);
 });
