@@ -1688,17 +1688,15 @@ def create_place(
     overseas.guard_draft(data, data.get("name"), data.get("region"), data.get("address"))
     # 링크·검색 저장도 같은 가게를 두 번 쌓지 않는다. 사용자가 "새 장소로 따로 저장"을
     # 고른 경우에만 allow_duplicate=true 로 이 검사를 건너뛴다.
-    if not allow_duplicate:
-        duplicate = db.find_duplicate_place(data, owner_id=ctx.owner_id)
-        if duplicate is not None:
+    if allow_duplicate:
+        saved, duplicate = db.create_place(data, owner_id=ctx.owner_id), False
+    else:
+        saved, duplicate = db.create_place_once(data, owner_id=ctx.owner_id)
+        if duplicate:
             response.status_code = 200
-            # 이미 저장한 장소라도 사진·메뉴가 비어 있으면 네이버에서 한 번 채운다(응답 뒤).
-            _schedule_naver_prefetch(background, [duplicate], ctx.owner_id)
-            return {**place_view(duplicate), "duplicate": True}
-    saved = db.create_place(data, owner_id=ctx.owner_id)
     # 사진·메뉴·영업시간을 저장할 때 미리 받아 둔다(상세를 처음 열 때 기다리지 않게).
     _schedule_naver_prefetch(background, [saved], ctx.owner_id)
-    return {**place_view(saved), "duplicate": False}
+    return {**place_view(saved), "duplicate": duplicate}
 
 
 @app.get("/api/places/{place_id}")
@@ -3046,12 +3044,12 @@ def create_places_batch(
             overseas.guard_draft(data, data.get("name"), data.get("region"), data.get("address"))
 
             if payload.skip_existing:
-                existing = db.find_duplicate_place({**data, "owner_id": ctx.owner_id}, owner_id=ctx.owner_id)
-                if existing:
-                    skipped.append({"index": index, "place_id": existing["id"], "name": existing["name"]})
+                place, duplicate = db.create_place_once(data, owner_id=ctx.owner_id)
+                if duplicate:
+                    skipped.append({"index": index, "place_id": place["id"], "name": place["name"]})
                     continue
-
-            place = db.create_place(data, owner_id=ctx.owner_id)
+            else:
+                place = db.create_place(data, owner_id=ctx.owner_id)
             if item.photo is not None:
                 raw, mime = _decode_image(item.photo.data_base64, label="캡처")
                 db.add_place_photo(

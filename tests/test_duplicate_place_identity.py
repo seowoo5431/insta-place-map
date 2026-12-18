@@ -9,6 +9,11 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+
+import pytest
+
 VIDEO_URL = "https://www.instagram.com/reel/dup-fix-video/"
 
 PLACE_A = {
@@ -49,6 +54,31 @@ def _saved_places(client, headers) -> list[dict]:
 
 def _saved_count(client, headers) -> int:
     return client.get("/api/places", headers=headers, params={"count_only": "true"}).json()["matched"]
+
+
+@pytest.mark.parametrize("paths", [("single", "single"), ("batch", "batch"), ("single", "batch")])
+def test_concurrent_saves_return_one_pin(client, login, bearer, paths):
+    headers = bearer(login()["access_token"])
+    ready = Barrier(2)
+
+    def submit(path):
+        ready.wait(timeout=10)
+        if path == "batch":
+            body = _batch(client, headers, [PLACE_A], skip_existing=True)
+            if body["created"]:
+                return body["created"][0]["id"], False
+            return body["skipped"][0]["place_id"], True
+        response = client.post("/api/places", headers=headers, json=PLACE_A)
+        assert response.status_code in (200, 201)
+        body = response.json()
+        assert body["duplicate"] == (response.status_code == 200)
+        return body["id"], body["duplicate"]
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first, second = pool.map(submit, paths)
+    assert first[0] == second[0]
+    assert first[1] != second[1]
+    assert _saved_count(client, headers) == 1
 
 
 def test_two_places_from_one_video_link_keep_two_pins_in_map_and_folder(client, login, bearer):
