@@ -9,6 +9,15 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
+from threading import Barrier
+from unittest.mock import Mock
+
+import pytest
+
+from app import db
+
 VIDEO_URL = "https://www.instagram.com/reel/dup-fix-video/"
 
 PLACE_A = {
@@ -49,6 +58,84 @@ def _saved_places(client, headers) -> list[dict]:
 
 def _saved_count(client, headers) -> int:
     return client.get("/api/places", headers=headers, params={"count_only": "true"}).json()["matched"]
+
+
+def test_partial_duplicate_batch_keeps_the_other_shop(client, login, bearer):
+    headers = bearer(login()["access_token"])
+    first = client.post("/api/places", headers=headers, json=PLACE_A)
+    assert first.status_code == 201
+    result = _batch(client, headers, [PLACE_A, PLACE_B], skip_existing=True)
+    assert result["failed_count"] == 0
+    assert result["count"] == result["skipped_count"] == 1
+    assert result["skipped"][0]["index"] == 0
+    assert result["skipped"][0]["place_id"] == first.json()["id"]
+    assert result["created"][0]["name"] == PLACE_B["name"]
+    assert _saved_count(client, headers) == 2
+
+
+def test_missing_postgres_owner_stops_before_lookup(monkeypatch):
+    conn = Mock(dialect="postgres")
+    conn.execute.return_value.fetchone.return_value = None
+    monkeypatch.setattr(db, "get_conn", lambda: nullcontext(conn))
+    with pytest.raises(db.PlaceOwnerMissing):
+        db.create_place_once(PLACE_A, "missing")
+    conn.execute.assert_called_once_with("SELECT id FROM users WHERE id = ? FOR UPDATE", ("missing",))
+
+
+def test_missing_owner_does_not_create_an_anonymous_pin(client, login, bearer, monkeypatch):
+    headers = bearer(login()["access_token"])
+    monkeypatch.setattr(db, "create_place_once", Mock(side_effect=db.PlaceOwnerMissing))
+    response = client.post("/api/places", headers=headers, json=PLACE_A)
+    assert response.status_code == 401
+    result = _batch(client, headers, [PLACE_A], skip_existing=True)
+    assert result["failed"][0]["code"] == "unauthorized"
+    assert result["count"] == _saved_count(client, headers) == 0
+
+
+@pytest.mark.parametrize("paths", [("single", "single"), ("batch", "batch"), ("single", "batch")])
+def test_concurrent_saves_return_one_pin(client, login, bearer, paths):
+    headers = bearer(login()["access_token"])
+    ready = Barrier(2)
+
+    def submit(path):
+        ready.wait(timeout=10)
+        if path == "batch":
+            body = _batch(client, headers, [PLACE_A], skip_existing=True)
+            if body["created"]:
+                return body["created"][0]["id"], False
+            return body["skipped"][0]["place_id"], True
+        response = client.post("/api/places", headers=headers, json=PLACE_A)
+        assert response.status_code in (200, 201)
+        body = response.json()
+        assert body["duplicate"] == (response.status_code == 200)
+        return body["id"], body["duplicate"]
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first, second = pool.map(submit, paths)
+    assert first[0] == second[0]
+    assert first[1] != second[1]
+    assert _saved_count(client, headers) == 1
+
+
+class TestLocalPostgresSave:
+    """Use a fresh local PostgreSQL cluster with a dedicated save_qa role and database.
+
+    Bind only 127.0.0.1:55439 and provide the test password through a local
+    password file. Install requirements-dev.txt and requirements-postgres.txt.
+    Set RUN_LOCAL_SAVE_PG=1 only for this test class. Do not use a tunnel.
+    Run python -m pytest tests/test_duplicate_place_identity.py::TestLocalPostgresSave
+    """
+
+    @pytest.fixture()
+    def client(self, local_save_pg_client):
+        return local_save_pg_client
+
+    @pytest.mark.parametrize("paths", [("single", "single"), ("batch", "batch"), ("single", "batch")])
+    def test_parallel(self, client, login, bearer, paths):
+        test_concurrent_saves_return_one_pin(client, login, bearer, paths)
+
+    def test_partial_batch(self, client, login, bearer):
+        test_partial_duplicate_batch_keeps_the_other_shop(client, login, bearer)
 
 
 def test_two_places_from_one_video_link_keep_two_pins_in_map_and_folder(client, login, bearer):

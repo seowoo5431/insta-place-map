@@ -109,6 +109,37 @@ def client(tmp_path, monkeypatch):
 
 
 @pytest.fixture()
+def local_save_pg_client(tmp_path, monkeypatch):
+    """Dedicated disposable PostgreSQL only. Never inherit the app database URL."""
+    import os
+
+    if os.getenv("RUN_LOCAL_SAVE_PG") != "1":
+        pytest.skip("requires an isolated local PostgreSQL instance")
+    _prepare_env(tmp_path, monkeypatch)
+    monkeypatch.setenv("DATABASE_URL", "postgresql://save_qa@127.0.0.1:55439/save_qa")
+    monkeypatch.setenv("PINMAP_DB_POOL_MAX_SIZE", "4")
+    monkeypatch.setenv("PINMAP_DB_POOL_MIN_SIZE", "1")
+    monkeypatch.setenv("PGOPTIONS", "-c lock_timeout=5000 -c statement_timeout=15000")
+    for key in ("PGHOSTADDR", "PGSERVICE", "PGSERVICEFILE"):
+        monkeypatch.delenv(key, raising=False)
+    from fastapi.testclient import TestClient
+
+    from app.main import app, reset_rate_limits
+
+    db.close_pool()
+    reset_rate_limits()
+    try:
+        with TestClient(app) as pg_client:
+            with db.get_conn() as first, db.get_conn() as second:
+                assert first.dialect == second.dialect == "postgres"
+                query = "SELECT pg_backend_pid() AS pid"
+                assert first.execute(query).fetchone()["pid"] != second.execute(query).fetchone()["pid"]
+            yield pg_client
+    finally:
+        db.close_pool()
+
+
+@pytest.fixture()
 def empty_client(tmp_path, monkeypatch):
     """시드 없이 빈 DB로 시작하는 클라이언트."""
     _prepare_env(tmp_path, monkeypatch, filename="empty.db")
