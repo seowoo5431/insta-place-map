@@ -59,7 +59,7 @@ export function usePlaces(api: ApiClient, filter: PlaceFilter, revision: number,
   const [page, setPage] = useState<PlacePage | null>(null);
   const pending = useRef<AbortController | null>(null);
   // 오프라인 첫 화면: 마지막으로 받은 목록을 서버 응답 전에 먼저 그린다(계정별).
-  const [cacheOwner, setCacheOwner] = useState<string | null>(null);
+  const hydratedCacheKey = useRef<ListPlacesQuery | null>(null);
   const query = filter.q.trim();
   const origin = filter.origin ?? null;
   const requestedSort = listRequestSort(filter.sort, origin);
@@ -89,21 +89,26 @@ export function usePlaces(api: ApiClient, filter: PlaceFilter, revision: number,
     && !filter.region && !filter.bbox && !serverNear && !filter.priceFilter && !query;
 
   useEffect(() => {
-    if (!enabled || !owner || !isBase || cacheOwner === owner) return undefined;
+    if (!enabled || !owner || !isBase || hydratedCacheKey.current === key) return undefined;
     let cancelled = false;
-    setCacheOwner(owner);
     void readPlaceCache(AsyncStorage, api.baseUrl, owner).then((snapshot) => {
-      if (cancelled || !snapshot) return;
+      if (cancelled) return;
+      // 완료 전에 렌더 상태를 바꾸면 이 효과의 cleanup이 자기 자신의 캐시 읽기를 취소한다.
+      hydratedCacheKey.current = key;
+      if (!snapshot) return;
       setPage((current) => {
-        if (current?.key === key && current.places.length) return current;
+        const currentPage = current?.key === key ? current : null;
+        // 최신 서버 응답이 비어 있어도(예: 다른 기기에서 마지막 핀 삭제) 옛 핀을 되살리지 않는다.
+        if (currentPage && (currentPage.places.length || (!currentPage.loading && !currentPage.error))) return current;
         return {
-          key, places: snapshot.places, nextOffset: current?.nextOffset ?? null,
-          loading: true, loadingMore: false, error: null, moreError: null, matched: null,
+          key, places: snapshot.places, nextOffset: null,
+          loading: currentPage?.loading ?? true, loadingMore: false,
+          error: currentPage?.error ?? null, moreError: null, matched: null,
         };
       });
     });
     return () => { cancelled = true; };
-  }, [api.baseUrl, cacheOwner, enabled, isBase, key, owner]);
+  }, [api.baseUrl, enabled, isBase, key, owner]);
 
   const load = useCallback(async (offset: number) => {
     if (!enabled || (offset > 0 && pending.current)) return;
