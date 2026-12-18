@@ -1236,6 +1236,9 @@ export interface MultiExtractResponse {
   /** 아직 목록에 싣지 않은 후보 수. */
   remaining?: number;
   truncated?: boolean;
+  /** 13차 P1-2: 이름·주소를 읽지 못해 목록에 없는 덩어리의 머리줄(더 보기에 보여 준다). */
+  unreadable?: { label: string; reason?: string }[];
+  unreadable_count?: number;
   reason: 'single' | null;
   source_platform: SourcePlatform | string;
   source_url: string | null;

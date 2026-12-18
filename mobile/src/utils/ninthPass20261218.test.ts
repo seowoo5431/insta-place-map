@@ -94,7 +94,9 @@ test('9차 D2: 상세 경고 목록 위에 "AI 초안 기준 기록" 성격 표�
   assert.equal(/제공|지원|출시|추가할 예정/.test(WARNINGS_ORIGIN_NOTE), false);
   const screen = read('screens/ShareConfirmScreen.tsx');
   const box = screen.slice(screen.indexOf('styles.warningsBox'), screen.indexOf('state.extract.warnings.map'));
-  assert.match(box, /WARNINGS_ORIGIN_NOTE/);
+  // 13차 P1-3: 기술 표현('처음 읽은 내용')은 화면에서 빠졌다 — 경고 목록만 남는다.
+  assert.equal(box.includes('WARNINGS_ORIGIN_NOTE'), false);
+  assert.match(box, /shownWarnings\.map/);
 });
 
 // ── A6. 주소 후보 없음 — 막다른 길 없애기 ─────────────────────────────────

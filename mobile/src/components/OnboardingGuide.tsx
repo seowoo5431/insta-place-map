@@ -106,7 +106,7 @@ function FindArt() {
         </View>
       </View>
       {/* 10차 E1(구름이): 카드 아래 절반이 비어 보였다. 링크 → 찾은 값 → 확인의 흐름이
-          한눈에 이어지도록, AI가 채우는 세 값을 칩 세 개로 늘어놓고 마지막에 `자동 확인`을 둔다.
+          한눈에 이어지도록, AI가 채우는 값을 칩으로 늘어놓고 마지막에 `자동으로 채움`을 둔다.
           새 기능을 약속하지 않고 지금 저장 카드가 채우는 값(이름·주소·메뉴)만 보여 준다. */}
       <View style={styles.findBadgeRow}>
         {/* 12차 E: 메뉴는 못 읽는 경우가 많아 "✓ 메뉴" 약속을 뺐다. 이름·주소만 약속한다. */}
@@ -118,9 +118,11 @@ function FindArt() {
           <Ionicons name="checkmark" size={12} color={colors.inkSoft} />
           <Text style={styles.artChipText}>주소</Text>
         </View>
+        {/* 13차 P1-4: `자동 확인`은 확인까지 해 준다는 약속으로 보였다(12차 실측 자동 완료 69.2%,
+            확인 필요 23.3%). 채워 주는 것만 약속하도록 `자동으로 채움`으로 낮췄다. */}
         <View style={[styles.artChip, styles.artChipOn]}>
           <Ionicons name="sparkles" size={13} color={colors.accentIcon} />
-          <Text style={[styles.artChipText, styles.artChipTextOn]}>자동 확인</Text>
+          <Text style={[styles.artChipText, styles.artChipTextOn]}>자동으로 채움</Text>
         </View>
       </View>
     </View>

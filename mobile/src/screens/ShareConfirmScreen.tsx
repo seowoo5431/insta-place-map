@@ -93,7 +93,6 @@ import {
   extractPhase,
 } from '../utils/extractStatus';
 import {
-  WARNINGS_ORIGIN_NOTE,
   coordinateBadgePair,
   coordinateEntryOpen,
   coordinateNeedsAttention,
@@ -216,6 +215,9 @@ export function ShareConfirmScreen({
   const [multiTotal, setMultiTotal] = useState<{ total: number | null; remaining: number | null }>({ total: null, remaining: null });
   /** 본 목록(글이 소개한 곳)의 개수 — 이 뒤는 '같은 주소의 다른 가게' 묶음이다. */
   const [multiMainCount, setMultiMainCount] = useState(0);
+  // 13차 P1-2: 목록에 못 올린 덩어리(이름·주소를 읽지 못한 곳)의 머리줄을 `더 보기`로 보여 준다.
+  const [multiUnreadable, setMultiUnreadable] = useState<string[]>([]);
+  const [multiMoreOpen, setMultiMoreOpen] = useState(false);
   const [multiSelected, setMultiSelected] = useState<Record<number, boolean>>({});
   const [multiBusy, setMultiBusy] = useState(false);
   const [multiError, setMultiError] = useState<string | null>(null);
@@ -1001,6 +1003,8 @@ export function ShareConfirmScreen({
         total: response.total ?? ordered.length,
         remaining: response.remaining ?? Math.max(0, (response.total ?? ordered.length) - ordered.length),
       });
+      setMultiUnreadable((response.unreadable ?? []).map((item) => item.label).filter(Boolean));
+      setMultiMoreOpen(false);
       setMultiSaved(null);
     } catch (error) {
       setMultiError(toUserMessage(error));
@@ -1090,7 +1094,14 @@ export function ShareConfirmScreen({
     && visibleOptions.length === 0 && !duplicate && coords.state === 'ok' && values.coordAccuracy === 'exact'
     && Boolean(values.name.trim()) && !['name', 'address', 'coords'].some((field) => review.has(field));
   const failedLookup = failed && !savedPlace;
-  const showFooterActions = !failedLookup || (hasRecoveryLocation && !captionOpen);
+  // 13차 P1-2: 다중 선택 중에는 단일 저장 CTA('장소를 찾았어요' 카드·고정 저장 버튼)를 숨긴다.
+  // 고정 푸터에는 대신 '선택한 N곳 담기'를 두어 스크롤과 무관하게 눌리게 한다.
+  const multiOpen = Boolean(multiItems) && !savedPlace;
+  const showFooterActions = (!failedLookup || (hasRecoveryLocation && !captionOpen)) && !multiOpen;
+  // 13차 P1-2: `9곳 중 4곳`처럼 남은 곳이 있으면 `더 보기`로 나머지 머리줄을 보여 준다.
+  const multiMore = multiItems
+    ? multiCountLabel({ total: multiTotal.total, shown: multiItems.length, remaining: multiTotal.remaining }).more
+    : null;
 
   // 쏙핀식 사진 카드(2026-12-08): 저장 확인도 사진 위에 이름·카테고리 칩·주소를 얹어 보여 준다.
   // 저장 전에는 공유한 게시물 사진, 저장 뒤에는 내가 올린 사진 → 구글 매장 사진 순으로 쓴다.
@@ -1296,11 +1307,32 @@ export function ShareConfirmScreen({
                     ? '저장하지 못한 곳만 남겼어요. 다시 시도해 주세요.'
                     : `${multiCountLabel({ total: multiTotal.total, shown: multiItems.length, remaining: multiTotal.remaining }).summary} · 담을 곳만 체크해 주세요.`}
                 </Text>
-                {/* 12차 D: 잘려서 보이지 않는 후보가 있으면 개수를 숨기지 않는다. */}
-                {multiCountLabel({ total: multiTotal.total, shown: multiItems.length, remaining: multiTotal.remaining }).more ? (
-                  <Text style={styles.sectionHint}>
-                    {multiCountLabel({ total: multiTotal.total, shown: multiItems.length, remaining: multiTotal.remaining }).more}
-                  </Text>
+                {/* 12차 D: 잘려서 보이지 않는 후보가 있으면 개수를 숨기지 않는다.
+                    13차 P1-2: 개수만 적지 않고 `더 보기`로 나머지 곳의 이름을 볼 수 있게 한다. */}
+                {multiMore ? (
+                  <PressableScale
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: multiMoreOpen }}
+                    accessibilityLabel={`${multiMore} ${multiMoreOpen ? '접기' : '더 보기'}`}
+                    onPress={() => setMultiMoreOpen((open) => !open)}
+                    style={styles.multiMoreRow}
+                  >
+                    <Text style={styles.multiMoreText}>{multiMore}</Text>
+                    <Text style={styles.multiMoreAction}>{multiMoreOpen ? '접기' : '더 보기'}</Text>
+                    <Ionicons name={multiMoreOpen ? 'chevron-up' : 'chevron-down'} size={14} color={colors.accentIcon} />
+                  </PressableScale>
+                ) : null}
+                {multiMore && multiMoreOpen ? (
+                  <View style={styles.multiMoreList}>
+                    {multiUnreadable.map((label) => (
+                      <Text key={label} style={styles.multiMoreItem} numberOfLines={1}>· {label}</Text>
+                    ))}
+                    <Text style={styles.multiMoreHint}>
+                      {multiUnreadable.length
+                        ? '이름이나 주소를 읽지 못한 곳이에요. 필요하면 캡션을 보고 한 곳씩 저장해 주세요.'
+                        : '나머지 곳의 이름을 읽지 못했어요. 캡션을 보고 필요하면 한 곳씩 저장해 주세요.'}
+                    </Text>
+                  </View>
                 ) : null}
               </View>
               {multiItems.map((item, index) => {
@@ -1338,7 +1370,13 @@ export function ShareConfirmScreen({
               <Button label={multiSaved ? folderRetryLabel(multiSaved) : `선택한 ${Object.values(multiSelected).filter(Boolean).length}곳 담기`}
                 loading={multiBusy} onPress={() => void saveMulti()} />
               <Button label="취소" variant="ghost" size="sm" disabled={multiBusy}
-                onPress={() => { setMultiItems(null); setMultiSaved(null); setMultiError(null); }} />
+                onPress={() => {
+                  setMultiItems(null);
+                  setMultiSaved(null);
+                  setMultiError(null);
+                  setMultiUnreadable([]);
+                  setMultiMoreOpen(false);
+                }} />
             </View>
           ) : (
             <View style={styles.multiTrigger}>
@@ -1349,7 +1387,7 @@ export function ShareConfirmScreen({
           )
         ) : null}
 
-        {compactReview && coords.state === 'ok' ? (
+        {compactReview && !multiOpen && coords.state === 'ok' ? (
           <FadeView style={[styles.card, styles.savedCard]} replayKey={values.name}>
             <View style={styles.savedTop}>
               <View style={[styles.savedMark, styles.foundMark]}>
@@ -1587,7 +1625,8 @@ export function ShareConfirmScreen({
                     label={!values.name.trim() || coords.state !== 'ok' ? '위치 확인 필요' : review.size > 0 || values.coordAccuracy === 'approx' ? '일부 확인 필요' : '확인됨'} />
                 </View>
                 {reviewSummary([...review]) ? (
-                  <Text style={styles.sectionHint}>{reviewSummary([...review])} — 배지를 눌러 확인하지 않아도, 항목 옆 배지로 알려 드려요.</Text>
+                  // 13차 P1-3: 설명문은 한 줄로 줄인다(항목 옆 배지가 이미 알려 준다).
+                  <Text style={styles.sectionHint} numberOfLines={1}>{reviewSummary([...review])}</Text>
                 ) : (
                   <Text style={styles.sectionHint}>{manualEntry ? '직접 고른 장소예요. 이름과 지도 위치를 확인한 뒤 저장해 주세요.' : '링크에서 찾은 내용이에요. 저장 전에 한 번만 확인해 주세요.'}</Text>
                 )}
@@ -1635,24 +1674,31 @@ export function ShareConfirmScreen({
                 <View style={styles.addressChoice} accessibilityLabel="주소 고르기">
                   <Text style={styles.addressChoiceLabel}>주소가 둘로 보여요</Text>
                   <View style={styles.addressChoiceRow}>
+                    {/* 13차 P1-1: 라벨만으로는 비교가 안 된다 — 칩 안에 실제 주소를 그대로 보여 준다. */}
                     <PressableScale
                       accessibilityRole="radio"
                       accessibilityState={{ selected: values.address.trim() === addressFromImage }}
+                      accessibilityLabel={`사진에 적힌 주소 ${addressFromImage}`}
                       onPress={() => update('address', addressFromImage)}
+                      containerStyle={styles.addressChoiceSlot}
                       style={[styles.addressChoiceChip, values.address.trim() === addressFromImage ? styles.addressChoiceChipOn : null]}
                     >
+                      <Text style={styles.addressChoiceTag}>사진에 적힌 주소</Text>
                       <Text style={[styles.addressChoiceText, values.address.trim() === addressFromImage ? styles.addressChoiceTextOn : null]} numberOfLines={2}>
-                        사진에 적힌 주소
+                        {addressFromImage}
                       </Text>
                     </PressableScale>
                     <PressableScale
                       accessibilityRole="radio"
                       accessibilityState={{ selected: values.address.trim() === addressCandidate }}
+                      accessibilityLabel={`지도에서 찾은 주소 ${addressCandidate}`}
                       onPress={() => update('address', addressCandidate)}
+                      containerStyle={styles.addressChoiceSlot}
                       style={[styles.addressChoiceChip, values.address.trim() === addressCandidate ? styles.addressChoiceChipOn : null]}
                     >
+                      <Text style={styles.addressChoiceTag}>지도에서 찾은 주소</Text>
                       <Text style={[styles.addressChoiceText, values.address.trim() === addressCandidate ? styles.addressChoiceTextOn : null]} numberOfLines={2}>
-                        지도에서 찾은 주소
+                        {addressCandidate}
                       </Text>
                     </PressableScale>
                   </View>
@@ -1966,8 +2012,7 @@ export function ShareConfirmScreen({
 
             {detailsOpen && shownWarnings.length ? (
               <View style={styles.warningsBox}>
-                {/* 9차 D: 이 목록은 지금 값에 대한 지시가 아니라 초안 때의 기록이다. */}
-                <Text style={styles.warningsNote}>{WARNINGS_ORIGIN_NOTE}</Text>
+                {/* 13차 P1-3: 초안 때의 기술 설명 문구는 뺐다(경고 목록만 남긴다). */}
                 {shownWarnings.map((warning) => (
                   <Text key={warning} style={styles.warning}>
                     · {warning}
@@ -1986,7 +2031,7 @@ export function ShareConfirmScreen({
         ) : null}
       </ScrollView>
 
-      {showFooterActions || notice ? <View style={[styles.footer, { paddingHorizontal: gutter, paddingBottom: insets.bottom + spacing.sm + keyboardPad }]}>
+      {(showFooterActions || multiOpen || notice) ? <View style={[styles.footer, { paddingHorizontal: gutter, paddingBottom: insets.bottom + spacing.sm + keyboardPad }]}>
         {notice ? (
           <FadeView replayKey={notice.text} rise={2}>
             <Text
@@ -1996,6 +2041,18 @@ export function ShareConfirmScreen({
               {notice.text}
             </Text>
           </FadeView>
+        ) : null}
+        {multiOpen ? (
+          // 13차 P1-2: 다중 선택 중 고정 푸터는 '선택한 N곳 담기' 하나만 둔다(단일 저장 CTA와 경쟁 금지).
+          <Button
+            label={multiSaved ? folderRetryLabel(multiSaved) : `선택한 ${Object.values(multiSelected).filter(Boolean).length}곳 담기`}
+            onPress={() => void saveMulti()}
+            fullWidth
+            variant="honey"
+            icon="bookmark-outline"
+            loading={multiBusy}
+            disabled={multiBusy}
+          />
         ) : null}
         {showFooterActions ? (
           <>
@@ -2208,15 +2265,25 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   alertPromptTitle: { ...typography.body, color: colors.ink, fontWeight: '600' },
   alertPromptBody: { ...typography.small, color: colors.inkSoft },
   multiGroupHead: { gap: 2, marginTop: 10, marginBottom: 2 },
+  // 13차 P1-2: `아직 5곳 더 있어요`를 눌러 나머지를 펼치는 줄.
+  multiMoreRow: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 32 },
+  multiMoreText: { ...typography.small, color: colors.inkSoft, fontWeight: '500' },
+  multiMoreAction: { ...typography.small, color: colors.accentIcon, fontWeight: '700' },
+  multiMoreList: { gap: 2, paddingLeft: 2 },
+  multiMoreItem: { ...typography.small, color: colors.inkSoft },
+  multiMoreHint: { ...typography.micro, color: colors.inkFaint, marginTop: 2 },
   multiGroupTitle: { ...typography.small, color: colors.ink, fontWeight: '600' },
   multiGroupHint: { ...typography.micro, color: colors.inkSoft },
   addressChoice: { gap: 6 },
   addressChoiceLabel: { ...typography.micro, color: colors.inkSoft, fontWeight: '600' },
   addressChoiceRow: { flexDirection: 'row', gap: 8 },
+  // 13차 P1-1: 칩 폭은 바깥(터치 영역)에 준다 — 긴 주소가 카드 밖으로 밀리지 않는다.
+  addressChoiceSlot: { flex: 1, minWidth: 0 },
   addressChoiceChip: {
-    flex: 1,
+    flexGrow: 1,
     minHeight: 44,
     justifyContent: 'center',
+    gap: 1,
     paddingHorizontal: spacing.md,
     paddingVertical: 8,
     borderRadius: radius.md,
@@ -2225,6 +2292,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.surfaceMuted,
   },
   addressChoiceChipOn: { borderColor: colors.accent, backgroundColor: colors.accentSoft },
+  addressChoiceTag: { ...typography.micro, color: colors.inkFaint, fontWeight: '600' },
   addressChoiceText: { ...typography.small, color: colors.inkSoft },
   addressChoiceTextOn: { color: colors.ink, fontWeight: '600' },
   warningsBox: { gap: 7, marginTop: 2 },

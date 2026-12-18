@@ -17,7 +17,8 @@ const read = (rel: string) => readFileSync(path.join(SRC, rel), 'utf8');
 // ── E1. 온보딩 2단계: 링크 → 찾은 값 → 확인 흐름이 한눈에 ──────────────────
 test('12차 E1: 2단계 카드는 약속할 수 있는 값(이름·주소)과 자동 확인만 보여 준다', () => {
   const guide = read('components/OnboardingGuide.tsx');
-  for (const label of ['이름', '주소', '자동 확인']) {
+  // 13차 P1-4: `자동 확인`은 확인까지 해 준다는 약속으로 보여 `자동으로 채움`으로 낮췄다.
+  for (const label of ['이름', '주소', '자동으로 채움']) {
     assert.ok(guide.includes(`>${label}<`), `2단계 카드에 ${label} 칩이 없다`);
   }
   // 12차 E: 메뉴는 못 읽는 경우가 많아 '✓ 메뉴' 약속을 뺐다.
@@ -36,9 +37,8 @@ test('10차 E2: 경고 항목 사이를 띄우고 글자를 11 → 12.5 로 올�
   const screen = read('screens/ShareConfirmScreen.tsx');
   assert.match(screen, /warningsBox:\s*\{\s*gap:\s*7/);
   assert.match(screen, /warning:\s*\{\s*fontSize:\s*12\.5/);
-  // 기록 성격 한 줄은 그대로 남는다(경고와 구분되는 안내).
-  assert.match(screen, /warningsNote:/);
-  assert.ok(screen.includes('WARNINGS_ORIGIN_NOTE'));
+  // 13차 P1-3: 'AI가 처음 읽은 내용…' 기술 표현은 화면에서 뺐다(경고 목록만 남긴다).
+  assert.equal(screen.includes('WARNINGS_ORIGIN_NOTE'), false, '기술 표현이 다시 붙었다');
   assert.match(read('utils/coordinateEntry20261218.ts'), /AI가 처음 읽은 내용을 기준으로 남긴 기록이에요/);
 });
 

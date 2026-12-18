@@ -36,7 +36,8 @@ const read = (relative: string) => readFileSync(join(mobileRoot, 'src', relative
 test('저장 완료 화면의 보조 행동은 스크롤 밖 고정 푸터에 있다', () => {
   const confirm = read('screens/ShareConfirmScreen.tsx');
   // 푸터 안에 세 버튼이 있고, 본문(스크롤)에는 더 이상 없다.
-  const footer = confirm.slice(confirm.indexOf('{showFooterActions || notice ?'));
+  // 13차 P1-2로 다중 선택 중에는 같은 푸터에 '선택한 N곳 담기'가 함께 선다.
+  const footer = confirm.slice(confirm.indexOf('styles.footer,'));
   for (const label of ['폴더에 담기', '방금 저장 되돌리기', '계속 저장하기']) {
     assert.ok(footer.includes(`label="${label}"`) || footer.includes(`'${label}'`), `${label} 이 푸터에 없다`);
   }
