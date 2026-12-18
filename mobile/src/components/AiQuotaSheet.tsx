@@ -35,9 +35,9 @@ export interface AiQuotaSheetProps {
 }
 
 /**
- * "오늘 무료 AI 분석 5회를 다 썼어요" 시트.
+ * "오늘은 여기까지!" 시트(12차: 벽처럼 느껴지지 않는 문장).
  *
- * 두 가지 길만 보여 준다: **광고 보고 +5회** 또는 **평생 광고 제거(무제한)**.
+ * 두 가지 길만 보여 준다: **광고 보고 5번 더 저장** 또는 **평생 광고 제거(무제한)**.
  * 광고 SDK가 없는 환경(Expo Go·웹)에서는 보상 버튼 대신 안내만 둔다.
  * 판매를 닫은 기간(무료 출시 빌드·상품 미승인)에는 광고 제거 권유를 아예 그리지 않는다.
  */
@@ -80,7 +80,7 @@ export function AiQuotaSheet({
           <View style={styles.benefitRow}>
             <Ionicons name="play-circle" size={16} color={colors.mint} />
             <Text style={styles.benefitText}>
-              {rewardedAvailable ? '광고를 끝까지 보면 오늘 +5회' : '광고는 TestFlight·스토어 앱에서 볼 수 있어요'}
+              {rewardedAvailable ? `광고를 끝까지 보면 오늘 ${quota?.rewarded_bonus ?? 5}번 더` : '광고는 TestFlight·스토어 앱에서 볼 수 있어요'}
             </Text>
           </View>
           {/* 판매 중이 아니면 '평생 광고 제거' 권유를 그리지 않는다(무료 출시 빌드). */}

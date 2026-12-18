@@ -720,6 +720,8 @@ export interface AiQuota {
   limit: number | null;
   remaining: number | null;
   daily_free_limit: number;
+  /** 악용 방지 상한(무료+보상을 더해도 넘지 않는다, 기본 30). */
+  daily_hard_limit?: number;
   rewarded_bonus: number;
   rewarded_today: number;
   rewards_left: number;
