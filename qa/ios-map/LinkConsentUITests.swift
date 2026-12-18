@@ -116,8 +116,15 @@ final class LinkConsentUITests: XCTestCase {
         XCTAssertEqual((search.value as? String)?.lowercased(), "pizza", "MAP_QA_SEARCH_INPUT_CHANGED")
         XCTAssertTrue(found, "MAP_QA_SEARCH_RESULT_MISSING")
         screen("04 road address in new place search")
-        // Search-address assertion uses the visible label, not just the server payload.
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "검증로 78")).firstMatch.exists)
+        // iOS groups the name and address under the accessible result button.
+        // Keep the row capture for visual review of clipping and rendered text.
+        XCTAssertTrue(result.isHittable, "MAP_QA_ADDRESS_ROW_OBSCURED")
+        XCTAssertTrue(result.label.contains("대전 유성구 검증로 78"), "MAP_QA_ROAD_ADDRESS_MISSING")
+        let row = XCTAttachment(screenshot: result.screenshot())
+        row.name = "04a search result row"
+        row.lifetime = .keepAlways
+        add(row)
+        print("MAP_QA_ADDRESS_BUTTON_CONFIRMED")
         let close = button(app, "장소 검색 닫기")
         if close.exists { close.tap() } else { tap(app, "검색 닫기") }
         XCTAssertTrue(button(app, "가상 첫 피자").waitForExistence(timeout: 12))
