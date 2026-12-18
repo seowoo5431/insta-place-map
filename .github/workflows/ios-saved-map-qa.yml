@@ -21,7 +21,7 @@ jobs:
       PINMAP_UPDATES_DISABLED: 'true'
       PINMAP_ADMOB_ENABLED: 'false'
       PINMAP_AD_FREE_SALE: 'off'
-      MAP_CANDIDATE_SHA: '602876ac023cbeeef13083c203eae297ece1082b'
+      MAP_CANDIDATE_SHA: 'a90c5dccef5b423cf8eeb85d46784fc33ba13914'
       DEVELOPER_DIR: /Applications/Xcode_26.5.app/Contents/Developer
       EXPO_PUBLIC_API_BASE_URL: http://127.0.0.1:8767
       SIM_APP_ID: com.seowoo.pinmap.simcheck
@@ -81,6 +81,20 @@ jobs:
                   raise SystemExit(f"Guest QA marker mismatch in {p}")
               p.write_text(text.replace(old, new))
           
+          # Synthetic search only. Observe the callback and the committed query independently.
+          home = "src/screens/HomeScreen.tsx"
+          anchor = "const showMapSearch = !startInSaved && mapSearching;"
+          patch_once(home, anchor, anchor + """
+            const qaSearchStage = (stage: 'input' | 'state', text: string) => {
+              const tag = text.toLowerCase() === 'pizza' ? 'full' : text.length === 0 ? 'empty' : text.length === 1 ? 'one' : 'other';
+              setTimeout(() => {
+                void fetch('http://127.0.0.1:8767/qa-search/' + stage + '/' + tag).catch(() => {});
+              }, 0);
+            };
+            useEffect(() => {
+              if (showMapSearch) qaSearchStage('state', searchText);
+            }, [showMapSearch, searchText]);""")
+          patch_once(home, "setQuery(value);", "setQuery(value);\n                qaSearchStage('input', value);")
           actions = "src/services/authActions.ts"
           storage = "src/services/authStorage.ts"
           patch_once(actions, "await api.loginGuest(displayName);",
