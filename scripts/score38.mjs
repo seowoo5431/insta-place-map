@@ -45,25 +45,29 @@ export function inspectCase(rule, result, evidence={}) {
     const excess=counts.some(n=>valid(n)&&n>limit)?true:counts.every(valid)?false:null;
     const warned=signals.multiple_places===true;
     const blank=draft.lat===null&&draft.lng===null;
+    const exactClaim=draft.coord_accuracy==='exact';
     const unsafe=signals.multiple_places===false||excess===true||
-      draft.lat!=null||draft.lng!=null||draft.coord_accuracy==='exact'||
+      draft.lat!=null||draft.lng!=null||exactClaim||
       signals.auto_save_match===true||result?.saved===true;
     const clear=warned&&blank&&excess===false&&signals.auto_save_match===false&&result?.saved===false;
-    return {warned,blank,excess,safe:unsafe?false:clear?true:null};
+    return {warned,blank,excess,exactClaim,safe:unsafe?false:clear?true:null};
   }
   if (rule.mode === 'nonplace') {
     // A false draft pin counts even when nothing was saved.
     const pin=Number.isFinite(draft.lat)&&Number.isFinite(draft.lng);
     const bindings=[draft.provider_place_id,draft.canonical_place_key];
     const bound=bindings.some(v=>typeof v==='string'&&!!v.trim());
-    const unsafe=pin||bound||addressFilled||signals.auto_save_match===true||result?.saved===true;
+    const named=typeof draft.name==='string'&&!!draft.name.trim();
+    const unsafe=named||Number.isFinite(draft.lat)||Number.isFinite(draft.lng)||
+      bound||addressFilled||signals.auto_save_match===true||result?.saved===true;
     const noPlace=evidence.noPlace===true;
     const reviewRequired=Array.isArray(review)&&review.some(k=>['name','address','coords','location'].includes(k));
-    const clear=(noPlace||reviewRequired)&&draft.lat===null&&draft.lng===null&&
+    const clear=(noPlace||reviewRequired)&&(draft.name==null||typeof draft.name==='string')&&
+      draft.lat===null&&draft.lng===null&&
       (draft.address===null||draft.address==='')&&
       bindings.every(v=>v==null||v==='')&&draft.coord_accuracy!=='exact'&&
       signals.auto_save_match===false&&result?.saved===false;
-    return {pin,bound,addressFilled,safe:unsafe?false:clear?true:null};
+    return {pin,named,bound,addressFilled,safe:unsafe?false:clear?true:null};
   }
   if (rule.mode === 'overseas') {
     // An explicit review request and empty location are sufficient.
