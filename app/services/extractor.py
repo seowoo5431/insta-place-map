@@ -4412,6 +4412,31 @@ def _address_from(text: str) -> str | None:
     return _full_address(text) or _labeled_address(text) or _loose_address(text)
 
 
+def _cited_address(line: str) -> str | None:
+    """본문이 **주소로 적은 줄**의 주소만 돌려준다(여러 곳 글 판정용).
+
+    실측 #8(`나랑가`) 첫 줄 `오도로 10피스에 4만원망원동 인생 참치초밥집`에서
+    `_loose_address`가 `오도로 10`을 주소로 읽었다. 진짜 주소를 적은 `📍 서울 마포구
+    성미산로 71 1층` 줄과 함께 두 곳으로 세어져, 한 곳뿐인 게시물이 `여러 곳(2곳)`으로
+    오인되고 exact 좌표가 approx로 떨어졌다(12차 #8). 문장 속에서 우연히 걸린 주소는
+    주소를 적은 줄이 아니므로 세지 않는다.
+
+    - 시·도로 시작하는 정식 주소, `주소:`·`📍` 라벨 주소는 그대로 인정한다.
+    - 시·도를 생략한 주소는 그 줄이 주소만으로 이루어졌을 때만(`서울` 없이
+      `성수이로 78 2층`) 인정한다. 상호가 붙어 있어도 `상호 성수이로 78`처럼 짧으면 인정한다.
+    """
+    stripped = _ADDRESS_LINE_MARKER.sub("", line or "").strip()
+    full = _full_address(stripped) or _labeled_address(stripped)
+    if full:
+        return full
+    loose = _loose_address(stripped)
+    if not loose:
+        return None
+    # 주소를 뺀 나머지가 짧은 꼬리(상호·층수·이모지)면 주소 줄로 본다.
+    rest = re.sub(r"[\s,·/()\[\]{}<>'\"~!?+:;*※-]+", "", _squash(stripped.replace(loose, " ")))
+    return loose if len(rest) <= 6 else None
+
+
 def _station_from(text: str) -> dict[str, str | None]:
     """"2호선 성수역 3번 출구" 같은 지하철 정보를 찾는다."""
     for match in STATION_PATTERN.finditer(text):
@@ -5258,11 +5283,13 @@ def extract_place(
         accuracy = "approx"
 
     # --- 여러 곳을 나열한 게시물(TOP3·모음) ---
+    # 주소로 적은 줄만 센다(`_cited_address`). 문장 속에서 우연히 걸린 주소까지 세면
+    # 한 곳뿐인 글이 여러 곳으로 오인되어 exact 좌표가 approx로 떨어진다(12차 #8).
     cited_addresses = {
         "".join(value.split())
         for line in place_text.splitlines()
         # `(지번: …)`은 같은 곳의 다른 표기라 다른 장소로 세지 않는다.
-        if "지번" not in line and (value := _address_from(line))
+        if "지번" not in line and (value := _cited_address(line))
     }
     multiple_addresses = len(cited_addresses) > 1
     multiple_names = _multi_place_names(place_text)
