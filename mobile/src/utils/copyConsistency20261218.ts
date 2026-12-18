@@ -222,3 +222,20 @@ export function showMapChrome(input: {
     && !input.error;
   return !trulyEmpty;
 }
+
+/**
+ * 12차 E: 경고 목록에 남으면 안 되는 문장을 걷어 낸다.
+ *
+ * 메뉴를 못 읽은 것은 **메뉴 칸의 조용한 안내**로만 알린다(6차 A 결정). 서버가 메뉴 관련
+ * 경고를 보내도 경고 목록에는 올리지 않는다. 같은 문장이 두 번 오면 하나만 남긴다.
+ */
+export function visibleWarnings(warnings: string[] | null | undefined): string[] {
+  const result: string[] = [];
+  for (const warning of warnings ?? []) {
+    const text = (warning ?? '').trim();
+    if (!text) continue;
+    if (text.includes('대표 메뉴') || text.includes('메뉴를 읽지') || text.includes('메뉴 정보를 찾지')) continue;
+    if (!result.includes(text)) result.push(text);
+  }
+  return result;
+}

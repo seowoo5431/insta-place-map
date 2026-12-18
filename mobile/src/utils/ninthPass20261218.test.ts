@@ -45,10 +45,11 @@ test('9차 D1: 한쪽만 넣었거나 범위를 벗어나면 둘 다 확인 필�
   }
 });
 
-test('9차 D1: 화면은 두 칸 모두에 같은 배지를 넘긴다(한쪽만 넘기던 8차 캡처 문제)', () => {
+test('12차 E: 위도·경도는 한 쌍으로 배지 하나만 보여 준다', () => {
   const screen = read('screens/ShareConfirmScreen.tsx');
   assert.match(screen, /evidence=\{coordBadges\.lat\}/);
-  assert.match(screen, /evidence=\{coordBadges\.lng\}/);
+  // 12차 E: 두 칸에 같은 배지를 두 번 그리지 않는다(한 쌍 = 배지 하나).
+  assert.equal(screen.includes('evidence={coordBadges.lng}'), false);
   // 예전처럼 위도만 근거를 계산하던 식이 남아 있으면 안 된다.
   assert.equal(screen.includes("evidenceFor('coords'"), false);
 });

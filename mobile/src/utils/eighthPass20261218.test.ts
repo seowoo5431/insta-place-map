@@ -56,12 +56,12 @@ test('화면 문구에 좌표·서버·caption·토큰이 남아 있지 않다',
   }
 });
 
-test('저장 확인 화면: 세부 정보 설명과 AI 확인 줄이 바뀐 문구를 쓴다', () => {
+test('저장 확인 화면: 세부 정보 설명과 확인 줄이 바뀐 문구를 쓴다', () => {
   const screen = readFileSync(path.join(SRC, 'screens', 'ShareConfirmScreen.tsx'), 'utf8');
   assert.match(screen, /카테고리·대표 메뉴·한줄 소개·메모·태그·위치 직접 입력/);
-  assert.match(screen, /AI 확인 정도 \{confidencePercent\}%/);
-  assert.match(screen, /nameSourceSuffix\(state\.extract\?\.signals\?\.name_source\)/);
-  assert.match(screen, /'AI가 모든 항목을 확인했어요\.'/);
+  // 12차 E: 'AI 확인 정도 61%'·이름 출처 같은 기술 표현은 기본 화면에서 뺐다.
+  assert.equal(screen.includes('AI 확인 정도'), false, 'AI 확인 정도가 남았다');
+  assert.equal(screen.includes('nameSourceSuffix(state.extract?.signals?.name_source)'), false, '이름 출처 줄이 남았다');
   assert.equal(screen.includes('서버 정확도'), false, '서버 정확도가 남았다');
   assert.equal(screen.includes('이름 근거'), false, '이름 근거가 남았다');
   assert.equal(screen.includes('좌표 직접'), false, '좌표 직접 입력이 남았다');
@@ -112,9 +112,10 @@ test('서버 경고문: 펼친 상세·직접 입력·경고 없음이면 접힌
 
 test('저장 확인 화면: 접힌 경고문은 inlineWarningsVisible 판정을 거쳐 그린다', () => {
   const screen = readFileSync(path.join(SRC, 'screens', 'ShareConfirmScreen.tsx'), 'utf8');
-  assert.match(screen, /state\.extract\?\.warnings\.length && inlineWarningsVisible\(detailsOpen, manualEntry, state\.extract\.warnings, baseline, values\)/);
-  // 펼친 상세 영역의 경고 기록은 그대로 남는다.
-  assert.match(screen, /\{detailsOpen && state\.extract\?\.warnings\.length \?/);
+  // 12차 E: 메뉴 관련 문장을 걸러 낸 shownWarnings 로 그린다.
+  assert.match(screen, /shownWarnings\.length > 0 && inlineWarningsVisible\(detailsOpen, manualEntry, shownWarnings, baseline, values\)/);
+  // 펼친 상세 영역의 경고 기록은 그대로 남는다(단, 메뉴 문장은 걸러 낸 목록).
+  assert.match(screen, /\{detailsOpen && shownWarnings\.length \?/);
 });
 
 // ── B. 온보딩 여백 재배치 ───────────────────────────────────────────────

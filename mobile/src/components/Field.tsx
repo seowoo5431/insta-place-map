@@ -20,6 +20,8 @@ export interface FieldProps {
   error?: string | null;
   hint?: string | null;
   multiline?: boolean;
+  /** multiline 입력칸의 보이는 줄 수(주소는 두 줄). */
+  numberOfLines?: number;
   keyboardType?: KeyboardTypeOptions;
   maxLength?: number;
   autoCapitalize?: 'none' | 'sentences' | 'words' | 'characters';
@@ -36,6 +38,7 @@ export function Field({
   error = null,
   hint = null,
   multiline = false,
+  numberOfLines,
   keyboardType = 'default',
   maxLength,
   autoCapitalize = 'sentences',
@@ -61,6 +64,7 @@ export function Field({
         placeholderTextColor={colors.inkFaint}
         keyboardAppearance={scheme}
         multiline={multiline}
+        numberOfLines={numberOfLines}
         keyboardType={keyboardType}
         maxLength={maxLength}
         autoCapitalize={autoCapitalize}

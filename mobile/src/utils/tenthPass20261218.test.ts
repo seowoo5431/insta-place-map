@@ -15,11 +15,16 @@ const SRC = fileURLToPath(new URL('..', import.meta.url));
 const read = (rel: string) => readFileSync(path.join(SRC, rel), 'utf8');
 
 // ── E1. 온보딩 2단계: 링크 → 찾은 값 → 확인 흐름이 한눈에 ──────────────────
-test('10차 E1: 2단계 카드가 AI가 채우는 값(이름·주소·메뉴)과 자동 확인을 함께 보여 준다', () => {
+test('12차 E1: 2단계 카드는 약속할 수 있는 값(이름·주소)과 자동 확인만 보여 준다', () => {
   const guide = read('components/OnboardingGuide.tsx');
-  for (const label of ['이름', '주소', '메뉴', '자동 확인']) {
+  for (const label of ['이름', '주소', '자동 확인']) {
     assert.ok(guide.includes(`>${label}<`), `2단계 카드에 ${label} 칩이 없다`);
   }
+  // 12차 E: 메뉴는 못 읽는 경우가 많아 '✓ 메뉴' 약속을 뺐다.
+  assert.equal(guide.includes('>메뉴<'), false, '메뉴 약속 칩이 남았다');
+  // 회색 스켈레톤 바 대신 실제 예시 이름·주소를 보여 준다.
+  assert.ok(guide.includes('어니언 성수'));
+  assert.ok(guide.includes('서울 성동구 아차산로9길 8'));
   // 카드가 바탕과 같은 색이면 다시 '빈 절반'처럼 보인다 — 면을 준다.
   assert.match(guide, /findCard:\s*\{[\s\S]*?backgroundColor: colors\.surface/);
   // 썸네일은 카드 면 위에서 보여야 한다(같은 색이면 사라진다).

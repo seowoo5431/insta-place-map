@@ -1,5 +1,5 @@
 /**
- * AI 분석 무료 한도(하루 5회) + 보상형 광고(+5회) — 화면용 계산.
+ * AI 분석 무료 한도(하루 15회, 악용 상한 30회) + 보상형 광고(+5회) — 화면용 계산.
  *
  * 서버(`GET /api/billing/quota`, `429 ai_daily_limit_reached`)가 기준이다. 이 파일은
  * 그 값을 화면 문구·버튼 상태로 바꾸는 순수 계산과, 광고를 본 뒤 한도를 받는 흐름만 둔다.
@@ -54,29 +54,32 @@ export function isAiQuotaError(error: unknown): boolean {
   return quotaErrorInfo(error) !== null;
 }
 
-/** 무료 한도 제목 — 한도 값이 있으면 그 숫자를 그대로 쓴다. */
-export function quotaLimitTitle(quota: AiQuota | null): string {
-  const limit = quota?.daily_free_limit ?? 5;
-  return `오늘 무료 AI 분석 ${limit}회를 다 썼어요`;
+/**
+ * 무료 한도 제목 — 12차: 벽처럼 느껴지지 않게 다듬었다("오늘 무료 AI 분석 5회를 다 썼어요" → "오늘은 여기까지!").
+ * 숫자는 아래 요약 줄(`quotaSummary`)이 사실대로 알려 준다.
+ */
+export function quotaLimitTitle(_quota: AiQuota | null): string {
+  return '오늘은 여기까지!';
 }
 
-/** 남은 횟수·보상 가능 횟수 안내. */
+/** 남은 횟수·보상 가능 횟수 안내(숫자는 여기서만 사실대로 말한다). */
 export function quotaSummary(quota: AiQuota | null): string {
-  if (!quota) return '광고를 보면 오늘 5회를 더 쓸 수 있어요.';
+  if (!quota) return '광고를 보면 5번 더 저장할 수 있어요.';
   if (quota.unlimited) return '광고 제거를 산 계정이라 AI 분석을 무제한으로 쓸 수 있어요.';
-  const parts = [`오늘 ${quota.used}/${quota.limit ?? quota.daily_free_limit}회 사용`];
+  const limit = quota.limit ?? quota.daily_free_limit;
+  const parts = [`오늘 ${quota.used}/${limit}번 저장`];
   if (quota.rewards_left > 0) {
-    parts.push(`광고 보상 ${quota.rewarded_bonus}회씩 ${quota.rewards_left}번 더 받을 수 있어요`);
+    parts.push(`광고를 보면 ${quota.rewarded_bonus}번 더, ${quota.rewards_left}번까지`);
   } else {
-    parts.push(`광고 보상은 오늘 다 받았어요`);
+    parts.push('광고 보상은 오늘 다 받았어요');
   }
   return parts.join(' · ');
 }
 
-/** 보상 버튼 문구: `광고 보고 +5회 더 쓰기`. */
+/** 보상 버튼 문구: `광고 보고 5번 더 저장하기`. */
 export function rewardButtonLabel(quota: AiQuota | null): string {
   const bonus = quota?.rewarded_bonus ?? 5;
-  return `광고 보고 +${bonus}회 더 쓰기`;
+  return `광고 보고 ${bonus}번 더 저장하기`;
 }
 
 /** `2026-12-07T00:00:00+09:00` → `12월 7일 00:00`. 형식이 다르면 null. */

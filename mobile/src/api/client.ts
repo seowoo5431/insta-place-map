@@ -516,7 +516,7 @@ export interface ApiClient {
   ): Promise<AdFreeVerifyResponse>;
   /** 광고 제거 결제를 이 계정에 묶는 StoreKit appAccountToken(서버가 계정마다 발급). */
   getBillingAccountToken(options?: RequestOptions): Promise<AppAccountTokenResponse>;
-  /** 오늘의 AI 분석 한도(무료 5회 + 광고 보상). */
+  /** 오늘의 AI 분석 한도(무료 15회 + 광고 보상, 하루 30회 상한). */
   getAiQuota(options?: RequestOptions): Promise<AiQuotaResponse>;
   /** 보상형 광고를 본 뒤 오늘 AI 분석 +5회를 받는다. */
   claimRewardedQuota(options?: RequestOptions): Promise<RewardedQuotaResponse>;

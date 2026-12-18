@@ -78,8 +78,13 @@ final class ShareViewController: UIViewController {
         return
       }
       // 접수됨(200=이미 보낸 링크). 기기 큐에서 빼고, 끝나면 서버 푸시가 알려 준다.
+      // 12차 S2: "찾고 있어요" 배너는 **기본 꺼짐**이다. 설정에서 켠 사용자에게만 띄운다.
       dequeue(payload.url)
-      await notify(title: "땅콩에서 장소를 찾고 있어요", body: "분석이 끝나면 알려드릴게요.")
+      await notify(
+        title: "땅콩에서 장소를 찾고 있어요",
+        body: "분석이 끝나면 알려드릴게요.",
+        onlyWhenEnabled: true
+      )
     } catch {
       // 오프라인·시간 초과: 기기 큐에 남겨 앱이 다음에 열릴 때 다시 보낸다.
       await notify(title: "땅콩을 열면 이어서 담아요", body: "연결되면 이 링크를 분석해 드릴게요.")
@@ -120,7 +125,10 @@ final class ShareViewController: UIViewController {
 
   /// iOS 상단 배너로만 알린다. 확장에서는 권한 창을 띄울 수 없으므로,
   /// 앱이 이미 받아 둔 알림 권한(`authorized`/`provisional`)이 있을 때만 보낸다.
-  private func notify(title: String, body: String) async {
+  ///
+  /// `onlyWhenEnabled`면 앱이 키체인에 적어 둔 `acceptedBanner`(기본 false)가 켜져 있을 때만 띄운다.
+  private func notify(title: String, body: String, onlyWhenEnabled: Bool = false) async {
+    if onlyWhenEnabled, credential()?.acceptedBanner != true { return }
     guard !notified else { return }
     notified = true
     let center = UNUserNotificationCenter.current()
@@ -166,6 +174,8 @@ final class ShareViewController: UIViewController {
     let alerts: Bool
     /// 앱이 함께 적어 두는 계정 id(예전 저장본에는 없을 수 있다).
     let accountId: String?
+    /// 접수 배너를 띄울지(12차 S2, 기본 꺼짐 — 예전 저장본에는 없다).
+    let acceptedBanner: Bool?
   }
 
   private func credential() -> Credential? {

@@ -28,9 +28,19 @@ const IOS_SHARE_OPTIONS = { accessGroup: 'group.com.seowoo.pinmap', keychainServ
  * 보관할 때 함께 적어 두고, 앱은 **지금 로그인한 계정과 같은 항목만** 자동으로 다시 보낸다
  * (계정을 바꿔 로그인했을 때 남의 링크가 내 계정으로 들어오지 않게, 4차 점검).
  */
-export function storeIosShareCredential(credential: string, alerts: boolean, accountId: string | null = null): Promise<void> {
+export function storeIosShareCredential(
+  credential: string,
+  alerts: boolean,
+  accountId: string | null = null,
+  acceptedBanner = false,
+): Promise<void> {
   const store = require('expo-secure-store') as typeof import('expo-secure-store');
-  return store.setItemAsync(IOS_SHARE_KEY, JSON.stringify({ credential, alerts, accountId }), IOS_SHARE_OPTIONS);
+  // `acceptedBanner`(12차 S2): 확장이 '찾고 있어요' 배너를 띄울지. 기본 꺼짐.
+  return store.setItemAsync(
+    IOS_SHARE_KEY,
+    JSON.stringify({ credential, alerts, accountId, acceptedBanner }),
+    IOS_SHARE_OPTIONS,
+  );
 }
 
 export async function clearIosShareCredential(): Promise<void> {

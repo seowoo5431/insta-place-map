@@ -96,12 +96,12 @@ function FindArt() {
             <Ionicons name="checkmark" size={11} color={colors.onPrimary} />
           </View>
         </View>
+        {/* 12차 E: 회색 스켈레톤 바 대신 **실제 예시 이름·주소**를 넣어 무엇이 채워지는지 보여 준다. */}
         <View style={styles.saveBars}>
-          <View style={[styles.saveBar, styles.saveBarWide]} />
-          <View style={[styles.saveBar, styles.saveBarNarrow]} />
+          <Text style={styles.saveExampleName} numberOfLines={1}>어니언 성수</Text>
           <View style={styles.saveAddressRow}>
             <Ionicons name="location" size={10} color={colors.inkFaint} />
-            <View style={[styles.saveBar, styles.saveBarAddress]} />
+            <Text style={styles.saveExampleAddress} numberOfLines={1}>서울 성동구 아차산로9길 8</Text>
           </View>
         </View>
       </View>
@@ -109,6 +109,7 @@ function FindArt() {
           한눈에 이어지도록, AI가 채우는 세 값을 칩 세 개로 늘어놓고 마지막에 `자동 확인`을 둔다.
           새 기능을 약속하지 않고 지금 저장 카드가 채우는 값(이름·주소·메뉴)만 보여 준다. */}
       <View style={styles.findBadgeRow}>
+        {/* 12차 E: 메뉴는 못 읽는 경우가 많아 "✓ 메뉴" 약속을 뺐다. 이름·주소만 약속한다. */}
         <View style={styles.artChip}>
           <Ionicons name="checkmark" size={12} color={colors.inkSoft} />
           <Text style={styles.artChipText}>이름</Text>
@@ -116,10 +117,6 @@ function FindArt() {
         <View style={styles.artChip}>
           <Ionicons name="checkmark" size={12} color={colors.inkSoft} />
           <Text style={styles.artChipText}>주소</Text>
-        </View>
-        <View style={styles.artChip}>
-          <Ionicons name="checkmark" size={12} color={colors.inkSoft} />
-          <Text style={styles.artChipText}>메뉴</Text>
         </View>
         <View style={[styles.artChip, styles.artChipOn]}>
           <Ionicons name="sparkles" size={13} color={colors.accentIcon} />
@@ -371,6 +368,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   artCardTight: { minHeight: 152, paddingVertical: spacing.xl },
   artRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.xs },
+  saveExampleName: { fontSize: 13, fontWeight: '600', color: colors.ink },
+  saveExampleAddress: { fontSize: 11, color: colors.inkSoft, flexShrink: 1 },
   artChip: {
     minHeight: 34,
     flexDirection: 'row', alignItems: 'center', gap: 5,

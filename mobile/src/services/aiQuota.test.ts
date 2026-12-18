@@ -54,21 +54,23 @@ test('quotaErrorInfo: 다른 오류에는 반응하지 않는다', () => {
   assert.equal(errorCode({ code: 'ai_daily_limit_reached' }), 'ai_daily_limit_reached');
 });
 
-test('quotaLimitTitle: 무료 한도 숫자를 그대로 쓴다', () => {
-  assert.equal(quotaLimitTitle(quota()), '오늘 무료 AI 분석 5회를 다 썼어요');
-  assert.equal(quotaLimitTitle(null), '오늘 무료 AI 분석 5회를 다 썼어요');
+test('quotaLimitTitle: 벽처럼 느껴지지 않는 문장을 쓴다(12차)', () => {
+  assert.equal(quotaLimitTitle(quota()), '오늘은 여기까지!');
+  assert.equal(quotaLimitTitle(null), '오늘은 여기까지!');
 });
 
-test('quotaSummary: 사용량·보상 가능 횟수를 보여 준다', () => {
-  assert.ok(quotaSummary(quota()).includes('5/5회'));
-  assert.ok(quotaSummary(quota()).includes('3번 더'));
+test('quotaSummary: 사용량·보상 가능 횟수를 사실대로 보여 준다(12차 문장)', () => {
+  assert.ok(quotaSummary(quota()).includes('5/5번 저장'));
+  assert.ok(quotaSummary(quota()).includes('3번까지'));
   assert.ok(quotaSummary(quota({ rewards_left: 0 })).includes('오늘 다 받았어요'));
   assert.ok(quotaSummary(quota({ unlimited: true, ad_free: true })).includes('무제한'));
+  // 한도 숫자는 서버 값(15)을 그대로 쓴다.
+  assert.ok(quotaSummary(quota({ daily_free_limit: 15, limit: 15 })).includes('/15번 저장'));
 });
 
-test('rewardButtonLabel: 광고 보상 횟수를 붙인다', () => {
-  assert.equal(rewardButtonLabel(quota()), '광고 보고 +5회 더 쓰기');
-  assert.equal(rewardButtonLabel(quota({ rewarded_bonus: 3 })), '광고 보고 +3회 더 쓰기');
+test('rewardButtonLabel: 광고 보상 횟수를 붙인다(12차 문장)', () => {
+  assert.equal(rewardButtonLabel(quota()), '광고 보고 5번 더 저장하기');
+  assert.equal(rewardButtonLabel(quota({ rewarded_bonus: 3 })), '광고 보고 3번 더 저장하기');
 });
 
 test('formatResetAt: 서버 ISO 시각을 화면 문구로 바꾼다', () => {

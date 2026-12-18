@@ -29,6 +29,7 @@ import type { LoginIntroPhase } from './src/screens/LoginScreen';
 import { useMeta } from './src/hooks/useMeta';
 import { usePlaces } from './src/hooks/usePlaces';
 import { useShareReceiver } from './src/hooks/useShareReceiver';
+import { readAcceptedBanner, writeAcceptedBanner } from './src/services/shareDefaults';
 import { AccountScreen } from './src/screens/AccountScreen';
 import { AnalysisInboxScreen } from './src/screens/AnalysisInboxScreen';
 import { FoldersScreen } from './src/screens/FoldersScreen';
@@ -296,9 +297,24 @@ function Root() {
     setGuideOpen(false);
     showSavedOnMap(place);
   }, [showSavedOnMap]);
+  // 12차 S2: 확장의 "찾고 있어요" 배너는 기본 꺼짐. 설정에서 켜면 확장이 키체인 값으로 읽는다.
+  const shareOwnerKey = auth.status === 'signedIn' ? auth.session.user.id : 'legacy';
+  const [acceptedBanner, setAcceptedBanner] = useState(false);
+  useEffect(() => {
+    let active = true;
+    void readAcceptedBanner(AsyncStorage, shareOwnerKey).then((value) => {
+      if (active) setAcceptedBanner(value);
+    });
+    return () => { active = false; };
+  }, [shareOwnerKey]);
+  const toggleAcceptedBanner = useCallback((value: boolean) => {
+    setAcceptedBanner(value);
+    void writeAcceptedBanner(AsyncStorage, shareOwnerKey, value);
+  }, [shareOwnerKey]);
   const share = useShareReceiver(api, handleFolderLink, {
     enabled: auth.status === 'signedIn',
     ownerKey: auth.status === 'signedIn' ? auth.session.user.id : null,
+    acceptedBanner,
     onOpen: focusAnalysis,
     onOpenSaved: openSharedResultOnMap,
   });
@@ -1697,6 +1713,9 @@ function Root() {
                 knownPlaces={basePlaces.places}
                 alertPermission={share.alertPermission}
                 onEnableAlerts={share.requestResultAlerts}
+                alertContextPrompt={share.alertFirstSharePrompt}
+                onDismissAlertPrompt={share.dismissAlertPrompt}
+                ownerKey={auth.status === 'signedIn' ? auth.session.user.id : 'legacy'}
                 onUndoCommitted={() => void share.forgetSaved().catch(() => undefined)}
                 onContinue={handleContinue}
                 onChanged={() => setRevision((value) => value + 1)}
@@ -1752,6 +1771,8 @@ function Root() {
         onLinkAccount={() => openFromSettings('link')}
         onEnableAnalysisAlerts={() => { void share.requestResultAlerts(); }}
         analysisAlertsEnabled={share.alertPermission === 'granted'}
+        acceptedBanner={acceptedBanner}
+        onToggleAcceptedBanner={toggleAcceptedBanner}
         onSignOut={handleSignOut}
         onDeleteAccount={handleDeleteAccount}
         onUserLoaded={handleUserLoaded}

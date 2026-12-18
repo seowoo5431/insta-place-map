@@ -99,6 +99,9 @@ import {
   coordinateNeedsAttention,
   coordinateSummary,
 } from '../utils/coordinateEntry20261218';
+import { visibleWarnings } from '../utils/copyConsistency20261218';
+import { readDefaultFolderId, rememberDefaultFolderId, preselectedFolderId } from '../services/shareDefaults';
+import { initialMultiSelection, multiCountLabel, splitSameAddressCandidates } from '../utils/multiPlaceCandidates20261218';
 
 export interface ShareConfirmScreenProps {
   api: ApiClient;
@@ -120,8 +123,13 @@ export interface ShareConfirmScreenProps {
   onUndoCommitted?: () => void;
   alertPermission?: AnalysisAlertPermission;
   onEnableAlerts?: () => Promise<unknown>;
+  /** 12차 S2: 첫 공유일 때만 맥락과 함께 알림 권한을 묻는다. */
+  alertContextPrompt?: boolean;
+  onDismissAlertPrompt?: () => void;
   /** "계속 저장하기" — 새 링크를 받는다. */
   onContinue?: () => void;
+  /** 지금 보고 있는 계정(기본 폴더·첫 공유 기억을 계정별로 둔다). */
+  ownerKey?: string;
   /** 기존 기록에 링크·메모를 추가했거나 저장을 되돌렸을 때 목록 새로고침. */
   onChanged?: () => void;
 }
@@ -165,8 +173,11 @@ export function ShareConfirmScreen({
   onUndoCommitted,
   alertPermission,
   onEnableAlerts,
+  alertContextPrompt = false,
+  onDismissAlertPrompt,
   onContinue,
   onChanged,
+  ownerKey = 'legacy',
 }: ShareConfirmScreenProps) {
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
@@ -201,6 +212,10 @@ export function ShareConfirmScreen({
   const [chosenFolderId, setChosenFolderId] = useState<string | null>(state.folderId ?? null);
   // 한 게시물의 여러 장소(체크해서 한 번에 담기).
   const [multiItems, setMultiItems] = useState<MultiExtractItem[] | null>(null);
+  // 12차 D: 서버가 찾은 전체 개수·남은 개수(체크리스트가 전체와 맞는지 보여 준다).
+  const [multiTotal, setMultiTotal] = useState<{ total: number | null; remaining: number | null }>({ total: null, remaining: null });
+  /** 본 목록(글이 소개한 곳)의 개수 — 이 뒤는 '같은 주소의 다른 가게' 묶음이다. */
+  const [multiMainCount, setMultiMainCount] = useState(0);
   const [multiSelected, setMultiSelected] = useState<Record<number, boolean>>({});
   const [multiBusy, setMultiBusy] = useState(false);
   const [multiError, setMultiError] = useState<string | null>(null);
@@ -280,15 +295,19 @@ export function ShareConfirmScreen({
     [api, haptic, quickBusy, savedPlace, say],
   );
 
+  // 12차 S1: 마지막으로 담은 폴더를 기억해 두었다가 다음 공유에서 미리 고른다(1탭 큐잉).
+  // 우선순위는 공유 시트·서버가 준 폴더 → 기억해 둔 폴더이며, 지워진 폴더는 고르지 않는다.
   useEffect(() => {
     let active = true;
-    void api.listFolders().then(({ items }) => {
-      if (!active) return;
-      setFolderChoices(items);
-      setChosenFolderId((current) => current && items.some((item) => item.id === current) ? current : null);
-    }).catch(() => undefined);
+    void Promise.all([api.listFolders(), readDefaultFolderId(AsyncStorage, ownerKey)])
+      .then(([{ items }, remembered]) => {
+        if (!active) return;
+        setFolderChoices(items);
+        setChosenFolderId(preselectedFolderId(state.folderId, remembered, items));
+      })
+      .catch(() => undefined);
     return () => { active = false; };
-  }, [api]);
+  }, [api, ownerKey, state.folderId]);
 
   const chosenFolder = folderChoices.find((item) => item.id === chosenFolderId) ?? null;
 
@@ -377,6 +396,8 @@ export function ShareConfirmScreen({
     () => (state.extract?.needs_review ?? []).includes('menus'),
     [state.extract],
   );
+  // 12차 E: 메뉴 관련 문장은 경고 목록에서 빼고 메뉴 칸 안내로만 남긴다.
+  const shownWarnings = useMemo(() => visibleWarnings(state.extract?.warnings), [state.extract]);
   const isReview = useCallback((field: string) => REVIEW_FIELDS.has(field) && review.has(field), [review]);
   const evidenceFor = useCallback(
     (field: string, hasValue: boolean): EvidenceState => fieldEvidence(hasValue, isReview(field)),
@@ -388,6 +409,9 @@ export function ShareConfirmScreen({
     needsAttention: coordinateNeedsAttention(values.latText, values.lngText, isReview('coords')),
     userToggled: coordEntryToggled,
   });
+  // 12차 B: 사진에 적힌 주소(초안의 첫 값)와 지도에서 찾은 후보 주소.
+  const addressCandidate = state.extract?.draft.address_candidate ?? null;
+  const addressFromImage = baseline.address;
   const vocab = tagVocabulary.length > 0 ? tagVocabulary : (state.extract?.draft.tags ?? []);
   const payloadUrl = state.payload?.url ?? null;
   const platform = state.extract?.source_platform ?? state.payload?.platform ?? null;
@@ -824,6 +848,8 @@ export function ShareConfirmScreen({
           say('장소는 저장했지만 폴더에 담지 못했어요. 상세에서 다시 담아 주세요.', 'warn');
         }
       }
+      // 12차 S1: 이번에 담은 폴더를 다음 공유의 기본값으로 기억한다('폴더 없이'도 기억한다).
+      void rememberDefaultFolderId(AsyncStorage, ownerKey, chosenFolderId);
       guard.succeed(key);
       setSavedPlace(place);
       // 5차 C-1: 서버가 확신하지 못한 이유를 기기에 남긴다 — 상세 상단에서 "왜 위치가 없는지"를 보여 준다.
@@ -858,6 +884,7 @@ export function ShareConfirmScreen({
     chosenFolder,
     chosenFolderId,
     draftKey,
+    ownerKey,
     duplicate,
     duplicateDismissed,
     existingPlaces,
@@ -952,21 +979,35 @@ export function ShareConfirmScreen({
     setMultiBusy(true);
     setMultiError(null);
     try {
-      const response = await api.extractMany({ url: payloadUrl, text: multiText, limit: 8 });
+      // 12차 D: 예전에는 8곳에서 잘렸다. 서버가 찾은 전체를 받아 체크리스트가 전체 개수와 맞게 한다.
+      const response = await api.extractMany({ url: payloadUrl, text: multiText, limit: 30 });
       if (response.items.length < 2) {
         say('이 글에서는 한 곳만 찾았어요. 아래에서 그대로 저장해 주세요.', 'info');
         setMultiItems(null);
         return;
       }
-      setMultiItems(response.items);
-      setMultiSelected(Object.fromEntries(response.items.map((_, index) => [index, true])));
+      // 글에 없는 '같은 주소의 다른 가게'는 따로 묶고 기본 체크 해제한다.
+      const groups = splitSameAddressCandidates(
+        response.items,
+        state.extract?.draft.address ?? null,
+        multiText,
+      );
+      // 본 목록 → 같은 주소의 다른 가게 순서로 붙여 인덱스를 유지한다(저장 로직이 인덱스를 쓴다).
+      const ordered = [...groups.main, ...groups.sameAddress];
+      setMultiItems(ordered);
+      setMultiSelected(initialMultiSelection({ main: groups.main.length, sameAddress: groups.sameAddress.length }));
+      setMultiMainCount(groups.main.length);
+      setMultiTotal({
+        total: response.total ?? ordered.length,
+        remaining: response.remaining ?? Math.max(0, (response.total ?? ordered.length) - ordered.length),
+      });
       setMultiSaved(null);
     } catch (error) {
       setMultiError(toUserMessage(error));
     } finally {
       setMultiBusy(false);
     }
-  }, [api, multiBusy, multiText, payloadUrl, savedPlace, say]);
+  }, [api, multiBusy, multiText, payloadUrl, savedPlace, say, state.extract]);
 
   /** 체크한 장소만 한 번에 담는다(고른 폴더에 함께 넣는다). */
   const saveMulti = useCallback(async () => {
@@ -1251,29 +1292,46 @@ export function ShareConfirmScreen({
               <View style={styles.sectionHead}>
                 <Text style={styles.sectionTitle}>여러 곳이 보여요</Text>
                 <Text style={styles.sectionHint}>
-                  {multiSaved?.failedCount ? '저장하지 못한 곳만 남겼어요. 다시 시도해 주세요.' : '담을 곳만 체크해 주세요.'}
+                  {multiSaved?.failedCount
+                    ? '저장하지 못한 곳만 남겼어요. 다시 시도해 주세요.'
+                    : `${multiCountLabel({ total: multiTotal.total, shown: multiItems.length, remaining: multiTotal.remaining }).summary} · 담을 곳만 체크해 주세요.`}
                 </Text>
+                {/* 12차 D: 잘려서 보이지 않는 후보가 있으면 개수를 숨기지 않는다. */}
+                {multiCountLabel({ total: multiTotal.total, shown: multiItems.length, remaining: multiTotal.remaining }).more ? (
+                  <Text style={styles.sectionHint}>
+                    {multiCountLabel({ total: multiTotal.total, shown: multiItems.length, remaining: multiTotal.remaining }).more}
+                  </Text>
+                ) : null}
               </View>
               {multiItems.map((item, index) => {
                 const on = Boolean(multiSelected[index]);
                 return (
-                  <PressableScale key={`${item.draft.name}:${index}`} accessibilityRole="checkbox"
-                    accessibilityState={{ checked: on }} accessibilityLabel={item.draft.name}
-                    onPress={() => {
-                      // 체크를 바꾸면 "저장된 핀" 목록도 달라지므로 폴더 재시도 상태를 버린다.
-                      setMultiSaved(null);
-                      setMultiSelected((current) => ({ ...current, [index]: !on }));
-                    }}
-                    style={[styles.multiRow, on ? styles.multiRowOn : null]}>
-                    <Ionicons name={on ? 'checkbox' : 'square-outline'} size={21}
-                      color={on ? colors.accent : colors.inkFaint} />
-                    <View style={styles.multiText}>
-                      <Text style={styles.multiName} numberOfLines={1}>{item.draft.name}</Text>
-                      <Text style={styles.multiMeta} numberOfLines={1}>
-                        {[item.draft.region, item.draft.address].filter(Boolean).join(' · ') || '위치 확인 필요'}
-                      </Text>
-                    </View>
-                  </PressableScale>
+                  <View key={`${item.draft.name}:${index}`}>
+                    {/* 12차 D: 글에 없는 같은 주소 후보는 본 목록과 섞지 않고 따로 묶는다(기본 체크 해제). */}
+                    {index === multiMainCount && multiMainCount > 0 ? (
+                      <View style={styles.multiGroupHead}>
+                        <Text style={styles.multiGroupTitle}>같은 주소의 다른 가게</Text>
+                        <Text style={styles.multiGroupHint}>글에는 없는 곳이에요. 필요할 때만 체크해 주세요.</Text>
+                      </View>
+                    ) : null}
+                    <PressableScale accessibilityRole="checkbox"
+                      accessibilityState={{ checked: on }} accessibilityLabel={item.draft.name}
+                      onPress={() => {
+                        // 체크를 바꾸면 "저장된 핀" 목록도 달라지므로 폴더 재시도 상태를 버린다.
+                        setMultiSaved(null);
+                        setMultiSelected((current) => ({ ...current, [index]: !on }));
+                      }}
+                      style={[styles.multiRow, on ? styles.multiRowOn : null]}>
+                      <Ionicons name={on ? 'checkbox' : 'square-outline'} size={21}
+                        color={on ? colors.accent : colors.inkFaint} />
+                      <View style={styles.multiText}>
+                        <Text style={styles.multiName} numberOfLines={1}>{item.draft.name}</Text>
+                        <Text style={styles.multiMeta} numberOfLines={1}>
+                          {[item.draft.region, item.draft.address].filter(Boolean).join(' · ') || '위치 확인 필요'}
+                        </Text>
+                      </View>
+                    </PressableScale>
+                  </View>
                 );
               })}
               {multiError ? <Text accessibilityLiveRegion="polite" style={styles.errorInline}>{multiError}</Text> : null}
@@ -1414,7 +1472,28 @@ export function ShareConfirmScreen({
            <View style={styles.card}>
             <OperationStatus kind="link" phase="working" detail="분석을 시작했어요. 닫아도 계속 찾아요." />
             {slow ? <Text style={styles.elapsed}>{elapsedLabel(elapsedMs)}</Text> : null}
-            {alertPermission === 'undetermined' && onEnableAlerts ? (
+            {/* 12차 S2: 권한 창을 먼저 띄우지 않는다. 첫 공유일 때만 **왜 필요한지** 한 줄과 함께
+                묻고, 두 번째 공유부터는 예전처럼 작은 버튼만 둔다. */}
+            {alertContextPrompt && alertPermission === 'undetermined' && onEnableAlerts ? (
+              <View style={styles.alertPrompt}>
+                <Text style={styles.alertPromptTitle}>결과를 알려 드릴까요?</Text>
+                <Text style={styles.alertPromptBody}>
+                  앱을 열지 않아도 ‘담았어요’와 ‘확인해 주세요’ 두 가지만 알림으로 보내요.
+                </Text>
+                <View style={styles.inlineActions}>
+                  <Button
+                    label="알림 받기"
+                    onPress={() => {
+                      void onEnableAlerts();
+                      onDismissAlertPrompt?.();
+                    }}
+                    size="sm"
+                    icon="notifications-outline"
+                  />
+                  <Button label="나중에" onPress={() => onDismissAlertPrompt?.()} size="sm" variant="ghost" />
+                </View>
+              </View>
+            ) : alertPermission === 'undetermined' && onEnableAlerts ? (
               <Button label="결과 알림 받기" onPress={() => void onEnableAlerts()} size="sm" variant="secondary" icon="notifications-outline" />
             ) : null}
             {alertPermission === 'denied' ? <Text style={styles.sectionHint}>알림이 꺼져 있어도 결과함에서 이어서 확인할 수 있어요.</Text> : null}
@@ -1510,7 +1589,7 @@ export function ShareConfirmScreen({
                 {reviewSummary([...review]) ? (
                   <Text style={styles.sectionHint}>{reviewSummary([...review])} — 배지를 눌러 확인하지 않아도, 항목 옆 배지로 알려 드려요.</Text>
                 ) : (
-                  <Text style={styles.sectionHint}>{manualEntry ? '직접 고른 장소예요. 이름과 지도 위치를 확인한 뒤 저장해 주세요.' : 'AI가 링크에서 찾은 내용이에요. 저장 전에 한 번만 확인해 주세요.'}</Text>
+                  <Text style={styles.sectionHint}>{manualEntry ? '직접 고른 장소예요. 이름과 지도 위치를 확인한 뒤 저장해 주세요.' : '링크에서 찾은 내용이에요. 저장 전에 한 번만 확인해 주세요.'}</Text>
                 )}
               </View>
 
@@ -1525,32 +1604,60 @@ export function ShareConfirmScreen({
                 maxLength={60}
               />
 
-              <View style={styles.row2}>
-                <View style={styles.flex1}>
-                  <Field
-                    label="동네"
-                    value={values.region}
-                    onChangeText={(text) => update('region', text)}
-                    placeholder="예) 성수동"
-                    needsReview={isReview('region')}
-                    evidence={evidenceFor('region', values.region.trim().length > 0)}
-                    error={fieldErrors.region ?? null}
-                    maxLength={40}
-                  />
+              <Field
+                label="동네"
+                value={values.region}
+                onChangeText={(text) => update('region', text)}
+                placeholder="예) 성수동"
+                needsReview={isReview('region')}
+                evidence={evidenceFor('region', values.region.trim().length > 0)}
+                error={fieldErrors.region ?? null}
+                maxLength={40}
+              />
+
+              {/* 12차 E: 주소는 두 줄까지 보여 주고, 옆의 '위치 다시 찾기' 버튼에 밀려 잘리지 않게
+                  한 줄을 다 쓴다(전에는 동네와 반씩 나눠 써서 주소와 버튼이 함께 잘렸다). */}
+              <Field
+                label="주소"
+                value={values.address}
+                onChangeText={(text) => update('address', text)}
+                placeholder="도로명 주소"
+                needsReview={isReview('address')}
+                evidence={evidenceFor('address', values.address.trim().length > 0)}
+                error={fieldErrors.address ?? null}
+                maxLength={120}
+                multiline
+                numberOfLines={2}
+              />
+              {/* 12차 B: 사진에 적힌 주소와 지도에서 찾은 주소가 다를 때 한 번 탭으로 고른다.
+                  기본 선택은 **사진에 적힌 주소**(사용자가 공유한 화면이 근거). */}
+              {addressCandidate && addressCandidate !== values.address.trim() ? (
+                <View style={styles.addressChoice} accessibilityLabel="주소 고르기">
+                  <Text style={styles.addressChoiceLabel}>주소가 둘로 보여요</Text>
+                  <View style={styles.addressChoiceRow}>
+                    <PressableScale
+                      accessibilityRole="radio"
+                      accessibilityState={{ selected: values.address.trim() === addressFromImage }}
+                      onPress={() => update('address', addressFromImage)}
+                      style={[styles.addressChoiceChip, values.address.trim() === addressFromImage ? styles.addressChoiceChipOn : null]}
+                    >
+                      <Text style={[styles.addressChoiceText, values.address.trim() === addressFromImage ? styles.addressChoiceTextOn : null]} numberOfLines={2}>
+                        사진에 적힌 주소
+                      </Text>
+                    </PressableScale>
+                    <PressableScale
+                      accessibilityRole="radio"
+                      accessibilityState={{ selected: values.address.trim() === addressCandidate }}
+                      onPress={() => update('address', addressCandidate)}
+                      style={[styles.addressChoiceChip, values.address.trim() === addressCandidate ? styles.addressChoiceChipOn : null]}
+                    >
+                      <Text style={[styles.addressChoiceText, values.address.trim() === addressCandidate ? styles.addressChoiceTextOn : null]} numberOfLines={2}>
+                        지도에서 찾은 주소
+                      </Text>
+                    </PressableScale>
+                  </View>
                 </View>
-                <View style={styles.flex1}>
-                  <Field
-                    label="주소"
-                    value={values.address}
-                    onChangeText={(text) => update('address', text)}
-                    placeholder="도로명 주소"
-                    needsReview={isReview('address')}
-                    evidence={evidenceFor('address', values.address.trim().length > 0)}
-                    error={fieldErrors.address ?? null}
-                    maxLength={120}
-                  />
-                </View>
-              </View>
+              ) : null}
 
               <CoordinatePreviewMap
                 lat={coords.lat}
@@ -1610,15 +1717,15 @@ export function ShareConfirmScreen({
                 알 수 없었다. 접힌 상태에서도 읽히게 카드 바로 아래에 같은 문장을 보여 준다.
                 8차 C A-6 후속: 사용자가 관련 칸을 직접 고치면 그 경고는 접힌 화면에서 빼고
                 펼친 상세 영역에만 남긴다(고친 값 옆에 경고가 그대로 서 있지 않게). */}
-            {state.extract?.warnings.length && inlineWarningsVisible(detailsOpen, manualEntry, state.extract.warnings, baseline, values) ? (
+            {shownWarnings.length > 0 && inlineWarningsVisible(detailsOpen, manualEntry, shownWarnings, baseline, values) ? (
               <View style={styles.warningsInline} accessibilityLiveRegion="polite">
                 <Ionicons name="information-circle-outline" size={15} color={colors.warn} />
                 <View style={styles.warningsInlineText}>
-                  {state.extract.warnings.slice(0, 2).map((warning) => (
+                  {shownWarnings.slice(0, 2).map((warning) => (
                     <Text key={warning} style={styles.warning}>{warning}</Text>
                   ))}
-                  {state.extract.warnings.length > 2 ? (
-                    <Text style={styles.warning}>외 {state.extract.warnings.length - 2}개 — 세부 정보에서 모두 볼 수 있어요.</Text>
+                  {shownWarnings.length > 2 ? (
+                    <Text style={styles.warning}>외 {shownWarnings.length - 2}개 — 세부 정보에서 모두 볼 수 있어요.</Text>
                   ) : null}
                 </View>
               </View>
@@ -1832,8 +1939,8 @@ export function ShareConfirmScreen({
                             }}
                             placeholder="127.0557"
                             keyboardType="numbers-and-punctuation"
-                            needsReview={isReview('coords')}
-                            evidence={coordBadges.lng}
+                            needsReview={false}
+                            evidence={null}
                           />
                         </View>
                       </View>
@@ -1857,11 +1964,11 @@ export function ShareConfirmScreen({
               ) : null}
             </View>
 
-            {detailsOpen && state.extract?.warnings.length ? (
+            {detailsOpen && shownWarnings.length ? (
               <View style={styles.warningsBox}>
-                {/* 9차 D: 이 목록은 지금 값에 대한 지시가 아니라 AI 초안 때의 기록이다. */}
+                {/* 9차 D: 이 목록은 지금 값에 대한 지시가 아니라 초안 때의 기록이다. */}
                 <Text style={styles.warningsNote}>{WARNINGS_ORIGIN_NOTE}</Text>
-                {state.extract.warnings.map((warning) => (
+                {shownWarnings.map((warning) => (
                   <Text key={warning} style={styles.warning}>
                     · {warning}
                   </Text>
@@ -1869,17 +1976,12 @@ export function ShareConfirmScreen({
               </View>
             ) : null}
 
-            {detailsOpen && !manualEntry && state.extract ? <View style={styles.confidenceRow}>
-              <Text style={styles.confidenceLabel}>
-                AI 확인 정도 {confidencePercent}%
-                {nameSourceSuffix(state.extract?.signals?.name_source)}
-              </Text>
+            {/* 12차 E: 확인률 %·이름 출처 같은 기술 표현은 빼고, 지금 무엇을 보면 되는지만 남긴다. */}
+            {detailsOpen && !manualEntry && state.extract && review.size > 0 ? (
               <Text style={styles.sectionHint}>
-                {review.size > 0
-                  ? `확인 필요 ${review.size}곳은 색과 글자로 함께 표시했어요. 고친 값은 그대로 저장돼요.`
-                  : 'AI가 모든 항목을 확인했어요.'}
+                확인 필요 {review.size}곳은 색과 글자로 함께 표시했어요. 고친 값은 그대로 저장돼요.
               </Text>
-            </View> : null}
+            ) : null}
           </>
         ) : null}
       </ScrollView>
@@ -2102,6 +2204,29 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   categoryTextOn: { color: colors.onPrimary, fontWeight: '600' },
   // 10차 E2(구름이): 노란 작은 글씨가 줄줄이 붙어 읽기 어려웠다. 항목 사이를 띄우고(2→7),
   // 글자를 micro(11)에서 12.5 로 올려 경고 색 대비를 그대로 두고도 읽히게 한다.
+  alertPrompt: { gap: 6, paddingVertical: 10 },
+  alertPromptTitle: { ...typography.body, color: colors.ink, fontWeight: '600' },
+  alertPromptBody: { ...typography.small, color: colors.inkSoft },
+  multiGroupHead: { gap: 2, marginTop: 10, marginBottom: 2 },
+  multiGroupTitle: { ...typography.small, color: colors.ink, fontWeight: '600' },
+  multiGroupHint: { ...typography.micro, color: colors.inkSoft },
+  addressChoice: { gap: 6 },
+  addressChoiceLabel: { ...typography.micro, color: colors.inkSoft, fontWeight: '600' },
+  addressChoiceRow: { flexDirection: 'row', gap: 8 },
+  addressChoiceChip: {
+    flex: 1,
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.md,
+    paddingVertical: 8,
+    borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.lineStrong,
+    backgroundColor: colors.surfaceMuted,
+  },
+  addressChoiceChipOn: { borderColor: colors.accent, backgroundColor: colors.accentSoft },
+  addressChoiceText: { ...typography.small, color: colors.inkSoft },
+  addressChoiceTextOn: { color: colors.ink, fontWeight: '600' },
   warningsBox: { gap: 7, marginTop: 2 },
   // 9차 D: 기록의 성격을 밝히는 한 줄 — 경고 색을 쓰지 않아 경고문과 구분된다.
   warningsNote: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', lineHeight: 16, marginBottom: 4 },

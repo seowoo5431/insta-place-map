@@ -14,6 +14,7 @@ import { createAnalysisBackground, returnAfterAndroidShare, watchNativeAnalysisR
 import { storeIosShareCredential } from '../services/authStorage';
 import { getAnalysisAlertPermission, requestAnalysisAlertPermission, notifyAnalysisResult, type AnalysisAlertPermission } from '../services/analysisNotificationsNative';
 import { scheduleVenueWarmup } from '../services/venueWarmup';
+import { markFirstShare, markShareAlertAsked, shouldAskShareAlerts, wasShareAlertAsked } from '../services/shareDefaults';
 
 export type ShareStage = 'idle' | 'extracting' | 'ready' | 'needs_caption' | 'canceled' | 'error';
 export interface ShareReceiverState {
@@ -45,10 +46,16 @@ export interface ShareReceiverHandle extends ShareReceiverState {
   markSaved(place: Place): Promise<void>;
   forgetSaved(): Promise<void>;
   requestResultAlerts(): Promise<AnalysisAlertPermission>;
+  /** 12차 S2: 첫 공유 뒤에만 보여 주는 '알림 권한 + 맥락' 카드. */
+  alertFirstSharePrompt: boolean;
+  /** 그 카드를 닫았을 때(다시 묻지 않는다). */
+  dismissAlertPrompt(): void;
 }
 interface ReceiverOptions {
   enabled?: boolean;
   ownerKey?: string | null;
+  /** 12차 S2: 확장의 "찾고 있어요" 배너(기본 꺼짐). 확장은 키체인에 적힌 이 값을 읽는다. */
+  acceptedBanner?: boolean;
   onOpen?: () => void;
   onOpenSaved?: (place: Place) => void;
 }
@@ -77,6 +84,7 @@ function viewState(job: AnalysisReview): ShareReceiverState {
 export function useShareReceiver(api: ApiClient, onFolderLink?: (url: string | null) => boolean, options: ReceiverOptions = {}): ShareReceiverHandle {
   const enabled = options.enabled ?? true;
   const ownerKey = options.ownerKey ?? 'legacy';
+  const acceptedBanner = options.acceptedBanner ?? false;
   const authorizedRef = useRef({ enabled, ownerKey });
   authorizedRef.current = { enabled, ownerKey };
   const isCurrentOwner = useCallback(() => authorizedRef.current.enabled && authorizedRef.current.ownerKey === ownerKey, [ownerKey]);
@@ -95,6 +103,9 @@ export function useShareReceiver(api: ApiClient, onFolderLink?: (url: string | n
   const [fallback, setFallback] = useState<ShareReceiverState>(INITIAL);
   const [inboxError, setInboxError] = useState<string | null>(null);
   const [alertPermission, setAlertPermission] = useState<AnalysisAlertPermission>('unavailable');
+  const [alertAsked, setAlertAsked] = useState(true);
+  const [hasShared, setHasShared] = useState(false);
+  const [alertPromptDismissed, setAlertPromptDismissed] = useState(false);
   const [pendingTarget, setPendingTarget] = useState<string | null>(null);
   const reviewRequest = useRef(0);
   const consumedRef = useRef<string | null>(null);
@@ -171,6 +182,11 @@ export function useShareReceiver(api: ApiClient, onFolderLink?: (url: string | n
       };
       void queue.submit(payload, (receipt) => {
         if (!isCurrentOwner()) return;
+        // 12차 S2: 사용자가 직접 공유한 첫 순간을 기억한다(알림 권한은 이 뒤에 맥락과 함께 묻는다).
+        if (!payload.quietly) {
+          setHasShared(true);
+          void markFirstShare(AsyncStorage, ownerKey);
+        }
         if (!payload.quietly) show(receipt.id);
         void background.track(receipt).then((accepted) => {
           if (accepted || receipt.remoteId) returnToSource();
@@ -232,6 +248,14 @@ export function useShareReceiver(api: ApiClient, onFolderLink?: (url: string | n
     return () => { subscription.remove(); clearInterval(timer); };
   }, [background, drain, enabled, queue, refreshResults]);
   useEffect(() => { void getAnalysisAlertPermission().then(setAlertPermission); }, []);
+  // 12차 S2: 이 계정에서 이미 물었는지 읽는다(물었으면 카드를 다시 띄우지 않는다).
+  useEffect(() => {
+    let active = true;
+    void wasShareAlertAsked(AsyncStorage, ownerKey).then((asked) => {
+      if (active) setAlertAsked(asked);
+    });
+    return () => { active = false; };
+  }, [ownerKey]);
   useEffect(() => {
     if (!enabled || Platform.OS !== 'ios' || alertPermission === 'unavailable') return;
     const controller = new AbortController();
@@ -242,11 +266,18 @@ export function useShareReceiver(api: ApiClient, onFolderLink?: (url: string | n
         : null;
       if (controller.signal.aborted || !isCurrentOwner()) return;
       const { credential } = await api.registerIosShare(pushToken, { signal: controller.signal });
-      if (!controller.signal.aborted && isCurrentOwner()) await storeIosShareCredential(credential, Boolean(pushToken), ownerKey === 'legacy' ? null : ownerKey);
+      if (!controller.signal.aborted && isCurrentOwner()) {
+        await storeIosShareCredential(
+          credential,
+          Boolean(pushToken),
+          ownerKey === 'legacy' ? null : ownerKey,
+          acceptedBanner,
+        );
+      }
     };
     void register().catch((error) => { if (!controller.signal.aborted) setInboxError(toUserMessage(error)); });
     return () => controller.abort();
-  }, [alertPermission, api, enabled, isCurrentOwner]);
+  }, [acceptedBanner, alertPermission, api, enabled, isCurrentOwner, ownerKey]);
   const requestResultAlerts = useCallback(async () => {
     const value = await requestAnalysisAlertPermission(); setAlertPermission(value); return value;
   }, []);
@@ -364,5 +395,25 @@ export function useShareReceiver(api: ApiClient, onFolderLink?: (url: string | n
     if (selectedId) await queue.markSaved(selectedId, place);
   }, [api, queue, selectedId]);
   const forgetSaved = useCallback(async () => { if (selectedId) await queue.forgetSaved(selectedId); }, [queue, selectedId]);
-  return { ...state, isActive: enabled && visible && state.stage !== 'idle', jobs, inboxError, alertPermission, openPayload, openReview, refreshResults, retryWithCaption, retry, cancelExtract, dismiss, saveDraft, markSaved, forgetSaved, requestResultAlerts };
+  const alertFirstSharePrompt = !alertPromptDismissed && shouldAskShareAlerts({
+    permission: alertPermission,
+    asked: alertAsked,
+    hasShared,
+  });
+  const dismissAlertPrompt = useCallback(() => {
+    setAlertPromptDismissed(true);
+    setAlertAsked(true);
+    void markShareAlertAsked(AsyncStorage, ownerKey);
+  }, [ownerKey]);
+  const enableAlertsOnce = useCallback(async () => {
+    const value = await requestAnalysisAlertPermission();
+    setAlertPermission(value);
+    setAlertAsked(true);
+    void markShareAlertAsked(AsyncStorage, ownerKey);
+    return value;
+  }, [ownerKey]);
+  return { ...state, isActive: enabled && visible && state.stage !== 'idle', jobs, inboxError, alertPermission,
+    alertFirstSharePrompt, dismissAlertPrompt, openPayload, openReview, refreshResults, retryWithCaption, retry,
+    cancelExtract, dismiss, saveDraft, markSaved, forgetSaved,
+    requestResultAlerts: enableAlertsOnce };
 }

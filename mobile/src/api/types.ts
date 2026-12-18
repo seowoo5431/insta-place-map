@@ -298,6 +298,10 @@ export interface DraftPlace {
   source_label?: string | null;
   /** 지도 공유 링크에서 읽은 장소 id(`kakao:{id}` / `naver:{id}`). */
   provider_place_id?: string | null;
+  /** 12차 B: 지도에서 찾은 주소가 사진에 적힌 주소와 달라 후보로 남긴 값. */
+  address_candidate?: string | null;
+  /** 12차 B: 주소 출처(`image` | `search` | `image+search`). */
+  address_source?: string | null;
   canonical_place_key?: string | null;
   price_range?: PriceRange | null;
 }
@@ -716,6 +720,8 @@ export interface AiQuota {
   limit: number | null;
   remaining: number | null;
   daily_free_limit: number;
+  /** 악용 방지 상한(무료+보상을 더해도 넘지 않는다, 기본 30). */
+  daily_hard_limit?: number;
   rewarded_bonus: number;
   rewarded_today: number;
   rewards_left: number;
@@ -1227,6 +1233,11 @@ export interface MultiExtractItem {
 export interface MultiExtractResponse {
   items: MultiExtractItem[];
   count: number;
+  /** 12차 D: 서버가 찾은 전체 후보 수(잘린 목록과 별개). */
+  total?: number;
+  /** 아직 목록에 싣지 않은 후보 수. */
+  remaining?: number;
+  truncated?: boolean;
   reason: 'single' | null;
   source_platform: SourcePlatform | string;
   source_url: string | null;

@@ -58,6 +58,9 @@ export interface AccountScreenProps {
   onOpenGuide: () => void;
   onEnableAnalysisAlerts?: () => void;
   analysisAlertsEnabled?: boolean;
+  /** 12차 S2: 확장의 "찾고 있어요" 접수 배너(기본 꺼짐). */
+  acceptedBanner?: boolean;
+  onToggleAcceptedBanner?: (value: boolean) => void;
   /** iOS Modal 이 완전히 닫힌 뒤(계정 → 광고 제거 시트로 한 박자 늦게 넘길 때). */
   onDismiss?: () => void;
   onSignOut: () => Promise<void>;
@@ -93,6 +96,8 @@ export function AccountScreen({
   onOpenGuide,
   onEnableAnalysisAlerts,
   analysisAlertsEnabled,
+  acceptedBanner = false,
+  onToggleAcceptedBanner,
   onDismiss,
   onSignOut,
   onDeleteAccount,
@@ -381,7 +386,7 @@ export function AccountScreen({
                 <SettingsRow
                   icon="sparkles-outline"
                   title="AI 분석 무료"
-                  value={quotaText ?? '하루 5회'}
+                  value={quotaText ?? '하루 15회'}
                   chevron={adFreeSaleVisible}
                   onPress={adFreeSaleVisible ? onOpenAdFree : undefined}
                 />
@@ -410,6 +415,24 @@ export function AccountScreen({
                       disabled={analysisAlertsEnabled}
                       onPress={onEnableAnalysisAlerts}
                     />
+                  </>
+                ) : null}
+                {/* 12차 S2: 확장의 "찾고 있어요" 접수 배너 — 기본 꺼짐. 결과 알림과 따로 켜고 끈다. */}
+                {onToggleAcceptedBanner ? (
+                  <>
+                    <View style={styles.separator} />
+                    <View style={styles.row}>
+                      <Ionicons name="share-outline" size={19} color={colors.inkSoft} />
+                      <Text style={styles.rowTitle}>공유 접수 배너</Text>
+                      <Switch
+                        accessibilityLabel="공유 접수 배너, 공유하면 찾고 있어요 배너를 띄웁니다"
+                        value={acceptedBanner}
+                        onValueChange={onToggleAcceptedBanner}
+                        trackColor={{ false: colors.lineStrong, true: colors.peanut }}
+                        thumbColor={colors.white}
+                        ios_backgroundColor={colors.lineStrong}
+                      />
+                    </View>
                   </>
                 ) : null}
                 {/* 밝기(#43): 자동(기기 설정)·밝게·어둡게. 지도·시트 팔레트가 바로 바뀐다.

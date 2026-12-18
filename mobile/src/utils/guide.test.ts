@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { GUIDE_STEPS, guideShareHint } from './guide';
 
-test('사용법은 쏙핀처럼 공유 → 저장 → 지도 세 단계다', () => {
+test('사용법은 쏙핀처럼 공유 → 저장 → 지도 세 단계다(12차: 2단계는 행동 중심 문장)', () => {
   assert.equal(GUIDE_STEPS.length, 3);
   assert.deepEqual(
     GUIDE_STEPS.map((step) => step.key),
@@ -11,7 +11,7 @@ test('사용법은 쏙핀처럼 공유 → 저장 → 지도 세 단계다', () 
   );
   assert.deepEqual(
     GUIDE_STEPS.map((step) => step.title),
-    ['SNS에서 공유하고 땅콩을 골라요', 'AI가 가게 이름과 주소를 찾아요', '지도·폴더에 쏙, 동선·공유까지'],
+    ['SNS에서 공유하고 땅콩을 골라요', '링크를 보내고, 확인하고, 담아요', '지도·폴더에 쏙, 동선·공유까지'],
   );
 });
 

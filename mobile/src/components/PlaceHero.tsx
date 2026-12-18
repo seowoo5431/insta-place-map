@@ -171,8 +171,10 @@ export function PlaceCover({ place, height, overlay, style }: {
   // 이름·주소만 허공에 떠 보였다. 한 단계 다른 면(`card`)과 헤어라인으로 카드임을 남긴다.
   return (
     <View style={[styles.cover, { height, backgroundColor: folder ? withAlpha(folder, 0.15) : colors.card }, style]}>
+      {/* 12차 E: 큰 글씨에서 아이콘 받침선이 이름 바로 위에 붙어 밑줄처럼 보이던 문제 —
+          사진 없는 카드에서는 아이콘을 조금 작게, 카드 위쪽에 붙여 이름과 간격을 둔다. */}
       <View style={styles.coverMark}>
-        <Ionicons name={categoryIcon(place.category)} size={46} color={colors.inkFaint} />
+        <Ionicons name={categoryIcon(place.category)} size={38} color={colors.inkFaint} />
       </View>
       {/* 검정 스크림 대신 테마 워시: 연한 바탕 위에서도 잉크 글자가 읽힌다(B-1). */}
       <CoverWash />
@@ -245,10 +247,10 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     position: 'absolute',
     left: 0,
     right: 0,
-    top: 0,
-    bottom: '50%',
+    top: 8,
+    bottom: '58%',
     alignItems: 'center',
-    justifyContent: 'center',
+    justifyContent: 'flex-start',
     opacity: 0.55,
   },
 });
