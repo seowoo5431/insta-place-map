@@ -21,7 +21,7 @@ jobs:
       PINMAP_UPDATES_DISABLED: 'true'
       PINMAP_ADMOB_ENABLED: 'false'
       PINMAP_AD_FREE_SALE: 'off'
-      MAP_CANDIDATE_SHA: '65487c69b59c882fe396d683f676fff9ba2f175c'
+      MAP_CANDIDATE_SHA: 'fc22d012524823e89402c51667a2945a19c72e08'
       DEVELOPER_DIR: /Applications/Xcode_26.5.app/Contents/Developer
       EXPO_PUBLIC_API_BASE_URL: http://127.0.0.1:8767
       SIM_APP_ID: com.seowoo.pinmap.simcheck
@@ -59,6 +59,13 @@ jobs:
               if old not in s: raise SystemExit(f"Review API isolation for {p}; stop.")
               p.write_text(s.replace(old, local))
           s=config.read_text()
+          # Map-only harness: omit the custom share-network override from this runner copy.
+          # Its HTTPS guard remains enforced in all real builds; the share flow is out of scope.
+          marker="    ['./plugins/ios-share/withIosShare.cjs', {\n"
+          if s.count(marker)!=1: raise SystemExit("Review test-only share override; stop.")
+          start=s.index(marker)
+          end=s.index("\n    }],", start)+len("\n    }],")
+          s=s[:start]+s[end:]
           old_id="const IOS_BUNDLE_ID = 'com.seowoo.pinmap';"
           if s.count(old_id)!=1: raise SystemExit("Review iOS package identity; stop.")
           s=s.replace("infoPlist: {", "infoPlist: {\n      NSAppTransportSecurity: { NSAllowsLocalNetworking: true, NSExceptionDomains: { '127.0.0.1': { NSExceptionAllowsInsecureHTTPLoads: true } } },", 1)
