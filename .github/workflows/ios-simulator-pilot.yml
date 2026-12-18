@@ -13,7 +13,7 @@ concurrency:
 jobs:
   pilot:
     runs-on: macos-26
-    timeout-minutes: 35
+    timeout-minutes: 42
     env:
       CI: '1'
       EXPO_NO_TELEMETRY: '1'
@@ -200,10 +200,117 @@ jobs:
             exit 1
           fi
           echo 'NETWORK WITNESS PASSED: installed app reached loopback /api/meta before link injection.'
-          xcrun simctl openurl "$SIM_UDID" "$(python3 check.py link Warm)"
+          cat > LinkConsentUITests.swift <<'SWIFT'
+          import Foundation
+          import XCTest
+
+          final class LinkConsentUITests: XCTestCase {
+              @MainActor
+              private func open(_ name: String, cold: Bool) throws {
+                  let app = XCUIApplication(bundleIdentifier: "com.seowoo.pinmap.simcheck")
+                  continueAfterFailure = false
+                  if cold {
+                      if app.state != .notRunning { app.terminate() }
+                      XCTAssertEqual(app.state, .notRunning)
+                  } else {
+                      app.launch()
+                      XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+                  }
+                  var components = try XCTUnwrap(URLComponents(string: "pinmap://share"))
+                  components.queryItems = [
+                      URLQueryItem(name: "url", value: "https://www.instagram.com/reel/QAOffline\(name)/?igsh=synthetic&utm_medium=share"),
+                      URLQueryItem(name: "text", value: "\(name) 서울 테스트로 12 & 2층 + 입구 옆\n두 번째 줄")
+                  ]
+                  // URLComponents preserves a literal plus, but the receiving form parser
+                  // interprets it as a space; use its explicit percent-encoded shape.
+                  components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+                  app.open(try XCTUnwrap(components.url))
+                  let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+                  let expected = NSPredicate(format: "(label CONTAINS %@) AND ((label CONTAINS %@) OR (label CONTAINS %@))", "땅콩", "Open", "열기")
+                  var accepted = false
+                  for root in [springboard, app] {
+                      let alert = root.alerts.containing(.staticText, matching: expected).firstMatch
+                      if alert.waitForExistence(timeout: 3) {
+                          let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+                          attachment.name = "\(name) app-open confirmation"
+                          attachment.lifetime = .keepAlways
+                          add(attachment)
+                          let button = alert.buttons.matching(NSPredicate(format: "label IN %@", ["Open", "열기"])).firstMatch
+                          XCTAssertTrue(button.exists, "Expected explicit Open button")
+                          button.tap()
+                          accepted = true
+                          break
+                      }
+                  }
+                  print("LINK_QA \(name): \(accepted ? "Open tapped" : "No matching confirmation shown")")
+                  XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15))
+                  // Allow the running app to submit to the isolated witness before test teardown.
+                  sleep(6)
+              }
+
+              @MainActor func testWarmLink() throws { try open("Warm", cold: false) }
+              @MainActor func testColdLink() throws { try open("Cold", cold: true) }
+          }
+          SWIFT
+          python3 - <<'PY_PROJECT'
+          import plistlib
+          from pathlib import Path
+
+          folder = Path('LinkConsent.xcodeproj')
+          shared = folder / 'xcshareddata' / 'xcschemes'
+          shared.mkdir(parents=True)
+          ids = {k:f'{i:024X}' for i,k in enumerate('project root products test source bundle build phase global_list target_list global_config target_config'.split(), 100)}
+          i = ids.__getitem__
+          objects = {
+            i('project'): dict(isa='PBXProject', buildConfigurationList=i('global_list'),
+                compatibilityVersion='Xcode 14.0', developmentRegion='en',
+                hasScannedForEncodings=0, knownRegions=['en', 'Base'],
+                mainGroup=i('root'), productRefGroup=i('products'), projectDirPath='',
+                projectRoot='', targets=[i('test')]),
+            i('root'): dict(isa='PBXGroup', children=[i('source'), i('products')], sourceTree='<group>'),
+            i('products'): dict(isa='PBXGroup', children=[i('bundle')], name='Products', sourceTree='<group>'),
+            i('source'): dict(isa='PBXFileReference', lastKnownFileType='sourcecode.swift',
+                path='LinkConsentUITests.swift', sourceTree='<group>'),
+            i('bundle'): dict(isa='PBXFileReference', explicitFileType='wrapper.cfbundle',
+                path='LinkConsentUITests.xctest', sourceTree='BUILT_PRODUCTS_DIR'),
+            i('test'): dict(isa='PBXNativeTarget', buildConfigurationList=i('target_list'),
+                buildPhases=[i('phase')], buildRules=[], dependencies=[], name='LinkConsentUITests',
+                productName='LinkConsentUITests', productReference=i('bundle'),
+                productType='com.apple.product-type.bundle.ui-testing'),
+            i('build'): dict(isa='PBXBuildFile', fileRef=i('source')),
+            i('phase'): dict(isa='PBXSourcesBuildPhase', buildActionMask=2147483647,
+                files=[i('build')], runOnlyForDeploymentPostprocessing=0),
+          }
+          for owner, name, settings in (
+              ('global_list', 'global_config', {'IPHONEOS_DEPLOYMENT_TARGET':'26.0', 'SDKROOT':'iphonesimulator'}),
+              ('target_list', 'target_config', {
+                  'GENERATE_INFOPLIST_FILE':'YES', 'SWIFT_VERSION':'5.0', 'TARGETED_DEVICE_FAMILY':'1',
+                  'PRODUCT_NAME':'$(TARGET_NAME)', 'PRODUCT_BUNDLE_IDENTIFIER':'com.seowoo.pinmap.simcheck.linkconsent',
+                  'SUPPORTED_PLATFORMS':'iphonesimulator', 'CODE_SIGNING_ALLOWED':'NO',
+              }),
+          ):
+            objects[i(owner)] = dict(isa='XCConfigurationList', buildConfigurations=[i(name)],
+                defaultConfigurationIsVisible=0, defaultConfigurationName='Debug')
+            objects[i(name)] = dict(isa='XCBuildConfiguration', name='Debug', buildSettings=settings)
+          with (folder/'project.pbxproj').open('wb') as handle:
+            plistlib.dump(dict(archiveVersion=1, objectVersion=56, classes={}, objects=objects, rootObject=i('project')), handle)
+          ref = f'<BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="{i("test")}" BuildableName="LinkConsentUITests.xctest" BlueprintName="LinkConsentUITests" ReferencedContainer="container:LinkConsent.xcodeproj"/>'
+          (shared/'LinkConsent.xcscheme').write_text(f"""<?xml version="1.0" encoding="UTF-8"?>
+          <Scheme LastUpgradeVersion="2650" version="1.7">
+            <BuildAction parallelizeBuildables="NO" buildImplicitDependencies="NO"><BuildActionEntries>
+              <BuildActionEntry buildForTesting="YES" buildForRunning="NO" buildForProfiling="NO" buildForArchiving="NO" buildForAnalyzing="NO">{ref}</BuildActionEntry>
+            </BuildActionEntries></BuildAction>
+            <TestAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.DebuggerFoundation.Launcher.LLDB" shouldUseLaunchSchemeArgsEnv="NO">
+              <Testables><TestableReference skipped="NO">{ref}</TestableReference></Testables>
+            </TestAction>
+          </Scheme>""")
+          PY_PROJECT
+          ui=(xcodebuild -project LinkConsent.xcodeproj -scheme LinkConsent -destination "id=$SIM_UDID" -derivedDataPath "$work/ui-build" -parallel-testing-enabled NO)
+          "${ui[@]}" build-for-testing > test-build.log 2>&1 || { tail -n 100 test-build.log; exit 1; }
+          "${ui[@]}" test-without-building -only-testing:LinkConsentUITests/LinkConsentUITests/testWarmLink -resultBundlePath "$work/Warm.xcresult" > Warm.log 2>&1 || { tail -n 100 Warm.log; exit 1; }
           python3 check.py Warm
-          xcrun simctl terminate "$SIM_UDID" "$SIM_APP_ID"
-          xcrun simctl openurl "$SIM_UDID" "$(python3 check.py link Cold)"
+          xcrun simctl terminate "$SIM_UDID" "$SIM_APP_ID" || true
+          "${ui[@]}" test-without-building -only-testing:LinkConsentUITests/LinkConsentUITests/testColdLink -resultBundlePath "$work/Cold.xcresult" > Cold.log 2>&1 || { tail -n 100 Cold.log; exit 1; }
           python3 check.py Warm Cold
           sleep 5
           python3 check.py Warm Cold
@@ -219,5 +326,11 @@ jobs:
             ${{ runner.temp }}/ios-share-probe/fixture.log
             ${{ runner.temp }}/ios-share-probe/meta-reached
             ${{ runner.temp }}/ios-share-probe/unexpected-save
+            ${{ runner.temp }}/ios-share-probe/test-build.log
+            ${{ runner.temp }}/ios-share-probe/Warm.log
+            ${{ runner.temp }}/ios-share-probe/Cold.log
+            ${{ runner.temp }}/ios-share-probe/Warm.xcresult
+            ${{ runner.temp }}/ios-share-probe/Cold.xcresult
           if-no-files-found: warn
           retention-days: 3
+
