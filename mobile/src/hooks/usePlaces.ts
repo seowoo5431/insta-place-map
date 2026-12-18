@@ -5,6 +5,7 @@ import type { ApiClient } from '../api/client';
 import { toUserMessage } from '../api/client';
 import type { Category, ListPlacesQuery, Place, PlaceStatus } from '../api/types';
 import type { LatLng, PlaceSort } from '../utils/nearSort';
+import { listRequestSort } from '../utils/searchOrigin';
 import { readPlaceCache, writePlaceCache } from '../services/placeCache';
 
 export interface PlaceFilter {
@@ -60,10 +61,10 @@ export function usePlaces(api: ApiClient, filter: PlaceFilter, revision: number,
   // 오프라인 첫 화면: 마지막으로 받은 목록을 서버 응답 전에 먼저 그린다(계정별).
   const [cacheOwner, setCacheOwner] = useState<string | null>(null);
   const query = filter.q.trim();
-  const near = filter.sort === 'near';
   const origin = filter.origin ?? null;
+  const requestedSort = listRequestSort(filter.sort, origin);
   // 좌표를 아직 못 받았으면 서버 정렬을 요청하지 않는다(400 no_location 대신 최신순으로 받아 앱이 정렬).
-  const serverNear = near && origin !== null;
+  const serverNear = requestedSort === 'near';
 
   // 계정이 달라지면 지난 계정의 화면 데이터를 새 계정에 표시하지 않는다.
   const identity = useMemo(() => ({ api, owner }), [api, owner]);
@@ -74,13 +75,13 @@ export function usePlaces(api: ApiClient, filter: PlaceFilter, revision: number,
     sub_category: filter.subCategory ?? null,
     region: filter.region ?? null,
     q: query || null,
-    sort: serverNear ? 'near' : (filter.sort ?? 'recent'),
+    sort: requestedSort,
     lat: serverNear ? origin?.lat : null,
     lng: serverNear ? origin?.lng : null,
     bbox: filter.bbox ?? null,
     price_filter: filter.priceFilter ?? null,
     limit: PLACE_PAGE_SIZE,
-  }), [identity, filter.tag, filter.status, filter.category, filter.subCategory, filter.region, query, serverNear, filter.sort, origin?.lat, origin?.lng, filter.bbox, filter.priceFilter]);
+  }), [identity, filter.tag, filter.status, filter.category, filter.subCategory, filter.region, query, serverNear, requestedSort, origin?.lat, origin?.lng, filter.bbox, filter.priceFilter]);
 
   // 지도·목록의 기본 목록(필터 없음)만 캐시한다. 검색 결과는 캐시하지 않는다.
   // 필터가 하나라도 켜져 있으면 캐시(무필터 목록)를 깔지 않는다 — 가격 필터·검색어가 빠져 있었다.

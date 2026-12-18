@@ -292,7 +292,7 @@ export interface ApiClient {
   /** 지도 보이는 영역 안의 내 저장 장소 개수·동네(이 지역 재검색 배지, #6). */
   countPlacesInBounds(
     bounds: MapBounds,
-    options?: RequestOptions,
+    options?: RequestOptions & { filters?: Pick<ListPlacesQuery, 'status' | 'tag' | 'category' | 'sub_category' | 'region' | 'price_filter'> },
   ): Promise<{ matched: number; region_label: string | null }>;
   /** 여러 장소의 영업시간을 한 번에("지금 영업 중" 필터, #44). 키가 없으면 `available: false`. */
   placeOpeningHours(
@@ -784,6 +784,12 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       request<ListPlacesResponse>(
         `/api/places${buildQuery({
           bbox: `${bounds.west},${bounds.south},${bounds.east},${bounds.north}`,
+          status: opts?.filters?.status,
+          tag: opts?.filters?.tag,
+          category: opts?.filters?.category,
+          sub_category: opts?.filters?.sub_category,
+          region: opts?.filters?.region,
+          price_filter: opts?.filters?.price_filter,
           count_only: 'true',
           limit: 1,
         })}`,

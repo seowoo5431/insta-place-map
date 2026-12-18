@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 import { createApiClient, type HttpResponseLike } from '../api/client';
-import { listOriginFor, searchOriginFor } from './searchOrigin';
+import { listOriginFor, listRequestSort, searchOriginFor } from './searchOrigin';
 
 const A = { lat: 37.5, lng: 127.0 };   // 예전에 받아 둔 GPS (가까운 순을 켤 때)
 const B = { latitude: 35.1, longitude: 129.1 }; // 지금 보고 있는 지도 중심
@@ -94,4 +94,12 @@ test('HomeScreen 은 가까운 순 밖에서 예전 GPS 대신 지도 중심을 
   assert.doesNotMatch(screen, /if \(origin\) return origin;/);
   // 지도 중심은 영역(region idle)의 가운데를 쓴다.
   assert.match(screen, /latitude: \(mapBounds\.south \+ mapBounds\.north\) \/ 2/);
+});
+
+
+test('좌표가 없거나 끝나지 않았으면 저장 목록에 가까운 순 요청을 보내지 않는다', () => {
+  assert.equal(listRequestSort('near', null), 'recent');
+  assert.equal(listRequestSort('near', { lat: NaN, lng: 127.4 }), 'recent');
+  assert.equal(listRequestSort('near', { lat: 36.3, lng: 127.4 }), 'near');
+  assert.equal(listRequestSort('name', null), 'name');
 });

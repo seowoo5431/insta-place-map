@@ -46,3 +46,9 @@ export function listOriginFor(sort: PlaceSort, location: LatLng | null): LatLng 
   if (sort !== 'near' || !location) return null;
   return validPoint(location.lat, location.lng);
 }
+
+
+/** 좌표를 아직 못 받았으면 가까운 순 서버 요청을 보내지 않는다. */
+export function listRequestSort(sort: PlaceSort | undefined, origin: LatLng | null): PlaceSort {
+  return sort === 'near' && !listOriginFor(sort, origin) ? 'recent' : sort ?? 'recent';
+}

@@ -757,3 +757,18 @@ test('토큰 없이 시작한 요청의 401은 로그인 뒤에도 세션을 지
   await assert.rejects(() => request);
   assert.equal(notified, 0);
 });
+
+
+test('지도 영역 개수는 현재 저장 상태와 카테고리 필터를 따라간다', async () => {
+  const { api, calls } = clientWith(jsonResponse({ matched: 7, items: [], region_label: '대전' }));
+  const result = await api.countPlacesInBounds({ west: 127, south: 36, east: 128, north: 37 },
+    { filters: { status: 'before', category: '카페', price_filter: 'under_5000' } });
+  const params = new URL(calls[0]!.url).searchParams;
+  assert.equal(params.get('bbox'), '127,36,128,37');
+  assert.equal(params.get('count_only'), 'true');
+  assert.equal(params.get('status'), 'before');
+  assert.equal(params.get('category'), '카페');
+  assert.equal(params.get('price_filter'), 'under_5000');
+  assert.equal(params.has('sort'), false);
+  assert.equal(result.matched, 7);
+});
