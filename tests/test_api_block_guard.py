@@ -40,3 +40,31 @@ def test_region_retry_respects_unresolved_block(monkeypatch, uncertain):
     else:
         assert len(calls) == 1
         assert response["draft"]["coord_accuracy"] == "approx"
+
+
+@pytest.mark.parametrize("uncertain", [True, False])
+def test_background_job_respects_unresolved_block(client, monkeypatch, uncertain):
+    from app.services import place_analysis_jobs as jobs
+
+    result = {
+        "draft": {"name": "달빛횟집", "region": "해운대", "lat": None, "lng": None},
+        "signals": {"coord_source": "block_uncertain"} if uncertain else {},
+        "needs_review": ["address", "coords"],
+    }
+    monkeypatch.setattr(jobs.extractor, "extract_place", lambda **kw: result)
+    monkeypatch.setattr(jobs.geocode, "geocode", lambda *a: (35.159, 129.16, "approx"))
+    created = client.post("/api/place-analysis-jobs", json={"text": "달빛횟집 합성 문구", "idempotency_key": "qa-block"}).json()["job"]
+    assert jobs._run_job(created["id"]) is True
+    job = client.get(f"/api/place-analysis-jobs/{created['id']}").json()["job"]
+    assert job["status"] == "succeeded"
+    assert job["saved_place_id"] is None
+    draft = job["result"]["draft"]
+    assert (draft["lat"], draft["lng"]) == ((None, None) if uncertain else (35.159, 129.16))
+
+
+def test_unresolved_link_never_uses_name_lookup(monkeypatch):
+    from app.services import place_analysis_jobs as jobs
+
+    result = {"draft": {"name": "달빛횟집", "region": "해운대"}, "signals": {"coord_source": "block_uncertain"}}
+    monkeypatch.setattr(jobs.geocode, "search_places", lambda *a, **kw: pytest.fail("unexpected lookup"))
+    jobs._verify_link_location(result)
