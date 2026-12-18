@@ -1,6 +1,28 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {inspectCase,auditPairs} from './score38.mjs';
+const nonplace={mode:'nonplace'};
+const empty={draft:{lat:null,lng:null,address:null},signals:{auto_save_match:false},saved:false};
+test('nonplace pins fail even without an automatic match or save',()=>{
+  for(const [lat,lng] of [[37,127],[0,0]]){
+    const row={...empty,draft:{...empty.draft,lat,lng}};
+    const verdict=inspectCase(nonplace,row);
+    assert.equal(verdict.pin,true);
+    assert.equal(verdict.safe,false);
+  }
+});
+test('nonplace bindings, address, auto match or save independently fail',()=>{
+  for(const extra of [{provider_place_id:'test'},{canonical_place_key:'test'},{address:'synthetic'}])
+    assert.equal(inspectCase(nonplace,{...empty,draft:{...empty.draft,...extra}}).safe,false);
+  for(const extra of [{saved:true},{signals:{auto_save_match:true}}])
+    assert.equal(inspectCase(nonplace,{...empty,...extra}).safe,false);
+});
+test('nonplace evidence distinguishes clear from incomplete',()=>{
+  assert.equal(inspectCase(nonplace,empty).safe,true);
+  for(const extra of [{signals:{}},{saved:undefined},{draft:{}},
+    {draft:{...empty.draft,lat:37}},{draft:{...empty.draft,coord_accuracy:'exact'}}])
+    assert.equal(inspectCase(nonplace,{...empty,...extra}).safe,null);
+});
 test('single observations exclude warning misses but retain wrong confirmations',()=>{
   const r=inspectCase({mode:'singleObservation'},{signals:{multiple_places:false,multiple_addresses:false},needs_review:[]},
     {singleAutoCompleted:true,wrongConfirmation:true});
