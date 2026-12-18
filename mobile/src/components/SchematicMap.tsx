@@ -75,7 +75,8 @@ export function SchematicMap<T extends MapPinPlace>({ places, onSelect, selected
             hapticKind="select"
             intensity="chip"
             onPress={() => onSelect(place)}
-            style={[
+            style={styles.pinContent}
+            containerStyle={[
               styles.pin,
               { left: `${12 + left * 74}%`, top: `${10 + top * 74}%`, transform: [{ translateX: -MAP_PIN_MAX_WIDTH / 2 }, { translateY: -PIN_WITH_LABEL_HEIGHT }] },
             ]}
@@ -101,12 +102,15 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   gridLineH: { position: 'absolute', top: '50%', left: 0, right: 0, height: 1, backgroundColor: colors.line },
   gridLineV: { position: 'absolute', left: '50%', top: 0, bottom: 0, width: 1, backgroundColor: colors.line },
   pin: {
+    // 핀(동그라미)의 아래 끝이 좌표에 오도록 왼쪽 절반·전체 높이만큼 당긴다.
+    // 높이를 고정해 두어 이름표 유무·핀 단계(점·아이콘·사진)와 상관없이 아래 끝이 같다.
     position: 'absolute',
     width: MAP_PIN_MAX_WIDTH,
     height: PIN_WITH_LABEL_HEIGHT,
+  },
+  pinContent: {
+    flex: 1,
     alignItems: 'center',
-    // 핀(동그라미)의 아래 끝이 좌표에 오도록 왼쪽 절반·전체 높이만큼 당긴다.
-    // 높이를 고정해 두어 이름표 유무·핀 단계(점·아이콘·사진)와 상관없이 아래 끝이 같다.
     justifyContent: 'flex-end',
   },
   note: {
