@@ -350,3 +350,31 @@ test('needsCaptionForExtract: 부분 성공·캡션 요청·경고 없음을 구
   assert.equal(needsCaptionForExtract({ seek_text: false, warnings: ['지역을 찾지 못했어요.'] }), false);
   assert.equal(needsCaptionForExtract(null), false);
 });
+
+// Synthetic link handoff only; no operating network or device is contacted.
+const first='https://www.instagram.com/reel/QAoffline1/', second='https://www.instagram.com/reel/QAoffline2/';
+const caption='성수 테스트 매장\n서울 테스트로 12 & 2층 + 입구 옆';
+test('native iOS URL plus caption reaches app-side parser intact',()=>{
+ const p=parseSharedIntent({webUrl:first+'?igsh=ignored&utm_medium=share',text:caption});
+ assert.equal(p.url,first); assert.equal(p.caption,caption);assert.equal(p.platform,'instagram');
+});
+test('text-only share keeps caption and finds embedded permalink',()=>{
+ const p=parseSharedIntent({text:caption+'\n'+first+'?igsh=ignored'});
+ assert.equal(p.url,first); assert.equal(p.caption,caption);
+});
+test('encoded deep-link keeps ampersand, plus, Korean and newline',()=>{
+ const n=parseShareDeepLink('pinmap://share?url='+encodeURIComponent(first+'?igsh=ignored')+'&text='+encodeURIComponent(caption));
+ assert.ok(n); const p=parseSharedIntent({webUrl:n.url,text:n.text});
+ assert.equal(p.url,first);assert.equal(p.caption,caption);
+});
+test('dedupe removes tracking but does not collapse two Reel IDs',()=>{
+ const get=webUrl=>parseSharedIntent({webUrl}).url;
+ assert.equal(get(first+'?igsh=aaa'),get(first+'?igsh=bbb'));
+ assert.notEqual(get(first),get(second));
+});
+test('caption-only intent continues without a link',()=>{
+ const p=parseSharedIntent({text:caption});assert.equal(p.url,null);assert.equal(p.source,'text');assert.equal(p.caption,caption);
+});
+test('empty native input does not pretend to have a place',()=>{
+ const p=parseSharedIntent({text:'\n  ',webUrl:null});assert.equal(p.url,null);assert.equal(p.source,'empty');
+});

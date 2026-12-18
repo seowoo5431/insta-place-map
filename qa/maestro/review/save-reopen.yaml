@@ -1,0 +1,35 @@
+appId: com.seowoo.pinmap.review
+name: Review fixture is saved and survives restart
+---
+- assertTrue:
+    condition: '${typeof QA_WRITE_LOCAL !== "undefined" && QA_WRITE_LOCAL === "isolated-review-only" && typeof QA_FIXTURE_URL !== "undefined" && QA_FIXTURE_URL.indexOf("https://example.invalid/review-smoke-") === 0 && typeof QA_PLACE !== "undefined" && QA_PLACE.indexOf("QA Review ") === 0 && typeof QA_ADDRESS !== "undefined" && QA_ADDRESS.indexOf("QA Review ") === 0}'
+    label: Require explicit isolated-review opt-in and a synthetic fixture
+- runFlow: intake-smoke.yaml
+- tapOn: "링크 입력"
+- inputText: "${QA_FIXTURE_URL}"
+- hideKeyboard
+- tapOn: "^초안 만들기$"
+- extendedWaitUntil:
+    visible: "${QA_PLACE}"
+    timeout: 25000
+- assertVisible: "${QA_ADDRESS}"
+- assertNotVisible: "저장했어요"
+- tapOn: "^내 지도에 저장$"
+- extendedWaitUntil:
+    visible: "저장했어요"
+    timeout: 15000
+- tapOn: "지도에서 보기"
+- stopApp
+- launchApp:
+    clearState: false
+- extendedWaitUntil:
+    visible: "장소 검색"
+    timeout: 25000
+- tapOn: "장소 검색"
+- inputText: "${QA_PLACE}"
+- tapOn:
+    text: "목록으로 보기"
+    optional: true
+- extendedWaitUntil:
+    visible: "${QA_PLACE}"
+    timeout: 15000
