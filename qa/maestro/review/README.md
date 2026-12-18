@@ -10,9 +10,12 @@ maestro --device <review-emulator-id> test qa/maestro/review/intake-smoke.yaml
 ```
 
 ## 2. 저장 검증은 합성 데이터와 로컬 API가 준비된 때에만
+**Preview·TestFlight로 실행 금지.** 현재 `mobile/eas.json`의 development/preview/production 기본 API는 운영이고, `mobile/src/config.ts`는 `__DEV__`가 false일 때 빈 API 또는 loopback 설정을 운영 서버로 되돌린다. `review` appId만으로 격리가 증명되지 않는다. Android 개발 번들(`__DEV__` true)의 **실제** API 요청을 로컬 서버 로그에서 확인하고, 테스트 장치에서 운영 호스트로 나가지 못하도록 제한한 뒤에만 아래 쓰기 플래그를 준다. 플래그는 설정을 고치는 기능이 아니다.
+
 새 QA 게스트와 개인 데이터가 없는 전용 DB를 사용한다. Review 빌드의 유효 API 주소가 loopback/승인된 격리 서버인지 빌드 설정에서 확인하고, 자동 저장 해제·외부 API/과금 미사용과 임시 DB를 먼저 확인한다. 외부 인스타/실제 상호는 쓰지 않는다. 더미 링크에 대해 정확한 주소·좌표가 있는 서로 고유한 QA 장소를 반환하는 **격리 서버 테스트 픽스처가 별도로 필요**하다. 현재 파일에는 서버 픽스처와 앱 빌드를 포함하지 않는다. 이전에 저장하지 않은 이름/주소를 사용한다. 장치와 디버그 서버가 준비되지 않으면 2번은 실행하지 않는다.
 ```sh
 maestro --device <review-emulator-id> test \
+  -e QA_WRITE_LOCAL=isolated-review-only \
   -e QA_FIXTURE_URL=https://example.invalid/review-smoke-unique \
   -e QA_PLACE='QA Review Place 01' -e QA_ADDRESS='QA Review Address 01' \
   qa/maestro/review/save-reopen.yaml
