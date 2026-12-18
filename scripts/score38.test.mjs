@@ -26,3 +26,12 @@ test('missing data and unconfirmed coordinates cannot pass overseas safety',()=>
   assert.equal(inspectCase(rule,{draft,needs_review:['coords']}).safe,true);
   assert.equal(inspectCase(rule,{draft:{...draft,lat:37},needs_review:['coords']}).safe,null);
 });
+test('cleared fields do not mask a stale place binding or automatic match',()=>{
+  const rule={mode:'overseas'};
+  const draft={address:null,lat:null,lng:null};
+  const row={draft,needs_review:['address']};
+  for (const extra of [{provider_place_id:'test:1'},{canonical_place_key:'test:1'},{coord_accuracy:'exact'}])
+    assert.equal(inspectCase(rule,{...row,draft:{...draft,...extra}}).safe,null);
+  assert.equal(inspectCase(rule,{...row,signals:{auto_save_match:true}}).safe,null);
+  assert.equal(inspectCase(rule,{...row,signals:{auto_save_match:false}}).safe,true);
+});
