@@ -3676,6 +3676,21 @@ def _suspicious_caption_name(name: str) -> bool:
     return len(text.split()) >= 3 or bool(re.search(r"\d", text))
 
 
+def _is_road_only_name(name: str | None, address: str | None) -> bool:
+    """상호명이 **주소에 나오는 도로명 하나**인가(12차 F — 거리 이름 오탐 방지).
+
+    `퇴계로`·`성수이로`처럼 도로 접미사로 끝나고, 그 말이 초안 주소의 도로명과 같으면
+    거리 이름을 상호로 읽은 것이다. `육회로`처럼 주소의 도로명과 다른 상호는 건드리지 않는다.
+    """
+    compact = str(name or "").replace(" ", "")
+    if not compact or compact == "이름 미확인":
+        return False
+    if not re.fullmatch(r"[가-힣0-9]{2,12}(?:대로|로|길)", compact):
+        return False
+    road = re.search(r"[가-힣0-9]+(?:대로|로|길)", str(address or ""))
+    return bool(road and road.group(0).replace(" ", "") == compact)
+
+
 def _name_strength(name: str | None, source: str, text: str) -> tuple[float, bool]:
     """(이름 근거의 세기, 의심 후보 여부).
 
@@ -5211,6 +5226,10 @@ def extract_place(
         location_review_reason = location_review_reason or "non_place_content"
 
     # --- 신뢰도 ---
+    # 12차 F: 도로명 하나만 상호명으로 잡힌 경우(예: `퇴계로`)는 상호가 아니다.
+    # 주소 안의 같은 도로명이면 거리 이름을 상호로 읽은 오탐이므로 이름을 비운다.
+    if _is_road_only_name(name, address):
+        name, name_source = "이름 미확인", "fallback"
     # AI·지도 검색이 이름을 바꿨을 수 있으니 근거 세기를 다시 계산한다(바뀌지 않았다면
     # 의심 후보 0.5가 그대로 남아 검토 플래그가 붙는다).
     name_conf, weak_name = _name_strength(name, name_source, place_text)

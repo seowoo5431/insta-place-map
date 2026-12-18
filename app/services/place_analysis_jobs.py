@@ -267,6 +267,60 @@ def retry(job_id: str, owner_id: str | None, text: str | None = None) -> dict[st
     return get(job_id, owner_id)
 
 
+def auto_save_enabled() -> bool:
+    """C S3 자동 저장 스위치(`PINMAP_AUTO_SAVE_ENABLED`, 기본 꺼짐).
+
+    12차 승인: 엄격한 게이트를 구현만 하고, 새 30개 링크 일반화 검증(A)에서 오인 0건이
+    확인되기 전에는 실사용 기본값으로 켜지 않는다. 켜는 시점은 구름이 검토 뒤 서우 님이 정한다.
+    """
+    return (os.environ.get("PINMAP_AUTO_SAVE_ENABLED") or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _strict_auto_save_place(result: dict[str, Any], row: Any) -> dict[str, Any] | None:
+    """C S3: 아주 확실할 때만 사람 손 없이 담는다(플래그 뒤).
+
+    게이트(모두 만족해야 한다):
+    - 내 계정 작업 + 링크 공유, 상호명이 있다
+    - 이름·주소·좌표 확인 필요가 없다(menus 확인 필요는 무시 — 메뉴를 못 읽은 것은 저장을 막지 않는다)
+    - 좌표가 `exact`이고 지도에서 확인된 장소(provider_place_id)다
+    - 다중 장소·비장소 게시물 신호가 없고, 지역 라벨 충돌로 숨긴 상태가 아니다
+    - 검색 후보(여러 곳)·추가 정보 필요(seek_text)·다른 주소 후보(address_candidate)가 없다
+
+    하나라도 걸리면 `None`을 돌려 결과함의 '확인 필요'로 남긴다. 저장이 중복이면
+    `db.save_automatic_place`가 `existing`으로 돌려주고 새 핀은 생기지 않는다.
+    """
+    draft = result["draft"]
+    signals = result.get("signals") or {}
+    review = set(result.get("needs_review") or []) - {"menus"}
+    if not (row["owner_id"] and row["url"] and draft.get("name")):
+        return None
+    if review:
+        return None
+    if result.get("candidates") or result.get("seek_text"):
+        return None
+    if draft.get("address_candidate"):
+        return None
+    if draft.get("coord_accuracy") != "exact" or draft.get("lat") is None or draft.get("lng") is None:
+        return None
+    if not (draft.get("address") and draft.get("provider_place_id")):
+        return None
+    if signals.get("multiple_places") or int(signals.get("multiple_place_count") or 0) > 1:
+        return None
+    if signals.get("non_place_guard") or signals.get("region_label_hidden") or signals.get("multiple_addresses"):
+        return None
+    sub_category = draft.get("sub_category") or draft.get("category_detail")
+    try:
+        data = PlaceCreate.model_validate({**draft, "sub_category": sub_category, "note": None}).model_dump()
+    except ValidationError:
+        return None
+    return {
+        **data,
+        "owner_id": row["owner_id"],
+        "canonical_place_key": draft["provider_place_id"],
+        "auto_save_mode": "strict",
+    }
+
+
 def _automatic_place(result: dict[str, Any], row: Any) -> dict[str, Any] | None:
     draft = result["draft"]
     signals = result.get("signals") or {}
@@ -373,12 +427,16 @@ def _process_claimed_job(job_id: str, row: Any) -> bool:
         )):
             result["seek_text"] = True
         automatic = _automatic_place(result, row)
+        # 12차 C S3: 플래그가 켜졌으면 엄격한 자동 저장 게이트를 대신 쓴다(manual_save 무시).
+        strict_auto = auto_save_enabled()
+        if strict_auto:
+            automatic = _strict_auto_save_place(result, row)
         with db.get_conn() as conn:
             completed = conn.execute("UPDATE place_analysis_jobs SET status='succeeded', error_code=NULL, error_message=NULL, updated_at=? WHERE id=? AND status='running' RETURNING saved_place_id, manual_save", (_now(), job_id)).fetchone()
             if completed is None:
                 return True
             saved_id = completed["saved_place_id"]
-            if automatic and not saved_id and not completed["manual_save"]:
+            if automatic and not saved_id and (strict_auto or not completed["manual_save"]):
                 place, result["auto_save"] = db.save_automatic_place(conn, automatic)
                 saved_id = place["id"]
                 result["saved"] = {key: value for key, value in place.items() if key != "owner_id"}
