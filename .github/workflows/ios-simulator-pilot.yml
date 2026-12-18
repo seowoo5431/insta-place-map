@@ -12,12 +12,13 @@ concurrency:
   cancel-in-progress: true
 jobs:
   pilot:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 35
     env:
       CI: '1'
       EXPO_NO_TELEMETRY: '1'
       PINMAP_UPDATES_DISABLED: 'true'
+      DEVELOPER_DIR: /Applications/Xcode_26.5.app/Contents/Developer
       EXPO_PUBLIC_API_BASE_URL: http://127.0.0.1:8767
       SIM_APP_ID: com.seowoo.pinmap.simcheck
     defaults:
@@ -54,7 +55,9 @@ jobs:
       - name: Install locked dependencies and generate a local native project
         run: |
           set -euo pipefail
+          test -d "$DEVELOPER_DIR"
           xcodebuild -version
+          xcrun --sdk iphonesimulator --show-sdk-version
           npm ci --no-audit --no-fund
           npx --no-install expo config --type public --json > "$RUNNER_TEMP/qa-expo-config.json"
           node -e 'const x=require(process.argv[1]); if(x.ios.bundleIdentifier!==process.env.SIM_APP_ID||x.extra.apiBaseUrl!==process.env.EXPO_PUBLIC_API_BASE_URL||x.updates.enabled!==false)process.exit(1)' "$RUNNER_TEMP/qa-expo-config.json"
@@ -71,7 +74,7 @@ jobs:
           xcodebuild -workspace "$ws" -scheme "$scheme" -configuration Release -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/sim-build" CODE_SIGNING_ALLOWED=NO build \
-            > "$RUNNER_TEMP/sim-build.log" 2>&1 || { tail -n 100 "$RUNNER_TEMP/sim-build.log"; exit 1; }
+            > "$RUNNER_TEMP/sim-build.log" 2>&1 || { grep -nEi 'error[: ]|failed|not found|missing|could not|unsupported' "$RUNNER_TEMP/sim-build.log" | tail -n 100 || true; tail -n 45 "$RUNNER_TEMP/sim-build.log"; exit 1; }
       - name: Launch on a fresh hosted iPhone simulator
         run: |
           set -euo pipefail
