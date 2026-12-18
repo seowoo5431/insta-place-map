@@ -88,14 +88,31 @@ jobs:
           patch_once(storage, "const stored = toStoredSession(session, now());",
                      "const stored = (() => { try { return toStoredSession(session, now()); } catch { throw new Error('QA_GUEST_FORMAT'); } })();")
           patch_once(storage, "await secureStore().setItemAsync(key, JSON.stringify(stored));",
-                     "try { await secureStore().setItemAsync(key, JSON.stringify(stored)); } catch { throw new Error('QA_GUEST_STORE'); }")
+                     """let target: SecureStoreLike;
+                try {
+                  target = secureStore();
+                  if (typeof target.setItemAsync !== 'function') throw new Error();
+                } catch { throw new Error('QA_GUEST_MODULE'); }
+                let payload: string;
+                try { payload = JSON.stringify(stored); }
+                catch { throw new Error('QA_GUEST_JSON'); }
+                try { await target.setItemAsync(key, payload); }
+                catch (failure) {
+                  // These are hints only. Never forward the exception or payload.
+                  const reason = failure instanceof Error ? failure.message : '';
+                  if (/missing.+entitlement|required entitlement|-34018/i.test(reason)) throw new Error('QA_GUEST_ENTITLEMENT_HINT');
+                  if (reason.includes('User interaction is not allowed.')) throw new Error('QA_GUEST_INTERACTION_HINT');
+                  if (reason.includes('No keychain is available.')) throw new Error('QA_GUEST_UNAVAILABLE_HINT');
+                  throw new Error('QA_GUEST_WRITE');
+                }""")
           app = Path("App.tsx").read_text()
           start = app.index("const handleGuest = useCallback(")
           guest = app[start:app.index("}, [api, storage]);", start)]
           marker = "return toUserMessage(error);"
           if guest.count(marker) != 1:
               raise SystemExit("Review guest error handler")
-          labels = ("QA_GUEST_RESPONSE", "QA_GUEST_FORMAT", "QA_GUEST_STORE")
+          labels = ("QA_GUEST_RESPONSE", "QA_GUEST_FORMAT", "QA_GUEST_MODULE", "QA_GUEST_JSON",
+                    "QA_GUEST_ENTITLEMENT_HINT", "QA_GUEST_INTERACTION_HINT", "QA_GUEST_UNAVAILABLE_HINT", "QA_GUEST_WRITE")
           cases = " ".join(f"case '{tag}': return '{tag}';" for tag in labels)
           patch_once("App.tsx", guest, guest.replace(marker,
               "switch (error instanceof Error ? error.message : '') { " + cases + " default: return 'QA_GUEST_OTHER'; }"))
