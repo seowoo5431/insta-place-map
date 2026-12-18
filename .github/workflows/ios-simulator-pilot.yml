@@ -100,7 +100,7 @@ jobs:
                   let expected = NSPredicate(format: "(label CONTAINS %@) AND ((label CONTAINS %@) OR (label CONTAINS %@))", "땅콩", "Open", "열기")
                   var accepted = false
                   for root in [springboard, app] {
-                      let alert = root.alerts.containing(.staticText, matching: expected).firstMatch
+                      let alert = root.alerts.containing(expected).firstMatch
                       if alert.waitForExistence(timeout: 3) {
                           let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
                           attachment.name = "\(name) app-open confirmation"
