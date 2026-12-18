@@ -41,6 +41,9 @@ class Handler(BaseHTTPRequestHandler):
         q = {k:v[0] for k,v in parse_qs(u.query).items()}
         if path == "/health":
             return self.reply({"ok": True})
+        if path == "/api/auth/config":
+            return self.reply(dict(providers=META["auth_providers"],
+                                   client_ids=dict(kakao=None, naver=None, google=None)))
         if path == "/api/meta":
             self.record("meta")
             return self.reply(META)
