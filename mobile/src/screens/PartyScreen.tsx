@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -82,6 +82,8 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, onClose
   const motion = useMotionPreference();
 
   const [view, setView] = useState<View_>(initialCode ? { kind: 'detail', code: initialCode } : { kind: 'list' });
+  // 이미 처리한 초대 코드는 로컬 뒤로가기로 목록에 돌아와도 다시 열지 않는다.
+  const lastInitialCode = useRef(initialCode);
   const [parties, setParties] = useState<PartySummary[]>([]);
   const [party, setParty] = useState<PartyDetail | null>(null);
   const [referral, setReferral] = useState<ReferralSummary | null>(null);
@@ -180,9 +182,15 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, onClose
     void loadList();
   }, [loadList]);
 
+  useEffect(() => {
+    if (initialCode && initialCode !== lastInitialCode.current) openParty(initialCode);
+    lastInitialCode.current = initialCode;
+  }, [initialCode, openParty]);
+
   /** 기기 뒤로가기: 화면 안에서 열린 것을 한 단계씩 닫는다(`partyBackTarget`). */
   useAndroidBack(() => {
     const target = partyBackTarget({
+      photoViewerOpen: Boolean(photoViewer),
       calendarOpen,
       createOpen,
       codeOpen,
@@ -192,7 +200,8 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, onClose
       tab,
       detail: view.kind === 'detail',
     });
-    if (target === 'calendar') setCalendarOpen(false);
+    if (target === 'photo') setPhotoViewer(null);
+    else if (target === 'calendar') setCalendarOpen(false);
     else if (target === 'create') setCreateOpen(false);
     else if (target === 'code') setCodeOpen(false);
     else if (target === 'name') setNameEditing(false);
@@ -271,7 +280,6 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, onClose
   const saveDates = useCallback(
     async (range: { start: string | null; end: string | null }) => {
       if (!party) return;
-      setCalendarOpen(false);
       setBusy('dates');
       try {
         const updated = await api.updateParty(party.invite_code, {
@@ -279,6 +287,7 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, onClose
           end_date: range.end,
         });
         setParty(updated);
+        setCalendarOpen(false);
         setNotice(
           range.start
             ? `만나는 날을 ${formatPartyDateRange(range.start, range.end)}로 정했어요.`
@@ -977,6 +986,7 @@ export function PartyScreen({ api, initialCode = null, viewerKey = null, onClose
                     accessibilityState={{ busy: creating, disabled: busy !== null }}
                     disabled={busy !== null}
                     onPress={() => void create(option.value)}
+                    containerStyle={styles.themeCardContainer}
                     style={[styles.themeCard, busy !== null && !creating ? styles.inactive : null]}
                   >
                     {creating ? (
@@ -1478,10 +1488,9 @@ const styles = StyleSheet.create({
   sheetNotice: { ...typography.micro, color: colors.danger, lineHeight: 16, marginTop: spacing.sm },
 
   // 2열 × 3행 큰 테마 카드.
-  themeGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  themeGrid: { width: '100%', flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  themeCardContainer: { width: '47%', flexGrow: 1 },
   themeCard: {
-    flexGrow: 1,
-    flexBasis: '47%',
     minHeight: 96,
     borderRadius: radius.lg,
     backgroundColor: colors.card,

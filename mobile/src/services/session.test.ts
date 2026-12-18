@@ -106,3 +106,83 @@ test('복원: 기기에 남은 토큰이 이미 만료됐으면 서버를 부르
   assert.equal(result.status, 'anonymous');
   assert.equal(calls.length, 0);
 });
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((nextResolve, nextReject) => {
+    resolve = nextResolve;
+    reject = nextReject;
+  });
+  return { promise, resolve, reject };
+}
+
+test('복원: 늦은 성공 응답은 새 로그인 토큰·저장본을 덮어쓰지 않는다', async () => {
+  const { storage, store } = seedSession();
+  const pending = deferred<HttpResponseLike>();
+  const { api } = setup(() => pending.promise);
+  let current = true;
+
+  const restoring = restoreSession(api, storage, { isCurrent: () => current });
+  await Promise.resolve();
+  const newer = { ...USER, display_name: '새 로그인' };
+  await storage.save({ access_token: 'new.token.value', token_type: 'Bearer', expires_at: null, user: newer });
+  api.setAccessToken('new.token.value');
+  current = false;
+  pending.resolve(jsonResponse({ user: { ...USER, display_name: '늦은 서버 이름' }, stats: { total: 1, before: 0, visited: 0, samples: 0 } }));
+
+  const result = await restoring;
+  assert.equal(result.cancelled, true);
+  assert.equal(api.getAccessToken(), 'new.token.value');
+  assert.equal(JSON.parse(store.dump()[AUTH_SESSION_KEY] ?? '{}').user.display_name, '새 로그인');
+});
+
+test('복원: 늦은 401은 새 로그인 토큰·저장본을 지우지 않는다', async () => {
+  const { storage, store } = seedSession();
+  const pending = deferred<HttpResponseLike>();
+  const { api } = setup(() => pending.promise);
+  let current = true;
+
+  const restoring = restoreSession(api, storage, { isCurrent: () => current });
+  await Promise.resolve();
+  const newer = { ...USER, display_name: '새 로그인' };
+  await storage.save({ access_token: 'new.token.value', token_type: 'Bearer', expires_at: null, user: newer });
+  api.setAccessToken('new.token.value');
+  current = false;
+  pending.resolve(jsonResponse({ error: { code: 'token_expired', message: 'old token expired' } }, 401));
+
+  const result = await restoring;
+  assert.equal(result.cancelled, true);
+  assert.equal(result.cleared, false);
+  assert.equal(api.getAccessToken(), 'new.token.value');
+  assert.equal(JSON.parse(store.dump()[AUTH_SESSION_KEY] ?? '{}').access_token, 'new.token.value');
+});
+
+test('복원: 느린 /me는 제한 시간 뒤 캐시 로그인으로 계속하고 요청을 중단한다', async () => {
+  const { storage, store } = seedSession();
+  const pending = deferred<HttpResponseLike>();
+  let signal: AbortSignal | undefined;
+  const { api } = setup((_url, init) => {
+    signal = init.signal;
+    return pending.promise;
+  });
+
+  const result = await restoreSession(api, storage, { verificationTimeoutMs: 10 });
+  assert.equal(result.status, 'authenticated');
+  assert.equal(result.offline, true);
+  assert.equal(result.timedOut, true);
+  assert.equal(result.session?.access_token, 'stored.token.value');
+  assert.equal(signal?.aborted, true);
+  assert.ok(store.dump()[AUTH_SESSION_KEY]);
+  pending.reject(new Error('aborted after timeout'));
+});
+
+test('복원: 제한 시간보다 먼저 확정된 401은 캐시 로그인이 아니라 로그아웃이다', async () => {
+  const { storage } = seedSession();
+  const { api } = setup(jsonResponse({ error: { code: 'token_expired', message: 'expired' } }, 401));
+
+  const result = await restoreSession(api, storage, { verificationTimeoutMs: 50 });
+  assert.equal(result.status, 'anonymous');
+  assert.equal(result.cleared, true);
+  assert.equal(result.timedOut, false);
+});

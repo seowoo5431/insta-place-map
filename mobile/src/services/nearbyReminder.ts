@@ -13,6 +13,7 @@
  */
 
 import type { Place, PlaceStatus } from '../api/types';
+import { hasUsableCoordinates } from '../utils/mapAvailability';
 
 export type ReminderRadius = 300 | 500 | 1000;
 
@@ -141,7 +142,7 @@ export function formatDistance(meters: number): string {
 }
 
 export function hasCoords(place: ReminderPlace): place is ReminderPlace & { lat: number; lng: number } {
-  return typeof place.lat === 'number' && typeof place.lng === 'number';
+  return hasUsableCoordinates(place);
 }
 
 export function placeDistance(from: LatLng, place: ReminderPlace): number | null {
@@ -338,7 +339,8 @@ export function selectGeofenceTargets(
   places: ReminderPlace[],
   options: { radiusM: ReminderRadius; origin?: LatLng | null; limit?: number; createdAt?: Record<string, string> },
 ): GeofenceTarget[] {
-  const limit = Math.max(0, options.limit ?? IOS_GEOFENCE_LIMIT);
+  const limit = Math.max(0, Math.floor(options.limit ?? IOS_GEOFENCE_LIMIT));
+  if (!Number.isFinite(limit) || limit === 0) return [];
   const createdAt = options.createdAt ?? {};
   const candidates = places
     .filter(hasCoords)
@@ -393,11 +395,13 @@ export function findNearbyPlaces(
 // --------------------------------------------------------------------------- //
 // 서비스 (어댑터·저장소 주입)
 // --------------------------------------------------------------------------- //
-export type PermissionState = 'granted' | 'foreground_only' | 'denied' | 'unavailable';
+export type PermissionState = 'granted' | 'foreground_only' | 'notifications_denied' | 'denied' | 'unavailable';
 
 export interface NearbyReminderAdapter {
   /** 위치 권한 요청. 거부해도 앱의 나머지 기능은 그대로 동작한다. */
   requestPermission(): Promise<PermissionState>;
+  /** OS 권한 창을 띄우지 않고 현재 허용 상태만 확인한다. */
+  getPermission?(): Promise<PermissionState>;
   /** 앱이 켜져 있을 때의 현재 위치(‘지금 내 주변 확인’). */
   getCurrentPosition(): Promise<LatLng | null>;
   /** 백그라운드 지오펜스 등록(권한이 없으면 어댑터가 조용히 아무 것도 하지 않는다). */
@@ -480,8 +484,9 @@ export class NearbyReminderService {
   ): Promise<{ settings: NearbyReminderSettings; permission: PermissionState }> {
     if (enabled) {
       const permission = await this.requestPermission();
-      if (permission === 'denied' || permission === 'unavailable') {
+      if (permission !== 'granted') {
         this.settings = await this.updateSettings({ enabled: false });
+        await this.adapter.stopGeofencing();
         return { settings: this.settings, permission };
       }
       this.settings = await this.updateSettings({ enabled: true });
@@ -503,6 +508,14 @@ export class NearbyReminderService {
     if (!this.settings.enabled) {
       await this.adapter.stopGeofencing();
       return [];
+    }
+    if (this.adapter.getPermission) {
+      this.permission = await this.adapter.getPermission();
+      if (this.permission !== 'granted') {
+        await this.updateSettings({ enabled: false });
+        await this.adapter.stopGeofencing();
+        return [];
+      }
     }
     const targets = selectGeofenceTargets(places, { radiusM: this.settings.radiusM, origin: origin ?? null });
     if (!targets.length) {

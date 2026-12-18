@@ -110,3 +110,23 @@ test('parseStoredSession/isSessionExpired: 만료 시각이 없으면 서버 판
   assert.equal(session?.expires_at, null);
   assert.equal(isSessionExpired(session as StoredSession, 9_999_999_999), false);
 });
+
+test('늦은 로그아웃 삭제가 새 로그인 저장을 지우지 않도록 쓰기 순서를 보장한다', async () => {
+  let value: string | null = null;
+  let releaseDelete!: () => void;
+  const deleting = new Promise<void>((resolve) => { releaseDelete = resolve; });
+  const storage = createAuthStorage({ store: {
+    getItemAsync: async () => value,
+    setItemAsync: async (_key, next) => { value = next; },
+    deleteItemAsync: async () => { await deleting; value = null; },
+  } });
+  const clear = storage.clear();
+  await Promise.resolve();
+  const save = storage.save({ access_token: 'new-test-session', token_type: 'Bearer', expires_at: null, user: {
+    id: 'new-user', provider: 'guest', email: null, display_name: null, ad_free: false, created_at: '',
+  } });
+  await Promise.resolve();
+  releaseDelete();
+  await Promise.all([clear, save]);
+  assert.equal((await storage.load())?.access_token, 'new-test-session');
+});

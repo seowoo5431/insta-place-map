@@ -1,0 +1,226 @@
+{
+  "baseCommit": "cc6bff8bf06cc0506d9cfe8ecb342003e075735d",
+  "observedAt": "2026-12-02T13:04:45.1273928+09:00",
+  "sourceKind": "GitHub commit ZIP snapshot",
+  "changedFileCount": 35,
+  "typecheck": "passed",
+  "tests": {
+    "failed": 0,
+    "passed": 409,
+    "baselinePassed": 381
+  },
+  "remoteRepositoryChanged": false,
+  "dependencyChanges": false,
+  "files": [
+    {
+      "path": "mobile/App.tsx",
+      "status": "modified",
+      "beforeSha256": "EF2B28C6715175E707320496CC23F0CAAB4DBE1D9F1128C974413DD7931B7391",
+      "afterSha256": "69B3C51CFA684D89BA2ABC21828DE1468AD76B1C1D9E30DB2EDF5FD809BBB6C5"
+    },
+    {
+      "path": "mobile/app.config.ts",
+      "status": "modified",
+      "beforeSha256": "4AE20F0CF6B0BCB7648AC56DA8A59475EB613893D63147EC7DBF5D98BB85B64E",
+      "afterSha256": "4159FA8DEF977280347EE934D108F26EDDE041048CE6F91AAEA6D56F8B7885F0"
+    },
+    {
+      "path": "mobile/package.json",
+      "status": "modified",
+      "beforeSha256": "6D0BFE5A01DF3267F325E7DC452A81E7826DCAA3A374F6BB2F656A8D301740AA",
+      "afterSha256": "225307A6E064324A26BBE5A6AE8D76D2FF879BD111271A503AD96F56D6D3DCB8"
+    },
+    {
+      "path": "mobile/src/api/client.test.ts",
+      "status": "modified",
+      "beforeSha256": "DC41C57F3CFD41360EE08A82496D6CD7C751057E93EE7E8E728A365C1ADBA7CD",
+      "afterSha256": "3B0A6C3096B5450D979B27F77D60324A7ED76B445F3B59606DFCE406E2CB9AEF"
+    },
+    {
+      "path": "mobile/src/api/client.ts",
+      "status": "modified",
+      "beforeSha256": "0A3BF9AAAF709C93577ABDC7B3E6288D491237F59BE9000EA7C48824E62BEB10",
+      "afterSha256": "1A719EFFE77FF18CCFD90FFAFCE74C56D91D68E99B136BA19CA72ED26A58D63C"
+    },
+    {
+      "path": "mobile/src/components/AdFreeSheet.tsx",
+      "status": "modified",
+      "beforeSha256": "273A36379324D3E39518EB7231A5CED4AC62C0BC76C964FF16CD6F48C50038B5",
+      "afterSha256": "C53013C9E54489AA0522AAA8508426464D684B96D68CAA8207A26D084CEBA3CE"
+    },
+    {
+      "path": "mobile/src/components/LocationFixSheet.tsx",
+      "status": "modified",
+      "beforeSha256": "EAC44D74BF1513C838320256D0E1BCC1A481C42451FE1DF1EFD5D56F1A6C2B36",
+      "afterSha256": "239D28DB04F79594B358D387B96CB02C277F320F3F72F917CDE44E7250D43582"
+    },
+    {
+      "path": "mobile/src/components/PlaceMap.tsx",
+      "status": "modified",
+      "beforeSha256": "B2BB27CF8C9D5CDA0922825502377473059350B564CD9FCE9A8277B34B0D0B73",
+      "afterSha256": "A3EB715F9884265191249243D20BE871270A63910E0D4013F867D2DF47790F26"
+    },
+    {
+      "path": "mobile/src/components/SchematicMap.tsx",
+      "status": "modified",
+      "beforeSha256": "701D463AE96088C0F5A17A9393D6AAE211B7AD719430E565437517B535449BE8",
+      "afterSha256": "8EDAA9A0A108164B9A476C29773B8B1B13D1EAA54FAEB803D473B246BE408D55"
+    },
+    {
+      "path": "mobile/src/hooks/useMeta.ts",
+      "status": "modified",
+      "beforeSha256": "C1EC666CABB00D839BECBFDD98868A559977E22E354AC348BD3BE52F853390A5",
+      "afterSha256": "1832A38B075375964BFD95B84A024714F7C3E4A7A8710DA1C104C79DDC348736"
+    },
+    {
+      "path": "mobile/src/screens/LoginScreen.tsx",
+      "status": "modified",
+      "beforeSha256": "1A2EC2723C3F5034ABB6B23222AF2A7E406C5B6E13C3F4469FB9D4BFA27C31C1",
+      "afterSha256": "777C4F4EFF2248D9EBBBFE5181EAD0223C5489990FB7C79CE1F4A6A6FCF8389F"
+    },
+    {
+      "path": "mobile/src/screens/PartyScreen.tsx",
+      "status": "modified",
+      "beforeSha256": "8E61B2B775341E191DDDFEF619DF3A61691EFF5A73362B22F83663BCDE914E3A",
+      "afterSha256": "DFB51E7B4405F271C235DB99E210D778630205D0438AF40C50E5331AD726D9DE"
+    },
+    {
+      "path": "mobile/src/screens/ReminderSettingsScreen.tsx",
+      "status": "modified",
+      "beforeSha256": "2C6CAC9F5957B5631E0B926562CA1BE7B3672D03C21D8632F10209531D89F8DF",
+      "afterSha256": "646791A910EF33792B076BC8F5A9F5B4DA5D029A811D07E77839D8A3FBE675ED"
+    },
+    {
+      "path": "mobile/src/services/authActions.ts",
+      "status": "modified",
+      "beforeSha256": "0D5A882A8EF4AD99DB050B0B3465D2D2A8166B8DDB730F22B9E280787B2D4C5F",
+      "afterSha256": "B7BDA1C306CAF47004CC12074F21935DED9799C6014B9D2A6CBB38B76208CC8A"
+    },
+    {
+      "path": "mobile/src/services/authProviders.ts",
+      "status": "modified",
+      "beforeSha256": "89DABDBA8D8A6DAF470B4E535662211D87949526E645CE4E453E61920799BF91",
+      "afterSha256": "DBAFB9398FA368A8DBEB403AEE5EC6D4EC3D6BEDFF8D5444CEDA8B1AACC6B5A3"
+    },
+    {
+      "path": "mobile/src/services/authStorage.test.ts",
+      "status": "modified",
+      "beforeSha256": "7303833993947CED68B335BF8C850D2840BC58D7D198ACC722EE1F7420CBACA1",
+      "afterSha256": "80B1A82E15F22CE2D2BAE1270DE08CF1488A68F0C4873347016675B4BEE2C2E2"
+    },
+    {
+      "path": "mobile/src/services/authStorage.ts",
+      "status": "modified",
+      "beforeSha256": "DA13104D3742EE13C53EAAF66D17889F94086B58FC4B0A8022A600F6BF56C27A",
+      "afterSha256": "4677EDC50366440A51E3F3D800F8977D6CF135830E3450A3CA70EE7788AADF3A"
+    },
+    {
+      "path": "mobile/src/services/monetization.test.ts",
+      "status": "modified",
+      "beforeSha256": "BCF63E0292EDC7E769AA1AE06C9B5A7BAD90C0422C4BC558AE92DE2DAD8DEAC3",
+      "afterSha256": "524B2A4624884D9E5148E52E82181253C977F424B3BD1577A18FBB916AD3B434"
+    },
+    {
+      "path": "mobile/src/services/monetization.ts",
+      "status": "modified",
+      "beforeSha256": "A0F02BE061BBA386740049A875A00893517A0076C0A49AAF1A6BCFAF3D2EACB6",
+      "afterSha256": "159EEBB075DB1060AD1CC108DF1F0C0B1020BE4003BE591893D0CAAC79C28B9B"
+    },
+    {
+      "path": "mobile/src/services/nearbyReminder.ts",
+      "status": "modified",
+      "beforeSha256": "BC5357A333C8C088C7C0FF7B056A2CDF51F533F622B66251E944167819CA3EB0",
+      "afterSha256": "00AB553C9DBCD99A1B83A4D3E2E1436761DF6363FF0B84F58C5F4DA205D15B3A"
+    },
+    {
+      "path": "mobile/src/services/nearbyReminderNative.ts",
+      "status": "modified",
+      "beforeSha256": "E1751DF1AEB2480697BE2C524BB23CFC7FD25938A34C9DC6A433ABB305C6D1B1",
+      "afterSha256": "3259E1010B4389E02F6AB464329807D211199CD479B523504E0DB573A98EE1E0"
+    },
+    {
+      "path": "mobile/src/services/oauthRedirect.test.ts",
+      "status": "modified",
+      "beforeSha256": "C0E4F9C888F38E506697471711813CD6E14240E52DBB8EB75B73A9CBE40E1754",
+      "afterSha256": "8898B8EAF18A7BD5E8C1CEA6311DE5E07258E4F093C5F68A176229F6AE4127FC"
+    },
+    {
+      "path": "mobile/src/services/oauthRedirect.ts",
+      "status": "modified",
+      "beforeSha256": "211D07230992F9EA40CC9D3C4954E6CFB2D4B8450831808858A91BC6A3F5ADD8",
+      "afterSha256": "756A52CEA90DB4D3A478FE97702799E5DE2528212BD8D9B8687809C7D81DE5A3"
+    },
+    {
+      "path": "mobile/src/services/session.test.ts",
+      "status": "modified",
+      "beforeSha256": "3FDE35FAA16BB9E0448144624BC994A39D0F7F330A0DE4EAF6CE3CA2B18C03D4",
+      "afterSha256": "AFDF0299B0A0F762EC1DCFF0EECE6189FD41D2E22ED02679593AA235AFDC7F05"
+    },
+    {
+      "path": "mobile/src/services/session.ts",
+      "status": "modified",
+      "beforeSha256": "CCEF4222B63E6DCF9B723DEFA8E1097F6DAC7A917B62576C7F9451E3F2B91FBE",
+      "afterSha256": "22522B43364D531AA0BC07C6FC6C01CF6247B1EE3F57F1A16A4DA310DF0764EC"
+    },
+    {
+      "path": "mobile/src/utils/partyBack.test.ts",
+      "status": "modified",
+      "beforeSha256": "0FB7FE6DF33DC5537EC98E653065A67861E88CCEBF2B5A28153AE6DC1C37D34D",
+      "afterSha256": "8013DBD836BB89B5E83959ECEABF61D58F6F3CC16869B029DE106481D5B289F7"
+    },
+    {
+      "path": "mobile/src/utils/partyBack.ts",
+      "status": "modified",
+      "beforeSha256": "7095536B350DA33E0BDC1ED1DA6CDCCF39BB7A830A1435BA54683B1E5D627B43",
+      "afterSha256": "AC44C9F88644C8807E147A00B0B3187D7934D69F9A129B1E795CBE796451DFA5"
+    },
+    {
+      "path": "mobile/src/services/notificationPermission.test.ts",
+      "status": "added",
+      "beforeSha256": null,
+      "afterSha256": "DDB5C645811D0F0359E80451728E56B13A575AAB418318B3160374647AB08136"
+    },
+    {
+      "path": "mobile/src/services/notificationPermission.ts",
+      "status": "added",
+      "beforeSha256": null,
+      "afterSha256": "835EFFA0470568DB705AD9BFAC9B1001923D89DB2FD51463D6B0519731FEFFFF"
+    },
+    {
+      "path": "mobile/src/services/pendingOAuth.test.ts",
+      "status": "added",
+      "beforeSha256": null,
+      "afterSha256": "2991F88926236208807D482F0B7FBF4EBAC5992F0A3B1F903CD1A6552353DFBF"
+    },
+    {
+      "path": "mobile/src/services/pendingOAuth.ts",
+      "status": "added",
+      "beforeSha256": null,
+      "afterSha256": "A4AF5FCF5EE4D38B1C197B467F78FD0902226A809B297FEFCC8A51D6ADF4B864"
+    },
+    {
+      "path": "mobile/src/utils/locationFix.ts",
+      "status": "added",
+      "beforeSha256": null,
+      "afterSha256": "91E9842AE677F1643122EABDB035EC3521DF00388055A26EDB6D0B2B1078AFED"
+    },
+    {
+      "path": "mobile/src/utils/mapAvailability.test.ts",
+      "status": "added",
+      "beforeSha256": null,
+      "afterSha256": "CBA09A0737AB842E76BA873167193C85CE216170E87B09FBBB0BCEC55B99A671"
+    },
+    {
+      "path": "mobile/src/utils/mapAvailability.ts",
+      "status": "added",
+      "beforeSha256": null,
+      "afterSha256": "A24B1A8D5991065F769A57C6B17EC08BBA4624DD7C906EE338D48DE23B4EE425"
+    },
+    {
+      "path": "mobile/src/utils/platformAudit.test.ts",
+      "status": "added",
+      "beforeSha256": null,
+      "afterSha256": "8D590D832825AECD3183362A86A3101EDAAE5A520FEA9F23E89C98E17FB2A26E"
+    }
+  ]
+}
