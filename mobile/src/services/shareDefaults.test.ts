@@ -21,8 +21,8 @@ function memory(initial: Record<string, string> = {}): TinyStorage & { data: Rec
   const data: Record<string, string> = { ...initial };
   return {
     data,
-    async getItem(key) {
-      return key in data ? data[key] : null;
+    async getItem(key: string) {
+      return data[key] ?? null;
     },
     async setItem(key, value) {
       data[key] = value;

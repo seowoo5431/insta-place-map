@@ -43,9 +43,12 @@ test('10차 E2: 경고 항목 사이를 띄우고 글자를 11 → 12.5 로 올�
 });
 
 // ── E3. 큰 글씨에서 카드 아이콘이 이름과 겹치지 않게 ──────────────────────
-test('10차 E3: 사진 없는 카드의 가운데 아이콘은 위 절반에만 둔다', () => {
+test('12차 E3: 사진 없는 카드의 아이콘은 더 작게, 위쪽에 두어 이름과 겹치지 않는다', () => {
   const hero = read('components/PlaceHero.tsx');
-  assert.match(hero, /coverMark:\s*\{[\s\S]*?bottom:\s*'50%'/);
+  // 12차 E: 큰 글씨에서 받침선이 밑줄처럼 붙던 문제 — 아이콘을 38px로 줄이고 위쪽에 붙였다.
+  assert.match(hero, /<Ionicons name=\{categoryIcon\(place\.category\)\} size=\{38\}/);
+  assert.match(hero, /coverMark:\s*\{[\s\S]*?top:\s*8/);
+  assert.match(hero, /coverMark:\s*\{[\s\S]*?bottom:\s*'58%'/);
   // 이름은 편집 표시(밑줄·테두리)가 아니라 그냥 글자다 — 겹쳐 보이던 것은 이 아이콘이다.
   assert.ok(!/textDecorationLine/.test(hero));
 });

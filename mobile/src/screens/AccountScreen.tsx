@@ -386,7 +386,7 @@ export function AccountScreen({
                 <SettingsRow
                   icon="sparkles-outline"
                   title="AI 분석 무료"
-                  value={quotaText ?? '하루 15회'}
+                  value={quotaText ?? '하루 5회'}
                   chevron={adFreeSaleVisible}
                   onPress={adFreeSaleVisible ? onOpenAdFree : undefined}
                 />
