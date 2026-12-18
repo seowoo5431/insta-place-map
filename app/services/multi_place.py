@@ -175,10 +175,16 @@ def extract_many(url: str | None, text: str | None, limit: int = MAX_PLACES) -> 
     blocks = all_blocks[:limit]
     items: list[dict[str, Any]] = []
     seen: set[str] = set()
+    # 13차 P1: 목록에 못 올린 덩어리도 **볼 수 있게** 머리줄을 남긴다.
+    # 12차 캡처 05는 `9곳 중 4곳`이라고만 적혀 나머지 5곳을 볼 방법이 없었다.
+    unreadable: list[dict[str, str]] = []
     for block in blocks:
         try:
             result = extractor.extract_place(text=block, allow_ai=False, allow_network=False)
         except Exception:  # 한 덩어리의 실패가 나머지를 막지 않는다.
+            head = _clean((block or "").splitlines()[0]) if block else ""
+            if head:
+                unreadable.append({"label": head[:40], "reason": "error"})
             continue
         draft = result.get("draft") or {}
         name = (draft.get("name") or "").strip()
@@ -195,6 +201,9 @@ def extract_many(url: str | None, text: str | None, limit: int = MAX_PLACES) -> 
                 if "name" not in needs_review:
                     needs_review.append("name")
         if not name or name == "이름 미확인" or NOISE.search(name):
+            head = _clean((block or "").splitlines()[0]) if block else ""
+            if head and not NOISE.search(head) and not HASHTAG_ONLY.match(head) and not URL.search(head):
+                unreadable.append({"label": head[:40], "reason": "no_place"})
             continue
         key = f"{name.casefold()}|{(draft.get('region') or '').strip()}"
         if key in seen:
@@ -220,6 +229,9 @@ def extract_many(url: str | None, text: str | None, limit: int = MAX_PLACES) -> 
         "total": total,
         "remaining": remaining,
         "truncated": remaining > 0,
+        # 이름·주소를 읽지 못해 목록에 없는 덩어리의 머리줄(최대 12개).
+        "unreadable": unreadable[:12],
+        "unreadable_count": len(unreadable),
         "reason": reason,
         "source_platform": platform,
         "source_url": source_url,

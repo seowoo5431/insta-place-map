@@ -19,6 +19,7 @@ import html
 import json
 import math
 import re
+import time
 import unicodedata
 from collections.abc import Callable, Iterator
 from typing import Any
@@ -4511,6 +4512,22 @@ def extract_place(
     """
     fetcher = fetcher or fetch_page_meta
     searcher = searcher or geocode.search_places
+    # 13차 P1: 단계별 소요 시간(링크 수집 / 지도 검색 / AI)을 응답에 남긴다. 화면 문구에는
+    # 쓰지 않고, 재측정·병목 분석에만 쓴다(측정하려고 따로 계측 빌드를 만들지 않게).
+    stage_ms: dict[str, float] = {"fetch": 0.0, "map": 0.0, "ai": 0.0}
+    _started_at = time.perf_counter()
+
+    def _timed_map_call(fn: Any) -> Any:
+        def timed(*args: Any, **kwargs: Any) -> Any:
+            _started = time.perf_counter()
+            try:
+                return fn(*args, **kwargs)
+            finally:
+                stage_ms["map"] += (time.perf_counter() - _started) * 1000
+
+        return timed
+
+    searcher = _timed_map_call(searcher)
     # oEmbed는 직접 주입한 함수가 있거나, 네트워크가 허용된 설정에서만 부른다.
     # `GEOCODE_PROVIDER=offline`(테스트·CI)이면 메타 요청조차도 하지 않는 규칙을 지킨다.
     oembed_allowed = oembed_fetcher is not None or (
@@ -4663,6 +4680,7 @@ def extract_place(
     if platform == "youtube":
         raw_text = _strip_video_noise(raw_text)
 
+    stage_ms["fetch"] = (time.perf_counter() - _started_at) * 1000
     place_text = "\n".join(line for line in raw_text.splitlines() if not _PROMOTION_LINE.search(line))
     body = _strip_noise(place_text)
     hashtags = _hashtags(raw_text)
@@ -4956,7 +4974,9 @@ def extract_place(
     elif json_ld and json_ld.get("lat") is not None:
         lat, lng, accuracy, coord_source = float(json_ld["lat"]), float(json_ld["lng"]), "exact", "json_ld"
     if lat is None:
+        _map_started = time.perf_counter()
         lat, lng, accuracy = geocode.geocode(name, region, address, allow_network=allow_network)
+        stage_ms["map"] += (time.perf_counter() - _map_started) * 1000
         coord_source = "geocode"
         # 지점 힌트가 있는데 힌트를 담은 후보를 못 찾았다면, 이름만으로 찾은 **다른 동네**의
         # 가게를 '정확'으로 붙이지 않는다(`#땀땀서면`이 서울의 같은 이름 가게를 322km 떨어진
@@ -5034,14 +5054,19 @@ def extract_place(
                 place_text, raw_text, hashtag_hints, (hint_name, hint_region, hint_source)
             )
         ]
-        fields = ai_extractor.extract_fields(
-            place_text,
-            name=None if weak_name else name,
-            region=region,
-            category=category,
-            candidates=ai_candidates,
-            tag_vocab=TAG_VOCAB,
-        )
+        _ai_started = time.perf_counter()
+        try:
+            fields = ai_extractor.extract_fields(
+                place_text,
+                name=None if weak_name else name,
+                region=region,
+                category=category,
+                candidates=ai_candidates,
+                tag_vocab=TAG_VOCAB,
+            )
+        finally:
+            # 실패·빈 응답도 시간을 쓴다 — 단계 breakdown 에서 빠지면 안 된다.
+            stage_ms["ai"] += (time.perf_counter() - _ai_started) * 1000
         if fields:
             ai_used, ai_model = True, ai_extractor.model_name()
             ai_name = _valid_name(fields.get("name"))
@@ -5589,6 +5614,13 @@ def extract_place(
             "resolved_provider": (resolved or {}).get("source"),
             "confidence_breakdown": confidence_breakdown,
             **({"menu_name_guard": menu_guard["kind"], "menu_name_replaced_from": menu_guard_from} if menu_guard else {}),
+            # 13차 P1: 단계별 소요 시간(ms). 화면에는 쓰지 않고 재측정·병목 분석에만 쓴다.
+            "durations_ms": {
+                "fetch": round(stage_ms["fetch"], 1),
+                "map": round(stage_ms["map"], 1),
+                "ai": round(stage_ms["ai"], 1),
+                "total": round((time.perf_counter() - _started_at) * 1000, 1),
+            },
         },
         "needs_review": needs_review,
         "seek_text": seek_text,

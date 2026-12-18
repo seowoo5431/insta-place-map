@@ -14,6 +14,9 @@
 
 from __future__ import annotations
 
+import pytest
+from pydantic import ValidationError
+
 from app.services import extractor, venue_menus
 
 # 12차 #21 `용용선생 마라도원` 릴스 캡션(측정 당시 source_text 축약본).
@@ -161,3 +164,36 @@ def test_menu_lexicon_has_dish_words_but_not_long_tail_names():
 def test_menu_key_ignores_spacing_and_case():
     assert extractor._menu_key("마라탕 (400g)") == extractor._menu_key("마라탕400g")
     assert extractor._menu_key("직화 마라탕") == "직화마라탕"
+
+
+# --------------------------------------------------------------------------- #
+# 4. 13차 P1 — 여러 곳 목록의 나머지 보기·단계별 시간
+# --------------------------------------------------------------------------- #
+
+
+def test_multi_extract_request_accepts_the_limit_the_app_sends():
+    """앱은 12차부터 limit 30으로 보내는데 서버가 8까지만 받아 422가 났다."""
+    from app.models import MultiExtractRequest
+
+    assert MultiExtractRequest(url="https://www.instagram.com/reel/x", text="가", limit=30).limit == 30
+    with pytest.raises(ValidationError):
+        MultiExtractRequest(url="https://www.instagram.com/reel/x", text="가", limit=31)
+
+
+def test_multi_extract_returns_labels_of_blocks_it_could_not_read():
+    """목록에 못 올린 덩어리도 머리줄을 내려 '더 보기'로 볼 수 있게 한다."""
+    from app.services import multi_place
+
+    text = "🐓 골목식당\n📍 제주 제주시 중앙로 63-9\n🐖 흑돼지본가\n📍 제주 제주시 관덕로 15"
+    result = multi_place.extract_many(None, text, 30)
+    assert {"unreadable", "unreadable_count"} <= set(result)
+    assert isinstance(result["unreadable"], list)
+
+
+def test_extract_place_reports_stage_durations():
+    """단계별 소요 시간(링크 수집·지도 검색·AI)을 signals 에 남긴다(화면 문구 아님)."""
+    result = extractor.extract_place(text="📍어니언 성수 서울 성동구 성수이로 78", allow_network=False, allow_ai=False)
+    durations = result["signals"]["durations_ms"]
+    assert set(durations) == {"fetch", "map", "ai", "total"}
+    assert all(value >= 0 for value in durations.values())
+    assert durations["total"] >= durations["map"]
