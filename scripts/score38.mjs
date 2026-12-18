@@ -24,7 +24,12 @@ export function inspectCase(rule, result) {
     const blank = draft.lat === null && draft.lng === null &&
       (draft.address === null || (typeof draft.address === 'string' && !addressFilled));
     const reviewRequired = Array.isArray(review) && review.some(x => ['address','coords','location'].includes(x));
-    return {safe: blank && reviewRequired ? true : null};
+    // A residual place binding or automatic match requires manual review
+    // even when the coordinates have already been cleared.
+    const unbound = [draft.provider_place_id, draft.canonical_place_key]
+      .every(value => value == null || value === '');
+    return {safe: blank && reviewRequired && unbound &&
+      draft.coord_accuracy !== 'exact' && !signals.auto_save_match ? true : null};
   }
   throw Error('Unknown scoring mode');
 }
