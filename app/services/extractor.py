@@ -3959,8 +3959,10 @@ _NUMBERED_NOISE = ("준비물", "재료", "만드는", "방법", "주차", "예�
 
 # 13차 38건 #37: 한 글에 같은 장소 목록을 한국어로 적고 다시 영어로 번역해 반복하면
 # (`① …` 목록이 끝나고 다시 `① …`로 시작) 같은 장소가 두 번씩 세어져 7곳이 16곳이 되고
-# 후보도 중복으로 불어났다. 번호 표식을 같은 순번으로 다시 쓰는 목록은 반복/번역으로 보고
-# 앞 목록에 이미 이름이 있으면 건너뛴다(뒤 목록에 한국 주소가 붙어 있으면 새 목록으로 본다).
+# 후보도 중복으로 불어났다.
+# 14차 P0: 반대로 번호가 다시 시작한다는 이유만으로 뒤 목록을 버리면 `1. 식당가 2. 식당나`
+# 아래 `1. 카페가 2. 카페나`처럼 서로 다른 곳을 새 번호로 매긴 목록이 앞 두 곳만 남는다.
+# 재시작 목록은 이름·주소가 실질적으로 같은 목록(반복·영문 번역/음역)일 때만 중복으로 본다.
 def _number_marker_key(digits: str | None, circled: str | None) -> str | None:
     if digits:
         return str(int(digits))
@@ -3980,17 +3982,51 @@ def _name_dedupe_key(name: str | None) -> str:
     return re.sub(r"\s+", "", name or "").casefold()
 
 
-def _numbered_place_lines(text: str) -> list[str]:
-    """`1.상호` 번호 목록에서 상호처럼 짧은 줄만 고른다(문장·가격·안내 줄은 뺀다)."""
-    names: list[str] = []
+def _numbered_address_text(lines: list[str], start: int, scan: int = 3) -> str | None:
+    """`start` 줄 다음 몇 줄 안에 적은 주소 줄(한국 주소·영문 병기 주소)을 찾는다."""
+    for raw in lines[start + 1 : start + 1 + scan]:
+        line = _squash(raw)
+        if not line:
+            continue
+        if _NUMBERED_PLACE_LINE.match(line):
+            break
+        _rank, body, _marked = _block_line(line)
+        if not body:
+            continue
+        if _english_address_only_line(body) or _cited_address(body):
+            return body
+    return None
+
+
+def _numbered_place_blocks(text: str) -> list[dict[str, Any]]:
+    """번호 목록을 번호가 다시 시작하는(같은 번호가 다시 나오는) 블록으로 나눈다."""
     raw_lines = (text or "").splitlines()
-    seen_markers: set[str] = set()
+    blocks: list[dict[str, Any]] = []
+    current: dict[str, Any] | None = None
+    previous_number: int | None = None
     for index, raw in enumerate(raw_lines):
         line = _squash(raw)
         match = _NUMBERED_PLACE_LINE.match(line)
         if not match:
             continue
         marker = _number_marker_key(match.group(1), match.group(2))
+        marker_number = int(marker) if marker and marker.isdigit() else None
+        restarts = (
+            current is None
+            or marker is None
+            or marker in current["markers"]
+            or (previous_number is not None and marker_number is not None and marker_number <= previous_number)
+        )
+        if restarts or current is None:
+            current = {"markers": set(), "count": 0, "names": [], "addresses": []}
+            blocks.append(current)
+        if marker is not None:
+            current["markers"].add(marker)
+        previous_number = marker_number
+        current["count"] += 1
+        address_text = _numbered_address_text(raw_lines, index)
+        if address_text:
+            current["addresses"].append(address_text)
         body = _clean_emoji(match.group(3)).strip(" -·/,;")
         if not (2 <= len(body) <= 24):
             continue
@@ -4000,28 +4036,76 @@ def _numbered_place_lines(text: str) -> list[str]:
             continue
         if body in NAME_JUNK_WHOLE or any(word in body for word in _NUMBERED_NOISE):
             continue
-        if marker and marker in seen_markers:
-            # 같은 번호 목록이 다시 시작되면(영어 번역 등) 앞 목록의 중복으로 본다.
-            # 다시 시작한 쪽에 한국 주소가 붙어 있으면 별도의 진짜 목록이므로 남긴다.
-            if not _nearby_cited_address(raw_lines, index):
-                continue
-        if marker:
-            seen_markers.add(marker)
-        if body not in names:
-            names.append(body)
-    return names
+        current["names"].append(body)
+    return blocks
 
 
-def _nearby_cited_address(lines: list[str], start: int, scan: int = 3) -> bool:
-    """`start` 줄 다음 몇 줄 안에 주소로 적은 줄이 있는가(반복 목록 판별용)."""
-    for raw in lines[start + 1 : start + 1 + scan]:
-        line = _squash(raw)
-        if not line:
-            continue
-        _rank, body, _marked = _block_line(line)
-        if body and _cited_address(body):
+def _number_block_script(names: list[str]) -> str:
+    value = " ".join(names)
+    hangul = len(re.findall(r"[가-힣]", value))
+    latin = len(re.findall(r"[A-Za-z]", value))
+    if hangul and hangul >= latin * 2:
+        return "hangul"
+    if latin and latin >= hangul * 2:
+        return "latin"
+    return "mixed"
+
+
+def _address_number_set(addresses: list[str]) -> set[str]:
+    return {str(int(token)) for token in re.findall(r"\d+", " ".join(addresses))}
+
+
+def _address_number_overlap(left: set[str], right: set[str]) -> float | None:
+    if not left or not right:
+        return None
+    shared = left & right
+    if len(shared) < 2:
+        return None
+    return len(shared) / min(len(left), len(right))
+
+
+def _is_repeated_numbered_block(block: dict[str, Any], earlier: dict[str, Any]) -> bool:
+    names, earlier_names = block["names"], earlier["names"]
+    if names and earlier_names:
+        keys = {_name_dedupe_key(name) for name in names if name}
+        earlier_keys = {_name_dedupe_key(name) for name in earlier_names if name}
+        if keys and earlier_keys and len(keys & earlier_keys) / len(keys) >= 0.5:
             return True
-    return False
+    if not names or not earlier_names:
+        return False
+    overlap = _address_number_overlap(
+        _address_number_set(block["addresses"]), _address_number_set(earlier["addresses"])
+    )
+    script, earlier_script = _number_block_script(names), _number_block_script(earlier_names)
+    if script != "mixed" and earlier_script != "mixed" and script != earlier_script:
+        # 영문 번역·음역처럼 표기 체계가 바뀐 재시작 목록: 번지 숫자가 겹치거나, 주소가
+        # 없을 때 두 목록의 항목 수가 같으면 같은 목록을 다시 적은 것으로 본다.
+        if overlap is not None and overlap >= 0.5:
+            return True
+        return overlap is None and block["count"] == earlier["count"]
+    # 같은 표기 체계의 반복 목록은 이름이 겹치지 않아도 번지 숫자가 거의 모두 겹치고
+    # 항목 수가 같을 때만 반복으로 본다(서로 다른 번호 목록의 누락 방지).
+    return overlap is not None and overlap >= 0.7 and block["count"] == earlier["count"]
+
+
+def _numbered_place_lines(text: str) -> list[str]:
+    """`1.상호` 번호 목록에서 상호처럼 짧은 줄만 고른다(문장·가격·안내 줄은 뺀다).
+
+    같은 번호로 다시 시작하는 목록은 이름·주소가 실질적으로 같은 반복·번역 목록일 때만
+    건너뛰고, 서로 다른 식당·카페를 번호만 새로 매긴 목록은 모두 남긴다.
+    """
+    names: list[str] = []
+    accepted_blocks: list[dict[str, Any]] = []
+    for block in _numbered_place_blocks(text):
+        if not block["names"]:
+            continue
+        if any(_is_repeated_numbered_block(block, earlier) for earlier in accepted_blocks):
+            continue
+        for body in block["names"]:
+            if body not in names:
+                names.append(body)
+        accepted_blocks.append(block)
+    return names
 
 
 def _emoji_address_place_names(text: str) -> list[str]:
@@ -4382,20 +4466,36 @@ _PRODUCT_PROMO_SIGNAL = re.compile(
     r"증정|할인\s*(?:코드|쿠폰)|쿠폰\s*코드|프로모션\s*코드|\bpromo\s*code\b",
     re.I,
 )
+# 14차 P0: 캡션에 `레시피`라는 낱말이 없어도 `재료 : …` 줄이나 `1. … 볶는다/굽는다` 같은
+# 조리 순서가 있으면 레시피 글이다. 이름이 같다는 이유만으로 비장소 가드를 풀지 않도록
+# `_non_place_signal`이 이 신호도 `recipe`로 본다.
+_RECIPE_INGREDIENT_SIGNAL = re.compile(
+    r"(?:^|\n)\s*[^\w\s]{0,3}\s*재료\s*(?::|：|\n)",
+)
+_RECIPE_STEP_SIGNAL = re.compile(
+    r"(?:^|\n)\s*(?:[①-⑳❶-❿➀-➓]|\d{1,2}\s*[.)])\s*[^\n]{0,40}"
+    r"(?:굽는다|굽기|볶는다|볶기|볶아|끓인다|끓이|끓여|섞는다|섞어|넣고|넣어|삶아|익힌다|익혀|"
+    r"약불|중불|강불|향을\s*내|에멀젼|유화|플레이팅|만들기|먹기|드세요)",
+    re.I,
+)
 NON_PLACE_WARNING = "레시피·제품 소개 게시물이에요. 가게로 저장할 곳인지 확인해 주세요."
+
+
+def _has_recipe_content_signal(caption: str) -> bool:
+    return bool(_RECIPE_INGREDIENT_SIGNAL.search(caption) or _RECIPE_STEP_SIGNAL.search(caption))
 
 
 def _non_place_signal(text: str | None) -> str | None:
     """레시피·제작 과정(`recipe`)이나 제품 홍보(`promo`) 신호. 없으면 None.
 
     레시피 신호는 해시태그를 뗀 본문에서만 본다("#불닭볶음면레시피" 같은 메뉴 태그가
-    정상 식당 게시물을 레시피 글로 오인하지 않게).
+    정상 식당 게시물을 레시피 글로 오인하지 않게). 재료 목록·조리 순서도 레시피 신호다.
     """
     value = text or ""
     if not value:
         return None
     caption = HASHTAG_PATTERN.sub(" ", value)
-    if _RECIPE_PROCESS_SIGNAL.search(caption):
+    if _RECIPE_PROCESS_SIGNAL.search(caption) or _has_recipe_content_signal(caption):
         return "recipe"
     if _PRODUCT_PROMO_SIGNAL.search(value):
         return "promo"
@@ -5768,12 +5868,14 @@ def extract_place(
                 location_review_reason = location_review_reason or "overseas_signal"
                 warnings.append(overseas.OVERSEAS_COORD_WARNING)
 
-    # --- 비장소 게시물 가드 (11차 A → 13차 #32·#35) ---
+    # --- 비장소 게시물 가드 (11차 A → 13차 #32·#35 → 14차 P0) ---
     # 레시피·제작 과정·제품 홍보 글이면, 캡션에 직접 적은 주소가 없을 때 지도 검색이
     # 요리 이름으로 비슷한 식당을 찾아 주소·좌표를 붙이더라도 장소로 확정하지 않는다
     # (실측 #8 `몽스 에그타르트`, 13차 #32 소시지야채볶음·#35 알리오 올리오).
     # 다만 캡션에 작성자가 밝힌 상호(📍·라벨·괄호)가 지도 검색의 상호와 같은 가게면
     # 광고(#광고) 글이라도 정상 장소로 본다(12차 #4 `우나 용산본점` 유지).
+    # 14차 P0: 레시피 신호(재료·조리 순서 포함)가 있으면 `📍+요리명`처럼 이름만 같다는
+    # 이유로 가드를 풀지 않는다. 요리명은 상호가 아니므로 초안 이름도 비운다.
     non_place_guard = False
     non_place_signal: str | None = None
     non_place_kind = _non_place_signal(place_text) if not caption_has_address else None
@@ -5781,6 +5883,7 @@ def extract_place(
     caption_name_corroborated = bool(
         caption_explicit_name
         and matched_place
+        and non_place_kind != "recipe"
         and _same_caption_name(caption_explicit_name, str(matched_place.get("name") or ""))
         and (matched_place.get("road_address") or matched_place.get("address") or matched_place.get("lat") is not None)
     )
@@ -5791,6 +5894,10 @@ def extract_place(
         # 남아 있는 address 는 지도·AI 유래다).
         if not caption_has_address:
             address = None
+        # 장소가 아닌 레시피 글의 요리명·해시태그 이름을 상호로 남기지 않는다(장소 없음·확인 필요).
+        # 제품 홍보(#광고) 글은 작성자가 밝힌 실제 상호가 남아 있어야 하므로 레시피 신호일 때만 비운다.
+        if non_place_kind == "recipe":
+            name, name_source = "이름 미확인", "fallback"
         lat, lng, accuracy = None, None, None
         coord_source = "non_place_blocked"
         provider_place_id = None
