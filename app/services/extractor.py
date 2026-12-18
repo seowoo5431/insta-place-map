@@ -5624,7 +5624,11 @@ def extract_place(
                     ai_matched.get("verified_for_auto_save") and name_cited
                     and ((address and ai_address_matches) or (region and region in cited_regions and region in map_regions))
                 )
-                lat, lng, accuracy = float(ai_matched["lat"]), float(ai_matched["lng"]), "exact"
+                next_lat, next_lng = float(ai_matched["lat"]), float(ai_matched["lng"])
+                if hinted_place is not None and (next_lat, next_lng) != (lat, lng):
+                    # 재매칭 좌표가 바뀌면 앞서 찾은 지점의 키를 물려받지 않는다.
+                    provider_place_id = None
+                lat, lng, accuracy = next_lat, next_lng, "exact"
                 address = ai_matched.get("road_address") or ai_matched.get("address") or address
                 provider_place_id = ai_extractor.place_key(ai_matched.get("place_url")) or provider_place_id
                 if not region and address:
@@ -5707,8 +5711,10 @@ def extract_place(
         not address
         and hinted_place is not None
         and resolved is hinted_place
+        and not location_review_reason
         and coord_source == "resolved"
         and accuracy == "exact"
+        and (lat, lng) == (float(hinted_place["lat"]), float(hinted_place["lng"]))
         and not name_conflict
         and hinted_place.get("ambiguous") is False
         and provider_place_id
