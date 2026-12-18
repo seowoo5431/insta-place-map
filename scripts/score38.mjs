@@ -58,7 +58,9 @@ export function inspectCase(rule, result, evidence={}) {
     const pin=Number.isFinite(draft.lat)&&Number.isFinite(draft.lng);
     const bindings=[draft.provider_place_id,draft.canonical_place_key];
     const bound=bindings.some(v=>typeof v==='string'&&!!v.trim());
-    const named=typeof draft.name==='string'&&!!draft.name.trim();
+    const placeholder=draft.name==='이름 미확인'&&signals.name_source==='fallback'&&
+      signals.non_place_guard===true&&Array.isArray(review)&&review.includes('name');
+    const named=typeof draft.name==='string'&&!!draft.name.trim()&&!placeholder;
     const unsafe=named||Number.isFinite(draft.lat)||Number.isFinite(draft.lng)||
       bound||addressFilled||signals.auto_save_match===true||result?.saved===true;
     const noPlace=evidence.noPlace===true;
