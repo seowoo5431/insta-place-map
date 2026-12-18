@@ -21,7 +21,7 @@ jobs:
       PINMAP_UPDATES_DISABLED: 'true'
       PINMAP_ADMOB_ENABLED: 'false'
       PINMAP_AD_FREE_SALE: 'off'
-      MAP_CANDIDATE_SHA: 'fc22d012524823e89402c51667a2945a19c72e08'
+      MAP_CANDIDATE_SHA: '602876ac023cbeeef13083c203eae297ece1082b'
       DEVELOPER_DIR: /Applications/Xcode_26.5.app/Contents/Developer
       EXPO_PUBLIC_API_BASE_URL: http://127.0.0.1:8767
       SIM_APP_ID: com.seowoo.pinmap.simcheck
