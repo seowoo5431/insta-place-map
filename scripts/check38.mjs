@@ -32,9 +32,9 @@ export function check({ previous14, original30, extra8 }) {
       if (key === 'previous14') return;
       web(row.source, label);
       const { kind, places } = row;
-      requireValue(['single', 'multi', 'nonplace'].includes(kind), label + ' 분류 확인');
+      requireValue(['single', 'multi', 'nonplace', 'overseas'].includes(kind), label + ' 분류 확인');
       requireValue(Array.isArray(places) && (kind === 'nonplace' ? places.length === 0 :
-        kind === 'single' ? places.length === 1 : places.length >= 2), label + ' 장소 수 확인');
+        kind === 'single' ? places.length === 1 : kind === 'overseas' ? places.length >= 1 : places.length >= 2), label + ' 장소 수 확인');
       const unique = new Set();
       for (const place of places) {
         const values = [place?.name, place?.address];
@@ -47,7 +47,8 @@ export function check({ previous14, original30, extra8 }) {
     });
   }
   const count = (rows, kind) => rows.filter(row => row.kind === kind).length;
-  requireValue(count(original30, 'multi') === 2 && count(original30, 'single') === 28 &&
+  requireValue(count(original30, 'multi') === 2 && count(original30, 'single') === 26 &&
+    count(original30, 'overseas') === 2 &&
     count(extra8, 'multi') === 3 && count(extra8, 'nonplace') === 5, '표본 구성 확인');
 }
 
