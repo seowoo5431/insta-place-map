@@ -1,3 +1,4 @@
+import { rememberLinkedReceipts, linkedReceipts, forgetLinkedReceipt } from './linkedReceipts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -113,4 +114,40 @@ test('전송 중 상태가 오래 지나면(기본 120초) 멈춘 것으로 보�
   assert.equal(isShareUploadInFlight(stale, nowMs), false);
   // 시각이 없으면 영원히 막지 않는다(재전송 허용).
   assert.equal(isShareUploadInFlight(item({ idempotency_key: 'no-time', upload_state: 'uploading' }), nowMs), false);
+});
+
+function fixture() {
+  const rows = new Map<string,string>();
+  const store = {
+    async getItem(key: string) { return rows.get(key) ?? null; },
+    async setItem(key: string,value: string) { rows.set(key,value); },
+    async removeItem(key: string) { rows.delete(key); },
+  };
+  const guest = {account_id:'G', idempotency_key:'r1', url:'https://example.invalid', text:'caption',upload_state:'uploading',updated_at:100};
+  const items = [guest, {...guest,account_id:'X'}, {...guest,account_id:null}];
+  return {store,rows,guest,items};
+}
+test('guest retry uses original receipt owner after restart and respects the upload window',async()=>{
+  const {store,rows,guest,items}=fixture();
+  await rememberLinkedReceipts(store,'s',items,'G','A');
+  assert.equal(rows.size,1);
+  assert.doesNotMatch(JSON.stringify([...rows]), /example|caption/);
+  const {others}=splitPendingShares(structuredClone(items),'A');
+  const [retry]=await linkedReceipts(store,'s',others,'A');
+  assert.deepEqual(retry,guest);
+  assert.equal(partitionUploadingShares([retry],101000).ready.length,0);
+  retry.upload_state='failed';
+  assert.equal(partitionUploadingShares([retry],101000).ready[0].account_id,'G');
+  assert.equal((await linkedReceipts(store,'s',others,'A')).length,1);
+  await forgetLinkedReceipt(store,'s',retry);
+  assert.deepEqual(await linkedReceipts(store,'s',others,'A'),[]);
+});
+test('different server, owner, receipt or signed-in member cannot inherit the mapping',async()=>{
+  const {store,guest,items}=fixture();
+  await rememberLinkedReceipts(store,'s',items,'G','A');
+  assert.deepEqual(await linkedReceipts(store,'other',items,'A'),[]);
+  assert.deepEqual(await linkedReceipts(store,'s',items,'B'),[]);
+  assert.deepEqual(await linkedReceipts(store,'s',[...items.slice(1),{...guest,idempotency_key:'r2'}],'A'),[]);
+  store.getItem=async()=>{throw Error('read failed')};
+  assert.deepEqual(await linkedReceipts(store,'s',items,'A'),[]);
 });
