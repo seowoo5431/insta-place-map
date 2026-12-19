@@ -543,3 +543,35 @@ def test_share_promoted_during_extraction(client, login, monkeypatch, manual, un
     assert _places(client, headers)["total"] == (0 if uncertain else 1)
     expected = [] if uncertain else [job["saved_place_id"]]
     assert client.get(f"/api/folders/{folder['id']}", headers=headers).json()["place_ids"] == expected
+
+
+@pytest.mark.parametrize("app_first,finish_first", [(True, True), (True, False), (False, True), (False, False)])
+def test_pending_app_and_extension_replay(client, login, monkeypatch, app_first, finish_first):
+    from app.services import analysis_push
+    from app.services import place_analysis_jobs as jobs
+
+    session = login()
+    headers = _auth(session["access_token"])
+    extension = _extension_headers(client, lambda: session, push_token="ExpoPushToken[test-device]")
+    _confident_extract(monkeypatch)
+    payload = {"url": LINK, "idempotency_key": "same-receipt", "text": "합성 공유"}
+
+    def deliver(app):
+        if app:
+            r = client.post("/api/place-analysis-jobs", headers=headers, json={**payload, "source": "ios_share"})
+            assert r.status_code in (200, 202)
+            return r.json()["job"]["id"]
+        r = client.post("/api/place-analysis-jobs/ios-share", headers=extension, json=payload)
+        assert r.status_code in (200, 202)
+        return r.json()["job_id"]
+
+    job_id = deliver(app_first)
+    if finish_first:
+        assert jobs._run_job(job_id)
+    assert deliver(not app_first) == job_id
+    if not finish_first:
+        assert jobs._run_job(job_id)
+    assert _places(client, headers)["total"] == 1
+    push = _deliver_push(monkeypatch)
+    assert not analysis_push.deliver_one()
+    assert push["data"]["url"] == f"pinmap://analysis/{job_id}"
