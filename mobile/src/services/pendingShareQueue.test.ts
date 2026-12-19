@@ -1,4 +1,4 @@
-import { rememberLinkedReceipts, linkedReceipts, forgetLinkedReceipt } from './linkedReceipts';
+import { receiptCleanupKey, rememberLinkedReceipts, linkedReceipts, forgetLinkedReceipt } from './linkedReceipts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -162,4 +162,14 @@ test('different server, owner, receipt or signed-in member cannot inherit the ma
   assert.deepEqual(await linkedReceipts(store,'s',[...items.slice(1),{...guest,idempotency_key:'r2'}],'A'),[]);
   store.getItem=async()=>{throw Error('read failed')};
   assert.deepEqual(await linkedReceipts(store,'s',items,'A'),[]);
+});
+
+test('정리 재시도 표시는 서버·원 계정·연결 회원·접수번호별로 분리한다', () => {
+  const a = item({ account_id: 'guest' });
+  const key = receiptCleanupKey('server', a, 'member');
+  assert.notEqual(key, receiptCleanupKey('other', a, 'member'));
+  assert.notEqual(key, receiptCleanupKey('server', { ...a, account_id: null }, 'member'));
+  assert.notEqual(key, receiptCleanupKey('server', a, 'other'));
+  assert.notEqual(key, receiptCleanupKey('server', { ...a, idempotency_key: 'k2' }, 'member'));
+  assert.equal(key.includes(a.url), false);
 });
