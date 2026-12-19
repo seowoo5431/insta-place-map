@@ -190,6 +190,8 @@ jobs:
             result=$?
             trap - EXIT
             xcrun simctl io "$SIM_UDID" screenshot "$work/final-screen.png" >/dev/null 2>&1 || true
+            curl -fsS --max-time 4 http://127.0.0.1:8767/qa/report > "$work/fixture-report.json" || true
+            if [ "$result" -ne 0 ]; then cat "$work/fixture-report.json" 2>/dev/null || true; fi
             kill "$pid" 2>/dev/null || true
             exit "$result"
           }
@@ -213,6 +215,7 @@ jobs:
           path: |
             ${{ runner.temp }}/ios-share-probe/final-screen.png
             ${{ runner.temp }}/ios-share-probe/fixture.log
+            ${{ runner.temp }}/ios-share-probe/fixture-report.json
             ${{ runner.temp }}/ios-share-probe/project-list.log
             ${{ runner.temp }}/ios-share-probe/test-build.log
             ${{ runner.temp }}/ios-share-probe/ui-tests.log
