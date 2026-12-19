@@ -119,6 +119,7 @@ def test_merge_marks_image_and_search_agreement():
 def test_capture_with_conflicting_map_address_is_sent_to_review(monkeypatch):
     """비전이 읽은 주소와 지도 검색 주소가 다르면 주소를 바꾸지 않고 '확인 필요'로 내린다."""
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setattr(ai_extractor, "_third_party_analysis_enabled", lambda: True)
 
     monkeypatch.setattr(
         ai_extractor,
@@ -318,3 +319,4 @@ def test_business_name_ending_in_road_suffix_is_kept():
 
     result = extractor.extract_place(text="📍 연남동 육회로\n서울 마포구 동교로 200\n육회 맛집 #연남동맛집")
     assert result["draft"]["name"] == "육회로"
+
