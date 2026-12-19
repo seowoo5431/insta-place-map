@@ -6138,6 +6138,7 @@ CREATE TABLE IF NOT EXISTS place_analysis_jobs (
     idempotency_key TEXT NOT NULL, url TEXT, text TEXT, status TEXT NOT NULL,
     attempts INTEGER NOT NULL DEFAULT 0, result_json TEXT, error_code TEXT, error_message TEXT,
     saved_place_id TEXT, manual_save INTEGER NOT NULL DEFAULT 0, folder_id TEXT,
+    ios_share INTEGER NOT NULL DEFAULT 0,
     worker_id TEXT, lease_expires_at TEXT,
     created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
     UNIQUE(owner_scope, input_key), UNIQUE(owner_scope, idempotency_key)
@@ -6147,7 +6148,8 @@ CREATE INDEX IF NOT EXISTS idx_place_analysis_jobs_status ON place_analysis_jobs
 CREATE TABLE IF NOT EXISTS analysis_push_deliveries (
     job_id TEXT NOT NULL REFERENCES place_analysis_jobs(id) ON DELETE CASCADE,
     receipt_id TEXT NOT NULL, push_token TEXT NOT NULL, next_attempt INTEGER NOT NULL,
-    attempts INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (job_id, receipt_id)
+    attempts INTEGER NOT NULL DEFAULT 0, duplicate INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (job_id, receipt_id)
 );
 CREATE INDEX IF NOT EXISTS idx_analysis_push_due ON analysis_push_deliveries(next_attempt);
 """
@@ -6161,6 +6163,13 @@ def _init_analysis_jobs(conn: Connection) -> None:
     if columns is not None and "folder_id" not in columns:
         guard = " IF NOT EXISTS" if conn.dialect == "postgres" else ""
         conn.execute(f"ALTER TABLE place_analysis_jobs ADD COLUMN{guard} folder_id TEXT")
+    if columns is not None and "ios_share" not in columns:
+        guard = " IF NOT EXISTS" if conn.dialect == "postgres" else ""
+        conn.execute(f"ALTER TABLE place_analysis_jobs ADD COLUMN{guard} ios_share INTEGER NOT NULL DEFAULT 0")
+    delivery_columns = _existing_columns(conn, "analysis_push_deliveries")
+    if delivery_columns is not None and "duplicate" not in delivery_columns:
+        guard = " IF NOT EXISTS" if conn.dialect == "postgres" else ""
+        conn.execute(f"ALTER TABLE analysis_push_deliveries ADD COLUMN{guard} duplicate INTEGER NOT NULL DEFAULT 0")
     # 다중 인스턴스 안전 장치(2026-12-19): 어느 워커가 점유했는지와 lease 만료 시각.
     if columns is not None and "worker_id" not in columns:
         guard = " IF NOT EXISTS" if conn.dialect == "postgres" else ""

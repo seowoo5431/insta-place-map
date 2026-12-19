@@ -20,6 +20,8 @@ PUSH_COPY: dict[str, tuple[str, str]] = {
     'saved': ('{name} 담았어요', '잘못 담았으면 알림을 눌러 되돌릴 수 있어요.'),
     'needs_review': ('확인해 주세요', '공유한 링크에서 찾은 장소를 땅콩에서 확인해 주세요.'),
 }
+# 이미 내 지도에 있는 곳(중복)을 다시 공유했을 때는 저장 완료 대신 확인 화면으로 안내한다.
+DUPLICATE_COPY: tuple[str, str] = ('이미 담은 장소예요', '전에 저장한 가게예요. 눌러서 확인해 보세요.')
 # 제목에 이름이 길게 들어가지 않게 자른다.
 NAME_IN_PUSH_MAX = 16
 
@@ -45,9 +47,15 @@ def result_state(status: str, saved_place_id: str | None, result: dict[str, Any]
     return 'needs_review'
 
 
-def notification_copy(status: str, saved_place_id: str | None, result: dict[str, Any] | None) -> tuple[str, str]:
-    """상태에 맞는 (제목, 본문). 저장 완료에는 장소명을 넣는다(C S3: 알림에 장소명+되돌리기)."""
+def notification_copy(status: str, saved_place_id: str | None, result: dict[str, Any] | None,
+                      *, duplicate: bool = False) -> tuple[str, str]:
+    """상태에 맞는 (제목, 본문). 저장 완료에는 장소명을 넣는다(C S3: 알림에 장소명+되돌리기).
+
+    이미 저장된 장소(같은 가게·이미 담은 링크)면 저장 완료가 아니라 확인 화면으로 안내한다.
+    """
     state = result_state(status, saved_place_id, result)
+    if state == 'saved' and (duplicate or (isinstance(result, dict) and result.get('auto_save') == 'existing')):
+        return DUPLICATE_COPY
     title, body = PUSH_COPY[state]
     name = ''
     if state == 'saved' and isinstance(result, dict):
@@ -71,12 +79,12 @@ def _parsed_result(raw: Any) -> dict[str, Any] | None:
     return value if isinstance(value, dict) else None
 
 
-def enqueue(job_id: str, receipt_id: str, push_token: str) -> None:
+def enqueue(job_id: str, receipt_id: str, push_token: str, *, duplicate: bool = False) -> None:
     with db.get_conn() as conn:
         conn.execute(
-            """INSERT INTO analysis_push_deliveries (job_id, receipt_id, push_token, next_attempt)
-               VALUES (?, ?, ?, ?) ON CONFLICT (job_id, receipt_id) DO NOTHING""",
-            (job_id, receipt_id, push_token, int(time.time())),
+            """INSERT INTO analysis_push_deliveries (job_id, receipt_id, push_token, next_attempt, duplicate)
+               VALUES (?, ?, ?, ?, ?) ON CONFLICT (job_id, receipt_id) DO NOTHING""",
+            (job_id, receipt_id, push_token, int(time.time()), int(duplicate)),
         )
 
 
@@ -111,11 +119,19 @@ def _deliver_one() -> bool:
     retry = False
     if row['status'] != 'canceled' and attempts <= 3:
         # 후보를 찾았는데도(수동 저장 대기) '저장하지 못했어요'를 보내지 않는다.
-        title, body = notification_copy(row['status'], row['saved_place_id'], _parsed_result(row['result_json']))
+        parsed = _parsed_result(row['result_json'])
+        title, body = notification_copy(
+            row['status'], row['saved_place_id'], parsed, duplicate=bool(row['duplicate']),
+        )
+        # 이미 저장된 장소(중복)는 눌렀을 때 장소 지도가 아니라 확인 화면으로 연다.
+        needs_check = bool(row['saved_place_id']) and (
+            bool(row['duplicate']) or (isinstance(parsed, dict) and parsed.get('auto_save') == 'existing')
+        )
+        url = f"pinmap://analysis/{row['job_id']}" + ('?check=1' if needs_check else '')
         try:
             response = post_with_retry('https://exp.host/--/api/v2/push/send', json={
                 'to': row['push_token'], 'title': title, 'body': body, 'sound': 'default',
-                'data': {'url': f"pinmap://analysis/{row['job_id']}"},
+                'data': {'url': url},
             }, timeout=5, attempts=1)
             retry = response.status_code >= 500
         except httpx.TransportError:

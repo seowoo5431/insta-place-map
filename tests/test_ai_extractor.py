@@ -190,6 +190,7 @@ def test_openai_model_override(monkeypatch):
 
     result = extractor.extract_place(text=AMBIGUOUS_CAPTION, allow_network=True)
 
+    assert calls[0]["json"]["store"] is False
     assert calls[0]["json"]["model"] == "gpt-6-luna-2024-07-18"
     assert result["signals"]["ai_model"] == "gpt-6-luna-2024-07-18"
 
@@ -302,6 +303,7 @@ def test_capture_vision_extracts_and_matches(monkeypatch):
     item = capture.extract_capture(0, PNG_BYTES, mime="image/png", allow_network=True)
 
     assert len(calls) == 1
+    assert calls[0]["json"]["store"] is False
     content = calls[0]["json"]["messages"][1]["content"]
     image_part = next(part for part in content if part.get("type") == "image_url")
     assert image_part["image_url"]["url"].startswith("data:image/png;base64,")

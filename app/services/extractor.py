@@ -4361,7 +4361,9 @@ def _block_cited_addresses(lines: list[str], start: int, end: int) -> list[str]:
         if not body:
             previous_was_address = False
             continue
-        if _FLOOR_ONLY_LINE.fullmatch(body):
+        if _FLOOR_ONLY_LINE.fullmatch(body) or (
+            not _marked and body == line and re.fullmatch(r"B[1-9]|[1-9]\d?F", body)
+        ):
             # 같은 블록에서 주소 바로 뒤에 붙은 층·호만 그 주소에 연결한다.
             if previous_was_address and entries and not entries[-1][0].endswith(f" {body}"):
                 entries[-1][0] = f"{entries[-1][0]} {body}"
@@ -4776,6 +4778,8 @@ def _loose_address(text: str) -> str | None:
     # 가격(`세트로 31,000원`)·수량(`2층에`·`62가지`·`1년을`) 뒤의 숫자를 번지로 보지 않는다.
     tail = (
         r"(?!\d)(?![층호원개년월가지])(?!\s*[,.]\s*\d)"
+        # 메뉴 수량은 주소가 아니다. '78 피스빌딩'처럼 건물명이 이어질 때는 유지한다.
+        r"(?![ \t]*피스(?:에|를|로|씩|만|가|도|와|는|부터|짜리)?(?![가-힣]))"
         r"(?!\s*(?:원|가|번|층|개|명|분|시|일|년|월|호선)(?![가-힣]))"
     )
     road = re.search(

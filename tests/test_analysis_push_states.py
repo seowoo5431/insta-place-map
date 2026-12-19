@@ -78,7 +78,7 @@ def test_only_two_push_states_exist():
 
 
 def test_manual_save_candidate_is_announced_as_needs_review(client, monkeypatch):
-    """iOS 공유는 항상 수동 저장이라 saved_place_id 가 없다. 그래도 '확인 필요' 하나로 알린다."""
+    """수동 저장(manual_save=1)으로 남은 작업은 saved_place_id 가 없다 → '확인 필요' 하나로 알린다."""
     _job("paj_state_ready", status="succeeded", result={"draft": DRAFT, "candidates": [], "seek_text": False},
          manual_save=1)
     pushes = _deliver(monkeypatch)
@@ -126,6 +126,37 @@ def test_saved_place_uses_autosaved_name_when_present(client, monkeypatch):
          saved_place_id="place_saved_2")
     pushes = _deliver(monkeypatch)
     assert [item["title"] for item in pushes] == ["확정된 가게를 담았어요"]
+
+
+def test_already_saved_place_is_announced_for_the_confirm_screen(client, monkeypatch):
+    """같은 가게를 다시 공유(auto_save=existing)하면 '이미 담은 장소예요' + 확인 화면 딥링크."""
+    _job("paj_state_existing", status="succeeded",
+         result={"draft": DRAFT, "auto_save": "existing", "saved": {"name": "어니언 성수"}},
+         saved_place_id="place_existing_1")
+    pushes = _deliver(monkeypatch)
+    assert len(pushes) == 1
+    assert pushes[0]["title"] == "이미 담은 장소예요"
+    assert pushes[0]["body"] == "전에 저장한 가게예요. 눌러서 확인해 보세요."
+    assert pushes[0]["data"]["url"] == "pinmap://analysis/paj_state_existing?check=1"
+
+
+def test_duplicate_link_delivery_is_announced_for_the_confirm_screen(client, monkeypatch):
+    """같은 링크 재공유로 예약된 알림(duplicate=1)도 저장 완료가 아닌 확인 화면으로 간다."""
+    _job("paj_state_duplicate", status="succeeded", result={"draft": DRAFT},
+         saved_place_id="place_dup_1")
+    with db.get_conn() as conn:
+        conn.execute("UPDATE analysis_push_deliveries SET duplicate=1 WHERE job_id='paj_state_duplicate'")
+        conn.commit()
+    pushes = _deliver(monkeypatch)
+    assert [item["title"] for item in pushes] == ["이미 담은 장소예요"]
+    assert pushes[0]["data"]["url"] == "pinmap://analysis/paj_state_duplicate?check=1"
+
+
+def test_notification_copy_marks_duplicates_without_a_third_push_kind():
+    assert analysis_push.notification_copy("succeeded", "place_1", {"draft": DRAFT}, duplicate=True) == (
+        "이미 담은 장소예요", "전에 저장한 가게예요. 눌러서 확인해 보세요.",
+    )
+    assert analysis_push.notification_copy("succeeded", "place_1", {"draft": DRAFT, "auto_save": "existing"})[0] == "이미 담은 장소예요"
 
 
 def test_canceled_job_sends_nothing_and_finishes_row(client, monkeypatch):

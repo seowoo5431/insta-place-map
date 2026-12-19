@@ -2851,13 +2851,14 @@ def create_ios_share(payload: PlaceAnalysisJobCreate, credentials: Annotated[HTT
     _require_safe_url(payload.url)
     prefix = 'iospush' if claims.get('push') else 'iosshare'
     key = f"{prefix}_{payload.idempotency_key}"
-    # iOS 공유는 **항상 수동 저장**이다(7차 점검). 장소를 확실히 찾았더라도 공유 시트에서
-    # '저장'을 누르기 전에는 핀이 생기면 안 된다(공유만 하고 지나가는 링크가 지도를 덮지 않게).
+    # iOS 공유는 서버가 장소를 확실히 찾으면(엄격한 자동 저장 게이트 통과) 곧바로 내 지도에
+    # 저장한다. 불확실하거나 여러 곳·비장소·해외이면 저장하지 않고 '확인 필요'로 남긴다.
     job, duplicate = place_analysis_jobs.create(
-        owner, payload.url, payload.text, key, manual_save=True, folder_id=payload.folder_id,
+        owner, payload.url, payload.text, key, manual_save=False, folder_id=payload.folder_id, ios_share=True,
     )
     if push_token := claims.get("push"):
-        analysis_push.enqueue(job["id"], key, push_token)
+        # 이미 저장된 링크를 다시 공유한 것이면 알림도 '저장 완료'가 아닌 확인 안내로 보낸다.
+        analysis_push.enqueue(job["id"], key, push_token, duplicate=bool(duplicate and job.get("saved_place_id")))
         # 유휴 워커는 몇 초 쉬었다 깨므로, 푸시 알림 예약이 들어오면 바로 깨워 보낸다.
         place_analysis_jobs.wake_worker()
     return JSONResponse({"job_id": job["id"]}, status_code=200 if duplicate else 202)
@@ -2871,9 +2872,10 @@ def create_place_analysis_job(payload: PlaceAnalysisJobCreate, ctx: Annotated[au
         raise api_error(400, "empty_input", "링크나 캡션을 붙여넣어 주세요.")
     _require_safe_url(url)
     _rate_limit("analysis_job", owner_id=ctx.owner_id)
+    ios_share = payload.source == "ios_share"
     job, duplicate = place_analysis_jobs.create(
-        ctx.owner_id, url, text, payload.idempotency_key, manual_save=payload.manual_save,
-        folder_id=payload.folder_id,
+        ctx.owner_id, url, text, payload.idempotency_key,
+        manual_save=payload.manual_save and not ios_share, folder_id=payload.folder_id, ios_share=ios_share,
     )
     return JSONResponse({"job": job, "duplicate": duplicate}, status_code=200 if duplicate else 202)
 
