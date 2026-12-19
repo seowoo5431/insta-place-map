@@ -78,10 +78,7 @@ import { findDuplicatePlace, placeKeyFromUrl } from '../utils/duplicatePlace';
 import { SORT_LABELS, distanceBadge, mapCenter, sortPlaces, type LatLng, type PlaceSort } from '../utils/nearSort';
 import { listOriginFor, searchOriginFor } from '../utils/searchOrigin';
 import {
-  AREA_PILL_GAP,
-  SHEET_OPEN_PERCENT,
   SHEET_SWIPE_THRESHOLD,
-  areaPillBottom,
   mapControlsBottom,
   mapControlsVisible,
   searchSheetHeight,
@@ -240,10 +237,8 @@ function HomeScreenView({
   // ── 2단계: 최근 검색·최근 본 장소(#5) ──
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
   const [recentPlaces, setRecentPlaces] = useState<RecentPlace[]>([]);
-  // ── 이 지역 재검색(#6) ──
+  // 지도에 보이는 영역(지금 보는 지도 중심을 검색 기준점으로 쓴다).
   const [mapBounds, setMapBounds] = useState<{ west: number; south: number; east: number; north: number } | null>(null);
-  const [bboxFilter, setBboxFilter] = useState<string | null>(null);
-  const [areaCount, setAreaCount] = useState<{ matched: number; region: string | null } | null>(null);
   // ── 임의 지점 저장(#7) ──
   const [pickPointMode, setPickPointMode] = useState(false);
   // 이름표(가게·건물)를 눌러 열면 그 이름을 함께 들고 온다. 빈 곳이면 name 은 null(2026-12-15).
@@ -369,23 +364,6 @@ function HomeScreenView({
     return () => { active = false; };
   }, [sessionOwner]);
 
-  // 이 지역 재검색(#6): 지도가 멈추면 그 영역의 저장 장소 수를 조용히 센다.
-  // - 디바운스 650ms → 900ms: 손가락을 떼고 지도가 멈춘 뒤 마지막 영역에서 한 번만 묻는다.
-  // - 이 화면이 보이지 않을 때(다른 탭·상세 화면)는 세지 않는다.
-  // - 같은 영역은 `rememberBounds`가 같은 객체를 돌려주므로 다시 부르지 않는다.
-  useEffect(() => {
-    if (!mapBounds || bboxFilter || showMapSearch || folderId || !sessionOwner || !active) { setAreaCount(null); return undefined; }
-    const controller = new AbortController();
-    const timer = setTimeout(() => {
-      void api.countPlacesInBounds(mapBounds, { signal: controller.signal })
-        .then((result) => {
-          if (!controller.signal.aborted) setAreaCount({ matched: result.matched, region: result.region_label });
-        })
-        .catch(() => undefined);
-    }, 900);
-    return () => { clearTimeout(timer); controller.abort(); };
-  }, [active, api, bboxFilter, folderId, mapBounds, sessionOwner, showMapSearch]);
-
   // 마지막 화면 상태 복원(#16): 저장본이 늦게 도착하면 한 번만 화면 값에 적용한다.
   const appliedInitialView = useRef(false);
   useEffect(() => {
@@ -405,17 +383,6 @@ function HomeScreenView({
   useEffect(() => {
     onFiltersChange?.({ status, category, tag, sort });
   }, [category, onFiltersChange, sort, status, tag]);
-
-  const areaLabel = areaCount && areaCount.matched > 0
-    ? `${areaCount.region ? `${areaCount.region} ` : '이 지역 '}${areaCount.matched}곳`
-    : null;
-
-  const applyAreaFilter = () => {
-    if (!mapBounds) return;
-    hapticLight('select');
-    setBboxFilter(`${mapBounds.west},${mapBounds.south},${mapBounds.east},${mapBounds.north}`);
-    changeSheet('open');
-  };
 
   /** 지도 카메라가 멈출 때마다 같은 값이면 상태를 그대로 둔다(불필요한 재조회 방지). */
   const rememberBounds = useCallback((next: { west: number; south: number; east: number; north: number }) => {
@@ -543,7 +510,7 @@ function HomeScreenView({
   const [previewExpanded, setPreviewExpanded] = useState(false);
   const [previewClosing, setPreviewClosing] = useState(false);
   const [previewHeight, setPreviewHeight] = useState(0);
-  /** 하단 시트가 지금 실제로 차지하는 높이(px). '이 지역 다시 찾기' 알약을 시트 윗변에 붙이는 데 쓴다. */
+  /** 하단 시트가 지금 실제로 차지하는 높이(px). 지도 도구 버튼 여백을 시트 높이에 맞추는 데 쓴다. */
   const [sheetHeight, setSheetHeight] = useState(0);
   const previewId = symbolTap ? `${symbolTap.caption}:${symbolTap.latitude}:${symbolTap.longitude}` : preview?.id;
   const setPlaceCardExpanded = useCallback((expanded: boolean) => {
@@ -724,7 +691,7 @@ function HomeScreenView({
     setPreviewHeight(0);
     setPreviewClosing(false);
   }, [hasPreview]);
-  const hasFilters = Boolean(status || category || tag || regionFilter || subCategoryFilter || bboxFilter || openNow || priceFilter || folderId);
+  const hasFilters = Boolean(status || category || tag || regionFilter || subCategoryFilter || openNow || priceFilter || folderId);
   const [folders, setFolders] = useState<MapFolder<MapFolderItem>[]>([]);
   const [foldersLoading, setFoldersLoading] = useState(true);
   const [foldersError, setFoldersError] = useState(false);
@@ -792,13 +759,12 @@ function HomeScreenView({
       subCategory: showMapSearch ? null : subCategoryFilter,
       region: showMapSearch ? null : regionFilter,
       q: query, sort, origin: listOriginFor(sort, origin),
-      bbox: showMapSearch ? null : bboxFilter,
       priceFilter: showMapSearch ? null : priceFilter,
     }),
-    [tag, status, category, subCategoryFilter, regionFilter, query, sort, origin, showMapSearch, bboxFilter, priceFilter],
+    [tag, status, category, subCategoryFilter, regionFilter, query, sort, origin, showMapSearch, priceFilter],
   );
   const filtered = Boolean(filter.tag || filter.status || filter.category || filter.subCategory
-    || filter.region || filter.bbox || filter.priceFilter || searchText || (filter.sort === 'near' && filter.origin));
+    || filter.region || filter.priceFilter || searchText || (filter.sort === 'near' && filter.origin));
   const filteredPlaces = usePlaces(api, filter, revision, Boolean(sessionOwner) && filtered && !folderId, sessionOwner);
   const { places: fetchedPage, loading: placesLoading, error: placesError, reload: reloadPlaces,
     loadMore, hasMore, loadingMore, moreError } = filtered ? filteredPlaces : basePlaces;
@@ -972,7 +938,7 @@ function HomeScreenView({
   // 저장·삭제 뒤 App 이 `/api/meta`를 다시 부르지 않아도 숫자가 바로 맞는다(2026-12-08).
   const filteredView = Boolean(
     searchText || status || category || tag || regionFilter || subCategoryFilter
-    || priceFilter || openNow || bboxFilter || folderId,
+    || priceFilter || openNow || folderId,
   );
   const total = filteredView || hasMore ? (meta?.stats.total ?? places.length) : places.length;
   const expanded = sheetShowsList(sheet);
@@ -992,29 +958,6 @@ function HomeScreenView({
   const mapControlsInset = hasPreview
     ? Math.round(previewHeight || 130) + spacing.sm
     : Math.max(mapControlsBottom(sheet, 0), Math.round(sheetHeight) + spacing.sm);
-  /** 펼친 시트가 지도를 덮는 높이(컨테이너 대비 SHEET_OPEN_PERCENT%). */
-  const openSheetTop = Math.round((mapHeight || screenHeight) * (SHEET_OPEN_PERCENT / 100));
-  /**
-   * '이 지역 다시 찾기' 알약의 바닥 여백(px).
-   *
-   * 2026-12-15: 예전에는 여기에 지도 도구 버튼 높이(42px)와 여백을 한 번 더 더해서, 미리보기 카드가
-   * 떠 있을 때 알약이 시트 윗변에서 58px 위에 붕 떠 있었다(실기기 `0.2.0 (1218)` 스크린숏). 알약은
-   * 가로 정중앙, 도구 버튼은 오른쪽 끝이라 가로로 겹치지 않으므로, 이제는 지금 올라와 있는 시트
-   * (또는 미리보기 카드)의 **윗변 + 12px** 에만 붙인다.
-   */
-  const areaPillBottomPx = areaPillBottom({
-    mode: sheet, hasPreview, previewHeight, sheetHeight, openSheetTop,
-  });
-  /**
-   * 알약이 화면 위쪽으로 너무 올라가지 않게 막는다.
-   * 검색 중에는 시트가 키보드만큼 올라와 윗변이 검색바·필터 칩 바로 아래까지 오는데, 그때도 알약이
-   * 칩 줄을 덮지 않도록 검색바 아래에서 멈춘다(알약 높이 38px + 여백 12px).
-   */
-  const areaPillCeiling = mapHeight > 0 && topBarHeight > 0
-    ? Math.max(AREA_PILL_GAP, mapHeight - topBarHeight - 38 - spacing.md)
-    : Number.POSITIVE_INFINITY;
-  const areaPillBottomOffset = Math.min(areaPillBottomPx, areaPillCeiling);
-
   /**
    * 안드로이드 뒤로가기: 앱을 끄기 전에 홈 안에서 열린 것부터 닫는다.
    * `false`를 돌려주면 App 의 핸들러가 이어받아 앱을 나간다.
@@ -1848,28 +1791,6 @@ function HomeScreenView({
         </View>
       ) : null}
 
-      {/* 이 지역 재검색(#6): 지도를 옮긴 뒤 그 영역의 저장 장소를 다시 찾는다. */}
-      {(areaCount && areaCount.matched > 0) || bboxFilter ? (
-        <View style={[styles.areaWrap, { bottom: areaPillBottomOffset }]} pointerEvents="box-none">
-          <PressableScale
-            accessibilityRole="button"
-            accessibilityLabel={bboxFilter ? '이 지역 필터 해제' : `${areaLabel ?? '이 지역'} 다시 찾기`}
-            onPress={() => {
-              hapticLight('select');
-              if (bboxFilter) setBboxFilter(null); else applyAreaFilter();
-            }}
-            style={styles.areaPill}
-          >
-            <Ionicons name={bboxFilter ? 'close' : 'refresh'} size={15} color={colors.accentIcon} />
-            <Text style={styles.areaText}>
-              {bboxFilter
-                ? `이 지역 ${places.length}곳 보는 중 · 해제`
-                : `${areaLabel ?? '이 지역'} 다시 찾기`}
-            </Text>
-          </PressableScale>
-        </View>
-      ) : null}
-
       {/* 하단 시트: 3단계(min·peek·open). 드래그·탭·지도 빈 곳 탭으로 접고 편다. */}
       {hasPreview ? (
         <PlacePreviewSheet key={previewId}
@@ -2290,7 +2211,6 @@ function HomeScreenView({
                 setTag(null);
                 setRegionFilter(null);
                 setSubCategoryFilter(null);
-                setBboxFilter(null);
                 setOpenNow(false);
                 setPriceFilter(null);
                 setFolderId(null);
@@ -3299,15 +3219,6 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   syncNote: { ...typography.micro, color: colors.inkSoft, textAlign: 'center', paddingBottom: spacing.xs },
   // 지도 위 오류 안내 자리(상단 검색·칩 아래).
   errorFloat: { position: 'absolute', left: spacing.md, right: spacing.md, zIndex: 6 },
-  // 이 지역 재검색(#6): 시트 위에 떠 있는 작은 알약.
-  areaWrap: { position: 'absolute', left: 0, right: 0, alignItems: 'center', zIndex: 5 },
-  areaPill: {
-    flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 38,
-    paddingHorizontal: spacing.md, borderRadius: radius.pill,
-    backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.accentSoft,
-    ...shadow.floatSoft,
-  },
-  areaText: { ...typography.small, color: colors.accentDark, fontWeight: '700' },
   // 여러 곳 한 번에(#11): 고른 줄은 옅은 앰버로 표시.
   savedRowPicked: { backgroundColor: colors.peanutSoft },
   // 2주 넘게 안 간 곳(#51) 카드.

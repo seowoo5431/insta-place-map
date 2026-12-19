@@ -68,21 +68,18 @@ test('A-1·A-2: 홈 검색 시트는 컨테이너 높이·상단 바를 넘겨 �
   assert.match(home, /if \(mapSearchingRef\.current\) \{\n\s*changeSheet\('open'\);/);
 });
 
-test('B-1·B-2: 펼친 시트는 지도 도구 버튼을 숨기고, 알약은 시트 윗변에 붙는다', () => {
+test('B-1·B-2: 펼친 시트는 지도 도구 버튼을 숨기고, 시트 높이는 실측으로 남긴다', () => {
   const home = read('screens/HomeScreen.tsx');
   // 2026-12-15: `sheet !== 'open'` 만 보던 식은 카드가 목록에서 열린 상태(sheet=open)에서
   // 도구 버튼 3개를 통째로 숨겼다. 지금은 `mapControlsVisible` 한 곳에서 판단한다.
   assert.match(home, /showMapControls=\{mapControlsVisible\(\{ hasPreview, previewExpanded, sheet \}\)\}/);
   // 카드 높이에 도구 여백을 이중 가산하던 식이 남아 있지 않다.
   assert.doesNotMatch(home, /\(hasPreview \? previewHeight : 0\) \+ mapControlsBottom/);
-  // 2026-12-15: 알약은 도구 버튼 높이(42px)를 더하지 않고, 시트·카드 윗변 + 12px 에 붙는다.
-  assert.match(home, /const areaPillBottomPx = areaPillBottom\(\{/);
+  // 2026-12-19 서우 님 직접 요청: 지도 위 '이 지역 다시 찾기 / 보는 중 · 해제' 알약(areaPill)을 제거했다.
+  assert.doesNotMatch(home, /areaPill/);
   assert.doesNotMatch(home, /mapControlsInset \+ 42/);
-  // 시트가 실제로 차지하는 높이를 onLayout 으로 남겨 알약 계산에 넘긴다.
+  // 시트가 실제로 차지하는 높이를 onLayout 으로 남겨 도구 버튼 여백 계산에 넘긴다.
   assert.match(home, /setSheetHeight\(\(current\) => \(current === height \? current : height\)\)/);
-  // 검색 시트가 키보드만큼 올라와도 알약이 검색바·칩 줄을 덮지 않는다.
-  assert.match(home, /const areaPillCeiling = mapHeight > 0 && topBarHeight > 0/);
-  assert.match(home, /bottom: areaPillBottomOffset/);
 });
 
 test('B-3: 전체화면 지도는 모서리를 깎지 않는다', () => {

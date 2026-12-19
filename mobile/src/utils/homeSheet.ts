@@ -104,29 +104,6 @@ export function mapControlsBottom(mode: SheetMode, safeBottom: number): number {
 }
 
 /**
- * '이 지역 다시 찾기' 알약이 시트 윗변에서 띄우는 여백(px).
- *
- * 알약은 지도 가로 **정중앙**에 떠 있고, 지도 도구 버튼(내 위치·전체 보기)은 **오른쪽 끝**에
- * 세로로 쌓인다. 둘은 가로로 겹치지 않으므로 알약을 도구 버튼 높이(42px)만큼 더 띄울 이유가 없다
- * (2026-12-15 서우 님: "아니 다시 찾기가 붕 떠 있잖아" — 실기기 `0.2.0 (1218)` 에서 시트 윗변과
- * 알약 아래가 58px 떨어져 있었다: `previewHeight + 8`(도구 여백) `+ 42`(버튼) `+ 8`).
- */
-export const AREA_PILL_GAP = 12;
-
-export interface AreaPillInput {
-  /** 지금 하단 시트 상태. */
-  mode: SheetMode;
-  /** 개별 가게 미리보기 카드(작은 카드·이름표 카드)가 떠 있는지. */
-  hasPreview: boolean;
-  /** 미리보기 카드가 실제로 차지하는 높이(px, `onHeightSettled` 실측). 모르면 0. */
-  previewHeight?: number;
-  /** 지금 시트가 실제로 차지하는 높이(px, `onLayout` 실측). 모르면 0. */
-  sheetHeight?: number;
-  /** 펼친(open) 시트 윗변까지의 거리(px, 컨테이너 기준). */
-  openSheetTop?: number;
-}
-
-/**
  * 지도 도구 버튼(전체 핀 보기·지점 골라 저장·내 위치)을 지도 위에 띄울지 (2026-12-15).
  *
  * **`sheet` 상태만으로 숨기면 안 된다.** 목록 시트(`open`)는 미리보기 카드가 뜨면 아예 그려지지
@@ -150,24 +127,6 @@ export function mapControlsVisible({
   if (previewExpanded) return false;
   if (hasPreview) return true;
   return sheet !== 'open';
-}
-
-/**
- * '이 지역 다시 찾기' 알약의 **바닥 여백**(px). 늘 지금 올라와 있는 시트(또는 미리보기 카드)의
- * 윗변에 `AREA_PILL_GAP` 만큼만 띄워 붙인다 — 상태(min·peek·open·미리보기)마다 따로 계산하지 않는다.
- *
- * 실측값이 아직 없거나(0·NaN) 음수여도 `mapControlsBottom`·`openSheetTop` 기준으로 되돌아가
- * 알약이 화면 밖으로 나가거나 시트를 덮지 않는다.
- */
-export function areaPillBottom({
-  mode, hasPreview, previewHeight, sheetHeight, openSheetTop,
-}: AreaPillInput): number {
-  const width = (value: number | undefined) => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0);
-  const card = width(previewHeight);
-  const measured = width(sheetHeight);
-  const fallback = mode === 'open' ? width(openSheetTop) : mapControlsBottom(mode, 0);
-  const sheetTop = hasPreview ? card : measured > 0 ? measured : fallback;
-  return Math.max(0, Math.round(sheetTop)) + AREA_PILL_GAP;
 }
 
 /**

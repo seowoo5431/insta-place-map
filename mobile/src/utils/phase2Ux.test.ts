@@ -208,8 +208,11 @@ test('#5·#6·#8·#9·#11·#16·#27·#44·#45·#46·#47·#51 이 실제 화면�
   const home = read('screens/HomeScreen.tsx');
   assert.match(home, /readRecentSearches/);
   assert.match(home, /최근 검색/);
-  assert.match(home, /countPlacesInBounds/);
-  assert.match(home, /이 지역/);
+  // 2026-12-19 서우 님 직접 요청: 지도 위 '이 지역 다시 찾기 / 보는 중 · 해제' 알약(areaPill)과
+  // 그에 딸린 영역 개수 조회를 제거했다.
+  assert.doesNotMatch(home, /countPlacesInBounds/);
+  assert.doesNotMatch(home, /이 지역/);
+  assert.doesNotMatch(home, /areaPill/);
   assert.match(home, /placeOpeningHours/);
   assert.match(home, /지금 영업 중/);
   assert.match(home, /chipCounts\.regions/);

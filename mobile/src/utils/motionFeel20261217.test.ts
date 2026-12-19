@@ -85,5 +85,6 @@ test('지도 위에 떠 있는 면은 한 가지 얕은 그늘(floatSoft)로 통
   assert.match(tokens, /floatSoft: \{[\s\S]{0,220}shadowRadius: 16/);
   const home = read('screens/HomeScreen.tsx');
   assert.match(home, /searchGlass: \{ borderRadius: radius\.md, \.\.\.shadow\.floatSoft \}/);
-  assert.match(home, /areaPill: \{[\s\S]{0,400}\.\.\.shadow\.floatSoft/);
+  // 2026-12-19: 지도 위 '이 지역 다시 찾기' 알약(areaPill)은 제거됐다.
+  assert.doesNotMatch(home, /areaPill/);
 });
