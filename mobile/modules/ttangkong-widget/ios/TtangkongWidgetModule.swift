@@ -21,8 +21,12 @@ import WidgetKit
 public final class TtangkongWidgetModule: Module {
   private let appGroup = "group.com.seowoo.pinmap"
   private let snapshotKey = "widget.snapshot"
-  /// 공유 확장이 오프라인·로그아웃 때 보관한 공유 큐(앱이 열리면 읽어 다시 보낸다).
-  private let pendingSharesKey = "share.pending.v1"
+  /// 공유 대기 큐는 접수(receipt)별 독립 파일로 둔다(2026-12-19).
+  /// 한 파일(UserDefaults 배열)을 읽고-고쳐-쓰면 앱이 목록을 읽은 뒤 확장이 새 항목을 추가했을 때
+  /// 앱이 예전 목록으로 덮어써 새 항목을 잃는다(널 검토 ③). 파일은 확장과 같은 경로다.
+  private let pendingDirectoryPath = "Library/Application Support/ios-share/pending"
+  /// 예전 버전(1401 이하)이 UserDefaults 배열로 둔 공유 큐 키 — 읽을 때 파일로 옮긴다.
+  private let legacyPendingSharesKey = "share.pending.v1"
 
   /// App Group UserDefaults 에 스냅숏 JSON 을 쓴다.
   @JS
@@ -47,45 +51,141 @@ public final class TtangkongWidgetModule: Module {
   /// 새 앱은 `peekPendingShares` + `removePendingShares` 를 쓴다.
   @JS
   func takePendingShares() -> String {
-    guard let defaults = UserDefaults(suiteName: appGroup) else { return "[]" }
-    let list = (defaults.array(forKey: pendingSharesKey) as? [[String: Any]]) ?? []
-    defaults.removeObject(forKey: pendingSharesKey)
-    return Self.json(list)
+    let items = pendingShareItems()
+    clearPendingFiles()
+    UserDefaults(suiteName: appGroup)?.removeObject(forKey: legacyPendingSharesKey)
+    return Self.json(items)
   }
 
   /// 공유 확장이 보관한 링크 큐를 **비우지 않고** 읽는다.
   /// 업로드 성공 전에 큐를 비우면 오프라인·서버 오류 때 링크가 영구히 사라진다(3차 점검 #3).
   @JS
   func peekPendingShares() -> String {
-    guard let defaults = UserDefaults(suiteName: appGroup) else { return "[]" }
-    let list = (defaults.array(forKey: pendingSharesKey) as? [[String: Any]]) ?? []
-    return Self.json(list)
+    return Self.json(pendingShareItems())
   }
 
-  /// 업로드에 **성공한 항목만** 큐에서 지운다(같은 `idempotency_key`). 남은 항목은 다음에 다시 보낸다.
+  /// 성공이 확인된 접수만 지운다 — `account_id` 와 `idempotency_key`(receipt UUID)가 **둘 다** 맞는 항목만.
+  /// URL 만으로 지우지 않는다(다른 계정의 같은 링크가 함께 지워지던 널 검토 ①).
+  /// 예전 호출(문자열 키)은 계정 없는 항목에만 쓴다.
   @JS
   func removePendingShares(keysJson: String) {
-    guard let defaults = UserDefaults(suiteName: appGroup),
-          let data = keysJson.data(using: .utf8),
-          let keys = try? JSONSerialization.jsonObject(with: data) as? [String],
-          !keys.isEmpty else { return }
-    let succeeded = Set(keys)
-    let list = (defaults.array(forKey: pendingSharesKey) as? [[String: Any]]) ?? []
-    let remaining = list.filter { item in
-      let key = (item["idempotency_key"] as? String) ?? ""
-      return !succeeded.contains(key)
+    guard let data = keysJson.data(using: .utf8),
+          let raw = try? JSONSerialization.jsonObject(with: data) as? [Any], !raw.isEmpty else { return }
+    var targets: [(key: String, account: String?)] = []
+    for entry in raw {
+      if let text = entry as? String, !text.isEmpty {
+        targets.append((text, nil))
+      } else if let dict = entry as? [String: Any], let key = dict["idempotency_key"] as? String, !key.isEmpty {
+        let account = (dict["account_id"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        targets.append((key, (account?.isEmpty ?? true) ? nil : account))
+      }
     }
-    if remaining.isEmpty {
-      defaults.removeObject(forKey: pendingSharesKey)
-    } else {
-      defaults.set(remaining, forKey: pendingSharesKey)
+    guard !targets.isEmpty, let directory = pendingDirectoryURL() else { return }
+    let manager = FileManager.default
+    for target in targets {
+      guard !target.key.contains("/"), !target.key.contains("..") else { continue }
+      let file = directory.appendingPathComponent("\(target.key).json")
+      guard let item = readPendingItem(file),
+            Self.pendingMatches(item, key: target.key, account: target.account) else { continue }
+      try? manager.removeItem(at: file)
     }
+    removeLegacyPendingShares(targets)
   }
 
   /// 큐를 통째로 비운다(로그아웃).
   @JS
   func clearPendingShares() {
-    UserDefaults(suiteName: appGroup)?.removeObject(forKey: pendingSharesKey)
+    clearPendingFiles()
+    UserDefaults(suiteName: appGroup)?.removeObject(forKey: legacyPendingSharesKey)
+  }
+
+  // MARK: - 접수별 파일 큐
+
+  private func pendingDirectoryURL() -> URL? {
+    guard let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup) else { return nil }
+    return container.appendingPathComponent(pendingDirectoryPath, isDirectory: true)
+  }
+
+  private func readPendingItem(_ file: URL) -> [String: Any]? {
+    guard let data = try? Data(contentsOf: file),
+          let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+    return object
+  }
+
+  private func writePendingItem(_ item: [String: Any]) -> Bool {
+    guard let directory = pendingDirectoryURL(),
+          let key = item["idempotency_key"] as? String, !key.isEmpty,
+          let data = try? JSONSerialization.data(withJSONObject: item) else { return false }
+    do {
+      try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+      try data.write(to: directory.appendingPathComponent("\(key).json"), options: .atomic)
+    } catch { return false }
+    return true
+  }
+
+  /// 예전 UserDefaults 배열 큐를 접수별 파일로 옮긴다. 쓰지 못한 항목은 UserDefaults 에 남긴다(유실 방지).
+  private func migrateLegacyPendingShares(into items: inout [[String: Any]]) {
+    guard let defaults = UserDefaults(suiteName: appGroup),
+          let legacy = defaults.array(forKey: legacyPendingSharesKey) as? [[String: Any]], !legacy.isEmpty else { return }
+    let existingURLs = Set(items.compactMap { $0["url"] as? String })
+    var remaining: [[String: Any]] = []
+    for raw in legacy {
+      guard let url = raw["url"] as? String, !url.isEmpty else { continue }
+      if existingURLs.contains(url) { continue } // 새 확장이 이미 파일로 보관한 같은 링크
+      var item = raw
+      if ((item["idempotency_key"] as? String) ?? "").isEmpty {
+        item["idempotency_key"] = "queued-\(Int(Date().timeIntervalSince1970 * 1000))-\(UUID().uuidString.prefix(8))"
+      }
+      if item["upload_state"] == nil { item["upload_state"] = "queued" }
+      if item["updated_at"] == nil { item["updated_at"] = item["created_at"] ?? Date().timeIntervalSince1970 }
+      if writePendingItem(item) { items.append(item) } else { remaining.append(raw) }
+    }
+    if remaining.isEmpty {
+      defaults.removeObject(forKey: legacyPendingSharesKey)
+    } else {
+      defaults.set(remaining, forKey: legacyPendingSharesKey)
+    }
+  }
+
+  private func pendingShareItems() -> [[String: Any]] {
+    var items: [[String: Any]] = []
+    if let directory = pendingDirectoryURL(),
+       let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) {
+      for file in files where file.pathExtension.lowercased() == "json" {
+        if let item = readPendingItem(file) { items.append(item) }
+      }
+    }
+    migrateLegacyPendingShares(into: &items)
+    return items
+  }
+
+  private static func pendingMatches(_ item: [String: Any], key: String, account: String?) -> Bool {
+    guard (item["idempotency_key"] as? String) == key else { return false }
+    let itemAccount = (item["account_id"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+    let normalized = (itemAccount?.isEmpty ?? true) ? nil : itemAccount
+    return normalized == account
+  }
+
+  private func removeLegacyPendingShares(_ targets: [(key: String, account: String?)]) {
+    guard let defaults = UserDefaults(suiteName: appGroup),
+          let legacy = defaults.array(forKey: legacyPendingSharesKey) as? [[String: Any]], !legacy.isEmpty else { return }
+    let remaining = legacy.filter { item in
+      !targets.contains { pendingMatches(item, key: $0.key, account: $0.account) }
+    }
+    if remaining.isEmpty {
+      defaults.removeObject(forKey: legacyPendingSharesKey)
+    } else {
+      defaults.set(remaining, forKey: legacyPendingSharesKey)
+    }
+  }
+
+  private func clearPendingFiles() {
+    guard let directory = pendingDirectoryURL() else { return }
+    let manager = FileManager.default
+    let files = (try? manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+    for file in files where file.pathExtension.lowercased() == "json" {
+      try? manager.removeItem(at: file)
+    }
   }
 
   /// `[[String: Any]]` 를 JSON 문자열로. 형식이 깨지면 빈 배열.
