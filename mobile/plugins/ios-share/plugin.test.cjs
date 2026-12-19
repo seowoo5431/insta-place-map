@@ -98,21 +98,150 @@ test('공유 확장은 폴더 선택·완료 화면 없이 바로 닫고 상단 
   // 접수/보관 안내는 iOS 상단 배너(UNUserNotificationCenter)로만 한다.
   assert.match(swift, /import UserNotifications/);
   assert.match(swift, /UNUserNotificationCenter\.current\(\)/);
-  assert.match(swift, /땅콩에서 장소를 찾고 있어요/);
   assert.match(swift, /땅콩을 열면 이어서 담아요/);
   // 권한이 없으면 배너를 건너뛰고, 있으면 바로 띄운다(확장에서 권한 창을 띄우지 않는다).
   assert.match(swift, /notificationSettings\(\)/);
   assert.match(swift, /\.authorized, \.provisional, \.ephemeral/);
   assert.doesNotMatch(swift, /requestAuthorization/);
-  // 서버 접수 전에 기기 큐에 먼저 보관하고, 접수되면 뺀다.
-  assert.match(swift, /queue\(payload\)/);
-  assert.match(swift, /dequeue\(payload\.url\)/);
+  // 서버 접수 전에 기기 큐에 계정·receipt 와 함께 먼저 보관한다.
+  assert.match(swift, /queue\(payload, accountId: owner/);
   // 창은 접수 직후 스스로 닫는다(별도 '닫기' 버튼을 기다리지 않는다).
   assert.match(swift, /private func close\(\) \{\n    extensionContext\?\.completeRequest/);
-  // 12차에 인자(onlyWhenEnabled)가 붙어 여러 줄 호출이 됐다 — 문구는 그대로 확인한다.
-  assert.match(
-    swift,
-    /await notify\(\s*title: "땅콩에서 장소를 찾고 있어요",\s*body: "분석이 끝나면 알려드릴게요\.",/
-  );
   assert.doesNotMatch(swift, /closeButton/);
+  // 2026-12-19: 접수 전(확장 안)에는 성공 배너를 띄우지 않는다 — 본 앱이 200/202 + job_id 확인 뒤에만 띄운다.
+  assert.doesNotMatch(swift, /땅콩에서 장소를 찾고 있어요/);
+});
+
+test('공유 시트는 서버 응답을 기다리지 않고 즉시 닫는다(2026-12-19 검은 반화면 제거)', () => {
+  const swift = readFileSync(join(__dirname, 'ShareViewController.swift'), 'utf8');
+  // 예전에는 URLSession.shared.data(for:) 로 서버 응답을 기다린 뒤에 닫았다 → 빈 검은 시트가 멈춰 보였다.
+  assert.doesNotMatch(swift, /URLSession\.shared/);
+  assert.doesNotMatch(swift, /\.data\(for:/);
+  // 빈 바탕이 보이지 않게 화면을 처음부터 감춘다.
+  assert.match(swift, /view\.isHidden = true/);
+  assert.match(swift, /view\.isOpaque = false/);
+  assert.match(swift, /view\.backgroundColor = \.clear/);
+  // 일반 URLSession.shared 가 아니라 확장 전용 식별자의 백그라운드 세션에 맡긴다.
+  assert.ok(swift.includes('URLSessionConfiguration.background(withIdentifier: "\\(group).ios-share.upload")'));
+  assert.match(swift, /config\.sharedContainerIdentifier = group/);
+  assert.match(swift, /config\.sessionSendsLaunchEvents = true/);
+  assert.match(swift, /ShareUploadSessionDelegate/);
+  assert.match(swift, /uploadTask\(with: request, fromFile: file\)/);
+  assert.match(swift, /task\.resume\(\)/);
+  // 인증 토큰은 헤더에만 — 본문 파일·큐·작업 설명에 넣지 않는다.
+  assert.ok(swift.includes('request.setValue("Bearer \\(token)", forHTTPHeaderField: "Authorization")'));
+  const queueBody = swift.slice(swift.indexOf('private struct PendingItem'), swift.indexOf('// MARK: - 로컬 알림'));
+  assert.doesNotMatch(queueBody, /token|credential|Authorization/i);
+  assert.match(swift, /task\.taskDescription = Self\.taskMeta\(accountId: accountId, key: key\)/);
+  // 확장은 응답을 볼 수 없으므로 큐를 지우지 않는다 — 본 앱이 접수 확인 뒤 계정+receipt 로 지운다.
+  assert.doesNotMatch(swift, /dequeue\(payload\.url\)/);
+  assert.doesNotMatch(swift, /private func dequeue/);
+  // 키체인은 한 번만 읽는다.
+  assert.equal((swift.match(/credential\(\)/g) || []).length, 2, '선언 1 + 호출 1(한 번만 읽기)');
+  // 접수별 독립 파일 큐 + 다시 읽어 저장 성공 확인. 오래된 항목을 버리는 suffix(20) 는 없다.
+  assert.doesNotMatch(swift, /suffix\(20\)/);
+  assert.match(swift, /pendingDirectoryPath = "Library\/Application Support\/ios-share\/pending"/);
+  assert.match(swift, /guard items\.count < maxPendingShares else \{ return nil \}/);
+  assert.match(swift, /guard let saved = try\? Data\(contentsOf: file\)/);
+  // 저장 실패·용량 초과는 조용히 닫지 않고 짧은 실패 안내 후 닫는다.
+  assert.match(swift, /private func showFailure/);
+  assert.match(swift, /showFailure\("지금은 공유를 저장하지 못했어요\. 잠시 후 다시 공유해 주세요\."\)/);
+  // 저장 실패·용량 초과면 조용히 닫지 않고 시트에 안내를 보여 주며 시트를 유지한다(2026-12-19 구름이 확정).
+  assert.match(swift, /private func showFailure\(_ message: String\) \{\n    view\.isHidden = false/);
+  assert.match(swift, /dismissButton\.isHidden = false/);
+  const failedGuard = swift.slice(swift.indexOf('guard let key = queue(payload'), swift.indexOf('// 로그인 전이거나'));
+  assert.ok(failedGuard.includes('showFailure(') && !failedGuard.includes('close()'), '저장 실패 뒤에는 바로 닫지 않는다');
+  // 큐에 먼저 기록한 뒤(누락 방지) 업로드를 맡기고 닫는다.
+  const submit = swift.slice(swift.indexOf('private func submit()'), swift.indexOf('// MARK: - 백그라운드 전송'));
+  const queued = submit.indexOf('queue(payload, accountId: owner');
+  const scheduled = submit.indexOf('scheduleBackgroundUpload(payload: upload');
+  const closed = submit.indexOf('close()', scheduled);
+  assert.ok(queued > 0 && scheduled > queued, '큐 기록이 백그라운드 업로드보다 먼저여야 한다');
+  assert.ok(closed > scheduled, '백그라운드 업로드 등록 뒤에 창을 닫는다');
+});
+
+test('본 앱은 공유 확장의 백그라운드 완료 이벤트를 받아 계정+receipt 가 맞는 접수만 지운다(2026-12-19)', () => {
+  const subscriber = readFileSync(
+    join(MOBILE, 'modules', 'ttangkong-widget', 'ios', 'ShareUploadBackgroundSubscriber.swift'), 'utf8'
+  );
+  const moduleConfig = JSON.parse(readFileSync(join(MOBILE, 'modules', 'ttangkong-widget', 'expo-module.config.json'), 'utf8'));
+  assert.ok(moduleConfig.apple.appDelegateSubscribers.includes('ShareUploadBackgroundSubscriber'));
+  // Expo AppDelegate 가 그대로 전달하는 시스템 완료 이벤트
+  assert.match(subscriber, /handleEventsForBackgroundURLSession identifier: String/);
+  assert.match(subscriber, /ensureSession\(\)/);
+  assert.match(subscriber, /URLSessionConfiguration\.background\(withIdentifier: sessionIdentifier\)/);
+  assert.match(subscriber, /config\.sharedContainerIdentifier = appGroup/);
+  assert.match(subscriber, /urlSessionDidFinishEvents\(forBackgroundURLSession/);
+  // 200/202 + job_id 가 확인된 때만 지운다.
+  assert.match(subscriber, /\[200, 202\]\.contains\(status\)/);
+  assert.match(subscriber, /Self\.jobId\(from: body\) != nil/);
+  assert.match(subscriber, /item\["idempotency_key"\] as\? String\) == key/);
+  assert.match(subscriber, /item\["account_id"\] as\? String\) \?\? ""\) == accountId/);
+  // 확인 못 하면 failed 로 바꿔 앱 재전송이 이어 받게 한다.
+  assert.match(subscriber, /item\["upload_state"\] = "failed"/);
+  // 접수 배너는 확인 뒤에만, acceptedBanner 는 #186부터 기본 켜짐(값이 없으면 켜짐).
+  assert.match(subscriber, /credential\.acceptedBanner \?\? true/);
+  assert.doesNotMatch(subscriber, /credential\.acceptedBanner == true/);
+  assert.match(subscriber, /땅콩에서 장소를 찾고 있어요/);
+  assert.match(subscriber, /center\.add\(request\)/);
+});
+
+test('접수 배너(acceptedBanner)는 #186부터 기본 켜짐이고 설정에서 끄는 옵션을 유지한다', () => {
+  const shareDefaults = readFileSync(join(MOBILE, 'src', 'services', 'shareDefaults.ts'), 'utf8');
+  const authStorage = readFileSync(join(MOBILE, 'src', 'services', 'authStorage.ts'), 'utf8');
+  const receiver = readFileSync(join(MOBILE, 'src', 'hooks', 'useShareReceiver.ts'), 'utf8');
+  const account = readFileSync(join(MOBILE, 'src', 'screens', 'AccountScreen.tsx'), 'utf8');
+  const app = readFileSync(join(MOBILE, 'App.tsx'), 'utf8');
+  const subscriber = readFileSync(
+    join(MOBILE, 'modules', 'ttangkong-widget', 'ios', 'ShareUploadBackgroundSubscriber.swift'), 'utf8'
+  );
+  // 저장값이 '0'일 때만 꺼짐 — 값이 없으면 켜짐, 읽기 실패도 기본 켜짐.
+  assert.match(shareDefaults, /await storage\.getItem\(acceptedBannerKey\(ownerKey\)\)\) !== '0'/);
+  assert.match(shareDefaults, /return true;\n  \}\n\}\n\nexport async function writeAcceptedBanner/);
+  // 끄기 저장은 그대로 남는다('0').
+  assert.match(shareDefaults, /enabled \? '1' : '0'/);
+  // 키체인 기본값·훅·설정 화면·앱 상태의 기본은 켜짐.
+  assert.match(authStorage, /acceptedBanner = true/);
+  assert.match(receiver, /options\.acceptedBanner \?\? true/);
+  assert.match(account, /acceptedBanner = true/);
+  assert.match(account, /onValueChange=\{onToggleAcceptedBanner\}/);
+  assert.match(app, /const \[acceptedBanner, setAcceptedBanner\] = useState\(true\)/);
+  // 확장은 값을 읽지 않고 판정은 본 앱 완료 처리에서만 — 기본 꺼짐 비교를 쓰지 않는다.
+  assert.match(subscriber, /credential\.acceptedBanner \?\? true/);
+});
+
+test('본 앱 위젯 모듈도 접수별 파일 큐에서 계정+receipt 가 맞는 항목만 지운다(2026-12-19)', () => {
+  const module = readFileSync(
+    join(MOBILE, 'modules', 'ttangkong-widget', 'ios', 'TtangkongWidgetModule.swift'), 'utf8'
+  );
+  // 한 UserDefaults 배열을 읽고-고쳐-쓰던 경합(널 검토 ③)을 없앤다.
+  assert.doesNotMatch(module, /defaults\.set\(remaining, forKey: pendingSharesKey\)/);
+  assert.match(module, /pendingDirectoryPath = "Library\/Application Support\/ios-share\/pending"/);
+  assert.match(module, /private static func pendingMatches\(_ item: \[String: Any\], key: String, account: String\?\) -> Bool/);
+  assert.match(module, /normalized == account/);
+  assert.match(module, /try\? manager\.removeItem\(at: file\)/);
+  // 예전 UserDefaults 큐(share.pending.v1)는 파일로 옮긴다.
+  assert.match(module, /legacyPendingSharesKey = "share\.pending\.v1"/);
+  assert.match(module, /migrateLegacyPendingShares/);
+});
+
+test('앱 JS 는 전송 중인 접수를 곧바로 재전송하지 않고, 접수(job id) 확인 뒤 계정+receipt 로 지운다(2026-12-19)', () => {
+  const app = readFileSync(join(MOBILE, 'App.tsx'), 'utf8');
+  const shareQueue = readFileSync(join(MOBILE, 'src', 'services', 'shareQueue.ts'), 'utf8');
+  const pendingQueue = readFileSync(join(MOBILE, 'src', 'services', 'pendingShareQueue.ts'), 'utf8');
+  assert.match(pendingQueue, /export function isShareUploadInFlight/);
+  assert.match(pendingQueue, /export function partitionUploadingShares/);
+  assert.match(app, /partitionUploadingShares\(mine\)/);
+  assert.match(app, /if \(!response\?\.job\?\.id\) return false;/);
+  assert.match(app, /removePendingShares\(\[\{ idempotency_key: item\.idempotency_key, account_id: item\.account_id \?\? null \}\]\)/);
+  assert.match(shareQueue, /export interface PendingShareTarget/);
+  assert.match(shareQueue, /idempotency_key: target\.idempotency_key/);
+  assert.match(shareQueue, /account_id: target\.account_id \?\? null/);
+});
+
+test('공유 화면 자리표시자는 withIosShare 의 문자열 replace 가 전부 바꾸도록 각각 한 번만 쓴다', () => {
+  const swift = readFileSync(join(__dirname, 'ShareViewController.swift'), 'utf8');
+  // withIosShare.cjs 는 String.prototype.replace 로 첫 번째 자리표시자만 바꾼다.
+  assert.equal(swift.split('__APP_GROUP__').length - 1, 1);
+  assert.equal(swift.split('__API_BASE_URL__').length - 1, 1);
 });

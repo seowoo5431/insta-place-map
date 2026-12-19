@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { itemsWithFolder, itemsWithoutFolder, promoteGuestShares, resolvePendingFolder, splitPendingShares, type PendingShareLike } from './pendingShareQueue';
+import { isShareUploadInFlight, itemsWithFolder, itemsWithoutFolder, partitionUploadingShares, promoteGuestShares, resolvePendingFolder, splitPendingShares, type PendingShareLike } from './pendingShareQueue';
 
 function item(overrides: Partial<PendingShareLike>): PendingShareLike {
   return {
@@ -88,4 +88,29 @@ test('이어가기: 게스트 id 를 모르거나 같은 계정이면 옮길 것
   assert.equal(promoteGuestShares(queued, null, 'us_new').length, 0);
   assert.equal(promoteGuestShares(queued, 'g_guest', null).length, 0);
   assert.equal(promoteGuestShares(queued, 'us_new', 'us_new').length, 0);
+});
+
+test('백그라운드 전송 중(uploading)인 접수는 앱이 곧바로 재전송하지 않는다(2026-12-19)', () => {
+  const nowMs = 1_800_000_000_000;
+  const uploading = item({ idempotency_key: 'r1', account_id: 'g_a', upload_state: 'uploading', updated_at: nowMs / 1000 - 5 });
+  const failed = item({ idempotency_key: 'r2', account_id: 'g_a', upload_state: 'failed', updated_at: nowMs / 1000 - 5 });
+  const queued = item({ idempotency_key: 'r3', account_id: 'g_a', upload_state: 'queued', updated_at: nowMs / 1000 - 5 });
+  const legacy = item({ idempotency_key: 'r4', account_id: 'g_a' });
+  assert.equal(isShareUploadInFlight(uploading, nowMs), true);
+  assert.equal(isShareUploadInFlight(failed, nowMs), false);
+  assert.equal(isShareUploadInFlight(queued, nowMs), false);
+  assert.equal(isShareUploadInFlight(legacy, nowMs), false);
+  const { ready, inFlight } = partitionUploadingShares([uploading, failed, queued, legacy], nowMs);
+  assert.deepEqual(ready.map((row) => row.idempotency_key), ['r2', 'r3', 'r4']);
+  assert.deepEqual(inFlight.map((row) => row.idempotency_key), ['r1']);
+});
+
+test('전송 중 상태가 오래 지나면(기본 120초) 멈춘 것으로 보고 재전송을 허용한다', () => {
+  const nowMs = 1_800_000_000_000;
+  const fresh = item({ idempotency_key: 'fresh', upload_state: 'uploading', updated_at: nowMs / 1000 - 30 });
+  const stale = item({ idempotency_key: 'stale', upload_state: 'uploading', updated_at: nowMs / 1000 - 121 });
+  assert.equal(isShareUploadInFlight(fresh, nowMs), true);
+  assert.equal(isShareUploadInFlight(stale, nowMs), false);
+  // 시각이 없으면 영원히 막지 않는다(재전송 허용).
+  assert.equal(isShareUploadInFlight(item({ idempotency_key: 'no-time', upload_state: 'uploading' }), nowMs), false);
 });
