@@ -112,3 +112,18 @@ test('위젯 담기 링크와 초대 링크를 앱이 처리한다', () => {
   assert.match(app, /추천코드 초대는 지금 쓰지 않아요/);
   assert.match(app, /parsePlaceDeepLink/);
 });
+
+
+test('계정 삭제·로그아웃 뒤 처음 요청한 계정의 장소 캐시만 정리한다', () => {
+  const app = read('../App.tsx');
+  const start = app.indexOf('  const resetToAnonymous = useCallback(');
+  const end = app.indexOf('  const handleUserLoaded = useCallback', start);
+  assert.ok(start >= 0 && end > start);
+  const handlers = app.slice(start, end);
+  assert.match(handlers, /resetToAnonymous = useCallback\(\(notice: string \| null, owner: string \| null\)/);
+  assert.match(handlers, /clearPlaceCache\(AsyncStorage, api\.baseUrl, owner\)/);
+  assert.doesNotMatch(handlers, /const owner = auth\.status/);
+  assert.match(handlers, /const owner = sessionOwner;\s+await signOut\(api, storage\);\s+resetToAnonymous\(null, owner\)/);
+  assert.match(handlers, /const owner = sessionOwner;\s+try \{\s+const result = await deleteAccount\(api, storage\);\s+resetToAnonymous\(deletionMessage\(result\), owner\)/);
+});
+

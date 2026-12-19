@@ -616,9 +616,8 @@ function Root() {
     identifyAnalytics(auth.status === 'signedIn' ? auth.session.user.id : null);
   }, [auth]);
 
-  const resetToAnonymous = useCallback((notice: string | null) => {
+  const resetToAnonymous = useCallback((notice: string | null, owner: string | null) => {
     startupCurrent.current = false;
-    const owner = auth.status === 'signedIn' ? auth.session.user.id : null;
     // 공유 기기에서 이전 사용자의 장소 이름 알림·캐시가 남지 않게 지운다(2차 점검 F7).
     if (owner) void clearPlaceCache(AsyncStorage, api.baseUrl, owner);
     setAccountOpen(false);
@@ -646,22 +645,24 @@ function Root() {
     setAuth({ status: 'anonymous' });
     // 내 사진·공유 사진은 기기 캐시에 남기지 않는다 — 다음 계정으로 넘어가기 전에 지운다.
     void clearPhotoCaches();
-  }, []);
+  }, [api.baseUrl]);
 
   const handleSignOut = useCallback(async () => {
+    const owner = sessionOwner;
     await signOut(api, storage);
-    resetToAnonymous(null);
-  }, [api, resetToAnonymous, storage]);
+    resetToAnonymous(null, owner);
+  }, [api, resetToAnonymous, sessionOwner, storage]);
 
   const handleDeleteAccount = useCallback(async (): Promise<string | null> => {
+    const owner = sessionOwner;
     try {
       const result = await deleteAccount(api, storage);
-      resetToAnonymous(deletionMessage(result));
+      resetToAnonymous(deletionMessage(result), owner);
       return null;
     } catch (error) {
       return toUserMessage(error);
     }
-  }, [api, resetToAnonymous, storage]);
+  }, [api, resetToAnonymous, sessionOwner, storage]);
 
   // 계정 화면이 서버에서 읽은 최신 계정 정보로 광고 제거 표시를 맞춘다.
   const handleUserLoaded = useCallback((me: MeResponse) => {
@@ -1960,4 +1961,5 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   addTabLabel: { ...typography.micro, color: colors.ink, fontWeight: '700' },
 });
+
 
