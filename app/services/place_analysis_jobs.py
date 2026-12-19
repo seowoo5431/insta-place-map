@@ -583,7 +583,7 @@ def recover_stale_running(
         with db.get_conn() as conn:
             rows = conn.execute(
                 "SELECT id, attempts, updated_at FROM place_analysis_jobs WHERE status='running' AND "
-                "(updated_at < ? OR (lease_expires_at IS NOT NULL AND lease_expires_at < ?))",
+                "((lease_expires_at IS NULL AND updated_at < ?) OR lease_expires_at < ?)",
                 (cutoff, now),
             ).fetchall()
             for row in rows:
@@ -594,16 +594,18 @@ def recover_stale_running(
                     changed = conn.execute(
                         "UPDATE place_analysis_jobs SET status='failed', error_code='analysis_timeout', "
                         "error_message=?, worker_id=NULL, lease_expires_at=NULL, updated_at=? "
-                        "WHERE id=? AND status='running' AND updated_at=?",
-                        ("분석이 끝나지 않았어요. 다시 시도해 주세요.", now, row["id"], row["updated_at"]),
+                        "WHERE id=? AND status='running' AND updated_at=? "
+                        "AND (lease_expires_at IS NULL OR lease_expires_at < ?)",
+                        ("분석이 끝나지 않았어요. 다시 시도해 주세요.", now, row["id"], row["updated_at"], now),
                     )
                     failed += int(changed.rowcount or 0)
                 else:
                     changed = conn.execute(
                         "UPDATE place_analysis_jobs SET status='queued', worker_id=NULL, "
                         "lease_expires_at=NULL, updated_at=? "
-                        "WHERE id=? AND status='running' AND updated_at=?",
-                        (now, row["id"], row["updated_at"]),
+                        "WHERE id=? AND status='running' AND updated_at=? "
+                        "AND (lease_expires_at IS NULL OR lease_expires_at < ?)",
+                        (now, row["id"], row["updated_at"], now),
                     )
                     requeued += int(changed.rowcount or 0)
             conn.commit()

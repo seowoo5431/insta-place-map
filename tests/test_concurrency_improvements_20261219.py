@@ -275,3 +275,12 @@ def test_heartbeat_extends_lease_for_active_jobs_only(client):
     assert row["updated_at"] >= _stamp(-5)
     untouched = _job_row(other)
     assert untouched["lease_expires_at"] < _stamp(0)  # 남의 작업은 건드리지 않는다
+
+
+def test_live_lease_wins_over_shorter_legacy_cutoff(client):
+    live = _create_job(client)
+    _set_job(live, status="running", attempts=1, worker_id="other-instance",
+             lease_expires_at=_stamp(240), updated_at=_stamp(-60))
+    assert jobs.recover_stale_running(stale_seconds=30) == {"requeued": 0, "failed": 0}
+    assert _job_row(live)["status"] == "running"
+    assert _job_row(live)["worker_id"] == "other-instance"

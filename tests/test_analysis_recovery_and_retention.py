@@ -141,6 +141,11 @@ def test_transient_db_failure_recovers_without_restart_and_keeps_one_pin(client,
     # 연결이 돌아왔고 잠시 뒤 워커가 오래 멈춘 작업을 살린다(서버 재시작 없음).
     monkeypatch.setattr(jobs.db, "get_conn", real_get_conn)
     _backdate(job_id, seconds=120, attempts=1)
+    # 작업 시각이 오래되어도 유효한 점유는 보존한다. 만료 뒤에만 다시 시작한다.
+    assert jobs.recover_stale_running(stale_seconds=60) == {"requeued": 0, "failed": 0}
+    with db.get_conn() as conn:
+        conn.execute("UPDATE place_analysis_jobs SET lease_expires_at=updated_at WHERE id=?", (job_id,))
+        conn.commit()
     assert jobs.recover_stale_running(stale_seconds=60) == {"requeued": 1, "failed": 0}
     assert jobs.run_one() is True
 
