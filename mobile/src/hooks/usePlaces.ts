@@ -53,6 +53,27 @@ interface PlacePage {
   matched: number | null;
 }
 
+export interface ListSortParams {
+  sort: PlaceSort;
+  lat: number | null;
+  lng: number | null;
+}
+
+/**
+ * 목록(`GET /api/places`) 요청에 실을 정렬과 기준 좌표.
+ *
+ * '가까운 순'이라도 기준 좌표(현재 위치·지도 중심)를 아직 못 받았으면 서버에는 최신순으로
+ * 요청한다. 좌표 없이 `sort=near`를 보내면 서버가 400 `no_location`을 돌려주기 때문이다
+ * (2026-12-19 스크린샷 IMG_9874). 이때 받은 목록은 화면(`HomeScreen`)이 로컬
+ * `sortPlaces`로 가까운 순 정렬한다.
+ */
+export function listSortParams(filter: Pick<PlaceFilter, 'sort' | 'origin'>): ListSortParams {
+  const near = filter.sort === 'near';
+  const origin = filter.origin ?? null;
+  if (near && origin !== null) return { sort: 'near', lat: origin.lat, lng: origin.lng };
+  return { sort: near ? 'recent' : (filter.sort ?? 'recent'), lat: null, lng: null };
+}
+
 /** 지도·목록 화면의 데이터. 저장이 일어나면 `revision` 을 올려 다시 읽는다. */
 export function usePlaces(api: ApiClient, filter: PlaceFilter, revision: number, enabled: boolean, owner: string | null): UsePlacesResult {
   const [page, setPage] = useState<PlacePage | null>(null);
@@ -64,6 +85,8 @@ export function usePlaces(api: ApiClient, filter: PlaceFilter, revision: number,
   const origin = filter.origin ?? null;
   // 좌표를 아직 못 받았으면 서버 정렬을 요청하지 않는다(400 no_location 대신 최신순으로 받아 앱이 정렬).
   const serverNear = near && origin !== null;
+  // '가까운 순'이어도 좌표가 없으면 서버에는 최신순으로 요청한다(위 listSortParams).
+  const { sort: listSort, lat: listLat, lng: listLng } = listSortParams(filter);
 
   // 계정이 달라지면 지난 계정의 화면 데이터를 새 계정에 표시하지 않는다.
   const identity = useMemo(() => ({ api, owner }), [api, owner]);
@@ -74,13 +97,13 @@ export function usePlaces(api: ApiClient, filter: PlaceFilter, revision: number,
     sub_category: filter.subCategory ?? null,
     region: filter.region ?? null,
     q: query || null,
-    sort: serverNear ? 'near' : (filter.sort ?? 'recent'),
-    lat: serverNear ? origin?.lat : null,
-    lng: serverNear ? origin?.lng : null,
+    sort: listSort,
+    lat: listLat,
+    lng: listLng,
     bbox: filter.bbox ?? null,
     price_filter: filter.priceFilter ?? null,
     limit: PLACE_PAGE_SIZE,
-  }), [identity, filter.tag, filter.status, filter.category, filter.subCategory, filter.region, query, serverNear, filter.sort, origin?.lat, origin?.lng, filter.bbox, filter.priceFilter]);
+  }), [identity, filter.tag, filter.status, filter.category, filter.subCategory, filter.region, query, serverNear, listSort, listLat, listLng, filter.sort, origin?.lat, origin?.lng, filter.bbox, filter.priceFilter]);
 
   // 지도·목록의 기본 목록(필터 없음)만 캐시한다. 검색 결과는 캐시하지 않는다.
   // 필터가 하나라도 켜져 있으면 캐시(무필터 목록)를 깔지 않는다 — 가격 필터·검색어가 빠져 있었다.
