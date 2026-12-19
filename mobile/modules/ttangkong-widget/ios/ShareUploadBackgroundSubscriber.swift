@@ -207,20 +207,25 @@ public final class ShareUploadBackgroundSubscriber: ExpoAppDelegateSubscriber {
   }
 
   /// 200/202 + `job_id` 가 확인된 접수만 지운다 — 계정과 receipt 가 둘 다 맞는 파일만.
-  private func removeAcceptedItem(accountId: String, key: String) {
-    guard Self.safeKey(key), let directory = pendingDirectoryURL() else { return }
+  private func removeAcceptedItem(accountId: String, key: String) -> Bool {
+    guard Self.safeKey(key), let directory = pendingDirectoryURL() else { return false }
     let file = directory.appendingPathComponent("\(key).json")
     guard let data = try? Data(contentsOf: file),
           let item = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
           (item["idempotency_key"] as? String) == key,
-          ((item["account_id"] as? String) ?? "") == accountId else { return }
-    try? FileManager.default.removeItem(at: file)
+          ((item["account_id"] as? String) ?? "") == accountId else { return false }
+    do {
+      try FileManager.default.removeItem(at: file)
+    } catch {
+      return false
+    }
     // 업로드용 임시 body 파일도 정리한다.
     if let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup) {
       let uploadFile = container.appendingPathComponent(uploadCachePath, isDirectory: true)
         .appendingPathComponent("\(key).json")
       try? FileManager.default.removeItem(at: uploadFile)
     }
+    return true
   }
 
   /// 성공을 확인하지 못한 접수는 상태만 바꿔 앱 재전송이 이어 받게 한다.
@@ -238,7 +243,7 @@ public final class ShareUploadBackgroundSubscriber: ExpoAppDelegateSubscriber {
     }
   }
 
-  // MARK: - 접수 확인 배너(기본 꺼짐)
+  // MARK: - 접수 확인 배너(기본 켜짐)
 
   private struct ShareCredential: Decodable {
     let credential: String
@@ -266,12 +271,12 @@ public final class ShareUploadBackgroundSubscriber: ExpoAppDelegateSubscriber {
   /// 접수가 확인된 뒤에만 띄운다. `acceptedBanner` 는 기본 켜짐(값이 없으면 켜짐, #186),
   /// 설정에서 끈 경우(`false`)에만 띄우지 않으며, 계정이 일치할 때만.
   private func notifyAcceptedIfEnabled(accountId: String, key: String) {
-    guard let credential = shareCredential(),
-          credential.acceptedBanner ?? true,
-          credential.accountId == accountId else { return }
     let center = UNUserNotificationCenter.current()
     center.getNotificationSettings { settings in
       guard [.authorized, .provisional, .ephemeral].contains(settings.authorizationStatus) else { return }
+      guard let credential = self.shareCredential(),
+            credential.acceptedBanner ?? true,
+            credential.accountId == accountId else { return }
       let content = UNMutableNotificationContent()
       content.title = "땅콩에서 장소를 찾고 있어요"
       content.body = "분석이 끝나면 알려드릴게요."
@@ -301,7 +306,7 @@ extension ShareUploadBackgroundSubscriber: URLSessionDataDelegate {
     let status = (task.response as? HTTPURLResponse)?.statusCode ?? 0
     let accepted = error == nil && [200, 202].contains(status) && Self.jobId(from: body) != nil
     if accepted {
-      removeAcceptedItem(accountId: meta.accountId, key: meta.key)
+      guard removeAcceptedItem(accountId: meta.accountId, key: meta.key) else { return }
       notifyAcceptedIfEnabled(accountId: meta.accountId, key: meta.key)
     } else {
       markFailed(accountId: meta.accountId, key: meta.key)
