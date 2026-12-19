@@ -1,0 +1,31 @@
+name: Isolated iOS acceptance callback QA
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/ios-candidate-callback-qa.yml'
+      - 'scripts/qa_ios_ack_callback.py'
+      - 'scripts/qa_ios_fixture.py'
+permissions:
+  contents: read
+jobs:
+  exact-candidate-callback:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'qa/final-ios-probe-1219'
+    runs-on: macos-26
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify exact checkout and isolated probe
+        env:
+          CANDIDATE: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          printf 'Candidate %s\n' "$CANDIDATE"
+          python3 scripts/qa_ios_fixture.py --self-test
+          python3 scripts/qa_ios_ack_callback.py mobile/modules/ttangkong-widget/ios/ShareUploadBackgroundSubscriber.swift "$RUNNER_TEMP/Ack.swift"
+          xcrun swift "$RUNNER_TEMP/Ack.swift"
+          printf '%s\n' 'Fixture contract and exact Swift completion decisions only; no iOS app or Instagram opened.' >> "$GITHUB_STEP_SUMMARY"
