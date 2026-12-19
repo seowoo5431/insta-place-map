@@ -63,7 +63,7 @@ import { watchRewardedForQuota } from './src/services/aiQuota';
 import { initializeAds, isAdsAvailable, showRewardedAd } from './src/services/adsNative';
 import { clearPendingAdFreePurchase, finalizeAdFreePurchase, initializeIap, reconcilePendingAdFreePurchase, restoreAdFreeReceipt, setAdFreeAccountTokenSource, setLateAdFreePurchaseHandler, warmAdFreeAccountToken } from './src/services/iap';
 import { parseCollectionDeepLink, parseFolderDeepLink, parseInviteDeepLink, parsePartyDeepLink, parsePlaceDeepLink, parseSharedPlaceDeepLink } from './src/utils/deepLink';
-import { rememberLinkedReceipts, linkedReceipts, forgetLinkedReceipt } from './src/services/linkedReceipts';
+import { receiptCleanupKey, rememberLinkedReceipts, linkedReceipts, forgetLinkedReceipt } from './src/services/linkedReceipts';
 import { peekPendingShares, removePendingShares, type PendingShare } from './src/services/shareQueue';
 import { canRetryReceipt, itemsWithFolder, itemsWithoutFolder, partitionUploadingShares, resolvePendingFolder, splitPendingShares } from './src/services/pendingShareQueue';
 import { clearPlaceCache } from './src/services/placeCache';
@@ -689,20 +689,30 @@ function Root() {
     // Folder prompts and old drains can outlive the authorizing session.
     if (auth.status !== 'signedIn' || api.getAccessToken() !== auth.session.access_token) return false;
     try {
+      const cleanupKey = receiptCleanupKey(api.baseUrl, item, auth.session.user.id);
+      const cleanupOnly = (await AsyncStorage.getItem(cleanupKey)) === '1';
       const latest = await peekPendingShares();
       if (api.getAccessToken() !== auth.session.access_token || !canRetryReceipt(item, latest)) return false;
-      const response = await api.startPlaceAnalysis({
-        url: item.url,
-        text: item.text || null,
-        idempotency_key: item.idempotency_key,
-        folder_id: folderId,
-        // iOS 공유는 서버가 접수할 때와 같은 규칙으로 **수동 저장**이다(7차 점검).
-        // 장소를 확실히 찾았어도 '저장'을 누르기 전에는 핀이 생기면 안 된다.
-        manual_save: true,
-      });
-      // 접수 성공(응답 job id)을 확인한 뒤에만, 그 계정·그 접수(receipt UUID)와 맞는 항목만 지운다(2026-12-19).
-      if (!response?.job?.id) return false;
+      if (!cleanupOnly) {
+        const response = await api.startPlaceAnalysis({
+          url: item.url,
+          text: item.text || null,
+          idempotency_key: item.idempotency_key,
+          folder_id: folderId,
+          // iOS 공유는 서버가 접수할 때와 같은 규칙으로 **수동 저장**이다(7차 점검).
+          // 장소를 확실히 찾았어도 '저장'을 누르기 전에는 핀이 생기면 안 된다.
+          manual_save: true,
+        });
+        // 접수 성공(응답 job id)을 확인한 뒤에만, 그 계정·그 접수(receipt UUID)와 맞는 항목만 지운다(2026-12-19).
+        if (!response?.job?.id) return false;
+      }
       const removed = await removePendingShares([{ idempotency_key: item.idempotency_key, account_id: item.account_id ?? null }]);
+      if (removed && cleanupOnly) {
+        await AsyncStorage.removeItem(cleanupKey).catch(() => {});
+      } else if (!removed && !cleanupOnly && canRetryReceipt(item, await peekPendingShares())) {
+        // 서버에서 접수한 항목은 다음 복귀 때 파일 정리만 다시 시도한다.
+        await AsyncStorage.setItem(cleanupKey, '1').catch(() => {});
+      }
       if (removed && item.account_id && item.account_id !== auth.session.user.id) {
         await forgetLinkedReceipt(AsyncStorage, api.baseUrl, item).catch(() => {});
       }
