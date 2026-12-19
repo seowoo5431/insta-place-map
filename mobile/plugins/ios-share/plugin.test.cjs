@@ -124,7 +124,8 @@ test('공유 시트는 서버 응답을 기다리지 않고 즉시 닫는다(202
   // 일반 URLSession.shared 가 아니라 확장 전용 식별자의 백그라운드 세션에 맡긴다.
   assert.ok(swift.includes('URLSessionConfiguration.background(withIdentifier: "\\(group).ios-share.upload")'));
   assert.match(swift, /config\.sharedContainerIdentifier = group/);
-  assert.match(swift, /config\.sessionSendsLaunchEvents = false/);
+  assert.match(swift, /config\.sessionSendsLaunchEvents = true/);
+  assert.match(swift, /ShareUploadSessionDelegate/);
   assert.match(swift, /uploadTask\(with: request, fromFile: file\)/);
   assert.match(swift, /task\.resume\(\)/);
   // 인증 토큰은 헤더에만 — 본문 파일·큐·작업 설명에 넣지 않는다.

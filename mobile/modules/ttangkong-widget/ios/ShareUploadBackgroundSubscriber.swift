@@ -115,14 +115,13 @@ public final class ShareUploadBackgroundSubscriber: ExpoAppDelegateSubscriber {
   private func finishEvents(_ identifier: String) {
     completionTimers[identifier]?.cancel()
     completionTimers.removeValue(forKey: identifier)
+    // 처리 뒤에는 항상 세션을 무효화하고 완료 핸들러를 호출한다 — 그래야 다음 공유 때 확장이
+    // `NSURLErrorBackgroundSessionInUseByAnotherProcess` 없이 같은 식별자 세션을 쓸 수 있다(니오 교차 확인 2번).
+    let current = session
+    session = nil
+    current?.finishTasksAndInvalidate()
     if let handler = completions.removeValue(forKey: identifier) {
       handler()
-    }
-    // 진행 중인 접수가 없으면 세션을 닫아 둔다 — 다음 접수는 시스템 완료 이벤트 때 다시 붙는다.
-    if !hasUploadingItem() {
-      let current = session
-      session = nil
-      current?.finishTasksAndInvalidate()
     }
   }
 

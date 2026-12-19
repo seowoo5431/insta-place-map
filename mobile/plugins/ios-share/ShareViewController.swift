@@ -154,8 +154,9 @@ final class ShareViewController: UIViewController {
     let config = URLSessionConfiguration.background(withIdentifier: "\(group).ios-share.upload")
     // App Group 컨테이너를 공유해야 확장이 끝난 뒤에도 시스템 데몬이 전송을 이어 간다.
     config.sharedContainerIdentifier = group
-    // 확장은 백그라운드에서 다시 깨워지지 않는다 — 완료 이벤트는 본 앱이 받는다.
-    config.sessionSendsLaunchEvents = false
+    // 본 앱이 백그라운드에서 완료 이벤트(`handleEventsForBackgroundURLSession`)로 깨어나
+    // 접수 배너를 바로 띄울 수 있게 `true`로 둔다(니오 교차 확인 1번).
+    config.sessionSendsLaunchEvents = true
     config.isDiscretionary = false
 
     var request = URLRequest(url: url, timeoutInterval: 10)
@@ -167,7 +168,13 @@ final class ShareViewController: UIViewController {
     if let existing = Self.uploadSession {
       session = existing
     } else {
-      let created = URLSession(configuration: config, delegate: nil, delegateQueue: nil)
+      let delegate = ShareUploadSessionDelegate { [weak self] failedKey in
+        self?.markUploadState(failedKey, state: "failed")
+      } onInvalidated: {
+        Self.uploadSession = nil
+      }
+      Self.uploadDelegate = delegate
+      let created = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
       Self.uploadSession = created
       session = created
     }
@@ -175,6 +182,34 @@ final class ShareViewController: UIViewController {
     task.taskDescription = Self.taskMeta(accountId: accountId, key: key)
     task.resume()
     return true
+  }
+
+  /// 백그라운드 세션 델리게이트.
+  /// 본 앱이 아직 세션을 붙잡고 있어 `NSURLErrorBackgroundSessionInUseByAnotherProcess` 등으로
+  /// 확장의 업로드가 즉시 실패하면, 큐 항목을 `failed`로 표시해 앱 재전송이 바로 이어받게 한다(니오 교차 확인 2번).
+  private static var uploadDelegate: ShareUploadSessionDelegate?
+
+  private final class ShareUploadSessionDelegate: NSObject, URLSessionTaskDelegate {
+    private let onTaskFailed: (String) -> Void
+    private let onInvalidated: () -> Void
+
+    init(onTaskFailed: @escaping (String) -> Void, onInvalidated: @escaping () -> Void) {
+      self.onTaskFailed = onTaskFailed
+      self.onInvalidated = onInvalidated
+    }
+
+    func urlSession(_ session: URLSession, didBecomeInvalidWithError error: Error?) {
+      onInvalidated()
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+      guard error != nil,
+            let description = task.taskDescription,
+            let data = description.data(using: .utf8),
+            let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+            let key = object["idempotency_key"] as? String, !key.isEmpty else { return }
+      onTaskFailed(key)
+    }
   }
 
   /// 완료 이벤트에서 큐 항목을 찾기 위한 작업 설명(계정 + receipt). 인증 토큰은 넣지 않는다.
