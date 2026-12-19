@@ -68,9 +68,9 @@ public final class TtangkongWidgetModule: Module {
   /// URL 만으로 지우지 않는다(다른 계정의 같은 링크가 함께 지워지던 널 검토 ①).
   /// 예전 호출(문자열 키)은 계정 없는 항목에만 쓴다.
   @JS
-  func removePendingShares(keysJson: String) {
+  func removePendingShares(keysJson: String) -> Bool {
     guard let data = keysJson.data(using: .utf8),
-          let raw = try? JSONSerialization.jsonObject(with: data) as? [Any], !raw.isEmpty else { return }
+          let raw = try? JSONSerialization.jsonObject(with: data) as? [Any], !raw.isEmpty else { return false }
     var targets: [(key: String, account: String?)] = []
     for entry in raw {
       if let text = entry as? String, !text.isEmpty {
@@ -80,16 +80,21 @@ public final class TtangkongWidgetModule: Module {
         targets.append((key, (account?.isEmpty ?? true) ? nil : account))
       }
     }
-    guard !targets.isEmpty, let directory = pendingDirectoryURL() else { return }
+    guard !targets.isEmpty, let directory = pendingDirectoryURL() else { return false }
     let manager = FileManager.default
+    var removed = 0
     for target in targets {
       guard !target.key.contains("/"), !target.key.contains("..") else { continue }
       let file = directory.appendingPathComponent("\(target.key).json")
       guard let item = readPendingItem(file),
             Self.pendingMatches(item, key: target.key, account: target.account) else { continue }
-      try? manager.removeItem(at: file)
+      do {
+        try manager.removeItem(at: file)
+        removed += 1
+      } catch { continue }
     }
     // 이관되지 않은 원본은 파일 전송 ACK로 삭제하지 않는다.
+    return removed == raw.count
   }
 
   /// 큐를 통째로 비운다(로그아웃).
