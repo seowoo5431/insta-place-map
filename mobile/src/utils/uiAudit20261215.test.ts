@@ -65,12 +65,12 @@ test('미리보기 카드가 떠 있으면 도구 버튼은 카드 윗변 위에
   assert.match(home, /const mapControlsInset = hasPreview\n\s*\? Math\.round\(previewHeight \|\| 130\) \+ spacing\.sm/);
   // 카드가 자리를 잡기 전(실측 0)에도 최소 130px 을 비워 카드 뒤로 숨지 않게 한다.
   assert.match(home, /previewHeight \|\| 130/);
-  // 알약(가로 정중앙)과 도구 버튼(오른쪽 끝)은 서로 겹치지 않게 각자 계산한다.
-  assert.match(home, /const areaPillBottomPx = areaPillBottom\(\{/);
+  // 2026-12-19: 지도 위 '이 지역 다시 찾기' 알약(areaPill)은 제거했고, 도구 버튼만 자기 자리를 지킨다.
+  assert.doesNotMatch(home, /areaPill/);
   assert.match(home, /controlsBottom=\{mapControlsInset\}/);
 });
 
-test('도구 버튼 조건이 바뀌어도 알약·카드·시트 계산은 한 곳에서만 한다', () => {
+test('도구 버튼 조건이 바뀌어도 카드·시트 계산은 한 곳에서만 한다', () => {
   const home = read('screens/HomeScreen.tsx');
   // 시트 상태 → 버튼 여백은 `mapControlsInset` 한 곳에서만 만든다(두 곳에서 어긋나면 버튼이
   // 시트 뒤로 숨거나 알약이 붕 뜬다).

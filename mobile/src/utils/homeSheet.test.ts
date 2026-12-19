@@ -2,10 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  AREA_PILL_GAP,
   SHEET_OPEN_PERCENT,
   SHEET_SWIPE_THRESHOLD,
-  areaPillBottom,
   collapseSheet,
   expandSheet,
   mapControlsBottom,
@@ -129,41 +127,6 @@ test('지도 도구 버튼: 카드가 떠 있으면 시트 상태와 상관없�
   assert.equal(mapControlsVisible({ hasPreview: false, previewExpanded: false, sheet: 'open' }), false);
   assert.equal(mapControlsVisible({ hasPreview: false, previewExpanded: false, sheet: 'peek' }), true);
   assert.equal(mapControlsVisible({ hasPreview: false, previewExpanded: false, sheet: 'min' }), true);
-});
-
-/**
- * '이 지역 다시 찾기' 알약(2026-12-15).
- * 실기기 `0.2.0 (1218)` 에서 미리보기 카드가 뜼을 때 알약이 시트 윗변에서 58px 위에 붕 떴다
- * (`previewHeight + 8` + `42` + `8`). 알약은 이제 상태와 상관없이 시트 윗변 + 12px 이다.
- */
-test('다시 찾기 알약: 늘 지금 시트(미리보기 카드) 윗변 + 12px 에 붙는다', () => {
-  assert.equal(AREA_PILL_GAP, 12);
-
-  // 미리보기 카드(실기기 1218 실측 189px) — 도구 버튼 42px 을 더하지 않는다.
-  assert.equal(areaPillBottom({ mode: 'min', hasPreview: true, previewHeight: 189, sheetHeight: 124 }), 201);
-  // 카드가 없으면 시트 실측 높이를 쓴다(min·peek).
-  assert.equal(areaPillBottom({ mode: 'min', hasPreview: false, sheetHeight: 124 }), 136);
-  assert.equal(areaPillBottom({ mode: 'peek', hasPreview: false, sheetHeight: 190 }), 202);
-  // 펼친 시트는 실측이 있으면 실측(62% + 아래 여백), 없으면 openSheetTop 을 쓴다.
-  assert.equal(areaPillBottom({ mode: 'open', hasPreview: false, sheetHeight: 536 }), 548);
-  assert.equal(areaPillBottom({ mode: 'open', hasPreview: false, openSheetTop: 528 }), 540);
-  // 미리보기 카드가 떠 있으면 시트 상태(min·peek·open)와 상관없이 카드 기준이다.
-  for (const mode of ['min', 'peek', 'open'] as const) {
-    assert.equal(areaPillBottom({ mode, hasPreview: true, previewHeight: 189, sheetHeight: 536, openSheetTop: 528 }), 201);
-  }
-});
-
-test('다시 찾기 알약: 실측이 아직 없거나 이상해도 화면 밖으로 나가지 않는다', () => {
-  // 측정 전(0)에는 예전과 같은 fallback(도구 여백)으로 돌아간다.
-  assert.equal(areaPillBottom({ mode: 'min', hasPreview: false, sheetHeight: 0 }), 124 + AREA_PILL_GAP);
-  assert.equal(areaPillBottom({ mode: 'peek', hasPreview: false }), 190 + AREA_PILL_GAP);
-  assert.equal(areaPillBottom({ mode: 'open', hasPreview: false }), AREA_PILL_GAP);
-  // NaN·음수도 0 으로 보아 여백만 남긴다.
-  assert.equal(areaPillBottom({ mode: 'min', hasPreview: true, previewHeight: Number.NaN }), AREA_PILL_GAP);
-  assert.equal(areaPillBottom({ mode: 'min', hasPreview: false, sheetHeight: -40 }), 124 + AREA_PILL_GAP);
-  // 옛 식(도구 버튼 42px 이중 가산)보다 항상 42px 이상 낮다 — 알약이 떠 보이지 않는다.
-  const card = 189;
-  assert.ok(areaPillBottom({ mode: 'min', hasPreview: true, previewHeight: card }) <= card + AREA_PILL_GAP);
 });
 
 test('searchSheetHeight: 키보드가 뜨면 그만큼 시트를 올려 결과를 가리지 않는다', () => {
