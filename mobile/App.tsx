@@ -65,7 +65,7 @@ import { clearPendingAdFreePurchase, finalizeAdFreePurchase, initializeIap, reco
 import { parseCollectionDeepLink, parseFolderDeepLink, parseInviteDeepLink, parsePartyDeepLink, parsePlaceDeepLink, parseSharedPlaceDeepLink } from './src/utils/deepLink';
 import { rememberLinkedReceipts, linkedReceipts, forgetLinkedReceipt } from './src/services/linkedReceipts';
 import { peekPendingShares, removePendingShares, type PendingShare } from './src/services/shareQueue';
-import { itemsWithFolder, itemsWithoutFolder, partitionUploadingShares, resolvePendingFolder, splitPendingShares } from './src/services/pendingShareQueue';
+import { canRetryReceipt, itemsWithFolder, itemsWithoutFolder, partitionUploadingShares, resolvePendingFolder, splitPendingShares } from './src/services/pendingShareQueue';
 import { clearPlaceCache } from './src/services/placeCache';
 import { parseSharedIntent } from './src/utils/shareInput';
 import { confirmAction } from './src/utils/confirmAction';
@@ -689,6 +689,8 @@ function Root() {
     // Folder prompts and old drains can outlive the authorizing session.
     if (auth.status !== 'signedIn' || api.getAccessToken() !== auth.session.access_token) return false;
     try {
+      const latest = await peekPendingShares();
+      if (api.getAccessToken() !== auth.session.access_token || !canRetryReceipt(item, latest)) return false;
       const response = await api.startPlaceAnalysis({
         url: item.url,
         text: item.text || null,

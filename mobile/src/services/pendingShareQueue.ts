@@ -46,6 +46,15 @@ export function partitionUploadingShares<T extends PendingShareLike>(
   return { ready, inFlight };
 }
 
+/** 큐를 읽고 폴더 확인 등을 기다리는 동안 네이티브가 접수를 완료할 수 있다. */
+export function canRetryReceipt(item: PendingShareLike, latest: readonly PendingShareLike[]): boolean {
+  return !!item.idempotency_key && latest.some(row =>
+    row.idempotency_key === item.idempotency_key &&
+    (row.account_id ?? null) === (item.account_id ?? null) &&
+    row.url === item.url && !isShareUploadInFlight(row)
+  );
+}
+
 export interface PendingShareGroups<T extends PendingShareLike> {
   mine: T[];
   others: T[];

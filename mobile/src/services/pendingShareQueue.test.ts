@@ -2,7 +2,18 @@ import { rememberLinkedReceipts, linkedReceipts, forgetLinkedReceipt } from './l
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { isShareUploadInFlight, itemsWithFolder, itemsWithoutFolder, partitionUploadingShares, promoteGuestShares, resolvePendingFolder, splitPendingShares, type PendingShareLike } from './pendingShareQueue';
+import { canRetryReceipt, isShareUploadInFlight, itemsWithFolder, itemsWithoutFolder, partitionUploadingShares, promoteGuestShares, resolvePendingFolder, splitPendingShares, type PendingShareLike } from './pendingShareQueue';
+
+test('재전송 직전에 완료·재공유·소유자 변경·전송 재개를 구분한다', () => {
+  const old = item({ account_id: 'A', upload_state: 'failed' });
+  assert.equal(canRetryReceipt(old, []), false);
+  assert.equal(canRetryReceipt(old, [{ ...old, idempotency_key: 'new' }]), false);
+  assert.equal(canRetryReceipt(old, [{ ...old, account_id: 'B' }]), false);
+  assert.equal(canRetryReceipt(old, [{ ...old, upload_state: 'uploading' }]), false);
+  assert.equal(canRetryReceipt(old, [{ ...old, url: 'https://example.invalid/' }]), false);
+  assert.equal(canRetryReceipt(old, [old]), true);
+  assert.equal(canRetryReceipt(item({}), [item({ account_id: null })]), true);
+});
 
 function item(overrides: Partial<PendingShareLike>): PendingShareLike {
   return {
