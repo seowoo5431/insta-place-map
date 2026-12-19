@@ -183,7 +183,7 @@ jobs:
           set -euo pipefail
           work="$RUNNER_TEMP/ios-share-probe"
           cd "$work"
-          cp "$GITHUB_WORKSPACE/scripts/qa_ios_fixture.py" .
+          cp "$GITHUB_WORKSPACE/scripts/qa_ios_fixture.py" fixture.py
           python3 fixture.py > fixture.log 2>&1 &
           pid=$!
           cleanup() {
@@ -198,7 +198,7 @@ jobs:
             if curl -fsS http://127.0.0.1:8767/health >/dev/null 2>&1; then break; fi
             sleep 1
           done
-          curl -fsS http://127.0.0.1:8767/health >/dev/null
+          curl -fsS http://127.0.0.1:8767/health >/dev/null || { cat fixture.log; exit 1; }
           # Do not grant the app any permissions; the UI test explicitly declines a location prompt if shown.
           ui=(xcodebuild -project LinkConsent.xcodeproj -scheme LinkConsent -destination "id=$SIM_UDID" -derivedDataPath "$work/ui-build" -parallel-testing-enabled NO)
           "${ui[@]}" build-for-testing > test-build.log 2>&1 || { tail -n 110 test-build.log; exit 1; }
