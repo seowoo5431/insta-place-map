@@ -47,6 +47,10 @@ export function parseAnalysisReviewLink(url: string | null | undefined): string 
   if (!match?.[1]) return null;
   try { const id = decodeURIComponent(match[1]); return /^[a-zA-Z0-9_-]{1,128}$/.test(id) ? id : null; } catch { return null; }
 }
+/** 서버가 중복(이미 담은 장소·이미 담은 링크) 안내에 붙인 `?check=1` 딥링크인지. */
+export function parseAnalysisReviewCheck(url: string | null | undefined): boolean {
+  return parseAnalysisReviewLink(url) !== null && /[?&]check=1(?:&|#|$)/i.test((url ?? '').trim());
+}
 
 function readableError(error: unknown): string {
   if (error instanceof ApiError && [404, 405, 501, 503].includes(error.status ?? 0)) {

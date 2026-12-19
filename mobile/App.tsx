@@ -688,9 +688,9 @@ function Root() {
         text: item.text || null,
         idempotency_key: item.idempotency_key,
         folder_id: folderId,
-        // iOS 공유는 서버가 접수할 때와 같은 규칙으로 **수동 저장**이다(7차 점검).
-        // 장소를 확실히 찾았어도 '저장'을 누르기 전에는 핀이 생기면 안 된다.
-        manual_save: true,
+        // iOS 공유는 확실한 장소를 서버가 공유 직후 바로 저장한다(2026-12-19).
+        // 대기 큐 재전송도 같은 규칙을 타도록 ios_share 로 표시한다.
+        source: 'ios_share',
       });
       await removePendingShares([item.idempotency_key]);
       return true;
