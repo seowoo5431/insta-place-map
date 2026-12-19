@@ -2834,7 +2834,16 @@ def create_ios_share(payload: PlaceAnalysisJobCreate, credentials: Annotated[HTT
     )
     if push_token := claims.get("push"):
         # 이미 저장된 링크를 다시 공유한 것이면 알림도 '저장 완료'가 아닌 확인 안내로 보낸다.
-        analysis_push.enqueue(job["id"], key, push_token, duplicate=bool(duplicate and job.get("saved_place_id")))
+        # 앱이 같은 공유를 먼저 재전송해 새 핀을 만들었으면 지연 도착한 확장도 같은 접수다.
+        # 별도 공유(새 접수번호), 기존 장소와 수동 저장은 확인 화면을 유지한다.
+        same_delivery = (
+            job.get("idempotency_key") in {payload.idempotency_key, key, f"iosshare_{payload.idempotency_key}"}
+            and (job.get("result") or {}).get("auto_save") == "created"
+        )
+        analysis_push.enqueue(
+            job["id"], key, push_token,
+            duplicate=bool(duplicate and job.get("saved_place_id") and not same_delivery),
+        )
         # 유휴 워커는 몇 초 쉬었다 깨므로, 푸시 알림 예약이 들어오면 바로 깨워 보낸다.
         place_analysis_jobs.wake_worker()
     return JSONResponse({"job_id": job["id"]}, status_code=200 if duplicate else 202)
