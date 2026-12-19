@@ -88,7 +88,7 @@ final class ShareViewController: UIViewController {
     let owner = access.flatMap { Self.owner(of: $0) }
     let hasAuth = access != nil && owner != nil && !(access?.credential.isEmpty ?? true)
     let payload = SharedContent(
-      url: found.url, text: found.text, idempotency_key: found.idempotency_key, folder_id: nil
+      url: found.url, text: found.text, idempotency_key: found.idempotency_key, folder_id: found.folder_id
     )
     // 계정+receipt UUID 로 먼저 보관하고 다시 읽어 저장 성공을 확인한다.
     // 저장 실패·용량 초과는 조용히 닫지 않는다 — 시트에 실패 안내를 띄우고 시트를 유지한다(성공 경로만 즉시 종료).
@@ -108,7 +108,7 @@ final class ShareViewController: UIViewController {
       close()
       return
     }
-    let upload = SharedContent(url: payload.url, text: payload.text, idempotency_key: key, folder_id: nil)
+    let upload = SharedContent(url: payload.url, text: payload.text, idempotency_key: key, folder_id: payload.folder_id)
     if scheduleBackgroundUpload(payload: upload, url: url, token: access.credential, accountId: owner, key: key) {
       // 접수 확인(200/202 + job_id)은 본 앱이 받는다. 확인 전에는 성공 알림을 띄우지 않고 바로 닫는다.
       close()
@@ -267,7 +267,7 @@ final class ShareViewController: UIViewController {
 
   /// 공유를 App Group 에 보관한다(접수별 독립 파일 — 확장과 본 앱이 동시에 써도 덮어쓰지 않는다).
   ///
-  /// - 같은 링크를 같은 계정으로 다시 공유하면 그 접수(receipt) 항목을 재사용한다(같은 핀 1개).
+  /// - 링크가 같아도 새 공유에는 새 접수번호를 쓴다. 재시도만 기존 번호를 유지한다.
   /// - 빈자리가 없으면 오래된 항목을 버리지 않고 `nil`(저장 실패)을 돌려준다.
   /// - 저장 뒤 파일을 다시 읽어 같은 receipt·url·account 로 남았는지 확인한 때만 성공이다.
   private func queue(_ content: SharedContent, accountId: String?, state: String) -> String? {
@@ -278,22 +278,10 @@ final class ShareViewController: UIViewController {
     } catch {
       return nil
     }
-    let files = (try? manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
-    var items: [PendingItem] = []
-    for file in files where file.pathExtension.lowercased() == "json" {
-      if let data = try? Data(contentsOf: file), let item = try? JSONDecoder().decode(PendingItem.self, from: data) {
-        items.append(item)
-      }
-    }
-    let now = Date().timeIntervalSince1970
-    if let existing = items.first(where: { $0.url == content.url && ($0.account_id ?? "") == (accountId ?? "") }) {
-      var item = existing
-      item.text = content.text
-      item.updated_at = now
-      item.upload_state = state
-      return writeItem(item, directory: directory) ? item.idempotency_key : nil
-    }
+    guard let files = try? manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else { return nil }
+    let items = files.filter { $0.pathExtension.lowercased() == "json" }
     guard items.count < maxPendingShares else { return nil }
+    let now = Date().timeIntervalSince1970
     let item = PendingItem(
       url: content.url, text: content.text, idempotency_key: content.idempotency_key,
       account_id: accountId, collection_id: content.folder_id, created_at: now, updated_at: now,
