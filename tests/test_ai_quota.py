@@ -43,6 +43,7 @@ def openai(monkeypatch):
     """OpenAI를 부르지 않고 호출 횟수만 센다(모의 응답)."""
     calls: list[str] = []
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setattr(ai_extractor, "_third_party_analysis_enabled", lambda: True)
 
     def fake_fields(text, *, name=None, region=None, category=None, candidates=None, timeout=0, tag_vocab=None):
         calls.append(text or "")
@@ -420,3 +421,4 @@ def test_play_store_is_not_connected_without_service_account(monkeypatch):
     monkeypatch.delenv("PINMAP_GOOGLE_PLAY_SERVICE_ACCOUNT_JSON", raising=False)
     assert play_store.configured() is False
     assert play_store.install() is False
+
