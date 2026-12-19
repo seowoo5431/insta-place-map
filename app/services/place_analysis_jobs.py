@@ -146,19 +146,23 @@ def _row(row: Any) -> dict[str, Any]:
     item.pop("input_key", None)
     item.pop("owner_id", None)
     item.pop("manual_save", None)
+    item.pop("ios_share", None)
     return item
 
 
-def _reuse(conn: Any, row: Any, manual_save: bool, folder_id: str | None = None) -> tuple[dict[str, Any], bool]:
+def _reuse(conn: Any, row: Any, manual_save: bool, folder_id: str | None = None, ios_share: bool = False) -> tuple[dict[str, Any], bool]:
     """이미 접수한 링크는 다시 쓰되, 이번에 고른 폴더가 있으면 그 폴더를 기억한다.
 
     이미 분석이 끝난 작업이면 다시 돌리지 않으므로, 그때는 저장된 장소를 고른 폴더에
     직접 담아 준다(폴더 선택이 조용히 무시되던 5차 점검 F9).
+    iOS 공유로 다시 접수된 링크는 `ios_share`를 켜 두어, 아직 대기 중인 작업이 엄격한
+    자동 저장 게이트를 타게 한다(이미 끝난 작업은 다시 돌리지 않는다).
     """
-    if (manual_save and not row["manual_save"]) or folder_id:
+    promote_share = ios_share and not row["ios_share"]
+    if (manual_save and not row["manual_save"]) or promote_share or folder_id:
         row = conn.execute(
-            "UPDATE place_analysis_jobs SET manual_save=?, folder_id=COALESCE(?, folder_id) WHERE id=? RETURNING *",
-            (int(bool(manual_save or row["manual_save"])), folder_id, row["id"]),
+            "UPDATE place_analysis_jobs SET manual_save=?, ios_share=?, folder_id=COALESCE(?, folder_id) WHERE id=? RETURNING *",
+            (int(bool(manual_save or row["manual_save"])), int(bool(ios_share or row["ios_share"])), folder_id, row["id"]),
         ).fetchone()
         # 폴더 추가는 다른 연결을 쓰므로, 이 연결의 쓰기 트랜잭션을 먼저 끝낸다.
         conn.commit()
@@ -175,7 +179,7 @@ def _reuse(conn: Any, row: Any, manual_save: bool, folder_id: str | None = None)
 
 def create(
     owner_id: str | None, url: str | None, text: str | None, idempotency_key: str, *,
-    manual_save: bool = False, folder_id: str | None = None,
+    manual_save: bool = False, folder_id: str | None = None, ios_share: bool = False,
 ) -> tuple[dict[str, Any], bool]:
     url, text = normalize_url(url), normalize_text(text)
     scope, input_key, now = _scope(owner_id), _key(url, text), _now()
@@ -191,22 +195,22 @@ def create(
             (scope, input_key, raw_key, idempotency_key, input_key, raw_key),
         ).fetchone()
         if existing:
-            return _reuse(conn, existing, manual_save, folder_id)
+            return _reuse(conn, existing, manual_save, folder_id, ios_share)
         job_id = f"paj_{uuid.uuid4().hex}"
         row = None
         try:
             # 넣은 행을 그대로 돌려받아, 응답에 쓸 값을 다시 조회하지 않는다(왕복 1회 절약).
             row = conn.execute("""INSERT INTO place_analysis_jobs
-                (id, owner_id, owner_scope, input_key, idempotency_key, url, text, manual_save, folder_id, status, attempts, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', 0, ?, ?) RETURNING *""",
-                (job_id, owner_id, scope, input_key, idempotency_key, url, text, int(manual_save), folder_id, now, now),
+                (id, owner_id, owner_scope, input_key, idempotency_key, url, text, manual_save, folder_id, ios_share, status, attempts, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', 0, ?, ?) RETURNING *""",
+                (job_id, owner_id, scope, input_key, idempotency_key, url, text, int(manual_save), folder_id, int(ios_share), now, now),
             ).fetchone()
             conn.commit()
         except Exception:
             conn.rollback()
             row = conn.execute("SELECT * FROM place_analysis_jobs WHERE owner_scope = ? AND (input_key = ? OR idempotency_key = ?)", (scope, input_key, idempotency_key)).fetchone()
             if row:
-                return _reuse(conn, row, manual_save)
+                return _reuse(conn, row, manual_save, ios_share=ios_share)
             raise
     _WAKE.set()
     return _row(row), False
@@ -245,12 +249,13 @@ def retry(job_id: str, owner_id: str | None, text: str | None = None) -> dict[st
     input_key = _key(job["url"], new_text)
     scope = _scope(owner_id)
     with db.get_conn() as conn:
-        source = conn.execute("SELECT manual_save FROM place_analysis_jobs WHERE id=? AND owner_scope=?", (job_id, scope)).fetchone()
+        source = conn.execute("SELECT manual_save, ios_share FROM place_analysis_jobs WHERE id=? AND owner_scope=?", (job_id, scope)).fetchone()
         manual_save = bool(source and source["manual_save"])
+        ios_share = bool(source and source["ios_share"])
         duplicate_query = "SELECT * FROM place_analysis_jobs WHERE owner_scope=? AND input_key=? AND id<>?"
         duplicate = conn.execute(duplicate_query, (scope, input_key, job_id)).fetchone()
         if duplicate:
-            return _reuse(conn, duplicate, manual_save)[0]
+            return _reuse(conn, duplicate, manual_save, ios_share=ios_share)[0]
         try:
             conn.execute("""UPDATE place_analysis_jobs SET text=?, input_key=?, status='queued', attempts=0, result_json=NULL,
                 error_code=NULL, error_message=NULL, updated_at=? WHERE id=? AND owner_scope=?
@@ -260,7 +265,7 @@ def retry(job_id: str, owner_id: str | None, text: str | None = None) -> dict[st
             conn.rollback()
             duplicate = conn.execute(duplicate_query, (scope, input_key, job_id)).fetchone()
             if duplicate:
-                return _reuse(conn, duplicate, manual_save)[0]
+                return _reuse(conn, duplicate, manual_save, ios_share=ios_share)[0]
             raise
         conn.commit()
     _WAKE.set()
@@ -281,7 +286,8 @@ def _strict_auto_save_place(result: dict[str, Any], row: Any) -> dict[str, Any] 
 
     게이트(모두 만족해야 한다):
     - 내 계정 작업 + 링크 공유, 상호명이 있다
-    - 이름·주소·좌표 확인 필요가 없다(menus 확인 필요는 무시 — 메뉴를 못 읽은 것은 저장을 막지 않는다)
+    - 지도에서 확정된 장소 신호(`auto_save_match`)가 있다
+    - 이름·주소·좌표·지역 확인 필요가 없다(menus 확인 필요는 무시 — 메뉴를 못 읽은 것은 저장을 막지 않는다)
     - 좌표가 `exact`이고 지도에서 확인된 장소(provider_place_id)다
     - 다중 장소·비장소 게시물 신호가 없고, 지역 라벨 충돌로 숨긴 상태가 아니다
     - 검색 후보(여러 곳)·추가 정보 필요(seek_text)·다른 주소 후보(address_candidate)가 없다
@@ -293,6 +299,8 @@ def _strict_auto_save_place(result: dict[str, Any], row: Any) -> dict[str, Any] 
     signals = result.get("signals") or {}
     review = set(result.get("needs_review") or []) - {"menus"}
     if not (row["owner_id"] and row["url"] and draft.get("name")):
+        return None
+    if not signals.get("auto_save_match"):
         return None
     if review:
         return None
@@ -431,14 +439,18 @@ def _process_claimed_job(job_id: str, row: Any) -> bool:
         )):
             result["seek_text"] = True
         automatic = _automatic_place(result, row)
-        # 12차 C S3: 플래그가 켜졌으면 엄격한 자동 저장 게이트를 대신 쓴다(manual_save 무시).
-        strict_auto = auto_save_enabled()
-        if strict_auto:
-            automatic = _strict_auto_save_place(result, row)
+        # iOS 공유 작업은 확실할 때만 사람 손 없이 저장한다(엄격한 게이트).
+        # `PINMAP_AUTO_SAVE_ENABLED`가 켜지면 모든 작업이 이 엄격한 게이트를 쓴다.
+        strict_default = auto_save_enabled()
         with db.get_conn() as conn:
-            completed = conn.execute("UPDATE place_analysis_jobs SET status='succeeded', error_code=NULL, error_message=NULL, updated_at=? WHERE id=? AND status='running' RETURNING saved_place_id, manual_save", (_now(), job_id)).fetchone()
+            completed = conn.execute("UPDATE place_analysis_jobs SET status='succeeded', error_code=NULL, error_message=NULL, updated_at=? WHERE id=? AND status='running' RETURNING saved_place_id, manual_save, ios_share, folder_id", (_now(), job_id)).fetchone()
             if completed is None:
                 return True
+            # 분석 도중 같은 링크가 공유되면 저장 기준과 폴더가 바뀔 수 있다.
+            strict_auto = strict_default or bool(completed["ios_share"])
+            if strict_auto:
+                automatic = _strict_auto_save_place(result, row)
+            folder_id = completed["folder_id"]
             saved_id = completed["saved_place_id"]
             if automatic and not saved_id and (strict_auto or not completed["manual_save"]):
                 place, result["auto_save"] = db.save_automatic_place(conn, automatic)
@@ -446,9 +458,9 @@ def _process_claimed_job(job_id: str, row: Any) -> bool:
                 result["saved"] = {key: value for key, value in place.items() if key != "owner_id"}
             conn.execute("UPDATE place_analysis_jobs SET result_json=?, saved_place_id=? WHERE id=?", (json.dumps(result, ensure_ascii=False), saved_id, job_id))
         # 자동 저장도 공유 시트에서 고른 폴더에 담는다(권한이 없으면 조용히 건너뛴다).
-        if saved_id and row["folder_id"]:
+        if saved_id and folder_id:
             try:
-                db.collection_add_places(row["folder_id"], [saved_id], row["owner_id"])
+                db.collection_add_places(folder_id, [saved_id], row["owner_id"])
             except Exception:
                 pass
         # 사진·메뉴·영업시간 선반입(2026-12-13): 저장까지 끝난 곳, 또는 저장 전이라도 어느

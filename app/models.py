@@ -197,6 +197,8 @@ class PlaceAnalysisJobCreate(BaseModel):
     manual_save: bool = False
     # 공유 시트에서 바로 고른 폴더(선택). 앱이 결과를 저장할 때 이 폴더에 담는다.
     folder_id: str | None = Field(default=None, max_length=40)
+    # iOS 공유 확장(또는 그 대기 큐 재전송)에서 온 링크. 확실한 장소는 서버가 바로 저장한다.
+    source: Literal["ios_share"] | None = None
 
     @field_validator("idempotency_key")
     @classmethod
