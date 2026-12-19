@@ -1,6 +1,7 @@
 {
   "platforms": ["apple"],
   "apple": {
-    "modules": ["TtangkongWidgetModule", "TtangkongLiveActivityModule"]
+    "modules": ["TtangkongWidgetModule", "TtangkongLiveActivityModule"],
+    "appDelegateSubscribers": ["ShareUploadBackgroundSubscriber"]
   }
 }
