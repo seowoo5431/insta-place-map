@@ -2,3 +2,5 @@ Isolated account UI verification of 64619d5212d9bdd88b8e410e26c10a2de933bda3.
 Synthetic accounts and loopback only.
 Retry with the corrected synthetic server startup filename.
 Re-run using the actual account tab, with no dependency on an empty map filter.
+
+Use the verified visible profile-tab position if the simulator does not expose its label.
