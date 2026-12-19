@@ -11,7 +11,7 @@ export function compare38(before,after){
     const n=i+1,a=before[i],b=after[i];
     for(const r of [a,b]){
       if(r?.n!==n||r.ai!==false||!booleanFields.every(k=>typeof r[k]==='boolean')||
-        !/^[a-f0-9]{64}$/.test(r.inputHash)||!Number.isInteger(r.length)||r.length<0||
+        typeof r.inputHash!=='string'||!/^[a-f0-9]{64}$/.test(r.inputHash)||!Number.isInteger(r.length)||r.length<0||
         !Array.isArray(r.addressMatch)||!Array.isArray(r.needs_review))
         throw Error('invalid offline evidence at '+n);
     }
@@ -21,6 +21,9 @@ export function compare38(before,after){
     if(n<=28 && a.addressFilled && !b.addressFilled)newlyBlank.push(n);
     if(n<=28 && a.addressMatch.includes(0) && (!b.addressFilled||!b.addressMatch.includes(0)))
       lost.push(n);
+    // The fixed offline set has five non-place controls. A false draft is
+    // unsafe even when it never reached the save endpoint.
+    if(n>=31&&n<=35&&(b.addressFilled||b.hasCoords||b.hasKey||b.auto))unsafe.push(n);
     if(n<36)continue;
     if(!b.addressFilled&&b.draftStreet?.length)throw Error('inconsistent address at '+n);
     const {crossed}=auditPairs(6,{draftNames:b.draftMatch,draftAddresses:b.draftStreet,
@@ -28,7 +31,7 @@ export function compare38(before,after){
     if(!b.multiple_places)warnings.push(n);
     if(crossed===true)mixed.push(n);
     if(crossed===null&&b.addressFilled)unresolved.push(n);
-    if(b.auto||(!b.addressFilled&&(b.hasCoords||b.hasKey||!b.needs_review.includes('address'))))
+    if(b.auto||b.hasCoords||b.hasKey||(!b.addressFilled&&!b.needs_review.includes('address')))
       unsafe.push(n);
   }
   return {lost,newlyBlank,mixed,unresolved,warnings,unsafe,unread};
