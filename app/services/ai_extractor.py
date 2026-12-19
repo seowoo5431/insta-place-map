@@ -208,6 +208,8 @@ def _post_chat(
     body: dict[str, Any] = {
         "model": model,
         "messages": messages,
+        # 프로젝트 기본값과 관계없이 완료 결과를 따로 저장하지 않는다. 남용 모니터링은 별도다.
+        "store": False,
         "response_format": {"type": "json_object"},
         # `max_tokens`는 폐기된 이름이다. 새 모델은 `max_completion_tokens`를 쓴다.
         "max_completion_tokens": 500,
