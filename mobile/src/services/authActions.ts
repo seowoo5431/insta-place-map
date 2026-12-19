@@ -112,9 +112,11 @@ export async function signOut(api: ApiClient, storage: AuthStorage): Promise<voi
  * 서버 호출이 실패하면 예외를 그대로 올려 화면이 안내하고, 저장본은 그대로 둔다.
  */
 export async function deleteAccount(api: ApiClient, storage: AuthStorage): Promise<DeleteAccountResponse> {
+  const token = api.getAccessToken();
   const result = await api.deleteAccount();
-  api.setAccessToken(null);
-  await storage.clear();
+  if (token && api.getAccessToken() === token && await storage.clear(token) !== false && api.getAccessToken() === token) {
+    api.setAccessToken(null);
+  }
   return result;
 }
 

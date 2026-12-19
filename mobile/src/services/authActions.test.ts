@@ -49,7 +49,7 @@ function loginBody() {
   return { access_token: 'jwt.token.value', token_type: 'Bearer', expires_in: 604800, user: USER };
 }
 
-function setup(handler: (url: string, init: RequestInitLike) => HttpResponseLike = () => jsonResponse(loginBody())) {
+function setup(handler: (url: string, init: RequestInitLike) => HttpResponseLike | Promise<HttpResponseLike> = () => jsonResponse(loginBody())) {
   const calls: { url: string; init: RequestInitLike }[] = [];
   const fetchImpl: FetchLike = async (url, init) => {
     calls.push({ url, init });
@@ -495,3 +495,24 @@ test('계정 삭제 문구: Apple 연결 해제 여부를 알려 준다', () => 
   assert.match(deletionMessage({ deleted: true, user_id: 'u', places_deleted: 0, collections_deleted: 0, users_deleted: 1, apple_revoked: true }), /Apple 로그인 연결 해제/);
   assert.match(deletionMessage({ deleted: true, user_id: 'u', places_deleted: 0, collections_deleted: 0, users_deleted: 1, apple_revoke_skipped: true }), /건너뛰었어요/);
 });
+
+for (const replacementApiReady of [true, false]) {
+  test(`late delete leaves the replacement session intact (API already updated: ${replacementApiReady})`, async () => {
+    let finish!: (result: HttpResponseLike) => void;
+    const delayed = new Promise<HttpResponseLike>((resolve) => { finish = resolve; });
+    const { api, storage } = setup((_url, init) => init.method === 'DELETE' ? delayed : jsonResponse(loginBody()));
+    await signInWithGuest(api, storage);
+    const deleting = deleteAccount(api, storage);
+    const replacement = {
+      ...loginBody(),
+      access_token: 'jwt.account-b.value',
+      user: { ...USER, id: 'u_2' },
+    };
+    const saving = storage.save(replacement);
+    if (replacementApiReady) api.setAccessToken(replacement.access_token);
+    finish(jsonResponse({ deleted: true, user_id: USER.id, places_deleted: 0, collections_deleted: 0, users_deleted: 1 }));
+    await Promise.all([deleting, saving]);
+    assert.equal((await storage.load())?.access_token, replacement.access_token);
+    assert.equal(api.getAccessToken(), replacementApiReady ? replacement.access_token : loginBody().access_token);
+  });
+}

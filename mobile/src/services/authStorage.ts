@@ -70,7 +70,7 @@ export interface AuthStorage {
   /** 로그인 응답을 정규화해 저장하고, 저장한 세션을 돌려준다. */
   save(session: AuthResponse | StoredSession): Promise<StoredSession>;
   /** 로그아웃·계정 삭제 때 토큰과 사용자 정보를 함께 지운다. */
-  clear(): Promise<void>;
+  clear(expectedAccessToken?: string): Promise<boolean | void>;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -210,7 +210,20 @@ export function createAuthStorage(options: CreateAuthStorageOptions = {}): AuthS
       await secureStore().setItemAsync(key, JSON.stringify(stored));
       return stored;
     }),
-    clear: () => ordered(clearNow),
+    clear: (expectedAccessToken) => ordered(async () => {
+      if (expectedAccessToken !== undefined) {
+        let raw: string | null;
+        try {
+          raw = await secureStore().getItemAsync(key);
+        } catch {
+          return false;
+        }
+        // A late response must not clear a newer session already saved in this queue.
+        if (raw !== null && parseStoredSession(raw)?.access_token !== expectedAccessToken) return false;
+      }
+      await clearNow();
+      return true;
+    }),
   };
 }
 

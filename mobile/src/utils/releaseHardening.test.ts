@@ -124,6 +124,5 @@ test('계정 삭제·로그아웃 뒤 처음 요청한 계정의 장소 캐시�
   assert.match(handlers, /clearPlaceCache\(AsyncStorage, api\.baseUrl, owner\)/);
   assert.doesNotMatch(handlers, /const owner = auth\.status/);
   assert.match(handlers, /const owner = sessionOwner;\s+await signOut\(api, storage\);\s+resetToAnonymous\(null, owner\)/);
-  assert.match(handlers, /const owner = sessionOwner;\s+try \{\s+const result = await deleteAccount\(api, storage\);\s+resetToAnonymous\(deletionMessage\(result\), owner\)/);
+  assert.match(handlers, /const owner = sessionOwner;\s+try \{\s+const result = await deleteAccount\(api, storage\);\s+if \(api\.getAccessToken\(\) === null\) resetToAnonymous\(deletionMessage\(result\), owner\)/);
 });
-

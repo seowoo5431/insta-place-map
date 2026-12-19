@@ -657,7 +657,8 @@ function Root() {
     const owner = sessionOwner;
     try {
       const result = await deleteAccount(api, storage);
-      resetToAnonymous(deletionMessage(result), owner);
+      if (api.getAccessToken() === null) resetToAnonymous(deletionMessage(result), owner);
+      else if (owner) void clearPlaceCache(AsyncStorage, api.baseUrl, owner);
       return null;
     } catch (error) {
       return toUserMessage(error);
@@ -1961,5 +1962,4 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   addTabLabel: { ...typography.micro, color: colors.ink, fontWeight: '700' },
 });
-
 
