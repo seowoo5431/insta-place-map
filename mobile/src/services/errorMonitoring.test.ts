@@ -6,6 +6,7 @@ import {
   buildErrorEvent,
   describeThrown,
   envelopeUrl,
+  initErrorMonitoring,
   isErrorMonitoringEnabled,
   parseSentryDsn,
   parseStackFrames,
@@ -165,14 +166,19 @@ test('보내기 실패는 조용히 버린다(앱을 막지 않는다)', () => {
   resetErrorMonitoringForTest();
 });
 
-test('EXPO_PUBLIC_SENTRY_DSN 이 비어 있으면 켜지지 않는다', () => {
+test('빌드 환경에 DSN 이 남아 있어도 SDK 없이 기본 경로는 전송하지 않는다', () => {
   const previous = process.env.EXPO_PUBLIC_SENTRY_DSN;
-  process.env.EXPO_PUBLIC_SENTRY_DSN = '';
+  process.env.EXPO_PUBLIC_SENTRY_DSN = DSN;
   try {
     assert.equal(sentryDsn(), null);
     assert.equal(isErrorMonitoringEnabled(), false);
+    assert.equal(initErrorMonitoring(), false);
+    const { calls, fetchImpl } = recorder();
+    assert.equal(reportError(new Error('release fixture'), { kind: 'global' }, { fetchImpl }), false);
+    assert.equal(calls.length, 0);
   } finally {
     if (previous === undefined) delete process.env.EXPO_PUBLIC_SENTRY_DSN;
     else process.env.EXPO_PUBLIC_SENTRY_DSN = previous;
   }
 });
+

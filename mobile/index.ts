@@ -8,8 +8,9 @@ import { initErrorMonitoring } from './src/services/errorMonitoring';
 // 앱을 죽이지 않고 진단 화면(흰 배경·오류 전문·복사 버튼)으로 남기기 위해서다.
 installGlobalErrorHandler();
 
-// 오류 감지기(Sentry)는 `EXPO_PUBLIC_SENTRY_DSN` 이 있을 때만 켜진다. 없으면 아무 것도 하지 않는다.
+// 원격 오류 감시(Sentry)는 첫 출시에서 비활성화하고 기기 내 진단만 유지한다.
 // (SYNTHETIC_DSN_CHECK: 여기서는 네트워크를 쓰지 않고 설정만 읽는다.)
 initErrorMonitoring();
 
 registerRootComponent(App);
+

@@ -1,11 +1,11 @@
 /**
- * 유저 행동 분석(PostHog) — 열쇠가 있을 때만 조용히 쏜다(2026-12-17).
+ * 유저 행동 분석(PostHog) — 첫 출시 버전에서는 수집하지 않는다.
  *
  * 왜 이렇게 만들었나
  * - SDK(`posthog-react-native`)를 넣으면 네이티브 모듈·prebuild·새 TestFlight 빌드가 필요하다.
  *   지금은 **운영 배포 없이 준비만** 하는 단계라, PostHog 의 공개 HTTP API(`/capture/`)에
- *   `fetch` 한 번으로 보내는 경량 방식을 쓴다. 열쇠만 넣으면 바로 동작한다.
- * - 열쇠가 없으면 **아무 것도 하지 않는다**(no-op). 테스트·로컬·심사 빌드에서 네트워크가
+ *   `fetch` 한 번으로 보내는 경량 방식의 형식은 검증용으로 남겨 둔다.
+ * - 열쇠가 없으면 **아무 것도 하지 않는다**(no-op). 첫 출시·로컬·심사 빌드에서 네트워크가
  *   나가지 않고, 앱 동작도 달라지지 않는다.
  * - 분석은 장식이라 실패해도 앱을 막지 않는다: 보내기 실패는 버리고(최대 20건까지만 대기),
  *   어떤 오류도 위로 던지지 않는다.
@@ -36,9 +36,9 @@ export type AnalyticsEvent =
   | 'together_shared';
 
 export interface AnalyticsConfig {
-  /** `EXPO_PUBLIC_POSTHOG_KEY`(프로젝트 API 키). 비어 있으면 꺼진 상태다. */
+  /** 전송 설정 테스트에서만 사용하는 프로젝트 API 키. */
   key: string | null;
-  /** `EXPO_PUBLIC_POSTHOG_HOST`. 기본은 PostHog 미국 리전. */
+  /** 테스트 전송 주소. */
   host: string;
 }
 
@@ -56,39 +56,16 @@ const MAX_QUEUE = 20;
 /** `trackOnce` 가 같은 일을 두 번 세지 않게 기억하는 개수. */
 const MAX_ONCE = 500;
 
-/**
- * 빌드에 실린 공개 환경변수. Expo(Metro)는 `process.env.EXPO_PUBLIC_…` 를 **빌드 때 글자로**
- * 바꿔 넣기 때문에, 이름을 변수로 돌려 읽으면(동적 접근) 치환이 안 돼 실기기에서 늘 비어 있다.
- * 그래서 여기서는 이름을 그대로 써서 읽는다.
- */
-function readKey(): string | null {
-  try {
-    const value = process.env.EXPO_PUBLIC_POSTHOG_KEY;
-    return typeof value === 'string' && value.trim() ? value.trim() : null;
-  } catch {
-    return null;
-  }
-}
-
-function readHost(): string | null {
-  try {
-    const value = process.env.EXPO_PUBLIC_POSTHOG_HOST;
-    return typeof value === 'string' && value.trim() ? value.trim().replace(/\/+$/, '') : null;
-  } catch {
-    return null;
-  }
-}
-
-/** 지금 빌드에 실린 분석 설정. 열쇠가 없으면 `key: null`(꺼짐). */
+/** 선택 분석은 첫 출시에서 보내지 않는다. 빌드 환경의 키만으로 켜지면 안 된다. */
 export function analyticsConfig(): AnalyticsConfig {
-  return { key: readKey(), host: readHost() ?? DEFAULT_HOST };
+  return { key: null, host: DEFAULT_HOST };
 }
 
 export function isAnalyticsEnabled(config: AnalyticsConfig = analyticsConfig()): boolean {
   return Boolean(config?.key);
 }
 
-/** 임의의 설치 id(계정 id 가 없을 때만 쓴다). 개인정보가 아니다. */
+/** 기존 테스트용 임의 식별자(계정 id 가 없을 때만 쓴다). */
 function makeAnonymousId(): string {
   return `anon-${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`;
 }
@@ -229,3 +206,4 @@ export function trackOnce(
   }
   track(event, properties, options);
 }
+

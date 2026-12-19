@@ -1,10 +1,10 @@
 /**
- * 앱 오류·크래시 감지기(Sentry) — DSN 이 있을 때만 조용히 보낸다(2026-12-17).
+ * 앱 오류·크래시 감지기(Sentry) — 첫 출시 버전에서는 외부로 전송하지 않는다.
  *
  * 왜 이렇게 만들었나
  * - `@sentry/react-native` SDK 는 네이티브 모듈·prebuild·새 빌드가 필요하다. 지금은
  *   **운영 배포 없이 준비만** 하는 단계라, Sentry 가 공개한 **Envelope HTTP API** 에
- *   `fetch` 한 번으로 보내는 경량 방식을 쓴다. `EXPO_PUBLIC_SENTRY_DSN` 만 넣으면 바로 켜진다.
+ *   `fetch` 한 번으로 보내는 경량 방식의 형식은 검증용으로 남겨 둔다.
  * - DSN 이 없으면 **아무 것도 하지 않는다**(no-op). 테스트·로컬·심사 빌드에서 네트워크가
  *   나가지 않는다.
  * - 이미 앱에는 오류 화면·기기 저장(`services/crashReport`, `globalErrorHandler`)이 있다.
@@ -45,15 +45,9 @@ const MAX_FRAMES = 60;
 
 let sent = 0;
 
+/** 원격 오류 진단은 첫 출시에서 비활성화한다. 기기 내 진단 기록은 계속 남긴다. */
 export function sentryDsn(): string | null {
-  try {
-    // Expo(Metro)는 `process.env.EXPO_PUBLIC_…` 를 빌드 때 글자로 바꿔 넣는다.
-    // 이름을 변수로 돌려 읽으면(동적 접근) 치환이 안 되므로 그대로 쓴다.
-    const value = process.env.EXPO_PUBLIC_SENTRY_DSN;
-    return typeof value === 'string' && value.trim() ? value.trim() : null;
-  } catch {
-    return null;
-  }
+  return null;
 }
 
 /** DSN 문자열 → 전송에 필요한 주소·키·프로젝트 id. 형식이 틀리면 `null`. */
@@ -257,3 +251,4 @@ export function initErrorMonitoring(): boolean {
 export function resetErrorMonitoringForTest(): void {
   sent = 0;
 }
+

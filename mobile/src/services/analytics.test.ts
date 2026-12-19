@@ -67,19 +67,19 @@ test('열쇠가 있으면 PostHog `/capture/` 로 한 번 보낸다', () => {
   assert.equal(properties.$lib, 'pinmap-mobile');
 });
 
-test('host 끝의 슬래시를 지우고, 환경변수 설정을 읽는다', () => {
+test('빌드 환경에 분석 키가 남아 있어도 기본 경로는 전송하지 않는다', () => {
   const previousKey = process.env.EXPO_PUBLIC_POSTHOG_KEY;
   const previousHost = process.env.EXPO_PUBLIC_POSTHOG_HOST;
   process.env.EXPO_PUBLIC_POSTHOG_KEY = 'phc_env';
   process.env.EXPO_PUBLIC_POSTHOG_HOST = 'https://eu.i.posthog.com/';
   try {
     const config = analyticsConfig();
-    assert.equal(config.key, 'phc_env');
-    assert.equal(config.host, 'https://eu.i.posthog.com');
+    assert.equal(config.key, null);
+    assert.equal(isAnalyticsEnabled(), false);
     const { calls, fetchImpl } = recorder();
     resetAnalyticsForTest();
     track('route_created', { stops: 3 }, { fetchImpl });
-    assert.equal(calls[0]?.url, 'https://eu.i.posthog.com/capture/');
+    assert.equal(calls.length, 0);
   } finally {
     if (previousKey === undefined) delete process.env.EXPO_PUBLIC_POSTHOG_KEY;
     else process.env.EXPO_PUBLIC_POSTHOG_KEY = previousKey;
@@ -140,3 +140,4 @@ test('보내기가 실패해도 던지지 않는다(분석은 앱을 막지 않�
   };
   assert.doesNotThrow(() => track('place_saved', {}, { fetchImpl: throwing, config: ON }));
 });
+
