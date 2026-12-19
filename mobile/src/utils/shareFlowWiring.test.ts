@@ -83,7 +83,9 @@ test('이미 담은 장소·이미 담은 링크 공유는 지도 이동이 아�
   const receiver = await source('src/hooks/useShareReceiver.ts');
   // 서버가 붙인 ?check=1 딥링크와 auto_save=existing(중복)은 저장 완료 이동에서 제외한다.
   assert.match(receiver, /job\.result\?\.auto_save !== 'existing'/);
-  assert.match(receiver, /parseAnalysisReviewCheck\(url\)/);
+  assert.match(receiver, /setPendingTarget\(reviewId, parseAnalysisReviewCheck\(url\)\)/);
+  assert.match(receiver, /setPendingTarget\(id, parseAnalysisReviewCheck\(typeof url === 'string' \? url : null\)\)/);
+  assert.match(receiver, /openReview\(pendingTarget\.id, \{ check: pendingTarget\.check \}\)/);
   assert.match(receiver, /show\(job\.id, Boolean\(options\?\.check \|\| job\.result\?\.auto_save === 'existing'\)\)/);
   // 확인 화면의 저장 완료 카드가 '이미 담은 장소예요'를 보여 주게 한다.
   assert.match(receiver, /auto_save: 'existing' as const/);
