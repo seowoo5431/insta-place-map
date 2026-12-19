@@ -30,6 +30,7 @@ psql "$DATABASE_URL" -f docs/migrations/017_venue_cache.sql            # 네이�
 psql "$DATABASE_URL" -f docs/migrations/018_feedback.sql               # 앱 '의견 보내기' 한 줄 피드백
 psql "$DATABASE_URL" -f docs/migrations/020_ai_usage_metrics.sql    # 계정별 일일 AI 호출·추정 원가
 psql "$DATABASE_URL" -f docs/migrations/021_ios_share_auto_save.sql   # iOS 공유 즉시 자동 저장 · 중복 알림 표시
+psql "$DATABASE_URL" -f docs/migrations/022_analysis_job_leases.sql   # 분석 작업 worker_id·lease_expires_at
 ```
 
 ## 2. 데이터 승계

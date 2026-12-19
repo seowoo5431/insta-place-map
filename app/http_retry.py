@@ -74,10 +74,15 @@ def _request_with_retry(method: str, url: str, *, attempts: int | None = None, *
         sleep=_SLEEP,
         reraise=True,
     )
-    try:
-        return retryer(send)
-    except TransientStatusError as exc:  # 재시도해도 5xx → 마지막 응답으로 기존 분기를 유지
-        return exc.response
+    # 외부 HTTP 호출(재시도 대기 포함) 동안은 요청 스코프의 DB 연결을 쥐지 않는다.
+    # 서비스 안에서 캐시를 먼저 읽어 연결이 다시 잡혔더라도, 실제 요청 직전에 풀에 돌려준다.
+    from . import db
+
+    with db.without_request_connection():
+        try:
+            return retryer(send)
+        except TransientStatusError as exc:  # 재시도해도 5xx → 마지막 응답으로 기존 분기를 유지
+            return exc.response
 
 
 def get_with_retry(url: str, *, attempts: int | None = None, **kwargs: Any) -> Any:
