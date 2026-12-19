@@ -27,26 +27,9 @@ export interface PendingShareLike {
   created_at?: number | null;
 }
 
-/** 백그라운드 전송 중으로 볼 최대 시간(초). 지나면 멈춘 것으로 보고 앱이 다시 보낸다. */
-export const SHARE_UPLOAD_IN_FLIGHT_TIMEOUT_SECONDS = 120;
-
-/**
- * 공유 확장이 백그라운드 URLSession 에 맡긴 접수가 아직 진행 중인가(2026-12-19, 널 검토).
- *
- * 진행 중(`upload_state === 'uploading'`)인 동안 앱이 곧바로 같은 링크를 다시 보내면
- * 확장 업로드(서버 푸시 예약)와 앱 접수(로컬 알림)가 겹칠 수 있다. 그래서 완료
- * (200/202 + job_id → 큐에서 제거)나 실패(`failed`)가 확인될 때까지, 또는 시간이 너무
- * 지나 멈춘 것으로 보일 때까지 재전송을 미룬다.
- */
-export function isShareUploadInFlight(
-  item: PendingShareLike,
-  nowMs: number = Date.now(),
-  timeoutSeconds: number = SHARE_UPLOAD_IN_FLIGHT_TIMEOUT_SECONDS,
-): boolean {
-  if ((item.upload_state ?? '') !== 'uploading') return false;
-  const updated = item.updated_at ?? item.created_at ?? null;
-  if (typeof updated !== 'number' || !Number.isFinite(updated) || updated <= 0) return false;
-  return nowMs - updated * 1000 < timeoutSeconds * 1000;
+/** 120초 경과 후에도 네이티브가 실제 전송 목록을 대조하기 전에는 재전송하지 않는다. */
+export function isShareUploadInFlight(item: PendingShareLike, _nowMs?: number): boolean {
+  return item.upload_state === 'uploading';
 }
 
 /** 재전송을 미뤄야 하는(백그라운드 전송 중인) 항목과 지금 보낼 수 있는 항목을 나눈다. */
