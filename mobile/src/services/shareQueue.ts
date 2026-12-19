@@ -13,8 +13,8 @@ interface ShareQueueModule {
   takePendingShares?(): Promise<string> | string;
   /** 큐를 **비우지 않고** 읽는다. */
   peekPendingShares?(): Promise<string> | string;
-  /** 업로드에 성공한 항목만 큐에서 지운다(`idempotency_key` JSON 배열). */
-  removePendingShares?(keysJson: string): Promise<void> | void;
+  /** 성공이 확인된 항목만 큐에서 지운다(`{ idempotency_key, account_id }` JSON 배열). */
+  removePendingShares?(keysJson: string): Promise<boolean | void> | boolean | void;
   clearPendingShares?(): Promise<void> | void;
 }
 
@@ -26,6 +26,19 @@ export interface PendingShare {
   account_id?: string | null;
   /** 공유 시트에서 고른 폴더 id(선택). */
   collection_id?: string | null;
+  /**
+   * 확장이 백그라운드 URLSession 에 넘긴 접수 상태(2026-12-19).
+   * `queued`(보관만) · `uploading`(전송 중) · `failed`(전송 실패 — 앱 재전송 대상).
+   */
+  upload_state?: string | null;
+  /** 마지막으로 상태를 바꾼 시각(epoch 초). 진행 중 판정에 쓴다. */
+  updated_at?: number | null;
+}
+
+/** 성공이 확인되어 큐에서 지울 항목 — 계정과 receipt(idempotency_key)가 둘 다 맞아야 지운다. */
+export interface PendingShareTarget {
+  idempotency_key: string;
+  account_id?: string | null;
 }
 
 let cachedModule: ShareQueueModule | null | undefined;
@@ -62,13 +75,18 @@ export async function peekPendingShares(): Promise<PendingShare[]> {
 }
 
 /** 업로드에 성공한 항목만 큐에서 지운다. 실패하면 다음에 다시 읽어 다시 보낸다. */
-export async function removePendingShares(keys: string[]): Promise<void> {
+export async function removePendingShares(targets: PendingShareTarget[]): Promise<boolean> {
   const module = shareQueueModule();
-  if (!module?.removePendingShares || keys.length === 0) return;
+  if (!module?.removePendingShares || targets.length === 0) return false;
   try {
-    await module.removePendingShares(JSON.stringify(keys));
+    // URL 만으로 지우지 않는다 — 계정과 receipt UUID 가 맞는 항목만 지우도록 둘을 함께 넘긴다.
+    const removed = await module.removePendingShares(JSON.stringify(targets.map((target) => ({
+      idempotency_key: target.idempotency_key,
+      account_id: target.account_id ?? null,
+    }))));
+    return removed === true;
   } catch {
-    /* 지우지 못해도 이미 보낸 항목은 idempotency_key 로 중복 처리된다. */
+    return false;
   }
 }
 
@@ -99,6 +117,9 @@ function parsePendingShares(raw: string): PendingShare[] {
       // 확장이 적어 둔 계정·폴더. 없으면 null(예전 형식·로그인 전 공유).
       account_id: typeof row.account_id === 'string' && row.account_id ? row.account_id : null,
       collection_id: typeof row.collection_id === 'string' && row.collection_id ? row.collection_id : null,
+      // 2026-12-19: 백그라운드 업로드 상태. 예전 항목은 없음(null).
+      upload_state: typeof row.upload_state === 'string' && row.upload_state ? row.upload_state : null,
+      updated_at: typeof row.updated_at === 'number' && Number.isFinite(row.updated_at) ? row.updated_at : null,
     }];
   });
 }
