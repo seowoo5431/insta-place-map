@@ -259,3 +259,13 @@ test('새 공유는 URL 대신 고유 접수번호로 보관하고 구버전 파
   assert.match(widget, /saved\["account_id"\].*raw\["account_id"\]/);
   assert.doesNotMatch(widget, /removeLegacyPendingShares\(targets\)/);
 });
+
+test('늦은 완료는 원 계정의 접수 파일을 실제로 지운 한 번만 배너를 요청한다', () => {
+  const src = readFileSync(join(MOBILE, 'modules', 'ttangkong-widget', 'ios', 'ShareUploadBackgroundSubscriber.swift'), 'utf8');
+  const consume = src.slice(src.indexOf('private func removeAcceptedItem'), src.indexOf('private func markFailed'));
+  assert.match(consume, /key: String\) -> Bool/);
+  assert.match(consume, /item\["idempotency_key"\].*== key,[\s\S]*item\["account_id"\].*== accountId else \{ return false \}/);
+  assert.match(consume, /try FileManager\.default\.removeItem\(at: file\)\s*\} catch \{\s*return false\s*\}[\s\S]*return true/);
+  assert.match(src, /if accepted \{\s*guard removeAcceptedItem\(accountId: meta.accountId, key: meta.key\) else \{ return \}\s*notifyAcceptedIfEnabled\(accountId: meta.accountId, key: meta.key\)/);
+  assert.match(src, /getNotificationSettings \{ settings in[\s\S]*self\.shareCredential\(\)[\s\S]*credential\.accountId == accountId else \{ return \}[\s\S]*center\.add/);
+});
