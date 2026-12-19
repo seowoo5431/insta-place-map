@@ -39,3 +39,9 @@ export async function linkedReceipts<T extends Receipt>(
 export async function forgetLinkedReceipt(store: Store, server: string, item: Receipt) {
   await store.removeItem(keyFor(server, item));
 }
+
+// Only a server-confirmed job whose native ACK failed needs this marker.
+// This is not an authorization check. Call only after resolving the owner.
+export function receiptCleanupKey(server: string, item: Receipt, member: string): string {
+  return 'share.cleanup.v1:' + JSON.stringify([server, item.account_id ?? null, member, item.idempotency_key]);
+}
