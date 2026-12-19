@@ -26,6 +26,9 @@ public final class ShareUploadBackgroundSubscriber: ExpoAppDelegateSubscriber {
   private let uploadCachePath = "Library/Caches/ios-share-uploads"
   private var sessionIdentifier: String { "\(appGroup).ios-share.upload" }
 
+  private static weak var registered: ShareUploadBackgroundSubscriber?
+  private var checkingTasks = false
+  private var firstMissing: [TaskMeta: TimeInterval] = [:]
   private var session: URLSession?
   private var responseBodies: [Int: Data] = [:]
   private var completions: [String: () -> Void] = [:]
@@ -85,7 +88,58 @@ public final class ShareUploadBackgroundSubscriber: ExpoAppDelegateSubscriber {
     session = URLSession(configuration: config, delegate: self, delegateQueue: .main)
   }
 
+  // Called by the module from a foreground queue read. Only the subscriber owns the session.
+  static func requestTaskCheck() {
+    DispatchQueue.main.async { registered?.checkStaleUploads() }
+  }
+
+  private func checkStaleUploads() {
+    guard !checkingTasks, UIApplication.shared.applicationState == .active else { return }
+    let now = Date().timeIntervalSince1970
+    let stale = Set(pendingItems().compactMap { entry -> TaskMeta? in
+      let item = entry.item
+      guard item["upload_state"] as? String == "uploading",
+            let owner = item["account_id"] as? String, !owner.isEmpty,
+            let key = item["idempotency_key"] as? String, Self.safeKey(key) else { return nil }
+      let updated = (item["updated_at"] as? Double) ?? (item["created_at"] as? Double) ?? 0
+      guard now - updated >= 120 else { return nil }
+      return TaskMeta(accountId: owner, key: key)
+    })
+    guard !stale.isEmpty else { firstMissing.removeAll(); return }
+    ensureSession()
+    guard let current = session else { return }
+    checkingTasks = true
+    current.getAllTasks { [weak self] tasks in
+      let metadata = tasks.compactMap { Self.taskMeta($0.taskDescription) }
+      let complete = metadata.count == tasks.count
+      DispatchQueue.main.async {
+        guard let self, self.session === current else { return }
+        self.checkingTasks = false
+        guard complete, self.completions.isEmpty else {
+          self.firstMissing.removeAll()
+          return
+        }
+        // Give queued completion callbacks time to update the file before recovery.
+        let timestamp = ProcessInfo.processInfo.systemUptime
+        var waiting: [TaskMeta: TimeInterval] = [:]
+        for item in stale.subtracting(metadata) {
+          let first = self.firstMissing[item] ?? timestamp
+          if timestamp - first >= 3 {
+            self.markFailed(accountId: item.accountId, key: item.key)
+          } else {
+            waiting[item] = first
+          }
+        }
+        self.firstMissing = waiting
+        if metadata.isEmpty && !self.hasUploadingItem() {
+          self.finishEvents(self.sessionIdentifier)
+        }
+      }
+    }
+  }
+
   private func reattachIfNeeded() {
+    Self.registered = self
     guard session == nil else { return }
     guard hasUploadingItem() else { return }
     ensureSession()
@@ -117,6 +171,8 @@ public final class ShareUploadBackgroundSubscriber: ExpoAppDelegateSubscriber {
     completionTimers.removeValue(forKey: identifier)
     // 처리 뒤에는 항상 세션을 무효화하고 완료 핸들러를 호출한다 — 그래야 다음 공유 때 확장이
     // `NSURLErrorBackgroundSessionInUseByAnotherProcess` 없이 같은 식별자 세션을 쓸 수 있다(니오 교차 확인 2번).
+    checkingTasks = false
+    firstMissing.removeAll()
     let current = session
     session = nil
     current?.finishTasksAndInvalidate()
@@ -127,7 +183,7 @@ public final class ShareUploadBackgroundSubscriber: ExpoAppDelegateSubscriber {
 
   // MARK: - 큐 항목 갱신
 
-  private struct TaskMeta {
+  private struct TaskMeta: Hashable {
     let accountId: String
     let key: String
   }
@@ -252,7 +308,15 @@ extension ShareUploadBackgroundSubscriber: URLSessionDataDelegate {
     }
   }
 
+  public func urlSession(_ session: URLSession, didBecomeInvalidWithError error: Error?) {
+    guard self.session === session else { return }
+    self.session = nil
+    checkingTasks = false
+    firstMissing.removeAll()
+  }
+
   public func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
+    guard self.session === session else { return }
     finishEvents(session.configuration.identifier ?? sessionIdentifier)
   }
 }
