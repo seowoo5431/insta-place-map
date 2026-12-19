@@ -1617,6 +1617,8 @@ export interface PublicAuthConfig {
 
 export interface StartPlaceAnalysisInput {
   manual_save?: boolean;
+  /** iOS 공유 확장 대기 큐 재전송: 서버가 확실한 장소를 바로 저장하도록 알린다. */
+  source?: 'ios_share';
   url?: string | null;
   text?: string | null;
   idempotency_key: string;

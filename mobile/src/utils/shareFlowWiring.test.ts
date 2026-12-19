@@ -79,6 +79,23 @@ test('저장 성공 알림은 해당 핀을 지도에서 열고 좌표 없는 �
   assert.doesNotMatch(root, /\) : selected \? \(\s*placeDetail/);
 });
 
+test('이미 담은 장소·이미 담은 링크 공유는 지도 이동이 아니라 확인 화면으로 연다', async () => {
+  const receiver = await source('src/hooks/useShareReceiver.ts');
+  // 서버가 붙인 ?check=1 딥링크와 auto_save=existing(중복)은 저장 완료 이동에서 제외한다.
+  assert.match(receiver, /job\.result\?\.auto_save !== 'existing'/);
+  assert.match(receiver, /parseAnalysisReviewCheck\(url\)/);
+  assert.match(receiver, /show\(job\.id, Boolean\(options\?\.check \|\| job\.result\?\.auto_save === 'existing'\)\)/);
+  // 확인 화면의 저장 완료 카드가 '이미 담은 장소예요'를 보여 주게 한다.
+  assert.match(receiver, /auto_save: 'existing' as const/);
+});
+
+test('iOS 공유 대기 큐 재전송은 수동 저장 대신 ios_share로 자동 저장 규칙을 탄다', async () => {
+  const root = await source('App.tsx');
+  const resend = root.slice(root.indexOf('const sendPendingShare ='), root.indexOf('const askSendWithoutFolder ='));
+  assert.match(resend, /source: 'ios_share'/);
+  assert.doesNotMatch(resend, /manual_save: true/);
+});
+
 test('재시도에 입력한 최신 캡션과 저장 완료 복원값을 확인 화면에 유지한다', async () => {
   const screen = await source('src/screens/ShareConfirmScreen.tsx');
   assert.match(screen, /sourceText: state\.extract\?\.draft\.source_text \|\| state\.payload\?\.caption \|\| state\.payload\?\.sharedText/);

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ApiError } from '../api/client';
-import { AnalysisQueue, PendingAnalysisShares, analysisPayloadKey, buildAnalysisReviewLink, hasUnreadAnalysisResult, parseAnalysisReviewLink, type AnalysisStore } from './analysisQueue';
+import { AnalysisQueue, PendingAnalysisShares, analysisPayloadKey, buildAnalysisReviewLink, hasUnreadAnalysisResult, parseAnalysisReviewCheck, parseAnalysisReviewLink, type AnalysisStore } from './analysisQueue';
 import { parseSharedIntent } from '../utils/shareInput';
 import type { ExtractResponse, Place, PlaceAnalysisJob, PlacePayload, StartPlaceAnalysisInput } from '../api/types';
 
@@ -44,6 +44,33 @@ test('분석 접수를 먼저 기록하고 서버의 검증된 장소 자동 저
   const job = await h.queue.submit(payload(), (receipt) => { sawReceipt = true; assert.ok(h.store.raw?.includes(receipt.id)); assert.equal(h.counts.save, 0); });
   assert.notEqual(h.submitted[0]?.manual_save, true);
   assert.ok(sawReceipt); assert.equal(job.status, 'queued'); assert.equal(h.counts.start, 1); assert.equal(h.counts.save, 0); assert.equal(h.counts.create, 0);
+});
+
+test('서버가 공유 직후 자동 저장한 작업은 저장 호출 없이 저장됨으로 합쳐진다', async () => {
+  const h = harness();
+  const job = await h.queue.submit(payload());
+  const remote = {
+    ...h.jobs.get('aj_1')!, status: 'succeeded' as const, attempts: 1, saved_place_id: 'place_auto',
+    result: { ...extraction(), auto_save: 'created' as const, saved: { id: 'place_auto', name: '어니언 성수' } } as unknown as ExtractResponse,
+  };
+  h.jobs.set('aj_1', remote);
+  h.api.getPlace = async () => ({ id: 'place_auto', name: '어니언 성수' } as Place);
+  await h.queue.refresh();
+  const merged = h.queue.find(job.id)!;
+  assert.equal(merged.status, 'saved');
+  assert.equal(merged.savedPlaceId, 'place_auto');
+  assert.equal(merged.result?.auto_save, 'created');
+  assert.equal(h.counts.save, 0);
+  const opened = await h.queue.open(job.id);
+  assert.equal(opened?.savedPlace?.id, 'place_auto');
+});
+
+test('중복 안내 딥링크(?check=1)만 확인 화면으로 해석한다', () => {
+  assert.equal(parseAnalysisReviewLink('pinmap://analysis/aj_1?check=1'), 'aj_1');
+  assert.equal(parseAnalysisReviewCheck('pinmap://analysis/aj_1?check=1'), true);
+  assert.equal(parseAnalysisReviewCheck('pinmap://analysis/aj_1'), false);
+  assert.equal(parseAnalysisReviewCheck('pinmap://analysis/aj_1?foo=1'), false);
+  assert.equal(parseAnalysisReviewCheck('https://example.com/?check=1'), false);
 });
 
 test('동일 링크 연속 공유와 추적 파라미터 차이는 한 분석으로 합친다', async () => {
