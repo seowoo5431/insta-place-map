@@ -89,7 +89,7 @@ public final class TtangkongWidgetModule: Module {
             Self.pendingMatches(item, key: target.key, account: target.account) else { continue }
       try? manager.removeItem(at: file)
     }
-    removeLegacyPendingShares(targets)
+    // 이관되지 않은 원본은 파일 전송 ACK로 삭제하지 않는다.
   }
 
   /// 큐를 통째로 비운다(로그아웃).
@@ -115,10 +115,14 @@ public final class TtangkongWidgetModule: Module {
   private func writePendingItem(_ item: [String: Any]) -> Bool {
     guard let directory = pendingDirectoryURL(),
           let key = item["idempotency_key"] as? String, !key.isEmpty,
+          !key.contains("/"), !key.contains(".."),
           let data = try? JSONSerialization.data(withJSONObject: item) else { return false }
     do {
       try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-      try data.write(to: directory.appendingPathComponent("\(key).json"), options: .atomic)
+      let file = directory.appendingPathComponent("\(key).json")
+      guard !FileManager.default.fileExists(atPath: file.path) else { return false }
+      try data.write(to: file, options: .atomic)
+      guard let saved = try? Data(contentsOf: file), saved == data else { return false }
     } catch { return false }
     return true
   }
@@ -127,15 +131,35 @@ public final class TtangkongWidgetModule: Module {
   private func migrateLegacyPendingShares(into items: inout [[String: Any]]) {
     guard let defaults = UserDefaults(suiteName: appGroup),
           let legacy = defaults.array(forKey: legacyPendingSharesKey) as? [[String: Any]], !legacy.isEmpty else { return }
-    let existingURLs = Set(items.compactMap { $0["url"] as? String })
-    var remaining: [[String: Any]] = []
-    for raw in legacy {
-      guard let url = raw["url"] as? String, !url.isEmpty else { continue }
-      if existingURLs.contains(url) { continue } // 새 확장이 이미 파일로 보관한 같은 링크
-      var item = raw
-      if ((item["idempotency_key"] as? String) ?? "").isEmpty {
-        item["idempotency_key"] = "queued-\(Int(Date().timeIntervalSince1970 * 1000))-\(UUID().uuidString.prefix(8))"
+    // 첫 이관 도중 종료돼도 다음 시도에서 같은 접수번호를 사용한다.
+    var prepared = legacy
+    var changed = false
+    for index in prepared.indices {
+      let key = (prepared[index]["idempotency_key"] as? String) ?? ""
+      if key.isEmpty || key.contains("/") || key.contains("..") {
+        prepared[index]["idempotency_key"] = UUID().uuidString
+        changed = true
       }
+    }
+    if changed { defaults.set(prepared, forKey: legacyPendingSharesKey) }
+    var remaining: [[String: Any]] = []
+    for raw in prepared {
+      guard let url = raw["url"] as? String, !url.isEmpty,
+            let key = raw["idempotency_key"] as? String else {
+        remaining.append(raw)
+        continue
+      }
+      if let saved = items.first(where: { ($0["idempotency_key"] as? String) == key }) {
+        // 이미 옮긴 동일 접수만 건너뛴다. 충돌 시 원본과 파일을 모두 보존한다.
+        if (saved["account_id"] as? String) != (raw["account_id"] as? String)
+          || (saved["url"] as? String) != url
+          || (saved["text"] as? String) != (raw["text"] as? String)
+          || (saved["collection_id"] as? String) != (raw["collection_id"] as? String) {
+          remaining.append(raw)
+        }
+        continue
+      }
+      var item = raw
       if item["upload_state"] == nil { item["upload_state"] = "queued" }
       if item["updated_at"] == nil { item["updated_at"] = item["created_at"] ?? Date().timeIntervalSince1970 }
       if writePendingItem(item) { items.append(item) } else { remaining.append(raw) }
@@ -164,19 +188,6 @@ public final class TtangkongWidgetModule: Module {
     let itemAccount = (item["account_id"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
     let normalized = (itemAccount?.isEmpty ?? true) ? nil : itemAccount
     return normalized == account
-  }
-
-  private func removeLegacyPendingShares(_ targets: [(key: String, account: String?)]) {
-    guard let defaults = UserDefaults(suiteName: appGroup),
-          let legacy = defaults.array(forKey: legacyPendingSharesKey) as? [[String: Any]], !legacy.isEmpty else { return }
-    let remaining = legacy.filter { item in
-      !targets.contains { pendingMatches(item, key: $0.key, account: $0.account) }
-    }
-    if remaining.isEmpty {
-      defaults.removeObject(forKey: legacyPendingSharesKey)
-    } else {
-      defaults.set(remaining, forKey: legacyPendingSharesKey)
-    }
   }
 
   private func clearPendingFiles() {

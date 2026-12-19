@@ -245,3 +245,17 @@ test('공유 화면 자리표시자는 withIosShare 의 문자열 replace 가 �
   assert.equal(swift.split('__APP_GROUP__').length - 1, 1);
   assert.equal(swift.split('__API_BASE_URL__').length - 1, 1);
 });
+
+test('새 공유는 URL 대신 고유 접수번호로 보관하고 구버전 파일 이관은 충돌을 보존한다', () => {
+  const swift = readFileSync(join(__dirname, 'ShareViewController.swift'), 'utf8');
+  const queue = swift.slice(swift.indexOf('private func queue('), swift.indexOf('private func writeItem('));
+  assert.doesNotMatch(queue, /items\.first|existing\.idempotency_key/);
+  assert.match(queue, /idempotency_key: content\.idempotency_key/);
+  assert.match(swift, /folder_id: payload\.folder_id/);
+  const widget = readFileSync(join(MOBILE, 'modules', 'ttangkong-widget', 'ios', 'TtangkongWidgetModule.swift'), 'utf8');
+  assert.doesNotMatch(widget, /existingURLs/);
+  assert.match(widget, /guard !FileManager\.default\.fileExists/);
+  assert.match(widget, /saved == data/);
+  assert.match(widget, /saved\["account_id"\].*raw\["account_id"\]/);
+  assert.doesNotMatch(widget, /removeLegacyPendingShares\(targets\)/);
+});
