@@ -9,7 +9,7 @@ import type { ApiClient } from '../api/client';
 import { toUserMessage } from '../api/client';
 import type { ExtractResponse, Place, PlacePayload } from '../api/types';
 import { detectSourcePlatform, parseShareDeepLink, parseSharedIntent, SOURCE_PLATFORM_LABELS, supportedShareLinks, type SharedPayload } from '../utils/shareInput';
-import { AnalysisQueue, PendingAnalysisShares, analysisPayloadKey, parseAnalysisReviewLink, type AnalysisReview } from '../services/analysisQueue';
+import { AnalysisQueue, PendingAnalysisShares, analysisPayloadKey, parseAnalysisReviewCheck, parseAnalysisReviewLink, type AnalysisReview } from '../services/analysisQueue';
 import { createAnalysisBackground, returnAfterAndroidShare, watchNativeAnalysisReview } from '../services/analysisBackgroundNative';
 import { storeIosShareCredential } from '../services/authStorage';
 import { getAnalysisAlertPermission, requestAnalysisAlertPermission, notifyAnalysisResult, type AnalysisAlertPermission } from '../services/analysisNotificationsNative';
@@ -25,6 +25,7 @@ export interface ShareReceiverState {
   needsCaption: boolean;
   extractingSince: number | null;
   reviewId?: string | null;
+  reviewCheck?: boolean;
   savedPlace?: Place | null;
   savedPlaceId?: string | null;
   /** 공유 시트에서 고른 폴더. 접수 화면이 저장 폴더로 미리 고른다. */
@@ -73,9 +74,11 @@ function chooseSharedLink(links: string[], onChoose: (link: string) => void, onC
   }
   Alert.alert('어느 링크의 장소를 찾을까요?', '공유한 내용에 링크가 여러 개 있어요.', buttons, { cancelable: true, onDismiss: onCancel });
 }
-function viewState(job: AnalysisReview): ShareReceiverState {
+function viewState(job: AnalysisReview, checkExisting: boolean): ShareReceiverState {
   const stage: ShareStage = job.status === 'queued' || job.status === 'extracting' ? 'extracting' : job.status === 'saved' ? 'ready' : job.status;
-  return { stage, payload: job.payload, extract: job.result, message: job.message,
+  const extract = checkExisting && job.status === 'saved' && job.result
+    ? { ...job.result, auto_save: 'existing' as const } : job.result;
+  return { stage, payload: job.payload, extract, message: job.message,
     needsCaption: job.status === 'needs_caption', extractingSince: stage === 'extracting' ? job.createdAt : null,
     reviewId: job.id, savedPlace: job.savedPlace, savedPlaceId: job.savedPlaceId, folderId: job.folderId };
 }
@@ -106,7 +109,14 @@ export function useShareReceiver(api: ApiClient, onFolderLink?: (url: string | n
   const [alertAsked, setAlertAsked] = useState(true);
   const [hasShared, setHasShared] = useState(false);
   const [alertPromptDismissed, setAlertPromptDismissed] = useState(false);
-  const [pendingTarget, setPendingTarget] = useState<string | null>(null);
+  const [pendingTarget, setPendingReview] = useState<{ id: string; check: boolean } | null>(null);
+  const setPendingTarget = useCallback((id: string, check = false) => {
+    setPendingReview((current) => {
+      if (current?.id !== id) return { id, check };
+      return check && !current.check ? { id, check: true } : current;
+    });
+  }, []);
+  const [reviewCheckId, setReviewCheckId] = useState<string | null>(null);
   const reviewRequest = useRef(0);
   const consumedRef = useRef<string | null>(null);
   const androidShareOrigin = useRef<{ key: string; text: string } | null>(null);
@@ -133,10 +143,11 @@ export function useShareReceiver(api: ApiClient, onFolderLink?: (url: string | n
       },
     });
   }, [api, background, ownerKey]);
-  const show = useCallback((id: string) => {
+  const show = useCallback((id: string, checkExisting = false) => {
     if (!isCurrentOwner()) return;
     selectedRef.current = id; visibleRef.current = true;
     background.setContext(true, id, appStateRef.current === 'active');
+    setReviewCheckId(checkExisting ? id : null);
     setSelectedId(id); setVisible(true); setFallback(INITIAL); onOpenRef.current?.();
   }, [background, isCurrentOwner]);
   const refreshResults = useCallback(async () => {
@@ -144,30 +155,34 @@ export function useShareReceiver(api: ApiClient, onFolderLink?: (url: string | n
     try { await queue.refresh(); setInboxError(null); }
     catch (error) { setInboxError(toUserMessage(error)); }
   }, [enabled, queue]);
-  const openReview = useCallback(async (id: string) => {
-    if (!enabled) { setPendingTarget(id); return; }
+  const openReview = useCallback(async (id: string, options?: { check?: boolean }) => {
+    const check = Boolean(options?.check);
+    if (!enabled) { setPendingTarget(id, check); return; }
     const request = ++reviewRequest.current;
+    const clearPendingReview = () => setPendingReview((current) =>
+      current?.id === id && current.check === check ? null : current);
     try {
       const job = await queue.open(id);
       if (!isCurrentOwner() || reviewRequest.current !== request) return;
       if (!job) throw new Error('확인할 분석 결과를 찾지 못했어요. 원래 링크를 다시 공유해 주세요.');
-      if (job.status === 'saved' && job.savedPlace && onOpenSavedRef.current) {
+      if (job.status === 'saved' && job.savedPlace && onOpenSavedRef.current
+        && job.result?.auto_save !== 'existing' && !check) {
         setSelectedId(null); selectedRef.current = null;
         setVisible(false); visibleRef.current = false;
         onOpenRef.current?.();
         onOpenSavedRef.current(job.savedPlace);
       } else {
-        show(job.id);
+        show(job.id, Boolean(options?.check || job.result?.auto_save === 'existing'));
       }
-      setPendingTarget((current) => current === id ? null : current);
+      clearPendingReview();
     } catch (error) {
       if (!isCurrentOwner() || reviewRequest.current !== request) return;
-      setPendingTarget((current) => current === id ? null : current);
+      clearPendingReview();
       setSelectedId(null); selectedRef.current = null;
-      setFallback({ ...INITIAL, stage: 'error', reviewId: id, message: toUserMessage(error) });
+      setFallback({ ...INITIAL, stage: 'error', reviewId: id, reviewCheck: check, message: toUserMessage(error) });
       visibleRef.current = true; setVisible(true); onOpenRef.current?.();
     }
-  }, [enabled, isCurrentOwner, queue, show]);
+  }, [enabled, isCurrentOwner, queue, setPendingTarget, show]);
   const drain = useCallback(async () => {
     if (!enabled) return;
     const receipts = await pending.list();
@@ -320,7 +335,7 @@ export function useShareReceiver(api: ApiClient, onFolderLink?: (url: string | n
     const open = (url: string | null) => {
       if (!active) return;
       const reviewId = parseAnalysisReviewLink(url);
-      if (reviewId) { setPendingTarget(reviewId); return; }
+      if (reviewId) { setPendingTarget(reviewId, parseAnalysisReviewCheck(url)); return; }
       const parsed = parseShareDeepLink(url);
       if (!parsed || onFolderLink?.(parsed.url) || onFolderLink?.(parsed.text)) return;
       void openPayload(parseSharedIntent({ webUrl: parsed.url, text: parsed.text, meta: { title: parsed.title } }));
@@ -333,7 +348,7 @@ export function useShareReceiver(api: ApiClient, onFolderLink?: (url: string | n
     });
     const subscription = Linking.addEventListener('url', (event) => open(event.url));
     return () => { active = false; subscription.remove(); };
-  }, [onFolderLink, openPayload]);
+  }, [onFolderLink, openPayload, setPendingTarget]);
   useEffect(() => {
     let active = true;
     let handledNotification: string | null = null;
@@ -343,17 +358,17 @@ export function useShareReceiver(api: ApiClient, onFolderLink?: (url: string | n
       const id = typeof url === 'string' ? parseAnalysisReviewLink(url) : null;
       if (!active || !id || !request || request.identifier === handledNotification) return;
       handledNotification = request.identifier;
-      setPendingTarget(id);
+      setPendingTarget(id, parseAnalysisReviewCheck(typeof url === 'string' ? url : null));
       void Notifications.clearLastNotificationResponseAsync().catch(() => undefined);
     };
     const stopNative = watchNativeAnalysisReview(setPendingTarget);
     const subscription = Notifications.addNotificationResponseReceivedListener(read);
     void Notifications.getLastNotificationResponseAsync().then(read).catch(() => undefined);
     return () => { active = false; stopNative(); subscription.remove(); };
-  }, []);
+  }, [setPendingTarget]);
   useEffect(() => {
     // 알림 인텐트는 앱이 화면으로 복귀하기 전에 도착할 수 있다.
-    if (enabled && appIsActive && pendingTarget) void openReview(pendingTarget);
+    if (enabled && appIsActive && pendingTarget) void openReview(pendingTarget.id, { check: pendingTarget.check });
   }, [appIsActive, enabled, openReview, pendingTarget]);
   useEffect(() => {
     if (!intentError) return;
@@ -366,7 +381,7 @@ export function useShareReceiver(api: ApiClient, onFolderLink?: (url: string | n
       void queue.markResultRead(selected).catch(() => undefined);
     }
   }, [appIsActive, enabled, queue, selected, visible]);
-  const state = selected ? viewState(selected) : fallback;
+  const state = selected ? viewState(selected, reviewCheckId === selected.id) : fallback;
   const retrySelected = useCallback(async (id: string, caption?: string) => {
     background.allowRetry(id);
     const next = await queue.retry(id, caption);
@@ -378,9 +393,9 @@ export function useShareReceiver(api: ApiClient, onFolderLink?: (url: string | n
   }, [fallback.payload, openPayload, retrySelected, selectedId]);
   const retry = useCallback(async () => {
     if (selectedId) { await retrySelected(selectedId); return; }
-    if (fallback.reviewId) { await openReview(fallback.reviewId); return; }
+    if (fallback.reviewId) { await openReview(fallback.reviewId, { check: fallback.reviewCheck }); return; }
     if (fallback.payload) await openPayload(fallback.payload);
-  }, [fallback.payload, fallback.reviewId, openPayload, openReview, retrySelected, selectedId]);
+  }, [fallback.payload, fallback.reviewCheck, fallback.reviewId, openPayload, openReview, retrySelected, selectedId]);
   const cancelExtract = useCallback(() => { if (selectedId) { background.cancelJob(selectedId); void queue.cancel(selectedId).catch((error) => setInboxError(toUserMessage(error))); } }, [background, queue, selectedId]);
   const dismiss = useCallback(() => { visibleRef.current = false; background.setContext(enabled, null, appStateRef.current === 'active'); setVisible(false); setFallback(INITIAL); }, [background, enabled]);
   // 저장이 끝나면 그 가게의 사진·메뉴·영업시간을 **그 자리에서** 미리 받아 둔다(2026-12-13).
