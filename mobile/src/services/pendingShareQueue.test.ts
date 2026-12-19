@@ -149,7 +149,9 @@ test('guest retry uses original receipt owner after restart and respects the upl
   assert.deepEqual(retry,guest);
   assert.equal(partitionUploadingShares([retry],101000).ready.length,0);
   retry.upload_state='failed';
-  assert.equal(partitionUploadingShares([retry],101000).ready[0].account_id,'G');
+  const [ready] = partitionUploadingShares([retry],101000).ready;
+  assert.ok(ready, 'a failed upload must be ready for retry');
+  assert.equal(ready.account_id,'G');
   assert.equal((await linkedReceipts(store,'s',others,'A')).length,1);
   await forgetLinkedReceipt(store,'s',retry);
   assert.deepEqual(await linkedReceipts(store,'s',others,'A'),[]);
