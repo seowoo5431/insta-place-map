@@ -1,26 +1,24 @@
 name: Isolated iOS acceptance callback QA
 on:
-  pull_request:
-    branches: [main]
+  push:
+    branches: [qa/final-ios-probe-1219]
     paths:
-      - '.github/workflows/ios-candidate-callback-qa.yml'
-      - 'scripts/qa_ios_ack_callback.py'
-      - 'scripts/qa_ios_fixture.py'
+      - 'qa/fixtures/start-final-ios-check.txt'
 permissions:
   contents: read
 jobs:
   exact-candidate-callback:
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'qa/final-ios-probe-1219'
+    if: github.ref == 'refs/heads/qa/final-ios-probe-1219'
     runs-on: macos-26
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - name: Verify exact checkout and isolated probe
         env:
-          CANDIDATE: ${{ github.event.pull_request.head.sha }}
+          CANDIDATE: ${{ github.sha }}
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$CANDIDATE"
