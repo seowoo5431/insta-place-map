@@ -107,6 +107,7 @@ def patch_search(monkeypatch, *, name: str = "어니언 성수", place_id: str =
 # --------------------------------------------------------------------------- #
 def test_confident_caption_skips_ai(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    monkeypatch.setattr(ai_extractor, "_third_party_analysis_enabled", lambda: True)
     patch_search(monkeypatch)
 
     def fail_post(*_args, **_kwargs):  # pragma: no cover - 호출되면 실패
@@ -137,6 +138,7 @@ def test_no_key_skips_ai_without_http(monkeypatch):
 
 def test_allow_network_false_skips_ai(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    monkeypatch.setattr(ai_extractor, "_third_party_analysis_enabled", lambda: True)
     monkeypatch.setattr(httpx, "post", lambda *_a, **_k: pytest.fail("오프라인 모드에서는 AI를 부르지 않는다"))
 
     result = extractor.extract_place(text=AMBIGUOUS_CAPTION, allow_network=False)
@@ -149,6 +151,7 @@ def test_allow_network_false_skips_ai(monkeypatch):
 # --------------------------------------------------------------------------- #
 def test_ambiguous_caption_refined_by_ai_and_matched(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    monkeypatch.setattr(ai_extractor, "_third_party_analysis_enabled", lambda: True)
     calls = patch_openai(monkeypatch, fields=AI_FIELDS)
     queries = patch_search(monkeypatch, only_name="어니언")
 
@@ -184,6 +187,7 @@ def test_ambiguous_caption_refined_by_ai_and_matched(monkeypatch):
 
 def test_openai_model_override(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    monkeypatch.setattr(ai_extractor, "_third_party_analysis_enabled", lambda: True)
     monkeypatch.setenv("OPENAI_MODEL", "gpt-6-luna-2024-07-18")
     calls = patch_openai(monkeypatch, fields=AI_FIELDS)
     patch_search(monkeypatch, only_name="어니언")
@@ -197,6 +201,7 @@ def test_openai_model_override(monkeypatch):
 
 def test_ai_autosave_needs_published_name_and_matching_address(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    monkeypatch.setattr(ai_extractor, "_third_party_analysis_enabled", lambda: True)
     patch_openai(monkeypatch, fields=AI_FIELDS)
     patch_search(monkeypatch, only_name="어니언")
 
@@ -210,6 +215,7 @@ def test_ai_autosave_needs_published_name_and_matching_address(monkeypatch):
 def test_ai_fields_are_validated(monkeypatch):
     """모델이 이상한 값을 줘도 6가지 카테고리·태그 사전·가격 범위 안으로 접는다."""
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    monkeypatch.setattr(ai_extractor, "_third_party_analysis_enabled", lambda: True)
     patch_openai(
         monkeypatch,
         fields={
@@ -237,6 +243,7 @@ def test_ai_fields_are_validated(monkeypatch):
 # --------------------------------------------------------------------------- #
 def test_ai_timeout_falls_back(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    monkeypatch.setattr(ai_extractor, "_third_party_analysis_enabled", lambda: True)
     patch_openai(monkeypatch, exc=httpx.TimeoutException("timed out"))
     patch_search(monkeypatch, only_name="어니언")
 
@@ -250,6 +257,7 @@ def test_ai_timeout_falls_back(monkeypatch):
 
 def test_ai_http_error_falls_back(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    monkeypatch.setattr(ai_extractor, "_third_party_analysis_enabled", lambda: True)
     patch_openai(monkeypatch, fields=AI_FIELDS, status_code=429)
     patch_search(monkeypatch, only_name="어니언")
 
@@ -262,6 +270,7 @@ def test_ai_http_error_falls_back(monkeypatch):
 
 def test_ai_broken_json_falls_back(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    monkeypatch.setattr(ai_extractor, "_third_party_analysis_enabled", lambda: True)
     patch_openai(monkeypatch, content="이건 JSON이 아니에요")
     patch_search(monkeypatch, only_name="어니언")
 
@@ -274,6 +283,7 @@ def test_ai_broken_json_falls_back(monkeypatch):
 def test_ai_but_no_place_match_keeps_rule_coords(monkeypatch):
     """AI가 이름을 읽어도 로컬 검색이 비면 좌표는 규칙 결과(approx) 그대로 둔다."""
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    monkeypatch.setattr(ai_extractor, "_third_party_analysis_enabled", lambda: True)
     patch_openai(monkeypatch, fields=AI_FIELDS)
     patch_search(monkeypatch, only_name="없는가게")  # 어떤 질의에도 후보 없음
 
@@ -297,6 +307,7 @@ def test_needs_refinement_matrix():
 # --------------------------------------------------------------------------- #
 def test_capture_vision_extracts_and_matches(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    monkeypatch.setattr(ai_extractor, "_third_party_analysis_enabled", lambda: True)
     calls = patch_openai(monkeypatch, fields=AI_FIELDS)
     patch_search(monkeypatch, only_name="어니언")
 
@@ -336,6 +347,7 @@ def test_capture_without_key_keeps_offline_fallback(monkeypatch):
 def test_capture_text_hint_skips_vision(monkeypatch):
     """`text_hint`가 있으면 이미지를 보내지 않는다(텍스트 보완 AI 호출은 별개)."""
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    monkeypatch.setattr(ai_extractor, "_third_party_analysis_enabled", lambda: True)
     calls = patch_openai(monkeypatch, fields=AI_FIELDS)
     patch_search(monkeypatch, only_name="어니언")
 
@@ -354,6 +366,7 @@ def test_capture_text_hint_skips_vision(monkeypatch):
 def test_capture_vision_name_missing_leaves_name_empty(monkeypatch):
     """동네·메뉴만 읽었으면 상호명은 앱에서 채우게 비워 둔다(`성수동`이 이름이 되면 안 된다)."""
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    monkeypatch.setattr(ai_extractor, "_third_party_analysis_enabled", lambda: True)
     patch_openai(
         monkeypatch,
         fields={"name": None, "region": "성수동", "category": "카페", "menus": [{"name": "팡도르", "price": 7000}],
@@ -374,6 +387,7 @@ def test_capture_vision_name_missing_leaves_name_empty(monkeypatch):
 # --------------------------------------------------------------------------- #
 def test_api_extract_uses_ai_for_ambiguous_caption(client, monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    monkeypatch.setattr(ai_extractor, "_third_party_analysis_enabled", lambda: True)
     calls = patch_openai(monkeypatch, fields=AI_FIELDS)
     patch_search(monkeypatch, only_name="어니언")
 
@@ -389,6 +403,7 @@ def test_api_extract_uses_ai_for_ambiguous_caption(client, monkeypatch):
 
 def test_api_extract_captures_reports_vision_provider(client, monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    monkeypatch.setattr(ai_extractor, "_third_party_analysis_enabled", lambda: True)
     patch_openai(monkeypatch, fields=AI_FIELDS)
     patch_search(monkeypatch, only_name="어니언")
 
@@ -418,3 +433,4 @@ def test_api_extract_captures_without_key_offline(client, monkeypatch):
     assert data["provider"] == "offline_rules"
     assert data["items"][0]["text_source"] == "none"
     assert capture.OCR_UNAVAILABLE_HINT in data["warnings"]
+
