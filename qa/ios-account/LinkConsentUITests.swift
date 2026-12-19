@@ -20,8 +20,14 @@ final class LinkConsentUITests: XCTestCase {
         tap(app, "둘러보기")
         let skip = app.buttons.matching(NSPredicate(format: "label IN %@", ["나중에 하기", "나중에 할게요", "닫기"])).firstMatch
         if skip.waitForExistence(timeout: 4), skip.isHittable { skip.tap() }
-        XCTAssertTrue(button(app, "안 간 곳").waitForExistence(timeout: 22))
-        tap(app, "내 정보")
+        // Empty disposable accounts intentionally have no map-filter bar.
+        // The real profile tab (a tab, not necessarily a Button in the accessibility tree)
+        // is the entry point for the account flow.
+        let profile = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == %@", "내 정보")).firstMatch
+        XCTAssertTrue(profile.waitForExistence(timeout: 20), "Account tab not found after guest sign-in")
+        XCTAssertTrue(profile.isHittable, "Account tab not tappable after guest sign-in")
+        profile.tap()
         XCTAssertTrue(app.staticTexts[name].waitForExistence(timeout: 15), "Wrong fixture owner; stop rather than tap account actions.")
         screenshot(name)
     }
@@ -50,6 +56,7 @@ final class LinkConsentUITests: XCTestCase {
         XCTAssertTrue(button(app, "둘러보기").waitForExistence(timeout: 18), "Sign-out failed to survive relaunch")
         guest(app, name: "합성B")
         scrollTo(app, "계정 및 모든 데이터 삭제")
+        XCTAssertTrue(app.staticTexts["계정 및 모든 데이터 삭제"].waitForExistence(timeout: 10), "Missing account-delete confirmation")
         tap(app, "삭제")
         XCTAssertTrue(button(app, "둘러보기").waitForExistence(timeout: 20))
         app.terminate()
