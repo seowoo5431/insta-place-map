@@ -14,7 +14,7 @@ interface ShareQueueModule {
   /** 큐를 **비우지 않고** 읽는다. */
   peekPendingShares?(): Promise<string> | string;
   /** 성공이 확인된 항목만 큐에서 지운다(`{ idempotency_key, account_id }` JSON 배열). */
-  removePendingShares?(keysJson: string): Promise<void> | void;
+  removePendingShares?(keysJson: string): Promise<boolean | void> | boolean | void;
   clearPendingShares?(): Promise<void> | void;
 }
 
@@ -75,17 +75,18 @@ export async function peekPendingShares(): Promise<PendingShare[]> {
 }
 
 /** 업로드에 성공한 항목만 큐에서 지운다. 실패하면 다음에 다시 읽어 다시 보낸다. */
-export async function removePendingShares(targets: PendingShareTarget[]): Promise<void> {
+export async function removePendingShares(targets: PendingShareTarget[]): Promise<boolean> {
   const module = shareQueueModule();
-  if (!module?.removePendingShares || targets.length === 0) return;
+  if (!module?.removePendingShares || targets.length === 0) return false;
   try {
     // URL 만으로 지우지 않는다 — 계정과 receipt UUID 가 맞는 항목만 지우도록 둘을 함께 넘긴다.
-    await module.removePendingShares(JSON.stringify(targets.map((target) => ({
+    const removed = await module.removePendingShares(JSON.stringify(targets.map((target) => ({
       idempotency_key: target.idempotency_key,
       account_id: target.account_id ?? null,
     }))));
+    return removed === true;
   } catch {
-    /* 지우지 못해도 이미 보낸 항목은 idempotency_key 로 중복 처리된다. */
+    return false;
   }
 }
 
