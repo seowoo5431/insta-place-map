@@ -181,3 +181,24 @@ def test_share_page_has_peanut_cta(client, login, bearer):
     assert "땅콩에 통째로 내 지도에 담기" in body
     assert "앱을 설치하지 않아도 웹에서 바로 담겨요" in body
     assert '<meta name="apple-mobile-web-app-title" content="땅콩" />' in body
+
+
+def test_configured_support_email_is_used_on_all_legal_pages(monkeypatch):
+    mailbox = legal.support_email("  public-support@example.test  ")
+    assert mailbox == "public-support@example.test"
+    monkeypatch.setattr(legal, "CONTACT_EMAIL", mailbox)
+    for render in (legal.render_privacy_page, legal.render_terms_page, legal.render_support_page):
+        body = render("https://example.test")
+        assert f'href="mailto:{mailbox}"' in body
+        assert legal._DEFAULT_CONTACT_EMAIL not in body
+
+
+def test_support_email_rejects_non_mailbox_values():
+    for value in ("Name <public-support@example.test>", "a@example.test,b@example.test", "a@example.test?body=x", "https://example.test"):
+        try:
+            legal.support_email(value)
+        except ValueError as error:
+            assert value not in str(error)
+        else:
+            raise AssertionError("unsafe address was accepted")
+    assert legal.support_email(None) == legal._DEFAULT_CONTACT_EMAIL
