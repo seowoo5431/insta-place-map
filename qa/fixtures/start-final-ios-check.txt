@@ -1,0 +1,2 @@
+Release candidate 64619d5212d9bdd88b8e410e26c10a2de933bda3
+Fixture-only test activation. No upload, no production.
