@@ -66,7 +66,7 @@ test('A-3: 앱 톤 밖 시스템 알림창(Alert.alert)을 쓰지 않는다', ()
   const app = readFileSync(path.join(MOBILE, 'App.tsx'), 'utf8');
   assert.equal(/Alert\.alert\(/.test(app), false, 'App.tsx: Alert.alert 가 남아 있다');
   // 성공 안내는 스낵바로.
-  assert.match(app, /showToast\(linkMessage\(result\.linked\)/);
+  assert.match(app, /showToast\(linkPending \? '[^']+' : linkMessage\(result\.linked\), \{ tone: linkPending \? 'error' : 'success' \}\)/);
 });
 
 test('A-5: 밤 테마에서 지도·폴더 타일·사진 자리표시자가 밝게 남지 않는다', () => {
