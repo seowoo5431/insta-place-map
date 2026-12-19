@@ -64,7 +64,7 @@ export interface AccountScreenProps {
   onOpenGuide: () => void;
   onEnableAnalysisAlerts?: () => void;
   analysisAlertPermission?: AnalysisAlertPermission;
-  /** 12차 S2: 확장의 "찾고 있어요" 접수 배너(기본 꺼짐). */
+  /** 12차 S2: 확장의 "찾고 있어요" 접수 배너(기본 켜짐, 설정에서 끈다). */
   acceptedBanner?: boolean;
   onToggleAcceptedBanner?: (value: boolean) => void;
   /** iOS Modal 이 완전히 닫힌 뒤(계정 → 광고 제거 시트로 한 박자 늦게 넘길 때). */
@@ -102,7 +102,7 @@ export function AccountScreen({
   onOpenGuide,
   onEnableAnalysisAlerts,
   analysisAlertPermission = 'unavailable',
-  acceptedBanner = false,
+  acceptedBanner = true,
   onToggleAcceptedBanner,
   onDismiss,
   onSignOut,
@@ -987,3 +987,4 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   feedbackFoot: { ...typography.micro, color: colors.inkFaint, textAlign: 'center', fontWeight: '400' },
 });
+

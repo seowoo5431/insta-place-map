@@ -80,13 +80,19 @@ test('S2: 첫 공유·물었음 표시는 계정별로 한 번만 남는다', as
   assert.equal(await wasShareAlertAsked(storage, 'user-a'), true);
 });
 
-test('S2: 접수 배너는 기본 꺼짐이고 설정에서만 켜진다', async () => {
+test('S2(#186): 접수 배너는 기본 켜짐이고, 설정에서 끈 값(0)만 꺼짐으로 읽는다', async () => {
   const storage = memory();
-  assert.equal(await readAcceptedBanner(storage, 'user-a'), false);
-  await writeAcceptedBanner(storage, 'user-a', true);
+  // 값이 없으면 기본 켜짐.
   assert.equal(await readAcceptedBanner(storage, 'user-a'), true);
+  // 사용자가 설정에서 끄면 꺼짐.
   await writeAcceptedBanner(storage, 'user-a', false);
   assert.equal(await readAcceptedBanner(storage, 'user-a'), false);
+  // 다시 켜면 켜짐.
+  await writeAcceptedBanner(storage, 'user-a', true);
+  assert.equal(await readAcceptedBanner(storage, 'user-a'), true);
+  // 다른 계정은 이 계정의 끈 설정을 따르지 않는다(계정별 기본 켜짐).
+  await writeAcceptedBanner(storage, 'user-a', false);
+  assert.equal(await readAcceptedBanner(storage, 'user-b'), true);
 });
 
 test('저장소가 실패해도 공유 흐름을 막지 않는다', async () => {
@@ -99,7 +105,7 @@ test('저장소가 실패해도 공유 흐름을 막지 않는다', async () => 
     },
   };
   assert.equal(await readDefaultFolderId(broken, 'user-a'), null);
-  assert.equal(await readAcceptedBanner(broken, 'user-a'), false);
+  assert.equal(await readAcceptedBanner(broken, 'user-a'), true);
   assert.equal(await shouldAskShareAlerts({ permission: 'undetermined', asked: false, hasShared: true }), true);
   await rememberDefaultFolderId(broken, 'user-a', 'folder-1');
 });

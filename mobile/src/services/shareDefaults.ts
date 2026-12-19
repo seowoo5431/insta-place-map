@@ -3,7 +3,7 @@
  *
  * 서버·화면과 분리된 순수 계산·저장 키만 둔다(단위 테스트로 확인한다).
  * - S1: 마지막으로 담은 폴더를 기억해 다음 공유의 저장 폴더로 미리 고른다.
- * - S2: 확장의 "찾고 있어요" 배너는 기본 꺼짐(사용자가 켜야 보인다), 첫 공유 뒤에만
+ * - S2: 확장의 "찾고 있어요" 배너는 기본 켜짐(사용자가 설정에서 끌 수 있다), 첫 공유 뒤에만
  *   맥락 설명과 함께 알림 권한을 묻는다.
  */
 
@@ -118,12 +118,13 @@ export function acceptedBannerKey(ownerKey: string): string {
   return `pinmap.share.acceptedBanner.v1:${ownerKey}`;
 }
 
-/** 확장의 "찾고 있어요" 배너를 보여 줄지(기본 꺼짐, 12차 S2). */
+/** 확장의 "찾고 있어요" 배너를 보여 줄지(12차 S2, #186부터 기본 켜짐).
+ *  사용자가 설정에서 끈 경우에만 '0'이 저장되고, 값이 없거나 저장소를 읽지 못하면 기본 켜짐이다. */
 export async function readAcceptedBanner(storage: TinyStorage, ownerKey: string): Promise<boolean> {
   try {
-    return (await storage.getItem(acceptedBannerKey(ownerKey))) === '1';
+    return (await storage.getItem(acceptedBannerKey(ownerKey))) !== '0';
   } catch {
-    return false;
+    return true;
   }
 }
 
@@ -135,6 +136,6 @@ export async function writeAcceptedBanner(
   try {
     await storage.setItem(acceptedBannerKey(ownerKey), enabled ? '1' : '0');
   } catch {
-    // 저장하지 못하면 다음 실행에서 기본값(꺼짐)으로 돌아갈 뿐이다.
+    // 저장하지 못하면 다음 실행에서 기본값(켜짐)으로 돌아갈 뿐이다.
   }
 }

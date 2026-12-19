@@ -9,7 +9,7 @@ import type { ApiClient } from '../api/client';
 import { toUserMessage } from '../api/client';
 import type { ExtractResponse, Place, PlacePayload } from '../api/types';
 import { detectSourcePlatform, parseShareDeepLink, parseSharedIntent, SOURCE_PLATFORM_LABELS, supportedShareLinks, type SharedPayload } from '../utils/shareInput';
-import { AnalysisQueue, PendingAnalysisShares, analysisPayloadKey, parseAnalysisReviewCheck, parseAnalysisReviewLink, type AnalysisReview } from '../services/analysisQueue';
+import { AnalysisQueue, PendingAnalysisShares, analysisPayloadKey, parseAnalysisReviewLink, type AnalysisReview } from '../services/analysisQueue';
 import { createAnalysisBackground, returnAfterAndroidShare, watchNativeAnalysisReview } from '../services/analysisBackgroundNative';
 import { storeIosShareCredential } from '../services/authStorage';
 import { getAnalysisAlertPermission, requestAnalysisAlertPermission, notifyAnalysisResult, type AnalysisAlertPermission } from '../services/analysisNotificationsNative';
@@ -36,8 +36,7 @@ export interface ShareReceiverHandle extends ShareReceiverState {
   inboxError: string | null;
   alertPermission: AnalysisAlertPermission;
   openPayload(payload: SharedPayload): Promise<void>;
-  /** 알림/딥링크가 확인 화면을 요구할 때(이미 담은 장소) `check: true`로 연다. */
-  openReview(id: string, options?: { check?: boolean }): Promise<void>;
+  openReview(id: string): Promise<void>;
   refreshResults(): Promise<void>;
   retryWithCaption(caption: string): Promise<void>;
   retry(): Promise<void>;
@@ -55,7 +54,7 @@ export interface ShareReceiverHandle extends ShareReceiverState {
 interface ReceiverOptions {
   enabled?: boolean;
   ownerKey?: string | null;
-  /** 12차 S2: 확장의 "찾고 있어요" 배너(기본 꺼짐). 확장은 키체인에 적힌 이 값을 읽는다. */
+  /** 12차 S2: 확장의 "찾고 있어요" 배너(#186부터 기본 켜짐, 설정에서 끈다). 확장은 키체인에 적힌 이 값을 읽는다. */
   acceptedBanner?: boolean;
   onOpen?: () => void;
   onOpenSaved?: (place: Place) => void;
@@ -85,7 +84,7 @@ function viewState(job: AnalysisReview): ShareReceiverState {
 export function useShareReceiver(api: ApiClient, onFolderLink?: (url: string | null) => boolean, options: ReceiverOptions = {}): ShareReceiverHandle {
   const enabled = options.enabled ?? true;
   const ownerKey = options.ownerKey ?? 'legacy';
-  const acceptedBanner = options.acceptedBanner ?? false;
+  const acceptedBanner = options.acceptedBanner ?? true;
   const authorizedRef = useRef({ enabled, ownerKey });
   authorizedRef.current = { enabled, ownerKey };
   const isCurrentOwner = useCallback(() => authorizedRef.current.enabled && authorizedRef.current.ownerKey === ownerKey, [ownerKey]);
@@ -99,7 +98,6 @@ export function useShareReceiver(api: ApiClient, onFolderLink?: (url: string | n
   const selectedRef = useRef<string | null>(null);
   const visibleRef = useRef(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [reviewCheck, setReviewCheck] = useState(false);
   const [visible, setVisible] = useState(false);
   const [jobs, setJobs] = useState<AnalysisReview[]>([]);
   const [fallback, setFallback] = useState<ShareReceiverState>(INITIAL);
@@ -109,7 +107,6 @@ export function useShareReceiver(api: ApiClient, onFolderLink?: (url: string | n
   const [hasShared, setHasShared] = useState(false);
   const [alertPromptDismissed, setAlertPromptDismissed] = useState(false);
   const [pendingTarget, setPendingTarget] = useState<string | null>(null);
-  const [pendingCheck, setPendingCheck] = useState(false);
   const reviewRequest = useRef(0);
   const consumedRef = useRef<string | null>(null);
   const androidShareOrigin = useRef<{ key: string; text: string } | null>(null);
@@ -136,11 +133,10 @@ export function useShareReceiver(api: ApiClient, onFolderLink?: (url: string | n
       },
     });
   }, [api, background, ownerKey]);
-  const show = useCallback((id: string, check = false) => {
+  const show = useCallback((id: string) => {
     if (!isCurrentOwner()) return;
     selectedRef.current = id; visibleRef.current = true;
     background.setContext(true, id, appStateRef.current === 'active');
-    setReviewCheck(check);
     setSelectedId(id); setVisible(true); setFallback(INITIAL); onOpenRef.current?.();
   }, [background, isCurrentOwner]);
   const refreshResults = useCallback(async () => {
@@ -148,28 +144,25 @@ export function useShareReceiver(api: ApiClient, onFolderLink?: (url: string | n
     try { await queue.refresh(); setInboxError(null); }
     catch (error) { setInboxError(toUserMessage(error)); }
   }, [enabled, queue]);
-  const openReview = useCallback(async (id: string, options?: { check?: boolean }) => {
-    if (!enabled) { setPendingCheck(Boolean(options?.check)); setPendingTarget(id); return; }
+  const openReview = useCallback(async (id: string) => {
+    if (!enabled) { setPendingTarget(id); return; }
     const request = ++reviewRequest.current;
     try {
       const job = await queue.open(id);
       if (!isCurrentOwner() || reviewRequest.current !== request) return;
       if (!job) throw new Error('확인할 분석 결과를 찾지 못했어요. 원래 링크를 다시 공유해 주세요.');
-      // 이미 담은 장소(중복)는 저장 완료 알림의 장소 이동이 아니라 확인 화면('이미 담은 장소예요')으로 연다.
-      if (job.status === 'saved' && job.savedPlace && onOpenSavedRef.current && !options?.check && job.result?.auto_save !== 'existing') {
+      if (job.status === 'saved' && job.savedPlace && onOpenSavedRef.current) {
         setSelectedId(null); selectedRef.current = null;
         setVisible(false); visibleRef.current = false;
         onOpenRef.current?.();
         onOpenSavedRef.current(job.savedPlace);
       } else {
-        show(job.id, Boolean(options?.check || job.result?.auto_save === 'existing'));
+        show(job.id);
       }
       setPendingTarget((current) => current === id ? null : current);
-      setPendingCheck(false);
     } catch (error) {
       if (!isCurrentOwner() || reviewRequest.current !== request) return;
       setPendingTarget((current) => current === id ? null : current);
-      setPendingCheck(false);
       setSelectedId(null); selectedRef.current = null;
       setFallback({ ...INITIAL, stage: 'error', reviewId: id, message: toUserMessage(error) });
       visibleRef.current = true; setVisible(true); onOpenRef.current?.();
@@ -327,7 +320,7 @@ export function useShareReceiver(api: ApiClient, onFolderLink?: (url: string | n
     const open = (url: string | null) => {
       if (!active) return;
       const reviewId = parseAnalysisReviewLink(url);
-      if (reviewId) { setPendingCheck(parseAnalysisReviewCheck(url)); setPendingTarget(reviewId); return; }
+      if (reviewId) { setPendingTarget(reviewId); return; }
       const parsed = parseShareDeepLink(url);
       if (!parsed || onFolderLink?.(parsed.url) || onFolderLink?.(parsed.text)) return;
       void openPayload(parseSharedIntent({ webUrl: parsed.url, text: parsed.text, meta: { title: parsed.title } }));
@@ -350,7 +343,6 @@ export function useShareReceiver(api: ApiClient, onFolderLink?: (url: string | n
       const id = typeof url === 'string' ? parseAnalysisReviewLink(url) : null;
       if (!active || !id || !request || request.identifier === handledNotification) return;
       handledNotification = request.identifier;
-      setPendingCheck(typeof url === 'string' && parseAnalysisReviewCheck(url));
       setPendingTarget(id);
       void Notifications.clearLastNotificationResponseAsync().catch(() => undefined);
     };
@@ -361,8 +353,8 @@ export function useShareReceiver(api: ApiClient, onFolderLink?: (url: string | n
   }, []);
   useEffect(() => {
     // 알림 인텐트는 앱이 화면으로 복귀하기 전에 도착할 수 있다.
-    if (enabled && appIsActive && pendingTarget) void openReview(pendingTarget, { check: pendingCheck });
-  }, [appIsActive, enabled, openReview, pendingCheck, pendingTarget]);
+    if (enabled && appIsActive && pendingTarget) void openReview(pendingTarget);
+  }, [appIsActive, enabled, openReview, pendingTarget]);
   useEffect(() => {
     if (!intentError) return;
     setFallback({ ...INITIAL, stage: 'error', message: '공유 내용을 읽지 못했어요. 받은 내용은 다시 시도하거나 직접 검색할 수 있어요.', needsCaption: true });
@@ -374,9 +366,7 @@ export function useShareReceiver(api: ApiClient, onFolderLink?: (url: string | n
       void queue.markResultRead(selected).catch(() => undefined);
     }
   }, [appIsActive, enabled, queue, selected, visible]);
-  const state = selected && reviewCheck && selected.result
-    ? { ...viewState(selected), extract: { ...selected.result, auto_save: 'existing' as const } }
-    : selected ? viewState(selected) : fallback;
+  const state = selected ? viewState(selected) : fallback;
   const retrySelected = useCallback(async (id: string, caption?: string) => {
     background.allowRetry(id);
     const next = await queue.retry(id, caption);
@@ -392,7 +382,7 @@ export function useShareReceiver(api: ApiClient, onFolderLink?: (url: string | n
     if (fallback.payload) await openPayload(fallback.payload);
   }, [fallback.payload, fallback.reviewId, openPayload, openReview, retrySelected, selectedId]);
   const cancelExtract = useCallback(() => { if (selectedId) { background.cancelJob(selectedId); void queue.cancel(selectedId).catch((error) => setInboxError(toUserMessage(error))); } }, [background, queue, selectedId]);
-  const dismiss = useCallback(() => { visibleRef.current = false; background.setContext(enabled, null, appStateRef.current === 'active'); setReviewCheck(false); setVisible(false); setFallback(INITIAL); }, [background, enabled]);
+  const dismiss = useCallback(() => { visibleRef.current = false; background.setContext(enabled, null, appStateRef.current === 'active'); setVisible(false); setFallback(INITIAL); }, [background, enabled]);
   // 저장이 끝나면 그 가게의 사진·메뉴·영업시간을 **그 자리에서** 미리 받아 둔다(2026-12-13).
   // 그러지 않으면 저장된 카드가 사진을 부를 때 네이버를 처음 긁어 1~3초 빈 화면이 보였다.
   const saveDraft = useCallback(async (payload: PlacePayload) => {

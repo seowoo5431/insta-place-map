@@ -32,10 +32,10 @@ export function storeIosShareCredential(
   credential: string,
   alerts: boolean,
   accountId: string | null = null,
-  acceptedBanner = false,
+  acceptedBanner = true,
 ): Promise<void> {
   const store = require('expo-secure-store') as typeof import('expo-secure-store');
-  // `acceptedBanner`(12차 S2): 확장이 '찾고 있어요' 배너를 띄울지. 기본 꺼짐.
+  // `acceptedBanner`(12차 S2): 확장이 '찾고 있어요' 배너를 띄울지. #186부터 기본 켜짐(설정에서 끈다).
   return store.setItemAsync(
     IOS_SHARE_KEY,
     JSON.stringify({ credential, alerts, accountId, acceptedBanner }),
@@ -244,3 +244,4 @@ export function createMemorySecureStore(initial: Record<string, string> = {}): M
   };
   return memory;
 }
+
