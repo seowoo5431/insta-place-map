@@ -40,6 +40,7 @@ def vision(monkeypatch):
     """OpenAI를 부르지 않고 비전 호출만 센다. 확실한 캡처 글자는 AI 보완을 부르지 않게 한다."""
     calls: list[str] = []
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setattr(ai_extractor, "_third_party_analysis_enabled", lambda: True)
 
     def fake_vision(raw, mime, *, tag_vocab=None):
         calls.append(mime)
@@ -177,6 +178,7 @@ def test_batch_reports_limit_even_when_no_capture_can_be_read(client, login, vis
 def test_quota_error_raised_by_gate_is_not_swallowed(monkeypatch):
     """게이트가 한도 오류를 올리면 빈 카드로 삼키지 않고 배치의 ai_limit으로 올라온다."""
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setattr(ai_extractor, "_third_party_analysis_enabled", lambda: True)
     error = billing.AIQuotaExceeded({"remaining": 0, "resets_at": "2026-12-08T00:00:00+09:00"})
 
     def gate():
@@ -191,3 +193,4 @@ def test_quota_error_raised_by_gate_is_not_swallowed(monkeypatch):
     assert items.ai_limit["remaining"] == 0
     assert items[0]["ai_limited"] is True
     assert capture.AI_LIMIT_HINT in items[0]["warnings"]
+
