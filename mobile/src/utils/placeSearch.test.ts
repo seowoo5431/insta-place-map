@@ -7,6 +7,7 @@ import {
   confirmedPlacePhone,
   searchItemDistanceLabel,
   searchItemRegion,
+  searchItemAddress,
   searchItemSubtitle,
   searchItemToPayload,
   searchSummary,
@@ -139,4 +140,12 @@ test('searchResultNumber: 목록은 1번부터 센다', () => {
 test('SEARCH_HINTS: 검색어를 넣기 전 눌러 볼 예시를 보여 준다', () => {
   assert.ok(SEARCH_HINTS.length >= 3);
   assert.ok(SEARCH_HINTS.every((hint) => hint.trim().length > 0));
+});
+
+
+test('검색 주소: 도로명 건물번호를 보존하며 빈 도로명은 지번으로 대신한다', () => {
+  const detailed = { ...KAKAO_ITEM, road_address: ' 대전 중구 가상로 48 ', address: '대전 중구 예시동 17-2' };
+  assert.equal(searchItemAddress(detailed), '대전 중구 가상로 48');
+  assert.equal(searchItemAddress({ ...detailed, road_address: '  ' }), '대전 중구 예시동 17-2');
+  assert.equal(searchItemAddress({ ...detailed, road_address: null, address: null }), null);
 });

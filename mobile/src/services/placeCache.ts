@@ -84,6 +84,15 @@ export async function readPlaceCache(
 // 같은 키는 10초에 한 번만 쓴다 — 다음 실행에 보여 줄 목록이라 몇 초 늦어도 문제없다.
 const WRITE_INTERVAL_MS = 10_000;
 const lastWriteAt = new Map<string, number>();
+const pendingPlaceWrites = new Map<string, Promise<void>>();
+async function serializePlaceWrite(key: string, write: () => Promise<void>): Promise<void> {
+  const next = (pendingPlaceWrites.get(key) ?? Promise.resolve()).catch(() => undefined).then(write);
+  pendingPlaceWrites.set(key, next);
+  try { await next; } finally {
+    if (pendingPlaceWrites.get(key) === next) pendingPlaceWrites.delete(key);
+  }
+}
+
 
 export async function writePlaceCache(
   storage: PlaceCacheStorage,
@@ -91,18 +100,20 @@ export async function writePlaceCache(
   owner: string,
   places: Place[],
   savedAt: string = new Date().toISOString(),
-  options: { force?: boolean } = {},
+  options: { force?: boolean; confirmedEmpty?: boolean } = {},
 ): Promise<void> {
   const trimmed = places.filter(isPlace).slice(0, PLACE_CACHE_MAX_PLACES);
-  if (!trimmed.length) return;
+  const tombstone = options.confirmedEmpty === true && places.length === 0;
+  if (!trimmed.length && !tombstone) return;
   const cacheKey = placeCacheKey(baseUrl, owner);
   const now = Date.now();
   const previous = lastWriteAt.get(cacheKey);
-  if (!options.force && previous !== undefined && now - previous < WRITE_INTERVAL_MS) return;
-  lastWriteAt.set(cacheKey, now);
+  if (!tombstone && !options.force && previous !== undefined && now - previous < WRITE_INTERVAL_MS) return;
+  if (tombstone) lastWriteAt.delete(cacheKey);
+  else lastWriteAt.set(cacheKey, now);
   const payload: StoredSnapshot = { version: PLACE_CACHE_VERSION, owner, places: trimmed, savedAt };
   try {
-    await storage.setItem(cacheKey, JSON.stringify(payload));
+    await serializePlaceWrite(cacheKey, () => storage.setItem(cacheKey, JSON.stringify(payload)));
   } catch {
     // 용량이 꽉 찼거나 저장에 실패해도 이번 실행은 그대로 둔다.
   }
@@ -115,7 +126,9 @@ export function resetPlaceCacheWrites(): void {
 
 export async function clearPlaceCache(storage: PlaceCacheStorage, baseUrl: string, owner: string): Promise<void> {
   try {
-    await storage.removeItem?.(placeCacheKey(baseUrl, owner));
+    const key = placeCacheKey(baseUrl, owner);
+    lastWriteAt.delete(key);
+    await serializePlaceWrite(key, async () => { await storage.removeItem?.(key); });
     await storage.removeItem?.(metaCacheKey(baseUrl, owner));
   } catch {
     // 무시: 로그아웃은 캐시 삭제 성공 여부와 무관하게 진행한다.

@@ -6,6 +6,7 @@ import {
   SHEET_OPEN_PERCENT,
   SHEET_SWIPE_THRESHOLD,
   areaPillBottom,
+  showAreaSearchPill,
   collapseSheet,
   expandSheet,
   mapControlsBottom,
@@ -181,4 +182,17 @@ test('searchSheetHeight: 천장(상태바·헤더 여백)을 넘지 않고 이�
   assert.equal(searchSheetHeight({ screenHeight: 700, topInset: 40, keyboardHeight: 900 }), 700 - 40 - 12);
   assert.equal(searchSheetHeight({ screenHeight: Number.NaN, keyboardHeight: 100 }), 0);
   assert.equal(searchSheetHeight({ screenHeight: 800, keyboardHeight: -50 }), 592);
+});
+
+
+test('다시 찾기: 장소 카드를 열면 카운트·활성 필터와 관계없이 가린다', () => {
+  const map = { hasPreview: false, showMapSearch: false, active: true, count: 1 };
+  assert.equal(showAreaSearchPill(map), true);
+  assert.equal(showAreaSearchPill({ ...map, hasPreview: true }), false);
+  assert.equal(showAreaSearchPill({ ...map, hasPreview: true, bboxFilter: '1,2,3,4' }), false);
+  assert.equal(showAreaSearchPill({ ...map, count: 0, bboxFilter: '1,2,3,4' }), true);
+  assert.equal(showAreaSearchPill({ ...map, count: 0 }), false);
+  assert.equal(showAreaSearchPill({ ...map, showMapSearch: true }), false);
+  assert.equal(showAreaSearchPill({ ...map, active: false }), false);
+  assert.equal(showAreaSearchPill({ ...map, folderId: 'folder' }), false);
 });

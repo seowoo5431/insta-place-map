@@ -87,6 +87,7 @@ function normalizeUser(value: unknown): AuthUser | null {
     provider,
     email: typeof value.email === 'string' ? value.email : null,
     display_name: typeof value.display_name === 'string' ? value.display_name : null,
+    ...(typeof value.nickname === 'string' ? { nickname: value.nickname } : {}),
     ad_free: value.ad_free === true,
     created_at: typeof value.created_at === 'string' ? value.created_at : '',
   };

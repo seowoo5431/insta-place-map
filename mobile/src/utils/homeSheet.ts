@@ -230,3 +230,14 @@ export function searchSheetKeyboardOverlap({
   const keyboard = Number.isFinite(keyboardHeight) ? Math.max(0, keyboardHeight) : 0;
   return Math.max(0, keyboard - Math.max(0, screen - container));
 }
+
+
+/** 장소 카드나 검색창이 열린 동안에는 지도 영역 선택 버튼을 가린다. */
+export function showAreaSearchPill({
+  hasPreview, showMapSearch, active, folderId, bboxFilter, count,
+}: {
+  hasPreview: boolean; showMapSearch: boolean; active: boolean;
+  folderId?: string | null; bboxFilter?: string | null; count?: number;
+}): boolean {
+  return active && !hasPreview && !showMapSearch && !folderId && (Boolean(bboxFilter) || (count ?? 0) > 0);
+}

@@ -102,7 +102,7 @@ export function searchItemToPayload(item: PlaceSearchItem): PlacePayload | null 
   const name = (item.name ?? '').trim();
   if (!name) return null;
   if (item.lat === null || item.lat === undefined || item.lng === null || item.lng === undefined) return null;
-  const address = (item.road_address || item.address || '').trim() || null;
+  const address = searchItemAddress(item);
   const region = (item.region ?? '').trim().slice(0, 40) || null;
   const sourceUrl = item.kakao_place_url || item.place_url || null;
   return {
@@ -119,10 +119,15 @@ export function searchItemToPayload(item: PlaceSearchItem): PlacePayload | null 
   };
 }
 
+/** 검색 결과 행은 제공된 도로명 전체, 없으면 제공된 지번 주소를 보여 준다. */
+export function searchItemAddress(item: Pick<PlaceSearchItem, 'road_address' | 'address'>): string | null {
+  return item.road_address?.trim() || item.address?.trim() || null;
+}
+
 /** 결과 줄의 둘째 줄: 카테고리 · 주소(도로명 우선). 비어 있는 값은 빼고 잇는다. */
 export function searchItemSubtitle(item: PlaceSearchItem): string {
   const category = categoryForSearchItem(item);
-  const address = (item.road_address || item.address || '').trim();
+  const address = searchItemAddress(item);
   if (item.precision === 'approx' && !address) return '동네 중심';
   return [category, address].filter(Boolean).join(' · ');
 }

@@ -130,6 +130,7 @@ export interface PlaceMapProps<T extends MapPinPlace = Place> {
   bottomInset?: number;
   showZoomControls?: boolean;
   showMapControls?: boolean;
+  showSetupNotice?: boolean;
   /** 지도 빈 곳(핀 밖)을 탭했을 때. 홈은 시트를 접어 지도만 크게 보여 준다. */
   onPressBackground?: (point: { latitude: number; longitude: number }) => void;
   /** 지도 이동·줌이 멈췄을 때 보이는 영역(이 지역 재검색, #6). */
@@ -313,6 +314,7 @@ export function PlaceMap<T extends MapPinPlace>({
   bottomInset,
   showZoomControls = true,
   showMapControls = true,
+  showSetupNotice = true,
   onPressBackground,
   onRegionIdle,
   onPickPoint,
@@ -711,10 +713,12 @@ export function PlaceMap<T extends MapPinPlace>({
   if (!naver) {
     return (
       <View style={styles.wrapper} onLayout={measureMap}>
-        <View style={[styles.mapSetupNotice, { bottom: controlsBottom + spacing.md, backgroundColor: colors.surface }]} accessibilityRole="alert">
-          <Ionicons name="information-circle-outline" size={18} color={colors.inkSoft} />
-          <Text style={[styles.mapSetupText, { color: colors.inkSoft }]}>{MAP_SETUP_NOTICE}</Text>
-        </View>
+        {showSetupNotice ? (
+          <View style={[styles.mapSetupNotice, { bottom: controlsBottom + spacing.md, backgroundColor: colors.surface }]} accessibilityRole="alert">
+            <Ionicons name="information-circle-outline" size={18} color={colors.inkSoft} />
+            <Text style={[styles.mapSetupText, { color: colors.inkSoft }]}>{MAP_SETUP_NOTICE}</Text>
+          </View>
+        ) : null}
         <SchematicMap<MapPinPlace>
           places={searchPin ? [...places, { id: 'search-preview', name: searchPin.caption, lat: searchPin.latitude, lng: searchPin.longitude, category: '기타' }] : places}
           photoBaseUrl={photoBaseUrl}

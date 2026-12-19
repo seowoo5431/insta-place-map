@@ -8,6 +8,7 @@ import {
   VENUE_PHOTO_VIEWER_WIDTH,
   venueGalleryUris,
   venuePhotoUri,
+  venuePhotoWidgetUri,
   venuePhotoViewerUri,
   venueViewerPhotos,
 } from './venuePhotoGallery';
@@ -101,4 +102,25 @@ test('상세 화면과 지도에서 펼친 카드 모두 여러 장 갤러리를
   const card = home.slice(home.indexOf('function PinPreviewCard'), home.indexOf('const makeStyles'));
   // 2026-12-13: 펼친 카드도 내 사진(extraUris)을 매장 사진 앞에 이어 5~6장을 넘겨 본다.
   assert.match(card, /<VenuePhoto key=\{place\.id\} api=\{api\} placeId=\{place\.id\} gallery extraUris=\{ownPhotos\}/);
+});
+
+
+test('단일 미리보기: 서명 경로는 이미지 경로로 한 번만 바꾸고 CDN 주소는 그대로 둔다', () => {
+  const token = '/venue-photos/opaque-token';
+  const photo = venuePhotoUri(token, BASE);
+  assert.equal(photo, `${BASE}${token}/image?w=800`);
+  assert.equal(venuePhotoUri(photo, BASE), photo);
+  const cdn = 'https://search.pstatic.net/sample.jpg?size=800';
+  assert.equal(venuePhotoUri(cdn, BASE), cdn);
+  assert.equal(venuePhotoWidgetUri(cdn, BASE), null);
+  assert.equal(venuePhotoWidgetUri(photo, BASE), `${BASE}${token}`);
+  assert.equal(venuePhotoWidgetUri('https://third-party.invalid/venue-photos/token', BASE), null);
+});
+
+
+test('단일 사진과 확대 버튼은 같은 이미지 주소를 사용한다', () => {
+  const view = readFileSync(new URL('../components/VenuePhoto.tsx', import.meta.url), 'utf8');
+  assert.match(view, /const singleUri = displayedPhoto\.uri;/);
+  assert.match(view, /source=\{\{ uri: singleUri \}\}/);
+  assert.match(view, /openViewer\(\[singleUri\], 0\)/);
 });

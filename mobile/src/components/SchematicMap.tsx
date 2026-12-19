@@ -40,9 +40,9 @@ export function SchematicMap<T extends MapPinPlace>({ places, onSelect, selected
     );
   }
 
-  // 최소 범위를 실제 좌표 중심에 맞춘다. 한 핀이 왼쪽 아래 시트 뒤로 밀리지 않게 한다.
-  const focused = pinned.find((place) => place.id === selectedId);
-  const region = fitRegionToPoints((focused ? [focused] : pinned).map((place) => ({
+  // 선택할 때 한 핀으로 확대하면 다른 핀이 화면 밖으로 밀린다.
+  // 전체 범위는 유지하고 겹친 핀 중 선택한 핀만 앞으로 올린다.
+  const region = fitRegionToPoints(pinned.map((place) => ({
     id: place.id, latitude: place.lat as number, longitude: place.lng as number,
   })))!;
 
@@ -75,8 +75,10 @@ export function SchematicMap<T extends MapPinPlace>({ places, onSelect, selected
             hapticKind="select"
             intensity="chip"
             onPress={() => onSelect(place)}
-            style={[
+            style={styles.pinContent}
+            containerStyle={[
               styles.pin,
+              active && styles.selectedPin,
               { left: `${12 + left * 74}%`, top: `${10 + top * 74}%`, transform: [{ translateX: -MAP_PIN_MAX_WIDTH / 2 }, { translateY: -PIN_WITH_LABEL_HEIGHT }] },
             ]}
           >
@@ -101,12 +103,16 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   gridLineH: { position: 'absolute', top: '50%', left: 0, right: 0, height: 1, backgroundColor: colors.line },
   gridLineV: { position: 'absolute', left: '50%', top: 0, bottom: 0, width: 1, backgroundColor: colors.line },
   pin: {
+    // 핀(동그라미)의 아래 끝이 좌표에 오도록 왼쪽 절반·전체 높이만큼 당긴다.
+    // 높이를 고정해 두어 이름표 유무·핀 단계(점·아이콘·사진)와 상관없이 아래 끝이 같다.
     position: 'absolute',
     width: MAP_PIN_MAX_WIDTH,
     height: PIN_WITH_LABEL_HEIGHT,
+  },
+  selectedPin: { zIndex: 1 },
+  pinContent: {
+    flex: 1,
     alignItems: 'center',
-    // 핀(동그라미)의 아래 끝이 좌표에 오도록 왼쪽 절반·전체 높이만큼 당긴다.
-    // 높이를 고정해 두어 이름표 유무·핀 단계(점·아이콘·사진)와 상관없이 아래 끝이 같다.
     justifyContent: 'flex-end',
   },
   note: {
