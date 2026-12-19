@@ -70,14 +70,14 @@ def test_price_override_env(monkeypatch):
     assert ai_usage.estimate_cost_microusd("gpt-6-luna", 1_000_000, 1_000_000) == 3_000_000
 
 
-def test_posthog_is_noop_without_key(monkeypatch):
-    monkeypatch.delenv("POSTHOG_PROJECT_API_KEY", raising=False)
-    monkeypatch.delenv("EXPO_PUBLIC_POSTHOG_KEY", raising=False)
+def test_release_posthog_is_noop_even_with_keys(monkeypatch):
+    monkeypatch.setenv("POSTHOG_PROJECT_API_KEY", "synthetic-test-only")
+    monkeypatch.setenv("EXPO_PUBLIC_POSTHOG_KEY", "synthetic-test-only")
     assert ai_usage.send_daily_event("us_1", {"day": "2026-12-18"}) is False
 
 
 def test_posthog_event_carries_only_aggregates(monkeypatch):
-    monkeypatch.setenv("POSTHOG_PROJECT_API_KEY", "phc_test")
+    monkeypatch.setattr(ai_usage, "posthog_key", lambda: "phc_test")
     captured: list[dict] = []
     monkeypatch.setattr(ai_usage, "_send_posthog", lambda payload: captured.append(payload))
     assert ai_usage.send_daily_event("us_1", {"day": "2026-12-18", "ai_calls": 2}) is True
@@ -108,6 +108,7 @@ def test_post_chat_records_usage_numbers(monkeypatch, client, login):
     session = login()
     user_id = session["user"]["id"]
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setattr(ai_extractor, "_third_party_analysis_enabled", lambda: True)
     from app import http_retry
 
     def fake_post(*_args, **_kwargs):
@@ -130,6 +131,7 @@ def test_post_chat_records_usage_numbers(monkeypatch, client, login):
 def test_extract_route_writes_usage(monkeypatch, client, login):
     """링크/캡션 분석 라우트를 지나면 그 계정의 하루 칸에 호출이 남는다."""
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setattr(ai_extractor, "_third_party_analysis_enabled", lambda: True)
     session = login()
     user_id = session["user"]["id"]
     from app import http_retry
@@ -179,3 +181,4 @@ def test_extract_captures_default_limit_is_ten():
     from app.main import RATE_LIMIT_PER_BUCKET
 
     assert RATE_LIMIT_PER_BUCKET["extract_captures"] == 10
+
