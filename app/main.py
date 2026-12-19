@@ -51,6 +51,7 @@ from .models import (
     MultiExtractRequest,
     NaverLoginRequest,
     NearbyEventsRequest,
+    NicknameUpdate,
     OutboundEventRequest,
     PartyCreate,
     PartyJoinRequest,
@@ -748,6 +749,17 @@ def get_me(ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str,
         "stats": stats_view,
         "ai_quota": billing.ai_quota(internal, usage=usage),
     }
+
+
+@app.patch("/api/auth/me/nickname", tags=["auth"])
+def update_my_nickname(
+    payload: NicknameUpdate,
+    ctx: Annotated[auth.AuthContext, Depends(auth_context)],
+) -> dict[str, str]:
+    user = require_user(ctx)
+    if not db.set_user_nickname(user["id"], payload.nickname):
+        raise api_error(401, "unauthorized", "로그인이 필요해요. 다시 로그인해 주세요.")
+    return {"nickname": payload.nickname}
 
 
 def _revoke_apple_before_delete(user: dict[str, Any]) -> dict[str, Any]:

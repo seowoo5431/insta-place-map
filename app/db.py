@@ -415,6 +415,7 @@ AI_DAILY_COLUMN_MIGRATIONS: dict[str, str] = {
 
 # 사용자 표에 나중에 추가된 컬럼(issue #13: 광고 제거 1회 결제).
 USER_COLUMN_MIGRATIONS: dict[str, dict[str, str]] = {
+    "nickname": {"sqlite": "TEXT", "postgres": "TEXT"},
     "ad_free": {"sqlite": "INTEGER NOT NULL DEFAULT 0", "postgres": "BOOLEAN NOT NULL DEFAULT FALSE"},
     # 추천코드(레퍼럴): 내 코드, 나를 초대한 사람의 코드, 7일 패스 만료 시각.
     "referral_code": {"sqlite": "TEXT", "postgres": "TEXT"},
@@ -1572,7 +1573,8 @@ def _migrate(conn: Connection) -> None:
     if existing_users is not None:
         for column, ddl in USER_COLUMN_MIGRATIONS.items():
             if column not in existing_users:
-                conn.execute(f"ALTER TABLE users ADD COLUMN {column} {ddl[conn.dialect]}")
+                guard = " IF NOT EXISTS" if conn.dialect == "postgres" else ""
+                conn.execute(f"ALTER TABLE users ADD COLUMN{guard} {column} {ddl[conn.dialect]}")
 
     existing_collections = _existing_columns(conn, "collections")
     if existing_collections is not None:
@@ -2145,6 +2147,7 @@ def _user_view(row: Any) -> dict[str, Any]:
         "provider": item["provider"],
         "email": item.get("email"),
         "display_name": item.get("display_name"),
+        **({"nickname": item["nickname"]} if item.get("nickname") is not None else {}),
         # 광고 제거 1회 결제 여부(issue #13). SQLite는 0/1, PostgreSQL은 boolean.
         "ad_free": bool(item.get("ad_free") or False),
         # 추천코드는 비밀이 아니다(내 코드를 친구에게 보여 주는 값).
@@ -2282,6 +2285,13 @@ def upsert_user(
     created = get_user(user_id)
     assert created is not None
     return created
+
+
+def set_user_nickname(user_id: str, nickname: str) -> bool:
+    """로그인 제공처의 이름과는 별개로 내 정보에 보이는 닉네임만 바꾼다."""
+    with get_conn() as conn:
+        updated = conn.execute("UPDATE users SET nickname = ? WHERE id = ?", (nickname, user_id))
+        return updated.rowcount == 1
 
 
 def set_ad_free(user_id: str, value: bool = True) -> dict[str, Any] | None:
