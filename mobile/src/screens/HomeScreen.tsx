@@ -73,7 +73,7 @@ import { formatPrice, pricedVenueMenus } from '../utils/shareInput';
 import { openWithRouteProvider, rememberRouteProvider, type RouteProvider } from '../services/routePreference';
 import { PHOTO_DETAIL_WIDTH, PHOTO_LIST_WIDTH, photoUri, primaryPhoto } from '../utils/photos';
 import { COMPACT_PHOTO_LIMIT, COMPACT_PHOTO_WIDTH, placeGalleryUris } from '../utils/placeGallery';
-import { categoryForSearchItem, searchItemDistanceLabel, searchItemRegion, searchItemToPayload, searchSummary, searchResultNumber, SEARCH_HINTS } from '../utils/placeSearch';
+import { categoryForSearchItem, searchItemAddress, searchItemDistanceLabel, searchItemToPayload, searchSummary, searchResultNumber, SEARCH_HINTS } from '../utils/placeSearch';
 import { findDuplicatePlace, placeKeyFromUrl } from '../utils/duplicatePlace';
 import { SORT_LABELS, distanceBadge, mapCenter, sortPlaces, type LatLng, type PlaceSort } from '../utils/nearSort';
 import { listOriginFor, searchOriginFor } from '../utils/searchOrigin';
@@ -766,8 +766,17 @@ function HomeScreenView({
   const filtered = Boolean(filter.tag || filter.status || filter.category || filter.subCategory
     || filter.region || filter.priceFilter || searchText || (filter.sort === 'near' && filter.origin));
   const filteredPlaces = usePlaces(api, filter, revision, Boolean(sessionOwner) && filtered && !folderId, sessionOwner);
-  const { places: fetchedPage, loading: placesLoading, error: placesError, reload: reloadPlaces,
+  const { places: selectedFetchedPage, loading: placesLoading, error: placesError, reload: reloadPlaces,
     loadMore, hasMore, loadingMore, moreError } = filtered ? filteredPlaces : basePlaces;
+  // 오프라인에서 복원된 방문 상태 칩만, 같은 계정의 기본 목록으로 이어서 보여 준다.
+  // 빈 정상 응답, 검색/폴더/영업시간 등 서버 기준이 필요한 경우는 과거 캐시로 대체하지 않는다.
+  const useSavedStatusFallback = Boolean(sessionOwner && filtered && filteredPlaces.cacheFallbackEligible
+    && !placesLoading && filteredPlaces.matched === null && !selectedFetchedPage.length
+    && !folderId && !showMapSearch && !query && !searchText && !openNow
+    && (filter.status === 'before' || filter.status === 'visited')
+    && !filter.tag && !filter.category && !filter.subCategory && !filter.region
+    && !filter.priceFilter && !filter.origin);
+  const fetchedPage = useSavedStatusFallback ? basePlaces.places : selectedFetchedPage;
   // 지도에도 200곳 상한을 두지 않는다(#2). 다음 페이지는 아래 효과가 뒤에서 이어 받는다.
   const fetched = useMemo(
     () => (deletedPlaceIds.size ? fetchedPage.filter((place) => !deletedPlaceIds.has(place.id)) : fetchedPage),
@@ -800,8 +809,9 @@ function HomeScreenView({
       && (!priceFilter || matchesPriceFilter(place, priceFilter))
       // 지금 영업 중(#44): 영업시간을 확인해 열려 있는 곳만. 모르는 곳은 넣지 않는다(거짓 양성 방지).
       && (!openNow || Boolean(hoursById[place.id] && describeOpeningHours(hoursById[place.id] as OpeningHours).openNow)));
-    return sortPlaces(visible, sort, sort === 'near' ? (origin ?? mapCenter(visible)) : null);
-  }, [category, deletedPlaceIds, fetched, folder, folderId, hoursById, openNow, origin, priceFilter, query, regionFilter, sort, status, subCategoryFilter, tag]);
+    const sortOrigin = searchOriginFor({ sort, location: origin, camera: viewCenterNow() });
+    return sortPlaces(visible, sort, sort === 'near' ? (sortOrigin ?? mapCenter(visible)) : null);
+  }, [category, deletedPlaceIds, fetched, folder, folderId, hoursById, openNow, origin, priceFilter, query, regionFilter, sort, status, subCategoryFilter, tag, viewCenterNow]);
 
   // 저장 장소의 사진·메뉴·영업시간을 뒤에서 미리 받아 둔다(2026-12-13 "핀 눌렀을 때 0.001초").
   // 목록이 (다시) 올 때마다 부르지만 이미 줄 선 장소·이미 데운 장소는 건너뛴다(services/venueWarmup).
@@ -1583,6 +1593,7 @@ function HomeScreenView({
         selectedId={savedPreview?.id ?? null}
         focusOnPinChange={false}
         showZoomControls={false}
+        showSetupNotice={!showMapSearch}
         showMapControls={mapControlsVisible({ hasPreview, previewExpanded, sheet })}
         photoBaseUrl={api.baseUrl}
         bottomInset={hasPreview ? Math.round(previewHeight) : 0}
@@ -1785,7 +1796,7 @@ function HomeScreenView({
         </View>
       ) : null}
 
-      {error ? (
+      {error && !showMapSearch ? (
         <View style={[styles.errorFloat, { top: insets.top + 126 }]}>
           <ErrorNotice message={error} onRetry={reload} offlineHint={places.length > 0} />
         </View>
@@ -1828,7 +1839,8 @@ function HomeScreenView({
           details={savedPreview ? (
             <PinPreviewCard place={savedPreview} api={api}
               onDetail={() => onSelectPlace(savedPreview)} onFolders={() => onOpenPlaceFolders(savedPreview)} />
-          ) : symbolPlace && symbol ? <MapSymbolCard api={api} place={symbolPlace} tap={symbol.tap} /> : null}
+          ) : symbolPlace && symbol ? <MapSymbolCard api={api} place={symbolPlace} tap={symbol.tap}
+            photoPath={symbol.result?.photo_path} attribution={symbol.result?.attribution} /> : null}
           footer={savedPreview ? (
             <>
               <View style={styles.previewFooterRow}>
@@ -1942,8 +1954,8 @@ function HomeScreenView({
             dotColor={sheetDot}
             title={showMapSearch ? '장소 검색' : mapFolder?.title ?? '담은 곳'}
             count={showMapSearch
-              ? (resolvedPublicSearch && searchText.length > 1 ? newSearchItems?.length ?? 0 : null)
-              : places.length}
+              ? (resolvedPublicSearch && !resolvedPublicSearch.error && searchText.length > 1 ? newSearchItems?.length ?? 0 : null)
+              : error || (loading && places.length === 0) ? null : places.length}
             subtitle={minimal ? null : sheetSubtitle}
             moreOpen={sheetMenuOpen}
             moreLabel={sheetMenuOpen ? '목록 메뉴 닫기' : '정렬·폴더·주변 열기'}
@@ -2112,11 +2124,11 @@ function HomeScreenView({
               <>
                 <Text accessibilityRole="header" style={styles.searchSectionTitle}>내 지도에 있는 곳</Text>
                 {placesLoading ? <ListLoading rows={2} compact /> : fetched.length ? (showAllMatches ? fetched : fetched.slice(0, 3)).map((place) => (
-                  <PressableScale key={place.id} accessibilityRole="button" accessibilityLabel={`${place.name}, 저장한 장소`} onPress={() => openSavedPreview(place, true)} style={styles.resultRow}>
+                  <PressableScale key={place.id} accessibilityRole="button" accessibilityLabel={[place.name, place.address?.trim() || null, "저장한 장소"].filter(Boolean).join(", ")} onPress={() => openSavedPreview(place, true)} style={styles.resultRow}>
                     <PeekPlaceImage place={place} baseUrl={api.baseUrl} />
                     <View style={styles.resultBody}>
                       <Text style={styles.resultName} numberOfLines={1}>{place.name}</Text>
-                      <Text style={styles.resultMeta} numberOfLines={1}>{[place.region, place.category].filter(Boolean).join(' · ')}</Text>
+                      <Text style={styles.resultMeta} numberOfLines={2}>{[place.category, place.address?.trim() || '상세 주소 없음'].filter(Boolean).join(' · ')}</Text>
                     </View>
                     <Text kind="tight" style={styles.resultSaved}>저장됨</Text>
                     <Ionicons name="chevron-forward" size={16} color={colors.inkSoft} />
@@ -2144,11 +2156,11 @@ function HomeScreenView({
                   </View>
                 ) : newSearchItems?.map((item, index) => {
                     const category = categoryForSearchItem(item);
-                    const region = searchItemRegion(item);
+                    const address = searchItemAddress(item) ?? '상세 주소 없음';
                     const distance = searchItemDistanceLabel(item);
                     return (
                       <PressableScale key={`${item.source}:${item.name}:${item.lat}:${item.lng}:${index}`} accessibilityRole="button"
-                        accessibilityLabel={[item.name, category, region, distance ? `${distance} 떨어짐` : null, '지도에서 확인'].filter(Boolean).join(', ')}
+                        accessibilityLabel={[item.name, category, address, distance ? `${distance} 떨어짐` : null, '지도에서 확인'].filter(Boolean).join(', ')}
                         disabled={!searchItemToPayload(item)} onPress={() => openSearchItem(item)} style={styles.resultRow}>
                         <Text style={styles.resultNumber}>{searchResultNumber(index)}</Text>
                         <View style={styles.resultMark}>
@@ -2156,7 +2168,7 @@ function HomeScreenView({
                         </View>
                         <View style={styles.resultBody}>
                           <Text style={styles.resultName} numberOfLines={1}>{item.name}</Text>
-                          <Text style={styles.resultMeta} numberOfLines={1}>{[category, region].filter(Boolean).join(' · ')}</Text>
+                          <Text style={styles.resultMeta} numberOfLines={2}>{category} · {address}</Text>
                         </View>
                         {distance ? <Text style={styles.resultDistance}>{distance}</Text> : null}
                         <Ionicons name="add-circle" size={22} color={colors.accentIcon} />
@@ -2182,7 +2194,7 @@ function HomeScreenView({
         ) : minimal ? (
           // 2026-12-17 AI 테스터(민지): 접힌 시트가 `담은 곳 0` 만 보여 주고 어떻게 담는지 안내가 없었다.
           // 폴더 탭처럼 빈 상태를 한 줄로 알려 주되, 접힌 높이를 키우지 않게 짧게 둔다.
-          places.length === 0 && !searchText && !hasFilters ? (
+          !error && !loading && places.length === 0 && !searchText && !hasFilters ? (
             <View style={styles.minimalEmpty} accessibilityLiveRegion="polite">
               <Text style={styles.minimalEmptyText}>
                 아직 담은 곳이 없어요. 아래 + 를 누르거나, 인스타·유튜브에서 공유할 때 땅콩을 골라 보세요.
@@ -2193,6 +2205,8 @@ function HomeScreenView({
           <View style={styles.loadingBox}>
             <ListLoading rows={3} compact />
           </View>
+        ) : error && places.length === 0 ? (
+          <Text style={styles.feedHint}>저장한 장소 수를 확인하지 못했어요.</Text>
         ) : places.length === 0 && (searchText || hasFilters) ? (
           <View style={styles.emptyBox}>
             <Text style={styles.emptyTitle}>
@@ -2689,8 +2703,9 @@ function PreviewNaverLink({ place }: { place: Parameters<typeof naverPlaceLink>[
   );
 }
 
-function MapSymbolCard({ api, place, tap }: {
+function MapSymbolCard({ api, place, tap, photoPath, attribution }: {
   api: ApiClient; place: NonNullable<MapSymbolResult['place']>; tap: MapSymbolTap;
+  photoPath?: string | null; attribution?: MapSymbolResult['attribution'];
 }) {
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
@@ -2702,6 +2717,7 @@ function MapSymbolCard({ api, place, tap }: {
   return (
     <View style={styles.preview}>
       <VenuePhoto api={api} symbol={tap} place={place} height={PLACE_HERO_COMPACT_HEIGHT} overlay={heroOverlay}
+        prefetchedPhoto={photoPath ? { path: photoPath, attribution: attribution ?? null } : undefined}
         fallback={<PlaceCover place={place} height={PLACE_HERO_COMPACT_HEIGHT} overlay={heroOverlay} />} />
       {category ? <Text style={styles.previewMeta}>{category}</Text> : null}
       <PreviewMenus menus={venueMenu?.menus ?? place.menus} />

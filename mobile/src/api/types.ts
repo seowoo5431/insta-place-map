@@ -644,6 +644,8 @@ export interface AuthUser {
   provider: AuthProvider | string;
   email: string | null;
   display_name: string | null;
+  /** 내 정보에서 설정한 닉네임. 로그인 제공처의 이름과는 별개다. */
+  nickname?: string;
   /** 광고 제거 1회 결제를 적용한 계정인지(issue #13). */
   ad_free: boolean;
   /** 내 추천코드(`PN-AB3K`). 처음 추천 화면을 열 때 서버가 만든다. */

@@ -48,8 +48,8 @@ test('13차 P1-3: 경고 아래 기술 표현을 뺐고 확인 필요 설명문�
   assert.match(screen, /<Text style=\{styles\.sectionHint\} numberOfLines=\{1\}>\{reviewSummary\(\[\.\.\.review\]\)\}<\/Text>/);
 });
 
-test('13차 P1-4: 온보딩 칩은 확인이 아니라 채움만 약속한다', () => {
-  const guide = read('components/OnboardingGuide.tsx');
-  assert.ok(guide.includes('>자동으로 채움<'));
-  assert.equal(guide.includes('>자동 확인<'), false);
+test('사용 방법에는 기계가 확인했다는 보장 없이 사용자 확인이 남는다', () => {
+  const guide = read('utils/guide.ts');
+  assert.match(guide, /주소가 맞는지 확인/);
+  assert.doesNotMatch(guide, /자동 확인/);
 });

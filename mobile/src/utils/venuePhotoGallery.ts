@@ -36,6 +36,21 @@ export function venuePhotoUri(url: unknown, baseUrl: string, width: number = VEN
   return absolute;
 }
 
+/** 로드 오류 때는 우리 서버의 HTML 위젯 경로만 사용한다. CDN 사진은 웹뷰로 열지 않는다. */
+export function venuePhotoWidgetUri(url: unknown, baseUrl: string): string | null {
+  if (typeof url !== 'string' || !url.trim()) return null;
+  try {
+    const base = new URL(baseUrl);
+    const candidate = new URL(url.trim(), base);
+    const path = candidate.pathname.match(/^\/(?:api\/places\/)?venue-photos\/[^/]+/);
+    return candidate.origin === base.origin
+      && /^\/(?:api\/places\/)?venue-photos\/[^/]+(?:\/image)?$/.test(candidate.pathname)
+      && path ? `${base.origin}${path[0]}` : null;
+  } catch {
+    return null;
+  }
+}
+
 /** 사진 목록(서버 응답)을 갤러리 주소 배열로. 빈 값·중복은 버린다. */
 export function venueGalleryUris(
   urls: unknown[] | null | undefined,

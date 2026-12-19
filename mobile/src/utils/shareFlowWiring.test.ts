@@ -103,10 +103,12 @@ test('재시도에 입력한 최신 캡션과 저장 완료 복원값을 확인 
   assert.match(screen, /useState<Place \| null>\(\(\) => state\.savedPlace \?\? null\)/);
 });
 
-test('도식 지도는 단일 핀과 선택 핀을 최소 범위의 중앙으로 배치한다', async () => {
+test('도식 지도 범위는 모든 핀에 맞추고 선택해도 다른 핀의 위치를 유지한다', async () => {
   const schematic = await source('src/components/SchematicMap.tsx');
   assert.match(schematic, /fitRegionToPoints/);
-  assert.match(schematic, /focused \? \[focused\] : pinned/);
+  assert.match(schematic, /fitRegionToPoints\(pinned\.map/);
+  assert.match(schematic, /active && styles\.selectedPin/);
+  assert.doesNotMatch(schematic, /focused \? \[focused\] : pinned/);
   assert.doesNotMatch(schematic, /const top = 1 - \(\(place\.lat/);
   assert.match(schematic, /0\.5 - \(\(place\.lat as number\) - region\.latitude\) \/ region\.latitudeDelta/);
 });

@@ -292,7 +292,7 @@ export interface ApiClient {
   /** 지도 보이는 영역 안의 내 저장 장소 개수·동네(이 지역 재검색 배지, #6). */
   countPlacesInBounds(
     bounds: MapBounds,
-    options?: RequestOptions,
+    options?: RequestOptions & { filters?: Pick<ListPlacesQuery, 'status' | 'tag' | 'category' | 'sub_category' | 'region' | 'price_filter'> },
   ): Promise<{ matched: number; region_label: string | null }>;
   /** 여러 장소의 영업시간을 한 번에("지금 영업 중" 필터, #44). 키가 없으면 `available: false`. */
   placeOpeningHours(
@@ -452,6 +452,7 @@ export interface ApiClient {
   /** 네이버 로그인: 인가 코드(+state·redirect_uri)를 서버가 네이버 API 로 교환·검증한다. */
   loginNaver(input: SocialLoginInput, options?: RequestOptions): Promise<AuthResponse>;
   getMe(options?: RequestOptions): Promise<MeResponse>;
+  updateNickname(nickname: string, options?: RequestOptions): Promise<{ nickname: string }>;
   deleteAccount(options?: RequestOptions): Promise<DeleteAccountResponse>;
   /** 게스트로 저장한 장소·폴더·사진·메모·코멘트·파티를 새 로그인 계정으로 옮긴다. */
   linkAccount(input: AccountLinkInput, options?: RequestOptions): Promise<AccountLinkResponse>;
@@ -783,6 +784,12 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       request<ListPlacesResponse>(
         `/api/places${buildQuery({
           bbox: `${bounds.west},${bounds.south},${bounds.east},${bounds.north}`,
+          status: opts?.filters?.status,
+          tag: opts?.filters?.tag,
+          category: opts?.filters?.category,
+          sub_category: opts?.filters?.sub_category,
+          region: opts?.filters?.region,
+          price_filter: opts?.filters?.price_filter,
           count_only: 'true',
           limit: 1,
         })}`,
@@ -1192,6 +1199,9 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         signal: opts?.signal,
       }),
     getMe: (opts) => request<MeResponse>('/api/auth/me', { signal: opts?.signal }),
+    updateNickname: (nickname, opts) => request<{ nickname: string }>('/api/auth/me/nickname', {
+      method: 'PATCH', body: { nickname }, signal: opts?.signal,
+    }),
     deleteAccount: (opts) =>
       request<DeleteAccountResponse>('/api/auth/me', { method: 'DELETE', signal: opts?.signal }),
     linkAccount: (input, opts) =>

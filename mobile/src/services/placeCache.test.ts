@@ -116,3 +116,32 @@ test('짧은 시간에 여러 번 저장해도 캐시는 10초에 한 번만 쓴
   await writePlaceCache(storage, 'https://api', 'u9', [place('c')], undefined, { force: true });
   assert.deepEqual((await readPlaceCache(storage, 'https://api', 'u9'))?.places.map((item) => item.id), ['c']);
 });
+
+test('a confirmed empty list replaces a previous disk write and survives a restart', async () => {
+  const storage = memoryStorage();
+  const set = storage.setItem;
+  let finish!: () => void;
+  let started!: () => void;
+  const pending = new Promise<void>((resolve) => { finish = resolve; });
+  const first = new Promise<void>((resolve) => { started = resolve; });
+  const calls: number[] = [];
+  storage.setItem = async (key, raw) => {
+    calls.push(JSON.parse(raw).places.length);
+    if (calls.length === 1) { started(); await pending; }
+    await set(key, raw);
+  };
+  const base = 'https://empty-regression.invalid';
+  const owner = 'offline-restore';
+  const previous = writePlaceCache(storage, base, owner, [place('previous')]);
+  await first;
+  const empty = writePlaceCache(storage, base, owner, [], undefined, { confirmedEmpty: true });
+  await Promise.resolve();
+  assert.deepEqual(calls, [1]);
+  finish();
+  await Promise.all([previous, empty]);
+  assert.deepEqual(calls, [1, 0]);
+  assert.equal(await readPlaceCache(storage, base, owner), null);
+  await writePlaceCache(storage, base, owner, [place('new')]);
+  await writePlaceCache(storage, base, owner, []);
+  assert.equal((await readPlaceCache(storage, base, owner))?.places[0]?.id, 'new');
+});

@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Animated,
   KeyboardAvoidingView,
+  Linking,
   Modal,
   Platform,
   Pressable,
@@ -25,6 +26,7 @@ import { PressableScale } from '../components/PressableScale';
 import { hapticLight } from '../services/haptics';
 import { useMotionSettings } from '../hooks/useMotionSettings';
 import { useSheetAnimation } from '../hooks/useSheetAnimation';
+import type { AnalysisAlertPermission } from '../services/analysisNotificationsNative';
 import { providerLabel } from '../services/authProviders';
 import { badgesFor, topBadge } from '../utils/badges';
 import { confirmAction } from '../utils/confirmAction';
@@ -36,6 +38,10 @@ import { adFreeRowState } from '../services/adFreeSale';
 import { AppDialogLayer } from '../components/AppDialog';
 import { readAppInfo } from '../services/appInfo';
 import { FEEDBACK_CATEGORY_OPTIONS, feedbackErrorMessage, isFeedbackSendable } from '../utils/feedbackSheet';
+import { NICKNAME_MAX_LENGTH, validateNickname } from '../utils/nickname';
+
+// #159 is not deployed. Do not let TestFlight call an unavailable account endpoint.
+const PROFILE_NICKNAME_EDIT_AVAILABLE = false;
 
 export interface AccountScreenProps {
   visible: boolean;
@@ -57,7 +63,7 @@ export interface AccountScreenProps {
   onRestorePurchases?: () => Promise<string | null>;
   onOpenGuide: () => void;
   onEnableAnalysisAlerts?: () => void;
-  analysisAlertsEnabled?: boolean;
+  analysisAlertPermission?: AnalysisAlertPermission;
   /** 12차 S2: 확장의 "찾고 있어요" 접수 배너(기본 꺼짐). */
   acceptedBanner?: boolean;
   onToggleAcceptedBanner?: (value: boolean) => void;
@@ -95,7 +101,7 @@ export function AccountScreen({
   onRestorePurchases,
   onOpenGuide,
   onEnableAnalysisAlerts,
-  analysisAlertsEnabled,
+  analysisAlertPermission = 'unavailable',
   acceptedBanner = false,
   onToggleAcceptedBanner,
   onDismiss,
@@ -110,6 +116,21 @@ export function AccountScreen({
   const theme = useTheme();
   const motion = useMotionSettings();
   const [me, setMe] = useState<MeResponse | null>(null);
+  const [nicknameDraft, setNicknameDraft] = useState<string | null>(null);
+  const [nicknameError, setNicknameError] = useState<string | null>(null);
+  const [nicknameSaving, setNicknameSaving] = useState(false);
+  const [nicknameNotice, setNicknameNotice] = useState(false);
+  const [justSavedNickname, setJustSavedNickname] = useState<{ owner: string; value: string } | null>(null);
+  const nicknameRequest = useRef<AbortController | null>(null);
+  const nicknameRevision = useRef(0);
+  const userId = user?.id;
+  useEffect(() => {
+    setNicknameDraft(null);
+    setNicknameError(null);
+    setNicknameSaving(false);
+    setNicknameNotice(false);
+    return () => { nicknameRequest.current?.abort(); nicknameRequest.current = null; };
+  }, [userId, visible]);
   const [signingOut, setSigningOut] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -120,26 +141,31 @@ export function AccountScreen({
   const loadMe = useCallback(async () => {
     setError(null);
     setMeError(null);
+    const revision = nicknameRevision.current;
     try {
       const response = await api.getMe();
+      if (response.user.id !== userId) return;
       setMe(response);
+      if (revision === nicknameRevision.current) setJustSavedNickname(null);
       onUserLoaded?.(response);
     } catch (err) {
       // 401 은 클라이언트 훅이 로그인 화면으로 돌린다. 그 밖의 실패는 여기서 알린다.
       setMeError(toUserMessage(err));
     }
-  }, [api, onUserLoaded]);
+  }, [api, onUserLoaded, userId]);
 
   useEffect(() => {
     if (!visible) return undefined;
     let cancelled = false;
+    const revision = nicknameRevision.current;
     setError(null);
     setMeError(null);
     void api
       .getMe()
       .then((response) => {
-        if (cancelled) return;
+        if (cancelled || response.user.id !== userId) return;
         setMe(response);
+        if (revision === nicknameRevision.current) setJustSavedNickname(null);
         onUserLoaded?.(response);
       })
       .catch((err: unknown) => {
@@ -148,10 +174,40 @@ export function AccountScreen({
     return () => {
       cancelled = true;
     };
-  }, [visible, api, onUserLoaded]);
+  }, [visible, api, onUserLoaded, userId]);
 
-  const currentUser = me?.user ?? user;
-  const stats: PlaceStats | null = me?.stats ?? null;
+  const currentMe = me && me.user.id === userId ? me : null;
+  const currentUser = currentMe?.user ?? user;
+  const nickname = justSavedNickname && justSavedNickname.owner === userId
+    ? justSavedNickname.value : currentUser?.nickname;
+  const profileName = nickname || currentUser?.display_name
+    || (currentUser?.provider === 'guest' ? '게스트' : '이름 없음');
+  const validNickname = nicknameDraft === null ? null : validateNickname(nicknameDraft);
+  const saveNickname = async () => {
+    if (!PROFILE_NICKNAME_EDIT_AVAILABLE || !userId || !validNickname || nicknameRequest.current || validNickname === nickname) return;
+    const controller = new AbortController();
+    nicknameRequest.current = controller;
+    setNicknameSaving(true);
+    setNicknameError(null);
+    try {
+      const result = await api.updateNickname(validNickname, { signal: controller.signal });
+      if (controller.signal.aborted) return;
+      nicknameRevision.current += 1;
+      setJustSavedNickname({ owner: userId, value: result.nickname });
+      setMe((previous) => previous?.user.id === userId
+        ? { ...previous, user: { ...previous.user, nickname: result.nickname } } : previous);
+      setNicknameDraft(null);
+      setNicknameNotice(true);
+    } catch (err) {
+      if (!controller.signal.aborted) setNicknameError(toUserMessage(err));
+    } finally {
+      if (nicknameRequest.current === controller) {
+        nicknameRequest.current = null;
+        setNicknameSaving(false);
+      }
+    }
+  };
+  const stats: PlaceStats | null = currentMe?.stats ?? null;
   const stampProgress = stats?.total ? Math.min(100, Math.round(100 * stats.visited / stats.total)) : 0;
   // 뱃지는 한 줄에 하나만 — 프로필 옆에 조용히 얹는다(목록으로 늘어놓지 않는다).
   const badge = stats
@@ -161,11 +217,19 @@ export function AccountScreen({
   // '광고 제거' 줄의 상태 — 판매 중이 아니면 산 계정에게만 '적용됨'을 조용히 보여 준다.
   const adFreeRow = adFreeRowState(adFreeSaleVisible, isAdFree);
   // AI 분석 무료 한도(me.ai_quota). 광고 제거 계정은 '무제한'.
-  const quota = me?.ai_quota ?? null;
+  const quota = currentMe?.ai_quota ?? null;
   const [restoring, setRestoring] = useState(false);
   const [restoreNotice, setRestoreNotice] = useState<string | null>(null);
   // '의견 보내기'(2026-12-17): 버그 제보·기능 제안·기타 한 줄. 계정 모달 안 오버레이로 띄운다
   // (RN Modal 을 또 겹치지 않는다 — iOS 에서 두 번째 모달이 안 뜨는 사례가 있었다).
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [notificationSettingsError, setNotificationSettingsError] = useState(false);
+  useEffect(() => {
+    if (!visible) {
+      setNotificationsOpen(false);
+      setNotificationSettingsError(false);
+    }
+  }, [visible]);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [feedbackCategory, setFeedbackCategory] = useState<FeedbackCategory>('bug');
   const [feedbackText, setFeedbackText] = useState('');
@@ -275,7 +339,7 @@ export function AccountScreen({
     });
   }, [currentUser?.provider, deleting, signOut, signingOut]);
 
-  const initial = (currentUser?.display_name ?? currentUser?.email ?? '나').trim().slice(0, 1) || '나';
+  const initial = Array.from((nickname || currentUser?.display_name || '나').trim())[0] || '나';
   const busy = signingOut || deleting;
 
   return (
@@ -309,8 +373,22 @@ export function AccountScreen({
                   {/* 이름 줄에 뱃지 하나만 — 이메일은 아랫줄 전체를 쓴다(잘리지 않게). */}
                   <View style={styles.nameRow}>
                     <Text style={styles.profileName} numberOfLines={1}>
-                      {currentUser?.display_name || (currentUser?.provider === 'guest' ? '게스트' : '이름 없음')}
+                      {profileName}
                     </Text>
+                    {PROFILE_NICKNAME_EDIT_AVAILABLE && userId ? (
+                      <PressableScale
+                        accessibilityRole="button" accessibilityLabel="닉네임 수정"
+                        onPress={() => {
+                          setNicknameError(null);
+                          setNicknameNotice(false);
+                          setNicknameDraft(nickname ?? currentUser?.display_name ?? '');
+                        }}
+                        disabled={nicknameDraft !== null}
+                        style={styles.nicknameEdit}
+                      >
+                        <Ionicons name="create-outline" color={colors.inkSoft} size={19} />
+                      </PressableScale>
+                    ) : null}
                     {badge ? (
                       <View style={styles.badgePill}>
                         <Text style={styles.badgePillText}>{badge.emoji} {badge.label}</Text>
@@ -323,6 +401,35 @@ export function AccountScreen({
                   </Text>
                 </View>
               </View>
+              {nicknameDraft !== null ? (
+                <View style={styles.nicknameForm}>
+                  <Text style={styles.profileMeta}>닉네임 · 최대 {NICKNAME_MAX_LENGTH}자</Text>
+                  <TextInput
+                    style={styles.nicknameInput}
+                    accessibilityLabel="닉네임"
+                    placeholder="원하는 닉네임"
+                    placeholderTextColor={colors.inkFaint}
+                    value={nicknameDraft}
+                    editable={!nicknameSaving}
+                    onChangeText={(value) => { setNicknameDraft(value); setNicknameError(null); }}
+                    returnKeyType="done"
+                    maxLength={80}
+                    onSubmitEditing={() => void saveNickname()}
+                  />
+                  <Text style={styles.profileMeta}>땅콩 내 정보에만 표시돼요. 로그인 계정은 그대로예요.</Text>
+                  {nicknameError ? (
+                    <Text style={styles.statsFailedText} accessibilityLiveRegion="polite">{nicknameError}</Text>
+                  ) : null}
+                  <View style={styles.nicknameActions}>
+                    <Button label="취소" size="sm" variant="ghost" disabled={nicknameSaving}
+                      onPress={() => { setNicknameDraft(null); setNicknameError(null); }} />
+                    <Button label="닉네임 저장" size="sm" loading={nicknameSaving}
+                      disabled={!validNickname || validNickname === nickname} onPress={() => void saveNickname()} />
+                  </View>
+                </View>
+              ) : nicknameNotice ? (
+                <Text style={styles.groupNotice} accessibilityLiveRegion="polite">닉네임을 바꿨어요.</Text>
+              ) : null}
               <View style={styles.separator} />
               {stats ? (
                 <>
@@ -405,34 +512,47 @@ export function AccountScreen({
                     setFeedbackOpen(true);
                   }}
                 />
-                {onEnableAnalysisAlerts ? (
+                {(onEnableAnalysisAlerts || onToggleAcceptedBanner) ? (
                   <>
                     <View style={styles.separator} />
-                    <SettingsRow
-                      icon="notifications-outline"
-                      title="공유 결과 알림"
-                      value={analysisAlertsEnabled ? '켜짐' : '켜기'}
-                      disabled={analysisAlertsEnabled}
-                      onPress={onEnableAnalysisAlerts}
-                    />
-                  </>
-                ) : null}
-                {/* 12차 S2: 확장의 "찾고 있어요" 접수 배너 — 기본 꺼짐. 결과 알림과 따로 켜고 끈다. */}
-                {onToggleAcceptedBanner ? (
-                  <>
-                    <View style={styles.separator} />
-                    <View style={styles.row}>
-                      <Ionicons name="share-outline" size={19} color={colors.inkSoft} />
-                      <Text style={styles.rowTitle}>공유 접수 배너</Text>
-                      <Switch
-                        accessibilityLabel="공유 접수 배너, 공유하면 찾고 있어요 배너를 띄웁니다"
-                        value={acceptedBanner}
-                        onValueChange={onToggleAcceptedBanner}
-                        trackColor={{ false: colors.lineStrong, true: colors.peanut }}
-                        thumbColor={colors.white}
-                        ios_backgroundColor={colors.lineStrong}
-                      />
-                    </View>
+                    <SettingsRow icon="notifications-outline" title="알림"
+                      actionIcon={notificationsOpen ? 'chevron-up' : 'chevron-down'}
+                      expanded={notificationsOpen} onPress={() => setNotificationsOpen((open) => !open)} />
+                    {notificationsOpen ? (
+                      <View style={styles.notificationOptions}>
+                        {onToggleAcceptedBanner ? (
+                          <View style={styles.row}>
+                            <View style={styles.notificationCopy}>
+                              <Text style={styles.rowTitle}>공유 접수 배너</Text>
+                              <Text style={styles.notificationHint}>링크를 보내면 ‘찾고 있어요’를 보여 줘요.</Text>
+                            </View>
+                            <Switch accessibilityLabel="공유 접수 배너" value={acceptedBanner}
+                              onValueChange={onToggleAcceptedBanner}
+                              trackColor={{ false: colors.lineStrong, true: colors.peanut }}
+                              thumbColor={colors.white} ios_backgroundColor={colors.lineStrong} />
+                          </View>
+                        ) : null}
+                        {onEnableAnalysisAlerts ? (
+                          <>
+                            {onToggleAcceptedBanner ? <View style={styles.separator} /> : null}
+                            <SettingsRow title="공유 결과 알림"
+                              value={analysisAlertPermission === 'granted' ? '켜짐 · 설정'
+                                : analysisAlertPermission === 'denied' ? '꺼짐 · 설정'
+                                : analysisAlertPermission === 'undetermined' ? '켜기' : '사용 불가'}
+                              onPress={analysisAlertPermission === 'unavailable' ? undefined : () => {
+                                setNotificationSettingsError(false);
+                                if (analysisAlertPermission === 'undetermined') onEnableAnalysisAlerts();
+                                else void Linking.openSettings().catch(() => setNotificationSettingsError(true));
+                              }} />
+                            {notificationSettingsError ? (
+                              <Text accessibilityLiveRegion="polite" style={styles.notificationHint}>
+                                기기의 설정에서 땅콩 알림을 바꿔 주세요.
+                              </Text>
+                            ) : null}
+                          </>
+                        ) : null}
+                      </View>
+                    ) : null}
                   </>
                 ) : null}
                 {/* 밝기(#43): 자동(기기 설정)·밝게·어둡게. 지도·시트 팔레트가 바로 바뀐다.
@@ -627,6 +747,7 @@ function SettingsRow({
   danger = false,
   busy = false,
   disabled = false,
+  expanded,
 }: {
   icon?: keyof typeof Ionicons.glyphMap;
   title: string;
@@ -638,6 +759,7 @@ function SettingsRow({
   danger?: boolean;
   busy?: boolean;
   disabled?: boolean;
+  expanded?: boolean;
 }) {
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
@@ -673,7 +795,7 @@ function SettingsRow({
     <PressableScale
       accessibilityRole="button"
       accessibilityLabel={value ? `${title} ${value}` : title}
-      accessibilityState={{ disabled, busy }}
+      accessibilityState={{ disabled, busy, expanded }}
       disabled={disabled}
       onPress={onPress}
       style={[styles.row, disabled ? styles.inactive : null]}
@@ -754,6 +876,10 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   avatarText: { ...typography.title, color: colors.accentDark },
   profileText: { flex: 1, gap: 3 },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs + 2 },
+  nicknameEdit: { minWidth: touchSize, minHeight: touchSize, alignItems: 'center', justifyContent: 'center' },
+  nicknameForm: { paddingHorizontal: spacing.lg, paddingBottom: spacing.md, gap: spacing.xs },
+  nicknameInput: { minHeight: touchSize, borderRadius: radius.md, backgroundColor: colors.surfaceMuted, paddingHorizontal: spacing.md, ...typography.body, color: colors.ink },
+  nicknameActions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: spacing.xs },
   profileName: { ...typography.heading, fontWeight: '700', color: colors.ink, flexShrink: 1 },
   profileMeta: { ...typography.small, fontSize: 12, color: colors.inkSoft, fontWeight: '400' },
   statsRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: spacing.md },
@@ -791,6 +917,9 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.sm,
   },
+  notificationOptions: { paddingLeft: spacing.lg, backgroundColor: colors.surface },
+  notificationCopy: { flex: 1, minWidth: 0, gap: 2 },
+  notificationHint: { ...typography.micro, color: colors.inkSoft },
   rowTitle: { ...typography.subtitle, color: colors.ink, flex: 1 },
   rowTitleDanger: { color: colors.danger },
   rowValue: { ...typography.small, color: colors.inkSoft, maxWidth: '48%', textAlign: 'right' },

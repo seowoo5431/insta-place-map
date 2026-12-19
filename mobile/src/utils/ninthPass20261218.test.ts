@@ -106,32 +106,18 @@ test('9차 A6: 검색 결과가 없으면 다음 길(동네 이름·위치 직�
 });
 
 // ── D4. 온보딩 시각 카드 채우기 ───────────────────────────────────────────
-test('9차 D4: 1단계는 공유 시트, 2단계는 링크→장소 카드, 3단계는 지도 핀+폴더를 그린다', () => {
+test('온보딩: 간결한 공유·확인·저장 아이콘으로 동작을 구분한다', () => {
   const guide = read('components/OnboardingGuide.tsx');
-  // 1단계: 게시물 카드 조각 + 공유 시트(손잡이·아이콘 줄·라벨 줄), 땅콩만 강조.
-  assert.match(guide, /postMock/);
-  assert.match(guide, /shareSheetMock/);
-  assert.match(guide, /sheetGrip/);
-  assert.match(guide, /shareSheetIconOn/);
-  assert.match(guide, /shareSheetLabelOn[^\n]*땅콩/);
-  // 2단계: 링크 칸 → 찾은 장소 카드(썸네일·이름·주소 줄·자동 확인 배지).
-  assert.match(guide, /findLink/);
-  assert.match(guide, /saveAddressRow/);
-  assert.match(guide, /findBadgeRow/);
-  // 3단계: 지도 길(헤어라인) + 핀 셋 + 폴더 칩.
-  assert.match(guide, /mapRoadH1/);
-  assert.match(guide, /mapRoadV2/);
-  assert.match(guide, /mapPinWrapA/);
-  assert.match(guide, /folderChips/);
+  for (const icon of ['share-outline', 'search-outline', 'bookmark-outline']) {
+    assert.ok(guide.includes(icon), icon);
+  }
+  assert.match(guide, /STEP_ICONS\[step\.key\]/);
+  assert.match(guide, /guideShareHint\(Platform\.OS\)/);
 });
 
-test('9차 D4: 시각 카드는 새 기능을 약속하는 글자를 넣지 않는다(그림만)', () => {
-  const guide = read('components/OnboardingGuide.tsx');
-  const art = guide.slice(guide.indexOf('function ShareArt'), guide.indexOf('function StepArt'));
-  const labels = [...art.matchAll(/>([^<>{}\n]{2,20})</g)].map((m) => (m[1] ?? '').trim()).filter(Boolean);
-  for (const label of labels) {
-    assert.equal(/출시|곧|준비 중|지원 예정/.test(label), false, label);
-  }
+test('사용 방법에 출시 예정 기능이나 옵션을 소개하지 않는다', () => {
+  const copy = read('utils/guide.ts');
+  assert.doesNotMatch(copy, /준비 중|지원 예정|자동 저장/);
 });
 
 // ── B. 44pt 미만 터치 영역 보완 ──────────────────────────────────────────

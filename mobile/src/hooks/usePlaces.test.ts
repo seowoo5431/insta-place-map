@@ -67,5 +67,5 @@ test('usePlaces 요청 키가 listSortParams 를 쓰고, HomeScreen 은 가까�
   assert.match(hook, /sort: listSort,\s*lat: listLat,\s*lng: listLng,/);
   assert.doesNotMatch(hook, /sort: serverNear \? 'near' : \(filter\.sort \?\? 'recent'\)/);
   const home = read('screens/HomeScreen.tsx');
-  assert.match(home, /sortPlaces\(visible, sort, sort === 'near' \? \(origin \?\? mapCenter\(visible\)\) : null\)/);
+  assert.match(home, /sortPlaces\(visible, sort, sort === 'near' \? \(sortOrigin \?\? mapCenter\(visible\)\) : null\)/);
 });

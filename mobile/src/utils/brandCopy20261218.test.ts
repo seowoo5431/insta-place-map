@@ -26,10 +26,10 @@ test('온보딩 머리말은 구름이 4차 확정(안 1) 문구 그대로다', 
   assert.equal(/해외|일본|도쿄|오사카/.test(GUIDE_INTRO.headline + GUIDE_INTRO.body), false);
 });
 
-test('사용 방법 화면이 확정 머리말을 그리고, 단계는 세 장 그대로다', () => {
+test('첫 실행은 기존 브랜드 한 줄을 유지하고, 도움말은 간단한 제목을 사용한다', () => {
   const guide = readFileSync(path.join(SRC, 'components', 'OnboardingGuide.tsx'), 'utf8');
-  assert.match(guide, /GUIDE_INTRO\.headline/);
-  assert.match(guide, /GUIDE_INTRO\.body/);
+  assert.match(guide, /firstRun \? GUIDE_INTRO\.headline/);
+  assert.match(guide, /장소 담는 법/);
   assert.equal(GUIDE_STEPS.length, 3);
 });
 

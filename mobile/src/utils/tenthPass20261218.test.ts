@@ -15,21 +15,10 @@ const SRC = fileURLToPath(new URL('..', import.meta.url));
 const read = (rel: string) => readFileSync(path.join(SRC, rel), 'utf8');
 
 // ── E1. 온보딩 2단계: 링크 → 찾은 값 → 확인 흐름이 한눈에 ──────────────────
-test('12차 E1: 2단계 카드는 약속할 수 있는 값(이름·주소)과 자동 확인만 보여 준다', () => {
-  const guide = read('components/OnboardingGuide.tsx');
-  // 13차 P1-4: `자동 확인`은 확인까지 해 준다는 약속으로 보여 `자동으로 채움`으로 낮췄다.
-  for (const label of ['이름', '주소', '자동으로 채움']) {
-    assert.ok(guide.includes(`>${label}<`), `2단계 카드에 ${label} 칩이 없다`);
-  }
-  // 12차 E: 메뉴는 못 읽는 경우가 많아 '✓ 메뉴' 약속을 뺐다.
-  assert.equal(guide.includes('>메뉴<'), false, '메뉴 약속 칩이 남았다');
-  // 회색 스켈레톤 바 대신 실제 예시 이름·주소를 보여 준다.
-  assert.ok(guide.includes('어니언 성수'));
-  assert.ok(guide.includes('서울 성동구 아차산로9길 8'));
-  // 카드가 바탕과 같은 색이면 다시 '빈 절반'처럼 보인다 — 면을 준다.
-  assert.match(guide, /findCard:\s*\{[\s\S]*?backgroundColor: colors\.surface/);
-  // 썸네일은 카드 면 위에서 보여야 한다(같은 색이면 사라진다).
-  assert.match(guide, /saveThumb:\s*\{[\s\S]*?backgroundColor: colors\.surfaceMuted/);
+test('장소 확인 단계는 이름·주소 확인을 안내하고 메뉴나 자동 저장을 약속하지 않는다', () => {
+  const guide = read('utils/guide.ts');
+  assert.match(guide, /장소 확인하기.*이름과 주소/);
+  assert.doesNotMatch(guide.split("\n").find((line) => line.includes("장소 확인하기")) ?? "", /자동 확인|메뉴|자동 저장/);
 });
 
 // ── E2. 저장 확인 경고: 간격을 넓히고 글자를 키운다 ────────────────────────
