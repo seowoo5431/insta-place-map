@@ -17,12 +17,29 @@
 from __future__ import annotations
 
 import html
+import os
+import re
 
 from .services import billing
 
 SITE_NAME = "땅콩"
 SITE_TAGLINE = "링크로 찾은 곳을 내 지도에"
-CONTACT_EMAIL = "seowoo5431@gmail.com"
+# Leave existing deployments unchanged until a monitored support mailbox is chosen.
+_DEFAULT_CONTACT_EMAIL = "seowoo5431@gmail.com"
+_CONTACT_MAILBOX = re.compile(r"[A-Za-z0-9.!_+\-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
+
+
+def support_email(value: str | None) -> str:
+    """One plain mailbox, suitable for text and a mailto link in policy pages."""
+    address = (value or "").strip()
+    if not address:
+        return _DEFAULT_CONTACT_EMAIL
+    if not _CONTACT_MAILBOX.fullmatch(address):
+        raise ValueError("TTANGKONG_SUPPORT_EMAIL must be a single email address")
+    return address
+
+
+CONTACT_EMAIL = support_email(os.getenv("TTANGKONG_SUPPORT_EMAIL"))
 LAST_UPDATED = "2026-12-14"
 EFFECTIVE_DATE = "2026-12-14"
 ACCOUNT_DELETE_ENDPOINT = "DELETE /api/auth/me"
