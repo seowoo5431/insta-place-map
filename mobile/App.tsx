@@ -700,8 +700,8 @@ function Root() {
       });
       // 접수 성공(응답 job id)을 확인한 뒤에만, 그 계정·그 접수(receipt UUID)와 맞는 항목만 지운다(2026-12-19).
       if (!response?.job?.id) return false;
-      await removePendingShares([{ idempotency_key: item.idempotency_key, account_id: item.account_id ?? null }]);
-      if (item.account_id && item.account_id !== auth.session.user.id) {
+      const removed = await removePendingShares([{ idempotency_key: item.idempotency_key, account_id: item.account_id ?? null }]);
+      if (removed && item.account_id && item.account_id !== auth.session.user.id) {
         await forgetLinkedReceipt(AsyncStorage, api.baseUrl, item).catch(() => {});
       }
       return true;
