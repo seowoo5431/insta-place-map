@@ -299,9 +299,9 @@ function Root() {
     setGuideOpen(false);
     showSavedOnMap(place);
   }, [showSavedOnMap]);
-  // 12차 S2: 확장의 "찾고 있어요" 배너는 기본 꺼짐. 설정에서 켜면 확장이 키체인 값으로 읽는다.
+  // 12차 S2: 확장의 "찾고 있어요" 배너는 기본 켜짐(#186). 설정에서 끄면 확장이 키체인 값으로 읽는다.
   const shareOwnerKey = auth.status === 'signedIn' ? auth.session.user.id : 'legacy';
-  const [acceptedBanner, setAcceptedBanner] = useState(false);
+  const [acceptedBanner, setAcceptedBanner] = useState(true);
   useEffect(() => {
     let active = true;
     void readAcceptedBanner(AsyncStorage, shareOwnerKey).then((value) => {

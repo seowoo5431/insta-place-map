@@ -15,7 +15,8 @@ import UserNotifications
  *   큐 파일의 값과 **둘 다** 맞을 때 그 파일만 지운다.
  * - 그 밖(401·오프라인·5xx·응답 확인 불가)은 `upload_state = "failed"` 로 바꿔 앱 JS 가 같은 idempotency_key로
  *   다시 보내게 한다(서버가 owner·링크·캡션으로 중복을 거른다).
- * - "찾고 있어요" 접수 배너는 접수가 **확인된 뒤에만**, 키체인의 `acceptedBanner` 를 켠 사용자에게만 띄운다(기본 꺼짐).
+ * - "찾고 있어요" 접수 배너는 접수가 **확인된 뒤에만** 띄운다. 키체인 `acceptedBanner` 는 기본 켜짐
+ *   (`?? true`)이고, 설정에서 끈 사용자(`false`)에게만 띄우지 않는다(#186).
  *
  * Expo 모듈 자동 연결: `modules/ttangkong-widget/expo-module.config.json` 의 `apple.appDelegateSubscribers`.
  */
@@ -207,10 +208,11 @@ public final class ShareUploadBackgroundSubscriber: ExpoAppDelegateSubscriber {
     return try? JSONDecoder().decode(ShareCredential.self, from: data)
   }
 
-  /// 접수가 확인된 뒤에만 띄운다. `acceptedBanner` 가 기본 꺼짐이고, 계정이 일치할 때만.
+  /// 접수가 확인된 뒤에만 띄운다. `acceptedBanner` 는 기본 켜짐(값이 없으면 켜짐, #186),
+  /// 설정에서 끈 경우(`false`)에만 띄우지 않으며, 계정이 일치할 때만.
   private func notifyAcceptedIfEnabled(accountId: String, key: String) {
     guard let credential = shareCredential(),
-          credential.acceptedBanner == true,
+          credential.acceptedBanner ?? true,
           credential.accountId == accountId else { return }
     let center = UNUserNotificationCenter.current()
     center.getNotificationSettings { settings in

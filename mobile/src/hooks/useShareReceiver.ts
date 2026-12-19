@@ -54,7 +54,7 @@ export interface ShareReceiverHandle extends ShareReceiverState {
 interface ReceiverOptions {
   enabled?: boolean;
   ownerKey?: string | null;
-  /** 12차 S2: 확장의 "찾고 있어요" 배너(기본 꺼짐). 확장은 키체인에 적힌 이 값을 읽는다. */
+  /** 12차 S2: 확장의 "찾고 있어요" 배너(#186부터 기본 켜짐, 설정에서 끈다). 확장은 키체인에 적힌 이 값을 읽는다. */
   acceptedBanner?: boolean;
   onOpen?: () => void;
   onOpenSaved?: (place: Place) => void;
@@ -84,7 +84,7 @@ function viewState(job: AnalysisReview): ShareReceiverState {
 export function useShareReceiver(api: ApiClient, onFolderLink?: (url: string | null) => boolean, options: ReceiverOptions = {}): ShareReceiverHandle {
   const enabled = options.enabled ?? true;
   const ownerKey = options.ownerKey ?? 'legacy';
-  const acceptedBanner = options.acceptedBanner ?? false;
+  const acceptedBanner = options.acceptedBanner ?? true;
   const authorizedRef = useRef({ enabled, ownerKey });
   authorizedRef.current = { enabled, ownerKey };
   const isCurrentOwner = useCallback(() => authorizedRef.current.enabled && authorizedRef.current.ownerKey === ownerKey, [ownerKey]);

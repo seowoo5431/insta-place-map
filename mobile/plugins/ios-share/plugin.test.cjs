@@ -178,10 +178,35 @@ test('본 앱은 공유 확장의 백그라운드 완료 이벤트를 받아 계
   assert.match(subscriber, /item\["account_id"\] as\? String\) \?\? ""\) == accountId/);
   // 확인 못 하면 failed 로 바꿔 앱 재전송이 이어 받게 한다.
   assert.match(subscriber, /item\["upload_state"\] = "failed"/);
-  // 접수 배너는 확인 뒤에만, acceptedBanner 기본 꺼짐 유지.
-  assert.match(subscriber, /credential\.acceptedBanner == true/);
+  // 접수 배너는 확인 뒤에만, acceptedBanner 는 #186부터 기본 켜짐(값이 없으면 켜짐).
+  assert.match(subscriber, /credential\.acceptedBanner \?\? true/);
+  assert.doesNotMatch(subscriber, /credential\.acceptedBanner == true/);
   assert.match(subscriber, /땅콩에서 장소를 찾고 있어요/);
   assert.match(subscriber, /center\.add\(request\)/);
+});
+
+test('접수 배너(acceptedBanner)는 #186부터 기본 켜짐이고 설정에서 끄는 옵션을 유지한다', () => {
+  const shareDefaults = readFileSync(join(MOBILE, 'src', 'services', 'shareDefaults.ts'), 'utf8');
+  const authStorage = readFileSync(join(MOBILE, 'src', 'services', 'authStorage.ts'), 'utf8');
+  const receiver = readFileSync(join(MOBILE, 'src', 'hooks', 'useShareReceiver.ts'), 'utf8');
+  const account = readFileSync(join(MOBILE, 'src', 'screens', 'AccountScreen.tsx'), 'utf8');
+  const app = readFileSync(join(MOBILE, 'App.tsx'), 'utf8');
+  const subscriber = readFileSync(
+    join(MOBILE, 'modules', 'ttangkong-widget', 'ios', 'ShareUploadBackgroundSubscriber.swift'), 'utf8'
+  );
+  // 저장값이 '0'일 때만 꺼짐 — 값이 없으면 켜짐, 읽기 실패도 기본 켜짐.
+  assert.match(shareDefaults, /await storage\.getItem\(acceptedBannerKey\(ownerKey\)\)\) !== '0'/);
+  assert.match(shareDefaults, /return true;\n  \}\n\}\n\nexport async function writeAcceptedBanner/);
+  // 끄기 저장은 그대로 남는다('0').
+  assert.match(shareDefaults, /enabled \? '1' : '0'/);
+  // 키체인 기본값·훅·설정 화면·앱 상태의 기본은 켜짐.
+  assert.match(authStorage, /acceptedBanner = true/);
+  assert.match(receiver, /options\.acceptedBanner \?\? true/);
+  assert.match(account, /acceptedBanner = true/);
+  assert.match(account, /onValueChange=\{onToggleAcceptedBanner\}/);
+  assert.match(app, /const \[acceptedBanner, setAcceptedBanner\] = useState\(true\)/);
+  // 확장은 값을 읽지 않고 판정은 본 앱 완료 처리에서만 — 기본 꺼짐 비교를 쓰지 않는다.
+  assert.match(subscriber, /credential\.acceptedBanner \?\? true/);
 });
 
 test('본 앱 위젯 모듈도 접수별 파일 큐에서 계정+receipt 가 맞는 항목만 지운다(2026-12-19)', () => {

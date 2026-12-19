@@ -346,7 +346,7 @@ final class ShareViewController: UIViewController {
     let alerts: Bool
     /// 앱이 함께 적어 두는 계정 id(예전 저장본에는 없을 수 있다).
     let accountId: String?
-    /// 접수 배너를 띄울지(12차 S2, 기본 꺼짐 — 본 앱의 완료 처리에서만 쓴다).
+    /// 접수 배너를 띄울지(12차 S2, #186부터 기본 켜짐 — 판정은 본 앱의 완료 처리에서만 하고, 확장은 값을 읽지 않는다).
     let acceptedBanner: Bool?
   }
 
