@@ -506,3 +506,40 @@ def test_ios_share_retry_with_caption_auto_saves_when_it_becomes_confident(clien
     assert job["saved_place_id"]
     assert job["result"]["auto_save"] == "created"
     assert _places(client, headers)["total"] == 1
+
+
+@pytest.mark.parametrize("manual,uncertain", [(True, False), (False, True), (False, False)])
+def test_share_promoted_during_extraction(client, login, monkeypatch, manual, uncertain):
+    """A second share arrives after claim but before the original job commits."""
+    from app.services import place_analysis_jobs as jobs
+
+    monkeypatch.setenv("PINMAP_AUTO_SAVE_ENABLED", "0")
+    session = login()
+    headers = _auth(session["access_token"])
+    extension = _extension_headers(client, lambda: session)
+    folder = client.post("/api/folders", headers=headers, json={"title": "검증", "color": "rose"}).json()
+    created = client.post(
+        "/api/place-analysis-jobs", headers=headers,
+        json={"url": LINK, "idempotency_key": "before-share", "manual_save": manual},
+    )
+    job_id = created.json()["job"]["id"]
+    _confident_extract(monkeypatch, needs_review=["region"] if uncertain else [])
+    original = jobs.extractor.extract_place
+    deliveries = []
+
+    def during_extract(**kwargs):
+        response = client.post(
+            "/api/place-analysis-jobs/ios-share", headers=extension,
+            json={"url": LINK, "idempotency_key": "during-share", "folder_id": folder["id"]},
+        )
+        deliveries.append(response.json()["job_id"])
+        return original(**kwargs)
+
+    monkeypatch.setattr(jobs.extractor, "extract_place", during_extract)
+    assert jobs._run_job(job_id)
+    assert deliveries == [job_id]
+    job = client.get(f"/api/place-analysis-jobs/{job_id}", headers=headers).json()["job"]
+    assert job["status"] == "succeeded"
+    assert _places(client, headers)["total"] == (0 if uncertain else 1)
+    expected = [] if uncertain else [job["saved_place_id"]]
+    assert client.get(f"/api/folders/{folder['id']}", headers=headers).json()["place_ids"] == expected
