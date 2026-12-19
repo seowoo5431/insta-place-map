@@ -782,7 +782,11 @@ function Root() {
       setLinkLoginOpen(false);
       setAccountOpen(false);
       // 성공 안내는 시스템 알림창 대신 한 줄 스낵바로(A-3).
-      showToast(linkPending ? '계정을 연결했지만 일부 공유 항목은 다시 확인해 주세요.' : linkMessage(result.linked), { tone: linkPending ? 'error' : 'success' });
+      if (linkPending) {
+        showToast('계정을 연결했지만 일부 공유 항목은 다시 확인해 주세요.', { tone: 'error' });
+      } else {
+        showToast(linkMessage(result.linked), { tone: 'success' });
+      }
     },
     [api, auth],
   );
