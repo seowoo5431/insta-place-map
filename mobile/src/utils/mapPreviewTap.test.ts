@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import {
   metersBetween,
   normalizePlaceName,
+  retryFailedMapSymbol,
   sameMapPlace,
   shouldDismissPreview,
 } from './mapPreviewTap';
@@ -85,4 +86,27 @@ test('지도는 빈 곳 탭(onTapMap)과 이름표 탭(onTapSymbol)을 모두 �
   assert.match(map, /onTapSymbol=\{onTapSymbol\}/);
   // 드래그·줌은 탭 이벤트가 아니므로 카드가 닫히지 않는다.
   assert.match(read('/screens/HomeScreen.tsx'), /onRegionIdle=\{rememberBounds\}/);
+});
+
+
+test('a failed map symbol alone can retry once with a fresh request identity', () => {
+  const tap = { caption: '삼성스토어', latitude: 36.3, longitude: 127.4 };
+  const failed = { tap, error: '잠시 문제가 생겼어요.' };
+  const retry = retryFailedMapSymbol(failed, tap, false);
+  assert.deepEqual(retry, tap);
+  assert.notEqual(retry, tap);
+  for (const active of [retry, null, { ...tap }]) assert.equal(retryFailedMapSymbol(failed, active, false), null);
+  assert.equal(retryFailedMapSymbol(failed, tap, true), null);
+  assert.equal(retryFailedMapSymbol({ tap }, tap, false), null);
+  assert.equal(retryFailedMapSymbol(null, tap, false), null);
+});
+
+test('compact symbol error shows its own lookup retry while the top error continues to reload the list', () => {
+  const home = read('/screens/HomeScreen.tsx');
+  assert.match(home, /onRetry=\{!savedPreview && !symbolPlace && symbol\?\.error && !previewClosing \? retrySymbolLookup : undefined\}/);
+  assert.match(home, /activeSymbol\.current = tap;\s*setSymbol\(\{ tap \}\);/);
+  assert.match(home, /장소 정보 다시 불러오기[^\n]*onPress=\{onRetry\}/);
+  assert.match(home, /<ErrorNotice message=\{error\} onRetry=\{reload\}/);
+  assert.match(home, /getMapSymbol\(symbolTap, \{ includePhoto: true, signal: controller.signal \}\)/);
+  assert.match(home, /if \(controller\.signal\.aborted \|\| activeSymbol\.current !== symbolTap\) return;/);
 });

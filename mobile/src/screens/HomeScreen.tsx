@@ -56,7 +56,7 @@ import { PICK_POINT_BANNER, pinPickTarget, type PinPickTarget } from '../utils/p
 import { NO_CHIP_FILTERS, chipOn, normalizeChipFilters, toggleChip, type ChipFilters, type ChipSelection } from '../utils/filterChips';
 import { SortSheet } from '../components/SortSheet';
 import { PRICE_FILTERS, matchesPriceFilter } from '../utils/menuSearch';
-import { sameMapPlace, shouldDismissPreview, type MapPoint, type MapTapKind } from '../utils/mapPreviewTap';
+import { retryFailedMapSymbol, sameMapPlace, shouldDismissPreview, type MapPoint, type MapTapKind } from '../utils/mapPreviewTap';
 import { SelectionBar } from '../components/SelectionBar';
 import { BulkFolderSheet } from '../components/BulkFolderSheet';
 import { NearbySavedSheet } from '../components/NearbySavedSheet';
@@ -594,6 +594,13 @@ function HomeScreenView({
     // 2026-12-13: 같은 이름표를 다시 눌렀으면 방금 받은 이름·사진을 캐시에서 **바로** 쓴다.
     const cached = readSymbolResult(tap);
     setSymbol(cached ? { tap, result: cached } : { tap });
+  };
+
+  const retrySymbolLookup = () => {
+    const tap = retryFailedMapSymbol(symbol, activeSymbol.current, previewClosing);
+    if (!tap) return;
+    activeSymbol.current = tap;
+    setSymbol({ tap });
   };
 
   const openSearchItem = (item: PlaceSearchItem) => {
@@ -1834,6 +1841,7 @@ function HomeScreenView({
             hero={Boolean(savedPreview || symbolPlace)}
             page={savedPreview ? previewPager : null}
             onPrev={() => swipePreview('prev')} onNext={() => swipePreview('next')}
+            onRetry={!savedPreview && !symbolPlace && symbol?.error && !previewClosing ? retrySymbolLookup : undefined}
             onToggle={savedPreview || symbolPlace ? () => setPlaceCardExpanded(!previewExpanded) : undefined}
             onClose={requestPreviewClose} />)}
           details={savedPreview ? (
@@ -2605,14 +2613,14 @@ function CompactSymbolActions({ saving, error, onSaveMap, onSaveFolder, onDirect
   );
 }
 
-function PreviewHeader({ name, subtitle, expanded, saved, hero, page, onPrev, onNext, onToggle, onClose }: {
+function PreviewHeader({ name, subtitle, expanded, saved, hero, page, onPrev, onNext, onRetry, onToggle, onClose }: {
   name: string; subtitle?: string; expanded: boolean; saved: boolean;
   /** 펼친 본문이 사진 카드(이름·카테고리·주소)를 보여 주는가. 그러면 펼친 동안 헤더 글자는 숨긴다. */
   hero?: boolean;
   /** 근처 장소 몇 번째인지(스와이프 안내). 1곳뿐이면 그리지 않는다. */
   page?: { index: number; total: number } | null;
   onPrev?: () => void; onNext?: () => void;
-  onToggle?: () => void; onClose: () => void;
+  onRetry?: () => void; onToggle?: () => void; onClose: () => void;
 }) {
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
@@ -2623,6 +2631,7 @@ function PreviewHeader({ name, subtitle, expanded, saved, hero, page, onPrev, on
       {saved ? <Ionicons name="bookmark" size={13} color={colors.accentIcon} /> : null}
     </View>
     {subtitle ? <Text style={styles.previewMeta} numberOfLines={2}>{subtitle}</Text> : null}
+    {onRetry ? <Button label="장소 정보 다시 불러오기" size="sm" variant="secondary" icon="refresh" onPress={onRetry} /> : null}
   </View>;
   return (
     <View style={styles.previewHeader}>

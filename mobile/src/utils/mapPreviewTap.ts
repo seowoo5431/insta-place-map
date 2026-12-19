@@ -76,3 +76,14 @@ export function shouldDismissPreview(
   if (kind === 'background') return true;
   return state.sameAsPreview;
 }
+
+
+/** Start a fresh request for the currently displayed failed symbol, not for a closed or superseded card. */
+export function retryFailedMapSymbol<T extends object>(
+  selection: { tap: T; error?: string } | null,
+  activeTap: T | null,
+  closing: boolean,
+): T | null {
+  if (closing || !selection?.error || selection.tap !== activeTap) return null;
+  return { ...selection.tap };
+}
