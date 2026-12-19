@@ -61,7 +61,11 @@ public final class TtangkongWidgetModule: Module {
   /// 업로드 성공 전에 큐를 비우면 오프라인·서버 오류 때 링크가 영구히 사라진다(3차 점검 #3).
   @JS
   func peekPendingShares() -> String {
-    return Self.json(pendingShareItems())
+    let items = pendingShareItems()
+    if items.contains(where: { ($0["upload_state"] as? String) == "uploading" }) {
+      ShareUploadBackgroundSubscriber.requestTaskCheck()
+    }
+    return Self.json(items)
   }
 
   /// 성공이 확인된 접수만 지운다 — `account_id` 와 `idempotency_key`(receipt UUID)가 **둘 다** 맞는 항목만.

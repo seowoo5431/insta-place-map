@@ -106,14 +106,15 @@ test('백그라운드 전송 중(uploading)인 접수는 앱이 곧바로 재전
   assert.deepEqual(inFlight.map((row) => row.idempotency_key), ['r1']);
 });
 
-test('전송 중 상태가 오래 지나면(기본 120초) 멈춘 것으로 보고 재전송을 허용한다', () => {
+test('전송 중에는 시간만으로 재전송하지 않고 네이티브 상태 변경을 기다린다', () => {
   const nowMs = 1_800_000_000_000;
   const fresh = item({ idempotency_key: 'fresh', upload_state: 'uploading', updated_at: nowMs / 1000 - 30 });
   const stale = item({ idempotency_key: 'stale', upload_state: 'uploading', updated_at: nowMs / 1000 - 121 });
   assert.equal(isShareUploadInFlight(fresh, nowMs), true);
-  assert.equal(isShareUploadInFlight(stale, nowMs), false);
-  // 시각이 없으면 영원히 막지 않는다(재전송 허용).
-  assert.equal(isShareUploadInFlight(item({ idempotency_key: 'no-time', upload_state: 'uploading' }), nowMs), false);
+  assert.equal(isShareUploadInFlight(stale, nowMs), true);
+  assert.equal(partitionUploadingShares([stale], nowMs).ready.length, 0);
+  assert.equal(partitionUploadingShares([{...stale, upload_state:'failed'}], nowMs).ready.length, 1);
+  assert.equal(isShareUploadInFlight(item({ idempotency_key: 'no-time', upload_state: 'uploading' }), nowMs), true);
 });
 
 function fixture() {
