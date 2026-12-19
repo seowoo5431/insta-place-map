@@ -441,14 +441,16 @@ def _process_claimed_job(job_id: str, row: Any) -> bool:
         automatic = _automatic_place(result, row)
         # iOS 공유 작업은 확실할 때만 사람 손 없이 저장한다(엄격한 게이트).
         # `PINMAP_AUTO_SAVE_ENABLED`가 켜지면 모든 작업이 이 엄격한 게이트를 쓴다.
-        ios_share = bool(row["ios_share"])
-        strict_auto = auto_save_enabled() or ios_share
-        if strict_auto:
-            automatic = _strict_auto_save_place(result, row)
+        strict_default = auto_save_enabled()
         with db.get_conn() as conn:
-            completed = conn.execute("UPDATE place_analysis_jobs SET status='succeeded', error_code=NULL, error_message=NULL, updated_at=? WHERE id=? AND status='running' RETURNING saved_place_id, manual_save", (_now(), job_id)).fetchone()
+            completed = conn.execute("UPDATE place_analysis_jobs SET status='succeeded', error_code=NULL, error_message=NULL, updated_at=? WHERE id=? AND status='running' RETURNING saved_place_id, manual_save, ios_share, folder_id", (_now(), job_id)).fetchone()
             if completed is None:
                 return True
+            # 분석 도중 같은 링크가 공유되면 저장 기준과 폴더가 바뀔 수 있다.
+            strict_auto = strict_default or bool(completed["ios_share"])
+            if strict_auto:
+                automatic = _strict_auto_save_place(result, row)
+            folder_id = completed["folder_id"]
             saved_id = completed["saved_place_id"]
             if automatic and not saved_id and (strict_auto or not completed["manual_save"]):
                 place, result["auto_save"] = db.save_automatic_place(conn, automatic)
@@ -456,9 +458,9 @@ def _process_claimed_job(job_id: str, row: Any) -> bool:
                 result["saved"] = {key: value for key, value in place.items() if key != "owner_id"}
             conn.execute("UPDATE place_analysis_jobs SET result_json=?, saved_place_id=? WHERE id=?", (json.dumps(result, ensure_ascii=False), saved_id, job_id))
         # 자동 저장도 공유 시트에서 고른 폴더에 담는다(권한이 없으면 조용히 건너뛴다).
-        if saved_id and row["folder_id"]:
+        if saved_id and folder_id:
             try:
-                db.collection_add_places(row["folder_id"], [saved_id], row["owner_id"])
+                db.collection_add_places(folder_id, [saved_id], row["owner_id"])
             except Exception:
                 pass
         # 사진·메뉴·영업시간 선반입(2026-12-13): 저장까지 끝난 곳, 또는 저장 전이라도 어느
