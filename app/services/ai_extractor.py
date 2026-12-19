@@ -6,7 +6,7 @@
 1. 규칙 추출 + 카카오 로컬 검색으로 이름·좌표가 확실하면(`confidence >= 0.75`,
    `coord_accuracy == "exact"`) **AI를 부르지 않는다(0원)**. 대부분의 링크·캡션이 여기서 끝난다.
 2. `이름 미확인`·`confidence < 0.75`·`exact` 좌표 없음 중 하나라도 걸리면,
-   `OPENAI_API_KEY`가 있을 때만 `chat/completions`(`response_format: json_object`, 8초)를
+   수집이 허용되고 `OPENAI_API_KEY`가 있을 때만 `chat/completions`(`response_format: json_object`, 8초)를
    **한 번** 불러 상호·주소·메뉴와 나머지 장소 정보를 정밀 추출한다.
    이어서 읽은 `name + region`으로 카카오 로컬 검색을 한 번 더 돌려 실제 좌표(`exact`)를 맞춘다.
 3. 키가 없거나 오류·타임아웃이면 `None`을 돌려주고 호출부는 규칙 결과를 그대로 쓴다.
@@ -15,6 +15,7 @@
 캡처(`capture.py`)는 `text_hint`가 없을 때 같은 모델의 **비전 입력**으로 화면 속
 가게명·동네·카테고리·메뉴를 읽는다. 키가 없으면 기존 `offline_rules` 폴백 그대로다.
 
+첫 공개판에서는 별도 동의 경로가 마련되기 전까지 외부 AI 전송을 차단한다.
 비밀값(`OPENAI_API_KEY`)은 서버 환경변수로만 읽고 응답·로그·오류 메시지에 남기지 않는다.
 """
 
@@ -143,8 +144,15 @@ PLACE_ID_PATTERNS = (
 # --------------------------------------------------------------------------- #
 # 설정·호출 여부
 # --------------------------------------------------------------------------- #
+def _third_party_analysis_enabled() -> bool:
+    """건별 동의 확인을 연결하기 전에는 어떤 빌드 설정으로도 외부 분석을 켜지 않는다."""
+    return False
+
+
 def api_key() -> str | None:
-    """`OPENAI_API_KEY`. 공백뿐이면 미설정으로 본다."""
+    """명시적 동의 흐름으로 허용된 경우에만 서버 키를 읽는다."""
+    if not _third_party_analysis_enabled():
+        return None
     return (os.environ.get("OPENAI_API_KEY") or "").strip() or None
 
 
@@ -759,3 +767,4 @@ def fields_to_text(fields: dict[str, Any]) -> str:
     if fields.get("tags"):
         lines.append(" ".join(f"#{tag}" for tag in fields["tags"]))
     return "\n".join(lines)
+
