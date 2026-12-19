@@ -1,10 +1,11 @@
-"""Durable, single-process place-analysis job queue for local SQLite development."""
+"""Durable place-analysis job queue (SQLite local · PostgreSQL operations)."""
 from __future__ import annotations
 
 import hashlib
 import json
 import logging
 import os
+import socket
 import threading
 import time
 import uuid
@@ -19,9 +20,21 @@ from ..db import KST
 from ..models import PlaceCreate
 from . import ai_extractor, ai_usage, analysis_push, billing, extractor, geocode, overseas
 
-_WORKER: threading.Thread | None = None
+_WORKERS: list[threading.Thread] = []
+_WORKER: threading.Thread | None = None  # 첫 워커(예전 단일 워커 이름과 호환)
+_WORKER_LOCK = threading.Lock()
+_HEARTBEAT_THREAD: threading.Thread | None = None
 _STOP = threading.Event()
 _WAKE = threading.Event()
+# 지금 이 프로세스가 처리 중인 작업 id(다중 워커 · 하트비트 · 복구에서 함께 쓴다).
+_ACTIVE_JOBS: set[str] = set()
+_ACTIVE_LOCK = threading.Lock()
+_RECOVERY_LOCK = threading.Lock()
+# 이 프로세스의 워커 이름. 어느 인스턴스가 작업을 점유했는지 남긴다(개인정보 없음).
+WORKER_ID = f"{socket.gethostname() or 'host'}:{os.getpid()}:{uuid.uuid4().hex[:8]}"
+# 환경변수 `PLACE_ANALYSIS_WORKERS`(기본 3, 최소 1) 개의 워커가 큐를 나눠 처리한다.
+_DEFAULT_WORKERS = 3
+_MAX_WORKERS = 16
 # 작업 하나가 실패해도 워커가 잠깐 쉬었다가 다음 작업으로 넘어가게 한다(스레드를 죽이지 않는다).
 _ERROR_PAUSE_SECONDS = 1.0
 # 일이 없을 때 DB를 다시 읽는 주기(초). 예전에는 1초마다 `place_analysis_jobs`와
@@ -32,12 +45,14 @@ _IDLE_POLL_SECONDS = max(1.0, float(os.getenv("PINMAP_ANALYSIS_IDLE_POLL_SECONDS
 
 # 오래 멈춘 `running` 작업 복구 기준(초). 분석은 보통 수십 초 안에 끝난다.
 STALE_RUNNING_SECONDS = int(os.getenv("PINMAP_ANALYSIS_STALE_SECONDS", "900"))
+# 작업 점유 lease(초)와 lease를 갱신하는 하트비트 주기(초). 워커가 살아 있는 동안은
+# lease_expires_at·updated_at을 계속 늘려 다른 인스턴스가 이 작업을 되돌리지 않게 한다.
+LEASE_SECONDS = int(os.getenv("PINMAP_ANALYSIS_LEASE_SECONDS", "300"))
+_HEARTBEAT_SECONDS = float(os.getenv("PINMAP_ANALYSIS_HEARTBEAT_SECONDS", "60"))
 # 같은 작업을 이만큼 재시도해도 끝나지 않으면 사용자가 다시 시도할 수 있는 실패 상태로 둔다.
 MAX_ANALYSIS_ATTEMPTS = int(os.getenv("PINMAP_ANALYSIS_MAX_ATTEMPTS", "3"))
 _RECOVERY_INTERVAL_SECONDS = float(os.getenv("PINMAP_ANALYSIS_RECOVERY_SECONDS", "60"))
 
-# 지금 이 프로세스가 처리 중인 작업 id. `updated_at`이 늦게 갱신돼도 복구 대상에서 뺀다.
-_CURRENT_JOB: str | None = None
 _LAST_RECOVERY_AT = 0.0
 
 LOGGER = logging.getLogger(__name__)
@@ -146,6 +161,9 @@ def _row(row: Any) -> dict[str, Any]:
     item.pop("input_key", None)
     item.pop("owner_id", None)
     item.pop("manual_save", None)
+    # 점유 메타데이터는 서버 내부용이라 응답에 내보내지 않는다.
+    item.pop("worker_id", None)
+    item.pop("lease_expires_at", None)
     return item
 
 
@@ -230,7 +248,7 @@ def cancel(job_id: str, owner_id: str | None) -> dict[str, Any] | None:
         return None
     if job["status"] in {"queued", "running"}:
         with db.get_conn() as conn:
-            conn.execute("UPDATE place_analysis_jobs SET status='canceled', updated_at=? WHERE id=? AND status IN ('queued', 'running')", (_now(), job_id))
+            conn.execute("UPDATE place_analysis_jobs SET status='canceled', worker_id=NULL, lease_expires_at=NULL, updated_at=? WHERE id=? AND status IN ('queued', 'running')", (_now(), job_id))
             conn.commit()
     return get(job_id, owner_id)
 
@@ -253,7 +271,7 @@ def retry(job_id: str, owner_id: str | None, text: str | None = None) -> dict[st
             return _reuse(conn, duplicate, manual_save)[0]
         try:
             conn.execute("""UPDATE place_analysis_jobs SET text=?, input_key=?, status='queued', attempts=0, result_json=NULL,
-                error_code=NULL, error_message=NULL, updated_at=? WHERE id=? AND owner_scope=?
+                error_code=NULL, error_message=NULL, worker_id=NULL, lease_expires_at=NULL, updated_at=? WHERE id=? AND owner_scope=?
                 AND status=? AND attempts=? AND saved_place_id IS NULL""",
                 (new_text, input_key, _now(), job_id, scope, job["status"], job["attempts"]))
         except Exception:
@@ -382,20 +400,41 @@ def _verify_link_location(result: dict[str, Any]) -> None:
     result["signals"] = {**signals, "auto_save_match": True}
 
 
+def _active_job_ids() -> list[str]:
+    with _ACTIVE_LOCK:
+        return list(_ACTIVE_JOBS)
+
+
+def _lease_deadline(now_dt: datetime) -> str:
+    return (now_dt + timedelta(seconds=max(1, LEASE_SECONDS))).isoformat(timespec="seconds")
+
+
 def _run_job(job_id: str) -> bool:
-    """queued 작업 하나를 점유해 처리한다. 처리 중인 id는 오래 멈춘 작업 복구에서 뺀다."""
-    global _CURRENT_JOB
+    """queued 작업 하나를 점유해 처리한다. 처리 중인 id는 오래 멈춘 작업 복구에서 뺀다.
+
+    점유는 `status='queued'` 조건부 UPDATE 한 번이라 워커 여러 개·인스턴스 여러 개가 같은
+    작업을 골라도 한 곳만 가져간다. 점유와 함께 worker_id·lease_expires_at을 적고, 처리 중에는
+    하트비트가 lease를 갱신한다.
+    """
+    now_dt = datetime.now(KST)
+    now = now_dt.isoformat(timespec="seconds")
     with db.get_conn() as conn:
-        claimed = conn.execute("UPDATE place_analysis_jobs SET status='running', attempts=attempts+1, updated_at=? WHERE id=? AND status='queued'", (_now(), job_id))
+        claimed = conn.execute(
+            "UPDATE place_analysis_jobs SET status='running', attempts=attempts+1, updated_at=?, "
+            "worker_id=?, lease_expires_at=? WHERE id=? AND status='queued'",
+            (now, WORKER_ID, _lease_deadline(now_dt), job_id),
+        )
         conn.commit()
         if not claimed.rowcount:
             return False
         row = conn.execute("SELECT * FROM place_analysis_jobs WHERE id=?", (job_id,)).fetchone()
-    _CURRENT_JOB = job_id
+    with _ACTIVE_LOCK:
+        _ACTIVE_JOBS.add(job_id)
     try:
         return _process_claimed_job(job_id, row)
     finally:
-        _CURRENT_JOB = None
+        with _ACTIVE_LOCK:
+            _ACTIVE_JOBS.discard(job_id)
 
 
 def _process_claimed_job(job_id: str, row: Any) -> bool:
@@ -436,7 +475,13 @@ def _process_claimed_job(job_id: str, row: Any) -> bool:
         if strict_auto:
             automatic = _strict_auto_save_place(result, row)
         with db.get_conn() as conn:
-            completed = conn.execute("UPDATE place_analysis_jobs SET status='succeeded', error_code=NULL, error_message=NULL, updated_at=? WHERE id=? AND status='running' RETURNING saved_place_id, manual_save", (_now(), job_id)).fetchone()
+            # lease를 잃고 다른 인스턴스가 다시 점유한 작업이면 늦게 끝난 내 결과로 덮지 않는다.
+            completed = conn.execute(
+                "UPDATE place_analysis_jobs SET status='succeeded', error_code=NULL, error_message=NULL, "
+                "worker_id=NULL, lease_expires_at=NULL, updated_at=? "
+                "WHERE id=? AND status='running' AND worker_id=? RETURNING saved_place_id, manual_save",
+                (_now(), job_id, WORKER_ID),
+            ).fetchone()
             if completed is None:
                 return True
             saved_id = completed["saved_place_id"]
@@ -467,58 +512,98 @@ def _process_claimed_job(job_id: str, row: Any) -> bool:
             error_message = exc.message
         with db.get_conn() as conn:
             conn.execute(
-                "UPDATE place_analysis_jobs SET status='failed', error_code=?, error_message=?, updated_at=? "
-                "WHERE id=? AND status='running'",
-                (error_code, error_message, _now(), job_id),
+                "UPDATE place_analysis_jobs SET status='failed', error_code=?, error_message=?, "
+                "worker_id=NULL, lease_expires_at=NULL, updated_at=? "
+                "WHERE id=? AND status='running' AND worker_id=?",
+                (error_code, error_message, _now(), job_id, WORKER_ID),
             )
             conn.commit()
     return True
 
 
+def worker_count() -> int:
+    """분석 워커 수. `PLACE_ANALYSIS_WORKERS`(기본 3, 최소 1, 최대 16)."""
+    raw = (os.getenv("PLACE_ANALYSIS_WORKERS") or "").strip()
+    try:
+        value = int(raw) if raw else _DEFAULT_WORKERS
+    except ValueError:
+        value = _DEFAULT_WORKERS
+    return max(1, min(_MAX_WORKERS, value))
+
+
 def run_one() -> bool:
+    """대기 중인 작업 하나를 점유해 처리한다.
+
+    워커 여러 개가 같은 첫 작업을 고를 수 있으므로, 점유가 실패하면 다음 대기 작업도 시도한다
+    (그래야 동시에 깨어난 워커들이 한 작업을 두고 헛돌지 않는다).
+    """
     with db.get_conn() as conn:
-        row = conn.execute("SELECT id FROM place_analysis_jobs WHERE status='queued' ORDER BY created_at LIMIT 1").fetchone()
-    return _run_job(row["id"]) if row else False
+        rows = conn.execute(
+            "SELECT id FROM place_analysis_jobs WHERE status='queued' ORDER BY created_at LIMIT ?",
+            (max(1, min(16, worker_count() * 4)),),
+        ).fetchall()
+    for row in rows:
+        if _run_job(row["id"]):
+            return True
+    return False
 
 
-def recover_running() -> None:
-    with db.get_conn() as conn:
-        conn.execute("UPDATE place_analysis_jobs SET status='queued', updated_at=? WHERE status='running'", (_now(),))
-        conn.commit()
+def recover_running() -> dict[str, int]:
+    """서버 시작 때 오래 멈춘 `running` 작업만 복구한다(다른 인스턴스 작업 보호).
+
+    예전에는 `status='running'`을 전부 `queued`로 되돌려, 다른 Render 인스턴스가 정상 처리 중인
+    작업까지 다시 실행됐다. 이제는 lease가 만료됐거나(lease가 없는 옛 행은 `updated_at`이
+    오래된) 작업만 복구한다.
+    """
+    return recover_stale_running()
 
 
-def recover_stale_running(*, stale_seconds: int | None = None, current_job: str | None = None) -> dict[str, int]:
+def recover_stale_running(
+    *, stale_seconds: int | None = None, current_job: str | None = None,
+    current_jobs: set[str] | list[str] | tuple[str, ...] | None = None,
+) -> dict[str, int]:
     """오래 멈춘 `running` 작업만 다시 `queued`로 돌리거나(재시도 초과 시) 실패로 내린다.
 
-    DB 연결이 끊겨 결과·실패 상태를 둘 다 못 쓴 작업은 서버를 다시 띄우기 전까지
-    `running`으로 남았다. 지금 처리 중인 작업(`current_job`)과 최근에 갱신된 작업은
-    건드리지 않아, 처리 중인 작업이 중복 실행되지 않는다.
+    다중 인스턴스 안전(2026-12-19):
+    - lease(`lease_expires_at`)가 살아 있는 작업은 건드리지 않는다. 처리 중인 워커의
+      하트비트가 lease와 `updated_at`을 계속 늘린다.
+    - lease가 없는 옛 행은 `updated_at`이 `stale_seconds`보다 오래된 것만 복구한다.
+    - 지금 이 프로세스가 처리 중인 작업(`current_jobs`·모듈 활성 목록·`current_job`)은 뺨다.
     """
     global _LAST_RECOVERY_AT
     span = max(1, int(STALE_RUNNING_SECONDS if stale_seconds is None else stale_seconds))
-    cutoff = (datetime.now(KST) - timedelta(seconds=span)).isoformat(timespec="seconds")
+    now_dt = datetime.now(KST)
+    now = now_dt.isoformat(timespec="seconds")
+    cutoff = (now_dt - timedelta(seconds=span)).isoformat(timespec="seconds")
+    skip = set(current_jobs or ()) | set(_active_job_ids())
+    if current_job:
+        skip.add(current_job)
     requeued = failed = 0
     try:
         with db.get_conn() as conn:
             rows = conn.execute(
-                "SELECT id, attempts FROM place_analysis_jobs WHERE status='running' AND updated_at < ?",
-                (cutoff,),
+                "SELECT id, attempts, updated_at FROM place_analysis_jobs WHERE status='running' AND "
+                "(updated_at < ? OR (lease_expires_at IS NOT NULL AND lease_expires_at < ?))",
+                (cutoff, now),
             ).fetchall()
             for row in rows:
-                if current_job and row["id"] == current_job:
+                if row["id"] in skip:
                     continue
+                # 읽은 뒤 다른 워커가 하트비트로 갱신했으면 건드리지 않는다(updated_at 조건).
                 if int(row["attempts"] or 0) >= MAX_ANALYSIS_ATTEMPTS:
                     changed = conn.execute(
                         "UPDATE place_analysis_jobs SET status='failed', error_code='analysis_timeout', "
-                        "error_message=?, updated_at=? WHERE id=? AND status='running'",
-                        ("분석이 끝나지 않았어요. 다시 시도해 주세요.", _now(), row["id"]),
+                        "error_message=?, worker_id=NULL, lease_expires_at=NULL, updated_at=? "
+                        "WHERE id=? AND status='running' AND updated_at=?",
+                        ("분석이 끝나지 않았어요. 다시 시도해 주세요.", now, row["id"], row["updated_at"]),
                     )
                     failed += int(changed.rowcount or 0)
                 else:
                     changed = conn.execute(
-                        "UPDATE place_analysis_jobs SET status='queued', updated_at=? "
-                        "WHERE id=? AND status='running'",
-                        (_now(), row["id"]),
+                        "UPDATE place_analysis_jobs SET status='queued', worker_id=NULL, "
+                        "lease_expires_at=NULL, updated_at=? "
+                        "WHERE id=? AND status='running' AND updated_at=?",
+                        (now, row["id"], row["updated_at"]),
                     )
                     requeued += int(changed.rowcount or 0)
             conn.commit()
@@ -535,10 +620,47 @@ def _maybe_recover_stale() -> None:
     """워커 루프에서 일정 간격으로만 오래 멈춘 작업을 살린다(매초 DB를 읽지 않게)."""
     if time.monotonic() - _LAST_RECOVERY_AT < _RECOVERY_INTERVAL_SECONDS:
         return
-    recover_stale_running(current_job=_CURRENT_JOB)
+    with _RECOVERY_LOCK:
+        if time.monotonic() - _LAST_RECOVERY_AT < _RECOVERY_INTERVAL_SECONDS:
+            return
+        recover_stale_running()
 
 
-def _worker() -> None:
+def _heartbeat_interval() -> float:
+    """lease의 1/3을 넘지 않게 하트비트를 보낸다(설정값이 더 작으면 그 값)."""
+    return max(1.0, min(_HEARTBEAT_SECONDS, max(1.0, LEASE_SECONDS / 3.0)))
+
+
+def _refresh_leases() -> int:
+    """이 프로세스가 처리 중인 작업의 lease와 updated_at을 연장한다."""
+    ids = _active_job_ids()
+    if not ids:
+        return 0
+    now_dt = datetime.now(KST)
+    now = now_dt.isoformat(timespec="seconds")
+    placeholders = ", ".join("?" for _ in ids)
+    with db.get_conn() as conn:
+        changed = conn.execute(
+            f"UPDATE place_analysis_jobs SET lease_expires_at=?, updated_at=? "
+            f"WHERE status='running' AND worker_id=? AND id IN ({placeholders})",
+            (_lease_deadline(now_dt), now, WORKER_ID, *ids),
+        )
+        conn.commit()
+        return int(changed.rowcount or 0)
+
+
+def _heartbeat_loop() -> None:
+    interval = _heartbeat_interval()
+    while not _STOP.is_set():
+        if _STOP.wait(interval):
+            break
+        try:
+            _refresh_leases()
+        except Exception:  # noqa: BLE001 - 하트비트 실패가 워커를 죽이지 않는다
+            LOGGER.warning("analysis job lease heartbeat failed", exc_info=True)
+
+
+def _worker(index: int = 0) -> None:
     # 한 번의 예외(DB 연결 끊김·SQLite lock·푸시 오류)가 데몬 스레드를 영구히 죽이면,
     # 그 뒤 공유한 링크는 영원히 `queued`로 남는다(5차 점검 F1). 루프 전체를 보호하고
     # 실패하면 잠깐 쉬었다가 다음 작업으로 넘어간다.
@@ -546,12 +668,15 @@ def _worker() -> None:
         try:
             _maybe_recover_stale()
             analyzed = run_one()
-            delivered = analysis_push.deliver_one()
+            # 푸시 발송은 한 워커만 맡아 같은 대기열을 여러 스레드가 번갈아 읽지 않게 한다.
+            delivered = analysis_push.deliver_one() if index == 0 and not analyzed else False
         except Exception:
             LOGGER.exception("place analysis worker iteration failed")
             _STOP.wait(_ERROR_PAUSE_SECONDS)
             _WAKE.clear()
             continue
+        if _STOP.is_set():
+            break
         if not analyzed and not delivered:
             # 다음 작업이 들어오면 `_WAKE.set()`이 즉시 깨운다(폴링은 안전망).
             _WAKE.wait(_IDLE_POLL_SECONDS)
@@ -564,20 +689,36 @@ def wake_worker() -> None:
 
 
 def start_worker() -> None:
-    global _WORKER
+    global _WORKER, _HEARTBEAT_THREAD
     if os.getenv("PINMAP_ANALYSIS_WORKER_ENABLED", "").lower() != "true":
         return
-    if _WORKER and _WORKER.is_alive():
-        return
-    recover_running()
-    _STOP.clear()
-    _WORKER = threading.Thread(target=_worker, name="pinmap-analysis-worker", daemon=True)
-    _WORKER.start()
+    with _WORKER_LOCK:
+        if any(thread.is_alive() for thread in _WORKERS):
+            return
+        recover_running()
+        _STOP.clear()
+        _WORKERS.clear()
+        count = worker_count()
+        for index in range(count):
+            name = "pinmap-analysis-worker" if index == 0 else f"pinmap-analysis-worker-{index + 1}"
+            _WORKERS.append(threading.Thread(target=_worker, kwargs={"index": index}, name=name, daemon=True))
+        _WORKER = _WORKERS[0]
+        for thread in _WORKERS:
+            thread.start()
+        if _HEARTBEAT_THREAD is None or not _HEARTBEAT_THREAD.is_alive():
+            _HEARTBEAT_THREAD = threading.Thread(
+                target=_heartbeat_loop, name="pinmap-analysis-heartbeat", daemon=True,
+            )
+            _HEARTBEAT_THREAD.start()
 
 
 def stop_worker() -> None:
+    global _HEARTBEAT_THREAD
     _STOP.set()
     _WAKE.set()
+    heartbeat, _HEARTBEAT_THREAD = _HEARTBEAT_THREAD, None
+    if heartbeat is not None and heartbeat.is_alive():
+        heartbeat.join(timeout=1.0)
 
 
 def save(

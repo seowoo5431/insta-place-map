@@ -29,6 +29,7 @@ psql "$DATABASE_URL" -f docs/migrations/016_venue_photo_place_id.sql   # 구글 
 psql "$DATABASE_URL" -f docs/migrations/017_venue_cache.sql            # 네이버 플레이스 사진·메뉴·영업시간 캐시
 psql "$DATABASE_URL" -f docs/migrations/018_feedback.sql               # 앱 '의견 보내기' 한 줄 피드백
 psql "$DATABASE_URL" -f docs/migrations/020_ai_usage_metrics.sql    # 계정별 일일 AI 호출·추정 원가
+psql "$DATABASE_URL" -f docs/migrations/021_analysis_job_leases.sql  # 분석 작업 worker_id·lease_expires_at
 ```
 
 ## 2. 데이터 승계

@@ -1216,6 +1216,24 @@ def _env_int(name: str, default: int) -> int:
     return value if value > 0 else default
 
 
+def _analysis_worker_count() -> int:
+    """`PLACE_ANALYSIS_WORKERS`(기본 3, 최소 1). 풀 크기 기본값을 정할 때만 쓴다."""
+    try:
+        value = int((os.environ.get("PLACE_ANALYSIS_WORKERS") or "3").strip())
+    except ValueError:
+        value = 3
+    return max(1, min(16, value))
+
+
+def _default_pool_max_size() -> int:
+    """기본 풀 상한. 분석 워커가 동시에 써도 HTTP 요청 자리가 남게 둔다.
+
+    외부 호출 동안 요청 스코프 연결을 돌려주므로 워커가 오래 붙잡지는 않지만, 점유·결과 저장이
+    겹칠 수 있어 `워커 수 + 4`(최소 8, 최대 16)를 쓴다. `PINMAP_DB_POOL_MAX_SIZE`로 덮어쓴다.
+    """
+    return max(8, min(16, _analysis_worker_count() + 4))
+
+
 def _check_connection_if_stale(raw: Any) -> None:
     """빌려줄 연결이 **오래 놀았을 때만** 살아 있는지 확인한다.
 
@@ -1271,7 +1289,7 @@ def _get_pool(url: str) -> Any:
             pool = ConnectionPool(
                 conninfo=url,
                 min_size=_env_int("PINMAP_DB_POOL_MIN_SIZE", 1),
-                max_size=_env_int("PINMAP_DB_POOL_MAX_SIZE", 5),
+                max_size=_env_int("PINMAP_DB_POOL_MAX_SIZE", _default_pool_max_size()),
                 # 놀고 있는 연결은 몇 분 뒤 닫아 DB 쪽 유휴 정리와 부딪히지 않게 한다.
                 max_idle=float(_env_int("PINMAP_DB_POOL_MAX_IDLE_SECONDS", 180)),
                 # 풀에서 빌리는 데 기다릴 최대 시간(요청 하나가 오래 붙잡히지 않게).
@@ -1369,12 +1387,52 @@ class RequestScope:
                 self._conn = _open_conn(shared=True)
             return self._conn
 
+    def release(self) -> bool:
+        """요청을 끝내지 않고 빌린 연결을 풀에 돌려준다(긴 외부 호출 동안 점유하지 않게).
+
+        돌려준 뒤에는 `_conn` 이 비므로 다음 `get_conn()` 이 새 연결을 빌려 이 요청에 다시 담는다.
+        돌려줄 연결이 없으면 `False`.
+        """
+        with self._lock:
+            conn, self._conn = self._conn, None
+        if conn is None:
+            return False
+        conn._finish_scope(failed=False)
+        return True
+
     def finish(self, *, failed: bool = False) -> None:
         with self._lock:
             self.closed = True
             conn, self._conn = self._conn, None
         if conn is not None:
             conn._finish_scope(failed=failed)
+
+
+def release_request_connection() -> bool:
+    """요청 스코프가 쥔 DB 연결을 지금 풀에 돌려준다. 연결을 돌려줬으면 `True`.
+
+    OpenAI·카카오·네이버처럼 오래 걸리는 외부 호출 앞에서 부른다. 요청 밖(워커·백그라운드)이나
+    이미 반납한 요청에서는 아무 일도 하지 않는다.
+    """
+    scope = _REQUEST_SCOPE.get()
+    if scope is None or scope.closed:
+        return False
+    return scope.release()
+
+
+@contextlib.contextmanager
+def without_request_connection() -> Any:
+    """블록 앞뒤로 요청 스코프 연결을 반납한다(외부 호출은 커넥션을 점유하지 않는다).
+
+    블록 안에서 DB를 다시 쓰면(예: AI 한도 차감, 캐시 저장) `get_conn()` 이 새 연결을 빌려 요청
+    스코프에 다시 담는다. 그래서 블록을 나갈 때도 한 번 더 돌려줘, 블록이 끝난 뒤 이어지는
+    외부 호출 대기 동안 연결이 남지 않게 한다.
+    """
+    release_request_connection()
+    try:
+        yield
+    finally:
+        release_request_connection()
 
 
 def open_request_scope() -> Any:
@@ -6080,6 +6138,7 @@ CREATE TABLE IF NOT EXISTS place_analysis_jobs (
     idempotency_key TEXT NOT NULL, url TEXT, text TEXT, status TEXT NOT NULL,
     attempts INTEGER NOT NULL DEFAULT 0, result_json TEXT, error_code TEXT, error_message TEXT,
     saved_place_id TEXT, manual_save INTEGER NOT NULL DEFAULT 0, folder_id TEXT,
+    worker_id TEXT, lease_expires_at TEXT,
     created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
     UNIQUE(owner_scope, input_key), UNIQUE(owner_scope, idempotency_key)
 );
@@ -6102,6 +6161,13 @@ def _init_analysis_jobs(conn: Connection) -> None:
     if columns is not None and "folder_id" not in columns:
         guard = " IF NOT EXISTS" if conn.dialect == "postgres" else ""
         conn.execute(f"ALTER TABLE place_analysis_jobs ADD COLUMN{guard} folder_id TEXT")
+    # 다중 인스턴스 안전 장치(2026-12-19): 어느 워커가 점유했는지와 lease 만료 시각.
+    if columns is not None and "worker_id" not in columns:
+        guard = " IF NOT EXISTS" if conn.dialect == "postgres" else ""
+        conn.execute(f"ALTER TABLE place_analysis_jobs ADD COLUMN{guard} worker_id TEXT")
+    if columns is not None and "lease_expires_at" not in columns:
+        guard = " IF NOT EXISTS" if conn.dialect == "postgres" else ""
+        conn.execute(f"ALTER TABLE place_analysis_jobs ADD COLUMN{guard} lease_expires_at TEXT")
 # --------------------------------------------------------------------------- #
 # AI 분석 일일 사용량 (수익화: 하루 무료 5회 + 보상형 광고 보너스)
 # - 세는 단위는 한국 시간 하루(`YYYY-MM-DD`)다. 일반 지도 링크·직접 검색은 세지 않는다.

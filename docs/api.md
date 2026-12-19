@@ -132,7 +132,7 @@ Docker `HEALTHCHECK`·Render 헬스체크가 5~30초마다 부르는 경로라 *
 {
   "status": "ok", "version": "0.1.0", "db": "postgres",
   "places": 4,
-  "db_pool": { "mode": "pool", "min_size": 1, "max_size": 5, "size": 1, "available": 1 }
+  "db_pool": { "mode": "pool", "min_size": 1, "max_size": 8, "size": 1, "available": 1 }
 }
 ```
 
@@ -143,6 +143,11 @@ Docker `HEALTHCHECK`·Render 헬스체크가 5~30초마다 부르는 경로라 *
 
 - **HTTP 요청 하나는 커넥션 하나**를 빌려 요청 끝에 한 번만 돌려준다(DB를 안 쓰는 요청은 안 빌린다).
   백그라운드 워커·스크립트처럼 요청 밖에서는 예전처럼 `get_conn()` 마다 독립 연결을 쓴다.
+- OpenAI·카카오·네이버 같은 **외부 호출 동안은 요청 스코프 연결을 풀에 돌려준다**(`db.without_request_connection()`).
+  DB 읽기 → 외부 호출(연결 미점유) → 결과 저장(새 짧은 트랜잭션) 순서라, 분석이 오래 걸려도 그 사이
+  다른 요청·워커가 같은 풀을 쓸 수 있다. 외부 HTTP 공통 경로(`app/http_retry.py`)에서도 호출 직전에 돌려준다.
+- 기본 풀 상한은 `max(8, 분석 워커 수 + 4)`(최대 16)다. 분석 워커는 `PLACE_ANALYSIS_WORKERS`(기본 3, 최소 1)개이며
+  `PINMAP_DB_POOL_MAX_SIZE`로 풀 상한을 직접 정할 수 있다.
 - 빌려줄 때 `SELECT 1` 생존 확인을 **매번 하지 않는다**. `PINMAP_DB_POOL_STALE_CHECK_SECONDS`(기본 30초)
   보다 오래 놀았거나 한 번도 안 쓴 연결만 확인하고, 최근에 쓴 연결은 그대로 넘긴다(웜 요청 왕복 0회).
 - 읽기만 한 블록은 COMMIT 왕복을 요청 끝으로 미루고, 쓰기가 있던 블록은 그 자리에서 커밋한다.
@@ -515,6 +520,14 @@ curl "http://127.0.0.1:8000/api/recommendations?mood=sweet&limit=2"
 ## 11-1. 공유 링크 분석 작업
 
 공개 게시물에서 그 플랫폼의 이미지 CDN 주소를 확인하면 추출 초안과 `Place`의 `source_photo_url`로 전달한다. `photos`는 사용자가 올린 사진이고, 게시물 사진은 두 필드가 섞이지 않도록 별도로 전달한다. `POST /api/places/{id}/source-photo`로 이전에 저장한 본인 장소의 게시물 사진을 조회하고 보강할 수 있다. 결과는 `{"source_photo_url": null}` 또는 검증한 HTTPS 주소이며, 대상 장소가 없으면 404다. 공유 게시물 메뉴는 캡션이나 공개 본문에서 이름과 가격이 함께 확인된 항목만 반환한다.
+
+### 분석 워커·다중 인스턴스(2026-12-19)
+
+공유 링크 분석 작업은 `PLACE_ANALYSIS_WORKERS`개(기본 3, 최소 1)의 워커가 나눠 처리한다. 작업을
+점유할 때 `worker_id`와 `lease_expires_at`을 적고, 처리 중에는 하트비트가 lease를 연장한다
+(`PINMAP_ANALYSIS_LEASE_SECONDS`, 기본 300초 · `PINMAP_ANALYSIS_HEARTBEAT_SECONDS`, 기본 60초).
+서버 시작 시 복구(`recover_running`)는 **lease가 만료됐거나 lease가 없는 옛 행의 `updated_at`이
+오래된** 작업만 `queued`로 되돌리므로, 다른 인스턴스가 정상 처리 중인 작업을 중복 실행하지 않는다.
 
 `GET /api/places/{id}/venue-photo`는 본인 지도에 저장한 장소의 매장 사진 **1장**을 돌려준다. **네이버 플레이스 사진만** 쓴다(2026-12-13 서우 님 결정 — Google Places 폴백 없음). 사진이 있으면 `/venue-photos/naver-{placeId}` 토큰으로 주고 `{"photo_path": "/venue-photos/서명된경로", "attribution": {"provider": "naver", "display_name": "네이버 플레이스", "photo_uri": "https://m.place.naver.com/restaurant/{placeId}/home"}}`를 반환한다. 네이버에 사진이 없으면 `{"photo_path": null, "attribution": null}`이고 앱은 사진 자리를 비운다. 응답은 장소별 개인 정보라 `Cache-Control: private, no-store`다.
 

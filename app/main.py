@@ -549,7 +549,8 @@ def _remember_apple_token(user: dict[str, Any], authorization_code: str | None) 
     if not code or user.get("provider") != "apple" or not auth.apple_server_configured():
         return
     try:
-        token = auth.exchange_apple_authorization_code(code)
+        with db.without_request_connection():
+            token = auth.exchange_apple_authorization_code(code)
     except Exception:  # noqa: BLE001 - 부가 기능이라 로그인·앱 이용을 막지 않는다.
         return
     db.set_apple_refresh_token(user["id"], token)
@@ -761,7 +762,8 @@ def _revoke_apple_before_delete(user: dict[str, Any]) -> dict[str, Any]:
     if not token or not auth.apple_server_configured():
         return {"apple_revoked": False, "apple_revoke_skipped": True}
     try:
-        revoked = auth.revoke_apple_token(token)
+        with db.without_request_connection():
+            revoked = auth.revoke_apple_token(token)
     except Exception:  # noqa: BLE001 - 회수 실패로 삭제를 막지 않는다(요청 자체는 200).
         return {"apple_revoked": False, "apple_revoke_skipped": False}
     db.clear_apple_refresh_token(user["id"])
@@ -852,7 +854,8 @@ def link_guest_account(
     guest = db.get_user(guest_id)
     if guest is None or guest.get("provider") != "guest":
         raise api_error(400, "not_guest", "게스트 계정에서만 저장한 장소를 이어갈 수 있어요.")
-    target = _account_from_link(payload)
+    with db.without_request_connection():
+        target = _account_from_link(payload)
     if target["id"] == guest_id or target.get("provider") == "guest":
         raise api_error(400, "invalid_link", "이어갈 계정을 확인하지 못했어요.")
     try:
@@ -1384,7 +1387,9 @@ def search_places(
     if cached is not None:
         return {**cached, "providers": geocode.provider_status()}
     _rate_limit("place_search", owner_id=ctx.owner_id)
-    return {**geocode.search_places(query, limit=limit, origin=origin), "providers": geocode.provider_status()}
+    with db.without_request_connection():
+        found = geocode.search_places(query, limit=limit, origin=origin)
+    return {**found, "providers": geocode.provider_status()}
 
 
 # 지도 이름표 조회 결과를 잠깐(10분) 메모리에 담는다. 같은 이름표를 잇달아 누를 때(GET→POST,
@@ -1468,8 +1473,9 @@ def _map_symbol_data(q: str, lat: float, lng: float, owner_id: str | None) -> di
     venue = None
     if naver_place.enabled() and not naver_place.blocked():
         try:
-            with _NAVER_FETCH_SEMAPHORE:
-                venue = naver_place.lookup_label(q, lat, lng)
+            with db.without_request_connection():
+                with _NAVER_FETCH_SEMAPHORE:
+                    venue = naver_place.lookup_label(q, lat, lng)
         except Exception:  # noqa: BLE001 - 이름표 조회가 실패해도 공공자료 폴백은 계속한다
             LOGGER.warning("map_symbol_naver_failed")
             venue = None
@@ -1609,7 +1615,8 @@ def _same_symbol_target(data: dict[str, Any], payload: MapSymbolSave) -> bool:
 def discover_nearby_events(payload: NearbyEventsRequest, ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, Any]:
     _rate_limit("nearby_events", owner_id=ctx.owner_id)
     key = tour_api.service_key()
-    return nearby_events.discover(round(payload.lat, 3), round(payload.lng, 3), key)
+    with db.without_request_connection():
+        return nearby_events.discover(round(payload.lat, 3), round(payload.lng, 3), key)
 
 
 @app.get("/api/places/nearby")
@@ -1686,6 +1693,7 @@ def create_place(
 ) -> dict[str, Any]:
     data = payload.model_dump()
     if (data.get("lat") is None or data.get("lng") is None) and not skip_geocode:
+        # 외부 지오코딩 HTTP는 `http_retry`가 연결을 돌려준 뒤 보낸다(오프라인·캐시 히트는 연결 유지).
         lat, lng, accuracy = geocode.geocode(data["name"], data.get("region"), data.get("address"))
         if lat is not None and lng is not None:
             data.update({"lat": lat, "lng": lng, "coord_accuracy": data.get("coord_accuracy") or accuracy})
@@ -1725,7 +1733,11 @@ def refresh_place_source_photo(place_id: str, ctx: Annotated[auth.AuthContext, D
     if not place:
         raise api_error(404, "not_found", "저장된 장소를 찾을 수 없습니다.")
     url = place.get("source_url")
-    photo = extractor.refresh_public_post_photo(url, extractor.detect_source_platform(url)) if url else None
+    if url:
+        with db.without_request_connection():
+            photo = extractor.refresh_public_post_photo(url, extractor.detect_source_platform(url))
+    else:
+        photo = None
     if not photo or not db.save_source_photo(place_id, ctx.owner_id, url, photo):
         return {"source_photo_url": None}
     return {"source_photo_url": photo}
@@ -1830,6 +1842,8 @@ def _naver_venue(place: dict[str, Any], owner_id: str | None = None) -> dict[str
         return cached
     if db.venue_cache_cooling_down(keys["photos"]):
         return cached or None
+    # 잠금을 기다리는 동안에는 요청 스코프의 DB 연결을 쥐지 않는다(다른 요청이 쓸 수 있게).
+    db.release_request_connection()
     # **잠금 안에서 캐시에 담을 때까지** 끝낸다. 예전에는 잠금을 풀고 담아서, 기다리던 요청이
     # 빈 캐시를 보고 같은 가게를 한 번 더 긁었다(사진·메뉴·영업시간 동시 호출 → 네이버 2회).
     with _naver_resolve_lock(keys["photos"]):
@@ -1849,8 +1863,10 @@ def _naver_venue(place: dict[str, Any], owner_id: str | None = None) -> dict[str
         known = str((cached.get("photos") or {}).get("place_id") or "")
         if known.isdigit() and naver_place.known_place_id(place) is None:
             lookup = {**place, "canonical_place_key": f"naver:{known}"}
-        with _NAVER_FETCH_SEMAPHORE:
-            venue = naver_place.resolve(lookup)
+        # 네이버 호출 동안 DB 연결을 돌려준다. 결과 저장(`_store_venue_sections`)은 새 짧은 트랜잭션이다.
+        with db.without_request_connection():
+            with _NAVER_FETCH_SEMAPHORE:
+                venue = naver_place.resolve(lookup)
         if venue is None:
             reason = naver_place.last_reason()
             for key in keys.values():
@@ -2003,7 +2019,8 @@ def _hours_view(
             _rate_limit("venue_hours", default_limit=30, owner_id=owner_id)
     except HTTPException:
         return venue_hours.cached(place)
-    return venue_hours.lookup_hours(place, key)
+    with db.without_request_connection():
+        return venue_hours.lookup_hours(place, key)
 
 
 _VENUE_SECTION_ORDER = ("photos", "menus", "hours")
@@ -2163,7 +2180,8 @@ def _naver_photo_url(naver_id: str) -> str | None:
             return items[0].get("url")
     if not naver_place.enabled():
         return None
-    venue = naver_place.detail(naver_id)
+    with db.without_request_connection():
+        venue = naver_place.detail(naver_id)
     photos = (venue or {}).get("photos") or {}
     if photos.get("items"):
         db.venue_cache_put(key, "naver", naver_id, json.dumps(photos, ensure_ascii=False))
@@ -2426,7 +2444,9 @@ def get_opening_hours(
     # 6시간 캐시에 있는 장소는 제공처를 부르지 않으므로 한도에 세지 않는다.
     if not venue_hours.is_cached(place):
         _rate_limit("venue_hours", default_limit=30, owner_id=ctx.owner_id)
-    return {"opening_hours": venue_hours.lookup_hours(place, key)}
+    with db.without_request_connection():
+        hours = venue_hours.lookup_hours(place, key)
+    return {"opening_hours": hours}
 
 
 @app.post("/api/places/hours")
@@ -2457,7 +2477,8 @@ def batch_opening_hours(
     if uncached:
         _rate_limit("venue_hours_batch", owner_id=ctx.owner_id)
     for place in places:
-        items[place["id"]] = venue_hours.lookup_hours(place, key)
+        with db.without_request_connection():
+            items[place["id"]] = venue_hours.lookup_hours(place, key)
     return {"available": True, "items": items}
 
 
@@ -2493,10 +2514,12 @@ def render_venue_photo_image(token: str, w: str | None = Query(default=None, max
     width = photo_thumbs.parse_width(w) or 800
     if provider_id and provider_id.startswith("naver-"):
         # 네이버 사진은 640px 썸네일을 그대로 프록시한다(원본 2.3MB → 70KB).
-        url = _naver_photo_url(provider_id.removeprefix("naver-"))
-        image = naver_place.thumbnail_image(url, width) if url else None
+        with db.without_request_connection():
+            url = _naver_photo_url(provider_id.removeprefix("naver-"))
+            image = naver_place.thumbnail_image(url, width) if url else None
     elif provider_id and venue_photos.lookup_key():
-        image = venue_photos.photo_image(provider_id, venue_photos.lookup_key(), width)
+        with db.without_request_connection():
+            image = venue_photos.photo_image(provider_id, venue_photos.lookup_key(), width)
     else:
         image = None
     if image is None:
@@ -2587,15 +2610,16 @@ def recommend_courses(
     if (payload.lat is None) != (payload.lng is None):
         raise api_error(400, "no_location", "현재 위치를 쓰려면 위도와 경도를 함께 보내 주세요.")
     places = db.list_places(limit=300, owner_id=ctx.owner_id, include_samples=False)
-    result = course_recommender.recommend_courses(
-        payload.prompt,
-        places=places,
-        theme=payload.theme,
-        lat=payload.lat,
-        lng=payload.lng,
-        mode=payload.mode,
-        limit=payload.limit,
-    )
+    with db.without_request_connection():
+        result = course_recommender.recommend_courses(
+            payload.prompt,
+            places=places,
+            theme=payload.theme,
+            lat=payload.lat,
+            lng=payload.lng,
+            mode=payload.mode,
+            limit=payload.limit,
+        )
     result["generated_at"] = db.timestamp()
     return result
 
@@ -2911,8 +2935,18 @@ def extract_place(payload: ExtractRequest, ctx: Annotated[auth.AuthContext, Depe
 
     # 수익화: OpenAI 분석을 실제로 부를 때만 하루 무료 횟수를 센다(규칙만으로 끝나면 무제한).
     # 3차 C: 같은 호출의 usage(토큰) 숫자를 계정·하루 칸에 더한다(본문은 저장하지 않는다).
+    gate = billing.ai_gate(ctx.user)
+
+    def before_ai() -> None:
+        # 한도 차감은 DB를 쓰지만, 그 직후의 OpenAI 호출 동안 연결을 쥐지 않게 바로 돌려준다.
+        if gate is not None:
+            with db.without_request_connection():
+                gate()
+
+    # 긴 분석(외부 크롤링·OpenAI) 동안 요청 스코프 DB 연결을 쥐지 않는다.
     with ai_usage.collect((ctx.user or {}).get("id"), endpoint="places/extract"):
-        result = extractor.extract_place(url=url, text=text, before_ai=billing.ai_gate(ctx.user))
+        with db.without_request_connection():
+            result = extractor.extract_place(url=url, text=text, before_ai=before_ai)
     draft = result["draft"]
 
     # 좌표가 없고 지역을 알면 한 번 더 시도(오프라인 사전)
@@ -2961,7 +2995,8 @@ def extract_many_places(
     if not runnable_input(url, text):
         raise api_error(400, "empty_input", "링크나 캡션을 붙여넣어 주세요.")
     _rate_limit("multi_extract", owner_id=ctx.owner_id)
-    return multi_place.extract_many(url, text, payload.limit)
+    with db.without_request_connection():
+        return multi_place.extract_many(url, text, payload.limit)
 
 
 # --------------------------------------------------------------------------- #
@@ -2987,6 +3022,12 @@ ame_hint`만 쓴다(오프라인 폴백).
     # 캡처 여러 장은 한 번의 분석으로 본다(AI를 여러 번 불러도 무료 횟수는 1회).
     # 장당 8초까지 걸리는 비전 읽기를 한 장씩 줄 세우면 앱 타임아웃을 넘기므로 병렬로 읽는다(F2).
     ai_gate = billing.ai_gate(ctx.user)
+
+    def before_ai() -> None:
+        if ai_gate is not None:
+            with db.without_request_connection():
+                ai_gate()
+
     jobs: list[dict[str, Any]] = []
     mimes: list[str] = []
     for index, image in enumerate(payload.captures):
@@ -3000,7 +3041,8 @@ ame_hint`만 쓴다(오프라인 폴백).
             "name_hint": image.name_hint,
         })
     with ai_usage.collect((ctx.user or {}).get("id"), endpoint="places/extract-captures") as usage:
-        items = capture.extract_capture_batch(jobs, engine=engine, before_ai=ai_gate, usage=usage)
+        with db.without_request_connection():
+            items = capture.extract_capture_batch(jobs, engine=engine, before_ai=before_ai, usage=usage)
     for item, image, mime in zip(items, payload.captures, mimes, strict=True):
         item["photo"] = {"mime": mime, "width": image.width, "height": image.height}
 
@@ -4069,7 +4111,8 @@ def _naver_share_photo_bytes(place_id: str) -> bytes | None:
     if host not in naver_place._PHOTO_HOSTS:  # noqa: SLF001 - 같은 모듈의 허용 목록을 그대로 쓴다
         return None
     try:
-        response = get_with_retry(url, headers={"User-Agent": naver_place.MOBILE_UA}, timeout=2.5, attempts=1)
+        with db.without_request_connection():
+            response = get_with_retry(url, headers={"User-Agent": naver_place.MOBILE_UA}, timeout=2.5, attempts=1)
     except Exception:
         return None
     if response.status_code != 200:
