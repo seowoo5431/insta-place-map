@@ -11,8 +11,7 @@
   숫자만 이 모듈에 넘긴다.
 
 PostHog
-- `POSTHOG_PROJECT_API_KEY` 또는 `EXPO_PUBLIC_POSTHOG_KEY`가 있으면 하루 집계 이벤트를
-  **요청을 막지 않는 스레드**로 보낸다(없으면 no-op). 이벤트에는 계정 id·하루 합계·라벨만 있다.
+- 첫 공개판에서는 PostHog 외부 전송을 비활성화한다. 내부 DB의 일일 사용량은 유지한다.
 - 전송 실패는 조용히 버린다(분석용이라 사용자 요청을 실패시키지 않는다).
 
 원가 기준(4차 회신과 같은 값, 2026-12-18)
@@ -197,10 +196,7 @@ def record_response(model: str, usage: dict[str, Any] | None, *, images: int = 0
 # PostHog (서버 → 하루 집계, non-blocking)
 # --------------------------------------------------------------------------- #
 def posthog_key() -> str | None:
-    for name in ("POSTHOG_PROJECT_API_KEY", "EXPO_PUBLIC_POSTHOG_KEY"):
-        value = (os.environ.get(name) or "").strip()
-        if value:
-            return value
+    """선택 분석 동의를 연결하기 전에는 외부 일일 이벤트를 전송하지 않는다."""
     return None
 
 
@@ -234,3 +230,4 @@ def send_daily_event(distinct_id: str, properties: dict[str, Any]) -> bool:
     }
     threading.Thread(target=_send_posthog, args=(payload,), name="pinmap-posthog", daemon=True).start()
     return True
+
