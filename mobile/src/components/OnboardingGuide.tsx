@@ -3,7 +3,6 @@ import {
   Animated,
   Easing,
   Image,
-  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -20,7 +19,7 @@ import { useMotionSettings } from '../hooks/useMotionSettings';
 import { layout, radius, shadow, spacing, touchSize, typography } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
-import { GUIDE_INTRO, GUIDE_STEPS, guideShareHint, type GuideStepKey } from '../utils/guide';
+import { GUIDE_STEPS, type GuideStepKey } from '../utils/guide';
 import { SAVE_LABELS } from '../utils/savePath';
 import { Button } from './Button';
 import { FadeView } from './FadeView';
@@ -92,9 +91,11 @@ function PhoneStatusBar() {
 }
 
 /**
- * 쏙핀 사용 흐름 데모처럼, 단계마다 작은 아이폰 목업 안에 실제 화면을 그린다.
+ * 쏙핀 사용 흐름 데모처럼, 단계마다 아이폰 목업 안에 실제 화면을 그린다.
  * 2026-12-20 서우 님: "사용방법쪽 맘에안들어 쏙핀처럼만들어".
  * 회색 카드·스켈레톤 대신 실제 게시물 사진·지도 배경과 iOS 공유 시트를 보여 준다.
+ * 같은 날 "너무.글자가많은데?" 피드백으로 상단 머리말을 빼고 단계 문구를 한 줄로 줄여,
+ * 목업을 230×416으로 키웠다.
  * 캐릭터(앱 아이콘) 그림은 쓰지 않는다(스플래시 전용 규칙).
  */
 function PhoneFrame({ tight, children }: { tight: boolean; children: ReactNode }) {
@@ -152,7 +153,7 @@ function ShareArt({ active, animated, tight }: ArtProps) {
           <View style={styles.sheetAppIcon}>
             <Ionicons name="bookmark" size={9} color={colors.accentIcon} />
           </View>
-          <Text allowFontScaling={false} style={styles.sheetHeadTitle}>땅콩 시작하기</Text>
+          <Text allowFontScaling={false} style={styles.sheetHeadTitle}>땅콩</Text>
           <View style={styles.flexFill} />
           <View style={styles.sheetClose}>
             <Ionicons name="close" size={9} color={colors.inkFaint} />
@@ -180,17 +181,8 @@ function ShareArt({ active, animated, tight }: ArtProps) {
           </View>
         </View>
 
-        <View style={styles.shareActionRow}>
-          <Text allowFontScaling={false} style={styles.shareActionText}>Copy</Text>
-          <Ionicons name="copy-outline" size={10} color={colors.inkSoft} />
-        </View>
-        <View style={styles.shareActionRow}>
-          <Text allowFontScaling={false} style={styles.shareActionText}>파일에 저장</Text>
-          <Ionicons name="folder-outline" size={10} color={colors.inkSoft} />
-        </View>
-
         <Animated.View style={[styles.shareDone, { opacity: badgeOpacity, transform: [{ translateY: badgeY }, { scale: badgeScale }] }]}>
-          <Ionicons name="checkmark" size={10} color={colors.accentDark} />
+          <Ionicons name="checkmark" size={12} color={colors.accentDark} />
           <Text allowFontScaling={false} style={styles.shareDoneText}>땅콩으로 공유했어요</Text>
         </Animated.View>
         <View style={styles.homeBar} />
@@ -392,8 +384,9 @@ function StepArt({ kind, active, animated, tight }: { kind: GuideStepKey } & Art
  * 2026-12-20 서우 님: "사용방법쪽 맘에안들어 쏙핀처럼만들어" → 회색 와이어프레임을 버리고,
  * 쏙핀 사용 흐름 데모처럼 **아이폰 목업 안의 살아있는 화면**으로 바꿨다
  * (1단계 실제 게시물 사진 + iOS 공유 시트, 2단계 장소 저장하기 카드, 3단계 지도 + 폴더 시트).
- * 아래에는 점 인디케이터와 `다음` 버튼 하나만 둔다. 마지막 장에서 `복사한 링크로 담아보기`
- * 로 바로 이어지고, `나중에 할게요` 는 처음부터 끝까지 그 자리에 있다.
+ * 이어서 "너무.글자가많은데?" → 상단 긴 머리말과 1단계 팁을 빼고 작은 `사용 방법`·단계 번호와
+ * 한 줄 제목·한 줄 설명만 남겼다. 아래에는 점 인디케이터와 `다음` 버튼 하나만 둔다. 마지막 장에서
+ * `복사한 링크로 담아보기` 로 바로 이어지고, `나중에 할게요` 는 처음부터 끝까지 그 자리에 있다.
  *
  * 캐릭터는 쓰지 않는다(스플래시 전용 규칙). 넘김은 스와이프와 `다음` 둘 다 된다.
  */
@@ -452,11 +445,10 @@ export function OnboardingGuide({ visible, onClose, onTryLink, onExit }: Onboard
       accessibilityViewIsModal
     >
       <View style={styles.top}>
-        {/* 2026-12-18 구름이 4차 E 확정 문구(안 1). 예전 머리말 `사용 방법` 은 위 micro 라벨로 남긴다. */}
-        <View style={styles.topCopy}>
+        {/* 2026-12-20 서우 님: "너무.글자가많은데?" — 긴 머리말을 빼고 작은 라벨과 단계 번호만 둔다. */}
+        <View style={styles.topLabel}>
           <Text style={styles.kicker}>사용 방법</Text>
-          <Text accessibilityRole="header" lineBreakStrategyIOS="hangul-word" style={styles.brand}>{GUIDE_INTRO.headline}</Text>
-          <Text lineBreakStrategyIOS="hangul-word" style={styles.intro}>{GUIDE_INTRO.body}</Text>
+          <Text style={styles.stepCount}>{index + 1} / {GUIDE_STEPS.length}</Text>
         </View>
         <PressableScale accessibilityRole="button" accessibilityLabel="사용 방법 닫기" onPress={() => closeWith('close')} style={styles.close}>
           <Ionicons name="close" size={22} color={colors.ink} />
@@ -476,7 +468,7 @@ export function OnboardingGuide({ visible, onClose, onTryLink, onExit }: Onboard
           const active = index === stepIndex;
           return (
             <View key={step.key} style={[styles.page, { width }]}>
-              {/* 9차 B: 기기 글씨를 최대로 키우면 시각 영역과 팁 줄이 아래 버튼 뒤로 잘려
+              {/* 9차 B: 기기 글씨를 최대로 키우면 내용이 아래 버튼 뒤로 잘려
                   끝까지 볼 수 없었다. 페이지 안을 세로 스크롤로 두어 큰 글씨에서도 다 읽힌다
                   (보통 글씨에서는 내용이 짧아 스크롤이 생기지 않는다). */}
               <ScrollView
@@ -485,18 +477,12 @@ export function OnboardingGuide({ visible, onClose, onTryLink, onExit }: Onboard
                 showsVerticalScrollIndicator={false}
               >
                 <View style={[styles.pageInner, tight ? styles.pageInnerTight : null]}>
-                  <FadeView animated={animated} rise={8} replayKey={`${step.key}-${active}`}>
-                    <Text style={styles.stepNo}>{stepIndex + 1} / {GUIDE_STEPS.length}</Text>
+                  <FadeView animated={animated} rise={8} style={styles.copy} replayKey={`${step.key}-${active}`}>
                     {/* 2026-12-17 AI 테스터(현식·지은): 제목이 `찾/아요`, 본문이 `져요.` 처럼 어절 중간에서
-                        끊겼다. iOS 한국어 줄바꿈은 hangul-word(어절 단위)로 두어 낱말을 쪼개지 않는다. */}
-                    {/* 8차 B: 제목·설명 칸의 최소 높이를 세 단계 모두 같게 잡아, 제목이 한 줄인 2·3단계에서도
-                        1단계와 같은 자리에서 시작한다(단계를 넘길 때 제목이 위아래로 뛰지 않는다). */}
-                    <View style={styles.titleSlot}>
-                      <Text accessibilityRole="header" lineBreakStrategyIOS="hangul-word" style={styles.title}>{step.title}</Text>
-                    </View>
-                    <View style={styles.bodySlot}>
-                      <Text lineBreakStrategyIOS="hangul-word" style={styles.body}>{step.body}</Text>
-                    </View>
+                        끊겼다. iOS 한국어 줄바꿈은 hangul-word(어절 단위)로 두어 낱말을 쪼개지 않는다.
+                        2026-12-20: 제목·설명 모두 한 줄로 줄여 목업이 화면의 주인공이 된다. */}
+                    <Text accessibilityRole="header" lineBreakStrategyIOS="hangul-word" style={styles.title}>{step.title}</Text>
+                    <Text lineBreakStrategyIOS="hangul-word" style={styles.body}>{step.body}</Text>
                   </FadeView>
                   <FadeView
                     animated={animated}
@@ -507,12 +493,6 @@ export function OnboardingGuide({ visible, onClose, onTryLink, onExit }: Onboard
                   >
                     <StepArt kind={step.key} active={active} animated={animated} tight={tight} />
                   </FadeView>
-                  {step.key === 'share' ? (
-                    <View style={styles.tip}>
-                      <Ionicons name="information-circle-outline" size={15} color={colors.inkFaint} />
-                      <Text style={styles.tipText}>{guideShareHint(Platform.OS)}</Text>
-                    </View>
-                  ) : <View style={styles.tipSlot} />}
                 </View>
               </ScrollView>
             </View>
@@ -553,13 +533,12 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   overlay: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 60, elevation: 60 },
   top: {
     width: '100%', maxWidth: layout.contentMaxWidth, alignSelf: 'center', paddingHorizontal: spacing.screen,
-    flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', minHeight: 54,
-    paddingTop: spacing.sm, gap: spacing.sm,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: touchSize,
+    paddingTop: spacing.xs, gap: spacing.sm,
   },
-  topCopy: { flex: 1, minWidth: 0, gap: 2 },
-  kicker: { ...typography.micro, color: colors.inkFaint, fontWeight: '700', letterSpacing: 0.4 },
-  brand: { ...typography.title, color: colors.ink },
-  intro: { ...typography.small, color: colors.inkSoft },
+  topLabel: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  kicker: { ...typography.small, color: colors.inkSoft, fontWeight: '700' },
+  stepCount: { ...typography.small, color: colors.accentDark, fontWeight: '700' },
   close: { minHeight: touchSize, minWidth: touchSize, alignItems: 'flex-end', justifyContent: 'center' },
   pager: { flex: 1 },
   pagerContent: { alignItems: 'stretch' },
@@ -571,22 +550,20 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   pageScrollContent: { flexGrow: 1, justifyContent: 'center' },
   pageInner: { width: '100%', maxWidth: layout.contentMaxWidth, alignSelf: 'center', gap: spacing.md },
   pageInnerTight: { gap: spacing.sm },
-  stepNo: { ...typography.micro, color: colors.accentDark, fontWeight: '800', letterSpacing: 0.4 },
-  // 세 단계 모두 같은 최소 높이 — 1단계 제목(두 줄)과 같은 자리에서 제목이 시작한다.
-  // paddingTop(8)을 포함한 높이: 제목 두 줄 68 + 8 = 76, 설명 두 줄 44 + 8 = 52.
-  titleSlot: { minHeight: 76, paddingTop: spacing.sm },
+  copy: { gap: spacing.xs },
   title: { ...typography.display, color: colors.ink },
-  bodySlot: { minHeight: 52, paddingTop: spacing.sm },
   body: { ...typography.body, color: colors.inkSoft, lineHeight: 22 },
-  // 2026-12-20: 회색 카드 대신 아이폰 목업이 설 자리. 세 단계 높이를 같게 둬 넘길 때 흔들리지 않는다.
-  stage: { height: 304, alignItems: 'center', justifyContent: 'center' },
-  stageTight: { height: 248 },
+  // 2026-12-20 v3: 글자를 줄인 만큼 아이폰 목업을 230×416(작은 화면 190×344)으로 키운다.
+  // 세 단계 높이를 같게 둬 넘길 때 흔들리지 않는다.
+  stage: { height: 424, alignItems: 'center', justifyContent: 'center' },
+  stageTight: { height: 352 },
 
   // ── 시연용 아이폰 목업 ──────────────────────────────────────────────
-  phoneBox: { width: 166, height: 300, alignItems: 'center', justifyContent: 'center' },
-  phoneBoxTight: { width: 133, height: 240 },
-  phoneScaler: { width: 166, height: 300 },
-  phoneScalerTight: { transform: [{ scale: 0.8 }] },
+  // 안쪽 화면은 166×300 기준으로 그리고, 배율만 키워 크게 보여 준다.
+  phoneBox: { width: 230, height: 416, alignItems: 'center', justifyContent: 'center' },
+  phoneBoxTight: { width: 190, height: 344 },
+  phoneScaler: { width: 166, height: 300, transform: [{ scale: 1.386 }] },
+  phoneScalerTight: { transform: [{ scale: 1.145 }] },
   phoneFrame: {
     flex: 1,
     padding: 5,
@@ -649,19 +626,14 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     width: 27, height: 27, borderRadius: 8, backgroundColor: colors.card,
     alignItems: 'center', justifyContent: 'center',
   },
-  shareIconBoxOn: { backgroundColor: colors.accentSoft, borderWidth: 1, borderColor: colors.accentIcon },
+  shareIconBoxOn: { backgroundColor: colors.accentSoft, borderWidth: 1.5, borderColor: colors.accentIcon },
   shareIconLabel: { fontSize: 6.5, fontWeight: '500', color: colors.inkFaint },
   shareIconLabelOn: { color: colors.accentDark, fontWeight: '700' },
-  shareActionRow: {
-    height: 20, borderRadius: 7, backgroundColor: colors.card, flexDirection: 'row', alignItems: 'center',
-    justifyContent: 'space-between', paddingHorizontal: 7, marginBottom: 4,
-  },
-  shareActionText: { fontSize: 7.5, fontWeight: '500', color: colors.ink },
   shareDone: {
-    minHeight: 22, borderRadius: 8, backgroundColor: colors.accentSoft, flexDirection: 'row', alignItems: 'center',
-    justifyContent: 'center', gap: 3, paddingHorizontal: 6, marginTop: 1,
+    minHeight: 26, borderRadius: 9, backgroundColor: colors.accentSoft, flexDirection: 'row', alignItems: 'center',
+    justifyContent: 'center', gap: 4, paddingHorizontal: 8, marginTop: 2,
   },
-  shareDoneText: { fontSize: 7.5, fontWeight: '700', color: colors.accentDark },
+  shareDoneText: { fontSize: 9, fontWeight: '800', color: colors.accentDark },
   homeBar: { alignSelf: 'center', width: 34, height: 3, borderRadius: 2, backgroundColor: colors.lineStrong, marginTop: 4 },
   flexFill: { flex: 1 },
 
@@ -746,10 +718,6 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   mapChipText: { fontSize: 7.5, fontWeight: '600', color: colors.inkSoft },
 
-  tip: { flexDirection: 'row', alignItems: 'flex-start', gap: 6, paddingHorizontal: spacing.xs },
-  // 1단계에만 있는 팁 한 줄의 자리를 2·3단계에도 빈 칸으로 잡아 세 단계의 그룹 높이를 맞춘다.
-  tipSlot: { minHeight: 16 },
-  tipText: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', flex: 1, lineHeight: 16 },
   dots: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: spacing.md },
   dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.lineStrong },
   /** 지금 장 표시는 앰버 알약(길게) — 어느 장에 있는지 한눈에. */

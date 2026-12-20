@@ -119,15 +119,19 @@ test('저장 확인 화면: 접힌 경고문은 inlineWarningsVisible 판정을 
 });
 
 // ── B. 온보딩 여백 재배치 ───────────────────────────────────────────────
-test('온보딩: 그룹을 세로 가운데에 두고 세 단계의 제목 시작 높이와 목업 높이가 같다', () => {
+test('온보딩: 그룹을 세로 가운데에 두고, 글자를 줄인 만큼 목업을 크게 키운다', () => {
   const guide = readFileSync(path.join(SRC, 'components', 'OnboardingGuide.tsx'), 'utf8');
   assert.match(guide, /page: \{ flexGrow: 1, justifyContent: 'center', paddingHorizontal: spacing\.screen, paddingVertical: spacing\.md \}/);
-  assert.match(guide, /titleSlot: \{ minHeight: 76, paddingTop: spacing\.sm \}/);
-  assert.match(guide, /bodySlot: \{ minHeight: 52, paddingTop: spacing\.sm \}/);
-  // 2026-12-20: 회색 카드(artCard)를 아이폰 목업이 설 시각 영역으로 바꿨다. 높이는 세 단계 모두 같다.
-  assert.match(guide, /stage: \{ height: 304, alignItems: 'center', justifyContent: 'center' \}/);
-  assert.match(guide, /stageTight: \{ height: 248 \}/);
-  assert.match(guide, /tipSlot: \{ minHeight: 16 \}/);
+  // 2026-12-20 v3: 제목·설명이 한 줄로 줄어 슬롯을 없앴다.
+  assert.match(guide, /copy: \{ gap: spacing\.xs \}/);
+  // 2026-12-20 v3: 아이폰 목업을 230×416(작은 화면 190×344)으로 키웠다.
+  assert.match(guide, /stage: \{ height: 424, alignItems: 'center', justifyContent: 'center' \}/);
+  assert.match(guide, /stageTight: \{ height: 352 \}/);
+  assert.match(guide, /phoneBox: \{ width: 230, height: 416, alignItems: 'center', justifyContent: 'center' \}/);
+  assert.match(guide, /phoneBoxTight: \{ width: 190, height: 344 \}/);
+  assert.match(guide, /phoneScaler: \{ width: 166, height: 300, transform: \[\{ scale: 1\.386 \}\] \}/);
+  // 1단계 팁 줄은 뺐다(시선을 빼앗지 않게).
+  assert.equal(guide.includes('tipSlot'), false);
 });
 
 // ── C-1. 빈 상태 안내문 좌우 여백 ───────────────────────────────────────
