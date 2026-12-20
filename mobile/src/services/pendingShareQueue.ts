@@ -19,6 +19,40 @@ export interface PendingShareLike {
   account_id?: string | null;
   /** 공유 시트에서 고른 폴더 id(선택). */
   collection_id?: string | null;
+  /** 확장이 백그라운드 URLSession 에 넘긴 접수 상태(2026-12-19): `queued` · `uploading` · `failed`. */
+  upload_state?: string | null;
+  /** 마지막 상태 변경 시각(epoch 초). */
+  updated_at?: number | null;
+  /** 보관 시각(epoch 초). */
+  created_at?: number | null;
+}
+
+/** 120초 경과 후에도 네이티브가 실제 전송 목록을 대조하기 전에는 재전송하지 않는다. */
+export function isShareUploadInFlight(item: PendingShareLike, _nowMs?: number): boolean {
+  return item.upload_state === 'uploading';
+}
+
+/** 재전송을 미뤄야 하는(백그라운드 전송 중인) 항목과 지금 보낼 수 있는 항목을 나눈다. */
+export function partitionUploadingShares<T extends PendingShareLike>(
+  items: readonly T[],
+  nowMs: number = Date.now(),
+): { ready: T[]; inFlight: T[] } {
+  const ready: T[] = [];
+  const inFlight: T[] = [];
+  for (const item of items) {
+    if (isShareUploadInFlight(item, nowMs)) inFlight.push(item);
+    else ready.push(item);
+  }
+  return { ready, inFlight };
+}
+
+/** 큐를 읽고 폴더 확인 등을 기다리는 동안 네이티브가 접수를 완료할 수 있다. */
+export function canRetryReceipt(item: PendingShareLike, latest: readonly PendingShareLike[]): boolean {
+  return !!item.idempotency_key && latest.some(row =>
+    row.idempotency_key === item.idempotency_key &&
+    (row.account_id ?? null) === (item.account_id ?? null) &&
+    row.url === item.url && !isShareUploadInFlight(row)
+  );
 }
 
 export interface PendingShareGroups<T extends PendingShareLike> {

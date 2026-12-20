@@ -63,8 +63,9 @@ import { watchRewardedForQuota } from './src/services/aiQuota';
 import { initializeAds, isAdsAvailable, showRewardedAd } from './src/services/adsNative';
 import { clearPendingAdFreePurchase, finalizeAdFreePurchase, initializeIap, reconcilePendingAdFreePurchase, restoreAdFreeReceipt, setAdFreeAccountTokenSource, setLateAdFreePurchaseHandler, warmAdFreeAccountToken } from './src/services/iap';
 import { parseCollectionDeepLink, parseFolderDeepLink, parseInviteDeepLink, parsePartyDeepLink, parsePlaceDeepLink, parseSharedPlaceDeepLink } from './src/utils/deepLink';
+import { receiptCleanupKey, rememberLinkedReceipts, linkedReceipts, forgetLinkedReceipt } from './src/services/linkedReceipts';
 import { peekPendingShares, removePendingShares, type PendingShare } from './src/services/shareQueue';
-import { itemsWithFolder, itemsWithoutFolder, promoteGuestShares, resolvePendingFolder, splitPendingShares } from './src/services/pendingShareQueue';
+import { canRetryReceipt, itemsWithFolder, itemsWithoutFolder, partitionUploadingShares, resolvePendingFolder, splitPendingShares } from './src/services/pendingShareQueue';
 import { clearPlaceCache } from './src/services/placeCache';
 import { parseSharedIntent } from './src/utils/shareInput';
 import { confirmAction } from './src/utils/confirmAction';
@@ -222,7 +223,10 @@ function Root() {
   const quotaHandledRef = useRef<string | null>(null);
   // 공유 확장이 오프라인·로그아웃 때 보관한 링크를 로그인 상태에서 이어서 보낸다(2차 점검 F3).
   // 동시에 두 번 돌지 않게 진행 중인 드레인을 기억한다(3차 점검 #3).
-  const pendingDrain = useRef<Promise<void> | null>(null);
+  const retryPendingDrain = useRef(false);
+  const pendingDrain = useRef<Promise<number | void> | null>(null);
+  // 백그라운드 전송 중이라 미뤄 둔 접수가 있을 때 결과 반영 뒤 다시 확인하려고 쓴다(2026-12-19).
+  const drainPendingSharesRef = useRef<() => void>(() => undefined);
   // 스토어 결제 어댑터(광고 제거)가 준비됐는지. Expo Go·웹에서는 끝까지 false.
   const [iapReady, setIapReady] = useState(isStorePurchaseAvailable());
   // ── '광고 제거(4,900원)' 판매 노출 (2026-12-14 무료 출시) ─────────────────
@@ -297,9 +301,9 @@ function Root() {
     setGuideOpen(false);
     showSavedOnMap(place);
   }, [showSavedOnMap]);
-  // 12차 S2: 확장의 "찾고 있어요" 배너는 기본 꺼짐. 설정에서 켜면 확장이 키체인 값으로 읽는다.
+  // 12차 S2: 확장의 "찾고 있어요" 배너는 기본 켜짐(#186). 설정에서 끄면 확장이 키체인 값으로 읽는다.
   const shareOwnerKey = auth.status === 'signedIn' ? auth.session.user.id : 'legacy';
-  const [acceptedBanner, setAcceptedBanner] = useState(false);
+  const [acceptedBanner, setAcceptedBanner] = useState(true);
   useEffect(() => {
     let active = true;
     void readAcceptedBanner(AsyncStorage, shareOwnerKey).then((value) => {
@@ -682,23 +686,41 @@ function Root() {
 
   /** 큐의 한 항목을 보내고, 성공하면 큐에서 지운다. 반환값은 성공 여부. */
   const sendPendingShare = useCallback(async (item: PendingShare, folderId: string | null): Promise<boolean> => {
+    // Folder prompts and old drains can outlive the authorizing session.
+    if (auth.status !== 'signedIn' || api.getAccessToken() !== auth.session.access_token) return false;
     try {
-      await api.startPlaceAnalysis({
-        url: item.url,
-        text: item.text || null,
-        idempotency_key: item.idempotency_key,
-        folder_id: folderId,
-        // iOS 공유는 확실한 장소를 서버가 공유 직후 바로 저장한다(2026-12-19).
-        // 대기 큐 재전송도 같은 규칙을 타도록 ios_share 로 표시한다.
-        source: 'ios_share',
-      });
-      await removePendingShares([item.idempotency_key]);
+      const cleanupKey = receiptCleanupKey(api.baseUrl, item, auth.session.user.id);
+      const cleanupOnly = (await AsyncStorage.getItem(cleanupKey)) === '1';
+      const latest = await peekPendingShares();
+      if (api.getAccessToken() !== auth.session.access_token || !canRetryReceipt(item, latest)) return false;
+      if (!cleanupOnly) {
+        const response = await api.startPlaceAnalysis({
+          url: item.url,
+          text: item.text || null,
+          idempotency_key: item.idempotency_key,
+          folder_id: folderId,
+          // Match the share extension's strict save rules on retry.
+          source: 'ios_share',
+        });
+        // 접수 성공(응답 job id)을 확인한 뒤에만, 그 계정·그 접수(receipt UUID)와 맞는 항목만 지운다(2026-12-19).
+        if (!response?.job?.id) return false;
+      }
+      const removed = await removePendingShares([{ idempotency_key: item.idempotency_key, account_id: item.account_id ?? null }]);
+      if (removed && cleanupOnly) {
+        await AsyncStorage.removeItem(cleanupKey).catch(() => {});
+      } else if (!removed && !cleanupOnly && canRetryReceipt(item, await peekPendingShares())) {
+        // 서버에서 접수한 항목은 다음 복귀 때 파일 정리만 다시 시도한다.
+        await AsyncStorage.setItem(cleanupKey, '1').catch(() => {});
+      }
+      if (removed && item.account_id && item.account_id !== auth.session.user.id) {
+        await forgetLinkedReceipt(AsyncStorage, api.baseUrl, item).catch(() => {});
+      }
       return true;
     } catch {
       // 오프라인·서버 오류·토큰 만료: 큐에 그대로 두고 다음(앱 복귀·다음 실행)에 다시 보낸다.
       return false;
     }
-  }, [api]);
+  }, [api, auth]);
 
   /** 저장해 둔 폴더가 사라졌을 때: 링크를 버리지 않고 '폴더 없이 담기'를 물은 뒤 보낸다. */
   const askSendWithoutFolder = useCallback((item: PendingShare) => {
@@ -738,29 +760,20 @@ function Root() {
     }
   }, [api, askSendWithoutFolder, sendPendingShare]);
 
-  /**
-   * 게스트 → 로그인 '이어가기' 성공: 게스트 계정으로 쌓인 대기 링크를 새 계정으로 보낸다(6차 점검 G).
-   *
-   * 서버는 게스트 장소를 새 계정으로 옮겼지만, 공유 확장 큐 항목에는 옛 게스트 id가 남아
-   * '다른 계정 것'으로 분류돼 영원히 보내지지 않았다. 이어가기 전 계정 id 를 알면 그 항목만
-   * 새 세션으로 바로 보낸다(큐 전체를 지우지 않고, 실패한 항목은 큐에 남겨 다시 시도한다).
-   */
-  const migrateGuestPendingShares = useCallback(async (guestAccountId: string, newAccountId: string) => {
-    try {
-      const queued = await peekPendingShares();
-      const targets = promoteGuestShares(queued, guestAccountId, newAccountId);
-      if (targets.length === 0) return;
-      await sendQueuedShares(targets);
-    } catch {
-      // 읽기 실패: 항목은 큐에 그대로 남는다(다음 앱 복귀 때 다시 시도).
-    }
-  }, [sendQueuedShares]);
-
-  /** 게스트 → 로그인 이어가기가 끝났을 때: 새 계정 세션으로 바꾸고 이관 숫자를 알린다. */
+  /** 서버가 연결한 게스트의 기존 접수만 기억한다. 실제 전송은 로그인 후 공통 큐에서 한다. */
   const finishLink = useCallback(
-    (result: GuestLinkResult) => {
-      // 이어가기 전 세션(게스트)의 id — 공유 확장 큐 항목이 이 계정으로 쌓여 있다(6차 점검 G).
-      const guestId = auth.status === 'signedIn' ? auth.session.user.id : null;
+    async (result: GuestLinkResult) => {
+      const guestId = auth.status === 'signedIn' && auth.session.user.provider === 'guest'
+        ? auth.session.user.id : null;
+      let linkPending = false;
+      if (guestId) {
+        try {
+          await rememberLinkedReceipts(AsyncStorage, api.baseUrl, await peekPendingShares(), guestId, result.session.user.id);
+        } catch {
+          linkPending = true;
+        }
+      }
+      if (api.getAccessToken() !== result.session.access_token) return;
       startupCurrent.current = false;
       setAuth({ status: 'signedIn', session: result.session });
       setAuthNotice(null);
@@ -768,17 +781,20 @@ function Root() {
       setRevision((value) => value + 1);
       setLinkLoginOpen(false);
       setAccountOpen(false);
-      if (guestId) void migrateGuestPendingShares(guestId, result.session.user.id);
       // 성공 안내는 시스템 알림창 대신 한 줄 스낵바로(A-3).
-      showToast(linkMessage(result.linked), { tone: 'success' });
+      if (linkPending) {
+        showToast('계정을 연결했지만 일부 공유 항목은 다시 확인해 주세요.', { tone: 'error' });
+      } else {
+        showToast(linkMessage(result.linked), { tone: 'success' });
+      }
     },
-    [auth, migrateGuestPendingShares],
+    [api, auth],
   );
 
   const handleLinkApple = useCallback(async (): Promise<string | null> => {
     try {
       const result = await linkWithApple(api, storage, apple);
-      if (result) finishLink(result);
+      if (result) await finishLink(result);
       return null;
     } catch (error) {
       return toUserMessage(error);
@@ -788,7 +804,7 @@ function Root() {
   const handleLinkGoogle = useCallback(async (): Promise<string | null> => {
     try {
       const result = await linkWithGoogle(api, storage, google);
-      if (result) finishLink(result);
+      if (result) await finishLink(result);
       return null;
     } catch (error) {
       return toUserMessage(error);
@@ -798,7 +814,7 @@ function Root() {
   const handleLinkKakao = useCallback(async (): Promise<string | null> => {
     try {
       const result = await linkWithKakao(api, storage, kakao);
-      if (result) finishLink(result);
+      if (result) await finishLink(result);
       return null;
     } catch (error) {
       return toUserMessage(error);
@@ -808,7 +824,7 @@ function Root() {
   const handleLinkNaver = useCallback(async (): Promise<string | null> => {
     try {
       const result = await linkWithNaver(api, storage, naver);
-      if (result) finishLink(result);
+      if (result) await finishLink(result);
       return null;
     } catch (error) {
       return toUserMessage(error);
@@ -834,22 +850,41 @@ function Root() {
 
   const drainPendingShares = useCallback(() => {
     if (auth.status !== 'signedIn') return;
-    if (pendingDrain.current) return; // 진행 중이면 겹쳐 돌지 않는다(중복 전송 방지).
+    if (pendingDrain.current) {
+      retryPendingDrain.current = true;
+      return;
+    } // 진행 중이면 겹쳐 돌지 않는다(중복 전송 방지).
     const accountId = auth.session.user.id;
     pendingDrain.current = (async () => {
       const queued = await peekPendingShares();
-      if (queued.length === 0) return;
-      const { mine, legacy } = splitPendingShares(queued, accountId);
+      if (queued.length === 0) return 0;
+      const { mine, legacy, others } = splitPendingShares(queued, accountId);
+      mine.push(...await linkedReceipts(AsyncStorage, api.baseUrl, others, accountId));
+      if (api.getAccessToken() !== auth.session.access_token) return 0;
+      // 2026-12-19: 확장이 백그라운드 URLSession 으로 보내는 중인 접수는 곧바로 다시 보내지 않는다
+      // (완료 200/202+job_id → 큐에서 제거되거나, 실패 → failed 상태가 되면 그때 보낸다).
+      const { ready, inFlight } = partitionUploadingShares(mine);
       // 폴더를 고르지 않은 링크는 폴더 목록을 기다리지 않고 바로 분석을 다시 시작한다.
-      await sendQueuedShares(mine);
+      await sendQueuedShares(ready);
       if (legacy.length > 0 && !legacySharesAsked.current) {
         legacySharesAsked.current = true;
         askImportLegacyShares(legacy);
       }
-    })().finally(() => {
+      return inFlight.length;
+    })().then((inFlightCount) => {
+      if ((inFlightCount ?? 0) > 0) {
+        // 백그라운드 전송 결과(완료 → 제거, 실패 → failed)가 반영된 뒤 다시 확인한다.
+        setTimeout(() => { drainPendingSharesRef.current(); }, 3000);
+      }
+    }).catch(() => {}).finally(() => {
       pendingDrain.current = null;
+      if (retryPendingDrain.current) {
+        retryPendingDrain.current = false;
+        drainPendingSharesRef.current();
+      }
     });
-  }, [askImportLegacyShares, auth, sendQueuedShares]);
+  }, [api, askImportLegacyShares, auth, sendQueuedShares]);
+  drainPendingSharesRef.current = drainPendingShares;
 
   // 로그인 직후 한 번, 그리고 앱으로 다시 돌아올 때마다 큐를 확인한다.
   useEffect(() => {
