@@ -8,7 +8,10 @@
 #   GitHub 의 macOS 러너 안에서 직접 .ipa 를 굽는다. Expo 서버와는
 #   ① EXPO_TOKEN 계정 확인 ② EAS 에 저장된 서명 인증서/프로비저닝 프로파일 다운로드
 #   두 가지로만 통신한다(Expo 공식 문서 "Run builds locally" 의 동작).
-# - .ipa 는 artifact 로 7일 보관하고, 기본값은 빌드 후 TestFlight 업로드까지.
+# - 비용이 남을 수 있는 스토리지 사용(.ipa·실패 로그 아티팩트 7일 보관, CocoaPods·npm
+#   캐시)은 기본값이 꺼짐이다. 필요할 때만 workflow_dispatch 입력
+#   upload_artifact / use_cache 를 true 로 켠다. TestFlight 업로드(submit_to_testflight)도
+#   기본값은 꺼짐이며, 명시적으로 true 를 골랐을 때만 실행된다.
 #
 # 필요한 GitHub Secrets (Settings → Secrets and variables → Actions → Secrets)
 #   EXPO_TOKEN        필수. https://expo.dev/settings/access-tokens 에서 발급
@@ -33,9 +36,17 @@ on:
   workflow_dispatch:
     inputs:
       submit_to_testflight:
-        description: "빌드한 .ipa 를 TestFlight(App Store Connect)로 업로드"
+        description: "빌드한 .ipa 를 TestFlight(App Store Connect)로 업로드 (기본 꺼짐 — 명시적으로 켤 때만 실행)"
         type: boolean
-        default: true
+        default: false
+      upload_artifact:
+        description: "빌드한 .ipa 아티팩트(7일 보관)와 실패 로그를 업로드 (스토리지 사용, 기본 꺼짐)"
+        type: boolean
+        default: false
+      use_cache:
+        description: "CocoaPods·npm 캐시를 저장/복원 (Actions 캐시 스토리지 사용, 기본 꺼짐)"
+        type: boolean
+        default: false
       note:
         description: "이 실행을 구분할 메모 (선택)"
         required: false
@@ -78,7 +89,8 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-          cache: npm
+          # use_cache 가 false(기본)면 npm 캐시도 저장하지 않는다(Actions 캐시 스토리지 사용 방지).
+          cache: ${{ inputs.use_cache && 'npm' || '' }}
           cache-dependency-path: mobile/package-lock.json
 
       - name: Select Xcode (newest stable installed)
@@ -108,6 +120,7 @@ jobs:
           echo "fastlane $(fastlane --version | tail -1)"
 
       - name: Cache CocoaPods
+        if: ${{ inputs.use_cache }}
         uses: actions/cache@v4
         with:
           path: |
@@ -196,6 +209,8 @@ jobs:
             --output "$RUNNER_TEMP/build/app.ipa"
 
       - name: Inspect built .ipa
+        env:
+          NOTE: ${{ inputs.note }}
         run: |
           set -euo pipefail
           IPA="$RUNNER_TEMP/build/app.ipa"
@@ -217,10 +232,12 @@ jobs:
             echo "| 버전 | ${VERSION} |"
             echo "| 빌드 번호 | ${BUILD_NO} |"
             echo "| 커밋 | \`${GITHUB_SHA}\` |"
+            echo "| 메모 | ${NOTE:-(없음)} |"
             echo "| 실행 | ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID} |"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload .ipa artifact
+        if: ${{ inputs.upload_artifact }}
         uses: actions/upload-artifact@v4
         with:
           name: ios-ipa-${{ github.run_number }}
@@ -243,7 +260,7 @@ jobs:
           echo "App Store Connect 업로드를 요청했습니다. 처리까지 보통 10~15분 걸리고, 끝나면 TestFlight 에 빌드가 나타납니다." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload build logs (on failure)
-        if: failure()
+        if: ${{ failure() && inputs.upload_artifact }}
         uses: actions/upload-artifact@v4
         with:
           name: ios-build-logs-${{ github.run_number }}
