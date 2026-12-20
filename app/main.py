@@ -1575,8 +1575,15 @@ def _venue_photo_path(place: dict[str, Any], owner_id: str | None = None) -> str
 
 def _venue_photos(place: dict[str, Any], owner_id: str | None = None) -> dict[str, Any] | None:
     """사진 여러 장(최대 6). 네이버는 썸네일 주소를 그대로 주고, 구글은 서명 경로 1장만 준다."""
+    # 2026-12-20: 예전 `_venue_photo_path`에 있던 주소 검사. 주소가 빈 공개 장소에는 사진을 붙이지
+    # 않는다(네이버가 이름만으로 엉뚱한 가게 사진을 잇지 않도록).
+    if not (place.get("address") or "").strip() or place.get("is_sample"):
+        return None
     photos = (_naver_venue(place, owner_id) or {}).get("photos") or {}
-    items = [item for item in photos.get("items") or [] if isinstance(item, dict) and item.get("url")]
+    # 이전 캐시나 제공처 변경으로 6장을 넘겨 주더라도 응답은 6장까지만 자른다.
+    items = [
+        item for item in photos.get("items") or [] if isinstance(item, dict) and item.get("url")
+    ][:6]
     if items:
         return {
             "photos": [

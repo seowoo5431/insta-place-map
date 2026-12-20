@@ -94,6 +94,24 @@ def test_map_symbol_previews_exact_location_and_saves_only_on_request(client, lo
     assert saved_hospital["phone"] == "02-123-4567"
 
 
+def test_venue_photos_without_address_never_use_naver_or_google(client, monkeypatch):
+    """2026-12-20: 주소가 빈 장소는 사진 제공처를 부르지 않고 사진을 붙이지 않는다."""
+    from app.services import naver_place, venue_photos
+
+    monkeypatch.setattr(naver_place, "enabled", lambda: True)
+
+    def boom(*args, **kwargs):
+        raise AssertionError("주소가 비었는데 사진 제공처를 불렀다")
+
+    monkeypatch.setattr(naver_place, "resolve", boom)
+    monkeypatch.setattr(venue_photos, "lookup_key", lambda: "test-photo-key")
+    monkeypatch.setattr(venue_photos, "photo_place_id", boom)
+    saved = client.post("/api/places", json={"name": "주소 없는 가게", "lat": 36.35, "lng": 127.42}).json()
+
+    assert client.get(f"/api/places/{saved['id']}/venue-photos").json()["venue_photos"] is None
+    assert client.get(f"/api/places/{saved['id']}/venue-photo").json()["photo_path"] is None
+
+
 def test_confirmed_search_save_reuses_existing_place_per_account(client, login, bearer):
     from concurrent.futures import ThreadPoolExecutor
 
