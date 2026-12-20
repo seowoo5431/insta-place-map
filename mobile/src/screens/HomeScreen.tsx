@@ -72,7 +72,7 @@ import { naverPlaceLink, openRouteLink, routeLinksFor } from '../utils/mapLinks'
 import { formatPrice, pricedVenueMenus } from '../utils/shareInput';
 import { openWithRouteProvider, rememberRouteProvider, type RouteProvider } from '../services/routePreference';
 import { PHOTO_DETAIL_WIDTH, PHOTO_LIST_WIDTH, photoUri, primaryPhoto } from '../utils/photos';
-import { COMPACT_PHOTO_LIMIT, COMPACT_PHOTO_WIDTH, placeGalleryUris } from '../utils/placeGallery';
+import { COMPACT_PHOTO_LIMIT, COMPACT_PHOTO_WIDTH, compactStripPhotos, placeGalleryUris } from '../utils/placeGallery';
 import { categoryForSearchItem, searchItemDistanceLabel, searchItemRegion, searchItemToPayload, searchSummary, searchResultNumber, SEARCH_HINTS } from '../utils/placeSearch';
 import { findDuplicatePlace, placeKeyFromUrl } from '../utils/duplicatePlace';
 import { SORT_LABELS, distanceBadge, mapCenter, sortPlaces, type LatLng, type PlaceSort } from '../utils/nearSort';
@@ -1809,6 +1809,7 @@ function HomeScreenView({
           ) : symbolPlace && symbol && !previewExpanded ? (
             <CompactSymbolCard place={symbolPlace} tap={symbol.tap} api={api}
               photoPath={symbol.result?.photo_path ?? null}
+              venuePhotos={symbol.result?.venue_photos ?? null}
               saving={symbolSaving} error={symbol?.saveError ?? null}
               onSaveMap={() => void saveSymbol('map')} onSaveFolder={() => void saveSymbol('folder')}
               onDirections={() => void openDirections(symbolPlace)}
@@ -1828,7 +1829,7 @@ function HomeScreenView({
           details={savedPreview ? (
             <PinPreviewCard place={savedPreview} api={api}
               onDetail={() => onSelectPlace(savedPreview)} onFolders={() => onOpenPlaceFolders(savedPreview)} />
-          ) : symbolPlace && symbol ? <MapSymbolCard api={api} place={symbolPlace} tap={symbol.tap} /> : null}
+          ) : symbolPlace && symbol ? <MapSymbolCard api={api} place={symbolPlace} tap={symbol.tap} result={symbol.result ?? null} /> : null}
           footer={savedPreview ? (
             <>
               <View style={styles.previewFooterRow}>
@@ -2380,14 +2381,15 @@ function PeekPlaceImage({ place, baseUrl, size = 36 }: { place: Place; baseUrl: 
 /**
  * 작은 카드의 사진 줄(2026-12-13 서우 님: "쏙핀처럼 사진이 뜨게", "사진 5장 볼 수 있게").
  *
- * 핀을 한 번 누르면 쏙핀 하단 카드처럼 사진이 **가로로** 먼저 보인다(최대 5장). 사진을 누르면
- * 전체화면으로 크게 보고, 좌우로 넘겨 나머지를 이어 본다. 카드 본문(이름·주소)을 누르면 상세로 간다.
+ * 핀을 한 번 누르면 쏙핀 하단 카드처럼 사진이 **가로로 나란히** 먼저 보인다(최대 5장 중 3장 + `+N`).
+ * 사진을 누르면 전체화면으로 크게 보고, 좌우로 넘겨 나머지를 이어 본다. 카드 본문(이름·주소)을 누르면 상세로 간다.
  */
 function CompactPhotoStrip({ uris, name }: { uris: string[]; name: string }) {
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const [viewer, setViewer] = useState<number | null>(null);
-  const shots = uris.slice(0, COMPACT_PHOTO_LIMIT);
+  // 접힌 카드에서는 많이 보여 줄 3장을 한 줄에 나란히 보여 주고, 나머지는 `+N` 배지로 알린다.
+  const { visible, hidden, shots } = useMemo(() => compactStripPhotos(uris), [uris]);
   const viewerPhotos: ViewerPhoto[] = useMemo(
     () => shots.map((uri, index) => ({ id: `pin-${index}`, uri, caption: name })),
     [name, shots],
@@ -2395,25 +2397,21 @@ function CompactPhotoStrip({ uris, name }: { uris: string[]; name: string }) {
   if (!shots.length) return null;
   return (
     <View style={styles.compactStripWrap}>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false}
-        directionalLockEnabled nestedScrollEnabled
-        contentContainerStyle={styles.compactStrip}
-        accessibilityLabel={`${name} 사진 ${shots.length}장`}>
-        {shots.map((uri, index) => (
+      <View style={styles.compactStrip} accessibilityLabel={`${name} 사진 ${shots.length}장`}>
+        {visible.map((uri, index) => (
           <PressableScale key={uri} accessibilityRole="button"
             accessibilityLabel={`${name} 사진 ${index + 1}/${shots.length}, 크게 보기`}
             onPress={() => setViewer(index)}
-            containerStyle={styles.compactShot} style={styles.compactShotInner}>
+            containerStyle={styles.compactShotSlot} style={styles.compactShotInner}>
             <AppImage uri={uri} style={styles.compactShotImage} tintSeed={`${name}-${index}`} />
+            {index === visible.length - 1 && hidden > 0 ? (
+              <View style={styles.compactShotMore} pointerEvents="none">
+                <Text kind="tight" style={styles.compactShotMoreText}>+{hidden}</Text>
+              </View>
+            ) : null}
           </PressableScale>
         ))}
-      </ScrollView>
-      {shots.length > 1 ? (
-        <View style={styles.compactStripBadge} pointerEvents="none">
-          <Ionicons name="images-outline" size={11} color={colors.onPrimary} />
-          <Text kind="tight" style={styles.compactStripBadgeText}>{shots.length}</Text>
-        </View>
-      ) : null}
+      </View>
       <PhotoViewer visible={viewer !== null} photos={viewerPhotos} initialIndex={viewer ?? 0}
         onClose={() => setViewer(null)} filePrefix="ttangkong-pin" />
     </View>
@@ -2502,11 +2500,13 @@ function CompactPreviewCard({ place, api, page, onDetail, onExpand, onClose }: {
  * 시트 높이 계산이 어긋나면 이름·사진 없이 **버튼만** 남았다. 이제 버튼은 이름·주소와
  * 같은 카드 안에 들어간다 — 카드가 뜨면 버튼도 같이 뜨고, 카드가 없으면 버튼도 없다.
  */
-function CompactSymbolCard({ place, tap, api, photoPath, saving, error, onSaveMap, onSaveFolder, onDirections, onExpand, onClose }: {
+function CompactSymbolCard({ place, tap, api, photoPath, venuePhotos, saving, error, onSaveMap, onSaveFolder, onDirections, onExpand, onClose }: {
   place: NonNullable<MapSymbolResult['place']>;
   tap: MapSymbolTap;
   api: ApiClient;
   photoPath: string | null;
+  /** 저장 안 된 이름표의 매장 사진 여러 장(서버가 주면 최대 5장으로 먼저 보여 준다). */
+  venuePhotos?: MapSymbolResult['venue_photos'];
   saving: boolean;
   error: string | null;
   onSaveMap: () => void;
@@ -2518,9 +2518,14 @@ function CompactSymbolCard({ place, tap, api, photoPath, saving, error, onSaveMa
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const shots = useMemo(() => {
+    const venueUrls = (venuePhotos?.photos ?? []).map((photo) => photo.url);
+    const gallery = placeGalleryUris({ photos: [], venueUrls, baseUrl: api.baseUrl,
+      venueWidth: COMPACT_PHOTO_WIDTH, limit: COMPACT_PHOTO_LIMIT });
+    if (gallery.length) return gallery;
+    // 예전 서버(사진 목록 없음)는 한 장 경로로 그대로 보여 준다.
     const uri = venuePhotoUri(photoPath, api.baseUrl, COMPACT_PHOTO_WIDTH);
     return uri ? [uri] : [];
-  }, [api.baseUrl, photoPath]);
+  }, [api.baseUrl, photoPath, venuePhotos]);
   const category = place.provider_category?.split('>').at(-1)?.trim() || place.category;
   const meta = [category, place.region].filter(Boolean).join(' · ');
   const address = place.address || place.region || '';
@@ -2689,8 +2694,9 @@ function PreviewNaverLink({ place }: { place: Parameters<typeof naverPlaceLink>[
   );
 }
 
-function MapSymbolCard({ api, place, tap }: {
+function MapSymbolCard({ api, place, tap, result }: {
   api: ApiClient; place: NonNullable<MapSymbolResult['place']>; tap: MapSymbolTap;
+  result?: MapSymbolResult | null;
 }) {
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
@@ -2699,9 +2705,20 @@ function MapSymbolCard({ api, place, tap }: {
   const heroOverlay = (
     <PlaceHeroOverlay name={place.name} category={place.category} address={place.address} compact />
   );
+  // 펼친 이름표 카드도 여러 장을 넘겨 본다. 서버가 사진 목록을 안 주면 한 장 경로로 그대로.
+  const galleryUris = useMemo(() => {
+    const venueUrls = (result?.venue_photos?.photos ?? []).map((photo) => photo.url);
+    const gallery = placeGalleryUris({ photos: [], venueUrls, baseUrl: api.baseUrl,
+      venueWidth: COMPACT_PHOTO_WIDTH, limit: COMPACT_PHOTO_LIMIT });
+    if (gallery.length) return gallery;
+    const uri = venuePhotoUri(result?.photo_path ?? null, api.baseUrl, COMPACT_PHOTO_WIDTH);
+    return uri ? [uri] : [];
+  }, [api.baseUrl, result?.photo_path, result?.venue_photos]);
   return (
     <View style={styles.preview}>
-      <VenuePhoto api={api} symbol={tap} place={place} height={PLACE_HERO_COMPACT_HEIGHT} overlay={heroOverlay}
+      <VenuePhoto api={api} symbol={tap} place={place} gallery galleryUris={galleryUris}
+        galleryAttribution={result?.venue_photos?.attribution ?? result?.attribution ?? null}
+        height={PLACE_HERO_COMPACT_HEIGHT} overlay={heroOverlay}
         fallback={<PlaceCover place={place} height={PLACE_HERO_COMPACT_HEIGHT} overlay={heroOverlay} />} />
       {category ? <Text style={styles.previewMeta}>{category}</Text> : null}
       <PreviewMenus menus={venueMenu?.menus ?? place.menus} />
@@ -3137,15 +3154,16 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   compactHit: { flex: 1, minWidth: 0 },
   compactRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: touchSize + 12 },
   compactStripWrap: { position: 'relative' },
-  compactStrip: { gap: 6, paddingRight: spacing.xs },
-  compactShot: { width: 104, height: 100 },
+  // 접힌 카드 사진: 카드 폭을 꽉 채우는 칸으로 앞의 3장을 나란히. 나머지는 `+N` 배지.
+  compactStrip: { flexDirection: 'row', gap: 6 },
+  compactShotSlot: { flex: 1, height: 100, minWidth: 0 },
   compactShotInner: { flex: 1, borderRadius: radius.md, overflow: 'hidden', backgroundColor: colors.surfaceMuted },
   compactShotImage: { width: '100%', height: '100%' },
-  compactStripBadge: {
-    position: 'absolute', right: spacing.sm, bottom: spacing.sm, flexDirection: 'row', alignItems: 'center', gap: 3,
-    paddingHorizontal: 7, paddingVertical: 2, borderRadius: radius.sm, backgroundColor: 'rgba(0,0,0,0.45)',
+  compactShotMore: {
+    position: 'absolute', top: 0, right: 0, bottom: 0, left: 0,
+    alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.42)',
   },
-  compactStripBadgeText: { ...typography.micro, fontWeight: '600', color: colors.onPrimary },
+  compactShotMoreText: { ...typography.title, color: colors.white, fontWeight: '700' },
   compactBody: { flex: 1, minWidth: 0, gap: 2 },
   compactName: { ...typography.subtitle, color: colors.ink, flexShrink: 1 },
   compactMeta: { ...typography.micro, color: colors.inkSoft, fontWeight: '600' },

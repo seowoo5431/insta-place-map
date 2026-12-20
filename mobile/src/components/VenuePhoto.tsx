@@ -45,7 +45,7 @@ type PhotoTarget =
  * 구글 Places 사진은 **약관상 출처를 같이 보여 줘야 한다**(작성자 이름·사진 페이지). 서버가
  * `authorAttributions` 를 함께 내려 주고, 이 컴포넌트는 사진 아래에 한 줄로 붙인다.
  */
-export function VenuePhoto({ api, placeId, symbol, place, fallback, height, overlay, gallery, extraUris }: {
+export function VenuePhoto({ api, placeId, symbol, place, fallback, height, overlay, gallery, extraUris, galleryUris, galleryAttribution }: {
   api: ApiClient; fallback?: ReactElement | null;
   /** 사진 높이(px). 넘기면 카드 사진처럼 크게 그린다. */
   height?: number;
@@ -61,6 +61,13 @@ export function VenuePhoto({ api, placeId, symbol, place, fallback, height, over
    * 2026-12-13: 매장 사진만 보여 주던 갤러리에 내 사진까지 이어 붙여 5~6장을 한 번에 넘겨 본다.
    */
   extraUris?: string[];
+  /**
+   * `placeId` 없이 서버가 사진 목록을 이미 준 경우(지도 이름표). 주면 한 장 요청을 하지 않고
+   * 이 주소들로 바로 갤러리를 그린다(2026-12-20 "접은카드에서도 사진이 여러장").
+   */
+  galleryUris?: string[] | null;
+  /** `galleryUris` 갤러리의 출처(작성자·사진 링크). */
+  galleryAttribution?: VenuePhotoAttribution | null;
 } & PhotoTarget) {
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
@@ -77,10 +84,12 @@ export function VenuePhoto({ api, placeId, symbol, place, fallback, height, over
     attribution: VenuePhotoAttribution | null;
   } | null>(null);
   const [imageFailed, setImageFailed] = useState(false);
+  // 지도 이름표처럼 사진 주소 목록을 직접 받은 갤러리 — 한 장 사진 요청을 겹쳐 보내지 않는다.
+  const providedGallery = Boolean(gallery && galleryUris && galleryUris.length > 0);
 
   useEffect(() => {
     // 갤러리는 `/venue-photos` 한 번으로 사진도 출처도 받으므로 한 장 요청을 겹쳐 보내지 않는다.
-    if (gallery && placeId) return undefined;
+    if ((gallery && placeId) || providedGallery) return undefined;
     // 이미지 프록시가 있으면 웹뷰 모듈이 없어도 사진이 보인다.
     const current = target.current;
     if (!current) return undefined;
@@ -106,7 +115,7 @@ export function VenuePhoto({ api, placeId, symbol, place, fallback, height, over
       else unavailable();
     }).catch(() => { if (!controller.signal.aborted) unavailable(); }).finally(() => clearTimeout(timer));
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [api, gallery, key, placeId]);
+  }, [api, gallery, key, placeId, providedGallery]);
 
   // 여러 장 갤러리: 서버가 네이버 → 구글 순서로 고른 사진 목록. 한 장이면 위의 한 장 표시를 쓴다.
   const [shots, setShots] = useState<{ key: string; uris: string[]; attribution: VenuePhotoAttribution | null } | null>(null);
@@ -137,6 +146,9 @@ export function VenuePhoto({ api, placeId, symbol, place, fallback, height, over
   // 내 사진(extraUris)을 앞에, 매장 사진을 뒤에 — 최대 6장.
   const galleryShots = (() => {
     if (!gallery) return null;
+    if (providedGallery && galleryUris) {
+      return { key, uris: [...galleryUris], attribution: galleryAttribution ?? null };
+    }
     const venueUris = shots?.key === key ? shots.uris : [];
     const merged: string[] = [];
     for (const uri of [...(extraUris ?? []), ...venueUris]) {

@@ -138,11 +138,13 @@ test('저장 장소 목록이 로드되면 사진·메뉴·영업시간을 뒤�
   assert.match(app, /hydrateVenueInfo\(\)/);
 });
 
-test('작은 카드는 사진 5장을 가로로 보여 주고, 사진을 누르면 크게 본다', () => {
+test('작은 카드는 사진 5장 중 3장을 나란히 보여 주고 나머지는 +N, 누르면 크게 본다', () => {
   const home = read('screens/HomeScreen.tsx');
   const strip = home.slice(home.indexOf('function CompactPhotoStrip'), home.indexOf('function CompactPreviewCard'));
-  assert.match(strip, /placeGalleryUris|shots = uris\.slice\(0, COMPACT_PHOTO_LIMIT\)/);
-  assert.match(strip, /<ScrollView horizontal/);
+  assert.match(strip, /compactStripPhotos\(uris\)/);
+  assert.match(strip, /visible\.map\(/);
+  assert.match(strip, /compactShotMore/);
+  assert.match(strip, /\+\{hidden\}/);
   assert.match(strip, /<PhotoViewer/);
   assert.match(strip, /onPress=\{\(\) => setViewer\(index\)\}/);
 
@@ -158,6 +160,7 @@ test('저장 안 된 이름표도 사진이 있는 작은 카드로 뜨고, 한 
   const home = read('screens/HomeScreen.tsx');
   assert.match(home, /\) : symbolPlace && symbol && !previewExpanded \? \(\s*<CompactSymbolCard/);
   assert.match(home, /photoPath=\{symbol\.result\?\.photo_path \?\? null\}/);
+  assert.match(home, /venuePhotos=\{symbol\.result\?\.venue_photos \?\? null\}/);
   assert.match(home, /venuePhotoUri\(photoPath, api\.baseUrl, COMPACT_PHOTO_WIDTH\)/);
   // 한 번 본 이름표는 캐시에서 바로 그리고, 결과는 10분 담아 둔다.
   assert.match(home, /const cached = readSymbolResult\(tap\);\s*setSymbol\(cached \? \{ tap, result: cached \} : \{ tap \}\);/);

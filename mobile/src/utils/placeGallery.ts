@@ -17,6 +17,15 @@ import { venueGalleryUris } from './venuePhotoGallery';
 
 /** 작은 카드에 보여 줄 사진 장수(서우 님 "5장"). */
 export const COMPACT_PHOTO_LIMIT = 5;
+/**
+ * 접힌 카드에서 스크롤 없이 한 번에 보여 줄 사진 칸 수(2026-12-20).
+ *
+ * 서우 님 "그리고 접은카드에서도 사진이 여러장보이게끔해줘". 예전에는 104px 사진을 가로
+ * 스크롤 안에 넣어, 카드를 넘기는 좌우 스와이프(장소 이동)가 사진 스크롤을 가로챘고 나머지
+ * 사진은 보이지 않았다. 이제 카드 폭을 꽉 채우는 칸으로 앞의 3장을 **함께** 보여 주고,
+ * 나머지 장수는 마지막 칸의 `+N` 배지로 알린다(누르면 전체화면에서 나머지를 넘겨 본다).
+ */
+export const COMPACT_PHOTO_VISIBLE = 3;
 /** 작은 카드에서 매장 사진을 받을 폭(px). 카드 사진 높이 96~100, 레티나 3배를 감당한다. */
 export const COMPACT_PHOTO_WIDTH = 400;
 /** 펼친 카드·상세 갤러리 장수(서버 매장 사진 상한과 같은 6장). */
@@ -65,4 +74,14 @@ export function placeGalleryUris({
     if (uri) push(uri);
   });
   return uris;
+}
+
+/**
+ * 접힌 카드 사진 줄: 앞의 `COMPACT_PHOTO_VISIBLE` 장은 그대로 보여 주고, 나머지는 `+N`으로 센다.
+ * 전체 목록 자체는 `COMPACT_PHOTO_LIMIT`(5장)에서 자른다(사진 보기에서 이어 넘겨 본다).
+ */
+export function compactStripPhotos(uris: string[]): { visible: string[]; hidden: number; shots: string[] } {
+  const shots = uris.slice(0, COMPACT_PHOTO_LIMIT);
+  const visible = shots.slice(0, COMPACT_PHOTO_VISIBLE);
+  return { visible, hidden: shots.length - visible.length, shots };
 }

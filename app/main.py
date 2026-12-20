@@ -1292,10 +1292,24 @@ def get_map_symbol(
     preview = {field: data[field] for field in fields}
     menu = venue_menus.public_menu(data)
     preview["menus"], preview["menu_source"] = menu if menu else ([], None)
+    venue_photos = None
+    photo_path = None
+    if include_photo and not saved:
+        # 2026-12-20: 이름표 카드(접힌 카드)도 사진을 여러 장 보여 준다. 사진 목록을 한 번만 받아
+        # 그중 첫 장을 예전 앱이 쓰는 `photo_path`로도 내려 준다(네이버는 예전처럼 서명 경로).
+        venue_photos = _venue_photos(data, ctx.owner_id)
+        if venue_photos and venue_photos.get("photos"):
+            first_url = venue_photos["photos"][0].get("url")
+            if venue_photos.get("source") == "naver_place":
+                photo_path = _naver_photo_path(data, ctx.owner_id) or first_url
+            else:
+                photo_path = first_url
     result = {
         "place": preview, "saved": place_view(saved) if saved else None,
-        "photo_path": _venue_photo_path(data, ctx.owner_id) if include_photo and not saved else None,
+        "photo_path": photo_path,
     }
+    if include_photo and not saved:
+        result["venue_photos"] = venue_photos
     if include_menu:
         result["venue_menu"] = _live_venue_menu(data, ctx.owner_id)
     return result

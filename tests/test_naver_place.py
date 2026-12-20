@@ -293,6 +293,32 @@ def test_venue_photo_single_path_prefers_naver(client, naver_on, monkeypatch):
     assert path and path.startswith("/venue-photos/naver-16054749_")
 
 
+def test_map_symbol_include_photo_returns_naver_gallery(client, login, bearer, naver_on, monkeypatch):
+    """2026-12-20: 접힌 이름표 카드도 사진을 여러 장 보여 준다 — map-symbol 이 사진 목록을 함께 준다."""
+    from app.services import public_venues
+
+    venue = _venue(monkeypatch)
+    monkeypatch.setattr(naver_place, "resolve", lambda place: venue)
+    monkeypatch.setattr(public_venues, "find", lambda q, lat, lng: {
+        "name": PLACE["name"], "address": PLACE["address"], "category": "카페 > 베이커리",
+        "phone": "", "lat": PLACE["lat"], "lng": PLACE["lng"], "source": "shops",
+    })
+    headers = bearer(login()["access_token"])
+    tap = {"q": PLACE["name"], "lat": PLACE["lat"], "lng": PLACE["lng"]}
+
+    # 사진을 요청하지 않으면 사진 목록도 없다.
+    plain = client.get("/api/places/map-symbol", params=tap, headers=headers).json()
+    assert "venue_photos" not in plain and plain["photo_path"] is None
+
+    result = client.get("/api/places/map-symbol", params={**tap, "include_photo": True}, headers=headers).json()
+    photos = result["venue_photos"]
+    assert photos["source"] == "naver_place"
+    assert len(photos["photos"]) == 2
+    assert photos["photos"][0]["url"].startswith("https://search.pstatic.net/common/?")
+    # 예전 앱이 쓰는 한 장 경로도 그대로 남는다.
+    assert result["photo_path"] and result["photo_path"].startswith("/venue-photos/naver-16054749_")
+
+
 def test_venue_photo_falls_back_to_google_when_naver_has_nothing(client, naver_on, monkeypatch):
     from app.services import venue_photos
 

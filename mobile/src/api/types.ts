@@ -462,6 +462,8 @@ export interface MapSymbolResult {
   photo_path: string | null;
   /** 지도에서 바로 연 카드의 사진 출처(작성자·사진 링크). 서버가 모르면 없거나 `null`. */
   attribution?: VenuePhotoAttribution | null;
+  /** 저장 안 된 이름표의 매장 사진 여러 장(최대 6장). 서버가 아직 안 주면 없거나 `null`. */
+  venue_photos?: VenuePhotos | null;
   venue_menu?: VenueMenu | null;
 }
 

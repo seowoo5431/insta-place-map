@@ -39,8 +39,8 @@ test('정리: 미사용 스타일을 지우고 사진 요청을 key에만 묶는
 
   const photo = await source('src/components/VenuePhoto.tsx');
   // 사진 요청은 장소가 바뀔 때만 다시 한다(2026-12-12: 갤러리 분기를 위해 gallery·placeId를 더했다.
-  // 둘 다 문자열/불리언이라 부모가 객체를 새로 만들어도 값이 그대로면 다시 요청하지 않는다).
-  assert.match(photo, /\}, \[api, gallery, key, placeId\]\);/);
+  // 2026-12-20: 지도 이름표처럼 주소 목록을 직접 받은 갤러리(providedGallery)도 분기에 더했다).
+  assert.match(photo, /\}, \[api, gallery, key, placeId, providedGallery\]\);/);
   assert.match(photo, /const target = useRef/);
   assert.doesNotMatch(photo, /\}, \[api, key, place, placeId, symbol\]\);/);
 });
