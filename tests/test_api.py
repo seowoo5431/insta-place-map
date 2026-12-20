@@ -96,6 +96,45 @@ def test_map_symbol_previews_exact_location_and_saves_only_on_request(client, lo
     assert saved_hospital["phone"] == "02-123-4567"
 
 
+def test_map_symbol_without_address_never_uses_photo_providers(client, login, bearer, monkeypatch, tmp_path):
+    """2026-12-20: 주소가 빈 공개 장소는 사진 제공처를 부르지 않고 사진을 붙이지 않는다."""
+    import sqlite3
+    from contextlib import closing
+
+    from app.services import naver_place, public_venues, venue_photos
+
+    filename = tmp_path / "venues.sqlite"
+    monkeypatch.setenv("PUBLIC_VENUES_PATH", str(filename))
+    with closing(sqlite3.connect(filename)) as conn, conn:
+        conn.execute(
+            "CREATE TABLE venues (name_key TEXT, name TEXT, address TEXT, category TEXT, "
+            "phone TEXT, source TEXT, lat REAL, lng REAL)"
+        )
+        conn.execute(
+            "INSERT INTO venues VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (public_venues.name_key("주소 없는 가게"), "주소 없는 가게", "", "한식", "", "shops", 36.35, 127.42),
+        )
+    monkeypatch.setenv("NAVER_PLACE_ENABLED", "1")
+    monkeypatch.setattr(naver_place, "enabled", lambda: True)
+    monkeypatch.setattr(naver_place, "blocked", lambda: False)
+    monkeypatch.setattr(naver_place, "lookup_label", lambda *args, **kwargs: None)
+
+    def boom(*args, **kwargs):
+        raise AssertionError("주소가 비었는데 사진 제공처를 불렀다")
+
+    monkeypatch.setattr(naver_place, "resolve", boom)
+    monkeypatch.setattr(venue_photos, "photo_place_id", boom)
+    headers = bearer(login()["access_token"])
+    tap = {"q": "주소 없는 가게", "lat": 36.35, "lng": 127.42, "include_photo": True}
+    result = client.get("/api/places/map-symbol", params=tap, headers=headers).json()
+
+    assert result["place"]["name"] == "주소 없는 가게"
+    assert result["place"]["address"] == ""
+    assert result["venue_photos"] is None
+    assert result["photo_path"] is None
+    assert result["attribution"] is None
+
+
 def test_saved_place_receives_only_unambiguous_public_menu(client, monkeypatch, tmp_path):
     import csv
     import gzip

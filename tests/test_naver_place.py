@@ -295,6 +295,97 @@ def test_venue_photo_single_path_prefers_naver(client, naver_on, monkeypatch):
     assert path and path.startswith("/venue-photos/naver-16054749_")
 
 
+def test_map_symbol_include_photo_returns_naver_gallery(client, login, bearer, naver_on, monkeypatch):
+    """2026-12-20: 접힌 이름표 카드도 사진을 여러 장 보여 준다 — map-symbol 이 사진 목록을 함께 준다."""
+    from app.services import public_venues
+
+    venue = _venue(monkeypatch)
+    monkeypatch.setattr(naver_place, "lookup_label", lambda *args, **kwargs: None)
+    monkeypatch.setattr(naver_place, "resolve", lambda place: venue)
+    monkeypatch.setattr(public_venues, "find", lambda q, lat, lng: {
+        "name": PLACE["name"], "address": PLACE["address"], "category": "카페 > 베이커리",
+        "phone": "", "lat": PLACE["lat"], "lng": PLACE["lng"], "source": "shops",
+    })
+    headers = bearer(login()["access_token"])
+    tap = {"q": PLACE["name"], "lat": PLACE["lat"], "lng": PLACE["lng"]}
+
+    # 사진을 요청하지 않으면 사진 목록도 없다.
+    plain = client.get("/api/places/map-symbol", params=tap, headers=headers).json()
+    assert "venue_photos" not in plain and plain["photo_path"] is None
+
+    result = client.get("/api/places/map-symbol", params={**tap, "include_photo": True}, headers=headers).json()
+    photos = result["venue_photos"]
+    assert photos["source"] == "naver_place"
+    assert len(photos["photos"]) == 2
+    assert photos["photos"][0]["url"].startswith("https://search.pstatic.net/common/?")
+    # 예전 앱이 쓰는 한 장 경로도 그대로 남는다.
+    assert result["photo_path"] and result["photo_path"].startswith("/venue-photos/naver-16054749_")
+    assert result["attribution"] == {
+        "provider": "naver", "display_name": "네이버 플레이스",
+        "photo_uri": "https://m.place.naver.com/restaurant/16054749/home",
+    }
+
+
+def test_map_symbol_include_photo_caps_gallery_at_six(client, login, bearer, naver_on, monkeypatch):
+    """2026-12-20: 제공처·캐시가 6장을 넘게 줘도 접힌 카드 사진 목록은 6장까지만 내려 준다."""
+    from app.services import public_venues
+
+    venue = _venue(monkeypatch)
+    first = venue["photos"]["items"][0]
+    venue["photos"]["items"] = [{**first, "url": f"{first['url']}&n={n}"} for n in range(8)]
+    monkeypatch.setattr(naver_place, "lookup_label", lambda *args, **kwargs: None)
+    monkeypatch.setattr(naver_place, "resolve", lambda place: venue)
+    monkeypatch.setattr(public_venues, "find", lambda q, lat, lng: {
+        "name": PLACE["name"], "address": PLACE["address"], "category": "카페 > 베이커리",
+        "phone": "", "lat": PLACE["lat"], "lng": PLACE["lng"], "source": "shops",
+    })
+    headers = bearer(login()["access_token"])
+    tap = {"q": PLACE["name"], "lat": PLACE["lat"], "lng": PLACE["lng"], "include_photo": True}
+    result = client.get("/api/places/map-symbol", params=tap, headers=headers).json()
+
+    photos = result["venue_photos"]["photos"]
+    assert len(photos) == 6
+    assert [photo["url"][-4:] for photo in photos] == [f"&n={n}" for n in range(6)]
+    assert result["venue_photos"]["total"] == 54
+    assert result["photo_path"] and result["photo_path"].startswith("/venue-photos/naver-16054749_")
+
+
+def test_venue_photos_caps_gallery_at_six(client, naver_on, monkeypatch):
+    """저장한 가게 상세 갤러리도 6장을 넘기지 않는다."""
+    venue = _venue(monkeypatch)
+    first = venue["photos"]["items"][0]
+    venue["photos"]["items"] = [{**first, "url": f"{first['url']}&n={n}"} for n in range(9)]
+    monkeypatch.setattr(naver_place, "resolve", lambda place: venue)
+    saved = client.post("/api/places", json=PLACE).json()
+
+    body = client.get(f"/api/places/{saved['id']}/venue-photos").json()["venue_photos"]
+    assert len(body["photos"]) == 6
+    assert [photo["url"][-4:] for photo in body["photos"]] == [f"&n={n}" for n in range(6)]
+
+
+def test_map_symbol_include_photo_skips_naver_when_address_empty(client, login, bearer, naver_on, monkeypatch):
+    """2026-12-20: 주소가 빈 공개 장소에는 네이버 사진을 붙이지 않고 묻지도 않는다."""
+    from app.services import public_venues
+
+    def resolve(place):
+        raise AssertionError("주소가 비었는데 네이버를 불렀다")
+
+    monkeypatch.setattr(naver_place, "lookup_label", lambda *args, **kwargs: None)
+    monkeypatch.setattr(naver_place, "resolve", resolve)
+    monkeypatch.setattr(public_venues, "find", lambda q, lat, lng: {
+        "name": PLACE["name"], "address": "", "category": "카페 > 베이커리",
+        "phone": "", "lat": PLACE["lat"], "lng": PLACE["lng"], "source": "shops",
+    })
+    headers = bearer(login()["access_token"])
+    tap = {"q": PLACE["name"], "lat": PLACE["lat"], "lng": PLACE["lng"], "include_photo": True}
+    result = client.get("/api/places/map-symbol", params=tap, headers=headers).json()
+
+    assert result["place"]["address"] == ""
+    assert result["venue_photos"] is None
+    assert result["photo_path"] is None
+    assert result["attribution"] is None
+
+
 def test_venue_photo_returns_null_when_naver_has_nothing(client, naver_on, monkeypatch):
     """네이버에 사진이 없으면 구글 폴백 없이 `null`을 준다(2026-12-13 서우 님 결정)."""
     from app.services import venue_photos
