@@ -263,7 +263,7 @@ def render_privacy_page(base_url: str) -> str:
 </ul>
 
 <h2>4. 외부 서비스로 전달되는 정보</h2>
-<p>서비스 운영과 기능 제공을 위해 아래 경우에만 외부로 요청합니다. <strong>이메일·이름은 어느 경우에도 넘기지 않습니다. 계정 식별자(내부 id)는 아래 표의 PostHog 사용량 집계(설정한 배포에서만)에만 넘어가고, 다른 외부 서비스에는 넘기지 않습니다.</strong></p>
+<p>서비스 운영과 기능 제공을 위해 아래 경우에만 외부로 요청합니다. <strong>PostHog 사용량 집계와 앱 이용 흐름 분석에는 설정에 따라 계정 식별자(내부 id)를 사용합니다. 이메일과 이름은 분석용 계정 식별자로 사용하지 않습니다.</strong></p>
 <table>
   <thead>
     <tr><th>상황</th><th>받는 곳</th><th>보내는 정보</th></tr>
@@ -277,6 +277,7 @@ def render_privacy_page(base_url: str) -> str:
     <tr><td>주변 행사 검색(키를 설정한 배포에서만)</td><td>한국관광공사 국문 관광정보 API</td><td>소수점 셋째 자리로 반올림한 기준 좌표</td></tr>
     <tr><td>애매한 캡션·캡처의 장소 정보 보완(키를 설정한 배포에서, 규칙으로 확실히 읽히지 않을 때만)</td><td>OpenAI</td><td>붙여넣은 캡션·본문 텍스트 또는 캡처 이미지</td></tr>
     <tr><td>AI 일일 사용량 집계(서버 키를 설정한 배포에서만)</td><td>PostHog(미국 리전)</td><td>로그인 계정의 내부 식별자(id), 하루 단위 AI 사용 집계(호출 수·이미지 수·토큰 수·추정 원가)와 호출 종류. 붙여넣은 글·이미지·장소 이름은 보내지 않음(보유 기간은 PostHog 플랜 정책에 따름)</td></tr>
+    <tr><td>앱 오류 진단(오류 전송 주소를 설정한 빌드에서만)</td><td>Sentry</td><td>오류 종류·메시지·발생 시각·심각도·실행 환경과 임의 이벤트 식별자. 오류에 따라 호출 경로, 화면 구성 요소 경로, 플랫폼, 앱 버전과 빌드 번호가 포함될 수 있습니다. 오류 메시지에는 처리 중이던 내용 일부가 들어갈 수 있습니다.</td></tr>
     <tr><td>앱 이용 흐름 분석(모바일 키를 설정한 빌드에서만)</td><td>PostHog(미국 리전)</td><td>계정 내부 식별자(id) 또는 설치 시 만든 임의 식별자, 온보딩 완료·건너뛰기, 로그인 방식(게스트·소셜), 추출 시작·성공·실패, 장소 저장·폴더·동선·공유 이벤트. 장소 이름·주소·좌표·링크·검색어·메모는 보내지 않음(보유 기간은 PostHog 플랜 정책에 따름)</td></tr>
     <tr><td>길찾기·예약 버튼을 눌렀을 때</td><td>카카오맵·네이버지도, 제휴 예약 파트너(설정한 경우)</td><td>가게 이름·좌표</td></tr>
     <tr><td>앱에 광고가 켜진 빌드에서 배너·보상형 광고 표시</td><td>Google AdMob(Google Mobile Ads SDK)</td><td>광고 표시를 위한 기기 정보·광고 식별자와 광고 노출·클릭 기록(Google이 처리). 서비스 서버로는 개인 식별자를 보내지 않음</td></tr>
@@ -284,7 +285,7 @@ def render_privacy_page(base_url: str) -> str:
     <tr><td>광고 제거 결제</td><td>Apple App Store / Google Play</td><td>결제는 스토어가 처리, 서비스는 영수증만 검증</td></tr>
   </tbody>
 </table>
-<p>외부 서비스의 처리 방식은 각 회사의 정책을 따릅니다. 검색 키를 설정하지 않은 배포나 오프라인 설정(<code>GEOCODE_PROVIDER=offline</code>)에서는 검색·지오코딩 요청을 보내지 않고, AI 키(<code>OPENAI_API_KEY</code>)를 설정하지 않으면 AI 보완 요청도 보내지 않습니다. PostHog 키(<code>POSTHOG_PROJECT_API_KEY</code> 또는 <code>EXPO_PUBLIC_POSTHOG_KEY</code>)를 설정하지 않으면 사용량 집계 이벤트도 보내지 않습니다.</p>
+<p>외부 서비스의 처리 방식은 각 회사의 정책을 따릅니다. 검색 키를 설정하지 않은 배포나 오프라인 설정(<code>GEOCODE_PROVIDER=offline</code>)에서는 검색·지오코딩 요청을 보내지 않고, AI 키(<code>OPENAI_API_KEY</code>)를 설정하지 않으면 AI 보완 요청도 보내지 않습니다. 서버 사용량 집계와 앱 이용 흐름 분석은 각각 해당 키(<code>POSTHOG_PROJECT_API_KEY</code>, <code>EXPO_PUBLIC_POSTHOG_KEY</code>)를 설정해야 동작합니다. 앱 오류 전송 주소(<code>EXPO_PUBLIC_SENTRY_DSN</code>)가 없으면 Sentry로 오류를 보내지 않습니다.</p>
 
 <h2>5. 보관 기간</h2>
 <ul>

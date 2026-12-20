@@ -85,9 +85,11 @@ def test_privacy_policy_lists_external_services(client):
         "PostHog", "한국관광공사", "Google Places", "Expo",
     ]:
         assert service in body, service
-    # 계정 식별자는 PostHog 사용량 집계에만 넘어가고, 이메일·이름은 어디에도 넘기지 않는다.
-    assert "이메일·이름은 어느 경우에도 넘기지 않습니다" in body
-    assert "계정 식별자(내부 id)는 아래 표의 PostHog 사용량 집계" in body
+    assert "PostHog 사용량 집계와 앱 이용 흐름 분석" in body
+    assert "계정 식별자(내부 id)" in body
+    assert "Sentry" in body and "EXPO_PUBLIC_SENTRY_DSN" in body
+    assert "오류 종류·메시지" in body and "호출 경로" in body
+    assert "처리 중이던 내용 일부" in body
     # PostHog 는 키를 설정한 배포에서만 동작한다.
     assert "POSTHOG_PROJECT_API_KEY" in body and "EXPO_PUBLIC_POSTHOG_KEY" in body
 
