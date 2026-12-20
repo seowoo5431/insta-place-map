@@ -88,6 +88,8 @@ import type {
   RecommendationsResponse,
   RoutePlan,
   RoutePlanInput,
+  RouteDirectionsInput,
+  RouteDirectionsResponse,
   SharedCollection,
   SocialLoginInput,
   UpdatePartyPayload,
@@ -435,6 +437,8 @@ export interface ApiClient {
   deletePlacePhoto(placeId: string, photoId: string, options?: RequestOptions): Promise<PlacePhotosResponse>;
   /** 저장한 장소 2곳 이상으로 최적 방문 순서·거리·시간을 계산한다. */
   planRoute(input: RoutePlanInput, options?: RequestOptions): Promise<RoutePlan>;
+  /** 동선의 인접 구간 2~6곳을 카카오 실제 길찾기(도보·대중교통·차)로 묻는다. */
+  routeDirections(input: RouteDirectionsInput, options?: RequestOptions): Promise<RouteDirectionsResponse>;
   /** 자연어 한 줄로 코스 2~3개를 추천받는다(트리플·마이로식). */
   recommendCourses(input: CourseRecommendInput, options?: RequestOptions): Promise<CourseRecommendResponse>;
   /** 공유 폐기(소유자만). */
@@ -1111,6 +1115,15 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       }).then((plan) => {
         track('route_created', { stops: Array.isArray(input.placeIds) ? input.placeIds.length : 0 });
         return plan;
+      }),
+    routeDirections: (input, opts) =>
+      request<RouteDirectionsResponse>('/api/routes/directions', {
+        method: 'POST',
+        body: {
+          mode: input.mode,
+          stops: input.stops.map((stop) => ({ name: stop.name, lat: stop.lat, lng: stop.lng })),
+        },
+        signal: opts?.signal,
       }),
     recommendCourses: (input, opts) =>
       request<CourseRecommendResponse>('/api/courses/recommend', {

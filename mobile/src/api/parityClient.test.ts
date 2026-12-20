@@ -88,3 +88,33 @@ test('planRoute: 동선 계산 요청 본문', async () => {
     }),
   );
 });
+
+test('routeDirections: 동선 실제 길찾기 요청 본문과 취소 신호', async () => {
+  const { api, calls } = clientWith(jsonResponse({ status: 'ok', legs: [] }));
+  const controller = new AbortController();
+  await api.routeDirections(
+    {
+      mode: 'transit',
+      stops: [
+        { name: '출발', lat: 36.3542, lng: 127.4285 },
+        { name: '도착', lat: 36.3325, lng: 127.4342 },
+      ],
+    },
+    { signal: controller.signal },
+  );
+  assert.equal(calls[0]?.url, 'http://127.0.0.1:8000/api/routes/directions');
+  assert.equal(calls[0]?.init.method, 'POST');
+  // 외부 취소 신호는 클라이언트 내부 AbortController 로 전달된다(타임아웃과 함께 묶는다).
+  assert.ok(calls[0]?.init.signal);
+  assert.equal(calls[0]?.init.signal?.aborted, false);
+  assert.equal(
+    calls[0]?.init.body,
+    JSON.stringify({
+      mode: 'transit',
+      stops: [
+        { name: '출발', lat: 36.3542, lng: 127.4285 },
+        { name: '도착', lat: 36.3325, lng: 127.4342 },
+      ],
+    }),
+  );
+});

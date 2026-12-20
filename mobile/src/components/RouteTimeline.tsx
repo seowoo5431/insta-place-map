@@ -7,6 +7,7 @@ import { useVenuePhotos } from '../hooks/useVenuePhotos';
 import { venuePhotoUri } from '../utils/venuePhotoGallery';
 import type { RouteLeg, RoutePlace, RouteTravelMode } from '../utils/routePlanner';
 import { routeLegLabel } from '../utils/routePlanner';
+import { routeDirectionLegLabel, type ResolvedDirectionLeg } from '../utils/routeDirections';
 import { primaryPhoto, photoUri } from '../utils/photos';
 import { AppImage } from './AppImage';
 import { AppText as Text } from './AppText';
@@ -19,6 +20,8 @@ import type { ThemeColors } from '../theme/dark';
 export interface RouteTimelineProps {
   stops: RoutePlace[];
   legs: RouteLeg[];
+  /** 실제 길찾기로 바뀐 구간(실패·로딩 구간은 직선 추정치로 채워져 있다). */
+  directionLegs?: ResolvedDirectionLeg[];
   mode: RouteTravelMode;
   activeId: string | null;
   baseUrl: string;
@@ -47,6 +50,7 @@ const THUMB = 42;
 export function RouteTimeline({
   stops,
   legs,
+  directionLegs,
   mode,
   activeId,
   baseUrl,
@@ -65,6 +69,7 @@ export function RouteTimeline({
     <View style={styles.wrap}>
       {stops.map((stop, index) => {
         const leg = index > 0 ? legs[index - 1] : undefined;
+        const directionLeg = index > 0 ? directionLegs?.[index - 1] : undefined;
         const active = activeId === stop.id;
         const photo = primaryPhoto(stop.photos);
         const start = index === 0;
@@ -75,7 +80,14 @@ export function RouteTimeline({
                 <View style={styles.railCell}>
                   <Dots colors={colors} />
                 </View>
-                <Text style={styles.legText}>{routeLegLabel(leg.meters, mode)}</Text>
+                <View style={styles.legTexts}>
+                  <Text style={styles.legText}>
+                    {directionLeg ? routeDirectionLegLabel(directionLeg, mode) : routeLegLabel(leg.meters, mode)}
+                  </Text>
+                  {directionLeg?.summary ? (
+                    <Text style={styles.legSummary} numberOfLines={2}>{directionLeg.summary}</Text>
+                  ) : null}
+                </View>
               </View>
             ) : null}
             <View style={[styles.stopRow, active ? styles.stopRowActive : null]}>
@@ -227,8 +239,10 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   badgeStart: { backgroundColor: colors.accentIcon },
   badgeText: { ...typography.small, fontSize: 13.5, fontWeight: '700', color: colors.onPeanut, lineHeight: 17 },
   badgeTextStart: { color: colors.onPeanut },
-  legRow: { flexDirection: 'row', alignItems: 'center', minHeight: 24 },
+  legRow: { flexDirection: 'row', alignItems: 'center', minHeight: 24, paddingVertical: 1 },
+  legTexts: { flex: 1, minWidth: 0, gap: 1 },
   legText: { ...typography.micro, fontSize: 12, lineHeight: 16, fontWeight: '500', color: colors.inkFaint },
+  legSummary: { ...typography.micro, fontSize: 11.5, lineHeight: 15, fontWeight: '600', color: colors.inkSoft },
   stopRow: {
     flexDirection: 'row',
     alignItems: 'center',

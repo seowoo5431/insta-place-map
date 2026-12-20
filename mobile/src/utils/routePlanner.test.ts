@@ -86,12 +86,14 @@ test('구간·합계: legs 합이 totalMeters 와 같고 좌표가 같으면 0m'
   assert.equal(same.walkMinutes, 0);
 });
 
-test('예상 시간: 도보 700m=10분, 차는 최소 2분', () => {
+test('예상 시간: 도보 700m=10분, 차는 최소 2분, 대중교통은 최소 3분', () => {
   assert.equal(estimateMinutes(700, 'walk'), 10);
   assert.equal(estimateMinutes(350, 'walk'), 5);
   assert.equal(estimateMinutes(0, 'walk'), 0);
   assert.equal(estimateMinutes(100, 'car'), 2);
   assert.equal(estimateMinutes(3300, 'car'), 10);
+  assert.equal(estimateMinutes(100, 'transit'), 3);
+  assert.equal(estimateMinutes(2500, 'transit'), 10);
   assert.equal(estimateMinutes(Number.NaN, 'walk'), 0);
 });
 
@@ -148,7 +150,9 @@ test('사람이 읽는 거리·시간 문구', () => {
   assert.equal(routeDistanceLabel(1240), '1.2km');
   assert.equal(routeLegLabel(1240, 'car'), '1.2km · 차 4분');
   assert.equal(routeLegLabel(850, 'walk'), '850m · 도보 12분');
+  assert.equal(routeLegLabel(2500, 'transit'), '2.5km · 대중교통 10분');
   assert.equal(routeTotalLabel(2400, 'walk'), '총 2.4km · 도보 34분');
+  assert.equal(routeTotalLabel(2500, 'transit'), '총 2.5km · 대중교통 10분');
 });
 
 test('두 곳 미만이면 안내 문장을 준다', () => {

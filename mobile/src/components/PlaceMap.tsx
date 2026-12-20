@@ -114,6 +114,11 @@ export interface RouteMapStop {
  */
 export interface PlaceMapRoute {
   stops: RouteMapStop[];
+  /**
+   * 구간별 실제 길찾기 경로(`stops[i] → stops[i+1]`).
+   * 없거나 2점 미만이면 그 구간만 번호 핀 사이를 직선으로 잇는다(기존 폴백).
+   */
+  paths?: { latitude: number; longitude: number }[][];
   /** 지금 보고 있는 경유지 id(그 번호만 앰버로 반전). */
   activeId?: string | null;
   onPressStop?: (id: string) => void;
@@ -335,6 +340,44 @@ export function PlaceMap<T extends MapPinPlace>({
   const pinned = useMemo(() => places.filter(hasUsableCoordinates), [places]);
   /** 동선 모드인가 — 저장 핀·클러스터를 숨기고 번호 핀·경로선만 그린다. */
   const routeStops = useMemo(() => (route ? route.stops.filter((stop) => Number.isFinite(stop.latitude) && Number.isFinite(stop.longitude)) : []), [route]);
+  /**
+   * 지도에 그릴 경로선 조각. 실제 길찾기 경로(`route.paths[i]`)가 있으면 실제 도로·노선을 그리고,
+   * 없거나 로딩 중이면 그 구간만 직선으로 이어 준다(2026-12-21).
+   */
+  const routeSegments = useMemo(() => {
+    if (!route || routeStops.length < 2) return [];
+    const paths = Array.isArray(route.paths) ? route.paths : [];
+    const segments: { key: string; coords: { latitude: number; longitude: number }[] }[] = [];
+    for (let index = 0; index < routeStops.length - 1; index += 1) {
+      const from = routeStops[index];
+      const to = routeStops[index + 1];
+      if (!from || !to) continue;
+      const given = paths[index];
+      const valid = Array.isArray(given)
+        ? given.filter(
+            (point) =>
+              point &&
+              Number.isFinite(point.latitude) &&
+              Number.isFinite(point.longitude) &&
+              point.latitude >= -90 &&
+              point.latitude <= 90 &&
+              point.longitude >= -180 &&
+              point.longitude <= 180,
+          )
+        : [];
+      segments.push({
+        key: `route:${from.id}>${to.id}`,
+        coords:
+          valid.length >= 2
+            ? valid
+            : [
+                { latitude: from.latitude, longitude: from.longitude },
+                { latitude: to.latitude, longitude: to.longitude },
+              ],
+      });
+    }
+    return segments;
+  }, [route, routeStops]);
   const routeMode = Boolean(route);
   /** 동선이 바뀔 때마다(순서·구성) 새로 맞춘다. */
   const routeFitKey = routeMode ? routeStops.map((stop) => stop.id).join('>') : null;
@@ -787,24 +830,26 @@ export function PlaceMap<T extends MapPinPlace>({
           </View>
         </naver.NaverMapMarkerOverlay> : null}
         {/* 동선 경로선: 흰 테두리를 먼저 깔고 그 위에 앰버 실선을 그린다(밝은 지도에서도 또렷). */}
-        {routeStops.length >= 2 ? (
+        {routeSegments.map((segment) => (
           <naver.NaverMapPolylineOverlay
-            coords={routeStops.map((stop) => ({ latitude: stop.latitude, longitude: stop.longitude }))}
+            key={`${segment.key}:outline`}
+            coords={segment.coords}
             width={8}
             color={colors.surface}
             capType="Round"
             joinType="Round"
           />
-        ) : null}
-        {routeStops.length >= 2 ? (
+        ))}
+        {routeSegments.map((segment) => (
           <naver.NaverMapPolylineOverlay
-            coords={routeStops.map((stop) => ({ latitude: stop.latitude, longitude: stop.longitude }))}
+            key={`${segment.key}:line`}
+            coords={segment.coords}
             width={4}
             color={colors.accentIcon}
             capType="Round"
             joinType="Round"
           />
-        ) : null}
+        ))}
         {routeMode
           ? routeStops.map((stop, index) => (
               <RouteBadge

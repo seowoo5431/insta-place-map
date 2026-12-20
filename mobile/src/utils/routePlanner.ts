@@ -29,9 +29,9 @@ export function toRoutePlaces(places: readonly Place[]): RoutePlace[] {
 export const ROUTE_MIN_STOPS = 2;
 export const ROUTE_MAX_STOPS = 6;
 
-export type RouteTravelMode = 'walk' | 'car';
+export type RouteTravelMode = 'walk' | 'transit' | 'car';
 
-export const ROUTE_MODE_LABELS: Record<RouteTravelMode, string> = { walk: '도보', car: '차' };
+export const ROUTE_MODE_LABELS: Record<RouteTravelMode, string> = { walk: '도보', transit: '대중교통', car: '차' };
 
 /** 이 수 이하(7곳)면 모든 순서를 재 보고 최적을 고른다. 그 위는 최근접 이웃 + 2-opt. */
 export const EXACT_SEARCH_LIMIT = 7;
@@ -39,8 +39,12 @@ export const EXACT_SEARCH_LIMIT = 7;
 /** 도보 4.2km/h, 도심 차량 20km/h. 실제 길이 아니라 "대략"을 보여 주는 값이다. */
 export const WALK_METERS_PER_MINUTE = 70;
 export const CAR_METERS_PER_MINUTE = 330;
+/** 대중교통은 대기·환승을 넣어 시속 15km 수준으로 잡는다(실제 경로를 못 불러왔을 때의 어림값). */
+export const TRANSIT_METERS_PER_MINUTE = 250;
 /** 차는 세워 두고 걷는 시간이 늘 있으므로 구간마다 최소 2분을 준다. */
 export const CAR_MIN_MINUTES = 2;
+/** 대중교통도 정류장까지 걷고 기다리는 시간이 있어 구간마다 최소 3분을 준다. */
+export const TRANSIT_MIN_MINUTES = 3;
 
 export interface RouteStopLike extends LatLng {
   id: string;
@@ -90,10 +94,11 @@ export function legBetween<T extends RouteStopLike>(from: T, to: T): RouteLeg {
   };
 }
 
-/** 직선 거리(m) → 예상 이동 시간(분). 0m 는 0분, 그 밖에는 최소 1분(차는 2분). */
+/** 직선 거리(m) → 예상 이동 시간(분). 0m 는 0분, 그 밖에는 최소 1분(차는 2분, 대중교통은 3분). */
 export function estimateMinutes(meters: number, mode: RouteTravelMode): number {
   if (!Number.isFinite(meters) || meters <= 0) return 0;
   if (mode === 'car') return Math.max(CAR_MIN_MINUTES, Math.round(meters / CAR_METERS_PER_MINUTE));
+  if (mode === 'transit') return Math.max(TRANSIT_MIN_MINUTES, Math.round(meters / TRANSIT_METERS_PER_MINUTE));
   return Math.max(1, Math.round(meters / WALK_METERS_PER_MINUTE));
 }
 

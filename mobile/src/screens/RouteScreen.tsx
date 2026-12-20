@@ -4,12 +4,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
 import type { ApiClient } from '../api/client';
-import type { Place } from '../api/types';
+import type { Place, RouteDirectionsResponse } from '../api/types';
 import { AppText as Text } from '../components/AppText';
 import { PlaceMap, type RouteMapStop } from '../components/PlaceMap';
 import { PressableScale } from '../components/PressableScale';
 import { RouteAddPicker } from '../components/RouteAddPicker';
 import { RouteTimeline } from '../components/RouteTimeline';
+import { RouteTravelConsole } from '../components/RouteTravelConsole';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { useAndroidBack } from '../hooks/useAndroidBack';
 import { useThemeColors } from '../hooks/useTheme';
@@ -18,14 +19,19 @@ import { openWithRouteProvider, rememberRouteProvider, type RouteProvider } from
 import { radius, shadow, spacing, typography } from '../theme';
 import type { ThemeColors } from '../theme/dark';
 import { openRouteLink, routeLegLinks, routeLinksFor } from '../utils/mapLinks';
+import {
+  resolveDirectionLegs,
+  routeDirectionPaths,
+  routeDirectionsFootnote,
+  routeDirectionsTotalLabel,
+  type RouteDirectionsStatus,
+} from '../utils/routeDirections';
 import { addableCandidates, routeEditReducer, routeEditState } from '../utils/routeEdit';
 import {
   ROUTE_MAX_STOPS,
   pickRouteSeed,
   planRoute,
   routeMetrics,
-  routeDistanceLabel,
-  routeTotalLabel,
   toRoutePlaces,
   type RoutePlace,
   type RouteTravelMode,
@@ -42,8 +48,12 @@ export interface RouteScreenProps {
 
 const MODE_OPTIONS: { key: RouteTravelMode; label: string }[] = [
   { key: 'walk', label: '도보' },
+  { key: 'transit', label: '대중교통' },
   { key: 'car', label: '차' },
 ];
+
+/** 동선을 고치거나 이동 수단을 바꾸면 이만큼 기다렸다가 실제 길찾기를 부른다(연속 편집 시 호출 낭비 방지). */
+const DIRECTIONS_DEBOUNCE_MS = 300;
 
 /**
  * 맛집 동선 화면(2026-12-15).
@@ -70,6 +80,9 @@ export function RouteScreen({ api, title, places, onClose }: RouteScreenProps) {
   const [mode, setMode] = useState<RouteTravelMode>('walk');
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [travelOpen, setTravelOpen] = useState(false);
+  const [directionPayload, setDirectionPayload] = useState<{ key: string; response: RouteDirectionsResponse } | null>(null);
+  const [directionsStatus, setDirectionsStatus] = useState<RouteDirectionsStatus>('idle');
   const [extra, setExtra] = useState<RoutePlace[]>([]);
   const [extraLoading, setExtraLoading] = useState(false);
   const [sheetHeight, setSheetHeight] = useState(0);
@@ -92,11 +105,68 @@ export function RouteScreen({ api, title, places, onClose }: RouteScreenProps) {
     }
   }, [edit.stops.length]);
 
-  const { legs, totalMeters } = useMemo(() => routeMetrics(edit.stops), [edit.stops]);
+  const { legs } = useMemo(() => routeMetrics(edit.stops), [edit.stops]);
+
+  /**
+   * 실제 길찾기(2026-12-21): 동선 순서·좌표나 이동 수단이 바뀌면 디바운스 뒤 카카오 길찾기를 부른다.
+   * 요청이 바뀌면 이전 요청은 취소하고, 늦게 도착한 응답은 그 키가 현재 키와 같을 때만 쓴다.
+   * 로딩·실패·일부 실패 구간은 `resolveDirectionLegs`가 기존 직선 거리 추정치로 채운다.
+   */
+  const directionKey = useMemo(
+    () => `${mode}:${edit.stops.map((stop) => `${stop.id}@${stop.lat},${stop.lng}`).join('>')}`,
+    [edit.stops, mode],
+  );
+  const directions = directionPayload?.key === directionKey ? directionPayload.response : null;
+
+  useEffect(() => {
+    if (edit.stops.length < 2) {
+      setDirectionPayload(null);
+      setDirectionsStatus('idle');
+      return undefined;
+    }
+    const controller = new AbortController();
+    let activeRequest = true;
+    setDirectionsStatus('loading');
+    const timer = setTimeout(() => {
+      void api
+        .routeDirections(
+          {
+            mode,
+            stops: edit.stops.map((stop) => ({ name: stop.name, lat: stop.lat, lng: stop.lng })),
+          },
+          { signal: controller.signal },
+        )
+        .then((response) => {
+          if (!activeRequest) return;
+          setDirectionPayload({ key: directionKey, response });
+          setDirectionsStatus(response.status === 'partial' ? 'partial' : 'ready');
+        })
+        .catch(() => {
+          if (!activeRequest) return;
+          setDirectionPayload(null);
+          setDirectionsStatus('error');
+        });
+    }, DIRECTIONS_DEBOUNCE_MS);
+    return () => {
+      activeRequest = false;
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [api, directionKey, edit.stops, mode]);
+
+  const resolvedLegs = useMemo(
+    () => resolveDirectionLegs(edit.stops, legs, mode, directions),
+    [directions, edit.stops, legs, mode],
+  );
+  const directionPaths = useMemo(() => routeDirectionPaths(resolvedLegs), [resolvedLegs]);
 
   useAndroidBack(() => {
     if (pickerOpen) {
       setPickerOpen(false);
+      return true;
+    }
+    if (travelOpen) {
+      setTravelOpen(false);
       return true;
     }
     onClose();
@@ -137,7 +207,7 @@ export function RouteScreen({ api, title, places, onClose }: RouteScreenProps) {
         ? routeLegLinks(
             { name: from.name, lat: from.lat, lng: from.lng },
             { name: to.name, lat: to.lat, lng: to.lng },
-            mode === 'walk' ? 'walk' : 'car',
+            mode,
           )
         : routeLinksFor(to);
       if (!links) return;
@@ -182,7 +252,12 @@ export function RouteScreen({ api, title, places, onClose }: RouteScreenProps) {
         showMapControls={false}
         controlsBottom={sheetHeight + spacing.md}
         bottomInset={sheetHeight}
-        route={{ stops: mapStops, activeId: focusedId, onPressStop: (id) => setFocusedId(id) }}
+        route={{
+          stops: mapStops,
+          paths: directionPaths,
+          activeId: focusedId,
+          onPressStop: (id) => setFocusedId(id),
+        }}
         autoFitKey={`route:${edit.stops.length}`}
       />
 
@@ -211,8 +286,8 @@ export function RouteScreen({ api, title, places, onClose }: RouteScreenProps) {
         <View style={styles.grip} importantForAccessibility="no" accessibilityElementsHidden />
         <View style={styles.sheetHead}>
           <View style={styles.sheetTitleBox}>
-            <Text accessibilityRole="header" style={styles.sheetTitle}>
-              {active ? routeTotalLabel(totalMeters, mode) : '두 곳을 담아 주세요'}
+            <Text accessibilityRole="header" style={styles.sheetTitle} numberOfLines={1}>
+              {active ? routeDirectionsTotalLabel(resolvedLegs, mode) : '두 곳을 담아 주세요'}
             </Text>
             <Text style={styles.sheetSub} numberOfLines={1}>
               {edit.stops.length >= ROUTE_MAX_STOPS
@@ -220,18 +295,20 @@ export function RouteScreen({ api, title, places, onClose }: RouteScreenProps) {
                 : '번호를 누르면 출발점이 돼요'}
             </Text>
           </View>
-          <View style={styles.modeToggle}>
-            <SegmentedControl
-              options={MODE_OPTIONS}
-              value={mode}
-              compact
-              onChange={(next) => {
-                hapticLight('select');
-                setMode(next);
-              }}
-              accessibilityLabel="이동 수단"
-            />
-          </View>
+        </View>
+
+        {/* 2026-12-21: 도보·대중교통·차 3종 탭 — 칸이 셋이라 전체 폭을 쓴다. */}
+        <View style={styles.modeToggle}>
+          <SegmentedControl
+            options={MODE_OPTIONS}
+            value={mode}
+            compact
+            onChange={(next) => {
+              hapticLight('select');
+              setMode(next);
+            }}
+            accessibilityLabel="이동 수단"
+          />
         </View>
 
         {notice ? <Text accessibilityLiveRegion="polite" style={styles.notice}>{notice}</Text> : null}
@@ -246,6 +323,7 @@ export function RouteScreen({ api, title, places, onClose }: RouteScreenProps) {
             <RouteTimeline
               stops={edit.stops}
               legs={legs}
+              directionLegs={resolvedLegs}
               mode={mode}
               activeId={focusedId}
               baseUrl={api.baseUrl}
@@ -273,10 +351,8 @@ export function RouteScreen({ api, title, places, onClose }: RouteScreenProps) {
                 dispatch({ type: 'setStart', id });
               }}
             />
-            {legs.length ? (
-              <Text style={styles.footnote}>
-                직선 거리 기준이에요 · {routeDistanceLabel(totalMeters)} · 길찾기로 실제 길을 확인하세요
-              </Text>
+            {resolvedLegs.length ? (
+              <Text style={styles.footnote}>{routeDirectionsFootnote(directionsStatus, mode)}</Text>
             ) : null}
           </ScrollView>
         )}
@@ -291,10 +367,10 @@ export function RouteScreen({ api, title, places, onClose }: RouteScreenProps) {
               setPickerOpen(true);
             }}
             containerStyle={styles.footerSlot}
-            style={[styles.footerButton, styles.footerPrimary]}
+            style={[styles.footerButton, styles.footerSecondary]}
           >
-            <Ionicons name="add" size={18} color={colors.onPrimary} />
-            <Text style={styles.footerPrimaryText}>가게 추가</Text>
+            <Ionicons name="add" size={16} color={colors.ink} />
+            <Text style={styles.footerSecondaryText}>가게 추가</Text>
           </PressableScale>
           <PressableScale
             accessibilityRole="button"
@@ -307,8 +383,23 @@ export function RouteScreen({ api, title, places, onClose }: RouteScreenProps) {
             containerStyle={styles.footerSlot}
             style={[styles.footerButton, styles.footerSecondary, !active ? styles.footerOff : null]}
           >
-            <Ionicons name="shuffle" size={17} color={colors.ink} />
+            <Ionicons name="shuffle" size={15} color={colors.ink} />
             <Text style={styles.footerSecondaryText}>최적 순서</Text>
+          </PressableScale>
+          <PressableScale
+            accessibilityRole="button"
+            accessibilityLabel="동선대로 이동 시작"
+            accessibilityState={{ disabled: !active }}
+            disabled={!active}
+            onPress={() => {
+              hapticLight('tap');
+              setTravelOpen(true);
+            }}
+            containerStyle={styles.footerSlot}
+            style={[styles.footerButton, styles.footerPrimary, !active ? styles.footerOff : null]}
+          >
+            <Ionicons name="navigate" size={15} color={colors.onPrimary} />
+            <Text style={styles.footerPrimaryText}>이동 시작</Text>
           </PressableScale>
         </View>
       </View>
@@ -325,6 +416,17 @@ export function RouteScreen({ api, title, places, onClose }: RouteScreenProps) {
           baseUrl={api.baseUrl}
           onAdd={addStop}
           onClose={() => setPickerOpen(false)}
+        />
+      ) : null}
+
+      {travelOpen && active ? (
+        <RouteTravelConsole
+          stops={edit.stops}
+          mode={mode}
+          legs={resolvedLegs}
+          directionsStatus={directionsStatus}
+          onOpenMaps={(legIndex) => openDirections(legIndex + 1)}
+          onClose={() => setTravelOpen(false)}
         />
       ) : null}
     </View>
@@ -404,7 +506,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   sheetTitleBox: { flex: 1, gap: 2 },
   sheetTitle: { ...typography.heading, fontSize: 20, lineHeight: 25, letterSpacing: -0.5, fontWeight: '700', color: colors.ink },
   sheetSub: { ...typography.micro, fontWeight: '500', color: colors.inkFaint, fontSize: 12, lineHeight: 16 },
-  modeToggle: { width: 112 },
+  modeToggle: { marginTop: spacing.sm },
   notice: { ...typography.small, color: colors.accentDark, paddingTop: spacing.xs },
   list: { marginTop: spacing.sm, flexShrink: 1 },
   listContent: { paddingBottom: spacing.sm },
@@ -412,22 +514,23 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   emptyBox: { paddingVertical: spacing.lg, gap: 4 },
   emptyTitle: { ...typography.subtitle, color: colors.ink },
   emptyBody: { ...typography.small, color: colors.inkSoft },
-  footer: { flexDirection: 'row', gap: 10, paddingTop: spacing.sm, paddingBottom: spacing.sm },
-  /** 두 버튼이 50:50 으로 꽉 차게 — 폭은 바깥 Pressable(containerStyle)이 정한다. */
+  footer: { flexDirection: 'row', gap: 8, paddingTop: spacing.sm, paddingBottom: spacing.sm },
+  /** 세 버튼이 1:1:1 로 꽉 차게 — 폭은 바깥 Pressable(containerStyle)이 정한다. */
   footerSlot: { flex: 1 },
-  // 2026-12-20 시안: 50px 알약 버튼 — 왼쪽 검정 `+ 가게 추가`, 오른쪽 회색 `최적 순서`.
+  // 2026-12-21: 50px 알약 버튼 — `가게 추가`·`최적 순서`(회색) + `이동 시작`(검정 주 행동).
   footerButton: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: 4,
     minHeight: 50,
+    paddingHorizontal: 4,
     borderRadius: radius.pill,
   },
   footerPrimary: { backgroundColor: colors.primary },
-  footerPrimaryText: { ...typography.body, fontSize: 15, fontWeight: '700', letterSpacing: -0.2, color: colors.onPrimary },
+  footerPrimaryText: { ...typography.body, fontSize: 14, fontWeight: '700', letterSpacing: -0.3, color: colors.onPrimary },
   footerSecondary: { backgroundColor: colors.surfaceWarm },
-  footerSecondaryText: { ...typography.body, fontSize: 15, fontWeight: '700', letterSpacing: -0.2, color: colors.ink },
+  footerSecondaryText: { ...typography.body, fontSize: 14, fontWeight: '700', letterSpacing: -0.3, color: colors.ink },
   footerOff: { opacity: 0.45 },
 });

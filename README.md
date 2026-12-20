@@ -74,7 +74,7 @@ make run
 |---|---|---|
 | `INSTA_PLACE_DB` | `app/data/places.db` | SQLite 파일 경로 |
 | `GEOCODE_PROVIDER` | `auto` | `auto` \| `kakao` \| `naver` \| `nominatim` \| `offline`. `offline`이면 외부 지오코딩 호출 없이 내장 좌표만 사용(테스트 기본) |
-| `KAKAO_REST_API_KEY` | – | 카카오 developers REST API 키(상호명·도로명주소·전화번호·카카오맵 URL) |
+| `KAKAO_REST_API_KEY` | – | 카카오 developers REST API 키(상호명·도로명주소·전화번호·카카오맵 URL, 동선 도보·대중교통·차 실제 길찾기) |
 | `NAVER_CLIENT_ID` / `NAVER_CLIENT_SECRET` | – | 네이버 developers 지역 검색 키(카카오 실패 시 폴백) |
 | `GEOCODE_CACHE_TTL` | `604800` | 지오코딩 캐시 TTL(초, SQLite `geocode_cache`) |
 | `OPENAI_API_KEY` | – | 선택. 있으면 애매한 추출만 `gpt-6-luna`로 보완하고 캡처를 비전으로 읽는다. 없으면 규칙 추출만(0원). 확실한 결과에는 호출하지 않는다 |

@@ -135,7 +135,9 @@ export function routeLegLinks(from: RouteEndpoint, to: RouteEndpoint, mode: Rout
   const kakaoPoint = (point: RouteEndpoint) => `${formatCoord(point.lat)},${formatCoord(point.lng)}`;
   const naverPoint = (point: RouteEndpoint) =>
     `${formatCoord(point.lng)},${formatCoord(point.lat)},${encodeURIComponent(point.name)},,`;
-  const kakaoQuery = `sp=${kakaoPoint(from)}&ep=${kakaoPoint(to)}&by=${mode === 'walk' ? 'foot' : 'car'}`;
+  const kakaoQuery = `sp=${kakaoPoint(from)}&ep=${kakaoPoint(to)}&by=${
+    mode === 'walk' ? 'foot' : mode === 'transit' ? 'publictransit' : 'car'
+  }`;
   const naverQuery = new URLSearchParams({
     slat: formatCoord(from.lat), slng: formatCoord(from.lng), sname: from.name,
     dlat: formatCoord(to.lat), dlng: formatCoord(to.lng), dname: to.name,

@@ -44,11 +44,14 @@ test('뜰에식당의 네이버 장소 ID가 확인되면 공식 메뉴 탭을 �
 });
 
 test('대중교통 구간은 출발지와 도착지를 네이버 대중교통 길찾기에 전달한다', () => {
-  const { naver } = routeLegLinks({ name: '출발', lat: 37.5, lng: 127 }, { name: '도착', lat: 37.6, lng: 127.1 }, 'transit');
+  const { naver, kakao } = routeLegLinks({ name: '출발', lat: 37.5, lng: 127 }, { name: '도착', lat: 37.6, lng: 127.1 }, 'transit');
   assert.match(naver.app, /^nmap:\/\/route\/public\?/);
   assert.equal(new URL(naver.app).searchParams.get('slat'), '37.5');
   assert.equal(new URL(naver.app).searchParams.get('dlat'), '37.6');
   assert.ok(naver.web.endsWith('/transit'));
+  // 카카오맵 길찾기도 대중교통은 `by=publictransit` 이다(도보 foot · 차 car).
+  assert.equal(new URL(kakao.app).searchParams.get('by'), 'publictransit');
+  assert.equal(new URL(kakao.web).searchParams.get('by'), 'publictransit');
 });
 
 test('kakaoRouteLink: 앱 스킴 + 웹 폴백(위도,경도 순)', () => {

@@ -1068,6 +1068,71 @@ export interface RoutePlanInput {
 }
 
 // --------------------------------------------------------------------------- //
+// 동선 실제 길찾기 (POST /api/routes/directions — 카카오 도보·대중교통·차)
+// --------------------------------------------------------------------------- //
+export type RouteDirectionsMode = 'walk' | 'transit' | 'car';
+
+export interface RouteDirectionsStop {
+  name: string;
+  lat: number;
+  lng: number;
+}
+
+export interface RouteDirectionsVehicle {
+  name: string;
+  type?: string | null;
+}
+
+/** 구간 안내 한 단계 — 도보 방향, 버스·지하철 노선·정류장·환승, 자동차 회전 안내. */
+export interface RouteDirectionsStep {
+  guidance: string;
+  /** `walk` | `bus` | `subway` | `train` | `left` | `right` | `start` | `end` … */
+  type: string;
+  distance_m: number;
+  duration_sec: number;
+  /** 버스·지하철 정류장·역 이름(처음 → 끝). */
+  stops?: string[];
+  /** 버스 번호·지하철 노선명. */
+  vehicles?: RouteDirectionsVehicle[];
+}
+
+export interface RouteDirectionsLeg {
+  from_index: number;
+  to_index: number;
+  distance_m: number;
+  duration_sec: number;
+  /** 대중교통은 `버스+지하철 · 38분 · 환승 1회 · 1,550원`, 차는 택시·통행료 요약. */
+  summary: string;
+  steps: RouteDirectionsStep[];
+  /** 지도에 그릴 실제 경로 `[[위도, 경도], …]`. */
+  path: number[][];
+  source?: string;
+}
+
+export interface RouteDirectionsFailedLeg {
+  from_index: number;
+  to_index: number;
+  reason: string;
+}
+
+export interface RouteDirectionsResponse {
+  mode: RouteDirectionsMode;
+  mode_label: string;
+  provider: string;
+  status: 'ok' | 'partial';
+  legs: RouteDirectionsLeg[];
+  total: { distance_m: number; duration_sec: number; leg_count: number };
+  failed_legs?: RouteDirectionsFailedLeg[];
+  warning?: string | null;
+  generated_at?: string;
+}
+
+export interface RouteDirectionsInput {
+  mode: RouteDirectionsMode;
+  stops: RouteDirectionsStop[];
+}
+
+// --------------------------------------------------------------------------- //
 // AI 자연어 코스 추천 (POST /api/courses/recommend)
 // ---------------------------------------------------------------------------
 

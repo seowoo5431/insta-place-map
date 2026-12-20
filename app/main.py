@@ -68,6 +68,7 @@ from .models import (
     QuickLoginRequest,
     RankingSaveRequest,
     ReferralApplyRequest,
+    RouteDirectionsRequest,
     RoutePlanRequest,
     SharedCollectionCreate,
     ShareExtensionRegistration,
@@ -99,6 +100,7 @@ from .services import (
     public_venues,
     ranking_seed,
     recommender,
+    route_directions,
     route_planner,
     share_cards,
     tour_api,
@@ -1833,6 +1835,37 @@ def plan_route(payload: RoutePlanRequest, ctx: Annotated[auth.AuthContext, Depen
         stop["route_links"] = map_links.route_links(stop["name"], stop["lat"], stop["lng"])
     plan["generated_at"] = db.timestamp()
     return plan
+
+
+@app.post("/api/routes/directions", tags=["route"])
+def plan_route_directions(
+    payload: RouteDirectionsRequest, ctx: Annotated[auth.AuthContext, Depends(auth_context)]
+) -> dict[str, Any]:
+    """동선의 인접 구간마다 카카오 실제 길찾기(도보·대중교통·차)를 불러온다.
+
+    - 게스트·로그인 토큰 모두 같은 `auth_context` 패턴을 쓴다(장소를 읽지 않으므로 소유자 범위는 없다).
+    - `KAKAO_REST_API_KEY`가 없으면 `503 directions_unavailable` — 화면은 직선 거리 추정으로 폴백한다.
+    - 한 구간이 실패하면 `status: "partial"`과 `failed_legs`를 남기고 성공 구간만 돌려준다.
+      모든 구간이 실패하면 `502 directions_failed`.
+    - 응답의 `path`는 `[[위도, 경도], …]`이고, 대중교통·차 `summary`에 환승·요금·택시비를 담는다.
+    """
+    stops = [stop.model_dump() for stop in payload.stops]
+    try:
+        result = route_directions.directions_for_stops(payload.mode, stops)
+    except route_directions.DirectionsUnavailable:
+        raise api_error(
+            503,
+            "directions_unavailable",
+            "실시간 길찾기를 지금은 쓸 수 없어요. 직선 거리로 안내할게요.",
+        ) from None
+    except route_directions.DirectionsFailed:
+        raise api_error(
+            502,
+            "directions_failed",
+            "실시간 길찾기를 불러오지 못했어요. 직선 거리로 안내할게요.",
+        ) from None
+    result["generated_at"] = db.timestamp()
+    return result
 
 
 @app.post("/api/courses/recommend", tags=["route"])

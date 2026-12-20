@@ -85,11 +85,12 @@ test('타임라인: 카드 몸통이 남은 폭을 다 쓰고, 편집 버튼은 
   assert.match(timeline, /styles\.meta\} numberOfLines=\{1\}/);
 });
 
-test('하단 버튼: 가게 추가·최적 순서가 50:50 으로 꽉 찬다', () => {
+test('하단 버튼: 가게 추가·최적 순서·이동 시작이 1:1:1 로 꽉 찬다', () => {
   const screen = read('screens/RouteScreen.tsx');
   const slots = screen.match(/containerStyle=\{styles\.footerSlot\}/g) ?? [];
-  assert.equal(slots.length, 2, '두 버튼 모두 containerStyle 이 필요하다');
+  assert.equal(slots.length, 3, '세 버튼 모두 containerStyle 이 필요하다');
   assert.match(screen, /footerSlot: \{ flex: 1 \}/);
+  assert.match(screen, /<Text style=\{styles\.footerPrimaryText\}>이동 시작<\/Text>/);
 });
 
 test('상단 머리: 뒤로·제목을 한 알약에 묶고, 곳 수는 오른쪽에 크게', () => {
