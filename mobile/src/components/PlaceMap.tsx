@@ -182,9 +182,10 @@ function PinMarkerInner<T extends MapPinPlace>({
       longitude={place.lng as number}
       width={size.width}
       height={size.height}
-      // 멀리서(점)는 이름표를 숨겨 지도를 깔끔하게 두고, 선택한 핀만 이름을 보여 준다.
-      caption={{ text: mode === 'dot' && !active ? '' : place.name, align: 'Top', color: colors.ink, haloColor: colors.surface, textSize: active ? 13 : 11, requestedWidth: 110, offset: 3 }}
+      // 멀리서 보거나 다른 핀이 선택된 동안에는 배경 이름표를 숨겨 선택 이름이 읽히게 한다.
+      caption={{ text: !active && (mode === 'dot' || dimmed) ? '' : place.name, align: 'Top', color: colors.ink, haloColor: colors.surface, textSize: active ? 13 : 11, requestedWidth: 110, offset: 3 }}
       isHideCollidedCaptions={!active}
+      isHideCollidedSymbols={active}
       zIndex={active ? 10 : 0}
       // 핀(동그라미)의 아래 끝이 좌표를 가리킨다 — 도식 지도와 같은 기준(꼬리 없음).
       anchor={PIN_ANCHOR}
@@ -779,6 +780,7 @@ export function PlaceMap<T extends MapPinPlace>({
       >
         {searchPin ? <naver.NaverMapMarkerOverlay latitude={searchPin.latitude} longitude={searchPin.longitude}
           width={PIN_MARKER_BOX.icon} height={PIN_MARKER_BOX.icon} anchor={PIN_ANCHOR} zIndex={11}
+          isHideCollidedSymbols
           caption={{ text: searchPin.caption, align: 'Top', color: colors.accentDark, haloColor: colors.surface, textSize: 13, requestedWidth: 110, offset: 3 }}>
           <View collapsable={false} style={styles.pinSnapshot}>
             <MapPin label={searchPin.caption} status="before" active showLabel={false} />
@@ -824,7 +826,7 @@ export function PlaceMap<T extends MapPinPlace>({
           : clustered.singles.map((point) => {
           const place = byId.get(point.id);
           if (!place) return null;
-          const active = selectedId === place.id;
+          const active = !searchPin && selectedId === place.id;
           const mode = pinMode(place);
           return (
             <PinMarker
@@ -833,7 +835,7 @@ export function PlaceMap<T extends MapPinPlace>({
               key={pinMarkerKey({ id: place.id, mode, visited: place.visited, status: place.status, folderColor: place.folder_color })}
               place={place}
               active={active}
-              dimmed={Boolean(selectedId) && !active}
+              dimmed={Boolean(selectedId || searchPin) && !active}
               mode={mode}
               photo={mode === 'photo' ? pinPhoto(place) : null}
               colors={colors}

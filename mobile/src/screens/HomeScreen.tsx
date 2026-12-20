@@ -2549,7 +2549,7 @@ function CompactSymbolCard({ place, tap, api, photoPath, venuePhotos, saving, er
   const meta = [category, place.region].filter(Boolean).join(' · ');
   const address = place.address || place.region || '';
   return (
-    <View style={styles.compactCard}>
+    <View style={styles.compactSymbolCard}>
       <CompactPhotoStrip uris={shots} name={place.name} />
       <View style={styles.compactRow}>
         {shots.length ? null : (
@@ -3191,6 +3191,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   // 작은 미리보기 카드(핀을 누르면 처음 뜨는 모양): 썸네일 한 장 + 이름·상태·주소 + 펼치기·닫기.
   // 작은 카드: 사진 띠(위) + 이름·카테고리·주소(아래). 쏙핀 하단 카드처럼 사진이 먼저 보인다.
   compactCard: { gap: spacing.xs },
+  // 저장 전: 사진, 장소 정보, 저장 버튼을 12pt씩 분리한다. 사진이 없으면 빈 칸도 없다.
+  compactSymbolCard: { gap: spacing.md },
   compactHit: { flex: 1, minWidth: 0 },
   compactRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: touchSize + 12 },
   compactStripWrap: { position: 'relative' },
@@ -3213,7 +3215,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   compactPagerText: { ...typography.micro, color: colors.inkFaint, marginLeft: spacing.xs, fontSize: 12.5, lineHeight: 17 },
   compactActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   // 이름표 카드 안의 버튼 묶음(2026-12-13).
-  compactActionBlock: { gap: spacing.xs, paddingTop: 2 },
+  compactActionBlock: { gap: spacing.xs },
   // 2026-12-20 시안: 36px 원형 테두리 버튼(히트영역 hitSlop 4 = 44px).
   compactAction: {
     width: 36,

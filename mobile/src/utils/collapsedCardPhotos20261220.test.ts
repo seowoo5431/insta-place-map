@@ -134,3 +134,14 @@ test('서버 map-symbol 은 사진을 요청하면 매장 사진 목록(venue_ph
   assert.match(endpoint, /photo_path = _naver_photo_path\(data, ctx\.owner_id\) or first_url/);
   assert.match(endpoint, /photo_path = first_url/);
 });
+
+test('접힌 저장 전 카드는 사진·장소 정보·저장 버튼 사이에 12pt를 둔다', () => {
+  const home = read('screens/HomeScreen.tsx');
+  const card = home.slice(home.indexOf('function CompactSymbolCard'), home.indexOf('function CompactSymbolActions'));
+  assert.match(card, /<View style=\{styles\.compactSymbolCard\}>\s*<CompactPhotoStrip[\s\S]*?<View style=\{styles\.compactRow\}>/);
+  assert.match(card, /style=\{styles\.compactBody\}[\s\S]*?styles\.compactName[\s\S]*?styles\.compactMeta[\s\S]*?styles\.compactAddress[\s\S]*?<\/PressableScale>[\s\S]*?<CompactSymbolActions/);
+  assert.match(home, /compactSymbolCard: \{ gap: spacing\.md \}/);
+  assert.match(read('theme/tokens.ts'), /export const spacing = \{[^}]*\bmd: 12,/);
+  assert.match(home, /compactActionBlock: \{ gap: spacing\.xs \}/);
+  assert.match(home, /compactCard: \{ gap: spacing\.xs \}/, '이미 저장한 카드의 간격은 그대로 둔다');
+});

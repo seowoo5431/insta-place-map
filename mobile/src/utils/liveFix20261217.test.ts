@@ -126,3 +126,17 @@ test('사용 방법은 한 장에 한 단계씩 넘기는 가로 3단계다', ()
   // 한 화면에 세 카드를 세로로 쌓던 ScrollView 는 없어졌다(가로 페이저만 남는다).
   assert.equal(/GUIDE_STEPS\.map\(\(step, index\) => \(\s*<FadeView key=\{step\.key\} animated=\{animated\} delay=\{60 \+ index \* 40\} rise=\{8\} style=\{styles\.card\}>/.test(guide), false);
 });
+
+test('장소를 선택하면 선택한 라벨이 우선하고 주변 핀은 유지한다', () => {
+  const map = read('components/PlaceMap.tsx');
+  const saved = map.slice(map.indexOf('function PinMarkerInner'), map.indexOf('function RouteBadgeInner'));
+  const search = map.slice(map.indexOf('{searchPin ? <naver.NaverMapMarkerOverlay'), map.indexOf('{/* 동선 경로선'));
+  const route = map.slice(map.indexOf('function RouteBadgeInner'), map.indexOf('const RouteBadge ='));
+  assert.match(saved, /text: !active && \(mode === 'dot' \|\| dimmed\) \? '' : place\.name/);
+  assert.match(saved, /isHideCollidedCaptions=\{!active\}\s+isHideCollidedSymbols=\{active\}/);
+  assert.match(saved, /onTap=\{\(\) => onSelect\(place\)\}/);
+  assert.match(search, /isHideCollidedSymbols\s+caption=\{\{ text: searchPin\.caption/);
+  assert.match(map, /const active = !searchPin && selectedId === place\.id/);
+  assert.match(map, /dimmed=\{Boolean\(selectedId \|\| searchPin\) && !active\}/);
+  assert.doesNotMatch(route, /isHideCollidedSymbols/);
+});
