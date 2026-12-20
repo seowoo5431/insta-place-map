@@ -1839,6 +1839,7 @@ function Root() {
         onRestore={adFreeCanSell ? restorePurchases : undefined}
       />
       <OnboardingGuide
+        firstRun={guideOnboarding.current}
         visible={guideOpen && showTabs && !share.isActive && !pasteOpen && !accountOpen && !selected && !folderPlace}
         onTryLink={() => {
           // 안내에서 바로 이어지는 길은 막지 않는다(onClose 가 찍은 시각을 지운다).

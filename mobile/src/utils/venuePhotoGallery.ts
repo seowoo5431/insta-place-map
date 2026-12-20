@@ -71,3 +71,16 @@ export function venueViewerPhotos(uris: string[], name?: string | null): {
     .map((uri, index) => ({ id: `venue-${index}`, uri: venuePhotoViewerUri(uri), caption: name?.trim() || null }))
     .filter((photo) => Boolean(photo.uri));
 }
+
+/** Use only the normalized image address, with a server-only legacy widget fallback. */
+export function venueSinglePhotoSource(path: unknown, baseUrl: string, width: number): {
+  uri: string;
+  widgetUri: string | null;
+} | null {
+  const uri = venuePhotoUri(path, baseUrl, width);
+  if (!uri) return null;
+  const root = baseUrl.replace(/\/+$/, '');
+  const serverPath = root && uri.startsWith(root + '/venue-photos/') ? uri.slice(root.length) : '';
+  const widgetPath = /^(\/venue-photos\/[^/?#]+)\/image(?:[?#]|$)/.exec(serverPath)?.[1];
+  return { uri, widgetUri: widgetPath ? root + widgetPath : null };
+}

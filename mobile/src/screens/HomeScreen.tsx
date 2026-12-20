@@ -1828,7 +1828,7 @@ function HomeScreenView({
           details={savedPreview ? (
             <PinPreviewCard place={savedPreview} api={api}
               onDetail={() => onSelectPlace(savedPreview)} onFolders={() => onOpenPlaceFolders(savedPreview)} />
-          ) : symbolPlace && symbol ? <MapSymbolCard api={api} place={symbolPlace} tap={symbol.tap} /> : null}
+          ) : symbolPlace && symbol ? <MapSymbolCard api={api} place={symbolPlace} tap={symbol.tap} result={symbol.result} /> : null}
           footer={savedPreview ? (
             <>
               <View style={styles.previewFooterRow}>
@@ -2689,8 +2689,9 @@ function PreviewNaverLink({ place }: { place: Parameters<typeof naverPlaceLink>[
   );
 }
 
-function MapSymbolCard({ api, place, tap }: {
+function MapSymbolCard({ api, place, tap, result }: {
   api: ApiClient; place: NonNullable<MapSymbolResult['place']>; tap: MapSymbolTap;
+  result?: MapSymbolResult;
 }) {
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
@@ -2701,7 +2702,9 @@ function MapSymbolCard({ api, place, tap }: {
   );
   return (
     <View style={styles.preview}>
-      <VenuePhoto api={api} symbol={tap} place={place} height={PLACE_HERO_COMPACT_HEIGHT} overlay={heroOverlay}
+      <VenuePhoto api={api} symbol={tap} place={place}
+        prefetched={result ? { path: result.photo_path ?? null, attribution: result.attribution ?? null, width: COMPACT_PHOTO_WIDTH } : undefined}
+        height={PLACE_HERO_COMPACT_HEIGHT} overlay={heroOverlay}
         fallback={<PlaceCover place={place} height={PLACE_HERO_COMPACT_HEIGHT} overlay={heroOverlay} />} />
       {category ? <Text style={styles.previewMeta}>{category}</Text> : null}
       <PreviewMenus menus={venueMenu?.menus ?? place.menus} />

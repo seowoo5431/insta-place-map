@@ -67,8 +67,9 @@ test("내 정보에 '의견 보내기'가 있고 서버 /api/feedback 으로 보
 
 test('안내(OnboardingGuide)는 닫히는 이유를 앱에 알려 준다', async () => {
   const guide = await source('src/components/OnboardingGuide.tsx');
-  assert.match(guide, /onExit\?: \(reason: 'try_link' \| 'later' \| 'close'\) => void/);
+  assert.match(guide, /type GuideExit = 'try_link' \| 'later' \| 'close'/);
+  assert.match(guide, /onExit\?\.\(reason\)/);
   assert.match(guide, /closeWith\('try_link'\)/);
-  assert.match(guide, /closeWith\('later'\)/);
+  assert.match(guide, /closeWith\(firstRun \? 'later' : 'close'\)/);
   assert.match(guide, /closeWith\('close'\)/);
 });

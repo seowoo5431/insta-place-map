@@ -8,6 +8,7 @@ import {
   VENUE_PHOTO_VIEWER_WIDTH,
   venueGalleryUris,
   venuePhotoUri,
+  venueSinglePhotoSource,
   venuePhotoViewerUri,
   venueViewerPhotos,
 } from './venuePhotoGallery';
@@ -101,4 +102,28 @@ test('상세 화면과 지도에서 펼친 카드 모두 여러 장 갤러리를
   const card = home.slice(home.indexOf('function PinPreviewCard'), home.indexOf('const makeStyles'));
   // 2026-12-13: 펼친 카드도 내 사진(extraUris)을 매장 사진 앞에 이어 5~6장을 넘겨 본다.
   assert.match(card, /<VenuePhoto key=\{place\.id\} api=\{api\} placeId=\{place\.id\} gallery extraUris=\{ownPhotos\}/);
+});
+
+test('저장 전 펼친 카드는 작은 카드와 같은 사진 주소를 쓴다', () => {
+  const w = 320;
+  const direct = 'https://photo.example.org/a.jpg?sig=kept';
+  for (const input of [direct, '/venue-photos/demo', '/venue-photos/demo/image?w=240']) {
+    const small = venuePhotoUri(input, BASE, w);
+    assert.equal(venueSinglePhotoSource(input, BASE, w)?.uri, small);
+  }
+  assert.deepEqual(venueSinglePhotoSource(direct, BASE, w), { uri: direct, widgetUri: null });
+  assert.deepEqual(venueSinglePhotoSource('/venue-photos/demo', BASE, w), {
+    uri: BASE + '/venue-photos/demo/image?w=320', widgetUri: BASE + '/venue-photos/demo',
+  });
+  assert.equal(venueSinglePhotoSource(null, BASE, w), null);
+  assert.equal(venueSinglePhotoSource('https://photo.example.org/venue-photos/x/image', BASE, w)?.widgetUri, null);
+});
+
+test('펼칠 때 같은 지도 선택의 응답과 사진 출처를 넘기고 중복 조회하지 않는다', () => {
+  const home = read('/screens/HomeScreen.tsx');
+  const venue = read('/components/VenuePhoto.tsx');
+  assert.match(home, /MapSymbolCard api=\{api\} place=\{symbolPlace\} tap=\{symbol\.tap\} result=\{symbol\.result\}/);
+  assert.match(home, /prefetched=\{result \? \{ path: result\.photo_path \?\? null, attribution: result\.attribution \?\? null, width: COMPACT_PHOTO_WIDTH \}/);
+  assert.match(venue, /\|\| hasPrefetched\) return undefined/);
+  assert.match(venue, /const singleUri = currentPhoto\.uri/);
 });

@@ -48,8 +48,8 @@ test('13차 P1-3: 경고 아래 기술 표현을 뺐고 확인 필요 설명문�
   assert.match(screen, /<Text style=\{styles\.sectionHint\} numberOfLines=\{1\}>\{reviewSummary\(\[\.\.\.review\]\)\}<\/Text>/);
 });
 
-test('13차 P1-4: 온보딩 칩은 확인이 아니라 채움만 약속한다', () => {
-  const guide = read('components/OnboardingGuide.tsx');
-  assert.ok(guide.includes('>자동으로 채움<'));
-  assert.equal(guide.includes('>자동 확인<'), false);
+test('온보딩에서 장소 확인과 수동 저장을 분리하고 자동 저장을 약속하지 않는다', () => {
+  const copy = read('utils/guide.ts');
+  assert.match(copy, /가게와 주소 확인[\s\S]*내 지도에 저장/);
+  assert.doesNotMatch(copy, /자동 확인|자동 저장/);
 });

@@ -110,19 +110,14 @@ test('사진 없는 가게의 머리 카드도 바탕과 구분된다', () => {
 
 test('사진 한 장 경로도 원본 게시물 썸네일(절대 주소)을 그린다', () => {
   const photo = read('components/VenuePhoto.tsx');
-  assert.match(photo, /const uri = venuePhotoUri\(found\?\.path, api\.baseUrl, IMAGE_WIDTH\)/);
+  assert.match(photo, /const source = venueSinglePhotoSource\(found\?\.path, api\.baseUrl, IMAGE_WIDTH\)/);
 });
 
 // 7) 사용 방법 ------------------------------------------------------------- //
-test('사용 방법은 한 장에 한 단계씩 넘기는 가로 3단계다', () => {
+test('사용 방법의 세 단계와 바로 시작이 한 화면에 있다', () => {
   const guide = read('components/OnboardingGuide.tsx');
-  assert.match(guide, /horizontal/);
-  assert.match(guide, /pagingEnabled/);
   assert.match(guide, /GUIDE_STEPS\.map/);
-  assert.match(guide, /styles\.dot/);
-  assert.match(guide, /label="다음"/);
-  assert.match(guide, /label="복사한 링크로 담아보기"/);
-  assert.match(guide, /나중에 할게요/);
-  // 한 화면에 세 카드를 세로로 쌓던 ScrollView 는 없어졌다(가로 페이저만 남는다).
-  assert.equal(/GUIDE_STEPS\.map\(\(step, index\) => \(\s*<FadeView key=\{step\.key\} animated=\{animated\} delay=\{60 \+ index \* 40\} rise=\{8\} style=\{styles\.card\}>/.test(guide), false);
+  assert.doesNotMatch(guide, /pagingEnabled|styles\.dots|label="다음"/);
+  assert.match(guide, /label="링크 붙여넣기"/);
+  assert.match(guide, /나중에 하기/);
 });

@@ -17,7 +17,7 @@ import { PLACE_GALLERY_LIMIT } from '../utils/placeGallery';
 import {
   VENUE_PHOTO_FRAME_WIDTH,
   venueGalleryUris,
-  venuePhotoUri,
+  venueSinglePhotoSource,
   venueViewerPhotos,
 } from '../utils/venuePhotoGallery';
 
@@ -45,7 +45,7 @@ type PhotoTarget =
  * 구글 Places 사진은 **약관상 출처를 같이 보여 줘야 한다**(작성자 이름·사진 페이지). 서버가
  * `authorAttributions` 를 함께 내려 주고, 이 컴포넌트는 사진 아래에 한 줄로 붙인다.
  */
-export function VenuePhoto({ api, placeId, symbol, place, fallback, height, overlay, gallery, extraUris }: {
+export function VenuePhoto({ api, placeId, symbol, place, fallback, height, overlay, gallery, extraUris, prefetched }: {
   api: ApiClient; fallback?: ReactElement | null;
   /** 사진 높이(px). 넘기면 카드 사진처럼 크게 그린다. */
   height?: number;
@@ -61,6 +61,8 @@ export function VenuePhoto({ api, placeId, symbol, place, fallback, height, over
    * 2026-12-13: 매장 사진만 보여 주던 갤러리에 내 사진까지 이어 붙여 5~6장을 한 번에 넘겨 본다.
    */
   extraUris?: string[];
+  /** Same map selection's completed response; missing photo does not trigger a second lookup. */
+  prefetched?: { path: string | null; attribution: VenuePhotoAttribution | null; width: number };
 } & PhotoTarget) {
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
@@ -74,18 +76,26 @@ export function VenuePhoto({ api, placeId, symbol, place, fallback, height, over
   const [photo, setPhoto] = useState<{
     key: string;
     uri: string | null;
+    widgetUri: string | null;
     attribution: VenuePhotoAttribution | null;
   } | null>(null);
-  const [imageFailed, setImageFailed] = useState(false);
+  const [failedUri, setFailedUri] = useState<string | null>(null);
+  const hasPrefetched = prefetched !== undefined;
+  const prefetchedSource = prefetched
+    ? venueSinglePhotoSource(prefetched.path, api.baseUrl, prefetched.width)
+    : null;
+  const currentPhoto = prefetchedSource
+    ? { key, ...prefetchedSource, attribution: prefetched?.attribution ?? null }
+    : hasPrefetched ? null : photo;
 
   useEffect(() => {
     // 갤러리는 `/venue-photos` 한 번으로 사진도 출처도 받으므로 한 장 요청을 겹쳐 보내지 않는다.
-    if (gallery && placeId) return undefined;
+    if ((gallery && placeId) || hasPrefetched) return undefined;
     // 이미지 프록시가 있으면 웹뷰 모듈이 없어도 사진이 보인다.
     const current = target.current;
     if (!current) return undefined;
     const controller = new AbortController();
-    const unavailable = () => setPhoto({ key, uri: null, attribution: null });
+    const unavailable = () => setPhoto({ key, uri: null, widgetUri: null, attribution: null });
     const timer = setTimeout(() => { unavailable(); controller.abort(); }, LOAD_TIMEOUT_MS);
     // 출처는 장소 상세 조회와 지도 카드 조회가 모두 돌려준다(작성자 이름·실제 사진 링크).
     const request = current.kind === 'symbol'
@@ -101,12 +111,12 @@ export function VenuePhoto({ api, placeId, symbol, place, fallback, height, over
       if (controller.signal.aborted) return;
       // 서명 경로(`/venue-photos/{token}`)와 **원본 게시물 썸네일(https://…)** 둘 다 받는다.
       // 2026-12-17: 네이버에서 찾지 못한 가게는 서버가 원본 게시물 사진 주소를 그대로 준다.
-      const uri = venuePhotoUri(found?.path, api.baseUrl, IMAGE_WIDTH);
-      if (uri) setPhoto({ key, uri, attribution: found?.attribution ?? null });
+      const source = venueSinglePhotoSource(found?.path, api.baseUrl, IMAGE_WIDTH);
+      if (source) setPhoto({ key, ...source, attribution: found?.attribution ?? null });
       else unavailable();
     }).catch(() => { if (!controller.signal.aborted) unavailable(); }).finally(() => clearTimeout(timer));
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [api, gallery, key, placeId]);
+  }, [api, gallery, hasPrefetched, key, placeId]);
 
   // 여러 장 갤러리: 서버가 네이버 → 구글 순서로 고른 사진 목록. 한 장이면 위의 한 장 표시를 쓴다.
   const [shots, setShots] = useState<{ key: string; uris: string[]; attribution: VenuePhotoAttribution | null } | null>(null);
@@ -130,7 +140,7 @@ export function VenuePhoto({ api, placeId, symbol, place, fallback, height, over
   }, [api, gallery, key, placeId]);
 
   useEffect(() => {
-    setImageFailed(false);
+    setFailedUri(null);
     setIndex(0);
   }, [key]);
 
@@ -184,8 +194,8 @@ export function VenuePhoto({ api, placeId, symbol, place, fallback, height, over
     </>
   );
 
-  if (photo?.key !== key || !photo.uri) return fallback ?? null;
-  const attribution = photo.attribution;
+  if (currentPhoto?.key !== key || !currentPhoto.uri) return fallback ?? null;
+  const attribution = currentPhoto.attribution;
   // 실제 사진 링크(`photo_uri`)만 연다. 작성자 프로필(`author_uri`)은 사진 링크가 아니다.
   const creditUrl = venuePhotoLink(attribution);
 
@@ -209,8 +219,8 @@ export function VenuePhoto({ api, placeId, symbol, place, fallback, height, over
   );
 
   // 1순위: 서버가 준 사진 바이트를 일반 이미지로(빠르고 캐시된다).
-  if (!imageFailed) {
-    const singleUri = `${photo.uri}/image?w=${IMAGE_WIDTH}`;
+  if (failedUri !== currentPhoto.uri) {
+    const singleUri = currentPhoto.uri;
     return (
       <>
       <View style={[styles.frame, height ? { height } : null]}>
@@ -220,7 +230,7 @@ export function VenuePhoto({ api, placeId, symbol, place, fallback, height, over
           onPress={() => openViewer([singleUri], 0)}
           containerStyle={styles.imagePress}>
           <Image
-            key={photo.uri}
+            key={singleUri}
             source={{ uri: singleUri }}
             style={[styles.image, height ? { height } : null]}
             contentFit="cover"
@@ -228,7 +238,7 @@ export function VenuePhoto({ api, placeId, symbol, place, fallback, height, over
             cachePolicy="memory-disk"
             transition={120}
             accessibilityLabel={place?.name ? `${place.name} 매장 사진` : '매장 사진'}
-            onError={() => setImageFailed(true)}
+            onError={() => setFailedUri(singleUri)}
           />
         </PressableScale>
         {overlay}
@@ -239,7 +249,9 @@ export function VenuePhoto({ api, placeId, symbol, place, fallback, height, over
     );
   }
   // 2순위: 예전 웹뷰 위젯(서버가 사진을 못 주거나 이미지 로드가 실패했을 때만).
-  return <PhotoWidget key={photo.uri} uri={photo.uri} fallback={fallback} overlay={overlay} />;
+  return currentPhoto.widgetUri
+    ? <PhotoWidget key={currentPhoto.widgetUri} uri={currentPhoto.widgetUri} fallback={fallback} overlay={overlay} />
+    : fallback ?? null;
 }
 
 /**
