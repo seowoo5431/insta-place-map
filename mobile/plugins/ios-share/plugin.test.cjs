@@ -89,75 +89,69 @@ test('공유 확장은 링크가 여러 개여도 게시물 하나를 골라 받
   assert.match(swift, /timeoutInterval: 10/);
 });
 
-test('공유 확장은 폴더 선택·완료 화면 없이 바로 닫고 상단 알림만 띄운다(2026-12-07)', () => {
+test('기본 담기와 폴더 선택은 같은 접수 시트를 쓰고, 접수는 저장 완료가 아니다', () => {
   const swift = readFileSync(join(__dirname, 'ShareViewController.swift'), 'utf8');
-  // 폴더 선택 UI 와 전체 화면 완료 창이 사라졌다.
-  assert.doesNotMatch(swift, /pickFolder|어느 폴더에 담을까요/);
-  assert.doesNotMatch(swift, /땅콩에 링크를 보냈어요/);
-  assert.doesNotMatch(swift, /folder_id: await|folder_id: folderId/);
-  // 접수/보관 안내는 iOS 상단 배너(UNUserNotificationCenter)로만 한다.
-  assert.match(swift, /import UserNotifications/);
-  assert.match(swift, /UNUserNotificationCenter\.current\(\)/);
-  assert.match(swift, /땅콩을 열면 이어서 담아요/);
-  // 권한이 없으면 배너를 건너뛰고, 있으면 바로 띄운다(확장에서 권한 창을 띄우지 않는다).
-  assert.match(swift, /notificationSettings\(\)/);
-  assert.match(swift, /\.authorized, \.provisional, \.ephemeral/);
-  assert.doesNotMatch(swift, /requestAuthorization/);
-  // 서버 접수 전에 기기 큐에 계정·receipt 와 함께 먼저 보관한다.
-  assert.match(swift, /queue\(payload, accountId: owner/);
-  // 창은 접수 직후 스스로 닫는다(별도 '닫기' 버튼을 기다리지 않는다).
-  assert.match(swift, /private func close\(\) \{\n    extensionContext\?\.completeRequest/);
-  assert.doesNotMatch(swift, /closeButton/);
-  // 2026-12-19: 접수 전(확장 안)에는 성공 배너를 띄우지 않는다 — 본 앱이 200/202 + job_id 확인 뒤에만 띄운다.
-  assert.doesNotMatch(swift, /땅콩에서 장소를 찾고 있어요/);
+  const destination = readFileSync(join(__dirname, 'ShareDestinationView.swift'), 'utf8');
+  assert.match(destination, /어디에 담을까요/);
+  assert.match(destination, /그냥 담기/);
+  assert.match(swift, /sheet\.onSelect = /);
+  assert.match(swift, /folder_id: folder/);
+  assert.match(swift, /collection_id: content\.folder_id/);
+  assert.match(swift, /decoded\.collection_id == item\.collection_id/);
+  assert.match(swift, /finishReceipt\("링크를 받았어요"\)/);
+  assert.doesNotMatch(swift, /requestAuthorization|view\.isHidden = true/);
+  const prepare = swift.slice(swift.indexOf('private func prepare'), swift.indexOf('private func select'));
+  assert.doesNotMatch(prepare, /\bqueue\(|scheduleBackgroundUpload|completeRequest/);
 });
 
-test('공유 시트는 서버 응답을 기다리지 않고 즉시 닫는다(2026-12-19 검은 반화면 제거)', () => {
+test('폴더 요청은 시간 제한과 오류 대체 동작이 있고 다른 계정 폴더는 쓰지 않는다', () => {
   const swift = readFileSync(join(__dirname, 'ShareViewController.swift'), 'utf8');
-  // 예전에는 URLSession.shared.data(for:) 로 서버 응답을 기다린 뒤에 닫았다 → 빈 검은 시트가 멈춰 보였다.
-  assert.doesNotMatch(swift, /URLSession\.shared/);
-  assert.doesNotMatch(swift, /\.data\(for:/);
-  // 빈 바탕이 보이지 않게 화면을 처음부터 감춘다.
-  assert.match(swift, /view\.isHidden = true/);
-  assert.match(swift, /view\.isOpaque = false/);
+  assert.match(swift, /components\.path = "\/api\/folders"/);
+  assert.match(swift, /URLSessionConfiguration\.ephemeral/);
+  assert.match(swift, /timeoutIntervalForResource = 3\.0/);
+  assert.match(swift, /willPerformHTTPRedirection[\s\S]*completionHandler\(nil\)/);
+  assert.match(swift, /unique\.prefix\(3\)/);
+  assert.match(swift, /is_owner \?\? \(\$0\.role == "owner"\)/);
+  assert.match(swift, /폴더를 불러오지 못했어요\. 그냥 담기는 할 수 있어요/);
+  assert.match(swift, /guard preparedOwner == owner else/);
+  assert.match(swift, /if let folder, \(owner == nil \|\| !offeredFolders\.contains\(folder\)\)/);
+});
+
+test('선택 전 쓰기 금지, 계정 큐 기록 뒤에만 기존 백그라운드 전송을 맡긴다', () => {
+  const swift = readFileSync(join(__dirname, 'ShareViewController.swift'), 'utf8');
   assert.match(swift, /view\.backgroundColor = \.clear/);
-  // 일반 URLSession.shared 가 아니라 확장 전용 식별자의 백그라운드 세션에 맡긴다.
+  assert.match(swift, /guard let prepared, !committing, !closing else/);
+  assert.match(swift, /guard !closing else/);
   assert.ok(swift.includes('URLSessionConfiguration.background(withIdentifier: "\\(group).ios-share.upload")'));
   assert.match(swift, /config\.sharedContainerIdentifier = group/);
   assert.match(swift, /config\.sessionSendsLaunchEvents = true/);
-  assert.match(swift, /ShareUploadSessionDelegate/);
-  assert.match(swift, /uploadTask\(with: request, fromFile: file\)/);
+  assert.match(swift, /ShareUploadSessionDelegate|uploadTask\(with: request, fromFile: file\)/);
   assert.match(swift, /task\.resume\(\)/);
-  // 인증 토큰은 헤더에만 — 본문 파일·큐·작업 설명에 넣지 않는다.
   assert.ok(swift.includes('request.setValue("Bearer \\(token)", forHTTPHeaderField: "Authorization")'));
-  const queueBody = swift.slice(swift.indexOf('private struct PendingItem'), swift.indexOf('// MARK: - 로컬 알림'));
+  const queueBody = swift.slice(swift.indexOf('private struct PendingItem'), swift.indexOf('// MARK: - 계정'));
   assert.doesNotMatch(queueBody, /token|credential|Authorization/i);
   assert.match(swift, /task\.taskDescription = Self\.taskMeta\(accountId: accountId, key: key\)/);
-  // 확장은 응답을 볼 수 없으므로 큐를 지우지 않는다 — 본 앱이 접수 확인 뒤 계정+receipt 로 지운다.
-  assert.doesNotMatch(swift, /dequeue\(payload\.url\)/);
-  assert.doesNotMatch(swift, /private func dequeue/);
-  // 키체인은 한 번만 읽는다.
-  assert.equal((swift.match(/credential\(\)/g) || []).length, 2, '선언 1 + 호출 1(한 번만 읽기)');
-  // 접수별 독립 파일 큐 + 다시 읽어 저장 성공 확인. 오래된 항목을 버리는 suffix(20) 는 없다.
-  assert.doesNotMatch(swift, /suffix\(20\)/);
-  assert.match(swift, /pendingDirectoryPath = "Library\/Application Support\/ios-share\/pending"/);
+  assert.doesNotMatch(swift, /private func dequeue|suffix\(20\)/);
   assert.match(swift, /guard items\.count < maxPendingShares else \{ return nil \}/);
   assert.match(swift, /guard let saved = try\? Data\(contentsOf: file\)/);
-  // 저장 실패·용량 초과는 조용히 닫지 않고 짧은 실패 안내 후 닫는다.
-  assert.match(swift, /private func showFailure/);
-  assert.match(swift, /showFailure\("지금은 공유를 저장하지 못했어요\. 잠시 후 다시 공유해 주세요\."\)/);
-  // 저장 실패·용량 초과면 조용히 닫지 않고 시트에 안내를 보여 주며 시트를 유지한다(2026-12-19 구름이 확정).
-  assert.match(swift, /private func showFailure\(_ message: String\) \{\n    view\.isHidden = false/);
-  assert.match(swift, /dismissButton\.isHidden = false/);
-  const failedGuard = swift.slice(swift.indexOf('guard let key = queue(payload'), swift.indexOf('// 로그인 전이거나'));
-  assert.ok(failedGuard.includes('showFailure(') && !failedGuard.includes('close()'), '저장 실패 뒤에는 바로 닫지 않는다');
-  // 큐에 먼저 기록한 뒤(누락 방지) 업로드를 맡기고 닫는다.
-  const submit = swift.slice(swift.indexOf('private func submit()'), swift.indexOf('// MARK: - 백그라운드 전송'));
-  const queued = submit.indexOf('queue(payload, accountId: owner');
-  const scheduled = submit.indexOf('scheduleBackgroundUpload(payload: upload');
-  const closed = submit.indexOf('close()', scheduled);
-  assert.ok(queued > 0 && scheduled > queued, '큐 기록이 백그라운드 업로드보다 먼저여야 한다');
-  assert.ok(closed > scheduled, '백그라운드 업로드 등록 뒤에 창을 닫는다');
+  const action = swift.slice(swift.indexOf('private func select'), swift.indexOf('// MARK: - 백그라운드 전송'));
+  const queued = action.indexOf('queue(payload, accountId: owner');
+  const scheduled = action.indexOf('scheduleBackgroundUpload(payload: payload');
+  const received = action.indexOf('finishReceipt("링크를 받았어요")');
+  assert.ok(queued > 0 && scheduled > queued && received > scheduled);
+  const failedGuard = action.slice(queued, scheduled);
+  assert.ok(failedGuard.includes('showFeedback(') && !failedGuard.includes('close()'));
+});
+
+test('네이티브 공유 파일을 구성할 때 폴더 시트도 같은 Xcode 타깃의 한 파일에 넣는다', () => {
+  const swift = readFileSync(join(__dirname, 'ShareViewController.swift'), 'utf8');
+  const destination = readFileSync(join(__dirname, 'ShareDestinationView.swift'), 'utf8');
+  const composed = require('./withIosShare.cjs')._test.composeShareSource(swift, destination,
+    'group.test.fixture', 'https://api.example.org');
+  assert.match(composed, /class ShareViewController:/);
+  assert.match(composed, /class ShareDestinationView:/);
+  assert.match(composed, /https:\/\/api\.example\.org\/api\/place-analysis-jobs\/ios-share/);
+  assert.doesNotMatch(composed, /__APP_GROUP__|__API_BASE_URL__/);
 });
 
 test('본 앱은 공유 확장의 백그라운드 완료 이벤트를 받아 계정+receipt 가 맞는 접수만 지운다(2026-12-19)', () => {
@@ -251,7 +245,7 @@ test('새 공유는 URL 대신 고유 접수번호로 보관하고 구버전 파
   const queue = swift.slice(swift.indexOf('private func queue('), swift.indexOf('private func writeItem('));
   assert.doesNotMatch(queue, /items\.first|existing\.idempotency_key/);
   assert.match(queue, /idempotency_key: content\.idempotency_key/);
-  assert.match(swift, /folder_id: payload\.folder_id/);
+  assert.match(swift, /folder_id: folder/);
   const widget = readFileSync(join(MOBILE, 'modules', 'ttangkong-widget', 'ios', 'TtangkongWidgetModule.swift'), 'utf8');
   assert.doesNotMatch(widget, /existingURLs/);
   assert.match(widget, /guard !FileManager\.default\.fileExists/);

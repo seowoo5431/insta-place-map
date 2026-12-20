@@ -67,6 +67,11 @@ async function findExtensionPlist(root, extensionName) {
   return null;
 }
 
+// 실제 Xcode 타깃이 이미 컴파일하는 파일에 UI를 함께 넣는다.
+function composeShareSource(source, destination, group, origin) {
+  return source.replace('__APP_GROUP__', group).replace('__API_BASE_URL__', origin) + '\n' + destination;
+}
+
 module.exports = (config, { extensionName, appGroup, apiBaseUrl, displayName } = {}) => {
   const name = displayName || DISPLAY_NAME;
   const buildNumber = String((config.ios && config.ios.buildNumber) || '1');
@@ -82,11 +87,12 @@ module.exports = (config, { extensionName, appGroup, apiBaseUrl, displayName } =
 
     // 2) 공유 화면 코드
     const source = await readFile(join(__dirname, 'ShareViewController.swift'), 'utf8');
+    const destination = await readFile(join(__dirname, 'ShareDestinationView.swift'), 'utf8');
     const target = join(root, extensionName, 'ShareViewController.swift');
     await mkdir(join(root, extensionName), { recursive: true });
     await writeFile(
       target,
-      source.replace('__APP_GROUP__', appGroup || '').replace('__API_BASE_URL__', origin.origin),
+      composeShareSource(source, destination, appGroup || '', origin.origin),
     );
 
     // 3) 확장 표시 이름
@@ -103,7 +109,7 @@ module.exports = (config, { extensionName, appGroup, apiBaseUrl, displayName } =
 
     // 4) 확인 — 덮어써졌다면 조용히 넘어가지 않고 빌드를 세운다.
     const written = await readFile(target, 'utf8');
-    if (!written.includes(SWIFT_MARKER)) {
+    if (!written.includes(SWIFT_MARKER) || !written.includes('final class ShareDestinationView')) {
       throw new Error(
         `공유 확장 코드(${target})가 다른 플러그인에 덮어써졌어요. app.config.ts 에서 expo-share-intent 를 ` +
           'plugins/ios-share/withIosShare.cjs 뒤에 두세요.',
@@ -119,4 +125,4 @@ module.exports = (config, { extensionName, appGroup, apiBaseUrl, displayName } =
   });
 };
 
-module.exports._test = { syncExtensionBuildNumber, withDisplayName, DISPLAY_NAME, SWIFT_MARKER };
+module.exports._test = { syncExtensionBuildNumber, withDisplayName, DISPLAY_NAME, SWIFT_MARKER, composeShareSource };

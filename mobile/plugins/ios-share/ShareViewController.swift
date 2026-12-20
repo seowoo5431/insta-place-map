@@ -1,20 +1,18 @@
 import Security
 import UIKit
 import UniformTypeIdentifiers
-import UserNotifications
 
 // TTANGKONG_SHARE_VIEW_CONTROLLER — 이 표식은 plugins/ios-share/withIosShare.cjs 가 확인한다.
 // expo-share-intent 의 기본 공유 화면이 마지막에 덮어썼다면 빌드가 멈추고, 조용히 사라지지 않는다.
 //
-// 2026-12-07 서우 님 확정: 공유를 누르면 **폴더 선택도, 전체 화면 완료 창도 없이** 곧바로
-// 접수(또는 기기 큐 보관)하고 창을 닫는다. 사용자에게는 iOS 상단 알림 배너로만 알린다.
+// 2026-12-20: 작은 시트에서 바로 담기 또는 내 폴더를 고르는 경우에만 접수한다.
 //
 // 2026-12-19 구름이·널 확정(검은 반화면 제거):
-//   ① 공유 URL·캡션 추출, 키체인은 **한 번만** 읽어 계정·인증 일치 확인
+//   ① 공유 URL·캡션 추출, 폴더를 고른 뒤에도 계정이 같은지 확인
 //   ② App Group 큐(`share.pending.v1` 자리 — 접수별 독립 파일)에 계정(account_id)+접수(receipt UUID)로
 //      저장하고, 다시 읽어 저장 성공을 확인 (미전송 항목을 조용히 버리지 않는다)
 //   ③ 토큰을 뺀 JSON 본문 임시 파일로 백그라운드 URLSession uploadTask.resume()
-//   ④ 서버 응답을 기다리지 않고 completeRequest — 성공 경로만 즉시 닫는다
+//   ④ 링크를 기기에 받은 사실만 안내하고 종료한다. 서버 분석·저장 안내는 본 앱에서 한다.
 //
 //   응답(200/202 + job_id) 확인과 큐 정리는 본 앱(ShareUploadBackgroundSubscriber)이 맡는다.
 //   확장은 응답을 볼 수 없으므로 큐를 지우지 않는다. 실패·오프라인·강제종료면 큐에 남아
@@ -29,108 +27,171 @@ final class ShareViewController: UIViewController {
   /// 처리되지 않은 공유는 20건까지 보관한다. 넘치면 오래된 항목을 버리지 않고 저장 실패로 알린다.
   private let maxPendingShares = 20
   private var started = false
-  /// 알림을 이미 띄웠는지(확장이 두 번 뜨는 경우 중복 안내를 막는다).
-  private var notified = false
-  /// 백그라운드 업로드 세션. 확장이 살아 있는 동안 붙잡아 둔다(전송 자체는 시스템이 이어 간다).
+  private var closing = false
+  private var committing = false
+  private var prepared: SharedContent?
+  private var preparedOwner: String?
+  private var offeredFolders: Set<String> = []
+  private var folderTask: Task<Void, Never>?
+  private let sheet = ShareDestinationView(frame: .zero)
+  /// 백그라운드 업로드 세션. 확장이 살아 있는 동안 붙잡아 둔다.
   private static var uploadSession: URLSession?
-  /// 저장 실패·용량 초과 때만 잠깐 보여 주는 안내(성공 경로에서는 보이지 않는다).
-  private let failureLabel = UILabel()
-  /// 저장 실패 안내를 본 뒤 사용자가 직접 닫는 버튼.
-  private let dismissButton = UIButton(type: .system)
 
   override func viewDidLoad() {
     super.viewDidLoad()
-    // 화면을 그리지 않는다. 시트가 닫히는 동안 빈 검은 바탕이 멈춰 보이지 않게 완전히 감춘다.
     view.backgroundColor = .clear
     view.isOpaque = false
-    view.isHidden = true
-    failureLabel.translatesAutoresizingMaskIntoConstraints = false
-    failureLabel.textAlignment = .center
-    failureLabel.numberOfLines = 0
-    failureLabel.font = .preferredFont(forTextStyle: .body)
-    failureLabel.textColor = .label
-    view.addSubview(failureLabel)
-    dismissButton.setTitle("닫기", for: .normal)
-    dismissButton.addTarget(self, action: #selector(dismissTapped), for: .touchUpInside)
-    dismissButton.translatesAutoresizingMaskIntoConstraints = false
-    dismissButton.isHidden = true
-    view.addSubview(dismissButton)
+    sheet.translatesAutoresizingMaskIntoConstraints = false
+    view.addSubview(sheet)
     NSLayoutConstraint.activate([
-      failureLabel.centerYAnchor.constraint(equalTo: view.centerYAnchor, constant: -20),
-      failureLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
-      failureLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24),
-      dismissButton.topAnchor.constraint(equalTo: failureLabel.bottomAnchor, constant: 16),
-      dismissButton.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+      sheet.topAnchor.constraint(equalTo: view.topAnchor),
+      sheet.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+      sheet.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+      sheet.trailingAnchor.constraint(equalTo: view.trailingAnchor),
     ])
+    sheet.onSelect = { [weak self] folder in self?.select(folder) }
+    sheet.onClose = { [weak self] in
+      guard let self, !self.committing else { return }
+      self.close()
+    }
+    sheet.setBusy(true)
+    sheet.setFolders([], status: "공유한 링크를 확인하고 있어요.")
   }
 
   override func viewDidAppear(_ animated: Bool) {
     super.viewDidAppear(animated)
     guard !started else { return }
     started = true
-    Task { await submit() }
+    Task { await prepare() }
   }
 
   private func close() {
+    guard !closing else { return }
+    closing = true
+    folderTask?.cancel()
     extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
   }
 
-  // MARK: - 접수
+  // MARK: - 폴더 선택 및 접수
 
-  private func submit() async {
-    guard let found = await content() else {
-      await notify(title: "땅콩에 보내지 못했어요", body: "게시물 링크를 하나씩 공유해 주세요.")
-      close()
+  private func prepare() async {
+    let found = await content()
+    guard !closing else { return }
+    guard let found else {
+      sheet.showFeedback("게시물 링크를 하나씩 공유해 주세요.", isError: true)
       return
     }
-    // 키체인은 여기서 한 번만 읽는다(계정·인증 일치 확인).
+    let access = credential()
+    prepared = found
+    preparedOwner = access.flatMap { Self.owner(of: $0) }
+    sheet.setBusy(false)
+    guard let access, preparedOwner != nil, !access.credential.isEmpty else {
+      sheet.setFolders([], status: "로그인하면 내 폴더도 고를 수 있어요.")
+      return
+    }
+    sheet.setFolders([], status: "내 폴더를 불러오고 있어요.")
+    folderTask = Task { [weak self] in
+      guard let self else { return }
+      let folders = await self.fetchShareFolders(token: access.credential)
+      guard !Task.isCancelled, !self.closing, !self.committing else { return }
+      self.offeredFolders = Set((folders ?? []).map(\.id))
+      self.sheet.setFolders(folders ?? [], status: folders == nil ? "폴더를 불러오지 못했어요. 그냥 담기는 할 수 있어요."
+        : folders?.isEmpty == true ? "내 폴더가 없어요. 그냥 담을 수 있어요." : nil)
+    }
+  }
+
+  /// 기존 앱의 폴더 목록에서 내가 만든 폴더만 최대 세 개 읽는다. 따로 저장하거나 다른 곳에 전달하지 않는다.
+  private func fetchShareFolders(token: String) async -> [ShareDestinationView.Folder]? {
+    guard let uploadURL = URL(string: api), let host = uploadURL.host,
+          uploadURL.scheme == "https", var components = URLComponents(url: uploadURL, resolvingAgainstBaseURL: false) else { return nil }
+    components.path = "/api/folders"
+    components.query = nil
+    guard let url = components.url, url.host == host else { return nil }
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.urlCache = nil
+    configuration.httpCookieStorage = nil
+    configuration.httpShouldSetCookies = false
+    configuration.timeoutIntervalForRequest = 2.5
+    configuration.timeoutIntervalForResource = 3.0
+    let session = URLSession(configuration: configuration, delegate: FolderRequestDelegate(), delegateQueue: nil)
+    defer { session.invalidateAndCancel() }
+    var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 2.5)
+    request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+    guard let (data, response) = try? await session.data(for: request),
+          (response as? HTTPURLResponse)?.statusCode == 200,
+          let result = try? JSONDecoder().decode(FolderList.self, from: data) else { return nil }
+    let values = result.items.filter { ($0.is_owner ?? ($0.role == "owner"))
+      && !$0.id.isEmpty && !$0.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+      .sorted { ($0.updated_at ?? "") > ($1.updated_at ?? "") }
+    var seen = Set<String>()
+    let unique = values.filter { seen.insert($0.id).inserted }
+    return unique.prefix(3).map { .init(id: $0.id, title: $0.title, emoji: $0.emoji) }
+  }
+
+  private struct FolderList: Decodable {
+    struct Entry: Decodable {
+      let id: String
+      let title: String
+      let emoji: String?
+      let role: String?
+      let is_owner: Bool?
+      let updated_at: String?
+    }
+    let items: [Entry]
+  }
+
+  /// 다른 호스트로 인증 토큰을 전달하지 않는다.
+  private final class FolderRequestDelegate: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+                    completionHandler: @escaping (URLRequest?) -> Void) {
+      completionHandler(nil)
+    }
+  }
+
+  private func select(_ folder: String?) {
+    guard let prepared, !committing, !closing else { return }
+    // 사용자가 고르는 사이 로그인 상태가 바뀌면 이전 계정의 폴더나 링크를 넘기지 않는다.
     let access = credential()
     let owner = access.flatMap { Self.owner(of: $0) }
+    guard preparedOwner == owner else {
+      self.prepared = nil
+      sheet.setBusy(true)
+      offeredFolders.removeAll()
+      sheet.setFolders([], status: nil)
+      sheet.showFeedback("로그인 상태가 바뀌었어요. 닫고 다시 공유해 주세요.", isError: true)
+      return
+    }
+    if let folder, (owner == nil || !offeredFolders.contains(folder)) { return }
+    committing = true
+    folderTask?.cancel()
+    sheet.setBusy(true)
     let hasAuth = access != nil && owner != nil && !(access?.credential.isEmpty ?? true)
-    let payload = SharedContent(
-      url: found.url, text: found.text, idempotency_key: found.idempotency_key, folder_id: found.folder_id
-    )
-    // 계정+receipt UUID 로 먼저 보관하고 다시 읽어 저장 성공을 확인한다.
-    // 저장 실패·용량 초과는 조용히 닫지 않는다 — 시트에 실패 안내를 띄우고 시트를 유지한다(성공 경로만 즉시 종료).
+    let payload = SharedContent(url: prepared.url, text: prepared.text,
+      idempotency_key: prepared.idempotency_key, folder_id: folder)
     guard let key = queue(payload, accountId: owner, state: hasAuth ? "uploading" : "queued") else {
-      showFailure("지금은 공유를 저장하지 못했어요. 잠시 후 다시 공유해 주세요.")
+      committing = false
+      sheet.setBusy(false)
+      sheet.showFeedback("링크를 보관하지 못했어요. 잠시 후 다시 공유해 주세요.", isError: true)
       return
     }
-    // 로그인 전이거나 계정을 확인할 수 없으면 보관만 하고 앱에서 확인·재전송한다.
-    guard let access, let owner, !access.credential.isEmpty else {
-      await notify(title: "땅콩을 열면 이어서 담아요", body: "로그인하면 이 링크를 분석해 드릴게요.")
-      close()
-      return
+    if let access, let owner, !access.credential.isEmpty, let url = URL(string: api),
+       scheduleBackgroundUpload(payload: payload, url: url, token: access.credential, accountId: owner, key: key) {
+      // 실제 저장 성공이 아니라 기기에 접수됐다는 의미다.
+      finishReceipt("링크를 받았어요")
+    } else {
+      if hasAuth { markUploadState(key, state: "failed") }
+      finishReceipt("기기에 링크를 보관했어요")
     }
-    guard let url = URL(string: api) else {
-      markUploadState(key, state: "failed")
-      await notify(title: "땅콩을 열면 이어서 담아요", body: "분석 서버 주소를 확인해 주세요.")
-      close()
-      return
-    }
-    let upload = SharedContent(url: payload.url, text: payload.text, idempotency_key: key, folder_id: payload.folder_id)
-    if scheduleBackgroundUpload(payload: upload, url: url, token: access.credential, accountId: owner, key: key) {
-      // 접수 확인(200/202 + job_id)은 본 앱이 받는다. 확인 전에는 성공 알림을 띄우지 않고 바로 닫는다.
-      close()
-      return
-    }
-    // 백그라운드 업로드를 등록하지 못해도 위 큐에 남아 앱이 열릴 때 다시 보낸다.
-    markUploadState(key, state: "failed")
-    await notify(title: "땅콩을 열면 이어서 담아요", body: "연결되면 이 링크를 분석해 드릴게요.")
-    close()
   }
 
-  /// 보관 실패(용량 초과 포함)는 조용히 닫지 않는다 — 시트에 실패 안내를 보여 주고 시트를 유지한다.
-  /// 사용자가 '닫기'를 누를 때만 close() 한다.
-  private func showFailure(_ message: String) {
-    view.isHidden = false
-    view.backgroundColor = .systemBackground
-    failureLabel.text = message
-    dismissButton.isHidden = false
-  }
-
-  @objc private func dismissTapped() {
-    close()
+  private func finishReceipt(_ message: String) {
+    sheet.showFeedback(message, isError: false)
+    let delay: UInt64 = UIAccessibility.isVoiceOverRunning ? 1_600_000_000 : 900_000_000
+    Task { [weak self] in
+      try? await Task.sleep(nanoseconds: delay)
+      self?.close()
+    }
   }
 
   // MARK: - 백그라운드 전송
@@ -303,6 +364,7 @@ final class ShareViewController: UIViewController {
           let decoded = try? JSONDecoder().decode(PendingItem.self, from: saved) else { return false }
     return decoded.idempotency_key == item.idempotency_key
       && decoded.url == item.url
+      && decoded.collection_id == item.collection_id
       && (decoded.account_id ?? "") == (item.account_id ?? "")
   }
 
@@ -315,28 +377,6 @@ final class ShareViewController: UIViewController {
     item.updated_at = Date().timeIntervalSince1970
     item.upload_state = state
     _ = writeItem(item, directory: directory)
-  }
-
-  // MARK: - 로컬 알림
-
-  /// iOS 상단 배너로만 알린다. 확장에서는 권한 창을 띄울 수 없으므로,
-  /// 앱이 이미 받아 둔 알림 권한(`authorized`/`provisional`)이 있을 때만 보낸다.
-  private func notify(title: String, body: String) async {
-    guard !notified else { return }
-    notified = true
-    let center = UNUserNotificationCenter.current()
-    let settings = await center.notificationSettings()
-    guard [.authorized, .provisional, .ephemeral].contains(settings.authorizationStatus) else { return }
-    let content = UNMutableNotificationContent()
-    content.title = title
-    content.body = body
-    content.sound = nil
-    // 알림을 눌러도 분석 결과 화면이 아니라 앱만 열린다(결과 알림은 서버 푸시가 담당).
-    content.userInfo = ["pinmap.share": "accepted"]
-    let request = UNNotificationRequest(
-      identifier: "pinmap.share.\(receipt)", content: content, trigger: nil
-    )
-    try? await center.add(request)
   }
 
   // MARK: - 계정
