@@ -153,5 +153,9 @@ test('사용 방법은 쏙핀처럼 단계 카드로 그리고, 캐릭터 그림
   const guide = readFileSync(path.join(SRC, 'components', 'OnboardingGuide.tsx'), 'utf8');
   assert.match(guide, /GUIDE_STEPS\.map/);
   assert.equal(guide.includes('icon.png'), false, '안내에 앱 아이콘(캐릭터)을 다시 넣었다');
-  assert.equal(/asset/.test(guide), false, '안내가 그림 파일을 참조한다');
+  // 2026-12-20 서우 님: "사용방법쪽 맘에안들어 쏙핀처럼만들어" — 쏙핀 데모처럼 실제 카페 사진과
+  // 지도 배경만 목업 안에 넣는다. 캐릭터·앱 아이콘·스플래시 그림은 여전히 금지다.
+  const images = [...new Set([...guide.matchAll(/require\(['"]([^'"]+\.(?:png|jpe?g))['"]\)/g)].map((match) => match[1]))];
+  assert.deepEqual(images.sort(), ['../../assets/onboarding-cafe.jpg', '../../assets/onboarding-map.png']);
+  assert.equal(/peanut|character|icon\.png|splash/i.test(images.join(' ')), false, '안내에 캐릭터 그림이 들어갔다');
 });

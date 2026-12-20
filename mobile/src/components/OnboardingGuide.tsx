@@ -1,14 +1,27 @@
-import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { Platform, ScrollView, StyleSheet, Text, View, useWindowDimensions, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import {
+  Animated,
+  Easing,
+  Image,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+} from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAndroidBack } from '../hooks/useAndroidBack';
 import { useMotionSettings } from '../hooks/useMotionSettings';
-import { layout, radius, spacing, touchSize, typography } from '../theme';
+import { layout, radius, shadow, spacing, touchSize, typography } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { GUIDE_INTRO, GUIDE_STEPS, guideShareHint, type GuideStepKey } from '../utils/guide';
+import { SAVE_LABELS } from '../utils/savePath';
 import { Button } from './Button';
 import { FadeView } from './FadeView';
 import { PressableScale } from './PressableScale';
@@ -24,166 +37,365 @@ interface OnboardingGuideProps {
   onTryLink: () => void;
 }
 
+interface ArtProps {
+  /** 지금 화면에 보이는 단계인지. 보이기 시작할 때 데모 모션을 한 번 재생한다. */
+  active: boolean;
+  /** 화면 모션 설정. false 면 애니메이션 없이 최종 상태로 둔다. */
+  animated: boolean;
+  /** 짧은 화면(높이 720 미만)에서는 목업을 조금 줄인다. */
+  tight: boolean;
+}
+
 /**
- * 1단계: 게시물 → 공유 → 땅콩.
- *
- * 9차 D(구름이): 칩 한 줄만 있어 카드 안이 비어 보였다. 실제 화면 조각처럼 **공유 시트 모양**을
- * 그린다 — 위에는 게시물 카드 조각, 아래는 아래에서 올라온 공유 시트(앱 아이콘 줄, 땅콩만 강조).
- * 새 기능을 약속하지 않고 지금 흐름(다른 앱에서 공유 → 땅콩)만 그대로 보여 준다.
+ * 단계가 화면에 들어올 때 0 → 1 로 진행하는 데모 모션 값.
+ * 모션을 꺼 두면(animated=false) 곧바로 최종 상태(1)로 둔다.
  */
-function ShareArt() {
+function useDemoProgress(active: boolean, animated: boolean, delay: number, duration: number) {
+  const progress = useRef(new Animated.Value(active && animated ? 0 : 1)).current;
+
+  useEffect(() => {
+    if (!animated) {
+      progress.setValue(1);
+      return;
+    }
+    if (!active) return;
+    progress.setValue(0);
+    const animation = Animated.timing(progress, {
+      toValue: 1,
+      delay,
+      duration,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [active, animated, delay, duration, progress]);
+
+  return progress;
+}
+
+/** 시연용 아이폰 상태바 — 9:41, 다이나믹 아일랜드, 신호·와이파이·배터리. */
+function PhoneStatusBar() {
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   return (
-    <View style={styles.shareArt} accessible={false} importantForAccessibility="no-hide-descendants">
-      <View style={styles.postMock}>
-        <View style={styles.postMockHead}>
-          <View style={styles.postMockAvatar} />
-          <View style={styles.postMockBars}>
-            <View style={[styles.mockBar, styles.mockBarWide]} />
-            <View style={[styles.mockBar, styles.mockBarNarrow]} />
+    <View style={styles.statusBar} accessible={false} importantForAccessibility="no-hide-descendants">
+      <Text allowFontScaling={false} style={styles.statusTime}>9:41</Text>
+      <View style={styles.statusIsland} />
+      <View style={styles.statusIcons}>
+        <Ionicons name="cellular" size={9} color={colors.ink} />
+        <Ionicons name="wifi" size={9} color={colors.ink} />
+        <Ionicons name="battery-full" size={11} color={colors.ink} />
+      </View>
+    </View>
+  );
+}
+
+/**
+ * 쏙핀 사용 흐름 데모처럼, 단계마다 작은 아이폰 목업 안에 실제 화면을 그린다.
+ * 2026-12-20 서우 님: "사용방법쪽 맘에안들어 쏙핀처럼만들어".
+ * 회색 카드·스켈레톤 대신 실제 게시물 사진·지도 배경과 iOS 공유 시트를 보여 준다.
+ * 캐릭터(앱 아이콘) 그림은 쓰지 않는다(스플래시 전용 규칙).
+ */
+function PhoneFrame({ tight, children }: { tight: boolean; children: ReactNode }) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
+  return (
+    <View style={[styles.phoneBox, tight ? styles.phoneBoxTight : null]} accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <View style={[styles.phoneScaler, tight ? styles.phoneScalerTight : null]}>
+        <View style={styles.phoneFrame}>
+          <View style={styles.phoneScreen}>
+            <PhoneStatusBar />
+            {children}
           </View>
-          <Ionicons name="logo-instagram" size={15} color={colors.inkFaint} />
-        </View>
-        <View style={styles.postMockPhoto}>
-          <Ionicons name="image-outline" size={18} color={colors.inkFaint} />
         </View>
       </View>
+    </View>
+  );
+}
 
-      <View style={styles.shareSheetMock}>
+/**
+ * 1단계: 인스타 게시물 위로 iOS 공유 시트가 올라온다.
+ *
+ * 실제 카페 사진 + 공유 시트(앱 아이콘 줄에서 땅콩만 강조 + `땅콩으로 공유했어요` 배지).
+ * 시트가 살짝 올라오고 땅콩 아이콘·배지가 부드럽게 강조되는 데모 모션을 넣는다.
+ */
+function ShareArt({ active, animated, tight }: ArtProps) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
+  const sheet = useDemoProgress(active, animated, 140, 460);
+  const spot = useDemoProgress(active, animated, 660, 560);
+  const sheetY = sheet.interpolate({ inputRange: [0, 1], outputRange: [40, 0] });
+  const sheetOpacity = sheet.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0, 1, 1] });
+  const peanutScale = spot.interpolate({ inputRange: [0, 0.5, 1], outputRange: [1, 1.16, 1] });
+  const badgeOpacity = spot.interpolate({ inputRange: [0, 0.25, 1], outputRange: [0, 1, 1] });
+  const badgeY = spot.interpolate({ inputRange: [0, 1], outputRange: [4, 0] });
+  const badgeScale = spot.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0.88, 1.05, 1] });
+
+  return (
+    <PhoneFrame tight={tight}>
+      <View style={styles.igHead}>
+        <View style={styles.igAvatar}>
+          <Ionicons name="person" size={9} color={colors.inkFaint} />
+        </View>
+        <View style={styles.igWho}>
+          <Text allowFontScaling={false} style={styles.igUser}>seongsu_cafe</Text>
+          <Text allowFontScaling={false} style={styles.igPlace}>서울 성동구</Text>
+        </View>
+        <Ionicons name="ellipsis-horizontal" size={11} color={colors.inkFaint} />
+      </View>
+      <Image source={require('../../assets/onboarding-cafe.jpg')} style={styles.igPhoto} resizeMode="cover" />
+
+      <Animated.View style={[styles.shareSheet, { opacity: sheetOpacity, transform: [{ translateY: sheetY }] }]}>
         <View style={styles.sheetGrip} />
-        <View style={styles.shareSheetRow}>
-          <View style={styles.shareSheetIcon}>
-            <Ionicons name="ellipsis-horizontal" size={15} color={colors.inkSoft} />
+        <View style={styles.sheetHead}>
+          <View style={styles.sheetAppIcon}>
+            <Ionicons name="bookmark" size={9} color={colors.accentIcon} />
           </View>
-          <View style={styles.shareSheetIcon}>
-            <Ionicons name="link-outline" size={15} color={colors.inkSoft} />
-          </View>
-          <View style={[styles.shareSheetIcon, styles.shareSheetIconOn]}>
-            <Ionicons name="bookmark" size={15} color={colors.accentIcon} />
-          </View>
-          <View style={styles.shareSheetIcon}>
-            <Ionicons name="paper-plane-outline" size={15} color={colors.inkSoft} />
+          <Text allowFontScaling={false} style={styles.sheetHeadTitle}>땅콩 시작하기</Text>
+          <View style={styles.flexFill} />
+          <View style={styles.sheetClose}>
+            <Ionicons name="close" size={9} color={colors.inkFaint} />
           </View>
         </View>
-        <View style={styles.shareSheetLabels}>
-          <Text style={styles.shareSheetLabel}>공유</Text>
-          <Text style={styles.shareSheetLabel}>복사</Text>
-          <Text style={[styles.shareSheetLabel, styles.shareSheetLabelOn]}>땅콩</Text>
-          <Text style={styles.shareSheetLabel}>보내기</Text>
+
+        <View style={styles.shareIcons}>
+          <View style={styles.shareIconItem}>
+            <View style={styles.shareIconBox}>
+              <Ionicons name="notifications-outline" size={12} color={colors.inkSoft} />
+            </View>
+            <Text allowFontScaling={false} style={styles.shareIconLabel}>미리 알림</Text>
+          </View>
+          <Animated.View style={[styles.shareIconItem, { transform: [{ scale: peanutScale }] }]}>
+            <View style={[styles.shareIconBox, styles.shareIconBoxOn]}>
+              <Ionicons name="bookmark" size={12} color={colors.accentIcon} />
+            </View>
+            <Text allowFontScaling={false} style={[styles.shareIconLabel, styles.shareIconLabelOn]}>땅콩</Text>
+          </Animated.View>
+          <View style={styles.shareIconItem}>
+            <View style={styles.shareIconBox}>
+              <Ionicons name="ellipsis-horizontal" size={12} color={colors.inkSoft} />
+            </View>
+            <Text allowFontScaling={false} style={styles.shareIconLabel}>더 보기</Text>
+          </View>
         </View>
-      </View>
-    </View>
+
+        <View style={styles.shareActionRow}>
+          <Text allowFontScaling={false} style={styles.shareActionText}>Copy</Text>
+          <Ionicons name="copy-outline" size={10} color={colors.inkSoft} />
+        </View>
+        <View style={styles.shareActionRow}>
+          <Text allowFontScaling={false} style={styles.shareActionText}>파일에 저장</Text>
+          <Ionicons name="folder-outline" size={10} color={colors.inkSoft} />
+        </View>
+
+        <Animated.View style={[styles.shareDone, { opacity: badgeOpacity, transform: [{ translateY: badgeY }, { scale: badgeScale }] }]}>
+          <Ionicons name="checkmark" size={10} color={colors.accentDark} />
+          <Text allowFontScaling={false} style={styles.shareDoneText}>땅콩으로 공유했어요</Text>
+        </Animated.View>
+        <View style={styles.homeBar} />
+      </Animated.View>
+    </PhoneFrame>
   );
 }
 
-/** 2단계: 링크 → AI가 찾은 이름·주소 카드 (한 번에 확인). */
-function FindArt() {
+/**
+ * 2단계: 공유된 링크가 `장소 저장하기` 화면에서 장소 카드로 바뀐다.
+ * 실제 카페 사진 썸네일 + `어니언 성수` · 주소 + `이름·주소 자동으로 채움` 배지.
+ */
+function SaveArt({ active, animated, tight }: ArtProps) {
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
+  const card = useDemoProgress(active, animated, 160, 440);
+  const badge = useDemoProgress(active, animated, 560, 420);
+  const cardY = card.interpolate({ inputRange: [0, 1], outputRange: [16, 0] });
+  const cardOpacity = card.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0, 1, 1] });
+  const badgeOpacity = badge.interpolate({ inputRange: [0, 0.3, 1], outputRange: [0, 1, 1] });
+  const badgeScale = badge.interpolate({ inputRange: [0, 0.55, 1], outputRange: [0.86, 1.05, 1] });
+
   return (
-    <View style={styles.findArt} accessible={false} importantForAccessibility="no-hide-descendants">
-      <View style={styles.findLink}>
-        <Ionicons name="link-outline" size={16} color={colors.inkSoft} />
-        <Text style={styles.findLinkText} numberOfLines={1}>instagram.com/reel/…</Text>
-        <Ionicons name="close-circle" size={14} color={colors.inkFaint} />
+    <PhoneFrame tight={tight}>
+      <View style={styles.saveHead}>
+        <Ionicons name="close" size={11} color={colors.inkSoft} />
+        <Text allowFontScaling={false} style={styles.saveHeadTitle}>장소 저장하기</Text>
+        <View style={styles.saveHeadSpacer} />
       </View>
-      <Ionicons name="arrow-down" size={14} color={colors.inkFaint} />
-      <View style={styles.findCard}>
-        <View style={styles.saveThumb}>
-          <Ionicons name="storefront-outline" size={20} color={colors.inkSoft} />
-          <View style={styles.saveCheck}>
-            <Ionicons name="checkmark" size={11} color={colors.onPrimary} />
-          </View>
+      <View style={styles.saveBody}>
+        <View style={styles.findLink}>
+          <Ionicons name="link-outline" size={10} color={colors.inkSoft} />
+          <Text allowFontScaling={false} style={styles.findLinkText} numberOfLines={1}>instagram.com/reel/…</Text>
         </View>
-        {/* 12차 E: 회색 스켈레톤 바 대신 **실제 예시 이름·주소**를 넣어 무엇이 채워지는지 보여 준다. */}
-        <View style={styles.saveBars}>
-          <Text style={styles.saveExampleName} numberOfLines={1}>어니언 성수</Text>
+
+        <Animated.View style={[styles.findCard, { opacity: cardOpacity, transform: [{ translateY: cardY }] }]}>
+          <View style={styles.saveCardTop}>
+            <Image source={require('../../assets/onboarding-cafe.jpg')} style={styles.saveThumb} resizeMode="cover" />
+            <View style={styles.saveCardInfo}>
+              <Text allowFontScaling={false} style={styles.saveName} numberOfLines={1}>어니언 성수</Text>
+              <View style={styles.saveSourceRow}>
+                <Ionicons name="logo-instagram" size={8} color={colors.inkFaint} />
+                <Text allowFontScaling={false} style={styles.saveSource}>인스타 릴스</Text>
+              </View>
+            </View>
+          </View>
           <View style={styles.saveAddressRow}>
-            <Ionicons name="location" size={10} color={colors.inkFaint} />
-            <Text style={styles.saveExampleAddress} numberOfLines={1}>서울 성동구 아차산로9길 8</Text>
+            <Ionicons name="location" size={9} color={colors.accentIcon} />
+            <Text allowFontScaling={false} style={styles.saveExampleAddress} numberOfLines={1}>서울 성동구 아차산로9길 8</Text>
           </View>
+          <Animated.View style={[styles.saveBadge, { opacity: badgeOpacity, transform: [{ scale: badgeScale }] }]}>
+            <Ionicons name="sparkles" size={9} color={colors.accentDark} />
+            <Text allowFontScaling={false} style={styles.saveBadgeText}>이름·주소 자동으로 채움</Text>
+          </Animated.View>
+        </Animated.View>
+
+        <View style={styles.saveSpacer} />
+        <View style={styles.saveCta}>
+          <Ionicons name="pin" size={10} color={colors.onPrimary} />
+          <Text allowFontScaling={false} style={styles.saveCtaText}>{SAVE_LABELS.save}</Text>
         </View>
+        <View style={styles.homeBar} />
       </View>
-      {/* 10차 E1(구름이): 카드 아래 절반이 비어 보였다. 링크 → 찾은 값 → 확인의 흐름이
-          한눈에 이어지도록, AI가 채우는 값을 칩으로 늘어놓고 마지막에 `자동으로 채움`을 둔다.
-          새 기능을 약속하지 않고 지금 저장 카드가 채우는 값(이름·주소·메뉴)만 보여 준다. */}
-      <View style={styles.findBadgeRow}>
-        {/* 12차 E: 메뉴는 못 읽는 경우가 많아 "✓ 메뉴" 약속을 뺐다. 이름·주소만 약속한다. */}
-        <View style={styles.artChip}>
-          <Ionicons name="checkmark" size={12} color={colors.inkSoft} />
-          <Text style={styles.artChipText}>이름</Text>
-        </View>
-        <View style={styles.artChip}>
-          <Ionicons name="checkmark" size={12} color={colors.inkSoft} />
-          <Text style={styles.artChipText}>주소</Text>
-        </View>
-        {/* 13차 P1-4: `자동 확인`은 확인까지 해 준다는 약속으로 보였다(12차 실측 자동 완료 69.2%,
-            확인 필요 23.3%). 채워 주는 것만 약속하도록 `자동으로 채움`으로 낮췄다. */}
-        <View style={[styles.artChip, styles.artChipOn]}>
-          <Ionicons name="sparkles" size={13} color={colors.accentIcon} />
-          <Text style={[styles.artChipText, styles.artChipTextOn]}>자동으로 채움</Text>
-        </View>
-      </View>
-    </View>
+    </PhoneFrame>
   );
 }
 
-/** 3단계: 지도 위 핀 + 폴더 칩 + 동선·공유. */
-function MapArt() {
+/**
+ * 3단계: 실제 지도 배경 위에 번호 핀 셋, 아래 시트에 `성수 데이트` 폴더와
+ * 번호가 붙은 장소 목록(성수다락 / 난포 성수 / 어니언 성수), 동선·같이 가자 칩.
+ */
+function MapArt({ active, animated, tight }: ArtProps) {
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
+  const sheet = useDemoProgress(active, animated, 60, 440);
+  const pin1 = useDemoProgress(active, animated, 220, 420);
+  const pin2 = useDemoProgress(active, animated, 320, 420);
+  const pin3 = useDemoProgress(active, animated, 420, 420);
+  const sheetY = sheet.interpolate({ inputRange: [0, 1], outputRange: [28, 0] });
+  const sheetOpacity = sheet.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0, 1, 1] });
+
   return (
-    <View style={styles.mapArt} accessible={false} importantForAccessibility="no-hide-descendants">
-      <View style={styles.mapGrid}>
-        {/* 9차 D: 빈 사각형이 아니라 지도처럼 보이게 — 길(헤어라인) 위에 핀 셋. */}
-        <View style={[styles.mapRoad, styles.mapRoadH1]} />
-        <View style={[styles.mapRoad, styles.mapRoadH2]} />
-        <View style={[styles.mapRoad, styles.mapRoadV1]} />
-        <View style={[styles.mapRoad, styles.mapRoadV2]} />
-        <View style={styles.mapPinWrapA}>
-          <Ionicons name="location" size={20} color={colors.accentIcon} />
-        </View>
-        <View style={styles.mapPinWrapB}>
-          <Ionicons name="location" size={16} color={colors.inkFaint} />
-        </View>
-        <View style={styles.mapPinWrapC}>
-          <Ionicons name="location" size={16} color={colors.inkFaint} />
-        </View>
+    <PhoneFrame tight={tight}>
+      <View style={styles.mapArea}>
+        <Image source={require('../../assets/onboarding-map.png')} style={styles.mapBg} resizeMode="cover" />
+        <Animated.View
+          style={[
+            styles.mapPin,
+            styles.mapPin1,
+            {
+              opacity: pin1.interpolate({ inputRange: [0, 0.4, 1], outputRange: [0, 1, 1] }),
+              transform: [
+                { translateY: pin1.interpolate({ inputRange: [0, 1], outputRange: [-10, 0] }) },
+                { scale: pin1.interpolate({ inputRange: [0, 0.6, 1], outputRange: [0.5, 1.12, 1] }) },
+              ],
+            },
+          ]}
+        >
+          <View style={styles.mapPinHead}>
+            <Text allowFontScaling={false} style={styles.mapPinNo}>1</Text>
+          </View>
+          <View style={styles.mapPinTail} />
+        </Animated.View>
+        <Animated.View
+          style={[
+            styles.mapPin,
+            styles.mapPin2,
+            {
+              opacity: pin2.interpolate({ inputRange: [0, 0.4, 1], outputRange: [0, 1, 1] }),
+              transform: [
+                { translateY: pin2.interpolate({ inputRange: [0, 1], outputRange: [-10, 0] }) },
+                { scale: pin2.interpolate({ inputRange: [0, 0.6, 1], outputRange: [0.5, 1.12, 1] }) },
+              ],
+            },
+          ]}
+        >
+          <View style={styles.mapPinHead}>
+            <Text allowFontScaling={false} style={styles.mapPinNo}>2</Text>
+          </View>
+          <View style={styles.mapPinTail} />
+        </Animated.View>
+        <Animated.View
+          style={[
+            styles.mapPin,
+            styles.mapPin3,
+            {
+              opacity: pin3.interpolate({ inputRange: [0, 0.4, 1], outputRange: [0, 1, 1] }),
+              transform: [
+                { translateY: pin3.interpolate({ inputRange: [0, 1], outputRange: [-10, 0] }) },
+                { scale: pin3.interpolate({ inputRange: [0, 0.6, 1], outputRange: [0.5, 1.12, 1] }) },
+              ],
+            },
+          ]}
+        >
+          <View style={styles.mapPinHead}>
+            <Text allowFontScaling={false} style={styles.mapPinNo}>3</Text>
+          </View>
+          <View style={styles.mapPinTail} />
+        </Animated.View>
       </View>
-      <View style={styles.folderChips}>
-        <View style={[styles.artChip, styles.artChipOn]}>
-          <Ionicons name="folder" size={14} color={colors.accentIcon} />
-          <Text style={[styles.artChipText, styles.artChipTextOn]}>데이트</Text>
+
+      <Animated.View style={[styles.mapSheet, { opacity: sheetOpacity, transform: [{ translateY: sheetY }] }]}>
+        <View style={styles.sheetGrip} />
+        <View style={styles.folderHead}>
+          <View style={styles.folderIcon}>
+            <Ionicons name="folder" size={10} color={colors.accentIcon} />
+          </View>
+          <Text allowFontScaling={false} style={styles.folderName}>성수 데이트</Text>
+          <Text allowFontScaling={false} style={styles.folderCount}>3곳</Text>
+          <View style={styles.flexFill} />
+          <Ionicons name="ellipsis-horizontal" size={10} color={colors.inkFaint} />
         </View>
-        <View style={styles.artChip}>
-          <Ionicons name="git-branch-outline" size={14} color={colors.inkSoft} />
-          <Text style={styles.artChipText}>동선</Text>
+        <View style={styles.placeList}>
+          <View style={styles.placeRow}>
+            <View style={styles.placeNo}>
+              <Text allowFontScaling={false} style={styles.placeNoText}>1</Text>
+            </View>
+            <Text allowFontScaling={false} style={styles.placeName}>성수다락</Text>
+          </View>
+          <View style={styles.placeRow}>
+            <View style={styles.placeNo}>
+              <Text allowFontScaling={false} style={styles.placeNoText}>2</Text>
+            </View>
+            <Text allowFontScaling={false} style={styles.placeName}>난포 성수</Text>
+          </View>
+          <View style={styles.placeRow}>
+            <View style={styles.placeNo}>
+              <Text allowFontScaling={false} style={styles.placeNoText}>3</Text>
+            </View>
+            <Text allowFontScaling={false} style={styles.placeName}>어니언 성수</Text>
+          </View>
         </View>
-        <View style={styles.artChip}>
-          <Ionicons name="paper-plane-outline" size={14} color={colors.inkSoft} />
-          <Text style={styles.artChipText}>같이 가자</Text>
+        <View style={styles.mapChips}>
+          <View style={styles.mapChip}>
+            <Ionicons name="git-branch-outline" size={9} color={colors.inkSoft} />
+            <Text allowFontScaling={false} style={styles.mapChipText}>동선</Text>
+          </View>
+          <View style={styles.mapChip}>
+            <Ionicons name="paper-plane-outline" size={9} color={colors.inkSoft} />
+            <Text allowFontScaling={false} style={styles.mapChipText}>같이 가자</Text>
+          </View>
         </View>
-      </View>
-    </View>
+        <View style={styles.homeBar} />
+      </Animated.View>
+    </PhoneFrame>
   );
 }
 
-function StepArt({ kind }: { kind: GuideStepKey }) {
-  if (kind === 'share') return <ShareArt />;
-  if (kind === 'save') return <FindArt />;
-  return <MapArt />;
+function StepArt({ kind, active, animated, tight }: { kind: GuideStepKey } & ArtProps) {
+  if (kind === 'share') return <ShareArt active={active} animated={animated} tight={tight} />;
+  if (kind === 'save') return <SaveArt active={active} animated={animated} tight={tight} />;
+  return <MapArt active={active} animated={animated} tight={tight} />;
 }
 
 /**
  * 사용 방법 안내(첫 사용·설정 → 사용법).
  *
- * 2026-12-17 서우 님: "사용방법도 쏙핀처럼 바꾸고 싶음". 예전에는 세 단계 카드를 한 화면에
- * 세로로 우겨 넣어 글을 읽어야 했다. 이제 쏙핀 온보딩처럼 **가로로 한 장씩 넘기는 3단계**로
- * 두고, 아래에 점 인디케이터와 `다음` 버튼 하나만 둔다. 마지막 장에서 `복사한 링크로 담아보기`
+ * 2026-12-17 서우 님: "사용방법도 쏙핀처럼 바꾸고 싶음" → 가로로 한 장씩 넘기는 3단계.
+ * 2026-12-20 서우 님: "사용방법쪽 맘에안들어 쏙핀처럼만들어" → 회색 와이어프레임을 버리고,
+ * 쏙핀 사용 흐름 데모처럼 **아이폰 목업 안의 살아있는 화면**으로 바꿨다
+ * (1단계 실제 게시물 사진 + iOS 공유 시트, 2단계 장소 저장하기 카드, 3단계 지도 + 폴더 시트).
+ * 아래에는 점 인디케이터와 `다음` 버튼 하나만 둔다. 마지막 장에서 `복사한 링크로 담아보기`
  * 로 바로 이어지고, `나중에 할게요` 는 처음부터 끝까지 그 자리에 있다.
  *
- * 캐릭터는 쓰지 않고 카드·아이콘만 쓴다(스플래시 전용 규칙). 넘김은 스와이프와 `다음` 둘 다 된다.
+ * 캐릭터는 쓰지 않는다(스플래시 전용 규칙). 넘김은 스와이프와 `다음` 둘 다 된다.
  */
 export function OnboardingGuide({ visible, onClose, onTryLink, onExit }: OnboardingGuideProps) {
   const colors = useThemeColors();
@@ -260,43 +472,52 @@ export function OnboardingGuide({ visible, onClose, onTryLink, onExit }: Onboard
         style={styles.pager}
         contentContainerStyle={styles.pagerContent}
       >
-        {GUIDE_STEPS.map((step, stepIndex) => (
-          <View key={step.key} style={[styles.page, { width }]}>
-           {/* 9차 B: 기기 글씨를 최대로 키우면 시각 카드와 팁 줄이 아래 버튼 뒤로 잘려
-               끝까지 볼 수 없었다. 페이지 안을 세로 스크롤로 두어 큰 글씨에서도 다 읽힌다
-               (보통 글씨에서는 내용이 짧아 스크롤이 생기지 않는다). */}
-           <ScrollView
-             style={styles.pageScroll}
-             contentContainerStyle={styles.pageScrollContent}
-             showsVerticalScrollIndicator={false}
-           >
-            <View style={[styles.pageInner, tight ? styles.pageInnerTight : null]}>
-              <FadeView animated={animated} rise={8} replayKey={step.key}>
-                <Text style={styles.stepNo}>{stepIndex + 1} / {GUIDE_STEPS.length}</Text>
-                {/* 2026-12-17 AI 테스터(현식·지은): 제목이 `찾/아요`, 본문이 `져요.` 처럼 어절 중간에서
-                    끊겼다. iOS 한국어 줄바꿈은 hangul-word(어절 단위)로 두어 낱말을 쪼개지 않는다. */}
-                {/* 8차 B: 제목·설명 칸의 최소 높이를 세 단계 모두 같게 잡아, 제목이 한 줄인 2·3단계에서도
-                    1단계와 같은 자리에서 시작한다(단계를 넘길 때 제목이 위아래로 뛰지 않는다). */}
-                <View style={styles.titleSlot}>
-                  <Text accessibilityRole="header" lineBreakStrategyIOS="hangul-word" style={styles.title}>{step.title}</Text>
+        {GUIDE_STEPS.map((step, stepIndex) => {
+          const active = index === stepIndex;
+          return (
+            <View key={step.key} style={[styles.page, { width }]}>
+              {/* 9차 B: 기기 글씨를 최대로 키우면 시각 영역과 팁 줄이 아래 버튼 뒤로 잘려
+                  끝까지 볼 수 없었다. 페이지 안을 세로 스크롤로 두어 큰 글씨에서도 다 읽힌다
+                  (보통 글씨에서는 내용이 짧아 스크롤이 생기지 않는다). */}
+              <ScrollView
+                style={styles.pageScroll}
+                contentContainerStyle={styles.pageScrollContent}
+                showsVerticalScrollIndicator={false}
+              >
+                <View style={[styles.pageInner, tight ? styles.pageInnerTight : null]}>
+                  <FadeView animated={animated} rise={8} replayKey={`${step.key}-${active}`}>
+                    <Text style={styles.stepNo}>{stepIndex + 1} / {GUIDE_STEPS.length}</Text>
+                    {/* 2026-12-17 AI 테스터(현식·지은): 제목이 `찾/아요`, 본문이 `져요.` 처럼 어절 중간에서
+                        끊겼다. iOS 한국어 줄바꿈은 hangul-word(어절 단위)로 두어 낱말을 쪼개지 않는다. */}
+                    {/* 8차 B: 제목·설명 칸의 최소 높이를 세 단계 모두 같게 잡아, 제목이 한 줄인 2·3단계에서도
+                        1단계와 같은 자리에서 시작한다(단계를 넘길 때 제목이 위아래로 뛰지 않는다). */}
+                    <View style={styles.titleSlot}>
+                      <Text accessibilityRole="header" lineBreakStrategyIOS="hangul-word" style={styles.title}>{step.title}</Text>
+                    </View>
+                    <View style={styles.bodySlot}>
+                      <Text lineBreakStrategyIOS="hangul-word" style={styles.body}>{step.body}</Text>
+                    </View>
+                  </FadeView>
+                  <FadeView
+                    animated={animated}
+                    delay={60}
+                    rise={8}
+                    style={[styles.stage, tight ? styles.stageTight : null]}
+                    replayKey={`${step.key}-art-${active}`}
+                  >
+                    <StepArt kind={step.key} active={active} animated={animated} tight={tight} />
+                  </FadeView>
+                  {step.key === 'share' ? (
+                    <View style={styles.tip}>
+                      <Ionicons name="information-circle-outline" size={15} color={colors.inkFaint} />
+                      <Text style={styles.tipText}>{guideShareHint(Platform.OS)}</Text>
+                    </View>
+                  ) : <View style={styles.tipSlot} />}
                 </View>
-                <View style={styles.bodySlot}>
-                  <Text lineBreakStrategyIOS="hangul-word" style={styles.body}>{step.body}</Text>
-                </View>
-              </FadeView>
-              <FadeView animated={animated} delay={60} rise={8} style={[styles.artCard, tight ? styles.artCardTight : null]} replayKey={step.key}>
-                <StepArt kind={step.key} />
-              </FadeView>
-              {step.key === 'share' ? (
-                <View style={styles.tip}>
-                  <Ionicons name="information-circle-outline" size={15} color={colors.inkFaint} />
-                  <Text style={styles.tipText}>{guideShareHint(Platform.OS)}</Text>
-                </View>
-              ) : <View style={styles.tipSlot} />}
+              </ScrollView>
             </View>
-           </ScrollView>
-          </View>
-        ))}
+          );
+        })}
       </ScrollView>
 
       <View style={styles.dots} accessibilityLabel={`${index + 1} / ${GUIDE_STEPS.length} 단계`}>
@@ -338,18 +559,18 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   topCopy: { flex: 1, minWidth: 0, gap: 2 },
   kicker: { ...typography.micro, color: colors.inkFaint, fontWeight: '700', letterSpacing: 0.4 },
   brand: { ...typography.title, color: colors.ink },
-  intro: { ...typography.small, color: colors.inkSoft }, 
+  intro: { ...typography.small, color: colors.inkSoft },
   close: { minHeight: touchSize, minWidth: touchSize, alignItems: 'flex-end', justifyContent: 'center' },
   pager: { flex: 1 },
   pagerContent: { alignItems: 'stretch' },
-  // 8차 B: 페이지가 페이저 높이를 그대로 채우고, 제목·설명·시각 카드 그룹을
+  // 8차 B: 페이지가 페이저 높이를 그대로 채우고, 제목·설명·시각 영역 그룹을
   // 헤더와 하단(점 표시·버튼) 사이 공간의 세로 가운데에 둔다.
   page: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: spacing.screen, paddingVertical: spacing.md },
   // 9차 B: 큰 글씨에서 내용이 잘리지 않게 페이지 안을 세로로 스크롤한다.
   pageScroll: { flexGrow: 1, flexShrink: 1 },
   pageScrollContent: { flexGrow: 1, justifyContent: 'center' },
-  pageInner: { width: '100%', maxWidth: layout.contentMaxWidth, alignSelf: 'center', gap: spacing.lg },
-  pageInnerTight: { gap: spacing.md },
+  pageInner: { width: '100%', maxWidth: layout.contentMaxWidth, alignSelf: 'center', gap: spacing.md },
+  pageInnerTight: { gap: spacing.sm },
   stepNo: { ...typography.micro, color: colors.accentDark, fontWeight: '800', letterSpacing: 0.4 },
   // 세 단계 모두 같은 최소 높이 — 1단계 제목(두 줄)과 같은 자리에서 제목이 시작한다.
   // paddingTop(8)을 포함한 높이: 제목 두 줄 68 + 8 = 76, 설명 두 줄 44 + 8 = 52.
@@ -357,120 +578,174 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   title: { ...typography.display, color: colors.ink },
   bodySlot: { minHeight: 52, paddingTop: spacing.sm },
   body: { ...typography.body, color: colors.inkSoft, lineHeight: 22 },
-  // 8차 B: 시각 카드는 내부 여백을 키우고 높이를 세 단계 같게 두어 빈 느낌을 줄인다.
-  artCard: {
-    minHeight: 196,
-    justifyContent: 'center',
-    paddingVertical: spacing.xxl,
-    paddingHorizontal: spacing.lg,
-    borderRadius: radius.xl,
-    backgroundColor: colors.card,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.line,
+  // 2026-12-20: 회색 카드 대신 아이폰 목업이 설 자리. 세 단계 높이를 같게 둬 넘길 때 흔들리지 않는다.
+  stage: { height: 304, alignItems: 'center', justifyContent: 'center' },
+  stageTight: { height: 248 },
+
+  // ── 시연용 아이폰 목업 ──────────────────────────────────────────────
+  phoneBox: { width: 166, height: 300, alignItems: 'center', justifyContent: 'center' },
+  phoneBoxTight: { width: 133, height: 240 },
+  phoneScaler: { width: 166, height: 300 },
+  phoneScalerTight: { transform: [{ scale: 0.8 }] },
+  phoneFrame: {
+    flex: 1,
+    padding: 5,
+    borderRadius: 32,
+    backgroundColor: '#1B1E24',
+    borderWidth: 1,
+    borderColor: colors.lineStrong,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.16,
+    shadowRadius: 20,
+    elevation: 8,
   },
-  artCardTight: { minHeight: 152, paddingVertical: spacing.xl },
-  artRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.xs },
-  saveExampleName: { fontSize: 13, fontWeight: '600', color: colors.ink },
-  saveExampleAddress: { fontSize: 11, color: colors.inkSoft, flexShrink: 1 },
-  artChip: {
-    minHeight: 34,
-    flexDirection: 'row', alignItems: 'center', gap: 5,
-    paddingHorizontal: spacing.sm,
-    borderRadius: radius.pill,
-    backgroundColor: colors.surface,
+  phoneScreen: { flex: 1, borderRadius: 26, overflow: 'hidden', backgroundColor: colors.surface },
+  statusBar: {
+    height: 22, marginTop: 3, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    paddingHorizontal: 12,
   },
-  artChipOn: { backgroundColor: colors.accentSoft },
-  artChipText: { ...typography.micro, color: colors.inkSoft, fontWeight: '600' },
-  artChipTextOn: { color: colors.accentDark },
-  // 9차 D 1단계: 게시물 카드 조각 위로 공유 시트가 올라온 모양.
-  shareArt: { gap: spacing.sm },
-  postMock: {
-    borderRadius: radius.md,
-    backgroundColor: colors.surface,
-    padding: spacing.sm,
-    gap: spacing.sm,
+  statusTime: { width: 30, fontSize: 8.5, fontWeight: '700', color: colors.ink, letterSpacing: 0.1 },
+  statusIsland: {
+    position: 'absolute', left: '50%', top: 1, marginLeft: -19,
+    width: 38, height: 11, borderRadius: 6, backgroundColor: '#0B0D10',
   },
-  postMockHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  postMockAvatar: { width: 18, height: 18, borderRadius: 9, backgroundColor: colors.lineStrong },
-  postMockBars: { flex: 1, gap: 4 },
-  postMockPhoto: {
-    height: 44,
-    borderRadius: radius.sm,
-    backgroundColor: colors.surfaceMuted,
+  statusIcons: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+
+  // ── 1단계: 인스타 게시물 + 공유 시트 ────────────────────────────────
+  igHead: { minHeight: 24, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 9, paddingBottom: 4 },
+  igAvatar: {
+    width: 16, height: 16, borderRadius: 8, backgroundColor: colors.surfaceMuted,
     alignItems: 'center', justifyContent: 'center',
   },
-  mockBar: { height: 6, borderRadius: 3, backgroundColor: colors.lineStrong },
-  mockBarWide: { width: '62%' },
-  mockBarNarrow: { width: '38%' },
-  shareSheetMock: {
-    borderRadius: radius.md,
-    borderTopLeftRadius: radius.lg,
-    borderTopRightRadius: radius.lg,
-    backgroundColor: colors.card,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.line,
-    paddingTop: 6,
-    paddingBottom: spacing.sm,
-    paddingHorizontal: spacing.sm,
-    gap: spacing.xs,
-  },
-  sheetGrip: { alignSelf: 'center', width: 30, height: 4, borderRadius: 2, backgroundColor: colors.lineStrong },
-  shareSheetRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: spacing.sm },
-  shareSheetIcon: {
-    width: 34, height: 34, borderRadius: radius.sm,
-    alignItems: 'center', justifyContent: 'center',
+  igWho: { flex: 1, minWidth: 0 },
+  igUser: { fontSize: 8.5, fontWeight: '700', color: colors.ink, lineHeight: 10 },
+  igPlace: { fontSize: 7, color: colors.inkFaint, lineHeight: 9 },
+  igPhoto: { flex: 1, width: '100%', minHeight: 0, backgroundColor: colors.surfaceMuted },
+  shareSheet: {
+    marginTop: -8,
+    borderTopLeftRadius: 14,
+    borderTopRightRadius: 14,
     backgroundColor: colors.surface,
+    paddingTop: 5,
+    paddingHorizontal: 9,
+    paddingBottom: 6,
+    ...shadow.floatSoft,
   },
-  shareSheetIconOn: { backgroundColor: colors.accentSoft },
-  shareSheetLabels: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 2 },
-  shareSheetLabel: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', width: 56, textAlign: 'center' },
-  shareSheetLabelOn: { color: colors.accentDark, fontWeight: '700' },
-  // 9차 D 2단계: 링크 → 찾은 장소 카드.
-  findArt: { gap: spacing.sm },
+  sheetGrip: { alignSelf: 'center', width: 26, height: 3, borderRadius: 2, backgroundColor: colors.lineStrong, marginBottom: 5 },
+  sheetHead: { height: 18, flexDirection: 'row', alignItems: 'center', gap: 5, marginBottom: 5 },
+  sheetAppIcon: {
+    width: 16, height: 16, borderRadius: 5, backgroundColor: colors.accentSoft,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  sheetHeadTitle: { fontSize: 8.5, fontWeight: '700', color: colors.ink },
+  sheetClose: {
+    width: 16, height: 16, borderRadius: 8, backgroundColor: colors.card,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  shareIcons: { flexDirection: 'row', justifyContent: 'space-around', alignItems: 'flex-start', marginBottom: 5 },
+  shareIconItem: { width: 38, alignItems: 'center', gap: 2 },
+  shareIconBox: {
+    width: 27, height: 27, borderRadius: 8, backgroundColor: colors.card,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  shareIconBoxOn: { backgroundColor: colors.accentSoft, borderWidth: 1, borderColor: colors.accentIcon },
+  shareIconLabel: { fontSize: 6.5, fontWeight: '500', color: colors.inkFaint },
+  shareIconLabelOn: { color: colors.accentDark, fontWeight: '700' },
+  shareActionRow: {
+    height: 20, borderRadius: 7, backgroundColor: colors.card, flexDirection: 'row', alignItems: 'center',
+    justifyContent: 'space-between', paddingHorizontal: 7, marginBottom: 4,
+  },
+  shareActionText: { fontSize: 7.5, fontWeight: '500', color: colors.ink },
+  shareDone: {
+    minHeight: 22, borderRadius: 8, backgroundColor: colors.accentSoft, flexDirection: 'row', alignItems: 'center',
+    justifyContent: 'center', gap: 3, paddingHorizontal: 6, marginTop: 1,
+  },
+  shareDoneText: { fontSize: 7.5, fontWeight: '700', color: colors.accentDark },
+  homeBar: { alignSelf: 'center', width: 34, height: 3, borderRadius: 2, backgroundColor: colors.lineStrong, marginTop: 4 },
+  flexFill: { flex: 1 },
+
+  // ── 2단계: 장소 저장하기 카드 ────────────────────────────────────────
+  saveHead: {
+    height: 26, marginTop: 3, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    paddingHorizontal: 11,
+  },
+  saveHeadTitle: { fontSize: 9.5, fontWeight: '700', color: colors.ink },
+  saveHeadSpacer: { width: 12 },
+  saveBody: { flex: 1, paddingHorizontal: 11, paddingTop: 7, paddingBottom: 4, gap: 6 },
   findLink: {
-    flexDirection: 'row', alignItems: 'center', gap: 6,
-    paddingHorizontal: spacing.md, paddingVertical: 10,
-    borderRadius: radius.md, backgroundColor: colors.surface,
+    height: 21, borderRadius: 7, backgroundColor: colors.card, flexDirection: 'row', alignItems: 'center',
+    gap: 4, paddingHorizontal: 7,
   },
-  findLinkText: { ...typography.micro, color: colors.inkSoft, flex: 1 },
-  findCard: {
-    flexDirection: 'row', alignItems: 'center', gap: spacing.sm,
-    padding: spacing.sm, borderRadius: radius.md, backgroundColor: colors.surface,
-  },
-  saveArt: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  saveThumb: {
-    width: 42, height: 42, borderRadius: radius.sm,
-    alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceMuted,
-  },
-  saveCheck: {
-    position: 'absolute', right: -4, bottom: -4,
-    width: 18, height: 18, borderRadius: 9,
-    alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primary,
-  },
-  saveBars: { flex: 1, minWidth: 0, gap: 6 },
-  saveBar: { height: 7, borderRadius: 4, backgroundColor: colors.lineStrong },
-  saveBarWide: { width: '78%' },
-  saveBarNarrow: { width: '48%' },
+  findLinkText: { flex: 1, fontSize: 7.5, color: colors.inkSoft },
+  findCard: { borderRadius: 11, backgroundColor: colors.card, padding: 7, gap: 5 },
+  saveCardTop: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  saveThumb: { width: 44, height: 44, borderRadius: 8, backgroundColor: colors.surfaceMuted },
+  saveCardInfo: { flex: 1, minWidth: 0, gap: 3 },
+  saveName: { fontSize: 10.5, fontWeight: '700', color: colors.ink },
+  saveSourceRow: { flexDirection: 'row', alignItems: 'center', gap: 3 },
+  saveSource: { fontSize: 7, color: colors.inkFaint },
   saveAddressRow: { flexDirection: 'row', alignItems: 'center', gap: 3 },
-  saveBarAddress: { width: '42%' },
-  findBadgeRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.xs },
-  // 9차 D 3단계: 지도(길 헤어라인) 위 핀 + 폴더·동선·공유 칩.
-  mapArt: { gap: spacing.sm },
-  mapGrid: {
-    height: 96,
-    borderRadius: radius.md,
-    backgroundColor: colors.surface,
-    overflow: 'hidden',
+  saveExampleAddress: { flex: 1, fontSize: 7.5, color: colors.inkSoft },
+  saveBadge: {
+    alignSelf: 'flex-start', minHeight: 21, borderRadius: radius.pill, backgroundColor: colors.accentSoft,
+    flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 7,
   },
-  mapRoad: { position: 'absolute', backgroundColor: colors.line },
-  mapRoadH1: { left: 0, right: 0, top: 34, height: StyleSheet.hairlineWidth },
-  mapRoadH2: { left: 0, right: 0, top: 66, height: StyleSheet.hairlineWidth },
-  mapRoadV1: { top: 0, bottom: 0, left: 96, width: StyleSheet.hairlineWidth },
-  mapRoadV2: { top: 0, bottom: 0, left: 224, width: StyleSheet.hairlineWidth },
-  mapPinWrapA: { position: 'absolute', left: 132, top: 26 },
-  mapPinWrapB: { position: 'absolute', left: 62, top: 52 },
-  mapPinWrapC: { position: 'absolute', left: 252, top: 46 },
-  folderChips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
+  saveBadgeText: { fontSize: 7.5, fontWeight: '700', color: colors.accentDark },
+  saveSpacer: { flex: 1 },
+  saveCta: {
+    height: 24, borderRadius: radius.pill, backgroundColor: colors.primary, flexDirection: 'row', alignItems: 'center',
+    justifyContent: 'center', gap: 4,
+  },
+  saveCtaText: { fontSize: 8.5, fontWeight: '700', color: colors.onPrimary },
+
+  // ── 3단계: 지도 + 폴더 시트 ──────────────────────────────────────────
+  mapArea: { flex: 1, minHeight: 0, backgroundColor: colors.surfaceMuted, overflow: 'hidden' },
+  mapBg: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, width: '100%', height: '100%' },
+  mapPin: { position: 'absolute', width: 18, height: 24, alignItems: 'center' },
+  mapPin1: { left: '16%', top: 14 },
+  mapPin2: { left: '45%', top: 42 },
+  mapPin3: { left: '72%', top: 20 },
+  mapPinHead: {
+    width: 17, height: 17, borderRadius: 9, backgroundColor: colors.accentIcon, borderWidth: 1.5,
+    borderColor: colors.surface, alignItems: 'center', justifyContent: 'center', zIndex: 2,
+  },
+  mapPinNo: { fontSize: 7.5, fontWeight: '800', color: colors.onPeanut, lineHeight: 9 },
+  mapPinTail: {
+    position: 'absolute', bottom: 2, width: 6, height: 6, borderRadius: 1.5,
+    backgroundColor: colors.accentIcon, transform: [{ rotate: '45deg' }],
+  },
+  mapSheet: {
+    borderTopLeftRadius: 14,
+    borderTopRightRadius: 14,
+    backgroundColor: colors.surface,
+    paddingTop: 5,
+    paddingHorizontal: 9,
+    paddingBottom: 6,
+    ...shadow.floatSoft,
+  },
+  folderHead: { height: 20, flexDirection: 'row', alignItems: 'center', gap: 5, marginBottom: 5 },
+  folderIcon: {
+    width: 18, height: 18, borderRadius: 6, backgroundColor: colors.accentSoft,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  folderName: { fontSize: 9, fontWeight: '700', color: colors.ink },
+  folderCount: { fontSize: 7.5, fontWeight: '600', color: colors.inkFaint },
+  placeList: { gap: 3, marginBottom: 5 },
+  placeRow: { height: 17, flexDirection: 'row', alignItems: 'center', gap: 5 },
+  placeNo: {
+    width: 14, height: 14, borderRadius: 7, backgroundColor: colors.accentSoft,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  placeNoText: { fontSize: 7, fontWeight: '800', color: colors.accentDark },
+  placeName: { fontSize: 8.5, fontWeight: '600', color: colors.ink },
+  mapChips: { flexDirection: 'row', gap: 5 },
+  mapChip: {
+    minHeight: 21, borderRadius: radius.pill, backgroundColor: colors.card, flexDirection: 'row', alignItems: 'center',
+    gap: 3, paddingHorizontal: 8,
+  },
+  mapChipText: { fontSize: 7.5, fontWeight: '600', color: colors.inkSoft },
+
   tip: { flexDirection: 'row', alignItems: 'flex-start', gap: 6, paddingHorizontal: spacing.xs },
   // 1단계에만 있는 팁 한 줄의 자리를 2·3단계에도 빈 칸으로 잡아 세 단계의 그룹 높이를 맞춘다.
   tipSlot: { minHeight: 16 },

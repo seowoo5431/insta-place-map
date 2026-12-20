@@ -106,23 +106,40 @@ test('9차 A6: 검색 결과가 없으면 다음 길(동네 이름·위치 직�
 });
 
 // ── D4. 온보딩 시각 카드 채우기 ───────────────────────────────────────────
-test('9차 D4: 1단계는 공유 시트, 2단계는 링크→장소 카드, 3단계는 지도 핀+폴더를 그린다', () => {
+test('9차 D4 → 12-20 쏙핀식: 1단계 공유 시트, 2단계 장소 카드, 3단계 지도 핀+폴더를 아이폰 목업 안에 그린다', () => {
   const guide = read('components/OnboardingGuide.tsx');
-  // 1단계: 게시물 카드 조각 + 공유 시트(손잡이·아이콘 줄·라벨 줄), 땅콩만 강조.
-  assert.match(guide, /postMock/);
-  assert.match(guide, /shareSheetMock/);
+  // 2026-12-20 서우 님: "사용방법쪽 맘에안들어 쏙핀처럼만들어" — 회색 박스를 실제 아이폰 목업으로.
+  assert.match(guide, /PhoneFrame/);
+  assert.match(guide, /statusTime[^\n]*9:41/);
+  // 1단계: 실제 인스타 게시물 사진 + 공유 시트(손잡이·앱 아이콘 줄), 땅콩만 강조 + 완료 배지.
+  assert.match(guide, /igPhoto/);
+  assert.match(guide, /shareSheet/);
   assert.match(guide, /sheetGrip/);
-  assert.match(guide, /shareSheetIconOn/);
-  assert.match(guide, /shareSheetLabelOn[^\n]*땅콩/);
-  // 2단계: 링크 칸 → 찾은 장소 카드(썸네일·이름·주소 줄·자동 확인 배지).
+  assert.match(guide, /shareIconBoxOn/);
+  assert.match(guide, /shareIconLabelOn[^\n]*땅콩/);
+  assert.match(guide, /땅콩으로 공유했어요/);
+  // 모션: 단계가 보일 때 시트가 올라오고 땅콩·배지가 강조된다. 모션을 끄면 정지 상태.
+  assert.match(guide, /useMotionSettings/);
+  assert.match(guide, /if \(!animated\) \{\s*progress\.setValue\(1\);/);
+  assert.match(guide, /Animated\.timing\(progress,/);
+  // 2단계: 공유된 링크 → 찾은 장소 카드(사진 썸네일·이름·주소·자동으로 채움 배지) + `장소 저장하기` 머리말.
   assert.match(guide, /findLink/);
+  assert.match(guide, /saveHeadTitle\}>장소 저장하기</);
   assert.match(guide, /saveAddressRow/);
-  assert.match(guide, /findBadgeRow/);
-  // 3단계: 지도 길(헤어라인) + 핀 셋 + 폴더 칩.
-  assert.match(guide, /mapRoadH1/);
-  assert.match(guide, /mapRoadV2/);
-  assert.match(guide, /mapPinWrapA/);
-  assert.match(guide, /folderChips/);
+  assert.match(guide, /saveBadge/);
+  assert.match(guide, /이름·주소 자동으로 채움/);
+  // 3단계: 지도 배경 + 번호 핀 셋 + 폴더 이름 + 번호 장소 목록 + 동선·같이 가자 칩.
+  assert.match(guide, /mapBg/);
+  assert.match(guide, /mapPin1/);
+  assert.match(guide, /mapPin2/);
+  assert.match(guide, /mapPin3/);
+  assert.match(guide, /folderName\}>성수 데이트</);
+  assert.match(guide, /placeList/);
+  assert.match(guide, /성수다락/);
+  assert.match(guide, /난포 성수/);
+  assert.match(guide, /mapChips/);
+  assert.match(guide, /mapChipText\}>동선</);
+  assert.match(guide, /mapChipText\}>같이 가자</);
 });
 
 test('9차 D4: 시각 카드는 새 기능을 약속하는 글자를 넣지 않는다(그림만)', () => {

@@ -50,6 +50,7 @@ test('13차 P1-3: 경고 아래 기술 표현을 뺐고 확인 필요 설명문�
 
 test('13차 P1-4: 온보딩 칩은 확인이 아니라 채움만 약속한다', () => {
   const guide = read('components/OnboardingGuide.tsx');
-  assert.ok(guide.includes('>자동으로 채움<'));
+  // 12-20 쏙핀식 목업에서는 카드 배지가 `이름·주소 자동으로 채움` 한 줄이다.
+  assert.ok(guide.includes('이름·주소 자동으로 채움'));
   assert.equal(guide.includes('>자동 확인<'), false);
 });

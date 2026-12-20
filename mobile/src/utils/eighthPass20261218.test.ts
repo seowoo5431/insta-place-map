@@ -119,13 +119,14 @@ test('저장 확인 화면: 접힌 경고문은 inlineWarningsVisible 판정을 
 });
 
 // ── B. 온보딩 여백 재배치 ───────────────────────────────────────────────
-test('온보딩: 그룹을 세로 가운데에 두고 세 단계의 제목 시작 높이가 같다', () => {
+test('온보딩: 그룹을 세로 가운데에 두고 세 단계의 제목 시작 높이와 목업 높이가 같다', () => {
   const guide = readFileSync(path.join(SRC, 'components', 'OnboardingGuide.tsx'), 'utf8');
   assert.match(guide, /page: \{ flexGrow: 1, justifyContent: 'center', paddingHorizontal: spacing\.screen, paddingVertical: spacing\.md \}/);
   assert.match(guide, /titleSlot: \{ minHeight: 76, paddingTop: spacing\.sm \}/);
   assert.match(guide, /bodySlot: \{ minHeight: 52, paddingTop: spacing\.sm \}/);
-  assert.match(guide, /artCard: \{\s*minHeight: 196,\s*justifyContent: 'center',\s*paddingVertical: spacing\.xxl,/);
-  assert.match(guide, /artCardTight: \{ minHeight: 152, paddingVertical: spacing\.xl \}/);
+  // 2026-12-20: 회색 카드(artCard)를 아이폰 목업이 설 시각 영역으로 바꿨다. 높이는 세 단계 모두 같다.
+  assert.match(guide, /stage: \{ height: 304, alignItems: 'center', justifyContent: 'center' \}/);
+  assert.match(guide, /stageTight: \{ height: 248 \}/);
   assert.match(guide, /tipSlot: \{ minHeight: 16 \}/);
 });
 
