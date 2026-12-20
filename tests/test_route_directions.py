@@ -330,7 +330,7 @@ def test_large_path_is_simplified_but_keeps_endpoints(monkeypatch):
 # --------------------------------------------------------------------------- #
 # 캐시
 # --------------------------------------------------------------------------- #
-def test_cache_reuses_rounded_coords_and_expires(monkeypatch):
+def test_cache_reuses_exact_coords_and_expires(monkeypatch):
     monkeypatch.setenv("KAKAO_REST_API_KEY", "test-key")
     clock = [1000.0]
     monkeypatch.setattr(route_directions, "_CLOCK", lambda: clock[0])
@@ -340,20 +340,25 @@ def test_cache_reuses_rounded_coords_and_expires(monkeypatch):
     )
 
     first = route_directions.directions_for_stops("walk", STOPS_A_B)
-    # 소수점 4자리 반올림이 같은 좌표(≈2m 차이)는 캐시로 답한다.
+    again = route_directions.directions_for_stops("walk", STOPS_A_B)
+    assert again == first
+    assert len(calls) == 1
+    # 인접한 다른 목적지는 해당 지점까지 다시 조회한다.
     nearby = [STOPS_A_B[0], {"name": "도착", "lat": 36.33252, "lng": 127.43418}]
     second = route_directions.directions_for_stops("walk", nearby)
-    assert len(calls) == 1
-    assert first["legs"][0]["path"] == second["legs"][0]["path"]
+    assert len(calls) == 2
+    assert second["legs"][0]["path"][-1] == [nearby[1]["lat"], nearby[1]["lng"]]
+    assert route_directions.directions_for_stops("walk", STOPS_A_B) == first
+    assert len(calls) == 2
 
     # 다른 이동 수단은 캐시를 나누어 쓴다.
     route_directions.directions_for_stops("transit", STOPS_A_B)
-    assert len(calls) == 2
+    assert len(calls) == 3
 
     # 10분이 지나면 다시 부른다.
     clock[0] += route_directions.CACHE_TTL_SECONDS + 1
     route_directions.directions_for_stops("walk", STOPS_A_B)
-    assert len(calls) == 3
+    assert len(calls) == 4
 
 
 # --------------------------------------------------------------------------- #
