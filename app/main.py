@@ -1565,14 +1565,28 @@ def get_map_symbol(
     menu = venue_menus.public_menu(data)
     preview["menus"], preview["menu_source"] = menu if menu else ([], None)
     # 지도에서 바로 연 장소 카드도 사진과 **출처(작성자·사진 링크)**를 같이 보여 준다.
-    photo_path, provider_id = (None, None)
+    # 2026-12-20: 이름표 카드(접힌 카드)도 사진을 여러 장 보여 준다. 사진 목록(최대 6장)을
+    # 한 번만 받아 그중 첫 장을 예전 앱이 쓰는 `photo_path`로도 내려 준다(네이버는 서명 경로).
+    photo_path, provider_id, venue_photos = (None, None, None)
     if include_photo and not saved:
-        photo_path, provider_id = _venue_photo_lookup(data, ctx.owner_id)
+        # 주소가 빈 공개 장소에는 사진을 붙이지 않고 묻지도 않는다 — 이름 + 좌표만으로 네이버를
+        # 찾으면 엉뚱한 가게 사진이 붙을 수 있다(2026-12-20).
+        if str(data.get("address") or "").strip():
+            venue_photos = _venue_photos(data, ctx.owner_id)
+            if venue_photos and venue_photos.get("photos"):
+                first_url = venue_photos["photos"][0].get("url")
+                if venue_photos.get("source") == "naver_place":
+                    photo_path, provider_id = _naver_photo(data, ctx.owner_id)
+                    photo_path = photo_path or first_url
+                else:
+                    photo_path = first_url
     result = {
         "place": preview, "saved": place_view(saved) if saved else None,
         "photo_path": photo_path,
-        "attribution": _venue_photo_attribution(provider_id) if photo_path else None,
+        "attribution": _venue_photo_attribution(provider_id) if photo_path and provider_id else None,
     }
+    if include_photo and not saved:
+        result["venue_photos"] = venue_photos
     if include_menu:
         result["venue_menu"] = _live_venue_menu(data, ctx.owner_id)
     return result
@@ -2195,7 +2209,8 @@ def _photos_view(photos: dict[str, Any]) -> dict[str, Any] | None:
     **네이버 플레이스 사진만** 쓴다(2026-12-13 서우 님 결정). 사진이 없으면 `None` — 앱은
     사진 자리를 비운다(응답 스키마는 그대로).
     """
-    items = [item for item in photos.get("items") or [] if isinstance(item, dict) and item.get("url")]
+    # 이전 캐시나 제공처 변경으로 6장을 넘겨 주더라도 응답은 6장까지만 자른다(2026-12-20).
+    items = [item for item in photos.get("items") or [] if isinstance(item, dict) and item.get("url")][:6]
     if not items:
         return None
     cards: list[dict[str, Any]] = []
