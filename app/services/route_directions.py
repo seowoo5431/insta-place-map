@@ -11,8 +11,8 @@
 - API 키는 서버 환경변수 `KAKAO_REST_API_KEY` 하나만 쓴다(코드에 하드코딩하지 않는다).
   없으면 `DirectionsUnavailable`을 올리고 엔드포인트가 503으로 풀어 준다(화면은 직선 거리로 폴백).
 - 호출은 `app.http_retry.get_with_retry`로 보낸다(전송 오류·5xx만 짧게 재시도, 4xx는 다시 보내지 않음).
-- 무료 일일 쿼터를 아끼려고 `(mode, 소수점 4자리 좌표)` 기준 인메모리 TTL 캐시(기본 10분)를 둔다.
-  소수점 4자리 ≈ 11m라 같은 동네 구간은 거의 캐시로 답한다.
+- 무료 일일 쿼터를 아끼려고 `(mode, 원본 좌표)` 기준 인메모리 TTL 캐시(기본 10분)를 둔다.
+  경로 양 끝에 요청 좌표를 넣으므로 가까운 다른 지점과 캐시를 공유하지 않는다.
 - 한 구간이 실패해도 나머지 구간은 그대로 돌려준다(`status: "partial"`, `failed_legs`에 사유).
   모든 구간이 실패하면 `DirectionsFailed`를 올린다.
 - 응답의 경로 좌표는 카카오 원본 `[경도, 위도]`를 앱·기존 동선과 같은 `[[위도, 경도], …]`로 바꾼다.
@@ -121,10 +121,10 @@ def clear_cache() -> None:
 def _cache_key(mode: str, start: dict[str, Any], end: dict[str, Any]) -> tuple[str, float, float, float, float]:
     return (
         mode,
-        round(float(start["lat"]), 4),
-        round(float(start["lng"]), 4),
-        round(float(end["lat"]), 4),
-        round(float(end["lng"]), 4),
+        float(start["lat"]),
+        float(start["lng"]),
+        float(end["lat"]),
+        float(end["lng"]),
     )
 
 
