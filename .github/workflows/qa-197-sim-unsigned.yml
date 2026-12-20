@@ -1,0 +1,143 @@
+name: QA 197 unsigned iOS simulator build (free hosted runner)
+
+# PR #197 검토용 별도 QA 워크플로.
+# - 표준 GitHub-hosted macOS 러너(macos-26, arm64)만 사용. 대형 러너 아님.
+# - 캐시 없음, 아티팩트 업로드 없음.
+# - 비밀값 사용 없음. 코드 서명/EAS/TestFlight/제출 없음.
+# - 23b4257 소스를 고정 체크아웃해 무서명 시뮬레이터 빌드만 수행한다.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qa-197-sim-unsigned-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  simulator-build:
+    name: Unsigned iOS Simulator build of 23b4257
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      CI: '1'
+      EXPO_NO_TELEMETRY: '1'
+      PINMAP_UPDATES_DISABLED: 'true'
+      PINNED_SHA: '23b42576eee2011194bab3a0eea7db78b95936a8'
+    defaults:
+      run:
+        working-directory: mobile
+        shell: bash
+    steps:
+      - name: Check out pinned PR #197 head (read-only)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 23b42576eee2011194bab3a0eea7db78b95936a8
+          persist-credentials: false
+
+      - name: Verify pinned source
+        run: |
+          set -euo pipefail
+          actual="$(git rev-parse HEAD)"
+          echo "Checked out SHA: $actual"
+          test "$actual" = "$PINNED_SHA"
+          echo "QA workflow ref: ${GITHUB_REF} (${GITHUB_SHA})"
+
+      - name: Set up Node.js 22 (no cache)
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+
+      - name: Report toolchain
+        run: |
+          set -euo pipefail
+          if [ -d /Applications/Xcode_26.5.app/Contents/Developer ]; then
+            sudo xcode-select -s /Applications/Xcode_26.5.app
+          fi
+          xcodebuild -version
+          xcrun --sdk iphonesimulator --show-sdk-version
+          echo "node $(node --version)"
+          echo "npm $(npm --version)"
+          echo "pod $(pod --version)"
+
+      - name: Install mobile dependencies (npm ci)
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+
+      - name: Expo prebuild (iOS, no install)
+        run: |
+          set -euo pipefail
+          npx --no-install expo prebuild --platform ios --no-install
+          ls -la ios
+
+      - name: CocoaPods pod install
+        working-directory: mobile/ios
+        run: |
+          set -euo pipefail
+          pod install
+
+      - name: xcodebuild unsigned iOS Simulator build
+        run: |
+          set -euo pipefail
+          export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8
+          ws="$(find ios -maxdepth 1 -name '*.xcworkspace' -print -quit)"
+          test -n "$ws"
+          scheme="$(basename "$ws" .xcworkspace)"
+          echo "Workspace: $ws"
+          echo "Scheme: $scheme"
+          xcodebuild -workspace "$ws" -scheme "$scheme" -configuration Release -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/sim-build" CODE_SIGNING_ALLOWED=NO build \
+            > "$RUNNER_TEMP/sim-build.log" 2>&1 || {
+              grep -nEi 'error[: ]|failed|not found|missing|could not|unsupported' "$RUNNER_TEMP/sim-build.log" | tail -n 100 || true
+              tail -n 60 "$RUNNER_TEMP/sim-build.log"
+              exit 1
+            }
+          tail -n 5 "$RUNNER_TEMP/sim-build.log"
+          test ! -e "$RUNNER_TEMP/sim-build/Build/Products/Release-iphonesimulator/embedded.mobileprovision"
+          echo "UNSIGNED_SIM_BUILD_OK"
+
+      - name: Verify built .app contains share extension (.appex)
+        run: |
+          set -euo pipefail
+          APP="$(find "$RUNNER_TEMP/sim-build/Build/Products" -maxdepth 2 -name '*.app' -type d -print -quit)"
+          test -n "$APP"
+          echo "Built app: $APP"
+          echo "App CFBundleIdentifier: $(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Info.plist")"
+          echo "App CFBundleShortVersionString: $(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$APP/Info.plist")"
+          echo "App CFBundleVersion: $(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$APP/Info.plist")"
+          echo "--- $APP/PlugIns ---"
+          ls -la "$APP/PlugIns" || true
+          find "$APP" -name '*.appex' -type d | sort > "$RUNNER_TEMP/appex-list.txt"
+          echo "--- .appex bundles ---"
+          cat "$RUNNER_TEMP/appex-list.txt"
+          count=0
+          while IFS= read -r ext; do
+            [ -n "$ext" ] || continue
+            count=$((count + 1))
+            echo "=== $ext"
+            for key in CFBundleIdentifier CFBundleDisplayName CFBundleName CFBundleShortVersionString CFBundleVersion NSExtensionPointIdentifier; do
+              val="$(/usr/libexec/PlistBuddy -c "Print :$key" "$ext/Info.plist" 2>/dev/null || echo '(not set)')"
+              echo "$key = $val"
+            done
+            exe="$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$ext/Info.plist")"
+            test -f "$ext/$exe"
+            echo "Executable: $ext/$exe ($(stat -f%z "$ext/$exe") bytes)"
+            find "$ext" -maxdepth 2 | sed "s|$APP/||" | sort
+          done < "$RUNNER_TEMP/appex-list.txt"
+          if [ "$count" -eq 0 ]; then
+            echo "APPEX_RESULT: NONE (no .appex inside $APP)"
+            echo "### #197 unsigned simulator build: FAIL — no .appex in built .app" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          echo "APPEX_RESULT: PRESENT ($count bundle(s))"
+          {
+            echo "### #197 unsigned iOS Simulator build: SUCCESS"
+            echo "- Pinned SHA: \`${PINNED_SHA}\`"
+            echo "- Runner: \`macos-26\` (standard hosted)"
+            echo "- App: \`$(basename "$APP")\`"
+            echo "- .appex bundles: $count"
+            sed "s|$APP|·|" "$RUNNER_TEMP/appex-list.txt" | while IFS= read -r ext; do echo "  - \`$(basename "$ext")\`"; done
+          } >> "$GITHUB_STEP_SUMMARY"
