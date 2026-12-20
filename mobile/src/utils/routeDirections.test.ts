@@ -224,3 +224,26 @@ test('좌표 타입이 어긋난 응답 구간은 직선 추정으로 안전하�
   assert.equal(legs[0]?.source, 'estimate');
   assert.equal(legs[0]?.meters, estimates[0]?.meters);
 });
+
+test('한도 도달(limited) 응답은 모든 구간을 직선 추정으로 유지한다', () => {
+  const limited: RouteDirectionsResponse = {
+    mode: 'walk',
+    mode_label: '도보',
+    provider: 'kakao',
+    status: 'limited',
+    total: { distance_m: 0, duration_sec: 0, leg_count: 0 },
+    legs: [],
+    failed_legs: [
+      { from_index: 0, to_index: 1, reason: 'daily_budget_exceeded' },
+      { from_index: 1, to_index: 2, reason: 'daily_budget_exceeded' },
+    ],
+    warning: '오늘 실시간 길찾기 호출 한도에 닿아 지금은 직선 거리로 안내할게요.',
+  };
+  const legs = resolveDirectionLegs(stops, estimates, 'walk', limited);
+  assert.equal(legs.length, 2);
+  assert.ok(legs.every((leg) => leg.source === 'estimate' && leg.path.length === 0));
+  const totalMeters = (estimates[0]?.meters ?? 0) + (estimates[1]?.meters ?? 0);
+  assert.equal(routeDirectionsTotalLabel(legs, 'walk'), routeTotalLabel(totalMeters, 'walk'));
+  assert.match(routeDirectionsFootnote('limited', 'walk'), /호출 한도/);
+  assert.match(routeDirectionsFootnote('limited', 'walk'), /직선 거리 기준/);
+});

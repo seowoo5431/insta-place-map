@@ -139,7 +139,10 @@ export function RouteScreen({ api, title, places, onClose }: RouteScreenProps) {
         .then((response) => {
           if (!activeRequest) return;
           setDirectionPayload({ key: directionKey, response });
-          setDirectionsStatus(response.status === 'partial' ? 'partial' : 'ready');
+          // 서버 호출 한도(분당·일일 예산)에 닿으면 status 'limited' + legs [] — 직선 추정을 유지한다.
+          setDirectionsStatus(
+            response.status === 'partial' ? 'partial' : response.status === 'limited' ? 'limited' : 'ready',
+          );
         })
         .catch(() => {
           if (!activeRequest) return;

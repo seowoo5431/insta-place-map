@@ -1,14 +1,18 @@
-"""동선 실제 길찾기(카카오 도보·대중교통·차) — 파싱·캐시·오류 폴백·엔드포인트.
+"""동선 실제 길찾기(카카오 도보·대중교통·차) — 파싱·캐시·호출량 제한·오류 폴백·엔드포인트.
 
 외부 네트워크 없이 `route_directions.get_with_retry`를 대역으로 바꿔 끼워 검증한다.
 샘플 응답 모양은 2026-12-21 카카오 API 실응답(대전 한남로 ~ 대전역)을 줄인 것이다.
+실제 카카오 API를 재호출하는 테스트는 없다(재시도 횟수 테스트도 `httpx.get` 대역).
 """
 
 from __future__ import annotations
 
+from datetime import datetime
+
 import httpx
 import pytest
 
+from app import http_retry
 from app.services import route_directions
 
 STOPS_A_B = [
@@ -19,6 +23,9 @@ STOPS_A_B_C = [
     *STOPS_A_B,
     {"name": "셋째", "lat": 36.3258, "lng": 127.4392},
 ]
+STOP_D = {"name": "넷째", "lat": 36.3185, "lng": 127.4441}
+STOP_NEARBY = {"name": "가까운 도착", "lat": 36.33252, "lng": 127.43418}  # B에서 약 2m
+STOP_JITTER = {"name": "흔들린 도착", "lat": 36.332504, "lng": 127.434201}  # B에서 1m 안팎
 
 
 class FakeResponse:
@@ -34,10 +41,17 @@ class FakeResponse:
 
 
 def _fake_transport(monkeypatch: pytest.MonkeyPatch, handler):
-    """`get_with_retry` 대역. 호출 기록을 돌려준다."""
+    """`get_with_retry` 대역. 호출 기록을 돌려준다.
+
+    실제 전송 시도마다 불리는 `on_attempt`(호출량 한도) 콜백도 대신 불러 준다.
+    """
     calls: list[dict] = []
 
     def fake_get(url: str, **kwargs):
+        # 실제 get_with_retry처럼 전송 직전에 on_attempt(한도 카운트)를 먼저 부른다.
+        on_attempt = kwargs.get("on_attempt")
+        if callable(on_attempt):
+            on_attempt()
         calls.append({"url": url, **kwargs})
         result = handler(url, kwargs, len(calls))
         if isinstance(result, Exception):
@@ -53,8 +67,10 @@ def _fake_transport(monkeypatch: pytest.MonkeyPatch, handler):
 @pytest.fixture(autouse=True)
 def _clean_cache():
     route_directions.clear_cache()
+    route_directions.reset_rate_limits()
     yield
     route_directions.clear_cache()
+    route_directions.reset_rate_limits()
 
 
 WALK_PAYLOAD = {
@@ -330,7 +346,7 @@ def test_large_path_is_simplified_but_keeps_endpoints(monkeypatch):
 # --------------------------------------------------------------------------- #
 # 캐시
 # --------------------------------------------------------------------------- #
-def test_cache_reuses_exact_coords_and_expires(monkeypatch):
+def test_cache_reuses_rounded_coords_with_exact_endpoints_and_expires(monkeypatch):
     monkeypatch.setenv("KAKAO_REST_API_KEY", "test-key")
     clock = [1000.0]
     monkeypatch.setattr(route_directions, "_CLOCK", lambda: clock[0])
@@ -343,11 +359,25 @@ def test_cache_reuses_exact_coords_and_expires(monkeypatch):
     again = route_directions.directions_for_stops("walk", STOPS_A_B)
     assert again == first
     assert len(calls) == 1
-    # 인접한 다른 목적지는 해당 지점까지 다시 조회한다.
-    nearby = [STOPS_A_B[0], {"name": "도착", "lat": 36.33252, "lng": 127.43418}]
-    second = route_directions.directions_for_stops("walk", nearby)
+
+    # GPS 1m 안팎 흔들림(소수점 5자리 버킷 안)은 재조회하지 않는다.
+    # 대신 반환 path의 첫·끝점은 이번 요청의 원래 좌표로 맞춘다.
+    jittered = [STOPS_A_B[0], STOP_JITTER]
+    second = route_directions.directions_for_stops("walk", jittered)
+    assert len(calls) == 1
+    assert second["legs"][0]["path"][0] == [STOPS_A_B[0]["lat"], STOPS_A_B[0]["lng"]]
+    assert second["legs"][0]["path"][-1] == [STOP_JITTER["lat"], STOP_JITTER["lng"]]
+    assert second["legs"][0]["distance_m"] == first["legs"][0]["distance_m"]
+
+    # 2m 이상 떨어진 인접 목적지는 버킷이 달라 따로 조회한다.
+    # (A→B→A 재현: 직전에 고른 B의 경로 끝점이 새 목적지 B'의 경로에 남지 앉는다.)
+    nearby = [STOPS_A_B[0], STOP_NEARBY]
+    third = route_directions.directions_for_stops("walk", nearby)
     assert len(calls) == 2
-    assert second["legs"][0]["path"][-1] == [nearby[1]["lat"], nearby[1]["lng"]]
+    assert third["legs"][0]["path"][0] == [STOPS_A_B[0]["lat"], STOPS_A_B[0]["lng"]]
+    assert third["legs"][0]["path"][-1] == [STOP_NEARBY["lat"], STOP_NEARBY["lng"]]
+    assert third["legs"][0]["path"][-1] != first["legs"][0]["path"][-1]
+    # 원래 목적지(A→B)로 돌아오면 새로 부르지 않고 원래 경로를 그대로 돌려준다.
     assert route_directions.directions_for_stops("walk", STOPS_A_B) == first
     assert len(calls) == 2
 
@@ -359,6 +389,181 @@ def test_cache_reuses_exact_coords_and_expires(monkeypatch):
     clock[0] += route_directions.CACHE_TTL_SECONDS + 1
     route_directions.directions_for_stops("walk", STOPS_A_B)
     assert len(calls) == 4
+
+
+# --------------------------------------------------------------------------- #
+# 호출량 제한 — 캐시 적중은 세지 않고 실제 호출 시도(재시도 포함)만 센다
+# --------------------------------------------------------------------------- #
+def test_minute_limit_per_account_counts_only_cache_misses(monkeypatch):
+    monkeypatch.setenv("KAKAO_REST_API_KEY", "test-key")
+    monkeypatch.setattr(route_directions, "ROUTE_CALL_LIMIT_PER_MINUTE", 2)
+    calls = _fake_transport(monkeypatch, lambda url, kwargs, index: WALK_PAYLOAD)
+
+    # 계정 A: 새 구간 1회차 → 같은 구간 재요청은 캐시 적중이라 세지 않는다 → 새 구간 2회차
+    assert (
+        route_directions.directions_for_stops("walk", STOPS_A_B, owner_id="u-a", client_ip="1.1.1.1")["status"]
+        == "ok"
+    )
+    assert (
+        route_directions.directions_for_stops("walk", STOPS_A_B, owner_id="u-a", client_ip="2.2.2.2")["status"]
+        == "ok"
+    )
+    assert (
+        route_directions.directions_for_stops("walk", STOPS_A_B_C, owner_id="u-a", client_ip="3.3.3.3")["status"]
+        == "ok"
+    )
+    assert len(calls) == 2  # A→B 1회 + B→C 1회. 캐시 적중은 호출·카운트 0
+
+    # 계정 A는 3회째(다른 IP여도 계정 한도 2회 소진) → 보내지 않고 rate_limited
+    blocked = route_directions.directions_for_stops(
+        "walk", [STOPS_A_B_C[2], STOP_D], owner_id="u-a", client_ip="4.4.4.4"
+    )
+    assert blocked["status"] == "limited"
+    assert blocked["legs"] == []
+    assert blocked["failed_legs"] == [{"from_index": 0, "to_index": 1, "reason": "rate_limited"}]
+    assert blocked["total"] == {"distance_m": 0, "duration_sec": 0, "leg_count": 0}
+    assert "직선 거리" in blocked["warning"]
+    assert len(calls) == 2
+
+    # 다른 계정은 자기 분당 한도를 따로 쓴다.
+    other = route_directions.directions_for_stops(
+        "walk", [STOPS_A_B_C[2], STOP_D], owner_id="u-b", client_ip="5.5.5.5"
+    )
+    assert other["status"] == "ok"
+    assert len(calls) == 3
+
+
+def test_minute_limit_per_ip_spans_accounts(monkeypatch):
+    monkeypatch.setenv("KAKAO_REST_API_KEY", "test-key")
+    monkeypatch.setattr(route_directions, "ROUTE_CALL_LIMIT_PER_MINUTE", 2)
+    calls = _fake_transport(monkeypatch, lambda url, kwargs, index: WALK_PAYLOAD)
+
+    # 같은 IP에서 서로 다른 계정이 새 구간을 하나씩 부른다(합계 2회).
+    assert (
+        route_directions.directions_for_stops("walk", STOPS_A_B, owner_id="u-1", client_ip="9.9.9.9")["status"]
+        == "ok"
+    )
+    assert (
+        route_directions.directions_for_stops("walk", STOPS_A_B_C, owner_id="u-2", client_ip="9.9.9.9")["status"]
+        == "ok"
+    )
+    assert len(calls) == 2  # u-2의 A→B는 캐시 적중
+
+    # 새 계정(u-3)이라도 같은 IP라 세 번째 호출은 막힌다.
+    blocked = route_directions.directions_for_stops(
+        "walk", [STOPS_A_B_C[2], STOP_D], owner_id="u-3", client_ip="9.9.9.9"
+    )
+    assert blocked["status"] == "limited"
+    assert blocked["failed_legs"][0]["reason"] == "rate_limited"
+    assert len(calls) == 2
+
+
+def test_daily_budget_per_mode_and_kst_midnight_reset(monkeypatch):
+    monkeypatch.setenv("KAKAO_REST_API_KEY", "test-key")
+    monkeypatch.setattr(route_directions, "ROUTE_DAILY_BUDGET", {"walk": 2, "transit": 1, "car": 2})
+    wall = [datetime(2026, 12, 21, 23, 59, tzinfo=route_directions.KST)]
+    monkeypatch.setattr(route_directions, "_WALL_CLOCK", lambda: wall[0])
+    calls = _fake_transport(
+        monkeypatch,
+        lambda url, kwargs, index: TRANSIT_PAYLOAD if url == route_directions.TRANSIT_URL else WALK_PAYLOAD,
+    )
+
+    # 도보 예산 2회를 A→B, B→C로 소진한다.
+    assert (
+        route_directions.directions_for_stops("walk", STOPS_A_B, owner_id="u-1", client_ip="1.1.1.1")["status"]
+        == "ok"
+    )
+    assert (
+        route_directions.directions_for_stops("walk", STOPS_A_B_C, owner_id="u-1", client_ip="1.1.1.1")["status"]
+        == "ok"
+    )
+    assert len(calls) == 2
+
+    # 다른 계정·IP라도 수단별 전체 예산이 소진되면 보내지 않고 daily_budget_exceeded
+    blocked = route_directions.directions_for_stops(
+        "walk", [STOPS_A_B_C[2], STOP_D], owner_id="u-2", client_ip="2.2.2.2"
+    )
+    assert blocked["status"] == "limited"
+    assert blocked["legs"] == []
+    assert blocked["failed_legs"] == [{"from_index": 0, "to_index": 1, "reason": "daily_budget_exceeded"}]
+    assert "한도" in blocked["warning"]
+    assert len(calls) == 2
+
+    # 다른 수단(대중교통)은 예산이 따로다.
+    transit = route_directions.directions_for_stops("transit", STOPS_A_B, owner_id="u-2", client_ip="2.2.2.2")
+    assert transit["status"] == "ok"
+    assert len(calls) == 3
+
+    # KST 자정이 지나면 도보 예산이 새로 시작한다.
+    wall[0] = datetime(2026, 12, 22, 0, 0, tzinfo=route_directions.KST)
+    after_midnight = route_directions.directions_for_stops(
+        "walk", [STOPS_A_B_C[2], STOP_D], owner_id="u-2", client_ip="2.2.2.2"
+    )
+    assert after_midnight["status"] == "ok"
+    assert len(calls) == 4
+
+
+def test_partial_when_later_leg_hits_daily_budget(monkeypatch):
+    monkeypatch.setenv("KAKAO_REST_API_KEY", "test-key")
+    monkeypatch.setattr(route_directions, "ROUTE_DAILY_BUDGET", {"walk": 1, "transit": 1, "car": 1})
+    calls = _fake_transport(monkeypatch, lambda url, kwargs, index: WALK_PAYLOAD)
+
+    result = route_directions.directions_for_stops("walk", STOPS_A_B_C, owner_id="u-p", client_ip="3.3.3.3")
+    assert result["status"] == "partial"
+    assert len(result["legs"]) == 1
+    assert result["legs"][0]["from_index"] == 0
+    assert result["failed_legs"] == [{"from_index": 1, "to_index": 2, "reason": "daily_budget_exceeded"}]
+    assert "일부 구간" in result["warning"]
+    assert "한도" in result["warning"]
+    assert len(calls) == 1
+
+
+def test_retry_attempts_count_toward_call_limit(monkeypatch):
+    monkeypatch.setenv("KAKAO_REST_API_KEY", "test-key")
+    monkeypatch.setattr(route_directions, "ROUTE_CALL_LIMIT_PER_MINUTE", 2)
+    monkeypatch.setattr(route_directions, "ROUTE_DAILY_BUDGET", {"walk": 10, "transit": 10, "car": 10})
+    monkeypatch.setattr(http_retry, "RETRY_WAIT_MULTIPLIER", 0)
+    monkeypatch.setattr(http_retry, "RETRY_WAIT_MAX", 0)
+    monkeypatch.setattr(http_retry, "RETRY_WAIT_JITTER", 0)
+    monkeypatch.setattr(http_retry, "_SLEEP", lambda _seconds: None)
+    attempts: list[str] = []
+
+    def fake_httpx_get(url, **kwargs):
+        attempts.append(url)
+        if len(attempts) == 1:
+            return FakeResponse(503, {})
+        return FakeResponse(200, WALK_PAYLOAD)
+
+    # 실제 get_with_retry 경로(httpx.get 대역): 첫 시도 503 → 재시도 성공
+    monkeypatch.setattr(httpx, "get", fake_httpx_get)
+
+    first = route_directions.directions_for_stops("walk", STOPS_A_B, owner_id="u-r", client_ip="5.5.5.5")
+    assert first["status"] == "ok"
+    assert len(attempts) == 2  # 첫 시도 + 재시도 1회
+
+    # 재시도를 포함해 2회를 썼으므로 다음 구간은 보내지 않고 rate_limited.
+    # 이미 성공한 A→B(캐시 적중)는 살아 있어 partial로 돌아온다.
+    blocked = route_directions.directions_for_stops("walk", STOPS_A_B_C, owner_id="u-r", client_ip="5.5.5.5")
+    assert blocked["status"] == "partial"
+    assert len(blocked["legs"]) == 1
+    assert blocked["failed_legs"] == [{"from_index": 1, "to_index": 2, "reason": "rate_limited"}]
+    assert len(attempts) == 2
+
+    # 일일 예산도 같다: 재시도 포함 시도 2회가 예산 2회를 소진한다.
+    route_directions.clear_cache()
+    route_directions.reset_rate_limits()
+    monkeypatch.setattr(route_directions, "ROUTE_CALL_LIMIT_PER_MINUTE", 20)
+    monkeypatch.setattr(route_directions, "ROUTE_DAILY_BUDGET", {"walk": 2, "transit": 10, "car": 10})
+    attempts.clear()
+    second = route_directions.directions_for_stops("walk", STOPS_A_B, owner_id="u-r2", client_ip="6.6.6.6")
+    assert second["status"] == "ok"
+    assert len(attempts) == 2
+    budget_blocked = route_directions.directions_for_stops(
+        "walk", [STOPS_A_B_C[2], STOP_D], owner_id="u-r2", client_ip="6.6.6.6"
+    )
+    assert budget_blocked["status"] == "limited"
+    assert budget_blocked["failed_legs"][0]["reason"] == "daily_budget_exceeded"
+    assert len(attempts) == 2
 
 
 # --------------------------------------------------------------------------- #
@@ -485,3 +690,47 @@ def test_endpoint_rejects_invalid_request(client, payload):
     resp = client.post("/api/routes/directions", json=payload)
     assert resp.status_code == 422
     assert resp.json()["error"]["code"] == "invalid_request"
+
+
+def test_endpoint_returns_200_limited_when_minute_limit_reached(client, monkeypatch, login, bearer):
+    """분당 한도에 닿아도 429/5xx가 아니라 200 limited — 화면은 직선 거리 추정을 유지한다."""
+    monkeypatch.setenv("KAKAO_REST_API_KEY", "test-key")
+    monkeypatch.setattr(route_directions, "ROUTE_CALL_LIMIT_PER_MINUTE", 1)
+    calls = _fake_transport(monkeypatch, lambda url, kwargs, index: WALK_PAYLOAD)
+    headers = bearer(login("apple", "route-limit-user")["access_token"])
+
+    first = client.post("/api/routes/directions", json=_request_body("walk"), headers=headers)
+    assert first.status_code == 200, first.text
+    assert first.json()["status"] == "ok"
+
+    nearby = [STOPS_A_B[0], STOP_NEARBY]
+    limited = client.post("/api/routes/directions", json=_request_body("walk", nearby), headers=headers)
+    assert limited.status_code == 200, limited.text
+    body = limited.json()
+    assert body["status"] == "limited"
+    assert body["legs"] == []
+    assert body["failed_legs"] == [{"from_index": 0, "to_index": 1, "reason": "rate_limited"}]
+    assert body["total"] == {"distance_m": 0, "duration_sec": 0, "leg_count": 0}
+    assert "직선 거리" in body["warning"]
+    assert body["generated_at"]
+    assert len(calls) == 1
+
+
+def test_endpoint_returns_200_limited_when_daily_budget_exhausted(client, monkeypatch, login, bearer):
+    monkeypatch.setenv("KAKAO_REST_API_KEY", "test-key")
+    monkeypatch.setattr(route_directions, "ROUTE_DAILY_BUDGET", {"walk": 1, "transit": 1, "car": 1})
+    calls = _fake_transport(monkeypatch, lambda url, kwargs, index: WALK_PAYLOAD)
+    headers = bearer(login("apple", "route-budget-user")["access_token"])
+
+    first = client.post("/api/routes/directions", json=_request_body("walk"), headers=headers)
+    assert first.status_code == 200, first.text
+    assert first.json()["status"] == "ok"
+
+    nearby = [STOPS_A_B[0], STOP_NEARBY]
+    limited = client.post("/api/routes/directions", json=_request_body("walk", nearby), headers=headers)
+    assert limited.status_code == 200, limited.text
+    body = limited.json()
+    assert body["status"] == "limited"
+    assert body["failed_legs"][0]["reason"] == "daily_budget_exceeded"
+    assert "한도" in body["warning"]
+    assert len(calls) == 1

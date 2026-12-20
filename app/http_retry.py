@@ -8,6 +8,9 @@
   붙잡지 않도록 짧게 잡는다. 각 시도의 타임아웃은 호출부가 준 값을 그대로 쓴다.
 - 5xx가 끝까지 이어지면 **마지막 응답을 그대로 돌려준다**. 호출부의 기존 4xx/5xx 분기
   (`ProviderError("server")`, `reason: "http"`, `raise_for_status()` -> AuthError)를 바꾸지 않는다.
+- 호출부가 `on_attempt` 콜백을 주면 실제 전송 시도(첫 시도·재시도 포함)마다 전송 직전에 부른다.
+  동선 길찾기(`route_directions`)의 호출량 한도가 재시도 횟수까지 세는 데 쓴다.
+  콜백이 올린 예외는 재시도 대상이 아니므로 그대로 밖으로 나간다(다음 시도를 보내지 않는다).
 """
 
 from __future__ import annotations
@@ -38,11 +41,19 @@ def is_retryable_status(status_code: int) -> bool:
     return status_code >= RETRYABLE_STATUS_MIN
 
 
-def _request_with_retry(method: str, url: str, *, attempts: int | None = None, **kwargs: Any) -> Any:
+def _request_with_retry(
+    method: str,
+    url: str,
+    *,
+    attempts: int | None = None,
+    on_attempt: Callable[[], None] | None = None,
+    **kwargs: Any,
+) -> Any:
     """`httpx.get`/`httpx.post`에 같은 일시 오류 재시도를 붙이는 공통 구현.
 
     전송 오류가 재시도 후에도 남으면 그 예외를 그대로 올리고, 5xx만 남으면 마지막 응답을
     돌려준다. 그 밖의 예외·응답은 재시도 없이 즉시 전달한다(4xx 포함).
+    `on_attempt`를 주면 실제 전송 시도(첫 시도·재시도)마다 전송 직전에 부른다.
     """
     import httpx
     from tenacity import Retrying, retry_if_exception_type, stop_after_attempt, wait_exponential_jitter
@@ -51,6 +62,8 @@ def _request_with_retry(method: str, url: str, *, attempts: int | None = None, *
     sender = getattr(httpx, method.lower())
 
     def send() -> Any:
+        if on_attempt is not None:
+            on_attempt()
         response = sender(url, **kwargs)
         if is_retryable_status(response.status_code):
             raise TransientStatusError(response)
@@ -73,11 +86,23 @@ def _request_with_retry(method: str, url: str, *, attempts: int | None = None, *
         return exc.response
 
 
-def get_with_retry(url: str, *, attempts: int | None = None, **kwargs: Any) -> Any:
-    """`httpx.get`에 일시 오류 재시도를 붙인 버전."""
-    return _request_with_retry("GET", url, attempts=attempts, **kwargs)
+def get_with_retry(
+    url: str,
+    *,
+    attempts: int | None = None,
+    on_attempt: Callable[[], None] | None = None,
+    **kwargs: Any,
+) -> Any:
+    """`httpx.get`에 일시 오류 재시도를 붙인 버전. `on_attempt`는 실제 전송 시도마다 불린다."""
+    return _request_with_retry("GET", url, attempts=attempts, on_attempt=on_attempt, **kwargs)
 
 
-def post_with_retry(url: str, *, attempts: int | None = None, **kwargs: Any) -> Any:
+def post_with_retry(
+    url: str,
+    *,
+    attempts: int | None = None,
+    on_attempt: Callable[[], None] | None = None,
+    **kwargs: Any,
+) -> Any:
     """`httpx.post`에 일시 오류 재시도를 붙인 버전(소셜 로그인 토큰 교환 등)."""
-    return _request_with_retry("POST", url, attempts=attempts, **kwargs)
+    return _request_with_retry("POST", url, attempts=attempts, on_attempt=on_attempt, **kwargs)

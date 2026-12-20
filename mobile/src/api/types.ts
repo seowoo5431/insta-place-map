@@ -1119,7 +1119,7 @@ export interface RouteDirectionsResponse {
   mode: RouteDirectionsMode;
   mode_label: string;
   provider: string;
-  status: 'ok' | 'partial';
+  status: 'ok' | 'partial' | 'limited';
   legs: RouteDirectionsLeg[];
   total: { distance_m: number; duration_sec: number; leg_count: number };
   failed_legs?: RouteDirectionsFailedLeg[];

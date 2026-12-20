@@ -40,7 +40,7 @@ export interface ResolvedDirectionLeg {
   path: RouteDirectionPoint[];
 }
 
-export type RouteDirectionsStatus = 'idle' | 'loading' | 'ready' | 'partial' | 'error';
+export type RouteDirectionsStatus = 'idle' | 'loading' | 'ready' | 'partial' | 'limited' | 'error';
 
 /** 초 → 사람이 읽는 분(0초는 0분, 그 밖에는 최소 1분). */
 export function directionMinutes(seconds: number): number {
@@ -174,6 +174,8 @@ export function routeDirectionsFootnote(status: RouteDirectionsStatus, mode: Rou
       return `카카오 길찾기 기준 ${ROUTE_MODE_LABELS[mode]} 실제 경로예요`;
     case 'partial':
       return '일부 구간은 직선 거리 기준이에요 · 다시 불러오면 실제 경로로 바뀌어요';
+    case 'limited':
+      return '실시간 길찾기 호출 한도에 닿아 지금은 직선 거리 기준이에요';
     case 'error':
       return '직선 거리 기준이에요 · 길찾기로 실제 길을 확인하세요';
     default:

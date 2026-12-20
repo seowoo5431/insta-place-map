@@ -11,10 +11,17 @@
 - API 키는 서버 환경변수 `KAKAO_REST_API_KEY` 하나만 쓴다(코드에 하드코딩하지 않는다).
   없으면 `DirectionsUnavailable`을 올리고 엔드포인트가 503으로 풀어 준다(화면은 직선 거리로 폴백).
 - 호출은 `app.http_retry.get_with_retry`로 보낸다(전송 오류·5xx만 짧게 재시도, 4xx는 다시 보내지 않음).
-- 무료 일일 쿼터를 아끼려고 `(mode, 원본 좌표)` 기준 인메모리 TTL 캐시(기본 10분)를 둔다.
-  경로 양 끝에 요청 좌표를 넣으므로 가까운 다른 지점과 캐시를 공유하지 않는다.
+- 무료 일일 쿼터를 아끼려고 `(mode, 소수점 5자리 좌표)` 기준 인메모리 TTL 캐시(기본 10분)를 둔다.
+  소수점 5자리 ≈ 1.1m라 GPS가 1m 안팎 흔들려도 재조회하지 않고, 캐시로 답할 때도 `path` 첫·끝점은
+  요청의 원래 좌표로 다시 맞춘다. 2m 이상 떨어진 다른 지점은 버킷이 달라 따로 조회한다(직전 경로
+  끝점이 남지 않는다).
+- 카카오 호출량을 막으려고 계정(owner_id)·IP별 분당 한도(20회)와 수단별 전체 일일 예산
+  (도보 800·대중교통 800·자동차 5,000회, KST 자정 초기화)을 둔다. 캐시에 답한 구간은 세지 않고
+  캐시에 없는 구간의 실제 호출 시도(재시도 포함)만 센다. 한도에 닿은 구간은
+  `rate_limited`/`daily_budget_exceeded`로 실패 처리한다.
 - 한 구간이 실패해도 나머지 구간은 그대로 돌려준다(`status: "partial"`, `failed_legs`에 사유).
-  모든 구간이 실패하면 `DirectionsFailed`를 올린다.
+  모든 구간이 한도로 실패하면 `status: "limited"`, `legs: []`로 돌려줘 화면이 직선 거리 추정을
+  유지한다. 한도가 아닌 실패로 모든 구간이 실패하면 `DirectionsFailed`를 올린다.
 - 응답의 경로 좌표는 카카오 원본 `[경도, 위도]`를 앱·기존 동선과 같은 `[[위도, 경도], …]`로 바꾼다.
 """
 
@@ -26,6 +33,7 @@ import os
 import threading
 import time
 from collections.abc import Callable
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import httpx
@@ -44,6 +52,19 @@ TIMEOUT_SECONDS = 5.0
 CACHE_TTL_SECONDS = 10 * 60
 CACHE_MAX_ENTRIES = 512
 MAX_PATH_POINTS = 240
+CACHE_COORD_DECIMALS = 5  # 소수점 5자리 ≈ 1.1m — GPS 1m 안팎 흔들림은 같은 캐시로 답한다.
+
+# 카카오 호출량 제한(2026-12-21 판정 반영). 실제 호출 시도(재시도 포함)만 센다.
+# - 분당 한도: 계정(owner_id)별·IP별 각각 센다(보수적으로 20회).
+# - 일일 예산: 수단별 전체 합산. 무료 일일 쿼터(도보 1,000·대중교통 1,000·자동차 10,000)보다 보수적이다.
+# - 일일 예산은 KST 자정에 새로 시작한다.
+ROUTE_CALL_LIMIT_PER_MINUTE = 20
+ROUTE_RATE_WINDOW_SECONDS = 60.0
+ROUTE_DAILY_BUDGET: dict[str, int] = {"walk": 800, "transit": 800, "car": 5000}
+RATE_LIMITED_REASON = "rate_limited"
+DAILY_BUDGET_REASON = "daily_budget_exceeded"
+LIMIT_FAILURE_REASONS: frozenset[str] = frozenset({RATE_LIMITED_REASON, DAILY_BUDGET_REASON})
+KST = timezone(timedelta(hours=9))
 
 TRANSIT_TYPE_LABELS: dict[str, str] = {
     "BUS": "버스",
@@ -83,8 +104,14 @@ CAR_GUIDE_TYPES: dict[int, str] = {
 }
 
 _CLOCK: Callable[[], float] = time.monotonic
+_WALL_CLOCK: Callable[[], datetime] = lambda: datetime.now(KST)  # noqa: E731 — 테스트가 날짜를 바꿔 끼운다.
 _CACHE: dict[tuple[str, float, float, float, float], tuple[float, dict[str, Any]]] = {}
 _CACHE_LOCK = threading.Lock()
+# 분당 한도 버킷(계정·IP)별 실제 호출 시도 시각(monotonic)과 수단별 일일 사용량.
+_MINUTE_CALLS: dict[str, list[float]] = {}
+_DAILY_CALLS: dict[str, int] = {}
+_DAILY_DAY = ""
+_RATE_LOCK = threading.Lock()
 
 
 class DirectionsUnavailable(Exception):
@@ -107,6 +134,14 @@ class DirectionsRequestError(Exception):
         self.reason = reason
 
 
+class _CallBudgetExceeded(Exception):
+    """분당 한도·일일 예산에 닿아 이번 호출 시도를 보내지 않았다."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
 def kakao_rest_api_key() -> str:
     """서버 환경변수의 카카오 REST API 키. 비어 있으면 빈 문자열."""
     return os.environ.get("KAKAO_REST_API_KEY", "").strip()
@@ -118,14 +153,84 @@ def clear_cache() -> None:
         _CACHE.clear()
 
 
+def reset_rate_limits() -> None:
+    """테스트·수동 점검용 호출 한도 카운터(분당·일일) 비우기."""
+    global _DAILY_DAY
+    with _RATE_LOCK:
+        _MINUTE_CALLS.clear()
+        _DAILY_CALLS.clear()
+        _DAILY_DAY = ""
+
+
 def _cache_key(mode: str, start: dict[str, Any], end: dict[str, Any]) -> tuple[str, float, float, float, float]:
+    """캐시 구분 키 — 이동 수단과 출발·도착 좌표(소수점 5자리 ≈ 1.1m).
+
+    - GPS 1m 안팎의 미세한 흔들림은 같은 버킷이라 재조회하지 않는다.
+    - 2m 이상 떨어진 다른 지점은 버킷이 달라 따로 조회한다(직전 경로 끝점이 남지 않는다).
+    """
     return (
         mode,
-        float(start["lat"]),
-        float(start["lng"]),
-        float(end["lat"]),
-        float(end["lng"]),
+        round(float(start["lat"]), CACHE_COORD_DECIMALS),
+        round(float(start["lng"]), CACHE_COORD_DECIMALS),
+        round(float(end["lat"]), CACHE_COORD_DECIMALS),
+        round(float(end["lng"]), CACHE_COORD_DECIMALS),
     )
+
+
+def _anchor_endpoints(leg: dict[str, Any], start: dict[str, Any], end: dict[str, Any]) -> dict[str, Any]:
+    """캐시로 답한 경로의 첫·끝점을 이번 요청의 원래 좌표로 맞춘다(≈1m 보정)."""
+    path = leg.get("path")
+    if isinstance(path, list) and len(path) >= 2:
+        path[0] = [float(start["lat"]), float(start["lng"])]
+        path[-1] = [float(end["lat"]), float(end["lng"])]
+    return leg
+
+
+def _today_kst() -> str:
+    now = _WALL_CLOCK()
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=KST)
+    return now.astimezone(KST).date().isoformat()
+
+
+def _minute_bucket_keys(owner_id: str | None, client_ip: str | None) -> list[str]:
+    """분당 한도를 셀 버킷 — 계정이 있으면 계정별, 그리고 항상 IP별로 센다."""
+    keys: list[str] = []
+    if owner_id:
+        keys.append(f"owner:{owner_id}")
+    keys.append(f"ip:{client_ip or 'unknown'}")
+    return keys
+
+
+def _consume_call_budget(mode: str, *, owner_id: str | None, client_ip: str | None) -> None:
+    """카카오 실제 호출 시도 1회(재시도 포함)를 한도에 센다. 한도를 넘으면 `_CallBudgetExceeded`.
+
+    - 캐시로 답한 구간은 이 함수를 부르지 않는다.
+    - 일일 예산은 수단별 전체 합산이고 KST 자정이 지나면 새로 시작한다.
+    - 분당 한도는 계정(owner_id)별·IP별 슬라이딩 60초 창이다.
+    """
+    global _DAILY_DAY
+    now = _CLOCK()
+    today = _today_kst()
+    with _RATE_LOCK:
+        if _DAILY_DAY != today:
+            _DAILY_DAY = today
+            _DAILY_CALLS.clear()
+        daily_limit = int(ROUTE_DAILY_BUDGET.get(mode, 0))
+        if daily_limit > 0 and _DAILY_CALLS.get(mode, 0) >= daily_limit:
+            raise _CallBudgetExceeded(DAILY_BUDGET_REASON)
+        minute_limit = int(ROUTE_CALL_LIMIT_PER_MINUTE)
+        buckets = _minute_bucket_keys(owner_id, client_ip)
+        if minute_limit > 0:
+            for bucket in buckets:
+                events = [stamp for stamp in _MINUTE_CALLS.get(bucket, []) if now - stamp < ROUTE_RATE_WINDOW_SECONDS]
+                _MINUTE_CALLS[bucket] = events
+                if len(events) >= minute_limit:
+                    raise _CallBudgetExceeded(RATE_LIMITED_REASON)
+        _DAILY_CALLS[mode] = _DAILY_CALLS.get(mode, 0) + 1
+        if minute_limit > 0:
+            for bucket in buckets:
+                _MINUTE_CALLS.setdefault(bucket, []).append(now)
 
 
 def _cache_get(key: tuple[str, float, float, float, float]) -> dict[str, Any] | None:
@@ -247,15 +352,34 @@ def _join_paths(
     return _simplify_path(merged)
 
 
-def _call_json(url: str, params: dict[str, Any], key: str) -> dict[str, Any]:
-    """카카오 API 한 번 호출 → JSON 사전. 실패는 짧은 사유 코드로 바꾼다."""
+def _call_json(
+    url: str,
+    params: dict[str, Any],
+    key: str,
+    *,
+    mode: str,
+    owner_id: str | None,
+    client_ip: str | None,
+) -> dict[str, Any]:
+    """카카오 API 한 번 호출 → JSON 사전. 실패는 짧은 사유 코드로 바꾼다.
+
+    실제 전송 시도(첫 시도·재시도 포함)마다 `_consume_call_budget`으로 한도에 센다.
+    한도를 넘으면 요청을 보내지 않고 `rate_limited`/`daily_budget_exceeded`로 실패 처리한다.
+    """
+
+    def _count_attempt() -> None:
+        _consume_call_budget(mode, owner_id=owner_id, client_ip=client_ip)
+
     try:
         response = get_with_retry(
             url,
             params=params,
             headers={"Authorization": f"KakaoAK {key}"},
             timeout=TIMEOUT_SECONDS,
+            on_attempt=_count_attempt,
         )
+    except _CallBudgetExceeded as exc:
+        raise DirectionsRequestError(exc.reason) from exc
     except httpx.HTTPError as exc:
         raise DirectionsRequestError("network") from exc
     except Exception as exc:  # 대역·예상 밖 오류도 구간 실패로 격리한다(전체 500 방지).
@@ -456,15 +580,22 @@ def _parse_car(payload: dict[str, Any], start: dict[str, Any], end: dict[str, An
     }
 
 
-def _fetch_leg(mode: str, start: dict[str, Any], end: dict[str, Any]) -> dict[str, Any]:
-    """구간 하나를 카카오에 묻는다(캐시 히트면 호출하지 않는다)."""
+def _fetch_leg(
+    mode: str,
+    start: dict[str, Any],
+    end: dict[str, Any],
+    *,
+    owner_id: str | None = None,
+    client_ip: str | None = None,
+) -> dict[str, Any]:
+    """구간 하나를 카카오에 묻는다(캐시 히트면 호출하지 않고 한도에도 세지 않는다)."""
     key = kakao_rest_api_key()
     if not key:
         raise DirectionsUnavailable()
     cache_key = _cache_key(mode, start, end)
     cached = _cache_get(cache_key)
     if cached is not None:
-        return cached
+        return _anchor_endpoints(cached, start, end)
 
     start_lat, start_lng = float(start["lat"]), float(start["lng"])
     end_lat, end_lng = float(end["lat"]), float(end["lng"])
@@ -478,6 +609,9 @@ def _fetch_leg(mode: str, start: dict[str, Any], end: dict[str, Any]) -> dict[st
                 "end_y": f"{end_lat:.7f}",
             },
             key,
+            mode=mode,
+            owner_id=owner_id,
+            client_ip=client_ip,
         )
         leg = _parse_walk(payload, start, end)
     elif mode == "transit":
@@ -490,6 +624,9 @@ def _fetch_leg(mode: str, start: dict[str, Any], end: dict[str, Any]) -> dict[st
                 "end_y": f"{end_lat:.7f}",
             },
             key,
+            mode=mode,
+            owner_id=owner_id,
+            client_ip=client_ip,
         )
         leg = _parse_transit(payload, start, end)
     elif mode == "car":
@@ -501,6 +638,9 @@ def _fetch_leg(mode: str, start: dict[str, Any], end: dict[str, Any]) -> dict[st
                 "priority": "RECOMMEND",
             },
             key,
+            mode=mode,
+            owner_id=owner_id,
+            client_ip=client_ip,
         )
         leg = _parse_car(payload, start, end)
     else:
@@ -510,12 +650,40 @@ def _fetch_leg(mode: str, start: dict[str, Any], end: dict[str, Any]) -> dict[st
     return leg
 
 
-def directions_for_stops(mode: str, stops: list[dict[str, Any]]) -> dict[str, Any]:
+def _limit_warning(failed: list[dict[str, Any]]) -> str:
+    """모든 구간이 한도로 실패했을 때의 안내(화면은 직선 거리 추정을 유지한다)."""
+    reasons = {item.get("reason") for item in failed}
+    if DAILY_BUDGET_REASON in reasons:
+        return "오늘 실시간 길찾기 호출 한도에 닿아 지금은 직선 거리로 안내할게요."
+    return "실시간 길찾기 요청이 잠시 많아 지금은 직선 거리로 안내할게요. 잠시 뒤 다시 불러와 주세요."
+
+
+def _partial_warning(failed: list[dict[str, Any]]) -> str:
+    """일부 구간만 실패했을 때의 안내."""
+    reasons = {item.get("reason") for item in failed}
+    if reasons & LIMIT_FAILURE_REASONS:
+        if DAILY_BUDGET_REASON in reasons:
+            return "일부 구간은 오늘 실시간 길찾기 호출 한도에 닿아 직선 거리로 안내할게요."
+        return "일부 구간은 실시간 길찾기 요청이 잠시 많아 직선 거리로 안내할게요. 잠시 뒤 다시 불러와 주세요."
+    return "일부 구간은 실시간 길찾기를 불러오지 못했어요. 그 구간은 직선 거리로 안내할게요."
+
+
+def directions_for_stops(
+    mode: str,
+    stops: list[dict[str, Any]],
+    *,
+    owner_id: str | None = None,
+    client_ip: str | None = None,
+) -> dict[str, Any]:
     """`stops[i] → stops[i+1]` 구간별 실제 길찾기를 모아 하나의 응답으로 만든다.
 
     - `stops`는 `{name, lat, lng}` 2~6개(호출부에서 검증).
-    - 키가 없으면 `DirectionsUnavailable`, 모든 구간이 실패하면 `DirectionsFailed`.
+    - 키가 없으면 `DirectionsUnavailable`.
     - 일부만 실패하면 `status: "partial"` + `failed_legs`, 성공한 구간만 `legs`에 담는다.
+    - 한도(계정·IP별 분당, 수단별 일일 예산)에 닿은 구간은 `rate_limited`/`daily_budget_exceeded`로
+      실패 처리한다. 모든 구간이 한도로 실패하면 오류 대신 `status: "limited"`, `legs: []`를
+      돌려줘 화면이 직선 거리 추정을 유지할 수 있게 한다.
+    - 한도가 아닌 실패로 모든 구간이 실패하면 `DirectionsFailed`.
     """
     if mode not in MODE_LABELS:
         raise ValueError(f"알 수 없는 이동 수단: {mode}")
@@ -531,7 +699,7 @@ def directions_for_stops(mode: str, stops: list[dict[str, Any]]) -> dict[str, An
         start = stops[index]
         end = stops[index + 1]
         try:
-            leg = _fetch_leg(mode, start, end)
+            leg = _fetch_leg(mode, start, end, owner_id=owner_id, client_ip=client_ip)
         except DirectionsRequestError as exc:
             failed.append({"from_index": index, "to_index": index + 1, "reason": exc.reason})
             reasons.append(exc.reason)
@@ -539,6 +707,17 @@ def directions_for_stops(mode: str, stops: list[dict[str, Any]]) -> dict[str, An
         legs.append({**leg, "from_index": index, "to_index": index + 1})
 
     if not legs:
+        if failed and all(item["reason"] in LIMIT_FAILURE_REASONS for item in failed):
+            return {
+                "mode": mode,
+                "mode_label": MODE_LABELS[mode],
+                "provider": "kakao",
+                "status": "limited",
+                "legs": [],
+                "total": {"distance_m": 0, "duration_sec": 0, "leg_count": 0},
+                "failed_legs": failed,
+                "warning": _limit_warning(failed),
+            }
         raise DirectionsFailed(reasons)
 
     total_distance = sum(int(leg["distance_m"]) for leg in legs)
@@ -554,11 +733,7 @@ def directions_for_stops(mode: str, stops: list[dict[str, Any]]) -> dict[str, An
             "duration_sec": total_duration,
             "leg_count": len(legs),
         },
-        "warning": (
-            None
-            if not failed
-            else "일부 구간은 실시간 길찾기를 불러오지 못했어요. 그 구간은 직선 거리로 안내할게요."
-        ),
+        "warning": None if not failed else _partial_warning(failed),
     }
     if failed:
         result["failed_legs"] = failed
