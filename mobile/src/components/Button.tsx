@@ -72,7 +72,7 @@ export function Button({
 
 function paletteFor(variant: Variant, colors: ThemeColors): { bg: string; fg: string; border: string } {
   if (variant === 'honey') return { bg: colors.accentSoft, fg: colors.ink, border: colors.accentSoft };
-  if (variant === 'secondary') return { bg: colors.card, fg: colors.ink, border: colors.card };
+  if (variant === 'secondary') return { bg: colors.surfaceWarm, fg: colors.ink, border: colors.surfaceWarm };
   if (variant === 'ghost') return { bg: 'transparent', fg: colors.inkSoft, border: 'transparent' };
   if (variant === 'danger') return { bg: colors.dangerSoft, fg: colors.danger, border: colors.dangerSoft };
   return { bg: colors.primary, fg: colors.onPrimary, border: colors.primary };

@@ -11,7 +11,7 @@ import { useMotionSettings } from '../hooks/useMotionSettings';
  *   화면이 바뀌는 것과 동시에 아이콘이 '톡' 하고 반응해 눌렀다는 것을 손끝 다음으로 알린다.
  * - 뒤에 깔리는 알약(선택 표시)은 `motion.transition` 동안 부드럽게 나타났다 사라진다.
  *   모션을 꺼 두면 알약만 즉시 켜지고 아이콘은 움직이지 않는다.
- * - `style` 은 알약과 아이콘이 함께 쓰는 칸 크기다(예: 54×29 알약).
+ * - `style` 은 알약과 아이콘이 함께 쓰는 칸 크기다(예: 56×32 알약).
  */
 export interface TabIconBounceProps {
   active: boolean;
@@ -68,5 +68,5 @@ export function TabIconBounce({ active, children, pillColor, style }: TabIconBou
 
 const styles = StyleSheet.create({
   slot: { alignItems: 'center', justifyContent: 'center' },
-  pill: { borderRadius: 15 },
+  pill: { borderRadius: 16 },
 });

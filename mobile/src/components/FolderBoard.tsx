@@ -4,7 +4,7 @@ import { AppText as Text } from './AppText';
 import { Ionicons } from '@expo/vector-icons';
 
 import type { FolderColor, FolderRole, PlacePhoto } from '../api/types';
-import { folderColorValue, radius, spacing, typography } from '../theme';
+import { folderColorValue, radius, shadow, spacing, typography } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { collageAspect, collageLayout, folderCollagePhotos, splitBoardColumns } from '../utils/folderBoard';
@@ -172,13 +172,14 @@ function FolderBoardTile({ card, index, baseUrl, aspect, onPress, onShare }: {
 const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   board: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md },
   column: { flex: 1, minWidth: 0, gap: spacing.md },
-  // 쏙핀 'SSOK 목록' 카드: 흰 면 + 헤어라인 테두리 + 둥근 모서리.
+  // 쏙핀 'SSOK 목록' 카드: 흰 면 + 헤어라인 테두리 + 둥근 모서리(20px) + 아주 얕은 그늘(2026-12-20 시안).
   card: {
     borderRadius: radius.lg,
     backgroundColor: colors.surface,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.line,
     overflow: 'hidden',
+    ...shadow.card,
   },
   collage: { width: '100%', overflow: 'hidden' },
   fill: { width: '100%', height: '100%' },
@@ -192,33 +193,37 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   // 사진이 없을 때 폴더 색을 바탕색(낮 흰색·밤 차콜)으로 덮어 옅은 색감 블록으로 만든다.
   // 흰색을 고정하면 밤 보드에서 타일만 새하얗게 발광했다(A-5).
   placeholderWash: { ...StyleSheet.absoluteFill, backgroundColor: colors.bg, opacity: 0.78 },
-  placeholderEmoji: { fontSize: 34 },
+  placeholderEmoji: { fontSize: 36 },
   emojiBadge: {
-    position: 'absolute', top: 6, left: 6, width: 24, height: 24, borderRadius: 12,
+    position: 'absolute', top: 8, left: 8, width: 26, height: 26, borderRadius: 13,
     backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line,
     alignItems: 'center', justifyContent: 'center',
   },
-  emojiBadgeText: { fontSize: 13 },
-  meta: { paddingHorizontal: 10, paddingTop: 8, gap: 2 },
+  emojiBadgeText: { fontSize: 14 },
+  meta: { paddingHorizontal: 12, paddingTop: 10, gap: 3 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   dot: { width: 8, height: 8, borderRadius: 4 },
-  title: { ...typography.small, color: colors.ink, fontWeight: '700', flexShrink: 1 },
-  subtitle: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', paddingLeft: 14 },
-  footerRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingBottom: 9, paddingTop: 4 },
-  count: { ...typography.micro, color: colors.inkSoft, fontWeight: '600' },
+  title: { ...typography.small, color: colors.ink, fontWeight: '700', letterSpacing: -0.3, fontSize: 14.5, lineHeight: 20, flexShrink: 1 },
+  subtitle: { ...typography.micro, color: colors.inkFaint, fontWeight: '500', fontSize: 11.5, lineHeight: 15 },
+  footerRow: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingBottom: 11, paddingTop: 7 },
+  count: { ...typography.micro, color: colors.inkSoft, fontWeight: '700', fontSize: 11.5, lineHeight: 15 },
   badge: {
     ...typography.micro, color: colors.accentDark, backgroundColor: colors.accentSoft,
-    paddingHorizontal: 6, paddingVertical: 1, borderRadius: radius.sm, overflow: 'hidden', fontWeight: '700',
+    paddingHorizontal: 6, paddingVertical: 3, borderRadius: radius.pill, overflow: 'hidden',
+    fontWeight: '700', fontSize: 10.5, lineHeight: 12,
   },
+  // 2026-12-20 시안: `공유` 칩은 흰 바탕 + 헤어라인 알약(함께 칩과 구분).
   shareChip: {
     marginLeft: 'auto',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 3,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    paddingHorizontal: 7,
+    paddingVertical: 4,
     borderRadius: radius.pill,
-    backgroundColor: colors.accentSoft,
+    backgroundColor: colors.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.line,
   },
-  shareText: { ...typography.micro, color: colors.accentDark, fontWeight: '700' },
+  shareText: { ...typography.micro, color: colors.accentDark, fontWeight: '700', fontSize: 10.5, lineHeight: 12 },
 });

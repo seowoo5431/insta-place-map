@@ -4,6 +4,7 @@ import {
   Animated,
   Easing,
   StyleSheet,
+  View,
   type Insets,
   type StyleProp,
   type TextStyle,
@@ -48,6 +49,11 @@ export interface StatePillProps {
   faceStyle?: StyleProp<ViewStyle>;
   /** 글자 추가 스타일. */
   textStyle?: StyleProp<TextStyle>;
+  /**
+   * 글자 앞에 붙는 작은 색 점(8px) — 2026-12-20 시안의 카테고리 칩(● 맛집 · ● 카페).
+   * 없으면 점을 그리지 않는다(기존 칩 모양 그대로).
+   */
+  dotColor?: string | null;
   disabled?: boolean;
   /** 저장·전송 중: 글자 대신 작은 스피너를 보여 준다(버튼 폭은 그대로). */
   busy?: boolean;
@@ -68,6 +74,7 @@ export function StatePill({
   style,
   faceStyle,
   textStyle,
+  dotColor = null,
   disabled = false,
   busy = false,
   accessibilityLabel,
@@ -143,14 +150,17 @@ export function StatePill({
           {busy ? (
             <ActivityIndicator size="small" color={on ? palette.onText : palette.offText} />
           ) : (
-            <AnimatedText
-              kind="tight"
-              maxFontSizeMultiplier={maxFontSizeMultiplierFor('tight')}
-              numberOfLines={1}
-              style={[styles.text, { color }, on ? styles.textOn : null, textStyle]}
-            >
-              {label}
-            </AnimatedText>
+            <>
+              {dotColor ? <View style={[styles.dot, { backgroundColor: dotColor }]} /> : null}
+              <AnimatedText
+                kind="tight"
+                maxFontSizeMultiplier={maxFontSizeMultiplierFor('tight')}
+                numberOfLines={1}
+                style={[styles.text, { color }, on ? styles.textOn : null, textStyle]}
+              >
+                {label}
+              </AnimatedText>
+            </>
           )}
         </Animated.View>
       </Animated.View>
@@ -204,9 +214,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     borderRadius: radius.pill,
     borderWidth: StyleSheet.hairlineWidth,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 6,
   },
+  dot: { width: 8, height: 8, borderRadius: 4 },
   text: { fontSize: 13, fontWeight: '600' },
   textOn: { fontWeight: '700' },
   disabled: { opacity: 0.45 },

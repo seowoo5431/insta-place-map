@@ -138,7 +138,8 @@ test('저장 시트에 사진(선택) 칸이 있고, 저장하면 장소에 사�
 
 test('검색창은 지도가 비치지 않는 단색 카드다', () => {
   const home = read('screens/HomeScreen.tsx');
-  assert.match(home, /<GlassSurface cornerRadius=\{radius\.md\} variant="solid"/);
+  // 2026-12-20 시안: 둥근 알약(반지름 999)이되 뒤가 비치지 않는 단색 카드 그대로다.
+  assert.match(home, /<GlassSurface cornerRadius=\{radius\.pill\} variant="solid"/);
   const glass = read('components/GlassSurface.tsx');
   assert.match(glass, /variant\?: 'glass' \| 'solid'/);
   assert.match(glass, /backgroundColor: colors\.surface/);

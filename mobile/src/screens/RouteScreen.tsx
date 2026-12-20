@@ -15,7 +15,7 @@ import { useAndroidBack } from '../hooks/useAndroidBack';
 import { useThemeColors } from '../hooks/useTheme';
 import { hapticLight } from '../services/haptics';
 import { openWithRouteProvider, rememberRouteProvider, type RouteProvider } from '../services/routePreference';
-import { radius, shadow, spacing, touchSize, typography } from '../theme';
+import { radius, shadow, spacing, typography } from '../theme';
 import type { ThemeColors } from '../theme/dark';
 import { openRouteLink, routeLegLinks, routeLinksFor } from '../utils/mapLinks';
 import { addableCandidates, routeEditReducer, routeEditState } from '../utils/routeEdit';
@@ -186,16 +186,17 @@ export function RouteScreen({ api, title, places, onClose }: RouteScreenProps) {
         autoFitKey={`route:${edit.stops.length}`}
       />
 
-      {/* 지도 위 머리: 뒤로 · 제목 · 곳 수 */}
+      {/* 지도 위 머리: 뒤로·제목을 한 알약에 묶고, 곳 수는 따로 오른쪽에 (2026-12-20 시안) */}
       <View style={[styles.header, { top: insets.top + spacing.sm }]}>
-        <PressableScale accessibilityRole="button" accessibilityLabel="동선 닫기" onPress={onClose} hitSlop={6} style={styles.roundButton}>
-          <Ionicons name="arrow-back" size={20} color={colors.ink} />
-        </PressableScale>
-        <View style={styles.headerText}>
-          <Text style={styles.headerTitle}>동선</Text>
-          <Text style={styles.headerSub} numberOfLines={1}>{title}</Text>
+        <View style={styles.headerPill}>
+          <PressableScale accessibilityRole="button" accessibilityLabel="동선 닫기" onPress={onClose} hitSlop={6} style={styles.roundButton}>
+            <Ionicons name="chevron-back" size={21} color={colors.ink} />
+          </PressableScale>
+          <View style={styles.headerText}>
+            <Text style={styles.headerTitle}>동선</Text>
+            <Text style={styles.headerSub} numberOfLines={1}>{title}</Text>
+          </View>
         </View>
-        <View style={styles.headerSpacer} />
         <Text kind="tight" style={styles.headerCount}>{edit.stops.length}곳</Text>
       </View>
 
@@ -223,6 +224,7 @@ export function RouteScreen({ api, title, places, onClose }: RouteScreenProps) {
             <SegmentedControl
               options={MODE_OPTIONS}
               value={mode}
+              compact
               onChange={(next) => {
                 hapticLight('select');
                 setMode(next);
@@ -339,41 +341,44 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     alignItems: 'center',
     gap: spacing.sm,
   },
-  roundButton: {
-    width: touchSize,
-    height: touchSize,
-    borderRadius: touchSize / 2,
+  // 2026-12-20 시안: 뒤로 버튼과 제목·부제가 한 흰 알약 안에 들어가고, 오른쪽에 곳 수 알약이 따로 뜼다.
+  headerPill: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.surface,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.line,
-    ...shadow.card,
-  },
-  headerText: {
-    flexShrink: 1,
-    maxWidth: '72%',
-    paddingHorizontal: spacing.md,
-    paddingVertical: 7,
+    gap: 9,
+    paddingLeft: 5,
+    paddingRight: spacing.lg,
+    paddingVertical: 5,
     borderRadius: radius.pill,
     backgroundColor: colors.surface,
-    ...shadow.card,
+    ...shadow.bar,
   },
-  /** 제목 알약은 글자 폭만큼만 · 남는 자리는 비우고 곳 수를 오른쪽 끝으로 보낸다. */
-  headerSpacer: { flex: 1 },
-  headerTitle: { ...typography.subtitle, fontWeight: '700', color: colors.ink },
-  headerSub: { ...typography.micro, fontWeight: '400', color: colors.inkFaint },
+  roundButton: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surfaceMuted,
+  },
+  headerText: { flex: 1, minWidth: 0 },
+  headerTitle: { ...typography.subtitle, fontWeight: '700', color: colors.ink, lineHeight: 20 },
+  headerSub: { ...typography.micro, fontWeight: '500', color: colors.inkFaint, fontSize: 12, lineHeight: 15 },
   headerCount: {
+    height: 34,
     fontSize: 13,
     fontWeight: '700',
     lineHeight: 18,
+    letterSpacing: -0.2,
     color: colors.ink,
     backgroundColor: colors.surface,
     borderRadius: radius.pill,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    paddingHorizontal: 13,
+    paddingVertical: 8,
     overflow: 'hidden',
-    ...shadow.card,
+    ...shadow.bar,
   },
   sheet: {
     position: 'absolute',
@@ -383,13 +388,13 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.surface,
     borderTopLeftRadius: radius.xl,
     borderTopRightRadius: radius.xl,
-    paddingHorizontal: spacing.screen,
+    paddingHorizontal: spacing.lg,
     paddingTop: spacing.sm,
     ...shadow.floating,
   },
   grip: {
     alignSelf: 'center',
-    width: 36,
+    width: 38,
     height: 4,
     borderRadius: 2,
     backgroundColor: colors.lineStrong,
@@ -397,9 +402,9 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   sheetHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   sheetTitleBox: { flex: 1, gap: 2 },
-  sheetTitle: { ...typography.heading, fontWeight: '700', color: colors.ink },
-  sheetSub: { ...typography.micro, fontWeight: '400', color: colors.inkFaint },
-  modeToggle: { width: 108 },
+  sheetTitle: { ...typography.heading, fontSize: 20, lineHeight: 25, letterSpacing: -0.5, fontWeight: '700', color: colors.ink },
+  sheetSub: { ...typography.micro, fontWeight: '500', color: colors.inkFaint, fontSize: 12, lineHeight: 16 },
+  modeToggle: { width: 112 },
   notice: { ...typography.small, color: colors.accentDark, paddingTop: spacing.xs },
   list: { marginTop: spacing.sm, flexShrink: 1 },
   listContent: { paddingBottom: spacing.sm },
@@ -407,21 +412,22 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   emptyBox: { paddingVertical: spacing.lg, gap: 4 },
   emptyTitle: { ...typography.subtitle, color: colors.ink },
   emptyBody: { ...typography.small, color: colors.inkSoft },
-  footer: { flexDirection: 'row', gap: spacing.sm, paddingTop: spacing.sm, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
+  footer: { flexDirection: 'row', gap: 10, paddingTop: spacing.sm, paddingBottom: spacing.sm },
   /** 두 버튼이 50:50 으로 꽉 차게 — 폭은 바깥 Pressable(containerStyle)이 정한다. */
   footerSlot: { flex: 1 },
+  // 2026-12-20 시안: 50px 알약 버튼 — 왼쪽 검정 `+ 가게 추가`, 오른쪽 회색 `최적 순서`.
   footerButton: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    minHeight: touchSize,
-    borderRadius: radius.md,
+    minHeight: 50,
+    borderRadius: radius.pill,
   },
   footerPrimary: { backgroundColor: colors.primary },
-  footerPrimaryText: { ...typography.body, fontWeight: '600', color: colors.onPrimary },
-  footerSecondary: { backgroundColor: colors.card },
-  footerSecondaryText: { ...typography.body, fontWeight: '600', color: colors.ink },
+  footerPrimaryText: { ...typography.body, fontSize: 15, fontWeight: '700', letterSpacing: -0.2, color: colors.onPrimary },
+  footerSecondary: { backgroundColor: colors.surfaceWarm },
+  footerSecondaryText: { ...typography.body, fontSize: 15, fontWeight: '700', letterSpacing: -0.2, color: colors.ink },
   footerOff: { opacity: 0.45 },
 });

@@ -92,11 +92,11 @@ test('하단 버튼: 가게 추가·최적 순서가 50:50 으로 꽉 찬다', (
   assert.match(screen, /footerSlot: \{ flex: 1 \}/);
 });
 
-test('상단 머리: 제목 알약은 글자 폭만큼, 곳 수는 오른쪽에 크게', () => {
+test('상단 머리: 뒤로·제목을 한 알약에 묶고, 곳 수는 오른쪽에 크게', () => {
   const screen = read('screens/RouteScreen.tsx');
-  assert.match(screen, /headerText: \{\s*flexShrink: 1,\s*maxWidth: '72%'/, '제목 알약이 화면을 가로로 다 먹으면 곳 수가 밀려 작아 보인다');
-  assert.match(screen, /headerSpacer: \{ flex: 1 \}/);
-  assert.match(screen, /headerCount: \{\s*fontSize: 13,/, '곳 수 글자가 11px 로 작았다');
+  assert.match(screen, /headerPill: \{\s*flex: 1,/, '제목 알약이 남은 폭을 차지해 곳 수를 오른쪽 끝으로 보낸다');
+  assert.match(screen, /headerText: \{ flex: 1, minWidth: 0 \}/, '제목·부제가 알약 안에서 남은 폭을 쓴다');
+  assert.match(screen, /headerCount: \{\s*height: 34,\s*fontSize: 13,/, '곳 수 글자가 11px 로 작았다');
 });
 
 test('하단 시트는 화면 높이의 0.56(최대 480)까지 열려 3곳이 스크롤 없이 보인다', () => {

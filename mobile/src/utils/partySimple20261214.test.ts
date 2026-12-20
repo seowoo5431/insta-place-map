@@ -260,8 +260,8 @@ test('파티 방: 한눈에 보는 목록 + 하단 고정 버튼 두 개(담기�
   assert.match(room, /footerSlot: \{ flex: 1 \}/);
   // 참여 전에는 담기·동선 대신 `파티 참여하기` 하나만.
   assert.match(room, /label="파티 참여하기"/);
-  // ❤️ 버튼은 34pt 알약 + hitSlop 6 = 터치 46px.
-  assert.match(room, /vote: \{\s*minWidth: 50,\s*height: 34/);
+  // ❤️ 버튼은 34pt 알약 + hitSlop 6 = 터치 46px. (2026-12-20 시안: 최소 폭 52px)
+  assert.match(room, /vote: \{\s*minWidth: 52,\s*height: 34/);
   assert.match(room, /hitSlop=\{6\}/);
   // 목록 줄은 사진(내 장소·남의 가게) 또는 카테고리 아이콘 + 이름 + 누가 담았는지 + 득표.
   assert.match(room, /partyItemMeta\(item\)/);

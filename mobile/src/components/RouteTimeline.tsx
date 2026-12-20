@@ -33,7 +33,7 @@ export interface RouteTimelineProps {
   onSetStart: (id: string) => void;
 }
 
-const THUMB = 44;
+const THUMB = 42;
 
 /**
  * 동선 타임라인(2026-12-15).
@@ -207,27 +207,34 @@ const stylesDots = StyleSheet.create({
 
 const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   wrap: { paddingTop: spacing.xs },
-  railCell: { width: 34, alignItems: 'center' },
+  railCell: { width: 28, alignItems: 'center' },
+  // 2026-12-20 시안: 번호는 모두 앰버 원(26px) + 잉크 숫자. 출발점은 `출발` 칩으로 구분한다.
   badge: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.ink,
+    backgroundColor: colors.accentIcon,
     borderWidth: 2,
     borderColor: colors.surface,
+    shadowColor: colors.accentIcon,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.35,
+    shadowRadius: 6,
+    elevation: 2,
   },
   badgeStart: { backgroundColor: colors.accentIcon },
-  badgeText: { ...typography.small, fontSize: 13, fontWeight: '800', color: colors.onPrimary, lineHeight: 16 },
+  badgeText: { ...typography.small, fontSize: 13.5, fontWeight: '700', color: colors.onPeanut, lineHeight: 17 },
   badgeTextStart: { color: colors.onPeanut },
-  legRow: { flexDirection: 'row', alignItems: 'center', minHeight: 26 },
-  legText: { ...typography.micro, fontWeight: '500', color: colors.inkFaint, lineHeight: 16 },
+  legRow: { flexDirection: 'row', alignItems: 'center', minHeight: 24 },
+  legText: { ...typography.micro, fontSize: 12, lineHeight: 16, fontWeight: '500', color: colors.inkFaint },
   stopRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.sm,
-    paddingVertical: 6,
+    gap: 10,
+    minHeight: 50,
+    paddingVertical: 4,
     borderRadius: radius.md,
     backgroundColor: 'transparent',
   },
@@ -242,7 +249,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   thumb: {
     width: THUMB,
     height: THUMB,
-    borderRadius: radius.sm,
+    borderRadius: 12,
     overflow: 'hidden',
     backgroundColor: colors.card,
     alignItems: 'center',
@@ -250,20 +257,21 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   thumbImage: { width: THUMB, height: THUMB },
   texts: { flex: 1, gap: 2 },
-  name: { ...typography.body, fontSize: 15, fontWeight: '600', color: colors.ink, lineHeight: 20 },
+  name: { ...typography.body, fontSize: 15, fontWeight: '700', letterSpacing: -0.25, color: colors.ink, lineHeight: 20 },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   startChip: {
     ...typography.micro,
+    fontSize: 10.5,
     fontWeight: '700',
     color: colors.accentDark,
     backgroundColor: colors.accentSoft,
-    borderRadius: radius.sm,
-    paddingHorizontal: 5,
-    paddingVertical: 1,
+    borderRadius: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
     overflow: 'hidden',
     lineHeight: 13,
   },
-  meta: { ...typography.micro, fontWeight: '400', color: colors.inkFaint, flexShrink: 1, lineHeight: 15 },
+  meta: { ...typography.micro, fontSize: 12, fontWeight: '500', color: colors.inkFaint, flexShrink: 1, lineHeight: 16 },
   actions: { gap: 4, paddingLeft: 2 },
   actionRow: { flexDirection: 'row', gap: 4 },
   iconButton: {

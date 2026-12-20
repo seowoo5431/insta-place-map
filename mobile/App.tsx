@@ -1937,7 +1937,7 @@ function TabButton({
     >
       {/* 켜질 때 알약이 부드럽게 차오르고 아이콘이 스프링으로 톡 튄다(2026-12-17). */}
       <TabIconBounce active={on} pillColor={colors.peanutSoft} style={styles.tabIcon}>
-        <Ionicons name={on ? activeIcon : icon} size={21} color={on ? colors.accentIcon : colors.inkFaint} />
+        <Ionicons name={on ? activeIcon : icon} size={22} color={on ? colors.accent : colors.inkFaint} />
       </TabIconBounce>
       <Text kind="tight" style={[styles.tabLabel, on ? styles.tabLabelOn : null]}>{label}</Text>
     </PressableScale>
@@ -1949,28 +1949,32 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   hiddenScreen: { display: 'none' },
   root: { flex: 1, backgroundColor: colors.bg },
   tabContent: { flex: 1 },
+  // 2026-12-20 시안: 흰 바탕 + 헤어라인 윗선, 높이 88(안전영역 별도), 활성 알약 32px · 담기 원형 48px(흰 테두리).
   tabBar: {
     flexDirection: 'row',
     backgroundColor: colors.surface,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.line,
-    paddingTop: spacing.sm,
+    paddingTop: 7,
+    paddingHorizontal: spacing.md,
   },
   tabSlot: { flex: 1 },
   tabItem: { alignItems: 'center', gap: 3, minHeight: 51, justifyContent: 'center' },
-  tabIcon: { width: 54, height: 29, borderRadius: 15 },
-  tabLabel: { ...typography.micro, color: colors.inkFaint },
-  tabLabelOn: { color: colors.accentDark, fontWeight: '700' },
+  tabIcon: { width: 56, height: 32, borderRadius: 16 },
+  tabLabel: { ...typography.micro, color: colors.inkFaint, fontWeight: '600' },
+  tabLabelOn: { color: colors.accent, fontWeight: '700' },
   addTab: { alignItems: 'center', gap: 2, minHeight: 48, justifyContent: 'center' },
   addTabIcon: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     backgroundColor: colors.primary,
+    borderWidth: 4,
+    borderColor: colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: -14,
+    marginTop: -16,
     ...shadow.cta,
   },
-  addTabLabel: { ...typography.micro, color: colors.ink, fontWeight: '700' },
+  addTabLabel: { ...typography.micro, color: colors.inkSoft, fontWeight: '700' },
 });

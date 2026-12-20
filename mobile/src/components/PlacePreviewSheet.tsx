@@ -194,14 +194,14 @@ export function PlacePreviewSheet({ availableHeight, expanded, closing, header, 
 }
 
 const makeStyles = (colors: ThemeColors) => StyleSheet.create({
+  // 2026-12-20 시안: 지도 하단 카드 — 모서리 28px, 테두리 선 없이 그늘로만 띄운다.
   panel: { position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: colors.surface,
-    borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, ...shadow.floating, elevation: 0,
+    borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, ...shadow.floating, elevation: 0,
     // 2026-12-17: 접힌 카드 내용이 시트 밑변을 넘치면 화면(overflow hidden) 끝에서 뚝 잘려
     // 광고 자리와 맞닿아 '광고가 카드를 덮은 것'처럼 보였다. 시트 안에서 둥글게 잘라 낸다.
-    overflow: 'hidden',
-    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.lineStrong },
-  gripArea: { alignItems: 'center', justifyContent: 'center', height: 14 },
-  grip: { width: 32, height: 3, borderRadius: 2, backgroundColor: colors.lineStrong },
+    overflow: 'hidden' },
+  gripArea: { alignItems: 'center', justifyContent: 'center', height: 16 },
+  grip: { width: 38, height: 4, borderRadius: 2, backgroundColor: colors.lineStrong },
   // 마지막 줄이 밑변에 붙지 않게 아래 여백을 둔다(높이 계산에도 들어간다).
   header: { paddingHorizontal: spacing.lg, paddingBottom: spacing.sm },
   details: { paddingVertical: spacing.md },

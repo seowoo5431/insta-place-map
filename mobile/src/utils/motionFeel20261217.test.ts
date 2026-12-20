@@ -80,11 +80,12 @@ test('손끝 진동은 한 표에서 고르고, 되돌릴 수 없는 일은 경�
   assert.match(home, /hapticLight\('warning'\)/);
 });
 
-test('지도 위에 떠 있는 면은 한 가지 얕은 그늘(floatSoft)로 통일한다', () => {
+test('지도 위에 떠 있는 면은 한 가지 얕은 그늘(floatSoft·bar)로 통일한다', () => {
   const tokens = read('theme/tokens.ts');
   assert.match(tokens, /floatSoft: \{[\s\S]{0,220}shadowRadius: 16/);
+  assert.match(tokens, /bar: \{[\s\S]{0,220}shadowRadius: 22/);
   const home = read('screens/HomeScreen.tsx');
-  assert.match(home, /searchGlass: \{ borderRadius: radius\.md, \.\.\.shadow\.floatSoft \}/);
+  assert.match(home, /searchGlass: \{ borderRadius: radius\.pill, \.\.\.shadow\.bar \}/);
   // 2026-12-19: 지도 위 '이 지역 다시 찾기' 알약(areaPill)은 제거됐다.
   assert.doesNotMatch(home, /areaPill/);
 });

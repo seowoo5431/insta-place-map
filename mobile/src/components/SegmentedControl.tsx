@@ -19,11 +19,17 @@ export interface SegmentedControlProps<K extends string> {
   onChange: (key: K) => void;
   /** 화면 읽기용 이름(예: `파티 보기 방식`). */
   accessibilityLabel?: string;
+  /**
+   * 2026-12-20 시안(동선 화면): 한 층 슬림한 알약 세그먼트(높이 30px, 바탕 3px 안쪽 여백).
+   * 터치 영역은 hitSlop 으로 44px 이상을 유지한다.
+   */
+  compact?: boolean;
 }
 
-/** 바탕 안쪽 여백(2)과 칸 사이 간격(2) — 흰 thumb 위치를 같은 값으로 계산한다. */
+/** 바탕 안쪽 여백과 칸 사이 간격 — 흰 thumb 위치를 같은 값으로 계산한다. */
 const TRACK_PADDING = 2;
 const SEGMENT_GAP = 2;
+const COMPACT_TRACK_PADDING = 3;
 
 /**
  * iOS 스타일 세그먼트 컨트롤.
@@ -41,10 +47,12 @@ export function SegmentedControl<K extends string>({
   value,
   onChange,
   accessibilityLabel,
+  compact = false,
 }: SegmentedControlProps<K>) {
   const colors = useThemeColors();
   const { animated } = useMotionSettings();
   const styles = useMemo(() => makeStyles(colors), [colors]);
+  const padding = compact ? COMPACT_TRACK_PADDING : TRACK_PADDING;
   const index = Math.max(0, options.findIndex((option) => option.key === value));
   const [trackWidth, setTrackWidth] = useState(0);
   const thumb = useRef(new Animated.Value(index)).current;
@@ -66,13 +74,13 @@ export function SegmentedControl<K extends string>({
   }, [animated, index, thumb]);
 
   const slotWidth = trackWidth > 0
-    ? Math.max(0, (trackWidth - TRACK_PADDING * 2 - SEGMENT_GAP * (options.length - 1)) / Math.max(1, options.length))
+    ? Math.max(0, (trackWidth - padding * 2 - SEGMENT_GAP * (options.length - 1)) / Math.max(1, options.length))
     : 0;
   const translateX = Animated.multiply(thumb, slotWidth + SEGMENT_GAP);
 
   return (
     <View
-      style={styles.track}
+      style={[styles.track, compact ? styles.trackCompact : null]}
       accessibilityRole="tablist"
       accessibilityLabel={accessibilityLabel}
       onLayout={(event) => setTrackWidth(Math.round(event.nativeEvent.layout.width))}
@@ -82,13 +90,13 @@ export function SegmentedControl<K extends string>({
           pointerEvents="none"
           accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants"
-          style={[styles.thumb, { width: slotWidth, transform: [{ translateX }] }]}
+          style={[styles.thumb, compact ? styles.thumbCompact : null, { width: slotWidth, top: padding, bottom: padding, left: padding, transform: [{ translateX }] }]}
         />
       ) : null}
       {options.map((option) => {
         const on = option.key === value;
         return (
-          <PressableScale hitSlop={{ top: 4, bottom: 4 }}
+          <PressableScale hitSlop={{ top: compact ? 8 : 4, bottom: compact ? 8 : 4 }}
             key={option.key}
             containerStyle={styles.segmentSlot}
             accessibilityRole="tab"
@@ -99,7 +107,7 @@ export function SegmentedControl<K extends string>({
             onPress={() => {
               if (!on) onChange(option.key);
             }}
-            style={styles.segment}
+            style={[styles.segment, compact ? styles.segmentCompact : null]}
           >
             <Text kind="tight" style={[styles.label, on ? styles.labelOn : null]} numberOfLines={1}>
               {option.label}
@@ -116,9 +124,10 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     flexDirection: 'row',
     padding: TRACK_PADDING,
     borderRadius: radius.md,
-    backgroundColor: colors.surfaceMuted,
+    backgroundColor: colors.surfaceWarm,
     gap: SEGMENT_GAP,
   },
+  trackCompact: { padding: COMPACT_TRACK_PADDING, borderRadius: 12 },
   // 흰 thumb: 선택 칸 뒤에서 미끄러진다. 칸 자체는 투명해 thumb 이 비쳐 보인다.
   thumb: {
     position: 'absolute',
@@ -135,6 +144,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     shadowRadius: 3,
     elevation: 1,
   },
+  thumbCompact: { borderRadius: 9, shadowOpacity: 0.14, shadowRadius: 4 },
   segmentSlot: { flex: 1 },
   segment: {
     minHeight: 44,
@@ -143,6 +153,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     borderRadius: radius.sm,
     paddingHorizontal: spacing.xs,
   },
+  segmentCompact: { minHeight: 30, borderRadius: 9 },
   label: { ...typography.small, color: colors.inkSoft, fontWeight: '600' },
   labelOn: { color: colors.ink, fontWeight: '700' },
 });

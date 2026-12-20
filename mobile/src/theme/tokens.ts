@@ -173,6 +173,17 @@ export const shadow = {
     shadowRadius: 24,
     elevation: 6,
   },
+  /**
+   * 지도·동선 위에 떠 있는 알약(검색바·동선 머리·곳 수·필터 칩)의 그늘 — 2026-12-20 App Store 시안.
+   * 흰 바탕 위에서도 윤곽이 또렷하게 보이도록 `floatSoft` 보다 조금 더 깊고 넓게 퍼뜨린다.
+   */
+  bar: {
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.12,
+    shadowRadius: 22,
+    elevation: 5,
+  },
   cta: {
     shadowColor: '#0F172A',
     shadowOffset: { width: 0, height: 6 },
