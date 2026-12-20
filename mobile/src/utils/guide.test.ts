@@ -68,6 +68,7 @@ function renderGuide({
     },
     '../utils/guide': { GUIDE_INTRO, GUIDE_STEPS, guideShareHint },
     './Button': { Button: 'Button' },
+    './GuidePreview': { GuidePreview: 'GuidePreview' },
     './PressableScale': { PressableScale: 'PressableScale' },
   };
   const exports = {} as { OnboardingGuide: (props: ExitProps) => GuideNode | null };
@@ -100,6 +101,7 @@ test('첫 진입부터 3단계가 순서대로 읽히고 다음 없이 링크 �
   const { tree, events } = renderGuide();
   assert.ok(tree?.props.accessibilityViewIsModal);
   const all = nodes(tree);
+  assert.equal(all.filter(({ type }) => type === 'GuidePreview').length, 1);
   assert.deepEqual(
     all.filter(({ props }) => typeof props.accessibilityLabel === 'string' && /^\d단계/.test(props.accessibilityLabel))
       .map(({ props }) => props.accessibilityLabel),
@@ -135,4 +137,141 @@ test('접근성 닫기·뒤로가기와 숨긴 오버레이를 보존한다', ()
   const hidden = renderGuide({ visible: false });
   assert.equal(hidden.tree, null);
   assert.equal(hidden.back, undefined);
+});
+
+const previewSource = ts.transpileModule(
+  readFileSync(new URL('../components/GuidePreview.tsx', import.meta.url), 'utf8'),
+  { compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS } },
+).outputText;
+
+function previewHost(initialMotion = true) {
+  let motion = initialMotion;
+  const state: unknown[] = [];
+  const refs: Array<{current: unknown}> = [];
+  type Effect = { deps: readonly unknown[]; cleanup: undefined | (() => void) };
+  const effects: Effect[] = [];
+  const announcements: string[] = [];
+  type Animation = { finish?: (value: {finished: boolean}) => void; stop: boolean };
+  const animations: Animation[] = [];
+  let si = 0, ri = 0, ei = 0;
+  let queue: Array<() => void> = [];
+  const jsx = (type: string, props: Record<string, unknown>): GuideNode => ({ type, props });
+  const stubs = {
+    'react/jsx-runtime': { jsx, jsxs: jsx },
+    react: {
+      useMemo: (get: () => unknown) => get(),
+      useRef: (value: unknown) => { const i = ri++; return refs[i] ?? (refs[i] = { current: value }); },
+      useState: (value: unknown) => {
+        const i = si++;
+        if (!(i in state)) state[i] = value;
+        return [state[i], (next: unknown) => { state[i] = next; }];
+      },
+      useEffect: (run: () => void | (() => void), deps: readonly unknown[]) => {
+        const i = ei++;
+        const old = effects[i];
+        if (old && old.deps.length === deps.length && deps.every((value, n) => Object.is(value, old.deps[n]))) return;
+        queue.push(() => { old?.cleanup?.(); effects[i] = { deps, cleanup: run() || undefined }; });
+      },
+    },
+    'react-native': {
+      AccessibilityInfo: { announceForAccessibility: (message: string) => announcements.push(message) },
+      Animated: {
+        View: 'Animated.View',
+        Value: class {
+          constructor(public value: number) {}
+          setValue(value: number) { this.value = value; }
+          interpolate() { return this.value; }
+        },
+        timing: () => {
+          const animation: Animation = { stop: false };
+          animations.push(animation);
+          return {
+            start: (finish?: Animation['finish']) => { animation.finish = finish; },
+            stop: () => { animation.stop = true; },
+          };
+        },
+      },
+      Easing: { cubic: {}, out: () => undefined },
+      Platform: { OS: 'ios' }, StyleSheet: { create: (styles: unknown) => styles },
+      View: 'View',
+    },
+    '@expo/vector-icons': { Ionicons: 'Icon' },
+    '../hooks/useMotionSettings': { useMotionSettings: () => ({ animated: motion }) },
+    '../hooks/useTheme': { useThemeColors: () => ({}) },
+    '../theme': { radius: {}, spacing: {}, touchSize: 44, typography: {} },
+    './AppText': { AppText: 'Text' },
+    './PressableScale': { PressableScale: 'PressableScale' },
+  };
+  const exports = {} as { GuidePreview: () => GuideNode };
+  const resolve = (key: keyof typeof stubs) => {
+    assert.ok(key in stubs, `Unexpected import: ${key}`);
+    return stubs[key];
+  };
+  new Function('exports', 'require', previewSource)(exports, resolve);
+  return {
+    animations, announcements,
+    render: () => {
+      si = 0; ri = 0; ei = 0; queue = [];
+      const ui = exports.GuidePreview();
+      queue.forEach((run) => run());
+      return ui;
+    },
+    setMotion: (next: boolean) => { motion = next; },
+    dispose: () => { effects.forEach((entry) => entry.cleanup?.()); },
+  };
+}
+
+const hasPreviewText = (tree: GuideNode, label: string) =>
+  nodes(tree).some(({ props }) => props.children === label);
+
+test('예시는 자동 실행하지 않고 공유를 눌렀을 때만 앱 선택과 예시 핀이 차례로 보인다', () => {
+  const ui = previewHost();
+  const start = ui.render();
+  assert.equal(ui.animations.length, 0);
+  assert.ok(hasPreviewText(start, '예시 · 실제 저장 안 됨'));
+  press(start, '연습: 게시물 공유해 보기');
+  const sheet = ui.render();
+  assert.ok(hasPreviewText(sheet, '공유 메뉴에서 땅콩 선택'));
+  assert.ok(nodes(sheet).some(({ props }) => props.accessibilityLabel === '공유 예시 재생 중' && props.disabled === true));
+  const reveal = ui.animations[0];
+  assert.ok(reveal && reveal.finish);
+  reveal.finish({ finished: true });
+  const saved = ui.render();
+  assert.ok(hasPreviewText(saved, '확인하고 저장하면 지도에 핀!'));
+  assert.equal(ui.animations.length, 2);
+  assert.deepEqual(ui.announcements, ['공유 예시가 끝났어요. 실제로 저장하지 않았어요.']);
+  press(saved, '공유 예시 다시 보기');
+  assert.ok(hasPreviewText(ui.render(), '공유 메뉴에서 땅콩 선택'));
+  assert.equal(ui.animations.length, 3);
+});
+
+test('모션 감소에서는 애니메이션 없이 같은 예시 경로를 읽을 수 있다', () => {
+  const ui = previewHost(false);
+  press(ui.render(), '연습: 게시물 공유해 보기');
+  const end = ui.render();
+  assert.ok(hasPreviewText(end, '공유에서 땅콩을 골라 내 지도에 저장'));
+  assert.equal(ui.animations.length, 0);
+  assert.equal(ui.announcements.length, 1);
+});
+
+test('예시를 닫거나 모션 감소로 바꾸면 진행 중 애니메이션을 중단한다', () => {
+  const closed = previewHost();
+  press(closed.render(), '연습: 게시물 공유해 보기');
+  closed.render();
+  const reveal = closed.animations[0];
+  assert.ok(reveal && reveal.finish);
+  closed.dispose();
+  assert.equal(reveal.stop, true);
+  reveal.finish({ finished: true });
+  assert.ok(hasPreviewText(closed.render(), '공유 메뉴에서 땅콩 선택'));
+  assert.equal(closed.announcements.length, 0);
+
+  const changed = previewHost();
+  press(changed.render(), '연습: 게시물 공유해 보기');
+  changed.render();
+  changed.setMotion(false);
+  changed.render();
+  assert.equal(changed.animations[0]?.stop, true);
+  assert.ok(hasPreviewText(changed.render(), '공유에서 땅콩을 골라 내 지도에 저장'));
+  assert.equal(changed.animations.length, 1);
 });

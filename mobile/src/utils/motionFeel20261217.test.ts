@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
 
 /**
  * 2026-12-17 서우 님 요청 회귀 검사.
@@ -87,4 +88,54 @@ test('지도 위에 떠 있는 면은 한 가지 얕은 그늘(floatSoft)로 통
   assert.match(home, /searchGlass: \{ borderRadius: radius\.md, \.\.\.shadow\.floatSoft \}/);
   // 2026-12-19: 지도 위 '이 지역 다시 찾기' 알약(areaPill)은 제거됐다.
   assert.doesNotMatch(home, /areaPill/);
+});
+
+test('새 지도를 직접 담은 성공 결과만 그 장소 카드에 손맛을 준다', () => {
+  const home = read('screens/HomeScreen.tsx');
+  const flow = home.slice(home.indexOf('const saveSymbol ='), home.indexOf('  useEffect(() => {\n    if (hasPreview)'));
+  assert.match(flow, /if \(activeSymbol\.current === symbolTap\) \{[\s\S]*if \(mode === 'folder'\) onOpenPlaceFolders\(place\);[\s\S]*if \(!duplicate && place\.has_coords\) setJustSavedMapPin\(place\.id\);/);
+  assert.equal((home.match(/setJustSavedMapPin\(place\.id\)/g) ?? []).length, 1);
+  assert.match(home, /justSaved=\{justSavedMapPin === savedPreview\.id\}/);
+});
+
+test('저장 확인 모션을 줄여도 성공 문구는 남고, 기본 모션은 한 번만 움직인다', () => {
+  const compiled = ts.transpileModule(read('components/SavePinFeedback.tsx'), {
+    compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS },
+  }).outputText;
+  for (const animated of [true, false]) {
+    let starts = 0;
+    let stops = 0;
+    const targets: number[] = [];
+    const stopsOnUnmount: Array<() => void> = [];
+    const jsx = (type: string, props: Record<string, unknown>) => ({ type, props });
+    const mocks: Record<string, unknown> = {
+      'react/jsx-runtime': { jsx, jsxs: jsx },
+      react: { useRef: (current: unknown) => ({ current }), useEffect: (fn: () => (() => void) | void) => {
+        const cancel = fn();
+        if (cancel) stopsOnUnmount.push(cancel);
+      } },
+      'react-native': { View: 'View', StyleSheet: { create: (s: unknown) => s },
+        Easing: { in: () => undefined, out: () => undefined, quad: 0 },
+        Animated: { View: 'AnimatedView', Value: class { setValue() {} }, sequence: () => ({
+          start: () => { starts += 1; }, stop: () => { stops += 1; },
+        }), timing: (_value: unknown, options: { toValue: number }) => targets.push(options.toValue) },
+      },
+      '@expo/vector-icons': { Ionicons: 'Icon' },
+      '../hooks/useMotionSettings': { useMotionSettings: () => ({ animated }) },
+      '../hooks/useTheme': { useThemeColors: () => ({}) },
+      '../theme': { radius: {}, spacing: {}, typography: {} },
+      './AppText': { AppText: 'Text' },
+    };
+    const exports = {} as { SavePinFeedback: () => { props: { children: Array<{ props: { children?: string } }> } } };
+    new Function('exports', 'require', compiled)(exports, (key: string) => {
+      assert.ok(key in mocks, key);
+      return mocks[key];
+    });
+    const result = exports.SavePinFeedback();
+    assert.equal(result.props.children[1]?.props.children, '지도에 담았어요');
+    assert.deepEqual(targets, animated ? [2, 0] : []);
+    assert.equal(starts, animated ? 1 : 0);
+    stopsOnUnmount.forEach((cancel) => cancel());
+    assert.equal(stops, animated ? 1 : 0);
+  }
 });

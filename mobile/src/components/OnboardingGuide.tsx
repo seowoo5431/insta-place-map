@@ -9,6 +9,7 @@ import { layout, radius, spacing, touchSize, typography } from '../theme';
 import type { ThemeColors } from '../theme/dark';
 import { GUIDE_INTRO, GUIDE_STEPS, guideShareHint, type GuideStepKey } from '../utils/guide';
 import { Button } from './Button';
+import { GuidePreview } from './GuidePreview';
 import { PressableScale } from './PressableScale';
 
 type GuideExit = 'try_link' | 'later' | 'close';
@@ -64,6 +65,7 @@ export function OnboardingGuide({ visible, firstRun, onClose, onTryLink, onExit 
       {/* 기본 글씨에서는 한 화면에 모으고, 큰 글씨에서는 문구를 자르지 않는다. */}
       <ScrollView style={styles.scroll} contentContainerStyle={styles.body}>
         <Text lineBreakStrategyIOS="hangul-word" style={styles.intro}>{GUIDE_INTRO.body}</Text>
+        <GuidePreview />
 
         <View style={styles.steps}>
           {GUIDE_STEPS.map((step, index) => (
@@ -124,7 +126,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   scroll: { flex: 1 },
   body: {
     width: '100%', maxWidth: layout.contentMaxWidth, alignSelf: 'center',
-    paddingHorizontal: spacing.screen, paddingTop: spacing.xs, paddingBottom: spacing.md, gap: spacing.lg,
+    paddingHorizontal: spacing.screen, paddingTop: spacing.xs, paddingBottom: spacing.md, gap: spacing.md,
   },
   intro: { ...typography.body, color: colors.inkSoft },
   steps: { backgroundColor: colors.card, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line, borderRadius: radius.lg },

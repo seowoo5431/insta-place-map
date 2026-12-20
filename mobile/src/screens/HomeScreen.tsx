@@ -27,6 +27,7 @@ import { categoryIcon, PlaceCard } from '../components/PlaceCard';
 import { Button } from '../components/Button';
 import { OpeningHoursBadge, useOpeningHours } from '../components/OpeningHoursBadge';
 import { PlaceMap } from '../components/PlaceMap';
+import { SavePinFeedback } from '../components/SavePinFeedback';
 import { AppImage } from '../components/AppImage';
 import { PhotoViewer, type ViewerPhoto } from '../components/PhotoViewer';
 import { PlacePreviewSheet } from '../components/PlacePreviewSheet';
@@ -503,6 +504,12 @@ function HomeScreenView({
   const activeSymbol = useRef<MapSymbolTap | null>(null);
   const pendingSymbolSave = useRef(false);
   const [symbolSaving, setSymbolSaving] = useState(false);
+  const [justSavedMapPin, setJustSavedMapPin] = useState<string | null>(null);
+  useEffect(() => {
+    if (!justSavedMapPin) return;
+    const timer = setTimeout(() => setJustSavedMapPin(null), 4200);
+    return () => clearTimeout(timer);
+  }, [justSavedMapPin]);
   const symbolTap = symbol?.tap;
   const savedPreview = preview ?? symbol?.result?.saved ?? null;
   const symbolPlace = symbol?.result?.place ?? null;
@@ -532,6 +539,7 @@ function HomeScreenView({
   }, []);
 
   const closePreview = useCallback(() => {
+    setJustSavedMapPin(null);
     clearCloseFallback();
     focusedPreviewId.current = null;
     dragOffset.current = 0;
@@ -673,7 +681,10 @@ function HomeScreenView({
         closeSymbol();
         // 쏙핀처럼 '지도에서 보기'로 바로 가거나, 폴더를 골라 그 자리에서 담는다.
         if (mode === 'folder') onOpenPlaceFolders(place);
-        else onShowPlaceOnMap(place);
+        else {
+          if (!duplicate && place.has_coords) setJustSavedMapPin(place.id);
+          onShowPlaceOnMap(place);
+        }
       }
     } catch (error: unknown) {
       if (activeSymbol.current === symbolTap) {
@@ -1803,6 +1814,7 @@ function HomeScreenView({
           keepFooterCollapsed={false}
           header={savedPreview && !previewExpanded ? (
             <CompactPreviewCard place={savedPreview} api={api} page={previewPager}
+               justSaved={justSavedMapPin === savedPreview.id}
               onDetail={() => onSelectPlace(savedPreview)}
               onExpand={() => setPlaceCardExpanded(true)}
               onClose={requestPreviewClose} />
@@ -2432,7 +2444,8 @@ function CompactPhotoStrip({ uris, name }: { uris: string[]; name: string }) {
  * 서버에서 받아 오고, 오는 즉시 채운다. 카드 본문을 누르면 전체 상세, `∧`는 펼치기,
  * `✕`는 닫기(쏙핀 하단 카드와 같은 결).
  */
-function CompactPreviewCard({ place, api, page, onDetail, onExpand, onClose }: {
+function CompactPreviewCard({ place, api, page, justSaved, onDetail, onExpand, onClose }: {
+  justSaved?: boolean;
   place: Place; api: ApiClient;
   /** 근처 저장 장소 몇 번째인지. 1곳뿐이면 그리지 않는다. */
   page?: { index: number; total: number } | null;
@@ -2457,6 +2470,7 @@ function CompactPreviewCard({ place, api, page, onDetail, onExpand, onClose }: {
   const pager = page && page.total > 1 ? page : null;
   return (
     <View style={styles.compactCard}>
+      {justSaved ? <SavePinFeedback /> : null}
       <CompactPhotoStrip uris={shots} name={place.name} />
       <View style={styles.compactRow}>
         {shots.length ? null : <PeekPlaceImage place={place} baseUrl={api.baseUrl} size={56} />}
