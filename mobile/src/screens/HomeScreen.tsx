@@ -60,6 +60,7 @@ import { PRICE_FILTERS, matchesPriceFilter } from '../utils/menuSearch';
 import { sameMapPlace, shouldDismissPreview, type MapPoint, type MapTapKind } from '../utils/mapPreviewTap';
 import { SelectionBar } from '../components/SelectionBar';
 import { BulkFolderSheet } from '../components/BulkFolderSheet';
+import { SwipeablePlaceRow } from '../components/SwipeablePlaceRow';
 import { NearbySavedSheet } from '../components/NearbySavedSheet';
 import { usePlaces, type UsePlacesResult } from '../hooks/usePlaces';
 import { useAndroidBack } from '../hooks/useAndroidBack';
@@ -86,7 +87,6 @@ import {
   searchSheetKeyboardOverlap,
   nextSheetForSwipe,
   nextSheetForTap,
-  sheetIsMinimal,
   sheetShowsList,
   sheetToggleLabel,
   type SheetMode,
@@ -127,6 +127,8 @@ export interface HomeScreenProps {
   /** 파티 목록을 연다(2026-12-14) — 시트 머리말 `동선` 옆의 `파티` 버튼. */
   onOpenParty: () => void;
   onOpenPlaceFolders: (place: Place) => void;
+  /** 장소 삭제 요청(App 이 화면에서 바로 숨기고 5초 되돌리기를 받는다). */
+  onRequestDelete?: (place: Place) => void;
   focusPlaceId?: string | null;
   focusPlace?: Place | null;
   rememberedCamera?: Camera;
@@ -181,6 +183,7 @@ function HomeScreenView({
   onOpenRoute,
   onOpenParty,
   onOpenPlaceFolders,
+  onRequestDelete,
   focusPlaceId = null,
   focusPlace = null,
   rememberedCamera,
@@ -265,6 +268,9 @@ function HomeScreenView({
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
   const [bulkFolderOpen, setBulkFolderOpen] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
+  // ── 담은 곳 목록 행 스와이프(2026-12-21): 한 행만 열리고, 폴더/삭제를 바로 실행한다 ──
+  const [swipeOpenId, setSwipeOpenId] = useState<string | null>(null);
+  const [rowFolderPlace, setRowFolderPlace] = useState<Place | null>(null);
   // ── 2주 넘은 안 간 곳(#51) ──
   const [reminderDismissed, setReminderDismissed] = useState(false);
   // 키보드가 결과를 가리지 않게 검색 시트 높이를 키운다(#4).
@@ -462,6 +468,30 @@ function HomeScreenView({
     });
   }, [api, bulkBusy, onMapPlaceSaved, selectedIds]);
 
+  /** 스와이프 `삭제`: 실수로 바로 지워지지 않게 한 번 확인한 뒤 기존 삭제 흐름으로 넘긴다. */
+  const deleteSwipePlace = useCallback((place: Place) => {
+    setSwipeOpenId(null);
+    hapticLight('warning');
+    confirmAction({
+      title: `${place.name} 장소를 지울까요?`,
+      message: '내 지도에서 지웁니다. 되돌릴 수 없어요.',
+      confirmLabel: '지우기',
+      onConfirm: () => {
+        if (onRequestDelete) {
+          onRequestDelete(place);
+          return;
+        }
+        void api.deletePlace(place.id)
+          .then(() => {
+            hapticLight('success');
+            showToast(`${place.name} 장소를 삭제했어요`, { tone: 'success' });
+            onMapPlaceSaved();
+          })
+          .catch((failure: unknown) => showToast(toUserMessage(failure), { tone: 'error' }));
+      },
+    });
+  }, [api, onMapPlaceSaved, onRequestDelete]);
+
   // 최근 본 장소(#5): 미리보기 카드를 열 때마다 한 번 남긴다.
   const rememberViewed = useCallback((place: Place) => {
     if (!sessionOwner) return;
@@ -488,9 +518,10 @@ function HomeScreenView({
     };
     await openWithRouteProvider(open);
   };
-  const [sheet, setSheet] = useState<SheetMode>('min');
+  // 2026-12-21 2단계 개편: 기본은 가로 미리보기 카드가 보이는 접힘(peek). 최소 접힘(min)은 없다.
+  const [sheet, setSheet] = useState<SheetMode>('peek');
   // 드래그 콜백은 오래 살아 있으므로 최신 단계를 ref로도 들고 있는다.
-  const sheetRef = useRef<SheetMode>('min');
+  const sheetRef = useRef<SheetMode>('peek');
   const mapSearchInput = useRef<ComponentRef<typeof TextInput>>(null);
   const [preview, setPreview] = useState<Place | null>(null);
   // 미리보기 카드의 '다녀왔어요' 원탭 도장: 누르는 즉시 서버에 저장한다.
@@ -944,7 +975,10 @@ function HomeScreenView({
   );
   const total = filteredView || hasMore ? (meta?.stats.total ?? places.length) : places.length;
   const expanded = sheetShowsList(sheet);
-  const minimal = sheetIsMinimal(sheet);
+  // 목록이 접히면 스와이프로 열린 행도 닫는다.
+  useEffect(() => {
+    if (!expanded) setSwipeOpenId(null);
+  }, [expanded]);
   /** 시트 머리말(쏙핀식): 지금 보는 폴더의 색 점·이름·장소 수를 한 줄로 보여 준다. */
   const mapFolder = folderId ? folders.find((item) => item.id === folderId) ?? null : null;
   const sheetDot = showMapSearch ? colors.accentIcon : folderColorValue(mapFolder?.color) ?? colors.accentIcon;
@@ -986,9 +1020,9 @@ function HomeScreenView({
       return true;
     }
     if (mapSearching) { exitMapSearch(); return true; }
-    if (sheet !== 'min') {
-      sheetRef.current = 'min';
-      setSheet('min');
+    if (sheet === 'open') {
+      sheetRef.current = 'peek';
+      setSheet('peek');
       return true;
     }
     return false;
@@ -1143,7 +1177,7 @@ function HomeScreenView({
     closePreview();
     setMapSearching(false);
     setQuery('');
-    changeSheet('min');
+    changeSheet('peek');
   };
 
   const openSavedPreview = (place: Place, fromSearch = false, fromMap = false) => {
@@ -1152,9 +1186,9 @@ function HomeScreenView({
     // 검색 결과에서 고른 경우에만 그 검색어를 최근 검색에 남긴다(#5).
     if (fromSearch && searchText) rememberQuery(searchText);
     if (!fromSearch) { setMapSearching(false); setQuery(''); }
-    // 지도에서 핀을 눌렀다면 목록 시트를 최소로 내린다. 작은 카드가 지도와 같이 보이고,
+    // 지도에서 핀을 눌렀다면 목록 시트를 기본 접힘으로 내린다. 작은 카드가 지도와 같이 보이고,
     // 카드를 닫았을 때도 목록이 다시 덮지 않는다(검색 결과에서 고른 경우는 결과를 지킨다).
-    if (fromMap) changeSheet('min');
+    if (fromMap) changeSheet('peek');
     rememberViewed(place);
     if (!place.has_coords) { onSelectPlace(place); return; }
     if (savedPreview?.id !== place.id) hapticLight('select');
@@ -1281,7 +1315,7 @@ function HomeScreenView({
     onFocusHandled?.();
   }, [closeSymbol, deletedPlaceIds, focusPlace, focusPlaceId, onFocusHandled, places]);
 
-  /** 손잡이·헤더 탭: open → peek → min → peek … 로 접고 편다. 검색 중에는 결과가 사라지지 않게 편 채로 둔다. */
+  /** 손잡이·펼침/접기 버튼 탭: 2단계 open ↔ peek 를 한 번에 오간다. 검색 중에는 결과가 사라지지 않게 편 채로 둔다. */
   const toggleSheet = useCallback(() => {
     if (mapSearchingRef.current) {
       changeSheet('open');
@@ -1311,7 +1345,7 @@ function HomeScreenView({
   };
 
   /**
-   * 손가락 드래그: 아래로 밀면 open → peek → min, 위로 밀면 min → peek → open.
+   * 손가락 드래그: 아래로 밀면 open → peek, 위로 밀면 peek → open. 2단계라 한 번이면 끝난다.
    * 28px보다 작은 움직임은 탭으로 보고 상태를 바꾸지 않는다(드래그와 탭이 싸우지 않게).
    */
   const panResponder = useMemo(
@@ -1609,7 +1643,7 @@ function HomeScreenView({
           if (dismissPreviewOnMapTap('symbol', event)) return;
           // 핀을 눌렀다는 손끝 반응은 자료를 기다리지 않고 바로 준다(2026-12-17 손맛).
           hapticLight('select');
-          changeSheet('min');
+          changeSheet('peek');
           openSymbol(event);
         } : undefined}
         onRegionIdle={rememberBounds}
@@ -1621,7 +1655,7 @@ function HomeScreenView({
           }
           // 켤 때는 떠 있던 카드·목록을 내려 지도가 온전히 보이게 한다(안내 배너와 겹치지 않게).
           closePreview();
-          changeSheet('min');
+          changeSheet('peek');
           setPickPointMode(true);
         }}
         pickingPoint={pickPointMode}
@@ -1640,7 +1674,7 @@ function HomeScreenView({
           // 지도 빈 곳 탭: 떠 있던 핀 미리보기 카드를 먼저 닫고, 없으면 시트를 접는다.
           if (dismissPreviewOnMapTap('background')) return;
           if (mapSearching) { exitMapSearch(); return; }
-          if (sheet !== 'min') changeSheet('min');
+          if (sheet === 'open') changeSheet('peek');
         }}
       />
 
@@ -1804,7 +1838,7 @@ function HomeScreenView({
         </View>
       ) : null}
 
-      {/* 하단 시트: 3단계(min·peek·open). 드래그·탭·지도 빈 곳 탭으로 접고 편다. */}
+      {/* 하단 시트: 2단계(peek 기본 접힘 · open 전체 목록). 드래그·탭·지도 빈 곳 탭으로 접고 편다. */}
       {hasPreview ? (
         <PlacePreviewSheet key={previewId}
           availableHeight={mapHeight > 200 ? mapHeight : Math.max(320, screenHeight - 76)}
@@ -1935,7 +1969,6 @@ function HomeScreenView({
                 paddingBottom: searchKeyboardOverlap,
               }
             : null,
-          minimal ? styles.sheetMin : null,
           { transform: [{ translateY: sheetOffset }] },
         ]}
       >
@@ -1958,7 +1991,7 @@ function HomeScreenView({
             count={showMapSearch
               ? (resolvedPublicSearch && searchText.length > 1 ? newSearchItems?.length ?? 0 : null)
               : places.length}
-            subtitle={minimal ? null : sheetSubtitle}
+            subtitle={sheetSubtitle}
             moreOpen={sheetMenuOpen}
             moreLabel={sheetMenuOpen ? '목록 메뉴 닫기' : '정렬·폴더·주변 열기'}
             footer={!showMapSearch ? (
@@ -2003,12 +2036,12 @@ function HomeScreenView({
                 </PressableScale>
               </View>
             ) : undefined}
-            onMore={showMapSearch || minimal ? undefined : () => { hapticLight('select'); setSheetMenuOpen((open) => !open); }}
-            onClose={showMapSearch ? exitMapSearch : () => changeSheet('min')}
-            closeLabel={showMapSearch ? '검색 닫기' : '지도만 크게 보기'}
-            closeIcon={showMapSearch ? 'close' : 'chevron-down'}
+            onMore={showMapSearch ? undefined : () => { hapticLight('select'); setSheetMenuOpen((open) => !open); }}
+            onClose={showMapSearch ? exitMapSearch : toggleSheet}
+            closeLabel={showMapSearch ? '검색 닫기' : expanded ? '목록 접기' : '목록 펼치기'}
+            closeIcon={showMapSearch ? 'close' : expanded ? 'chevron-down' : 'chevron-up'}
           />
-          {!minimal && !showMapSearch && sheetMenuOpen ? (
+          {!showMapSearch && sheetMenuOpen ? (
             <View style={styles.sheetActions}>
               <PressableScale accessibilityRole="button" accessibilityLabel="정렬 바꾸기"
                 onPress={() => { setSheetMenuOpen(false); setSortOpen(true); }} style={styles.sheetActionChip}>
@@ -2040,7 +2073,7 @@ function HomeScreenView({
           </PressableScale>
         ) : null}
 
-        {mapFoldersOpen && !minimal ? (
+        {mapFoldersOpen ? (
           <ScrollView style={styles.listScroll} contentContainerStyle={styles.listContent} keyboardShouldPersistTaps="handled">
             {foldersLoading && folders.length === 0 ? <ActivityIndicator color={colors.accent} /> : null}
             {[{ id: null, title: '전체 장소', place_count: total }, ...folders].map((item) => (
@@ -2057,7 +2090,7 @@ function HomeScreenView({
             ))}
             {foldersError ? <Button label="폴더 다시 불러오기" onPress={() => setFoldersRetry((value) => value + 1)} variant="secondary" size="sm" /> : null}
           </ScrollView>
-        ) : showMapSearch && !minimal ? (
+        ) : showMapSearch ? (
           <ScrollView style={styles.listScroll} contentContainerStyle={styles.listContent}
             keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
             {searchText.length < 2 ? (
@@ -2190,14 +2223,6 @@ function HomeScreenView({
               retryLabel="새 장소 다시 찾기"
               onRetry={() => { setPublicSearch(null); setSearchRetry((value) => value + 1); }} /> : null}
           </ScrollView>
-        ) : minimal ? (
-          // 2026-12-17 AI 테스터(민지): 접힌 시트가 `담은 곳 0` 만 보여 주고 어떻게 담는지 안내가 없었다.
-          // 폴더 탭처럼 빈 상태를 한 줄로 알려 주되, 접힌 높이를 키우지 않게 짧게 둔다.
-          places.length === 0 && !searchText && !hasFilters ? (
-            <View style={styles.minimalEmpty} accessibilityLiveRegion="polite">
-              <Text style={styles.minimalEmptyText}>아직 담은 곳이 없어요</Text>
-            </View>
-          ) : null
         ) : loading && places.length === 0 ? (
           <View style={styles.loadingBox}>
             <ListLoading rows={3} compact />
@@ -2256,6 +2281,9 @@ function HomeScreenView({
             maxToRenderPerBatch={6}
             windowSize={7}
             removeClippedSubviews={Platform.OS === 'android'}
+            // 한 행만 열리고, 스크롤을 시작하면 열린 행을 닫는다(2026-12-21 스와이프 액션).
+            extraData={swipeOpenId}
+            onScrollBeginDrag={() => { if (swipeOpenId) setSwipeOpenId(null); }}
             ListHeaderComponent={
               <>
                 {loading && places.length > 0 && !error ? (
@@ -2277,7 +2305,19 @@ function HomeScreenView({
               <Text style={styles.footerNote}>위치 없는 곳 {unpinned.length}곳</Text>
             ) : undefined}
             renderItem={({ item: place }) => (
-              <PlaceCard place={place} baseUrl={api.baseUrl} api={api} onPress={() => openSavedPreview(place)} />
+              <SwipeablePlaceRow
+                place={place}
+                open={swipeOpenId === place.id}
+                onOpenChange={(next) => setSwipeOpenId(next ? place.id : (current) => (current === place.id ? null : current))}
+                onFolder={() => { setSwipeOpenId(null); setRowFolderPlace(place); }}
+                onDelete={() => deleteSwipePlace(place)}
+              >
+                <PlaceCard place={place} baseUrl={api.baseUrl} api={api} onPress={() => {
+                  // 다른 행(또는 같은 행)이 열려 있으면 먼저 닫고, 그 탭으로 상세를 열지 않는다.
+                  if (swipeOpenId) { setSwipeOpenId(null); return; }
+                  openSavedPreview(place);
+                }} />
+              </SwipeablePlaceRow>
             )}
           />
         ) : (
@@ -2316,6 +2356,20 @@ function HomeScreenView({
         )}
       </Animated.View>
       )}
+      <BulkFolderSheet
+        visible={Boolean(rowFolderPlace)}
+        api={api}
+        placeIds={rowFolderPlace ? [rowFolderPlace.id] : []}
+        onClose={() => setRowFolderPlace(null)}
+        onDone={(title) => {
+          const name = rowFolderPlace?.name;
+          setRowFolderPlace(null);
+          setSwipeOpenId(null);
+          hapticLight('success');
+          showToast(name ? `${name} 장소를 ‘${title}’ 폴더에 담았어요` : `‘${title}’ 폴더에 담았어요`, { tone: 'success' });
+          onMapPlaceSaved();
+        }}
+      />
       <CustomPinSheet
         visible={Boolean(customPoint)}
         api={api}
@@ -2970,11 +3024,6 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     ...shadow.floating,
   },
   sheetOpen: { height: '62%' },
-  // 지도만 크게: 본문을 접고 손잡이와 저장 개수만 남긴다.
-  sheetMin: { paddingTop: 0 },
-  // 접힌(최소) 시트의 빈 상태 한 줄.
-  minimalEmpty: { paddingHorizontal: spacing.screen, paddingBottom: spacing.md },
-  minimalEmptyText: { ...typography.small, color: colors.inkSoft, fontWeight: '400' },
   // 2026-12-17 AI 테스터(지은·현식·민지·소라): 손잡이 터치 영역이 24pt 로 얇아 한 손으로 잡기 어려웠다.
   // 시야 높이는 44pt 로 넓히고(바는 그대로 가운데), 그 안에서 당기기·펼치기를 받는다.
   handleArea: { alignItems: 'center', justifyContent: 'center', minHeight: 44 },

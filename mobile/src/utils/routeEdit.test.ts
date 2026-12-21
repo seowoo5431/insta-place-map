@@ -10,7 +10,7 @@ import {
   routeEditReducer,
   routeEditState,
 } from './routeEdit';
-import { ROUTE_MAX_STOPS, type RouteStopLike } from './routePlanner';
+import { ROUTE_MAX_STOPS, planRoute, type RouteStopLike } from './routePlanner';
 
 function stop(id: string, lat: number, lng: number): RouteStopLike {
   return { id, name: `곳 ${id}`, lat, lng };
@@ -98,6 +98,38 @@ test('다시 담기(reset): 새 목록으로 바꾸고 6곳을 넘으면 자른�
   const state = routeEditReducer(base(), { type: 'reset', stops: [one, two, three, four, five, six, seven] });
   assert.equal(state.stops.length, ROUTE_MAX_STOPS);
   assert.equal(state.notice, null);
+});
+
+test('2026-12-21 기본 최적: 추가·제거 뒤에는 최적 순서를 자동으로 잡는다', () => {
+  // 출발점이 아닌 곳이 꼬여 있던 순서(A, C, B)에서도 추가하면 출발점을 고정한 최적 순서로 다시 잇는다.
+  const scrambled = routeEditState([one, three, two]);
+  const added = routeEditReducer(scrambled, { type: 'add', place: four });
+  assert.equal(added.stops[0]?.id, '1', '출발점(첫 칸)은 그대로다');
+  assert.deepEqual(
+    added.stops.map((place) => place.id),
+    planRoute([one, three, two, four], { startId: '1' }).stops.map((place) => place.id),
+  );
+
+  // 빼기 뒤에도 남은 곳을 출발점에 맞춰 최적 순서로 다시 잇는다(예전에는 꼬인 순서를 그대로 두었다).
+  const messy = routeEditState([one, three, two, four]);
+  const removed = routeEditReducer(messy, { type: 'remove', id: '4' });
+  assert.deepEqual(removed.stops.map((place) => place.id), ['1', '2', '3']);
+
+  // 출발점을 빼면 남은 첫 칸이 새 출발점이 된다.
+  const removedStart = routeEditReducer(routeEditState([one, three, two]), { type: 'remove', id: '1' });
+  assert.equal(removedStart.stops[0]?.id, '3');
+  assert.deepEqual(removedStart.stops.map((place) => place.id), planRoute([three, two], { startId: '3' }).stops.map((place) => place.id));
+});
+
+test('2026-12-21 기본 최적: 수동으로 위·아래를 바꾼 직후에는 그 순서를 유지한다', () => {
+  const manual = routeEditReducer(base(), { type: 'moveDown', id: '1' });
+  assert.deepEqual(manual.stops.map((place) => place.id), ['2', '1', '3']);
+  // 수동 편집은 다음 수동 편집에서도 다시 최적화하지 않는다.
+  const manualAgain = routeEditReducer(manual, { type: 'moveUp', id: '3' });
+  assert.deepEqual(manualAgain.stops.map((place) => place.id), ['2', '3', '1']);
+  // 수동 버튼은 남아 있고, 누르면 출발점(첫 칸)을 고정한 최적 순서로 돌아간다.
+  const optimized = routeEditReducer(manualAgain, { type: 'optimize' });
+  assert.equal(optimized.stops[0]?.id, '2');
 });
 
 test('추가 목록: 담긴 곳은 뒤로 보내고, 담을 수 있는지 알려 준다', () => {

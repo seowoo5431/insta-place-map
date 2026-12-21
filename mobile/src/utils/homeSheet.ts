@@ -1,16 +1,21 @@
 /**
- * 홈 지도 하단 시트의 3단계 상태 전이 (순수 함수).
+ * 홈 지도 하단 시트의 2단계 상태 전이 (순수 함수).
  *
- * - `min`: 기본 화면. 저장 개수와 지도 도구만 남긴다.
- * - `peek`: 요약 두 곳 미리보기.
- * - `open`: 62% 펼친 목록.
+ * 2026-12-21 서우 님: "접은카드 2동작으로 끝나게끔만들어줘. 최소로접은 카드는 필요없지않아?
+ * 3단계가아니라 카드는 1번만펼쳐도되는유아이로바꿔"
  *
- * 손가락 드래그는 아래로 `open → peek → min`, 위로 `min → peek → open` 한 단계씩.
- * 손잡이를 탭하면 `open → peek → min → peek …` 로 접고 펴기를 반복한다.
- * 지도 빈 곳을 탭하면 `min`(지도만 크게).
+ * - `peek`: 기본(접힘) 상태. `담은 곳` 머리말 + 정렬/파티/동선 + 가로 미리보기 카드가 보인다.
+ * - `open`: 62% 펼친 전체 목록.
+ *
+ * 예전 세 번째 단계 `min`(가로 미리보기 카드도 없이 빈 여백만 남던 최소 접힘)은 없앴다.
+ * 이제 어떤 전이도 `peek` 아래로 내려가지 않는다.
+ *
+ * 손가락 드래그: 아래로 `open → peek`, 위로 `peek → open` 한 번에.
+ * 손잡이·펼침/접기 버튼 탭: `open ↔ peek` 를 오간다.
+ * 지도 빈 곳을 탭하면 `open → peek`(이미 기본 접힘이면 그대로).
  */
 
-export type SheetMode = 'min' | 'peek' | 'open';
+export type SheetMode = 'peek' | 'open';
 
 /** 스와이프로 인정하는 최소 이동 거리(px). 28px보다 작은 흔들림은 탭으로 본다. */
 export const SHEET_SWIPE_THRESHOLD = 28;
@@ -39,17 +44,13 @@ export function swipeIntent(dy: number, threshold: number = SHEET_SWIPE_THRESHOL
   return 'none';
 }
 
-/** 아래로 밀면 한 단계 접는다(open → peek → min). min에서는 그대로. */
-export function collapseSheet(mode: SheetMode): SheetMode {
-  if (mode === 'open') return 'peek';
-  if (mode === 'peek') return 'min';
-  return 'min';
+/** 아래로 밀면 기본 접힘(peek)으로 내린다(open → peek). peek 에서는 그대로 — 더 낮은 단계가 없다. */
+export function collapseSheet(_mode: SheetMode): SheetMode {
+  return 'peek';
 }
 
-/** 위로 밀면 한 단계 편다(min → peek → open). open에서는 그대로. */
-export function expandSheet(mode: SheetMode): SheetMode {
-  if (mode === 'min') return 'peek';
-  if (mode === 'peek') return 'open';
+/** 위로 밀면 전체 목록(open)으로 편다(peek → open). open 에서는 그대로. */
+export function expandSheet(_mode: SheetMode): SheetMode {
   return 'open';
 }
 
@@ -65,11 +66,9 @@ export function nextSheetForSwipe(
   return mode;
 }
 
-/** 손잡이 탭: open → peek → min → peek → min … (지도만 보기와 미리보기를 오간다). */
+/** 손잡이·펼침/접기 버튼 탭: open ↔ peek 를 한 번에 오간다(2단계). */
 export function nextSheetForTap(mode: SheetMode): SheetMode {
-  if (mode === 'open') return 'peek';
-  if (mode === 'peek') return 'min';
-  return 'peek';
+  return mode === 'open' ? 'peek' : 'open';
 }
 
 /** 목록을 펼친 상태인지(PlaceCard 목록 렌더). */
@@ -77,30 +76,23 @@ export function sheetShowsList(mode: SheetMode): boolean {
   return mode === 'open';
 }
 
-/** 요약 두 곳을 보여 주는 상태인지. */
+/** 가로 미리보기 카드를 보여 주는 기본 접힘 상태인지. */
 export function sheetShowsPreview(mode: SheetMode): boolean {
   return mode === 'peek';
-}
-
-/** 지도만 크게 보는 상태인지. */
-export function sheetIsMinimal(mode: SheetMode): boolean {
-  return mode === 'min';
 }
 
 /** 접근성 라벨에 쓰는 다음 동작 설명. */
 export function sheetToggleLabel(mode: SheetMode): string {
   if (mode === 'open') return '저장한 곳 목록 접기';
-  if (mode === 'peek') return '지도만 크게 보기';
-  return '저장한 곳 미리보기 펼치기';
+  return '저장한 곳 목록 펼치기';
 }
 
 /** 지도 컨트롤(내 위치·전체 보기)을 띄울 하단 여백(px). 시트가 낮을수록 지도를 더 쓴다. */
 export function mapControlsBottom(mode: SheetMode, safeBottom: number): number {
   const base = Number.isFinite(safeBottom) ? Math.max(0, safeBottom) : 0;
   if (mode === 'open') return base + 260;
-  if (mode === 'peek') return base + 190;
-  // 2026-12-14: 시트 머리말 둘째 줄(부제 + 파티·동선 알약)이 생겨 접힌 시트가 32px 높아졌다.
-  return base + 124;
+  // 기본 접힘(peek): 머리말 둘째 줄 + 가로 미리보기 카드까지 보이는 높이(2026-12-21 2단계).
+  return base + 190;
 }
 
 /**
@@ -185,7 +177,7 @@ export function searchSheetKeyboardOverlap({
   keyboardHeight?: number;
 }): number {
   const screen = Number.isFinite(screenHeight) ? Math.max(0, screenHeight) : 0;
-  const container = Number.isFinite(containerHeight) ? Math.max(0, containerHeight) : screen;
+  const container = Number.isFinite(containerHeight) ? Math.max(0, containerHeight as number) : screen;
   const keyboard = Number.isFinite(keyboardHeight) ? Math.max(0, keyboardHeight) : 0;
   return Math.max(0, keyboard - Math.max(0, screen - container));
 }

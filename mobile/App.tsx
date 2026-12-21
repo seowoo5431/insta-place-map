@@ -1537,6 +1537,7 @@ function Root() {
       onOpenRoute={handleOpenRoute}
       onOpenParty={handleOpenParty}
       onOpenPlaceFolders={setFolderPlace}
+      onRequestDelete={handleDeleteRequest}
       focusPlaceId={inSaved ? null : mapFocusId}
       focusPlace={inSaved ? null : mapFocusPlace}
       rememberedCamera={inSaved ? undefined : mapCamera.current}

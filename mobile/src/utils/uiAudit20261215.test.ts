@@ -15,7 +15,7 @@ import { mapControlsVisible } from './homeSheet';
  * 의 `sheet !== 'open'` 만 거짓이 되어 버튼을 그리지 않은 것이 원인이었다.
  *
  * 카드는 목록·검색에서 열 수 있고, 그 경로는 시트 상태를 `min` 으로 되돌리지 않는다
- * (`openSavedPreview` 는 `fromMap` 일 때만 `changeSheet('min')`). 그래서 목록을 펼쳐 둔 채
+ * (`openSavedPreview` 는 `fromMap` 일 때만 `changeSheet('peek')` 로 기본 접힘). 그래서 목록을 펼쳐 둔 채
  * 가게를 누르면 `hasPreview && sheet === 'open'` 이 되고, 이때 목록 시트는 그려지지 않는데도
  * 도구 버튼이 숨었다 — 화면에는 지도와 카드만 있어 사용자에게는 "버튼이 사라진" 것으로 보였다.
  */
@@ -27,14 +27,15 @@ const read = (relative: string) => readFileSync(join(mobileRoot, 'src', relative
 test('지도 도구 버튼: 카드가 뜨면 시트 상태와 무관하게 보이고, 펼친 카드에서만 숨는다', () => {
   // 카드가 목록(sheet=open)·검색에서 열린 흔한 상태 — 반드시 보여야 한다(1218 누락의 원인).
   assert.equal(mapControlsVisible({ hasPreview: true, previewExpanded: false, sheet: 'open' }), true);
-  for (const sheet of ['min', 'peek'] as const) {
+  // 2026-12-21 2단계 개편: 최소 접힘(min)은 없어졌고 기본 접힘은 peek 하나다.
+  for (const sheet of ['peek'] as const) {
     assert.equal(mapControlsVisible({ hasPreview: true, previewExpanded: false, sheet }), true);
     // 카드가 없으면 펼친 목록(open)에서만 숨는다(목록 시트가 지도를 실제로 덮는다).
     assert.equal(mapControlsVisible({ hasPreview: false, previewExpanded: false, sheet }), true);
   }
   assert.equal(mapControlsVisible({ hasPreview: false, previewExpanded: false, sheet: 'open' }), false);
   // 펼친 카드는 화면을 덮으므로 상태와 상관없이 숨긴다.
-  for (const sheet of ['min', 'peek', 'open'] as const) {
+  for (const sheet of ['peek', 'open'] as const) {
     assert.equal(mapControlsVisible({ hasPreview: true, previewExpanded: true, sheet }), false);
   }
 });

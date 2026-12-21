@@ -5,6 +5,10 @@
  * 누르는 순간 지도 번호·선·목록이 같이 다시 그려진다(0ms).
  * 거절되는 편집(2곳 미만으로 빼기, 6곳 넘게 담기, 이미 담긴 곳)은 상태를 그대로 두고
  * `notice` 한 줄만 남긴다. 화면은 그 줄을 잠깐 보여 준다.
+ *
+ * 2026-12-21 서우 님 `최적하는 기본으로해주고`: 장소를 추가·제거하면 따로 `최적 순서`를 누르지
+ * 않아도 기본으로 최적 순서를 다시 잡는다(출발점인 첫 칸은 그대로). 사용자가 위·아래로 손수
+ * 바꾼 직후에는 그 순서를 유지하고, `최적 순서` 버튼도 그대로 남는다.
  */
 
 import {
@@ -63,6 +67,16 @@ function restartFrom<T extends RouteStopLike>(stops: readonly T[], id: string): 
   return planRoute([start, ...rest], { startId: id }).stops;
 }
 
+/**
+ * 추가·제거 뒤 기본으로 적용하는 최적 순서(2026-12-21).
+ * 출발점(첫 칸)은 옮기지 않는다. 출발점이 빠졌으면 남은 목록의 첫 칸이 새 출발점이 된다.
+ */
+function optimizeKeepingStart<T extends RouteStopLike>(stops: readonly T[], startId?: string | null): T[] {
+  if (stops.length < ROUTE_MIN_STOPS) return [...stops];
+  const start = startId && stops.some((place) => place.id === startId) ? startId : stops[0]?.id;
+  return planRoute(stops, { startId: start }).stops;
+}
+
 /** 편집 하나를 적용한다. 순수 함수 — 같은 상태·행동이면 언제나 같은 결과. */
 export function routeEditReducer<T extends RouteStopLike>(
   state: RouteEditState<T>,
@@ -87,7 +101,9 @@ export function routeEditReducer<T extends RouteStopLike>(
     case 'remove': {
       if (!state.stops.some((place) => place.id === action.id)) return state;
       if (state.stops.length <= ROUTE_MIN_STOPS) return { ...state, notice: ROUTE_NOTICE_MIN };
-      return { stops: state.stops.filter((place) => place.id !== action.id), notice: null };
+      const remaining = state.stops.filter((place) => place.id !== action.id);
+      // 기본 최적 순서(2026-12-21): 한 곳을 빼면 남은 곳을 출발점에 맞춰 다시 잇는다.
+      return { stops: optimizeKeepingStart(remaining, state.stops[0]?.id), notice: null };
     }
 
     case 'add': {
@@ -98,7 +114,8 @@ export function routeEditReducer<T extends RouteStopLike>(
       const at = bestInsertIndex(state.stops, action.place);
       const next = [...state.stops];
       next.splice(at, 0, action.place);
-      return { stops: next, notice: null };
+      // 기본 최적 순서(2026-12-21): 끼워 넣은 뒤 출발점을 고정한 채 전체 순서를 다시 잡는다.
+      return { stops: optimizeKeepingStart(next, state.stops[0]?.id), notice: null };
     }
 
     case 'replace': {

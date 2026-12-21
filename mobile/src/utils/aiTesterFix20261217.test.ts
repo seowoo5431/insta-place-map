@@ -125,8 +125,10 @@ test('광고 배너는 탭 바 위 화면 밖에 있고, 시트가 그 자리로
 // 8) 빈 담은 곳 ------------------------------------------------------------ //
 test('접힌 담은 곳 시트도 빈 상태에서 담는 방법을 알려 준다', () => {
   const home = read('screens/HomeScreen.tsx');
-  assert.match(home, /minimalEmpty/);
-  assert.match(home, /<Text style=\{styles\.minimalEmptyText\}>아직 담은 곳이 없어요<\/Text>/);
+  // 2026-12-21 2단계 개편: 최소 접힘(min)의 빈 한 줄이 사라지고, 기본 접힘에서 빈 상태 안내를 그대로 보여 준다.
+  assert.match(home, /<Text style=\{styles\.emptyTitle\}>아직 저장한 장소가 없어요<\/Text>/);
+  assert.match(home, /<Text style=\{styles\.emptyCtaText\}>첫 장소 담기<\/Text>/);
+  assert.equal(home.includes('minimalEmpty'), false);
 });
 
 // 9) 영어 잔재·접근성 이름 ------------------------------------------------- //
