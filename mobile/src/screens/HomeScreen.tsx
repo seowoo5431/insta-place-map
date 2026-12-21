@@ -1626,6 +1626,8 @@ function HomeScreenView({
         showMapControls={mapControlsVisible({ hasPreview, previewExpanded, sheet })}
         photoBaseUrl={api.baseUrl}
         bottomInset={hasPreview ? Math.round(previewHeight) : 0}
+        // 검색바·필터 칩이 덮는 높이도 함께 비워, 카메라가 보이는 지도 띠의 정가운데를 가리키게 한다(2026-12-21).
+        topInset={showMapChrome ? topBarHeight : 0}
         autoFitKey={`${status ?? 'all'}:${category ?? 'all'}:${tag ?? ''}:${folderId ?? ''}:${openNow ? 'open' : 'all'}:${priceFilter ?? 'all'}:${regionFilter ?? 'all'}:${subCategoryFilter ?? 'all'}`}
         onSelect={(place) => { hapticLight('select'); openSavedPreview(place, false, true); }}
         onTapSymbol={active ? (event) => {

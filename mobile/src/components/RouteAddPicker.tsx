@@ -308,7 +308,16 @@ export function RouteAddPicker({
         </View>
         {notice ? <Text accessibilityLiveRegion="polite" style={styles.notice}>{notice}</Text> : null}
 
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.list}>
+        {/* 2026-12-21 서우 님 "스크롤이 밑으로 안내려가": 시트는 maxHeight 만 있고 ScrollView 에
+            flexShrink 가 없어, 목록이 내용 높이만큼 늘어난 채 시트 밖으로 잘려 스크롤이 생기지 않았다.
+            flexShrink:1 로 시트 높이 안에 가두어야 나머지 항목이 스크롤된다. */}
+        <ScrollView
+          style={styles.scroll}
+          keyboardShouldPersistTaps="handled"
+          nestedScrollEnabled
+          showsVerticalScrollIndicator
+          contentContainerStyle={styles.list}
+        >
           {trimmedQuery ? (
             <>
               <Text style={styles.section}>내 저장 장소</Text>
@@ -419,7 +428,10 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   searchClear: { width: 26, height: 26, alignItems: 'center', justifyContent: 'center' },
   searchHint: { ...typography.micro, fontSize: 11.5, fontWeight: '500', color: colors.inkFaint, paddingTop: 6, paddingLeft: 6 },
   notice: { ...typography.small, color: colors.accentDark, paddingTop: spacing.xs },
-  list: { paddingBottom: spacing.md, gap: 2, flexShrink: 1 },
+  // 목록만 시트의 남은 높이 안에서 줄어들어야 스크롤이 생긴다(시트 자체는 내용에 맞춰 줄어든다).
+  scroll: { flexShrink: 1, minHeight: 0 },
+  // 마지막 항목(＋ 버튼 포함)이 시트 바닥 여백·안전영역 위로 여유 있게 올라오게 한다.
+  list: { paddingBottom: spacing.xl, gap: 2 },
   sectionRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   section: { ...typography.micro, fontWeight: '700', color: colors.inkFaint, paddingTop: spacing.sm, paddingBottom: 2 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52 },

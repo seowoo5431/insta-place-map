@@ -40,6 +40,7 @@ import { PHOTO_PIN_WIDTH, photoUri, primaryPhoto } from '../utils/photos';
 import { PressableScale } from './PressableScale';
 import { SchematicMap } from './SchematicMap';
 import { hasUsableCoordinates, MAP_SETUP_NOTICE } from '../utils/mapAvailability';
+import { mapContentPadding } from '../utils/mapContentPadding';
 import { confirmAction } from '../utils/confirmAction';
 import { hapticLight } from '../services/haptics';
 
@@ -146,6 +147,11 @@ export interface PlaceMapProps<T extends MapPinPlace = Place> {
   controlsBottom?: number;
   /** 장소 카드가 가리는 부분을 비운다. 카드를 사용하는 화면은 첫 높이를 재는 동안 0을 넘긴다. */
   bottomInset?: number;
+  /**
+   * 검색바·필터 칩 등 위쪽에서 지도를 덮는 영역 높이(px).
+   * `bottomInset` 과 함께 주면 카메라가 **실제로 보이는 지도 띠의 정가운데**를 가리킨다(2026-12-21).
+   */
+  topInset?: number;
   showZoomControls?: boolean;
   showMapControls?: boolean;
   /** 전체 도구 묶음 없이 `+/-` 옆에 내 위치(2번 누르면 나침반) 버튼을 함께 둘 때. */
@@ -334,6 +340,7 @@ export function PlaceMap<T extends MapPinPlace>({
   focusOnPinChange = true,
   controlsBottom = 180,
   bottomInset,
+  topInset = 0,
   showZoomControls = true,
   showMapControls = true,
   showMyLocationControl = false,
@@ -651,6 +658,13 @@ export function PlaceMap<T extends MapPinPlace>({
   }, [autoFitKey, duration, here, initialCamera, mapReady, points.length, rememberedCamera]);
 
   const viewportReady = bottomInset !== 0;
+  // 위(검색바·칩)와 아래(미리보기 카드)를 함께 비운 콘텐츠 패딩 — 카메라는 이 패딩을 제외한
+  // 띠의 정가운데에 놓인다. 위 패딩이 빠지면 카메라가 검색바 뒤쪽으로 치우쳐 핀이 가운데
+  // 보이지 않는다(2026-12-21 서우 님: 화살표로 넘길 때 장소가 가운데에 나오게).
+  const contentPadding = useMemo(
+    () => mapContentPadding({ top: topInset, bottom: bottomInset, height: mapSize.height }),
+    [bottomInset, mapSize.height, topInset],
+  );
   const lastSearchPin = useRef<MapSymbolTap | undefined>(undefined);
   const lastSelection = useRef<string | null>(null);
   useEffect(() => {
@@ -856,7 +870,7 @@ export function PlaceMap<T extends MapPinPlace>({
         initialRegion={naverBounds(region)}
         // 밤 테마에서는 지도 자체도 야간 팔레트로 — 시트·버튼만 검고 지도만 대낮이던 문제(A-5).
         isNightModeEnabled={scheme === 'dark'}
-        mapPadding={{ bottom: bottomInset ?? 0 }}
+        mapPadding={{ top: contentPadding.top, bottom: contentPadding.bottom }}
         onInitialized={() => setMapReady(true)}
         isShowCompass={false}
         isShowZoomControls={false}
