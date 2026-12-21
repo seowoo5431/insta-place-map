@@ -1578,16 +1578,17 @@ function Root() {
         </View>
       ) : null}
       {routeOpen ? (
-        <EdgeSwipeBack onBack={handleCloseRoute}>
-          <ScreenEnter variant="push">
-            <RouteScreen
-              api={api}
-              title={routeOpen.title}
-              places={routeOpen.places}
-              onClose={handleCloseRoute}
-            />
-          </ScreenEnter>
-        </EdgeSwipeBack>
+        // 동선 화면은 지도를 왼쪽에서 오른쪽으로 끌 때 가장자리 스와이프 뒤로가기가 가로채지 않게 감싸지 않는다.
+        // 닫기는 위쪽 `<` 버튼(Android는 기기 뒤로가기 포함)으로만 한다.
+        <ScreenEnter variant="push">
+          <RouteScreen
+            api={api}
+            title={routeOpen.title}
+            places={routeOpen.places}
+            onClose={handleCloseRoute}
+            onPlacesChanged={handleMapPlaceSaved}
+          />
+        </ScreenEnter>
       ) : partyCode ? (
         <EdgeSwipeBack onBack={handleClosePartyRoom}>
           <ScreenEnter variant="push" replayKey={`party:${partyCode}`}>

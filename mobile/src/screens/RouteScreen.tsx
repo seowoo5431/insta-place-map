@@ -45,6 +45,8 @@ export interface RouteScreenProps {
   /** 동선 후보 — 지금 폴더(또는 지금 지도 목록)의 장소. */
   places: Place[];
   onClose: () => void;
+  /** 도착 기록·임시 경유지 저장으로 내 장소가 바뀌면 홈 목록을 다시 읽게 한다. */
+  onPlacesChanged?: () => void;
 }
 
 const MODE_OPTIONS: { key: RouteTravelMode; label: string }[] = [
@@ -64,7 +66,7 @@ const DIRECTIONS_DEBOUNCE_MS = 300;
  * - 순서 바꾸기·빼기·추가·출발점·최적 순서는 모두 기기 안에서 즉시 반영된다(외부 요청 없음).
  * - 저장한 다른 곳은 '가게 추가'를 열 때만 뒤에서 한 번 불러온다(그 전에는 지금 목록만).
  */
-export function RouteScreen({ api, title, places, onClose }: RouteScreenProps) {
+export function RouteScreen({ api, title, places, onClose, onPlacesChanged }: RouteScreenProps) {
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const insets = useSafeAreaInsets();
@@ -275,6 +277,12 @@ export function RouteScreen({ api, title, places, onClose }: RouteScreenProps) {
     if (edit.stops.length < ROUTE_MAX_STOPS) setMapPick(null);
   }, [edit.stops.length, mapPick]);
 
+  /** 도착 기록 저장·임시 경유지 저장: 같은 자리를 새 장소로 바꾸고 홈 목록을 새로고침한다. */
+  const handleStopUpdated = useCallback((previousId: string, updated: RoutePlace) => {
+    dispatch({ type: 'replace', id: previousId, place: updated });
+    onPlacesChanged?.();
+  }, [onPlacesChanged]);
+
   const stopIds = useMemo(() => edit.stops.map((stop) => stop.id), [edit.stops]);
 
   const pickerPrimary = useMemo(() => addableCandidates(edit, candidates), [candidates, edit]);
@@ -303,6 +311,7 @@ export function RouteScreen({ api, title, places, onClose }: RouteScreenProps) {
           focusOnPinChange={false}
           showMapControls={false}
           showZoomControls={showZoomControls}
+          showMyLocationControl={showZoomControls}
           controlsBottom={visibleSheetInset + spacing.md}
           bottomInset={visibleSheetInset}
           onPressBackground={(point) => pickOnMap({ caption: '', latitude: point.latitude, longitude: point.longitude })}
@@ -524,11 +533,13 @@ export function RouteScreen({ api, title, places, onClose }: RouteScreenProps) {
 
       {consoleOpen ? (
         <RouteTravelConsole
+          api={api}
           stops={edit.stops}
           mode={mode}
           legs={resolvedLegs}
           directionsStatus={directionsStatus}
           onOpenMaps={(legIndex) => openDirections(legIndex + 1)}
+          onStopUpdated={handleStopUpdated}
           onClose={() => setTravelOpen(false)}
         />
       ) : null}

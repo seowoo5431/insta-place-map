@@ -52,7 +52,9 @@ test('지도 도구 버튼은 세 개 모두 한 자리(엄지 닿는 오른쪽 
   // 세 버튼: 전체 핀 보기 · 지점 골라 저장(있을 때) · 내 위치.
   assert.match(map, /accessibilityLabel="전체 핀 보기"/);
   assert.match(map, /accessibilityLabel=\{pickingPoint \? '지점 고르기 취소' : '지도에서 지점 골라 저장'\}/);
-  assert.match(map, /accessibilityLabel=\{here \? '내 위치로 이동\(지도에 현재 위치 표시 중\)' : '내 위치로 이동'\}/);
+  // 2026-12-21: 한 번 누르면 내 위치 따라가기, 다시 누르면 나침반(Face), 다시 누르면 끄기.
+  assert.match(map, /trackingMode === 'Face'\s*\? '나침반 추적 끄기'/);
+  assert.match(map, /here \? '내 위치로 이동\(지도에 현재 위치 표시 중\)' : '내 위치로 이동'/);
   // 네이버 지도(네이티브 뷰) 위에 오도록 합성 순서를 숫자로 고정한다.
   assert.match(map, /controls: \{ position: 'absolute', right: spacing\.screen, alignItems: 'flex-end', gap: spacing\.sm, zIndex: 3 \}/);
   // 버튼 하나의 크기는 44px 원 — 애플 손가락 목표(44pt) 이상(2026-12-17 AI 테스터: 42pt 지적).

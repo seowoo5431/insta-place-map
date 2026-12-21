@@ -3,6 +3,7 @@ import { ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
+import type { ApiClient } from '../api/client';
 import type { RouteDirectionsStep } from '../api/types';
 import type { RoutePlace, RouteTravelMode } from '../utils/routePlanner';
 import { ROUTE_MODE_LABELS } from '../utils/routePlanner';
@@ -22,8 +23,10 @@ import type { ThemeColors } from '../theme/dark';
 import { AppText as Text } from './AppText';
 import { PlaceMap, type RouteMapStop } from './PlaceMap';
 import { PressableScale } from './PressableScale';
+import { RouteArrivalSheet } from './RouteArrivalSheet';
 
 export interface RouteTravelConsoleProps {
+  api: ApiClient;
   stops: RoutePlace[];
   mode: RouteTravelMode;
   /** `resolveDirectionLegs`를 거친 구간별 안내(실제 경로 또는 직선 추정). */
@@ -31,6 +34,8 @@ export interface RouteTravelConsoleProps {
   directionsStatus: RouteDirectionsStatus;
   /** 지금 구간을 카카오맵·네이버지도 길찾기로 연다. */
   onOpenMaps: (legIndex: number) => void;
+  /** 도착 기록을 저장하거나 임시 경유지를 내 장소로 저장했을 때 같은 경유지를 바꾼다. */
+  onStopUpdated: (previousId: string, updated: RoutePlace) => void;
   onClose: () => void;
 }
 
@@ -77,11 +82,13 @@ function stepIcon(step: RouteDirectionsStep): keyof typeof Ionicons.glyphMap {
  * - 마지막 구간의 주 버튼은 `동선 완료`, 누르면 완료 화면이 된다.
  */
 export function RouteTravelConsole({
+  api,
   stops,
   mode,
   legs,
   directionsStatus,
   onOpenMaps,
+  onStopUpdated,
   onClose,
 }: RouteTravelConsoleProps) {
   const colors = useThemeColors();
@@ -90,6 +97,8 @@ export function RouteTravelConsole({
   const { height } = useWindowDimensions();
   const [current, setCurrent] = useState(0);
   const [finished, setFinished] = useState(false);
+  /** 지금 구간의 목적지를 '도착' 기록으로 남기는 시트를 연 구간(없으면 null). */
+  const [arrivalIndex, setArrivalIndex] = useState<number | null>(null);
 
   const legCount = legs.length;
   useEffect(() => {
@@ -97,6 +106,10 @@ export function RouteTravelConsole({
   }, [current, legCount]);
 
   useAndroidBack(() => {
+    if (arrivalIndex !== null) {
+      setArrivalIndex(null);
+      return true;
+    }
     onClose();
     return true;
   });
@@ -105,6 +118,7 @@ export function RouteTravelConsole({
   const leg = legs[safeIndex];
   const from = stops[safeIndex];
   const to = stops[safeIndex + 1];
+  const arrivalPlace = arrivalIndex !== null ? stops[arrivalIndex + 1] ?? null : null;
 
   /** 지도에는 지금 구간의 두 곳만, 동선에서의 실제 번호(3번 → 4번) 그대로 찍는다. */
   const mapStops = useMemo<RouteMapStop[]>(() => {
@@ -139,11 +153,13 @@ export function RouteTravelConsole({
   const goPrev = () => {
     if (safeIndex <= 0) return;
     hapticLight('select');
+    setArrivalIndex(null);
     setCurrent(safeIndex - 1);
   };
 
   const goNext = () => {
     hapticLight('tap');
+    setArrivalIndex(null);
     if (isLast) {
       setFinished(true);
       return;
@@ -161,6 +177,7 @@ export function RouteTravelConsole({
           focusOnPinChange={false}
           showMapControls={false}
           showZoomControls={!finished}
+          showMyLocationControl={!finished}
           controlsBottom={spacing.lg + spacing.xs}
           bottomInset={0}
           route={{
@@ -334,20 +351,48 @@ export function RouteTravelConsole({
                   <Text style={styles.secondaryText}>지도 앱 열기</Text>
                 </PressableScale>
               </View>
-              <PressableScale
-                accessibilityRole="button"
-                accessibilityLabel={primaryLabel}
-                onPress={goNext}
-                containerStyle={styles.primarySlot}
-                style={[styles.actionButton, styles.primaryButton]}
-              >
-                <Text style={styles.primaryText}>{primaryLabel}</Text>
-                <Ionicons name={isLast ? 'checkmark-done' : 'arrow-forward'} size={18} color={colors.onPrimary} />
-              </PressableScale>
+              <View style={styles.primaryRow}>
+                <PressableScale
+                  accessibilityRole="button"
+                  accessibilityLabel={to ? `${to.name} 도착 기록 남기기` : '도착 기록 남기기'}
+                  accessibilityState={{ disabled: !to }}
+                  disabled={!to}
+                  onPress={() => {
+                    if (!to) return;
+                    hapticLight('tap');
+                    setArrivalIndex(safeIndex);
+                  }}
+                  containerStyle={styles.secondarySlot}
+                  style={[styles.actionButton, styles.arriveButton]}
+                >
+                  <Ionicons name="flag-outline" size={17} color={colors.accentDark} />
+                  <Text style={styles.arriveText}>도착</Text>
+                </PressableScale>
+                <PressableScale
+                  accessibilityRole="button"
+                  accessibilityLabel={primaryLabel}
+                  onPress={goNext}
+                  containerStyle={styles.primarySlot}
+                  style={[styles.actionButton, styles.primaryButton]}
+                >
+                  <Text style={styles.primaryText}>{primaryLabel}</Text>
+                  <Ionicons name={isLast ? 'checkmark-done' : 'arrow-forward'} size={18} color={colors.onPrimary} />
+                </PressableScale>
+              </View>
             </>
           )}
         </View>
       </View>
+
+      {arrivalPlace ? (
+        <RouteArrivalSheet
+          api={api}
+          stop={arrivalPlace}
+          stopNumber={(arrivalIndex ?? safeIndex) + 2}
+          onClose={() => setArrivalIndex(null)}
+          onStopUpdated={onStopUpdated}
+        />
+      ) : null}
     </View>
   );
 }
@@ -531,6 +576,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     gap: spacing.sm,
   },
   secondaryRow: { flexDirection: 'row', gap: spacing.sm },
+  primaryRow: { flexDirection: 'row', gap: spacing.sm },
   secondarySlot: { flex: 1 },
   primarySlot: { flex: 1 },
   actionButton: {
@@ -547,6 +593,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.surfaceWarm,
   },
   secondaryText: { ...typography.body, fontSize: 15, fontWeight: '700', letterSpacing: -0.2, color: colors.ink },
+  arriveButton: { backgroundColor: colors.accentSoft },
+  arriveText: { ...typography.body, fontSize: 15.5, fontWeight: '700', letterSpacing: -0.2, color: colors.accentDark },
   primaryButton: { backgroundColor: colors.primary },
   primaryText: { ...typography.body, fontSize: 15.5, fontWeight: '700', letterSpacing: -0.2, color: colors.onPrimary },
   off: { opacity: 0.42 },

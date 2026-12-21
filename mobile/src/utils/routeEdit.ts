@@ -26,6 +26,8 @@ export type RouteEditAction<T extends RouteStopLike> =
   | { type: 'moveDown'; id: string }
   | { type: 'remove'; id: string }
   | { type: 'add'; place: T }
+  /** 임시 경유지가 저장된 장소로 바뀌거나, 도착 기록을 저장해 장소가 갱신될 때 같은 자리를 바꾼다. */
+  | { type: 'replace'; id: string; place: T }
   | { type: 'optimize' }
   | { type: 'setStart'; id: string }
   | { type: 'reset'; stops: T[] }
@@ -97,6 +99,14 @@ export function routeEditReducer<T extends RouteStopLike>(
       const next = [...state.stops];
       next.splice(at, 0, action.place);
       return { stops: next, notice: null };
+    }
+
+    case 'replace': {
+      const index = state.stops.findIndex((place) => place.id === action.id);
+      if (index < 0) return state;
+      const next = [...state.stops];
+      next[index] = action.place;
+      return { stops: next, notice: state.notice };
     }
 
     case 'optimize': {

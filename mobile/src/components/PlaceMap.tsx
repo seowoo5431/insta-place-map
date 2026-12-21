@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
-import type { Camera, NaverMapViewRef } from '@mj-studio/react-native-naver-map';
+import type { Camera, LocationTrackingMode, NaverMapViewRef } from '@mj-studio/react-native-naver-map';
 import { naverBounds, useNaverMap, type MapRegion } from './useNaverMap';
 import * as Location from 'expo-location';
 import { Ionicons } from '@expo/vector-icons';
@@ -33,6 +33,7 @@ import { PressableScale } from './PressableScale';
 import { SchematicMap } from './SchematicMap';
 import { hasUsableCoordinates, MAP_SETUP_NOTICE } from '../utils/mapAvailability';
 import { confirmAction } from '../utils/confirmAction';
+import { hapticLight } from '../services/haptics';
 
 const SEOUL: MapRegion = {
   latitude: 37.5563,
@@ -41,7 +42,6 @@ const SEOUL: MapRegion = {
   longitudeDelta: 0.06,
 };
 
-const MY_LOCATION_DELTA = 0.008;
 /**
  * 내 위치 점의 색. 지도 앱이 공통으로 쓰는 파랑이라 브랜드 색(앰버)과 섞지 않는다.
  * 네이버 지도 SDK의 기본 현위치 아이콘 위에 옅은 원만 얹는다.
@@ -140,6 +140,8 @@ export interface PlaceMapProps<T extends MapPinPlace = Place> {
   bottomInset?: number;
   showZoomControls?: boolean;
   showMapControls?: boolean;
+  /** 전체 도구 묶음 없이 `+/-` 옆에 내 위치(2번 누르면 나침반) 버튼을 함께 둘 때. */
+  showMyLocationControl?: boolean;
   /** 지도 빈 곳(핀 밖)을 탭했을 때. 홈은 시트를 접어 지도만 크게 보여 준다. */
   onPressBackground?: (point: { latitude: number; longitude: number }) => void;
   /** 지도 이동·줌이 멈췄을 때 보이는 영역(이 지역 재검색, #6). */
@@ -326,6 +328,7 @@ export function PlaceMap<T extends MapPinPlace>({
   bottomInset,
   showZoomControls = true,
   showMapControls = true,
+  showMyLocationControl = false,
   onPressBackground,
   onRegionIdle,
   onPickPoint,
@@ -391,6 +394,9 @@ export function PlaceMap<T extends MapPinPlace>({
   const routeFitKey = routeMode ? routeStops.map((stop) => stop.id).join('>') : null;
   const naver = useNaverMap();
   const [locating, setLocating] = useState(false);
+  /** 내 위치 버튼 상태: 한 번 누르면 Follow, 다시 누르면 Face, 다시 누르면 None. */
+  const [trackingMode, setTrackingMode] = useState<LocationTrackingMode>('None');
+  const trackingModeRef = useRef<LocationTrackingMode>('None');
   const [notice, setNotice] = useState<string | null>(null);
   const [mapReady, setMapReady] = useState(false);
   // 지도 SDK 가 `onInitialized` 를 끝내 주지 않는 경우(키·네트워크 문제)에도 스켈레톤이 화면을 덮지 않게 한다.
@@ -715,9 +721,31 @@ export function PlaceMap<T extends MapPinPlace>({
     mapRef.current?.animateRegionTo({ ...naverBounds(clusterZoomRegion(cluster, viewport, members)), duration: duration(360) });
   }, [byId, duration, viewport]);
 
-  /** 내 위치로 이동. 권한이 없으면 조용히 한 줄 안내만 남긴다(지도는 그대로). */
+  const applyTrackingMode = useCallback((mode: LocationTrackingMode) => {
+    trackingModeRef.current = mode;
+    setTrackingMode(mode);
+    mapRef.current?.setLocationTrackingMode(mode);
+  }, []);
+
+  /**
+   * 내 위치 버튼(2026-12-21): 한 번 누르면 Follow(내 위치로 이동·따라가기),
+   * 이미 내 위치를 따라가는 중이면 다시 눌러 Face(휴대폰 방향 나침반),
+   * 나침반 중 한 번 더 누르면 None(추적 해제). 지도를 손으로 움직이면 SDK 가 NoFollow 로 바꾼다.
+   * 권한이 없으면 조용히 한 줄 안내만 남긴다(지도는 그대로).
+   */
   const goToMe = useCallback(async () => {
     if (locating) return;
+    const currentMode = trackingModeRef.current;
+    if (currentMode === 'Follow') {
+      hapticLight('select');
+      applyTrackingMode('Face');
+      return;
+    }
+    if (currentMode === 'Face') {
+      hapticLight('select');
+      applyTrackingMode('None');
+      return;
+    }
     setLocating(true);
     setNotice(null);
     try {
@@ -741,16 +769,21 @@ export function PlaceMap<T extends MapPinPlace>({
       const me = { latitude: position.coords.latitude, longitude: position.coords.longitude };
       setHere(me);
       void followMe();
-      mapRef.current?.animateRegionTo({
-        ...naverBounds({ ...me, latitudeDelta: MY_LOCATION_DELTA, longitudeDelta: MY_LOCATION_DELTA }),
-        duration: duration(420),
+      // 먼저 현재 위치로 카메라를 옮겨(줌도 가까이) 두고 Follow 를 켠다. Follow 뒤에 카메라 API 를
+      // 부르면 SDK 가 그 이동을 NoFollow 로 바꿔 버리므로 순서를 지킨다.
+      mapRef.current?.animateCameraTo({
+        latitude: me.latitude,
+        longitude: me.longitude,
+        zoom: Math.max(15, zoomLevel ?? 14),
+        duration: duration(320),
       });
+      applyTrackingMode('Follow');
     } catch {
       setNotice('현재 위치를 확인하지 못했어요.');
     } finally {
       setLocating(false);
     }
-  }, [duration, followMe, locating]);
+  }, [applyTrackingMode, duration, followMe, locating, zoomLevel]);
 
   const measureMap = useCallback((event: LayoutChangeEvent) => {
     const { width, height } = event.nativeEvent.layout;
@@ -806,6 +839,11 @@ export function PlaceMap<T extends MapPinPlace>({
         onTapMap={(tap) => onPressBackground?.({ latitude: tap.latitude, longitude: tap.longitude })}
         onTapSymbol={onTapSymbol}
         onCameraChanged={({ region }) => pushLiveCamera(region)}
+        // 지도를 손으로 끌거나 돌리면 SDK 가 따라가기·나침반을 NoFollow 로 바꾸고 여기로 알려 준다.
+        onOptionChanged={({ locationTrackingMode }) => {
+          trackingModeRef.current = locationTrackingMode;
+          setTrackingMode(locationTrackingMode);
+        }}
         onCameraIdle={({ region, ...camera }) => {
           // 손을 떼면 그 자리에서 바로 맞춘다(대기 중인 스로틀 값은 버린다).
           stopLivePush();
@@ -918,7 +956,67 @@ export function PlaceMap<T extends MapPinPlace>({
       {/* 첫 로딩(#40): 지도가 준비되기 전 흰 화면 대신 지도 스켈레톤. */}
       <MapSkeleton visible={!mapReady} />
 
-      {showZoomControls ? (
+      {showMyLocationControl && !showMapControls ? (
+        <View style={[styles.routeControls, { bottom: controlsBottom }]} pointerEvents="box-none">
+          {notice ? (
+            <View style={[styles.notice, { backgroundColor: colors.surface }]}>
+              <Text style={[styles.noticeText, { color: colors.inkSoft }]} numberOfLines={2}>
+                {notice}
+              </Text>
+            </View>
+          ) : null}
+          <PressableScale hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel={
+              trackingMode === 'Face'
+                ? '나침반 추적 끄기'
+                : trackingMode === 'Follow'
+                  ? '한 번 더 누르면 나침반 모드'
+                  : '내 위치로 이동'
+            }
+            accessibilityState={{ busy: locating, selected: trackingMode !== 'None' }}
+            onPress={() => void goToMe()}
+            style={[
+              styles.control,
+              { backgroundColor: colors.surface, borderColor: colors.lineStrong },
+              trackingMode !== 'None' ? styles.controlActive : null,
+            ]}
+          >
+            {locating ? (
+              <ActivityIndicator size="small" color={colors.ink} />
+            ) : (
+              <Ionicons
+                name={trackingMode === 'Face' ? 'compass' : trackingMode === 'Follow' || trackingMode === 'NoFollow' || here ? 'locate' : 'locate-outline'}
+                size={19}
+                color={trackingMode !== 'None' || here ? MY_LOCATION_COLOR : colors.ink}
+              />
+            )}
+          </PressableScale>
+          {showZoomControls ? (
+            <View style={[styles.zoomPill, { backgroundColor: colors.surface, borderColor: colors.lineStrong }]} pointerEvents="box-none">
+              <PressableScale
+                accessibilityRole="button"
+                accessibilityLabel="지도 확대"
+                hitSlop={6}
+                onPress={() => zoomBy(1)}
+                style={styles.zoomButton}
+              >
+                <Ionicons name="add" size={20} color={colors.ink} />
+              </PressableScale>
+              <View style={[styles.zoomDivider, { backgroundColor: colors.line }]} />
+              <PressableScale
+                accessibilityRole="button"
+                accessibilityLabel="지도 축소"
+                hitSlop={6}
+                onPress={() => zoomBy(-1)}
+                style={styles.zoomButton}
+              >
+                <Ionicons name="remove" size={20} color={colors.ink} />
+              </PressableScale>
+            </View>
+          ) : null}
+        </View>
+      ) : showZoomControls ? (
         <View
           style={[styles.zoomControls, { bottom: controlsBottom + (showMapControls ? 156 : 0), backgroundColor: colors.surface, borderColor: colors.lineStrong }]}
           pointerEvents="box-none"
@@ -975,15 +1073,29 @@ export function PlaceMap<T extends MapPinPlace>({
         ) : null}
         <PressableScale hitSlop={6}
           accessibilityRole="button"
-          accessibilityLabel={here ? '내 위치로 이동(지도에 현재 위치 표시 중)' : '내 위치로 이동'}
-          accessibilityState={{ busy: locating, selected: Boolean(here) }}
+          accessibilityLabel={
+            trackingMode === 'Face'
+              ? '나침반 추적 끄기'
+              : trackingMode === 'Follow'
+                ? '한 번 더 누르면 나침반 모드'
+                : here ? '내 위치로 이동(지도에 현재 위치 표시 중)' : '내 위치로 이동'
+          }
+          accessibilityState={{ busy: locating, selected: trackingMode !== 'None' || Boolean(here) }}
           onPress={() => void goToMe()}
-          style={[styles.control, { backgroundColor: colors.surface, borderColor: colors.lineStrong }, here ? styles.controlActive : null]}
+          style={[
+            styles.control,
+            { backgroundColor: colors.surface, borderColor: colors.lineStrong },
+            trackingMode !== 'None' || here ? styles.controlActive : null,
+          ]}
         >
           {locating ? (
             <ActivityIndicator size="small" color={colors.ink} />
           ) : (
-            <Ionicons name={here ? 'locate' : 'locate-outline'} size={19} color={here ? MY_LOCATION_COLOR : colors.ink} />
+            <Ionicons
+              name={trackingMode === 'Face' ? 'compass' : trackingMode === 'Follow' || trackingMode === 'NoFollow' || here ? 'locate' : 'locate-outline'}
+              size={19}
+              color={trackingMode !== 'None' || here ? MY_LOCATION_COLOR : colors.ink}
+            />
           )}
         </PressableScale>
       </View> : null}
@@ -1001,11 +1113,19 @@ const styles = StyleSheet.create({
   // zIndex: 네이버 지도는 네이티브 뷰라, 같은 부모의 뒤 형제가 지도 위에 오지 못하는 기기가 있다.
   // 도구 버튼은 언제나 지도 위에 있어야 하므로 합성 레이어 순서를 숫자로 고정한다(2026-12-15).
   controls: { position: 'absolute', right: spacing.screen, alignItems: 'flex-end', gap: spacing.sm, zIndex: 3 },
+  routeControls: { position: 'absolute', right: spacing.screen, alignItems: 'flex-end', gap: spacing.sm, zIndex: 3 },
   /** 테마를 따르는 `+`/`-` 한 묶음(밤에는 어두운 면 + 옅은 테두리). */
   zoomControls: {
     position: 'absolute',
     right: spacing.screen,
     zIndex: 3,
+    width: 44,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    overflow: 'hidden',
+    ...shadow.floatSoft,
+  },
+  zoomPill: {
     width: 44,
     borderRadius: radius.md,
     borderWidth: 1,

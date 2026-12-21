@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Keyboard, ScrollView, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -53,9 +53,6 @@ export interface RouteAddPickerProps {
   onSheetInsetChange?: (inset: number) => void;
 }
 
-/** 검색어를 넣은 뒤 결과를 부르기까지 잠깐 기다린다(글자마다 호출하지 않게). */
-const SEARCH_DEBOUNCE_MS = 320;
-
 /**
  * 동선에 가게 끼워 넣기(2026-12-15, 2026-12-21 검색·지도 탭 추가).
  *
@@ -87,20 +84,45 @@ export function RouteAddPicker({
   const { height } = useWindowDimensions();
   const keyboardHeight = useKeyboardHeight();
 
-  const [query, setQuery] = useState('');
+  // 2026-12-21 실기기(IMG_9898): 글자를 칠 때마다 API 결과가 갈아끼워지며 한글 조합·입력이 끊겼다.
+  // 입력칸은 draft만 들고, 키보드 검색 또는 `검색` 버튼을 눌렀을 때만 submittedQuery를 바꿔
+  // API와 결과 목록이 움직이게 한다. 타이핑 중에는 검색 요청도 목록 갱신도 없다.
+  const [draft, setDraft] = useState('');
+  const [submittedQuery, setSubmittedQuery] = useState('');
+  const [searchNonce, setSearchNonce] = useState(0);
   const [results, setResults] = useState<RoutePlace[]>([]);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [measuredHeight, setMeasuredHeight] = useState(0);
 
-  const trimmedQuery = normalizeSearchText(query);
+  const draftQuery = normalizeSearchText(draft);
+  const trimmedQuery = normalizeSearchText(submittedQuery);
+
+  const clearSearch = () => {
+    setDraft('');
+    setSubmittedQuery('');
+    setResults([]);
+    setSearching(false);
+    setSearchError(null);
+  };
+
+  const runSearch = () => {
+    const next = normalizeSearchText(draft);
+    if (!next) {
+      clearSearch();
+      return;
+    }
+    setSubmittedQuery(next);
+    setSearchNonce((value) => value + 1);
+    Keyboard.dismiss();
+  };
 
   // 시트 윗선이 화면 어디인지 부모(지도 확대/축소 버튼)에 알려 준다.
   useEffect(() => {
     if (measuredHeight > 0) onSheetInsetChange?.(keyboardHeight + measuredHeight);
   }, [keyboardHeight, measuredHeight, onSheetInsetChange]);
 
-  // 입력이 멈추면 장소 검색 API 를 부른다. 검색어가 바뀌면 이전 요청은 취소한다.
+  // 검색은 키보드 검색·`검색` 버튼으로 확정했을 때만 한 번 부른다. 검색어가 바뀌면 이전 요청은 취소한다.
   useEffect(() => {
     if (!trimmedQuery) {
       setResults([]);
@@ -111,34 +133,32 @@ export function RouteAddPicker({
     const controller = new AbortController();
     setSearching(true);
     setSearchError(null);
-    const timer = setTimeout(() => {
-      void api
-        .searchPlaces(trimmedQuery, 6, {
-          signal: controller.signal,
-          origin: lastStop ? { lat: lastStop.lat, lng: lastStop.lng } : null,
-        })
-        .then((response) => {
-          if (controller.signal.aborted) return;
-          const mapped: RoutePlace[] = [];
-          for (const item of response.items ?? []) {
-            const place = routePlaceFromSearchItem(item);
-            if (place) mapped.push(place);
-          }
-          setResults(mapped);
-          setSearching(false);
-        })
-        .catch(() => {
-          if (controller.signal.aborted) return;
-          setResults([]);
-          setSearching(false);
-          setSearchError('검색하지 못했어요. 잠시 뒤 다시 시도해 주세요.');
-        });
-    }, SEARCH_DEBOUNCE_MS);
+    setResults([]);
+    void api
+      .searchPlaces(trimmedQuery, 6, {
+        signal: controller.signal,
+        origin: lastStop ? { lat: lastStop.lat, lng: lastStop.lng } : null,
+      })
+      .then((response) => {
+        if (controller.signal.aborted) return;
+        const mapped: RoutePlace[] = [];
+        for (const item of response.items ?? []) {
+          const place = routePlaceFromSearchItem(item);
+          if (place) mapped.push(place);
+        }
+        setResults(mapped);
+        setSearching(false);
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setResults([]);
+        setSearching(false);
+        setSearchError('검색하지 못했어요. 잠시 뒤 다시 시도해 주세요.');
+      });
     return () => {
-      clearTimeout(timer);
       controller.abort();
     };
-  }, [api, lastStop, trimmedQuery]);
+  }, [api, lastStop, searchNonce, trimmedQuery]);
 
   const savedPool = useMemo(() => {
     const seen = new Set<string>();
@@ -235,36 +255,62 @@ export function RouteAddPicker({
           </PressableScale>
         </View>
 
-        <View style={[styles.searchBox, searching ? styles.searchBoxBusy : null]}>
-          <Ionicons name="search" size={17} color={colors.inkFaint} />
-          <TextInput
-            value={query}
-            onChangeText={(value) => {
-              setQuery(value);
-              if (searchError) setSearchError(null);
-            }}
-            placeholder="가게 이름이나 주소로 찾기"
-            placeholderTextColor={colors.inkFaint}
-            style={styles.searchInput}
-            autoCorrect={false}
-            autoCapitalize="none"
-            returnKeyType="search"
-            accessibilityLabel="가게 검색"
-          />
-          {query ? (
-            <PressableScale
-              accessibilityRole="button"
-              accessibilityLabel="검색어 지우기"
-              hitSlop={8}
-              haptic={false}
-              onPress={() => setQuery('')}
-              style={styles.searchClear}
-            >
-              <Ionicons name="close-circle" size={17} color={colors.inkFaint} />
-            </PressableScale>
-          ) : null}
+        <View style={styles.searchRow}>
+          <View style={[styles.searchBox, searching ? styles.searchBoxBusy : null]}>
+            <Ionicons name="search" size={17} color={colors.inkFaint} />
+            <TextInput
+              value={draft}
+              onChangeText={(value) => {
+                setDraft(value);
+                if (searchError) setSearchError(null);
+                if (!normalizeSearchText(value)) {
+                  setSubmittedQuery('');
+                  setResults([]);
+                  setSearching(false);
+                }
+              }}
+              placeholder="가게 이름이나 주소로 찾기"
+              placeholderTextColor={colors.inkFaint}
+              style={styles.searchInput}
+              autoCorrect={false}
+              autoCapitalize="none"
+              returnKeyType="search"
+              onSubmitEditing={runSearch}
+              accessibilityLabel="가게 검색"
+            />
+            {draft ? (
+              <PressableScale
+                accessibilityRole="button"
+                accessibilityLabel="검색어 지우기"
+                hitSlop={8}
+                haptic={false}
+                onPress={clearSearch}
+                style={styles.searchClear}
+              >
+                <Ionicons name="close-circle" size={17} color={colors.inkFaint} />
+              </PressableScale>
+            ) : null}
+          </View>
+          <PressableScale
+            accessibilityRole="button"
+            accessibilityLabel={searching ? '가게 찾는 중' : '가게 검색'}
+            accessibilityState={{ busy: searching, disabled: !draftQuery || searching }}
+            onPress={runSearch}
+            disabled={!draftQuery || searching}
+            style={[styles.searchButton, !draftQuery || searching ? styles.searchButtonOff : null]}
+          >
+            {searching ? (
+              <ActivityIndicator size="small" color={colors.onPrimary} />
+            ) : (
+              <Text style={styles.searchButtonText}>검색</Text>
+            )}
+          </PressableScale>
         </View>
-        <Text style={styles.searchHint}>지도를 눌러서 고른 곳도 추가할 수 있어요</Text>
+        <Text style={styles.searchHint}>
+          {draftQuery && draftQuery !== trimmedQuery
+            ? '다 쓴 뒤 검색을 누르면 찾아 드려요'
+            : '지도를 눌러서 고른 곳도 추가할 수 있어요'}
+        </Text>
 
         {notice ? <Text accessibilityLiveRegion="polite" style={styles.notice}>{notice}</Text> : null}
 
@@ -344,7 +390,9 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.line,
   },
+  searchRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   searchBox: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
@@ -354,6 +402,17 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     paddingHorizontal: 14,
   },
   searchBoxBusy: { opacity: 0.85 },
+  searchButton: {
+    minWidth: 58,
+    height: 44,
+    borderRadius: radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+    backgroundColor: colors.primary,
+  },
+  searchButtonOff: { opacity: 0.42 },
+  searchButtonText: { ...typography.body, fontSize: 14, fontWeight: '700', color: colors.onPrimary },
   searchInput: {
     flex: 1,
     minWidth: 0,
@@ -370,6 +429,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   sectionRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   section: { ...typography.micro, fontWeight: '700', color: colors.inkFaint, paddingTop: spacing.sm, paddingBottom: 2 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52 },
+  // 검색은 확정했을 때만 결과를 바꾸므로 타이핑 중에는 목록이 흔들리지 않는다.
   thumb: {
     width: 40,
     height: 40,
