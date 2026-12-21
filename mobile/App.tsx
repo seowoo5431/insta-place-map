@@ -65,6 +65,7 @@ import { clearPendingAdFreePurchase, finalizeAdFreePurchase, initializeIap, reco
 import { parseCollectionDeepLink, parseFolderDeepLink, parseInviteDeepLink, parsePartyDeepLink, parsePlaceDeepLink, parseSharedPlaceDeepLink } from './src/utils/deepLink';
 import { receiptCleanupKey, rememberLinkedReceipts, linkedReceipts, forgetLinkedReceipt } from './src/services/linkedReceipts';
 import { peekPendingShares, removePendingShares, type PendingShare } from './src/services/shareQueue';
+import { clearShareFoldersCache, syncShareFoldersCache } from './src/services/shareFoldersCache';
 import { canRetryReceipt, itemsWithFolder, itemsWithoutFolder, partitionUploadingShares, resolvePendingFolder, splitPendingShares } from './src/services/pendingShareQueue';
 import { clearPlaceCache } from './src/services/placeCache';
 import { parseSharedIntent } from './src/utils/shareInput';
@@ -387,6 +388,23 @@ function Root() {
   const ownerId = auth.status === 'signedIn' ? auth.session.user.id : null;
   const sessionReady = auth.status !== 'booting';
 
+  // iOS 공유 시트가 폴더 줄을 바로 그릴 수 있게 App Group(`folders.json`)에 폴더 목록을 동기화한다(2026-12-21).
+  // 로그아웃하면 지운다 — 확장은 계정 id 가 다르면 캐시를 그리지 않는다.
+  useEffect(() => {
+    if (!ownerId) {
+      void clearShareFoldersCache();
+      return undefined;
+    }
+    let active = true;
+    void api.listFolders()
+      .then(({ items }) => {
+        if (active) return syncShareFoldersCache(ownerId, items);
+        return undefined;
+      })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [api, ownerId, revision]);
+
   // 마지막으로 보던 탭·지도 위치·필터를 되살린다(#16). 계정이 바뀌면 그 계정의 상태만.
   useEffect(() => {
     if (!ownerId) {
@@ -699,6 +717,8 @@ function Root() {
           text: item.text || null,
           idempotency_key: item.idempotency_key,
           folder_id: folderId,
+          // 공유 시트의 '새 폴더 만들기'로 적은 이름(2026-12-21). 폴더를 골랐으면 보내지 않는다.
+          new_folder_name: folderId ? null : (item.new_folder_name ?? null),
           // Match the share extension's strict save rules on retry.
           source: 'ios_share',
         });
@@ -1053,6 +1073,20 @@ function Root() {
       if (/^pinmap:\/{0,3}(?:add|capture)(?:[/?#]|$)/i.test((url ?? '').trim())) {
         setAddSearchQuery(null);
         setPasteOpen(true);
+        return;
+      }
+      // 공유 시트의 '앱에서 열기'(2026-12-21): 접수한 링크를 보는 받은 링크 화면을 연다.
+      if (/^pinmap:\/{0,3}share(?:[/?#]|$)/i.test((url ?? '').trim())) {
+        setSelected(null);
+        setShareMapOpen(false);
+        setSharedSlug(null);
+        setSharedFolderCode(null);
+        setSharedPlaceSlug(null);
+        setFoldersOpen(false);
+        setRouteOpen(null);
+        setPasteOpen(false);
+        setAnalysisInboxOpen(true);
+        setTab('home');
         return;
       }
       // 공유된 장소 하나(/p/{slug} → pinmap://p/{slug}): 그 장소 미리보기를 연다.

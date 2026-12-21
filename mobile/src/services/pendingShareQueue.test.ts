@@ -175,3 +175,9 @@ test('정리 재시도 표시는 서버·원 계정·연결 회원·접수번호
   assert.notEqual(key, receiptCleanupKey('server', { ...a, idempotency_key: 'k2' }, 'member'));
   assert.equal(key.includes(a.url), false);
 });
+
+test('새 폴더 이름만 있는 공유도 폴더 목록을 기다리지 않고 보낼 수 있다(2026-12-21)', () => {
+  const queued = [item({ idempotency_key: 'new-folder', new_folder_name: '데이트' })];
+  assert.deepEqual(itemsWithoutFolder(queued).map((row) => row.idempotency_key), ['new-folder']);
+  assert.equal(itemsWithFolder(queued).length, 0);
+});

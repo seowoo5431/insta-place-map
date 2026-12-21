@@ -25,6 +25,9 @@ public final class TtangkongWidgetModule: Module {
   /// 한 파일(UserDefaults 배열)을 읽고-고쳐-쓰면 앱이 목록을 읽은 뒤 확장이 새 항목을 추가했을 때
   /// 앱이 예전 목록으로 덮어써 새 항목을 잃는다(널 검토 ③). 파일은 확장과 같은 경로다.
   private let pendingDirectoryPath = "Library/Application Support/ios-share/pending"
+  /// iOS 공유 시트가 폴더 줄을 바로 그릴 때 읽는 캐시(2026-12-21).
+  /// 앱이 폴더 목록을 읽거나 바꿀 때마다 계정 id·폴더 id·이름·색·장소 수·수정 시각만 동기화한다.
+  private let shareFoldersPath = "Library/Application Support/ios-share/folders.json"
   /// 예전 버전(1401 이하)이 UserDefaults 배열로 둔 공유 큐 키 — 읽을 때 파일로 옮긴다.
   private let legacyPendingSharesKey = "share.pending.v1"
 
@@ -106,6 +109,30 @@ public final class TtangkongWidgetModule: Module {
   func clearPendingShares() {
     clearPendingFiles()
     UserDefaults(suiteName: appGroup)?.removeObject(forKey: legacyPendingSharesKey)
+  }
+
+  // MARK: - 공유 시트 폴더 목록 캐시
+
+  /// 공유 확장이 읽을 폴더 목록 JSON 을 App Group 컨테이너에 쓴다(2026-12-21).
+  /// 받은 문자열을 그대로 저장하고, 다시 읽어 같은 내용인지 확인한다.
+  @JS
+  func setShareFolders(json: String) -> Bool {
+    guard let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup),
+          let data = json.data(using: .utf8) else { return false }
+    let file = container.appendingPathComponent(shareFoldersPath)
+    let manager = FileManager.default
+    do {
+      try manager.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+      try data.write(to: file, options: .atomic)
+      return (try? Data(contentsOf: file)) == data
+    } catch { return false }
+  }
+
+  /// 공유 시트 폴더 캐시를 지운다(로그아웃·계정 삭제).
+  @JS
+  func clearShareFolders() {
+    guard let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup) else { return }
+    try? FileManager.default.removeItem(at: container.appendingPathComponent(shareFoldersPath))
   }
 
   // MARK: - 접수별 파일 큐

@@ -2085,6 +2085,29 @@ def batch_delete_places(
 _SHARE_EXTENSION_ISSUER = "pinmap-ios-share"
 
 
+def _resolve_share_folder_id(owner: str | None, folder_id: str | None, new_folder_name: str | None) -> str | None:
+    """공유 시트에서 고른 폴더 id. 새 폴더 이름을 적어 보냈으면 그 이름의 폴더를 만들거나 재사용한다.
+
+    - 폴더 생성은 확장이 아니라 서버가 계정에 한다(공유 확장 자격증명에는 폴더 생성 권한을 넣지 않는다).
+    - 같은 이름의 내 폴더가 이미 있으면 새로 만들지 않고 그 폴더에 담는다(재전송·재공유로 폴더가 쌓이지 않게).
+    - 만들지 못해도 공유 자체는 폴더 없이 접수한다(장소를 잃지 않는다).
+    """
+    if folder_id:
+        return folder_id
+    name = (new_folder_name or "").strip()
+    if not owner or not name:
+        return folder_id
+    name = name[:40]
+    for folder in db.list_collections(owner):
+        if folder.get("user_id") == owner and (folder.get("title") or "").strip() == name:
+            return folder["id"]
+    try:
+        return db.create_collection(owner, name)["id"]
+    except Exception:
+        LOGGER.debug("share new folder create failed", exc_info=True)
+        return None
+
+
 @app.post("/api/place-analysis-jobs/ios-share/registration")
 def register_ios_share(payload: ShareExtensionRegistration, ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, str]:
     user = require_user(ctx)
@@ -2107,7 +2130,13 @@ def ios_share_folders(
     if not isinstance(owner, str) or not db.get_user(owner):
         raise api_error(401, "unauthorized", "땅콩 앱에서 공유를 먼저 준비해 주세요.")
     items = [
-        {"id": folder["id"], "title": folder["title"], "emoji": folder["emoji"], "color": folder["color"]}
+        {
+            "id": folder["id"], "title": folder["title"], "emoji": folder["emoji"], "color": folder["color"],
+            # 시트의 폴더 줄에 'N개 장소'와 '최근' 순서를 그리기 위해 함께 준다(2026-12-21).
+            "place_count": len(db.collection_place_ids(folder["id"])),
+            "updated_at": folder.get("updated_at"),
+            "is_owner": folder.get("user_id") == owner,
+        }
         for folder in db.list_collections(owner)
     ]
     return {"items": items, "total": len(items)}
@@ -2128,8 +2157,9 @@ def create_ios_share(payload: PlaceAnalysisJobCreate, credentials: Annotated[HTT
     key = f"{prefix}_{payload.idempotency_key}"
     # iOS 공유는 **항상 수동 저장**이다(7차 점검). 장소를 확실히 찾았더라도 공유 시트에서
     # '저장'을 누르기 전에는 핀이 생기면 안 된다(공유만 하고 지나가는 링크가 지도를 덮지 않게).
+    folder_id = _resolve_share_folder_id(owner, payload.folder_id, payload.new_folder_name)
     job, duplicate = place_analysis_jobs.create(
-        owner, payload.url, payload.text, key, manual_save=True, folder_id=payload.folder_id,
+        owner, payload.url, payload.text, key, manual_save=True, folder_id=folder_id,
     )
     if push_token := claims.get("push"):
         analysis_push.enqueue(job["id"], push_token)
@@ -2144,9 +2174,10 @@ def create_place_analysis_job(payload: PlaceAnalysisJobCreate, ctx: Annotated[au
         raise api_error(400, "empty_input", "링크나 캡션을 붙여넣어 주세요.")
     _require_safe_url(url)
     _rate_limit("analysis_job", owner_id=ctx.owner_id)
+    folder_id = _resolve_share_folder_id(ctx.owner_id, payload.folder_id, payload.new_folder_name)
     job, duplicate = place_analysis_jobs.create(
         ctx.owner_id, url, text, payload.idempotency_key, manual_save=payload.manual_save,
-        folder_id=payload.folder_id,
+        folder_id=folder_id,
     )
     return JSONResponse({"job": job, "duplicate": duplicate}, status_code=200 if duplicate else 202)
 

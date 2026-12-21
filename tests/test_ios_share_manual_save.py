@@ -226,3 +226,71 @@ def test_share_retry_after_the_app_opens_keeps_one_inbox_entry_and_no_pin(client
     after = client.get("/api/place-analysis-jobs", headers=headers).json()
     assert after["total"] == 1
     assert after["items"][0]["saved_place_id"] == saved.json()["place"]["id"]
+
+
+def test_ios_share_new_folder_name_creates_one_folder_and_saves_into_it(client, login, monkeypatch):
+    """공유 시트의 '새 폴더 만들기': 확장이 보낸 새 폴더 이름으로 서버가 폴더를 만들고, 그 폴더에 담는다.
+
+    재전송·재공유로 같은 이름이 다시 와도 폴더는 하나만 생긴다.
+    """
+    from app.services import place_analysis_jobs
+
+    session = login()
+    headers = _auth(session["access_token"])
+    extension = _extension_headers(client, lambda: session)
+    _confident_extract(monkeypatch)
+
+    created = client.post(
+        "/api/place-analysis-jobs/ios-share",
+        headers=extension,
+        json={"url": LINK, "idempotency_key": "new-folder-1", "new_folder_name": "  데이트  "},
+    )
+    assert created.status_code == 202, created.text
+    job_id = created.json()["job_id"]
+
+    folders = client.get("/api/place-analysis-jobs/ios-share/folders", headers=extension).json()["items"]
+    assert [(item["title"], item["place_count"]) for item in folders] == [("데이트", 0)]
+    folder_id = folders[0]["id"]
+
+    # 앱이 큐를 다시 보낼 때도(같은 이름) 같은 작업·같은 폴더를 쓴다 — 폴더가 늘어나지 않는다.
+    resent = client.post(
+        "/api/place-analysis-jobs",
+        headers=headers,
+        json={"url": LINK, "text": None, "idempotency_key": "new-folder-1", "manual_save": True, "new_folder_name": "데이트"},
+    )
+    assert resent.status_code == 200, resent.text
+    assert resent.json()["duplicate"] is True
+    assert resent.json()["job"]["id"] == job_id
+    assert len(client.get("/api/folders", headers=headers).json()["items"]) == 1
+
+    assert place_analysis_jobs._run_job(job_id)
+    saved = client.post(
+        f"/api/place-analysis-jobs/{job_id}/save",
+        headers=headers,
+        json={
+            "name": "성심당 본점", "address": "대전 중구 대종로480번길 15", "region": "대전 중구",
+            "category": "카페", "lat": 36.327, "lng": 127.427, "coord_accuracy": "exact",
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["folder"]["id"] == folder_id
+    folder = client.get(f"/api/folders/{folder_id}", headers=headers).json()
+    assert folder["place_ids"] == [saved.json()["place"]["id"]]
+
+
+def test_ios_share_new_folder_name_reuses_my_existing_folder_with_the_same_title(client, login):
+    """같은 이름의 내 폴더가 이미 있으면 새로 만들지 않고 그 폴더를 고른다."""
+    session = login()
+    headers = _auth(session["access_token"])
+    extension = _extension_headers(client, lambda: session)
+    existing = client.post("/api/folders", headers=headers, json={"title": "동네 맛집", "color": "rose"}).json()
+
+    created = client.post(
+        "/api/place-analysis-jobs/ios-share",
+        headers=extension,
+        json={"url": LINK, "idempotency_key": "new-folder-2", "new_folder_name": "동네 맛집"},
+    )
+    assert created.status_code == 202, created.text
+    job = client.get(f"/api/place-analysis-jobs/{created.json()['job_id']}", headers=headers).json()["job"]
+    assert job["folder_id"] == existing["id"]
+    assert len(client.get("/api/folders", headers=headers).json()["items"]) == 1

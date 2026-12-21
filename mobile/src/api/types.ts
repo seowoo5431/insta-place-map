@@ -1690,6 +1690,8 @@ export interface StartPlaceAnalysisInput {
   text?: string | null;
   idempotency_key: string;
   folder_id?: string | null;
+  /** 공유 시트의 '새 폴더 만들기'로 적은 이름(선택). 서버가 그 이름의 폴더를 만든다(2026-12-21). */
+  new_folder_name?: string | null;
 }
 export interface PlaceAnalysisResponse { job: PlaceAnalysisJob; duplicate?: boolean }
 export interface PlaceAnalysisListResponse { items: PlaceAnalysisJob[]; total: number }

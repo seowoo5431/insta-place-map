@@ -19,6 +19,8 @@ export interface PendingShareLike {
   account_id?: string | null;
   /** 공유 시트에서 고른 폴더 id(선택). */
   collection_id?: string | null;
+  /** 공유 시트의 '새 폴더 만들기'로 적은 이름(선택, 2026-12-21). */
+  new_folder_name?: string | null;
   /** 확장이 백그라운드 URLSession 에 넘긴 접수 상태(2026-12-19): `queued` · `uploading` · `failed`. */
   upload_state?: string | null;
   /** 마지막 상태 변경 시각(epoch 초). */

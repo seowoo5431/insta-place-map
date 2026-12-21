@@ -89,12 +89,11 @@ test('공유 확장은 링크가 여러 개여도 게시물 하나를 골라 받
   assert.match(swift, /timeoutInterval: 10/);
 });
 
-test('공유 확장은 폴더 선택·완료 화면 없이 바로 닫고 상단 알림만 띄운다(2026-12-07)', () => {
+test('공유 확장은 전체 화면 완료 창 없이 접수 뒤 바로 닫고 상단 알림만 띄운다(2026-12-07)', () => {
   const swift = readFileSync(join(__dirname, 'ShareViewController.swift'), 'utf8');
-  // 폴더 선택 UI 와 전체 화면 완료 창이 사라졌다.
-  assert.doesNotMatch(swift, /pickFolder|어느 폴더에 담을까요/);
+  // 예전의 전체 화면 완료 창은 사라졌다(2026-12-21부터는 시트 안에서 폴더를 고른다).
   assert.doesNotMatch(swift, /땅콩에 링크를 보냈어요/);
-  assert.doesNotMatch(swift, /folder_id: await|folder_id: folderId/);
+  assert.doesNotMatch(swift, /어느 폴더에 담을까요/);
   // 접수/보관 안내는 iOS 상단 배너(UNUserNotificationCenter)로만 한다.
   assert.match(swift, /import UserNotifications/);
   assert.match(swift, /UNUserNotificationCenter\.current\(\)/);
@@ -105,22 +104,24 @@ test('공유 확장은 폴더 선택·완료 화면 없이 바로 닫고 상단 
   assert.doesNotMatch(swift, /requestAuthorization/);
   // 서버 접수 전에 기기 큐에 계정·receipt 와 함께 먼저 보관한다.
   assert.match(swift, /queue\(payload, accountId: owner/);
-  // 창은 접수 직후 스스로 닫는다(별도 '닫기' 버튼을 기다리지 않는다).
-  assert.match(swift, /private func close\(\) \{\n    extensionContext\?\.completeRequest/);
-  assert.doesNotMatch(swift, /closeButton/);
+  // 창은 접수 직후 스스로 닫는다(별도의 결과 화면을 기다리지 않는다).
+  const close = swift.slice(swift.indexOf('private func close()'), swift.indexOf('// MARK: - 준비'));
+  assert.ok(close.includes('extensionContext?.completeRequest'), 'close()가 completeRequest로 창을 닫아야 한다');
   // 2026-12-19: 접수 전(확장 안)에는 성공 배너를 띄우지 않는다 — 본 앱이 200/202 + job_id 확인 뒤에만 띄운다.
   assert.doesNotMatch(swift, /땅콩에서 장소를 찾고 있어요/);
 });
 
 test('공유 시트는 서버 응답을 기다리지 않고 즉시 닫는다(2026-12-19 검은 반화면 제거)', () => {
   const swift = readFileSync(join(__dirname, 'ShareViewController.swift'), 'utf8');
-  // 예전에는 URLSession.shared.data(for:) 로 서버 응답을 기다린 뒤에 닫았다 → 빈 검은 시트가 멈춰 보였다.
+  // 업로드는 응답을 기다리지 않는다(URLSession.shared.data(for:) 없음). 폴더 목록 조회만 짧게 기다린다.
   assert.doesNotMatch(swift, /URLSession\.shared/);
-  assert.doesNotMatch(swift, /\.data\(for:/);
-  // 빈 바탕이 보이지 않게 화면을 처음부터 감춘다.
-  assert.match(swift, /view\.isHidden = true/);
-  assert.match(swift, /view\.isOpaque = false/);
-  assert.match(swift, /view\.backgroundColor = \.clear/);
+  const accept = swift.slice(swift.indexOf('private func accept('), swift.indexOf('/// `앱에서 열기`'));
+  assert.ok(accept.length > 0, 'accept 구현을 찾지 못했다');
+  assert.doesNotMatch(accept, /\.data\(for:/);
+  // 검은 반화면은 시트를 흰색으로 칠하고(다크 모드에서도 라이트 고정) 내용을 그려 없앤다.
+  assert.match(swift, /overrideUserInterfaceStyle = \.light/);
+  assert.match(swift, /view\.backgroundColor = \.white/);
+  assert.match(swift, /backgroundColor = \.white/);
   // 일반 URLSession.shared 가 아니라 확장 전용 식별자의 백그라운드 세션에 맡긴다.
   assert.ok(swift.includes('URLSessionConfiguration.background(withIdentifier: "\\(group).ios-share.upload")'));
   assert.match(swift, /config\.sharedContainerIdentifier = group/);
@@ -143,21 +144,100 @@ test('공유 시트는 서버 응답을 기다리지 않고 즉시 닫는다(202
   assert.match(swift, /pendingDirectoryPath = "Library\/Application Support\/ios-share\/pending"/);
   assert.match(swift, /guard items\.count < maxPendingShares else \{ return nil \}/);
   assert.match(swift, /guard let saved = try\? Data\(contentsOf: file\)/);
-  // 저장 실패·용량 초과는 조용히 닫지 않고 짧은 실패 안내 후 닫는다.
-  assert.match(swift, /private func showFailure/);
-  assert.match(swift, /showFailure\("지금은 공유를 저장하지 못했어요\. 잠시 후 다시 공유해 주세요\."\)/);
-  // 저장 실패·용량 초과면 조용히 닫지 않고 시트에 안내를 보여 주며 시트를 유지한다(2026-12-19 구름이 확정).
-  assert.match(swift, /private func showFailure\(_ message: String\) \{\n    view\.isHidden = false/);
-  assert.match(swift, /dismissButton\.isHidden = false/);
-  const failedGuard = swift.slice(swift.indexOf('guard let key = queue(payload'), swift.indexOf('// 로그인 전이거나'));
-  assert.ok(failedGuard.includes('showFailure(') && !failedGuard.includes('close()'), '저장 실패 뒤에는 바로 닫지 않는다');
+  // 저장 실패·용량 초과는 조용히 닫지 않고 시트에 짧은 실패 안내를 띄우며 시트를 유지한다.
+  assert.match(swift, /sheet\.showError\("지금은 공유를 저장하지 못했어요\. 잠시 후 다시 공유해 주세요\."\)/);
+  const failedGuard = swift.slice(swift.indexOf('guard let key = queue(payload'), swift.indexOf('let upload = SharedContent('));
+  assert.ok(failedGuard.includes('showError(') && !failedGuard.includes('close()'), '저장 실패 뒤에는 바로 닫지 않는다');
   // 큐에 먼저 기록한 뒤(누락 방지) 업로드를 맡기고 닫는다.
-  const submit = swift.slice(swift.indexOf('private func submit()'), swift.indexOf('// MARK: - 백그라운드 전송'));
-  const queued = submit.indexOf('queue(payload, accountId: owner');
-  const scheduled = submit.indexOf('scheduleBackgroundUpload(payload: upload');
-  const closed = submit.indexOf('close()', scheduled);
+  const queued = accept.indexOf('queue(payload, accountId: owner');
+  const scheduled = accept.indexOf('scheduleBackgroundUpload(payload: upload');
+  const closed = accept.indexOf('close()', scheduled);
   assert.ok(queued > 0 && scheduled > queued, '큐 기록이 백그라운드 업로드보다 먼저여야 한다');
   assert.ok(closed > scheduled, '백그라운드 업로드 등록 뒤에 창을 닫는다');
+});
+
+test('공유 시트는 쏙핀 스타일 폴더 선택 화면을 그린다(2026-12-21 서우 님 사진)', () => {
+  const swift = readFileSync(join(__dirname, 'ShareViewController.swift'), 'utf8');
+  // 흰색 하프 시트·그랩바·상단 헤더(닫기 · 제목 · 앱에서 열기 · 부제)
+  assert.match(swift, /final class ShareSheetView: UIView/);
+  assert.match(swift, /grabber\.layer\.cornerRadius = 2\.5/);
+  assert.match(swift, /setTitle\("닫기", for: \.normal\)/);
+  assert.match(swift, /"어떤 폴더에 저장할까요\?"/);
+  assert.match(swift, /"분석은 뒤에서 하고, 끝나면 알려 드릴게요\."/);
+  assert.match(swift, /string: "앱에서 열기"/);
+  assert.match(swift, /NSUnderlineStyle\.single\.rawValue/);
+  // + 새 폴더 만들기 · 폴더 줄(색 아이콘·N개 장소·최근 배지) · 기본 저장(내 장소)
+  assert.match(swift, /title: "새 폴더 만들기"/);
+  assert.match(swift, /"최근"/);
+  assert.match(swift, /개 장소/);
+  assert.match(swift, /title: "내 장소에 저장", subtitle: "폴더 지정 없이 바로 담아요"/);
+  assert.match(swift, /symbol: "folder\.fill"/);
+  for (const color of ['peanut', 'peach', 'rose', 'lavender', 'mint', 'olive', 'slate']) {
+    assert.ok(swift.includes(`case "${color}":`), `폴더 색 ${color} 매핑이 없다`);
+  }
+  // 콜백 연결: 닫기 · 앱에서 열기 · 새 폴더 · 폴더 선택(nil = 폴더 없이 기본 저장)
+  assert.match(swift, /sheet\.onClose = \{/);
+  assert.match(swift, /sheet\.onOpenApp = \{/);
+  assert.match(swift, /sheet\.onNewFolder = \{/);
+  assert.match(swift, /sheet\.onSelect = \{ \[weak self\] folderId in/);
+  assert.match(swift, /row\.onTap = \{ \[weak self\] in self\?\.onSelect\?\(folder\.id\) \}/);
+  assert.match(swift, /defaultButton\.onTap = \{ \[weak self\] in self\?\.onSelect\?\(nil\) \}/);
+  // 새 폴더 이름은 alert 로 받아 그대로 접수한다(빈 이름은 접수하지 않는다).
+  assert.match(swift, /private func promptNewFolder\(\)/);
+  assert.match(swift, /UIAlertController\(title: "새 폴더 만들기"/);
+  assert.match(swift, /newFolderName: String\(name\.prefix\(30\)\)/);
+  assert.match(swift, /guard let self, !name\.isEmpty else \{ return \}/);
+  // '앱에서 열기' 는 접수 후 땅콩 앱 받은 링크 화면(pinmap://share)을 연다.
+  assert.match(swift, /URL\(string: "pinmap:\/\/share"\)/);
+  const app = readFileSync(join(MOBILE, 'App.tsx'), 'utf8');
+  assert.match(app, /pinmap:.*\{0,3\}share/);
+  assert.match(app, /setAnalysisInboxOpen\(true\)/);
+});
+
+test('공유 시트는 폴더 목록을 App Group 캐시에서 먼저 그리고 공유 전용 토큰으로 확인한다(2026-12-21)', () => {
+  const swift = readFileSync(join(__dirname, 'ShareViewController.swift'), 'utf8');
+  // 캐시 경로는 본 앱 TtangkongWidgetModule 과 같다.
+  assert.match(swift, /foldersCachePath = "Library\/Application Support\/ios-share\/folders\.json"/);
+  const widget = readFileSync(join(MOBILE, 'modules', 'ttangkong-widget', 'ios', 'TtangkongWidgetModule.swift'), 'utf8');
+  assert.match(widget, /shareFoldersPath = "Library\/Application Support\/ios-share\/folders\.json"/);
+  assert.match(widget, /func setShareFolders\(json: String\) -> Bool/);
+  assert.match(widget, /try data\.write\(to: file, options: \.atomic\)/);
+  assert.match(widget, /func clearShareFolders\(\)/);
+  // 확장은 지금 계정의 캐시만 그린다.
+  assert.match(swift, /\(cache\.account_id \?\? ""\) == account/);
+  // 서버 목록은 공유 전용 토큰·같은 호스트의 /folders 만, 2초 안에 확인한다.
+  assert.match(swift, /URL\(string: api \+ "\/folders"\)/);
+  assert.match(swift, /configuration\.timeoutIntervalForRequest = 2\.0/);
+  assert.match(swift, /request\.setValue\("Bearer \\\(token\)", forHTTPHeaderField: "Authorization"\)/);
+  assert.match(swift, /RedirectBlocker/);
+  assert.match(swift, /completionHandler\(nil\)/);
+  // 본 앱은 폴더 목록을 읽을 때마다 App Group 캐시로 동기화하고, 로그아웃하면 지운다.
+  const app = readFileSync(join(MOBILE, 'App.tsx'), 'utf8');
+  assert.match(app, /import \{ clearShareFoldersCache, syncShareFoldersCache \} from '\.\/src\/services\/shareFoldersCache'/);
+  assert.match(app, /syncShareFoldersCache\(ownerId, items\)/);
+  assert.match(app, /void clearShareFoldersCache\(\)/);
+  const cache = readFileSync(join(MOBILE, 'src', 'services', 'shareFoldersCache.ts'), 'utf8');
+  assert.match(cache, /requireOptionalNativeModule<ShareFoldersModule>\('TtangkongWidget'\)/);
+  assert.match(cache, /module\.setShareFolders\(buildShareFoldersCacheJson\(accountId, folders\)\)/);
+});
+
+test('고른 폴더·새 폴더 이름은 큐와 백그라운드 업로드 본문에 함께 담긴다(2026-12-21)', () => {
+  const swift = readFileSync(join(__dirname, 'ShareViewController.swift'), 'utf8');
+  // 큐 파일(재시작·재전송용)에 새 폴더 이름이 남고, 다시 읽어 일치를 확인한다.
+  assert.match(swift, /var new_folder_name: String\?/);
+  assert.match(swift, /collection_id: content\.folder_id, new_folder_name: content\.new_folder_name/);
+  assert.match(swift, /\(decoded\.new_folder_name \?\? ""\) == \(item\.new_folder_name \?\? ""\)/);
+  assert.match(swift, /\(decoded\.collection_id \?\? ""\) == \(item\.collection_id \?\? ""\)/);
+  // 업로드 본문에도 folder_id·new_folder_name 을 그대로 보낸다(서버가 새 폴더를 만든다).
+  assert.match(swift, /let folder_id: String\?/);
+  assert.match(swift, /let new_folder_name: String\?/);
+  // 앱의 큐 재전송도 새 폴더 이름을 함께 보낸다.
+  const app = readFileSync(join(MOBILE, 'App.tsx'), 'utf8');
+  assert.match(app, /new_folder_name: folderId \? null : \(item\.new_folder_name \?\? null\)/);
+  const queue = readFileSync(join(MOBILE, 'src', 'services', 'shareQueue.ts'), 'utf8');
+  assert.match(queue, /new_folder_name: typeof row\.new_folder_name === 'string'/);
+  const types = readFileSync(join(MOBILE, 'src', 'api', 'types.ts'), 'utf8');
+  assert.match(types, /new_folder_name\?: string \| null/);
 });
 
 test('본 앱은 공유 확장의 백그라운드 완료 이벤트를 받아 계정+receipt 가 맞는 접수만 지운다(2026-12-19)', () => {

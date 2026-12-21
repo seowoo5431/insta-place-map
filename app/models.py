@@ -196,6 +196,8 @@ class PlaceAnalysisJobCreate(BaseModel):
     manual_save: bool = False
     # 공유 시트에서 바로 고른 폴더(선택). 앱이 결과를 저장할 때 이 폴더에 담는다.
     folder_id: str | None = Field(default=None, max_length=40)
+    # 공유 시트의 '새 폴더 만들기'로 적은 이름(선택). 서버가 그 이름의 폴더를 만들어 결과를 담는다(2026-12-21).
+    new_folder_name: str | None = Field(default=None, max_length=60)
 
     @field_validator("idempotency_key")
     @classmethod

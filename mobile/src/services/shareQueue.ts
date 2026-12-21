@@ -26,6 +26,8 @@ export interface PendingShare {
   account_id?: string | null;
   /** 공유 시트에서 고른 폴더 id(선택). */
   collection_id?: string | null;
+  /** 공유 시트의 '새 폴더 만들기'로 적은 이름(선택, 2026-12-21). 서버가 그 이름의 폴더를 만든다. */
+  new_folder_name?: string | null;
   /**
    * 확장이 백그라운드 URLSession 에 넘긴 접수 상태(2026-12-19).
    * `queued`(보관만) · `uploading`(전송 중) · `failed`(전송 실패 — 앱 재전송 대상).
@@ -117,6 +119,9 @@ function parsePendingShares(raw: string): PendingShare[] {
       // 확장이 적어 둔 계정·폴더. 없으면 null(예전 형식·로그인 전 공유).
       account_id: typeof row.account_id === 'string' && row.account_id ? row.account_id : null,
       collection_id: typeof row.collection_id === 'string' && row.collection_id ? row.collection_id : null,
+      new_folder_name: typeof row.new_folder_name === 'string' && row.new_folder_name.trim()
+        ? row.new_folder_name.trim()
+        : null,
       // 2026-12-19: 백그라운드 업로드 상태. 예전 항목은 없음(null).
       upload_state: typeof row.upload_state === 'string' && row.upload_state ? row.upload_state : null,
       updated_at: typeof row.updated_at === 'number' && Number.isFinite(row.updated_at) ? row.updated_at : null,

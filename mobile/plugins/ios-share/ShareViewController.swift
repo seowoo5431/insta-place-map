@@ -6,15 +6,24 @@ import UserNotifications
 // TTANGKONG_SHARE_VIEW_CONTROLLER — 이 표식은 plugins/ios-share/withIosShare.cjs 가 확인한다.
 // expo-share-intent 의 기본 공유 화면이 마지막에 덮어썼다면 빌드가 멈추고, 조용히 사라지지 않는다.
 //
-// 2026-12-07 서우 님 확정: 공유를 누르면 **폴더 선택도, 전체 화면 완료 창도 없이** 곧바로
-// 접수(또는 기기 큐 보관)하고 창을 닫는다. 사용자에게는 iOS 상단 알림 배너로만 알린다.
-//
+// 2026-12-07 서우 님 확정: 전체 화면 완료 창은 두지 않고, 접수한 뒤 창을 닫는다.
 // 2026-12-19 구름이·널 확정(검은 반화면 제거):
 //   ① 공유 URL·캡션 추출, 키체인은 **한 번만** 읽어 계정·인증 일치 확인
-//   ② App Group 큐(`share.pending.v1` 자리 — 접수별 독립 파일)에 계정(account_id)+접수(receipt UUID)로
-//      저장하고, 다시 읽어 저장 성공을 확인 (미전송 항목을 조용히 버리지 않는다)
+//   ② App Group 큐(접수별 독립 파일)에 계정(account_id)+접수(receipt UUID)로 저장하고,
+//      다시 읽어 저장 성공을 확인 (미전송 항목을 조용히 버리지 않는다)
 //   ③ 토큰을 뺀 JSON 본문 임시 파일로 백그라운드 URLSession uploadTask.resume()
 //   ④ 서버 응답을 기다리지 않고 completeRequest — 성공 경로만 즉시 닫는다
+//
+// 2026-12-21 서우 님 확정(쏙핀 스타일 폴더 선택 시트):
+//   - 검은 반화면은 iOS 26 의 공유 확장 시트 배경이 호스트 앱에 그려지는 불투명 판이라
+//     `view.backgroundColor = .clear`·`view.isHidden` 으로는 사라지지 않았다.
+//   - 대신 공유 시트를 **항상 흰색**으로 칠하고(다크 모드에서도 라이트 고정),
+//     상단 그랩바·`닫기`·제목·`앱에서 열기`·`+ 새 폴더 만들기`·폴더 목록(장소 수·최근 배지)을
+//     그린다. 폴더를 누르면 위 ②③④를 그대로 밟고(고른 폴더 `folder_id`, 새 폴더 이름
+//     `new_folder_name` 포함) 바로 닫는다.
+//   - 폴더 목록은 본 앱이 App Group(`Library/Application Support/ios-share/folders.json`)에
+//     동기화한 캐시를 먼저 그리고, 로그인 상태면 공유 전용 토큰으로 서버의 최신 목록을
+//     짧게 확인한다. 캐시가 없거나 서버가 느려도 `내 장소에 저장`·`새 폴더 만들기`는 된다.
 //
 //   응답(200/202 + job_id) 확인과 큐 정리는 본 앱(ShareUploadBackgroundSubscriber)이 맡는다.
 //   확장은 응답을 볼 수 없으므로 큐를 지우지 않는다. 실패·오프라인·강제종료면 큐에 남아
@@ -26,111 +35,319 @@ final class ShareViewController: UIViewController {
   private let receipt = UUID().uuidString
   /// 접수별 독립 파일을 두는 App Group 컨테이너 안 폴더(본 앱 TtangkongWidgetModule 과 같은 경로).
   private let pendingDirectoryPath = "Library/Application Support/ios-share/pending"
+  /// 본 앱이 동기화해 둔 폴더 목록 캐시(본 앱 TtangkongWidgetModule.setShareFolders 와 같은 경로).
+  private let foldersCachePath = "Library/Application Support/ios-share/folders.json"
   /// 처리되지 않은 공유는 20건까지 보관한다. 넘치면 오래된 항목을 버리지 않고 저장 실패로 알린다.
   private let maxPendingShares = 20
   private var started = false
   /// 알림을 이미 띄웠는지(확장이 두 번 뜨는 경우 중복 안내를 막는다).
   private var notified = false
+  private var closing = false
+  private var committing = false
+  /// 링크 추출이 끝난 공유 내용(폴더는 사용자가 고른 뒤에 붙인다).
+  private var prepared: SharedContent?
+  /// 키체인은 한 번만 읽고 여기 담아 둔다(로그인·계정 확인).
+  private var access: Credential?
+  private var owner: String?
+  private var fetchTask: Task<Void, Never>?
   /// 백그라운드 업로드 세션. 확장이 살아 있는 동안 붙잡아 둔다(전송 자체는 시스템이 이어 간다).
   private static var uploadSession: URLSession?
-  /// 저장 실패·용량 초과 때만 잠깐 보여 주는 안내(성공 경로에서는 보이지 않는다).
-  private let failureLabel = UILabel()
-  /// 저장 실패 안내를 본 뒤 사용자가 직접 닫는 버튼.
-  private let dismissButton = UIButton(type: .system)
+  /// 백그라운드 세션 델리게이트. 본 앱이 아직 세션을 붙잡고 있어 업로드가 즉시 실패하면
+  /// 큐 항목을 `failed` 로 표시해 앱 재전송이 바로 이어받게 한다(니오 교차 확인 2번).
+  private static var uploadDelegate: ShareUploadSessionDelegate?
+  private let sheet = ShareSheetView(frame: .zero)
 
   override func viewDidLoad() {
     super.viewDidLoad()
-    // 화면을 그리지 않는다. 시트가 닫히는 동안 빈 검은 바탕이 멈춰 보이지 않게 완전히 감춘다.
-    view.backgroundColor = .clear
-    view.isOpaque = false
-    view.isHidden = true
-    failureLabel.translatesAutoresizingMaskIntoConstraints = false
-    failureLabel.textAlignment = .center
-    failureLabel.numberOfLines = 0
-    failureLabel.font = .preferredFont(forTextStyle: .body)
-    failureLabel.textColor = .label
-    view.addSubview(failureLabel)
-    dismissButton.setTitle("닫기", for: .normal)
-    dismissButton.addTarget(self, action: #selector(dismissTapped), for: .touchUpInside)
-    dismissButton.translatesAutoresizingMaskIntoConstraints = false
-    dismissButton.isHidden = true
-    view.addSubview(dismissButton)
+    // 2026-12-21: 폰이 다크 모드여도 공유 시트는 늘 흰색이다(검은 반화면 제거·서우 님 시안).
+    overrideUserInterfaceStyle = .light
+    view.backgroundColor = .white
+    sheet.translatesAutoresizingMaskIntoConstraints = false
+    view.addSubview(sheet)
     NSLayoutConstraint.activate([
-      failureLabel.centerYAnchor.constraint(equalTo: view.centerYAnchor, constant: -20),
-      failureLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
-      failureLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24),
-      dismissButton.topAnchor.constraint(equalTo: failureLabel.bottomAnchor, constant: 16),
-      dismissButton.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+      sheet.topAnchor.constraint(equalTo: view.topAnchor),
+      sheet.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+      sheet.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+      sheet.trailingAnchor.constraint(equalTo: view.trailingAnchor),
     ])
+    sheet.onClose = { [weak self] in self?.close() }
+    sheet.onOpenApp = { [weak self] in self?.openAppTapped() }
+    sheet.onNewFolder = { [weak self] in self?.promptNewFolder() }
+    sheet.onSelect = { [weak self] folderId in
+      self?.accept(folderId: folderId, newFolderName: nil, openApp: false)
+    }
+    sheet.setStatus("공유한 링크를 확인하고 있어요.")
   }
 
   override func viewDidAppear(_ animated: Bool) {
     super.viewDidAppear(animated)
     guard !started else { return }
     started = true
-    Task { await submit() }
+    Task { await prepare() }
   }
 
   private func close() {
+    guard !closing else { return }
+    closing = true
+    fetchTask?.cancel()
     extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
   }
 
-  // MARK: - 접수
+  // MARK: - 준비 (링크 추출·계정 확인·폴더 목록)
 
-  private func submit() async {
-    guard let found = await content() else {
-      await notify(title: "땅콩에 보내지 못했어요", body: "게시물 링크를 하나씩 공유해 주세요.")
-      close()
+  private func prepare() async {
+    let found = await content()
+    guard !closing else { return }
+    guard let found else {
+      sheet.setStatus(nil)
+      sheet.showError("게시물 링크를 하나씩 공유해 주세요.")
       return
     }
     // 키체인은 여기서 한 번만 읽는다(계정·인증 일치 확인).
-    let access = credential()
-    let owner = access.flatMap { Self.owner(of: $0) }
-    let hasAuth = access != nil && owner != nil && !(access?.credential.isEmpty ?? true)
+    let cred = credential()
+    let account = cred.flatMap { Self.owner(of: $0) }
+    prepared = found
+    access = cred
+    owner = account
+    sheet.setStatus(nil)
+
+    // 1) 본 앱이 App Group 에 동기화해 둔 폴더 목록을 먼저 그린다(즉시 표시).
+    let cached = cachedFolders(for: account)
+    if !cached.isEmpty { sheet.setFolders(viewFolders(cached)) }
+
+    guard let cred, let account, !cred.credential.isEmpty else {
+      sheet.setStatus(cached.isEmpty ? "로그인하면 내 폴더도 고를 수 있어요." : nil)
+      return
+    }
+    // 2) 공유 전용 토큰으로 서버의 최신 폴더 목록을 짧게 확인한다(캐시가 없을 때만 '불러오는 중' 표시).
+    if cached.isEmpty { sheet.setStatus("폴더를 불러오는 중…") }
+    fetchTask = Task { [weak self] in
+      guard let self else { return }
+      let remote = await self.fetchFolders(token: cred.credential)
+      guard !Task.isCancelled, !self.closing, !self.committing else { return }
+      if let remote {
+        self.sheet.setFolders(self.mergeFolders(remote: remote, cached: cached))
+        self.sheet.setStatus(remote.isEmpty ? "아직 폴더가 없어요. 새 폴더를 만들거나 내 장소에 바로 저장할 수 있어요." : nil)
+      } else if cached.isEmpty {
+        self.sheet.setStatus("폴더를 불러오지 못했어요. 내 장소에 바로 저장할 수 있어요.")
+      }
+    }
+  }
+
+  /// 폴더를 고르거나 `앱에서 열기`·`새 폴더 만들기`를 눌렀을 때: 큐에 먼저 보관하고
+  /// 백그라운드 업로드를 건 뒤 바로 창을 닫는다(성공 경로).
+  private func accept(folderId: String?, newFolderName: String?, openApp: Bool) {
+    guard let prepared, !committing, !closing else { return }
+    committing = true
+    fetchTask?.cancel()
+    sheet.setBusy(true)
     let payload = SharedContent(
-      url: found.url, text: found.text, idempotency_key: found.idempotency_key, folder_id: found.folder_id
+      url: prepared.url, text: prepared.text, idempotency_key: prepared.idempotency_key,
+      folder_id: folderId, new_folder_name: newFolderName
     )
+    let token = access?.credential ?? ""
+    let hasAuth = access != nil && owner != nil && !token.isEmpty
     // 계정+receipt UUID 로 먼저 보관하고 다시 읽어 저장 성공을 확인한다.
-    // 저장 실패·용량 초과는 조용히 닫지 않는다 — 시트에 실패 안내를 띄우고 시트를 유지한다(성공 경로만 즉시 종료).
+    // 저장 실패·용량 초과는 조용히 닫지 않는다 — 시트에 실패 안내를 띄우고 시트를 유지한다.
     guard let key = queue(payload, accountId: owner, state: hasAuth ? "uploading" : "queued") else {
-      showFailure("지금은 공유를 저장하지 못했어요. 잠시 후 다시 공유해 주세요.")
+      committing = false
+      sheet.setBusy(false)
+      sheet.showError("지금은 공유를 저장하지 못했어요. 잠시 후 다시 공유해 주세요.")
       return
     }
-    // 로그인 전이거나 계정을 확인할 수 없으면 보관만 하고 앱에서 확인·재전송한다.
-    guard let access, let owner, !access.credential.isEmpty else {
-      await notify(title: "땅콩을 열면 이어서 담아요", body: "로그인하면 이 링크를 분석해 드릴게요.")
+    let upload = SharedContent(
+      url: payload.url, text: payload.text, idempotency_key: key,
+      folder_id: payload.folder_id, new_folder_name: payload.new_folder_name
+    )
+    if hasAuth, let account = owner, let url = URL(string: api),
+       scheduleBackgroundUpload(payload: upload, url: url, token: token, accountId: account, key: key) {
+      // 접수 확인(200/202 + job_id)은 본 앱이 받는다. 응답을 기다리지 않고 바로 닫는다.
+      if openApp { openApp() }
       close()
       return
     }
-    guard let url = URL(string: api) else {
-      markUploadState(key, state: "failed")
-      await notify(title: "땅콩을 열면 이어서 담아요", body: "분석 서버 주소를 확인해 주세요.")
-      close()
-      return
+    // 로그인 전이거나 백그라운드 업로드를 등록하지 못해도 위 큐에 남아 앱이 열릴 때 다시 보낸다.
+    if hasAuth { markUploadState(key, state: "failed") }
+    if openApp { openApp() }
+    let title = "땅콩을 열면 이어서 담아요"
+    let body = hasAuth ? "연결되면 이 링크를 분석해 드릴게요." : "로그인하면 이 링크를 분석해 드릴게요."
+    Task { [weak self] in
+      await self?.notify(title: title, body: body)
+      self?.close()
     }
-    let upload = SharedContent(url: payload.url, text: payload.text, idempotency_key: key, folder_id: payload.folder_id)
-    if scheduleBackgroundUpload(payload: upload, url: url, token: access.credential, accountId: owner, key: key) {
-      // 접수 확인(200/202 + job_id)은 본 앱이 받는다. 확인 전에는 성공 알림을 띄우지 않고 바로 닫는다.
-      close()
-      return
-    }
-    // 백그라운드 업로드를 등록하지 못해도 위 큐에 남아 앱이 열릴 때 다시 보낸다.
-    markUploadState(key, state: "failed")
-    await notify(title: "땅콩을 열면 이어서 담아요", body: "연결되면 이 링크를 분석해 드릴게요.")
-    close()
   }
 
-  /// 보관 실패(용량 초과 포함)는 조용히 닫지 않는다 — 시트에 실패 안내를 보여 주고 시트를 유지한다.
-  /// 사용자가 '닫기'를 누를 때만 close() 한다.
-  private func showFailure(_ message: String) {
-    view.isHidden = false
-    view.backgroundColor = .systemBackground
-    failureLabel.text = message
-    dismissButton.isHidden = false
+  /// `앱에서 열기`: 기본(폴더 없이)으로 접수하고 땅콩 앱의 받은 링크 화면을 연다.
+  private func openAppTapped() {
+    guard !committing, !closing else { return }
+    if prepared != nil {
+      accept(folderId: nil, newFolderName: nil, openApp: true)
+    } else {
+      openApp()
+      close()
+    }
   }
 
-  @objc private func dismissTapped() {
-    close()
+  /// 땅콩 앱 열기 — 확장에는 UIApplication.shared 가 없어 응답자 사슬에서 찾아 연다
+  /// (expo-share-intent 의 redirectToHostApp 과 같은 방식). 못 찾으면 extensionContext 로 시도한다.
+  private func openApp() {
+    guard let url = URL(string: "pinmap://share") else { return }
+    var responder: UIResponder? = self
+    while let current = responder {
+      if let application = current as? UIApplication {
+        application.open(url, options: [:], completionHandler: nil)
+        return
+      }
+      responder = current.next
+    }
+    extensionContext?.open(url, completionHandler: nil)
+  }
+
+  /// `+ 새 폴더 만들기`: 폴더 이름을 한 줄 받아 그 이름으로 바로 접수한다.
+  /// (폴더 생성은 서버가 계정에 하고, 확장은 이름만 `new_folder_name` 으로 보낸다.)
+  private func promptNewFolder() {
+    guard prepared != nil, !committing, !closing else { return }
+    let alert = UIAlertController(title: "새 폴더 만들기", message: "폴더 이름을 입력해 주세요.", preferredStyle: .alert)
+    alert.addTextField { field in
+      field.placeholder = "예: 데이트 맛집"
+      field.clearButtonMode = .whileEditing
+      field.returnKeyType = .done
+    }
+    alert.addAction(UIAlertAction(title: "취소", style: .cancel))
+    alert.addAction(UIAlertAction(title: "만들기", style: .default) { [weak self, weak alert] _ in
+      let name = (alert?.textFields?.first?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+      guard let self, !name.isEmpty else { return }
+      self.accept(folderId: nil, newFolderName: String(name.prefix(30)), openApp: false)
+    })
+    present(alert, animated: true)
+  }
+
+  // MARK: - 폴더 목록 (App Group 캐시 + 공유 전용 서버)
+
+  private struct FolderRecord {
+    let id: String
+    let title: String
+    let emoji: String?
+    let color: String?
+    let placeCount: Int?
+    let updatedAt: String?
+  }
+
+  private struct CachedFolders: Decodable {
+    struct Entry: Decodable {
+      let id: String
+      let title: String
+      let emoji: String?
+      let color: String?
+      let place_count: Int?
+      let updated_at: String?
+    }
+    let account_id: String?
+    let updated_at: Double?
+    let items: [Entry]
+  }
+
+  private struct RemoteFolders: Decodable {
+    struct Entry: Decodable {
+      let id: String
+      let title: String
+      let emoji: String?
+      let color: String?
+      let place_count: Int?
+      let updated_at: String?
+    }
+    let items: [Entry]
+  }
+
+  /// 본 앱이 App Group 에 동기화한 폴더 목록. 지금 로그인 계정의 캐시일 때만 쓴다.
+  private func cachedFolders(for account: String?) -> [FolderRecord] {
+    guard let account, !account.isEmpty,
+          let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else { return [] }
+    let file = container.appendingPathComponent(foldersCachePath)
+    guard let data = try? Data(contentsOf: file),
+          let cache = try? JSONDecoder().decode(CachedFolders.self, from: data),
+          (cache.account_id ?? "") == account else { return [] }
+    var seen = Set<String>()
+    let records = cache.items.compactMap { entry -> FolderRecord? in
+      let id = entry.id.trimmingCharacters(in: .whitespacesAndNewlines)
+      let title = entry.title.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard !id.isEmpty, !title.isEmpty, seen.insert(id).inserted else { return nil }
+      return FolderRecord(
+        id: id, title: title, emoji: entry.emoji, color: entry.color,
+        placeCount: entry.place_count, updatedAt: entry.updated_at
+      )
+    }
+    return Self.sortedByRecent(records)
+  }
+
+  /// 공유 확장 전용 자격증명으로 내 폴더 목록을 읽는다. 2초 안에 못 받으면 nil(캐시·기본 저장으로 계속).
+  private func fetchFolders(token: String) async -> [FolderRecord]? {
+    guard let url = URL(string: api + "/folders"), url.scheme == "https" else { return nil }
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.urlCache = nil
+    configuration.httpCookieStorage = nil
+    configuration.httpShouldSetCookies = false
+    configuration.timeoutIntervalForRequest = 2.0
+    configuration.timeoutIntervalForResource = 2.5
+    let session = URLSession(configuration: configuration, delegate: RedirectBlocker(), delegateQueue: nil)
+    defer { session.invalidateAndCancel() }
+    var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 2.0)
+    request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+    guard let (data, response) = try? await session.data(for: request),
+          (response as? HTTPURLResponse)?.statusCode == 200,
+          let list = try? JSONDecoder().decode(RemoteFolders.self, from: data) else { return nil }
+    var seen = Set<String>()
+    var records: [FolderRecord] = []
+    for entry in list.items {
+      let id = entry.id.trimmingCharacters(in: .whitespacesAndNewlines)
+      let title = entry.title.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard !id.isEmpty, !title.isEmpty, seen.insert(id).inserted else { continue }
+      records.append(FolderRecord(
+        id: id, title: title, emoji: entry.emoji, color: entry.color,
+        placeCount: entry.place_count, updatedAt: entry.updated_at
+      ))
+    }
+    return records
+  }
+
+  /// 다른 호스트로 인증 토큰을 들고 넘어가지 않는다(리다이렉트 취소).
+  private final class RedirectBlocker: NSObject, URLSessionTaskDelegate {
+    func urlSession(
+      _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+      newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+      completionHandler(nil)
+    }
+  }
+
+  private static func sortedByRecent(_ records: [FolderRecord]) -> [FolderRecord] {
+    guard !records.isEmpty, records.allSatisfy({ !($0.updatedAt ?? "").isEmpty }) else { return records }
+    return records.sorted { ($0.updatedAt ?? "") > ($1.updatedAt ?? "") }
+  }
+
+  private func viewFolders(_ records: [FolderRecord]) -> [ShareSheetView.Folder] {
+    records.enumerated().map { index, item in
+      ShareSheetView.Folder(
+        id: item.id, title: item.title, color: item.color, emoji: item.emoji,
+        placeCount: item.placeCount, isRecent: index == 0
+      )
+    }
+  }
+
+  /// 서버 목록이 최신 이름·색을, 캐시가 장소 수·수정 시각을 채운다.
+  private func mergeFolders(remote: [FolderRecord], cached: [FolderRecord]) -> [ShareSheetView.Folder] {
+    var cachedById: [String: FolderRecord] = [:]
+    for item in cached { cachedById[item.id] = item }
+    var seen = Set<String>()
+    var merged: [FolderRecord] = []
+    for item in remote where seen.insert(item.id).inserted {
+      let old = cachedById[item.id]
+      merged.append(FolderRecord(
+        id: item.id, title: item.title, emoji: item.emoji ?? old?.emoji, color: item.color ?? old?.color,
+        placeCount: item.placeCount ?? old?.placeCount, updatedAt: item.updatedAt ?? old?.updatedAt
+      ))
+    }
+    return viewFolders(Self.sortedByRecent(merged))
   }
 
   // MARK: - 백그라운드 전송
@@ -187,8 +404,6 @@ final class ShareViewController: UIViewController {
   /// 백그라운드 세션 델리게이트.
   /// 본 앱이 아직 세션을 붙잡고 있어 `NSURLErrorBackgroundSessionInUseByAnotherProcess` 등으로
   /// 확장의 업로드가 즉시 실패하면, 큐 항목을 `failed`로 표시해 앱 재전송이 바로 이어받게 한다(니오 교차 확인 2번).
-  private static var uploadDelegate: ShareUploadSessionDelegate?
-
   private final class ShareUploadSessionDelegate: NSObject, URLSessionTaskDelegate {
     private let onTaskFailed: (String) -> Void
     private let onInvalidated: () -> Void
@@ -253,6 +468,7 @@ final class ShareViewController: UIViewController {
     let idempotency_key: String
     var account_id: String?
     var collection_id: String?
+    var new_folder_name: String?
     let created_at: Double
     var updated_at: Double
     var upload_state: String
@@ -269,7 +485,7 @@ final class ShareViewController: UIViewController {
   ///
   /// - 링크가 같아도 새 공유에는 새 접수번호를 쓴다. 재시도만 기존 번호를 유지한다.
   /// - 빈자리가 없으면 오래된 항목을 버리지 않고 `nil`(저장 실패)을 돌려준다.
-  /// - 저장 뒤 파일을 다시 읽어 같은 receipt·url·account 로 남았는지 확인한 때만 성공이다.
+  /// - 저장 뒤 파일을 다시 읽어 같은 receipt·url·account·폴더 로 남았는지 확인한 때만 성공이다.
   private func queue(_ content: SharedContent, accountId: String?, state: String) -> String? {
     guard let directory = pendingDirectory() else { return nil }
     let manager = FileManager.default
@@ -284,8 +500,8 @@ final class ShareViewController: UIViewController {
     let now = Date().timeIntervalSince1970
     let item = PendingItem(
       url: content.url, text: content.text, idempotency_key: content.idempotency_key,
-      account_id: accountId, collection_id: content.folder_id, created_at: now, updated_at: now,
-      upload_state: state
+      account_id: accountId, collection_id: content.folder_id, new_folder_name: content.new_folder_name,
+      created_at: now, updated_at: now, upload_state: state
     )
     return writeItem(item, directory: directory) ? item.idempotency_key : nil
   }
@@ -303,6 +519,8 @@ final class ShareViewController: UIViewController {
           let decoded = try? JSONDecoder().decode(PendingItem.self, from: saved) else { return false }
     return decoded.idempotency_key == item.idempotency_key
       && decoded.url == item.url
+      && (decoded.collection_id ?? "") == (item.collection_id ?? "")
+      && (decoded.new_folder_name ?? "") == (item.new_folder_name ?? "")
       && (decoded.account_id ?? "") == (item.account_id ?? "")
   }
 
@@ -393,8 +611,10 @@ final class ShareViewController: UIViewController {
     let url: String
     let text: String
     let idempotency_key: String
-    /// 폴더는 공유 시트에서 고르지 않는다(2026-12-07). 앱에서 분석 결과를 저장할 때 고른다.
+    /// 공유 시트에서 고른 폴더 id(선택). 앱이 결과를 저장할 때 이 폴더에 담는다.
     let folder_id: String?
+    /// 공유 시트의 '새 폴더 만들기'로 적은 이름(선택). 서버가 그 이름의 폴더를 만들어 담는다.
+    let new_folder_name: String?
   }
 
   private func content() async -> SharedContent? {
@@ -435,7 +655,8 @@ final class ShareViewController: UIViewController {
       url: link.absoluteString,
       text: String(text.prefix(4000)),
       idempotency_key: receipt,
-      folder_id: nil
+      folder_id: nil,
+      new_folder_name: nil
     )
   }
 
@@ -476,5 +697,427 @@ final class ShareViewController: UIViewController {
     var path = url.path
     if path.count > 1, path.hasSuffix("/") { path = String(path.dropLast()) }
     return host + path
+  }
+}
+
+// MARK: - 공유 시트 화면 (쏙핀 스타일 폴더 선택 바텀 시트)
+
+/// 공유 시트에서 폴더를 고르는 **흰색** 화면(2026-12-21 서우 님 사진 시안).
+///
+/// - 상단 그랩바·`닫기`·제목·`앱에서 열기`·부제
+/// - `+ 새 폴더 만들기` 줄과 내 폴더 목록(색 아이콘·이름·`N개 장소`·`최근` 배지·화살표)
+/// - 맨 아래 `내 장소에 저장`(폴더 지정 없이 바로 담기) — 폴더가 없거나 못 불러와도 된다.
+final class ShareSheetView: UIView {
+  struct Folder {
+    let id: String
+    let title: String
+    let color: String?
+    let emoji: String?
+    let placeCount: Int?
+    let isRecent: Bool
+  }
+
+  var onClose: (() -> Void)?
+  var onOpenApp: (() -> Void)?
+  var onNewFolder: (() -> Void)?
+  /// nil 이면 폴더 지정 없이 내 장소에 바로 저장.
+  var onSelect: ((String?) -> Void)?
+
+  private let grabber = UIView()
+  private let closeButton = UIButton(type: .system)
+  private let openAppButton = UIButton(type: .system)
+  private let titleLabel = UILabel()
+  private let subtitleLabel = UILabel()
+  private let topDivider = UIView()
+  private let scrollView = UIScrollView()
+  private let stack = UIStackView()
+  private let errorLabel = UILabel()
+  private let newFolderButton = RowButton(
+    iconBackground: UIColor(red: 0.91, green: 0.95, blue: 1.0, alpha: 1),
+    iconColor: UIColor(red: 0.0, green: 0.48, blue: 1.0, alpha: 1),
+    symbol: "plus", title: "새 폴더 만들기", subtitle: nil, badge: nil, showsChevron: false
+  )
+  private let folderStack = UIStackView()
+  private let statusLabel = UILabel()
+  private let defaultButton = RowButton(
+    iconBackground: UIColor(red: 0.90, green: 0.95, blue: 1.0, alpha: 1),
+    iconColor: UIColor(red: 0.18, green: 0.56, blue: 0.92, alpha: 1),
+    symbol: "folder.fill", title: "내 장소에 저장", subtitle: "폴더 지정 없이 바로 담아요", badge: nil, showsChevron: true
+  )
+  private var folderButtons: [RowButton] = []
+  private var isBusy = false
+
+  fileprivate static let ink = UIColor(red: 0.07, green: 0.07, blue: 0.08, alpha: 1)
+  fileprivate static let muted = UIColor(red: 0.56, green: 0.56, blue: 0.58, alpha: 1)
+  fileprivate static let systemBlue = UIColor(red: 0.0, green: 0.48, blue: 1.0, alpha: 1)
+  fileprivate static let lineColor = UIColor(red: 0.92, green: 0.92, blue: 0.94, alpha: 1)
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    backgroundColor = .white
+    build()
+  }
+
+  required init?(coder: NSCoder) {
+    fatalError("ShareSheetView requires programmatic initialization")
+  }
+
+  // MARK: - 바깥에서 상태 바꾸기
+
+  func setFolders(_ folders: [Folder]) {
+    for button in folderButtons {
+      button.removeFromSuperview()
+    }
+    folderButtons.removeAll()
+    for view in folderStack.arrangedSubviews {
+      view.removeFromSuperview()
+    }
+    for folder in folders {
+      folderStack.addArrangedSubview(Self.insetDivider())
+      let colors = Self.folderColors(folder.color)
+      let subtitle = folder.placeCount.map { "\($0)개 장소" }
+      let row = RowButton(
+        iconBackground: colors.background, iconColor: colors.foreground, symbol: "folder.fill",
+        title: folder.title, subtitle: subtitle, badge: folder.isRecent ? "최근" : nil,
+        showsChevron: !folder.isRecent
+      )
+      row.onTap = { [weak self] in self?.onSelect?(folder.id) }
+      folderStack.addArrangedSubview(row)
+      folderButtons.append(row)
+    }
+    applyEnabled()
+  }
+
+  func setStatus(_ text: String?) {
+    let value = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    statusLabel.text = value
+    statusLabel.isHidden = value.isEmpty
+  }
+
+  func showError(_ message: String) {
+    errorLabel.text = message
+    errorLabel.isHidden = false
+  }
+
+  func setBusy(_ busy: Bool) {
+    isBusy = busy
+    applyEnabled()
+  }
+
+  private func applyEnabled() {
+    let enabled = !isBusy
+    newFolderButton.isEnabled = enabled
+    defaultButton.isEnabled = enabled
+    for button in folderButtons { button.isEnabled = enabled }
+  }
+
+  // MARK: - 만들기
+
+  private func build() {
+    grabber.backgroundColor = UIColor(red: 0.78, green: 0.78, blue: 0.80, alpha: 1)
+    grabber.layer.cornerRadius = 2.5
+
+    closeButton.setTitle("닫기", for: .normal)
+    closeButton.setTitleColor(Self.systemBlue, for: .normal)
+    closeButton.titleLabel?.font = .systemFont(ofSize: 17, weight: .regular)
+    closeButton.addTarget(self, action: #selector(closeTapped), for: .touchUpInside)
+    closeButton.accessibilityLabel = "공유 창 닫기"
+
+    let openTitle = NSAttributedString(string: "앱에서 열기", attributes: [
+      .font: UIFont.systemFont(ofSize: 15, weight: .medium),
+      .foregroundColor: Self.muted,
+      .underlineStyle: NSUnderlineStyle.single.rawValue,
+    ])
+    openAppButton.setAttributedTitle(openTitle, for: .normal)
+    openAppButton.addTarget(self, action: #selector(openAppTapped), for: .touchUpInside)
+    openAppButton.accessibilityLabel = "땅콩 앱에서 열기"
+
+    titleLabel.text = "어떤 폴더에 저장할까요?"
+    titleLabel.font = .systemFont(ofSize: 20, weight: .bold)
+    titleLabel.textColor = Self.ink
+    titleLabel.textAlignment = .center
+    titleLabel.adjustsFontSizeToFitWidth = true
+    titleLabel.minimumScaleFactor = 0.8
+    titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    titleLabel.accessibilityTraits.insert(.header)
+
+    subtitleLabel.text = "분석은 뒤에서 하고, 끝나면 알려 드릴게요."
+    subtitleLabel.font = .systemFont(ofSize: 13, weight: .regular)
+    subtitleLabel.textColor = Self.muted
+    subtitleLabel.textAlignment = .center
+    subtitleLabel.numberOfLines = 0
+
+    topDivider.backgroundColor = Self.lineColor
+
+    errorLabel.font = .systemFont(ofSize: 14, weight: .medium)
+    errorLabel.textColor = UIColor(red: 0.85, green: 0.25, blue: 0.22, alpha: 1)
+    errorLabel.numberOfLines = 0
+    errorLabel.isHidden = true
+    let errorContainer = UIStackView(arrangedSubviews: [errorLabel])
+    errorContainer.isLayoutMarginsRelativeArrangement = true
+    errorContainer.layoutMargins = UIEdgeInsets(top: 12, left: 20, bottom: 0, right: 20)
+
+    newFolderButton.onTap = { [weak self] in self?.onNewFolder?() }
+    newFolderButton.accessibilityLabel = "새 폴더 만들기"
+
+    folderStack.axis = .vertical
+    folderStack.spacing = 0
+    folderStack.alignment = .fill
+
+    statusLabel.font = .systemFont(ofSize: 13, weight: .regular)
+    statusLabel.textColor = Self.muted
+    statusLabel.numberOfLines = 0
+    statusLabel.isHidden = true
+    let statusContainer = UIStackView(arrangedSubviews: [statusLabel])
+    statusContainer.isLayoutMarginsRelativeArrangement = true
+    statusContainer.layoutMargins = UIEdgeInsets(top: 6, left: 20, bottom: 10, right: 20)
+
+    defaultButton.onTap = { [weak self] in self?.onSelect?(nil) }
+    defaultButton.accessibilityLabel = "내 장소에 저장, 폴더 지정 없이 바로 담기"
+
+    scrollView.alwaysBounceVertical = true
+    scrollView.showsVerticalScrollIndicator = false
+    scrollView.contentInsetAdjustmentBehavior = .never
+
+    stack.axis = .vertical
+    stack.spacing = 0
+    stack.alignment = .fill
+
+    let topSpace = UIView()
+    topSpace.backgroundColor = .clear
+    let bottomSpace = UIView()
+    bottomSpace.backgroundColor = .clear
+
+    for arranged in [topSpace, errorContainer, newFolderButton, folderStack, statusContainer, Self.insetDivider(), defaultButton, bottomSpace] {
+      stack.addArrangedSubview(arranged)
+    }
+    scrollView.addSubview(stack)
+
+    for subview in [grabber, closeButton, openAppButton, titleLabel, subtitleLabel, topDivider, scrollView] {
+      subview.translatesAutoresizingMaskIntoConstraints = false
+      addSubview(subview)
+    }
+
+    let safe = safeAreaLayoutGuide
+    NSLayoutConstraint.activate([
+      grabber.topAnchor.constraint(equalTo: topAnchor, constant: 8),
+      grabber.centerXAnchor.constraint(equalTo: centerXAnchor),
+      grabber.widthAnchor.constraint(equalToConstant: 36),
+      grabber.heightAnchor.constraint(equalToConstant: 5),
+
+      titleLabel.topAnchor.constraint(equalTo: safe.topAnchor, constant: 28),
+      titleLabel.centerXAnchor.constraint(equalTo: centerXAnchor),
+      titleLabel.leadingAnchor.constraint(greaterThanOrEqualTo: closeButton.trailingAnchor, constant: 8),
+      titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: openAppButton.leadingAnchor, constant: -8),
+
+      closeButton.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 20),
+      closeButton.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
+      closeButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 32),
+
+      openAppButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -20),
+      openAppButton.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
+      openAppButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 32),
+
+      subtitleLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 5),
+      subtitleLabel.centerXAnchor.constraint(equalTo: centerXAnchor),
+      subtitleLabel.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 20),
+      subtitleLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -20),
+
+      topDivider.topAnchor.constraint(equalTo: subtitleLabel.bottomAnchor, constant: 14),
+      topDivider.leadingAnchor.constraint(equalTo: leadingAnchor),
+      topDivider.trailingAnchor.constraint(equalTo: trailingAnchor),
+      topDivider.heightAnchor.constraint(equalToConstant: 0.5),
+
+      scrollView.topAnchor.constraint(equalTo: topDivider.bottomAnchor),
+      scrollView.leadingAnchor.constraint(equalTo: leadingAnchor),
+      scrollView.trailingAnchor.constraint(equalTo: trailingAnchor),
+      scrollView.bottomAnchor.constraint(equalTo: bottomAnchor),
+
+      stack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor),
+      stack.leadingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.leadingAnchor),
+      stack.trailingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.trailingAnchor),
+      stack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor),
+      stack.widthAnchor.constraint(equalTo: scrollView.frameLayoutGuide.widthAnchor),
+
+      topSpace.heightAnchor.constraint(equalToConstant: 6),
+      bottomSpace.heightAnchor.constraint(equalToConstant: 28),
+    ])
+  }
+
+  @objc private func closeTapped() { onClose?() }
+  @objc private func openAppTapped() { onOpenApp?() }
+
+  /// 폴더 줄 사이 구분선 — 글자 시작(78pt)에서 오른쪽 끝까지.
+  private static func insetDivider() -> UIView {
+    let container = UIView()
+    let line = UIView()
+    line.backgroundColor = lineColor
+    line.translatesAutoresizingMaskIntoConstraints = false
+    container.addSubview(line)
+    NSLayoutConstraint.activate([
+      container.heightAnchor.constraint(equalToConstant: 0.5),
+      line.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 78),
+      line.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+      line.topAnchor.constraint(equalTo: container.topAnchor),
+      line.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+    ])
+    return container
+  }
+
+  /// 폴더 대표 색 이름(서버 `color`) → 아이콘 상자 배경과 폴더 기호 색.
+  private static func folderColors(_ name: String?) -> (background: UIColor, foreground: UIColor) {
+    switch (name ?? "").lowercased() {
+    case "peanut":
+      return (UIColor(red: 1.0, green: 0.95, blue: 0.83, alpha: 1), UIColor(red: 0.95, green: 0.69, blue: 0.0, alpha: 1))
+    case "peach":
+      return (UIColor(red: 1.0, green: 0.92, blue: 0.87, alpha: 1), UIColor(red: 1.0, green: 0.48, blue: 0.20, alpha: 1))
+    case "rose":
+      return (UIColor(red: 1.0, green: 0.90, blue: 0.92, alpha: 1), UIColor(red: 0.95, green: 0.32, blue: 0.42, alpha: 1))
+    case "lavender":
+      return (UIColor(red: 0.93, green: 0.91, blue: 1.0, alpha: 1), UIColor(red: 0.55, green: 0.44, blue: 0.84, alpha: 1))
+    case "mint":
+      return (UIColor(red: 0.88, green: 0.97, blue: 0.94, alpha: 1), UIColor(red: 0.12, green: 0.69, blue: 0.54, alpha: 1))
+    case "olive":
+      return (UIColor(red: 0.94, green: 0.96, blue: 0.86, alpha: 1), UIColor(red: 0.48, green: 0.61, blue: 0.18, alpha: 1))
+    case "slate":
+      return (UIColor(red: 0.92, green: 0.94, blue: 0.96, alpha: 1), UIColor(red: 0.36, green: 0.42, blue: 0.49, alpha: 1))
+    default:
+      return (UIColor(red: 0.90, green: 0.95, blue: 1.0, alpha: 1), UIColor(red: 0.18, green: 0.56, blue: 0.92, alpha: 1))
+    }
+  }
+
+  /// 시트의 한 줄 — 색 아이콘 상자 + 제목/부제 + (`최근` 배지 또는 화살표).
+  private final class RowButton: UIControl {
+    var onTap: (() -> Void)?
+
+    init(
+      iconBackground: UIColor, iconColor: UIColor, symbol: String,
+      title: String, subtitle: String?, badge: String?, showsChevron: Bool
+    ) {
+      super.init(frame: .zero)
+      translatesAutoresizingMaskIntoConstraints = false
+      isAccessibilityElement = true
+      accessibilityTraits = .button
+      accessibilityLabel = [title, subtitle].compactMap { $0 }.joined(separator: ", ")
+      addTarget(self, action: #selector(tapped), for: .touchUpInside)
+
+      let iconBox = UIView()
+      iconBox.backgroundColor = iconBackground
+      iconBox.layer.cornerRadius = 13
+      iconBox.layer.cornerCurve = .continuous
+      iconBox.isUserInteractionEnabled = false
+      iconBox.translatesAutoresizingMaskIntoConstraints = false
+      addSubview(iconBox)
+
+      let imageView = UIImageView(image: UIImage(
+        systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 19, weight: .semibold)
+      ))
+      imageView.tintColor = iconColor
+      imageView.contentMode = .center
+      imageView.isUserInteractionEnabled = false
+      imageView.translatesAutoresizingMaskIntoConstraints = false
+      iconBox.addSubview(imageView)
+
+      let titleLabel = UILabel()
+      titleLabel.text = title
+      titleLabel.font = .systemFont(ofSize: 17, weight: .semibold)
+      titleLabel.textColor = ShareSheetView.ink
+      titleLabel.numberOfLines = 1
+      titleLabel.isUserInteractionEnabled = false
+
+      let subtitleLabel = UILabel()
+      subtitleLabel.text = subtitle
+      subtitleLabel.font = .systemFont(ofSize: 13, weight: .regular)
+      subtitleLabel.textColor = ShareSheetView.muted
+      subtitleLabel.numberOfLines = 1
+      subtitleLabel.isHidden = subtitle == nil
+      subtitleLabel.isUserInteractionEnabled = false
+
+      let labels = UIStackView(arrangedSubviews: [titleLabel, subtitleLabel])
+      labels.axis = .vertical
+      labels.spacing = 2
+      labels.alignment = .leading
+      labels.isUserInteractionEnabled = false
+      labels.translatesAutoresizingMaskIntoConstraints = false
+      addSubview(labels)
+
+      var trailing: UIView?
+      if let badge {
+        trailing = Self.badgeView(badge)
+      } else if showsChevron {
+        let arrow = UIImageView(image: UIImage(
+          systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
+        ))
+        arrow.tintColor = UIColor(red: 0.78, green: 0.78, blue: 0.80, alpha: 1)
+        arrow.isUserInteractionEnabled = false
+        trailing = arrow
+      }
+      if let trailing {
+        trailing.isUserInteractionEnabled = false
+        trailing.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(trailing)
+      }
+
+      NSLayoutConstraint.activate([
+        heightAnchor.constraint(equalToConstant: 62),
+        iconBox.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 20),
+        iconBox.centerYAnchor.constraint(equalTo: centerYAnchor),
+        iconBox.widthAnchor.constraint(equalToConstant: 45),
+        iconBox.heightAnchor.constraint(equalToConstant: 45),
+        imageView.centerXAnchor.constraint(equalTo: iconBox.centerXAnchor),
+        imageView.centerYAnchor.constraint(equalTo: iconBox.centerYAnchor),
+        labels.leadingAnchor.constraint(equalTo: iconBox.trailingAnchor, constant: 14),
+        labels.centerYAnchor.constraint(equalTo: centerYAnchor),
+      ])
+      if let trailing {
+        NSLayoutConstraint.activate([
+          trailing.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -20),
+          trailing.centerYAnchor.constraint(equalTo: centerYAnchor),
+          labels.trailingAnchor.constraint(lessThanOrEqualTo: trailing.leadingAnchor, constant: -8),
+        ])
+      } else {
+        NSLayoutConstraint.activate([
+          labels.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -20),
+        ])
+      }
+    }
+
+    required init?(coder: NSCoder) {
+      fatalError("RowButton requires programmatic initialization")
+    }
+
+    @objc private func tapped() { onTap?() }
+
+    override var isHighlighted: Bool {
+      didSet { updateAlpha() }
+    }
+
+    override var isEnabled: Bool {
+      didSet { updateAlpha() }
+    }
+
+    private func updateAlpha() {
+      alpha = isEnabled ? (isHighlighted ? 0.55 : 1) : 0.45
+    }
+
+    /// `최근` 연노랑 배지.
+    private static func badgeView(_ text: String) -> UIView {
+      let container = UIView()
+      container.backgroundColor = UIColor(red: 1.0, green: 0.95, blue: 0.82, alpha: 1)
+      container.layer.cornerRadius = 11
+      let label = UILabel()
+      label.text = text
+      label.font = .systemFont(ofSize: 12, weight: .semibold)
+      label.textColor = UIColor(red: 0.89, green: 0.55, blue: 0.0, alpha: 1)
+      label.translatesAutoresizingMaskIntoConstraints = false
+      container.addSubview(label)
+      NSLayoutConstraint.activate([
+        container.heightAnchor.constraint(equalToConstant: 22),
+        label.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 9),
+        label.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -9),
+        label.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+      ])
+      return container
+    }
   }
 }
