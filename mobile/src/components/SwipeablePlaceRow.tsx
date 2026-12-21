@@ -115,7 +115,7 @@ export function SwipeablePlaceRow({ place, open, onOpenChange, onFolder, onDelet
           }}
           style={[styles.action, styles.deleteAction]}
         >
-          <Ionicons name="trash-outline" size={18} color={colors.surface} />
+          <Ionicons name="trash-outline" size={18} color={colors.danger} />
           <Text kind="tight" style={styles.deleteText}>삭제</Text>
         </PressableScale>
       </View>
@@ -133,6 +133,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   wrap: { position: 'relative', overflow: 'hidden', backgroundColor: colors.surface },
   content: { backgroundColor: colors.surface },
   // 액션 두 개는 행 오른쪽 뒤에 나란히 깔린다(행이 왼쪽으로 밀리면 드러난다).
+  // 좌우 여백은 밀려난 카드의 오른쪽 여백(paddingRight 8)과 같은 결로, 카드와 버튼 사이에 숨 쉴 틈을 준다.
   actions: {
     position: 'absolute',
     right: 0,
@@ -143,6 +144,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     alignItems: 'stretch',
     gap: spacing.xs,
     paddingVertical: spacing.xs,
+    paddingHorizontal: spacing.sm,
   },
   action: {
     flex: 1,
@@ -151,8 +153,9 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     justifyContent: 'center',
     gap: 2,
   },
+  // 2026-12-21 서우 님 "폴더 삭제 조화": 꽉 찬 빨강 대신 폴더와 같은 연한 틴트 무게로 나란히 둔다.
   folderAction: { backgroundColor: colors.accentSoft },
   folderText: { ...typography.micro, color: colors.accent, fontWeight: '700' },
-  deleteAction: { backgroundColor: colors.danger },
-  deleteText: { ...typography.micro, color: colors.surface, fontWeight: '700' },
+  deleteAction: { backgroundColor: colors.dangerSoft },
+  deleteText: { ...typography.micro, color: colors.danger, fontWeight: '700' },
 });

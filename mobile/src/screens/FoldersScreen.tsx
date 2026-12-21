@@ -315,28 +315,30 @@ export function FoldersScreen({ api, onClose, onSelectPlace, onOpenSharedFolder,
             {notice ? <Text accessibilityLiveRegion="polite" style={[styles.body, styles.detailMessage]}>{notice}</Text> : null}
 
             {memberFolder ? (
-              <View style={styles.actions}>
+              // 2026-12-21 서우 님 "폴더 삭제 조화": 시트 머리·목록과 같은 좌우 여백에 작은 알약으로 맞추고,
+              // 삭제도 형제 버튼과 같은 높이·모서리의 연한 빨강(dangerSoft) 배경 + 빨강 글씨로 낮춰 나란히 둔다.
+              <View style={[styles.actions, styles.detailActions]}>
                 {places && places.length >= 2 ? (
-                  <Button label="동선" icon="navigate-circle-outline" variant="secondary" disabled={busy}
+                  <Button label="동선" icon="navigate-circle-outline" variant="secondary" size="sm" disabled={busy}
                     onPress={() => onOpenRoute(places, memberFolder.title)} />
                 ) : null}
                 {memberFolder.is_owner !== false && memberFolder.role !== 'editor' ? (
-                  <Button label="공유" variant="secondary" disabled={busy} onPress={() => share(memberFolder)} />
+                  <Button label="공유" variant="secondary" size="sm" disabled={busy} onPress={() => share(memberFolder)} />
                 ) : null}
-                <Button label="수정" variant="secondary" disabled={busy} onPress={() => openEditor(memberFolder)} />
+                <Button label="수정" variant="secondary" size="sm" disabled={busy} onPress={() => openEditor(memberFolder)} />
                 {memberFolder.is_owner === false || memberFolder.role === 'editor' ? (
                   // 공유를 꺼 share_code 가 없어도 폴더 id 로 나갈 수 있다(2차 점검 F8).
-                  <Button label="나가기" variant="ghost" disabled={busy} onPress={() => void perform(async () => {
+                  <Button label="나가기" variant="ghost" size="sm" disabled={busy} onPress={() => void perform(async () => {
                     await api.leaveFolder(memberFolder.id);
                     setFolders((items) => items.filter((item) => item.id !== memberFolder.id));
                     setExpandedId(null);
                     onChanged();
                   })} />
                 ) : (
-                  <Button label="삭제" variant="danger" disabled={busy} onPress={() => requestDelete(memberFolder)} />
+                  <Button label="삭제" variant="danger" size="sm" disabled={busy} onPress={() => requestDelete(memberFolder)} />
                 )}
                 {memberFolder.share_code && memberFolder.is_owner !== false && memberFolder.role !== 'editor' ? (
-                  <Button label="공유 끄기" variant="ghost" disabled={busy} onPress={() => void perform(async () => {
+                  <Button label="공유 끄기" variant="ghost" size="sm" disabled={busy} onPress={() => void perform(async () => {
                     replaceFolder(await api.unshareFolder(memberFolder.id));
                   })} />
                 ) : null}
@@ -421,6 +423,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   colorChoice: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   colorChoiceOn: { borderWidth: 3, borderColor: colors.ink },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
+  // 폴더 상세 시트의 액션 줄은 머리·목록과 같은 좌우 여백(spacing.screen)에 알약 사이를 조금 더 띄운다.
+  detailActions: { paddingHorizontal: spacing.screen, gap: spacing.sm, alignItems: 'center', marginTop: spacing.xs },
   // 장소 줄(PlaceCard)이 스스로 헤어라인을 그리므로 회색 상자를 두지 않는다.
   place: { overflow: 'hidden' },
   editorHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },

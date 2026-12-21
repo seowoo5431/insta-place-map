@@ -114,6 +114,37 @@ test('스와이프 삭제: 한 번 확인한 뒤 기존 삭제 흐름(5초 되�
   assert.match(app, /onRequestDelete=\{handleDeleteRequest\}/);
 });
 
+test('폴더·삭제 액션은 같은 연한 틴트 무게로 조화롭게 나란히 선다', () => {
+  const row = readMobile('src/components/SwipeablePlaceRow.tsx');
+  // 2026-12-21 서우 님 "폴더 삭제 조화": 삭제도 꽉 찬 빨강 대신 폴더와 같은 연한 틴트 배경 + danger 글자·아이콘.
+  assert.match(row, /folderAction: \{ backgroundColor: colors\.accentSoft \}/);
+  assert.match(row, /deleteAction: \{ backgroundColor: colors\.dangerSoft \}/);
+  assert.match(row, /folderText: \{ \.\.\.typography\.micro, color: colors\.accent, fontWeight: '700' \}/);
+  assert.match(row, /deleteText: \{ \.\.\.typography\.micro, color: colors\.danger, fontWeight: '700' \}/);
+  assert.match(row, /<Ionicons name="trash-outline" size=\{18\} color=\{colors\.danger\} \/>/);
+  assert.doesNotMatch(row, /deleteAction: \{ backgroundColor: colors\.danger \}/);
+  // 두 버튼 모두 같은 모서리·간격·좌우 여백으로 대칭을 맞춘다(카드 오른쪽 여백 8과 같은 결).
+  assert.match(row, /paddingHorizontal: spacing\.sm/);
+  assert.match(row, /gap: spacing\.xs/);
+});
+
+test('폴더 상세 시트: 삭제는 형제 버튼과 같은 높이의 연한 빨강 알약으로 낮춰 조화를 맞춘다', () => {
+  const folders = readMobile('src/screens/FoldersScreen.tsx');
+  // 폴더 상세 시트의 액션은 모두 같은 size="sm" 이고 삭제는 Button 기본 danger(연한 빨강 배경 + 빨강 글씨).
+  assert.match(folders, /<Button label="삭제" variant="danger" size="sm" disabled=\{busy\} onPress=\{\(\) => requestDelete\(memberFolder\)\} \/>/);
+  const sheetActions = folders.slice(folders.indexOf('styles.detailActions'));
+  const rowEnd = sheetActions.indexOf('detailList');
+  const row = sheetActions.slice(0, rowEnd);
+  for (const label of ['동선', '공유', '수정', '삭제']) {
+    assert.match(row, new RegExp(`label="${label}"[^>]*size="sm"`), `${label} 버튼이 형제와 같은 높이다`);
+  }
+  // 삭제 확인 경고창과 실제 삭제 흐름은 그대로다.
+  assert.match(folders, /confirmAction\(\{\n\s*title: '폴더를 삭제할까요\?'/);
+  assert.match(folders, /await api\.deleteFolder\(folder\.id\)/);
+  // 액션 줄은 시트 머리·목록과 같은 좌우 여백을 쓴다.
+  assert.match(folders, /detailActions: \{ paddingHorizontal: spacing\.screen/);
+});
+
 test('동선 최적화 기본 적용: 추가·제거가 최적화 함수를 거치고, 수동 최적 순서 버튼도 남는다', () => {
   const edit = readMobile('src/utils/routeEdit.ts');
   assert.match(edit, /function optimizeKeepingStart/);
