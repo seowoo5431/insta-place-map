@@ -159,6 +159,13 @@ CREATE TABLE IF NOT EXISTS ai_daily_usage (
     updated_at      TEXT NOT NULL,
     PRIMARY KEY (user_id, day)
 );
+CREATE TABLE IF NOT EXISTS route_directions_daily_quota (
+    day        TEXT NOT NULL,
+    mode       TEXT NOT NULL,
+    used       INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (day, mode)
+);
 CREATE TABLE IF NOT EXISTS ad_free_purchases (
     transaction_id TEXT PRIMARY KEY,
     user_id        TEXT NOT NULL,
@@ -530,6 +537,13 @@ CREATE TABLE IF NOT EXISTS ai_daily_usage (
     last_reward_at  INTEGER,
     updated_at      TEXT NOT NULL,
     PRIMARY KEY (user_id, day)
+);
+CREATE TABLE IF NOT EXISTS route_directions_daily_quota (
+    day        TEXT NOT NULL,
+    mode       TEXT NOT NULL,
+    used       INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (day, mode)
 );
 CREATE TABLE IF NOT EXISTS ad_free_purchases (
     transaction_id TEXT PRIMARY KEY,
@@ -1210,6 +1224,7 @@ def reset_db() -> None:
                 "geocode_cache",
                 "outbound_clicks",
                 "ai_daily_usage",
+                "route_directions_daily_quota",
                 "place_photos",
                 "pin_likes",
                 "pin_comments",
@@ -4954,3 +4969,65 @@ def add_ai_reward(
         conn.commit()
         granted = bool(cur.rowcount)
     return {"granted": granted, **get_ai_usage(user_id, day)}
+
+
+# --------------------------------------------------------------------------- #
+# 동선 길찾기 일일 호출 예산 (날짜·수단별 DB 원자 차감)
+# - 날짜는 KST `YYYY-MM-DD`, 수단은 walk|transit|car.
+# - 서버가 재시작되거나 프로세스가 여러 개여도 합산이 유지되도록, 프로세스 메모리가 아니라
+#   DB 행의 `used`를 원자적으로 더한다(`used + ? <= limit` 조건을 UPDATE 한 문장에 묶는다).
+# --------------------------------------------------------------------------- #
+def ensure_route_directions_quota_table() -> None:
+    """init_db 없이 동선 길찾기 예산 표만 먼저 쓰는 경로(단위 테스트)를 위한 보장."""
+    with get_conn() as conn:
+        conn.execute(
+            """CREATE TABLE IF NOT EXISTS route_directions_daily_quota (
+                   day        TEXT NOT NULL,
+                   mode       TEXT NOT NULL,
+                   used       INTEGER NOT NULL DEFAULT 0,
+                   updated_at TEXT NOT NULL,
+                   PRIMARY KEY (day, mode)
+               )"""
+        )
+        conn.commit()
+
+
+def route_directions_daily_used(day: str, mode: str) -> int:
+    """그날(KST)·수단의 누적 실제 호출 시도 횟수(기록이 없으면 0)."""
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT used FROM route_directions_daily_quota WHERE day = ? AND mode = ?", (day, mode)
+        ).fetchone()
+    return int(row["used"]) if row else 0
+
+
+def claim_route_directions_daily_quota(day: str, mode: str, limit: int, amount: int = 1) -> bool:
+    """한도 안이면 `amount`회를 원자적으로 더하고 True. 한도를 넘으면 아무것도 바꾸지 않고 False.
+
+    - `INSERT ... ON CONFLICT DO NOTHING`으로 (날짜, 수단) 행을 보장한 뒤
+      `UPDATE ... WHERE used + ? <= ?` 한 문장으로 확인과 증가를 같이 한다.
+    - SQLite는 첫 쓰기 문장에서 잠금을 잡고 커밋까지 다른 연결의 쓰기를 막는다.
+    - PostgreSQL은 행 잠금을 잡은 뒤 READ COMMITTED에서 WHERE 조건을 새 행 값으로 다시 확인한다.
+      그래서 동시 요청이 와도 `used`가 `limit`을 넘지 않는다.
+    """
+    amount = int(amount)
+    limit = int(limit)
+    if amount <= 0:
+        return True
+    if limit <= 0:
+        return False
+    now = _now()
+    with get_conn() as conn:
+        conn.execute(
+            """INSERT INTO route_directions_daily_quota (day, mode, used, updated_at)
+               VALUES (?, ?, 0, ?)
+               ON CONFLICT(day, mode) DO NOTHING""",
+            (day, mode, now),
+        )
+        cur = conn.execute(
+            """UPDATE route_directions_daily_quota SET used = used + ?, updated_at = ?
+               WHERE day = ? AND mode = ? AND used + ? <= ?""",
+            (amount, now, day, mode, amount, limit),
+        )
+        conn.commit()
+        return bool(cur.rowcount)

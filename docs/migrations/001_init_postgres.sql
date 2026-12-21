@@ -163,6 +163,14 @@ CREATE TABLE IF NOT EXISTS ai_daily_usage (
     PRIMARY KEY (user_id, day)
 );
 
+CREATE TABLE IF NOT EXISTS route_directions_daily_quota (
+    day        TEXT NOT NULL,
+    mode       TEXT NOT NULL,
+    used       INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (day, mode)
+);
+
 CREATE TABLE IF NOT EXISTS ad_free_purchases (
     transaction_id TEXT PRIMARY KEY,
     user_id        TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

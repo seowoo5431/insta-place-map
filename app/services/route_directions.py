@@ -19,6 +19,10 @@
   (도보 800·대중교통 800·자동차 5,000회, KST 자정 초기화)을 둔다. 캐시에 답한 구간은 세지 않고
   캐시에 없는 구간의 실제 호출 시도(재시도 포함)만 센다. 한도에 닿은 구간은
   `rate_limited`/`daily_budget_exceeded`로 실패 처리한다.
+- 일일 예산은 프로세스 메모리가 아니라 DB(`route_directions_daily_quota`, `app/db.py`)의
+  (날짜 KST, 수단) 행에 원자적으로 차감·집계한다. 서버가 재시작되거나 프로세스가 여러 개여도
+  합산이 유지되고, 동시 다발 요청에서도 `used + 1 <= 한도` 조건을 한 UPDATE에서 확인하므로
+  한도를 넘지 않는다.
 - 한 구간이 실패해도 나머지 구간은 그대로 돌려준다(`status: "partial"`, `failed_legs`에 사유).
   모든 구간이 한도로 실패하면 `status: "limited"`, `legs: []`로 돌려줘 화면이 직선 거리 추정을
   유지한다. 한도가 아닌 실패로 모든 구간이 실패하면 `DirectionsFailed`를 올린다.
@@ -38,6 +42,7 @@ from typing import Any
 
 import httpx
 
+from .. import db
 from ..http_retry import get_with_retry
 from .geo import distance_label
 
@@ -57,7 +62,8 @@ CACHE_COORD_DECIMALS = 5  # 소수점 5자리 ≈ 1.1m — GPS 1m 안팎 흔들�
 # 카카오 호출량 제한(2026-12-21 판정 반영). 실제 호출 시도(재시도 포함)만 센다.
 # - 분당 한도: 계정(owner_id)별·IP별 각각 센다(보수적으로 20회).
 # - 일일 예산: 수단별 전체 합산. 무료 일일 쿼터(도보 1,000·대중교통 1,000·자동차 10,000)보다 보수적이다.
-# - 일일 예산은 KST 자정에 새로 시작한다.
+# - 일일 예산은 KST 자정에 새로 시작하며, DB `route_directions_daily_quota`에 날짜·수단별로
+#   원자적으로 차감해 서버 재시작·다중 프로세스·동시 요청에서도 합산이 유지된다.
 ROUTE_CALL_LIMIT_PER_MINUTE = 20
 ROUTE_RATE_WINDOW_SECONDS = 60.0
 ROUTE_DAILY_BUDGET: dict[str, int] = {"walk": 800, "transit": 800, "car": 5000}
@@ -107,11 +113,11 @@ _CLOCK: Callable[[], float] = time.monotonic
 _WALL_CLOCK: Callable[[], datetime] = lambda: datetime.now(KST)  # noqa: E731 — 테스트가 날짜를 바꿔 끼운다.
 _CACHE: dict[tuple[str, float, float, float, float], tuple[float, dict[str, Any]]] = {}
 _CACHE_LOCK = threading.Lock()
-# 분당 한도 버킷(계정·IP)별 실제 호출 시도 시각(monotonic)과 수단별 일일 사용량.
+# 분당 한도 버킷(계정·IP)별 실제 호출 시도 시각(monotonic). 일일 예산은 DB가 센다.
 _MINUTE_CALLS: dict[str, list[float]] = {}
-_DAILY_CALLS: dict[str, int] = {}
-_DAILY_DAY = ""
 _RATE_LOCK = threading.Lock()
+# 이 프로세스가 예산 표를 보장해 둔 DB(환경) 표식. 재시작·테스트 초기화 시 다시 확인한다.
+_QUOTA_TABLE_READY_FOR: str | None = None
 
 
 class DirectionsUnavailable(Exception):
@@ -154,12 +160,15 @@ def clear_cache() -> None:
 
 
 def reset_rate_limits() -> None:
-    """테스트·수동 점검용 호출 한도 카운터(분당·일일) 비우기."""
-    global _DAILY_DAY
+    """테스트·수동 점검용 프로세스 메모리 한도 카운터(분당) 비우기.
+
+    일일 예산은 DB(`route_directions_daily_quota`)에 남으므로 여기서 지우지 않는다.
+    서버 재시작을 모의할 때 이 함수를 불러도 DB 합산은 그대로 유지된다.
+    """
+    global _QUOTA_TABLE_READY_FOR
     with _RATE_LOCK:
         _MINUTE_CALLS.clear()
-        _DAILY_CALLS.clear()
-        _DAILY_DAY = ""
+        _QUOTA_TABLE_READY_FOR = None
 
 
 def _cache_key(mode: str, start: dict[str, Any], end: dict[str, Any]) -> tuple[str, float, float, float, float]:
@@ -202,32 +211,45 @@ def _minute_bucket_keys(owner_id: str | None, client_ip: str | None) -> list[str
     return keys
 
 
+def _quota_target() -> str:
+    """지금 꺼진 DB 환경 표식(재시작·다른 DB 경로 모의를 구분한다)."""
+    return db.database_url() or str(db.db_path())
+
+
+def _claim_daily_budget(today: str, mode: str, limit: int) -> bool:
+    """DB에서 오늘·수단 일일 예산 1회를 원자적으로 차감한다(한도를 넘으면 False)."""
+    global _QUOTA_TABLE_READY_FOR
+    target = _quota_target()
+    if _QUOTA_TABLE_READY_FOR != target:
+        db.ensure_route_directions_quota_table()
+        _QUOTA_TABLE_READY_FOR = target
+    return db.claim_route_directions_daily_quota(today, mode, limit, 1)
+
+
 def _consume_call_budget(mode: str, *, owner_id: str | None, client_ip: str | None) -> None:
     """카카오 실제 호출 시도 1회(재시도 포함)를 한도에 센다. 한도를 넘으면 `_CallBudgetExceeded`.
 
     - 캐시로 답한 구간은 이 함수를 부르지 않는다.
-    - 일일 예산은 수단별 전체 합산이고 KST 자정이 지나면 새로 시작한다.
+    - 일일 예산은 수단별 전체 합산이고 KST 자정이 지나면 새로 시작한다. 같은 프로세스
+      안에서는 `_RATE_LOCK`으로, 프로세스 밖에서는 DB의 조건부 UPDATE 한 문장으로
+      원자적으로 차감한다(`INSERT ... ON CONFLICT DO NOTHING` 뒤 `used + 1 <= 한도`).
+      그래서 서버 재시작·다중 프로세스·동시 요청에서도 한도를 넘지 않는다.
     - 분당 한도는 계정(owner_id)별·IP별 슬라이딩 60초 창이다.
     """
-    global _DAILY_DAY
     now = _CLOCK()
     today = _today_kst()
+    daily_limit = int(ROUTE_DAILY_BUDGET.get(mode, 0))
+    minute_limit = int(ROUTE_CALL_LIMIT_PER_MINUTE)
+    buckets = _minute_bucket_keys(owner_id, client_ip)
     with _RATE_LOCK:
-        if _DAILY_DAY != today:
-            _DAILY_DAY = today
-            _DAILY_CALLS.clear()
-        daily_limit = int(ROUTE_DAILY_BUDGET.get(mode, 0))
-        if daily_limit > 0 and _DAILY_CALLS.get(mode, 0) >= daily_limit:
-            raise _CallBudgetExceeded(DAILY_BUDGET_REASON)
-        minute_limit = int(ROUTE_CALL_LIMIT_PER_MINUTE)
-        buckets = _minute_bucket_keys(owner_id, client_ip)
         if minute_limit > 0:
             for bucket in buckets:
                 events = [stamp for stamp in _MINUTE_CALLS.get(bucket, []) if now - stamp < ROUTE_RATE_WINDOW_SECONDS]
                 _MINUTE_CALLS[bucket] = events
                 if len(events) >= minute_limit:
                     raise _CallBudgetExceeded(RATE_LIMITED_REASON)
-        _DAILY_CALLS[mode] = _DAILY_CALLS.get(mode, 0) + 1
+        if daily_limit > 0 and not _claim_daily_budget(today, mode, daily_limit):
+            raise _CallBudgetExceeded(DAILY_BUDGET_REASON)
         if minute_limit > 0:
             for bucket in buckets:
                 _MINUTE_CALLS.setdefault(bucket, []).append(now)
