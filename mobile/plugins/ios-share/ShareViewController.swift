@@ -76,6 +76,7 @@ final class ShareViewController: UIViewController {
     sheet.onSelect = { [weak self] folderId in
       self?.accept(folderId: folderId, newFolderName: nil, openApp: false)
     }
+    sheet.setBusy(true)
     sheet.setStatus("공유한 링크를 확인하고 있어요.")
   }
 
@@ -109,6 +110,7 @@ final class ShareViewController: UIViewController {
     prepared = found
     access = cred
     owner = account
+    sheet.setBusy(false)
     sheet.setStatus(nil)
 
     // 1) 본 앱이 App Group 에 동기화해 둔 폴더 목록을 먼저 그린다(즉시 표시).
@@ -162,13 +164,13 @@ final class ShareViewController: UIViewController {
     if hasAuth, let account = owner, let url = URL(string: api),
        scheduleBackgroundUpload(payload: upload, url: url, token: token, accountId: account, key: key) {
       // 접수 확인(200/202 + job_id)은 본 앱이 받는다. 응답을 기다리지 않고 바로 닫는다.
-      if openApp { openApp() }
+      if openApp { self.openApp() }
       close()
       return
     }
     // 로그인 전이거나 백그라운드 업로드를 등록하지 못해도 위 큐에 남아 앱이 열릴 때 다시 보낸다.
     if hasAuth { markUploadState(key, state: "failed") }
-    if openApp { openApp() }
+    if openApp { self.openApp() }
     let title = "땅콩을 열면 이어서 담아요"
     let body = hasAuth ? "연결되면 이 링크를 분석해 드릴게요." : "로그인하면 이 링크를 분석해 드릴게요."
     Task { [weak self] in
@@ -180,12 +182,8 @@ final class ShareViewController: UIViewController {
   /// `앱에서 열기`: 기본(폴더 없이)으로 접수하고 땅콩 앱의 받은 링크 화면을 연다.
   private func openAppTapped() {
     guard !committing, !closing else { return }
-    if prepared != nil {
-      accept(folderId: nil, newFolderName: nil, openApp: true)
-    } else {
-      openApp()
-      close()
-    }
+    guard prepared != nil else { return }
+    accept(folderId: nil, newFolderName: nil, openApp: true)
   }
 
   /// 땅콩 앱 열기 — 확장에는 UIApplication.shared 가 없어 응답자 사슬에서 찾아 연다
@@ -216,8 +214,12 @@ final class ShareViewController: UIViewController {
     alert.addAction(UIAlertAction(title: "취소", style: .cancel))
     alert.addAction(UIAlertAction(title: "만들기", style: .default) { [weak self, weak alert] _ in
       let name = (alert?.textFields?.first?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-      guard let self, !name.isEmpty else { return }
-      self.accept(folderId: nil, newFolderName: String(name.prefix(30)), openApp: false)
+      guard let self else { return }
+      guard !name.isEmpty, name.count <= 30, name.unicodeScalars.count <= 40 else {
+        self.sheet.showError("폴더 이름을 1~30자로 입력해 주세요. 복합 이모지는 더 짧게 입력해 주세요.")
+        return
+      }
+      self.accept(folderId: nil, newFolderName: name, openApp: false)
     })
     present(alert, animated: true)
   }
@@ -806,6 +808,7 @@ final class ShareSheetView: UIView {
 
   private func applyEnabled() {
     let enabled = !isBusy
+    openAppButton.isEnabled = enabled
     newFolderButton.isEnabled = enabled
     defaultButton.isEnabled = enabled
     for button in folderButtons { button.isEnabled = enabled }
