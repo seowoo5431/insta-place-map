@@ -199,6 +199,8 @@ class PlaceAnalysisJobCreate(BaseModel):
     folder_id: str | None = Field(default=None, max_length=40)
     # iOS 공유 확장(또는 그 대기 큐 재전송)에서 온 링크. 확실한 장소는 서버가 바로 저장한다.
     source: Literal["ios_share"] | None = None
+    # 공유 시트의 '새 폴더 만들기'로 적은 이름(선택). 서버가 그 이름의 폴더를 만들어 결과를 담는다(2026-12-21).
+    new_folder_name: str | None = Field(default=None, max_length=60)
 
     @field_validator("idempotency_key")
     @classmethod

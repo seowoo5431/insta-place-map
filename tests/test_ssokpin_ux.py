@@ -238,5 +238,10 @@ def test_ios_share_folders_use_extension_credential(client):
     listed = client.get("/api/place-analysis-jobs/ios-share/folders", headers=extension)
     assert listed.status_code == 200, listed.text
     items = listed.json()["items"]
-    assert items == [{"id": folder["id"], "title": "주말", "emoji": None, "color": "rose"}]
+    # 2026-12-21: 시트의 'N개 장소'·'최근' 표시를 위해 장소 수·수정 시각·소유 여부를 함께 준다.
+    assert len(items) == 1
+    assert {key: items[0][key] for key in ("id", "title", "emoji", "color", "place_count", "is_owner")} == {
+        "id": folder["id"], "title": "주말", "emoji": None, "color": "rose", "place_count": 0, "is_owner": True,
+    }
+    assert items[0]["updated_at"]
     assert client.get("/api/place-analysis-jobs/ios-share/folders").status_code == 401
