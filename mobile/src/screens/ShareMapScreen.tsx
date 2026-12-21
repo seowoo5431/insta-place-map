@@ -175,7 +175,7 @@ export function ShareMapScreen({ api, meta, onClose, onOpenCollection, onChanged
         </PressableScale>
         <View style={styles.headerText}>
           <Text style={styles.title}>내 땅콩 지도 공유</Text>
-          <Text style={styles.subtitle}>링크 한 줄이면 친구·연인과 함께 담아요</Text>
+          <Text style={styles.subtitle}>함께 담는 지도</Text>
         </View>
       </View>
 
@@ -263,7 +263,7 @@ export function ShareMapScreen({ api, meta, onClose, onOpenCollection, onChanged
           <View style={styles.switchRow}>
             <View style={styles.switchText}>
               <Text style={styles.switchTitle}>내 메모·별점도 함께 공개</Text>
-              <Text style={styles.switchHint}>끄면 가게 이름·메뉴·위치만 나가요. 기본은 비공개예요.</Text>
+              <Text style={styles.switchHint}>끄면 이름·메뉴·위치만 공개</Text>
             </View>
             <Switch
               value={includeNotes}
@@ -276,7 +276,7 @@ export function ShareMapScreen({ api, meta, onClose, onOpenCollection, onChanged
           <View style={styles.switchRow}>
             <View style={styles.switchText}>
               <Text style={styles.switchTitle}>'다녀옴 · 또 갈래요' 배지 보여 주기</Text>
-              <Text style={styles.switchHint}>기본은 비공개예요. 켜면 받은 사람에게 방문 기록이 보여요.</Text>
+              <Text style={styles.switchHint}>기본 비공개 · 켜면 공개</Text>
             </View>
             <Switch
               value={includeVisits}
@@ -299,7 +299,7 @@ export function ShareMapScreen({ api, meta, onClose, onOpenCollection, onChanged
             </Text>
           </PressableScale>
           {!loading && places.length === 0 ? (
-            <Text style={styles.emptyHint}>아직 저장한 장소가 없어요. 링크를 저장하면 공유할 수 있어요.</Text>
+            <Text style={styles.emptyHint}>저장한 장소가 없어요</Text>
           ) : null}
         </View>
 

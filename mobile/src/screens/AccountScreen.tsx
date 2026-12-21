@@ -564,7 +564,7 @@ export function AccountScreen({
                   <Ionicons name="close" size={20} color={colors.inkSoft} />
                 </PressableScale>
               </View>
-              <Text style={styles.feedbackHint}>한 줄이면 충분해요. 다음 업데이트에 반영할게요.</Text>
+              <Text style={styles.feedbackHint}>한 줄이면 충분해요</Text>
               <View style={styles.feedbackChips} accessibilityRole="radiogroup" accessibilityLabel="의견 종류 고르기">
                 {FEEDBACK_CATEGORY_OPTIONS.map((option) => {
                   const on = feedbackCategory === option.value;
@@ -605,7 +605,7 @@ export function AccountScreen({
                 disabled={!isFeedbackSendable(feedbackText) || feedbackSending}
                 onPress={() => void sendFeedback()}
               />
-              <Text style={styles.feedbackFoot}>이름·이메일은 함께 보내지 않아요. 앱 버전만 같이 남겨요.</Text>
+              <Text style={styles.feedbackFoot}>이름·이메일 없이 앱 버전만 보내요</Text>
             </View>
           </View>
         </KeyboardAvoidingView>

@@ -356,11 +356,6 @@ export function RouteScreen({ api, title, places, onClose, onPlacesChanged }: Ro
             <Text accessibilityRole="header" style={styles.sheetTitle} numberOfLines={1}>
               {active ? routeDirectionsTotalLabel(resolvedLegs, mode) : '두 곳을 담아 주세요'}
             </Text>
-            <Text style={styles.sheetSub} numberOfLines={1}>
-              {edit.stops.length >= ROUTE_MAX_STOPS
-                ? `번호를 누르면 출발점 · ${ROUTE_MAX_STOPS}곳이 꽉 찼어요`
-                : '번호를 누르면 출발점이 돼요'}
-            </Text>
           </View>
         </View>
 
@@ -383,7 +378,6 @@ export function RouteScreen({ api, title, places, onClose, onPlacesChanged }: Ro
         {edit.stops.length === 0 ? (
           <View style={styles.emptyBox}>
             <Text style={styles.emptyTitle}>동선에 담긴 곳이 없어요</Text>
-            <Text style={styles.emptyBody}>아래 ‘가게 추가’로 담으면 바로 순서를 짜 드려요.</Text>
           </View>
         ) : (
           <ScrollView ref={listRef} style={styles.list} contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false}>
@@ -525,7 +519,7 @@ export function RouteScreen({ api, title, places, onClose, onPlacesChanged }: Ro
               style={styles.pickBannerButton}
             >
               <Ionicons name="add" size={16} color={colors.onPrimary} />
-              <Text style={styles.pickBannerButtonText}>여기를 동선에 추가</Text>
+              <Text style={styles.pickBannerButtonText}>동선에 추가</Text>
             </PressableScale>
           </View>
         </View>

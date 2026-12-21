@@ -111,8 +111,7 @@ test('동선 화면: 시트(키보드 포함) 윗선 위로 지도 버튼을 올
   assert.match(screen, /onPressBackground=\{\(point\) => pickOnMap\(/);
   assert.match(screen, /onTapSymbol=\{pickOnMap\}/);
   assert.match(screen, /pickedPoint=\{mapPick \?/);
-  assert.match(screen, /지도를 눌러서 고른 곳도 추가할 수 있어요|여기를 동선에 추가/);
-  assert.match(screen, /<Text style=\{styles\.pickBannerButtonText\}>여기를 동선에 추가<\/Text>/);
+  assert.match(screen, /<Text style=\{styles\.pickBannerButtonText\}>동선에 추가<\/Text>/);
   assert.match(screen, /onSheetInsetChange=\{setPickerInset\}/);
   assert.match(screen, /opacity: pickerOpen \? 0 : 1/, '가게 추가 시트가 열리면 아래 본 시트는 숨긴다(짧은 시트가 위로 비치지 않게)');
   assert.match(screen, /api=\{api\}/);

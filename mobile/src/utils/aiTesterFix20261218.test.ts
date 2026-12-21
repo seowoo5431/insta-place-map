@@ -65,7 +65,7 @@ test('지도 시트의 동선 알약은 담은 곳 수와 상관없이 그려진
   assert.match(home, /routeEntryAccessibilityLabel\(/);
   assert.match(home, /routeEntryHint\(places\.length\)/);
   // 폴더 탭에도 입구를 둔다(민지는 폴더 탭에서도 못 찾았다).
-  assert.match(home, /담은 곳으로 동선 짜기/);
+  assert.match(home, /style=\{styles\.savedUtilityText\}>동선 짜기<\/Text>/);
   assert.match(home, /onOpenRoute\(places, '전체 장소'\)/);
 });
 

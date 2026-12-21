@@ -91,8 +91,8 @@ test('장소 상세는 같은 기능 버튼을 한 번만 둔다', () => {
   // 상단 지도 앱 3버튼도 없다(하단 '길찾기'가 같은 앱 고르기를 연다).
   assert.equal(detail.includes('ROUTE_PROVIDERS'), false);
   assert.match(detail, /accessibilityLabel="길찾기"/);
-  // 안내 한 줄은 한 번만 남는다.
-  assert.equal(detail.match(/앱이 없으면 스토어나 웹 지도로 열려요\./g)?.length, 1);
+  // 2026-12-21 글자 다이어트: 중복되던 안내 한 줄을 없앴다.
+  assert.equal((detail.match(/앱이 없으면 스토어나 웹 지도로 열려요\./g) ?? []).length, 0);
 });
 
 test('장소 상세 방문 날짜는 입력칸과 오늘 버튼의 아랫선이 맞는다', () => {

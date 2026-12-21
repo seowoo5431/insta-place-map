@@ -26,7 +26,15 @@ import { MapPin, PIN_ANCHOR, PIN_MARKER_BOX } from './MapPin';
 import { MapSkeleton } from './MapSkeleton';
 import { pinDisplayFor, photoPinIds, type PinDisplay } from '../utils/photoPins';
 import { CLUSTER_BADGE_BOX, CLUSTER_BADGE_COLORS, clusterBadgeFontSize } from '../utils/clusterBadge';
-import { CAMERA_LIVE_MS, viewportChanged, viewportFromRegion, type MapViewport } from '../utils/mapViewport';
+import {
+  CAMERA_LIVE_MS,
+  faceIdleDecision,
+  faceIdleViewport,
+  shouldUpdateHere,
+  viewportChanged,
+  viewportFromRegion,
+  type MapViewport,
+} from '../utils/mapViewport';
 import { pinMarkerSize } from '../utils/pinGeometry';
 import { PHOTO_PIN_WIDTH, photoUri, primaryPhoto } from '../utils/photos';
 import { PressableScale } from './PressableScale';
@@ -407,6 +415,8 @@ export function PlaceMap<T extends MapPinPlace>({
   }, [mapReady]);
   // 지도 위에 찍는 현재 위치. 권한이 있고 위치를 받은 뒤에만 채운다.
   const [here, setHere] = useState<{ latitude: number; longitude: number } | null>(null);
+  /** 마지막으로 화면에 반영한 내 위치. 같은 자리·미세 흔들림은 setHere 를 건너뛴다. */
+  const hereRef = useRef<{ latitude: number; longitude: number } | null>(null);
   const watch = useRef<Location.LocationSubscription | null>(null);
   /** 화면을 떠났는지. 늦게 도착한 위치 구독을 바로 해지하는 데 쓴다. */
   const gone = useRef(false);
@@ -422,6 +432,8 @@ export function PlaceMap<T extends MapPinPlace>({
     latitudeDelta: SEOUL.latitudeDelta,
     longitudeDelta: SEOUL.longitudeDelta,
   });
+  /** 마지막으로 커밋한 뷰포트. 이벤트 콜백이 최신 값을 즉시 보도록 ref 로도 들고 있는다. */
+  const viewportRef = useRef<MapViewport>(viewport);
 
   /**
    * 지금 지도의 줌 단계(SDK 값). 우리가 그리는 `+`/`-` 버튼이 이 값에서 한 단계씩 움직인다.
@@ -429,6 +441,7 @@ export function PlaceMap<T extends MapPinPlace>({
    * 그래서 SDK 버튼을 끄고 앱 팔레트로 그린다.
    */
   const [zoomLevel, setZoomLevel] = useState<number | null>(null);
+  const zoomLevelRef = useRef<number | null>(null);
 
   /**
    * 핀치 줌·드래그 중에도 클러스터·핀 단계가 따라오게 뷰포트를 조금씩 갱신한다.
@@ -438,7 +451,10 @@ export function PlaceMap<T extends MapPinPlace>({
   const commitViewport = useCallback((region: { latitude: number; longitude: number; latitudeDelta: number; longitudeDelta: number }) => {
     const next = viewportFromRegion(region);
     if (!next) return;
-    setViewport((current) => (viewportChanged(current, next, { screen: mapSize }) ? next : current));
+    const current = viewportRef.current;
+    if (!viewportChanged(current, next, { screen: mapSize })) return;
+    viewportRef.current = next;
+    setViewport(next);
   }, [mapSize]);
 
   const livePushAt = useRef(0);
@@ -567,6 +583,7 @@ export function PlaceMap<T extends MapPinPlace>({
     const current = zoomLevel ?? 14;
     const next = Math.min(21, Math.max(6, current + delta));
     if (next === current) return;
+    zoomLevelRef.current = next;
     setZoomLevel(next);
     map.animateCameraTo({
       latitude: viewport.latitude,
@@ -669,13 +686,23 @@ export function PlaceMap<T extends MapPinPlace>({
     });
   }, [byId, duration, focusOnPinChange, mapReady, searchPin, selectedId, viewportReady, viewport.latitudeDelta, viewport.longitudeDelta]);
 
+  /**
+   * 내 위치 점을 갱신한다. Face(나침반) 추적 중에는 네이티브 지도가 현위치·카메라를 직접
+   * 따라 옮기므로 `shouldUpdateHere` 로 40m 이상 실제로 움직였을 때만 JS 리렌더를 일으킨다.
+   */
+  const applyHere = useCallback((next: { latitude: number; longitude: number }) => {
+    if (!shouldUpdateHere(hereRef.current, next, { face: trackingModeRef.current === 'Face' })) return;
+    hereRef.current = next;
+    setHere(next);
+  }, []);
+
   /** 위치가 움직이면 지도 위 점을 따라 옮긴다(처음 한 번만 건다). */
   const followMe = useCallback(async () => {
     if (watch.current) return;
     try {
       const subscription = await Location.watchPositionAsync(
         { accuracy: Location.Accuracy.Balanced, distanceInterval: MY_LOCATION_STEP_M },
-        (position) => setHere({ latitude: position.coords.latitude, longitude: position.coords.longitude }),
+        (position) => applyHere({ latitude: position.coords.latitude, longitude: position.coords.longitude }),
       );
       // 구독을 다는 사이에 화면을 떠났으면 바로 해지한다(떠난 화면이 위치를 계속 받지 않게).
       if (gone.current) subscription.remove();
@@ -683,7 +710,7 @@ export function PlaceMap<T extends MapPinPlace>({
     } catch {
       // 따라가지 못해도 이미 찍은 점은 그대로 둔다(지도를 다시 못 여는 것보다 낫다).
     }
-  }, []);
+  }, [applyHere]);
 
   // 화면을 열 때 이미 위치 권한이 있으면 묻지 않고 점을 찍는다. 권한 요청은 '내 위치' 버튼에서만 한다.
   useEffect(() => {
@@ -696,7 +723,7 @@ export function PlaceMap<T extends MapPinPlace>({
         if (gone.current) return;
         // 오래된 저장 위치는 지도에 찍지 않는다(곧 따라가기 구독이 진짜 위치를 준다).
         if (last && Date.now() - last.timestamp < 10 * 60 * 1000) {
-          setHere({ latitude: last.coords.latitude, longitude: last.coords.longitude });
+          applyHere({ latitude: last.coords.latitude, longitude: last.coords.longitude });
         }
         await followMe();
       } catch {
@@ -708,7 +735,7 @@ export function PlaceMap<T extends MapPinPlace>({
       watch.current?.remove();
       watch.current = null;
     };
-  }, [followMe]);
+  }, [applyHere, followMe]);
 
   const openCluster = useCallback((cluster: PinCluster) => {
     // 묶인 핀 좌표를 함께 넘겨, 한 번 탭에 그 묶음이 화면에 펼쳐지도록 맞춘다.
@@ -723,9 +750,11 @@ export function PlaceMap<T extends MapPinPlace>({
 
   const applyTrackingMode = useCallback((mode: LocationTrackingMode) => {
     trackingModeRef.current = mode;
+    // 나침반(Face)으로 들어갈 때 따라가기 중 대기하던 뷰포트 갱신이 회전 중에 튀지 않게 버린다.
+    if (mode === 'Face') stopLivePush();
     setTrackingMode(mode);
     mapRef.current?.setLocationTrackingMode(mode);
-  }, []);
+  }, [stopLivePush]);
 
   /**
    * 내 위치 버튼(2026-12-21): 한 번 누르면 Follow(내 위치로 이동·따라가기),
@@ -767,7 +796,7 @@ export function PlaceMap<T extends MapPinPlace>({
       }
       const position = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
       const me = { latitude: position.coords.latitude, longitude: position.coords.longitude };
-      setHere(me);
+      applyHere(me);
       void followMe();
       // 먼저 현재 위치로 카메라를 옮겨(줌도 가까이) 두고 Follow 를 켠다. Follow 뒤에 카메라 API 를
       // 부르면 SDK 가 그 이동을 NoFollow 로 바꿔 버리므로 순서를 지킨다.
@@ -783,7 +812,7 @@ export function PlaceMap<T extends MapPinPlace>({
     } finally {
       setLocating(false);
     }
-  }, [applyTrackingMode, duration, followMe, locating, zoomLevel]);
+  }, [applyHere, applyTrackingMode, duration, followMe, locating, zoomLevel]);
 
   const measureMap = useCallback((event: LayoutChangeEvent) => {
     const { width, height } = event.nativeEvent.layout;
@@ -838,7 +867,13 @@ export function PlaceMap<T extends MapPinPlace>({
         locationOverlay={myLocationOverlay}
         onTapMap={(tap) => onPressBackground?.({ latitude: tap.latitude, longitude: tap.longitude })}
         onTapSymbol={onTapSymbol}
-        onCameraChanged={({ region }) => pushLiveCamera(region)}
+        onCameraChanged={({ region }) => {
+          // 나침반(Face) 추적 중에는 지도가 헤딩을 따라 돌면서 region 의 delta 가 계속 바뀐다.
+          // 그때마다 뷰포트를 커밋하면 마커·클러스터가 100ms 마다 다시 그려져 앱이 끊긴다.
+          // 회전 중에는 아무것도 하지 않고, 중심이 충분히 움직였을 때 onCameraIdle 에서만 맞춘다.
+          if (trackingModeRef.current === 'Face') return;
+          pushLiveCamera(region);
+        }}
         // 지도를 손으로 끌거나 돌리면 SDK 가 따라가기·나침반을 NoFollow 로 바꾸고 여기로 알려 준다.
         onOptionChanged={({ locationTrackingMode }) => {
           trackingModeRef.current = locationTrackingMode;
@@ -849,9 +884,39 @@ export function PlaceMap<T extends MapPinPlace>({
           stopLivePush();
           livePushAt.current = Date.now();
           movedAt.current = true;
-          if (typeof camera.zoom === 'number') setZoomLevel(camera.zoom);
-          onRememberCamera?.(camera);
           const next = viewportFromRegion(region);
+          const hasZoom = typeof camera.zoom === 'number' && Number.isFinite(camera.zoom);
+          const setZoom = (zoom: number) => {
+            if (zoom === zoomLevelRef.current) return;
+            zoomLevelRef.current = zoom;
+            setZoomLevel(zoom);
+          };
+          if (trackingModeRef.current === 'Face') {
+            // 나침반(Face): 회전하면 축에 맞춘 bounding box 의 delta 만 바뀌고 중심은 그대로다.
+            // 중심이 24px 이상 움직였거나(걸어서 이동) 줌이 실제로 바뀐 경우에만 커밋한다.
+            if (!next) return;
+            const decision = faceIdleDecision(viewportRef.current, next, {
+              screen: mapSize,
+              zoom: hasZoom ? (camera.zoom as number) : null,
+              currentZoom: zoomLevelRef.current,
+            });
+            if (hasZoom && zoomLevelRef.current === null) setZoom(camera.zoom as number);
+            if (!decision.commit) return;
+            const committed = faceIdleViewport(viewportRef.current, next, decision);
+            viewportRef.current = committed;
+            setViewport(committed);
+            if (hasZoom) setZoom(camera.zoom as number);
+            onRememberCamera?.(camera);
+            onRegionIdle?.({
+              west: Math.max(-180, committed.longitude - committed.longitudeDelta / 2),
+              south: Math.max(-90, committed.latitude - committed.latitudeDelta / 2),
+              east: Math.min(180, committed.longitude + committed.longitudeDelta / 2),
+              north: Math.min(90, committed.latitude + committed.latitudeDelta / 2),
+            });
+            return;
+          }
+          if (hasZoom) setZoom(camera.zoom as number);
+          onRememberCamera?.(camera);
           if (next) {
             onRegionIdle?.({
               west: Math.max(-180, next.longitude - next.longitudeDelta / 2),
@@ -860,15 +925,16 @@ export function PlaceMap<T extends MapPinPlace>({
               north: Math.min(90, next.latitude + next.latitudeDelta / 2),
             });
           }
-          setViewport((current) => {
-            if (!next) return current;
-            const same =
-              Math.abs(current.latitude - next.latitude) < 1e-7 &&
-              Math.abs(current.longitude - next.longitude) < 1e-7 &&
-              Math.abs(current.latitudeDelta - next.latitudeDelta) < 1e-6 &&
-              Math.abs(current.longitudeDelta - next.longitudeDelta) < 1e-6;
-            return same ? current : next;
-          });
+          if (!next) return;
+          const current = viewportRef.current;
+          const same =
+            Math.abs(current.latitude - next.latitude) < 1e-7 &&
+            Math.abs(current.longitude - next.longitude) < 1e-7 &&
+            Math.abs(current.latitudeDelta - next.latitudeDelta) < 1e-6 &&
+            Math.abs(current.longitudeDelta - next.longitudeDelta) < 1e-6;
+          if (same) return;
+          viewportRef.current = next;
+          setViewport(next);
         }}
       >
         {pickedPoint ? <naver.NaverMapMarkerOverlay latitude={pickedPoint.latitude} longitude={pickedPoint.longitude}

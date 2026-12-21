@@ -225,8 +225,8 @@ export function FoldersScreen({ api, onClose, onSelectPlace, onOpenSharedFolder,
               부제는 우리 말로 바꾸고, 숫자는 '폴더에 담긴 곳'으로 밝혀 뜻을 맞춘다. */}
           <Text style={styles.headerSub}>
             {folders.length
-              ? `테마별 모음 · ${folders.length}개 폴더 · 폴더에 담긴 곳 ${folders.reduce((sum, folder) => sum + (folder.place_count ?? 0), 0)}곳`
-              : '테마별 모음 · 아직 만든 폴더가 없어요'}
+              ? `폴더 ${folders.length} · ${folders.reduce((sum, folder) => sum + (folder.place_count ?? 0), 0)}곳`
+              : '아직 만든 폴더가 없어요'}
           </Text>
         </View>
         <Button label="새 폴더" icon="add" variant="secondary" size="sm" disabled={busy} onPress={() => openEditor()} />
@@ -253,7 +253,6 @@ export function FoldersScreen({ api, onClose, onSelectPlace, onOpenSharedFolder,
         {!loading && !error && folders.length === 0 ? (
           <View style={styles.card}>
             <Text style={styles.heading}>아직 폴더가 없어요</Text>
-            <Text style={styles.body}>폴더를 만들고 담은 장소를 사진 보드로 모아 보세요.</Text>
             <Button label="+ 새 폴더" onPress={() => openEditor()} />
           </View>
         ) : null}
@@ -282,8 +281,6 @@ export function FoldersScreen({ api, onClose, onSelectPlace, onOpenSharedFolder,
             }}
           />
         ) : null}
-
-        {folders.length ? <Text style={styles.boardHint}>폴더를 누르면 담긴 장소와 공유 설정을 볼 수 있어요.</Text> : null}
 
         <View style={styles.card}>
           <Field label="공유 코드로 열기" value={code} onChangeText={(value) => {
@@ -357,7 +354,7 @@ export function FoldersScreen({ api, onClose, onSelectPlace, onOpenSharedFolder,
                       })} />
                     </View>
                   </View>
-                )) : <Text style={styles.body}>장소 상세에서 이 폴더에 담을 수 있어요.</Text>
+                )) : <Text style={styles.body}>담긴 장소가 없어요</Text>
               ) : <ActivityIndicator color={colors.accent} accessibilityLabel="장소 불러오는 중" />}
             </ScrollView>
           </View>

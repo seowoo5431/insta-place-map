@@ -142,9 +142,6 @@ export function PlaceSearchPanel({ api, onCommitted, onClose, disabled = false, 
             </Text>
           </View>
         </View>
-        {duplicate ? (
-          <Text style={styles.savedHint}>새로 담지 않고 기존 장소로 이동할게요.</Text>
-        ) : null}
         <View style={styles.savedActions}>
           <Button label={duplicate ? '기존 장소 보기' : SEARCH_LABELS.openMap} onPress={onClose} fullWidth />
           <Button label={SEARCH_LABELS.searchMore} onPress={keepAdding} variant="ghost" fullWidth />
@@ -268,11 +265,10 @@ export function PlaceSearchPanel({ api, onCommitted, onClose, disabled = false, 
               </PressableScale>
             );
           })}
-          <Text style={styles.hint}>누르면 바로 내 지도에 담겨요</Text>
         </ScrollView>
       ) : (
         <View style={styles.stateBox}>
-          <Text style={styles.stateText}>{message ?? '상호명이나 주소로 찾아 담아 보세요.'}</Text>
+          <Text style={styles.stateText}>{message ?? SEARCH_LABELS.placeholder}</Text>
         </View>
       )}
 

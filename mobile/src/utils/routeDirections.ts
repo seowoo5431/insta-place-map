@@ -169,17 +169,17 @@ export function routeDirectionsTotalLabel(legs: readonly ResolvedDirectionLeg[],
 export function routeDirectionsFootnote(status: RouteDirectionsStatus, mode: RouteTravelMode): string {
   switch (status) {
     case 'loading':
-      return '실제 경로를 불러오는 중이에요 · 지금은 직선 거리 기준';
+      return '경로 불러오는 중…';
     case 'ready':
-      return `카카오 길찾기 기준 ${ROUTE_MODE_LABELS[mode]} 실제 경로예요`;
+      return '카카오 길찾기 기준';
     case 'partial':
-      return '일부 구간은 직선 거리 기준이에요 · 다시 불러오면 실제 경로로 바뀌어요';
+      return '일부 구간은 직선 거리';
     case 'limited':
-      return '실시간 길찾기 호출 한도에 닿아 지금은 직선 거리 기준이에요';
+      return '길찾기 한도 도달 · 직선 거리';
     case 'error':
-      return '직선 거리 기준이에요 · 길찾기로 실제 길을 확인하세요';
+      return '직선 거리 기준';
     default:
-      return '직선 거리 기준이에요';
+      return '직선 거리 기준';
   }
 }
 

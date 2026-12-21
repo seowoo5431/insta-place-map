@@ -49,10 +49,13 @@ test('폴더 화면 부제에 SSOK 이 남아 있지 않고, 숫자가 무엇인
   for (const file of ['screens/FoldersScreen.tsx', 'screens/HomeScreen.tsx']) {
     const source = read(file);
     assert.equal(source.includes('SSOK 목록 ·'), false, `${file}: SSOK 목록이 남아 있다`);
-    assert.match(source, /테마별 모음/);
+    // 2026-12-21 글자 다이어트: 장식성 문구를 빼고 숫자만 간단히 보여 준다.
+    assert.doesNotMatch(source, /테마별 모음/);
+    assert.match(source, /폴더/);
+    assert.match(source, /곳/);
   }
-  // 폴더 상세(내 폴더)는 '폴더에 담긴 곳'으로 밝혀 전체 장소 수와 헷갈리지 않게 한다.
-  assert.match(read('screens/FoldersScreen.tsx'), /폴더에 담긴 곳/);
+  assert.match(read('screens/FoldersScreen.tsx'), /`폴더 \$\{folders\.length\} · /);
+  assert.match(read('screens/HomeScreen.tsx'), /폴더 \{folders\.length\} · \{total\}곳/);
 });
 
 // 3) 큰 글씨 카드 ---------------------------------------------------------- //
@@ -123,7 +126,7 @@ test('광고 배너는 탭 바 위 화면 밖에 있고, 시트가 그 자리로
 test('접힌 담은 곳 시트도 빈 상태에서 담는 방법을 알려 준다', () => {
   const home = read('screens/HomeScreen.tsx');
   assert.match(home, /minimalEmpty/);
-  assert.match(home, /아직 담은 곳이 없어요\. 아래 \+ 를 누르거나/);
+  assert.match(home, /<Text style=\{styles\.minimalEmptyText\}>아직 담은 곳이 없어요<\/Text>/);
 });
 
 // 9) 영어 잔재·접근성 이름 ------------------------------------------------- //

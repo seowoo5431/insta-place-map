@@ -662,7 +662,7 @@ export function PlaceDetailScreen({
               <Text style={styles.coordBannerTitle}>지도에 핀이 없어요</Text>
             </View>
             <Text style={styles.coordBannerBody}>
-              {reviewNote?.message ?? '위치를 정하면 지도에 남아요.'}
+              {reviewNote?.message ?? '위치를 정해 주세요'}
             </Text>
             {readOnly ? null : (
               <Button label="위치 정하기" icon="map-outline" size="sm" onPress={() => setLocationOpen(true)} />
@@ -715,8 +715,6 @@ export function PlaceDetailScreen({
           </PressableScale>
         </View>
 
-        {routeLinks ? <Text style={styles.routeHint}>앱이 없으면 스토어나 웹 지도로 열려요.</Text> : null}
-
         {/* 원본 게시물은 상세 위쪽에 두어 한눈에 다시 열 수 있게 한다. */}
         <PublicPlaceSource url={place.source_url} />
         {place.source_url && showOriginalPost(place.source_url, place.source_platform) ? (
@@ -768,7 +766,7 @@ export function PlaceDetailScreen({
         ) : null}
 
         {place.has_coords && place.coord_accuracy === 'approx' ? (
-          <Text style={styles.coord}>지도에서 대략적인 위치를 보여줘요.</Text>
+          <Text style={styles.coord}>대략적인 위치예요</Text>
         ) : null}
 
         <View style={styles.card}>
@@ -820,7 +818,6 @@ export function PlaceDetailScreen({
                 <Button label="오늘" size="sm" variant="secondary" disabled={saving || readOnly}
                   onPress={() => setVisitDate(todayVisitDate())} />
               </View>
-              <Text style={styles.visitDateHint}>비워 두면 오늘로 저장해요.</Text>
               <PhotoMemoField
                 photos={visitPhotos}
                 baseUrl={api.baseUrl}

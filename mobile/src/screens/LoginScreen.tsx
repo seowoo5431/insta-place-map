@@ -268,7 +268,7 @@ export function LoginScreen({
           {linking ? (
             <>
               <Text accessibilityRole="header" style={styles.title}>내 장소 이어가기</Text>
-              <Text style={styles.linkHint}>게스트로 담은 장소·폴더·사진이 로그인 계정으로 그대로 옮겨져요.</Text>
+              <Text style={styles.linkHint}>게스트 기록은 로그인 계정으로 그대로 옮겨져요</Text>
             </>
           ) : (
             <>
@@ -408,7 +408,6 @@ export function LoginScreen({
                 </>
               )}
             </PressableScale>
-            <Text style={styles.guestHint}>게스트로도 저장·공유가 모두 돼요. 나중에 로그인하면 그대로 이어져요.</Text>
           </Animated.View>
         ) : null}
 

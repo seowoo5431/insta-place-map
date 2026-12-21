@@ -427,7 +427,6 @@ export function PasteLinkSheet({
                     style={[styles.input, styles.inputMultiline]}
                     accessibilityLabel="캡션 입력"
                   />
-                  <Text style={styles.hint}>가게 이름·동네·메뉴가 있으면 정확도가 올라가요.</Text>
                 </FadeView>
               ) : (
                 <PressableScale accessibilityRole="button" onPress={() => setCaptionOpen(true)} style={styles.captionToggle}>
@@ -446,7 +445,7 @@ export function PasteLinkSheet({
 
             {searchTab ? null : (
             <View style={styles.footer}>
-              <Text style={styles.sourceLine}>{sources} 링크를 지원해요</Text>
+              <Text style={styles.sourceLine}>{sources} 지원</Text>
               <Button
                 label={primaryLabel}
                 onPress={hasInput ? submit : () => void pasteAndDraft()}

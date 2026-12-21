@@ -239,7 +239,6 @@ export function LocationFixSheet({ visible, covered = false, api, place, onClose
             <View style={styles.head}>
               <View style={styles.headText}>
                 <Text style={styles.title}>위치 수정</Text>
-                <Text style={styles.subtitle}>주소가 틀렸다면 검색으로 다시 찾거나 지도에서 직접 옮겨 주세요.</Text>
               </View>
               <PressableScale hitSlop={8} accessibilityRole="button" accessibilityLabel="위치 수정 닫기" onPress={requestClose} style={styles.close}>
                 <Ionicons name="close" size={20} color={colors.inkSoft} />
@@ -317,20 +316,20 @@ export function LocationFixSheet({ visible, covered = false, api, place, onClose
                 <View style={styles.mapHint}>
                   <Ionicons name="hand-left-outline" size={13} color={colors.inkSoft} />
                   <Text style={styles.mapHintText}>
-                    {pending ? '지도를 눌러 핀 위치를 맞춰 주세요.' : '지도를 눌러 이 가게의 위치를 찍어 주세요.'}
+                    {pending ? '지도를 눌러 핀을 맞춰요' : '지도를 눌러 위치를 찍어요'}
                   </Text>
                 </View>
                 <Text style={styles.coord}>
                   {pending
                     ? `현재 고른 위치 ${pending.lat.toFixed(6)}, ${pending.lng.toFixed(6)}`
-                    : '아직 핀이 없어요. 지도를 누르면 그 자리에 핀이 생겨요.'}
+                    : '핀 없음'}
                 </Text>
               </View>
             ) : (
               <View style={styles.emptyMap}>
                 <Ionicons name="map-outline" size={20} color={colors.inkFaint} />
                 <Text style={styles.emptyMapText}>
-                  {naver ? '지도 중심을 찾는 중이에요. 조금만 기다려 주세요.' : MAP_SETUP_NOTICE}
+                  {naver ? '지도 찾는 중…' : MAP_SETUP_NOTICE}
                 </Text>
               </View>
             )}
@@ -346,7 +345,7 @@ export function LocationFixSheet({ visible, covered = false, api, place, onClose
 
             {error ? <Text style={styles.error}>{error}</Text> : null}
             <Button label="이 위치로 저장" onPress={() => void save()} loading={saving} disabled={!pending || saving} />
-            <Text style={styles.note}>저장한 위치는 내 지도에만 반영되고, 공유한 지도에도 함께 바뀌어요.</Text>
+            <Text style={styles.note}>내 지도와 공유 지도에 함께 반영돼요</Text>
           </ScrollView>
         </Animated.View>
       </KeyboardAvoidingView>

@@ -181,7 +181,7 @@ export function PhotoMemoField({
           placeholder="웨이팅 20분 · 시그니처 팡도르"
           maxLength={200}
           error={noteError}
-          hint={hint ?? '왜 저장했는지 한 줄로 남겨 두면 목록에서 바로 기억나요.'}
+          hint={hint}
         />
       ) : hint ? (
         <Text style={styles.noteHint}>{hint}</Text>

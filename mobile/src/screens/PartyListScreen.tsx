@@ -133,7 +133,6 @@ export function PartyListScreen({ api, onClose, onOpenRoom, onNotice, refreshKey
   }, [api, busy, code, onNotice, onOpenRoom]);
 
   const rows = parties ?? [];
-  const hint = rows.length === 0 && !loading ? null : '초대 링크 하나로 같이 고르고, 그대로 동선까지';
 
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
@@ -143,7 +142,6 @@ export function PartyListScreen({ api, onClose, onOpenRoom, onNotice, refreshKey
         </PressableScale>
         <View style={styles.headerText}>
           <Text accessibilityRole="header" kind="display" style={styles.title}>파티</Text>
-          {hint ? <Text style={styles.hint} numberOfLines={1}>{hint}</Text> : null}
         </View>
         {parties ? <Text kind="tight" style={styles.count}>{rows.length}</Text> : null}
       </View>
@@ -216,9 +214,7 @@ export function PartyListScreen({ api, onClose, onOpenRoom, onNotice, refreshKey
           {rows.length === 0 ? (
             <View style={styles.empty}>
               <Text style={styles.emptyTitle}>아직 파티가 없어요</Text>
-              <Text style={styles.emptyBody}>
-                이름을 정해 새 파티를 만들고 초대 링크를 보내면,{'\n'}친구가 담은 맛집이 여기 한 줄로 모여요.
-              </Text>
+
             </View>
           ) : null}
           {rows.map((party) => {

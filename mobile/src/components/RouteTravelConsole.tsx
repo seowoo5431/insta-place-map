@@ -220,9 +220,6 @@ export function RouteTravelConsole({
               <Ionicons name="checkmark-circle" size={46} color={colors.accentIcon} />
             </View>
             <Text style={styles.doneTitle}>모두 도착했어요</Text>
-            <Text style={styles.doneBody}>
-              {stops.length}곳 동선을 순서대로 모두 돌았어요.{'\n'}수고했어요!
-            </Text>
           </View>
         ) : (
           <>
@@ -292,16 +289,7 @@ export function RouteTravelConsole({
                   <Ionicons name="navigate-outline" size={20} color={colors.inkFaint} />
                   <View style={styles.fallbackTexts}>
                     <Text style={styles.fallbackTitle}>
-                      {directionsStatus === 'loading'
-                        ? '실제 경로를 불러오는 중이에요'
-                        : '지금은 예상 시간만 보여 드려요'}
-                    </Text>
-                    <Text style={styles.fallbackBody}>
-                      {directionsStatus === 'loading'
-                        ? '불러오면 이 자리에 도보 방향·버스·지하철 단계가 나와요.'
-                        : `${from?.name ?? '출발'} → ${to?.name ?? '도착'}${
-                            leg ? ` · ${routeDirectionLegLabel(leg, mode)}` : ''
-                          }\n[지도 앱 열기]로 실제 길을 확인해 주세요.`}
+                      {directionsStatus === 'loading' ? '경로 불러오는 중…' : '직선 거리 기준'}
                     </Text>
                   </View>
                 </View>

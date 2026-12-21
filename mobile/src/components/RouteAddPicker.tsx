@@ -306,12 +306,6 @@ export function RouteAddPicker({
             )}
           </PressableScale>
         </View>
-        <Text style={styles.searchHint}>
-          {draftQuery && draftQuery !== trimmedQuery
-            ? '다 쓴 뒤 검색을 누르면 찾아 드려요'
-            : '지도를 눌러서 고른 곳도 추가할 수 있어요'}
-        </Text>
-
         {notice ? <Text accessibilityLiveRegion="polite" style={styles.notice}>{notice}</Text> : null}
 
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.list}>
@@ -319,7 +313,7 @@ export function RouteAddPicker({
             <>
               <Text style={styles.section}>내 저장 장소</Text>
               {savedMatches.length ? savedMatches.map((candidate) => row(candidate)) : (
-                <Text style={styles.empty}>저장한 곳 중에는 없어요.</Text>
+                <Text style={styles.empty}>저장한 곳 없음</Text>
               )}
               <View style={styles.sectionRow}>
                 <Text style={styles.section}>검색 결과</Text>
@@ -332,7 +326,7 @@ export function RouteAddPicker({
                     : searchError
                       ? searchError
                       : results.length > 0 && savedMatches.length > 0
-                        ? '검색 결과는 모두 내 저장 장소에 있어요.'
+                        ? '모두 저장한 곳에 있어요'
                         : SEARCH_LABELS.none}
                 </Text>
               )}
@@ -341,11 +335,11 @@ export function RouteAddPicker({
             <>
               <Text style={styles.section}>{title}</Text>
               {primary.length ? primary.map((candidate) => row(candidate)) : (
-                <Text style={styles.empty}>{loading ? '목록을 준비하고 있어요…' : '담을 수 있는 다른 장소가 없어요.'}</Text>
+                <Text style={styles.empty}>{loading ? '불러오는 중…' : '다른 장소가 없어요'}</Text>
               )}
               <Text style={styles.section}>저장한 다른 곳</Text>
               {others.length ? others.map((candidate) => row(candidate)) : (
-                <Text style={styles.empty}>{loading ? '불러오는 중…' : '다른 곳이 없어요.'}</Text>
+                <Text style={styles.empty}>{loading ? '불러오는 중…' : '다른 곳이 없어요'}</Text>
               )}
             </>
           )}

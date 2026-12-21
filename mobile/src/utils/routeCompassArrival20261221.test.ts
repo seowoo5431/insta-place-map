@@ -141,7 +141,8 @@ test('가게 추가 검색: 타이핑 중 자동 검색을 없애고 키보드 �
   assert.match(picker, /<Text style=\{styles\.searchButtonText\}>검색<\/Text>/);
   assert.match(picker, /\}, \[api, lastStop, searchNonce, trimmedQuery\]\);/);
   assert.equal((picker.match(/\.searchPlaces\(/g) ?? []).length, 1, '검색 요청은 확정했을 때 한 곳에서만 보낸다');
-  assert.match(picker, /'다 쓴 뒤 검색을 누르면 찾아 드려요'/);
+  // 2026-12-21 글자 다이어트: 입력칸 아래 장황한 안내 한 줄을 없앴다.
+  assert.doesNotMatch(picker, /다 쓴 뒤 검색을 누르면 찾아 드려요|지도를 눌러서 고른 곳도 추가할 수 있어요/);
 });
 
 test('내 위치 버튼: 한 번 Follow → 두 번째 Face(나침반) → 세 번째 추적 해제', () => {

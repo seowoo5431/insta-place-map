@@ -239,9 +239,7 @@ export function RouteArrivalSheet({
           picking={photoBusy}
           addDisabled={saving}
         />
-        <Text style={styles.photoHint}>
-          앨범에서 고른 사진은 이 장소의 방문 사진으로 저장돼요. (최대 5장)
-        </Text>
+        <Text style={styles.photoHint}>최대 5장</Text>
 
         {message ? (
           <Text accessibilityLiveRegion="polite" style={styles.error}>{message}</Text>

@@ -511,7 +511,7 @@ export function ShareConfirmScreen({
     const note = summaryToNote(state.extract?.draft.ai_summary);
     if (!note) return;
     update('note', note);
-    say('AI 요약을 한줄 메모에 넣었어요. 저장 뒤에도 고칠 수 있어요.', 'info');
+    say('AI 요약을 메모에 넣었어요', 'info');
   }, [say, state.extract, update]);
 
   const applyCandidate = useCallback((item: PlaceSearchItem) => {
@@ -537,10 +537,10 @@ export function ShareConfirmScreen({
         setSearchItems(data.items);
         const first = singleLocatedCandidate(data.items);
         if (first && !failed) applyCandidate(first);
-        else if (first) setSearchNotice({ text: '주소를 확인한 뒤 검색 결과에서 장소를 골라 주세요.', auto: false });
-        else if (data.items.length > 1) setSearchNotice({ text: '동명이점이 여러 곳이에요. 주소를 보고 한 곳을 골라 주세요.', auto: false });
+        else if (first) setSearchNotice({ text: '검색 결과에서 장소를 고르세요', auto: false });
+        else if (data.items.length > 1) setSearchNotice({ text: '동명이점이 여러 곳이에요', auto: false });
         else if (data.items.length === 0) {
-          setSearchNotice({ text: '후보를 찾지 못했어요. 동네 이름을 함께 넣거나 위치를 직접 입력해 주세요.', auto: false });
+          setSearchNotice({ text: '후보를 찾지 못했어요. 동네 이름을 넣거나 위치를 직접 입력하세요', auto: false });
         } else {
           setSearchNotice({ text: data.warnings[0] ?? '위치를 찾은 후보가 없어요.', auto: false });
         }
@@ -574,7 +574,7 @@ export function ShareConfirmScreen({
       const data = await api.searchPlaces(query, 5);
       if (generation !== searchGeneration.current) return;
       setSearchItems(data.items);
-      if (data.items.length === 0) setSearchNotice({ text: '후보를 찾지 못했어요. 동네 이름을 함께 넣거나, 세부 정보에서 위치를 직접 입력해 보세요.', auto });
+      if (data.items.length === 0) setSearchNotice({ text: '후보를 찾지 못했어요. 동네 이름을 넣거나 위치를 직접 입력하세요', auto });
       else if (data.warnings.length > 0) {
         const warning = data.warnings[0];
         if (warning) setSearchNotice({ text: warning, auto });
@@ -665,7 +665,7 @@ export function ShareConfirmScreen({
   const selectOption = useCallback(
     (option: CandidateOption) => {
       if (failed && option.origin === 'search' && (option.precision !== 'exact' || !singleLocatedCandidate([option]))) {
-        say('이 후보의 정확한 위치를 확인하지 못했어요. 주소를 더 자세히 입력해 보세요.', 'warn');
+        say('정확한 위치를 확인하지 못했어요', 'warn');
         return;
       }
       searchGeneration.current += 1;
@@ -674,7 +674,7 @@ export function ShareConfirmScreen({
       setValues((prev) => ({ ...formValuesForCandidate(prev, option), category: option.category ?? prev.category }));
       setSearchQuery(option.address ?? [option.name, option.region].filter(Boolean).join(' '));
       if (singleLocatedCandidate([option])) {
-        say(`${option.name} 위치로 채웠어요. 지도 미리보기를 확인해 주세요.`);
+        say(`${option.name} 위치로 채웠어요`);
       } else {
         say('이 후보의 위치를 찾고 있어요…');
         void lookupPlace(option.name, option.region);
@@ -748,15 +748,15 @@ export function ShareConfirmScreen({
   const save = useCallback(async (candidate?: CandidateOption, options: { allowNoLocation?: boolean } = {}) => {
     if (saving || savedPlace) return;
     if (failed && !hasRecoveryLocation && candidate?.origin !== 'search') {
-      say('검색 결과에서 정확한 위치가 있는 장소를 골라 주세요.', 'warn');
+      say('정확한 위치가 있는 곳을 고르세요', 'warn');
       return;
     }
     // 아직 초안이 없으면 저장 대신 캡션 입력으로 안내한다.
     if (!state.extract && !manualEntry) {
       say(
         state.stage === 'extracting'
-          ? '링크를 읽는 중이에요. 조금만 기다리거나 캡션으로 직접 입력해 주세요.'
-          : '아직 저장할 초안이 없어요. 캡션을 넣고 다시 추출해 주세요.',
+          ? '링크 읽는 중…'
+          : '캡션을 넣고 다시 찾아 주세요',
         'warn',
       );
       setCaptionOpen(true);
@@ -793,7 +793,7 @@ export function ShareConfirmScreen({
     }
     if (decision.kind === 'ready' && decision.locationless) {
       // 위치를 확인하지 못한 채 저장(#8): '위치 미정'으로 담고 상세에서 나중에 위치를 정한다.
-      say('위치 없이 저장해요. 상세 화면에서 나중에 위치를 정할 수 있어요.', 'info');
+      say('위치 없이 저장돼요', 'info');
     }
 
     const nameConfirmedByUser = Boolean(values.name.trim())
@@ -984,7 +984,7 @@ export function ShareConfirmScreen({
       // 12차 D: 예전에는 8곳에서 잘렸다. 서버가 찾은 전체를 받아 체크리스트가 전체 개수와 맞게 한다.
       const response = await api.extractMany({ url: payloadUrl, text: multiText, limit: 30 });
       if (response.items.length < 2) {
-        say('이 글에서는 한 곳만 찾았어요. 아래에서 그대로 저장해 주세요.', 'info');
+        say('한 곳만 찾았어요', 'info');
         setMultiItems(null);
         return;
       }
@@ -1199,7 +1199,7 @@ export function ShareConfirmScreen({
               style={styles.savedSource}
             />
             <View style={styles.quickTags}>
-              <Text style={styles.quickTitle}>왜 저장했나요? 한 번만 눌러 주세요</Text>
+              <Text style={styles.quickTitle}>왜 저장했나요?</Text>
               <View style={styles.quickRow}>
                 {QUICK_TAGS.map((tag) => {
                   const on = (savedPlace.tags ?? []).includes(tag);
@@ -1329,8 +1329,8 @@ export function ShareConfirmScreen({
                     ))}
                     <Text style={styles.multiMoreHint}>
                       {multiUnreadable.length
-                        ? '이름이나 주소를 읽지 못한 곳이에요. 필요하면 캡션을 보고 한 곳씩 저장해 주세요.'
-                        : '나머지 곳의 이름을 읽지 못했어요. 캡션을 보고 필요하면 한 곳씩 저장해 주세요.'}
+                        ? '이름·주소를 읽지 못했어요'
+                        : '일부 이름을 읽지 못했어요'}
                     </Text>
                   </View>
                 ) : null}
@@ -1535,7 +1535,7 @@ export function ShareConfirmScreen({
               <Button label="결과 알림 받기" onPress={() => void onEnableAlerts()} size="sm" variant="secondary" icon="notifications-outline" />
             ) : null}
             {alertPermission === 'denied' ? <Text style={styles.sectionHint}>알림이 꺼져 있어도 결과함에서 이어서 확인할 수 있어요.</Text> : null}
-            {slow ? <Text style={styles.slowHint}>시간이 조금 더 걸리고 있어요. 받은 링크와 글은 그대로 남아 있어요.</Text> : null}
+            {slow ? <Text style={styles.slowHint}>조금 더 걸리고 있어요</Text> : null}
             <View style={styles.inlineActions}>
               {onCancelExtract ? (
                 <Button label="분석 취소" onPress={onCancelExtract} size="sm" variant="ghost" icon="close" />
@@ -1628,7 +1628,7 @@ export function ShareConfirmScreen({
                   // 13차 P1-3: 설명문은 한 줄로 줄인다(항목 옆 배지가 이미 알려 준다).
                   <Text style={styles.sectionHint} numberOfLines={1}>{reviewSummary([...review])}</Text>
                 ) : (
-                  <Text style={styles.sectionHint}>{manualEntry ? '직접 고른 장소예요. 이름과 지도 위치를 확인한 뒤 저장해 주세요.' : '링크에서 찾은 내용이에요. 저장 전에 한 번만 확인해 주세요.'}</Text>
+                  <Text style={styles.sectionHint}>{manualEntry ? '직접 고른 장소예요' : '링크에서 찾은 내용이에요'}</Text>
                 )}
               </View>
 
@@ -1748,14 +1748,14 @@ export function ShareConfirmScreen({
               {!manualEntry && searchMessage ? <Text style={styles.sectionHint}>{searchMessage}</Text> : null}
               {coords.state === 'none' ? (
                 <Text style={styles.locationWarn}>
-                  위치를 확인해야 저장할 수 있어요. 후보를 고르거나 세부 정보에서 위치를 직접 넣어 주세요.
+                  위치를 확인해 주세요
                 </Text>
               ) : null}
 
               {payloadUrl ? (
                 <SourcePostCard url={payloadUrl} platform={platform} tone="white" compact />
               ) : (
-                <Text style={styles.sectionHint}>원본 링크 없이 캡션만으로 만든 초안이라</Text>
+                <Text style={styles.sectionHint}>캡션만으로 만든 초안</Text>
               )}
             </View>
 
@@ -1926,7 +1926,7 @@ export function ShareConfirmScreen({
                     onRemovePending={(index) => setPendingPhotos((current) => current.filter((_, i) => i !== index))}
                     picking={pickingPhoto}
                     addDisabled={Boolean(savedPlace)}
-                    hint={photoNotice ?? '사진은 저장한 뒤에도 상세 화면에서 더 붙일 수 있어요.'}
+                    hint={photoNotice}
                   />
                   <Field
                     label="메모"
@@ -1943,7 +1943,7 @@ export function ShareConfirmScreen({
                     vocabulary={vocab}
                     selected={values.tags}
                     onChange={setTags}
-                    hint={`${values.tags.length}/${MAX_TAGS} · 사전에 없는 말도 그대로 저장돼요`}
+                    hint={`${values.tags.length}/${MAX_TAGS}`}
                   />
 
                   {/* 9차 D: 위도·경도 숫자칸은 기본 접힘. 위치 확인이 필요할 때만 자동으로 펼친다. */}
@@ -2000,10 +2000,10 @@ export function ShareConfirmScreen({
                       ? values.coordAccuracy === 'exact'
                         ? '가게 위치를 찾았어요.'
                         : values.coordAccuracy === 'approx'
-                          ? '동네 중심 위치예요. “위치 다시 찾기”로 보정할 수 있어요.'
+                          ? '동네 중심 위치예요'
                           : values.latText || values.lngText
                             ? '직접 입력한 위치예요.'
-                            : '위치가 없으면 저장할 수 없어요. 검색하거나 직접 입력해 주세요.'
+                            : '위치를 정해 주세요'
                       : coordinateSummary(values.latText, values.lngText, values.coordAccuracy)}
                   </Text>
                 </View>

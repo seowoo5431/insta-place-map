@@ -277,7 +277,6 @@ export function SharePlaceSheet({
                 <Ionicons name="logo-instagram" size={18} color={colors.coralDark} />
                 <Text style={styles.storyText}>인스타 스토리로 공유</Text>
               </PressableScale>
-              <Text style={styles.hint}>인스타그램이 없으면 공유 시트로 보내 드려요.</Text>
 
               <PressableScale
                 accessibilityRole="button"
@@ -294,7 +293,7 @@ export function SharePlaceSheet({
               <View style={styles.switchRow}>
                 <View style={styles.switchText}>
                   <Text style={styles.switchTitle}>내 메모·별점도 함께 공개</Text>
-                  <Text style={styles.switchHint}>끄면 이름·메뉴·위치만 나가요.</Text>
+                  <Text style={styles.switchHint}>끄면 이름·메뉴·위치만 공개</Text>
                 </View>
                 <Switch value={includeNotes} onValueChange={(value) => toggle('notes', value)}
                   trackColor={{ false: colors.line, true: colors.accent }} thumbColor={colors.white} />
@@ -302,7 +301,7 @@ export function SharePlaceSheet({
               <View style={styles.switchRow}>
                 <View style={styles.switchText}>
                   <Text style={styles.switchTitle}>'다녀옴 · 또 갈래요' 배지 보여 주기</Text>
-                  <Text style={styles.switchHint}>기본은 비공개예요. 켜면 링크에 방문 기록이 보여요.</Text>
+                  <Text style={styles.switchHint}>기본 비공개 · 켜면 공개</Text>
                 </View>
                 <Switch value={includeVisits} onValueChange={(value) => toggle('visits', value)}
                   trackColor={{ false: colors.line, true: colors.accent }} thumbColor={colors.white} />

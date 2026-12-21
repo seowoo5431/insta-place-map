@@ -134,7 +134,6 @@ export function PartyAddSheet({ places, already, baseUrl, onAdd, onClose }: Part
             <View style={styles.header}>
               <View style={styles.titleBox}>
                 <Text accessibilityRole="header" style={styles.title}>내 맛집 담기</Text>
-                <Text style={styles.subtitle}>체크해서 한 번에 올려요</Text>
               </View>
               <PressableScale accessibilityRole="button" accessibilityLabel="닫기" onPress={dismiss} style={styles.close}>
                 <Ionicons name="close" size={20} color={colors.inkSoft} />
@@ -167,12 +166,7 @@ export function PartyAddSheet({ places, already, baseUrl, onAdd, onClose }: Part
             >
               {rows.length === 0 ? (
                 <View style={styles.empty}>
-                  <Text style={styles.emptyTitle}>담을 곳이 없어요</Text>
-                  <Text style={styles.emptyBody}>
-                    {places.length === 0
-                      ? '먼저 지도에서 맛집을 담아 주세요.'
-                      : '다른 이름으로 찾아보세요.'}
-                  </Text>
+                  <Text style={styles.emptyTitle}>{places.length === 0 ? '지도에 담은 곳이 없어요' : '다른 이름으로 찾아보세요'}</Text>
                 </View>
               ) : null}
               {rows.map((place) => {

@@ -73,11 +73,10 @@ export function BulkFolderSheet({ visible, api, placeIds, onClose, onDone }: Bul
       <Animated.View style={[styles.sheet, shadow.floating, { paddingBottom: bottom + spacing.lg }, sheetStyle]}>
         <View style={styles.handle} {...panHandlers} />
         <Text accessibilityRole="header" style={styles.title}>{placeIds.length}곳을 어느 폴더에 담을까요?</Text>
-        <Text style={styles.subtitle}>이미 담긴 곳은 그대로 두고 새로 담아요.</Text>
         {folders === null ? (
           <View style={styles.loading}><ActivityIndicator color={colors.accent} /></View>
         ) : folders.length === 0 ? (
-          <Text style={styles.empty}>아직 폴더가 없어요. ‘폴더’ 탭의 ‘폴더 관리’에서 먼저 만들어 주세요.</Text>
+          <Text style={styles.empty}>아직 폴더가 없어요</Text>
         ) : (
           <ScrollView style={styles.list} contentContainerStyle={styles.listContent}>
             {folders.map((folder) => (

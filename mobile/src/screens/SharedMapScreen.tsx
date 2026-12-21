@@ -389,7 +389,7 @@ export function SharedMapScreen({ api, slug, viewerKey = null, onClose, onImport
                     : `땅콩에 통째로 내 지도에 담기 (${collection.place_count}곳)`}
               </Text>
             </PressableScale>
-            <Text style={styles.footerHint}>이미 내 지도에 있는 곳은 건너뛰고, 앱을 설치하지 않아도 바로 담겨요.</Text>
+            <Text style={styles.footerHint}>이미 있는 곳은 건너뛰어요</Text>
           </View>
         </>
       ) : null}

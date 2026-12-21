@@ -96,8 +96,8 @@ export function partyCountsLabel(memberCount: number, placeCount: number): strin
 /** 방 머리말 아래 한 줄. 설명을 늘어놓지 않고 지금 상태만 말한다. */
 export function partyRoomHint(party: Pick<PartySummary, 'member_count' | 'place_count'>): string {
   const places = Math.max(0, Math.floor(party.place_count || 0));
-  if (places === 0) return '아직 담긴 곳이 없어요 — 아래에서 첫 가게를 담아 보세요';
-  return `${Math.max(1, Math.floor(party.member_count || 1))}명이 함께 고르는 중 · ❤️ 많은 순`;
+  if (places === 0) return '아직 담긴 곳이 없어요';
+  return `${Math.max(1, Math.floor(party.member_count || 1))}명 함께 고르는 중`;
 }
 
 /**

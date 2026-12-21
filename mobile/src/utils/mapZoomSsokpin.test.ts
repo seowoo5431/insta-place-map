@@ -93,8 +93,11 @@ test('클러스터 배지는 마커 자식 View 가 아니라 그림 + 네이티
 
 test('지도를 줄였다 늘리는 동안에도 뷰포트를 따라간다(onCameraChanged + 스로틀)', () => {
   const map = read('components/PlaceMap.tsx');
-  assert.match(map, /onCameraChanged=\{\(\{ region \}\) => pushLiveCamera\(region\)\}/);
+  // 나침반(Face) 추적 중에는 회전만으로 region delta 가 바뀌므로 pushLiveCamera 를 부르지 않는다(2026-12-21).
+  assert.match(map, /onCameraChanged=\{\(\{ region \}\) => \{/);
+  assert.match(map, /if \(trackingModeRef\.current === 'Face'\) return;\s*\n(?:\s*\/\/[^\n]*\n)*\s*pushLiveCamera\(region\);/);
   assert.match(map, /onCameraIdle=\{\(\{ region, \.\.\.camera \}\) => \{/);
+  assert.match(map, /faceIdleDecision\(viewportRef\.current, next, \{/);
   // 손을 떼면 대기 중인 값을 버리고 바로 맞춘다.
   assert.match(map, /stopLivePush\(\);/);
   assert.match(map, /CAMERA_LIVE_MS/);

@@ -204,10 +204,14 @@ test('콘솔 구간 표기: 1번 출발 → 2번, 2번 → 3번', () => {
 
 test('안내 한 줄: 불러오는 중·실제·일부·실패를 구분한다', () => {
   assert.match(routeDirectionsFootnote('loading', 'walk'), /불러오는 중/);
-  assert.match(routeDirectionsFootnote('ready', 'transit'), /카카오 길찾기 기준 대중교통 실제 경로/);
+  assert.match(routeDirectionsFootnote('ready', 'transit'), /카카오 길찾기 기준/);
   assert.match(routeDirectionsFootnote('partial', 'car'), /일부 구간은 직선 거리/);
   assert.match(routeDirectionsFootnote('error', 'walk'), /직선 거리 기준/);
   assert.match(routeDirectionsFootnote('idle', 'walk'), /직선 거리 기준/);
+  // 2026-12-21 글자 다이어트: 각 안내는 한 줄짜리 짧은 문구다.
+  for (const status of ['loading', 'ready', 'partial', 'limited', 'error', 'idle'] as const) {
+    assert.ok(routeDirectionsFootnote(status, 'walk').length <= 18, `${status} 안내가 너무 길다`);
+  }
 });
 
 test('좌표 타입이 어긋난 응답 구간은 직선 추정으로 안전하게 폴백한다', () => {
@@ -244,6 +248,6 @@ test('한도 도달(limited) 응답은 모든 구간을 직선 추정으로 유�
   assert.ok(legs.every((leg) => leg.source === 'estimate' && leg.path.length === 0));
   const totalMeters = (estimates[0]?.meters ?? 0) + (estimates[1]?.meters ?? 0);
   assert.equal(routeDirectionsTotalLabel(legs, 'walk'), routeTotalLabel(totalMeters, 'walk'));
-  assert.match(routeDirectionsFootnote('limited', 'walk'), /호출 한도/);
-  assert.match(routeDirectionsFootnote('limited', 'walk'), /직선 거리 기준/);
+  assert.match(routeDirectionsFootnote('limited', 'walk'), /한도 도달/);
+  assert.match(routeDirectionsFootnote('limited', 'walk'), /직선 거리/);
 });

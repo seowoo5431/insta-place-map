@@ -306,7 +306,6 @@ export function CustomPinSheet({ visible, api, point, hint, initialName, onClose
             disabled={saving || picking || !name.trim()}
             onPress={() => void save()}
           />
-          <Text style={styles.hint}>검색에 없는 곳도 이름만 있으면 담을 수 있어요. 사진·메모는 나중에 상세에서도 고칠 수 있어요.</Text>
         </Animated.View>
       </KeyboardAvoidingView>
       {/* 모달 안 오버레이 호스트: 이 창이 떠 있는 동안 확인 카드·한 줄 안내를 여기서 그린다(2026-12-15). */}

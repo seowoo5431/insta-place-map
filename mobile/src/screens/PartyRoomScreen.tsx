@@ -423,7 +423,7 @@ export function PartyRoomScreen({ api, code, myPlaces, onClose, onOpenRoute, onN
       ) : missing ? (
         <View style={styles.state}>
           <Text style={styles.stateTitle}>파티를 찾을 수 없어요</Text>
-          <Text style={styles.stateBody}>초대 링크가 만료됐거나 지워진 파티예요.</Text>
+          <Text style={styles.stateBody}>초대 링크가 만료됐어요</Text>
         </View>
       ) : error && !party ? (
         <View style={styles.state}>
@@ -434,9 +434,7 @@ export function PartyRoomScreen({ api, code, myPlaces, onClose, onOpenRoute, onN
           {!isMember ? (
             <View style={styles.preview}>
               <Ionicons name="sparkles-outline" size={16} color={colors.accentDark} />
-              <Text style={styles.previewText} numberOfLines={2}>
-                초대받은 파티예요. 참여하면 ❤️로 같이 고르고 동선까지 짤 수 있어요.
-              </Text>
+              <Text style={styles.previewText} numberOfLines={2}>초대받은 파티예요</Text>
             </View>
           ) : null}
           <ScrollView
@@ -455,7 +453,6 @@ export function PartyRoomScreen({ api, code, myPlaces, onClose, onOpenRoute, onN
             {items.length === 0 ? (
               <View style={styles.empty}>
                 <Text style={styles.stateTitle}>아직 담긴 곳이 없어요</Text>
-                <Text style={styles.stateBody}>아래 ‘맛집 담기’로 첫 가게를 올려 보세요.</Text>
               </View>
             ) : (
               <Text style={styles.sectionHint}>{partyRoomHint(party)}</Text>

@@ -948,11 +948,7 @@ function HomeScreenView({
   /** 시트 머리말(쏙핀식): 지금 보는 폴더의 색 점·이름·장소 수를 한 줄로 보여 준다. */
   const mapFolder = folderId ? folders.find((item) => item.id === folderId) ?? null : null;
   const sheetDot = showMapSearch ? colors.accentIcon : folderColorValue(mapFolder?.color) ?? colors.accentIcon;
-  const sheetSubtitle = showMapSearch
-    ? '가게 이름이나 지역으로 찾아보세요'
-    : mapFolder
-      ? `${SORT_LABELS[sort]} · 함께 담는 폴더`
-      : `${SORT_LABELS[sort]} · 내가 저장한 땅콩 장소`;
+  const sheetSubtitle = showMapSearch ? null : SORT_LABELS[sort];
   /** 지도 도구 버튼(내 위치·지점 저장)이 놓이는 바닥 여백. */
   // 2026-12-18 AI 테스터(소라·큰 글씨): 시트 높이를 상태별 상수(124·190·260)로만 잡아서,
   // 글씨가 커져 시트가 높아지면 오른쪽 도구 버튼이 시트 마리말의 `지도만 크게 보기`(✕)를 덮었다.
@@ -1406,8 +1402,7 @@ function HomeScreenView({
             {!reminderDismissed && stalePlaces.length > 0 ? (
               <View style={styles.smartCard} accessibilityLiveRegion="polite">
                 <View style={styles.smartText}>
-                  <Text style={styles.smartTitle}>2주 넘게 안 간 {stalePlaces.length}곳이 있어요</Text>
-                  <Text style={styles.feedHint} numberOfLines={1}>‘{stalePlaces[0]?.name ?? '담아 둔 곳'}’부터 이번 주말에 가 볼까요?</Text>
+                  <Text style={styles.smartTitle}>2주 넘게 안 간 {stalePlaces.length}곳</Text>
                 </View>
                 <PressableScale accessibilityRole="button" accessibilityLabel="안 간 곳 보기"
                   onPress={() => { setStatus('before'); dismissReminder(); }} style={styles.smartAction}>
@@ -1472,8 +1467,7 @@ function HomeScreenView({
           {!reminderDismissed && stalePlaces.length > 0 ? (
             <View style={styles.smartCard} accessibilityLiveRegion="polite">
               <View style={styles.smartText}>
-                <Text style={styles.smartTitle}>2주 넘게 안 간 {stalePlaces.length}곳이 있어요</Text>
-                <Text style={styles.feedHint} numberOfLines={1}>‘{stalePlaces[0]?.name ?? '담아 둔 곳'}’부터 이번 주말에 가 볼까요?</Text>
+                <Text style={styles.smartTitle}>2주 넘게 안 간 {stalePlaces.length}곳</Text>
               </View>
               <PressableScale accessibilityRole="button" accessibilityLabel="안 간 곳 보기"
                 onPress={() => { pressChip({ kind: 'status', key: 'before' }); setSavedFolderOpen(true); dismissReminder(); }} style={styles.smartAction}>
@@ -1487,7 +1481,7 @@ function HomeScreenView({
           <View style={styles.collectionHeading}>
             <View style={styles.collectionText}>
               <Text accessibilityRole="header" style={styles.collectionTitle}>내 폴더</Text>
-              <Text style={styles.collectionSub}>테마별 모음 · {folders.length}개 폴더 · 전체 {total}곳</Text>
+              <Text style={styles.collectionSub}>폴더 {folders.length} · {total}곳</Text>
             </View>
             {/* 2026-12-20 시안: `내 폴더` 오른쪽에 `+ 새 폴더` 알약 — 만들기 폼을 바로 연다. */}
             <PressableScale accessibilityRole="button" accessibilityLabel="새 폴더 만들기"
@@ -1528,7 +1522,7 @@ function HomeScreenView({
               onPress={() => { Keyboard.dismiss(); setQuery(''); setFolderId(null); setSavedFolderOpen(true); hapticLight('select'); }}
               style={styles.savedUtility}>
               <Ionicons name="bookmark-outline" size={16} color={colors.inkSoft} />
-              <Text style={styles.savedUtilityText}>전체 장소 보기</Text>
+              <Text style={styles.savedUtilityText}>전체 보기</Text>
               <Text style={styles.feedHint}>{total}곳</Text>
               <Ionicons name="chevron-forward" size={14} color={colors.inkFaint} />
             </PressableScale>
@@ -1547,7 +1541,7 @@ function HomeScreenView({
               }}
               style={styles.savedUtility}>
               <Ionicons name="navigate-circle-outline" size={16} color={colors.inkSoft} />
-              <Text style={styles.savedUtilityText}>담은 곳으로 동선 짜기</Text>
+              <Text style={styles.savedUtilityText}>동선 짜기</Text>
               <Ionicons name="chevron-forward" size={14} color={colors.inkFaint} />
             </PressableScale>
           </View>
@@ -2069,10 +2063,7 @@ function HomeScreenView({
             {searchText.length < 2 ? (
               <View style={styles.searchHintBox}>
                 <Text accessibilityRole="header" style={styles.searchGuideTitle}>
-                  {searchText.length === 1 ? '한 글자 더 넣어 주세요' : '가게 이름이나 지역으로 찾아보세요'}
-                </Text>
-                <Text style={styles.feedHint}>
-                  {searchText.length === 1 ? '두 글자부터 찾을 수 있어요.' : '입력하면 후보가 바로 뜨고, 누르면 지도에 핀이 꽃혀요.'}
+                  {searchText.length === 1 ? '한 글자 더' : '가게·지역 검색'}
                 </Text>
                 {searchText.length === 0 && (recentSearches.length > 0 || recentPlaces.length > 0) ? (
                   <View style={styles.recentBox}>
@@ -2204,9 +2195,7 @@ function HomeScreenView({
           // 폴더 탭처럼 빈 상태를 한 줄로 알려 주되, 접힌 높이를 키우지 않게 짧게 둔다.
           places.length === 0 && !searchText && !hasFilters ? (
             <View style={styles.minimalEmpty} accessibilityLiveRegion="polite">
-              <Text style={styles.minimalEmptyText}>
-                아직 담은 곳이 없어요. 아래 + 를 누르거나, 인스타·유튜브에서 공유할 때 땅콩을 골라 보세요.
-              </Text>
+              <Text style={styles.minimalEmptyText}>아직 담은 곳이 없어요</Text>
             </View>
           ) : null
         ) : loading && places.length === 0 ? (
@@ -2245,7 +2234,7 @@ function HomeScreenView({
               <Ionicons name="map-outline" size={24} color={colors.inkSoft} accessible={false} />
             </View>
             <Text style={styles.emptyTitle}>아직 저장한 장소가 없어요</Text>
-            <Text style={styles.emptyBody}>인스타·유튜브·블로그 링크를 공유하거나, 아래 ‘담기’에 붙여넣으면 지도에 핀이 남아요.</Text>
+            <Text style={styles.emptyBody}>공유하거나 붙여넣어 담아 보세요</Text>
             <PressableScale accessibilityRole="button" onPress={onStartLink} style={styles.emptyCta}>
               <Ionicons name="add" size={18} color={colors.onPrimary} />
               <Text style={styles.emptyCtaText}>첫 장소 담기</Text>
@@ -2279,13 +2268,13 @@ function HomeScreenView({
                 ) : null}
                 {unpinnedOnly ? (
                   <Text accessibilityLiveRegion="polite" style={styles.footerNote}>
-                    위치가 없어 지도에 핀이 없는 {unpinned.length}곳만 보는 중이에요. 눌러서 위치를 정하면 지도에 남아요.
+                    위치 없는 {unpinned.length}곳만 보는 중
                   </Text>
                 ) : null}
               </>
             }
             ListFooterComponent={unpinned.length > 0 ? (
-              <Text style={styles.footerNote}>위치가 없는 {unpinned.length}곳은 목록에만 보여요.</Text>
+              <Text style={styles.footerNote}>위치 없는 곳 {unpinned.length}곳</Text>
             ) : undefined}
             renderItem={({ item: place }) => (
               <PlaceCard place={place} baseUrl={api.baseUrl} api={api} onPress={() => openSavedPreview(place)} />
