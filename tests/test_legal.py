@@ -73,6 +73,32 @@ def test_privacy_policy_lists_external_services(client):
     assert "계정 정보(식별자·이메일)는 어느 경우에도 넘기지 않습니다" in body
 
 
+def test_privacy_policy_covers_route_directions_coordinate_notice(client):
+    """동선 실제 길찾기 고지(R1): 자동 조회 시점·전송처와 값 구분·10분 캐시 재사용·제3자 표 행."""
+    body = client.get("/privacy").text
+    # 자동 조회 시점: 두 곳 이상을 담거나 순서·이동 수단을 바꿀 때
+    assert "동선에 장소를 두 곳 이상 담거나 순서·이동 수단을 바꾸면" in body
+    assert "경로를 자동으로 조회" in body
+    # 앱 → 땅콩 서버: 장소 이름·좌표 / 서버 → 길찾기 제공사: 구간별 출발지·도착지 좌표만
+    assert "동선에 담긴 장소의 이름·좌표" in body
+    assert "구간별 출발지·도착지 좌표만" in body
+    assert "도보·대중교통은 카카오, 자동차는 카카오모빌리티" in body
+    assert "장소 이름은 보내지 않습니다" in body
+    # 같은 구간 재조회: 서버 메모리에 둔 경로를 10분간 재사용할 수 있음(정확한 삭제 시각 아님)
+    assert "서버 메모리에 둔 경로를 10분간 재사용할 수 있습니다" in body
+    assert "10분은 재사용 기준이며 정확한 삭제 시각을 뜻하지 않습니다" in body
+    # 캐시 경로에 양 끝점이 남으므로 동선 고지에서 '저장하지 않는다' 표현은 쓰지 않는다.
+    route_notice = body[body.index("동선의 실제 길찾기") :]
+    route_notice = route_notice[: route_notice.index("</li>")]
+    assert "저장하지 않" not in route_notice
+    # 제3자 제공 표 행
+    assert (
+        "<tr><td>동선 실제 길찾기(도보·대중교통·자동차)를 불러올 때</td>"
+        "<td>카카오(길찾기 API), 카카오모빌리티(자동차 길찾기)</td>"
+        "<td>동선에 담긴 장소의 좌표(구간별 출발지·도착지 좌표만 전달)</td></tr>"
+    ) in body
+
+
 def test_terms_page_covers_free_tier_and_ad_free_purchase(client):
     """이용약관: 무료 기본 제공, 광고 제거 1회 결제 금액(코드와 같은 값), 제휴 링크 고지."""
     body = client.get("/terms").text
