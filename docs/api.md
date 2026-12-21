@@ -1252,9 +1252,11 @@ curl "http://127.0.0.1:8000/api/places/nearby?lat=37.5445&lng=127.0557&radius_m=
 - `steps[]`: `guidance`, `type`(`walk`·`bus`·`subway`·`train`·`left`·`right`·`start`·`end`…), `distance_m`, `duration_sec`, 선택 `stops`(정류장·역 이름 목록), 선택 `vehicles`(버스 번호·지하철 노선명).
 - `path`: 지도에 그릴 실제 경로 `[[위도, 경도], …]`. 카카오 원본 `[경도, 위도]`를 뒤집고, 240점을 넘으면 고르게 솎아 낸다. 시작·끝은 보낸 좌표에 맞춘다.
 - `summary`: 도보는 `도보 52분 · 3.4km`, 대중교통은 타입·시간·환승·요금, 자동차는 시간·거리·택시비·통행료.
-- 한 구간이 실패하면 `status: "partial"`과 `failed_legs: [{ from_index, to_index, reason }]`를 남기고 성공 구간만 `legs`에 담는다. 모두 실패하면 `502 directions_failed`.
+- 한 구간이 실패하면 `status: "partial"`과 `failed_legs: [{ from_index, to_index, reason }]`를 남기고 성공 구간만 `legs`에 담는다. 한도가 아닌 실패로 모두 실패하면 `502 directions_failed`.
+- 캐시: 같은 `(mode, 출발·도착 좌표 소수점 5자리 ≈ 1.1m)` 구간은 10분간 인메모리 캐시로 답한다. 캐시로 답할 때도 `path` 첫·끝점은 이번 요청의 원래 좌표로 맞추므로 GPS 1m 안팎의 흔들림은 재조회하지 않고, 2m 이상 떨어진 다른 지점은 따로 조회한다. 캐시에 답한 구간은 아래 호출 한도에 세지 않는다.
+- 호출 한도: 카카오 실제 호출 시도(재시도 포함)만 센다. **계정(`owner_id`)별·IP별 분당 20회**, **수단별 전체 일일 예산 도보 800·대중교통 800·자동차 5,000회**(KST 자정 초기화, 무료 일일 쿼터 도보 1,000·대중교통 1,000·자동차 10,000건보다 보수적).
+- 한도 도달 시: 해당 구간은 호출하지 않고 `failed_legs`에 `reason: "rate_limited"`(분당) 또는 `"daily_budget_exceeded"`(일일 예산)를 남긴다. 다른 구간이 성공했으면 `status: "partial"`, 모든 구간이 한도로 실패했으면 `200` with `status: "limited"`, `legs: []`, `failed_legs`를 돌려준다. 앱은 이때도 오류로 끊기지 않고 기존 직선 거리 추정 안내를 유지한다(`429`/`503` 응답도 직선 거리 추정으로 폴백).
 - `KAKAO_REST_API_KEY`가 없으면 `503 directions_unavailable`(화면은 기존 직선 거리 추정으로 폴백).
-- 같은 `(mode, 원본 출발·도착 좌표)` 구간은 10분간 인메모리 캐시로 재호출하지 않는다(무료 일일 쿼터: 도보 1,000·대중교통 1,000·자동차 10,000건).
 - 요청 검증 실패(2곳 미만·7곳 이상·범위 밖 좌표·모르는 `mode`)는 `422 invalid_request`.
 
 ## 15-5-b. AI 자연어 코스 추천 — `POST /api/courses/recommend`
