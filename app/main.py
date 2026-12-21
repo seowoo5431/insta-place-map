@@ -2098,11 +2098,8 @@ def _resolve_share_folder_id(owner: str | None, folder_id: str | None, new_folde
     if not owner or not name:
         return folder_id
     name = name[:40]
-    for folder in db.list_collections(owner):
-        if folder.get("user_id") == owner and (folder.get("title") or "").strip() == name:
-            return folder["id"]
     try:
-        return db.create_collection(owner, name)["id"]
+        return db.create_collection(owner, name, reuse_owned_title=True)["id"]
     except Exception:
         LOGGER.debug("share new folder create failed", exc_info=True)
         return None

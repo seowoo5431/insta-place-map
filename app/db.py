@@ -2945,7 +2945,7 @@ def _begin_folder_write(conn: Connection) -> None:
 
 def create_collection(
     user_id: str | None, title: str, emoji: str | None = None, *, place_ids: list[str] | None = None,
-    color: str | None = None,
+    color: str | None = None, reuse_owned_title: bool = False,
 ) -> dict[str, Any]:
     now = _now()
     folder = {"id": f"fd_{uuid.uuid4().hex[:8]}", "user_id": user_id, "title": title,
@@ -2954,6 +2954,14 @@ def create_collection(
         _begin_folder_write(conn)
         if user_id is not None and conn.dialect == "postgres":
             conn.execute("SELECT id FROM users WHERE id = ? FOR UPDATE", (user_id,))
+        if reuse_owned_title and user_id is not None:
+            # 공유 확장과 앱 재전송이 겹쳐도 같은 계정의 쓰기 잠금 안에서 확인한다.
+            existing = conn.execute(
+                "SELECT * FROM collections WHERE user_id = ? AND TRIM(title) = ? "
+                "ORDER BY updated_at DESC, id LIMIT 1", (user_id, title.strip()),
+            ).fetchone()
+            if existing is not None:
+                return dict(existing)
         conn.execute(
             "INSERT INTO collections (id, user_id, title, emoji, color, created_at, updated_at) "
             "VALUES (:id, :user_id, :title, :emoji, :color, :created_at, :updated_at)", folder,
