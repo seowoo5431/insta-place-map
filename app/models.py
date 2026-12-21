@@ -534,6 +534,25 @@ class RoutePlanRequest(BaseModel):
         return kept[:12]
 
 
+class RouteDirectionsStop(BaseModel):
+    """실제 길찾기를 부를 경유지 하나(동선의 번호 순 그대로)."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    name: str = Field(default="", max_length=80)
+    lat: float = Field(ge=-90, le=90, allow_inf_nan=False)
+    lng: float = Field(ge=-180, le=180, allow_inf_nan=False)
+
+
+class RouteDirectionsRequest(BaseModel):
+    """동선의 인접 구간 2~6곳을 카카오 실제 길찾기로 묻는다(2026-12-21)."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    mode: Literal["walk", "transit", "car"] = "walk"
+    stops: list[RouteDirectionsStop] = Field(min_length=2, max_length=6)
+
+
 # --------------------------------------------------------------------------- #
 # 장소 사진 (핀맵 보완: 음식·분위기 사진 + 한줄 메모)
 # --------------------------------------------------------------------------- #
