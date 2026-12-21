@@ -185,8 +185,14 @@ test('공유 시트는 쏙핀 스타일 폴더 선택 화면을 그린다(2026-1
   // 새 폴더 이름은 alert 로 받아 그대로 접수한다(빈 이름은 접수하지 않는다).
   assert.match(swift, /private func promptNewFolder\(\)/);
   assert.match(swift, /UIAlertController\(title: "새 폴더 만들기"/);
-  assert.match(swift, /newFolderName: String\(name\.prefix\(30\)\)/);
-  assert.match(swift, /guard let self, !name\.isEmpty else \{ return \}/);
+  assert.match(swift, /guard !name\.isEmpty, name\.count <= 30, name\.unicodeScalars\.count <= 40 else/);
+  assert.match(swift, /newFolderName: name, openApp: false/);
+  assert.doesNotMatch(swift, /name\.prefix\(/);
+  assert.equal(swift.match(/if openApp \{ self\.openApp\(\) \}/g)?.length, 2);
+  assert.match(swift, /openAppButton\.isEnabled = enabled/);
+  const tap = swift.slice(swift.indexOf('private func openAppTapped()'), swift.indexOf('private func openApp()'));
+  assert.match(tap, /guard prepared != nil else \{ return \}/);
+  assert.doesNotMatch(tap, /close\(\)/);
   // '앱에서 열기' 는 접수 후 땅콩 앱 받은 링크 화면(pinmap://share)을 연다.
   assert.match(swift, /URL\(string: "pinmap:\/\/share"\)/);
   const app = readFileSync(join(MOBILE, 'App.tsx'), 'utf8');
