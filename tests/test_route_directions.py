@@ -7,12 +7,14 @@
 
 from __future__ import annotations
 
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
 import httpx
 import pytest
 
-from app import http_retry
+from app import db, http_retry
 from app.services import route_directions
 
 STOPS_A_B = [
@@ -24,6 +26,7 @@ STOPS_A_B_C = [
     {"name": "셋째", "lat": 36.3258, "lng": 127.4392},
 ]
 STOP_D = {"name": "넷째", "lat": 36.3185, "lng": 127.4441}
+STOP_E = {"name": "다섯째", "lat": 36.3105, "lng": 127.4502}
 STOP_NEARBY = {"name": "가까운 도착", "lat": 36.33252, "lng": 127.43418}  # B에서 약 2m
 STOP_JITTER = {"name": "흔들린 도착", "lat": 36.332504, "lng": 127.434201}  # B에서 1m 안팎
 
@@ -71,6 +74,15 @@ def _clean_cache():
     yield
     route_directions.clear_cache()
     route_directions.reset_rate_limits()
+
+
+@pytest.fixture(autouse=True)
+def _isolated_route_quota_db(tmp_path, monkeypatch):
+    """일일 예산을 세는 DB를 테스트마다 새 임시 SQLite로 격리한다(작업 DB를 건드리지 않는다)."""
+    monkeypatch.setenv("INSTA_PLACE_DB", str(tmp_path / "route-directions.db"))
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    db.init_db(seed=False)
+    yield
 
 
 WALK_PAYLOAD = {
@@ -503,6 +515,105 @@ def test_daily_budget_per_mode_and_kst_midnight_reset(monkeypatch):
     assert len(calls) == 4
 
 
+def test_daily_budget_persists_across_restart_simulation(monkeypatch):
+    """서버 재시작 모의(메모리 캐시·카운터 초기화) 뒤에도 DB 합산이 이어져 한도를 지킨다."""
+    monkeypatch.setenv("KAKAO_REST_API_KEY", "test-key")
+    monkeypatch.setattr(route_directions, "ROUTE_DAILY_BUDGET", {"walk": 3, "transit": 3, "car": 3})
+    monkeypatch.setattr(
+        route_directions, "_WALL_CLOCK", lambda: datetime(2026, 12, 21, 10, 0, tzinfo=route_directions.KST)
+    )
+    calls = _fake_transport(monkeypatch, lambda url, kwargs, index: WALK_PAYLOAD)
+
+    first = route_directions.directions_for_stops("walk", STOPS_A_B, owner_id="u-r", client_ip="1.1.1.1")
+    second = route_directions.directions_for_stops(
+        "walk", [STOPS_A_B[1], STOPS_A_B_C[2]], owner_id="u-r", client_ip="1.1.1.1"
+    )
+    assert first["status"] == "ok" and second["status"] == "ok"
+    assert len(calls) == 2
+    assert db.route_directions_daily_used("2026-12-21", "walk") == 2
+
+    # 서버 재시작 모의: 프로세스 메모리(캐시·분당 카운터)만 비우고 DB는 그대로 둔다.
+    route_directions.clear_cache()
+    route_directions.reset_rate_limits()
+    assert db.route_directions_daily_used("2026-12-21", "walk") == 2
+
+    # 재시작 뒤에도 남은 예산은 1회뿐이다.
+    third = route_directions.directions_for_stops(
+        "walk", [STOPS_A_B_C[2], STOP_D], owner_id="u-r", client_ip="2.2.2.2"
+    )
+    assert third["status"] == "ok"
+    assert len(calls) == 3
+    assert db.route_directions_daily_used("2026-12-21", "walk") == 3
+
+    # 네 번째 새 구간은 재시작 전 사용량까지 합쳐 한도 초과 → 호출하지 않고 추정 폴백.
+    blocked = route_directions.directions_for_stops(
+        "walk", [STOP_D, STOP_E], owner_id="u-other", client_ip="3.3.3.3"
+    )
+    assert blocked["status"] == "limited"
+    assert blocked["legs"] == []
+    assert blocked["failed_legs"] == [{"from_index": 0, "to_index": 1, "reason": "daily_budget_exceeded"}]
+    assert "한도" in blocked["warning"] and "직선 거리" in blocked["warning"]
+    assert len(calls) == 3
+    assert db.route_directions_daily_used("2026-12-21", "walk") == 3
+
+
+def test_daily_budget_concurrent_requests_never_exceed_limit(monkeypatch):
+    """동시 다발 요청(스레드 병렬)에서도 일일 예산을 넘겨 통과하는 요청이 없어야 한다."""
+    monkeypatch.setenv("KAKAO_REST_API_KEY", "test-key")
+    monkeypatch.setattr(route_directions, "ROUTE_DAILY_BUDGET", {"walk": 3, "transit": 3, "car": 3})
+    monkeypatch.setattr(route_directions, "ROUTE_CALL_LIMIT_PER_MINUTE", 1000)
+    monkeypatch.setattr(
+        route_directions, "_WALL_CLOCK", lambda: datetime(2026, 12, 21, 12, 0, tzinfo=route_directions.KST)
+    )
+    calls = _fake_transport(monkeypatch, lambda url, kwargs, index: WALK_PAYLOAD)
+
+    workers = 12
+    barrier = threading.Barrier(workers)
+
+    def request(index: int) -> dict:
+        dest = {"name": f"목적지{index}", "lat": 36.30 + index * 0.001, "lng": 127.40 + index * 0.001}
+        barrier.wait()  # 모든 요청을 같은 시점에 출발시킨다.
+        return route_directions.directions_for_stops(
+            "walk", [STOPS_A_B[0], dest], owner_id=f"u-{index}", client_ip=f"10.0.0.{index}"
+        )
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        results = list(pool.map(request, range(workers)))
+
+    ok = [result for result in results if result["status"] == "ok"]
+    limited = [result for result in results if result["status"] == "limited"]
+    assert len(ok) == 3
+    assert len(limited) == 9
+    assert all(result["legs"] == [] for result in limited)
+    assert all(
+        result["failed_legs"] == [{"from_index": 0, "to_index": 1, "reason": "daily_budget_exceeded"}]
+        for result in limited
+    )
+    assert all("한도" in result["warning"] for result in limited)
+    assert len(calls) == 3
+    assert db.route_directions_daily_used("2026-12-21", "walk") == 3
+
+
+def test_db_quota_claim_is_atomic_under_parallel_connections():
+    """서비스 메모리 잠금 없이 DB 함수만 동시에 불러도 한도를 넘지 않는다(SQL 원자성)."""
+    day = "2026-12-21"
+    workers = 8
+    attempts_per_worker = 5
+    barrier = threading.Barrier(workers)
+
+    def claim_many(_index: int) -> list[bool]:
+        barrier.wait()
+        return [db.claim_route_directions_daily_quota(day, "car", 7, 1) for _ in range(attempts_per_worker)]
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        outcomes = [granted for group in pool.map(claim_many, range(workers)) for granted in group]
+
+    assert sum(1 for granted in outcomes if granted) == 7
+    assert db.route_directions_daily_used(day, "car") == 7
+    assert not db.claim_route_directions_daily_quota(day, "car", 7, 1)
+    assert db.route_directions_daily_used(day, "car") == 7
+
+
 def test_partial_when_later_leg_hits_daily_budget(monkeypatch):
     monkeypatch.setenv("KAKAO_REST_API_KEY", "test-key")
     monkeypatch.setattr(route_directions, "ROUTE_DAILY_BUDGET", {"walk": 1, "transit": 1, "car": 1})
@@ -550,8 +661,12 @@ def test_retry_attempts_count_toward_call_limit(monkeypatch):
     assert len(attempts) == 2
 
     # 일일 예산도 같다: 재시도 포함 시도 2회가 예산 2회를 소진한다.
+    # (일일 사용량은 DB에 남으므로 다음 시나리오는 DB 사용량도 비우고 시작한다.)
     route_directions.clear_cache()
     route_directions.reset_rate_limits()
+    with db.get_conn() as conn:
+        conn.execute("DELETE FROM route_directions_daily_quota")
+        conn.commit()
     monkeypatch.setattr(route_directions, "ROUTE_CALL_LIMIT_PER_MINUTE", 20)
     monkeypatch.setattr(route_directions, "ROUTE_DAILY_BUDGET", {"walk": 2, "transit": 10, "car": 10})
     attempts.clear()

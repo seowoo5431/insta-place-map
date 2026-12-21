@@ -2624,7 +2624,8 @@ def plan_route_directions(
     - 한 구간이 실패하면 `status: "partial"`과 `failed_legs`를 남기고 성공 구간만 돌려준다.
       한도가 아닌 실패로 모든 구간이 실패하면 `502 directions_failed`.
     - 호출 한도: 계정(owner_id)·IP별 분당 20회, 수단별 전체 일일 예산 도보 800·대중교통 800·
-      자동차 5,000회(KST 자정 초기화). 캐시에 답한 구간은 세지 않고 실제 호출 시도(재시도 포함)만
+      자동차 5,000회(KST 자정 초기화, DB `route_directions_daily_quota`에서 원자 차감 — 재시작·
+      다중 프로세스·동시 요청에도 합산 유지). 캐시에 답한 구간은 세지 않고 실제 호출 시도(재시도 포함)만
       센다. 한도에 닿은 구간은 `failed_legs`에 `rate_limited`/`daily_budget_exceeded`를 남기고,
       모든 구간이 한도면 `200` with `status: "limited"`, `legs: []` — 화면은 직선 거리 추정을 유지한다.
     - 응답의 `path`는 `[[위도, 경도], …]`이고, 대중교통·차 `summary`에 환승·요금·택시비를 담는다.
