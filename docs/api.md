@@ -1254,7 +1254,7 @@ curl "http://127.0.0.1:8000/api/places/nearby?lat=37.5445&lng=127.0557&radius_m=
 - `summary`: 도보는 `도보 52분 · 3.4km`, 대중교통은 타입·시간·환승·요금, 자동차는 시간·거리·택시비·통행료.
 - 한 구간이 실패하면 `status: "partial"`과 `failed_legs: [{ from_index, to_index, reason }]`를 남기고 성공 구간만 `legs`에 담는다. 모두 실패하면 `502 directions_failed`.
 - `KAKAO_REST_API_KEY`가 없으면 `503 directions_unavailable`(화면은 기존 직선 거리 추정으로 폴백).
-- 같은 `(mode, 소수점 4자리 좌표)` 구간은 10분간 인메모리 캐시로 재호출하지 않는다(무료 일일 쿼터: 도보 1,000·대중교통 1,000·자동차 10,000건).
+- 같은 `(mode, 원본 출발·도착 좌표)` 구간은 10분간 인메모리 캐시로 재호출하지 않는다(무료 일일 쿼터: 도보 1,000·대중교통 1,000·자동차 10,000건).
 - 요청 검증 실패(2곳 미만·7곳 이상·범위 밖 좌표·모르는 `mode`)는 `422 invalid_request`.
 
 ## 15-5-b. AI 자연어 코스 추천 — `POST /api/courses/recommend`
