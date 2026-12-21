@@ -326,6 +326,22 @@ def test_postgres_code_path_crud_and_rankings(postgres_shim):
     assert db.rankings() == []
 
 
+def test_postgres_code_path_route_directions_daily_quota(postgres_shim):
+    """동선 길찾기 일일 예산 표가 Postgres 방언 경로에서도 원자적으로 동작한다."""
+    db.init_db()
+    day = "2026-12-21"
+    assert db.route_directions_daily_used(day, "walk") == 0
+    assert db.claim_route_directions_daily_quota(day, "walk", 2, 1)
+    assert db.claim_route_directions_daily_quota(day, "walk", 2, 1)
+    assert not db.claim_route_directions_daily_quota(day, "walk", 2, 1)
+    assert db.route_directions_daily_used(day, "walk") == 2
+    # 다른 수단·다른 날짜는 따로 센다.
+    assert db.claim_route_directions_daily_quota(day, "car", 1, 1)
+    assert not db.claim_route_directions_daily_quota(day, "car", 1, 1)
+    assert db.claim_route_directions_daily_quota("2026-12-22", "walk", 2, 1)
+    assert db.route_directions_daily_used("2026-12-22", "walk") == 1
+
+
 def test_legacy_pin_comments_get_hidden_column(tmp_path, monkeypatch):
     """신고 숨김 컬럼이 생기기 전에 만든 DB도 시작할 때 `hidden`을 채운다(운영 Postgres와 같은 경로)."""
     path = tmp_path / "legacy-comments.db"

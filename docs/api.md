@@ -1195,6 +1195,70 @@ curl "http://127.0.0.1:8000/api/places/nearby?lat=37.5445&lng=127.0557&radius_m=
 `400 no_coords`, 남의 장소가 섞이면 `404 place_not_found`.
 거리·시간은 **직선 거리와 평균 속도**로 계산한 어림값이다(실제 길찾기는 지도 앱 링크로 넘긴다).
 
+## 15-5-a. 동선 실제 길찾기 — `POST /api/routes/directions`
+
+동선의 인접 구간 `stops[i] → stops[i+1]`을 카카오 실제 길찾기(도보·대중교통·차)로 불러온다(2026-12-21).
+서버 환경변수 `KAKAO_REST_API_KEY`를 `Authorization: KakaoAK …` 헤더로만 쓴다(코드에 하드코딩하지 않는다).
+
+```json
+{
+  "mode": "transit",
+  "stops": [
+    { "name": "출발", "lat": 36.3542, "lng": 127.4285 },
+    { "name": "도착", "lat": 36.3325, "lng": 127.4342 }
+  ]
+}
+```
+
+| 필드 | 설명 |
+| --- | --- |
+| `mode` | `walk`(도보) \| `transit`(대중교통: 지하철·버스) \| `car`(자동차) |
+| `stops` | 2~6곳(`name`, `lat`, `lng`). 인접 구간마다 카카오 API를 한 번씩 부른다 |
+
+인증은 `POST /api/route`와 같은 `Authorization: Bearer <token>`을 쓴다(게스트·로그인 토큰 모두 동작).
+
+```json
+{
+  "mode": "transit",
+  "mode_label": "대중교통",
+  "provider": "kakao",
+  "status": "ok",
+  "legs": [
+    {
+      "from_index": 0,
+      "to_index": 1,
+      "distance_m": 4920,
+      "duration_sec": 2283,
+      "summary": "버스+지하철 · 38분 · 환승 1회 · 1,550원",
+      "steps": [
+        {
+          "guidance": "일반 616 (효촌마을아파트 > 대동역3번출구)",
+          "type": "bus",
+          "distance_m": 2305,
+          "duration_sec": 557,
+          "stops": ["효촌마을아파트", "대동역3번출구"],
+          "vehicles": [{ "name": "616", "type": "일반" }]
+        }
+      ],
+      "path": [[36.3542, 127.4285], [36.35, 127.43], [36.3325, 127.4342]]
+    }
+  ],
+  "total": { "distance_m": 4920, "duration_sec": 2283, "leg_count": 1 },
+  "warning": null,
+  "generated_at": "2026-12-21T…"
+}
+```
+
+- `steps[]`: `guidance`, `type`(`walk`·`bus`·`subway`·`train`·`left`·`right`·`start`·`end`…), `distance_m`, `duration_sec`, 선택 `stops`(정류장·역 이름 목록), 선택 `vehicles`(버스 번호·지하철 노선명).
+- `path`: 지도에 그릴 실제 경로 `[[위도, 경도], …]`. 카카오 원본 `[경도, 위도]`를 뒤집고, 240점을 넘으면 고르게 솎아 낸다. 시작·끝은 보낸 좌표에 맞춘다.
+- `summary`: 도보는 `도보 52분 · 3.4km`, 대중교통은 타입·시간·환승·요금, 자동차는 시간·거리·택시비·통행료.
+- 한 구간이 실패하면 `status: "partial"`과 `failed_legs: [{ from_index, to_index, reason }]`를 남기고 성공 구간만 `legs`에 담는다. 한도가 아닌 실패로 모두 실패하면 `502 directions_failed`.
+- 캐시: 같은 `(mode, 출발·도착 좌표 소수점 5자리 ≈ 1.1m)` 구간은 10분간 인메모리 캐시로 답한다. 캐시로 답할 때도 `path` 첫·끝점은 이번 요청의 원래 좌표로 맞추므로 GPS 1m 안팎의 흔들림은 재조회하지 않고, 2m 이상 떨어진 다른 지점은 따로 조회한다. 캐시에 답한 구간은 아래 호출 한도에 세지 않는다.
+- 호출 한도: 카카오 실제 호출 시도(재시도 포함)만 센다. **계정(`owner_id`)별·IP별 분당 20회**, **수단별 전체 일일 예산 도보 800·대중교통 800·자동차 5,000회**(KST 자정 초기화, 무료 일일 쿼터 도보 1,000·대중교통 1,000·자동차 10,000건보다 보수적). 일일 예산은 DB 표 `route_directions_daily_quota`의 (날짜 `YYYY-MM-DD` KST, 수단) 행에 원자적으로 차감한다(조건부 `UPDATE ... WHERE used + 1 <= 한도`). 그래서 서버가 재시작되거나 프로세스가 여러 개여도 합산이 유지되고, 동시 다발 요청에서도 한도를 넘지 않는다.
+- 한도 도달 시: 해당 구간은 호출하지 않고 `failed_legs`에 `reason: "rate_limited"`(분당) 또는 `"daily_budget_exceeded"`(일일 예산)를 남긴다. 다른 구간이 성공했으면 `status: "partial"`, 모든 구간이 한도로 실패했으면 `200` with `status: "limited"`, `legs: []`, `failed_legs`를 돌려준다. 앱은 이때도 오류로 끊기지 않고 기존 직선 거리 추정 안내를 유지한다(`429`/`503` 응답도 직선 거리 추정으로 폴백).
+- `KAKAO_REST_API_KEY`가 없으면 `503 directions_unavailable`(화면은 기존 직선 거리 추정으로 폴백).
+- 요청 검증 실패(2곳 미만·7곳 이상·범위 밖 좌표·모르는 `mode`)는 `422 invalid_request`.
+
 ## 15-5-b. AI 자연어 코스 추천 — `POST /api/courses/recommend`
 
 "오늘 대전 둔산동 데이트 코스 짜줘"처럼 **한 줄로 물으면** 지역·테마·분위기를 읽고

@@ -71,6 +71,7 @@ from .models import (
     QuickLoginRequest,
     RankingSaveRequest,
     ReferralApplyRequest,
+    RouteDirectionsRequest,
     RoutePlanRequest,
     SharedCollectionCreate,
     ShareExtensionRegistration,
@@ -106,6 +107,7 @@ from .services import (
     public_venues,
     ranking_seed,
     recommender,
+    route_directions,
     route_planner,
     share_cards,
     share_interest,
@@ -2611,6 +2613,47 @@ def plan_route(payload: RoutePlanRequest, ctx: Annotated[auth.AuthContext, Depen
     return plan
 
 
+@app.post("/api/routes/directions", tags=["route"])
+def plan_route_directions(
+    payload: RouteDirectionsRequest, ctx: Annotated[auth.AuthContext, Depends(auth_context)]
+) -> dict[str, Any]:
+    """동선의 인접 구간마다 카카오 실제 길찾기(도보·대중교통·차)를 불러온다.
+
+    - 게스트·로그인 토큰 모두 같은 `auth_context` 패턴을 쓴다(장소를 읽지 않으므로 소유자 범위는 없다).
+    - `KAKAO_REST_API_KEY`가 없으면 `503 directions_unavailable` — 화면은 직선 거리 추정으로 폴백한다.
+    - 한 구간이 실패하면 `status: "partial"`과 `failed_legs`를 남기고 성공 구간만 돌려준다.
+      한도가 아닌 실패로 모든 구간이 실패하면 `502 directions_failed`.
+    - 호출 한도: 계정(owner_id)·IP별 분당 20회, 수단별 전체 일일 예산 도보 800·대중교통 800·
+      자동차 5,000회(KST 자정 초기화, DB `route_directions_daily_quota`에서 원자 차감 — 재시작·
+      다중 프로세스·동시 요청에도 합산 유지). 캐시에 답한 구간은 세지 않고 실제 호출 시도(재시도 포함)만
+      센다. 한도에 닿은 구간은 `failed_legs`에 `rate_limited`/`daily_budget_exceeded`를 남기고,
+      모든 구간이 한도면 `200` with `status: "limited"`, `legs: []` — 화면은 직선 거리 추정을 유지한다.
+    - 응답의 `path`는 `[[위도, 경도], …]`이고, 대중교통·차 `summary`에 환승·요금·택시비를 담는다.
+    """
+    stops = [stop.model_dump() for stop in payload.stops]
+    try:
+        result = route_directions.directions_for_stops(
+            payload.mode,
+            stops,
+            owner_id=ctx.owner_id,
+            client_ip=_request_ip.get() or None,
+        )
+    except route_directions.DirectionsUnavailable:
+        raise api_error(
+            503,
+            "directions_unavailable",
+            "실시간 길찾기를 지금은 쓸 수 없어요. 직선 거리로 안내할게요.",
+        ) from None
+    except route_directions.DirectionsFailed:
+        raise api_error(
+            502,
+            "directions_failed",
+            "실시간 길찾기를 불러오지 못했어요. 직선 거리로 안내할게요.",
+        ) from None
+    result["generated_at"] = db.timestamp()
+    return result
+
+
 @app.post("/api/courses/recommend", tags=["route"])
 def recommend_courses(
     payload: CourseRecommendRequest, ctx: Annotated[auth.AuthContext, Depends(auth_context)]
@@ -2825,6 +2868,26 @@ def batch_delete_places(
 _SHARE_EXTENSION_ISSUER = "pinmap-ios-share"
 
 
+def _resolve_share_folder_id(owner: str | None, folder_id: str | None, new_folder_name: str | None) -> str | None:
+    """공유 시트에서 고른 폴더 id. 새 폴더 이름을 적어 보냈으면 그 이름의 폴더를 만들거나 재사용한다.
+
+    - 폴더 생성은 확장이 아니라 서버가 계정에 한다(공유 확장 자격증명에는 폴더 생성 권한을 넣지 않는다).
+    - 같은 이름의 내 폴더가 이미 있으면 새로 만들지 않고 그 폴더에 담는다(재전송·재공유로 폴더가 쌓이지 않게).
+    - 만들지 못해도 공유 자체는 폴더 없이 접수한다(장소를 잃지 않는다).
+    """
+    if folder_id:
+        return folder_id
+    name = (new_folder_name or "").strip()
+    if not owner or not name:
+        return folder_id
+    name = name[:40]
+    try:
+        return db.create_collection(owner, name, reuse_owned_title=True)["id"]
+    except Exception:
+        LOGGER.debug("share new folder create failed", exc_info=True)
+        return None
+
+
 @app.post("/api/place-analysis-jobs/ios-share/registration")
 def register_ios_share(payload: ShareExtensionRegistration, ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, str]:
     user = require_user(ctx)
@@ -2847,7 +2910,13 @@ def ios_share_folders(
     if not isinstance(owner, str) or not db.get_user(owner):
         raise api_error(401, "unauthorized", "땅콩 앱에서 공유를 먼저 준비해 주세요.")
     items = [
-        {"id": folder["id"], "title": folder["title"], "emoji": folder["emoji"], "color": folder["color"]}
+        {
+            "id": folder["id"], "title": folder["title"], "emoji": folder["emoji"], "color": folder["color"],
+            # 시트의 폴더 줄에 'N개 장소'와 '최근' 순서를 그리기 위해 함께 준다(2026-12-21).
+            "place_count": len(db.collection_place_ids(folder["id"])),
+            "updated_at": folder.get("updated_at"),
+            "is_owner": folder.get("user_id") == owner,
+        }
         for folder in db.list_collections(owner)
     ]
     return {"items": items, "total": len(items)}
@@ -2868,8 +2937,9 @@ def create_ios_share(payload: PlaceAnalysisJobCreate, credentials: Annotated[HTT
     key = f"{prefix}_{payload.idempotency_key}"
     # iOS 공유는 서버가 장소를 확실히 찾으면(엄격한 자동 저장 게이트 통과) 곧바로 내 지도에
     # 저장한다. 불확실하거나 여러 곳·비장소·해외이면 저장하지 않고 '확인 필요'로 남긴다.
+    folder_id = _resolve_share_folder_id(owner, payload.folder_id, payload.new_folder_name)
     job, duplicate = place_analysis_jobs.create(
-        owner, payload.url, payload.text, key, manual_save=False, folder_id=payload.folder_id, ios_share=True,
+        owner, payload.url, payload.text, key, manual_save=False, folder_id=folder_id, ios_share=True,
     )
     if push_token := claims.get("push"):
         # 이미 저장된 링크를 다시 공유한 것이면 알림도 '저장 완료'가 아닌 확인 안내로 보낸다.
@@ -2897,9 +2967,10 @@ def create_place_analysis_job(payload: PlaceAnalysisJobCreate, ctx: Annotated[au
     _require_safe_url(url)
     _rate_limit("analysis_job", owner_id=ctx.owner_id)
     ios_share = payload.source == "ios_share"
+    folder_id = _resolve_share_folder_id(ctx.owner_id, payload.folder_id, payload.new_folder_name)
     job, duplicate = place_analysis_jobs.create(
         ctx.owner_id, url, text, payload.idempotency_key,
-        manual_save=payload.manual_save and not ios_share, folder_id=payload.folder_id, ios_share=ios_share,
+        manual_save=payload.manual_save and not ios_share, folder_id=folder_id, ios_share=ios_share,
     )
     return JSONResponse({"job": job, "duplicate": duplicate}, status_code=200 if duplicate else 202)
 

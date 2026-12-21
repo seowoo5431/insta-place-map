@@ -199,6 +199,8 @@ class PlaceAnalysisJobCreate(BaseModel):
     folder_id: str | None = Field(default=None, max_length=40)
     # iOS 공유 확장(또는 그 대기 큐 재전송)에서 온 링크. 확실한 장소는 서버가 바로 저장한다.
     source: Literal["ios_share"] | None = None
+    # 공유 시트의 '새 폴더 만들기'로 적은 이름(선택). 서버가 그 이름의 폴더를 만들어 결과를 담는다(2026-12-21).
+    new_folder_name: str | None = Field(default=None, max_length=60)
 
     @field_validator("idempotency_key")
     @classmethod
@@ -532,6 +534,25 @@ class RoutePlanRequest(BaseModel):
         if len(kept) < 2:
             raise ValueError("동선을 짜려면 장소를 2곳 이상 골라 주세요.")
         return kept[:12]
+
+
+class RouteDirectionsStop(BaseModel):
+    """실제 길찾기를 부를 경유지 하나(동선의 번호 순 그대로)."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    name: str = Field(default="", max_length=80)
+    lat: float = Field(ge=-90, le=90, allow_inf_nan=False)
+    lng: float = Field(ge=-180, le=180, allow_inf_nan=False)
+
+
+class RouteDirectionsRequest(BaseModel):
+    """동선의 인접 구간 2~6곳을 카카오 실제 길찾기로 묻는다(2026-12-21)."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    mode: Literal["walk", "transit", "car"] = "walk"
+    stops: list[RouteDirectionsStop] = Field(min_length=2, max_length=6)
 
 
 # --------------------------------------------------------------------------- #

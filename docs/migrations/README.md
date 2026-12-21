@@ -31,6 +31,7 @@ psql "$DATABASE_URL" -f docs/migrations/018_feedback.sql               # 앱 '�
 psql "$DATABASE_URL" -f docs/migrations/020_ai_usage_metrics.sql    # 계정별 일일 AI 호출·추정 원가
 psql "$DATABASE_URL" -f docs/migrations/021_ios_share_auto_save.sql   # iOS 공유 즉시 자동 저장 · 중복 알림 표시
 psql "$DATABASE_URL" -f docs/migrations/022_analysis_job_leases.sql   # 분석 작업 worker_id·lease_expires_at
+psql "$DATABASE_URL" -f docs/migrations/023_route_directions_daily_quota.sql # 동선 길찾기 수단별 일일 호출 예산(날짜·수단별 DB 원자 차감)
 ```
 
 ## 2. 데이터 승계
