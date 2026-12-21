@@ -827,7 +827,7 @@ final class ShareSheetView: UIView {
     closeButton.accessibilityLabel = "공유 창 닫기"
 
     let openTitle = NSAttributedString(string: "앱에서 열기", attributes: [
-      .font: UIFont.systemFont(ofSize: 15, weight: .medium),
+      .font: UIFont.systemFont(ofSize: 14, weight: .medium),
       .foregroundColor: Self.muted,
       .underlineStyle: NSUnderlineStyle.single.rawValue,
     ])
@@ -836,7 +836,7 @@ final class ShareSheetView: UIView {
     openAppButton.accessibilityLabel = "땅콩 앱에서 열기"
 
     titleLabel.text = "어떤 폴더에 저장할까요?"
-    titleLabel.font = .systemFont(ofSize: 20, weight: .bold)
+    titleLabel.font = .systemFont(ofSize: 17, weight: .bold)
     titleLabel.textColor = Self.ink
     titleLabel.textAlignment = .center
     titleLabel.adjustsFontSizeToFitWidth = true
@@ -902,22 +902,26 @@ final class ShareSheetView: UIView {
     }
 
     let safe = safeAreaLayoutGuide
+    // 375pt 폭에서도 제목이 `닫기`·`앱에서 열기`와 겹치지 않게 가운데를 우선하되,
+    // 자리가 모자라면 버튼과의 여백(8pt)을 지키려고 살짝 왼쪽으로 밀린다.
+    let titleCenter = titleLabel.centerXAnchor.constraint(equalTo: centerXAnchor)
+    titleCenter.priority = .defaultHigh
     NSLayoutConstraint.activate([
+      titleCenter,
       grabber.topAnchor.constraint(equalTo: topAnchor, constant: 8),
       grabber.centerXAnchor.constraint(equalTo: centerXAnchor),
       grabber.widthAnchor.constraint(equalToConstant: 36),
       grabber.heightAnchor.constraint(equalToConstant: 5),
 
       titleLabel.topAnchor.constraint(equalTo: safe.topAnchor, constant: 28),
-      titleLabel.centerXAnchor.constraint(equalTo: centerXAnchor),
       titleLabel.leadingAnchor.constraint(greaterThanOrEqualTo: closeButton.trailingAnchor, constant: 8),
       titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: openAppButton.leadingAnchor, constant: -8),
 
-      closeButton.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 20),
+      closeButton.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
       closeButton.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
       closeButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 32),
 
-      openAppButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -20),
+      openAppButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
       openAppButton.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
       openAppButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 32),
 
