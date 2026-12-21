@@ -104,6 +104,11 @@ export interface RouteMapStop {
   longitude: number;
   /** 지도에 이름표로 쓰는 가게 이름(`2번`은 번호 배지가 대신한다). */
   name: string;
+  /**
+   * 배지에 새길 번호(1부터). 없으면 넘긴 순서 그대로 1,2,3… 이다.
+   * 이동 콘솔처럼 동선의 일부 구간(3번 → 4번)만 그릴 때 실제 번호를 유지하려고 쓴다(2026-12-21).
+   */
+  badge?: number;
 }
 
 /**
@@ -146,6 +151,8 @@ export interface PlaceMapProps<T extends MapPinPlace = Place> {
   onTapSymbol?: (symbol: MapSymbolTap) => void;
   /** 검색에서 고른 새 장소라 저장 핀과 구분한다. */
   searchPin?: MapSymbolTap;
+  /** 지도 탭으로 고른 임시 지점(동선 추가 확인 중). 번호 핀·저장 핀과 다른 핀으로 미리 보여 준다. */
+  pickedPoint?: { latitude: number; longitude: number; caption?: string | null } | null;
   rememberedCamera?: Camera;
   onRememberCamera?: (camera: Camera) => void;
   /** 도식 지도에서 저장 장소의 사진을 열 서버 주소. */
@@ -274,7 +281,7 @@ function RouteBadgeInner({
   onPress: (id: string) => void;
 }) {
   const badges = active ? ROUTE_BADGES_ACTIVE : ROUTE_BADGES;
-  const badge = badges[Math.min(index, badges.length - 1)];
+  const badge = badges[Math.max(0, Math.min(index, badges.length - 1))];
   return (
     <Marker
       latitude={stop.latitude}
@@ -325,6 +332,7 @@ export function PlaceMap<T extends MapPinPlace>({
   pickingPoint = false,
   onTapSymbol,
   searchPin,
+  pickedPoint = null,
   rememberedCamera,
   onRememberCamera,
   photoBaseUrl = '',
@@ -760,7 +768,11 @@ export function PlaceMap<T extends MapPinPlace>({
           <Text style={[styles.mapSetupText, { color: colors.inkSoft }]}>{MAP_SETUP_NOTICE}</Text>
         </View>
         <SchematicMap<MapPinPlace>
-          places={searchPin ? [...places, { id: 'search-preview', name: searchPin.caption, lat: searchPin.latitude, lng: searchPin.longitude, category: '기타' }] : places}
+          places={[
+            ...places,
+            ...(searchPin ? [{ id: 'search-preview', name: searchPin.caption, lat: searchPin.latitude, lng: searchPin.longitude, category: '기타' as const }] : []),
+            ...(pickedPoint ? [{ id: 'picked-preview', name: pickedPoint.caption || '추가할 곳', lat: pickedPoint.latitude, lng: pickedPoint.longitude, category: '기타' as const }] : []),
+          ]}
           photoBaseUrl={photoBaseUrl}
           onSelect={(pin) => { const place = byId.get(pin.id); if (place) onSelect(place); }}
           selectedId={searchPin ? 'search-preview' : selectedId}
@@ -821,6 +833,14 @@ export function PlaceMap<T extends MapPinPlace>({
           });
         }}
       >
+        {pickedPoint ? <naver.NaverMapMarkerOverlay latitude={pickedPoint.latitude} longitude={pickedPoint.longitude}
+          width={PIN_MARKER_BOX.icon} height={PIN_MARKER_BOX.icon} anchor={PIN_ANCHOR} zIndex={13}
+          isHideCollidedSymbols
+          caption={{ text: pickedPoint.caption || '추가할 곳', align: 'Top', color: colors.accentDark, haloColor: colors.surface, textSize: 12, requestedWidth: 110, offset: 3 }}>
+          <View collapsable={false} style={styles.pinSnapshot}>
+            <MapPin label={pickedPoint.caption || '추가할 곳'} status="before" active showLabel={false} />
+          </View>
+        </naver.NaverMapMarkerOverlay> : null}
         {searchPin ? <naver.NaverMapMarkerOverlay latitude={searchPin.latitude} longitude={searchPin.longitude}
           width={PIN_MARKER_BOX.icon} height={PIN_MARKER_BOX.icon} anchor={PIN_ANCHOR} zIndex={11}
           isHideCollidedSymbols
@@ -856,7 +876,7 @@ export function PlaceMap<T extends MapPinPlace>({
                 Marker={naver.NaverMapMarkerOverlay}
                 key={`route:${stop.id}`}
                 stop={stop}
-                index={index}
+                index={typeof stop.badge === 'number' && Number.isFinite(stop.badge) ? Math.round(stop.badge) - 1 : index}
                 active={route?.activeId === stop.id}
                 colors={colors}
                 onPress={(id) => {

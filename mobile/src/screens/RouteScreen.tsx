@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ComponentRef } from 'react';
-import { Linking, Platform, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Keyboard, Linking, Platform, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
 import type { ApiClient } from '../api/client';
-import type { Place, RouteDirectionsResponse } from '../api/types';
+import type { MapSymbolTap, Place, RouteDirectionsResponse } from '../api/types';
 import { AppText as Text } from '../components/AppText';
 import { PlaceMap, type RouteMapStop } from '../components/PlaceMap';
 import { PressableScale } from '../components/PressableScale';
@@ -27,6 +27,7 @@ import {
   type RouteDirectionsStatus,
 } from '../utils/routeDirections';
 import { addableCandidates, routeEditReducer, routeEditState } from '../utils/routeEdit';
+import { nearbyRouteStop, routePlaceFromMapTap } from '../utils/routeStops';
 import {
   ROUTE_MAX_STOPS,
   pickRouteSeed,
@@ -86,6 +87,10 @@ export function RouteScreen({ api, title, places, onClose }: RouteScreenProps) {
   const [extra, setExtra] = useState<RoutePlace[]>([]);
   const [extraLoading, setExtraLoading] = useState(false);
   const [sheetHeight, setSheetHeight] = useState(0);
+  /** '가게 추가' 시트 윗선까지의 거리(키보드가 올라오면 키보드 높이까지 더한다). */
+  const [pickerInset, setPickerInset] = useState(0);
+  /** 지도를 눌러 고른 임시 경유지 — 아래 배너에서 한 번에 동선에 담는다. */
+  const [mapPick, setMapPick] = useState<RoutePlace | null>(null);
   const extraRequested = useRef(false);
   const listRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
   const stopCount = useRef(0);
@@ -164,8 +169,13 @@ export function RouteScreen({ api, title, places, onClose }: RouteScreenProps) {
   const directionPaths = useMemo(() => routeDirectionPaths(resolvedLegs), [resolvedLegs]);
 
   useAndroidBack(() => {
+    if (mapPick) {
+      setMapPick(null);
+      return true;
+    }
     if (pickerOpen) {
       setPickerOpen(false);
+      setPickerInset(0);
       return true;
     }
     if (travelOpen) {
@@ -235,6 +245,38 @@ export function RouteScreen({ api, title, places, onClose }: RouteScreenProps) {
     dispatch({ type: 'add', place });
   }, []);
 
+  /**
+   * 지도 탭(빈 곳·이름표) → 임시 경유지 후보(2026-12-21).
+   * 이미 동선에 있는 번호 핀 가까이를 누른 것이면 새로 담지 않고 그 핀을 골라 준다.
+   */
+  const pickOnMap = useCallback(
+    (tap: MapSymbolTap) => {
+      const place = routePlaceFromMapTap(tap);
+      if (!place) return;
+      const near = nearbyRouteStop(edit.stops, { lat: place.lat, lng: place.lng });
+      if (near) {
+        setFocusedId(near.id);
+        setMapPick(null);
+        return;
+      }
+      // 검색 키보드가 올라와 있으면 먼저 내려 시트·배너 자리를 되돌린다.
+      Keyboard.dismiss();
+      hapticLight('select');
+      setMapPick(place);
+    },
+    [edit.stops],
+  );
+
+  const addMapPick = useCallback(() => {
+    if (!mapPick) return;
+    hapticLight('select');
+    dispatch({ type: 'add', place: mapPick });
+    // 6곳이 꽉 차 거절되면 배너를 남겨 두고 목록에서 하나 빼고 다시 누르게 한다.
+    if (edit.stops.length < ROUTE_MAX_STOPS) setMapPick(null);
+  }, [edit.stops.length, mapPick]);
+
+  const stopIds = useMemo(() => edit.stops.map((stop) => stop.id), [edit.stops]);
+
   const pickerPrimary = useMemo(() => addableCandidates(edit, candidates), [candidates, edit]);
   const pickerOthers = useMemo(
     () => addableCandidates(edit, extra.filter((place) => !candidates.some((candidate) => candidate.id === place.id))),
@@ -244,25 +286,37 @@ export function RouteScreen({ api, title, places, onClose }: RouteScreenProps) {
 
   const sheetMax = Math.round(Math.min(480, height * 0.56));
   const active = edit.stops.length >= 2;
+  const consoleOpen = travelOpen && active;
+  /** '가게 추가' 시트가 열리면 그 시트(키보드 포함) 위로 지도 버튼을 올린다 — 시트 머리·접기 버튼과 겹치지 않게. */
+  const pickerFallbackInset = Math.round(Math.min(520, height * 0.66)) + insets.bottom + spacing.md;
+  const visibleSheetInset = pickerOpen ? (pickerInset || pickerFallbackInset) : sheetHeight;
+  /** 남은 지도 쪽 높이가 버튼 두 개(88px)를 놓기에 너무 좁으면 줌 버튼을 숨긴다(키보드가 올라왔을 때). */
+  const showZoomControls = height - visibleSheetInset >= 250;
 
   return (
     <View style={styles.screen}>
-      <PlaceMap<RoutePlace>
-        places={edit.stops}
-        onSelect={(place) => setFocusedId(place.id)}
-        selectedId={focusedId}
-        focusOnPinChange={false}
-        showMapControls={false}
-        controlsBottom={sheetHeight + spacing.md}
-        bottomInset={sheetHeight}
-        route={{
-          stops: mapStops,
-          paths: directionPaths,
-          activeId: focusedId,
-          onPressStop: (id) => setFocusedId(id),
-        }}
-        autoFitKey={`route:${edit.stops.length}`}
-      />
+      {consoleOpen ? null : (
+        <PlaceMap<RoutePlace>
+          places={edit.stops}
+          onSelect={(place) => setFocusedId(place.id)}
+          selectedId={focusedId}
+          focusOnPinChange={false}
+          showMapControls={false}
+          showZoomControls={showZoomControls}
+          controlsBottom={visibleSheetInset + spacing.md}
+          bottomInset={visibleSheetInset}
+          onPressBackground={(point) => pickOnMap({ caption: '', latitude: point.latitude, longitude: point.longitude })}
+          onTapSymbol={pickOnMap}
+          pickedPoint={mapPick ? { latitude: mapPick.lat, longitude: mapPick.lng, caption: '추가할 곳' } : null}
+          route={{
+            stops: mapStops,
+            paths: directionPaths,
+            activeId: focusedId,
+            onPressStop: (id) => setFocusedId(id),
+          }}
+          autoFitKey={`route:${edit.stops.length}`}
+        />
+      )}
 
       {/* 지도 위 머리: 뒤로·제목을 한 알약에 묶고, 곳 수는 따로 오른쪽에 (2026-12-20 시안) */}
       <View style={[styles.header, { top: insets.top + spacing.sm }]}>
@@ -280,7 +334,8 @@ export function RouteScreen({ api, title, places, onClose }: RouteScreenProps) {
 
       {/* 하단 시트: 합계 + 도보/차 + 타임라인 + 편집 */}
       <View
-        style={[styles.sheet, { maxHeight: sheetMax, paddingBottom: insets.bottom + spacing.md }]}
+        style={[styles.sheet, { maxHeight: sheetMax, paddingBottom: insets.bottom + spacing.md, opacity: pickerOpen ? 0 : 1 }]}
+        pointerEvents={pickerOpen ? 'none' : 'auto'}
         onLayout={(event) => {
           const next = Math.round(event.nativeEvent.layout.height);
           setSheetHeight((current) => (Math.abs(current - next) < 1 ? current : next));
@@ -367,6 +422,7 @@ export function RouteScreen({ api, title, places, onClose }: RouteScreenProps) {
             onPress={() => {
               hapticLight('tap');
               loadOthers();
+              setPickerInset(0);
               setPickerOpen(true);
             }}
             containerStyle={styles.footerSlot}
@@ -409,20 +465,64 @@ export function RouteScreen({ api, title, places, onClose }: RouteScreenProps) {
 
       {pickerOpen ? (
         <RouteAddPicker
+          api={api}
           title={title}
           primary={pickerPrimary}
           others={pickerOthers}
           loading={extraLoading}
           lastStop={lastStop}
           count={edit.stops.length}
+          addedIds={stopIds}
           notice={notice}
           baseUrl={api.baseUrl}
           onAdd={addStop}
-          onClose={() => setPickerOpen(false)}
+          onClose={() => {
+            setPickerOpen(false);
+            setPickerInset(0);
+          }}
+          onSheetInsetChange={setPickerInset}
         />
       ) : null}
 
-      {travelOpen && active ? (
+      {/* 지도에서 고른 곳 — 시트(와 지도 버튼) 위에 배너를 띄워 한 번에 동선에 담는다. */}
+      {mapPick && !consoleOpen ? (
+        <View
+          pointerEvents="box-none"
+          style={[styles.pickBannerWrap, { bottom: visibleSheetInset + spacing.md }]}
+        >
+          <View style={styles.pickBanner}>
+            <View style={styles.pickBannerHead}>
+              <Ionicons name="location" size={16} color={colors.accentDark} />
+              <View style={styles.pickBannerText}>
+                <Text style={styles.pickBannerName} numberOfLines={1}>{mapPick.name}</Text>
+                {mapPick.region ? <Text style={styles.pickBannerMeta} numberOfLines={1}>{mapPick.region}</Text> : null}
+              </View>
+              <PressableScale
+                accessibilityRole="button"
+                accessibilityLabel="지도에서 고른 곳 닫기"
+                hitSlop={6}
+                haptic={false}
+                onPress={() => setMapPick(null)}
+                style={styles.pickBannerClose}
+              >
+                <Ionicons name="close" size={15} color={colors.inkSoft} />
+              </PressableScale>
+            </View>
+            <PressableScale
+              accessibilityRole="button"
+              accessibilityLabel="여기를 동선에 추가"
+              onPress={addMapPick}
+              intensity="chip"
+              style={styles.pickBannerButton}
+            >
+              <Ionicons name="add" size={16} color={colors.onPrimary} />
+              <Text style={styles.pickBannerButtonText}>여기를 동선에 추가</Text>
+            </PressableScale>
+          </View>
+        </View>
+      ) : null}
+
+      {consoleOpen ? (
         <RouteTravelConsole
           stops={edit.stops}
           mode={mode}
@@ -536,4 +636,36 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   footerSecondary: { backgroundColor: colors.surfaceWarm },
   footerSecondaryText: { ...typography.body, fontSize: 14, fontWeight: '700', letterSpacing: -0.3, color: colors.ink },
   footerOff: { opacity: 0.45 },
+  // 2026-12-21: 지도에서 고른 곳 확인 배너 — 오른쪽 지도 줌 버튼 자리는 비워 둔다.
+  pickBannerWrap: {
+    position: 'absolute',
+    left: spacing.md,
+    right: spacing.screen + 44 + spacing.sm,
+    zIndex: 6,
+  },
+  pickBanner: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    padding: 10,
+    gap: 8,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.line,
+    ...shadow.floating,
+  },
+  pickBannerHead: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  pickBannerText: { flex: 1, minWidth: 0, gap: 1 },
+  pickBannerName: { ...typography.body, fontSize: 14, fontWeight: '700', letterSpacing: -0.2, color: colors.ink, lineHeight: 18 },
+  pickBannerMeta: { ...typography.micro, fontSize: 11.5, fontWeight: '500', color: colors.inkFaint, lineHeight: 15 },
+  pickBannerClose: { width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceMuted },
+  pickBannerButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    minHeight: 42,
+    paddingHorizontal: spacing.sm,
+    borderRadius: radius.pill,
+    backgroundColor: colors.primary,
+  },
+  pickBannerButtonText: { ...typography.small, fontSize: 13.5, fontWeight: '700', letterSpacing: -0.2, color: colors.onPrimary, lineHeight: 18 },
 });

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -8,6 +8,7 @@ import type { RoutePlace, RouteTravelMode } from '../utils/routePlanner';
 import { ROUTE_MODE_LABELS } from '../utils/routePlanner';
 import {
   routeDirectionLegLabel,
+  routeDirectionPaths,
   travelLegNumbers,
   travelStepMeta,
   type ResolvedDirectionLeg,
@@ -19,6 +20,7 @@ import { hapticLight } from '../services/haptics';
 import { radius, shadow, spacing, typography } from '../theme';
 import type { ThemeColors } from '../theme/dark';
 import { AppText as Text } from './AppText';
+import { PlaceMap, type RouteMapStop } from './PlaceMap';
 import { PressableScale } from './PressableScale';
 
 export interface RouteTravelConsoleProps {
@@ -65,12 +67,14 @@ function stepIcon(step: RouteDirectionsStep): keyof typeof Ionicons.glyphMap {
 }
 
 /**
- * 동선 이동 콘솔(2026-12-21).
+ * 동선 이동 콘솔(2026-12-21, 같은 날 지도+카드 레이아웃으로 개편).
  *
- * '이동 시작'을 누르면 열리는 주행/안내 화면이다. 지금 이동 중인 구간(1번 → 2번 …)의
- * **단계별 상세 안내**(도보 방향, 버스·지하철 노선·정류장·환승, 자동차 회전 안내)를 스크롤
- * 목록으로 보여 주고, [이전] · [도착 · 다음 장소] · [지도 앱 열기] · [이동 종료]로 진행한다.
- * 실제 길찾기를 못 불러온 구간은 예상 시간만 보여 주고 지도 앱을 안내한다.
+ * '이동 시작'을 누르면 열리는 주행/안내 화면이다.
+ * - 위쪽(화면 절반 가까이)에는 **실제 지도**에 지금 구간의 번호 핀(원래 번호 그대로)과
+ *   실제 길찾기 경로선을 그린다. 구간을 넘기면 그 구간에 맞춰 지도가 다시 맞춰진다.
+ * - 아래쪽에는 충분한 높이와 여백을 가진 **하단 콘솔 카드**(구간 요약 → 길 안내 스크롤 →
+ *   [이전] · [지도 앱 열기] · [다음 장소 →])를 둔다. 화면 가운데가 비어 보이지 않는다.
+ * - 마지막 구간의 주 버튼은 `동선 완료`, 누르면 완료 화면이 된다.
  */
 export function RouteTravelConsole({
   stops,
@@ -83,6 +87,7 @@ export function RouteTravelConsole({
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const insets = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
   const [current, setCurrent] = useState(0);
   const [finished, setFinished] = useState(false);
 
@@ -96,14 +101,40 @@ export function RouteTravelConsole({
     return true;
   });
 
-  if (legCount === 0) return null;
-
-  const safeIndex = Math.min(Math.max(0, current), legCount - 1);
+  const safeIndex = Math.min(Math.max(0, current), Math.max(0, legCount - 1));
   const leg = legs[safeIndex];
   const from = stops[safeIndex];
   const to = stops[safeIndex + 1];
+
+  /** 지도에는 지금 구간의 두 곳만, 동선에서의 실제 번호(3번 → 4번) 그대로 찍는다. */
+  const mapStops = useMemo<RouteMapStop[]>(() => {
+    if (finished) {
+      return stops.map((stop, index) => ({
+        id: stop.id,
+        latitude: stop.lat,
+        longitude: stop.lng,
+        name: stop.name,
+        badge: index + 1,
+      }));
+    }
+    const out: RouteMapStop[] = [];
+    if (from) {
+      out.push({ id: from.id, latitude: from.lat, longitude: from.lng, name: from.name, badge: safeIndex + 1 });
+    }
+    if (to) {
+      out.push({ id: to.id, latitude: to.lat, longitude: to.lng, name: to.name, badge: safeIndex + 2 });
+    }
+    return out;
+  }, [finished, from, safeIndex, stops, to]);
+
+  const mapPaths = useMemo(() => (finished ? routeDirectionPaths(legs) : [leg?.path ?? []]), [finished, leg, legs]);
+
+  if (legCount === 0) return null;
+
   const isLast = safeIndex >= legCount - 1;
   const progressWidth = `${Math.round(((safeIndex + 1) / Math.max(1, legCount)) * 100)}%` as `${number}%`;
+  const mapHeight = Math.round(height * 0.44);
+  const primaryLabel = isLast ? '동선 완료' : '다음 장소';
 
   const goPrev = () => {
     if (safeIndex <= 0) return;
@@ -122,7 +153,26 @@ export function RouteTravelConsole({
 
   return (
     <View style={styles.screen}>
-      <View style={[styles.topBar, { paddingTop: insets.top + spacing.sm }]}>
+      <View style={[styles.mapArea, { height: mapHeight }]}>
+        <PlaceMap<RoutePlace>
+          places={stops}
+          onSelect={() => undefined}
+          selectedId={null}
+          focusOnPinChange={false}
+          showMapControls={false}
+          showZoomControls={!finished}
+          controlsBottom={spacing.lg + spacing.xs}
+          bottomInset={0}
+          route={{
+            stops: mapStops,
+            paths: mapPaths,
+            activeId: finished ? null : (to?.id ?? null),
+          }}
+          autoFitKey={`travel:${safeIndex}:${stops.length}:${finished ? 'done' : 'go'}`}
+        />
+      </View>
+
+      <View style={[styles.topBar, { paddingTop: insets.top + spacing.sm }]} pointerEvents="box-none">
         <PressableScale
           accessibilityRole="button"
           accessibilityLabel="이동 종료"
@@ -146,7 +196,7 @@ export function RouteTravelConsole({
         </Text>
       </View>
 
-      <View style={styles.body}>
+      <View style={[styles.console, { paddingBottom: insets.bottom + spacing.md }]}>
         {finished ? (
           <View style={styles.doneBox}>
             <View style={styles.doneIcon}>
@@ -197,7 +247,7 @@ export function RouteTravelConsole({
 
             <ScrollView
               style={styles.stepsScroll}
-              contentContainerStyle={[styles.stepsContent, { paddingBottom: spacing.lg }]}
+              contentContainerStyle={styles.stepsContent}
               showsVerticalScrollIndicator={false}
             >
               {leg && leg.steps.length > 0 ? (
@@ -209,7 +259,7 @@ export function RouteTravelConsole({
                       <View style={[styles.stepIcon, highlighted ? styles.stepIconTransit : null]}>
                         <Ionicons
                           name={stepIcon(step)}
-                          size={17}
+                          size={18}
                           color={highlighted ? colors.accentDark : colors.inkSoft}
                         />
                       </View>
@@ -242,61 +292,61 @@ export function RouteTravelConsole({
             </ScrollView>
           </>
         )}
-      </View>
 
-      <View style={[styles.footer, { paddingBottom: insets.bottom + spacing.md }]}>
-        {finished ? (
-          <PressableScale
-            accessibilityRole="button"
-            accessibilityLabel="이동 종료"
-            onPress={onClose}
-            containerStyle={styles.primarySlot}
-            style={[styles.actionButton, styles.primaryButton]}
-          >
-            <Ionicons name="checkmark-done" size={17} color={colors.onPrimary} />
-            <Text style={styles.primaryText}>이동 종료</Text>
-          </PressableScale>
-        ) : (
-          <>
-            <View style={styles.secondaryRow}>
-              <PressableScale
-                accessibilityRole="button"
-                accessibilityLabel="이전 구간"
-                accessibilityState={{ disabled: safeIndex === 0 }}
-                disabled={safeIndex === 0}
-                onPress={goPrev}
-                containerStyle={styles.secondarySlot}
-                style={[styles.actionButton, styles.secondaryButton, safeIndex === 0 ? styles.off : null]}
-              >
-                <Ionicons name="chevron-back" size={17} color={colors.ink} />
-                <Text style={styles.secondaryText}>이전</Text>
-              </PressableScale>
-              <PressableScale
-                accessibilityRole="button"
-                accessibilityLabel="지도 앱 열기"
-                onPress={() => {
-                  hapticLight('tap');
-                  onOpenMaps(safeIndex);
-                }}
-                containerStyle={styles.secondarySlot}
-                style={[styles.actionButton, styles.secondaryButton]}
-              >
-                <Ionicons name="map-outline" size={17} color={colors.ink} />
-                <Text style={styles.secondaryText}>지도 앱 열기</Text>
-              </PressableScale>
-            </View>
+        <View style={styles.footer}>
+          {finished ? (
             <PressableScale
               accessibilityRole="button"
-              accessibilityLabel={isLast ? '도착 · 이동 완료' : '도착 · 다음 장소'}
-              onPress={goNext}
+              accessibilityLabel="이동 종료"
+              onPress={onClose}
               containerStyle={styles.primarySlot}
               style={[styles.actionButton, styles.primaryButton]}
             >
-              <Text style={styles.primaryText}>{isLast ? '도착 · 완료' : '도착 · 다음 장소'}</Text>
-              <Ionicons name={isLast ? 'checkmark-done' : 'arrow-forward'} size={17} color={colors.onPrimary} />
+              <Ionicons name="checkmark-done" size={18} color={colors.onPrimary} />
+              <Text style={styles.primaryText}>이동 종료</Text>
             </PressableScale>
-          </>
-        )}
+          ) : (
+            <>
+              <View style={styles.secondaryRow}>
+                <PressableScale
+                  accessibilityRole="button"
+                  accessibilityLabel="이전 구간"
+                  accessibilityState={{ disabled: safeIndex === 0 }}
+                  disabled={safeIndex === 0}
+                  onPress={goPrev}
+                  containerStyle={styles.secondarySlot}
+                  style={[styles.actionButton, styles.secondaryButton, safeIndex === 0 ? styles.off : null]}
+                >
+                  <Ionicons name="chevron-back" size={18} color={colors.ink} />
+                  <Text style={styles.secondaryText}>이전</Text>
+                </PressableScale>
+                <PressableScale
+                  accessibilityRole="button"
+                  accessibilityLabel="지도 앱 열기"
+                  onPress={() => {
+                    hapticLight('tap');
+                    onOpenMaps(safeIndex);
+                  }}
+                  containerStyle={styles.secondarySlot}
+                  style={[styles.actionButton, styles.secondaryButton]}
+                >
+                  <Ionicons name="map-outline" size={18} color={colors.ink} />
+                  <Text style={styles.secondaryText}>지도 앱 열기</Text>
+                </PressableScale>
+              </View>
+              <PressableScale
+                accessibilityRole="button"
+                accessibilityLabel={primaryLabel}
+                onPress={goNext}
+                containerStyle={styles.primarySlot}
+                style={[styles.actionButton, styles.primaryButton]}
+              >
+                <Text style={styles.primaryText}>{primaryLabel}</Text>
+                <Ionicons name={isLast ? 'checkmark-done' : 'arrow-forward'} size={18} color={colors.onPrimary} />
+              </PressableScale>
+            </>
+          )}
+        </View>
       </View>
     </View>
   );
@@ -312,12 +362,18 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.bg,
     zIndex: 20,
   },
+  mapArea: { width: '100%', overflow: 'hidden' },
   topBar: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
     paddingHorizontal: spacing.lg,
     paddingBottom: spacing.sm,
+    zIndex: 5,
   },
   exitButton: {
     flexDirection: 'row',
@@ -329,10 +385,20 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.surface,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.line,
+    ...shadow.bar,
   },
   exitText: { ...typography.small, fontSize: 13, fontWeight: '700', color: colors.ink, lineHeight: 17 },
-  topTitleBox: { flex: 1, alignItems: 'center', minWidth: 0 },
-  topTitle: { ...typography.subtitle, fontWeight: '700', color: colors.ink, lineHeight: 20 },
+  topTitleBox: {
+    flex: 1,
+    alignItems: 'center',
+    minWidth: 0,
+    paddingVertical: 5,
+    paddingHorizontal: 12,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface,
+    ...shadow.bar,
+  },
+  topTitle: { ...typography.subtitle, fontWeight: '700', color: colors.ink, lineHeight: 19 },
   topSub: { ...typography.micro, fontWeight: '600', color: colors.inkFaint, fontSize: 11.5, lineHeight: 14 },
   progressPill: {
     height: 32,
@@ -346,17 +412,28 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     paddingHorizontal: 11,
     paddingVertical: 7,
     overflow: 'hidden',
+    ...shadow.bar,
   },
-  body: { flex: 1, paddingHorizontal: spacing.lg, paddingTop: spacing.xs },
-  legCard: {
+  /** 아래쪽 콘솔 카드 — 지도 위로 살짝 겹쳐 올라오는 둥근 흰 면. */
+  console: {
+    flex: 1,
+    marginTop: -spacing.lg,
     backgroundColor: colors.surface,
+    borderTopLeftRadius: radius.xl,
+    borderTopRightRadius: radius.xl,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.lg,
+    ...shadow.floating,
+  },
+  legCard: {
+    backgroundColor: colors.surfaceWarm,
     borderRadius: radius.lg,
     padding: spacing.md,
-    gap: 7,
-    ...shadow.card,
+    paddingVertical: spacing.md + 2,
+    gap: 8,
   },
   legCardHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  legNumbers: { ...typography.micro, fontSize: 12, fontWeight: '700', color: colors.accentDark, lineHeight: 16 },
+  legNumbers: { ...typography.micro, fontSize: 12.5, fontWeight: '700', color: colors.accentDark, lineHeight: 17 },
   barTrack: {
     flex: 1,
     height: 5,
@@ -370,11 +447,11 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     ...typography.subtitle,
     flex: 1,
     minWidth: 0,
-    fontSize: 16.5,
+    fontSize: 17,
     fontWeight: '700',
     letterSpacing: -0.3,
     color: colors.ink,
-    lineHeight: 22,
+    lineHeight: 23,
   },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
   legMeta: { ...typography.small, fontSize: 13, fontWeight: '600', color: colors.inkSoft, lineHeight: 18 },
@@ -410,23 +487,23 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     paddingTop: spacing.lg,
     paddingBottom: spacing.xs,
   },
-  sectionTitle: { ...typography.subtitle, fontSize: 15, fontWeight: '700', color: colors.ink, lineHeight: 20 },
-  sectionCount: { ...typography.micro, fontSize: 11.5, fontWeight: '600', color: colors.inkFaint, lineHeight: 15 },
+  sectionTitle: { ...typography.subtitle, fontSize: 16, fontWeight: '700', color: colors.ink, lineHeight: 21 },
+  sectionCount: { ...typography.micro, fontSize: 12, fontWeight: '600', color: colors.inkFaint, lineHeight: 16 },
   stepsScroll: { flex: 1 },
-  stepsContent: { gap: 2 },
-  stepRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingVertical: 8 },
+  stepsContent: { gap: 2, paddingBottom: spacing.md },
+  stepRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 11, paddingVertical: 9 },
   stepIcon: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.surfaceMuted,
   },
   stepIconTransit: { backgroundColor: colors.accentSoft },
-  stepTexts: { flex: 1, minWidth: 0, gap: 2, paddingTop: 2 },
-  stepGuidance: { ...typography.body, fontSize: 14.5, fontWeight: '600', letterSpacing: -0.2, color: colors.ink, lineHeight: 20 },
-  stepMeta: { ...typography.micro, fontSize: 12, fontWeight: '500', color: colors.inkFaint, lineHeight: 17 },
+  stepTexts: { flex: 1, minWidth: 0, gap: 2, paddingTop: 1 },
+  stepGuidance: { ...typography.body, fontSize: 15, fontWeight: '600', letterSpacing: -0.2, color: colors.ink, lineHeight: 21 },
+  stepMeta: { ...typography.micro, fontSize: 12.5, fontWeight: '500', color: colors.inkFaint, lineHeight: 17 },
   fallbackBox: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -450,13 +527,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   doneTitle: { ...typography.title, fontWeight: '700', color: colors.ink, lineHeight: 28 },
   doneBody: { ...typography.body, fontSize: 14.5, color: colors.inkSoft, textAlign: 'center', lineHeight: 21 },
   footer: {
-    paddingHorizontal: spacing.lg,
     paddingTop: spacing.sm,
     gap: spacing.sm,
-    backgroundColor: colors.surface,
-    borderTopLeftRadius: radius.xl,
-    borderTopRightRadius: radius.xl,
-    ...shadow.floating,
   },
   secondaryRow: { flexDirection: 'row', gap: spacing.sm },
   secondarySlot: { flex: 1 },
@@ -467,15 +539,15 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    minHeight: 50,
+    minHeight: 52,
     borderRadius: radius.pill,
     paddingHorizontal: spacing.sm,
   },
   secondaryButton: {
     backgroundColor: colors.surfaceWarm,
   },
-  secondaryText: { ...typography.body, fontSize: 14.5, fontWeight: '700', letterSpacing: -0.2, color: colors.ink },
+  secondaryText: { ...typography.body, fontSize: 15, fontWeight: '700', letterSpacing: -0.2, color: colors.ink },
   primaryButton: { backgroundColor: colors.primary },
-  primaryText: { ...typography.body, fontSize: 15, fontWeight: '700', letterSpacing: -0.2, color: colors.onPrimary },
+  primaryText: { ...typography.body, fontSize: 15.5, fontWeight: '700', letterSpacing: -0.2, color: colors.onPrimary },
   off: { opacity: 0.42 },
 });

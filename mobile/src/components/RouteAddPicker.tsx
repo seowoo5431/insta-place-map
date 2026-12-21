@@ -1,12 +1,21 @@
-import { useMemo } from 'react';
-import { ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, ScrollView, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
+import type { ApiClient } from '../api/client';
 import type { RoutePlace } from '../utils/routePlanner';
 import { ROUTE_MAX_STOPS } from '../utils/routePlanner';
 import { distanceMeters } from '../utils/nearSort';
 import { primaryPhoto, photoUri } from '../utils/photos';
+import { normalizeSearchText, SEARCH_LABELS } from '../utils/placeSearch';
+import {
+  excludeSavedSearchResults,
+  routeAddDistanceLabel,
+  routePlaceFromSearchItem,
+  routePlaceMatchesQuery,
+} from '../utils/routeStops';
+import { useKeyboardHeight } from '../hooks/useKeyboardHeight';
 import { AppImage } from './AppImage';
 import { AppText as Text } from './AppText';
 import { categoryIcon } from './PlaceCard';
@@ -22,6 +31,8 @@ export interface RouteAddCandidate {
 }
 
 export interface RouteAddPickerProps {
+  /** 검색 API(`/api/places/search`) — 저장하지 않은 가게도 동선에 담는다. */
+  api: Pick<ApiClient, 'searchPlaces'>;
   /** 위 목록의 이름(예: `이 폴더`·`지금 목록`). */
   title: string;
   primary: RouteAddCandidate[];
@@ -32,47 +43,138 @@ export interface RouteAddPickerProps {
   lastStop: RoutePlace | null;
   /** 동선에 담긴 수(머리말 `3/6`). */
   count: number;
+  /** 지금 동선에 담긴 경유지 id — 검색 결과에 `+` 대신 체크를 그린다. */
+  addedIds: readonly string[];
   notice: string | null;
   baseUrl: string;
   onAdd: (place: RoutePlace) => void;
   onClose: () => void;
+  /** 화면 아래에서 시트 윗선까지의 거리(px). 키보드가 올라오면 그만큼 더 커진다. */
+  onSheetInsetChange?: (inset: number) => void;
 }
 
+/** 검색어를 넣은 뒤 결과를 부르기까지 잠깐 기다린다(글자마다 호출하지 않게). */
+const SEARCH_DEBOUNCE_MS = 320;
+
 /**
- * 동선에 가게 끼워 넣기(2026-12-15).
+ * 동선에 가게 끼워 넣기(2026-12-15, 2026-12-21 검색·지도 탭 추가).
  *
- * 지금 보고 있던 목록(폴더·지도)의 남은 장소를 **바로** 보여 주고, 누르면 그 자리에서
- * 동선에 끼어든다(이동이 가장 짧아지는 자리, 외부 요청 없음). 저장한 다른 곳은 뒤에서
- * 한 번만 더 불러와 아래에 붙인다.
+ * - 지금 보고 있던 목록(폴더·지도)의 남은 장소를 **바로** 보여 주고, 누르면 그 자리에서
+ *   동선에 끼어든다(이동이 가장 짧아지는 자리, 외부 요청 없음).
+ * - 위 검색창에 입력하면 내 저장 장소를 바로 거르고, `/api/places/search`로 저장하지
+ *   않은 가게도 찾아 `+` 한 번으로 동선에 담는다(저장소에는 넣지 않는 임시 경유지).
+ * - 시트 바깥은 막지 않는다(`pointerEvents="box-none"`). 위쪽에 남는 지도를 눌러
+ *   위치를 고르면 화면(`RouteScreen`)이 '여기를 동선에 추가' 배너를 띄운다.
  */
 export function RouteAddPicker({
+  api,
   title,
   primary,
   others,
   loading,
   lastStop,
   count,
+  addedIds,
   notice,
   baseUrl,
   onAdd,
   onClose,
+  onSheetInsetChange,
 }: RouteAddPickerProps) {
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
+  const keyboardHeight = useKeyboardHeight();
+
+  const [query, setQuery] = useState('');
+  const [results, setResults] = useState<RoutePlace[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [measuredHeight, setMeasuredHeight] = useState(0);
+
+  const trimmedQuery = normalizeSearchText(query);
+
+  // 시트 윗선이 화면 어디인지 부모(지도 확대/축소 버튼)에 알려 준다.
+  useEffect(() => {
+    if (measuredHeight > 0) onSheetInsetChange?.(keyboardHeight + measuredHeight);
+  }, [keyboardHeight, measuredHeight, onSheetInsetChange]);
+
+  // 입력이 멈추면 장소 검색 API 를 부른다. 검색어가 바뀌면 이전 요청은 취소한다.
+  useEffect(() => {
+    if (!trimmedQuery) {
+      setResults([]);
+      setSearching(false);
+      setSearchError(null);
+      return undefined;
+    }
+    const controller = new AbortController();
+    setSearching(true);
+    setSearchError(null);
+    const timer = setTimeout(() => {
+      void api
+        .searchPlaces(trimmedQuery, 6, {
+          signal: controller.signal,
+          origin: lastStop ? { lat: lastStop.lat, lng: lastStop.lng } : null,
+        })
+        .then((response) => {
+          if (controller.signal.aborted) return;
+          const mapped: RoutePlace[] = [];
+          for (const item of response.items ?? []) {
+            const place = routePlaceFromSearchItem(item);
+            if (place) mapped.push(place);
+          }
+          setResults(mapped);
+          setSearching(false);
+        })
+        .catch(() => {
+          if (controller.signal.aborted) return;
+          setResults([]);
+          setSearching(false);
+          setSearchError('검색하지 못했어요. 잠시 뒤 다시 시도해 주세요.');
+        });
+    }, SEARCH_DEBOUNCE_MS);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [api, lastStop, trimmedQuery]);
+
+  const savedPool = useMemo(() => {
+    const seen = new Set<string>();
+    const out: RouteAddCandidate[] = [];
+    for (const candidate of [...primary, ...others]) {
+      if (seen.has(candidate.place.id)) continue;
+      seen.add(candidate.place.id);
+      out.push(candidate);
+    }
+    return out;
+  }, [others, primary]);
+
+  const savedMatches = useMemo(
+    () => (trimmedQuery ? savedPool.filter((candidate) => routePlaceMatchesQuery(candidate.place, trimmedQuery)) : []),
+    [savedPool, trimmedQuery],
+  );
+
+  const addedSet = useMemo(() => new Set(addedIds), [addedIds]);
+  const searchResults = useMemo(
+    () => excludeSavedSearchResults(results, savedPool.map((candidate) => candidate.place)),
+    [results, savedPool],
+  );
 
   const distanceOf = (place: RoutePlace): string | null => {
     if (!lastStop) return null;
     const meters = Math.round(distanceMeters(lastStop, place));
-    if (meters < 1000) return `+${meters}m`;
-    return `+${(meters / 1000).toFixed(1)}km`;
+    const label = routeAddDistanceLabel(meters);
+    return label || null;
   };
 
-  const row = (candidate: RouteAddCandidate) => {
+  const row = (candidate: RouteAddCandidate, showAddress = false) => {
     const { place, added } = candidate;
     const photo = primaryPhoto(place.photos);
     const distance = distanceOf(place);
+    const where = showAddress ? (place.address || place.region) : place.region;
+    const meta = [[place.category, where].filter(Boolean).join(' · '), distance].filter(Boolean).join('  ·  ');
     return (
       <PressableScale
         key={place.id}
@@ -92,9 +194,7 @@ export function RouteAddPicker({
         </View>
         <View style={styles.rowText}>
           <Text style={styles.rowName} numberOfLines={1}>{place.name}</Text>
-          <Text style={styles.rowMeta} numberOfLines={1}>
-            {[[place.category, place.region].filter(Boolean).join(' · '), distance].filter(Boolean).join('  ·  ')}
-          </Text>
+          <Text style={styles.rowMeta} numberOfLines={1}>{meta}</Text>
         </View>
         <View style={[styles.addIcon, added ? styles.addIconOn : null]}>
           <Ionicons name={added ? 'checkmark' : 'add'} size={17} color={added ? colors.accentDark : colors.onPrimary} />
@@ -103,29 +203,105 @@ export function RouteAddPicker({
     );
   };
 
+  const maxSheet = Math.min(
+    520,
+    Math.round(height * 0.66),
+    Math.max(240, height - keyboardHeight - insets.top - 64),
+  );
+
   return (
-    <View style={StyleSheet.absoluteFill}>
-      <PressableScale scaleTo={1} haptic={false} accessibilityRole="button" accessibilityLabel="가게 추가 닫기"
-        onPress={onClose} containerStyle={styles.scrim} />
-      <View accessibilityViewIsModal style={[styles.sheet, { maxHeight: Math.min(520, height * 0.66), paddingBottom: insets.bottom + spacing.md }]}>
+    <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
+      <View
+        accessibilityViewIsModal
+        style={[
+          styles.sheet,
+          {
+            bottom: keyboardHeight,
+            maxHeight: maxSheet,
+            paddingBottom: keyboardHeight > 0 ? spacing.md : insets.bottom + spacing.md,
+          },
+        ]}
+        onLayout={(event) => {
+          const next = Math.round(event.nativeEvent.layout.height);
+          setMeasuredHeight((current) => (Math.abs(current - next) < 1 ? current : next));
+        }}
+      >
         <View style={styles.head}>
           <Text accessibilityRole="header" style={styles.title}>가게 추가</Text>
           <Text kind="tight" style={styles.count}>{count}/{ROUTE_MAX_STOPS}</Text>
           <View style={styles.spacer} />
-          <PressableScale accessibilityRole="button" accessibilityLabel="닫기" onPress={onClose} hitSlop={6} style={styles.close}>
+          <PressableScale accessibilityRole="button" accessibilityLabel="가게 추가 닫기" onPress={onClose} hitSlop={6} style={styles.close}>
             <Ionicons name="close" size={18} color={colors.inkSoft} />
           </PressableScale>
         </View>
+
+        <View style={[styles.searchBox, searching ? styles.searchBoxBusy : null]}>
+          <Ionicons name="search" size={17} color={colors.inkFaint} />
+          <TextInput
+            value={query}
+            onChangeText={(value) => {
+              setQuery(value);
+              if (searchError) setSearchError(null);
+            }}
+            placeholder="가게 이름이나 주소로 찾기"
+            placeholderTextColor={colors.inkFaint}
+            style={styles.searchInput}
+            autoCorrect={false}
+            autoCapitalize="none"
+            returnKeyType="search"
+            accessibilityLabel="가게 검색"
+          />
+          {query ? (
+            <PressableScale
+              accessibilityRole="button"
+              accessibilityLabel="검색어 지우기"
+              hitSlop={8}
+              haptic={false}
+              onPress={() => setQuery('')}
+              style={styles.searchClear}
+            >
+              <Ionicons name="close-circle" size={17} color={colors.inkFaint} />
+            </PressableScale>
+          ) : null}
+        </View>
+        <Text style={styles.searchHint}>지도를 눌러서 고른 곳도 추가할 수 있어요</Text>
+
         {notice ? <Text accessibilityLiveRegion="polite" style={styles.notice}>{notice}</Text> : null}
 
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.list}>
-          <Text style={styles.section}>{title}</Text>
-          {primary.length ? primary.map(row) : (
-            <Text style={styles.empty}>{loading ? '목록을 준비하고 있어요…' : '담을 수 있는 다른 장소가 없어요.'}</Text>
-          )}
-          <Text style={styles.section}>저장한 다른 곳</Text>
-          {others.length ? others.map(row) : (
-            <Text style={styles.empty}>{loading ? '불러오는 중…' : '다른 곳이 없어요.'}</Text>
+          {trimmedQuery ? (
+            <>
+              <Text style={styles.section}>내 저장 장소</Text>
+              {savedMatches.length ? savedMatches.map((candidate) => row(candidate)) : (
+                <Text style={styles.empty}>저장한 곳 중에는 없어요.</Text>
+              )}
+              <View style={styles.sectionRow}>
+                <Text style={styles.section}>검색 결과</Text>
+                {searching ? <ActivityIndicator size="small" color={colors.inkFaint} /> : null}
+              </View>
+              {searchResults.length ? searchResults.map((place) => row({ place, added: addedSet.has(place.id) }, true)) : (
+                <Text style={styles.empty}>
+                  {searching
+                    ? '찾는 중…'
+                    : searchError
+                      ? searchError
+                      : results.length > 0 && savedMatches.length > 0
+                        ? '검색 결과는 모두 내 저장 장소에 있어요.'
+                        : SEARCH_LABELS.none}
+                </Text>
+              )}
+            </>
+          ) : (
+            <>
+              <Text style={styles.section}>{title}</Text>
+              {primary.length ? primary.map((candidate) => row(candidate)) : (
+                <Text style={styles.empty}>{loading ? '목록을 준비하고 있어요…' : '담을 수 있는 다른 장소가 없어요.'}</Text>
+              )}
+              <Text style={styles.section}>저장한 다른 곳</Text>
+              {others.length ? others.map((candidate) => row(candidate)) : (
+                <Text style={styles.empty}>{loading ? '불러오는 중…' : '다른 곳이 없어요.'}</Text>
+              )}
+            </>
           )}
         </ScrollView>
       </View>
@@ -134,7 +310,6 @@ export function RouteAddPicker({
 }
 
 const makeStyles = (colors: ThemeColors) => StyleSheet.create({
-  scrim: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: colors.overlay },
   sheet: {
     position: 'absolute',
     left: 0,
@@ -169,8 +344,30 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.line,
   },
-  notice: { ...typography.small, color: colors.accentDark, paddingBottom: spacing.xs },
+  searchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    height: 44,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surfaceMuted,
+    paddingHorizontal: 14,
+  },
+  searchBoxBusy: { opacity: 0.85 },
+  searchInput: {
+    flex: 1,
+    minWidth: 0,
+    ...typography.body,
+    fontSize: 15,
+    fontWeight: '600',
+    color: colors.ink,
+    paddingVertical: 0,
+  },
+  searchClear: { width: 26, height: 26, alignItems: 'center', justifyContent: 'center' },
+  searchHint: { ...typography.micro, fontSize: 11.5, fontWeight: '500', color: colors.inkFaint, paddingTop: 6, paddingLeft: 6 },
+  notice: { ...typography.small, color: colors.accentDark, paddingTop: spacing.xs },
   list: { paddingBottom: spacing.md, gap: 2, flexShrink: 1 },
+  sectionRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   section: { ...typography.micro, fontWeight: '700', color: colors.inkFaint, paddingTop: spacing.sm, paddingBottom: 2 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52 },
   thumb: {

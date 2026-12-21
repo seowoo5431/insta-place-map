@@ -8,6 +8,7 @@ import { venuePhotoUri } from '../utils/venuePhotoGallery';
 import type { RouteLeg, RoutePlace, RouteTravelMode } from '../utils/routePlanner';
 import { routeLegLabel } from '../utils/routePlanner';
 import { routeDirectionLegLabel, type ResolvedDirectionLeg } from '../utils/routeDirections';
+import { isTemporaryRouteStop } from '../utils/routeStops';
 import { primaryPhoto, photoUri } from '../utils/photos';
 import { AppImage } from './AppImage';
 import { AppText as Text } from './AppText';
@@ -115,7 +116,7 @@ export function RouteTimeline({
                 style={styles.body}
               >
                 <RouteThumb stop={stop} photo={photo ? photoUri(baseUrl, photo, { width: 120 }) : null}
-                  baseUrl={baseUrl} api={api} />
+                  baseUrl={baseUrl} api={isTemporaryRouteStop(stop.id) ? null : api} />
                 <View style={styles.texts}>
                   <Text style={styles.name} numberOfLines={1}>{stop.name}</Text>
                   <View style={styles.metaRow}>
@@ -160,6 +161,8 @@ function RouteThumb({ stop, photo, baseUrl, api }: {
 }) {
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
+  // 검색·지도 탭으로 담은 임시 경유지는 저장된 장소가 아니다 — 호출 쪽에서 api 를 null 로 넘겨
+  // 가게 사진 조회를 건너뛴다.
   const venue = useVenuePhotos(api ?? null, photo ? null : stop.id);
   const venueUri = photo ? null : venuePhotoUri(venue.urls[0], baseUrl, THUMB);
   const uri = photo ?? venueUri;
