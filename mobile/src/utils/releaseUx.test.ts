@@ -42,7 +42,7 @@ test('공유 코멘트에 신고·작성자 숨기기 메뉴가 붙는다', () =
 
 test('게스트 설정에 로그인 이어가기 메뉴가 있고 App 이 그 화면을 연다', () => {
   const account = read('screens/AccountScreen.tsx');
-  assert.match(account, /로그인하고 내 장소 이어가기/);
+  assert.match(account, /로그인하고 장소 이어가기/);
   assert.match(account, /onLinkAccount/);
   const app = readFileSync(path.join(MOBILE, 'App.tsx'), 'utf8');
   assert.match(app, /linkWithApple/);

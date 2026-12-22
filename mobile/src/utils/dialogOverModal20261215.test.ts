@@ -86,7 +86,7 @@ test('신고 경로: 설정 모달 안에서 확인 카드가 뜨고, 루트 카
   assert.match(account, /\{rendered \? <AppDialogLayer \/> : null\}\s*<\/Modal>/);
   // 로그아웃·계정 삭제는 앱 안 카드로 묻는다(네이티브 Alert 아님).
   assert.match(account, /confirmAction\(\{\s*title: '로그아웃할까요\?'/);
-  assert.match(account, /confirmAction\(\{\s*title: '계정 및 모든 데이터 삭제'/);
+  assert.match(account, /confirmAction\(\{\s*title: '계정 삭제'/);
 
   // 루트 카드 호스트는 '맨 위 호스트일 때만' Modal 을 띄운다(형제 Modal 겹침 금지).
   const dialog = read('components/AppDialog.tsx');

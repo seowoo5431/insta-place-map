@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Image, type ImageContentFit } from 'expo-image';
 
@@ -41,7 +41,7 @@ export function isPrivatePhotoUri(uri: string): boolean {
   return uri.includes('/api/photos/');
 }
 
-export function AppImage({
+export const AppImage = memo(function AppImage({
   uri,
   style,
   accessibilityLabel,
@@ -87,7 +87,7 @@ export function AppImage({
       />
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   placeholder: { overflow: 'hidden' },

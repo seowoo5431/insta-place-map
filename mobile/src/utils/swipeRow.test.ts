@@ -93,13 +93,16 @@ test('홈 펼친 목록: 한 행만 열리고, 다른 행 탭·스크롤·접기
   assert.match(home, /extraData=\{swipeOpenId\}/);
   assert.match(home, /onScrollBeginDrag=\{\(\) => \{ if \(swipeOpenId\) setSwipeOpenId\(null\); \}\}/);
   assert.match(home, /open=\{swipeOpenId === place\.id\}/);
-  assert.match(home, /onOpenChange=\{\(next\) => setSwipeOpenId\(next \? place\.id : \(current\) => \(current === place\.id \? null : current\)\)\}/);
+  // 2026-12-23 성능: 행마다 새 콜백을 만들지 않고 고정 핸들러를 SavedMapRow 에 넘긴다.
+  assert.match(home, /const handleSwipeOpenChange = useCallback\(\(placeId: string, next: boolean\) => \{\n\s*setSwipeOpenId\(next \? placeId : \(current\) => \(current === placeId \? null : current\)\);/);
+  assert.match(home, /onOpenChange=\{handleSwipeOpenChange\}/);
   // 열린 행이나 다른 행을 탭하면 상세 대신 먼저 닫는다.
   assert.match(home, /if \(swipeOpenId\) \{ setSwipeOpenId\(null\); return; \}\n\s*openSavedPreview\(place\);/);
   // 목록이 접히면 열린 행을 닫는다.
   assert.match(home, /if \(!expanded\) setSwipeOpenId\(null\);/);
   // 스와이프 폴더: 기존 BulkFolderSheet 를 한 곳 분량으로 연다.
-  assert.match(home, /onFolder=\{\(\) => \{ setSwipeOpenId\(null\); setRowFolderPlace\(place\); \}\}/);
+  assert.match(home, /const handleRowFolder = useCallback\(\(place: Place\) => \{\n\s*setSwipeOpenId\(null\);\n\s*setRowFolderPlace\(place\);\n\s*\}, \[\]\);/);
+  assert.match(home, /onFolder=\{handleRowFolder\}/);
   assert.match(home, /visible=\{Boolean\(rowFolderPlace\)\}/);
   assert.match(home, /placeIds=\{rowFolderPlace \? \[rowFolderPlace\.id\] : \[\]\}/);
 });
@@ -110,7 +113,7 @@ test('스와이프 삭제: 한 번 확인한 뒤 기존 삭제 흐름(5초 되�
   assert.match(home, /const deleteSwipePlace = useCallback\(\(place: Place\) => \{/);
   assert.match(home, /confirmAction\(\{\n\s*title: `\$\{place\.name\} 장소를 지울까요\?`/);
   assert.match(home, /if \(onRequestDelete\) \{\n\s*onRequestDelete\(place\);\n\s*return;\n\s*\}/);
-  assert.match(home, /onDelete=\{\(\) => deleteSwipePlace\(place\)\}/);
+  assert.match(home, /onDelete=\{deleteSwipePlace\}/);
   // App 이 기존 5초 되돌리기 삭제(handleDeleteRequest)를 그대로 넘긴다.
   assert.match(app, /onRequestDelete=\{handleDeleteRequest\}/);
 });

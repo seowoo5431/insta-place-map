@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Keyboard, ScrollView, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, FlatList, Keyboard, Platform, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -182,46 +182,79 @@ export function RouteAddPicker({
     [results, savedPool],
   );
 
-  const distanceOf = (place: RoutePlace): string | null => {
-    if (!lastStop) return null;
-    const meters = Math.round(distanceMeters(lastStop, place));
-    const label = routeAddDistanceLabel(meters);
-    return label || null;
-  };
+  /**
+   * 2026-12-23 성능: 목록을 FlatList 로 그린다.
+   *
+   * 예전에는 ScrollView 안에서 `others.map(...)` 로 저장한 곳 전부(수천 곳일 수 있다)를 한꺼번에
+   * 만들었다. 이제 머리글·결과·빈 안내를 한 줄짜리 행으로 펀 뒤, 화면에 보이는 줄만 만든다.
+   */
+  const rows = useMemo<PickerRow[]>(() => {
+    const out: PickerRow[] = [];
+    if (trimmedQuery) {
+      out.push({ key: 'section:saved', kind: 'section', label: '내 저장 장소' });
+      if (savedMatches.length) {
+        for (const candidate of savedMatches) {
+          out.push({ key: `saved:${candidate.place.id}`, kind: 'candidate', candidate, showAddress: false });
+        }
+      } else {
+        out.push({ key: 'empty:saved', kind: 'empty', text: '저장한 곳 없음' });
+      }
+      out.push({ key: 'section:search', kind: 'section', label: '검색 결과', busy: searching });
+      if (searchResults.length) {
+        for (const place of searchResults) {
+          out.push({
+            key: `search:${place.id}`, kind: 'candidate',
+            candidate: { place, added: addedSet.has(place.id) }, showAddress: true,
+          });
+        }
+      } else {
+        out.push({
+          key: 'empty:search', kind: 'empty',
+          text: searching
+            ? '찾는 중…'
+            : searchError
+              ? searchError
+              : results.length > 0 && savedMatches.length > 0
+                ? '모두 저장한 곳에 있어요'
+                : SEARCH_LABELS.none,
+        });
+      }
+    } else {
+      out.push({ key: 'section:primary', kind: 'section', label: title });
+      if (primary.length) {
+        for (const candidate of primary) {
+          out.push({ key: `primary:${candidate.place.id}`, kind: 'candidate', candidate, showAddress: false });
+        }
+      } else {
+        out.push({ key: 'empty:primary', kind: 'empty', text: loading ? '불러오는 중…' : '다른 장소가 없어요' });
+      }
+      out.push({ key: 'section:others', kind: 'section', label: '저장한 다른 곳' });
+      if (others.length) {
+        for (const candidate of others) {
+          out.push({ key: `others:${candidate.place.id}`, kind: 'candidate', candidate, showAddress: false });
+        }
+      } else {
+        out.push({ key: 'empty:others', kind: 'empty', text: loading ? '불러오는 중…' : '다른 곳이 없어요' });
+      }
+    }
+    return out;
+  }, [addedSet, loading, others, primary, results.length, savedMatches, searchError, searchResults, searching, title, trimmedQuery]);
 
-  const row = (candidate: RouteAddCandidate, showAddress = false) => {
-    const { place, added } = candidate;
-    const photo = primaryPhoto(place.photos);
-    const distance = distanceOf(place);
-    const where = showAddress ? (place.address || place.region) : place.region;
-    const meta = [[place.category, where].filter(Boolean).join(' · '), distance].filter(Boolean).join('  ·  ');
+  const renderRow = useCallback(({ item }: { item: PickerRow }) => {
+    if (item.kind === 'section') {
+      return (
+        <View style={styles.sectionRow}>
+          <Text style={styles.section}>{item.label}</Text>
+          {item.busy ? <ActivityIndicator size="small" color={colors.inkFaint} /> : null}
+        </View>
+      );
+    }
+    if (item.kind === 'empty') return <Text style={styles.empty}>{item.text}</Text>;
     return (
-      <PressableScale
-        key={place.id}
-        accessibilityRole="button"
-        accessibilityLabel={added ? `${place.name}, 이미 동선에 있음` : `${place.name} 동선에 담기`}
-        accessibilityState={{ selected: added }}
-        disabled={added}
-        onPress={() => onAdd(place)}
-        style={styles.row}
-      >
-        <View style={styles.thumb}>
-          {photo ? (
-            <AppImage uri={photoUri(baseUrl, photo, { width: 96 })} tintSeed={place.id} style={styles.thumbImage} />
-          ) : (
-            <Ionicons name={categoryIcon(place.category)} size={16} color={colors.inkFaint} />
-          )}
-        </View>
-        <View style={styles.rowText}>
-          <Text style={styles.rowName} numberOfLines={1}>{place.name}</Text>
-          <Text style={styles.rowMeta} numberOfLines={1}>{meta}</Text>
-        </View>
-        <View style={[styles.addIcon, added ? styles.addIconOn : null]}>
-          <Ionicons name={added ? 'checkmark' : 'add'} size={16} color={added ? colors.accentDark : colors.onPrimary} />
-        </View>
-      </PressableScale>
+      <RouteAddRow candidate={item.candidate} showAddress={item.showAddress} baseUrl={baseUrl}
+        lastStop={lastStop} onAdd={onAdd} />
     );
-  };
+  }, [baseUrl, colors.inkFaint, lastStop, onAdd, styles]);
 
   const maxSheet = Math.min(
     520,
@@ -311,52 +344,74 @@ export function RouteAddPicker({
         {/* 2026-12-21 서우 님 "스크롤이 밑으로 안내려가": 시트는 maxHeight 만 있고 ScrollView 에
             flexShrink 가 없어, 목록이 내용 높이만큼 늘어난 채 시트 밖으로 잘려 스크롤이 생기지 않았다.
             flexShrink:1 로 시트 높이 안에 가두어야 나머지 항목이 스크롤된다. */}
-        <ScrollView
+        <FlatList
           style={styles.scroll}
           keyboardShouldPersistTaps="handled"
           nestedScrollEnabled
           showsVerticalScrollIndicator
           contentContainerStyle={styles.list}
-        >
-          {trimmedQuery ? (
-            <>
-              <Text style={styles.section}>내 저장 장소</Text>
-              {savedMatches.length ? savedMatches.map((candidate) => row(candidate)) : (
-                <Text style={styles.empty}>저장한 곳 없음</Text>
-              )}
-              <View style={styles.sectionRow}>
-                <Text style={styles.section}>검색 결과</Text>
-                {searching ? <ActivityIndicator size="small" color={colors.inkFaint} /> : null}
-              </View>
-              {searchResults.length ? searchResults.map((place) => row({ place, added: addedSet.has(place.id) }, true)) : (
-                <Text style={styles.empty}>
-                  {searching
-                    ? '찾는 중…'
-                    : searchError
-                      ? searchError
-                      : results.length > 0 && savedMatches.length > 0
-                        ? '모두 저장한 곳에 있어요'
-                        : SEARCH_LABELS.none}
-                </Text>
-              )}
-            </>
-          ) : (
-            <>
-              <Text style={styles.section}>{title}</Text>
-              {primary.length ? primary.map((candidate) => row(candidate)) : (
-                <Text style={styles.empty}>{loading ? '불러오는 중…' : '다른 장소가 없어요'}</Text>
-              )}
-              <Text style={styles.section}>저장한 다른 곳</Text>
-              {others.length ? others.map((candidate) => row(candidate)) : (
-                <Text style={styles.empty}>{loading ? '불러오는 중…' : '다른 곳이 없어요'}</Text>
-              )}
-            </>
-          )}
-        </ScrollView>
+          data={rows}
+          keyExtractor={pickerRowKey}
+          renderItem={renderRow}
+          initialNumToRender={12}
+          maxToRenderPerBatch={12}
+          windowSize={7}
+          removeClippedSubviews={Platform.OS === 'android'}
+        />
       </View>
     </View>
   );
 }
+
+type PickerRow =
+  | { key: string; kind: 'section'; label: string; busy?: boolean }
+  | { key: string; kind: 'empty'; text: string }
+  | { key: string; kind: 'candidate'; candidate: RouteAddCandidate; showAddress: boolean };
+
+const pickerRowKey = (row: PickerRow) => row.key;
+
+/** 후보 한 줄(2026-12-23 성능 — memo). 목록이 다시 펀쳐져도 같은 후보·핸들러면 다시 그리지 않는다. */
+const RouteAddRow = memo(function RouteAddRow({ candidate, showAddress, baseUrl, lastStop, onAdd }: {
+  candidate: RouteAddCandidate;
+  showAddress: boolean;
+  baseUrl: string;
+  lastStop: RoutePlace | null;
+  onAdd: (place: RoutePlace) => void;
+}) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
+  const { place, added } = candidate;
+  const photo = primaryPhoto(place.photos);
+  const distance = lastStop ? (routeAddDistanceLabel(Math.round(distanceMeters(lastStop, place))) || null) : null;
+  const where = showAddress ? (place.address || place.region) : place.region;
+  const meta = [[place.category, where].filter(Boolean).join(' · '), distance].filter(Boolean).join('  ·  ');
+  const handlePress = useCallback(() => onAdd(place), [onAdd, place]);
+  return (
+    <PressableScale
+      accessibilityRole="button"
+      accessibilityLabel={added ? `${place.name}, 이미 동선에 있음` : `${place.name} 동선에 담기`}
+      accessibilityState={{ selected: added }}
+      disabled={added}
+      onPress={handlePress}
+      style={styles.row}
+    >
+      <View style={styles.thumb}>
+        {photo ? (
+          <AppImage uri={photoUri(baseUrl, photo, { width: 96 })} tintSeed={place.id} style={styles.thumbImage} />
+        ) : (
+          <Ionicons name={categoryIcon(place.category)} size={16} color={colors.inkFaint} />
+        )}
+      </View>
+      <View style={styles.rowText}>
+        <Text style={styles.rowName} numberOfLines={1}>{place.name}</Text>
+        <Text style={styles.rowMeta} numberOfLines={1}>{meta}</Text>
+      </View>
+      <View style={[styles.addIcon, added ? styles.addIconOn : null]}>
+        <Ionicons name={added ? 'checkmark' : 'add'} size={16} color={added ? colors.accentDark : colors.onPrimary} />
+      </View>
+    </PressableScale>
+  );
+});
 
 const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   sheet: {

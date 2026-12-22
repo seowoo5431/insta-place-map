@@ -232,6 +232,10 @@ function HomeScreenView({
   const [locationNote, setLocationNote] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const searchText = query.trim();
+  // 2026-12-23 성능: 검색어를 칠 때마다 바뀌는 searchText 를 오래 사는 콜백(openSavedPreview 등)이
+  // 의존성으로 잡으면 그 콜백이 매 타건 새로 만들어져 지도·목록 메모가 모두 풀린다. ref 로 읽는다.
+  const searchTextRef = useRef(searchText);
+  searchTextRef.current = searchText;
   const [mapSearching, setMapSearching] = useState(false);
   const [publicSearch, setPublicSearch] = useState<{ query: string; items: PlaceSearchItem[]; message: string | null; error: boolean } | null>(null);
   const [searchRetry, setSearchRetry] = useState(0);
@@ -610,7 +614,9 @@ function HomeScreenView({
     return true;
   }, [hasPreview, previewPoint, requestPreviewClose]);
 
-  const openSymbol = (event: MapSymbolTap) => {
+  // 지도 마커(PinMarker)는 memo 다. 이 콜백들이 매 렌더 새로 만들어지면 마커의 onSelect 가 바뀌어
+  // 핀 수만큼 다시 그린다. ref·setState 만 보게 해 useCallback 으로 고정한다(2026-12-23 성능).
+  const openSymbol = useCallback((event: MapSymbolTap) => {
     clearCloseFallback();
     const caption = event.caption.trim().slice(0, 80);
     if (!caption || !Number.isFinite(event.latitude) || !Number.isFinite(event.longitude)) return;
@@ -628,10 +634,10 @@ function HomeScreenView({
     // 2026-12-13: 같은 이름표를 다시 눌렀으면 방금 받은 이름·사진을 캐시에서 **바로** 쓴다.
     const cached = readSymbolResult(tap);
     setSymbol(cached ? { tap, result: cached } : { tap });
-  };
+  }, [clearCloseFallback]);
 
-  const openSearchItem = (item: PlaceSearchItem) => {
-    if (searchText) rememberQuery(searchText);
+  const openSearchItem = useCallback((item: PlaceSearchItem) => {
+    if (searchTextRef.current) rememberQuery(searchTextRef.current);
     const payload = searchItemToPayload(item);
     if (!payload || !Number.isFinite(item.lat) || !Number.isFinite(item.lng) || item.lat == null || item.lng == null) return;
     const tap = { caption: payload.name, latitude: item.lat, longitude: item.lng };
@@ -647,7 +653,7 @@ function HomeScreenView({
         provider_category: item.category ?? null, lat: item.lat, lng: item.lng, phone: item.phone ?? null,
         source_url: payload.source_url ?? null, menus: [], menu_source: null },
     } });
-  };
+  }, [rememberQuery]);
 
   useEffect(() => {
     if (!symbolTap || symbol?.payload || symbol?.result) return;
@@ -958,7 +964,7 @@ function HomeScreenView({
 
   const focusedOutsideList = preview && !deletedPlaceIds.has(preview.id) && focusedPreviewId.current === preview.id && !places.some((place) => place.id === preview.id) ? preview : null;
   const pinned = useMemo(() => (focusedOutsideList ? [...places, focusedOutsideList] : places).filter((place) => place.has_coords), [focusedOutsideList, places]);
-  const unpinned = places.filter((place) => !place.has_coords);
+  const unpinned = useMemo(() => places.filter((place) => !place.has_coords), [places]);
   /**
    * 5차 C(3): 지도에서 좌표 없는 장소는 목록을 펼쳐 맨 아래 문장을 읽어야만 알 수 있었다.
    * `좌표 없는 곳 N` 알약을 누르면 그 장소만 목록에 보여 준다(알약은 N>0 일 때만 뜬다).
@@ -1158,7 +1164,7 @@ function HomeScreenView({
     [],
   );
 
-  const chooseMapFolder = (id: string | null) => {
+  const chooseMapFolder = useCallback((id: string | null) => {
     setMapFoldersOpen(false);
     setMapSearching(false);
     Keyboard.dismiss();
@@ -1169,21 +1175,24 @@ function HomeScreenView({
     setTag(null);
     setFolderId(id);
     changeSheet('peek');
-  };
+  }, [changeSheet, closePreview]);
 
-  const exitMapSearch = () => {
+  const exitMapSearch = useCallback(() => {
     Keyboard.dismiss();
     closePreview();
     setMapSearching(false);
     setQuery('');
     changeSheet('peek');
-  };
+  }, [changeSheet, closePreview]);
 
-  const openSavedPreview = (place: Place, fromSearch = false, fromMap = false) => {
+  // 2026-12-23 성능: useCallback 으로 고정한다. 검색어(searchText)는 ref 로 읽어 타이핑 중에는
+  // 이 함수가 바뀌지 않는다 — 지도 onSelect·목록 행 열기가 이 함수에 묶여 있어, 매 타건 바뀌면
+  // PlaceMap 과 행 메모가 전부 풀렸다.
+  const openSavedPreview = useCallback((place: Place, fromSearch = false, fromMap = false) => {
     clearCloseFallback();
     Keyboard.dismiss();
     // 검색 결과에서 고른 경우에만 그 검색어를 최근 검색에 남긴다(#5).
-    if (fromSearch && searchText) rememberQuery(searchText);
+    if (fromSearch && searchTextRef.current) rememberQuery(searchTextRef.current);
     if (!fromSearch) { setMapSearching(false); setQuery(''); }
     // 지도에서 핀을 눌렀다면 목록 시트를 기본 접힘으로 내린다. 작은 카드가 지도와 같이 보이고,
     // 카드를 닫았을 때도 목록이 다시 덮지 않는다(검색 결과에서 고른 경우는 결과를 지킨다).
@@ -1196,7 +1205,93 @@ function HomeScreenView({
     setPreviewExpanded(false);
     setPreviewClosing(false);
     setPreview(place);
-  };
+  }, [changeSheet, clearCloseFallback, closeSymbol, onSelectPlace, rememberQuery, rememberViewed, savedPreview?.id]);
+
+  /**
+   * 지도(PlaceMap)·목록 행에 넘기는 콜백은 모두 여기서 고정한다(2026-12-23 성능).
+   *
+   * PlaceMap 은 memo 이고 핀(PinMarker)·클러스터·행(SavedMapRow)도 memo 다. 부모가 그릴 때마다
+   * 콜백이 새로 만들어지면 memo 가 모두 풀려, 검색어를 한 글자 칠 때마다 핀·카드 수만큼
+   * 다시 draw 됐다. 이 핸들러들은 ref·setState 만 보거나, 자주 안 바뀌는 값만 의존한다.
+   */
+  const handleMapSelect = useCallback((place: Place) => {
+    hapticLight('select');
+    openSavedPreview(place, false, true);
+  }, [openSavedPreview]);
+
+  const handleMapSymbol = useCallback((event: MapSymbolTap) => {
+    // 지점 고르기(#7): 가게·건물 이름표 위를 눌러도 그 자리를 그대로 담는다(2026-12-15).
+    // 이름표 이름은 시트의 이름 칸에 미리 채워 주고, 사용자가 고칠 수 있다.
+    if (pickPointMode) {
+      const target = pinPickTarget(event);
+      if (!target) return;
+      hapticLight('select');
+      setPickPointMode(false);
+      setCustomPoint(target);
+      return;
+    }
+    // 카드가 떠 있는 장소의 이름표를 눌렀다면 내린다(핀 둘레를 누르면 이름표 탭이 된다).
+    if (dismissPreviewOnMapTap('symbol', event)) return;
+    // 핀을 눌렀다는 손끝 반응은 자료를 기다리지 않고 바로 준다(2026-12-17 손맛).
+    hapticLight('select');
+    changeSheet('peek');
+    openSymbol(event);
+  }, [changeSheet, dismissPreviewOnMapTap, openSymbol, pickPointMode]);
+
+  const handleMapPickPoint = useCallback(() => {
+    hapticLight('select');
+    if (pickPointMode) {
+      setPickPointMode(false);
+      return;
+    }
+    // 켤 때는 떠 있던 카드·목록을 내려 지도가 온전히 보이게 한다(안내 배너와 겹치지 않게).
+    closePreview();
+    changeSheet('peek');
+    setPickPointMode(true);
+  }, [changeSheet, closePreview, pickPointMode]);
+
+  const handleMapBackground = useCallback((point: { latitude: number; longitude: number }) => {
+    // 지점 고르기 모드(#7): 다음 탭 좌표로 바로 저장 시트를 연다(빈 곳이면 이름은 비어 있다).
+    if (pickPointMode) {
+      const target = pinPickTarget(point);
+      if (target) {
+        setPickPointMode(false);
+        setCustomPoint(target);
+      }
+      return;
+    }
+    if (mapFoldersOpen) { setMapFoldersOpen(false); return; }
+    // 지도 빈 곳 탭: 떠 있던 핀 미리보기 카드를 먼저 닫고, 없으면 시트를 접는다.
+    if (dismissPreviewOnMapTap('background')) return;
+    if (mapSearching) { exitMapSearch(); return; }
+    if (sheet === 'open') changeSheet('peek');
+  }, [changeSheet, dismissPreviewOnMapTap, exitMapSearch, mapFoldersOpen, mapSearching, pickPointMode, sheet]);
+
+  /** 평탄 목록(지도 펼침 목록) 행: 다른 행이 열려 있으면 먼저 닫고 상세를 열지 않는다. */
+  const handleRowOpen = useCallback((place: Place) => {
+    if (swipeOpenId) { setSwipeOpenId(null); return; }
+    openSavedPreview(place);
+  }, [openSavedPreview, swipeOpenId]);
+  const handleSwipeOpenChange = useCallback((placeId: string, next: boolean) => {
+    setSwipeOpenId(next ? placeId : (current) => (current === placeId ? null : current));
+  }, []);
+  const handleRowFolder = useCallback((place: Place) => {
+    setSwipeOpenId(null);
+    setRowFolderPlace(place);
+  }, []);
+  /** 지도 펼침 목록의 한 행 — place·open·고정 콜백이 그대로면 다시 그리지 않는다(memo). */
+  const renderMapPlace = useCallback(({ item: place }: { item: Place }) => (
+    <SavedMapRow
+      place={place}
+      open={swipeOpenId === place.id}
+      baseUrl={api.baseUrl}
+      api={api}
+      onOpenChange={handleSwipeOpenChange}
+      onFolder={handleRowFolder}
+      onDelete={deleteSwipePlace}
+      onOpen={handleRowOpen}
+    />
+  ), [api, deleteSwipePlace, handleRowFolder, handleRowOpen, handleSwipeOpenChange, swipeOpenId]);
 
   /**
    * 도장을 막 찍은 카드에 방문 사진을 바로 붙이는 길. 상세 화면까지 들어가지 않아도 그
@@ -1288,11 +1383,12 @@ function HomeScreenView({
   }, [openSavedPreview, pinned, previewExpanded, previewOrder, savedPreview?.id]);
 
   const resolvedPublicSearch = publicSearch?.query === searchText ? publicSearch : null;
-  const newSearchItems = resolvedPublicSearch?.items.filter((item) => {
+  // 검색 결과마다 저장 목록 전체(fetched)와 중복을 대조한다 — 타이핑·다른 상태 변화마다 다시 하지 않게 메모한다.
+  const newSearchItems = useMemo(() => resolvedPublicSearch?.items.filter((item) => {
     const match = findDuplicatePlace(fetched, { name: item.name, address: item.road_address || item.address,
       lat: item.lat, lng: item.lng, placeKey: placeKeyFromUrl(item.kakao_place_url || item.place_url) });
     return !match || match.reason === 'name_nearby';
-  });
+  }), [fetched, resolvedPublicSearch]);
 
   const handledFocus = useRef<string | null>(null);
   useEffect(() => {
@@ -1424,12 +1520,17 @@ function HomeScreenView({
         {sort === 'near' && locationNote ? <Text style={styles.locationNote}>{locationNote}</Text> : null}
       </> : null}
       {savedFolderOpen || searchText ? (
-        <FlatList key="places" data={places} keyExtractor={(place) => place.id}
+        <FlatList key="places" data={places} keyExtractor={placeKey}
           keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
           contentContainerStyle={[styles.savedContent, styles.savedContentRows, { paddingHorizontal: gutter }, selectionMode ? styles.savedContentSelecting : null]}
           refreshControl={<RefreshControl refreshing={loading && places.length > 0} onRefresh={reload} />}
           onEndReached={!folderId && hasMore && !moreError && !loading && !loadingMore ? loadMore : undefined}
           onEndReachedThreshold={0.35}
+          // 2026-12-23 성능: 한 번에 화면 몇 장만 그리고, 화면 밖 행은 네이티브 뷰에서 내린다(안드로이드).
+          initialNumToRender={8}
+          maxToRenderPerBatch={8}
+          windowSize={7}
+          removeClippedSubviews={Platform.OS === 'android'}
           ListHeaderComponent={<>
             {!reminderDismissed && stalePlaces.length > 0 ? (
               <View style={styles.smartCard} accessibilityLiveRegion="polite">
@@ -1627,55 +1728,13 @@ function HomeScreenView({
         // 검색바·필터 칩이 덮는 높이도 함께 비워, 카메라가 보이는 지도 띠의 정가운데를 가리키게 한다(2026-12-21).
         topInset={showMapChrome ? topBarHeight : 0}
         autoFitKey={`${status ?? 'all'}:${category ?? 'all'}:${tag ?? ''}:${folderId ?? ''}:${openNow ? 'open' : 'all'}:${priceFilter ?? 'all'}:${regionFilter ?? 'all'}:${subCategoryFilter ?? 'all'}`}
-        onSelect={(place) => { hapticLight('select'); openSavedPreview(place, false, true); }}
-        onTapSymbol={active ? (event) => {
-          // 지점 고르기(#7): 가게·건물 이름표 위를 눌러도 그 자리를 그대로 담는다(2026-12-15).
-          // 이름표 이름은 시트의 이름 칸에 미리 채워 주고, 사용자가 고칠 수 있다.
-          if (pickPointMode) {
-            const target = pinPickTarget(event);
-            if (!target) return;
-            hapticLight('select');
-            setPickPointMode(false);
-            setCustomPoint(target);
-            return;
-          }
-          // 카드가 떠 있는 장소의 이름표를 눌렀다면 내린다(핀 둘레를 누르면 이름표 탭이 된다).
-          if (dismissPreviewOnMapTap('symbol', event)) return;
-          // 핀을 눌렀다는 손끝 반응은 자료를 기다리지 않고 바로 준다(2026-12-17 손맛).
-          hapticLight('select');
-          changeSheet('peek');
-          openSymbol(event);
-        } : undefined}
+        onSelect={handleMapSelect}
+        onTapSymbol={active ? handleMapSymbol : undefined}
         onRegionIdle={rememberBounds}
-        onPickPoint={() => {
-          hapticLight('select');
-          if (pickPointMode) {
-            setPickPointMode(false);
-            return;
-          }
-          // 켤 때는 떠 있던 카드·목록을 내려 지도가 온전히 보이게 한다(안내 배너와 겹치지 않게).
-          closePreview();
-          changeSheet('peek');
-          setPickPointMode(true);
-        }}
+        onPickPoint={handleMapPickPoint}
         pickingPoint={pickPointMode}
         controlsBottom={mapControlsInset}
-        onPressBackground={(point) => {
-          // 지점 고르기 모드(#7): 다음 탭 좌표로 바로 저장 시트를 연다(빈 곳이면 이름은 비어 있다).
-          if (pickPointMode) {
-            const target = pinPickTarget(point);
-            if (target) {
-              setPickPointMode(false);
-              setCustomPoint(target);
-            }
-            return;
-          }
-          if (mapFoldersOpen) { setMapFoldersOpen(false); return; }
-          // 지도 빈 곳 탭: 떠 있던 핀 미리보기 카드를 먼저 닫고, 없으면 시트를 접는다.
-          if (dismissPreviewOnMapTap('background')) return;
-          if (mapSearching) { exitMapSearch(); return; }
-          if (sheet === 'open') changeSheet('peek');
-        }}
+        onPressBackground={handleMapBackground}
       />
 
       <View
@@ -2302,21 +2361,7 @@ function HomeScreenView({
             ListFooterComponent={unpinned.length > 0 ? (
               <Text style={styles.footerNote}>위치 없는 곳 {unpinned.length}곳</Text>
             ) : undefined}
-            renderItem={({ item: place }) => (
-              <SwipeablePlaceRow
-                place={place}
-                open={swipeOpenId === place.id}
-                onOpenChange={(next) => setSwipeOpenId(next ? place.id : (current) => (current === place.id ? null : current))}
-                onFolder={() => { setSwipeOpenId(null); setRowFolderPlace(place); }}
-                onDelete={() => deleteSwipePlace(place)}
-              >
-                <PlaceCard place={place} baseUrl={api.baseUrl} api={api} onPress={() => {
-                  // 다른 행(또는 같은 행)이 열려 있으면 먼저 닫고, 그 탭으로 상세를 열지 않는다.
-                  if (swipeOpenId) { setSwipeOpenId(null); return; }
-                  openSavedPreview(place);
-                }} />
-              </SwipeablePlaceRow>
-            )}
+            renderItem={renderMapPlace}
           />
         ) : (
           <View style={styles.peekRow}>
@@ -2416,7 +2461,46 @@ function HomeScreenView({
  */
 export const HomeScreen = memo(HomeScreenView);
 
-function PeekPlaceImage({ place, baseUrl, size = 36 }: { place: Place; baseUrl: string; size?: number }) {
+/** 목록 행의 key — 매 렌더 새 함수를 만들지 않게 모듈 수준에 둔다. */
+const placeKey = (place: Place) => place.id;
+
+/**
+ * 지도 펼침 목록의 한 행(2026-12-23 성능).
+ *
+ * 예전에는 FlatList 의 renderItem 안에서 `onOpenChange`·`onFolder`·`onDelete`·`onPress` 를
+ * 매번 새 화살표로 만들었다. 그러면 HomeScreen 이 그릴 때마다(검색어 한 글자·시트 상태 변화 등)
+ * 보이는 행 전부가 새 props 로 다시 그려졌다. 이 행은 `place` 와 `open` 이 그대로면
+ * 고정된 콜백(handleSwipeOpenChange·handleRowFolder·deleteSwipePlace·handleRowOpen)과 짝지어
+ * memo 가 건너뛴다.
+ */
+const SavedMapRow = memo(function SavedMapRow({ place, open, baseUrl, api, onOpenChange, onFolder, onDelete, onOpen }: {
+  place: Place;
+  open: boolean;
+  baseUrl: string;
+  api: ApiClient;
+  onOpenChange: (placeId: string, next: boolean) => void;
+  onFolder: (place: Place) => void;
+  onDelete: (place: Place) => void;
+  onOpen: (place: Place) => void;
+}) {
+  const handleOpenChange = useCallback((next: boolean) => onOpenChange(place.id, next), [onOpenChange, place.id]);
+  const handleFolder = useCallback(() => onFolder(place), [onFolder, place]);
+  const handleDelete = useCallback(() => onDelete(place), [onDelete, place]);
+  const handlePress = useCallback(() => onOpen(place), [onOpen, place]);
+  return (
+    <SwipeablePlaceRow
+      place={place}
+      open={open}
+      onOpenChange={handleOpenChange}
+      onFolder={handleFolder}
+      onDelete={handleDelete}
+    >
+      <PlaceCard place={place} baseUrl={baseUrl} api={api} onPress={handlePress} />
+    </SwipeablePlaceRow>
+  );
+});
+
+const PeekPlaceImage = memo(function PeekPlaceImage({ place, baseUrl, size = 36 }: { place: Place; baseUrl: string; size?: number }) {
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const photo = primaryPhoto(place.photos);
@@ -2436,7 +2520,7 @@ function PeekPlaceImage({ place, baseUrl, size = 36 }: { place: Place; baseUrl: 
       <Ionicons name={categoryIcon(place.category)} size={Math.round(size * 0.42)} color={colors.inkSoft} />
     </View>
   );
-}
+});
 
 /**
  * 작은 카드의 사진 줄(2026-12-13 서우 님: "쏙핀처럼 사진이 뜨게", "사진 5장 볼 수 있게").

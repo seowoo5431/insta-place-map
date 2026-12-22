@@ -17,8 +17,8 @@ export interface FeedbackCategoryOption {
 }
 
 export const FEEDBACK_CATEGORY_OPTIONS: FeedbackCategoryOption[] = [
-  { value: 'bug', label: '버그 제보' },
-  { value: 'idea', label: '기능 제안' },
+  { value: 'bug', label: '불편한 점' },
+  { value: 'idea', label: '바라는 기능' },
   { value: 'etc', label: '기타' },
 ];
 

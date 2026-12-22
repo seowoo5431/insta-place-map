@@ -1922,13 +1922,20 @@ function Root() {
 
 export default function App() {
   // Pretendard 한글 서체(SIL OFL 1.1) — mobile/assets/fonts 에 번들.
-  // 폰트를 읽지 못해도(fontError) 스플래시가 멈추지 않게 시스템 서체로 계속 그린다.
-  const [fontsLoaded, fontError] = useFonts({
+  //
+  // 2026-12-23 성능: 폰트 로딩이 첫 화면을 **막지 않는다**.
+  // 예전에는 `if (!fontsLoaded && !fontError) return null;` 으로 4.7MB OTF 3종이 끝날 때까지
+  // Root(세션 복원·스플래시·지도 캐시 읽기)를 통째로 미뤘다. 이제 글꼴은 app.config.ts 의 expo-font
+  // 설정 플러그인으로 네이티브 번들에 심어 두어 첫 프레임부터 바로 쓸 수 있고, 아래 useFonts 는
+  // Expo Go 처럼 네이티브 번들에 폰트가 없는 환경을 위한 예비 로딩이다(성공·실패와 무관하게
+  // 화면은 즉시 그린다 — 실패하면 시스템 서체로 계속).
+  const [, fontError] = useFonts({
     'Pretendard-Regular': require('./assets/fonts/Pretendard-Regular.otf'),
     'Pretendard-Medium': require('./assets/fonts/Pretendard-Medium.otf'),
     'Pretendard-Bold': require('./assets/fonts/Pretendard-Bold.otf'),
   });
-  if (!fontsLoaded && !fontError) return null;
+  // 예비 로딩이 실패해도(fontError) 네이티브에 심은 글꼴로 계속 그리고 앱은 멈추지 않는다.
+  void fontError;
   return (
     <SafeAreaProvider>
       <ShareIntentProvider>

@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { AppText as Text } from './AppText';
 import { Ionicons } from '@expo/vector-icons';
@@ -48,7 +48,7 @@ export function folderCardSubtitle(card: FolderBoardCard): string | null {
   return rest > 0 ? `${head} 외 ${rest}곳` : head;
 }
 
-export function FolderBoard({ items, baseUrl = '', onPress, onShare, label }: {
+export const FolderBoard = memo(function FolderBoard({ items, baseUrl = '', onPress, onShare, label }: {
   items: FolderBoardCard[];
   baseUrl?: string;
   onPress: (card: FolderBoardCard) => void;
@@ -72,9 +72,9 @@ export function FolderBoard({ items, baseUrl = '', onPress, onShare, label }: {
       ))}
     </View>
   );
-}
+});
 
-function FolderBoardTile({ card, index, baseUrl, aspect, onPress, onShare }: {
+const FolderBoardTile = memo(function FolderBoardTile({ card, index, baseUrl, aspect, onPress, onShare }: {
   card: FolderBoardCard;
   index: number;
   baseUrl: string;
@@ -158,7 +158,7 @@ function FolderBoardTile({ card, index, baseUrl, aspect, onPress, onShare }: {
       </View>
     </View>
   );
-}
+});
 
 const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   board: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md },

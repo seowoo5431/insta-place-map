@@ -188,6 +188,7 @@ test('펼침·접기 버튼과 지도 빈 곳 탭은 2단계 안에서만 돈다
 
 test('검색을 닫으면 기본 접힘으로 돌아오고, 검색 중에는 펼친 상태를 지킨다', () => {
   const home = read('screens/HomeScreen.tsx');
-  assert.match(home, /const exitMapSearch = \(\) => \{[\s\S]{0,200}?changeSheet\('peek'\);\n\s*\};/);
+  // 2026-12-23 성능: 지도 콜백으로 고정하도록 useCallback 으로 바뀌어 꼬리(의존성 배열)까지 내준다.
+  assert.match(home, /const exitMapSearch = useCallback\(\(\) => \{[\s\S]{0,200}?changeSheet\('peek'\);\n\s*\}, \[[^\]]*\]\);/);
   assert.match(home, /if \(mapSearchingRef\.current\) \{\n\s*changeSheet\('open'\);/);
 });

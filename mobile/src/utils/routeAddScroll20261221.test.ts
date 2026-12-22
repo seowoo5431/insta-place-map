@@ -17,10 +17,11 @@ function read(relative: string): string {
   return readFileSync(path.join(SRC, relative), 'utf8');
 }
 
-test('가게 추가 시트의 ScrollView 는 시트 높이 안에서 줄어들 수 있게 flexShrink 를 가진다', () => {
+test('가게 추가 시트의 목록은 시트 높이 안에서 줄어들 수 있게 flexShrink 를 가진다', () => {
   const picker = read('components/RouteAddPicker.tsx');
-  assert.match(picker, /<ScrollView\s+style=\{styles\.scroll\}/, 'ScrollView 에 scroll 스타일을 준다');
-  assert.match(picker, /scroll: \{ flexShrink: 1, minHeight: 0 \}/, '내용이 아니라 ScrollView 자신이 줄어들어야 스크롤된다');
+  // 2026-12-23 성능: ScrollView + 전체 map → FlatList 가상화로 바꿨고, 줄어드는 스타일은 그대로다.
+  assert.match(picker, /<FlatList\s+style=\{styles\.scroll\}/, 'FlatList 에 scroll 스타일을 준다');
+  assert.match(picker, /scroll: \{ flexShrink: 1, minHeight: 0 \}/, '내용이 아니라 목록 자신이 줄어들어야 스크롤된다');
   assert.match(picker, /nestedScrollEnabled/, '안드로이드에서도 시트 안 목록이 스크롤된다');
   assert.match(picker, /keyboardShouldPersistTaps="handled"/);
   // 예전에는 contentContainerStyle 안에 flexShrink 가 있어 아무 효과가 없었다.

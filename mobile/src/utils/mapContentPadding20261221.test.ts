@@ -84,7 +84,9 @@ test('PlaceMap: 위·아래 패딩을 함께 mapPadding 으로 넘기고 선택�
   assert.match(map, /topInset\?: number;/);
   assert.match(map, /topInset = 0,/);
   assert.match(map, /mapContentPadding\(\{ top: topInset, bottom: bottomInset, height: mapSize\.height \}\)/);
-  assert.match(map, /mapPadding=\{\{ top: contentPadding\.top, bottom: contentPadding\.bottom \}\}/);
+  // 2026-12-23 성능: 같은 객체를 매 렌더 새로 만들지 않게 useMemo 로 한 번만 만든다.
+  assert.match(map, /const mapPadding = useMemo\(\s*\(\) => \(\{ top: contentPadding\.top, bottom: contentPadding\.bottom \}\),\s*\[contentPadding\.top, contentPadding\.bottom\],\s*\);/);
+  assert.match(map, /mapPadding=\{mapPadding\}/);
   assert.doesNotMatch(map, /mapPadding=\{\{ bottom: bottomInset \?\? 0 \}\}/, '아래 패딩만 주던 예전 코드가 남아 있지 않다');
   // 화살표로 다음 장소를 넘기면 selectedId 가 바뀌고, 같은 줌을 유지한 채 그 좌표로 카메라가 이동한다.
   assert.match(map, /const keepZoom = !focusOnPinChange && lastSelection\.current !== null;/);

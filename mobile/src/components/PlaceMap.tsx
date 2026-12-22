@@ -254,7 +254,8 @@ function ClusterMarkerInner({
   Marker: MarkerComponent;
   cluster: PinCluster;
   scheme: 'light' | 'dark';
-  onPress: () => void;
+  /** 클러스터를 눌러 펼치기. 부모에서 useCallback 으로 고정해 memo 가 유지되게 한다. */
+  onPress: (cluster: PinCluster) => void;
 }) {
   const label = clusterLabel(cluster.count);
   const badge = CLUSTER_BADGE_COLORS[scheme];
@@ -269,7 +270,7 @@ function ClusterMarkerInner({
       image={CLUSTER_BADGES[scheme]}
       // 숫자는 SDK 가 직접 글자로 그린다(캡처 없음). 가운데 정렬로 원 한가운데에 얹는다.
       caption={{ text: label, align: 'Center', color: badge.text, haloColor: 'transparent', textSize: clusterBadgeFontSize(cluster.count), requestedWidth: 0 }}
-      onTap={onPress}
+      onTap={() => onPress(cluster)}
     />
   );
 }
@@ -333,7 +334,7 @@ const RouteBadge = memo(RouteBadgeInner);
  * - 지도에 그리는 핀은 지금 보이는 영역 근처만이다(#33). 5,000곳을 저장해도 그릴 핀 수가 일정하다.
  * - 지도가 처음 열리는 동안에는 흰 화면 대신 지도 스켈레톤을 보여 준다(#40).
  */
-export function PlaceMap<T extends MapPinPlace>({
+export function PlaceMapView<T extends MapPinPlace>({
   places,
   onSelect,
   selectedId = null,
@@ -665,6 +666,13 @@ export function PlaceMap<T extends MapPinPlace>({
     () => mapContentPadding({ top: topInset, bottom: bottomInset, height: mapSize.height }),
     [bottomInset, mapSize.height, topInset],
   );
+  // 2026-12-23 성능: 네이티브 지도에 넘기는 객체 props 를 매 렌더 새로 만들지 않는다.
+  const mapPadding = useMemo(
+    () => ({ top: contentPadding.top, bottom: contentPadding.bottom }),
+    [contentPadding.top, contentPadding.bottom],
+  );
+  const initialRegion = useMemo(() => naverBounds(region), [region]);
+  const handleInitialized = useCallback(() => setMapReady(true), []);
   const lastSearchPin = useRef<MapSymbolTap | undefined>(undefined);
   const lastSelection = useRef<string | null>(null);
   useEffect(() => {
@@ -759,8 +767,19 @@ export function PlaceMap<T extends MapPinPlace>({
       if (!place || place.lat == null || place.lng == null) continue;
       members.push({ id: place.id, latitude: place.lat, longitude: place.lng });
     }
-    mapRef.current?.animateRegionTo({ ...naverBounds(clusterZoomRegion(cluster, viewport, members)), duration: duration(360) });
-  }, [byId, duration, viewport]);
+    // 뷰포트는 ref 로 읽는다 — viewport 상태에 묶으면 팬 중(100ms 스로틀)마다 이 콜백이 새로
+    // 만들어져 클러스터 배지 memo 가 풀린다(2026-12-23 성능).
+    mapRef.current?.animateRegionTo({ ...naverBounds(clusterZoomRegion(cluster, viewportRef.current, members)), duration: duration(360) });
+  }, [byId, duration]);
+
+  /** 동선 번호 핀 탭 — 콜백을 고정해 RouteBadge memo 를 유지한다. */
+  const handleRouteStopPress = useCallback((id: string) => {
+    if (route?.onPressStop) route.onPressStop(id);
+    else {
+      const place = byId.get(id);
+      if (place) onSelect(place);
+    }
+  }, [byId, onSelect, route]);
 
   const applyTrackingMode = useCallback((mode: LocationTrackingMode) => {
     trackingModeRef.current = mode;
@@ -867,11 +886,11 @@ export function PlaceMap<T extends MapPinPlace>({
         // 2026-12-17 AI 테스터(민지): 한국어 화면의 지도가 접근성 트리에서 영어 `Map` 으로 읽혔다.
         accessibilityLabel="지도"
         initialCamera={initialCamera}
-        initialRegion={naverBounds(region)}
+        initialRegion={initialRegion}
         // 밤 테마에서는 지도 자체도 야간 팔레트로 — 시트·버튼만 검고 지도만 대낮이던 문제(A-5).
         isNightModeEnabled={scheme === 'dark'}
-        mapPadding={{ top: contentPadding.top, bottom: contentPadding.bottom }}
-        onInitialized={() => setMapReady(true)}
+        mapPadding={mapPadding}
+        onInitialized={handleInitialized}
         isShowCompass={false}
         isShowZoomControls={false}
         // 앱의 '내 위치' 버튼 하나로만 위치를 다룬다(네이버 SDK 버튼과 겹치지 않게).
@@ -997,13 +1016,7 @@ export function PlaceMap<T extends MapPinPlace>({
                 index={typeof stop.badge === 'number' && Number.isFinite(stop.badge) ? Math.round(stop.badge) - 1 : index}
                 active={route?.activeId === stop.id}
                 colors={colors}
-                onPress={(id) => {
-                  if (route?.onPressStop) route.onPressStop(id);
-                  else {
-                    const place = byId.get(id);
-                    if (place) onSelect(place);
-                  }
-                }}
+                onPress={handleRouteStopPress}
               />
             ))
           : clustered.singles.map((point) => {
@@ -1029,7 +1042,7 @@ export function PlaceMap<T extends MapPinPlace>({
         {routeMode
           ? null
           : clustered.clusters.map((cluster) => (
-              <ClusterMarker Marker={naver.NaverMapMarkerOverlay} key={cluster.id} cluster={cluster} scheme={scheme} onPress={() => openCluster(cluster)} />
+              <ClusterMarker Marker={naver.NaverMapMarkerOverlay} key={cluster.id} cluster={cluster} scheme={scheme} onPress={openCluster} />
             ))}
       </naver.NaverMapView>
 
@@ -1182,6 +1195,15 @@ export function PlaceMap<T extends MapPinPlace>({
     </View>
   );
 }
+
+/**
+ * 지도 컴포넌트는 memo 다(2026-12-23 성능).
+ *
+ * 부모(HomeScreen)가 검색어를 칠하거나 시트 상태를 바꿔 다시 그려도, places·onSelect·
+ * onTapSymbol·onPressBackground·onPickPoint 같은 props 가 그대로면 지도와 마커 트리를
+ * 다시 만들지 않는다. 그려야 할 때만 그린다.
+ */
+export const PlaceMap = memo(PlaceMapView) as typeof PlaceMapView;
 
 const styles = StyleSheet.create({
   // 전체화면 지도는 네 모서리를 깎지 않는다. 예전에는 둥근 모서리로 잘라 모서리에

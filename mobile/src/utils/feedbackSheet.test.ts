@@ -13,16 +13,16 @@ import {
  * 내 정보 → '의견 보내기' 규칙(2026-12-17). 화면 없이 규칙만 검사한다.
  */
 
-test('종류는 버그 제보·기능 제안·기타 세 가지다(서버 값과 같다)', () => {
+test('종류는 불편한 점·바라는 기능·기타 세 가지다(서버 값과 같다)', () => {
   assert.deepEqual(
     FEEDBACK_CATEGORY_OPTIONS.map((option) => [option.value, option.label]),
     [
-      ['bug', '버그 제보'],
-      ['idea', '기능 제안'],
+      ['bug', '불편한 점'],
+      ['idea', '바라는 기능'],
       ['etc', '기타'],
     ],
   );
-  assert.equal(feedbackCategoryLabel('bug'), '버그 제보');
+  assert.equal(feedbackCategoryLabel('bug'), '불편한 점');
   assert.equal(feedbackCategoryLabel('nope'), '기타');
   assert.equal(feedbackCategoryLabel(null), '기타');
 });

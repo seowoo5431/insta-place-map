@@ -76,9 +76,9 @@ test('설정에는 추천코드·나의 기록·위젯 설정이 없고, 밝기�
   for (const copy of ['내 추천코드', '친구 코드 등록', '나의 기록', '7일 패스', '위젯', '라이브 활동']) {
     assert.ok(!account.includes(copy), `AccountScreen 에 '${copy}' 가 남아 있다`);
   }
-  assert.match(account, /화면 밝기/);
+  assert.match(account, /화면 색/);
   assert.match(account, /광고 제거/);
-  assert.match(account, /AI 분석 무료/);
+  assert.match(account, /무료 분석 횟수/);
 });
 
 test('남은 핵심 동선은 그대로 연결돼 있다', () => {

@@ -96,12 +96,15 @@ test('접힌 작은 카드에서는 다녀왔어요·길찾기 푸터를 밀어 
 
 test('지도에서 핀을 누르면 목록 시트를 기본 접힘(peek)으로 내린다', () => {
   const home = read('screens/HomeScreen.tsx');
-  assert.match(home, /const openSavedPreview = \(place: Place, fromSearch = false, fromMap = false\) =>/);
+  // 2026-12-23 성능: 지도·목록 콜백이 고정되도록 useCallback 으로 감쌌다.
+  assert.match(home, /const openSavedPreview = useCallback\(\(place: Place, fromSearch = false, fromMap = false\) =>/);
   // 2026-12-21 2단계 개편: 최소 접힘(min)은 없어지고 기본 접힘(peek)이 가장 낮은 단계다.
   assert.match(home, /if \(fromMap\) changeSheet\('peek'\)/);
   // 지도 핀·지점 탭은 fromMap=true 로 부른다(검색 결과에서 고른 경우는 결과를 지킨다).
   // 2026-12-17: 핀을 누른 손끝 반응(선택 진동)만 앞에 붙고 호출 규칙은 그대로다.
-  assert.match(home, /onSelect=\{\(place\) => \{\s*hapticLight\('select'\);\s*openSavedPreview\(place, false, true\);\s*\}\}/);
+  // 2026-12-23 성능: 같은 호출을 useCallback(handleMapSelect)으로 고정해 PlaceMap 에 넘긴다.
+  assert.match(home, /const handleMapSelect = useCallback\(\(place: Place\) => \{\s*hapticLight\('select'\);\s*openSavedPreview\(place, false, true\);\s*\}, \[openSavedPreview\]\)/);
+  assert.match(home, /onSelect=\{handleMapSelect\}/);
   // 이름표 탭: 카드가 떠 있는 같은 장소면 내리고(2026-12-12), 다른 곳이면 그 장소 카드를 연다.
   assert.match(home, /if \(dismissPreviewOnMapTap\('symbol', event\)\) return;[\s\S]{0,240}?changeSheet\('peek'\);[\s\S]{0,80}?openSymbol\(event\);/);
 });

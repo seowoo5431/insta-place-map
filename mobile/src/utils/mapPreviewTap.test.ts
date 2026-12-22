@@ -66,17 +66,20 @@ test('홈 지도는 빈 곳·이름표 탭을 같은 규칙으로 카드 닫기�
   // 이름표 탭: 지금 카드의 장소면 닫고, 아니면 그 장소 카드를 연다.
   assert.match(home, /if \(dismissPreviewOnMapTap\('symbol', event\)\) return;[\s\S]{0,240}?changeSheet\('peek'\);[\s\S]{0,80}?openSymbol\(event\);/);
   // 펼친 카드도 한 번에 내린다(예전에는 첫 탭이 접기만 해서 "안 내려간다"로 보였다).
-  const start = home.indexOf('onPressBackground={(point) => {');
+  // 2026-12-23 성능: 지도 핸들러가 useCallback(handleMapBackground)으로 옮겨졌다.
+  const start = home.indexOf('const handleMapBackground = useCallback((point:');
   const background = start >= 0 ? home.slice(start, start + 900) : '';
   assert.ok(background.length > 0, 'onPressBackground 핸들러를 찾지 못했다');
+  assert.match(home, /onPressBackground=\{handleMapBackground\}/);
   assert.match(background, /if \(dismissPreviewOnMapTap\('background'\)\) return;/);
   assert.doesNotMatch(background, /previewExpanded\) setPlaceCardExpanded\(false\)/);
   // 닫힘 애니메이션의 끝 신호를 못 받아도 카드가 남지 않게 한 번 더 지운다.
   assert.match(home, /const requestPreviewClose = useCallback\(\(\) => \{\s*setPreviewClosing\(true\);\s*clearCloseFallback\(\);/);
   assert.match(home, /closeFallback\.current = setTimeout\(\(\) => \{\s*closeFallback\.current = null;\s*closePreview\(\);\s*\}, 700\)/);
   // 새 카드를 열 때 남아 있던 안전장치 타이머를 끈다(새 카드가 곧바로 닫히지 않게).
-  assert.match(home, /const openSavedPreview = \(place: Place, fromSearch = false, fromMap = false\) => \{\s*clearCloseFallback\(\);/);
-  assert.match(home, /const openSymbol = \(event: MapSymbolTap\) => \{\s*clearCloseFallback\(\);/);
+  // 2026-12-23 성능: 지도·목록 콜백이 고정되도록 useCallback 으로 감쌌다.
+  assert.match(home, /const openSavedPreview = useCallback\(\(place: Place, fromSearch = false, fromMap = false\) => \{\s*clearCloseFallback\(\);/);
+  assert.match(home, /const openSymbol = useCallback\(\(event: MapSymbolTap\) => \{\s*clearCloseFallback\(\);/);
 });
 
 test('지도는 빈 곳 탭(onTapMap)과 이름표 탭(onTapSymbol)을 모두 넘긴다', () => {

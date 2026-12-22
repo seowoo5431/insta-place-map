@@ -48,9 +48,9 @@ export function resolveThemeMode(mode: ThemeMode, systemScheme: ResolvedScheme |
 
 /** 설정 화면의 세 선택지. */
 export const THEME_MODE_OPTIONS: { value: ThemeMode; label: string; description: string }[] = [
-  { value: 'system', label: '자동', description: '기기 설정(다크 모드)을 따라가요' },
-  { value: 'light', label: '밝게', description: '항상 흰 바탕' },
-  { value: 'dark', label: '어둡게', description: '시트·목록·설정을 어둡게' },
+  { value: 'system', label: '자동', description: '기기 설정을 따라가요' },
+  { value: 'light', label: '밝게', description: '항상 밝은 화면' },
+  { value: 'dark', label: '어둡게', description: '어둡게 보여요' },
 ];
 
 export function themeModeLabel(mode: ThemeMode): string {

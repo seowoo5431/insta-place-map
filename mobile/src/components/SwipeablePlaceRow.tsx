@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { memo, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { Animated, PanResponder, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -45,7 +45,7 @@ export interface SwipeablePlaceRowProps {
  * - 행 높이를 꽉 채우는 풀블리드 블록을 행 오른쪽 끝에 붙이고(여백·둥근 모서리 없음),
  *   사이는 2px 흰 틈으로 나눈다(iOS 스와이프 액션의 결).
  */
-export function SwipeablePlaceRow({ place, open, onOpenChange, onFolder, onDelete, children }: SwipeablePlaceRowProps) {
+export const SwipeablePlaceRow = memo(function SwipeablePlaceRow({ place, open, onOpenChange, onFolder, onDelete, children }: SwipeablePlaceRowProps) {
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const translateX = useRef(new Animated.Value(open ? -SWIPE_ACTIONS_WIDTH : 0)).current;
@@ -143,7 +143,7 @@ export function SwipeablePlaceRow({ place, open, onOpenChange, onFolder, onDelet
       </Animated.View>
     </View>
   );
-}
+});
 
 const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   wrap: { position: 'relative', overflow: 'hidden', backgroundColor: colors.surface },

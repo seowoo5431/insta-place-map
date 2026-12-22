@@ -193,7 +193,8 @@ test('#18·#20·#21·#28·#55 가 실제 화면에 붙어 있다', () => {
 
   const account = read('screens/AccountScreen.tsx');
   assert.match(account, /badgesFor/);
-  assert.match(account, /도장 깨기/);
+  // 2026-12-23 서우 님: 내 정보는 알기 쉬운 짧은 말로 — '도장 깨기' → '다녀온 비율'.
+  assert.match(account, /다녀온 비율/);
 
   const card = read('components/PlaceCard.tsx');
   assert.match(card, /menu_matches/);

@@ -142,7 +142,8 @@ test('#43 밝기 설정은 앱·지도·설정에 연결돼 있고, 기기 설�
   assert.match(app, /useTheme\(\)/);
   assert.match(app, /ThemedStatusBar/);
   const account = read('screens/AccountScreen.tsx');
-  assert.match(account, /화면 밝기/);
+  // 2026-12-23 서우 님: 알기 쉬운 말로 — '화면 밝기' → '화면 색'.
+  assert.match(account, /화면 색/);
   assert.match(account, /THEME_MODE_OPTIONS/);
   assert.match(account, /theme\.setMode/);
   const home = read('screens/HomeScreen.tsx');

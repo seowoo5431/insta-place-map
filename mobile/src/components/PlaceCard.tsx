@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { AppText as Text } from './AppText';
 import { Ionicons } from '@expo/vector-icons';
@@ -55,7 +55,7 @@ export interface PlaceCardProps {
  * 사진이 없으면 같은 자리에 카테고리 아이콘 타일을 둬서 목록이 흔들리거나 깨지지 않는다.
  * 한줄 메모와 메뉴 검색 강조는 줄을 키우지 않도록 주소 아래 한 줄로만 남긴다.
  */
-export function PlaceCard({ place, onPress, baseUrl = '', api = null }: PlaceCardProps) {
+export const PlaceCard = memo(function PlaceCard({ place, onPress, baseUrl = '', api = null }: PlaceCardProps) {
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const photo = primaryPhoto(place.photos);
@@ -114,7 +114,7 @@ export function PlaceCard({ place, onPress, baseUrl = '', api = null }: PlaceCar
       ) : null}
     </PressableScale>
   );
-}
+});
 
 /**
  * 카드 왼쪽 사진 한 칸: 내 사진 → 가게 대표 사진(네이버) → 카테고리 아이콘 순.

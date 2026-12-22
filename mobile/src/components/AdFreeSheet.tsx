@@ -80,7 +80,7 @@ export function AdFreeSheet({
     setMessage(null);
     try {
       const error = await onRestore();
-      setMessage(error ?? '구매를 복원했어요. 이제 광고 없이 써요.');
+      setMessage(error ?? '구매를 불러왔어요. 이제 광고 없이 써요.');
     } finally {
       setRestoring(false);
     }
@@ -102,7 +102,7 @@ export function AdFreeSheet({
         </Text>
 
         <View style={styles.benefits}>
-          {['하단 광고 배너를 없애요', '한 번 결제로 평생 적용돼요', '내 계정에 바로 적용돼요'].map((line) => (
+          {['하단 광고 배너를 없애요', '한 번 결제로 계속 광고가 없어요', '내 계정에 바로 적용돼요'].map((line) => (
             <View key={line} style={styles.benefitRow}>
               <Ionicons name="checkmark-circle" size={16} color={colors.mint} />
               <Text style={styles.benefitText}>{line}</Text>
@@ -113,7 +113,7 @@ export function AdFreeSheet({
         {adFree ? (
           <View style={styles.applied}>
             <Ionicons name="checkmark-done" size={20} color={colors.mint} />
-            <Text style={styles.appliedText}>이미 광고 제거를 구매했어요</Text>
+            <Text style={styles.appliedText}>이미 광고 제거를 샀어요</Text>
           </View>
         ) : purchaseAvailable ? (
           <PressableScale
@@ -135,7 +135,7 @@ export function AdFreeSheet({
         {testMode && purchaseAvailable && !adFree ? <Text style={styles.testNote}>개발용 테스트 결제 환경입니다. 실제 결제와 구분해 주세요.</Text> : null}
         {onRestore && !adFree ? (
           <PressableScale accessibilityRole="button" onPress={() => void restore()} disabled={purchasing || restoring} style={styles.restore}>
-            <Text style={styles.restoreText}>{restoring ? '구매 확인 중…' : '이미 산 적 있으면 구매 복원'}</Text>
+            <Text style={styles.restoreText}>{restoring ? '불러오는 중…' : '이미 산 적 있으면 불러오기'}</Text>
           </PressableScale>
         ) : null}
 

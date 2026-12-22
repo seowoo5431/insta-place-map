@@ -21,7 +21,7 @@ export const LEGAL_PATHS: Record<LegalPage, string> = {
 export const LEGAL_LABELS: Record<LegalPage, string> = {
   privacy: '개인정보 처리방침',
   terms: '이용약관',
-  support: '고객 지원',
+  support: '도움말',
 };
 
 /** `baseUrl`(기본은 앱의 API 주소) 뒤에 정책 페이지 경로를 붙인다. */

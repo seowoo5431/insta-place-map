@@ -110,9 +110,9 @@ test('지점 고르기를 켜면 안내 배너가 뜨고, 이름표 탭도 저�
   assert.match(home, /PICK_POINT_BANNER\.title/);
   assert.match(home, /accessibilityLabel="지점 고르기 취소"/);
   // 이름표(onTapSymbol) 탭에서도 같은 저장 시트로 — 예전에는 가게 카드가 열렸다.
-  const tapSymbol = home.slice(home.indexOf('onTapSymbol='), home.indexOf('onRegionIdle='));
-  assert.match(tapSymbol, /if \(pickPointMode\)/);
-  assert.match(tapSymbol, /pinPickTarget\(event\)/);
+  // 2026-12-23 성능: 핸들러를 useCallback 으로 고정해 지도에 handleMapSymbol 로 넘긴다.
+  assert.match(home, /onTapSymbol=\{active \? handleMapSymbol : undefined\}/);
+  assert.match(home, /const handleMapSymbol = useCallback\(\(event: MapSymbolTap\) => \{[\s\S]{0,400}?if \(pickPointMode\)[\s\S]{0,200}?pinPickTarget\(event\)/);
   // 빈 곳도 같은 판정 함수를 쓴다.
   assert.match(home, /pinPickTarget\(point\)/);
   // 시트에는 이름표 이름이 미리 채워진다.

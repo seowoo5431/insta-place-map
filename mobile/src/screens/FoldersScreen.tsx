@@ -1,5 +1,5 @@
-import {  useCallback, useEffect, useRef, useState, useMemo } from 'react';
-import { ActivityIndicator, Keyboard, KeyboardAvoidingView, Platform, RefreshControl, ScrollView, Share, StyleSheet, View } from 'react-native';
+import { memo, useCallback, useEffect, useRef, useState, useMemo } from 'react';
+import { ActivityIndicator, FlatList, Keyboard, KeyboardAvoidingView, Platform, RefreshControl, ScrollView, Share, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../components/AppText';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -213,6 +213,19 @@ export function FoldersScreen({ api, onClose, onSelectPlace, onOpenSharedFolder,
   const memberFolder = expandedId ? folders.find((folder) => folder.id === expandedId) ?? null : null;
   const places = detail?.id === expandedId ? detail.items : null;
 
+  // 2026-12-23 성능: 폴더 상세의 장소 목록도 FlatList 로 그린다(장소가 많아도 보이는 줄만 만든다).
+  // 행에 넘기는 삭제 핸들러는 ref 로 최신 perform 을 읽어 고정한다(행 memo 유지).
+  const removeFromFolder = useRef<(placeId: string) => void>(() => undefined);
+  removeFromFolder.current = (placeId: string) => {
+    void perform(async () => {
+      replaceFolder(await api.removeFolderPlace(String(expandedId), placeId));
+    });
+  };
+  const handleRemovePlace = useCallback((placeId: string) => removeFromFolder.current(placeId), []);
+  const renderFolderPlace = useCallback(({ item: place }: { item: Place }) => (
+    <FolderPlaceRow place={place} baseUrl={api.baseUrl} busy={busy} onSelectPlace={onSelectPlace} onRemove={handleRemovePlace} />
+  ), [api.baseUrl, busy, handleRemovePlace, onSelectPlace]);
+
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
       <View style={styles.header}>
@@ -346,20 +359,19 @@ export function FoldersScreen({ api, onClose, onSelectPlace, onOpenSharedFolder,
               </View>
             ) : null}
 
-            <ScrollView style={styles.detailList} contentContainerStyle={styles.detailListContent} keyboardShouldPersistTaps="handled">
-              {places ? (
-                places.length ? places.map((place) => (
-                  <View key={place.id} style={styles.place}>
-                    <PlaceCard place={place} baseUrl={api.baseUrl} onPress={() => onSelectPlace(place)} />
-                    <View style={styles.actions}>
-                      <Button label="빼기" variant="ghost" disabled={busy} onPress={() => void perform(async () => {
-                        replaceFolder(await api.removeFolderPlace(String(expandedId), place.id));
-                      })} />
-                    </View>
-                  </View>
-                )) : <Text style={styles.body}>담긴 장소가 없어요</Text>
-              ) : <ActivityIndicator color={colors.accent} accessibilityLabel="장소 불러오는 중" />}
-            </ScrollView>
+            <FlatList
+              style={styles.detailList}
+              contentContainerStyle={styles.detailListContent}
+              keyboardShouldPersistTaps="handled"
+              data={places ?? EMPTY_FOLDER_PLACES}
+              keyExtractor={folderPlaceKey}
+              initialNumToRender={8}
+              maxToRenderPerBatch={8}
+              windowSize={7}
+              removeClippedSubviews={Platform.OS === 'android'}
+              renderItem={renderFolderPlace}
+              ListEmptyComponent={places ? <Text style={styles.body}>담긴 장소가 없어요</Text> : <ActivityIndicator color={colors.accent} accessibilityLabel="장소 불러오는 중" />}
+            />
           </View>
         </View>
       ) : null}
@@ -401,6 +413,31 @@ export function FoldersScreen({ api, onClose, onSelectPlace, onOpenSharedFolder,
     </View>
   );
 }
+
+const EMPTY_FOLDER_PLACES: Place[] = [];
+const folderPlaceKey = (place: Place) => place.id;
+
+/** 폴더 상세 시트의 장소 한 줄(2026-12-23 성능 — memo). */
+const FolderPlaceRow = memo(function FolderPlaceRow({ place, baseUrl, busy, onSelectPlace, onRemove }: {
+  place: Place;
+  baseUrl: string;
+  busy: boolean;
+  onSelectPlace: (place: Place) => void;
+  onRemove: (placeId: string) => void;
+}) {
+  const colors = useThemeColors();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
+  const handlePress = useCallback(() => onSelectPlace(place), [onSelectPlace, place]);
+  const handleRemove = useCallback(() => onRemove(place.id), [onRemove, place.id]);
+  return (
+    <View style={styles.place}>
+      <PlaceCard place={place} baseUrl={baseUrl} onPress={handlePress} />
+      <View style={styles.actions}>
+        <Button label="빼기" variant="ghost" disabled={busy} onPress={handleRemove} />
+      </View>
+    </View>
+  );
+});
 
 const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.surface },

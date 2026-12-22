@@ -75,7 +75,7 @@ export interface AccountScreenProps {
 /**
  * 내 정보(설정) 화면.
  *
- * 2026-12-15 개편: **내 정보를 맨 위로** 올리고, 두꺼운 '도장 깨기' 카드와 섹션마다 길게 붙던
+ * 2026-12-15 개편: **내 정보를 맨 위로** 올리고, 두꺼운 도장 카드와 섹션마다 길게 붙던
  * 설명 문구를 걷어냈다. 화면은 네 덩어리만 남는다 — ① 프로필 + 3칸 통계(+한 줄 도장 막대)
  * ② 앱·이용 설정(AI 분석 무료·사용법·알림·화면 밝기·모션) ③ 약관 ④ 계정(로그아웃·삭제).
  * 긴 안내가 필요하면 그 줄을 눌렀을 때 뜨는 시트·확인 카드가 맡는다(삭제 경고도 확인 카드 안에 있다).
@@ -178,7 +178,7 @@ export function AccountScreen({
     setRestoreNotice(null);
     try {
       const error = await onRestorePurchases();
-      setRestoreNotice(error ?? '구매를 복원했어요. 이제 광고 없이 써요.');
+      setRestoreNotice(error ?? '구매를 불러왔어요. 이제 광고 없이 써요.');
     } finally {
       setRestoring(false);
     }
@@ -243,17 +243,17 @@ export function AccountScreen({
     if (deleting || signingOut) return;
     const detail =
       stats && stats.total > 0
-        ? `저장한 장소 ${stats.total}곳, 사진, 폴더, 만든 공유 링크, 분석 기록까지 계정과 함께 지워지고 되돌릴 수 없어요.`
-        : '계정 정보, 사진, 폴더, 공유 링크, 분석 기록이 함께 지워지고 되돌릴 수 없어요.';
+        ? `저장한 장소 ${stats.total}곳, 사진, 폴더, 공유 링크, 분석 기록이 모두 지워지고 되돌릴 수 없어요.`
+        : '계정 정보, 사진, 폴더, 공유 링크, 분석 기록이 모두 지워지고 되돌릴 수 없어요.';
     if (Platform.OS === 'web') {
       // 웹 미리보기에는 네이티브 Alert 이 없어 브라우저 확인창으로 같은 확인을 받는다.
       const confirmFn = (globalThis as { confirm?: (message: string) => boolean }).confirm;
-      const ok = typeof confirmFn === 'function' ? confirmFn(`계정 및 모든 데이터 삭제\n\n${detail}`) : false;
+      const ok = typeof confirmFn === 'function' ? confirmFn(`계정 삭제\n\n${detail}`) : false;
       if (ok) void performDelete();
       return;
     }
     confirmAction({
-      title: '계정 및 모든 데이터 삭제',
+      title: '계정 삭제',
       message: detail,
       confirmLabel: '삭제',
       onConfirm: () => void performDelete(),
@@ -267,7 +267,7 @@ export function AccountScreen({
     confirmAction({
       title: '로그아웃할까요?',
       message: isGuest
-        ? '체험(게스트) 계정이에요. 로그아웃하면 열쇠가 사라져 저장한 장소에 다시 접근할 수 없어요.'
+        ? '체험 계정이에요. 로그아웃하면 저장한 장소를 다시 볼 수 없어요.'
         : '다시 로그인하면 저장한 장소를 그대로 볼 수 있어요.',
       confirmLabel: '로그아웃',
       destructive: isGuest,
@@ -327,19 +327,19 @@ export function AccountScreen({
               {stats ? (
                 <>
                   <View style={styles.statsRow}>
-                    <Stat label="저장" value={stats.total} />
+                    <Stat label="담은 곳" value={stats.total} />
                     <View style={styles.statDivider} />
                     <Stat label="가고 싶은 곳" value={stats.before} />
                     <View style={styles.statDivider} />
                     <Stat label="다녀온 곳" value={stats.visited} />
                   </View>
                   <View style={styles.separator} />
-                  {/* 도장 깨기 — 두꺼운 카드 대신 한 줄(이름 · 막대 · 숫자). */}
+                  {/* 다녀온 비율 — 두꺼운 카드 대신 한 줄(이름 · 막대 · 숫자). */}
                   <View style={styles.stampRow}>
-                    <Text style={styles.stampLabel}>도장 깨기</Text>
+                    <Text style={styles.stampLabel}>다녀온 비율</Text>
                     <View
                       accessibilityRole="progressbar"
-                      accessibilityLabel={`도장 깨기 ${stats.visited} / ${stats.total}`}
+                      accessibilityLabel={`다녀온 비율 ${stats.visited} / ${stats.total}`}
                       accessibilityValue={{ min: 0, max: 100, now: stampProgress }}
                       style={styles.stampTrack}
                     >
@@ -353,7 +353,7 @@ export function AccountScreen({
               ) : meError ? (
                 <View style={styles.statsFailed}>
                   <Text style={styles.statsFailedText} accessibilityLiveRegion="polite">
-                    통계를 불러오지 못했어요. {meError}
+                    기록을 불러오지 못했어요. {meError}
                   </Text>
                   <Button label="다시 불러오기" variant="secondary" size="sm" icon="refresh"
                     onPress={() => void loadMe()} />
@@ -370,7 +370,7 @@ export function AccountScreen({
               <View style={styles.group}>
                 <SettingsRow
                   icon="log-in-outline"
-                  title="로그인하고 내 장소 이어가기"
+                  title="로그인하고 장소 이어가기"
                   chevron
                   onPress={onLinkAccount}
                   disabled={busy}
@@ -380,12 +380,12 @@ export function AccountScreen({
 
             {/* ── 앱·이용 설정 ───────────────────────────────────── */}
             <View style={styles.groupWrap}>
-              <Text style={styles.groupTitle}>앱·이용 설정</Text>
+              <Text style={styles.groupTitle}>설정</Text>
               <View style={styles.group}>
                 {/* 판매 중이 아니면 '광고 제거' 구매 줄과 복원을 아예 그리지 않는다(무료 출시 빌드). */}
                 <SettingsRow
                   icon="analytics-outline"
-                  title="AI 분석 무료"
+                  title="무료 분석 횟수"
                   value={quotaText ?? '하루 15회'}
                   chevron={adFreeSaleVisible}
                   onPress={adFreeSaleVisible ? onOpenAdFree : undefined}
@@ -397,7 +397,7 @@ export function AccountScreen({
                 <SettingsRow
                   icon="chatbubble-ellipses-outline"
                   title="의견 보내기"
-                  value="버그·제안 한 줄"
+                  value="불편한 점 한 줄"
                   chevron
                   onPress={() => {
                     setFeedbackError(null);
@@ -410,7 +410,7 @@ export function AccountScreen({
                     <View style={styles.separator} />
                     <SettingsRow
                       icon="notifications-outline"
-                      title="공유 결과 알림"
+                      title="분석 결과 알림"
                       value={analysisAlertsEnabled ? '켜짐' : '켜기'}
                       disabled={analysisAlertsEnabled}
                       onPress={onEnableAnalysisAlerts}
@@ -423,9 +423,9 @@ export function AccountScreen({
                     <View style={styles.separator} />
                     <View style={styles.row}>
                       <Ionicons name="share-outline" size={20} color={colors.inkSoft} />
-                      <Text style={styles.rowTitle}>공유 접수 배너</Text>
+                      <Text style={styles.rowTitle}>공유 중 안내 표시</Text>
                       <Switch
-                        accessibilityLabel="공유 접수 배너, 공유하면 찾고 있어요 배너를 띄웁니다"
+                        accessibilityLabel="공유 중 안내 표시, 공유하면 찾고 있어요 안내를 띄웁니다"
                         value={acceptedBanner}
                         onValueChange={onToggleAcceptedBanner}
                         trackColor={{ false: colors.lineStrong, true: colors.peanut }}
@@ -440,8 +440,8 @@ export function AccountScreen({
                 <View style={styles.separator} />
                 <View style={styles.row}>
                   <Ionicons name={theme.scheme === 'dark' ? 'moon' : 'sunny-outline'} size={20} color={colors.inkSoft} />
-                  <Text style={styles.rowTitle}>화면 밝기</Text>
-                  <View style={styles.segments} accessibilityRole="radiogroup" accessibilityLabel="화면 밝기 고르기">
+                  <Text style={styles.rowTitle}>화면 색</Text>
+                  <View style={styles.segments} accessibilityRole="radiogroup" accessibilityLabel="화면 색 고르기">
                     {THEME_MODE_OPTIONS.map((option) => {
                       const on = theme.mode === option.value;
                       return (
@@ -463,9 +463,9 @@ export function AccountScreen({
                 <View style={styles.separator} />
                 <View style={styles.row}>
                   <Ionicons name="pulse-outline" size={20} color={colors.inkSoft} />
-                  <Text style={styles.rowTitle}>화면 모션</Text>
+                  <Text style={styles.rowTitle}>움직임 효과</Text>
                   <Switch
-                    accessibilityLabel={motion.systemReduceMotion ? '화면 모션, 기기의 동작 줄이기가 켜져 있어요' : '화면 모션'}
+                    accessibilityLabel={motion.systemReduceMotion ? '움직임 효과, 기기의 동작 줄이기가 켜져 있어요' : '움직임 효과'}
                     value={motion.animated}
                     disabled={!motion.ready || motion.systemReduceMotion}
                     onValueChange={motion.toggle}
@@ -480,7 +480,7 @@ export function AccountScreen({
                     <SettingsRow
                       icon={isAdFree ? 'checkmark-circle' : 'remove-circle-outline'}
                       title="광고 제거"
-                      value={isAdFree ? '적용됨 · 평생' : `${priceLabel} · 한 번 결제`}
+                      value={isAdFree ? '적용됨' : `${priceLabel} · 한 번 결제`}
                       chevron={adFreeRow === 'buy'}
                       onPress={adFreeRow === 'buy' ? onOpenAdFree : undefined}
                     />
@@ -491,8 +491,8 @@ export function AccountScreen({
                     <View style={styles.separator} />
                     <SettingsRow
                       icon="refresh-outline"
-                      title="구매 복원"
-                      value={restoring ? '확인 중…' : '이미 산 적 있으면'}
+                      title="구매 불러오기"
+                      value={restoring ? '불러오는 중…' : '이미 산 적 있으면'}
                       onPress={() => void restore()}
                       disabled={restoring}
                     />
@@ -507,7 +507,7 @@ export function AccountScreen({
 
             {/* ── 약관·정책: 카드 없이 한 줄 링크 ──────────────── */}
             <View style={styles.groupWrap}>
-              <Text style={styles.groupTitle}>약관·정책</Text>
+              <Text style={styles.groupTitle}>약관·도움말</Text>
               <View style={styles.legalRow}>
                 <LegalLinks pages={['privacy', 'terms', 'support']} compact />
               </View>
@@ -521,7 +521,7 @@ export function AccountScreen({
 
             {/* ── 계정 ──────────────────────────────────────────── */}
             <View style={styles.groupWrap}>
-              <Text style={styles.groupTitle}>계정</Text>
+              <Text style={styles.groupTitle}>내 계정</Text>
               <View style={styles.group}>
                 <SettingsRow
                   icon="log-out-outline"
@@ -533,7 +533,7 @@ export function AccountScreen({
                 <View style={styles.separator} />
                 <SettingsRow
                   icon="trash-outline"
-                  title="계정 및 모든 데이터 삭제"
+                  title="계정 삭제"
                   danger
                   busy={deleting}
                   onPress={confirmDelete}
@@ -564,7 +564,7 @@ export function AccountScreen({
                   <Ionicons name="close" size={20} color={colors.inkSoft} />
                 </PressableScale>
               </View>
-              <Text style={styles.feedbackHint}>한 줄이면 충분해요</Text>
+              <Text style={styles.feedbackHint}>짧게 적어 주세요</Text>
               <View style={styles.feedbackChips} accessibilityRole="radiogroup" accessibilityLabel="의견 종류 고르기">
                 {FEEDBACK_CATEGORY_OPTIONS.map((option) => {
                   const on = feedbackCategory === option.value;
@@ -764,7 +764,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   statsLoading: { alignItems: 'center', paddingVertical: spacing.lg },
   statsFailed: { gap: spacing.sm, paddingHorizontal: spacing.lg, paddingVertical: spacing.md, alignItems: 'flex-start' },
   statsFailedText: { ...typography.caption, color: colors.inkSoft, fontFamily: fontFamily.regular, lineHeight: 16 },
-  // 도장 깨기 한 줄: 이름 · 얇은 막대 · 숫자.
+  // 다녀온 비율 한 줄: 이름 · 얇은 막대 · 숫자.
   stampRow: {
     flexDirection: 'row',
     alignItems: 'center',

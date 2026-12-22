@@ -99,7 +99,7 @@ test('공유 코드 칸에는 8자 코드와 받은 링크를 모두 넣을 수 
 test('계정 통계를 못 읽으면 스피너 대신 안내와 재시도를 보여 준다', () => {
   const account = read('screens/AccountScreen.tsx');
   assert.match(account, /setMeError\(toUserMessage\(err\)\)/);
-  assert.match(account, /통계를 불러오지 못했어요/);
+  assert.match(account, /기록을 불러오지 못했어요/);
   assert.match(account, /다시 불러오기/);
 });
 

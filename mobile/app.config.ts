@@ -222,6 +222,20 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         backgroundColor: '#FFFFFF',
       },
     ],
+    // 2026-12-23 성능: Pretendard 세 굵기를 **네이티브 앱 번들에 심는다**(Info.plist UIAppFonts·Android assets/fonts).
+    // 예전에는 JS 가 시작된 뒤 expo-font `useFonts` 로 4.7MB 를 읽어야 첫 글자가 그려져, 그동안 흰 화면(스플래시)이
+    // 멈춰 있었다. 네이티브에 심으면 첫 프레임부터 바로 Pretendard 로 그린다(런타임 로딩 0).
+    // 파일의 PostScript 이름(Pretendard-Regular·Medium·Bold)이 앱의 fontFamily 이름과 같다.
+    [
+      'expo-font',
+      {
+        fonts: [
+          './assets/fonts/Pretendard-Regular.otf',
+          './assets/fonts/Pretendard-Medium.otf',
+          './assets/fonts/Pretendard-Bold.otf',
+        ],
+      },
+    ],
     './plugins/analysis-background/withAnalysisBackground.cjs',
     // Android 11+ 패키지 가시성: 카카오맵·네이버지도·티맵·인스타 스킴을 `<queries>` 에 넣는다(4차 점검 #4).
     './plugins/android-queries/withAndroidQueries.cjs',
