@@ -3,10 +3,12 @@ import { Animated, StyleSheet, View } from 'react-native';
 import { AppText as Text } from './AppText';
 
 import { PressableScale } from './PressableScale';
-import { radius, spacing, spring, typography, fontFamily } from '../theme';
+import { motion, radius, spacing, typography, fontFamily } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import { useMotionSettings } from '../hooks/useMotionSettings';
 import type { ThemeColors } from '../theme/dark';
+
+import { STANDARD_EASING } from '../theme/easing';
 
 export interface SegmentOption<K extends string> {
   key: K;
@@ -68,7 +70,7 @@ export function SegmentedControl<K extends string>({
       thumb.setValue(index);
       return undefined;
     }
-    const animation = Animated.spring(thumb, { toValue: index, ...spring.settle, useNativeDriver: true });
+    const animation = Animated.timing(thumb, { toValue: index, duration: motion.transition, easing: STANDARD_EASING, useNativeDriver: true });
     animation.start();
     return () => animation.stop();
   }, [animated, index, thumb]);
@@ -123,18 +125,18 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   track: {
     flexDirection: 'row',
     padding: TRACK_PADDING,
-    borderRadius: radius.md,
+    borderRadius: radius.control,
     backgroundColor: colors.surfaceWarm,
     gap: SEGMENT_GAP,
   },
-  trackCompact: { padding: COMPACT_TRACK_PADDING, borderRadius: 12 },
+  trackCompact: { padding: COMPACT_TRACK_PADDING, borderRadius: radius.control },
   // 흰 thumb: 선택 칸 뒤에서 미끄러진다. 칸 자체는 투명해 thumb 이 비쳐 보인다.
   thumb: {
     position: 'absolute',
     top: TRACK_PADDING,
     bottom: TRACK_PADDING,
     left: TRACK_PADDING,
-    borderRadius: radius.sm,
+    borderRadius: radius.chip,
     backgroundColor: colors.surface,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.line,
@@ -144,16 +146,16 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     shadowRadius: 3,
     elevation: 1,
   },
-  thumbCompact: { borderRadius: 9, shadowOpacity: 0.14, shadowRadius: 4 },
+  thumbCompact: { borderRadius: 8 },
   segmentSlot: { flex: 1 },
   segment: {
     minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: radius.sm,
+    borderRadius: radius.chip,
     paddingHorizontal: spacing.xs,
   },
-  segmentCompact: { minHeight: 32, borderRadius: 9 },
+  segmentCompact: { minHeight: 32, borderRadius: 8 },
   label: { ...typography.small, color: colors.inkSoft, fontFamily: fontFamily.medium },
   labelOn: { color: colors.ink, fontFamily: fontFamily.bold },
 });

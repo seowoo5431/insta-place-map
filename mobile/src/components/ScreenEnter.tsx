@@ -5,6 +5,8 @@ import { motion } from '../theme';
 import { useMotionSettings } from '../hooks/useMotionSettings';
 import { SCREEN_ENTER_DURATION, screenEnterValues, type ScreenEnterVariant } from '../utils/transition';
 
+import { STANDARD_EASING } from '../theme/easing';
+
 /**
  * 화면·탭이 바뀔 때의 짧은 진입 모션(150~250ms, #37).
  *
@@ -40,8 +42,7 @@ export function ScreenEnter({ children, variant = 'fade', animated, style, repla
     const animation = Animated.timing(progress, {
       toValue: 1,
       duration: SCREEN_ENTER_DURATION,
-      // 빠르게 출발해 부드럽게 멈춘다(기본 iOS 전환과 같은 결).
-      easing: Easing.bezier(0.22, 0.9, 0.24, 1),
+      easing: STANDARD_EASING,
       useNativeDriver: true,
     });
     animation.start();

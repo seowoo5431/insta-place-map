@@ -4,6 +4,7 @@ import { AppText as Text } from './AppText';
 import { Ionicons } from '@expo/vector-icons';
 
 import { PressableScale } from './PressableScale';
+import { PeanutMark } from './PeanutMark';
 import { radius, spacing, touchSize, typography, fontFamily } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
@@ -58,6 +59,7 @@ export function SsokSheetHeader({
   return (
     <View style={styles.wrap}>
       <View style={styles.row}>
+        <PeanutMark />
         <Text accessibilityRole="header" style={styles.title} numberOfLines={1}>{title}</Text>
         {count !== null && count !== undefined ? (
           <Text kind="tight" style={styles.count}>{count}</Text>
@@ -104,24 +106,18 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: touchSize },
   title: { ...typography.heading, fontFamily: fontFamily.bold, color: colors.ink, flexShrink: 1 },
   // 장소 수 배지: 회색 알약 대신 옅은 면에 작은 숫자만.
+  // 카운트 알약 대신 조용한 평문 muted 숫자(2026-12-22 언슬롭 2차).
   count: {
     fontVariant: ['tabular-nums'],
     ...typography.caption,
     color: colors.inkSoft,
-    backgroundColor: colors.surfaceMuted,
-    borderRadius: radius.pill,
-    minWidth: 20,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    textAlign: 'center',
-    overflow: 'hidden',
   },
   spacer: { flex: 1, minWidth: spacing.xs },
   // `···`·`✕`는 헤어라인 테두리의 동그란 버튼(보이는 40, hitSlop 2 = 터치 44).
   round: {
     width: 40,
     height: 40,
-    borderRadius: 20,
+    borderRadius: radius.control,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.surface,

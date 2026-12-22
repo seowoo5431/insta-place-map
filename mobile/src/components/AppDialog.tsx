@@ -16,10 +16,12 @@ import { useHostToast, useOverlayHost } from '../hooks/useOverlayHost';
 import { useMotionSettings } from '../hooks/useMotionSettings';
 import { Snackbar } from './Snackbar';
 import type { SnackbarTone } from './Snackbar';
-import { radius, shadow, spacing, spring, typography, fontFamily } from '../theme';
+import { motion, radius, shadow, spacing, typography, fontFamily } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { PressableScale } from './PressableScale';
+
+import { STANDARD_EASING } from '../theme/easing';
 
 /**
  * 앱 안 확인·선택 카드(#36).
@@ -194,7 +196,7 @@ function DialogEnter({ style, children, ...rest }: React.ComponentProps<typeof A
       return undefined;
     }
     progress.setValue(0);
-    const animation = Animated.spring(progress, { toValue: 1, ...spring.sheet, useNativeDriver: true });
+    const animation = Animated.timing(progress, { toValue: 1, duration: motion.sheet, easing: STANDARD_EASING, useNativeDriver: true });
     animation.start();
     return () => animation.stop();
   }, [animated, progress]);
@@ -222,7 +224,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   card: {
     width: '100%',
     maxWidth: 360,
-    borderRadius: radius.xl,
+    borderRadius: radius.sheet,
     backgroundColor: colors.surface,
     padding: spacing.xl,
     gap: spacing.sm,
@@ -232,7 +234,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   message: { ...typography.body, color: colors.inkSoft, lineHeight: 21 },
   actions: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.md },
   buttonSlot: { flex: 1 },
-  button: { flex: 1, minHeight: 48, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' },
+  button: { flex: 1, minHeight: 48, borderRadius: radius.control, alignItems: 'center', justifyContent: 'center' },
   cancel: { backgroundColor: colors.surfaceMuted },
   cancelText: { ...typography.heading, color: colors.inkSoft },
   confirm: { backgroundColor: colors.primary },
@@ -240,7 +242,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   destructive: { backgroundColor: colors.dangerSoft },
   destructiveText: { color: colors.danger },
   choiceList: { gap: spacing.xs, marginTop: spacing.sm },
-  choice: { minHeight: 48, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceMuted },
+  choice: { minHeight: 48, borderRadius: radius.control, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceMuted },
   choiceDestructive: { backgroundColor: colors.dangerSoft },
   choiceText: { ...typography.heading, color: colors.ink },
 });

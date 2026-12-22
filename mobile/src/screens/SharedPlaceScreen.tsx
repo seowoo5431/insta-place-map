@@ -218,10 +218,10 @@ function makeStyles(colors: ThemeColors) {
     stateBody: { ...typography.body, color: colors.inkSoft, textAlign: 'center' },
     content: { paddingHorizontal: spacing.md, gap: spacing.md },
     photos: { gap: spacing.sm, paddingVertical: spacing.sm },
-    photo: { width: 220, height: 160, borderRadius: radius.lg },
+    photo: { width: 220, height: 160, borderRadius: radius.card },
     card: {
       backgroundColor: colors.card,
-      borderRadius: radius.lg,
+      borderRadius: radius.card,
       padding: spacing.md,
       gap: spacing.xs,
       borderWidth: StyleSheet.hairlineWidth,
@@ -234,7 +234,7 @@ function makeStyles(colors: ThemeColors) {
     noteBox: {
       marginTop: spacing.sm,
       backgroundColor: colors.surface,
-      borderRadius: radius.md,
+      borderRadius: radius.control,
       padding: spacing.sm,
       gap: 2,
     },

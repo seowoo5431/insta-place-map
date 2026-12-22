@@ -16,6 +16,8 @@ import { opacity, radius, spacing, typography, fontFamily } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 
+import { STANDARD_EASING } from '../theme/easing';
+
 /** 브랜드 색. 버튼 배경과 그 위 글자만 이 값을 쓴다(나머지는 화이트 미니멀 토큰). */
 const brand = {
   kakao: '#FEE500',
@@ -149,7 +151,7 @@ export function LoginScreen({
     const run = Animated.timing(revealClock, {
       toValue: 1,
       duration: loginRevealTotalMs(),
-      easing: Easing.linear,
+      easing: STANDARD_EASING,
       useNativeDriver: true,
     });
     run.start();
@@ -428,13 +430,13 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     paddingBottom: spacing.xl,
   },
   linkHeader: { flexDirection: 'row', justifyContent: 'flex-end', paddingTop: spacing.xs },
-  closeButton: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  closeButton: { width: 44, height: 44, borderRadius: radius.control, alignItems: 'center', justifyContent: 'center' },
   hero: { alignItems: 'center' },
   badge: {
     marginTop: spacing.lg,
     minHeight: 24,
     paddingHorizontal: spacing.md,
-    borderRadius: radius.pill,
+    borderRadius: radius.chip,
     backgroundColor: colors.peanutSoft,
     alignItems: 'center',
     justifyContent: 'center',
@@ -451,13 +453,13 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     gap: 8,
     marginTop: spacing.md,
     padding: spacing.md,
-    borderRadius: radius.md,
+    borderRadius: radius.control,
     backgroundColor: colors.surfaceMuted,
   },
   noticeText: { ...typography.small, color: colors.inkSoft, flex: 1, lineHeight: 18 },
   kakaoButton: {
     minHeight: 52,
-    borderRadius: radius.pill,
+    borderRadius: radius.control,
     backgroundColor: brand.kakao,
     flexDirection: 'row',
     alignItems: 'center',
@@ -468,7 +470,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   kakaoText: { ...typography.heading, fontSize: 15, color: BRAND_ON_LIGHT, fontFamily: fontFamily.medium },
   naverButton: {
     minHeight: 52,
-    borderRadius: radius.pill,
+    borderRadius: radius.control,
     backgroundColor: brand.naver,
     flexDirection: 'row',
     alignItems: 'center',
@@ -479,7 +481,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   naverMark: {
     width: 20,
     height: 20,
-    borderRadius: 4,
+    borderRadius: 8,
     backgroundColor: colors.white,
     alignItems: 'center',
     justifyContent: 'center',
@@ -487,7 +489,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   naverMarkText: { fontSize: 12, fontFamily: fontFamily.bold, color: brand.naver, lineHeight: 15 },
   appleButton: {
     minHeight: 52,
-    borderRadius: radius.pill,
+    borderRadius: radius.control,
     backgroundColor: brand.apple,
     flexDirection: 'row',
     alignItems: 'center',
@@ -497,7 +499,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   appleText: { ...typography.heading, fontSize: 15, color: colors.white },
   googleButton: {
     minHeight: 52,
-    borderRadius: radius.pill,
+    borderRadius: radius.control,
     backgroundColor: colors.white,
     borderWidth: 1,
     borderColor: colors.lineStrong,
@@ -512,7 +514,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   errorBox: {
     marginTop: spacing.sm,
     padding: spacing.md,
-    borderRadius: radius.md,
+    borderRadius: radius.control,
     backgroundColor: colors.dangerSoft,
   },
   errorText: { ...typography.small, color: colors.danger, lineHeight: 18 },

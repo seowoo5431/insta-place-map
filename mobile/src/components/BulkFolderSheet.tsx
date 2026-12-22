@@ -112,7 +112,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   backdrop: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, backgroundColor: colors.overlay },
   sheet: {
     position: 'absolute', left: 0, right: 0, bottom: 0,
-    backgroundColor: colors.surface, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl,
+    backgroundColor: colors.surface, borderTopLeftRadius: radius.sheet, borderTopRightRadius: radius.sheet,
     paddingHorizontal: spacing.lg, paddingTop: spacing.sm, gap: spacing.xs, maxHeight: '70%',
   },
   handle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: colors.lineStrong, marginBottom: spacing.sm },
@@ -124,7 +124,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   listContent: { gap: spacing.xs, paddingBottom: spacing.sm },
   row: {
     flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 52,
-    paddingHorizontal: spacing.md, borderRadius: radius.md, backgroundColor: colors.surfaceMuted,
+    paddingHorizontal: spacing.md, borderRadius: radius.control, backgroundColor: colors.surfaceMuted,
   },
   rowTitle: { ...typography.body, color: colors.ink, flex: 1 },
   rowMeta: { ...typography.caption, color: colors.inkSoft },

@@ -6,6 +6,8 @@ import { hideNativeSplash } from '../../services/splashScreen';
 import { SPLASH_BACKGROUND } from './loginArt';
 import { SPLASH_TIMING, splashMinimumDuration } from './splashTiming';
 
+import { STANDARD_EASING } from '../../theme/easing';
+
 /**
  * 앱이 켜질 때의 첫 화면.
  *
@@ -71,7 +73,7 @@ export function SplashIntro({ leaving, onMorph, onFinish }: SplashIntroProps) {
       const walk = Animated.timing(fade, {
         toValue: 0,
         duration: SPLASH_TIMING.fade,
-        easing: Easing.out(Easing.quad),
+        easing: STANDARD_EASING,
         useNativeDriver: true,
       });
       walk.start(({ finished: played }) => {

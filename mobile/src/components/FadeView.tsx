@@ -4,6 +4,8 @@ import { Animated, Easing, type StyleProp, type ViewStyle } from 'react-native';
 import { motion } from '../theme';
 import { useMotionSettings } from '../hooks/useMotionSettings';
 
+import { STANDARD_EASING } from '../theme/easing';
+
 /**
  * 나타날 때 한 번만 부드럽게 떠오르는 컨테이너(접히는 영역·상태 카드).
  * 화면 진입 모션과 달리 `flex:1` 을 잡지 않아, 일반 블록 안에 그대로 넣을 수 있다.
@@ -34,7 +36,7 @@ export function FadeView({ children, replayKey, rise = 6, delay = 0, animated, s
       toValue: 1,
       delay,
       duration: motion.transition,
-      easing: Easing.out(Easing.cubic),
+      easing: STANDARD_EASING,
       useNativeDriver: true,
     });
     animation.start();
@@ -78,10 +80,10 @@ export function Pop({
       return;
     }
     scale.setValue(0.72);
-    const animation = Animated.spring(scale, {
+    const animation = Animated.timing(scale, {
       toValue: 1,
-      friction: 5,
-      tension: 180,
+      duration: motion.pop,
+      easing: STANDARD_EASING,
       useNativeDriver: true,
     });
     animation.start();

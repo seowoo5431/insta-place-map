@@ -53,7 +53,7 @@ import { ShareConfirmScreen } from './src/screens/ShareConfirmScreen';
 import { ShareMapScreen } from './src/screens/ShareMapScreen';
 import { SharedMapScreen } from './src/screens/SharedMapScreen';
 import { SharedPlaceScreen } from './src/screens/SharedPlaceScreen';
-import { shadow, spacing, typography, fontFamily } from './src/theme';
+import { radius, shadow, spacing, typography, fontFamily } from './src/theme';
 import type { ThemeColors } from './src/theme/dark';
 import { ThemeProvider, useTheme } from './src/hooks/useTheme';
 import { MotionSettingsProvider } from './src/hooks/useMotionSettings';
@@ -1981,7 +1981,7 @@ function TabButton({
       style={styles.tabItem}
     >
       {/* 켜질 때 알약이 부드럽게 차오르고 아이콘이 스프링으로 톡 튄다(2026-12-17). */}
-      <TabIconBounce active={on} pillColor={colors.surfaceMuted} style={styles.tabIcon}>
+      <TabIconBounce active={on} style={styles.tabIcon}>
         <Ionicons name={on ? activeIcon : icon} size={24} color={on ? colors.ink : colors.inkFaint} />
       </TabIconBounce>
       <Text kind="tight" style={[styles.tabLabel, on ? styles.tabLabelOn : null]}>{label}</Text>
@@ -2005,7 +2005,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   tabSlot: { flex: 1 },
   tabItem: { alignItems: 'center', gap: 4, minHeight: 56, justifyContent: 'center' },
-  tabIcon: { width: 56, height: 32, borderRadius: 16 },
+  tabIcon: { width: 56, height: 32, borderRadius: radius.control },
   tabLabel: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.medium },
   tabLabelOn: { color: colors.ink, fontFamily: fontFamily.bold },
   addTab: { alignItems: 'center', gap: 4, minHeight: 48, justifyContent: 'center' },

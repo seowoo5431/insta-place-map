@@ -2,11 +2,13 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Animated, PanResponder, ScrollView, StyleSheet, View } from 'react-native';
 
 import { useMotionSettings } from '../hooks/useMotionSettings';
-import { radius, shadow, spacing } from '../theme';
+import { motion, radius, shadow, spacing } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { placeSheetSwipe } from '../utils/homeSheet';
 import { previewSheetSizing } from '../utils/previewSheetLayout';
+
+import { STANDARD_EASING } from '../theme/easing';
 
 interface Props {
   availableHeight: number;
@@ -94,10 +96,10 @@ export function PlacePreviewSheet({ availableHeight, expanded, closing, header, 
     }
     const velocity = releaseVelocity.current;
     releaseVelocity.current = 0;
-    const spring = Animated.spring(progress, { toValue: target, velocity, stiffness: 330, damping: 34,
-      mass: 1, overshootClamping: true, useNativeDriver: true });
-    spring.start(({ finished }) => { if (finished) finish(); });
-    return () => spring.stop();
+    const animation = Animated.timing(progress, { toValue: target, duration: closing ? motion.sheetClose : motion.sheet,
+      easing: STANDARD_EASING, useNativeDriver: true });
+    animation.start(({ finished }) => { if (finished) finish(); });
+    return () => animation.stop();
   }, [animated, closing, compactHeight, expanded, fullHeight, hideProgress, measured, onDismissed, onHeightSettled, progress, settleCount]);
 
   const responder = useMemo(() => {
@@ -140,7 +142,7 @@ export function PlacePreviewSheet({ availableHeight, expanded, closing, header, 
   const pager = useMemo(() => {
     const reset = () => {
       if (!animated) { swipeX.setValue(0); return; }
-      Animated.spring(swipeX, { toValue: 0, speed: 24, bounciness: 0, useNativeDriver: true }).start();
+      Animated.timing(swipeX, { toValue: 0, duration: motion.transition, easing: STANDARD_EASING, useNativeDriver: true }).start();
     };
     return PanResponder.create({
       onMoveShouldSetPanResponder: (_event, gesture) => Boolean(onSwipe)
@@ -196,7 +198,7 @@ export function PlacePreviewSheet({ availableHeight, expanded, closing, header, 
 const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   // 2026-12-20 시안: 지도 하단 카드 — 모서리 28px, 테두리 선 없이 그늘로만 띄운다.
   panel: { position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: colors.surface,
-    borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, ...shadow.md, elevation: 0,
+    borderTopLeftRadius: radius.sheet, borderTopRightRadius: radius.sheet, ...shadow.md, elevation: 0,
     // 2026-12-17: 접힌 카드 내용이 시트 밑변을 넘치면 화면(overflow hidden) 끝에서 뚝 잘려
     // 광고 자리와 맞닿아 '광고가 카드를 덮은 것'처럼 보였다. 시트 안에서 둥글게 잘라 낸다.
     overflow: 'hidden' },

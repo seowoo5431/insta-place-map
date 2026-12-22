@@ -4,6 +4,8 @@ import { Animated, Easing, type StyleProp, type ViewStyle } from 'react-native';
 import { motion } from '../theme';
 import { useMotionSettings } from '../hooks/useMotionSettings';
 
+import { STANDARD_EASING } from '../theme/easing';
+
 /**
  * 목록·코스 카드의 순차 등장(staggered fade-up).
  *
@@ -25,7 +27,7 @@ export interface StaggerProps {
   style?: StyleProp<ViewStyle>;
 }
 
-export const STAGGER_STEP = 24;
+export const STAGGER_STEP = motion.stagger;
 
 export function Stagger({ children, index, step = STAGGER_STEP, maxIndex = 8, rise = 10, animated, style }: StaggerProps) {
   const { animated: motionOn } = useMotionSettings();
@@ -42,7 +44,7 @@ export function Stagger({ children, index, step = STAGGER_STEP, maxIndex = 8, ri
       toValue: 1,
       duration: motion.transition,
       delay: Math.min(Math.max(0, index), maxIndex) * step,
-      easing: Easing.out(Easing.cubic),
+      easing: STANDARD_EASING,
       useNativeDriver: true,
     });
     animation.start();

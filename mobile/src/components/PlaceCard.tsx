@@ -190,7 +190,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.surface,
     paddingHorizontal: 4,
     paddingVertical: 1,
-    borderRadius: 6,
+    borderRadius: 8,
     overflow: 'hidden',
   },
   meta: { ...typography.small, color: colors.inkSoft },

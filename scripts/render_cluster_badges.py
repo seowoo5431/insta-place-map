@@ -30,8 +30,8 @@ RING_PT = 2.5        # 테두리 두께(pt) — 지도 위에서 원이 배경�
 
 # 낮: 쿨 그레이 원 + 흰 링. 밤: 밝은 회색 원 + 어두운 링(밤 지도 위에서 경계가 보이게).
 THEMES = {
-    "light": {"fill": "#626C7A", "ring": "#FFFFFF"},
-    "dark": {"fill": "#B8C0CC", "ring": "#12161C"},
+    "light": {"fill": "#6E6559", "ring": "#FFFFFF"},
+    "dark": {"fill": "#B5AC9E", "ring": "#1C1A18"},
 }
 
 
@@ -50,7 +50,7 @@ def draw_badge(fill: str, ring: str) -> Image.Image:
     shadow = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     ImageDraw.Draw(shadow).ellipse(
         [center - outer, center - outer + pt(1.2), center + outer, center + outer + pt(1.2)],
-        fill="#0F172A",
+        fill="#1F1B16",
     )
     shadow = shadow.filter(ImageFilter.GaussianBlur(pt(1.6)))
     shadow.putalpha(shadow.getchannel("A").point(lambda a: int(a * 0.22)))

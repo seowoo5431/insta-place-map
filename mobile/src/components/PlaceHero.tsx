@@ -216,7 +216,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     gap: 4,
     paddingHorizontal: 8,
     paddingVertical: 4,
-    borderRadius: radius.pill,
+    borderRadius: radius.chip,
     backgroundColor: 'rgba(255,255,255,0.22)',
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: 'rgba(255,255,255,0.38)',
@@ -233,7 +233,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   address: { ...typography.small, color: 'rgba(255,255,255,0.9)', fontFamily: fontFamily.medium, flexShrink: 1 },
   addressOnWash: { color: colors.inkSoft },
   cover: {
-    borderRadius: radius.lg,
+    borderRadius: radius.card,
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',

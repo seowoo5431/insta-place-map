@@ -92,7 +92,7 @@ test('#37 전환 모션·가장자리 스와이프는 transition 값과 연결�
   const enter = read('components/ScreenEnter.tsx');
   assert.match(enter, /screenEnterValues/);
   assert.match(enter, /SCREEN_ENTER_DURATION/);
-  assert.match(enter, /Easing\.bezier/);
+  assert.match(enter, /STANDARD_EASING/);
   const back = read('components/EdgeSwipeBack.tsx');
   assert.match(back, /edgeSwipeShadow/);
   assert.match(back, /edgeSwipeCorner/);

@@ -10,6 +10,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 
+import { motion } from '../theme';
 import { useMotionSettings } from '../hooks/useMotionSettings';
 import { useThemeColors } from '../hooks/useTheme';
 import { hapticLight } from '../services/haptics';
@@ -20,6 +21,8 @@ import {
   swipeTranslate,
 } from '../utils/swipeBack';
 import { edgeSwipeCorner, edgeSwipeShadow } from '../utils/transition';
+
+import { STANDARD_EASING } from '../theme/easing';
 
 /**
  * iOS 전체화면 서브 뷰의 가장자리 스와이프 뒤로가기(#37).
@@ -61,15 +64,13 @@ export function EdgeSwipeBack({ children, onBack, enabled = true, style }: EdgeS
   const settleBack = useCallback(
     (velocity = 0) => {
       translateX.stopAnimation(() => {
-        Animated.spring(translateX, {
+        Animated.timing(translateX, {
           toValue: 0,
-          // 놓는 방향의 속도를 살짝 받아 제자리로 돌아간다(빠르게 놓으면 더 빨리).
-          velocity: Math.max(0, velocity) * 0.15,
-          friction: 7,
-          tension: 140,
+          duration: motion.transition,
+          easing: STANDARD_EASING,
           useNativeDriver: true,
         }).start();
-        Animated.timing(chrome, { toValue: 0, duration: 180, useNativeDriver: false }).start();
+        Animated.timing(chrome, { toValue: 0, duration: motion.transition, easing: STANDARD_EASING, useNativeDriver: false }).start();
       });
     },
     [chrome, translateX],
@@ -86,7 +87,7 @@ export function EdgeSwipeBack({ children, onBack, enabled = true, style }: EdgeS
     Animated.timing(translateX, {
       toValue: Math.max(widthRef.current, 1),
       duration: EDGE_SWIPE_EXIT_DURATION,
-      easing: Easing.in(Easing.quad),
+      easing: STANDARD_EASING,
       useNativeDriver: true,
     }).start(() => {
       // 다음 화면이 밀린 채로 뜨지 않게 먼저 되돌린 뒤 닫는다.

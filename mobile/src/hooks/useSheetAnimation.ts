@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, PanResponder } from 'react-native';
 
-import { motion, spring } from '../theme';
+import { motion } from '../theme';
 import { useMotionSettings } from '../hooks/useMotionSettings';
 import { hapticLight } from '../services/haptics';
 import { shouldDismissSheet, shouldStartSheetDrag } from '../utils/sheetDismiss';
+
+import { STANDARD_EASING } from '../theme/easing';
 
 /** 닫히는 동안 시트가 아래로 빠지는 거리(px). */
 const CLOSE_OFFSET = 32;
@@ -48,10 +50,11 @@ export function useSheetAnimation(visible: boolean, options: SheetAnimationOptio
         return undefined;
       }
       progress.setValue(0);
-      // 여는 것은 스프링: 아래에서 올라와 흔들림 없이 '무게감 있게' 앉는다(2026-12-17 손맛).
-      const animation = Animated.spring(progress, {
+      // 여는 것은 같은 곡선의 timing: 아래에서 올라와 흔들림 없이 앉는다(2026-12-22 패스 9).
+      const animation = Animated.timing(progress, {
         toValue: 1,
-        ...spring.sheet,
+        duration: motion.sheet,
+        easing: STANDARD_EASING,
         useNativeDriver: true,
       });
       animation.start();
@@ -67,7 +70,7 @@ export function useSheetAnimation(visible: boolean, options: SheetAnimationOptio
     const animation = Animated.timing(progress, {
       toValue: 0,
       duration: motion.sheetClose,
-      easing: Easing.in(Easing.cubic),
+      easing: STANDARD_EASING,
       useNativeDriver: true,
     });
     animation.start(({ finished }) => {
@@ -77,9 +80,10 @@ export function useSheetAnimation(visible: boolean, options: SheetAnimationOptio
   }, [drag, enabled, progress, visible]);
 
   const settleBack = useCallback(() => {
-    Animated.spring(drag, {
+    Animated.timing(drag, {
       toValue: 0,
-      ...spring.settle,
+      duration: motion.transition,
+      easing: STANDARD_EASING,
       useNativeDriver: true,
     }).start();
   }, [drag]);
@@ -107,7 +111,7 @@ export function useSheetAnimation(visible: boolean, options: SheetAnimationOptio
           Animated.timing(drag, {
             toValue: gesture.dy + 260,
             duration: motion.sheetClose,
-            easing: Easing.in(Easing.quad),
+            easing: STANDARD_EASING,
             useNativeDriver: true,
           }).start(() => {
             // drag 를 되돌리지 않는다: 시트가 내려간 자리에서 그대로 사라지고,

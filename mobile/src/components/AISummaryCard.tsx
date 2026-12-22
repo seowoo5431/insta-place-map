@@ -85,7 +85,7 @@ export { summaryToNote };
 const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   card: {
     backgroundColor: colors.card,
-    borderRadius: radius.lg,
+    borderRadius: radius.card,
     padding: spacing.screen,
     gap: spacing.sm,
   },
@@ -96,7 +96,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     gap: 4,
     paddingHorizontal: 8,
     paddingVertical: 4,
-    borderRadius: radius.pill,
+    borderRadius: radius.chip,
     backgroundColor: colors.peanutSoft,
   },
   badgeText: { ...typography.caption, color: colors.accent, fontFamily: fontFamily.bold },
@@ -106,7 +106,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     gap: 4,
     paddingHorizontal: 8,
     paddingVertical: 8,
-    borderRadius: radius.pill,
+    borderRadius: radius.chip,
     backgroundColor: colors.surface,
     minHeight: 32,
   },

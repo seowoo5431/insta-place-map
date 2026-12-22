@@ -4,15 +4,17 @@ import { Ionicons } from '@expo/vector-icons';
 
 import { PressableScale } from './PressableScale';
 import { AppText } from './AppText';
-import { spacing, spring, typography, fontFamily } from '../theme';
+import { motion, spacing, typography, fontFamily } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import { useMotionSettings } from '../hooks/useMotionSettings';
+
+import { STANDARD_EASING } from '../theme/easing';
 
 /**
  * 별점(1~5). 별 하나를 누르면 그 별만 살짝 튀며 채워지고, 손끝에 선택 진동이 온다.
  *
  * - 다시 같은 별을 누르면 0(평가 안 함)으로 돌아간다 — 화면이 그 규칙을 그대로 쓴다.
- * - 채워지는 별은 `spring.bounce` 로 0.86 → 1 로 튄다(크기만 움직여 가볍다).
+ * - 채워지는 별은 `motion.pop` 길이의 timing 으로 0.86 → 1 로 작게 돌아온다(오버슈트 없음).
  * - 모션을 꺼 두면 크기 변화 없이 채움만 바뀐다.
  */
 export interface StarRatingProps {
@@ -76,7 +78,7 @@ function Star({
       return undefined;
     }
     scale.setValue(0.86);
-    const animation = Animated.spring(scale, { toValue: 1, ...spring.bounce, useNativeDriver: true });
+    const animation = Animated.timing(scale, { toValue: 1, duration: motion.pop, easing: STANDARD_EASING, useNativeDriver: true });
     animation.start();
     return () => animation.stop();
   }, [animated, filled, scale]);

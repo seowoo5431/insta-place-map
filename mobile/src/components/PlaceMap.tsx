@@ -1188,7 +1188,7 @@ const styles = StyleSheet.create({
   // 바탕색 회색 쐐기가 남았다(2026-12-09 B-3). 둥글게 쓰는 화면은 바깥 틀이 자운다.
   wrapper: { flex: 1 },
   map: { flex: 1 },
-  mapSetupNotice: { position: 'absolute', zIndex: 2, left: spacing.md, right: spacing.md, flexDirection: 'row', gap: 8, padding: spacing.md, borderRadius: radius.md, ...shadow.sm },
+  mapSetupNotice: { position: 'absolute', zIndex: 2, left: spacing.md, right: spacing.md, flexDirection: 'row', gap: 8, padding: spacing.md, borderRadius: radius.control, ...shadow.sm },
   mapSetupText: { ...typography.small, flex: 1, lineHeight: 20 },
   // zIndex: 네이버 지도는 네이티브 뷰라, 같은 부모의 뒤 형제가 지도 위에 오지 못하는 기기가 있다.
   // 도구 버튼은 언제나 지도 위에 있어야 하므로 합성 레이어 순서를 숫자로 고정한다(2026-12-15).
@@ -1200,13 +1200,13 @@ const styles = StyleSheet.create({
     right: spacing.screen,
     zIndex: 3,
     width: 44,
-    borderRadius: radius.md,
+    borderRadius: radius.control,
     borderWidth: 1,
     overflow: 'hidden',
   },
   zoomPill: {
     width: 44,
-    borderRadius: radius.md,
+    borderRadius: radius.control,
     borderWidth: 1,
     overflow: 'hidden',
   },
@@ -1231,7 +1231,7 @@ const styles = StyleSheet.create({
     maxWidth: 220,
     paddingHorizontal: spacing.md,
     paddingVertical: 8,
-    borderRadius: radius.md,
+    borderRadius: radius.control,
   },
   noticeText: { ...typography.caption, fontFamily: fontFamily.regular, lineHeight: 16 },
   pinSnapshot: {

@@ -107,15 +107,16 @@ test('앱 어디에도 폭죽·파티클 장식이 남아 있지 않다', () => 
   assert.equal(existsSync(path.join(SRC, 'components', 'Confetti.tsx')), false, '폭죽 컴포넌트 파일이 남아 있다');
 });
 
-test('누르는 반응(PressableScale)은 기본으로 가벼운 진동을 주고 스프링으로 돌아온다', () => {
+test('누르는 반응(PressableScale)은 기본으로 가벼운 진동을 주고 한 곡선의 타이밍으로 돌아온다', () => {
   const pressable = readFileSync(path.join(SRC, 'components', 'PressableScale.tsx'), 'utf8');
   assert.match(pressable, /haptic\?: boolean/);
   assert.match(pressable, /hapticLight\(hapticKind, hapticOn\)/);
   // 화면 모션을 꺼 두면 진동도 울리지 않는다.
   assert.match(pressable, /const hapticOn = haptic \?\? motionOn/);
-  // 손을 떼면 스프링으로 살짝 튀며 제자리로(쫀득한 복귀). 누를 때는 즉답.
-  assert.match(pressable, /Animated\.spring\(press, \{[\s\S]{0,120}spring\.press/);
-  assert.match(pressable, /duration: motion\.press/);
+  // 2026-12-22 패스 9: 오버슈트 스프링을 걷어 내고 같은 곡선의 타이밍으로 제자리로 돌아온다.
+  assert.match(pressable, /Animated\.timing\(press, \{[\s\S]{0,160}duration: motion\.press/);
+  assert.match(pressable, /easing: STANDARD_EASING/);
+  assert.equal(/Animated\.spring/.test(pressable), false, '오버슈트 스프링이 남아 있다');
   // 큰 카드는 덜 줄어든다(요소 크기에 맞춘 세기).
   assert.match(pressable, /pressScale\[intensity\]/);
 });

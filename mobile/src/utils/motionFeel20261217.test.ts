@@ -28,28 +28,32 @@ test('장식(폭죽) 없이 손맛 부품만 있다', () => {
   }
 });
 
-test('누르는 반응은 스프링으로 돌아오고, 요소 크기에 맞춰 덜/더 줄어든다', () => {
+test('누르는 반응은 한 곡선의 타이밍으로 돌아오고, 요소 크기에 맞춰 덜/더 줄어든다', () => {
   const pressable = read('components/PressableScale.tsx');
-  assert.match(pressable, /spring\.press/);
+  assert.match(pressable, /STANDARD_EASING/);
+  assert.equal(/spring\.press|Animated\.spring/.test(pressable), false, '스프링 복귀가 남아 있다');
   assert.match(pressable, /type PressIntensity/);
   assert.match(pressable, /intensity = 'button'/);
   const tokens = read('theme/tokens.ts');
-  assert.match(tokens, /export const pressScale = \{[\s\S]{0,120}chip: 0\.955,[\s\S]{0,80}button: 0\.97,[\s\S]{0,80}card: 0\.985,/);
+  assert.match(tokens, /export const pressScale = \{[\s\S]{0,120}chip: 0\.97,[\s\S]{0,80}button: 0\.975,[\s\S]{0,80}card: 0\.98,/);
 });
 
-test('하단 탭은 켜질 때 알약이 차오르고 아이콘이 톡 튄다', () => {
+test('하단 탭은 켜질 때 알약 없이 잉크 아이콘·라벨만, 아이콘은 짧은 타이밍으로 반응한다', () => {
   const app = readFileSync(path.join(SRC, '..', 'App.tsx'), 'utf8');
-  assert.match(app, /<TabIconBounce active=\{on\}/);
+  assert.match(app, /<TabIconBounce active=\{on\} style=\{styles\.tabIcon\}>/);
+  assert.equal(/pillColor=/.test(app), false, '탭 바의 크림 알약이 남아 있다');
   assert.equal(/styles\.tabIconOn/.test(app), false, '예전 즉시 반전 스타일이 남아 있다');
   const bounce = read('components/TabIconBounce.tsx');
-  assert.match(bounce, /spring\.bounce/);
+  assert.match(bounce, /Animated\.timing\(bounce, \{ toValue: 1, duration: motion\.pop, easing: STANDARD_EASING/);
+  assert.equal(/Animated\.spring/.test(bounce), false, '오버슈트 스프링이 남아 있다');
   assert.match(bounce, /opacity: pill/);
 });
 
-test('필터 칩·방문·별점은 색이 이어지고 작게 튀는 공통 부품을 쓴다', () => {
+test('필터 칩·방문·별점은 색이 이어지고 같은 곡선의 짧은 타이밍으로 반응하는 공통 부품을 쓴다', () => {
   const pill = read('components/StatePill.tsx');
   assert.match(pill, /progress\.interpolate\(\{ inputRange: \[0, 1\], outputRange: \[palette\.offFace, palette\.onFace\] \}\)/);
-  assert.match(pill, /spring\.bounce/);
+  assert.match(pill, /Animated\.timing\(pop, \{ toValue: 1, duration: motion\.pop, easing: STANDARD_EASING/);
+  assert.equal(/Animated\.spring/.test(pill), false, '오버슈트 스프링이 남아 있다');
   assert.match(pill, /hapticLight\(hapticKind\)/);
 
   const home = read('screens/HomeScreen.tsx');
@@ -63,10 +67,12 @@ test('필터 칩·방문·별점은 색이 이어지고 작게 튀는 공통 부
   assert.equal(/statusChipOn|verdictChipOn/.test(detail), false, '켜짐 색을 화면에서 따로 칠하고 있다');
 });
 
-test('시트는 스프링으로 앉고, 닫힘은 지금처럼 역재생한다', () => {
+test('시트는 시트 길이의 타이밍으로 앉고, 닫힘은 역재생한다', () => {
   const hook = read('hooks/useSheetAnimation.ts');
-  assert.match(hook, /Animated\.spring\(progress, \{[\s\S]{0,120}spring\.sheet/);
+  assert.match(hook, /Animated\.timing\(progress, \{[\s\S]{0,160}duration: motion\.sheet/);
   assert.match(hook, /motion\.sheetClose/);
+  assert.match(hook, /STANDARD_EASING/);
+  assert.equal(/Animated\.spring/.test(hook), false, '스프링 시트 모션이 남아 있다');
 });
 
 test('손끝 진동은 한 표에서 고르고, 되돌릴 수 없는 일은 경고로 알린다', () => {
@@ -86,7 +92,7 @@ test('2026-12-22 언슬롭 1차: 그림자는 sm·md 두 단계뿐이고 검색�
   assert.match(tokens, /md: \{[\s\S]{0,200}shadowRadius: 24/);
   assert.equal(/floatSoft|\bbar:\s*\{|\bcta:\s*\{/.test(tokens), false, '5단계 그림자 토큰이 남아 있다');
   const home = read('screens/HomeScreen.tsx');
-  assert.match(home, /searchGlass: \{ borderRadius: radius\.pill, \.\.\.shadow\.md \}/);
+  assert.match(home, /searchGlass: \{ borderRadius: radius\.control, \.\.\.shadow\.md \}/);
   // 2026-12-19: 지도 위 '이 지역 다시 찾기' 알약(areaPill)은 제거됐다.
   assert.doesNotMatch(home, /areaPill/);
 });

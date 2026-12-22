@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { characterSize, colors, fontFamily, motion, palette, pressScale, radius, shadow, spacing, spring, typography } from './tokens';
+import { characterSize, colors, fontFamily, motion, motionEasing, palette, pressScale, radius, shadow, spacing, spring, typography } from './tokens';
 
 /**
  * 디자인 토큰 회귀 검사.
@@ -75,24 +75,24 @@ test('theme: 밝은 바탕에 어두운 글자를 쓴다', () => {
   assert.ok(luminance(colors.ink) < 0.05);
 });
 
-test('theme: 화면 전환 모션은 150~250ms 안에 끝난다', () => {
-  for (const name of ['fade', 'transition', 'sheet'] as const) {
-    assert.ok(motion[name] >= 150, `${name} 이 150ms 보다 짧다`);
-    assert.ok(motion[name] <= 250, `${name} 이 250ms 보다 길다`);
-  }
-  // 누르는 반응은 즉답이어야 한다(눌림 70ms, 예전 이름 tap 90ms).
-  assert.ok(motion.press <= 90);
-  assert.ok(motion.tap <= 120);
-  // 상태 전환(칩·토글)은 진입 모션보다 짧게 — 손을 떼고 나서 기다리면 굼떠 보인다.
-  assert.ok(motion.chip > motion.press && motion.chip <= motion.transition + 20);
-  // 스프링은 흔들리지 않게 감쇠를 충분히 준다(damping 이 낮으면 장난감처럼 튄다).
+test('theme: 모션은 3단 길이(누름·전환·시트)와 한 곡선만 쓴다(2026-12-22 패스 9)', () => {
+  // 누름 120~180 / 전환 160~220 / 시트 300~400ms, stagger 48.
+  assert.ok(motion.press >= 120 && motion.press <= 180, `press ${motion.press}`);
+  assert.ok(motion.transition >= 160 && motion.transition <= 220, `transition ${motion.transition}`);
+  assert.ok(motion.sheet >= 300 && motion.sheet <= 400, `sheet ${motion.sheet}`);
+  assert.ok(motion.sheetClose >= 240 && motion.sheetClose <= motion.sheet);
+  assert.equal(motion.stagger, 48);
+  assert.equal(motion.chip, motion.transition);
+  // 하나뿐인 이징 곡선 cubic-bezier(0.22, 1, 0.36, 1).
+  assert.deepEqual([...motionEasing], [0.22, 1, 0.36, 1]);
+  // 스프링은 오버슈트 없이 감쇠를 충분히 준다.
   for (const name of ['press', 'sheet', 'bounce', 'settle'] as const) {
-    assert.ok(spring[name].damping >= 9, `${name} 스프링이 너무 잘 튄다`);
+    assert.ok(spring[name].damping >= 20, `${name} 스프링이 아직 튄다`);
     assert.ok(spring[name].stiffness >= 200, `${name} 스프링이 너무 무디다`);
   }
-  // 눌림 비율은 0.96~0.985 사이만 쓴다 — 더 줄이면 카드가 흔들려 보인다.
+  // 눌림 비율은 0.97~0.98 만 쓴다.
   for (const name of ['chip', 'button', 'card'] as const) {
-    assert.ok(pressScale[name] >= 0.95 && pressScale[name] <= 0.99, `${name} ${pressScale[name]}`);
+    assert.ok(pressScale[name] >= 0.97 && pressScale[name] <= 0.98, `${name} ${pressScale[name]}`);
   }
   assert.ok(pressScale.card > pressScale.button && pressScale.button > pressScale.chip);
 });
@@ -108,7 +108,8 @@ test('theme: 카드 면과 헤어라인이 바탕에서 조용히 구분된다',
 });
 
 test('theme: 토큰 값이 서로 어긋나지 않는다', () => {
-  assert.ok(radius.sm < radius.md && radius.md < radius.lg && radius.lg < radius.xl);
+  assert.deepEqual([radius.chip, radius.control, radius.card, radius.sheet, radius.round], [8, 12, 16, 20, 999]);
+  assert.equal(radius.round, 999);
   assert.ok(spacing.xs < spacing.sm && spacing.sm < spacing.md && spacing.md < spacing.lg);
   assert.ok(spacing.lg <= spacing.screen, '화면 좌우 여백은 기본 간격보다 넉넉해야 한다');
   assert.ok(typography.display.fontSize > typography.title.fontSize);

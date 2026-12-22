@@ -25,6 +25,8 @@ import { Button } from './Button';
 import { FadeView } from './FadeView';
 import { PressableScale } from './PressableScale';
 
+import { STANDARD_EASING } from '../theme/easing';
+
 interface OnboardingGuideProps {
   visible: boolean;
   onClose: () => void;
@@ -63,7 +65,7 @@ function useDemoProgress(active: boolean, animated: boolean, delay: number, dura
       toValue: 1,
       delay,
       duration,
-      easing: Easing.out(Easing.cubic),
+      easing: STANDARD_EASING,
       useNativeDriver: true,
     });
     animation.start();
@@ -660,13 +662,13 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   saveAddressRow: { flexDirection: 'row', alignItems: 'center', gap: 3 },
   saveExampleAddress: { flex: 1, fontSize: 7.5, color: colors.inkSoft },
   saveBadge: {
-    alignSelf: 'flex-start', minHeight: 21, borderRadius: radius.pill, backgroundColor: colors.accentSoft,
+    alignSelf: 'flex-start', minHeight: 21, borderRadius: radius.chip, backgroundColor: colors.accentSoft,
     flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 7,
   },
   saveBadgeText: { fontSize: 7.5, fontFamily: fontFamily.bold, color: colors.accentDark },
   saveSpacer: { flex: 1 },
   saveCta: {
-    height: 24, borderRadius: radius.pill, backgroundColor: colors.primary, flexDirection: 'row', alignItems: 'center',
+    height: 24, borderRadius: radius.chip, backgroundColor: colors.primary, flexDirection: 'row', alignItems: 'center',
     justifyContent: 'center', gap: 4,
   },
   saveCtaText: { fontSize: 8.5, fontFamily: fontFamily.bold, color: colors.onPrimary },
@@ -713,7 +715,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   placeName: { fontSize: 8.5, fontFamily: fontFamily.medium, color: colors.ink },
   mapChips: { flexDirection: 'row', gap: 5 },
   mapChip: {
-    minHeight: 21, borderRadius: radius.pill, backgroundColor: colors.card, flexDirection: 'row', alignItems: 'center',
+    minHeight: 21, borderRadius: radius.chip, backgroundColor: colors.card, flexDirection: 'row', alignItems: 'center',
     gap: 3, paddingHorizontal: 8,
   },
   mapChipText: { fontSize: 7.5, fontFamily: fontFamily.medium, color: colors.inkSoft },

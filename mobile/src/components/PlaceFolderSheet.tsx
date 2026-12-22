@@ -6,13 +6,15 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { toUserMessage, type ApiClient } from '../api/client';
 import type { MapFolder, MapFolderItem, Place } from '../api/types';
 import { useMotionSettings } from '../hooks/useMotionSettings';
-import { radius, spacing, typography } from '../theme';
+import { motion as motionTokens, radius, spacing, typography } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { Button } from './Button';
 import { Field } from './Field';
 import { PressableScale } from './PressableScale';
 import { AppDialogLayer } from './AppDialog';
+
+import { STANDARD_EASING } from '../theme/easing';
 
 interface Props {
   api: ApiClient;
@@ -40,7 +42,7 @@ export function PlaceFolderSheet({ api, place, onClose, onChanged }: Props) {
   useEffect(() => {
     if (!motion.animated) return;
     const opening = Animated.timing(progress, {
-      toValue: 1, duration: 280, easing: Easing.out(Easing.cubic), useNativeDriver: true,
+      toValue: 1, duration: motionTokens.sheet, easing: STANDARD_EASING, useNativeDriver: true,
     });
     opening.start();
     return () => opening.stop();
@@ -63,7 +65,7 @@ export function PlaceFolderSheet({ api, place, onClose, onChanged }: Props) {
     leaving.current = true;
     if (!motion.animated) { onClose(); return; }
     Animated.timing(progress, {
-      toValue: 0, duration: 190, easing: Easing.in(Easing.cubic), useNativeDriver: true,
+      toValue: 0, duration: motionTokens.sheetClose, easing: STANDARD_EASING, useNativeDriver: true,
     }).start(({ finished }) => { if (finished) onClose(); });
   };
   const close = () => { if (!locked.current) dismiss(); };
@@ -184,15 +186,15 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   backdrop: { ...StyleSheet.absoluteFill, backgroundColor: colors.overlay },
   sheet: {
     maxHeight: '86%', padding: spacing.lg, gap: spacing.md, backgroundColor: colors.surface,
-    borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl,
+    borderTopLeftRadius: radius.sheet, borderTopRightRadius: radius.sheet,
   },
   header: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   titleBlock: { flex: 1, gap: spacing.xs },
   title: { ...typography.title, color: colors.ink },
   subtitle: { ...typography.body, color: colors.inkSoft },
-  close: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceMuted },
+  close: { width: 44, height: 44, borderRadius: radius.control, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceMuted },
   content: { gap: spacing.sm },
-  row: { minHeight: 52, padding: spacing.md, borderRadius: radius.md, backgroundColor: colors.surfaceMuted, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  row: { minHeight: 52, padding: spacing.md, borderRadius: radius.control, backgroundColor: colors.surfaceMuted, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   checkedRow: { backgroundColor: colors.peanutSoft },
   folderName: { flex: 1, ...typography.body, color: colors.ink },
   error: { ...typography.small, color: colors.danger },

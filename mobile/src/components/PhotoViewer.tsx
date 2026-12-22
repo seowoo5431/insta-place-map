@@ -23,7 +23,7 @@ import { useMotionSettings } from '../hooks/useMotionSettings';
 import { hapticLight } from '../services/haptics';
 import { showToast } from '../services/appFeedback';
 import { remoteShareMessage, shareRemoteImage } from '../services/shareFile';
-import { radius, spacing, typography, fontFamily } from '../theme';
+import { motion, radius, spacing, typography, fontFamily } from '../theme';
 import { AppDialogLayer } from './AppDialog';
 import {
   VIEWER_CLOSE_DRAG,
@@ -35,6 +35,8 @@ import {
   viewerCounter,
   type ViewerPhotoMeta,
 } from '../utils/photoViewer';
+
+import { STANDARD_EASING } from '../theme/easing';
 
 export interface ViewerPhoto extends ViewerPhotoMeta {
   id: string;
@@ -211,9 +213,9 @@ function ZoomPage({
       setZoom(nextZoom);
       pan.current = { x, y };
       Animated.parallel([
-        Animated.spring(scale, { toValue: nextZoom, useNativeDriver: true, friction: 9, tension: 120 }),
-        Animated.spring(translateX, { toValue: x, useNativeDriver: true, friction: 9, tension: 120 }),
-        Animated.spring(translateY, { toValue: y, useNativeDriver: true, friction: 9, tension: 120 }),
+        Animated.timing(scale, { toValue: nextZoom, duration: motion.transition, easing: STANDARD_EASING, useNativeDriver: true }),
+        Animated.timing(translateX, { toValue: x, duration: motion.transition, easing: STANDARD_EASING, useNativeDriver: true }),
+        Animated.timing(translateY, { toValue: y, duration: motion.transition, easing: STANDARD_EASING, useNativeDriver: true }),
       ]).start();
     },
     [scale, setZoom, translateX, translateY],
@@ -288,11 +290,11 @@ function ZoomPage({
             onClose();
             return;
           }
-          Animated.spring(translateY, { toValue: 0, useNativeDriver: true, friction: 9, tension: 120 }).start();
+          Animated.timing(translateY, { toValue: 0, duration: motion.transition, easing: STANDARD_EASING, useNativeDriver: true }).start();
         },
         onPanResponderTerminate: () => {
           pinchStart.current = null;
-          Animated.spring(translateY, { toValue: 0, useNativeDriver: true }).start();
+          Animated.timing(translateY, { toValue: 0, duration: motion.transition, easing: STANDARD_EASING, useNativeDriver: true }).start();
         },
         onPanResponderTerminationRequest: () => false,
       }),
@@ -330,7 +332,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
   },
   round: {
-    width: 44, height: 44, borderRadius: 22,
+    width: 44, height: 44, borderRadius: radius.control,
     alignItems: 'center', justifyContent: 'center',
     backgroundColor: 'rgba(20,24,30,0.62)',
   },
@@ -340,5 +342,5 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.screen, gap: 4,
   },
   caption: { ...typography.small, color: '#EFE9DE', textAlign: 'center' },
-  hint: { ...typography.caption, color: 'rgba(242,244,246,0.62)', fontFamily: fontFamily.regular, textAlign: 'center', borderRadius: radius.sm },
+  hint: { ...typography.caption, color: 'rgba(242,244,246,0.62)', fontFamily: fontFamily.regular, textAlign: 'center', borderRadius: radius.chip },
 });

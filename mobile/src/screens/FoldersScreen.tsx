@@ -3,6 +3,7 @@ import { ActivityIndicator, Keyboard, KeyboardAvoidingView, Platform, RefreshCon
 import { AppText as Text } from '../components/AppText';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { PeanutMark } from '../components/PeanutMark';
 
 import { toUserMessage, type ApiClient } from '../api/client';
 import { textWithShareRef } from '../utils/shareRef';
@@ -300,6 +301,7 @@ export function FoldersScreen({ api, onClose, onSelectPlace, onOpenSharedFolder,
               <View style={styles.detailGrip} />
             </View>
             <View style={styles.detailHead}>
+              <PeanutMark />
               <Text style={styles.heading} numberOfLines={1}>
                 {memberFolder?.title ?? '폴더'}
               </Text>
@@ -411,11 +413,10 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   body: { ...typography.small, color: colors.inkSoft },
   error: { ...typography.small, color: colors.danger },
   content: { padding: spacing.screen, gap: spacing.md },
-  card: { backgroundColor: colors.card, borderRadius: radius.lg, padding: spacing.md, gap: spacing.sm },
+  card: { backgroundColor: colors.card, borderRadius: radius.card, padding: spacing.md, gap: spacing.sm },
   boardHint: { ...typography.small, fontSize: 12, lineHeight: 18, color: colors.inkFaint, fontFamily: fontFamily.medium, paddingHorizontal: spacing.xs },
   memberBadge: {
-    ...typography.caption, color: colors.accentDark, backgroundColor: colors.accentSoft,
-    paddingHorizontal: 8, paddingVertical: 2, borderRadius: radius.sm, overflow: 'hidden', fontFamily: fontFamily.bold,
+    ...typography.caption, color: colors.accentDark, fontFamily: fontFamily.bold,
   },
   colorRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   colorChoice: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
@@ -428,7 +429,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   editorHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   overlay: { ...StyleSheet.absoluteFill, justifyContent: 'flex-end' },
   backdrop: { ...StyleSheet.absoluteFill, backgroundColor: colors.overlay },
-  sheet: { backgroundColor: colors.surface, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl,
+  sheet: { backgroundColor: colors.surface, borderTopLeftRadius: radius.sheet, borderTopRightRadius: radius.sheet,
     maxHeight: '90%' },
   detailGripArea: { alignItems: 'center', justifyContent: 'center', height: 20 },
   detailGrip: { width: 40, height: 4, borderRadius: 2, backgroundColor: colors.lineStrong },

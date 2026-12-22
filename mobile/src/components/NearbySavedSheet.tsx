@@ -111,7 +111,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   backdrop: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, backgroundColor: colors.overlay },
   sheet: {
     position: 'absolute', left: 0, right: 0, bottom: 0,
-    backgroundColor: colors.surface, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl,
+    backgroundColor: colors.surface, borderTopLeftRadius: radius.sheet, borderTopRightRadius: radius.sheet,
     paddingHorizontal: spacing.lg, paddingTop: spacing.sm, gap: spacing.sm, maxHeight: '68%',
   },
   handle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: colors.lineStrong, marginBottom: spacing.sm },
@@ -122,17 +122,17 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   retry: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
-    minHeight: 44, borderRadius: radius.md, backgroundColor: colors.accentSoft,
+    minHeight: 44, borderRadius: radius.control, backgroundColor: colors.accentSoft,
   },
   retryText: { ...typography.small, color: colors.accentDark, fontFamily: fontFamily.bold },
   list: { marginTop: spacing.xs },
   listContent: { gap: spacing.xs, paddingBottom: spacing.sm },
   row: {
     flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 56,
-    paddingHorizontal: spacing.sm, borderRadius: radius.md, backgroundColor: colors.surfaceMuted,
+    paddingHorizontal: spacing.sm, borderRadius: radius.control, backgroundColor: colors.surfaceMuted,
   },
   mark: {
-    width: 36, height: 36, borderRadius: 10, backgroundColor: colors.surface,
+    width: 36, height: 36, borderRadius: 12, backgroundColor: colors.surface,
     alignItems: 'center', justifyContent: 'center',
   },
   rowBody: { flex: 1, minWidth: 0, gap: 2 },

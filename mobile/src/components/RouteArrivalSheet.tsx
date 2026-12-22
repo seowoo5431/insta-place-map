@@ -286,8 +286,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   scrim: { ...StyleSheet.absoluteFill, backgroundColor: colors.overlay },
   sheet: {
     backgroundColor: colors.surface,
-    borderTopLeftRadius: radius.xl,
-    borderTopRightRadius: radius.xl,
+    borderTopLeftRadius: radius.sheet,
+    borderTopRightRadius: radius.sheet,
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.lg,
     gap: spacing.md,
@@ -300,7 +300,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   close: {
     width: 32,
     height: 32,
-    borderRadius: 17,
+    borderRadius: radius.control,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.surface,
@@ -321,7 +321,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     justifyContent: 'center',
     gap: 8,
     minHeight: 52,
-    borderRadius: radius.pill,
+    borderRadius: radius.control,
     paddingHorizontal: spacing.sm,
   },
   secondaryButton: { backgroundColor: colors.surfaceWarm },

@@ -4,7 +4,7 @@ import * as Linking from 'expo-linking';
 
 import { API_BASE_URL } from '../config';
 import { PressableScale } from './PressableScale';
-import { spacing, typography } from '../theme';
+import { radius, spacing, typography } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { LEGAL_LABELS, legalUrl, type LegalPage } from '../utils/legal';
@@ -62,7 +62,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   note: { ...typography.small, fontSize: 12, color: colors.inkFaint, textAlign: 'center', lineHeight: 17 },
   row: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', gap: spacing.xs },
   // 2026-12-17 AI 테스터(현식·지은·민지): 약관 링크가 26~34pt 라 누르기 어려웠다. 44pt 로 맞춘다.
-  link: { minHeight: 44, justifyContent: 'center', paddingVertical: spacing.xs, paddingHorizontal: spacing.sm, borderRadius: 999 },
+  link: { minHeight: 44, justifyContent: 'center', paddingVertical: spacing.xs, paddingHorizontal: spacing.sm, borderRadius: radius.chip },
   linkText: { ...typography.small, fontSize: 12, color: colors.inkSoft, textDecorationLine: 'underline' },
   pressed: { opacity: 0.6 },
 });

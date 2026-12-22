@@ -97,13 +97,14 @@ export const spacing = {
   giant: 64,
 } as const;
 
-/** 모서리 반경 — 2차 패스(6~9)에서 8/12/16/20 으로 전면 교체 예정. 1차에서는 현행 유지. */
+/** 모서리 반경 — 칩·태그 8 / 입력·버튼·작은 블록 12 / 카드 16 / 시트 20. 원형은 `round` 만. */
 export const radius = {
-  sm: 10,
-  md: 14,
-  lg: 20,
-  xl: 28,
-  pill: 999,
+  chip: 8,
+  control: 12,
+  card: 16,
+  sheet: 20,
+  /** 원형 전용(지도 도구 44·담기 48·점·아바타). 그 밖에는 쓰지 않는다. */
+  round: 999,
 } as const;
 
 /** 터치 영역 최소 44px(iOS HIG). */
@@ -162,40 +163,43 @@ export const shadow = {
 } as const;
 
 /**
- * 모션 길이(ms). (모션 곡선 통일은 2차 패스 9에서 진행 — 1차에서는 현행 유지)
+ * 모션 길이(ms) — 3단: 누름 120~180 / 전환 160~220 / 시트 300~400. stagger 48.
+ * 곡선은 하나(`motionEasing` = cubic-bezier(0.22, 1, 0.36, 1))만 쓴다.
  */
 export const motion = {
-  press: 70,
-  tap: 90,
-  fade: 150,
+  press: 140,
+  tap: 140,
+  fade: 180,
   transition: 180,
-  chip: 170,
-  sheet: 220,
-  /** 시트가 닫히는 역재생 길이(ms). 여는 것보다 조금 빠르게 끝나 손에서 떨어진 느낌을 준다. */
-  sheetClose: 190,
-  success: 260,
+  chip: 180,
+  sheet: 320,
+  /** 시트가 닫히는 역재생 길이(ms) — 여는 것보다 조금 짧게. */
+  sheetClose: 280,
+  success: 300,
   pop: 320,
-  stagger: 18,
+  stagger: 48,
 } as const;
 
+/** 하나뿐인 이징 곡선 `cubic-bezier(0.22, 1, 0.36, 1)` (x1, y1, x2, y2). `theme/easing.ts` 가 Easing 으로 만든다. */
+export const motionEasing = [0.22, 1, 0.36, 1] as const;
+
 /**
- * 스프링 값. `Animated.spring` 에 그대로 펼쳐 넣는다.
+ * 스프링 값 — 오버슈트 없이 감쇠를 충분히 줘 한 번에 앉는다(튀는 장난감 느낌 제거).
  */
 export const spring = {
-  press: { damping: 14, stiffness: 340, mass: 0.7 },
-  sheet: { damping: 26, stiffness: 320, mass: 0.92 },
-  bounce: { damping: 9, stiffness: 300, mass: 0.7 },
-  settle: { damping: 22, stiffness: 260, mass: 0.9 },
+  press: { damping: 24, stiffness: 320, mass: 0.8 },
+  sheet: { damping: 30, stiffness: 300, mass: 0.95 },
+  bounce: { damping: 24, stiffness: 300, mass: 0.8 },
+  settle: { damping: 24, stiffness: 260, mass: 0.9 },
 } as const;
 
 /**
- * 누를 때 줄어드는 비율. 요소가 클수록 덜 줄여야 자연스럽다(카드를 0.96으로 줄이면 흔들려 보인다).
- * 0.96~0.985 사이만 쓴다.
+ * 누를 때 줄어드는 비율. 요소가 클수록 덜 줄여야 자연스럽다. 0.97~0.98 만 쓴다.
  */
 export const pressScale = {
-  chip: 0.955,
-  button: 0.97,
-  card: 0.985,
+  chip: 0.97,
+  button: 0.975,
+  card: 0.98,
 } as const;
 export type PressIntensity = keyof typeof pressScale;
 

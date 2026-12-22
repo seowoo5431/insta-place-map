@@ -99,7 +99,7 @@ const styles = StyleSheet.create({
     borderTopColor: '#DDE0E5',
     backgroundColor: '#FFFFFF',
   },
-  primary: { minHeight: 52, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: '#14161A' },
+  primary: { minHeight: 52, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: '#14161A' },
   primaryText: { fontSize: 15, fontFamily: fontFamily.bold, color: '#FFFFFF' },
   secondary: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   secondaryText: { fontSize: 15, fontFamily: fontFamily.medium, color: '#4A4F57' },

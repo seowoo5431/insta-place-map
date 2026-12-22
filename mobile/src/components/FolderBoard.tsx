@@ -165,7 +165,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   column: { flex: 1, minWidth: 0, gap: spacing.md },
   // 쏙핀 'SSOK 목록' 카드: 흰 면 + 헤어라인 테두리 + 둥근 모서리(20px) + 아주 얕은 그늘(2026-12-20 시안).
   card: {
-    borderRadius: radius.lg,
+    borderRadius: radius.card,
     backgroundColor: colors.surface,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.line,
@@ -190,23 +190,16 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   subtitle: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.medium, fontSize: 12, lineHeight: 18 },
   footerRow: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingBottom: 12, paddingTop: 8 },
   count: { ...typography.caption, color: colors.inkSoft, fontFamily: fontFamily.bold, fontSize: 12, lineHeight: 18, fontVariant: ['tabular-nums'] },
+  // 2026-12-22 언슬롭 2차: 파스텔 알약 대신 조용한 평문 라벨.
   badge: {
-    ...typography.caption, color: colors.accentDark, backgroundColor: colors.accentSoft,
-    paddingHorizontal: 8, paddingVertical: 4, borderRadius: radius.pill, overflow: 'hidden',
+    ...typography.caption, color: colors.accentDark,
     fontFamily: fontFamily.bold, fontSize: 12, lineHeight: 18,
   },
-  // 2026-12-20 시안: `공유` 칩은 흰 바탕 + 헤어라인 알약(함께 칩과 구분).
   shareChip: {
     marginLeft: 'auto',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: radius.pill,
-    backgroundColor: colors.surface,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.line,
   },
-  shareText: { ...typography.caption, color: colors.accentDark, fontFamily: fontFamily.bold, fontSize: 12, lineHeight: 18 },
+  shareText: { ...typography.caption, color: colors.inkSoft, fontFamily: fontFamily.medium, fontSize: 12, lineHeight: 18 },
 });

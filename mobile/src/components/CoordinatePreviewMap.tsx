@@ -76,7 +76,7 @@ export function CoordinatePreviewMap({
 
 const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   canvas: {
-    borderRadius: radius.md,
+    borderRadius: radius.control,
     backgroundColor: colors.surfaceWarm,
     borderWidth: 1,
     borderColor: colors.line,
@@ -110,7 +110,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     maxWidth: '80%',
     paddingHorizontal: 8,
     paddingVertical: 4,
-    borderRadius: radius.pill,
+    borderRadius: radius.chip,
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.line,

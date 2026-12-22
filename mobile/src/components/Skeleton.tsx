@@ -6,6 +6,8 @@ import { radius, spacing } from '../theme';
 import { useTheme, useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 
+import { STANDARD_EASING } from '../theme/easing';
+
 /**
  * 불러오는 동안 자리를 지키는 회색 블록(스켈레톤).
  *
@@ -23,7 +25,7 @@ export interface SkeletonProps {
   style?: StyleProp<ViewStyle>;
 }
 
-export function Skeleton({ width = '100%', height = 14, corner = radius.sm, style }: SkeletonProps) {
+export function Skeleton({ width = '100%', height = 14, corner = radius.chip, style }: SkeletonProps) {
   const { animated } = useMotionSettings();
   const colors = useThemeColors();
   const { scheme } = useTheme();
@@ -41,7 +43,7 @@ export function Skeleton({ width = '100%', height = 14, corner = radius.sm, styl
       Animated.timing(sweep, {
         toValue: 1,
         duration: 1100,
-        easing: Easing.linear,
+        easing: STANDARD_EASING,
         useNativeDriver: true,
       }),
     );
@@ -80,7 +82,7 @@ export function PlaceSkeletonRow({ compact = false }: { compact?: boolean }) {
   const styles = useMemo(() => makeStyles(colors), [colors]);
   return (
     <View style={[styles.row, compact ? styles.rowCompact : null]}>
-      <Skeleton width={compact ? 44 : 56} height={compact ? 44 : 56} corner={compact ? radius.sm : radius.md} />
+      <Skeleton width={compact ? 44 : 56} height={compact ? 44 : 56} corner={compact ? radius.chip : radius.control} />
       <View style={styles.rowText}>
         <Skeleton width="62%" height={15} />
         <Skeleton width="86%" height={12} corner={6} />

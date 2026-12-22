@@ -81,7 +81,7 @@ function paletteFor(variant: Variant, colors: ThemeColors): { bg: string; fg: st
 const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   base: {
     minHeight: 44,
-    borderRadius: radius.pill,
+    borderRadius: radius.control,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',

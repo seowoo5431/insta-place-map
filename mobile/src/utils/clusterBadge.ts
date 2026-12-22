@@ -20,10 +20,10 @@ export const CLUSTER_BADGE_BOX = 48;
 
 /** 낮·밤 배지 색. `scripts/render_cluster_badges.py` 의 값과 같아야 한다. */
 export const CLUSTER_BADGE_COLORS = {
-  /** 낮: 쿨 그레이 원 · 흰 링 · 흰 숫자(지도 위에서 또렷하게). */
-  light: { fill: '#626C7A', ring: '#FFFFFF', text: '#FFFFFF' },
-  /** 밤: 밝은 회색 원 · 어두운 링 · 어두운 숫자(밤 지도에서도 경계가 보인다). */
-  dark: { fill: '#B8C0CC', ring: '#12161C', text: '#12161C' },
+  /** 낮: 웜 그레이 원 · 흰 링 · 흰 숫자(지도 위에서 또렷하게 — 언슬롭 2차 지도 팔레트). */
+  light: { fill: '#6E6559', ring: '#FFFFFF', text: '#FFFFFF' },
+  /** 밤: 웜 페이퍼 원 · 어두운 링 · 어두운 숫자(밤 지도에서도 경계가 보인다). */
+  dark: { fill: '#B5AC9E', ring: '#1C1A18', text: '#1C1A18' },
 } as const;
 
 /**

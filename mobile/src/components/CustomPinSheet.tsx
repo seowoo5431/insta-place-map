@@ -319,8 +319,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   keyboard: { flex: 1, justifyContent: 'flex-end' },
   sheet: {
     backgroundColor: colors.surface,
-    borderTopLeftRadius: radius.xl,
-    borderTopRightRadius: radius.xl,
+    borderTopLeftRadius: radius.sheet,
+    borderTopRightRadius: radius.sheet,
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.sm,
     gap: spacing.sm,
@@ -328,7 +328,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   handle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: colors.lineStrong, marginBottom: spacing.sm },
   head: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   mark: {
-    width: 32, height: 32, borderRadius: 17, backgroundColor: colors.primary,
+    width: 32, height: 32, borderRadius: radius.control, backgroundColor: colors.primary,
     alignItems: 'center', justifyContent: 'center',
   },
   headText: { flex: 1, minWidth: 0, gap: 2 },
@@ -339,7 +339,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   bodyScroll: { flexShrink: 1 },
   body: { gap: spacing.sm, paddingBottom: spacing.xs },
   input: {
-    minHeight: 48, borderRadius: radius.md, backgroundColor: colors.surfaceMuted,
+    minHeight: 48, borderRadius: radius.control, backgroundColor: colors.surfaceMuted,
     paddingHorizontal: spacing.md, ...typography.body, color: colors.ink,
   },
   memo: { minHeight: 44 },
@@ -348,20 +348,20 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   photoCount: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.regular, fontVariant: ['tabular-nums'] },
   photoRow: { flexDirection: 'row', gap: spacing.sm, paddingVertical: 2, paddingRight: spacing.sm },
   photoSlot: { width: 72, height: 72 },
-  photoThumb: { width: 72, height: 72, borderRadius: radius.md, backgroundColor: colors.surfaceMuted },
+  photoThumb: { width: 72, height: 72, borderRadius: radius.control, backgroundColor: colors.surfaceMuted },
   photoBadge: {
     position: 'absolute', left: 5, bottom: 5,
     ...typography.caption, fontSize: 12, color: colors.ink,
     backgroundColor: colors.surface, paddingHorizontal: 4, paddingVertical: 1,
-    borderRadius: 6, overflow: 'hidden',
+    borderRadius: 8, overflow: 'hidden',
   },
   photoRemovePosition: { position: 'absolute', top: 4, right: 4 },
   photoRemove: {
-    width: 24, height: 24, borderRadius: 11,
+    width: 24, height: 24, borderRadius: radius.chip,
     backgroundColor: 'rgba(25,31,40,0.72)', alignItems: 'center', justifyContent: 'center',
   },
   photoAdd: {
-    width: 72, height: 72, borderRadius: radius.md,
+    width: 72, height: 72, borderRadius: radius.control,
     backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line,
     alignItems: 'center', justifyContent: 'center', gap: 4,
   },

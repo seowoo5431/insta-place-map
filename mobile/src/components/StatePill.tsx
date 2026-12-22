@@ -21,6 +21,8 @@ import { maxFontSizeMultiplierFor } from '../theme/typeScale';
 import type { ThemeColors } from '../theme/dark';
 import type { PressIntensity } from '../theme/tokens';
 
+import { STANDARD_EASING } from '../theme/easing';
+
 /**
  * 켜짐/꺼짐이 있는 알약 버튼(필터 칩·다녀옴·방문 느낌).
  *
@@ -98,14 +100,14 @@ export function StatePill({
     const fade = Animated.timing(progress, {
       toValue: on ? 1 : 0,
       duration: motion.chip,
-      easing: Easing.out(Easing.cubic),
+      easing: STANDARD_EASING,
       useNativeDriver: false,
     });
     fade.start();
     // 켜질 때만 작게 튄다 — 꺼질 때 튀면 '취소'가 축하처럼 보인다.
     if (on) {
       pop.setValue(0.94);
-      Animated.spring(pop, { toValue: 1, ...spring.bounce, useNativeDriver: true }).start();
+      Animated.timing(pop, { toValue: 1, duration: motion.pop, easing: STANDARD_EASING, useNativeDriver: true }).start();
     }
     return () => fade.stop();
   }, [animated, on, pop, progress]);
@@ -205,7 +207,7 @@ const styles = StyleSheet.create({
   face: {
     minHeight: 32,
     paddingHorizontal: 12,
-    borderRadius: radius.pill,
+    borderRadius: radius.chip,
     borderWidth: StyleSheet.hairlineWidth,
     flexDirection: 'row',
     alignItems: 'center',

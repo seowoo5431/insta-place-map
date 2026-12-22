@@ -24,10 +24,12 @@ import { PressableScale } from './PressableScale';
 import { useMotionSettings } from '../hooks/useMotionSettings';
 import { useThemeColors } from '../hooks/useTheme';
 import { hapticLight } from '../services/haptics';
-import { radius, shadow, spacing, touchSize, typography, fontFamily } from '../theme';
+import { motion as motionTokens, radius, shadow, spacing, touchSize, typography, fontFamily } from '../theme';
 import type { ThemeColors } from '../theme/dark';
 import { PHOTO_LIST_WIDTH, photoUri, primaryPhoto } from '../utils/photos';
 import { AppDialogLayer } from './AppDialog';
+
+import { STANDARD_EASING } from '../theme/easing';
 
 export interface PartyAddSheetProps {
   /** 내가 저장한 장소(이미 받아 둔 목록 — 새 요청 없이 바로 뜬다). */
@@ -66,8 +68,8 @@ export function PartyAddSheet({ places, already, baseUrl, onAdd, onClose }: Part
     }
     const opening = Animated.timing(progress, {
       toValue: 1,
-      duration: 220,
-      easing: Easing.out(Easing.cubic),
+      duration: motionTokens.sheet,
+      easing: STANDARD_EASING,
       useNativeDriver: true,
     });
     opening.start();
@@ -83,8 +85,8 @@ export function PartyAddSheet({ places, already, baseUrl, onAdd, onClose }: Part
     }
     Animated.timing(progress, {
       toValue: 0,
-      duration: 170,
-      easing: Easing.in(Easing.cubic),
+      duration: motionTokens.sheetClose,
+      easing: STANDARD_EASING,
       useNativeDriver: true,
     }).start(({ finished }) => {
       if (finished) onClose();
@@ -240,8 +242,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     paddingTop: spacing.sm,
     gap: spacing.sm,
     backgroundColor: colors.surface,
-    borderTopLeftRadius: radius.xl,
-    borderTopRightRadius: radius.xl,
+    borderTopLeftRadius: radius.sheet,
+    borderTopRightRadius: radius.sheet,
     ...shadow.md,
   },
   // 손잡이: 시트를 끌어 내릴 수 있다는 신호(쏙핀·토스와 같은 한 줄).
@@ -264,7 +266,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     gap: spacing.sm,
     minHeight: touchSize,
     paddingHorizontal: spacing.md,
-    borderRadius: radius.md,
+    borderRadius: radius.control,
     backgroundColor: colors.card,
   },
   searchInput: { flex: 1, minWidth: 0, ...typography.body, color: colors.ink, paddingVertical: spacing.sm },
@@ -280,7 +282,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     gap: spacing.sm,
     paddingHorizontal: spacing.sm,
     paddingVertical: spacing.xs,
-    borderRadius: radius.md,
+    borderRadius: radius.control,
     backgroundColor: colors.card,
   },
   rowOn: { backgroundColor: colors.peanutSoft },
@@ -288,14 +290,14 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   check: {
     width: 24,
     height: 24,
-    borderRadius: 12,
+    borderRadius: radius.chip,
     borderWidth: 1.5,
     borderColor: colors.lineStrong,
     alignItems: 'center',
     justifyContent: 'center',
   },
   checkOn: { backgroundColor: colors.primary, borderColor: colors.primary },
-  thumb: { width: 44, height: 44, borderRadius: radius.sm, backgroundColor: colors.surfaceMuted },
+  thumb: { width: 44, height: 44, borderRadius: radius.chip, backgroundColor: colors.surfaceMuted },
   thumbIcon: { alignItems: 'center', justifyContent: 'center' },
   rowText: { flex: 1, gap: 2 },
   rowName: { ...typography.body, fontFamily: fontFamily.medium, color: colors.ink },

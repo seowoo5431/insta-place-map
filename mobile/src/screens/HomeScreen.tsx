@@ -66,7 +66,7 @@ import { useAndroidBack } from '../hooks/useAndroidBack';
 import { useConfirmedPlacePhone } from '../hooks/useConfirmedPlacePhone';
 import { useMotionSettings } from '../hooks/useMotionSettings';
 import { useVenueMenu } from '../hooks/useVenueMenu';
-import { folderColorValue, layout, radius, shadow, spacing, touchSize, typography, fontFamily } from '../theme';
+import { motion as motionTokens, folderColorValue, layout, radius, shadow, spacing, touchSize, typography, fontFamily } from '../theme';
 import type { ThemeColors } from '../theme/dark';
 import { useThemeColors } from '../hooks/useTheme';
 import { naverPlaceLink, openRouteLink, routeLinksFor } from '../utils/mapLinks';
@@ -100,6 +100,8 @@ import { confirmAction } from '../utils/confirmAction';
 import { previewPage, swipePreviewId } from '../utils/previewSwipe';
 import { routeEntryAccessibilityLabel, routeEntryHint, routeEntryLabel, routeEntryReady } from '../utils/routeEntry';
 import { showMapChrome as shouldShowMapChrome } from '../utils/copyConsistency20261218';
+
+import { STANDARD_EASING } from '../theme/easing';
 
 export interface HomeScreenProps {
   api: ApiClient;
@@ -1327,7 +1329,7 @@ function HomeScreenView({
       sheetOffset.setValue(0);
       return;
     }
-    Animated.spring(sheetOffset, { toValue: 0, speed: 22, bounciness: 0, useNativeDriver: true }).start();
+    Animated.timing(sheetOffset, { toValue: 0, duration: motionTokens.sheet, easing: STANDARD_EASING, useNativeDriver: true }).start();
   }, [motionOn, sheetOffset]);
 
   const positionSheet = (height: number) => {
@@ -1686,7 +1688,7 @@ function HomeScreenView({
             정말 비었고(로딩·검색·필터 없음) 검색 중도 아닐 때만 숨긴다 — 첫 장소는 아래 빈 화면의
             `첫 장소 담기` 로 담는다. 새 장소 검색은 담기 시트에서 이어진다. */}
         {!showMapChrome ? null : (
-        <GlassSurface cornerRadius={radius.pill} variant="solid" style={styles.searchGlass}>
+        <GlassSurface cornerRadius={radius.control} variant="solid" style={styles.searchGlass}>
           <View style={styles.searchPill}>
             <PressableScale accessibilityRole="button" accessibilityLabel={mapSearching ? '장소 검색 닫기' : '장소 검색 열기'}
               onPress={mapSearching ? exitMapSearch : () => mapSearchInput.current?.focus()} style={styles.pillIcon}>
@@ -2852,11 +2854,11 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   folderHeading: { ...typography.title, color: colors.ink, flex: 1, marginHorizontal: spacing.xs },
   folderRow: {
     flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 56,
-    paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: radius.md, backgroundColor: colors.surfaceMuted,
+    paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: radius.control, backgroundColor: colors.surfaceMuted,
   },
   coeditBadge: {
     ...typography.caption, color: colors.accentDark, backgroundColor: colors.accentSoft,
-    paddingHorizontal: 8, paddingVertical: 2, borderRadius: radius.sm, overflow: 'hidden', fontFamily: fontFamily.bold,
+    paddingHorizontal: 8, paddingVertical: 2, borderRadius: radius.chip, overflow: 'hidden', fontFamily: fontFamily.bold,
   },
   folderTitle: { ...typography.heading, color: colors.ink, flex: 1 },
   collectionHeading: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: spacing.sm },
@@ -2871,7 +2873,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     gap: 4,
     paddingLeft: 8,
     paddingRight: 12,
-    borderRadius: radius.pill,
+    borderRadius: radius.chip,
     backgroundColor: colors.surfaceMuted,
   },
   newFolderPillText: { ...typography.small, fontSize: 12, lineHeight: 18, fontFamily: fontFamily.bold, color: colors.ink },
@@ -2882,7 +2884,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   feedIcon: { width: touchSize, height: touchSize, alignItems: 'center', justifyContent: 'center' },
   feedSearchWrap: { width: '100%', maxWidth: layout.contentMaxWidth, alignSelf: 'center' },
   // 검색줄: 안쪽 44px 지우기 버튼이 위아래로 너무 빡빡하지 않게 52px 로 둔다(2026-12-09 E-2).
-  feedSearch: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, borderRadius: radius.lg, backgroundColor: colors.surfaceMuted },
+  feedSearch: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, borderRadius: radius.card, backgroundColor: colors.surfaceMuted },
   feedHint: { ...typography.small, color: colors.inkSoft },
   feedTileName: { ...typography.body, fontFamily: fontFamily.medium, color: colors.ink },
   savedActions: { width: '100%', maxWidth: layout.contentMaxWidth, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.xs },
@@ -2909,12 +2911,12 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     paddingRight: 8,
   },
   // 2026-12-22 언슬롭 1차: 검색바 48px 단색 면 + 그림자 md 한 단계.
-  searchGlass: { borderRadius: radius.pill, ...shadow.md },
+  searchGlass: { borderRadius: radius.control, ...shadow.md },
   // 검색바 오른쪽 끝 검정 원형 `+`(36px). hitSlop 4 로 터치 44px.
   searchAdd: {
     width: 36,
     height: 36,
-    borderRadius: 18,
+    borderRadius: radius.control,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.primary,
@@ -2928,7 +2930,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     paddingLeft: spacing.md,
     paddingRight: spacing.xs,
     paddingVertical: 8,
-    borderRadius: radius.md,
+    borderRadius: radius.control,
     backgroundColor: colors.ink,
     ...shadow.sm,
   },
@@ -2938,7 +2940,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   pickBannerCancel: {
     minHeight: 32,
     paddingHorizontal: spacing.md,
-    borderRadius: radius.pill,
+    borderRadius: radius.control,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.accent,
@@ -2950,7 +2952,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   pillIcon: {
     width: touchSize,
     height: touchSize,
-    borderRadius: touchSize / 2,
+    borderRadius: radius.control,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -2982,7 +2984,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     marginBottom: spacing.sm,
     paddingHorizontal: 8,
     paddingVertical: 4,
-    borderRadius: radius.pill,
+    borderRadius: radius.chip,
     backgroundColor: colors.surfaceMuted,
   },
   activeTagText: { ...typography.caption, color: colors.inkSoft, fontFamily: fontFamily.bold },
@@ -2996,7 +2998,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     gap: spacing.sm,
     paddingVertical: 8,
     paddingHorizontal: spacing.md,
-    borderRadius: radius.md,
+    borderRadius: radius.control,
     backgroundColor: colors.dangerSoft,
     ...shadow.sm,
   },
@@ -3009,8 +3011,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     right: 0,
     bottom: 0,
     backgroundColor: colors.surface,
-    borderTopLeftRadius: radius.xl,
-    borderTopRightRadius: radius.xl,
+    borderTopLeftRadius: radius.sheet,
+    borderTopRightRadius: radius.sheet,
     // 흰 바탕 위 흰 시트: 그늘만으로는 윤곽이 약해 헤어라인 한 줄을 더한다(2026-12-17).
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.line,
@@ -3036,7 +3038,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     alignItems: 'center',
     gap: 4,
     paddingHorizontal: spacing.md,
-    borderRadius: radius.pill,
+    borderRadius: radius.chip,
     backgroundColor: colors.surface,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.line,
@@ -3050,7 +3052,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     alignItems: 'center',
     gap: 4,
     paddingHorizontal: 12,
-    borderRadius: radius.pill,
+    borderRadius: radius.control,
     backgroundColor: colors.primary,
   },
   routePillText: { ...typography.caption, color: colors.onPrimary, fontFamily: fontFamily.bold },
@@ -3061,7 +3063,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     alignItems: 'center',
     gap: 4,
     paddingHorizontal: 12,
-    borderRadius: radius.pill,
+    borderRadius: radius.control,
     backgroundColor: colors.surface,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.lineStrong,
@@ -3082,7 +3084,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     alignItems: 'center',
     gap: 4,
     paddingHorizontal: spacing.md,
-    borderRadius: radius.pill,
+    borderRadius: radius.chip,
     backgroundColor: colors.surfaceMuted,
   },
   searchHintText: { ...typography.small, color: colors.inkSoft },
@@ -3099,7 +3101,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     minHeight: 60,
     paddingVertical: spacing.sm,
     paddingHorizontal: spacing.sm,
-    borderRadius: radius.md,
+    borderRadius: radius.control,
     backgroundColor: colors.surface,
   },
   resultNumber: {
@@ -3132,7 +3134,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   emptyMark: {
     width: 56,
     height: 56,
-    borderRadius: 28,
+    borderRadius: radius.card,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.card,
@@ -3150,7 +3152,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     gap: 8,
     minHeight: touchSize,
     paddingHorizontal: spacing.xl,
-    borderRadius: radius.pill,
+    borderRadius: radius.control,
     backgroundColor: colors.primary,
   },
   emptyCtaText: { ...typography.heading, color: colors.onPrimary, fontFamily: fontFamily.bold },
@@ -3160,7 +3162,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     gap: 8,
     minHeight: touchSize,
     paddingHorizontal: spacing.lg,
-    borderRadius: radius.pill,
+    borderRadius: radius.control,
     backgroundColor: colors.surface,
   },
   emptyCtaSecondText: { ...typography.small, color: colors.ink, fontFamily: fontFamily.bold },
@@ -3178,7 +3180,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     gap: spacing.sm,
     paddingVertical: 8,
     paddingHorizontal: 8,
-    borderRadius: radius.md,
+    borderRadius: radius.control,
     backgroundColor: colors.surface,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.line,
@@ -3187,19 +3189,19 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   peekMark: {
     width: 36,
     height: 36,
-    borderRadius: 9,
+    borderRadius: 12,
     backgroundColor: colors.surfaceMuted,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  peekPhoto: { width: 36, height: 36, borderRadius: 9, backgroundColor: colors.surfaceMuted },
+  peekPhoto: { width: 36, height: 36, borderRadius: 12, backgroundColor: colors.surfaceMuted },
   peekBody: { flex: 1, minWidth: 0 },
   peekName: { ...typography.small, color: colors.ink, fontFamily: fontFamily.bold },
   peekMeta: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.regular },
   peekMore: {
     width: touchSize,
     height: touchSize,
-    borderRadius: touchSize / 2,
+    borderRadius: radius.control,
     backgroundColor: colors.surfaceMuted,
     alignItems: 'center',
     justifyContent: 'center',
@@ -3209,7 +3211,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   preview: { paddingHorizontal: spacing.md, gap: spacing.sm },
   previewHero: {
     overflow: 'hidden',
-    borderRadius: radius.lg,
+    borderRadius: radius.card,
     backgroundColor: colors.surfaceMuted,
   },
   previewPhoto: { height: '100%' },
@@ -3217,7 +3219,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   galleryScroll: { width: '100%' },
   galleryBadge: { position: 'absolute', top: spacing.sm, right: spacing.sm, minWidth: touchSize, minHeight: touchSize, alignItems: 'flex-end', justifyContent: 'flex-start' },
   galleryCount: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs,
-    backgroundColor: colors.primary, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs, borderRadius: radius.pill },
+    backgroundColor: colors.primary, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs, borderRadius: radius.chip },
   galleryCountText: { ...typography.caption, color: colors.onPrimary },
   previewHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 48 },
   // 작은 미리보기 카드(핀을 누르면 처음 뜨는 모양): 썸네일 한 장 + 이름·상태·주소 + 펼치기·닫기.
@@ -3232,7 +3234,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   compactStrip: { flexDirection: 'row', gap: 8 },
   // 2026-12-20 시안: 접힌 카드 사진 줄은 120px 높이, 모서리 16px.
   compactShotSlot: { flex: 1, height: 120, minWidth: 0 },
-  compactShotInner: { flex: 1, borderRadius: 16, overflow: 'hidden', backgroundColor: colors.surfaceMuted },
+  compactShotInner: { flex: 1, borderRadius: 12, overflow: 'hidden', backgroundColor: colors.surfaceMuted },
   compactShotImage: { width: '100%', height: '100%' },
   compactShotMore: {
     position: 'absolute', top: 0, right: 0, bottom: 0, left: 0,
@@ -3252,7 +3254,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   compactAction: {
     width: 40,
     height: 40,
-    borderRadius: 20,
+    borderRadius: radius.control,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.surface,
@@ -3264,13 +3266,13 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   previewPagerArrow: { width: 32, height: touchSize, alignItems: 'center', justifyContent: 'center' },
   previewPagerText: { ...typography.caption, color: colors.inkSoft, minWidth: 32, textAlign: 'center', fontVariant: ['tabular-nums'] },
   previewClose: {
-    width: touchSize, height: touchSize, borderRadius: touchSize / 2,
+    width: touchSize, height: touchSize, borderRadius: radius.control,
     alignItems: 'center', justifyContent: 'center',
   },
   previewCollapse: {
     flexDirection: 'row', alignItems: 'center', gap: 4,
     // 2026-12-17 AI 테스터(현식): 32pt 로 손가락 목표보다 작았다. 높이만 44pt 로 올린다.
-    paddingHorizontal: spacing.sm, height: 44, borderRadius: radius.pill,
+    paddingHorizontal: spacing.sm, height: 44, borderRadius: radius.control,
     backgroundColor: colors.surfaceMuted,
   },
   previewCollapseText: { ...typography.caption, color: colors.inkSoft },
@@ -3284,7 +3286,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   symbolAction: { flex: 1, minWidth: 0 },
   previewButton: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
-    gap: spacing.xs, minHeight: 48, borderRadius: radius.md, backgroundColor: colors.primary,
+    gap: spacing.xs, minHeight: 48, borderRadius: radius.control, backgroundColor: colors.primary,
   },
   previewButtonText: { ...typography.heading, color: colors.onPrimary },
   previewButtonFlex: { flex: 1 },
@@ -3293,7 +3295,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   previewFooterRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   stampButton: {
     flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
-    minHeight: 48, borderRadius: radius.md, backgroundColor: colors.accentSoft,
+    minHeight: 48, borderRadius: radius.control, backgroundColor: colors.accentSoft,
   },
   stampButtonOn: { backgroundColor: colors.accentDark },
   stampButtonText: { ...typography.heading, color: colors.accentDark },
@@ -3301,14 +3303,14 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   /** '같이 가자'(1탭 공유): 도장·길찾기 옆에서 무겁지 않게 흰 바탕 + 헤어라인. */
   togetherButton: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
-    minHeight: 48, borderRadius: radius.md, backgroundColor: colors.card,
+    minHeight: 48, borderRadius: radius.control, backgroundColor: colors.card,
     borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line,
   },
   togetherButtonText: { ...typography.heading, color: colors.ink },
   visitNotice: { ...typography.caption, color: colors.inkSoft, fontFamily: fontFamily.regular, textAlign: 'center' },
   previewDetails: { paddingTop: spacing.xs, gap: spacing.sm },
   previewDetailRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: touchSize, paddingVertical: spacing.xs },
-  previewMenus: { gap: spacing.sm, padding: spacing.md, borderRadius: radius.md, backgroundColor: colors.surfaceMuted },
+  previewMenus: { gap: spacing.sm, padding: spacing.md, borderRadius: radius.control, backgroundColor: colors.surfaceMuted },
   previewMenuRow: { flexDirection: 'row', alignItems: 'baseline', gap: spacing.md },
   previewSectionTitle: { ...typography.heading, color: colors.ink },
   previewDetailLabel: { ...typography.body, color: colors.ink, flex: 1 },
@@ -3328,11 +3330,11 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   // 2주 넘게 안 간 곳(#51) 카드.
   smartCard: {
     flexDirection: 'row', alignItems: 'center', gap: spacing.sm,
-    padding: spacing.md, borderRadius: radius.lg, backgroundColor: colors.surfaceMuted,
+    padding: spacing.md, borderRadius: radius.card, backgroundColor: colors.surfaceMuted,
   },
   smartText: { flex: 1, minWidth: 0, gap: 2 },
   smartTitle: { ...typography.heading, color: colors.ink, fontFamily: fontFamily.bold },
-  smartAction: { minHeight: 36, justifyContent: 'center', paddingHorizontal: spacing.sm, borderRadius: radius.pill, backgroundColor: colors.surface },
+  smartAction: { minHeight: 36, justifyContent: 'center', paddingHorizontal: spacing.sm, borderRadius: radius.control, backgroundColor: colors.surface },
   smartActionText: { ...typography.caption, color: colors.accentDark, fontFamily: fontFamily.bold },
   smartClose: { width: 28, height: 28, alignItems: 'center', justifyContent: 'center' },
 });

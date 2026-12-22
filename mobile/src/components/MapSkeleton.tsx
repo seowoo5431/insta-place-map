@@ -4,7 +4,9 @@ import { AppText as Text } from './AppText';
 
 import { useThemeColors } from '../hooks/useTheme';
 import { useMotionSettings } from '../hooks/useMotionSettings';
-import { radius, spacing, typography, fontFamily } from '../theme';
+import { motion, radius, spacing, typography, fontFamily } from '../theme';
+
+import { STANDARD_EASING } from '../theme/easing';
 
 /**
  * 지도 첫 로딩 스켈레톤(#40).
@@ -26,7 +28,7 @@ export function MapSkeleton({ visible }: { visible: boolean }) {
     if (visible) {
       setRendered(true);
       if (animated) {
-        Animated.timing(opacity, { toValue: 1, duration: 120, useNativeDriver: true }).start();
+        Animated.timing(opacity, { toValue: 1, duration: motion.transition, easing: STANDARD_EASING, useNativeDriver: true }).start();
       } else {
         opacity.setValue(1);
       }
@@ -40,8 +42,8 @@ export function MapSkeleton({ visible }: { visible: boolean }) {
     }
     const animation = Animated.timing(opacity, {
       toValue: 0,
-      duration: 200,
-      easing: Easing.out(Easing.quad),
+      duration: motion.transition,
+      easing: STANDARD_EASING,
       useNativeDriver: true,
     });
     animation.start(({ finished }) => {
@@ -56,7 +58,7 @@ export function MapSkeleton({ visible }: { visible: boolean }) {
       Animated.timing(sweep, {
         toValue: 1,
         duration: 1400,
-        easing: Easing.inOut(Easing.quad),
+        easing: STANDARD_EASING,
         useNativeDriver: true,
       }),
     );
@@ -135,7 +137,7 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
     paddingHorizontal: spacing.xl,
     paddingVertical: spacing.lg,
-    borderRadius: radius.lg,
+    borderRadius: radius.card,
     borderWidth: 1,
     maxWidth: 260,
   },

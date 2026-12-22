@@ -100,7 +100,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.surfaceMuted,
     paddingHorizontal: 8,
     paddingVertical: 2,
-    borderRadius: radius.sm,
+    borderRadius: radius.chip,
     overflow: 'hidden',
   },
   upgrade: { paddingVertical: 4, paddingHorizontal: 8 },

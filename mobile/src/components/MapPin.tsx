@@ -169,7 +169,7 @@ const styles = StyleSheet.create({
     maxWidth: MAP_PIN_MAX_WIDTH,
     paddingHorizontal: 8,
     paddingVertical: 2,
-    borderRadius: radius.pill,
+    borderRadius: radius.chip,
     backgroundColor: colors.white,
     marginBottom: PIN_LABEL_GAP,
     shadowColor: '#1F1B16',

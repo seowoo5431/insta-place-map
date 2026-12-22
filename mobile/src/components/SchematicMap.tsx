@@ -94,7 +94,7 @@ export function SchematicMap<T extends MapPinPlace>({ places, onSelect, selected
 const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   canvas: {
     flex: 1,
-    borderRadius: radius.lg,
+    borderRadius: radius.card,
     backgroundColor: colors.card,
     overflow: 'hidden',
   },
@@ -117,6 +117,6 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     color: colors.inkFaint,
     fontFamily: fontFamily.regular,
   },
-  empty: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.card, borderRadius: radius.lg },
+  empty: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.card, borderRadius: radius.card },
   emptyText: { ...typography.small, color: colors.inkSoft },
 });

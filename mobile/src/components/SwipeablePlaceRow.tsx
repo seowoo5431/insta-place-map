@@ -6,7 +6,8 @@ import type { Place } from '../api/types';
 import { hapticLight } from '../services/haptics';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
-import { fontFamily, typography } from '../theme';
+import { fontFamily, motion, typography } from '../theme';
+import { STANDARD_EASING } from '../theme/easing';
 import {
   SWIPE_ACTIONS_WIDTH,
   SWIPE_ACTION_WIDTH,
@@ -52,7 +53,8 @@ export function SwipeablePlaceRow({ place, open, onOpenChange, onFolder, onDelet
   useEffect(() => {
     Animated.timing(translateX, {
       toValue: open ? -SWIPE_ACTIONS_WIDTH : 0,
-      duration: 160,
+      duration: motion.transition,
+      easing: STANDARD_EASING,
       useNativeDriver: true,
     }).start();
   }, [open, translateX]);
@@ -79,14 +81,16 @@ export function SwipeablePlaceRow({ place, open, onOpenChange, onFolder, onDelet
           }
           Animated.timing(translateX, {
             toValue: nextOpen ? -SWIPE_ACTIONS_WIDTH : 0,
-            duration: 140,
+            duration: motion.press,
+            easing: STANDARD_EASING,
             useNativeDriver: true,
           }).start();
         },
         onPanResponderTerminate: () => {
           Animated.timing(translateX, {
             toValue: open ? -SWIPE_ACTIONS_WIDTH : 0,
-            duration: 140,
+            duration: motion.press,
+            easing: STANDARD_EASING,
             useNativeDriver: true,
           }).start();
         },

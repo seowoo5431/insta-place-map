@@ -8,17 +8,19 @@ import {
   type ViewStyle,
 } from 'react-native';
 
-import { motion, pressScale, spring, type PressIntensity } from '../theme';
+import { motion, pressScale, type PressIntensity } from '../theme';
 import { useMotionSettings } from '../hooks/useMotionSettings';
 import { hapticLight, type HapticKind } from '../services/haptics';
+
+import { STANDARD_EASING } from '../theme/easing';
 
 /**
  * 누르는 순간 살짝 줄어들었다가, 손을 떼면 스프링으로 '쫀득하게' 돌아오는 Pressable.
  *
  * - 눌리는 반응은 `motion.press`(70ms) 안에 끝난다 — 손끝에 닿는 즉답.
- * - 손을 떼면 `spring.press` 로 제자리로 돌아오며 아주 살짝 지나쳤다 멈춘다(토스·쏙핀의 결).
+ * - 손을 떼면 `motion.press` 길이의 timing 으로 같은 곡선을 따라 제자리로 돌아온다(오버슈트 없음).
  *   같은 프레임에 다시 눌러도 이전 애니메이션을 끊고 새로 시작해 눌림이 겹치지 않는다.
- * - 줄어드는 비율은 요소 크기에 따라 `intensity` 로 고른다(`chip` 0.955 · `button` 0.97 · `card` 0.985).
+ * - 줄어드는 비율은 요소 크기에 따라 `intensity` 로 고른다(`chip` 0.97 · `button` 0.975 · `card` 0.98).
  *   작은 칩은 또렷하게, 큰 카드는 은은하게 — 카드를 많이 줄이면 흔들려 보인다.
  * - 바깥 `Pressable` 이 터치 영역이라, 줄어드는 동안에도 누를 수 있는 범위는 그대로다.
  *   폭(`flex:1`)은 반드시 `containerStyle` 로 준다(안쪽 `style` 에 주면 내용이 찌그러진다).
@@ -78,17 +80,18 @@ export function PressableScale({
     Animated.timing(press, {
       toValue: 1,
       duration: motion.press,
-      easing: Easing.out(Easing.quad),
+      easing: STANDARD_EASING,
       useNativeDriver: true,
     }).start();
   };
 
-  /** 손을 뗄 때는 스프링으로 살짝 튀며 제자리로 — "쫀득한" 리듬. */
+  /** 손을 뗄 때는 같은 곡선의 짧은 timing 으로 제자리로 — 오버슈트 없는 반듯한 복귀. */
   const springBack = () => {
     press.stopAnimation();
-    Animated.spring(press, {
+    Animated.timing(press, {
       toValue: 0,
-      ...spring.press,
+      duration: motion.press,
+      easing: STANDARD_EASING,
       useNativeDriver: true,
     }).start();
   };

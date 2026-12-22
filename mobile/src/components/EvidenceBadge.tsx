@@ -41,7 +41,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     gap: spacing.xs,
     paddingHorizontal: 8,
     paddingVertical: 4,
-    borderRadius: radius.pill,
+    borderRadius: radius.chip,
     alignSelf: 'flex-start',
   },
   compact: { paddingHorizontal: 8, paddingVertical: 2 },

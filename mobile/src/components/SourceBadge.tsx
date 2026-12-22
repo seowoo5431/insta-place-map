@@ -58,7 +58,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     gap: spacing.xs,
     paddingHorizontal: 8,
     paddingVertical: 4,
-    borderRadius: radius.pill,
+    borderRadius: radius.chip,
     backgroundColor: colors.peanutSoft,
   },
   text: { ...typography.caption, color: colors.accent, fontFamily: fontFamily.bold },
