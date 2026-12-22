@@ -25,9 +25,10 @@ const here = dirname(fileURLToPath(import.meta.url));
 const mobileRoot = join(here, '..', '..');
 const readMobile = (relative: string) => readFileSync(join(mobileRoot, relative), 'utf8');
 
-test('스와이프 크기: 액션 두 개(폴더·삭제)가 72px씩 합쳐 144px 을 드러낸다', () => {
-  assert.equal(SWIPE_ACTION_WIDTH, 72);
-  assert.equal(SWIPE_ACTIONS_WIDTH, 144);
+test('스와이프 크기: 액션 두 개(폴더·삭제)가 76px씩 합쳐 152px 을 드러낸다', () => {
+  assert.equal(SWIPE_ACTION_WIDTH, 76);
+  assert.equal(SWIPE_ACTIONS_WIDTH, SWIPE_ACTION_WIDTH * 2);
+  assert.equal(SWIPE_ACTIONS_WIDTH, 152);
   assert.equal(SWIPE_START_THRESHOLD, 8);
 });
 
@@ -49,7 +50,7 @@ test('세로 스크롤과 충돌하지 않는다: 가로 이동이 세로의 1.2
   assert.equal(swipeRowShouldCapture(Number.NaN, 0, true), false);
 });
 
-test('드래그 위치는 0(닫힘)~-144(열림) 안에 가둔다', () => {
+test('드래그 위치는 0(닫힘)~-152(열림) 안에 가둔다', () => {
   assert.equal(swipeRowReveal(-50, false), -50);
   assert.equal(swipeRowReveal(-500, false), -SWIPE_ACTIONS_WIDTH);
   assert.equal(swipeRowReveal(30, false), 0);
@@ -114,18 +115,34 @@ test('스와이프 삭제: 한 번 확인한 뒤 기존 삭제 흐름(5초 되�
   assert.match(app, /onRequestDelete=\{handleDeleteRequest\}/);
 });
 
-test('폴더·삭제 액션은 같은 연한 틴트 무게로 조화롭게 나란히 선다', () => {
+test('폴더·삭제 액션: 76px 풀높이 블록이 행 오른쪽 끝에 나란히 붙는다(2026-12-22 개편)', () => {
   const row = readMobile('src/components/SwipeablePlaceRow.tsx');
-  // 2026-12-21 서우 님 "폴더 삭제 조화": 삭제도 꽉 찬 빨강 대신 폴더와 같은 연한 틴트 배경 + danger 글자·아이콘.
+  // 0.2.0 (1621) 스크린샷: 버튼이 20px 세로 알약으로 찌그러졌다. 원인은 PressableScale 이 style 을
+  // 안쪽 Animated.View 에 넣어 flex:1 이 바깥 터치 영역에 닿지 않은 것 — 폭은 containerStyle 로 준다.
+  const slots = row.match(/containerStyle=\{\s*styles\.actionSlot\s*\}/g) ?? [];
+  const deleteSlots = row.match(/containerStyle=\{\[styles\.actionSlot, styles\.deleteSlot\]\}/g) ?? [];
+  assert.equal(slots.length + deleteSlots.length, 2, '두 버튼 모두 바깥 터치 영역에 actionSlot(고정 폭)을 준다');
+  assert.match(row, /actionSlot: \{ width: SWIPE_ACTION_WIDTH \}/);
+  assert.match(row, /import \{[\s\S]*SWIPE_ACTION_WIDTH[\s\S]*\} from '\.\.\/utils\/swipeRow'/);
+  // 두 블록이 합쳐 SWIPE_ACTIONS_WIDTH 를 정확히 채우고, 행 높이를 꽉 채워 오른쪽 끝에 붙는다.
+  assert.match(row, /actions: \{\n\s*position: 'absolute',\n\s*right: 0,\n\s*top: 0,\n\s*bottom: 0,\n\s*width: SWIPE_ACTIONS_WIDTH,/);
+  const actionsBlock = row.slice(row.indexOf('actions: {'), row.indexOf('actionSlot:'));
+  assert.doesNotMatch(actionsBlock, /padding|gap|margin/i, '액션 컨테이너에 여백·간격을 두지 않는다(풀블리드)');
+  // 안쪽 면은 터치 영역을 꽉 채우고, 둥근 모서리 없이 가운데 정렬.
+  assert.match(row, /action: \{\n\s*flex: 1,\n\s*alignItems: 'center',\n\s*justifyContent: 'center',\n\s*gap: 5,/);
+  assert.doesNotMatch(row, /borderRadius/);
+  // 두 블록 사이 2px 흰 틈.
+  assert.match(row, /deleteSlot: \{ borderLeftWidth: 2, borderLeftColor: colors\.surface \}/);
+  // 두 버튼의 틴트·아이콘 크기·글꼴 무게가 완전히 같다.
   assert.match(row, /folderAction: \{ backgroundColor: colors\.accentSoft \}/);
   assert.match(row, /deleteAction: \{ backgroundColor: colors\.dangerSoft \}/);
-  assert.match(row, /folderText: \{ \.\.\.typography\.micro, color: colors\.accent, fontWeight: '700' \}/);
-  assert.match(row, /deleteText: \{ \.\.\.typography\.micro, color: colors\.danger, fontWeight: '700' \}/);
-  assert.match(row, /<Ionicons name="trash-outline" size=\{18\} color=\{colors\.danger\} \/>/);
-  assert.doesNotMatch(row, /deleteAction: \{ backgroundColor: colors\.danger \}/);
-  // 두 버튼 모두 같은 모서리·간격·좌우 여백으로 대칭을 맞춘다(카드 오른쪽 여백 8과 같은 결).
-  assert.match(row, /paddingHorizontal: spacing\.sm/);
-  assert.match(row, /gap: spacing\.xs/);
+  assert.match(row, /folderText: \{ \.\.\.typography\.small, color: colors\.accent, fontWeight: '700' \}/);
+  assert.match(row, /deleteText: \{ \.\.\.typography\.small, color: colors\.danger, fontWeight: '700' \}/);
+  assert.match(row, /<Ionicons name="folder-outline" size=\{20\} color=\{colors\.accent\} \/>/);
+  assert.match(row, /<Ionicons name="trash-outline" size=\{20\} color=\{colors\.danger\} \/>/);
+  // 밀려난 행 본문은 불투명 흰 면이라 뒤 주소가 비쳐 보이지 않는다.
+  assert.match(row, /wrap: \{ position: 'relative', overflow: 'hidden', backgroundColor: colors\.surface \}/);
+  assert.match(row, /content: \{ backgroundColor: colors\.surface \}/);
 });
 
 test('폴더 상세 시트: 삭제는 형제 버튼과 같은 높이의 연한 빨강 알약으로 낮춰 조화를 맞춘다', () => {
