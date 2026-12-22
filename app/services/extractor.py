@@ -187,13 +187,13 @@ TRACKING_PARAMS = {
     "hl", "img_index", "fbclid", "gclid", "si", "ref", "ref_src", "feature",
 }
 
-# 지하철역 추출. "지역/무역/번역" 처럼 역으로 끝나는 일반 단어는 제외한다.
+# 지하철역 추출. "지역/무역/번역/영역" 처럼 역으로 끝나는 일반 단어는 제외한다.
 LINE_PATTERN = re.compile(
     r"([1-9]호선|경의중앙선|수인분당선|신분당선|경춘선|공항철도|서해선|신림선|우이신설선|김포골드라인)"
 )
 STATION_PATTERN = re.compile(r"([가-힣][가-힣0-9]{1,8}역)(?:\s*([1-9]\d?)\s*번\s*출구)?")
 STATION_BLACKLIST = {
-    "지역", "무역", "번역", "교육", "광역", "전역", "하역", "본역", "업역",
+    "지역", "무역", "번역", "영역", "교육", "광역", "전역", "하역", "본역", "업역",
     "지하철역", "기차역", "버스역", "환승역", "정류장",
 }
 
@@ -4429,8 +4429,8 @@ def _cited_address_set(text: str) -> set[str]:
     return values
 
 
-def _paired_block_address(text: str, name: str | None) -> str | None:
-    """대표 상호와 같은 장소 블록의 주소 하나. 블록을 못 찾거나 주소가 0·2개 이상이면 None.
+def _paired_block(text: str, name: str | None) -> tuple[str, list[str]] | None:
+    """대표 상호와 같은 장소 블록 하나(블록 원문, 주소 목록). 없거나 둘 이상이면 None.
 
     상호 근거는 블록을 연 대표 상호 줄만 본다. 블록 끝에 붙은 해시태그(`#부산로드`)나
     설명문까지 상호로 인정하면 어느 장소도 아닌 대표명이 마지막 블록 주소와 붙는다(#38).
@@ -4440,14 +4440,28 @@ def _paired_block_address(text: str, name: str | None) -> str | None:
     key = re.sub(r"\s+", "", name).casefold()
     if len(key) < 2:
         return None
-    matches: list[list[str]] = []
-    for _block_text, block_addresses, header in _place_blocks(text):
+    matches: list[tuple[str, list[str]]] = []
+    for block_text, block_addresses, header in _place_blocks(text):
         header_key = re.sub(r"\s+", "", header).casefold()
         if header_key and key in header_key:
-            matches.append(block_addresses)
-    if len(matches) != 1 or len(matches[0]) != 1:
+            matches.append((block_text, block_addresses))
+    if len(matches) != 1:
         return None
-    return matches[0][0]
+    return matches[0]
+
+
+def _paired_block_address(text: str, name: str | None) -> str | None:
+    """대표 상호와 같은 장소 블록의 주소 하나. 블록을 못 찾거나 주소가 0·2개 이상이면 None."""
+    matched = _paired_block(text, name)
+    if matched is None or len(matched[1]) != 1:
+        return None
+    return matched[1][0]
+
+
+def _paired_block_text(text: str, name: str | None) -> str | None:
+    """대표 상호와 같은 장소 블록의 문장 원문. 여러 곳 글에서 요약·역이 다른 장소를 섞지 않게 한다."""
+    matched = _paired_block(text, name)
+    return matched[0] if matched else None
 
 
 # --- 비장소 게시물 가드 (11차 A, 2026-12-18) ---
@@ -4878,6 +4892,10 @@ def _station_from(text: str) -> dict[str, str | None]:
     for match in STATION_PATTERN.finditer(text):
         name = match.group(1)
         if name in STATION_BLACKLIST or len(name) < 2:
+            continue
+        # `부산광역시`·`강남지역`처럼 역으로 끝나는 행정구역·일반 명사 조각은 역이 아니다(#38).
+        # `구역`·`영역`은 실제 역 이름(동대구역·대구역·서대구역·수영역)을 막아 제외한다.
+        if name.endswith(("광역", "지역", "무역", "번역")):
             continue
         prefix = text[max(0, match.start(1) - 2): match.start(1)]
         if prefix.endswith("지하철") or prefix.endswith("기차"):
@@ -5819,6 +5837,16 @@ def extract_place(
                 if not _same_place_name(item["name"], name, region)
             ))
     if multiple_places:
+        # 여러 곳 글의 요약·역·메뉴는 대표 상호의 블록 안 문장만 쓴다. 다른 블록의 분위기·팁·역·
+        # 가격 메뉴가 초안에 섞이지 않게 하고(#37·#38), 블록을 특정할 수 없으면 비운다.
+        block_text = _paired_block_text(place_text, name) if name_source != "hashtag" else None
+        menus = _menus_from(block_text, priced_only=post_source) if block_text else []
+        price_range = _price_range_from(menus)
+        ai_summary = build_ai_summary(
+            block_text or "", name=name, region=region, category=category, menus=menus, summary=summary
+        )
+        station_info = _station_from(block_text or "")
+        station = _station_label(station_info)
         # 여러 곳 글은 대표 좌표가 어느 장소인지 가리킬 수 없으므로 좌표를 비운다(구름이 기준:
         # 다중은 경고와 좌표 공란). '정확'만 '근사'로 낮추던 이전 규칙은 한 곳의 핀을
         # 그대로 보여 줄 수 있어 남기지 않는다.
