@@ -111,7 +111,7 @@ export function SharedPlaceScreen({ api, slug, onClose, onImported }: Props) {
           onPress={onClose}
           style={styles.closeButton}
         >
-          <Ionicons name="chevron-back" size={22} color={colors.ink} />
+          <Ionicons name="chevron-back" size={24} color={colors.ink} />
         </PressableScale>
         <Text style={styles.headerTitle} kind="display" numberOfLines={1}>공유된 장소</Text>
         <View style={styles.closeButton} />
@@ -121,7 +121,7 @@ export function SharedPlaceScreen({ api, slug, onClose, onImported }: Props) {
         <BlockLoading label="공유된 장소를 불러오는 중이에요" />
       ) : missing ? (
         <View style={styles.center}>
-          <Ionicons name="link-outline" size={28} color={colors.inkFaint} />
+          <Ionicons name="link-outline" size={24} color={colors.inkFaint} />
           <Text style={styles.stateTitle}>공유가 끝난 링크예요</Text>
           <Text style={styles.stateBody}>공유한 사람이 링크를 닫았어요. 땅콩에서 다른 장소를 찾아보세요.</Text>
         </View>
@@ -183,7 +183,7 @@ export function SharedPlaceScreen({ api, slug, onClose, onImported }: Props) {
           {saveError ? <ErrorNotice message={saveError} /> : null}
           {savedId ? (
             <View style={styles.savedRow}>
-              <Ionicons name="checkmark-circle" size={18} color={colors.mintDeep} />
+              <Ionicons name="checkmark-circle" size={20} color={colors.mintDeep} />
               <Text style={styles.savedText}>내 지도에 담았어요</Text>
             </View>
           ) : (
@@ -214,7 +214,7 @@ function makeStyles(colors: ThemeColors) {
     closeButton: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
     headerTitle: { ...typography.title, color: colors.ink, flex: 1, textAlign: 'center' },
     center: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.xl, gap: spacing.sm },
-    stateTitle: { ...typography.subtitle, color: colors.ink },
+    stateTitle: { ...typography.heading, color: colors.ink },
     stateBody: { ...typography.body, color: colors.inkSoft, textAlign: 'center' },
     content: { paddingHorizontal: spacing.md, gap: spacing.md },
     photos: { gap: spacing.sm, paddingVertical: spacing.sm },
@@ -228,7 +228,7 @@ function makeStyles(colors: ThemeColors) {
       borderColor: colors.line,
     },
     name: { ...typography.title, color: colors.ink },
-    meta: { ...typography.micro, color: colors.inkSoft },
+    meta: { ...typography.caption, color: colors.inkSoft },
     address: { ...typography.body, color: colors.inkSoft },
     summary: { ...typography.body, color: colors.ink },
     noteBox: {
@@ -238,15 +238,15 @@ function makeStyles(colors: ThemeColors) {
       padding: spacing.sm,
       gap: 2,
     },
-    noteLabel: { ...typography.micro, color: colors.inkFaint },
+    noteLabel: { ...typography.caption, color: colors.inkFaint },
     noteText: { ...typography.body, color: colors.ink },
     menuBox: { marginTop: spacing.sm, gap: 2 },
     menuRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
     menuName: { ...typography.body, color: colors.ink, flex: 1 },
     menuPrice: { ...typography.body, color: colors.inkSoft },
     tags: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs, marginTop: spacing.sm },
-    tag: { ...typography.micro, color: colors.accentDark },
-    coord: { ...typography.micro, color: colors.inkFaint, marginTop: spacing.sm },
+    tag: { ...typography.caption, color: colors.accentDark },
+    coord: { ...typography.caption, color: colors.inkFaint, marginTop: spacing.sm },
     savedRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs, paddingVertical: spacing.sm },
     savedText: { ...typography.body, color: colors.mintDeep },
   });

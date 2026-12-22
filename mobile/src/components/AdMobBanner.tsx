@@ -75,7 +75,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   bar: {
     width: '100%',
     marginBottom: spacing.sm,
-    paddingTop: 6,
+    paddingTop: 8,
     paddingBottom: 4,
   },
   /** `광고` 배지와 `광고 제거`를 한 줄에 두되, 배너와는 세로로 분리한다. */
@@ -95,14 +95,14 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     overflow: 'hidden',
   },
   badge: {
-    ...typography.micro,
+    ...typography.caption,
     color: colors.inkSoft,
     backgroundColor: colors.surfaceMuted,
-    paddingHorizontal: 6,
+    paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: radius.sm,
     overflow: 'hidden',
   },
-  upgrade: { paddingVertical: 4, paddingHorizontal: 6 },
-  upgradeText: { ...typography.micro, color: colors.accent },
+  upgrade: { paddingVertical: 4, paddingHorizontal: 8 },
+  upgradeText: { ...typography.caption, color: colors.accent },
 });

@@ -9,7 +9,7 @@ import { AppImage } from './AppImage';
 import { Field } from './Field';
 import { PhotoViewer, type ViewerPhoto } from './PhotoViewer';
 import { PressableScale } from './PressableScale';
-import { radius, spacing, typography } from '../theme';
+import { radius, spacing, typography, fontFamily } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { PHOTO_DETAIL_WIDTH, PHOTO_LIST_WIDTH, canAddPhoto, pendingPhotoUri, photoUri } from '../utils/photos';
@@ -70,7 +70,7 @@ export function PhotoMemoField({
   const [viewerPhotos, setViewerPhotos] = useState<ViewerPhoto[]>([]);
   const savedCount = photos.length;
   const addable = canAddPhoto(savedCount, pending.length) && !addDisabled;
-  const photoSize = largePhotos && galleryWidth > 0 ? { width: galleryWidth, height: 182 } : styles.largeThumb;
+  const photoSize = largePhotos && galleryWidth > 0 ? { width: galleryWidth, height: 184 } : styles.largeThumb;
   const openViewer = (photoId: string) => {
     const gallery: ViewerPhoto[] = [
       ...photos.map((photo) => ({
@@ -120,7 +120,7 @@ export function PhotoMemoField({
                 containerStyle={styles.removePosition}
                 style={styles.remove}
               >
-                <Ionicons name="close" size={12} color={colors.white} />
+                <Ionicons name="close" size={16} color={colors.white} />
               </PressableScale>
             ) : null}
           </View>
@@ -141,7 +141,7 @@ export function PhotoMemoField({
                 containerStyle={styles.removePosition}
                 style={styles.remove}
               >
-                <Ionicons name="close" size={12} color={colors.white} />
+                <Ionicons name="close" size={16} color={colors.white} />
               </PressableScale>
             ) : null}
           </View>
@@ -207,8 +207,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   largeThumb: { width: 208, height: 144 },
   wrap: { gap: spacing.sm },
   head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  label: { ...typography.small, color: colors.inkSoft, fontWeight: '700' },
-  count: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
+  label: { ...typography.small, color: colors.inkSoft, fontFamily: fontFamily.bold },
+  count: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.regular, fontVariant: ['tabular-nums'] },
   row: { flexDirection: 'row', gap: spacing.sm, paddingVertical: 2, paddingRight: spacing.sm },
   thumbWrap: { width: 84, height: 84 },
   thumb: { width: 84, height: 84, borderRadius: radius.md, backgroundColor: colors.surfaceMuted },
@@ -218,19 +218,19 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     position: 'absolute',
     left: 6,
     bottom: 6,
-    ...typography.micro,
-    fontSize: 9,
+    ...typography.caption,
+    fontSize: 12,
     color: colors.ink,
     backgroundColor: colors.surface,
-    paddingHorizontal: 5,
+    paddingHorizontal: 4,
     paddingVertical: 1,
     borderRadius: 6,
     overflow: 'hidden',
   },
   removePosition: { position: 'absolute', top: 4, right: 4 },
   remove: {
-    width: 22,
-    height: 22,
+    width: 24,
+    height: 24,
     borderRadius: 11,
     backgroundColor: 'rgba(25,31,40,0.72)',
     alignItems: 'center',
@@ -245,9 +245,9 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     borderColor: colors.line,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 3,
+    gap: 4,
   },
-  addText: { ...typography.micro, color: colors.inkSoft, fontWeight: '600' },
+  addText: { ...typography.caption, color: colors.inkSoft, fontFamily: fontFamily.medium },
   addInline: { minHeight: 36, paddingHorizontal: spacing.sm, alignItems: 'center', justifyContent: 'center' },
-  noteHint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
+  noteHint: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.regular },
 });

@@ -27,7 +27,7 @@ import { TagEditor } from '../components/TagEditor';
 import { AppImage } from '../components/AppImage';
 import { VenuePhoto } from '../components/VenuePhoto';
 import { PhotoScrim, PlaceCover, PlaceHeroOverlay, PLACE_HERO_HEIGHT } from '../components/PlaceHero';
-import { folderColorValue, layout, radius, spacing, touchSize, typography } from '../theme';
+import { folderColorValue, layout, radius, spacing, touchSize, typography, fontFamily } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import type { ShareReceiverState } from '../hooks/useShareReceiver';
@@ -1168,7 +1168,7 @@ export function ShareConfirmScreen({
                   tintSeed={savedOwnPhoto?.id ?? savedPlace.id}
                   accessibilityLabel={`${savedPlace.name} 사진`}
                   fallback={<View style={styles.shareHeroFallback}>
-                    <Ionicons name="image-outline" size={40} color={colors.inkFaint} />
+                    <Ionicons name="image-outline" size={24} color={colors.inkFaint} />
                   </View>} />
                 <PhotoScrim />
                 {savedOverlay}
@@ -1237,7 +1237,7 @@ export function ShareConfirmScreen({
                   tintSeed={state.extract?.draft.source_url ?? draftPhoto}
                   accessibilityLabel={`${values.name} 사진`}
                   fallback={<View style={styles.shareHeroFallback}>
-                    <Ionicons name="image-outline" size={40} color={colors.inkFaint} />
+                    <Ionicons name="image-outline" size={24} color={colors.inkFaint} />
                   </View>} />
                 <PhotoScrim />
                 {draftOverlay}
@@ -1251,7 +1251,7 @@ export function ShareConfirmScreen({
 
         {!compactReview && !failedLookup && !savedPlace && state.stage !== 'extracting' ? <View style={styles.card}>
           <View style={styles.sourceRow}>
-            <Ionicons name={sourcePlatformIcon(platform)} size={16} color={colors.accentIcon} />
+            <Ionicons name={sourcePlatformIcon(platform)} size={16} color={colors.accent} />
             <Text style={styles.sourceText} numberOfLines={2}>
               {sourceText}
             </Text>
@@ -1285,7 +1285,6 @@ export function ShareConfirmScreen({
                     accessibilityLabel={`${folder.title} 폴더${folder.role === 'editor' ? ', 함께 담는 폴더' : ''}`}
                     onPress={() => setChosenFolderId(on ? null : folder.id)}
                     style={[styles.folderChip, on ? styles.folderChipOn : null]}>
-                    <View style={[styles.folderDot, { backgroundColor: folderColorValue(folder.color) ?? colors.inkFaint }]} />
                     <Text style={[styles.folderChipText, on ? styles.folderChipTextOn : null]} numberOfLines={1}>
                       {folder.title}
                     </Text>
@@ -1319,7 +1318,7 @@ export function ShareConfirmScreen({
                   >
                     <Text style={styles.multiMoreText}>{multiMore}</Text>
                     <Text style={styles.multiMoreAction}>{multiMoreOpen ? '접기' : '더 보기'}</Text>
-                    <Ionicons name={multiMoreOpen ? 'chevron-up' : 'chevron-down'} size={14} color={colors.accentIcon} />
+                    <Ionicons name={multiMoreOpen ? 'chevron-up' : 'chevron-down'} size={16} color={colors.accent} />
                   </PressableScale>
                 ) : null}
                 {multiMore && multiMoreOpen ? (
@@ -1354,7 +1353,7 @@ export function ShareConfirmScreen({
                         setMultiSelected((current) => ({ ...current, [index]: !on }));
                       }}
                       style={[styles.multiRow, on ? styles.multiRowOn : null]}>
-                      <Ionicons name={on ? 'checkbox' : 'square-outline'} size={21}
+                      <Ionicons name={on ? 'checkbox' : 'square-outline'} size={20}
                         color={on ? colors.accent : colors.inkFaint} />
                       <View style={styles.multiText}>
                         <Text style={styles.multiName} numberOfLines={1}>{item.draft.name}</Text>
@@ -1440,7 +1439,7 @@ export function ShareConfirmScreen({
                   </View>
                   {on ? (
                     <Pop trigger={`${selectedOptionKey}`} animated={candidateFeedback.animated}>
-                      <Ionicons name="checkmark-circle" size={20} color={colors.accentIcon} />
+                      <Ionicons name="checkmark-circle" size={20} color={colors.accent} />
                     </Pop>
                   ) : null}
                 </PressableScale>
@@ -1453,7 +1452,7 @@ export function ShareConfirmScreen({
           <View style={styles.card}>
             {blockedInstagram ? (
               <View style={styles.blockedNotice}>
-                <Ionicons name="lock-closed-outline" size={18} color={colors.inkSoft} accessible={false} />
+                <Ionicons name="lock-closed-outline" size={20} color={colors.inkSoft} accessible={false} />
                 <Text style={styles.blockedNoticeText}>{INSTAGRAM_BLOCKED_MESSAGE}</Text>
               </View>
             ) : failed && reviewMessage ? (
@@ -1482,7 +1481,7 @@ export function ShareConfirmScreen({
                 </View>
                 {option.key === selectedOptionKey ? (
                   <Pop trigger={option.key} animated={candidateFeedback.animated}>
-                    <Ionicons name="checkmark-circle" size={20} color={colors.accentIcon} />
+                    <Ionicons name="checkmark-circle" size={20} color={colors.accent} />
                   </Pop>
                 ) : null}
               </PressableScale>
@@ -1560,7 +1559,7 @@ export function ShareConfirmScreen({
            <View style={styles.card}>
             <View style={styles.inlineHead}>
               <View style={[styles.savedMark, styles.pausedMark]}>
-                <Ionicons name="pause" size={18} color={colors.inkSoft} />
+                <Ionicons name="pause" size={20} color={colors.inkSoft} />
               </View>
               <View style={styles.flex1}>
                 <Text style={styles.sectionTitle}>분석을 멈췄어요</Text>
@@ -1592,7 +1591,7 @@ export function ShareConfirmScreen({
             <TextInput
               value={caption}
               onChangeText={setCaption}
-              placeholder={'📍성수동 어니언 성수\n팡도르 7,000원 #데이트'}
+              placeholder={'성수동 어니언 성수\n팡도르 7,000원 #데이트'}
               placeholderTextColor={colors.inkFaint}
               multiline
               style={styles.captionInput}
@@ -1606,7 +1605,7 @@ export function ShareConfirmScreen({
               }}
               variant="secondary"
               size="sm"
-              icon="sparkles"
+              icon="refresh-outline"
               disabled={caption.trim().length === 0}
             />
             <Button label="직접 장소 검색" onPress={() => { setManualEntry(true); setCaptionOpen(false); }} size="sm" variant="ghost" icon="search" />
@@ -1765,7 +1764,7 @@ export function ShareConfirmScreen({
                 펼친 상세 영역에만 남긴다(고친 값 옆에 경고가 그대로 서 있지 않게). */}
             {shownWarnings.length > 0 && inlineWarningsVisible(detailsOpen, manualEntry, shownWarnings, baseline, values) ? (
               <View style={styles.warningsInline} accessibilityLiveRegion="polite">
-                <Ionicons name="information-circle-outline" size={15} color={colors.warn} />
+                <Ionicons name="information-circle-outline" size={16} color={colors.accent} />
                 <View style={styles.warningsInlineText}>
                   {shownWarnings.slice(0, 2).map((warning) => (
                     <Text key={warning} style={styles.warning}>{warning}</Text>
@@ -1863,7 +1862,7 @@ export function ShareConfirmScreen({
                     카테고리·대표 메뉴·한줄 소개·메모·태그·위치 직접 입력
                   </Text>
                 </View>
-                <Ionicons name={detailsOpen ? 'chevron-up' : 'chevron-down'} size={18} color={colors.inkSoft} />
+                <Ionicons name={detailsOpen ? 'chevron-up' : 'chevron-down'} size={20} color={colors.inkSoft} />
               </PressableScale>
 
               {detailsOpen ? (
@@ -2156,19 +2155,18 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm,
     padding: spacing.md, borderRadius: radius.md, backgroundColor: colors.surface,
   },
-  blockedNoticeText: { ...typography.small, color: colors.ink, fontWeight: '600', flex: 1, lineHeight: 20 },
+  blockedNoticeText: { ...typography.small, color: colors.ink, fontFamily: fontFamily.medium, flex: 1, lineHeight: 20 },
   coreHeadRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
-  sectionTitle: { ...typography.subtitle, color: colors.ink, fontWeight: '600' },
-  sectionHint: { ...typography.small, color: colors.inkFaint, fontWeight: '400' },
+  sectionTitle: { ...typography.heading, color: colors.ink, fontFamily: fontFamily.medium },
+  sectionHint: { ...typography.small, color: colors.inkFaint, fontFamily: fontFamily.regular },
   folderChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   folderChip: {
-    minHeight: 38, maxWidth: '100%', flexDirection: 'row', alignItems: 'center', gap: 6,
-    paddingHorizontal: 13, paddingVertical: 8, borderRadius: radius.pill, backgroundColor: colors.surface,
+    minHeight: 40, maxWidth: '100%', flexDirection: 'row', alignItems: 'center', gap: 8,
+    paddingHorizontal: 12, paddingVertical: 8, borderRadius: radius.pill, backgroundColor: colors.surface,
   },
   folderChipOn: { backgroundColor: colors.peanutSoft },
-  folderChipText: { ...typography.small, color: colors.inkSoft, fontWeight: '600', flexShrink: 1 },
-  folderChipTextOn: { color: colors.accent, fontWeight: '800' },
-  folderDot: { width: 8, height: 8, borderRadius: 4 },
+  folderChipText: { ...typography.small, color: colors.inkSoft, fontFamily: fontFamily.medium, flexShrink: 1 },
+  folderChipTextOn: { color: colors.accent, fontFamily: fontFamily.bold },
   multiTrigger: { gap: spacing.xs },
   multiRow: {
     minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: spacing.sm,
@@ -2176,31 +2174,31 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   multiRowOn: { backgroundColor: colors.peanutSoft },
   multiText: { flex: 1, gap: 1 },
-  multiName: { ...typography.small, color: colors.ink, fontWeight: '700' },
-  multiMeta: { ...typography.micro, color: colors.inkSoft, fontWeight: '400' },
+  multiName: { ...typography.small, color: colors.ink, fontFamily: fontFamily.bold },
+  multiMeta: { ...typography.caption, color: colors.inkSoft, fontFamily: fontFamily.regular },
   sourceRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   sourceText: { ...typography.small, color: colors.inkSoft, flex: 1 },
   captionPreview: { ...typography.small, color: colors.inkFaint, lineHeight: 19 },
   searchingRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  searchingText: { flex: 1, gap: 3 },
-  searchingTitle: { ...typography.subtitle, color: colors.ink },
+  searchingText: { flex: 1, gap: 4 },
+  searchingTitle: { ...typography.heading, color: colors.ink },
   searchingDetail: { ...typography.small, color: colors.inkSoft, lineHeight: 18 },
-  elapsed: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
-  slowHint: { ...typography.micro, color: colors.warn, fontWeight: '400', lineHeight: 16 },
+  elapsed: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.regular },
+  slowHint: { ...typography.caption, color: colors.accent, fontFamily: fontFamily.regular, lineHeight: 16 },
   inlineActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, alignItems: 'center' },
   recoveryToggle: { minHeight: touchSize, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: spacing.sm },
   recoveryLabel: { ...typography.small, color: colors.inkSoft },
   inlineHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  errorTitle: { ...typography.subtitle, color: colors.danger },
+  errorTitle: { ...typography.heading, color: colors.danger },
   errorBody: { ...typography.small, color: colors.ink, lineHeight: 20 },
   errorActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  errorInline: { ...typography.micro, color: colors.danger },
+  errorInline: { ...typography.caption, color: colors.danger },
   captionInput: {
     minHeight: 96,
     borderRadius: radius.md,
     padding: spacing.lg,
     backgroundColor: colors.surface,
-    fontSize: 14,
+    fontSize: 13,
     color: colors.ink,
     textAlignVertical: 'top',
   },
@@ -2220,7 +2218,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     color: colors.ink,
     backgroundColor: colors.surface,
   },
-  locationWarn: { ...typography.micro, color: colors.warn, fontWeight: '600', lineHeight: 16 },
+  locationWarn: { ...typography.caption, color: colors.accent, fontFamily: fontFamily.medium, lineHeight: 16 },
   option: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2231,10 +2229,10 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   optionOn: { backgroundColor: colors.accentSoft },
   optionText: { flex: 1, gap: 2 },
-  optionName: { ...typography.subtitle, fontSize: 14, color: colors.ink },
-  optionMeta: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
-  duplicateCard: { backgroundColor: colors.warnSoft },
-  duplicateTitle: { ...typography.subtitle, color: colors.warn },
+  optionName: { ...typography.heading, fontSize: 13, color: colors.ink },
+  optionMeta: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.regular },
+  duplicateCard: { backgroundColor: colors.accentSoft },
+  duplicateTitle: { ...typography.heading, color: colors.accent },
   duplicateBody: { ...typography.small, color: colors.ink, lineHeight: 19 },
   duplicateRecord: {
     backgroundColor: colors.surface,
@@ -2242,40 +2240,40 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     padding: spacing.md,
     gap: 2,
   },
-  duplicateName: { ...typography.subtitle, color: colors.ink },
-  duplicateMeta: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
+  duplicateName: { ...typography.heading, color: colors.ink },
+  duplicateMeta: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.regular },
   duplicateActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  attachedNote: { ...typography.micro, color: colors.mint, fontWeight: '600' },
+  attachedNote: { ...typography.caption, color: colors.mint, fontFamily: fontFamily.medium },
   detailToggle: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 44 },
   detailBody: { gap: spacing.md },
-  label: { ...typography.small, color: colors.inkSoft, fontWeight: '600' },
-  categoryRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  label: { ...typography.small, color: colors.inkSoft, fontFamily: fontFamily.medium },
+  categoryRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   categoryChip: {
     paddingHorizontal: 12,
-    paddingVertical: 7,
+    paddingVertical: 8,
     borderRadius: radius.pill,
     backgroundColor: colors.surface,
   },
   categoryChipOn: { backgroundColor: colors.primary },
-  categoryText: { ...typography.small, color: colors.inkSoft, fontWeight: '600' },
-  categoryTextOn: { color: colors.onPrimary, fontWeight: '600' },
+  categoryText: { ...typography.small, color: colors.inkSoft, fontFamily: fontFamily.medium },
+  categoryTextOn: { color: colors.onPrimary, fontFamily: fontFamily.medium },
   // 10차 E2(구름이): 노란 작은 글씨가 줄줄이 붙어 읽기 어려웠다. 항목 사이를 띄우고(2→7),
   // 글자를 micro(11)에서 12.5 로 올려 경고 색 대비를 그대로 두고도 읽히게 한다.
-  alertPrompt: { gap: 6, paddingVertical: 10 },
-  alertPromptTitle: { ...typography.body, color: colors.ink, fontWeight: '600' },
+  alertPrompt: { gap: 8, paddingVertical: 8 },
+  alertPromptTitle: { ...typography.body, color: colors.ink, fontFamily: fontFamily.medium },
   alertPromptBody: { ...typography.small, color: colors.inkSoft },
-  multiGroupHead: { gap: 2, marginTop: 10, marginBottom: 2 },
+  multiGroupHead: { gap: 2, marginTop: 8, marginBottom: 2 },
   // 13차 P1-2: `아직 5곳 더 있어요`를 눌러 나머지를 펼치는 줄.
   multiMoreRow: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 32 },
-  multiMoreText: { ...typography.small, color: colors.inkSoft, fontWeight: '500' },
-  multiMoreAction: { ...typography.small, color: colors.accentIcon, fontWeight: '700' },
+  multiMoreText: { ...typography.small, color: colors.inkSoft, fontFamily: fontFamily.medium },
+  multiMoreAction: { ...typography.small, color: colors.accent, fontFamily: fontFamily.bold },
   multiMoreList: { gap: 2, paddingLeft: 2 },
   multiMoreItem: { ...typography.small, color: colors.inkSoft },
-  multiMoreHint: { ...typography.micro, color: colors.inkFaint, marginTop: 2 },
-  multiGroupTitle: { ...typography.small, color: colors.ink, fontWeight: '600' },
-  multiGroupHint: { ...typography.micro, color: colors.inkSoft },
-  addressChoice: { gap: 6 },
-  addressChoiceLabel: { ...typography.micro, color: colors.inkSoft, fontWeight: '600' },
+  multiMoreHint: { ...typography.caption, color: colors.inkFaint, marginTop: 2 },
+  multiGroupTitle: { ...typography.small, color: colors.ink, fontFamily: fontFamily.medium },
+  multiGroupHint: { ...typography.caption, color: colors.inkSoft },
+  addressChoice: { gap: 8 },
+  addressChoiceLabel: { ...typography.caption, color: colors.inkSoft, fontFamily: fontFamily.medium },
   addressChoiceRow: { flexDirection: 'row', gap: 8 },
   // 13차 P1-1: 칩 폭은 바깥(터치 영역)에 준다 — 긴 주소가 카드 밖으로 밀리지 않는다.
   addressChoiceSlot: { flex: 1, minWidth: 0 },
@@ -2292,12 +2290,12 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.surfaceMuted,
   },
   addressChoiceChipOn: { borderColor: colors.accent, backgroundColor: colors.accentSoft },
-  addressChoiceTag: { ...typography.micro, color: colors.inkFaint, fontWeight: '600' },
+  addressChoiceTag: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.medium },
   addressChoiceText: { ...typography.small, color: colors.inkSoft },
-  addressChoiceTextOn: { color: colors.ink, fontWeight: '600' },
-  warningsBox: { gap: 7, marginTop: 2 },
+  addressChoiceTextOn: { color: colors.ink, fontFamily: fontFamily.medium },
+  warningsBox: { gap: 8, marginTop: 2 },
   // 9차 D: 기록의 성격을 밝히는 한 줄 — 경고 색을 쓰지 않아 경고문과 구분된다.
-  warningsNote: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', lineHeight: 16, marginBottom: 4 },
+  warningsNote: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.regular, lineHeight: 16, marginBottom: 4 },
   coordToggle: {
     minHeight: touchSize,
     flexDirection: 'row',
@@ -2307,15 +2305,15 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     borderRadius: radius.md,
     backgroundColor: colors.surfaceMuted,
   },
-  coordToggleText: { ...typography.small, color: colors.inkSoft, fontWeight: '600', flex: 1 },
+  coordToggleText: { ...typography.small, color: colors.inkSoft, fontFamily: fontFamily.medium, flex: 1 },
   warningsInline: {
     flexDirection: 'row', alignItems: 'flex-start', gap: spacing.xs,
     paddingHorizontal: spacing.sm, paddingVertical: spacing.xs,
   },
   warningsInlineText: { flex: 1, gap: 4 },
-  warning: { fontSize: 12.5, color: colors.warn, fontWeight: '500', lineHeight: 19 },
+  warning: { fontSize: 12, color: colors.accent, fontFamily: fontFamily.medium, lineHeight: 18 },
   confidenceRow: { gap: 2, paddingHorizontal: spacing.xs },
-  confidenceLabel: { ...typography.micro, color: colors.inkSoft },
+  confidenceLabel: { ...typography.caption, color: colors.inkSoft },
   savedCard: { backgroundColor: colors.mintSoft, overflow: 'hidden' },
   shareHero: {
     height: PLACE_HERO_HEIGHT,
@@ -2326,8 +2324,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   shareHeroPhoto: { width: '100%', height: '100%' },
   shareHeroFallback: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   savedMark: {
-    width: 38,
-    height: 38,
+    width: 40,
+    height: 40,
     borderRadius: 19,
     alignItems: 'center',
     justifyContent: 'center',
@@ -2339,7 +2337,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   savedTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   savedText: { flex: 1, gap: 2 },
   savedTitle: { ...typography.title, color: colors.mintDeep },
-  savedName: { ...typography.subtitle, color: colors.ink },
+  savedName: { ...typography.heading, color: colors.ink },
   savedMeta: { ...typography.small, color: colors.inkSoft },
   // 저장 완료 뒤 고정 푸터의 보조 행동 줄(폴더에 담기·되돌리기·계속 저장하기).
   footerActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs, justifyContent: 'center' },
@@ -2355,25 +2353,25 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.peanutSoft,
   },
   milestoneBadge: {
-    ...typography.micro,
+    ...typography.caption,
     color: colors.accent,
-    fontWeight: '800',
+    fontFamily: fontFamily.bold,
     backgroundColor: colors.card,
     paddingHorizontal: 8,
-    paddingVertical: 3,
+    paddingVertical: 4,
     borderRadius: radius.pill,
     overflow: 'hidden',
   },
-  milestoneText: { ...typography.small, color: colors.accent, fontWeight: '700', flex: 1, minWidth: 160 },
+  milestoneText: { ...typography.small, color: colors.accent, fontFamily: fontFamily.bold, flex: 1, minWidth: 160 },
   quickTags: { gap: spacing.sm, paddingTop: spacing.xs },
-  quickTitle: { ...typography.small, color: colors.inkSoft, fontWeight: '600' },
-  quickRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  quickTitle: { ...typography.small, color: colors.inkSoft, fontFamily: fontFamily.medium },
+  quickRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   quickChip: {
-    borderRadius: 999, paddingHorizontal: 12, paddingVertical: 7,
+    borderRadius: 999, paddingHorizontal: 12, paddingVertical: 8,
     backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line,
   },
   quickChipOn: { backgroundColor: colors.peanutSoft, borderColor: colors.peanut },
-  quickChipText: { ...typography.micro, color: colors.inkSoft, fontWeight: '700' },
+  quickChipText: { ...typography.caption, color: colors.inkSoft, fontFamily: fontFamily.bold },
   quickChipTextOn: { color: colors.accent },
   footer: {
     width: '100%', maxWidth: layout.contentMaxWidth, alignSelf: 'center',
@@ -2383,8 +2381,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.line,
   },
-  notice: { ...typography.micro, color: colors.inkSoft, lineHeight: 16 },
-  noticeWarn: { color: colors.warn },
+  notice: { ...typography.caption, color: colors.inkSoft, lineHeight: 16 },
+  noticeWarn: { color: colors.accent },
   noticeError: { color: colors.danger },
-  footerHint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
+  footerHint: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.regular },
 });

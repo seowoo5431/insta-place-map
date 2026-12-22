@@ -8,7 +8,7 @@ import type { Place, PlacePhoto } from '../api/types';
 import { useThemeColors } from '../hooks/useTheme';
 import { hapticLight } from '../services/haptics';
 import { uploadVisitPhotoFromLibrary } from '../services/visitPhotoFlow';
-import { radius, shadow, spacing, typography } from '../theme';
+import { radius, shadow, spacing, typography, fontFamily } from '../theme';
 import type { ThemeColors } from '../theme/dark';
 import { arrivalVisitPatch, routePlaceFromSaved, routeStopSavePayload } from '../utils/routeArrival';
 import type { RoutePlace } from '../utils/routePlanner';
@@ -210,7 +210,7 @@ export function RouteArrivalSheet({
             hitSlop={6}
             style={styles.close}
           >
-            <Ionicons name="close" size={18} color={colors.inkSoft} />
+            <Ionicons name="close" size={20} color={colors.inkSoft} />
           </PressableScale>
         </View>
 
@@ -271,7 +271,7 @@ export function RouteArrivalSheet({
             {saving ? (
               <ActivityIndicator size="small" color={colors.onPrimary} />
             ) : (
-              <Ionicons name="checkmark-circle-outline" size={18} color={colors.onPrimary} />
+              <Ionicons name="checkmark-circle-outline" size={20} color={colors.onPrimary} />
             )}
             <Text style={styles.primaryText}>{saving ? '저장 중' : '기록 저장'}</Text>
           </PressableScale>
@@ -291,15 +291,15 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.lg,
     gap: spacing.md,
-    ...shadow.floating,
+    ...shadow.md,
   },
   head: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   headText: { flex: 1, minWidth: 0, gap: 2 },
-  eyebrow: { ...typography.micro, fontSize: 11.5, fontWeight: '700', color: colors.accentDark, lineHeight: 15 },
-  title: { ...typography.title, fontSize: 20, fontWeight: '700', color: colors.ink, lineHeight: 26 },
+  eyebrow: { ...typography.caption, fontSize: 12, fontFamily: fontFamily.bold, color: colors.accentDark, lineHeight: 18 },
+  title: { ...typography.title, fontSize: 21, fontFamily: fontFamily.bold, color: colors.ink, lineHeight: 28 },
   close: {
-    width: 34,
-    height: 34,
+    width: 32,
+    height: 32,
     borderRadius: 17,
     alignItems: 'center',
     justifyContent: 'center',
@@ -308,10 +308,10 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     borderColor: colors.line,
   },
   ratingBlock: { gap: spacing.xs },
-  label: { ...typography.small, fontSize: 13, fontWeight: '700', color: colors.inkSoft, lineHeight: 18 },
-  photoHint: { ...typography.micro, fontSize: 11.5, fontWeight: '400', color: colors.inkFaint, lineHeight: 15 },
-  notice: { ...typography.small, fontSize: 13, fontWeight: '600', color: colors.accentDark, lineHeight: 18 },
-  error: { ...typography.small, fontSize: 13, fontWeight: '600', color: colors.danger, lineHeight: 18 },
+  label: { ...typography.small, fontSize: 13, fontFamily: fontFamily.bold, color: colors.inkSoft, lineHeight: 18 },
+  photoHint: { ...typography.caption, fontSize: 12, fontFamily: fontFamily.regular, color: colors.inkFaint, lineHeight: 18 },
+  notice: { ...typography.small, fontSize: 13, fontFamily: fontFamily.medium, color: colors.accentDark, lineHeight: 18 },
+  error: { ...typography.small, fontSize: 13, fontFamily: fontFamily.medium, color: colors.danger, lineHeight: 18 },
   footer: { flexDirection: 'row', gap: spacing.sm },
   slot: { flex: 1 },
   actionButton: {
@@ -319,14 +319,14 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: 8,
     minHeight: 52,
     borderRadius: radius.pill,
     paddingHorizontal: spacing.sm,
   },
   secondaryButton: { backgroundColor: colors.surfaceWarm },
-  secondaryText: { ...typography.body, fontSize: 15, fontWeight: '700', letterSpacing: -0.2, color: colors.ink },
+  secondaryText: { ...typography.body, fontSize: 15, fontFamily: fontFamily.bold, letterSpacing: 0, color: colors.ink },
   primaryButton: { backgroundColor: colors.primary },
-  primaryText: { ...typography.body, fontSize: 15.5, fontWeight: '700', letterSpacing: -0.2, color: colors.onPrimary },
+  primaryText: { ...typography.body, fontSize: 15, fontFamily: fontFamily.bold, letterSpacing: 0, color: colors.onPrimary },
   off: { opacity: 0.42 },
 });

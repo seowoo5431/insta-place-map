@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 
 import { PressableScale } from './PressableScale';
 import type { AISummary } from '../api/types';
-import { radius, spacing, typography } from '../theme';
+import { radius, spacing, typography, fontFamily } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { AI_SUMMARY_LABEL, bulletIcon, hasSummary, summaryBullets, summaryToNote } from '../utils/aiSummary';
@@ -34,7 +34,7 @@ export function AISummaryCard({ summary, onSaveAsNote, noteSaved = false, style 
     <View style={[styles.card, style]}>
       <View style={styles.head}>
         <View style={styles.badge}>
-          <Ionicons name="sparkles" size={12} color={colors.accentIcon} />
+          <Ionicons name="sparkles" size={16} color={colors.accent} />
           <Text style={styles.badgeText}>{AI_SUMMARY_LABEL}</Text>
         </View>
         {onSaveAsNote ? (
@@ -48,7 +48,7 @@ export function AISummaryCard({ summary, onSaveAsNote, noteSaved = false, style 
           >
             <Ionicons
               name={noteSaved ? 'checkmark' : 'create-outline'}
-              size={13}
+              size={16}
               color={noteSaved ? colors.mintDeep : colors.inkSoft}
             />
             <Text style={[styles.noteButtonText, noteSaved ? styles.noteButtonTextOn : null]}>
@@ -64,7 +64,7 @@ export function AISummaryCard({ summary, onSaveAsNote, noteSaved = false, style 
 
       {bullets.map((bullet, index) => (
         <View key={`${bullet.key}-${index}`} style={styles.bulletRow}>
-          <Ionicons name={bulletIcon(bullet.key)} size={13} color={colors.inkSoft} style={styles.bulletIcon} />
+          <Ionicons name={bulletIcon(bullet.key)} size={16} color={colors.inkSoft} style={styles.bulletIcon} />
           <Text style={styles.bulletLabel}>{bullet.label}</Text>
           <Text style={styles.bulletText} numberOfLines={2}>
             {bullet.text}
@@ -95,28 +95,28 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     alignItems: 'center',
     gap: 4,
     paddingHorizontal: 8,
-    paddingVertical: 3,
+    paddingVertical: 4,
     borderRadius: radius.pill,
     backgroundColor: colors.peanutSoft,
   },
-  badgeText: { ...typography.micro, color: colors.accent, fontWeight: '700' },
+  badgeText: { ...typography.caption, color: colors.accent, fontFamily: fontFamily.bold },
   noteButton: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 8,
     borderRadius: radius.pill,
     backgroundColor: colors.surface,
-    minHeight: 30,
+    minHeight: 32,
   },
   noteButtonOn: { backgroundColor: colors.mintSoft },
-  noteButtonText: { ...typography.micro, color: colors.inkSoft, fontWeight: '700' },
+  noteButtonText: { ...typography.caption, color: colors.inkSoft, fontFamily: fontFamily.bold },
   noteButtonTextOn: { color: colors.mintDeep },
-  headline: { ...typography.subtitle, color: colors.ink, lineHeight: 22 },
-  bulletRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
-  bulletIcon: { marginTop: 3 },
-  bulletLabel: { ...typography.micro, color: colors.inkSoft, fontWeight: '700', marginTop: 2 },
+  headline: { ...typography.heading, color: colors.ink, lineHeight: 22 },
+  bulletRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+  bulletIcon: { marginTop: 4 },
+  bulletLabel: { ...typography.caption, color: colors.inkSoft, fontFamily: fontFamily.bold, marginTop: 2 },
   bulletText: { ...typography.small, color: colors.ink, flex: 1, lineHeight: 19 },
-  hint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
+  hint: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.regular },
 });

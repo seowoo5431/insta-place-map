@@ -11,12 +11,12 @@
 
 /** 자리표시자 색. 낮 팔레트의 쿨 그레이·앰버·민트 계열에서 아주 옅게 고른다. */
 export const IMAGE_PLACEHOLDER_TINTS = [
-  '#F2F4F6',
-  '#F6F7F9',
-  '#FFF7E6',
+  '#EFE9DE',
+  '#F6F3EC',
+  '#FFF3DC',
   '#E7F6F0',
-  '#FDEDE9',
-  '#EEECFB',
+  '#F9E6E3',
+  '#E7E1D5',
 ] as const;
 
 /**
@@ -24,12 +24,12 @@ export const IMAGE_PLACEHOLDER_TINTS = [
  * (2026-12-11 A-5 — 실제 사진 자리에는 `AppImage` 가 테마에 맞는 쪽을 고른다.)
  */
 export const DARK_IMAGE_PLACEHOLDER_TINTS = [
-  '#1A1F27',
-  '#171C23',
+  '#1F1C19',
+  '#262421',
   '#2B2213',
   '#12261F',
-  '#2C1A17',
-  '#1E1B33',
+  '#331B17',
+  '#2A2622',
 ] as const;
 
 export type PlaceholderScheme = 'light' | 'dark';

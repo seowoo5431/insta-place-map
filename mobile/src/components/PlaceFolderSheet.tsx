@@ -137,7 +137,7 @@ export function PlaceFolderSheet({ api, place, onClose, onChanged }: Props) {
             </View>
             <PressableScale accessibilityRole="button" accessibilityLabel="폴더 선택 닫기" disabled={busy}
               onPress={close} style={styles.close}>
-              <Ionicons name="close" size={21} color={colors.ink} />
+              <Ionicons name="close" size={20} color={colors.ink} />
             </PressableScale>
           </View>
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
@@ -149,9 +149,9 @@ export function PlaceFolderSheet({ api, place, onClose, onChanged }: Props) {
                 <PressableScale key={folder.id} accessibilityRole="checkbox" accessibilityLabel={folder.title}
                   accessibilityState={{ checked, disabled: busy }} disabled={busy}
                   onPress={() => toggle(folder.id)} style={[styles.row, checked && styles.checkedRow]}>
-                  <Ionicons name="folder-outline" size={20} color={colors.accentIcon} />
+                  <Ionicons name="folder-outline" size={20} color={colors.accent} />
                   <Text style={styles.folderName}>{folder.title}</Text>
-                  <Ionicons name={checked ? 'checkmark-circle' : 'ellipse-outline'} size={21}
+                  <Ionicons name={checked ? 'checkmark-circle' : 'ellipse-outline'} size={20}
                     color={checked ? colors.accent : colors.inkSoft} />
                 </PressableScale>
               );

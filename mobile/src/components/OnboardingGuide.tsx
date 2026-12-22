@@ -16,7 +16,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAndroidBack } from '../hooks/useAndroidBack';
 import { useMotionSettings } from '../hooks/useMotionSettings';
-import { layout, radius, shadow, spacing, touchSize, typography } from '../theme';
+import { layout, radius, shadow, spacing, touchSize, typography, fontFamily } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { GUIDE_STEPS, type GuideStepKey } from '../utils/guide';
@@ -151,7 +151,7 @@ function ShareArt({ active, animated, tight }: ArtProps) {
         <View style={styles.sheetGrip} />
         <View style={styles.sheetHead}>
           <View style={styles.sheetAppIcon}>
-            <Ionicons name="bookmark" size={9} color={colors.accentIcon} />
+            <Ionicons name="bookmark" size={9} color={colors.accent} />
           </View>
           <Text allowFontScaling={false} style={styles.sheetHeadTitle}>땅콩</Text>
           <View style={styles.flexFill} />
@@ -169,7 +169,7 @@ function ShareArt({ active, animated, tight }: ArtProps) {
           </View>
           <Animated.View style={[styles.shareIconItem, { transform: [{ scale: peanutScale }] }]}>
             <View style={[styles.shareIconBox, styles.shareIconBoxOn]}>
-              <Ionicons name="bookmark" size={12} color={colors.accentIcon} />
+              <Ionicons name="bookmark" size={12} color={colors.accent} />
             </View>
             <Text allowFontScaling={false} style={[styles.shareIconLabel, styles.shareIconLabelOn]}>땅콩</Text>
           </Animated.View>
@@ -230,11 +230,11 @@ function SaveArt({ active, animated, tight }: ArtProps) {
             </View>
           </View>
           <View style={styles.saveAddressRow}>
-            <Ionicons name="location" size={9} color={colors.accentIcon} />
+            <Ionicons name="location" size={9} color={colors.accent} />
             <Text allowFontScaling={false} style={styles.saveExampleAddress} numberOfLines={1}>서울 성동구 아차산로9길 8</Text>
           </View>
           <Animated.View style={[styles.saveBadge, { opacity: badgeOpacity, transform: [{ scale: badgeScale }] }]}>
-            <Ionicons name="sparkles" size={9} color={colors.accentDark} />
+            <Ionicons name="star-outline" size={9} color={colors.accentDark} />
             <Text allowFontScaling={false} style={styles.saveBadgeText}>이름·주소 자동으로 채움</Text>
           </Animated.View>
         </Animated.View>
@@ -328,7 +328,7 @@ function MapArt({ active, animated, tight }: ArtProps) {
         <View style={styles.sheetGrip} />
         <View style={styles.folderHead}>
           <View style={styles.folderIcon}>
-            <Ionicons name="folder" size={10} color={colors.accentIcon} />
+            <Ionicons name="folder" size={10} color={colors.accent} />
           </View>
           <Text allowFontScaling={false} style={styles.folderName}>성수 데이트</Text>
           <Text allowFontScaling={false} style={styles.folderCount}>3곳</Text>
@@ -451,7 +451,7 @@ export function OnboardingGuide({ visible, onClose, onTryLink, onExit }: Onboard
           <Text style={styles.stepCount}>{index + 1} / {GUIDE_STEPS.length}</Text>
         </View>
         <PressableScale accessibilityRole="button" accessibilityLabel="사용 방법 닫기" onPress={() => closeWith('close')} style={styles.close}>
-          <Ionicons name="close" size={22} color={colors.ink} />
+          <Ionicons name="close" size={24} color={colors.ink} />
         </PressableScale>
       </View>
 
@@ -537,8 +537,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     paddingTop: spacing.xs, gap: spacing.sm,
   },
   topLabel: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  kicker: { ...typography.small, color: colors.inkSoft, fontWeight: '700' },
-  stepCount: { ...typography.small, color: colors.accentDark, fontWeight: '700' },
+  kicker: { ...typography.small, color: colors.inkSoft, fontFamily: fontFamily.bold },
+  stepCount: { ...typography.small, color: colors.accentDark, fontFamily: fontFamily.bold },
   close: { minHeight: touchSize, minWidth: touchSize, alignItems: 'flex-end', justifyContent: 'center' },
   pager: { flex: 1 },
   pagerContent: { alignItems: 'stretch' },
@@ -571,7 +571,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: '#1B1E24',
     borderWidth: 1,
     borderColor: colors.lineStrong,
-    shadowColor: '#0F172A',
+    shadowColor: '#1F1B16',
     shadowOffset: { width: 0, height: 10 },
     shadowOpacity: 0.16,
     shadowRadius: 20,
@@ -582,7 +582,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     height: 22, marginTop: 3, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
     paddingHorizontal: 12,
   },
-  statusTime: { width: 30, fontSize: 8.5, fontWeight: '700', color: colors.ink, letterSpacing: 0.1 },
+  statusTime: { width: 30, fontSize: 8.5, fontFamily: fontFamily.bold, color: colors.ink, letterSpacing: 0.1 },
   statusIsland: {
     position: 'absolute', left: '50%', top: 1, marginLeft: -19,
     width: 38, height: 11, borderRadius: 6, backgroundColor: '#0B0D10',
@@ -596,7 +596,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     alignItems: 'center', justifyContent: 'center',
   },
   igWho: { flex: 1, minWidth: 0 },
-  igUser: { fontSize: 8.5, fontWeight: '700', color: colors.ink, lineHeight: 10 },
+  igUser: { fontSize: 8.5, fontFamily: fontFamily.bold, color: colors.ink, lineHeight: 10 },
   igPlace: { fontSize: 7, color: colors.inkFaint, lineHeight: 9 },
   igPhoto: { flex: 1, width: '100%', minHeight: 0, backgroundColor: colors.surfaceMuted },
   shareSheet: {
@@ -607,7 +607,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     paddingTop: 5,
     paddingHorizontal: 9,
     paddingBottom: 6,
-    ...shadow.floatSoft,
+    ...shadow.sm,
   },
   sheetGrip: { alignSelf: 'center', width: 26, height: 3, borderRadius: 2, backgroundColor: colors.lineStrong, marginBottom: 5 },
   sheetHead: { height: 18, flexDirection: 'row', alignItems: 'center', gap: 5, marginBottom: 5 },
@@ -615,7 +615,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     width: 16, height: 16, borderRadius: 5, backgroundColor: colors.accentSoft,
     alignItems: 'center', justifyContent: 'center',
   },
-  sheetHeadTitle: { fontSize: 8.5, fontWeight: '700', color: colors.ink },
+  sheetHeadTitle: { fontSize: 8.5, fontFamily: fontFamily.bold, color: colors.ink },
   sheetClose: {
     width: 16, height: 16, borderRadius: 8, backgroundColor: colors.card,
     alignItems: 'center', justifyContent: 'center',
@@ -626,14 +626,14 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     width: 27, height: 27, borderRadius: 8, backgroundColor: colors.card,
     alignItems: 'center', justifyContent: 'center',
   },
-  shareIconBoxOn: { backgroundColor: colors.accentSoft, borderWidth: 1.5, borderColor: colors.accentIcon },
-  shareIconLabel: { fontSize: 6.5, fontWeight: '500', color: colors.inkFaint },
-  shareIconLabelOn: { color: colors.accentDark, fontWeight: '700' },
+  shareIconBoxOn: { backgroundColor: colors.accentSoft, borderWidth: 1.5, borderColor: colors.accent },
+  shareIconLabel: { fontSize: 6.5, fontFamily: fontFamily.medium, color: colors.inkFaint },
+  shareIconLabelOn: { color: colors.accentDark, fontFamily: fontFamily.bold },
   shareDone: {
     minHeight: 26, borderRadius: 9, backgroundColor: colors.accentSoft, flexDirection: 'row', alignItems: 'center',
     justifyContent: 'center', gap: 4, paddingHorizontal: 8, marginTop: 2,
   },
-  shareDoneText: { fontSize: 9, fontWeight: '800', color: colors.accentDark },
+  shareDoneText: { fontSize: 9, fontFamily: fontFamily.bold, color: colors.accentDark },
   homeBar: { alignSelf: 'center', width: 34, height: 3, borderRadius: 2, backgroundColor: colors.lineStrong, marginTop: 4 },
   flexFill: { flex: 1 },
 
@@ -642,7 +642,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     height: 26, marginTop: 3, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
     paddingHorizontal: 11,
   },
-  saveHeadTitle: { fontSize: 9.5, fontWeight: '700', color: colors.ink },
+  saveHeadTitle: { fontSize: 9.5, fontFamily: fontFamily.bold, color: colors.ink },
   saveHeadSpacer: { width: 12 },
   saveBody: { flex: 1, paddingHorizontal: 11, paddingTop: 7, paddingBottom: 4, gap: 6 },
   findLink: {
@@ -654,7 +654,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   saveCardTop: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   saveThumb: { width: 44, height: 44, borderRadius: 8, backgroundColor: colors.surfaceMuted },
   saveCardInfo: { flex: 1, minWidth: 0, gap: 3 },
-  saveName: { fontSize: 10.5, fontWeight: '700', color: colors.ink },
+  saveName: { fontSize: 10.5, fontFamily: fontFamily.bold, color: colors.ink },
   saveSourceRow: { flexDirection: 'row', alignItems: 'center', gap: 3 },
   saveSource: { fontSize: 7, color: colors.inkFaint },
   saveAddressRow: { flexDirection: 'row', alignItems: 'center', gap: 3 },
@@ -663,13 +663,13 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     alignSelf: 'flex-start', minHeight: 21, borderRadius: radius.pill, backgroundColor: colors.accentSoft,
     flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 7,
   },
-  saveBadgeText: { fontSize: 7.5, fontWeight: '700', color: colors.accentDark },
+  saveBadgeText: { fontSize: 7.5, fontFamily: fontFamily.bold, color: colors.accentDark },
   saveSpacer: { flex: 1 },
   saveCta: {
     height: 24, borderRadius: radius.pill, backgroundColor: colors.primary, flexDirection: 'row', alignItems: 'center',
     justifyContent: 'center', gap: 4,
   },
-  saveCtaText: { fontSize: 8.5, fontWeight: '700', color: colors.onPrimary },
+  saveCtaText: { fontSize: 8.5, fontFamily: fontFamily.bold, color: colors.onPrimary },
 
   // ── 3단계: 지도 + 폴더 시트 ──────────────────────────────────────────
   mapArea: { flex: 1, minHeight: 0, backgroundColor: colors.surfaceMuted, overflow: 'hidden' },
@@ -679,13 +679,13 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   mapPin2: { left: '45%', top: 42 },
   mapPin3: { left: '72%', top: 20 },
   mapPinHead: {
-    width: 17, height: 17, borderRadius: 9, backgroundColor: colors.accentIcon, borderWidth: 1.5,
+    width: 17, height: 17, borderRadius: 9, backgroundColor: colors.accent, borderWidth: 1.5,
     borderColor: colors.surface, alignItems: 'center', justifyContent: 'center', zIndex: 2,
   },
-  mapPinNo: { fontSize: 7.5, fontWeight: '800', color: colors.onPeanut, lineHeight: 9 },
+  mapPinNo: { fontSize: 7.5, fontFamily: fontFamily.bold, color: colors.onPeanut, lineHeight: 9 },
   mapPinTail: {
     position: 'absolute', bottom: 2, width: 6, height: 6, borderRadius: 1.5,
-    backgroundColor: colors.accentIcon, transform: [{ rotate: '45deg' }],
+    backgroundColor: colors.accent, transform: [{ rotate: '45deg' }],
   },
   mapSheet: {
     borderTopLeftRadius: 14,
@@ -694,34 +694,34 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     paddingTop: 5,
     paddingHorizontal: 9,
     paddingBottom: 6,
-    ...shadow.floatSoft,
+    ...shadow.sm,
   },
   folderHead: { height: 20, flexDirection: 'row', alignItems: 'center', gap: 5, marginBottom: 5 },
   folderIcon: {
     width: 18, height: 18, borderRadius: 6, backgroundColor: colors.accentSoft,
     alignItems: 'center', justifyContent: 'center',
   },
-  folderName: { fontSize: 9, fontWeight: '700', color: colors.ink },
-  folderCount: { fontSize: 7.5, fontWeight: '600', color: colors.inkFaint },
+  folderName: { fontSize: 9, fontFamily: fontFamily.bold, color: colors.ink },
+  folderCount: { fontSize: 7.5, fontFamily: fontFamily.medium, color: colors.inkFaint },
   placeList: { gap: 3, marginBottom: 5 },
   placeRow: { height: 17, flexDirection: 'row', alignItems: 'center', gap: 5 },
   placeNo: {
     width: 14, height: 14, borderRadius: 7, backgroundColor: colors.accentSoft,
     alignItems: 'center', justifyContent: 'center',
   },
-  placeNoText: { fontSize: 7, fontWeight: '800', color: colors.accentDark },
-  placeName: { fontSize: 8.5, fontWeight: '600', color: colors.ink },
+  placeNoText: { fontSize: 7, fontFamily: fontFamily.bold, color: colors.accentDark },
+  placeName: { fontSize: 8.5, fontFamily: fontFamily.medium, color: colors.ink },
   mapChips: { flexDirection: 'row', gap: 5 },
   mapChip: {
     minHeight: 21, borderRadius: radius.pill, backgroundColor: colors.card, flexDirection: 'row', alignItems: 'center',
     gap: 3, paddingHorizontal: 8,
   },
-  mapChipText: { fontSize: 7.5, fontWeight: '600', color: colors.inkSoft },
+  mapChipText: { fontSize: 7.5, fontFamily: fontFamily.medium, color: colors.inkSoft },
 
   dots: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: spacing.md },
   dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.lineStrong },
   /** 지금 장 표시는 앰버 알약(길게) — 어느 장에 있는지 한눈에. */
-  dotOn: { width: 18, backgroundColor: colors.accentIcon },
+  dotOn: { width: 18, backgroundColor: colors.accent },
   footer: {
     width: '100%', maxWidth: layout.contentMaxWidth, alignSelf: 'center',
     gap: spacing.xs, paddingHorizontal: spacing.screen, paddingTop: spacing.xs, paddingBottom: spacing.sm,

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, BackHandler, Modal, Platform, StyleSheet, View } from 'react-native';
 import * as Linking from 'expo-linking';
+import { useFonts } from 'expo-font';
 import { StatusBar } from 'expo-status-bar';
 import { ShareIntentProvider } from 'expo-share-intent';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -52,7 +53,7 @@ import { ShareConfirmScreen } from './src/screens/ShareConfirmScreen';
 import { ShareMapScreen } from './src/screens/ShareMapScreen';
 import { SharedMapScreen } from './src/screens/SharedMapScreen';
 import { SharedPlaceScreen } from './src/screens/SharedPlaceScreen';
-import { shadow, spacing, typography } from './src/theme';
+import { shadow, spacing, typography, fontFamily } from './src/theme';
 import type { ThemeColors } from './src/theme/dark';
 import { ThemeProvider, useTheme } from './src/hooks/useTheme';
 import { MotionSettingsProvider } from './src/hooks/useMotionSettings';
@@ -1741,7 +1742,7 @@ function Root() {
             style={styles.addTab}
           >
             <View style={styles.addTabIcon}>
-              <Ionicons name="add" size={26} color={colors.onPrimary} />
+              <Ionicons name="add" size={24} color={colors.onPrimary} />
             </View>
             <Text kind="tight" style={styles.addTabLabel}>담기</Text>
           </PressableScale>
@@ -1920,6 +1921,14 @@ function Root() {
 }
 
 export default function App() {
+  // Pretendard 한글 서체(SIL OFL 1.1) — mobile/assets/fonts 에 번들.
+  // 폰트를 읽지 못해도(fontError) 스플래시가 멈추지 않게 시스템 서체로 계속 그린다.
+  const [fontsLoaded, fontError] = useFonts({
+    'Pretendard-Regular': require('./assets/fonts/Pretendard-Regular.otf'),
+    'Pretendard-Medium': require('./assets/fonts/Pretendard-Medium.otf'),
+    'Pretendard-Bold': require('./assets/fonts/Pretendard-Bold.otf'),
+  });
+  if (!fontsLoaded && !fontError) return null;
   return (
     <SafeAreaProvider>
       <ShareIntentProvider>
@@ -1972,8 +1981,8 @@ function TabButton({
       style={styles.tabItem}
     >
       {/* 켜질 때 알약이 부드럽게 차오르고 아이콘이 스프링으로 톡 튄다(2026-12-17). */}
-      <TabIconBounce active={on} pillColor={colors.peanutSoft} style={styles.tabIcon}>
-        <Ionicons name={on ? activeIcon : icon} size={22} color={on ? colors.accent : colors.inkFaint} />
+      <TabIconBounce active={on} pillColor={colors.surfaceMuted} style={styles.tabIcon}>
+        <Ionicons name={on ? activeIcon : icon} size={24} color={on ? colors.ink : colors.inkFaint} />
       </TabIconBounce>
       <Text kind="tight" style={[styles.tabLabel, on ? styles.tabLabelOn : null]}>{label}</Text>
     </PressableScale>
@@ -1991,15 +2000,15 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.surface,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.line,
-    paddingTop: 7,
+    paddingTop: 0,
     paddingHorizontal: spacing.md,
   },
   tabSlot: { flex: 1 },
-  tabItem: { alignItems: 'center', gap: 3, minHeight: 51, justifyContent: 'center' },
+  tabItem: { alignItems: 'center', gap: 4, minHeight: 56, justifyContent: 'center' },
   tabIcon: { width: 56, height: 32, borderRadius: 16 },
-  tabLabel: { ...typography.micro, color: colors.inkFaint, fontWeight: '600' },
-  tabLabelOn: { color: colors.accent, fontWeight: '700' },
-  addTab: { alignItems: 'center', gap: 2, minHeight: 48, justifyContent: 'center' },
+  tabLabel: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.medium },
+  tabLabelOn: { color: colors.ink, fontFamily: fontFamily.bold },
+  addTab: { alignItems: 'center', gap: 4, minHeight: 48, justifyContent: 'center' },
   addTabIcon: {
     width: 48,
     height: 48,
@@ -2010,7 +2019,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: -16,
-    ...shadow.cta,
+    ...shadow.sm,
   },
-  addTabLabel: { ...typography.micro, color: colors.inkSoft, fontWeight: '700' },
+  addTabLabel: { ...typography.caption, color: colors.inkSoft, fontFamily: fontFamily.bold },
 });

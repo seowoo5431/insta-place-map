@@ -15,6 +15,8 @@ import { formatCrashReport, type CrashReport } from '../services/crashReport';
 import { loadClipboardWriter } from '../services/clipboardNative';
 import { writeClipboard } from '../utils/clipboard';
 
+import { fontFamily } from '../theme';
+
 export interface CrashScreenProps {
   report: CrashReport;
   /** 닫고 앱을 계속 쓴다. 없으면 닫기 버튼을 그리지 않는다. */
@@ -80,17 +82,17 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
   },
   scroll: { flex: 1 },
-  content: { paddingHorizontal: 20, paddingTop: 72, paddingBottom: 24, gap: 10 },
-  badge: { fontSize: 12, fontWeight: '700', letterSpacing: 1, color: '#B4231F' },
-  title: { fontSize: 26, lineHeight: 34, fontWeight: '800', color: '#14161A' },
+  content: { paddingHorizontal: 20, paddingTop: 72, paddingBottom: 24, gap: 8 },
+  badge: { fontSize: 12, fontFamily: fontFamily.bold, letterSpacing: 1, color: '#B4231F' },
+  title: { fontSize: 27, lineHeight: 34, fontFamily: fontFamily.bold, color: '#14161A' },
   hint: { fontSize: 15, lineHeight: 22, color: '#4A4F57' },
-  card: { marginTop: 6, borderRadius: 12, padding: 14, backgroundColor: '#F4F5F7' },
+  card: { marginTop: 8, borderRadius: 12, padding: 16, backgroundColor: '#F4F5F7' },
   body: { fontSize: 13, lineHeight: 19, color: '#14161A', fontFamily: MONO },
-  ok: { fontSize: 14, lineHeight: 20, fontWeight: '700', color: '#1B6E3C' },
-  fail: { fontSize: 14, lineHeight: 20, fontWeight: '700', color: '#B4231F' },
+  ok: { fontSize: 13, lineHeight: 20, fontFamily: fontFamily.bold, color: '#1B6E3C' },
+  fail: { fontSize: 13, lineHeight: 20, fontFamily: fontFamily.bold, color: '#B4231F' },
   actions: {
     paddingHorizontal: 20,
-    paddingTop: 10,
+    paddingTop: 8,
     paddingBottom: 28,
     gap: 8,
     borderTopWidth: StyleSheet.hairlineWidth,
@@ -98,7 +100,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
   },
   primary: { minHeight: 52, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: '#14161A' },
-  primaryText: { fontSize: 16, fontWeight: '800', color: '#FFFFFF' },
+  primaryText: { fontSize: 15, fontFamily: fontFamily.bold, color: '#FFFFFF' },
   secondary: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  secondaryText: { fontSize: 15, fontWeight: '600', color: '#4A4F57' },
+  secondaryText: { fontSize: 15, fontFamily: fontFamily.medium, color: '#4A4F57' },
 });

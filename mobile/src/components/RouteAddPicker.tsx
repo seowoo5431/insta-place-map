@@ -20,7 +20,7 @@ import { AppImage } from './AppImage';
 import { AppText as Text } from './AppText';
 import { categoryIcon } from './PlaceCard';
 import { PressableScale } from './PressableScale';
-import { radius, shadow, spacing, typography } from '../theme';
+import { radius, shadow, spacing, typography, fontFamily } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 
@@ -209,7 +209,7 @@ export function RouteAddPicker({
           {photo ? (
             <AppImage uri={photoUri(baseUrl, photo, { width: 96 })} tintSeed={place.id} style={styles.thumbImage} />
           ) : (
-            <Ionicons name={categoryIcon(place.category)} size={17} color={colors.inkFaint} />
+            <Ionicons name={categoryIcon(place.category)} size={16} color={colors.inkFaint} />
           )}
         </View>
         <View style={styles.rowText}>
@@ -217,7 +217,7 @@ export function RouteAddPicker({
           <Text style={styles.rowMeta} numberOfLines={1}>{meta}</Text>
         </View>
         <View style={[styles.addIcon, added ? styles.addIconOn : null]}>
-          <Ionicons name={added ? 'checkmark' : 'add'} size={17} color={added ? colors.accentDark : colors.onPrimary} />
+          <Ionicons name={added ? 'checkmark' : 'add'} size={16} color={added ? colors.accentDark : colors.onPrimary} />
         </View>
       </PressableScale>
     );
@@ -251,13 +251,13 @@ export function RouteAddPicker({
           <Text kind="tight" style={styles.count}>{count}/{ROUTE_MAX_STOPS}</Text>
           <View style={styles.spacer} />
           <PressableScale accessibilityRole="button" accessibilityLabel="가게 추가 닫기" onPress={onClose} hitSlop={6} style={styles.close}>
-            <Ionicons name="close" size={18} color={colors.inkSoft} />
+            <Ionicons name="close" size={20} color={colors.inkSoft} />
           </PressableScale>
         </View>
 
         <View style={styles.searchRow}>
           <View style={[styles.searchBox, searching ? styles.searchBoxBusy : null]}>
-            <Ionicons name="search" size={17} color={colors.inkFaint} />
+            <Ionicons name="search" size={16} color={colors.inkFaint} />
             <TextInput
               value={draft}
               onChangeText={(value) => {
@@ -269,7 +269,7 @@ export function RouteAddPicker({
                   setSearching(false);
                 }
               }}
-              placeholder="가게 이름이나 주소로 찾기"
+              placeholder="가게 검색"
               placeholderTextColor={colors.inkFaint}
               style={styles.searchInput}
               autoCorrect={false}
@@ -287,7 +287,7 @@ export function RouteAddPicker({
                 onPress={clearSearch}
                 style={styles.searchClear}
               >
-                <Ionicons name="close-circle" size={17} color={colors.inkFaint} />
+                <Ionicons name="close-circle" size={16} color={colors.inkFaint} />
               </PressableScale>
             ) : null}
           </View>
@@ -369,24 +369,25 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     borderTopRightRadius: radius.xl,
     paddingHorizontal: spacing.screen,
     paddingTop: spacing.md,
-    ...shadow.floating,
+    ...shadow.md,
   },
   head: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingBottom: spacing.sm },
-  title: { ...typography.heading, fontWeight: '700', color: colors.ink },
+  title: { ...typography.heading, fontFamily: fontFamily.bold, color: colors.ink },
   count: {
-    ...typography.micro,
+    fontVariant: ['tabular-nums'],
+    ...typography.caption,
     color: colors.inkSoft,
     backgroundColor: colors.surfaceMuted,
     borderRadius: radius.pill,
-    paddingHorizontal: 7,
+    paddingHorizontal: 8,
     paddingVertical: 2,
     overflow: 'hidden',
   },
   spacer: { flex: 1 },
   close: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.surface,
@@ -399,15 +400,15 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    height: 44,
+    height: 48,
     borderRadius: radius.pill,
     backgroundColor: colors.surfaceMuted,
-    paddingHorizontal: 14,
+    paddingHorizontal: 16,
   },
   searchBoxBusy: { opacity: 0.85 },
   searchButton: {
-    minWidth: 58,
-    height: 44,
+    minWidth: 56,
+    height: 48,
     borderRadius: radius.pill,
     alignItems: 'center',
     justifyContent: 'center',
@@ -415,26 +416,26 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.primary,
   },
   searchButtonOff: { opacity: 0.42 },
-  searchButtonText: { ...typography.body, fontSize: 14, fontWeight: '700', color: colors.onPrimary },
+  searchButtonText: { ...typography.body, fontSize: 13, fontFamily: fontFamily.bold, color: colors.onPrimary },
   searchInput: {
     flex: 1,
     minWidth: 0,
     ...typography.body,
     fontSize: 15,
-    fontWeight: '600',
+    fontFamily: fontFamily.medium,
     color: colors.ink,
     paddingVertical: 0,
   },
-  searchClear: { width: 26, height: 26, alignItems: 'center', justifyContent: 'center' },
-  searchHint: { ...typography.micro, fontSize: 11.5, fontWeight: '500', color: colors.inkFaint, paddingTop: 6, paddingLeft: 6 },
+  searchClear: { width: 24, height: 24, alignItems: 'center', justifyContent: 'center' },
+  searchHint: { ...typography.caption, fontSize: 12, fontFamily: fontFamily.medium, color: colors.inkFaint, paddingTop: 8, paddingLeft: 8 },
   notice: { ...typography.small, color: colors.accentDark, paddingTop: spacing.xs },
   // 목록만 시트의 남은 높이 안에서 줄어들어야 스크롤이 생긴다(시트 자체는 내용에 맞춰 줄어든다).
   scroll: { flexShrink: 1, minHeight: 0 },
   // 마지막 항목(＋ 버튼 포함)이 시트 바닥 여백·안전영역 위로 여유 있게 올라오게 한다.
   list: { paddingBottom: spacing.xl, gap: 2 },
-  sectionRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  section: { ...typography.micro, fontWeight: '700', color: colors.inkFaint, paddingTop: spacing.sm, paddingBottom: 2 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52 },
+  sectionRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  section: { ...typography.caption, fontFamily: fontFamily.bold, color: colors.inkFaint, paddingTop: spacing.sm, paddingBottom: 2 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 52 },
   // 검색은 확정했을 때만 결과를 바꾸므로 타이핑 중에는 목록이 흔들리지 않는다.
   thumb: {
     width: 40,
@@ -447,11 +448,11 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   thumbImage: { width: 40, height: 40 },
   rowText: { flex: 1, gap: 2 },
-  rowName: { ...typography.body, fontSize: 15, fontWeight: '600', color: colors.ink, lineHeight: 20 },
-  rowMeta: { ...typography.micro, fontWeight: '400', color: colors.inkFaint, lineHeight: 15 },
+  rowName: { ...typography.body, fontSize: 15, fontFamily: fontFamily.medium, color: colors.ink, lineHeight: 20 },
+  rowMeta: { ...typography.caption, fontFamily: fontFamily.regular, color: colors.inkFaint, lineHeight: 15 },
   addIcon: {
-    width: 30,
-    height: 30,
+    width: 32,
+    height: 32,
     borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',

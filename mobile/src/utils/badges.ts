@@ -24,7 +24,6 @@ export interface Badge {
   id: string;
   label: string;
   detail: string;
-  emoji: string;
   earned: boolean;
   /** 다음 단계까지 진행률(0~1). 이미 받았으면 1. */
   progress: number;
@@ -67,7 +66,6 @@ export function badgesFor(input: BadgeInput): Badge[] {
       id: 'collector',
       label: save.hit ? `수집가 ${save.hit}` : '수집가',
       detail: save.hit ? `${save.hit}곳을 모았어요` : `${save.next}곳까지 ${save.next - saved}곳`,
-      emoji: '🥜',
       earned: save.hit !== null,
       progress: save.progress,
     },
@@ -75,7 +73,6 @@ export function badgesFor(input: BadgeInput): Badge[] {
       id: 'explorer',
       label: visit.hit ? `발도장 ${visit.hit}` : '발도장',
       detail: visit.hit ? `${visit.hit}곳을 다녀왔어요` : `${visit.next}곳까지 ${visit.next - visited}곳`,
-      emoji: '👟',
       earned: visit.hit !== null,
       progress: visit.progress,
     },
@@ -83,7 +80,6 @@ export function badgesFor(input: BadgeInput): Badge[] {
       id: 'again',
       label: input.love > 0 ? `또 갈래요 ${input.love}` : '또 갈래요',
       detail: input.love > 0 ? `${input.love}곳에 마음을 남겼어요` : '다녀온 곳에 마음을 남겨 보세요',
-      emoji: '❤️',
       earned: input.love > 0,
       progress: input.love > 0 ? 1 : 0,
     },
@@ -91,7 +87,6 @@ export function badgesFor(input: BadgeInput): Badge[] {
       id: 'region-master',
       label: '동네 마스터',
       detail: region.detail,
-      emoji: '🗺️',
       earned: region.earned,
       progress: region.progress,
     },
@@ -99,7 +94,6 @@ export function badgesFor(input: BadgeInput): Badge[] {
       id: 'category-master',
       label: '취향 마스터',
       detail: category.detail,
-      emoji: '🎯',
       earned: category.earned,
       progress: category.progress,
     },

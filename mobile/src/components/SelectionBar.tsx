@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
-import { opacity, radius, shadow, spacing, touchSize, typography } from '../theme';
+import { opacity, radius, shadow, spacing, touchSize, typography, fontFamily } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { PressableScale } from './PressableScale';
@@ -28,7 +28,7 @@ export function SelectionBar({ count, busy = false, onMoveToFolder, onDelete, on
     <View style={styles.wrap} accessibilityRole="toolbar" accessibilityLabel={`${count}곳 선택`}>
       <View style={styles.head}>
         <PressableScale accessibilityRole="button" accessibilityLabel="선택 취소" onPress={onCancel} intensity="chip" style={styles.cancel}>
-          <Ionicons name="close" size={18} color={colors.inkSoft} />
+          <Ionicons name="close" size={20} color={colors.inkSoft} />
         </PressableScale>
         <Text style={styles.count}>{count}곳 선택</Text>
         <View style={styles.spacer} />
@@ -43,7 +43,7 @@ export function SelectionBar({ count, busy = false, onMoveToFolder, onDelete, on
           containerStyle={styles.actionSlot}
           style={[styles.action, busy || count === 0 ? styles.disabled : null]}
         >
-          <Ionicons name="folder-outline" size={18} color={colors.ink} />
+          <Ionicons name="folder-outline" size={20} color={colors.ink} />
           <Text style={styles.actionText}>폴더 담기</Text>
         </PressableScale>
         <PressableScale
@@ -55,7 +55,7 @@ export function SelectionBar({ count, busy = false, onMoveToFolder, onDelete, on
           containerStyle={styles.actionSlot}
           style={[styles.action, styles.deleteAction, busy || count === 0 ? styles.disabled : null]}
         >
-          <Ionicons name="trash-outline" size={18} color={colors.danger} />
+          <Ionicons name="trash-outline" size={20} color={colors.danger} />
           <Text style={[styles.actionText, styles.deleteText]}>지우기</Text>
         </PressableScale>
       </View>
@@ -74,11 +74,11 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
     gap: spacing.xs,
-    ...shadow.floating,
+    ...shadow.md,
   },
   head: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   cancel: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  count: { ...typography.subtitle, color: colors.ink, fontWeight: '700' },
+  count: { ...typography.heading, color: colors.ink, fontFamily: fontFamily.bold, fontVariant: ['tabular-nums'] },
   spacer: { flex: 1 },
   actions: { flexDirection: 'row', gap: spacing.sm },
   /** 폭은 바깥 Pressable(containerStyle)이 정한다 — style 에만 flex 를 주면 글자 폭만큼 줄어든다. */
@@ -94,7 +94,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.surfaceMuted,
   },
   deleteAction: { backgroundColor: colors.dangerSoft },
-  actionText: { ...typography.small, color: colors.ink, fontWeight: '700' },
+  actionText: { ...typography.small, color: colors.ink, fontFamily: fontFamily.bold },
   deleteText: { color: colors.danger },
   disabled: { opacity: opacity.disabled },
 });

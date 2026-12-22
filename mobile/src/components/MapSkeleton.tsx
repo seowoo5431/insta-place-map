@@ -4,7 +4,7 @@ import { AppText as Text } from './AppText';
 
 import { useThemeColors } from '../hooks/useTheme';
 import { useMotionSettings } from '../hooks/useMotionSettings';
-import { radius, spacing, typography } from '../theme';
+import { radius, spacing, typography, fontFamily } from '../theme';
 
 /**
  * 지도 첫 로딩 스켈레톤(#40).
@@ -67,12 +67,12 @@ export function MapSkeleton({ visible }: { visible: boolean }) {
   if (!rendered) return null;
 
   const streets = [
-    { left: '12%', top: 0, bottom: 0, width: 10 },
+    { left: '12%', top: 0, bottom: 0, width: 8 },
     { left: '38%', top: 0, bottom: 0, width: 4 },
-    { left: '64%', top: 0, bottom: 0, width: 14 },
-    { left: '86%', top: 0, bottom: 0, width: 3 },
+    { left: '64%', top: 0, bottom: 0, width: 16 },
+    { left: '86%', top: 0, bottom: 0, width: 4 },
     { top: '22%', left: 0, right: 0, height: 8 },
-    { top: '46%', left: 0, right: 0, height: 3 },
+    { top: '46%', left: 0, right: 0, height: 4 },
     { top: '70%', left: 0, right: 0, height: 12 },
   ] as const;
 
@@ -129,7 +129,7 @@ const styles = StyleSheet.create({
   wrap: { overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   street: { position: 'absolute' },
   block: { position: 'absolute', width: '20%', height: '10%', borderRadius: 3, opacity: 0.9 },
-  sweep: { position: 'absolute', top: 0, bottom: 0, width: 130, opacity: 0.5 },
+  sweep: { position: 'absolute', top: 0, bottom: 0, width: 128, opacity: 0.5 },
   badge: {
     alignItems: 'center',
     gap: spacing.xs,
@@ -139,6 +139,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     maxWidth: 260,
   },
-  title: { ...typography.subtitle, textAlign: 'center' },
-  hint: { ...typography.micro, fontWeight: '400', textAlign: 'center' },
+  title: { ...typography.heading, textAlign: 'center' },
+  hint: { ...typography.caption, fontFamily: fontFamily.regular, textAlign: 'center' },
 });

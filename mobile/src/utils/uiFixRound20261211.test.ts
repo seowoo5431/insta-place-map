@@ -75,7 +75,8 @@ test('A-5: 밤 테마에서 지도·폴더 타일·사진 자리표시자가 밝
   assert.equal(map.includes('#4E5968'), false, '지도 안내 글자에 하드코딩 색이 남아 있다');
   const board = read('components/FolderBoard.tsx');
   assert.match(board, /placeholderWash: \{[^}]*backgroundColor: colors\.bg/);
-  assert.match(board, /emojiBadge: \{[\s\S]{0,200}backgroundColor: colors\.surface/);
+  // 2026-12-22 언슬롭 1차: 이모지 배지를 걷어 내고 라인 아이콘만 남긴다.
+  assert.equal(/emojiBadge|placeholderEmoji/.test(board), false, '이모지 배지가 남아 있다');
   // 밤 자리표시자는 모두 어두운 팔레트이고, 밤에도 낮 색이 섞이지 않는다.
   assert.equal(DARK_IMAGE_PLACEHOLDER_TINTS.length, IMAGE_PLACEHOLDER_TINTS.length);
   for (const tint of DARK_IMAGE_PLACEHOLDER_TINTS) {
@@ -102,17 +103,18 @@ test('B-1: 사진 없는 카드 이름은 잉크 글자로, 밝은/어두운 바
 });
 
 test('B-2·B-3: 별점·아이콘은 브랜드 앰버, 글자는 진한 허니를 유지한다', () => {
-  assert.match(read('components/PlaceCard.tsx'), /name="star" size=\{12\} color=\{colors\.accentIcon\}/);
+  assert.match(read('components/PlaceCard.tsx'), /name="star" size=\{16\} color=\{colors\.accent\}/);
   // 2026-12-17 별점은 공통 StarRating 이 그린다(채운 별만 아이콘 앰버).
   assert.match(read('components/StarRating.tsx'), /color=\{filled \? filledColor : emptyColor\}/);
-  assert.match(read('components/StarRating.tsx'), /filledColor=\{colors\.accentIcon\}/);
+  assert.match(read('components/StarRating.tsx'), /filledColor=\{colors\.accent\}/);
   assert.match(read('screens/PlaceDetailScreen.tsx'), /<StarRating/);
   // 글자용 강조는 그대로 진한 허니(흰 바탕 4.5:1 이상).
   assert.ok(contrast(light.accent, light.surface) >= 4.5);
-  // 아이콘 앰버는 갈색 글자색과 다른 값이며, 브랜드 노랑 계열이다.
-  assert.notEqual(light.accentIcon, light.accent);
-  assert.equal(light.accentIcon, '#F5A623');
-  assert.equal(darkColors.accentIcon, '#FFC65C');
+  // 2026-12-22 언슬롭 1차: 아이콘 강조도 단일 accent 로 모으고, 브랜드 채움 앰버는 peanut 하나만 남긴다.
+  assert.equal(light.accent, '#8A5300');
+  assert.equal(light.peanut, '#F5A623');
+  assert.equal(darkColors.accent, '#FFC65C');
+  assert.equal('accentIcon' in light, false, '중복 accentIcon 토큰이 남아 있다');
 });
 
 test('B-4·B-5: 카드 면과 눌린 면이 한 단계 다르고, 죽은 surfaces 토큰이 없다', () => {
@@ -135,11 +137,12 @@ test('C-1·C-2: 공유 지도 입력칸이 카드와 구분되고, 사진 보기
 });
 
 test('C-3: 딤은 overlay 하나, 비활성 투명도는 opacity.disabled 하나', () => {
-  assert.equal(light.overlay, 'rgba(17, 20, 24, 0.32)');
+  assert.equal(light.overlay, 'rgba(31, 27, 22, 0.32)');
   assert.equal(opacity.disabled, 0.45);
   // 화면마다 다른 딤 농도를 직접 쓰지 않는다.
   for (const file of ['components/SortSheet.tsx', 'components/BulkFolderSheet.tsx', 'components/AppDialog.tsx', 'components/SharePlaceSheet.tsx']) {
     assert.equal(/rgba\(17, *20, *24/.test(read(file)), false, `${file}: 딤 값이 하드코딩돼 있다`);
+    assert.equal(/rgba\(31, *27, *22/.test(read(file)), false, `${file}: 딤 값이 하드코딩돼 있다`);
   }
   for (const file of ['components/Button.tsx', 'components/SelectionBar.tsx', 'components/TagEditor.tsx', 'screens/LoginScreen.tsx']) {
     assert.match(read(file), /opacity\.disabled/, `${file}: 비활성 투명도가 토큰이 아니다`);

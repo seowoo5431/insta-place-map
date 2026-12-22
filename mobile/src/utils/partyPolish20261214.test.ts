@@ -181,7 +181,7 @@ test('파티 방: 사진은 내 장소 즉시 → 남의 곳은 한 요청/이�
 test('파티 방 머리말: `초대` 글자가 절대 잘리지 않는다(폭 고정 + 말줄임 금지)', () => {
   const room = read('screens/PartyRoomScreen.tsx');
   assert.match(room, /sharePill: \{[\s\S]{0,400}flexShrink: 0/);
-  assert.match(room, /sharePill: \{[\s\S]{0,200}minWidth: 62/);
+  assert.match(room, /sharePill: \{[\s\S]{0,200}minWidth: 64/);
   assert.match(room, /<Text kind="tight" style=\{styles\.sharePillText\} numberOfLines=\{1\}>초대<\/Text>/);
   // 채움은 하단 `동선 짜기` 하나 — 초대는 흰 알약 + 헤어라인.
   assert.match(room, /sharePill: \{[\s\S]{0,400}backgroundColor: colors\.surface,[\s\S]{0,120}borderColor: colors\.lineStrong/);

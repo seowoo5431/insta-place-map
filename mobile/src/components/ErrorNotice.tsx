@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 
 import { FadeView } from './FadeView';
 import { PressableScale } from './PressableScale';
-import { radius, spacing, typography } from '../theme';
+import { radius, spacing, typography, fontFamily } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { ERROR_COPY } from '../utils/userCopy';
@@ -39,7 +39,7 @@ export function ErrorNotice({
   return (
     <FadeView style={centered ? styles.centered : styles.inline}>
       <View style={styles.row}>
-        <Ionicons name="alert-circle-outline" size={17} color={colors.danger} />
+        <Ionicons name="alert-circle-outline" size={16} color={colors.danger} />
         <Text style={styles.message} accessibilityLiveRegion="polite">
           {message}
         </Text>
@@ -53,7 +53,7 @@ export function ErrorNotice({
           hitSlop={8}
           style={styles.retry}
         >
-          <Ionicons name="refresh" size={14} color={colors.accentIcon} />
+          <Ionicons name="refresh" size={16} color={colors.accent} />
           <Text style={styles.retryText}>{retryLabel}</Text>
         </PressableScale>
       ) : null}
@@ -79,7 +79,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   message: { ...typography.small, color: colors.ink, flex: 1 },
-  hint: { ...typography.micro, color: colors.inkSoft },
+  hint: { ...typography.caption, color: colors.inkSoft },
   retry: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', paddingVertical: 2 },
-  retryText: { ...typography.small, color: colors.accentDark, fontWeight: '700' },
+  retryText: { ...typography.small, color: colors.accentDark, fontFamily: fontFamily.bold },
 });

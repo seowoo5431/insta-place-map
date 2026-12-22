@@ -6,7 +6,7 @@ import type { Place } from '../api/types';
 import { hapticLight } from '../services/haptics';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
-import { typography } from '../theme';
+import { fontFamily, typography } from '../theme';
 import {
   SWIPE_ACTIONS_WIDTH,
   SWIPE_ACTION_WIDTH,
@@ -114,7 +114,7 @@ export function SwipeablePlaceRow({ place, open, onOpenChange, onFolder, onDelet
           containerStyle={styles.actionSlot}
           style={[styles.action, styles.folderAction]}
         >
-          <Ionicons name="folder-outline" size={20} color={colors.accent} />
+          <Ionicons name="folder-outline" size={20} color={colors.ink} />
           <Text kind="tight" style={styles.folderText}>폴더</Text>
         </PressableScale>
         <PressableScale
@@ -127,7 +127,7 @@ export function SwipeablePlaceRow({ place, open, onOpenChange, onFolder, onDelet
           containerStyle={[styles.actionSlot, styles.deleteSlot]}
           style={[styles.action, styles.deleteAction]}
         >
-          <Ionicons name="trash-outline" size={20} color={colors.danger} />
+          <Ionicons name="trash-outline" size={20} color={colors.onPrimary} />
           <Text kind="tight" style={styles.deleteText}>삭제</Text>
         </PressableScale>
       </View>
@@ -165,11 +165,11 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 5,
+    gap: 8,
   },
-  // 2026-12-22: 두 버튼은 같은 무게의 연한 틴트 블록으로 나란히 선다.
-  folderAction: { backgroundColor: colors.accentSoft },
-  folderText: { ...typography.small, color: colors.accent, fontWeight: '700' },
-  deleteAction: { backgroundColor: colors.dangerSoft },
-  deleteText: { ...typography.small, color: colors.danger, fontWeight: '700' },
+  // 2026-12-22 언슬롭 1차: 폴더는 중립 회색 면 + 잉크 글씨, 삭제는 단색 danger + 흰 글씨.
+  folderAction: { backgroundColor: colors.surfaceMuted },
+  folderText: { ...typography.small, color: colors.ink, fontFamily: fontFamily.bold },
+  deleteAction: { backgroundColor: colors.danger },
+  deleteText: { ...typography.small, color: colors.onPrimary, fontFamily: fontFamily.bold },
 });

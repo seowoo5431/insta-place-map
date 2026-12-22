@@ -5,14 +5,14 @@ import type { FolderColor } from '../api/types';
  * 카테고리 핀 색과 구분되되 지도에서 눈에 띄는 톤으로 골랐다.
  */
 export const FOLDER_COLOR_VALUES: Record<FolderColor, string> = {
-  peanut: '#D98324',
-  peach: '#F28C6B',
-  rose: '#E45C82',
-  lavender: '#8B6FD6',
-  sky: '#3B9BE8',
-  mint: '#1FAF8A',
-  olive: '#7A9B2E',
-  slate: '#5B6B7C',
+  peanut: '#B2762D',
+  peach: '#C06E4C',
+  rose: '#B05672',
+  lavender: '#7C6AA6',
+  sky: '#4A7FA3',
+  mint: '#3F8F7A',
+  olive: '#7C8F3F',
+  slate: '#5E6B76',
 };
 
 export const FOLDER_COLOR_ORDER: FolderColor[] = [

@@ -135,10 +135,10 @@ test('바탕과 글자가 다른 스타일로 나뉜 곳도 테마 토큰을 쓴
 test('야간 팔레트의 onPrimary 는 반전 배경과 충분히 대비된다', () => {
   const ink = hex(darkColors.ink);
   const primary = hex(darkColors.primary);
-  const coral = hex(darkColors.coralDark);
+  const danger = hex(darkColors.danger);
   const onPrimary = hex(darkColors.onPrimary);
-  assert.ok(ink && primary && coral && onPrimary);
-  for (const [label, background] of [['ink', ink], ['primary', primary], ['coralDark', coral]] as const) {
+  assert.ok(ink && primary && danger && onPrimary);
+  for (const [label, background] of [['ink', ink], ['primary', primary], ['danger', danger]] as const) {
     const ratio = contrast(background, onPrimary);
     assert.ok(ratio >= 4.5, `${label} 위 onPrimary 대비 ${ratio.toFixed(2)}`);
   }

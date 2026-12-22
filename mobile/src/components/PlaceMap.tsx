@@ -8,7 +8,7 @@ import { Ionicons } from '@expo/vector-icons';
 import type { MapSymbolTap, Place, PlacePhoto } from '../api/types';
 import { useTheme } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
-import { folderColorValue, radius, shadow, spacing, typography } from '../theme';
+import { folderColorValue, radius, shadow, spacing, typography, fontFamily } from '../theme';
 import { useMotionSettings } from '../hooks/useMotionSettings';
 import {
   cullPins,
@@ -55,7 +55,7 @@ const SEOUL: MapRegion = {
  * 내 위치 점의 색. 지도 앱이 공통으로 쓰는 파랑이라 브랜드 색(앰버)과 섞지 않는다.
  * 네이버 지도 SDK의 기본 현위치 아이콘 위에 옅은 원만 얹는다.
  */
-const MY_LOCATION_COLOR = '#2F80ED';
+const MY_LOCATION_COLOR = '#3F6E8C';
 const MY_LOCATION_HALO = 'rgba(47, 128, 237, 0.14)';
 /** 걸어서 움직이는 동안 점을 다시 찍는 거리(m). 너무 촘촘하면 배터리를 먹는다. */
 const MY_LOCATION_STEP_M = 25;
@@ -840,7 +840,7 @@ export function PlaceMap<T extends MapPinPlace>({
     return (
       <View style={styles.wrapper} onLayout={measureMap}>
         <View style={[styles.mapSetupNotice, { bottom: controlsBottom + spacing.md, backgroundColor: colors.surface }]} accessibilityRole="alert">
-          <Ionicons name="information-circle-outline" size={18} color={colors.inkSoft} />
+          <Ionicons name="information-circle-outline" size={20} color={colors.inkSoft} />
           <Text style={[styles.mapSetupText, { color: colors.inkSoft }]}>{MAP_SETUP_NOTICE}</Text>
         </View>
         <SchematicMap<MapPinPlace>
@@ -983,7 +983,7 @@ export function PlaceMap<T extends MapPinPlace>({
             key={`${segment.key}:line`}
             coords={segment.coords}
             width={4}
-            color={colors.accentIcon}
+            color={colors.accent}
             capType="Round"
             joinType="Round"
           />
@@ -1067,7 +1067,7 @@ export function PlaceMap<T extends MapPinPlace>({
             ) : (
               <Ionicons
                 name={trackingMode === 'Face' ? 'compass' : trackingMode === 'Follow' || trackingMode === 'NoFollow' || here ? 'locate' : 'locate-outline'}
-                size={19}
+                size={20}
                 color={trackingMode !== 'None' || here ? MY_LOCATION_COLOR : colors.ink}
               />
             )}
@@ -1137,7 +1137,7 @@ export function PlaceMap<T extends MapPinPlace>({
           onPress={fitAll}
           style={[styles.control, { backgroundColor: colors.surface, borderColor: colors.lineStrong }]}
         >
-          <Ionicons name="scan-outline" size={19} color={colors.ink} />
+          <Ionicons name="scan-outline" size={20} color={colors.ink} />
         </PressableScale>
         {/* 지도에서 임의 지점 저장(#7): 검색에 없는 팝업·비밀 스팟도 내 장소로. */}
         {onPickPoint ? (
@@ -1148,7 +1148,7 @@ export function PlaceMap<T extends MapPinPlace>({
             onPress={onPickPoint}
             style={[styles.control, { backgroundColor: pickingPoint ? colors.ink : colors.surface, borderColor: pickingPoint ? colors.ink : colors.lineStrong }]}
           >
-            <Ionicons name={pickingPoint ? 'close' : 'pin-outline'} size={19} color={pickingPoint ? colors.onPrimary : colors.ink} />
+            <Ionicons name={pickingPoint ? 'close' : 'pin-outline'} size={20} color={pickingPoint ? colors.onPrimary : colors.ink} />
           </PressableScale>
         ) : null}
         <PressableScale hitSlop={6}
@@ -1173,7 +1173,7 @@ export function PlaceMap<T extends MapPinPlace>({
           ) : (
             <Ionicons
               name={trackingMode === 'Face' ? 'compass' : trackingMode === 'Follow' || trackingMode === 'NoFollow' || here ? 'locate' : 'locate-outline'}
-              size={19}
+              size={20}
               color={trackingMode !== 'None' || here ? MY_LOCATION_COLOR : colors.ink}
             />
           )}
@@ -1188,7 +1188,7 @@ const styles = StyleSheet.create({
   // 바탕색 회색 쐐기가 남았다(2026-12-09 B-3). 둥글게 쓰는 화면은 바깥 틀이 자운다.
   wrapper: { flex: 1 },
   map: { flex: 1 },
-  mapSetupNotice: { position: 'absolute', zIndex: 2, left: spacing.md, right: spacing.md, flexDirection: 'row', gap: 6, padding: spacing.md, borderRadius: radius.md, ...shadow.card },
+  mapSetupNotice: { position: 'absolute', zIndex: 2, left: spacing.md, right: spacing.md, flexDirection: 'row', gap: 8, padding: spacing.md, borderRadius: radius.md, ...shadow.sm },
   mapSetupText: { ...typography.small, flex: 1, lineHeight: 20 },
   // zIndex: 네이버 지도는 네이티브 뷰라, 같은 부모의 뒤 형제가 지도 위에 오지 못하는 기기가 있다.
   // 도구 버튼은 언제나 지도 위에 있어야 하므로 합성 레이어 순서를 숫자로 고정한다(2026-12-15).
@@ -1203,14 +1203,12 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     borderWidth: 1,
     overflow: 'hidden',
-    ...shadow.floatSoft,
   },
   zoomPill: {
     width: 44,
     borderRadius: radius.md,
     borderWidth: 1,
     overflow: 'hidden',
-    ...shadow.floatSoft,
   },
   zoomButton: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   zoomDivider: { height: StyleSheet.hairlineWidth, marginHorizontal: 8 },
@@ -1223,7 +1221,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    ...shadow.floatSoft,
   },
   /** 현재 위치가 지도에 찍혀 있으면 버튼도 켜진 모양으로 둔다. */
   controlActive: {
@@ -1235,9 +1232,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingVertical: 8,
     borderRadius: radius.md,
-    ...shadow.floatSoft,
   },
-  noticeText: { ...typography.micro, fontWeight: '400', lineHeight: 16 },
+  noticeText: { ...typography.caption, fontFamily: fontFamily.regular, lineHeight: 16 },
   pinSnapshot: {
     width: PIN_MARKER_BOX.icon,
     height: PIN_MARKER_BOX.icon,

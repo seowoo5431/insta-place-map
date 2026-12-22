@@ -38,7 +38,7 @@ export function AnalysisInboxScreen({ jobs, error, alertPermission, onOpen, onCl
       {/* 넓은 화면에서도 헤더 여백을 본문 gutter와 맞춘다(5차 점검). */}
       <View style={[styles.header, { paddingHorizontal: gutter }]}>
         <PressableScale onPress={onClose} accessibilityRole="button" accessibilityLabel="분석 결과함 닫기" style={styles.close}>
-          <Ionicons name="arrow-back" size={22} color={colors.ink} />
+          <Ionicons name="arrow-back" size={24} color={colors.ink} />
         </PressableScale>
         <Text accessibilityRole="header" style={styles.title}>분석 결과</Text>
         <PressableScale accessibilityRole="button" accessibilityLabel="분석 결과 새로고침" accessibilityState={{ busy: refreshing }}
@@ -111,7 +111,7 @@ export function AnalysisInboxScreen({ jobs, error, alertPermission, onOpen, onCl
                 </View>
                 {summary ? <Text style={styles.hint} numberOfLines={1}>{summary}</Text> : null}
               </View>
-              <Ionicons name="chevron-forward" size={17} color={colors.inkFaint} />
+              <Ionicons name="chevron-forward" size={16} color={colors.inkFaint} />
             </PressableScale>
           );
         })}
@@ -122,12 +122,12 @@ export function AnalysisInboxScreen({ jobs, error, alertPermission, onOpen, onCl
 
 const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
-  header: { width: '100%', maxWidth: layout.contentMaxWidth, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 54 },
+  header: { width: '100%', maxWidth: layout.contentMaxWidth, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 56 },
   close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   title: { ...typography.title, flex: 1, color: colors.ink },
   body: { width: '100%', maxWidth: layout.contentMaxWidth, alignSelf: 'center' },
   alertCard: { padding: spacing.md, borderRadius: radius.md, backgroundColor: colors.accentSoft, gap: spacing.sm, marginBottom: spacing.sm },
-  cardTitle: { ...typography.subtitle, color: colors.ink },
+  cardTitle: { ...typography.heading, color: colors.ink },
   hint: { ...typography.small, color: colors.inkSoft, lineHeight: 20 },
   error: { ...typography.small, color: colors.danger, padding: spacing.md, backgroundColor: colors.dangerSoft, borderRadius: radius.md },
   emptyMark: {
@@ -142,14 +142,14 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', minHeight: 72, paddingVertical: spacing.md, borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.lineStrong, gap: spacing.md },
   resultBody: { flex: 1, minWidth: 0, gap: 2 },
-  resultIcon: { width: 34, height: 34, borderRadius: radius.sm, backgroundColor: colors.surfaceMuted, alignItems: 'center', justifyContent: 'center' },
+  resultIcon: { width: 32, height: 32, borderRadius: radius.sm, backgroundColor: colors.surfaceMuted, alignItems: 'center', justifyContent: 'center' },
   resultSaved: { backgroundColor: colors.mintSoft },
   resultFailed: { backgroundColor: colors.dangerSoft },
   rowTop: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs, alignItems: 'center' },
-  unreadDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.accent },
-  metadata: { ...typography.micro, color: colors.inkFaint, flexShrink: 1, marginLeft: spacing.xs },
-  status: { ...typography.micro, color: colors.accentDark },
+  unreadDot: { width: 8, height: 8, borderRadius: 3, backgroundColor: colors.accent },
+  metadata: { ...typography.caption, color: colors.inkFaint, flexShrink: 1, marginLeft: spacing.xs },
+  status: { ...typography.caption, color: colors.accentDark },
   saved: { color: colors.mintDeep },
   failed: { color: colors.danger },
-  placeName: { ...typography.subtitle, color: colors.ink, flexShrink: 1 },
+  placeName: { ...typography.heading, color: colors.ink, flexShrink: 1 },
 });

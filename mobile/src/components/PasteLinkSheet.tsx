@@ -22,7 +22,7 @@ import { FadeView } from './FadeView';
 import { PlaceSearchPanel } from './PlaceSearchPanel';
 import { SegmentedControl } from './SegmentedControl';
 import { useSheetAnimation } from '../hooks/useSheetAnimation';
-import { layout, radius, shadow, spacing, typography } from '../theme';
+import { layout, radius, shadow, spacing, typography, fontFamily } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { ADD_PLACE_TABS, type AddPlaceTab } from '../utils/placeSearch';
@@ -349,7 +349,7 @@ export function PasteLinkSheet({
                   intensity="chip"
                   style={styles.pasteLink}
                 >
-                  <Ionicons name="clipboard-outline" size={14} color={colors.accentIcon} />
+                  <Ionicons name="clipboard-outline" size={16} color={colors.accent} />
                   <Text style={styles.pasteLinkText}>붙여넣기</Text>
                 </PressableScale>
               </View>
@@ -377,7 +377,7 @@ export function PasteLinkSheet({
                 >
                   <Ionicons
                     name={check.status === 'error' ? 'alert-circle' : 'information-circle'}
-                    size={14}
+                    size={16}
                     color={check.status === 'error' ? colors.danger : colors.inkSoft}
                   />
                   <View style={styles.checkText}>
@@ -430,7 +430,7 @@ export function PasteLinkSheet({
                 </FadeView>
               ) : (
                 <PressableScale accessibilityRole="button" onPress={() => setCaptionOpen(true)} style={styles.captionToggle}>
-                  <Ionicons name="add" size={16} color={colors.accentIcon} />
+                  <Ionicons name="add" size={16} color={colors.accent} />
                   <Text style={styles.captionToggleText}>캡션도 넣기</Text>
                 </PressableScale>
               )}
@@ -451,7 +451,7 @@ export function PasteLinkSheet({
                 onPress={hasInput ? submit : () => void pasteAndDraft()}
                 disabled={check.status === 'error'}
                 loading={pasteBusy}
-                icon={hasInput ? 'sparkles' : 'clipboard-outline'}
+                icon="clipboard-outline"
                 fullWidth
               />
             </View>
@@ -477,7 +477,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     paddingTop: spacing.md,
     gap: spacing.md,
     maxHeight: '100%',
-    ...shadow.floating,
+    ...shadow.md,
   },
   grabber: { width: 40, height: 4, borderRadius: 2, backgroundColor: colors.lineStrong, alignSelf: 'center' },
   headRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
@@ -493,27 +493,27 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   body: { gap: spacing.md, paddingBottom: spacing.sm },
   labelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 24 },
   labelActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  label: { ...typography.small, color: colors.inkSoft, fontWeight: '700' },
+  label: { ...typography.small, color: colors.inkSoft, fontFamily: fontFamily.bold },
   pasteLink: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 4, paddingHorizontal: 2 },
-  pasteLinkText: { ...typography.micro, color: colors.accent, fontWeight: '700' },
+  pasteLinkText: { ...typography.caption, color: colors.accent, fontFamily: fontFamily.bold },
   input: {
     borderRadius: radius.md,
     paddingHorizontal: spacing.lg,
     minHeight: 48,
-    paddingVertical: 10,
+    paddingVertical: 8,
     fontSize: 15,
     color: colors.ink,
     backgroundColor: colors.surfaceMuted,
   },
   inputError: { borderWidth: 1, borderColor: colors.danger },
   inputMultiline: { minHeight: 76, textAlignVertical: 'top' },
-  checkRow: { flexDirection: 'row', gap: 6, padding: spacing.sm, borderRadius: radius.sm, alignItems: 'flex-start' },
+  checkRow: { flexDirection: 'row', gap: 8, padding: spacing.sm, borderRadius: radius.sm, alignItems: 'flex-start' },
   checkError: { backgroundColor: colors.dangerSoft },
   checkInfo: { backgroundColor: colors.surfaceMuted },
   checkText: { flex: 1, gap: 2 },
-  checkMessage: { ...typography.micro, color: colors.inkSoft, fontWeight: '700' },
+  checkMessage: { ...typography.caption, color: colors.inkSoft, fontFamily: fontFamily.bold },
   checkMessageError: { color: colors.danger },
-  checkSolution: { ...typography.micro, color: colors.inkSoft, fontWeight: '400' },
+  checkSolution: { ...typography.caption, color: colors.inkSoft, fontFamily: fontFamily.regular },
   captionBlock: { gap: spacing.sm },
   captionToggle: {
     flexDirection: 'row',
@@ -522,21 +522,21 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     alignSelf: 'flex-start',
     paddingVertical: 8,
   },
-  captionToggleText: { ...typography.small, color: colors.accent, fontWeight: '700' },
-  hint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
+  captionToggleText: { ...typography.small, color: colors.accent, fontFamily: fontFamily.bold },
+  hint: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.regular },
   captureLink: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: 8,
     minWidth: 44,
     minHeight: 44,
     paddingHorizontal: spacing.sm,
     borderRadius: radius.md,
     backgroundColor: colors.surfaceMuted,
   },
-  captureLinkText: { ...typography.small, color: colors.ink, fontWeight: '600' },
-  notice: { ...typography.small, color: colors.warn },
+  captureLinkText: { ...typography.small, color: colors.ink, fontFamily: fontFamily.medium },
+  notice: { ...typography.small, color: colors.accent },
   footer: { gap: spacing.sm },
-  sourceLine: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', textAlign: 'center' },
+  sourceLine: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.regular, textAlign: 'center' },
 });

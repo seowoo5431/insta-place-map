@@ -5,7 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import type { AiQuota } from '../api/types';
 import { formatResetAt, quotaLimitTitle, quotaSummary, rewardButtonLabel, REWARDED_UNAVAILABLE_MESSAGE, REWARDED_UNAVAILABLE_MESSAGE_NO_SALE } from '../services/aiQuota';
 import { AD_FREE_PRICE_LABEL } from '../services/monetization';
-import { opacity, radius, shadow, spacing, typography } from '../theme';
+import { opacity, radius, shadow, spacing, typography, fontFamily } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { PressableScale } from './PressableScale';
@@ -67,10 +67,10 @@ export function AiQuotaSheet({
       <Animated.View style={[styles.backdrop, backdropStyle]}>
         <Pressable style={StyleSheet.absoluteFill} accessibilityLabel="닫기" onPress={close} />
       </Animated.View>
-      <Animated.View style={[styles.sheet, shadow.floating, sheetStyle]}>
+      <Animated.View style={[styles.sheet, shadow.md, sheetStyle]}>
         <View style={styles.handle} {...panHandlers} />
         <View style={styles.badge}>
-          <Ionicons name="sparkles" size={22} color={colors.accentIcon} />
+          <Ionicons name="time-outline" size={24} color={colors.accent} />
         </View>
         <Text style={styles.title}>{quotaLimitTitle(quota)}</Text>
         <Text style={styles.body}>{quotaSummary(quota)}</Text>
@@ -111,7 +111,7 @@ export function AiQuotaSheet({
 
         {adFreeAvailable ? (
           <PressableScale accessibilityRole="button" onPress={onBuyAdFree} style={styles.buyButton}>
-            <Text style={styles.buyText}>✨ 평생 광고 제거 {priceLabel}</Text>
+            <Text style={styles.buyText}>평생 광고 제거 {priceLabel}</Text>
           </PressableScale>
         ) : null}
 
@@ -158,30 +158,30 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   title: { ...typography.title, color: colors.ink, textAlign: 'center' },
   body: { ...typography.small, color: colors.inkSoft, textAlign: 'center' },
-  reset: { ...typography.micro, color: colors.inkFaint, textAlign: 'center', fontWeight: '400' },
-  benefits: { gap: 6, marginTop: spacing.sm },
-  benefitRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  benefitText: { ...typography.body, color: colors.inkSoft, fontSize: 14, flex: 1 },
+  reset: { ...typography.caption, color: colors.inkFaint, textAlign: 'center', fontFamily: fontFamily.regular },
+  benefits: { gap: 8, marginTop: spacing.sm },
+  benefitRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  benefitText: { ...typography.body, color: colors.inkSoft, fontSize: 13, flex: 1 },
   rewardButton: {
     marginTop: spacing.sm,
-    minHeight: 50,
+    minHeight: 48,
     borderRadius: radius.pill,
     backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  rewardText: { ...typography.subtitle, color: colors.onPrimary, fontWeight: '700' },
+  rewardText: { ...typography.heading, color: colors.onPrimary, fontFamily: fontFamily.bold },
   buyButton: {
-    minHeight: 46,
+    minHeight: 48,
     borderRadius: radius.pill,
     backgroundColor: colors.mintSoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  buyText: { ...typography.subtitle, color: colors.mintDeep, fontWeight: '700' },
+  buyText: { ...typography.heading, color: colors.mintDeep, fontFamily: fontFamily.bold },
   disabled: { opacity: opacity.disabled },
   notice: { ...typography.small, color: colors.danger, textAlign: 'center' },
-  footnote: { ...typography.micro, color: colors.inkFaint, textAlign: 'center', fontWeight: '400' },
+  footnote: { ...typography.caption, color: colors.inkFaint, textAlign: 'center', fontFamily: fontFamily.regular },
   cancel: { alignItems: 'center', paddingVertical: spacing.sm },
   cancelText: { ...typography.small, color: colors.inkSoft },
 });

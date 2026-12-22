@@ -4,13 +4,11 @@ import { AppText as Text } from './AppText';
 import { Ionicons } from '@expo/vector-icons';
 
 import { PressableScale } from './PressableScale';
-import { radius, spacing, touchSize, typography } from '../theme';
+import { radius, spacing, touchSize, typography, fontFamily } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 
 export interface SsokSheetHeaderProps {
-  /** 폴더 대표 색 점. 없으면 점을 그리지 않는다(전체 목록 등). */
-  dotColor?: string | null;
   title: string;
   /** 제목 옆 개수 배지. null 이면 배지를 그리지 않는다. */
   count?: number | null;
@@ -44,7 +42,6 @@ export interface SsokSheetHeaderProps {
  * 보조 기능을 화면에 늘 펼쳐 두지 않아도 지금 상태는 부제 한 줄로 읽힌다.
  */
 export function SsokSheetHeader({
-  dotColor = null,
   title,
   count = null,
   subtitle = null,
@@ -61,7 +58,6 @@ export function SsokSheetHeader({
   return (
     <View style={styles.wrap}>
       <View style={styles.row}>
-        {dotColor ? <View style={[styles.dot, { backgroundColor: dotColor }]} accessibilityElementsHidden importantForAccessibility="no" /> : null}
         <Text accessibilityRole="header" style={styles.title} numberOfLines={1}>{title}</Text>
         {count !== null && count !== undefined ? (
           <Text kind="tight" style={styles.count}>{count}</Text>
@@ -73,20 +69,20 @@ export function SsokSheetHeader({
             accessibilityLabel={moreLabel}
             accessibilityState={{ expanded: moreOpen }}
             onPress={onMore}
-            hitSlop={6}
+            hitSlop={2}
             style={[styles.round, moreOpen ? styles.roundOn : null]}
           >
-            <Ionicons name="ellipsis-horizontal" size={17} color={moreOpen ? colors.ink : colors.inkSoft} />
+            <Ionicons name="ellipsis-horizontal" size={16} color={moreOpen ? colors.ink : colors.inkSoft} />
           </PressableScale>
         ) : null}
         <PressableScale
           accessibilityRole="button"
           accessibilityLabel={closeLabel}
           onPress={onClose}
-          hitSlop={6}
+          hitSlop={2}
           style={styles.round}
         >
-          <Ionicons name={closeIcon} size={18} color={colors.inkSoft} />
+          <Ionicons name={closeIcon} size={20} color={colors.inkSoft} />
         </PressableScale>
       </View>
       {subtitle || footer ? (
@@ -104,29 +100,28 @@ export function SsokSheetHeader({
 }
 
 const makeStyles = (colors: ThemeColors) => StyleSheet.create({
-  wrap: { gap: 3, paddingBottom: spacing.sm },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: touchSize },
-  // 폴더 색 점: 쏙핀의 제목 앞 색 점과 같은 크기(8px).
-  dot: { width: 8, height: 8, borderRadius: 4 },
-  title: { ...typography.heading, fontWeight: '700', color: colors.ink, flexShrink: 1 },
+  wrap: { gap: 4, paddingBottom: spacing.sm },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: touchSize },
+  title: { ...typography.heading, fontFamily: fontFamily.bold, color: colors.ink, flexShrink: 1 },
   // 장소 수 배지: 회색 알약 대신 옅은 면에 작은 숫자만.
   count: {
-    ...typography.micro,
+    fontVariant: ['tabular-nums'],
+    ...typography.caption,
     color: colors.inkSoft,
     backgroundColor: colors.surfaceMuted,
     borderRadius: radius.pill,
     minWidth: 20,
-    paddingHorizontal: 6,
+    paddingHorizontal: 8,
     paddingVertical: 2,
     textAlign: 'center',
     overflow: 'hidden',
   },
   spacer: { flex: 1, minWidth: spacing.xs },
-  // `···`·`✕`는 헤어라인 테두리의 동그란 버튼(쏙핀과 같은 34px).
+  // `···`·`✕`는 헤어라인 테두리의 동그란 버튼(보이는 40, hitSlop 2 = 터치 44).
   round: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.surface,
@@ -135,7 +130,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   roundOn: { backgroundColor: colors.surfaceMuted, borderColor: colors.lineStrong },
   // 둘째 줄: 부제는 왼쪽에서 말줄임, 보조 알약은 오른쪽에 붙인다(제목 줄은 비워 둔다).
-  subRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 32, paddingLeft: 14 },
+  subRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 32, paddingLeft: 16 },
   subtitle: { flex: 1, ...typography.small, fontSize: 12, lineHeight: 17, color: colors.inkFaint },
   subtitleFill: { flex: 1 },
 });

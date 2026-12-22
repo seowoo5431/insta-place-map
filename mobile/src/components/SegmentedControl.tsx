@@ -3,7 +3,7 @@ import { Animated, StyleSheet, View } from 'react-native';
 import { AppText as Text } from './AppText';
 
 import { PressableScale } from './PressableScale';
-import { radius, spacing, spring, typography } from '../theme';
+import { radius, spacing, spring, typography, fontFamily } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import { useMotionSettings } from '../hooks/useMotionSettings';
 import type { ThemeColors } from '../theme/dark';
@@ -138,7 +138,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.surface,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.line,
-    shadowColor: '#0F172A',
+    shadowColor: '#1F1B16',
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.06,
     shadowRadius: 3,
@@ -153,7 +153,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     borderRadius: radius.sm,
     paddingHorizontal: spacing.xs,
   },
-  segmentCompact: { minHeight: 30, borderRadius: 9 },
-  label: { ...typography.small, color: colors.inkSoft, fontWeight: '600' },
-  labelOn: { color: colors.ink, fontWeight: '700' },
+  segmentCompact: { minHeight: 32, borderRadius: 9 },
+  label: { ...typography.small, color: colors.inkSoft, fontFamily: fontFamily.medium },
+  labelOn: { color: colors.ink, fontFamily: fontFamily.bold },
 });

@@ -2,14 +2,14 @@ import { useMemo } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { radius, spacing, typography } from '../theme';
+import { radius, spacing, typography, fontFamily } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { evidenceLabel, type EvidenceState } from '../utils/evidence';
 
 function toneFor(state: EvidenceState, colors: ThemeColors): { bg: string; fg: string; icon: keyof typeof Ionicons.glyphMap } {
   if (state === 'verified') return { bg: colors.mintSoft, fg: colors.mint, icon: 'checkmark-circle' };
-  if (state === 'review') return { bg: colors.warnSoft, fg: colors.warn, icon: 'help-circle' };
+  if (state === 'review') return { bg: colors.accentSoft, fg: colors.accent, icon: 'help-circle' };
   return { bg: colors.surfaceMuted, fg: colors.inkFaint, icon: 'remove-circle-outline' };
 }
 
@@ -40,10 +40,10 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     alignItems: 'center',
     gap: spacing.xs,
     paddingHorizontal: 8,
-    paddingVertical: 3,
+    paddingVertical: 4,
     borderRadius: radius.pill,
     alignSelf: 'flex-start',
   },
-  compact: { paddingHorizontal: 6, paddingVertical: 2 },
-  text: { ...typography.micro, fontWeight: '700', fontSize: 11 },
+  compact: { paddingHorizontal: 8, paddingVertical: 2 },
+  text: { ...typography.caption, fontFamily: fontFamily.bold, fontSize: 12 },
 });

@@ -129,17 +129,17 @@ test('폴더·삭제 액션: 76px 풀높이 블록이 행 오른쪽 끝에 나�
   const actionsBlock = row.slice(row.indexOf('actions: {'), row.indexOf('actionSlot:'));
   assert.doesNotMatch(actionsBlock, /padding|gap|margin/i, '액션 컨테이너에 여백·간격을 두지 않는다(풀블리드)');
   // 안쪽 면은 터치 영역을 꽉 채우고, 둥근 모서리 없이 가운데 정렬.
-  assert.match(row, /action: \{\n\s*flex: 1,\n\s*alignItems: 'center',\n\s*justifyContent: 'center',\n\s*gap: 5,/);
+  assert.match(row, /action: \{\n\s*flex: 1,\n\s*alignItems: 'center',\n\s*justifyContent: 'center',\n\s*gap: 8,/);
   assert.doesNotMatch(row, /borderRadius/);
   // 두 블록 사이 2px 흰 틈.
   assert.match(row, /deleteSlot: \{ borderLeftWidth: 2, borderLeftColor: colors\.surface \}/);
-  // 두 버튼의 틴트·아이콘 크기·글꼴 무게가 완전히 같다.
-  assert.match(row, /folderAction: \{ backgroundColor: colors\.accentSoft \}/);
-  assert.match(row, /deleteAction: \{ backgroundColor: colors\.dangerSoft \}/);
-  assert.match(row, /folderText: \{ \.\.\.typography\.small, color: colors\.accent, fontWeight: '700' \}/);
-  assert.match(row, /deleteText: \{ \.\.\.typography\.small, color: colors\.danger, fontWeight: '700' \}/);
-  assert.match(row, /<Ionicons name="folder-outline" size=\{20\} color=\{colors\.accent\} \/>/);
-  assert.match(row, /<Ionicons name="trash-outline" size=\{20\} color=\{colors\.danger\} \/>/);
+  // 2026-12-22 언슬롭 1차: 폴더는 중립 회색 면 + 잉크 글씨, 삭제는 단색 danger + 흰 글씨.
+  assert.match(row, /folderAction: \{ backgroundColor: colors\.surfaceMuted \}/);
+  assert.match(row, /deleteAction: \{ backgroundColor: colors\.danger \}/);
+  assert.match(row, /folderText: \{ \.\.\.typography\.small, color: colors\.ink, fontFamily: fontFamily\.bold \}/);
+  assert.match(row, /deleteText: \{ \.\.\.typography\.small, color: colors\.onPrimary, fontFamily: fontFamily\.bold \}/);
+  assert.match(row, /<Ionicons name="folder-outline" size=\{20\} color=\{colors\.ink\} \/>/);
+  assert.match(row, /<Ionicons name="trash-outline" size=\{20\} color=\{colors\.onPrimary\} \/>/);
   // 밀려난 행 본문은 불투명 흰 면이라 뒤 주소가 비쳐 보이지 않는다.
   assert.match(row, /wrap: \{ position: 'relative', overflow: 'hidden', backgroundColor: colors\.surface \}/);
   assert.match(row, /content: \{ backgroundColor: colors\.surface \}/);

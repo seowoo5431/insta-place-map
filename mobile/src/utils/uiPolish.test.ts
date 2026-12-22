@@ -51,18 +51,18 @@ test('구글·카카오 버튼 글자·아이콘은 브랜드 바탕 위에서 �
   assert.ok(contrast('#191F28', '#FEE500') >= 4.5);
 });
 
-test('로그인 제목은 32px에 맞는 줄 높이를 쓴다', () => {
-  assert.match(screen('LoginScreen'), /title: \{[^}]*fontSize: 32[^}]*lineHeight: 40/);
+test('로그인 제목은 display 토큰(27/34)을 그대로 쓴다', () => {
+  assert.match(screen('LoginScreen'), /title: \{ \.\.\.typography\.display, color: colors\.ink/);
 });
 
 test('다크에서 흰 면이 남던 배지를 고쳤다', () => {
   assert.match(screen('ShareConfirmScreen'), /foundMark: \{ backgroundColor: colors\.mintSoft \}/);
 });
 
-test('이모지 배지는 글자 배율을 따라 커지지 않는다', () => {
+test('폴더 보드에는 이모지 배지를 쓰지 않고 라인 아이콘만 둔다', () => {
   const board = component('FolderBoard');
-  assert.match(board, /placeholderEmoji\}[^>]*allowFontScaling=\{false\}/);
-  assert.match(board, /emojiBadgeText\}[^>]*allowFontScaling=\{false\}/);
+  assert.equal(/placeholderEmoji\}|emojiBadgeText\}/.test(board), false, '이모지 배지가 남아 있다');
+  assert.match(board, /<Ionicons name=\{card\.bookmark \? 'bookmark' : 'folder-open-outline'\} size=\{24\}/);
 });
 
 test('하단 광고 바 버튼은 큰 글씨에서 줄어들거나 한 줄로 줄어든다', () => {

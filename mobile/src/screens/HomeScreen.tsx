@@ -25,7 +25,6 @@ import { toUserMessage, type ApiClient } from '../api/client';
 import type { Category, MapFolder, MapFolderItem, MapSymbolResult, MapSymbolTap, MenuItem, MetaResponse, NearbyPlace, OpeningHours, Place, PlacePayload, PlaceSearchItem, PlaceStatus } from '../api/types';
 import { categoryIcon, PlaceCard } from '../components/PlaceCard';
 import { Button } from '../components/Button';
-import { PIN_CATEGORY_COLORS } from '../components/MapPin';
 import { OpeningHoursBadge, useOpeningHours } from '../components/OpeningHoursBadge';
 import { PlaceMap } from '../components/PlaceMap';
 import { AppImage } from '../components/AppImage';
@@ -67,7 +66,7 @@ import { useAndroidBack } from '../hooks/useAndroidBack';
 import { useConfirmedPlacePhone } from '../hooks/useConfirmedPlacePhone';
 import { useMotionSettings } from '../hooks/useMotionSettings';
 import { useVenueMenu } from '../hooks/useVenueMenu';
-import { folderColorValue, layout, radius, shadow, spacing, touchSize, typography } from '../theme';
+import { folderColorValue, layout, radius, shadow, spacing, touchSize, typography, fontFamily } from '../theme';
 import type { ThemeColors } from '../theme/dark';
 import { useThemeColors } from '../hooks/useTheme';
 import { naverPlaceLink, openRouteLink, routeLinksFor } from '../utils/mapLinks';
@@ -979,9 +978,8 @@ function HomeScreenView({
   useEffect(() => {
     if (!expanded) setSwipeOpenId(null);
   }, [expanded]);
-  /** 시트 머리말(쏙핀식): 지금 보는 폴더의 색 점·이름·장소 수를 한 줄로 보여 준다. */
+  /** 시트 머리말(쏙핀식): 지금 보는 폴더 이름·장소 수를 한 줄로 보여 준다. */
   const mapFolder = folderId ? folders.find((item) => item.id === folderId) ?? null : null;
-  const sheetDot = showMapSearch ? colors.accentIcon : folderColorValue(mapFolder?.color) ?? colors.accentIcon;
   const sheetSubtitle = showMapSearch ? null : SORT_LABELS[sort];
   /** 지도 도구 버튼(내 위치·지점 저장)이 놓이는 바닥 여백. */
   // 2026-12-18 AI 테스터(소라·큰 글씨): 시트 높이를 상태별 상수(124·190·260)로만 잡아서,
@@ -1109,7 +1107,7 @@ function HomeScreenView({
     error: Boolean(error),
   });
 
-  const chips: { key: string; label: string; selection: ChipSelection; dot?: string }[] = [
+  const chips: { key: string; label: string; selection: ChipSelection }[] = [
     ...statusChips.map((chip) => ({
       key: `status:${chip.key ?? 'all'}`,
       // 2026-12-20 시안: '전체 12' — 저장한 곳이 있으면 전체 칩에 수를 함께 보여 준다.
@@ -1121,7 +1119,6 @@ function HomeScreenView({
       key: `category:${item.key}`,
       label: item.label,
       // 카테고리 칩은 지도 핀과 같은 색 점을 앞에 둔다(시안: ● 맛집 · ● 카페).
-      dot: PIN_CATEGORY_COLORS[item.key],
       selection: { kind: 'category', key: item.key } as ChipSelection,
     })),
     // 지금 영업 중(#44): 서버가 목록 단위로 영업시간을 배치 계산한 값으로 거른다.
@@ -1382,7 +1379,7 @@ function HomeScreenView({
       <View style={[styles.feedHeader, { paddingHorizontal: gutter }]}>
         {savedFolderOpen ? <>
           <PressableScale accessibilityRole="button" accessibilityLabel="폴더 목록으로 돌아가기" onPress={closeSavedFolder} style={styles.feedIcon}>
-            <Ionicons name="chevron-back" size={23} color={colors.ink} />
+            <Ionicons name="chevron-back" size={24} color={colors.ink} />
           </PressableScale>
           <Text accessibilityRole="header" style={styles.folderHeading} numberOfLines={1}>
             {folderId ? folders.find((item) => item.id === folderId)?.title ?? '폴더' : '전체 장소'}
@@ -1390,16 +1387,15 @@ function HomeScreenView({
           <PressableScale accessibilityRole="button" accessibilityLabel={folderId ? '이 폴더 공유' : '지도 공유'}
             disabled={Boolean(folderId && !sharingTarget)}
             onPress={() => { if (sharingTarget) requestFolderShare(sharingTarget); else if (!folderId) onShareMap(); }} style={styles.feedIcon}>
-            <Ionicons name="share-outline" size={22} color={colors.ink} />
+            <Ionicons name="share-outline" size={24} color={colors.ink} />
           </PressableScale>
         </> : <>
           <Text accessibilityRole="header" style={styles.feedBrand}>폴더</Text>
           <View style={styles.feedHeaderActions}>
             <PressableScale accessibilityRole="button" accessibilityLabel={analysisResultCount ? `분석 결과, 새 결과 ${analysisResultCount}건` : '분석 결과'}
               onPress={onOpenAnalysis} style={styles.savedInbox}>
-              <Ionicons name="file-tray-outline" size={18} color={colors.inkSoft} />
+              <Ionicons name="file-tray-outline" size={20} color={colors.inkSoft} />
               <Text style={styles.savedUtilityText}>분석 결과</Text>
-              {analysisResultCount > 0 ? <View style={styles.inboxDot} /> : null}
             </PressableScale>
             {/* 내 지도 공유: 폴더를 열지 않아도 여기서 바로 연다. */}
             <PressableScale accessibilityRole="button" accessibilityLabel="내 지도 공유" onPress={onShareMap} style={styles.feedIcon}>
@@ -1411,10 +1407,10 @@ function HomeScreenView({
       <View style={[styles.feedSearchWrap, { paddingHorizontal: gutter }]}>
         <View style={styles.feedSearch}>
           <Ionicons name="search-outline" size={20} color={colors.inkSoft} />
-          <TextInput value={query} onChangeText={setQuery} placeholder="저장한 장소 찾기" placeholderTextColor={colors.inkFaint}
-            accessibilityLabel="저장한 장소 찾기" autoCorrect={false} returnKeyType="search" style={styles.searchInput} />
+          <TextInput value={query} onChangeText={setQuery} placeholder="장소 검색" placeholderTextColor={colors.inkFaint}
+            accessibilityLabel="장소 검색" autoCorrect={false} returnKeyType="search" style={styles.searchInput} />
           {query ? <PressableScale accessibilityRole="button" accessibilityLabel="검색어 지우기" onPress={() => setQuery('')} style={styles.feedIcon}>
-            <Ionicons name="close-circle" size={19} color={colors.inkSoft} />
+            <Ionicons name="close-circle" size={20} color={colors.inkSoft} />
           </PressableScale> : null}
         </View>
       </View>
@@ -1443,7 +1439,7 @@ function HomeScreenView({
                   <Text kind="tight" style={styles.smartActionText}>안 간 곳 보기</Text>
                 </PressableScale>
                 <PressableScale accessibilityRole="button" accessibilityLabel="이 안내 닫기" onPress={dismissReminder} hitSlop={10} style={styles.smartClose}>
-                  <Ionicons name="close" size={14} color={colors.inkFaint} />
+                  <Ionicons name="close" size={16} color={colors.inkFaint} />
                 </PressableScale>
               </View>
             ) : null}
@@ -1479,7 +1475,7 @@ function HomeScreenView({
                   onSelectPlace(place);
                 }}>
                 {selectionMode ? <Ionicons name={picked ? 'checkbox' : 'square-outline'}
-                  size={22} color={picked ? colors.accent : colors.inkFaint} /> : null}
+                  size={24} color={picked ? colors.accent : colors.inkFaint} /> : null}
                 <PeekPlaceImage place={place} baseUrl={api.baseUrl} />
                 <View style={styles.peekBody}>
                   <Text style={styles.feedTileName} numberOfLines={1}>{place.name}</Text>
@@ -1489,7 +1485,7 @@ function HomeScreenView({
               {!selectionMode && place.has_coords ? (
                 <PressableScale accessibilityRole="button" accessibilityLabel={`${place.name} 지도에서 보기`} style={styles.feedIcon}
                   onPress={() => onShowPlaceOnMap(place)}>
-                  <Ionicons name="location-outline" size={22} color={colors.accentIcon} />
+                  <Ionicons name="location-outline" size={24} color={colors.accent} />
                 </PressableScale>
               ) : null}
             </View>
@@ -1508,7 +1504,7 @@ function HomeScreenView({
                 <Text kind="tight" style={styles.smartActionText}>안 간 곳 보기</Text>
               </PressableScale>
               <PressableScale accessibilityRole="button" accessibilityLabel="이 안내 닫기" onPress={dismissReminder} hitSlop={10} style={styles.smartClose}>
-                <Ionicons name="close" size={14} color={colors.inkFaint} />
+                <Ionicons name="close" size={16} color={colors.inkFaint} />
               </PressableScale>
             </View>
           ) : null}
@@ -1520,7 +1516,7 @@ function HomeScreenView({
             {/* 2026-12-20 시안: `내 폴더` 오른쪽에 `+ 새 폴더` 알약 — 만들기 폼을 바로 연다. */}
             <PressableScale accessibilityRole="button" accessibilityLabel="새 폴더 만들기"
               onPress={() => onOpenFolders({ create: true })} hitSlop={{ top: 5, bottom: 5 }} style={styles.newFolderPill}>
-              <Ionicons name="add" size={15} color={colors.ink} />
+              <Ionicons name="add" size={16} color={colors.ink} />
               <Text kind="tight" style={styles.newFolderPillText}>새 폴더</Text>
             </PressableScale>
           </View>
@@ -1558,7 +1554,7 @@ function HomeScreenView({
               <Ionicons name="bookmark-outline" size={16} color={colors.inkSoft} />
               <Text style={styles.savedUtilityText}>전체 보기</Text>
               <Text style={styles.feedHint}>{total}곳</Text>
-              <Ionicons name="chevron-forward" size={14} color={colors.inkFaint} />
+              <Ionicons name="chevron-forward" size={16} color={colors.inkFaint} />
             </PressableScale>
             {/* 2026-12-18 AI 테스터(민지): 폴더 탭에는 동선 입구가 아예 없었다.
                 담은 곳 전체로 바로 동선을 짜고, 2곳이 안 되면 무엇이 모자란지 알려 준다. */}
@@ -1576,7 +1572,7 @@ function HomeScreenView({
               style={styles.savedUtility}>
               <Ionicons name="navigate-circle-outline" size={16} color={colors.inkSoft} />
               <Text style={styles.savedUtilityText}>동선 짜기</Text>
-              <Ionicons name="chevron-forward" size={14} color={colors.inkFaint} />
+              <Ionicons name="chevron-forward" size={16} color={colors.inkFaint} />
             </PressableScale>
           </View>
         </ScrollView>
@@ -1708,7 +1704,7 @@ function HomeScreenView({
                   changeSheet('open');
                 }
               }}
-              placeholder={mapSearching ? '가게 이름이나 지역' : '장소 · 동네 검색'}
+              placeholder={mapSearching ? '가게 검색' : '장소 검색'}
               placeholderTextColor={colors.inkFaint}
               style={styles.searchInput}
               autoCorrect={false}
@@ -1718,7 +1714,7 @@ function HomeScreenView({
             {query ? (
               <PressableScale accessibilityRole="button" accessibilityLabel="검색어 지우기"
                 onPress={() => { closePreview(); setQuery(''); mapSearchInput.current?.focus(); }} style={styles.pillIcon}>
-                <Ionicons name="close" size={18} color={colors.inkSoft} />
+                <Ionicons name="close" size={20} color={colors.inkSoft} />
               </PressableScale>
             ) : null}
             {mapSearching ? (
@@ -1729,7 +1725,7 @@ function HomeScreenView({
               // 2026-12-20 시안: 검색바 오른쪽 끝 검정 원형 `+` — 아래 탭의 '담기'와 같은 저장 흐름을 연다.
               <PressableScale accessibilityRole="button" accessibilityLabel="장소 담기"
                 onPress={() => { hapticLight('tap'); onStartLink(); }} hitSlop={5} style={styles.searchAdd}>
-                <Ionicons name="add" size={22} color={colors.onPrimary} />
+                <Ionicons name="add" size={24} color={colors.onPrimary} />
               </PressableScale>
             )}
           </View>
@@ -1751,7 +1747,6 @@ function HomeScreenView({
                 key={chip.key}
                 label={chip.label}
                 on={on}
-                dotColor={chip.dot ?? null}
                 onPress={() => {
                   if (mapSearching) exitMapSearch();
                   pressChip(chip.selection);
@@ -1817,7 +1812,7 @@ function HomeScreenView({
           pointerEvents="box-none"
         >
           <View style={styles.pickBanner} accessibilityLiveRegion="polite">
-            <Ionicons name="pin" size={18} color={colors.onPrimary} />
+            <Ionicons name="pin" size={20} color={colors.onPrimary} />
             <View style={styles.pickBannerText}>
               <Text style={styles.pickBannerTitle}>{PICK_POINT_BANNER.title}</Text>
               <Text style={styles.pickBannerHint} numberOfLines={1}>{PICK_POINT_BANNER.hint}</Text>
@@ -1898,7 +1893,7 @@ function HomeScreenView({
                   ) : (
                     <Ionicons
                       name={(savedPreview.visited ?? savedPreview.status === 'visited') ? 'checkmark-circle' : 'checkmark-circle-outline'}
-                      size={18}
+                      size={20}
                       color={(savedPreview.visited ?? savedPreview.status === 'visited') ? colors.onPrimary : colors.accentDark}
                     />
                   )}
@@ -1909,7 +1904,7 @@ function HomeScreenView({
                 {(savedPreview.route_links ?? routeLinksFor(savedPreview)) ? (
                   <PressableScale accessibilityRole="button" accessibilityLabel={`${savedPreview.name} 길찾기`}
                     onPress={() => void openDirections(savedPreview)} containerStyle={styles.previewButtonSlot} style={[styles.previewButton, styles.previewButtonFlex]}>
-                    <Ionicons name="navigate-outline" size={18} color={colors.onPrimary} />
+                    <Ionicons name="navigate-outline" size={20} color={colors.onPrimary} />
                     <Text style={styles.previewButtonText}>길찾기</Text>
                   </PressableScale>
                 ) : null}
@@ -1923,7 +1918,7 @@ function HomeScreenView({
                   {shareBusy === savedPreview.id ? (
                     <ActivityIndicator size="small" color={colors.ink} />
                   ) : (
-                    <Ionicons name="paper-plane-outline" size={17} color={colors.ink} />
+                    <Ionicons name="paper-plane-outline" size={16} color={colors.ink} />
                   )}
                   <Text style={styles.togetherButtonText}>같이 가자</Text>
                 </PressableScale>
@@ -1988,7 +1983,6 @@ function HomeScreenView({
 
         <View style={styles.sheetHead} {...panResponder.panHandlers}>
           <SsokSheetHeader
-            dotColor={sheetDot}
             title={showMapSearch ? '장소 검색' : mapFolder?.title ?? '담은 곳'}
             count={showMapSearch
               ? (resolvedPublicSearch && searchText.length > 1 ? newSearchItems?.length ?? 0 : null)
@@ -2011,7 +2005,7 @@ function HomeScreenView({
                   hitSlop={7}
                   style={styles.partyPill}
                 >
-                  <Ionicons name="people-outline" size={14} color={colors.ink} />
+                  <Ionicons name="people-outline" size={16} color={colors.ink} />
                   <Text kind="tight" style={styles.partyPillText}>파티</Text>
                 </PressableScale>
                 {/* 2026-12-18 AI 테스터(민지): 담은 곳이 2곳이 안 되면 알약이 통째로 사라져
@@ -2031,7 +2025,7 @@ function HomeScreenView({
                   hitSlop={6}
                   style={styles.routePill}
                 >
-                  <Ionicons name="navigate-circle-outline" size={15} color={colors.onPrimary} />
+                  <Ionicons name="navigate-circle-outline" size={16} color={colors.onPrimary} />
                   <Text kind="tight" style={styles.routePillText}>
                     {routeEntryLabel(places.length)}
                   </Text>
@@ -2047,17 +2041,17 @@ function HomeScreenView({
             <View style={styles.sheetActions}>
               <PressableScale accessibilityRole="button" accessibilityLabel="정렬 바꾸기"
                 onPress={() => { setSheetMenuOpen(false); setSortOpen(true); }} style={styles.sheetActionChip}>
-                <Ionicons name="swap-vertical-outline" size={15} color={sort !== 'recent' ? colors.accentIcon : colors.inkSoft} />
+                <Ionicons name="swap-vertical-outline" size={16} color={sort !== 'recent' ? colors.accent : colors.inkSoft} />
                 <Text kind="tight" style={[styles.sheetActionText, sort !== 'recent' && styles.chipTextOn]} numberOfLines={1}>{SORT_LABELS[sort]}</Text>
               </PressableScale>
               <PressableScale accessibilityRole="button" accessibilityState={{ expanded: mapFoldersOpen }}
                 onPress={() => { setMapFoldersOpen(!mapFoldersOpen); if (!mapFoldersOpen) changeSheet('open'); }} style={styles.sheetActionChip}>
-                <Ionicons name="folder-outline" size={15} color={folderId ? colors.accentIcon : colors.inkSoft} />
+                <Ionicons name="folder-outline" size={16} color={folderId ? colors.accent : colors.inkSoft} />
                 <Text kind="tight" style={[styles.sheetActionText, folderId && styles.chipTextOn]} numberOfLines={1}>{mapFolder?.title ?? '폴더'}</Text>
               </PressableScale>
               <PressableScale accessibilityRole="button" accessibilityLabel="이 주변 저장 장소 보기"
                 onPress={() => { setSheetMenuOpen(false); openNearby(); }} style={styles.sheetActionChip}>
-                <Ionicons name="navigate-circle-outline" size={15} color={colors.inkSoft} />
+                <Ionicons name="navigate-circle-outline" size={16} color={colors.inkSoft} />
                 <Text kind="tight" style={styles.sheetActionText}>주변</Text>
               </PressableScale>
             </View>
@@ -2071,7 +2065,7 @@ function HomeScreenView({
             style={styles.activeTagRow}
           >
             <Text style={styles.activeTagText}>#{tag} 태그로 찾는 중</Text>
-            <Ionicons name="close" size={12} color={colors.inkSoft} />
+            <Ionicons name="close" size={16} color={colors.inkSoft} />
           </PressableScale>
         ) : null}
 
@@ -2087,7 +2081,7 @@ function HomeScreenView({
                 <Text style={styles.folderTitle}>{item.title}</Text>
                 {(item as { role?: string | null }).role === 'editor' ? <Text style={styles.coeditBadge}>함께</Text> : null}
                 <Text style={styles.feedHint}>{item.place_count}곳</Text>
-                {folderId === item.id ? <Ionicons name="checkmark" color={colors.accentIcon} size={19} /> : null}
+                {folderId === item.id ? <Ionicons name="checkmark" color={colors.accent} size={20} /> : null}
               </PressableScale>
             ))}
             {foldersError ? <Button label="폴더 다시 불러오기" onPress={() => setFoldersRetry((value) => value + 1)} variant="secondary" size="sm" /> : null}
@@ -2115,7 +2109,7 @@ function HomeScreenView({
                           {recentSearches.map((term) => (
                             <PressableScale key={`recent:${term}`} accessibilityRole="button" accessibilityLabel={`최근 검색 ${term}`}
                               onPress={() => { setQuery(term); mapSearchInput.current?.focus(); }} style={styles.searchHintChip}>
-                              <Ionicons name="time-outline" size={13} color={colors.inkFaint} />
+                              <Ionicons name="time-outline" size={16} color={colors.inkFaint} />
                               <Text style={styles.searchHintText}>{term}</Text>
                             </PressableScale>
                           ))}
@@ -2129,7 +2123,7 @@ function HomeScreenView({
                           <PressableScale key={`viewed:${item.id}`} accessibilityRole="button" accessibilityLabel={`최근 본 ${item.name}`}
                             onPress={() => openRecentPlace(item)} style={styles.resultRow}>
                             <View style={styles.resultMark}>
-                              <Ionicons name={categoryIcon(item.category)} size={18} color={colors.accentIcon} />
+                              <Ionicons name={categoryIcon(item.category)} size={20} color={colors.accent} />
                             </View>
                             <View style={styles.resultBody}>
                               <Text style={styles.resultName} numberOfLines={1}>{item.name}</Text>
@@ -2147,7 +2141,7 @@ function HomeScreenView({
                     {SEARCH_HINTS.map((hint) => (
                       <PressableScale key={hint} accessibilityRole="button" accessibilityLabel={`${hint} 찾아보기`}
                         onPress={() => { setQuery(hint); mapSearchInput.current?.focus(); }} style={styles.searchHintChip}>
-                        <Ionicons name="search" size={13} color={colors.inkFaint} />
+                        <Ionicons name="search" size={16} color={colors.inkFaint} />
                         <Text style={styles.searchHintText}>{hint}</Text>
                       </PressableScale>
                     ))}
@@ -2177,7 +2171,7 @@ function HomeScreenView({
                     <Text kind="tight" style={styles.moreMatchesText}>
                       {showAllMatches ? '접기' : `내 지도에서 ${fetched.length - 3}곳 더 보기`}
                     </Text>
-                    <Ionicons name={showAllMatches ? 'chevron-up' : 'chevron-down'} size={14} color={colors.accentIcon} />
+                    <Ionicons name={showAllMatches ? 'chevron-up' : 'chevron-down'} size={16} color={colors.accent} />
                   </PressableScale>
                 ) : null}
 
@@ -2198,14 +2192,14 @@ function HomeScreenView({
                         disabled={!searchItemToPayload(item)} onPress={() => openSearchItem(item)} style={styles.resultRow}>
                         <Text style={styles.resultNumber}>{searchResultNumber(index)}</Text>
                         <View style={styles.resultMark}>
-                          <Ionicons name={categoryIcon(category)} color={colors.accentIcon} size={18} />
+                          <Ionicons name={categoryIcon(category)} color={colors.accent} size={20} />
                         </View>
                         <View style={styles.resultBody}>
                           <Text style={styles.resultName} numberOfLines={1}>{item.name}</Text>
                           <Text style={styles.resultMeta} numberOfLines={1}>{[category, region].filter(Boolean).join(' · ')}</Text>
                         </View>
                         {distance ? <Text style={styles.resultDistance}>{distance}</Text> : null}
-                        <Ionicons name="add-circle" size={22} color={colors.accentIcon} />
+                        <Ionicons name="add-circle" size={24} color={colors.accent} />
                       </PressableScale>
                     );
                   })}
@@ -2236,7 +2230,7 @@ function HomeScreenView({
             </Text>
             {searchText ? (
               <PressableScale accessibilityRole="button" onPress={() => onSearchToAdd(searchText)} style={styles.emptyCta}>
-                <Ionicons name="search" size={18} color={colors.onPrimary} />
+                <Ionicons name="search" size={20} color={colors.onPrimary} />
                 <Text style={styles.emptyCtaText}>이 이름으로 새 장소 찾기</Text>
               </PressableScale>
             ) : null}
@@ -2263,7 +2257,7 @@ function HomeScreenView({
             <Text style={styles.emptyTitle}>아직 저장한 장소가 없어요</Text>
             <Text style={styles.emptyBody}>공유하거나 붙여넣어 담아 보세요</Text>
             <PressableScale accessibilityRole="button" onPress={onStartLink} style={styles.emptyCta}>
-              <Ionicons name="add" size={18} color={colors.onPrimary} />
+              <Ionicons name="add" size={20} color={colors.onPrimary} />
               <Text style={styles.emptyCtaText}>첫 장소 담기</Text>
             </PressableScale>
           </View>
@@ -2532,7 +2526,7 @@ function CompactPreviewCard({ place, api, page, onDetail, onExpand, onClose }: {
         >
           <View style={styles.previewNameRow}>
             <Text style={styles.compactName} numberOfLines={1}>{place.name}</Text>
-            {visited ? <Ionicons name="checkmark-circle" size={13} color={colors.accentIcon} /> : null}
+            {visited ? <Ionicons name="checkmark-circle" size={16} color={colors.accent} /> : null}
             {pager ? <Text style={styles.compactPagerText}>{pager.index + 1}/{pager.total}</Text> : null}
           </View>
           {meta ? <Text style={styles.compactMeta} numberOfLines={1}>{meta}</Text> : null}
@@ -2541,11 +2535,11 @@ function CompactPreviewCard({ place, api, page, onDetail, onExpand, onClose }: {
         <View style={styles.compactActions}>
           <PressableScale accessibilityRole="button" accessibilityLabel="장소 카드 펼치기"
             accessibilityHint="사진·메뉴·영업시간을 봐요" onPress={onExpand} hitSlop={4} style={styles.compactAction}>
-            <Ionicons name="chevron-up" size={19} color={colors.inkSoft} />
+            <Ionicons name="chevron-up" size={20} color={colors.inkSoft} />
           </PressableScale>
           <PressableScale accessibilityRole="button" accessibilityLabel="장소 카드 닫기"
             onPress={onClose} hitSlop={4} style={styles.compactAction}>
-            <Ionicons name="close" size={19} color={colors.ink} />
+            <Ionicons name="close" size={20} color={colors.ink} />
           </PressableScale>
         </View>
       </View>
@@ -2619,11 +2613,11 @@ function CompactSymbolCard({ place, tap, api, photoPath, venuePhotos, saving, er
         <View style={styles.compactActions}>
           <PressableScale accessibilityRole="button" accessibilityLabel="장소 카드 펼치기"
             accessibilityHint="사진·메뉴·영업시간을 봐요" onPress={onExpand} hitSlop={4} style={styles.compactAction}>
-            <Ionicons name="chevron-up" size={19} color={colors.inkSoft} />
+            <Ionicons name="chevron-up" size={20} color={colors.inkSoft} />
           </PressableScale>
           <PressableScale accessibilityRole="button" accessibilityLabel="장소 카드 닫기"
             onPress={onClose} hitSlop={4} style={styles.compactAction}>
-            <Ionicons name="close" size={19} color={colors.ink} />
+            <Ionicons name="close" size={20} color={colors.ink} />
           </PressableScale>
         </View>
       </View>
@@ -2675,7 +2669,7 @@ function PreviewHeader({ name, subtitle, expanded, saved, hero, page, onPrev, on
   const heading = <View style={styles.previewBody} accessibilityLiveRegion={onToggle ? 'none' : 'polite'}>
     <View style={styles.previewNameRow}>
       <Text style={styles.previewName} numberOfLines={2}>{name}</Text>
-      {saved ? <Ionicons name="bookmark" size={13} color={colors.accentIcon} /> : null}
+      {saved ? <Ionicons name="bookmark" size={16} color={colors.accent} /> : null}
     </View>
     {subtitle ? <Text style={styles.previewMeta} numberOfLines={2}>{subtitle}</Text> : null}
   </View>;
@@ -2684,7 +2678,7 @@ function PreviewHeader({ name, subtitle, expanded, saved, hero, page, onPrev, on
       {hero && expanded && onToggle ? (
         <PressableScale accessibilityRole="button" accessibilityState={{ expanded: true }}
           accessibilityLabel="장소 정보 접기" onPress={onToggle} style={styles.previewCollapse}>
-          <Ionicons name="chevron-down" size={15} color={colors.inkSoft} />
+          <Ionicons name="chevron-down" size={16} color={colors.inkSoft} />
           <Text kind="tight" style={styles.previewCollapseText}>접기</Text>
         </PressableScale>
       ) : onToggle ? <PressableScale accessibilityRole="button" accessibilityState={{ expanded }}
@@ -2706,7 +2700,7 @@ function PreviewHeader({ name, subtitle, expanded, saved, hero, page, onPrev, on
         </View>
       ) : null}
       <PressableScale accessibilityRole="button" accessibilityLabel="장소 카드 닫기" onPress={onClose} style={styles.previewClose}>
-        <Ionicons name="close" size={19} color={colors.ink} />
+        <Ionicons name="close" size={20} color={colors.ink} />
       </PressableScale>
     </View>
   );
@@ -2737,7 +2731,7 @@ function PreviewPhone({ phone }: { phone: string }) {
     <PressableScale accessibilityRole="link" accessibilityLabel={`${phone} 전화 걸기`}
       onPress={() => void Linking.openURL(`tel:${phone.replace(/[^+0-9]/g, '')}`).catch(() => showToast('전화 앱을 열지 못했어요.', { tone: 'error' }))}
       style={styles.previewDetailRow}>
-      <Ionicons name="call-outline" size={19} color={colors.inkSoft} />
+      <Ionicons name="call-outline" size={20} color={colors.inkSoft} />
       <Text style={styles.previewDetailLabel}>{phone}</Text>
       <Ionicons name="chevron-forward" size={16} color={colors.inkSoft} />
     </PressableScale>
@@ -2751,7 +2745,7 @@ function PreviewNaverLink({ place }: { place: Parameters<typeof naverPlaceLink>[
   return (
     <PressableScale accessibilityRole="link" onPress={() => void openRouteLink(naverPlaceLink(place, food ? 'menu' : 'home'), Linking)
       .catch(() => showToast('네이버 지도를 열지 못했어요.', { tone: 'error' }))} style={styles.previewDetailRow}>
-      <Ionicons name="map-outline" size={19} color={colors.inkSoft} />
+      <Ionicons name="map-outline" size={20} color={colors.inkSoft} />
       <Text style={styles.previewDetailLabel}>{food ? '네이버에서 사진·메뉴 보기' : '네이버 지도에서 보기'}</Text>
       <Ionicons name="chevron-forward" size={16} color={colors.inkSoft} />
     </PressableScale>
@@ -2836,7 +2830,7 @@ function PinPreviewCard({
           <PreviewMenus menus={venueMenu?.menus ?? place.menus ?? []} />
           {phone ? <PreviewPhone phone={phone} /> : null}
           <PressableScale accessibilityRole="button" onPress={onFolders} style={styles.previewDetailRow}>
-            <Ionicons name="folder-outline" size={19} color={colors.inkSoft} />
+            <Ionicons name="folder-outline" size={20} color={colors.inkSoft} />
             <Text style={styles.previewDetailLabel}>폴더에 담기</Text>
             <Ionicons name="chevron-forward" size={16} color={colors.inkSoft} />
           </PressableScale>
@@ -2861,37 +2855,36 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: radius.md, backgroundColor: colors.surfaceMuted,
   },
   coeditBadge: {
-    ...typography.micro, color: colors.accentDark, backgroundColor: colors.accentSoft,
-    paddingHorizontal: 6, paddingVertical: 2, borderRadius: radius.sm, overflow: 'hidden', fontWeight: '700',
+    ...typography.caption, color: colors.accentDark, backgroundColor: colors.accentSoft,
+    paddingHorizontal: 8, paddingVertical: 2, borderRadius: radius.sm, overflow: 'hidden', fontFamily: fontFamily.bold,
   },
-  folderTitle: { ...typography.subtitle, color: colors.ink, flex: 1 },
+  folderTitle: { ...typography.heading, color: colors.ink, flex: 1 },
   collectionHeading: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: spacing.sm },
-  collectionText: { flex: 1, gap: 3 },
+  collectionText: { flex: 1, gap: 4 },
   collectionTitle: { ...typography.display, color: colors.ink },
-  collectionSub: { ...typography.micro, color: colors.inkFaint, fontWeight: '500', fontSize: 12, lineHeight: 17 },
+  collectionSub: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.medium, fontSize: 12, lineHeight: 17 },
   // 2026-12-20 시안: `+ 새 폴더` — 회색 알약(34px) + hitSlop 으로 터치 44px.
   newFolderPill: {
-    height: 34,
+    height: 32,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 3,
-    paddingLeft: 9,
+    gap: 4,
+    paddingLeft: 8,
     paddingRight: 12,
     borderRadius: radius.pill,
     backgroundColor: colors.surfaceMuted,
   },
-  newFolderPillText: { ...typography.small, fontSize: 12.5, lineHeight: 17, fontWeight: '700', color: colors.ink },
+  newFolderPillText: { ...typography.small, fontSize: 12, lineHeight: 18, fontFamily: fontFamily.bold, color: colors.ink },
   collectionUtilities: { flexDirection: 'row', flexWrap: 'wrap', columnGap: spacing.xl, marginTop: spacing.xs },
   savedUtility: { minHeight: touchSize, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   savedUtilityText: { ...typography.small, color: colors.inkSoft, flexShrink: 1 },
   savedInbox: { minHeight: touchSize, flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingHorizontal: spacing.sm },
-  inboxDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.accent },
   feedIcon: { width: touchSize, height: touchSize, alignItems: 'center', justifyContent: 'center' },
   feedSearchWrap: { width: '100%', maxWidth: layout.contentMaxWidth, alignSelf: 'center' },
   // 검색줄: 안쪽 44px 지우기 버튼이 위아래로 너무 빡빡하지 않게 52px 로 둔다(2026-12-09 E-2).
   feedSearch: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, borderRadius: radius.lg, backgroundColor: colors.surfaceMuted },
   feedHint: { ...typography.small, color: colors.inkSoft },
-  feedTileName: { ...typography.body, fontWeight: '600', color: colors.ink },
+  feedTileName: { ...typography.body, fontFamily: fontFamily.medium, color: colors.ink },
   savedActions: { width: '100%', maxWidth: layout.contentMaxWidth, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.xs },
   savedContent: { width: '100%', maxWidth: layout.contentMaxWidth, alignSelf: 'center', paddingVertical: spacing.md, gap: spacing.sm },
   savedContentRows: { gap: 0 },
@@ -2911,17 +2904,17 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
-    minHeight: 46,
+    minHeight: 48,
     paddingLeft: 4,
-    paddingRight: 6,
+    paddingRight: 8,
   },
-  // 2026-12-20 시안: 완전한 알약(46px) + 지도 위에 떠 보이는 바 그늘. 반투명이면 지도 색이 비쳐 면이 갈라져 보여 단색(solid)이다.
-  searchGlass: { borderRadius: radius.pill, ...shadow.bar },
-  // 검색바 오른쪽 끝 검정 원형 `+`(34px). hitSlop 5 로 터치 44px.
+  // 2026-12-22 언슬롭 1차: 검색바 48px 단색 면 + 그림자 md 한 단계.
+  searchGlass: { borderRadius: radius.pill, ...shadow.md },
+  // 검색바 오른쪽 끝 검정 원형 `+`(36px). hitSlop 4 로 터치 44px.
   searchAdd: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.primary,
@@ -2934,14 +2927,14 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     gap: spacing.sm,
     paddingLeft: spacing.md,
     paddingRight: spacing.xs,
-    paddingVertical: 9,
+    paddingVertical: 8,
     borderRadius: radius.md,
     backgroundColor: colors.ink,
-    ...shadow.floatSoft,
+    ...shadow.sm,
   },
   pickBannerText: { flex: 1, minWidth: 0, gap: 1 },
-  pickBannerTitle: { ...typography.small, color: colors.onPrimary, fontWeight: '700' },
-  pickBannerHint: { ...typography.micro, color: colors.onPrimary, fontWeight: '400', opacity: 0.72 },
+  pickBannerTitle: { ...typography.small, color: colors.onPrimary, fontFamily: fontFamily.bold },
+  pickBannerHint: { ...typography.caption, color: colors.onPrimary, fontFamily: fontFamily.regular, opacity: 0.72 },
   pickBannerCancel: {
     minHeight: 32,
     paddingHorizontal: spacing.md,
@@ -2950,7 +2943,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: colors.accent,
   },
-  pickBannerCancelText: { ...typography.small, color: colors.onPeanut, fontWeight: '700' },
+  pickBannerCancelText: { ...typography.small, color: colors.onPeanut, fontFamily: fontFamily.bold },
   // 칩 줄은 유리 면 없이 지도 위에 알약만 띄운다(쏙핀 지도와 같은 결).
   chipGlass: { alignSelf: 'stretch' },
   searchInput: { ...typography.body, flex: 1, minWidth: 0, color: colors.ink, padding: 0 },
@@ -2963,21 +2956,20 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   chipScroll: { width: '100%', flexGrow: 0 },
   // 칩 사이 8px — 알약이 붙어 보이지 않게(2026-12-17 손맛·여백 정리).
-  chipRow: { paddingHorizontal: 0, gap: 7 },
+  chipRow: { paddingHorizontal: 0, gap: 8 },
   chip: { minHeight: touchSize, justifyContent: 'center' },
   // 2026-12-20 시안: 흰 알약(34px) + 헤어라인, 고른 칩만 잉크 면으로 부드럽게 반전된다(StatePill 이 색을 이어 그린다).
   chipFace: {
-    minHeight: 34,
+    minHeight: 32,
     paddingVertical: 0,
     paddingHorizontal: spacing.md,
-    ...shadow.floatSoft,
   },
   chipText: { ...typography.small },
-  chipTextOn: { color: colors.accentDark, fontWeight: '600' },
+  chipTextOn: { color: colors.accentDark, fontFamily: fontFamily.medium },
   locationNote: {
-    ...typography.micro,
+    ...typography.caption,
     color: colors.inkFaint,
-    fontWeight: '400',
+    fontFamily: fontFamily.regular,
     paddingHorizontal: spacing.screen,
     paddingBottom: spacing.sm,
   },
@@ -2988,12 +2980,12 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     alignSelf: 'flex-start',
     marginHorizontal: spacing.screen,
     marginBottom: spacing.sm,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
     borderRadius: radius.pill,
     backgroundColor: colors.surfaceMuted,
   },
-  activeTagText: { ...typography.micro, color: colors.inkSoft, fontWeight: '700' },
+  activeTagText: { ...typography.caption, color: colors.inkSoft, fontFamily: fontFamily.bold },
   errorBanner: {
     position: 'absolute',
     left: spacing.screen,
@@ -3002,15 +2994,15 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.sm,
-    paddingVertical: 10,
+    paddingVertical: 8,
     paddingHorizontal: spacing.md,
     borderRadius: radius.md,
     backgroundColor: colors.dangerSoft,
-    ...shadow.card,
+    ...shadow.sm,
   },
   errorText: { ...typography.small, color: colors.danger, flex: 1 },
   retry: { minHeight: touchSize, justifyContent: 'center', paddingHorizontal: spacing.sm },
-  retryText: { ...typography.small, color: colors.danger, fontWeight: '700' },
+  retryText: { ...typography.small, color: colors.danger, fontFamily: fontFamily.bold },
   sheet: {
     position: 'absolute',
     left: 0,
@@ -3023,7 +3015,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.line,
     paddingTop: 0,
-    ...shadow.floating,
+    ...shadow.md,
   },
   sheetOpen: { height: '62%' },
   // 2026-12-17 AI 테스터(지은·현식·민지·소라): 손잡이 터치 영역이 24pt 로 얇아 한 손으로 잡기 어려웠다.
@@ -3039,44 +3031,44 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   sheetActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs, paddingBottom: spacing.xs },
   // 보조 기능 칩: 흰 면 + 헤어라인 테두리의 작은 알약(쏙핀 필터 칩).
   sheetActionChip: {
-    minHeight: 34,
+    minHeight: 32,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 4,
     paddingHorizontal: spacing.md,
     borderRadius: radius.pill,
     backgroundColor: colors.surface,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.line,
   },
-  sheetActionText: { ...typography.micro, color: colors.inkSoft, fontWeight: '600' },
+  sheetActionText: { ...typography.caption, color: colors.inkSoft, fontFamily: fontFamily.medium },
   // 동선·파티 진입 알약: 부제와 같은 둘째 줄의 오른쪽. 32pt 알약 + hitSlop 으로 터치 44px 이상.
   headActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   routePill: {
     height: 32,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 4,
     paddingHorizontal: 12,
     borderRadius: radius.pill,
     backgroundColor: colors.primary,
   },
-  routePillText: { ...typography.micro, color: colors.onPrimary, fontWeight: '700' },
+  routePillText: { ...typography.caption, color: colors.onPrimary, fontFamily: fontFamily.bold },
   // 파티: 흰 알약 + 헤어라인(동선보다 한 단계 낮은 무게) — 둘이 나란히 있어도 시끄럽지 않다.
   partyPill: {
     height: 32,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 11,
+    gap: 4,
+    paddingHorizontal: 12,
     borderRadius: radius.pill,
     backgroundColor: colors.surface,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.lineStrong,
   },
-  partyPillText: { ...typography.micro, color: colors.ink, fontWeight: '700' },
+  partyPillText: { ...typography.caption, color: colors.ink, fontFamily: fontFamily.bold },
   mapUtility: { minHeight: touchSize, flexDirection: 'row', alignItems: 'center', gap: spacing.xs, maxWidth: 120, paddingHorizontal: spacing.xs },
-  searchSectionTitle: { ...typography.subtitle, color: colors.ink, marginTop: spacing.sm },
+  searchSectionTitle: { ...typography.heading, color: colors.ink, marginTop: spacing.sm },
   // 결과를 기다리는 동안 스피너만 두면 화면이 빈 것처럼 보인다(2026-12-12 제보).
   searchingRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.sm },
   searchEmptyActions: { flexDirection: 'row', gap: spacing.xs, marginTop: spacing.xs },
@@ -3096,9 +3088,9 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   searchHintText: { ...typography.small, color: colors.inkSoft },
   recentBox: { gap: spacing.xs, marginBottom: spacing.sm },
   recentHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  recentTitle: { ...typography.micro, color: colors.inkSoft, fontWeight: '700' },
+  recentTitle: { ...typography.caption, color: colors.inkSoft, fontFamily: fontFamily.bold },
   recentClear: { minHeight: 32, justifyContent: 'center' },
-  recentClearText: { ...typography.micro, color: colors.inkFaint, fontWeight: '600' },
+  recentClearText: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.medium },
   // 쏙핀의 인기 목록처럼: 번수 · 아이콘 · 이름/지역·카테고리 · 거리 · 담기
   resultRow: {
     flexDirection: 'row',
@@ -3114,22 +3106,22 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     ...typography.small,
     color: colors.inkFaint,
     fontVariant: ['tabular-nums'],
-    minWidth: 14,
+    minWidth: 16,
     textAlign: 'center',
   },
   resultMark: {
-    width: 38,
-    height: 38,
+    width: 40,
+    height: 40,
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.surfaceMuted,
   },
   resultBody: { flex: 1, minWidth: 0, gap: 2 },
-  resultName: { ...typography.subtitle, color: colors.ink },
-  resultMeta: { ...typography.micro, color: colors.inkSoft, fontWeight: '400' },
-  resultDistance: { ...typography.micro, color: colors.inkFaint, fontWeight: '500' },
-  resultSaved: { ...typography.micro, color: colors.accentDark },
+  resultName: { ...typography.heading, color: colors.ink },
+  resultMeta: { ...typography.caption, color: colors.inkSoft, fontFamily: fontFamily.regular },
+  resultDistance: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.medium, fontVariant: ['tabular-nums'] },
+  resultSaved: { ...typography.caption, color: colors.accentDark },
   pillCancel: {
     minHeight: touchSize,
     justifyContent: 'center',
@@ -3150,33 +3142,33 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   // 8차 C: 지도 시트의 빈 상태는 목록 컨테이너 밖이라 좌우 여백이 없어 글자가 화면 양끝에 닿았다.
   // 다른 emptyBox 는 이미 좌우 패딩이 있는 목록 안에 있으므로 이 자리만 따로 패딩을 준다.
   mapEmptyBox: { alignSelf: 'stretch', paddingHorizontal: spacing.xl },
-  emptyTitle: { ...typography.subtitle, color: colors.ink },
+  emptyTitle: { ...typography.heading, color: colors.ink },
   emptyBody: { ...typography.small, color: colors.inkSoft, textAlign: 'center' },
   emptyCta: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
     minHeight: touchSize,
     paddingHorizontal: spacing.xl,
     borderRadius: radius.pill,
     backgroundColor: colors.primary,
   },
-  emptyCtaText: { ...typography.subtitle, color: colors.onPrimary, fontWeight: '700' },
+  emptyCtaText: { ...typography.heading, color: colors.onPrimary, fontFamily: fontFamily.bold },
   emptyCtaSecond: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
     minHeight: touchSize,
     paddingHorizontal: spacing.lg,
     borderRadius: radius.pill,
     backgroundColor: colors.surface,
   },
-  emptyCtaSecondText: { ...typography.small, color: colors.ink, fontWeight: '700' },
+  emptyCtaSecondText: { ...typography.small, color: colors.ink, fontFamily: fontFamily.bold },
   listScroll: { flex: 1 },
   listContent: { paddingHorizontal: spacing.screen, paddingBottom: spacing.lg, gap: spacing.md },
   // 장소 줄(PlaceCard)은 스스로 아래 헤어라인을 그리므로 줄 사이 간격을 두지 않는다.
   listContentRows: { gap: 0 },
-  footerNote: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', textAlign: 'center', marginTop: spacing.sm },
+  footerNote: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.regular, textAlign: 'center', marginTop: spacing.sm },
   peekRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, paddingBottom: spacing.sm },
   peekSlot: { flex: 1 },
   // 지도 미리보기 타일도 본 목록과 같은 결(흰 면 + 헤어라인).
@@ -3185,7 +3177,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     alignItems: 'center',
     gap: spacing.sm,
     paddingVertical: 8,
-    paddingHorizontal: 10,
+    paddingHorizontal: 8,
     borderRadius: radius.md,
     backgroundColor: colors.surface,
     borderWidth: StyleSheet.hairlineWidth,
@@ -3202,8 +3194,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   peekPhoto: { width: 36, height: 36, borderRadius: 9, backgroundColor: colors.surfaceMuted },
   peekBody: { flex: 1, minWidth: 0 },
-  peekName: { ...typography.small, color: colors.ink, fontWeight: '700' },
-  peekMeta: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
+  peekName: { ...typography.small, color: colors.ink, fontFamily: fontFamily.bold },
+  peekMeta: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.regular },
   peekMore: {
     width: touchSize,
     height: touchSize,
@@ -3212,8 +3204,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  peekMoreText: { ...typography.micro, color: colors.inkSoft, fontWeight: '700' },
-  peekTotal: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
+  peekMoreText: { ...typography.caption, color: colors.inkSoft, fontFamily: fontFamily.bold },
+  peekTotal: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.regular, fontVariant: ['tabular-nums'] },
   preview: { paddingHorizontal: spacing.md, gap: spacing.sm },
   previewHero: {
     overflow: 'hidden',
@@ -3226,8 +3218,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   galleryBadge: { position: 'absolute', top: spacing.sm, right: spacing.sm, minWidth: touchSize, minHeight: touchSize, alignItems: 'flex-end', justifyContent: 'flex-start' },
   galleryCount: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs,
     backgroundColor: colors.primary, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs, borderRadius: radius.pill },
-  galleryCountText: { ...typography.micro, color: colors.onPrimary },
-  previewHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 46 },
+  galleryCountText: { ...typography.caption, color: colors.onPrimary },
+  previewHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 48 },
   // 작은 미리보기 카드(핀을 누르면 처음 뜨는 모양): 썸네일 한 장 + 이름·상태·주소 + 펼치기·닫기.
   // 작은 카드: 사진 띠(위) + 이름·카테고리·주소(아래). 쏙핀 하단 카드처럼 사진이 먼저 보인다.
   compactCard: { gap: spacing.xs },
@@ -3237,7 +3229,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   compactRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: touchSize + 12 },
   compactStripWrap: { position: 'relative' },
   // 접힌 카드 사진: 카드 폭을 꽉 채우는 칸으로 앞의 3장을 나란히. 나머지는 `+N` 배지.
-  compactStrip: { flexDirection: 'row', gap: 6 },
+  compactStrip: { flexDirection: 'row', gap: 8 },
   // 2026-12-20 시안: 접힌 카드 사진 줄은 120px 높이, 모서리 16px.
   compactShotSlot: { flex: 1, height: 120, minWidth: 0 },
   compactShotInner: { flex: 1, borderRadius: 16, overflow: 'hidden', backgroundColor: colors.surfaceMuted },
@@ -3246,21 +3238,21 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     position: 'absolute', top: 0, right: 0, bottom: 0, left: 0,
     alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.42)',
   },
-  compactShotMoreText: { ...typography.title, color: colors.white, fontWeight: '700' },
-  compactBody: { flex: 1, minWidth: 0, gap: 3 },
+  compactShotMoreText: { ...typography.title, color: colors.white, fontFamily: fontFamily.bold },
+  compactBody: { flex: 1, minWidth: 0, gap: 4 },
   // 2026-12-20 시안: 이름 21px 굵게 · 카테고리/영업 13.5px · 주소 12.5px.
-  compactName: { ...typography.subtitle, color: colors.ink, fontSize: 21, fontWeight: '700', letterSpacing: -0.45, lineHeight: 27, flexShrink: 1 },
-  compactMeta: { ...typography.micro, color: colors.inkSoft, fontSize: 13.5, lineHeight: 19, fontWeight: '500' },
-  compactAddress: { ...typography.micro, color: colors.inkFaint, fontSize: 12.5, lineHeight: 17, fontWeight: '400' },
-  compactPagerText: { ...typography.micro, color: colors.inkFaint, marginLeft: spacing.xs, fontSize: 12.5, lineHeight: 17 },
+  compactName: { ...typography.heading, color: colors.ink, fontSize: 21, fontFamily: fontFamily.bold, letterSpacing: -0.45, lineHeight: 27, flexShrink: 1 },
+  compactMeta: { ...typography.caption, color: colors.inkSoft, fontSize: 13, lineHeight: 20, fontFamily: fontFamily.medium },
+  compactAddress: { ...typography.caption, color: colors.inkFaint, fontSize: 12, lineHeight: 18, fontFamily: fontFamily.regular },
+  compactPagerText: { ...typography.caption, color: colors.inkFaint, marginLeft: spacing.xs, fontSize: 12, lineHeight: 18, fontVariant: ['tabular-nums'] },
   compactActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   // 이름표 카드 안의 버튼 묶음(2026-12-13).
   compactActionBlock: { gap: spacing.xs },
-  // 2026-12-20 시안: 36px 원형 테두리 버튼(히트영역 hitSlop 4 = 44px).
+  // 2026-12-22 언슬롭 1차: 보이는 40px 원형 테두리 버튼(히트영역 hitSlop 2 = 44px).
   compactAction: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.surface,
@@ -3270,23 +3262,23 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   // 좌우 스와이프 안내(‹ 3/12 ›). 카드를 넘겨도 같은 자리에서 몇 번째인지 보인다.
   previewPager: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 2 },
   previewPagerArrow: { width: 32, height: touchSize, alignItems: 'center', justifyContent: 'center' },
-  previewPagerText: { ...typography.micro, color: colors.inkSoft, minWidth: 32, textAlign: 'center' },
+  previewPagerText: { ...typography.caption, color: colors.inkSoft, minWidth: 32, textAlign: 'center', fontVariant: ['tabular-nums'] },
   previewClose: {
     width: touchSize, height: touchSize, borderRadius: touchSize / 2,
     alignItems: 'center', justifyContent: 'center',
   },
   previewCollapse: {
-    flexDirection: 'row', alignItems: 'center', gap: 3,
+    flexDirection: 'row', alignItems: 'center', gap: 4,
     // 2026-12-17 AI 테스터(현식): 32pt 로 손가락 목표보다 작았다. 높이만 44pt 로 올린다.
     paddingHorizontal: spacing.sm, height: 44, borderRadius: radius.pill,
     backgroundColor: colors.surfaceMuted,
   },
-  previewCollapseText: { ...typography.micro, color: colors.inkSoft },
-  previewBody: { flex: 1, minWidth: 0, gap: 3 },
+  previewCollapseText: { ...typography.caption, color: colors.inkSoft },
+  previewBody: { flex: 1, minWidth: 0, gap: 4 },
   previewHeadlineButton: { minHeight: touchSize, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   previewNameRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   previewName: { ...typography.heading, flexShrink: 1, color: colors.ink },
-  previewMeta: { ...typography.body, fontSize: 14, lineHeight: 20, color: colors.inkSoft },
+  previewMeta: { ...typography.body, fontSize: 13, lineHeight: 20, color: colors.inkSoft },
   previewError: { ...typography.small, color: colors.danger },
   symbolActions: { flexDirection: 'row', gap: spacing.sm },
   symbolAction: { flex: 1, minWidth: 0 },
@@ -3294,31 +3286,31 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
     gap: spacing.xs, minHeight: 48, borderRadius: radius.md, backgroundColor: colors.primary,
   },
-  previewButtonText: { ...typography.subtitle, color: colors.onPrimary },
+  previewButtonText: { ...typography.heading, color: colors.onPrimary },
   previewButtonFlex: { flex: 1 },
   /** 버튼 폭은 바깥 Pressable 이 정한다(PressableScale 의 style 은 안쪽 View 로 간다). */
   previewButtonSlot: { flex: 1 },
   previewFooterRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   stampButton: {
-    flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
+    flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
     minHeight: 48, borderRadius: radius.md, backgroundColor: colors.accentSoft,
   },
   stampButtonOn: { backgroundColor: colors.accentDark },
-  stampButtonText: { ...typography.subtitle, color: colors.accentDark },
+  stampButtonText: { ...typography.heading, color: colors.accentDark },
   stampButtonTextOn: { color: colors.onPrimary },
   /** '같이 가자'(1탭 공유): 도장·길찾기 옆에서 무겁지 않게 흰 바탕 + 헤어라인. */
   togetherButton: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
     minHeight: 48, borderRadius: radius.md, backgroundColor: colors.card,
     borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line,
   },
-  togetherButtonText: { ...typography.subtitle, color: colors.ink },
-  visitNotice: { ...typography.micro, color: colors.inkSoft, fontWeight: '400', textAlign: 'center' },
+  togetherButtonText: { ...typography.heading, color: colors.ink },
+  visitNotice: { ...typography.caption, color: colors.inkSoft, fontFamily: fontFamily.regular, textAlign: 'center' },
   previewDetails: { paddingTop: spacing.xs, gap: spacing.sm },
   previewDetailRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: touchSize, paddingVertical: spacing.xs },
   previewMenus: { gap: spacing.sm, padding: spacing.md, borderRadius: radius.md, backgroundColor: colors.surfaceMuted },
   previewMenuRow: { flexDirection: 'row', alignItems: 'baseline', gap: spacing.md },
-  previewSectionTitle: { ...typography.subtitle, color: colors.ink },
+  previewSectionTitle: { ...typography.heading, color: colors.ink },
   previewDetailLabel: { ...typography.body, color: colors.ink, flex: 1 },
   previewMenuPrice: { ...typography.body, color: colors.inkSoft, flexShrink: 0 },
   // 검색 결과 '모두 보기'(#3).
@@ -3326,9 +3318,9 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4,
     paddingVertical: spacing.sm, minHeight: touchSize,
   },
-  moreMatchesText: { ...typography.small, color: colors.accentDark, fontWeight: '700' },
+  moreMatchesText: { ...typography.small, color: colors.accentDark, fontFamily: fontFamily.bold },
   // 오프라인 캐시를 그려 두고 서버와 맞추는 중(#1).
-  syncNote: { ...typography.micro, color: colors.inkSoft, textAlign: 'center', paddingBottom: spacing.xs },
+  syncNote: { ...typography.caption, color: colors.inkSoft, textAlign: 'center', paddingBottom: spacing.xs },
   // 지도 위 오류 안내 자리(상단 검색·칩 아래).
   errorFloat: { position: 'absolute', left: spacing.md, right: spacing.md, zIndex: 6 },
   // 여러 곳 한 번에(#11): 고른 줄은 옅은 앰버로 표시.
@@ -3339,8 +3331,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     padding: spacing.md, borderRadius: radius.lg, backgroundColor: colors.surfaceMuted,
   },
   smartText: { flex: 1, minWidth: 0, gap: 2 },
-  smartTitle: { ...typography.subtitle, color: colors.ink, fontWeight: '700' },
+  smartTitle: { ...typography.heading, color: colors.ink, fontFamily: fontFamily.bold },
   smartAction: { minHeight: 36, justifyContent: 'center', paddingHorizontal: spacing.sm, borderRadius: radius.pill, backgroundColor: colors.surface },
-  smartActionText: { ...typography.micro, color: colors.accentDark, fontWeight: '700' },
+  smartActionText: { ...typography.caption, color: colors.accentDark, fontFamily: fontFamily.bold },
   smartClose: { width: 28, height: 28, alignItems: 'center', justifyContent: 'center' },
 });

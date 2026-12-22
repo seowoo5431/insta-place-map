@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { FadeView } from './FadeView';
 import { PressableScale } from './PressableScale';
-import { radius, shadow, spacing, typography } from '../theme';
+import { radius, shadow, spacing, typography, fontFamily } from '../theme';
 import { useTheme, useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 
@@ -60,7 +60,7 @@ export function Snackbar({
     <View pointerEvents="box-none" style={[styles.wrap, { paddingBottom: insets.bottom + spacing.md + bottomOffset }]}>
       <FadeView replayKey={replayKey ?? message} rise={10}
         style={[styles.bar, scheme === 'dark' ? { backgroundColor: colors.surfaceWarm, borderWidth: 1, borderColor: colors.line } : null]}>
-        <Ionicons name={ICON[tone]} size={17} color={iconColor(tone, colors)} />
+        <Ionicons name={ICON[tone]} size={16} color={iconColor(tone, colors)} />
         <Text style={[styles.text, scheme === 'dark' ? { color: colors.ink } : null]} numberOfLines={2} accessibilityLiveRegion="polite">
           {message}
         </Text>
@@ -99,10 +99,10 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     paddingHorizontal: spacing.lg,
     borderRadius: radius.lg,
     backgroundColor: colors.ink,
-    ...shadow.floating,
+    ...shadow.md,
   },
   // 반전 바탕(ink)은 야간 팔레트에서 밝아지므로 글자는 onPrimary 를 쓴다(QA 2026-12-06).
   text: { ...typography.small, color: colors.onPrimary, flex: 1 },
   action: { paddingHorizontal: spacing.sm, paddingVertical: 4, borderRadius: radius.sm },
-  actionText: { ...typography.small, color: colors.peanut, fontWeight: '700' },
+  actionText: { ...typography.small, color: colors.peanut, fontFamily: fontFamily.bold },
 });

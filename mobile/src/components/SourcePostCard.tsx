@@ -3,7 +3,7 @@ import { Linking, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 
 import { Ionicons } from '@expo/vector-icons';
 
 import { PressableScale } from './PressableScale';
-import { radius, spacing, typography } from '../theme';
+import { radius, spacing, typography, fontFamily } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { openSourcePost, sourcePostTarget } from '../utils/sourceLinks';
@@ -74,7 +74,7 @@ export function SourcePostCard({
           <Ionicons
             name={target.icon as keyof typeof Ionicons.glyphMap}
             size={compact ? 16 : 19}
-            color={colors.accentIcon}
+            color={colors.accent}
           />
         </View>
         <View style={styles.texts}>
@@ -114,8 +114,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   iconMarkCompact: { width: 28, height: 28, borderRadius: 9 },
   texts: { flex: 1, gap: 1 },
-  label: { ...typography.subtitle, color: colors.ink },
-  labelCompact: { ...typography.small, color: colors.ink, fontWeight: '700' },
-  preview: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
-  error: { ...typography.micro, color: colors.danger, fontWeight: '400', marginTop: 6 },
+  label: { ...typography.heading, color: colors.ink },
+  labelCompact: { ...typography.small, color: colors.ink, fontFamily: fontFamily.bold },
+  preview: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.regular },
+  error: { ...typography.caption, color: colors.danger, fontFamily: fontFamily.regular, marginTop: 8 },
 });

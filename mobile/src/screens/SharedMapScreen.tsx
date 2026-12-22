@@ -19,7 +19,7 @@ import {
   loadBlockedAuthors,
   visibleComments,
 } from '../services/blockedAuthors';
-import { radius, spacing, typography } from '../theme';
+import { radius, shadow, spacing, typography, fontFamily } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { confirmAction } from '../utils/confirmAction';
@@ -290,7 +290,7 @@ export function SharedMapScreen({ api, slug, viewerKey = null, onClose, onImport
       ) : missing ? (
         <View style={styles.center}>
           <View style={styles.emptyMark}>
-            <Ionicons name="search-outline" size={22} color={colors.inkSoft} />
+            <Ionicons name="search-outline" size={24} color={colors.inkSoft} />
           </View>
           <Text style={styles.emptyTitle}>공유 링크를 찾을 수 없어요</Text>
           <Text style={styles.emptyBody}>주소가 잘못됐거나, 공유한 사람이 링크를 폐기했어요.</Text>
@@ -351,7 +351,7 @@ export function SharedMapScreen({ api, slug, viewerKey = null, onClose, onImport
                 {notice ? <Text style={styles.noticeText} accessibilityLiveRegion="polite">{notice}</Text> : null}
                 {blocked.length > 0 ? (
                   <PressableScale accessibilityRole="button" onPress={() => void showBlockedAgain()} style={styles.blockedRow}>
-                    <Ionicons name="eye-off-outline" size={14} color={colors.inkFaint} />
+                    <Ionicons name="eye-off-outline" size={16} color={colors.inkFaint} />
                     <Text style={styles.blockedText}>숨긴 작성자 {blocked.length}명 · 다시 보기</Text>
                   </PressableScale>
                 ) : null}
@@ -446,7 +446,7 @@ function SharedPlaceRow({ item, api, busy, blocked, onLike, onComment, onDeleteC
           />
         ) : (
           <View style={styles.rowEmoji}>
-            <Ionicons name={categoryIcon(item.category)} size={15} color={colors.inkSoft} />
+            <Ionicons name={categoryIcon(item.category)} size={16} color={colors.inkSoft} />
           </View>
         )}
       </View>
@@ -488,7 +488,7 @@ function SharedPlaceRow({ item, api, busy, blocked, onLike, onComment, onDeleteC
             <Ionicons
               name={item.liked_by_me ? 'heart' : 'heart-outline'}
               size={16}
-              color={item.liked_by_me ? colors.coralDark : colors.inkFaint}
+              color={item.liked_by_me ? colors.accentDark : colors.inkFaint}
             />
             <Text style={[styles.reactionText, item.liked_by_me ? styles.reactionTextOn : null]}>
               {item.like_count > 0 ? item.like_count : '좋아요'}
@@ -500,7 +500,7 @@ function SharedPlaceRow({ item, api, busy, blocked, onLike, onComment, onDeleteC
             onPress={() => setComposing((open) => !open)}
             style={styles.reactionButton}
           >
-            <Ionicons name="chatbubble-outline" size={15} color={colors.inkFaint} />
+            <Ionicons name="chatbubble-outline" size={16} color={colors.inkFaint} />
             <Text style={styles.reactionText}>
               {comments.length > 0 ? `${comments.length}개 코멘트` : '코멘트'}
             </Text>
@@ -523,7 +523,7 @@ function SharedPlaceRow({ item, api, busy, blocked, onLike, onComment, onDeleteC
                     hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
                     style={styles.commentDelete}
                   >
-                    <Ionicons name="close" size={12} color={colors.inkFaint} />
+                    <Ionicons name="close" size={16} color={colors.inkFaint} />
                   </PressableScale>
                 ) : (
                   <PressableScale
@@ -534,7 +534,7 @@ function SharedPlaceRow({ item, api, busy, blocked, onLike, onComment, onDeleteC
                     hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
                     style={styles.commentDelete}
                   >
-                    <Ionicons name="ellipsis-horizontal" size={12} color={colors.inkFaint} />
+                    <Ionicons name="ellipsis-horizontal" size={16} color={colors.inkFaint} />
                   </PressableScale>
                 )}
               </View>
@@ -578,10 +578,10 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   back: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
   headerTitle: { ...typography.title, color: colors.ink },
   visitBadge: {
-    ...typography.micro, color: colors.mintDeep, backgroundColor: colors.mintSoft,
-    borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3, fontWeight: '700', overflow: 'hidden',
+    ...typography.caption, color: colors.mintDeep, backgroundColor: colors.mintSoft,
+    borderRadius: 999, paddingHorizontal: 8, paddingVertical: 4, fontFamily: fontFamily.bold, overflow: 'hidden',
   },
-  visitBadgeLove: { color: colors.coralDark, backgroundColor: colors.coralSoft },
+  visitBadgeLove: { color: colors.accentDark, backgroundColor: colors.accentSoft },
   loadingList: { flex: 1, paddingHorizontal: spacing.screen, paddingTop: spacing.lg },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing.xl, gap: spacing.sm },
   emptyMark: {
@@ -592,21 +592,21 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  emptyTitle: { ...typography.subtitle, color: colors.ink, textAlign: 'center', fontWeight: '600' },
+  emptyTitle: { ...typography.heading, color: colors.ink, textAlign: 'center', fontFamily: fontFamily.medium },
   emptyBody: { ...typography.small, color: colors.inkSoft, textAlign: 'center', lineHeight: 20 },
   emptyButton: {
     marginTop: spacing.md,
     paddingHorizontal: spacing.xl,
-    paddingVertical: 11,
+    paddingVertical: 12,
     borderRadius: radius.pill,
     backgroundColor: colors.primary,
   },
-  emptyButtonText: { ...typography.small, color: colors.onPrimary, fontWeight: '700' },
+  emptyButtonText: { ...typography.small, color: colors.onPrimary, fontFamily: fontFamily.bold },
   list: { padding: spacing.lg, paddingTop: spacing.sm },
   hero: { gap: 4, paddingBottom: spacing.md },
   heroTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   heroText: { flex: 1, gap: 4 },
-  eyebrow: { ...typography.micro, color: colors.accent },
+  eyebrow: { ...typography.caption, color: colors.accent },
   title: { ...typography.display, color: colors.ink },
   meta: { ...typography.small, color: colors.inkSoft },
   description: { ...typography.small, color: colors.inkSoft, lineHeight: 20, marginTop: 4 },
@@ -614,24 +614,24 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     marginTop: spacing.md,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
     paddingHorizontal: spacing.md,
     paddingVertical: 8,
     borderRadius: radius.md,
     backgroundColor: colors.mintSoft,
   },
-  importedText: { ...typography.micro, color: colors.mint, flex: 1 },
-  errorText: { ...typography.micro, color: colors.danger, fontWeight: '400', marginTop: spacing.sm },
-  noticeText: { ...typography.micro, color: colors.inkSoft, fontWeight: '400', marginTop: 6, lineHeight: 16 },
-  blockedRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 6, minHeight: 30 },
-  blockedText: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
+  importedText: { ...typography.caption, color: colors.mint, flex: 1 },
+  errorText: { ...typography.caption, color: colors.danger, fontFamily: fontFamily.regular, marginTop: spacing.sm },
+  noticeText: { ...typography.caption, color: colors.inkSoft, fontFamily: fontFamily.regular, marginTop: 8, lineHeight: 16 },
+  blockedRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 8, minHeight: 32 },
+  blockedText: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.regular },
   separator: { height: 1, backgroundColor: colors.line },
   row: { flexDirection: 'row', gap: spacing.md, paddingVertical: spacing.md },
   rowMedia: { width: 52 },
   rowPhoto: { width: 52, height: 52, borderRadius: 14, backgroundColor: colors.surfaceMuted },
   rowEmoji: {
-    width: 42,
-    height: 42,
+    width: 40,
+    height: 40,
     borderRadius: 14,
     backgroundColor: colors.card,
     alignItems: 'center',
@@ -639,12 +639,12 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   rowBody: { flex: 1, gap: 2 },
   rowTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  rowName: { ...typography.subtitle, color: colors.ink, flex: 1 },
+  rowName: { ...typography.heading, color: colors.ink, flex: 1 },
   savedBadge: {
-    ...typography.micro,
+    ...typography.caption,
     color: colors.mint,
     backgroundColor: colors.mintSoft,
-    paddingHorizontal: 7,
+    paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: 6,
     overflow: 'hidden',
@@ -657,17 +657,17 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingVertical: 5,
+    paddingVertical: 4,
     paddingHorizontal: 8,
     borderRadius: radius.pill,
     backgroundColor: colors.card,
-    minHeight: 30,
+    minHeight: 32,
   },
-  reactionText: { ...typography.micro, color: colors.inkFaint, fontWeight: '600' },
-  reactionTextOn: { color: colors.coralDark },
+  reactionText: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.medium },
+  reactionTextOn: { color: colors.accentDark },
   comments: { marginTop: 4, gap: 2 },
   commentRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 4 },
-  commentLine: { ...typography.micro, color: colors.inkSoft, fontWeight: '400', lineHeight: 16, flex: 1 },
+  commentLine: { ...typography.caption, color: colors.inkSoft, fontFamily: fontFamily.regular, lineHeight: 16, flex: 1 },
   commentDelete: {
     width: 20,
     height: 20,
@@ -676,26 +676,26 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: colors.card,
   },
-  commentAuthor: { color: colors.ink, fontWeight: '700' },
-  composer: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 6 },
+  commentAuthor: { color: colors.ink, fontFamily: fontFamily.bold },
+  composer: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 },
   composerInput: {
     flex: 1,
-    minHeight: 38,
-    paddingHorizontal: 10,
+    minHeight: 40,
+    paddingHorizontal: 8,
     borderRadius: radius.pill,
     backgroundColor: colors.card,
     fontSize: 13,
     color: colors.ink,
   },
   sendButton: {
-    width: 34,
-    height: 34,
+    width: 32,
+    height: 32,
     borderRadius: 17,
     backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  commentError: { ...typography.micro, color: colors.danger, fontWeight: '400' },
+  commentError: { ...typography.caption, color: colors.danger, fontFamily: fontFamily.regular },
   footer: {
     position: 'absolute',
     left: 0,
@@ -703,7 +703,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     bottom: 0,
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.md,
-    gap: 6,
+    gap: 8,
     backgroundColor: colors.bg,
     borderTopWidth: 1,
     borderTopColor: colors.line,
@@ -711,16 +711,12 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   cta: {
     paddingVertical: 16,
     borderRadius: radius.lg,
-    backgroundColor: colors.coralDark,
+    backgroundColor: colors.accentDark,
     alignItems: 'center',
-    shadowColor: '#EF5F4B',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.28,
-    shadowRadius: 16,
-    elevation: 5,
+    ...shadow.sm,
   },
   ctaDone: { backgroundColor: colors.surfaceMuted },
-  ctaText: { ...typography.subtitle, color: colors.onPrimary, fontWeight: '800' },
+  ctaText: { ...typography.heading, color: colors.onPrimary, fontFamily: fontFamily.bold },
   ctaTextDone: { color: colors.inkSoft },
-  footerHint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', textAlign: 'center' },
+  footerHint: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.regular, textAlign: 'center' },
 });

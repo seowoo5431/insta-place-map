@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 
 import { AD_FREE_PRICE_LABEL } from '../services/monetization';
 import { AD_FREE_NOT_ON_SALE_MESSAGE } from '../services/adFreeSale';
-import { opacity, radius, shadow, spacing, typography } from '../theme';
+import { opacity, radius, shadow, spacing, typography, fontFamily } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { LegalLinks } from './LegalLinks';
@@ -91,10 +91,10 @@ export function AdFreeSheet({
       <Animated.View style={[styles.backdrop, backdropStyle]}>
         <Pressable style={StyleSheet.absoluteFill} accessibilityLabel="닫기" onPress={close} />
       </Animated.View>
-      <Animated.View style={[styles.sheet, shadow.floating, sheetStyle]}>
+      <Animated.View style={[styles.sheet, shadow.md, sheetStyle]}>
         <View style={styles.handle} {...panHandlers} />
         <View style={styles.badge}>
-          <Ionicons name="sparkles" size={22} color={colors.accentIcon} />
+          <Ionicons name="remove-circle-outline" size={24} color={colors.accent} />
         </View>
         <Text style={styles.title}>평생 광고 제거</Text>
         <Text style={styles.price}>
@@ -112,7 +112,7 @@ export function AdFreeSheet({
 
         {adFree ? (
           <View style={styles.applied}>
-            <Ionicons name="checkmark-done" size={18} color={colors.mint} />
+            <Ionicons name="checkmark-done" size={20} color={colors.mint} />
             <Text style={styles.appliedText}>이미 광고 제거를 구매했어요</Text>
           </View>
         ) : purchaseAvailable ? (
@@ -177,18 +177,18 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   title: { ...typography.title, color: colors.ink, textAlign: 'center' },
   price: { ...typography.small, color: colors.inkSoft, textAlign: 'center' },
-  benefits: { gap: 6, marginTop: spacing.sm },
-  benefitRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  benefitText: { ...typography.body, color: colors.inkSoft, fontSize: 14 },
+  benefits: { gap: 8, marginTop: spacing.sm },
+  benefitRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  benefitText: { ...typography.body, color: colors.inkSoft, fontSize: 13 },
   buyButton: {
     marginTop: spacing.sm,
-    minHeight: 50,
+    minHeight: 48,
     borderRadius: radius.pill,
     backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  buyText: { ...typography.subtitle, color: colors.onPrimary, fontWeight: '700' },
+  buyText: { ...typography.heading, color: colors.onPrimary, fontFamily: fontFamily.bold },
   pressed: { opacity: 0.85 },
   disabled: { opacity: opacity.disabled },
   applied: {
@@ -196,16 +196,16 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: 8,
     paddingVertical: spacing.md,
     borderRadius: radius.md,
     backgroundColor: colors.mintSoft,
   },
-  appliedText: { ...typography.subtitle, color: colors.mintDeep },
+  appliedText: { ...typography.heading, color: colors.mintDeep },
   error: { ...typography.small, color: colors.danger, textAlign: 'center' },
   restore: { alignItems: 'center', paddingVertical: 2 },
   restoreText: { ...typography.small, color: colors.accent, textDecorationLine: 'underline' },
-  testNote: { ...typography.micro, color: colors.inkFaint, textAlign: 'center', fontWeight: '400' },
+  testNote: { ...typography.caption, color: colors.inkFaint, textAlign: 'center', fontFamily: fontFamily.regular },
   cancel: { alignItems: 'center', paddingVertical: spacing.sm },
   cancelText: { ...typography.small, color: colors.inkSoft },
 });

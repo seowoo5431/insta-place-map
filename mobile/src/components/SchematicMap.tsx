@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { PressableScale } from './PressableScale';
 import type { MapPinPlace } from './PlaceMap';
-import { folderColorValue, radius, spacing, typography } from '../theme';
+import { folderColorValue, radius, spacing, typography, fontFamily } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { MapPin, MAP_PIN_MAX_WIDTH, PIN_WITH_LABEL_HEIGHT } from './MapPin';
@@ -113,9 +113,9 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     position: 'absolute',
     bottom: spacing.sm,
     right: spacing.md,
-    ...typography.micro,
+    ...typography.caption,
     color: colors.inkFaint,
-    fontWeight: '400',
+    fontFamily: fontFamily.regular,
   },
   empty: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.card, borderRadius: radius.lg },
   emptyText: { ...typography.small, color: colors.inkSoft },

@@ -55,8 +55,8 @@ test('quotaErrorInfo: 다른 오류에는 반응하지 않는다', () => {
 });
 
 test('quotaLimitTitle: 벽처럼 느껴지지 않는 문장을 쓴다(12차)', () => {
-  assert.equal(quotaLimitTitle(quota()), '오늘은 여기까지!');
-  assert.equal(quotaLimitTitle(null), '오늘은 여기까지!');
+  assert.equal(quotaLimitTitle(quota()), '오늘은 여기까지');
+  assert.equal(quotaLimitTitle(null), '오늘은 여기까지');
 });
 
 test('quotaSummary: 사용량·보상 가능 횟수를 사실대로 보여 준다(12차 문장)', () => {

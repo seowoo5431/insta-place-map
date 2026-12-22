@@ -6,7 +6,7 @@ import { Ionicons } from '@expo/vector-icons';
 import type { Place, PlacePhoto } from '../api/types';
 import { AppImage } from './AppImage';
 import { PressableScale } from './PressableScale';
-import { folderColorValue, spacing, typography } from '../theme';
+import { folderColorValue, spacing, typography, fontFamily } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { formatPrice } from '../utils/shareInput';
@@ -87,7 +87,7 @@ export function PlaceCard({ place, onPress, baseUrl = '', api = null }: PlaceCar
         <View style={styles.nameRow}>
           <Text style={styles.name} numberOfLines={1}>{place.name}</Text>
           {place.is_sample ? <Text kind="tight" style={styles.sampleBadge}>샘플</Text> : null}
-          {visited ? <Ionicons name="checkmark-circle" size={14} color={colors.mint} accessibilityLabel="다녀온 곳" /> : null}
+          {visited ? <Ionicons name="checkmark-circle" size={16} color={colors.mint} accessibilityLabel="다녀온 곳" /> : null}
         </View>
         <Text style={styles.meta} numberOfLines={1}>{meta || '카테고리 없음'}</Text>
         <Text style={styles.address} numberOfLines={1}>{address}</Text>
@@ -102,13 +102,13 @@ export function PlaceCard({ place, onPress, baseUrl = '', api = null }: PlaceCar
       {distance ? (
         <View style={styles.trailing} accessibilityLabel={`거리 ${distance}`}>
           <View style={styles.distance}>
-            <Ionicons name="navigate" size={10} color={colors.accentIcon} />
+            <Ionicons name="navigate" size={16} color={colors.accent} />
             <Text kind="tight" style={styles.distanceText}>{distance}</Text>
           </View>
         </View>
       ) : place.rating > 0 ? (
         <View style={styles.trailing} accessibilityLabel={`별점 ${place.rating}`}>
-          <Ionicons name="star" size={12} color={colors.accentIcon} />
+          <Ionicons name="star" size={16} color={colors.accent} />
           <Text kind="tight" style={styles.ratingText}>{place.rating}</Text>
         </View>
       ) : null}
@@ -146,13 +146,13 @@ function PlaceCardThumb({ place, photo, baseUrl, api, styles }: {
         style={styles.thumb}
         tintSeed={photo?.id ?? place.id}
         accessibilityLabel={photo?.caption || `${place.name} 사진`}
-        fallback={<View style={styles.thumbFill}><Ionicons name={categoryIcon(place.category)} size={22} color={colors.inkFaint} /></View>}
+        fallback={<View style={styles.thumbFill}><Ionicons name={categoryIcon(place.category)} size={24} color={colors.inkFaint} /></View>}
       />
     );
   }
   return (
     <View style={[styles.thumb, styles.thumbMark]}>
-      <Ionicons name={categoryIcon(place.category)} size={22} color={colors.inkSoft} />
+      <Ionicons name={categoryIcon(place.category)} size={24} color={colors.inkSoft} />
     </View>
   );
 }
@@ -162,18 +162,19 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   card: {
     flexDirection: 'row',
     alignItems: 'center',
+    minHeight: 72,
     backgroundColor: colors.surface,
     paddingRight: spacing.sm,
-    paddingVertical: 10,
-    gap: 10,
+    paddingVertical: 4,
+    gap: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.line,
   },
   // 폴더 색 세로 막대: 카드 왼쪽 끝에서 위아래로 꽉 찬다(어느 폴더에 담았는지 한눈에).
-  folderBar: { width: 3, alignSelf: 'stretch' },
+  folderBar: { width: 4, alignSelf: 'stretch' },
   thumb: {
-    width: 62,
-    height: 62,
+    width: 64,
+    height: 64,
     borderRadius: 16,
     backgroundColor: colors.surfaceMuted,
     marginLeft: 2,
@@ -181,21 +182,21 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   thumbMark: { alignItems: 'center', justifyContent: 'center' },
   thumbFill: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   body: { flex: 1, minWidth: 0, gap: 1 },
-  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   name: { ...typography.heading, color: colors.ink, flexShrink: 1 },
   sampleBadge: {
-    ...typography.micro,
+    ...typography.caption,
     color: colors.inkSoft,
     backgroundColor: colors.surface,
-    paddingHorizontal: 5,
+    paddingHorizontal: 4,
     paddingVertical: 1,
     borderRadius: 6,
     overflow: 'hidden',
   },
   meta: { ...typography.small, color: colors.inkSoft },
-  address: { ...typography.small, fontSize: 12, lineHeight: 17, color: colors.inkFaint, fontWeight: '400' },
-  menuMatch: { ...typography.micro, color: colors.accent, fontWeight: '800' },
-  memo: { ...typography.small, fontSize: 12, lineHeight: 17, color: colors.inkSoft, fontWeight: '400' },
+  address: { ...typography.small, fontSize: 12, lineHeight: 17, color: colors.inkFaint, fontFamily: fontFamily.regular },
+  menuMatch: { ...typography.caption, color: colors.accent, fontFamily: fontFamily.bold },
+  memo: { ...typography.small, fontSize: 12, lineHeight: 17, color: colors.inkSoft, fontFamily: fontFamily.regular },
   trailing: { alignItems: 'center', justifyContent: 'center', gap: 2 },
   // 거리: 쏙핀처럼 오른쪽 끝에 회색 글자만(색 알약을 두지 않아 이름이 먼저 읽힌다).
   distance: {
@@ -204,6 +205,6 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     gap: 2,
     paddingHorizontal: 2,
   },
-  distanceText: { ...typography.micro, color: colors.inkFaint, fontWeight: '600' },
-  ratingText: { ...typography.micro, color: colors.inkSoft },
+  distanceText: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.medium, fontVariant: ['tabular-nums'] },
+  ratingText: { ...typography.caption, color: colors.inkSoft, fontVariant: ['tabular-nums'] },
 });

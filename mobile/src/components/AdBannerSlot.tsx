@@ -59,7 +59,7 @@ export function AdBannerSlot({ enabled, ready = false, adFree, onUpgrade }: AdBa
 
   return (
     <View style={styles.cleanBar}>
-      <Ionicons name="sparkles" size={14} color={colors.mint} />
+      <Ionicons name="shield-checkmark-outline" size={16} color={colors.mint} />
       <View style={styles.cleanTextWrap}>
         <Text style={styles.cleanTitle}>광고 없는 클린 모드</Text>
         <Text style={styles.cleanBody}>지금은 광고를 보여 주지 않아요</Text>
@@ -80,7 +80,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   adSlot: {
     width: '100%',
     marginBottom: spacing.sm,
-    paddingTop: 6,
+    paddingTop: 8,
     paddingBottom: 4,
   },
   adMetaRow: {
@@ -93,23 +93,23 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   adPlaceholder: {
     width: '100%',
-    minHeight: 50,
+    minHeight: 48,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.surfaceMuted,
   },
   adBadge: {
-    ...typography.micro,
+    ...typography.caption,
     color: colors.inkSoft,
     backgroundColor: colors.surfaceMuted,
-    paddingHorizontal: 6,
+    paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: radius.sm,
     overflow: 'hidden',
   },
   adText: { ...typography.small, color: colors.inkFaint },
-  adUpgrade: { paddingVertical: 4, paddingHorizontal: 6 },
-  adUpgradeText: { ...typography.micro, color: colors.accent },
+  adUpgrade: { paddingVertical: 4, paddingHorizontal: 8 },
+  adUpgradeText: { ...typography.caption, color: colors.accent },
   cleanBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -122,16 +122,16 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.mintSoft,
   },
   cleanTextWrap: { flex: 1, gap: 1 },
-  cleanTitle: { ...typography.micro, color: colors.mint },
-  cleanBody: { ...typography.small, color: colors.inkSoft, fontSize: 11.5 },
+  cleanTitle: { ...typography.caption, color: colors.mint },
+  cleanBody: { ...typography.small, color: colors.inkSoft, fontSize: 12 },
   cleanButton: {
     // 큰 글씨에서도 줄어들 수 있게 한다(행 밖으로 밀리지 않게).
     flexShrink: 1,
     maxWidth: '52%',
     paddingHorizontal: spacing.sm,
-    paddingVertical: 6,
+    paddingVertical: 8,
     borderRadius: radius.pill,
     backgroundColor: colors.surface,
   },
-  cleanButtonText: { ...typography.micro, color: colors.mint },
+  cleanButtonText: { ...typography.caption, color: colors.mint },
 });

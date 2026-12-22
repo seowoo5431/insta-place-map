@@ -4,7 +4,7 @@ import { AppText as Text } from './AppText';
 import { Ionicons } from '@expo/vector-icons';
 
 import { PressableScale } from './PressableScale';
-import { opacity, radius, spacing, typography } from '../theme';
+import { opacity, radius, spacing, typography, fontFamily } from '../theme';
 import type { ThemeColors } from '../theme/dark';
 import { useThemeColors } from '../hooks/useTheme';
 
@@ -62,7 +62,7 @@ export function Button({
         {loading ? (
           <ActivityIndicator size="small" color={palette.fg} />
         ) : icon ? (
-          <Ionicons name={icon} size={size === 'sm' ? 15 : 17} color={palette.fg} />
+          <Ionicons name={icon} size={size === 'sm' ? 16 : 20} color={palette.fg} />
         ) : null}
         <Text kind="tight" style={[styles.label, { color: palette.fg }, size === 'sm' ? styles.labelSmall : null, labelStyle]}>{label}</Text>
       </View>
@@ -86,11 +86,11 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  medium: { paddingVertical: 14, paddingHorizontal: spacing.xl },
-  small: { paddingVertical: 9, paddingHorizontal: spacing.lg },
+  medium: { minHeight: 48, paddingVertical: 12, paddingHorizontal: spacing.xl },
+  small: { minHeight: 44, paddingVertical: 8, paddingHorizontal: spacing.lg },
   fullWidth: { alignSelf: 'stretch' },
-  content: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  label: { ...typography.subtitle, fontWeight: '700' },
-  labelSmall: { fontSize: 13, fontWeight: '700' },
+  content: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  label: { ...typography.heading, fontFamily: fontFamily.bold },
+  labelSmall: { fontSize: 13, fontFamily: fontFamily.bold },
   inactive: { opacity: opacity.disabled },
 });

@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useSheetAnimation } from '../hooks/useSheetAnimation';
 import { SORT_OPTIONS, SORT_LABELS, type PlaceSort } from '../utils/nearSort';
-import { radius, shadow, spacing, typography } from '../theme';
+import { radius, shadow, spacing, typography, fontFamily } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { PressableScale } from './PressableScale';
@@ -39,7 +39,7 @@ export function SortSheet({ visible, sort, locating = false, locationNote, onSel
       <Animated.View style={[styles.backdrop, backdropStyle]}>
         <Pressable style={StyleSheet.absoluteFill} accessibilityLabel="닫기" onPress={onClose} />
       </Animated.View>
-      <Animated.View style={[styles.sheet, shadow.floating, { paddingBottom: bottom + spacing.lg }, sheetStyle]}>
+      <Animated.View style={[styles.sheet, shadow.md, { paddingBottom: bottom + spacing.lg }, sheetStyle]}>
         <View style={styles.handle} {...panHandlers} />
         <Text accessibilityRole="header" style={styles.title}>정렬</Text>
         {SORT_OPTIONS.map((option) => {
@@ -53,10 +53,10 @@ export function SortSheet({ visible, sort, locating = false, locationNote, onSel
               onPress={() => onSelect(option.key)}
               style={[styles.row, on ? styles.rowOn : null]}
             >
-              <Ionicons name={option.icon} size={19} color={on ? colors.accentIcon : colors.inkSoft} />
+              <Ionicons name={option.icon} size={20} color={on ? colors.accent : colors.inkSoft} />
               <Text style={[styles.rowText, on ? styles.rowTextOn : null]}>{SORT_LABELS[option.key]}</Text>
               {locating && option.key === 'near' ? <ActivityIndicator size="small" color={colors.accent} /> : null}
-              {on ? <Ionicons name="checkmark" size={19} color={colors.accentIcon} /> : null}
+              {on ? <Ionicons name="checkmark" size={20} color={colors.accent} /> : null}
             </PressableScale>
           );
         })}
@@ -83,6 +83,6 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   rowOn: { backgroundColor: colors.peanutSoft },
   rowText: { ...typography.body, color: colors.ink, flex: 1 },
-  rowTextOn: { color: colors.accentDark, fontWeight: '700' },
-  note: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', paddingTop: spacing.xs },
+  rowTextOn: { color: colors.accentDark, fontFamily: fontFamily.bold },
+  note: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.regular, paddingTop: spacing.xs },
 });

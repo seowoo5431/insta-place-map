@@ -59,7 +59,7 @@ export function isAiQuotaError(error: unknown): boolean {
  * 숫자는 아래 요약 줄(`quotaSummary`)이 사실대로 알려 준다.
  */
 export function quotaLimitTitle(_quota: AiQuota | null): string {
-  return '오늘은 여기까지!';
+  return '오늘은 여기까지';
 }
 
 /** 남은 횟수·보상 가능 횟수 안내(숫자는 여기서만 사실대로 말한다). */

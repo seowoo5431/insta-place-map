@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { StyleSheet, TextInput, View, type KeyboardTypeOptions } from 'react-native';
 import { AppText as Text } from './AppText';
 
-import { radius, spacing, typography } from '../theme';
+import { radius, spacing, typography, fontFamily } from '../theme';
 import { useTheme, useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { EvidenceBadge } from './EvidenceBadge';
@@ -84,14 +84,14 @@ export function Field({
 }
 
 const makeStyles = (colors: ThemeColors) => StyleSheet.create({
-  wrapper: { gap: 6 },
-  labelRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  label: { ...typography.small, color: colors.inkSoft, fontWeight: '600', flexShrink: 1 },
+  wrapper: { gap: 8 },
+  labelRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  label: { ...typography.small, color: colors.inkSoft, fontFamily: fontFamily.medium, flexShrink: 1 },
   reviewBadge: {
-    ...typography.micro,
-    color: colors.warn,
-    backgroundColor: colors.warnSoft,
-    paddingHorizontal: 6,
+    ...typography.caption,
+    color: colors.accent,
+    backgroundColor: colors.accentSoft,
+    paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: radius.sm,
     overflow: 'hidden',
@@ -109,7 +109,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     borderColor: colors.lineStrong,
     borderRadius: radius.md,
     paddingHorizontal: spacing.lg,
-    paddingVertical: 14,
+    paddingVertical: 16,
     fontSize: 15,
     color: colors.ink,
   },
@@ -117,6 +117,6 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   inputReview: { backgroundColor: colors.peanutSoft },
   inputError: { borderWidth: 1, borderColor: colors.danger },
   inputDisabled: { backgroundColor: colors.surfaceMuted, color: colors.inkSoft },
-  error: { ...typography.micro, color: colors.danger },
-  hint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
+  error: { ...typography.caption, color: colors.danger },
+  hint: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.regular },
 });

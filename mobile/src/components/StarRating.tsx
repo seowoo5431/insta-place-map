@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 
 import { PressableScale } from './PressableScale';
 import { AppText } from './AppText';
-import { spacing, spring, typography } from '../theme';
+import { spacing, spring, typography, fontFamily } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import { useMotionSettings } from '../hooks/useMotionSettings';
 
@@ -37,7 +37,7 @@ export function StarRating({ value, onChange, disabled = false, size = 26, showH
           disabled={disabled}
           label={`별점 ${star}`}
           onPress={() => onChange(value === star ? 0 : star)}
-          filledColor={colors.accentIcon}
+          filledColor={colors.accent}
           emptyColor={colors.inkFaint}
         />
       ))}
@@ -100,6 +100,6 @@ function Star({
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  hint: { ...typography.micro, marginLeft: spacing.xs, fontWeight: '400' },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  hint: { ...typography.caption, marginLeft: spacing.xs, fontFamily: fontFamily.regular },
 });

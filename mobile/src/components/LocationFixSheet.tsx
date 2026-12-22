@@ -24,7 +24,7 @@ import { Field } from './Field';
 import { PressableScale } from './PressableScale';
 import { useSheetAnimation } from '../hooks/useSheetAnimation';
 import { confirmAction } from '../utils/confirmAction';
-import { radius, spacing, typography } from '../theme';
+import { radius, spacing, typography, fontFamily } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { hasUsableCoordinates, MAP_SETUP_NOTICE } from '../utils/mapAvailability';
@@ -249,7 +249,7 @@ export function LocationFixSheet({ visible, covered = false, api, place, onClose
               <TextInput
                 value={query}
                 onChangeText={setQuery}
-                placeholder="가게명 또는 주소 (예: 어니언 성수)"
+                placeholder="가게명 또는 주소"
                 placeholderTextColor={colors.inkFaint}
                 style={styles.searchInput}
                 returnKeyType="search"
@@ -265,7 +265,7 @@ export function LocationFixSheet({ visible, covered = false, api, place, onClose
                 {searching ? (
                   <ActivityIndicator size="small" color={colors.onPrimary} />
                 ) : (
-                  <Ionicons name="search" size={18} color={colors.onPrimary} />
+                  <Ionicons name="search" size={20} color={colors.onPrimary} />
                 )}
               </PressableScale>
             </View>
@@ -314,7 +314,7 @@ export function LocationFixSheet({ visible, covered = false, api, place, onClose
                   {pending ? <naver.NaverMapMarkerOverlay latitude={pending.lat} longitude={pending.lng} /> : null}
                 </naver.NaverMapView>
                 <View style={styles.mapHint}>
-                  <Ionicons name="hand-left-outline" size={13} color={colors.inkSoft} />
+                  <Ionicons name="hand-left-outline" size={16} color={colors.inkSoft} />
                   <Text style={styles.mapHintText}>
                     {pending ? '지도를 눌러 핀을 맞춰요' : '지도를 눌러 위치를 찍어요'}
                   </Text>
@@ -401,7 +401,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  hint: { ...typography.micro, color: colors.inkSoft, fontWeight: '400' },
+  hint: { ...typography.caption, color: colors.inkSoft, fontFamily: fontFamily.regular },
   resultList: { borderRadius: radius.md, backgroundColor: colors.card, overflow: 'hidden' },
   resultRow: {
     flexDirection: 'row',
@@ -412,14 +412,14 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     minHeight: 48,
   },
   resultText: { flex: 1, minWidth: 0 },
-  resultName: { ...typography.small, color: colors.ink, fontWeight: '700' },
-  resultAddress: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
-  resultSource: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
+  resultName: { ...typography.small, color: colors.ink, fontFamily: fontFamily.bold },
+  resultAddress: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.regular },
+  resultSource: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.regular },
   mapWrap: { borderRadius: radius.md, overflow: 'hidden', backgroundColor: colors.card },
   map: { height: 220 },
-  mapHint: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: spacing.sm, paddingTop: 6 },
-  mapHintText: { ...typography.micro, color: colors.inkSoft, fontWeight: '400' },
-  coord: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', padding: spacing.sm },
+  mapHint: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: spacing.sm, paddingTop: 8 },
+  mapHintText: { ...typography.caption, color: colors.inkSoft, fontFamily: fontFamily.regular },
+  coord: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.regular, padding: spacing.sm },
   emptyMap: {
     alignItems: 'center',
     justifyContent: 'center',
@@ -431,7 +431,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     borderStyle: 'dashed',
     borderColor: colors.line,
   },
-  emptyMapText: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
+  emptyMapText: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.regular },
   error: { ...typography.small, color: colors.danger },
-  note: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', textAlign: 'center' },
+  note: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.regular, textAlign: 'center' },
 });

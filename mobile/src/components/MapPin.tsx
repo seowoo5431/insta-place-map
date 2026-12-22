@@ -3,7 +3,7 @@ import { Ionicons } from '@expo/vector-icons';
 
 import type { PlaceStatus } from '../api/types';
 import { AppImage } from './AppImage';
-import { colors, radius, typography } from '../theme';
+import { colors, radius, typography, fontFamily } from '../theme';
 import {
   PIN_LABEL_GAP,
   pinDiameter,
@@ -30,16 +30,16 @@ import {
  * 도식 지도는 `PIN_WITH_LABEL_HEIGHT` 만큼 위로 당긴다. 두 지도가 같은 숫자를 쓴다.
  */
 export const PIN_SELECTED = colors.ink;
-export const PIN_VISITED = '#10B981';
+export const PIN_VISITED = colors.ink;
 
 /** 카테고리별 핀 색(핀맵 팔레트). 모르는 카테고리는 슬레이트. */
 export const PIN_CATEGORY_COLORS: Record<string, string> = {
-  맛집: '#F26444',
-  카페: '#8B5E3C',
-  술집: '#7C3AED',
-  쇼핑: '#10B981',
-  숙소: '#3B82F6',
-  기타: '#64748B',
+  맛집: '#C75B39',
+  카페: '#7A5B3E',
+  술집: '#6B5478',
+  쇼핑: '#5C7A3F',
+  숙소: '#3F6E8C',
+  기타: '#6E6559',
 };
 
 /** 카테고리 핀 안에 넣는 작은 아이콘. */
@@ -53,7 +53,7 @@ export const PIN_CATEGORY_ICONS: Record<string, keyof typeof Ionicons.glyphMap> 
 };
 
 export function pinColorFor(category: string | null | undefined): string {
-  return (category ? PIN_CATEGORY_COLORS[category] : undefined) ?? '#64748B';
+  return (category ? PIN_CATEGORY_COLORS[category] : undefined) ?? '#6E6559';
 }
 
 export function pinIconFor(category: string | null | undefined): keyof typeof Ionicons.glyphMap {
@@ -172,7 +172,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     backgroundColor: colors.white,
     marginBottom: PIN_LABEL_GAP,
-    shadowColor: '#0F172A',
+    shadowColor: '#1F1B16',
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.08,
     shadowRadius: 6,
@@ -180,11 +180,11 @@ const styles = StyleSheet.create({
   },
   capsuleActive: { backgroundColor: colors.ink },
   capsuleText: {
-    ...typography.micro,
-    fontSize: 11,
+    ...typography.caption,
+    fontSize: 12,
     lineHeight: 14,
     color: colors.ink,
-    fontWeight: '700',
+    fontFamily: fontFamily.bold,
   },
   capsuleTextActive: { color: colors.white },
   // 그림자는 머리를 감싸는 판에 얹는다(사진 핀은 머리가 overflow:hidden 이라 자기 그림자를 자른다).
@@ -192,7 +192,7 @@ const styles = StyleSheet.create({
     position: 'relative',
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#0F172A',
+    shadowColor: '#1F1B16',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.18,
     shadowRadius: 4,

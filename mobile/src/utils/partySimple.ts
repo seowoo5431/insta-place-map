@@ -130,7 +130,7 @@ export function partyInviteText(
   // 서버 문구를 먼저 쓰되, ref가 붙은 주소가 있으면 그 주소로 바꾼다(D, 2026-12-18).
   if (served) return base && withRef && base !== withRef ? served.split(base).join(withRef) : served;
   const link = withRef || partyInviteLink(party);
-  return `${party.title} 같이 고르자! 🥜\n${link}\n초대 코드 ${party.invite_code}`;
+  return `${party.title} 같이 고르자\n${link}\n초대 코드 ${party.invite_code}`;
 }
 
 /** 초대 링크(카톡 미리보기가 뜨는 웹 주소 우선, 없으면 앱 딥링크). */

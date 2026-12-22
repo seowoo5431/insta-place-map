@@ -56,9 +56,10 @@ test('#43 야간 글자 대비가 WCAG AA를 넘는다', () => {
     ['주 행동 버튼 글자', darkColors.onPrimary, darkColors.primary],
     ['채움 버튼 글자', darkColors.onPeanut, darkColors.peanut],
     ['성공 글자', darkColors.mintDeep, darkColors.mintSoft],
-    ['주의 글자', darkColors.warn, darkColors.warnSoft],
     ['오류 글자', darkColors.danger, darkColors.dangerSoft],
-    ['코랄 글자', darkColors.coralDark, darkColors.coralSoft],
+    ['작은 안내(웜 면)', darkColors.inkFaint, darkColors.surfaceWarm],
+    ['강조(웜 면)', darkColors.accent, darkColors.surfaceWarm],
+    ['강조(진한 강조)', darkColors.accentDark, darkColors.accentSoft],
   ];
   for (const [label, foreground, background] of pairs) {
     const ratio = contrast(foreground, background);

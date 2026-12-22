@@ -18,7 +18,7 @@ import {
 import { useAndroidBack } from '../hooks/useAndroidBack';
 import { useThemeColors } from '../hooks/useTheme';
 import { hapticLight } from '../services/haptics';
-import { radius, shadow, spacing, typography } from '../theme';
+import { radius, shadow, spacing, typography, fontFamily } from '../theme';
 import type { ThemeColors } from '../theme/dark';
 import { AppText as Text } from './AppText';
 import { PlaceMap, type RouteMapStop } from './PlaceMap';
@@ -201,7 +201,7 @@ export function RouteTravelConsole({
           intensity="chip"
           style={styles.exitButton}
         >
-          <Ionicons name="chevron-down" size={18} color={colors.ink} />
+          <Ionicons name="chevron-down" size={20} color={colors.ink} />
           <Text style={styles.exitText}>이동 종료</Text>
         </PressableScale>
         <View style={styles.topTitleBox}>
@@ -217,7 +217,7 @@ export function RouteTravelConsole({
         {finished ? (
           <View style={styles.doneBox}>
             <View style={styles.doneIcon}>
-              <Ionicons name="checkmark-circle" size={46} color={colors.accentIcon} />
+              <Ionicons name="checkmark-circle" size={24} color={colors.accent} />
             </View>
             <Text style={styles.doneTitle}>모두 도착했어요</Text>
           </View>
@@ -232,7 +232,7 @@ export function RouteTravelConsole({
               </View>
               <View style={styles.endpointRow}>
                 <Text style={styles.endpointName} numberOfLines={1}>{from?.name ?? ''}</Text>
-                <Ionicons name="arrow-forward" size={15} color={colors.inkFaint} />
+                <Ionicons name="arrow-forward" size={16} color={colors.inkFaint} />
                 <Text style={styles.endpointName} numberOfLines={1}>{to?.name ?? ''}</Text>
               </View>
               {leg ? (
@@ -273,7 +273,7 @@ export function RouteTravelConsole({
                       <View style={[styles.stepIcon, highlighted ? styles.stepIconTransit : null]}>
                         <Ionicons
                           name={stepIcon(step)}
-                          size={18}
+                          size={20}
                           color={highlighted ? colors.accentDark : colors.inkSoft}
                         />
                       </View>
@@ -307,7 +307,7 @@ export function RouteTravelConsole({
               containerStyle={styles.primarySlot}
               style={[styles.actionButton, styles.primaryButton]}
             >
-              <Ionicons name="checkmark-done" size={18} color={colors.onPrimary} />
+              <Ionicons name="checkmark-done" size={20} color={colors.onPrimary} />
               <Text style={styles.primaryText}>이동 종료</Text>
             </PressableScale>
           ) : (
@@ -322,7 +322,7 @@ export function RouteTravelConsole({
                   containerStyle={styles.secondarySlot}
                   style={[styles.actionButton, styles.secondaryButton, safeIndex === 0 ? styles.off : null]}
                 >
-                  <Ionicons name="chevron-back" size={18} color={colors.ink} />
+                  <Ionicons name="chevron-back" size={20} color={colors.ink} />
                   <Text style={styles.secondaryText}>이전</Text>
                 </PressableScale>
                 <PressableScale
@@ -335,7 +335,7 @@ export function RouteTravelConsole({
                   containerStyle={styles.secondarySlot}
                   style={[styles.actionButton, styles.secondaryButton]}
                 >
-                  <Ionicons name="map-outline" size={18} color={colors.ink} />
+                  <Ionicons name="map-outline" size={20} color={colors.ink} />
                   <Text style={styles.secondaryText}>지도 앱 열기</Text>
                 </PressableScale>
               </View>
@@ -353,7 +353,7 @@ export function RouteTravelConsole({
                   containerStyle={styles.secondarySlot}
                   style={[styles.actionButton, styles.arriveButton]}
                 >
-                  <Ionicons name="flag-outline" size={17} color={colors.accentDark} />
+                  <Ionicons name="flag-outline" size={16} color={colors.accentDark} />
                   <Text style={styles.arriveText}>도착</Text>
                 </PressableScale>
                 <PressableScale
@@ -364,7 +364,7 @@ export function RouteTravelConsole({
                   style={[styles.actionButton, styles.primaryButton]}
                 >
                   <Text style={styles.primaryText}>{primaryLabel}</Text>
-                  <Ionicons name={isLast ? 'checkmark-done' : 'arrow-forward'} size={18} color={colors.onPrimary} />
+                  <Ionicons name={isLast ? 'checkmark-done' : 'arrow-forward'} size={20} color={colors.onPrimary} />
                 </PressableScale>
               </View>
             </>
@@ -412,40 +412,40 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    minHeight: 38,
-    paddingHorizontal: 11,
+    minHeight: 40,
+    paddingHorizontal: 12,
     borderRadius: radius.pill,
     backgroundColor: colors.surface,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.line,
-    ...shadow.bar,
+    ...shadow.md,
   },
-  exitText: { ...typography.small, fontSize: 13, fontWeight: '700', color: colors.ink, lineHeight: 17 },
+  exitText: { ...typography.small, fontSize: 13, fontFamily: fontFamily.bold, color: colors.ink, lineHeight: 17 },
   topTitleBox: {
     flex: 1,
     alignItems: 'center',
     minWidth: 0,
-    paddingVertical: 5,
+    paddingVertical: 4,
     paddingHorizontal: 12,
     borderRadius: radius.pill,
     backgroundColor: colors.surface,
-    ...shadow.bar,
+    ...shadow.md,
   },
-  topTitle: { ...typography.subtitle, fontWeight: '700', color: colors.ink, lineHeight: 19 },
-  topSub: { ...typography.micro, fontWeight: '600', color: colors.inkFaint, fontSize: 11.5, lineHeight: 14 },
+  topTitle: { ...typography.heading, fontFamily: fontFamily.bold, color: colors.ink, lineHeight: 19 },
+  topSub: { ...typography.caption, fontFamily: fontFamily.medium, color: colors.inkFaint, fontSize: 12, lineHeight: 18 },
   progressPill: {
+    fontVariant: ['tabular-nums'],
     height: 32,
-    fontSize: 12.5,
-    fontWeight: '700',
-    lineHeight: 17,
-    letterSpacing: -0.2,
+    fontSize: 12,
+    fontFamily: fontFamily.bold,
+    lineHeight: 18,
     color: colors.ink,
     backgroundColor: colors.surface,
     borderRadius: radius.pill,
-    paddingHorizontal: 11,
-    paddingVertical: 7,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
     overflow: 'hidden',
-    ...shadow.bar,
+    ...shadow.md,
   },
   /** 아래쪽 콘솔 카드 — 지도 위로 살짝 겹쳐 올라오는 둥근 흰 면. */
   console: {
@@ -456,7 +456,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     borderTopRightRadius: radius.xl,
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.lg,
-    ...shadow.floating,
+    ...shadow.md,
   },
   legCard: {
     backgroundColor: colors.surfaceWarm,
@@ -466,53 +466,52 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     gap: 8,
   },
   legCardHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  legNumbers: { ...typography.micro, fontSize: 12.5, fontWeight: '700', color: colors.accentDark, lineHeight: 17 },
+  legNumbers: { ...typography.caption, fontSize: 12, fontFamily: fontFamily.bold, color: colors.accentDark, lineHeight: 18 },
   barTrack: {
     flex: 1,
-    height: 5,
+    height: 4,
     borderRadius: 3,
     overflow: 'hidden',
     backgroundColor: colors.surfaceMuted,
   },
-  barFill: { height: 5, borderRadius: 3, backgroundColor: colors.accentIcon },
-  endpointRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  barFill: { height: 4, borderRadius: 3, backgroundColor: colors.accent },
+  endpointRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   endpointName: {
-    ...typography.subtitle,
+    ...typography.heading,
     flex: 1,
     minWidth: 0,
     fontSize: 17,
-    fontWeight: '700',
-    letterSpacing: -0.3,
+    fontFamily: fontFamily.bold,
     color: colors.ink,
-    lineHeight: 23,
+    lineHeight: 24,
   },
-  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
-  legMeta: { ...typography.small, fontSize: 13, fontWeight: '600', color: colors.inkSoft, lineHeight: 18 },
+  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
+  legMeta: { ...typography.small, fontSize: 13, fontFamily: fontFamily.medium, color: colors.inkSoft, lineHeight: 18, fontVariant: ['tabular-nums'] },
   liveChip: {
-    ...typography.micro,
-    fontSize: 10.5,
-    fontWeight: '700',
+    ...typography.caption,
+    fontSize: 12,
+    fontFamily: fontFamily.bold,
     color: colors.accentDark,
     backgroundColor: colors.accentSoft,
     borderRadius: 6,
-    paddingHorizontal: 6,
+    paddingHorizontal: 8,
     paddingVertical: 2,
     overflow: 'hidden',
     lineHeight: 13,
   },
   estimateChip: {
-    ...typography.micro,
-    fontSize: 10.5,
-    fontWeight: '700',
+    ...typography.caption,
+    fontSize: 12,
+    fontFamily: fontFamily.bold,
     color: colors.inkFaint,
     backgroundColor: colors.surfaceMuted,
     borderRadius: 6,
-    paddingHorizontal: 6,
+    paddingHorizontal: 8,
     paddingVertical: 2,
     overflow: 'hidden',
     lineHeight: 13,
   },
-  legSummary: { ...typography.small, fontSize: 13, fontWeight: '600', color: colors.accentDark, lineHeight: 18 },
+  legSummary: { ...typography.small, fontSize: 13, fontFamily: fontFamily.medium, color: colors.accentDark, lineHeight: 18, fontVariant: ['tabular-nums'] },
   sectionHead: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -520,11 +519,11 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     paddingTop: spacing.lg,
     paddingBottom: spacing.xs,
   },
-  sectionTitle: { ...typography.subtitle, fontSize: 16, fontWeight: '700', color: colors.ink, lineHeight: 21 },
-  sectionCount: { ...typography.micro, fontSize: 12, fontWeight: '600', color: colors.inkFaint, lineHeight: 16 },
+  sectionTitle: { ...typography.heading, fontSize: 15, fontFamily: fontFamily.bold, color: colors.ink, lineHeight: 23 },
+  sectionCount: { ...typography.caption, fontSize: 12, fontFamily: fontFamily.medium, color: colors.inkFaint, lineHeight: 16 },
   stepsScroll: { flex: 1 },
   stepsContent: { gap: 2, paddingBottom: spacing.md },
-  stepRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 11, paddingVertical: 9 },
+  stepRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingVertical: 8 },
   stepIcon: {
     width: 36,
     height: 36,
@@ -535,18 +534,18 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   stepIconTransit: { backgroundColor: colors.accentSoft },
   stepTexts: { flex: 1, minWidth: 0, gap: 2, paddingTop: 1 },
-  stepGuidance: { ...typography.body, fontSize: 15, fontWeight: '600', letterSpacing: -0.2, color: colors.ink, lineHeight: 21 },
-  stepMeta: { ...typography.micro, fontSize: 12.5, fontWeight: '500', color: colors.inkFaint, lineHeight: 17 },
+  stepGuidance: { ...typography.body, fontSize: 15, fontFamily: fontFamily.medium, letterSpacing: 0, color: colors.ink, lineHeight: 21 },
+  stepMeta: { ...typography.caption, fontSize: 12, fontFamily: fontFamily.medium, color: colors.inkFaint, lineHeight: 18 },
   fallbackBox: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    gap: 10,
+    gap: 8,
     padding: spacing.md,
     borderRadius: radius.md,
     backgroundColor: colors.card,
   },
   fallbackTexts: { flex: 1, minWidth: 0, gap: 4 },
-  fallbackTitle: { ...typography.body, fontSize: 14.5, fontWeight: '700', color: colors.ink, lineHeight: 20 },
+  fallbackTitle: { ...typography.body, fontSize: 15, fontFamily: fontFamily.bold, color: colors.ink, lineHeight: 23 },
   fallbackBody: { ...typography.small, fontSize: 13, color: colors.inkSoft, lineHeight: 19 },
   doneBox: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.sm, paddingHorizontal: spacing.lg },
   doneIcon: {
@@ -557,8 +556,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: colors.accentSoft,
   },
-  doneTitle: { ...typography.title, fontWeight: '700', color: colors.ink, lineHeight: 28 },
-  doneBody: { ...typography.body, fontSize: 14.5, color: colors.inkSoft, textAlign: 'center', lineHeight: 21 },
+  doneTitle: { ...typography.title, fontFamily: fontFamily.bold, color: colors.ink, lineHeight: 28 },
+  doneBody: { ...typography.body, fontSize: 15, color: colors.inkSoft, textAlign: 'center', lineHeight: 23 },
   footer: {
     paddingTop: spacing.sm,
     gap: spacing.sm,
@@ -572,7 +571,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: 8,
     minHeight: 52,
     borderRadius: radius.pill,
     paddingHorizontal: spacing.sm,
@@ -580,10 +579,10 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   secondaryButton: {
     backgroundColor: colors.surfaceWarm,
   },
-  secondaryText: { ...typography.body, fontSize: 15, fontWeight: '700', letterSpacing: -0.2, color: colors.ink },
+  secondaryText: { ...typography.body, fontSize: 15, fontFamily: fontFamily.bold, letterSpacing: 0, color: colors.ink },
   arriveButton: { backgroundColor: colors.accentSoft },
-  arriveText: { ...typography.body, fontSize: 15.5, fontWeight: '700', letterSpacing: -0.2, color: colors.accentDark },
+  arriveText: { ...typography.body, fontSize: 15, fontFamily: fontFamily.bold, letterSpacing: 0, color: colors.accentDark },
   primaryButton: { backgroundColor: colors.primary },
-  primaryText: { ...typography.body, fontSize: 15.5, fontWeight: '700', letterSpacing: -0.2, color: colors.onPrimary },
+  primaryText: { ...typography.body, fontSize: 15, fontFamily: fontFamily.bold, letterSpacing: 0, color: colors.onPrimary },
   off: { opacity: 0.42 },
 });

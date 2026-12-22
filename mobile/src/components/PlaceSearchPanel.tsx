@@ -9,7 +9,7 @@ import { FadeView } from './FadeView';
 import { OperationStatus } from './OperationStatus';
 import { PressableScale } from './PressableScale';
 import { haptic } from '../services/haptics';
-import { radius, shadow, spacing, touchSize, typography } from '../theme';
+import { radius, shadow, spacing, touchSize, typography, fontFamily } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import {
@@ -133,7 +133,7 @@ export function PlaceSearchPanel({ api, onCommitted, onClose, disabled = false, 
       <View style={styles.savedCard} accessibilityLiveRegion="polite">
         <View style={styles.savedTop}>
           <View style={styles.savedMark}>
-            <Ionicons name={duplicate ? 'bookmark' : 'checkmark'} size={18} color={colors.onPrimary} />
+            <Ionicons name={duplicate ? 'bookmark' : 'checkmark'} size={20} color={colors.onPrimary} />
           </View>
           <View style={styles.savedText}>
             <Text style={styles.savedName}>{duplicate ? '이미 내 지도에 있는 곳이에요' : '장소를 저장했어요'}</Text>
@@ -154,7 +154,7 @@ export function PlaceSearchPanel({ api, onCommitted, onClose, disabled = false, 
     <View style={styles.root}>
       <View style={styles.searchRow}>
         <View style={[styles.inputWrap, phase === 'searching' ? styles.inputWrapBusy : null]}>
-          <Ionicons name="search" size={17} color={colors.inkFaint} />
+          <Ionicons name="search" size={16} color={colors.inkFaint} />
           <TextInput
             value={query}
             onChangeText={(value) => {
@@ -186,7 +186,7 @@ export function PlaceSearchPanel({ api, onCommitted, onClose, disabled = false, 
               }}
               style={styles.clear}
             >
-              <Ionicons name="close-circle" size={17} color={colors.inkFaint} />
+              <Ionicons name="close-circle" size={16} color={colors.inkFaint} />
             </PressableScale>
           ) : null}
         </View>
@@ -243,7 +243,7 @@ export function PlaceSearchPanel({ api, onCommitted, onClose, disabled = false, 
               >
                 <Text style={styles.rowNumber}>{searchResultNumber(index)}</Text>
                 <View style={styles.rowMark}>
-                  <Ionicons name={categoryIcon(category)} size={17} color={colors.inkSoft} />
+                  <Ionicons name={categoryIcon(category)} size={16} color={colors.inkSoft} />
                 </View>
                 <View style={styles.rowBody}>
                   <Text style={styles.rowName} numberOfLines={1}>
@@ -260,7 +260,7 @@ export function PlaceSearchPanel({ api, onCommitted, onClose, disabled = false, 
                 {busy ? (
                   <ActivityIndicator size="small" color={colors.accent} />
                 ) : (
-                  <Ionicons name="add-circle" size={22} color={colors.accentIcon} />
+                  <Ionicons name="add-circle" size={24} color={colors.accent} />
                 )}
               </PressableScale>
             );
@@ -288,7 +288,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
     minHeight: 48,
     paddingHorizontal: spacing.md,
     borderRadius: radius.md,
@@ -306,7 +306,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.primary,
   },
   searchButtonBusy: { opacity: 0.7 },
-  searchButtonText: { ...typography.micro, color: colors.onPrimary, fontWeight: '700' },
+  searchButtonText: { ...typography.caption, color: colors.onPrimary, fontFamily: fontFamily.bold },
   list: { maxHeight: 320 },
   // 마지막 줄이 홈 인디케이터에 붙지 않게 아래를 조금 더 비운다.
   listContent: { gap: spacing.xs, paddingBottom: spacing.md },
@@ -315,7 +315,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     alignItems: 'center',
     gap: spacing.md,
     minHeight: touchSize + 12,
-    paddingVertical: 10,
+    paddingVertical: 8,
     paddingHorizontal: spacing.md,
     borderRadius: radius.md,
     backgroundColor: colors.surfaceMuted,
@@ -330,12 +330,12 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.surface,
   },
   rowBody: { flex: 1, minWidth: 0, gap: 2 },
-  rowNumber: { ...typography.micro, color: colors.inkFaint, minWidth: 14, textAlign: 'center' },
-  rowDistance: { ...typography.micro, color: colors.inkFaint, fontWeight: '500' },
-  rowName: { ...typography.subtitle, color: colors.ink },
-  rowMeta: { ...typography.micro, color: colors.inkSoft, fontWeight: '500' },
-  rowAddress: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
-  hint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', textAlign: 'center', marginTop: spacing.xs },
+  rowNumber: { ...typography.caption, color: colors.inkFaint, minWidth: 16, textAlign: 'center' },
+  rowDistance: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.medium },
+  rowName: { ...typography.heading, color: colors.ink },
+  rowMeta: { ...typography.caption, color: colors.inkSoft, fontFamily: fontFamily.medium },
+  rowAddress: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.regular },
+  hint: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.regular, textAlign: 'center', marginTop: spacing.xs },
   stateBox: {
     minHeight: 120,
     alignItems: 'center',
@@ -345,17 +345,17 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   stateText: { ...typography.small, color: colors.inkSoft, textAlign: 'center' },
   notice: { padding: spacing.sm, borderRadius: radius.sm, backgroundColor: colors.surfaceMuted },
-  noticeText: { ...typography.micro, color: colors.warn, fontWeight: '600' },
+  noticeText: { ...typography.caption, color: colors.accent, fontFamily: fontFamily.medium },
   savedCard: {
     gap: spacing.md,
     padding: spacing.lg,
     borderRadius: radius.lg,
     backgroundColor: colors.surfaceMuted,
-    ...shadow.card,
+    ...shadow.sm,
   },
   savedMark: {
-    width: 34,
-    height: 34,
+    width: 32,
+    height: 32,
     borderRadius: 17,
     alignItems: 'center',
     justifyContent: 'center',
@@ -366,5 +366,5 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   savedName: { ...typography.heading, color: colors.ink },
   savedMeta: { ...typography.body, color: colors.inkSoft },
   savedActions: { gap: spacing.xs },
-  savedHint: { ...typography.micro, color: colors.inkSoft, fontWeight: '500' },
+  savedHint: { ...typography.caption, color: colors.inkSoft, fontFamily: fontFamily.medium },
 });

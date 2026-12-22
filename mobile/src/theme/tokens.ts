@@ -1,110 +1,89 @@
 /**
- * 땅콩 디자인 토큰 — 피클 AI / 토스식 화이트 미니멀.
+ * 땅콩 디자인 토큰 — 언슬롭 1차 개편(2026-12-22).
+ *
+ * 기준: heydamir/unslop (Damir Sokolovsky, @heydamir) — CC BY 4.0.
  *
  * 원칙
- * - 바탕은 순백(#FFFFFF), 카드·입력·섹션은 쿨 라이트그레이(#F6F7F9). 색을 얹지 않고
- *   여백과 글자 계층으로 나눈다(무채색 85% + 포인트 15%).
- * - 포인트는 앰버 한 색이지만, 쓰는 자리에 따라 역할을 나눈다(2026-12-11 색감 점검 B-3).
- *   · 글자: 진한 허니(#9E5F00) — 흰 바탕에서 읽혀야 한다(앰버 원색 위 흰 글자는 쓰지 않는다).
- *   · 아이콘·별점: 앰버 원색(#F5A623) — 글자가 아니라 형태라 브랜드 노랑을 그대로 보여 준다.
- * - 채움 버튼은 딥 차콜(#191F28) + 흰 글자. 앰버는 배지·선택 상태·캐릭터에만 좁게 쓴다.
- * - 2026-12-12 쏙핀 스타일 개편: 지도 위 필터 칩은 흰 알약 + 헤어라인, 고른 칩만 잉크 면으로
- *   반전한다(앰버는 장소 수·다녀옴 같은 배지와 아이콘·핀에 남긴다).
- * - 테두리는 남용하지 않는다. 카드는 테두리 없이 #F6F7F9 면으로, 구분선이 꼭 필요할 때만
- *   1px #ECEEF2 헤어라인을 쓴다.
+ * - 바탕은 순백(#FFFFFF)을 유지한다(서우 님 취향). 회색 면·잉크·헤어라인은
+ *   접어 둔 종이 지도와 땅콩 껍질의 웜 페이퍼 램프(#F6F3EC · #EFE9DE · #E7E1D5,
+ *   #1F1B16 · #5E554A · #6A6156)로 통일한다.
+ * - 강조는 한 색(accent #8A5300, 면 accentSoft #FFF3DC)뿐. 브랜드 채움은
+ *   땅콩 앰버(#F5A623, 그 위 글자는 #1F1B16) 하나만 둔다.
+ * - 삭제는 danger #B3261E, 상태(다녀옴)는 mint #0A6E4F 한 색씩만.
+ * - 모서리 반경(radius)은 2차 패스(6~9)에서 다룬다 — 1차에서는 현행을 유지한다.
  * - 글자 대비는 `theme.test.ts` 가 WCAG AA(작은 글자 4.5:1)로 검사한다.
- * - 값은 숫자·문자만 둔다(react-native import 없음). 그래야 node 테스트에서 그대로 검사할 수 있다.
+ * - 값은 숫자·문자만 둔다(react-native import 없음). 그래야 node 테스트에서 그대로 검사한다.
  */
 
 /** 원색 이름. 화면 코드는 아래 `colors` 의 역할 이름을 쓴다. */
 export const palette = {
   white: '#FFFFFF',
-  mist: '#F6F7F9',
-  mistSoft: '#EFF1F4',
-  mistDeep: '#F2F4F6',
-  hairline: '#ECEEF2',
-  hairlineStrong: '#E5E8EB',
-  ink: '#191F28',
-  slate: '#4E5968',
-  slateLight: '#626C7A',
-  peanut: '#F59E0B',
-  /** 아이콘·별점 전용 앰버(글자에는 쓰지 않는다). */
-  amberIcon: '#F5A623',
-  peanutSoft: '#FFF7E6',
-  honey: '#9E5F00',
-  honeyDeep: '#7A4A00',
-  coral: '#E8553D',
-  coralSoft: '#FDEDE9',
-  coralDeep: '#B03A22',
-  mint: '#0B7A57',
+  card: '#F6F3EC',
+  surfaceMuted: '#EFE9DE',
+  surfaceWarm: '#E7E1D5',
+  line: '#EAE5DB',
+  lineStrong: '#DDD6C9',
+  ink: '#1F1B16',
+  inkSoft: '#5E554A',
+  inkFaint: '#6A6156',
+  accent: '#8A5300',
+  accentDark: '#6B3F00',
+  accentSoft: '#FFF3DC',
+  peanut: '#F5A623',
+  danger: '#B3261E',
+  dangerSoft: '#F9E6E3',
+  mint: '#0A6E4F',
   mintSoft: '#E7F6F0',
   mintDeep: '#05603F',
-  amber: '#8A5A00',
-  amberSoft: '#FFF3DC',
-  rose: '#B3261E',
-  roseSoft: '#FDECEA',
-  grape: '#5A4BC7',
-  grapeSoft: '#EEECFB',
   /** 시트·대화상자 뒤 딤. 화면마다 다른 농도를 쓰지 않고 이 값 하나를 쓴다. */
-  overlay: 'rgba(17, 20, 24, 0.32)',
+  overlay: 'rgba(31, 27, 22, 0.32)',
 } as const;
 
 /**
- * 역할 이름. 기존 코드가 쓰던 이름(bg·accent·coral·mint·warn …)은 그대로 두고
- * 값만 새 팔레트로 옮겼다. 새 코드는 `primary`(채움)·`onPrimary`(채움 위 글자)·`card`(면)를 쓴다.
+ * 역할 이름. 화면 코드는 이 이름만 쓴다.
  */
 export const colors = {
   /** 화면 바탕(순백) */
   bg: palette.white,
   /** 시트·헤더 바탕(순백) */
   surface: palette.white,
-  /** 카드·입력·섹션 바탕(쿨 라이트그레이) */
-  card: palette.mist,
-  /** 눌린 영역·보조 바탕 — 카드(#F6F7F9)보다 한 단계 가라앉아 계층이 보인다. */
-  surfaceMuted: palette.mistSoft,
+  /** 카드·입력·섹션 바탕(웜 페이퍼) */
+  card: palette.card,
+  /** 눌린 영역·보조 바탕 */
+  surfaceMuted: palette.surfaceMuted,
   /** 한 단계 더 가라앉은 바탕(빈 상태·강조 블록) */
-  surfaceWarm: palette.mistDeep,
+  surfaceWarm: palette.surfaceWarm,
   ink: palette.ink,
-  inkSoft: palette.slate,
-  inkFaint: palette.slateLight,
-  line: palette.hairline,
-  lineStrong: palette.hairlineStrong,
+  inkSoft: palette.inkSoft,
+  inkFaint: palette.inkFaint,
+  line: palette.line,
+  lineStrong: palette.lineStrong,
   /** 채움 버튼·주 행동 */
   primary: palette.ink,
   /** 채움 버튼 위 글자·아이콘 */
   onPrimary: palette.white,
-  /** 앰버 — 캐릭터·선택 상태·배지에만 */
+  /** 브랜드 앰버 — 핀·시그니처·채움에만 */
   peanut: palette.peanut,
-  peanutSoft: palette.peanutSoft,
+  peanutSoft: palette.accentSoft,
   /** 앰버 위에 얹는 글자 */
   onPeanut: palette.ink,
-  /** 밝은 바탕 위 작은 강조 글자(진한 허니). 글자에는 이것만 쓴다. */
-  accent: palette.honey,
-  accentSoft: palette.peanutSoft,
+  /** 강조 1색 — 글자·아이콘 (흰 바탕 대비 6.9:1) */
+  accent: palette.accent,
+  accentSoft: palette.accentSoft,
   /** 눌린·더 진한 강조 글자 */
-  accentDark: palette.honeyDeep,
-  /** 아이콘·별점·글리프 전용 앰버. 글자색으로 쓰지 않는다. */
-  accentIcon: palette.amberIcon,
-  /** 코랄: 점·핀·작은 장식. 글자로는 coralDark 만 쓴다. */
-  coral: palette.coral,
-  coralSoft: palette.coralSoft,
-  coralDark: palette.coralDeep,
+  accentDark: palette.accentDark,
   /** 성공: 면은 mintSoft, 아이콘은 mint, 글자는 mintDeep. */
   mint: palette.mint,
   mintSoft: palette.mintSoft,
   mintDeep: palette.mintDeep,
-  warn: palette.amber,
-  warnSoft: palette.amberSoft,
-  /** 오류: 글자·아이콘은 danger, 연한 바탕은 dangerSoft. */
-  danger: palette.rose,
-  dangerSoft: palette.roseSoft,
-  grape: palette.grape,
-  grapeSoft: palette.grapeSoft,
+  /** 오류·삭제 1색: 글자·아이콘은 danger, 연한 바탕은 dangerSoft. */
+  danger: palette.danger,
+  dangerSoft: palette.dangerSoft,
   white: palette.white,
   overlay: palette.overlay,
 } as const;
 
-/** 8px 그리드. 화면 좌우 여백은 `screen`(20) 으로 넉넉하게 둔다. */
+/** 4px 격자. 4·8·12·16·20·24·32·40·48·64 만 쓴다. 화면 좌우 여백은 `screen`(20). */
 export const spacing = {
   xs: 4,
   sm: 8,
@@ -114,8 +93,11 @@ export const spacing = {
   xl: 24,
   xxl: 32,
   xxxl: 40,
+  huge: 48,
+  giant: 64,
 } as const;
 
+/** 모서리 반경 — 2차 패스(6~9)에서 8/12/16/20 으로 전면 교체 예정. 1차에서는 현행 유지. */
 export const radius = {
   sm: 10,
   md: 14,
@@ -129,80 +111,58 @@ export const touchSize = 44;
 export const layout = { narrowWidth: 375, shortHeight: 720, contentMaxWidth: 560 } as const;
 
 /**
- * 타이포 스케일. 크기는 화면에서 바로 읽히게 크게, 줄 간격은 넉넉하게.
- * `fontWeight` 값은 react-native 가 받는 문자열 그대로. 제목도 700 을 넘기지 않는다.
+ * Pretendard 한글 서체(SIL OFL 1.1) — `mobile/assets/fonts/` 에 번들.
+ * 굵기는 400/500/700 세 가지뿐이고, 각 굵기가 별도 패밀리 이름을 갖는다.
+ * React Native 에서는 `fontFamily` 로 굵기를 고르고 `fontWeight` 는 쓰지 않는다
+ * (iOS·Android 모두 커스텀 패밀리에 fontWeight 를 겹치면 시스템 서체로 튀거나 합성 굵기가 된다).
  */
-export const typography = {
-  display: { fontSize: 27, fontWeight: '700' as const, letterSpacing: -0.7, lineHeight: 34 },
-  title: { fontSize: 21, fontWeight: '700' as const, letterSpacing: -0.5, lineHeight: 27 },
-  heading: { fontSize: 17, fontWeight: '600' as const, letterSpacing: -0.2, lineHeight: 23 },
-  subtitle: { fontSize: 16, fontWeight: '600' as const, letterSpacing: -0.1, lineHeight: 22 },
-  body: { fontSize: 15, fontWeight: '400' as const, lineHeight: 22 },
-  small: { fontSize: 13, fontWeight: '500' as const, lineHeight: 19 },
-  micro: { fontSize: 11, fontWeight: '600' as const, letterSpacing: 0, lineHeight: 15 },
+export const fontFamily = {
+  regular: 'Pretendard-Regular',
+  medium: 'Pretendard-Medium',
+  bold: 'Pretendard-Bold',
 } as const;
 
+export type FontWeightRole = keyof typeof fontFamily;
+
 /**
- * 그림자는 두 단계만. 카드는 그림자 대신 면(#F6F7F9)으로 구분하고,
- * 지도 위에 떠 있는 알약·시트에만 아주 얕게 얹는다(색은 검정이 아닌 쿨 그레이).
+ * 타이포 스케일 — 6단(27/21/17/15/13/12), 굵기 400/500/700.
+ * 16px 미만은 자간 0, 최소 12px. 숫자에는 `fontVariant: ['tabular-nums']` 를 붙인다.
+ */
+export const typography = {
+  display: { fontFamily: fontFamily.bold, fontSize: 27, lineHeight: 34, letterSpacing: -0.5 },
+  title: { fontFamily: fontFamily.bold, fontSize: 21, lineHeight: 28, letterSpacing: -0.2 },
+  heading: { fontFamily: fontFamily.bold, fontSize: 17, lineHeight: 24, letterSpacing: 0 },
+  body: { fontFamily: fontFamily.regular, fontSize: 15, lineHeight: 23, letterSpacing: 0 },
+  small: { fontFamily: fontFamily.medium, fontSize: 13, lineHeight: 20, letterSpacing: 0 },
+  caption: { fontFamily: fontFamily.medium, fontSize: 12, lineHeight: 18, letterSpacing: 0 },
+} as const;
+
+/** 숫자(개수·거리·가격·경로 시간)에 붙이는 표 형식 숫자. */
+export const numeric = { fontVariant: ['tabular-nums'] as const } as const;
+
+/**
+ * 그림자는 두 단계만 — sm(카드·작은 면), md(지도 위에 떠 있는 바·시트).
+ * 칩·작은 버튼에는 그림자를 얹지 않는다. 색은 잉크 계열 한 가지.
  */
 export const shadow = {
-  card: {
-    shadowColor: '#0F172A',
+  sm: {
+    shadowColor: '#1F1B16',
     shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.03,
-    shadowRadius: 4,
+    shadowOpacity: 0.05,
+    shadowRadius: 2,
     elevation: 1,
   },
-  /**
-   * 지도 위에 떠 있는 작은 알약(검색바·필터 칩·도구 버튼)의 아주 얕은 그늘.
-   * 2026-12-17 손맛·모션 개편: `card` 는 흰 바탕 위 카드용이라 지도 위에서는 윤곽이 약했다.
-   * 면은 그대로 두고 그늘만 한 단계 넓게 퍼뜨려 '떠 있는' 느낌만 준다.
-   */
-  floatSoft: {
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.06,
-    shadowRadius: 16,
-    elevation: 3,
-  },
-  floating: {
-    shadowColor: '#0F172A',
+  md: {
+    shadowColor: '#1F1B16',
     shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.08,
     shadowRadius: 24,
-    elevation: 6,
-  },
-  /**
-   * 지도·동선 위에 떠 있는 알약(검색바·동선 머리·곳 수·필터 칩)의 그늘 — 2026-12-20 App Store 시안.
-   * 흰 바탕 위에서도 윤곽이 또렷하게 보이도록 `floatSoft` 보다 조금 더 깊고 넓게 퍼뜨린다.
-   */
-  bar: {
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.12,
-    shadowRadius: 22,
-    elevation: 5,
-  },
-  cta: {
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.16,
-    shadowRadius: 14,
-    elevation: 6,
+    elevation: 4,
   },
 } as const;
 
 /**
- * 모션 길이(ms).
- * - `press`: 버튼이 눌려 들어가는 시간. 손끝에 닿는 즉답(70ms).
- * - `tap`: 예전 이름(`press` 의 90ms). 호출부 호환을 위해 남긴다.
- * - `transition`·`sheet`·`fade`: 화면·시트 진입. 모두 150~250ms 안.
- * - `chip`: 필터 칩·토글의 켜짐/꺼짐 색 전환. 손을 뗀 뒤에도 이어져 '스윽' 바뀐다.
- * - `pop`: 탭 아이콘·체크 표시가 작게 튀는 시간(스프링이 실제로 멈추는 느낌값).
- * - `success`: 저장 완료 표시.
- *
- * 2026-12-17: 장난감 같은 폭죽을 없애고, 눌림·상태 전환·시트 이동의 결만 남겼다.
+ * 모션 길이(ms). (모션 곡선 통일은 2차 패스 9에서 진행 — 1차에서는 현행 유지)
  */
 export const motion = {
   press: 70,
@@ -220,11 +180,6 @@ export const motion = {
 
 /**
  * 스프링 값. `Animated.spring` 에 그대로 펼쳐 넣는다.
- *
- * - `press`: 손을 뗀 뒤 제자리로 돌아오는 결. 살짝 지나쳤다 멈춰 '쫀득한' 느낌을 준다.
- * - `sheet`: 시트가 올라와 멈출 때. 흔들림 없이 무게감 있게 앉힌다.
- * - `bounce`: 탭 아이콘·체크 표시가 작게 튀었다 앉는 결.
- * - `settle`: 끌어 놓은 것을 놓았을 때 부드럽게 붙는 결.
  */
 export const spring = {
   press: { damping: 14, stiffness: 340, mass: 0.7 },
@@ -253,8 +208,6 @@ export const characterSize = {
 
 /**
  * 비활성·눌린 상태의 투명도. 화면마다 0.4~0.6 으로 달랐던 값을 한 곳으로 모은다(2026-12-11 C-3).
- * - `disabled`: 누를 수 없는 버튼·칩.
- * - `pressed`: 누르는 동안만 잠깐.
  */
 export const opacity = {
   disabled: 0.45,
@@ -263,7 +216,6 @@ export const opacity = {
 
 /**
  * `#RRGGBB` + 알파(0~1) → `rgba(r, g, b, a)`.
- * 테마 바탕색을 그라데이션 띠·반투명 면으로 쓸 때 화면마다 hex 를 다시 쓰지 않게 한다.
  * 잘못된 값은 그대로 돌려준다(화면이 깨지기보다 색이 진해지는 편이 낫다).
  */
 export function withAlpha(hex: string, alpha: number): string {

@@ -141,10 +141,11 @@ test('검색창은 지도가 비치지 않는 단색 카드다', () => {
   // 2026-12-20 시안: 둥근 알약(반지름 999)이되 뒤가 비치지 않는 단색 카드 그대로다.
   assert.match(home, /<GlassSurface cornerRadius=\{radius\.pill\} variant="solid"/);
   const glass = read('components/GlassSurface.tsx');
-  assert.match(glass, /variant\?: 'glass' \| 'solid'/);
   assert.match(glass, /backgroundColor: colors\.surface/);
-  // 단색일 때는 유리 광택 겹을 그리지 않는다(면이 갈라져 보이지 않게).
-  assert.match(glass, /sheen && !solid/);
+  assert.match(glass, /borderColor: colors\.line/);
+  // 2026-12-22 언슬롭 1차: 가짜 유리 겹(sheen·topLine·shade)을 걷어 내고 단색 면만 남긴다.
+  assert.equal(/sheen && !solid/.test(glass), false);
+  assert.equal(/GLASS_SHEEN_OPACITY/.test(glass), false);
 });
 
 test('필터 칩은 단일 선택·클릭 취소를 화면에서 그대로 쓴다', () => {

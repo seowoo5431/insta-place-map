@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { milestoneForSave } from './milestones';
 
 test('milestoneForSave: 1·5·10·20번째 저장만 축하한다', () => {
-  assert.equal(milestoneForSave(1)?.message, '첫 번째 땅콩을 심었어요! 🥜');
+  assert.equal(milestoneForSave(1)?.message, '첫 번째 땅콩을 심었어요');
   assert.equal(milestoneForSave(5)?.badge, '5곳');
   assert.equal(milestoneForSave(10)?.count, 10);
   assert.equal(milestoneForSave(20)?.count, 20);

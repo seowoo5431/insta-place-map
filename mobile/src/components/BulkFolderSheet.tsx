@@ -7,7 +7,7 @@ import { toUserMessage, type ApiClient } from '../api/client';
 import type { MapFolder, MapFolderItem } from '../api/types';
 import { useSheetAnimation } from '../hooks/useSheetAnimation';
 import { hapticLight } from '../services/haptics';
-import { radius, shadow, spacing, typography } from '../theme';
+import { radius, shadow, spacing, typography, fontFamily } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { folderColorValue } from '../theme/folderColors';
@@ -70,7 +70,7 @@ export function BulkFolderSheet({ visible, api, placeIds, onClose, onDone }: Bul
       <Animated.View style={[styles.backdrop, backdropStyle]}>
         <Pressable style={StyleSheet.absoluteFill} accessibilityLabel="닫기" onPress={onClose} />
       </Animated.View>
-      <Animated.View style={[styles.sheet, shadow.floating, { paddingBottom: bottom + spacing.lg }, sheetStyle]}>
+      <Animated.View style={[styles.sheet, shadow.md, { paddingBottom: bottom + spacing.lg }, sheetStyle]}>
         <View style={styles.handle} {...panHandlers} />
         <Text accessibilityRole="header" style={styles.title}>{placeIds.length}곳을 어느 폴더에 담을까요?</Text>
         {folders === null ? (
@@ -89,7 +89,7 @@ export function BulkFolderSheet({ visible, api, placeIds, onClose, onDone }: Bul
                 onPress={() => void add(folder)}
                 style={styles.row}
               >
-                <Ionicons name="folder-outline" size={20} color={folderColorValue(folder.color) ?? colors.accentIcon} />
+                <Ionicons name="folder-outline" size={20} color={folderColorValue(folder.color) ?? colors.accent} />
                 <Text style={styles.rowTitle} numberOfLines={1}>{folder.title}</Text>
                 <Text style={styles.rowMeta}>{folder.place_count}곳</Text>
                 {busy === folder.id ? <ActivityIndicator size="small" color={colors.accent} /> : null}
@@ -127,8 +127,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     paddingHorizontal: spacing.md, borderRadius: radius.md, backgroundColor: colors.surfaceMuted,
   },
   rowTitle: { ...typography.body, color: colors.ink, flex: 1 },
-  rowMeta: { ...typography.micro, color: colors.inkSoft },
+  rowMeta: { ...typography.caption, color: colors.inkSoft },
   error: { ...typography.small, color: colors.danger },
   close: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  closeText: { ...typography.small, color: colors.inkSoft, fontWeight: '700' },
+  closeText: { ...typography.small, color: colors.inkSoft, fontFamily: fontFamily.bold },
 });

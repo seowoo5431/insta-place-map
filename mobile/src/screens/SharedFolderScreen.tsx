@@ -15,7 +15,7 @@ import { PlaceMap } from '../components/PlaceMap';
 import { useAndroidBack } from '../hooks/useAndroidBack';
 import { PressableScale } from '../components/PressableScale';
 import { hapticLight } from '../services/haptics';
-import { radius, spacing, typography } from '../theme';
+import { radius, spacing, typography, fontFamily } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { PHOTO_LIST_WIDTH, photoUri } from '../utils/photos';
@@ -119,7 +119,7 @@ export function SharedFolderScreen({ api, code, onClose, onImported }: Props) {
         <PressableScale accessibilityRole="button" accessibilityLabel="뒤로" style={styles.back} onPress={onClose}>
           <Ionicons name="chevron-back" size={24} color={colors.ink} />
         </PressableScale>
-        <Text style={styles.title} numberOfLines={2}>{folder ? `${folder.emoji ?? '📁'} ${folder.title}` : '공유 폴더'}</Text>
+        <Text style={styles.title} numberOfLines={2}>{folder ? folder.title : '공유 폴더'}</Text>
         {folder ? <Text style={styles.body}>{folder.place_count}곳</Text> : null}
       </View>
 
@@ -164,7 +164,7 @@ export function SharedFolderScreen({ api, code, onClose, onImported }: Props) {
                     {photo ? (
                       <AppImage uri={photoUri(api.baseUrl, photo, { width: PHOTO_LIST_WIDTH })} style={styles.photo}
                         accessibilityLabel={`${item.name} 사진`} />
-                    ) : <Ionicons name={categoryIcon(item.category)} size={22} color={colors.inkSoft} />}
+                    ) : <Ionicons name={categoryIcon(item.category)} size={24} color={colors.inkSoft} />}
                     <View style={styles.cardTitle}>
                       <Text style={styles.heading}>{item.name}</Text>
                       <Text style={styles.body}>{[item.category, item.address ?? item.region].filter(Boolean).join(' · ')}</Text>
@@ -189,7 +189,7 @@ export function SharedFolderScreen({ api, code, onClose, onImported }: Props) {
             {result ? (
               <Text accessibilityLiveRegion="polite" style={styles.saved}>{result}</Text>
             ) : (
-              <Button label={`🥜 이 폴더 ${folder.place_count}곳 내 지도에 담기`}
+              <Button label={`이 폴더 ${folder.place_count}곳 내 지도에 담기`}
                 disabled={!folder.place_count} loading={importing} onPress={() => void importPlaces()} fullWidth />
             )}
           </View>
@@ -216,5 +216,5 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   cardTitle: { flex: 1, gap: spacing.xs },
   photo: { width: 44, height: 44, borderRadius: radius.md },
   footer: { padding: spacing.screen, gap: spacing.sm, borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.surfaceMuted },
-  saved: { ...typography.small, color: colors.accent, fontWeight: '700' },
+  saved: { ...typography.small, color: colors.accent, fontFamily: fontFamily.bold },
 });

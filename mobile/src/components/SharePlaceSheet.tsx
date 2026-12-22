@@ -25,7 +25,7 @@ import { remoteShareMessage, shareRemoteImage } from '../services/shareFile';
 import { writeClipboard } from '../utils/clipboard';
 import { confirmAction } from '../utils/confirmAction';
 import { hapticLight } from '../services/haptics';
-import { radius, shadow, spacing, typography } from '../theme';
+import { radius, shadow, spacing, typography, fontFamily } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 
@@ -225,7 +225,7 @@ export function SharePlaceSheet({
                   <ActivityIndicator color={colors.onPrimary} />
                 ) : (
                   <>
-                    <Ionicons name="link-outline" size={17} color={colors.onPrimary} />
+                    <Ionicons name="link-outline" size={16} color={colors.onPrimary} />
                     <Text style={styles.primaryText}>공유 링크 만들기</Text>
                   </>
                 )}
@@ -262,19 +262,19 @@ export function SharePlaceSheet({
               <View style={styles.primaryRow}>
                 <PressableScale accessibilityRole="button" accessibilityLabel="링크 공유하기" disabled={busy}
                   onPress={() => void shareLink()} containerStyle={styles.slot} style={styles.primary}>
-                  <Ionicons name="share-outline" size={17} color={colors.onPrimary} />
+                  <Ionicons name="share-outline" size={16} color={colors.onPrimary} />
                   <Text style={styles.primaryText}>공유하기</Text>
                 </PressableScale>
                 <PressableScale accessibilityRole="button" accessibilityLabel="링크 복사" onPress={() => void copy()}
                   containerStyle={styles.slot} style={styles.ghost}>
-                  <Ionicons name="link-outline" size={17} color={colors.ink} />
+                  <Ionicons name="link-outline" size={16} color={colors.ink} />
                   <Text style={styles.ghostText}>링크 복사</Text>
                 </PressableScale>
               </View>
 
               <PressableScale accessibilityRole="button" accessibilityLabel="인스타 스토리로 공유" disabled={busy}
                 onPress={() => void story()} style={styles.story}>
-                <Ionicons name="logo-instagram" size={18} color={colors.coralDark} />
+                <Ionicons name="logo-instagram" size={20} color={colors.danger} />
                 <Text style={styles.storyText}>인스타 스토리로 공유</Text>
               </PressableScale>
 
@@ -286,7 +286,7 @@ export function SharePlaceSheet({
                 onPress={revoke}
                 style={styles.revoke}
               >
-                <Ionicons name="trash-outline" size={15} color={colors.danger} />
+                <Ionicons name="trash-outline" size={16} color={colors.danger} />
                 <Text style={styles.revokeText}>링크 폐기</Text>
               </PressableScale>
 
@@ -325,22 +325,22 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     paddingHorizontal: spacing.screen,
     paddingTop: spacing.sm,
     maxHeight: '88%',
-    ...shadow.floating,
+    ...shadow.md,
   },
-  handle: { alignSelf: 'center', width: 38, height: 4, borderRadius: 2, backgroundColor: colors.line, marginBottom: spacing.sm },
+  handle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: colors.line, marginBottom: spacing.sm },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: spacing.sm },
   title: { ...typography.heading, color: colors.ink },
   close: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.card },
   body: { gap: spacing.md, paddingBottom: spacing.md },
   loading: { paddingVertical: spacing.xl, alignItems: 'center' },
-  errorCard: { backgroundColor: colors.coralSoft, borderRadius: radius.md, padding: spacing.md, gap: spacing.sm },
+  errorCard: { backgroundColor: colors.dangerSoft, borderRadius: radius.md, padding: spacing.md, gap: spacing.sm },
   errorText: { ...typography.small, color: colors.danger },
   retry: { alignSelf: 'flex-start' },
-  retryText: { ...typography.small, color: colors.coralDark, fontWeight: '700' },
+  retryText: { ...typography.small, color: colors.danger, fontFamily: fontFamily.bold },
   preview: { borderRadius: radius.lg, overflow: 'hidden', backgroundColor: colors.card },
   previewImage: { width: '100%', height: 168, backgroundColor: colors.surface },
   previewMeta: { padding: spacing.md, gap: 2 },
-  previewName: { ...typography.subtitle, color: colors.ink },
+  previewName: { ...typography.heading, color: colors.ink },
   previewSub: { ...typography.small, color: colors.inkSoft },
   url: {
     ...typography.small, color: colors.inkSoft, backgroundColor: colors.surface,
@@ -349,32 +349,32 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   primaryRow: { flexDirection: 'row', gap: spacing.sm },
   slot: { flex: 1 },
   primary: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
-    backgroundColor: colors.accent, borderRadius: radius.md, paddingVertical: 13,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
+    backgroundColor: colors.accent, borderRadius: radius.md, paddingVertical: 12,
   },
-  primaryText: { ...typography.small, color: colors.onPrimary, fontWeight: '800' },
+  primaryText: { ...typography.small, color: colors.onPrimary, fontFamily: fontFamily.bold },
   ghost: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
-    backgroundColor: colors.card, borderRadius: radius.md, paddingVertical: 13,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
+    backgroundColor: colors.card, borderRadius: radius.md, paddingVertical: 12,
     borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line,
   },
-  ghostText: { ...typography.small, color: colors.ink, fontWeight: '700' },
+  ghostText: { ...typography.small, color: colors.ink, fontFamily: fontFamily.bold },
   story: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
-    backgroundColor: colors.coralSoft, borderRadius: radius.md, paddingVertical: 13,
+    backgroundColor: colors.dangerSoft, borderRadius: radius.md, paddingVertical: 12,
   },
-  storyText: { ...typography.small, color: colors.coralDark, fontWeight: '800' },
-  hint: { ...typography.micro, color: colors.inkFaint, textAlign: 'center' },
+  storyText: { ...typography.small, color: colors.danger, fontFamily: fontFamily.bold },
+  hint: { ...typography.caption, color: colors.inkFaint, textAlign: 'center' },
   switchRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingVertical: spacing.xs },
   startCard: { backgroundColor: colors.card, borderRadius: radius.lg, padding: spacing.md, gap: spacing.sm },
-  startTitle: { ...typography.subtitle, color: colors.ink },
+  startTitle: { ...typography.heading, color: colors.ink },
   startBody: { ...typography.small, color: colors.inkSoft, lineHeight: 19 },
   revoke: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
-    paddingVertical: 10, borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
+    paddingVertical: 8, borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line,
   },
-  revokeText: { ...typography.small, color: colors.danger, fontWeight: '700' },
+  revokeText: { ...typography.small, color: colors.danger, fontFamily: fontFamily.bold },
   switchText: { flex: 1, gap: 2 },
-  switchTitle: { ...typography.small, color: colors.ink, fontWeight: '700' },
-  switchHint: { ...typography.micro, color: colors.inkSoft },
+  switchTitle: { ...typography.small, color: colors.ink, fontFamily: fontFamily.bold },
+  switchHint: { ...typography.caption, color: colors.inkSoft },
 });

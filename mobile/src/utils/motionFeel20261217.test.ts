@@ -80,12 +80,13 @@ test('손끝 진동은 한 표에서 고르고, 되돌릴 수 없는 일은 경�
   assert.match(home, /hapticLight\('warning'\)/);
 });
 
-test('지도 위에 떠 있는 면은 한 가지 얕은 그늘(floatSoft·bar)로 통일한다', () => {
+test('2026-12-22 언슬롭 1차: 그림자는 sm·md 두 단계뿐이고 검색바는 md 한 단계만 쓴다', () => {
   const tokens = read('theme/tokens.ts');
-  assert.match(tokens, /floatSoft: \{[\s\S]{0,220}shadowRadius: 16/);
-  assert.match(tokens, /bar: \{[\s\S]{0,220}shadowRadius: 22/);
+  assert.match(tokens, /sm: \{[\s\S]{0,200}shadowRadius: 2/);
+  assert.match(tokens, /md: \{[\s\S]{0,200}shadowRadius: 24/);
+  assert.equal(/floatSoft|\bbar:\s*\{|\bcta:\s*\{/.test(tokens), false, '5단계 그림자 토큰이 남아 있다');
   const home = read('screens/HomeScreen.tsx');
-  assert.match(home, /searchGlass: \{ borderRadius: radius\.pill, \.\.\.shadow\.bar \}/);
+  assert.match(home, /searchGlass: \{ borderRadius: radius\.pill, \.\.\.shadow\.md \}/);
   // 2026-12-19: 지도 위 '이 지역 다시 찾기' 알약(areaPill)은 제거됐다.
   assert.doesNotMatch(home, /areaPill/);
 });

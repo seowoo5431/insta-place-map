@@ -21,7 +21,7 @@ import { cachedPartyPhoto, cachedPlacePhoto, resolvePartyPhoto } from '../servic
 import { prewarmVenueBundles } from '../services/venueInfo';
 import { writeClipboard } from '../utils/clipboard';
 import { confirmAction } from '../utils/confirmAction';
-import { radius, shadow, spacing, touchSize, typography } from '../theme';
+import { radius, shadow, spacing, touchSize, typography, fontFamily } from '../theme';
 import type { ThemeColors } from '../theme/dark';
 import { PHOTO_LIST_WIDTH, photoUri, primaryPhoto } from '../utils/photos';
 import { partyPhotoKey, partyPhotoSignature, partyPhotoTargets, type PartyPhotoTarget } from '../utils/partyPhoto';
@@ -358,7 +358,7 @@ export function PartyRoomScreen({ api, code, myPlaces, onClose, onOpenRoute, onN
     <View style={[styles.screen, { paddingTop: insets.top }]}>
       <View style={styles.header}>
         <PressableScale accessibilityRole="button" accessibilityLabel="파티 목록으로" onPress={onClose} style={styles.round}>
-          <Ionicons name="chevron-back" size={22} color={colors.ink} />
+          <Ionicons name="chevron-back" size={24} color={colors.ink} />
         </PressableScale>
         <View style={styles.headerText}>
           <Text accessibilityRole="header" kind="display" style={styles.title} numberOfLines={1}>
@@ -374,7 +374,7 @@ export function PartyRoomScreen({ api, code, myPlaces, onClose, onOpenRoute, onN
             hitSlop={6}
             style={styles.sharePill}
           >
-            <Ionicons name="share-outline" size={14} color={colors.ink} />
+            <Ionicons name="share-outline" size={16} color={colors.ink} />
             <Text kind="tight" style={styles.sharePillText} numberOfLines={1}>초대</Text>
           </PressableScale>
         ) : null}
@@ -389,7 +389,7 @@ export function PartyRoomScreen({ api, code, myPlaces, onClose, onOpenRoute, onN
             }}
             style={styles.round}
           >
-            <Ionicons name="ellipsis-horizontal" size={18} color={colors.inkSoft} />
+            <Ionicons name="ellipsis-horizontal" size={20} color={colors.inkSoft} />
           </PressableScale>
         ) : null}
       </View>
@@ -402,7 +402,7 @@ export function PartyRoomScreen({ api, code, myPlaces, onClose, onOpenRoute, onN
             onPress={() => void copyInvite()}
             style={styles.menuRow}
           >
-            <Ionicons name="link-outline" size={17} color={colors.inkSoft} />
+            <Ionicons name="link-outline" size={16} color={colors.inkSoft} />
             <Text style={styles.menuText}>초대 코드 복사</Text>
             <Text kind="tight" style={styles.menuCode}>{party.invite_code.toUpperCase()}</Text>
           </PressableScale>
@@ -412,7 +412,7 @@ export function PartyRoomScreen({ api, code, myPlaces, onClose, onOpenRoute, onN
             onPress={leaveOrDelete}
             style={styles.menuRow}
           >
-            <Ionicons name={isOwner ? 'trash-outline' : 'exit-outline'} size={17} color={colors.danger} />
+            <Ionicons name={isOwner ? 'trash-outline' : 'exit-outline'} size={16} color={colors.danger} />
             <Text style={[styles.menuText, styles.menuDanger]}>{partyLeaveLabel(isOwner)}</Text>
           </PressableScale>
         </View>
@@ -433,7 +433,7 @@ export function PartyRoomScreen({ api, code, myPlaces, onClose, onOpenRoute, onN
         <>
           {!isMember ? (
             <View style={styles.preview}>
-              <Ionicons name="sparkles-outline" size={16} color={colors.accentDark} />
+              <Ionicons name="people-outline" size={16} color={colors.accentDark} />
               <Text style={styles.previewText} numberOfLines={2}>초대받은 파티예요</Text>
             </View>
           ) : null}
@@ -477,7 +477,7 @@ export function PartyRoomScreen({ api, code, myPlaces, onClose, onOpenRoute, onN
                     />
                   ) : (
                     <View style={[styles.thumb, styles.thumbIcon]}>
-                      <Ionicons name={categoryIcon(item.category)} size={19} color={colors.inkFaint} />
+                      <Ionicons name={categoryIcon(item.category)} size={20} color={colors.inkFaint} />
                     </View>
                   )}
                   <View style={styles.rowText}>
@@ -495,8 +495,8 @@ export function PartyRoomScreen({ api, code, myPlaces, onClose, onOpenRoute, onN
                   >
                     <Ionicons
                       name={voted ? 'heart' : 'heart-outline'}
-                      size={17}
-                      color={voted ? colors.coral : colors.inkSoft}
+                      size={16}
+                      color={voted ? colors.accent : colors.inkSoft}
                     />
                     <Text kind="tight" style={[styles.voteText, voted ? styles.voteTextOn : null]}>
                       {item.vote_count}
@@ -563,24 +563,24 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingHorizontal: spacing.md },
   round: { width: touchSize, height: touchSize, alignItems: 'center', justifyContent: 'center' },
   headerText: { flex: 1, gap: 1, paddingRight: spacing.xs },
-  title: { ...typography.title, fontSize: 25, lineHeight: 31, letterSpacing: -0.65, color: colors.ink },
-  hint: { ...typography.micro, fontSize: 12.5, lineHeight: 17, fontWeight: '500', color: colors.inkFaint },
+  title: { ...typography.title, fontSize: 27, lineHeight: 34, letterSpacing: -0.65, color: colors.ink },
+  hint: { ...typography.caption, fontSize: 12, lineHeight: 18, fontFamily: fontFamily.medium, color: colors.inkFaint },
   sharePill: {
-    height: 34,
-    minWidth: 62,
+    height: 32,
+    minWidth: 64,
     // 제목이 길어도 `초대` 글자가 절대 줄어들지 않게 폭을 고정한다.
     flexShrink: 0,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 5,
+    gap: 4,
     paddingHorizontal: 12,
     borderRadius: radius.pill,
     backgroundColor: colors.surface,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.lineStrong,
   },
-  sharePillText: { ...typography.micro, fontSize: 12.5, lineHeight: 17, color: colors.ink, fontWeight: '700' },
+  sharePillText: { ...typography.caption, fontSize: 12, lineHeight: 18, color: colors.ink, fontFamily: fontFamily.bold },
   menu: {
     marginHorizontal: spacing.screen,
     marginBottom: spacing.sm,
@@ -589,7 +589,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.line,
     overflow: 'hidden',
-    ...shadow.card,
+    ...shadow.sm,
   },
   menuRow: {
     minHeight: touchSize,
@@ -599,14 +599,14 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     paddingHorizontal: spacing.md,
   },
   menuText: { flex: 1, ...typography.body, color: colors.ink },
-  menuDanger: { color: colors.danger, fontWeight: '600' },
+  menuDanger: { color: colors.danger, fontFamily: fontFamily.medium },
   menuCode: {
-    ...typography.micro,
+    ...typography.caption,
     color: colors.inkSoft,
     backgroundColor: colors.surface,
     borderRadius: radius.pill,
     paddingHorizontal: 8,
-    paddingVertical: 3,
+    paddingVertical: 4,
     overflow: 'hidden',
   },
   preview: {
@@ -621,17 +621,17 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   previewText: { flex: 1, ...typography.small, color: colors.accentDark },
   content: { paddingHorizontal: spacing.screen, paddingBottom: spacing.xl, gap: spacing.sm },
-  sectionHint: { ...typography.small, fontSize: 12.5, lineHeight: 18, fontWeight: '500', color: colors.inkFaint, paddingVertical: spacing.xs },
+  sectionHint: { ...typography.small, fontSize: 12, lineHeight: 18, fontFamily: fontFamily.medium, color: colors.inkFaint, paddingVertical: spacing.xs },
   empty: { paddingVertical: spacing.xxl, alignItems: 'center', gap: spacing.xs },
   state: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.xs, padding: spacing.screen },
-  stateTitle: { ...typography.subtitle, color: colors.ink },
+  stateTitle: { ...typography.heading, color: colors.ink },
   stateBody: { ...typography.small, color: colors.inkSoft, textAlign: 'center' },
   // 2026-12-20 시안: 회색 라운드 15px 줄 — 썸네일 48px(라운드 11) · 제목 15px 굵게 · 보조 12px · 오른쪽 하트 알약.
   row: {
     minHeight: 64,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 9,
+    gap: 8,
     padding: spacing.sm,
     borderRadius: 15,
     backgroundColor: colors.card,
@@ -640,24 +640,24 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   thumb: { width: 48, height: 48, borderRadius: 11, backgroundColor: colors.surfaceMuted },
   thumbIcon: { alignItems: 'center', justifyContent: 'center' },
   rowText: { flex: 1, gap: 2 },
-  rowName: { ...typography.body, fontSize: 15, fontWeight: '700', letterSpacing: -0.25, lineHeight: 20, color: colors.ink },
-  rowMeta: { ...typography.small, fontSize: 12, lineHeight: 17, fontWeight: '500', color: colors.inkFaint },
+  rowName: { ...typography.body, fontSize: 15, fontFamily: fontFamily.bold, letterSpacing: 0, lineHeight: 20, color: colors.ink },
+  rowMeta: { ...typography.small, fontSize: 12, lineHeight: 17, fontFamily: fontFamily.medium, color: colors.inkFaint },
   vote: {
     minWidth: 52,
-    height: 34,
+    height: 32,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 4,
-    paddingHorizontal: 10,
+    paddingHorizontal: 8,
     borderRadius: radius.pill,
     backgroundColor: colors.surface,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.line,
   },
-  voteOn: { backgroundColor: colors.coralSoft, borderColor: colors.coralSoft },
-  voteText: { ...typography.micro, fontSize: 12, lineHeight: 16, color: colors.inkFaint, fontWeight: '700' },
-  voteTextOn: { color: colors.coralDark },
+  voteOn: { backgroundColor: colors.accentSoft, borderColor: colors.accentSoft },
+  voteText: { ...typography.caption, fontSize: 12, lineHeight: 16, color: colors.inkFaint, fontFamily: fontFamily.bold, fontVariant: ['tabular-nums'] },
+  voteTextOn: { color: colors.accentDark },
   footer: {
     flexDirection: 'row',
     gap: spacing.sm,

@@ -12,15 +12,15 @@ export interface SaveMilestone {
 export const SAVE_MILESTONES = [1, 5, 10, 20, 30, 50, 100, 200, 500] as const;
 
 const MESSAGES: Record<(typeof SAVE_MILESTONES)[number], { badge: string; message: string }> = {
-  1: { badge: '첫 땅콩', message: '첫 번째 땅콩을 심었어요! 🥜' },
-  5: { badge: '5곳', message: '벌써 5곳! 나만의 지도가 채워지고 있어요' },
-  10: { badge: '10곳', message: '10곳 돌파! 이제 진짜 나만의 지도예요' },
-  20: { badge: '20곳', message: '20곳! 어디 가도 땅콩 지도가 든든해요' },
-  30: { badge: '30곳', message: '30곳! 이쯤이면 동네 맛집은 다 알고 있네요' },
-  50: { badge: '50곳', message: '50곳 돌파! 이제 지도가 취향이 됐어요' },
-  100: { badge: '100곳', message: '100곳! 땅콩 지도가 여행 책 한 권보다 두꺼워요' },
-  200: { badge: '200곳', message: '200곳! 어디를 가도 낯설지 않은 지도예요' },
-  500: { badge: '500곳', message: '500곳! 땅콩 지도가 하나의 작품이 됐어요' },
+  1: { badge: '첫 땅콩', message: '첫 번째 땅콩을 심었어요' },
+  5: { badge: '5곳', message: '벌써 5곳, 나만의 지도가 채워지고 있어요' },
+  10: { badge: '10곳', message: '10곳 돌파, 이제 진짜 나만의 지도예요' },
+  20: { badge: '20곳', message: '20곳, 어디 가도 땅콩 지도가 든든해요' },
+  30: { badge: '30곳', message: '30곳, 이쯤이면 동네 맛집은 다 알고 있네요' },
+  50: { badge: '50곳', message: '50곳 돌파, 이제 지도가 취향이 됐어요' },
+  100: { badge: '100곳', message: '100곳, 땅콩 지도가 여행 책 한 권보다 두꺼워요' },
+  200: { badge: '200곳', message: '200곳, 어디를 가도 낯설지 않은 지도예요' },
+  500: { badge: '500곳', message: '500곳, 땅콩 지도가 하나의 작품이 됐어요' },
 };
 
 /**

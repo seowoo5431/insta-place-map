@@ -28,7 +28,7 @@ import { useSheetAnimation } from '../hooks/useSheetAnimation';
 import { providerLabel } from '../services/authProviders';
 import { badgesFor, topBadge } from '../utils/badges';
 import { confirmAction } from '../utils/confirmAction';
-import { opacity, radius, shadow, spacing, touchSize, typography } from '../theme';
+import { opacity, radius, shadow, spacing, touchSize, typography, fontFamily } from '../theme';
 import { useTheme, useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { THEME_MODE_OPTIONS } from '../services/themePreference';
@@ -284,7 +284,7 @@ export function AccountScreen({
         <Animated.View style={[styles.backdropFill, backdropStyle]}>
           <Pressable style={StyleSheet.absoluteFill} accessibilityLabel="닫기" onPress={onClose} />
         </Animated.View>
-        <Animated.View style={[styles.sheet, shadow.floating, sheetStyle, { paddingBottom: insets.bottom + spacing.lg }]}>
+        <Animated.View style={[styles.sheet, shadow.md, sheetStyle, { paddingBottom: insets.bottom + spacing.lg }]}>
           <View style={styles.handle} {...panHandlers} />
           <View style={styles.header}>
             <Text style={styles.headerTitle}>내 정보</Text>
@@ -313,7 +313,7 @@ export function AccountScreen({
                     </Text>
                     {badge ? (
                       <View style={styles.badgePill}>
-                        <Text style={styles.badgePillText}>{badge.emoji} {badge.label}</Text>
+                        <Text style={styles.badgePillText}>{badge.label}</Text>
                       </View>
                     ) : null}
                   </View>
@@ -384,7 +384,7 @@ export function AccountScreen({
               <View style={styles.group}>
                 {/* 판매 중이 아니면 '광고 제거' 구매 줄과 복원을 아예 그리지 않는다(무료 출시 빌드). */}
                 <SettingsRow
-                  icon="sparkles-outline"
+                  icon="analytics-outline"
                   title="AI 분석 무료"
                   value={quotaText ?? '하루 15회'}
                   chevron={adFreeSaleVisible}
@@ -422,7 +422,7 @@ export function AccountScreen({
                   <>
                     <View style={styles.separator} />
                     <View style={styles.row}>
-                      <Ionicons name="share-outline" size={19} color={colors.inkSoft} />
+                      <Ionicons name="share-outline" size={20} color={colors.inkSoft} />
                       <Text style={styles.rowTitle}>공유 접수 배너</Text>
                       <Switch
                         accessibilityLabel="공유 접수 배너, 공유하면 찾고 있어요 배너를 띄웁니다"
@@ -439,7 +439,7 @@ export function AccountScreen({
                     긴 설명 대신 지금 고른 값이 한 줄 안에 그대로 보이는 3칸 토글. */}
                 <View style={styles.separator} />
                 <View style={styles.row}>
-                  <Ionicons name={theme.scheme === 'dark' ? 'moon' : 'sunny-outline'} size={19} color={colors.inkSoft} />
+                  <Ionicons name={theme.scheme === 'dark' ? 'moon' : 'sunny-outline'} size={20} color={colors.inkSoft} />
                   <Text style={styles.rowTitle}>화면 밝기</Text>
                   <View style={styles.segments} accessibilityRole="radiogroup" accessibilityLabel="화면 밝기 고르기">
                     {THEME_MODE_OPTIONS.map((option) => {
@@ -462,7 +462,7 @@ export function AccountScreen({
                 </View>
                 <View style={styles.separator} />
                 <View style={styles.row}>
-                  <Ionicons name="sparkles-outline" size={19} color={colors.inkSoft} />
+                  <Ionicons name="pulse-outline" size={20} color={colors.inkSoft} />
                   <Text style={styles.rowTitle}>화면 모션</Text>
                   <Switch
                     accessibilityLabel={motion.systemReduceMotion ? '화면 모션, 기기의 동작 줄이기가 켜져 있어요' : '화면 모션'}
@@ -478,7 +478,7 @@ export function AccountScreen({
                   <>
                     <View style={styles.separator} />
                     <SettingsRow
-                      icon={isAdFree ? 'sparkles' : 'sparkles-outline'}
+                      icon={isAdFree ? 'checkmark-circle' : 'remove-circle-outline'}
                       title="광고 제거"
                       value={isAdFree ? '적용됨 · 평생' : `${priceLabel} · 한 번 결제`}
                       chevron={adFreeRow === 'buy'}
@@ -552,7 +552,7 @@ export function AccountScreen({
         >
           <View style={styles.feedbackBackdrop}>
             <Pressable style={StyleSheet.absoluteFill} accessibilityLabel="의견 보내기 닫기" onPress={() => setFeedbackOpen(false)} />
-            <View style={[styles.feedbackCard, shadow.floating, { paddingBottom: insets.bottom + spacing.lg }]}>
+            <View style={[styles.feedbackCard, shadow.md, { paddingBottom: insets.bottom + spacing.lg }]}>
               <View style={styles.feedbackHeader}>
                 <Text style={styles.headerTitle}>의견 보내기</Text>
                 <PressableScale
@@ -643,7 +643,7 @@ function SettingsRow({
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const content = (
     <>
-      {icon ? <Ionicons name={icon} size={18} color={danger ? colors.danger : colors.inkSoft} /> : null}
+      {icon ? <Ionicons name={icon} size={20} color={danger ? colors.danger : colors.inkSoft} /> : null}
       <Text style={[styles.rowTitle, danger ? styles.rowTitleDanger : null]} numberOfLines={1}>
         {title}
       </Text>
@@ -655,7 +655,7 @@ function SettingsRow({
       {busy ? (
         <ActivityIndicator size="small" color={danger ? colors.danger : colors.inkSoft} />
       ) : actionIcon ? (
-        <Ionicons name={actionIcon} size={17} color={colors.inkFaint} />
+        <Ionicons name={actionIcon} size={16} color={colors.inkFaint} />
       ) : chevron ? (
         <Ionicons name="chevron-forward" size={16} color={colors.inkFaint} />
       ) : null}
@@ -726,9 +726,9 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   // iOS 설정식 그룹: 옅은 회색 면 + 같은 높이의 흰 행 + 헤어라인 구분선.
   groupWrap: { gap: spacing.xs },
   groupTitle: {
-    ...typography.micro,
+    ...typography.caption,
     color: colors.inkSoft,
-    fontWeight: '600',
+    fontFamily: fontFamily.medium,
     paddingLeft: spacing.xs,
   },
   group: {
@@ -752,18 +752,18 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     justifyContent: 'center',
   },
   avatarText: { ...typography.title, color: colors.accentDark },
-  profileText: { flex: 1, gap: 3 },
+  profileText: { flex: 1, gap: 4 },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs + 2 },
-  profileName: { ...typography.heading, fontWeight: '700', color: colors.ink, flexShrink: 1 },
-  profileMeta: { ...typography.small, fontSize: 12, color: colors.inkSoft, fontWeight: '400' },
+  profileName: { ...typography.heading, fontFamily: fontFamily.bold, color: colors.ink, flexShrink: 1 },
+  profileMeta: { ...typography.small, fontSize: 12, color: colors.inkSoft, fontFamily: fontFamily.regular },
   statsRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: spacing.md },
   stat: { flex: 1, alignItems: 'center', gap: 1 },
-  statValue: { ...typography.title, color: colors.ink },
-  statLabel: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
+  statValue: { ...typography.title, color: colors.ink, fontVariant: ['tabular-nums'] },
+  statLabel: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.regular },
   statDivider: { width: StyleSheet.hairlineWidth, alignSelf: 'stretch', backgroundColor: colors.line },
   statsLoading: { alignItems: 'center', paddingVertical: spacing.lg },
   statsFailed: { gap: spacing.sm, paddingHorizontal: spacing.lg, paddingVertical: spacing.md, alignItems: 'flex-start' },
-  statsFailedText: { ...typography.micro, color: colors.inkSoft, fontWeight: '400', lineHeight: 16 },
+  statsFailedText: { ...typography.caption, color: colors.inkSoft, fontFamily: fontFamily.regular, lineHeight: 16 },
   // 도장 깨기 한 줄: 이름 · 얇은 막대 · 숫자.
   stampRow: {
     flexDirection: 'row',
@@ -772,17 +772,17 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.md,
   },
-  stampLabel: { ...typography.micro, color: colors.inkFaint, fontWeight: '500' },
+  stampLabel: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.medium },
   stampTrack: { flex: 1, height: 4, borderRadius: radius.pill, backgroundColor: colors.lineStrong, overflow: 'hidden' },
   stampFill: { height: '100%', borderRadius: radius.pill, backgroundColor: colors.peanut },
-  stampValue: { ...typography.micro, color: colors.inkSoft, fontWeight: '700' },
+  stampValue: { ...typography.caption, color: colors.inkSoft, fontFamily: fontFamily.bold },
   badgePill: {
     backgroundColor: colors.surface,
     borderRadius: radius.pill,
-    paddingHorizontal: 9,
-    paddingVertical: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
   },
-  badgePillText: { ...typography.micro, color: colors.accentDark, fontWeight: '700' },
+  badgePillText: { ...typography.caption, color: colors.accentDark, fontFamily: fontFamily.bold },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -791,7 +791,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.sm,
   },
-  rowTitle: { ...typography.subtitle, color: colors.ink, flex: 1 },
+  rowTitle: { ...typography.heading, color: colors.ink, flex: 1 },
   rowTitleDanger: { color: colors.danger },
   rowValue: { ...typography.small, color: colors.inkSoft, maxWidth: '48%', textAlign: 'right' },
   // 화면 밝기 3칸 토글 — 지금 고른 칸만 흰 알약으로 떠 보인다(한 줄 30px).
@@ -804,16 +804,16 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.surfaceMuted,
   },
   segment: {
-    minHeight: 26,
-    paddingHorizontal: 10,
+    minHeight: 24,
+    paddingHorizontal: 8,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: radius.pill,
   },
-  segmentOn: { backgroundColor: colors.surface, ...shadow.card },
-  segmentText: { ...typography.micro, fontSize: 12, color: colors.inkSoft, fontWeight: '500' },
-  segmentTextOn: { color: colors.ink, fontWeight: '700' },
-  groupNotice: { ...typography.micro, color: colors.mintDeep, paddingHorizontal: spacing.xs },
+  segmentOn: { backgroundColor: colors.surface, ...shadow.sm },
+  segmentText: { ...typography.caption, fontSize: 12, color: colors.inkSoft, fontFamily: fontFamily.medium },
+  segmentTextOn: { color: colors.ink, fontFamily: fontFamily.bold },
+  groupNotice: { ...typography.caption, color: colors.mintDeep, paddingHorizontal: spacing.xs },
   legalRow: { alignItems: 'center', paddingVertical: spacing.xs },
   errorBox: { padding: spacing.md, borderRadius: radius.md, backgroundColor: colors.dangerSoft },
   errorText: { ...typography.small, color: colors.danger, lineHeight: 18 },
@@ -833,20 +833,21 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  feedbackHint: { ...typography.small, color: colors.inkSoft, fontWeight: '400' },
+  feedbackHint: { ...typography.small, color: colors.inkSoft, fontFamily: fontFamily.regular },
   feedbackChips: { flexDirection: 'row', gap: spacing.xs + 2 },
   // 폭은 바깥 래퍼(containerStyle)가 정한다 — PressableScale 규칙(routeUiFix20261213.test).
   feedbackChipSlot: { flex: 1 },
   feedbackChip: {
-    minHeight: 42,
+    minHeight: 40,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: radius.md,
     backgroundColor: colors.surfaceMuted,
   },
-  feedbackChipOn: { backgroundColor: colors.peanut },
-  feedbackChipText: { ...typography.small, color: colors.inkSoft, fontWeight: '600' },
-  feedbackChipTextOn: { color: colors.white, fontWeight: '700' },
+  // 2026-12-22 언슬롭 1차: 앰버 채움 + 흰 글자(2.15:1) 대신 accentSoft 면 + accentDark 글자(AA 통과).
+  feedbackChipOn: { backgroundColor: colors.accentSoft },
+  feedbackChipText: { ...typography.small, color: colors.inkSoft, fontFamily: fontFamily.medium },
+  feedbackChipTextOn: { color: colors.accentDark, fontFamily: fontFamily.bold },
   feedbackInput: {
     minHeight: 96,
     maxHeight: 160,
@@ -856,5 +857,5 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     ...typography.body,
     color: colors.ink,
   },
-  feedbackFoot: { ...typography.micro, color: colors.inkFaint, textAlign: 'center', fontWeight: '400' },
+  feedbackFoot: { ...typography.caption, color: colors.inkFaint, textAlign: 'center', fontFamily: fontFamily.regular },
 });

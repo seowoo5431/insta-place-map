@@ -66,9 +66,9 @@ test('핀을 누르면 접힌 동안은 작은 카드(CompactPreviewCard)가 머
 
 test('작은 카드의 글자는 낮·밤 모두 4.5:1 이상이다', () => {
   const home = read('screens/HomeScreen.tsx');
-  assert.match(home, /compactName: \{ \.\.\.typography\.subtitle, color: colors\.ink/);
-  assert.match(home, /compactMeta: \{ \.\.\.typography\.micro, color: colors\.inkSoft/);
-  assert.match(home, /compactAddress: \{ \.\.\.typography\.micro, color: colors\.inkFaint/);
+  assert.match(home, /compactName: \{ \.\.\.typography\.heading, color: colors\.ink/);
+  assert.match(home, /compactMeta: \{ \.\.\.typography\.caption, color: colors\.inkSoft/);
+  assert.match(home, /compactAddress: \{ \.\.\.typography\.caption, color: colors\.inkFaint/);
   for (const palette of [light, darkColors]) {
     for (const token of [palette.ink, palette.inkSoft, palette.inkFaint]) {
       const ratio = contrast(token, palette.surface);

@@ -12,7 +12,7 @@ import type { AppleSignInAdapter, GoogleSignInAdapter, OAuthSignInAdapter } from
 import { GOOGLE_UNAVAILABLE_MESSAGE } from '../services/authProviders';
 import { LOGIN_BADGE, LOGIN_HERO_PADDING_TOP, LOGIN_TAGLINE, SPLASH_TITLE } from '../components/splash/loginArt';
 import { loginRevealTotalMs, revealWindow } from '../components/splash/splashTiming';
-import { opacity, radius, spacing, typography } from '../theme';
+import { opacity, radius, spacing, typography, fontFamily } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 
@@ -72,9 +72,9 @@ const BRAND_ON_LIGHT = '#191F28';
 function ProviderMark({ provider }: { provider: 'kakao' | 'naver' | 'apple' | 'google' }) {
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
-  if (provider === 'apple') return <Ionicons name="logo-apple" size={19} color={colors.white} />;
-  if (provider === 'google') return <Ionicons name="logo-google" size={18} color={BRAND_ON_LIGHT} />;
-  if (provider === 'kakao') return <Ionicons name="chatbubble" size={17} color={BRAND_ON_LIGHT} />;
+  if (provider === 'apple') return <Ionicons name="logo-apple" size={20} color={colors.white} />;
+  if (provider === 'google') return <Ionicons name="logo-google" size={20} color={BRAND_ON_LIGHT} />;
+  if (provider === 'kakao') return <Ionicons name="chatbubble" size={16} color={BRAND_ON_LIGHT} />;
   return (
     <View style={styles.naverMark}>
       <Text style={styles.naverMarkText}>N</Text>
@@ -259,7 +259,7 @@ export function LoginScreen({
         {linking && onClose ? (
           <View style={styles.linkHeader}>
             <PressableScale accessibilityRole="button" accessibilityLabel="로그인하지 않고 돌아가기" onPress={onClose} style={styles.closeButton}>
-              <Ionicons name="close" size={22} color={colors.inkSoft} />
+              <Ionicons name="close" size={24} color={colors.inkSoft} />
             </PressableScale>
           </View>
         ) : null}
@@ -404,7 +404,7 @@ export function LoginScreen({
               ) : (
                 <>
                   <Text style={styles.guestText}>둘러보기</Text>
-                  <Ionicons name="arrow-forward" size={14} color={colors.inkFaint} />
+                  <Ionicons name="arrow-forward" size={16} color={colors.inkFaint} />
                 </>
               )}
             </PressableScale>
@@ -439,16 +439,16 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  badgeText: { ...typography.micro, fontSize: 12, fontWeight: '600', color: colors.accent },
-  title: { ...typography.display, fontSize: 32, lineHeight: 40, color: colors.ink, letterSpacing: -1.4, marginTop: spacing.sm },
-  tagline: { ...typography.small, color: colors.inkFaint, textAlign: 'center', lineHeight: 19, letterSpacing: -0.2, marginTop: 2 },
-  linkHint: { ...typography.small, color: colors.inkSoft, textAlign: 'center', marginTop: 6, lineHeight: 20 },
+  badgeText: { ...typography.caption, fontSize: 12, fontFamily: fontFamily.medium, color: colors.accent },
+  title: { ...typography.display, color: colors.ink, marginTop: spacing.sm },
+  tagline: { ...typography.small, color: colors.inkFaint, textAlign: 'center', marginTop: 4 },
+  linkHint: { ...typography.small, color: colors.inkSoft, textAlign: 'center', marginTop: 8, lineHeight: 20 },
   spacer: { flexGrow: 1, minHeight: spacing.xl },
   actions: { gap: spacing.sm, marginTop: spacing.md },
   notice: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
     marginTop: spacing.md,
     padding: spacing.md,
     borderRadius: radius.md,
@@ -465,7 +465,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     gap: spacing.sm,
   },
   // 브랜드 바탕 위 글자는 테마와 무관한 고정 어두운 색(다크에서도 읽힌다).
-  kakaoText: { ...typography.subtitle, fontSize: 16, color: BRAND_ON_LIGHT, fontWeight: '600' },
+  kakaoText: { ...typography.heading, fontSize: 15, color: BRAND_ON_LIGHT, fontFamily: fontFamily.medium },
   naverButton: {
     minHeight: 52,
     borderRadius: radius.pill,
@@ -475,16 +475,16 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     justifyContent: 'center',
     gap: spacing.sm,
   },
-  naverText: { ...typography.subtitle, fontSize: 16, color: colors.white },
+  naverText: { ...typography.heading, fontSize: 15, color: colors.white },
   naverMark: {
-    width: 18,
-    height: 18,
+    width: 20,
+    height: 20,
     borderRadius: 4,
     backgroundColor: colors.white,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  naverMarkText: { fontSize: 12, fontWeight: '700', color: brand.naver, lineHeight: 15 },
+  naverMarkText: { fontSize: 12, fontFamily: fontFamily.bold, color: brand.naver, lineHeight: 15 },
   appleButton: {
     minHeight: 52,
     borderRadius: radius.pill,
@@ -494,7 +494,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     justifyContent: 'center',
     gap: spacing.sm,
   },
-  appleText: { ...typography.subtitle, fontSize: 16, color: colors.white },
+  appleText: { ...typography.heading, fontSize: 15, color: colors.white },
   googleButton: {
     minHeight: 52,
     borderRadius: radius.pill,
@@ -506,7 +506,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     justifyContent: 'center',
     gap: spacing.sm,
   },
-  googleText: { ...typography.subtitle, fontSize: 16, color: BRAND_ON_LIGHT },
+  googleText: { ...typography.heading, fontSize: 15, color: BRAND_ON_LIGHT },
   pressed: { opacity: 0.85 },
   inactive: { opacity: opacity.disabled },
   errorBox: {
@@ -524,8 +524,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     justifyContent: 'center',
     gap: spacing.xs,
   },
-  guestText: { ...typography.small, color: colors.inkFaint, fontWeight: '500' },
-  guestHint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', textAlign: 'center', lineHeight: 17, marginTop: spacing.xs },
+  guestText: { ...typography.small, color: colors.inkFaint, fontFamily: fontFamily.medium },
+  guestHint: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.regular, textAlign: 'center', lineHeight: 17, marginTop: spacing.xs },
   footer: { marginTop: spacing.lg, alignItems: 'center', gap: 2, paddingTop: spacing.md },
-  footerText: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', textAlign: 'center', lineHeight: 16 },
+  footerText: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.regular, textAlign: 'center', lineHeight: 16 },
 });

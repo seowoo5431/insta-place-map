@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 
 import type { ApiClient } from '../api/client';
 import type { OpeningHours } from '../api/types';
-import { radius, spacing, typography } from '../theme';
+import { radius, spacing, typography, fontFamily } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { describeOpeningHours, weekdayRows } from '../utils/openingHours';
@@ -87,7 +87,7 @@ export function OpeningHoursBadge({ api, placeId, detailed = false, style }: Pro
   if (state.kind === 'unknown' || !state.label) return null;
 
   const tone = state.tone;
-  const toneColor = tone === 'open' ? colors.mintDeep : tone === 'warn' ? colors.warn : colors.inkFaint;
+  const toneColor = tone === 'open' ? colors.mintDeep : tone === 'warn' ? colors.accent : colors.inkFaint;
   const rows = detailed ? weekdayRows(hours) : [];
   const line = (
     <View style={[styles.badge, style]}>
@@ -96,7 +96,7 @@ export function OpeningHoursBadge({ api, placeId, detailed = false, style }: Pro
         {state.label}
       </Text>
       {rows.length ? (
-        <Ionicons name={expanded ? 'chevron-up' : 'chevron-down'} size={13} color={colors.inkFaint} />
+        <Ionicons name={expanded ? 'chevron-up' : 'chevron-down'} size={16} color={colors.inkFaint} />
       ) : null}
     </View>
   );
@@ -140,17 +140,17 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   badge: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    minHeight: 26,
+    gap: 8,
+    minHeight: 24,
     paddingHorizontal: spacing.sm,
     paddingVertical: 4,
     borderRadius: radius.sm,
     backgroundColor: colors.surfaceMuted,
   },
-  dot: { width: 6, height: 6, borderRadius: 3 },
-  label: { ...typography.micro, fontWeight: '600', flexShrink: 1 },
+  dot: { width: 8, height: 8, borderRadius: 3 },
+  label: { ...typography.caption, fontFamily: fontFamily.medium, flexShrink: 1 },
   rows: { gap: 2, paddingVertical: spacing.xs, paddingHorizontal: spacing.sm },
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
-  day: { ...typography.micro, color: colors.inkFaint, width: 14, fontWeight: '600' },
-  text: { ...typography.micro, color: colors.inkSoft, flex: 1, fontWeight: '400' },
+  day: { ...typography.caption, color: colors.inkFaint, width: 16, fontFamily: fontFamily.medium },
+  text: { ...typography.caption, color: colors.inkSoft, flex: 1, fontFamily: fontFamily.regular },
 });

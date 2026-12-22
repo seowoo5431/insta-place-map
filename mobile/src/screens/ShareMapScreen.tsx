@@ -13,7 +13,7 @@ import { useAndroidBack } from '../hooks/useAndroidBack';
 import { ErrorNotice } from '../components/ErrorNotice';
 import { PressableScale } from '../components/PressableScale';
 import { hapticLight } from '../services/haptics';
-import { opacity, radius, spacing, typography } from '../theme';
+import { opacity, radius, spacing, typography, fontFamily } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 
@@ -123,7 +123,7 @@ export function ShareMapScreen({ api, meta, onClose, onOpenCollection, onChanged
     try {
       // `url` 은 넘기지 않는다 — message 안의 주소로 카톡이 미리보기 카드를 한 장만 만든다.
       await Share.share({
-        message: `${collection.title} · ${collection.place_count}곳\n${shareUrlWithRef(collection)}\n\n땅콩에서 통째로 내 지도에 담을 수 있어요 🥜`,
+        message: `${collection.title} · ${collection.place_count}곳\n${shareUrlWithRef(collection)}\n\n땅콩에서 통째로 내 지도에 담을 수 있어요`,
         title: collection.title,
       });
     } catch (err) {
@@ -181,7 +181,7 @@ export function ShareMapScreen({ api, meta, onClose, onOpenCollection, onChanged
 
       {notice ? (
         <View style={styles.notice}>
-          <Ionicons name="information-circle" size={14} color={colors.accentIcon} />
+          <Ionicons name="information-circle" size={16} color={colors.accent} />
           <Text style={styles.noticeText}>{notice}</Text>
         </View>
       ) : null}
@@ -403,9 +403,9 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.accentSoft,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
   },
-  noticeText: { ...typography.micro, color: colors.accentDark, flex: 1 },
+  noticeText: { ...typography.caption, color: colors.accentDark, flex: 1 },
   errorWrap: { paddingHorizontal: spacing.screen },
   errorBanner: {
     marginHorizontal: spacing.lg,
@@ -418,16 +418,16 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     justifyContent: 'space-between',
     gap: spacing.sm,
   },
-  errorText: { ...typography.micro, color: colors.danger, flex: 1, fontWeight: '400' },
-  retry: { ...typography.micro, color: colors.danger, textDecorationLine: 'underline' },
+  errorText: { ...typography.caption, color: colors.danger, flex: 1, fontFamily: fontFamily.regular },
+  retry: { ...typography.caption, color: colors.danger, textDecorationLine: 'underline' },
   body: { padding: spacing.lg, gap: spacing.md },
   card: {
     backgroundColor: colors.card,
     borderRadius: radius.lg,
     padding: spacing.lg,
-    gap: 6,
+    gap: 8,
   },
-  label: { ...typography.micro, color: colors.inkFaint },
+  label: { ...typography.caption, color: colors.inkFaint },
   labelGap: { marginTop: spacing.md },
   input: {
     borderRadius: radius.md,
@@ -440,16 +440,16 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.lineStrong,
   },
-  chipRow: { gap: 6, paddingVertical: 2, paddingRight: spacing.lg },
+  chipRow: { gap: 8, paddingVertical: 2, paddingRight: spacing.lg },
   chip: {
     paddingHorizontal: 12,
-    paddingVertical: 7,
+    paddingVertical: 8,
     borderRadius: radius.pill,
     backgroundColor: colors.card,
   },
   chipOn: { backgroundColor: colors.primary },
   chipTextOn: { color: colors.onPrimary },
-  chipText: { ...typography.micro, color: colors.inkSoft, fontSize: 12 },
+  chipText: { ...typography.caption, color: colors.inkSoft, fontSize: 12 },
 
   switchRow: {
     flexDirection: 'row',
@@ -461,46 +461,46 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.surfaceMuted,
   },
   switchText: { flex: 1, gap: 2 },
-  switchTitle: { ...typography.small, color: colors.ink, fontWeight: '700' },
-  switchHint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
+  switchTitle: { ...typography.small, color: colors.ink, fontFamily: fontFamily.bold },
+  switchHint: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.regular },
   primaryButton: {
     marginTop: spacing.lg,
-    paddingVertical: 14,
+    paddingVertical: 16,
     borderRadius: radius.pill,
     backgroundColor: colors.primary,
     alignItems: 'center',
   },
   primaryButtonOff: { opacity: opacity.disabled },
-  primaryText: { ...typography.subtitle, color: colors.onPrimary, fontWeight: '700' },
+  primaryText: { ...typography.heading, color: colors.onPrimary, fontFamily: fontFamily.bold },
   emptyHint: { ...typography.small, color: colors.inkFaint, marginTop: spacing.sm, textAlign: 'center' },
   resultCard: { borderColor: colors.mintSoft, backgroundColor: colors.mintSoft },
-  resultHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  resultTitle: { ...typography.subtitle, color: colors.ink, flex: 1 },
+  resultHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  resultTitle: { ...typography.heading, color: colors.ink, flex: 1 },
   resultUrl: { ...typography.small, color: colors.inkSoft, marginTop: 4 },
-  resultHint: { ...typography.micro, color: colors.inkSoft, fontWeight: '400', lineHeight: 17, marginTop: 4 },
+  resultHint: { ...typography.caption, color: colors.inkSoft, fontFamily: fontFamily.regular, lineHeight: 17, marginTop: 4 },
   resultActions: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.md },
   resultSlot: { flex: 1 },
   resultPrimary: {
-    paddingVertical: 11,
+    paddingVertical: 12,
     borderRadius: radius.md,
     backgroundColor: colors.ink,
     alignItems: 'center',
   },
-  resultPrimaryText: { ...typography.small, color: colors.onPrimary, fontWeight: '700' },
+  resultPrimaryText: { ...typography.small, color: colors.onPrimary, fontFamily: fontFamily.bold },
   resultGhost: {
-    paddingVertical: 11,
+    paddingVertical: 12,
     borderRadius: radius.md,
     backgroundColor: colors.card,
     alignItems: 'center',
   },
-  resultGhostText: { ...typography.small, color: colors.ink, fontWeight: '700' },
+  resultGhostText: { ...typography.small, color: colors.ink, fontFamily: fontFamily.bold },
   listHead: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     marginTop: spacing.sm,
   },
-  listTitle: { ...typography.subtitle, color: colors.ink },
+  listTitle: { ...typography.heading, color: colors.ink },
   shareItem: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -510,11 +510,11 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     borderBottomColor: colors.line,
   },
   shareBody: { flex: 1, gap: 2 },
-  shareTitle: { ...typography.small, color: colors.ink, fontWeight: '700' },
-  shareMeta: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
+  shareTitle: { ...typography.small, color: colors.ink, fontFamily: fontFamily.bold },
+  shareMeta: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.regular },
   iconButton: {
-    width: 34,
-    height: 34,
+    width: 32,
+    height: 32,
     borderRadius: radius.sm,
     backgroundColor: colors.card,
     alignItems: 'center',

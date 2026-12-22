@@ -8,7 +8,7 @@ import type { MapSymbolPlace, MapSymbolTap, VenuePhotoAttribution } from '../api
 import { AppText as Text } from './AppText';
 import { PhotoViewer, type ViewerPhoto } from './PhotoViewer';
 import { PressableScale } from './PressableScale';
-import { radius, spacing, typography } from '../theme';
+import { radius, spacing, typography, fontFamily } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { venuePhotoCreditLabel, venuePhotoCreditText, venuePhotoLink } from '../utils/venuePhotoCredit';
@@ -216,7 +216,7 @@ export function VenuePhoto({ api, placeId, symbol, place, fallback, height, over
       <Text style={styles.creditText} numberOfLines={1}>
         {venuePhotoCreditText(attribution)}
       </Text>
-      {creditUrl ? <Ionicons name="open-outline" size={11} color={colors.inkFaint} /> : null}
+      {creditUrl ? <Ionicons name="open-outline" size={16} color={colors.inkFaint} /> : null}
     </PressableScale>
   );
 
@@ -330,7 +330,7 @@ function Gallery({ uris, attribution, credit = true, name, height, overlay, inde
           style={styles.credit}
         >
           <Text style={styles.creditText} numberOfLines={1}>{venuePhotoCreditText(attribution)}</Text>
-          {creditUrl ? <Ionicons name="open-outline" size={11} color={colors.inkFaint} /> : null}
+          {creditUrl ? <Ionicons name="open-outline" size={16} color={colors.inkFaint} /> : null}
         </PressableScale>
       ) : null}
     </>
@@ -407,20 +407,20 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'flex-end',
-    gap: 3,
+    gap: 4,
   },
-  creditText: { ...typography.micro, fontWeight: '400', color: colors.inkFaint },
+  creditText: { ...typography.caption, fontFamily: fontFamily.regular, color: colors.inkFaint },
   image: { width: '100%', height: IMAGE_HEIGHT },
   imagePress: { width: '100%' },
   counter: {
     position: 'absolute',
     top: spacing.sm,
     right: spacing.sm,
-    paddingHorizontal: 7,
+    paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: radius.sm,
     backgroundColor: 'rgba(0,0,0,0.45)',
   },
-  counterText: { ...typography.micro, fontWeight: '600', color: '#FFFFFF' },
+  counterText: { ...typography.caption, fontFamily: fontFamily.medium, color: '#FFFFFF' },
   pending: { position: 'absolute', left: 0, right: 0, top: 0, height: 1, opacity: 0, overflow: 'hidden' },
 });

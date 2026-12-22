@@ -16,7 +16,7 @@ import { useAndroidBack } from '../hooks/useAndroidBack';
 import { useThemeColors } from '../hooks/useTheme';
 import { hapticLight } from '../services/haptics';
 import { openWithRouteProvider, rememberRouteProvider, type RouteProvider } from '../services/routePreference';
-import { radius, shadow, spacing, typography } from '../theme';
+import { radius, shadow, spacing, typography, fontFamily } from '../theme';
 import type { ThemeColors } from '../theme/dark';
 import { openRouteLink, routeLegLinks, routeLinksFor } from '../utils/mapLinks';
 import {
@@ -331,7 +331,7 @@ export function RouteScreen({ api, title, places, onClose, onPlacesChanged }: Ro
       <View style={[styles.header, { top: insets.top + spacing.sm }]}>
         <View style={styles.headerPill}>
           <PressableScale accessibilityRole="button" accessibilityLabel="동선 닫기" onPress={onClose} hitSlop={6} style={styles.roundButton}>
-            <Ionicons name="chevron-back" size={21} color={colors.ink} />
+            <Ionicons name="chevron-back" size={20} color={colors.ink} />
           </PressableScale>
           <View style={styles.headerText}>
             <Text style={styles.headerTitle}>동선</Text>
@@ -445,7 +445,7 @@ export function RouteScreen({ api, title, places, onClose, onPlacesChanged }: Ro
             containerStyle={styles.footerSlot}
             style={[styles.footerButton, styles.footerSecondary, !active ? styles.footerOff : null]}
           >
-            <Ionicons name="shuffle" size={15} color={colors.ink} />
+            <Ionicons name="shuffle" size={16} color={colors.ink} />
             <Text style={styles.footerSecondaryText}>최적 순서</Text>
           </PressableScale>
           <PressableScale
@@ -460,7 +460,7 @@ export function RouteScreen({ api, title, places, onClose, onPlacesChanged }: Ro
             containerStyle={styles.footerSlot}
             style={[styles.footerButton, styles.footerPrimary, !active ? styles.footerOff : null]}
           >
-            <Ionicons name="navigate" size={15} color={colors.onPrimary} />
+            <Ionicons name="navigate" size={16} color={colors.onPrimary} />
             <Text style={styles.footerPrimaryText}>이동 시작</Text>
           </PressableScale>
         </View>
@@ -508,7 +508,7 @@ export function RouteScreen({ api, title, places, onClose, onPlacesChanged }: Ro
                 onPress={() => setMapPick(null)}
                 style={styles.pickBannerClose}
               >
-                <Ionicons name="close" size={15} color={colors.inkSoft} />
+                <Ionicons name="close" size={16} color={colors.inkSoft} />
               </PressableScale>
             </View>
             <PressableScale
@@ -557,38 +557,37 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 9,
-    paddingLeft: 5,
+    gap: 8,
+    paddingLeft: 4,
     paddingRight: spacing.lg,
-    paddingVertical: 5,
+    paddingVertical: 4,
     borderRadius: radius.pill,
     backgroundColor: colors.surface,
-    ...shadow.bar,
+    ...shadow.md,
   },
   roundButton: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.surfaceMuted,
   },
   headerText: { flex: 1, minWidth: 0 },
-  headerTitle: { ...typography.subtitle, fontWeight: '700', color: colors.ink, lineHeight: 20 },
-  headerSub: { ...typography.micro, fontWeight: '500', color: colors.inkFaint, fontSize: 12, lineHeight: 15 },
+  headerTitle: { ...typography.heading, fontFamily: fontFamily.bold, color: colors.ink, lineHeight: 20 },
+  headerSub: { ...typography.caption, fontFamily: fontFamily.medium, color: colors.inkFaint, fontSize: 12, lineHeight: 15, fontVariant: ['tabular-nums'] },
   headerCount: {
-    height: 34,
+    fontVariant: ['tabular-nums'],
+    height: 32,
     fontSize: 13,
-    fontWeight: '700',
+    fontFamily: fontFamily.bold,
     lineHeight: 18,
-    letterSpacing: -0.2,
     color: colors.ink,
     backgroundColor: colors.surface,
     borderRadius: radius.pill,
-    paddingHorizontal: 13,
+    paddingHorizontal: 12,
     paddingVertical: 8,
     overflow: 'hidden',
-    ...shadow.bar,
   },
   sheet: {
     position: 'absolute',
@@ -600,11 +599,11 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     borderTopRightRadius: radius.xl,
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.sm,
-    ...shadow.floating,
+    ...shadow.md,
   },
   grip: {
     alignSelf: 'center',
-    width: 38,
+    width: 40,
     height: 4,
     borderRadius: 2,
     backgroundColor: colors.lineStrong,
@@ -612,15 +611,15 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   sheetHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   sheetTitleBox: { flex: 1, gap: 2 },
-  sheetTitle: { ...typography.heading, fontSize: 20, lineHeight: 25, letterSpacing: -0.5, fontWeight: '700', color: colors.ink },
-  sheetSub: { ...typography.micro, fontWeight: '500', color: colors.inkFaint, fontSize: 12, lineHeight: 16 },
+  sheetTitle: { ...typography.heading, fontSize: 21, lineHeight: 28, letterSpacing: -0.5, fontFamily: fontFamily.bold, color: colors.ink },
+  sheetSub: { ...typography.caption, fontFamily: fontFamily.medium, color: colors.inkFaint, fontSize: 12, lineHeight: 16 },
   modeToggle: { marginTop: spacing.sm },
   notice: { ...typography.small, color: colors.accentDark, paddingTop: spacing.xs },
   list: { marginTop: spacing.sm, flexShrink: 1 },
   listContent: { paddingBottom: spacing.sm },
-  footnote: { ...typography.micro, fontWeight: '400', color: colors.inkFaint, paddingTop: spacing.sm, paddingLeft: 34 + spacing.sm },
+  footnote: { ...typography.caption, fontFamily: fontFamily.regular, color: colors.inkFaint, paddingTop: spacing.sm, paddingLeft: 32 + spacing.sm },
   emptyBox: { paddingVertical: spacing.lg, gap: 4 },
-  emptyTitle: { ...typography.subtitle, color: colors.ink },
+  emptyTitle: { ...typography.heading, color: colors.ink },
   emptyBody: { ...typography.small, color: colors.inkSoft },
   footer: { flexDirection: 'row', gap: 8, paddingTop: spacing.sm, paddingBottom: spacing.sm },
   /** 세 버튼이 1:1:1 로 꽉 차게 — 폭은 바깥 Pressable(containerStyle)이 정한다. */
@@ -632,14 +631,14 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 4,
-    minHeight: 50,
+    minHeight: 48,
     paddingHorizontal: 4,
     borderRadius: radius.pill,
   },
   footerPrimary: { backgroundColor: colors.primary },
-  footerPrimaryText: { ...typography.body, fontSize: 14, fontWeight: '700', letterSpacing: -0.3, color: colors.onPrimary },
+  footerPrimaryText: { ...typography.body, fontSize: 13, fontFamily: fontFamily.bold, letterSpacing: 0, color: colors.onPrimary },
   footerSecondary: { backgroundColor: colors.surfaceWarm },
-  footerSecondaryText: { ...typography.body, fontSize: 14, fontWeight: '700', letterSpacing: -0.3, color: colors.ink },
+  footerSecondaryText: { ...typography.body, fontSize: 13, fontFamily: fontFamily.bold, letterSpacing: 0, color: colors.ink },
   footerOff: { opacity: 0.45 },
   // 2026-12-21: 지도에서 고른 곳 확인 배너 — 오른쪽 지도 줌 버튼 자리는 비워 둔다.
   pickBannerWrap: {
@@ -651,26 +650,26 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   pickBanner: {
     backgroundColor: colors.surface,
     borderRadius: radius.lg,
-    padding: 10,
+    padding: 8,
     gap: 8,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.line,
-    ...shadow.floating,
+    ...shadow.md,
   },
-  pickBannerHead: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  pickBannerHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   pickBannerText: { flex: 1, minWidth: 0, gap: 1 },
-  pickBannerName: { ...typography.body, fontSize: 14, fontWeight: '700', letterSpacing: -0.2, color: colors.ink, lineHeight: 18 },
-  pickBannerMeta: { ...typography.micro, fontSize: 11.5, fontWeight: '500', color: colors.inkFaint, lineHeight: 15 },
-  pickBannerClose: { width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceMuted },
+  pickBannerName: { ...typography.body, fontSize: 13, fontFamily: fontFamily.bold, letterSpacing: 0, color: colors.ink, lineHeight: 20 },
+  pickBannerMeta: { ...typography.caption, fontSize: 12, fontFamily: fontFamily.medium, color: colors.inkFaint, lineHeight: 18 },
+  pickBannerClose: { width: 24, height: 24, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceMuted },
   pickBannerButton: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 5,
-    minHeight: 42,
+    gap: 4,
+    minHeight: 40,
     paddingHorizontal: spacing.sm,
     borderRadius: radius.pill,
     backgroundColor: colors.primary,
   },
-  pickBannerButtonText: { ...typography.small, fontSize: 13.5, fontWeight: '700', letterSpacing: -0.2, color: colors.onPrimary, lineHeight: 18 },
+  pickBannerButtonText: { ...typography.small, fontSize: 13, fontFamily: fontFamily.bold, letterSpacing: 0, color: colors.onPrimary, lineHeight: 20 },
 });

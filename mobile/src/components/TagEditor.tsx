@@ -3,7 +3,7 @@ import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import { PressableScale } from './PressableScale';
-import { opacity, radius, spacing, touchSize, typography } from '../theme';
+import { opacity, radius, spacing, touchSize, typography, fontFamily } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { MAX_TAGS, normalizeTag, suggestTags } from '../utils/tags';
@@ -59,7 +59,7 @@ export function TagEditor({ vocabulary, selected, onChange, hint, max = MAX_TAGS
             style={styles.chipOn}
           >
             <Text style={styles.chipOnText}>{tag}</Text>
-            <Ionicons name="close" size={12} color={colors.accentIcon} />
+            <Ionicons name="close" size={16} color={colors.accent} />
           </PressableScale>
         ))}
         {selected.length === 0 ? <Text style={styles.emptyText}>아직 고른 태그가 없어요</Text> : null}
@@ -70,7 +70,7 @@ export function TagEditor({ vocabulary, selected, onChange, hint, max = MAX_TAGS
           value={draft}
           onChangeText={setDraft}
           onSubmitEditing={add}
-          placeholder={full ? `태그는 ${max}개까지예요` : '태그 직접 넣기 (예: 웨이팅주의)'}
+          placeholder={full ? `태그는 ${max}개까지예요` : '태그 추가'}
           placeholderTextColor={colors.inkFaint}
           style={styles.input}
           maxLength={12}
@@ -86,7 +86,7 @@ export function TagEditor({ vocabulary, selected, onChange, hint, max = MAX_TAGS
           disabled={full || normalizeTag(draft) === null}
           style={[styles.addButton, full || normalizeTag(draft) === null ? styles.addButtonOff : null]}
         >
-          <Ionicons name="add" size={18} color={colors.onPrimary} />
+          <Ionicons name="add" size={20} color={colors.onPrimary} />
         </PressableScale>
       </View>
 
@@ -115,18 +115,18 @@ export function TagEditor({ vocabulary, selected, onChange, hint, max = MAX_TAGS
 
 const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   wrap: { gap: spacing.sm },
-  selectedRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  emptyText: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
+  selectedRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  emptyText: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.regular },
   chipOn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 8,
     borderRadius: radius.pill,
     backgroundColor: colors.peanutSoft,
   },
-  chipOnText: { ...typography.small, color: colors.accent, fontWeight: '700' },
+  chipOnText: { ...typography.small, color: colors.accent, fontFamily: fontFamily.bold },
   inputRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   input: {
     flex: 1,
@@ -135,7 +135,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     borderRadius: radius.md,
     backgroundColor: colors.surface,
     color: colors.ink,
-    fontSize: 14,
+    fontSize: 13,
   },
   addButton: {
     width: 40,
@@ -146,16 +146,16 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     justifyContent: 'center',
   },
   addButtonOff: { opacity: opacity.disabled },
-  hint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
-  suggestRow: { gap: 6, paddingRight: spacing.md },
+  hint: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.regular },
+  suggestRow: { gap: 8, paddingRight: spacing.md },
   chip: {
-    paddingHorizontal: 11,
-    paddingVertical: 7,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
     borderRadius: radius.pill,
     backgroundColor: colors.surface,
     minHeight: touchSize - 8,
     justifyContent: 'center',
   },
   chipOff: { opacity: opacity.disabled },
-  chipText: { ...typography.small, color: colors.inkSoft, fontWeight: '600' },
+  chipText: { ...typography.small, color: colors.inkSoft, fontFamily: fontFamily.medium },
 });

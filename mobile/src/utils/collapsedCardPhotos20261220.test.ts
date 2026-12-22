@@ -84,7 +84,7 @@ test('접힌 카드 사진은 가로 스크롤 없이 카드 폭을 채우는 3�
   // 사진 보기에는 3장 뒤의 사진까지 모두 넘겨 본다.
   assert.match(strip, /shots\.map\(\(uri, index\) => \(\{ id: `pin-\$\{index\}`, uri, caption: name \}\)\)/);
   // 카드 폭을 꽉 채우는 flex 칸 3개(사진 1장이면 1장이 꽉 차게). 2026-12-20 시안: 높이 120px.
-  assert.match(home, /compactStrip: \{ flexDirection: 'row', gap: 6 \}/);
+  assert.match(home, /compactStrip: \{ flexDirection: 'row', gap: 8 \}/);
   assert.match(home, /compactShotSlot: \{ flex: 1, height: 120, minWidth: 0 \}/);
   assert.match(home, /compactShotMore:/);
 });

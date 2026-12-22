@@ -108,5 +108,5 @@ test('지원 링크 안내: 인스타·유튜브·네이버 블로그·카카오
     assert.ok(platforms.includes(platform), platform);
   }
   assert.ok(SUPPORTED_SOURCES.every((source) => source.example.includes('…')));
-  assert.match(CAPTION_EXAMPLE, /📍/);
+  assert.equal(/📍/.test(CAPTION_EXAMPLE), false, '예시 문구에 이모지가 남아 있다');
 });

@@ -256,12 +256,13 @@ test('#36 시스템 알림창은 앱 안 카드로 모으고, 남은 Alert 는 �
   assert.match(read('components/AppDialog.tsx'), /subscribeConfirm/);
 });
 
-test('#35 글래스 면은 블러 없이 여러 겹(광택·윗선·그늘)으로 깊이를 준다', () => {
+test('#35 언슬롭 1차: 글래스 면은 가짜 유리 겹을 걷어 내고 단색 면 + 헤어라인만 둔다', () => {
   const glass = read('components/GlassSurface.tsx');
-  assert.match(glass, /GLASS_SHEEN_OPACITY/);
-  assert.match(glass, /GLASS_SHADE_OPACITY/);
-  assert.match(glass, /topLine/);
-  assert.match(glass, /shade/);
+  assert.equal(glass.includes('GLASS_SHEEN_OPACITY'), false, '가짜 유리 광택이 남아 있다');
+  assert.equal(glass.includes('GLASS_SHADE_OPACITY'), false, '가짜 유리 그늘이 남아 있다');
+  assert.equal(glass.includes('topLine'), false, '유리 윗선 겹이 남아 있다');
+  assert.match(glass, /backgroundColor: colors\.surface/);
+  assert.match(glass, /borderColor: colors\.line/);
   // 네이티브 모듈(BlurView)을 새로 들이지 않는다(Expo Go 에서 그대로 동작).
   assert.ok(!glass.includes("from 'expo-blur'"));
 });

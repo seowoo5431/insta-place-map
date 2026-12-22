@@ -46,7 +46,7 @@ export const ADD_PLACE_TABS = [
 export type AddPlaceTab = (typeof ADD_PLACE_TABS)[number]['key'];
 
 export const SEARCH_LABELS = {
-  placeholder: '가게 이름이나 주소',
+  placeholder: '가게 검색',
   empty: '가게 이름이나 주소를 넣어 주세요.',
   searching: '찾는 중',
   none: '검색 결과가 없어요',

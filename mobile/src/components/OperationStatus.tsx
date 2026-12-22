@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
-import { radius, spacing, typography } from '../theme';
+import { radius, spacing, typography, fontFamily } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { operationCopy, type OperationKind, type OperationPhase } from '../utils/operationStatus';
@@ -21,7 +21,7 @@ export interface OperationStatusProps {
  * 진행 중에는 표식이 **계속 움직인다**(스피너). 표식과 제목 옆에 스피너를 두 번 두지 않는다.
  */
 function phaseIcon(phase: Exclude<OperationPhase, 'working' | 'saving'>, colors: ThemeColors): { name: keyof typeof Ionicons.glyphMap; color: string } {
-  if (phase === 'ready') return { name: 'eye-outline', color: colors.accentIcon };
+  if (phase === 'ready') return { name: 'eye-outline', color: colors.accent };
   if (phase === 'saved') return { name: 'checkmark', color: colors.mintDeep };
   if (phase === 'error') return { name: 'alert-circle-outline', color: colors.danger };
   return { name: 'link-outline', color: colors.inkSoft };
@@ -83,9 +83,9 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   markCompact: { width: 32, height: 32, borderRadius: 16 },
   markBusy: { backgroundColor: colors.peanutSoft },
-  copy: { flex: 1, minWidth: 0, gap: 3 },
-  title: { ...typography.subtitle, flexShrink: 1, color: colors.ink },
-  titleCompact: { ...typography.small, fontWeight: '700' },
+  copy: { flex: 1, minWidth: 0, gap: 4 },
+  title: { ...typography.heading, flexShrink: 1, color: colors.ink },
+  titleCompact: { ...typography.small, fontFamily: fontFamily.bold },
   detail: { ...typography.small, color: colors.inkSoft },
-  detailCompact: { ...typography.micro, color: colors.inkSoft },
+  detailCompact: { ...typography.caption, color: colors.inkSoft },
 });

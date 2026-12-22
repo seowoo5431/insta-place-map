@@ -97,7 +97,7 @@ test('상단 머리: 뒤로·제목을 한 알약에 묶고, 곳 수는 오른�
   const screen = read('screens/RouteScreen.tsx');
   assert.match(screen, /headerPill: \{\s*flex: 1,/, '제목 알약이 남은 폭을 차지해 곳 수를 오른쪽 끝으로 보낸다');
   assert.match(screen, /headerText: \{ flex: 1, minWidth: 0 \}/, '제목·부제가 알약 안에서 남은 폭을 쓴다');
-  assert.match(screen, /headerCount: \{\s*height: 34,\s*fontSize: 13,/, '곳 수 글자가 11px 로 작았다');
+  assert.match(screen, /headerCount: \{[\s\S]{0,80}height: 32,\s*fontSize: 13,/, '곳 수 글자가 12px 보다 작거나 높이가 다르다');
 });
 
 test('하단 시트는 화면 높이의 0.56(최대 480)까지 열려 3곳이 스크롤 없이 보인다', () => {

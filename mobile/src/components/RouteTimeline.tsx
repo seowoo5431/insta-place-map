@@ -14,7 +14,7 @@ import { AppImage } from './AppImage';
 import { AppText as Text } from './AppText';
 import { categoryIcon } from './PlaceCard';
 import { PressableScale } from './PressableScale';
-import { radius, spacing, typography } from '../theme';
+import { radius, spacing, typography, fontFamily } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 
@@ -216,7 +216,7 @@ function Dots({ colors }: { colors: ThemeColors }) {
 }
 
 const stylesDots = StyleSheet.create({
-  wrap: { alignItems: 'center', gap: 3, paddingVertical: 4 },
+  wrap: { alignItems: 'center', gap: 4, paddingVertical: 4 },
   dot: { width: 2, height: 2, borderRadius: 1 },
 });
 
@@ -225,32 +225,27 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   railCell: { width: 28, alignItems: 'center' },
   // 2026-12-20 시안: 번호는 모두 앰버 원(26px) + 잉크 숫자. 출발점은 `출발` 칩으로 구분한다.
   badge: {
-    width: 26,
-    height: 26,
+    width: 24,
+    height: 24,
     borderRadius: 13,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.accentIcon,
+    backgroundColor: colors.accent,
     borderWidth: 2,
     borderColor: colors.surface,
-    shadowColor: colors.accentIcon,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.35,
-    shadowRadius: 6,
-    elevation: 2,
   },
-  badgeStart: { backgroundColor: colors.accentIcon },
-  badgeText: { ...typography.small, fontSize: 13.5, fontWeight: '700', color: colors.onPeanut, lineHeight: 17 },
-  badgeTextStart: { color: colors.onPeanut },
+  badgeStart: { backgroundColor: colors.accent },
+  badgeText: { ...typography.small, fontSize: 13, fontFamily: fontFamily.bold, color: colors.onPrimary, lineHeight: 20, fontVariant: ['tabular-nums'] },
+  badgeTextStart: { color: colors.onPrimary },
   legRow: { flexDirection: 'row', alignItems: 'center', minHeight: 24, paddingVertical: 1 },
   legTexts: { flex: 1, minWidth: 0, gap: 1 },
-  legText: { ...typography.micro, fontSize: 12, lineHeight: 16, fontWeight: '500', color: colors.inkFaint },
-  legSummary: { ...typography.micro, fontSize: 11.5, lineHeight: 15, fontWeight: '600', color: colors.inkSoft },
+  legText: { ...typography.caption, fontSize: 12, lineHeight: 16, fontFamily: fontFamily.medium, color: colors.inkFaint },
+  legSummary: { ...typography.caption, fontSize: 12, lineHeight: 18, fontFamily: fontFamily.medium, color: colors.inkSoft, fontVariant: ['tabular-nums'] },
   stopRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    minHeight: 50,
+    gap: 8,
+    minHeight: 48,
     paddingVertical: 4,
     borderRadius: radius.md,
     backgroundColor: 'transparent',
@@ -262,7 +257,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
    * 주면 바깥 래퍼가 글자 폭만큼 줄어 이름·카테고리가 0px 로 찌그러진다(1215 제보).
    */
   bodyContainer: { flex: 1, minWidth: 0 },
-  body: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 },
+  body: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 },
   thumb: {
     width: THUMB,
     height: THUMB,
@@ -274,25 +269,25 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   thumbImage: { width: THUMB, height: THUMB },
   texts: { flex: 1, gap: 2 },
-  name: { ...typography.body, fontSize: 15, fontWeight: '700', letterSpacing: -0.25, color: colors.ink, lineHeight: 20 },
-  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  name: { ...typography.body, fontSize: 15, fontFamily: fontFamily.bold, letterSpacing: 0, color: colors.ink, lineHeight: 20 },
+  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   startChip: {
-    ...typography.micro,
-    fontSize: 10.5,
-    fontWeight: '700',
+    ...typography.caption,
+    fontSize: 12,
+    fontFamily: fontFamily.bold,
     color: colors.accentDark,
     backgroundColor: colors.accentSoft,
     borderRadius: 6,
-    paddingHorizontal: 6,
+    paddingHorizontal: 8,
     paddingVertical: 2,
     overflow: 'hidden',
     lineHeight: 13,
   },
-  meta: { ...typography.micro, fontSize: 12, fontWeight: '500', color: colors.inkFaint, flexShrink: 1, lineHeight: 16 },
+  meta: { ...typography.caption, fontSize: 12, fontFamily: fontFamily.medium, color: colors.inkFaint, flexShrink: 1, lineHeight: 16 },
   actions: { gap: 4, paddingLeft: 2 },
   actionRow: { flexDirection: 'row', gap: 4 },
   iconButton: {
-    width: 30,
+    width: 32,
     height: 28,
     borderRadius: 9,
     alignItems: 'center',

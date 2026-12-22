@@ -16,7 +16,7 @@ import { useHostToast, useOverlayHost } from '../hooks/useOverlayHost';
 import { useMotionSettings } from '../hooks/useMotionSettings';
 import { Snackbar } from './Snackbar';
 import type { SnackbarTone } from './Snackbar';
-import { radius, shadow, spacing, spring, typography } from '../theme';
+import { radius, shadow, spacing, spring, typography, fontFamily } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { PressableScale } from './PressableScale';
@@ -226,7 +226,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.surface,
     padding: spacing.xl,
     gap: spacing.sm,
-    ...shadow.floating,
+    ...shadow.md,
   },
   title: { ...typography.heading, color: colors.ink },
   message: { ...typography.body, color: colors.inkSoft, lineHeight: 21 },
@@ -234,13 +234,13 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   buttonSlot: { flex: 1 },
   button: { flex: 1, minHeight: 48, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' },
   cancel: { backgroundColor: colors.surfaceMuted },
-  cancelText: { ...typography.subtitle, color: colors.inkSoft },
+  cancelText: { ...typography.heading, color: colors.inkSoft },
   confirm: { backgroundColor: colors.primary },
-  confirmText: { ...typography.subtitle, color: colors.onPrimary, fontWeight: '700' },
+  confirmText: { ...typography.heading, color: colors.onPrimary, fontFamily: fontFamily.bold },
   destructive: { backgroundColor: colors.dangerSoft },
   destructiveText: { color: colors.danger },
   choiceList: { gap: spacing.xs, marginTop: spacing.sm },
   choice: { minHeight: 48, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceMuted },
   choiceDestructive: { backgroundColor: colors.dangerSoft },
-  choiceText: { ...typography.subtitle, color: colors.ink },
+  choiceText: { ...typography.heading, color: colors.ink },
 });

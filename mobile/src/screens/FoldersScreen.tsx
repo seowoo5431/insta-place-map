@@ -16,7 +16,7 @@ import { PressableScale } from '../components/PressableScale';
 import { hapticLight } from '../services/haptics';
 import { useAndroidBack } from '../hooks/useAndroidBack';
 import { loadClipboardWriter } from '../services/clipboardNative';
-import { FOLDER_COLOR_LABELS, FOLDER_COLOR_ORDER, FOLDER_COLOR_VALUES, folderColorValue, radius, spacing, typography } from '../theme';
+import { FOLDER_COLOR_LABELS, FOLDER_COLOR_ORDER, FOLDER_COLOR_VALUES, folderColorValue, radius, spacing, typography, fontFamily } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { writeClipboard } from '../utils/clipboard';
@@ -300,14 +300,13 @@ export function FoldersScreen({ api, onClose, onSelectPlace, onOpenSharedFolder,
               <View style={styles.detailGrip} />
             </View>
             <View style={styles.detailHead}>
-              <View style={[styles.colorDot, { backgroundColor: folderColorValue(memberFolder?.color) ?? colors.surfaceMuted }]} />
               <Text style={styles.heading} numberOfLines={1}>
-                {memberFolder?.emoji ?? '📁'} {memberFolder?.title ?? '폴더'}
+                {memberFolder?.title ?? '폴더'}
               </Text>
               {memberFolder?.role === 'editor' ? <Text style={styles.memberBadge}>함께</Text> : null}
               <Text style={styles.body}>{memberFolder?.place_count ?? 0}곳</Text>
               <PressableScale accessibilityRole="button" accessibilityLabel="닫기" onPress={close} disabled={busy} style={styles.back}>
-                <Ionicons name="close" size={22} color={colors.ink} />
+                <Ionicons name="close" size={24} color={colors.ink} />
               </PressableScale>
             </View>
 
@@ -372,7 +371,7 @@ export function FoldersScreen({ api, onClose, onSelectPlace, onOpenSharedFolder,
                 <Text style={styles.heading}>{editor.id ? '폴더 이름 수정' : '새 폴더'}</Text>
                 <PressableScale accessibilityRole="button" accessibilityLabel="닫기" onPress={close} disabled={busy}
                   style={styles.back}>
-                  <Ionicons name="close" size={22} color={colors.ink} />
+                  <Ionicons name="close" size={24} color={colors.ink} />
                 </PressableScale>
               </View>
               <Field label="폴더 이름" value={editor.title} maxLength={40} editable={!busy} error={editorError}
@@ -387,7 +386,7 @@ export function FoldersScreen({ api, onClose, onSelectPlace, onOpenSharedFolder,
                       accessibilityState={{ selected: on }}
                       onPress={() => setEditor({ ...editor, color: on ? null : color })}
                       style={[styles.colorChoice, { backgroundColor: FOLDER_COLOR_VALUES[color] }, on ? styles.colorChoiceOn : null]}>
-                      {on ? <Ionicons name="checkmark" size={15} color={colors.onPrimary} /> : null}
+                      {on ? <Ionicons name="checkmark" size={16} color={colors.onPrimary} /> : null}
                     </PressableScale>
                   );
                 })}
@@ -407,17 +406,16 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   back: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   headerText: { flex: 1, gap: 1 },
   title: { ...typography.display, color: colors.ink },
-  headerSub: { ...typography.micro, color: colors.inkFaint, fontWeight: '500', fontSize: 12, lineHeight: 17 },
+  headerSub: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.medium, fontSize: 12, lineHeight: 17 },
   heading: { ...typography.heading, color: colors.ink, flexShrink: 1 },
   body: { ...typography.small, color: colors.inkSoft },
   error: { ...typography.small, color: colors.danger },
   content: { padding: spacing.screen, gap: spacing.md },
   card: { backgroundColor: colors.card, borderRadius: radius.lg, padding: spacing.md, gap: spacing.sm },
-  boardHint: { ...typography.small, fontSize: 11.5, lineHeight: 16, color: colors.inkFaint, fontWeight: '500', paddingHorizontal: spacing.xs },
-  colorDot: { width: 10, height: 10, borderRadius: 5 },
+  boardHint: { ...typography.small, fontSize: 12, lineHeight: 18, color: colors.inkFaint, fontFamily: fontFamily.medium, paddingHorizontal: spacing.xs },
   memberBadge: {
-    ...typography.micro, color: colors.accentDark, backgroundColor: colors.accentSoft,
-    paddingHorizontal: 6, paddingVertical: 2, borderRadius: radius.sm, overflow: 'hidden', fontWeight: '700',
+    ...typography.caption, color: colors.accentDark, backgroundColor: colors.accentSoft,
+    paddingHorizontal: 8, paddingVertical: 2, borderRadius: radius.sm, overflow: 'hidden', fontFamily: fontFamily.bold,
   },
   colorRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   colorChoice: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
@@ -432,8 +430,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   backdrop: { ...StyleSheet.absoluteFill, backgroundColor: colors.overlay },
   sheet: { backgroundColor: colors.surface, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl,
     maxHeight: '90%' },
-  detailGripArea: { alignItems: 'center', justifyContent: 'center', height: 18 },
-  detailGrip: { width: 38, height: 4, borderRadius: 2, backgroundColor: colors.lineStrong },
+  detailGripArea: { alignItems: 'center', justifyContent: 'center', height: 20 },
+  detailGrip: { width: 40, height: 4, borderRadius: 2, backgroundColor: colors.lineStrong },
   detailHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.screen },
   detailMessage: { paddingHorizontal: spacing.screen },
   detailList: { flexGrow: 0 },

@@ -34,7 +34,7 @@ import { VenuePhoto } from '../components/VenuePhoto';
 import { PHOTO_DETAIL_WIDTH, photoUri } from '../utils/photos';
 import { PLACE_HERO_HEIGHT, PlaceCover, PlaceHeroOverlay } from '../components/PlaceHero';
 import { TagEditor } from '../components/TagEditor';
-import { opacity, radius, shadow, spacing, touchSize, typography } from '../theme';
+import { opacity, radius, shadow, spacing, touchSize, typography, fontFamily } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { formatPrice } from '../utils/shareInput';
@@ -614,7 +614,7 @@ export function PlaceDetailScreen({
         {/* 좌우 폭을 같게 잡아 제목이 오른쪽으로 밀리지 않게 한다(5차 점검). */}
         <View style={styles.headerSide}>
           <PressableScale hitSlop={8} accessibilityRole="button" accessibilityLabel="뒤로" onPress={requestBack} style={styles.back}>
-            <Ionicons name="chevron-back" size={22} color={colors.ink} />
+            <Ionicons name="chevron-back" size={24} color={colors.ink} />
           </PressableScale>
         </View>
         <Animated.View style={[styles.headerTitleWrap, { opacity: titleOpacity }]}>
@@ -626,7 +626,7 @@ export function PlaceDetailScreen({
           {/* 공유는 하단 액션 바로 옮겼다(헤더에 같은 버튼을 두 번 두지 않는다). */}
           {readOnly ? <View style={styles.headerSpacer} /> : (
             <PressableScale hitSlop={8} accessibilityRole="button" accessibilityLabel="삭제" hapticKind="warning" onPress={confirmDelete} style={styles.back}>
-              {deleting ? <ActivityIndicator size="small" color={colors.danger} /> : <Ionicons name="trash-outline" size={19} color={colors.danger} />}
+              {deleting ? <ActivityIndicator size="small" color={colors.danger} /> : <Ionicons name="trash-outline" size={20} color={colors.danger} />}
             </PressableScale>
           )}
         </View>
@@ -658,7 +658,7 @@ export function PlaceDetailScreen({
         {place.has_coords ? null : (
           <View style={styles.coordBanner}>
             <View style={styles.coordBannerHead}>
-              <Ionicons name="location-outline" size={16} color={colors.warn} />
+              <Ionicons name="location-outline" size={16} color={colors.accent} />
               <Text style={styles.coordBannerTitle}>지도에 핀이 없어요</Text>
             </View>
             <Text style={styles.coordBannerBody}>
@@ -682,7 +682,7 @@ export function PlaceDetailScreen({
                   onPress={() => void changeCategory(item)}
                   style={[styles.categoryOption, on ? styles.categoryOptionOn : null]}
                 >
-                  <Ionicons name={categoryIcon(item)} size={13} color={on ? colors.onPrimary : colors.inkSoft} />
+                  <Ionicons name={categoryIcon(item)} size={16} color={on ? colors.onPrimary : colors.inkSoft} />
                   <Text style={[styles.categoryOptionText, on ? styles.categoryOptionTextOn : null]}>{item}</Text>
                 </PressableScale>
               );
@@ -701,7 +701,7 @@ export function PlaceDetailScreen({
               })}
               containerStyle={styles.routeSlot} style={styles.routeButton}
             >
-              <Ionicons name="call-outline" size={17} color={colors.ink} />
+              <Ionicons name="call-outline" size={16} color={colors.ink} />
               <Text style={styles.routeText}>전화</Text>
             </PressableScale>
           ) : null}
@@ -710,7 +710,7 @@ export function PlaceDetailScreen({
               showToast('네이버 지도를 열지 못했어요.', { tone: 'error' });
             })}
             containerStyle={styles.routeSlot} style={styles.routeButton}>
-            <Ionicons name="storefront-outline" size={17} color={colors.ink} />
+            <Ionicons name="storefront-outline" size={16} color={colors.ink} />
             <Text style={styles.routeText}>{food ? '사진·메뉴' : '매장 정보'}</Text>
           </PressableScale>
         </View>
@@ -863,7 +863,7 @@ export function PlaceDetailScreen({
           <PressableScale accessibilityRole="button" accessibilityState={{ expanded: managementOpen }}
             style={styles.locationHead} onPress={() => setManagementOpen((open) => !open)}>
             <Text style={styles.sectionTitle}>장소 관리</Text>
-            <Ionicons name={managementOpen ? 'chevron-up' : 'chevron-down'} size={18} color={colors.inkSoft} />
+            <Ionicons name={managementOpen ? 'chevron-up' : 'chevron-down'} size={20} color={colors.inkSoft} />
           </PressableScale>
           {managementOpen ? <>
             {readOnly ? null : (
@@ -894,7 +894,7 @@ export function PlaceDetailScreen({
           >
             <Text style={styles.affiliateText}>{place.affiliate.label}</Text>
             <Text style={styles.affiliateBadge}>{place.affiliate.disclosure}</Text>
-            <Ionicons name="open-outline" size={14} color={colors.inkFaint} />
+            <Ionicons name="open-outline" size={16} color={colors.inkFaint} />
           </PressableScale>
         ) : null}
 
@@ -945,7 +945,7 @@ export function PlaceDetailScreen({
             onPress={() => { if (routeLinks) void openWithRouteProvider(openRoute); }}
             containerStyle={styles.actionPrimarySlot}
             style={[styles.actionPrimary, !routeLinks ? styles.actionPrimaryOff : null]}>
-            <Ionicons name="navigate" size={17} color={colors.onPrimary} />
+            <Ionicons name="navigate" size={16} color={colors.onPrimary} />
             <Text kind="tight" style={styles.actionPrimaryText}>길찾기</Text>
           </PressableScale>
           {/* 2026-12-18 AI 테스터(소라): 종이비행기 아이콘만 있어서 '같이 가자'를 못 찾았다.
@@ -960,7 +960,7 @@ export function PlaceDetailScreen({
               <ActivityIndicator size="small" color={colors.ink} />
             ) : (
               <>
-                <Ionicons name="paper-plane-outline" size={18} color={colors.ink} />
+                <Ionicons name="paper-plane-outline" size={20} color={colors.ink} />
                 <Text kind="tight" style={styles.actionShareText}>같이 가자</Text>
               </>
             )}
@@ -980,13 +980,13 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingBottom: spacing.sm,
   },
-  back: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.card },
-  // 좌우에 같은 폭(36 + 36 + 6)을 두어 가운데 제목이 정확히 중앙에 온다.
-  headerSide: { width: 78, height: 36, flexDirection: 'row', alignItems: 'center' },
-  headerActions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 6 },
+  back: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.card },
+  // 좌우에 같은 폭(40 + 40 + 8)을 두어 가운데 제목이 정확히 중앙에 온다.
+  headerSide: { width: 88, height: 40, flexDirection: 'row', alignItems: 'center' },
+  headerActions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 8 },
   // 읽기 전용에서 삭제 버튼 자리를 채우는 빈 자리(배경·테두리 없음).
-  headerSpacer: { width: 36, height: 36 },
-  shareButton: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.card },
+  headerSpacer: { width: 40, height: 40 },
+  shareButton: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.card },
   headerTitle: { ...typography.title, color: colors.ink, flex: 1, textAlign: 'center' },
   body: { padding: spacing.lg, gap: spacing.md },
   // 하단 액션 바(쏙핀): 화면 끝에 붙고 위쪽만 헤어라인으로 나뉜다.
@@ -1003,7 +1003,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.surface,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.line,
-    ...shadow.floating,
+    ...shadow.md,
   },
   actionIcon: {
     width: 48,
@@ -1021,35 +1021,35 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
-    paddingHorizontal: 14,
+    gap: 8,
+    paddingHorizontal: 16,
     borderRadius: radius.pill,
     backgroundColor: colors.surfaceMuted,
   },
-  actionShareText: { ...typography.small, color: colors.ink, fontWeight: '700' },
+  actionShareText: { ...typography.small, color: colors.ink, fontFamily: fontFamily.bold },
   actionPrimary: {
     flex: 1,
     minHeight: 48,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: 8,
     borderRadius: radius.pill,
     backgroundColor: colors.primary,
   },
   actionPrimaryOff: { opacity: opacity.disabled },
-  actionPrimaryText: { ...typography.subtitle, color: colors.onPrimary, fontWeight: '700' },
+  actionPrimaryText: { ...typography.heading, color: colors.onPrimary, fontFamily: fontFamily.bold },
   // 사진 위 오버레이가 이름을 보여 주므로 헤더 제목은 스크롤하면 생긴다.
   headerTitleWrap: { flex: 1, justifyContent: 'center' },
   sampleFloating: {
-    ...typography.micro,
+    ...typography.caption,
     position: 'absolute',
     top: spacing.sm,
     right: spacing.sm,
     color: colors.white,
     backgroundColor: 'rgba(10,14,20,0.55)',
-    paddingHorizontal: 7,
-    paddingVertical: 3,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
     borderRadius: radius.sm,
     overflow: 'hidden',
   },
@@ -1057,7 +1057,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   categoryPicker: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 6,
+    gap: 8,
     backgroundColor: colors.card,
     borderRadius: radius.lg,
     padding: spacing.md,
@@ -1073,20 +1073,20 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     minHeight: 36,
   },
   categoryOptionOn: { backgroundColor: colors.primary },
-  categoryOptionText: { ...typography.small, color: colors.inkSoft, fontWeight: '600' },
-  categoryOptionTextOn: { color: colors.onPrimary, fontWeight: '700' },
+  categoryOptionText: { ...typography.small, color: colors.inkSoft, fontFamily: fontFamily.medium },
+  categoryOptionTextOn: { color: colors.onPrimary, fontFamily: fontFamily.bold },
   // 9차 B: 제목+화살표만 있어 누를 수 있는 줄이 22px 였다 — 터치 영역을 44pt 로 올린다(보이는 모양 그대로).
   locationHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, minHeight: touchSize },
-  tagRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 5 },
+  tagRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
   tag: {
-    ...typography.micro,
+    ...typography.caption,
     color: colors.accentDark,
     backgroundColor: colors.accentSoft,
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: radius.sm,
     overflow: 'hidden',
-    fontWeight: '600',
+    fontFamily: fontFamily.medium,
   },
   // 쏙핀식 카드: 회색 면 대신 흰 면 + 헤어라인 테두리(사진·메뉴·기록이 같은 결로 놓인다).
   card: {
@@ -1097,7 +1097,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     padding: spacing.screen,
     gap: spacing.md,
   },
-  sectionTitle: { ...typography.subtitle, color: colors.ink },
+  sectionTitle: { ...typography.heading, color: colors.ink },
   // 5차 C: 핀이 없는 장소의 이유 배너(상세 상단). 경고색은 글자·아이콘에만 쓴다.
   coordBanner: {
     marginTop: spacing.sm,
@@ -1109,25 +1109,25 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     paddingHorizontal: spacing.screen,
     paddingVertical: spacing.md,
   },
-  coordBannerHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  coordBannerTitle: { ...typography.subtitle, color: colors.ink, flex: 1 },
-  coordBannerBody: { ...typography.small, color: colors.inkSoft, fontWeight: '400', lineHeight: 19 },
-  verdictRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  verdictChip: { minHeight: 38, justifyContent: 'center' },
-  verdictPillFace: { minHeight: 34, paddingHorizontal: 14, paddingVertical: 8 },
-  verdictText: { ...typography.small, fontWeight: '600' },
+  coordBannerHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  coordBannerTitle: { ...typography.heading, color: colors.ink, flex: 1 },
+  coordBannerBody: { ...typography.small, color: colors.inkSoft, fontFamily: fontFamily.regular, lineHeight: 19 },
+  verdictRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  verdictChip: { minHeight: 40, justifyContent: 'center' },
+  verdictPillFace: { minHeight: 32, paddingHorizontal: 16, paddingVertical: 8 },
+  verdictText: { ...typography.small, fontFamily: fontFamily.medium },
   visitDateRow: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.sm },
   visitDateField: { flex: 1 },
-  visitDateHint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', marginTop: -spacing.xs },
+  visitDateHint: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.regular, marginTop: -spacing.xs },
   sourceSection: { gap: spacing.xs },
   // 2026-12-17 IMG_9842: 밤 배경에서 거의 안 보이던 안내 줄. 잉크에 한 단계 가까운 색으로 올린다.
-  routeHint: { ...typography.small, fontSize: 12, lineHeight: 17, color: colors.inkSoft, fontWeight: '400' },
+  routeHint: { ...typography.small, fontSize: 12, lineHeight: 17, color: colors.inkSoft, fontFamily: fontFamily.regular },
   // 다녀옴 칩: 터치 영역만 잡고 면은 StatePill 이 켜짐/꺼짐 색을 이어 그린다(2026-12-17).
   statusChip: { minHeight: 44, justifyContent: 'center' },
-  statusPillFace: { minHeight: 36, paddingHorizontal: 14, paddingVertical: 7 },
-  statusText: { ...typography.small, fontWeight: '600' },
+  statusPillFace: { minHeight: 36, paddingHorizontal: 16, paddingVertical: 8 },
+  statusText: { ...typography.small, fontFamily: fontFamily.medium },
   statusTextOn: { color: colors.mint },
-  error: { ...typography.micro, color: colors.danger },
+  error: { ...typography.caption, color: colors.danger },
   savedFeedback: { ...typography.small, color: colors.mintDeep },
   menuRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
   menuLine: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.sm },
@@ -1135,8 +1135,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   menuThumb: { width: 44, height: 44, borderRadius: radius.sm, backgroundColor: colors.surfaceMuted },
   menuName: { ...typography.body, color: colors.ink, flex: 1 },
   menuPrice: { ...typography.small, color: colors.inkSoft },
-  menuDescription: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
-  coord: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
+  menuDescription: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.regular },
+  coord: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.regular },
   routeRow: { flexDirection: 'row', gap: spacing.sm },
   routeSlot: { flex: 1 },
   routeButton: {
@@ -1145,13 +1145,13 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: 8,
     paddingVertical: 12,
     paddingHorizontal: spacing.sm,
     borderRadius: radius.md,
     backgroundColor: colors.surface,
   },
-  routeText: { ...typography.small, color: colors.ink, fontWeight: '600' },
+  routeText: { ...typography.small, color: colors.ink, fontFamily: fontFamily.medium },
   routePrimary: { backgroundColor: colors.primary },
   routeSecondary: { backgroundColor: colors.surface },
   routePrimaryText: { color: colors.onPrimary },
@@ -1164,12 +1164,12 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     borderRadius: radius.md,
     backgroundColor: colors.card,
   },
-  affiliateText: { ...typography.small, color: colors.ink, fontWeight: '600', flex: 1 },
+  affiliateText: { ...typography.small, color: colors.ink, fontFamily: fontFamily.medium, flex: 1 },
   affiliateBadge: {
-    ...typography.micro,
-    color: colors.warn,
-    backgroundColor: colors.warnSoft,
-    paddingHorizontal: 6,
+    ...typography.caption,
+    color: colors.accent,
+    backgroundColor: colors.accentSoft,
+    paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: radius.sm,
     overflow: 'hidden',

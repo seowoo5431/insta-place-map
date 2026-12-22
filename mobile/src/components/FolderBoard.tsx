@@ -4,7 +4,7 @@ import { AppText as Text } from './AppText';
 import { Ionicons } from '@expo/vector-icons';
 
 import type { FolderColor, FolderRole, PlacePhoto } from '../api/types';
-import { folderColorValue, radius, shadow, spacing, typography } from '../theme';
+import { folderColorValue, radius, shadow, spacing, typography, fontFamily } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { collageAspect, collageLayout, folderCollagePhotos, splitBoardColumns } from '../utils/folderBoard';
@@ -123,25 +123,16 @@ function FolderBoardTile({ card, index, baseUrl, aspect, onPress, onShare }: {
           ) : (
             <View style={styles.placeholder} accessibilityLabel={`${card.title} 사진 없음`}>
               <View style={styles.placeholderWash} />
-              {card.emoji
-                ? <Text style={styles.placeholderEmoji} accessible={false} allowFontScaling={false}>{card.emoji}</Text>
-                : <Ionicons name={card.bookmark ? 'bookmark' : 'folder-open-outline'} size={28} color={colors.inkFaint} />}
+              <Ionicons name={card.bookmark ? 'bookmark' : 'folder-open-outline'} size={24} color={colors.inkFaint} />
             </View>
           )}
-          {card.emoji && layout !== 'empty' ? (
-            <View style={styles.emojiBadge} pointerEvents="none">
-              <Text style={styles.emojiBadgeText} allowFontScaling={false}>{card.emoji}</Text>
-            </View>
-          ) : null}
         </View>
 
         <View style={styles.meta}>
           <View style={styles.titleRow}>
             {card.bookmark ? (
-              <Ionicons name="bookmark" size={12} color={colors.accentIcon} />
-            ) : (
-              <View style={[styles.dot, { backgroundColor: tint }]} />
-            )}
+              <Ionicons name="bookmark" size={16} color={colors.accent} />
+            ) : null}
             <Text style={styles.title} numberOfLines={1}>{card.title}</Text>
           </View>
           {subtitle ? <Text style={styles.subtitle} numberOfLines={1}>{subtitle}</Text> : null}
@@ -160,7 +151,7 @@ function FolderBoardTile({ card, index, baseUrl, aspect, onPress, onShare }: {
             intensity="chip"
             style={styles.shareChip}
           >
-            <Ionicons name="paper-plane-outline" size={11} color={colors.accentDark} />
+            <Ionicons name="paper-plane-outline" size={16} color={colors.accentDark} />
             <Text kind="tight" style={styles.shareText}>공유</Text>
           </PressableScale>
         ) : null}
@@ -179,7 +170,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.line,
     overflow: 'hidden',
-    ...shadow.card,
+    ...shadow.sm,
   },
   collage: { width: '100%', overflow: 'hidden' },
   fill: { width: '100%', height: '100%' },
@@ -193,37 +184,29 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   // 사진이 없을 때 폴더 색을 바탕색(낮 흰색·밤 차콜)으로 덮어 옅은 색감 블록으로 만든다.
   // 흰색을 고정하면 밤 보드에서 타일만 새하얗게 발광했다(A-5).
   placeholderWash: { ...StyleSheet.absoluteFill, backgroundColor: colors.bg, opacity: 0.78 },
-  placeholderEmoji: { fontSize: 36 },
-  emojiBadge: {
-    position: 'absolute', top: 8, left: 8, width: 26, height: 26, borderRadius: 13,
-    backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  emojiBadgeText: { fontSize: 14 },
-  meta: { paddingHorizontal: 12, paddingTop: 10, gap: 3 },
-  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  dot: { width: 8, height: 8, borderRadius: 4 },
-  title: { ...typography.small, color: colors.ink, fontWeight: '700', letterSpacing: -0.3, fontSize: 14.5, lineHeight: 20, flexShrink: 1 },
-  subtitle: { ...typography.micro, color: colors.inkFaint, fontWeight: '500', fontSize: 11.5, lineHeight: 15 },
-  footerRow: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingBottom: 11, paddingTop: 7 },
-  count: { ...typography.micro, color: colors.inkSoft, fontWeight: '700', fontSize: 11.5, lineHeight: 15 },
+  meta: { paddingHorizontal: 12, paddingTop: 8, gap: 4 },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  title: { ...typography.small, color: colors.ink, fontFamily: fontFamily.bold, letterSpacing: 0, fontSize: 15, lineHeight: 23, flexShrink: 1 },
+  subtitle: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.medium, fontSize: 12, lineHeight: 18 },
+  footerRow: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingBottom: 12, paddingTop: 8 },
+  count: { ...typography.caption, color: colors.inkSoft, fontFamily: fontFamily.bold, fontSize: 12, lineHeight: 18, fontVariant: ['tabular-nums'] },
   badge: {
-    ...typography.micro, color: colors.accentDark, backgroundColor: colors.accentSoft,
-    paddingHorizontal: 6, paddingVertical: 3, borderRadius: radius.pill, overflow: 'hidden',
-    fontWeight: '700', fontSize: 10.5, lineHeight: 12,
+    ...typography.caption, color: colors.accentDark, backgroundColor: colors.accentSoft,
+    paddingHorizontal: 8, paddingVertical: 4, borderRadius: radius.pill, overflow: 'hidden',
+    fontFamily: fontFamily.bold, fontSize: 12, lineHeight: 18,
   },
   // 2026-12-20 시안: `공유` 칩은 흰 바탕 + 헤어라인 알약(함께 칩과 구분).
   shareChip: {
     marginLeft: 'auto',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 3,
-    paddingHorizontal: 7,
+    gap: 4,
+    paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: radius.pill,
     backgroundColor: colors.surface,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.line,
   },
-  shareText: { ...typography.micro, color: colors.accentDark, fontWeight: '700', fontSize: 10.5, lineHeight: 12 },
+  shareText: { ...typography.caption, color: colors.accentDark, fontFamily: fontFamily.bold, fontSize: 12, lineHeight: 18 },
 });

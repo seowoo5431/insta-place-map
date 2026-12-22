@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { radius, spacing, typography } from '../theme';
+import { radius, spacing, typography, fontFamily } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { SOURCE_PLATFORM_LABELS, type SourcePlatform } from '../utils/shareInput';
@@ -45,7 +45,7 @@ export function SourceBadge({ platform }: { platform: string | null | undefined 
   if (!label) return null;
   return (
     <View style={styles.badge}>
-      <Ionicons name={sourcePlatformIcon(platform)} size={11} color={colors.accentIcon} />
+      <Ionicons name={sourcePlatformIcon(platform)} size={16} color={colors.accent} />
       <Text style={styles.text}>{label}</Text>
     </View>
   );
@@ -57,9 +57,9 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     alignItems: 'center',
     gap: spacing.xs,
     paddingHorizontal: 8,
-    paddingVertical: 3,
+    paddingVertical: 4,
     borderRadius: radius.pill,
     backgroundColor: colors.peanutSoft,
   },
-  text: { ...typography.micro, color: colors.accent, fontWeight: '700' },
+  text: { ...typography.caption, color: colors.accent, fontFamily: fontFamily.bold },
 });

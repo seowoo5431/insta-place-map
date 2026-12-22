@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { characterSize, colors, motion, palette, pressScale, radius, spacing, spring, typography } from './tokens';
+import { characterSize, colors, fontFamily, motion, palette, pressScale, radius, shadow, spacing, spring, typography } from './tokens';
 
 /**
  * 디자인 토큰 회귀 검사.
@@ -49,9 +49,11 @@ test('theme: 글자 대비가 WCAG AA를 넘는다', () => {
     ['채움 버튼 글자', colors.onPeanut, colors.peanut],
     ['성공 글자', colors.mint, colors.surface],
     ['성공 글자(연한 바탕)', colors.mintDeep, colors.mintSoft],
-    ['주의 글자', colors.warn, colors.warnSoft],
     ['오류 글자', colors.danger, colors.dangerSoft],
-    ['코랄 글자', colors.coralDark, colors.coralSoft],
+    ['오류 글자(눌린 바탕)', colors.danger, colors.surfaceMuted],
+    ['작은 안내 글자(웜 면)', colors.inkFaint, colors.surfaceWarm],
+    ['강조 글자(웜 면)', colors.accent, colors.surfaceWarm],
+    ['강조 글자(진한 강조)', colors.accentDark, colors.accentSoft],
   ];
   for (const [label, foreground, background] of pairs) {
     const ratio = contrast(foreground, background);
@@ -110,9 +112,33 @@ test('theme: 토큰 값이 서로 어긋나지 않는다', () => {
   assert.ok(spacing.xs < spacing.sm && spacing.sm < spacing.md && spacing.md < spacing.lg);
   assert.ok(spacing.lg <= spacing.screen, '화면 좌우 여백은 기본 간격보다 넉넉해야 한다');
   assert.ok(typography.display.fontSize > typography.title.fontSize);
-  assert.ok(typography.title.fontSize > typography.subtitle.fontSize);
-  assert.ok(typography.small.fontSize >= 12, '작은 글자도 12px 아래로 내려가지 않는다');
+  assert.ok(typography.title.fontSize > typography.heading.fontSize);
+  assert.ok(typography.heading.fontSize > typography.body.fontSize);
+  assert.ok(typography.body.fontSize > typography.small.fontSize);
+  assert.ok(typography.small.fontSize > typography.caption.fontSize);
+  assert.ok(typography.caption.fontSize >= 12, '작은 글자도 12px 아래로 내려가지 않는다');
+  // 4px 격자 — 48·64 를 포함한 스케일만 쓴다.
+  for (const value of Object.values(spacing)) assert.equal(value % 4, 0, `spacing ${value} 이 4px 격자가 아니다`);
+  assert.equal(spacing.huge, 48);
+  assert.equal(spacing.giant, 64);
   assert.ok(characterSize.inline < characterSize.card && characterSize.card < characterSize.splash);
+});
+
+test('theme: Pretendard 세 굵기를 패밀리 이름으로 매핑하고 fontWeight 대신 쓴다', () => {
+  assert.equal(fontFamily.regular, 'Pretendard-Regular');
+  assert.equal(fontFamily.medium, 'Pretendard-Medium');
+  assert.equal(fontFamily.bold, 'Pretendard-Bold');
+  for (const token of Object.values(typography)) {
+    assert.ok(Object.values(fontFamily).includes(token.fontFamily), `typography fontFamily ${token.fontFamily}`);
+    assert.equal('fontWeight' in token, false, 'typography 는 fontWeight 대신 fontFamily 를 쓴다');
+  }
+  // 16px 미만 글자에는 자간을 넣지 않는다.
+  for (const token of [typography.body, typography.small, typography.caption]) {
+    assert.equal(token.letterSpacing, 0);
+    assert.ok(token.fontSize >= 12);
+  }
+  // 그림자는 sm·md 두 단계뿐.
+  assert.deepEqual(Object.keys(shadow).sort(), ['md', 'sm']);
 });
 
 test('theme: 팔레트는 6자리 16진수이고 서로 다른 이름이 같은 색을 쓰지 않는다', () => {

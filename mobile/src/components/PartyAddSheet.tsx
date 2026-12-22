@@ -24,7 +24,7 @@ import { PressableScale } from './PressableScale';
 import { useMotionSettings } from '../hooks/useMotionSettings';
 import { useThemeColors } from '../hooks/useTheme';
 import { hapticLight } from '../services/haptics';
-import { radius, shadow, spacing, touchSize, typography } from '../theme';
+import { radius, shadow, spacing, touchSize, typography, fontFamily } from '../theme';
 import type { ThemeColors } from '../theme/dark';
 import { PHOTO_LIST_WIDTH, photoUri, primaryPhoto } from '../utils/photos';
 import { AppDialogLayer } from './AppDialog';
@@ -145,7 +145,7 @@ export function PartyAddSheet({ places, already, baseUrl, onAdd, onClose }: Part
               <TextInput
                 value={query}
                 onChangeText={setQuery}
-                placeholder="가게 이름으로 찾기"
+                placeholder="가게 검색"
                 placeholderTextColor={colors.inkFaint}
                 style={styles.searchInput}
                 returnKeyType="search"
@@ -192,13 +192,13 @@ export function PartyAddSheet({ places, already, baseUrl, onAdd, onClose }: Part
                     style={[styles.row, on ? styles.rowOn : null, saved ? styles.rowOff : null]}
                   >
                     <View style={[styles.check, on ? styles.checkOn : null]}>
-                      {on ? <Ionicons name="checkmark" size={15} color={colors.onPrimary} /> : null}
+                      {on ? <Ionicons name="checkmark" size={16} color={colors.onPrimary} /> : null}
                     </View>
                     {photo ? (
                       <AppImage uri={photoUri(baseUrl, photo, { width: PHOTO_LIST_WIDTH })} style={styles.thumb} accessibilityLabel={`${place.name} 사진`} />
                     ) : (
                       <View style={[styles.thumb, styles.thumbIcon]}>
-                        <Ionicons name={categoryIcon(place.category)} size={18} color={colors.inkSoft} />
+                        <Ionicons name={categoryIcon(place.category)} size={20} color={colors.inkSoft} />
                       </View>
                     )}
                     <View style={styles.rowText}>
@@ -242,7 +242,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.surface,
     borderTopLeftRadius: radius.xl,
     borderTopRightRadius: radius.xl,
-    ...shadow.floating,
+    ...shadow.md,
   },
   // 손잡이: 시트를 끌어 내릴 수 있다는 신호(쏙핀·토스와 같은 한 줄).
   handle: {
@@ -271,7 +271,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   list: { flexGrow: 0 },
   listContent: { paddingVertical: spacing.xs, gap: spacing.xs },
   empty: { paddingVertical: spacing.xl, alignItems: 'center', gap: spacing.xs },
-  emptyTitle: { ...typography.subtitle, color: colors.ink },
+  emptyTitle: { ...typography.heading, color: colors.ink },
   emptyBody: { ...typography.small, color: colors.inkSoft },
   row: {
     minHeight: 60,
@@ -298,8 +298,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   thumb: { width: 44, height: 44, borderRadius: radius.sm, backgroundColor: colors.surfaceMuted },
   thumbIcon: { alignItems: 'center', justifyContent: 'center' },
   rowText: { flex: 1, gap: 2 },
-  rowName: { ...typography.body, fontWeight: '600', color: colors.ink },
-  rowMeta: { ...typography.micro, fontWeight: '400', color: colors.inkFaint },
-  saved: { ...typography.micro, color: colors.accent, fontWeight: '700' },
+  rowName: { ...typography.body, fontFamily: fontFamily.medium, color: colors.ink },
+  rowMeta: { ...typography.caption, fontFamily: fontFamily.regular, color: colors.inkFaint },
+  saved: { ...typography.caption, color: colors.accent, fontFamily: fontFamily.bold },
   footer: { paddingTop: spacing.xs },
 });

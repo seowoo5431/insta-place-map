@@ -22,7 +22,7 @@ import type { Place } from '../api/types';
 import { useSheetAnimation } from '../hooks/useSheetAnimation';
 import { hapticLight } from '../services/haptics';
 import { PhotoPickError, loadExpoImagePicker, pickPlacePhoto, type PickedPhoto } from '../services/photoPicker';
-import { radius, shadow, spacing, typography } from '../theme';
+import { radius, shadow, spacing, typography, fontFamily } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { canAddPhoto, pendingPhotoUri } from '../utils/photos';
@@ -191,7 +191,7 @@ export function CustomPinSheet({ visible, api, point, hint, initialName, onClose
         <Animated.View
           style={[
             styles.sheet,
-            shadow.floating,
+            shadow.md,
             // 2026-12-17 IMG_9835: 키보드가 올라오면 시트가 화면 위로 밀려 첫 입력칸이 상태바·노치
             // 뒤로 잘렸다. 화면 높이에서 안전 여백을 뺀 만큼만 차지하고, 넘치는 내용은 시트 안에서
             // 스크롤한다. 위쪽 여백은 노치 아래에서 시작해 제목이 가려지지 않는다.
@@ -202,7 +202,7 @@ export function CustomPinSheet({ visible, api, point, hint, initialName, onClose
           <View style={styles.handle} {...panHandlers} />
           <View style={styles.head}>
             <View style={styles.mark}>
-              <Ionicons name="pin" size={17} color={colors.onPrimary} />
+              <Ionicons name="pin" size={16} color={colors.onPrimary} />
             </View>
             <View style={styles.headText}>
               <Text accessibilityRole="header" style={styles.title}>이 지점에 내 장소 저장</Text>
@@ -211,7 +211,7 @@ export function CustomPinSheet({ visible, api, point, hint, initialName, onClose
               </Text>
             </View>
             <PressableScale accessibilityRole="button" accessibilityLabel="닫기" onPress={onClose} style={styles.close}>
-              <Ionicons name="close" size={19} color={colors.inkSoft} />
+              <Ionicons name="close" size={20} color={colors.inkSoft} />
             </PressableScale>
           </View>
 
@@ -271,7 +271,7 @@ export function CustomPinSheet({ visible, api, point, hint, initialName, onClose
                   containerStyle={styles.photoRemovePosition}
                   style={styles.photoRemove}
                 >
-                  <Ionicons name="close" size={12} color={colors.white} />
+                  <Ionicons name="close" size={16} color={colors.white} />
                 </PressableScale>
               </View>
             ))}
@@ -328,12 +328,12 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   handle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: colors.lineStrong, marginBottom: spacing.sm },
   head: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   mark: {
-    width: 34, height: 34, borderRadius: 17, backgroundColor: colors.primary,
+    width: 32, height: 32, borderRadius: 17, backgroundColor: colors.primary,
     alignItems: 'center', justifyContent: 'center',
   },
   headText: { flex: 1, minWidth: 0, gap: 2 },
   title: { ...typography.heading, color: colors.ink },
-  subtitle: { ...typography.micro, color: colors.inkSoft, fontWeight: '400' },
+  subtitle: { ...typography.caption, color: colors.inkSoft, fontFamily: fontFamily.regular },
   close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   /** 시트 안에서 스크롤되는 부분(이름·메모·사진). 버튼·힌트는 시트 아래에 고정한다. */
   bodyScroll: { flexShrink: 1 },
@@ -344,28 +344,28 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   memo: { minHeight: 44 },
   photoHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  photoLabel: { ...typography.small, color: colors.inkSoft, fontWeight: '700' },
-  photoCount: { ...typography.micro, color: colors.inkFaint, fontWeight: '400' },
+  photoLabel: { ...typography.small, color: colors.inkSoft, fontFamily: fontFamily.bold },
+  photoCount: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.regular, fontVariant: ['tabular-nums'] },
   photoRow: { flexDirection: 'row', gap: spacing.sm, paddingVertical: 2, paddingRight: spacing.sm },
   photoSlot: { width: 72, height: 72 },
   photoThumb: { width: 72, height: 72, borderRadius: radius.md, backgroundColor: colors.surfaceMuted },
   photoBadge: {
     position: 'absolute', left: 5, bottom: 5,
-    ...typography.micro, fontSize: 9, color: colors.ink,
-    backgroundColor: colors.surface, paddingHorizontal: 5, paddingVertical: 1,
+    ...typography.caption, fontSize: 12, color: colors.ink,
+    backgroundColor: colors.surface, paddingHorizontal: 4, paddingVertical: 1,
     borderRadius: 6, overflow: 'hidden',
   },
   photoRemovePosition: { position: 'absolute', top: 4, right: 4 },
   photoRemove: {
-    width: 22, height: 22, borderRadius: 11,
+    width: 24, height: 24, borderRadius: 11,
     backgroundColor: 'rgba(25,31,40,0.72)', alignItems: 'center', justifyContent: 'center',
   },
   photoAdd: {
     width: 72, height: 72, borderRadius: radius.md,
     backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line,
-    alignItems: 'center', justifyContent: 'center', gap: 3,
+    alignItems: 'center', justifyContent: 'center', gap: 4,
   },
-  photoAddText: { ...typography.micro, color: colors.inkSoft, fontWeight: '600' },
+  photoAddText: { ...typography.caption, color: colors.inkSoft, fontFamily: fontFamily.medium },
   error: { ...typography.small, color: colors.danger },
-  hint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', lineHeight: 16 },
+  hint: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.regular, lineHeight: 16 },
 });

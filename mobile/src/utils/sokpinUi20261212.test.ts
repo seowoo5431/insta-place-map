@@ -42,10 +42,10 @@ function contrast(a: string, b: string): number {
   return (high + 0.05) / (low + 0.05);
 }
 
-test('지도 시트 머리말은 쏙핀처럼 색 점·개수 배지·····✕를 한 줄에 둔다', () => {
+test('지도 시트 머리말은 쏙핀처럼 제목·개수·····✕를 한 줄에 둔다(색 점은 2026-12-22 언슬롭 1차에서 제거)', () => {
   const header = read('components/SsokSheetHeader.tsx');
-  // 색 점 + 제목 + 개수 배지.
-  assert.match(header, /\[styles\.dot, \{ backgroundColor: dotColor \}\]/);
+  // 제목 + 개수 배지. 장식 색 점은 없다.
+  assert.equal(/dotColor|styles\.dot/.test(header), false, '장식 색 점이 남아 있다');
   assert.match(header, /styles\.count\}/);
   // `···`와 `✕`는 헤어라인 테두리의 동그란 버튼.
   assert.match(header, /name="ellipsis-horizontal"/);

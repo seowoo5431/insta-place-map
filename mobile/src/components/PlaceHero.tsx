@@ -6,7 +6,7 @@ import type { Place } from '../api/types';
 import { AppText as Text } from './AppText';
 import { PressableScale } from './PressableScale';
 import { categoryIcon } from './PlaceCard';
-import { folderColorValue, radius, spacing, typography, withAlpha } from '../theme';
+import { folderColorValue, radius, spacing, typography, withAlpha, fontFamily } from '../theme';
 import { useTheme, useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 
@@ -113,12 +113,12 @@ export function PlaceHeroOverlay({
   const inkSoft = wash ? colors.inkSoft : 'rgba(255,255,255,0.86)';
   const chip = (
     <>
-      <Ionicons name={categoryIcon(category)} size={12} color={wash ? colors.inkSoft : colors.white} />
+      <Ionicons name={categoryIcon(category)} size={16} color={wash ? colors.inkSoft : colors.white} />
       <Text kind="tight" style={[styles.chipText, wash ? styles.chipTextOnWash : null]}>{category}</Text>
       {categoryBusy ? (
-        <Ionicons name="ellipsis-horizontal" size={11} color={wash ? colors.inkSoft : colors.white} />
+        <Ionicons name="ellipsis-horizontal" size={16} color={wash ? colors.inkSoft : colors.white} />
       ) : onPressCategory ? (
-        <Ionicons name={categoryExpanded ? 'chevron-up' : 'chevron-down'} size={11}
+        <Ionicons name={categoryExpanded ? 'chevron-up' : 'chevron-down'} size={16}
           color={wash ? colors.inkSoft : 'rgba(255,255,255,0.8)'} />
       ) : null}
     </>
@@ -128,7 +128,7 @@ export function PlaceHeroOverlay({
       <View style={styles.nameRow}>
         <Text kind="display" numberOfLines={2}
           style={[styles.name, wash ? styles.nameOnWash : null, compact ? styles.nameCompact : null]}>{name}</Text>
-        {saved ? <Ionicons name="bookmark" size={14} color={inkSoft} /> : null}
+        {saved ? <Ionicons name="bookmark" size={16} color={inkSoft} /> : null}
       </View>
       {category ? (
         onPressCategory ? (
@@ -149,7 +149,7 @@ export function PlaceHeroOverlay({
       ) : null}
       {address ? (
         <View style={styles.addressRow}>
-          <Ionicons name="location" size={12} color={inkSoft} />
+          <Ionicons name="location" size={16} color={inkSoft} />
           <Text kind="tight" numberOfLines={1} style={[styles.address, wash ? styles.addressOnWash : null]}>{address}</Text>
         </View>
       ) : null}
@@ -174,7 +174,7 @@ export function PlaceCover({ place, height, overlay, style }: {
       {/* 12차 E: 큰 글씨에서 아이콘 받침선이 이름 바로 위에 붙어 밑줄처럼 보이던 문제 —
           사진 없는 카드에서는 아이콘을 조금 작게, 카드 위쪽에 붙여 이름과 간격을 둔다. */}
       <View style={styles.coverMark}>
-        <Ionicons name={categoryIcon(place.category)} size={38} color={colors.inkFaint} />
+        <Ionicons name={categoryIcon(place.category)} size={24} color={colors.inkFaint} />
       </View>
       {/* 검정 스크림 대신 테마 워시: 연한 바탕 위에서도 잉크 글자가 읽힌다(B-1). */}
       <CoverWash />
@@ -195,7 +195,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     bottom: 0,
     paddingHorizontal: spacing.md,
     paddingBottom: spacing.md,
-    gap: 6,
+    gap: 8,
   },
   nameRow: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.xs },
   name: {
@@ -209,12 +209,12 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   nameCompact: { ...typography.title },
   // 사진 없는 카드: 잉크 글자 + 아래 워시로 밝은 바탕에서도 읽힌다(대비 1.4:1 → 12:1 이상).
   nameOnWash: { color: colors.ink, textShadowColor: 'transparent', textShadowRadius: 0 },
-  chipRow: { flexDirection: 'row', minHeight: 22 },
+  chipRow: { flexDirection: 'row', minHeight: 24 },
   chip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: 9,
+    paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: radius.pill,
     backgroundColor: 'rgba(255,255,255,0.22)',
@@ -227,10 +227,10 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: withAlpha(colors.surface, 0.82),
     borderColor: colors.lineStrong,
   },
-  chipText: { ...typography.micro, color: colors.white, fontWeight: '700' },
+  chipText: { ...typography.caption, color: colors.white, fontFamily: fontFamily.bold },
   chipTextOnWash: { color: colors.ink },
-  addressRow: { flexDirection: 'row', alignItems: 'center', gap: 3 },
-  address: { ...typography.small, color: 'rgba(255,255,255,0.9)', fontWeight: '500', flexShrink: 1 },
+  addressRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  address: { ...typography.small, color: 'rgba(255,255,255,0.9)', fontFamily: fontFamily.medium, flexShrink: 1 },
   addressOnWash: { color: colors.inkSoft },
   cover: {
     borderRadius: radius.lg,

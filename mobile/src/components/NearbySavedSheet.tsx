@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Place } from '../api/types';
 import { useSheetAnimation } from '../hooks/useSheetAnimation';
 import { distanceBadge } from '../utils/nearSort';
-import { radius, shadow, spacing, typography } from '../theme';
+import { radius, shadow, spacing, typography, fontFamily } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { PressableScale } from './PressableScale';
@@ -45,7 +45,7 @@ export function NearbySavedSheet({
       <Animated.View style={[styles.backdrop, backdropStyle]}>
         <Pressable style={StyleSheet.absoluteFill} accessibilityLabel="닫기" onPress={onClose} />
       </Animated.View>
-      <Animated.View style={[styles.sheet, shadow.floating, { paddingBottom: bottom + spacing.lg }, sheetStyle]}>
+      <Animated.View style={[styles.sheet, shadow.md, { paddingBottom: bottom + spacing.lg }, sheetStyle]}>
         <View style={styles.handle} {...panHandlers} />
         <View style={styles.head}>
           <View style={styles.headText}>
@@ -59,13 +59,13 @@ export function NearbySavedSheet({
             </Text>
           </View>
           <PressableScale accessibilityRole="button" accessibilityLabel="닫기" onPress={onClose} style={styles.close}>
-            <Ionicons name="close" size={19} color={colors.inkSoft} />
+            <Ionicons name="close" size={20} color={colors.inkSoft} />
           </PressableScale>
         </View>
 
         {error ? (
           <PressableScale accessibilityRole="button" onPress={onRetry} style={styles.retry}>
-            <Ionicons name="refresh" size={16} color={colors.accentIcon} />
+            <Ionicons name="refresh" size={16} color={colors.accent} />
             <Text style={styles.retryText}>다시 찾기</Text>
           </PressableScale>
         ) : null}
@@ -84,7 +84,7 @@ export function NearbySavedSheet({
               style={styles.row}
             >
               <View style={styles.mark}>
-                <Ionicons name="location-outline" size={18} color={colors.accentIcon} />
+                <Ionicons name="location-outline" size={20} color={colors.accent} />
               </View>
               <View style={styles.rowBody}>
                 <Text style={styles.rowName} numberOfLines={1}>{place.name}</Text>
@@ -121,14 +121,14 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   subtitle: { ...typography.small, color: colors.inkSoft },
   close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   retry: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
     minHeight: 44, borderRadius: radius.md, backgroundColor: colors.accentSoft,
   },
-  retryText: { ...typography.small, color: colors.accentDark, fontWeight: '700' },
+  retryText: { ...typography.small, color: colors.accentDark, fontFamily: fontFamily.bold },
   list: { marginTop: spacing.xs },
   listContent: { gap: spacing.xs, paddingBottom: spacing.sm },
   row: {
-    flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 58,
+    flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 56,
     paddingHorizontal: spacing.sm, borderRadius: radius.md, backgroundColor: colors.surfaceMuted,
   },
   mark: {
@@ -136,8 +136,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     alignItems: 'center', justifyContent: 'center',
   },
   rowBody: { flex: 1, minWidth: 0, gap: 2 },
-  rowName: { ...typography.body, color: colors.ink, fontWeight: '600' },
-  rowMeta: { ...typography.micro, color: colors.inkSoft, fontWeight: '400' },
-  distance: { ...typography.micro, color: colors.inkFaint, fontWeight: '600' },
+  rowName: { ...typography.body, color: colors.ink, fontFamily: fontFamily.medium },
+  rowMeta: { ...typography.caption, color: colors.inkSoft, fontFamily: fontFamily.regular },
+  distance: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.medium, fontVariant: ['tabular-nums'] },
   empty: { ...typography.small, color: colors.inkSoft, textAlign: 'center', paddingVertical: spacing.xl },
 });

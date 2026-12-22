@@ -5,7 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 
 import type { CoordAccuracy } from '../api/types';
 import { coordinateCaption } from '../utils/copyConsistency20261218';
-import { radius, spacing, typography } from '../theme';
+import { radius, spacing, typography, fontFamily } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 
@@ -60,7 +60,7 @@ export function CoordinatePreviewMap({
       <View style={styles.gridV} />
       <View style={styles.ring} />
       <View style={[styles.pin, highlight ? styles.pinHighlight : null]}>
-        <Ionicons name="location" size={22} color={highlight ? colors.mint : colors.coral} />
+        <Ionicons name="location" size={24} color={highlight ? colors.mint : colors.accent} />
       </View>
       {label ? (
         <View style={styles.labelChip}>
@@ -84,8 +84,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     justifyContent: 'flex-end',
   },
   empty: { alignItems: 'center', justifyContent: 'center', gap: 4, backgroundColor: colors.surfaceMuted, borderStyle: 'dashed' },
-  emptyTitle: { ...typography.subtitle, fontSize: 13, color: colors.inkSoft },
-  emptyHint: { ...typography.micro, color: colors.inkFaint, fontWeight: '400', textAlign: 'center', paddingHorizontal: spacing.md },
+  emptyTitle: { ...typography.heading, fontSize: 13, color: colors.inkSoft },
+  emptyHint: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.regular, textAlign: 'center', paddingHorizontal: spacing.md },
   gridH: { position: 'absolute', top: '50%', left: 0, right: 0, height: 1, backgroundColor: colors.line },
   gridV: { position: 'absolute', left: '50%', top: 0, bottom: 0, width: 1, backgroundColor: colors.line },
   ring: {
@@ -109,12 +109,12 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     left: spacing.sm,
     maxWidth: '80%',
     paddingHorizontal: 8,
-    paddingVertical: 3,
+    paddingVertical: 4,
     borderRadius: radius.pill,
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.line,
   },
-  labelText: { ...typography.micro, color: colors.ink, fontWeight: '700' },
-  meta: { ...typography.micro, color: colors.inkFaint, padding: spacing.sm, fontWeight: '400' },
+  labelText: { ...typography.caption, color: colors.ink, fontFamily: fontFamily.bold },
+  meta: { ...typography.caption, color: colors.inkFaint, padding: spacing.sm, fontFamily: fontFamily.regular },
 });

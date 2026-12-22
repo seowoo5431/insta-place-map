@@ -115,6 +115,6 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   list: { gap: spacing.md, paddingVertical: spacing.sm },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingVertical: spacing.sm },
   rowCompact: { paddingVertical: spacing.xs },
-  rowText: { flex: 1, gap: 7 },
+  rowText: { flex: 1, gap: 8 },
   rowGap: { marginTop: 0 },
 });

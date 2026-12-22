@@ -24,8 +24,8 @@ test('F10: 결제 시트 120초 뒤 도착한 결제도 받고 다음 확인에�
 
 test('UI: 헤더 여백·빈 원형 버튼을 고친다', async () => {
   const detail = await source('src/screens/PlaceDetailScreen.tsx');
-  assert.match(detail, /headerSide: \{ width: 78, height: 36/);
-  assert.match(detail, /headerSpacer: \{ width: 36, height: 36 \}/);
+  assert.match(detail, /headerSide: \{ width: 88, height: 40/);
+  assert.match(detail, /headerSpacer: \{ width: 40, height: 40 \}/);
   assert.doesNotMatch(detail, /readOnly \? <View style=\{styles\.back\} \/>/);
 
   const inbox = await source('src/screens/AnalysisInboxScreen.tsx');

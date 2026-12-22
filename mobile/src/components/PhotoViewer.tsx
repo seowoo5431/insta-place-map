@@ -23,7 +23,7 @@ import { useMotionSettings } from '../hooks/useMotionSettings';
 import { hapticLight } from '../services/haptics';
 import { showToast } from '../services/appFeedback';
 import { remoteShareMessage, shareRemoteImage } from '../services/shareFile';
-import { radius, spacing, typography } from '../theme';
+import { radius, spacing, typography, fontFamily } from '../theme';
 import { AppDialogLayer } from './AppDialog';
 import {
   VIEWER_CLOSE_DRAG,
@@ -150,7 +150,7 @@ export function PhotoViewer({ visible, photos, initialIndex = 0, onClose, filePr
 
         <View style={[styles.top, { paddingTop: insets.top + spacing.sm }]} pointerEvents="box-none">
           <PressableScale accessibilityRole="button" accessibilityLabel="사진 닫기" onPress={onClose} style={styles.round}>
-            <Ionicons name="close" size={22} color="#FFFFFF" />
+            <Ionicons name="close" size={24} color="#FFFFFF" />
           </PressableScale>
           <Text style={styles.counter}>{viewerCounter(index, safePhotos.length)}</Text>
           <PressableScale accessibilityRole="button" accessibilityLabel="사진 공유" onPress={() => void share()} style={styles.round}>
@@ -334,11 +334,11 @@ const styles = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center',
     backgroundColor: 'rgba(20,24,30,0.62)',
   },
-  counter: { ...typography.small, color: '#FFFFFF', fontWeight: '700' },
+  counter: { ...typography.small, color: '#FFFFFF', fontFamily: fontFamily.bold, fontVariant: ['tabular-nums'] },
   bottom: {
     position: 'absolute', left: 0, right: 0, bottom: 0,
     paddingHorizontal: spacing.screen, gap: 4,
   },
-  caption: { ...typography.small, color: '#F2F4F6', textAlign: 'center' },
-  hint: { ...typography.micro, color: 'rgba(242,244,246,0.62)', fontWeight: '400', textAlign: 'center', borderRadius: radius.sm },
+  caption: { ...typography.small, color: '#EFE9DE', textAlign: 'center' },
+  hint: { ...typography.caption, color: 'rgba(242,244,246,0.62)', fontFamily: fontFamily.regular, textAlign: 'center', borderRadius: radius.sm },
 });

@@ -16,7 +16,7 @@ import { useThemeColors } from '../hooks/useTheme';
 import { hapticLight } from '../services/haptics';
 import { writeClipboard } from '../utils/clipboard';
 import { loadClipboardWriter } from '../services/clipboardNative';
-import { radius, shadow, spacing, touchSize, typography } from '../theme';
+import { radius, shadow, spacing, touchSize, typography, fontFamily } from '../theme';
 import type { ThemeColors } from '../theme/dark';
 import { PHOTO_LIST_WIDTH, photoUri } from '../utils/photos';
 import { normalizePartyCodeInput, partyCountsLabel, partyInviteText } from '../utils/partySimple';
@@ -158,7 +158,7 @@ export function PartyListScreen({ api, onClose, onOpenRoom, onNotice, refreshKey
               onPress={() => { hapticLight('select'); setComposer(null); setFormError(null); }}
               style={styles.composerClose}
             >
-              <Ionicons name="close" size={18} color={colors.inkSoft} />
+              <Ionicons name="close" size={20} color={colors.inkSoft} />
             </PressableScale>
           </View>
           <View style={styles.inputRow}>
@@ -169,7 +169,7 @@ export function PartyListScreen({ api, onClose, onOpenRoom, onNotice, refreshKey
                 else setCode(value);
                 setFormError(null);
               }}
-              placeholder={composer === 'create' ? '모임 이름 (예: 금요일 저녁)' : '초대 코드 또는 링크'}
+              placeholder={composer === 'create' ? '모임 이름' : '초대 코드 또는 링크'}
               placeholderTextColor={colors.inkFaint}
               style={styles.input}
               autoFocus
@@ -238,7 +238,7 @@ export function PartyListScreen({ api, onClose, onOpenRoom, onNotice, refreshKey
                   />
                 ) : (
                   <View style={[styles.cover, styles.coverIcon]}>
-                    <Ionicons name="people" size={22} color={colors.accentIcon} />
+                    <Ionicons name="people" size={24} color={colors.accent} />
                   </View>
                 )}
                 <View style={styles.cardText}>
@@ -248,7 +248,7 @@ export function PartyListScreen({ api, onClose, onOpenRoom, onNotice, refreshKey
                     {party.top_place ? ` · 1등 ${party.top_place.name}` : ''}
                   </Text>
                 </View>
-                <Ionicons name="chevron-forward" size={18} color={colors.inkFaint} />
+                <Ionicons name="chevron-forward" size={20} color={colors.inkFaint} />
               </PressableScale>
             );
           })}
@@ -292,15 +292,16 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   back: { width: touchSize, height: touchSize, alignItems: 'center', justifyContent: 'center' },
   headerText: { flex: 1, gap: 1 },
   title: { ...typography.title, color: colors.ink },
-  hint: { ...typography.micro, fontWeight: '400', color: colors.inkFaint },
+  hint: { ...typography.caption, fontFamily: fontFamily.regular, color: colors.inkFaint },
   count: {
-    ...typography.micro,
+    fontVariant: ['tabular-nums'],
+    ...typography.caption,
     color: colors.inkSoft,
     backgroundColor: colors.surfaceMuted,
     borderRadius: radius.pill,
-    minWidth: 22,
-    paddingHorizontal: 7,
-    paddingVertical: 3,
+    minWidth: 24,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
     textAlign: 'center',
     overflow: 'hidden',
   },
@@ -315,10 +316,10 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.surface,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.line,
-    ...shadow.card,
+    ...shadow.sm,
   },
   composerHead: { minHeight: touchSize, flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-  composerTitle: { flex: 1, ...typography.subtitle, color: colors.ink },
+  composerTitle: { flex: 1, ...typography.heading, color: colors.ink },
   composerClose: { width: touchSize, height: touchSize, alignItems: 'center', justifyContent: 'center' },
   inputRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   input: {
@@ -334,7 +335,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   state: { flex: 1, justifyContent: 'center', padding: spacing.screen },
   content: { paddingHorizontal: spacing.screen, paddingTop: spacing.xs, gap: spacing.md },
   empty: { paddingVertical: spacing.xxl, alignItems: 'center', gap: spacing.sm },
-  emptyTitle: { ...typography.subtitle, color: colors.ink },
+  emptyTitle: { ...typography.heading, color: colors.ink },
   emptyBody: { ...typography.small, color: colors.inkSoft, textAlign: 'center', lineHeight: 20 },
   card: {
     minHeight: 76,
@@ -348,9 +349,9 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   cover: { width: 56, height: 56, borderRadius: radius.md, backgroundColor: colors.surfaceMuted },
   coverIcon: { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.peanutSoft },
-  cardText: { flex: 1, gap: 3 },
-  cardTitle: { ...typography.subtitle, color: colors.ink },
-  cardMeta: { ...typography.small, fontSize: 12, lineHeight: 17, fontWeight: '400', color: colors.inkFaint },
+  cardText: { flex: 1, gap: 4 },
+  cardTitle: { ...typography.heading, color: colors.ink },
+  cardMeta: { ...typography.small, fontSize: 12, lineHeight: 17, fontFamily: fontFamily.regular, color: colors.inkFaint },
   footer: {
     flexDirection: 'row',
     gap: spacing.sm,
@@ -359,7 +360,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.line,
     backgroundColor: colors.surface,
-    ...shadow.card,
+    ...shadow.sm,
   },
   footerSlot: { flex: 1 },
 });

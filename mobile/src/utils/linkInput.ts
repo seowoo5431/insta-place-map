@@ -255,4 +255,4 @@ export const SUPPORTED_SOURCES: SupportedSource[] = [
 ];
 
 /** 캡션 예시(서버 휴리스틱이 읽는 모양 그대로). */
-export const CAPTION_EXAMPLE = '📍성수동 어니언 성수\n팡도르 7,000원 #데이트';
+export const CAPTION_EXAMPLE = '성수동 어니언 성수\n팡도르 7,000원 #데이트';
