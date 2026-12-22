@@ -187,13 +187,13 @@ TRACKING_PARAMS = {
     "hl", "img_index", "fbclid", "gclid", "si", "ref", "ref_src", "feature",
 }
 
-# 지하철역 추출. "지역/무역/번역" 처럼 역으로 끝나는 일반 단어는 제외한다.
+# 지하철역 추출. "지역/무역/번역/영역" 처럼 역으로 끝나는 일반 단어는 제외한다.
 LINE_PATTERN = re.compile(
     r"([1-9]호선|경의중앙선|수인분당선|신분당선|경춘선|공항철도|서해선|신림선|우이신설선|김포골드라인)"
 )
 STATION_PATTERN = re.compile(r"([가-힣][가-힣0-9]{1,8}역)(?:\s*([1-9]\d?)\s*번\s*출구)?")
 STATION_BLACKLIST = {
-    "지역", "무역", "번역", "교육", "광역", "전역", "하역", "본역", "업역",
+    "지역", "무역", "번역", "영역", "교육", "광역", "전역", "하역", "본역", "업역",
     "지하철역", "기차역", "버스역", "환승역", "정류장",
 }
 
@@ -4894,7 +4894,8 @@ def _station_from(text: str) -> dict[str, str | None]:
         if name in STATION_BLACKLIST or len(name) < 2:
             continue
         # `부산광역시`·`강남지역`처럼 역으로 끝나는 행정구역·일반 명사 조각은 역이 아니다(#38).
-        if name.endswith(("광역", "지역", "무역", "번역", "구역", "영역")):
+        # `구역`·`영역`은 실제 역 이름(동대구역·대구역·서대구역·수영역)을 막아 제외한다.
+        if name.endswith(("광역", "지역", "무역", "번역")):
             continue
         prefix = text[max(0, match.start(1) - 2): match.start(1)]
         if prefix.endswith("지하철") or prefix.endswith("기차"):
@@ -5836,9 +5837,11 @@ def extract_place(
                 if not _same_place_name(item["name"], name, region)
             ))
     if multiple_places:
-        # 여러 곳 글의 요약·역은 대표 상호의 블록 안 문장만 쓴다. 다른 블록의 분위기·팁·역이
-        # 초안에 섞이지 않게 하고(#37·#38), 블록을 특정할 수 없으면 비운다.
+        # 여러 곳 글의 요약·역·메뉴는 대표 상호의 블록 안 문장만 쓴다. 다른 블록의 분위기·팁·역·
+        # 가격 메뉴가 초안에 섞이지 않게 하고(#37·#38), 블록을 특정할 수 없으면 비운다.
         block_text = _paired_block_text(place_text, name) if name_source != "hashtag" else None
+        menus = _menus_from(block_text, priced_only=post_source) if block_text else []
+        price_range = _price_range_from(menus)
         ai_summary = build_ai_summary(
             block_text or "", name=name, region=region, category=category, menus=menus, summary=summary
         )

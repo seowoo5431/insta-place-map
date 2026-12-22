@@ -67,6 +67,31 @@ CAPTION_38_LIKE = (
 )
 
 
+# 여러 곳 글에서 대표 블록에는 가격 메뉴가 없고 다른 블록에만 있는 합성 캡션(실제 상호·주소 아님).
+CAPTION_MENU_ONLY_IN_OTHER_BLOCK = (
+    "서울 맛집 2곳\n"
+    "1. 바다국수 가상점\n"
+    "• 서울 강남구 테헤란로 100\n"
+    "\n"
+    "2. 산들밥상 가상점\n"
+    "• 서울 마포구 월드컵로 200\n"
+    "대표 메뉴: 얼큰칼국수 9,000원 · 수제비 8,000원\n"
+    "한적한 골목 분위기\n"
+)
+
+# 대표 블록 안에 자기 가격 메뉴가 있는 합성 캡션.
+CAPTION_MENU_IN_OWN_BLOCK = (
+    "서울 맛집 2곳\n"
+    "1. 바다국수 가상점\n"
+    "• 서울 강남구 테헤란로 100\n"
+    "대표 메뉴: 바지락국수 9,000원\n"
+    "\n"
+    "2. 산들밥상 가상점\n"
+    "• 서울 마포구 월드컵로 200\n"
+    "대표 메뉴: 얼큰칼국수 7,000원\n"
+)
+
+
 def _extract(text: str) -> dict:
     return extractor.extract_place(text=text, allow_network=False, allow_ai=False)
 
@@ -162,8 +187,51 @@ def test_station_from_ignores_city_and_region_suffix_words():
     assert extractor._station_from("부산광역시 기장군 일광면 동백리 51-1")["station"] is None
     assert extractor._station_from("대전광역시 유성구 대학로 99")["station"] is None
     assert extractor._station_from("서울 강남구 강남지역 맛집")["station"] is None
+    assert extractor._station_from("동네 영역 안내")["station"] is None
     # 실제 역 표기는 그대로 읽는다.
     info = extractor._station_from("2호선 성수역 3번 출구")
     assert info["station"] == "성수역"
     assert info["line"] == "2호선"
     assert info["exit"] == "3번 출구"
+
+
+def test_station_from_keeps_daegu_stations_and_blocks_city_word():
+    # 끝말 `구역` 차단이 동대구역·대구역·서대구역을 지우던 회귀(니오 12/22 교차 확인).
+    assert extractor._station_from("동대구역 3번 출구")["station"] == "동대구역"
+    assert extractor._station_from("대구역 근처")["station"] == "대구역"
+    assert extractor._station_from("서대구역에서 가까워요")["station"] == "서대구역"
+    # `영역` 끝말 차단도 빼야 부산 2호선 수영역이 살아남는다.
+    assert extractor._station_from("부산 2호선 수영역 1번 출구")["station"] == "수영역"
+    # 행정구역 조각(`부산광역시`의 `부산광역`)은 여전히 역이 아니다.
+    assert extractor._station_from("부산광역시 기장군 일광면 동백리 51-1")["station"] is None
+    assert extractor._station_from("대전광역시 유성구 대학로 99")["station"] is None
+
+
+def test_multi_place_menus_do_not_mix_from_other_block():
+    result = _extract(CAPTION_MENU_ONLY_IN_OTHER_BLOCK)
+    draft, signals = result["draft"], result["signals"]
+
+    assert draft["name"] == "바다국수 가상점"
+    assert draft["menus"] == []
+    assert draft["price_range"] is None
+    summary_text = json.dumps(draft["ai_summary"], ensure_ascii=False)
+    assert "얼큰칼국수" not in summary_text
+    assert "수제비" not in summary_text
+    assert "9,000원" not in summary_text
+    assert "한적" not in summary_text
+    assert draft["ai_summary"]["headline"] == "강남구 맛집"
+    assert draft["ai_summary"]["bullets"] == []
+    assert signals["ai_summary_bullets"] == 0
+
+
+def test_multi_place_menus_use_only_own_block_menu():
+    result = _extract(CAPTION_MENU_IN_OWN_BLOCK)
+    draft = result["draft"]
+
+    assert draft["name"] == "바다국수 가상점"
+    assert [menu["name"] for menu in draft["menus"]] == ["바지락국수"]
+    assert draft["menus"][0]["price"] == 9000
+    summary_text = json.dumps(draft["ai_summary"], ensure_ascii=False)
+    assert "바지락국수" in summary_text
+    assert "얼큰칼국수" not in summary_text
+    assert "7,000원" not in summary_text
