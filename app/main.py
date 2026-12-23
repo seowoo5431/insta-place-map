@@ -24,9 +24,10 @@ from urllib.parse import urlencode, urlsplit
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from . import __version__, auth, db, folder_page, invite_page, legal, privacy, share_page
 from .http_retry import get_with_retry
@@ -217,6 +218,88 @@ async def lifespan(_: FastAPI):
         db.close_pool()
 
 
+# 요청 본문 상한(바이트). 사진 한 장은 최대 2MB(raw) → base64 약 2.67MB 이고, 앱은 캡처·배치를
+# 한 번에 최대 10장(CAPTURE_MAX)까지 보낸다. 10 × 2.67MB ≈ 26.7MB 라 그 정상 최대 요청이
+# 통과하도록 32MiB 로 둔다(모델 필드 상한 4,000,000자 × 10 = 40M자 보다 작다).
+# 100MB 급 JSON 한두 건으로 512MB 인스턴스가 멎는 것을 막는다.
+MAX_REQUEST_BODY_BYTES = 32 * 1024 * 1024
+
+_PAYLOAD_TOO_LARGE_BODY = json.dumps(
+    {"error": {"code": "payload_too_large", "message": "요청이 너무 커요."}}, ensure_ascii=False
+).encode("utf-8")
+
+
+def _request_content_length(scope: Scope) -> int | None:
+    for key, value in scope.get("headers") or []:
+        if key == b"content-length":
+            try:
+                return int(value)
+            except ValueError:
+                return None
+    return None
+
+
+async def _send_payload_too_large(send: Send) -> None:
+    await send(
+        {
+            "type": "http.response.start",
+            "status": 413,
+            "headers": [
+                (b"content-type", b"application/json; charset=utf-8"),
+                (b"content-length", str(len(_PAYLOAD_TOO_LARGE_BODY)).encode("ascii")),
+                (b"cache-control", b"no-store"),
+            ],
+        }
+    )
+    await send({"type": "http.response.body", "body": _PAYLOAD_TOO_LARGE_BODY, "more_body": False})
+
+
+class RequestBodyLimitMiddleware:
+    """요청 본문(Content-Length·청크 누적)이 상한을 넘으면 413 JSON 으로 끊는 ASGI 미들웨어.
+
+    Starlette 내장 `max_body_size` 는 평문 413 을 돌려줘 API 오류 모양(`{"error": {...}}`)과
+    다르므로, 상한 이하의 본문은 그대로 받아 앱에 넘기고 넘을 때만 여기서 답한다.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or scope.get("method") not in {"POST", "PUT", "PATCH"}:
+            await self.app(scope, receive, send)
+            return
+        limit = MAX_REQUEST_BODY_BYTES
+        declared = _request_content_length(scope)
+        if declared is not None and declared > limit:
+            await _send_payload_too_large(send)
+            return
+        chunks: list[bytes] = []
+        total = 0
+        while True:
+            message = await receive()
+            if message["type"] == "http.disconnect":
+                return
+            chunk = message.get("body", b"")
+            total += len(chunk)
+            if total > limit:
+                await _send_payload_too_large(send)
+                return
+            chunks.append(chunk)
+            if not message.get("more_body", False):
+                break
+        body = b"".join(chunks)
+        delivered = False
+
+        async def replay_receive() -> Message:
+            nonlocal delivered
+            if not delivered:
+                delivered = True
+                return {"type": "http.request", "body": body, "more_body": False}
+            return {"type": "http.disconnect"}
+
+        await self.app(scope, replay_receive, send)
+
+
 app = FastAPI(
     lifespan=lifespan,
     title="땅콩 API",
@@ -224,6 +307,8 @@ app = FastAPI(
     description="인스타그램에서 본 맛집·카페를 땅콩에 담아 두고, 기분에 맞춰 다시 꺼내 보는 개인 지도 API",
 )
 
+# 본문 상한 미들웨어를 먼저 등록하고 CORS 를 바깥에 둬 413 응답에도 CORS 헤더가 붙게 한다.
+app.add_middleware(RequestBodyLimitMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],  # MVP: 로컬/Expo 개발 클라이언트에서 바로 호출 가능하게
@@ -2730,6 +2815,15 @@ def _decode_image(data_base64: str, *, label: str = "사진") -> tuple[bytes, st
     mime = _sniff_image_mime(raw)
     if mime is None:
         raise api_error(400, "unsupported_photo", f"JPEG·PNG·WEBP·HEIC {label}만 올릴 수 있어요.")
+    dimensions = photo_thumbs.image_dimensions(raw)
+    if dimensions is not None and photo_thumbs.exceeds_pixel_limit(*dimensions):
+        raise api_error(
+            413,
+            "photo_too_large",
+            f"{_with_particle(label, '은', '는')} 픽셀이 너무 많아요. "
+            f"가로×세로 {photo_thumbs.MAX_IMAGE_PIXELS // 1_000_000}MP 이하의 "
+            f"{_with_particle(label, '을', '를')} 골라 주세요.",
+        )
     return raw, mime
 
 
@@ -5541,10 +5635,23 @@ def send_feedback(
 # --------------------------------------------------------------------------- #
 # 화면 (웹 UI + iOS Share Extension 딥링크)
 # --------------------------------------------------------------------------- #
-def _index_response() -> FileResponse:
+def _public_base_url(request: Request) -> str:
+    """배포 도메인 기준 절대 주소(끝 슬래시 없음). canonical·OG·sitemap 에 쓴다."""
+    return (
+        os.environ.get("PINMAP_PUBLIC_BASE_URL")
+        or os.environ.get("RENDER_EXTERNAL_URL")
+        or str(request.base_url)
+    ).rstrip("/")
+
+
+def _index_response(request: Request) -> HTMLResponse:
     if not INDEX_FILE.exists():
         raise api_error(500, "ui_missing", "UI 파일이 없습니다.")
-    return FileResponse(INDEX_FILE, headers={"Cache-Control": "no-store"})
+    # canonical·og:image 는 절대 URL 이어야 해서 요청 도메인으로 치환해 내려준다.
+    body = INDEX_FILE.read_text(encoding="utf-8").replace(
+        "__PUBLIC_BASE_URL__", escape(_public_base_url(request))
+    )
+    return HTMLResponse(body, headers={"Cache-Control": "no-store"})
 
 
 # AdMob app-ads.txt (개발자 웹사이트 도메인이 이 서버일 때 광고 수익화 검증용).
@@ -5556,15 +5663,63 @@ def app_ads_txt() -> Response:
     return Response(content=APP_ADS_TXT, media_type="text/plain; charset=utf-8")
 
 
+@app.get("/robots.txt", include_in_schema=False)
+def robots_txt(request: Request) -> Response:
+    """검색 크롤러: 공개 정책 페이지와 홈만 허용하고 API·공유 개인 페이지는 막는다."""
+    base = _public_base_url(request)
+    body = (
+        "User-agent: *\n"
+        "Allow: /$\n"
+        "Allow: /privacy\n"
+        "Allow: /terms\n"
+        "Allow: /support\n"
+        "Disallow: /api/\n"
+        "Disallow: /m/\n"
+        "Disallow: /p/\n"
+        "Disallow: /f/\n"
+        "Disallow: /party/\n"
+        "\n"
+        f"Sitemap: {base}/sitemap.xml\n"
+    )
+    return Response(
+        content=body,
+        media_type="text/plain; charset=utf-8",
+        headers={"Cache-Control": "public, max-age=3600"},
+    )
+
+
+@app.get("/sitemap.xml", include_in_schema=False)
+def sitemap_xml(request: Request) -> Response:
+    """검색에 노출할 공개 URL 4개(`/`, `/privacy`, `/terms`, `/support`)."""
+    urls = legal.page_urls(_public_base_url(request))
+    entries = "".join(
+        f"  <url><loc>{escape(urls[key])}</loc></url>\n"
+        for key in ("home", "privacy", "terms", "support")
+    )
+    body = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+        f"{entries}"
+        "</urlset>\n"
+    )
+    return Response(
+        content=body,
+        media_type="application/xml; charset=utf-8",
+        headers={"Cache-Control": "public, max-age=3600"},
+    )
+
+
 @app.get("/", include_in_schema=False)
-def index() -> FileResponse:
-    return _index_response()
+def index(request: Request) -> HTMLResponse:
+    return _index_response(request)
 
 
 @app.get("/share", include_in_schema=False)
-def share(url: str | None = None, text: str | None = None, title: str | None = None) -> FileResponse:
+def share(
+    request: Request, url: str | None = None, text: str | None = None, title: str | None = None
+) -> HTMLResponse:
     """iOS Share Extension이 여는 딥링크. 쿼리는 프론트에서 읽어 자동 추출한다."""
-    return _index_response()
+    return _index_response(request)
 
 
 @app.get("/m/{slug}", include_in_schema=False, response_class=HTMLResponse)
@@ -5644,16 +5799,16 @@ def _legal_response(body: str) -> HTMLResponse:
 @app.get("/privacy", include_in_schema=False, response_class=HTMLResponse)
 def privacy_page(request: Request) -> HTMLResponse:
     """개인정보 처리방침. App Store Connect·Play Console의 개인정보 처리방침 URL로 쓴다."""
-    return _legal_response(legal.render_privacy_page(str(request.base_url)))
+    return _legal_response(legal.render_privacy_page(_public_base_url(request)))
 
 
 @app.get("/terms", include_in_schema=False, response_class=HTMLResponse)
 def terms_page(request: Request) -> HTMLResponse:
     """서비스 이용약관. 앱과 스토어 심사 자료에서 링크한다."""
-    return _legal_response(legal.render_terms_page(str(request.base_url)))
+    return _legal_response(legal.render_terms_page(_public_base_url(request)))
 
 
 @app.get("/support", include_in_schema=False, response_class=HTMLResponse)
 def support_page(request: Request) -> HTMLResponse:
     """고객 지원(App Store 필수 Support URL): 이용 방법·FAQ·계정 삭제·문의처."""
-    return _legal_response(legal.render_support_page(str(request.base_url)))
+    return _legal_response(legal.render_support_page(_public_base_url(request)))

@@ -226,7 +226,7 @@ def test_rendered_pages_escape_values():
 def test_web_app_shell_shows_peanut_icon_and_name(client):
     """홈 화면 웹 앱: 아이폰 '홈 화면에 추가'에서 땅콩 아이콘·이름으로 뜨는 메타가 있다."""
     body = client.get("/").text
-    assert "<title>🥜 땅콩 · 링크로 장소 저장</title>" in body
+    assert "<title>땅콩 – 링크로 맛집·카페 저장하는 내 지도</title>" in body
     assert 'rel="icon" href="/static/icon.png"' in body
     assert 'rel="apple-touch-icon" href="/static/apple-touch-icon.png"' in body
     assert 'name="apple-mobile-web-app-title" content="땅콩"' in body
