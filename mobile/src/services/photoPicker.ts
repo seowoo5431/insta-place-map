@@ -7,7 +7,7 @@
  * - 사진은 앨범에서만 고른다(카메라 권한은 쓰지 않는다).
  * - `quality: 0.5`로 줄이고 base64를 함께 받아, 별도 파일 시스템·업로드 라이브러리 없이
  *   서버 `POST /api/places/{id}/photos`로 바로 보낸다.
- * - 서버 한도(2MB)를 넘으면 보내기 전에 사용자에게 알린다.
+ * - 서버 한도(2MB 또는 4천만 화소)를 넘으면 보내기 전에 사용자에게 알린다.
  */
 
 export type PhotoMime = 'image/jpeg' | 'image/png' | 'image/webp' | 'image/heic' | 'image/heif';
@@ -41,6 +41,18 @@ export interface PhotoPickerModule {
 }
 
 export const MAX_PHOTO_BYTES = 2_000_000;
+const MAX_PHOTO_PIXELS = 40_000_000;
+
+// 원본 HEIC도 선택기가 JPEG로 바꿀 수 있으므로 전송할 데이터의 형식을 본다.
+// 치수를 모르거나 서버가 읽지 못할 수 있는 형식은 서버가 최종 판단한다.
+function exceedsPixelLimit({ width, height, base64 }: PickedPhoto): boolean {
+  if (!width || !height || width < 0 || height < 0) return false;
+  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height)) return false;
+  if (width * height <= MAX_PHOTO_PIXELS) return false;
+  return base64.startsWith('/9j/') || base64.startsWith('iVBORw0KGgo') ||
+    (base64.startsWith('UklGR') && base64.slice(11, 16) === 'XRUJQ');
+}
+
 export const MAX_PHOTOS_PER_PLACE = 5;
 /** 캡처로 담기: 한 번에 고를 수 있는 스크린샷 수(서버 `CAPTURE_MAX`와 같다). */
 export const MAX_CAPTURES = 10;
@@ -116,12 +128,15 @@ export async function pickPlacePhoto(picker: PhotoPickerModule): Promise<PickedP
   if (picked.byteSize > MAX_PHOTO_BYTES) {
     throw new PhotoPickError('사진이 너무 커요. 2MB 이하로 줄인 사진을 골라 주세요.');
   }
+  if (exceedsPixelLimit(picked)) {
+    throw new PhotoPickError('사진 해상도가 너무 높아요. 4천만 화소(40MP) 이하로 줄인 사진을 골라 주세요.');
+  }
   return picked;
 }
 
 export interface PickedCaptures {
   photos: PickedPhoto[];
-  /** 2MB를 넘어 뺀 장수(화면에서 알린다). */
+  /** 용량 또는 해상도 제한을 넘어 뺀 장수(화면에서 알린다). */
   oversized: number;
   /** 10장을 넘어 뺀 장수. */
   overLimit: number;
@@ -170,14 +185,14 @@ export async function pickCaptureImages(
   for (const asset of assets.slice(0, limit)) {
     const picked = toPickedPhoto(asset);
     if (!picked) continue;
-    if (picked.byteSize > MAX_PHOTO_BYTES) {
+    if (picked.byteSize > MAX_PHOTO_BYTES || exceedsPixelLimit(picked)) {
       oversized += 1;
       continue;
     }
     photos.push(picked);
   }
   if (photos.length === 0 && oversized > 0) {
-    throw new PhotoPickError('고른 캡처가 모두 2MB를 넘어요. 더 작은 이미지를 골라 주세요.');
+    throw new PhotoPickError('캡처는 한 장에 2MB, 4천만 화소(40MP)까지 담을 수 있어요. 더 작은 이미지를 골라 주세요.');
   }
   return { photos, oversized, overLimit };
 }
