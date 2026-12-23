@@ -72,6 +72,43 @@ export function mapContentPadding({ top, bottom, height }: MapContentPaddingInpu
 }
 
 /**
+ * 홈 지도 아래를 지금 실제로 덮고 있는 시트/카드 높이(px).
+ *
+ * 2026-12-23 서우 님: "카드가 펼쳐져 있을 때는 지도 내 위치가 가운데가 아니네?"
+ *
+ * 예전에는 미리보기 카드(`hasPreview`)가 있을 때만 `previewHeight` 를 아래 패딩으로 넘기고,
+ * 기본 홈 시트(접힘 `peek`·펼침 `open`)가 덮는 높이는 지도 패딩에 전혀 넣지 않았다.
+ * 그래서 시트를 펼치면 보이는 지도 띠는 위로 줄어드는데 지도의 콘텐츠 중심은 그대로라
+ * 내 위치(파란 점)가 보이는 띠의 가운데에 오지 못했다. 이제 어느 쪽이 지도를 덮든 그 높이를
+ * 그대로 아래 패딩으로 쓴다.
+ */
+export function visibleMapBottomInset({ hasPreview, previewHeight, sheetHeight }: {
+  /** 미리보기 카드(장소 카드)가 떠 있는지. */
+  hasPreview: boolean;
+  /** 미리보기 카드의 현재 높이(px). 접힘·펼침에 따라 바뀐다. */
+  previewHeight?: number | null;
+  /** 기본 홈 시트(담은 곳 목록)의 실측 높이(px). */
+  sheetHeight?: number | null;
+}): number {
+  return cleanPx(hasPreview ? previewHeight : sheetHeight);
+}
+
+/**
+ * 지도 콘텐츠 패딩(mapPadding)이 바뀌었을 때 내 위치로 카메라를 다시 맞춰야 하는지.
+ *
+ * 네이버 지도 SDK 는 contentInset 을 바꿀 때 보이는 지도는 그대로 두고 카메라 좌표만
+ * 새 콘텐츠 영역의 중심으로 옮긴다(keepCamera:NO). 그래서 시트가 펼쳐지면 예전 가운데에 있던
+ * 내 위치 점은 예전 화면 자리에 그대로 남아 보이는 띠 밖(펼친 카드 뒤)으로 밀린다.
+ * 내 위치를 따라가는 중(Follow·Face)이고 좌표를 알고 있을 때만 다시 맞춘다.
+ */
+export function shouldRecenterMyLocation(
+  mode: string | null | undefined,
+  hasHere: boolean,
+): boolean {
+  return Boolean(hasHere) && (mode === 'Follow' || mode === 'Face');
+}
+
+/**
  * 보이는 지도 띠의 중심에 좌표를 두려면 카메라가 그 좌표를 가리키면 된다.
  * (SDK contentInset 이 콘텐츠 영역 중심으로 카메라를 옮겨 준다.)
  * 카메라를 옮기지 못하는 환경이나 테스트용으로, 화면 세로 위치(px)를 좌표로 바꿀 때의

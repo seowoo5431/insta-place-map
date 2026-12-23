@@ -7,7 +7,9 @@ import { fileURLToPath } from 'node:url';
 import {
   MIN_VISIBLE_MAP_HEIGHT,
   mapContentPadding,
+  shouldRecenterMyLocation,
   visibleCenterRatio,
+  visibleMapBottomInset,
 } from './mapContentPadding';
 
 /**
@@ -80,7 +82,7 @@ test('위·아래가 겹쳐도 최소 보이는 띠는 남기고 비율을 지�
 
 test('PlaceMap: 위·아래 패딩을 함께 mapPadding 으로 넘기고 선택이 바뀔 때 카메라가 그 좌표를 가리킨다', () => {
   const map = read('components/PlaceMap.tsx');
-  assert.match(map, /import \{ mapContentPadding \} from '\.\.\/utils\/mapContentPadding';/);
+  assert.match(map, /import \{ mapContentPadding, shouldRecenterMyLocation \} from '\.\.\/utils\/mapContentPadding';/);
   assert.match(map, /topInset\?: number;/);
   assert.match(map, /topInset = 0,/);
   assert.match(map, /mapContentPadding\(\{ top: topInset, bottom: bottomInset, height: mapSize\.height \}\)/);
@@ -93,8 +95,40 @@ test('PlaceMap: 위·아래 패딩을 함께 mapPadding 으로 넘기고 선택�
   assert.match(map, /map\.animateCameraTo\(\{ latitude: place\.lat, longitude: place\.lng, duration: duration\(240\) \}\);/);
 });
 
-test('HomeScreen: 홈 지도의 위 패딩으로 검색바·필터 칩 높이(topBarHeight)를 넘긴다', () => {
+test('HomeScreen: 홈 지도의 위 패딩으로 검색바·필터 칩 높이(topBarHeight)를, 아래 패딩으로 시트/카드 높이를 넘긴다', () => {
   const home = read('screens/HomeScreen.tsx');
-  assert.match(home, /bottomInset=\{hasPreview \? Math\.round\(previewHeight\) : 0\}/);
+  assert.match(home, /const mapBottomInset = visibleMapBottomInset\(\{ hasPreview, previewHeight, sheetHeight \}\);/);
+  assert.match(home, /bottomInset=\{mapBottomInset\}/);
   assert.match(home, /topInset=\{showMapChrome \? topBarHeight : 0\}/);
+});
+
+test('보이는 지도 아래 높이: 미리보기 카드가 있으면 카드 높이, 없으면 기본 홈 시트 높이를 쓴다', () => {
+  assert.equal(visibleMapBottomInset({ hasPreview: true, previewHeight: 210.4, sheetHeight: 300 }), 210);
+  assert.equal(visibleMapBottomInset({ hasPreview: false, previewHeight: 210, sheetHeight: 471 }), 471);
+  // 접힘(peek) → 펼침(open)으로 시트가 커지면 아래 패딩도 그만큼 커진다.
+  assert.ok(visibleMapBottomInset({ hasPreview: false, sheetHeight: 471 }) > visibleMapBottomInset({ hasPreview: false, sheetHeight: 190 }));
+  // 아직 측정 전이거나 비정상 값이면 0.
+  assert.equal(visibleMapBottomInset({ hasPreview: true, previewHeight: 0, sheetHeight: 300 }), 0);
+  assert.equal(visibleMapBottomInset({ hasPreview: false, previewHeight: 210, sheetHeight: Number.NaN }), 0);
+  assert.equal(visibleMapBottomInset({ hasPreview: false, previewHeight: 210, sheetHeight: -50 }), 0);
+});
+
+test('시트가 펼쳐져 지도 패딩이 바뀌면 내 위치를 따라가는 중(Follow·Face)일 때만 다시 가운데로 맞춘다', () => {
+  assert.equal(shouldRecenterMyLocation('Follow', true), true);
+  assert.equal(shouldRecenterMyLocation('Face', true), true);
+  assert.equal(shouldRecenterMyLocation('Follow', false), false, '내 위치 좌표를 아직 모르면 맞출 수 없다');
+  assert.equal(shouldRecenterMyLocation('None', true), false, '따라가지 않을 때는 사용자가 보던 지도를 움직이지 않는다');
+  assert.equal(shouldRecenterMyLocation('NoFollow', true), false);
+  assert.equal(shouldRecenterMyLocation(null, true), false);
+
+  const map = read('components/PlaceMap.tsx');
+  // contentInset 변경 뒤 새 가시 영역의 가운데로 카메라를 다시 옮기고 추적 모드를 되살린다.
+  assert.match(map, /cameraFocusRef\.current !== 'me'/);
+  assert.match(map, /shouldRecenterMyLocation\(trackingModeRef\.current, true\)/);
+  assert.match(map, /map\.animateCameraTo\(\{ latitude: here\.latitude, longitude: here\.longitude, duration: duration\(240\) \}\);/);
+  assert.match(map, /applyTrackingMode\(mode\);/);
+  // 내 위치 버튼으로 이동하면 카메라 초점을 'me' 로 기억한다.
+  assert.match(map, /cameraFocusRef\.current = 'me';\s*applyTrackingMode\('Follow'\);/);
+  // 장소 핀·검색 핀·전체 보기로 옮기면 초점을 'other' 로 바꿔 시트 변화가 카메라를 되돌리지 않게 한다.
+  assert.match(map, /cameraFocusRef\.current = 'other';/);
 });

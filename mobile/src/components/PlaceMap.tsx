@@ -40,7 +40,7 @@ import { PHOTO_PIN_WIDTH, photoUri, primaryPhoto } from '../utils/photos';
 import { PressableScale } from './PressableScale';
 import { SchematicMap } from './SchematicMap';
 import { hasUsableCoordinates, MAP_SETUP_NOTICE } from '../utils/mapAvailability';
-import { mapContentPadding } from '../utils/mapContentPadding';
+import { mapContentPadding, shouldRecenterMyLocation } from '../utils/mapContentPadding';
 import { confirmAction } from '../utils/confirmAction';
 import { hapticLight } from '../services/haptics';
 
@@ -409,6 +409,8 @@ export function PlaceMapView<T extends MapPinPlace>({
   /** 동선이 바뀔 때마다(순서·구성) 새로 맞춘다. */
   const routeFitKey = routeMode ? routeStops.map((stop) => stop.id).join('>') : null;
   const naver = useNaverMap();
+  /** 지금 카메라가 무엇을 가리키고 있는지. 'me' 면 시트 높이가 바뀔 때 내 위치로 다시 맞춘다. */
+  const cameraFocusRef = useRef<'me' | 'other'>('other');
   const [locating, setLocating] = useState(false);
   /** 내 위치 버튼 상태: 한 번 누르면 Follow, 다시 누르면 Face, 다시 누르면 None. */
   const [trackingMode, setTrackingMode] = useState<LocationTrackingMode>('None');
@@ -603,6 +605,7 @@ export function PlaceMapView<T extends MapPinPlace>({
 
   const fitAll = useCallback(() => {
     if (!mapRef.current) return;
+    cameraFocusRef.current = 'other';
     const fitPoints = routeMode
       ? routeStops.map((stop) => ({ id: stop.id, latitude: stop.latitude, longitude: stop.longitude }))
       : points;
@@ -621,6 +624,7 @@ export function PlaceMapView<T extends MapPinPlace>({
     if (movedAt.current && !initialCamera) return;
     // 복원한 자리를 필터 자동 맞춤이 곧바로 덮지 않게 한다.
     lastFitKey.current = autoFitKey;
+    cameraFocusRef.current = 'other';
     mapRef.current?.animateCameraTo({ ...rememberedCamera, duration: 0 });
   }, [initialCamera, mapReady, rememberedCamera]);
 
@@ -631,6 +635,7 @@ export function PlaceMapView<T extends MapPinPlace>({
     const fit = fitRegionToPoints(points, { padding: 1.6, minDelta: 0.02, singleDelta: 0.008 });
     if (!fit || !map) return;
     lastFitKey.current = autoFitKey;
+    cameraFocusRef.current = 'other';
     map.animateRegionTo({ ...naverBounds(fit), duration: duration(380) });
   }, [autoFitKey, duration, mapReady, points, searchPin, selectedId]);
 
@@ -645,20 +650,22 @@ export function PlaceMapView<T extends MapPinPlace>({
    * - 사용자가 이미 지도를 움직였거나 한 번 옮겼으면 다시 건드리지 않는다.
    */
   const centeredOnMe = useRef(false);
+  // 카드·시트가 덮는 아래 높이를 아직 재지 못했으면(0) 가시 영역 중심도 모른다 — 다음 렌더를 기다린다.
+  const viewportReady = bottomInset !== 0;
   useEffect(() => {
-    if (!mapReady || centeredOnMe.current || !here) return;
+    if (!mapReady || !viewportReady || centeredOnMe.current || !here) return;
     if (initialCamera || rememberedCamera || points.length > 0 || movedAt.current) return;
     centeredOnMe.current = true;
     lastFitKey.current = autoFitKey;
+    cameraFocusRef.current = 'me';
     mapRef.current?.animateCameraTo({
       latitude: here.latitude,
       longitude: here.longitude,
       zoom: 14,
       duration: duration(320),
     });
-  }, [autoFitKey, duration, here, initialCamera, mapReady, points.length, rememberedCamera]);
+  }, [autoFitKey, duration, here, initialCamera, mapReady, points.length, rememberedCamera, viewportReady]);
 
-  const viewportReady = bottomInset !== 0;
   // 위(검색바·칩)와 아래(미리보기 카드)를 함께 비운 콘텐츠 패딩 — 카메라는 이 패딩을 제외한
   // 띠의 정가운데에 놓인다. 위 패딩이 빠지면 카메라가 검색바 뒤쪽으로 치우쳐 핀이 가운데
   // 보이지 않는다(2026-12-21 서우 님: 화살표로 넘길 때 장소가 가운데에 나오게).
@@ -685,6 +692,7 @@ export function PlaceMapView<T extends MapPinPlace>({
     if (searchPin) {
       if (lastSearchPin.current === searchPin) return;
       lastSearchPin.current = searchPin;
+      cameraFocusRef.current = 'other';
       map.animateRegionTo({ ...naverBounds({ ...searchPin, latitudeDelta: 0.008, longitudeDelta: 0.008 }), duration: duration(320) });
       return;
     }
@@ -693,6 +701,7 @@ export function PlaceMapView<T extends MapPinPlace>({
     if (place?.lat == null || place.lng == null) return;
     const keepZoom = !focusOnPinChange && lastSelection.current !== null;
     lastSelection.current = selectedId;
+    cameraFocusRef.current = 'other';
     if (keepZoom) {
       map.animateCameraTo({ latitude: place.lat, longitude: place.lng, duration: duration(240) });
       return;
@@ -769,6 +778,7 @@ export function PlaceMapView<T extends MapPinPlace>({
     }
     // 뷰포트는 ref 로 읽는다 — viewport 상태에 묶으면 팬 중(100ms 스로틀)마다 이 콜백이 새로
     // 만들어져 클러스터 배지 memo 가 풀린다(2026-12-23 성능).
+    cameraFocusRef.current = 'other';
     mapRef.current?.animateRegionTo({ ...naverBounds(clusterZoomRegion(cluster, viewportRef.current, members)), duration: duration(360) });
   }, [byId, duration]);
 
@@ -788,6 +798,33 @@ export function PlaceMapView<T extends MapPinPlace>({
     setTrackingMode(mode);
     mapRef.current?.setLocationTrackingMode(mode);
   }, [stopLivePush]);
+
+  /**
+   * 카드·시트가 펼쳐지거나 접히면 mapPadding(contentInset)이 바뀐다.
+   * 네이버 지도 SDK 는 contentInset 을 바꿀 때 보이는 지도는 그대로 두고 카메라 좌표만
+   * 새 콘텐츠 영역의 중심으로 옮긴다(keepCamera:NO). 그래서 가운데 있던 내 위치 점은
+   * 예전 화면 자리에 그대로 남아, 펼친 카드 뒤로 들어가거나 위로 치우친다.
+   * 내 위치를 따라가는 중(Follow·Face)이고 카메라가 내 위치를 가리키던 중이면
+   * 바뀐 가시 영역의 정가운데로 카메라를 다시 맞춘다(2026-12-23 서우 님).
+   */
+  const lastPaddingRef = useRef<string | null>(null);
+  useEffect(() => {
+    const key = `${contentPadding.top}:${contentPadding.bottom}`;
+    if (lastPaddingRef.current === null) {
+      lastPaddingRef.current = key;
+      return;
+    }
+    if (lastPaddingRef.current === key) return;
+    lastPaddingRef.current = key;
+    if (!mapReady || cameraFocusRef.current !== 'me') return;
+    if (!here || !shouldRecenterMyLocation(trackingModeRef.current, true)) return;
+    const map = mapRef.current;
+    if (!map) return;
+    const mode = trackingModeRef.current;
+    map.animateCameraTo({ latitude: here.latitude, longitude: here.longitude, duration: duration(240) });
+    // 카메라 이동은 SDK 의 위치 추적을 풀어 버리므로(goToMe 와 같은 이유) 이동 뒤에 다시 켠다.
+    applyTrackingMode(mode);
+  }, [applyTrackingMode, contentPadding.bottom, contentPadding.top, duration, here, mapReady]);
 
   /**
    * 내 위치 버튼(2026-12-21): 한 번 누르면 Follow(내 위치로 이동·따라가기),
@@ -839,6 +876,7 @@ export function PlaceMapView<T extends MapPinPlace>({
         zoom: Math.max(15, zoomLevel ?? 14),
         duration: duration(320),
       });
+      cameraFocusRef.current = 'me';
       applyTrackingMode('Follow');
     } catch {
       setNotice('현재 위치를 확인하지 못했어요.');

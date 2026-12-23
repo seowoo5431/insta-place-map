@@ -57,6 +57,7 @@ import { NO_CHIP_FILTERS, chipOn, normalizeChipFilters, toggleChip, type ChipFil
 import { SortSheet } from '../components/SortSheet';
 import { PRICE_FILTERS, matchesPriceFilter } from '../utils/menuSearch';
 import { sameMapPlace, shouldDismissPreview, type MapPoint, type MapTapKind } from '../utils/mapPreviewTap';
+import { visibleMapBottomInset } from '../utils/mapContentPadding';
 import { SelectionBar } from '../components/SelectionBar';
 import { BulkFolderSheet } from '../components/BulkFolderSheet';
 import { SwipeablePlaceRow } from '../components/SwipeablePlaceRow';
@@ -997,6 +998,14 @@ function HomeScreenView({
     ? Math.round(previewHeight || 130) + spacing.sm
     : Math.max(mapControlsBottom(sheet, 0), Math.round(sheetHeight) + spacing.sm);
   /**
+   * 지도 카메라가 피해야 할 아래쪽 높이(px).
+   * 2026-12-23 서우 님: "카드가 펼쳐져 있을 때는 지도 내 위치가 가운데가 아니네?"
+   * 예전에는 미리보기 카드(previewHeight)만 넘기고 기본 홈 시트(peek·open) 높이를 빼먹었다.
+   * 시트가 지도를 덮는 높이를 그대로 아래 패딩으로 넘겨, 어느 상태든 보이는 지도 띠의
+   * 정가운데를 카메라가 가리키게 한다.
+   */
+  const mapBottomInset = visibleMapBottomInset({ hasPreview, previewHeight, sheetHeight });
+  /**
    * 안드로이드 뒤로가기: 앱을 끄기 전에 홈 안에서 열린 것부터 닫는다.
    * `false`를 돌려주면 App 의 핸들러가 이어받아 앱을 나간다.
    */
@@ -1724,7 +1733,7 @@ function HomeScreenView({
         showZoomControls={false}
         showMapControls={mapControlsVisible({ hasPreview, previewExpanded, sheet })}
         photoBaseUrl={api.baseUrl}
-        bottomInset={hasPreview ? Math.round(previewHeight) : 0}
+        bottomInset={mapBottomInset}
         // 검색바·필터 칩이 덮는 높이도 함께 비워, 카메라가 보이는 지도 띠의 정가운데를 가리키게 한다(2026-12-21).
         topInset={showMapChrome ? topBarHeight : 0}
         autoFitKey={`${status ?? 'all'}:${category ?? 'all'}:${tag ?? ''}:${folderId ?? ''}:${openNow ? 'open' : 'all'}:${priceFilter ?? 'all'}:${regionFilter ?? 'all'}:${subCategoryFilter ?? 'all'}`}
