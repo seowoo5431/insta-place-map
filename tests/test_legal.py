@@ -60,6 +60,13 @@ def test_privacy_policy_has_required_app_store_content(client):
     # 사진(앨범)은 실제로 서버에 저장된다 — '수집하지 않는다'라고 쓰지 않는다.
     assert "앨범(사진첩)" in body and "장소 사진으로 서버에 저장" in body
     assert "사진·카메라" not in body  # 2026-12-14: 옛 모순 문구 제거
+    # 사진은 공유 링크·공유 폴더·파티에도 보이고, 방문 사진은 나만 본다(2026-12-19).
+    assert "일반 사진은 그 장소를 공유 링크·공유 폴더·파티로 보여 줄 때도 함께 보이고" in body
+    assert "방문 사진은 나만 봅니다" in body
+    assert "사진 설명(캡션)은 공유 화면에 나가지 않습니다" in body
+    # 사진 파일의 촬영 정보(EXIF)가 서버에 그대로 저장될 수 있음을 숨기지 않는다.
+    assert "촬영 정보(EXIF)를 따로 읽지 않지만" in body
+    assert "서버에 그대로 저장될 수 있으며" in body
     # 광고는 AdMob 으로 게재하고, 맞춤 광고 추적은 하지 않는다.
     assert "광고 식별자" in body
     assert "맞춤 광고를 위한 추적" in body
@@ -74,11 +81,46 @@ def test_privacy_policy_has_required_app_store_content(client):
 
 
 def test_privacy_policy_lists_external_services(client):
-    """외부로 나가는 요청(지오코딩·길찾기·결제)을 숨기지 않고 표로 알린다."""
+    """외부로 나가는 요청(지오코딩·길찾기·분석·진단·결제)을 숨기지 않고 표로 알린다."""
     body = client.get("/privacy").text
-    for service in ["카카오", "네이버", "Nominatim", "AdMob", "App Store"]:
+    for service in [
+        "카카오", "네이버", "Nominatim", "AdMob", "App Store", "OpenAI",
+        "PostHog", "한국관광공사", "Google Places", "Expo", "Sentry",
+        "Render", "Supabase", "Apple",
+    ]:
         assert service in body, service
-    assert "계정 정보(식별자·이메일)는 어느 경우에도 넘기지 않습니다" in body
+    # 계정 내부 id는 PostHog 집계·분석에만 쓰고, 이메일·이름은 어디에도 넘기지 않는다.
+    assert "이메일과 이름은 어느 경우에도 외부 서비스로 넘기지 않습니다" in body
+    assert "계정 내부 id는 서버의 AI 사용량 집계와 앱 이용 흐름 분석" in body
+    assert "계정 정보(식별자·이메일)는 어느 경우에도 넘기지 않습니다" not in body
+    # PostHog·Sentry 는 설정한 배포·빌드에서만 동작한다.
+    assert "POSTHOG_PROJECT_API_KEY" in body and "EXPO_PUBLIC_POSTHOG_KEY" in body
+    assert "EXPO_PUBLIC_SENTRY_DSN" in body
+    # 모바일 PostHog 는 로그인하면 계정 내부 id, 아니면 앱을 켤 때마다 만든 임의 식별자를 쓴다.
+    assert "로그인·게스트 계정의 내부 id 또는 앱을 켤 때마다 만든 임의 식별자" in body
+    # Sentry 는 계정 id 를 보내지 않고, 오류 메시지에 내용 일부가 들어갈 수 있음을 밝힌다.
+    assert "계정 id는 보내지 않으며" in body
+    assert "오류 메시지에는 처리 중이던 내용 일부가 들어갈 수 있음" in body
+    # 네이버 플레이스는 기본 켜짐임을 숨기지 않는다.
+    assert "기본 켜짐, 배포에서 끌 수 있음" in body
+
+
+def test_privacy_policy_covers_cross_border_transfer_and_update_date(client):
+    """국외 이전 고지: 받는 곳·국가·시점·항목·목적·보유 기간과 2026-12-23 수정일."""
+    body = client.get("/privacy").text
+    assert legal.LAST_UPDATED == "2026-12-23" and legal.EFFECTIVE_DATE == "2026-12-23"
+    assert "시행일 2026-12-23 · 최종 수정 2026-12-23" in body
+    assert 'id="overseas"' in body and "4.1 국외로 이전되는 정보" in body
+    for header in ("받는 곳", "국가", "이전 시점·방법", "이전 항목", "이용 목적", "보유 기간"):
+        assert f"<th>{header}</th>" in body, header
+    for row in ("<td>PostHog, Inc.</td><td>미국</td>", "<td>Functional Software, Inc.(Sentry)</td><td>미국</td>",
+                "<td>Render, Inc.</td><td>싱가포르</td>", "<td>Supabase, Inc.</td><td>호주</td>"):
+        assert row in body, row
+    # 이미 외부로 보낸 기록은 계정 삭제로 바로 지워지지 않을 수 있음을 밝힌다.
+    assert "계정 삭제와 함께 바로 지워지지 않고" in body
+    # 약관·지원 페이지도 같은 수정일을 보여 준다.
+    assert "최종 수정 2026-12-23" in client.get("/terms").text
+    assert "최종 수정 2026-12-23" in client.get("/support").text
 
 
 def test_privacy_policy_covers_route_directions_coordinate_notice(client):
