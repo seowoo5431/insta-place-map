@@ -6,6 +6,8 @@
   Render 무료 인스턴스 한 대가 512MB 라 개수(64장)·바이트(8MB)·시간(24시간)으로 함께 묶는다.
 - Pillow 가 없거나(개발 컨테이너 일부) 이미지를 읽지 못하면 `None` 을 돌려주고 호출부가 원본을 보낸다.
   사진이 안 보이는 것보다 원본이 큰 편이 낫다.
+- 픽셀 수 상한(`MAX_IMAGE_PIXELS`)을 넘는 이미지는 디코딩하지 않고 `None`(원본 폴백)을 돌려준다.
+  2MB 이하로 압축된 거대 PNG(디컴프레션 폭탄)가 서버 메모리를 모두 쓰지 않게 한다.
 """
 
 from __future__ import annotations
@@ -26,6 +28,10 @@ _CACHE_TTL_SECONDS = 24 * 60 * 60
 
 # JPEG 화질. 카드에서 눈에 띄는 손실 없이 원본의 1/20 안팎으로 줄어든다.
 _JPEG_QUALITY = 82
+
+# 디컴프레션 폭탄 방지: 일반 폰 사진(12~48MP)은 통과하고, 그보다 큰 픽셀의 이미지는
+# 헤더 치수만 보고 거른다(디코딩 전). 2MB 이하 PNG 가 수억 픽셀로 풀려 메모리를 고갈시키는 것을 막는다.
+MAX_IMAGE_PIXELS = 40_000_000
 
 
 @dataclass(frozen=True)
@@ -92,6 +98,28 @@ def clear_cache() -> None:
         _cache_bytes = 0
 
 
+def image_dimensions(raw: bytes) -> tuple[int, int] | None:
+    """이미지 헤더만 읽어 (가로, 세로)를 돌려준다. Pillow 가 못 여는 형식(HEIC 등)은 `None`.
+
+    `Image.open` 은 픽셀을 풀지 않고 헤더만 읽으므로 거대 이미지에도 메모리를 거의 쓰지 않는다.
+    """
+    try:
+        from PIL import Image
+    except ModuleNotFoundError:  # pragma: no cover - 운영 이미지에는 Pillow 가 있다.
+        return None
+    try:
+        with Image.open(io.BytesIO(raw)) as image:
+            return image.width, image.height
+    except Exception:
+        # 깨진 파일·`DecompressionBombError`·지원하지 않는 형식 모두 치수 판단 불가로 본다.
+        return None
+
+
+def exceeds_pixel_limit(width: int, height: int) -> bool:
+    """가로×세로가 `MAX_IMAGE_PIXELS` 를 넘는지."""
+    return width > 0 and height > 0 and width * height > MAX_IMAGE_PIXELS
+
+
 def _resize(raw: bytes, mime: str, width: int) -> Thumb | None:
     try:
         from PIL import Image, ImageOps
@@ -100,6 +128,9 @@ def _resize(raw: bytes, mime: str, width: int) -> Thumb | None:
 
     try:
         with Image.open(io.BytesIO(raw)) as image:
+            if exceeds_pixel_limit(image.width, image.height):
+                # 픽셀 폭탄은 여기서 끝낸다. 아래 resize 가 전체 픽셀을 디코딩하지 않는다.
+                return None
             if image.width <= width:
                 return None
             height = max(1, round(image.height * (width / image.width)))

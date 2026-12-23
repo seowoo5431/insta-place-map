@@ -147,6 +147,8 @@ def _layout(base_url: str, *, title: str, description: str, active: str, body: s
     """모든 정책 페이지가 공유하는 머리말·꼬리말. `title`은 `<title>` 뒤에 붙는 문서 이름."""
     urls = page_urls(base_url)
     full_title = f"{title} · {SITE_NAME}"
+    canonical = urls[active]
+    og_image = f"{urls['home']}static/og-share.png"
     return (
         "<!doctype html>\n"
         '<html lang="ko">\n<head>\n'
@@ -155,7 +157,19 @@ def _layout(base_url: str, *, title: str, description: str, active: str, body: s
         '  <meta name="theme-color" content="#FFFFFF" />\n'
         f'  <meta name="description" content="{html.escape(description)}" />\n'
         '  <meta name="robots" content="index, follow" />\n'
+        f'  <link rel="canonical" href="{html.escape(canonical)}" />\n'
         f"  <title>{html.escape(full_title)}</title>\n"
+        '  <meta property="og:type" content="website" />\n'
+        f'  <meta property="og:site_name" content="{SITE_NAME}" />\n'
+        f'  <meta property="og:title" content="{html.escape(full_title)}" />\n'
+        f'  <meta property="og:description" content="{html.escape(description)}" />\n'
+        f'  <meta property="og:image" content="{html.escape(og_image)}" />\n'
+        f'  <meta property="og:url" content="{html.escape(canonical)}" />\n'
+        '  <meta property="og:locale" content="ko_KR" />\n'
+        '  <meta name="twitter:card" content="summary_large_image" />\n'
+        f'  <meta name="twitter:title" content="{html.escape(full_title)}" />\n'
+        f'  <meta name="twitter:description" content="{html.escape(description)}" />\n'
+        f'  <meta name="twitter:image" content="{html.escape(og_image)}" />\n'
         '  <link rel="icon" href="/static/icon.png" />\n'
         '  <link rel="apple-touch-icon" href="/static/apple-touch-icon.png" />\n'
         '  <meta name="apple-mobile-web-app-title" content="땅콩" />\n'
@@ -555,7 +569,7 @@ def render_support_page(base_url: str) -> str:
   <li>이메일로 요청해도 됩니다. <a href="mailto:{CONTACT_EMAIL}">{CONTACT_EMAIL}</a>로 로그인에 쓴 이메일을 적어 보내면 확인 후 영업일 기준 3일 이내에 처리합니다.</li>
 </ul>
 
-<h2>4. 문의</h2>
+<h2>4. 문의처</h2>
 <p>이메일: <a href="mailto:{CONTACT_EMAIL}">{CONTACT_EMAIL}</a><br />
 보통 영업일 기준 2일 안에 답장합니다. 아래 내용을 함께 적어 주시면 더 빠르게 도와드릴 수 있습니다.</p>
 <ul>
