@@ -60,6 +60,10 @@ def test_privacy_policy_has_required_app_store_content(client):
     # 사진(앨범)은 실제로 서버에 저장된다 — '수집하지 않는다'라고 쓰지 않는다.
     assert "앨범(사진첩)" in body and "장소 사진으로 서버에 저장" in body
     assert "사진·카메라" not in body  # 2026-12-14: 옛 모순 문구 제거
+    # 사진은 공유 링크·공유 폴더·파티에도 보이고, 방문 사진은 나만 본다(2026-12-19).
+    assert "일반 사진은 그 장소를 공유 링크·공유 폴더·파티로 보여 줄 때도 함께 보이고" in body
+    assert "방문 사진은 나만 봅니다" in body
+    assert "사진 설명(캡션)은 공유 화면에 나가지 않습니다" in body
     # 광고는 AdMob 으로 게재하고, 맞춤 광고 추적은 하지 않는다.
     assert "광고 식별자" in body
     assert "맞춤 광고를 위한 추적" in body
@@ -76,9 +80,16 @@ def test_privacy_policy_has_required_app_store_content(client):
 def test_privacy_policy_lists_external_services(client):
     """외부로 나가는 요청(지오코딩·길찾기·결제)을 숨기지 않고 표로 알린다."""
     body = client.get("/privacy").text
-    for service in ["카카오", "네이버", "Nominatim", "AdMob", "App Store"]:
+    for service in [
+        "카카오", "네이버", "Nominatim", "AdMob", "App Store", "OpenAI",
+        "PostHog", "한국관광공사", "Google Places", "Expo",
+    ]:
         assert service in body, service
-    assert "계정 정보(식별자·이메일)는 어느 경우에도 넘기지 않습니다" in body
+    # 계정 식별자는 PostHog 사용량 집계에만 넘어가고, 이메일·이름은 어디에도 넘기지 않는다.
+    assert "이메일·이름은 어느 경우에도 넘기지 않습니다" in body
+    assert "계정 식별자(내부 id)는 아래 표의 PostHog 사용량 집계" in body
+    # PostHog 는 키를 설정한 배포에서만 동작한다.
+    assert "POSTHOG_PROJECT_API_KEY" in body and "EXPO_PUBLIC_POSTHOG_KEY" in body
 
 
 def test_privacy_policy_covers_route_directions_coordinate_notice(client):
