@@ -30,6 +30,9 @@ HASHTAG_PATTERN = re.compile(r"#[0-9A-Za-z가-힣_]+")
 MENTION_PATTERN = re.compile(r"@[A-Za-z0-9._]+")
 MARKER_PATTERN = re.compile(r"^[\s📍📌🏠🏡🗺⭐🌟✨🔹🔸▫▪•◦※▶▸►→➡✔✅☑\-–—>]*")
 SENTENCE_SPLIT = re.compile(r"[.。!?\n·|]+")
+# 캡션에 섞인 인용 부호(2026-12-24 T2: `이게 국밥이라고?“ 롯데백화점…`).
+QUOTE_PATTERN = re.compile(r"[\"'“”‘’`]")
+QUOTE_PAIRS = {"“": "”", "‘": "’", '"': '"', "'": "'", "`": "`", "”": "”", "’": "’"}
 
 # 방문 팁: 카드를 봤을 때 바로 행동이 바뀌는 말만 모은다.
 TIP_PATTERNS: list[tuple[str, tuple[str, ...]]] = [
@@ -57,13 +60,26 @@ def _clean(text: str | None) -> str:
     value = MENTION_PATTERN.sub(" ", value)
     value = MARKER_PATTERN.sub("", value)
     value = value.replace("•", " ")
+    value = QUOTE_PATTERN.sub("", value)
     return " ".join(value.split())
+
+
+def _is_cut_quote_fragment(raw: str | None) -> bool:
+    """문장을 나눈 자리가 따옴표로 시작하고 짝이 없는 조각인지(앞 문장이 잘린 인용)."""
+    value = raw or ""
+    match = re.match(r"^\s*([\"'“”‘’`])", value)
+    if not match:
+        return False
+    closer = QUOTE_PAIRS.get(match.group(1), match.group(1))
+    return closer not in value[match.end():]
 
 
 def _sentences(text: str | None) -> list[str]:
     """본문을 짧은 문장 후보로 나눈다(너무 짧거나 긴 것은 버린다)."""
     out: list[str] = []
     for raw in SENTENCE_SPLIT.split(text or ""):
+        if _is_cut_quote_fragment(raw):
+            continue
         sentence = _clean(raw)
         if 8 <= len(sentence) <= 90 and sentence not in out:
             out.append(sentence)

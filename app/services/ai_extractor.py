@@ -402,12 +402,18 @@ def _clean_menus(value: Any) -> list[dict[str, Any]]:
             price = _menu_price(item.get("price"))
         elif isinstance(item, str):
             price = _menu_price(item)
-            name = MENU_PRICE.sub("", item).strip(" -·:/,")
+            name = MENU_PRICE.sub("", item).strip(" -·:/,\"'“”‘’`")
         else:
             continue
+        # 따옴표로 감싸 온 메뉴 이름과 캡션 문장 조각(2026-12-24 T6)을 정리한다.
+        name = name.strip("\"'“”‘’`").strip()
         if not 2 <= len(name) <= 30 or name in seen:
             continue
         if name in ("메뉴", "가격", "대표 메뉴", "추천 메뉴"):
+            continue
+        from . import extractor
+
+        if extractor.looks_like_menu_fragment(name):
             continue
         seen.add(name)
         menus.append({"name": name, "price": price})

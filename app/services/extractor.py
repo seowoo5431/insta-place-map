@@ -1071,6 +1071,90 @@ def fetch_instagram_oembed(post_url: str) -> dict[str, Any]:
     }
 
 
+INSTAGRAM_BLOCKED_WARNING = (
+    "인스타그램이 로그인 벽으로 답해 캡션을 읽지 못했어요. 캡션을 붙여넣으면 정확도가 크게 올라가요."
+)
+
+
+def _instagram_caption_from_fetch(
+    fetch_result: dict[str, Any] | None,
+    source_url: str | None,
+    *,
+    oembed_allowed: bool,
+    oembed_fetcher: OEmbedFetcher,
+) -> tuple[str, str, dict[str, Any] | None]:
+    """인스타 게시물 응답에서 캡션을 고른다: 구조화 본문 → og 설명 → 공개 oEmbed.
+
+    `extract_place`와 `fetch_instagram_caption`이 함께 쓰는 한 갈래 길이다.
+    """
+    result = fetch_result or {}
+    ok = bool(result.get("ok"))
+    meta = result.get("meta") or {}
+    page = result.get("html") or ""
+    description = meta.get("og:description") or meta.get("twitter:description") or meta.get("description") or ""
+    full_caption = (
+        _instagram_public_caption(page, source_url or "")
+        if ok or result.get("reason") == "thin_meta" else ""
+    )
+    if full_caption:
+        return full_caption, "instagram_structured", None
+    if ok and description and not _looks_like_login_wall(description):
+        return _caption_from_description(description), "instagram_og", None
+    # 로그인 벽·빈 메타: 공개 oEmbed 로 캡션을 보충한다(2026-12-13).
+    # 인스타가 데이터센터 IP 에 로그인 벽을 돌려줘도 oEmbed 는 열린다.
+    oembed: dict[str, Any] | None = None
+    caption = ""
+    if oembed_allowed:
+        oembed = oembed_fetcher(source_url or "") or {}
+        if oembed.get("ok"):
+            caption = str(oembed.get("title") or "").strip()
+    if caption:
+        return caption, "instagram_oembed", oembed
+    return "", "instagram_blocked", oembed
+
+
+def fetch_instagram_caption(
+    url: str | None,
+    *,
+    fetcher: MetaFetcher | None = None,
+    instagram_oembed_fetcher: OEmbedFetcher | None = None,
+    allow_network: bool | None = None,
+) -> dict[str, Any]:
+    """인스타 게시물 링크에서 공개 캡션만 읽는다(단일 `extract_place`와 같은 경로).
+
+    2026-12-24: `extract-many`가 URL만 받으면 캡션이 없어 0곳을 돌려주었다. 같은 안전 경로
+    (`fetch_page_meta` → `url_safety.fetch_public`, 공개 oEmbed)로 캡션을 보충한다.
+    주소는 먼저 정규화하고, 테스트·CI(`GEOCODE_PROVIDER=offline`)에서는 직접 주입한 함수가
+    없으면 요청하지 않는다.
+    """
+    raw_url = (url or "").strip() or None
+    source_url = normalize_source_url(raw_url) if raw_url else None
+    platform = detect_source_platform(source_url or raw_url)
+    network_allowed = allow_network is not False and geocode.provider_setting() != "offline"
+    if not source_url or platform != "instagram" or not (fetcher is not None or network_allowed):
+        return {
+            "ok": False,
+            "text": "",
+            "fetched_source": "none",
+            "source_url": source_url or raw_url,
+            "warnings": [],
+        }
+    fetch_result = (fetcher or fetch_page_meta)(source_url) or {}
+    caption, fetched_source, _oembed = _instagram_caption_from_fetch(
+        fetch_result,
+        source_url,
+        oembed_allowed=instagram_oembed_fetcher is not None or network_allowed,
+        oembed_fetcher=instagram_oembed_fetcher or fetch_instagram_oembed,
+    )
+    return {
+        "ok": bool(caption),
+        "text": caption,
+        "fetched_source": fetched_source,
+        "source_url": source_url,
+        "warnings": [] if caption else [INSTAGRAM_BLOCKED_WARNING],
+    }
+
+
 def fetch_youtube_oembed(video_url: str) -> dict[str, Any]:
     """유튜브 공식 oEmbed(무료·키 불필요)로 제목·채널명을 받는다.
 
@@ -4668,6 +4752,34 @@ MENU_PRICE_NO_WON = re.compile(
     r"([가-힣A-Za-z][가-힣A-Za-z0-9·&+() ]{1,18}?)\s+(\d{1,3}(?:,\d{3})+)"
     r"(?!\s*(?:원|명|개|번|년|월|일|시|분|km|g|ml))"
 )
+# 캡션 문장이 가격 패턴에 걸려 메뉴 이름 자리에 들어오는 조각(2026-12-24 T6 실서버:
+# `여수에서 인사되는곳 장어구이 2인 40,000원` / `도 일단 안주값이 식사와 함께 둘이 40,000원`).
+# 짧은 명사구인 진짜 메뉴 이름은 건드리지 않도록, 두 단어 이상이면서 문장 연결·부사의
+# 흔적이 있는 후보만 버린다.
+MENU_FRAGMENT_WORDS = frozenset({
+    "일단", "약", "정도", "함께", "같이", "그냥", "먼저", "진짜", "너무", "완전", "대박",
+    "여기", "이곳", "저기", "이제", "다시", "그리고", "하지만", "그래서",
+})
+MENU_PARTICLE_WORDS = frozenset({
+    "도", "이", "가", "은", "는", "을", "를", "와", "과", "의", "에", "로", "만", "또", "더", "및",
+})
+MENU_FRAGMENT_SUFFIX = re.compile(
+    r"(?:에서|으로|에게|한테|부터|까지|처럼|같이|해서|하면|되는곳|하는곳)$"
+)
+MENU_QUOTES = "\"'“”‘’`"
+
+
+def looks_like_menu_fragment(name: str) -> bool:
+    """메뉴 이름 자리에 들어온 문장 조각인지 본다(두 단어 이상일 때만)."""
+    tokens = (name or "").split()
+    if len(tokens) < 2:
+        return False
+    return any(
+        token in MENU_FRAGMENT_WORDS
+        or token in MENU_PARTICLE_WORDS
+        or MENU_FRAGMENT_SUFFIX.search(token)
+        for token in tokens
+    )
 
 
 def _menus_from(text: str, *, priced_only: bool = False) -> list[dict[str, Any]]:
@@ -4678,8 +4790,10 @@ def _menus_from(text: str, *, priced_only: bool = False) -> list[dict[str, Any]]
     def add(raw_name: str, price: int | None) -> None:
         if priced_only and price is None:
             return
-        name = MENU_NAME_PREFIX.sub("", _squash(raw_name)).strip(" ·-/|:,")
+        name = MENU_NAME_PREFIX.sub("", _squash(raw_name)).strip(f" ·-/|:,{MENU_QUOTES}")
         if not name or len(name) < 2:
+            return
+        if looks_like_menu_fragment(name):
             return
         if re.search(r"(?:likes|comments|좋아요|댓글|팔로우|할인|쿠폰|배송비|입장료|영업시간|웨이팅|예약금)", name, re.I):
             return
@@ -5089,32 +5203,16 @@ def extract_place(
         json_ld = parse_json_ld(page)
 
         if platform == "instagram":
-            full_caption = (
-                _instagram_public_caption(page, source_url)
-                if ok or fetch_result.get("reason") == "thin_meta" else ""
+            caption, fetched_source, oembed = _instagram_caption_from_fetch(
+                fetch_result,
+                source_url,
+                oembed_allowed=instagram_oembed_allowed,
+                oembed_fetcher=instagram_oembed,
             )
-            if full_caption:
-                raw_text = (raw_text + "\n" + full_caption).strip()
-                fetched_source = "instagram_structured"
-            elif ok and description and not _looks_like_login_wall(description):
-                raw_text = (raw_text + "\n" + _caption_from_description(description)).strip()
-                fetched_source = "instagram_og"
+            if caption:
+                raw_text = (raw_text + "\n" + caption).strip()
             else:
-                # 로그인 벽·빈 메타: 공개 oEmbed 로 캡션을 보충한다(2026-12-13).
-                # 인스타가 데이터센터 IP 에 로그인 벽을 돌려줘도 oEmbed 는 열린다.
-                caption = ""
-                if instagram_oembed_allowed:
-                    oembed = instagram_oembed(source_url or raw_url) or {}
-                    if oembed.get("ok"):
-                        caption = str(oembed.get("title") or "").strip()
-                if caption:
-                    raw_text = (raw_text + "\n" + caption).strip()
-                    fetched_source = "instagram_oembed"
-                else:
-                    fetched_source = "instagram_blocked"
-                    warnings.append(
-                        "인스타그램이 로그인 벽으로 답해 캡션을 읽지 못했어요. 캡션을 붙여넣으면 정확도가 크게 올라가요."
-                    )
+                warnings.append(INSTAGRAM_BLOCKED_WARNING)
         elif platform == "youtube":
             video_text = _youtube_text(title, page, description)
             # HTML 메타가 비었거나 제한(로그인·봇 차단)이면 공식 oEmbed로 제목을 보충한다.

@@ -3200,6 +3200,7 @@ def extract_many_places(
     text = (payload.text or "").strip() or None
     if not runnable_input(url, text):
         raise api_error(400, "empty_input", "링크나 캡션을 붙여넣어 주세요.")
+    _require_safe_url(url)
     _rate_limit("multi_extract", owner_id=ctx.owner_id)
     with db.without_request_connection():
         return multi_place.extract_many(url, text, payload.limit)
