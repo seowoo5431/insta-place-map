@@ -21,14 +21,22 @@ PNG_B64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEh
 # --------------------------------------------------------------------------- #
 
 
-def test_free_quota_defaults_to_fifteen_and_caps_at_thirty(monkeypatch):
-    for name in ("PINMAP_AI_FREE_DAILY_LIMIT", "PINMAP_AI_REWARD_BONUS", "PINMAP_AI_DAILY_HARD_LIMIT"):
+def test_free_quota_defaults_to_five_and_caps_at_fifteen(monkeypatch):
+    """2026-12-24 원가 방어(Phase 1): 무료 5회 + 보상 3×2 = 11, 하루 상한 15회."""
+    for name in (
+        "PINMAP_AI_FREE_DAILY_LIMIT",
+        "PINMAP_AI_REWARD_BONUS",
+        "PINMAP_AI_REWARD_MAX_PER_DAY",
+        "PINMAP_AI_DAILY_HARD_LIMIT",
+    ):
         monkeypatch.delenv(name, raising=False)
-    assert billing.free_daily_limit() == 15
-    assert billing.reward_bonus() == 5
-    assert billing.hard_daily_limit() == 30
-    # 15 + 5×3 = 30 — 정상 사용자는 상한에 딱 닿을 뿐 넘지 않는다.
-    assert billing.free_daily_limit() + billing.reward_bonus() * billing.reward_max_per_day() == 30
+    assert billing.free_daily_limit() == 5
+    assert billing.reward_bonus() == 3
+    assert billing.reward_max_per_day() == 2
+    assert billing.hard_daily_limit() == 15
+    # 5 + 3×2 = 11 — 정상 사용자는 상한(15)을 넘지 않는다.
+    assert billing.free_daily_limit() + billing.reward_bonus() * billing.reward_max_per_day() == 11
+    assert billing.free_daily_limit() + billing.reward_bonus() * billing.reward_max_per_day() <= billing.hard_daily_limit()
 
 
 def test_hard_cap_limits_even_a_misconfigured_free_limit(monkeypatch):
@@ -37,23 +45,26 @@ def test_hard_cap_limits_even_a_misconfigured_free_limit(monkeypatch):
     monkeypatch.setenv("PINMAP_AI_REWARD_MAX_PER_DAY", "3")
     user = {"id": "us_cap", "ad_free": False}
     quota = billing.ai_quota(user, usage={"day": "2026-12-18", "used": 0, "rewarded_count": 3, "last_reward_at": None})
-    assert quota["limit"] == 30
-    assert quota["daily_hard_limit"] == 30
+    assert quota["limit"] == 15
+    assert quota["daily_hard_limit"] == 15
 
 
 def test_quota_limit_grows_with_rewards_under_the_cap(monkeypatch):
     monkeypatch.setattr(db, "referral_pass_active", lambda user: False)
-    monkeypatch.setenv("PINMAP_AI_FREE_DAILY_LIMIT", "15")
+    monkeypatch.setenv("PINMAP_AI_FREE_DAILY_LIMIT", "5")
+    monkeypatch.setenv("PINMAP_AI_REWARD_BONUS", "3")
     user = {"id": "us_reward", "ad_free": False}
-    quota = billing.ai_quota(user, usage={"day": "2026-12-18", "used": 15, "rewarded_count": 1, "last_reward_at": None})
-    assert quota["limit"] == 20
-    assert quota["remaining"] == 5
+    quota = billing.ai_quota(user, usage={"day": "2026-12-18", "used": 5, "rewarded_count": 1, "last_reward_at": None})
+    assert quota["limit"] == 8
+    assert quota["remaining"] == 3
+    twice = billing.ai_quota(user, usage={"day": "2026-12-18", "used": 5, "rewarded_count": 2, "last_reward_at": None})
+    assert twice["limit"] == 11
 
 
 def test_quota_policy_exposes_hard_limit(client):
     policy = client.get("/api/meta").json()["monetization"]["ai_quota"]
-    assert policy["daily_free_limit"] == 15
-    assert policy["daily_hard_limit"] == 30
+    assert policy["daily_free_limit"] == 5
+    assert policy["daily_hard_limit"] == 15
 
 
 def test_quota_message_is_soft(monkeypatch):

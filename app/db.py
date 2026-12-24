@@ -6226,10 +6226,15 @@ def get_ai_usage(user_id: str, day: str | None = None) -> dict[str, Any]:
     }
 
 
-def claim_ai_usage(user_id: str, limit: int, day: str | None = None) -> bool:
-    """한도 안이면 1회를 원자적으로 차감하고 True. 한도를 넘으면 아무것도 바꾸지 않고 False."""
+def claim_ai_usage(user_id: str, limit: int, day: str | None = None, *, units: int = 1) -> bool:
+    """한도 안이면 `units`회(기본 1)를 원자적으로 차감하고 True. 모자라면 아무것도 바꾸지 않고 False.
+
+    캡처 일괄 읽기처럼 한 요청이 여러 회를 차감할 때도 `used + units <= limit` 조건을 한 UPDATE
+    안에 묶어 동시 요청이 한도를 넘지 못한다.
+    """
     day = day or ai_usage_day()
     now = _now()
+    units = max(1, int(units))
     with get_conn() as conn:
         conn.execute(
             """INSERT INTO ai_daily_usage (user_id, day, used, rewarded_count, updated_at)
@@ -6238,30 +6243,56 @@ def claim_ai_usage(user_id: str, limit: int, day: str | None = None) -> bool:
             (user_id, day, now),
         )
         cur = conn.execute(
-            """UPDATE ai_daily_usage SET used = used + 1, updated_at = ?
-               WHERE user_id = ? AND day = ? AND used < ?""",
-            (now, user_id, day, max(0, int(limit))),
+            """UPDATE ai_daily_usage SET used = used + ?, updated_at = ?
+               WHERE user_id = ? AND day = ? AND used + ? <= ?""",
+            (units, now, user_id, day, units, max(0, int(limit))),
         )
         conn.commit()
         return bool(cur.rowcount)
 
 
-def increment_ai_usage(user_id: str, day: str | None = None) -> int:
-    """횟수만 1 늘린다(한도 없는 계정의 통계용). 늘어난 오늘 사용량을 돌려준다."""
+def increment_ai_usage(user_id: str, day: str | None = None, *, units: int = 1) -> int:
+    """횟수만 `units`(기본 1) 늘린다(한도 없는 계정의 통계용). 늘어난 오늘 사용량을 돌려준다."""
     day = day or ai_usage_day()
     now = _now()
+    units = max(1, int(units))
     with get_conn() as conn:
         conn.execute(
             """INSERT INTO ai_daily_usage (user_id, day, used, rewarded_count, updated_at)
-               VALUES (?, ?, 1, 0, ?)
-               ON CONFLICT(user_id, day) DO UPDATE SET used = ai_daily_usage.used + 1, updated_at = ?""",
-            (user_id, day, now, now),
+               VALUES (?, ?, ?, 0, ?)
+               ON CONFLICT(user_id, day) DO UPDATE
+               SET used = ai_daily_usage.used + ?, updated_at = ?""",
+            (user_id, day, units, now, units, now),
         )
         conn.commit()
         row = conn.execute(
             "SELECT used FROM ai_daily_usage WHERE user_id = ? AND day = ?", (user_id, day)
         ).fetchone()
-    return int(row["used"]) if row else 1
+    return int(row["used"]) if row else units
+
+
+def ai_global_usage(day: str | None = None) -> dict[str, Any]:
+    """그날 모든 계정을 합한 AI 호출 수·이미지 수·추정 원가(마이크로 달러).
+
+    전체 합산 하루 원가 회로 차단기(`billing.global_daily_breaker`)가 읽는다.
+    """
+    day = day or ai_usage_day()
+    with get_conn() as conn:
+        row = conn.execute(
+            """SELECT COALESCE(SUM(ai_calls), 0) AS ai_calls,
+                      COALESCE(SUM(ai_images), 0) AS ai_images,
+                      COALESCE(SUM(est_cost_microusd), 0) AS est_cost_microusd,
+                      COUNT(DISTINCT user_id) AS active_users
+               FROM ai_daily_usage WHERE day = ?""",
+            (day,),
+        ).fetchone()
+    return {
+        "day": day,
+        "ai_calls": int(row["ai_calls"]) if row else 0,
+        "ai_images": int(row["ai_images"]) if row else 0,
+        "est_cost_microusd": int(row["est_cost_microusd"]) if row else 0,
+        "active_users": int(row["active_users"]) if row else 0,
+    }
 
 
 def _merge_label_counts(raw: Any, extra: dict[str, int] | None) -> str:
