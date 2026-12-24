@@ -31,11 +31,12 @@ export function splashMinimumDuration(): number {
   return SPLASH_TIMING.hold;
 }
 
-/** 로그인 화면 요소의 순서. 배지 → 제목 → 한 줄 설명 → 버튼들 → 둘러보기. */
+/** 로그인 화면 요소의 순서. 배지 → 제목 → 한 줄 설명 → 빼꼼 땅콩 마크 → 버튼들 → 둘러보기. */
 export const LOGIN_REVEAL_STEPS = [
   'badge',
   'title',
   'subtitle',
+  'mark',
   'kakao',
   'naver',
   'apple',

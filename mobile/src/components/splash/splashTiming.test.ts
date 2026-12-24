@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 import {
   LOGIN_REVEAL_STEPS,
@@ -59,4 +61,27 @@ test('로그인: 인트로를 벗긴 뒤에도 버튼 등장이 이어진다(1.2
   const totalAfterMorph = loginRevealTotalMs();
   assert.ok(totalAfterMorph <= 1200, `${totalAfterMorph}ms`);
   assert.ok(SPLASH_TIMING.revealDelay >= 60 && SPLASH_TIMING.revealDelay <= 200);
+});
+
+test('로그인: 빼꼼 땅콩 마크는 한 줄 설명과 카카오 버튼 사이에 뜬다', () => {
+  const subtitle = LOGIN_REVEAL_STEPS.indexOf('subtitle');
+  const mark = LOGIN_REVEAL_STEPS.indexOf('mark');
+  const kakao = LOGIN_REVEAL_STEPS.indexOf('kakao');
+  assert.ok(subtitle >= 0, 'subtitle 단계가 없다');
+  assert.equal(mark, subtitle + 1, '마크는 한 줄 설명 바로 다음에 뜬다');
+  assert.equal(kakao, mark + 1, '마크 다음이 카카오 버튼이다');
+  assert.ok(loginRevealTotalMs() <= 1200, `${loginRevealTotalMs()}ms`);
+});
+
+test('로그인: 등장이 시작된 뒤에는 인트로가 끝나도 중간에 멈추지 않는다(0.2.0 1691 굳음 회귀)', () => {
+  // 1691: 스플래시 페이드가 끝나며 introPhase 가 landed 로 바뀌는 순간 cleanup 의 run.stop() 이
+  // 걸려 네이버·Apple·Google 버튼이 반투명(0.845·0.540·0.232)에서 굳었다.
+  const login = readFileSync(fileURLToPath(new URL('../../screens/LoginScreen.tsx', import.meta.url)), 'utf8');
+  const start = login.indexOf('const revealStarted');
+  const end = login.indexOf('const reveal = useMemo');
+  assert.ok(start >= 0 && end > start, '등장 효과 구간을 찾지 못했다');
+  const effect = login.slice(start, end);
+  assert.match(effect, /if \(!revealStarted\.current\) revealClock\.setValue\(1\)/, '시작 전에만 즉시 완성한다');
+  assert.match(effect, /duration: loginRevealTotalMs\(\)/, '등장 전체 길이를 timing 에 쓴다');
+  assert.equal(/run\.stop\(|stopAnimation|return \(\) =>/.test(effect), false, '정리(cleanup)에서 등장을 멈춘다');
 });

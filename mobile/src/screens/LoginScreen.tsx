@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, useMemo, useRef } from 'react';
-import { ActivityIndicator, Animated, Easing, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Animated, Easing, Image, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../components/AppText';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -12,7 +12,7 @@ import type { AppleSignInAdapter, GoogleSignInAdapter, OAuthSignInAdapter } from
 import { GOOGLE_UNAVAILABLE_MESSAGE } from '../services/authProviders';
 import { LOGIN_BADGE, LOGIN_HERO_PADDING_TOP, LOGIN_TAGLINE, SPLASH_TITLE } from '../components/splash/loginArt';
 import { loginRevealTotalMs, revealWindow } from '../components/splash/splashTiming';
-import { opacity, radius, spacing, typography, fontFamily } from '../theme';
+import { opacity, radius, shadow, spacing, typography, fontFamily } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 
@@ -88,7 +88,7 @@ function ProviderMark({ provider }: { provider: 'kakao' | 'naver' | 'apple' | 'g
  * 로그인 화면 (issue #4 · 4종 소셜 로그인 · 2026-12-08 비주얼 v3).
  *
  * 10~30대 한국 사용자에게 익숙한 **화이트 미니멀 + 브랜드 컬러 필 버튼** 구성이다.
- * 맨 위에 배지(`인스타 맛집 내 지도`) → `땅콩` → 한 줄 설명이 이어진다. 첫 실행에서는
+ * 맨 위에 배지(`링크로 담는 맛집 지도`) → `땅콩` → 한 줄 설명 → 빼꼼 땅콩 마크가 이어진다. 첫 실행에서는
  * 이 화면이 **흰 첫 화면에서 이어지는 장면**이라(`introPhase`) 배지·제목·버튼이 시차를
  * 두고 떠오른다 — 흰 화면이 걷히는 자리에서 나머지가 나타난다.
  *
@@ -102,6 +102,9 @@ function ProviderMark({ provider }: { provider: 'kakao' | 'naver' | 'apple' | 'g
  *
  * 2026-12-14 서우 님 요청으로 **앱을 켤 때 땅콩 캐릭터는 어디에도 나오지 않는다**(첫 화면·
  * 로그인 모두). 브랜드는 문구와 앱 아이콘으로만 보여 준다(designAudit).
+ * 2026-12-24 서우 님이 로그인 화면에 한해 "C. 빼꼼 땅콩 마크"를 직접 골라, 한 줄 설명과
+ * 버튼 사이 빈 자리에 앱 아이콘(빼꼼 땅콩)을 작은 둥근 사각형으로 담는다. 첫 화면 인트로는
+ * 그림 없는 흰 바탕 그대로다.
  *
  * 어댑터가 없거나 서버에 키가 없으면 버튼은 그대로 두되 눌렀을 때 안내 문장을 보여 준다
  * (가짜 로그인으로 넘어가지 않게).
@@ -137,25 +140,34 @@ export function LoginScreen({
 
   // 첫 화면 인트로와 이어지는 등장: 0 → 1 마스터 시계 하나로 요소마다 시차를 만든다.
   const revealClock = useRef(new Animated.Value(introPhase === 'landed' ? 1 : 0)).current;
+  // 등장이 이미 시작됐는지 기억한다. 한 번 시작하면 인트로가 끝(introPhase='landed')나도
+  // 중간에 멈추지 않고 끝(1.0)까지 이어 간다.
+  // 2026-12-24: 스플래시 페이드(200ms)가 끝나는 순간 cleanup 의 run.stop() 이 걸려
+  // 등장이 frame 12에서 멈췄고, 네이버(0.845)·Apple(0.540)·Google(0.232) 버튼이 반투명으로 굳었다.
+  const revealStarted = useRef(false);
 
   useEffect(() => {
     if (introPhase === 'landed') {
-      revealClock.setValue(1);
+      // 인트로 없이 바로 연 화면(모달·복귀·모션 끔)만 즉시 완성한다.
+      if (!revealStarted.current) revealClock.setValue(1);
       return undefined;
     }
     if (introPhase !== 'revealing') return undefined;
     if (!animated) {
+      revealStarted.current = true;
       revealClock.setValue(1);
       return undefined;
     }
-    const run = Animated.timing(revealClock, {
+    if (revealStarted.current) return undefined;
+    revealStarted.current = true;
+    Animated.timing(revealClock, {
       toValue: 1,
       duration: loginRevealTotalMs(),
       easing: STANDARD_EASING,
       useNativeDriver: true,
-    });
-    run.start();
-    return () => run.stop();
+    }).start();
+    // cleanup 에서 stop() 하지 않는다 — 인트로가 끝나도 등장은 끝까지 이어져야 한다.
+    return undefined;
   }, [animated, introPhase, revealClock]);
 
   const reveal = useMemo(() => {
@@ -172,11 +184,12 @@ export function LoginScreen({
       badge: step(0),
       title: step(1),
       subtitle: step(2),
-      kakao: step(3),
-      naver: step(4),
-      apple: step(5),
-      google: step(6),
-      guest: step(7),
+      mark: step(3),
+      kakao: step(4),
+      naver: step(5),
+      apple: step(6),
+      google: step(7),
+      guest: step(8),
     };
   }, [revealClock]);
 
@@ -293,7 +306,24 @@ export function LoginScreen({
         ) : null}
 
         {/* 설명과 버튼 사이를 띄워 버튼을 엄지 닿는 아래쪽에 둔다(갈 곳이 분명한 화면). */}
-        <View style={styles.spacer} />
+        {linking ? (
+          <View style={styles.spacer} />
+        ) : (
+          // 2026-12-24 서우 님 선택 "C. 빼꼼 땅콩 마크" — 빈 자리를 앱 아이콘(빼꼼 땅콩)으로 채운다.
+          <View style={styles.markSlot}>
+            <Animated.View style={[styles.mark, reveal.mark]}>
+              <View style={styles.markFrame}>
+                <Image
+                  source={require('../../assets/icon.png')}
+                  style={styles.markImage}
+                  resizeMode="cover"
+                  accessible={false}
+                  accessibilityIgnoresInvertColors
+                />
+              </View>
+            </Animated.View>
+          </View>
+        )}
 
         <View style={styles.actions}>
           {kakaoAvailable ? <Animated.View style={reveal.kakao}>
@@ -446,6 +476,10 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   tagline: { ...typography.small, color: colors.inkFaint, textAlign: 'center', marginTop: 4 },
   linkHint: { ...typography.small, color: colors.inkSoft, textAlign: 'center', marginTop: 8, lineHeight: 20 },
   spacer: { flexGrow: 1, minHeight: spacing.xl },
+  markSlot: { flexGrow: 1, minHeight: spacing.xl, alignItems: 'center', justifyContent: 'center', paddingVertical: spacing.lg },
+  mark: { width: 76, height: 76, borderRadius: 22, borderCurve: 'continuous', backgroundColor: colors.surface, ...shadow.md },
+  markFrame: { flex: 1, borderRadius: 22, borderCurve: 'continuous', overflow: 'hidden', borderWidth: 1, borderColor: colors.line, backgroundColor: colors.surface },
+  markImage: { width: '100%', height: '100%' },
   actions: { gap: spacing.sm, marginTop: spacing.md },
   notice: {
     flexDirection: 'row',

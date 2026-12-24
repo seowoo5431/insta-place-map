@@ -37,12 +37,21 @@ test('앱 안 화면에는 캐릭터를 그리지 않는다(스플래시 전용)
   assert.equal(existsSync(path.join(SRC, 'components', 'PeanutSavedMotion.tsx')), false);
 });
 
-test('앱을 켤 때 캐릭터를 그리지 않는다(첫 화면·로그인 모두)', () => {
+test('앱을 켤 때 캐릭터를 그리지 않는다(첫 화면·로그인 모두, 2026-12-24 승인된 로그인 빼꼼 땅콩 마크만 예외)', () => {
   // 2026-12-14 서우 님 요청: "앱 실행했을 때 땅콩 캐릭터는 없애줘".
   const drawing = sources().filter((file) => /PeanutImage|assets\/peanut-character\.png/.test(readFileSync(file, 'utf8')));
   assert.deepEqual(drawing.map((file) => path.relative(SRC, file)), [], '앱 화면에 캐릭터 그림이 다시 들어갔다');
   assert.equal(existsSync(path.join(SRC, 'components', 'PeanutImage.tsx')), false, '캐릭터 컴포넌트가 남아 있다');
   assert.equal(existsSync(path.join(MOBILE, 'assets', 'peanut-character.png')), false, '캐릭터 그림 파일이 남아 있다');
+  // 2026-12-24 서우 님이 로그인 화면에 한해 "C. 빼꼼 땅콩 마크 추가(캐릭터 규칙 예외)"를 직접 골랐다.
+  // 앱 아이콘(icon.png)을 쓰는 곳은 LoginScreen.tsx 하나뿐이어야 하고, 첫 화면 인트로(SplashIntro)는
+  // 그림 없는 흰 바탕 그대로여야 한다.
+  const iconUsers = sources()
+    .filter((file) => /assets\/icon\.png/.test(readFileSync(file, 'utf8')))
+    .map((file) => path.relative(SRC, file));
+  assert.deepEqual(iconUsers, ['screens/LoginScreen.tsx'], '빼꼼 땅콩 마크(icon.png)는 로그인 화면 밖에 쓰지 않는다');
+  const splash = readFileSync(path.join(SRC, 'components', 'splash', 'SplashIntro.tsx'), 'utf8');
+  assert.equal(/\bImage\b|icon\.png|require\(/.test(splash), false, '첫 화면 인트로에 그림이 다시 들어갔다');
 });
 
 // 앱 아이콘은 2026-12-14 에 처음 '피클 느낌' 빼꼼 땅콩 그림(a2b8f0c)으로 되돌렸고, 첫 화면은 그림 없는 흰 바탕이다.

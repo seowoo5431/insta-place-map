@@ -14,5 +14,5 @@ export const SPLASH_BACKGROUND = '#FFFFFF';
 
 /** 첫 화면·로그인에서만 쓰는 브랜드 문구. */
 export const SPLASH_TITLE = '땅콩';
-export const LOGIN_BADGE = '인스타 맛집 내 지도';
+export const LOGIN_BADGE = '링크로 담는 맛집 지도';
 export const LOGIN_TAGLINE = '링크를 공유하고, 장소를 확인해 저장해요';
