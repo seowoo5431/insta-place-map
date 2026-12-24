@@ -163,15 +163,38 @@ def split_blocks(text: str, limit: int = MAX_PLACES) -> list[str]:
     return result
 
 
-def extract_many(url: str | None, text: str | None, limit: int = MAX_PLACES) -> dict[str, Any]:
+def extract_many(
+    url: str | None,
+    text: str | None,
+    limit: int = MAX_PLACES,
+    *,
+    fetcher: extractor.MetaFetcher | None = None,
+    instagram_oembed_fetcher: extractor.OEmbedFetcher | None = None,
+    allow_network: bool | None = None,
+) -> dict[str, Any]:
     """여러 장소 후보를 만든다. 후보가 2곳 미만이면 빈 목록과 이유를 돌려준다.
 
     11차 B: 요청한 limit 안에서만 보여 주되, 글에 있는 전체 장소 수(`total`)와
     아직 보여 주지 못한 수(`remaining`)를 함께 내려 부분 저장 상태를 알 수 있게 한다.
+    2026-12-24: URL만 받으면(캡션 없음) 인스타 공개 게시물 링크에서 단일 `extract`와
+    같은 안전 경로로 캡션을 보충한다. 캡션이 함께 오면 예전처럼 네트워크를 타지 않는다.
     """
     source_url = (url or "").strip() or None
     platform = extractor.detect_source_platform(source_url) if source_url else "none"
-    all_blocks = split_blocks(text or "", limit=max(100, limit))
+    body = (text or "").strip()
+    fetched_source: str | None = None
+    fetch_warnings: list[str] = []
+    if not body and source_url and platform == "instagram":
+        fetched = extractor.fetch_instagram_caption(
+            source_url,
+            fetcher=fetcher,
+            instagram_oembed_fetcher=instagram_oembed_fetcher,
+            allow_network=allow_network,
+        )
+        body = str(fetched.get("text") or "")
+        fetched_source = fetched.get("fetched_source")
+        fetch_warnings = list(fetched.get("warnings") or [])
+    all_blocks = split_blocks(body, limit=max(100, limit))
     total_blocks = len(all_blocks)
     blocks = all_blocks[:limit]
     items: list[dict[str, Any]] = []
@@ -236,4 +259,6 @@ def extract_many(url: str | None, text: str | None, limit: int = MAX_PLACES) -> 
         "reason": reason,
         "source_platform": platform,
         "source_url": source_url,
+        "fetched_source": fetched_source,
+        "warnings": fetch_warnings,
     }
