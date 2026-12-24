@@ -177,8 +177,20 @@ HASHTAG_PATTERN = re.compile(r"#(\w+)")
 MENTION_PATTERN = re.compile(r"@[A-Za-z0-9._]+")
 URL_PATTERN = re.compile(r"https?://\S+")
 
+# 인스타 게시물 주소. 공유 링크는 아이디가 앞에 붙은 `/username/reel/CODE/` 형태가 흔하다
+# (2026-12-24 실서버 테스트 P1). 예전 패턴은 `/p|reel|tv/CODE/`만 받아 아이디가 붙은
+# 링크의 og:image(원본 사진)·구조화 캡션을 버렸다.
+INSTAGRAM_POST_KINDS = ("p", "reel", "reels", "tv")
+# 아이디 자리에 올 수 없는 인스타 예약 경로. `explore`·`stories` 같은 경로 뒤에
+# 게시물 같은 조각이 붙어도 `/username/reel/CODE/`로 오인하지 않는다.
+INSTAGRAM_RESERVED_PATHS = frozenset({
+    "explore", "stories", "direct", "accounts", "api", "graphql", "web", "about", "help",
+    "legal", "privacy", "terms", "challenge", "emails", "session", "oauth", "invites",
+    "developer", "press", "blog", "ads", "business", "creators", "shop", "music",
+    "nametag", "settings", "your_activity", *INSTAGRAM_POST_KINDS,
+})
 INSTAGRAM_URL_PATTERN = re.compile(
-    r"https?://(?:www\.)?instagram\.com/(?:p|reel|reels|tv)/([A-Za-z0-9_-]+)", re.I
+    r"https?://(?:(?:www|m)\.)?instagram\.com/(?:[A-Za-z0-9._]+/)?(?:p|reel|reels|tv)/([A-Za-z0-9_-]+)", re.I
 )
 
 # 공유·추적용 쿼리. 인스타 링크에서는 통째로 버리고, 다른 링크에서는 이 키만 지운다.
@@ -269,6 +281,28 @@ def _squash(text: str) -> str:
 # --------------------------------------------------------------------------- #
 # 0. 링크 정규화
 # --------------------------------------------------------------------------- #
+def _instagram_post_parts(path: str | None) -> tuple[str, str] | None:
+    """인스타 게시물 경로에서 `(종류, 코드)`를 읽는다.
+
+    `/reel/CODE/`, `/p/CODE/`, `/tv/CODE/`와 아이디가 앞에 붙은 공개 공유 링크
+    `/username/reel/CODE/`를 받는다. 아이디는 한 조각만, 그 뒤에는 게시물 종류와 코드만
+    와야 한다. 프로필(`/username/`), 탐색(`/explore/...`), 더 깊은 경로는 `None`이다.
+    """
+    segments = [segment for segment in (path or "").split("/") if segment]
+    if len(segments) == 2:
+        kind, code = segments
+    elif len(segments) == 3:
+        username, kind, code = segments
+        if not re.fullmatch(r"[A-Za-z0-9._]+", username) or username.lower() in INSTAGRAM_RESERVED_PATHS:
+            return None
+    else:
+        return None
+    kind = kind.lower()
+    if kind not in INSTAGRAM_POST_KINDS or not re.fullmatch(r"[A-Za-z0-9_-]+", code):
+        return None
+    return ("reel" if kind == "reels" else kind), code
+
+
 def normalize_instagram_url(url: str | None) -> str:
     """인스타 링크를 `https://www.instagram.com/{p|reel|tv}/{code}/` 형태로 정리한다.
 
@@ -296,10 +330,10 @@ def normalize_instagram_url(url: str | None) -> str:
         )
         return urlunsplit((parts.scheme or "https", parts.netloc, parts.path, query, ""))
 
-    match = re.match(r"^/(p|reel|reels|tv)/([A-Za-z0-9_-]+)", parts.path or "")
-    if match:
-        kind = "reel" if match.group(1).lower() == "reels" else match.group(1).lower()
-        return f"https://www.instagram.com/{kind}/{match.group(2)}/"
+    post = _instagram_post_parts(parts.path)
+    if post:
+        kind, code = post
+        return f"https://www.instagram.com/{kind}/{code}/"
 
     clean_path = "/" + (parts.path or "").strip("/")
     if clean_path != "/" and not clean_path.endswith("/"):
@@ -876,8 +910,9 @@ def is_public_post_reference(url: str | None, platform: str) -> bool:
         return bool(youtube_video_id(url))
     if platform == "tiktok":
         return bool(_tiktok_post_path(url))
+    if platform == "instagram":
+        return _instagram_post_parts(parts.path) is not None
     patterns = {
-        "instagram": r"^/(?:p|reel|tv)/[\w-]+/?$",
         "threads": r"/post/[\w-]+",
         "x": r"/status/\d+",
         "facebook": r"/(?:posts|reel|videos)/[^/]+|/(?:permalink\.php|watch|photo)(?:/|$)",

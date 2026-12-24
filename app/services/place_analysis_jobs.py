@@ -308,7 +308,10 @@ def _strict_auto_save_place(result: dict[str, Any], row: Any) -> dict[str, Any] 
     - 이름·주소·좌표·지역 확인 필요가 없다(menus 확인 필요는 무시 — 메뉴를 못 읽은 것은 저장을 막지 않는다)
     - 좌표가 `exact`이고 지도에서 확인된 장소(provider_place_id)다
     - 다중 장소·비장소 게시물 신호가 없고, 지역 라벨 충돌로 숨긴 상태가 아니다
-    - 검색 후보(여러 곳)·추가 정보 필요(seek_text)·다른 주소 후보(address_candidate)가 없다
+    - 검색 후보 중 실제 경쟁 상호(다중 장소·본문이 말한 다른 상호 등)가 없고,
+      추가 정보 필요(seek_text)·다른 주소 후보(address_candidate)가 없다
+      (해시태그 낱말·같은 주소의 다른 입점 후보 같은 저신뢰 잡음은 막지 않는다 —
+      `_candidate_blocks_strict_auto_save`)
 
     하나라도 걸리면 `None`을 돌려 결과함의 '확인 필요'로 남긴다. 저장이 중복이면
     `db.save_automatic_place`가 `existing`으로 돌려주고 새 핀은 생기지 않는다.
@@ -322,7 +325,9 @@ def _strict_auto_save_place(result: dict[str, Any], row: Any) -> dict[str, Any] 
         return None
     if review:
         return None
-    if result.get("candidates") or result.get("seek_text"):
+    if result.get("seek_text"):
+        return None
+    if any(_candidate_blocks_strict_auto_save(candidate, draft) for candidate in result.get("candidates") or []):
         return None
     if draft.get("address_candidate"):
         return None
@@ -345,6 +350,38 @@ def _strict_auto_save_place(result: dict[str, Any], row: Any) -> dict[str, Any] 
         "canonical_place_key": draft["provider_place_id"],
         "auto_save_mode": "strict",
     }
+
+
+# 엄격한 자동 저장을 막지 않는 잡음 후보의 출처와 신뢰도 기준.
+# - `hashtag`: 해시태그 낱말에서 뽑은 후보(0.45). `#대전보쌈`처럼 메뉴·지역 태그가 대부분이다.
+# - `address`: 같은 주소 건물의 다른 입점 상호(0.6). 캡션이 그 이름을 말하지 않으면 잡음이다.
+_NOISE_CANDIDATE_THRESHOLDS: dict[str, float] = {"hashtag": 0.6, "address": 0.7}
+
+
+def _candidate_blocks_strict_auto_save(candidate: dict[str, Any], draft: dict[str, Any]) -> bool:
+    """엄격 자동 저장을 멈춰야 할 '다른 가게' 후보다.
+
+    해시태그 낱말·같은 주소의 다른 입점 후보처럼 신뢰도가 낮은 잡음 후보는 확실히 확인된
+    단일 장소(auto_save_match·exact 좌표·지도 장소 id·주소 확인)를 막지 않는다. 대신
+    출처를 모르거나 신뢰도가 높은 후보, 캡션 본문이 이름을 말한 주소 후보는 그대로 막는다.
+    """
+    source = str(candidate.get("source") or "").strip().lower()
+    threshold = _NOISE_CANDIDATE_THRESHOLDS.get(source)
+    if threshold is None:
+        return True  # 출처를 알 수 없는 후보(예전·외부 결과)는 보수적으로 막는다.
+    raw_confidence = candidate.get("confidence")
+    try:
+        confidence = float(raw_confidence) if raw_confidence is not None else threshold
+    except (TypeError, ValueError):
+        return True
+    if confidence >= threshold:
+        return True
+    if source == "address":
+        # 같은 건물의 다른 가게라도 캡션이 그 이름을 직접 적었으면 실제 경쟁 후보다.
+        name = str(candidate.get("name") or "").strip()
+        if name and extractor._name_cited_in_text(name, str(draft.get("source_text") or "")):
+            return True
+    return False
 
 
 def _automatic_place(result: dict[str, Any], row: Any) -> dict[str, Any] | None:
