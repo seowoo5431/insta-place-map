@@ -1,0 +1,11 @@
+appId: com.seowoo.pinmap.review
+name: Review build opens the link intake
+---
+- launchApp:
+    clearState: false
+- extendedWaitUntil:
+    visible: "땅콩 담기"
+    timeout: 25000
+- tapOn: "땅콩 담기"
+- assertVisible: "링크 입력"
+- assertVisible: "붙여넣고 초안 만들기"
