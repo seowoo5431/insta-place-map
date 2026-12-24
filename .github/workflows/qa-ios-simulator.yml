@@ -290,9 +290,17 @@ jobs:
             ${{ runner.temp }}/ios-sim-screens/crash-report-list.txt
             ${{ runner.temp }}/ios-sim-screens/crashes
             ${{ runner.temp }}/ios-sim-screens/host-final-screen.png
-            ${{ runner.temp }}/ios-sim-screens/SimScreens.xcresult
           if-no-files-found: warn
           retention-days: 7
+
+      - name: Upload xcresult separately
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ios-sim-1691-xcresult
+          path: ${{ runner.temp }}/ios-sim-screens/SimScreens.xcresult
+          if-no-files-found: ignore
+          retention-days: 3
 
       - name: Upload ttangkong-sim-1691.app.zip (Appetize 용)
         if: always()
