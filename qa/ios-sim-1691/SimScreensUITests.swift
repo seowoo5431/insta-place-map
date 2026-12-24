@@ -97,7 +97,9 @@ final class SimScreensUITests: XCTestCase {
         let browse = exactButton(app, "둘러보기")
         let loginReady = browse.waitForExistence(timeout: 45)
         print("STEP login_ready=\(loginReady)")
-        Thread.sleep(forTimeInterval: 2.5)
+        // 로그인 화면은 스플래시 뒤에 배지→제목→버튼→둘러보기 순서로 떠오른다(약 0.9초).
+        // 페이드가 끝난 모습을 찍도록 넉넉히 기다린다.
+        Thread.sleep(forTimeInterval: 6.0)
         dismissSystemAlerts(app)
         shot("01-login")
         if !loginReady {
