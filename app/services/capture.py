@@ -43,17 +43,23 @@ OCR_UNAVAILABLE_HINT = (
 AI_LIMIT_HINT = (
     "오늘 무료 AI 읽기 횟수를 다 써서 이 캡처는 AI로 읽지 못했어요. 상호명을 넣으면 사진과 함께 저장돼요."
 )
+# 전체 합산 하루 AI 원가 회로 차단기가 켜져 이 캡처를 AI로 읽지 못했다.
+AI_GLOBAL_LIMIT_HINT = (
+    "지금은 AI 읽기가 잠시 멈춰 이 캡처는 AI로 읽지 못했어요. 상호명을 넣으면 사진과 함께 저장돼요."
+)
+# 앱이 한도 시트(AiQuotaSheet)를 띄우는 개인 한도 코드와, 서버 전체 회로 차단기 코드.
+AI_LIMIT_CODES = ("ai_daily_limit_reached", "ai_global_limit_reached")
 # 12차 B(10차 B): 이미지에 적힌 주소와 지도 검색 주소가 달라, 검색 주소를 후보로만 두었다.
 ADDRESS_CANDIDATE_HINT = "지도에서 찾은 주소가 사진에 적힌 주소와 달라요. 맞는 쪽을 골라 주세요."
 
 
 def is_ai_limit_error(exc: BaseException) -> bool:
-    """AI 일일 한도(429 `ai_daily_limit_reached`) 오류인지.
+    """AI 일일 한도(`ai_daily_limit_reached`) 또는 전체 회로 차단기(`ai_global_limit_reached`) 오류인지.
 
-    `billing.AIQuotaExceeded`를 직접 import 하지 않고 속성으로 판별한다(서비스 사이 결합을
+    `billing` 오류를 직접 import 하지 않고 속성으로 판별한다(서비스 사이 결합을
     줄이고, 테스트가 같은 모양의 오류를 흉내 내도 그대로 동작하게).
     """
-    return getattr(exc, "status_code", None) == 429 and getattr(exc, "code", None) == "ai_daily_limit_reached"
+    return getattr(exc, "status_code", None) == 429 and getattr(exc, "code", None) in AI_LIMIT_CODES
 
 
 def ai_limit_payload(exc: BaseException) -> dict[str, Any]:
@@ -212,6 +218,7 @@ def extract_capture_batch(
     if blocked:
         first = outcomes[blocked[0]]
         ai_limit = ai_limit_payload(first) if isinstance(first, BaseException) else None
+        limit_hint = AI_GLOBAL_LIMIT_HINT if (ai_limit or {}).get("code") == "ai_global_limit_reached" else AI_LIMIT_HINT
         # 한도에 막힌 캡처도 AI 없이 만들 수 있는 만큼은 카드로 돌려준다(부분 성공).
         retry_jobs = [jobs[position] for position in blocked]
         with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="pinmap-capture") as pool:
@@ -219,8 +226,8 @@ def extract_capture_batch(
         for position, item in zip(blocked, retried, strict=True):
             item["ai_limited"] = True
             warnings = list(item.get("warnings") or [])
-            if AI_LIMIT_HINT not in warnings:
-                warnings.append(AI_LIMIT_HINT)
+            if limit_hint not in warnings:
+                warnings.append(limit_hint)
             item["warnings"] = warnings
             outcomes[position] = item
 

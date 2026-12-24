@@ -256,7 +256,7 @@ def test_auth_me_reads_referral_value_once(client, login, bearer, monkeypatch):
 
 
 def test_referral_pass_still_applies_from_the_single_read(client, login, bearer, monkeypatch):
-    """접속을 줄여도 추천 7일 패스(광고 없음·AI 무제한)는 그대로 적용된다."""
+    """접속을 줄여도 추천 7일 패스(광고 없음·AI 공정사용 하루 15회)는 그대로 적용된다."""
     from datetime import datetime, timedelta
 
     from app.db import KST
@@ -273,7 +273,10 @@ def test_referral_pass_still_applies_from_the_single_read(client, login, bearer,
     assert body["user"]["ad_free"] is True
     assert body["user"]["referral_pass_until"]
     assert body["ai_quota"]["referral_pass"] is True
-    assert body["ai_quota"]["unlimited"] is True
+    # 2026-12-24 원가 방어: 7일 패스는 무한이 아니라 하루 상한(15회) 공정사용이다.
+    assert body["ai_quota"]["unlimited"] is False
+    assert body["ai_quota"]["fair_use"] is True
+    assert body["ai_quota"]["limit"] == 15
 
 
 def test_places_default_list_skips_the_count_query(client, login, bearer, monkeypatch):

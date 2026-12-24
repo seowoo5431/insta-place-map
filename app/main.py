@@ -2831,6 +2831,21 @@ def _decode_photo(payload: PlacePhotoCreate) -> tuple[bytes, str]:
     return _decode_image(payload.data_base64)
 
 
+def _prepare_photo_storage(payload: PlacePhotoCreate, *, label: str = "사진") -> tuple[bytes, str, str, int | None, int | None]:
+    """업로드 사진을 검증하고 저장용으로 줄인다 → (바이트, mime, base64, 가로, 세로).
+
+    큰 사진(긴 변 1200px 초과 또는 200KB 초과)은 `photo_thumbs.shrink_for_storage`로 다시
+    인코딩해 Postgres에 원본이 그대로 쌓이지 않게 한다. 이미 작은 사진·줄이지 못하는
+    형식(HEIC 등)은 원본과 클라이언트가 보낸 가로·세로를 그대로 쓴다.
+    """
+    raw, mime = _decode_image(payload.data_base64, label=label)
+    shrunk = photo_thumbs.shrink_for_storage(raw, mime)
+    if shrunk is None:
+        return raw, mime, payload.data_base64, payload.width, payload.height
+    data_base64 = base64.b64encode(shrunk.data).decode("ascii")
+    return shrunk.data, shrunk.mime, data_base64, shrunk.width, shrunk.height
+
+
 @app.post("/api/places/{place_id}/photos", status_code=201, tags=["photos"])
 def add_place_photo(
     place_id: str, payload: PlacePhotoCreate, ctx: Annotated[auth.AuthContext, Depends(auth_context)]
@@ -2838,16 +2853,16 @@ def add_place_photo(
     """장소에 사진 한 장을 붙인다. 일반 사진·방문 사진 각각 장소당 5장까지."""
     if not db.get_place(place_id, owner_id=ctx.owner_id):
         raise api_error(404, "not_found", "저장된 장소를 찾을 수 없습니다.")
-    raw, mime = _decode_photo(payload)
+    raw, mime, data_base64, width, height = _prepare_photo_storage(payload)
     try:
         photo = db.add_place_photo(
             place_id,
             owner_id=ctx.owner_id,
             mime=mime,
-            data_base64=payload.data_base64,
+            data_base64=data_base64,
             caption=(payload.caption or "").strip()[: db.PHOTO_CAPTION_MAX] or None,
-            width=payload.width,
-            height=payload.height,
+            width=width,
+            height=height,
             byte_size=len(raw),
             kind=payload.kind,
         )
@@ -3199,6 +3214,8 @@ def extract_captures(
 ) -> dict[str, Any]:
     """캡처 1~10장에서 장소 후보를 만든다.
 
+    AI 일일 한도는 **사진 2장당 1회(올림)**로 센다(1~2장=1회, 3~4장=2회 … 10장=5회).
+
     - `text_hint`가 없고 `OPENAI_API_KEY`가 있으면 캡처 이미지를 비전으로 읽고,
       읽은 이름+지역을 카카오 로컬 검색으로 맞춘다(`provider: openai_vision`).
     - 키가 없으면 OCR 엔진, 그것도 없으면 `text_hint`·
@@ -3210,9 +3227,10 @@ ame_hint`만 쓴다(오프라인 폴백).
     # 않으므로, 하루 차감 방식은 그대로 두고 요청 빈도만 다른 AI 엔드포인트와 같게 막는다.
     _rate_limit("extract_captures", owner_id=ctx.owner_id)
     engine = capture.ocr_engine()
-    # 캡처 여러 장은 한 번의 분석으로 본다(AI를 여러 번 불러도 무료 횟수는 1회).
+    # 캡처 여러 장은 한 번의 분석으로 본다. 다만 요청 1번을 1회로 세면 10장을 1회에 읽는 악용이
+    # 생기므로 사진 2장당 1회(올림)로 차감한다: 1~2장=1회, 3~4장=2회 … 10장=5회.
     # 장당 8초까지 걸리는 비전 읽기를 한 장씩 줄 세우면 앱 타임아웃을 넘기므로 병렬로 읽는다(F2).
-    ai_gate = billing.ai_gate(ctx.user)
+    ai_gate = billing.ai_gate(ctx.user, units=billing.capture_quota_units(len(payload.captures)))
 
     def before_ai() -> None:
         if ai_gate is not None:
@@ -3292,15 +3310,15 @@ def create_places_batch(
             else:
                 place = db.create_place(data, owner_id=ctx.owner_id)
             if item.photo is not None:
-                raw, mime = _decode_image(item.photo.data_base64, label="캡처")
+                raw, mime, data_base64, width, height = _prepare_photo_storage(item.photo, label="캡처")
                 db.add_place_photo(
                     place["id"],
                     owner_id=ctx.owner_id,
                     mime=mime,
-                    data_base64=item.photo.data_base64,
+                    data_base64=data_base64,
                     caption=(item.photo.caption or "캡처로 저장")[: db.PHOTO_CAPTION_MAX],
-                    width=item.photo.width,
-                    height=item.photo.height,
+                    width=width,
+                    height=height,
                     byte_size=len(raw),
                 )
                 place = db.get_place(place["id"], owner_id=ctx.owner_id) or place
@@ -3807,7 +3825,7 @@ def share_interest_summary(days: int = 7) -> dict[str, Any]:
 def get_ai_quota(ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, Any]:
     """오늘의 AI 분석 한도 상태(무료 횟수·남은 횟수·리셋 시각·광고 보상 횟수).
 
-    앱은 이 값으로 "오늘 무료 AI 분석 3/5회" 같은 안내와 "광고 보고 +5회" 버튼을 그린다.
+    앱은 이 값으로 "오늘 3/5회" 같은 안내와 "광고 보고 3번 더 저장하기" 버튼을 그린다.
     일반 지도 링크·직접 검색은 이 횟수와 상관없이 무제한이다.
     """
     user = require_user(ctx)
@@ -3816,10 +3834,10 @@ def get_ai_quota(ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dic
 
 @app.post("/api/billing/rewarded-quota", tags=["monetization"])
 def claim_rewarded_ai_quota(ctx: Annotated[auth.AuthContext, Depends(auth_context)]) -> dict[str, Any]:
-    """보상형 광고를 끝까지 본 뒤 오늘 AI 분석 한도에 +5회를 더한다.
+    """보상형 광고를 끝까지 본 뒤 오늘 AI 분석 한도에 보너스(+3회)를 더한다.
 
-    - 어뷰징 완화: 하루 상한(기본 3번)과 쿨다운(기본 45초)을 서버가 지킨다.
-    - `ad_free` 계정은 무제한이라 보상을 받을 필요가 없다(409).
+    - 어뷰징 완화: 하루 상한(기본 2번)과 쿨다운(기본 45초)을 서버가 지킨다.
+    - `ad_free`·7일 패스 계정은 광고가 없어 보상을 받을 필요가 없다(409).
     """
     user = require_user(ctx)
     quota = billing.grant_rewarded_quota(user)

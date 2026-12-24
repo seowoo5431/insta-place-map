@@ -17,19 +17,23 @@
 주의: 여기서는 결제 금액을 다시 계산하지 않는다. 상품 ID와 영수증이 스토어에서 확인되면
 그 상품의 가격(스토어 설정값)으로 결제된 것이다.
 
-## 2) AI 분석 일일 무료 한도(기본 15회) + 보상형 광고(+5회)
+## 2) AI 분석 일일 무료 한도(기본 5회) + 보상형 광고(+3회, 하루 2번) · 상한 15회
 
 - 세는 것은 **실제 OpenAI 호출이 일어난 분석만**이다. 지도 링크·직접 검색처럼 규칙만으로
   끝나는 요청은 무제한이다. 호출부(`app/main.py`·`place_analysis_jobs`)가 AI를 부르기 직전에
   `ai_gate(user)`가 돌려준 콜백을 부른다(콜백은 요청·작업마다 한 번만 센다).
+- 캡처 일괄 읽기(`POST /api/places/extract-captures`)는 **사진 2장당 1회(올림)**로 센다.
+  1~2장=1회, 3~4장=2회 … 10장=5회(요청 1번을 1회로 세던 악용을 막는다).
 - 한도를 넘으면 `AIQuotaExceeded`(429 `ai_daily_limit_reached`)를 던지고, 남은 횟수·리셋 시각을
   오류 본문에 함께 담는다.
-- `ad_free` 계정은 무제한이다(횟수는 통계용으로만 남긴다).
+- 2026-12-24 원가 방어(Phase 1): 무료 5회 · 보상 +3회×하루 2번 = 최대 11회, 어떤 경로로도 하루
+  **15회**(`AI_DAILY_HARD_LIMIT`)를 넘지 못한다.
+- `ad_free`(평생 광고 제거)와 추천코드 7일 패스는 더 이상 무한이 아니다. `ad_free`는 공정사용
+  상한 하루 30회(`PINMAP_AI_AD_FREE_DAILY_LIMIT`), 7일 패스는 하루 상한 15회다.
+- 전체 계정 합산 하루 AI 추정 원가가 상한(기본 10,000원, `PINMAP_AI_GLOBAL_DAILY_COST_KRW`)을
+  넘으면 회로 차단기(`ai_global_limit_reached`)가 모든 AI 호출을 잠시 막는다.
 - 보상형 광고를 끝까지 본 뒤 앱이 `POST /api/billing/rewarded-quota`를 부르면 그날 한도에
-  +5회가 붙는다. 어뷰징을 줄이려고 하루 상한(기본 3회)과 쿨다운(기본 45초)을 둔다.
-- 2026-12-18 무료 한도 5회→**15회** 최종 확정(구름이/이곤듀 10:38 메일, 링크당 AI 원가 0.15원 실측 근거), 광고 보상은 그대로,
-  어떤 경로로도 하루 **30회**를 넘지 못한다(악용 방지 상한, `AI_DAILY_HARD_LIMIT`).
-  15 + 5×3 = 30 이라 정상 사용자는 상한에 닿지 않고, 환경변수를 잘못 크게 잡아도 30에서 막힌다.
+  +3회가 붙는다. 어뷰징을 줄이려고 하루 상한(기본 2번)과 쿨다운(기본 45초)을 둔다.
   (광고 시청 사실 자체는 아직 서버가 확인하지 않는다 — AdMob SSV 연결은 `docs/monetization.md` 참고.)
 """
 
@@ -48,13 +52,23 @@ AD_FREE_PRICE_KRW = 4900
 AD_FREE_PRICE_LABEL = "4,900원"
 
 # AI 분석 하루 무료 횟수와 보상형 광고 설정(환경변수로 조정, 잘못된 값은 기본값).
-# 2026-12-18: 무료 5회 → 15회(구름이/이곤듀 최종 확정 — 09:52 보류는 10:38 확정으로 대체).
-AI_FREE_DAILY_LIMIT = 15
-AI_REWARD_BONUS = 5
-AI_REWARD_MAX_PER_DAY = 3
+# 2026-12-24 원가 방어(Phase 1): 무료 15→5회, 보상 +5→+3회×하루 2번, 하루 상한 30→15회.
+AI_FREE_DAILY_LIMIT = 5
+AI_REWARD_BONUS = 3
+AI_REWARD_MAX_PER_DAY = 2
 AI_REWARD_COOLDOWN_SECONDS = 45
-# 악용 방지 상한: 무료+보상 보너스를 모두 더해도 하루 30회를 넘지 않는다.
-AI_DAILY_HARD_LIMIT = 30
+# 악용 방지 상한: 무료+보상 보너스를 모두 더해도 하루 15회를 넘지 않는다(5 + 3×2 = 11).
+AI_DAILY_HARD_LIMIT = 15
+# 광고 제거(평생) 계정 공정사용 상한: 무한 대신 하루 30회.
+AI_AD_FREE_DAILY_LIMIT = 30
+# 캡처 일괄 읽기 차감 단위: 사진 2장당 1회(올림).
+CAPTURE_IMAGES_PER_QUOTA_UNIT = 2
+# 전체 계정 합산 하루 AI 추정 원가 상한(원). 0이면 끈다.
+AI_GLOBAL_DAILY_COST_KRW = 10_000
+# 전체 계정 합산 하루 AI 호출 수 상한(0이면 끈다). 원가 상한과 함께 회로 차단기로 쓴다.
+AI_GLOBAL_DAILY_CALL_CAP = 0
+# ai_usage 의 추정 원가 기준과 같은 환율(1,450원/$).
+KRW_PER_USD = 1450.0
 
 KST = timezone(timedelta(hours=9))
 
@@ -77,13 +91,22 @@ class BillingError(Exception):
 
 
 class AIQuotaExceeded(BillingError):
-    """오늘의 AI 분석 무료 횟수를 다 썼다. 한도·남은 횟수·리셋 시각을 함께 담는다."""
+    """오늘의 AI 분석 한도를 다 썼다. 한도·남은 횟수·리셋 시각을 함께 담는다.
+
+    응답 모양(code `ai_daily_limit_reached`, `remaining`·`resets_at`·`quota`)은 기존 앱이
+    그대로 읽는다(앱 재빌드 없이 적용). 광고 보상이 없는 계정(`ad_free`·7일 패스)은
+    "광고를 보면 더" 대신 내일 다시 쓰라는 문장을 쓴다.
+    """
 
     def __init__(self, quota: dict[str, Any]) -> None:
+        if quota.get("fair_use") or quota.get("ad_free") or quota.get("unlimited"):
+            message = "오늘은 여기까지! 내일 다시 이용해 주세요."
+        else:
+            message = f"오늘은 여기까지! 광고를 보면 {reward_bonus()}번 더 저장할 수 있어요."
         super().__init__(
             429,
             "ai_daily_limit_reached",
-            "오늘은 여기까지! 광고를 보면 5번 더 저장할 수 있어요.",
+            message,
             extra={
                 "remaining": quota.get("remaining", 0),
                 "resets_at": quota.get("resets_at"),
@@ -91,6 +114,23 @@ class AIQuotaExceeded(BillingError):
             },
         )
         self.quota = quota
+
+
+class AIGlobalBudgetExceeded(BillingError):
+    """전체 계정 합산 하루 AI 원가·호출 상한(회로 차단기)에 걸렸다.
+
+    개인 한도와 다른 코드(`ai_global_limit_reached`, 429)라 앱은 한도 시트 대신 서버가 준
+    안내 문장을 보여 준다. 앱의 `quotaErrorInfo` 는 `ai_daily_limit_reached` 에만 반응한다.
+    """
+
+    def __init__(self, info: dict[str, Any]) -> None:
+        super().__init__(
+            429,
+            "ai_global_limit_reached",
+            "지금은 AI 분석 사용이 많아 잠시 멈췄어요. 내일 다시 시도해 주세요.",
+            extra={"scope": "global_daily", **info},
+        )
+        self.info = info
 
 
 def _env_flag(name: str) -> bool | None:
@@ -142,8 +182,33 @@ def free_daily_limit() -> int:
 
 
 def hard_daily_limit() -> int:
-    """악용 방지 상한(기본 30회). 무료 한도·보상 보너스를 더해도 이 값을 넘지 않는다."""
+    """악용 방지 상한(기본 15회). 무료 한도·보상 보너스를 더해도 이 값을 넘지 않는다."""
     return _env_int("PINMAP_AI_DAILY_HARD_LIMIT", AI_DAILY_HARD_LIMIT, minimum=1)
+
+
+def ad_free_daily_limit() -> int:
+    """광고 제거(평생) 계정 공정사용 상한(기본 30회/일)."""
+    return _env_int("PINMAP_AI_AD_FREE_DAILY_LIMIT", AI_AD_FREE_DAILY_LIMIT, minimum=1)
+
+
+def global_daily_cost_limit_krw() -> int:
+    """전체 계정 합산 하루 AI 추정 원가 상한(원, 기본 10,000원). 0이면 원가 차단기를 끈다."""
+    return _env_int("PINMAP_AI_GLOBAL_DAILY_COST_KRW", AI_GLOBAL_DAILY_COST_KRW)
+
+
+def global_daily_call_cap() -> int:
+    """전체 계정 합산 하루 AI 호출 수 상한(기본 0=끔)."""
+    return _env_int("PINMAP_AI_GLOBAL_DAILY_CALL_CAP", AI_GLOBAL_DAILY_CALL_CAP)
+
+
+def capture_quota_units(image_count: int) -> int:
+    """캡처 일괄 읽기 1번이 차감하는 AI 횟수: 사진 2장당 1회(올림).
+
+    1장=1, 2장=1, 3장=2, 10장=5.
+    """
+    count = max(0, int(image_count))
+    per = max(1, CAPTURE_IMAGES_PER_QUOTA_UNIT)
+    return (count + per - 1) // per
 
 
 def reward_bonus() -> int:
@@ -170,11 +235,47 @@ def next_reset_at(now: datetime | None = None) -> datetime:
     return tomorrow.replace(hour=0, minute=0, second=0, microsecond=0)
 
 
+def global_daily_usage(now: datetime | None = None) -> dict[str, Any]:
+    """전체 계정 합산 오늘의 AI 호출 수·추정 원가(원). 회로 차단기의 입력이다."""
+    day = (now or now_kst()).date().isoformat()
+    totals = db.ai_global_usage(day)
+    spent_krw = totals["est_cost_microusd"] * KRW_PER_USD / 1_000_000
+    return {**totals, "est_cost_krw": round(spent_krw, 2)}
+
+
+def global_daily_breaker(now: datetime | None = None) -> dict[str, Any] | None:
+    """전체 계정 합산 하루 AI 원가·호출 상한을 넘었으면 차단 정보를, 아니면 `None`.
+
+    한 계정이 아니라 그날 모든 계정의 `ai_daily_usage` 합으로 본다(폭주 청구 방지).
+    상한 값이 둘 다 0이면 꺼진다.
+    """
+    cost_limit = global_daily_cost_limit_krw()
+    call_cap = global_daily_call_cap()
+    if cost_limit <= 0 and call_cap <= 0:
+        return None
+    totals = global_daily_usage(now)
+    spent_krw = totals["est_cost_krw"]
+    over_cost = cost_limit > 0 and spent_krw >= cost_limit
+    over_calls = call_cap > 0 and totals["ai_calls"] >= call_cap
+    if not (over_cost or over_calls):
+        return None
+    return {
+        "day": totals["day"],
+        "ai_calls": totals["ai_calls"],
+        "est_cost_krw": spent_krw,
+        "cost_limit_krw": cost_limit,
+        "call_cap": call_cap,
+        "reason": "cost" if over_cost else "calls",
+    }
+
+
 def ai_quota(user: dict[str, Any] | None, *, now: datetime | None = None, usage: dict[str, Any] | None = None) -> dict[str, Any]:
     """이 사용자의 오늘 AI 분석 한도 상태.
 
     - 로그인 전(익명) 요청은 세지 않는다(`authenticated=False`, `unlimited=True`).
-    - `ad_free` 계정은 무제한이지만 `used`는 통계용으로 남는다.
+    - `ad_free`(평생 광고 제거)는 공정사용 상한 하루 30회, 추천코드 7일 패스는 하루 상한
+      (기본 15회)으로 막는다. 둘 다 `unlimited=False`, `fair_use=True`, `limit`·`remaining`이
+      채워진다(앱의 기존 한도 표시를 그대로 쓴다).
     - `usage` 를 넘기면 오늘 사용량을 다시 조회하지 않는다(`/api/auth/me` 가 통계와 함께
       한 번의 왕복으로 읽어 넘긴다).
     """
@@ -186,6 +287,7 @@ def ai_quota(user: dict[str, Any] | None, *, now: datetime | None = None, usage:
         "reward_max_per_day": reward_max_per_day(),
         "reward_cooldown_seconds": reward_cooldown_seconds(),
         "daily_hard_limit": hard_daily_limit(),
+        "ad_free_daily_limit": ad_free_daily_limit(),
         "resets_at": reset.isoformat(timespec="seconds"),
         "resets_in_seconds": max(0, int((reset - current).total_seconds())),
     }
@@ -194,6 +296,8 @@ def ai_quota(user: dict[str, Any] | None, *, now: datetime | None = None, usage:
             "authenticated": False,
             "ad_free": False,
             "unlimited": True,
+            "fair_use": False,
+            "fair_use_daily_limit": None,
             "day": current.date().isoformat(),
             "used": 0,
             "rewarded_today": 0,
@@ -204,30 +308,44 @@ def ai_quota(user: dict[str, Any] | None, *, now: datetime | None = None, usage:
         }
 
     ad_free = bool(user.get("ad_free"))
-    # 추천코드 7일 패스: 광고 제거와 같은 혜택(광고 없음 + AI 무제한)을 실제로 준다(F5).
+    # 추천코드 7일 패스: 광고는 없지만 AI는 하루 상한(15회)까지만 쓴다(2026-12-24 공정사용).
     pass_active = db.referral_pass_active(user)
     usage = usage if usage is not None else db.get_ai_usage(user["id"], current.date().isoformat())
-    unlimited = ad_free or pass_active or not quota_enabled()
-    limit = (
-        None
-        if unlimited
-        else min(free_daily_limit() + reward_bonus() * usage["rewarded_count"], hard_daily_limit())
-    )
+    quota_on = quota_enabled()
+    fair_use = False
+    if not quota_on:
+        unlimited = True
+        limit: int | None = None
+    elif ad_free:
+        unlimited = False
+        fair_use = True
+        limit = ad_free_daily_limit()
+    elif pass_active:
+        unlimited = False
+        fair_use = True
+        limit = hard_daily_limit()
+    else:
+        unlimited = False
+        limit = min(free_daily_limit() + reward_bonus() * usage["rewarded_count"], hard_daily_limit())
     remaining = None if limit is None else max(0, limit - usage["used"])
     cooldown_left = 0
     if usage["last_reward_at"] is not None:
         passed = int(current.timestamp()) - usage["last_reward_at"]
         cooldown_left = max(0, reward_cooldown_seconds() - passed)
+    # 광고 없는 공정사용 계정은 보상으로 한도를 늘릴 수 없으므로 남은 보상도 0으로 알린다.
+    rewards_left = 0 if fair_use else max(0, reward_max_per_day() - usage["rewarded_count"])
     return {
         "authenticated": True,
         "ad_free": ad_free or pass_active,
         "unlimited": unlimited,
+        "fair_use": fair_use,
+        "fair_use_daily_limit": limit if fair_use else None,
         "referral_pass": pass_active,
         "referral_pass_until": db.referral_reward_until(user) if pass_active else None,
         "day": usage["day"],
         "used": usage["used"],
         "rewarded_today": usage["rewarded_count"],
-        "rewards_left": max(0, reward_max_per_day() - usage["rewarded_count"]),
+        "rewards_left": rewards_left,
         "reward_cooldown_left": cooldown_left,
         "limit": limit,
         "remaining": remaining,
@@ -243,23 +361,32 @@ def quota_policy() -> dict[str, Any]:
         "reward_max_per_day": reward_max_per_day(),
         "reward_cooldown_seconds": reward_cooldown_seconds(),
         "daily_hard_limit": hard_daily_limit(),
+        "ad_free_daily_limit": ad_free_daily_limit(),
+        "capture_images_per_unit": CAPTURE_IMAGES_PER_QUOTA_UNIT,
+        "global_daily_cost_limit_krw": global_daily_cost_limit_krw(),
         "enabled": quota_enabled(),
     }
 
 
-def consume_ai_call(user: dict[str, Any] | None) -> dict[str, Any]:
-    """AI 호출 1회를 센다. 오늘 한도를 넘었으면 `AIQuotaExceeded`.
+def consume_ai_call(user: dict[str, Any] | None, *, units: int = 1) -> dict[str, Any]:
+    """AI 호출 1회(또는 `units`회)를 센다. 오늘 한도를 넘었으면 `AIQuotaExceeded`.
 
-    한도 확인과 차감은 `db.claim_ai_usage`의 조건부 UPDATE 한 번으로 처리한다.
+    - 먼저 전체 합산 회로 차단기를 본다(넘었으면 `AIGlobalBudgetExceeded`).
+    - 한도 확인과 차감은 `db.claim_ai_usage`의 조건부 UPDATE 한 번으로 처리한다.
+      남은 횟수가 `units`보다 적으면 아무것도 차감하지 않고 한도 오류를 낸다.
     """
     if user is None:
         return ai_quota(None)
+    units = max(1, int(units))
+    trip = global_daily_breaker()
+    if trip is not None:
+        raise AIGlobalBudgetExceeded(trip)
     quota = ai_quota(user)
     if quota["unlimited"]:
-        db.increment_ai_usage(user["id"])
+        db.increment_ai_usage(user["id"], units=units)
         return ai_quota(user)
     limit = int(quota["limit"] or 0)
-    if not db.claim_ai_usage(user["id"], limit):
+    if not db.claim_ai_usage(user["id"], limit, units=units):
         raise AIQuotaExceeded(ai_quota(user))
     return ai_quota(user)
 
@@ -267,11 +394,13 @@ def consume_ai_call(user: dict[str, Any] | None) -> dict[str, Any]:
 class AICallGate:
     """한 요청(또는 한 분석 작업)에서 실제 AI를 부르기 직전에 부르는 콜백.
 
-    한 요청이 AI를 여러 번 불러도(캡처 여러 장 등) 한 번만 센다.
+    한 요청이 AI를 여러 번 불러도(캡처 여러 장 등) 한 번만 센다. `units`는 이 요청이 차감할
+    AI 횟수다(기본 1, 캡처 일괄 읽기는 `capture_quota_units(사진 수)`).
     """
 
-    def __init__(self, user: dict[str, Any] | None) -> None:
+    def __init__(self, user: dict[str, Any] | None, *, units: int = 1) -> None:
         self.user = user
+        self.units = max(1, int(units))
         self.charged = False
         self.quota: dict[str, Any] | None = None
         # 캡처 여러 장을 병렬로 읽으면(AI 실호출 직전 콜백이 동시에 들어온다) 한 번만 세야 한다.
@@ -283,25 +412,25 @@ class AICallGate:
         with self._lock:
             if self.charged:
                 return
-            self.quota = consume_ai_call(self.user)
+            self.quota = consume_ai_call(self.user, units=self.units)
             self.charged = True
 
 
-def ai_gate(user: dict[str, Any] | None) -> AICallGate | None:
+def ai_gate(user: dict[str, Any] | None, *, units: int = 1) -> AICallGate | None:
     """AI 호출 직전 검사기. 로그인 사용자가 없으면 `None`(한도 없음)."""
     if user is None:
         return None
-    return AICallGate(user)
+    return AICallGate(user, units=units)
 
 
 def grant_rewarded_quota(user: dict[str, Any]) -> dict[str, Any]:
-    """보상형 광고를 본 뒤 오늘 AI 분석 한도에 +5회를 더한다."""
+    """보상형 광고를 본 뒤 오늘 AI 분석 한도에 보너스(+3회)를 더한다."""
     quota = ai_quota(user)
     if quota["ad_free"] or quota["unlimited"]:
         raise BillingError(
             409,
             "ad_free_unlimited",
-            "이미 광고 없는 계정이라 AI 분석을 무제한으로 쓸 수 있어요.",
+            "광고 없는 계정이에요. 오늘 한도를 다 썼다면 내일 다시 이용해 주세요.",
             extra={"quota": quota},
         )
     if quota["rewards_left"] <= 0:

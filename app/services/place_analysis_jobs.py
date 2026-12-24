@@ -557,7 +557,11 @@ def _process_claimed_job(job_id: str, row: Any) -> bool:
         error_code = "analysis_failed"
         error_message = str(exc)[:500] or "Analysis failed."
         if isinstance(exc, billing.AIQuotaExceeded):
-            # 앱은 이 코드를 보고 "광고 보고 +5회"·"광고 제거" 카드를 띄운 뒤 같은 링크로 재시도한다.
+            # 앱은 이 코드를 보고 "광고 보고 더 저장"·"광고 제거" 카드를 띄운 뒤 같은 링크로 재시도한다.
+            error_code = exc.code
+            error_message = exc.message
+        elif isinstance(exc, billing.AIGlobalBudgetExceeded):
+            # 전체 합산 하루 원가 회로 차단기: 개인 한도가 아니라 앱 한도 시트 없이 안내 문장만 남긴다.
             error_code = exc.code
             error_message = exc.message
         with db.get_conn() as conn:

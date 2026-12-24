@@ -1,9 +1,9 @@
-"""수익화: AI 분석 하루 무료 15회 + 보상형 광고(+5회), 악용 상한 30회.
+"""수익화: AI 분석 하루 무료 5회 + 보상형 광고(+3회×하루 2번), 악용 상한 15회.
 
 - 실제 OpenAI 호출이 일어난 분석만 센다(지도 링크·직접 검색·확실한 캡션은 무제한).
 - 한도를 넘으면 429 `ai_daily_limit_reached`에 남은 횟수·리셋 시각을 담는다.
-- `ad_free` 계정은 무제한.
-- 보상형 광고는 하루 상한·쿨다운을 지키며 오늘 한도에 +5회를 더한다.
+- `ad_free`(평생 광고 제거)는 공정사용 상한 하루 30회.
+- 보상형 광고는 하루 상한·쿨다운을 지키며 오늘 한도에 보너스(+3회)를 더한다.
 - 공유 시트 분석 작업(비동기)도 같은 한도를 쓰고, 한도면 작업이 그 코드로 실패한다.
 """
 
@@ -104,7 +104,8 @@ def test_limit_reached_returns_429_with_remaining_and_reset(client, login, opena
     assert client.get("/api/billing/quota", headers=_headers(session)).json()["quota"]["used"] == 1
 
 
-def test_ad_free_account_is_unlimited(client, login, openai, monkeypatch):
+def test_ad_free_account_has_fair_use_limit(client, login, openai, monkeypatch):
+    """평생 광고 제거도 무한이 아니라 공정사용 상한(기본 30회/일)이 있다(2026-12-24)."""
     monkeypatch.setenv("PINMAP_AI_FREE_DAILY_LIMIT", "1")
     monkeypatch.setenv("PINMAP_BILLING_TEST_MODE", "true")
     session = login()
@@ -118,9 +119,10 @@ def test_ad_free_account_is_unlimited(client, login, openai, monkeypatch):
         assert _extract(client, session).status_code == 200
     quota = client.get("/api/billing/quota", headers=headers).json()["quota"]
     assert quota["ad_free"] is True
-    assert quota["unlimited"] is True
-    assert quota["limit"] is None
-    assert quota["remaining"] is None
+    assert quota["unlimited"] is False
+    assert quota["fair_use"] is True
+    assert quota["limit"] == 30
+    assert quota["remaining"] == 27
 
 
 def test_quota_is_per_account(client, login, openai, monkeypatch):
@@ -140,7 +142,7 @@ def test_quota_requires_login(client):
 # --------------------------------------------------------------------------- #
 # 보상형 광고 +5회
 # --------------------------------------------------------------------------- #
-def test_rewarded_ad_adds_five_more_calls(client, login, openai, monkeypatch):
+def test_rewarded_ad_adds_bonus_more_calls(client, login, openai, monkeypatch):
     monkeypatch.setenv("PINMAP_AI_FREE_DAILY_LIMIT", "1")
     session = login()
     headers = _headers(session)
@@ -151,10 +153,10 @@ def test_rewarded_ad_adds_five_more_calls(client, login, openai, monkeypatch):
     assert granted.status_code == 200, granted.text
     quota = granted.json()["quota"]
     assert quota["rewarded_today"] == 1
-    assert quota["limit"] == 6  # 1 + 5
-    assert quota["remaining"] == 5
+    assert quota["limit"] == 4  # 1 + 보너스 3
+    assert quota["remaining"] == 3
 
-    for _ in range(5):
+    for _ in range(3):
         assert _extract(client, session).status_code == 200
     assert _extract(client, session).status_code == 429
 
@@ -226,6 +228,7 @@ def test_analysis_job_fails_with_limit_code(client, login, openai, monkeypatch):
 
 
 def test_capture_batch_counts_as_one_call(client, login, openai, monkeypatch):
+    """캡처 2장 = 1회(사진 2장당 1회 올림)."""
     monkeypatch.setenv("PINMAP_AI_FREE_DAILY_LIMIT", "5")
     monkeypatch.setattr(ai_extractor, "extract_fields_from_image", lambda *a, **k: dict(AI_FIELDS))
     session = login()
@@ -311,10 +314,12 @@ def test_existing_database_gets_usage_table(tmp_path, monkeypatch):
 def test_meta_exposes_quota_policy(client):
     body = client.get("/api/meta").json()
     policy = body["monetization"]["ai_quota"]
-    assert policy["daily_free_limit"] == 15
-    assert policy["rewarded_bonus"] == 5
-    assert policy["reward_max_per_day"] == 3
-    assert policy["daily_hard_limit"] == 30
+    assert policy["daily_free_limit"] == 5
+    assert policy["rewarded_bonus"] == 3
+    assert policy["reward_max_per_day"] == 2
+    assert policy["daily_hard_limit"] == 15
+    assert policy["ad_free_daily_limit"] == 30
+    assert policy["capture_images_per_unit"] == 2
     assert policy["enabled"] is True
 
 

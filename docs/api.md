@@ -1115,35 +1115,37 @@ curl "http://127.0.0.1:8000/api/places/nearby?lat=37.5445&lng=127.0557&radius_m=
 {
   "quota": {
     "authenticated": true, "ad_free": false, "unlimited": false,
-    "day": "2026-12-18", "used": 3, "limit": 15, "remaining": 12,
-    "daily_free_limit": 15, "rewarded_bonus": 5, "rewarded_today": 1,
-    "reward_max_per_day": 3, "rewards_left": 2, "reward_cooldown_left": 0,
-    "reward_cooldown_seconds": 45,
-    "resets_at": "2026-12-07T00:00:00+09:00", "resets_in_seconds": 43200
+    "fair_use": false, "fair_use_daily_limit": null,
+    "day": "2026-12-24", "used": 3, "limit": 5, "remaining": 2,
+    "daily_free_limit": 5, "rewarded_bonus": 3, "rewarded_today": 0,
+    "reward_max_per_day": 2, "rewards_left": 2, "reward_cooldown_left": 0,
+    "reward_cooldown_seconds": 45, "daily_hard_limit": 15, "ad_free_daily_limit": 30,
+    "resets_at": "2026-12-25T00:00:00+09:00", "resets_in_seconds": 43200
   }
 }
 ```
 
 - 세는 것은 **실제 OpenAI 분석이 일어난 요청만**이다. 지도 링크·직접 검색처럼 규칙만으로 끝나면 무제한이다.
-- `ad_free` 계정은 `unlimited: true`, `limit: null`, `remaining: null`.
-- 한도 = `daily_free_limit`(15) + `rewarded_bonus`(5) × `rewarded_today`, 단 `daily_hard_limit`(30)을 넘지 않는다.
+- 한도 = `daily_free_limit`(5) + `rewarded_bonus`(3) × `rewarded_today`, 단 `daily_hard_limit`(15)을 넘지 않는다(최대 11회).
+- `ad_free`(평생 광고 제거)는 무한이 아니라 `fair_use: true`, `limit: 30`(하루 공정사용 상한, `PINMAP_AI_AD_FREE_DAILY_LIMIT`)이다.
+- 추천 7일 패스(`referral_pass: true`)도 `fair_use: true`, `limit: 15`(하루 상한)다. 공정사용 계정은 `rewards_left: 0`.
 - 하루는 한국 시간(`Asia/Seoul`) 0시에 초기화된다.
 
 ### `POST /api/billing/rewarded-quota`
 
-보상형 광고를 **끝까지 본 뒤** 오늘 한도에 +5회를 더한다. **토큰 필수.** 본문 없음(빈 객체).
+보상형 광고를 **끝까지 본 뒤** 오늘 한도에 +3회를 더한다. **토큰 필수.** 본문 없음(빈 객체).
 
 ```json
-{ "granted": true, "quota": { "remaining": 12, "rewarded_today": 2, "…": "…" },
-  "message": "광고 보상으로 오늘 AI 분석 5회를 더 쓸 수 있어요." }
+{ "granted": true, "quota": { "remaining": 4, "rewarded_today": 1, "…": "…" },
+  "message": "광고 보상으로 오늘 AI 분석 3회를 더 쓸 수 있어요." }
 ```
 
 | 상황 | 응답 |
 |---|---|
-| 성공 | `200`, 오늘 한도 +5회 |
+| 성공 | `200`, 오늘 한도 +3회 |
 | 쿨다운(기본 45초) 안 재요청 | `429 rewarded_quota_cooldown` + `retry_after_seconds`, `Retry-After` 헤더 |
-| 하루 상한(기본 3번) 초과 | `429 rewarded_quota_daily_max`, `resets_at` |
-| `ad_free` 계정 | `409 ad_free_unlimited` |
+| 하루 상한(기본 2번) 초과 | `429 rewarded_quota_daily_max`, `resets_at` |
+| `ad_free`·7일 패스 계정 | `409 ad_free_unlimited` |
 
 ### AI 한도 오류 — `429 ai_daily_limit_reached`
 
@@ -1154,18 +1156,43 @@ curl "http://127.0.0.1:8000/api/places/nearby?lat=37.5445&lng=127.0557&radius_m=
 {
   "error": {
     "code": "ai_daily_limit_reached",
-    "message": "오늘은 여기까지! 광고를 보면 5번 더 저장할 수 있어요.",
+    "message": "오늘은 여기까지! 광고를 보면 3번 더 저장할 수 있어요.",
     "remaining": 0,
-    "resets_at": "2026-12-07T00:00:00+09:00",
-    "quota": { "used": 15, "limit": 15, "remaining": 0, "daily_free_limit": 15, "…": "…" }
+    "resets_at": "2026-12-25T00:00:00+09:00",
+    "quota": { "used": 5, "limit": 5, "remaining": 0, "daily_free_limit": 5, "…": "…" }
   }
 }
 ```
 
+- 응답 모양(`code`·`remaining`·`resets_at`·`quota`)은 기존 앱(`aiQuota.ts`)이 그대로 읽는다.
+  `ad_free`·7일 패스가 공정사용 상한에 닿으면 같은 코드지만 `quota.fair_use: true`이고
+  메시지는 "오늘은 여기까지! 내일 다시 이용해 주세요."다.
 - 비동기 작업(`POST /api/place-analysis-jobs`)은 접수는 성공하고, 분석이 그 차례에 닿으면
   `status: "failed"`, `error.code: "ai_daily_limit_reached"`가 된다. 보상을 받은 뒤
   `POST /api/place-analysis-jobs/{id}/retry`로 같은 링크를 다시 분석하면 된다.
-- 캡처 여러 장(`extract-captures`)은 한 번의 분석으로 센다(AI를 여러 번 불러도 1회).
+- 캡처 여러 장(`extract-captures`)은 **사진 2장당 1회(올림)**로 센다: 1~2장=1회, 3~4장=2회 … 10장=5회.
+  남은 횟수가 필요한 단위보다 적으면 아무것도 차감하지 않고 통째로 막는다. 이때 응답(캡처는
+  `ai_limit`, 나머지는 위 429)의 `remaining`은 아직 남아 있는 횟수다.
+
+### 전체 AI 회로 차단기 — `429 ai_global_limit_reached`
+
+그날 모든 계정의 추정 AI 원가 합계가 `PINMAP_AI_GLOBAL_DAILY_COST_KRW`(기본 10,000원) 이상이거나
+호출 수가 `PINMAP_AI_GLOBAL_DAILY_CALL_CAP`(기본 0=끔) 이상이면, 개인 한도와 무관하게 모든 AI
+호출을 멈춘다(폭주 청구 방지).
+
+```json
+{
+  "error": {
+    "code": "ai_global_limit_reached",
+    "message": "지금은 AI 분석 사용이 많아 잠시 멈췄어요. 내일 다시 시도해 주세요.",
+    "scope": "global_daily", "day": "2026-12-24", "ai_calls": 1234,
+    "est_cost_krw": 10050.0, "cost_limit_krw": 10000, "reason": "cost"
+  }
+}
+```
+
+- 개인 한도와 다른 코드라 앱의 한도 시트(광고 보상)는 뜨지 않고 서버 안내 문장이 보인다.
+- 캡처 일괄 읽기는 응답의 `ai_limit`에 같은 코드를 담고, AI 없이 만들 수 있는 카드만 돌려준다.
 
 
 ## 15-5. 동선 짜기 — `POST /api/route`
@@ -1353,6 +1380,10 @@ curl "http://127.0.0.1:8000/api/places/nearby?lat=37.5445&lng=127.0557&radius_m=
 
 - `POST /api/places/{id}/photos` → 201 `{photo, photos[], photo_count}`. 5장을 넘으면 `400 photo_limit`,
   이미지 시그니처가 아니면 `400 unsupported_photo`, 2MB 초과는 `413 photo_too_large`.
+- 저장 전 서버가 큰 사진을 줄인다(2026-12-24): 긴 변 1200px 초과 또는 200KB 초과 사진은 EXIF 방향을
+  편 뒤 **긴 변 1200px·JPEG 품질 80**으로 다시 인코딩하고 `photo.width`·`height`·`byte_size`도 새 값으로
+  돌려준다(투명 PNG는 PNG 유지, 전부 불투명한 PNG는 JPEG). 이미 작고 가벼운 사진은 원본 그대로다.
+  `POST /api/places/batch`로 붙이는 캡처 사진도 같은 축소를 거친다.
 - `GET /api/photos/{photo_id}` → 이미지 원본(bytes). 사진 id를 아는 사람만 열 수 있다(공유 링크와 같은 방식).
   `?w=200` 처럼 폭(40~1600)을 주면 카드용 썸네일(JPEG, 투명 PNG는 PNG)을 준다. 원본보다 크게 늘리지 않고,
   잘못된 폭은 422 대신 원본으로 답한다. `Place.photos[].thumb_url`(=`/api/photos/{id}?w=200`)이 함께 온다.

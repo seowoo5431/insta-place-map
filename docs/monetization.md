@@ -56,24 +56,29 @@ export PINMAP_YEOGI_PARTNER_URL='https://www.yeogi.com/domestic-accommodations?k
 - 앱 안에서 광고 제거를 판매하는 경로 외에 외부 결제 페이지로 유도하지 않는다(App Store 3.1.1).
 - 광고 SDK를 붙일 때는 아동 대상 설정을 끄고, 맞춤 광고를 쓰지 않는 경우 비맞춤 광고로 요청한다.
 
-## 3-1. AI 분석 하루 무료 15회 + 보상형 광고(+5회) · 악용 상한 30회
+## 3-1. AI 분석 하루 무료 5회 + 보상형 광고(+3회×2) · 상한 15회 (2026-12-24 원가 방어 Phase 1)
 
 | 항목 | 내용 |
 |---|---|
-| 무료 횟수 | 계정당 하루 **15회**(한국 시간 0시 초기화). 서버 환경변수 `PINMAP_AI_FREE_DAILY_LIMIT`로 조정 |
-| 악용 상한 | 무료+보상을 모두 더해도 하루 **30회**(`PINMAP_AI_DAILY_HARD_LIMIT`). 2026-12-18 구름이(이곤듀) 최종 확정 |
+| 무료 횟수 | 계정당 하루 **5회**(한국 시간 0시 초기화). 서버 환경변수 `PINMAP_AI_FREE_DAILY_LIMIT`로 조정 |
+| 악용 상한 | 무료+보상을 모두 더해도 하루 **15회**(`PINMAP_AI_DAILY_HARD_LIMIT`). 무료 5 + 보상 3×2 = 최대 11회 |
 | 세는 기준 | **실제 OpenAI 호출이 일어난 분석만**. 지도 링크·직접 검색·확실한 캡션은 세지 않는다 |
-| 초과 응답 | `429 ai_daily_limit_reached` + 남은 횟수·리셋 시각(`docs/api.md` 15-4) |
-| 보상형 광고 | 광고를 끝까지 보면 앱이 `POST /api/billing/rewarded-quota` → 오늘 +5회 |
-| 어뷰징 완화 | 쿨다운 45초(`PINMAP_AI_REWARD_COOLDOWN_SECONDS`), 하루 최대 3번(`PINMAP_AI_REWARD_MAX_PER_DAY`) |
-| 광고 제거 계정 | 무제한(`ad_free`). 보상 버튼을 보여 주지 않는다 |
-| 앱 화면 | 한도에 닿으면 "오늘은 여기까지!" 시트에 **[광고 보고 더 저장하기]**(+5회) — 판매 중일 때만 **[평생 광고 제거 4,900원]** |
+| 캡처 일괄 읽기 | `POST /api/places/extract-captures`는 **사진 2장당 1회(올림)** 차감. 1~2장=1회, 3~4장=2회 … 10장=5회 |
+| 초과 응답 | `429 ai_daily_limit_reached` + 남은 횟수·리셋 시각(`docs/api.md` 15-4). 응답 모양은 기존 앱과 같다 |
+| 보상형 광고 | 광고를 끝까지 보면 앱이 `POST /api/billing/rewarded-quota` → 오늘 +3회 |
+| 어뷰징 완화 | 쿨다운 45초(`PINMAP_AI_REWARD_COOLDOWN_SECONDS`), 하루 최대 2번(`PINMAP_AI_REWARD_MAX_PER_DAY`) |
+| 광고 제거 계정 | 무한이 아니라 공정사용 **하루 30회**(`PINMAP_AI_AD_FREE_DAILY_LIMIT`). 보상 버튼을 보여 주지 않는다 |
+| 추천 7일 패스 | 무한이 아니라 하루 상한 **15회**(`PINMAP_AI_DAILY_HARD_LIMIT`)까지 |
+| 전체 회로 차단기 | 모든 계정 합산 하루 추정 원가가 **10,000원**(`PINMAP_AI_GLOBAL_DAILY_COST_KRW`)을 넘으면 `429 ai_global_limit_reached`로 모든 AI 호출을 멈춘다(호출 수 상한 `PINMAP_AI_GLOBAL_DAILY_CALL_CAP`도 선택) |
+| 앱 화면 | 한도에 닿으면 "오늘은 여기까지!" 시트에 **[광고 보고 더 저장하기]**(+3회) — 판매 중일 때만 **[평생 광고 제거 4,900원]** |
 | Expo Go·웹 | 보상형 광고 SDK가 없는 환경에서는 광고 대신 "앱(TestFlight/스토어)에서 광고를 볼 수 있어요" 안내 |
 
 - 광고 시청 사실은 아직 서버가 검증하지 않는다(앱이 신고). 1차 출시 후 AdMob **SSV**(서버 측 검증,
   `https://pinmap-api.onrender.com/api/billing/rewarded-quota`)를 연결하면 헤더 변조로 횟수를 늘리는 길이 닫힌다.
 - 보상 횟수는 사용자·날짜별 한 줄(`ai_daily_usage`)로만 저장한다(분석 내용·검색어는 남기지 않는다).
 - `PINMAP_AI_QUOTA_ENABLED=false`면 전 계정 무제한(로컬 실험용).
+- 서버 원가 방어(2026-12-24): 업로드 사진은 저장 전 긴 변 1200px·JPEG 품질 80으로 다시 인코딩한다
+  (`app/services/photo_thumbs.py` `shrink_for_storage`). 이미 작고 가벼운 사진은 원본 그대로다.
 
 ### AdMob 설정
 
@@ -111,7 +116,8 @@ export PINMAP_YEOGI_PARTNER_URL='https://www.yeogi.com/domestic-accommodations?k
   `AI_PRICE_IN_USD_PER_MTOK`·`AI_PRICE_OUT_USD_PER_MTOK`로 바꿀 수 있다.
   `POSTHOG_PROJECT_API_KEY`(또는 `EXPO_PUBLIC_POSTHOG_KEY`)가 있으면 같은 값을
   `server_ai_usage_daily` 이벤트로 **요청을 막지 않는 스레드**에서 보낸다(없으면 no-op).
-  이 값은 한도 계산에 쓰지 않는다 — 차감 방식·공정사용 상한은 서우 님 결정 대기다.
+  이 값의 하루 합계가 전체 회로 차단기(`PINMAP_AI_GLOBAL_DAILY_COST_KRW`, 기본 10,000원)의
+  입력이다(2026-12-24 원가 방어 Phase 1).
 
 ## 6. App Store 심사 체크리스트
 

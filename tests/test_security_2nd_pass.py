@@ -398,7 +398,7 @@ def test_party_leave_delete_item_and_kick(client, login, bearer):
 
 
 # --------------------------------------------------------------------------- #
-# F5. 추천코드 7일 패스가 실제 혜택(광고 없음·AI 무제한)을 준다
+# F5. 추천코드 7일 패스가 실제 혜택(광고 없음·AI 공정사용 하루 15회)을 준다
 # --------------------------------------------------------------------------- #
 def test_referral_pass_grants_benefits(client, login, bearer):
     inviter = login("apple", "ref-inviter")
@@ -411,7 +411,10 @@ def test_referral_pass_grants_benefits(client, login, bearer):
     quota = client.get("/api/billing/quota", headers=bearer(invited["access_token"])).json()["quota"]
     assert quota["referral_pass"] is True
     assert quota["ad_free"] is True
-    assert quota["unlimited"] is True
+    # 2026-12-24 원가 방어: 패스도 무한이 아니라 하루 상한(15회)까지만 쓴다.
+    assert quota["unlimited"] is False
+    assert quota["fair_use"] is True
+    assert quota["limit"] == 15
     me = client.get("/api/auth/me", headers=bearer(invited["access_token"])).json()
     assert me["user"]["referral_pass"] is True
     assert me["user"]["ad_free"] is True
