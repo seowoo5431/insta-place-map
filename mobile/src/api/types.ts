@@ -717,6 +717,13 @@ export interface AiQuota {
   authenticated: boolean;
   ad_free: boolean;
   unlimited: boolean;
+  /**
+   * 공정사용 계정(평생 광고 제거·추천 7일 패스): 하루 한도는 남아 있지만 광고로 늘릴 수 없다.
+   * 서버가 `limit`·`remaining`을 채워 주고 `rewards_left`는 0으로 보낸다(2026-12-24).
+   */
+  fair_use?: boolean;
+  fair_use_daily_limit?: number | null;
+  referral_pass?: boolean;
   day: string;
   used: number;
   limit: number | null;

@@ -4,7 +4,9 @@ import assert from 'node:assert/strict';
 import type { AiQuota } from '../api/types';
 import {
   errorCode,
+  FAIR_USE_LIMIT_MESSAGE,
   formatResetAt,
+  isFairUseQuota,
   quotaErrorInfo,
   quotaLimitTitle,
   quotaSummary,
@@ -71,6 +73,29 @@ test('quotaSummary: 사용량·보상 가능 횟수를 사실대로 보여 준�
 test('rewardButtonLabel: 광고 보상 횟수를 붙인다(12차 문장)', () => {
   assert.equal(rewardButtonLabel(quota()), '광고 보고 5번 더 저장하기');
   assert.equal(rewardButtonLabel(quota({ rewarded_bonus: 3 })), '광고 보고 3번 더 저장하기');
+});
+
+test('quotaSummary: 공정사용 계정(fair_use)은 광고를 권하지 않고 내일 다시 쓰라고 안내한다', () => {
+  const fair = quota({ fair_use: true, fair_use_daily_limit: 30, limit: 30, used: 30, rewards_left: 0, rewarded_bonus: 3 });
+  const summary = quotaSummary(fair);
+  assert.ok(summary.includes('30/30번 저장'));
+  assert.ok(summary.includes('내일 다시 이용해 주세요'));
+  assert.ok(!summary.includes('광고'));
+  assert.equal(isFairUseQuota(fair), true);
+  assert.equal(isFairUseQuota(quota()), false);
+  assert.equal(isFairUseQuota(null), false);
+  assert.equal(FAIR_USE_LIMIT_MESSAGE, '오늘은 여기까지! 내일 다시 이용해 주세요.');
+});
+
+test('quotaSummary: fair_use 한도가 limit에 비어 있으면 fair_use_daily_limit를 쓴다(추천 패스 15회)', () => {
+  const pass = quota({ fair_use: true, referral_pass: true, limit: null, fair_use_daily_limit: 15, used: 15, rewards_left: 0 });
+  assert.ok(quotaSummary(pass).includes('15/15번 저장'));
+  assert.ok(quotaSummary(pass).includes('내일 다시 이용해 주세요'));
+});
+
+test('quotaSummary: 일반 무료 계정 문구는 그대로다(fair_use 아님)', () => {
+  const normal = quota({ fair_use: false, rewarded_bonus: 3, rewards_left: 2 });
+  assert.ok(quotaSummary(normal).includes('광고를 보면 3번 더, 2번까지'));
 });
 
 test('formatResetAt: 서버 ISO 시각을 화면 문구로 바꾼다', () => {

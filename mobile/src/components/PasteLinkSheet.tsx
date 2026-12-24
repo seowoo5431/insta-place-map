@@ -91,6 +91,8 @@ export function PasteLinkSheet({
   const [url, setUrl] = useState('');
   const [text, setText] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
+  /** 같은 문구를 다시 안내해도 화면이 다시 떠오르게 하는 번호(빈 링크 버튼 재탭 피드백). */
+  const [noticeNonce, setNoticeNonce] = useState(0);
   const [pasteBusy, setPasteBusy] = useState(false);
   const [captionOpen, setCaptionOpen] = useState(false);
   const draft = useRef<PasteDraft>({ url: '', text: '' });
@@ -179,19 +181,25 @@ export function PasteLinkSheet({
   const hasInput = Boolean(url.trim() || text.trim());
   const searchTab = tab === 'search' && Boolean(api);
 
+  /** 안내 문구를 띄운다. 같은 문구라도 번호를 올려 다시 재생되게 한다(반응이 없는 것처럼 보이지 않게). */
+  const showNotice = useCallback((message: string | null) => {
+    setNotice(message);
+    if (message) setNoticeNonce((value) => value + 1);
+  }, []);
+
   const submit = useCallback(() => {
     if (!url.trim() && !text.trim()) {
-      setNotice('링크나 캡션 중 하나는 넣어 주세요.');
+      showNotice('링크나 캡션 중 하나는 넣어 주세요.');
       return;
     }
     if (check.status === 'error') {
-      setNotice(check.message);
+      showNotice(check.message);
       return;
     }
     // 입력은 지우지 않는다 — 저장이 끝나면 `clearSignal`로 비운다.
     afterClose(() => onSubmit({ url: check.normalized ?? url, text }));
     setNotice(null);
-  }, [afterClose, check, onSubmit, text, url]);
+  }, [afterClose, check, onSubmit, showNotice, text, url]);
 
   /** 클립보드에서 링크·캡션을 읽어 칸에 채운다. */
   const fillFromClipboard = useCallback(async (): Promise<{ url: string; text: string } | null> => {
@@ -200,7 +208,7 @@ export function PasteLinkSheet({
     try {
       const read = await readClipboard(clipboardLoader);
       if (read.status !== 'read') {
-        setNotice(clipboardErrorMessage(read.status));
+        showNotice(clipboardErrorMessage(read.status));
         return null;
       }
       const placement = classifyClipboardText(read.text);
@@ -209,7 +217,7 @@ export function PasteLinkSheet({
         draft.current = { ...draft.current, text: caption };
         setText(caption);
         setCaptionOpen(true);
-        setNotice('링크가 없어 캡션 칸에 넣었어요. 링크도 함께 넣어 주세요.');
+        showNotice('링크가 없어 캡션 칸에 넣었어요. 링크도 함께 넣어 주세요.');
         return null;
       }
       const nextCheck = checkLinkInput(placement.url);
@@ -222,14 +230,14 @@ export function PasteLinkSheet({
         setCaptionOpen(true);
       }
       if (nextCheck.status === 'error') {
-        setNotice(nextCheck.message);
+        showNotice(nextCheck.message);
         return null;
       }
       return { url: nextCheck.normalized ?? placement.url, text: nextText };
     } finally {
       setPasteBusy(false);
     }
-  }, [clipboardLoader, pasteBusy, text]);
+  }, [clipboardLoader, pasteBusy, showNotice, text]);
 
   /** 캡션 칸의 "붙여넣기": 클립보드 글자를 그대로 넣는다. */
   const pasteCaption = useCallback(async () => {
@@ -238,7 +246,7 @@ export function PasteLinkSheet({
     try {
       const read = await readClipboard(clipboardLoader);
       if (read.status !== 'read') {
-        setNotice(clipboardErrorMessage(read.status));
+        showNotice(clipboardErrorMessage(read.status));
         return;
       }
       const placement = classifyClipboardText(read.text);
@@ -247,17 +255,17 @@ export function PasteLinkSheet({
       draft.current = { ...draft.current, text: caption, ...(nextUrl ? { url: nextUrl } : {}) };
       setText(caption);
       if (nextUrl) setUrl(nextUrl);
-      setNotice('캡션 칸에 붙여넣었어요.');
+      showNotice('캡션 칸에 붙여넣었어요.');
     } finally {
       setPasteBusy(false);
     }
-  }, [clipboardLoader, pasteBusy, url]);
+  }, [clipboardLoader, pasteBusy, showNotice, url]);
 
   /** 링크 칸의 "붙여넣기": 채우기만 한다. */
   const pasteUrl = useCallback(async () => {
     const filled = await fillFromClipboard();
-    if (filled) setNotice('클립보드의 링크를 넣었어요.');
-  }, [fillFromClipboard]);
+    if (filled) showNotice('클립보드의 링크를 넣었어요.');
+  }, [fillFromClipboard, showNotice]);
 
   /** 링크가 비어 있을 때 주 버튼: 붙여넣기와 초안 만들기를 한 번에 끝낸다. */
   const pasteAndDraft = useCallback(async () => {
@@ -436,9 +444,12 @@ export function PasteLinkSheet({
               )}
 
               {notice ? (
-                <Text kind="tight" style={styles.notice} accessibilityLiveRegion="polite">
-                  {notice}
-                </Text>
+                <FadeView style={styles.noticeRow} rise={4} replayKey={`${notice}:${noticeNonce}`}>
+                  <Ionicons name="information-circle" size={16} color={colors.accent} />
+                  <Text kind="tight" style={styles.notice} accessibilityLiveRegion="polite">
+                    {notice}
+                  </Text>
+                </FadeView>
               ) : null}
             </ScrollView>
             )}
@@ -451,6 +462,8 @@ export function PasteLinkSheet({
                 onPress={hasInput ? submit : () => void pasteAndDraft()}
                 disabled={check.status === 'error'}
                 loading={pasteBusy}
+                // 빈 링크일 때는 '장소 찾기'가 아니라 클립보드에서 붙여넣는 지름길 — 꿀빛 보조 버튼으로 구분한다.
+                variant={hasInput ? 'primary' : 'honey'}
                 icon="clipboard-outline"
                 fullWidth
               />
@@ -536,7 +549,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.surfaceMuted,
   },
   captureLinkText: { ...typography.small, color: colors.ink, fontFamily: fontFamily.medium },
-  notice: { ...typography.small, color: colors.accent },
+  noticeRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
+  notice: { ...typography.small, color: colors.accent, flex: 1 },
   footer: { gap: spacing.sm },
   sourceLine: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.regular, textAlign: 'center' },
 });

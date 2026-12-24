@@ -12,6 +12,14 @@
 /** 동선을 짤 수 있는 최소 담은 곳 수. */
 export const ROUTE_MIN_PLACES = 2;
 
+/**
+ * 동선을 아직 못 짤 때 띄우는 한 줄 안내가 화면에 머무는 시간(ms).
+ *
+ * 2026-12-24 Appetize 점검: 첫 탭에서 안내가 떴는데도 화면에 닿기 전에 2.6초가 지나 사라진 것처럼
+ * 보였다. 기본 2600ms보다 조금 더 오래 두어, 느린 기기·스크린샷에서도 분명히 보이게 한다.
+ */
+export const ROUTE_HINT_TOAST_MS = 4200;
+
 /** 지금 담은 곳 수로 동선을 시작할 수 있는지. */
 export function routeEntryReady(placeCount: number): boolean {
   const count = Number.isFinite(placeCount) ? Math.floor(placeCount) : 0;

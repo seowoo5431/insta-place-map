@@ -99,7 +99,7 @@ import { staleUnvisitedPlaces } from '../services/smartReminder';
 import { describeOpeningHours } from '../utils/openingHours';
 import { confirmAction } from '../utils/confirmAction';
 import { previewPage, swipePreviewId } from '../utils/previewSwipe';
-import { routeEntryAccessibilityLabel, routeEntryHint, routeEntryLabel, routeEntryReady } from '../utils/routeEntry';
+import { ROUTE_HINT_TOAST_MS, routeEntryAccessibilityLabel, routeEntryHint, routeEntryLabel, routeEntryReady } from '../utils/routeEntry';
 import { showMapChrome as shouldShowMapChrome } from '../utils/copyConsistency20261218';
 
 import { STANDARD_EASING } from '../theme/easing';
@@ -1676,11 +1676,13 @@ function HomeScreenView({
                 Keyboard.dismiss();
                 hapticLight('select');
                 if (!routeEntryReady(places.length)) {
-                  showToast(routeEntryHint(places.length), { tone: 'info' });
+                  showToast(routeEntryHint(places.length), { tone: 'info', durationMs: ROUTE_HINT_TOAST_MS });
                   return;
                 }
                 onOpenRoute(places, '전체 장소');
               }}
+              // 행 높이는 44px이지만 글자·화살표 폭만큼만 좁다 — 손가락이 살짝 벗어나도 눌리게 한다.
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               style={styles.savedUtility}>
               <Ionicons name="navigate-circle-outline" size={16} color={colors.inkSoft} />
               <Text style={styles.savedUtilityText}>동선 짜기</Text>
@@ -2087,7 +2089,7 @@ function HomeScreenView({
                   onPress={() => {
                     hapticLight('tap');
                     if (!routeEntryReady(places.length)) {
-                      showToast(routeEntryHint(places.length), { tone: 'info' });
+                      showToast(routeEntryHint(places.length), { tone: 'info', durationMs: ROUTE_HINT_TOAST_MS });
                       return;
                     }
                     onOpenRoute(places, mapFolder?.title ?? '담은 곳');

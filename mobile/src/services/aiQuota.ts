@@ -20,6 +20,16 @@ export const REWARDED_UNAVAILABLE_MESSAGE =
 export const REWARDED_UNAVAILABLE_MESSAGE_NO_SALE =
   '지금은 광고를 볼 수 없어요. 앱을 다시 열거나 잠시 뒤에 한 번 더 시도해 주세요.';
 export const REWARDED_NOT_COMPLETED_MESSAGE = '광고를 끝까지 봐야 5회가 채워져요. 다시 시도해 주세요.';
+/**
+ * 공정사용 계정(평생 광고 제거·추천 7일 패스)이 하루 한도를 채웠을 때의 안내.
+ * 서버(`billing.py`)의 429 문구와 같은 말 — 광고를 권하지 않는다(2026-12-24).
+ */
+export const FAIR_USE_LIMIT_MESSAGE = '오늘은 여기까지! 내일 다시 이용해 주세요.';
+
+/** 광고로 한도를 늘릴 수 없는 공정사용 계정인지. */
+export function isFairUseQuota(quota: AiQuota | null): boolean {
+  return quota?.fair_use === true;
+}
 
 export type WatchAdResult = 'rewarded' | 'dismissed' | 'unavailable' | 'error';
 
@@ -66,9 +76,12 @@ export function quotaLimitTitle(_quota: AiQuota | null): string {
 export function quotaSummary(quota: AiQuota | null): string {
   if (!quota) return '광고를 보면 5번 더 저장할 수 있어요.';
   if (quota.unlimited) return '광고 제거를 산 계정이라 AI 분석을 무제한으로 쓸 수 있어요.';
-  const limit = quota.limit ?? quota.daily_free_limit;
+  const limit = quota.limit ?? quota.fair_use_daily_limit ?? quota.daily_free_limit;
   const parts = [`오늘 ${quota.used}/${limit}번 저장`];
-  if (quota.rewards_left > 0) {
+  if (quota.fair_use === true) {
+    // 공정사용 계정은 광고로 한도를 늘릴 수 없다 — 광고 이야기를 꺼내지 않고 내일 다시 쓰라고만 알린다.
+    parts.push('내일 다시 이용해 주세요');
+  } else if (quota.rewards_left > 0) {
     parts.push(`광고를 보면 ${quota.rewarded_bonus}번 더, ${quota.rewards_left}번까지`);
   } else {
     parts.push('광고 보상은 오늘 다 받았어요');
