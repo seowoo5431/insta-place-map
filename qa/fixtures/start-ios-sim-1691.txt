@@ -1,1 +1,1 @@
-trigger: qa/ios-sim-1691-1224 iOS simulator screen capture (run 1)
+trigger: qa/ios-sim-1691-1224 iOS simulator screen capture (run 2, after workflow added)
