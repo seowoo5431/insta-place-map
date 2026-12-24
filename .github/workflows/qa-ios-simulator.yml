@@ -1,0 +1,324 @@
+# 땅콩 0.2.0 (1691) iOS 시뮬레이터 화면 캡처 + .app.zip (QA 전용, 무료 호스팅 러너)
+#
+# 왜 이렇게 만들었나
+# - 맥 하드웨어 없이 GitHub 무료 표준 macOS 러너(macos-26)에서 iOS 시뮬레이터용 무서명(ad hoc)
+#   Release .app 을 굽고, 게스트(`둘러보기`) 흐름으로 주요 화면을 캡처한다.
+# - 저장소가 PUBLIC 이므로 비밀값(토큰·키·비밀번호·개인정보)을 쓰지 않는다. 코드 서명·EAS·
+#   TestFlight·제출 없음. 로그인도 하지 않고 게스트 세션만 만든다(장소 저장·수정 같은 실서버 쓰기 없음).
+# - 소스는 handoff/pickle-20261205 의 4d33c61 그대로다. 이 브랜치에는 QA 파일만 더해져 있고,
+#   첫 단계에서 그 사실을 git 으로 확인한다.
+# - 트리거: workflow_dispatch, 또는 qa/fixtures/start-ios-sim-1691.txt 가 바뀌는 push.
+
+name: QA iOS simulator screens (1691, free hosted runner)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [qa/ios-sim-1691-1224]
+    paths:
+      - 'qa/fixtures/start-ios-sim-1691.txt'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qa-ios-sim-1691-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  ios-sim-screens:
+    name: iOS simulator build + guest screen capture (1691)
+    runs-on: macos-26
+    timeout-minutes: 75
+    env:
+      CI: '1'
+      EXPO_NO_TELEMETRY: '1'
+      PINMAP_UPDATES_DISABLED: 'true'
+      PINMAP_ADMOB_ENABLED: 'false'
+      PINMAP_AD_FREE_SALE: 'off'
+      EXPECTED_SOURCE_SHA: '4d33c614255f27f1aafdec5fe281ca3aec4e69c8'
+      SIM_APP_ID: 'com.seowoo.pinmap'
+      PROD_API: 'https://pinmap-api.onrender.com'
+    defaults:
+      run:
+        working-directory: mobile
+        shell: bash
+    steps:
+      - name: Checkout QA branch
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Verify source is 4d33c61 plus QA files only
+        working-directory: .
+        run: |
+          set -euo pipefail
+          echo "Checked out: $(git rev-parse HEAD)"
+          changed="$(git diff --name-only "$EXPECTED_SOURCE_SHA" HEAD -- . \
+            ':(exclude).github/workflows/qa-ios-simulator.yml' \
+            ':(exclude)qa/ios-sim-1691' \
+            ':(exclude)qa/fixtures/start-ios-sim-1691.txt')"
+          if [ -n "$changed" ]; then
+            echo "Unexpected changes against $EXPECTED_SOURCE_SHA:"
+            echo "$changed"
+            exit 1
+          fi
+          echo "SOURCE_MATCHES_4d33c61 (QA files only added)"
+
+      - name: Set up Node.js 22 (no cache)
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+
+      - name: Report toolchain
+        run: |
+          set -euo pipefail
+          if [ -d /Applications/Xcode_26.5.app/Contents/Developer ]; then
+            sudo xcode-select -s /Applications/Xcode_26.5.app
+          fi
+          xcodebuild -version
+          xcrun --sdk iphonesimulator --show-sdk-version
+          xcrun simctl list runtimes | head -n 20
+          echo "node $(node --version)  npm $(npm --version)  pod $(pod --version)"
+
+      - name: Install mobile dependencies (npm ci)
+        run: npm ci --no-audit --no-fund
+
+      - name: Expo prebuild (iOS, no install) and check build config
+        env:
+          V_NAVER_MAP: ${{ vars.EXPO_PUBLIC_NAVER_MAP_CLIENT_ID }}
+        run: |
+          set -euo pipefail
+          # 공개 지도 식별값은 TestFlight 워크플로와 같은 저장소 Variable 에서만 가져온다(파일에 값 없음).
+          if [ -n "${V_NAVER_MAP:-}" ]; then export EXPO_PUBLIC_NAVER_MAP_CLIENT_ID="$V_NAVER_MAP"; fi
+          npx --no-install expo config --type public --json > "$RUNNER_TEMP/qa-expo-config.json"
+          node - <<'NODE'
+          const fs = require('fs');
+          const x = JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + '/qa-expo-config.json', 'utf8'));
+          const info = {
+            name: x.name,
+            version: x.version,
+            iosBundleId: x.ios && x.ios.bundleIdentifier,
+            updatesEnabled: x.updates ? x.updates.enabled : null,
+            apiBaseUrl: (x.extra && x.extra.apiBaseUrl) || '(production default)',
+            naverMapEnabled: x.extra ? x.extra.naverMapEnabled : null,
+            admobEnabled: x.extra ? x.extra.admobEnabled : null,
+            adFreeSaleEnabled: x.extra ? x.extra.adFreeSaleEnabled : null,
+          };
+          fs.writeFileSync(process.env.RUNNER_TEMP + '/qa-expo-config-summary.json', JSON.stringify(info, null, 2));
+          console.log(JSON.stringify(info));
+          if (info.iosBundleId !== process.env.SIM_APP_ID) { console.error('bundle id mismatch'); process.exit(1); }
+          if (info.updatesEnabled !== false) { console.error('updates should be disabled'); process.exit(1); }
+          if (info.apiBaseUrl !== '(production default)') { console.error('unexpected api base'); process.exit(1); }
+          NODE
+          npx --no-install expo prebuild --platform ios --no-install
+          ls -la ios | head -n 20
+
+      - name: CocoaPods pod install
+        working-directory: mobile/ios
+        run: |
+          set -euo pipefail
+          pod install
+
+      - name: Build ad hoc signed iOS Simulator app (Release)
+        run: |
+          set -euo pipefail
+          export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8
+          ws="$(find ios -maxdepth 1 -name '*.xcworkspace' -print -quit)"
+          test -n "$ws"
+          scheme="$(basename "$ws" .xcworkspace)"
+          echo "Workspace: $ws  Scheme: $scheme"
+          xcodebuild -workspace "$ws" -scheme "$scheme" -configuration Release -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/sim-build" CODE_SIGN_IDENTITY="-" DEVELOPMENT_TEAM="" build \
+            > "$RUNNER_TEMP/sim-build.log" 2>&1 || {
+              grep -nEi 'error[: ]|failed|not found|missing|could not|unsupported' "$RUNNER_TEMP/sim-build.log" | tail -n 100 || true
+              tail -n 60 "$RUNNER_TEMP/sim-build.log"
+              exit 1
+            }
+          tail -n 5 "$RUNNER_TEMP/sim-build.log"
+          echo "SIM_BUILD_OK"
+
+      - name: Stage ttangkong-sim-1691.app and zip for Appetize
+        run: |
+          set -euo pipefail
+          APP="$(find "$RUNNER_TEMP/sim-build/Build/Products" -maxdepth 2 -name '*.app' -type d -print -quit)"
+          test -n "$APP"
+          echo "Built app: $APP"
+          mkdir -p "$RUNNER_TEMP/out/stage"
+          STAGED="$RUNNER_TEMP/out/stage/ttangkong-sim-1691.app"
+          rm -rf "$STAGED"
+          ditto "$APP" "$STAGED"
+          shopt -s nullglob
+          exts=("$STAGED"/PlugIns/*.appex)
+          echo "appex count: ${#exts[@]}"
+          test "${#exts[@]}" -ge 1
+          if [ -f "$STAGED/main.jsbundle" ]; then echo "EMBEDDED_JS_BUNDLE present ($(stat -f%z "$STAGED/main.jsbundle") bytes)"; else echo "EMBEDDED_JS_BUNDLE missing"; ls -la "$STAGED" | head -n 40; fi
+          codesign --verify "$STAGED" && echo "CODESIGN_ADHOC_VERIFIED"
+          id=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$STAGED/Info.plist")
+          ver=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$STAGED/Info.plist")
+          bno=$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$STAGED/Info.plist")
+          exe=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$STAGED/Info.plist")
+          echo "app id=$id version=$ver build=$bno exe=$exe"
+          test "$id" = "$SIM_APP_ID"
+          {
+            echo "APP_PATH=$STAGED"
+            echo "APP_EXE=$exe"
+            echo "APP_VERSION=$ver"
+            echo "APP_BUILD=$bno"
+          } >> "$GITHUB_ENV"
+          du -sh "$STAGED"
+          cd "$RUNNER_TEMP/out/stage"
+          ditto -c -k --sequesterRsrc --keepParent ttangkong-sim-1691.app "$RUNNER_TEMP/out/ttangkong-sim-1691.app.zip"
+          ls -lh "$RUNNER_TEMP/out/ttangkong-sim-1691.app.zip"
+
+      - name: Boot iPhone simulator and install the staged app
+        run: |
+          set -euo pipefail
+          xcrun simctl list devices available -j > "$RUNNER_TEMP/sim.json"
+          UDID="$(python3 -c 'import json,sys; r=json.load(open(sys.argv[1]))["devices"]; print(next(d["udid"] for k in sorted(r,reverse=True) if ".iOS-" in k for d in r[k] if d.get("isAvailable") and d["name"].startswith("iPhone")))' "$RUNNER_TEMP/sim.json")"
+          DEVNAME="$(python3 -c 'import json,sys; r=json.load(sys.stdin)["devices"]; u=sys.argv[1]; print(next(d["name"] for k in r for d in r[k] if d["udid"]==u))' "$UDID" < "$RUNNER_TEMP/sim.json")"
+          echo "Simulator: $DEVNAME ($UDID)"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" "$APP_PATH"
+          xcrun simctl status_bar "$UDID" override --time "09:41" --dataNetwork wifi --wifiMode active --wifiBars 3 --batteryState unplugged --batteryLevel 100 || true
+          {
+            echo "SIM_UDID=$UDID"
+            echo "SIM_DEVNAME=$DEVNAME"
+          } >> "$GITHUB_ENV"
+
+      - name: Build standalone UI test bundle for screenshots
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/ios-sim-screens"
+          mkdir -p "$work"
+          cp "$GITHUB_WORKSPACE/qa/ios-sim-1691/SimScreensUITests.swift" "$work/"
+          cp "$GITHUB_WORKSPACE/qa/ios-sim-1691/make_project.py" "$work/"
+          cd "$work"
+          python3 make_project.py
+          plutil -lint SimScreensUITests.xcodeproj/project.pbxproj
+          xcodebuild -list -project SimScreensUITests.xcodeproj > project-list.log 2>&1 || { cat project-list.log; exit 1; }
+          grep -q SimScreensUITests project-list.log
+          ui=(xcodebuild -project SimScreensUITests.xcodeproj -scheme SimScreensUITests -destination "id=$SIM_UDID" -derivedDataPath "$work/ui-build" -parallel-testing-enabled NO)
+          "${ui[@]}" build-for-testing > test-build.log 2>&1 || { tail -n 120 test-build.log; exit 1; }
+          echo "UI_TEST_BUILD_OK"
+
+      - name: Warm production API and run guest browse UI test
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/ios-sim-screens"
+          cd "$work"
+          # 무료 플랜 서버가 잠들어 있으면 첫 응답이 느리므로 미리 깨운다(읽기 전용 GET).
+          curl -fsS --max-time 90 "$PROD_API/api/health" >/dev/null && curl -fsS --max-time 60 "$PROD_API/api/health" >/dev/null && echo "API_WARM"
+          ui=(xcodebuild -project SimScreensUITests.xcodeproj -scheme SimScreensUITests -destination "id=$SIM_UDID" -derivedDataPath "$work/ui-build" -parallel-testing-enabled NO)
+          set +e
+          "${ui[@]}" test-without-building -resultBundlePath "$work/SimScreens.xcresult" > "$work/ui-tests.log" 2>&1
+          test_rc=$?
+          set -e
+          echo "UI_TEST_EXIT=$test_rc" | tee "$work/ui-test-exit.txt"
+          grep -E '^(STEP|SHOT|TAB_|SYSTEM_ALERT|GUEST_BROWSE)' "$work/ui-tests.log" | tail -n 100 || true
+          tail -n 40 "$work/ui-tests.log" || true
+
+      - name: Export screenshots and collect logs
+        if: always()
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/ios-sim-screens"
+          cd "$work"
+          mkdir -p shots exports crashes
+          if [ -d SimScreens.xcresult ]; then
+            xcrun xcresulttool export attachments --path SimScreens.xcresult --output-path "$work/exports" > export.log 2>&1 || echo "xcresulttool export attachments failed (see export.log)"
+          fi
+          SIMSHOTS_DIRS="$(find "$HOME/Library/Developer/CoreSimulator/Devices/$SIM_UDID/data/Containers/Data/Application" -type d -name SimShots 2>/dev/null || true)"
+          export SIMSHOTS_DIRS
+          python3 "$GITHUB_WORKSPACE/qa/ios-sim-1691/collect_shots.py" "$work/shots" "$work/exports" || echo "COLLECT_SHOTS_EMPTY"
+          xcrun simctl io "$SIM_UDID" screenshot "$work/host-final-screen.png" >/dev/null 2>&1 || true
+          if [ -n "${APP_EXE:-}" ]; then
+            xcrun simctl spawn "$SIM_UDID" log show --last 15m --style compact --predicate "process == \"$APP_EXE\"" > sim-app.log 2>/dev/null || true
+          fi
+          grep -nEi 'error|exception|fatal|unhandled|crash|NSURLError|TypeError|ReferenceError' sim-app.log 2>/dev/null | head -n 300 > sim-app-errors.txt || true
+          ls -lt "$HOME/Library/Logs/DiagnosticReports" 2>/dev/null | head -n 30 > crash-report-list.txt || true
+          find "$HOME/Library/Logs/DiagnosticReports" -maxdepth 1 -type f -newermt '-40 minutes' -name '*.ips' -exec cp {} "$work/crashes/" \; 2>/dev/null || true
+          {
+            echo "# iOS 시뮬레이터 화면 캡처 (땅콩 0.2.0 / 1691)"
+            echo
+            echo "- 소스 커밋: \`$EXPECTED_SOURCE_SHA\` (QA 브랜치 \`${GITHUB_REF_NAME}\` @ \`${GITHUB_SHA}\`)"
+            echo "- 실행: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            echo "- 러너: ${RUNNER_OS} / $(xcodebuild -version 2>/dev/null | head -1)"
+            echo "- 시뮬레이터: ${SIM_DEVNAME} (\`${SIM_UDID}\`)"
+            echo "- 앱: \`$SIM_APP_ID\` ${APP_VERSION} (${APP_BUILD})"
+            echo "- UI 테스트 종료 코드: $(sed -n 's/^UI_TEST_EXIT=//p' "$work/ui-test-exit.txt" 2>/dev/null || echo unknown)"
+            echo "- .app.zip: $(ls -lh "$RUNNER_TEMP/out/ttangkong-sim-1691.app.zip" 2>/dev/null | awk '{print $5}' || echo missing)"
+            echo
+            echo "## Expo 빌드 설정"
+            echo '```json'
+            cat "$RUNNER_TEMP/qa-expo-config-summary.json" 2>/dev/null || true
+            echo '```'
+            echo
+            echo "## 스크린샷"
+            echo '```'
+            cat "$work/shots/shots-manifest.txt" 2>/dev/null || echo '(없음)'
+            echo '```'
+            echo
+            echo "## UI 테스트 단계 기록"
+            echo '```'
+            grep -E '^(STEP|SHOT|TAB_|SYSTEM_ALERT|GUEST_BROWSE)' "$work/ui-tests.log" 2>/dev/null | tail -n 120 || true
+            echo '```'
+            echo
+            echo "## 앱 로그 오류 후보 (상위 60줄)"
+            echo '```'
+            head -n 60 "$work/sim-app-errors.txt" 2>/dev/null || true
+            echo '```'
+          } > "$work/summary.md"
+          cat "$work/summary.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ios-sim-1691-screens
+          path: |
+            ${{ runner.temp }}/ios-sim-screens/shots
+            ${{ runner.temp }}/ios-sim-screens/summary.md
+            ${{ runner.temp }}/ios-sim-screens/ui-tests.log
+            ${{ runner.temp }}/ios-sim-screens/test-build.log
+            ${{ runner.temp }}/ios-sim-screens/project-list.log
+            ${{ runner.temp }}/ios-sim-screens/export.log
+            ${{ runner.temp }}/ios-sim-screens/sim-app-errors.txt
+            ${{ runner.temp }}/ios-sim-screens/crash-report-list.txt
+            ${{ runner.temp }}/ios-sim-screens/crashes
+            ${{ runner.temp }}/ios-sim-screens/host-final-screen.png
+            ${{ runner.temp }}/ios-sim-screens/SimScreens.xcresult
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Upload ttangkong-sim-1691.app.zip (Appetize 용)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ttangkong-sim-1691-app
+          path: ${{ runner.temp }}/out/ttangkong-sim-1691.app.zip
+          if-no-files-found: ignore
+          retention-days: 5
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ios-sim-1691-build-log
+          path: ${{ runner.temp }}/sim-build.log
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: Check UI test result and screenshot count
+        if: always()
+        run: |
+          work="$RUNNER_TEMP/ios-sim-screens"
+          rc="$(sed -n 's/^UI_TEST_EXIT=//p' "$work/ui-test-exit.txt" 2>/dev/null || true)"
+          shots=0
+          if [ -f "$work/shots/shots-manifest.txt" ]; then shots="$(wc -l < "$work/shots/shots-manifest.txt" | tr -d ' ')"; fi
+          echo "UI_TEST_EXIT=${rc:-unknown} SHOTS=${shots}"
+          if [ "${rc:-1}" != "0" ]; then echo "::error::UI test exited non-zero (${rc:-unknown})"; exit 1; fi
+          if [ "${shots:-0}" -lt 2 ]; then echo "::error::Too few screenshots (${shots})"; exit 1; fi
