@@ -4895,7 +4895,8 @@ def _station_from(text: str) -> dict[str, str | None]:
             continue
         # `부산광역시`·`강남지역`처럼 역으로 끝나는 행정구역·일반 명사 조각은 역이 아니다(#38).
         # `구역`·`영역`은 실제 역 이름(동대구역·대구역·서대구역·수영역)을 막아 제외한다.
-        if name.endswith(("광역", "지역", "무역", "번역")):
+        # 일반 명사만 구체적으로 거른다. 장애인전용주차구역 등 앞말이 붙어도 건너뛴다.
+        if name.endswith(("광역", "지역", "무역", "번역", "주차구역", "흡연구역", "업무영역")):
             continue
         prefix = text[max(0, match.start(1) - 2): match.start(1)]
         if prefix.endswith("지하철") or prefix.endswith("기차"):
