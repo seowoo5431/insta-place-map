@@ -1,1 +1,1 @@
-trigger: run 3 (fetch-depth 0)
+trigger: run 4 (guide skip + smaller screens artifact)
