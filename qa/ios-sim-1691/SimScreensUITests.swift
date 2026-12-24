@@ -108,13 +108,41 @@ final class SimScreensUITests: XCTestCase {
             return
         }
 
-        // 2) 둘러보기 → 지도 홈. 서버(무료 플랜)가 잠들어 있으면 첫 응답이 오래 걸릴 수 있어 넉넉히 기다린다.
+        // 2) 둘러보기 → 첫 실행 안내(온보딩 가이드) 또는 지도 홈.
+        //    서버(무료 플랜)가 잠들어 있으면 첫 응답이 오래 걸릴 수 있어 넉넉히 기다린다.
         browse.tap()
         let addButton = exactButton(app, "땅콩 담기")
-        var homeReady = addButton.waitForExistence(timeout: 120)
+        let laterButton = app.buttons.matching(NSPredicate(format: "label IN %@", ["나중에 하기", "나중에 할게요"])).firstMatch
+        let nextButton = exactButton(app, "다음")
+        let guideDeadline = Date().addingTimeInterval(90)
+        var guideShown = false
+        while Date() < guideDeadline {
+            if addButton.exists && addButton.isHittable { break }
+            if (laterButton.exists && laterButton.isHittable) || (nextButton.exists && nextButton.isHittable) {
+                guideShown = true
+                break
+            }
+            dismissSystemAlerts(app)
+            Thread.sleep(forTimeInterval: 1.0)
+        }
+        print("STEP after_browse guide=\(guideShown) add=\(addButton.exists)")
+        if guideShown {
+            // 첫 실행 안내는 홈 위를 덮는다. 한 장 남기고 '나중에 하기' 로 닫는다.
+            Thread.sleep(forTimeInterval: 1.2)
+            shot("02-first-run-guide")
+            if laterButton.exists && laterButton.isHittable {
+                laterButton.tap()
+            } else {
+                let close = exactButton(app, "사용 방법 닫기")
+                if close.exists && close.isHittable { close.tap() } else if nextButton.exists { nextButton.tap() }
+            }
+            Thread.sleep(forTimeInterval: 2.0)
+            dismissSystemAlerts(app)
+        }
+        var homeReady = addButton.waitForExistence(timeout: 75)
         if !homeReady {
             dismissSystemAlerts(app)
-            homeReady = addButton.waitForExistence(timeout: 30)
+            homeReady = addButton.waitForExistence(timeout: 20)
         }
         print("STEP home_ready=\(homeReady)")
         if !homeReady {
@@ -128,12 +156,10 @@ final class SimScreensUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 1.5)
         dismissSystemAlerts(app)
 
-        // 첫 실행 안내가 뜨면 한 장 남기고 닫는다.
-        let later = app.buttons.matching(NSPredicate(format: "label IN %@", ["나중에 하기", "나중에 할게요"])).firstMatch
-        if later.waitForExistence(timeout: 3), later.isHittable {
-            Thread.sleep(forTimeInterval: 1.0)
-            shot("02-first-run-guide")
-            later.tap()
+        // 안내가 아직 남아 있으면 한 장 남기고 닫는다.
+        if laterButton.waitForExistence(timeout: 2), laterButton.isHittable {
+            shot("02b-guide-after")
+            laterButton.tap()
             Thread.sleep(forTimeInterval: 1.8)
             dismissSystemAlerts(app)
         }

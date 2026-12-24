@@ -30,6 +30,11 @@ def safe_name(name: str) -> str:
     return name or 'shot'
 
 
+# 우리가 찍는 화면 이름만 받는다: 01-login, 07-route-entry-hint 처럼 두 자리 숫자로 시작하는 소문자 이름.
+# XCTest 가 스스로 남기는 진단 첨부(긴 UUID, Debug description …)는 버린다.
+WANTED = re.compile(r'^\d{2}[a-z0-9]*-[a-z0-9]+(-[a-z0-9]+)*$')
+
+
 def walk_manifest(node, pairs):
     if isinstance(node, dict):
         exported = node.get('exportedFileName') or node.get('exported_file_name')
@@ -88,9 +93,17 @@ def main(argv):
             found.setdefault(safe_name(png.stem), png)
 
     rows = []
-    for name in sorted(found):
-        src = found[name]
+    for raw_name in sorted(found):
+        # xcresult 내보내기는 첨부 이름 뒤에 `_0_<UUID>` 를 붙이기도 한다.
+        name = re.sub(r'_0_[0-9A-Fa-f-]{36}$', '', raw_name)
+        if not WANTED.match(name):
+            continue
+        src = found[raw_name]
+        if png_size(src) is None or src.stat().st_size < 20000:
+            continue
         dst = out / f'{name}.png'
+        if dst.exists():
+            continue
         shutil.copyfile(src, dst)
         size = png_size(dst)
         dims = f'{size[0]}x{size[1]}' if size else 'NOT_PNG'
