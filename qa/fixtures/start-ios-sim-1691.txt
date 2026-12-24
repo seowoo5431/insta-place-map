@@ -1,1 +1,1 @@
-trigger: run 4 (guide skip + smaller screens artifact)
+trigger: run 5 (settled login screenshot)
