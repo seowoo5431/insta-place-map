@@ -47,7 +47,7 @@ jobs:
       - name: Checkout QA branch
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          fetch-depth: 2
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Verify source is 4d33c61 plus QA files only
