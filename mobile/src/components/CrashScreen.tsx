@@ -9,13 +9,14 @@
  * - 글자는 길게 눌러 선택할 수 있고, 복사가 실패하면 그 방법을 안내한다.
  */
 import { useMemo, useState } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { formatCrashReport, type CrashReport } from '../services/crashReport';
 import { loadClipboardWriter } from '../services/clipboardNative';
 import { writeClipboard } from '../utils/clipboard';
 
 import { fontFamily } from '../theme';
+import { AppText as Text } from './AppText';
 
 export interface CrashScreenProps {
   report: CrashReport;
@@ -39,8 +40,8 @@ export function CrashScreen({ report, onClose, title, note }: CrashScreenProps) 
   return (
     <View style={styles.screen} accessibilityViewIsModal>
       <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
-        <Text style={styles.badge}>진단 화면</Text>
-        <Text style={styles.title}>{title ?? '앱에서 오류가 났어요'}</Text>
+        <Text kind="tight" style={styles.badge}>진단 화면</Text>
+        <Text kind="display" style={styles.title}>{title ?? '앱에서 오류가 났어요'}</Text>
         <Text style={styles.hint}>
           {note ?? '앱을 죽이지 않고 오류 내용을 여기 남겼어요. 아래 “오류 내용 복사”를 눌러 채팅에 붙여넣어 주세요.'}
         </Text>
@@ -56,11 +57,11 @@ export function CrashScreen({ report, onClose, title, note }: CrashScreenProps) 
       </ScrollView>
       <View style={styles.actions}>
         <Pressable accessibilityRole="button" accessibilityLabel="오류 내용 복사" onPress={() => { void copy(); }} style={styles.primary}>
-          <Text style={styles.primaryText}>오류 내용 복사</Text>
+          <Text kind="tight" style={styles.primaryText}>오류 내용 복사</Text>
         </Pressable>
         {onClose ? (
           <Pressable accessibilityRole="button" accessibilityLabel="닫고 계속 쓰기" onPress={onClose} style={styles.secondary}>
-            <Text style={styles.secondaryText}>닫고 계속 쓰기</Text>
+            <Text kind="tight" style={styles.secondaryText}>닫고 계속 쓰기</Text>
           </Pressable>
         ) : null}
       </View>
@@ -86,7 +87,7 @@ const styles = StyleSheet.create({
   badge: { fontSize: 12, fontFamily: fontFamily.bold, letterSpacing: 1, color: '#B4231F' },
   title: { fontSize: 27, lineHeight: 34, fontFamily: fontFamily.bold, color: '#14161A' },
   hint: { fontSize: 15, lineHeight: 22, color: '#4A4F57' },
-  card: { marginTop: 8, borderRadius: 12, padding: 16, backgroundColor: '#F4F5F7' },
+  card: { marginTop: 8, borderRadius: 12, borderCurve: 'continuous', padding: 16, backgroundColor: '#F4F5F7' },
   body: { fontSize: 13, lineHeight: 19, color: '#14161A', fontFamily: MONO },
   ok: { fontSize: 13, lineHeight: 20, fontFamily: fontFamily.bold, color: '#1B6E3C' },
   fail: { fontSize: 13, lineHeight: 20, fontFamily: fontFamily.bold, color: '#B4231F' },
@@ -99,7 +100,7 @@ const styles = StyleSheet.create({
     borderTopColor: '#DDE0E5',
     backgroundColor: '#FFFFFF',
   },
-  primary: { minHeight: 52, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: '#14161A' },
+  primary: { minHeight: 52, borderRadius: 12, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center', backgroundColor: '#14161A' },
   primaryText: { fontSize: 15, fontFamily: fontFamily.bold, color: '#FFFFFF' },
   secondary: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   secondaryText: { fontSize: 15, fontFamily: fontFamily.medium, color: '#4A4F57' },

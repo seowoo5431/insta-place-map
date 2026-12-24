@@ -7,7 +7,7 @@
 
 import type { AISummary } from '../api/types';
 
-export const AI_SUMMARY_LABEL = 'AI 핵심 요약';
+export const AI_SUMMARY_LABEL = '한눈에 요약';
 
 /** 한 줄 제목 + 불릿 문장을 " · "로 이어 메모 한 줄로 만든다(최대 200자). */
 export function summaryToNote(summary: AISummary | null | undefined, limit = 200): string {
@@ -35,8 +35,8 @@ export function hasSummary(summary: AISummary | null | undefined): boolean {
 }
 
 /** 불릿 아이콘 키(화면에서만 쓴다). */
-export function bulletIcon(key: string): 'restaurant-outline' | 'sparkles-outline' | 'time-outline' {
+export function bulletIcon(key: string): 'restaurant-outline' | 'heart-outline' | 'time-outline' {
   if (key === 'menu') return 'restaurant-outline';
   if (key === 'tip') return 'time-outline';
-  return 'sparkles-outline';
+  return 'heart-outline';
 }

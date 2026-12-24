@@ -1,11 +1,12 @@
 import { useMemo } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import { opacity, radius, shadow, spacing, touchSize, typography, fontFamily } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { PressableScale } from './PressableScale';
+import { AppText as Text } from './AppText';
 
 export interface SelectionBarProps {
   count: number;
@@ -30,7 +31,7 @@ export function SelectionBar({ count, busy = false, onMoveToFolder, onDelete, on
         <PressableScale accessibilityRole="button" accessibilityLabel="선택 취소" onPress={onCancel} intensity="chip" style={styles.cancel}>
           <Ionicons name="close" size={20} color={colors.inkSoft} />
         </PressableScale>
-        <Text style={styles.count}>{count}곳 선택</Text>
+        <Text kind="tight" style={styles.count}>{count}곳 선택</Text>
         <View style={styles.spacer} />
       </View>
       <View style={styles.actions}>
@@ -44,7 +45,7 @@ export function SelectionBar({ count, busy = false, onMoveToFolder, onDelete, on
           style={[styles.action, busy || count === 0 ? styles.disabled : null]}
         >
           <Ionicons name="folder-outline" size={20} color={colors.ink} />
-          <Text style={styles.actionText}>폴더 담기</Text>
+          <Text kind="tight" style={styles.actionText}>폴더 담기</Text>
         </PressableScale>
         <PressableScale
           accessibilityRole="button"
@@ -56,7 +57,7 @@ export function SelectionBar({ count, busy = false, onMoveToFolder, onDelete, on
           style={[styles.action, styles.deleteAction, busy || count === 0 ? styles.disabled : null]}
         >
           <Ionicons name="trash-outline" size={20} color={colors.danger} />
-          <Text style={[styles.actionText, styles.deleteText]}>지우기</Text>
+          <Text kind="tight" style={[styles.actionText, styles.deleteText]}>지우기</Text>
         </PressableScale>
       </View>
     </View>
@@ -69,7 +70,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     left: spacing.md,
     right: spacing.md,
     bottom: 76,
-    borderRadius: radius.card,
+    borderRadius: radius.card, borderCurve: 'continuous',
     backgroundColor: colors.surface,
     paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
@@ -90,7 +91,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.xs,
-    borderRadius: radius.control,
+    borderRadius: radius.control, borderCurve: 'continuous',
     backgroundColor: colors.surfaceMuted,
   },
   deleteAction: { backgroundColor: colors.dangerSoft },

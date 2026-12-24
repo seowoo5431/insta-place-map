@@ -8,6 +8,8 @@ import {
   deletedNotice,
   friendlyErrorFor,
   loadingLabel,
+  objectParticle,
+  withObjectParticle,
 } from './userCopy';
 
 test('friendlyErrorFor: 연결·시간초과·서버 오류는 사람 말로 바꾼다', () => {
@@ -38,7 +40,18 @@ test('loadingLabel: 이미 내용이 있으면 "새로 고치는 중"으로 낮�
 });
 
 test('deletedNotice: 이름이 있으면 따옴표로, 없으면 일반 문장', () => {
-  assert.equal(deletedNotice('어니언 성수'), "'어니언 성수'을(를) 지웠어요");
+  assert.equal(deletedNotice('어니언 성수'), "'어니언 성수'를 지웠어요");
   assert.equal(deletedNotice('  '), '장소를 지웠어요');
   assert.match(deleteRestoredNotice('어니언 성수'), /되살렸어요/);
+});
+
+test('objectParticle: 받침에 맞게 을/를을 고른다(을(를) 자리표시자를 쓰지 않는다)', () => {
+  assert.equal(withObjectParticle('땅콩집'), '땅콩집을');
+  assert.equal(withObjectParticle('카페'), '카페를');
+  assert.equal(withObjectParticle('성수'), '성수를');
+  assert.equal(objectParticle('서울'), '을');
+  assert.equal(objectParticle(''), '를');
+  assert.equal(objectParticle('Cafe 123'), '를');
+  assert.equal(deletedNotice('땅콩집'), "'땅콩집'을 지웠어요");
+  assert.equal(deleteRestoredNotice('카페'), "'카페'를 되살렸어요");
 });

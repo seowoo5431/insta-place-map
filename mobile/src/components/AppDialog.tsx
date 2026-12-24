@@ -224,7 +224,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   card: {
     width: '100%',
     maxWidth: 360,
-    borderRadius: radius.sheet,
+    borderRadius: radius.sheet, borderCurve: 'continuous',
     backgroundColor: colors.surface,
     padding: spacing.xl,
     gap: spacing.sm,
@@ -234,7 +234,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   message: { ...typography.body, color: colors.inkSoft, lineHeight: 21 },
   actions: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.md },
   buttonSlot: { flex: 1 },
-  button: { flex: 1, minHeight: 48, borderRadius: radius.control, alignItems: 'center', justifyContent: 'center' },
+  button: { flex: 1, minHeight: 48, borderRadius: radius.control, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center' },
   cancel: { backgroundColor: colors.surfaceMuted },
   cancelText: { ...typography.heading, color: colors.inkSoft },
   confirm: { backgroundColor: colors.primary },
@@ -242,7 +242,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   destructive: { backgroundColor: colors.dangerSoft },
   destructiveText: { color: colors.danger },
   choiceList: { gap: spacing.xs, marginTop: spacing.sm },
-  choice: { minHeight: 48, borderRadius: radius.control, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceMuted },
+  choice: { minHeight: 48, borderRadius: radius.control, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceMuted },
   choiceDestructive: { backgroundColor: colors.dangerSoft },
   choiceText: { ...typography.heading, color: colors.ink },
 });

@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import { isAdsAvailable } from '../services/adsNative';
@@ -9,6 +9,7 @@ import { PressableScale } from './PressableScale';
 import { radius, spacing, typography } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
+import { AppText as Text } from './AppText';
 
 export interface AdBannerSlotProps {
   /** AdMob 사용 설정(`PINMAP_ADMOB_ENABLED`). false면 광고 대신 '광고 없는 클린 모드' 안내. */
@@ -44,10 +45,10 @@ export function AdBannerSlot({ enabled, ready = false, adFree, onUpgrade }: AdBa
     return (
       <View style={styles.adSlot} accessibilityLabel="광고">
         <View style={styles.adMetaRow}>
-          <Text style={styles.adBadge}>광고</Text>
+          <Text kind="tight" style={styles.adBadge}>광고</Text>
           {onUpgrade ? (
             <PressableScale accessibilityRole="button" onPress={onUpgrade} style={styles.adUpgrade}>
-              <Text style={styles.adUpgradeText}>광고 제거</Text>
+              <Text kind="tight" style={styles.adUpgradeText}>광고 제거</Text>
             </PressableScale>
           ) : null}
         </View>
@@ -61,12 +62,12 @@ export function AdBannerSlot({ enabled, ready = false, adFree, onUpgrade }: AdBa
     <View style={styles.cleanBar}>
       <Ionicons name="shield-checkmark-outline" size={16} color={colors.mint} />
       <View style={styles.cleanTextWrap}>
-        <Text style={styles.cleanTitle}>광고 없는 클린 모드</Text>
+        <Text kind="tight" style={styles.cleanTitle}>광고 없는 클린 모드</Text>
         <Text style={styles.cleanBody}>지금은 광고를 보여 주지 않아요</Text>
       </View>
       {onUpgrade ? (
         <PressableScale accessibilityRole="button" onPress={onUpgrade} style={styles.cleanButton}>
-          <Text style={styles.cleanButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+          <Text kind="tight" style={styles.cleanButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
             평생 광고 제거 {AD_FREE_PRICE_LABEL}
           </Text>
         </PressableScale>
@@ -104,7 +105,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.surfaceMuted,
     paddingHorizontal: 8,
     paddingVertical: 2,
-    borderRadius: radius.chip,
+    borderRadius: radius.chip, borderCurve: 'continuous',
     overflow: 'hidden',
   },
   adText: { ...typography.small, color: colors.inkFaint },
@@ -118,7 +119,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     marginBottom: spacing.sm,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
-    borderRadius: radius.control,
+    borderRadius: radius.control, borderCurve: 'continuous',
     backgroundColor: colors.mintSoft,
   },
   cleanTextWrap: { flex: 1, gap: 1 },
@@ -130,7 +131,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     maxWidth: '52%',
     paddingHorizontal: spacing.sm,
     paddingVertical: 8,
-    borderRadius: radius.chip,
+    borderRadius: radius.chip, borderCurve: 'continuous',
     backgroundColor: colors.surface,
   },
   cleanButtonText: { ...typography.caption, color: colors.mint },

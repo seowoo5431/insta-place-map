@@ -1,5 +1,5 @@
 import {  useCallback, useRef, useState, useMemo } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import { toUserMessage, type ApiClient } from '../api/client';
@@ -17,6 +17,7 @@ import {
   searchItemSubtitle, searchItemToPayload, searchSummary, searchResultNumber,
 } from '../utils/placeSearch';
 import { categoryIcon } from './PlaceCard';
+import { AppText as Text } from './AppText';
 
 export interface PlaceSearchPanelProps {
   api: Pick<ApiClient, 'searchPlaces' | 'createPlace'>;
@@ -136,8 +137,8 @@ export function PlaceSearchPanel({ api, onCommitted, onClose, disabled = false, 
             <Ionicons name={duplicate ? 'bookmark' : 'checkmark'} size={20} color={colors.onPrimary} />
           </View>
           <View style={styles.savedText}>
-            <Text style={styles.savedName}>{duplicate ? '이미 내 지도에 있는 곳이에요' : '장소를 저장했어요'}</Text>
-            <Text style={styles.savedMeta} numberOfLines={2}>
+            <Text kind="tight" style={styles.savedName}>{duplicate ? '이미 내 지도에 있는 곳이에요' : '장소를 저장했어요'}</Text>
+            <Text kind="tight" style={styles.savedMeta} numberOfLines={2}>
               {duplicate ? saved.address || saved.region || saved.name : saved.name}
             </Text>
           </View>
@@ -199,7 +200,7 @@ export function PlaceSearchPanel({ api, onCommitted, onClose, disabled = false, 
           style={[styles.searchButton, phase === 'searching' ? styles.searchButtonBusy : null]}
         >
           {phase === 'searching' ? <ActivityIndicator size="small" color={colors.onPrimary} /> : null}
-          <Text style={styles.searchButtonText}>{phase === 'searching' ? '찾는 중' : '찾기'}</Text>
+          <Text kind="tight" style={styles.searchButtonText}>{phase === 'searching' ? '찾는 중' : '찾기'}</Text>
         </PressableScale>
       </View>
 
@@ -241,7 +242,7 @@ export function PlaceSearchPanel({ api, onCommitted, onClose, disabled = false, 
                 onPress={() => void save(item, key)}
                 style={[styles.row, busy ? styles.rowBusy : null]}
               >
-                <Text style={styles.rowNumber}>{searchResultNumber(index)}</Text>
+                <Text kind="tight" style={styles.rowNumber}>{searchResultNumber(index)}</Text>
                 <View style={styles.rowMark}>
                   <Ionicons name={categoryIcon(category)} size={16} color={colors.inkSoft} />
                 </View>
@@ -249,14 +250,14 @@ export function PlaceSearchPanel({ api, onCommitted, onClose, disabled = false, 
                   <Text style={styles.rowName} numberOfLines={1}>
                     {item.name}
                   </Text>
-                  <Text style={styles.rowMeta} numberOfLines={1}>
+                  <Text kind="tight" style={styles.rowMeta} numberOfLines={1}>
                     {[category, region].filter(Boolean).join(' · ')}
                   </Text>
                   {address && address !== region ? (
-                    <Text style={styles.rowAddress} numberOfLines={1}>{address}</Text>
+                    <Text kind="tight" style={styles.rowAddress} numberOfLines={1}>{address}</Text>
                   ) : null}
                 </View>
-                {distance ? <Text style={styles.rowDistance}>{distance}</Text> : null}
+                {distance ? <Text kind="tight" style={styles.rowDistance}>{distance}</Text> : null}
                 {busy ? (
                   <ActivityIndicator size="small" color={colors.accent} />
                 ) : (
@@ -274,7 +275,7 @@ export function PlaceSearchPanel({ api, onCommitted, onClose, disabled = false, 
 
       {message && items.length > 0 ? (
         <FadeView style={styles.notice}>
-          <Text style={styles.noticeText}>{message}</Text>
+          <Text kind="tight" style={styles.noticeText}>{message}</Text>
         </FadeView>
       ) : null}
     </View>
@@ -291,7 +292,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     gap: 8,
     minHeight: 48,
     paddingHorizontal: spacing.md,
-    borderRadius: radius.control,
+    borderRadius: radius.control, borderCurve: 'continuous',
     backgroundColor: colors.surfaceMuted,
   },
   inputWrapBusy: { opacity: 0.8 },
@@ -300,7 +301,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   searchButton: {
     minWidth: 68,
     height: 48,
-    borderRadius: radius.control,
+    borderRadius: radius.control, borderCurve: 'continuous',
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.primary,
@@ -317,14 +318,14 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     minHeight: touchSize + 12,
     paddingVertical: 8,
     paddingHorizontal: spacing.md,
-    borderRadius: radius.control,
+    borderRadius: radius.control, borderCurve: 'continuous',
     backgroundColor: colors.surfaceMuted,
   },
   rowBusy: { opacity: 0.6 },
   rowMark: {
     width: 36,
     height: 36,
-    borderRadius: 12,
+    borderRadius: 12, borderCurve: 'continuous',
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.surface,
@@ -344,19 +345,19 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     paddingVertical: spacing.lg,
   },
   stateText: { ...typography.small, color: colors.inkSoft, textAlign: 'center' },
-  notice: { padding: spacing.sm, borderRadius: radius.chip, backgroundColor: colors.surfaceMuted },
+  notice: { padding: spacing.sm, borderRadius: radius.chip, borderCurve: 'continuous', backgroundColor: colors.surfaceMuted },
   noticeText: { ...typography.caption, color: colors.accent, fontFamily: fontFamily.medium },
   savedCard: {
     gap: spacing.md,
     padding: spacing.lg,
-    borderRadius: radius.card,
+    borderRadius: radius.card, borderCurve: 'continuous',
     backgroundColor: colors.surfaceMuted,
     ...shadow.sm,
   },
   savedMark: {
     width: 32,
     height: 32,
-    borderRadius: radius.control,
+    borderRadius: radius.control, borderCurve: 'continuous',
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.primary,

@@ -1,5 +1,5 @@
 import {  useEffect, useState, useMemo } from 'react';
-import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import type { ApiClient } from '../api/client';
@@ -11,6 +11,7 @@ import { describeOpeningHours, weekdayRows } from '../utils/openingHours';
 import { cachedOpeningHours, fetchOpeningHours } from '../services/venueInfo';
 import { hydrateVenueInfo, subscribeVenueInfo } from '../services/venueInfoCache';
 import { PressableScale } from './PressableScale';
+import { AppText as Text } from './AppText';
 
 // 영업시간은 이제 상세 묶음(`/venue-bundle`) 한 요청으로 함께 온다. 예전 서버면 개별 요청으로 되돌아간다.
 type HoursApi = Pick<ApiClient, 'baseUrl' | 'getOpeningHours' | 'getVenueBundle'>;
@@ -92,7 +93,7 @@ export function OpeningHoursBadge({ api, placeId, detailed = false, style }: Pro
   const line = (
     <View style={[styles.badge, style]}>
       <View style={[styles.dot, { backgroundColor: toneColor }]} />
-      <Text style={[styles.label, { color: tone === 'open' ? colors.ink : colors.inkSoft }]} numberOfLines={2}>
+      <Text kind="tight" style={[styles.label, { color: tone === 'open' ? colors.ink : colors.inkSoft }]} numberOfLines={2}>
         {state.label}
       </Text>
       {rows.length ? (
@@ -123,8 +124,8 @@ export function OpeningHoursBadge({ api, placeId, detailed = false, style }: Pro
         <View style={styles.rows} accessibilityLabel="요일별 영업시간">
           {rows.map((row) => (
             <View key={`${row.day}-${row.text}`} style={styles.row}>
-              <Text style={styles.day}>{row.day}</Text>
-              <Text style={styles.text} numberOfLines={2}>
+              <Text kind="tight" style={styles.day}>{row.day}</Text>
+              <Text kind="tight" style={styles.text} numberOfLines={2}>
                 {row.text}
               </Text>
             </View>
@@ -144,10 +145,10 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     minHeight: 24,
     paddingHorizontal: spacing.sm,
     paddingVertical: 4,
-    borderRadius: radius.chip,
+    borderRadius: radius.chip, borderCurve: 'continuous',
     backgroundColor: colors.surfaceMuted,
   },
-  dot: { width: 8, height: 8, borderRadius: 4 },
+  dot: { width: 8, height: 8, borderRadius: 4, borderCurve: 'continuous' },
   label: { ...typography.caption, fontFamily: fontFamily.medium, flexShrink: 1 },
   rows: { gap: 2, paddingVertical: spacing.xs, paddingHorizontal: spacing.sm },
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },

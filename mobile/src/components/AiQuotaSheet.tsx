@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { ActivityIndicator, Animated, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Animated, Modal, Pressable, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import type { AiQuota } from '../api/types';
@@ -11,6 +11,7 @@ import type { ThemeColors } from '../theme/dark';
 import { PressableScale } from './PressableScale';
 import { useSheetAnimation } from '../hooks/useSheetAnimation';
 import { AppDialogLayer } from './AppDialog';
+import { AppText as Text } from './AppText';
 
 export interface AiQuotaSheetProps {
   visible: boolean;
@@ -72,9 +73,9 @@ export function AiQuotaSheet({
         <View style={styles.badge}>
           <Ionicons name="time-outline" size={24} color={colors.accent} />
         </View>
-        <Text style={styles.title}>{quotaLimitTitle(quota)}</Text>
+        <Text kind="display" style={styles.title}>{quotaLimitTitle(quota)}</Text>
         <Text style={styles.body}>{quotaSummary(quota)}</Text>
-        {reset ? <Text style={styles.reset}>초기화 {reset}</Text> : null}
+        {reset ? <Text kind="tight" style={styles.reset}>초기화 {reset}</Text> : null}
 
         <View style={styles.benefits}>
           <View style={styles.benefitRow}>
@@ -104,26 +105,26 @@ export function AiQuotaSheet({
             {rewarding ? (
               <ActivityIndicator size="small" color={colors.onPrimary} />
             ) : (
-              <Text style={styles.rewardText}>{rewardButtonLabel(quota)}</Text>
+              <Text kind="tight" style={styles.rewardText}>{rewardButtonLabel(quota)}</Text>
             )}
           </PressableScale>
         ) : null}
 
         {adFreeAvailable ? (
           <PressableScale accessibilityRole="button" onPress={onBuyAdFree} style={styles.buyButton}>
-            <Text style={styles.buyText}>평생 광고 제거 {priceLabel}</Text>
+            <Text kind="tight" style={styles.buyText}>평생 광고 제거 {priceLabel}</Text>
           </PressableScale>
         ) : null}
 
         {message ? <Text style={styles.notice}>{message}</Text> : null}
         {!rewardedAvailable ? (
-          <Text style={styles.footnote}>
+          <Text kind="tight" style={styles.footnote}>
             {adFreeAvailable ? REWARDED_UNAVAILABLE_MESSAGE : REWARDED_UNAVAILABLE_MESSAGE_NO_SALE}
           </Text>
         ) : null}
 
         <PressableScale accessibilityRole="button" onPress={close} style={styles.cancel} disabled={rewarding}>
-          <Text style={styles.cancelText}>나중에 할게요</Text>
+          <Text kind="tight" style={styles.cancelText}>나중에 할게요</Text>
         </PressableScale>
       </Animated.View>
       {/* 모달 안 오버레이 호스트: 이 창이 떠 있는 동안 확인 카드·한 줄 안내를 여기서 그린다(2026-12-15). */}
@@ -140,18 +141,18 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     right: spacing.screen,
     bottom: spacing.xl,
     backgroundColor: colors.surface,
-    borderRadius: radius.sheet,
+    borderRadius: radius.sheet, borderCurve: 'continuous',
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.sm,
     paddingBottom: spacing.lg,
     gap: spacing.sm,
   },
-  handle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: colors.lineStrong, marginBottom: spacing.sm },
+  handle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, borderCurve: 'continuous', backgroundColor: colors.lineStrong, marginBottom: spacing.sm },
   badge: {
     alignSelf: 'center',
     width: 44,
     height: 44,
-    borderRadius: radius.control,
+    borderRadius: radius.control, borderCurve: 'continuous',
     backgroundColor: colors.accentSoft,
     alignItems: 'center',
     justifyContent: 'center',
@@ -165,7 +166,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   rewardButton: {
     marginTop: spacing.sm,
     minHeight: 48,
-    borderRadius: radius.control,
+    borderRadius: radius.control, borderCurve: 'continuous',
     backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
@@ -173,7 +174,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   rewardText: { ...typography.heading, color: colors.onPrimary, fontFamily: fontFamily.bold },
   buyButton: {
     minHeight: 48,
-    borderRadius: radius.control,
+    borderRadius: radius.control, borderCurve: 'continuous',
     backgroundColor: colors.mintSoft,
     alignItems: 'center',
     justifyContent: 'center',

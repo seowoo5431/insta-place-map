@@ -437,7 +437,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   close: {
     width: 40,
     height: 40,
-    borderRadius: radius.control,
+    borderRadius: radius.control, borderCurve: 'continuous',
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.surface,
@@ -451,7 +451,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     height: 48,
-    borderRadius: radius.control,
+    borderRadius: radius.control, borderCurve: 'continuous',
     backgroundColor: colors.surfaceMuted,
     paddingHorizontal: 16,
   },
@@ -459,7 +459,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   searchButton: {
     minWidth: 56,
     height: 48,
-    borderRadius: radius.control,
+    borderRadius: radius.control, borderCurve: 'continuous',
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 12,
@@ -490,7 +490,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   thumb: {
     width: 40,
     height: 40,
-    borderRadius: radius.chip,
+    borderRadius: radius.chip, borderCurve: 'continuous',
     overflow: 'hidden',
     backgroundColor: colors.card,
     alignItems: 'center',
@@ -503,7 +503,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   addIcon: {
     width: 32,
     height: 32,
-    borderRadius: radius.control,
+    borderRadius: radius.control, borderCurve: 'continuous',
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.ink,

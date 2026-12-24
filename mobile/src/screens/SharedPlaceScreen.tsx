@@ -109,6 +109,7 @@ export function SharedPlaceScreen({ api, slug, onClose, onImported }: Props) {
           accessibilityRole="button"
           accessibilityLabel="닫기"
           onPress={onClose}
+          hitSlop={6}
           style={styles.closeButton}
         >
           <Ionicons name="chevron-back" size={24} color={colors.ink} />
@@ -218,10 +219,10 @@ function makeStyles(colors: ThemeColors) {
     stateBody: { ...typography.body, color: colors.inkSoft, textAlign: 'center' },
     content: { paddingHorizontal: spacing.md, gap: spacing.md },
     photos: { gap: spacing.sm, paddingVertical: spacing.sm },
-    photo: { width: 220, height: 160, borderRadius: radius.card },
+    photo: { width: 220, height: 160, borderRadius: radius.card, borderCurve: 'continuous' },
     card: {
       backgroundColor: colors.card,
-      borderRadius: radius.card,
+      borderRadius: radius.card, borderCurve: 'continuous',
       padding: spacing.md,
       gap: spacing.xs,
       borderWidth: StyleSheet.hairlineWidth,
@@ -234,7 +235,7 @@ function makeStyles(colors: ThemeColors) {
     noteBox: {
       marginTop: spacing.sm,
       backgroundColor: colors.surface,
-      borderRadius: radius.control,
+      borderRadius: radius.control, borderCurve: 'continuous',
       padding: spacing.sm,
       gap: 2,
     },

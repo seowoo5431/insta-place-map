@@ -1,4 +1,4 @@
-import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import type { PlaceStatus } from '../api/types';
@@ -12,6 +12,7 @@ import {
   pinVisitedBadge,
   type PinShape,
 } from '../utils/pinGeometry';
+import { AppText as Text } from './AppText';
 
 /**
  * 지도 핀 — iOS 기본 풍선 핀(`MKPinAnnotationView`) 대신 쓰는 작은 커스텀 마커.
@@ -114,7 +115,7 @@ export function MapPin({
     <View style={[styles.wrap, style]} pointerEvents="none">
       {withLabel ? (
         <View style={[styles.capsule, active ? styles.capsuleActive : null]}>
-          <Text
+          <Text kind="tight"
             style={[styles.capsuleText, active ? styles.capsuleTextActive : null]}
             maxFontSizeMultiplier={1.2}
             numberOfLines={1}
@@ -131,7 +132,7 @@ export function MapPin({
             {
               width: head,
               height: head,
-              borderRadius: head / 2,
+              borderRadius: head / 2, borderCurve: 'continuous',
               borderWidth: pinRing(display, active),
             },
             // 사진은 흰 테두리 안에 꽉 채우고, 점/아이콘은 색을 채운다.
@@ -151,7 +152,7 @@ export function MapPin({
         </View>
         {badge > 0 && status === 'visited' ? (
           <View
-            style={[styles.visited, { width: badge, height: badge, borderRadius: badge / 2 }]}
+            style={[styles.visited, { width: badge, height: badge, borderRadius: badge / 2, borderCurve: 'continuous' }]}
             accessibilityLabel="다녀온 곳"
           >
             <Ionicons name="checkmark" size={Math.round(badge * 0.62)} color={colors.white} />
@@ -169,7 +170,7 @@ const styles = StyleSheet.create({
     maxWidth: MAP_PIN_MAX_WIDTH,
     paddingHorizontal: 8,
     paddingVertical: 2,
-    borderRadius: radius.chip,
+    borderRadius: radius.chip, borderCurve: 'continuous',
     backgroundColor: colors.white,
     marginBottom: PIN_LABEL_GAP,
     shadowColor: '#1F1B16',

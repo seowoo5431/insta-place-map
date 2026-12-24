@@ -1,11 +1,12 @@
 import { useMemo } from 'react';
 import { Ionicons } from '@expo/vector-icons';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { radius, spacing, typography, fontFamily } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { evidenceLabel, type EvidenceState } from '../utils/evidence';
+import { AppText as Text } from './AppText';
 
 function toneFor(state: EvidenceState, colors: ThemeColors): { bg: string; fg: string; icon: keyof typeof Ionicons.glyphMap } {
   if (state === 'verified') return { bg: colors.mintSoft, fg: colors.mint, icon: 'checkmark-circle' };
@@ -29,7 +30,7 @@ export function EvidenceBadge({
   return (
     <View style={[styles.badge, compact ? styles.compact : null, { backgroundColor: tone.bg }]}>
       <Ionicons name={tone.icon} size={compact ? 10 : 12} color={tone.fg} />
-      <Text style={[styles.text, { color: tone.fg }]}>{label ?? evidenceLabel(state)}</Text>
+      <Text kind="tight" style={[styles.text, { color: tone.fg }]}>{label ?? evidenceLabel(state)}</Text>
     </View>
   );
 }
@@ -41,7 +42,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     gap: spacing.xs,
     paddingHorizontal: 8,
     paddingVertical: 4,
-    borderRadius: radius.chip,
+    borderRadius: radius.chip, borderCurve: 'continuous',
     alignSelf: 'flex-start',
   },
   compact: { paddingHorizontal: 8, paddingVertical: 2 },

@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import { FadeView } from './FadeView';
@@ -8,6 +8,7 @@ import { radius, spacing, typography, fontFamily } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { ERROR_COPY } from '../utils/userCopy';
+import { AppText as Text } from './AppText';
 
 /**
  * 화면 안 실패 안내 한 가지 모양(#39).
@@ -44,7 +45,7 @@ export function ErrorNotice({
           {message}
         </Text>
       </View>
-      {offlineHint ? <Text style={styles.hint}>{ERROR_COPY.offlineHint}</Text> : null}
+      {offlineHint ? <Text kind="tight" style={styles.hint}>{ERROR_COPY.offlineHint}</Text> : null}
       {onRetry ? (
         <PressableScale
           accessibilityRole="button"
@@ -54,7 +55,7 @@ export function ErrorNotice({
           style={styles.retry}
         >
           <Ionicons name="refresh" size={16} color={colors.accent} />
-          <Text style={styles.retryText}>{retryLabel}</Text>
+          <Text kind="tight" style={styles.retryText}>{retryLabel}</Text>
         </PressableScale>
       ) : null}
     </FadeView>
@@ -66,7 +67,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     gap: spacing.xs,
     paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
-    borderRadius: radius.control,
+    borderRadius: radius.control, borderCurve: 'continuous',
     backgroundColor: colors.dangerSoft,
     marginBottom: spacing.sm,
   },
@@ -80,6 +81,6 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   message: { ...typography.small, color: colors.ink, flex: 1 },
   hint: { ...typography.caption, color: colors.inkSoft },
-  retry: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', paddingVertical: 2 },
+  retry: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', minHeight: 44, paddingVertical: 2, justifyContent: 'center' },
   retryText: { ...typography.small, color: colors.accentDark, fontFamily: fontFamily.bold },
 });

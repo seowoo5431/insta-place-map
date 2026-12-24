@@ -5,7 +5,6 @@ import {
   Image,
   ScrollView,
   StyleSheet,
-  Text,
   View,
   useWindowDimensions,
   type NativeScrollEvent,
@@ -26,6 +25,7 @@ import { FadeView } from './FadeView';
 import { PressableScale } from './PressableScale';
 
 import { STANDARD_EASING } from '../theme/easing';
+import { AppText as Text } from './AppText';
 
 interface OnboardingGuideProps {
   visible: boolean;
@@ -449,8 +449,8 @@ export function OnboardingGuide({ visible, onClose, onTryLink, onExit }: Onboard
       <View style={styles.top}>
         {/* 2026-12-20 서우 님: "너무.글자가많은데?" — 긴 머리말을 빼고 작은 라벨과 단계 번호만 둔다. */}
         <View style={styles.topLabel}>
-          <Text style={styles.kicker}>사용 방법</Text>
-          <Text style={styles.stepCount}>{index + 1} / {GUIDE_STEPS.length}</Text>
+          <Text kind="tight" style={styles.kicker}>사용 방법</Text>
+          <Text kind="tight" style={styles.stepCount}>{index + 1} / {GUIDE_STEPS.length}</Text>
         </View>
         <PressableScale accessibilityRole="button" accessibilityLabel="사용 방법 닫기" onPress={() => closeWith('close')} style={styles.close}>
           <Ionicons name="close" size={24} color={colors.ink} />
@@ -483,7 +483,7 @@ export function OnboardingGuide({ visible, onClose, onTryLink, onExit }: Onboard
                     {/* 2026-12-17 AI 테스터(현식·지은): 제목이 `찾/아요`, 본문이 `져요.` 처럼 어절 중간에서
                         끊겼다. iOS 한국어 줄바꿈은 hangul-word(어절 단위)로 두어 낱말을 쪼개지 않는다.
                         2026-12-20: 제목·설명 모두 한 줄로 줄여 목업이 화면의 주인공이 된다. */}
-                    <Text accessibilityRole="header" lineBreakStrategyIOS="hangul-word" style={styles.title}>{step.title}</Text>
+                    <Text kind="display" accessibilityRole="header" lineBreakStrategyIOS="hangul-word" style={styles.title}>{step.title}</Text>
                     <Text lineBreakStrategyIOS="hangul-word" style={styles.body}>{step.body}</Text>
                   </FadeView>
                   <FadeView
@@ -514,14 +514,14 @@ export function OnboardingGuide({ visible, onClose, onTryLink, onExit }: Onboard
           <>
             <Button label="복사한 링크로 담아보기" icon="add" fullWidth onPress={closeAndTryLink} />
             <PressableScale accessibilityRole="button" accessibilityLabel="나중에 하기" onPress={() => closeWith('later')} style={styles.later}>
-              <Text style={styles.laterText}>나중에 할게요</Text>
+              <Text kind="tight" style={styles.laterText}>나중에 할게요</Text>
             </PressableScale>
           </>
         ) : (
           <>
             <Button label="다음" fullWidth onPress={() => goTo(index + 1)} />
             <PressableScale accessibilityRole="button" accessibilityLabel="나중에 하기" onPress={() => closeWith('later')} style={styles.later}>
-              <Text style={styles.laterText}>나중에 할게요</Text>
+              <Text kind="tight" style={styles.laterText}>나중에 할게요</Text>
             </PressableScale>
           </>
         )}
@@ -569,7 +569,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   phoneFrame: {
     flex: 1,
     padding: 5,
-    borderRadius: 32,
+    borderRadius: 32, borderCurve: 'continuous',
     backgroundColor: '#1B1E24',
     borderWidth: 1,
     borderColor: colors.lineStrong,
@@ -579,7 +579,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     shadowRadius: 20,
     elevation: 8,
   },
-  phoneScreen: { flex: 1, borderRadius: 26, overflow: 'hidden', backgroundColor: colors.surface },
+  phoneScreen: { flex: 1, borderRadius: 26, borderCurve: 'continuous', overflow: 'hidden', backgroundColor: colors.surface },
   statusBar: {
     height: 22, marginTop: 3, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
     paddingHorizontal: 12,
@@ -587,14 +587,14 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   statusTime: { width: 30, fontSize: 8.5, fontFamily: fontFamily.bold, color: colors.ink, letterSpacing: 0.1 },
   statusIsland: {
     position: 'absolute', left: '50%', top: 1, marginLeft: -19,
-    width: 38, height: 11, borderRadius: 6, backgroundColor: '#0B0D10',
+    width: 38, height: 11, borderRadius: 6, borderCurve: 'continuous', backgroundColor: '#0B0D10',
   },
   statusIcons: { flexDirection: 'row', alignItems: 'center', gap: 2 },
 
   // ── 1단계: 인스타 게시물 + 공유 시트 ────────────────────────────────
   igHead: { minHeight: 24, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 9, paddingBottom: 4 },
   igAvatar: {
-    width: 16, height: 16, borderRadius: 8, backgroundColor: colors.surfaceMuted,
+    width: 16, height: 16, borderRadius: 8, borderCurve: 'continuous', backgroundColor: colors.surfaceMuted,
     alignItems: 'center', justifyContent: 'center',
   },
   igWho: { flex: 1, minWidth: 0 },
@@ -611,32 +611,32 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     paddingBottom: 6,
     ...shadow.sm,
   },
-  sheetGrip: { alignSelf: 'center', width: 26, height: 3, borderRadius: 2, backgroundColor: colors.lineStrong, marginBottom: 5 },
+  sheetGrip: { alignSelf: 'center', width: 26, height: 3, borderRadius: 2, borderCurve: 'continuous', backgroundColor: colors.lineStrong, marginBottom: 5 },
   sheetHead: { height: 18, flexDirection: 'row', alignItems: 'center', gap: 5, marginBottom: 5 },
   sheetAppIcon: {
-    width: 16, height: 16, borderRadius: 5, backgroundColor: colors.accentSoft,
+    width: 16, height: 16, borderRadius: 5, borderCurve: 'continuous', backgroundColor: colors.accentSoft,
     alignItems: 'center', justifyContent: 'center',
   },
   sheetHeadTitle: { fontSize: 8.5, fontFamily: fontFamily.bold, color: colors.ink },
   sheetClose: {
-    width: 16, height: 16, borderRadius: 8, backgroundColor: colors.card,
+    width: 16, height: 16, borderRadius: 8, borderCurve: 'continuous', backgroundColor: colors.card,
     alignItems: 'center', justifyContent: 'center',
   },
   shareIcons: { flexDirection: 'row', justifyContent: 'space-around', alignItems: 'flex-start', marginBottom: 5 },
   shareIconItem: { width: 38, alignItems: 'center', gap: 2 },
   shareIconBox: {
-    width: 27, height: 27, borderRadius: 8, backgroundColor: colors.card,
+    width: 27, height: 27, borderRadius: 8, borderCurve: 'continuous', backgroundColor: colors.card,
     alignItems: 'center', justifyContent: 'center',
   },
   shareIconBoxOn: { backgroundColor: colors.accentSoft, borderWidth: 1.5, borderColor: colors.accent },
   shareIconLabel: { fontSize: 6.5, fontFamily: fontFamily.medium, color: colors.inkFaint },
   shareIconLabelOn: { color: colors.accentDark, fontFamily: fontFamily.bold },
   shareDone: {
-    minHeight: 26, borderRadius: 9, backgroundColor: colors.accentSoft, flexDirection: 'row', alignItems: 'center',
+    minHeight: 26, borderRadius: 9, borderCurve: 'continuous', backgroundColor: colors.accentSoft, flexDirection: 'row', alignItems: 'center',
     justifyContent: 'center', gap: 4, paddingHorizontal: 8, marginTop: 2,
   },
   shareDoneText: { fontSize: 9, fontFamily: fontFamily.bold, color: colors.accentDark },
-  homeBar: { alignSelf: 'center', width: 34, height: 3, borderRadius: 2, backgroundColor: colors.lineStrong, marginTop: 4 },
+  homeBar: { alignSelf: 'center', width: 34, height: 3, borderRadius: 2, borderCurve: 'continuous', backgroundColor: colors.lineStrong, marginTop: 4 },
   flexFill: { flex: 1 },
 
   // ── 2단계: 장소 저장하기 카드 ────────────────────────────────────────
@@ -648,13 +648,13 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   saveHeadSpacer: { width: 12 },
   saveBody: { flex: 1, paddingHorizontal: 11, paddingTop: 7, paddingBottom: 4, gap: 6 },
   findLink: {
-    height: 21, borderRadius: 7, backgroundColor: colors.card, flexDirection: 'row', alignItems: 'center',
+    height: 21, borderRadius: 7, borderCurve: 'continuous', backgroundColor: colors.card, flexDirection: 'row', alignItems: 'center',
     gap: 4, paddingHorizontal: 7,
   },
   findLinkText: { flex: 1, fontSize: 7.5, color: colors.inkSoft },
-  findCard: { borderRadius: 11, backgroundColor: colors.card, padding: 7, gap: 5 },
+  findCard: { borderRadius: 11, borderCurve: 'continuous', backgroundColor: colors.card, padding: 7, gap: 5 },
   saveCardTop: { flexDirection: 'row', alignItems: 'center', gap: 7 },
-  saveThumb: { width: 44, height: 44, borderRadius: 8, backgroundColor: colors.surfaceMuted },
+  saveThumb: { width: 44, height: 44, borderRadius: 8, borderCurve: 'continuous', backgroundColor: colors.surfaceMuted },
   saveCardInfo: { flex: 1, minWidth: 0, gap: 3 },
   saveName: { fontSize: 10.5, fontFamily: fontFamily.bold, color: colors.ink },
   saveSourceRow: { flexDirection: 'row', alignItems: 'center', gap: 3 },
@@ -662,13 +662,13 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   saveAddressRow: { flexDirection: 'row', alignItems: 'center', gap: 3 },
   saveExampleAddress: { flex: 1, fontSize: 7.5, color: colors.inkSoft },
   saveBadge: {
-    alignSelf: 'flex-start', minHeight: 21, borderRadius: radius.chip, backgroundColor: colors.accentSoft,
+    alignSelf: 'flex-start', minHeight: 21, borderRadius: radius.chip, borderCurve: 'continuous', backgroundColor: colors.accentSoft,
     flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 7,
   },
   saveBadgeText: { fontSize: 7.5, fontFamily: fontFamily.bold, color: colors.accentDark },
   saveSpacer: { flex: 1 },
   saveCta: {
-    height: 24, borderRadius: radius.chip, backgroundColor: colors.primary, flexDirection: 'row', alignItems: 'center',
+    height: 24, borderRadius: radius.chip, borderCurve: 'continuous', backgroundColor: colors.primary, flexDirection: 'row', alignItems: 'center',
     justifyContent: 'center', gap: 4,
   },
   saveCtaText: { fontSize: 8.5, fontFamily: fontFamily.bold, color: colors.onPrimary },
@@ -681,12 +681,12 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   mapPin2: { left: '45%', top: 42 },
   mapPin3: { left: '72%', top: 20 },
   mapPinHead: {
-    width: 17, height: 17, borderRadius: 9, backgroundColor: colors.accent, borderWidth: 1.5,
+    width: 17, height: 17, borderRadius: 9, borderCurve: 'continuous', backgroundColor: colors.accent, borderWidth: 1.5,
     borderColor: colors.surface, alignItems: 'center', justifyContent: 'center', zIndex: 2,
   },
   mapPinNo: { fontSize: 7.5, fontFamily: fontFamily.bold, color: colors.onPeanut, lineHeight: 9 },
   mapPinTail: {
-    position: 'absolute', bottom: 2, width: 6, height: 6, borderRadius: 1.5,
+    position: 'absolute', bottom: 2, width: 6, height: 6, borderRadius: 1.5, borderCurve: 'continuous',
     backgroundColor: colors.accent, transform: [{ rotate: '45deg' }],
   },
   mapSheet: {
@@ -700,7 +700,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   folderHead: { height: 20, flexDirection: 'row', alignItems: 'center', gap: 5, marginBottom: 5 },
   folderIcon: {
-    width: 18, height: 18, borderRadius: 6, backgroundColor: colors.accentSoft,
+    width: 18, height: 18, borderRadius: 6, borderCurve: 'continuous', backgroundColor: colors.accentSoft,
     alignItems: 'center', justifyContent: 'center',
   },
   folderName: { fontSize: 9, fontFamily: fontFamily.bold, color: colors.ink },
@@ -708,20 +708,20 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   placeList: { gap: 3, marginBottom: 5 },
   placeRow: { height: 17, flexDirection: 'row', alignItems: 'center', gap: 5 },
   placeNo: {
-    width: 14, height: 14, borderRadius: 7, backgroundColor: colors.accentSoft,
+    width: 14, height: 14, borderRadius: 7, borderCurve: 'continuous', backgroundColor: colors.accentSoft,
     alignItems: 'center', justifyContent: 'center',
   },
   placeNoText: { fontSize: 7, fontFamily: fontFamily.bold, color: colors.accentDark },
   placeName: { fontSize: 8.5, fontFamily: fontFamily.medium, color: colors.ink },
   mapChips: { flexDirection: 'row', gap: 5 },
   mapChip: {
-    minHeight: 21, borderRadius: radius.chip, backgroundColor: colors.card, flexDirection: 'row', alignItems: 'center',
+    minHeight: 21, borderRadius: radius.chip, borderCurve: 'continuous', backgroundColor: colors.card, flexDirection: 'row', alignItems: 'center',
     gap: 3, paddingHorizontal: 8,
   },
   mapChipText: { fontSize: 7.5, fontFamily: fontFamily.medium, color: colors.inkSoft },
 
   dots: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: spacing.md },
-  dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.lineStrong },
+  dot: { width: 7, height: 7, borderRadius: 4, borderCurve: 'continuous', backgroundColor: colors.lineStrong },
   /** 지금 장 표시는 앰버 알약(길게) — 어느 장에 있는지 한눈에. */
   dotOn: { width: 18, backgroundColor: colors.accent },
   footer: {

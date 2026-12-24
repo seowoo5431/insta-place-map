@@ -27,7 +27,7 @@ export function GlassSurface({ children, style, cornerRadius = 14 }: GlassSurfac
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   return (
-    <View style={[styles.surface, { borderRadius: cornerRadius }, style]}>
+    <View style={[styles.surface, { borderRadius: cornerRadius, borderCurve: 'continuous' }, style]}>
       {children}
     </View>
   );

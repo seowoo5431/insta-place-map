@@ -1,5 +1,5 @@
 import {  useEffect, useState, useMemo } from 'react';
-import { ActivityIndicator, Animated, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Animated, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -13,6 +13,7 @@ import type { ThemeColors } from '../theme/dark';
 import { folderColorValue } from '../theme/folderColors';
 import { PressableScale } from './PressableScale';
 import { AppDialogLayer } from './AppDialog';
+import { AppText as Text } from './AppText';
 
 export interface BulkFolderSheetProps {
   visible: boolean;
@@ -72,7 +73,7 @@ export function BulkFolderSheet({ visible, api, placeIds, onClose, onDone }: Bul
       </Animated.View>
       <Animated.View style={[styles.sheet, shadow.md, { paddingBottom: bottom + spacing.lg }, sheetStyle]}>
         <View style={styles.handle} {...panHandlers} />
-        <Text accessibilityRole="header" style={styles.title}>{placeIds.length}곳을 어느 폴더에 담을까요?</Text>
+        <Text kind="display" accessibilityRole="header" style={styles.title}>{placeIds.length}곳을 어느 폴더에 담을까요?</Text>
         {folders === null ? (
           <View style={styles.loading}><ActivityIndicator color={colors.accent} /></View>
         ) : folders.length === 0 ? (
@@ -91,7 +92,7 @@ export function BulkFolderSheet({ visible, api, placeIds, onClose, onDone }: Bul
               >
                 <Ionicons name="folder-outline" size={20} color={folderColorValue(folder.color) ?? colors.accent} />
                 <Text style={styles.rowTitle} numberOfLines={1}>{folder.title}</Text>
-                <Text style={styles.rowMeta}>{folder.place_count}곳</Text>
+                <Text kind="tight" style={styles.rowMeta}>{folder.place_count}곳</Text>
                 {busy === folder.id ? <ActivityIndicator size="small" color={colors.accent} /> : null}
               </PressableScale>
             ))}
@@ -99,7 +100,7 @@ export function BulkFolderSheet({ visible, api, placeIds, onClose, onDone }: Bul
         )}
         {error ? <Text style={styles.error} accessibilityLiveRegion="polite">{error}</Text> : null}
         <PressableScale accessibilityRole="button" accessibilityLabel="닫기" onPress={onClose} style={styles.close}>
-          <Text style={styles.closeText}>닫기</Text>
+          <Text kind="tight" style={styles.closeText}>닫기</Text>
         </PressableScale>
       </Animated.View>
       {/* 모달 안 오버레이 호스트: 이 창이 떠 있는 동안 확인 카드·한 줄 안내를 여기서 그린다(2026-12-15). */}
@@ -115,7 +116,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.surface, borderTopLeftRadius: radius.sheet, borderTopRightRadius: radius.sheet,
     paddingHorizontal: spacing.lg, paddingTop: spacing.sm, gap: spacing.xs, maxHeight: '70%',
   },
-  handle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: colors.lineStrong, marginBottom: spacing.sm },
+  handle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, borderCurve: 'continuous', backgroundColor: colors.lineStrong, marginBottom: spacing.sm },
   title: { ...typography.heading, color: colors.ink },
   subtitle: { ...typography.small, color: colors.inkSoft },
   loading: { paddingVertical: spacing.xl, alignItems: 'center' },
@@ -124,7 +125,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   listContent: { gap: spacing.xs, paddingBottom: spacing.sm },
   row: {
     flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 52,
-    paddingHorizontal: spacing.md, borderRadius: radius.control, backgroundColor: colors.surfaceMuted,
+    paddingHorizontal: spacing.md, borderRadius: radius.control, borderCurve: 'continuous', backgroundColor: colors.surfaceMuted,
   },
   rowTitle: { ...typography.body, color: colors.ink, flex: 1 },
   rowMeta: { ...typography.caption, color: colors.inkSoft },

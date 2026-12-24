@@ -92,7 +92,7 @@ test('2026-12-22 언슬롭 1차: 그림자는 sm·md 두 단계뿐이고 검색�
   assert.match(tokens, /md: \{[\s\S]{0,200}shadowRadius: 24/);
   assert.equal(/floatSoft|\bbar:\s*\{|\bcta:\s*\{/.test(tokens), false, '5단계 그림자 토큰이 남아 있다');
   const home = read('screens/HomeScreen.tsx');
-  assert.match(home, /searchGlass: \{ borderRadius: radius\.control, \.\.\.shadow\.md \}/);
+  assert.match(home, /searchGlass: \{ borderRadius: radius\.control, borderCurve: 'continuous', \.\.\.shadow\.md \}/);
   // 2026-12-19: 지도 위 '이 지역 다시 찾기' 알약(areaPill)은 제거됐다.
   assert.doesNotMatch(home, /areaPill/);
 });

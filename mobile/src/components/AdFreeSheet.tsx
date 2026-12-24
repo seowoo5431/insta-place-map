@@ -1,5 +1,5 @@
 import {  useState, useMemo } from 'react';
-import { ActivityIndicator, Animated, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Animated, Modal, Pressable, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import { AD_FREE_PRICE_LABEL } from '../services/monetization';
@@ -11,6 +11,7 @@ import { LegalLinks } from './LegalLinks';
 import { PressableScale } from './PressableScale';
 import { useSheetAnimation } from '../hooks/useSheetAnimation';
 import { AppDialogLayer } from './AppDialog';
+import { AppText as Text } from './AppText';
 
 export interface AdFreeSheetProps {
   visible: boolean;
@@ -96,8 +97,8 @@ export function AdFreeSheet({
         <View style={styles.badge}>
           <Ionicons name="remove-circle-outline" size={24} color={colors.accent} />
         </View>
-        <Text style={styles.title}>평생 광고 제거</Text>
-        <Text style={styles.price}>
+        <Text kind="display" style={styles.title}>평생 광고 제거</Text>
+        <Text kind="tight" style={styles.price}>
           {purchaseAvailable || adFree ? `${priceLabel} · 한 번 결제` : AD_FREE_NOT_ON_SALE_MESSAGE}
         </Text>
 
@@ -113,7 +114,7 @@ export function AdFreeSheet({
         {adFree ? (
           <View style={styles.applied}>
             <Ionicons name="checkmark-done" size={20} color={colors.mint} />
-            <Text style={styles.appliedText}>이미 광고 제거를 샀어요</Text>
+            <Text kind="tight" style={styles.appliedText}>이미 광고 제거를 샀어요</Text>
           </View>
         ) : purchaseAvailable ? (
           <PressableScale
@@ -126,23 +127,23 @@ export function AdFreeSheet({
             {purchasing ? (
               <ActivityIndicator size="small" color={colors.onPrimary} />
             ) : (
-              <Text style={styles.buyText}>구매하고 광고 없애기</Text>
+              <Text kind="tight" style={styles.buyText}>구매하고 광고 없애기</Text>
             )}
           </PressableScale>
         ) : null}
 
         {message ? <Text style={styles.error}>{message}</Text> : null}
-        {testMode && purchaseAvailable && !adFree ? <Text style={styles.testNote}>개발용 테스트 결제 환경입니다. 실제 결제와 구분해 주세요.</Text> : null}
+        {testMode && purchaseAvailable && !adFree ? <Text kind="tight" style={styles.testNote}>개발용 테스트 결제 환경입니다. 실제 결제와 구분해 주세요.</Text> : null}
         {onRestore && !adFree ? (
           <PressableScale accessibilityRole="button" onPress={() => void restore()} disabled={purchasing || restoring} style={styles.restore}>
-            <Text style={styles.restoreText}>{restoring ? '불러오는 중…' : '이미 산 적 있으면 불러오기'}</Text>
+            <Text kind="tight" style={styles.restoreText}>{restoring ? '불러오는 중…' : '이미 산 적 있으면 불러오기'}</Text>
           </PressableScale>
         ) : null}
 
         <LegalLinks pages={['terms', 'privacy']} note="결제·환불은 App Store·Google Play 정책을 따릅니다." />
 
         <PressableScale accessibilityRole="button" onPress={close} style={styles.cancel}>
-          <Text style={styles.cancelText}>닫기</Text>
+          <Text kind="tight" style={styles.cancelText}>닫기</Text>
         </PressableScale>
       </Animated.View>
       {/* 모달 안 오버레이 호스트: 이 창이 떠 있는 동안 확인 카드·한 줄 안내를 여기서 그린다(2026-12-15). */}
@@ -159,18 +160,18 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     right: spacing.screen,
     bottom: spacing.xl,
     backgroundColor: colors.surface,
-    borderRadius: radius.sheet,
+    borderRadius: radius.sheet, borderCurve: 'continuous',
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.sm,
     paddingBottom: spacing.lg,
     gap: spacing.sm,
   },
-  handle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: colors.lineStrong, marginBottom: spacing.sm },
+  handle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, borderCurve: 'continuous', backgroundColor: colors.lineStrong, marginBottom: spacing.sm },
   badge: {
     alignSelf: 'center',
     width: 44,
     height: 44,
-    borderRadius: radius.control,
+    borderRadius: radius.control, borderCurve: 'continuous',
     backgroundColor: colors.peanutSoft,
     alignItems: 'center',
     justifyContent: 'center',
@@ -183,7 +184,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   buyButton: {
     marginTop: spacing.sm,
     minHeight: 48,
-    borderRadius: radius.control,
+    borderRadius: radius.control, borderCurve: 'continuous',
     backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
@@ -198,7 +199,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     justifyContent: 'center',
     gap: 8,
     paddingVertical: spacing.md,
-    borderRadius: radius.control,
+    borderRadius: radius.control, borderCurve: 'continuous',
     backgroundColor: colors.mintSoft,
   },
   appliedText: { ...typography.heading, color: colors.mintDeep },

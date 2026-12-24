@@ -198,7 +198,7 @@ test('파티 목록·담기 시트: 무거운 검은 버튼을 몰지 않고 여
   assert.match(list, /size="sm"/);
   assert.equal(list.includes('label="취소"'), false);
   // 카드: 회색 면 + 큰 모서리 + 56pt 사진(테두리로 상자를 치지 않는다).
-  assert.match(list, /card: \{[\s\S]{0,200}backgroundColor: colors\.card/);
+  assert.match(list, /card: \{[\s\S]{0,400}backgroundColor: colors\.card/);
   assert.match(list, /cover: \{ width: 56, height: 56/);
   assert.equal(/borderWidth/.test(list.slice(list.indexOf('card: {'), list.indexOf('cover:'))), false);
 

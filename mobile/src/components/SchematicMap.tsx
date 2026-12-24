@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import { PressableScale } from './PressableScale';
 import type { MapPinPlace } from './PlaceMap';
@@ -10,6 +10,7 @@ import { MapPin, MAP_PIN_MAX_WIDTH, PIN_WITH_LABEL_HEIGHT } from './MapPin';
 import { hasUsableCoordinates } from '../utils/mapAvailability';
 import { fitRegionToPoints } from '../utils/mapCluster';
 import { PHOTO_PIN_WIDTH, photoUri, primaryPhoto } from '../utils/photos';
+import { AppText as Text } from './AppText';
 
 export interface SchematicMapProps<T extends MapPinPlace> {
   places: T[];
@@ -35,7 +36,7 @@ export function SchematicMap<T extends MapPinPlace>({ places, onSelect, selected
   if (pinned.length === 0) {
     return (
       <View style={styles.empty}>
-        <Text style={styles.emptyText}>위치를 정한 장소가 아직 없어요.</Text>
+        <Text kind="tight" style={styles.emptyText}>위치를 정한 장소가 아직 없어요.</Text>
       </View>
     );
   }
@@ -86,7 +87,7 @@ export function SchematicMap<T extends MapPinPlace>({ places, onSelect, selected
           </PressableScale>
         );
       })}
-      <Text style={styles.note}>오프라인 도식 지도 · 핀 {pinned.length}곳</Text>
+      <Text kind="tight" style={styles.note}>오프라인 도식 지도 · 핀 {pinned.length}곳</Text>
     </View>
   );
 }
@@ -94,7 +95,7 @@ export function SchematicMap<T extends MapPinPlace>({ places, onSelect, selected
 const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   canvas: {
     flex: 1,
-    borderRadius: radius.card,
+    borderRadius: radius.card, borderCurve: 'continuous',
     backgroundColor: colors.card,
     overflow: 'hidden',
   },
@@ -117,6 +118,6 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     color: colors.inkFaint,
     fontFamily: fontFamily.regular,
   },
-  empty: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.card, borderRadius: radius.card },
+  empty: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.card, borderRadius: radius.card, borderCurve: 'continuous' },
   emptyText: { ...typography.small, color: colors.inkSoft },
 });

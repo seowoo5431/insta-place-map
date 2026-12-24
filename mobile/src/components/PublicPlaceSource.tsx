@@ -1,10 +1,11 @@
 import { useMemo } from 'react';
-import { Linking, StyleSheet, Text } from 'react-native';
+import { Linking, StyleSheet } from 'react-native';
 
 import type { SourcePlatform } from '../api/types';
 import { typography } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
+import { AppText as Text } from './AppText';
 
 const SHOP_CATALOG = 'https://www.data.go.kr/data/15083033/fileData.do';
 const MEDICAL_CATALOG = 'https://www.data.go.kr/data/15051059/fileData.do';

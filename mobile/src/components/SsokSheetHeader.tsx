@@ -117,7 +117,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   round: {
     width: 40,
     height: 40,
-    borderRadius: radius.control,
+    borderRadius: radius.control, borderCurve: 'continuous',
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.surface,

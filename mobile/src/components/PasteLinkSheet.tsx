@@ -7,7 +7,6 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
   TextInput,
   useWindowDimensions,
   View,
@@ -40,6 +39,7 @@ import { clipboardErrorMessage, readClipboard, type ClipboardReader } from '../u
 import { SAVE_LABELS } from '../utils/savePath';
 import type { KeyValueStore } from '../services/motionPreference';
 import { AppDialogLayer } from './AppDialog';
+import { AppText as Text } from './AppText';
 
 export interface PasteLinkSheetProps {
   visible: boolean;
@@ -294,7 +294,7 @@ export function PasteLinkSheet({
           }, sheetStyle]}>
             <View style={styles.grabber} {...panHandlers} />
             <View style={styles.headRow}>
-              <Text style={styles.title}>땅콩 담기</Text>
+              <Text kind="display" style={styles.title}>땅콩 담기</Text>
               {onOpenCapture ? (
                 <PressableScale
                   accessibilityRole="button"
@@ -303,7 +303,7 @@ export function PasteLinkSheet({
                   style={styles.captureLink}
                 >
                   <Ionicons name="images-outline" size={16} color={colors.ink} />
-                  {!narrow ? <Text style={styles.captureLinkText}>캡처로 담기</Text> : null}
+                  {!narrow ? <Text kind="tight" style={styles.captureLinkText}>캡처로 담기</Text> : null}
                 </PressableScale>
               ) : null}
               <PressableScale hitSlop={8} accessibilityRole="button" accessibilityLabel="닫기" onPress={close} style={styles.close}>
@@ -340,7 +340,7 @@ export function PasteLinkSheet({
               showsVerticalScrollIndicator={false}
             >
               <View style={styles.labelRow}>
-                <Text style={styles.label}>링크</Text>
+                <Text kind="tight" style={styles.label}>링크</Text>
                 <PressableScale
                   accessibilityRole="button"
                   accessibilityLabel="클립보드의 링크 붙여넣기"
@@ -350,7 +350,7 @@ export function PasteLinkSheet({
                   style={styles.pasteLink}
                 >
                   <Ionicons name="clipboard-outline" size={16} color={colors.accent} />
-                  <Text style={styles.pasteLinkText}>붙여넣기</Text>
+                  <Text kind="tight" style={styles.pasteLinkText}>붙여넣기</Text>
                 </PressableScale>
               </View>
               <TextInput
@@ -384,7 +384,7 @@ export function PasteLinkSheet({
                     <Text style={[styles.checkMessage, check.status === 'error' ? styles.checkMessageError : null]}>
                       {check.message}
                     </Text>
-                    {check.solution ? <Text style={styles.checkSolution}>{check.solution}</Text> : null}
+                    {check.solution ? <Text kind="tight" style={styles.checkSolution}>{check.solution}</Text> : null}
                   </View>
                 </FadeView>
               ) : null}
@@ -392,7 +392,7 @@ export function PasteLinkSheet({
               {captionOpen ? (
                 <FadeView style={styles.captionBlock} rise={4}>
                   <View style={styles.labelRow}>
-                    <Text style={styles.label}>캡션 (선택)</Text>
+                    <Text kind="tight" style={styles.label}>캡션 (선택)</Text>
                     <View style={styles.labelActions}>
                       <PressableScale
                         accessibilityRole="button"
@@ -401,7 +401,7 @@ export function PasteLinkSheet({
                         intensity="chip"
                         style={styles.pasteLink}
                       >
-                        <Text style={styles.pasteLinkText}>붙여넣기</Text>
+                        <Text kind="tight" style={styles.pasteLinkText}>붙여넣기</Text>
                       </PressableScale>
                       <PressableScale
                         accessibilityRole="button"
@@ -410,7 +410,7 @@ export function PasteLinkSheet({
                         intensity="chip"
                         style={styles.pasteLink}
                       >
-                        <Text style={styles.pasteLinkText}>접기</Text>
+                        <Text kind="tight" style={styles.pasteLinkText}>접기</Text>
                       </PressableScale>
                     </View>
                   </View>
@@ -431,12 +431,12 @@ export function PasteLinkSheet({
               ) : (
                 <PressableScale accessibilityRole="button" onPress={() => setCaptionOpen(true)} style={styles.captionToggle}>
                   <Ionicons name="add" size={16} color={colors.accent} />
-                  <Text style={styles.captionToggleText}>캡션도 넣기</Text>
+                  <Text kind="tight" style={styles.captionToggleText}>캡션도 넣기</Text>
                 </PressableScale>
               )}
 
               {notice ? (
-                <Text style={styles.notice} accessibilityLiveRegion="polite">
+                <Text kind="tight" style={styles.notice} accessibilityLiveRegion="polite">
                   {notice}
                 </Text>
               ) : null}
@@ -445,7 +445,7 @@ export function PasteLinkSheet({
 
             {searchTab ? null : (
             <View style={styles.footer}>
-              <Text style={styles.sourceLine}>{sources} 지원</Text>
+              <Text kind="tight" style={styles.sourceLine}>{sources} 지원</Text>
               <Button
                 label={primaryLabel}
                 onPress={hasInput ? submit : () => void pasteAndDraft()}
@@ -479,13 +479,13 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     maxHeight: '100%',
     ...shadow.md,
   },
-  grabber: { width: 40, height: 4, borderRadius: 2, backgroundColor: colors.lineStrong, alignSelf: 'center' },
+  grabber: { width: 40, height: 4, borderRadius: 2, borderCurve: 'continuous', backgroundColor: colors.lineStrong, alignSelf: 'center' },
   headRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   title: { flex: 1, ...typography.title, color: colors.ink },
   close: {
     width: 44,
     height: 44,
-    borderRadius: radius.control,
+    borderRadius: radius.control, borderCurve: 'continuous',
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.surfaceMuted,
@@ -497,7 +497,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   pasteLink: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 4, paddingHorizontal: 2 },
   pasteLinkText: { ...typography.caption, color: colors.accent, fontFamily: fontFamily.bold },
   input: {
-    borderRadius: radius.control,
+    borderRadius: radius.control, borderCurve: 'continuous',
     paddingHorizontal: spacing.lg,
     minHeight: 48,
     paddingVertical: 8,
@@ -507,7 +507,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   inputError: { borderWidth: 1, borderColor: colors.danger },
   inputMultiline: { minHeight: 76, textAlignVertical: 'top' },
-  checkRow: { flexDirection: 'row', gap: 8, padding: spacing.sm, borderRadius: radius.chip, alignItems: 'flex-start' },
+  checkRow: { flexDirection: 'row', gap: 8, padding: spacing.sm, borderRadius: radius.chip, borderCurve: 'continuous', alignItems: 'flex-start' },
   checkError: { backgroundColor: colors.dangerSoft },
   checkInfo: { backgroundColor: colors.surfaceMuted },
   checkText: { flex: 1, gap: 2 },
@@ -532,7 +532,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     minWidth: 44,
     minHeight: 44,
     paddingHorizontal: spacing.sm,
-    borderRadius: radius.control,
+    borderRadius: radius.control, borderCurve: 'continuous',
     backgroundColor: colors.surfaceMuted,
   },
   captureLinkText: { ...typography.small, color: colors.ink, fontFamily: fontFamily.medium },

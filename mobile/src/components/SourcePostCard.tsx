@@ -1,5 +1,5 @@
 import {  useCallback, useState, useMemo } from 'react';
-import { Linking, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Linking, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import { PressableScale } from './PressableScale';
@@ -7,6 +7,7 @@ import { radius, spacing, typography, fontFamily } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { openSourcePost, sourcePostTarget } from '../utils/sourceLinks';
+import { AppText as Text } from './AppText';
 
 /**
  * 저장한 장소의 **원본 게시물** 카드.
@@ -78,7 +79,7 @@ export function SourcePostCard({
           />
         </View>
         <View style={styles.texts}>
-          <Text style={[styles.label, compact ? styles.labelCompact : null]} numberOfLines={1}>
+          <Text kind="tight" style={[styles.label, compact ? styles.labelCompact : null]} numberOfLines={1}>
             {target.label}
           </Text>
           <Text style={styles.preview} numberOfLines={1}>
@@ -87,7 +88,7 @@ export function SourcePostCard({
         </View>
         <Ionicons name="chevron-forward" size={16} color={colors.inkFaint} />
       </PressableScale>
-      {error ? <Text style={styles.error}>{error}</Text> : null}
+      {error ? <Text kind="tight" style={styles.error}>{error}</Text> : null}
     </View>
   );
 }
@@ -99,7 +100,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     gap: spacing.md,
     paddingVertical: spacing.md,
     paddingHorizontal: spacing.md,
-    borderRadius: radius.control,
+    borderRadius: radius.control, borderCurve: 'continuous',
   },
   rowCompact: { paddingVertical: spacing.sm, paddingHorizontal: spacing.sm, gap: spacing.sm },
   onMist: { backgroundColor: colors.card },
@@ -107,12 +108,12 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   iconMark: {
     width: 36,
     height: 36,
-    borderRadius: 12,
+    borderRadius: 12, borderCurve: 'continuous',
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.accentSoft,
   },
-  iconMarkCompact: { width: 28, height: 28, borderRadius: 8 },
+  iconMarkCompact: { width: 28, height: 28, borderRadius: 8, borderCurve: 'continuous' },
   texts: { flex: 1, gap: 1 },
   label: { ...typography.heading, color: colors.ink },
   labelCompact: { ...typography.small, color: colors.ink, fontFamily: fontFamily.bold },

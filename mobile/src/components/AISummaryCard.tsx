@@ -1,13 +1,15 @@
 import { useMemo } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
+import { PeanutMark } from './PeanutMark';
 import { PressableScale } from './PressableScale';
 import type { AISummary } from '../api/types';
 import { radius, spacing, typography, fontFamily } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { AI_SUMMARY_LABEL, bulletIcon, hasSummary, summaryBullets, summaryToNote } from '../utils/aiSummary';
+import { AppText as Text } from './AppText';
 
 export interface AISummaryCardProps {
   summary: AISummary | null | undefined;
@@ -34,13 +36,13 @@ export function AISummaryCard({ summary, onSaveAsNote, noteSaved = false, style 
     <View style={[styles.card, style]}>
       <View style={styles.head}>
         <View style={styles.badge}>
-          <Ionicons name="sparkles" size={16} color={colors.accent} />
-          <Text style={styles.badgeText}>{AI_SUMMARY_LABEL}</Text>
+          <PeanutMark />
+          <Text kind="tight" style={styles.badgeText}>{AI_SUMMARY_LABEL}</Text>
         </View>
         {onSaveAsNote ? (
           <PressableScale hitSlop={8}
             accessibilityRole="button"
-            accessibilityLabel={noteSaved ? '메모에 저장됨' : 'AI 요약을 한줄 메모로 저장'}
+            accessibilityLabel={noteSaved ? '메모에 저장됨' : '요약을 한줄 메모로 저장'}
             onPress={onSaveAsNote}
             hapticKind={noteSaved ? 'select' : 'tap'}
             intensity="chip"
@@ -51,21 +53,21 @@ export function AISummaryCard({ summary, onSaveAsNote, noteSaved = false, style 
               size={16}
               color={noteSaved ? colors.mintDeep : colors.inkSoft}
             />
-            <Text style={[styles.noteButtonText, noteSaved ? styles.noteButtonTextOn : null]}>
+            <Text kind="tight" style={[styles.noteButtonText, noteSaved ? styles.noteButtonTextOn : null]}>
               {noteSaved ? '메모에 넣었어요' : '메모로 저장'}
             </Text>
           </PressableScale>
         ) : null}
       </View>
 
-      <Text style={styles.headline} numberOfLines={3}>
+      <Text kind="display" style={styles.headline} numberOfLines={3}>
         {summary?.headline}
       </Text>
 
       {bullets.map((bullet, index) => (
         <View key={`${bullet.key}-${index}`} style={styles.bulletRow}>
           <Ionicons name={bulletIcon(bullet.key)} size={16} color={colors.inkSoft} style={styles.bulletIcon} />
-          <Text style={styles.bulletLabel}>{bullet.label}</Text>
+          <Text kind="tight" style={styles.bulletLabel}>{bullet.label}</Text>
           <Text style={styles.bulletText} numberOfLines={2}>
             {bullet.text}
           </Text>
@@ -73,7 +75,7 @@ export function AISummaryCard({ summary, onSaveAsNote, noteSaved = false, style 
       ))}
 
       {onSaveAsNote && !noteSaved && bullets.length === 0 ? (
-        <Text style={styles.hint}>제목만으로도 메모가 될 수 있어요.</Text>
+        <Text kind="tight" style={styles.hint}>제목만으로도 메모가 될 수 있어요.</Text>
       ) : null}
     </View>
   );
@@ -85,7 +87,7 @@ export { summaryToNote };
 const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   card: {
     backgroundColor: colors.card,
-    borderRadius: radius.card,
+    borderRadius: radius.card, borderCurve: 'continuous',
     padding: spacing.screen,
     gap: spacing.sm,
   },
@@ -96,7 +98,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     gap: 4,
     paddingHorizontal: 8,
     paddingVertical: 4,
-    borderRadius: radius.chip,
+    borderRadius: radius.chip, borderCurve: 'continuous',
     backgroundColor: colors.peanutSoft,
   },
   badgeText: { ...typography.caption, color: colors.accent, fontFamily: fontFamily.bold },
@@ -106,9 +108,10 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     gap: 4,
     paddingHorizontal: 8,
     paddingVertical: 8,
-    borderRadius: radius.chip,
+    borderRadius: radius.chip, borderCurve: 'continuous',
     backgroundColor: colors.surface,
-    minHeight: 32,
+    minHeight: 44,
+    justifyContent: 'center',
   },
   noteButtonOn: { backgroundColor: colors.mintSoft },
   noteButtonText: { ...typography.caption, color: colors.inkSoft, fontFamily: fontFamily.bold },

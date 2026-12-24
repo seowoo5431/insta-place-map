@@ -332,7 +332,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
   },
   round: {
-    width: 44, height: 44, borderRadius: radius.control,
+    width: 44, height: 44, borderRadius: radius.control, borderCurve: 'continuous',
     alignItems: 'center', justifyContent: 'center',
     backgroundColor: 'rgba(20,24,30,0.62)',
   },
@@ -342,5 +342,5 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.screen, gap: 4,
   },
   caption: { ...typography.small, color: '#EFE9DE', textAlign: 'center' },
-  hint: { ...typography.caption, color: 'rgba(242,244,246,0.62)', fontFamily: fontFamily.regular, textAlign: 'center', borderRadius: radius.chip },
+  hint: { ...typography.caption, color: 'rgba(242,244,246,0.62)', fontFamily: fontFamily.regular, textAlign: 'center', borderRadius: radius.chip, borderCurve: 'continuous' },
 });

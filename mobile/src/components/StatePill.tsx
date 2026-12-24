@@ -207,7 +207,7 @@ const styles = StyleSheet.create({
   face: {
     minHeight: 32,
     paddingHorizontal: 12,
-    borderRadius: radius.chip,
+    borderRadius: radius.chip, borderCurve: 'continuous',
     borderWidth: StyleSheet.hairlineWidth,
     flexDirection: 'row',
     alignItems: 'center',

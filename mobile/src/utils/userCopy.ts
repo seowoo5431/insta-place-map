@@ -53,13 +53,26 @@ export function loadingLabel(kind: keyof typeof LOADING_COPY, hasContent = false
   return LOADING_COPY[kind];
 }
 
+/** 받침 여부에 맞는 목적격 조사(을/를). 서버 `_with_particle` 과 같은 규칙이다(한글 음절이 아니면 `를`). */
+export function objectParticle(word: string | null | undefined): '을' | '를' {
+  const last = (word || '').trim().slice(-1);
+  const code = last.charCodeAt(0);
+  if (code >= 0xac00 && code <= 0xd7a3) return (code - 0xac00) % 28 !== 0 ? '을' : '를';
+  return '를';
+}
+
+/** 이름 뒤에 알맞은 조사를 붙인다("성수는"이 아니라 "성수를"). */
+export function withObjectParticle(word: string): string {
+  return `${word}${objectParticle(word)}`;
+}
+
 /** 짧은 안내(토스트)에 쓰는 문장. 이름은 따옴표로 감싸 눈에 띄게. */
 export function deletedNotice(name: string | null | undefined): string {
   const trimmed = (name || '').trim();
-  return trimmed ? `'${trimmed}'을(를) 지웠어요` : '장소를 지웠어요';
+  return trimmed ? `'${trimmed}'${objectParticle(trimmed)} 지웠어요` : '장소를 지웠어요';
 }
 
 export function deleteRestoredNotice(name: string | null | undefined): string {
   const trimmed = (name || '').trim();
-  return trimmed ? `'${trimmed}'을(를) 되살렸어요` : '장소를 되살렸어요';
+  return trimmed ? `'${trimmed}'${objectParticle(trimmed)} 되살렸어요` : '장소를 되살렸어요';
 }

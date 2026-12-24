@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { ActivityIndicator, Animated, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Animated, Modal, Pressable, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -10,6 +10,7 @@ import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { PressableScale } from './PressableScale';
 import { AppDialogLayer } from './AppDialog';
+import { AppText as Text } from './AppText';
 
 export interface SortSheetProps {
   visible: boolean;
@@ -41,7 +42,7 @@ export function SortSheet({ visible, sort, locating = false, locationNote, onSel
       </Animated.View>
       <Animated.View style={[styles.sheet, shadow.md, { paddingBottom: bottom + spacing.lg }, sheetStyle]}>
         <View style={styles.handle} {...panHandlers} />
-        <Text accessibilityRole="header" style={styles.title}>정렬</Text>
+        <Text kind="display" accessibilityRole="header" style={styles.title}>정렬</Text>
         {SORT_OPTIONS.map((option) => {
           const on = option.key === sort;
           return (
@@ -60,7 +61,7 @@ export function SortSheet({ visible, sort, locating = false, locationNote, onSel
             </PressableScale>
           );
         })}
-        {locationNote ? <Text style={styles.note}>{locationNote}</Text> : null}
+        {locationNote ? <Text kind="tight" style={styles.note}>{locationNote}</Text> : null}
       </Animated.View>
       {/* 모달 안 오버레이 호스트: 이 창이 떠 있는 동안 확인 카드·한 줄 안내를 여기서 그린다(2026-12-15). */}
       {rendered ? <AppDialogLayer /> : null}
@@ -75,11 +76,11 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.surface, borderTopLeftRadius: radius.sheet, borderTopRightRadius: radius.sheet,
     paddingHorizontal: spacing.lg, paddingTop: spacing.sm, gap: spacing.xs,
   },
-  handle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: colors.lineStrong, marginBottom: spacing.sm },
+  handle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, borderCurve: 'continuous', backgroundColor: colors.lineStrong, marginBottom: spacing.sm },
   title: { ...typography.heading, color: colors.ink, marginBottom: spacing.xs },
   row: {
     flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 52,
-    paddingHorizontal: spacing.md, borderRadius: radius.control, backgroundColor: colors.surfaceMuted,
+    paddingHorizontal: spacing.md, borderRadius: radius.control, borderCurve: 'continuous', backgroundColor: colors.surfaceMuted,
   },
   rowOn: { backgroundColor: colors.peanutSoft },
   rowText: { ...typography.body, color: colors.ink, flex: 1 },

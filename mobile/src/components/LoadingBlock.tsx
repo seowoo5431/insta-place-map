@@ -1,11 +1,12 @@
 import { useMemo } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
 import { Skeleton, SkeletonList } from './Skeleton';
 import { spacing, typography } from '../theme';
 import type { ThemeColors } from '../theme/dark';
 import { useThemeColors } from '../hooks/useTheme';
 import { LOADING_COPY, loadingLabel } from '../utils/userCopy';
+import { AppText as Text } from './AppText';
 
 /**
  * 로딩 표현 통일(#38).
@@ -35,7 +36,7 @@ export function BlockLoading({ label = LOADING_COPY.list, compact = false }: { l
   return (
     <View style={[styles.block, compact ? styles.blockCompact : null]} accessibilityRole="progressbar" accessibilityLabel={label}>
       <ActivityIndicator color={colors.accent} />
-      <Text style={styles.label}>{label}</Text>
+      <Text kind="tight" style={styles.label}>{label}</Text>
     </View>
   );
 }

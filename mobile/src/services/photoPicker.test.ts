@@ -135,3 +135,37 @@ test('pickCaptureImages: 취소하면 빈 결과, 권한 거부는 PhotoPickErro
   assert.deepEqual(await pickCaptureImages(multiPicker({ canceled: true })), { photos: [], oversized: 0, overLimit: 0 });
   await assert.rejects(() => pickCaptureImages(multiPicker({ granted: false, assets: [] })), PhotoPickError);
 });
+
+const highRes = { base64: PNG_B64, width: 8064, height: 6048 };
+
+test('pickPlacePhoto: 2MB 이내라도 40MP 초과는 해상도를 안내한다', async () => {
+  for (const base64 of [PNG_B64, '/9j/4AAQ', 'UklGRjEyMzRXRUJQ']) {
+    const asset = { ...highRes, base64, mimeType: 'image/heic' };
+    await assert.rejects(
+      () => pickPlacePhoto(picker({ asset })),
+      (error: unknown) => error instanceof PhotoPickError && /40MP/.test(error.message),
+    );
+  }
+});
+
+test('pickPlacePhoto: 40MP 경계와 치수 미상, HEIC 원본은 통과한다', async () => {
+  for (const asset of [
+    { ...highRes, width: 8000, height: 5000 },
+    { ...highRes, height: undefined },
+    { ...highRes, width: 0 },
+    { ...highRes, base64: 'AAAAHGZ0eXBoZWlj', mimeType: 'image/heic' },
+  ]) {
+    assert.ok(await pickPlacePhoto(picker({ asset })));
+  }
+});
+
+test('pickCaptureImages: 해상도 초과만 빼고 나머지 순서와 초과 장수를 유지한다', async () => {
+  const first = { ...highRes, width: 100 };
+  const last = { ...highRes, width: 200 };
+  const assets = [first, highRes, last, highRes];
+  const result = await pickCaptureImages(multiPicker({ assets }), 3);
+  assert.deepEqual(result.photos.map((p) => p.width), [100, 200]);
+  assert.equal(result.oversized, 1);
+  assert.equal(result.overLimit, 1);
+  await assert.rejects(() => pickCaptureImages(multiPicker({ assets: [highRes] })), /40MP/);
+});

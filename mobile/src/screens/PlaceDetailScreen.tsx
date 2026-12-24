@@ -38,6 +38,7 @@ import { opacity, radius, shadow, spacing, touchSize, typography, fontFamily } f
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { formatPrice } from '../utils/shareInput';
+import { withObjectParticle } from '../utils/userCopy';
 import {
   applyPlaceReviewFix,
   clearPlaceReviewNote,
@@ -520,7 +521,7 @@ export function PlaceDetailScreen({
   const confirmDelete = useCallback(() => {
     confirmAction({
       title: '장소를 지울까요?',
-      message: `${place.name} 을(를) 내 지도에서 지웁니다. 이 장소로 만든 공유 링크도 함께 폐기돼요. 5초 안에 되돌릴 수 있어요.`,
+      message: `${withObjectParticle(place.name)} 내 지도에서 지웁니다. 이 장소로 만든 공유 링크도 함께 폐기돼요. 5초 안에 되돌릴 수 있어요.`,
       confirmLabel: '지우기',
       onConfirm: () => {
         if (onRequestDelete) {
@@ -980,13 +981,13 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingBottom: spacing.sm,
   },
-  back: { width: 40, height: 40, borderRadius: radius.control, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.card },
+  back: { width: 40, height: 40, borderRadius: radius.control, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center', backgroundColor: colors.card },
   // 좌우에 같은 폭(40 + 40 + 8)을 두어 가운데 제목이 정확히 중앙에 온다.
   headerSide: { width: 88, height: 40, flexDirection: 'row', alignItems: 'center' },
   headerActions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 8 },
   // 읽기 전용에서 삭제 버튼 자리를 채우는 빈 자리(배경·테두리 없음).
   headerSpacer: { width: 40, height: 40 },
-  shareButton: { width: 40, height: 40, borderRadius: radius.control, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.card },
+  shareButton: { width: 40, height: 40, borderRadius: radius.control, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center', backgroundColor: colors.card },
   headerTitle: { ...typography.title, color: colors.ink, flex: 1, textAlign: 'center' },
   body: { padding: spacing.lg, gap: spacing.md },
   // 하단 액션 바(쏙핀): 화면 끝에 붙고 위쪽만 헤어라인으로 나뉜다.
@@ -1008,7 +1009,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   actionIcon: {
     width: 48,
     height: 48,
-    borderRadius: radius.control,
+    borderRadius: radius.control, borderCurve: 'continuous',
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.surfaceMuted,
@@ -1023,7 +1024,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     justifyContent: 'center',
     gap: 8,
     paddingHorizontal: 16,
-    borderRadius: radius.control,
+    borderRadius: radius.control, borderCurve: 'continuous',
     backgroundColor: colors.surfaceMuted,
   },
   actionShareText: { ...typography.small, color: colors.ink, fontFamily: fontFamily.bold },
@@ -1034,7 +1035,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    borderRadius: radius.control,
+    borderRadius: radius.control, borderCurve: 'continuous',
     backgroundColor: colors.primary,
   },
   actionPrimaryOff: { opacity: opacity.disabled },
@@ -1050,7 +1051,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: 'rgba(10,14,20,0.55)',
     paddingHorizontal: 8,
     paddingVertical: 4,
-    borderRadius: radius.chip,
+    borderRadius: radius.chip, borderCurve: 'continuous',
     overflow: 'hidden',
   },
   hoursBadge: { marginTop: -spacing.xs },
@@ -1059,7 +1060,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     flexWrap: 'wrap',
     gap: 8,
     backgroundColor: colors.card,
-    borderRadius: radius.card,
+    borderRadius: radius.card, borderCurve: 'continuous',
     padding: spacing.md,
   },
   categoryOption: {
@@ -1068,7 +1069,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     gap: 4,
     paddingHorizontal: 12,
     paddingVertical: 8,
-    borderRadius: radius.control,
+    borderRadius: radius.control, borderCurve: 'continuous',
     backgroundColor: colors.surface,
     minHeight: 36,
   },
@@ -1084,7 +1085,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.accentSoft,
     paddingHorizontal: 8,
     paddingVertical: 4,
-    borderRadius: radius.chip,
+    borderRadius: radius.chip, borderCurve: 'continuous',
     overflow: 'hidden',
     fontFamily: fontFamily.medium,
   },
@@ -1093,7 +1094,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.surface,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.line,
-    borderRadius: radius.card,
+    borderRadius: radius.card, borderCurve: 'continuous',
     padding: spacing.screen,
     gap: spacing.md,
   },
@@ -1105,7 +1106,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.surface,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.line,
-    borderRadius: radius.card,
+    borderRadius: radius.card, borderCurve: 'continuous',
     paddingHorizontal: spacing.screen,
     paddingVertical: spacing.md,
   },
@@ -1132,7 +1133,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   menuRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
   menuLine: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.sm },
   menuText: { flex: 1, gap: 2 },
-  menuThumb: { width: 44, height: 44, borderRadius: radius.chip, backgroundColor: colors.surfaceMuted },
+  menuThumb: { width: 44, height: 44, borderRadius: radius.chip, borderCurve: 'continuous', backgroundColor: colors.surfaceMuted },
   menuName: { ...typography.body, color: colors.ink, flex: 1 },
   menuPrice: { ...typography.small, color: colors.inkSoft },
   menuDescription: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.regular },
@@ -1148,7 +1149,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     gap: 8,
     paddingVertical: 12,
     paddingHorizontal: spacing.sm,
-    borderRadius: radius.control,
+    borderRadius: radius.control, borderCurve: 'continuous',
     backgroundColor: colors.surface,
   },
   routeText: { ...typography.small, color: colors.ink, fontFamily: fontFamily.medium },
@@ -1161,7 +1162,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     gap: spacing.sm,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.md,
-    borderRadius: radius.control,
+    borderRadius: radius.control, borderCurve: 'continuous',
     backgroundColor: colors.card,
   },
   affiliateText: { ...typography.small, color: colors.ink, fontFamily: fontFamily.medium, flex: 1 },
@@ -1171,7 +1172,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.accentSoft,
     paddingHorizontal: 8,
     paddingVertical: 2,
-    borderRadius: radius.chip,
+    borderRadius: radius.chip, borderCurve: 'continuous',
     overflow: 'hidden',
   },
 });

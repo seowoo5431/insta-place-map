@@ -165,7 +165,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   column: { flex: 1, minWidth: 0, gap: spacing.md },
   // 쏙핀 'SSOK 목록' 카드: 흰 면 + 헤어라인 테두리 + 둥근 모서리(20px) + 아주 얕은 그늘(2026-12-20 시안).
   card: {
-    borderRadius: radius.card,
+    borderRadius: radius.card, borderCurve: 'continuous',
     backgroundColor: colors.surface,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.line,

@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Animated, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Animated, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -11,6 +11,7 @@ import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { PressableScale } from './PressableScale';
 import { AppDialogLayer } from './AppDialog';
+import { AppText as Text } from './AppText';
 
 export interface NearbySavedSheetProps {
   visible: boolean;
@@ -49,8 +50,8 @@ export function NearbySavedSheet({
         <View style={styles.handle} {...panHandlers} />
         <View style={styles.head}>
           <View style={styles.headText}>
-            <Text accessibilityRole="header" style={styles.title}>이 주변 저장</Text>
-            <Text style={styles.subtitle}>
+            <Text kind="display" accessibilityRole="header" style={styles.title}>이 주변 저장</Text>
+            <Text kind="tight" style={styles.subtitle}>
               {error
                 ? '주변 저장 장소를 불러오지 못했어요.'
                 : loading && items.length === 0
@@ -66,7 +67,7 @@ export function NearbySavedSheet({
         {error ? (
           <PressableScale accessibilityRole="button" onPress={onRetry} style={styles.retry}>
             <Ionicons name="refresh" size={16} color={colors.accent} />
-            <Text style={styles.retryText}>다시 찾기</Text>
+            <Text kind="tight" style={styles.retryText}>다시 찾기</Text>
           </PressableScale>
         ) : null}
 
@@ -88,11 +89,11 @@ export function NearbySavedSheet({
               </View>
               <View style={styles.rowBody}>
                 <Text style={styles.rowName} numberOfLines={1}>{place.name}</Text>
-                <Text style={styles.rowMeta} numberOfLines={1}>
+                <Text kind="tight" style={styles.rowMeta} numberOfLines={1}>
                   {[place.region, place.category, place.address].filter(Boolean).join(' · ')}
                 </Text>
               </View>
-              {distanceBadge(place) ? <Text style={styles.distance}>{distanceBadge(place)}</Text> : null}
+              {distanceBadge(place) ? <Text kind="tight" style={styles.distance}>{distanceBadge(place)}</Text> : null}
               <Ionicons name="chevron-forward" size={16} color={colors.inkSoft} />
             </PressableScale>
           ))}
@@ -114,7 +115,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.surface, borderTopLeftRadius: radius.sheet, borderTopRightRadius: radius.sheet,
     paddingHorizontal: spacing.lg, paddingTop: spacing.sm, gap: spacing.sm, maxHeight: '68%',
   },
-  handle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: colors.lineStrong, marginBottom: spacing.sm },
+  handle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, borderCurve: 'continuous', backgroundColor: colors.lineStrong, marginBottom: spacing.sm },
   head: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   headText: { flex: 1, minWidth: 0, gap: 2 },
   title: { ...typography.heading, color: colors.ink },
@@ -122,17 +123,17 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   retry: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
-    minHeight: 44, borderRadius: radius.control, backgroundColor: colors.accentSoft,
+    minHeight: 44, borderRadius: radius.control, borderCurve: 'continuous', backgroundColor: colors.accentSoft,
   },
   retryText: { ...typography.small, color: colors.accentDark, fontFamily: fontFamily.bold },
   list: { marginTop: spacing.xs },
   listContent: { gap: spacing.xs, paddingBottom: spacing.sm },
   row: {
     flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 56,
-    paddingHorizontal: spacing.sm, borderRadius: radius.control, backgroundColor: colors.surfaceMuted,
+    paddingHorizontal: spacing.sm, borderRadius: radius.control, borderCurve: 'continuous', backgroundColor: colors.surfaceMuted,
   },
   mark: {
-    width: 36, height: 36, borderRadius: 12, backgroundColor: colors.surface,
+    width: 36, height: 36, borderRadius: 12, borderCurve: 'continuous', backgroundColor: colors.surface,
     alignItems: 'center', justifyContent: 'center',
   },
   rowBody: { flex: 1, minWidth: 0, gap: 2 },

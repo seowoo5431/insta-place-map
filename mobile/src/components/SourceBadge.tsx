@@ -1,11 +1,12 @@
 import { useMemo } from 'react';
 import { Ionicons } from '@expo/vector-icons';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { radius, spacing, typography, fontFamily } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { SOURCE_PLATFORM_LABELS, type SourcePlatform } from '../utils/shareInput';
+import { AppText as Text } from './AppText';
 
 /** 출처별 아이콘. 지도·블로그는 공통 아이콘으로 둔다. */
 export const SOURCE_ICONS: Record<SourcePlatform, keyof typeof Ionicons.glyphMap> = {
@@ -46,7 +47,7 @@ export function SourceBadge({ platform }: { platform: string | null | undefined 
   return (
     <View style={styles.badge}>
       <Ionicons name={sourcePlatformIcon(platform)} size={16} color={colors.accent} />
-      <Text style={styles.text}>{label}</Text>
+      <Text kind="tight" style={styles.text}>{label}</Text>
     </View>
   );
 }
@@ -58,7 +59,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     gap: spacing.xs,
     paddingHorizontal: 8,
     paddingVertical: 4,
-    borderRadius: radius.chip,
+    borderRadius: radius.chip, borderCurve: 'continuous',
     backgroundColor: colors.peanutSoft,
   },
   text: { ...typography.caption, color: colors.accent, fontFamily: fontFamily.bold },

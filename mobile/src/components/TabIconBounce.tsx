@@ -70,5 +70,5 @@ export function TabIconBounce({ active, children, pillColor, style }: TabIconBou
 
 const styles = StyleSheet.create({
   slot: { alignItems: 'center', justifyContent: 'center' },
-  pill: { borderRadius: 16 },
+  pill: { borderRadius: 16, borderCurve: 'continuous' },
 });

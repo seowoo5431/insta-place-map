@@ -9,7 +9,6 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
   TextInput,
   View,
   useWindowDimensions,
@@ -31,6 +30,7 @@ import { AppImage } from './AppImage';
 import { Button } from './Button';
 import { PressableScale } from './PressableScale';
 import { AppDialogLayer } from './AppDialog';
+import { AppText as Text } from './AppText';
 
 export interface CustomPinPoint {
   latitude: number;
@@ -205,7 +205,7 @@ export function CustomPinSheet({ visible, api, point, hint, initialName, onClose
               <Ionicons name="pin" size={16} color={colors.onPrimary} />
             </View>
             <View style={styles.headText}>
-              <Text accessibilityRole="header" style={styles.title}>이 지점에 내 장소 저장</Text>
+              <Text kind="display" accessibilityRole="header" style={styles.title}>이 지점에 내 장소 저장</Text>
               <Text style={styles.subtitle} numberOfLines={2}>
                 {hint || `${point ? `${point.latitude.toFixed(5)}, ${point.longitude.toFixed(5)}` : ''} · 이름은 나만 봐요`}
               </Text>
@@ -245,8 +245,8 @@ export function CustomPinSheet({ visible, api, point, hint, initialName, onClose
 
           {/* 사진(선택): 장소를 담으면서 사진도 한 장 이상 붙일 수 있다. */}
           <View style={styles.photoHead}>
-            <Text style={styles.photoLabel}>사진 (선택)</Text>
-            <Text style={styles.photoCount}>{photos.length}/5</Text>
+            <Text kind="tight" style={styles.photoLabel}>사진 (선택)</Text>
+            <Text kind="tight" style={styles.photoCount}>{photos.length}/5</Text>
           </View>
           <ScrollView
             horizontal
@@ -262,7 +262,7 @@ export function CustomPinSheet({ visible, api, point, hint, initialName, onClose
                   tintSeed={`pin-photo-${index}`}
                   accessibilityLabel="올릴 사진"
                 />
-                <Text style={styles.photoBadge}>저장 전</Text>
+                <Text kind="tight" style={styles.photoBadge}>저장 전</Text>
                 <PressableScale
                   accessibilityRole="button"
                   accessibilityLabel={`${index + 1}번째 사진 빼기`}
@@ -288,7 +288,7 @@ export function CustomPinSheet({ visible, api, point, hint, initialName, onClose
                 ) : (
                   <>
                     <Ionicons name="camera-outline" size={20} color={colors.inkSoft} />
-                    <Text style={styles.photoAddText}>사진</Text>
+                    <Text kind="tight" style={styles.photoAddText}>사진</Text>
                   </>
                 )}
               </PressableScale>
@@ -325,10 +325,10 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     paddingTop: spacing.sm,
     gap: spacing.sm,
   },
-  handle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: colors.lineStrong, marginBottom: spacing.sm },
+  handle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, borderCurve: 'continuous', backgroundColor: colors.lineStrong, marginBottom: spacing.sm },
   head: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   mark: {
-    width: 32, height: 32, borderRadius: radius.control, backgroundColor: colors.primary,
+    width: 32, height: 32, borderRadius: radius.control, borderCurve: 'continuous', backgroundColor: colors.primary,
     alignItems: 'center', justifyContent: 'center',
   },
   headText: { flex: 1, minWidth: 0, gap: 2 },
@@ -339,7 +339,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   bodyScroll: { flexShrink: 1 },
   body: { gap: spacing.sm, paddingBottom: spacing.xs },
   input: {
-    minHeight: 48, borderRadius: radius.control, backgroundColor: colors.surfaceMuted,
+    minHeight: 48, borderRadius: radius.control, borderCurve: 'continuous', backgroundColor: colors.surfaceMuted,
     paddingHorizontal: spacing.md, ...typography.body, color: colors.ink,
   },
   memo: { minHeight: 44 },
@@ -348,20 +348,20 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   photoCount: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.regular, fontVariant: ['tabular-nums'] },
   photoRow: { flexDirection: 'row', gap: spacing.sm, paddingVertical: 2, paddingRight: spacing.sm },
   photoSlot: { width: 72, height: 72 },
-  photoThumb: { width: 72, height: 72, borderRadius: radius.control, backgroundColor: colors.surfaceMuted },
+  photoThumb: { width: 72, height: 72, borderRadius: radius.control, borderCurve: 'continuous', backgroundColor: colors.surfaceMuted },
   photoBadge: {
     position: 'absolute', left: 5, bottom: 5,
     ...typography.caption, fontSize: 12, color: colors.ink,
     backgroundColor: colors.surface, paddingHorizontal: 4, paddingVertical: 1,
-    borderRadius: 8, overflow: 'hidden',
+    borderRadius: 8, borderCurve: 'continuous', overflow: 'hidden',
   },
   photoRemovePosition: { position: 'absolute', top: 4, right: 4 },
   photoRemove: {
-    width: 24, height: 24, borderRadius: radius.chip,
+    width: 24, height: 24, borderRadius: radius.chip, borderCurve: 'continuous',
     backgroundColor: 'rgba(25,31,40,0.72)', alignItems: 'center', justifyContent: 'center',
   },
   photoAdd: {
-    width: 72, height: 72, borderRadius: radius.control,
+    width: 72, height: 72, borderRadius: radius.control, borderCurve: 'continuous',
     backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line,
     alignItems: 'center', justifyContent: 'center', gap: 4,
   },

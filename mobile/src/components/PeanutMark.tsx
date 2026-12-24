@@ -21,7 +21,7 @@ const styles = StyleSheet.create({
   lobe: {
     width: 8,
     height: 9,
-    borderRadius: 999,
+    borderRadius: 999, borderCurve: 'continuous',
     backgroundColor: colors.peanut,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.accent,

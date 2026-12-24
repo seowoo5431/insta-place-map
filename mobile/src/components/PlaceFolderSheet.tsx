@@ -1,5 +1,5 @@
 import {  useEffect, useRef, useState, useMemo } from 'react';
-import { ActivityIndicator, Animated, Easing, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Animated, Easing, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -15,6 +15,7 @@ import { PressableScale } from './PressableScale';
 import { AppDialogLayer } from './AppDialog';
 
 import { STANDARD_EASING } from '../theme/easing';
+import { AppText as Text } from './AppText';
 
 interface Props {
   api: ApiClient;
@@ -134,7 +135,7 @@ export function PlaceFolderSheet({ api, place, onClose, onChanged }: Props) {
           motion.animated && { transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [height * 0.86, 0] }) }] }]}>
           <View style={styles.header}>
             <View style={styles.titleBlock}>
-              <Text accessibilityRole="header" style={styles.title}>폴더에 담기</Text>
+              <Text kind="display" accessibilityRole="header" style={styles.title}>폴더에 담기</Text>
               <Text style={styles.subtitle} numberOfLines={2}>{place.name}</Text>
             </View>
             <PressableScale accessibilityRole="button" accessibilityLabel="폴더 선택 닫기" disabled={busy}
@@ -192,9 +193,9 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   titleBlock: { flex: 1, gap: spacing.xs },
   title: { ...typography.title, color: colors.ink },
   subtitle: { ...typography.body, color: colors.inkSoft },
-  close: { width: 44, height: 44, borderRadius: radius.control, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceMuted },
+  close: { width: 44, height: 44, borderRadius: radius.control, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceMuted },
   content: { gap: spacing.sm },
-  row: { minHeight: 52, padding: spacing.md, borderRadius: radius.control, backgroundColor: colors.surfaceMuted, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  row: { minHeight: 52, padding: spacing.md, borderRadius: radius.control, borderCurve: 'continuous', backgroundColor: colors.surfaceMuted, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   checkedRow: { backgroundColor: colors.peanutSoft },
   folderName: { flex: 1, ...typography.body, color: colors.ink },
   error: { ...typography.small, color: colors.danger },

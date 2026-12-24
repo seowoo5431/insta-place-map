@@ -1,5 +1,5 @@
 import {  useState, useMemo } from 'react';
-import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import { PressableScale } from './PressableScale';
@@ -7,6 +7,7 @@ import { opacity, radius, spacing, touchSize, typography, fontFamily } from '../
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { MAX_TAGS, normalizeTag, suggestTags } from '../utils/tags';
+import { AppText as Text } from './AppText';
 
 export interface TagEditorProps {
   /** 원탭 추천 태그(서버 `GET /api/meta`의 `tags`). */
@@ -58,11 +59,11 @@ export function TagEditor({ vocabulary, selected, onChange, hint, max = MAX_TAGS
             hitSlop={{ top: 8, bottom: 8 }}
             style={styles.chipOn}
           >
-            <Text style={styles.chipOnText}>{tag}</Text>
+            <Text kind="tight" style={styles.chipOnText}>{tag}</Text>
             <Ionicons name="close" size={16} color={colors.accent} />
           </PressableScale>
         ))}
-        {selected.length === 0 ? <Text style={styles.emptyText}>아직 고른 태그가 없어요</Text> : null}
+        {selected.length === 0 ? <Text kind="tight" style={styles.emptyText}>아직 고른 태그가 없어요</Text> : null}
       </View>
 
       <View style={styles.inputRow}>
@@ -90,7 +91,7 @@ export function TagEditor({ vocabulary, selected, onChange, hint, max = MAX_TAGS
         </PressableScale>
       </View>
 
-      {hint ? <Text style={styles.hint}>{hint}</Text> : null}
+      {hint ? <Text kind="tight" style={styles.hint}>{hint}</Text> : null}
 
       {suggestions.length > 0 ? (
         <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.suggestRow}>
@@ -104,7 +105,7 @@ export function TagEditor({ vocabulary, selected, onChange, hint, max = MAX_TAGS
               hitSlop={{ top: 8, bottom: 8 }}
               style={[styles.chip, full ? styles.chipOff : null]}
             >
-              <Text style={styles.chipText}>+ {tag}</Text>
+              <Text kind="tight" style={styles.chipText}>+ {tag}</Text>
             </PressableScale>
           ))}
         </ScrollView>
@@ -123,7 +124,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     gap: 4,
     paddingHorizontal: 8,
     paddingVertical: 8,
-    borderRadius: radius.chip,
+    borderRadius: radius.chip, borderCurve: 'continuous',
     backgroundColor: colors.peanutSoft,
   },
   chipOnText: { ...typography.small, color: colors.accent, fontFamily: fontFamily.bold },
@@ -132,7 +133,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     flex: 1,
     minHeight: 40,
     paddingHorizontal: 12,
-    borderRadius: radius.control,
+    borderRadius: radius.control, borderCurve: 'continuous',
     backgroundColor: colors.surface,
     color: colors.ink,
     fontSize: 13,
@@ -140,7 +141,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   addButton: {
     width: 40,
     height: 40,
-    borderRadius: radius.control,
+    borderRadius: radius.control, borderCurve: 'continuous',
     backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
@@ -151,7 +152,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   chip: {
     paddingHorizontal: 12,
     paddingVertical: 8,
-    borderRadius: radius.chip,
+    borderRadius: radius.chip, borderCurve: 'continuous',
     backgroundColor: colors.surface,
     minHeight: touchSize - 8,
     justifyContent: 'center',

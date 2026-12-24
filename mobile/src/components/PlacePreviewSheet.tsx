@@ -203,7 +203,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     // 광고 자리와 맞닿아 '광고가 카드를 덮은 것'처럼 보였다. 시트 안에서 둥글게 잘라 낸다.
     overflow: 'hidden' },
   gripArea: { alignItems: 'center', justifyContent: 'center', height: 16 },
-  grip: { width: 40, height: 4, borderRadius: 2, backgroundColor: colors.lineStrong },
+  grip: { width: 40, height: 4, borderRadius: 2, borderCurve: 'continuous', backgroundColor: colors.lineStrong },
   // 마지막 줄이 밑변에 붙지 않게 아래 여백을 둔다(높이 계산에도 들어간다).
   header: { paddingHorizontal: spacing.lg, paddingBottom: spacing.sm },
   details: { paddingVertical: spacing.md },

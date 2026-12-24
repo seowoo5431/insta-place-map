@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Linking, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
+import { ActivityIndicator, Alert, Linking, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import type { Camera, LocationTrackingMode, NaverMapViewRef } from '@mj-studio/react-native-naver-map';
 import { naverBounds, useNaverMap, type MapRegion } from './useNaverMap';
 import * as Location from 'expo-location';
@@ -43,6 +43,7 @@ import { hasUsableCoordinates, MAP_SETUP_NOTICE } from '../utils/mapAvailability
 import { mapContentPadding, shouldRecenterMyLocation } from '../utils/mapContentPadding';
 import { confirmAction } from '../utils/confirmAction';
 import { hapticLight } from '../services/haptics';
+import { AppText as Text } from './AppText';
 
 const SEOUL: MapRegion = {
   latitude: 37.5563,
@@ -898,7 +899,7 @@ export function PlaceMapView<T extends MapPinPlace>({
       <View style={styles.wrapper} onLayout={measureMap}>
         <View style={[styles.mapSetupNotice, { bottom: controlsBottom + spacing.md, backgroundColor: colors.surface }]} accessibilityRole="alert">
           <Ionicons name="information-circle-outline" size={20} color={colors.inkSoft} />
-          <Text style={[styles.mapSetupText, { color: colors.inkSoft }]}>{MAP_SETUP_NOTICE}</Text>
+          <Text kind="tight" style={[styles.mapSetupText, { color: colors.inkSoft }]}>{MAP_SETUP_NOTICE}</Text>
         </View>
         <SchematicMap<MapPinPlace>
           places={[
@@ -1091,7 +1092,7 @@ export function PlaceMapView<T extends MapPinPlace>({
         <View style={[styles.routeControls, { bottom: controlsBottom }]} pointerEvents="box-none">
           {notice ? (
             <View style={[styles.notice, { backgroundColor: colors.surface }]}>
-              <Text style={[styles.noticeText, { color: colors.inkSoft }]} numberOfLines={2}>
+              <Text kind="tight" style={[styles.noticeText, { color: colors.inkSoft }]} numberOfLines={2}>
                 {notice}
               </Text>
             </View>
@@ -1177,7 +1178,7 @@ export function PlaceMapView<T extends MapPinPlace>({
       {showMapControls ? <View style={[styles.controls, { bottom: controlsBottom }]} pointerEvents="box-none">
         {notice ? (
           <View style={[styles.notice, { backgroundColor: colors.surface }]}>
-            <Text style={[styles.noticeText, { color: colors.inkSoft }]} numberOfLines={2}>
+            <Text kind="tight" style={[styles.noticeText, { color: colors.inkSoft }]} numberOfLines={2}>
               {notice}
             </Text>
           </View>
@@ -1248,7 +1249,7 @@ const styles = StyleSheet.create({
   // 바탕색 회색 쐐기가 남았다(2026-12-09 B-3). 둥글게 쓰는 화면은 바깥 틀이 자운다.
   wrapper: { flex: 1 },
   map: { flex: 1 },
-  mapSetupNotice: { position: 'absolute', zIndex: 2, left: spacing.md, right: spacing.md, flexDirection: 'row', gap: 8, padding: spacing.md, borderRadius: radius.control, ...shadow.sm },
+  mapSetupNotice: { position: 'absolute', zIndex: 2, left: spacing.md, right: spacing.md, flexDirection: 'row', gap: 8, padding: spacing.md, borderRadius: radius.control, borderCurve: 'continuous', ...shadow.sm },
   mapSetupText: { ...typography.small, flex: 1, lineHeight: 20 },
   // zIndex: 네이버 지도는 네이티브 뷰라, 같은 부모의 뒤 형제가 지도 위에 오지 못하는 기기가 있다.
   // 도구 버튼은 언제나 지도 위에 있어야 하므로 합성 레이어 순서를 숫자로 고정한다(2026-12-15).
@@ -1260,13 +1261,13 @@ const styles = StyleSheet.create({
     right: spacing.screen,
     zIndex: 3,
     width: 44,
-    borderRadius: radius.control,
+    borderRadius: radius.control, borderCurve: 'continuous',
     borderWidth: 1,
     overflow: 'hidden',
   },
   zoomPill: {
     width: 44,
-    borderRadius: radius.control,
+    borderRadius: radius.control, borderCurve: 'continuous',
     borderWidth: 1,
     overflow: 'hidden',
   },
@@ -1276,7 +1277,7 @@ const styles = StyleSheet.create({
     // 2026-12-17 AI 테스터(현식·지은·민지·소라): 42pt 라 손가락 목표(44pt)보다 작았다.
     width: 44,
     height: 44,
-    borderRadius: 22,
+    borderRadius: 22, borderCurve: 'continuous',
     // 밝은 지도 위에서 흰 원의 경계가 사라지지 않게 얇은 링을 둘러 둔다(B-6).
     borderWidth: 1,
     alignItems: 'center',
@@ -1291,7 +1292,7 @@ const styles = StyleSheet.create({
     maxWidth: 220,
     paddingHorizontal: spacing.md,
     paddingVertical: 8,
-    borderRadius: radius.control,
+    borderRadius: radius.control, borderCurve: 'continuous',
   },
   noticeText: { ...typography.caption, fontFamily: fontFamily.regular, lineHeight: 16 },
   pinSnapshot: {

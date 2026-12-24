@@ -217,7 +217,7 @@ function Dots({ colors }: { colors: ThemeColors }) {
 
 const stylesDots = StyleSheet.create({
   wrap: { alignItems: 'center', gap: 4, paddingVertical: 4 },
-  dot: { width: 2, height: 2, borderRadius: 1 },
+  dot: { width: 2, height: 2, borderRadius: 1, borderCurve: 'continuous' },
 });
 
 const makeStyles = (colors: ThemeColors) => StyleSheet.create({
@@ -227,7 +227,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   badge: {
     width: 24,
     height: 24,
-    borderRadius: 12,
+    borderRadius: 12, borderCurve: 'continuous',
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.accent,
@@ -247,7 +247,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     gap: 8,
     minHeight: 48,
     paddingVertical: 4,
-    borderRadius: radius.control,
+    borderRadius: radius.control, borderCurve: 'continuous',
     backgroundColor: 'transparent',
   },
   stopRowActive: { backgroundColor: colors.card },
@@ -261,7 +261,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   thumb: {
     width: THUMB,
     height: THUMB,
-    borderRadius: 12,
+    borderRadius: 12, borderCurve: 'continuous',
     overflow: 'hidden',
     backgroundColor: colors.card,
     alignItems: 'center',
@@ -283,7 +283,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   iconButton: {
     width: 32,
     height: 28,
-    borderRadius: 8,
+    borderRadius: 8, borderCurve: 'continuous',
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.surface,

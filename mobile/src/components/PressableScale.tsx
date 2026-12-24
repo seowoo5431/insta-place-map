@@ -29,6 +29,9 @@ import { STANDARD_EASING } from '../theme/easing';
  * - 손끝 피드백(`haptic`, 기본 on): 누르는 순간 아주 짧은 진동. 화면 모션을 꺼 둔
  *   사용자에게는 울리지 않는다(진동도 손맛이라 같은 설정을 따른다). 끄고 싶으면 `haptic={false}`.
  */
+/** 손가락이 살짝 밀려도 누름이 풀리지 않는 기본 여유(iOS HIG 44pt 감각을 지킨다). */
+const DEFAULT_PRESS_RETENTION = { top: 12, bottom: 12, left: 12, right: 12 } as const;
+
 export interface PressableScaleProps extends Omit<PressableProps, 'style'> {
   /** 보이는 스타일. 안쪽 Animated.View 에 들어간다. */
   style?: StyleProp<ViewStyle>;
@@ -57,6 +60,7 @@ export function PressableScale({
   hapticKind = 'tap',
   onPressIn,
   onPressOut,
+  pressRetentionOffset,
   disabled,
   children,
   ...rest
@@ -103,6 +107,8 @@ export function PressableScale({
     <Pressable
       {...rest}
       disabled={disabled}
+      // 손가락이 몇 px 미끄러져도 탭이 취소되지 않게 기본 여유를 둔다(화면이 준 값이 있으면 그대로 쓴다).
+      pressRetentionOffset={pressRetentionOffset ?? DEFAULT_PRESS_RETENTION}
       style={({ pressed }) => [containerStyle, !enabled && pressed ? { opacity: 0.9 } : null]}
       onPressIn={(event) => {
         if (!disabled && hapticOn) hapticLight(hapticKind, hapticOn);

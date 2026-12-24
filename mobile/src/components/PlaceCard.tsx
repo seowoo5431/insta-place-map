@@ -175,7 +175,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   thumb: {
     width: 64,
     height: 64,
-    borderRadius: 16,
+    borderRadius: 16, borderCurve: 'continuous',
     backgroundColor: colors.surfaceMuted,
     marginLeft: 2,
   },
@@ -190,7 +190,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.surface,
     paddingHorizontal: 4,
     paddingVertical: 1,
-    borderRadius: 8,
+    borderRadius: 8, borderCurve: 'continuous',
     overflow: 'hidden',
   },
   meta: { ...typography.small, color: colors.inkSoft },

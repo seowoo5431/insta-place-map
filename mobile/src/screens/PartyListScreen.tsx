@@ -214,7 +214,7 @@ export function PartyListScreen({ api, onClose, onOpenRoom, onNotice, refreshKey
           {rows.length === 0 ? (
             <View style={styles.empty}>
               <Text style={styles.emptyTitle}>아직 파티가 없어요</Text>
-
+              <Text style={styles.emptyBody}>만들거나 초대 코드로 참여해 보세요</Text>
             </View>
           ) : null}
           {rows.map((party) => {
@@ -305,7 +305,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     paddingTop: spacing.xs,
     paddingBottom: spacing.md,
     gap: spacing.sm,
-    borderRadius: radius.card,
+    borderRadius: radius.card, borderCurve: 'continuous',
     backgroundColor: colors.surface,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.line,
@@ -319,7 +319,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     flex: 1,
     minHeight: touchSize,
     paddingHorizontal: spacing.md,
-    borderRadius: radius.control,
+    borderRadius: radius.control, borderCurve: 'continuous',
     backgroundColor: colors.card,
     ...typography.body,
     color: colors.ink,
@@ -337,10 +337,10 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     gap: spacing.md,
     padding: spacing.sm,
     paddingRight: spacing.md,
-    borderRadius: radius.card,
+    borderRadius: radius.card, borderCurve: 'continuous',
     backgroundColor: colors.card,
   },
-  cover: { width: 56, height: 56, borderRadius: radius.control, backgroundColor: colors.surfaceMuted },
+  cover: { width: 56, height: 56, borderRadius: radius.control, borderCurve: 'continuous', backgroundColor: colors.surfaceMuted },
   coverIcon: { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.peanutSoft },
   cardText: { flex: 1, gap: 4 },
   cardTitle: { ...typography.heading, color: colors.ink },

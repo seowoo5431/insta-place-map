@@ -1,11 +1,12 @@
 import { useMemo } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import { radius, spacing, typography, fontFamily } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { operationCopy, type OperationKind, type OperationPhase } from '../utils/operationStatus';
+import { AppText as Text } from './AppText';
 
 export interface OperationStatusProps {
   kind: OperationKind;
@@ -54,8 +55,8 @@ export function OperationStatus({ kind, phase, detail, compact = false }: Operat
         )}
       </View>
       <View style={styles.copy}>
-        <Text style={[styles.title, compact ? styles.titleCompact : null]}>{copy.title}</Text>
-        <Text style={[styles.detail, compact ? styles.detailCompact : null]}>{detail ?? copy.detail}</Text>
+        <Text kind="tight" style={[styles.title, compact ? styles.titleCompact : null]}>{copy.title}</Text>
+        <Text kind="tight" style={[styles.detail, compact ? styles.detailCompact : null]}>{detail ?? copy.detail}</Text>
       </View>
     </View>
   );
@@ -68,20 +69,20 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     alignItems: 'center',
     gap: spacing.md,
     padding: spacing.lg,
-    borderRadius: radius.card,
+    borderRadius: radius.card, borderCurve: 'continuous',
     backgroundColor: colors.card,
   },
-  compact: { padding: spacing.md, borderRadius: radius.control },
+  compact: { padding: spacing.md, borderRadius: radius.control, borderCurve: 'continuous' },
   error: { backgroundColor: colors.dangerSoft },
   mark: {
     width: 40,
     height: 40,
-    borderRadius: radius.control,
+    borderRadius: radius.control, borderCurve: 'continuous',
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.surface,
   },
-  markCompact: { width: 32, height: 32, borderRadius: radius.chip },
+  markCompact: { width: 32, height: 32, borderRadius: radius.chip, borderCurve: 'continuous' },
   markBusy: { backgroundColor: colors.peanutSoft },
   copy: { flex: 1, minWidth: 0, gap: 4 },
   title: { ...typography.heading, flexShrink: 1, color: colors.ink },

@@ -65,7 +65,7 @@ export function Skeleton({ width = '100%', height = 14, corner = radius.chip, st
         const next = Math.round(event.nativeEvent.layout.width);
         if (next !== measured) setMeasured(next);
       }}
-      style={[styles.block, { width, height, borderRadius: corner }, style]}
+      style={[styles.block, { width, height, borderRadius: corner, borderCurve: 'continuous' }, style]}
     >
       {animated ? (
         <Animated.View

@@ -8,7 +8,6 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
   TextInput,
   View,
 } from 'react-native';
@@ -32,6 +31,7 @@ import { locationDraftChanged } from '../utils/locationFix';
 import { readCoordinate } from '../utils/saveFlow';
 import { getCurrentLocation } from '../services/currentLocation';
 import { AppDialogLayer } from './AppDialog';
+import { AppText as Text } from './AppText';
 
 export interface LocationFixSheetProps {
   visible: boolean;
@@ -238,7 +238,7 @@ export function LocationFixSheet({ visible, covered = false, api, place, onClose
           <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
             <View style={styles.head}>
               <View style={styles.headText}>
-                <Text style={styles.title}>위치 수정</Text>
+                <Text kind="display" style={styles.title}>위치 수정</Text>
               </View>
               <PressableScale hitSlop={8} accessibilityRole="button" accessibilityLabel="위치 수정 닫기" onPress={requestClose} style={styles.close}>
                 <Ionicons name="close" size={20} color={colors.inkSoft} />
@@ -269,7 +269,7 @@ export function LocationFixSheet({ visible, covered = false, api, place, onClose
                 )}
               </PressableScale>
             </View>
-            {searchMessage ? <Text style={styles.hint}>{searchMessage}</Text> : null}
+            {searchMessage ? <Text kind="tight" style={styles.hint}>{searchMessage}</Text> : null}
 
             {results.length > 0 ? (
               <View style={styles.resultList}>
@@ -287,11 +287,11 @@ export function LocationFixSheet({ visible, covered = false, api, place, onClose
                       <Text style={styles.resultName} numberOfLines={1}>
                         {item.name}
                       </Text>
-                      <Text style={styles.resultAddress} numberOfLines={1}>
+                      <Text kind="tight" style={styles.resultAddress} numberOfLines={1}>
                         {item.road_address || item.address || '주소 없음'}
                       </Text>
                     </View>
-                    <Text style={styles.resultSource}>{item.source}</Text>
+                    <Text kind="tight" style={styles.resultSource}>{item.source}</Text>
                   </PressableScale>
                 ))}
               </View>
@@ -315,11 +315,11 @@ export function LocationFixSheet({ visible, covered = false, api, place, onClose
                 </naver.NaverMapView>
                 <View style={styles.mapHint}>
                   <Ionicons name="hand-left-outline" size={16} color={colors.inkSoft} />
-                  <Text style={styles.mapHintText}>
+                  <Text kind="tight" style={styles.mapHintText}>
                     {pending ? '지도를 눌러 핀을 맞춰요' : '지도를 눌러 위치를 찍어요'}
                   </Text>
                 </View>
-                <Text style={styles.coord}>
+                <Text kind="tight" style={styles.coord}>
                   {pending
                     ? `현재 고른 위치 ${pending.lat.toFixed(6)}, ${pending.lng.toFixed(6)}`
                     : '핀 없음'}
@@ -328,7 +328,7 @@ export function LocationFixSheet({ visible, covered = false, api, place, onClose
             ) : (
               <View style={styles.emptyMap}>
                 <Ionicons name="map-outline" size={20} color={colors.inkFaint} />
-                <Text style={styles.emptyMapText}>
+                <Text kind="tight" style={styles.emptyMapText}>
                   {naver ? '지도 찾는 중…' : MAP_SETUP_NOTICE}
                 </Text>
               </View>
@@ -345,7 +345,7 @@ export function LocationFixSheet({ visible, covered = false, api, place, onClose
 
             {error ? <Text style={styles.error}>{error}</Text> : null}
             <Button label="이 위치로 저장" onPress={() => void save()} loading={saving} disabled={!pending || saving} />
-            <Text style={styles.note}>내 지도와 공유 지도에 함께 반영돼요</Text>
+            <Text kind="tight" style={styles.note}>내 지도와 공유 지도에 함께 반영돼요</Text>
           </ScrollView>
         </Animated.View>
       </KeyboardAvoidingView>
@@ -370,7 +370,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     alignSelf: 'center',
     width: 40,
     height: 4,
-    borderRadius: 2,
+    borderRadius: 2, borderCurve: 'continuous',
     backgroundColor: colors.lineStrong,
     marginBottom: spacing.sm,
   },
@@ -388,7 +388,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     minWidth: 0,
     minHeight: 48,
     paddingHorizontal: spacing.md,
-    borderRadius: radius.control,
+    borderRadius: radius.control, borderCurve: 'continuous',
     backgroundColor: colors.card,
     fontSize: 15,
     color: colors.ink,
@@ -396,13 +396,13 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   searchButton: {
     width: 48,
     height: 48,
-    borderRadius: radius.control,
+    borderRadius: radius.control, borderCurve: 'continuous',
     backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },
   hint: { ...typography.caption, color: colors.inkSoft, fontFamily: fontFamily.regular },
-  resultList: { borderRadius: radius.control, backgroundColor: colors.card, overflow: 'hidden' },
+  resultList: { borderRadius: radius.control, borderCurve: 'continuous', backgroundColor: colors.card, overflow: 'hidden' },
   resultRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -415,7 +415,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   resultName: { ...typography.small, color: colors.ink, fontFamily: fontFamily.bold },
   resultAddress: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.regular },
   resultSource: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.regular },
-  mapWrap: { borderRadius: radius.control, overflow: 'hidden', backgroundColor: colors.card },
+  mapWrap: { borderRadius: radius.control, borderCurve: 'continuous', overflow: 'hidden', backgroundColor: colors.card },
   map: { height: 220 },
   mapHint: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: spacing.sm, paddingTop: 8 },
   mapHintText: { ...typography.caption, color: colors.inkSoft, fontFamily: fontFamily.regular },
@@ -425,7 +425,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     justifyContent: 'center',
     gap: 4,
     height: 120,
-    borderRadius: radius.control,
+    borderRadius: radius.control, borderCurve: 'continuous',
     backgroundColor: colors.surfaceMuted,
     borderWidth: 1,
     borderStyle: 'dashed',

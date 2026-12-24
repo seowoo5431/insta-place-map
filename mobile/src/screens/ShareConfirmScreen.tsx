@@ -1770,7 +1770,7 @@ export function ShareConfirmScreen({
                     <Text key={warning} style={styles.warning}>{warning}</Text>
                   ))}
                   {shownWarnings.length > 2 ? (
-                    <Text style={styles.warning}>외 {shownWarnings.length - 2}개 — 세부 정보에서 모두 볼 수 있어요.</Text>
+                    <Text style={styles.warning}>외 {shownWarnings.length - 2}개는 세부 정보에서 모두 볼 수 있어요.</Text>
                   ) : null}
                 </View>
               </View>
@@ -2141,11 +2141,11 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   subtitle: { ...typography.small, color: colors.inkSoft, textAlign: 'center' },
   // 오른쪽 ✕ 자리와 같은 폭의 빈 칸(제목 중심을 잡는다).
   closeSpacer: { width: touchSize, height: touchSize },
-  close: { width: touchSize, height: touchSize, alignItems: 'center', justifyContent: 'center', borderRadius: radius.control, backgroundColor: colors.surfaceMuted },
+  close: { width: touchSize, height: touchSize, alignItems: 'center', justifyContent: 'center', borderRadius: radius.control, borderCurve: 'continuous', backgroundColor: colors.surfaceMuted },
   body: { width: '100%', maxWidth: layout.contentMaxWidth, alignSelf: 'center', paddingTop: spacing.sm, gap: spacing.md },
   card: {
     backgroundColor: colors.card,
-    borderRadius: radius.card,
+    borderRadius: radius.card, borderCurve: 'continuous',
     padding: spacing.lg,
     gap: spacing.md,
   },
@@ -2153,7 +2153,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   // 인스타가 본문을 막았을 때의 안내(잠금 아이콘 + 다음 행동).
   blockedNotice: {
     flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm,
-    padding: spacing.md, borderRadius: radius.control, backgroundColor: colors.surface,
+    padding: spacing.md, borderRadius: radius.control, borderCurve: 'continuous', backgroundColor: colors.surface,
   },
   blockedNoticeText: { ...typography.small, color: colors.ink, fontFamily: fontFamily.medium, flex: 1, lineHeight: 20 },
   coreHeadRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
@@ -2162,7 +2162,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   folderChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   folderChip: {
     minHeight: 40, maxWidth: '100%', flexDirection: 'row', alignItems: 'center', gap: 8,
-    paddingHorizontal: 12, paddingVertical: 8, borderRadius: radius.chip, backgroundColor: colors.surface,
+    paddingHorizontal: 12, paddingVertical: 8, borderRadius: radius.chip, borderCurve: 'continuous', backgroundColor: colors.surface,
   },
   folderChipOn: { backgroundColor: colors.peanutSoft },
   folderChipText: { ...typography.small, color: colors.inkSoft, fontFamily: fontFamily.medium, flexShrink: 1 },
@@ -2170,7 +2170,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   multiTrigger: { gap: spacing.xs },
   multiRow: {
     minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: spacing.sm,
-    paddingHorizontal: spacing.sm, paddingVertical: spacing.sm, borderRadius: radius.control, backgroundColor: colors.surface,
+    paddingHorizontal: spacing.sm, paddingVertical: spacing.sm, borderRadius: radius.control, borderCurve: 'continuous', backgroundColor: colors.surface,
   },
   multiRowOn: { backgroundColor: colors.peanutSoft },
   multiText: { flex: 1, gap: 1 },
@@ -2195,7 +2195,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   errorInline: { ...typography.caption, color: colors.danger },
   captionInput: {
     minHeight: 96,
-    borderRadius: radius.control,
+    borderRadius: radius.control, borderCurve: 'continuous',
     padding: spacing.lg,
     backgroundColor: colors.surface,
     fontSize: 13,
@@ -2211,7 +2211,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     // 아래로 줄지 않아 같은 줄의 `위치 다시 찾기` 버튼을 화면 밖으로 밀어냈다(카드 안쪽 318px 중
     // 406px). 네이티브 Yoga 는 min-width:auto 가 없어 원래 줄지만, 양쪽에서 같게 보이도록 0 으로 둔다.
     minWidth: 0,
-    borderRadius: radius.control,
+    borderRadius: radius.control, borderCurve: 'continuous',
     paddingHorizontal: spacing.lg,
     paddingVertical: 12,
     fontSize: 15,
@@ -2223,7 +2223,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    borderRadius: radius.control,
+    borderRadius: radius.control, borderCurve: 'continuous',
     padding: spacing.md,
     backgroundColor: colors.surface,
   },
@@ -2236,7 +2236,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   duplicateBody: { ...typography.small, color: colors.ink, lineHeight: 19 },
   duplicateRecord: {
     backgroundColor: colors.surface,
-    borderRadius: radius.control,
+    borderRadius: radius.control, borderCurve: 'continuous',
     padding: spacing.md,
     gap: 2,
   },
@@ -2251,7 +2251,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   categoryChip: {
     paddingHorizontal: 12,
     paddingVertical: 8,
-    borderRadius: radius.chip,
+    borderRadius: radius.chip, borderCurve: 'continuous',
     backgroundColor: colors.surface,
   },
   categoryChipOn: { backgroundColor: colors.primary },
@@ -2284,7 +2284,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     gap: 1,
     paddingHorizontal: spacing.md,
     paddingVertical: 8,
-    borderRadius: radius.control,
+    borderRadius: radius.control, borderCurve: 'continuous',
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.lineStrong,
     backgroundColor: colors.surfaceMuted,
@@ -2302,7 +2302,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     alignItems: 'center',
     gap: spacing.xs,
     paddingHorizontal: spacing.sm,
-    borderRadius: radius.control,
+    borderRadius: radius.control, borderCurve: 'continuous',
     backgroundColor: colors.surfaceMuted,
   },
   coordToggleText: { ...typography.small, color: colors.inkSoft, fontFamily: fontFamily.medium, flex: 1 },
@@ -2317,7 +2317,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   savedCard: { backgroundColor: colors.mintSoft, overflow: 'hidden' },
   shareHero: {
     height: PLACE_HERO_HEIGHT,
-    borderRadius: radius.card,
+    borderRadius: radius.card, borderCurve: 'continuous',
     overflow: 'hidden',
     backgroundColor: colors.surfaceMuted,
   },
@@ -2326,7 +2326,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   savedMark: {
     width: 40,
     height: 40,
-    borderRadius: radius.control,
+    borderRadius: radius.control, borderCurve: 'continuous',
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.primary,
@@ -2349,7 +2349,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     flexWrap: 'wrap',
     paddingHorizontal: spacing.md,
     paddingVertical: 8,
-    borderRadius: radius.control,
+    borderRadius: radius.control, borderCurve: 'continuous',
     backgroundColor: colors.peanutSoft,
   },
   milestoneBadge: {
@@ -2359,7 +2359,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.card,
     paddingHorizontal: 8,
     paddingVertical: 4,
-    borderRadius: radius.chip,
+    borderRadius: radius.chip, borderCurve: 'continuous',
     overflow: 'hidden',
   },
   milestoneText: { ...typography.small, color: colors.accent, fontFamily: fontFamily.bold, flex: 1, minWidth: 160 },
@@ -2367,7 +2367,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   quickTitle: { ...typography.small, color: colors.inkSoft, fontFamily: fontFamily.medium },
   quickRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   quickChip: {
-    borderRadius: radius.chip, paddingHorizontal: 12, paddingVertical: 8,
+    borderRadius: radius.chip, borderCurve: 'continuous', paddingHorizontal: 12, paddingVertical: 8,
     backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line,
   },
   quickChipOn: { backgroundColor: colors.peanutSoft, borderColor: colors.peanut },

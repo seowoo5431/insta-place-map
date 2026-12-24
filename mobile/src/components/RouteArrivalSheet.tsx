@@ -300,7 +300,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   close: {
     width: 32,
     height: 32,
-    borderRadius: radius.control,
+    borderRadius: radius.control, borderCurve: 'continuous',
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.surface,
@@ -321,7 +321,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     justifyContent: 'center',
     gap: 8,
     minHeight: 52,
-    borderRadius: radius.control,
+    borderRadius: radius.control, borderCurve: 'continuous',
     paddingHorizontal: spacing.sm,
   },
   secondaryButton: { backgroundColor: colors.surfaceWarm },

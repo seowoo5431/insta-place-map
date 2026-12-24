@@ -130,14 +130,14 @@ export function MapSkeleton({ visible }: { visible: boolean }) {
 const styles = StyleSheet.create({
   wrap: { overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   street: { position: 'absolute' },
-  block: { position: 'absolute', width: '20%', height: '10%', borderRadius: 3, opacity: 0.9 },
+  block: { position: 'absolute', width: '20%', height: '10%', borderRadius: 3, borderCurve: 'continuous', opacity: 0.9 },
   sweep: { position: 'absolute', top: 0, bottom: 0, width: 128, opacity: 0.5 },
   badge: {
     alignItems: 'center',
     gap: spacing.xs,
     paddingHorizontal: spacing.xl,
     paddingVertical: spacing.lg,
-    borderRadius: radius.card,
+    borderRadius: radius.card, borderCurve: 'continuous',
     borderWidth: 1,
     maxWidth: 260,
   },

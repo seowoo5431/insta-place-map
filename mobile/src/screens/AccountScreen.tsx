@@ -704,7 +704,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     borderTopRightRadius: radius.sheet,
     paddingTop: spacing.sm,
   },
-  handle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: colors.lineStrong, marginBottom: spacing.sm },
+  handle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, borderCurve: 'continuous', backgroundColor: colors.lineStrong, marginBottom: spacing.sm },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -716,7 +716,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   closeButton: {
     width: touchSize,
     height: touchSize,
-    borderRadius: radius.control,
+    borderRadius: radius.control, borderCurve: 'continuous',
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.surfaceMuted,
@@ -733,7 +733,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   group: {
     backgroundColor: colors.card,
-    borderRadius: radius.card,
+    borderRadius: radius.card, borderCurve: 'continuous',
     overflow: 'hidden',
   },
   separator: { height: StyleSheet.hairlineWidth, backgroundColor: colors.line, marginLeft: spacing.lg },
@@ -746,7 +746,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   avatar: {
     width: 52,
     height: 52,
-    borderRadius: 26,
+    borderRadius: 26, borderCurve: 'continuous',
     backgroundColor: colors.accentSoft,
     alignItems: 'center',
     justifyContent: 'center',
@@ -773,12 +773,12 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     paddingVertical: spacing.md,
   },
   stampLabel: { ...typography.caption, color: colors.inkFaint, fontFamily: fontFamily.medium },
-  stampTrack: { flex: 1, height: 4, borderRadius: radius.chip, backgroundColor: colors.lineStrong, overflow: 'hidden' },
-  stampFill: { height: '100%', borderRadius: radius.chip, backgroundColor: colors.peanut },
+  stampTrack: { flex: 1, height: 4, borderRadius: radius.chip, borderCurve: 'continuous', backgroundColor: colors.lineStrong, overflow: 'hidden' },
+  stampFill: { height: '100%', borderRadius: radius.chip, borderCurve: 'continuous', backgroundColor: colors.peanut },
   stampValue: { ...typography.caption, color: colors.inkSoft, fontFamily: fontFamily.bold },
   badgePill: {
     backgroundColor: colors.surface,
-    borderRadius: radius.chip,
+    borderRadius: radius.chip, borderCurve: 'continuous',
     paddingHorizontal: 8,
     paddingVertical: 4,
   },
@@ -800,7 +800,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     alignItems: 'center',
     gap: 2,
     padding: 2,
-    borderRadius: radius.control,
+    borderRadius: radius.control, borderCurve: 'continuous',
     backgroundColor: colors.surfaceMuted,
   },
   segment: {
@@ -809,14 +809,14 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     // 중첩 반지름: 바깥 12 − 패딩 2 = 안쪽 8 근사.
-    borderRadius: radius.chip,
+    borderRadius: radius.chip, borderCurve: 'continuous',
   },
   segmentOn: { backgroundColor: colors.surface, ...shadow.sm },
   segmentText: { ...typography.caption, fontSize: 12, color: colors.inkSoft, fontFamily: fontFamily.medium },
   segmentTextOn: { color: colors.ink, fontFamily: fontFamily.bold },
   groupNotice: { ...typography.caption, color: colors.mintDeep, paddingHorizontal: spacing.xs },
   legalRow: { alignItems: 'center', paddingVertical: spacing.xs },
-  errorBox: { padding: spacing.md, borderRadius: radius.control, backgroundColor: colors.dangerSoft },
+  errorBox: { padding: spacing.md, borderRadius: radius.control, borderCurve: 'continuous', backgroundColor: colors.dangerSoft },
   errorText: { ...typography.small, color: colors.danger, lineHeight: 18 },
   inactive: { opacity: opacity.disabled },
   // '의견 보내기' 오버레이 — 계정 모달 위에 흰 카드.
@@ -842,7 +842,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     minHeight: 40,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: radius.control,
+    borderRadius: radius.control, borderCurve: 'continuous',
     backgroundColor: colors.surfaceMuted,
   },
   // 2026-12-22 언슬롭 1차: 앰버 채움 + 흰 글자(2.15:1) 대신 accentSoft 면 + accentDark 글자(AA 통과).
@@ -852,7 +852,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   feedbackInput: {
     minHeight: 96,
     maxHeight: 160,
-    borderRadius: radius.control,
+    borderRadius: radius.control, borderCurve: 'continuous',
     backgroundColor: colors.surfaceMuted,
     padding: spacing.md,
     ...typography.body,

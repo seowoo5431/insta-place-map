@@ -107,7 +107,7 @@ test('저장한 곳도 마지막 위치도 없으면 첫 지도는 내 위치에
 test('직접 검색 결과 줄에 주소가 함께 보인다', () => {
   const panel = read('components/PlaceSearchPanel.tsx');
   assert.match(panel, /const address = \(item\.road_address \|\| item\.address \|\| ''\)\.trim\(\)/);
-  assert.match(panel, /<Text style=\{styles\.rowAddress\} numberOfLines=\{1\}>\{address\}<\/Text>/);
+  assert.match(panel, /<Text kind="tight" style=\{styles\.rowAddress\} numberOfLines=\{1\}>\{address\}<\/Text>/);
   // 마지막 줄이 홈 인디케이터에 붙지 않게 아래를 비운다.
   assert.match(panel, /listContent: \{ gap: spacing\.xs, paddingBottom: spacing\.md \}/);
 });

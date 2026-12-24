@@ -1,11 +1,12 @@
 import {  useState, useMemo } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { adUnitIdFor, canRequestAds, loadAdsModule } from '../services/adsNative';
 import { radius, spacing, typography } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
 import { PressableScale } from './PressableScale';
+import { AppText as Text } from './AppText';
 
 export interface AdMobBannerProps {
   /**
@@ -40,7 +41,7 @@ export function AdMobBanner({ onUpgrade }: AdMobBannerProps) {
         {onUpgrade ? (
           <View style={[styles.metaRow, styles.metaRowEnd]}>
             <PressableScale accessibilityRole="button" onPress={onUpgrade} style={styles.upgrade}>
-              <Text style={styles.upgradeText}>광고 제거</Text>
+              <Text kind="tight" style={styles.upgradeText}>광고 제거</Text>
             </PressableScale>
           </View>
         ) : null}
@@ -51,10 +52,10 @@ export function AdMobBanner({ onUpgrade }: AdMobBannerProps) {
   return (
     <View style={styles.bar} accessibilityLabel="광고">
       <View style={styles.metaRow}>
-        <Text style={styles.badge}>광고</Text>
+        <Text kind="tight" style={styles.badge}>광고</Text>
         {onUpgrade ? (
           <PressableScale accessibilityRole="button" onPress={onUpgrade} style={styles.upgrade}>
-            <Text style={styles.upgradeText}>광고 제거</Text>
+            <Text kind="tight" style={styles.upgradeText}>광고 제거</Text>
           </PressableScale>
         ) : null}
       </View>
@@ -100,7 +101,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.surfaceMuted,
     paddingHorizontal: 8,
     paddingVertical: 2,
-    borderRadius: radius.chip,
+    borderRadius: radius.chip, borderCurve: 'continuous',
     overflow: 'hidden',
   },
   upgrade: { paddingVertical: 4, paddingHorizontal: 8 },

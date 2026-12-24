@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import type { ReactNode } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import type { CoordAccuracy } from '../api/types';
@@ -8,6 +8,7 @@ import { coordinateCaption } from '../utils/copyConsistency20261218';
 import { radius, spacing, typography, fontFamily } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
 import type { ThemeColors } from '../theme/dark';
+import { AppText as Text } from './AppText';
 
 /**
  * 좌표 기반 미니 지도 미리보기.
@@ -47,8 +48,8 @@ export function CoordinatePreviewMap({
     return (
       <View style={[styles.canvas, styles.empty, { height }]} accessibilityLabel="위치 미확인">
         <Ionicons name="location-outline" size={20} color={colors.inkFaint} />
-        <Text style={styles.emptyTitle}>위치를 아직 몰라요</Text>
-        <Text style={styles.emptyHint}>후보 위치를 다시 찾거나 위치를 직접 넣어 주세요.</Text>
+        <Text kind="tight" style={styles.emptyTitle}>위치를 아직 몰라요</Text>
+        <Text kind="tight" style={styles.emptyHint}>후보 위치를 다시 찾거나 위치를 직접 넣어 주세요.</Text>
         {emptyAction}
       </View>
     );
@@ -64,19 +65,19 @@ export function CoordinatePreviewMap({
       </View>
       {label ? (
         <View style={styles.labelChip}>
-          <Text style={styles.labelText} numberOfLines={1}>
+          <Text kind="tight" style={styles.labelText} numberOfLines={1}>
             {label}
           </Text>
         </View>
       ) : null}
-      <Text style={styles.meta}>{accuracyText(accuracy)}</Text>
+      <Text kind="tight" style={styles.meta}>{accuracyText(accuracy)}</Text>
     </View>
   );
 }
 
 const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   canvas: {
-    borderRadius: radius.control,
+    borderRadius: radius.control, borderCurve: 'continuous',
     backgroundColor: colors.surfaceWarm,
     borderWidth: 1,
     borderColor: colors.line,
@@ -95,7 +96,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     marginTop: -34,
     width: 68,
     height: 68,
-    borderRadius: 34,
+    borderRadius: 34, borderCurve: 'continuous',
     borderWidth: 1,
     borderColor: colors.line,
     backgroundColor: colors.surface,
@@ -110,7 +111,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     maxWidth: '80%',
     paddingHorizontal: 8,
     paddingVertical: 4,
-    borderRadius: radius.chip,
+    borderRadius: radius.chip, borderCurve: 'continuous',
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.line,

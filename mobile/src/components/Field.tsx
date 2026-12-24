@@ -93,7 +93,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.accentSoft,
     paddingHorizontal: 8,
     paddingVertical: 2,
-    borderRadius: radius.chip,
+    borderRadius: radius.chip, borderCurve: 'continuous',
     overflow: 'hidden',
   },
   /**
@@ -107,7 +107,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.surfaceMuted,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.lineStrong,
-    borderRadius: radius.control,
+    borderRadius: radius.control, borderCurve: 'continuous',
     paddingHorizontal: spacing.lg,
     paddingVertical: 16,
     fontSize: 15,
