@@ -29,6 +29,20 @@ test('partyBackTarget: 화면 안 오버레이를 한 단계씩 먼저 닫는다
 });
 
 /** 새 파티 시트·코드 입력 시트가 가장 위에 뜬다(달력 → 새 파티 → 코드 → 이름). */
+test('partyBackTarget: 사진 뷰어를 다른 오버레이와 경로보다 먼저 닫는다', () => {
+  const base = {
+    calendarOpen: true,
+    nameEditing: true,
+    pickerOpen: true,
+    hasPlan: true,
+    detail: true,
+    createOpen: true,
+    codeOpen: true,
+    tab: 'route' as const,
+  };
+  assert.equal(partyBackTarget({ ...base, photoViewerOpen: true }), 'photo');
+});
+
 test('partyBackTarget: 새 파티·코드 입력 시트를 먼저 닫는다', () => {
   const base = {
     calendarOpen: false,

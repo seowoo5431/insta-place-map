@@ -6,7 +6,7 @@
  * 계정의 `ad_free`가 켜진다.
  *
  * 아직 StoreKit/Play Billing SDK를 붙이지 않은 개발 빌드에서는 `setStoreReceiptProvider()`로
- * 영수증을 가져오는 부분을 갈아 끼울 수 있다(기본은 개발용 영수증). 운영 빌드에서는
+ * 영수증을 가져오는 부분을 갈아 끼울 수 있다(연결 전에는 결제를 차단한다). 운영 빌드에서는
  * 결제 결과의 영수증을 그대로 넘기면 된다.
  */
 
@@ -33,6 +33,12 @@ export function resetStoreReceiptProvider(): void {
   storeReceiptProvider = null;
 }
 
+export const STORE_PURCHASE_UNAVAILABLE = '스토어 결제가 아직 연결되지 않았어요. 결제는 진행되지 않았습니다.';
+
+export function isStorePurchaseAvailable(): boolean {
+  return storeReceiptProvider !== null;
+}
+
 /** 실행 플랫폼에 맞는 결제 제공자. 웹/기타는 테스트 결제. */
 export function purchaseProviderForPlatform(platform: string): PurchaseProvider {
   if (platform === 'ios') return 'apple';
@@ -46,10 +52,10 @@ export function formatKrw(value: number): string {
   return `${String(rounded).replace(/\B(?=(\d{3})+(?!\d))/g, ',')}원`;
 }
 
-/** 스토어 영수증. 개발용 기본값은 서버의 테스트 결제 모드에서만 통과한다. */
+/** 실제 스토어 제공자가 반환한 영수증만 받는다. 연결 전에는 가짜 영수증을 만들지 않는다. */
 export async function loadStoreReceipt(provider: PurchaseProvider): Promise<string | null> {
   if (storeReceiptProvider) return storeReceiptProvider(provider);
-  return `dev-receipt-${provider}-${Date.now()}`;
+  throw new Error(STORE_PURCHASE_UNAVAILABLE);
 }
 
 /**
