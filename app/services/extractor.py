@@ -3755,19 +3755,31 @@ def _name_from_first_line(text: str) -> str | None:
     return None
 
 
+def _name_compare_key(name: str | None) -> str:
+    """상호 비교용 키: 공백과 `&`·`·` 같은 기호를 지우고 소문자로 맞춘다.
+
+    `대왕꽈배기&호떡`(캡션 표기)과 `대왕꽈배기호떡`(지도 표기)처럼 기호만 다른 같은 가게를
+    다른 후보로 세지 않는다(2026-12-25 Dg2Km0cRDNL).
+    """
+    return re.sub(r"[\W_]+", "", unicodedata.normalize("NFKC", str(name or "")).casefold())
+
+
 def _same_place_name(candidate: str, name: str | None, region: str | None) -> bool:
     """지역만 붙은 같은 이름(`성수동 어니언 성수` vs `어니언 성수`)을 후보에서 걸러 낸다.
 
     한쪽이 다른 쪽을 품는 경우(`테스트 카페 156e80` vs `테스트 카페`)도 같은 곳으로 본다.
+    `&`·공백 같은 기호 차이(`대왕꽈배기&호떡` vs `대왕꽈배기호떡`)도 같은 이름으로 본다.
     이런 후보가 남으면 앱이 '다른 후보'로 보여 주고 자동 저장도 막힌다.
     """
     if not name:
         return False
-    left = _squash(candidate).replace(" ", "")
-    right = _squash(name).replace(" ", "")
+    left = _name_compare_key(candidate)
+    right = _name_compare_key(name)
+    if not left or not right:
+        return False
     if left == right:
         return True
-    if region and left == _squash(f"{region} {name}").replace(" ", ""):
+    if region and left == _name_compare_key(f"{region} {name}"):
         return True
     if len(left) >= 3 and len(right) >= 3 and (left in right or right in left):
         return True

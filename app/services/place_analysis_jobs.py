@@ -364,7 +364,13 @@ def _candidate_blocks_strict_auto_save(candidate: dict[str, Any], draft: dict[st
     해시태그 낱말·같은 주소의 다른 입점 후보처럼 신뢰도가 낮은 잡음 후보는 확실히 확인된
     단일 장소(auto_save_match·exact 좌표·지도 장소 id·주소 확인)를 막지 않는다. 대신
     출처를 모르거나 신뢰도가 높은 후보, 캡션 본문이 이름을 말한 주소 후보는 그대로 막는다.
+    다만 확정한 상호와 기호·공백만 다른 같은 이름(`대왕꽈배기&호떡` vs `대왕꽈배기호떡`)은
+    경쟁 후보가 아니라 같은 가게라 막지 않는다(2026-12-25 Dg2Km0cRDNL).
     """
+    candidate_name = str(candidate.get("name") or "").strip()
+    draft_name = str(draft.get("name") or "").strip()
+    if candidate_name and draft_name and extractor._same_place_name(candidate_name, draft_name, draft.get("region")):
+        return False
     source = str(candidate.get("source") or "").strip().lower()
     threshold = _NOISE_CANDIDATE_THRESHOLDS.get(source)
     if threshold is None:
