@@ -1,15 +1,40 @@
 import Foundation
+import ObjectiveC
 import XCTest
 
 /// 땅콩 0.2.0 (1731 · 소스 101c8ea) 무서명·시뮬레이터 빌드의 주요 화면을 게스트(둘러보기) 흐름으로 캡처한다.
 ///
-/// - 로그인 없이 `둘러보기` 만 누른다. 저장·삭제 같은 실서버 쓰기는 하지 않는다.
-/// - 화면 캡처는 (1) XCTest 첨부(xcresult) 와 (2) UI 테스트 러너의 Documents/SimShots PNG 두 곳에 남긴다.
-///   러너 컨테이너에서 직접 꺼낼 수 있어 xcresulttool 이 실패해도 스크린샷을 잃지 않는다.
-/// - `testShareExtensionFromSafari` 는 Safari 에서 링크를 공유해 땅콩 공유 시트(ShareViewController)가
-///   시뮬레이터에서 실제로 뜨는지 보는 **best effort** 확인이다. 실패해도 XCTFail 로 실행을 멈추지 않는다.
+/// 2차(2026-12-25): 1차 실행에서 `땅콩 담기`(PasteLinkSheet) 를 누른 뒤 XCUITest 의 "app to idle"
+/// 대기가 끝나지 않아 화면 캡처가 타임아웃됐다. 그래서
+/// - 요소 `tap()`(누르기 전후 앱 idle 대기) 대신 **좌표 탭**을 쓴다(`tapCenter`).
+/// - 화면 순서를 바꿔 위험한 `땅콩 담기` 시트를 맨 뒤의 별도 테스트(`testAddSheetFromHome`)로 뺀다.
+/// - 각 화면 시각(ISO8601)을 로그에 찍어, 호스트에서 도는 `simctl io screenshot` 필름과 맞춘다.
 final class SimScreensUITests: XCTestCase {
     private let appBundleId = "com.seowoo.pinmap"
+
+    /// XCUITest 의 "app to idle"(quiesce) 대기를 끈다. 1차 실행에서 시뮬레이터의 네이버 지도가 실제로 그려진 뒤
+    /// `땅콩 담기` 시트를 여는 순간 이 대기가 끝나지 않아 화면 캡처가 타임아웃됐다.
+    /// Xcode 26 내부 구현이 달라 메서드를 못 찾으면 조용히 넘어간다(그 경우에도 테스트는 그대로 돈다).
+    @MainActor private func disableIdleWaitIfPossible() {
+        guard let cls = NSClassFromString("XCUIApplicationProcess") else {
+            print("IDLE_WAIT_SWIZZLE class_missing")
+            return
+        }
+        let sel = Selector(("waitForQuiescenceIncludingAnimationsIdle:"))
+        guard let method = class_getInstanceMethod(cls, sel) else {
+            print("IDLE_WAIT_SWIZZLE method_missing")
+            return
+        }
+        let block: @convention(block) (AnyObject, Bool) -> Void = { _, _ in }
+        method_setImplementation(method, imp_implementationWithBlock(block))
+        print("IDLE_WAIT_SWIZZLE applied")
+    }
+
+    private func isoNow() -> String {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter.string(from: Date())
+    }
 
     @MainActor private func shotDir() -> URL {
         let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -26,7 +51,7 @@ final class SimScreensUITests: XCTestCase {
         add(attachment)
         do {
             try screen.pngRepresentation.write(to: shotDir().appendingPathComponent("\(name).png"))
-            print("SHOT \(name)")
+            print("SHOT \(name) iso=\(isoNow())")
         } catch {
             print("SHOT_WRITE_FAILED \(name): \(error)")
         }
@@ -38,6 +63,24 @@ final class SimScreensUITests: XCTestCase {
 
     @MainActor private func anyLabel(_ app: XCUIApplication, _ format: String, _ args: Any...) -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: format, argumentArray: args)).firstMatch
+    }
+
+    /// 앱이 idle 이 되길 기다리지 않고 요소 한가운데를 좌표로 누른다.
+    @MainActor @discardableResult
+    private func tapCenter(_ app: XCUIApplication, _ el: XCUIElement, _ what: String = "") -> Bool {
+        guard el.exists else {
+            print("COORD_TAP_MISSING \(what)")
+            return false
+        }
+        let f = el.frame
+        guard f.width > 0, f.height > 0 else {
+            print("COORD_TAP_ZERO_FRAME \(what)")
+            return false
+        }
+        print("COORD_TAP \(what) frame=\(f)")
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: f.midX, dy: f.midY)).tap()
+        return true
     }
 
     /// 위치·알림 같은 시스템 권한 창이 뜨면 첫 동작을 눌러 화면을 막지 않게 한다.
@@ -54,7 +97,7 @@ final class SimScreensUITests: XCTestCase {
                 for label in preferred {
                     let b = alert.buttons.matching(NSPredicate(format: "label == %@", label)).firstMatch
                     if b.exists && b.isHittable {
-                        b.tap()
+                        b.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
                         tapped = true
                         break
                     }
@@ -62,7 +105,7 @@ final class SimScreensUITests: XCTestCase {
                 if !tapped {
                     let b = alert.buttons.firstMatch
                     if b.exists && b.isHittable {
-                        b.tap()
+                        b.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
                         tapped = true
                     }
                 }
@@ -76,24 +119,22 @@ final class SimScreensUITests: XCTestCase {
         }
     }
 
-    /// 하단 탭(지도·폴더·내 정보)은 접근성 라벨이 컨테이너에 안 붙는 경우가 있어
-    /// 라벨이 화면 아래쪽에 있으면 라벨로, 아니면 탭 칸 좌표로 누른다.
+    /// 하단 탭(지도·폴더·내 정보): 라벨이 화면 아래쪽에 있으면 그 좌표로, 아니면 탭 칸 좌표로 누른다.
     @MainActor private func tapBottomTab(_ app: XCUIApplication, label: String, x: CGFloat) {
         let tab = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
-        if tab.waitForExistence(timeout: 2), tab.exists, tab.isHittable,
-           tab.frame.minY > app.frame.height * 0.78 {
-            print("TAB_BY_LABEL \(label)")
-            tab.tap()
-            return
+        if tab.exists && tab.frame.width > 0 && tab.frame.minY > app.frame.height * 0.78 {
+            if tapCenter(app, tab, "tab:\(label)") { return }
         }
         print("TAB_BY_COORD \(label) x=\(x)")
         app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.93)).tap()
     }
 
-    // MARK: - 1) 게스트 둘러보기 화면 캡처 (01 ~ 10)
+    // MARK: - 1) 게스트 둘러보기 화면 캡처 (01 → 10, 위험한 담기 시트 제외)
 
     @MainActor func testGuestBrowseScreens() {
         continueAfterFailure = true
+        print("TEST_START guest iso=\(isoNow())")
+        disableIdleWaitIfPossible()
         let app = XCUIApplication(bundleIdentifier: appBundleId)
         app.launch()
 
@@ -116,15 +157,14 @@ final class SimScreensUITests: XCTestCase {
         shot("01-login")
         if !loginReady {
             print("LOGIN_DEBUG_BEGIN")
-            print(app.debugDescription)
+            print(String(app.debugDescription.prefix(6000)))
             print("LOGIN_DEBUG_END")
             XCTFail("Login screen did not appear")
             return
         }
 
-        // 2) 둘러보기 → 첫 실행 안내(온보딩 가이드) 또는 지도 홈.
-        //    서버(무료 플랜)가 잠들어 있으면 첫 응답이 오래 걸릴 수 있어 넉넉히 기다린다.
-        browse.tap()
+        // 2) 둘러보기(좌표 탭) → 첫 실행 안내(온보딩 가이드) 또는 지도 홈.
+        tapCenter(app, browse, "둘러보기")
         let addButton = exactButton(app, "땅콩 담기")
         let laterButton = app.buttons.matching(NSPredicate(format: "label IN %@", ["나중에 하기", "나중에 할게요"])).firstMatch
         let nextButton = exactButton(app, "다음")
@@ -145,10 +185,14 @@ final class SimScreensUITests: XCTestCase {
             Thread.sleep(forTimeInterval: 1.2)
             shot("02-first-run-guide")
             if laterButton.exists && laterButton.isHittable {
-                laterButton.tap()
+                tapCenter(app, laterButton, "나중에 하기")
             } else {
                 let close = exactButton(app, "사용 방법 닫기")
-                if close.exists && close.isHittable { close.tap() } else if nextButton.exists { nextButton.tap() }
+                if close.exists && close.isHittable {
+                    tapCenter(app, close, "사용 방법 닫기")
+                } else if nextButton.exists {
+                    tapCenter(app, nextButton, "다음")
+                }
             }
             Thread.sleep(forTimeInterval: 2.0)
             dismissSystemAlerts(app)
@@ -161,7 +205,7 @@ final class SimScreensUITests: XCTestCase {
         print("STEP home_ready=\(homeReady)")
         if !homeReady {
             print("HOME_DEBUG_BEGIN")
-            print(app.debugDescription)
+            print(String(app.debugDescription.prefix(6000)))
             print("HOME_DEBUG_END")
             shot("02-home-not-ready")
             XCTFail("Home screen did not appear after browsing")
@@ -171,9 +215,9 @@ final class SimScreensUITests: XCTestCase {
         dismissSystemAlerts(app)
 
         // 안내가 아직 남아 있으면 한 장 남기고 닫는다.
-        if laterButton.waitForExistence(timeout: 2), laterButton.isHittable {
+        if laterButton.exists && laterButton.isHittable {
             shot("02b-guide-after")
-            laterButton.tap()
+            tapCenter(app, laterButton, "나중에 하기(2)")
             Thread.sleep(forTimeInterval: 1.8)
             dismissSystemAlerts(app)
         }
@@ -182,52 +226,41 @@ final class SimScreensUITests: XCTestCase {
         dismissSystemAlerts(app)
         shot("03-map-home")
 
-        // 3) 지도 검색 패널
+        // 3) 지도 검색 패널 (게스트는 숨김일 수 있음)
         let searchOpen = exactButton(app, "장소 검색 열기")
-        if searchOpen.waitForExistence(timeout: 6), searchOpen.isHittable {
-            searchOpen.tap()
+        if searchOpen.exists && searchOpen.isHittable {
+            tapCenter(app, searchOpen, "장소 검색 열기")
             Thread.sleep(forTimeInterval: 1.6)
             dismissSystemAlerts(app)
             shot("04-map-search")
             let closeSearch = exactButton(app, "장소 검색 닫기")
-            if closeSearch.waitForExistence(timeout: 4), closeSearch.isHittable {
-                closeSearch.tap()
+            if closeSearch.exists && closeSearch.isHittable {
+                tapCenter(app, closeSearch, "장소 검색 닫기")
             } else {
                 let cancel = exactButton(app, "검색 닫기")
-                if cancel.exists && cancel.isHittable { cancel.tap() }
+                if cancel.exists && cancel.isHittable { tapCenter(app, cancel, "검색 닫기") }
             }
             Thread.sleep(forTimeInterval: 1.2)
         } else {
             print("STEP map_search_entry_missing")
         }
 
-        // 4) 담기 시트
-        if addButton.waitForExistence(timeout: 4), addButton.isHittable {
-            addButton.tap()
-            Thread.sleep(forTimeInterval: 1.8)
-            dismissSystemAlerts(app)
-            shot("05-add-sheet")
-            let close = exactButton(app, "닫기")
-            if close.waitForExistence(timeout: 4), close.isHittable {
-                close.tap()
-            } else {
-                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
-            }
-            Thread.sleep(forTimeInterval: 1.3)
-        } else {
-            print("STEP add_button_missing")
-        }
-
-        // 5) 폴더 탭
+        // 4) 폴더 탭
         tapBottomTab(app, label: "폴더", x: 0.375)
         Thread.sleep(forTimeInterval: 2.5)
         dismissSystemAlerts(app)
         shot("06-folders")
 
-        // 6) 동선 입구: 게스트는 담은 곳이 없어 안내 토스트가 뜬다(저장 없이 확인 가능한 동선 화면).
-        let routeEntry = anyLabel(app, "label BEGINSWITH %@", "동선 짜기")
+        // 5) 동선 입구: 게스트는 담은 곳이 없어 안내 토스트가 뜬다(저장 없이 확인 가능한 동선 화면).
+        var routeEntry = anyLabel(app, "label BEGINSWITH %@", "동선 짜기")
+        if !(routeEntry.exists && routeEntry.isHittable) {
+            // 폴더 화면에 없으면 지도 홈 시트에서 찾는다.
+            tapBottomTab(app, label: "지도", x: 0.125)
+            Thread.sleep(forTimeInterval: 2.0)
+            routeEntry = anyLabel(app, "label BEGINSWITH %@", "동선 짜기")
+        }
         if routeEntry.waitForExistence(timeout: 6), routeEntry.isHittable {
-            routeEntry.tap()
+            tapCenter(app, routeEntry, "동선 짜기 입구")
             Thread.sleep(forTimeInterval: 0.7)
             shot("07-route-entry-hint")
             Thread.sleep(forTimeInterval: 1.4)
@@ -235,26 +268,30 @@ final class SimScreensUITests: XCTestCase {
             print("STEP route_entry_missing")
         }
 
-        // 7) 폴더 관리 화면
+        // 6) 폴더 관리 화면
         let manage = exactButton(app, "폴더 관리")
+        if !(manage.exists && manage.isHittable) {
+            tapBottomTab(app, label: "폴더", x: 0.375)
+            Thread.sleep(forTimeInterval: 1.8)
+        }
         if manage.waitForExistence(timeout: 5), manage.isHittable {
-            manage.tap()
+            tapCenter(app, manage, "폴더 관리")
             Thread.sleep(forTimeInterval: 2.0)
             dismissSystemAlerts(app)
             shot("08-folder-manage")
             let back = exactButton(app, "뒤로")
-            if back.waitForExistence(timeout: 4), back.isHittable {
-                back.tap()
+            if back.exists && back.isHittable {
+                tapCenter(app, back, "뒤로")
             } else {
                 let close = exactButton(app, "닫기")
-                if close.exists && close.isHittable { close.tap() }
+                if close.exists && close.isHittable { tapCenter(app, close, "닫기") }
             }
             Thread.sleep(forTimeInterval: 1.3)
         } else {
             print("STEP folder_manage_missing")
         }
 
-        // 8) 내 정보
+        // 7) 내 정보
         tapBottomTab(app, label: "내 정보", x: 0.875)
         let accountClose = exactButton(app, "내 정보 닫기")
         let accountReady = accountClose.waitForExistence(timeout: 8)
@@ -263,78 +300,159 @@ final class SimScreensUITests: XCTestCase {
         dismissSystemAlerts(app)
         shot("09-account")
         if accountReady, accountClose.isHittable {
-            accountClose.tap()
+            tapCenter(app, accountClose, "내 정보 닫기")
             Thread.sleep(forTimeInterval: 1.2)
         }
 
-        // 9) 지도 탭으로 복귀
+        // 8) 지도 탭으로 복귀
         tapBottomTab(app, label: "지도", x: 0.125)
         Thread.sleep(forTimeInterval: 2.2)
         shot("10-map-home-after")
 
-        print("GUEST_BROWSE_SCREENS_DONE")
+        print("GUEST_BROWSE_SCREENS_DONE iso=\(isoNow())")
     }
 
-    // MARK: - 2) iOS 공유 확장 best effort (Safari → 공유 → 땅콩)
+    // MARK: - 2) 담기 시트 best effort (1차에서 idle 대기가 멈췄던 단계)
+
+    @MainActor func testAddSheetFromHome() {
+        continueAfterFailure = true
+        print("TEST_START add_sheet iso=\(isoNow())")
+        disableIdleWaitIfPossible()
+        let app = XCUIApplication(bundleIdentifier: appBundleId)
+        let addButton = exactButton(app, "땅콩 담기")
+        if !(app.state == .runningForeground && addButton.exists) {
+            // 앞 테스트가 남긴 상태가 아니면 로그인/둘러보기에서 홈까지 간다.
+            app.launch()
+            let browse = exactButton(app, "둘러보기")
+            if browse.waitForExistence(timeout: 30) {
+                Thread.sleep(forTimeInterval: 3.0)
+                tapCenter(app, browse, "둘러보기(재진입)")
+                let laterButton = app.buttons.matching(NSPredicate(format: "label IN %@", ["나중에 하기", "나중에 할게요"])).firstMatch
+                Thread.sleep(forTimeInterval: 3.0)
+                if laterButton.exists && laterButton.isHittable { tapCenter(app, laterButton, "나중에 하기(재진입)") }
+            }
+            _ = addButton.waitForExistence(timeout: 40)
+        }
+        Thread.sleep(forTimeInterval: 2.0)
+        if !addButton.exists {
+            print("ADD_STEP add_button_missing")
+            return
+        }
+        print("ADD_STEP before_tap iso=\(isoNow()) frame=\(addButton.frame)")
+        tapCenter(app, addButton, "땅콩 담기")
+        Thread.sleep(forTimeInterval: 3.0)
+        print("ADD_STEP after_tap iso=\(isoNow()) state=\(app.state.rawValue)")
+        let title = app.staticTexts["땅콩 담기"]
+        let linkInput = app.textFields["링크 입력"]
+        let close = exactButton(app, "닫기")
+        print("ADD_STEP probe title_exists=\(title.exists) link_input_exists=\(linkInput.exists) close_exists=\(close.exists)")
+        shot("05-add-sheet")
+        Thread.sleep(forTimeInterval: 1.2)
+        shot("05b-add-sheet-settled")
+
+        // 닫기: 라벨이 같은 요소가 여러 개면 가장 작은 것(닫기 버튼)을 누른다.
+        let closes = app.buttons.matching(NSPredicate(format: "label == '닫기'")).allElementsBoundByIndex
+        var smallest: XCUIElement?
+        for c in closes where c.exists && c.frame.width > 0 {
+            print("ADD_STEP close_candidate frame=\(c.frame)")
+            if smallest == nil || c.frame.width * c.frame.height < smallest!.frame.width * smallest!.frame.height {
+                smallest = c
+            }
+        }
+        if let c = smallest, c.isHittable {
+            tapCenter(app, c, "닫기")
+            Thread.sleep(forTimeInterval: 1.5)
+            shot("05c-after-close")
+        } else {
+            print("ADD_STEP close_button_missing")
+        }
+        print("ADD_SHEET_DONE iso=\(isoNow())")
+    }
+
+    // MARK: - 3) iOS 공유 확장 best effort (Safari → 공유 → 땅콩)
+
+    /// Safari 첫 실행 안내("Continue" / 시트 닫기 X 등)를 넘긴다.
+    @MainActor private func clearSafariOnboarding(_ safari: XCUIApplication, rounds: Int = 8) {
+        for _ in 0..<rounds {
+            var tapped = false
+            let labels = ["Continue", "계속", "Not Now", "나중에", "Close", "Done", "OK", "확인"]
+            for label in labels {
+                let b = safari.buttons[label]
+                if b.exists && b.isHittable {
+                    print("SHARE_STEP onboarding_tap=\(label)")
+                    b.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+                    tapped = true
+                    Thread.sleep(forTimeInterval: 1.2)
+                    break
+                }
+            }
+            if !tapped { break }
+        }
+    }
 
     /// Safari 에서 example.com 을 열고 공유 시트에서 `땅콩` 공유 확장을 띄워 본다.
     /// 화면 캡처(11 ~ 16)와 단계 로그만 남기고, 무엇이 막혀도 XCTFail 로 실행을 멈추지 않는다.
     @MainActor func testShareExtensionFromSafari() {
         continueAfterFailure = true
+        print("TEST_START share iso=\(isoNow())")
+        disableIdleWaitIfPossible()
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         safari.launch()
         Thread.sleep(forTimeInterval: 4.0)
-        print("SHARE_STEP safari_launched state=\(safari.state.rawValue)")
+        print("SHARE_STEP safari_launched state=\(safari.state.rawValue) iso=\(isoNow())")
 
-        // 첫 실행 안내가 있으면 넘긴다.
-        for label in ["Continue", "계속", "Start Browsing", "Not Now", "나중에", "확인", "OK"] {
-            let b = safari.buttons[label]
-            if b.exists && b.isHittable {
-                print("SHARE_STEP onboarding_tap=\(label)")
-                b.tap()
-                Thread.sleep(forTimeInterval: 1.0)
-            }
-        }
+        clearSafariOnboarding(safari)
         shot("11-safari-start")
 
-        // 주소창 열기 → URL 입력 → 이동
+        // 주소창 열기 → (첫 실행 안내가 이어서 뜨면 넘기고) → URL 입력 → 이동
         let addressPred = NSPredicate(
-            format: "label CONTAINS[c] 'Address' OR label CONTAINS[c] '주소' OR label CONTAINS[c] 'Search or enter' OR label CONTAINS[c] '검색 또는 웹'"
+            format: "label CONTAINS[c] 'Address' OR label CONTAINS[c] '주소' OR label CONTAINS[c] 'Search or enter' OR label CONTAINS[c] '검색 또는 웹' OR label CONTAINS[c] '웹 검색'"
         )
         let addressButton = safari.buttons.matching(addressPred).firstMatch
         if addressButton.waitForExistence(timeout: 4), addressButton.isHittable {
             print("SHARE_STEP address_button=\(addressButton.label)")
-            addressButton.tap()
-        } else if safari.textFields.firstMatch.waitForExistence(timeout: 2), safari.textFields.firstMatch.isHittable {
-            print("SHARE_STEP address_textfield_direct")
-            safari.textFields.firstMatch.tap()
+            addressButton.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         } else {
             print("SHARE_STEP address_fallback_coord")
             safari.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.92)).tap()
         }
-        Thread.sleep(forTimeInterval: 1.2)
+        Thread.sleep(forTimeInterval: 1.5)
+        clearSafariOnboarding(safari)
+        shot("11b-safari-after-address-tap")
 
-        let field = safari.textFields.firstMatch
-        if field.waitForExistence(timeout: 5), field.isHittable {
-            field.tap()
-            Thread.sleep(forTimeInterval: 0.5)
-            field.typeText("https://example.com/")
-            Thread.sleep(forTimeInterval: 0.8)
-            let go = safari.keyboards.buttons.matching(
-                NSPredicate(format: "label IN %@", ["go", "Go", "이동", "이동하기", "검색", "Search"])
-            ).firstMatch
-            if go.exists && go.isHittable {
-                print("SHARE_STEP keyboard_go=\(go.label)")
-                go.tap()
-            } else {
-                print("SHARE_STEP keyboard_go_missing return_key")
-                safari.typeText("\n")
+        var typed = false
+        for attempt in 0..<3 {
+            let field = safari.textFields.firstMatch
+            if field.exists && field.isHittable {
+                field.tap()
+                Thread.sleep(forTimeInterval: 0.6)
+                field.typeText("https://example.com/")
+                Thread.sleep(forTimeInterval: 0.8)
+                let go = safari.keyboards.buttons.matching(
+                    NSPredicate(format: "label IN %@", ["go", "Go", "이동", "이동하기", "검색", "Search"])
+                ).firstMatch
+                if go.exists && go.isHittable {
+                    print("SHARE_STEP keyboard_go=\(go.label)")
+                    go.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+                } else {
+                    print("SHARE_STEP keyboard_go_missing return_key")
+                    safari.typeText("\n")
+                }
+                typed = true
+                break
             }
-            print("SHARE_STEP url_typed")
-        } else {
-            print("SHARE_STEP textfield_missing")
+            print("SHARE_STEP textfield_missing attempt=\(attempt)")
+            clearSafariOnboarding(safari, rounds: 4)
+            // 다시 주소창을 누르거나 안내를 넘긴 뒤 재시도
+            if addressButton.exists && addressButton.isHittable {
+                addressButton.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            } else {
+                safari.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.92)).tap()
+            }
+            Thread.sleep(forTimeInterval: 1.5)
         }
+        print("SHARE_STEP url_typed=\(typed)")
         Thread.sleep(forTimeInterval: 5.0)
         dismissSystemAlerts(safari)
         shot("12-safari-page")
@@ -347,7 +465,7 @@ final class SimScreensUITests: XCTestCase {
         let shareButton = safari.buttons.matching(sharePred).firstMatch
         if shareButton.waitForExistence(timeout: 4), shareButton.isHittable {
             print("SHARE_STEP share_button=\(shareButton.label)")
-            shareButton.tap()
+            shareButton.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             shared = true
         } else {
             let menu = safari.buttons.matching(
@@ -355,12 +473,12 @@ final class SimScreensUITests: XCTestCase {
             ).firstMatch
             if menu.waitForExistence(timeout: 3), menu.isHittable {
                 print("SHARE_STEP page_menu=\(menu.label)")
-                menu.tap()
+                menu.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
                 Thread.sleep(forTimeInterval: 1.5)
                 let b2 = safari.buttons.matching(sharePred).firstMatch
                 if b2.waitForExistence(timeout: 3), b2.isHittable {
                     print("SHARE_STEP share_button_in_menu=\(b2.label)")
-                    b2.tap()
+                    b2.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
                     shared = true
                 }
             }
@@ -425,13 +543,13 @@ final class SimScreensUITests: XCTestCase {
                     if closeButton == nil || c.frame.width < closeButton!.frame.width { closeButton = c }
                 }
                 if let c = closeButton, c.isHittable {
-                    c.tap()
+                    c.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
                     Thread.sleep(forTimeInterval: 1.5)
                     shot("16-share-closed")
                 } else {
                     let sbClose = springboard.buttons["공유 창 닫기"].firstMatch
                     if sbClose.exists && sbClose.isHittable {
-                        sbClose.tap()
+                        sbClose.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
                         Thread.sleep(forTimeInterval: 1.5)
                         shot("16-share-closed")
                     } else {
@@ -446,6 +564,6 @@ final class SimScreensUITests: XCTestCase {
             }
         }
 
-        print("SHARE_EXTENSION_DONE")
+        print("SHARE_EXTENSION_DONE iso=\(isoNow())")
     }
 }

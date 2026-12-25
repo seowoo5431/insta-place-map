@@ -32,6 +32,43 @@ say() { echo "[qa1731] $*"; }
 group() { echo "::group::$*"; }
 endgroup() { echo "::endgroup::"; }
 
+# 화면 필름: UI 테스트가 XCUITest idle 대기로 멈춰도 호스트에서 simctl 로 화면을 주기적으로 찍어 둔다.
+# 앱 프로세스 CPU 도 함께 적어 멈춤이 무한루프인지 유휴인지 구분한다.
+start_film() {
+  mkdir -p "$OUT/film"
+  rm -f "$WORK/film.stop"
+  : > "$OUT/film/times.txt"
+  : > "$OUT/film/cpu.txt"
+  (
+    i=0
+    while [ ! -f "$WORK/film.stop" ]; do
+      i=$((i+1))
+      ts=$(date -u +%H:%M:%S)
+      name=$(printf '%s/f-%03d.png' "$OUT/film" "$i")
+      ( xcrun simctl io "$SIM_UDID" screenshot "$name" >/dev/null 2>&1 ) &
+      sp=$!
+      for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do kill -0 "$sp" 2>/dev/null || break; sleep 1; done
+      if kill -0 "$sp" 2>/dev/null; then
+        kill "$sp" 2>/dev/null || true
+        rm -f "$name"
+        echo "$ts f-$i TIMEOUT" >> "$OUT/film/times.txt"
+      else
+        echo "$ts f-$i" >> "$OUT/film/times.txt"
+      fi
+      {
+        echo "--- $ts"
+        ps -axo pid,%cpu,rss,command | grep -E "ttangkong-sim-1731|com\.seowoo\.pinmap" | grep -v grep || true
+      } >> "$OUT/film/cpu.txt" 2>/dev/null || true
+      sleep 2
+    done
+  ) &
+  FILM_PID=$!
+}
+stop_film() {
+  touch "$WORK/film.stop" 2>/dev/null || true
+  wait "${FILM_PID:-}" 2>/dev/null || true
+}
+
 # ---------------------------------------------------------------------------
 group "Verify source is 101c8ea plus QA files only"
 cd "$WS"
@@ -243,17 +280,36 @@ group "Warm production API and run guest browse UI test"
 cd "$work"
 # 무료 플랜 서버가 잠들어 있으면 첫 응답이 느리므로 미리 깨운다(읽기 전용 GET).
 curl -fsS --max-time 90 "$PROD_API/api/health" >/dev/null && curl -fsS --max-time 60 "$PROD_API/api/health" >/dev/null && echo "API_WARM"
+start_film
 set +e
 "${ui[@]}" test-without-building -only-testing:SimScreensUITests/SimScreensUITests/testGuestBrowseScreens \
   -resultBundlePath "$work/SimScreens.xcresult" > "$work/ui-tests.log" 2>&1
 test_rc=$?
 set -e
 echo "UI_TEST_EXIT=$test_rc" | tee "$work/ui-test-exit.txt"
-grep -E '^(STEP|SHOT|TAB_|SYSTEM_ALERT|GUEST_BROWSE)' "$work/ui-tests.log" | tail -n 100 || true
+grep -E '^(STEP|SHOT|TAB_|SYSTEM_ALERT|GUEST_BROWSE|COORD_TAP)' "$work/ui-tests.log" | tail -n 100 || true
 tail -n 40 "$work/ui-tests.log" || true
 mkdir -p "$work/runner-shots-main"
 while IFS= read -r d; do
   [ -d "$d" ] && cp "$d"/*.png "$work/runner-shots-main/" 2>/dev/null || true
+done < <(find "$HOME/Library/Developer/CoreSimulator/Devices/$SIM_UDID/data/Containers/Data/Application" -type d -name SimShots 2>/dev/null || true)
+endgroup
+
+# ---------------------------------------------------------------------------
+group "Try add sheet from home (best effort)"
+cd "$work"
+set +e
+"${ui[@]}" test-without-building -only-testing:SimScreensUITests/SimScreensUITests/testAddSheetFromHome \
+  -resultBundlePath "$work/AddSheet.xcresult" > "$work/add-ui-tests.log" 2>&1
+add_rc=$?
+set -e
+stop_film
+echo "ADD_UI_TEST_EXIT=$add_rc" | tee "$work/add-ui-test-exit.txt"
+grep -E '^(ADD_STEP|ADD_SHEET_DONE|SHOT |COORD_TAP)' "$work/add-ui-tests.log" | tail -n 60 || true
+tail -n 30 "$work/add-ui-tests.log" || true
+mkdir -p "$work/runner-shots-add"
+while IFS= read -r d; do
+  [ -d "$d" ] && cp "$d"/*.png "$work/runner-shots-add/" 2>/dev/null || true
 done < <(find "$HOME/Library/Developer/CoreSimulator/Devices/$SIM_UDID/data/Containers/Data/Application" -type d -name SimShots 2>/dev/null || true)
 endgroup
 
@@ -277,16 +333,19 @@ endgroup
 # ---------------------------------------------------------------------------
 group "Export screenshots and collect logs"
 cd "$work"
-mkdir -p exports exports-share
+mkdir -p exports exports-add exports-share
 if [ -d SimScreens.xcresult ]; then
   xcrun xcresulttool export attachments --path SimScreens.xcresult --output-path "$work/exports" > export.log 2>&1 || echo "xcresulttool export attachments failed (see export.log)"
+fi
+if [ -d AddSheet.xcresult ]; then
+  xcrun xcresulttool export attachments --path AddSheet.xcresult --output-path "$work/exports-add" > export-add.log 2>&1 || echo "xcresulttool export attachments (add) failed"
 fi
 if [ -d ShareSheet.xcresult ]; then
   xcrun xcresulttool export attachments --path ShareSheet.xcresult --output-path "$work/exports-share" > export-share.log 2>&1 || echo "xcresulttool export attachments (share) failed"
 fi
-SIMSHOTS_DIRS="$(printf '%s\n' "$work/runner-shots-main" "$work/runner-shots-share")"
+SIMSHOTS_DIRS="$(printf '%s\n' "$work/runner-shots-main" "$work/runner-shots-add" "$work/runner-shots-share")"
 export SIMSHOTS_DIRS
-python3 "$WS/qa/ios-sim-1731/collect_shots.py" "$OUT/shots" "$work/exports" "$work/exports-share" || echo "COLLECT_SHOTS_EMPTY"
+python3 "$WS/qa/ios-sim-1731/collect_shots.py" "$OUT/shots" "$work/exports" "$work/exports-add" "$work/exports-share" || echo "COLLECT_SHOTS_EMPTY"
 xcrun simctl io "$SIM_UDID" screenshot "$OUT/host-final-screen.png" >/dev/null 2>&1 || true
 xcrun simctl spawn "$SIM_UDID" log show --last 15m --style compact --predicate "process == \"$APP_EXE\"" > "$work/sim-app.log" 2>/dev/null || true
 grep -nEi 'error|exception|fatal|unhandled|crash|NSURLError|TypeError|ReferenceError' "$work/sim-app.log" 2>/dev/null | head -n 300 > "$OUT/sim-app-errors.txt" || true
@@ -307,6 +366,7 @@ endgroup
   echo "- 시뮬레이터: ${SIM_DEVNAME} (\`${SIM_UDID}\`)"
   echo "- 앱: \`$SIM_APP_ID\` ${APP_VERSION} (${APP_BUILD})"
   echo "- UI 테스트 종료 코드(게스트 둘러보기): $(sed -n 's/^UI_TEST_EXIT=//p' "$work/ui-test-exit.txt" 2>/dev/null || echo unknown)"
+  echo "- 담기 시트 best effort 테스트 종료 코드: $(sed -n 's/^ADD_UI_TEST_EXIT=//p' "$work/add-ui-test-exit.txt" 2>/dev/null || echo unknown)"
   echo "- 공유 확장 best effort 테스트 종료 코드: $(sed -n 's/^SHARE_UI_TEST_EXIT=//p' "$work/share-ui-test-exit.txt" 2>/dev/null || echo unknown)"
   echo "- .app.zip: $(ls -lh "$OUT/ttangkong-sim-1731.app.zip" 2>/dev/null | awk '{print $5}' || echo missing)"
   echo
@@ -323,6 +383,18 @@ endgroup
   echo "## UI 테스트 단계 기록"
   echo '```'
   grep -E '^(STEP|SHOT|TAB_|SYSTEM_ALERT|GUEST_BROWSE)' "$work/ui-tests.log" 2>/dev/null | tail -n 120 || true
+  echo '```'
+  echo
+  echo "## 담기 시트 시도 기록 (best effort)"
+  echo '```'
+  grep -E '^(ADD_STEP|ADD_SHEET_DONE|SHOT |COORD_TAP)' "$work/add-ui-tests.log" 2>/dev/null | tail -n 60 || true
+  echo '```'
+  echo
+  echo "## 호스트 필름 프레임 · CPU"
+  echo '```'
+  tail -n 30 "$OUT/film/times.txt" 2>/dev/null || true
+  echo '--- cpu (앱 프로세스) ---'
+  grep -E "ttangkong-sim-1731\.app/app|PinmapShareExtension" "$OUT/film/cpu.txt" 2>/dev/null | tail -n 30 || true
   echo '```'
   echo
   echo "## 공유 확장 시도 기록 (best effort)"
@@ -343,8 +415,10 @@ endgroup
 cat "$OUT/summary.md" >> "${GITHUB_STEP_SUMMARY:-/dev/null}" || true
 
 # 로그 파일을 산출물 폴더로 모은다.
-cp "$work/ui-tests.log" "$work/share-ui-tests.log" "$work/test-build.log" "$work/project-list.log" "$work/export.log" "$OUT/" 2>/dev/null || true
-cp "$work/export-share.log" "$OUT/" 2>/dev/null || true
+cp "$work/ui-tests.log" "$work/add-ui-tests.log" "$work/share-ui-tests.log" "$work/test-build.log" "$work/project-list.log" "$work/export.log" "$OUT/" 2>/dev/null || true
+cp "$work/export-add.log" "$work/export-share.log" "$OUT/" 2>/dev/null || true
+cp "$work/sim-app.log" "$OUT/sim-app.log" 2>/dev/null || true
+cp "$work/share-ext.log" "$OUT/share-ext.log" 2>/dev/null || true
 
 # ---------------------------------------------------------------------------
 group "Check UI test result and screenshot count"
