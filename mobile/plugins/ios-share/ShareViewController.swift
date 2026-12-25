@@ -25,6 +25,15 @@ import UserNotifications
 //     동기화한 캐시를 먼저 그리고, 로그인 상태면 공유 전용 토큰으로 서버의 최신 목록을
 //     짧게 확인한다. 캐시가 없거나 서버가 느려도 `내 장소에 저장`·`새 폴더 만들기`는 된다.
 //
+// 2026-12-25 서우 님 제보(헤더 아래 20pt만 보이고 나머지 흰 화면):
+//   - iOS 26 은 공유 확장의 뷰를 **내용의 Auto Layout 높이**만큼만 잡는다. 빈 `UIScrollView` 는
+//     높이에 아무것도 기여하지 않아 본문 높이가 0으로 붕괴했고, 그 밖은 호스트 시트의 흰 배경이었다.
+//   - 게다가 iOS 26 의 공유 시트는 호스트가 large detent 하나로만 그리므로, 확장 쪽에서 시트 높이를
+//     줄일 수 없다(detents 를 바꿔도 반영되지 않는다 — Apple Frameworks Engineer 답변).
+//   - 그래서 확장 Info.plist 에 `NSExtensionShareWantsFullScreenPresentation = true`(withIosShare.cjs)로
+//     전체 화면을 받고, 어두운 배경 위에 **키보드 높이(화면의 약 41%, 최대 360pt)의 하단 카드**를 직접 그린다.
+//     카드 높이는 내용을 따라가되 최대에서 멈추고, 남는 폴더 목록은 카드 안에서 스크롤한다.
+//
 //   응답(200/202 + job_id) 확인과 큐 정리는 본 앱(ShareUploadBackgroundSubscriber)이 맡는다.
 //   확장은 응답을 볼 수 없으므로 큐를 지우지 않는다. 실패·오프라인·강제종료면 큐에 남아
 //   앱이 같은 idempotency_key로 다시 보낸다(서버가 owner·링크·캡션으로 중복을 거른다).
@@ -60,8 +69,9 @@ final class ShareViewController: UIViewController {
   override func viewDidLoad() {
     super.viewDidLoad()
     // 2026-12-21: 폰이 다크 모드여도 공유 시트는 늘 흰색이다(검은 반화면 제거·서우 님 시안).
+    // 2026-12-25: 전체 화면(Info.plist 키) 위에 어두운 배경 + 흰 카드를 직접 그리므로 루트는 투명하다.
     overrideUserInterfaceStyle = .light
-    view.backgroundColor = .white
+    view.backgroundColor = .clear
     sheet.translatesAutoresizingMaskIntoConstraints = false
     view.addSubview(sheet)
     NSLayoutConstraint.activate([
@@ -704,11 +714,14 @@ final class ShareViewController: UIViewController {
 
 // MARK: - 공유 시트 화면 (쏙핀 스타일 폴더 선택 바텀 시트)
 
-/// 공유 시트에서 폴더를 고르는 **흰색** 화면(2026-12-21 서우 님 사진 시안).
+/// 공유 시트에서 폴더를 고르는 **흰색 하단 카드**(2026-12-21 서우 님 사진 시안 → 2026-12-25 컴팩트 카드).
+///
+/// 전체 화면을 덮는 어두운 배경(바깥을 누르면 닫기) 위에 카드를 아래에서 띄운다.
+/// 카드 높이는 내용을 따라가되 키보드 높이(화면의 약 41%, 최대 360pt)에서 멈춘다.
 ///
 /// - 상단 그랩바·`닫기`·제목·`앱에서 열기`·부제
-/// - `+ 새 폴더 만들기` 줄과 내 폴더 목록(색 아이콘·이름·`N개 장소`·`최근` 배지·화살표)
-/// - 맨 아래 `내 장소에 저장`(폴더 지정 없이 바로 담기) — 폴더가 없거나 못 불러와도 된다.
+/// - 스크롤: `+ 새 폴더 만들기` 줄과 내 폴더 목록(색 아이콘·이름·`N개 장소`·`최근` 배지·화살표)
+/// - 카드 하단 고정: `내 장소에 저장`(폴더 지정 없이 바로 담기) — 폴더가 많아도 항상 보인다.
 final class ShareSheetView: UIView {
   struct Folder {
     let id: String
@@ -725,13 +738,25 @@ final class ShareSheetView: UIView {
   /// nil 이면 폴더 지정 없이 내 장소에 바로 저장.
   var onSelect: ((String?) -> Void)?
 
+  /// 화면 전체를 덮는 어두운 배경(바깥을 누르면 닫는다).
+  private let backdrop = UIControl()
+  /// 아래에서 올라오는 흰 카드 — 높이는 내용에 맞추되 최대 키보드 높이로 묶는다.
+  private let card = UIView()
+  private var cardMaxHeightConstraint: NSLayoutConstraint?
   private let grabber = UIView()
   private let closeButton = UIButton(type: .system)
   private let openAppButton = UIButton(type: .system)
   private let titleLabel = UILabel()
   private let subtitleLabel = UILabel()
   private let topDivider = UIView()
+  private let bottomDivider = UIView()
   private let scrollView = UIScrollView()
+
+  /// 카드 최대 높이 — 키보드가 올라온 정도(화면의 약 41%, 최대 360pt).
+  private static let cardHeightRatio: CGFloat = 0.41
+  private static let cardHeightCap: CGFloat = 360
+  /// 내용이 아주 적어도 카드는 키보드 높이만큼(약 300pt)은 올라온다(화면이 작으면 최대 높이가 우선).
+  private static let cardMinHeight: CGFloat = 300
   private let stack = UIStackView()
   private let errorLabel = UILabel()
   private let newFolderButton = RowButton(
@@ -756,7 +781,8 @@ final class ShareSheetView: UIView {
 
   override init(frame: CGRect) {
     super.init(frame: frame)
-    backgroundColor = .white
+    // 2026-12-25: 전체 화면을 덮는 투명 오버레이 — 흰색은 하단 카드(`card`)만 칠한다.
+    backgroundColor = .clear
     build()
   }
 
@@ -816,7 +842,36 @@ final class ShareSheetView: UIView {
 
   // MARK: - 만들기
 
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    // 화면 높이(세로·가로)에 맞춰 카드 최대 높이를 다시 정한다.
+    guard bounds.height > 0 else { return }
+    let cap = Self.maxCardHeight(for: bounds.height)
+    if let constraint = cardMaxHeightConstraint, abs(constraint.constant - cap) > 0.5 {
+      constraint.constant = cap
+    }
+  }
+
+  /// 카드 최대 높이 — 세로에서는 화면의 약 41%(최대 360pt, 키보드 높이),
+  /// 가로·아주 작은 화면에서는 화면의 82%까지 쓴다.
+  static func maxCardHeight(for containerHeight: CGFloat) -> CGFloat {
+    if containerHeight < 500 { return min(containerHeight * 0.82, cardHeightCap) }
+    return min(containerHeight * cardHeightRatio, cardHeightCap)
+  }
+
   private func build() {
+    // 2026-12-25: 전체 화면 위에 어두운 배경 + 하단 카드(예전에는 루트를 흰색으로 칠해 시트 전체를 덮었다).
+    backdrop.backgroundColor = UIColor(white: 0, alpha: 0.38)
+    backdrop.addTarget(self, action: #selector(closeTapped), for: .touchUpInside)
+    backdrop.accessibilityLabel = "공유 창 닫기"
+    backdrop.accessibilityTraits = .button
+
+    card.backgroundColor = .white
+    card.layer.cornerRadius = 24
+    card.layer.cornerCurve = .continuous
+    card.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
+    card.clipsToBounds = true
+
     grabber.backgroundColor = UIColor(red: 0.78, green: 0.78, blue: 0.80, alpha: 1)
     grabber.layer.cornerRadius = 2.5
 
@@ -879,8 +934,10 @@ final class ShareSheetView: UIView {
     defaultButton.accessibilityLabel = "내 장소에 저장, 폴더 지정 없이 바로 담기"
 
     scrollView.alwaysBounceVertical = true
-    scrollView.showsVerticalScrollIndicator = false
+    scrollView.showsVerticalScrollIndicator = true
     scrollView.contentInsetAdjustmentBehavior = .never
+
+    bottomDivider.backgroundColor = Self.lineColor
 
     stack.axis = .vertical
     stack.spacing = 0
@@ -891,54 +948,80 @@ final class ShareSheetView: UIView {
     let bottomSpace = UIView()
     bottomSpace.backgroundColor = .clear
 
-    for arranged in [topSpace, errorContainer, newFolderButton, folderStack, statusContainer, Self.insetDivider(), defaultButton, bottomSpace] {
+    // 2026-12-25: `내 장소에 저장` 은 스크롤 밖 카드 하단에 고정한다 — 폴더가 많아도 항상 보인다.
+    for arranged in [topSpace, errorContainer, newFolderButton, folderStack, statusContainer, bottomSpace] {
       stack.addArrangedSubview(arranged)
     }
     scrollView.addSubview(stack)
 
-    for subview in [grabber, closeButton, openAppButton, titleLabel, subtitleLabel, topDivider, scrollView] {
+    for subview in [backdrop, card] {
       subview.translatesAutoresizingMaskIntoConstraints = false
       addSubview(subview)
     }
+    for subview in [grabber, closeButton, openAppButton, titleLabel, subtitleLabel, topDivider, scrollView, bottomDivider, defaultButton] {
+      subview.translatesAutoresizingMaskIntoConstraints = false
+      card.addSubview(subview)
+    }
 
-    let safe = safeAreaLayoutGuide
     // 375pt 폭에서도 제목이 `닫기`·`앱에서 열기`와 겹치지 않게 가운데를 우선하되,
     // 자리가 모자라면 버튼과의 여백(8pt)을 지키려고 살짝 왼쪽으로 밀린다.
-    let titleCenter = titleLabel.centerXAnchor.constraint(equalTo: centerXAnchor)
+    let titleCenter = titleLabel.centerXAnchor.constraint(equalTo: card.centerXAnchor)
     titleCenter.priority = .defaultHigh
+    // 내용이 짧으면 카드가 내용 높이까지만 올라오고, 길면 이 최대 높이에서 멈추고 스크롤한다.
+    let cardMaxHeight = card.heightAnchor.constraint(lessThanOrEqualToConstant: Self.cardHeightCap)
+    cardMaxHeightConstraint = cardMaxHeight
+    let cardMinHeight = card.heightAnchor.constraint(greaterThanOrEqualToConstant: Self.cardMinHeight)
+    cardMinHeight.priority = UILayoutPriority(500)
+    // 스크롤 영역은 내용 높이를 따라가되(750), 카드 최대 높이에 닿으면 그 자리에서 스크롤된다.
+    // (예전에는 이 높이가 어디에도 묶이지 않아 iOS 26 이 높이 0으로 잡고 본문을 잘라 냈다.)
+    let scrollFitsContent = scrollView.heightAnchor.constraint(equalTo: stack.heightAnchor)
+    scrollFitsContent.priority = UILayoutPriority(750)
+
     NSLayoutConstraint.activate([
-      titleCenter,
-      grabber.topAnchor.constraint(equalTo: topAnchor, constant: 8),
-      grabber.centerXAnchor.constraint(equalTo: centerXAnchor),
+      backdrop.topAnchor.constraint(equalTo: topAnchor),
+      backdrop.bottomAnchor.constraint(equalTo: bottomAnchor),
+      backdrop.leadingAnchor.constraint(equalTo: leadingAnchor),
+      backdrop.trailingAnchor.constraint(equalTo: trailingAnchor),
+
+      card.leadingAnchor.constraint(equalTo: leadingAnchor),
+      card.trailingAnchor.constraint(equalTo: trailingAnchor),
+      card.bottomAnchor.constraint(equalTo: bottomAnchor),
+      cardMaxHeight,
+      cardMinHeight,
+
+      grabber.topAnchor.constraint(equalTo: card.topAnchor, constant: 8),
+      grabber.centerXAnchor.constraint(equalTo: card.centerXAnchor),
       grabber.widthAnchor.constraint(equalToConstant: 36),
       grabber.heightAnchor.constraint(equalToConstant: 5),
 
-      titleLabel.topAnchor.constraint(equalTo: safe.topAnchor, constant: 28),
+      titleCenter,
+      titleLabel.topAnchor.constraint(equalTo: card.topAnchor, constant: 26),
       titleLabel.leadingAnchor.constraint(greaterThanOrEqualTo: closeButton.trailingAnchor, constant: 8),
       titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: openAppButton.leadingAnchor, constant: -8),
 
-      closeButton.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
+      closeButton.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 16),
       closeButton.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
       closeButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 32),
 
-      openAppButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
+      openAppButton.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -16),
       openAppButton.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
       openAppButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 32),
 
       subtitleLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 5),
-      subtitleLabel.centerXAnchor.constraint(equalTo: centerXAnchor),
-      subtitleLabel.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 20),
-      subtitleLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -20),
+      subtitleLabel.centerXAnchor.constraint(equalTo: card.centerXAnchor),
+      subtitleLabel.leadingAnchor.constraint(greaterThanOrEqualTo: card.leadingAnchor, constant: 20),
+      subtitleLabel.trailingAnchor.constraint(lessThanOrEqualTo: card.trailingAnchor, constant: -20),
 
-      topDivider.topAnchor.constraint(equalTo: subtitleLabel.bottomAnchor, constant: 14),
-      topDivider.leadingAnchor.constraint(equalTo: leadingAnchor),
-      topDivider.trailingAnchor.constraint(equalTo: trailingAnchor),
+      topDivider.topAnchor.constraint(equalTo: subtitleLabel.bottomAnchor, constant: 12),
+      topDivider.leadingAnchor.constraint(equalTo: card.leadingAnchor),
+      topDivider.trailingAnchor.constraint(equalTo: card.trailingAnchor),
       topDivider.heightAnchor.constraint(equalToConstant: 0.5),
 
       scrollView.topAnchor.constraint(equalTo: topDivider.bottomAnchor),
-      scrollView.leadingAnchor.constraint(equalTo: leadingAnchor),
-      scrollView.trailingAnchor.constraint(equalTo: trailingAnchor),
-      scrollView.bottomAnchor.constraint(equalTo: bottomAnchor),
+      scrollView.leadingAnchor.constraint(equalTo: card.leadingAnchor),
+      scrollView.trailingAnchor.constraint(equalTo: card.trailingAnchor),
+      scrollView.bottomAnchor.constraint(equalTo: bottomDivider.topAnchor),
+      scrollFitsContent,
 
       stack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor),
       stack.leadingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.leadingAnchor),
@@ -946,8 +1029,17 @@ final class ShareSheetView: UIView {
       stack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor),
       stack.widthAnchor.constraint(equalTo: scrollView.frameLayoutGuide.widthAnchor),
 
+      bottomDivider.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 20),
+      bottomDivider.trailingAnchor.constraint(equalTo: card.trailingAnchor),
+      bottomDivider.heightAnchor.constraint(equalToConstant: 0.5),
+      bottomDivider.bottomAnchor.constraint(equalTo: defaultButton.topAnchor),
+
+      defaultButton.leadingAnchor.constraint(equalTo: card.leadingAnchor),
+      defaultButton.trailingAnchor.constraint(equalTo: card.trailingAnchor),
+      defaultButton.bottomAnchor.constraint(equalTo: card.safeAreaLayoutGuide.bottomAnchor),
+
       topSpace.heightAnchor.constraint(equalToConstant: 6),
-      bottomSpace.heightAnchor.constraint(equalToConstant: 28),
+      bottomSpace.heightAnchor.constraint(equalToConstant: 10),
     ])
   }
 
@@ -1066,7 +1158,7 @@ final class ShareSheetView: UIView {
       }
 
       NSLayoutConstraint.activate([
-        heightAnchor.constraint(equalToConstant: 62),
+        heightAnchor.constraint(equalToConstant: 58),
         iconBox.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 20),
         iconBox.centerYAnchor.constraint(equalTo: centerYAnchor),
         iconBox.widthAnchor.constraint(equalToConstant: 45),

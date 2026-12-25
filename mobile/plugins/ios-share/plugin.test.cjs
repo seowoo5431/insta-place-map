@@ -118,9 +118,10 @@ test('공유 시트는 서버 응답을 기다리지 않고 즉시 닫는다(202
   const accept = swift.slice(swift.indexOf('private func accept('), swift.indexOf('/// `앱에서 열기`'));
   assert.ok(accept.length > 0, 'accept 구현을 찾지 못했다');
   assert.doesNotMatch(accept, /\.data\(for:/);
-  // 검은 반화면은 시트를 흰색으로 칠하고(다크 모드에서도 라이트 고정) 내용을 그려 없앤다.
+  // 검은 반화면·빈 흰 화면은 전체 화면 위에 어두운 배경과 흰 카드를 직접 그려 없앤다(2026-12-25).
   assert.match(swift, /overrideUserInterfaceStyle = \.light/);
-  assert.match(swift, /view\.backgroundColor = \.white/);
+  assert.match(swift, /view\.backgroundColor = \.clear/);
+  assert.match(swift, /card\.backgroundColor = \.white/);
   assert.match(swift, /backgroundColor = \.white/);
   // 일반 URLSession.shared 가 아니라 확장 전용 식별자의 백그라운드 세션에 맡긴다.
   assert.ok(swift.includes('URLSessionConfiguration.background(withIdentifier: "\\(group).ios-share.upload")'));
@@ -330,6 +331,75 @@ test('공유 화면 자리표시자는 withIosShare 의 문자열 replace 가 �
   // withIosShare.cjs 는 String.prototype.replace 로 첫 번째 자리표시자만 바꾼다.
   assert.equal(swift.split('__APP_GROUP__').length - 1, 1);
   assert.equal(swift.split('__API_BASE_URL__').length - 1, 1);
+});
+
+test('공유 확장은 전체 화면 키로 키보드 높이의 하단 카드를 직접 그리고 스크롤 높이를 내용에 묶는다(2026-12-25)', () => {
+  // ① 전체 화면 표시 키는 Share 확장 전용 이름이고 NSExtensionAttributes 아래에 있어야 한다.
+  const cjs = readFileSync(join(__dirname, 'withIosShare.cjs'), 'utf8');
+  assert.match(cjs, /NSExtensionShareWantsFullScreenPresentation/);
+  const { withFullScreenSharePresentation } = require('./withIosShare.cjs')._test;
+  const plist = {
+    CFBundleDisplayName: '땅콩',
+    NSExtension: {
+      NSExtensionAttributes: {
+        NSExtensionActivationRule: { NSExtensionActivationSupportsWebURLWithMaxCount: 1 },
+        NSExtensionJavaScriptPreprocessingFile: 'ShareExtensionPreprocessor',
+      },
+      NSExtensionMainStoryboard: 'MainInterface',
+      NSExtensionPointIdentifier: 'com.apple.share-services',
+    },
+  };
+  const out = withFullScreenSharePresentation(plist);
+  assert.equal(out.NSExtension.NSExtensionAttributes.NSExtensionShareWantsFullScreenPresentation, true);
+  // 기존 활성화 규칙·전처리·스토리보드·식별자는 그대로 둔다.
+  assert.equal(out.NSExtension.NSExtensionAttributes.NSExtensionJavaScriptPreprocessingFile, 'ShareExtensionPreprocessor');
+  assert.deepEqual(out.NSExtension.NSExtensionAttributes.NSExtensionActivationRule, {
+    NSExtensionActivationSupportsWebURLWithMaxCount: 1,
+  });
+  assert.equal(out.NSExtension.NSExtensionMainStoryboard, 'MainInterface');
+  assert.equal(out.NSExtension.NSExtensionPointIdentifier, 'com.apple.share-services');
+  // NSExtensionAttributes 가 없어도 만든다.
+  const fresh = withFullScreenSharePresentation({ NSExtension: {} });
+  assert.equal(fresh.NSExtension.NSExtensionAttributes.NSExtensionShareWantsFullScreenPresentation, true);
+  // 확장 빌드 단계는 키가 빠지면 빌드를 세운다.
+  assert.match(cjs, /공유 확장이 전체 화면 표시\(NSExtensionShareWantsFullScreenPresentation\)를 잃었어요/);
+
+  // ② 어두운 배경 + 아래에 붙은 둥근 흰 카드(상단 모서리만 둥글게)
+  const swift = readFileSync(join(__dirname, 'ShareViewController.swift'), 'utf8');
+  assert.match(swift, /private let backdrop = UIControl\(\)/);
+  assert.match(swift, /backdrop\.backgroundColor = UIColor\(white: 0, alpha: 0\.38\)/);
+  assert.match(swift, /backdrop\.addTarget\(self, action: #selector\(closeTapped\), for: \.touchUpInside\)/);
+  assert.match(swift, /card\.layer\.maskedCorners = \[\.layerMinXMinYCorner, \.layerMaxXMinYCorner\]/);
+  assert.match(swift, /card\.bottomAnchor\.constraint\(equalTo: bottomAnchor\)/);
+  assert.match(swift, /card\.clipsToBounds = true/);
+
+  // ③ 본문 잘림의 근본 원인: 스크롤뷰 높이가 어디에도 묶이지 않아 iOS 26 이 높이 0으로 잡던 것.
+  //    이제 내용 높이를 따라가되(750) 카드 최대 높이(required)에서 멈춰 그 자리에서 스크롤된다.
+  assert.match(swift, /let scrollFitsContent = scrollView\.heightAnchor\.constraint\(equalTo: stack\.heightAnchor\)/);
+  assert.match(swift, /scrollFitsContent\.priority = UILayoutPriority\(750\)/);
+  assert.match(swift, /let cardMaxHeight = card\.heightAnchor\.constraint\(lessThanOrEqualToConstant: Self\.cardHeightCap\)/);
+  assert.match(swift, /cardMaxHeightConstraint = cardMaxHeight/);
+  assert.match(swift, /let cardMinHeight = card\.heightAnchor\.constraint\(greaterThanOrEqualToConstant: Self\.cardMinHeight\)/);
+  assert.match(swift, /cardMinHeight\.priority = UILayoutPriority\(500\)/);
+
+  // ④ 키보드 높이: 화면의 약 41%(최대 360pt), 내용이 적어도 300pt, 가로 화면은 82%.
+  assert.match(swift, /cardHeightRatio: CGFloat = 0\.41/);
+  assert.match(swift, /cardHeightCap: CGFloat = 360/);
+  assert.match(swift, /cardMinHeight: CGFloat = 300/);
+  assert.match(swift, /if containerHeight < 500 \{ return min\(containerHeight \* 0\.82, cardHeightCap\) \}/);
+  assert.match(swift, /return min\(containerHeight \* cardHeightRatio, cardHeightCap\)/);
+  const layout = swift.slice(swift.indexOf('override func layoutSubviews()'), swift.indexOf('private func build()'));
+  assert.match(layout, /let cap = Self\.maxCardHeight\(for: bounds\.height\)/);
+  assert.match(layout, /constraint\.constant = cap/);
+
+  // ⑤ `내 장소에 저장` 은 스크롤 밖 카드 하단 고정 — 폴더가 많아도 항상 보인다.
+  assert.match(swift, /bottomDivider\.bottomAnchor\.constraint\(equalTo: defaultButton\.topAnchor\)/);
+  assert.match(swift, /scrollView\.bottomAnchor\.constraint\(equalTo: bottomDivider\.topAnchor\)/);
+  assert.match(swift, /defaultButton\.bottomAnchor\.constraint\(equalTo: card\.safeAreaLayoutGuide\.bottomAnchor\)/);
+  const stackAdds = swift.slice(swift.indexOf('for arranged in [topSpace'), swift.indexOf('scrollView.addSubview(stack)'));
+  assert.ok(!stackAdds.includes('defaultButton'), '기본 저장 버튼은 스크롤 목록이 아니라 카드 하단에 고정한다');
+  // 폴더 줄 높이는 컴팩트 카드에 맞춰 58pt 로 줄였다.
+  assert.match(swift, /heightAnchor\.constraint\(equalToConstant: 58\)/);
 });
 
 test('새 공유는 URL 대신 고유 접수번호로 보관하고 구버전 파일 이관은 충돌을 보존한다', () => {

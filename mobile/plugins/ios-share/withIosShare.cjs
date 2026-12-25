@@ -7,7 +7,11 @@
  * 2. 확장의 표시 이름(`CFBundleDisplayName`)을 `땅콩` 으로 바꾼다(타깃 이름은 그대로).
  * 3. 확장의 `CURRENT_PROJECT_VERSION` 을 앱 타깃과 같은 빌드 번호로 맞춘다.
  *    (TestFlight 는 앱과 확장의 CFBundleVersion 이 다르면 업로드를 반려한다.)
- * 4. 다시 읽어 확인한다 — 커스텀 공유 화면이 조용히 기본 화면으로 바뀌는 일을 빌드 실패로 드러낸다.
+ * 4. 확장 Info.plist 에 `NSExtensionShareWantsFullScreenPresentation = true` 를 넣는다(2026-12-25).
+ *    iOS 26 은 공유 확장을 호스트가 그린 전체 높이 시트에 "내용 높이만큼"만 잡아 주고, 시트 높이는
+ *    확장 쪽에서 바꿀 수 없다. 전체 화면을 받아야 어두운 배경 + 키보드 높이의 하단 카드를 직접 그린다.
+ *    (Apple Tech Talk "What's New in Sharing" 의 공유 확장 전용 키. Action 용 키와 이름이 다르다.)
+ * 5. 다시 읽어 확인한다 — 커스텀 공유 화면·전체 화면 표시가 조용히 빠지는 일을 빌드 실패로 드러낸다.
  *
  * 실행 순서 주의
  * expo config plugin 의 **Xcode 프로젝트 모드**는 plugins 배열의 역순으로 실행된다.
@@ -44,6 +48,22 @@ function syncExtensionBuildNumber(project, extensionName, version) {
 function withDisplayName(plist, name = DISPLAY_NAME) {
   if (!plist || typeof plist !== 'object') return plist;
   plist.CFBundleDisplayName = name;
+  return plist;
+}
+
+/**
+ * 공유 확장을 전체 화면으로 띄우게 한다(2026-12-25).
+ * 키는 Share 확장 전용이라 `NSExtension` → `NSExtensionAttributes` 아래에 둔다.
+ * 기존 활성화 규칙·자바스크립트 전처리 설정은 건드리지 않는다.
+ */
+function withFullScreenSharePresentation(plist) {
+  if (!plist || typeof plist !== 'object') return plist;
+  if (!plist.NSExtension || typeof plist.NSExtension !== 'object') plist.NSExtension = {};
+  const extension = plist.NSExtension;
+  if (!extension.NSExtensionAttributes || typeof extension.NSExtensionAttributes !== 'object') {
+    extension.NSExtensionAttributes = {};
+  }
+  extension.NSExtensionAttributes.NSExtensionShareWantsFullScreenPresentation = true;
   return plist;
 }
 
@@ -98,6 +118,7 @@ module.exports = (config, { extensionName, appGroup, apiBaseUrl, displayName } =
     if (plistPath) {
       const plist = readPlist(await readFile(plistPath, 'utf8'));
       withDisplayName(plist, name);
+      withFullScreenSharePresentation(plist);
       await writePlist(plistPath, plist);
     }
 
@@ -114,9 +135,19 @@ module.exports = (config, { extensionName, appGroup, apiBaseUrl, displayName } =
       if (plist.CFBundleDisplayName !== name) {
         throw new Error(`공유 확장 표시 이름이 ${name} 이 아니에요: ${plist.CFBundleDisplayName}`);
       }
+      const attributes = plist.NSExtension && plist.NSExtension.NSExtensionAttributes;
+      if (!attributes || attributes.NSExtensionShareWantsFullScreenPresentation !== true) {
+        throw new Error('공유 확장이 전체 화면 표시(NSExtensionShareWantsFullScreenPresentation)를 잃었어요.');
+      }
     }
     return mod;
   });
 };
 
-module.exports._test = { syncExtensionBuildNumber, withDisplayName, DISPLAY_NAME, SWIFT_MARKER };
+module.exports._test = {
+  syncExtensionBuildNumber,
+  withDisplayName,
+  withFullScreenSharePresentation,
+  DISPLAY_NAME,
+  SWIFT_MARKER,
+};
