@@ -238,7 +238,10 @@ def test_multi_place_menus_use_only_own_block_menu():
 
 
 def test_station_from_skips_zone_words_and_continues_to_real_station():
-    for word in ("주차구역", "흡연구역", "업무영역", "장애인전용주차구역", "실외흡연구역", "공동업무영역"):
+    for word in (
+        "주차구역", "흡연구역", "업무영역", "장애인전용주차구역", "실외흡연구역", "공동업무영역",
+        "금연구역", "보호구역", "어린이보호구역", "주차금지구역", "출입금지구역", "안전구역", "제한구역", "행정구역",
+    ):
         assert extractor._station_from(f"{word} 안내")["station"] is None
         assert extractor._station_from(f"{word} 옆 2호선 수영역 3번 출구") == {
             "station": "수영역",
