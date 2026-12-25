@@ -1,0 +1,57 @@
+# 땅콩 0.2.0 (1731 · 소스 101c8ea) iOS 시뮬레이터 화면 캡처 + .app.zip (QA 전용, 무료 호스팅 러너)
+#
+# - 실제 작업은 qa/ios-sim-1731/run-qa.sh 에 있다(소스 101c8ea 확인 → prebuild → ad hoc Release .app →
+#   시뮬레이터 설치 → 게스트 화면 캡처 → Safari 공유 확장 best effort → 로그·요약 정리).
+# - Pickle GitHub App 에 workflows 권한이 없어 이 워크플로 파일(.github/workflows/qa-ios-simulator.yml)만
+#   브라우저 GitHub 웹 UI 로 한 번 올린다. 이후 수정은 qa/ios-sim-1731/* 스크립트에서 한다.
+# - 저장소가 PUBLIC 이므로 비밀값(토큰·키·비밀번호·개인정보)을 쓰지 않는다. 코드 서명·EAS·
+#   TestFlight·제출 없음. 로그인도 하지 않고 게스트 세션만 만든다.
+# - 트리거: workflow_dispatch, 또는 qa/fixtures/start-ios-sim-1731.txt · qa/ios-sim-1731/** 가 바뀌는 push.
+
+name: QA iOS simulator screens (1731, free hosted runner)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [qa/ios-sim-1731-1225]
+    paths:
+      - 'qa/fixtures/start-ios-sim-1731.txt'
+      - 'qa/ios-sim-1731/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qa-ios-sim-1731-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  ios-sim-screens:
+    name: iOS simulator build + guest screen capture (1731)
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - name: Checkout QA branch
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Node.js 22 (no cache)
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+
+      - name: Run QA script (verify source, build, simulator capture)
+        env:
+          V_NAVER_MAP: ${{ vars.EXPO_PUBLIC_NAVER_MAP_CLIENT_ID }}
+        run: bash qa/ios-sim-1731/run-qa.sh
+
+      - name: Upload QA outputs (screens, logs, summary, .app.zip)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ios-sim-1731-output
+          path: ${{ runner.temp }}/ios-sim-1731-out
+          if-no-files-found: warn
+          retention-days: 7
