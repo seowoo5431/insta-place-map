@@ -425,7 +425,7 @@ export function AccountScreen({
                       <Ionicons name="share-outline" size={20} color={colors.inkSoft} />
                       <Text style={styles.rowTitle}>공유 중 안내 표시</Text>
                       <Switch
-                        accessibilityLabel="공유 중 안내 표시, 공유하면 찾고 있어요 안내를 띄웁니다"
+                        accessibilityLabel="공유 중 안내 표시, 공유하면 장소를 분석하는 중이라고 안내를 띄웁니다"
                         value={acceptedBanner}
                         onValueChange={onToggleAcceptedBanner}
                         trackColor={{ false: colors.lineStrong, true: colors.peanut }}

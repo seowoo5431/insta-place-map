@@ -34,6 +34,20 @@ import UserNotifications
 //     전체 화면을 받고, 어두운 배경 위에 **키보드 높이(화면의 약 41%, 최대 360pt)의 하단 카드**를 직접 그린다.
 //     카드 높이는 내용을 따라가되 최대에서 멈추고, 남는 폴더 목록은 카드 안에서 스크롤한다.
 //
+// 2026-12-25 서우 님 제보 2(글씨 위치가 이상하고 위쪽 빈 공간이 크다):
+//   - 카드 안 스크롤 내용을 담는 `stack` 에 `translatesAutoresizingMaskIntoConstraints = false` 가 빠져
+//     있었다. 자동 크기 조절 제약(frame 0×0)이 stack 을 0 높이로 잡아 스크롤 내용이 통째로 사라지고,
+//     제목 레이블이 남는 높이를 다 차지해 글자가 아래로 처지고 부제와 `내 장소에 저장` 사이가 벌어졌다.
+//   - 이제 stack 을 Auto Layout 으로 묶고, 카드 최소 높이(300pt)를 없애 내용 높이에 맞춰 촘촘하게 올린다.
+//     그랩바 바로 아래(14pt)에 헤더, 헤더 바로 아래(4pt)에 부제를 붙인다.
+//   - `닫기`·`앱에서 열기` 는 `UIButton(type: .custom)` + 밑줄 없는 글자 속성으로 그려
+//     iOS 26 의 밑줄·파란 링크 모양을 없앴다.
+//
+//   알림 3단계(2026-12-25 서우 님):
+//     ① 공유 접수 직후(이 확장): `현재 장소를 분석하는 중입니다` 로컬 배너
+//     ② 장소 확인·자동 저장 / 확인 필요 / ③ 찾지 못함: 서버 푸시(analysis_push.py) 또는 앱 JS 알림
+//   본 앱의 완료 처리(ShareUploadBackgroundSubscriber)는 더 이상 접수 배너를 따로 띄우지 않는다(중복 방지).
+//
 //   응답(200/202 + job_id) 확인과 큐 정리는 본 앱(ShareUploadBackgroundSubscriber)이 맡는다.
 //   확장은 응답을 볼 수 없으므로 큐를 지우지 않는다. 실패·오프라인·강제종료면 큐에 남아
 //   앱이 같은 idempotency_key로 다시 보낸다(서버가 owner·링크·캡션으로 중복을 거른다).
@@ -174,8 +188,15 @@ final class ShareViewController: UIViewController {
     if hasAuth, let account = owner, let url = URL(string: api),
        scheduleBackgroundUpload(payload: upload, url: url, token: token, accountId: account, key: key) {
       // 접수 확인(200/202 + job_id)은 본 앱이 받는다. 응답을 기다리지 않고 바로 닫는다.
-      if openApp { self.openApp() }
-      close()
+      // 2026-12-25 서우 님 3단계 알림 ①: 공유를 접수한 직후 "현재 장소를 분석하는 중입니다" 배너를
+      // 먼저 예약하고 닫는다(알림 권한이 없거나 설정에서 끈 경우는 조용히 건너뛴다).
+      let banner = analyzingBannerEnabled
+      Task { [weak self] in
+        guard let self else { return }
+        if banner { await self.notifyAnalyzing() }
+        if openApp { self.openApp() }
+        self.close()
+      }
       return
     }
     // 로그인 전이거나 백그라운드 업로드를 등록하지 못해도 위 큐에 남아 앱이 열릴 때 다시 보낸다.
@@ -549,9 +570,18 @@ final class ShareViewController: UIViewController {
 
   // MARK: - 로컬 알림
 
+  /// 공유 중 안내 배너("현재 장소를 분석하는 중입니다")를 띄울지 — 설정에서 끈 경우(`false`)에만 끈다.
+  /// 기본값은 켜짐(#186).
+  private var analyzingBannerEnabled: Bool { access?.acceptedBanner ?? true }
+
+  /// 3단계 알림 ①: 공유를 접수한 직후 "현재 장소를 분석하는 중입니다".
+  private func notifyAnalyzing() async {
+    await notify(title: "현재 장소를 분석하는 중입니다", body: "장소를 확인하면 알려드릴게요.", kind: "analyzing")
+  }
+
   /// iOS 상단 배너로만 알린다. 확장에서는 권한 창을 띄울 수 없으므로,
   /// 앱이 이미 받아 둔 알림 권한(`authorized`/`provisional`)이 있을 때만 보낸다.
-  private func notify(title: String, body: String) async {
+  private func notify(title: String, body: String, kind: String = "accepted") async {
     guard !notified else { return }
     notified = true
     let center = UNUserNotificationCenter.current()
@@ -562,9 +592,9 @@ final class ShareViewController: UIViewController {
     content.body = body
     content.sound = nil
     // 알림을 눌러도 분석 결과 화면이 아니라 앱만 열린다(결과 알림은 서버 푸시가 담당).
-    content.userInfo = ["pinmap.share": "accepted"]
+    content.userInfo = ["pinmap.share": kind]
     let request = UNNotificationRequest(
-      identifier: "pinmap.share.\(receipt)", content: content, trigger: nil
+      identifier: "pinmap.share.\(kind).\(receipt)", content: content, trigger: nil
     )
     try? await center.add(request)
   }
@@ -717,7 +747,7 @@ final class ShareViewController: UIViewController {
 /// 공유 시트에서 폴더를 고르는 **흰색 하단 카드**(2026-12-21 서우 님 사진 시안 → 2026-12-25 컴팩트 카드).
 ///
 /// 전체 화면을 덮는 어두운 배경(바깥을 누르면 닫기) 위에 카드를 아래에서 띄운다.
-/// 카드 높이는 내용을 따라가되 키보드 높이(화면의 약 41%, 최대 360pt)에서 멈춘다.
+/// 카드 높이는 내용을 따라가되 키보드 높이(화면의 약 41%, 최대 360pt)에서 멈춘다(최소 높이 없음).
 ///
 /// - 상단 그랩바·`닫기`·제목·`앱에서 열기`·부제
 /// - 스크롤: `+ 새 폴더 만들기` 줄과 내 폴더 목록(색 아이콘·이름·`N개 장소`·`최근` 배지·화살표)
@@ -744,8 +774,10 @@ final class ShareSheetView: UIView {
   private let card = UIView()
   private var cardMaxHeightConstraint: NSLayoutConstraint?
   private let grabber = UIView()
-  private let closeButton = UIButton(type: .system)
-  private let openAppButton = UIButton(type: .system)
+  // 2026-12-25: `UIButton(type: .system)` 은 iOS 26 공유 확장에서 밑줄·파란 링크 모양으로 그려졌다.
+  // 커스텀 버튼에 속성 문자열(밑줄 없음)을 직접 지정해 `닫기`·`앱에서 열기`를 깔끔한 글자로 그린다.
+  private let closeButton = UIButton(type: .custom)
+  private let openAppButton = UIButton(type: .custom)
   private let titleLabel = UILabel()
   private let subtitleLabel = UILabel()
   private let topDivider = UIView()
@@ -753,10 +785,9 @@ final class ShareSheetView: UIView {
   private let scrollView = UIScrollView()
 
   /// 카드 최대 높이 — 키보드가 올라온 정도(화면의 약 41%, 최대 360pt).
+  /// 최소 높이는 두지 않는다 — 헤더·폴더 목록·저장 버튼 높이에 맞춰 촘촘하게 올라온다.
   private static let cardHeightRatio: CGFloat = 0.41
   private static let cardHeightCap: CGFloat = 360
-  /// 내용이 아주 적어도 카드는 키보드 높이만큼(약 300pt)은 올라온다(화면이 작으면 최대 높이가 우선).
-  private static let cardMinHeight: CGFloat = 300
   private let stack = UIStackView()
   private let errorLabel = UILabel()
   private let newFolderButton = RowButton(
@@ -835,6 +866,7 @@ final class ShareSheetView: UIView {
   private func applyEnabled() {
     let enabled = !isBusy
     openAppButton.isEnabled = enabled
+    openAppButton.alpha = enabled ? 1 : 0.45
     newFolderButton.isEnabled = enabled
     defaultButton.isEnabled = enabled
     for button in folderButtons { button.isEnabled = enabled }
@@ -875,16 +907,16 @@ final class ShareSheetView: UIView {
     grabber.backgroundColor = UIColor(red: 0.78, green: 0.78, blue: 0.80, alpha: 1)
     grabber.layer.cornerRadius = 2.5
 
-    closeButton.setTitle("닫기", for: .normal)
-    closeButton.setTitleColor(Self.systemBlue, for: .normal)
-    closeButton.titleLabel?.font = .systemFont(ofSize: 17, weight: .regular)
+    closeButton.setAttributedTitle(NSAttributedString(string: "닫기", attributes: [
+      .font: UIFont.systemFont(ofSize: 17, weight: .regular),
+      .foregroundColor: Self.systemBlue,
+    ]), for: .normal)
     closeButton.addTarget(self, action: #selector(closeTapped), for: .touchUpInside)
     closeButton.accessibilityLabel = "공유 창 닫기"
 
     let openTitle = NSAttributedString(string: "앱에서 열기", attributes: [
       .font: UIFont.systemFont(ofSize: 14, weight: .medium),
       .foregroundColor: Self.muted,
-      .underlineStyle: NSUnderlineStyle.single.rawValue,
     ])
     openAppButton.setAttributedTitle(openTitle, for: .normal)
     openAppButton.addTarget(self, action: #selector(openAppTapped), for: .touchUpInside)
@@ -952,6 +984,10 @@ final class ShareSheetView: UIView {
     for arranged in [topSpace, errorContainer, newFolderButton, folderStack, statusContainer, bottomSpace] {
       stack.addArrangedSubview(arranged)
     }
+    // 2026-12-25 (글자 위치 어그러짐의 원인): 이 한 줄이 빠져 있어 stack 이 자동 크기 조절 제약
+    // (frame 0×0)을 달고 들어갔다. 그래서 stack 높이 0 → 스크롤 내용이 통째로 사라지고
+    // 제목이 남는 공간을 다 차지해 글자가 아래로 처지고 부제와 `내 장소에 저장` 사이가 벌어졌다.
+    stack.translatesAutoresizingMaskIntoConstraints = false
     scrollView.addSubview(stack)
 
     for subview in [backdrop, card] {
@@ -970,10 +1006,7 @@ final class ShareSheetView: UIView {
     // 내용이 짧으면 카드가 내용 높이까지만 올라오고, 길면 이 최대 높이에서 멈추고 스크롤한다.
     let cardMaxHeight = card.heightAnchor.constraint(lessThanOrEqualToConstant: Self.cardHeightCap)
     cardMaxHeightConstraint = cardMaxHeight
-    let cardMinHeight = card.heightAnchor.constraint(greaterThanOrEqualToConstant: Self.cardMinHeight)
-    cardMinHeight.priority = UILayoutPriority(500)
     // 스크롤 영역은 내용 높이를 따라가되(750), 카드 최대 높이에 닿으면 그 자리에서 스크롤된다.
-    // (예전에는 이 높이가 어디에도 묶이지 않아 iOS 26 이 높이 0으로 잡고 본문을 잘라 냈다.)
     let scrollFitsContent = scrollView.heightAnchor.constraint(equalTo: stack.heightAnchor)
     scrollFitsContent.priority = UILayoutPriority(750)
 
@@ -987,15 +1020,15 @@ final class ShareSheetView: UIView {
       card.trailingAnchor.constraint(equalTo: trailingAnchor),
       card.bottomAnchor.constraint(equalTo: bottomAnchor),
       cardMaxHeight,
-      cardMinHeight,
 
       grabber.topAnchor.constraint(equalTo: card.topAnchor, constant: 8),
       grabber.centerXAnchor.constraint(equalTo: card.centerXAnchor),
       grabber.widthAnchor.constraint(equalToConstant: 36),
       grabber.heightAnchor.constraint(equalToConstant: 5),
 
+      // 2026-12-25: 그랩바 바로 아래(14pt)에 헤더를 붙여 위쪽 빈 공간을 없앤다.
       titleCenter,
-      titleLabel.topAnchor.constraint(equalTo: card.topAnchor, constant: 26),
+      titleLabel.topAnchor.constraint(equalTo: grabber.bottomAnchor, constant: 14),
       titleLabel.leadingAnchor.constraint(greaterThanOrEqualTo: closeButton.trailingAnchor, constant: 8),
       titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: openAppButton.leadingAnchor, constant: -8),
 
@@ -1007,7 +1040,7 @@ final class ShareSheetView: UIView {
       openAppButton.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
       openAppButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 32),
 
-      subtitleLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 5),
+      subtitleLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 4),
       subtitleLabel.centerXAnchor.constraint(equalTo: card.centerXAnchor),
       subtitleLabel.leadingAnchor.constraint(greaterThanOrEqualTo: card.leadingAnchor, constant: 20),
       subtitleLabel.trailingAnchor.constraint(lessThanOrEqualTo: card.trailingAnchor, constant: -20),

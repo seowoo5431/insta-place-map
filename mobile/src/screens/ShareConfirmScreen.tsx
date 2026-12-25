@@ -1515,7 +1515,7 @@ export function ShareConfirmScreen({
               <View style={styles.alertPrompt}>
                 <Text style={styles.alertPromptTitle}>결과를 알려 드릴까요?</Text>
                 <Text style={styles.alertPromptBody}>
-                  앱을 열지 않아도 ‘담았어요’와 ‘확인해 주세요’ 두 가지만 알림으로 보내요.
+                  앱을 열지 않아도 장소를 찾으면 결과를 알림으로 보내 드려요.
                 </Text>
                 <View style={styles.inlineActions}>
                   <Button

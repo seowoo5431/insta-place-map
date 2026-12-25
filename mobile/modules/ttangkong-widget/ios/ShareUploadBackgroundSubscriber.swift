@@ -15,8 +15,8 @@ import UserNotifications
  *   큐 파일의 값과 **둘 다** 맞을 때 그 파일만 지운다.
  * - 그 밖(401·오프라인·5xx·응답 확인 불가)은 `upload_state = "failed"` 로 바꿔 앱 JS 가 같은 idempotency_key로
  *   다시 보내게 한다(서버가 owner·링크·캡션으로 중복을 거른다).
- * - "찾고 있어요" 접수 배너는 접수가 **확인된 뒤에만** 띄운다. 키체인 `acceptedBanner` 는 기본 켜짐
- *   (`?? true`)이고, 설정에서 끈 사용자(`false`)에게만 띄우지 않는다(#186).
+ * - 접수 배너("현재 장소를 분석하는 중입니다")는 2026-12-25 부터 **공유 확장**이 접수 직후 한 번만 띄운다.
+ *   본 앱은 여기서 따로 띄우지 않는다(같은 안내가 두 번 울리지 않게). 완료 알림은 서버 푸시가 보낸다.
  *
  * Expo 모듈 자동 연결: `modules/ttangkong-widget/expo-module.config.json` 의 `apple.appDelegateSubscribers`.
  */
@@ -243,51 +243,9 @@ public final class ShareUploadBackgroundSubscriber: ExpoAppDelegateSubscriber {
     }
   }
 
-  // MARK: - 접수 확인 배너(기본 켜짐)
-
-  private struct ShareCredential: Decodable {
-    let credential: String
-    let alerts: Bool
-    let accountId: String?
-    let acceptedBanner: Bool?
-  }
-
-  private func shareCredential() -> ShareCredential? {
-    let key = Data("pinmap.ios.share".utf8)
-    let query: [String: Any] = [
-      kSecClass as String: kSecClassGenericPassword,
-      kSecAttrService as String: "pinmap-ios-share:no-auth",
-      kSecAttrAccount as String: key,
-      kSecAttrGeneric as String: key,
-      kSecAttrAccessGroup as String: appGroup,
-      kSecReturnData as String: true,
-      kSecMatchLimit as String: kSecMatchLimitOne,
-    ]
-    var item: CFTypeRef?
-    guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess, let data = item as? Data else { return nil }
-    return try? JSONDecoder().decode(ShareCredential.self, from: data)
-  }
-
-  /// 접수가 확인된 뒤에만 띄운다. `acceptedBanner` 는 기본 켜짐(값이 없으면 켜짐, #186),
-  /// 설정에서 끈 경우(`false`)에만 띄우지 않으며, 계정이 일치할 때만.
-  private func notifyAcceptedIfEnabled(accountId: String, key: String) {
-    let center = UNUserNotificationCenter.current()
-    center.getNotificationSettings { settings in
-      guard [.authorized, .provisional, .ephemeral].contains(settings.authorizationStatus) else { return }
-      guard let credential = self.shareCredential(),
-            credential.acceptedBanner ?? true,
-            credential.accountId == accountId else { return }
-      let content = UNMutableNotificationContent()
-      content.title = "땅콩에서 장소를 찾고 있어요"
-      content.body = "분석이 끝나면 알려드릴게요."
-      content.sound = nil
-      content.userInfo = ["pinmap.share": "accepted"]
-      let request = UNNotificationRequest(
-        identifier: "pinmap.share.accepted.\(key)", content: content, trigger: nil
-      )
-      center.add(request) { _ in }
-    }
-  }
+  // MARK: - 접수 배너
+  // 2026-12-25: 접수 배너("현재 장소를 분석하는 중입니다")는 공유 확장이 접수 직후 띄우고,
+  // 설정값(`acceptedBanner`)도 그곳에서 읽는다. 본 앱의 완료 처리에서는 따로 띄우지 않는다.
 }
 
 extension ShareUploadBackgroundSubscriber: URLSessionDataDelegate {
@@ -307,7 +265,7 @@ extension ShareUploadBackgroundSubscriber: URLSessionDataDelegate {
     let accepted = error == nil && [200, 202].contains(status) && Self.jobId(from: body) != nil
     if accepted {
       guard removeAcceptedItem(accountId: meta.accountId, key: meta.key) else { return }
-      notifyAcceptedIfEnabled(accountId: meta.accountId, key: meta.key)
+      // 2026-12-25: 접수 배너는 공유 확장이 이미 띄웠다. 여기서 다시 띄우지 않는다(중복 방지).
     } else {
       markFailed(accountId: meta.accountId, key: meta.key)
     }

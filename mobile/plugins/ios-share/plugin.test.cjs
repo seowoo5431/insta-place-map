@@ -107,8 +107,16 @@ test('공유 확장은 전체 화면 완료 창 없이 접수 뒤 바로 닫고 
   // 창은 접수 직후 스스로 닫는다(별도의 결과 화면을 기다리지 않는다).
   const close = swift.slice(swift.indexOf('private func close()'), swift.indexOf('// MARK: - 준비'));
   assert.ok(close.includes('extensionContext?.completeRequest'), 'close()가 completeRequest로 창을 닫아야 한다');
-  // 2026-12-19: 접수 전(확장 안)에는 성공 배너를 띄우지 않는다 — 본 앱이 200/202 + job_id 확인 뒤에만 띄운다.
+  // 2026-12-25 서우 님: 공유를 접수한 직후 확장이 "현재 장소를 분석하는 중입니다" 배너를 한 번만 띄운다.
   assert.doesNotMatch(swift, /땅콩에서 장소를 찾고 있어요/);
+  assert.match(swift, /"현재 장소를 분석하는 중입니다"/);
+  assert.match(swift, /private func notifyAnalyzing\(\) async/);
+  assert.match(swift, /notify\(title: "현재 장소를 분석하는 중입니다", body: "장소를 확인하면 알려드릴게요\.", kind: "analyzing"\)/);
+  const accept = swift.slice(swift.indexOf('private func accept('), swift.indexOf('/// `앱에서 열기`'));
+  assert.ok(accept.indexOf('await self.notifyAnalyzing()') > accept.indexOf('scheduleBackgroundUpload(payload: upload'));
+  assert.ok(accept.indexOf('self.close()') > accept.indexOf('await self.notifyAnalyzing()'), '알림을 예약한 뒤에 창을 닫는다');
+  // 설정의 '공유 중 안내 표시'를 따르고, 값이 없으면 켜짐.
+  assert.match(swift, /private var analyzingBannerEnabled: Bool \{ access\?\.acceptedBanner \?\? true \}/);
 });
 
 test('공유 시트는 서버 응답을 기다리지 않고 즉시 닫는다(2026-12-19 검은 반화면 제거)', () => {
@@ -162,11 +170,15 @@ test('공유 시트는 쏙핀 스타일 폴더 선택 화면을 그린다(2026-1
   // 흰색 하프 시트·그랩바·상단 헤더(닫기 · 제목 · 앱에서 열기 · 부제)
   assert.match(swift, /final class ShareSheetView: UIView/);
   assert.match(swift, /grabber\.layer\.cornerRadius = 2\.5/);
-  assert.match(swift, /setTitle\("닫기", for: \.normal\)/);
+  assert.match(swift, /string: "닫기"/);
   assert.match(swift, /"어떤 폴더에 저장할까요\?"/);
   assert.match(swift, /"분석은 뒤에서 하고, 끝나면 알려 드릴게요\."/);
   assert.match(swift, /string: "앱에서 열기"/);
-  assert.match(swift, /NSUnderlineStyle\.single\.rawValue/);
+  // 2026-12-25: iOS 26 에서 밑줄·파란 링크 모양이 생기지 않게 커스텀 버튼 + 밑줄 없는 글자 속성.
+  assert.doesNotMatch(swift, /NSUnderlineStyle\.single\.rawValue/);
+  assert.doesNotMatch(swift, /\.underlineStyle/);
+  assert.match(swift, /closeButton = UIButton\(type: \.custom\)/);
+  assert.match(swift, /openAppButton = UIButton\(type: \.custom\)/);
   // + 새 폴더 만들기 · 폴더 줄(색 아이콘·N개 장소·최근 배지) · 기본 저장(내 장소)
   assert.match(swift, /title: "새 폴더 만들기"/);
   assert.match(swift, /"최근"/);
@@ -266,11 +278,11 @@ test('본 앱은 공유 확장의 백그라운드 완료 이벤트를 받아 계
   assert.match(subscriber, /item\["account_id"\] as\? String\) \?\? ""\) == accountId/);
   // 확인 못 하면 failed 로 바꿔 앱 재전송이 이어 받게 한다.
   assert.match(subscriber, /item\["upload_state"\] = "failed"/);
-  // 접수 배너는 확인 뒤에만, acceptedBanner 는 #186부터 기본 켜짐(값이 없으면 켜짐).
-  assert.match(subscriber, /credential\.acceptedBanner \?\? true/);
-  assert.doesNotMatch(subscriber, /credential\.acceptedBanner == true/);
-  assert.match(subscriber, /땅콩에서 장소를 찾고 있어요/);
-  assert.match(subscriber, /center\.add\(request\)/);
+  // 2026-12-25: 접수 배너는 공유 확장이 한 번만 띄운다 — 본 앱 완료 처리에서는 알림을 만들지 않는다(중복 방지).
+  assert.doesNotMatch(subscriber, /notifyAcceptedIfEnabled/);
+  assert.doesNotMatch(subscriber, /UNUserNotificationCenter/);
+  assert.doesNotMatch(subscriber, /땅콩에서 장소를 찾고 있어요/);
+  assert.match(subscriber, /if accepted \{\s*guard removeAcceptedItem\(accountId: meta\.accountId, key: meta\.key\) else \{ return \}/);
 });
 
 test('접수 배너(acceptedBanner)는 #186부터 기본 켜짐이고 설정에서 끄는 옵션을 유지한다', () => {
@@ -293,8 +305,12 @@ test('접수 배너(acceptedBanner)는 #186부터 기본 켜짐이고 설정에�
   assert.match(account, /acceptedBanner = true/);
   assert.match(account, /onValueChange=\{onToggleAcceptedBanner\}/);
   assert.match(app, /const \[acceptedBanner, setAcceptedBanner\] = useState\(true\)/);
-  // 확장은 값을 읽지 않고 판정은 본 앱 완료 처리에서만 — 기본 꺼짐 비교를 쓰지 않는다.
-  assert.match(subscriber, /credential\.acceptedBanner \?\? true/);
+  // 2026-12-25: 판정은 접수 직후 배너를 띄우는 공유 확장에서 한다(기본 켜짐, false 일 때만 끈다).
+  assert.match(receiver, /storeIosShareCredential/);
+  assert.match(authStorage, /JSON\.stringify\(\{ credential, alerts, accountId, acceptedBanner \}\)/);
+  const swift = readFileSync(join(__dirname, 'ShareViewController.swift'), 'utf8');
+  assert.match(swift, /access\?\.acceptedBanner \?\? true/);
+  assert.doesNotMatch(subscriber, /credential\.acceptedBanner/);
 });
 
 test('본 앱 위젯 모듈도 접수별 파일 큐에서 계정+receipt 가 맞는 항목만 지운다(2026-12-19)', () => {
@@ -379,13 +395,12 @@ test('공유 확장은 전체 화면 키로 키보드 높이의 하단 카드를
   assert.match(swift, /scrollFitsContent\.priority = UILayoutPriority\(750\)/);
   assert.match(swift, /let cardMaxHeight = card\.heightAnchor\.constraint\(lessThanOrEqualToConstant: Self\.cardHeightCap\)/);
   assert.match(swift, /cardMaxHeightConstraint = cardMaxHeight/);
-  assert.match(swift, /let cardMinHeight = card\.heightAnchor\.constraint\(greaterThanOrEqualToConstant: Self\.cardMinHeight\)/);
-  assert.match(swift, /cardMinHeight\.priority = UILayoutPriority\(500\)/);
+  // 2026-12-25 제보 2(글씨 위치 어그러짐): 최소 높이 300pt 강제를 없애 내용 높이에 맞춰 촘촘하게 올린다.
+  assert.doesNotMatch(swift, /cardMinHeight/);
 
-  // ④ 키보드 높이: 화면의 약 41%(최대 360pt), 내용이 적어도 300pt, 가로 화면은 82%.
+  // ④ 키보드 높이: 화면의 약 41%(최대 360pt), 가로 화면은 82%.
   assert.match(swift, /cardHeightRatio: CGFloat = 0\.41/);
   assert.match(swift, /cardHeightCap: CGFloat = 360/);
-  assert.match(swift, /cardMinHeight: CGFloat = 300/);
   assert.match(swift, /if containerHeight < 500 \{ return min\(containerHeight \* 0\.82, cardHeightCap\) \}/);
   assert.match(swift, /return min\(containerHeight \* cardHeightRatio, cardHeightCap\)/);
   const layout = swift.slice(swift.indexOf('override func layoutSubviews()'), swift.indexOf('private func build()'));
@@ -402,6 +417,20 @@ test('공유 확장은 전체 화면 키로 키보드 높이의 하단 카드를
   assert.match(swift, /heightAnchor\.constraint\(equalToConstant: 58\)/);
 });
 
+test('공유 시트 본문 stack 은 Auto Layout 으로 묶고 헤더를 그랩바 바로 아래에 붙인다(2026-12-25 제보 2)', () => {
+  const swift = readFileSync(join(__dirname, 'ShareViewController.swift'), 'utf8');
+  // 글자 위치 어그러짐의 원인: stack 에 translatesAutoresizingMaskIntoConstraints = false 가 빠져
+  // 자동 크기 조절 제약(frame 0×0)이 stack 높이를 0으로 잡았다.
+  assert.match(swift, /stack\.translatesAutoresizingMaskIntoConstraints = false/);
+  const addStack = swift.indexOf('scrollView.addSubview(stack)');
+  const stackFlag = swift.indexOf('stack.translatesAutoresizingMaskIntoConstraints = false');
+  assert.ok(stackFlag > 0 && stackFlag < addStack, 'stack 은 scrollView 에 넣기 전에 Auto Layout 으로 표시한다');
+  // 그랩바 바로 아래(14pt)에 헤더, 헤더 바로 아래(4pt)에 부제.
+  assert.match(swift, /titleLabel\.topAnchor\.constraint\(equalTo: grabber\.bottomAnchor, constant: 14\)/);
+  assert.match(swift, /subtitleLabel\.topAnchor\.constraint\(equalTo: titleLabel\.bottomAnchor, constant: 4\)/);
+  assert.doesNotMatch(swift, /titleLabel\.topAnchor\.constraint\(equalTo: card\.topAnchor/);
+});
+
 test('새 공유는 URL 대신 고유 접수번호로 보관하고 구버전 파일 이관은 충돌을 보존한다', () => {
   const swift = readFileSync(join(__dirname, 'ShareViewController.swift'), 'utf8');
   const queue = swift.slice(swift.indexOf('private func queue('), swift.indexOf('private func writeItem('));
@@ -416,12 +445,14 @@ test('새 공유는 URL 대신 고유 접수번호로 보관하고 구버전 파
   assert.doesNotMatch(widget, /removeLegacyPendingShares\(targets\)/);
 });
 
-test('늦은 완료는 원 계정의 접수 파일을 실제로 지운 한 번만 배너를 요청한다', () => {
+test('늦은 완료는 원 계정의 접수 파일만 실제로 지우고 배너는 중복으로 요청하지 않는다(2026-12-25)', () => {
   const src = readFileSync(join(MOBILE, 'modules', 'ttangkong-widget', 'ios', 'ShareUploadBackgroundSubscriber.swift'), 'utf8');
   const consume = src.slice(src.indexOf('private func removeAcceptedItem'), src.indexOf('private func markFailed'));
   assert.match(consume, /key: String\) -> Bool/);
   assert.match(consume, /item\["idempotency_key"\].*== key,[\s\S]*item\["account_id"\].*== accountId else \{ return false \}/);
   assert.match(consume, /try FileManager\.default\.removeItem\(at: file\)\s*\} catch \{\s*return false\s*\}[\s\S]*return true/);
-  assert.match(src, /if accepted \{\s*guard removeAcceptedItem\(accountId: meta.accountId, key: meta.key\) else \{ return \}\s*notifyAcceptedIfEnabled\(accountId: meta.accountId, key: meta.key\)/);
-  assert.match(src, /getNotificationSettings \{ settings in[\s\S]*self\.shareCredential\(\)[\s\S]*credential\.accountId == accountId else \{ return \}[\s\S]*center\.add/);
+  assert.match(src, /if accepted \{\s*guard removeAcceptedItem\(accountId: meta\.accountId, key: meta\.key\) else \{ return \}/);
+  // 접수 배너("현재 장소를 분석하는 중입니다")는 확장이 접수 직후 한 번만 띄운다 — 본 앱 완료 처리에는 알림 코드가 없다.
+  assert.doesNotMatch(src, /notifyAcceptedIfEnabled|shareCredential\(/);
+  assert.doesNotMatch(src, /getNotificationSettings|UNUserNotificationCenter/);
 });
