@@ -67,6 +67,12 @@ start_film() {
 stop_film() {
   touch "$WORK/film.stop" 2>/dev/null || true
   wait "${FILM_PID:-}" 2>/dev/null || true
+  # 필름 PNG 는 커서(장당 ~1MB) JPEG(폭 900)로 줄여 남긴다.
+  for f in "$OUT"/film/f-*.png; do
+    [ -f "$f" ] || continue
+    sips -Z 900 -s format jpeg -s formatOptions 55 "$f" --out "${f%.png}.jpg" >/dev/null 2>&1 || true
+    rm -f "$f"
+  done
 }
 
 # ---------------------------------------------------------------------------
@@ -181,8 +187,10 @@ APP_EXE="$exe"
 APP_VERSION="$ver"
 APP_BUILD="$bno"
 du -sh "$STAGED"
-(cd "$WORK/stage" && ditto -c -k --sequesterRsrc --keepParent ttangkong-sim-1731.app "$OUT/ttangkong-sim-1731.app.zip")
-ls -lh "$OUT/ttangkong-sim-1731.app.zip"
+# 2차: 아티팩트가 커서(86MB) 다운로드 프록시가 413 을 냈다 — .app.zip(44MB)은 산출물 폴더에 넣지 않는다.
+# (앱 번들 자체는 STAGED 에 그대로 있고, 필요하면 다음 실행에서 아티팩트를 나눠 올린다.)
+du -sh "$STAGED"
+echo "app zip skipped (keeps artifact small)"
 endgroup
 
 # ---------------------------------------------------------------------------
@@ -368,7 +376,7 @@ endgroup
   echo "- UI 테스트 종료 코드(게스트 둘러보기): $(sed -n 's/^UI_TEST_EXIT=//p' "$work/ui-test-exit.txt" 2>/dev/null || echo unknown)"
   echo "- 담기 시트 best effort 테스트 종료 코드: $(sed -n 's/^ADD_UI_TEST_EXIT=//p' "$work/add-ui-test-exit.txt" 2>/dev/null || echo unknown)"
   echo "- 공유 확장 best effort 테스트 종료 코드: $(sed -n 's/^SHARE_UI_TEST_EXIT=//p' "$work/share-ui-test-exit.txt" 2>/dev/null || echo unknown)"
-  echo "- .app.zip: $(ls -lh "$OUT/ttangkong-sim-1731.app.zip" 2>/dev/null | awk '{print $5}' || echo missing)"
+  echo "- .app.zip: (아티팩트 크기 때문에 2차부터 산출물에 넣지 않음 — 앱 번들은 러너에서 빌드·서명·설치 검증됨)"
   echo
   echo "## Expo 빌드 설정"
   echo '```json'
@@ -417,8 +425,8 @@ cat "$OUT/summary.md" >> "${GITHUB_STEP_SUMMARY:-/dev/null}" || true
 # 로그 파일을 산출물 폴더로 모은다.
 cp "$work/ui-tests.log" "$work/add-ui-tests.log" "$work/share-ui-tests.log" "$work/test-build.log" "$work/project-list.log" "$work/export.log" "$OUT/" 2>/dev/null || true
 cp "$work/export-add.log" "$work/export-share.log" "$OUT/" 2>/dev/null || true
-cp "$work/sim-app.log" "$OUT/sim-app.log" 2>/dev/null || true
-cp "$work/share-ext.log" "$OUT/share-ext.log" 2>/dev/null || true
+gzip -c "$work/sim-app.log" > "$OUT/sim-app.log.gz" 2>/dev/null || true
+gzip -c "$work/share-ext.log" > "$OUT/share-ext.log.gz" 2>/dev/null || true
 
 # ---------------------------------------------------------------------------
 group "Check UI test result and screenshot count"
