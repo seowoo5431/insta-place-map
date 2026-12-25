@@ -414,7 +414,13 @@ def _verify_link_location(result: dict[str, Any]) -> None:
     if signals.get("coord_source") == "block_uncertain" or signals.get("non_place_guard") or signals.get("multiple_places"):
         return
     review = set(result.get("needs_review") or [])
-    if (signals.get("auto_save_match") or signals.get("multiple_addresses") or signals.get("ai_matched_place") or signals.get("is_map") or result.get("seek_text") or result.get("candidates") or "name" in review
+    # 2026-12-25: 해시태그·같은 주소 입점 같은 잡음 후보(저신뢰)는 지도 교차 확인을 막지 않는다.
+    # 실제 경쟁 상호(다른 가게·여러 곳 목록 등)가 있을 때만 확인을 건너뛴다.
+    blocking_candidate = any(
+        _candidate_blocks_strict_auto_save(candidate, draft)
+        for candidate in (result.get("candidates") or [])
+    )
+    if (signals.get("auto_save_match") or signals.get("multiple_addresses") or signals.get("ai_matched_place") or signals.get("is_map") or result.get("seek_text") or blocking_candidate or "name" in review
             or not draft.get("name") or not (draft.get("region") or draft.get("address"))):
         return
     cited = (draft.get("address") or "").strip()
