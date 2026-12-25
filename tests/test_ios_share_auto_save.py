@@ -2,7 +2,7 @@
 
 - 확실한 장소(엄격한 자동 저장 게이트 통과): 공유 시트가 접수하고 분석이 끝나면
   핀이 곧바로 생기고(고른 폴더가 있으면 그 폴더에 담는다), 서버 푸시는
-  '○○을 담았어요'(저장 완료)로 가서 누르면 해당 장소로 이동한다.
+  '{장소명} 장소가 확인되어 저장되었습니다'로 가서 누르면 해당 장소로 이동한다.
 - 불확실한 결과(캡션 필요·후보 여럿·여러 곳·비정확 좌표 등): 저장하지 않고
   '확인해 주세요'로 확인 화면에 안내한다.
 - 이미 내 지도에 있는 가게(중복)나 이미 저장한 링크를 다시 공유하면 새 핀 없이
@@ -116,7 +116,7 @@ def test_ios_share_auto_saves_a_confident_place_into_the_chosen_folder(client, l
 
     # 상단 알림은 '저장 완료'이고, 누르면 그 장소로 이동하는 딥링크다.
     push = _deliver_push(monkeypatch)
-    assert push["title"] == "성심당 본점을 담았어요"
+    assert push["title"] == "성심당 본점 장소가 확인되어 저장되었습니다"
     assert "되돌릴" in push["body"]
     assert push["data"]["url"] == f"pinmap://analysis/{job_id}"
 
@@ -333,7 +333,7 @@ def test_ios_share_does_not_auto_save_a_failed_job_and_keeps_input_for_retry(cli
     assert failed["saved_place_id"] is None
     assert failed["url"].rstrip("/") == LINK.rstrip("/") and failed["text"] == "대전 성심당 본점"  # 입력 유지
     assert _places(client, headers)["total"] == 0
-    assert _deliver_push(monkeypatch)["title"] == "확인해 주세요"
+    assert _deliver_push(monkeypatch)["title"] == "보내주신 장소를 찾지 못했어요"
 
     retried = client.post(f"/api/place-analysis-jobs/{job_id}/retry", headers=headers, json={})
     assert retried.status_code == 200, retried.text

@@ -13,37 +13,53 @@ from ..http_retry import post_with_retry
 
 LOGGER = logging.getLogger(__name__)
 
-# 12차 C(S2): 알림은 **두 종류만** 보낸다 — 저장 완료 / 확인 필요.
-# 예전에는 saved·ready·needs_more_info·failed 네 문구를 따로 보내 알림이 잦았다.
-# 실패·추가 정보 필요·후보 준비는 모두 '확인 필요' 하나로 모으고, 결과함에서 구분해 보여 준다.
+# 2026-12-25 서우 님 요청(공유 3단계 알림):
+#   ① 공유 접수(공유 확장): '현재 장소를 분석하는 중입니다'
+#   ② 장소 확인·자동 저장: '{장소명} 장소가 확인되어 저장되었습니다'
+#   ③ 장소를 찾지 못함: '보내주신 장소를 찾지 못했어요'
+# 이 파일은 완료 알림(②③)과 후보를 찾았지만 확인이 필요한 경우('확인해 주세요')를 보낸다.
 PUSH_COPY: dict[str, tuple[str, str]] = {
-    'saved': ('{name} 담았어요', '잘못 담았으면 알림을 눌러 되돌릴 수 있어요.'),
+    'saved': ('{name} 장소가 확인되어 저장되었습니다', '잘못 담았으면 알림을 눌러 되돌릴 수 있어요.'),
     'needs_review': ('확인해 주세요', '공유한 링크에서 찾은 장소를 땅콩에서 확인해 주세요.'),
+    'not_found': ('보내주신 장소를 찾지 못했어요', '눌러서 링크를 다시 확인하거나 다시 공유해 주세요.'),
 }
+# 장소명이 비어 있을 때의 저장 완료 제목.
+SAVED_WITHOUT_NAME = '장소가 확인되어 저장되었습니다'
 # 이미 내 지도에 있는 곳(중복)을 다시 공유했을 때는 저장 완료 대신 확인 화면으로 안내한다.
 DUPLICATE_COPY: tuple[str, str] = ('이미 담은 장소예요', '전에 저장한 가게예요. 눌러서 확인해 보세요.')
 # 제목에 이름이 길게 들어가지 않게 자른다.
 NAME_IN_PUSH_MAX = 16
 
 
-def _with_object_particle(name: str) -> str:
-    """`어니언 성수` → `어니언 성수를` (받침 유무에 맞는 목적격 조사)."""
-    if not name:
-        return name
-    last = name[-1]
-    if '가' <= last <= '힣':
-        return name + ('을' if (ord(last) - 0xAC00) % 28 else '를')
-    return name + '을'
+def _place_not_found(result: dict[str, Any] | None) -> bool:
+    """장소를 찾지 못한 결과인지 — 결과 없음·비장소 글·상호와 후보가 모두 없는 경우.
+
+    후보가 남아 있거나 상호가 잡혔으면(확인만 하면 저장할 수 있는 상태) 찾지 못한 것이 아니라
+    '확인 필요'다. 비장소 글(레시피·광고 등)은 찾지 못한 쪽으로 안내한다.
+    """
+    if not isinstance(result, dict):
+        return True
+    signals = result.get('signals') if isinstance(result.get('signals'), dict) else {}
+    if signals.get('non_place_guard'):
+        return True
+    draft = result.get('draft') if isinstance(result.get('draft'), dict) else {}
+    name = str(draft.get('name') or '').strip()
+    if name and name != '이름 미확인':
+        return False
+    return not (result.get('candidates') or [])
 
 
 def result_state(status: str, saved_place_id: str | None, result: dict[str, Any] | None) -> str:
-    """알림 종류를 정한다 — `saved`(저장 완료) 또는 `needs_review`(확인 필요) 둘뿐이다.
+    """알림 종류를 정한다 — `saved`(저장 완료) · `needs_review`(확인 필요) · `not_found`(장소를 찾지 못함).
 
-    저장 완료만 성공 알림이고, 실패·추가 정보 필요·후보 준비는 모두 사용자가 한 번
-    봐야 하는 '확인 필요'다. 취소된 작업은 호출부에서 걸러진다.
+    저장 완료만 성공 알림이고, 상호·후보가 전혀 없는 완료(실패 포함)는 '보내주신 장소를 찾지
+    못했어요'로, 후보를 찾아 확인만 남은 경우는 '확인해 주세요'로 보낸다.
+    취소된 작업은 호출부에서 걸러진다.
     """
     if saved_place_id:
         return 'saved'
+    if status == 'failed' or _place_not_found(result):
+        return 'not_found'
     return 'needs_review'
 
 
@@ -65,7 +81,7 @@ def notification_copy(status: str, saved_place_id: str | None, result: dict[str,
         name = str(raw).strip()[:NAME_IN_PUSH_MAX]
     if state != 'saved':
         return title, body
-    return (title.format(name=_with_object_particle(name)) if name else '장소를 담았어요', body)
+    return (title.format(name=name) if name else SAVED_WITHOUT_NAME, body)
 
 
 def _parsed_result(raw: Any) -> dict[str, Any] | None:
