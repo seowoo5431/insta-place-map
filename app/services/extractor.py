@@ -2457,6 +2457,9 @@ def _valid_name(candidate: str | None, *, min_len: int = 2) -> str | None:
     # 구분선(`—————`)·이모지만 있는 줄은 상호가 아니다(인스타 캡션 구분선).
     if not re.search(r"[0-9A-Za-z가-힣]", name):
         return None
+    # 장식 구분선/자간 장식(`— F——L——E——X ——`)은 상호가 아니다(2026-12-25 온양리퍼브).
+    if re.search(r"[—–―─]{2,}|(?<![0-9A-Za-z])-{3,}(?![0-9A-Za-z])", name):
+        return None
     if not min_len <= len(name) <= 30:
         return None
     if name.count(" ") > 5:
@@ -2650,6 +2653,9 @@ def _region_token_only(name: str) -> bool:
     if text.endswith(("집", "점", "리")):
         return False
     if re.fullmatch(r"[가-힣]{2,4}(?:읍|면|구|군)", text):
+        # 가구점 상호(`리브로가구`)는 행정구역(`광산구`) 꼴이어도 지역 이름이 아니다(2026-12-25).
+        if text.endswith("가구") and len(text) >= 4:
+            return False
         # `독구`·`모구`처럼 짧은 상호도 `구`로 끝난다. 사전에 있는 지역 이름만 지역으로 본다.
         return len(text) >= 3 or text in AREA_NAME_TOKENS or bool(_known_region(text))
     return bool(re.fullmatch(r"[가-힣]{2,4}시", text)) and text[:-1] in AREA_NAME_TOKENS
@@ -3764,6 +3770,57 @@ def _name_compare_key(name: str | None) -> str:
     return re.sub(r"[\W_]+", "", unicodedata.normalize("NFKC", str(name or "")).casefold())
 
 
+# 상호 앞뒤·중간에 붙어도 같은 가게로 보는 흔한 업종어·수식어(2026-12-25 자동저장률 점검).
+# 주소·지도 장소 id가 정확히 같은 확정 초안에서만 쓴다(`_same_store_name_variant`).
+STORE_NAME_AFFIXES = (
+    "종합", "식당", "카페", "베이커리", "제과점", "제과", "마트", "약국", "분식",
+    "본점", "지점", "직영점", "직영",
+)
+
+
+def _same_store_name_variant(candidate: str, name: str | None) -> bool:
+    """캡션 표기와 지도 공식명이 업종어·지점명만 다른 같은 가게인가.
+
+    `토방` ↔ `토방식당`(업종 접미), `대원물류` ↔ `대원종합물류`(중간 수식어),
+    `어니언` ↔ `어니언 성수점`(지점 접미)처럼 한쪽이 다른 쪽에 업종어·지점명만
+    덧붙인 모양이면 같은 가게로 본다. 지도에서 확정된 단일 장소(주소·장소 id·
+    exact 좌표)일 때만 후보 차단을 풀어 잘못된 자동저장이 생기지 않게 한다.
+    """
+    left = _name_compare_key(candidate)
+    right = _name_compare_key(name)
+    if not left or not right or left == right:
+        return False
+    short, long = (left, right) if len(left) < len(right) else (right, left)
+    if len(short) < 2:
+        return False
+    # 업종어 접두/접미: 토방 + 식당, 카페 + 어니언
+    for affix in STORE_NAME_AFFIXES:
+        if long == affix + short or long == short + affix:
+            return True
+    # 지점명 접미: 토방 + 중구점 · 어니언 + 성수점
+    if long.startswith(short):
+        tail = long[len(short):]
+        if 1 <= len(tail) <= 6 and tail.endswith("점"):
+            return True
+    # 같은 브랜드 + 둘 다 본점: `맛고 본점` ↔ `맛고 연산시청본점` (지도·플랫폼 표기 차이)
+    if left.endswith("본점") and right.endswith("본점"):
+        head = 0
+        for a, b in zip(left, right, strict=False):
+            if a != b:
+                break
+            head += 1
+        if head >= 2:
+            return True
+    # 중간 수식어: 대원 + 종합 + 물류
+    for cut in range(2, len(short) - 1):
+        head, tail = short[:cut], short[cut:]
+        if len(head) >= 2 and len(tail) >= 2 and long.startswith(head) and long.endswith(tail):
+            middle = long[cut: len(long) - len(tail)]
+            if middle in STORE_NAME_AFFIXES:
+                return True
+    return False
+
+
 def _same_place_name(candidate: str, name: str | None, region: str | None) -> bool:
     """지역만 붙은 같은 이름(`성수동 어니언 성수` vs `어니언 성수`)을 후보에서 걸러 낸다.
 
@@ -4079,7 +4136,10 @@ def _looks_like_multi_place(text: str) -> bool:
 
 # `대전 맛집 5개 소개합니다`·`제주 맛집 9곳` 같은 머리글의 개수. 금액(`5,000원`)은 빼려고
 # 뒤에 `원`이 붙는 경우를 걸러 낸다.
-_MULTI_PLACE_COUNT = re.compile(r"(\d{1,2})\s*(?:곳|군데|개)(?!\s*(?:원|당|\s*[0-9,]+\s*원))")
+_MULTI_PLACE_COUNT = re.compile(r"(\d{1,2})\s*(?:곳|군데)(?!\s*(?:원|당|\s*[0-9,]+\s*원))")
+# `개`는 물건 개수(`의자 4개`)에도 쓰여 맛집·카페 같은 장소 낱말 뒤일 때만 센다(2026-12-25 가구 패키지 글).
+_MULTI_PLACE_COUNT_EA = re.compile(r"(\d{1,2})\s*개(?!\s*(?:원|당|\s*[0-9,]+\s*원))")
+_MULTI_PLACE_NOUN = re.compile(r"맛집|카페|식당|가게|장소|스팟|핫플|브런치|술집|디저트|베이커리|명소|여행지")
 # `1.토미야`·`2) 피제리아`·`① 숯골원냉면`처럼 번호로 시작하는 짧은 상호 줄.
 _NUMBERED_PLACE_LINE = re.compile(r"^\s*(?:(\d{1,2})\s*[.)]|([①-⑳❶-❿➀-➓]))\s*(\S.{0,39})$")
 # 목록의 상호 줄 아래 주소 줄에 오는 표지(핀·태그·불릿).
@@ -4280,7 +4340,13 @@ def _distinct_area_names(text: str) -> set[str]:
 
 
 def _multi_place_count_phrase(text: str) -> int:
-    counts = [int(match.group(1)) for match in _MULTI_PLACE_COUNT.finditer(text or "")]
+    value = text or ""
+    counts = [int(match.group(1)) for match in _MULTI_PLACE_COUNT.finditer(value)]
+    for match in _MULTI_PLACE_COUNT_EA.finditer(value):
+        line_start = value.rfind("\n", 0, match.start()) + 1
+        before = value[max(line_start, match.start() - 12) : match.start()]
+        if _MULTI_PLACE_NOUN.search(before):
+            counts.append(int(match.group(1)))
     counts = [count for count in counts if 2 <= count <= 30]
     return max(counts) if counts else 0
 
