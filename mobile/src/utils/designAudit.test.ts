@@ -49,7 +49,7 @@ test('앱을 켤 때 캐릭터를 그리지 않는다(첫 화면·로그인 모�
   const iconUsers = sources()
     .filter((file) => /assets\/icon\.png/.test(readFileSync(file, 'utf8')))
     .map((file) => path.relative(SRC, file));
-  assert.deepEqual(iconUsers, ['screens/LoginScreen.tsx'], '빼꼼 땅콩 마크(icon.png)는 로그인 화면 밖에 쓰지 않는다');
+  assert.deepEqual(iconUsers, [path.join('screens', 'LoginScreen.tsx')], '빼꼼 땅콩 마크(icon.png)는 로그인 화면 밖에 쓰지 않는다');
   const splash = readFileSync(path.join(SRC, 'components', 'splash', 'SplashIntro.tsx'), 'utf8');
   assert.equal(/\bImage\b|icon\.png|require\(/.test(splash), false, '첫 화면 인트로에 그림이 다시 들어갔다');
 });
