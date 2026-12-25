@@ -371,18 +371,31 @@ final class SimScreensUITests: XCTestCase {
 
     // MARK: - 3) iOS 공유 확장 best effort (Safari → 공유 → 땅콩)
 
+    /// 앱 트리들에서 라벨이 같은 요소(버튼이든 글자든)를 찾는다 — Safari 첫 실행 안내는
+    /// Safari 프로세스 밖(SpringBoard 등)에 그려지는 경우도 있다.
+    @MainActor private func findAnywhere(_ apps: [XCUIApplication], label: String) -> XCUIElement? {
+        for a in apps {
+            let b = a.buttons[label].firstMatch
+            if b.exists && b.isHittable && b.frame.width > 0 { return b }
+            let d = a.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
+            if d.exists && d.isHittable && d.frame.width > 0 { return d }
+        }
+        return nil
+    }
+
     /// Safari 첫 실행 안내("Continue" / 시트 닫기 X 등)를 넘긴다.
-    @MainActor private func clearSafariOnboarding(_ safari: XCUIApplication, rounds: Int = 8) {
+    @MainActor private func clearSafariOnboarding(_ safari: XCUIApplication, rounds: Int = 10) {
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let apps = [safari, springboard]
+        let labels = ["Continue", "계속", "Not Now", "나중에", "Close", "Done", "OK", "확인"]
         for _ in 0..<rounds {
             var tapped = false
-            let labels = ["Continue", "계속", "Not Now", "나중에", "Close", "Done", "OK", "확인"]
             for label in labels {
-                let b = safari.buttons[label]
-                if b.exists && b.isHittable {
-                    print("SHARE_STEP onboarding_tap=\(label)")
+                if let b = findAnywhere(apps, label: label) {
+                    print("SHARE_STEP onboarding_tap=\(label) frame=\(b.frame)")
                     b.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
                     tapped = true
-                    Thread.sleep(forTimeInterval: 1.2)
+                    Thread.sleep(forTimeInterval: 1.3)
                     break
                 }
             }
@@ -398,11 +411,31 @@ final class SimScreensUITests: XCTestCase {
         disableIdleWaitIfPossible()
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let apps = [safari, springboard]
         safari.launch()
         Thread.sleep(forTimeInterval: 4.0)
         print("SHARE_STEP safari_launched state=\(safari.state.rawValue) iso=\(isoNow())")
 
         clearSafariOnboarding(safari)
+        // 시작 페이지 꾸미기 시트("Start Page")가 떠 있으면 X 로 닫는다(버튼 라벨이 안 잡히면 좌표).
+        if findAnywhere(apps, label: "Start Page") != nil {
+            print("SHARE_STEP start_page_sheet_present")
+            var closed = false
+            for label in ["Close", "Done", "닫기", "완료"] {
+                if let b = findAnywhere(apps, label: label) {
+                    print("SHARE_STEP start_page_close=\(label) frame=\(b.frame)")
+                    b.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+                    closed = true
+                    break
+                }
+            }
+            if !closed {
+                print("SHARE_STEP start_page_close_coord")
+                safari.coordinate(withNormalizedOffset: CGVector(dx: 0.883, dy: 0.13)).tap()
+            }
+            Thread.sleep(forTimeInterval: 1.5)
+            clearSafariOnboarding(safari)
+        }
         shot("11-safari-start")
 
         // 주소창 열기 → (첫 실행 안내가 이어서 뜨면 넘기고) → URL 입력 → 이동
@@ -410,19 +443,19 @@ final class SimScreensUITests: XCTestCase {
             format: "label CONTAINS[c] 'Address' OR label CONTAINS[c] '주소' OR label CONTAINS[c] 'Search or enter' OR label CONTAINS[c] '검색 또는 웹' OR label CONTAINS[c] '웹 검색'"
         )
         let addressButton = safari.buttons.matching(addressPred).firstMatch
-        if addressButton.waitForExistence(timeout: 4), addressButton.isHittable {
+        if addressButton.exists && addressButton.isHittable {
             print("SHARE_STEP address_button=\(addressButton.label)")
             addressButton.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         } else {
             print("SHARE_STEP address_fallback_coord")
-            safari.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.92)).tap()
+            safari.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.925)).tap()
         }
-        Thread.sleep(forTimeInterval: 1.5)
+        Thread.sleep(forTimeInterval: 1.8)
         clearSafariOnboarding(safari)
         shot("11b-safari-after-address-tap")
 
         var typed = false
-        for attempt in 0..<3 {
+        for attempt in 0..<4 {
             let field = safari.textFields.firstMatch
             if field.exists && field.isHittable {
                 field.tap()
@@ -442,15 +475,15 @@ final class SimScreensUITests: XCTestCase {
                 typed = true
                 break
             }
-            print("SHARE_STEP textfield_missing attempt=\(attempt)")
-            clearSafariOnboarding(safari, rounds: 4)
-            // 다시 주소창을 누르거나 안내를 넘긴 뒤 재시도
+            print("SHARE_STEP textfield_missing attempt=\(attempt) safari_textfields=\(safari.textFields.count) springboard_fields=\(springboard.textFields.count)")
+            clearSafariOnboarding(safari, rounds: 5)
             if addressButton.exists && addressButton.isHittable {
                 addressButton.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             } else {
-                safari.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.92)).tap()
+                safari.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.925)).tap()
             }
-            Thread.sleep(forTimeInterval: 1.5)
+            Thread.sleep(forTimeInterval: 1.8)
+            clearSafariOnboarding(safari, rounds: 5)
         }
         print("SHARE_STEP url_typed=\(typed)")
         Thread.sleep(forTimeInterval: 5.0)

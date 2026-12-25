@@ -288,12 +288,24 @@ group "Warm production API and run guest browse UI test"
 cd "$work"
 # 무료 플랜 서버가 잠들어 있으면 첫 응답이 느리므로 미리 깨운다(읽기 전용 GET).
 curl -fsS --max-time 90 "$PROD_API/api/health" >/dev/null && curl -fsS --max-time 60 "$PROD_API/api/health" >/dev/null && echo "API_WARM"
-start_film
+# 4차에서 테스트와 동시에 돌린 호스트 스크린샷(simctl io)이 시뮬레이터를 붙잡아
+# xcodebuild 가 destination(시뮬레이터)을 못 찾는 일이 있었다 → 필름은 돌리지 않는다.
 set +e
 "${ui[@]}" test-without-building -only-testing:SimScreensUITests/SimScreensUITests/testGuestBrowseScreens \
   -resultBundlePath "$work/SimScreens.xcresult" > "$work/ui-tests.log" 2>&1
 test_rc=$?
 set -e
+if [ "$test_rc" != "0" ] && grep -q "Unable to find a device matching" "$work/ui-tests.log"; then
+  echo "MAIN_TEST_DESTINATION_RETRY"
+  sleep 15
+  xcrun simctl bootstatus "$SIM_UDID" -b || true
+  rm -rf "$work/SimScreens.xcresult"
+  set +e
+  "${ui[@]}" test-without-building -only-testing:SimScreensUITests/SimScreensUITests/testGuestBrowseScreens \
+    -resultBundlePath "$work/SimScreens.xcresult" > "$work/ui-tests.log" 2>&1
+  test_rc=$?
+  set -e
+fi
 echo "UI_TEST_EXIT=$test_rc" | tee "$work/ui-test-exit.txt"
 grep -E '^(STEP|SHOT|TAB_|SYSTEM_ALERT|GUEST_BROWSE|COORD_TAP)' "$work/ui-tests.log" | tail -n 100 || true
 tail -n 40 "$work/ui-tests.log" || true
@@ -311,7 +323,6 @@ set +e
   -resultBundlePath "$work/AddSheet.xcresult" > "$work/add-ui-tests.log" 2>&1
 add_rc=$?
 set -e
-stop_film
 echo "ADD_UI_TEST_EXIT=$add_rc" | tee "$work/add-ui-test-exit.txt"
 grep -E '^(ADD_STEP|ADD_SHEET_DONE|SHOT |COORD_TAP)' "$work/add-ui-tests.log" | tail -n 60 || true
 tail -n 30 "$work/add-ui-tests.log" || true
