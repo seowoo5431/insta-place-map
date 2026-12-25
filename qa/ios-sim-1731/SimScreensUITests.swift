@@ -460,7 +460,10 @@ final class SimScreensUITests: XCTestCase {
             if field.exists && field.isHittable {
                 field.tap()
                 Thread.sleep(forTimeInterval: 0.6)
-                field.typeText("https://example.com/")
+                for chunk in ["https://", "example.com", "/"] {
+                    field.typeText(chunk)
+                    Thread.sleep(forTimeInterval: 0.4)
+                }
                 Thread.sleep(forTimeInterval: 0.8)
                 let go = safari.keyboards.buttons.matching(
                     NSPredicate(format: "label IN %@", ["go", "Go", "이동", "이동하기", "검색", "Search"])
@@ -490,30 +493,56 @@ final class SimScreensUITests: XCTestCase {
         dismissSystemAlerts(safari)
         shot("12-safari-page")
 
-        // 공유 버튼
+        // 공유 버튼 — iOS 26 Safari 는 공유를 아래 오른쪽 `•••` 메뉴 안으로 옮겼다.
+        // 5차에서 `•••` 메뉴 안내 팝오버("View Bookmarks, Share Menu, and Open Tabs")가 떠 있던 것을 보고
+        // 팝오버 → ••• 좌표 탭 → Share 항목 순서로 시도한다.
         let sharePred = NSPredicate(
             format: "label == 'Share' OR label == '공유' OR label == 'Share…' OR label == '공유…' OR label CONTAINS[c] 'share' OR label CONTAINS[c] '공유'"
         )
         var shared = false
+        // 팝오버가 떠 있으면 먼저 닫는다.
+        let popoverHint = safari.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'View Bookmarks'")).firstMatch
+        let popHint2 = springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'View Bookmarks'")).firstMatch
+        if popoverHint.exists || popHint2.exists {
+            print("SHARE_STEP menu_popover_present")
+            if let closeP = findAnywhere(apps, label: "Close") {
+                print("SHARE_STEP popover_close=\(closeP.label) frame=\(closeP.frame)")
+                closeP.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            } else {
+                print("SHARE_STEP popover_close_coord")
+                safari.coordinate(withNormalizedOffset: CGVector(dx: 0.90, dy: 0.71)).tap()
+            }
+            Thread.sleep(forTimeInterval: 1.2)
+        }
+        // 공유 버튼이 바로 보이면(구형 배치) 먼저 시도.
         let shareButton = safari.buttons.matching(sharePred).firstMatch
-        if shareButton.waitForExistence(timeout: 4), shareButton.isHittable {
+        if shareButton.exists && shareButton.isHittable {
             print("SHARE_STEP share_button=\(shareButton.label)")
             shareButton.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             shared = true
         } else {
-            let menu = safari.buttons.matching(
-                NSPredicate(format: "label CONTAINS[c] 'Page Menu' OR label CONTAINS[c] 'More' OR label CONTAINS[c] '더보기' OR label CONTAINS[c] '메뉴'")
-            ).firstMatch
-            if menu.waitForExistence(timeout: 3), menu.isHittable {
-                print("SHARE_STEP page_menu=\(menu.label)")
-                menu.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-                Thread.sleep(forTimeInterval: 1.5)
-                let b2 = safari.buttons.matching(sharePred).firstMatch
-                if b2.waitForExistence(timeout: 3), b2.isHittable {
-                    print("SHARE_STEP share_button_in_menu=\(b2.label)")
-                    b2.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-                    shared = true
-                }
+            // ••• 메뉴 열기 (아래 오른쪽)
+            print("SHARE_STEP more_menu_coord")
+            safari.coordinate(withNormalizedOffset: CGVector(dx: 0.853, dy: 0.925)).tap()
+            Thread.sleep(forTimeInterval: 1.8)
+            shot("13a-safari-menu")
+            // 메뉴 안에서 Share 항목 찾기 — 버튼/글자 어디든.
+            var shareItem: XCUIElement?
+            for label in ["Share", "공유", "Share…", "공유…"] {
+                if let it = findAnywhere(apps, label: label) { shareItem = it; break }
+            }
+            if shareItem == nil {
+                shareItem = safari.buttons.matching(sharePred).firstMatch.exists ? safari.buttons.matching(sharePred).firstMatch : nil
+            }
+            if let item = shareItem {
+                print("SHARE_STEP share_menu_item=\(item.label) frame=\(item.frame)")
+                item.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+                shared = true
+            } else {
+                print("SHARE_STEP share_menu_item_missing")
+                print("SHARE_DEBUG_BEGIN")
+                print(String(safari.debugDescription.prefix(4000)))
+                print("SHARE_DEBUG_END")
             }
         }
         print("SHARE_STEP share_sheet_opened=\(shared)")
