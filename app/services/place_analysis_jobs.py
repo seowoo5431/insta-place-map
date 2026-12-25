@@ -337,7 +337,12 @@ def _strict_auto_save_place(result: dict[str, Any], row: Any) -> dict[str, Any] 
         return None
     if signals.get("multiple_places") or int(signals.get("multiple_place_count") or 0) > 1:
         return None
-    if signals.get("non_place_guard") or signals.get("region_label_hidden") or signals.get("multiple_addresses"):
+    if signals.get("non_place_guard") or signals.get("multiple_addresses"):
+        return None
+    # 지역 라벨 충돌은 해시태그 추정이 주소와 다를 때 숨긴다. 캡션이 스스로 적은 주소가
+    # 장소와 정확히 맞고 지도에서 확인된 단일 장소면(auto_save_match) 라벨을 숨긴 채로도
+    # 저장한다(2026-12-25 새숨찜방: #대전예비신부 해시태그 vs 공주 주소).
+    if signals.get("region_label_hidden") and not _cited_address_in_source(draft):
         return None
     sub_category = draft.get("sub_category") or draft.get("category_detail")
     try:
@@ -355,7 +360,34 @@ def _strict_auto_save_place(result: dict[str, Any], row: Any) -> dict[str, Any] 
 # 엄격한 자동 저장을 막지 않는 잡음 후보의 출처와 신뢰도 기준.
 # - `hashtag`: 해시태그 낱말에서 뽑은 후보(0.45). `#대전보쌈`처럼 메뉴·지역 태그가 대부분이다.
 # - `address`: 같은 주소 건물의 다른 입점 상호(0.6). 캡션이 그 이름을 말하지 않으면 잡음이다.
-_NOISE_CANDIDATE_THRESHOLDS: dict[str, float] = {"hashtag": 0.6, "address": 0.7}
+# - `first_line`: 첫 줄에서 짐작한 이름(0.55). `우연히 들린 찜질방에` 같은 문장 조각이 흔하다.
+_NOISE_CANDIDATE_THRESHOLDS: dict[str, float] = {"hashtag": 0.6, "address": 0.7, "first_line": 0.6}
+
+
+def _cited_address_in_source(draft: dict[str, Any]) -> bool:
+    """초안 주소가 캡션 본문에 그대로 적혀 있는가(작성자가 밝힌 주소)."""
+    address = "".join(str(draft.get("address") or "").split())
+    source = "".join(str(draft.get("source_text") or "").split())
+    return bool(address and source and address in source)
+
+
+def _caption_corroborates_place(draft: dict[str, Any], matched: dict[str, Any]) -> bool:
+    """AI가 찾은 장소를 캡션(상호·주소)이 확인해 주는가.
+
+    AI가 지도 이름을 바꿨거나 주소를 도로명으로 고쳐 놓았어도, 원문에 적힌 상호
+    (`핀투 대박! 양념오뎅 본점`)나 주소(`서울 마포구 망원동 377-16` 지번도 포함)가
+    그 장소와 같으면 사실이다.
+    """
+    source = str(draft.get("source_text") or "")
+    if not source:
+        return False
+    name = str(draft.get("name") or "")
+    if name and extractor._name_cited_in_text(name, source):
+        return True
+    for cited in extractor._cited_address_set(source):
+        if extractor.matches_place_address(cited, matched):
+            return True
+    return False
 
 
 def _candidate_blocks_strict_auto_save(candidate: dict[str, Any], draft: dict[str, Any]) -> bool:
@@ -369,7 +401,21 @@ def _candidate_blocks_strict_auto_save(candidate: dict[str, Any], draft: dict[st
     """
     candidate_name = str(candidate.get("name") or "").strip()
     draft_name = str(draft.get("name") or "").strip()
+    if candidate_name and extractor._valid_name(candidate_name) is None:
+        return False  # 상호가 될 수 없는 장식 구분선·지역·기간 조각은 경쟁 후보가 아니다.
     if candidate_name and draft_name and extractor._same_place_name(candidate_name, draft_name, draft.get("region")):
+        return False
+    # 지도에서 확인된 단일 장소(주소·장소 id·exact 좌표)면 업종어·지점명만 다른 같은 가게
+    # 표기(`토방`↔`토방식당`, `대원물류`↔`대원종합물류`)를 경쟁 후보로 보지 않는다.
+    if (
+        candidate_name
+        and draft_name
+        and draft.get("address")
+        and draft.get("provider_place_id")
+        and draft.get("coord_accuracy") == "exact"
+        and draft.get("lat") is not None
+        and extractor._same_store_name_variant(candidate_name, draft_name)
+    ):
         return False
     source = str(candidate.get("source") or "").strip().lower()
     threshold = _NOISE_CANDIDATE_THRESHOLDS.get(source)
@@ -414,11 +460,16 @@ def _automatic_place(result: dict[str, Any], row: Any) -> dict[str, Any] | None:
 
 
 def _verify_link_location(result: dict[str, Any]) -> None:
-    """AI가 이미 확인하지 않은 단일 상호도 지도 검색 결과와 맞춰 본다."""
+    """AI가 확인하지 않았거나 AI 확인이 미검증인 단일 상호를 지도 검색 결과와 맞춰 본다."""
     draft = result["draft"]
     signals = result.get("signals") or {}
     if signals.get("coord_source") == "block_uncertain" or signals.get("non_place_guard") or signals.get("multiple_places"):
         return
+    if signals.get("location_review_reason"):
+        return  # AI가 모호·주소 충돌로 이미 확인 필요를 남긴 경우
+    # AI가 지도에서 찾았어도 검증(auto_save_match)이 안 됐으면 다시 맛춰 본다.
+    # 대신 AI에만 의존한 장소는 캡션(상호·주소)이 그 장소를 확인해 줄 때만 인정한다.
+    ai_unverified = bool(signals.get("ai_matched_place"))
     review = set(result.get("needs_review") or [])
     # 2026-12-25: 해시태그·같은 주소 입점 같은 잡음 후보(저신뢰)는 지도 교차 확인을 막지 않는다.
     # 실제 경쟁 상호(다른 가게·여러 곳 목록 등)가 있을 때만 확인을 건너뛴다.
@@ -426,7 +477,7 @@ def _verify_link_location(result: dict[str, Any]) -> None:
         _candidate_blocks_strict_auto_save(candidate, draft)
         for candidate in (result.get("candidates") or [])
     )
-    if (signals.get("auto_save_match") or signals.get("multiple_addresses") or signals.get("ai_matched_place") or signals.get("is_map") or result.get("seek_text") or blocking_candidate or "name" in review
+    if (signals.get("auto_save_match") or signals.get("multiple_addresses") or signals.get("is_map") or result.get("seek_text") or blocking_candidate or "name" in review
             or not draft.get("name") or not (draft.get("region") or draft.get("address"))):
         return
     cited = (draft.get("address") or "").strip()
@@ -435,6 +486,8 @@ def _verify_link_location(result: dict[str, Any]) -> None:
         result["signals"] = {**signals, "location_review_reason": "multiple_matches"}
         return
     if not matched or not matched.get("verified_for_auto_save"):
+        return
+    if ai_unverified and not _caption_corroborates_place(draft, matched):
         return
     address = matched.get("road_address") or matched.get("address") or ""
     if cited and not extractor.matches_place_address(cited, matched):
