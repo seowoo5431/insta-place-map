@@ -70,7 +70,7 @@ import { clearShareFoldersCache, syncShareFoldersCache } from './src/services/sh
 import { canRetryReceipt, itemsWithFolder, itemsWithoutFolder, partitionUploadingShares, resolvePendingFolder, splitPendingShares } from './src/services/pendingShareQueue';
 import { clearPlaceCache } from './src/services/placeCache';
 import { parseSharedIntent } from './src/utils/shareInput';
-import { confirmAction } from './src/utils/confirmAction';
+import { confirmQueuedAction } from './src/utils/confirmAction';
 import { authSessionStorageKey, clearIosShareCredential, createAuthStorage, type AuthStorage, type StoredSession } from './src/services/authStorage';
 import {
   deleteAccount,
@@ -744,15 +744,15 @@ function Root() {
   }, [api, auth]);
 
   /** 저장해 둔 폴더가 사라졌을 때: 링크를 버리지 않고 '폴더 없이 담기'를 물은 뒤 보낸다. */
-  const askSendWithoutFolder = useCallback((item: PendingShare) => {
-    confirmAction({
+  const askSendWithoutFolder = useCallback(async (item: PendingShare) => {
+    const accepted = await confirmQueuedAction({
       title: '폴더를 찾을 수 없어요',
       message: '공유할 때 고른 폴더가 없어졌어요. 폴더 없이 담고, 저장할 때 폴더를 다시 고를 수 있어요.',
       confirmLabel: '폴더 없이 담기',
       cancelLabel: '나중에',
       destructive: false,
-      onConfirm: () => { void sendPendingShare(item, null); },
     });
+    if (accepted) await sendPendingShare(item, null);
   }, [sendPendingShare]);
 
   /**
@@ -772,14 +772,15 @@ function Root() {
       .then((response) => new Set(response.items.map((folder) => folder.id)))
       .catch(() => null);
     for (const item of needFolder) {
+      if (auth.status !== 'signedIn' || api.getAccessToken() !== auth.session.access_token) return;
       const resolved = resolvePendingFolder(item, folderIds);
       if (resolved.missing) {
-        askSendWithoutFolder(item);
+        await askSendWithoutFolder(item);
         continue;
       }
       await sendPendingShare(item, resolved.folderId);
     }
-  }, [api, askSendWithoutFolder, sendPendingShare]);
+  }, [api, auth, askSendWithoutFolder, sendPendingShare]);
 
   /** 서버가 연결한 게스트의 기존 접수만 기억한다. 실제 전송은 로그인 후 공통 큐에서 한다. */
   const finishLink = useCallback(
@@ -853,20 +854,17 @@ function Root() {
   }, [api, finishLink, naver, storage]);
 
   /** 로그인 전(계정 정보 없는) 공유: 자동으로 보내지 않고 한 번 물어본다. */
-  const askImportLegacyShares = useCallback((items: PendingShare[]) => {
+  const askImportLegacyShares = useCallback(async (items: PendingShare[]) => {
     if (items.length === 0) return;
-    confirmAction({
+    const accepted = await confirmQueuedAction({
       title: `로그인 전에 공유한 링크가 ${items.length}개 있어요`,
       message: '지금 계정으로 이어서 담을까요? 다른 계정에서 공유한 링크는 건드리지 않아요.',
       confirmLabel: '이 계정으로 담기',
       cancelLabel: '그냥 두기',
       destructive: false,
-      onConfirm: () => {
-        void (async () => {
-          for (const item of items) await sendPendingShare(item, item.collection_id ?? null);
-        })();
-      },
     });
+    if (!accepted) return;
+    for (const item of items) await sendPendingShare(item, item.collection_id ?? null);
   }, [sendPendingShare]);
 
   const drainPendingShares = useCallback(() => {
@@ -887,9 +885,10 @@ function Root() {
       const { ready, inFlight } = partitionUploadingShares(mine);
       // 폴더를 고르지 않은 링크는 폴더 목록을 기다리지 않고 바로 분석을 다시 시작한다.
       await sendQueuedShares(ready);
+      if (api.getAccessToken() !== auth.session.access_token) return 0;
       if (legacy.length > 0 && !legacySharesAsked.current) {
         legacySharesAsked.current = true;
-        askImportLegacyShares(legacy);
+        await askImportLegacyShares(legacy);
       }
       return inFlight.length;
     })().then((inFlightCount) => {
