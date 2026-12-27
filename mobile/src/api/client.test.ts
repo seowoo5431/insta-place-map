@@ -468,6 +468,7 @@ test('401 이 오면 등록한 훅을 부르고, 해제하면 더 부르지 않�
     jsonResponse({ error: { code: 'token_expired', message: '로그인 유효 시간이 지났어요.' } }, 401),
   );
   const seen: ApiError[] = [];
+  api.setAccessToken('active-session');
   api.setUnauthorizedHandler((error) => seen.push(error));
 
   await assert.rejects(() => api.getMe(), (error: unknown) => error instanceof ApiError && error.isUnauthorized);
@@ -489,6 +490,7 @@ test('401 이 아니면 훅을 부르지 않고, 훅에서 난 오류가 응답 
   assert.equal(called, 0);
 
   const unauthorized = clientWith(jsonResponse({ error: { code: 'unauthorized', message: '로그인이 필요해요.' } }, 401));
+  unauthorized.api.setAccessToken('active-session');
   unauthorized.api.setUnauthorizedHandler(() => {
     throw new Error('화면 전환 실패');
   });
@@ -633,4 +635,28 @@ test('updatePlace: 방문 도장 필드를 PATCH 본문에 그대로 보낸다',
   assert.equal(calls[0]?.init.body, JSON.stringify(patch));
   assert.equal(result.visit_verdict, 'love');
   assert.equal(result.visited_at, '2026-12-02T09:00:00+09:00');
+});
+
+test('오래된 토큰의 401은 새 로그인에 전역 로그아웃을 보내지 않는다', async () => {
+  let complete!: (value: { ok: boolean; status: number; headers: null; text: () => Promise<string> }) => void;
+  let notified = 0;
+  const api = createApiClient({ baseUrl: 'http://localhost', onUnauthorized: () => { notified += 1; }, fetchImpl: async () => new Promise((resolve) => { complete = resolve; }) });
+  api.setAccessToken('old-session');
+  const request = api.getMe();
+  api.setAccessToken('new-session');
+  complete({ ok: false, status: 401, headers: null, text: async () => JSON.stringify({ error: { code: 'unauthorized', message: 'expired' } }) });
+  await assert.rejects(() => request);
+  assert.equal(notified, 0);
+  assert.equal(api.getAccessToken(), 'new-session');
+});
+
+test('토큰 없이 시작한 요청의 401은 로그인 뒤에도 세션을 지우지 않는다', async () => {
+  let complete!: (value: { ok: boolean; status: number; headers: null; text: () => Promise<string> }) => void;
+  let notified = 0;
+  const api = createApiClient({ baseUrl: 'http://localhost', onUnauthorized: () => { notified += 1; }, fetchImpl: async () => new Promise((resolve) => { complete = resolve; }) });
+  const request = api.meta();
+  api.setAccessToken('new-session');
+  complete({ ok: false, status: 401, headers: null, text: async () => '{}' });
+  await assert.rejects(() => request);
+  assert.equal(notified, 0);
 });

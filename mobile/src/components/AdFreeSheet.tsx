@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ActivityIndicator, Animated, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
-import { AD_FREE_PRICE_LABEL } from '../services/monetization';
+import { AD_FREE_PRICE_LABEL, STORE_PURCHASE_UNAVAILABLE } from '../services/monetization';
 import { colors, radius, shadow, spacing, typography } from '../theme';
 import { LegalLinks } from './LegalLinks';
 import { PressableScale } from './PressableScale';
@@ -16,6 +16,8 @@ export interface AdFreeSheetProps {
   priceLabel?: string;
   /** 서버가 개발용 테스트 결제 모드인지. 화면에 작게 알린다. */
   testMode?: boolean;
+  /** 실제 StoreKit/Play Billing 어댑터가 연결됐을 때만 구매를 허용한다. */
+  purchaseAvailable?: boolean;
   onClose: () => void;
   /** 성공하면 `null`, 실패하면 보여 줄 메시지를 돌려준다. */
   onPurchase: () => Promise<string | null>;
@@ -32,6 +34,7 @@ export function AdFreeSheet({
   adFree,
   priceLabel = AD_FREE_PRICE_LABEL,
   testMode = false,
+  purchaseAvailable = false,
   onClose,
   onPurchase,
 }: AdFreeSheetProps) {
@@ -46,7 +49,7 @@ export function AdFreeSheet({
   };
 
   const buy = async () => {
-    if (purchasing || adFree) return;
+    if (purchasing || adFree || !purchaseAvailable) return;
     setPurchasing(true);
     setMessage(null);
     try {
@@ -87,21 +90,22 @@ export function AdFreeSheet({
         ) : (
           <PressableScale
             accessibilityRole="button"
-            accessibilityState={{ busy: purchasing, disabled: purchasing }}
+            accessibilityState={{ busy: purchasing, disabled: purchasing || !purchaseAvailable }}
             onPress={() => void buy()}
-            disabled={purchasing}
-            style={[styles.buyButton, purchasing ? styles.disabled : null]}
+            disabled={purchasing || !purchaseAvailable}
+            style={[styles.buyButton, purchasing || !purchaseAvailable ? styles.disabled : null]}
           >
             {purchasing ? (
               <ActivityIndicator size="small" color={colors.onPrimary} />
             ) : (
-              <Text style={styles.buyText}>구매하고 광고 없애기</Text>
+              <Text style={styles.buyText}>{purchaseAvailable ? '구매하고 광고 없애기' : '스토어 결제 준비 중'}</Text>
             )}
           </PressableScale>
         )}
 
         {message ? <Text style={styles.error}>{message}</Text> : null}
-        {testMode && !adFree ? <Text style={styles.testNote}>개발 빌드: 테스트 결제로 적용돼요</Text> : null}
+        {!purchaseAvailable && !adFree ? <Text style={styles.testNote}>{STORE_PURCHASE_UNAVAILABLE}</Text> : null}
+        {testMode && purchaseAvailable && !adFree ? <Text style={styles.testNote}>개발용 테스트 결제 환경입니다. 실제 결제와 구분해 주세요.</Text> : null}
 
         <LegalLinks pages={['terms', 'privacy']} note="결제·환불은 App Store·Google Play 정책을 따릅니다." />
 

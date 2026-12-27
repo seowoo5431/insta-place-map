@@ -13,6 +13,7 @@ import { clusterLabel, clusterPins, clusterZoomRegion, fitRegionToPoints, type P
 import { MapPin } from './MapPin';
 import { PressableScale } from './PressableScale';
 import { SchematicMap } from './SchematicMap';
+import { canUseNativeMap, hasUsableCoordinates, MAP_SETUP_NOTICE } from '../utils/mapAvailability';
 
 const SEOUL: Region = {
   latitude: 37.5563,
@@ -149,8 +150,8 @@ export function PlaceMap<T extends MapPinPlace>({
   // 동작 줄이기·사용자 토글이 켜져 있으면 지도 이동은 애니메이션 없이 즉시 끝낸다.
   const { animated: motionOn } = useMotionSettings();
   const duration = useCallback((ms: number) => (motionOn ? ms : 0), [motionOn]);
-  const pinned = useMemo(() => places.filter((place) => place.lat !== null && place.lng !== null), [places]);
-  const useNativeMap = Platform.OS === 'ios' || Boolean(googleMapsKey());
+  const pinned = useMemo(() => places.filter(hasUsableCoordinates), [places]);
+  const useNativeMap = canUseNativeMap(Platform.OS, googleMapsKey());
   const showLabels = pinned.length <= LABEL_LIMIT;
   const [locating, setLocating] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -239,6 +240,10 @@ export function PlaceMap<T extends MapPinPlace>({
   if (!useNativeMap) {
     return (
       <View style={styles.wrapper}>
+        <View style={[styles.mapSetupNotice, { bottom: controlsBottom + spacing.md }]} accessibilityRole="alert">
+          <Ionicons name="information-circle-outline" size={18} color={colors.inkSoft} />
+          <Text style={styles.mapSetupText}>{MAP_SETUP_NOTICE}</Text>
+        </View>
         <SchematicMap
           places={places}
           onSelect={onSelect}
@@ -332,6 +337,8 @@ export function PlaceMap<T extends MapPinPlace>({
 const styles = StyleSheet.create({
   wrapper: { flex: 1, borderRadius: radius.lg, overflow: 'hidden' },
   map: { flex: 1 },
+  mapSetupNotice: { position: 'absolute', zIndex: 2, left: spacing.md, right: spacing.md, flexDirection: 'row', gap: 6, padding: spacing.md, borderRadius: radius.md, backgroundColor: colors.surface, ...shadow.card },
+  mapSetupText: { ...typography.small, color: colors.inkSoft, flex: 1, lineHeight: 20 },
   controls: { position: 'absolute', right: spacing.screen, alignItems: 'flex-end', gap: spacing.sm },
   control: {
     width: 42,

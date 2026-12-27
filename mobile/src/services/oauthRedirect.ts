@@ -156,14 +156,17 @@ export function stateMatches(expected: string, received: string | null): boolean
   return Boolean(expected) && Boolean(received) && expected === received;
 }
 
-/**
- * state·nonce 값. 외부 난수 라이브러리 없이 만든다.
- *
- * 암호학적 난수는 아니지만, 이 값은 서버 세션이 아니라 **앱이 방금 연 로그인 창의 응답인지**
- * 대조하는 용도다(다른 앱이 우리 스킴으로 코드를 밀어 넣는 경우를 줄인다). 더 강한 값이
- * 필요하면 expo-crypto 를 붙인다.
- */
-export function randomAuthState(seed: () => number = Math.random): string {
+/** state·nonce는 CSPRNG로 만든다. seed는 결정적 단위 테스트 전용이다. */
+export function randomAuthState(seed?: () => number): string {
+  if (!seed) {
+    const crypto = (globalThis as { crypto?: { getRandomValues?: (bytes: Uint8Array) => Uint8Array } }).crypto;
+    if (crypto?.getRandomValues) {
+      return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
+    }
+    // 이미 APK에 포함된 Expo 코어의 네이티브 UUID 난수를 재사용한다. 새 모듈은 필요 없다.
+    const { uuid } = require('expo-modules-core') as { uuid: { v4(): string } };
+    return uuid.v4().replace(/-/g, '').toLowerCase();
+  }
   let value = '';
   for (let index = 0; index < 4; index += 1) {
     value += Math.floor(seed() * 0xffffffff)

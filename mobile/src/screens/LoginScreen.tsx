@@ -115,12 +115,12 @@ export function LoginScreen({
         return;
       }
       const available = await Promise.resolve(google.isAvailable()).catch(() => false);
-      if (!cancelled) setGoogleAvailable(available);
+      if (!cancelled) setGoogleAvailable(available && providers?.google !== false);
     })();
     return () => {
       cancelled = true;
     };
-  }, [google]);
+  }, [google, providers]);
 
   const run = useCallback(
     async (kind: Exclude<Busy, null>, handler: () => Promise<string | null>) => {

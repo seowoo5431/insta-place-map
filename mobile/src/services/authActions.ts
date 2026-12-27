@@ -2,6 +2,8 @@ import type { ApiClient } from '../api/client';
 import type { DeleteAccountResponse } from '../api/types';
 import type { GoogleSignInAdapter, AppleSignInAdapter, OAuthSignInAdapter } from './authProviders';
 import type { AuthStorage, StoredSession } from './authStorage';
+import { isAuthCancelled } from './oauthRedirect';
+import { recoverPendingOAuth, type PendingOAuthStore } from './pendingOAuth';
 
 /**
  * 로그인·로그아웃·계정 삭제의 한 흐름 (issue #4).
@@ -113,6 +115,36 @@ export async function deleteAccount(api: ApiClient, storage: AuthStorage): Promi
   api.setAccessToken(null);
   await storage.clear();
   return result;
+}
+
+/** OAuth 도중 앱이 종료됐어도 검증된 일회성 요청으로만 로그인을 마친다. */
+export async function resumeSocialSignIn(
+  api: ApiClient,
+  storage: AuthStorage,
+  pendingStore: PendingOAuthStore,
+  url: string,
+  options: { isCurrent?: () => boolean; signal?: AbortSignal } = {},
+): Promise<StoredSession | null> {
+  const recovered = await recoverPendingOAuth(pendingStore, url);
+  if (!recovered || options.isCurrent?.() === false) return null;
+  const { pending, redirect } = recovered;
+  if (redirect.error) {
+    if (isAuthCancelled(redirect)) return null;
+    throw new Error('소셜 로그인에 실패했어요. 다시 시도해 주세요.');
+  }
+  if (pending.provider === 'google') {
+    const idToken = redirect.idToken;
+    if (!idToken) throw new Error('Google 로그인에서 토큰을 받지 못했어요. 다시 시도해 주세요.');
+    const response = await api.loginGoogle(idToken, { signal: options.signal });
+    return options.isCurrent?.() === false ? null : finishLogin(api, storage, response);
+  }
+  const code = redirect.code;
+  if (!code) throw new Error('소셜 로그인에서 인가 코드를 받지 못했어요. 다시 시도해 주세요.');
+  const input = { code, state: redirect.state, redirectUri: pending.redirectUri };
+  const response = pending.provider === 'kakao'
+    ? await api.loginKakao(input, { signal: options.signal })
+    : await api.loginNaver(input, { signal: options.signal });
+  return options.isCurrent?.() === false ? null : finishLogin(api, storage, response);
 }
 
 /** 삭제 결과를 로그인 화면에 한 줄로 보여 주기 위한 문장. */

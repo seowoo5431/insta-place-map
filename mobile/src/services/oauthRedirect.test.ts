@@ -122,3 +122,10 @@ test('randomAuthState: 32자 hex 이고 매번 다르다', () => {
   assert.match(first, /^[0-9a-f]{32}$/);
   assert.notEqual(first, second);
 });
+
+test('로그인 state 기본 생성은 Math.random을 사용하지 않는다', () => {
+  const previous = Math.random;
+  Math.random = () => { throw new Error('보안 상태값에 Math.random 사용 금지'); };
+  try { assert.match(randomAuthState(), /^[0-9a-f]{32}$/); }
+  finally { Math.random = previous; }
+});

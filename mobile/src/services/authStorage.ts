@@ -130,7 +130,15 @@ export function createAuthStorage(options: CreateAuthStorageOptions = {}): AuthS
     return store;
   };
 
-  const clear = async (): Promise<void> => {
+  // SecureStore 작업을 호출 순서대로 끝내 늦은 삭제/저장이 새 로그인을 덮어쓰지 않게 한다.
+  let pending: Promise<void> = Promise.resolve();
+  const ordered = <T>(operation: () => Promise<T>): Promise<T> => {
+    const result = pending.then(operation);
+    pending = result.then(() => undefined, () => undefined);
+    return result;
+  };
+
+  const clearNow = async (): Promise<void> => {
     try {
       await secureStore().deleteItemAsync(key);
     } catch {
@@ -139,7 +147,7 @@ export function createAuthStorage(options: CreateAuthStorageOptions = {}): AuthS
   };
 
   return {
-    async load() {
+    load: () => ordered(async () => {
       let raw: string | null;
       try {
         raw = await secureStore().getItemAsync(key);
@@ -148,21 +156,21 @@ export function createAuthStorage(options: CreateAuthStorageOptions = {}): AuthS
       }
       const session = parseStoredSession(raw);
       if (!session) {
-        if (raw !== null) await clear(); // 깨진 값은 남겨 두지 않는다.
+        if (raw !== null) await clearNow(); // 깨진 값은 남겨 두지 않는다.
         return null;
       }
       if (isSessionExpired(session, now())) {
-        await clear();
+        await clearNow();
         return null;
       }
       return session;
-    },
-    async save(session) {
+    }),
+    save: (session) => ordered(async () => {
       const stored = toStoredSession(session, now());
       await secureStore().setItemAsync(key, JSON.stringify(stored));
       return stored;
-    },
-    clear,
+    }),
+    clear: () => ordered(clearNow),
   };
 }
 

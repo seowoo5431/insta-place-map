@@ -13,6 +13,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import * as Notifications from 'expo-notifications';
 import * as TaskManager from 'expo-task-manager';
+import { reminderPermissionState } from './notificationPermission';
 
 import {
   NearbyReminderService,
@@ -63,22 +64,28 @@ async function readTargets(): Promise<GeofenceTarget[]> {
   }
 }
 
-function permissionState(foreground: Location.LocationPermissionResponse, background: Location.LocationPermissionResponse | null): PermissionState {
-  if (foreground.status !== 'granted') return 'denied';
-  if (!background || background.status !== 'granted') return 'foreground_only';
-  return 'granted';
-}
-
 const adapter: NearbyReminderAdapter = {
+  async getPermission() {
+    try {
+      const [foreground, notifications, background] = await Promise.all([
+        Location.getForegroundPermissionsAsync(),
+        Notifications.getPermissionsAsync(),
+        Location.getBackgroundPermissionsAsync(),
+      ]);
+      return reminderPermissionState(foreground.granted, notifications.granted, background.granted);
+    } catch {
+      return 'unavailable';
+    }
+  },
   async requestPermission() {
     try {
       const foreground = await Location.requestForegroundPermissionsAsync();
       if (foreground.status !== 'granted') return 'denied';
       // 알림 권한이 없으면 알림을 띄울 수 없으므로 함께 요청한다.
       const notifications = await Notifications.requestPermissionsAsync();
-      if (!notifications.granted) return 'foreground_only';
+      if (!notifications.granted) return 'notifications_denied';
       const background = await Location.requestBackgroundPermissionsAsync();
-      return permissionState(foreground, background);
+      return reminderPermissionState(foreground.granted, notifications.granted, background.granted);
     } catch {
       // Expo Go·웹처럼 네이티브 모듈이 없는 환경.
       return 'unavailable';
