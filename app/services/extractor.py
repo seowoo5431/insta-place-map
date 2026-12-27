@@ -5043,13 +5043,12 @@ def _station_from(text: str) -> dict[str, str | None]:
         if name in STATION_BLACKLIST or len(name) < 2:
             continue
         # `부산광역시`·`강남지역`처럼 역으로 끝나는 행정구역·일반 명사 조각은 역이 아니다(#38).
-        # `구역`·`영역`은 실제 역 이름(동대구역·대구역·서대구역·수영역)을 막아 제외한다.
-        # 일반 명사만 구체적으로 거른다. 장애인전용주차구역 등 앞말이 붙어도 건너뛴다.
-        if name.endswith((
-            "광역", "지역", "무역", "번역", "주차구역", "흡연구역", "업무영역",
-            "금연구역", "보호구역", "금지구역", "안전구역", "제한구역", "행정구역",
-        )):
+        if name.endswith(("광역", "지역", "무역", "번역", "업무영역")):
             continue
+        # 구역 안내는 건너뛰되 대구 역명과 '홍대입구역' 같은 입구역은 보존한다.
+        if name.endswith("구역") and name not in {"대구역", "동대구역", "서대구역"}:
+            if not (len(name) > 3 and name.endswith("입구역")):
+                continue
         prefix = text[max(0, match.start(1) - 2): match.start(1)]
         if prefix.endswith("지하철") or prefix.endswith("기차"):
             continue
