@@ -1,0 +1,223 @@
+name: iOS simulator motion probe (no hardware)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/ios-simulator-pilot.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ios-simulator-motion-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  pilot:
+    runs-on: macos-26
+    timeout-minutes: 35
+    env:
+      CI: '1'
+      EXPO_NO_TELEMETRY: '1'
+      PINMAP_UPDATES_DISABLED: 'true'
+      DEVELOPER_DIR: /Applications/Xcode_26.5.app/Contents/Developer
+      EXPO_PUBLIC_API_BASE_URL: http://127.0.0.1:8767
+      SIM_APP_ID: com.seowoo.pinmap.simcheck
+    defaults:
+      run:
+        working-directory: mobile
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Lock this runner copy to a test app and loopback
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          config=Path("app.config.ts")
+          source=Path("src/config.ts")
+          old="https://pinmap-api.onrender.com"
+          local=os.environ["EXPO_PUBLIC_API_BASE_URL"]
+          for p in (config, source):
+              s=p.read_text()
+              if old not in s: raise SystemExit(f"Review API isolation for {p}; stop.")
+              p.write_text(s.replace(old, local))
+          s=config.read_text()
+          old_id="const IOS_BUNDLE_ID = 'com.seowoo.pinmap';"
+          if s.count(old_id)!=1: raise SystemExit("Review iOS package identity; stop.")
+          s=s.replace("infoPlist: {", "infoPlist: {\n      NSAppTransportSecurity: { NSAllowsLocalNetworking: true, NSExceptionDomains: { '127.0.0.1': { NSExceptionAllowsInsecureHTTPLoads: true } } },", 1)
+          config.write_text(s.replace(old_id,"const IOS_BUNDLE_ID = 'com.seowoo.pinmap.simcheck';")
+                             .replace("group.com.seowoo.pinmap", "group.com.seowoo.pinmap.simcheck"))
+          PY
+      - name: Mount isolated native motion probe in this runner only
+        run: |
+          set -euo pipefail
+          cat > App.tsx <<'PROBE'
+          import { useEffect, useState } from 'react';
+          import { ScrollView, StyleSheet, Text, View } from 'react-native';
+          import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+          import { Confetti } from './src/components/Confetti';
+          import { PeanutCharacter, type PeanutState } from './src/components/PeanutCharacter';
+          import { PressableScale } from './src/components/PressableScale';
+          import { ScreenEnter } from './src/components/ScreenEnter';
+          
+          const cases: ReadonlyArray<{ label: string; state: PeanutState }> = [
+            { label: '대기·깜빡임·춤', state: 'idle' },
+            { label: '찾는 중', state: 'searching' },
+            { label: '저장 축하', state: 'planting' },
+            { label: '오류', state: 'calm_error' },
+          ];
+          
+          function MotionSamples() {
+            const [replay, setReplay] = useState(0);
+            const [presses, setPresses] = useState([0, 0]);
+          
+            useEffect(() => {
+              const timer = setTimeout(() => setReplay(1), 4500);
+              return () => clearTimeout(timer);
+            }, []);
+          
+            return (
+              <SafeAreaView style={styles.fill}>
+                <ScrollView contentContainerStyle={styles.wrap}>
+                  <Text style={styles.title}>땅콩 모션 검사</Text>
+                  <Text>왼쪽: 켜짐 / 오른쪽: 꺼짐</Text>
+                  {cases.map(({ label, state }) => (
+                    <View key={state} style={styles.row}>
+                      <Text style={styles.label}>{label}</Text>
+                      {[true, false].map((enabled) => (
+                        <View key={String(enabled)} style={styles.cell}>
+                          <PeanutCharacter state={state} size={64} animated={enabled} dance={state === 'idle'}
+                            accessibilityLabel={label + (enabled ? ' 켜짐' : ' 꺼짐')} />
+                        </View>
+                      ))}
+                    </View>
+                  ))}
+                  {(['fade', 'rise', 'push'] as const).map((variant) => (
+                    <View key={variant} style={styles.row}>
+                      {[true, false].map((enabled) => (
+                        <View key={String(enabled)} style={styles.sample}>
+                          <ScreenEnter variant={variant} animated={enabled} replayKey={replay}>
+                            <Text>{variant} / {enabled ? '켬' : '끔'}</Text>
+                          </ScreenEnter>
+                        </View>
+                      ))}
+                    </View>
+                  ))}
+                  <View style={styles.row}>
+                    {[true, false].map((enabled, index) => (
+                      <View key={String(enabled)} style={styles.sample}>
+                        <Confetti burstKey={replay} plan={{ enabled, particles: 12 }} />
+                        <PressableScale animated={enabled} accessibilityRole="button"
+                          onPress={() => {
+                            setPresses((old) => old.map((n, i) => i === index ? n + 1 : n));
+                            setReplay((n) => n + 1);
+                          }}>
+                          <Text>누름 {enabled ? '켬' : '끔'}: {presses[index]}</Text>
+                        </PressableScale>
+                      </View>
+                    ))}
+                  </View>
+                </ScrollView>
+              </SafeAreaView>
+            );
+          }
+          
+          // Test runner can temporarily copy this to mobile/App.tsx. No API, user-data, or release code.
+          export default function NativeMotionProbe() {
+            return <SafeAreaProvider><MotionSamples /></SafeAreaProvider>;
+          }
+          
+          const styles = StyleSheet.create({
+            fill: { flex: 1, backgroundColor: '#fff' },
+            wrap: { paddingHorizontal: 14, paddingBottom: 20, gap: 6 },
+            row: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+            title: { fontSize: 22, fontWeight: '700' },
+            label: { flex: 1 },
+            cell: { flex: 1, alignItems: 'center', minHeight: 74, backgroundColor: '#f7f8f7' },
+            sample: { flex: 1, minHeight: 38, justifyContent: 'center', backgroundColor: '#f4f8f4', padding: 4 },
+          });
+          PROBE
+      - name: Install locked dependencies and generate a local native project
+        run: |
+          set -euo pipefail
+          test -d "$DEVELOPER_DIR"
+          xcodebuild -version
+          xcrun --sdk iphonesimulator --show-sdk-version
+          npm ci --no-audit --no-fund
+          npx --no-install expo config --type public --json > "$RUNNER_TEMP/qa-expo-config.json"
+          node -e 'const x=require(process.argv[1]); if(x.ios.bundleIdentifier!==process.env.SIM_APP_ID||x.extra.apiBaseUrl!==process.env.EXPO_PUBLIC_API_BASE_URL||x.updates.enabled!==false)process.exit(1)' "$RUNNER_TEMP/qa-expo-config.json"
+          npx --no-install expo prebuild --platform ios --no-install
+          cd ios
+          pod install
+      - name: Build unsigned iOS Simulator app
+        run: |
+          set -euo pipefail
+          export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8
+          ws="$(find ios -maxdepth 1 -name '*.xcworkspace' -print -quit)"
+          test -n "$ws"
+          scheme="$(basename "$ws" .xcworkspace)"
+          xcodebuild -workspace "$ws" -scheme "$scheme" -configuration Release -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/sim-build" CODE_SIGNING_ALLOWED=NO build \
+            > "$RUNNER_TEMP/sim-build.log" 2>&1 || { grep -nEi 'error[: ]|failed|not found|missing|could not|unsupported' "$RUNNER_TEMP/sim-build.log" | tail -n 100 || true; tail -n 45 "$RUNNER_TEMP/sim-build.log"; exit 1; }
+      - name: Launch on a fresh hosted iPhone simulator
+        run: |
+          set -euo pipefail
+          STAGED="$(find "$RUNNER_TEMP/sim-build/Build/Products" -maxdepth 2 -name '*.app' -type d -print -quit)"
+          test -n "$STAGED"
+          id=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$STAGED/Info.plist")
+          test "$id" = "$SIM_APP_ID"
+          xcrun simctl list devices available -j > "$RUNNER_TEMP/sim.json"
+          UDID="$(python3 -c 'import json,sys; r=json.load(open(sys.argv[1]))["devices"]; print(next(d["udid"] for k in sorted(r,reverse=True) if ".iOS-" in k for d in r[k] if d.get("isAvailable") and d["name"].startswith("iPhone")))' "$RUNNER_TEMP/sim.json")"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" "$STAGED"
+          xcrun simctl launch "$UDID" "$SIM_APP_ID"
+          sleep 8
+          xcrun simctl spawn "$UDID" launchctl list > "$RUNNER_TEMP/sim-processes.txt"
+          grep -F "$SIM_APP_ID" "$RUNNER_TEMP/sim-processes.txt" | grep -E '^[1-9][0-9]*[[:space:]]'
+          xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/ttangkong-simulator-preview.png"
+          printf 'SIM_UDID=%s\n' "$UDID" >> "$GITHUB_ENV"
+          printf '%s\n' 'Simulator process started and was still present after eight seconds. Screenshot attached.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Record original character and transition components
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, signal, subprocess, time
+          from pathlib import Path
+          udid, app = os.environ["SIM_UDID"], os.environ["SIM_APP_ID"]
+          out = Path(os.environ["RUNNER_TEMP"]) / "ttangkong-motion.mp4"
+          sim = ["xcrun", "simctl"]
+          subprocess.run([*sim, "terminate", udid, app], check=True)
+          proc = subprocess.Popen([*sim, "io", udid, "recordVideo", "--codec=h264", str(out)])
+          try:
+              time.sleep(1)
+              subprocess.run([*sim, "launch", udid, app], check=True, timeout=25)
+              time.sleep(9)
+          finally:
+              if proc.poll() is None:
+                  proc.send_signal(signal.SIGINT)
+              try:
+                  proc.wait(timeout=35)
+              except subprocess.TimeoutExpired:
+                  proc.kill()
+                  raise
+          if not out.is_file() or out.stat().st_size < 30_000:
+              raise SystemExit("Missing or implausibly small motion recording")
+          PY
+          printf '%s\n' 'Captured an isolated component probe, not the production app flows. Touch, sign-in, save and real-device behavior are not covered.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Save motion recording and screenshot
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ttangkong-ios-motion
+          path: |
+            ${{ runner.temp }}/ttangkong-simulator-preview.png
+            ${{ runner.temp }}/ttangkong-motion.mp4
+          if-no-files-found: error
+          retention-days: 3
