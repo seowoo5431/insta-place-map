@@ -5,6 +5,36 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { normalizeSearchText } from './placeSearch';
+import { SearchSession } from './searchSession';
+
+test('검색어 변경 후 이전 응답과 탭을 무시하고 새 검색을 유지한다', () => {
+  const session = new SearchSession<{ name: string }>();
+  const a = { name: 'A' }, b = { name: 'B' };
+  const first = session.begin()!;
+  assert.equal(session.begin(), null);
+  session.reset();
+  const second = session.begin()!;
+  assert.equal(first([a]), false);
+  assert.equal(session.begin(), null);
+  assert.equal(second([b]), true);
+  assert.equal(session.contains(a), false);
+  assert.equal(session.contains(b), true);
+  session.reset();
+  assert.equal(session.contains(b), false);
+});
+
+test('실패한 재검색과 뒤늦게 도착한 이전 오류가 현재 후보를 되살리거나 지우지 않는다', () => {
+  const session = new SearchSession<string>();
+  const late = session.begin()!;
+  session.reset();
+  assert.equal(session.begin()!(['B']), true);
+  assert.equal(late([]), false);
+  assert.equal(session.contains('B'), true);
+  const retry = session.begin()!;
+  assert.equal(session.contains('B'), false);
+  assert.equal(retry([]), true);
+  assert.equal(session.contains('B'), false);
+});
 
 /**
  * 2026-12-12 '레시피제과 검색했는데 아무것도 안 뜸' 회귀 검사.
