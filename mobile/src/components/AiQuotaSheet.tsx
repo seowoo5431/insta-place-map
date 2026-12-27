@@ -3,7 +3,7 @@ import { ActivityIndicator, Animated, Modal, Pressable, StyleSheet, View } from 
 import { Ionicons } from '@expo/vector-icons';
 
 import type { AiQuota } from '../api/types';
-import { FAIR_USE_LIMIT_MESSAGE, formatResetAt, isFairUseQuota, quotaLimitTitle, quotaSummary, rewardButtonLabel, REWARDED_UNAVAILABLE_MESSAGE, REWARDED_UNAVAILABLE_MESSAGE_NO_SALE } from '../services/aiQuota';
+import { FAIR_USE_LIMIT_MESSAGE, formatResetAt, isFairUseQuota, quotaLimitTitle, quotaSummary, rewardBenefit, rewardButtonLabel, REWARDED_UNAVAILABLE_MESSAGE, REWARDED_UNAVAILABLE_MESSAGE_NO_SALE } from '../services/aiQuota';
 import { AD_FREE_PRICE_LABEL } from '../services/monetization';
 import { opacity, radius, shadow, spacing, typography, fontFamily } from '../theme';
 import { useThemeColors } from '../hooks/useTheme';
@@ -38,7 +38,7 @@ export interface AiQuotaSheetProps {
 /**
  * "오늘은 여기까지!" 시트(12차: 벽처럼 느껴지지 않는 문장).
  *
- * 두 가지 길만 보여 준다: **광고 보고 5번 더 저장** 또는 **평생 광고 제거(무제한)**.
+ * 이용 조건에 따라 광고 보상 또는 광고 제거를 안내한다.
  * 광고 SDK가 없는 환경(Expo Go·웹)에서는 보상 버튼 대신 안내만 둔다.
  * 판매를 닫은 기간(무료 출시 빌드·상품 미승인)에는 광고 제거 권유를 아예 그리지 않는다.
  * 공정사용 계정(`fair_use`: 평생 광고 제거·추천 7일 패스)은 하루 한도가 있어도 광고로 늘릴 수 없어
@@ -92,7 +92,7 @@ export function AiQuotaSheet({
             <View style={styles.benefitRow}>
               <Ionicons name="play-circle" size={16} color={colors.mint} />
               <Text style={styles.benefitText}>
-                {watchAvailable ? `광고를 끝까지 보면 오늘 ${quota?.rewarded_bonus ?? 5}번 더` : '광고는 TestFlight·스토어 앱에서 볼 수 있어요'}
+                {watchAvailable ? rewardBenefit(quota) : '광고는 TestFlight·스토어 앱에서 볼 수 있어요'}
               </Text>
             </View>
           )}

@@ -966,12 +966,12 @@ function Root() {
     void refreshQuota();
   }, [quotaReviewKey, refreshQuota]);
 
-  /** 광고를 끝까지 보고 +5회를 받은 뒤, 막혔던 분석을 자동으로 다시 돌린다. */
+  /** 광고 보상을 받은 뒤 막혔던 분석을 다시 돌린다. */
   const handleWatchRewardedQuota = useCallback(async () => {
     if (quotaRewarding) return;
     setQuotaRewarding(true);
     setQuotaMessage(null);
-    const outcome = await watchRewardedForQuota(api, showRewardedAd);
+    const outcome = await watchRewardedForQuota(api, showRewardedAd, quota);
     if (outcome.quota) setQuota(outcome.quota);
     setQuotaRewarding(false);
     setQuotaMessage(outcome.message);
@@ -979,7 +979,7 @@ function Root() {
       setQuotaSheetOpen(false);
       await share.retry();
     }
-  }, [api, quotaRewarding, share]);
+  }, [api, quota, quotaRewarding, share]);
 
   /** 한도 시트에서 '광고 제거'를 고르면 구매 시트로 넘긴다(iOS Modal 겹침을 피해 한 박자 늦게). */
   const openAdFreeFromQuota = useCallback(() => {

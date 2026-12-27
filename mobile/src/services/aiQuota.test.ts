@@ -13,6 +13,7 @@ import {
   rewardButtonLabel,
   watchRewardedForQuota,
   REWARDED_NOT_COMPLETED_MESSAGE,
+  rewardBenefit,
   REWARDED_UNAVAILABLE_MESSAGE,
 } from './aiQuota';
 
@@ -120,7 +121,17 @@ test('watchRewardedForQuota: 중간에 닫으면 보상을 받지 않는다', as
   const outcome = await watchRewardedForQuota(api, async () => 'dismissed');
   assert.equal(outcome.ok, false);
   assert.equal(outcome.message, REWARDED_NOT_COMPLETED_MESSAGE);
+  const custom = await watchRewardedForQuota(api, async () => 'dismissed', quota({ rewarded_bonus: 3 }));
+  assert.match(custom.message, /3회/);
   assert.equal(called, 0);
+});
+
+test('보상 수신 전에는 숫자 없이 안내하고 수신 후 서버 보상만 표시한다', () => {
+  for (const label of [quotaSummary(null), rewardBenefit(null), rewardButtonLabel(null), REWARDED_NOT_COMPLETED_MESSAGE]) {
+    assert.doesNotMatch(label, /\d|undefined/);
+  }
+  assert.match(rewardBenefit(quota({ rewarded_bonus: 7 })), /7번/);
+  assert.doesNotMatch(rewardBenefit(quota({ rewarded_bonus: NaN })), /NaN|\d/);
 });
 
 test('watchRewardedForQuota: 끝까지 보면 서버에서 +5회를 받는다', async () => {
