@@ -36,7 +36,7 @@
 
 ### 1-1. Supabase 프로젝트 만들기
 
-1. Supabase → **New project** → 이름 `pinmap`, 리전 **Northeast Asia (Seoul)** → DB 비밀번호 저장.
+1. Supabase → **New project** → 이름 `pinmap`, 리전 **Oceania (Sydney)**(호주 시드니, `ap-southeast-2`) → DB 비밀번호 저장.
 2. **Connect** → **Session pooler**(포트 `5432`)의 연결 문자열을 복사한다.
    - 형식: `postgresql://postgres.<project-ref>:<비밀번호>@aws-<n>-<region>.pooler.supabase.com:5432/postgres`
    - **왜 Session pooler인가**: Render 무료 인스턴스는 IPv4만 되는데 Supabase 직접 연결은 IPv6다.
@@ -49,7 +49,7 @@
 ([`app/db.py`](../app/db.py) `POSTGRES_SCHEMA`). 손으로 적용하려면:
 
 ```bash
-export DATABASE_URL='postgresql://postgres.<ref>:<pw>@aws-0-ap-northeast-2.pooler.supabase.com:5432/postgres'
+export DATABASE_URL='postgresql://postgres.<ref>:<pw>@aws-0-ap-southeast-2.pooler.supabase.com:5432/postgres'
 psql "$DATABASE_URL" -f docs/migrations/001_init_postgres.sql
 psql "$DATABASE_URL" -f docs/migrations/002_outbound_and_ad_free.sql
 ```
