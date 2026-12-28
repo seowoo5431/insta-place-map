@@ -5043,7 +5043,7 @@ def _station_from(text: str) -> dict[str, str | None]:
         if name in STATION_BLACKLIST or len(name) < 2:
             continue
         # `부산광역시`·`강남지역`처럼 역으로 끝나는 행정구역·일반 명사 조각은 역이 아니다(#38).
-        if name.endswith(("광역", "지역", "무역", "번역", "업무영역")):
+        if name.endswith(("광역", "지역", "무역", "번역", "업무영역", "출입구역")):
             continue
         # 구역 안내는 건너뛰되 대구 역명과 '홍대입구역' 같은 입구역은 보존한다.
         if name.endswith("구역") and name not in {"대구역", "동대구역", "서대구역"}:

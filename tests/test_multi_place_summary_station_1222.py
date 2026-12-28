@@ -255,3 +255,10 @@ def test_station_from_keeps_real_stations_after_zone_filter():
     for station in ("대구역", "동대구역", "서대구역", "수영역", "서울역", "성수역", "홍대입구역", "서울대입구역", "건대입구역"):
         assert extractor._station_from(f"{station} 근처")["station"] == station
         assert extractor._station_from(f"통제구역 옆 {station}")["station"] == station
+
+
+def test_station_from_skips_entrance_zones_but_keeps_station_names():
+    assert extractor._station_from("출입구역 옆 성수역")["station"] == "성수역"
+    assert extractor._station_from("주출입구역 앞 망원역")["station"] == "망원역"
+    for station in ("홍대입구역", "을지로입구역", "건대입구역"):
+        assert extractor._station_from(f"출입구역 옆 {station}")["station"] == station
