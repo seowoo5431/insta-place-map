@@ -386,7 +386,7 @@ export function AccountScreen({
                 <SettingsRow
                   icon="analytics-outline"
                   title="무료 분석 횟수"
-                  value={quotaText ?? '하루 15회'}
+                  value={quotaText ?? '한도 정보 없음'}
                   chevron={adFreeSaleVisible}
                   onPress={adFreeSaleVisible ? onOpenAdFree : undefined}
                 />

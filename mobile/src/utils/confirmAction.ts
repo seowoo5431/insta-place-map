@@ -14,6 +14,14 @@ export interface ConfirmActionOptions {
   destructive?: boolean;
   /** 사용자가 실행을 누른 뒤에만 부른다. */
   onConfirm: () => void;
+  onCancel?: () => void;
+}
+
+/** 큐에서는 거절도 기다려야 다음 카드가 이전 카드를 덮어쓰지 않는다. */
+export function confirmQueuedAction(options: Omit<ConfirmActionOptions, 'onConfirm' | 'onCancel'>): Promise<boolean> {
+  return new Promise((resolve) => {
+    confirmAction({ ...options, onConfirm: () => resolve(true), onCancel: () => resolve(false) });
+  });
 }
 
 /**
@@ -30,11 +38,13 @@ export function confirmAction({
   cancelLabel = '취소',
   destructive = true,
   onConfirm,
+  onCancel,
 }: ConfirmActionOptions): void {
   const inApp = requestInAppConfirm({ title, message, confirmLabel, cancelLabel, destructive });
   if (inApp) {
     void inApp.then((ok) => {
       if (ok) onConfirm();
+      else onCancel?.();
     });
     return;
   }
@@ -42,14 +52,15 @@ export function confirmAction({
     const confirmFn = (globalThis as { confirm?: (text: string) => boolean }).confirm;
     const ok = typeof confirmFn === 'function' ? confirmFn([title, message].filter(Boolean).join('\n\n')) : false;
     if (ok) onConfirm();
+    else onCancel?.();
     return;
   }
   Alert.alert(title, message, [
-    { text: cancelLabel, style: 'cancel' },
+    { text: cancelLabel, style: 'cancel', onPress: onCancel },
     {
       text: confirmLabel,
       style: destructive ? 'destructive' : 'default',
       onPress: onConfirm,
     },
-  ]);
+  ], onCancel ? { onDismiss: onCancel } : undefined);
 }

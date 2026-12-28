@@ -73,7 +73,7 @@ test('내 정보 설정 화면은 판매 중이 아니면 구매·복원 줄을 
   // '광고 제거를 사면' 같은 판매 문구가 설정 화면 어디에도 남지 않는다.
   assert.doesNotMatch(account, /광고 제거를 사면/);
   // AI 분석 한도는 줄 오른쪽 값(오늘 X/15회 · 무제한) 하나로만 알린다(12차: 무료 15회).
-  assert.match(account, /value=\{quotaText \?\? '하루 15회'\}/);
+  assert.match(account, /value=\{quotaText \?\? '한도 정보 없음'\}/);
 });
 
 test('한도 시트·광고 슬롯도 판매 중이 아니면 광고 제거 입구를 그리지 않는다', () => {

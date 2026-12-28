@@ -1,4 +1,5 @@
-import {  useCallback, useRef, useState, useMemo } from 'react';
+import { useCallback, useRef, useState, useMemo } from 'react';
+import { SearchSession } from '../utils/searchSession';
 import { ActivityIndicator, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -51,7 +52,15 @@ export function PlaceSearchPanel({ api, onCommitted, onClose, disabled = false, 
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const [saved, setSaved] = useState<Place | null>(null);
   const inFlight = useRef(false);
-  const searchInFlight = useRef(false);
+  const [session] = useState(() => new SearchSession<PlaceSearchItem>());
+  const editQuery = (value: string) => {
+    session.reset();
+    setQuery(value);
+    setItems([]);
+    setPhase('idle');
+    setMessage(null);
+    setHasError(false);
+  };
 
   const operationPhase = saved
     ? 'saved'
@@ -70,31 +79,31 @@ export function PlaceSearchPanel({ api, onCommitted, onClose, disabled = false, 
       setMessage(SEARCH_LABELS.empty);
       return;
     }
-    // 연타로 요청이 두 번 나가지 않게 state(phase)와 ref 둘 다로 막는다(같은 프레임 연타 대비).
-    if (phase === 'searching' || searchInFlight.current) return;
-    searchInFlight.current = true;
+    const finish = session.begin();
+    if (!finish) return;
+    setItems([]);
     setPhase('searching');
     setMessage(null);
     setHasError(false);
     setSaved(null);
     try {
       const response = await api.searchPlaces(text, 6);
+      if (!finish(response.items)) return;
       setItems(response.items);
       setPhase('done');
       setMessage(searchSummary(response.items.length, response.warnings));
     } catch (error) {
+      if (!finish([])) return;
       setItems([]);
       setPhase('done');
       setHasError(true);
       setMessage(toUserMessage(error));
-    } finally {
-      searchInFlight.current = false;
     }
-  }, [api, phase, query]);
+  }, [api, query, session]);
 
   const save = useCallback(
     async (item: PlaceSearchItem, key: string) => {
-      if (inFlight.current || disabled) return;
+      if (inFlight.current || disabled || !session.contains(item)) return;
       const payload = searchItemToPayload(item);
       if (!payload) {
         setHasError(true);
@@ -118,7 +127,7 @@ export function PlaceSearchPanel({ api, onCommitted, onClose, disabled = false, 
         setSavingKey(null);
       }
     },
-    [api, disabled, onCommitted],
+    [api, disabled, onCommitted, session],
   );
 
   /** 완료 카드 닫기: 검색어·결과는 그대로 두고 결과 목록으로 되돌아간다. */
@@ -158,10 +167,7 @@ export function PlaceSearchPanel({ api, onCommitted, onClose, disabled = false, 
           <Ionicons name="search" size={16} color={colors.inkFaint} />
           <TextInput
             value={query}
-            onChangeText={(value) => {
-              setQuery(value);
-              if (message) setMessage(null);
-            }}
+            onChangeText={editQuery}
             placeholder={SEARCH_LABELS.placeholder}
             placeholderTextColor={colors.inkFaint}
             style={styles.input}
@@ -179,12 +185,7 @@ export function PlaceSearchPanel({ api, onCommitted, onClose, disabled = false, 
               accessibilityLabel="검색어 지우기"
               hitSlop={8}
               intensity="chip"
-              onPress={() => {
-                setQuery('');
-                setItems([]);
-                setPhase('idle');
-                setMessage(null);
-              }}
+              onPress={() => editQuery('')}
               style={styles.clear}
             >
               <Ionicons name="close-circle" size={16} color={colors.inkFaint} />

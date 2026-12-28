@@ -6,6 +6,17 @@ import { resolve } from 'node:path';
 // 구조 회귀 검사다. Android 런타임·실제 공유·권한 창 시험을 대신하지 않는다.
 const source = (file: string) => readFile(resolve(process.cwd(), file), 'utf8');
 
+test('공유 복구는 폴더별 응답과 전송을 기다린 뒤 같은 계정에서만 이전 공유를 묻는다', async () => {
+  const root = await source('App.tsx');
+  const prompts = await source('src/utils/confirmAction.ts');
+  assert.match(root, /await askSendWithoutFolder\(item\)/);
+  assert.match(root, /if \(accepted\) await sendPendingShare\(item, null\)/);
+  assert.match(root, /await sendQueuedShares\(ready\);\s*if \(api.getAccessToken\(\) !== auth.session.access_token\) return 0;/);
+  assert.match(root, /await askImportLegacyShares\(legacy\)/);
+  assert.match(prompts, /onCancel: \(\) => resolve\(false\)/);
+  assert.match(prompts, /onDismiss: onCancel/);
+});
+
 test('공유 작업은 로그인 사용자별 저장소로 분리하고 인증 복원 뒤에만 접수한다', async () => {
   const root = await source('App.tsx');
   const hook = await source('src/hooks/useShareReceiver.ts');

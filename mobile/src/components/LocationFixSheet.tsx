@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { SearchSession } from '../utils/searchSession';
 import {
   Platform,
   ActivityIndicator,
@@ -67,6 +68,7 @@ export function LocationFixSheet({ visible, covered = false, api, place, onClose
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const presented = visible && !covered;
   const [query, setQuery] = useState('');
+  const [session] = useState(() => new SearchSession<PlaceSearchItem>());
   const [searching, setSearching] = useState(false);
   const [results, setResults] = useState<PlaceSearchItem[]>([]);
   const [searchMessage, setSearchMessage] = useState<string | null>(null);
@@ -87,6 +89,8 @@ export function LocationFixSheet({ visible, covered = false, api, place, onClose
 
   // 시트를 열 때마다 지금 저장된 값에서 시작한다.
   useEffect(() => {
+    session.reset();
+    setSearching(false);
     if (!visible) return;
     setQuery('');
     setResults([]);
@@ -111,7 +115,7 @@ export function LocationFixSheet({ visible, covered = false, api, place, onClose
     return () => {
       cancelled = true;
     };
-  }, [place.address, place.id, place.lat, place.lng, place.name, visible]);
+  }, [place.address, place.id, place.lat, place.lng, place.name, visible, session]);
 
   // 중심을 나중에 찾았으면 지도를 그쪽으로 옮긴다(핀을 찍기 전에는 마커 없음).
   useEffect(() => {
@@ -148,27 +152,41 @@ export function LocationFixSheet({ visible, covered = false, api, place, onClose
 
   const { rendered, backdropStyle, sheetStyle, panHandlers } = useSheetAnimation(presented, { onClose: requestClose });
 
+  const editQuery = (value: string) => {
+    session.reset();
+    setQuery(value);
+    setResults([]);
+    setSearchMessage(null);
+    setSearching(false);
+  };
+
   const search = useCallback(async () => {
     const text = query.trim();
     if (!text || searching) {
       if (!text) setSearchMessage('가게명이나 주소를 입력해 주세요.');
       return;
     }
+    const finish = session.begin();
+    if (!finish) return;
+    setResults([]);
     setSearching(true);
     setSearchMessage(null);
     setError(null);
     try {
       const response = await api.searchPlaces(text, 5);
+      if (!finish(response.items)) return;
       setResults(response.items);
       if (response.items.length === 0) setSearchMessage('맞는 곳을 찾지 못했어요. 주소를 더 자세히 넣어 보세요.');
     } catch (err) {
+      if (!finish([])) return;
+      setResults([]);
       setSearchMessage(toUserMessage(err));
-    } finally {
-      setSearching(false);
     }
-  }, [api, query, searching]);
+    setSearching(false);
+  }, [api, query, searching, session]);
 
   const chooseResult = useCallback((item: PlaceSearchItem) => {
+    if (!session.contains(item)) return;
     if (!hasUsableCoordinates(item)) {
       setSearchMessage('이 후보는 위치가 없어 고를 수 없어요.');
       return;
@@ -179,10 +197,11 @@ export function LocationFixSheet({ visible, covered = false, api, place, onClose
     setLatText(String(item.lat));
     setLngText(String(item.lng));
     mapRef.current?.animateRegionTo({ ...naverBounds({ latitude: item.lat, longitude: item.lng, latitudeDelta: DEFAULT_DELTA, longitudeDelta: DEFAULT_DELTA }), duration: 200 });
+    session.reset();
     setResults([]);
     setQuery('');
     setSearchMessage('지도에서 위치를 한 번 더 확인해 주세요.');
-  }, []);
+  }, [session]);
 
   const movePin = useCallback((lat: number, lng: number) => {
     setPending((current) => ({ lat, lng, address: current?.address ?? null, name: current?.name ?? null }));
@@ -248,7 +267,7 @@ export function LocationFixSheet({ visible, covered = false, api, place, onClose
             <View style={styles.searchRow}>
               <TextInput
                 value={query}
-                onChangeText={setQuery}
+                onChangeText={editQuery}
                 placeholder="가게명 또는 주소"
                 placeholderTextColor={colors.inkFaint}
                 style={styles.searchInput}
@@ -258,7 +277,9 @@ export function LocationFixSheet({ visible, covered = false, api, place, onClose
               />
               <PressableScale
                 accessibilityRole="button"
-                accessibilityLabel="위치 검색"
+                accessibilityLabel={searching ? '위치 찾는 중' : '위치 검색'}
+                accessibilityState={{ busy: searching, disabled: searching }}
+                disabled={searching}
                 onPress={() => void search()}
                 style={styles.searchButton}
               >
@@ -269,6 +290,7 @@ export function LocationFixSheet({ visible, covered = false, api, place, onClose
                 )}
               </PressableScale>
             </View>
+            {searching ? <Text kind="tight" style={styles.hint}>위치를 찾는 중이에요.</Text> : null}
             {searchMessage ? <Text kind="tight" style={styles.hint}>{searchMessage}</Text> : null}
 
             {results.length > 0 ? (
