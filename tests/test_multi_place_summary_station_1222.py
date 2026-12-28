@@ -238,10 +238,27 @@ def test_multi_place_menus_use_only_own_block_menu():
 
 
 def test_station_from_skips_zone_words_and_continues_to_real_station():
-    for word in ("주차구역", "흡연구역", "업무영역", "장애인전용주차구역", "실외흡연구역", "공동업무영역"):
+    for word in (
+        "주차구역", "흡연구역", "업무영역", "장애인전용주차구역", "실외흡연구역", "공동업무영역",
+        "구역", "승하차구역", "공사구역", "통제구역", "위험구역", "대기구역", "놀이구역",
+        "금연구역", "보호구역", "어린이보호구역", "주차금지구역", "출입금지구역", "안전구역", "제한구역", "행정구역",
+    ):
         assert extractor._station_from(f"{word} 안내")["station"] is None
         assert extractor._station_from(f"{word} 옆 2호선 수영역 3번 출구") == {
             "station": "수영역",
             "line": "2호선",
             "exit": "3번 출구",
         }
+
+
+def test_station_from_keeps_real_stations_after_zone_filter():
+    for station in ("대구역", "동대구역", "서대구역", "수영역", "서울역", "성수역", "홍대입구역", "서울대입구역", "건대입구역"):
+        assert extractor._station_from(f"{station} 근처")["station"] == station
+        assert extractor._station_from(f"통제구역 옆 {station}")["station"] == station
+
+
+def test_station_from_skips_entrance_zones_but_keeps_station_names():
+    assert extractor._station_from("출입구역 옆 성수역")["station"] == "성수역"
+    assert extractor._station_from("주출입구역 앞 망원역")["station"] == "망원역"
+    for station in ("홍대입구역", "을지로입구역", "건대입구역"):
+        assert extractor._station_from(f"출입구역 옆 {station}")["station"] == station
