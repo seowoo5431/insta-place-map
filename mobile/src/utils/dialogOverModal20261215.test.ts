@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 import {
   activateOverlayHost,
+  answerChoice,
   answerConfirm,
   createOverlayHostId,
   currentToast,
@@ -13,9 +14,11 @@ import {
   dismissToast,
   isModalOverlayOpen,
   isOverlayHostTop,
+  requestInAppChoice,
   requestInAppConfirm,
   resetAppFeedback,
   showToast,
+  subscribeChoice,
   subscribeConfirm,
   subscribeToast,
   type PendingConfirm,
@@ -125,25 +128,74 @@ test('호스트 스택: 모달 레이어가 자리하면 루트가 물러나고,
 
 test('확인 요청은 호스트가 있으면 반드시 응답으로 끝난다(무반응 회귀 방지)', async () => {
   resetAppFeedback();
-  let pending: PendingConfirm | null = null;
+  const host: { pending: PendingConfirm | null } = { pending: null };
   const unsubscribe = subscribeConfirm((next) => {
-    pending = next;
+    host.pending = next;
   });
 
   const answer = requestInAppConfirm({ title: '로그아웃할까요?', confirmLabel: '로그아웃' });
   assert.ok(answer, '호스트가 있는데도 카드 요청이 만들어지지 않았다');
-  assert.ok(pending, '카드가 대기 상태로 남지 않았다');
-  answerConfirm(true);
+  assert.ok(host.pending, '카드가 대기 상태로 남지 않았다');
+  answerConfirm(true, host.pending.id);
   assert.equal(await answer, true);
 
   // 취소·바깥 탭도 같은 방식으로 끝난다.
   const second = requestInAppConfirm({ title: '계정 및 모든 데이터 삭제', confirmLabel: '삭제' });
   assert.ok(second);
-  answerConfirm(false);
+  answerConfirm(false, host.pending.id);
   assert.equal(await second, false);
 
   unsubscribe();
   resetAppFeedback();
+});
+
+test('교체된 확인창의 늦은 승인과 취소는 새 요청에 전달되지 않는다', async (t) => {
+  resetAppFeedback();
+  t.after(resetAppFeedback);
+  let id = -1;
+  subscribeConfirm((card) => { if (card) id = card.id; });
+  for (const stale of [true, false]) {
+    const first = requestInAppConfirm({ title: 'A', confirmLabel: '확인' });
+    const oldId = id;
+    const second = requestInAppConfirm({ title: 'B', confirmLabel: '확인' });
+    assert.equal(await first, false);
+    answerConfirm(stale, oldId);
+    answerConfirm(!stale, id);
+    assert.equal(await second, !stale);
+  }
+});
+
+test('선택창이 가린 확인창은 선택창이 닫힌 뒤에만 응답을 받는다', async (t) => {
+  resetAppFeedback();
+  t.after(resetAppFeedback);
+  let confirmId = -1;
+  let choiceId = -1;
+  subscribeConfirm((card) => { if (card) confirmId = card.id; });
+  subscribeChoice((card) => { if (card) choiceId = card.id; });
+  const confirm = requestInAppConfirm({ title: 'A', confirmLabel: '확인' });
+  const choice = requestInAppChoice({ title: 'B', options: [{ label: '선택' }] });
+  answerConfirm(true, confirmId);
+  answerChoice(-1, choiceId);
+  answerConfirm(false, confirmId);
+  assert.equal(await choice, -1);
+  assert.equal(await confirm, false);
+});
+
+test('교체된 선택창의 늦은 선택과 닫기는 새 선택을 끝내지 않는다', async (t) => {
+  resetAppFeedback();
+  t.after(resetAppFeedback);
+  let id = -1;
+  subscribeChoice((card) => { if (card) id = card.id; });
+  const options = [{ label: '첫째' }, { label: '둘째' }];
+  for (const stale of [0, -1]) {
+    const first = requestInAppChoice({ title: 'A', options });
+    const oldId = id;
+    const second = requestInAppChoice({ title: 'B', options });
+    assert.equal(await first, -1);
+    answerChoice(stale, oldId);
+    answerChoice(1, id);
+    assert.equal(await second, 1);
+  }
 });
 
 test('한 줄 안내도 같은 호스트를 쓴다 — 모달이 떠 있으면 모달 안에서 그린다', () => {
