@@ -6,6 +6,15 @@ import { resolve } from 'node:path';
 // 구조 회귀 검사다. Android 런타임·실제 공유·권한 창 시험을 대신하지 않는다.
 const source = (file: string) => readFile(resolve(process.cwd(), file), 'utf8');
 
+test('폴더 공유는 확인 취소와 공유 종료 양쪽에서 재시도 잠금을 해제한다', async () => {
+  const home = await source('src/screens/HomeScreen.tsx');
+  const handler = home.slice(home.indexOf('const requestFolderShare ='), home.indexOf('useEffect(', home.indexOf('const requestFolderShare =')));
+  assert.match(handler, /if \(sharingFolder\.current\) return;/);
+  assert.match(handler, /const release = \(\) => \{ sharingFolder\.current = false; \}/);
+  assert.match(handler, /onCancel: release,/);
+  assert.match(handler, /onConfirm:[\s\S]*api\.shareFolder\(item\.id\)[\s\S]*\.finally\(release\)/);
+});
+
 test('공유 복구는 폴더별 응답과 전송을 기다린 뒤 같은 계정에서만 이전 공유를 묻는다', async () => {
   const root = await source('App.tsx');
   const prompts = await source('src/utils/confirmAction.ts');

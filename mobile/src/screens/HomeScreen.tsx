@@ -752,6 +752,7 @@ function HomeScreenView({
       message: `‘${item.title}’에 담은 ${item.place_count}곳을 공유해요.`,
       confirmLabel: '공유',
       destructive: false,
+      onCancel: release,
       onConfirm: () => {
         void api.shareFolder(item.id)
           .then((result) => Share.share({ message: result.share_text }))
