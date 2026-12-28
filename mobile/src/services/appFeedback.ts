@@ -209,9 +209,10 @@ export function requestInAppConfirm(options: ConfirmDialogOptions): Promise<bool
 }
 
 /** 카드의 답. 확인(true)이면 호출부가 실제 동작을 한다. */
-export function answerConfirm(ok: boolean): void {
+export function answerConfirm(ok: boolean, requestId: number): void {
   const target = pending;
-  if (!target) return;
+  // 교체되거나 선택창 뒤에 가려진 카드의 늦은 탭은 무시한다.
+  if (!target || target.id !== requestId || pendingChoice) return;
   pending = null;
   publish();
   target.resolve(ok);
@@ -263,9 +264,9 @@ export function requestInAppChoice(options: {
   });
 }
 
-export function answerChoice(index: number): void {
+export function answerChoice(index: number, requestId: number): void {
   const target = pendingChoice;
-  if (!target) return;
+  if (!target || target.id !== requestId) return;
   pendingChoice = null;
   publishChoice();
   target.resolve(index);

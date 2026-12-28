@@ -55,7 +55,7 @@ export function AppDialog() {
       transparent
       animationType={motion.animated ? 'fade' : 'none'}
       statusBarTranslucent
-      onRequestClose={() => dismissPending(choice)}
+      onRequestClose={() => dismissPending(request, choice)}
     >
       <DialogBody request={request} choice={choice} />
     </Modal>
@@ -114,9 +114,9 @@ function usePendingDialog(): { request: PendingConfirm | null; choice: PendingCh
 }
 
 /** 바깥을 눌렀거나 뒤로 가기 — 대기 중인 요청을 취소로 끝낸다. */
-function dismissPending(choice: PendingChoice | null): void {
-  if (choice) answerChoice(-1);
-  else answerConfirm(false);
+function dismissPending(request: PendingConfirm | null, choice: PendingChoice | null): void {
+  if (choice) answerChoice(-1, choice.id);
+  else if (request) answerConfirm(false, request.id);
 }
 
 /** 카드 본문(딤 + 흰 카드). 루트 Modal 과 모달 안 레이어가 같은 것을 쓴다. */
@@ -125,9 +125,9 @@ function DialogBody({ request, choice }: { request: PendingConfirm | null; choic
   const styles = useMemo(() => makeStyles(colors), [colors]);
 
   return (
-    <View style={styles.backdrop}>
+    <View key={choice?.id ?? request?.id} style={styles.backdrop}>
       <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button" accessibilityLabel="닫기"
-        onPress={() => dismissPending(choice)} />
+        onPress={() => dismissPending(request, choice)} />
       {choice ? (
         <DialogEnter style={styles.card} accessibilityRole="alert" accessibilityViewIsModal accessibilityLiveRegion="polite">
           <Text accessibilityRole="header" style={styles.title}>{choice.title}</Text>
@@ -138,13 +138,13 @@ function DialogBody({ request, choice }: { request: PendingConfirm | null; choic
                 key={`${option.label}:${index}`}
                 accessibilityRole="button"
                 accessibilityLabel={option.label}
-                onPress={() => answerChoice(index)}
+                onPress={() => answerChoice(index, choice.id)}
                 style={[styles.choice, option.destructive ? styles.choiceDestructive : null]}
               >
                 <Text style={[styles.choiceText, option.destructive ? styles.destructiveText : null]}>{option.label}</Text>
               </PressableScale>
             ))}
-            <PressableScale accessibilityRole="button" accessibilityLabel="취소" onPress={() => answerChoice(-1)} style={styles.choice}>
+            <PressableScale accessibilityRole="button" accessibilityLabel="취소" onPress={() => answerChoice(-1, choice.id)} style={styles.choice}>
               <Text style={styles.cancelText}>취소</Text>
             </PressableScale>
           </View>
@@ -157,7 +157,7 @@ function DialogBody({ request, choice }: { request: PendingConfirm | null; choic
             <PressableScale
               accessibilityRole="button"
               accessibilityLabel={request.cancelLabel}
-              onPress={() => answerConfirm(false)}
+              onPress={() => answerConfirm(false, request.id)}
               containerStyle={styles.buttonSlot}
               style={[styles.button, styles.cancel]}
             >
@@ -166,7 +166,7 @@ function DialogBody({ request, choice }: { request: PendingConfirm | null; choic
             <PressableScale
               accessibilityRole="button"
               accessibilityLabel={request.confirmLabel}
-              onPress={() => answerConfirm(true)}
+              onPress={() => answerConfirm(true, request.id)}
               containerStyle={styles.buttonSlot}
               style={[styles.button, request.destructive ? styles.destructive : styles.confirm]}
             >
