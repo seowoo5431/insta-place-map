@@ -401,3 +401,55 @@ def test_ios_share_job_does_not_auto_save_t5_multi_place_list(client, login, mon
     assert job["saved_place_id"] is None
     assert "auto_save" not in (job["result"] or {})
     assert client.get("/api/places", headers=headers).json()["total"] == 0
+
+
+def _unverified_t1() -> dict:
+    """지도 확인 전 상태로 되돌린 T1 결과(잡음 후보 3건은 그대로)."""
+    result = _t1_result()
+    result["signals"].update(auto_save_match=False, ai_matched_place=False)
+    result["draft"].update(lat=None, lng=None, coord_accuracy=None, provider_place_id=None, canonical_place_key=None)
+    return result
+
+
+def test_verify_link_location_ignores_noise_candidates(monkeypatch):
+    """해시태그·같은 주소 입점 잡음 후보만 있으면 지도 교차 확인을 계속한다(2026-12-25)."""
+    from app.services import place_analysis_jobs as jobs
+
+    result = _unverified_t1()
+    matched = {
+        "name": "왕가장충동왕족발", "road_address": "대전 대덕구 쌍청당로 8",
+        "address": "대전 대덕구 쌍청당로 8", "lat": 36.3629, "lng": 127.4354,
+        "place_url": "https://place.map.kakao.com/12190577",
+        "verified_for_auto_save": True, "ambiguous": False,
+    }
+    calls = []
+    monkeypatch.setattr(jobs.extractor, "match_shared_place", lambda *a, **k: calls.append(a) or matched)
+
+    jobs._verify_link_location(result)
+
+    assert len(calls) == 1
+    assert result["signals"]["auto_save_match"] is True
+    assert result["draft"]["provider_place_id"] == "kakao:12190577"
+    assert jobs._strict_auto_save_place(result, {
+        "owner_id": "u_test", "url": "https://www.instagram.com/ponyopick/reel/DcN0O2NihaV/",
+    }) is not None
+
+
+@pytest.mark.parametrize(
+    "candidate",
+    [
+        {"name": "다른 가게", "source": "label", "confidence": 0.9},
+        {"name": "피제리아다알리", "source": "multi", "confidence": 0.7},
+        {"name": "출처 모름"},
+    ],
+)
+def test_verify_link_location_still_skips_competitive_candidates(monkeypatch, candidate):
+    from app.services import place_analysis_jobs as jobs
+
+    result = _unverified_t1()
+    result["candidates"] = [candidate]
+    monkeypatch.setattr(jobs.extractor, "match_shared_place", lambda *a, **k: pytest.fail("경쟁 후보가 있으면 확인하지 않는다"))
+
+    jobs._verify_link_location(result)
+
+    assert result["signals"].get("auto_save_match") is False
