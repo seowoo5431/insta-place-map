@@ -403,6 +403,29 @@ class AdFreeVerifyRequest(BaseModel):
 # --------------------------------------------------------------------------- #
 # 인증
 # --------------------------------------------------------------------------- #
+class NicknameUpdate(BaseModel):
+    """내 정보에서만 쓰는 계정별 닉네임. 로그인 정보·사용자 ID는 입력받지 않는다."""
+
+    model_config = ConfigDict(extra="forbid")
+    nickname: str = Field(strict=True, max_length=80)
+
+    @field_validator("nickname")
+    @classmethod
+    def normalize_nickname(cls, value: str) -> str:
+        # 줄바꿈·제어 문자·방향 덮어쓰기를 차단하되 이모지 결합 문자는 허용한다.
+        if any(ord(char) < 32 or 127 <= ord(char) <= 159 or 0xD800 <= ord(char) <= 0xDFFF
+               or 0x202A <= ord(char) <= 0x202E or 0x2066 <= ord(char) <= 0x2069
+               or char in "\u2028\u2029"
+               for char in value):
+            raise ValueError("닉네임은 줄바꿈 없이 입력해 주세요.")
+        nickname = value.strip()
+        if not 1 <= len(nickname) <= 24 or not any(
+            not (char.isspace() or char in "\u200b\u200c\u200d\ufeff") for char in nickname
+        ):
+            raise ValueError("닉네임은 1~24자로 입력해 주세요.")
+        return nickname
+
+
 class AppleLoginRequest(BaseModel):
     """Sign in with Apple이 앱에 준 identity token(JWT). 이름·이메일은 최초 로그인에만 온다.
 
