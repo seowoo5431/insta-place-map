@@ -133,23 +133,26 @@ class AnalysisBackgroundService : Service() {
       else -> server
     }
     val attempts = result.optInt("attempts", 0)
+    // 2026-12-30 서우 님 지시("확인해주세요 안나오게해"): 확인 필요(succeeded, 저장 안 됨) 결과는
+    // 알림을 띄우지 않는다. 분석 결과는 결과함(인박스)에 그대로 남는다.
+    val quiet = status == "succeeded"
     val title = when (status) {
       "needs_caption", "failed" -> "장소를 저장하지 못했어요"
       "auto_saved" -> if (auto == "existing") "이미 담은 장소예요" else "장소를 담았어요"
-      else -> "장소 후보를 찾았어요"
+      else -> ""
     }
     val body = when (status) {
       "needs_caption" -> reviewMessage(extracted)
       "failed" -> "링크를 분석하는 중 문제가 생겼어요. 다시 시도하거나 가게를 검색해 주세요."
       "auto_saved" -> extracted?.optJSONObject("saved")?.optString("name") ?: "내 지도에서 확인해 보세요."
-      else -> "가게명과 위치를 확인한 뒤 저장해 주세요."
+      else -> ""
     }
     synchronized(AnalysisState.lock) {
       if (!active(job)) return
       // JS owns retry submission. Wait for its new attempt rather than consuming the old result.
       if (!saved && server != "canceled" && attempts < job.minAttempts) return
       AnalysisState.deliver(this, job.owner, job.localId, id, attempts, status, title, body,
-        (saved && status != "auto_saved") || server == "canceled")
+        (saved && status != "auto_saved") || server == "canceled" || quiet)
       remove(job)
     }
   }

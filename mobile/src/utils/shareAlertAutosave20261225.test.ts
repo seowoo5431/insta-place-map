@@ -7,18 +7,24 @@ import { resolve } from 'node:path';
 //   ① 공유 확장: "현재 장소를 분석하는 중입니다"
 //   ② 저장 완료: "{장소명} 장소가 확인되어 저장되었습니다" (서버 푸시·앱 JS 알림 같은 문구)
 //   ③ 찾지 못함: "보내주신 장소를 찾지 못했어요"
+// 2026-12-30 서우 님 지시("확인해주세요 안나오게해"): 확인 필요(needs_review)는 알림을 띄우지 않는다.
 const source = (file: string) => readFile(resolve(process.cwd(), file), 'utf8');
 
-test('앱 JS 완료 알림은 서버 푸시 문구와 같은 3단계 문구를 쓴다', async () => {
+test('앱 JS 완료 알림은 서버 푸시 문구와 같은 3단계 문구를 쓰고, 확인 필요 결과는 알림을 띄우지 않는다', async () => {
   const native = await source('src/services/analysisNotificationsNative.ts');
-  assert.match(native, /장소가 확인되어 저장되었습니다/);
-  assert.match(native, /보내주신 장소를 찾지 못했어요/);
-  assert.match(native, /확인해 주세요/);
-  assert.match(native, /이미 담은 장소예요/);
-  assert.doesNotMatch(native, /'장소를 담았어요'/);
-  assert.doesNotMatch(native, /'장소 후보를 찾았어요'/);
-  assert.doesNotMatch(native, /'장소를 저장하지 못했어요'/);
-  assert.match(native, /const savedTitle = savedName \? `\$\{savedName\} 장소가 확인되어 저장되었습니다` : '장소가 확인되어 저장되었습니다'/);
+  const copy = await source('src/services/analysisNotificationCopy.ts');
+  assert.match(copy, /장소가 확인되어 저장되었습니다/);
+  assert.match(copy, /보내주신 장소를 찾지 못했어요/);
+  assert.match(copy, /이미 담은 장소예요/);
+  assert.doesNotMatch(copy, /확인해 주세요/);
+  assert.doesNotMatch(native, /확인해 주세요/);
+  assert.match(copy, /return null;/); // needs_review → 알림 없음(결과함에만 남김)
+  assert.match(native, /const copy = analysisAlertCopy\(job\);/);
+  assert.match(native, /if \(!copy\) return;/);
+  assert.doesNotMatch(copy, /'장소를 담았어요'/);
+  assert.doesNotMatch(copy, /'장소 후보를 찾았어요'/);
+  assert.doesNotMatch(copy, /'장소를 저장하지 못했어요'/);
+  assert.match(copy, /const savedTitle = savedName \? `\$\{savedName\} 장소가 확인되어 저장되었습니다` : '장소가 확인되어 저장되었습니다'/);
 });
 
 test('공유 확장은 접수 직후 분석 중 배너를 한 번만 띄우고, 본 앱 완료 처리는 배너를 다시 띄우지 않는다', async () => {
