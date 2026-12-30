@@ -35,7 +35,10 @@ def _place_not_found(result: dict[str, Any] | None) -> bool:
     """장소를 찾지 못한 결과인지 — 결과 없음·비장소 글·상호와 후보가 모두 없는 경우.
 
     후보가 남아 있거나 상호가 잡혔으면(확인만 하면 저장할 수 있는 상태) 찾지 못한 것이 아니라
-    '확인 필요'다. 비장소 글(레시피·광고 등)은 찾지 못한 쪽으로 안내한다.
+    '확인 필요'다. 다만 첫 줄·해시태그에서 짐작한 이름이 주소·지역·좌표·지도 장소 id 어느 것도
+    없이 달랑 남은 경우는 장소를 찾은 것이 아니다 — `살아,살아서 행복추가해` 같은 릴스 캡션이
+    가게명으로 올라와 '찾은 장소를 확인해 주세요' 알림이 가던 자리(2026-12-30 @booo__kkkk).
+    비장소 글(레시피·광고 등)은 찾지 못한 쪽으로 안내한다.
     """
     if not isinstance(result, dict):
         return True
@@ -45,8 +48,20 @@ def _place_not_found(result: dict[str, Any] | None) -> bool:
     draft = result.get('draft') if isinstance(result.get('draft'), dict) else {}
     name = str(draft.get('name') or '').strip()
     if name and name != '이름 미확인':
+        has_location = bool(
+            draft.get('address') or draft.get('provider_place_id') or draft.get('region')
+            or draft.get('lat') is not None or draft.get('lng') is not None
+        )
+        source = str(signals.get('name_source') or '').strip()
+        # 캡션 첫 줄·해시태그·계정 표시명에서 짐작한 이름은 위치 근거가 없으면 '찾은 장소'가 아니다.
+        if not has_location and source in WEAK_NAME_SOURCES:
+            return not (result.get('candidates') or [])
         return False
     return not (result.get('candidates') or [])
+
+
+# 이름의 근거가 약한 자리(문장 짐작·해시태그·계정 표시명). 위치 근거 없이 이 이름만 있으면 못 찾은 것으로 본다.
+WEAK_NAME_SOURCES = frozenset({'first_line', 'hashtag', 'account', 'menu_guard', 'fallback'})
 
 
 def result_state(status: str, saved_place_id: str | None, result: dict[str, Any] | None) -> str:

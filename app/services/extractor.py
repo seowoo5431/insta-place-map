@@ -2434,7 +2434,21 @@ def _looks_like_sentence(line: str) -> bool:
     # "행복한 시간 되셔유"·"저장해두세요"처럼 말끝이 존댓말인 줄도 인사말이다.
     if len(stripped) > 4 and HONORIFIC_END.search(stripped):
         return True
+    # 2026-12-30 @booo__kkkk 릴스 캡션 `살아,살아서 행복추가해`: 쉼표로 이어 붙인 두 구절은 문장이다.
+    # 상호는 `A,B`처럼 띄어쓰기 없이 쉼표로 이어 쓰지 않는다.
+    if re.search(r"[0-9A-Za-z가-힣],(?=[0-9A-Za-z가-힣])", stripped):
+        return True
+    # 두 낱말 이상이고 8자 이상인 줄이 구어체 서술어(`행복추가해`·`살아야지`)로 끝나면 감탄·후기가
+    # 상호로 올라온 것이다. 마지막 낱말이 4자 이상일 때만 본다(`성수 수제 피자`·`대전 맛집 바다해`는 그대로 둔다).
+    words = stripped.split()
+    if len(stripped) >= 8 and len(words) >= 2 and len(words[-1]) >= 4 and CASUAL_SENTENCE_END.search(words[-1]):
+        return True
     return False
+
+
+# 구어체 서술·감탄 어미. 두 낱말 이상 긴 줄의 마지막 낱말에만 적용한다(2026-12-30).
+# `-어`(`타임스퀘어`)·`-지`(`에너지`)·`-라`처럼 외래어·상호에도 흔한 꼬리는 넣지 않는다.
+CASUAL_SENTENCE_END = re.compile(r"(?:해|야|줘|봐)$")
 
 
 def _valid_name(candidate: str | None, *, min_len: int = 2) -> str | None:
@@ -3739,6 +3753,7 @@ def _ends_with_generic_word(line: str) -> bool:
 
 
 def _name_from_first_line(text: str) -> str | None:
+    """첫 줄에서 가게명을 짐작한다. 상호가 아닌 문장·소개 줄은 `_looks_like_sentence`/`_looks_like_intro`가 거른다."""
     for raw_line in text.splitlines():
         line = _squash(_clean_emoji(raw_line))
         if len(line) < 2:
