@@ -4,6 +4,7 @@
 추출기가 첫 줄을 가게명으로 채택해(`name_source='first_line'`), 주소·좌표·후보가 전혀 없는데도
 푸시가 `확인해 주세요 / 공유한 링크에서 찾은 장소를 땅콩에서 확인해 주세요.`로 나갔다.
 실제로는 장소를 못 찾은 릴스이므로 이름을 만들지 않고 `보내주신 장소를 찾지 못했어요`로 알린다.
+(2026-12-30 이후 확인 필요(needs_review) 결과에는 알림을 보내지 않는다 — 결과함에만 남긴다.)
 """
 
 from __future__ import annotations
@@ -18,7 +19,6 @@ BOOO_URL = "https://www.instagram.com/reel/DhUx9lSSdmb/"
 BOOO_CAPTION = "살아,살아서 행복추가해"
 NOT_FOUND_TITLE = "보내주신 장소를 찾지 못했어요"
 NOT_FOUND_BODY = "눌러서 링크를 다시 확인하거나 다시 공유해 주세요."
-REVIEW_BODY = "공유한 링크에서 찾은 장소를 땅콩에서 확인해 주세요."
 
 
 def _booo_fetcher(url: str) -> dict:
@@ -85,7 +85,7 @@ def test_weak_caption_name_without_location_is_not_found():
 
 
 def test_named_draft_with_location_evidence_stays_needs_review():
-    """상호가 있고 위치 근거(지역·좌표·주소·지도 id)가 하나라도 있으면 예전처럼 확인 안내."""
+    """상호가 있고 위치 근거(지역·좌표·주소·지도 id)가 하나라도 있으면 예전처럼 확인 필요 상태다."""
     for patch in (
         {"region": "성수동"},
         {"address": "서울 성동구 아차산로9길 8"},
@@ -94,7 +94,9 @@ def test_named_draft_with_location_evidence_stays_needs_review():
     ):
         result = _weak_name_only_result()
         result["draft"].update(patch)
-        assert analysis_push.notification_copy("succeeded", None, result) == ("확인해 주세요", REVIEW_BODY)
+        assert analysis_push.result_state("succeeded", None, result) == "needs_review"
+        # 확인 필요 결과는 알림을 보내지 않는다(발송할 문구 없음). 결과함 기록은 그대로다.
+        assert analysis_push.notification_copy("succeeded", None, result) is None
 
 
 def test_ios_share_flow_sends_not_found_for_booo_reel(client, login, monkeypatch):

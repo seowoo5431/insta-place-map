@@ -4,7 +4,8 @@
   핀이 곧바로 생기고(고른 폴더가 있으면 그 폴더에 담는다), 서버 푸시는
   '{장소명} 장소가 확인되어 저장되었습니다'로 가서 누르면 해당 장소로 이동한다.
 - 불확실한 결과(캡션 필요·후보 여럿·여러 곳·비정확 좌표 등): 저장하지 않고
-  '확인해 주세요'로 확인 화면에 안내한다.
+  확인 필요(needs_review)로 남긴다. 이 상태에는 알림을 보내지 않으며(2026-12-30),
+  분석 결과와 결과함 기록은 그대로 남아 앱에서 확인 화면으로 볼 수 있다.
 - 이미 내 지도에 있는 가게(중복)나 이미 저장한 링크를 다시 공유하면 새 핀 없이
   '이미 담은 장소예요' + `pinmap://analysis/<job>?check=1`(확인 화면)로 안내한다.
 - 앱 안에서 직접 누르는 수동 저장(`manual_save=True`)은 예전처럼 저장 버튼을 기다린다.
@@ -122,7 +123,7 @@ def test_ios_share_auto_saves_a_confident_place_into_the_chosen_folder(client, l
 
 
 def test_ios_share_leaves_an_uncertain_result_for_the_confirm_screen(client, login, monkeypatch):
-    from app.services import place_analysis_jobs
+    from app.services import analysis_push, place_analysis_jobs
 
     session = login()
     headers = _auth(session["access_token"])
@@ -144,9 +145,15 @@ def test_ios_share_leaves_an_uncertain_result_for_the_confirm_screen(client, log
     assert "auto_save" not in (job["result"] or {})
     assert _places(client, headers)["total"] == 0
 
-    push = _deliver_push(monkeypatch)
-    assert push["title"] == "확인해 주세요"
-    assert push["data"]["url"] == f"pinmap://analysis/{job_id}"
+    # 2026-12-30: 확인 필요 결과에는 알림을 보내지 않는다. 결과함 기록은 그대로 남는다.
+    sent = _capture_pushes(monkeypatch)
+    assert analysis_push.deliver_one() is True  # 전송 없이 대기열에서 정리한다.
+    assert sent == []
+    listed = client.get("/api/place-analysis-jobs", headers=headers).json()["items"]
+    assert [item["id"] for item in listed] == [job_id]
+    assert listed[0]["saved_place_id"] is None
+    assert listed[0]["result"]["draft"]["name"] == "성심당 본점"
+    assert listed[0]["result"]["needs_review"][0] == "name"
 
 
 def test_ios_share_duplicate_place_is_announced_for_the_confirm_screen(client, login, monkeypatch):
