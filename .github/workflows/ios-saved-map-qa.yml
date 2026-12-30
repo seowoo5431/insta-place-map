@@ -1,0 +1,293 @@
+name: iOS saved-map QA (isolated)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/ios-saved-map-qa.yml'
+      - 'qa/ios-map/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ios-saved-map-qa-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  pilot:
+    runs-on: macos-26
+    timeout-minutes: 48
+    env:
+      CI: '1'
+      EXPO_NO_TELEMETRY: '1'
+      PINMAP_UPDATES_DISABLED: 'true'
+      PINMAP_ADMOB_ENABLED: 'false'
+      PINMAP_AD_FREE_SALE: 'off'
+      MAP_CANDIDATE_SHA: 'a90c5dccef5b423cf8eeb85d46784fc33ba13914'
+      DEVELOPER_DIR: /Applications/Xcode_26.5.app/Contents/Developer
+      EXPO_PUBLIC_API_BASE_URL: http://127.0.0.1:8767
+      SIM_APP_ID: com.seowoo.pinmap.simcheck
+    defaults:
+      run:
+        working-directory: candidate/mobile
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Check out exact candidate mobile build
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ env.MAP_CANDIDATE_SHA }}
+          path: candidate
+          persist-credentials: false
+      - name: Verify pinned source
+        run: test "$(git rev-parse HEAD)" = "$MAP_CANDIDATE_SHA"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Lock this runner copy to a test app and loopback
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          config=Path("app.config.ts")
+          source=Path("src/config.ts")
+          old="https://pinmap-api.onrender.com"
+          local=os.environ["EXPO_PUBLIC_API_BASE_URL"]
+          for p in (config, source):
+              s=p.read_text()
+              if old not in s: raise SystemExit(f"Review API isolation for {p}; stop.")
+              p.write_text(s.replace(old, local))
+          s=config.read_text()
+          # Map-only harness: omit the custom share-network override from this runner copy.
+          # Its HTTPS guard remains enforced in all real builds; the share flow is out of scope.
+          marker="    ['./plugins/ios-share/withIosShare.cjs', {\n"
+          if s.count(marker)!=1: raise SystemExit("Review test-only share override; stop.")
+          start=s.index(marker)
+          end=s.index("\n    }],", start)+len("\n    }],")
+          s=s[:start]+s[end:]
+          old_id="const IOS_BUNDLE_ID = 'com.seowoo.pinmap';"
+          if s.count(old_id)!=1: raise SystemExit("Review iOS package identity; stop.")
+          s=s.replace("infoPlist: {", "infoPlist: {\n      NSAppTransportSecurity: { NSAllowsLocalNetworking: true, NSExceptionDomains: { '127.0.0.1': { NSExceptionAllowsInsecureHTTPLoads: true } } },", 1)
+          config.write_text(s.replace(old_id,"const IOS_BUNDLE_ID = 'com.seowoo.pinmap.simcheck';")
+                             .replace("group.com.seowoo.pinmap", "group.com.seowoo.pinmap.simcheck"))
+          # Only the disposable simulator checkout gets these labels. Never display exception data.
+          if local != "http://127.0.0.1:8767" or os.environ.get("SIM_APP_ID") != "com.seowoo.pinmap.simcheck":
+              raise SystemExit("Unexpected guest diagnostic target")
+          def patch_once(file, old, new):
+              p = Path(file)
+              text = p.read_text()
+              if text.count(old) != 1:
+                  raise SystemExit(f"Guest QA marker mismatch in {p}")
+              p.write_text(text.replace(old, new))
+          
+          # Synthetic search only. Observe the callback and the committed query independently.
+          home = "src/screens/HomeScreen.tsx"
+          anchor = "const showMapSearch = !startInSaved && mapSearching;"
+          patch_once(home, anchor, anchor + """
+            const qaSearchStage = (stage: 'input' | 'state', text: string) => {
+              const tag = text.toLowerCase() === 'pizza' ? 'full' : text.length === 0 ? 'empty' : text.length === 1 ? 'one' : 'other';
+              setTimeout(() => {
+                void fetch('http://127.0.0.1:8767/qa-search/' + stage + '/' + tag).catch(() => {});
+              }, 0);
+            };
+            useEffect(() => {
+              if (showMapSearch) qaSearchStage('state', searchText);
+            }, [showMapSearch, searchText]);""")
+          patch_once(home, "setQuery(value);", "setQuery(value);\n                qaSearchStage('input', value);")
+          actions = "src/services/authActions.ts"
+          storage = "src/services/authStorage.ts"
+          patch_once(actions, "await api.loginGuest(displayName);",
+                     "await api.loginGuest(displayName).catch(() => { throw new Error('QA_GUEST_RESPONSE'); });")
+          patch_once(storage, "const stored = toStoredSession(session, now());",
+                     "const stored = (() => { try { return toStoredSession(session, now()); } catch { throw new Error('QA_GUEST_FORMAT'); } })();")
+          patch_once(storage, "await secureStore().setItemAsync(key, JSON.stringify(stored));",
+                     """let target: SecureStoreLike;
+                try {
+                  target = secureStore();
+                  if (typeof target.setItemAsync !== 'function') throw new Error();
+                } catch { throw new Error('QA_GUEST_MODULE'); }
+                let payload: string;
+                try { payload = JSON.stringify(stored); }
+                catch { throw new Error('QA_GUEST_JSON'); }
+                try { await target.setItemAsync(key, payload); }
+                catch (failure) {
+                  // These are hints only. Never forward the exception or payload.
+                  const reason = failure instanceof Error ? failure.message : '';
+                  if (/missing.+entitlement|required entitlement|-34018/i.test(reason)) throw new Error('QA_GUEST_ENTITLEMENT_HINT');
+                  if (reason.includes('User interaction is not allowed.')) throw new Error('QA_GUEST_INTERACTION_HINT');
+                  if (reason.includes('No keychain is available.')) throw new Error('QA_GUEST_UNAVAILABLE_HINT');
+                  throw new Error('QA_GUEST_WRITE');
+                }""")
+          app = Path("App.tsx").read_text()
+          start = app.index("const handleGuest = useCallback(")
+          guest = app[start:app.index("}, [api, storage]);", start)]
+          marker = "return toUserMessage(error);"
+          if guest.count(marker) != 1:
+              raise SystemExit("Review guest error handler")
+          labels = ("QA_GUEST_RESPONSE", "QA_GUEST_FORMAT", "QA_GUEST_MODULE", "QA_GUEST_JSON",
+                    "QA_GUEST_ENTITLEMENT_HINT", "QA_GUEST_INTERACTION_HINT", "QA_GUEST_UNAVAILABLE_HINT", "QA_GUEST_WRITE")
+          cases = " ".join(f"case '{tag}': return '{tag}';" for tag in labels)
+          patch_once("App.tsx", guest, guest.replace(marker,
+              "switch (error instanceof Error ? error.message : '') { " + cases + " default: return 'QA_GUEST_OTHER'; }"))
+          PY
+      - name: Install locked dependencies and generate a local native project
+        run: |
+          set -euo pipefail
+          test -d "$DEVELOPER_DIR"
+          xcodebuild -version
+          xcrun --sdk iphonesimulator --show-sdk-version
+          npm ci --no-audit --no-fund
+          npx --no-install expo config --type public --json > "$RUNNER_TEMP/qa-expo-config.json"
+          node -e 'const x=require(process.argv[1]); if(x.ios.bundleIdentifier!==process.env.SIM_APP_ID||x.extra.apiBaseUrl!==process.env.EXPO_PUBLIC_API_BASE_URL||x.updates.enabled!==false||x.extra.naverMapEnabled!==false||x.extra.admobEnabled!==false)process.exit(1)' "$RUNNER_TEMP/qa-expo-config.json"
+          npx --no-install expo prebuild --platform ios --no-install
+          cd ios
+          pod install
+      - name: Validate the standalone UI test project before the app build
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/ios-share-probe"
+          mkdir -p "$work"
+          cd "$work"
+          cp "$GITHUB_WORKSPACE/qa/ios-map/LinkConsentUITests.swift" .
+          python3 - <<'PY_PROJECT'
+          import plistlib
+          from pathlib import Path
+
+          folder = Path('LinkConsent.xcodeproj')
+          shared = folder / 'xcshareddata' / 'xcschemes'
+          shared.mkdir(parents=True)
+          ids = {k:f'{i:024X}' for i,k in enumerate('project root products test source bundle build phase global_list target_list global_config target_config'.split(), 100)}
+          i = ids.__getitem__
+          objects = {
+            i('project'): dict(isa='PBXProject', buildConfigurationList=i('global_list'),
+                compatibilityVersion='Xcode 14.0', developmentRegion='en',
+                hasScannedForEncodings='0', knownRegions=['en', 'Base'],
+                mainGroup=i('root'), productRefGroup=i('products'), projectDirPath='',
+                projectRoot='', targets=[i('test')]),
+            i('root'): dict(isa='PBXGroup', children=[i('source'), i('products')], sourceTree='<group>'),
+            i('products'): dict(isa='PBXGroup', children=[i('bundle')], name='Products', sourceTree='<group>'),
+            i('source'): dict(isa='PBXFileReference', lastKnownFileType='sourcecode.swift',
+                path='LinkConsentUITests.swift', sourceTree='<group>'),
+            i('bundle'): dict(isa='PBXFileReference', explicitFileType='wrapper.cfbundle',
+                path='LinkConsentUITests.xctest', sourceTree='BUILT_PRODUCTS_DIR'),
+            i('test'): dict(isa='PBXNativeTarget', buildConfigurationList=i('target_list'),
+                buildPhases=[i('phase')], buildRules=[], dependencies=[], name='LinkConsentUITests',
+                productName='LinkConsentUITests', productReference=i('bundle'),
+                productType='com.apple.product-type.bundle.ui-testing'),
+            i('build'): dict(isa='PBXBuildFile', fileRef=i('source')),
+            i('phase'): dict(isa='PBXSourcesBuildPhase', buildActionMask='2147483647',
+                files=[i('build')], runOnlyForDeploymentPostprocessing='0'),
+          }
+          for owner, name, settings in (
+              ('global_list', 'global_config', {'IPHONEOS_DEPLOYMENT_TARGET':'26.0', 'SDKROOT':'iphonesimulator'}),
+              ('target_list', 'target_config', {
+                  'GENERATE_INFOPLIST_FILE':'YES', 'SWIFT_VERSION':'5.0', 'TARGETED_DEVICE_FAMILY':'1',
+                  'PRODUCT_NAME':'$(TARGET_NAME)', 'PRODUCT_BUNDLE_IDENTIFIER':'com.seowoo.pinmap.simcheck.linkconsent',
+                  'SUPPORTED_PLATFORMS':'iphonesimulator', 'CODE_SIGNING_ALLOWED':'NO',
+              }),
+          ):
+            objects[i(owner)] = dict(isa='XCConfigurationList', buildConfigurations=[i(name)],
+                defaultConfigurationIsVisible='0', defaultConfigurationName='Debug')
+            objects[i(name)] = dict(isa='XCBuildConfiguration', name='Debug', buildSettings=settings)
+          with (folder/'project.pbxproj').open('wb') as handle:
+            plistlib.dump(dict(archiveVersion='1', objectVersion='56', classes={}, objects=objects, rootObject=i('project')), handle)
+          ref = f'<BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="{i("test")}" BuildableName="LinkConsentUITests.xctest" BlueprintName="LinkConsentUITests" ReferencedContainer="container:LinkConsent.xcodeproj"/>'
+          (shared/'LinkConsent.xcscheme').write_text(f"""<?xml version="1.0" encoding="UTF-8"?>
+          <Scheme LastUpgradeVersion="2650" version="1.7">
+            <BuildAction parallelizeBuildables="NO" buildImplicitDependencies="NO"><BuildActionEntries>
+              <BuildActionEntry buildForTesting="YES" buildForRunning="NO" buildForProfiling="NO" buildForArchiving="NO" buildForAnalyzing="NO">{ref}</BuildActionEntry>
+            </BuildActionEntries></BuildAction>
+            <TestAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.DebuggerFoundation.Launcher.LLDB" shouldUseLaunchSchemeArgsEnv="NO">
+              <Testables><TestableReference skipped="NO">{ref}</TestableReference></Testables>
+            </TestAction>
+          </Scheme>""")
+          PY_PROJECT
+          plutil -lint LinkConsent.xcodeproj/project.pbxproj
+          xcodebuild -list -project LinkConsent.xcodeproj > project-list.log 2>&1 || { cat project-list.log; exit 1; }
+          grep -q 'LinkConsentUITests' project-list.log
+      - name: Build iOS Simulator app with local ad hoc signing
+        run: |
+          set -euo pipefail
+          export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8
+          ws="$(find ios -maxdepth 1 -name '*.xcworkspace' -print -quit)"
+          test -n "$ws"
+          scheme="$(basename "$ws" .xcworkspace)"
+          xcodebuild -workspace "$ws" -scheme "$scheme" -configuration Release -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/sim-build" CODE_SIGN_IDENTITY="-" DEVELOPMENT_TEAM="" build \
+            > "$RUNNER_TEMP/sim-build.log" 2>&1 || { grep -nEi 'error[: ]|failed|not found|missing|could not|unsupported' "$RUNNER_TEMP/sim-build.log" | tail -n 100 || true; tail -n 45 "$RUNNER_TEMP/sim-build.log"; exit 1; }
+      - name: Install on a fresh hosted iPhone simulator
+        run: |
+          set -euo pipefail
+          STAGED="$(find "$RUNNER_TEMP/sim-build/Build/Products" -maxdepth 2 -name '*.app' -type d -print -quit)"
+          test -n "$STAGED"
+          id=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$STAGED/Info.plist")
+          test "$id" = "$SIM_APP_ID"
+          test "$id" = "com.seowoo.pinmap.simcheck"
+          test ! -e "$STAGED/embedded.mobileprovision"
+          codesign --verify "$STAGED"
+          codesign -dv "$STAGED" 2>&1 | grep -qx 'Signature=adhoc'
+          echo 'QA_SIM_ADHOC_VERIFIED'
+          xcrun simctl list devices available -j > "$RUNNER_TEMP/sim.json"
+          UDID="$(python3 -c 'import json,sys; r=json.load(open(sys.argv[1]))["devices"]; print(next(d["udid"] for k in sorted(r,reverse=True) if ".iOS-" in k for d in r[k] if d.get("isAvailable") and d["name"].startswith("iPhone")))' "$RUNNER_TEMP/sim.json")"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" "$STAGED"
+          xcrun simctl status_bar "$UDID" override --time "09:41" --dataNetwork wifi --wifiMode active --wifiBars 3 --batteryState unplugged --batteryLevel 100 || true
+          printf 'SIM_UDID=%s\n' "$UDID" >> "$GITHUB_ENV"
+      - name: Tap saved-map controls with synthetic saved places
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/ios-share-probe"
+          cd "$work"
+          cp "$GITHUB_WORKSPACE/qa/ios-map/fixture.py" .
+          python3 fixture.py > fixture.log 2>&1 &
+          pid=$!
+          cleanup() {
+            result=$?
+            trap - EXIT
+            xcrun simctl io "$SIM_UDID" screenshot "$work/final-screen.png" >/dev/null 2>&1 || true
+            kill "$pid" 2>/dev/null || true
+            exit "$result"
+          }
+          trap cleanup EXIT
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:8767/health >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8767/health >/dev/null
+          # Do not grant the app any permissions; the UI test explicitly declines a location prompt if shown.
+          ui=(xcodebuild -project LinkConsent.xcodeproj -scheme LinkConsent -destination "id=$SIM_UDID" -derivedDataPath "$work/ui-build" -parallel-testing-enabled NO)
+          "${ui[@]}" build-for-testing > test-build.log 2>&1 || { tail -n 110 test-build.log; exit 1; }
+          "${ui[@]}" test-without-building -resultBundlePath "$work/SavedMap.xcresult" > ui-tests.log 2>&1 || { tail -n 130 ui-tests.log; exit 1; }
+          grep 'MAP_QA_.*_PASSED' ui-tests.log
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          rows = [json.loads(x) for x in Path('requests.ndjson').read_text().splitlines()]
+          kinds = {r['kind'] for r in rows}
+          assert {'meta','guest-fixture','search','places'} <= kinds, rows
+          assert not {'invalid-near','unexpected-save'}.intersection(kinds), rows
+          assert any(r['kind']=='places' and r.get('status')=='before' and r['count']==1 for r in rows), rows
+          assert any(r['kind']=='places' and not r.get('status') and r['count']==2 for r in rows), rows
+          assert any(r['kind']=='search' and 'pizza' in r['q'].lower() for r in rows), rows
+          print('Request evidence: correct filter; address lookup; no invalid near request and no pin save.')
+          PY
+          printf '%s\n' 'Native app on the iOS Simulator, using a local fixture and the schematic map. No live API, physical iPhone, Naver map tiles, Instagram or production data.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep QA screenshots, request log and XCTest results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: saved-map-ios-qa
+          path: |
+            ${{ runner.temp }}/ios-share-probe/final-screen.png
+            ${{ runner.temp }}/ios-share-probe/requests.ndjson
+            ${{ runner.temp }}/ios-share-probe/fixture.log
+            ${{ runner.temp }}/ios-share-probe/project-list.log
+            ${{ runner.temp }}/ios-share-probe/test-build.log
+            ${{ runner.temp }}/ios-share-probe/ui-tests.log
+            ${{ runner.temp }}/ios-share-probe/SavedMap.xcresult
+            ${{ runner.temp }}/sim-build.log
+          if-no-files-found: warn
+          retention-days: 3
