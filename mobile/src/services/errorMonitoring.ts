@@ -11,8 +11,7 @@
  *   이 파일은 그 기록을 **서버로도** 보내는 한 겹이다: 보내기 실패는 버리고 앱을 막지 않는다.
  *
  * 프라이버시
- * - 보내는 것은 오류 메시지·JS 스택·앱 버전·빌드·플랫폼뿐이다. 사용자가 쓴 글(메모·검색어·
- *   링크)은 싣지 않는다. 계정 id 도 싣지 않는다(누가 겪었는지는 수집하지 않는다).
+ * - 오류 종류와 번들 위치 번호만 진단에 쓴다. 원문, 파일 경로, 함수명, 화면 스택은 제외한다.
  *
  * 이 파일은 react-native 를 import 하지 않는다(node 단위 테스트에서 그대로 부른다).
  */
@@ -162,15 +161,31 @@ function randomEventId(): string {
 
 /** Sentry 이벤트 본문(Envelope 의 마지막 줄). */
 export function buildErrorEvent(error: unknown, context: ErrorContext = {}, at: Date = new Date()): Record<string, unknown> {
-  const described = describeThrown(error);
-  const frames = parseStackFrames(described.stack);
+  const known = new Set(['TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError']);
+  let type = 'Error';
+  let frames: StackFrame[] = [];
+  try {
+    if (error instanceof Error) {
+      const name = error.name;
+      if (known.has(name)) type = name;
+      const stack = error.stack;
+      if (typeof stack === 'string') {
+        frames = parseStackFrames(stack.slice(0, MAX_STACK))
+          .filter(({ lineno, colno }) => Number.isSafeInteger(lineno) && Number.isSafeInteger(colno))
+          .map(({ lineno, colno }) => ({ filename: 'bundle.js', function: 'anonymous', lineno, colno }));
+      }
+    }
+  } catch {
+    // 오류 객체의 접근자가 예외를 던져도 앱의 오류 처리를 계속한다.
+  }
   const tags: Record<string, string> = {
-    'crash.kind': context.kind ?? 'manual',
+    'crash.kind': context.kind === 'render' || context.kind === 'global' ? context.kind : 'manual',
     fatal: context.fatal ? 'true' : 'false',
   };
-  if (context.platform) tags.platform = context.platform;
-  const appVersion = context.appVersion ?? null;
-  const build = context.build ?? null;
+  if (context.platform === 'ios' || context.platform === 'android') tags.platform = context.platform;
+  const version = (v?: string | null) => typeof v === 'string' && /^\d{1,10}(?:\.\d{1,10}){0,3}$/.test(v) ? v : null;
+  const appVersion = version(context.appVersion);
+  const build = version(context.build);
   return {
     event_id: randomEventId(),
     timestamp: at.toISOString(),
@@ -182,14 +197,13 @@ export function buildErrorEvent(error: unknown, context: ErrorContext = {}, at: 
     exception: {
       values: [
         {
-          type: described.type,
-          value: described.message,
+          type,
+          value: type,
           ...(frames.length ? { stacktrace: { frames } } : {}),
         },
       ],
     },
     tags,
-    extra: context.componentStack ? { componentStack: String(context.componentStack).slice(0, MAX_STACK) } : undefined,
   };
 }
 

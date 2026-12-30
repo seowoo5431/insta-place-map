@@ -89,7 +89,7 @@ test('Envelope 주소와 본문(머리·항목·이벤트 세 줄)이 맞는다'
   assert.ok(url.includes('sentry_key=abc123key'));
 });
 
-test('이벤트에는 메시지·스택 프레임·실행 정보만 실린다', () => {
+test('외부 이벤트에서 오류 원문을 제외한다', () => {
   const event = buildErrorEvent(
     new Error('사진이 안 떠요'),
     { kind: 'global', fatal: true, appVersion: '0.2.0', build: '1217', platform: 'ios' },
@@ -98,7 +98,8 @@ test('이벤트에는 메시지·스택 프레임·실행 정보만 실린다', 
   assert.equal(event.timestamp, '2026-12-17T12:00:00.000Z');
   assert.equal(event.level, 'error');
   const exception = (event.exception as { values: Array<Record<string, unknown>> }).values[0] ?? {};
-  assert.equal(exception.value, '사진이 안 떠요');
+  assert.equal(exception.value, 'Error');
+  assert.ok(!JSON.stringify(event).includes('사진이 안 떠요'));
   // 개인정보로 이어질 수 있는 값은 이벤트에 넣지 않는다.
   const dumped = JSON.stringify(event);
   assert.ok(!dumped.includes('@') || !/@[a-z0-9.-]+\.[a-z]{2,}/i.test(dumped), '이메일 같은 값이 섞이면 안 된다');
@@ -174,5 +175,22 @@ test('EXPO_PUBLIC_SENTRY_DSN 이 비어 있으면 켜지지 않는다', () => {
   } finally {
     if (previous === undefined) delete process.env.EXPO_PUBLIC_SENTRY_DSN;
     else process.env.EXPO_PUBLIC_SENTRY_DSN = previous;
+  }
+});
+test('전송 본문에는 오류 종류와 위치 번호만 남기고 자유 입력은 제외한다', () => {
+  const err = new TypeError('SYN_MESSAGE');
+  err.stack = 'TypeError: SYN_MESSAGE\n    at SYN_FN (https://example.invalid/SYN_PATH:34:9)';
+  const target = parseSentryDsn(DSN);
+  assert.ok(target);
+  const custom = new Error('SYN_BODY');
+  custom.name = 'SYN_NAME';
+  for (const value of [err, custom, 'SYN_TEXT', { arbitrary: 'SYN_OBJ' }]) {
+    const event = buildErrorEvent(value, { componentStack: 'SYN_SCREEN', platform: 'SYN_OS', appVersion: 'SYN_VER' });
+    const wire = buildEnvelope(target, event);
+    assert.ok(!wire.includes('SYN_'));
+    if (value === err) {
+      assert.match(wire, /TypeError/);
+      assert.match(wire, /"lineno":34,"colno":9/);
+    }
   }
 });
