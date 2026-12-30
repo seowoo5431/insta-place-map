@@ -17,10 +17,12 @@ LOGGER = logging.getLogger(__name__)
 #   ① 공유 접수(공유 확장): '현재 장소를 분석하는 중입니다'
 #   ② 장소 확인·자동 저장: '{장소명} 장소가 확인되어 저장되었습니다'
 #   ③ 장소를 찾지 못함: '보내주신 장소를 찾지 못했어요'
-# 이 파일은 완료 알림(②③)과 후보를 찾았지만 확인이 필요한 경우('확인해 주세요')를 보낸다.
+# 2026-12-30 서우 님 지시("확인해주세요 안나오게해"):
+#   후보를 찾았지만 확인이 필요한 경우(needs_review)에는 알림을 보내지 않는다.
+#   분석 작업 결과와 결과함 기록은 지우지 않고 그대로 남겨 앱에서 후보를 고르거나 저장할 수 있게 한다.
+# 이 파일은 완료 알림(②③)과 중복 안내만 보낸다.
 PUSH_COPY: dict[str, tuple[str, str]] = {
     'saved': ('{name} 장소가 확인되어 저장되었습니다', '잘못 담았으면 알림을 눌러 되돌릴 수 있어요.'),
-    'needs_review': ('확인해 주세요', '공유한 링크에서 찾은 장소를 땅콩에서 확인해 주세요.'),
     'not_found': ('보내주신 장소를 찾지 못했어요', '눌러서 링크를 다시 확인하거나 다시 공유해 주세요.'),
 }
 # 장소명이 비어 있을 때의 저장 완료 제목.
@@ -68,7 +70,7 @@ def result_state(status: str, saved_place_id: str | None, result: dict[str, Any]
     """알림 종류를 정한다 — `saved`(저장 완료) · `needs_review`(확인 필요) · `not_found`(장소를 찾지 못함).
 
     저장 완료만 성공 알림이고, 상호·후보가 전혀 없는 완료(실패 포함)는 '보내주신 장소를 찾지
-    못했어요'로, 후보를 찾아 확인만 남은 경우는 '확인해 주세요'로 보낸다.
+    못했어요'로 보낸다. 후보를 찾아 확인만 남은 `needs_review`는 알림을 보내지 않는다(2026-12-30).
     취소된 작업은 호출부에서 걸러진다.
     """
     if saved_place_id:
@@ -79,12 +81,15 @@ def result_state(status: str, saved_place_id: str | None, result: dict[str, Any]
 
 
 def notification_copy(status: str, saved_place_id: str | None, result: dict[str, Any] | None,
-                      *, duplicate: bool = False) -> tuple[str, str]:
+                      *, duplicate: bool = False) -> tuple[str, str] | None:
     """상태에 맞는 (제목, 본문). 저장 완료에는 장소명을 넣는다(C S3: 알림에 장소명+되돌리기).
 
     이미 저장된 장소(같은 가게·이미 담은 링크)면 저장 완료가 아니라 확인 화면으로 안내한다.
+    확인만 남은 상태(`needs_review`)는 발송할 알림이 없으므로 None을 돌려준다 — 결과함에는 남는다.
     """
     state = result_state(status, saved_place_id, result)
+    if state == 'needs_review':
+        return None
     if state == 'saved' and (duplicate or (isinstance(result, dict) and result.get('auto_save') == 'existing')):
         return DUPLICATE_COPY
     title, body = PUSH_COPY[state]
@@ -149,28 +154,30 @@ def _deliver_one() -> bool:
             return False
     retry = False
     if row['status'] != 'canceled' and attempts <= 3:
-        # 후보를 찾았는데도(수동 저장 대기) '저장하지 못했어요'를 보내지 않는다.
         parsed = _parsed_result(row['result_json'])
-        title, body = notification_copy(
+        copy = notification_copy(
             row['status'], row['saved_place_id'], parsed, duplicate=bool(row['duplicate']),
         )
-        # 이미 저장된 장소(중복)는 눌렀을 때 장소 지도가 아니라 확인 화면으로 연다.
-        needs_check = bool(row['saved_place_id']) and (
-            bool(row['duplicate']) or (isinstance(parsed, dict) and parsed.get('auto_save') == 'existing')
-        )
-        url = f"pinmap://analysis/{row['job_id']}" + ('?check=1' if needs_check else '')
-        try:
-            response = post_with_retry('https://exp.host/--/api/v2/push/send', json={
-                'to': row['push_token'], 'title': title, 'body': body, 'sound': 'default',
-                'data': {'url': url},
-            }, timeout=5, attempts=1)
-            retry = response.status_code >= 500
-        except httpx.TransportError:
-            retry = True
-        except Exception:
-            # 재시도해도 같은 결과일 오류(잘못된 토큰 등)는 그대로 실패로 마무리한다.
-            LOGGER.warning("analysis push send failed", exc_info=True)
-            retry = False
+        if copy is not None:
+            # 확인 필요(needs_review)는 copy가 None이라 발송을 건너뛴다 — 결과함 기록은 그대로 남는다.
+            title, body = copy
+            # 이미 저장된 장소(중복)는 눌렀을 때 장소 지도가 아니라 확인 화면으로 연다.
+            needs_check = bool(row['saved_place_id']) and (
+                bool(row['duplicate']) or (isinstance(parsed, dict) and parsed.get('auto_save') == 'existing')
+            )
+            url = f"pinmap://analysis/{row['job_id']}" + ('?check=1' if needs_check else '')
+            try:
+                response = post_with_retry('https://exp.host/--/api/v2/push/send', json={
+                    'to': row['push_token'], 'title': title, 'body': body, 'sound': 'default',
+                    'data': {'url': url},
+                }, timeout=5, attempts=1)
+                retry = response.status_code >= 500
+            except httpx.TransportError:
+                retry = True
+            except Exception:
+                # 재시도해도 같은 결과일 오류(잘못된 토큰 등)는 그대로 실패로 마무리한다.
+                LOGGER.warning("analysis push send failed", exc_info=True)
+                retry = False
     if not retry or attempts >= 3:
         with db.get_conn() as conn:
             # 완료 행은 중복 공유 재전송을 막되, 전송 토큰은 보관하지 않는다.
