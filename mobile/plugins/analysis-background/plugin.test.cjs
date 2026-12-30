@@ -96,3 +96,11 @@ require('node:test')('result intent resolves launcher when application ID differ
   require('node:assert/strict').match(source, /getLaunchIntentForPackage\(context\.packageName\)/);
   require('node:assert/strict').doesNotMatch(source, /context\.packageName \+ "\.MainActivity"/);
 });
+
+test('확인 필요(succeeded·저장 안 됨) 결과는 Android 결과 알림을 띄우지 않는다', async () => {
+  const service = await fs.readFile(path.join(__dirname, 'AnalysisBackgroundService.kt'), 'utf8');
+  assert.match(service, /val quiet = status == "succeeded"/);
+  assert.match(service, /server == "canceled" \|\| quiet\)/);
+  assert.doesNotMatch(service, /장소 후보를 찾았어요/);
+  assert.doesNotMatch(service, /가게명과 위치를 확인한 뒤 저장해 주세요/);
+});
